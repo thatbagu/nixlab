@@ -354,8 +354,8 @@ let
       overrides = { kubernetes.enable = false; vpn.enable = true; monitoring.enable = true; statusPage.enable = true;
         nodes.tmaster.address = "192.168.1.10"; nodes.tworker.address = "192.168.1.11"; };
       extraAppModules = [ ({ nixlab, ... }: { imports = [
-        (nixlab.app { name = "whoami"; port = 8080; image = "docker.io/traefik/whoami:v1.11.0"; runtime = "native"; node = "tmaster"; })
-        (nixlab.app { name = "echo"; port = 8081; image = "docker.io/traefik/whoami:v1.11.0"; runtime = "native"; node = "tworker"; command = [ "/whoami" "--port" "8081" ]; })
+        (nixlab.app { name = "whoami"; port = 8080; image = "docker.io/traefik/whoami:v1.11.0"; runtime = "native"; node = "tmaster"; env.WHOAMI_PORT_NUMBER = 8080; })
+        (nixlab.app { name = "echo"; port = 8081; image = "docker.io/traefik/whoami:v1.11.0"; runtime = "native"; node = "tworker"; env.WHOAMI_PORT_NUMBER = 8081; })
       ]; }) ];
     };
     # No Kubernetes: one machine, every app native, behind the master's gateway.

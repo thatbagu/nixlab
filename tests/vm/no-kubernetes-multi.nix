@@ -27,9 +27,11 @@ let
       nodes = { tmaster.address = "192.168.1.1"; tworker.address = "192.168.1.2"; };
     };
     extraAppModules = [ ({ nixlab, ... }: { imports = [
-      (nixlab.app { name = "whoami"; port = 8080; image = import ./image-ref.nix "vm-native-app" "whoami"; runtime = "native"; node = "tmaster"; })
+      # (whoami listens on 80 unless told.)
+      (nixlab.app { name = "whoami"; port = 8080; image = import ./image-ref.nix "vm-native-app" "whoami"; runtime = "native"; node = "tmaster";
+        env.WHOAMI_PORT_NUMBER = 8080; })
       (nixlab.app { name = "echo"; port = 8081; image = import ./image-ref.nix "vm-native-app" "whoami"; runtime = "native"; node = "tworker";
-        command = [ "/whoami" "--port" "8081" ]; })
+        env.WHOAMI_PORT_NUMBER = 8081; })
     ]; }) ];
   };
   domain = "yourdomain.example.com";
