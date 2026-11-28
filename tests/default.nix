@@ -1123,6 +1123,10 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     (is (let g = import ../modules/k8s/gitops { inherit lib; }; in
         lib.all (e: lib.all (f: e ? ${f}) g.interface) (lib.attrValues g.engines))
       "every GitOps engine provides the whole interface (gitops/default.nix)")
+    # A lab without Secrets has no age key: Argo CD's repo server (and its
+    # KSOPS sidecar) starts anyway.
+    (is (lib.hasInfix "optional: true" (builtins.readFile "${labs.argocd-only.nixidyEnv.environmentPackage}/argocd/Deployment-argocd-repo-server.yaml"))
+      "Argo CD's repo server doesn't need the age key (labs without Secrets have none)")
     # Switching engines on a running cluster: the master removes the others
     # first (keeping what they deployed), before the new one's bootstrap.
     (is (let h = (master labs.default).systemd.services.nixlab-gitops-handover; in

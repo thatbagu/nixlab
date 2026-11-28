@@ -70,7 +70,16 @@ in {
           volumes = [
             { name = "ksops-plugin"; configMap.name = "argocd-cmp-cm"; }
             { name = "ksops-tmp"; emptyDir = { }; }
-            { name = "sops-age"; secret.secretName = "sops-age"; }
+            # Optional: the master places the key only when the lab has
+            # Secrets (nothing to decrypt otherwise), and the repo server
+            # must start either way.
+            {
+              name = "sops-age";
+              secret = {
+                secretName = "sops-age";
+                optional = true;
+              };
+            }
           ];
         };
         # The plugin: kustomize with KSOPS (an exec plugin) enabled.
