@@ -171,6 +171,8 @@ Pull requests are welcome; issues labeled [good first issue](https://github.com/
 
 nixlab is developed with substantial help from generative AI (Claude Code), disclosed per commit with a trailer. What was used, how much, and the rules for contributions: [AI_DISCLOSURE.md](AI_DISCLOSURE.md).
 
+To show the maintainer understands the code anyway, there'll be a public exam on it, examined independently and verifiable by anyone, in the first half of 2027: [verified-exam](https://github.com/thatbagu/verified-exam) ([how it works](https://github.com/thatbagu/verified-exam/blob/main/PROTOCOL.md), [call for examiners](https://github.com/thatbagu/verified-exam#call-for-examiners)).
+
 ## License
 
 [MIT](LICENSE)
