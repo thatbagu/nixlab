@@ -721,7 +721,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       && !(labs.edge.nixosConfigurations.tmaster.config.systemd.services ? k3s-node-password)) "stableNodePasswords: workers only, opt-in")
     (is (lib.hasInfix "--dports 9100,9633" labs.monitoring.nixosConfigurations.tworker.config.networking.firewall.extraCommands
       && !(lib.hasInfix "9100" labs.default.nixosConfigurations.tworker.config.networking.firewall.extraCommands))
-      "monitoring: every node's exporters are reachable from the LAN (Prometheus on another node), only with monitoring")
+      "monitoring: every node's exporters are reachable from the other nodes (here the LAN: no fixed addresses), only with monitoring")
     # Workers turned into masters next to an existing one ("zmaster", sorted
     # last): it must stay the one that founds the cluster.
     (is (let
