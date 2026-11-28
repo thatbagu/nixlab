@@ -48,13 +48,14 @@
   # ============================================================
   # CLOUDFLARE (optional)
   # true:  Let's Encrypt certificates via Cloudflare DNS-01, public DNS records
-  #        (ExternalDNS), DDNS for vpn.<domain>, Signal proxy.
+  #        (ExternalDNS), DDNS for vpn.<domain>; the Signal proxy can run
+  #        (apps.signal-proxy.enable, from the App Catalog).
   #        Needs cloudflare_token (nixlab secrets sync asks for it).
   # false: no Cloudflare account needed. Certificates come from an internal
   #        homelab CA (install its certificate on your devices, see
   #        docs/services.md), no public DNS or DDNS (set
   #        wireguard_server_endpoint to a static IP or your own DDNS name),
-  #        no Signal proxy (it needs a publicly trusted certificate).
+  #        and no Signal proxy (it needs a publicly trusted certificate).
   # ============================================================
   cloudflare.enable = true;
 
