@@ -91,3 +91,5 @@ Without Kubernetes, Caddy, Pi-hole, WireGuard, Prometheus and Gatus run directly
 **Updates one at a time.** Each input, chart and image update is its own pull request (Renovate) or job (the weekly update), tested alone: what passes merges as its own commit, so a broken update holds up only itself. Nodes then upgrade one at a time, each keeping its previous generation to boot back into. See [Updates](./updates.md).
 
 **Secure by default.** Nextcloud is VPN-only with forgery-proof auto-login, VPN peers are limited to what their group allows, Pi-hole requires a password, nodes run a host firewall and accept SSH keys only, and secrets stay in SOPS (never in git or Argo CD). See [Security model](./architecture.md#security-model).
+
+**AI use:** nixlab is developed with substantial help from generative AI (Claude Code), disclosed per commit. See the [AI usage disclosure](https://github.com/thatbagu/nixlab/blob/main/AI_DISCLOSURE.md).
