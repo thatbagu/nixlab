@@ -75,11 +75,11 @@ Push to GitHub. CI checks everything and renders the Kubernetes manifests with [
 
 <img src=".github/assets/icons/terminal.svg" width="16" height="16" alt="" align="top"> **Nodes in one command.** Install, replace or reinstall a node over SSH, or boot it from the network.
 
-<img src=".github/assets/icons/lock.svg" width="16" height="16" alt="" align="top"> **HTTPS everywhere.** Every app gets a name, a certificate and backups.
+<img src=".github/assets/icons/lock.svg" width="16" height="16" alt="" align="top"> **HTTPS everywhere.** Every app gets a name and a certificate; backups are one setting away.
 
-<img src=".github/assets/icons/shield-check.svg" width="16" height="16" alt="" align="top"> **Survives failure.** In a cluster, apps outlive a dead node; power cuts shut down cleanly.
+<img src=".github/assets/icons/shield-check.svg" width="16" height="16" alt="" align="top"> **Survives failure.** In a cluster, Kubernetes apps restart on another node when one dies; with a UPS, power cuts shut down cleanly.
 
-<img src=".github/assets/icons/bell-ring.svg" width="16" height="16" alt="" align="top"> **Your phone knows first.** Alerts for failing disks, backups and certificates.
+<img src=".github/assets/icons/bell-ring.svg" width="16" height="16" alt="" align="top"> **Your phone knows first.** Optional alerts for failing disks, backups and certificates.
 
 <img src=".github/assets/icons/circle-check.svg" width="16" height="16" alt="" align="top"> **Checked before it ships.** CI builds every node and renders every manifest.
 
@@ -147,12 +147,16 @@ The docs come in two levels: a **Guide** for getting a lab running and keeping i
 | Machines | 🟢 One, or a cluster with HA | 🔴 One | 🔴 One | 🔴 One | 🟢 A cluster |
 | Rebuild a machine | 🟢 One command, the same system every time | 🟡 Reinstall, restore your data | 🟡 Reinstall, restore your settings | 🟡 Reinstall, upload a config backup | 🟢 Re-apply its Talos config |
 | The OS between boots | 🟢 Wiped and rebuilt from config | 🟡 Kept | 🟡 Kept | 🟡 Kept | 🟢 Immutable (Talos) |
-| Updates | 🟢 Each tested alone in VM tests, merged when it passes | 🟡 Vendor releases | 🟡 Vendor releases | 🟡 Vendor releases | 🟡 Renovate pull requests |
+| Updates | 🟢 Each tested alone in VM tests; the safe ones merged when they pass, major versions wait for you | 🟡 Vendor releases | 🟡 Vendor releases | 🟡 Vendor releases | 🟡 Renovate pull requests |
 | Upgrading the platform | 🟢 `nix flake update nixlab` | 🟢 Over the air | 🟢 Over the air | 🟢 Over the air | 🔴 Merge upstream changes by hand |
 | Moving to new hardware | 🟢 Rebuild from git, then restore data from backups | 🟢 Restore a backup during setup | 🟡 Restore the boot-drive backup, plus a plugin for app data | 🟡 Upload a config backup, then replicate pools | 🟡 Re-apply from git; data only if you set up VolSync |
 | Apps | 🟢 A catalog, one line each; any container, Compose file or Helm chart, one Nix file each | 🟢 App store | 🟢 Community apps, VMs | 🟢 App catalog, VMs | 🟢 Any Helm chart, as YAML |
 
 Want a web UI, an app store or VMs? Umbrel, Unraid and TrueNAS are easier. nixlab is for when you want every machine and app described in git, checked before it deploys, and rebuilt the same way every time.
+
+## Status
+
+nixlab is before 1.0. It runs its author's three-node lab every day, and the test suite boots real clusters in VMs for every change, but few other labs run it yet. Some parts are newer than others: running without Kubernetes, the App Catalog and continuous deploys arrived in late 2026. A minor release may still ask something of you; its release notes say so under **Upgrading**. See [nixlab's own versions](https://thatbagu.github.io/nixlab/updates.html#nixlabs-own-versions).
 
 ## What it costs
 
@@ -160,7 +164,7 @@ The software is free (MIT). What you need:
 
 - **Machines**: anything that runs NixOS, from one Raspberry Pi 4/5 or mini PC (`profile = "single"`, with or without Kubernetes) to a few for high availability.
 - **A domain** (about $10 a year) if you use Cloudflare for real certificates, public DNS and the Signal proxy. Without Cloudflare everything works with a name like `home.arpa`, but your devices have to trust nixlab's internal certificate authority once.
-- **GitHub** (free) for the repo and its Actions (rendering, tests, updates).
+- **GitHub** for the repo and its Actions (rendering, builds, updates): free for a public repo; a private one uses your plan's Actions minutes.
 - Optional: S3 storage for off-site backups, Tailscale for remote access.
 
 ## Community
