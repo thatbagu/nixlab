@@ -18,6 +18,8 @@ let
     secretsFile = ./secrets.yaml;
     overrides = {
       kubernetes.enable = false;
+      # Certificates from Caddy's internal CA (the VMs are offline).
+      cloudflare.enable = false;
       pihole.enable = false;
       monitoring.enable = true;
       statusPage.enable = true;
