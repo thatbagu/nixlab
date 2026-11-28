@@ -1119,6 +1119,12 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       "every app's namespace is created (Flux doesn't, unlike Argo CD)")
     (is (lib.all (o: o.kind != "Namespace" || o.metadata.annotations."kustomize.toolkit.fluxcd.io/prune" == "disabled") (fluxObjects lab))
       "Flux never deletes the namespaces it creates")
+    # Switching gateways (ingress.implementation): the old app's removal
+    # leaves the Gateway (and its certificates) for the new one to adopt.
+    (is (lib.hasInfix "Delete=false" (builtins.readFile "${labs.default.nixidyEnv.environmentPackage}/traefik/Gateway-nixlab.yaml"))
+      "the Gateway is never deleted by Argo CD (it moves between implementations' apps)")
+    (is (lib.hasInfix "kustomize.toolkit.fluxcd.io/prune: disabled" (builtins.readFile "${labs.flux.nixidyEnv.environmentPackage}/traefik/Gateway-nixlab.yaml"))
+      "nor by Flux")
     (is (fluxObjects labs.default == [ ]) "Argo CD (the default): no flux-apps/")
     (is (let g = import ../modules/k8s/gitops { inherit lib; }; in
         lib.all (e: lib.all (f: e ? ${f}) g.interface) (lib.attrValues g.engines))
@@ -2216,6 +2222,23 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   vm-compose-app = import ./vm/compose-app.nix { inherit pkgs mkTestLab testLib; overrides = allLayersOff; };
   vm-nas-app = import ./vm/nas-app.nix { inherit pkgs mkTestLab testLib; };
   vm-native-app = import ./vm/native-app.nix { inherit pkgs mkTestLab testLib; inherit (nativeAppVm) overrides extraAppModules; };
+  # Switching the gateway on a running cluster, both ways (tests/vm/gateway-switch.nix).
+  vm-gateway-switch = import ./vm/gateway-switch.nix {
+    inherit pkgs mkTestLab testLib;
+    labArgs = impl: {
+      secretsFile = ./vm/secrets.yaml;
+      overrides = allLayersOff // {
+        gitops.enable = true;
+        ingress = { enable = true; implementation = impl; };
+        certManager.enable = true;
+        cloudflare.enable = false;
+        network.stack = "cilium";
+        nodes.tmaster.address = "192.168.1.1";
+        gitRepository = "http://192.168.1.1:8000/rendered.git";
+      };
+      extraAppModules = [ gatewayVmApp ];
+    };
+  };
   vm-flux-bootstrap = import ./vm/bootstrap.nix { inherit pkgs mkTestLab testLib; inherit (variants.flux-bootstrap-vm) overrides extraAppModules; engine = "flux"; };
   vm-cilium-bootstrap = import ./vm/bootstrap.nix { inherit pkgs mkTestLab testLib; inherit (variants.cilium-bootstrap-vm) overrides extraAppModules; name = "vm-cilium-bootstrap"; };
   # Upgrading from the previous release: its render, then the current one over it.

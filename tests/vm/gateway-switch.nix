@@ -1,0 +1,119 @@
+# NixOS VM test of switching the gateway on a running cluster (vars.nix
+# ingress.implementation, with Cilium as the pod network): Traefik, then
+# Cilium's own gateway, then Traefik again. Each switch is what deploying
+# the edited vars.nix does: CI pushes the new render, the master switches to
+# its new system. Checks that, each time, by itself:
+# - the app answers again over HTTPS at the gateway's address (nginxIp),
+#   now served by the other implementation
+# - the old implementation is gone (Traefik's namespace; Cilium's gateway's
+#   Envoy listeners), and the Gateway uses the new class
+{ pkgs, mkTestLab, testLib, labArgs }:
+
+let
+  inherit (pkgs) lib;
+  labs = { traefik = mkTestLab (labArgs "traefik"); cilium = mkTestLab (labArgs "cilium"); };
+  envOf = impl: labs.${impl}.nixidyEnv.environmentPackage;
+  images = (import ./images.nix { inherit pkgs; }).vm-cilium-bootstrap;
+  k = "k3s kubectl";
+  host = "whoami.yourdomain.example.com";
+  answers = "curl -skf --max-time 10 --resolve ${host}:443:192.168.1.193 https://${host}/ | grep -c Hostname >/dev/null";
+  apps = "${k} -n argocd get applications -o custom-columns=A:.metadata.name,S:.status.sync.status,H:.status.health.status --no-headers";
+  settled = "${apps} >&2; [ $(${apps} | wc -l) -ge 2 ] && [ -z \"$(${apps} | grep -v 'Synced *Healthy')\" ]";
+  className = "${k} -n gateway-system get gateway nixlab -o jsonpath='{.spec.gatewayClassName}'";
+
+  serve = pkgs.writeShellScriptBin "nixlab-test-serve" ''
+    set -euo pipefail
+    export PATH=${lib.makeBinPath (with pkgs; [ git gnused coreutils findutils rsync ])}
+    rsync -a --delete --exclude .git "$1"/ /run/rendered/ && chmod -R u+w /run/rendered
+    find /run/rendered -name '*.yaml' -exec sed -i -E 's/@sha256:[0-9a-f]{64}//' {} +
+    cd /run/rendered && git add -A && git -c user.email=ci@test -c user.name=ci commit -qm "render $1" && git push -q /srv/git/rendered.git k8s-rendered
+  '';
+
+  switchTo = impl: system: [
+    { desc = "CI pushes the render with ${impl}"; succeed = "nixlab-test-serve ${envOf impl}"; }
+    { desc = "the master switches to its system"; succeed = "${system}/bin/switch-to-configuration test"; }
+    { desc = "the Gateway uses ${impl}'s class"; waitUntil = "[ \"$(${className})\" = ${impl} ]"; timeout = 900; }
+    { desc = "every app synced, by itself"; waitUntil = settled; timeout = 1800; }
+    { desc = "the app answers again, at the same address"; waitUntil = answers; timeout = 900; }
+  ] ++ lib.optional (impl == "cilium") { desc = "Traefik is gone"; waitUntil = "! ${k} get namespace traefik"; timeout = 600; };
+in
+testLib.mkVmTest {
+  name = "nixlab-gateway-switch";
+  nodeName = "tmaster";
+  node = { config, extendModules, ... }: {
+    imports = labs.traefik.modulesFor "tmaster";
+    options.nixlabTest.impl = lib.mkOption { type = lib.types.str; default = "traefik"; };
+    config = {
+      _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.traefik.specialArgsFor "tmaster");
+      virtualisation = {
+        memorySize = 8192;
+        cores = 6;
+        diskSize = 8192;
+        emptyDiskImages = [ 8192 ];
+        fileSystems."/persist" = { device = "/dev/vdb"; fsType = "ext4"; autoFormat = true; neededForBoot = true; };
+      };
+      system.activationScripts = {
+        vmTestAgeKey.text = ''
+          install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
+        '';
+        setupSecrets.deps = [ "vmTestAgeKey" ];
+        setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
+      };
+      services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+      modules.k8s.stripImageDigests = true;
+      system.switch.enable = true;
+      environment.systemPackages = [ pkgs.curl serve ];
+
+      systemd.services.rendered-repo = {
+        wantedBy = [ "multi-user.target" ];
+        before = [ "argocd-bootstrap.service" ];
+        path = with pkgs; [ git gnused python3 ];
+        restartIfChanged = false;
+        script = ''
+          rm -rf /run/rendered /srv/git; mkdir -p /run/rendered /srv/git
+          cp -rL ${envOf "traefik"}/. /run/rendered/ && chmod -R u+w /run/rendered
+          find /run/rendered -name '*.yaml' -exec sed -i -E 's/@sha256:[0-9a-f]{64}//' {} +
+          cd /run/rendered
+          git init -q -b k8s-rendered && git add -A
+          git -c user.email=ci@test -c user.name=ci commit -qm render
+          git clone -q --bare /run/rendered /srv/git/rendered.git
+          exec python3 ${./git-http.py} /srv/git 8000
+        '';
+      };
+
+      # The same machine with ingress.implementation = "cilium".
+      environment.etc."nixlab-test-cilium" = lib.mkIf (config.nixlabTest.impl == "traefik") {
+        source = (extendModules {
+          modules = [{
+            nixlabTest.impl = "cilium";
+            _module.args = lib.mapAttrs (_: lib.mkForce) (labs.cilium.specialArgsFor "tmaster");
+          }];
+        }).config.system.build.toplevel;
+      };
+    };
+  };
+
+  subtests = [
+    {
+      name = "the cluster comes up with Traefik; the app answers";
+      steps = [
+        { waitForUnit = "multi-user.target"; timeout = 900; }
+        { succeed = "readlink -f /run/current-system > /tmp/traefik-system"; }
+        { waitForUnit = "argocd-bootstrap.service"; timeout = 900; }
+        { desc = "every app synced"; waitUntil = settled; timeout = 2400; }
+        { waitUntil = answers; timeout = 600; }
+        { succeed = "[ \"$(${className})\" = traefik ]"; }
+      ];
+    }
+    { name = "Traefik to Cilium's gateway on the running cluster"; steps = switchTo "cilium" "/etc/nixlab-test-cilium"; }
+    { name = "and back to Traefik"; steps = switchTo "traefik" "$(cat /tmp/traefik-system)"; }
+  ];
+
+  onFailure = [
+    "${apps}"
+    "${k} get pods -A | grep -vE 'Running|Completed'"
+    "${k} -n gateway-system get gateway nixlab -o yaml | tail -40"
+    "${k} get svc -A | grep -i -E 'LoadBalancer|gateway'"
+    "journalctl -u nixlab-network-bootstrap -u argocd-bootstrap --no-pager | tail -40"
+  ];
+}

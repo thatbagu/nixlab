@@ -247,7 +247,7 @@ The pod network, and what serves the Gateway API for your apps:
 
 Cilium needs the first master's fixed address (`nodes.<name>.address`): with kube-proxy gone, it reaches the API server there. Leave `metallb` off with it. The master installs Cilium first on a fresh cluster (nothing runs without a pod network), then Argo CD or Flux manages it like any app. Pick it when you install: switching an existing cluster means reinstalling it.
 
-`ingress.implementation = "cilium"` (with `network.stack = "cilium"`) replaces Traefik with Cilium's own gateway (Envoy in the Cilium agent): one less app to run. Your apps' routes don't change (they're standard Gateway API). It doesn't take the edge proxy's PROXY protocol, so it's not available with `edge.enable`.
+`ingress.implementation = "cilium"` (with `network.stack = "cilium"`) replaces Traefik with Cilium's own gateway (Envoy in the Cilium agent): one less app to run. Your apps' routes don't change (they're standard Gateway API). It doesn't take the edge proxy's PROXY protocol, so it's not available with `edge.enable`. **Switching on a running cluster** is this one setting: the Gateway (with its certificates) stays, the new implementation adopts it and the old one goes; expect a minute or two while the new one picks up the routes (VM-tested both ways: `vm-gateway-switch`).
 
 ```nix
 network.stack = "cilium";
