@@ -13,7 +13,23 @@ let
   inherit (pkgs) lib;
   labs = { argocd = mkTestLab (labArgs "argocd"); flux = mkTestLab (labArgs "flux"); };
   envOf = engine: labs.${engine}.nixidyEnv.environmentPackage;
-  images = lib.unique (with import ./images.nix { inherit pkgs; }; vm-bootstrap ++ vm-flux-bootstrap ++ vm-app-backups);
+  # Only what this lab runs: k3s imports every preloaded image before it
+  # starts the pod network (whole groups took 25 minutes in CI).
+  images =
+    let
+      groups = builtins.fromJSON (builtins.readFile ./images.json);
+      pick = group: names: map (n: pkgs.dockerTools.pullImage groups.${group}.${n}) names;
+    in
+    pick "vm-bootstrap" [
+      "argocd"
+      "redis"
+      "ksops"
+      "alpine"
+    ]
+    ++ pick "vm-flux-bootstrap" [
+      "source-controller"
+      "kustomize-controller"
+    ];
   k = "k3s kubectl";
 
   # Serve a render on the rendered branch, as CI pushes it (by tag: the
