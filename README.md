@@ -87,7 +87,12 @@ Push to GitHub. CI checks everything and renders the Kubernetes manifests with [
 
 ### Also included
 
-HTTPS and a DNS name for every app · Pi-hole ad blocking · a WireGuard VPN with access groups · single sign-on · backups to S3 or NFS · alerts to Telegram, Discord, ntfy or email · a status page · a ZFS NAS with SMB and NFS shares · UPS shutdown and Wake-on-LAN · TPM-unlocked disk encryption · Tailscale, or a VPS tunnel for labs behind CGNAT · installs over the network · `nixlab status`: the whole lab on one screen · works from a laptop without Nix installed (Linux or macOS).
+- **Networking:** HTTPS and a DNS name for every app, Pi-hole ad blocking, installs over the network
+- **Access:** a WireGuard VPN with access groups, single sign-on, and Tailscale or a VPS tunnel for labs behind CGNAT
+- **Data:** backups to S3 or NFS, a ZFS NAS with SMB and NFS shares, TPM-unlocked disk encryption
+- **Running it:** alerts to Telegram, Discord, ntfy or email, a status page, `nixlab status` for the whole lab on one screen
+- **Hardware:** UPS shutdown and Wake-on-LAN
+- **Your laptop:** works without Nix installed (Linux or macOS)
 
 [How it works under the hood →](https://thatbagu.github.io/nixlab/#design-principles)
 
@@ -119,7 +124,18 @@ Push the repo to GitHub, and Argo CD deploys the rest. [template/](template/) sh
 
 ## Documentation
 
-Two levels: the **[Guide](https://thatbagu.github.io/nixlab/choosing.html)** gets a lab running and keeps it running ([Getting Started](https://thatbagu.github.io/nixlab/getting-started.html), [Day to Day](https://thatbagu.github.io/nixlab/everyday.html), [App Catalog](https://thatbagu.github.io/nixlab/catalog.html), [Troubleshooting](https://thatbagu.github.io/nixlab/troubleshooting.html)); **[Advanced](https://thatbagu.github.io/nixlab/advanced.html)** covers how it works, every setting, customizing and developing nixlab ([Architecture](https://thatbagu.github.io/nixlab/architecture.html), [Settings Reference](https://thatbagu.github.io/nixlab/options/), [Customizing](https://thatbagu.github.io/nixlab/customizing.html)).
+The docs come in two levels.
+
+**[Guide](https://thatbagu.github.io/nixlab/choosing.html)**: get a lab running and keep it running.
+- [Getting Started](https://thatbagu.github.io/nixlab/getting-started.html)
+- [Day to Day](https://thatbagu.github.io/nixlab/everyday.html)
+- [App Catalog](https://thatbagu.github.io/nixlab/catalog.html)
+- [Troubleshooting](https://thatbagu.github.io/nixlab/troubleshooting.html)
+
+**[Advanced](https://thatbagu.github.io/nixlab/advanced.html)**: how it works, every setting, customizing and developing nixlab.
+- [Architecture](https://thatbagu.github.io/nixlab/architecture.html)
+- [Settings Reference](https://thatbagu.github.io/nixlab/options/)
+- [Customizing](https://thatbagu.github.io/nixlab/customizing.html)
 
 ## Comparison
 
@@ -158,7 +174,12 @@ The software is free (MIT). What you need:
 
 ## Contributing
 
-Pull requests are welcome; issues labeled [good first issue](https://github.com/thatbagu/nixlab/labels/good%20first%20issue) are a good start. See [CONTRIBUTING.md](CONTRIBUTING.md), and [Developing nixlab](https://thatbagu.github.io/nixlab/developing.html) for how the code is laid out and how to add an app, a setting or a command. Found a security problem? Report it privately: [SECURITY.md](SECURITY.md). Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md); how decisions are made is in [GOVERNANCE.md](GOVERNANCE.md), and every release is in [CHANGELOG.md](CHANGELOG.md).
+Pull requests are welcome; issues labeled [good first issue](https://github.com/thatbagu/nixlab/labels/good%20first%20issue) are a good start.
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to submit a change
+- [Developing nixlab](https://thatbagu.github.io/nixlab/developing.html): how the code is laid out, and how to add an app, a setting or a command
+- [SECURITY.md](SECURITY.md): report a security problem privately
+- [Code of conduct](CODE_OF_CONDUCT.md), [governance](GOVERNANCE.md), [changelog](CHANGELOG.md)
 
 ## Acknowledgments
 
