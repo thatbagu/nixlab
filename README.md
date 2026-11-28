@@ -139,9 +139,7 @@ Want a web UI, an app store or VMs? Umbrel, Unraid and TrueNAS are easier. nixla
 
 ## Status
 
-nixlab is in **beta** (0.x). **1.0.0 is planned for the first half of 2027**, together with a public exam: the maintainer will be examined on nixlab's own code by independent examiners, under rules anyone can verify (questions drawn by a public random seed, a livestreamed exam, signed and timestamped results). Passing it marks 1.0.0. How it works: [verified-exam](https://github.com/thatbagu/verified-exam) and its [protocol](https://github.com/thatbagu/verified-exam/blob/main/PROTOCOL.md). **Examiners wanted** (paid; established NixOS, Nix or Kubernetes community members): see the [call for examiners](https://github.com/thatbagu/verified-exam#call-for-examiners).
-
-It runs its author's three-node lab every day, and the test suite boots real clusters in VMs for every change, but few other labs run it yet. Some parts are newer than others: running without Kubernetes, the App Catalog and continuous deploys arrived in late 2026. A minor release may still ask something of you; its release notes say so under **Upgrading**. See [nixlab's own versions](https://thatbagu.github.io/nixlab/updates.html#nixlabs-own-versions).
+nixlab is in **beta** (0.x). It runs its author's three-node lab every day, and the test suite boots real clusters in VMs for every change, but few other labs run it yet. Some parts are newer than others: running without Kubernetes, the App Catalog and continuous deploys arrived in late 2026. A minor release may still ask something of you; its release notes say so under **Upgrading**. See [nixlab's own versions](https://thatbagu.github.io/nixlab/updates.html#nixlabs-own-versions).
 
 ## What it costs
 
@@ -170,8 +168,6 @@ Pull requests are welcome; issues labeled [good first issue](https://github.com/
 ## AI usage
 
 nixlab is developed with substantial help from generative AI (Claude Code), disclosed per commit with a trailer. What was used, how much, and the rules for contributions: [AI_DISCLOSURE.md](AI_DISCLOSURE.md).
-
-To show the maintainer understands the code anyway, there'll be a public exam on it, examined independently and verifiable by anyone, in the first half of 2027: [verified-exam](https://github.com/thatbagu/verified-exam) ([how it works](https://github.com/thatbagu/verified-exam/blob/main/PROTOCOL.md), [call for examiners](https://github.com/thatbagu/verified-exam#call-for-examiners)).
 
 ## License
 
