@@ -152,6 +152,30 @@ jobs:
           done
           [ ${#charts[@]} = 0 ] || cachix push thatbagu0nixlab "${charts[@]}"
 
+  # Linters that run on every change, docs included (a few minutes): the
+  # workflows (actionlint, with shellcheck for their scripts), nixlab.sh
+  # (shellcheck; the Nix-built tools are shellchecked when they build),
+  # the Renovate preset labs extend, and the docs site's links and anchors
+  # (built with mdBook, checked offline with lychee).
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - name: Workflows
+        run: nix shell nixpkgs#actionlint nixpkgs#shellcheck -c actionlint
+      - name: nixlab.sh
+        run: nix run nixpkgs#shellcheck -- -s sh tools/nixlab.sh
+      - name: Renovate preset
+        run: nix shell nixpkgs#renovate -c renovate-config-validator renovate/default.json5 renovate.json5
+      - name: Docs links and anchors
+        run: |
+          nix shell nixpkgs#mdbook-mermaid -c mdbook-mermaid install docs >/dev/null
+          nix shell nixpkgs#mdbook nixpkgs#mdbook-mermaid -c mdbook build docs -d "$RUNNER_TEMP/book"
+          nix shell nixpkgs#lychee -c lychee --offline --include-fragments --no-progress \
+            --root-dir "$RUNNER_TEMP/book" "$RUNNER_TEMP/book/**/*.html"
+
   # tools/nixlab.sh, nixlab without Nix installed, on machines without Nix.
   # Linux: Ubuntu's default block on user namespaces is explained; with them
   # allowed (as the message says), a homelab repo from the template,
@@ -206,7 +230,7 @@ jobs:
   # skipped because only docs changed. A new job goes into `needs`.
   ci-ok:
     if: always()
-    needs: [changes, checks, portable]
+    needs: [changes, checks, portable, lint]
     runs-on: ubuntu-latest
     steps:
       - env:
