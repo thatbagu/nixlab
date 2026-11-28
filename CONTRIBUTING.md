@@ -24,8 +24,9 @@ There are no extra dev dependencies. The flake itself pulls everything in.
 Issues labeled [good first issue](https://github.com/thatbagu/nixlab/labels/good%20first%20issue) are small and self-contained. Other good first contributions:
 
 - **New apps** - drop a module into `apps/` (`nix run .#new-app` scaffolds one; see `docs/adding-charts.md`). Platform services go under `modules/k8s/services/` and are imported in `modules/k8s/nixidy.nix`. Check the render with `nix run .#render`.
-- **vars.nix options** - if a service needs a new user-configurable field, add it to `vars.nix` with a clear comment and document it in `docs/configuration.md`.
-- **Documentation** - the docs live in `docs/`. Fix inaccuracies, expand thin sections, or add examples.
+- **vars.nix options** - if a service needs a new user-configurable field, declare it in `modules/vars/options.nix` and regenerate the Settings Reference (see [Developing nixlab: Adding a setting](https://thatbagu.github.io/nixlab/developing.html#adding-a-setting)).
+- **Catalog apps** - one data file in `catalog/` turns on a popular app with one line of `vars.nix` (see [Adding an app to the catalog](https://thatbagu.github.io/nixlab/developing.html#adding-an-app-to-the-catalog)).
+- **Documentation** - the docs live in `docs/`, in two levels: the Guide (running a lab) and Advanced (how it works, developing nixlab). Fix inaccuracies, expand thin sections, or add examples; see [Developing nixlab: The docs](https://thatbagu.github.io/nixlab/developing.html#the-docs).
 - **Impermanence entries** - if a service needs state across reboots, add its paths to `modules/nixos/impermanence/default.nix`.
 
 Before starting something large, open an issue to discuss the approach.
@@ -39,6 +40,8 @@ Before starting something large, open an issue to discuss the approach.
 CI runs every check on your pull request (forks too: nixlab's binary cache is readable without a token). A new setting or feature comes with a test: usually a test configuration in `tests/default.nix` (it gets evaluation and render checks for free) and a few assertions; see [Testing & CI](https://thatbagu.github.io/nixlab/testing.html). If you also tried it on real machines, say so in the pull request.
 
 ## Repository layout
+
+[Developing nixlab](https://thatbagu.github.io/nixlab/developing.html) walks through the code in more detail.
 
 nixlab is a library flake; homelabs use it as an input (`nix flake init -t github:thatbagu/nixlab`).
 
@@ -96,6 +99,15 @@ chore: bump pihole to 2025.11.1
 
 Subject line: imperative mood, no period, 72 characters max.
 Body: explain the *why*, not the *what*, when it's not obvious.
+
+## Use of generative AI
+
+nixlab itself is largely written with AI assistance (see [AI usage disclosure](AI_DISCLOSURE.md)), and AI-assisted contributions are welcome on the same terms:
+
+- **Disclose it in each commit** with a trailer naming the tool and model, e.g. `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`, or `Assisted-by: <tool> (<model and version>)`. Mention in the pull request how the tool helped (wrote the code, drafted the docs, reviewed only). Contributions without AI need nothing.
+- **You are the author.** You must understand every line you submit, be able to explain its design, and have run it: the same bar as code you typed yourself. Pull requests that look generated and unreviewed will be closed.
+- **Licensing:** make sure your tool's terms don't restrict how its output can be used under the MIT license, and that the output doesn't reproduce third-party code. If it does, the code needs its license and attribution, or it can't be contributed.
+- **Tests and checks still decide.** AI-assisted or not, a change comes with tests and passes CI.
 
 ## Releasing
 
