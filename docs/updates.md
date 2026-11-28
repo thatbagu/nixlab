@@ -137,7 +137,7 @@ nixlab is before 1.0: it's still finding its shape, so a minor release may ask s
 | **patch** (0.31.0 → 0.31.1) | Fixes. Nothing to do. |
 | **minor** (0.30 → 0.31) | New options and features, off or harmless by default. Usually nothing to do. When something in `vars.nix`, or a step on the cluster, does need changing, the release notes say so first, under **Upgrading**. |
 
-1.0 will mean those minor releases stop asking anything of you: breaking changes then wait for 2.0. It's planned for the first half of 2027, together with a public, independently examined exam of the maintainer's knowledge of the code ([verified-exam](https://github.com/thatbagu/verified-exam)). (Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x, on the same commits.)
+1.0 will mean those minor releases stop asking anything of you: breaking changes then wait for 2.0. (Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x, on the same commits.)
 
 Every release's notes end with **Upgrading**, which says what to do, if anything. Each release is also tested against the previous one's deployed state (`vm-upgrade`), so an upgrade can't fail on objects Kubernetes won't change in place.
 
