@@ -216,6 +216,16 @@ Whether to use the Cloudflare integration.
 
 Pi-hole, local DNS, the VPN and Nextcloud (over the VPN) work the same either way.
 
+### A static public IP: `cloudflare.publicIp`, `cloudflare.ddns.enable`
+
+With Cloudflare, a DDNS job keeps nixlab's public records (`vpn.<domain>`, the proxies', your `cloudflare.ddns.records`) at your public IP, checking every 5 minutes. If your IP doesn't change:
+
+```nix
+cloudflare.publicIp = "203.0.113.7";   # the records point here: no lookups, checked hourly
+```
+
+Or, to keep the records yourself (in Cloudflare's dashboard, Terraform, ...): `cloudflare.ddns.enable = false;`. Both work the same with or without Kubernetes.
+
 ### `cloudflare.ddns.records`
 
 **Type:** list of `{ name; proxied ? false; zone ? ...; }`  

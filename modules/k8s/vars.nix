@@ -203,7 +203,14 @@ rec {
     in
     {
       inherit records;
-      errors = builtins.concatMap (r:
+      # cloudflare.ddns.enable = false: no DDNS job (you keep the records).
+      enable = cloudflare && (userVars.cloudflare.ddns.enable or true);
+      # cloudflare.publicIp: a static IP, written instead of looked up.
+      publicIp = userVars.cloudflare.publicIp or null;
+      errors = (let ip = userVars.cloudflare.publicIp or null; in
+        if ip != null && builtins.match "([0-9]{1,3}\\.){3}[0-9]{1,3}" ip == null
+        then [ "cloudflare.publicIp: ${ip} isn't an IPv4 address (like 203.0.113.7)" ] else [ ])
+        ++ builtins.concatMap (r:
         if r.name != r.zone && !hasSuffix ".${r.zone}" r.name
         then [ "cloudflare.ddns.records: ${r.name} isn't in its zone ${r.zone}" ] else [ ]) records;
     };
