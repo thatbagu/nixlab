@@ -187,9 +187,9 @@ Pull requests are welcome; issues labeled [good first issue](https://github.com/
 nixlab is developed with substantial help from generative AI. This section is the project-level summary; the per-commit record is in git.
 
 - **Tool and model:** [Claude Code](https://claude.com/claude-code) with Claude Opus 5.5 (Anthropic). The commit history records no other generative AI tools.
-- **Extent:** as of 2026-11-29, 265 of the 335 non-merge commits on `main` (about 79%) were written with it. That includes code (NixOS and Kubernetes modules, the `nixlab` tools, tests), documentation and commit messages.
-- **Human responsibility:** the maintainer directs every AI-assisted change, and is responsible for everything merged. Changes land through pull requests that must pass CI: evaluation and full builds of every node, rendered manifests, and VM tests that boot real clusters.
-- **Per-commit provenance:** every AI-assisted commit carries a machine-readable trailer naming the model, `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. The record lives in the repository itself, not on a third-party platform. To list them:
+- **Extent:** as of 2026-11-29, 265 of the 335 non-merge commits on `main` (about 79%) were written with it, including code (NixOS and Kubernetes modules, the `nixlab` tools, tests), documentation (this section too) and commit messages. Of the other 70, 30 are Renovate's dependency updates and 40 are the maintainer's commits without the trailer.
+- **Human responsibility:** the AI works from the maintainer's instructions; the maintainer decides what is built and merged, and is responsible for it. Changes land through pull requests and are checked by CI: evaluation and full builds of every node, rendered manifests, and VM tests that boot real clusters.
+- **Per-commit provenance:** AI-assisted commits carry a machine-readable trailer naming the model, `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. The record lives in the repository itself, not on a third-party platform; prompts and session logs aren't published. To list them:
 
   ```sh
   git log --no-merges --grep='^Co-Authored-By: Claude' --format='%h %ad %s' --date=short
