@@ -99,7 +99,7 @@ Body: explain the *why*, not the *what*, when it's not obvious.
 
 ## Use of generative AI
 
-nixlab itself is largely written with AI assistance (see [AI usage disclosure](README.md#ai-usage-disclosure)), and AI-assisted contributions are welcome on the same terms:
+nixlab itself is largely written with AI assistance (see [AI usage disclosure](AI_DISCLOSURE.md)), and AI-assisted contributions are welcome on the same terms:
 
 - **Disclose it in each commit** with a trailer naming the tool and model, e.g. `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`, or `Assisted-by: <tool> (<model and version>)`. Mention in the pull request how the tool helped (wrote the code, drafted the docs, reviewed only). Contributions without AI need nothing.
 - **You are the author.** You must understand every line you submit, be able to explain its design, and have run it: the same bar as code you typed yourself. Pull requests that look generated and unreviewed will be closed.
