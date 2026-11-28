@@ -27,8 +27,8 @@ let
   statusHost = "status.${userVars.domain}";
   statusPort = 8099;
   healthchecks = nixidyEnv.config.nixlab.healthchecks or { };
-  ddnsDomains = lib.optional k8sVars.nativeVpn "vpn.${userVars.domain}"
-    ++ map (r: r.name) (lib.filter (r: (r.ip or null) == null) k8sVars.ddns.records);
+  ddnsRecords = lib.optional k8sVars.nativeVpn { name = "vpn.${userVars.domain}"; zone = userVars.domain; proxied = false; }
+    ++ k8sVars.ddns.records;
   # What Caddy serves: each app, and the status page.
   routes = map (a: { inherit (a) host; target = "${addressOf a}:${toString a.port}"; }) apps
     ++ lib.optional statusPage { host = statusHost; target = "127.0.0.1:${toString statusPort}"; };
@@ -81,13 +81,20 @@ in
     };
 
     # DDNS with Cloudflare: the VPN's endpoint (vpn.<domain>, with the VPN on)
-    # and your ddns.records follow your public IP. (Records pinned to an
-    # address, ip = ..., are the cluster's DDNS only.)
-    services.cloudflare-dyndns = lib.mkIf (cloudflare && ddnsDomains != [ ]) {
-      enable = true;
-      apiTokenFile = config.sops.secrets.nixlab-cloudflare-token.path;
-      domains = ddnsDomains;
-      proxied = false;
+    # and your ddns.records, at your public IP (or their own address, or
+    # cloudflare.publicIp): the same script as the cluster's (lib/ddns.nix).
+    systemd.services.nixlab-ddns = lib.mkIf (k8sVars.ddns.enable && ddnsRecords != [ ]) {
+      description = "Keep the public DNS records at the public IP (Cloudflare)";
+      after = [ "network-online.target" ];
+      wants = [ "network-online.target" ];
+      path = [ pkgs.curl pkgs.jq ];
+      script = nixlab.ddns.script { records = ddnsRecords; inherit (k8sVars.ddns) publicIp; tokenFile = "$CREDENTIALS_DIRECTORY/token"; };
+      # The token (root's) handed to the unit's own user.
+      serviceConfig = { Type = "oneshot"; DynamicUser = true; LoadCredential = "token:${config.sops.secrets.nixlab-cloudflare-token.path}"; };
+    };
+    systemd.timers.nixlab-ddns = lib.mkIf (k8sVars.ddns.enable && ddnsRecords != [ ]) {
+      wantedBy = [ "timers.target" ];
+      timerConfig = { OnBootSec = "1min"; OnUnitActiveSec = "${toString (nixlab.ddns.minutes k8sVars.ddns.publicIp)}min"; };
     };
 
     services.pihole-ftl = lib.mkIf pihole {

@@ -126,6 +126,16 @@ Your domain. Every app is at `https://<app>.<domain>`. With [`cloudflare.enable`
 
 Pi-hole, local DNS, the VPN and Nextcloud (over the VPN) work the same either way. Set it **before** `nixlab init`, so it asks for the right secrets.
 
+### A static public IP: `cloudflare.publicIp`, `cloudflare.ddns.enable`
+
+With Cloudflare, a DDNS job keeps nixlab's public records (`vpn.<domain>`, the proxies', your `cloudflare.ddns.records`) at your public IP, checking every 5 minutes. If your IP doesn't change:
+
+```nix
+cloudflare.publicIp = "203.0.113.7";   # the records point here: no lookups, checked hourly
+```
+
+Or, to keep the records yourself (in Cloudflare's dashboard, Terraform, ...): `cloudflare.ddns.enable = false;`. Both work the same with or without Kubernetes.
+
 ### `cloudflare.ddns.records`
 
 More records the DDNS job keeps pointed at your public IP every 5 minutes, next to nixlab's own. `proxied = true` puts a record behind Cloudflare's proxy. A name under `domain` is in that zone; any other name is taken as its zone's apex, so set `zone` for a subdomain of another zone. The token needs access to every zone used, and the job fails visibly if one is refused.

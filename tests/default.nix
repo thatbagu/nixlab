@@ -677,6 +677,11 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     (is (lib.hasInfix ''update_record "$ZONE_ID_1" "example.org" true'' (ddnsScript labs.edge) && lib.hasInfix ''update_record "$ZONE_ID_1" "www.example.org" false'' (ddnsScript labs.edge)) "DDNS: your records, in their zone")
     (is (lib.hasInfix ''update_record "$ZONE_ID_0" "extra.yourdomain.example.com" false'' (ddnsScript labs.edge)) "DDNS: a record under <domain> is in its zone")
     (is (lib.hasInfix "jq -e '.success'" (ddnsScript labs.default)) "DDNS: Cloudflare's replies are checked")
+    (is (let l = mkTestLab { overrides.cloudflare.publicIp = "203.0.113.7"; }; j = object l "cloudflare-ddns" "CronJob" "cloudflare-ddns"; in
+        j.spec.schedule == "0 * * * *" && lib.hasInfix "CURRENT_IP=203.0.113.7" (ddnsScript l) && !(lib.hasInfix "ipify" (ddnsScript l)))
+      "cloudflare.publicIp: the records at the static IP, no lookups, checked hourly")
+    (is ((object labs.default "cloudflare-ddns" "CronJob" "cloudflare-ddns").spec.schedule == "*/5 * * * *") "DDNS follows a changing IP every 5 minutes")
+    (is (!hasApp (mkTestLab { overrides.cloudflare.ddns.enable = false; }).nixidyEnv "cloudflare-ddns") "cloudflare.ddns.enable = false: no DDNS")
     (is (lib.hasInfix "--node-label=node-role=master" (flags labs.default "tmaster") && lib.hasInfix "--node-label=node-role=worker" (flags labs.default "tworker")) "nodes are labelled by role")
     (is (!lib.hasInfix "leader-elect" (flags labs.default "tmaster")) "default: k3s' own leader election")
     (is (lib.hasInfix "--kube-controller-manager-arg=leader-elect-lease-duration=60s" (flags labs.edge "tmaster") && !lib.hasInfix "leader-elect" (flags labs.edge "tworker")) "leaderElection: masters only")
@@ -1577,9 +1582,19 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       && lib.elem "[CONNECTED] == true" (lib.head c.services.gatus.settings.endpoints).conditions
       && lib.hasInfix "reverse_proxy 127.0.0.1:8099" c.services.caddy.virtualHosts."status.yourdomain.example.com".extraConfig)
       "with statusPage.enable: Gatus at status.<domain>, a monitor per native app")
-    (is (let c = master (mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides = { cloudflare.enable = true; vpn.enable = true; }; })); in
-      c.services.cloudflare-dyndns.enable && lib.elem "vpn.yourdomain.example.com" c.services.cloudflare-dyndns.domains
-      && c.services.cloudflare-dyndns.apiTokenFile == c.sops.secrets.nixlab-cloudflare-token.path) "with Cloudflare: DDNS keeps the VPN's endpoint on your public IP")
+    (is (let c = master (mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides = { cloudflare.enable = true; vpn.enable = true;
+        cloudflare.ddns.records = [ { name = "pinned.yourdomain.example.com"; ip = "198.51.100.4"; } ]; }; })); s = c.systemd.services.nixlab-ddns; in
+      lib.hasInfix ''update_record "$ZONE_ID_0" "vpn.yourdomain.example.com" false'' s.script
+      && lib.hasInfix ''"pinned.yourdomain.example.com" false 198.51.100.4'' s.script
+      && lib.hasInfix "curl -sf https://api.ipify.org" s.script
+      && s.serviceConfig.LoadCredential == "token:${c.sops.secrets.nixlab-cloudflare-token.path}"
+      && c.systemd.timers.nixlab-ddns.timerConfig.OnUnitActiveSec == "5min")
+      "with Cloudflare: DDNS keeps the VPN's endpoint on your public IP, and a pinned record at its own address")
+    (is (let c = master (mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides = { cloudflare = { enable = true; publicIp = "203.0.113.7"; }; vpn.enable = true; }; })); s = c.systemd.services.nixlab-ddns.script; in
+      lib.hasInfix "CURRENT_IP=203.0.113.7" s && !(lib.hasInfix "ipify" s) && c.systemd.timers.nixlab-ddns.timerConfig.OnUnitActiveSec == "60min")
+      "cloudflare.publicIp: the records at the static IP, no lookups, checked hourly")
+    (is (!((master (mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides = { cloudflare = { enable = true; ddns.enable = false; }; vpn.enable = true; }; }))).systemd.services ? nixlab-ddns))
+      "cloudflare.ddns.enable = false: no DDNS (natively)")
     (is (let p = mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.pihole.enable = true; }); c = master p; in
       c.services.pihole-ftl.enable && lib.elem "192.168.1.10 whoami.yourdomain.example.com" c.services.pihole-ftl.settings.dns.hosts)
       "with pihole.enable: Pi-hole natively, the app's name pointing at the gateway")
@@ -1733,6 +1748,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     (is ((lib.head (k8sVars { cloudflare.ddns.records = [ { name = "app.yourdomain.example.com"; ip = "203.0.113.5"; } ]; }).ddns.records).ip == "203.0.113.5")
       "a DDNS record pinned to an address keeps it (the tunnel's VPS)")
     (is (lib.elem "cloudflare.ddns.records: www.other.org isn't in its zone example.org" (k8sVars { cloudflare.ddns.records = [ { name = "www.other.org"; zone = "example.org"; } ]; }).errors) "a DDNS record outside its zone")
+    (is (lib.elem "cloudflare.publicIp: home isn't an IPv4 address (like 203.0.113.7)" (k8sVars { cloudflare.publicIp = "home"; }).errors) "a public IP that isn't one is reported")
     (is ((k8sVars { vpn.enable = false; pihole.enable = false; }).errors
       == [ "nextcloud.enable needs vpn.enable = true" "nextcloud.enable needs pihole.enable = true" ])
       "Nextcloud without its layers is reported")

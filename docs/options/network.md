@@ -23,8 +23,12 @@ Your domain and LAN, the services' addresses, the VPN and the edge proxy. All of
 
 Cloudflare: Let's Encrypt certificates, public DNS records and DDNS. Off: an internal certificate authority.
 
+- **`cloudflare.ddns.enable`**: Keep them (every 5 minutes, or hourly with publicIp). Off: you manage the records yourself.
+  <br>*boolean*, default `true`
 - **`cloudflare.enable`**: Use Cloudflare (needs cloudflare_token in the secrets).
   <br>*boolean*, default `true`
+- **`cloudflare.publicIp`**: Your static public IP: the DNS records point there (no lookups). Null: DDNS follows your public IP.
+  <br>*null or string*, default `null`
 
 
 ## `network`
