@@ -1,0 +1,1238 @@
+# Changelog
+
+Every nixlab release, newest first. Each one ends with **Upgrading**: what to do, if anything. How versions work: [nixlab's own versions](https://thatbagu.github.io/nixlab/updates.html#nixlabs-own-versions).
+
+Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the same commits.
+
+## Unreleased
+
+### New
+
+#### New labs use the newest release, and Renovate brings the next ones
+`nix flake init -t github:thatbagu/nixlab/<version>` and `sh nixlab.sh new` start a repo pinned to the newest release (`github:thatbagu/nixlab/vX.Y.Z`) instead of nixlab's `main`. Renovate's preset now opens a pull request for each new nixlab release, with `flake.lock` updated to match: patch releases merge by themselves once CI passes, minor releases wait for you.
+
+### Upgrading
+If your `flake.nix` says `github:thatbagu/nixlab` with no version, it follows nixlab's `main`. Pin it to a release to get tested releases and their pull requests: `inputs.nixlab.url = "github:thatbagu/nixlab/v0.31.1";`, then `nix flake update nixlab`.
+
+## v0.31.1: only the edge proxy reaches the gateway
+
+*Released 2026-11-28.*
+
+### Security
+
+#### Only the edge proxy reaches the gateway (#152)
+With the edge proxy on (`edge.enable`), Traefik takes each client's address from the PROXY protocol, and it trusted that from the whole pod network. Any pod in the cluster could connect to Traefik directly and claim any client address, getting past IP-based access rules and into the logs as someone else.
+
+A NetworkPolicy now lets only the edge proxy (HAProxy) reach Traefik's listeners. Traefik's health checks and metrics stay reachable. The policy is enforced by k3s's network policy controller with flannel, the default, and by Cilium with `network.stack = "cilium"`. CI checks both directions: HTTPS still flows through the edge, and a pod going around it is refused.
+
+### Upgrading
+Nothing to change. Labs without `edge.enable` aren't affected.
+
+## v0.31.0: a homelab without Kubernetes, continuous deploys, Compose apps, per-app login
+
+*Released 2026-11-28.*
+
+### New
+
+#### A homelab without Kubernetes (#96, #97, #106)
+`kubernetes.enable = false` runs the whole platform as plain NixOS services on one machine, with no k3s:
+- Caddy as the gateway, with HTTPS from Let's Encrypt (Cloudflare DNS) or an internal certificate authority;
+- Pi-hole for LAN DNS and ad blocking, with blocklists;
+- a WireGuard VPN, with per-group access limits;
+- Prometheus and Alertmanager, with the same alert rules as on Kubernetes;
+- a status page, dynamic DNS, and per-app backups.
+
+Every app runs natively (`runtime = "native"`). `nixlab init` now asks whether you want one machine kept simple (no Kubernetes), one machine with Kubernetes, or a cluster. See "Without Kubernetes" in the docs.
+
+#### Continuous deploys of the nodes (#91, #98, #99, #107)
+`autoUpgrade.mode = "continuous"` deploys each commit to `main` to your nodes within about a minute (with [comin](https://github.com/nlewo/comin)), instead of overnight.
+- **Staggered:** masters go first, then each next node `autoUpgrade.staggerSeconds` (default 60) later.
+- **A failed deploy** leaves the node on its last good generation.
+- **`nixlab status`** shows each node's last deployed commit and whether it worked.
+- **`binaryCache = { url; publicKey; }`:** nodes download their upgrades from your binary cache (e.g. Cachix, filled by the template's CI) instead of building them.
+
+#### Apps
+- **`nixlab.composeApp` (#93, #104):** a Docker Compose file as one app, on Kubernetes or natively under Podman, routed and backed up like any other.
+- **`auth = true` (#100):** a login page (oauth2-proxy with the lab's SSO) in front of any app, not only over the VPN.
+- **`stateOn = "nas"` (#92):** a native app's data on the nixlab NAS, so moving the app to another node is a restart.
+- **`devices` (#94):** pass a device (e.g. `/dev/ttyUSB0`) through to an app. On Kubernetes, the app is pinned to the node that has it.
+- **`healthcheck`, status page and `nixlab routes` (#94):** a generated status page with uptime monitors for your apps, and `nixlab routes` lists every route (host → app, runtime, node).
+
+#### Machines and tools
+- **`nixlab replace-node` (#101):** a new machine in place of a node: drains it, installs the new one under the same role and cleans up.
+- **Network boot (#105):** `nixlab netboot` is now tested end to end. An empty machine boots nixlab's installer over the LAN, ready for `nixlab install`, and the installer image builds much faster.
+- **Remote access through a VPS (#97):** `tunnel` (in `vars.nix`) reaches your lab through a small VPS you name (rathole), for connections behind CGNAT, with no open port at home. nixlab configures the VPS too (`nixosModules.tunnel-server`).
+- **`nix run .#vm` (#94):** your own lab as a local VM, with its real config and test secrets, to try changes before pushing.
+- **Leak guard (#94):** the template's pre-commit hook, and `nixlab doctor`, refuse private keys, `.env` files and unencrypted Secret files.
+
+### Security
+
+**SSO, on the VPN (#119), affecting earlier releases too:** any VPN user could log in through the SSO as someone else (another user's ID, email and groups, e.g. into their Nextcloud). Caddy stripped only one of the identity headers Dex reads. Now it strips all of them. **Upgrade if you use `sso.enable`.**
+
+**NAS shares (#119):** users listed in `readOnlyUsers` could write. Shares are now read-only except for their `users`.
+
+Found by a code review of this release's new network-facing code before it shipped (#117):
+- **Native container apps:** their port was reachable from the whole LAN, past the gateway's HTTPS and any login (Podman's port forwarding skips the firewall's input rules). Now only the lab's own machines reach it, and a VM test checks this from a second machine on the LAN.
+- **`auth = true` on a native app:** silently dropped. It's now refused with what to do instead, until the native gateway can put a login in front.
+- **VPN without Kubernetes:** a removed user kept access until a reboot. Changing the peers now restarts WireGuard.
+- **The tunnel's VPS:** the token was readable by every local user. It's now root only.
+
+### Fixes
+
+#### Clear messages for common `vars.nix` mistakes (#116)
+Typos inside a section or a node (`monitoring.enabel`) get a "did you mean" warning instead of being silently ignored. The template's placeholder SSH key is flagged, and `nixlab install` refuses it, since you couldn't log in afterwards. So is the example domain with Cloudflare on. A disk without `/dev/`, a time zone that isn't `Region/City`, and a missing `hosts/<name>/hardware-configuration.nix` each get a message saying how to fix it. Type errors now name `vars.nix`.
+
+#### More from the review (#117)
+- DDNS records pinned with `ip = ...` (the tunnel setup) are no longer moved to your public IP.
+- Compose apps with `stateOn = "nas"` keep their volumes on the NAS (before, they silently stayed on the node).
+- Without Kubernetes, disk health (SMART) is monitored and alerts.
+- With continuous deploys, no more false "upgrade not running" alerts after quiet days.
+- Per-app login with Cilium's gateway, or OIDC without an issuer, is refused at render time instead of failing later.
+
+#### `nixlab-backup-now` waits for the backup it started (#113)
+If a volume's backup was already running (e.g. the first one, right after the volume appeared), `backup-now` could report done before your data reached S3. `reinstall` and the migration runbook use it right before wiping a machine. It now waits for a running backup to finish before starting its own, and fails loudly if VolSync reports a backup that didn't run after the request.
+
+#### The command-line tools (#118)
+- **`nixlab rekey`:** following its printed steps, `--finish` could remove the old key while your Kubernetes Secrets in git were still encrypted for it alone, breaking every app that uses them. The steps now include `secrets/k8s/`, and `--finish` checks that the new key opens every Secret first. **If you rekeyed with an earlier version:** check that your current key opens every file: `for f in secrets/k8s/*/*.yaml; do sops -d "$f" >/dev/null || echo "$f"; done`. Re-encrypt any it lists with the key that still opens them (`SOPS_AGE_KEY_FILE=<that key> sops updatekeys -y <file>`).
+- **`nixlab move-app`:** apps with two or more volumes no longer fail halfway.
+- **`nixlab replace-node`:** keeps the old node's settings (an encrypted node's replacement is encrypted too), and checks everything before changing anything.
+- **`nixlab reinstall`:** stops when the node doesn't come back instead of carrying on. `--new-cluster` is only accepted for the only master, where it belongs. A reinstalled master of a multi-master cluster can rejoin.
+- **`nixlab secrets set`:** a private key piped in keeps its final newline (OpenSSH refused it without).
+- **The leak guard:** also checks staged files that were deleted from disk, and files with non-ASCII names.
+
+#### Nodes, VPN and NAS (#119)
+- **Tailscale, the NAS and the UPS** now work when a node's key in `nodes` differs from its hostname, as in the template (`nodes.master = { hostname = "mymaster"; }`). Before, they were set up nowhere. They can be named by either.
+- **Rollback:** nodes keep two weeks of system generations. The weekly cleanup deleted every old one, so the documented rollback to the previous generation wasn't possible.
+- **The VPN on Kubernetes** recovers from a container restart instead of crash-looping until its pod is deleted.
+- **k3s** cleans up a previous cluster's pod network after its state is wiped.
+- **Argo CD:** a namespace holding both an app's Secret and a backed-up volume's no longer shows as a shared resource, OutOfSync.
+- **NAS:** a pool from another machine (moved disks) gets a clear "import it" message instead of advice to wipe its disks. A native app on the NAS without state paths no longer breaks the NAS setup.
+
+#### Pi-hole blocks ads from the first boot (#115)
+Without Kubernetes, Pi-hole could boot with ad blocking silently off: it missed the signal to load its blocklists while still starting up. The loader now checks that a listed domain is blocked and reloads Pi-hole until it is.
+
+#### A fresh cluster comes up about 11 minutes sooner (#95)
+Argo CD retried failed syncs with a backoff of up to 5 minutes, so the last apps of a new cluster waited idle. It now retries every minute at most.
+
+#### Renovate (#105, #109)
+- **Flake inputs:** Renovate now refreshes `flake.lock` in a weekly pull request (nixpkgs: NixOS, k3s, the kernel). Before, branch-following inputs were never updated.
+- **Commit author:** commits are authored by `renovate[bot]`, not Renovate's default author, which is a real GitHub account.
+- **No token:** the workflow skips with a warning instead of failing every day.
+
+### Upgrading
+Nothing to change in `vars.nix`: every new feature is off until you turn it on.
+
+Repos created from the template before this release keep their own copies of the template's files. Worth copying from `template/` if you want them:
+- `.github/workflows/renovate.yml`: the commit author fix and the skip without a token;
+- `.github/workflows/ci.yml`: pushing node builds to your binary cache (for `binaryCache`);
+- `.githooks/pre-commit`: the leak guard (`git config core.hooksPath .githooks`).
+
+## v0.30.0: native apps; secrets migrate keeps multi-line values intact
+
+*Released 2026-11-25.*
+
+### New
+
+#### Apps that run natively on a node (#87, #88)
+An app (`nixlab.app`) can now run directly on a node instead of in Kubernetes, from its image under Podman or from its NixOS module. It keeps what a Kubernetes app gets: HTTPS through the gateway, persistent data, its Secrets, and per-app backups into the same repositories as Kubernetes apps. `nixlab move-app <app> native|kubernetes` moves an app between the two, with its data. See "On Kubernetes or natively on a node" in Adding Apps.
+
+### Fixes
+
+#### `nixlab secrets migrate` keeps multi-line values intact (#89)
+v0.29.0's `migrate`, and `sync` when copying a value between Secrets, dropped a value's trailing newline. A private key without its final newline doesn't load: on a live cluster, an OpenSSH host key stopped loading and would have broken its SSH server at the next restart. Values are now copied byte for byte.
+
+**If you already migrated with v0.29.0** and have multi-line values (SSH or TLS keys): check them. `nixlab secrets get <value>` shows what's stored. Set the right one with `nixlab secrets set <value>`, or with `sops set` on its file in `secrets/k8s/`.
+
+#### Native apps no longer break multi-machine setups' tests (#89)
+Since native apps, the multi-machine VM tests failed with "infinite recursion": native apps derived their NixOS modules from module arguments. The node's module list now carries them.
+
+#### `nixlab move-app` (#89)
+`move-app` is a `nixlab` command, like the rest.
+
+### Upgrading
+Nothing to change in `vars.nix`.
+
+## v0.29.0: nixlab <command>, secrets per file (migration needed), lifecycle tools, Cilium
+
+*Released 2026-11-24.*
+
+### Upgrading: one step required
+**Kubernetes Secrets moved out of `secrets.yaml`** into one encrypted file each, under `secrets/k8s/` (#82). After upgrading, in your repository:
+
+```sh
+nixlab secrets migrate
+git add secrets/k8s .sops.yaml secrets.yaml && git commit -m "secrets: one file per Kubernetes Secret" && git push
+```
+
+Until then, the `nixlab-secrets` app can't render, and changes to secrets don't apply. Existing Secrets and running apps aren't affected meanwhile.
+- **If you pass your own `secretsFile` to `mkNixlab`:** also pass `secretsDir = ./secrets/k8s;`.
+- **Your own render workflow:** make sure it also runs on changes under `secrets/`.
+- **Use v0.29.1 or later to migrate:** v0.29.0's `migrate` drops the trailing newline of multi-line values, such as SSH or TLS private keys, which then don't load.
+
+### New
+
+- **One command: `nixlab <command>`** (#85), on your workstation and on the nodes, with `nixlab help` and a generated Command line page. The older forms (`nix run .#X`, `nixlab-X`) keep working.
+- **Secrets, one file per Kubernetes Secret** (#82). `nixlab secrets list | sync | set | get | edit | migrate`. Apps can declare their own Secrets.
+- **Lifecycle tools** (#81): `nixlab add-node`, `upgrade`, `status`, `doctor`. Settings can also live in `vars.toml`, apps can come from Helm charts (`chartApp`), and there's a migration runbook.
+- **Cilium** as the network stack and gateway (#84), opt-in.
+- **`nixlab.database`** (#83): PostgreSQL for an app, with a generated password.
+- **Renovate** for updates (#79). `nixlab update` stays for updating yourself.
+- **Typed settings** (#75, #86): `vars.nix` is checked against types, with a readable settings reference.
+- **Community docs** (#80): showcase, costs, issue templates, contributing.
+
+_These notes were corrected: the release was first published listing only #85._
+
+## v0.28.0: Flux as an alternative to Argo CD
+
+*Released 2026-11-24.*
+
+### New
+
+#### Flux as an alternative to Argo CD (#71)
+`gitops.engine = "flux"` deploys the same render with Flux instead of Argo CD. The default stays `"argocd"`, and an Argo CD setup's render is unchanged.
+
+- **Sync waves:** each app waits for the wave before it (`dependsOn`).
+- **Longhorn:** suspended, Flux's version of a manual sync; the bootstrap applies it once.
+- **Bootstrap:** a `flux-bootstrap` unit on the master, plus the `flux` CLI.
+- **Monitoring:** the Flux controllers are scraped, with a new `FluxNotReady` alert. Each engine only gets its own GitOps alerts.
+- **Tests:** the `vm-flux-bootstrap` VM test syncs every layer of a fresh cluster through Flux.
+
+#### Fix
+`nix run .#update -- vm-images` no longer exits silently when an image pattern matches nothing.
+
+### Upgrading
+Nothing to change in `vars.nix`. With Argo CD (the default), nothing changes.
+
+_These notes were corrected: the release was first published with the notes meant for the next one._
+
+## v0.27.0: nixlab-longhorn-prune-backups
+
+*Released 2026-11-24.*
+
+### New
+
+#### `nixlab-longhorn-prune-backups`: clear out backups of volumes that no longer exist (#78)
+Longhorn never deletes the backups of a deleted volume: a removed app, or every volume of a cluster rebuilt with `--new-cluster`. On a live cluster, a few rebuilds left 34 such backup sets next to the 11 of its live volumes.
+
+On a master with Longhorn backups, `sudo nixlab-longhorn-prune-backups`:
+- lists the leftovers, with each one's last backup
+- deletes them once you confirm
+- keeps ones newer than 7 days (`--older-than <days>`), so a rebuild's old backups survive while you check the new cluster.
+
+`reinstall --new-cluster` points to it when it's done.
+
+### Upgrading
+Nothing to change in `vars.nix`.
+
+## v0.26.2: KubeJobFailed clears after a later success; backup schedule time zones documented
+
+*Released 2026-11-23.*
+
+### Fixes
+
+#### `KubeJobFailed` no longer fires forever after one hiccup (#76)
+Kubernetes keeps a CronJob's last failed run. A single DDNS run that failed during maintenance kept `KubeJobFailed` firing, and repeating to the notification channel, for two days, while every later run succeeded. A scheduled job's failed run now stops counting once a later run of the same CronJob succeeds. Other failures still alert. In the full monitoring flavor, nixlab's rule replaces the chart's.
+
+#### Docs: which clock the backup schedules use (#77)
+Longhorn's volume backups (`backups.schedule`) and the Nextcloud database dump (`dumpSchedule`) run in the **nodes' time zone** (`timezone`), not UTC as the docs said. Per-app backups (`backups.apps.schedule`) do run in UTC.
+
+### Verified on a live cluster
+An unattended night, checked the next morning:
+- **Upgrades:** all three nodes upgraded on schedule, one after another.
+- **Backups:** every Longhorn and per-app backup succeeded.
+- **Longhorn restore:** a fresh Longhorn backup restored into a new volume and matched the live data.
+
+### Upgrading
+Nothing to change in `vars.nix`. If you set `backups.schedule` thinking it was UTC, it's in your nodes' time zone.
+
+## v0.26.1: pod traffic on the node's own interface; deploys don't hang on the founder guard
+
+*Released 2026-11-22.*
+
+### Fixes
+
+#### Pod traffic between nodes on the right interface (#72)
+flannel, which carries pod traffic between nodes, picked the interface with the default route, even when k3s was given the node's address. On a node with a second network (Wi-Fi next to Ethernet, a VPN holding the default route, a VM's NAT), pods on different nodes couldn't reach each other. A node with `nodes.<name>.address` now carries pod traffic on the interface that holds that address. Found by the new two-machine VM test (#73).
+
+#### Smaller fixes (#72)
+- **The founding-master guard (v0.26.0) no longer hangs deploys.** When it refused to start a second cluster, k3s kept restarting and `nixos-rebuild` never returned. The deploy now finishes, with the message in the journal.
+- **No stale pod network after a role switch.** After a reinstall or switching a node's role in place, the old cluster's pod network leftovers gave the first pods addresses nothing routes. They're cleared when k3s starts without its state.
+
+### Verified on a live cluster
+- **Renewed certificates:** after a forced renewal, the VPN proxy served the new certificate within a minute by itself, and VPN auto-login kept working.
+- **Upgrade alerts:** a failed nightly upgrade reached ntfy as `NixlabUpgradeFailed` about a minute later, and cleared once fixed.
+- **Restore drill:** every per-app backup restored from R2 onto another machine and matched the live data: WireGuard's files, Pi-hole's database and lists, a valid Nextcloud database dump, Nextcloud's files and config.
+
+### Upgrading
+Nothing to change in `vars.nix`.
+
+## v0.26.0: renewed certificates picked up; single sign-on and HA conversion fixed
+
+*Released 2026-11-21.*
+
+### Highlights
+
+Found by trying, on a live 3-node cluster, the setups that had only run in VMs: high availability, single sign-on, and the single-node profile.
+
+#### The VPN proxy picks up renewed certificates (#67)
+**This affects every setup.** Caddy, the VPN proxy in front of Nextcloud, reads its certificate only at start, and its admin API is off. After cert-manager renewed the certificate, Caddy kept serving the old one (seen live). So at the old one's expiry, VPN access to Nextcloud would have broken. Caddy now restarts when its certificate changes.
+
+#### Single sign-on works with Nextcloud, on and off (#67)
+- **Nextcloud couldn't reach Dex at all.** Inside the cluster, `auth.<domain>` is a cluster address, and Nextcloud refuses those, so every OIDC login ended in a 404. That's now allowed while SSO is on.
+- **The provider setup no longer gives up.** It ran once, before Dex's certificate existed, and never again. It now waits for Dex.
+- **Turning SSO off no longer locks everyone out.** It used to leave Nextcloud sending everyone to a Dex that was gone. It's now cleaned up.
+
+Verified live: two existing users were signed in through Dex into their own accounts, then back to the VPN header login when SSO was turned off.
+
+#### Turning workers into masters (#66)
+- **Converting workers no longer splits the cluster.** A worker whose hostname sorted before the existing master's started a second, empty cluster. New `nodes.<name>.clusterInit = true` marks the master that has the cluster. A founding master now refuses to start a new cluster while another master answers.
+- **Masters should have fixed addresses.** Nodes join a master by name when it has none, and the LAN's DNS can be Pi-hole, inside the cluster, so a converted node couldn't join. A master without `address` now gets a warning on every build and deploy.
+- **Faster failover:** pods leave a dead node after 60 s instead of Kubernetes' 300 s (`k3s.deadNodeTolerationSeconds`).
+- **The conversion docs are fixed.** They couldn't work as written; they also now say to restart Longhorn on a converted node.
+
+Verified live: three masters, the founder killed, the API carried on, then back to one master.
+
+#### Tests (#63)
+- **`vm-bootstrap`:** a fresh cluster with every layer bootstraps through Argo CD from git, by itself.
+- **`vm-upgrade`:** the previous release's render, then this one over it, applied to a cluster, to catch what only breaks on upgrade.
+
+#### Docs (#68, #69)
+- The navigation is grouped into sections: Get started, Configure, Nodes and hardware, Network and access, Run it, Develop nixlab.
+- On a single node, Pi-hole's admin page is at `http://pihole.home/admin/`.
+
+### Upgrading
+Nothing to change in `vars.nix`.
+- **With several masters:** give each its `address`, and mark the one that founded the cluster with `clusterInit = true`.
+- **To turn workers into masters:** follow the updated steps in Configuration → High availability.
+
+## v0.25.0: as-of restores find same-day backups; nix run .#rekey
+
+*Released 2026-11-21.*
+
+### Highlights
+
+#### Restores "as of" a backup find it, even later the same day (#65)
+restic's `forget` kept only the newest backup of each day. A `--new-cluster` rebuild backs everything up, then the new cluster takes its first backup of its fresh volumes the same day, and that backup's `forget` deleted the rebuild's. `restore-all --as-of` then silently restored an older snapshot. On a live cluster, Pi-hole and WireGuard came back as they were a day earlier. Per-app backups now also keep **every backup of the last 7 days** (`retain.within`). With one backup a day, that costs nothing extra.
+
+#### `nix run .#rekey`: replace the age key safely (#62)
+The documented manual steps could leave nodes unable to decrypt `secrets.yaml`. `rekey` adds the new key next to the old one everywhere (your workstation, every node, the cluster's copy) and re-encrypts `secrets.yaml` for it. After you push, `rekey --finish` removes the old key everywhere.
+
+#### Docs (#64)
+- A **troubleshooting** page: symptom → which tool to run.
+- What nixlab's **version numbers** mean for you.
+
+### Upgrading
+Nothing to change in `vars.nix`. If you set `backups.apps.retain` yourself, consider adding `within = "7d";`.
+
+## v0.24.2: backups keep working after a restore
+
+*Released 2026-11-21.*
+
+### Fix
+**Backups keep working after a restore.** A restore could leave its restic lock in the repository. Every later backup then saved its snapshot but failed at `forget` ("repository is already locked"), and the volume's backup stayed Failed. `nixlab-restore` and `nixlab-restore-all` now make the next backup unlock the repository first, using VolSync's own mechanism (#61).
+
+Found after an unattended `--new-cluster` rebuild of a live cluster, where Nextcloud's backup failed on every run.
+
+### Upgrading
+Nothing to change in `vars.nix`. If a volume's backup fails with "repository is already locked" since an earlier restore, run `sudo nixlab-backup-now <namespace>/<claim>` once after setting its ReplicationSource's `spec.restic.unlock` to any new value.
+
+## v0.24.1: a fresh cluster's first Longhorn sync creates its namespace
+
+*Released 2026-11-21.*
+
+### Fix
+**A fresh cluster bootstraps by itself.** The bootstrap started Longhorn's first sync without the app's sync options or retry, so the sync failed with `namespaces "longhorn-system" not found`. The failure was final, and every later sync wave waited on Longhorn. The sync now creates the namespace and keeps retrying (#60).
+
+Found by the fully unattended `nix run .#reinstall -- <master> --new-cluster` on a live 3-node encrypted cluster. With this fix applied by hand, that run finished by itself: all 28 apps came back, every volume and Nextcloud's database were restored, and the data was identical before and after.
+
+### Upgrading
+Nothing to change in `vars.nix`. This matters only when a cluster is created; running clusters aren't affected.
+
+## v0.24.0: the getting-started guide works as written; safe power cuts after upgrades; upgrade alerts
+
+*Released 2026-11-20.*
+
+### Highlights
+
+Found by a readiness pass on a live 3-node cluster: a newcomer's walk through the getting-started guide, a security scan, VPN access tests with real peer keys, and power cuts during upgrades.
+
+#### The getting-started guide works as written (#52)
+- **`nix flake check` no longer fails on the template's example.** The example names its node `master` with hostname `mymaster`, and four modules confused the two (`attribute 'mymaster' missing`).
+- **Tools take a node's hostname too.** `install`, `reinstall`, `unlock` and `wake` accept `mymaster` as well as `master`, as the guide writes it.
+- **`nix run .#init` adds what's missing.** It runs before `vars.nix` is filled in, so a node set to `encrypt = true` afterwards had no disk passphrase, and install stopped. Run `init` again: it adds the missing secrets and leaves the rest alone.
+
+#### Power cuts right after an upgrade (#58)
+On real hardware, a power cut even **3 seconds after a finished upgrade booted the previous system**: the new boot menu was still in the FAT boot partition's write cache. GRUB's install now flushes it, and the same cut boots the new system.
+
+#### Alerts for nixlab's own failures (#56)
+With monitoring on, `NixlabUpgradeFailed` fires when a node's nightly upgrade fails, and `NixlabUpgradeNotRunning` when one hasn't run for 3 days. Before, a node silently stayed on an old version.
+
+#### Security (#51)
+- **`lan.restrictClusterPorts`** (opt-in): the ports the nodes use among themselves (API, kubelet, flannel's unauthenticated VXLAN, MetalLB, NodePorts) answer only `lan.subnet`. Recommended once `lan.subnet` is right.
+- **The docs say plainly** that `sudo` needs no password, so your SSH key is root on every node.
+
+The scan found nothing else open: the kubelet and the API reject anonymous requests, and SSH is keys-only.
+
+#### Smaller fixes
+- **Nextcloud knows its own address** for links made outside a request, like emails from background jobs and federated cloud IDs. Before, those read `localhost` (#53).
+- **Leftover pods get cleaned up.** After a node restart, the pods that ran on it stayed listed (`Error`, `Completed`) next to their replacements. Masters now delete those hourly; Job pods stay (#54).
+- **CI** retries image-download flakes and caches the VM tests' images (#57).
+
+Also verified live: VPN groups are enforced as documented (admin gets everything; family gets only DNS and Nextcloud), VPN auto-login creates the Nextcloud account on first visit, certificates renew, and DDNS follows the public IP.
+
+### Upgrading
+Nothing to change in `vars.nix`. Once your `lan.subnet` is right, consider `lan.restrictClusterPorts = true;`.
+
+## v0.23.1: reinstall encrypted nodes; fresh clusters bootstrap by themselves
+
+*Released 2026-11-20.*
+
+### Fixes
+Found by running the fully automated `nix run .#reinstall -- <master> --new-cluster` on a live cluster whose nodes are all encrypted (#50).
+
+- **Reinstalling an encrypted node works.** Its `/persist` is inside LUKS, which GRUB can't read, so the installer didn't boot: the node fell back to NixOS, and nothing was erased. `reinstall` now detects this and boots the installer through iPXE: a tiny iPXE on the node's plain boot partition, booted once (falling back to NixOS), fetches it over HTTP from another node.
+- **Longhorn's first sync on a fresh cluster no longer fails** with "app project default not found". The bootstrap waits for Argo CD's default project first.
+- **The gateway no longer stalls a fresh cluster.** Traefik rejects a Gateway outright while its certificates don't exist yet, which v0.22 didn't account for. A Gateway rejected only for missing certificates now counts as healthy; any other rejection is still Degraded.
+
+Result: an encrypted master rebuilt from scratch over the network, the workers joining, and every volume and Nextcloud's database restored, with data identical before and after.
+
+### Upgrading
+Nothing to change in `vars.nix`.
+
+## v0.23.0: unlock encrypted nodes remotely
+
+*Released 2026-11-20.*
+
+### Highlights
+
+#### `nix run .#unlock -- <node>`: unlock an encrypted node remotely
+When a node's TPM doesn't unlock its disk (say, after a firmware update), the node waits in its boot stage. `unlock` reaches it over SSH, gives it the recovery passphrase from `secrets.yaml`, waits for it to boot, and **enrolls its TPM again**, so the next boot unlocks itself. It replaces the manual `ssh -p 2222` and `systemd-cryptenroll` steps (#45).
+
+#### The boot stage keeps the node's usual address
+The boot stage's DHCP identified itself differently from the booted system's (DUID vs. MAC), so the router handed it another address each time. On a test node that was `.130`, then `.132`, never its usual `.129`, and remote unlock couldn't find it. It now asks by MAC and gets the node's usual address (#45).
+
+Both were tested on real hardware (Beelink EQ12, Intel N100) with the TPM slot removed on purpose: the boot stage came up on the usual address, `unlock` unlocked the node and re-enrolled the TPM, and the next reboot unlocked unattended.
+
+#### Monitoring: room for Prometheus
+The light flavor's Prometheus used ~660Mi of its 768Mi limit on a 3-node cluster, and it grows while replaying its WAL after a restart. The limit is now 1536Mi (request 512Mi) (#48).
+
+#### Docs: network boot on Intel N100 mini PCs
+The firmware lists no PXE entry even with the network stack on, and pixiecore's chain-loaded iPXE hangs. **iPXE with an embedded script** (DHCP, then the installer over plain HTTP from another node) boots the installer fine (#49).
+
+### Upgrading
+Nothing to change in `vars.nix`. An encrypted node gets the new boot stage with its next upgrade.
+
+## v0.22.1: the parent Application follows upgrades
+
+*Released 2026-11-20.*
+
+### Fix
+
+#### The parent Application follows nixlab upgrades
+The bootstrap applied the parent Application (`apps`) only once, on a fresh cluster, and nothing else manages it. So its settings never reached clusters bootstrapped earlier, e.g. v0.22.0's sync retries. The bootstrap service now re-applies it at boot. It's idempotent and touches only that object (#47).
+
+### Upgrading
+Nothing to change. Deploying this version to your master applies it.
+
+## v0.22.0: rebuild from scratch, fresh clusters bootstrap by themselves
+
+*Released 2026-11-20.*
+
+### Highlights
+
+Found by rebuilding a live cluster's only master from scratch (encrypted) and restoring it from backups. The data came back intact, but a fresh cluster needed manual help at seven points. It doesn't anymore (#46).
+
+#### Rebuild the cluster from scratch: `nix run .#reinstall -- <master> --new-cluster`
+Reinstalls the only master, which starts a new, empty cluster, and brings everything back:
+1. Backs up every volume (and a fresh dump of Nextcloud's database) right before.
+2. Reinstalls the master remotely, encrypted if `encrypt = true`.
+3. Lets the workers forget the old cluster's certificates and join the new one.
+4. Waits for Argo CD to bring the apps back from git.
+5. Restores every volume as it was before the reinstall.
+
+Without per-app backups, it tells you the apps come back empty.
+
+#### A fresh cluster bootstraps by itself
+- **Longhorn** is manual-sync, and its Application blocked every later sync wave. The bootstrap now syncs it once.
+- **Longhorn's pre-upgrade hook** waited forever for a service account only the sync creates. It's off, as Longhorn recommends for Argo CD.
+- **The gateway** stayed Degraded until cert-manager, in a later wave, issued its certificates: a deadlock. A Gateway is now healthy once its controller accepted it.
+- **Every app keeps retrying** a failed sync (backoff up to 5 minutes) instead of giving up after 5 attempts.
+- **nixlab-secrets** no longer puts Roles into namespaces that another app owns. Those namespaces don't exist yet on a fresh cluster, which was a regression from v0.19.0. There's a scoped ClusterRole instead, and the Job creates the namespace if needed. Kubernetes can't limit "create" to a name, so in that case the Job may create Secrets in any namespace; get, patch and update stay limited by name.
+
+#### Restores that can't go wrong quietly
+- **`sudo nixlab-restore-all --as-of <time>`** restores every volume as it was at that time. A new cluster's first backups are of its **empty** volumes, so "latest" would restore nothing.
+- **`sudo nixlab-restore-nextcloud-db [<dump>]`** restores Nextcloud's database from a dump and **sets up the database user again**: a dump doesn't contain it, so Nextcloud couldn't log in. Then it tells sync clients the server went back in time. It replaces the manual `kubectl run` + `pg_restore` steps in the docs.
+- `nixlab-restore` no longer prints the `--as-of` time twice.
+
+### Upgrading
+Nothing to change in `vars.nix`. Longhorn is manual-sync, so press **Sync** on the `longhorn` app once to drop its pre-upgrade hook.
+
+## v0.21.0: reinstall a running node remotely
+
+*Released 2026-11-19.*
+
+### Highlights
+
+#### `nix run .#reinstall -- <node>`
+Reinstalls a running node from scratch, over SSH, with nobody at the machine. For example, to turn on [encryption](https://thatbagu.github.io/nixlab/encryption.html) or to start clean. `install` can't do this itself: running nixlab nodes have kexec disabled on purpose, and kexec hangs some hardware anyway (Intel N100 mini PCs).
+
+The node reboots into a NixOS installer put on its own disk, booted once through GRUB: a real reboot, which falls back to NixOS if the entry fails. The installer reboots back into NixOS by itself on a panic, on a hang (hardware watchdog), or if it isn't claimed within 15 minutes. Then `install` runs, the node rejoins the cluster, and Longhorn forgets its old disk so replicas rebuild onto the new one. It refuses the only master, since that would start a new cluster.
+
+Ran on real hardware: an encrypted reinstall of a worker in a live 3-node cluster, with unattended TPM unlock (#43).
+
+#### `nixlab-longhorn-reset-node <node>` (on masters)
+After a reinstall, Longhorn still expects the node's old disk ("record diskUUID doesn't match the one on the disk") and schedules no replicas there. This forgets the stale disk record and its replicas, so Longhorn adds a fresh disk. It refuses if any volume would lose its last healthy replica. `reinstall` runs it for you.
+
+### Upgrading
+Nothing to change in `vars.nix`. Deploy this version to your masters before using `reinstall`, since it needs the new helper there (it checks before erasing anything).
+
+## v0.20.0: recovering from dead nodes, alerts for per-app backups
+
+*Released 2026-11-18.*
+
+### Highlights
+
+#### Apps recover from a dead node by themselves
+When a node hangs or loses power, rather than shutting down, its Longhorn volumes stay attached to it. On a live cluster, Pi-hole (the LAN's DNS) and Nextcloud's database couldn't start on another node until their pods were force-deleted by hand. Longhorn's [pod deletion policy when a node is down](https://longhorn.io/docs/latest/references/settings/#pod-deletion-policy-when-node-is-down) is now `delete-both-statefulset-and-deployment-pod`: once Kubernetes marks the node down, Longhorn deletes those pods so they start elsewhere with their volume (#42).
+
+#### Alerts for per-app backups
+Nothing alerted when a [per-app backup](https://thatbagu.github.io/nixlab/backups.html#per-app-backups) (VolSync) failed. With monitoring and `backups.apps` on, Prometheus now scrapes VolSync's metrics (both flavors), and **`AppBackupOutOfSync`** fires when a volume's last scheduled backup failed or didn't finish before the next one was due, for an hour (#42).
+
+#### Docs
+- **Monitoring flavors:** the default `light` flavor has **no Grafana**; Grafana comes with `monitoring.flavor = "full"`. The docs used to describe the full stack as the default. They now have a flavor table and light's service names.
+- **Network boot (PXE):** the official guides (NixOS manual and wiki, pixiecore, iPXE, nixos-images, nixos-anywhere), and what was found on Beelink EQ12 mini PCs.
+
+### Upgrading
+Nothing to change in `vars.nix`. Longhorn is manual-sync, so press **Sync** on the `longhorn` app once to apply the new setting.
+
+## v0.19.1: monitoring app reaches Synced
+
+*Released 2026-11-18.*
+
+### Fix
+
+#### Monitoring: the app reaches Synced
+After v0.19.0 dropped Alertmanager's `minReadySeconds: 0`, the monitoring app (light flavor) still showed OutOfSync. The API server fills in `apiVersion`, `kind`, `volumeMode` and `status` on a StatefulSet's claim templates, and with server-side apply Argo CD reports that as drift forever. Claim templates can't change after creation, so Argo CD now ignores `/spec/volumeClaimTemplates` on the app's StatefulSets (#40).
+
+### Upgrading
+Nothing to change. The monitoring app turns Synced after its next sync.
+
+## v0.19.0: fixes from a live cluster upgrade
+
+*Released 2026-11-18.*
+
+### Highlights
+
+Fixes found by moving a live 3-node cluster from v0.8 to v0.18. If you run monitoring on more than one node, or have Nextcloud backups on, update.
+
+#### Backups: Nextcloud's database dumps now reach the backup target
+Longhorn's nightly backup skipped volumes that were detached when it ran. Nextcloud's dumps volume is attached only while the dump job runs, so **its dumps were never backed up** (only the copy made at setup). Longhorn now backs up detached volumes too (#36).
+
+If you've had `backups.enable` on, the dumps volume gets its first nightly backup after this update. Per-app backups (`backups.apps`) already covered it.
+
+#### Monitoring: every node is scraped, not just Prometheus's own
+Prometheus reaches node-exporter (9100) and the SMART exporter (9633) at each node's address. Traffic to the other nodes arrived from a node's LAN address, and their firewalls dropped it. On a multi-node cluster, only the node running Prometheus had metrics, and the rest fired `TargetDown`. With monitoring on, both ports are now open to `lan.subnet` only (#38).
+
+#### Argo CD: no more apps stuck OutOfSync
+- **Shared namespaces:** nixlab-secrets no longer declares a Namespace that one of your apps already declares (e.g. with Pod Security labels). That caused a `SharedResourceWarning` and kept both apps OutOfSync (#39).
+- **Alertmanager:** the chart's `minReadySeconds: 0` is dropped. The API server removes it, so the monitoring app never synced (#39).
+
+#### Install
+- **Reinstalling a running node:** `nix run .#install` now checks first whether the machine has kexec disabled, which a running nixlab node always does (`security.protectKernelImage`). If so, it stops and points to the installer USB, instead of failing halfway (#37).
+- **Hardware where kexec hangs:** Adding Nodes documents this. Nothing is erased, but the machine needs a power cycle. Seen on Intel N100 mini PCs with I226-V NICs (#37).
+- **`lib.mkTools`:** a repo that uses `mkNixlab` directly can get `install`, `add-wg-user` and the other helpers, with its own layout (#37):
+
+  ```nix
+  nixlab.lib.mkTools {
+    vars = import ./homelab/vars.nix;
+    paths = { vars = "homelab/vars.nix"; secrets = "secrets/secrets.yaml"; hosts = "homelab/hosts"; };
+  }
+  ```
+
+#### Docs
+The required secrets table lists `backup_restic_password`, `disk_encryption_passphrase` and `monitoring_ntfy_url`.
+
+### Upgrading
+Nothing to change in `vars.nix`. Longhorn is manual-sync, so press **Sync** on the `longhorn` app once to pick up the detached-volume setting.
+
+## v0.18.0: per-app backups, one-app restores
+
+*Released 2026-11-14.*
+
+### Highlights
+
+#### Per-app backups, restored one app at a time
+Longhorn's backups restore a whole volume. **Per-app backups** ([VolSync](https://volsync.readthedocs.io) with [restic](https://restic.net)) back each app's volumes up on their own, and restore **one app** to any backup without touching the others. They need no Longhorn, so they're also how a single node gets backups. See [Backups & Restore → Per-app backups](https://thatbagu.github.io/nixlab/backups.html#per-app-backups).
+
+```nix
+backups = {
+  target = "s3://homelab-backup@auto/longhorn";
+  s3Endpoint = "https://<account-id>.r2.cloudflarestorage.com";
+  apps.enable = true;   # schedule, retain (daily/weekly/monthly), extra volumes
+};
+```
+
+- **What's covered:** every `nixlab.webApp` volume automatically, nixlab's own (Nextcloud's files and its database dumps, Pi-hole, the VPN), and any you list.
+- **Storage:** one encrypted, deduplicated restic repository per volume under `<target>/volsync/`.
+- **Restore one app:** `sudo nixlab-restore nextcloud/nextcloud-nextcloud [--as-of 2026-11-10T08:00:00Z]`. It stops the app (pausing Argo CD for it), restores, then starts it again.
+- **Back up right away:** `sudo nixlab-backup-now <namespace>/<volume>`.
+- **Opt-in:** existing setups don't change. Turning it on needs `backup_restic_password` in `secrets.yaml`; `nix run .#init` creates it for new setups.
+- **Also installs** Kubernetes' volume snapshot API (snapshot-controller), which k3s doesn't ship.
+
+Tested in a new VM test against an S3 server: a file is backed up, changed, and restored, with the app running again.
+
+## v0.17.0: the whole platform on one machine (profile = "single")
+
+*Released 2026-11-14.*
+
+### Highlights
+
+#### The whole platform on one machine
+`profile = "single"` runs nixlab on a single mini PC, old laptop or Raspberry Pi 4/5. See [Single Node](https://thatbagu.github.io/nixlab/single-node.html).
+
+| | On a cluster | On one machine |
+|---|---|---|
+| Storage | Longhorn (3 copies across nodes) | k3s' local storage |
+| Service addresses | MetalLB: a LAN address per service | **all on the node's address** |
+| Deploying the apps | Argo CD from git | k3s applies them (the nightly upgrade updates them) |
+| k3s' state | etcd | SQLite |
+
+Everything else stays: the gateway with HTTPS, Pi-hole, the VPN and single sign-on, Nextcloud, monitoring, the NAS, the UPS.
+
+**Measured** in the new VM test: about **1.3 GB of RAM** for the platform with the OS. 4 GB is comfortable for your apps.
+
+```nix
+profile = "single";
+nodes.home = { hostname = "home"; master = true; disk = "/dev/nvme0n1"; address = "192.168.1.20"; };
+```
+
+#### Also
+- **The template:** gets `profile = "cluster"`. Argo CD, MetalLB and Longhorn now default from the profile, so their explicit `= true` lines are comments. Cluster setups render as before.
+- **The system journal** is capped at 64 MB of RAM (1 GB on disk) on every node.
+- **ExternalDNS** reaches Pi-hole through its in-cluster service.
+- **Without Argo CD**, charts' self-test pods are no longer applied.
+
+## v0.16.0: nixlab without installing Nix (Linux, macOS)
+
+*Released 2026-11-12.*
+
+### Highlights
+
+#### nixlab without installing Nix (Linux and macOS)
+Your workstation no longer needs Nix. One script runs every helper command, with nothing installed system-wide and no root:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.sh
+sh nixlab.sh new myhomelab && cd myhomelab
+sh ../nixlab.sh init
+sh ../nixlab.sh install worker1 root@192.168.1.21
+sh ../nixlab.sh sops secrets.yaml
+```
+
+Anywhere the docs say `nix run .#<tool> -- <args>`, use `sh nixlab.sh <tool> <args>`. If Nix is already installed, the script uses it.
+
+- **Linux:** Nix's official static build, with its packages in `~/.cache/nixlab` (Linux user namespaces make them look like a normal install).
+  - **Ubuntu 23.10+** blocks user namespaces by default. The script says so and offers the one-line fix (`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, until the next reboot), or installing Nix.
+- **macOS:** a small Linux VM with Apple's built-in virtualization ([Lima](https://lima-vm.io), also in `~/.cache/nixlab`), running the Linux way. Your home folder is shared and your ssh-agent forwarded, so keys and files land in the usual places.
+  - The first run downloads a VM image; after that, commands start in seconds.
+- **Every download** is pinned and checked against its SHA-256. `sh nixlab.sh doctor` shows what the script would use.
+
+**Tested:** clean Ubuntu 24.04 machines without Nix (create a repo, render, run a tool; the blocked case), in CI on every change.
+
+**Not yet tested:** the macOS VM path on a real Mac (CI's macOS runners can't start VMs), and a full `install` through the script. Reports welcome.
+
+See [Getting Started](https://thatbagu.github.io/nixlab/getting-started.html#prerequisites).
+
+## v0.15.0: NAS (ZFS, SMB/NFS shares, snapshots)
+
+*Released 2026-11-12.*
+
+### Highlights
+
+#### NAS: file shares, snapshots and a self-healing pool
+One node's extra disks become a NAS for the family's laptops and phones. See [NAS](https://thatbagu.github.io/nixlab/nas.html).
+
+- **A ZFS pool** (single disk, mirror, raidz1/raidz2) created once on the disks you list. A disk that isn't empty is refused, never erased. An existing pool is imported after a reinstall, never recreated.
+- **SMB shares** with their own read/write and read-only users. Each person's password is `nas_password_<name>` in `secrets.yaml`. They show up under "Network" in Windows.
+- **NFS**, optionally per share, for Linux machines.
+- **Snapshots**, hourly, daily and monthly: right-click a file in Windows → Previous Versions, or browse `.zfs/snapshot`.
+- **A monthly scrub** that repairs silent corruption, and with monitoring a `ZfsPoolUnhealthy` alert when the pool loses a disk.
+- **LAN only**, like everything else; from outside, use the VPN or Tailscale.
+
+Tested in a new VM test:
+- a mirror on two empty disks;
+- per-user SMB access, and a wrong password refused;
+- a snapshot as a previous version;
+- an NFS mount;
+- the firewall limited to the LAN;
+- the pool and its data back after a reboot.
+
+## v0.14.0: encryption at rest, faster checks
+
+*Released 2026-11-12.*
+
+### Highlights
+
+#### Encryption at rest
+Set `encrypt = true` on a node, **when installing it**, to keep its whole disk encrypted: the system, `/persist` (secrets, the age key) and Longhorn's volumes. A disk taken out, thrown away or sent for repair is unreadable. See [Encryption at Rest](https://thatbagu.github.io/nixlab/encryption.html).
+
+- **The passphrase:** `nix run .#install` encrypts the disk with your recovery passphrase (`disk_encryption_passphrase` in `secrets.yaml`), then **enrolls the machine's TPM**. Nodes keep booting unattended, through nightly upgrades and power cuts.
+- **The fallback:** if the TPM can't unlock it, SSH into the node's boot stage on port 2222 with your cluster key; it asks for the passphrase.
+- **Options:** `diskEncryption.tpm = false` (always unlock by hand) and `remoteUnlock = false`.
+- **The limits:** it protects removed or discarded disks, not a whole stolen machine that unlocks itself. The docs explain the trade-off.
+
+For an existing node, reinstall it to switch.
+
+Tested in a new VM test: an install onto a machine with a TPM, then checks that the disk is LUKS, the passphrase opens it and the TPM is enrolled.
+
+#### Faster, sturdier checks
+- **`nix flake check` in your repo is now evaluation-only for each node, as intended.** It used to build every node's whole system: slow, and up to ~46 GiB of downloads on a fresh machine. Your CI's "Build every node" step still builds them, and the weekly update now builds each node explicitly.
+- **nixlab's own CI:** the quick checks are split across three jobs.
+
+## v0.13.0: UPS shutdown, Wake-on-LAN, graceful node shutdown
+
+*Released 2026-11-12.*
+
+### Highlights
+
+#### UPS: a clean shutdown on a power cut, and back on by itself
+Plug a UPS into one node by USB and set `ups.enable` (docs: [Power](https://thatbagu.github.io/nixlab/power.html)). nixlab runs [NUT](https://networkupstools.org) on every node. When the battery runs low:
+1. the other nodes shut down first, and the UPS node waits for them;
+2. the UPS node shuts down last, then tells the UPS to cut its output;
+3. when power returns, machines set to "restore on AC power loss" boot, and the cluster comes back.
+
+`shutdownAtCharge = 50` shuts down earlier than the UPS's own low-battery signal. Needs `ups_password` in `secrets.yaml`.
+
+#### Wake-on-LAN
+`nodes.<name>.wakeOnLan = { interface; mac; }` lets a powered-off node be started over the network. The masters wake those nodes whenever they boot, so after a power cut only the master needs "restore on AC power loss". `nix run .#wake -- <node>` (or `--all`) does it from your laptop.
+
+#### Graceful shutdown, for every shutdown
+Nodes now stop their pods in order before going down: up to 60 seconds, with critical pods last. This applies to every shutdown, including the nightly upgrade reboots, so databases aren't killed mid-write.
+
+Tested in a new VM test: a simulated UPS goes on battery with its battery low, the worker powers off, then the master.
+
+## v0.12.0: remote access over Tailscale
+
+*Released 2026-11-11.*
+
+### Highlights
+
+#### Remote access over Tailscale, no open port needed
+WireGuard needs a port forwarded on your router and a reachable public IP; behind carrier-grade NAT (common on mobile and some fiber) you can't get either. With `tailscale.enable`, the masters join your tailnet as **subnet routers** and advertise your LAN, so your phone or laptop reaches the homelab from anywhere, as if at home.
+
+- Works with Tailscale's service or your own [Headscale](https://headscale.net) (`loginServer`).
+- Several routers take over from each other; `routers` picks which nodes.
+- The auth key (`tailscale_auth_key` in SOPS) is only used when a node first joins; its identity is kept on `/persist`.
+- Nextcloud and single sign-on recognize you by your WireGuard address, so they stay WireGuard-only.
+
+Setup (an ACL `autoApprovers` entry, a tagged auth key, split DNS to Pi-hole): [Remote Access](https://thatbagu.github.io/nixlab/remote-access.html).
+
+Tested in a new VM test against Headscale: a client on another network reaches a LAN-only machine through the master.
+
+## v0.11.0: incremental updates, no nixhelm, phone alerts and disk health
+
+*Released 2026-11-11.*
+
+### Highlights
+
+#### Incremental updates, one at a time
+The weekly update no longer lands everything in one batch that any single failure blocks. Every flake input, Helm chart and pinned image with an update is its own job, tested with the checks it affects:
+- **passes** → committed to `main`, one commit per update;
+- **fails**, or is a **new major chart version / new image tag** → its own pull request, rebuilt weekly until you merge or close it.
+
+`nix run .#update -- list` shows what has an update, `apply <id>` applies one. The logic lives in nixlab, so your repo's workflow improves when you update nixlab. See [Updates](https://thatbagu.github.io/nixlab/updates.html).
+
+#### Helm charts pinned in nixlab, no more nixhelm
+The platform's charts are pinned one file each in `system/k8s/charts/<repo>/<chart>/default.nix` (nixidy's own layout) and updated individually. Your own charts go in `charts/` in your repo, and a pin there overrides nixlab's. The rendered manifests are unchanged.
+
+**Breaking:** an app of yours using a nixhelm chart that nixlab doesn't ship needs a `charts/<repo>/<chart>/default.nix` ([Adding Apps](https://thatbagu.github.io/nixlab/adding-charts.html#helm-chart)).
+
+**Updating the workflow:** copy `template/.github/workflows/update.yml` over your repo's `.github/workflows/update.yml` once.
+
+#### Alerts on your phone (ntfy) and disk health
+- `monitoring.alerts.ntfy.enable` sends alerts to the ntfy app: no account, bot or phone number. Store `https://ntfy.sh/<random topic>?template=alertmanager` as `monitoring_ntfy_url`.
+- With monitoring on, every node reports its disks' SMART health. New alerts: `DiskSmartFailing`, `DiskCriticalWarning`, `DiskSectorsGrowing`, `DiskWornOut`, `DiskHot`, `DiskHealthUnknown`.
+
+See [Monitoring & Alerts](https://thatbagu.github.io/nixlab/monitoring.html).
+
+#### Docs
+Diagrams on the docs site follow its theme and are readable in dark mode.
+
+## v0.10.0: secrets through git, decrypted in the cluster
+
+*Released 2026-11-11.*
+
+### Highlights
+
+#### Secrets through git, decrypted in the cluster
+`secrets.yaml` stays the one place for every secret, and app secrets no longer need a Colmena deploy: add the secret, commit, push.
+
+- The render carries `secrets.yaml` **as it is in your repo, encrypted**, plus a script naming only which key goes into which Secret.
+- The new `nixlab-secrets` app's Job decrypts it in memory with your age key and applies the Secrets server-side, before the apps sync. Every change runs it again.
+- Decrypted values never reach git, CI, the render, Argo CD, the Job's logs or an annotation (checked by the VM tests).
+- The render **refuses a plaintext `secrets.yaml`**, so it can't be published by mistake.
+- The master only places the age key in the cluster (`nixlab-age-key`, replacing `k8s-secrets`). Nodes still decrypt their own secrets (k3s token, password, SSH key) with sops-nix.
+
+**Upgrading:** bump nixlab, then deploy the masters once (`colmena apply --on @master`, or wait for tonight's automatic upgrade) so the age key lands in the cluster, and push. Existing Secrets are taken over in place. Note that anyone with cluster-admin can now read the age key.
+
+See [Managing Secrets](https://thatbagu.github.io/nixlab/secrets.html#how-app-secrets-reach-the-cluster).
+
+#### Docs
+- No more "deploy the master first" steps for new app secrets.
+- The SSO diagram is readable in dark mode.
+
+## v0.9.0: install nodes over SSH
+
+*Released 2026-11-11.*
+
+### Highlights
+
+#### `nix run .#install`: install a node from your workstation
+No more work at the node's keyboard beyond booting a USB stick, and the workstation needs only Nix (Linux, macOS, or Windows with WSL), not NixOS.
+
+```
+nix run .#install -- worker1 root@192.168.1.21
+```
+
+Against a machine booted into **any Linux with SSH** (the NixOS installer, an Ubuntu live USB, an existing install), [nixos-anywhere](https://github.com/nix-community/nixos-anywhere):
+1. switches it into a NixOS installer if needed;
+2. reads its **hardware config into `hosts/<node>/`** when your repo has none;
+3. partitions the disk with disko and installs the node's configuration;
+4. places your **age key** on it (root-only), so secrets decrypt from the first boot;
+5. reboots it into nixlab.
+
+It asks for the node's name before erasing the disk (`--yes` skips that). `--dry-run` shows what would run, and other options go to nixos-anywhere. From a Mac, the system is built on the target automatically.
+
+See [Adding Nodes](https://thatbagu.github.io/nixlab/adding-nodes.html). The manual way is still documented.
+
+### Tests
+- **New `vm-install`:** from a deployer machine, the real tool installs a blank UEFI machine. It checks the hardware config, the GPT/LVM/btrfs layout, the system and bootloader, and the age key.
+- **New `tool-install`:** the tool's own checks (unknown nodes, a missing age key, a wrong confirmation, and the arguments it passes).
+
+### Upgrading from v0.8
+Nothing to change. `nix run .#install` is new; existing nodes keep deploying with Colmena.
+
+Details: #22.
+
+## v0.8.0: high availability, no mDNS, backups tested end to end
+
+*Released 2026-11-11.*
+
+### Highlights
+
+#### High availability: several masters
+- **Masters:** set `master = true` on **three** (or five) nodes. The cluster then keeps running with any one of them down: the Kubernetes API, scheduling and etcd carry on on the others.
+  - The first master by hostname starts the cluster; the others join it as servers.
+  - Use an odd number: etcd needs a majority, so two masters are refused (they survive no more failures than one).
+- **etcd's ports** open between nodes only when there's more than one master.
+- **Nightly upgrades** go one node at a time, so quorum always holds.
+
+See [Configuration: High availability](https://thatbagu.github.io/nixlab/configuration.html#high-availability), which also covers turning existing workers into masters.
+
+#### No more mDNS: `nodes.<name>.address`
+Give a node its fixed LAN address (e.g. a DHCP reservation). Then:
+- Colmena deploys to it instead of `<hostname>.local`;
+- nodes join the cluster through it;
+- every node lists every node in `/etc/hosts`;
+- **k3s uses it** (`--node-ip`) for the API, etcd and pod networking.
+
+Nothing then depends on mDNS or your router's DNS. The `--node-ip` part also fixes clusters on machines with several network interfaces, where k3s could pick an address the other nodes can't reach.
+
+Without addresses, nothing changes: a single-master setup keeps identical k3s flags.
+
+### Tests
+- **New `vm-ha`** (three machines, all masters, mDNS off):
+  - they form one cluster;
+  - every node registers with its configured address;
+  - **with the first master powered off**, the API still answers and a new app deploys and starts.
+- **New `vm-longhorn`:** a Longhorn volume with known data backs up to an NFS share and, **restored into a brand-new volume, matches byte for byte**.
+- **Checks:** the control plane flags, join addresses, etcd ports, `/etc/hosts` and Colmena targets; refusal of a bad master count or a malformed address.
+- **Docs:** `docs/testing.md` lists every VM test.
+
+### Upgrading from v0.7
+- **Nothing to change.** Optionally, add `address` to your nodes (recommended).
+- **To go highly available,** follow the guide linked above. A node can't switch from worker to master in place.
+
+Details: #20, #21.
+
+## v0.7.3: backups: provider docs, default before upgrades
+
+*Released 2026-11-10.*
+
+### Changes
+- **Backups now default to 02:00 UTC** (the Nextcloud dump to 01:30), instead of 03:00 and 02:30. With the template's default time zone (UTC), backups ran inside the 03:00–06:00 window in which nightly upgrades may reboot a node, so a reboot could cut an upload short. Backup schedules are UTC, upgrade times are the nodes' local time: east of UTC, check the two don't overlap. Setups that set `backups.schedule`/`dumpSchedule` keep their values. (#19)
+
+### Docs
+- **[Backups](https://thatbagu.github.io/nixlab/backups.html)**:
+  - per-provider setup for Cloudflare R2 (region `auto`, keys from an R2 API token, the Standard storage class), Backblaze B2, AWS S3 and Google Cloud Storage;
+  - what backups cost;
+  - a restore drill that proves the whole chain;
+  - a note that backups taken by hand aren't rotated. (#18)
+
+No changes needed when upgrading from v0.7.2.
+
+## v0.7.2: Helm charts from a binary cache
+
+*Released 2026-11-10.*
+
+### Highlights
+#### Helm charts from a binary cache, not GitHub
+GitHub release pages, where Helm charts come from, kept timing out for hours, failing CI and renders. Charts now come from the public binary cache `thatbagu0nixlab.cachix.org`.
+- **Your repo (the template's workflows)**: `ci`, `k8s-render` and `update` read nixlab's cache by default. Your charts are the same store paths as nixlab's, so they're instant hits, with no account or token. Reading a cache means trusting its signing key (the same trust as running nixlab's code); delete the `cachix/cachix-action` step to opt out.
+- **Your own cache (optional)**: set the `CACHIX_CACHE` variable and `CACHIX_AUTH_TOKEN` secret, and CI also pushes new **chart downloads only** to it, so a public cache never receives builds of your (possibly private) configuration.
+- **The render workflow retries** a GitHub download error, for charts not cached yet.
+
+See [Testing & CI: Binary cache](https://thatbagu.github.io/nixlab/testing.html).
+
+### Fixes
+- **Argo no longer shows the traefik app as OutOfSync**: the listeners' certificate references spell out the defaults the API server fills in.
+
+### Upgrading from v0.7.1
+- **Nothing to change in your config.**
+- **Workflow files:** the template's workflows changed. To get the cache, copy `.github/workflows/` from the template: `nix flake init -t github:thatbagu/nixlab` in a scratch directory, then copy the three files over.
+
+Details: #17.
+
+## v0.7.1: external-dns fix
+
+*Released 2026-11-09.*
+
+### Fixes
+- **external-dns crash-looped with the gateway** (v0.7.0): it watches `TLSRoute` at `v1alpha2`, which the Gateway API v0.5 CRDs shipped with Traefik no longer serve, and exited after a minute. Existing DNS records stayed (it never deletes), but new hostnames weren't published. It no longer reads TLSRoutes; the Signal proxy's record comes from DDNS.
+- **Argo showed the traefik app as OutOfSync** although everything was applied: the Gateway and the HTTPS redirect now spell out (most of) the defaults the API server fills in.
+
+No changes needed when upgrading from v0.7.0. Details: #16.
+
+## v0.7.0: Traefik on the Gateway API; Nextcloud off Bitnami
+
+*Released 2026-11-09.*
+
+### Highlights
+
+Two end-of-life dependencies are gone:
+- **ingress-nginx,** which Kubernetes retired (no fixes since March 2026);
+- **Bitnami's images,** which are frozen.
+
+#### Traefik on the Gateway API replaces ingress-nginx
+- **One Gateway API `Gateway` serves everything.** Each app's hostname gets its own HTTPS listener, with a certificate from cert-manager, automatically: `nixlab.webApp` registers its host.
+- **HTTP redirects to HTTPS.**
+- **The Signal proxy** uses TLS passthrough (a `TLSRoute`).
+- **Plain Ingress objects still work** (class `traefik`), so your own Ingresses survive the move. nginx-specific annotations don't apply.
+- **`nixlab.webApp`:**
+  - new `responseHeaders` and `routeRules` options (Gateway API filters and matches);
+  - `ingressAnnotations` is removed and now refused, with a message pointing to these.
+- **The edge proxy** forwards to Traefik over the PROXY protocol, and now keeps re-resolving its backends through cluster DNS. Before, a start ahead of CoreDNS left a backend dead until HAProxy restarted.
+
+See [Services: Traefik](https://thatbagu.github.io/nixlab/services.html).
+
+#### Nextcloud off Bitnami
+- **Database:** the official `postgres:17` image (`nextcloud-db`).
+- **Cache:** Valkey (`nextcloud-valkey`, no volume).
+
+### Tests
+- **New `vm-gateway` VM test** (two machines, MetalLB at `nginxIp`). It covers:
+  - HTTPS through Traefik, with a certificate verified against the CA;
+  - the redirect;
+  - the client's real address through MetalLB, HAProxy and Traefik.
+- **New checks:**
+  - `gateway`: listeners, routes, the Signal passthrough, Pi-hole, Grafana;
+  - `no-legacy`: no variant renders an Ingress or a Bitnami image.
+
+### Upgrading from v0.6 (breaking)
+1. **Nextcloud's database moves to a new volume.** To keep your data:
+   1. Before deploying, turn on maintenance mode and dump the old database:
+      ```
+      kubectl -n nextcloud exec deploy/nextcloud -- su -s /bin/sh www-data -c 'php occ maintenance:mode --on'
+      kubectl -n nextcloud exec nextcloud-postgresql-0 -- sh -c 'PGPASSWORD=$(cat $POSTGRES_PASSWORD_FILE) pg_dump -U nextcloud -d nextcloud -Fc' > nextcloud.dump
+      ```
+   2. Deploy.
+   3. Restore the dump, point Nextcloud at the new database and turn maintenance off:
+      ```
+      kubectl -n nextcloud exec -i nextcloud-db-0 -- pg_restore -U nextcloud -d nextcloud --no-owner --clean --if-exists < nextcloud.dump
+      kubectl -n nextcloud exec deploy/nextcloud -- su -s /bin/sh www-data -c 'php occ config:system:set dbhost --value=nextcloud-db && php occ maintenance:mode --off'
+      ```
+
+   The old volume `data-nextcloud-postgresql-0` stays as a rollback. Delete it, and the four old Redis volumes, once you're happy.
+2. **Clean up ingress-nginx's leftovers.** Argo removes the app but not these:
+   ```
+   kubectl delete namespace nginx-system
+   kubectl delete ingressclass nginx
+   kubectl delete validatingwebhookconfiguration ingress-nginx-admission
+   ```
+3. **Apps using `ingressAnnotations`** move to `responseHeaders` or `routeRules`.
+
+Details: #14.
+
+## v0.6.0: edge proxy, Telegram proxy, DDNS records, k3s tuning
+
+*Released 2026-11-07.*
+
+### Highlights
+
+New opt-in options for setups that outgrow the defaults. With them, a real homelab runs on nixlab without overrides.
+
+#### Edge proxy (`edge`)
+- **What it is:** HAProxy at `nginxIp`, in front of nginx.
+- **Sharing port 443:** HTTPS for your domains (`domain`, `edge.domains`) goes to nginx; anything else goes to the Telegram proxy.
+- **Raw TCP:** `edge.tcp` forwards ports such as SSH to an app.
+- **Real client addresses:** nginx becomes cluster-internal and gets them over the PROXY protocol, so client-IP rules keep working.
+- **Nextcloud** is refused at the edge, since it's VPN-only.
+
+See [Configuration: edge](https://thatbagu.github.io/nixlab/configuration.html#edge).
+
+#### Telegram proxy (`telegramProxy.enable`)
+- **What it is:** an MTProto proxy with fake TLS (it looks like HTTPS to www.google.com), sharing port 443 with your websites behind the edge proxy.
+- **DNS:** DDNS keeps `telegram.<domain>` pointed at your public IP.
+- **New secret:** `telegram_proxy_secret`.
+
+#### More DDNS records (`cloudflare.ddns.records`)
+- **Any zone:** keep extra records, in any zone your token can edit, pointed at your public IP. They can be proxied or not.
+- **Checked replies:** the job now checks every reply from Cloudflare. A refused update used to pass silently.
+
+#### k3s tuning
+- **Node labels:** every node is labelled `node-role=master|worker`, and `nixlab.webApp` apps prefer workers. `nixlab.preferWorkers` gives hand-written apps the same preference.
+- **`k3s.leaderElection`:** longer control-plane leader election, for masters on slow disks.
+- **`k3s.stableNodePasswords`:** reinstalled workers rejoin automatically. It's opt-in; see the docs before enabling it on an existing cluster.
+
+### Upgrading from v0.5
+- **Nothing to change.** All new options are off by default.
+- **What changes in the default render:**
+  - `webApp` Deployments gain the worker preference, so they roll once;
+  - the DDNS job's script changes (same records, now checked).
+- **Node labels:** k3s adds the `node-role` label only when a node registers, so existing nodes aren't relabelled. Label them yourself if you want existing apps to prefer workers right away: `kubectl label node <name> node-role=worker`.
+
+Details: #13.
+
+## v0.5.0: single sign-on, optional layers, VPN fixes
+
+*Released 2026-11-06.*
+
+### Highlights
+
+#### Single sign-on with zero-click VPN login (`sso.enable`, opt-in)
+- **What you get:** an OIDC provider (Dex) at `https://auth.<domain>`, VPN-only. Over the VPN you're signed in automatically, with no password or prompt, in Nextcloud and in any app you register in `sso.clients` (Grafana, Argo CD, …).
+- **Who you are:** the VPN pod's proxy vouches for each VPN user by their VPN address, which WireGuard's keys make unforgeable. Dex is reachable only through that proxy, and identity headers sent by clients are always stripped.
+- **Nextcloud:** with SSO on, it uses the official `user_oidc` app instead of the older header-based login.
+- **Proven by a new two-machine VM test:**
+  - a real OIDC login over WireGuard returns the right user;
+  - impersonation fails;
+  - a forged header from outside the VPN gets no login.
+
+See [Single Sign-On](https://thatbagu.github.io/nixlab/sso.html).
+
+#### Every layer is optional, down to plain k3s
+- **New switches:** `gitops`, `metallb`, `ingress`, `certManager`, `longhorn`, `pihole` and `vpn`, each `.enable` and **all on by default**.
+- **Turning a layer off** removes its apps, secrets and node setup.
+- **Without Argo CD,** k3s applies nixlab's manifests itself.
+- **Dependencies are checked,** e.g. Nextcloud needs the VPN and backups need Longhorn, with every problem listed before anything renders or builds.
+- **A new VM test** proves the bare minimum: with all layers off, k3s alone deploys an app.
+
+See [Configuration: Platform layers](https://thatbagu.github.io/nixlab/configuration.html#platform-layers).
+
+#### No more hardcoded assumptions
+- `vpn.subnet` (default `10.0.100.0/24`) drives everything VPN-related.
+- `lan.subnet` and configurable `vpn.groups`; the groups no longer reference one particular LAN's hosts.
+- `nodes.<name>.system = "aarch64-linux"` for ARM nodes.
+- The starter's default timezone is UTC.
+
+### Fixes
+- **The VPN could never come up on a fresh install,** for two reasons:
+  1. its pod needed `/lib/modules`, which NixOS doesn't have;
+  2. on a new volume, its config was written into a missing directory, while the init script still reported success.
+
+  Existing setups only worked because those directories existed from earlier versions. The init script now also fails visibly on any error.
+- **Image pinning:** Caddy and the VPN pod's init container are now pinned (they were `caddy:2-alpine` and an end-of-life `alpine:3.18`).
+
+### Docs
+- New pages: **Single Sign-On** and **Testing & CI**.
+- Configuration reference for the layers, VPN settings and ARM nodes.
+
+### Upgrading from v0.4
+- **Nothing to change for the defaults.** Everything new is either on by default (the layers) or opt-in (SSO).
+- **VPN pod restarts once** on upgrade, for the fixes and pinned images.
+- **`friends` and `guests` VPN groups:** these no longer allow `192.168.1.100/28` / `192.168.1.110/30` by default. If you relied on that, set `vpn.groups.<group>.allowedNetworks`.
+- **Turning SSO on:** add `sso_nextcloud_client_secret` to `secrets.yaml` (see the SSO page).
+
+Details: #9, #10, #11, #12.
+
+## v0.4.0: nixlab as a flake input, optional Nextcloud
+
+*Released 2026-11-05.*
+
+### nixlab is now a flake you use, not a repo you copy
+
+Start a homelab with:
+
+```bash
+nix flake init -t github:thatbagu/nixlab
+```
+
+Your repo holds only your configuration: a one-line `flake.nix` (`nixlab.lib.mkFlake { src = ./.; }`), `vars.nix`, `hosts/`, `apps/` and `secrets.yaml`, plus workflows that render your manifests, build every node and update weekly. **Upgrading nixlab is `nix flake update nixlab`**, so there's nothing to merge.
+
+Extend it from your `flake.nix`:
+- `extraNixosModules`: NixOS settings on the nodes;
+- `extraAppModules`: more apps, or overrides of nixlab's;
+- `extraSecrets` **(new):** Kubernetes Secrets for your own apps from `secrets.yaml`.
+
+See [Configuration: mkFlake options](https://thatbagu.github.io/nixlab/configuration.html#mkflake-options).
+
+### Nextcloud and the Signal proxy are optional
+
+- **New switches:** `nextcloud.enable` and `signalProxy.enable` in `vars.nix`, both on by default.
+- **The core platform runs without them:** networking, storage, DNS, TLS, the VPN, GitOps, backups and monitoring.
+- **With Nextcloud off,** there's no Nextcloud, no VPN proxy (Caddy), no Nextcloud DNS records, no database dump and no Nextcloud secrets.
+
+### Also
+
+- **Least privilege:** Nextcloud's secrets are decrypted only on the master, which pushes them into the cluster.
+- **Tests:** they now include the starter repo itself, a "core only" setup and `extraSecrets`. All VM tests pass.
+
+Details: #8.
+
+## v0.3.0: monitoring, periodic updates, tests in Nix
+
+*Released 2026-11-05.*
+
+### Highlights
+
+#### Monitoring & alerts (opt-in, `monitoring.enable`)
+- **Two flavors:**
+  - **light** (default, about 0.5 GB of RAM): plain Prometheus, Alertmanager, node-exporter and kube-state-metrics;
+  - **full** (about 1.5 GB): kube-prometheus-stack with Grafana dashboards.
+- **Alerts** for slow disk flushes, backups that are stale or never succeeded, degraded or full Longhorn volumes, expiring certificates and broken Argo CD apps, plus the essential node and Kubernetes alerts.
+- **Notifications** to Telegram, Discord, email or a webhook, plus a **dead man's switch** (e.g. healthchecks.io) that tells you when the whole cluster is down. All tokens are in SOPS.
+
+#### Updates
+- **Weekly (CI):**
+  - `nix run .#update` bumps NixOS, k3s, the Helm charts and pinned image digests, then **every test runs**;
+  - if they all pass and no chart jumps a major version, the update lands on `main` and Argo CD deploys it;
+  - otherwise you get a pull request saying why.
+- **Nightly (nodes):** each node builds `main` and switches, master first, then the workers 15 minutes apart. A node reboots only when its kernel changed, and only between 03:00 and 06:00. Configure with `autoUpgrade` in `vars.nix`.
+
+#### Tests and tools in Nix
+- **`nix flake check` tests everything:**
+  - 8 configuration variants and full node builds;
+  - feature switches and validation;
+  - unit tests of the alert rules;
+  - the `nix run` tools, run for real in a sandbox;
+  - **NixOS VM tests that boot the real master config**: k3s, SOPS secrets, the Argo CD bootstrap, an app over HTTP, and both monitoring flavors delivering alerts.
+- **No hand-written shell or Python.** The tools (`tools/`) and tests (`tests/`) are Nix; tests are lists of steps.
+- **CI:** 5 parallel jobs with a Nix store cache, about 11 minutes. Docs-only changes skip CI. In your own copy, CI also builds your real nodes.
+
+### Upgrading from v0.2
+
+- **Paths:** `modules/system/` is now `system/`. Re-apply any local edits there, and update paths in your own tooling (e.g. `system/sops/secrets.yaml`).
+- **Scripts:** `scripts/*.sh` and `add-wg-user.sh` are gone. Use `nix run .#init`, `.#add-wg-user`, `.#new-app`, `.#render` and `.#update`.
+- **Monitoring:** if you enabled it on v0.2, you now get the **light** flavor (no Grafana). Set `monitoring.flavor = "full"` to keep the previous stack.
+- **Node upgrades:** these are **on by default**. They start once you deploy the nodes, and they pull `main` of `gitRepository`, which must be readable by the nodes. Set `autoUpgrade.enable = false` to opt out.
+- **Weekly updates:** these need two repository settings. See [Updates](https://thatbagu.github.io/nixlab/updates.html).
+
+Details: #6, #7.
+
+## v0.2.0: backups, easy bootstrap, apps/, CI
+
+*Released 2026-11-03.*
+
+### Highlights
+
+#### One-command setup and zero-touch Argo CD
+- **`nix run .#init`**:
+  - creates your age key and cluster SSH key, and writes them into `.sops.yaml` and `vars.nix`;
+  - asks for the VPN endpoint, the node password and (with Cloudflare) the API token;
+  - generates an **encrypted** `secrets.yaml`, with random passwords and the WireGuard server keys.
+
+  The plaintext never touches the disk, and it's safe to re-run.
+- **The master installs Argo CD by itself** on first boot (the `argocd-bootstrap` unit), and Argo then deploys everything else. The manual `scp`/`kubectl` bootstrap step is gone. To opt out, set `modules.k8s.bootstrapArgo = false`.
+- **Only Nix is needed:** `nix develop` gives you age, sops, colmena, kubectl and the rest.
+
+#### Adding apps in ~10 lines
+- **`apps/` at the repo root** is discovered automatically: `apps/<name>.nix` or `apps/<name>/default.nix`, with a `_` prefix to disable a file. Each app gets its own namespace.
+- **`nix run .#new-app -- <name> <image> <port>`** scaffolds an app, pinning the image digest. It's built on **`nixlab.webApp`**: a Deployment, Service, Longhorn volumes, and an HTTPS Ingress with a certificate and a Pi-hole DNS name.
+- **`nix run .#render`** previews the manifests, and **`nix run .#add-wg-user`** adds a VPN user.
+
+#### Backups (opt-in)
+- **`backups` in `vars.nix`:**
+  - Longhorn backs up every volume to **S3** (any S3-compatible service) or **NFS** on a schedule, with retention;
+  - a nightly, verified **`pg_dump`** of Nextcloud's database is included;
+  - optionally, the NAS backup store is **copied to S3** every night (3-2-1).
+- **The Backups & Restore guide** covers setup, restoring a volume and restoring the database.
+
+#### CI
+- **In the template:** every PR runs a render matrix over all option combinations, a full build of a sample node, the `init`/`new-app` helpers, and a **real k3s**. On that k3s, all rendered objects pass API validation, the Argo CD bootstrap works, and an example app answers HTTP.
+- **In your own copy:** a `your-config` job renders your manifests and builds every node on each push, so a broken change never reaches the cluster.
+
+### Upgrading from v0.1
+
+All new features are opt-in or automatic. Watch for these when merging into your copy:
+
+- **Nextcloud and the Signal proxy moved** from `modules/system/k8s/services/apps/` to `apps/`. If you changed those files, re-apply your changes there.
+- **Cloudflare ExternalDNS now publishes only objects annotated `nixlab/public: "true"`.** The template itself published nothing that way (Nextcloud and Signal use DDNS). If you added Ingresses that relied on getting a public Cloudflare record, add that annotation to them.
+- **The render workflow** also triggers on `apps/**`, and there's a new `ci.yml` workflow.
+- **`secrets.nix` entries** may now use `value` (a literal) instead of `sopsSecretName`.
+- **On an existing cluster,** `argocd-bootstrap` sees that the parent "apps" Application exists and does nothing.
+
+Full details: #3, #4, #5.
+
+## v0.1.0: optional Cloudflare
+
+*Released 2026-11-03.*
+
+### Cloudflare is now optional
+
+A new `vars.nix` switch, `cloudflare.enable`, defaults to `true`. **Existing setups are unaffected:** with the default, the rendered manifests are identical to v0.0.0.
+
+Set it to `false` to run nixlab without a Cloudflare account or a public domain (`domain` can be a private name such as `home.arpa`):
+
+| | `true` | `false` |
+|---|---|---|
+| TLS certificates | Let's Encrypt via Cloudflare DNS-01 | internal homelab CA (cert-manager) |
+| Public DNS records | ExternalDNS (Cloudflare) | not deployed |
+| DDNS for `vpn.<domain>` | yes | not deployed: use a static IP or your own DDNS name as `wireguard_server_endpoint` |
+| Signal proxy | yes | not deployed (it needs a publicly trusted certificate) |
+| `cloudflare_token` / `cloudflare_email` | required | not needed |
+
+Pi-hole, local DNS, the VPN and VPN-only Nextcloud work the same in both modes.
+
+Without Cloudflare, install the internal CA certificate on your devices once; see [Services: cert-manager](https://thatbagu.github.io/nixlab/services.html#cert-manager). Also make sure VPN devices use the tunnel's DNS, as there is no public record for Nextcloud in that mode ([details](https://thatbagu.github.io/nixlab/wireguard.html#choosing-allowedips)).
+
+### Other changes
+
+- The `cloudflare_token` secret file is now `0400 root` on the nodes.
+
+Full details: #2
+
+## v0.0.0: GitOps with Argo CD, critical security fixes
+
+*Released 2026-11-03.*
+
+First tagged release of nixlab. **If you deployed an earlier version, upgrade: it contains critical security fixes.**
+
+### Security fixes
+
+- **Critical: Nextcloud authentication bypass.** The VPN auto-login trusted a client-supplied `X-Remote-User` header on Nextcloud's public Ingress, so anyone on the internet could log in as any user, or create accounts. Nextcloud is now **VPN-only**, and the header is honoured only together with a shared secret that only the VPN proxy holds. Logins are limited to the VPN range.
+- **Critical: Pi-hole admin and API were public with no password.** The public Ingress is removed and Pi-hole requires a password.
+- **High: VPN access groups were not enforced.** The WireGuard server now enforces each group's `allowedNetworks` per peer.
+- **Medium: node hardening.**
+  - keys-only SSH, no root login;
+  - host firewall on;
+  - admin kubeconfig `0640 root:wheel` (was world-readable);
+  - SOPS secret files `0400` (were world-readable);
+  - host-key checking on;
+  - nginx ignores client `X-Forwarded-For`.
+
+### GitOps
+
+Kubernetes services are now [nixidy](https://nixidy.dev) modules. CI renders them into a branch of your repo, and **Argo CD** syncs the cluster from it, with self-heal and pruning. The master node only pushes SOPS secrets. See [Architecture](https://thatbagu.github.io/nixlab/architecture.html#kubernetes-deployment-gitops).
+
+### Upgrading from an earlier version
+
+1. Add `gitRepository` and `renderedBranch` to `vars.nix`.
+2. Add `nextcloud_sso_secret` (`openssl rand -hex 32`) and a strong `pihole_password` to `secrets.yaml`.
+3. Run `colmena apply` on the master first, then push, then [bootstrap Argo CD](https://thatbagu.github.io/nixlab/getting-started.html#step-9-bootstrap-argo-cd-once) once.
+4. Expect behaviour changes:
+   - Nextcloud is no longer reachable without the VPN, including public share links.
+   - Non-admin VPN peers on a full tunnel lose internet; give them split-tunnel configs ([Choosing AllowedIPs](https://thatbagu.github.io/nixlab/wireguard.html#choosing-allowedips)).
+5. Delete Pi-hole's old local record for `pihole.<domain>`, and any `nextcloud.<domain>` record pointing at nginx: external-dns never deletes records.
+6. Check Nextcloud's user list for accounts you don't recognise; the old login could be abused to create them.
+
+Full details: #1

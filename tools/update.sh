@@ -295,6 +295,12 @@ fixup() {
     sed -i -E 's|^([[:space:]]*)chartHash[[:space:]]*=[[:space:]]*"[^"]*"|\1chartHash = "'"$hash"'"|' "$f"
     note "chart $chart $version: hash updated"
   done < <([[ -d $chartsDir ]] && git diff --name-only HEAD -- "$chartsDir")
+  # A new nixlab release in flake.nix (Renovate changes the tag): its entry
+  # in flake.lock follows.
+  if [[ -f flake.nix ]] && ! git diff --quiet HEAD -- flake.nix && grep -qE 'nixlab\.url[[:space:]]*=[[:space:]]*"github:thatbagu/nixlab/v' flake.nix; then
+    nix flake update nixlab >&2
+    note "nixlab: flake.lock follows the release in flake.nix"
+  fi
   vm_images
 }
 

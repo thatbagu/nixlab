@@ -2,7 +2,7 @@
 
 > **Getting started?** [Choose Your Setup](./choosing.md) and [Getting Started](./getting-started.md#step-3-fill-in-varsnix) cover the settings you need first.
 
-`vars.nix` in your repo configures your lab: a plain Nix attribute set that nixlab checks against its typed settings (a typo or a wrong type is an error that names the setting). This page explains how the settings fit together and what to weigh when choosing them. It follows the same six topics as the **[Settings Reference](./options/README.md)**, which lists every setting with its type and default, generated from the code:
+`vars.nix` in your repo configures your lab: a plain Nix attribute set that nixlab checks against its typed settings (a typo or a wrong type is an error that names the setting). This page explains how the settings fit together and what to weigh when choosing them. It follows the same six topics as the **[Settings Reference](./options/index.md)**, which lists every setting with its type and default, generated from the code:
 
 | Topic | Explained here | Every setting |
 |---|---|---|

@@ -80,7 +80,7 @@ Without Kubernetes, Caddy, Pi-hole, WireGuard, Prometheus and Gatus run directly
 
 **No hand-rolling YAML, GitOps deploys.** Kubernetes services are [nixidy](https://nixidy.dev) modules (Helm charts pinned one file each, plain resources as Nix). CI renders them into a branch of your repo and Argo CD syncs the cluster from it: removing something from Nix removes it from the cluster, and manual drift is reverted.
 
-**A library, not a template.** Your repo is a handful of files; nixlab is a flake input. Nothing is copied into your repo, so upgrading is `nix flake update nixlab` with nothing to merge.
+**A library, not a template.** Your repo is a handful of files; nixlab is a flake input. Nothing is copied into your repo, so upgrading is changing nixlab's version, with nothing to merge.
 
 **Checked before it ships.** Mistakes in `vars.nix` fail `nix flake check` with a message (a malformed address, Nextcloud without the VPN), and CI builds every node and renders every manifest before anything reaches a machine.
 
