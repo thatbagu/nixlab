@@ -1,15 +1,15 @@
 # Tests for every pull request and push to main.
 #
 # nixlab's tests: `nix flake check` (tests/), split into parallel jobs.
-# Docs-only changes skip it. (Homelab repos get their own CI from template/.)
+# Docs-only changes skip the tests, but ci-ok still reports, so main's
+# required check works for them too. (Homelab repos get their own CI from
+# template/.)
 name: CI
 
 on:
   pull_request:
-    paths-ignore: ["docs/**", "**.md", "LICENSE"]
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**.md", "LICENSE"]
   workflow_dispatch:
 
 concurrency:
@@ -20,6 +20,28 @@ permissions:
   contents: read
 
 jobs:
+  # Whether anything but docs, Markdown or the license changed: the tests
+  # below only run then.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          code=true
+          if [ "$EVENT" != workflow_dispatch ] && git cat-file -e "$BASE^{commit}" 2>/dev/null \
+            && ! git diff --name-only "$BASE" HEAD | grep -qvE '^docs/|\.md$|^LICENSE$'; then
+            code=false
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   # `nix flake check`'s checks (tests/default.nix), in the template and in
   # your copy, split into parallel jobs: the slow ones (host builds, VM tests)
   # each get their own. Every job caches its Nix store between runs, so things
@@ -32,6 +54,8 @@ jobs:
   # change to tools/netboot.nix, only vm-netboot), without a hand-kept list
   # of which files matter to which test.
   checks:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # The slowest healthy job (vm-cilium-bootstrap) takes about 35 minutes:
     # a hung one is stopped here, not at GitHub's 6-hour default.
@@ -136,6 +160,8 @@ jobs:
   # macOS: the VM can't start on GitHub's runners (no nested
   # virtualization), so only Lima's download and checksum.
   portable:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -175,3 +201,18 @@ jobs:
           # A tool runs: wake without a node prints its usage (exit 2).
           status=0; sh "$GITHUB_WORKSPACE/tools/nixlab.sh" wake 2>wake.log || status=$?
           cat wake.log; [ "$status" = 2 ] && grep -q usage wake.log
+
+  # The one check main requires (its ruleset): every job above passed, or was
+  # skipped because only docs changed. A new job goes into `needs`.
+  ci-ok:
+    if: always()
+    needs: [changes, checks, portable]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+          done

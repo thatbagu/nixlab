@@ -158,7 +158,7 @@ The software is free (MIT). What you need:
 
 ## Contributing
 
-Pull requests are welcome; issues labeled [good first issue](https://github.com/thatbagu/nixlab/labels/good%20first%20issue) are a good start. See [CONTRIBUTING.md](CONTRIBUTING.md), and [Developing nixlab](https://thatbagu.github.io/nixlab/developing.html) for how the code is laid out and how to add an app, a setting or a command.
+Pull requests are welcome; issues labeled [good first issue](https://github.com/thatbagu/nixlab/labels/good%20first%20issue) are a good start. See [CONTRIBUTING.md](CONTRIBUTING.md), and [Developing nixlab](https://thatbagu.github.io/nixlab/developing.html) for how the code is laid out and how to add an app, a setting or a command. Found a security problem? Report it privately: [SECURITY.md](SECURITY.md). Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md); how decisions are made is in [GOVERNANCE.md](GOVERNANCE.md), and every release is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Acknowledgments
 
