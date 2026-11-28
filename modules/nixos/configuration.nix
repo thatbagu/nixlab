@@ -80,12 +80,26 @@ in
     enable = true;
     openFirewall = false;
   };
-  # Prometheus scrapes every node's exporters (node-exporter 9100, SMART 9633)
-  # at the node's address. Only its own node's arrive over the trusted pod
-  # network; the others' come masqueraded from another node's LAN address.
-  networking.firewall.extraCommands = lib.mkIf (vars.monitoring.enable or false) ''
-    iptables -A nixos-fw -p tcp -s ${vars.lan.subnet or "192.168.1.0/24"} -m multiport --dports 9100,9633 -j nixos-fw-accept
-  '';
+  # Prometheus (in the cluster) scrapes every node's exporters (node-exporter
+  # 9100, SMART 9633) at the node's address. Only its own node's arrive over
+  # the trusted pod network; the others' come masqueraded from another node's
+  # LAN address: so from the nodes' addresses, or the LAN when a node has none
+  # (found by mDNS). Without Kubernetes, the master scrapes them
+  # (native-monitoring allows its address only).
+  networking.firewall.extraCommands =
+    let
+      nodes = lib.attrValues vars.nodes;
+      sources =
+        if lib.all (n: (n.address or null) != null) nodes then
+          map (n: n.address) nodes
+        else
+          [ (vars.lan.subnet or "192.168.1.0/24") ];
+    in
+    lib.mkIf ((vars.monitoring.enable or false) && (vars.kubernetes.enable or true)) (
+      lib.concatMapStrings (source: ''
+        iptables -A nixos-fw -p tcp -s ${source} -m multiport --dports 9100,9633 -j nixos-fw-accept
+      '') sources
+    );
   i18n.defaultLocale = "en_US.UTF-8";
   console = {
     font = "Lat2-Terminus16";
