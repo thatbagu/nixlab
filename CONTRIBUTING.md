@@ -97,6 +97,15 @@ chore: bump pihole to 2025.11.1
 Subject line: imperative mood, no period, 72 characters max.
 Body: explain the *why*, not the *what*, when it's not obvious.
 
+## Use of generative AI
+
+nixlab itself is largely written with AI assistance (see [AI usage disclosure](README.md#ai-usage-disclosure)), and AI-assisted contributions are welcome on the same terms:
+
+- **Disclose it in each commit** with a trailer naming the tool and model, e.g. `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`, or `Assisted-by: <tool> (<model and version>)`. Mention in the pull request how the tool helped (wrote the code, drafted the docs, reviewed only). Contributions without AI need nothing.
+- **You are the author.** You must understand every line you submit, be able to explain its design, and have run it: the same bar as code you typed yourself. Pull requests that look generated and unreviewed will be closed.
+- **Licensing:** make sure your tool's terms don't restrict how its output can be used under the MIT license, and that the output doesn't reproduce third-party code. If it does, the code needs its license and attribution, or it can't be contributed.
+- **Tests and checks still decide.** AI-assisted or not, a change comes with tests and passes CI.
+
 ## Releasing
 
 After tagging a release, point the upgrade test at it, so the next release is checked against this one: in `tests/vm/upgrade.nix`, set `previousVersion` to the new tag and `sha256` to the output of `nix-prefetch-url --unpack https://github.com/thatbagu/nixlab/archive/refs/tags/<tag>.tar.gz`.
