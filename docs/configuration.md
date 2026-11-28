@@ -1,165 +1,69 @@
-# Configuration Reference
+# Configuration Guide
 
-> **Getting started?** [Choose Your Setup](./choosing.md) and [Getting Started](./getting-started.md#step-3-fill-in-varsnix) cover the settings you need first. This page explains every field.
+> **Getting started?** [Choose Your Setup](./choosing.md) and [Getting Started](./getting-started.md#step-3-fill-in-varsnix) cover the settings you need first.
 
-`vars.nix` in your repo is the only file you edit to configure nixlab. It is a plain Nix attribute set that `mkFlake` passes to every part of nixlab.
+`vars.nix` in your repo configures your lab: a plain Nix attribute set that nixlab checks against its typed settings (a typo or a wrong type is an error that names the setting). This page explains how the settings fit together and what to weigh when choosing them. It follows the same six topics as the **[Settings Reference](./options/README.md)**, which lists every setting with its type and default, generated from the code:
 
-This page documents every field, then the [`mkFlake` options](#mkflake-options) for what `vars.nix` doesn't cover.
+| Topic | Explained here | Every setting |
+|---|---|---|
+| Machines and access | [your user, the nodes, high availability, k3s, upgrades](#machines-and-access) | [Reference](./options/machines.md) |
+| Network and DNS | [domain, Cloudflare, addresses, the VPN, Cilium, the edge proxy](#network-and-dns) | [Reference](./options/network.md) |
+| Platform layers and GitOps | [the layers, a minimal cluster, GitOps](#platform-layers-and-gitops) | [Reference](./options/platform.md) |
+| Built-in apps | [catalog apps, Nextcloud, single sign-on, the proxies](#built-in-apps) | [Reference](./options/apps.md) |
+| Backups and monitoring | [backups, alerts](#backups-and-monitoring) | [Reference](./options/operations.md) |
+| Power, NAS and remote access | [UPS, NAS, Tailscale, the tunnel](#power-nas-and-remote-access) | [Reference](./options/hardware.md) |
 
-**Prefer TOML?** Put the same settings in `vars.toml` instead of `vars.nix` (`mkFlake` reads `vars.toml` when there's no `vars.nix`): `domain = "home.example.com"`, `[nodes.box]` with `hostname = "box"` and so on, `cloudflare.enable = false` as `[cloudflare]` / `enable = false`. The tools (`init`, `add-node`, ...) edit whichever file you have. Everything on this page applies the same way.
+What `vars.nix` doesn't cover (changing nixlab's own apps, modules of your own) is in [Customizing nixlab](./customizing.md).
 
----
-
-## Top-level fields
-
-### `username`
-
-**Type:** string  
-**Example:** `"alice"`
-
-The Linux username created on every cluster node. This user:
-- Has sudo access (NOPASSWD for all commands)
-- Can SSH in with `clusterSshKey`
-- Owns the SOPS-decrypted secrets that need non-root access
-- Has their home directory persisted at `/persist/home/<username>/`
-
-The same username is used on all nodes. There is no per-node user configuration.
+**Prefer TOML?** Put the same settings in `vars.toml` instead (`mkFlake` reads it when there's no `vars.nix`): `domain = "home.example.com"`, `[nodes.box]` with `hostname = "box"`, `[cloudflare]` with `enable = false`. The tools (`init`, `add-node`, ...) edit whichever file you have.
 
 ---
 
-### `timezone`
+## Machines and access
 
-**Type:** string  
-**Default in the starter:** `"UTC"`  
-**Example:** `"Europe/Berlin"`
+*Every setting: [Reference: Machines and access](./options/machines.md).*
 
-The timezone for all cluster nodes. Set via `time.timeZone`.
+### You on the nodes
 
-Find valid values:
+`username` is your Linux user on every node: passwordless sudo, SSH with `clusterSshKey` only (no passwords, no root login), and a home directory kept across reboots (`/persist/home/<username>/`). `nixlab init` creates the key (`~/.ssh/nixlab-cluster`) and fills in `clusterSshKey`. `timezone` applies to every node (`timedatectl list-timezones` lists them); schedules like the nightly upgrade and backups follow it.
 
-```bash
-timedatectl list-timezones
-```
+`profile = "single"` puts the whole platform on one machine and turns off what only makes sense across several (Longhorn, MetalLB, etcd, Argo CD by default): see [Single Node](./single-node.md).
 
----
+### Nodes
 
-### `clusterSshKey`
-
-**Type:** string (SSH public key)  
-**Example:** `"ssh-ed25519 AAAA... user@host"`
-
-The SSH public key added to `~/.ssh/authorized_keys` for `username` on every node. This is how Colmena connects to nodes for deployment.
-
-Generate a dedicated cluster key:
-
-```bash
-ssh-keygen -t ed25519 -C "nixlab-cluster" -f ~/.ssh/nixlab-cluster
-```
-
----
-
-## `nodes`
-
-**Type:** attribute set of node definitions  
-**Default:** `{}` (empty - cluster won't deploy)
-
-Each attribute in `nodes` defines one cluster node. The attribute name is arbitrary (used as a label in Colmena); the `hostname` field is what actually matters.
+Each entry in `nodes` is one machine. The attribute name is a label; `hostname` is what matters:
 
 ```nix
 nodes = {
   master = {
-    hostname = "mymaster";
+    hostname = "mymaster";        # hosts/mymaster/hardware-configuration.nix
     master   = true;
-    disk     = "/dev/sda";
-    tags     = [ "homelab" "master" "mymaster" ];
+    address  = "192.168.1.10";    # a DHCP reservation
+    disk     = "/dev/nvme0n1";    # erased at install
+    tags     = [ "homelab" "master" ];
   };
-  worker1 = {
-    hostname = "worker1";
-    master   = false;
-    disk     = "/dev/nvme0n1";
-    tags     = [ "homelab" "worker" "worker1" ];
-  };
+  worker1 = { hostname = "worker1"; master = false; address = "192.168.1.11"; disk = "/dev/sda"; tags = [ "homelab" "worker" ]; };
 };
 ```
 
-### `nodes.<name>.hostname`
+- **`master`:** masters run the control plane (the k3s server and etcd) and give the cluster the age key; the others are k3s agents. Use **one master, or three (or five)** for [high availability](#high-availability): etcd needs a majority up, so two are refused. The first master by hostname starts the cluster; every other node joins through it.
+- **`address`:** set it on every node. With it, deploys go to the address, nodes join through the first master's address, and every node knows every other's in `/etc/hosts`, so nothing depends on mDNS or your router's DNS, which can fail after a reboot. Without it, nodes are found as `<hostname>.local` (deploys) and by bare hostname (joining). It's required with `profile = "single"` and with Cilium.
+- **`disk`:** completely wiped at install. Check it with `lsblk -d -o NAME,SIZE,MODEL` on the machine first.
+- **`tags`:** Colmena's groups: `colmena apply --on @master` deploys to every node tagged `master`.
+- **`system`:** `"aarch64-linux"` for ARM boards (Raspberry Pi 4/5); both kinds can be mixed. Building an ARM node on an x86 workstation needs `boot.binfmt.emulatedSystems = [ "aarch64-linux" ];` there, or a remote ARM builder.
+- **`encrypt`:** encrypt the disk, unlocked by the TPM: only at install. See [Encryption at Rest](./encryption.md).
+- **`espSize`** (`"500M"`) sizes the EFI partition; **`wakeOnLan`** lets `nixlab wake` start the node ([Power](./power.md#wake-on-lan)).
 
-**Type:** string  
-**Required**
-
-The NixOS hostname for this node. Must match:
-- The directory name under `hosts/` containing `hardware-configuration.nix`
-- The hostname the machine announces via mDNS (i.e., `<hostname>.local` must resolve on your LAN)
-
-The flake sets `networking.hostName = hostname` for each node.
-
-### `nodes.<name>.master`
-
-**Type:** bool  
-**Required**
-
-Masters run the control plane: the k3s server (Kubernetes API, scheduler, controllers) and etcd, plus the `nixlab-age-key` service that gives the cluster the age key (its Secrets come through git, encrypted). The other nodes are k3s agents. Kubernetes schedules workloads across all nodes; Argo CD deploys them (see [Architecture](./architecture.md#kubernetes-deployment-gitops)).
-
-Use **one master, or three (or five) for high availability**: an odd number, because etcd needs a majority of the masters up. Two masters are refused: they survive no more failures than one. See [High availability](#high-availability).
-
-The first master (by hostname) starts the cluster; every other node joins through it, by its `address` when set, else its hostname.
-
-### `nodes.<name>.address`
-
-**Type:** string (IPv4)  
-**Default:** none
-
-The node's fixed LAN address, e.g. `"192.168.1.10"`; give it a DHCP reservation on your router. With addresses set:
-- Colmena deploys to the address instead of `<hostname>.local`;
-- nodes join the cluster through the first master's address;
-- every node lists every node's name and address in `/etc/hosts`.
-
-Nothing then depends on mDNS (avahi) or your router's DNS, which can fail after a reboot. Without an address, nodes are found by name as before: `<hostname>.local` via mDNS for deploys, and the bare hostname via your router for joining. Recommended for every node.
-
-### `nodes.<name>.disk`
-
-**Type:** string (device path)  
-**Required**  
-**Example:** `"/dev/sda"`, `"/dev/nvme0n1"`
-
-The block device Disko will partition. This disk will be **completely wiped** during installation. Verify with `lsblk` on the target machine before setting this value.
-
-### `nodes.<name>.espSize`
-
-**Type:** string (size with unit)  
-**Default:** `"500M"`
-
-Size of the EFI system partition. The default is sufficient for most setups. Increase if you store many NixOS generations in `/boot`.
-
-### `nodes.<name>.tags`
-
-**Type:** list of strings  
-**Required**
-
-Colmena deployment tags. Used to target groups of nodes:
-
-```bash
-colmena apply --on @master   # deploys to nodes tagged "master"
-colmena apply --on @worker   # deploys to nodes tagged "worker"
-```
-
-Include at minimum the role tag (`"master"` or `"worker"`) and the hostname. Additional tags are arbitrary.
-
-### `nodes.<name>.system`
-
-**Type:** string  
-**Default:** `"x86_64-linux"`
-
-The node's platform. Use `"aarch64-linux"` for ARM boards (Raspberry Pi 4/5 and similar); nodes of both kinds can be mixed. The node's `hardware-configuration.nix` must be generated on that machine. Building an ARM node on an x86 workstation needs `boot.binfmt.emulatedSystems = [ "aarch64-linux" ];` there (or a remote ARM builder).
+`nixlab add-node` writes an entry for you; see [Adding Nodes](./adding-nodes.md).
 
 ### High availability
 
 With **three masters**, the cluster keeps running when any one of them is down:
-- Kubernetes API, scheduling and etcd carry on on the other two;
+- the Kubernetes API, scheduling and etcd carry on on the other two;
 - apps keep running, and failed pods are rescheduled;
 - Longhorn keeps volumes on 3 replicas across nodes.
 
-The nightly upgrades go one node at a time, so quorum always holds.
+Upgrades go one node at a time, so quorum always holds. Masters run apps too (`nixlab.webApp` prefers workers when there are any). etcd's ports (2379, 2380) open between nodes only when there's more than one master. Give every master a fixed `address`: the other nodes join through it (nixlab warns otherwise).
 
 ```nix
 nodes = {
@@ -169,52 +73,58 @@ nodes = {
 };
 ```
 
-Masters run apps too (`nixlab.webApp` prefers workers when there are any). etcd's ports (2379, 2380) open between nodes only when there is more than one master.
-
 **Turning existing workers into masters:** a node can't switch from agent to server in place, and the master you already have must stay the one the cluster grew from:
 1. in `vars.nix`, set `clusterInit = true` on your current master and `master = true` on the two workers; deploy the current master first;
 2. then each worker in turn: drain and delete it (`kubectl drain <node> --ignore-daemonsets --delete-emptydir-data`, `kubectl delete node <node>`), deploy it, restart Longhorn on it once it's `Ready` (`kubectl -n longhorn-system delete pod --field-selector spec.nodeName=<node>`: its driver otherwise stays registered to the deleted node), and wait for Longhorn's volumes to be healthy before the next.
 
-Give every master its fixed `address`: the other nodes join through it (nixlab warns otherwise).
+Its Longhorn replicas rebuild from the other nodes. Without `clusterInit`, a worker whose hostname sorts before your master's would start a second, empty cluster; a master refuses to do that when another one already answers, and says so.
 
-Its Longhorn replicas rebuild from the other nodes. Without `clusterInit`, a worker whose hostname sorts before your master's would start a second, empty cluster. A master refuses to do that when another one already answers, and says so.
+### `k3s`
+
+Tuning for k3s itself; the defaults suit most labs.
+
+| Field | Default | |
+|---|---|---|
+| `k3s.deadNodeTolerationSeconds` | `60` | how long pods stay on a node that stopped answering before they start elsewhere (Kubernetes' default is 300); applies to pods created afterwards |
+| `k3s.leaderElection` | `null` | longer control-plane leader election on masters, e.g. `{ leaseDuration = "60s"; renewDeadline = "40s"; }`, for a master on a slow disk whose stalls otherwise restart the controllers |
+| `k3s.stableNodePasswords` | `false` | workers present the k3s token as their node password, so a reinstalled worker rejoins without deleting its old node password first |
+
+Every node is labelled `node-role=master` or `node-role=worker`; `nixlab.webApp` apps prefer workers.
+
+**`stableNodePasswords` on an existing cluster:** a worker that joined without it has a random node password the server remembers, and would be refused once it switches to the token. Before turning it on, delete each worker's stored password on the master (`kubectl -n kube-system delete secret <node>.node-password.k3s`), or only use it on new clusters.
+
+### Upgrades
+
+The nodes rebuild themselves from `main` of `gitRepository`, one at a time, masters first. Two modes:
+
+| `autoUpgrade.mode` | When | Reboots |
+|---|---|---|
+| `"nightly"` (default) | the first master at `time` (`"03:30"`), then each node `spacingMinutes` (15) later | only when the kernel or initrd changed (`allowReboot`), inside `rebootWindow` (03:00–06:00) |
+| `"continuous"` | each new commit, within about a minute (`pollSeconds`), each node `staggerSeconds` after the one before | never: a new kernel waits for the next reboot |
+
+Keep `backups.schedule` outside the reboot window. The nodes must be able to read your repository: a public one just works; for a private one see [Updates](./updates.md#nightly-node-upgrades). `binaryCache` lets the nodes download what CI built instead of building it themselves ([Updates: binary cache](./updates.md#faster-upgrades-a-binary-cache)).
 
 ---
 
-## Networking fields
+## Network and DNS
+
+*Every setting: [Reference: Network and DNS](./options/network.md).*
 
 ### `domain`
 
-**Type:** string  
-**Example:** `"home.example.com"`
-
-Your domain. With [`cloudflare.enable`](#cloudflareenable) (the default) it must be a public domain in a Cloudflare-managed zone. Without Cloudflare it can be a private name such as `home.arpa` (avoid `.local`, which mDNS uses). Used for:
-- Let's Encrypt TLS certificates (DNS-01 challenge via Cloudflare)
-- External DNS records (via ExternalDNS Cloudflare provider)
-- Nextcloud's hostname: `nextcloud.<domain>` (VPN-only: its public record points at `10.0.100.1`)
-- Signal proxy hostname: `signal.<domain>`
-- WireGuard endpoint record: `vpn.<domain>` (kept current by the DDNS job)
-
-With Cloudflare enabled, the domain must be in a Cloudflare-managed zone and the API token (`cloudflare_token`) must have `Zone:DNS:Edit` permission for it.
-
----
+Your domain. Every app is at `https://<app>.<domain>`. With [`cloudflare.enable`](#cloudflareenable) (the default) it must be a public domain in a Cloudflare-managed zone; it's then used for Let's Encrypt certificates (DNS-01), public DNS records, `vpn.<domain>` (kept pointed at your home IP), `signal.<domain>`, and `nextcloud.<domain>` (whose public record points at the VPN-only `10.0.100.1`). Without Cloudflare it can be a private name such as `home.arpa` (avoid `.local`, which mDNS uses).
 
 ### `cloudflare.enable`
 
-**Type:** bool  
-**Default:** `true`
-
-Whether to use the Cloudflare integration.
-
-| | `true` | `false` |
+| | `true` (default) | `false` |
 |---|---|---|
-| TLS certificates | Let's Encrypt via Cloudflare DNS-01 | internal CA (trust its certificate on your devices, see [Services: cert-manager](./services.md#cert-manager)) |
+| TLS certificates | Let's Encrypt via Cloudflare DNS-01 | internal CA: trust its certificate on your devices ([Services: cert-manager](./services.md#cert-manager)) |
 | Public DNS records | ExternalDNS (Cloudflare) | none |
-| DDNS for `vpn.<domain>` (and `cloudflare.ddns.records`) | yes | no: set `wireguard_server_endpoint` to a static IP or your own DDNS hostname |
+| DDNS for `vpn.<domain>` and `cloudflare.ddns.records` | yes | no: set `wireguard_server_endpoint` to a static IP or your own DDNS hostname |
 | Signal proxy | yes | no (it needs a publicly trusted certificate) |
-| Secrets | `cloudflare_token`, `cloudflare_email` required | not needed |
+| Secrets | `cloudflare_token` (`Zone:DNS:Edit` on the zone) | none |
 
-Pi-hole, local DNS, the VPN and Nextcloud (over the VPN) work the same either way.
+Pi-hole, local DNS, the VPN and Nextcloud (over the VPN) work the same either way. Set it **before** `nixlab init`, so it asks for the right secrets.
 
 ### A static public IP: `cloudflare.publicIp`, `cloudflare.ddns.enable`
 
@@ -228,10 +138,7 @@ Or, to keep the records yourself (in Cloudflare's dashboard, Terraform, ...): `c
 
 ### `cloudflare.ddns.records`
 
-**Type:** list of `{ name; proxied ? false; zone ? ...; }`  
-**Default:** `[ ]`
-
-More DNS records the DDNS job keeps pointed at your public IP every 5 minutes, next to nixlab's own (`vpn.`, `signal.`, `telegram.` and the VPN-only names). `proxied = true` puts the record behind Cloudflare's proxy. A name under `domain` is in that zone; any other name is taken as its zone's apex (`example.org`), so set `zone` for a subdomain of another zone:
+More records the DDNS job keeps pointed at your public IP every 5 minutes, next to nixlab's own. `proxied = true` puts a record behind Cloudflare's proxy. A name under `domain` is in that zone; any other name is taken as its zone's apex, so set `zone` for a subdomain of another zone. The token needs access to every zone used, and the job fails visibly if one is refused.
 
 ```nix
 cloudflare.ddns.records = [
@@ -240,13 +147,53 @@ cloudflare.ddns.records = [
 ];
 ```
 
-The Cloudflare token needs access to every zone used. The job checks each reply from Cloudflare and fails (visibly, in its logs) if a zone or update is refused.
+### Addresses on your LAN
 
----
+The platform's services get fixed LAN addresses, so your router and devices can point at them:
+
+| Setting | Example | What answers there |
+|---|---|---|
+| `metallbPool` | `"192.168.1.192/26"` | the range the addresses below come from (a `/26` is plenty) |
+| `nginxIp` | `"192.168.1.193"` | the gateway (or the edge proxy): every app's HTTP/S; ExternalDNS points every app's name here. (The name predates the move from nginx to Traefik.) |
+| `piholeIp` | `"192.168.1.250"` | Pi-hole: DNS (53) and its web UI. Point your router's DHCP DNS here. |
+| `wireguardIp` | `"192.168.1.194"` | the VPN (UDP 51820), and the VPN-only Nextcloud proxy (TCP 443) |
+| `upstreamDns` | `"192.168.1.1"` | where Pi-hole forwards what it doesn't block: usually your router |
+
+All of them must be in your LAN's subnet, **outside your router's DHCP range**, and inside `metallbPool`. With `profile = "single"` there's no pool: everything answers on the node's own address. With Cilium, Cilium hands out the same addresses from `metallbPool`.
+
+### `lan.subnet` and `lan.restrictClusterPorts`
+
+`lan.subnet` (`"192.168.1.0/24"`) is your home network; the VPN's `family` group may reach all of it.
+
+`lan.restrictClusterPorts = true` makes the ports the nodes use among themselves (the Kubernetes API 6443, kubelet 10250, flannel's VXLAN 8472/udp, MetalLB 7946, NodePorts) answer only `lan.subnet`; SSH stays open. Recommended once `lan.subnet` is right: flannel's VXLAN is unauthenticated, so anyone who can reach a node on it can inject packets into the pod network. It's off by default because a wrong `lan.subnet` would cut the nodes apart.
+
+### The VPN
+
+`vpn.enable` (on by default) runs the WireGuard server. `vpn.subnet` (`"10.0.100.0/24"`) is the VPN's own `/24`: the server is `.1`, users `.2` to `.254`, and everything VPN-related follows it. Pick one that doesn't overlap your LAN or networks your devices roam on.
+
+Users go in `wireguardUsers`; `nixlab add-wg-user <name>` adds one, with the next free address and their keys stored:
+
+```nix
+wireguardUsers.alice = {
+  ip              = "10.0.100.2";
+  group           = "admin";              # what they may reach (below)
+  publicKeySecret = "alice_wg_public_key";
+  allowedIPs      = "0.0.0.0/0";          # what their client sends through the tunnel
+  nextcloudUser   = "alice";              # optional: automatic Nextcloud login
+  description     = "Alice's laptop";
+  enabled         = true;                 # false: off, without removing the entry
+};
+```
+
+- **`group`** is enforced by the server: `admin` peers reach everything; any other group only Pi-hole, the VPN proxy and its `allowedNetworks`.
+- **`allowedIPs`** should stay within what the group allows: a full tunnel (`"0.0.0.0/0"`) only makes sense for `admin`, since other peers' internet traffic would be dropped. See [Choosing AllowedIPs](./wireguard.md#choosing-allowedips).
+- **`nextcloudUser`** logs the peer into Nextcloud as that user (created on first visit); the header is only trusted with the shared `nextcloud_sso_secret`, so it can't be forged. Several devices can share one.
+
+### `vpn.groups`
+
+Changes to the access groups, merged over the built-in ones (`admin`: everything; `family`: `lan.subnet`; `friends`, `guests`: only DNS and home services through the VPN proxy). Add groups the same way. See [VPN Users: Access groups](./wireguard.md#access-groups).
 
 ### `network.stack` and `ingress.implementation`
-
-**Default:** `"flannel"` and `"traefik"`
 
 The pod network, and what serves the Gateway API for your apps:
 
@@ -255,9 +202,9 @@ The pod network, and what serves the Gateway API for your apps:
 | `"flannel"` (default) | k3s' own flannel (VXLAN) | MetalLB (L2) | k3s' policy controller |
 | `"cilium"` | [Cilium](https://cilium.io) (eBPF, VXLAN), replacing kube-proxy | Cilium's own (LB IPAM, L2 announcements), from `metallbPool` | Cilium |
 
-Cilium needs the first master's fixed address (`nodes.<name>.address`): with kube-proxy gone, it reaches the API server there. Leave `metallb` off with it. The master installs Cilium first on a fresh cluster (nothing runs without a pod network), then Argo CD or Flux manages it like any app. Pick it when you install: switching an existing cluster means reinstalling it.
+Cilium needs the first master's fixed `address` (with kube-proxy gone, it reaches the API server there). Leave `metallb` off with it. The master installs Cilium first on a fresh cluster, then the GitOps controller manages it like any app. Pick it when you install: switching an existing cluster means reinstalling it.
 
-`ingress.implementation = "cilium"` (with `network.stack = "cilium"`) replaces Traefik with Cilium's own gateway (Envoy in the Cilium agent): one less app to run. Your apps' routes don't change (they're standard Gateway API). It doesn't take the edge proxy's PROXY protocol, so it's not available with `edge.enable`.
+`ingress.implementation = "cilium"` (with `network.stack = "cilium"`) replaces Traefik with Cilium's own gateway: one less app. Your apps' routes don't change (they're standard Gateway API). It doesn't take the edge proxy's PROXY protocol, so it's not available with `edge.enable`.
 
 ```nix
 network.stack = "cilium";
@@ -265,275 +212,51 @@ ingress.implementation = "cilium";   # optional
 nodes.mymaster.address = "192.168.1.10";
 ```
 
-## `backups`
+### `edge`
 
-**Type:** attrset  
-**Default:** disabled
+HAProxy at `nginxIp`, in front of the gateway, so one address and port 443 can serve several things. Off by default (the gateway owns `nginxIp`); on with `edge.enable` or `telegramProxy.enable`. Needs `ingress.enable`.
 
-Scheduled backups of every Longhorn volume plus nightly Nextcloud database dumps. See [Backups & Restore](./backups.md) for choosing a target, setup and restoring.
+- `:80` goes to the gateway.
+- `:443` is routed by TLS server name: `domain`, `edge.domains` and their subdomains go to the gateway; `nextcloud.<domain>` is refused (it's VPN-only); anything else goes to the Telegram proxy when it's on, otherwise the gateway.
+- Each `edge.tcp` port is forwarded as raw TCP.
 
-| Field | Default | Description |
+The gateway then only listens inside the cluster and gets each client's real address over the PROXY protocol, so access rules based on client IPs keep working.
+
+| Field | Default | |
 |---|---|---|
-| `enable` | `false` | Turn backups on |
-| `target` | | `s3://<bucket>@<region>/<path>` or `nfs://<host>:/<export>` |
-| `s3Endpoint` | `""` | S3 endpoint for non-AWS providers (S3 target) |
-| `schedule` | `"0 2 * * *"` | When volume backups run (cron, in the nodes' time zone, `timezone`). Keep it outside `autoUpgrade.rebootWindow` |
-| `retain` | `14` | Backups kept per volume |
-| `dumpSchedule` | `"30 1 * * *"` | When the Nextcloud DB dump runs (the nodes' time zone); keep it before `schedule` |
-| `offsite.enable` | `false` | Mirror an NFS backup store to S3 nightly |
-| `offsite.target` | | `s3://<bucket>@<region>/<path>` |
-| `offsite.s3Endpoint` | `""` | S3 endpoint for non-AWS providers |
-| `offsite.schedule` | `"0 5 * * *"` | When the off-site copy runs |
-
-S3 targets and the off-site copy need `backup_s3_access_key_id` and `backup_s3_secret_access_key` (`nixlab secrets sync` asks for them).
+| `edge.enable` | `false` | turn the edge proxy on |
+| `edge.domains` | `[ ]` | more domains served by the gateway, e.g. `[ "example.org" ]` |
+| `edge.tcp` | `{ }` | raw TCP ports: `{ "22" = "my-ssh.my-ns.svc.cluster.local:2222"; }` |
 
 ---
 
-## `monitoring`
+## Platform layers and GitOps
 
-**Type:** attrset  
-**Default:** disabled
+*Every setting: [Reference: Platform layers and GitOps](./options/platform.md).*
 
-Prometheus, Alertmanager and Grafana with node, Kubernetes, Longhorn, backup, certificate and Argo CD alerts. See [Monitoring & Alerts](./monitoring.md).
+### Where the cluster reads from
 
-| Field | Default | Description |
-|---|---|---|
-| `enable` | `false` | Turn monitoring on (~1.5 GB RAM) |
-| `retention` | `"15d"` | How long Prometheus keeps metrics |
-| `storage` | `"20Gi"` | Prometheus' Longhorn volume |
-| `alerts.telegram` | off | `{ enable; chatId; }`, secret `monitoring_telegram_bot_token` |
-| `alerts.discord` | off | `{ enable; }`, secret `monitoring_discord_webhook_url` |
-| `alerts.email` | off | `{ enable; to; from; smarthost; username; }`, secret `monitoring_smtp_password` |
-| `alerts.webhook` | off | `{ enable; }`, secret `monitoring_webhook_url` |
-| `alerts.deadMansSwitch` | off | `{ enable; }`, secret `monitoring_deadmans_switch_url` (pinged every minute) |
+`gitRepository` is your repo's URL; `renderedBranch` (`"k8s-rendered"`) is the branch CI commits the rendered manifests to, created on the first run (don't edit it by hand). The GitOps controller syncs from it, and the nodes upgrade from `main`, so both must be able to read the repo: public, or with credentials (Argo CD's repository credentials; a read token for the nodes, see [Updates](./updates.md#nightly-node-upgrades)). The rendered manifests contain no secrets.
 
-Grafana's admin password is `grafana_admin_password` (generated by `nixlab init`).
+`kubernetes.enable = false` (one machine only) drops k3s altogether: apps run natively behind Caddy. See [Without Kubernetes](./without-kubernetes.md).
 
----
+### Platform layers
 
-## `autoUpgrade`
-
-**Type:** attrset  
-**Default:** enabled
-
-Nightly self-upgrade of the nodes from `main` of `gitRepository`, one node at a time. See [Updates](./updates.md).
-
-| Field | Default | Description |
-|---|---|---|
-| `enable` | `true` | Turn nightly upgrades on |
-| `time` | `"03:30"` | When the master starts (node's local time) |
-| `spacingMinutes` | `15` | Minutes between nodes (master first, then workers by name) |
-| `allowReboot` | `true` | Reboot when the kernel or initrd changed |
-| `rebootWindow` | `03:00`–`06:00` | Only reboot inside this window |
-
----
-
-### `gitRepository`
-
-**Type:** string  
-**Example:** `"https://github.com/you/nixlab.git"`
-
-The repository Argo CD syncs the cluster from: your copy of nixlab. The cluster must be able to read it (a public repo, or add repository credentials in Argo CD). Rendered manifests contain no secrets.
-
-### `renderedBranch`
-
-**Type:** string  
-**Default:** `"k8s-rendered"`
-
-The branch the **Render k8s manifests** workflow commits the rendered Kubernetes YAML to, and Argo CD reads from. CI creates it on the first run. Don't edit it by hand.
-
----
-
-### `metallbPool`
-
-**Type:** string (CIDR)  
-**Example:** `"192.168.1.192/26"`
-
-The IP range MetalLB draws from when assigning LoadBalancer IPs. Must be:
-- Within your LAN subnet
-- Outside your router's DHCP range
-- Large enough to hold `piholeIp`, `wireguardIp`, `nginxIp` and any future services
-
-A `/26` gives 62 usable addresses, which is more than enough.
-
----
-
-### `piholeIp`
-
-**Type:** string (IP address)  
-**Example:** `"192.168.1.250"`
-
-The static IP assigned to Pi-hole's LoadBalancer service. Pi-hole serves both DNS (port 53) and the web UI on this IP.
-
-Configure your router to hand out this IP as the DNS server for your LAN clients, or set it manually on each device.
-
-Must be within `metallbPool`.
-
----
-
-### `wireguardIp`
-
-**Type:** string (IP address)  
-**Example:** `"192.168.1.194"`
-
-The static IP assigned to the WireGuard LoadBalancer service (UDP port 51820). VPN clients connect to this IP.
-
-The caddy sidecar inside the WireGuard pod also listens on this IP for HTTPS (TCP 443) to serve Nextcloud with header-injected SSO.
-
-Must be within `metallbPool`.
-
----
-
-### `nginxIp`
-
-**Type:** string (IP address)  
-**Example:** `"192.168.1.193"`
-
-The static IP of the gateway (Traefik), or of the edge proxy in front of it. All HTTP/S traffic for cluster services comes through this IP; ExternalDNS registers every route's hostname pointing here. (The name predates the move from nginx.)
-
-Must be within `metallbPool`.
-
----
-
-### `upstreamDns`
-
-**Type:** string (IP address)  
-**Example:** `"192.168.1.1"`
-
-The upstream DNS resolver Pi-hole forwards non-blocked queries to. Typically your router's LAN IP.
-
-### `lan.subnet`
-
-**Type:** string (CIDR)  
-**Default:** `"192.168.1.0/24"`
-
-Your home network. The VPN's `family` group may reach all of it.
-
-### `lan.restrictClusterPorts`
-
-**Type:** bool  
-**Default:** `false`
-
-The ports the nodes use among themselves (Kubernetes API 6443, kubelet 10250, flannel's VXLAN 8472/udp, MetalLB 7946, NodePorts) answer only `lan.subnet`; SSH stays open. Recommended once `lan.subnet` is right: flannel's VXLAN is unauthenticated, so anyone who can reach a node on it can inject packets into the pod network. Off by default because a wrong `lan.subnet` would cut the nodes apart, and the template's is only an example.
-
----
-
-## `vpn`
-
-### `vpn.subnet`
-
-**Type:** string (a `/24`)  
-**Default:** `"10.0.100.0/24"`
-
-The VPN's own addresses: the server is `.1`, users get `.2` to `.254` (every `wireguardUsers.<name>.ip` must be inside it; the render refuses otherwise). Everything VPN-related is derived from it. Choose one that doesn't overlap your LAN or networks your devices roam on.
-
-### `vpn.groups`
-
-**Type:** attrset  
-**Default:** `{ }` (the built-in groups)
-
-Changes to the access groups, merged over the defaults (`admin`: everything; `family`: `lan.subnet`; `friends`, `guests`: only DNS and home services through the VPN proxy). Add groups the same way. See [WireGuard VPN: Access groups](./wireguard.md#access-groups).
-
----
-
-## `wireguardUsers`
-
-**Type:** attribute set of user definitions  
-**Default:** `{}` (no VPN users)
-
-Each attribute defines one WireGuard VPN user. Users are applied to the WireGuard server configuration and, optionally, to Nextcloud SSO.
-
-```nix
-wireguardUsers = {
-  "alice" = {
-    ip              = "10.0.100.2";
-    group           = "admin";
-    publicKeySecret = "alice_wg_public_key";
-    allowedIPs      = "0.0.0.0/0";
-    nextcloudUser   = "alice";
-    description     = "Alice - full admin access";
-    enabled         = true;
-  };
-};
-```
-
-### `wireguardUsers.<name>.ip`
-
-**Type:** string (IP address)  
-**Example:** `"10.0.100.2"`
-
-The VPN IP assigned to this user. Must be unique within the `10.0.100.0/24` range. The server uses `.1`; users start at `.2`.
-
-Use `nixlab add-wg-user` to assign IPs automatically - it reads existing allocations from `vars.nix` and picks the next free one.
-
-### `wireguardUsers.<name>.group`
-
-**Type:** string  
-**Example:** `"admin"`, `"family"`, `"friends"`, `"guests"`
-
-The user's access group, **enforced** by the WireGuard server. `admin` peers are unrestricted; peers in any other group may only reach Pi-hole DNS, the Nextcloud proxy and the group's `allowedNetworks` (see [`vpn.groups`](#vpngroups)). See [Access groups](./wireguard.md#access-groups).
-
-### `wireguardUsers.<name>.publicKeySecret`
-
-**Type:** string  
-**Example:** `"alice_wg_public_key"`
-
-The name of the value holding this user's WireGuard public key, in the VPN server's Secret (`secrets/k8s/wireguard-system/wireguard-secrets.yaml`).
-
-`nixlab add-wg-user` prints this entry for you.
-
-### `wireguardUsers.<name>.allowedIPs`
-
-**Type:** string (CIDR or comma-separated CIDRs)  
-**Example:** `"10.0.100.0/24, 192.168.1.250/32"`, `"0.0.0.0/0, ::/0"`
-
-What the client sends through the tunnel (written into the client config the WireGuard pod generates). Keep it within what the user's group allows: a full tunnel (`"0.0.0.0/0"`) only makes sense for `admin` peers. On other peers, internet traffic would go into the tunnel and be dropped. See [Choosing AllowedIPs](./wireguard.md#choosing-allowedips).
-
-### `wireguardUsers.<name>.nextcloudUser`
-
-**Type:** string (optional)  
-**Example:** `"alice"`
-
-If set, the caddy sidecar logs this VPN user (identified by their VPN IP) into Nextcloud as `<nextcloudUser>` automatically, creating the account on first visit. The header is only trusted together with the shared `nextcloud_sso_secret`, so it can't be forged.
-
-Several devices of one person can map to the same `nextcloudUser`. Omit this field for users who should not use Nextcloud (they get a 403 from the proxy).
-
-### `wireguardUsers.<name>.description`
-
-**Type:** string  
-**Example:** `"Alice - full admin access"`
-
-A human-readable description, for your own reference.
-
-### `wireguardUsers.<name>.enabled`
-
-**Type:** bool
-
-Set to `false` to disable a user without removing their entry. Disabled users are excluded from the WireGuard server config and their SOPS secret is not registered.
-
----
-
-## Platform layers
-
-Every layer of the platform is optional and **on by default**. Turned off, nixlab leaves it out completely: its Kubernetes apps, its secrets (and `nixlab init` doesn't generate them) and anything on the nodes for it.
+Every layer of the platform is optional and **on by default**. Turned off, nixlab leaves it out completely: its apps, its secrets (`nixlab init` doesn't generate them) and anything on the nodes for it.
 
 | Switch | What it is | Off |
 |---|---|---|
-| `gitops.enable` | Argo CD (or Flux, with `gitops.engine = "flux"`) deploys everything from the rendered branch, self-heals and prunes | k3s applies nixlab's manifests itself, from its auto-deploy directory (`/var/lib/rancher/k3s/server/manifests`), when you `colmena apply` the master |
-| `metallb.enable` | fixed LAN IPs for services (`piholeIp`, `wireguardIp`, `nginxIp`) | k3s' own load balancer: services get the nodes' IPs |
-| `ingress.enable` | the gateway (Traefik, Gateway API): `https://<app>.<domain>` | no routes for apps (reach them with port-forwards or LoadBalancer Services) |
-| `certManager.enable` | TLS certificates (Let's Encrypt with Cloudflare, otherwise an internal CA) | no certificates |
+| `gitops.enable` | Argo CD (or Flux) deploys everything from the rendered branch, self-heals and prunes | k3s applies nixlab's manifests itself, from its auto-deploy directory, when you `colmena apply` the master |
+| `metallb.enable` | fixed LAN addresses for services | k3s' own load balancer: services get the nodes' addresses |
+| `ingress.enable` | the gateway: `https://<app>.<domain>` | no routes for apps |
+| `certManager.enable` | TLS certificates | no certificates |
 | `longhorn.enable` | volumes replicated across nodes | k3s' local-path storage: a volume lives on one node |
 | `pihole.enable` | LAN DNS with ad blocking, DNS names for apps | no LAN DNS; VPN clients use `upstreamDns` |
 | `vpn.enable` | the WireGuard VPN | no VPN |
 
-`gitops.engine` picks the GitOps controller: `"argocd"` (the default, with its web UI) or `"flux"` (no UI, lighter: two controllers; `flux get kustomizations` on the master). See [Architecture](./architecture.md#flux-instead-of-argo-cd). To switch an existing cluster, reinstall the master or remove the old controller's namespace (`argocd` or `flux-system`) after the new one has taken over.
+`gitops.engine` picks the controller: `"argocd"` (the default, with its web UI) or `"flux"` (no UI, lighter; `flux get kustomizations` on the master). See [Architecture: Flux](./architecture.md#flux-instead-of-argo-cd). To switch an existing cluster, reinstall the master, or remove the old controller's namespace (`argocd` or `flux-system`) after the new one has taken over.
 
-Some parts need others. `nix flake check` (and every render or node build) lists any combination that can't work, e.g.:
-
-- `nextcloud.enable` needs `vpn`, `pihole` and `certManager`
-- `signalProxy.enable` needs `ingress` and `certManager` (and Cloudflare)
-- `backups.enable` needs `longhorn`
+Some parts need others, and `nix flake check` (and every render or node build) lists any combination that can't work, e.g. `nextcloud.enable` needs `vpn`, `pihole` and `certManager`; `signalProxy.enable` needs `ingress`, `certManager` and Cloudflare; `backups.enable` needs `longhorn`.
 
 ### A minimal cluster
 
@@ -552,75 +275,88 @@ nextcloud.enable = false;
 signalProxy.enable = false;
 ```
 
-The nodes still get everything else nixlab does for them (impermanence, SOPS, the hardened SSH and firewall, nightly upgrades), and your `apps/` still deploy (through k3s' auto-deploy). Keep `gitops.enable = true` to have Argo CD alone manage your apps from git. Turn layers back on one at a time as you need them.
+The nodes still get everything else nixlab does for them (impermanence, SOPS, the hardened SSH and firewall, upgrades), and your `apps/` still deploy (through k3s' auto-deploy). Keep `gitops.enable = true` to have Argo CD alone manage your apps from git. Turn layers back on one at a time as you need them.
+
+### Changing nixlab's apps
+
+`overrides` changes anything about nixlab's own apps (their Helm values) and the nodes (NixOS settings), over nixlab's values. See [Customizing nixlab](./customizing.md#overrides-nixlabs-own-apps-and-nodes).
 
 ---
 
 ## Built-in apps
 
+*Every setting: [Reference: Built-in apps](./options/apps.md).*
+
+**Catalog apps** are on with one line each, `apps.<name>.enable = true`, with `host`, `node`, `runtime` and `nixos` to adjust them: see the [App Catalog](./catalog.md). Your own apps go in `apps/` ([Adding Apps](./adding-charts.md)). The apps below are built into nixlab.
+
 ### `nextcloud.enable`
 
-**Type:** bool  
-**Default:** `true`
-
-Nextcloud (files, calendar, contacts), reachable only over the VPN, with automatic login per VPN user (`wireguardUsers.<name>.nextcloudUser`). Off: no Nextcloud, no VPN proxy (Caddy) in the WireGuard pod, no Nextcloud DNS records, no Nextcloud database dump in the backups, and `nixlab init` doesn't generate its secrets. See [Services: Nextcloud](./services.md#nextcloud).
+On by default: Nextcloud (files, calendar, contacts), reachable **only over the VPN**, with automatic login per VPN user (`wireguardUsers.<name>.nextcloudUser`). Off: no Nextcloud, no VPN proxy in the WireGuard pod, no Nextcloud DNS records or database dumps, and none of its secrets. See [Services: Nextcloud](./services.md#nextcloud).
 
 ### `sso.enable`, `sso.clients`
 
-**Type:** bool, list  
-**Default:** `false`, `[ ]`
+Single sign-on with OpenID Connect at `https://auth.<domain>`, with automatic login over the VPN, for Nextcloud and the apps in `sso.clients`. Needs the VPN and cert-manager. See [Single Sign-On](./sso.md). For a login in front of one app that has none of its own, use `auth = true` on the app, with `auth.provider` and `auth.allowedEmails` here ([Adding Apps: Requiring a login](./adding-charts.md#requiring-a-login)).
 
-Single sign-on with OpenID Connect at `https://auth.<domain>`, with automatic login over the VPN, for Nextcloud and the apps in `sso.clients`. Needs `vpn.enable` and `certManager.enable`, plus the secret `sso_nextcloud_client_secret` (with Nextcloud). See [Single Sign-On](./sso.md).
+### `statusPage.enable`
+
+[Gatus](https://github.com/TwiN/gatus) at `https://status.<domain>`, with a monitor per app, made from your apps: nothing to list. See [Adding Apps: A status page](./adding-charts.md#a-status-page-for-your-apps).
 
 ### `signalProxy.enable`
 
-**Type:** bool  
-**Default:** `true`
-
-A [Signal TLS proxy](./services.md#signal-proxy) at `signal.<domain>`. Only runs with `cloudflare.enable` (it needs a publicly trusted certificate and public DNS).
+On by default with Cloudflare: a [Signal TLS proxy](./services.md#signal-proxy) at `signal.<domain>`, for people where Signal is blocked. It only runs with `cloudflare.enable` (it needs a publicly trusted certificate and public DNS).
 
 ### `telegramProxy.enable`
 
-**Type:** bool  
-**Default:** `false`
-
-A Telegram (MTProto) proxy with fake TLS: to anyone watching, its traffic looks like HTTPS to `www.google.com`. It shares port 443 with your websites through the [edge proxy](#edge) (turned on with it), which sends it every TLS connection that isn't for one of your domains. Needs the secret `telegram_proxy_secret`: 32 hex characters (`openssl rand -hex 16`). With Cloudflare, DDNS keeps `telegram.<domain>` pointed at your public IP; forward port 443 on your router to `nginxIp`. In Telegram, add a proxy with server `telegram.<domain>`, port `443` and secret `ee` + `telegram_proxy_secret` + `7777772e676f6f676c652e636f6d`.
+A Telegram (MTProto) proxy with fake TLS: to anyone watching, its traffic looks like HTTPS to `www.google.com`. It shares port 443 with your websites through the [edge proxy](#edge) (turned on with it), which sends it every TLS connection that isn't for one of your domains. Needs the secret `telegram_proxy_secret`, 32 hex characters (`openssl rand -hex 16`). With Cloudflare, DDNS keeps `telegram.<domain>` pointed at your public IP; forward port 443 on your router to `nginxIp`. In Telegram, add a proxy with server `telegram.<domain>`, port `443` and secret `ee` + `telegram_proxy_secret` + `7777772e676f6f676c652e636f6d`.
 
 ---
 
-## Changing nixlab's apps
+## Backups and monitoring
 
-`overrides` in `vars.nix` changes anything about nixlab's own apps (their Helm values) and nodes (NixOS settings), over nixlab's values. See [Customizing nixlab](./customizing.md#overrides-nixlabs-own-apps-and-nodes).
+*Every setting: [Reference: Backups and monitoring](./options/operations.md).*
 
-## `edge`
+### `backups`
 
-HAProxy at `nginxIp`, in front of the gateway. Off by default (the gateway owns `nginxIp`); on with `edge.enable` or `telegramProxy.enable`. Needs `ingress.enable`.
+Two kinds, usable together: **Longhorn's** backups of every volume (a whole volume back after a disk failure), and **per-app** backups (`backups.apps`: restic, one app restored to any point, no Longhorn needed, so also for a single machine). Both go to the same target.
 
-- `:80` goes to the gateway.
-- `:443` is routed by the TLS server name: `domain`, `edge.domains` and their subdomains go to the gateway; `nextcloud.<domain>` is refused (Nextcloud is VPN-only); anything else goes to the Telegram proxy when it's on, otherwise to the gateway.
-- Each `edge.tcp` port is forwarded as raw TCP.
+| Field | Default | |
+|---|---|---|
+| `enable` | `false` | Longhorn's volume backups and the nightly Nextcloud database dump |
+| `target` | | `s3://<bucket>@<region>/<path>` or `nfs://<host>:/<export>` |
+| `s3Endpoint` | `""` | for S3 providers other than AWS (R2, B2, MinIO, ...) |
+| `schedule` / `retain` | `"0 2 * * *"` / `14` | when volume backups run (the nodes' time zone; keep it outside the upgrades' reboot window), and how many are kept |
+| `dumpSchedule` | `"30 1 * * *"` | the Nextcloud dump; before `schedule` |
+| `offsite` | off | `{ enable; target; s3Endpoint; schedule; }`: a nightly copy of an NFS store to S3 |
+| `apps` | off | `{ enable; schedule; retain; volumes; }`: per-app backups |
 
-The gateway then only listens inside the cluster and gets each client's real address over the PROXY protocol, so access rules based on client IPs keep working.
+S3 targets need `backup_s3_access_key_id` and `backup_s3_secret_access_key` (`nixlab secrets sync` asks). Choosing a target, restoring and restore drills: [Backups & Restore](./backups.md).
 
-| Field | Type | Default | |
-|---|---|---|---|
-| `edge.enable` | bool | `false` | turn the edge proxy on |
-| `edge.domains` | list of strings | `[ ]` | more domains served by the gateway (besides `domain`), e.g. `[ "example.org" ]` |
-| `edge.tcp` | attrs | `{ }` | raw TCP ports: `{ "22" = "my-ssh.my-ns.svc.cluster.local:2222"; }` |
+### `monitoring`
+
+| Field | Default | |
+|---|---|---|
+| `enable` | `false` | Prometheus, Alertmanager and the alerts |
+| `flavor` | `"light"` | `"light"`: a plain Prometheus (~0.75 GB); `"full"`: the Prometheus operator and Grafana at `https://grafana.<domain>` (~1.5 GB) |
+| `retention` / `storage` | `"15d"` / `"20Gi"` | how long metrics are kept, and Prometheus' volume |
+| `alerts.<channel>` | off | `telegram`, `discord`, `email`, `ntfy`, `webhook`, `deadMansSwitch`: each `{ enable = true; ... }` plus its secret |
+
+Without Kubernetes, Prometheus and Alertmanager run on the master, with the alerts that don't need Kubernetes. What you're alerted about, and setting up each channel: [Monitoring & Alerts](./monitoring.md).
 
 ---
 
-## `k3s`
+## Power, NAS and remote access
 
-| Field | Type | Default | |
-|---|---|---|---|
-| `k3s.deadNodeTolerationSeconds` | int | `60` | how long pods stay on a node that stopped answering before they start elsewhere (Kubernetes' default is 300). Applies to pods created afterwards |
-| `k3s.leaderElection` | `{ leaseDuration; renewDeadline; }` or `null` | `null` | longer control-plane leader election on masters, e.g. `{ leaseDuration = "60s"; renewDeadline = "40s"; }`, for a master on a slow disk whose stalls otherwise restart the controllers |
-| `k3s.stableNodePasswords` | bool | `false` | workers present the k3s token as their node password, so a reinstalled worker rejoins without deleting its old node password first |
+*Every setting: [Reference: Power, NAS and remote access](./options/hardware.md).*
 
-Every node is labelled `node-role=master` or `node-role=worker`; `nixlab.webApp` apps prefer workers.
+Each of these has its own page, with what to set up outside nixlab:
 
-**`stableNodePasswords` on an existing cluster:** a worker that joined without it has a random node password the server remembers, and would be refused once it switches to the token. Before turning it on, delete each worker's stored password on the master (`kubectl -n kube-system delete secret <node>.node-password.k3s`), or only use it on new clusters.
+| Setting | What it does | Page |
+|---|---|---|
+| `ups` | a UPS on one node (NUT): every node shuts down cleanly on a power cut, the UPS's own node last | [Power](./power.md) |
+| `nodes.<name>.wakeOnLan` | `nixlab wake` starts the node over the network | [Power](./power.md#wake-on-lan) |
+| `nas` | a ZFS pool on a node's extra disks, SMB and NFS shares, browsable snapshots; native apps can keep their data on it (`stateOn = "nas"`) | [NAS](./nas.md) |
+| `tailscale` | reach the lab through Tailscale (subnet routers), no open port needed | [Remote Access](./remote-access.md#tailscale) |
+| `tunnel` | a tunnel to a small VPS (rathole), for labs behind CGNAT: the VPS's ports 80 and 443 lead to your gateway | [Remote Access](./remote-access.md#a-tunnel-to-a-vps-behind-cgnat) |
 
 ---
 
