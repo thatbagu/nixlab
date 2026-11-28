@@ -11,7 +11,7 @@ The [Guide](./getting-started.md) is enough to run a lab. This half is for when 
 
 ## Configure everything
 
-- **[Configuration Reference](./configuration.md):** every `vars.nix` field explained, with the trade-offs: high availability, Cloudflare or not, Cilium, the platform layers and a minimal cluster, the edge proxy, k3s tuning.
+- **[Configuration Guide](./configuration.md):** how the settings fit together, by topic, with the trade-offs: high availability, Cloudflare or not, Cilium, the platform layers and a minimal cluster, the edge proxy, k3s tuning.
 - **[Settings Reference](./options/README.md):** every setting with its type and default, generated from the code.
 - **[Customizing nixlab](./customizing.md):** change anything nixlab does without forking it: `overrides` for its apps' Helm values and the nodes, `apps.<name>.nixos` for catalog apps, your own NixOS and app modules, chart pins, settings of your own, `mkNixlab` for repos with their own layout.
 
