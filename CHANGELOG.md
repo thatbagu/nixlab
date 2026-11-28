@@ -6,6 +6,14 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### New
+
+#### New labs use the newest release, and Renovate brings the next ones
+`nix flake init -t github:thatbagu/nixlab/<version>` and `sh nixlab.sh new` start a repo pinned to the newest release (`github:thatbagu/nixlab/vX.Y.Z`) instead of nixlab's `main`. Renovate's preset now opens a pull request for each new nixlab release, with `flake.lock` updated to match: patch releases merge by themselves once CI passes, minor releases wait for you.
+
+### Upgrading
+If your `flake.nix` says `github:thatbagu/nixlab` with no version, it follows nixlab's `main`. Pin it to a release to get tested releases and their pull requests: `inputs.nixlab.url = "github:thatbagu/nixlab/v0.31.1";`, then `nix flake update nixlab`.
+
 ## v0.31.1: only the edge proxy reaches the gateway
 
 *Released 2026-11-28.*

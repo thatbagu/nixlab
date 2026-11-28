@@ -43,6 +43,16 @@
       ],
       datasourceTemplate: "docker",
     },
+    {
+      // The nixlab release a homelab repo pins (flake.nix's
+      // github:thatbagu/nixlab/vX.Y.Z); flake.lock follows in the fixup below.
+      customType: "regex",
+      description: "nixlab release",
+      managerFilePatterns: ["/(^|/)flake\\.nix$/"],
+      matchStrings: ['github:thatbagu/nixlab/(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)'],
+      depNameTemplate: "thatbagu/nixlab",
+      datasourceTemplate: "github-tags",
+    },
   ],
   // A chart's version changes its hash, and the nixlab repo's VM tests
   // preload their images: `nix run .#update -- fixup` redoes both.
@@ -57,6 +67,15 @@
       matchUpdateTypes: ["digest", "patch", "minor", "pin", "pinDigest"],
       automerge: true,
       automergeType: "pr",
+    },
+    {
+      // A new nixlab minor release may ask something of you (its notes say
+      // so under Upgrading): it waits for you. Patch releases merge by
+      // themselves, like other fixes.
+      matchPackageNames: ["thatbagu/nixlab"],
+      matchUpdateTypes: ["minor", "major"],
+      automerge: false,
+      labels: ["nixlab-release"],
     },
     {
       // New major versions (charts, images) wait for you: read their

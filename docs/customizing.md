@@ -1,6 +1,6 @@
 # Customizing nixlab
 
-`vars.nix` covers what most labs need. When it doesn't, nixlab gives you ways to change anything without forking it, so upgrading stays `nix flake update nixlab`. Start at the top of this list and go down only when you need to:
+`vars.nix` covers what most labs need. When it doesn't, nixlab gives you ways to change anything without forking it, so upgrading stays a version change in `flake.nix`. Start at the top of this list and go down only when you need to:
 
 | You want to change | Use | Where |
 |---|---|---|

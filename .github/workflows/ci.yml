@@ -193,7 +193,7 @@ jobs:
           sh "$GITHUB_WORKSPACE/tools/nixlab.sh" new demo
           cd demo
           # This commit of nixlab, not the released one.
-          sed -i "s|github:thatbagu/nixlab|path:$GITHUB_WORKSPACE|" flake.nix
+          sed -i "s|github:thatbagu/nixlab[^\"]*|path:$GITHUB_WORKSPACE|" flake.nix
           git add -A
           sh "$GITHUB_WORKSPACE/tools/nixlab.sh" render
           # Plain files you can open (not links into the store).

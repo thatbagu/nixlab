@@ -28,7 +28,7 @@ nixlab is a flake you *use*, not a repo you copy. Your deployment gets its own s
 
 ```bash
 mkdir myinfra && cd myinfra && git init
-nix flake init -t github:thatbagu/nixlab
+nix flake init -t github:thatbagu/nixlab/v0.31.1
 # without Nix: sh nixlab.sh new myinfra
 ```
 
@@ -43,7 +43,7 @@ secrets.yaml       created by `nixlab init`, encrypted
 
 Push it to GitHub (e.g. `gh repo create myinfra --public --source . --push`). Argo CD syncs from **your** repo (CI renders the Kubernetes manifests into a branch of it), so keep it public, or add repository credentials to Argo CD after bootstrapping. Secrets are never in git in plaintext.
 
-Upgrading nixlab later is one command, `nix flake update nixlab` (the weekly update job does it for you, with tests).
+Your `flake.nix` uses the newest nixlab release. New releases come as pull requests (Renovate): patches merge by themselves once CI passes, and minor releases wait for you. See [Staying Up to Date](./updates-basics.md).
 
 ## Step 2: Run the setup helper
 

@@ -4,8 +4,10 @@
 # with Upgrading). Then this:
 # 1. checks main's CI passed (ci-ok) on the commit being released, and that
 #    the version is new and has its CHANGELOG.md section;
-# 2. tags that commit (an annotated tag) and publishes the GitHub release
-#    with that section as its notes;
+# 2. commits "release: vX.Y.Z", pointing new labs at it (the README's and
+#    docs' nix flake init, the template's nixlab input, nixlab.sh), tags that
+#    commit (an annotated tag) and publishes the GitHub release with the
+#    CHANGELOG section as its notes;
 # 3. opens a pull request pointing the upgrade test (tests/vm/upgrade.nix) at
 #    the new release, so the next one is checked against it.
 name: Release
@@ -51,12 +53,25 @@ jobs:
           sha=$(git rev-parse HEAD)
           ok=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?check_name=ci-ok" -q '[.check_runs[] | select(.conclusion == "success")] | length')
           [ "$ok" -gt 0 ] || { echo "::error::CI (ci-ok) hasn't passed on main's $sha yet"; exit 1; }
-          { echo "TAG=$tag"; echo "TITLE=$title"; echo "SHA=$sha"; } >> "$GITHUB_ENV"
-      - name: Tag and publish
+          { echo "TAG=$tag"; echo "TITLE=$title"; } >> "$GITHUB_ENV"
+      - name: Point new labs at the release, tag it and publish
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898273+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" -m "$TITLE" "$SHA"
+          # Every "start here" pointer names the new release, in the commit
+          # that gets tagged: the README and docs' nix flake init, the
+          # template's nixlab input (so a release's template uses that
+          # release), nixlab.sh's default, SECURITY.md's supported version.
+          for f in README.md flake.nix template/flake.nix docs/*.md; do
+            sed -i -E "s#github:thatbagu/nixlab(/v[0-9]+\.[0-9]+\.[0-9]+)?([^/A-Za-z0-9.-]|\$)#github:thatbagu/nixlab/$TAG\2#g" "$f"
+          done
+          sed -i -E "s#(NIXLAB_REF:-)[^}]*#\1$TAG#" tools/nixlab.sh
+          sed -i -E "s#currently [0-9]+\.[0-9]+\.x#currently ${VERSION%.*}.x#" SECURITY.md
+          if ! git diff --quiet; then
+            git commit -qam "release: $TAG"
+            git push origin HEAD:main || { echo "::error::main moved while releasing: run the workflow again"; exit 1; }
+          fi
+          git tag -a "$TAG" -m "$TITLE" HEAD
           git push origin "$TAG"
           gh release create "$TAG" --verify-tag --latest --title "$TITLE" --notes-file notes.md
       - uses: cachix/install-nix-action@v32
