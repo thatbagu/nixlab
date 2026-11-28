@@ -2,7 +2,7 @@
 
 Every setting, and every way to change what nixlab does without forking it.
 
-- **[Configuration Reference](./configuration.md):** every `vars.nix` field explained, with the trade-offs.
+- **[Configuration Guide](./configuration.md):** how the settings fit together, by topic, with the trade-offs.
 - **[Settings Reference](./options/README.md):** every setting with its type and default, generated from the code.
 - **[Customizing nixlab](./customizing.md):** `overrides`, `apps.<name>.nixos`, your own modules, chart pins, settings of your own.
 

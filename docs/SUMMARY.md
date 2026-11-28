@@ -39,7 +39,7 @@
   - [Managing Secrets](./secrets.md)
   - [Updates](./updates.md)
 - [Configure Everything](./configure.md)
-  - [Configuration Reference](./configuration.md)
+  - [Configuration Guide](./configuration.md)
   - [Settings Reference](./options/README.md)
     - [Machines and access](./options/machines.md)
     - [Network and DNS](./options/network.md)

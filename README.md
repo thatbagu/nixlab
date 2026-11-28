@@ -133,7 +133,7 @@ The docs come in two levels: a **Guide** for getting a lab running and keeping i
 
 **Advanced**
 - [Architecture](https://thatbagu.github.io/nixlab/architecture.html): how it fits together, and the security model
-- [Configuration Reference](https://thatbagu.github.io/nixlab/configuration.html) and [Settings Reference](https://thatbagu.github.io/nixlab/options/): every `vars.nix` setting
+- [Configuration Guide](https://thatbagu.github.io/nixlab/configuration.html) and [Settings Reference](https://thatbagu.github.io/nixlab/options/): every `vars.nix` setting
 - [Customizing nixlab](https://thatbagu.github.io/nixlab/customizing.html): change anything nixlab does without forking it
 - [Apps in Depth](https://thatbagu.github.io/nixlab/app-modules.html): every helper option, and nixidy modules by hand
 - [Developing nixlab](https://thatbagu.github.io/nixlab/developing.html) and [Testing & CI](https://thatbagu.github.io/nixlab/testing.html): working on nixlab itself
