@@ -8,7 +8,7 @@
   <a href="https://github.com/thatbagu/nixlab/actions/workflows/ci.yml"><img src="https://img.shields.io/github/check-runs/thatbagu/nixlab/main?style=flat" alt="Checks Passing Badge" /></a>
 </p>
 
-<p align="center">A NixOS and k3s platform for running services on your own hardware.</p>
+<p align="center">Your homelab in one file: built, tested and rebuilt the same way every time.</p>
 
 <p align="center">
   <a href="https://thatbagu.github.io/nixlab/getting-started.html">Getting Started</a> •
@@ -18,7 +18,7 @@
   <a href="#quick-start">Quick Start</a>
 </p>
 
-nixlab is a self-hosting platform built on NixOS and k3s. One tested flake gives you a cluster, or a single machine, with HTTPS for every app, DNS, a VPN, replicated storage, backups, monitoring and a NAS, all derived from one configuration file. Your repo holds only that configuration; nixlab is a dependency you upgrade by changing its version. It runs a homelab, a small office or a single Raspberry Pi the same way.
+nixlab is a self-hosting platform built on NixOS and k3s. Describe your machines and apps in one file, and it gives you a cluster, or a single machine, with HTTPS for every app, DNS, a VPN, storage, backups, monitoring and a NAS. Your repo holds only that configuration; nixlab is a dependency you upgrade by changing its version. It runs a homelab, a small office or a single Raspberry Pi the same way.
 
 ## How It Works
 
@@ -69,27 +69,25 @@ Push to GitHub. CI checks everything and renders the Kubernetes manifests with [
 
 ## Why nixlab
 
-<img src=".github/assets/icons/file-code.svg" width="16" height="16" alt="" align="top"> **One file.** Machines, network, apps and users, all in `vars.nix`.
+<img src=".github/assets/icons/shield-check.svg" width="16" height="16" alt="" align="top"> **Lose a machine, lose nothing.** `nixlab replace-node` puts a new machine in a dead one's place, with its role and settings. Lost the only master? `nixlab reinstall --new-cluster` backs up every app, rebuilds the cluster and restores them all (with per-app backups on).
 
-<img src=".github/assets/icons/layout-grid.svg" width="16" height="16" alt="" align="top"> **Apps in one line.** A catalog of ready-made apps, or any image, Compose file or Helm chart.
+<img src=".github/assets/icons/refresh-cw.svg" width="16" height="16" alt="" align="top"> **Nothing drifts.** Every boot wipes the system disk and rebuilds it from your repo; only data marked to keep survives. A machine you rebuild in a year is the one you have today.
 
-<img src=".github/assets/icons/terminal.svg" width="16" height="16" alt="" align="top"> **Nodes in one command.** Install, replace or reinstall a node over SSH, or boot it from the network.
+<img src=".github/assets/icons/circle-check.svg" width="16" height="16" alt="" align="top"> **Mistakes stop before your machines.** `vars.nix` is typed, so a typo is an error naming the setting. CI builds every node and renders every manifest before anything deploys.
 
-<img src=".github/assets/icons/lock.svg" width="16" height="16" alt="" align="top"> **HTTPS everywhere.** Every app gets a name and a certificate; backups are one setting away.
+<img src=".github/assets/icons/layout-grid.svg" width="16" height="16" alt="" align="top"> **One app file, two places to run.** The same file runs an app on Kubernetes, or natively on a machine (Podman or its NixOS module), and `nixlab move-app` moves it between the two with its data. Popular apps are one line: `apps.jellyfin.enable = true;`.
 
-<img src=".github/assets/icons/shield-check.svg" width="16" height="16" alt="" align="top"> **Survives failure.** In a cluster, Kubernetes apps restart on another node when one dies; with a UPS, power cuts shut down cleanly.
+<img src=".github/assets/icons/circle-arrow-up.svg" width="16" height="16" alt="" align="top"> **Updates you don't babysit.** Each update is tested alone; the safe ones merge themselves. Machines then upgrade one at a time, and the previous system stays in the boot menu.
 
-<img src=".github/assets/icons/bell-ring.svg" width="16" height="16" alt="" align="top"> **Your phone knows first.** Optional alerts for failing disks, backups and certificates.
+<img src=".github/assets/icons/package.svg" width="16" height="16" alt="" align="top"> **From one Raspberry Pi to a cluster that survives a dead master.** The same configuration either way. On one small machine you can skip Kubernetes altogether.
 
-<img src=".github/assets/icons/circle-check.svg" width="16" height="16" alt="" align="top"> **Checked before it ships.** CI builds every node and renders every manifest.
+### Tested like infrastructure
 
-<img src=".github/assets/icons/refresh-cw.svg" width="16" height="16" alt="" align="top"> **Every boot starts clean.** Nodes are rebuilt from config, so nothing drifts.
+35 VM tests boot real machines in QEMU on every code change, offline, and check what a homelab actually goes through: a master powered off in a three-master cluster, installs onto blank disks with the real `nixlab install`, an encrypted install unlocked by a software TPM, a UPS power cut, a backup restored byte for byte, an upgrade from the previous release, network-boot installs, single sign-on over the VPN, and apps running without Kubernetes.
 
-<img src=".github/assets/icons/pin.svg" width="16" height="16" alt="" align="top"> **Pinned and tested.** Every input pinned; each update tested alone in VM tests.
+### Also included
 
-<img src=".github/assets/icons/circle-arrow-up.svg" width="16" height="16" alt="" align="top"> **Upgrade with one line.** nixlab is a dependency, not a template you fork.
-
-<img src=".github/assets/icons/package.svg" width="16" height="16" alt="" align="top"> **Portable.** The whole system lives in git; rebuild it on any machines, x86 or ARM.
+HTTPS and a DNS name for every app · Pi-hole ad blocking · a WireGuard VPN with access groups · single sign-on · backups to S3 or NFS · alerts to Telegram, Discord, ntfy or email · a status page · a ZFS NAS with SMB and NFS shares · UPS shutdown and Wake-on-LAN · TPM-unlocked disk encryption · Tailscale, or a VPS tunnel for labs behind CGNAT · installs over the network · `nixlab status`: the whole lab on one screen · works from a laptop without Nix installed (Linux or macOS).
 
 [How it works under the hood →](https://thatbagu.github.io/nixlab/#design-principles)
 
@@ -121,22 +119,7 @@ Push the repo to GitHub, and Argo CD deploys the rest. [template/](template/) sh
 
 ## Documentation
 
-The docs come in two levels: a **Guide** for getting a lab running and keeping it running, and an **Advanced** half for how it works, every option, and working on nixlab.
-
-**Guide**
-- [Choose Your Setup](https://thatbagu.github.io/nixlab/choosing.html): one machine or a cluster, Kubernetes or not, Cloudflare or not
-- [Getting Started](https://thatbagu.github.io/nixlab/getting-started.html): set up your repo and your first node
-- [Day to Day](https://thatbagu.github.io/nixlab/everyday.html): checking on the lab, deploying changes, common tasks
-- [App Catalog](https://thatbagu.github.io/nixlab/catalog.html) and [Adding Apps](https://thatbagu.github.io/nixlab/adding-charts.html): ready-made apps, `new-app`, Compose files, native apps
-- [Adding Nodes](https://thatbagu.github.io/nixlab/adding-nodes.html): install, replace or remove a machine over SSH
-- [Backups & Restore](https://thatbagu.github.io/nixlab/backups.html), [Monitoring & Alerts](https://thatbagu.github.io/nixlab/monitoring.html), [Troubleshooting](https://thatbagu.github.io/nixlab/troubleshooting.html)
-
-**Advanced**
-- [Architecture](https://thatbagu.github.io/nixlab/architecture.html): how it fits together, and the security model
-- [Configuration Reference](https://thatbagu.github.io/nixlab/configuration.html) and [Settings Reference](https://thatbagu.github.io/nixlab/options/): every `vars.nix` setting
-- [Customizing nixlab](https://thatbagu.github.io/nixlab/customizing.html): change anything nixlab does without forking it
-- [Apps in Depth](https://thatbagu.github.io/nixlab/app-modules.html): every helper option, and nixidy modules by hand
-- [Developing nixlab](https://thatbagu.github.io/nixlab/developing.html) and [Testing & CI](https://thatbagu.github.io/nixlab/testing.html): working on nixlab itself
+Two levels: the **[Guide](https://thatbagu.github.io/nixlab/choosing.html)** gets a lab running and keeps it running ([Getting Started](https://thatbagu.github.io/nixlab/getting-started.html), [Day to Day](https://thatbagu.github.io/nixlab/everyday.html), [App Catalog](https://thatbagu.github.io/nixlab/catalog.html), [Troubleshooting](https://thatbagu.github.io/nixlab/troubleshooting.html)); **[Advanced](https://thatbagu.github.io/nixlab/advanced.html)** covers how it works, every setting, customizing and developing nixlab ([Architecture](https://thatbagu.github.io/nixlab/architecture.html), [Settings Reference](https://thatbagu.github.io/nixlab/options/), [Customizing](https://thatbagu.github.io/nixlab/customizing.html)).
 
 ## Comparison
 
