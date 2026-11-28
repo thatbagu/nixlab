@@ -13,7 +13,26 @@ let
   inherit (pkgs) lib;
   labs = { traefik = mkTestLab (labArgs "traefik"); cilium = mkTestLab (labArgs "cilium"); };
   envOf = impl: labs.${impl}.nixidyEnv.environmentPackage;
-  images = (import ./images.nix { inherit pkgs; }).vm-cilium-bootstrap;
+  # Only what this lab runs: k3s imports every preloaded image before it
+  # starts the pod network (a whole group takes most of the test's time).
+  images =
+    let
+      group = (builtins.fromJSON (builtins.readFile ./images.json)).vm-cilium-bootstrap;
+    in
+    map (n: pkgs.dockerTools.pullImage group.${n}) [
+      "cilium"
+      "cilium-envoy"
+      "operator-generic"
+      "traefik"
+      "cert-manager-cainjector"
+      "cert-manager-controller"
+      "cert-manager-startupapicheck"
+      "cert-manager-webhook"
+      "argocd"
+      "redis"
+      "ksops"
+      "whoami"
+    ];
   k = "k3s kubectl";
   host = "whoami.yourdomain.example.com";
   answers = "curl -skf --max-time 10 --resolve ${host}:443:192.168.1.193 https://${host}/ | grep -c Hostname >/dev/null";
