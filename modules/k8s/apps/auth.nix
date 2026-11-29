@@ -50,7 +50,15 @@ in
 {
   options.nixlab.auth.apps = lib.mkOption {
     type = lib.types.attrsOf (
-      lib.types.submodule { options.namespace = lib.mkOption { type = lib.types.str; }; }
+      lib.types.submodule {
+        options = {
+          namespace = lib.mkOption { type = lib.types.str; };
+          exposure = lib.mkOption {
+            type = lib.types.str;
+            default = "lan";
+          };
+        };
+      }
     );
     default = { };
     internal = true;
@@ -82,6 +90,10 @@ in
           name = "oauth2-proxy";
           inherit namespace image host;
           port = 4180;
+          # Whoever reaches a protected app must reach its login: public as
+          # soon as one protected app is (it's only the login, and it lets in
+          # only auth.allowedEmails), otherwise only your LAN and the VPN.
+          exposure = if lib.any (a: a.exposure == "public") (lib.attrValues apps) then "public" else "lan";
           env = {
             OAUTH2_PROXY_PROVIDER = cfg.provider;
             OAUTH2_PROXY_REDIRECT_URL = "https://${host}/oauth2/callback";

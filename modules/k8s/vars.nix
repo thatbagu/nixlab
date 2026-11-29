@@ -236,6 +236,32 @@ userVars: rec {
         )
     )
     ++ ddns.errors
+    ++ exposure.errors "statusPage" (userVars.statusPage.exposure or "lan")
+    ++ (
+      let
+        ip = ipPools.lanGateway;
+        taken = builtins.filter (n: n.ip != null && n.ip == ip) [
+          {
+            name = "nginxIp";
+            ip = ipPools.nginxExternal;
+          }
+          {
+            name = "piholeIp";
+            ip = ipPools.pihole;
+          }
+          {
+            name = "wireguardIp";
+            ip = ipPools.wireguard;
+          }
+        ];
+      in
+      if ip == null then
+        [ ]
+      else if builtins.match "([0-9]{1,3}\\.){3}[0-9]{1,3}" ip == null then
+        [ "lanGatewayIp: ${ip} isn't an IPv4 address (like 192.168.1.195)" ]
+      else
+        map (n: "lanGatewayIp (${ip}) is also ${n.name}: give the lan gateway an address of its own") taken
+    )
     # An unknown zone isn't an error to NixOS: the clock just runs on UTC.
     ++ (
       let
@@ -380,18 +406,68 @@ userVars: rec {
     tcp = userVars.edge.tcp or { };
   };
 
+  # "app.example.org" ends with ".example.org".
+  hasSuffix =
+    suffix: str:
+    let
+      l = builtins.stringLength str;
+      n = builtins.stringLength suffix;
+    in
+    l >= n && builtins.substring (l - n) n str == suffix;
+  # A host is `d` or one of its subdomains.
+  under = d: host: host == d || hasSuffix ".${d}" host;
+
+  # Who can reach an app (docs/adding-charts.md, "Who can reach an app"):
+  #   public  anyone: no allow-list, a public DNS record (DDNS) with Cloudflare
+  #   lan     your LAN and the VPN: an allow-list by client address, no public record
+  #   none    no route at all
+  #   vpn     (later: served only through the VPN)
+  # Every route says its level in an annotation; Pi-hole's ExternalDNS
+  # publishes public and lan ones.
+  exposure = {
+    levels = [
+      "public"
+      "lan"
+      "none"
+    ];
+    annotation = "nixlab.dev/exposure";
+    # What "lan" lets in: the LAN, the pod network (VPN users reach the
+    # gateway masqueraded to the WireGuard pod's address; in-cluster callers
+    # come from it too) and the VPN's own subnet (natively, VPN users arrive
+    # with their own addresses).
+    sourceRanges = [
+      lan.subnet
+      gateway.podCidr
+      vpn.subnet
+    ];
+    # An app's level when it doesn't say: public for a host under one of
+    # edge.domains (other domains the gateway serves, e.g. a public website;
+    # not `domain` itself), lan otherwise.
+    default =
+      host:
+      if host != null && builtins.any (d: under d host) (userVars.edge.domains or [ ]) then
+        "public"
+      else
+        "lan";
+    of = host: level: if level == null then exposure.default host else level;
+    # What's wrong with a level, as messages about `what` (an app's name).
+    errors =
+      what: level:
+      if level == "vpn" then
+        [ "${what}: exposure = \"vpn\" comes in a later release; use \"lan\" for now" ]
+      else if builtins.elem level exposure.levels then
+        [ ]
+      else
+        [
+          "${what}: exposure must be \"public\", \"lan\" or \"none\", not ${builtins.toJSON level}"
+        ];
+  };
+
   # Cloudflare DDNS (vars.nix cloudflare.ddns): nixlab's records (vpn.,
-  # signal., telegram., VPN-only names) plus your own, kept pointed at the
-  # public IP every 5 minutes.
+  # signal., telegram., VPN-only names, public apps) plus your own, kept
+  # pointed at the public IP every 5 minutes.
   ddns =
     let
-      hasSuffix =
-        suffix: str:
-        let
-          l = builtins.stringLength str;
-          n = builtins.stringLength suffix;
-        in
-        l >= n && builtins.substring (l - n) n str == suffix;
       records = map (r: {
         inherit (r) name;
         proxied = r.proxied or false;
@@ -404,6 +480,27 @@ userVars: rec {
     in
     {
       inherit records;
+      # A public app's record: its host at the public IP, not proxied (the
+      # gateway serves its own certificate), in the zone it's under (domain,
+      # or the edge.domains entry).
+      recordFor =
+        host:
+        let
+          zones = builtins.filter (d: under d host) ([ domain ] ++ (userVars.edge.domains or [ ]));
+        in
+        {
+          name = host;
+          proxied = false;
+          ip = null;
+          zone = if zones == [ ] then host else builtins.head zones;
+        };
+      # nixlab's records, then yours: one per name (yours win).
+      merge =
+        own:
+        let
+          names = map (r: r.name) records;
+        in
+        builtins.filter (r: !(builtins.elem r.name names)) own ++ records;
       # cloudflare.ddns.enable = false: no DDNS job (you keep the records).
       enable = cloudflare && (userVars.cloudflare.ddns.enable or true);
       # cloudflare.publicIp: a static IP, written instead of looked up.
@@ -438,6 +535,14 @@ userVars: rec {
     passthroughListener = host: "tls-" + builtins.replaceStrings [ "." "*" ] [ "-" "all" ] host;
     # Pod network: the edge proxy's PROXY protocol is trusted from it.
     podCidr = "10.42.0.0/16";
+    # With Cilium's gateway, lan apps' routes attach to a second Gateway at
+    # its own address (lanGatewayIp), which only exposure.sourceRanges reach.
+    lanName = "nixlab-lan";
+    # k3s' own service load balancer (servicelb) gives services their
+    # addresses: flannel without MetalLB. It masquerades every connection
+    # to its pod's address, so the gateway can't see who's connecting
+    # through it.
+    serviceLb = networkStack == "flannel" && !layers.metallb;
   };
 
   # k3s tuning (vars.nix k3s).
@@ -673,6 +778,8 @@ userVars: rec {
       nginxExternal = if node != null then node else userVars.nginxIp;
       pihole = if node != null then node else userVars.piholeIp;
       wireguard = if node != null then node else userVars.wireguardIp;
+      # Cilium's gateway: the lan apps' Gateway.
+      lanGateway = userVars.lanGatewayIp or null;
     };
 
   piholeIp = ipPools.pihole;

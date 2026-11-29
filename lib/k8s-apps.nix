@@ -33,6 +33,77 @@ in
 rec {
   inherit vars;
 
+  # A route as its exposure says (vars.nix exposure): annotated with its
+  # level; "none" drops it; "lan" lets only exposure.sourceRanges in: with
+  # Traefik, through an ipAllowList middleware in the route's namespace
+  # (first, before a login); with Cilium's gateway (which has no per-route
+  # filter), by attaching it to the lan Gateway, whose address only those
+  # ranges reach (services/core/gateway.nix). Returns the objects to deploy
+  # (the route, its middleware) and the route's entry for the gateway.
+  # `setting` says where its level is changed, for error messages.
+  exposeRoute =
+    {
+      name,
+      namespace,
+      exposure,
+      route,
+      setting ? "${name}: exposure",
+    }:
+    let
+      errors = vars.exposure.errors name exposure;
+      lan = exposure == "lan";
+      cilium = vars.ingressImplementation == "cilium";
+      middlewareName = "nixlab-lan-${name}";
+      middleware = {
+        apiVersion = "traefik.io/v1alpha1";
+        kind = "Middleware";
+        metadata = {
+          name = middlewareName;
+          inherit namespace;
+          annotations."argocd.argoproj.io/sync-options" = "SkipDryRunOnMissingResource=true";
+        };
+        # Traefik sees the client's own address: through the edge proxy by
+        # the PROXY protocol, otherwise because the gateway's Service keeps
+        # it (externalTrafficPolicy Local, or host ports with k3s'
+        # servicelb). The address only: not X-Forwarded-For, which anyone
+        # can write.
+        spec.ipAllowList.sourceRange = vars.exposure.sourceRanges;
+      };
+      allowList = {
+        type = "ExtensionRef";
+        extensionRef = {
+          group = "traefik.io";
+          kind = "Middleware";
+          name = middlewareName;
+        };
+      };
+      spec =
+        route.spec
+        // lib.optionalAttrs (lan && cilium) {
+          parentRefs = map (p: p // { name = vars.gateway.lanName; }) route.spec.parentRefs;
+        }
+        // lib.optionalAttrs (lan && !cilium) {
+          rules = map (r: r // { filters = [ allowList ] ++ (r.filters or [ ]); }) route.spec.rules;
+        };
+      exposed =
+        lib.recursiveUpdate route {
+          metadata.annotations.${vars.exposure.annotation} = exposure;
+        }
+        // {
+          inherit spec;
+        };
+    in
+    assert lib.assertMsg (errors == [ ]) (lib.concatStringsSep "\n" errors);
+    {
+      objects = lib.optionals (exposure != "none") (
+        [ exposed ] ++ lib.optional (lan && !cilium) middleware
+      );
+      gateway.${namespace + "/" + name} = {
+        hosts = route.spec.hostnames or [ ];
+        inherit exposure setting;
+      };
+    };
+
   # One web app: a Deployment, a Service, optional persistent volumes and an
   # HTTPS route at https://<host> through the gateway (LAN, and VPN peers
   # allowed to reach the LAN). Returns a nixidy module defining
@@ -87,6 +158,9 @@ rec {
       extraMounts ? [ ], # more mounts in the app's container (volumeMount attrsets)
       healthcheck ? null, # the path the status page checks ("/" by default)
       auth ? false, # only people in auth.allowedEmails get in, after logging in (vars.nix auth)
+      exposure ? null,
+      # who can reach it: "public", "lan" (your LAN and the VPN) or "none"
+      # (no route); default "lan", or "public" for a host under edge.domains
       vpnEgress ? null,
       # { provider; env ? { }; secretEnv ? { }; }: the app's outgoing
       # traffic through a commercial VPN (gluetun), with a kill switch
@@ -293,6 +367,12 @@ rec {
           value = v;
         }) responseHeaders;
       };
+      level = vars.exposure.of host exposure;
+      routed = host != null && vars.layers.ingress;
+      exposed = exposeRoute {
+        inherit name namespace route;
+        exposure = level;
+      };
       route = {
         apiVersion = "gateway.networking.k8s.io/v1";
         kind = "HTTPRoute";
@@ -351,19 +431,23 @@ rec {
           ]
           ++ pvcs
           # Without the gateway there's nothing to serve it.
-          ++ lib.optional (host != null && vars.layers.ingress) route
+          ++ lib.optionals routed exposed.objects
           ++ extraResources
         );
       };
-      nixlab.gateway.hosts = lib.optional (host != null && vars.layers.ingress) host;
+      nixlab.gateway.hosts = lib.optional (routed && level != "none") host;
+      nixlab.gateway.exposures = lib.optionalAttrs routed exposed.gateway;
       # Its volumes, for per-app backups (core/app-backups.nix).
       nixlab.backupVolumes = map (v: {
         inherit namespace;
         inherit (v) claim;
       }) volumes;
       nixlab.healthchecks = lib.optionalAttrs (healthcheck != null) { ${name} = healthcheck; };
-      nixlab.auth.apps = lib.optionalAttrs (auth && host != null && vars.layers.ingress) {
-        ${name} = { inherit namespace; };
+      nixlab.auth.apps = lib.optionalAttrs (auth && routed) {
+        ${name} = {
+          inherit namespace;
+          exposure = level;
+        };
       };
       nixlab.routes = lib.optionalAttrs (host != null && vars.layers.ingress) {
         ${name} = {
@@ -397,9 +481,15 @@ rec {
       backupClaims ? [ ], # PersistentVolumeClaims to back up (per-app backups)
       syncWave ? 4,
       extraResources ? [ ], # more Kubernetes objects (attrsets) for this app
+      exposure ? null, # as nixlab.webApp's
     }:
     let
       routed = host != null && vars.layers.ingress;
+      level = vars.exposure.of host exposure;
+      exposed = exposeRoute {
+        inherit name namespace route;
+        exposure = level;
+      };
       route = {
         apiVersion = "gateway.networking.k8s.io/v1";
         kind = "HTTPRoute";
@@ -429,9 +519,10 @@ rec {
       applications.${name} = {
         inherit namespace syncWave;
         helm.releases.${name} = { inherit chart values; };
-        yamls = map builtins.toJSON (lib.optional routed route ++ extraResources);
+        yamls = map builtins.toJSON (lib.optionals routed exposed.objects ++ extraResources);
       };
-      nixlab.gateway.hosts = lib.optional routed host;
+      nixlab.gateway.hosts = lib.optional (routed && level != "none") host;
+      nixlab.gateway.exposures = lib.optionalAttrs routed exposed.gateway;
       nixlab.routes = lib.optionalAttrs routed {
         ${name} = {
           inherit
@@ -670,6 +761,7 @@ rec {
             secretEnv
             ;
           command = args.command or null;
+          exposure = vars.exposure.of host (args.exposure or null);
           stateSizes = state;
           inherit stateOn devices;
           env = lib.mapAttrs (_: toString) env;
@@ -955,6 +1047,7 @@ rec {
                   }
                 );
                 hostAliases = lib.attrNames services;
+                exposure = vars.exposure.of host (args.exposure or null);
                 # Its data (the named volumes) on the node, or on the NAS.
                 stateOn = args.stateOn or "node";
               }

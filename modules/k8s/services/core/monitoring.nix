@@ -2,6 +2,7 @@
   lib,
   charts,
   vars,
+  nixlab,
   ...
 }:
 
@@ -427,10 +428,19 @@ let
     };
   };
   grafanaRouted = m.flavor != "light" && vars.layers.ingress;
+  # Your LAN and the VPN only (lib/k8s-apps.nix exposeRoute).
+  grafanaExposed = nixlab.exposeRoute {
+    name = "grafana";
+    inherit namespace;
+    exposure = "lan";
+    route = grafanaRoute;
+    setting = null;
+  };
 in
 {
   config = lib.mkIf (m.enable && vars.kube) {
     nixlab.gateway.hosts = lib.optional grafanaRouted grafanaHost;
+    nixlab.gateway.exposures = lib.optionalAttrs grafanaRouted grafanaExposed.gateway;
     applications.monitoring = {
       inherit namespace;
       # After Longhorn (Prometheus' volume), before the apps whose metrics it
@@ -472,7 +482,7 @@ in
             inherit values;
           };
           yamls = map builtins.toJSON (
-            serviceMonitors ++ [ prometheusRule ] ++ lib.optional grafanaRouted grafanaRoute
+            serviceMonitors ++ [ prometheusRule ] ++ lib.optionals grafanaRouted grafanaExposed.objects
           );
         }
     );

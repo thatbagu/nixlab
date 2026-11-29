@@ -40,6 +40,7 @@ let
         "piholeIp"
         "wireguardIp"
         "nginxIp"
+        "lanGatewayIp"
         "vpn"
         "wireguardUsers"
         "edge"
