@@ -123,10 +123,24 @@ testLib.mkVmTest {
         }
       ];
     }
+    {
+      name = "the peers' rules are a chain of their own, refilled when wg0 restarts";
+      steps = [
+        {
+          desc = "one jump from FORWARD, bob's rules in the chain";
+          succeed = "[ \"$(iptables -S FORWARD | grep -c -- '-j NIXLAB-WG-PEERS')\" = 1 ] && iptables -S NIXLAB-WG-PEERS | grep -q 10.0.100.3/32";
+        }
+        { succeed = "systemctl restart wg-quick-wg0.service"; }
+        {
+          desc = "still one jump, and the chain's rules once each";
+          succeed = "[ \"$(iptables -S FORWARD | grep -c -- '-j NIXLAB-WG-PEERS')\" = 1 ] && [ \"$(iptables -S NIXLAB-WG-PEERS | grep -c -- '-s 10.0.100.2/32 -j ACCEPT')\" = 1 ]";
+        }
+      ];
+    }
   ];
 
   onFailure = [
-    "wg show; iptables -S FORWARD"
+    "wg show; iptables -S FORWARD; iptables -S NIXLAB-WG-PEERS"
     {
       on = "alice";
       cmd = "wg show";

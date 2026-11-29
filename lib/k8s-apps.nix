@@ -613,11 +613,13 @@ rec {
           }
         ];
       };
-      # Its password, generated; username and database, literal.
+      # Its password, generated; username and database, literal. (Postgres
+      # reads it only when it creates the database.)
       nixlab.appSecrets.${name} = {
         inherit namespace;
         keys.password = {
           generate = 32;
+          database = "kubectl -n ${namespace} exec statefulset/${name} -- psql -U ${username} -d ${database} -c \"ALTER USER ${username} PASSWORD '<new password>'\"";
         };
       };
       # Its dumps, not its live files.

@@ -10,8 +10,10 @@
 
   # Access-level groups. For every non-admin group the WireGuard server enforces
   # allowedNetworks (plus Pi-hole DNS and the VPN proxy); everything else a peer
-  # sends is dropped. Override or add groups in vars.nix (vpn.groups);
-  # blockedNetworks / allowedPorts / dns are informational.
+  # sends is dropped. admin is never restricted, on Kubernetes or natively:
+  # its allowedNetworks isn't used (to restrict a peer, use another group).
+  # Override or add groups in vars.nix (vpn.groups); blockedNetworks /
+  # allowedPorts / dns are informational.
   wireguardGroups = lib.recursiveUpdate {
     admin = {
       description = "Full administrative access to everything";

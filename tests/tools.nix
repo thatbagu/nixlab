@@ -208,6 +208,14 @@ testLib.mkSandboxTest {
       succeed = "export SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt; echo cf-token | nixlab-secrets set cloudflare_token && [ \"$(sops -d secrets/k8s/dns-system/cloudflare-api-token.yaml | yq -r '.stringData[\"api-token\"] + \"x\"')\" = cf-tokenx ]";
     }
     {
+      desc = "set refuses to replace a database's password without --force (the database keeps the old one), saying how to change it there";
+      succeed = "export SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt; before=$(nixlab-secrets get nextcloud_db_password); ! nixlab-secrets set nextcloud_db_password --generate </dev/null 2>err && grep -q 'ALTER USER nextcloud' err && [ \"$(nixlab-secrets get nextcloud_db_password)\" = \"$before\" ]";
+    }
+    {
+      desc = "and replaces it with --force";
+      succeed = "export SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt; before=$(nixlab-secrets get nextcloud_db_password); nixlab-secrets set nextcloud_db_password --generate --force </dev/null >/dev/null && [ \"$(nixlab-secrets get nextcloud_db_password)\" != \"$before\" ]";
+    }
+    {
       desc = "nothing is missing any more";
       fail = "nixlab-secrets list | grep -q MISSING";
     }

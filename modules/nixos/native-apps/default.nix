@@ -11,10 +11,11 @@
 #   stops while it's backed up. Data on the NAS (stateOn = "nas") isn't:
 #   the NAS's snapshots keep it;
 # - its Secrets: sops-nix reads the same secrets/k8s/ files the cluster gets.
-# The gateway reaches it over the pod network, which the nodes trust: the
-# port isn't opened on your LAN. (A container's published port is forwarded
-# by Podman before the firewall's input rules see it: a forward rule below
-# keeps it to the lab's own machines.)
+# The gateway reaches it over the pod network, which the nodes trust, or
+# from another node's address: the port is opened to the nodes only, not
+# your LAN. (A container's published port is forwarded by Podman before the
+# firewall's input rules see it: a forward rule below keeps it to the lab's
+# own machines.)
 {
   lib,
   nixlab,
@@ -86,6 +87,11 @@ let
       lib.replaceStrings [ "/" ] [ "-" ] (lib.removePrefix "/" path)
     }";
   unitName = a: lib.removeSuffix ".service" (unitOf a);
+
+  # Every node's fixed address (nodes without one can't be listed).
+  nodeAddresses = lib.unique (
+    lib.filter (x: x != null) (map (n: n.address or null) (lib.attrValues userVars.nodes))
+  );
 
   firstMaster = nixlab.nodes.firstMaster userVars;
   gatewayAddress = if firstMaster == null then null else firstMaster.address or null;
@@ -221,6 +227,20 @@ in
               '') (lib.filter (a: a.host != null) mine)
             )
           )
+          # With Kubernetes, the gateway's pods reach a NixOS-module app's port:
+          # from this node over the pod network (trusted), but from another
+          # node masqueraded as that node's address, which the input rules
+          # accept from the nodes' fixed addresses. (A node without one
+          # can't be listed: give every node its address.) A container's
+          # published port is FORWARD's (below).
+          (lib.mkIf (userVars.kubernetes.enable or true) (
+            lib.concatMapStrings (
+              a:
+              lib.concatMapStrings (addr: ''
+                iptables -A nixos-fw -p tcp -s ${addr} --dport ${toString a.port} -j nixos-fw-accept
+              '') nodeAddresses
+            ) (lib.filter (a: a.nixos != null) mine)
+          ))
           # Podman forwards a container's published port (DNAT) on every address,
           # so its traffic goes through FORWARD, not nixos-fw's INPUT rules: from
           # anywhere but the lab's own machines (the nodes, the pod network,
@@ -236,9 +256,7 @@ in
               iptables -A nixlab-native -s 127.0.0.0/8 -j RETURN
               ${lib.optionalString (userVars.kubernetes.enable or true
               ) "iptables -A nixlab-native -s ${k8sVars.gateway.podCidr} -j RETURN"}
-              ${lib.concatMapStrings (addr: "iptables -A nixlab-native -s ${addr} -j RETURN\n") (
-                lib.unique (lib.filter (x: x != null) (map (n: n.address or null) (lib.attrValues userVars.nodes)))
-              )}
+              ${lib.concatMapStrings (addr: "iptables -A nixlab-native -s ${addr} -j RETURN\n") nodeAddresses}
               iptables -A nixlab-native -j DROP
               ip6tables -A nixlab-native -s ::1 -j RETURN
               ip6tables -A nixlab-native -j DROP
