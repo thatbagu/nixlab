@@ -20,9 +20,13 @@ If you find yourself overriding a lot, that's probably a missing `vars.nix` sett
 A [catalog app](./catalog.md) is the app's NixOS module with nixlab's settings. `apps.<name>.nixos` is merged over them, value by value, so you set only what you want different. It applies whether the app runs natively or on Kubernetes (where its image is built from the same NixOS configuration):
 
 ```nix
+# vars.nix
 apps.vaultwarden = {
   enable = true;
-  nixos.services.vaultwarden.config = { SMTP_HOST = "smtp.example.com"; SMTP_FROM = "vault@example.com"; };
+  nixos.services.vaultwarden.config = {
+    SMTP_HOST = "smtp.example.com";
+    SMTP_FROM = "vault@example.com";
+  };
 };
 ```
 
@@ -33,9 +37,14 @@ The options are the app's NixOS module's ([search.nixos.org/options](https://sea
 nixlab's own apps (Nextcloud, Traefik, Pi-hole, monitoring, Argo CD, ...) are configured for you, and `overrides` changes anything about them from `vars.nix`. Your values win over nixlab's, value by value:
 
 ```nix
+# vars.nix
 overrides = {
   # An app's Helm values: the release named like the app.
-  nextcloud.values.nextcloud.mail = { enabled = true; fromAddress = "cloud"; domain = "example.com"; };
+  nextcloud.values.nextcloud.mail = {
+    enabled = true;
+    fromAddress = "cloud";
+    domain = "example.com";
+  };
   traefik.values.deployment.replicas = 2;
 
   # Any release of an app (the monitoring app's chart is kube-prometheus-stack,
@@ -56,21 +65,27 @@ For what values can't express, add a module. nixlab's are merged with yours by t
 
 ```nix
 # flake.nix
-outputs = { nixlab, ... }: nixlab.lib.mkFlake {
-  src = ./.;
-  extraNixosModules = [ ./nodes.nix ];       # NixOS, on every node
-  extraAppModules = [ ./platform.nix ];      # nixidy, next to nixlab's apps
-};
+outputs =
+  { nixlab, ... }:
+  nixlab.lib.mkFlake {
+    src = ./.;
+    extraNixosModules = [ ./nodes.nix ]; # NixOS, on every node
+    extraAppModules = [ ./platform.nix ]; # nixidy, next to nixlab's apps
+  };
 ```
 
 ```nix
 # nodes.nix
-{ pkgs, ... }: {
+{ pkgs, ... }:
+{
   environment.systemPackages = [ pkgs.htop ];
 }
+```
 
+```nix
 # platform.nix: e.g. more storage for Nextcloud
-{ lib, ... }: {
+{ lib, ... }:
+{
   applications.nextcloud.helm.releases.nextcloud.values.persistence.size = lib.mkForce "500Gi";
 }
 ```
@@ -83,7 +98,13 @@ nixlab pins every chart it uses in its `modules/k8s/charts/<repo>/<chart>/defaul
 
 ```nix
 # charts/traefik/traefik/default.nix
-{ repo = "https://traefik.github.io/charts/"; chart = "traefik"; version = "40.3.0"; chartHash = "sha256-..."; freeze = true; }
+{
+  repo = "https://traefik.github.io/charts/";
+  chart = "traefik";
+  version = "40.3.0";
+  chartHash = "sha256-...";
+  freeze = true;
+}
 ```
 
 `freeze = true` keeps `nixlab update` (and the weekly update) from moving it; with Renovate, also add a rule to your `renovate.json5` that disables updates for it. The first build prints the right `chartHash`. Remove the file to go back to nixlab's version.
@@ -94,17 +115,32 @@ Give your apps settings in `vars.nix`, typed and checked like nixlab's (a typo i
 
 ```nix
 # flake.nix
-extraVarsModules = [ ({ lib, ... }: {
-  options.myapp.replicas = lib.mkOption { type = lib.types.int; default = 1; };
-}) ];
+extraVarsModules = [
+  (
+    { lib, ... }:
+    {
+      options.myapp.replicas = lib.mkOption {
+        type = lib.types.int;
+        default = 1;
+      };
+    }
+  )
+];
 ```
 
 ```nix
 # vars.nix
 myapp.replicas = 2;
+```
 
+```nix
 # apps/myapp.nix
-{ nixlab, ... }: nixlab.webApp { name = "myapp"; replicas = nixlab.vars.myapp.replicas; ... }
+{ nixlab, userVars, ... }:
+nixlab.webApp {
+  name = "myapp";
+  replicas = userVars.myapp.replicas;
+  # image, port, ...
+}
 ```
 
 ## `mkFlake` options
@@ -123,22 +159,34 @@ Your `flake.nix` calls `nixlab.lib.mkFlake { src = ./.; }`. Everything else is o
 | `extraNixosModules` | `[ ]` | more NixOS modules for every node |
 | `extraAppModules` | `[ ]` | more nixidy modules: apps, or changes to nixlab's |
 | `extraSecrets` | `[ ]` | more Kubernetes Secrets: `[ { namespace; secretName; secretKey; sopsSecretName; } ]` (apps can also declare their own) |
-| `extraVarsModules` | `[ ]` | settings of your own for `vars.nix`, read in `apps/` as `nixlab.vars.<name>` |
+| `extraVarsModules` | `[ ]` | settings of your own for `vars.nix`, read in `apps/` as `userVars.<name>` |
 
 ### Files somewhere else: `lib.mkNixlab`
 
-A repo that doesn't fit `mkFlake`'s layout (nixlab inside a bigger flake, next to your desktop configs) can call `lib.mkNixlab` with the same arguments and take its outputs (`nixosConfigurations`, the Colmena hive, `nixidyEnvs`) where it wants. `lib.mkTools` gives it the `nixlab` commands, told where the files are:
+A repo that doesn't fit `mkFlake`'s layout (nixlab inside a bigger flake, next to your desktop configs) can call `lib.mkNixlab` with the same arguments, except `src` (pass `vars` and each path itself), and take its outputs (`nixosConfigurations`, the Colmena hive, `nixidyEnvs`) where it wants. `lib.mkTools` gives it the `nixlab` commands, told where the files are:
 
 ```nix
-apps.x86_64-linux = builtins.mapAttrs (_: tool: { type = "app"; program = "${tool}/bin/${tool.name}"; })
-  (nixlab.lib.mkTools {
-    vars = import ./homelab/vars.nix;
-    paths = { vars = "homelab/vars.nix"; secrets = "secrets/secrets.yaml"; hosts = "homelab/hosts"; };
-  });
+# flake.nix, in your outputs
+apps.x86_64-linux =
+  builtins.mapAttrs
+    (_: tool: {
+      type = "app";
+      program = "${tool}/bin/${tool.name}";
+    })
+    (
+      nixlab.lib.mkTools {
+        vars = import ./homelab/vars.nix;
+        paths = {
+          vars = "homelab/vars.nix";
+          secrets = "secrets/secrets.yaml";
+          hosts = "homelab/hosts";
+        };
+      }
+    );
 ```
 
 [thatbagu/dotfiles](https://github.com/thatbagu/dotfiles/tree/main/homelab) is a lab set up this way.
 
 ## TOML instead of Nix
 
-Put the same settings in `vars.toml` instead of `vars.nix` (`mkFlake` reads `vars.toml` when there's no `vars.nix`): `domain = "home.example.com"`, `[nodes.box]` with `hostname = "box"`, `[cloudflare]` with `enable = false`. The tools (`init`, `add-node`, ...) edit whichever file you have. `overrides` and `apps.<name>.nixos` work the same in TOML, as tables.
+Put the same settings in `vars.toml` instead of `vars.nix` (`mkFlake` reads `vars.toml` when there's no `vars.nix`): `domain = "home.example.com"`, `[nodes.box]` with `hostname = "box"`, `[cloudflare]` with `enable = false`. nixlab's tools that edit settings write Nix syntax (`init` edits `vars.nix`, `add-wg-user` prints a `vars.nix` entry): with `vars.toml`, carry their changes over yourself. `overrides` and `apps.<name>.nixos` work the same in TOML, as tables.

@@ -15,15 +15,15 @@ For a cluster, use **one master, or three** (three keep the cluster running when
 
 ## 2. With Kubernetes, or without?
 
-On one machine you can skip Kubernetes entirely (`kubernetes.enable = false`). A cluster always uses it.
+You can skip Kubernetes entirely (`kubernetes.enable = false`), on one machine or several. With several, each app runs on its node behind one gateway on the first master, and nothing moves when a machine fails.
 
 | | Without Kubernetes | With Kubernetes |
 |---|---|---|
 | Memory for the platform | less | about 1.3 GB on one machine, more on a cluster |
 | Apps | [catalog apps](./catalog.md), containers under Podman, NixOS services | all of those, plus Helm charts, Compose files in a pod, `webApp` |
-| HTTPS, DNS, VPN, monitoring, status page, backups | yes (run directly on the machine) | yes |
+| HTTPS, DNS, VPN, monitoring, status page, backups | yes (run directly on the machines) | yes |
 | Nextcloud, single sign-on, Grafana, logins in front of apps | no | yes |
-| Deploying | the machine rebuilds from your repo | Argo CD deploys apps from your repo, and reverts manual changes |
+| Deploying | the machines rebuild from your repo | Argo CD deploys apps from your repo, and reverts manual changes |
 
 Start without it if you just want a few apps on one box: it's simpler, with fewer moving parts. Switching later is one setting, and `nixlab move-app` moves an app with its data. Details: [Single Node](./single-node.md), [Without Kubernetes](./without-kubernetes.md).
 
@@ -37,6 +37,8 @@ Start without it if you just want a few apps on one box: it's simpler, with fewe
 | Public sites, the Signal proxy | possible | no |
 
 Set `cloudflare.enable = false` in `vars.nix` **before** running `nixlab init`, so it asks for the right things.
+
+These three answers cover most labs. Every other choice (GitOps engine, network stack, gateway, storage, backups, ...) has a default that works, and [Choosing the Core](./choices.md) explains the alternatives, their trade-offs and how to switch later.
 
 ## What else you might want
 

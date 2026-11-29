@@ -32,6 +32,7 @@ With `tailscale.enable`, the masters join your tailnet as **subnet routers**: th
 3. **In `vars.nix`:**
 
    ```nix
+   # vars.nix
    tailscale.enable = true;
    ```
 
@@ -46,10 +47,14 @@ The auth key is only used the first time a node joins. Its tailnet identity is k
 ### Options
 
 ```nix
+# vars.nix
 tailscale = {
   enable = true;
-  routers = [ "node1" "node2" ];               # default: every master
-  advertiseRoutes = [ "192.168.1.0/24" ];       # default: [ lan.subnet ]
+  routers = [
+    "node1"
+    "node2"
+  ]; # default: every master
+  advertiseRoutes = [ "192.168.1.0/24" ]; # default: [ lan.subnet ]
   loginServer = "https://headscale.example.org"; # your own Headscale instead of Tailscale's
 };
 ```
@@ -67,25 +72,26 @@ Some home connections can't open ports at all (CGNAT): nothing from outside reac
 In `vars.nix`:
 
 ```nix
+# vars.nix
 tunnel = {
   enable = true;
-  server = "vps.example.com:2333";   # the VPS, and the tunnel's control port
+  server = "vps.example.com:2333"; # the VPS, and the tunnel's control port
 };
 ```
 
 `nixlab secrets sync` makes the tunnel's token; `nixlab secrets get tunnel_token` shows it. On the VPS, a NixOS machine:
 
 ```nix
-# the VPS's flake: inputs.nixlab.url = "github:thatbagu/nixlab/v0.31.1";
+# the VPS's NixOS configuration (its flake: inputs.nixlab.url = "github:thatbagu/nixlab/v0.31.1";)
 imports = [ nixlab.nixosModules.tunnel-server ];
 services.nixlab-tunnel-server = {
   enable = true;
-  tokenFile = "/run/secrets/tunnel_token";   # the same token, e.g. through sops-nix
+  tokenFile = "/run/secrets/tunnel_token"; # the same token, e.g. through sops-nix
 };
 ```
 
-Then point your apps' DNS at the VPS's address. With Cloudflare, add the names to `ddns.records` with `ip = "<the VPS's address>"`.
+Then point your apps' DNS at the VPS's address. With Cloudflare, add the names to `cloudflare.ddns.records` with `ip = "<the VPS's address>"` (with or without Kubernetes).
 
 - **Apps see the VPS as the client:** the real address isn't passed through.
 - **On the VPS,** the token's merged config is readable by local users (rathole runs as a dynamic user). Keep the VPS single-purpose.
-- **Tested in a VM:** a device outside reaches an app at the VPS's address, with the lab's certificate.
+- **Tested in a VM** (a lab without Kubernetes): a device outside reaches an app at the VPS's address, with the lab's certificate.

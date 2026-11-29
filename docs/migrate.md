@@ -39,7 +39,7 @@ fixed IPs are now free for the new cluster's load balancer.
 On the new master:
 
 ```bash
-nixlab restore-all --as-of "2026-11-24 18:00" --yes   # every volume (and Nextcloud's database) as of your last backup
+nixlab restore-all --as-of 2026-11-24T18:00:00Z --yes   # every volume (and Nextcloud's database) as of your last backup
 ```
 
 (Longhorn's own backups restore from its UI instead: `kubectl -n longhorn-system port-forward svc/longhorn-frontend 8080:80`.)

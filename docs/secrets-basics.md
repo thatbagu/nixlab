@@ -39,6 +39,7 @@ The only values you ever type are ones from somewhere else:
 | `cloudflare_token` | with Cloudflare |
 | `wireguard_server_endpoint` | without Cloudflare: your public IP or a dynamic DNS name |
 | `backup_s3_access_key_id`, `backup_s3_secret_access_key` | backups to S3 |
+| `auth_client_id`, `auth_client_secret` | apps with `auth = true` (a login in front of them) |
 | `monitoring_*` | each alert channel you turn on |
 
 Turned on something for the machines themselves, like disk encryption? Run `nixlab init` again: it adds what's missing and leaves the rest alone.
@@ -48,14 +49,20 @@ Turned on something for the machines themselves, like disk encryption? Run `nixl
 An app can ask for its own:
 
 ```nix
+# apps/myapp.nix
+{ nixlab, ... }:
+
 nixlab.webApp {
   name = "myapp";
   # ...
   secrets.myapp-credentials = {
-    password = { generate = 32; };   # random
-    api-key = "myapp_api_key";       # you're asked for it
+    password.generate = 32; # random
+    api-key = "myapp_api_key"; # you're asked for it
   };
-  secretEnv.API_KEY = { secret = "myapp-credentials"; key = "api-key"; };
+  secretEnv.API_KEY = {
+    secret = "myapp-credentials";
+    key = "api-key";
+  };
 }
 ```
 
@@ -63,6 +70,6 @@ Then `nixlab secrets sync`, commit, push. See [Adding Apps](./adding-charts.md#s
 
 ## Keeping secrets out of git
 
-`nixlab init` installs a check that refuses a commit with a password, key or `.env` file in plain text. If a secret was ever pushed unencrypted, deleting it isn't enough: change it (`nixlab secrets set`), since git history still has the old one.
+`nixlab init` installs a check that refuses a commit with a private key, your age key, an `.env` file, or a secrets file or Kubernetes Secret in plain text. If a secret was ever pushed unencrypted, deleting it isn't enough: change it (`nixlab secrets set`), since git history still has the old one.
 
 If your age key leaks, or you want a new one: `nixlab rekey`, commit and push, then `nixlab rekey --finish`.

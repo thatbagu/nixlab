@@ -41,23 +41,31 @@ Everything else is generated, so these are the only values you ever type:
 | `cloudflare_token` | with `cloudflare.enable` (`Zone:DNS:Edit` on your domain) |
 | `wireguard_server_endpoint` | without Cloudflare: the public IP or DNS name VPN clients connect to (with Cloudflare it's `vpn.<domain>`) |
 | `<user>_wg_public_key` | one per VPN user (`nixlab add-wg-user` stores it) |
+| `auth_client_id`, `auth_client_secret` | apps with `auth = true`: the OAuth client at your login provider ([Adding Apps](./adding-charts.md#requiring-a-login)) |
 | `backup_s3_access_key_id`, `backup_s3_secret_access_key` | an S3 backup target or off-site copy ([backups](./backups.md)) |
 | `monitoring_telegram_bot_token`, `monitoring_discord_webhook_url`, `monitoring_smtp_password`, `monitoring_ntfy_url`, `monitoring_webhook_url`, `monitoring_deadmans_switch_url` | each [notification channel](./monitoring.md#notifications) you turn on |
+| your apps' own values | each key an app's `secrets` names, unless it says `generate` |
 
 ## Your apps' Secrets
 
 Declare a Secret next to the app that uses it. With `nixlab.webApp`:
 
 ```nix
+# apps/myapp.nix
+{ nixlab, ... }:
+
 nixlab.webApp {
   name = "myapp";
   image = "ghcr.io/me/myapp:1.2.3";
   port = 8080;
   secrets.myapp-credentials = {
-    db-password = { generate = 32; };   # random, made by `sync`
-    api-key = "myapp_api_key";          # from elsewhere: `sync` asks for it
+    db-password.generate = 32; # random, made by `sync`
+    api-key = "myapp_api_key"; # from elsewhere: `sync` asks for it
   };
-  secretEnv.API_KEY = { secret = "myapp-credentials"; key = "api-key"; };
+  secretEnv.API_KEY = {
+    secret = "myapp-credentials";
+    key = "api-key";
+  };
 }
 ```
 
@@ -75,14 +83,20 @@ printf '"%s"' 'the-value' | sops set --value-stdin secrets.yaml '["myapp_api_key
 
 ```nix
 # flake.nix
-outputs = { nixlab, ... }: nixlab.lib.mkFlake {
-  src = ./.;
-  extraNixosModules = [ ./nodes.nix ];
-};
+outputs =
+  { nixlab, ... }:
+  nixlab.lib.mkFlake {
+    src = ./.;
+    extraNixosModules = [ ./nodes.nix ];
+  };
+```
 
+```nix
 # nodes.nix
-{ config, ... }: {
-  sops.secrets.myapp_api_key = { };           # /run/secrets/myapp_api_key, root-only
+{ config, ... }:
+
+{
+  sops.secrets.myapp_api_key = { }; # /run/secrets/myapp_api_key, root-only
   services.myapp.apiKeyFile = config.sops.secrets.myapp_api_key.path;
 }
 ```
@@ -117,7 +131,7 @@ git add secrets/k8s .sops.yaml secrets.yaml && git commit -m "secrets: one file 
 - a private key, or your age key;
 - an `.env` file;
 - an unencrypted file in `secrets/k8s/`, or an unencrypted `secrets.yaml`;
-- a Kubernetes Secret manifest anywhere else.
+- a Kubernetes Secret manifest in plain text anywhere else.
 
 `nixlab doctor` runs the same check on every file already in the repository. If a secret was ever pushed, removing it isn't enough: rotate it (`nixlab secrets set`, or a new key), because git history and any clone still have it. To skip the hook once when you're sure: `git commit --no-verify`.
 

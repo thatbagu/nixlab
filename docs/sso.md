@@ -33,6 +33,7 @@ Off the VPN, `auth.<domain>` isn't reachable at all, just like Nextcloud.
 ## Turning it on
 
 ```nix
+# vars.nix
 sso.enable = true;
 ```
 
@@ -51,6 +52,7 @@ Without Cloudflare (internal CA), Nextcloud is set up to trust the internal CA f
 Register an app as a client:
 
 ```nix
+# vars.nix
 sso = {
   enable = true;
   clients = [
@@ -58,9 +60,13 @@ sso = {
       id = "grafana";
       name = "Grafana";
       redirectURIs = [ "https://grafana.<domain>/login/generic_oauth" ];
-      secretEnv = "GRAFANA_OIDC_SECRET";   # optional: a client secret
+      public = true; # no client secret: see Limits
     }
-    { id = "cli"; public = true; redirectURIs = [ "http://localhost:8000" ]; }  # no secret
+    {
+      id = "cli";
+      public = true;
+      redirectURIs = [ "http://localhost:8000" ];
+    }
   ];
 };
 ```
@@ -81,3 +87,5 @@ The app must be reachable from your browser over the VPN, and it must reach `htt
 - **Only VPN users can sign in.** There's no password login at Dex. That's by design: nixlab's data is VPN-only.
 - **Sessions live in Dex's memory,** so when the VPN pod restarts, apps send you back to Dex once. That's invisible on the VPN, because you're signed in again automatically.
 - **No groups yet:** apps see your user name, not your VPN group.
+- **Your own clients can't have a secret yet.** A client's `secretEnv` names a variable Dex should read its secret from, but nixlab doesn't pass your clients' secrets to Dex (only Nextcloud's). For now, only apps that can sign in without a client secret (a public client, usually with PKCE) work with your own clients; an app that requires a secret has to wait for a later release.
+- **Kubernetes only.** Dex runs in the VPN pod, so there's no SSO without Kubernetes (`kubernetes.enable = false`) yet. Native apps can't use `auth = true` either: it's refused.

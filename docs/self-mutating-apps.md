@@ -16,13 +16,15 @@ The rule: **declare how the app runs, and back up what it writes.**
 
 ```nix
 # apps/home-assistant.nix
-{ nixlab, ... }: nixlab.app {
+{ nixlab, ... }:
+
+nixlab.app {
   name = "home-assistant";
   image = "ghcr.io/home-assistant/home-assistant:2026.11.2";
   port = 8123;
-  state."/config" = "5Gi";                 # everything it writes
+  state."/config" = "5Gi"; # everything it writes
   devices = [ "/dev/serial/by-id/usb-ITead_Sonoff_Zigbee-if00" ];
-  runtime = "native";                      # or "kubernetes", with node = ...
+  runtime = "native"; # or "kubernetes", with node = ...
   node = "mymaster";
 }
 ```
@@ -48,7 +50,7 @@ For an app that can be fully declared from files, keep them in your repository a
 ## Moving or rebuilding
 
 Because the state lives only in the volume, moving the app (`nix run .#move-app`), restoring it, or rebuilding the whole lab brings it back exactly as it was:
-- **on Kubernetes,** `nixlab-restore-all` on a node restores every app's volumes from the per-app backups. With monitoring on, `AppBackupOutOfSync` warns when a volume's backup falls behind;
+- **on Kubernetes,** `nixlab-restore-all --as-of <time>` on a master restores every app's volumes from the per-app backups, as they were at that time. With monitoring on, `AppBackupOutOfSync` warns when a volume's backup falls behind;
 - **natively,** the node's restic job holds it: `restic-nixlab-<app> snapshots` lists the backups, and `restic-nixlab-<app> restore latest --target /` puts the latest one back (stop the app first). Check `systemctl status restic-backups-nixlab-<app>` after the first night.
 
 Check that a backup has actually succeeded before you rely on it.

@@ -2,7 +2,7 @@
 
 > **What you need to know as a user** is in [How It Works](./how-it-works.md). This page is how each platform service is set up.
 
-All services run as Kubernetes workloads, deployed by [Argo CD](https://argo-cd.readthedocs.io/) from the manifests CI renders into `renderedBranch`. Each one is an Argo CD application that auto-syncs, self-heals and prunes (Longhorn is manual-sync).
+All services run as Kubernetes workloads, deployed by [Argo CD](https://argo-cd.readthedocs.io/) (or Flux, `gitops.engine`) from the manifests CI renders into `renderedBranch`. Each one is an Argo CD application that auto-syncs, self-heals and prunes (Longhorn is manual-sync). Without Kubernetes (`kubernetes.enable = false`), see [Without Kubernetes](./without-kubernetes.md).
 
 Service configuration lives in `modules/k8s/services/` as [nixidy](https://nixidy.dev) modules. Most values are driven by `vars.nix`. Each Helm chart is pinned in `modules/k8s/charts/<repo>/<chart>/default.nix` and updated on its own (see [Updates](./updates.md)). See [Adding Apps](./adding-charts.md).
 
@@ -14,7 +14,7 @@ Service configuration lives in `modules/k8s/services/` as [nixidy](https://nixid
 **Chart:** `metallb/metallb`  
 **IP pool:** `vars.metallbPool`
 
-MetalLB provides LoadBalancer-type Services on bare metal by assigning IPs from `vars.metallbPool` and responding to ARP requests on your LAN. Without MetalLB, `type: LoadBalancer` services would stay in `<Pending>` state forever.
+MetalLB provides LoadBalancer-type Services on bare metal by assigning IPs from `vars.metallbPool` and responding to ARP requests on your LAN. Without it (`metallb.enable = false`, the default with `profile = "single"` or `network.stack = "cilium"`), k3s' own load balancer (or Cilium's) serves them on the nodes' addresses instead.
 
 The pool is configured by the `metallb-config` app (an `IPAddressPool` + `L2Advertisement` pair), which syncs in wave 1 after MetalLB itself is healthy. MetalLB runs in L2 mode only; its FRR (BGP) sidecar is disabled.
 
@@ -45,7 +45,7 @@ Storage class name: `longhorn` (used by all PVC definitions in the cluster).
 
 Backups (scheduled volume backups to S3 or NFS) are configured in `vars.nix`; see [Backups & Restore](./backups.md). They live in their own auto-synced `backups` app, so changing them doesn't need a manual Longhorn sync.
 
-The `longhorn` app is **manual-sync**: changes to it are rendered and shown as OutOfSync in Argo CD, but only applied when you press Sync. The chart's uninstall Job is filtered out of the render, and PVCs/CRDs are never pruned.
+The `longhorn` app is **manual-sync**: changes to it are rendered and shown as OutOfSync in Argo CD, but only applied when you press Sync (with Flux, its Kustomization is suspended). The chart's uninstall Job is filtered out of the render, and PVCs/CRDs are never pruned. Turning Longhorn off leaves it in place: unlike other apps, it isn't removed with what it deployed.
 
 ---
 
@@ -62,9 +62,11 @@ All HTTP/S traffic for apps comes in through one [Gateway API](https://gateway-a
 - **TLS passthrough**: hosts in `nixlab.gateway.passthroughHosts` get a TLS listener that hands the encrypted stream to a `TLSRoute`'s backend untouched (the Signal proxy presents its own certificate).
 - **Plain Ingress objects** (class `traefik`, the default) keep working, for apps that haven't moved to routes; nginx-specific annotations don't apply.
 
-The Service gets `vars.nginxIp` from MetalLB with `externalTrafficPolicy: Local`, which keeps the client's source address. Traefik trusts forwarded headers from nobody, so clients can't spoof their address with `X-Forwarded-For`. external-dns publishes routes' hostnames, pointing at `vars.nginxIp` (the Gateway reports it as its address).
+The Service gets `vars.nginxIp` (from MetalLB, or k3s' or Cilium's load balancer without it) with `externalTrafficPolicy: Local`, which keeps the client's source address. Traefik trusts forwarded headers from nobody, so clients can't spoof their address with `X-Forwarded-For`. external-dns publishes routes' hostnames, pointing at `vars.nginxIp` (the Gateway reports it as its address).
 
 Nextcloud has no route (it is VPN-only, see below).
+
+Cilium's own gateway (`ingress.implementation = "cilium"`, with `network.stack = "cilium"`) can take Traefik's place, but it isn't verified end to end yet (in testing it still answered 503), and switching between the two on a running cluster isn't supported: use Traefik.
 
 With the [edge proxy](#edge-proxy-haproxy) on, Traefik is a ClusterIP Service behind it instead, and takes each client's address from the PROXY protocol. A NetworkPolicy lets only HAProxy reach its listeners, so no other pod can claim someone else's address.
 
@@ -88,13 +90,16 @@ HAProxy in TCP mode in front of the gateway, so one address and port 443 serve s
 **Version:** configured in `modules/k8s/vars.nix` (`versions.pihole`)  
 **IP:** `vars.piholeIp` (shared by DNS and web UI)
 
-Pi-hole provides LAN-wide DNS filtering and ad blocking. Both the DNS service (UDP/TCP 53) and the web UI share the same LoadBalancer IP via MetalLB's IP sharing (`metallb.universe.tf/allow-shared-ip`).
+Pi-hole provides LAN-wide DNS filtering and ad blocking. Both the DNS service (UDP/TCP 53) and the web UI share the same LoadBalancer IP (MetalLB's `metallb.universe.tf/allow-shared-ip`, or Cilium's `lbipam.cilium.io/sharing-key`). With `profile = "single"`, the web UI is only reached through the gateway (its port 80 would collide with the gateway's).
 
 Upstream DNS: `vars.upstreamDns` (typically your router).
 
 Custom DNS entries are injected at deploy time:
 - `pihole.home` → `vars.piholeIp` (local admin UI access)
 - `nextcloud.<vars.domain>` → the VPN server address (`.1` of `vpn.subnet`, default `10.0.100.1`) - the VPN proxy (Caddy) for Nextcloud. Public DNS points there too (see DDNS), so Nextcloud is only reachable over the VPN.
+- with [SSO](./sso.md), `auth.<vars.domain>` → the same VPN server address.
+
+The gateway also serves the web UI at `http://pihole.home` and `http://pihole.test` (plain HTTP: LAN names have no public certificate).
 
 The admin UI and API require the password from SOPS (`pihole_password`); Pi-hole never runs without one, because anyone who can reach it could rewrite DNS for your whole network. It is LAN-only: there is no public Ingress. Open `http://pihole.home/admin` from your LAN (with your device using `vars.piholeIp` for DNS).
 
@@ -105,7 +110,7 @@ The admin UI and API require the password from SOPS (`pihole_password`); Pi-hole
 **Namespace:** `dns-system`  
 **Chart:** `external-dns/external-dns`
 
-Watches routes (HTTPRoute, TLSRoute), Ingress and Service objects and registers DNS entries in Pi-hole, so any app with a route gets a local DNS name without manual Pi-hole configuration.
+Watches HTTPRoutes, Ingress and Service objects and registers DNS entries in Pi-hole, so any app with a route gets a local DNS name without manual Pi-hole configuration.
 
 It logs into the Pi-hole API with `pihole_password`. It runs with `--policy=upsert-only` and never deletes records: if you remove a route, delete its Pi-hole record by hand. `nextcloud.<vars.domain>` is excluded so it can't override the VPN-only entry.
 
@@ -118,7 +123,7 @@ It logs into the Pi-hole API with `pihole_password`. It runs with `--policy=upse
 
 *Only with `cloudflare.enable = true`.*
 
-A second ExternalDNS instance that registers public DNS records in Cloudflare. It watches the same objects but only registers hostnames that match `vars.domain`, from objects annotated `nixlab/public: "true"`.
+A second ExternalDNS instance that registers public DNS records in Cloudflare (proxied by Cloudflare). It watches the same objects but only registers hostnames that match `vars.domain`, from objects annotated `nixlab/public: "true"`. `signal.<domain>` and `nextcloud.<domain>` are left to DDNS.
 
 Requires the Cloudflare API token (`cloudflare_token`, see [Managing Secrets](./secrets.md)), delivered as a Kubernetes Secret.
 
@@ -153,14 +158,14 @@ and install `homelab-ca.crt` as a trusted root (Linux: e.g. `security.pki.certif
 
 ## DDNS (Cloudflare)
 
-*Only with `cloudflare.enable = true`.* Without it, keep `wireguard_server_endpoint` reachable yourself (static IP, or your router's or another DDNS service).
+*Only with `cloudflare.enable = true` and `cloudflare.ddns.enable` (on by default).* Without it, keep `wireguard_server_endpoint` reachable yourself (static IP, or your router's or another DDNS service).
 
 **Namespace:** `dns-system`  
 **Chart:** none (plain manifests)
 
-A CronJob that runs every 5 minutes, resolves your public IP and updates Cloudflare A records (DNS-only, not proxied) for `vpn.<domain>`, `signal.<domain>` and `telegram.<domain>` (with their proxies on), so they keep pointing at your home IP even if it changes. Your own records in `cloudflare.ddns.records` are kept up to date the same way, in any zone the token can edit. Every reply from Cloudflare is checked: a missing zone or a refused update fails the job, visibly in its logs.
+A CronJob that runs every 5 minutes, resolves your public IP and updates Cloudflare A records (DNS-only, not proxied) for `vpn.<domain>`, `signal.<domain>` and `telegram.<domain>` (with their proxies on), so they keep pointing at your home IP even if it changes. With a static IP in `cloudflare.publicIp`, it writes that address instead of looking it up, and runs hourly. Your own records in `cloudflare.ddns.records` are kept up to date the same way, in any zone the token can edit; one with `ip = "..."` is pinned to that address. Every reply from Cloudflare is checked: a missing zone or a refused update fails the job, visibly in its logs. The script (`lib/ddns.nix`) is the same one the `nixlab-ddns` timer runs [without Kubernetes](./without-kubernetes.md#ddns).
 
-It also pins `nextcloud.<domain>` to `10.0.100.1`. That address is only reachable through the VPN, so Nextcloud is invisible from the internet, and VPN clients reach it no matter which DNS resolver they use (including browsers with DNS over HTTPS).
+With Nextcloud on, it also pins `nextcloud.<domain>` (and, with SSO, `auth.<domain>`) to the VPN server address (`10.0.100.1`). That address is only reachable through the VPN, so Nextcloud is invisible from the internet, and VPN clients reach it no matter which DNS resolver they use (including browsers with DNS over HTTPS).
 
 The Cloudflare credentials are the same ones used by cert-manager.
 
@@ -172,7 +177,7 @@ The Cloudflare credentials are the same ones used by cert-manager.
 **Image:** `lscr.io/linuxserver/wireguard`, pinned to a digest  
 **IP:** `vars.wireguardIp`
 
-The WireGuard pod runs two containers:
+The WireGuard pod runs two containers (three with [SSO](./sso.md): Dex, the OIDC provider, next to Caddy):
 
 **wireguard container**: the VPN server itself. The server config (`wg0.conf`) is generated from a template in a ConfigMap. An init container fills in the server private key and user public keys from the `wireguard-secrets` Secret (delivered from `secrets.yaml` by the `nixlab-secrets` app). The pod template carries a checksum of that ConfigMap, so adding a user or changing the Caddyfile restarts the pod automatically.
 
@@ -209,7 +214,7 @@ With [`sso.enable`](./sso.md), Nextcloud logs you in through the OIDC provider i
 
 The chart's `before-starting` hook (runs after any upgrade step, before Apache starts) configures:
 - **VPN auto-login**: [user_saml](https://apps.nextcloud.com/apps/user_saml) in environment-variable mode reading `REMOTE_USER`. An `.htaccess` rule sets `REMOTE_USER` from `X-Remote-User` **only when `X-Remote-Auth` matches the shared secret** (`nextcloud_sso_secret`), so the header can't be forged. Accounts are created on first login. Without the secret the rule is removed (no auto-login at all).
-- **Login IP restriction**: [limit_login_to_ip](https://apps.nextcloud.com/apps/limit_login_to_ip) (a pinned, checksummed release from GitHub) allows logins only from `10.0.100.0/24`.
+- **Login IP restriction**: [limit_login_to_ip](https://apps.nextcloud.com/apps/limit_login_to_ip) (a pinned, checksummed release from GitHub) allows logins only from `vpn.subnet` (default `10.0.100.0/24`).
 
 Nextcloud trusts the k3s pod CIDR (`10.42.0.0/16`) as a proxy, so it sees the VPN client's address. Heavy background jobs run in a maintenance window starting 01:00 UTC.
 

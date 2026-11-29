@@ -46,6 +46,7 @@ Any S3-compatible service works: AWS S3, Backblaze B2, Cloudflare R2, Wasabi, Mi
 3. **Configure** `backups` in `vars.nix`:
 
    ```nix
+   # vars.nix
    backups = {
      enable = true;
      target = "s3://my-homelab-backups@eu-central-003/";
@@ -122,7 +123,7 @@ Worth doing once after setting up, and now and then afterwards. It proves the wh
 
 ### Backups of volumes that no longer exist
 
-Longhorn never deletes the backups of a deleted volume: a removed app, or every volume of a cluster rebuilt with `--new-cluster`. They stay in your backup target, costing storage. On a master:
+Longhorn never deletes the backups of a deleted volume: one you deleted after removing an app (with Argo CD, turning an app off keeps its volumes), or every volume of a cluster rebuilt with `--new-cluster`. They stay in your backup target, costing storage. On a master:
 
 ```bash
 sudo nixlab longhorn-prune-backups
@@ -137,14 +138,20 @@ Longhorn's backups restore a **volume**: fine after a disk failure, heavy-handed
 What's covered: every volume of a `nixlab.webApp` (`storage = ...`), nixlab's own apps' volumes (Nextcloud's files and its database dumps, Pi-hole, the VPN), and any you list. Each gets its own restic repository under `<target>/volsync/` on your S3 target: encrypted, deduplicated, incremental.
 
 ```nix
+# vars.nix
 backups = {
-  target = "s3://homelab-backup@auto/longhorn";   # the S3 target (or offsite.target)
+  target = "s3://homelab-backup@auto/longhorn"; # the S3 target (or offsite.target)
   s3Endpoint = "https://<account-id>.r2.cloudflarestorage.com";
   apps = {
     enable = true;
-    schedule = "15 2 * * *";                         # UTC (unlike the others)
-    retain = { within = "7d"; daily = 7; weekly = 4; monthly = 6; };
-    volumes = [ "myns/my-claim" ];                   # optional: volumes of apps that aren't webApps
+    schedule = "15 2 * * *"; # UTC (unlike the others)
+    retain = {
+      within = "7d";
+      daily = 7;
+      weekly = 4;
+      monthly = 6;
+    };
+    volumes = [ "myns/my-claim" ]; # optional: volumes of apps that aren't webApps
   };
 };
 ```

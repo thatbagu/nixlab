@@ -1,12 +1,12 @@
 # WireGuard VPN
 
-nixlab includes a WireGuard VPN server running as a Kubernetes pod on the master node. It provides encrypted remote access to your cluster and optional automatic login to Nextcloud for VPN users. It needs a port forwarded on your router; if that's not possible, see [Remote Access](./remote-access.md) for Tailscale.
+nixlab includes a WireGuard VPN server running as a Kubernetes pod (without Kubernetes, natively on the master: see [Without Kubernetes](./without-kubernetes.md#the-vpn)). It provides encrypted remote access to your cluster and optional automatic login to Nextcloud for VPN users. It needs a port forwarded on your router; if that's not possible, see [Remote Access](./remote-access.md) for Tailscale.
 
 The VPN uses its own `/24`, `vpn.subnet` in `vars.nix` (default `10.0.100.0/24`): the server is `.1`, users get `.2` to `.254`. The examples on this page use the default; with another subnet, everything (server address, DNS records, Nextcloud's login restriction, `nixlab add-wg-user`) follows it. Pick one that doesn't overlap your LAN or networks your devices roam on.
 
 ## How it works
 
-The WireGuard pod runs two containers:
+The WireGuard pod runs two containers (three with [SSO](./sso.md), which adds Dex):
 
 - **wireguard**: the VPN server on UDP port 51820 (`vars.wireguardIp`)
 - **caddy sidecar**: an HTTPS proxy on TCP port 443 (`10.0.100.1`), the only way into Nextcloud
@@ -21,7 +21,7 @@ The VPN uses `10.0.100.0/24`:
 - `10.0.100.1` - WireGuard server (caddy sidecar also listens here)
 - `10.0.100.2` and up - clients (assigned per user in `vars.wireguardUsers`)
 
-DNS for VPN clients is `vars.piholeIp` - Pi-hole blocks ads and resolves local hostnames for VPN users the same as LAN users.
+DNS for VPN clients is `vars.piholeIp` - Pi-hole blocks ads and resolves local hostnames for VPN users the same as LAN users. With Pi-hole off, it's `upstreamDns`.
 
 ## Adding a user
 
@@ -34,11 +34,11 @@ nixlab add-wg-user <username>
 
 What it does:
 
-1. Reads `vars.wireguardUsers` via `nix eval` to find used IPs.
+1. Finds the IPs already used in `vars.wireguardUsers` (worked out in Nix, from your `vars.nix`).
 2. Picks the next free IP in `10.0.100.0/24`.
 3. Generates a WireGuard keypair with `wg genkey`.
-4. Stores the public and private keys in `secrets.yaml` via `sops set` (values over stdin).
-5. Reads the server public key and endpoint from SOPS.
+4. Stores the public key in the VPN server's Secret (`secrets/k8s/wireguard-system/wireguard-secrets.yaml`) and the private key in `secrets.yaml`, via `sops set` (values over stdin).
+5. Reads the server public key and endpoint from that Secret.
 6. Prints a ready-to-use client config and the `vars.nix` snippet to add.
 
 Example output:
@@ -76,20 +76,21 @@ After running the script:
 1. Paste the `vars.nix` snippet into `wireguardUsers`, adding `group`, `description`, and optionally `nextcloudUser`:
 
    ```nix
+   # vars.nix
    wireguardUsers = {
      "alice" = {
-       ip              = "10.0.100.2";
-       group           = "admin";
+       ip = "10.0.100.2";
+       group = "admin";
        publicKeySecret = "alice_wg_public_key";
-       allowedIPs      = "0.0.0.0/0, ::/0";  # admins may use a full tunnel
-       nextcloudUser   = "alice";   # optional: enables Nextcloud SSO
-       description     = "Alice - full access";
-       enabled         = true;
+       allowedIPs = "0.0.0.0/0, ::/0"; # admins may use a full tunnel
+       nextcloudUser = "alice"; # optional: enables Nextcloud SSO
+       description = "Alice - full access";
+       enabled = true;
      };
    };
    ```
 
-2. Commit and push. CI re-renders, Argo CD delivers the user's public key (the `nixlab-secrets` app syncs first), updates the WireGuard ConfigMap, and the pod restarts automatically (its template carries a checksum of the config).
+2. Commit and push (`vars.nix`, `secrets.yaml` and `secrets/k8s/`). CI re-renders, Argo CD (or Flux) delivers the user's public key (the `nixlab-secrets` app syncs first), updates the WireGuard ConfigMap, and the pod restarts automatically (its template carries a checksum of the config).
 
 3. Send the client config to the user (the block printed by the script) privately: the private key in it **is** the user's identity. Anyone with the file can connect as them.
 
@@ -106,24 +107,27 @@ sops --decrypt --extract '["alice_wg_private_key"]' secrets.yaml
 Set `enabled = false` in `vars.nix`:
 
 ```nix
+# vars.nix, in wireguardUsers
 "alice" = {
-  ...
+  # ...
   enabled = false;
 };
 ```
 
 Commit and push.
 
-The user's public key is removed from the WireGuard server config and from the cluster's Secrets. The secret entry in `secrets.yaml` is left in place (to preserve the key if you re-enable the user).
+The user's peer is removed from the WireGuard server config. Their keys are left in place (the public key in `secrets/k8s/wireguard-system/wireguard-secrets.yaml`, the private key in `secrets.yaml`), so re-enabling the user needs no new key.
 
 ## Removing a user entirely
 
 1. Set `enabled = false` and deploy to confirm the peer is removed.
 2. Remove the user's entry from `vars.wireguardUsers` in `vars.nix`.
-3. Remove their keys from `secrets.yaml`:
+3. Remove their keys:
    ```bash
    sops secrets.yaml
-   # delete the alice_wg_public_key and alice_wg_private_key entries
+   # delete the alice_wg_private_key entry
+   nixlab secrets edit wireguard-system/wireguard-secrets
+   # delete the alice_wg_public_key entry
    ```
 4. Commit and push.
 
@@ -183,9 +187,13 @@ The default groups:
 Change them, or add groups, in `vars.nix`:
 
 ```nix
+# vars.nix
 vpn.groups = {
-  friends.allowedNetworks = [ "192.168.1.50/32" ];           # one host on your LAN
-  media = { description = "TV boxes"; allowedNetworks = [ "192.168.1.60/32" ]; };
+  friends.allowedNetworks = [ "192.168.1.50/32" ]; # one host on your LAN
+  media = {
+    description = "TV boxes";
+    allowedNetworks = [ "192.168.1.60/32" ];
+  };
 };
 ```
 
