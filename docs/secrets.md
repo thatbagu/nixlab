@@ -20,7 +20,7 @@ nixlab secrets get nextcloud_admin_password
 
 - **`sync`** creates every Secret your config needs. Passwords and keys (Pi-hole's password, the WireGuard key pair, Nextcloud's credentials, ...) are generated. You're asked only for values that come from somewhere else, such as a Cloudflare token, S3 keys or a webhook URL. `nixlab init` runs it. **Run it again whenever you turn something on** (monitoring, backups, an app with Secrets). It also offers to delete the files of features you turned off (`--yes` deletes without asking).
 - **`list`** shows one table: each value, where it comes from, whether it's set, and which Secrets carry it.
-- **`set <value>`** sets one value, asking for it hidden (or reading stdin in a script). A value several Secrets carry, like `pihole_password` (Pi-hole and ExternalDNS), is updated in all of them. `set <value> --generate` makes a new random one.
+- **`set <value>`** sets one value, asking for it hidden (or reading stdin in a script). A value several Secrets carry, like `pihole_password` (Pi-hole and ExternalDNS), is updated in all of them. `set <value> --generate` makes a new random one. A database's password (`nextcloud_db_password`, a `nixlab.database`'s) is different: the database keeps the password it was created with, so a new one would lock its apps out. `set` explains how to change it in the database (`ALTER USER ... PASSWORD`) and asks first; in a script it refuses unless you add `--force`.
 - **`get <value>`** prints one value.
 - **`edit <namespace>/<name>`** opens one Secret in your editor, through SOPS.
 
@@ -115,6 +115,8 @@ Pass the *path* to services, never the value.
 Checked before anything is published: the render refuses a file that isn't encrypted, a missing file or key, or a file nixlab must add to that wasn't encrypted with the right rule. Decrypted values never go through git, CI or the render.
 
 Your own Secrets go in a second app, `nixlab-secrets-apps`, which syncs with your apps: their namespaces may be ones your apps create.
+
+Pods read their Secrets when they start, so a changed value would only reach them at their next restart. Every Deployment, StatefulSet and DaemonSet (nixlab's, charts', yours) whose pods use one of these Secrets (a volume, `env` or `envFrom`) carries a hash of its encrypted files in its pod template (`nixlab.dev/secrets-hash`): a changed file changes the hash, which rolls the pods. Re-encrypting a file (a new age key, `nixlab rekey`) rolls them too.
 
 ## Moving from a single secrets.yaml
 

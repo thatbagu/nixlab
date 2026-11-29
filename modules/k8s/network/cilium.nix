@@ -40,6 +40,9 @@
     ];
   };
 
+  # Cilium answers at the address itself (eBPF).
+  lbNodePorts = _layers: false;
+
   lbService =
     {
       ip,

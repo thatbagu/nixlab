@@ -604,8 +604,8 @@ let
     argocd-only.overrides = allLayersOff // {
       gitops.enable = true;
     };
-    # Cilium as the pod network (and load balancer), with Traefik, with its
-    # own gateway, and on one machine.
+    # Cilium as the pod network (and load balancer), with Traefik, and with
+    # its own gateway. (Not on one machine: a validation error.)
     cilium.overrides = {
       network.stack = "cilium";
       nodes.tmaster.address = "192.168.1.10";
@@ -614,11 +614,6 @@ let
       network.stack = "cilium";
       ingress.implementation = "cilium";
       nodes.tmaster.address = "192.168.1.10";
-    };
-    cilium-single = singleNode // {
-      overrides = singleNode.overrides // {
-        network.stack = "cilium";
-      };
     };
     # Flux instead of Argo CD: the whole platform, and Flux by itself.
     flux.overrides.gitops.engine = "flux";
@@ -1541,6 +1536,19 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && lib.hasInfix "req.ssl_sni -m str example.org" cfg
       ) "edge: your domains go to the gateway")
       (is (lib.hasInfix "reject if { req.ssl_sni -i nextcloud.yourdomain.example.com }" cfg) "edge: Nextcloud (VPN-only) is refused")
+      (is (
+        let
+          l = mkTestLab {
+            overrides = {
+              edge.enable = true;
+              sso.enable = true;
+            };
+          };
+        in
+        lib.hasInfix "reject if { req.ssl_sni -i auth.yourdomain.example.com }"
+          (object l "haproxy" "ConfigMap" "haproxy-config").data."haproxy.cfg"
+        && !lib.hasInfix "auth.yourdomain.example.com" cfg
+      ) "edge: the single sign-on host (VPN-only) is refused too, when it's on")
       (is (lib.hasInfix "default_backend b_telegram" cfg) "edge: other TLS goes to the Telegram proxy")
       (is (lib.hasInfix "bind :22" cfg && lib.elem 22 servicePorts) "edge: TCP ports are forwarded")
       (is (
@@ -1555,6 +1563,17 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ) "DDNS: your records, in their zone")
       (is (lib.hasInfix ''update_record "$ZONE_ID_0" "extra.yourdomain.example.com" false'' (ddnsScript labs.edge)) "DDNS: a record under <domain> is in its zone")
       (is (lib.hasInfix "jq -e '.success'" (ddnsScript labs.default)) "DDNS: Cloudflare's replies are checked")
+      (is (
+        lib.hasInfix ''"vpn.yourdomain.example.com"'' (ddnsScript labs.default)
+        && !lib.hasInfix "vpn.yourdomain.example.com" (
+          ddnsScript (mkTestLab {
+            overrides = {
+              vpn.enable = false;
+              nextcloud.enable = false;
+            };
+          })
+        )
+      ) "DDNS: vpn.<domain> only with the VPN on")
       (is (
         let
           l = mkTestLab { overrides.cloudflare.publicIp = "203.0.113.7"; };
@@ -1762,6 +1781,53 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         )
         "firewall: with lan.restrictClusterPorts, the cluster's ports (VXLAN, kubelet, API, NodePorts) answer only lan.subnet"
       )
+      (is
+        (
+          let
+            fw =
+              (mkTestLab {
+                overrides.lan = {
+                  subnet = "192.168.50.0/24";
+                  restrictClusterPorts = true;
+                };
+              }).nixosConfigurations.tworker.config.networking.firewall;
+            jump =
+              p:
+              "iptables -t mangle -I FORWARD -p ${p} -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport 30000:32767 -j nixlab-nodeports";
+          in
+          lib.hasInfix (jump "tcp") fw.extraCommands
+          && lib.hasInfix (jump "udp") fw.extraCommands
+          && lib.hasInfix "iptables -t mangle -A nixlab-nodeports -s 192.168.50.0/24 -j RETURN\niptables -t mangle -A nixlab-nodeports -s 10.42.0.0/16 -j RETURN\niptables -t mangle -A nixlab-nodeports -j DROP" fw.extraCommands
+          && !lib.hasInfix "-I FORWARD" labs.default.nixosConfigurations.tworker.config.networking.firewall.extraCommands
+          && lib.hasInfix "-X nixlab-nodeports" labs.default.nixosConfigurations.tworker.config.networking.firewall.extraCommands
+        )
+        "firewall: NodePorts (DNATed: FORWARD, not input) too, from lan.subnet and the pod network only; without the setting, a left-over rule is removed"
+      )
+      (is
+        (
+          let
+            lbServices =
+              lab:
+              lib.filter (o: o.kind == "Service" && (o.spec.type or "") == "LoadBalancer") (
+                lib.concatLists (lib.attrValues lab.nixidyEnv.config.build._transformedObjects)
+              );
+            names = lab: map (o: o.metadata.name) (lbServices lab);
+          in
+          lib.all (n: lib.elem n (names labs.default)) [
+            "traefik"
+            "wireguard"
+            "pihole-dns-tcp"
+            "pihole-dns-udp"
+          ]
+          && lib.all (o: !o.spec.allocateLoadBalancerNodePorts) (lbServices labs.default)
+          && lib.all (o: !o.spec.allocateLoadBalancerNodePorts) (lbServices labs.cilium)
+          && lib.elem "haproxy" (names labs.edge)
+          && lib.all (o: !o.spec.allocateLoadBalancerNodePorts) (lbServices labs.edge)
+          && lbServices labs.single != [ ]
+          && lib.all (o: !(o.spec ? allocateLoadBalancerNodePorts)) (lbServices labs.single)
+        )
+        "nixlab's LoadBalancer Services have no NodePorts with MetalLB or Cilium (k3s' servicelb, on one machine, needs them)"
+      )
       (is (
         let
           fw = labs.default.nixosConfigurations.tworker.config.networking.firewall;
@@ -1961,8 +2027,39 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         pkgs.runCommand "secrets-k8s" {
           nativeBuildInputs = [ pkgs.yq-go ];
         } "cp -r ${./secrets/k8s} $out; chmod -R u+w $out; cd $out; ${f}";
+      # Workloads' pods roll when a Secret they use changes: its file's hash
+      # on the pod template.
+      secretsHash =
+        lab: app: kind: name:
+        let
+          o = lib.findFirst (
+            o: o.kind == kind && o.metadata.name == name
+          ) null lab.nixidyEnv.config.build._transformedObjects.${app};
+        in
+        o.spec.template.metadata.annotations."nixlab.dev/secrets-hash" or null;
+      rekeyedLab = mkNixlab (
+        testLabArgs { }
+        // {
+          secretsDir = changed "yq -i '.stringData.server-private-key = \"other\"' wireguard-system/wireguard-secrets.yaml";
+        }
+      );
     in
     expect "gitops-secrets" [
+      (is (
+        secretsHash labs.default "wireguard" "Deployment" "wireguard" != null
+        &&
+          secretsHash labs.default "wireguard" "Deployment" "wireguard"
+          != secretsHash rekeyedLab "wireguard" "Deployment" "wireguard"
+      ) "a changed Secret changes the pod-template hash of the workloads using it (they roll)")
+      (is (
+        secretsHash labs.default "pihole" "Deployment" "pihole" != null
+        &&
+          secretsHash labs.default "pihole" "Deployment" "pihole"
+          == secretsHash rekeyedLab "pihole" "Deployment" "pihole"
+      ) "and not of the others")
+      (is (
+        secretsHash labs.default "traefik" "Deployment" "traefik" == null
+      ) "a workload using none of nixlab's Secrets has no hash")
       (is (
         !(withSecretsDir ./secrets/k8s).success
       ) "plaintext Secrets are refused (the render is published)")
@@ -2899,15 +2996,23 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && lib.any (o: o.kind == "Service") app.objects
         && lib.any (o: o.kind == "PersistentVolumeClaim") app.objects
       ) "a StatefulSet with its volume and a Service")
-      (is (
-        secret != null
-        && secret.keys == [ "password" ]
-        &&
-          lab.nixidyEnv.config.nixlab.secrets.values.myapp_myapp-db_password.source == {
-            generate = "hex";
-            length = 32;
-          }
-      ) "its password is a generated Secret (nix run .#secrets -- sync)")
+      (is
+        (
+          secret != null
+          && secret.keys == [ "password" ]
+          && (
+            let
+              src = lab.nixidyEnv.config.nixlab.secrets.values.myapp_myapp-db_password.source;
+            in
+            removeAttrs src [ "database" ] == {
+              generate = "hex";
+              length = 32;
+            }
+            && lib.hasInfix "ALTER USER app PASSWORD" src.database
+          )
+        )
+        "its password is a generated Secret (nix run .#secrets -- sync), which says how to change it in the database"
+      )
       (is (lib.elem {
         namespace = "myapp";
         claim = "myapp-db-data";
@@ -2974,6 +3079,13 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
           && lib.hasInfix "iptables -A nixlab-native -j DROP" m.networking.firewall.extraCommands
         )
         "a container app's published port is kept to the lab's own machines (Podman forwards it past the input rules)"
+      )
+      (is
+        (
+          lib.hasInfix "iptables -A nixos-fw -p tcp -s 192.168.1.10 --dport 3001 -j nixos-fw-accept" m.networking.firewall.extraCommands
+          && !lib.hasInfix "--dport 8080 -j nixos-fw-accept" m.networking.firewall.extraCommands
+        )
+        "a NixOS-module app's port takes the nodes' addresses (the gateway on another node comes masqueraded as it), not the LAN"
       )
       (is (
         m.virtualisation.oci-containers.containers.whoami.image == "docker.io/traefik/whoami:v1.11.0"
@@ -4064,6 +4176,21 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       };
       m = master lab;
       conf = m.sops.templates."nixlab-wg0.conf".content;
+      # The script a wg-quick hook runs (the path cut out of conf, which
+      # keeps its context, so it can be read).
+      hook =
+        name:
+        let
+          parts = builtins.match "(.*${name} = )([^\n]*)\n.*" conf;
+        in
+        builtins.readFile (
+          builtins.substring (builtins.stringLength (lib.elemAt parts 0)) (builtins.stringLength (
+            lib.elemAt parts 1
+          )) conf
+        );
+      up = hook "PostUp";
+      down = hook "PostDown";
+      fw = m.networking.firewall.extraCommands;
     in
     expect "native-vpn" [
       (is (
@@ -4088,6 +4215,45 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       (is (
         !(master labs.default).networking.wg-quick.interfaces ? wg0
       ) "not with Kubernetes (the cluster runs the VPN)")
+      (is
+        (
+          lib.hasInfix "iptables -N NIXLAB-WG-PEERS 2>/dev/null || iptables -F NIXLAB-WG-PEERS" up
+          && lib.hasInfix "iptables -I FORWARD 1 -i wg0 -j NIXLAB-WG-PEERS" up
+          && lib.hasInfix "iptables -X NIXLAB-WG-PEERS" down
+          && !lib.hasInfix "-A FORWARD" up
+        )
+        "the peers' rules are a chain of their own, emptied whenever wg0 comes up (a demoted or removed peer loses its rules)"
+      )
+      (is (
+        lib.hasInfix "-A NIXLAB-WG-PEERS -s 10.0.100.2/32 -j ACCEPT" up
+        && !lib.hasInfix "-s 10.0.100.2/32 -d" up
+      ) "admin (alice) reaches everything, whatever its allowedNetworks, as on Kubernetes")
+      (is (
+        lib.hasInfix "-A NIXLAB-WG-PEERS -s 10.0.100.3/32 -d 192.168.1.0/24 -j ACCEPT" up
+        && !lib.hasInfix "-A NIXLAB-WG-PEERS -s 10.0.100.3/32 -j ACCEPT" up
+        && lib.hasInfix "-s 10.0.100.3/32 -d 192.168.1.0/24 -j ACCEPT\niptables -A NIXLAB-WG-PEERS -j DROP\n" up
+      ) "family (bob) is forwarded only to its networks, the rest dropped")
+      (is
+        (
+          m.networking.firewall.interfaces.wg0.allowedTCPPorts == [ 53 ]
+          && lib.hasInfix "-i wg0 -s 10.0.100.2/32 -p tcp -m multiport --dports 80,443 -j nixos-fw-accept" fw
+          && lib.hasInfix "-i wg0 -s 10.0.100.3/32 -d 192.168.1.0/24 -p tcp -m multiport --dports 80,443 -j nixos-fw-accept" fw
+        )
+        "the master's gateway: admins, and others only at an address in their networks (not 80/443 for every peer)"
+      )
+      (is (
+        (k8sVars {
+          kubernetes.enable = false;
+          pihole.enable = true;
+        }).vpn.dns == "10.0.100.1"
+        &&
+          (k8sVars {
+            kubernetes.enable = false;
+            pihole.enable = false;
+          }).vpn.dns == baseVars.upstreamDns
+        && (k8sVars { }).vpn.dns == baseVars.piholeIp
+      ) "VPN clients' DNS natively: the master's Pi-hole at the VPN address, else upstreamDns")
+      (is (lib.hasInfix "-s 10.0.100.3/32 -d 10.0.100.1 -p udp --dport 53 -j ACCEPT" up) "restricted peers reach their DNS server (here the master's Pi-hole, at the VPN address)")
     ];
 
   # Monitoring without Kubernetes: Prometheus and Alertmanager on the master.
@@ -4332,6 +4498,42 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
           nodes.tmaster.address = "192.168.1.10";
         }).errors
       ) "Cilium refuses MetalLB alongside")
+      (is (lib.elem
+        "network.stack = \"cilium\" needs metallbPool: Cilium gives services (nginxIp, piholeIp, wireguardIp) their addresses from it"
+        (k8sVars {
+          network.stack = "cilium";
+          metallbPool = "";
+          nodes.tmaster.address = "192.168.1.10";
+        }).errors
+      ) "Cilium without metallbPool is refused (its address pool would be empty)")
+      (is (lib.any (lib.hasPrefix "network.stack = \"cilium\" doesn't work with profile = \"single\"")
+        (import ../modules/k8s/vars.nix (
+          lib.recursiveUpdate baseVars singleNode.overrides
+          // {
+            inherit (singleNode.replace) nodes;
+          }
+          // {
+            network.stack = "cilium";
+          }
+        )).errors
+      ) "Cilium on one machine is refused (services are on the node's address)")
+      (is (
+        !lib.any (lib.hasPrefix "network.stack = \"cilium\" needs metallbPool")
+          (k8sVars {
+            network.stack = "cilium";
+            nodes.tmaster.address = "192.168.1.10";
+          }).errors
+      ) "Cilium with metallbPool is fine")
+      (is (lib.elem
+        "wireguardUsers.bob.group = \"nope\" isn't a VPN group: admin, family, friends, guests (vpn.groups adds more)"
+        (k8sVars { wireguardUsers.bob.group = "nope"; }).vpn.errors
+      ) "an unknown VPN group is refused (natively it would mean no access, silently)")
+      (is (
+        (k8sVars {
+          wireguardUsers.bob.group = "work";
+          vpn.groups.work.allowedNetworks = [ "192.168.1.0/24" ];
+        }).vpn.errors == [ ]
+      ) "a group from vpn.groups is known")
       (is (lib.elem "ingress.implementation = \"cilium\" needs network.stack = \"cilium\""
         (k8sVars { ingress.implementation = "cilium"; }).errors
       ) "Cilium's gateway needs Cilium")

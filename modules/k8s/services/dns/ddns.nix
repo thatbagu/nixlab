@@ -15,7 +15,8 @@ let
         zone = vars.domain;
       })
       (
-        [ "vpn.${vars.domain}" ]
+        # The VPN's endpoint, with the VPN on.
+        lib.optional vars.layers.vpn "vpn.${vars.domain}"
         ++ lib.optional vars.features.signalProxy "signal.${vars.domain}"
         ++ lib.optional vars.features.telegramProxy "telegram.${vars.domain}"
       );

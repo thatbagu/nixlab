@@ -21,7 +21,7 @@ The VPN uses `10.0.100.0/24`:
 - `10.0.100.1` - WireGuard server (caddy sidecar also listens here)
 - `10.0.100.2` and up - clients (assigned per user in `vars.wireguardUsers`)
 
-DNS for VPN clients is `vars.piholeIp` - Pi-hole blocks ads and resolves local hostnames for VPN users the same as LAN users. With Pi-hole off, it's `upstreamDns`.
+DNS for VPN clients is `vars.piholeIp` - Pi-hole blocks ads and resolves local hostnames for VPN users the same as LAN users. With Pi-hole off, it's `upstreamDns`. Without Kubernetes, Pi-hole runs on the master and VPN clients reach it at the VPN server's address (`10.0.100.1`).
 
 ## Adding a user
 
@@ -171,10 +171,12 @@ Install [WireGuard for Windows](https://www.wireguard.com/install/). Use "Import
 
 ## Access groups
 
-The `group` field decides what a peer may reach through the tunnel, and the WireGuard server **enforces** it (a `WG-PEERS` iptables chain in the WireGuard pod):
+The `group` field decides what a peer may reach through the tunnel, and the WireGuard server **enforces** it (a `WG-PEERS` iptables chain in the WireGuard pod; without Kubernetes, `NIXLAB-WG-PEERS` on the master, emptied and refilled whenever the VPN restarts, so a removed or demoted user loses their access at the deploy):
 
-- `admin` - unrestricted: LAN, cluster, internet egress through home.
-- every other group - only Pi-hole DNS (port 53), the Caddy proxy (the VPN server address, port 443, i.e. Nextcloud) and the group's `allowedNetworks`. Everything else, including other peers and internet egress, is dropped.
+- `admin` - unrestricted: LAN, cluster, internet egress through home. Its `allowedNetworks` isn't used: to restrict a peer, put it in another group.
+- every other group - only DNS (port 53, at the clients' DNS server), the Caddy proxy (the VPN server address, port 443, i.e. Nextcloud) and the group's `allowedNetworks`. Everything else, including other peers and internet egress, is dropped. The gateway too, unless the group's networks include its address (`nginxIp`; without Kubernetes, the master's address, where Caddy serves the apps): `family`'s LAN does, `friends` and `guests` reach no apps until you give them its address.
+
+A `group` that isn't one of these (or of `vpn.groups`) is a configuration error.
 
 The default groups:
 

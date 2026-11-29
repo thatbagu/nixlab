@@ -227,7 +227,7 @@ nixlab.app {
 - **`runtime = "native"`:** the container runs under Podman as a systemd service on `node`. With `nixos = { services.uptime-kuma.enable = true; };` instead of `image`, the app runs from its NixOS module.
 
 Either way it gets:
-- **a route:** `https://<name>.<domain>` with a certificate and a DNS name. The gateway reaches a native app at the node's address, so the node needs `address` in `vars.nix`. The port stays closed to your LAN.
+- **a route:** `https://<name>.<domain>` with a certificate and a DNS name. The gateway reaches a native app at the node's address, so the node needs `address` in `vars.nix`. The port stays closed to your LAN: it accepts the nodes' fixed addresses only (the gateway on another node comes from that node's address), so give every node its `address`: a gateway pod on a node without one can't reach the app.
 - **its data kept:** across reboots on a native app (the root is wiped at boot).
 - **backups:** with `backups.apps.enable`, into the same repositories as Kubernetes apps.
 - **its Secrets:** `secretEnv.API_KEY = { secret = "myapp-credentials"; key = "api-key"; }` reads the same `secrets/k8s/` files either way.

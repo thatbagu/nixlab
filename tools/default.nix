@@ -185,7 +185,7 @@ let
       }
       {
         name = "secrets";
-        usage = "nixlab secrets list | sync [--yes] | set <value> [--generate] | get <value>";
+        usage = "nixlab secrets list | sync [--yes] | set <value> [--generate] [--force] | get <value>";
         about = "The cluster's Kubernetes Secrets (secrets/k8s/)";
         details = "list: every value and where it comes from. sync: create what's missing (run it after turning something on). set/get: one value, in every Secret that carries it.";
       }
