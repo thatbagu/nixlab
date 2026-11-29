@@ -5355,6 +5355,26 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     inherit (nativeAppVm) overrides extraAppModules;
   };
   # Switching GitOps engines on a running cluster, both ways (tests/vm/gitops-switch.nix).
+  # Switching the gateway on a running cluster, both ways (tests/vm/gateway-switch.nix).
+  vm-gateway-switch = import ./vm/gateway-switch.nix {
+    inherit pkgs mkTestLab testLib;
+    labArgs = impl: {
+      secretsFile = ./vm/secrets.yaml;
+      overrides = allLayersOff // {
+        gitops.enable = true;
+        ingress = {
+          enable = true;
+          implementation = impl;
+        };
+        certManager.enable = true;
+        cloudflare.enable = false;
+        network.stack = "cilium";
+        nodes.tmaster.address = "192.168.1.1";
+        gitRepository = "http://192.168.1.1:8000/rendered.git";
+      };
+      extraAppModules = [ gatewayVmApp ];
+    };
+  };
   vm-gitops-switch = import ./vm/gitops-switch.nix {
     inherit pkgs mkTestLab testLib;
     labArgs = engine: {
