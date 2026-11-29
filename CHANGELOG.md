@@ -28,6 +28,14 @@ Your settings can be `vars.nix`, `vars.toml` or `vars.yaml`: the same settings, 
 Change `ingress.implementation` (Traefik ↔ Cilium's gateway) and deploy: the Gateway, with its certificates, moves to the new class, the old implementation's app goes, and the routes answer again at the same address. VM-tested both ways.
 
 ### Fixes
+- **cert-manager is scraped again (#PR):** the scrape config asked for a port named `tcp-prometheus-servicemonitor`, but cert-manager's Service calls it `http-metrics`, so `CertificateExpiringSoon` and `CertificateNotReady` could never fire. A test now reads the port name from the rendered chart.
+- **Longhorn is scraped again (#PR):** Longhorn 1.13's NetworkPolicies let only its own pods reach longhorn-manager, so Prometheus was refused and the Longhorn alerts couldn't fire. The chart's `networkPolicies.metricsScrapeSources` now lets the monitoring namespace's Prometheus in.
+- **An alert when a scrape job finds nothing (#PR):** `ScrapeJobMissing` (light flavor) fires when one of nixlab's scrape jobs has no target at all, which `TargetDown` can't see.
+- **Alerting watches itself (#PR):** the light flavor scrapes Alertmanager and alerts on failed notifications, rule evaluation failures and configuration reloads that fail.
+- **More Argo CD states alert (#PR):** `ArgoAppSyncUnknown` (a comparison error, for 30 minutes) and `ArgoAppProgressingTooLong` (an hour).
+- **Continuous deploys report failed builds (#PR):** a commit that failed to build never reached comin's post-deploy hook, so `NixlabUpgradeFailed` stayed silent; its post-build hook now records the failure.
+- **Failed systemd units alert (#PR):** node-exporter on Kubernetes reads systemd (over the host's D-Bus), and `NodeSystemdUnitFailed` (light flavor and without Kubernetes; the full flavor has the chart's `NodeSystemdServiceFailed`) fires after 15 minutes: failed restic backups and DDNS runs included.
+- **DDNS (#PR):** a run fails when any record failed (not only the last one), a failed lookup no longer creates a duplicate record, and a record whose `proxied` setting changed is updated even when its IP didn't.
 - **Cilium's gateway works (#199):** NixOS' reverse-path filter dropped the traffic of Cilium's proxy to the pods, so the gateway answered 503. It's off with Cilium (Cilium does its own source checks); flannel's is unchanged. Switching back to Traefik also frees the address Cilium's Service held.
 
 ### Under the hood

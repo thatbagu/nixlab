@@ -62,6 +62,13 @@ let
             labels.severity = "warning";
             annotations.summary = "{{ $labels.instance }}: {{ $labels.mountpoint }} is over 90% full";
           }
+        ]
+        # Failed units (restic backups and DDNS included): the light flavor's.
+        ++ lib.filter (r: (r.alert or "") == "NodeSystemdUnitFailed") (
+          lib.concatMap (g: g.rules)
+            (import ../../k8s/services/core/monitoring-rules-essential.nix { scrapeJobs = [ ]; }).groups
+        )
+        ++ [
           # Always firing while the pipeline works (the dead man's switch).
           {
             alert = "Watchdog";

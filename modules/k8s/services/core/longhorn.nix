@@ -30,6 +30,13 @@
         # fresh cluster the first sync waits for it forever. Longhorn's docs
         # turn it off under Argo CD.
         preUpgradeChecker.jobEnabled = false;
+        # The chart's NetworkPolicies (1.13+) let only Longhorn's own pods
+        # reach longhorn-manager: let Prometheus (either flavor's pods are
+        # app.kubernetes.io/name=prometheus) scrape its metrics too.
+        networkPolicies.metricsScrapeSources = lib.optional vars.monitoring.enable {
+          namespaceSelector.matchLabels."kubernetes.io/metadata.name" = vars.namespaces.monitoring;
+          podSelector.matchLabels."app.kubernetes.io/name" = "prometheus";
+        };
         persistence = {
           defaultClass = true;
           defaultClassReplicaCount = 3;
