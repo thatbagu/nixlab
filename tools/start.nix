@@ -11,7 +11,7 @@
 # NIXLAB_CREATE_REPO (y|n), NIXLAB_GITHUB=no (don't touch GitHub at all),
 # NIXLAB_MACHINE (its address), NIXLAB_NODE_NAME, NIXLAB_DISK, NIXLAB_YES=1.
 # On macOS, nixlab.sh passes what only the Mac can see: NIXLAB_LAN_SUBNET,
-# NIXLAB_LAN_GATEWAY, NIXLAB_DISCOVERED.
+# NIXLAB_LAN_GATEWAY, NIXLAB_DISCOVERED_FILE, NIXLAB_USB_WRITTEN.
 {
   pkgs,
   mkTool,
@@ -128,12 +128,16 @@ mkTool {
 
     # --- the machine -------------------------------------------------------
     step "Your machine"
+    if [[ -n ''${NIXLAB_USB_WRITTEN:-} ]]; then
+      say "Boot it from the USB stick you just wrote."
+    else
     say "Start it from nixlab's installer:"
     say "  - a USB stick: download the installer from"
     say "    https://github.com/thatbagu/nixlab/releases/latest (nixlab-installer-x86_64-linux.iso, or aarch64 for ARM),"
     say "    write it to a stick (balenaEtcher, or: sudo dd if=<file> of=/dev/<stick> bs=4M), and boot from it"
     say "    (the boot menu key: F12, F11, F8 or Esc on most PCs, F7 on Beelink, F10 on Intel NUCs);"
     say "  - or the network: on a Linux machine here, nixlab netboot."
+    fi
     say "It shows a pairing code on its screen and is found here within a minute."
     address=''${NIXLAB_MACHINE:-}
     while [[ -z $address ]]; do

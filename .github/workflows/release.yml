@@ -13,6 +13,8 @@
 #    so a release's template points at that same release), publishes the
 #    GitHub release with the section as its notes, and opens a pull request
 #    pointing the upgrade test (tests/vm/upgrade.nix) at the new release.
+#    Meanwhile it builds the installer's USB images (x86_64 and aarch64) and
+#    attaches them, with their checksums, to the release.
 #
 # Pull requests opened with the workflow's own token don't run CI:
 # RELEASE_TOKEN (a token that may open pull requests, like Renovate's) lets
@@ -122,3 +124,38 @@ jobs:
           git push -q --force "https://x-access-token:$PR_TOKEN@github.com/$GITHUB_REPOSITORY.git" "$branch"
           GH_TOKEN=$PR_TOKEN gh pr create --base main --head "$branch" --title "test(upgrade): the previous release is $TAG" \
             --body "Released $TAG: the upgrade test (vm-upgrade) now starts from it, so the next release is checked against it."
+
+  # The ready-made installer (the USB image nixlab start writes), one per kind
+  # of machine, attached to the release with its checksum.
+  installer-images:
+    needs: release
+    if: inputs.step == 'publish'
+    strategy:
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-latest
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      TAG: v${{ inputs.version }}
+      SYSTEM: ${{ matrix.system }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: v${{ inputs.version }}
+      - uses: cachix/install-nix-action@v32
+      - uses: cachix/cachix-action@v17
+        with:
+          name: thatbagu0nixlab
+          skipPush: true
+      - name: Build and attach
+        run: |
+          nix build -L ".#packages.$SYSTEM.installer-iso"
+          iso="nixlab-installer-$SYSTEM.iso"
+          cp result/iso/*.iso "$iso"
+          sha256sum "$iso" > "$iso.sha256"
+          gh release upload "$TAG" "$iso" "$iso.sha256" --clobber

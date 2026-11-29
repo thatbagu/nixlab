@@ -20,8 +20,11 @@ mkTool {
       *) echo "usage: nixlab discover [--json]" >&2; exit 2 ;;
     esac
 
-    # From nixlab.sh on macOS: what dns-sd found on the Mac.
-    if [[ -n ''${NIXLAB_DISCOVERED:-} ]]; then
+    # From nixlab.sh on macOS: what dns-sd keeps finding on the Mac (a file
+    # it refreshes), or a fixed list (tests).
+    if [[ -n ''${NIXLAB_DISCOVERED_FILE:-} ]]; then
+      found=$(cat "$NIXLAB_DISCOVERED_FILE" 2>/dev/null || true)
+    elif [[ -n ''${NIXLAB_DISCOVERED:-} ]]; then
       found=$NIXLAB_DISCOVERED
     else
       if ! out=$(timeout 8 avahi-browse --resolve --parsable --terminate _nixlab-installer._tcp 2>&1); then
