@@ -125,7 +125,7 @@ nixlab.webApp {
 1. Create an OAuth app at your provider. For GitHub, that's Settings → Developer settings → OAuth Apps. Its callback URL is `https://login.<domain>/oauth2/callback`.
 2. Run `nixlab secrets sync`, and give it the client ID and secret when asked.
 
-Logging in once covers every app behind the login: the session is for the whole domain. The app gets the person's email in the `X-Auth-Request-Email` header. This works with Traefik, the default gateway, and only for apps on Kubernetes: a native app with `auth = true` is refused, because the login runs in the Kubernetes gateway.
+Logging in once covers every app behind the login: the session cookie is for the whole domain (`.<domain>`), so your browser sends it to every app at `<something>.<domain>`, including apps without `auth = true`. It has to be: the login at `login.<domain>` sets the cookie, and each app's host must send it back for the gateway to let you in. The cookie is encrypted and HTTP-only, but an app on your domain that you don't trust could read the requests it gets, cookie included, so put apps you don't trust on another domain. Only `allowedEmails` get in: any other account the provider knows is turned away. The app gets the person's email in the `X-Auth-Request-Email` header. This works with Traefik, the default gateway, and only for apps on Kubernetes: a native app with `auth = true` is refused, because the login runs in the Kubernetes gateway.
 
 ## A status page for your apps
 

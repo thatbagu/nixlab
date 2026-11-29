@@ -2,8 +2,9 @@
 # with a public identity provider (vars.nix auth: GitHub, Google or any
 # OIDC), letting in only auth.allowedEmails. Each protected app's route goes
 # through a Traefik forward-auth middleware in its namespace; one login
-# covers every app (the session cookie is for .<domain>). Only with Traefik
-# (its CRD provider reads the middleware).
+# covers every app (the session cookie is for .<domain>: the login at
+# login.<domain> sets it, and every app's host must send it back). Only with
+# Traefik (its CRD provider reads the middleware).
 {
   lib,
   config,
@@ -39,7 +40,11 @@ let
     };
     spec.forwardAuth = {
       address = "http://oauth2-proxy.${namespace}.svc.cluster.local/";
-      trustForwardHeader = true;
+      # Traefik tells oauth2-proxy the request's host, path and scheme
+      # (X-Forwarded-*) from the request itself, never the client's: those
+      # decide where the login sends you back to. (Traefik always terminates
+      # TLS: the edge proxy and the tunnel pass TCP through.)
+      trustForwardHeader = false;
       authResponseHeaders = [
         "X-Auth-Request-User"
         "X-Auth-Request-Email"
@@ -100,7 +105,8 @@ in
             OAUTH2_PROXY_COOKIE_DOMAINS = ".${vars.domain}";
             OAUTH2_PROXY_WHITELIST_DOMAINS = ".${vars.domain}";
             OAUTH2_PROXY_COOKIE_SECURE = "true";
-            OAUTH2_PROXY_EMAIL_DOMAINS = "*";
+            # Only the emails file: oauth2-proxy's email domain "*" would let
+            # every account in, whatever the file says.
             OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE = "/etc/oauth2-proxy/emails";
             OAUTH2_PROXY_HTTP_ADDRESS = "0.0.0.0:4180";
             # Forward-auth: answer 202 when logged in, send to the provider when not.

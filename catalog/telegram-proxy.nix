@@ -35,47 +35,51 @@
           selector.matchLabels.app = "telegram-proxy";
           template = {
             metadata.labels.app = "telegram-proxy";
-            spec.containers = [
-              {
-                name = "telegram-proxy";
-                # mtg: no startup handshake probe, so it works behind k8s NAT.
-                image = "ghcr.io/9seconds/mtg:2@sha256:9553495b5216cbe6b238e88ce8a3d43ef582e4dc45fcdd7a14d54497500f5d4f";
-                # A scratch image (no shell): Kubernetes expands $(MTP_SECRET).
-                # simple-run takes a fake-TLS secret: ee + secret + hex(server name).
-                command = [ "/mtg" ];
-                args = [
-                  "simple-run"
-                  "0.0.0.0:443"
-                  "ee$(MTP_SECRET)7777772e676f6f676c652e636f6d"
-                ];
-                ports = [
-                  {
-                    name = "mtproto";
-                    containerPort = 443;
-                    protocol = "TCP";
-                  }
-                ];
-                env = [
-                  {
-                    name = "MTP_SECRET";
-                    valueFrom.secretKeyRef = {
-                      name = "telegram-proxy-secrets";
-                      key = "secret";
+            spec = {
+              automountServiceAccountToken = false;
+              containers = [
+                {
+                  name = "telegram-proxy";
+                  # mtg: no startup handshake probe, so it works behind k8s NAT.
+                  image = "ghcr.io/9seconds/mtg:2@sha256:9553495b5216cbe6b238e88ce8a3d43ef582e4dc45fcdd7a14d54497500f5d4f";
+                  # A scratch image (no shell): Kubernetes expands $(MTP_SECRET).
+                  # simple-run takes a fake-TLS secret: ee + secret + hex(server name).
+                  securityContext.allowPrivilegeEscalation = false;
+                  command = [ "/mtg" ];
+                  args = [
+                    "simple-run"
+                    "0.0.0.0:443"
+                    "ee$(MTP_SECRET)7777772e676f6f676c652e636f6d"
+                  ];
+                  ports = [
+                    {
+                      name = "mtproto";
+                      containerPort = 443;
+                      protocol = "TCP";
+                    }
+                  ];
+                  env = [
+                    {
+                      name = "MTP_SECRET";
+                      valueFrom.secretKeyRef = {
+                        name = "telegram-proxy-secrets";
+                        key = "secret";
+                      };
+                    }
+                  ];
+                  resources = {
+                    requests = {
+                      cpu = "10m";
+                      memory = "16Mi";
                     };
-                  }
-                ];
-                resources = {
-                  requests = {
-                    cpu = "10m";
-                    memory = "16Mi";
+                    limits = {
+                      cpu = "200m";
+                      memory = "64Mi";
+                    };
                   };
-                  limits = {
-                    cpu = "200m";
-                    memory = "64Mi";
-                  };
-                };
-              }
-            ];
+                }
+              ];
+            };
           };
         };
       };

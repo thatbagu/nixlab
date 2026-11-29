@@ -119,10 +119,12 @@
           template = {
             metadata.labels.app = "signal-proxy";
             spec = {
+              automountServiceAccountToken = false;
               containers = [
                 {
                   name = "signal-proxy";
-                  image = "nginx:stable-alpine";
+                  image = "docker.io/library/nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3";
+                  securityContext.allowPrivilegeEscalation = false;
                   ports = [
                     {
                       name = "tcp";

@@ -1450,6 +1450,41 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ) "Caddy vouches for VPN users by address")
       (is (!lib.hasInfix "X-Remote-Auth" configMap.Caddyfile) "no header-SSO secret with OIDC")
       (is (
+        let
+          block = lib.head (
+            lib.splitString "}" (lib.elemAt (lib.splitString "@nextcloud {" configMap.Caddyfile) 1)
+          );
+        in
+        lib.hasInfix "host nextcloud.yourdomain.example.com" block
+        && lib.hasInfix "remote_ip 10.0.100.2" block
+        && !lib.hasInfix "10.0.100.3" block
+        && lib.hasInfix "No Nextcloud account for this VPN user\" 403" configMap.Caddyfile
+      ) "Nextcloud only for VPN users with nextcloudUser (bob, without one, gets a 403 and no account)")
+      (is
+        (
+          let
+            renders =
+              admin:
+              (builtins.tryEval
+                (mkTestLab (
+                  lib.recursiveUpdate variants.sso {
+                    overrides.wireguardUsers.admin = baseVars.wireguardUsers.bob // { ip = "10.0.100.4"; } // admin;
+                  }
+                )).nixidyEnv.environmentPackage.drvPath
+              ).success;
+          in
+          !(renders { }) && renders { nextcloudUser = "admin"; }
+        )
+        "a VPN user named admin isn't Nextcloud's admin unless nextcloudUser says so (refused without it)"
+      )
+      (is (
+        !(builtins.tryEval
+          (mkTestLab (
+            lib.recursiveUpdate variants.sso { overrides.wireguardUsers.alice.nextcloudUser = "bob"; }
+          )).nixidyEnv.environmentPackage.drvPath
+        ).success
+      ) "a VPN user named like another's nextcloudUser is refused")
+      (is (
         lib.hasInfix "user_oidc:provider" nc
         && lib.hasInfix "security:certificates:import" nc
         && !lib.hasInfix "saml:config:set" nc
@@ -1517,6 +1552,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ddnsScript = lab: lib.concatStrings (ddns lab).args;
       flags = lab: node: lab.nixosConfigurations.${node}.config.services.k3s.extraFlags;
       example = (object labs.example-app "uptime-kuma" "Deployment" "uptime-kuma").spec.template.spec;
+      proxyPod = app: (object labs.edge app "Deployment" app).spec.template.spec;
     in
     expect "edge" [
       # Public DNS: public apps by DDNS, at the public IP; lan ones nowhere.
@@ -1566,6 +1602,21 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         )
         "DNS: Cloudflare's ExternalDNS publishes only what opts in (nixlab's routes don't: public apps go by DDNS); Pi-hole's publishes every route"
       )
+      (is (lib.all
+        (
+          app:
+          !(proxyPod app).automountServiceAccountToken
+          && !(lib.head (proxyPod app).containers).securityContext.allowPrivilegeEscalation
+        )
+        [
+          "signal-proxy"
+          "telegram-proxy"
+        ]
+      ) "the proxies: no Kubernetes API token, no privilege escalation")
+      (is (
+        builtins.match "docker\\.io/library/nginx:[0-9.]+-alpine@sha256:[0-9a-f]{64}" (lib.head (proxyPod "signal-proxy")
+        .containers).image != null
+      ) "the Signal proxy's image is pinned by version and digest (Renovate updates it)")
       (is (
         !hasApp labs.default.nixidyEnv "haproxy" && !hasApp labs.default.nixidyEnv "telegram-proxy"
       ) "default: no edge or Telegram proxy")
@@ -3232,6 +3283,23 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       pod =
         (lib.findFirst (o: o.kind == "Deployment") null lab.nixidyEnv.config.applications.blog.objects)
         .spec.template.spec;
+      # An app that talks to the Kubernetes API.
+      withToken =
+        (lib.findFirst (o: o.kind == "Deployment") null
+          (mkTestLab {
+            extraAppModules = [
+              (
+                { nixlab, ... }:
+                nixlab.webApp {
+                  name = "operator";
+                  image = "docker.io/traefik/whoami:v1.11.0";
+                  port = 80;
+                  serviceAccountToken = true;
+                }
+              )
+            ];
+          }).nixidyEnv.config.applications.operator.objects
+        ).spec.template.spec;
     in
     expect "web-app-sidecars" [
       (is (
@@ -3250,6 +3318,11 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
             }
           ]
       ) "the sidecar mounts the app's volume")
+      (is (
+        !pod.automountServiceAccountToken
+        && !(lib.head pod.containers).securityContext.allowPrivilegeEscalation
+      ) "no Kubernetes API token in the pod unless asked, and no privilege escalation")
+      (is withToken.automountServiceAccountToken "an app that talks to the Kubernetes API can have the token (serviceAccountToken = true)")
     ];
 
   # nixlab.chartApp: a chart, routed and backed up like a webApp.
@@ -3366,6 +3439,10 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       (is (
         app.syncWave < lab.nixidyEnv.config.applications.myapp.syncWave
       ) "it comes before the app using it, both from one file")
+      (is (
+        !sts.spec.template.spec.automountServiceAccountToken
+        && !(lib.head sts.spec.template.spec.containers).securityContext.allowPrivilegeEscalation
+      ) "no Kubernetes API token in its pod, and no privilege escalation")
     ];
 
   # Native apps: the platform's side (route to the node) and the node's.
@@ -3589,6 +3666,44 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         lab.nixidyEnv.config.nixlab.healthchecks.vaultwarden == "/alive"
       ) "its health path goes to the status page")
       (is (refused { apps.nope.enable = true; }) "an app the catalog doesn't have is refused")
+      (is (
+        !(entries.vaultwarden.native.nixos { host = "v.example.com"; })
+        .services.vaultwarden.config.SIGNUPS_ALLOWED
+        && (master (
+          mkTestLab (lib.recursiveUpdate variants.catalog { overrides.apps.vaultwarden.signups = true; })
+        )).services.vaultwarden.config.SIGNUPS_ALLOWED
+      ) "Vaultwarden: no sign-ups unless asked (signups = true)")
+      (is (refused {
+        apps.vaultwarden.singups = true;
+      }) "a misspelled app setting is refused, not ignored")
+      (is (
+        (import ../modules/k8s/catalog.nix {
+          inherit lib;
+          userVars.apps.vaultwarden = {
+            enable = true;
+            singups = true;
+          };
+        }).unknownSettings == [
+          "apps.vaultwarden.singups: unknown setting (known: auth, enable, host, nixos, node, runtime, signups)"
+        ]
+      ) "an unknown app setting is named, with the known ones")
+      (is (
+        (import ../modules/k8s/catalog.nix {
+          inherit lib;
+          userVars.apps = lib.mapAttrs (
+            _: e:
+            {
+              enable = true;
+              host = null;
+              node = null;
+              runtime = null;
+              nixos = { };
+              auth = false;
+            }
+            // lib.mapAttrs (_: _: null) (e.meta.settings or { })
+          ) entries;
+        }).unknownSettings == [ ]
+      ) "every catalog app's typed and documented settings are accepted")
       (is (
         let
           lanOnly = "@outside not remote_ip 192.168.1.0/24 10.0.100.0/24 127.0.0.1/8 ::1";
@@ -4851,6 +4966,13 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && proxyEnv.OAUTH2_PROXY_REDIRECT_URL == "https://login.yourdomain.example.com/oauth2/callback"
         && proxyEnv.OAUTH2_PROXY_COOKIE_DOMAINS == ".yourdomain.example.com"
       ) "oauth2-proxy at login.<domain>, one session for every app")
+      (is (
+        !(proxyEnv ? OAUTH2_PROXY_EMAIL_DOMAINS)
+        && proxyEnv.OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE == "/etc/oauth2-proxy/emails"
+      ) "only the allowed emails get in (an email domain \"*\" would let every account in)")
+      (is (
+        !(obj "private" "Middleware").spec.forwardAuth.trustForwardHeader
+      ) "the login trusts Traefik's X-Forwarded-* headers, not the client's")
       (is (
         proxyEnv.OAUTH2_PROXY_CLIENT_SECRET == {
           secretKeyRef = {

@@ -7,7 +7,7 @@
     # Your LAN and the VPN (apps.vaultwarden.exposure to change it); "vpn"
     # (only through the VPN) once that level exists.
     exposure = "lan";
-    settings.signups = "Let new accounts sign up (default true: create yours, then set it false).";
+    settings.signups = "Let new accounts sign up (default false: anyone who finds the page could otherwise make one). For your first account, set it true, push, sign up, then remove it.";
   };
   native = {
     port = 8222;
@@ -23,7 +23,7 @@
           # port to it).
           ROCKET_ADDRESS = "0.0.0.0";
           ROCKET_PORT = 8222;
-          SIGNUPS_ALLOWED = app.signups or true;
+          SIGNUPS_ALLOWED = app.signups or false;
         };
       };
     };
