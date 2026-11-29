@@ -77,7 +77,7 @@ let
           package = appBackupTools.restore;
           usage = "nixlab restore <namespace>/<claim> [--as-of <time>] [--yes]";
           about = "Restore one volume from its backups";
-          details = "Stops its apps meanwhile and starts them again; --as-of: the last backup before that time.";
+          details = "Replaces its contents (newer files go); stops its apps meanwhile, pausing Argo CD or Flux, and starts them again; --as-of: the last backup before that time.";
         }
         {
           name = "restore-all";
@@ -85,6 +85,13 @@ let
           usage = "nixlab restore-all --as-of <time> [--yes]";
           about = "Restore every volume as it was at one moment";
           details = "After a new cluster: its first backups are of empty volumes, so a time is needed.";
+        }
+        {
+          name = "restore-db";
+          package = appBackupTools.restoreDb;
+          usage = "nixlab restore-db <namespace>/<name> [<dump file>] [--yes]";
+          about = "Restore a nixlab.database from a dump";
+          details = "The newest dump by default; stops the apps reading its Secret meanwhile. Restore its <name>-dumps volume first for an older one.";
         }
       ]
       ++ optional k8sVars.features.nextcloud {

@@ -61,8 +61,14 @@ let
     paths.vars = varsFile;
     secretsData = { inherit (lab.nixidyEnv.config.nixlab.secrets) declared values; };
     appsData = import ./apps-data.nix {
-      inherit lib;
+      inherit lib pkgs;
       inherit (lab.nixidyEnv) config;
+      userVars = vars;
+      stateVersion =
+        if lab.nixosConfigurations == { } then
+          "24.05"
+        else
+          (lib.head (lib.attrValues lab.nixosConfigurations)).config.system.stateVersion;
     };
   };
 in

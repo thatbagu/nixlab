@@ -229,7 +229,7 @@ nixlab.app {
 Either way it gets:
 - **a route:** `https://<name>.<domain>` with a certificate and a DNS name. The gateway reaches a native app at the node's address, so the node needs `address` in `vars.nix`. The port stays closed to your LAN.
 - **its data kept:** across reboots on a native app (the root is wiped at boot).
-- **backups:** with `backups.apps.enable`, into the same repositories as Kubernetes apps.
+- **backups:** with `backups.apps.enable`, to the same S3 target as Kubernetes apps (natively one restic repository per app, `<namespace>-<name>`, where Kubernetes has one per volume). A native app stops while it's backed up, so its files are copied at rest; one with `stateOn = "nas"` isn't backed up (the NAS's snapshots keep it).
 - **its Secrets:** `secretEnv.API_KEY = { secret = "myapp-credentials"; key = "api-key"; }` reads the same `secrets/k8s/` files either way.
 - **an alert:** with monitoring on, `NixlabNativeAppDown` fires if a native app stops running.
 
