@@ -8,11 +8,53 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### New
 
+#### The App Catalog (#160, #162, #163)
+Popular self-hosted apps, each turned on with one line: `apps.jellyfin.enable = true;`. The first apps: Jellyfin, Vaultwarden and Uptime Kuma (the list: [App Catalog](https://thatbagu.github.io/nixlab/catalog.html)).
+- **One definition, both runtimes:** each app is its NixOS module from nixpkgs. Natively it runs as that service; on Kubernetes nixlab turns the same module into a container image, built on your nodes (no registry), so switching runtimes runs the same package, version and settings.
+- **Where it runs:** on Kubernetes when the lab runs k3s, natively otherwise; `apps.<name>.runtime` overrides it per app. An app that only runs natively runs next to k3s; one that only runs on Kubernetes needs k3s, and says so.
+- **Your settings:** `apps.<name>.nixos` is NixOS configuration applied over the catalog's, in either runtime.
+- `nixlab status` lists each catalog app, how it runs and where.
+
+#### Change the platform's apps and the nodes (#161)
+- **`overrides.<app>.values`** (or `.releases.<release>`): Helm values over nixlab's, for the platform's own apps (Traefik, cert-manager, Longhorn, ...).
+- **`overrides.nixos`:** NixOS configuration for every node, over nixlab's.
+A misspelled app name is reported.
+
+#### Switch the GitOps engine or the gateway on a running cluster (#169, #173)
+- **`gitops.engine`** (Argo CD ↔ Flux), or turning GitOps off: the master removes the engine no longer in use, leaving everything it deployed for the new one, which takes it over as it is. Argo CD's Applications lose the finalizer that would delete their resources, and Flux's Kustomizations stop pruning, before either goes.
+- **`ingress.implementation`** (Traefik ↔ Cilium's gateway): the Gateway, and the certificates it owns, are never deleted with the old implementation; the new one adopts them.
+Each is VM-tested both ways on a running cluster.
+
+#### A static public IP, or no DDNS (#172)
+- **`cloudflare.publicIp = "203.0.113.7"`:** the public records (`vpn.<domain>`, the proxies', your `cloudflare.ddns.records`) point there, with no IP lookups; checked hourly.
+- **`cloudflare.ddns.enable = false`:** no DDNS job; you keep the records.
+Without Kubernetes, DDNS now uses the same script as the cluster, so records pinned to their own address (`ip = ...`) work there too (they were ignored).
+
+#### Several machines without Kubernetes, tested (#167)
+A lab with `kubernetes.enable = false` on two machines is now VM-tested: an app on each behind the master's gateway, the worker's ports closed to the LAN, both machines monitored, and the master's apps carrying on when the worker goes down.
+
 #### New labs use the newest release, and Renovate brings the next ones
 `nix flake init -t github:thatbagu/nixlab/<version>` and `sh nixlab.sh new` start a repo pinned to the newest release (`github:thatbagu/nixlab/vX.Y.Z`) instead of nixlab's `main`. Renovate's preset now opens a pull request for each new nixlab release, with `flake.lock` updated to match: patch releases merge by themselves once CI passes, minor releases wait for you.
 
+### Security
+
+#### Node exporters reachable from the whole LAN (#167)
+With `monitoring.enable`, every node accepted node-exporter (9100) and the SMART exporter (9633) from the entire LAN subnet, so any device on the network could read each node's system details. Now only the lab's own nodes reach them (with Kubernetes, the nodes' addresses, or the LAN as before when a node has no fixed address), and without Kubernetes only the master.
+
+### Fixes
+- **Apps turned off under Argo CD kept running (#173):** an app no longer rendered (turned off in `vars.nix`, a removed app file) lost its Argo CD Application, but its workloads stayed in the cluster for good. Now they go with it. Volumes, CRDs, namespaces and the Gateway stay, and turning Longhorn off still leaves Longhorn in place, so storage is never removed from under volumes.
+- **Cilium's gateway never worked (#173):** `ingress.implementation = "cilium"` rendered no GatewayClass, so nothing served the Gateway, on a fresh install as well.
+- **Changes to Cilium's settings needed a reboot (#173):** Cilium reads them only at start, and nothing restarted it on a change. Now its operator and agents restart when their config changes.
+- **Argo CD in a lab without Secrets (#169):** its repo server needed the age key, which the master places only when there are Secrets, so it never started and Argo CD never synced.
+- **Renovate's chart updates came with a stale hash (#183):** nixlab's own tools refused to run in its repository after its folders moved, so Renovate couldn't recompute chart hashes.
+
+### Under the hood
+- **One shared library (#164):** `lib/` holds the functions every part of nixlab uses (nodes, settings priorities, the catalog, the app helpers), given to every module as `nixlab`; the code moved from `system/` to `modules/nixos`, `modules/k8s` and `modules/vars`. Your `flake.nix` and `apps/` don't change.
+
 ### Upgrading
 If your `flake.nix` says `github:thatbagu/nixlab` with no version, it follows nixlab's `main`. Pin it to a release to get tested releases and their pull requests: `inputs.nixlab.url = "github:thatbagu/nixlab/v0.31.1";`, then `nix flake update nixlab`.
+
+Nothing else to change: every new feature is off until you turn it on. One behaviour change: with Argo CD, an app you turn off is now removed from the cluster (its data stays). Before, it kept running; anything you turned off earlier is still running, and you can delete it by hand. Fixing nodes reached by IP: if your nodes have fixed addresses (`nodes.<name>.address`) and something other than nixlab's Prometheus scraped their exporters from another machine on the LAN, it no longer can.
 
 ## v0.31.1: only the edge proxy reaches the gateway
 
