@@ -41,6 +41,12 @@ apps.vaultwarden = {
 The options are the app's NixOS module's (search them at [search.nixos.org/options](https://search.nixos.org/options)). For anything beyond settings: natively, a NixOS module of your own in `flake.nix` (`extraNixosModules`); for the Kubernetes objects, an app module of your own in `apps/` (it can set `applications.<name>`).
 
 
+## Development
+
+| App | What it is | Runs | Its own settings |
+|---|---|---|---|
+| [forgejo](https://forgejo.org) | Git hosting (Forgejo), with pull mirrors of other repositories: by default nixlab itself, so a copy stays at home. | native, kubernetes | `mirrors`: Repositories to keep mirrored, as clone URLs (default [ "https://github.com/thatbagu/nixlab" ]; [ ] for none). They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password., `signups`: Let new accounts sign up (default false: the nixlab account, an admin, makes them). |
+
 ## Media
 
 | App | What it is | Runs | Its own settings |
