@@ -35,9 +35,21 @@ in
         externalIPs.enabled = true;
         # L2 announcements renew a lease per service: room for that.
         k8sClientRateLimit = { qps = 20; burst = 40; };
-        operator.replicas = 1;
-        # The Gateway API (ingress.implementation = "cilium").
-        gatewayAPI.enabled = gateway;
+        # A change to Cilium's settings (e.g. ingress.implementation turning
+        # its Gateway API on) restarts the operator and the agents, which
+        # read them only at start; otherwise it waits for a reboot.
+        operator = {
+          replicas = 1;
+          rollOutPods = true;
+        };
+        rollOutCiliumPods = true;
+        # The Gateway API (ingress.implementation = "cilium"). Its
+        # GatewayClass comes with the Gateway (services/core/gateway.nix):
+        # this app goes first, before the Gateway API's CRDs.
+        gatewayAPI = {
+          enabled = gateway;
+          gatewayClass.create = "false";
+        };
         hubble = { relay.enabled = false; ui.enabled = false; };
       };
     };

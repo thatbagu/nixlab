@@ -1172,6 +1172,29 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       "every app's namespace is created (Flux doesn't, unlike Argo CD)")
     (is (lib.all (o: o.kind != "Namespace" || o.metadata.annotations."kustomize.toolkit.fluxcd.io/prune" == "disabled") (fluxObjects lab))
       "Flux never deletes the namespaces it creates")
+    # An app no longer rendered goes with what it deployed (Argo CD deletes
+    # its objects; volumes, CRDs, namespaces and the Gateway stay), but
+    # Longhorn: storage stays under volumes.
+    (is (lib.hasInfix "resources-finalizer.argocd.argoproj.io/background" (builtins.readFile "${labs.default.nixidyEnv.environmentPackage}/apps/Application-traefik.yaml"))
+      "a removed app's objects go with it (Argo CD's finalizer)")
+    (is (!(lib.hasInfix "finalizers" (builtins.readFile "${labs.default.nixidyEnv.environmentPackage}/apps/Application-longhorn.yaml")))
+      "but not Longhorn's: turning it off leaves storage in place")
+    # Cilium's gateway has its GatewayClass (the chart's "auto" can't see
+    # the cluster from a render).
+    (is (builtins.pathExists "${labs.cilium-gateway.nixidyEnv.environmentPackage}/cilium-gateway/GatewayClass-cilium.yaml"
+        && !(builtins.pathExists "${labs.cilium-gateway.nixidyEnv.environmentPackage}/cilium/GatewayClass-cilium.yaml"))
+      "Cilium's gateway: the GatewayClass cilium exists, with the Gateway API's CRDs (not in Cilium's app, which goes first)")
+    # Cilium's settings reach its running pods (they read them at start).
+    (is (let r = labs.cilium-gateway.nixidyEnv.environmentPackage; in
+        lib.hasInfix "cilium.io/cilium-configmap-checksum" (builtins.readFile "${r}/cilium/Deployment-cilium-operator.yaml")
+        && lib.hasInfix "cilium.io/cilium-configmap-checksum" (builtins.readFile "${r}/cilium/DaemonSet-cilium.yaml"))
+      "a change to Cilium's settings restarts its operator and agents")
+    # Switching gateways (ingress.implementation): the old app's removal
+    # leaves the Gateway (and its certificates) for the new one to adopt.
+    (is (lib.hasInfix "Delete=false" (builtins.readFile "${labs.default.nixidyEnv.environmentPackage}/traefik/Gateway-nixlab.yaml"))
+      "the Gateway is never deleted by Argo CD (it moves between implementations' apps)")
+    (is (lib.hasInfix "kustomize.toolkit.fluxcd.io/prune: disabled" (builtins.readFile "${labs.flux.nixidyEnv.environmentPackage}/traefik/Gateway-nixlab.yaml"))
+      "nor by Flux")
     (is (fluxObjects labs.default == [ ]) "Argo CD (the default): no flux-apps/")
     (is (let g = import ../modules/k8s/gitops { inherit lib; }; in
         lib.all (e: lib.all (f: e ? ${f}) g.interface) (lib.attrValues g.engines))
