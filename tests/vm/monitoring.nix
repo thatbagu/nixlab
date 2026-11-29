@@ -25,11 +25,6 @@ let
   ns = "monitoring";
   k = "k3s kubectl -n ${ns}";
   # Where Prometheus and Alertmanager run in each flavor.
-  promTarget =
-    if light then
-      "deploy/prometheus-server -c prometheus-server"
-    else
-      "prometheus-kube-prometheus-stack-prometheus-0 -c prometheus";
   amTarget =
     if light then
       "prometheus-alertmanager-0 -c alertmanager"

@@ -82,7 +82,7 @@ tunnel = {
 `nixlab secrets sync` makes the tunnel's token; `nixlab secrets get tunnel_token` shows it. On the VPS, a NixOS machine:
 
 ```nix
-# the VPS's NixOS configuration (its flake: inputs.nixlab.url = "github:thatbagu/nixlab/v0.31.1";)
+# the VPS's NixOS configuration (its flake: inputs.nixlab.url = "github:thatbagu/nixlab/v0.32.0";)
 imports = [ nixlab.nixosModules.tunnel-server ];
 services.nixlab-tunnel-server = {
   enable = true;

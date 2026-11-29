@@ -1,87 +1,726 @@
-# A NixOS service as a container image: its command, environment and working
-# directory become the image's entrypoint; its closure, the image's contents,
-# so the image runs the same package, version and generated config as the
-# service would natively. Used for the catalog's apps on Kubernetes
-# (catalog.nix). What a container can't do, the translation refuses:
-# systemd specifiers (%S, ...) in its command, credentials (LoadCredential),
-# an environment file outside the store.
+# A NixOS app as a container image: every systemd service its module adds
+# (and the system starts), run by a small generated supervisor in one
+# container. Each unit runs as it would natively: the same package, version
+# and generated config, as its own user, after the units it's ordered after,
+# with its setup steps (oneshots), its timers (as loops at their interval) and
+# its credentials. Used for the catalog's apps on Kubernetes (catalog.nix).
+#
+# One container, not one per unit: the units' scripts expect one system
+# (`systemctl is-active`, readiness over sd_notify, a setup that runs after
+# its database is up), and a unit that stops restarts the whole app, as a
+# pod would. What a container can't do, the translation refuses (problems).
 { lib }:
 
 rec {
   # The name of an app's image (its tag: catalog.nix tagOf).
   repository = name: "docker.io/nixlab-catalog/${name}";
 
-  # The service (systemd.services.<unit>) of `nixos` (a NixOS module), as
-  # { entrypoint, problems }: problems non-empty means it can't be a container.
+  # A systemd time span ("5m", "1h 30min", "300") in seconds, or null.
+  seconds =
+    s:
+    let
+      unit = {
+        "" = 1;
+        s = 1;
+        sec = 1;
+        second = 1;
+        seconds = 1;
+        m = 60;
+        min = 60;
+        minute = 60;
+        minutes = 60;
+        h = 3600;
+        hr = 3600;
+        hour = 3600;
+        hours = 3600;
+        d = 86400;
+        day = 86400;
+        days = 86400;
+        w = 604800;
+        week = 604800;
+        weeks = 604800;
+      };
+      parts = map (t: builtins.match "([0-9]+)([a-z]*)" t) (
+        lib.filter (t: t != "") (lib.splitString " " (toString s))
+      );
+    in
+    if s == null || parts == [ ] || lib.any (p: p == null || !(unit ? ${lib.elemAt p 1})) parts then
+      null
+    else
+      lib.foldl' (acc: p: acc + lib.toInt (lib.head p) * unit.${lib.elemAt p 1}) 0 parts;
+
+  # A timer's OnCalendar as an interval in seconds, for the shapes services
+  # use (hourly, daily, *:0/15, ...), or null.
+  calendar =
+    c:
+    let
+      named = {
+        minutely = 60;
+        hourly = 3600;
+        daily = 86400;
+        weekly = 604800;
+        monthly = 2592000;
+      };
+      every = builtins.match "(\\*-\\*-\\* )?\\*:0?0/([0-9]+)(:00)?" c;
+    in
+    if c == null then
+      null
+    else
+      named.${c} or (if every != null then 60 * lib.toInt (lib.elemAt every 1) else null);
+
+  # The app's units: { units (in start order), users, groups, tmpfiles,
+  # etc, problems }. A unit: { name, svc, kind ("service", "oneshot" or
+  # "timer"), timer (for timers: { first; every; }) }.
+  graph =
+    {
+      pkgs,
+      nixos,
+      stateVersion,
+    }:
+    let
+      mk =
+        m:
+        pkgs.nixos {
+          imports = [ m ];
+          boot.isContainer = true;
+          system.stateVersion = stateVersion;
+        };
+      base = (mk { }).config;
+      sys = (mk nixos).config;
+      # Units by their full names ("x.service", "x.target"): a target and a
+      # service may share a name (postgresql.target, postgresql.service).
+      services = lib.mapAttrs' (n: v: lib.nameValuePair "${n}.service" v) (
+        lib.filterAttrs (n: _: !(base.systemd.services ? ${n})) sys.systemd.services
+      );
+      targets = lib.mapAttrs' (n: v: lib.nameValuePair "${n}.target" v) sys.systemd.targets;
+      timers = lib.filterAttrs (
+        n: t: !(base.systemd.timers ? ${n}) && t.enable or true
+      ) sys.systemd.timers;
+      sockets = lib.filterAttrs (n: _: !(base.systemd.sockets ? ${n})) sys.systemd.sockets;
+      full = u: if lib.hasInfix "." u then u else "${u}.service";
+      short = lib.removeSuffix ".service";
+      timerUnit = n: full (timers.${n}.timerConfig.Unit or "${n}.service");
+
+      # Which units the system starts: wanted by multi-user.target, directly
+      # or through targets and requirements (and the timers' units).
+      unit = u: services.${u} or targets.${u} or { };
+      deps = u: map full ((unit u).requires or [ ] ++ (unit u).wants or [ ]);
+      wantedBy = u: map full ((unit u).wantedBy or [ ] ++ (unit u).requiredBy or [ ]);
+      names = lib.attrNames services ++ lib.attrNames targets;
+      step =
+        set:
+        lib.unique (
+          set ++ lib.concatMap deps set ++ lib.filter (u: lib.any (w: lib.elem w set) (wantedBy u)) names
+        );
+      grow =
+        set:
+        let
+          next = step set;
+        in
+        if lib.length next == lib.length set then set else grow next;
+      started = grow [ "multi-user.target" ];
+      byTimer = lib.unique (map timerUnit (lib.attrNames timers));
+      long = lib.filter (u: services ? ${u} && !(lib.elem u byTimer)) started;
+
+      # Ordering: After= (and the other side's Before=), a target standing
+      # for the services it pulls in.
+      members =
+        t:
+        lib.filter (u: services ? ${u}) (
+          lib.unique (deps t ++ lib.filter (u: lib.elem t (wantedBy u)) names)
+        );
+      expand =
+        u:
+        if services ? ${u} then
+          [ u ]
+        else if targets ? ${u} then
+          members u
+        else
+          [ ];
+      after =
+        u:
+        lib.unique (
+          lib.concatMap (a: expand (full a)) (services.${u}.after or [ ])
+          ++ lib.filter (v: lib.any (b: lib.elem u (expand (full b))) (services.${v}.before or [ ])) (
+            lib.attrNames services
+          )
+        );
+      order =
+        done: todo:
+        if todo == [ ] then
+          done
+        else
+          let
+            ready = lib.filter (u: lib.all (a: lib.elem a done || !(lib.elem a todo)) (after u)) todo;
+          in
+          if ready == [ ] then
+            done ++ todo # a cycle: as systemd, start them anyway
+          else
+            order (done ++ ready) (lib.subtractLists ready todo);
+      sorted = order [ ] long;
+
+      unitOf = u: {
+        name = short u;
+        svc = services.${u};
+        after = map short (after u);
+        kind = if (services.${u}.serviceConfig.Type or "simple") == "oneshot" then "oneshot" else "service";
+      };
+      timerOf =
+        n:
+        let
+          tc = timers.${n}.timerConfig;
+          c = calendar (tc.OnCalendar or null);
+          every =
+            if tc ? OnUnitActiveSec then
+              seconds tc.OnUnitActiveSec
+            else if tc ? OnUnitInactiveSec then
+              seconds tc.OnUnitInactiveSec
+            else
+              c;
+        in
+        (unitOf (timerUnit n))
+        // {
+          kind = "timer";
+          timer = {
+            first =
+              let
+                f = tc.OnBootSec or tc.OnStartupSec or tc.OnActiveSec or null;
+              in
+              if f != null then seconds f else every;
+            inherit every;
+            spec = tc;
+          };
+        };
+      timerUnits = map timerOf (lib.filter (n: services ? ${timerUnit n}) (lib.attrNames timers));
+
+      units = map unitOf sorted ++ timerUnits;
+      problemsOf =
+        u:
+        let
+          sc = u.svc.serviceConfig;
+          type = sc.Type or "simple";
+        in
+        map (p: "${u.name}: ${p}") (
+          lib.optional (lib.elem type [ "dbus" ]) "it's a D-Bus service (Type=dbus)"
+          ++ lib.optional (type == "forking" && !(sc ? PIDFile)) "it forks without a PIDFile"
+          ++ lib.optional (
+            sc ? LoadCredentialEncrypted || sc ? SetCredentialEncrypted
+          ) "it reads encrypted credentials"
+          ++ lib.optional (
+            sc ? RootDirectory || sc ? RootImage
+          ) "it runs in its own root (RootDirectory/RootImage)"
+          ++ lib.optional (sc ? BindPaths || sc ? BindReadOnlyPaths) "it bind-mounts paths (BindPaths)"
+          ++ lib.optional (
+            u.kind == "timer" && (u.timer.every == null || u.timer.first == null)
+          ) "its timer's schedule isn't one a loop can follow (${builtins.toJSON u.timer.spec})"
+          ++
+            lib.concatMap
+              (
+                l:
+                lib.optional (
+                  builtins.match ".*%[^tSCLTVnNphu%].*" l != null
+                ) "its command uses a systemd specifier this translation doesn't know (${l})"
+              )
+              (
+                map toString (
+                  lib.toList (sc.ExecStart or [ ])
+                  ++ lib.toList (sc.ExecStartPre or [ ])
+                  ++ lib.toList (sc.ExecStartPost or [ ])
+                )
+              )
+          ++ lib.concatMap (
+            f:
+            lib.optional (
+              !(lib.hasPrefix "-" f) && !(lib.hasPrefix "/nix/store/" f)
+            ) "it reads an environment file outside the Nix store (${f})"
+          ) (map toString (lib.toList (sc.EnvironmentFile or [ ])))
+        );
+
+      # The module's users and groups (fixed IDs where it sets them, else
+      # from 999 down, by name, as NixOS allocates system IDs).
+      newUsers = lib.filterAttrs (n: _: !(base.users.users ? ${n})) sys.users.users;
+      dynUsers = lib.concatMap (
+        u:
+        let
+          sc = u.svc.serviceConfig;
+        in
+        lib.optional (
+          (sc.DynamicUser or false)
+          && !(newUsers ? ${sc.User or u.name})
+          && !(base.users.users ? ${sc.User or u.name})
+        ) (sc.User or u.name)
+      ) units;
+      userNames = lib.attrNames newUsers ++ lib.unique dynUsers;
+      newGroups = lib.filterAttrs (n: _: !(base.users.groups ? ${n})) sys.users.groups;
+      groupNames = lib.unique (lib.attrNames newGroups ++ map (u: newUsers.${u}.group or u) userNames);
+      allocate =
+        fixed: free:
+        let
+          taken = lib.filter (x: x != null) (lib.attrValues fixed);
+          pick =
+            acc: n:
+            let
+              next = lib.findFirst (i: !(lib.elem i (taken ++ lib.attrValues acc))) null (
+                lib.reverseList (lib.range 400 999)
+              );
+            in
+            acc // { ${n} = next; };
+        in
+        lib.filterAttrs (_: v: v != null) fixed
+        // lib.foldl' pick { } (lib.filter (n: fixed.${n} == null) free);
+      uids = allocate (lib.genAttrs userNames (n: newUsers.${n}.uid or null)) userNames;
+      gids =
+        (lib.mapAttrs (_: g: g.gid) (lib.filterAttrs (_: g: g.gid != null) base.users.groups))
+        // allocate (lib.genAttrs groupNames (n: newGroups.${n}.gid or null)) groupNames;
+      groupOf = u: newUsers.${u}.group or u;
+      groupMembers =
+        g:
+        lib.unique (
+          (newGroups.${g}.members or [ ])
+          ++ lib.filter (u: lib.elem g (newUsers.${u}.extraGroups or [ ])) userNames
+        );
+
+      # The module's tmpfiles rules (as systemd-tmpfiles lines).
+      settingsLines = lib.concatLists (
+        lib.mapAttrsToList (
+          _: paths:
+          lib.concatLists (
+            lib.mapAttrsToList (
+              path: types:
+              lib.mapAttrsToList (
+                type: r:
+                lib.concatStringsSep " " [
+                  type
+                  path
+                  (r.mode or "-")
+                  (r.user or "-")
+                  (r.group or "-")
+                  (r.age or "-")
+                  (r.argument or "")
+                ]
+              ) types
+            ) paths
+          )
+        ) (lib.filterAttrs (n: _: !(base.systemd.tmpfiles.settings ? ${n})) sys.systemd.tmpfiles.settings)
+      );
+      tmpfiles =
+        lib.subtractLists base.systemd.tmpfiles.rules sys.systemd.tmpfiles.rules ++ settingsLines;
+      etc = lib.filterAttrs (
+        n: e:
+        !(base.environment.etc ? ${n})
+        && e.enable
+        && !(lib.elem n [
+          "passwd"
+          "group"
+          "shadow"
+        ])
+      ) sys.environment.etc;
+    in
+    {
+      inherit
+        units
+        tmpfiles
+        etc
+        uids
+        gids
+        groupOf
+        ;
+      users = lib.genAttrs userNames (n: {
+        uid = uids.${n};
+        group = groupOf n;
+        home = newUsers.${n}.home or "/var/empty";
+        createHome = newUsers.${n}.createHome or false;
+      });
+      groups = lib.genAttrs groupNames (n: {
+        gid = gids.${n};
+        members = groupMembers n;
+      });
+      problems =
+        lib.concatMap problemsOf units
+        ++ lib.optional (
+          sockets != { }
+        ) "it's socket-activated (${lib.concatStringsSep ", " (lib.attrNames sockets)})"
+        ++ lib.optional (units == [ ]) "its module starts no service";
+    };
+
+  # The supervisor and its unit scripts, as { entrypoint, problems, units }.
   translate =
     {
       pkgs,
       name,
       nixos,
-      unit ? name,
       stateVersion,
+      ...
     }:
     let
-      sys = pkgs.nixos {
-        imports = [ nixos ];
-        boot.isContainer = true;
-        system.stateVersion = stateVersion;
-      };
-      svc = sys.config.systemd.services.${unit};
-      sc = svc.serviceConfig;
+      g = graph { inherit pkgs nixos stateVersion; };
       toList = x: if x == null then [ ] else lib.toList x;
-      # ExecStart without systemd's prefixes (@, -, :, +, !), with substring:
-      # it keeps the string's store paths as dependencies (builtins.match
-      # would drop them, leaving the program out of the image).
-      unprefix =
-        x:
-        if
-          x != ""
-          && lib.elem (builtins.substring 0 1 x) [
-            "-"
-            "@"
-            ":"
-            "+"
-            "!"
+      sh = lib.escapeShellArg;
+      R = "/run/nixlab";
+      bin = lib.makeBinPath (
+        with pkgs;
+        [
+          coreutils
+          gnugrep
+          gnused
+          util-linux
+          socat
+          findutils
+        ]
+      );
+
+      # systemctl for the units' scripts: what they ask of it, from the
+      # supervisor's markers (R/<unit>.active holds its main PID, or "done").
+      systemctl = pkgs.writeShellScriptBin "systemctl" ''
+        q=; while [ "''${1:-}" != "" ] && [ "''${1#-}" != "$1" ]; do case "$1" in -q|--quiet) q=1;; esac; shift; done
+        cmd=''${1:-}; shift || true
+        active() { local u=''${1%.service}; local f=${R}/$u.active; [ -e "$f" ] || return 1; local p; p=$(cat "$f"); [ "$p" = done ] || [ -d "/proc/$p" ]; }
+        case "$cmd" in
+          is-active) if active "$1"; then [ -n "$q" ] || echo active; exit 0; else [ -n "$q" ] || echo inactive; exit 3; fi ;;
+          is-failed) if [ -e "${R}/''${1%.service}.failed" ]; then [ -n "$q" ] || echo failed; exit 0; else [ -n "$q" ] || echo active; exit 1; fi ;;
+          show) while [ $# -gt 1 ]; do shift; done; [ -e "${R}/''${1%.service}.active" ] && cat "${R}/''${1%.service}.active" || echo 0 ;;
+          daemon-reload|reset-failed) exit 0 ;;
+          *) echo "systemctl $cmd: not available in nixlab's container (the supervisor runs the units)" >&2; exit 1 ;;
+        esac
+      '';
+      shims = lib.makeBinPath [ systemctl ];
+
+      spec =
+        u: s:
+        builtins.replaceStrings
+          [
+            "%t"
+            "%S"
+            "%C"
+            "%L"
+            "%T"
+            "%V"
+            "%n"
+            "%N"
+            "%p"
+            "%h"
+            "%u"
+            "%%"
           ]
-        then
-          unprefix (builtins.substring 1 (builtins.stringLength x - 1) x)
+          [
+            "/run"
+            "/var/lib"
+            "/var/cache"
+            "/var/log"
+            "/tmp"
+            "/var/tmp"
+            "${u.name}.service"
+            u.name
+            u.name
+            (homeOf u)
+            (userOf u)
+            "%"
+          ]
+          s;
+      userOf =
+        u:
+        let
+          sc = u.svc.serviceConfig;
+        in
+        if (sc.DynamicUser or false) then sc.User or u.name else sc.User or "root";
+      groupOf =
+        u:
+        let
+          sc = u.svc.serviceConfig;
+          user = userOf u;
+        in
+        sc.Group or (if user == "root" then "root" else g.groupOf user);
+      homeOf = u: (g.users.${userOf u} or { home = "/root"; }).home;
+      # ExecStart lines without systemd's prefixes (with substring: it keeps
+      # the store paths as dependencies; builtins.match would drop them).
+      parse =
+        line:
+        let
+          go =
+            p: x:
+            if
+              x != ""
+              && lib.elem (builtins.substring 0 1 x) [
+                "-"
+                "@"
+                ":"
+                "+"
+                "!"
+              ]
+            then
+              go (p ++ [ (builtins.substring 0 1 x) ]) (builtins.substring 1 (builtins.stringLength x - 1) x)
+            else
+              {
+                prefixes = p;
+                cmd = x;
+              };
+        in
+        go [ ] (toString line);
+      caps =
+        u: lib.concatMap (lib.splitString " ") (toList (u.svc.serviceConfig.AmbientCapabilities or null));
+
+      # One unit's script: `<script> start` runs ExecStartPre then execs
+      # ExecStart (each line, for oneshots); `<script> post`, ExecStartPost.
+      unitScript =
+        u:
+        let
+          sc = u.svc.serviceConfig;
+          user = userOf u;
+          group = groupOf u;
+          dirsOf =
+            key: root:
+            map
+              (d: {
+                path = "${root}/${d}";
+                mode = toString (sc."${key}Mode" or "0755");
+              })
+              (
+                lib.filter (d: d != "") (
+                  lib.concatMap (lib.splitString " ") (map toString (toList (sc.${key} or null)))
+                )
+              );
+          dirs =
+            dirsOf "StateDirectory" "/var/lib"
+            ++ dirsOf "CacheDirectory" "/var/cache"
+            ++ dirsOf "LogsDirectory" "/var/log"
+            ++ dirsOf "RuntimeDirectory" "/run"
+            ++ dirsOf "ConfigurationDirectory" "/etc";
+          envFiles = map toString (toList (sc.EnvironmentFile or null));
+          creds = map (
+            c:
+            let
+              p = lib.splitString ":" c;
+            in
+            {
+              n = lib.head p;
+              path = lib.concatStringsSep ":" (lib.tail p);
+            }
+          ) (lib.filter (c: c != "") (map toString (toList (sc.LoadCredential or null))));
+          setCreds = map (
+            c:
+            let
+              p = lib.splitString ":" c;
+            in
+            {
+              n = lib.head p;
+              value = lib.concatStringsSep ":" (lib.tail p);
+            }
+          ) (lib.filter (c: c != "") (map toString (toList (sc.SetCredential or null))));
+          workDir =
+            let
+              w = toString (sc.WorkingDirectory or "");
+            in
+            builtins.replaceStrings [ "~" ] [ (homeOf u) ] (lib.removePrefix "-" w);
+          # As the unit's user, with its ambient capabilities (those the
+          # container has), or as root for "+" and "!" lines.
+          asUser =
+            line:
+            let
+              p = parse (spec u line);
+              root =
+                lib.any (
+                  x:
+                  lib.elem x [
+                    "+"
+                    "!"
+                  ]
+                ) p.prefixes
+                || user == "root";
+            in
+            {
+              inherit (p) prefixes;
+              run =
+                if root then
+                  "${pkgs.bash}/bin/bash -c ${sh "exec ${p.cmd}"}"
+                else
+                  "setpriv --reuid=${sh user} --regid=${sh group} --init-groups $(caps) -- ${pkgs.bash}/bin/bash -c ${sh "exec ${p.cmd}"}";
+            };
+          lines = key: map asUser (map toString (toList (sc.${key} or null)));
+          rootPre =
+            key:
+            map (
+              l:
+              let
+                p = parse (spec u l);
+              in
+              {
+                inherit (p) prefixes;
+                run = "${pkgs.bash}/bin/bash -c ${sh "exec ${p.cmd}"}";
+              }
+            ) (map toString (toList (sc.${key} or null)));
+          pre = if sc.PermissionsStartOnly or false then rootPre "ExecStartPre" else lines "ExecStartPre";
+          step = l: if lib.elem "-" l.prefixes then "${l.run} || true" else "${l.run} || exit $?";
+          env = lib.filterAttrs (_: v: v != null) u.svc.environment;
+          envLines = lib.concatMap (e: lib.splitString " " (toString e)) (toList (sc.Environment or null));
+        in
+        pkgs.writeShellScript "${name}-${u.name}" ''
+          set -u
+          caps() { local c out=; for c in ${
+            lib.concatMapStringsSep " " (c: sh (lib.toLower (lib.removePrefix "CAP_" c))) (caps u)
+          }; do
+            setpriv --inh-caps "+$c" --ambient-caps "+$c" true 2>/dev/null && out="$out,+$c"; done
+            [ -n "$out" ] && echo "--inh-caps=''${out#,} --ambient-caps=''${out#,}"; }
+          # What systemd sets for a unit (with User=: its user's), then its own.
+          export USER=${sh user} LOGNAME=${sh user} HOME=${sh (homeOf u)} SHELL=${pkgs.bash}/bin/bash
+          ${lib.concatStrings (lib.mapAttrsToList (k: v: "export ${k}=${sh (toString v)}\n") env)}
+          ${lib.concatMapStrings (e: lib.optionalString (lib.hasInfix "=" e) "export ${sh e}\n") envLines}
+          ${lib.concatMapStrings (
+            f:
+            if lib.hasPrefix "-" f then
+              "[ -r ${sh (lib.removePrefix "-" f)} ] && { set -a; . ${sh (lib.removePrefix "-" f)}; set +a; }\n"
+            else
+              "set -a; . ${sh f}; set +a\n"
+          ) envFiles}
+          export PATH=${shims}:''${PATH:-${bin}}:${bin}
+          ${lib.optionalString (sc ? UMask) "umask ${toString sc.UMask}"}
+          case "''${1:-start}" in
+          start)
+            ${lib.concatMapStrings (
+              d:
+              "mkdir -p ${sh d.path}; chmod ${d.mode} ${sh d.path}; chown ${sh "${user}:${group}"} ${sh d.path}\n"
+            ) dirs}
+            ${lib.optionalString (creds != [ ] || setCreds != [ ]) ''
+              export CREDENTIALS_DIRECTORY=/run/credentials/${u.name}.service
+              mkdir -p "$CREDENTIALS_DIRECTORY"
+              ${lib.concatMapStrings (
+                c:
+                "cp -L ${sh c.path} \"$CREDENTIALS_DIRECTORY\"/${sh c.n} || { echo \"${u.name}: credential ${c.n}: ${c.path} is missing\"; exit 1; }\n"
+              ) creds}
+              ${lib.concatMapStrings (
+                c: "printf %s ${sh c.value} > \"$CREDENTIALS_DIRECTORY\"/${sh c.n}\n"
+              ) setCreds}
+              chown -R ${sh "${user}:${group}"} "$CREDENTIALS_DIRECTORY"; chmod -R go-rwx "$CREDENTIALS_DIRECTORY"
+            ''}
+            ${lib.optionalString (workDir != "") "mkdir -p ${sh workDir}; cd ${sh workDir}"}
+            ${lib.concatMapStrings (l: step l + "\n") pre}
+            ${
+              if u.kind == "oneshot" || u.kind == "timer" then
+                lib.concatMapStrings (l: step l + "\n") (lines "ExecStart")
+              else
+                "exec ${(lib.head (lines "ExecStart")).run}"
+            }
+            ;;
+          post)
+            ${lib.optionalString (workDir != "") "cd ${sh workDir}"}
+            ${lib.concatMapStrings (l: step l + "\n") (lines "ExecStartPost")}
+            ;;
+          esac
+        '';
+
+      # The supervisor (the container's entrypoint).
+      id = u: builtins.replaceStrings [ "-" "." "@" ] [ "_" "_" "_" ] u.name;
+      timeout =
+        u:
+        let
+          t = u.svc.serviceConfig.TimeoutStartSec or u.svc.serviceConfig.TimeoutSec or "90";
+        in
+        if toString t == "infinity" then 0 else (if seconds t == null then 90 else seconds t);
+      startUnit =
+        u:
+        let
+          sc = u.svc.serviceConfig;
+          type = sc.Type or "simple";
+          s = unitScript u;
+        in
+        if u.kind == "timer" then
+          ''
+            # ${u.name}: every ${toString u.timer.every}s (its timer)
+            ( sleep ${toString u.timer.first}; while true; do
+                log "${u.name}: running (timer)"; ${s} start > >(prefix ${sh u.name}) 2>&1 || log "${u.name}: failed ($?)"
+                sleep ${toString u.timer.every}; done ) &
+            jobs_+=($!); unit_of[$!]=${sh "${u.name} (timer)"}; policy_of[$!]=always
+          ''
+        else if u.kind == "oneshot" then
+          ''
+            log "${u.name}: running"
+            if ${s} start > >(prefix ${sh u.name}) 2>&1; then echo done > ${R}/${u.name}.active; ${s} post > >(prefix ${sh u.name}) 2>&1 || true
+            else rc=$?; touch ${R}/${u.name}.failed; log "${u.name}: failed ($rc)"; stop 1; fi
+          ''
         else
-          x;
-      exec = unprefix (lib.head (toList (sc.ExecStart or svc.script)));
-      envFiles = map (f: lib.removePrefix "-" f) (toList (sc.EnvironmentFile or null));
-      dirs =
-        map (d: "/var/lib/${d}") (lib.concatMap (lib.splitString " ") (toList (sc.StateDirectory or null)))
-        ++ map (d: "/var/cache/${d}") (
-          lib.concatMap (lib.splitString " ") (toList (sc.CacheDirectory or null))
-        )
-        ++ map (d: "/run/${d}") (
-          lib.concatMap (lib.splitString " ") (toList (sc.RuntimeDirectory or null))
-        );
-      problems =
-        lib.optional (lib.hasInfix "%" exec) "its command uses systemd specifiers (%...)"
-        ++ lib.optional (
-          (sc.LoadCredential or null) != null
-        ) "it reads systemd credentials (LoadCredential)"
-        ++ lib.optional (lib.any (
-          f: !(lib.hasPrefix "/nix/store/" f)
-        ) envFiles) "it reads an environment file outside the Nix store";
-      entrypoint = pkgs.writeShellScript "${name}-entrypoint" ''
-        set -e
+          ''
+            log "${u.name}: starting"
+            ${lib.optionalString (type == "notify" || type == "notify-reload") ''
+              rm -f ${R}/${u.name}.sock ${R}/${u.name}.notify; touch ${R}/${u.name}.notify
+              socat -u UNIX-RECV:${R}/${u.name}.sock STDOUT >> ${R}/${u.name}.notify 2>/dev/null & jobs_aux+=($!)
+              for _ in $(seq 50); do [ -S ${R}/${u.name}.sock ] && break; sleep 0.1; done; chmod 666 ${R}/${u.name}.sock
+            ''}
+            NOTIFY_SOCKET=${
+              lib.optionalString (type == "notify" || type == "notify-reload") "${R}/${u.name}.sock"
+            } ${s} start > >(prefix ${sh u.name}) 2>&1 &
+            pid_${id u}=$!; ${
+              if type == "forking" then
+                ""
+              else
+                "jobs_+=($!); unit_of[$!]=${sh u.name}; policy_of[$!]=${sh (toString (sc.Restart or "no"))}"
+            }
+            ${
+              if type == "notify" || type == "notify-reload" then
+                ''
+                  t=0; until grep -q READY=1 ${R}/${u.name}.notify; do
+                    [ -d /proc/$pid_${id u} ] || { log "${u.name}: stopped before it was ready"; stop 1; }
+                    ${lib.optionalString (timeout u > 0)
+                      "[ $t -lt ${toString (timeout u * 10)} ] || { log \"${u.name}: not ready after ${toString (timeout u)}s\"; stop 1; }"
+                    }
+                    sleep 0.1; t=$((t + 1)); done
+                  mp=$(grep -o 'MAINPID=[0-9]*' ${R}/${u.name}.notify | tail -1 | cut -d= -f2); echo "''${mp:-$pid_${id u}}" > ${R}/${u.name}.active
+                ''
+              else if type == "forking" then
+                ''
+                  wait $pid_${id u} || { log "${u.name}: failed to start"; stop 1; }
+                  for _ in $(seq 100); do [ -s ${sh (toString sc.PIDFile)} ] && break; sleep 0.1; done
+                  mp=$(cat ${sh (toString sc.PIDFile)}); echo "$mp" > ${R}/${u.name}.active
+                  ( while [ -d /proc/$mp ]; do sleep 2; done; exit 1 ) & jobs_+=($!); unit_of[$!]=${sh u.name}; policy_of[$!]=${
+                    sh (toString (sc.Restart or "no"))
+                  }
+                ''
+              else
+                ''
+                  echo $pid_${id u} > ${R}/${u.name}.active
+                ''
+            }
+            ${s} post > >(prefix ${sh u.name}) 2>&1 || { log "${u.name}: ExecStartPost failed"; stop 1; }
+          '';
+
+      tmpfilesConf = pkgs.writeText "${name}-tmpfiles.conf" (lib.concatStringsSep "\n" g.tmpfiles + "\n");
+      entrypoint = pkgs.writeShellScript "${name}-supervisor" ''
+        set -u
+        export PATH=${bin}
+        log() { echo "nixlab: $*"; }
+        prefix() { while IFS= read -r l; do printf '[%s] %s\n' "$1" "$l"; done; }
+        jobs_=(); jobs_aux=(); declare -A unit_of policy_of
+        stop() { trap - TERM INT; kill -TERM "''${jobs_[@]}" 2>/dev/null; wait "''${jobs_[@]}" 2>/dev/null; kill "''${jobs_aux[@]}" 2>/dev/null; exit "''${1:-0}"; }
+        trap 'log stopping; stop 0' TERM INT
+        mkdir -p ${R} /tmp /var/tmp /var/lib /var/cache /var/log; chmod 1777 /tmp /var/tmp; rm -f ${R}/*
         ${lib.concatStrings (
-          lib.mapAttrsToList (k: v: "export ${k}=${lib.escapeShellArg (toString v)}\n") svc.environment
+          lib.mapAttrsToList (
+            n: us:
+            lib.optionalString (
+              us.createHome || us.home != "/var/empty"
+            ) "mkdir -p ${sh us.home}; chown ${sh "${n}:${us.group}"} ${sh us.home}\n"
+          ) g.users
         )}
-        ${lib.concatMapStrings (f: "set -a; . ${f}; set +a\n") envFiles}
-        mkdir -p /tmp ${lib.escapeShellArgs dirs}
-        ${lib.optionalString ((sc.WorkingDirectory or null) != null)
-          "mkdir -p ${lib.escapeShellArg (lib.removePrefix "-" sc.WorkingDirectory)}; cd ${lib.escapeShellArg (lib.removePrefix "-" sc.WorkingDirectory)}"
+        ${lib.optionalString (g.tmpfiles != [ ])
+          "${pkgs.systemdMinimal}/bin/systemd-tmpfiles --create --remove --boot ${tmpfilesConf} || log \"tmpfiles: some rules failed ($?)\""
         }
-        ${svc.preStart}
-        exec ${exec}
+        ${lib.concatMapStrings startUnit g.units}
+        log "all units started"
+        # A unit that ends: done if it succeeded (and isn't Restart=always),
+        # as with systemd; else the app stops, and Kubernetes restarts it.
+        while [ ''${#jobs_[@]} -gt 0 ]; do
+          wait -n -p ended "''${jobs_[@]}"; rc=$?
+          u=''${unit_of[$ended]:-?}; p=''${policy_of[$ended]:-no}
+          jobs_=($(for j in "''${jobs_[@]}"; do [ "$j" = "$ended" ] || echo "$j"; done))
+          rm -f "${R}/$u.active"
+          if [ $rc -eq 0 ] && [ "$p" != always ]; then log "$u: finished"; continue; fi
+          touch "${R}/$u.failed"; log "$u: stopped ($rc): stopping the app"; stop 1
+        done
+        log "every unit finished"; sleep infinity & wait
       '';
     in
     {
-      inherit entrypoint problems;
+      inherit entrypoint;
+      graph = g;
+      inherit (g) problems units;
     };
 
   image =
@@ -89,9 +728,9 @@ rec {
       pkgs,
       name,
       nixos,
-      unit ? name,
       stateVersion,
       tag,
+      ...
     }:
     let
       t = translate {
@@ -99,10 +738,39 @@ rec {
           pkgs
           name
           nixos
-          unit
           stateVersion
           ;
       };
+      g = t.graph;
+      etc = pkgs.runCommand "${name}-etc" { } ''
+        mkdir -p $out/etc
+        cat > $out/etc/passwd <<'EOF'
+        root:x:0:0:root:/root:${pkgs.bashInteractive}/bin/bash
+        ${
+          lib.concatStrings (
+            lib.mapAttrsToList (
+              n: u:
+              "${n}:x:${toString u.uid}:${toString g.gids.${u.group}}::${u.home}:/run/current-system/sw/bin/nologin\n"
+            ) g.users
+          )
+        }nobody:x:65534:65534:nobody:/var/empty:/run/current-system/sw/bin/nologin
+        EOF
+        cat > $out/etc/group <<'EOF'
+        root:x:0:
+        ${
+          lib.concatStrings (
+            lib.mapAttrsToList (
+              n: gr: "${n}:x:${toString gr.gid}:${lib.concatStringsSep "," gr.members}\n"
+            ) g.groups
+          )
+        }nogroup:x:65534:
+        EOF
+        sed -i 's/^ *//' $out/etc/passwd $out/etc/group
+        printf 'passwd: files\ngroup: files\nshadow: files\nhosts: files dns\n' > $out/etc/nsswitch.conf
+        ${lib.concatStrings (
+          lib.mapAttrsToList (n: e: "mkdir -p $out/etc/${dirOf n}; ln -s ${e.source} $out/etc/${n}\n") g.etc
+        )}
+      '';
     in
     assert lib.assertMsg (
       t.problems == [ ]
@@ -111,13 +779,13 @@ rec {
       name = repository name;
       inherit tag;
       contents = with pkgs; [
-        dockerTools.fakeNss
+        etc
         dockerTools.caCertificates
         bashInteractive
         coreutils
         tzdata
       ];
-      extraCommands = "mkdir -p -m 1777 tmp";
+      extraCommands = "mkdir -p -m 1777 tmp var/tmp; mkdir -p run var/lib var/cache var/log var/empty root; ln -s ../run var/run";
       config = {
         Entrypoint = [ t.entrypoint ];
         Env = [

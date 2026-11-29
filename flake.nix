@@ -1,5 +1,5 @@
 {
-  description = "nixlab: a NixOS + k3s homelab platform. Start a homelab with: nix flake init -t github:thatbagu/nixlab/v0.31.1";
+  description = "nixlab: a NixOS + k3s homelab platform. Start a homelab with: nix flake init -t github:thatbagu/nixlab/v0.32.0";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
@@ -57,7 +57,7 @@
             secretsData
             appsData
             ;
-          vars = (import ./modules/vars { inherit (pkgs) lib; } { inherit vars; }).vars;
+          inherit ((import ./modules/vars { inherit (pkgs) lib; } { inherit vars; })) vars;
         };
       # The whole flake of a homelab repo (template/flake.nix uses it).
       mkFlake = import ./lib/mk-flake.nix { inherit inputs mkNixlab mkTools; };
@@ -68,7 +68,7 @@
       # For machines outside the lab: the VPS end of the tunnel (vars.nix tunnel).
       nixosModules.tunnel-server = ./modules/nixos/tunnel/server.nix;
 
-      # nix flake init -t github:thatbagu/nixlab/v0.31.1
+      # nix flake init -t github:thatbagu/nixlab/v0.32.0
       templates.default = {
         path = ./template;
         description = "A homelab built with nixlab";

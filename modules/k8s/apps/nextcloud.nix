@@ -6,7 +6,7 @@
 }:
 
 let
-  sso = vars.features.sso;
+  inherit (vars.features) sso;
   # Without Cloudflare the certificates come from the internal CA, which
   # Nextcloud must trust to talk to Dex over HTTPS.
   internalCa = sso && !vars.cloudflare;
@@ -475,7 +475,7 @@ let
 
     persistence = {
       enabled = true;
-      storageClass = vars.storageClass;
+      inherit (vars) storageClass;
       size = "100Gi";
     };
 

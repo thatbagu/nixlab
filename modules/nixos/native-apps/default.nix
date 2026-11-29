@@ -158,7 +158,7 @@ in
               a:
               lib.nameValuePair a.name (
                 {
-                  image = a.image;
+                  inherit (a) image;
                   ports = [
                     "${toString a.port}:${toString (if a.containerPort != null then a.containerPort else a.port)}"
                   ];

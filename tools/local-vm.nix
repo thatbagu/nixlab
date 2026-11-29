@@ -19,8 +19,8 @@
 let
   master = lib.findFirst (n: n.master or false) null (lib.attrValues vars.nodes);
   node = lab.nixosConfigurations.${master.hostname};
-  vm =
-    (node.extendModules {
+  inherit
+    ((node.extendModules {
       modules = [
         (
           { modulesPath, ... }:
@@ -69,13 +69,16 @@ let
               setupSecretsForUsers.deps = [ "nixlabVmAgeKey" ];
             };
             networking.interfaces.eth0.ipv4.addresses = lib.optional (master ? address) {
-              address = master.address;
+              inherit (master) address;
               prefixLength = 24;
             };
           }
         )
       ];
-    }).config.system.build.vm;
+    }).config.system.build
+    )
+    vm
+    ;
 in
 assert lib.assertMsg (master != null) "nix run .#vm: no master in vars.nix nodes";
 pkgs.writeShellApplication {

@@ -79,7 +79,7 @@ in
     randomizedDelaySec = "0";
     persistent = true; # a node that was off at its time catches up at boot
     inherit (cfg) allowReboot;
-    rebootWindow = cfg.rebootWindow;
+    inherit (cfg) rebootWindow;
   };
 
   services.comin = lib.mkIf continuous {

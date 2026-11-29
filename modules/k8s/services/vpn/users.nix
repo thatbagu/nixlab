@@ -6,7 +6,7 @@
 }:
 {
   # User list comes from vars.nix — add/remove users there.
-  wireguardUsers = vars.wireguardUsers;
+  inherit (vars) wireguardUsers;
 
   # Access-level groups. For every non-admin group the WireGuard server enforces
   # allowedNetworks (plus Pi-hole DNS and the VPN proxy); everything else a peer
