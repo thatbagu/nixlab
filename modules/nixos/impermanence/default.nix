@@ -1,4 +1,11 @@
-{ lib, config, username, inputs, ... }: {
+{
+  lib,
+  config,
+  username,
+  inputs,
+  ...
+}:
+{
   fileSystems."/persist".neededForBoot = true;
   environment.persistence."/persist" = {
     hideMounts = true;
@@ -40,9 +47,18 @@
       directories = [
         "Code"
         "Documents"
-        { directory = ".gnupg";  mode = "0700"; }
-        { directory = ".ssh";    mode = "0700"; }
-        { directory = ".config/sops"; mode = "0700"; }
+        {
+          directory = ".gnupg";
+          mode = "0700";
+        }
+        {
+          directory = ".ssh";
+          mode = "0700";
+        }
+        {
+          directory = ".config/sops";
+          mode = "0700";
+        }
         ".local/share/direnv"
         ".config"
         ".local"

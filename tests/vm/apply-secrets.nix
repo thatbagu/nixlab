@@ -7,7 +7,12 @@
 
 pkgs.writeShellApplication {
   name = "apply-secrets";
-  runtimeInputs = with pkgs; [ kubectl kustomize kustomize-sops coreutils ];
+  runtimeInputs = with pkgs; [
+    kubectl
+    kustomize
+    kustomize-sops
+    coreutils
+  ];
   text = ''
     export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
     key=$(mktemp)

@@ -10,12 +10,22 @@
 #
 # Traefik keeps serving plain Ingress objects too (ingress class "traefik"),
 # for apps not moved to routes yet.
-{ lib, pkgs, config, charts, vars, ... }:
+{
+  lib,
+  pkgs,
+  config,
+  charts,
+  vars,
+  ...
+}:
 
 let
   # The network stack (fixed LB address) and what serves the Gateway API
   # (k8s/network/, k8s/ingress/).
-  lb = ((import ../../network { inherit lib; }).selected vars).lbService { ip = vars.ipPools.nginxExternal; sharingKey = "gateway-svc"; };
+  lb = ((import ../../network { inherit lib; }).selected vars).lbService {
+    ip = vars.ipPools.nginxExternal;
+    sharingKey = "gateway-svc";
+  };
   ingress = (import ../../ingress { inherit lib; }).selected vars;
   gw = vars.gateway;
   namespace = gw.namespace;
@@ -38,38 +48,69 @@ let
       annotations = {
         # The Gateway API CRDs come with Traefik's chart, in this same app.
         "argocd.argoproj.io/sync-options" = "SkipDryRunOnMissingResource=true";
-      } // lib.optionalAttrs tls {
+      }
+      // lib.optionalAttrs tls {
         # cert-manager issues each HTTPS listener's certificate.
         "cert-manager.io/cluster-issuer" = vars.tls.defaultIssuer;
       };
     };
-    spec = lib.optionalAttrs (ingress.app != "traefik") {
-      # Cilium makes the Gateway's LoadBalancer Service itself: its LAN
-      # address, the network stack's way.
-      addresses = [{ type = "IPAddress"; value = vars.ipPools.nginxExternal; }];
-      infrastructure.annotations = lb.annotations;
-    } // {
-      gatewayClassName = ingress.gatewayClassName;
-      listeners = [
-        { name = "http"; port = ports.web; protocol = "HTTP"; allowedRoutes = allRoutes; }
-      ]
-      ++ lib.optionals tls (map (host: {
-        name = gw.listener host;
-        hostname = host;
-        port = ports.websecure;
-        protocol = "HTTPS";
-        tls = { mode = "Terminate"; certificateRefs = [{ group = ""; kind = "Secret"; name = gw.listener host; }]; };
-        allowedRoutes = allRoutes;
-      }) hosts)
-      ++ map (host: {
-        name = gw.passthroughListener host;
-        hostname = host;
-        port = ports.websecure;
-        protocol = "TLS";
-        tls.mode = "Passthrough";
-        allowedRoutes = allRoutes // { kinds = [{ group = "gateway.networking.k8s.io"; kind = "TLSRoute"; }]; };
-      }) passthroughHosts;
-    };
+    spec =
+      lib.optionalAttrs (ingress.app != "traefik") {
+        # Cilium makes the Gateway's LoadBalancer Service itself: its LAN
+        # address, the network stack's way.
+        addresses = [
+          {
+            type = "IPAddress";
+            value = vars.ipPools.nginxExternal;
+          }
+        ];
+        infrastructure.annotations = lb.annotations;
+      }
+      // {
+        gatewayClassName = ingress.gatewayClassName;
+        listeners = [
+          {
+            name = "http";
+            port = ports.web;
+            protocol = "HTTP";
+            allowedRoutes = allRoutes;
+          }
+        ]
+        ++ lib.optionals tls (
+          map (host: {
+            name = gw.listener host;
+            hostname = host;
+            port = ports.websecure;
+            protocol = "HTTPS";
+            tls = {
+              mode = "Terminate";
+              certificateRefs = [
+                {
+                  group = "";
+                  kind = "Secret";
+                  name = gw.listener host;
+                }
+              ];
+            };
+            allowedRoutes = allRoutes;
+          }) hosts
+        )
+        ++ map (host: {
+          name = gw.passthroughListener host;
+          hostname = host;
+          port = ports.websecure;
+          protocol = "TLS";
+          tls.mode = "Passthrough";
+          allowedRoutes = allRoutes // {
+            kinds = [
+              {
+                group = "gateway.networking.k8s.io";
+                kind = "TLSRoute";
+              }
+            ];
+          };
+        }) passthroughHosts;
+      };
   };
 
   # Plain HTTP: redirect to HTTPS (routes for http-only hostnames, e.g.
@@ -83,12 +124,38 @@ let
       annotations."argocd.argoproj.io/sync-options" = "SkipDryRunOnMissingResource=true";
     };
     spec = {
-      parentRefs = [{ group = "gateway.networking.k8s.io"; kind = "Gateway"; inherit (gw) name; inherit namespace; sectionName = "http"; }];
-      rules = [{
-        matches = [{ path = { type = "PathPrefix"; value = "/"; }; }];
-        # The port explicitly: the listener's is Traefik's internal 8000.
-        filters = [{ type = "RequestRedirect"; requestRedirect = { scheme = "https"; port = 443; statusCode = 301; }; }];
-      }];
+      parentRefs = [
+        {
+          group = "gateway.networking.k8s.io";
+          kind = "Gateway";
+          inherit (gw) name;
+          inherit namespace;
+          sectionName = "http";
+        }
+      ];
+      rules = [
+        {
+          matches = [
+            {
+              path = {
+                type = "PathPrefix";
+                value = "/";
+              };
+            }
+          ];
+          # The port explicitly: the listener's is Traefik's internal 8000.
+          filters = [
+            {
+              type = "RequestRedirect";
+              requestRedirect = {
+                scheme = "https";
+                port = 443;
+                statusCode = 301;
+              };
+            }
+          ];
+        }
+      ];
     };
   };
 
@@ -100,16 +167,33 @@ let
   edgeOnly = {
     apiVersion = "networking.k8s.io/v1";
     kind = "NetworkPolicy";
-    metadata = { name = "traefik-from-edge-only"; inherit namespace; };
+    metadata = {
+      name = "traefik-from-edge-only";
+      inherit namespace;
+    };
     spec = {
       podSelector.matchLabels."app.kubernetes.io/name" = "traefik";
       policyTypes = [ "Ingress" ];
       ingress = [
         {
-          from = [{ podSelector.matchLabels.app = "haproxy"; }];
-          ports = map (port: { protocol = "TCP"; inherit port; }) (lib.attrValues ports);
+          from = [ { podSelector.matchLabels.app = "haproxy"; } ];
+          ports = map (port: {
+            protocol = "TCP";
+            inherit port;
+          }) (lib.attrValues ports);
         }
-        { ports = map (port: { protocol = "TCP"; inherit port; }) [ 8080 9100 ]; }
+        {
+          ports =
+            map
+              (port: {
+                protocol = "TCP";
+                inherit port;
+              })
+              [
+                8080
+                9100
+              ];
+        }
       ];
     };
   };
@@ -119,12 +203,16 @@ let
   # chart had them (not the release's admission policy). Traefik 3.8
   # (chart 43) needs 1.7.
   gatewayApiVersion = "1.7.0";
-  gatewayApiCrds = builtins.readFile (pkgs.runCommand "gateway-api-${gatewayApiVersion}-crds" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
-    yq 'select(.kind == "CustomResourceDefinition")' ${pkgs.fetchurl {
-      url = "https://github.com/kubernetes-sigs/gateway-api/releases/download/v${gatewayApiVersion}/standard-install.yaml";
-      hash = "sha256-TiYCxMvhr7w5TYb0rGUi4aUmOwETO7oeQKbRpUnnU6E=";
-    }} > $out
-  '');
+  gatewayApiCrds = builtins.readFile (
+    pkgs.runCommand "gateway-api-${gatewayApiVersion}-crds" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
+      yq 'select(.kind == "CustomResourceDefinition")' ${
+        pkgs.fetchurl {
+          url = "https://github.com/kubernetes-sigs/gateway-api/releases/download/v${gatewayApiVersion}/standard-install.yaml";
+          hash = "sha256-TiYCxMvhr7w5TYb0rGUi4aUmOwETO7oeQKbRpUnnU6E=";
+        }
+      } > $out
+    ''
+  );
 
   # Cilium's GatewayClass: its chart creates one only when it sees the
   # Gateway API's CRDs at install ("auto"), which a render can't, so without
@@ -138,55 +226,88 @@ let
 
   traefikValues = {
     # Pinned to a digest so the image can't change without a commit.
-    image = { registry = "docker.io"; repository = "library/traefik"; tag = "v3.7.0@sha256:eb328e2c806c53aafbbace6c451fa54d268961261a85452fcf0fb752a30c17be"; };
+    image = {
+      registry = "docker.io";
+      repository = "library/traefik";
+      tag = "v3.7.0@sha256:eb328e2c806c53aafbbace6c451fa54d268961261a85452fcf0fb752a30c17be";
+    };
     deployment.replicas = 1;
     # No version checks or usage reports.
-    global = { checkNewVersion = false; sendAnonymousUsage = false; };
+    global = {
+      checkNewVersion = false;
+      sendAnonymousUsage = false;
+    };
     # Gateway API is the way in; nixlab defines the Gateway itself.
     providers.kubernetesGateway = {
       enabled = true;
       # Report nginxIp in the Gateway's status, so external-dns publishes an
       # address LAN clients reach (also behind the edge proxy).
-      statusAddress = { ip = vars.ipPools.nginxExternal; service.enabled = false; };
+      statusAddress = {
+        ip = vars.ipPools.nginxExternal;
+        service.enabled = false;
+      };
     };
     gateway.enabled = false;
-    gatewayClass = { enabled = true; name = "traefik"; };
+    gatewayClass = {
+      enabled = true;
+      name = "traefik";
+    };
     # Plain Ingress objects keep working (class "traefik", the default).
     providers.kubernetesIngress = {
       enabled = true;
       ingressEndpoint.ip = vars.ipPools.nginxExternal;
       publishedService.enabled = false;
     };
-    ingressClass = { enabled = true; isDefaultClass = true; name = "traefik"; };
+    ingressClass = {
+      enabled = true;
+      isDefaultClass = true;
+      name = "traefik";
+    };
     # Only for the login's middlewares (apps with auth = true).
-    providers.kubernetesCRD = { enabled = config.nixlab.auth.apps != { }; allowCrossNamespace = false; };
-
-    ports = lib.mapAttrs (name: port: {
-      inherit port;
-      exposedPort = if name == "web" then 80 else 443;
-    } // lib.optionalAttrs vars.edge.enable {
-      # The edge proxy passes each client's real address; only it may.
-      proxyProtocol.trustedIPs = [ gw.podCidr ];
-    }) ports // {
-      # Not exposed: the dashboard/metrics entry point.
-      traefik.expose.default = false;
+    providers.kubernetesCRD = {
+      enabled = config.nixlab.auth.apps != { };
+      allowCrossNamespace = false;
     };
 
-    service = if vars.edge.enable then {
-      # Behind the edge proxy (edge.nix), which owns nginxIp.
-      spec.type = "ClusterIP";
-    } else {
-      spec = {
-        type = "LoadBalancer";
-        inherit (lb) loadBalancerIP;
-        # Local keeps the client's source IP (no SNAT to a node IP).
-        externalTrafficPolicy = "Local";
+    ports =
+      lib.mapAttrs (
+        name: port:
+        {
+          inherit port;
+          exposedPort = if name == "web" then 80 else 443;
+        }
+        // lib.optionalAttrs vars.edge.enable {
+          # The edge proxy passes each client's real address; only it may.
+          proxyProtocol.trustedIPs = [ gw.podCidr ];
+        }
+      ) ports
+      // {
+        # Not exposed: the dashboard/metrics entry point.
+        traefik.expose.default = false;
       };
-      inherit (lb) annotations;
-    };
+
+    service =
+      if vars.edge.enable then
+        {
+          # Behind the edge proxy (edge.nix), which owns nginxIp.
+          spec.type = "ClusterIP";
+        }
+      else
+        {
+          spec = {
+            type = "LoadBalancer";
+            inherit (lb) loadBalancerIP;
+            # Local keeps the client's source IP (no SNAT to a node IP).
+            externalTrafficPolicy = "Local";
+          };
+          inherit (lb) annotations;
+        };
 
     resources = {
-      requests = { cpu = "100m"; memory = "128Mi"; };
+      requests = {
+        cpu = "100m";
+        memory = "128Mi";
+      };
       limits.memory = "512Mi";
     };
   };
@@ -207,12 +328,23 @@ in
 
   # Cilium's gateway (ingress.implementation = "cilium", k8s/ingress/): the
   # Gateway and its routes, plus the Gateway API CRDs.
-  config.applications.cilium-gateway = lib.mkIf (vars.layers.ingress && ingress.app == "cilium-gateway") {
-    inherit namespace;
-    syncWave = 1;
-    syncPolicy.syncOptions.serverSideApply = true;
-    yamls = [ gatewayApiCrds ] ++ map builtins.toJSON ([ ciliumGatewayClass gateway ] ++ lib.optional tls httpsRedirect);
-  };
+  config.applications.cilium-gateway =
+    lib.mkIf (vars.layers.ingress && ingress.app == "cilium-gateway")
+      {
+        inherit namespace;
+        syncWave = 1;
+        syncPolicy.syncOptions.serverSideApply = true;
+        yamls = [
+          gatewayApiCrds
+        ]
+        ++ map builtins.toJSON (
+          [
+            ciliumGatewayClass
+            gateway
+          ]
+          ++ lib.optional tls httpsRedirect
+        );
+      };
 
   config.applications.traefik = lib.mkIf (vars.layers.ingress && ingress.app == "traefik") {
     inherit namespace;
@@ -223,6 +355,11 @@ in
       chart = charts.traefik.traefik;
       values = traefikValues;
     };
-    yamls = [ gatewayApiCrds ] ++ map builtins.toJSON ([ gateway ] ++ lib.optional tls httpsRedirect ++ lib.optional vars.edge.enable edgeOnly);
+    yamls = [
+      gatewayApiCrds
+    ]
+    ++ map builtins.toJSON (
+      [ gateway ] ++ lib.optional tls httpsRedirect ++ lib.optional vars.edge.enable edgeOnly
+    );
   };
 }

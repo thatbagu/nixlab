@@ -2,12 +2,24 @@
 
 let
   # Its fixed LAN address, the network stack's way (k8s/network/).
-  lb = ((import ../../network { inherit lib; }).selected vars).lbService { ip = vars.ipPools.wireguard; sharingKey = "wireguard-svc"; };
+  lb = ((import ../../network { inherit lib; }).selected vars).lbService {
+    ip = vars.ipPools.wireguard;
+    sharingKey = "wireguard-svc";
+  };
   inherit (lib)
-    filterAttrs mapAttrs mapAttrsToList concatStringsSep listToAttrs toUpper;
+    filterAttrs
+    mapAttrs
+    mapAttrsToList
+    concatStringsSep
+    listToAttrs
+    toUpper
+    ;
 
   # Import users configuration
-  usersConfig = import ./users.nix { inherit lib vars; config = null; };
+  usersConfig = import ./users.nix {
+    inherit lib vars;
+    config = null;
+  };
 
   # Filter enabled users only
   enabledUsers = filterAttrs (_: user: user.enabled) usersConfig.wireguardUsers;
@@ -26,17 +38,19 @@ let
       tls /certs/tls.crt /certs/tls.key
       header Strict-Transport-Security "max-age=15552000"
 
-    ${concatStringsSep "\n\n" (mapAttrsToList (name: user: ''
-      @${builtins.replaceStrings ["-"] ["_"] name} remote_ip ${user.ip}
-      handle @${builtins.replaceStrings ["-"] ["_"] name} {
-        reverse_proxy http://nextcloud.nextcloud.svc.cluster.local:8080 {
-          header_up Host nextcloud.${vars.domain}
-          header_up X-Remote-User "${user.nextcloudUser}"
-          header_up X-Remote-Auth "{$NEXTCLOUD_SSO_SECRET}"
-          header_up X-Real-IP {remote_host}
+    ${concatStringsSep "\n\n" (
+      mapAttrsToList (name: user: ''
+        @${builtins.replaceStrings [ "-" ] [ "_" ] name} remote_ip ${user.ip}
+        handle @${builtins.replaceStrings [ "-" ] [ "_" ] name} {
+          reverse_proxy http://nextcloud.nextcloud.svc.cluster.local:8080 {
+            header_up Host nextcloud.${vars.domain}
+            header_up X-Remote-User "${user.nextcloudUser}"
+            header_up X-Remote-Auth "{$NEXTCLOUD_SSO_SECRET}"
+            header_up X-Real-IP {remote_host}
+          }
         }
-      }
-    '') ncUsers)}
+      '') ncUsers
+    )}
 
       handle {
         respond "VPN user not recognized" 403
@@ -60,21 +74,34 @@ let
     storage.type = "memory"; # sessions are cheap to redo: login is automatic on the VPN
     web.http = "127.0.0.1:5556";
     enablePasswordDB = false;
-    oauth2 = { skipApprovalScreen = true; responseTypes = [ "code" ]; };
-    connectors = [{
-      type = "authproxy";
-      id = "vpn";
-      name = "VPN";
-      config.userHeader = "X-Remote-User";
-    }];
-    staticClients = lib.optional vars.features.nextcloud {
-      id = "nextcloud";
-      name = "Nextcloud";
-      secretEnv = "NEXTCLOUD_OIDC_SECRET";
-      redirectURIs = [ "https://nextcloud.${vars.domain}/apps/user_oidc/code" ];
-    } ++ map (c: { inherit (c) id redirectURIs; name = c.name or c.id; }
-      // lib.optionalAttrs (c.public or false) { public = true; }
-      // lib.optionalAttrs (c ? secretEnv) { inherit (c) secretEnv; }) vars.sso.clients;
+    oauth2 = {
+      skipApprovalScreen = true;
+      responseTypes = [ "code" ];
+    };
+    connectors = [
+      {
+        type = "authproxy";
+        id = "vpn";
+        name = "VPN";
+        config.userHeader = "X-Remote-User";
+      }
+    ];
+    staticClients =
+      lib.optional vars.features.nextcloud {
+        id = "nextcloud";
+        name = "Nextcloud";
+        secretEnv = "NEXTCLOUD_OIDC_SECRET";
+        redirectURIs = [ "https://nextcloud.${vars.domain}/apps/user_oidc/code" ];
+      }
+      ++ map (
+        c:
+        {
+          inherit (c) id redirectURIs;
+          name = c.name or c.id;
+        }
+        // lib.optionalAttrs (c.public or false) { public = true; }
+        // lib.optionalAttrs (c ? secretEnv) { inherit (c) secretEnv; }
+      ) vars.sso.clients;
   };
 
   generateCaddyfileSso = ''
@@ -96,17 +123,19 @@ let
       request_header -X-Remote-Group
       request_header -X-Remote-Groups
 
-    ${concatStringsSep "\n" (mapAttrsToList (name: user: ''
-      @auth_${matcherName name} {
-        host ${vars.sso.host}
-        remote_ip ${user.ip}
-      }
-      handle @auth_${matcherName name} {
-        reverse_proxy 127.0.0.1:5556 {
-          header_up X-Remote-User "${ssoIdentity name user}"
+    ${concatStringsSep "\n" (
+      mapAttrsToList (name: user: ''
+        @auth_${matcherName name} {
+          host ${vars.sso.host}
+          remote_ip ${user.ip}
         }
-      }
-    '') ssoUsers)}
+        handle @auth_${matcherName name} {
+          reverse_proxy 127.0.0.1:5556 {
+            header_up X-Remote-User "${ssoIdentity name user}"
+          }
+        }
+      '') ssoUsers
+    )}
       # Anyone else (apps exchanging codes, unknown peers): no identity.
       @auth host ${vars.sso.host}
       handle @auth {
@@ -132,14 +161,21 @@ let
   # it is INPUT, not FORWARD, and stays allowed. Everything else they send is
   # dropped, including traffic to other peers, the LAN and cluster services.
   restrictedUsers = filterAttrs (_: user: user.group != "admin") enabledUsers;
-  peerFirewall = concatStringsSep "\n" (mapAttrsToList (name: user:
-    concatStringsSep "\n" ([
-      "PostUp = iptables -A WG-PEERS -s ${user.ip} -d ${vars.vpn.dns} -p udp --dport 53 -j RETURN"
-      "PostUp = iptables -A WG-PEERS -s ${user.ip} -d ${vars.vpn.dns} -p tcp --dport 53 -j RETURN"
-    ] ++ map (net: "PostUp = iptables -A WG-PEERS -s ${user.ip} -d ${net} -j RETURN")
-      usersConfig.wireguardGroups.${user.group}.allowedNetworks
-      ++ [ "PostUp = iptables -A WG-PEERS -s ${user.ip} -j DROP" ])
-  ) restrictedUsers);
+  peerFirewall = concatStringsSep "\n" (
+    mapAttrsToList (
+      name: user:
+      concatStringsSep "\n" (
+        [
+          "PostUp = iptables -A WG-PEERS -s ${user.ip} -d ${vars.vpn.dns} -p udp --dport 53 -j RETURN"
+          "PostUp = iptables -A WG-PEERS -s ${user.ip} -d ${vars.vpn.dns} -p tcp --dport 53 -j RETURN"
+        ]
+        ++ map (
+          net: "PostUp = iptables -A WG-PEERS -s ${user.ip} -d ${net} -j RETURN"
+        ) usersConfig.wireguardGroups.${user.group}.allowedNetworks
+        ++ [ "PostUp = iptables -A WG-PEERS -s ${user.ip} -j DROP" ]
+      )
+    ) restrictedUsers
+  );
 
   # Generate WireGuard server configuration
   generateServerConfig = ''
@@ -171,11 +207,13 @@ let
     PostDown = iptables -F WG-PEERS
     PostDown = iptables -X WG-PEERS
 
-    ${concatStringsSep "\n\n" (mapAttrsToList (name: user: ''
-      [Peer]
-      PublicKey = __${toUpper name}_PUBLIC_KEY__
-      AllowedIPs = ${user.ip}/32
-    '') enabledUsers)}
+    ${concatStringsSep "\n\n" (
+      mapAttrsToList (name: user: ''
+        [Peer]
+        PublicKey = __${toUpper name}_PUBLIC_KEY__
+        AllowedIPs = ${user.ip}/32
+      '') enabledUsers
+    )}
   '';
 
   # Generate client configs
@@ -202,11 +240,14 @@ let
     };
     data = {
       "wg0.conf.template" = generateServerConfig;
-    } // lib.optionalAttrs vars.vpnProxy {
+    }
+    // lib.optionalAttrs vars.vpnProxy {
       "Caddyfile" = if vars.features.sso then generateCaddyfileSso else generateCaddyfile;
-    } // lib.optionalAttrs vars.features.sso {
+    }
+    // lib.optionalAttrs vars.features.sso {
       "dex.yaml" = dexConfig;
-    } // (mapAttrs (name: user: generateClientConfig name user) enabledUsers);
+    }
+    // (mapAttrs (name: user: generateClientConfig name user) enabledUsers);
   };
 
   # cert-manager Certificate for the caddy sidecar (can't cross-namespace mount)
@@ -223,7 +264,8 @@ let
         name = vars.tls.defaultIssuer;
         kind = "ClusterIssuer";
       };
-      dnsNames = lib.optional vars.features.nextcloud "nextcloud.${vars.domain}"
+      dnsNames =
+        lib.optional vars.features.nextcloud "nextcloud.${vars.domain}"
         ++ lib.optional vars.features.sso vars.sso.host;
     };
   };
@@ -238,7 +280,11 @@ let
     spec = {
       accessModes = [ "ReadWriteOnce" ];
       storageClassName = vars.storageClass;
-      resources = { requests = { storage = "1Gi"; }; };
+      resources = {
+        requests = {
+          storage = "1Gi";
+        };
+      };
     };
   };
 
@@ -252,186 +298,224 @@ let
     };
     spec = {
       replicas = 1;
-      strategy = { type = "Recreate"; };
-      selector = { matchLabels = { app = "wireguard"; }; };
+      strategy = {
+        type = "Recreate";
+      };
+      selector = {
+        matchLabels = {
+          app = "wireguard";
+        };
+      };
       template = {
         metadata = {
-          labels = { app = "wireguard"; };
+          labels = {
+            app = "wireguard";
+          };
           # Peers and the Caddyfile are only read at pod start; roll the pod
           # whenever they change.
-          annotations."checksum/config" =
-            builtins.hashString "sha256" (builtins.toJSON configMapResource.data);
+          annotations."checksum/config" = builtins.hashString "sha256" (
+            builtins.toJSON configMapResource.data
+          );
         };
         spec = {
-          initContainers = [{
-            name = "setup-config";
-            image = "docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf";
-            command = [ "/bin/sh" "-c" ];
-            args = [''
-              # Fail the pod on any error: a half-written config looks like a
-              # working VPN that never comes up.
-              set -e
+          initContainers = [
+            {
+              name = "setup-config";
+              image = "docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf";
+              command = [
+                "/bin/sh"
+                "-c"
+              ];
+              args = [
+                ''
+                  # Fail the pod on any error: a half-written config looks like a
+                  # working VPN that never comes up.
+                  set -e
 
-              # Copy template to the config directory (a fresh volume doesn't
-              # have wg_confs yet).
-              mkdir -p /config/wg_confs
-              cp /config-template/wg0.conf.template /config/wg_confs/wg0.conf
+                  # Copy template to the config directory (a fresh volume doesn't
+                  # have wg_confs yet).
+                  mkdir -p /config/wg_confs
+                  cp /config-template/wg0.conf.template /config/wg_confs/wg0.conf
 
-              # Replace server private key
-              sed -i "s|__SERVER_PRIVATE_KEY__|$(cat /secrets/server-private-key)|g" /config/wg_confs/wg0.conf
+                  # Replace server private key
+                  sed -i "s|__SERVER_PRIVATE_KEY__|$(cat /secrets/server-private-key)|g" /config/wg_confs/wg0.conf
 
-              # Replace user public keys from SOPS secrets
-              ${concatStringsSep "\n" (mapAttrsToList (name: user: ''
-                sed -i "s|__${
-                  toUpper name
-                }_PUBLIC_KEY__|$(cat /secrets/${user.publicKeySecret})|g" /config/wg_confs/wg0.conf
-              '') enabledUsers)}
+                  # Replace user public keys from SOPS secrets
+                  ${concatStringsSep "\n" (
+                    mapAttrsToList (name: user: ''
+                      sed -i "s|__${toUpper name}_PUBLIC_KEY__|$(cat /secrets/${user.publicKeySecret})|g" /config/wg_confs/wg0.conf
+                    '') enabledUsers
+                  )}
 
-              # For client configs, replace server public key and endpoint
-              SERVER_PUBLIC_KEY=$(cat /secrets/server-public-key)
-              WG_ENDPOINT=$(cat /secrets/wg-server-endpoint)
+                  # For client configs, replace server public key and endpoint
+                  SERVER_PUBLIC_KEY=$(cat /secrets/server-public-key)
+                  WG_ENDPOINT=$(cat /secrets/wg-server-endpoint)
 
-              # Replace placeholders in all client config files
-              for file in /config-template/*; do
-                if [[ $file != *.template ]]; then
-                  filename=$(basename "$file")
-                  cp "$file" "/config/$filename"
-                  sed -i "s|__SERVER_PUBLIC_KEY__|$SERVER_PUBLIC_KEY|g" "/config/$filename"
-                  sed -i "s|__WG_SERVER_ENDPOINT__|$WG_ENDPOINT|g" "/config/$filename"
-                fi
-              done
+                  # Replace placeholders in all client config files
+                  for file in /config-template/*; do
+                    if [[ $file != *.template ]]; then
+                      filename=$(basename "$file")
+                      cp "$file" "/config/$filename"
+                      sed -i "s|__SERVER_PUBLIC_KEY__|$SERVER_PUBLIC_KEY|g" "/config/$filename"
+                      sed -i "s|__WG_SERVER_ENDPOINT__|$WG_ENDPOINT|g" "/config/$filename"
+                    fi
+                  done
 
-              # Set proper permissions
-              chmod 600 /config/wg_confs/wg0.conf
+                  # Set proper permissions
+                  chmod 600 /config/wg_confs/wg0.conf
 
-              echo "WireGuard config ready with ${
-                toString (builtins.length (builtins.attrNames enabledUsers))
-              } users"
-            ''];
-            volumeMounts = [
-              {
-                name = "config-template";
-                mountPath = "/config-template";
-              }
-              {
-                name = "wireguard-data";
-                mountPath = "/config";
-              }
-              {
-                name = "wireguard-secrets";
-                mountPath = "/secrets";
-              }
-            ];
-          }];
-          containers = [{
-            name = "wireguard";
-            # Pinned to a digest so the image can't change without a commit.
-            image = "lscr.io/linuxserver/wireguard@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90";
-            # Pinned by digest; also covers tagless references (offline tests).
-            imagePullPolicy = "IfNotPresent";
-            env = [
-              {
-                name = "PUID";
-                value = "1000";
-              }
-              {
-                name = "PGID";
-                value = "1000";
-              }
-              {
-                name = "TZ";
-                value = "UTC";
-              }
-              {
-                name = "SERVERURL";
-                value = "auto";
-              }
-              {
-                name = "SERVERPORT";
-                value = "51820";
-              }
-              {
-                name = "PEERDNS";
-                value = vars.vpn.dns;
-              }
-              {
-                name = "INTERNAL_SUBNET";
-                value = vars.vpn.network;
-              }
-              {
-                name = "ALLOWEDIPS";
-                value = "0.0.0.0/0";
-              }
-              # Enable IP forwarding and NAT
-              {
-                name = "LOG_CONFS";
-                value = "true";
-              }
-            ];
-            ports = [{
+                  echo "WireGuard config ready with ${toString (builtins.length (builtins.attrNames enabledUsers))} users"
+                ''
+              ];
+              volumeMounts = [
+                {
+                  name = "config-template";
+                  mountPath = "/config-template";
+                }
+                {
+                  name = "wireguard-data";
+                  mountPath = "/config";
+                }
+                {
+                  name = "wireguard-secrets";
+                  mountPath = "/secrets";
+                }
+              ];
+            }
+          ];
+          containers = [
+            {
               name = "wireguard";
-              containerPort = 51820;
-              protocol = "UDP";
-            }];
-            resources = {
-              requests = {
-                cpu = "100m";
-                memory = "128Mi";
+              # Pinned to a digest so the image can't change without a commit.
+              image = "lscr.io/linuxserver/wireguard@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90";
+              # Pinned by digest; also covers tagless references (offline tests).
+              imagePullPolicy = "IfNotPresent";
+              env = [
+                {
+                  name = "PUID";
+                  value = "1000";
+                }
+                {
+                  name = "PGID";
+                  value = "1000";
+                }
+                {
+                  name = "TZ";
+                  value = "UTC";
+                }
+                {
+                  name = "SERVERURL";
+                  value = "auto";
+                }
+                {
+                  name = "SERVERPORT";
+                  value = "51820";
+                }
+                {
+                  name = "PEERDNS";
+                  value = vars.vpn.dns;
+                }
+                {
+                  name = "INTERNAL_SUBNET";
+                  value = vars.vpn.network;
+                }
+                {
+                  name = "ALLOWEDIPS";
+                  value = "0.0.0.0/0";
+                }
+                # Enable IP forwarding and NAT
+                {
+                  name = "LOG_CONFS";
+                  value = "true";
+                }
+              ];
+              ports = [
+                {
+                  name = "wireguard";
+                  containerPort = 51820;
+                  protocol = "UDP";
+                }
+              ];
+              resources = {
+                requests = {
+                  cpu = "100m";
+                  memory = "128Mi";
+                };
+                limits = {
+                  cpu = "500m";
+                  memory = "256Mi";
+                };
               };
-              limits = {
-                cpu = "500m";
-                memory = "256Mi";
+              volumeMounts = [
+                {
+                  name = "wireguard-data";
+                  mountPath = "/config";
+                }
+                {
+                  name = "lib-modules";
+                  mountPath = "/lib/modules";
+                  readOnly = true;
+                }
+              ];
+              securityContext = {
+                capabilities = {
+                  add = [
+                    "NET_ADMIN"
+                    "SYS_MODULE"
+                  ];
+                };
+                privileged = true;
               };
-            };
-            volumeMounts = [
-              {
-                name = "wireguard-data";
-                mountPath = "/config";
-              }
-              {
-                name = "lib-modules";
-                mountPath = "/lib/modules";
-                readOnly = true;
-              }
-            ];
-            securityContext = {
-              capabilities = { add = [ "NET_ADMIN" "SYS_MODULE" ]; };
-              privileged = true;
-            };
-          }
-          ] ++ lib.optional vars.vpnProxy {
+            }
+          ]
+          ++ lib.optional vars.vpnProxy {
             # The VPN-only HTTPS entrance (Nextcloud, single sign-on), which
             # knows each VPN user by address.
             name = "caddy";
             image = "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0";
             env = lib.optional (vars.features.nextcloud && !vars.features.sso) {
               name = "NEXTCLOUD_SSO_SECRET";
-              valueFrom.secretKeyRef = { name = "wireguard-secrets"; key = "nextcloud-sso-secret"; };
+              valueFrom.secretKeyRef = {
+                name = "wireguard-secrets";
+                key = "nextcloud-sso-secret";
+              };
             };
             # Caddy reads its certificate once, at start, and its admin API
             # (reload) is off: when cert-manager renews the certificate, the
             # process restarts, or it would serve the old one until it expired.
-            command = [ "sh" "-c" ''
-              run() { caddy run --config /etc/caddy/Caddyfile --adapter caddyfile & pid=$!; }
-              trap 'kill -TERM $pid 2>/dev/null; wait $pid; exit 0' TERM INT
-              seen=$(sha256sum /certs/tls.crt); run
-              while :; do
-                sleep 60 & wait $!
-                kill -0 $pid 2>/dev/null || exit 1
-                now=$(sha256sum /certs/tls.crt)
-                [ "$now" = "$seen" ] && continue
-                echo "certificate renewed: restarting Caddy"
-                kill -TERM $pid; wait $pid; seen=$now; run
-              done
-            '' ];
-            ports = [{
-              name = "https";
-              containerPort = 443;
-              protocol = "TCP";
-            }];
+            command = [
+              "sh"
+              "-c"
+              ''
+                run() { caddy run --config /etc/caddy/Caddyfile --adapter caddyfile & pid=$!; }
+                trap 'kill -TERM $pid 2>/dev/null; wait $pid; exit 0' TERM INT
+                seen=$(sha256sum /certs/tls.crt); run
+                while :; do
+                  sleep 60 & wait $!
+                  kill -0 $pid 2>/dev/null || exit 1
+                  now=$(sha256sum /certs/tls.crt)
+                  [ "$now" = "$seen" ] && continue
+                  echo "certificate renewed: restarting Caddy"
+                  kill -TERM $pid; wait $pid; seen=$now; run
+                done
+              ''
+            ];
+            ports = [
+              {
+                name = "https";
+                containerPort = 443;
+                protocol = "TCP";
+              }
+            ];
             resources = {
-              requests = { cpu = "50m"; memory = "64Mi"; };
-              limits = { cpu = "200m"; memory = "128Mi"; };
+              requests = {
+                cpu = "50m";
+                memory = "64Mi";
+              };
+              limits = {
+                cpu = "200m";
+                memory = "128Mi";
+              };
             };
             volumeMounts = [
               {
@@ -448,33 +532,55 @@ let
                 mountPath = "/data";
               }
             ];
-          } ++ lib.optional vars.features.sso {
+          }
+          ++ lib.optional vars.features.sso {
             # The OIDC provider, reachable only through Caddy (localhost).
             name = "dex";
             image = "ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab";
-            args = [ "dex" "serve" "/etc/dex/dex.yaml" ];
+            args = [
+              "dex"
+              "serve"
+              "/etc/dex/dex.yaml"
+            ];
             env = lib.optional vars.features.nextcloud {
               name = "NEXTCLOUD_OIDC_SECRET";
-              valueFrom.secretKeyRef = { name = "wireguard-secrets"; key = "sso-nextcloud-client-secret"; };
+              valueFrom.secretKeyRef = {
+                name = "wireguard-secrets";
+                key = "sso-nextcloud-client-secret";
+              };
             };
             resources = {
-              requests = { cpu = "10m"; memory = "32Mi"; };
+              requests = {
+                cpu = "10m";
+                memory = "32Mi";
+              };
               limits.memory = "128Mi";
             };
-            volumeMounts = [{ name = "dex-config"; mountPath = "/etc/dex"; }];
+            volumeMounts = [
+              {
+                name = "dex-config";
+                mountPath = "/etc/dex";
+              }
+            ];
           };
           volumes = [
             {
               name = "wireguard-data";
-              persistentVolumeClaim = { claimName = "wireguard-data"; };
+              persistentVolumeClaim = {
+                claimName = "wireguard-data";
+              };
             }
             {
               name = "config-template";
-              configMap = { name = "wireguard-config"; };
+              configMap = {
+                name = "wireguard-config";
+              };
             }
             {
               name = "wireguard-secrets";
-              secret = { secretName = "wireguard-secrets"; };
+              secret = {
+                secretName = "wireguard-secrets";
+              };
             }
             {
               name = "lib-modules";
@@ -486,27 +592,41 @@ let
                 type = "DirectoryOrCreate";
               };
             }
-          ] ++ lib.optional vars.features.sso {
+          ]
+          ++ lib.optional vars.features.sso {
             name = "dex-config";
             configMap = {
               name = "wireguard-config";
-              items = [{ key = "dex.yaml"; path = "dex.yaml"; }];
+              items = [
+                {
+                  key = "dex.yaml";
+                  path = "dex.yaml";
+                }
+              ];
             };
-          } ++ lib.optionals vars.vpnProxy [
+          }
+          ++ lib.optionals vars.vpnProxy [
             {
               name = "caddy-config";
               configMap = {
                 name = "wireguard-config";
-                items = [{ key = "Caddyfile"; path = "Caddyfile"; }];
+                items = [
+                  {
+                    key = "Caddyfile";
+                    path = "Caddyfile";
+                  }
+                ];
               };
             }
             {
               name = "nextcloud-tls";
-              secret = { secretName = "nextcloud-tls"; };
+              secret = {
+                secretName = "nextcloud-tls";
+              };
             }
             {
               name = "caddy-data";
-              emptyDir = {};
+              emptyDir = { };
             }
           ];
         };
@@ -525,8 +645,17 @@ let
       namespace = vars.namespaces.wireguard;
     };
     spec = {
-      selector = { app = "wireguard"; };
-      ports = [{ name = "https"; port = 443; targetPort = 443; protocol = "TCP"; }];
+      selector = {
+        app = "wireguard";
+      };
+      ports = [
+        {
+          name = "https";
+          port = 443;
+          targetPort = 443;
+          protocol = "TCP";
+        }
+      ];
     };
   };
 
@@ -554,28 +683,39 @@ let
     spec = {
       type = "LoadBalancer";
       inherit (lb) loadBalancerIP;
-      selector = { app = "wireguard"; };
-      ports = [{
-        name = "wireguard";
-        port = 51820;
-        targetPort = 51820;
-        protocol = "UDP";
-      }];
+      selector = {
+        app = "wireguard";
+      };
+      ports = [
+        {
+          name = "wireguard";
+          port = 51820;
+          targetPort = 51820;
+          protocol = "UDP";
+        }
+      ];
     };
   };
 
-in {
+in
+{
   applications.wireguard = lib.mkIf vars.layers.vpn {
     namespace = vars.namespaces.wireguard;
     syncWave = 4;
     yamls =
       assert lib.assertMsg (vars.vpn.errors == [ ]) (lib.concatStringsSep "\n" vars.vpn.errors);
-      map builtins.toJSON ([
-      configMapResource
-      pvcResource
-      deploymentResource
-      serviceResource
-    ] ++ lib.optional vars.vpnProxy caddyCertResource
-      ++ lib.optionals vars.features.sso [ proxyServiceResource corednsResource ]);
+      map builtins.toJSON (
+        [
+          configMapResource
+          pvcResource
+          deploymentResource
+          serviceResource
+        ]
+        ++ lib.optional vars.vpnProxy caddyCertResource
+        ++ lib.optionals vars.features.sso [
+          proxyServiceResource
+          corednsResource
+        ]
+      );
   };
 }

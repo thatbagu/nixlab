@@ -131,7 +131,7 @@
         }
         {
           alert = "LonghornBackupFailed";
-          expr = ''longhorn_backup_state == 4'';
+          expr = "longhorn_backup_state == 4";
           labels.severity = "warning";
           annotations.summary = "Longhorn backup {{ $labels.backup }} of volume {{ $labels.volume }} is in state Error";
         }
@@ -154,7 +154,7 @@
       rules = [
         {
           alert = "LonghornVolumeDegraded";
-          expr = ''longhorn_volume_robustness == 2'';
+          expr = "longhorn_volume_robustness == 2";
           for = "15m";
           labels.severity = "warning";
           annotations = {
@@ -164,14 +164,14 @@
         }
         {
           alert = "LonghornVolumeFaulted";
-          expr = ''longhorn_volume_robustness == 3'';
+          expr = "longhorn_volume_robustness == 3";
           for = "2m";
           labels.severity = "critical";
           annotations.summary = "Longhorn volume {{ $labels.volume }} ({{ $labels.pvc_namespace }}/{{ $labels.pvc }}) is faulted: no healthy replica";
         }
         {
           alert = "LonghornDiskAlmostFull";
-          expr = ''longhorn_disk_usage_bytes / longhorn_disk_capacity_bytes > 0.85'';
+          expr = "longhorn_disk_usage_bytes / longhorn_disk_capacity_bytes > 0.85";
           for = "30m";
           labels.severity = "warning";
           annotations.summary = "Longhorn disk on {{ $labels.node }} is {{ $value | humanizePercentage }} full";
@@ -185,7 +185,7 @@
           # cert-manager renews 30 days ahead, so this only fires when renewal
           # keeps failing.
           alert = "CertificateExpiringSoon";
-          expr = ''certmanager_certificate_expiration_timestamp_seconds - time() < 14 * 86400'';
+          expr = "certmanager_certificate_expiration_timestamp_seconds - time() < 14 * 86400";
           for = "1h";
           labels.severity = "warning";
           annotations.summary = "Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in {{ $value | humanizeDuration }}";

@@ -8,11 +8,19 @@
 #     enable = true;
 #     tokenFile = "/run/secrets/tunnel_token";  # nixlab secrets get tunnel_token
 #   };
-{ lib, config, pkgs, ... }:
+{
+  lib,
+  config,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.services.nixlab-tunnel-server;
-  services = { https = 443; http = 80; };
+  services = {
+    https = 443;
+    http = 80;
+  };
 in
 {
   options.services.nixlab-tunnel-server = {
@@ -44,7 +52,12 @@ in
       wantedBy = [ "multi-user.target" ];
       before = [ "rathole.service" ];
       requiredBy = [ "rathole.service" ];
-      serviceConfig = { Type = "oneshot"; RemainAfterExit = true; RuntimeDirectory = "nixlab-tunnel"; RuntimeDirectoryPreserve = true; };
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        RuntimeDirectory = "nixlab-tunnel";
+        RuntimeDirectoryPreserve = true;
+      };
       script = ''
         token=$(tr -d '\n' < ${lib.escapeShellArg cfg.tokenFile})
         umask 077

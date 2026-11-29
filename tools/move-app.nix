@@ -10,7 +10,15 @@
 # - to Kubernetes: the native service stops, each volume is created, and a
 #   helper pod streams the node's directory into it.
 # Then it sets `runtime` (and `node`) in the app's file: commit and push.
-{ pkgs, lib, nixlab, vars, mkTool, appsData ? null, ... }:
+{
+  pkgs,
+  lib,
+  nixlab,
+  vars,
+  mkTool,
+  appsData ? null,
+  ...
+}:
 
 let
   addressOf = nixlab.nodes.sshAddress;
@@ -21,7 +29,13 @@ let
 in
 mkTool {
   name = "move-app";
-  runtimeInputs = with pkgs; [ jq openssh gnused gnugrep coreutils ];
+  runtimeInputs = with pkgs; [
+    jq
+    openssh
+    gnused
+    gnugrep
+    coreutils
+  ];
   text = ''
     usage() { echo "usage: nixlab move-app <app> native|kubernetes [--node <hostname>] [--dry-run]" >&2; exit 2; }
     app=''${1:-}; to=''${2:-}; [[ -n "$app" && ( "$to" == native || "$to" == kubernetes ) ]] || usage
@@ -37,7 +51,13 @@ mkTool {
     master=${lib.escapeShellArg (if masters == [ ] then "" else addressOf (lib.head masters))}
     on() { $SSH -o BatchMode=yes "$user@$1" "$2"; }
     k() { on "$master" "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl $*"; }
-    addr() { jq -r --arg n "$1" '.[$n] // $n' <<<${lib.escapeShellArg (builtins.toJSON (lib.listToAttrs (map (n: lib.nameValuePair n.hostname (addressOf n)) (lib.attrValues vars.nodes))))}; }
+    addr() { jq -r --arg n "$1" '.[$n] // $n' <<<${
+      lib.escapeShellArg (
+        builtins.toJSON (
+          lib.listToAttrs (map (n: lib.nameValuePair n.hostname (addressOf n)) (lib.attrValues vars.nodes))
+        )
+      )
+    }; }
     # The helper pod copying the data: a new name for each volume of each run
     # (the one before may still be terminating; its sleep ignores SIGTERM).
     stamp=$(date +%s) n=0
@@ -46,7 +66,9 @@ mkTool {
 
     # What the render knows about the app (baked in: nix run builds this tool
     # from your current checkout). NIXLAB_APPS_DATA overrides it (tests).
-    data=''${NIXLAB_APPS_DATA:-${if appsData == null then "" else pkgs.writeText "nixlab-apps.json" (builtins.toJSON appsData)}}
+    data=''${NIXLAB_APPS_DATA:-${
+      if appsData == null then "" else pkgs.writeText "nixlab-apps.json" (builtins.toJSON appsData)
+    }}
     [[ -n "$data" ]] || { echo "move-app needs your lab's render (run it from your homelab repo)." >&2; exit 1; }
     info=$(jq --arg a "$app" '{ native: .native[$a], k8s: .kubernetes[$a] }' "$data")
     file=$(grep -rlE "name = \"$app\";" apps/ 2>/dev/null | head -1)
@@ -109,6 +131,8 @@ mkTool {
       else run "sed -i -E '0,/runtime = \"native\";/s//runtime = \"native\"; node = \"$node\";/' $file"; fi
     fi
     echo "Done: $app's data is in place for $to, and $file says runtime = \"$to\"."
-    echo "Commit and push it; the app starts there with its data.${if k8sVars.layers.gitops then "" else " (Without GitOps: colmena apply.)"}"
+    echo "Commit and push it; the app starts there with its data.${
+      if k8sVars.layers.gitops then "" else " (Without GitOps: colmena apply.)"
+    }"
   '';
 }

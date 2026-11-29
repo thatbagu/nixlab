@@ -1,4 +1,12 @@
-{ config, lib, pkgs, inputs, username, userVars, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  inputs,
+  username,
+  userVars,
+  ...
+}:
 
 let
   vars = userVars;
@@ -25,7 +33,9 @@ in
     settings.allowed-users = [ "${username}" ];
     # Upgrades from your binary cache (vars.nix binaryCache), where CI pushed them.
     settings.substituters = lib.mkIf ((vars.binaryCache.url or "") != "") [ vars.binaryCache.url ];
-    settings.trusted-public-keys = lib.mkIf ((vars.binaryCache.url or "") != "") [ vars.binaryCache.publicKey ];
+    settings.trusted-public-keys = lib.mkIf ((vars.binaryCache.url or "") != "") [
+      vars.binaryCache.publicKey
+    ];
     gc = {
       automatic = true;
       dates = "weekly";
@@ -118,7 +128,11 @@ in
 
   users.users.${username} = {
     isNormalUser = true;
-    extraGroups = [ "input" "wheel" "video" ];
+    extraGroups = [
+      "input"
+      "wheel"
+      "video"
+    ];
     hashedPasswordFile = config.sops.secrets.user_password.path;
     openssh.authorizedKeys.keys = [ vars.clusterSshKey ];
   };
@@ -126,8 +140,15 @@ in
   services.openssh = {
     enable = true;
     hostKeys = [
-      { path = "/persist/etc/ssh/ssh_host_ed25519_key"; type = "ed25519"; }
-      { path = "/persist/etc/ssh/ssh_host_rsa_key"; type = "rsa"; bits = 4096; }
+      {
+        path = "/persist/etc/ssh/ssh_host_ed25519_key";
+        type = "ed25519";
+      }
+      {
+        path = "/persist/etc/ssh/ssh_host_rsa_key";
+        type = "rsa";
+        bits = 4096;
+      }
     ];
   };
 
@@ -146,8 +167,14 @@ in
     networkmanager.enable = true;
     firewall = {
       enable = true;
-      allowedTCPPorts = [ 80 443 ];
-      allowedUDPPorts = [ 80 443 ];
+      allowedTCPPorts = [
+        80
+        443
+      ];
+      allowedUDPPorts = [
+        80
+        443
+      ];
       allowPing = false;
     };
   };
@@ -160,10 +187,20 @@ in
   security = {
     sudo = {
       enable = true;
-      extraRules = [{
-        users = [ "${username}" ];
-        commands = [{ command = "ALL"; options = [ "SETENV" "NOPASSWD" ]; }];
-      }];
+      extraRules = [
+        {
+          users = [ "${username}" ];
+          commands = [
+            {
+              command = "ALL";
+              options = [
+                "SETENV"
+                "NOPASSWD"
+              ];
+            }
+          ];
+        }
+      ];
     };
     protectKernelImage = true;
   };

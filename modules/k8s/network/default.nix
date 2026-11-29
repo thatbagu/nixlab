@@ -17,6 +17,13 @@ rec {
     flannel = import ./flannel.nix { inherit lib; };
     cilium = import ./cilium.nix { inherit lib; };
   };
-  interface = [ "name" "k3sDisable" "k3sFlags" "bootstrap" "firewall" "lbService" ];
+  interface = [
+    "name"
+    "k3sDisable"
+    "k3sFlags"
+    "bootstrap"
+    "firewall"
+    "lbService"
+  ];
   selected = vars: stacks.${vars.networkStack};
 }

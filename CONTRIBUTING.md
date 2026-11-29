@@ -70,10 +70,8 @@ See [Testing & CI](https://thatbagu.github.io/nixlab/testing.html) for what each
 
 **Nix:**
 
-- Format all `.nix` files with [`nixfmt-rfc-style`](https://github.com/NixOS/nixfmt) (the RFC 166 formatter):
-  ```bash
-  nix run nixpkgs#nixfmt-rfc-style -- **/*.nix
-  ```
+- **Formatting is [nixfmt](https://github.com/NixOS/nixfmt)'s**, the official style nixpkgs uses (RFC 166). Run `nix fmt` before committing (editors with nixfmt on save do the same); CI fails on unformatted Nix, so the style can't drift.
+- The repo was reformatted once, in a commit listed in `.git-blame-ignore-revs`. To have `git blame` skip it locally: `git config blame.ignoreRevsFile .git-blame-ignore-revs` (GitHub's blame view does this by itself).
 - Use `let ... in` blocks for local names; avoid deeply nested attribute sets.
 - Prefer named arguments over positional ones in module functions.
 - Comments in `vars.nix` are user-facing - write them for someone who doesn't know Nix.

@@ -1,4 +1,9 @@
-{ lib, charts, vars, ... }:
+{
+  lib,
+  charts,
+  vars,
+  ...
+}:
 
 # Monitoring (see vars.nix "MONITORING"): kube-prometheus-stack (Prometheus,
 # Alertmanager, Grafana, node-exporter, kube-state-metrics) tuned for k3s, plus
@@ -14,10 +19,19 @@ let
   # config (or in git).
   secretName = "alertmanager-notifications";
   secretFile = key: "/etc/alertmanager/secrets/${secretName}/${key}";
-  anyNotifySecret = a.telegram.enable || a.discord.enable || a.email.enable
-    || a.webhook.enable || a.ntfy.enable || a.deadMansSwitch.enable;
+  anyNotifySecret =
+    a.telegram.enable
+    || a.discord.enable
+    || a.email.enable
+    || a.webhook.enable
+    || a.ntfy.enable
+    || a.deadMansSwitch.enable;
 
-  alertmanagerConfig = (import ./alertmanager-config.nix { inherit lib secretFile; alerts = a; }).config;
+  alertmanagerConfig =
+    (import ./alertmanager-config.nix {
+      inherit lib secretFile;
+      alerts = a;
+    }).config;
 
   # Each node's last nightly upgrade (modules/nixos/auto-upgrade writes it there),
   # for the NixlabUpgradeFailed alert.
@@ -56,7 +70,10 @@ let
       probeSelectorNilUsesHelmValues = false;
       additionalScrapeConfigs = [ smartScrape ];
       resources = {
-        requests = { cpu = "100m"; memory = "512Mi"; };
+        requests = {
+          cpu = "100m";
+          memory = "512Mi";
+        };
         limits.memory = "2Gi";
       };
       storageSpec.volumeClaimTemplate.spec = {
@@ -71,7 +88,10 @@ let
       alertmanagerSpec = {
         secrets = lib.optional anyNotifySecret secretName;
         resources = {
-          requests = { cpu = "10m"; memory = "32Mi"; };
+          requests = {
+            cpu = "10m";
+            memory = "32Mi";
+          };
           limits.memory = "128Mi";
         };
       };
@@ -91,7 +111,10 @@ let
       # Dashboards and data sources are provisioned; nothing to persist.
       persistence.enabled = false;
       resources = {
-        requests = { cpu = "20m"; memory = "128Mi"; };
+        requests = {
+          cpu = "20m";
+          memory = "128Mi";
+        };
         limits.memory = "512Mi";
       };
     };
@@ -99,31 +122,58 @@ let
     kube-state-metrics = gitopsMetrics.kubeStateMetrics;
 
     prometheusOperator.resources = {
-      requests = { cpu = "20m"; memory = "64Mi"; };
+      requests = {
+        cpu = "20m";
+        memory = "64Mi";
+      };
       limits.memory = "256Mi";
     };
   };
 
   # Scrape the platform's own metrics.
-  serviceMonitor = { name, ns, selector, port, path ? "/metrics", https ? false }: {
-    apiVersion = "monitoring.coreos.com/v1";
-    kind = "ServiceMonitor";
-    metadata = { inherit name namespace; };
-    spec = {
-      namespaceSelector.matchNames = [ ns ];
-      selector.matchLabels = selector;
-      endpoints = [({ inherit port path; interval = "60s"; } // lib.optionalAttrs https {
-        # A self-signed certificate (VolSync's metrics, auth off).
-        scheme = "https";
-        tlsConfig.insecureSkipVerify = true;
-      })];
+  serviceMonitor =
+    {
+      name,
+      ns,
+      selector,
+      port,
+      path ? "/metrics",
+      https ? false,
+    }:
+    {
+      apiVersion = "monitoring.coreos.com/v1";
+      kind = "ServiceMonitor";
+      metadata = { inherit name namespace; };
+      spec = {
+        namespaceSelector.matchNames = [ ns ];
+        selector.matchLabels = selector;
+        endpoints = [
+          (
+            {
+              inherit port path;
+              interval = "60s";
+            }
+            // lib.optionalAttrs https {
+              # A self-signed certificate (VolSync's metrics, auth off).
+              scheme = "https";
+              tlsConfig.insecureSkipVerify = true;
+            }
+          )
+        ];
+      };
     };
-  };
 
   # The GitOps engine's metrics and readiness (gitops/<engine>).
   engine = (import ../../gitops { inherit lib; }).selected vars;
-  gitopsMetrics = if engine == null then { objects = [ ]; scrapeConfigs = [ ]; kubeStateMetrics = { }; }
-    else engine.monitoring { inherit serviceMonitor scrapeService namespace; };
+  gitopsMetrics =
+    if engine == null then
+      {
+        objects = [ ];
+        scrapeConfigs = [ ];
+        kubeStateMetrics = { };
+      }
+    else
+      engine.monitoring { inherit serviceMonitor scrapeService namespace; };
 
   # Per-app backups (VolSync): its metrics drive AppBackupOutOfSync.
   appBackups = vars.backups.apps.enable or false;
@@ -144,7 +194,8 @@ let
       };
       port = "tcp-prometheus-servicemonitor";
     })
-  ] ++ gitopsMetrics.objects
+  ]
+  ++ gitopsMetrics.objects
   ++ lib.optional appBackups (serviceMonitor {
     name = "volsync";
     ns = "volsync-system";
@@ -155,11 +206,15 @@ let
 
   # nixlab's alerts, on top of the chart's standard Kubernetes/node ones.
   # The GitOps alerts of the controller in use (Argo CD's or Flux's) only.
-  rules = let
-    all = import ./monitoring-rules.nix;
-    others = lib.filter (e: engine == null || e.alertPrefix != engine.alertPrefix) (lib.attrValues (import ../../gitops { inherit lib; }).engines);
-    gitops = r: !(lib.any (e: lib.hasPrefix e.alertPrefix r.alert) others);
-  in all // { groups = map (g: g // { rules = lib.filter gitops g.rules; }) all.groups; };
+  rules =
+    let
+      all = import ./monitoring-rules.nix;
+      others = lib.filter (e: engine == null || e.alertPrefix != engine.alertPrefix) (
+        lib.attrValues (import ../../gitops { inherit lib; }).engines
+      );
+      gitops = r: !(lib.any (e: lib.hasPrefix e.alertPrefix r.alert) others);
+    in
+    all // { groups = map (g: g // { rules = lib.filter gitops g.rules; }) all.groups; };
 
   # --- light flavor -----------------------------------------------------------
   # prometheus-community/prometheus: a plain Prometheus server (no operator, no
@@ -170,23 +225,41 @@ let
 
   # Scrape the platform's metrics endpoints (no ServiceMonitors without the
   # operator): keep the endpoints of one Service port in one namespace.
-  scrapeService = { job, ns, service, port, https ? false }: {
-    job_name = job;
-    scrape_interval = "60s";
-  } // lib.optionalAttrs https {
-    # A self-signed certificate (VolSync's metrics, auth off).
-    scheme = "https";
-    tls_config.insecure_skip_verify = true;
-  } // {
-    kubernetes_sd_configs = [{ role = "endpoints"; namespaces.names = [ ns ]; }];
-    relabel_configs = [
-      {
-        source_labels = [ "__meta_kubernetes_service_name" "__meta_kubernetes_endpoint_port_name" ];
-        regex = "${service};${port}";
-        action = "keep";
-      }
-    ];
-  };
+  scrapeService =
+    {
+      job,
+      ns,
+      service,
+      port,
+      https ? false,
+    }:
+    {
+      job_name = job;
+      scrape_interval = "60s";
+    }
+    // lib.optionalAttrs https {
+      # A self-signed certificate (VolSync's metrics, auth off).
+      scheme = "https";
+      tls_config.insecure_skip_verify = true;
+    }
+    // {
+      kubernetes_sd_configs = [
+        {
+          role = "endpoints";
+          namespaces.names = [ ns ];
+        }
+      ];
+      relabel_configs = [
+        {
+          source_labels = [
+            "__meta_kubernetes_service_name"
+            "__meta_kubernetes_endpoint_port_name"
+          ];
+          regex = "${service};${port}";
+          action = "keep";
+        }
+      ];
+    };
 
   # Disk health (SMART) from every node: smartctl_exporter runs on the nodes
   # themselves (it needs raw disk access; modules/nixos/configuration.nix), reached
@@ -194,7 +267,7 @@ let
   smartScrape = {
     job_name = "smartctl";
     scrape_interval = "60s";
-    kubernetes_sd_configs = [{ role = "node"; }];
+    kubernetes_sd_configs = [ { role = "node"; } ];
     relabel_configs = [
       {
         source_labels = [ "__address__" ];
@@ -202,7 +275,10 @@ let
         replacement = "$1:9633";
         target_label = "__address__";
       }
-      { source_labels = [ "__meta_kubernetes_node_name" ]; target_label = "instance"; }
+      {
+        source_labels = [ "__meta_kubernetes_node_name" ];
+        target_label = "instance";
+      }
     ];
   };
 
@@ -217,22 +293,46 @@ let
       # A 3-node cluster's Prometheus sat at ~660Mi, close to the old 768Mi
       # limit (and it grows while it replays its WAL after a restart).
       resources = {
-        requests = { cpu = "50m"; memory = "512Mi"; };
+        requests = {
+          cpu = "50m";
+          memory = "512Mi";
+        };
         limits.memory = "1536Mi";
       };
       # Scrape every 60 s instead of 15 s: a quarter of the samples.
-      global = { scrape_interval = "60s"; evaluation_interval = "60s"; };
+      global = {
+        scrape_interval = "60s";
+        evaluation_interval = "60s";
+      };
     };
     serverFiles."alerting_rules.yml".groups = rules.groups ++ essentialRules.groups;
     # The chart pastes this under scrape_configs: one YAML list item per job
     # (a JSON object is valid YAML).
-    extraScrapeConfigs = lib.concatMapStrings (job: "- ${builtins.toJSON job}\n") ([
-      (scrapeService { job = "longhorn"; ns = vars.namespaces.longhorn; service = "longhorn-backend"; port = "manager"; })
-      (scrapeService { job = "cert-manager"; ns = vars.namespaces.dns; service = "cert-manager"; port = "tcp-prometheus-servicemonitor"; })
-      smartScrape
-    ] ++ gitopsMetrics.scrapeConfigs
-    ++ lib.optional appBackups
-      (scrapeService { job = "volsync"; ns = "volsync-system"; service = "volsync-metrics"; port = "https"; https = true; }));
+    extraScrapeConfigs = lib.concatMapStrings (job: "- ${builtins.toJSON job}\n") (
+      [
+        (scrapeService {
+          job = "longhorn";
+          ns = vars.namespaces.longhorn;
+          service = "longhorn-backend";
+          port = "manager";
+        })
+        (scrapeService {
+          job = "cert-manager";
+          ns = vars.namespaces.dns;
+          service = "cert-manager";
+          port = "tcp-prometheus-servicemonitor";
+        })
+        smartScrape
+      ]
+      ++ gitopsMetrics.scrapeConfigs
+      ++ lib.optional appBackups (scrapeService {
+        job = "volsync";
+        ns = "volsync-system";
+        service = "volsync-metrics";
+        port = "https";
+        https = true;
+      })
+    );
 
     alertmanager = {
       enabled = true;
@@ -246,20 +346,29 @@ let
       };
       persistence.size = "1Gi";
       resources = {
-        requests = { cpu = "10m"; memory = "32Mi"; };
+        requests = {
+          cpu = "10m";
+          memory = "32Mi";
+        };
         limits.memory = "128Mi";
       };
     };
     kube-state-metrics = gitopsMetrics.kubeStateMetrics // {
       resources = {
-        requests = { cpu = "10m"; memory = "48Mi"; };
+        requests = {
+          cpu = "10m";
+          memory = "48Mi";
+        };
         limits.memory = "192Mi";
       };
     };
     prometheus-node-exporter = {
       extraArgs = [ textfileArg ];
       resources = {
-        requests = { cpu = "10m"; memory = "24Mi"; };
+        requests = {
+          cpu = "10m";
+          memory = "24Mi";
+        };
         limits.memory = "96Mi";
       };
     };
@@ -269,29 +378,52 @@ let
   prometheusRule = {
     apiVersion = "monitoring.coreos.com/v1";
     kind = "PrometheusRule";
-    metadata = { name = "nixlab"; inherit namespace; };
+    metadata = {
+      name = "nixlab";
+      inherit namespace;
+    };
     # The full flavor gets kube-prometheus-stack's rules, except KubeJobFailed:
     # nixlab's own replaces it.
-    spec = rules // lib.optionalAttrs (m.flavor != "light") {
-      groups = rules.groups ++ [{
-        name = "nixlab.jobs";
-        rules = lib.filter (r: (r.alert or "") == "KubeJobFailed") (lib.concatMap (g: g.rules) essentialRules.groups);
-      }];
-    };
+    spec =
+      rules
+      // lib.optionalAttrs (m.flavor != "light") {
+        groups = rules.groups ++ [
+          {
+            name = "nixlab.jobs";
+            rules = lib.filter (r: (r.alert or "") == "KubeJobFailed") (
+              lib.concatMap (g: g.rules) essentialRules.groups
+            );
+          }
+        ];
+      };
   };
   # https://grafana.<domain> through the gateway (full flavor only).
   grafanaHost = "grafana.${vars.domain}";
   grafanaRoute = {
     apiVersion = "gateway.networking.k8s.io/v1";
     kind = "HTTPRoute";
-    metadata = { name = "grafana"; inherit namespace; };
+    metadata = {
+      name = "grafana";
+      inherit namespace;
+    };
     spec = {
-      parentRefs = [{
-        inherit (vars.gateway) name namespace;
-        sectionName = if vars.layers.certManager then vars.gateway.listener grafanaHost else "http";
-      }];
+      parentRefs = [
+        {
+          inherit (vars.gateway) name namespace;
+          sectionName = if vars.layers.certManager then vars.gateway.listener grafanaHost else "http";
+        }
+      ];
       hostnames = [ grafanaHost ];
-      rules = [{ backendRefs = [{ name = "kube-prometheus-stack-grafana"; port = 80; }]; }];
+      rules = [
+        {
+          backendRefs = [
+            {
+              name = "kube-prometheus-stack-grafana";
+              port = 80;
+            }
+          ];
+        }
+      ];
     };
   };
   grafanaRouted = m.flavor != "light" && vars.layers.ingress;
@@ -306,32 +438,43 @@ in
       syncWave = 1;
       # The operator's CRDs are too big for client-side apply.
       syncPolicy.syncOptions.serverSideApply = true;
-    } // (if m.flavor == "light" then {
-      # The API server fills in the StatefulSets' claim templates (apiVersion,
-      # kind, volumeMode, status), which server-side diff reports as drift
-      # forever. They can't change after creation anyway.
-      ignoreDifferences.statefulset-claim-templates = {
-        group = "apps";
-        kind = "StatefulSet";
-        jsonPointers = [ "/spec/volumeClaimTemplates" ];
-      };
-      helm.releases.prometheus = {
-        chart = charts.prometheus-community.prometheus;
-        values = lightValues;
-        # The chart writes Alertmanager's minReadySeconds: 0, which the API
-        # server drops (it's the default): Argo CD would show it OutOfSync
-        # forever.
-        transformer = map (obj:
-          if obj.kind == "StatefulSet" && (obj.spec.minReadySeconds or null) == 0
-          then obj // { spec = removeAttrs obj.spec [ "minReadySeconds" ]; }
-          else obj);
-      };
-    } else {
-      helm.releases.kube-prometheus-stack = {
-        chart = charts.prometheus-community.kube-prometheus-stack;
-        inherit values;
-      };
-      yamls = map builtins.toJSON (serviceMonitors ++ [ prometheusRule ] ++ lib.optional grafanaRouted grafanaRoute);
-    });
+    }
+    // (
+      if m.flavor == "light" then
+        {
+          # The API server fills in the StatefulSets' claim templates (apiVersion,
+          # kind, volumeMode, status), which server-side diff reports as drift
+          # forever. They can't change after creation anyway.
+          ignoreDifferences.statefulset-claim-templates = {
+            group = "apps";
+            kind = "StatefulSet";
+            jsonPointers = [ "/spec/volumeClaimTemplates" ];
+          };
+          helm.releases.prometheus = {
+            chart = charts.prometheus-community.prometheus;
+            values = lightValues;
+            # The chart writes Alertmanager's minReadySeconds: 0, which the API
+            # server drops (it's the default): Argo CD would show it OutOfSync
+            # forever.
+            transformer = map (
+              obj:
+              if obj.kind == "StatefulSet" && (obj.spec.minReadySeconds or null) == 0 then
+                obj // { spec = removeAttrs obj.spec [ "minReadySeconds" ]; }
+              else
+                obj
+            );
+          };
+        }
+      else
+        {
+          helm.releases.kube-prometheus-stack = {
+            chart = charts.prometheus-community.kube-prometheus-stack;
+            inherit values;
+          };
+          yamls = map builtins.toJSON (
+            serviceMonitors ++ [ prometheusRule ] ++ lib.optional grafanaRouted grafanaRoute
+          );
+        }
+    );
   };
 }

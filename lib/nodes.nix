@@ -7,16 +7,26 @@ rec {
   all = vars: lib.attrValues (vars.nodes or { });
 
   # The masters, by hostname.
-  masters = vars: lib.sort (a: b: a.hostname < b.hostname) (lib.filter (n: n.master or false) (all vars));
+  masters =
+    vars: lib.sort (a: b: a.hostname < b.hostname) (lib.filter (n: n.master or false) (all vars));
 
   # The first master by hostname: where the services of a lab without
   # Kubernetes live (the gateway, the VPN, monitoring) and where native
   # catalog apps run by default. null without masters.
-  firstMaster = vars: let ms = masters vars; in if ms == [ ] then null else lib.head ms;
+  firstMaster =
+    vars:
+    let
+      ms = masters vars;
+    in
+    if ms == [ ] then null else lib.head ms;
 
   # The master that starts the cluster (k3s): the one with clusterInit, else
   # the first by hostname. null without masters.
-  primaryMaster = vars: let ms = masters vars; in
+  primaryMaster =
+    vars:
+    let
+      ms = masters vars;
+    in
     if ms == [ ] then null else lib.findFirst (n: n.clusterInit or false) (lib.head ms) ms;
 
   # A node by hostname; null if there's none.
@@ -24,9 +34,9 @@ rec {
 
   # A node named in a setting (nas.node, ups.node, tailscale.routers, ...):
   # by its key in nodes or by its hostname; null if there's none.
-  byRef = vars: ref:
-    if ref == null then null
-    else (vars.nodes or { }).${toString ref} or (byHostname vars ref);
+  byRef =
+    vars: ref:
+    if ref == null then null else (vars.nodes or { }).${toString ref} or (byHostname vars ref);
   isNode = vars: ref: byRef vars ref != null;
 
   # How your machine reaches a node over SSH: its address, else its mDNS name.

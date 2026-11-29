@@ -163,6 +163,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32
+      # Every Nix file in nixfmt's style (`nix fmt` fixes it): the flake's
+      # own check, so it's the same here as in `nix flake check`.
+      - name: Formatting
+        run: nix build --no-link .#checks.x86_64-linux.formatting
       - name: Workflows
         run: nix shell nixpkgs#actionlint nixpkgs#shellcheck -c actionlint
       - name: nixlab.sh

@@ -4,11 +4,17 @@
 # Kubernetes' garbage collector kicks in at 12,500 finished pods. This
 # deletes finished pods that a ReplicaSet, StatefulSet or DaemonSet has
 # replaced. Job pods stay: they're what you'd look at.
-{ pkgs, kubectl ? pkgs.kubectl }:
+{
+  pkgs,
+  kubectl ? pkgs.kubectl,
+}:
 
 pkgs.writeShellApplication {
   name = "nixlab-gc-failed-pods";
-  runtimeInputs = [ kubectl pkgs.jq ];
+  runtimeInputs = [
+    kubectl
+    pkgs.jq
+  ];
   text = ''
     export KUBECONFIG=''${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}
     kubectl get pods -A --field-selector=status.phase!=Running,status.phase!=Pending -o json | jq -r '

@@ -1,7 +1,14 @@
-{ lib, charts, vars, ... }:
+{
+  lib,
+  charts,
+  vars,
+  ...
+}:
 
 let
-  commonServiceAccountConfig = { create = true; };
+  commonServiceAccountConfig = {
+    create = true;
+  };
 
   commonRbacConfig = {
     create = true;
@@ -9,24 +16,53 @@ let
     rules = [
       {
         apiGroups = [ "" ];
-        resources = [ "services" "endpoints" "pods" ];
-        verbs = [ "get" "watch" "list" ];
+        resources = [
+          "services"
+          "endpoints"
+          "pods"
+        ];
+        verbs = [
+          "get"
+          "watch"
+          "list"
+        ];
       }
       {
-        apiGroups = [ "extensions" "networking.k8s.io" ];
+        apiGroups = [
+          "extensions"
+          "networking.k8s.io"
+        ];
         resources = [ "ingresses" ];
-        verbs = [ "get" "watch" "list" ];
+        verbs = [
+          "get"
+          "watch"
+          "list"
+        ];
       }
       {
         apiGroups = [ "" ];
-        resources = [ "nodes" "namespaces" ];
-        verbs = [ "get" "list" "watch" ];
+        resources = [
+          "nodes"
+          "namespaces"
+        ];
+        verbs = [
+          "get"
+          "list"
+          "watch"
+        ];
       }
       # Routes through the gateway (gateway.nix).
       {
         apiGroups = [ "gateway.networking.k8s.io" ];
-        resources = [ "gateways" "httproutes" ];
-        verbs = [ "get" "watch" "list" ];
+        resources = [
+          "gateways"
+          "httproutes"
+        ];
+        verbs = [
+          "get"
+          "watch"
+          "list"
+        ];
       }
     ];
   };
@@ -35,11 +71,17 @@ let
   # objects, and the gateway's HTTPRoutes. Not TLSRoutes: external-dns watches
   # them at v1alpha2, which the Gateway API v1.5 CRDs no longer serve, and it
   # exits when it can't (the Signal proxy's record comes from DDNS anyway).
-  sourceNames = [ "service" "ingress" ] ++ lib.optionals vars.layers.ingress [ "gateway-httproute" ];
+  sourceNames = [
+    "service"
+    "ingress"
+  ]
+  ++ lib.optionals vars.layers.ingress [ "gateway-httproute" ];
 
   # Base configuration for all ExternalDNS instances
   externalDnsBase = {
-    deploymentStrategy = { type = "Recreate"; };
+    deploymentStrategy = {
+      type = "Recreate";
+    };
     sources = sourceNames;
     policy = "upsert-only";
     logLevel = "debug";
@@ -62,7 +104,10 @@ let
       }
       {
         name = "EXTERNAL_DNS_PIHOLE_PASSWORD";
-        valueFrom.secretKeyRef = { name = "externaldns-pihole"; key = "password"; };
+        valueFrom.secretKeyRef = {
+          name = "externaldns-pihole";
+          key = "password";
+        };
       }
     ];
     args = map (s: "--source=${s}") sourceNames ++ [
@@ -88,20 +133,24 @@ let
     registry = "txt";
     txtOwnerId = vars.domain;
     domainFilters = [ vars.domain ];
-    cloudflare = { proxied = true; };
+    cloudflare = {
+      proxied = true;
+    };
     serviceAccount = commonServiceAccountConfig // {
       name = "external-dns-cloudflare";
     };
     rbac = commonRbacConfig;
-    env = [{
-      name = "CF_API_TOKEN";
-      valueFrom = {
-        secretKeyRef = {
-          name = "cloudflare-api-token";
-          key = "api-token";
+    env = [
+      {
+        name = "CF_API_TOKEN";
+        valueFrom = {
+          secretKeyRef = {
+            name = "cloudflare-api-token";
+            key = "api-token";
+          };
         };
-      };
-    }];
+      }
+    ];
     # These domains are managed by the DDNS CronJob (point to public IP).
     # Excluding them prevents ExternalDNS from overwriting with the nginx
     # LAN IP, which is unreachable from the internet.
@@ -115,7 +164,8 @@ let
     ];
   };
 
-in {
+in
+{
   # ExternalDNS -> Pi-hole (LAN records, no auth)
   applications.externaldns-pihole = lib.mkIf vars.layers.pihole {
     namespace = vars.namespaces.dns;

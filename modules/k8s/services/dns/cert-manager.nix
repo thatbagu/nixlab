@@ -1,28 +1,37 @@
-{ lib, charts, vars, ... }:
+{
+  lib,
+  charts,
+  vars,
+  ...
+}:
 
 let
   # Create a function to generate ACME issuers with shared config
-  mkAcmeIssuer = { name, server }: {
-    apiVersion = "cert-manager.io/v1";
-    kind = "ClusterIssuer";
-    metadata = { inherit name; };
-    spec = {
-      acme = {
-        inherit server;
-        privateKeySecretRef = { inherit name; };
-        solvers = [{
-          dns01 = {
-            cloudflare = {
-              apiTokenSecretRef = {
-                name = "cloudflare-api-token";
-                key = "api-token";
+  mkAcmeIssuer =
+    { name, server }:
+    {
+      apiVersion = "cert-manager.io/v1";
+      kind = "ClusterIssuer";
+      metadata = { inherit name; };
+      spec = {
+        acme = {
+          inherit server;
+          privateKeySecretRef = { inherit name; };
+          solvers = [
+            {
+              dns01 = {
+                cloudflare = {
+                  apiTokenSecretRef = {
+                    name = "cloudflare-api-token";
+                    key = "api-token";
+                  };
+                };
               };
-            };
-          };
-        }];
+            }
+          ];
+        };
       };
     };
-  };
 
   # Without Cloudflare: an internal CA. A self-signed issuer bootstraps a
   # long-lived CA certificate, and the "homelab-ca" ClusterIssuer signs every
@@ -48,7 +57,10 @@ let
         commonName = "nixlab homelab CA";
         secretName = "homelab-ca";
         duration = "87600h"; # 10 years
-        privateKey = { algorithm = "ECDSA"; size = 256; };
+        privateKey = {
+          algorithm = "ECDSA";
+          size = 256;
+        };
         issuerRef = {
           name = "selfsigned-bootstrap";
           kind = "ClusterIssuer";
@@ -67,7 +79,9 @@ let
   # Default values for cert-manager with monitoring removed
   certManagerDefaults = {
     installCRDs = true;
-    prometheus = { enabled = false; };
+    prometheus = {
+      enabled = false;
+    };
     resources = {
       requests = {
         cpu = "100m";
@@ -78,7 +92,11 @@ let
         memory = "256Mi";
       };
     };
-    global = { leaderElection = { namespace = vars.namespaces.dns; }; };
+    global = {
+      leaderElection = {
+        namespace = vars.namespaces.dns;
+      };
+    };
   };
 
   # Custom values for cert-manager
@@ -88,18 +106,25 @@ let
     # monitoring app, so this app doesn't need the CRD).
     prometheus = {
       enabled = vars.monitoring.enable;
-      servicemonitor = { enabled = false; };
+      servicemonitor = {
+        enabled = false;
+      };
     };
-    startupapicheck = { timeout = "5m"; };
+    startupapicheck = {
+      timeout = "5m";
+    };
     # Certificates for the gateway's HTTPS listeners (gateway.nix).
     config = lib.optionalAttrs vars.layers.ingress {
       apiVersion = "controller.config.cert-manager.io/v1alpha1";
       kind = "ControllerConfiguration";
       enableGatewayAPI = true;
     };
-    webhook = { timeoutSeconds = 30; };
+    webhook = {
+      timeoutSeconds = 30;
+    };
   };
-in {
+in
+{
   applications.cert-manager = lib.mkIf vars.layers.certManager {
     namespace = vars.namespaces.dns;
     syncWave = 2;
@@ -113,15 +138,20 @@ in {
   applications.cert-manager-issuers = lib.mkIf vars.layers.certManager {
     namespace = vars.namespaces.dns;
     syncWave = 3;
-    yamls = map builtins.toJSON (if vars.cloudflare then [
-      (mkAcmeIssuer {
-        name = vars.tls.stagingIssuer;
-        server = vars.tls.acmeServerStaging;
-      })
-      (mkAcmeIssuer {
-        name = vars.tls.defaultIssuer;
-        server = vars.tls.acmeServerProduction;
-      })
-    ] else internalCa);
+    yamls = map builtins.toJSON (
+      if vars.cloudflare then
+        [
+          (mkAcmeIssuer {
+            name = vars.tls.stagingIssuer;
+            server = vars.tls.acmeServerStaging;
+          })
+          (mkAcmeIssuer {
+            name = vars.tls.defaultIssuer;
+            server = vars.tls.acmeServerProduction;
+          })
+        ]
+      else
+        internalCa
+    );
   };
 }

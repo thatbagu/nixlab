@@ -6,7 +6,11 @@
 # router, is served nixlab's installer, and comes up with SSH open, ready
 # for `nixlab install`. (The installer has no test harness inside: it's
 # watched from outside.)
-{ pkgs, mkTools, vars }:
+{
+  pkgs,
+  mkTools,
+  vars,
+}:
 
 let
   inherit (pkgs) lib;
@@ -37,9 +41,19 @@ pkgs.testers.runNixOSTest {
       environment.systemPackages = [ pkgs.netcat ];
     };
     server = {
-      environment.systemPackages = [ netboot pkgs.netcat ];
+      environment.systemPackages = [
+        netboot
+        pkgs.netcat
+      ];
       # What nixlab netboot asks to have open.
-      networking.firewall = { allowedUDPPorts = [ 67 69 4011 ]; allowedTCPPorts = [ 64172 ]; };
+      networking.firewall = {
+        allowedUDPPorts = [
+          67
+          69
+          4011
+        ];
+        allowedTCPPorts = [ 64172 ];
+      };
       security.sudo.wheelNeedsPassword = false;
     };
   };

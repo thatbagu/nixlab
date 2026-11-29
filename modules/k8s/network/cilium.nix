@@ -28,13 +28,23 @@
       8472 # Cilium's VXLAN tunnel (pod network between nodes)
     ];
     # Pod traffic to the host.
-    trustedInterfaces = [ "cilium_host" "cilium_net" "lxc+" ];
+    trustedInterfaces = [
+      "cilium_host"
+      "cilium_net"
+      "lxc+"
+    ];
   };
 
-  lbService = { ip, sharingKey ? null }: {
-    loadBalancerIP = ip;
-    annotations = {
-      "lbipam.cilium.io/ips" = ip;
-    } // lib.optionalAttrs (sharingKey != null) { "lbipam.cilium.io/sharing-key" = sharingKey; };
-  };
+  lbService =
+    {
+      ip,
+      sharingKey ? null,
+    }:
+    {
+      loadBalancerIP = ip;
+      annotations = {
+        "lbipam.cilium.io/ips" = ip;
+      }
+      // lib.optionalAttrs (sharingKey != null) { "lbipam.cilium.io/sharing-key" = sharingKey; };
+    };
 }

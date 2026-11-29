@@ -8,7 +8,9 @@
   # Its NixOS module: natively, or translated into a pod on Kubernetes.
   native = {
     port = 8096;
-    state = { "/var/lib/jellyfin" = "10Gi"; };
+    state = {
+      "/var/lib/jellyfin" = "10Gi";
+    };
     nixos = app: { services.jellyfin.enable = true; };
   };
 }

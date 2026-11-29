@@ -11,8 +11,15 @@
 vars:
 
 let
-  hex = length: { generate = "hex"; inherit length; };
-  wireguard = half: { generate = "wireguard"; pair = "wireguard_server"; inherit half; };
+  hex = length: {
+    generate = "hex";
+    inherit length;
+  };
+  wireguard = half: {
+    generate = "wireguard";
+    pair = "wireguard_server";
+    inherit half;
+  };
 in
 {
   pihole_password = hex 24;
@@ -32,8 +39,10 @@ in
   wireguard_server_private_key = wireguard "private";
   wireguard_server_public_key = wireguard "public";
   wireguard_server_endpoint =
-    if vars.cloudflare then { default = "vpn.${vars.domain}"; }
-    else { external = "the public IP or DNS name VPN clients connect to"; };
+    if vars.cloudflare then
+      { default = "vpn.${vars.domain}"; }
+    else
+      { external = "the public IP or DNS name VPN clients connect to"; };
 
   auth_client_id.external = "the OAuth client ID from your login provider (auth.provider), with https://login.${vars.domain}/oauth2/callback as its callback URL";
   auth_client_secret.external = "that OAuth client's secret";

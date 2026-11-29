@@ -74,9 +74,9 @@
   # gitops.engine = "flux";  # Flux instead of Argo CD (no web UI, lighter)
   # metallb.enable = true;   # fixed LAN IPs for services (off: k3s' load balancer, on node IPs)
   # longhorn.enable = true;  # replicated volumes across nodes (off: k3s' local-path, per node)
-  ingress.enable = true;     # the gateway (Traefik): https://<app>.<domain> for apps
+  ingress.enable = true; # the gateway (Traefik): https://<app>.<domain> for apps
   certManager.enable = true; # TLS certificates (Let's Encrypt with Cloudflare, else an internal CA)
-  pihole.enable = true;      # LAN DNS with ad blocking (off: the VPN uses upstreamDns)
+  pihole.enable = true; # LAN DNS with ad blocking (off: the VPN uses upstreamDns)
   # The VPN (WireGuard) is vpn.enable, below.
 
   # ============================================================
@@ -153,7 +153,11 @@
     apps = {
       enable = false;
       schedule = "15 2 * * *"; # UTC (unlike the others)
-      retain = { daily = 7; weekly = 4; monthly = 6; };
+      retain = {
+        daily = 7;
+        weekly = 4;
+        monthly = 6;
+      };
       # volumes = [ "myns/my-claim" ];  # beyond nixlab.webApp's and nixlab's own
     };
   };
@@ -178,21 +182,25 @@
     retention = "15d";
     storage = "20Gi"; # Prometheus' Longhorn volume
     alerts = {
-      telegram = { enable = false; chatId = 0; };       # monitoring_telegram_bot_token
-      discord.enable = false;                            # monitoring_discord_webhook_url
-      email = {                                          # monitoring_smtp_password
+      telegram = {
+        enable = false;
+        chatId = 0;
+      }; # monitoring_telegram_bot_token
+      discord.enable = false; # monitoring_discord_webhook_url
+      email = {
+        # monitoring_smtp_password
         enable = false;
         to = "you@example.com";
         from = "nixlab@example.com";
         smarthost = "smtp.example.com:587";
         username = "nixlab@example.com";
       };
-      webhook.enable = false;                            # monitoring_webhook_url
+      webhook.enable = false; # monitoring_webhook_url
       # Push to your phone with the ntfy app (docs: Monitoring & Alerts).
-      ntfy.enable = false;                               # monitoring_ntfy_url
+      ntfy.enable = false; # monitoring_ntfy_url
       # Pinged every minute while monitoring works, e.g. a healthchecks.io
       # check: it alerts you when the pings stop (cluster or monitoring down).
-      deadMansSwitch.enable = false;                     # monitoring_deadmans_switch_url
+      deadMansSwitch.enable = false; # monitoring_deadmans_switch_url
     };
   };
 
@@ -220,16 +228,19 @@
     time = "03:30"; # the master's start time (node's local time)
     spacingMinutes = 15;
     allowReboot = true;
-    rebootWindow = { lower = "03:00"; upper = "06:00"; };
+    rebootWindow = {
+      lower = "03:00";
+      upper = "06:00";
+    };
   };
 
   # MetalLB IP pool — must be within your LAN but outside your DHCP range
   metallbPool = "192.168.1.192/26";
 
   # Specific IPs assigned from the MetalLB pool for each service
-  piholeIp    = "192.168.1.250"; # Pi-hole DNS/web UI
+  piholeIp = "192.168.1.250"; # Pi-hole DNS/web UI
   wireguardIp = "192.168.1.194"; # WireGuard VPN endpoint
-  nginxIp     = "192.168.1.193"; # the gateway (Traefik): every app's HTTPS
+  nginxIp = "192.168.1.193"; # the gateway (Traefik): every app's HTTPS
 
   # Upstream DNS server (usually your router)
   upstreamDns = "192.168.1.1";

@@ -6,19 +6,30 @@
 {
   # The script (POSIX sh, curl and jq): records are { name; zone; proxied;
   # ip ? null }; the token is read from tokenFile.
-  script = { records, publicIp ? null, tokenFile }:
+  script =
+    {
+      records,
+      publicIp ? null,
+      tokenFile,
+    }:
     let
       zones = lib.unique (map (r: r.zone) records);
       zoneVar = zone: "ZONE_ID_${toString (lib.lists.findFirstIndex (z: z == zone) 0 zones)}";
-    in ''
+    in
+    ''
       CF_TOKEN=$(cat ${tokenFile})
 
-      ${if publicIp != null then ''
-        # A fixed public IP (cloudflare.publicIp): no lookup.
-        CURRENT_IP=${publicIp}
-      '' else ''
-        CURRENT_IP=$(curl -sf https://api.ipify.org)
-      ''}
+      ${
+        if publicIp != null then
+          ''
+            # A fixed public IP (cloudflare.publicIp): no lookup.
+            CURRENT_IP=${publicIp}
+          ''
+        else
+          ''
+            CURRENT_IP=$(curl -sf https://api.ipify.org)
+          ''
+      }
       echo "Public IP: $CURRENT_IP"
 
       get_zone_id() {
@@ -72,8 +83,14 @@
 
       ${lib.concatStringsSep "\n" (
         map (zone: "${zoneVar zone}=$(get_zone_id \"${zone}\") || exit 1") zones
-        ++ map (r: "update_record \"$" + zoneVar r.zone + "\" \"${r.name}\" ${lib.boolToString r.proxied}"
-          + lib.optionalString ((r.ip or null) != null) " ${r.ip}") records)}
+        ++ map (
+          r:
+          "update_record \"$"
+          + zoneVar r.zone
+          + "\" \"${r.name}\" ${lib.boolToString r.proxied}"
+          + lib.optionalString ((r.ip or null) != null) " ${r.ip}"
+        ) records
+      )}
     '';
 
   # How often it runs: a fixed IP only needs keeping (hourly), a changing

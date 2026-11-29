@@ -6,7 +6,11 @@
 # merged key by key.
 let
   vars = import ./vars.nix userVars;
-  users = (import ./services/vpn/users.nix { inherit lib vars; config = null; }).wireguardUsers;
+  users =
+    (import ./services/vpn/users.nix {
+      inherit lib vars;
+      config = null;
+    }).wireguardUsers;
   enabledUsers = lib.filterAttrs (_: user: user.enabled) users;
 in
 # Pi-hole admin/API password: Pi-hole itself and external-dns' Pi-hole provider.
@@ -104,12 +108,14 @@ lib.optionals vars.layers.pihole [
   }
 ]
 # WireGuard peers' public keys (private keys stay on the clients).
-++ lib.optionals (vars.layers.vpn || vars.nativeVpn) (lib.mapAttrsToList (_: user: {
-  namespace = vars.namespaces.wireguard;
-  secretName = "wireguard-secrets";
-  secretKey = user.publicKeySecret;
-  sopsSecretName = user.publicKeySecret;
-}) enabledUsers)
+++ lib.optionals (vars.layers.vpn || vars.nativeVpn) (
+  lib.mapAttrsToList (_: user: {
+    namespace = vars.namespaces.wireguard;
+    secretName = "wireguard-secrets";
+    secretKey = user.publicKeySecret;
+    sopsSecretName = user.publicKeySecret;
+  }) enabledUsers
+)
 # Single sign-on: the OIDC client secret Nextcloud and Dex share.
 ++ lib.optionals (vars.features.sso && vars.features.nextcloud) [
   {
@@ -136,25 +142,28 @@ lib.optionals vars.layers.pihole [
 # S3 credentials for backups (Longhorn's backup target, or the off-site copy).
 # Longhorn reads these exact key names; AWS_ENDPOINTS isn't secret (`value`
 # entries are literals, not SOPS keys).
-++ lib.optionals vars.backups.needsS3Keys ([
-  {
+++ lib.optionals vars.backups.needsS3Keys (
+  [
+    {
+      namespace = vars.namespaces.longhorn;
+      secretName = "backup-s3";
+      secretKey = "AWS_ACCESS_KEY_ID";
+      sopsSecretName = "backup_s3_access_key_id";
+    }
+    {
+      namespace = vars.namespaces.longhorn;
+      secretName = "backup-s3";
+      secretKey = "AWS_SECRET_ACCESS_KEY";
+      sopsSecretName = "backup_s3_secret_access_key";
+    }
+  ]
+  ++ lib.optional (vars.backups.s3EndpointInUse != "") {
     namespace = vars.namespaces.longhorn;
     secretName = "backup-s3";
-    secretKey = "AWS_ACCESS_KEY_ID";
-    sopsSecretName = "backup_s3_access_key_id";
+    secretKey = "AWS_ENDPOINTS";
+    value = vars.backups.s3EndpointInUse;
   }
-  {
-    namespace = vars.namespaces.longhorn;
-    secretName = "backup-s3";
-    secretKey = "AWS_SECRET_ACCESS_KEY";
-    sopsSecretName = "backup_s3_secret_access_key";
-  }
-] ++ lib.optional (vars.backups.s3EndpointInUse != "") {
-  namespace = vars.namespaces.longhorn;
-  secretName = "backup-s3";
-  secretKey = "AWS_ENDPOINTS";
-  value = vars.backups.s3EndpointInUse;
-})
+)
 # Monitoring: Grafana's admin login and the enabled notification channels'
 # secrets (mounted into Alertmanager as files).
 # The Telegram proxy's secret (32 hex characters).
@@ -168,12 +177,14 @@ lib.optionals vars.layers.pihole [
 ++ lib.optionals vars.monitoring.enable (
   let
     alerts = vars.monitoring.alerts;
-    notify = enabled: key: sops: lib.optional enabled {
-      namespace = vars.namespaces.monitoring;
-      secretName = "alertmanager-notifications";
-      secretKey = key;
-      sopsSecretName = sops;
-    };
+    notify =
+      enabled: key: sops:
+      lib.optional enabled {
+        namespace = vars.namespaces.monitoring;
+        secretName = "alertmanager-notifications";
+        secretKey = key;
+        sopsSecretName = sops;
+      };
   in
   [
     {

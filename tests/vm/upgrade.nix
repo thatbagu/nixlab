@@ -6,7 +6,14 @@
 # template), a CRD version still stored but no longer served.
 #
 # Webhook configurations are left out: their services don't run here.
-{ pkgs, mkTestLab, testLib, inputs, allLayersOff, labArgs }:
+{
+  pkgs,
+  mkTestLab,
+  testLib,
+  inputs,
+  allLayersOff,
+  labArgs,
+}:
 
 let
   previousVersion = "v0.31.1";
@@ -22,11 +29,19 @@ let
   after = (mkTestLab { }).nixidyEnv.environmentPackage;
 
   # The cluster itself: k3s and nothing else.
-  cluster = mkTestLab { secretsFile = ./secrets.yaml; overrides = allLayersOff; };
+  cluster = mkTestLab {
+    secretsFile = ./secrets.yaml;
+    overrides = allLayersOff;
+  };
   k = "k3s kubectl";
   apply = pkgs.writeShellApplication {
     name = "apply-render";
-    runtimeInputs = with pkgs; [ kubectl findutils gnugrep gawk ];
+    runtimeInputs = with pkgs; [
+      kubectl
+      findutils
+      gnugrep
+      gawk
+    ];
     text = ''
       # apply-render <env> <for real: yes|no>
       ENV=$1 real=$2
@@ -74,7 +89,12 @@ testLib.mkVmTest {
       cores = 2;
       diskSize = 4096;
       emptyDiskImages = [ 8192 ];
-      fileSystems."/persist" = { device = "/dev/vdb"; fsType = "ext4"; autoFormat = true; neededForBoot = true; };
+      fileSystems."/persist" = {
+        device = "/dev/vdb";
+        fsType = "ext4";
+        autoFormat = true;
+        neededForBoot = true;
+      };
     };
     system.activationScripts = {
       vmTestAgeKey.text = ''
@@ -96,11 +116,21 @@ testLib.mkVmTest {
     }
     {
       name = "the previous release's render (${previousVersion}), applied for real";
-      steps = [ { succeed = "KUBECONFIG=/etc/rancher/k3s/k3s.yaml ${apply}/bin/apply-render ${before} yes"; timeout = 900; } ];
+      steps = [
+        {
+          succeed = "KUBECONFIG=/etc/rancher/k3s/k3s.yaml ${apply}/bin/apply-render ${before} yes";
+          timeout = 900;
+        }
+      ];
     }
     {
       name = "the current render applies over it";
-      steps = [ { succeed = "KUBECONFIG=/etc/rancher/k3s/k3s.yaml ${apply}/bin/apply-render ${after} no"; timeout = 900; } ];
+      steps = [
+        {
+          succeed = "KUBECONFIG=/etc/rancher/k3s/k3s.yaml ${apply}/bin/apply-render ${after} no";
+          timeout = 900;
+        }
+      ];
     }
   ];
 }

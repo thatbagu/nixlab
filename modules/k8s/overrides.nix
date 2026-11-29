@@ -6,7 +6,12 @@
 # (overrides.nixos, for the nodes, is mkNixlab's.) A misspelled app is an
 # error naming the apps; a release the app doesn't have fails as a release
 # with no chart (Nix names the path).
-{ lib, config, userVars, ... }:
+{
+  lib,
+  config,
+  userVars,
+  ...
+}:
 
 let
   inherit (import ../../lib { inherit lib; }) deepForce;
@@ -18,14 +23,22 @@ in
   # assertion below names it).
   config.nixidy.applicationImports = [
     # (mkIf, not a shape that depends on the name: that would loop.)
-    ({ name, ... }: {
-      helm.releases = lib.mkIf (apps ? ${name})
-        (lib.mapAttrs (_: values: { values = deepForce values; }) (releasesOf name (apps.${name} or { })));
-    })
+    (
+      { name, ... }:
+      {
+        helm.releases = lib.mkIf (apps ? ${name}) (
+          lib.mapAttrs (_: values: { values = deepForce values; }) (releasesOf name (apps.${name} or { }))
+        );
+      }
+    )
   ];
 
   config.nixidy.assertions = map (app: {
     assertion = config.applications ? ${app};
-    message = "vars.nix overrides.${app}: there's no app ${app} (the apps: ${lib.concatStringsSep ", " (lib.sort (a: b: a < b) (lib.filter (n: !(lib.hasPrefix "__" n)) (lib.attrNames config.applications)))})";
+    message = "vars.nix overrides.${app}: there's no app ${app} (the apps: ${
+      lib.concatStringsSep ", " (
+        lib.sort (a: b: a < b) (lib.filter (n: !(lib.hasPrefix "__" n)) (lib.attrNames config.applications))
+      )
+    })";
   }) (lib.attrNames apps);
 }

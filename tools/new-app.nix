@@ -1,11 +1,20 @@
 # nixlab new-app <name> <image> <port>: scaffold apps/<name>.nix.
 # The template and the reserved names are Nix; the script fills them in,
 # pins the image digest (crane) and writes the file.
-{ pkgs, lib, vars, mkTool, ... }:
+{
+  pkgs,
+  lib,
+  vars,
+  mkTool,
+  ...
+}:
 
 let
   # Names nixlab itself uses (rendered directories, namespaces).
-  reserved = [ "apps" "argocd" ];
+  reserved = [
+    "apps"
+    "argocd"
+  ];
 
   # @NAME@, @IMAGE@ and @PORT@ are filled in by the script.
   templateText = ''
@@ -35,7 +44,11 @@ let
 in
 (mkTool {
   name = "new-app";
-  runtimeInputs = with pkgs; [ crane git gnused ];
+  runtimeInputs = with pkgs; [
+    crane
+    git
+    gnused
+  ];
   text = ''
     if [[ $# -ne 3 ]]; then
       echo "Usage: nixlab new-app <name> <image> <port>" >&2
@@ -79,7 +92,8 @@ in
          CI renders it, Argo CD deploys it within a few minutes.
     EOF
   '';
-}) // {
+})
+// {
   # For the tests: the scaffold must render (tests/default.nix).
   inherit templateText;
 }

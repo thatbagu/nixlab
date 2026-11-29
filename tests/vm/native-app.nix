@@ -9,16 +9,27 @@
 # a second machine, as in app-backups.nix).
 # The VM has no internet: images are preloaded (images.nix), Podman's from
 # its own file.
-{ pkgs, mkTestLab, testLib, overrides, extraAppModules }:
+{
+  pkgs,
+  mkTestLab,
+  testLib,
+  overrides,
+  extraAppModules,
+}:
 
 let
   inherit (pkgs) lib;
   images = (import ./images.nix { inherit pkgs; }).vm-native-app;
-  whoamiImage = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json)).vm-native-app.whoami;
-  lab = mkTestLab { secretsFile = ./secrets.yaml; inherit overrides extraAppModules; };
+  whoamiImage = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json))
+    .vm-native-app.whoami;
+  lab = mkTestLab {
+    secretsFile = ./secrets.yaml;
+    inherit overrides extraAppModules;
+  };
   k = "k3s kubectl";
   ip = "192.168.1.193"; # nginxIp: the gateway (MetalLB)
-  https = host: "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${host}:443:${ip} https://${host}/";
+  https =
+    host: "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${host}:443:${ip} https://${host}/";
   listener = host: "https-${lib.replaceStrings [ "." ] [ "-" ] host}";
   whoami = "whoami.yourdomain.example.com";
   kuma = "kuma.yourdomain.example.com";
@@ -35,7 +46,12 @@ testLib.mkVmTest {
       cores = 4;
       diskSize = 8192;
       emptyDiskImages = [ 12288 ];
-      fileSystems."/persist" = { device = "/dev/vdb"; fsType = "ext4"; autoFormat = true; neededForBoot = true; };
+      fileSystems."/persist" = {
+        device = "/dev/vdb";
+        fsType = "ext4";
+        autoFormat = true;
+        neededForBoot = true;
+      };
     };
     system.activationScripts = {
       vmTestAgeKey.text = ''
@@ -69,36 +85,75 @@ testLib.mkVmTest {
       name = "the gateway, its certificates and both native apps come up";
       steps = [
         { waitForUnit = "k3s.service"; }
-        { waitUntil = "${k} get nodes | grep -w Ready"; timeout = 900; }
-        { waitForUnit = "podman-whoami.service"; timeout = 300; }
-        { waitForUnit = "uptime-kuma.service"; timeout = 300; }
-        { waitUntil = "${k} -n gateway-system rollout status deploy/traefik --timeout=10s"; timeout = 600; }
-        { waitUntil = "${k} -n gateway-system wait --for=condition=Ready certificate/${listener whoami} certificate/${listener kuma} --timeout=10s"; timeout = 900; }
-        { waitUntil = "${k} -n gateway-system get svc traefik -o jsonpath='{.status.loadBalancer.ingress[0].ip}' | grep -x ${ip}"; timeout = 300; }
-        { succeed = "${k} -n gateway-system get secret ${listener whoami} -o jsonpath='{.data.ca\\.crt}' | base64 -d > /tmp/ca.crt"; }
+        {
+          waitUntil = "${k} get nodes | grep -w Ready";
+          timeout = 900;
+        }
+        {
+          waitForUnit = "podman-whoami.service";
+          timeout = 300;
+        }
+        {
+          waitForUnit = "uptime-kuma.service";
+          timeout = 300;
+        }
+        {
+          waitUntil = "${k} -n gateway-system rollout status deploy/traefik --timeout=10s";
+          timeout = 600;
+        }
+        {
+          waitUntil = "${k} -n gateway-system wait --for=condition=Ready certificate/${listener whoami} certificate/${listener kuma} --timeout=10s";
+          timeout = 900;
+        }
+        {
+          waitUntil = "${k} -n gateway-system get svc traefik -o jsonpath='{.status.loadBalancer.ingress[0].ip}' | grep -x ${ip}";
+          timeout = 300;
+        }
+        {
+          succeed = "${k} -n gateway-system get secret ${listener whoami} -o jsonpath='{.data.ca\\.crt}' | base64 -d > /tmp/ca.crt";
+        }
       ];
     }
     {
       name = "both answer over HTTPS through the gateway, from the node";
       steps = [
-        { desc = "whoami (Podman) answers";
-          waitUntil = "${https whoami} | grep -c '^Hostname:' >/dev/null"; timeout = 300; }
-        { desc = "Uptime Kuma (its NixOS module) answers";
-          waitUntil = "[ \"$(${https kuma} -o /dev/null -w '%{http_code}')\" -lt 400 ]"; timeout = 300; }
-        { desc = "no pods: the route's backend is the node itself";
-          succeed = "[ -z \"$(${k} -n kuma get pods -o name)\" ] && ${k} -n kuma get endpointslice kuma-native -o jsonpath='{.endpoints[0].addresses[0]}' | grep -x 192.168.1.2"; }
+        {
+          desc = "whoami (Podman) answers";
+          waitUntil = "${https whoami} | grep -c '^Hostname:' >/dev/null";
+          timeout = 300;
+        }
+        {
+          desc = "Uptime Kuma (its NixOS module) answers";
+          waitUntil = "[ \"$(${https kuma} -o /dev/null -w '%{http_code}')\" -lt 400 ]";
+          timeout = 300;
+        }
+        {
+          desc = "no pods: the route's backend is the node itself";
+          succeed = "[ -z \"$(${k} -n kuma get pods -o name)\" ] && ${k} -n kuma get endpointslice kuma-native -o jsonpath='{.endpoints[0].addresses[0]}' | grep -x 192.168.1.2";
+        }
       ];
     }
     {
       name = "restic backs a native app's data up to S3";
       steps = [
-        { on = "s3"; waitForUnit = "s3.service"; }
+        {
+          on = "s3";
+          waitForUnit = "s3.service";
+        }
         { succeed = "echo backed-up > /var/lib/uptime-kuma/nixlab-backup-marker"; }
-        { succeed = "systemctl start restic-backups-nixlab-kuma.service"; timeout = 600; }
-        { on = "s3"; desc = "a snapshot is in the app's repository (same layout as Kubernetes apps')";
-          succeed = "test -n \"$(ls -A /srv/s3/homelab-backup/apps/volsync/kuma-kuma/snapshots)\""; }
-        { desc = "and it holds the data";
-          succeed = "restic-nixlab-kuma ls latest | grep -c nixlab-backup-marker >/dev/null"; }
+        {
+          succeed = "systemctl start restic-backups-nixlab-kuma.service";
+          timeout = 600;
+        }
+        {
+          on = "s3";
+          desc = "a snapshot is in the app's repository (same layout as Kubernetes apps')";
+          succeed = "test -n \"$(ls -A /srv/s3/homelab-backup/apps/volsync/kuma-kuma/snapshots)\"";
+        }
+        {
+          desc = "and it holds the data";
+          succeed = "restic-nixlab-kuma ls latest | grep -c nixlab-backup-marker >/dev/null";
+        }
       ];
     }
     {
@@ -107,7 +162,10 @@ testLib.mkVmTest {
         { succeed = "echo kept > /var/lib/uptime-kuma/nixlab-test-marker"; }
         { shutdown = true; }
         { start = true; }
-        { waitForUnit = "uptime-kuma.service"; timeout = 600; }
+        {
+          waitForUnit = "uptime-kuma.service";
+          timeout = 600;
+        }
         { succeed = "grep -x kept /var/lib/uptime-kuma/nixlab-test-marker"; }
       ];
     }
