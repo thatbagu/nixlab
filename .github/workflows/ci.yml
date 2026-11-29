@@ -218,6 +218,28 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: sh tools/nixlab.sh doctor
+      # nixlab start's pieces that run on this computer, not in the VM (the
+      # macOS runner can't start the VM, but these are real macOS).
+      - name: "start: the USB disk listing runs (a runner has none)"
+        run: sh tools/nixlab.sh _usb-disks
+      - name: "start (macOS): your network, as the wizard gets it"
+        if: runner.os == 'macOS'
+        run: |
+          out=$(sh tools/nixlab.sh _lan-facts)
+          echo "$out"
+          echo "$out" | grep -qE '^NIXLAB_LAN_SUBNET=[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$'
+          echo "$out" | grep -qE '^NIXLAB_LAN_GATEWAY=[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'
+      - name: "start (macOS): an installer announced on the network is found (dns-sd)"
+        if: runner.os == 'macOS'
+        run: |
+          # A stand-in installer: the same mDNS service the real one announces.
+          dns-sd -R "nixlab installer on ci" _nixlab-installer._tcp local. 22 v=1 arch=x86_64-linux >/dev/null &
+          reg=$!
+          sleep 3
+          sh tools/nixlab.sh _discover "$RUNNER_TEMP/found" || true
+          kill "$reg"
+          cat "$RUNNER_TEMP/found"
+          grep -qE "$(printf '\t')[0-9.]+$(printf '\t')x86_64-linux$" "$RUNNER_TEMP/found"
       - name: A homelab repo, rendered, and a tool, through static Nix
         if: runner.os == 'Linux'
         env:

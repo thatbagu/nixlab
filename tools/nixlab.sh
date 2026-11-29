@@ -246,8 +246,25 @@ discover_macos() {
       rm -f "$res"
     done
     mv "$1.new" "$1"; rm -f "$browse"
+    [ -z "${NIXLAB_DISCOVER_ONCE:-}" ] || return 0
     sleep 2
   done
+}
+
+# usb_disks: the USB disks, as "device<TAB>description" lines.
+usb_disks() {
+  if [ "$(uname -s)" = Darwin ]; then
+    diskutil list external physical | awk '/^\/dev\/disk[0-9]+ \(external, physical\)/ {print $1}' | while read -r d; do
+      info=$(diskutil info "$d")
+      # An empty card reader slot: no size.
+      printf '%s\n' "$info" | grep -q 'Disk Size: *0 B' && continue
+      printf '%s\t%s\n' "$d" "$(printf '%s\n' "$info" | awk -F': *' '/Disk Size:/ {split($2, s, " ("); size = s[1]} /Media Name:/ {name = $2} END {print size ", " name}')"
+    done
+  else
+    # Empty slots (a card reader without a card) report as 0-byte USB disks: skipped.
+    lsblk -d -n -p -b -o PATH,SIZE,TRAN,MODEL | awk '$3 == "usb" && $2 > 0 {
+      d = $1; size = sprintf("%.1f GB", $2 / 1e9); $1 = ""; $2 = ""; $3 = ""; sub(/^ +/, ""); print d "\t" size ", " $0 }'
+  fi
 }
 
 # write_usb: nixlab's installer onto a USB stick, from this release.
@@ -267,14 +284,7 @@ write_usb() {
     [ "$(sha256 "$file.part")" = "$sum" ] || { rm -f "$file.part"; die "the download doesn't match its checksum; try again"; }
     mv "$file.part" "$file"
   fi
-  # The USB disks, as "device<TAB>description" lines.
-  if [ "$(uname -s)" = Darwin ]; then
-    disks=$(diskutil list external physical | awk '/^\/dev\/disk[0-9]+ \(external, physical\)/ {print $1}' | while read -r d; do
-      printf '%s\t%s\n' "$d" "$(diskutil info "$d" | awk -F': *' '/Disk Size:/ {split($2, s, " ("); size = s[1]} /Media Name:/ {name = $2} END {print size ", " name}')"
-    done)
-  else
-    disks=$(lsblk -d -n -p -o PATH,SIZE,TRAN,MODEL | awk '$3 == "usb" {d = $1; $1 = ""; $3 = ""; print d "\t" $0}')
-  fi
+  disks=$(usb_disks)
   [ -n "$disks" ] || die "no USB stick found: plug one in and run this again"
   say "USB disks:"
   printf '%s\n' "$disks" | awk -F'\t' '{printf "    %s  %s\n", $1, $2}' >&2
@@ -373,6 +383,13 @@ run_macos() {
 
 [ $# -ge 1 ] || usage
 case "$1" in -h|--help|help) usage ;; esac
+
+# For CI: start's pieces that run on this computer, one at a time.
+case "$1" in
+  _lan-facts) lan_facts_macos; echo "NIXLAB_LAN_SUBNET=${NIXLAB_LAN_SUBNET:-}"; echo "NIXLAB_LAN_GATEWAY=${NIXLAB_LAN_GATEWAY:-}"; exit 0 ;;
+  _discover) NIXLAB_DISCOVER_ONCE=1 discover_macos "$2"; exit 0 ;;
+  _usb-disks) usb_disks; exit 0 ;;
+esac
 
 if [ "$(uname -s)" = Darwin ]; then
   run_macos "$@"
