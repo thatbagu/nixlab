@@ -33,9 +33,80 @@ in
 rec {
   inherit vars;
 
+  # A route as its exposure says (vars.nix exposure): annotated with its
+  # level; "none" drops it; "lan" lets only exposure.sourceRanges in: with
+  # Traefik, through an ipAllowList middleware in the route's namespace
+  # (first, before a login); with Cilium's gateway (which has no per-route
+  # filter), by attaching it to the lan Gateway, whose address only those
+  # ranges reach (services/core/gateway.nix). Returns the objects to deploy
+  # (the route, its middleware) and the route's entry for the gateway.
+  # `setting` says where its level is changed, for error messages.
+  exposeRoute =
+    {
+      name,
+      namespace,
+      exposure,
+      route,
+      setting ? "${name}: exposure",
+    }:
+    let
+      errors = vars.exposure.errors name exposure;
+      lan = exposure == "lan";
+      cilium = vars.ingressImplementation == "cilium";
+      middlewareName = "nixlab-lan-${name}";
+      middleware = {
+        apiVersion = "traefik.io/v1alpha1";
+        kind = "Middleware";
+        metadata = {
+          name = middlewareName;
+          inherit namespace;
+          annotations."argocd.argoproj.io/sync-options" = "SkipDryRunOnMissingResource=true";
+        };
+        # Traefik sees the client's own address: through the edge proxy by
+        # the PROXY protocol, otherwise because the gateway's Service keeps
+        # it (externalTrafficPolicy Local, or host ports with k3s'
+        # servicelb). The address only: not X-Forwarded-For, which anyone
+        # can write.
+        spec.ipAllowList.sourceRange = vars.exposure.sourceRanges;
+      };
+      allowList = {
+        type = "ExtensionRef";
+        extensionRef = {
+          group = "traefik.io";
+          kind = "Middleware";
+          name = middlewareName;
+        };
+      };
+      spec =
+        route.spec
+        // lib.optionalAttrs (lan && cilium) {
+          parentRefs = map (p: p // { name = vars.gateway.lanName; }) route.spec.parentRefs;
+        }
+        // lib.optionalAttrs (lan && !cilium) {
+          rules = map (r: r // { filters = [ allowList ] ++ (r.filters or [ ]); }) route.spec.rules;
+        };
+      exposed =
+        lib.recursiveUpdate route {
+          metadata.annotations.${vars.exposure.annotation} = exposure;
+        }
+        // {
+          inherit spec;
+        };
+    in
+    assert lib.assertMsg (errors == [ ]) (lib.concatStringsSep "\n" errors);
+    {
+      objects = lib.optionals (exposure != "none") (
+        [ exposed ] ++ lib.optional (lan && !cilium) middleware
+      );
+      gateway.${namespace + "/" + name} = {
+        hosts = route.spec.hostnames or [ ];
+        inherit exposure setting;
+      };
+    };
+
   # One web app: a Deployment, a Service, optional persistent volumes and an
-  # HTTPS route at https://<host> through the gateway (LAN, and VPN peers
-  # allowed to reach the LAN). Returns a nixidy module defining
+  # HTTPS route at https://<host> through the gateway (who reaches it:
+  # `exposure`, your LAN and the VPN by default). Returns a nixidy module defining
   # `applications.<name>` (and registering the host with the gateway).
   # Pod affinity that prefers worker nodes (labelled node-role=worker by
   # nixlab), keeping the master free for the control plane. Preferred, not
@@ -87,6 +158,10 @@ rec {
       extraMounts ? [ ], # more mounts in the app's container (volumeMount attrsets)
       healthcheck ? null, # the path the status page checks ("/" by default)
       auth ? false, # only people in auth.allowedEmails get in, after logging in (vars.nix auth)
+      exposure ? null,
+      # who can reach it: "public", "lan" (your LAN and the VPN) or "none"
+      # (no route); default "lan", or "public" for a host under edge.domains
+      serviceAccountToken ? false, # mount the pod's Kubernetes API token (only for apps that talk to the API)
       vpnEgress ? null,
       # { provider; env ? { }; secretEnv ? { }; }: the app's outgoing
       # traffic through a commercial VPN (gluetun), with a kill switch
@@ -174,6 +249,7 @@ rec {
                 nodeSelector."kubernetes.io/hostname" = node;
               }
               // {
+                automountServiceAccountToken = serviceAccountToken;
                 securityContext = {
                   seccompProfile.type = "RuntimeDefault";
                 }
@@ -293,6 +369,12 @@ rec {
           value = v;
         }) responseHeaders;
       };
+      level = vars.exposure.of host exposure;
+      routed = host != null && vars.layers.ingress;
+      exposed = exposeRoute {
+        inherit name namespace route;
+        exposure = level;
+      };
       route = {
         apiVersion = "gateway.networking.k8s.io/v1";
         kind = "HTTPRoute";
@@ -351,19 +433,23 @@ rec {
           ]
           ++ pvcs
           # Without the gateway there's nothing to serve it.
-          ++ lib.optional (host != null && vars.layers.ingress) route
+          ++ lib.optionals routed exposed.objects
           ++ extraResources
         );
       };
-      nixlab.gateway.hosts = lib.optional (host != null && vars.layers.ingress) host;
+      nixlab.gateway.hosts = lib.optional (routed && level != "none") host;
+      nixlab.gateway.exposures = lib.optionalAttrs routed exposed.gateway;
       # Its volumes, for per-app backups (core/app-backups.nix).
       nixlab.backupVolumes = map (v: {
         inherit namespace;
         inherit (v) claim;
       }) volumes;
       nixlab.healthchecks = lib.optionalAttrs (healthcheck != null) { ${name} = healthcheck; };
-      nixlab.auth.apps = lib.optionalAttrs (auth && host != null && vars.layers.ingress) {
-        ${name} = { inherit namespace; };
+      nixlab.auth.apps = lib.optionalAttrs (auth && routed) {
+        ${name} = {
+          inherit namespace;
+          exposure = level;
+        };
       };
       nixlab.routes = lib.optionalAttrs (host != null && vars.layers.ingress) {
         ${name} = {
@@ -397,9 +483,15 @@ rec {
       backupClaims ? [ ], # PersistentVolumeClaims to back up (per-app backups)
       syncWave ? 4,
       extraResources ? [ ], # more Kubernetes objects (attrsets) for this app
+      exposure ? null, # as nixlab.webApp's
     }:
     let
       routed = host != null && vars.layers.ingress;
+      level = vars.exposure.of host exposure;
+      exposed = exposeRoute {
+        inherit name namespace route;
+        exposure = level;
+      };
       route = {
         apiVersion = "gateway.networking.k8s.io/v1";
         kind = "HTTPRoute";
@@ -429,9 +521,10 @@ rec {
       applications.${name} = {
         inherit namespace syncWave;
         helm.releases.${name} = { inherit chart values; };
-        yamls = map builtins.toJSON (lib.optional routed route ++ extraResources);
+        yamls = map builtins.toJSON (lib.optionals routed exposed.objects ++ extraResources);
       };
-      nixlab.gateway.hosts = lib.optional routed host;
+      nixlab.gateway.hosts = lib.optional (routed && level != "none") host;
+      nixlab.gateway.exposures = lib.optionalAttrs routed exposed.gateway;
       nixlab.routes = lib.optionalAttrs routed {
         ${name} = {
           inherit
@@ -445,13 +538,16 @@ rec {
       nixlab.backupVolumes = map (claim: { inherit namespace claim; }) backupClaims;
     };
 
-  # A PostgreSQL database for an app: one pod with its volume (backed up like
-  # an app's), a Service at <name>.<namespace>.svc:5432, and a generated
+  # A PostgreSQL database for an app: one pod with its volume, a Service at
+  # <name>.<namespace>.svc:5432, and a generated
   # password in the Secret <name>, key password (`nix run .#secrets -- sync`
   # makes it); the user and database are `username` and `database`. Use it
   # from your app with
   #   secretEnv.DB_PASSWORD = { secret = "<name>"; key = "password"; };
   # e.g. { nixlab, ... }: nixlab.database { name = "myapp-db"; namespace = "myapp"; }
+  # With backups on, a nightly pg_dump (backups.dumpSchedule) lands on the
+  # volume <name>-dumps, which is what's backed up, not the live database's
+  # files (lib/pg-dump.nix); nixlab restore-db restores from it.
   database =
     {
       name,
@@ -467,8 +563,32 @@ rec {
         "app.kubernetes.io/name" = name;
       };
       claim = "${name}-data";
+      dumps = vars.backups.enable || vars.backups.apps.enable;
+      dump = import ./pg-dump.nix {
+        name = "${name}-dump";
+        inherit namespace image database;
+        claim = "${name}-dumps";
+        inherit (vars) storageClass;
+        size = storage;
+        schedule = vars.backups.dumpSchedule;
+        host = name;
+        user = username;
+        passwordSecret = name;
+        prefix = database;
+        # nixlab restore-db and restore-all find the databases by it.
+        labels."nixlab/database" = name;
+      };
     in
     {
+      # Its nightly dump, with backups on (next to it, as Nextcloud's).
+      applications."${name}-dump" = lib.mkIf dumps {
+        inherit namespace;
+        syncWave = syncWave + 1;
+        yamls = map builtins.toJSON [
+          dump.pvc
+          dump.cronJob
+        ];
+      };
       applications.${name} = {
         inherit namespace syncWave;
         yamls = map builtins.toJSON [
@@ -496,6 +616,7 @@ rec {
               template = {
                 metadata = { inherit labels; };
                 spec = {
+                  automountServiceAccountToken = false;
                   securityContext = {
                     runAsUser = 70;
                     runAsGroup = 70;
@@ -506,6 +627,7 @@ rec {
                     {
                       name = "postgres";
                       inherit image;
+                      securityContext.allowPrivilegeEscalation = false;
                       env = [
                         {
                           name = "POSTGRES_DB";
@@ -582,14 +704,20 @@ rec {
           }
         ];
       };
-      # Its password, generated; username and database, literal.
+      # Its password, generated; username and database, literal. (Postgres
+      # reads it only when it creates the database.)
       nixlab.appSecrets.${name} = {
         inherit namespace;
         keys.password = {
           generate = 32;
+          database = "kubectl -n ${namespace} exec statefulset/${name} -- psql -U ${username} -d ${database} -c \"ALTER USER ${username} PASSWORD '<new password>'\"";
         };
       };
-      nixlab.backupVolumes = [ { inherit namespace claim; } ];
+      # Its dumps, not its live files.
+      nixlab.backupVolumes = lib.optional dumps {
+        inherit namespace;
+        claim = "${name}-dumps";
+      };
     };
 
   # One app, two ways to run it: on Kubernetes (like nixlab.webApp), or
@@ -670,6 +798,7 @@ rec {
             secretEnv
             ;
           command = args.command or null;
+          exposure = vars.exposure.of host (args.exposure or null);
           stateSizes = state;
           inherit stateOn devices;
           env = lib.mapAttrs (_: toString) env;
@@ -716,6 +845,8 @@ rec {
     # A module (it needs pkgs to read the file), returned inside imports:
     # app modules return attrsets.
     {
+      # (move-app refuses these: lib/apps-data.nix)
+      nixlab.composeApps = [ name ];
       imports = [
         (
           { pkgs, ... }:
@@ -955,6 +1086,7 @@ rec {
                   }
                 );
                 hostAliases = lib.attrNames services;
+                exposure = vars.exposure.of host (args.exposure or null);
                 # Its data (the named volumes) on the node, or on the NAS.
                 stateOn = args.stateOn or "node";
               }

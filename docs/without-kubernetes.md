@@ -24,6 +24,8 @@ nixlab.app {
 }
 ```
 
+Lan apps (`exposure = "lan"`, the default) answer only `lan.subnet`, `vpn.subnet` and the master itself; Caddy refuses everyone else, any global IPv6 address included, with 403. Public apps answer anyone, and with Cloudflare get a DDNS record at your public IP. See [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure).
+
 It works on several machines too. Each app runs on its `node`, and Caddy on the first master proxies to it; on the other machines, an app's port and node-exporter (with monitoring) accept only the master's address. There's no failover: when a machine is down, its apps are down until it's back.
 
 ## What you keep
@@ -40,7 +42,7 @@ With `pihole.enable = true;`, Pi-hole runs natively on the master as your LAN's 
 
 ## The VPN
 
-With `vpn.enable = true;`, WireGuard runs natively on the master, from the same `wireguardUsers`, groups and keys as the cluster's VPN (`nixlab add-wg-user` works the same). Each peer may reach its group's `allowedNetworks` (admins: everything), plus the master's DNS and gateway. Forward UDP 51820 on your router to the master. Both are tested in a VM: an admin reaches another peer, and a family member can't.
+With `vpn.enable = true;`, WireGuard runs natively on the master, from the same `wireguardUsers`, groups and keys as the cluster's VPN (`nixlab add-wg-user` works the same). As on Kubernetes, an admin may reach everything and any other peer only DNS and its group's `allowedNetworks`: the master's gateway (Caddy, the apps) only when those include the master's address (`family`'s LAN does), and VPN clients' DNS is Pi-hole on the master, at the VPN server's address (`upstreamDns` without Pi-hole). Changing users or groups takes effect at the deploy: the VPN restarts with its rules rebuilt. Forward UDP 51820 on your router to the master. Both are tested in a VM: an admin reaches another peer, and a family member can't.
 
 ## DDNS
 
@@ -53,7 +55,8 @@ With `monitoring.enable = true;`, Prometheus and Alertmanager run on the master,
 - a filesystem almost full;
 - a disk failing (with the SMART exporter);
 - a failed upgrade;
-- a native app that stopped.
+- a native app that stopped;
+- a failed systemd unit (a restic backup, DDNS, any service) for 15 minutes.
 
 Notifications use the same `monitoring.alerts` settings and secrets as the cluster's (Telegram, Discord, email, webhook, ntfy, the dead man's switch). There's no Grafana in this mode: Prometheus' own UI is at `http://127.0.0.1:9090` on the master (`ssh -L 9090:127.0.0.1:9090 <master>`).
 
@@ -70,7 +73,7 @@ The platform's Kubernetes layers don't run, and have no native replacement yet:
 
 These are turned off by default with `kubernetes.enable = false`. An app that needs Kubernetes, such as `nixlab.webApp`, `chartApp`, `composeApp` or a native app's Kubernetes runtime, stops the build with its name, so nothing is silently skipped.
 
-This is new and experimental. It's tested in VMs, but not yet on real labs: `vm-no-kubernetes` (one machine: no k3s, a Podman app answering over HTTPS through Caddy) and `vm-no-kubernetes-multi` (two machines: both apps through the master's Caddy, the worker's app never on its own port, and with the worker down, the master's app keeps working while the worker's fails). The native versions of the layers above come next.
+This is new and experimental. It's tested in VMs, but not yet on real labs: `vm-no-kubernetes` (one machine: no k3s, a Podman app answering over HTTPS through Caddy) and `vm-no-kubernetes-multi` (two machines: both apps through the master's Caddy, the worker's app never on its own port, and with the worker down, the master's app keeps working while the worker's fails) and `vm-exposure` (from outside `lan.subnet` a public app answers and a lan app refuses; from inside, both answer). The native versions of the layers above come next.
 
 ## Switching back
 

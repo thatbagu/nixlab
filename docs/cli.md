@@ -10,11 +10,14 @@ In your homelab repository. `nix develop` (or direnv with `use flake`) puts `nix
 
 | Command | What it does |
 |---|---|
+| `nixlab start` | Set up your first lab, step by step. Asks only what it can't find out, finds your machine on the network (booted from nixlab's installer), pairs with it using the code on its screen, installs it, and ends with your apps' addresses and the router settings to make. One machine for now; add more with add-node. |
 | `nixlab init [--format nix\|toml\|yaml]` | Create your keys and the encrypted secrets.yaml. Safe to run again: after a change to your settings it adds the secrets new settings need, and leaves the rest alone. --format toml or yaml: the settings move from vars.nix to vars.toml or vars.yaml (the same settings). |
 | `nixlab doctor` | Check your repository and the machines. Before or after installing; says how to fix each problem. Changes nothing. |
 | `nixlab install <node> <target> [--yes] [--dry-run]` | Install a node over SSH, erasing its disk. target: how to reach it, e.g. root@192.168.1.20. Other options go to nixos-anywhere. |
 | `nixlab add-node <name> <root@IP> [--master] [--disk /dev/sda] [--address IP] [--yes] [--dry-run]` | Add a machine: its entry in vars.nix (or .toml, .yaml), then the install. It joins the cluster when it boots. The machine: any Linux with SSH. |
 | `nixlab replace-node <old> <new> <root@IP> [--disk /dev/sda] [--no-wait] [--yes] [--dry-run]` | Put a new machine in place of a node (e.g. a dead one). Drains the old node, gives the new one its role in vars.nix (or .toml, .yaml), installs it, then forgets the old node and its Longhorn disk. |
+| `nixlab discover [--json]` | Find machines running nixlab's installer on your network. They announce themselves (mDNS) once booted from the installer's USB stick or nixlab netboot. |
+| `nixlab pair <address> [--key ~/.ssh/nixlab-cluster] [--json]` | Give a machine running the installer your key, with the code on its screen. Then shows its hardware and the disk it would install on (the largest internal one). |
 | `nixlab netboot` | Serve the installer over the network (PXE). Install new machines without a USB stick: they come up as nixlab-installer. Needs sudo; Ctrl-C stops it. |
 | `nixlab reinstall <node> [--yes] [--dry-run] [--new-cluster]` | Reinstall a running node from scratch, remotely. --new-cluster: the only master. It backs every app up, reinstalls, lets the workers join the new cluster and restores every app. |
 | `nixlab unlock <node> [--dry-run]` | Unlock an encrypted node waiting for its passphrase. Gives its boot stage the passphrase from secrets.yaml, waits for it to boot, and enrolls its TPM again. |
@@ -22,10 +25,10 @@ In your homelab repository. `nix develop` (or direnv with `use flake`) puts `nix
 | `nixlab upgrade [<node>] [--dry-run]` | Run the nightly upgrade now. Each node builds main of your repository and switches, one at a time, masters first. Push your changes first. |
 | `nixlab status` | The whole lab on one screen. Every node, the apps, certificates, backups and Longhorn's volumes, over SSH. Read-only. |
 | `nixlab new-app <name> <image> <port>` | Add an app (apps/&lt;name&gt;.nix). Writes apps/&lt;name&gt;.nix with the image pinned by digest. Commit and push: Argo CD deploys it. |
-| `nixlab move-app <app> native\|kubernetes [--node <hostname>] [--dry-run]` | Move an app between Kubernetes and running natively, with its data. The data is copied before the switch; then it sets runtime (and node) in the app's file: commit and push. |
+| `nixlab move-app <app> native\|kubernetes [--node <hostname>] [--dry-run]` | Move an app between Kubernetes and running natively, with its data. The data is copied before the switch (an app on Kubernetes stops first, its GitOps paused); then it sets runtime (and node) in the app's file, or says what to set in vars.nix for a catalog app: commit and push. Not for Compose apps. |
 | `nixlab routes [--json]` | List every app's address, where it runs, and its backups. From your repository, offline: host, app, Kubernetes or the node it runs on, its volumes and whether they're backed up. |
 | `nixlab add-wg-user <name>` | Add a VPN user and print their WireGuard config. Stores their keys in secrets.yaml and gives them the next free address. |
-| `nixlab secrets list \| sync [--yes] \| set <value> [--generate] \| get <value>` | The cluster's Kubernetes Secrets (secrets/k8s/). list: every value and where it comes from. sync: create what's missing (run it after turning something on). set/get: one value, in every Secret that carries it. |
+| `nixlab secrets list \| sync [--yes] \| set <value> [--generate] [--force] \| get <value>` | The cluster's Kubernetes Secrets (secrets/k8s/). list: every value and where it comes from. sync: create what's missing (run it after turning something on). set/get: one value, in every Secret that carries it. |
 | `nixlab rekey [--finish] [--dry-run]` | Replace the age key that encrypts secrets.yaml. First a new key joins the old one everywhere and secrets.yaml is encrypted for it; commit and push; then --finish removes the old key. |
 | `nixlab render` | Render the Kubernetes manifests into ./result. The same render CI pushes for Argo CD. |
 | `nixlab update [list \| apply <id>]` | Update inputs, charts and images. One change at a time, each checked; what the weekly CI job runs. |
@@ -37,8 +40,9 @@ On the masters, over SSH. Most need `sudo`. A node only has the commands for wha
 | Command | What it does |
 |---|---|
 | `nixlab backup-now <namespace>/<claim>` | Back one volume up now (per-app backups). |
-| `nixlab restore <namespace>/<claim> [--as-of <time>] [--yes]` | Restore one volume from its backups. Stops its apps meanwhile and starts them again; --as-of: the last backup before that time. |
+| `nixlab restore <namespace>/<claim> [--as-of <time>] [--yes]` | Restore one volume from its backups. Replaces its contents (newer files go); stops its apps meanwhile, pausing Argo CD or Flux, and starts them again; --as-of: the last backup before that time. |
 | `nixlab restore-all --as-of <time> [--yes]` | Restore every volume as it was at one moment. After a new cluster: its first backups are of empty volumes, so a time is needed. |
+| `nixlab restore-db <namespace>/<name> [<dump file>] [--yes]` | Restore a nixlab.database from a dump. The newest dump by default; stops the apps reading its Secret meanwhile. Restore its &lt;name&gt;-dumps volume first for an older one. |
 | `nixlab restore-nextcloud-db [<dump file>] [--yes]` | Restore Nextcloud's database from a dump. The newest dump by default; sets Nextcloud's database user up again and tells sync clients. |
 | `nixlab longhorn-reset-node <node> [--yes]` | Forget a reinstalled node's old Longhorn disk. Its degraded volumes then rebuild onto the new disk; nixlab reinstall runs it. |
 | `nixlab longhorn-prune-backups [--older-than <days>] [--yes]` | Delete backups of volumes that no longer exist. Lists them and asks first; keeps ones newer than 7 days (--older-than). |

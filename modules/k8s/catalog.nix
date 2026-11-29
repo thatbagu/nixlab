@@ -53,7 +53,8 @@ let
     name: app:
     cat.tagOf {
       inherit name nixpkgs;
-      settings = app;
+      # The login is the gateway's, not the image's.
+      settings = removeAttrs app [ "auth" ];
     };
 
   # The nixlab.app call for an app: natively its NixOS module; on Kubernetes
@@ -70,7 +71,13 @@ let
         inherit (app) host node runtime;
         inherit (e.native) port state;
         healthcheck = e.meta.health;
+        # Who can reach it: apps.<name>.exposure, else the entry's default
+        # (else nixlab.app's: lan, or public under edge.domains).
+        exposure = app.exposure or e.meta.exposure or null;
       }
+      # A login page in front (vars.nix auth; Kubernetes only: nixlab.app
+      # refuses it for native apps).
+      // lib.optionalAttrs (app.auth or false) { auth = true; }
       // (
         if app.runtime == "native" then
           { nixos = nixosOf name app; }
@@ -96,6 +103,29 @@ in
       (lib.filterAttrs (name: a: runtimeOf name a == "kubernetes" && catalog.${name} ? native) enabled);
   # Names in vars.nix apps that the catalog doesn't have.
   unknown = lib.filter (n: !(catalog ? ${n})) (lib.attrNames (userVars.apps or { }));
+  # Settings neither apps.<name> (options.nix) nor the app's entry
+  # (meta.settings) has: most likely a typo, which would otherwise be
+  # silently ignored (apps.vaultwarden.singups).
+  unknownSettings =
+    let
+      # (Not the module system's own: _module, _freeformOptions.)
+      typed = lib.filter (n: !lib.hasPrefix "_" n) (
+        lib.attrNames (
+          (lib.evalModules { modules = [ ../vars/options.nix ]; }).options.apps.type.getSubOptions [ ]
+        )
+      );
+    in
+    lib.concatLists (
+      lib.mapAttrsToList (
+        name: a:
+        let
+          known = typed ++ lib.attrNames (catalog.${name}.meta.settings or { });
+        in
+        map (k: "apps.${name}.${k}: unknown setting (known: ${lib.concatStringsSep ", " known})") (
+          lib.subtractLists known (lib.attrNames a)
+        )
+      ) (lib.filterAttrs (n: _: catalog ? ${n}) (userVars.apps or { }))
+    );
   # Apps turned on in a form their entry doesn't have, or that can't run here.
   formErrors = lib.concatLists (
     lib.mapAttrsToList (
@@ -132,6 +162,12 @@ in
         [
           "apps.${name}.nixos: ${name} has no NixOS form to apply it to (it runs only on Kubernetes)"
         ]
+      else if (a.exposure or null) != null && catalog.${name} ? module then
+        [
+          "apps.${name}.exposure: ${name} is public by nature (the edge proxy routes it, not as an app): remove the setting"
+        ]
+      else if (a.exposure or null) != null then
+        (import ../vars/derive.nix userVars).exposure.errors "apps.${name}" a.exposure
       else
         [ ]
     ) enabled

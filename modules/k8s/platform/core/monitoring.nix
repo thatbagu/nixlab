@@ -2,6 +2,7 @@
   lib,
   charts,
   vars,
+  nixlab,
   ...
 }:
 
@@ -36,11 +37,22 @@ let
   # Each node's last nightly upgrade (modules/nixos/base/auto-upgrade writes
   # it there), for the NixlabUpgradeFailed alert.
   textfileArg = "--collector.textfile.directory=/host/root/var/lib/nixlab-metrics";
+  # And the nodes' failed systemd units (NodeSystemdUnitFailed, the full
+  # flavor's NodeSystemdServiceFailed): the systemd collector asks systemd
+  # over the host's D-Bus socket, through the host's root mounted read-only
+  # at /host/root (hostRootFsMount, on by default).
+  nodeExporter = {
+    extraArgs = [
+      textfileArg
+      "--collector.systemd"
+    ];
+    env.DBUS_SYSTEM_BUS_ADDRESS = "unix:path=/host/root/run/dbus/system_bus_socket";
+  };
 
   values = {
     # The chart's own filesystem excludes are its defaultArgs (node-exporter
-    # chart 6+); extraArgs come after them: only the textfile directory.
-    prometheus-node-exporter.extraArgs = [ textfileArg ];
+    # chart 6+); extraArgs come after them: the textfile directory, systemd.
+    prometheus-node-exporter = nodeExporter;
     # k3s runs etcd, the scheduler, controller-manager and kube-proxy inside
     # the k3s process without exposed metrics: don't scrape or alert on them.
     kubeEtcd.enabled = false;
@@ -178,6 +190,10 @@ let
   # Per-app backups (VolSync): its metrics drive AppBackupOutOfSync.
   appBackups = vars.backups.apps.enable or false;
 
+  # cert-manager's metrics port: the name its chart gives the controller
+  # Service's port (tests/default.nix checks it against the render).
+  certManagerPort = "http-metrics";
+
   serviceMonitors = [
     (serviceMonitor {
       name = "longhorn";
@@ -192,7 +208,7 @@ let
         "app.kubernetes.io/name" = "cert-manager";
         "app.kubernetes.io/component" = "controller";
       };
-      port = "tcp-prometheus-servicemonitor";
+      port = certManagerPort;
     })
   ]
   ++ gitopsMetrics.objects
@@ -220,8 +236,11 @@ let
   # prometheus-community/prometheus: a plain Prometheus server (no operator, no
   # Grafana, no sidecars), Alertmanager, node-exporter and kube-state-metrics.
   # Same nixlab alerts and notification channels; the essential standard
-  # alerts (and the Watchdog) come from monitoring-rules-essential.nix.
-  essentialRules = import ./monitoring-rules-essential.nix;
+  # alerts (and the Watchdog) come from monitoring-rules-essential.nix, which
+  # also alerts when one of nixlab's scrape jobs finds nothing to scrape.
+  essentialRules = import ./monitoring-rules-essential.nix {
+    scrapeJobs = map (j: j.job_name) lightScrapeConfigs;
+  };
 
   # Scrape the platform's metrics endpoints (no ServiceMonitors without the
   # operator): keep the endpoints of one Service port in one namespace.
@@ -283,6 +302,41 @@ let
     ];
   };
 
+  # (Longhorn's and cert-manager's only with them: ScrapeJobMissing below
+  # expects every job to find something.)
+  lightScrapeConfigs =
+    lib.optional vars.layers.longhorn (scrapeService {
+      job = "longhorn";
+      ns = vars.namespaces.longhorn;
+      service = "longhorn-backend";
+      port = "manager";
+    })
+    ++ lib.optional vars.layers.certManager (scrapeService {
+      job = "cert-manager";
+      ns = vars.namespaces.dns;
+      service = "cert-manager";
+      port = certManagerPort;
+    })
+    ++ [
+      smartScrape
+      # Alertmanager's own health (AlertmanagerFailedToSendAlerts, ...): the
+      # chart doesn't scrape it.
+      (scrapeService {
+        job = "alertmanager";
+        ns = namespace;
+        service = "prometheus-alertmanager";
+        port = "http";
+      })
+    ]
+    ++ gitopsMetrics.scrapeConfigs
+    ++ lib.optional appBackups (scrapeService {
+      job = "volsync";
+      ns = "volsync-system";
+      service = "volsync-metrics";
+      port = "https";
+      https = true;
+    });
+
   lightValues = {
     server = {
       inherit (m) retention;
@@ -309,31 +363,7 @@ let
     serverFiles."alerting_rules.yml".groups = rules.groups ++ essentialRules.groups;
     # The chart pastes this under scrape_configs: one YAML list item per job
     # (a JSON object is valid YAML).
-    extraScrapeConfigs = lib.concatMapStrings (job: "- ${builtins.toJSON job}\n") (
-      [
-        (scrapeService {
-          job = "longhorn";
-          ns = vars.namespaces.longhorn;
-          service = "longhorn-backend";
-          port = "manager";
-        })
-        (scrapeService {
-          job = "cert-manager";
-          ns = vars.namespaces.dns;
-          service = "cert-manager";
-          port = "tcp-prometheus-servicemonitor";
-        })
-        smartScrape
-      ]
-      ++ gitopsMetrics.scrapeConfigs
-      ++ lib.optional appBackups (scrapeService {
-        job = "volsync";
-        ns = "volsync-system";
-        service = "volsync-metrics";
-        port = "https";
-        https = true;
-      })
-    );
+    extraScrapeConfigs = lib.concatMapStrings (job: "- ${builtins.toJSON job}\n") lightScrapeConfigs;
 
     alertmanager = {
       enabled = true;
@@ -363,8 +393,7 @@ let
         limits.memory = "192Mi";
       };
     };
-    prometheus-node-exporter = {
-      extraArgs = [ textfileArg ];
+    prometheus-node-exporter = nodeExporter // {
       resources = {
         requests = {
           cpu = "10m";
@@ -428,10 +457,19 @@ let
     };
   };
   grafanaRouted = m.flavor != "light" && vars.layers.ingress;
+  # Your LAN and the VPN only (lib/k8s-apps.nix exposeRoute).
+  grafanaExposed = nixlab.exposeRoute {
+    name = "grafana";
+    inherit namespace;
+    exposure = "lan";
+    route = grafanaRoute;
+    setting = null;
+  };
 in
 {
   config = lib.mkIf (m.enable && vars.kube) {
     nixlab.gateway.hosts = lib.optional grafanaRouted grafanaHost;
+    nixlab.gateway.exposures = lib.optionalAttrs grafanaRouted grafanaExposed.gateway;
     applications.monitoring = {
       inherit namespace;
       # After Longhorn (Prometheus' volume), before the apps whose metrics it
@@ -473,7 +511,7 @@ in
             inherit values;
           };
           yamls = map builtins.toJSON (
-            serviceMonitors ++ [ prometheusRule ] ++ lib.optional grafanaRouted grafanaRoute
+            serviceMonitors ++ [ prometheusRule ] ++ lib.optionals grafanaRouted grafanaExposed.objects
           );
         }
     );

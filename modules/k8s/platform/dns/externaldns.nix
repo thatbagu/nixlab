@@ -157,9 +157,11 @@ let
     extraArgs = [
       "--exclude-domains=signal.${vars.domain}"
       "--exclude-domains=nextcloud.${vars.domain}"
-      # Only objects that opt in are published. Apps are LAN/VPN-only by
-      # default: their Ingress points at nginx's LAN IP, which is useless (and
-      # reveals your hostnames) in public DNS.
+      # Only objects that opt in are published, and nixlab's own routes
+      # don't: a route's record would point at the gateway's LAN address,
+      # useless (and revealing your hostnames) in public DNS. Public apps
+      # (exposure = "public") get their record from DDNS instead, at your
+      # public IP; lan ones get none (Pi-hole resolves them on the LAN).
       "--annotation-filter=nixlab/public in (true)"
     ];
   };

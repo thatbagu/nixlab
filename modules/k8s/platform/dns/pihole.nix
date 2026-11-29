@@ -2,6 +2,7 @@
   lib,
   charts,
   vars,
+  nixlab,
   ...
 }:
 
@@ -77,12 +78,52 @@ let
     };
   };
 
+  # Its web UI at http://pihole.home and http://pihole.test (LAN names,
+  # plain HTTP: no public certificate exists for them).
+  piholeRoute = nixlab.exposeRoute {
+    name = "pihole";
+    namespace = vars.namespaces.pihole;
+    exposure = "lan";
+    setting = null;
+    route = {
+      apiVersion = "gateway.networking.k8s.io/v1";
+      kind = "HTTPRoute";
+      metadata = {
+        name = "pihole";
+        namespace = vars.namespaces.pihole;
+      };
+      spec = {
+        parentRefs = [
+          {
+            inherit (vars.gateway) name namespace;
+            sectionName = "http";
+          }
+        ];
+        hostnames = [
+          "pihole.home"
+          "pihole.test"
+        ];
+        rules = [
+          {
+            backendRefs = [
+              {
+                name = "pihole-web";
+                port = 80;
+              }
+            ];
+          }
+        ];
+      };
+    };
+  };
+
   # Final values are the defaults merged with custom values
   finalValues = lib.recursiveUpdate piholeDefaults piholeValues;
 
 in
 {
   # Pi-hole - network-wide ad blocking
+  nixlab.gateway.exposures = lib.mkIf (vars.layers.pihole && vars.layers.ingress) piholeRoute.gateway;
   applications.pihole = lib.mkIf vars.layers.pihole {
     namespace = vars.namespaces.pihole;
     syncWave = 2;
@@ -90,39 +131,7 @@ in
       chart = charts.mojo2600.pihole;
       values = finalValues;
     };
-    # Its web UI at http://pihole.home and http://pihole.test (LAN names,
-    # plain HTTP: no public certificate exists for them).
-    yamls = lib.optional vars.layers.ingress (
-      builtins.toJSON {
-        apiVersion = "gateway.networking.k8s.io/v1";
-        kind = "HTTPRoute";
-        metadata = {
-          name = "pihole";
-          namespace = vars.namespaces.pihole;
-        };
-        spec = {
-          parentRefs = [
-            {
-              inherit (vars.gateway) name namespace;
-              sectionName = "http";
-            }
-          ];
-          hostnames = [
-            "pihole.home"
-            "pihole.test"
-          ];
-          rules = [
-            {
-              backendRefs = [
-                {
-                  name = "pihole-web";
-                  port = 80;
-                }
-              ];
-            }
-          ];
-        };
-      }
-    );
+    # Your LAN and the VPN only (lib/k8s-apps.nix exposeRoute).
+    yamls = lib.optionals vars.layers.ingress (map builtins.toJSON piholeRoute.objects);
   };
 }

@@ -21,7 +21,7 @@ The VPN uses `10.0.100.0/24`:
 - `10.0.100.1` - WireGuard server (caddy sidecar also listens here)
 - `10.0.100.2` and up - clients (assigned per user in `vars.wireguardUsers`)
 
-DNS for VPN clients is `vars.piholeIp` - Pi-hole blocks ads and resolves local hostnames for VPN users the same as LAN users. With Pi-hole off, it's `upstreamDns`.
+DNS for VPN clients is `vars.piholeIp` - Pi-hole blocks ads and resolves local hostnames for VPN users the same as LAN users. With Pi-hole off, it's `upstreamDns`. Without Kubernetes, Pi-hole runs on the master and VPN clients reach it at the VPN server's address (`10.0.100.1`).
 
 ## Adding a user
 
@@ -83,7 +83,7 @@ After running the script:
        group = "admin";
        publicKeySecret = "alice_wg_public_key";
        allowedIPs = "0.0.0.0/0, ::/0"; # admins may use a full tunnel
-       nextcloudUser = "alice"; # optional: enables Nextcloud SSO
+       nextcloudUser = "alice"; # optional: the Nextcloud account; without it, no Nextcloud
        description = "Alice - full access";
        enabled = true;
      };
@@ -171,10 +171,12 @@ Install [WireGuard for Windows](https://www.wireguard.com/install/). Use "Import
 
 ## Access groups
 
-The `group` field decides what a peer may reach through the tunnel, and the WireGuard server **enforces** it (a `WG-PEERS` iptables chain in the WireGuard pod):
+The `group` field decides what a peer may reach through the tunnel, and the WireGuard server **enforces** it (a `WG-PEERS` iptables chain in the WireGuard pod; without Kubernetes, `NIXLAB-WG-PEERS` on the master, emptied and refilled whenever the VPN restarts, so a removed or demoted user loses their access at the deploy):
 
-- `admin` - unrestricted: LAN, cluster, internet egress through home.
-- every other group - only Pi-hole DNS (port 53), the Caddy proxy (the VPN server address, port 443, i.e. Nextcloud) and the group's `allowedNetworks`. Everything else, including other peers and internet egress, is dropped.
+- `admin` - unrestricted: LAN, cluster, internet egress through home. Its `allowedNetworks` isn't used: to restrict a peer, put it in another group.
+- every other group - only DNS (port 53, at the clients' DNS server), the Caddy proxy (the VPN server address, port 443, i.e. Nextcloud) and the group's `allowedNetworks`. Everything else, including other peers and internet egress, is dropped. The gateway too, unless the group's networks include its address (`nginxIp`; without Kubernetes, the master's address, where Caddy serves the apps): `family`'s LAN does, `friends` and `guests` reach no apps until you give them its address.
+
+A `group` that isn't one of these (or of `vpn.groups`) is a configuration error.
 
 The default groups:
 
@@ -226,5 +228,7 @@ handle @alice {
 (plus `header_up X-Remote-Auth "{$NEXTCLOUD_SSO_SECRET}"` and `header_up X-Real-IP {remote_host}`). `header_up` replaces any value the client sent, so a VPN user can't claim another user's name.
 
 Requests from unrecognized VPN IPs get a 403, as do VPN users without `nextcloudUser`.
+
+With [single sign-on](./sso.md) it's the same: Nextcloud answers only the addresses of VPN users with `nextcloudUser`, and everyone else gets a 403. `nextcloudUser` is the only thing that maps a VPN user onto a Nextcloud account, the admin included (`nextcloudUser = "admin"` gives a VPN user the admin account, on purpose). A VPN user without it who is named like a Nextcloud account (`admin`, or another user's `nextcloudUser`) is refused at render time: SSO would otherwise sign them in to that account in your own apps.
 
 On the Nextcloud side, an `.htaccess` rule (written by the chart's `before-starting` hook) turns `X-Remote-User` into `REMOTE_USER` **only when `X-Remote-Auth` equals `nextcloud_sso_secret`**, which only Caddy has. Combined with WireGuard binding each key to one VPN address, nobody can log in as someone else, and nothing but Caddy can use the header at all.

@@ -46,6 +46,7 @@ let
         };
       in
       map (n: "apps.${n}: there's no ${n} in nixlab's catalog (docs: App Catalog lists them)") c.unknown
+      ++ c.unknownSettings
       ++ c.formErrors
       ++ lib.concatMap (
         n:

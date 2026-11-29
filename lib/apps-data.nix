@@ -1,7 +1,47 @@
 # What the tools need to know about the apps, from the render: each native
 # app and each Kubernetes app's volumes (move-app), and every route (routes).
-{ lib, config }:
+# With pkgs and userVars, NixOS-module apps (native ones, and the catalog's
+# on Kubernetes) also get nativeDirs: each state path as their node keeps it
+# (lib/native-state.nix: DynamicUser services under /var/lib/private).
+{
+  lib,
+  config,
+  pkgs ? null,
+  userVars ? null,
+  stateVersion ? "24.05",
+}:
 
+let
+  nativeState = import ./native-state.nix { inherit lib; };
+  dirsOf =
+    module: state:
+    let
+      dynamic = nativeState.dynamicStateDirs (
+        nativeState.servicesOf { inherit pkgs module stateVersion; }
+      );
+    in
+    lib.genAttrs state (nativeState.persisted dynamic);
+  catalog =
+    if userVars == null then
+      null
+    else
+      import ../modules/k8s/catalog.nix {
+        inherit lib userVars;
+      };
+  # The catalog's apps on Kubernetes: their native form's directories.
+  catalogDirs =
+    if pkgs == null || catalog == null then
+      { }
+    else
+      lib.listToAttrs (
+        map (
+          a:
+          lib.nameValuePair a.name (
+            dirsOf (catalog.nixosOf a.name a.settings) (lib.attrNames catalog.catalog.${a.name}.native.state)
+          )
+        ) catalog.kubernetesApps
+      );
+in
 {
   native = lib.mapAttrs (
     _: a:
@@ -12,10 +52,13 @@
     // {
       module = a.nixos != null;
     }
+    // lib.optionalAttrs (pkgs != null && a.nixos != null) { nativeDirs = dirsOf a.nixos a.state; }
   ) config.nixlab.nativeApps;
+  # Apps from a Compose file (nixlab.composeApp): move-app doesn't move them.
+  compose = config.nixlab.composeApps or [ ];
   kubernetes = lib.filterAttrs (_: v: v.volumes != [ ]) (
     lib.mapAttrs (
-      _: app:
+      name: app:
       let
         d = lib.findFirst (o: o.kind == "Deployment" || o.kind == "StatefulSet") null app.objects;
         pod = if d == null then null else d.spec.template.spec;
@@ -24,7 +67,8 @@
           (lib.findFirst (v: v.name == name) { } (pod.volumes or [ ])).persistentVolumeClaim.claimName
             or null;
       in
-      {
+      lib.optionalAttrs (catalogDirs ? ${name}) { nativeDirs = catalogDirs.${name}; }
+      // {
         namespace = if d == null then null else d.metadata.namespace;
         volumes =
           if d == null then

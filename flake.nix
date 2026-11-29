@@ -97,7 +97,18 @@
 
       # docs/options/: every vars.nix setting by topic, from modules/vars/options.nix.
       # Regenerate: rm -r docs/options && cp -r "$(nix build --print-out-paths .#options-doc)" docs/options && chmod -R u+w docs/options
-      packages.${system}.options-doc = import ./modules/vars/doc.nix { inherit pkgs; };
+      packages = {
+        ${system} = {
+          options-doc = import ./modules/vars/doc.nix { inherit pkgs; };
+          # nixlab's ready-made installer, the USB image `nixlab start` writes
+          # (pairing, no key inside): one per kind of machine, built by CI
+          # and published with each release.
+          installer-iso = import ./tools/installer-iso.nix { inherit pkgs; };
+        };
+        aarch64-linux.installer-iso = import ./tools/installer-iso.nix {
+          pkgs = inputs.nixpkgs.legacyPackages.aarch64-linux;
+        };
+      };
 
       # `nix flake check` runs everything in tests/ (see tests/default.nix).
       checks.${system} = import ./tests {

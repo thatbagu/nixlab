@@ -175,12 +175,15 @@ in
       "d /var/lib/rancher/k3s/agent/etc/kubelet.conf.d 0755 root root -"
       "L+ /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/50-nixlab-graceful-shutdown.conf - - - - ${kubeletShutdown}"
     ];
-    # Firewall: only what the cluster needs from the LAN. LoadBalancer/NodePort
-    # traffic is DNATed to pods in PREROUTING (FORWARD, not filtered here), so
-    # it isn't affected. etcd (2379/2380) opens only between several masters.
-    # With lan.restrictClusterPorts, the cluster's own ports answer only
-    # lan.subnet: flannel's VXLAN is unauthenticated (anyone reaching it could
-    # inject packets into the pod network), and nothing else needs the others.
+    # Firewall: only what the cluster needs from the LAN. etcd (2379/2380)
+    # opens only between several masters. With lan.restrictClusterPorts, the
+    # cluster's own ports answer only lan.subnet: flannel's VXLAN is
+    # unauthenticated (anyone reaching it could inject packets into the pod
+    # network), and nothing else needs the others. NodePorts are DNATed to
+    # pods in PREROUTING, so they go through FORWARD, not the input rules:
+    # a FORWARD rule (below) keeps those to lan.subnet and the pod network.
+    # (Cilium handles them in eBPF, before iptables: there nixlab's own
+    # LoadBalancer Services have no NodePorts instead, nixidy.nix.)
     networking.firewall = {
       allowedTCPPorts = [
         22
@@ -199,13 +202,46 @@ in
           to = 32767;
         }
       ];
-      extraCommands = mkIf lanOnly ''
+      # The NodePort rule is removed first on every firewall start (it isn't
+      # in the NixOS firewall's chains), so turning the setting off takes it
+      # away.
+      extraCommands = ''
+        ${concatMapStrings
+          (p: ''
+            while iptables -t mangle -D FORWARD -p ${p} -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport 30000:32767 -j nixlab-nodeports 2>/dev/null; do :; done
+          '')
+          [
+            "tcp"
+            "udp"
+          ]
+        }
+        iptables -t mangle -F nixlab-nodeports 2>/dev/null && iptables -t mangle -X nixlab-nodeports || true
+      ''
+      + optionalString lanOnly ''
         iptables -A nixos-fw -s ${vars.lan.subnet} -p tcp -m multiport --dports ${
           concatMapStringsSep "," toString clusterTcp
         },30000:32767 -j nixos-fw-accept
         iptables -A nixos-fw -s ${vars.lan.subnet} -p udp -m multiport --dports ${
           concatMapStringsSep "," toString clusterUdp
         },30000:32767 -j nixos-fw-accept
+        # NodePorts: from lan.subnet (nodes masquerade pods' traffic to other
+        # nodes as their own) and the pod network (k3s' servicelb forwards
+        # to them from its pods); from anywhere else, dropped. In the mangle
+        # table, which comes before every filter rule (kube-router's network
+        # policy chains accept pod traffic in filter's FORWARD first).
+        iptables -t mangle -N nixlab-nodeports
+        iptables -t mangle -A nixlab-nodeports -s ${vars.lan.subnet} -j RETURN
+        iptables -t mangle -A nixlab-nodeports -s ${k8sVars.gateway.podCidr} -j RETURN
+        iptables -t mangle -A nixlab-nodeports -j DROP
+        ${concatMapStrings
+          (p: ''
+            iptables -t mangle -I FORWARD -p ${p} -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport 30000:32767 -j nixlab-nodeports
+          '')
+          [
+            "tcp"
+            "udp"
+          ]
+        }
       '';
       inherit (network.firewall) trustedInterfaces;
       # Strict reverse-path filtering drops asymmetric overlay/LB traffic.

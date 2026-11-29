@@ -70,6 +70,8 @@ in
     lib'.webApp {
       inherit name namespace image;
       port = 8080;
+      # statusPage.exposure: your LAN and the VPN by default.
+      exposure = userVars.statusPage.exposure or "lan";
       env.GATUS_CONFIG_PATH = "/config/config.yaml";
       runAsUser = 65534;
       extraResources = [
