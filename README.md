@@ -64,8 +64,10 @@ Turn on apps from the catalog, or add your own, one file each in `apps/`:
 
 ```nix
 # vars.nix
-apps.jellyfin.enable = true;
-apps.vaultwarden.enable = true;
+apps = {
+  jellyfin.enable = true;
+  vaultwarden.enable = true;
+};
 ```
 
 ```nix
