@@ -1244,9 +1244,9 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ) "each app runs on its node")
       (is (lib.hasInfix "-s 192.168.1.10 --dport 8081 -j nixos-fw-accept" w.networking.firewall.extraCommands) "the worker takes its app's port from the master only")
       (is (
-        lib.hasInfix "-s 192.168.1.10 --dport 9100 -j nixos-fw-accept" w.networking.firewall.extraCommands
+        lib.hasInfix "-s 192.168.1.10 -m multiport --dports 9100,9633 -j nixos-fw-accept" w.networking.firewall.extraCommands
         && w.services.prometheus.exporters.node.enable
-      ) "the worker's node-exporter, scraped by the master only")
+      ) "the worker's exporters (node, SMART), scraped by the master only")
       (is (
         lib.elem "192.168.1.11:9100" targets && lib.elem "127.0.0.1:9100" targets
       ) "the master monitors both machines")
@@ -1254,8 +1254,16 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         m.services.prometheus.enable && !w.services.prometheus.enable && !(w.services.caddy.enable or false)
       ) "the platform runs on the master, not the worker")
       (is (
-        !(lib.hasInfix "--dports 9100,9633" w.networking.firewall.extraCommands)
+        !(lib.hasInfix "192.168.1.0/24 -m multiport --dports 9100,9633" w.networking.firewall.extraCommands)
       ) "the worker's exporters aren't open to the LAN (only the master scrapes them)")
+      (is (lib.hasInfix "-s 192.168.1.0/24 -m multiport --dports 9100,9633"
+        (mkTestLab {
+          overrides = {
+            kubernetes.enable = false;
+            monitoring.enable = true;
+          };
+        }).nixosConfigurations.tworker.config.networking.firewall.extraCommands
+      ) "without Kubernetes, a master without a fixed address still scrapes the others (from the LAN)")
       # With Kubernetes, Prometheus' scrapes arrive from any node's address:
       # those only, or the LAN when a node has none (mDNS).
       (is (

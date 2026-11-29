@@ -1,14 +1,17 @@
 # The update tool's logic (see update.nix). update.nix sets digestDirs and
 # chartsDir and defines vm_images, affected_tests and snapshot.
-digestDirs=@digestDirs@
+digestDirs=(@digestDirs@)
 chartsDir=@chartsDir@
 
 summary=$(mktemp)
 note() { echo "$*" | tee -a "$summary" >&2; }
 # A pinned image: registry/name:tag@sha256:<digest>
+# The directories of digestDirs that exist.
+digestPaths() { local d; for d in "${digestDirs[@]}"; do [[ -d $d ]] && printf '%s\n' "$d"; done; return 0; }
 pinnedImages() {
-  [[ -d $digestDirs ]] || return 0
-  grep -rhoE '[a-z0-9.-]+\.[a-z]+/[a-z0-9./_-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}' "$digestDirs" | sort -u
+  local dirs; mapfile -t dirs < <(digestPaths)
+  ((${#dirs[@]})) || return 0
+  grep -rhoE '[a-z0-9.-]+\.[a-z]+/[a-z0-9./_-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}' "${dirs[@]}" | sort -u
 }
 chartFiles() { [[ -d $chartsDir ]] && find "$chartsDir" -mindepth 3 -maxdepth 3 -name default.nix | sort; }
 chartJson() { nix eval --json -f "$1"; }
@@ -135,7 +138,7 @@ apply_unit() {
       if [[ $kind == image ]]; then
         current=$(crane digest "$image")
         [[ "$current" != "$pinned" ]] || { echo "$image: already up to date" >&2; return 0; }
-        grep -rlF "$ref" "$digestDirs" | xargs sed -i "s|$ref|$image@$current|g"
+        mapfile -t dirs < <(digestPaths); grep -rlF "$ref" "${dirs[@]}" | xargs sed -i "s|$ref|$image@$current|g"
         note "image $image: new digest"
         title="$image: new digest"
         body="Image \`$image\`: the tag now points to a new build (usually security fixes)."
@@ -143,7 +146,7 @@ apply_unit() {
         next=$(crane ls "$name" | newer_tag "$tag")
         [[ -n "$next" ]] || { echo "$image: no newer tag" >&2; return 0; }
         current=$(crane digest "$name:$next")
-        grep -rlF "$ref" "$digestDirs" | xargs sed -i "s|$ref|$name:$next@$current|g"
+        mapfile -t dirs < <(digestPaths); grep -rlF "$ref" "${dirs[@]}" | xargs sed -i "s|$ref|$name:$next@$current|g"
         note "image $name: $tag → $next"
         title="$name: $tag → $next"
         body="Image \`$name\`: \`$tag\` → \`$next\`. A new version: check its release notes."
