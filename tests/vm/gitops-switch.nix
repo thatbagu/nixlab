@@ -46,7 +46,7 @@ let
   argoApps = "${k} -n argocd get applications -o custom-columns=A:.metadata.name,S:.status.sync.status,H:.status.health.status --no-headers";
   fluxApps = "${k} -n flux-system get kustomizations -o custom-columns='A:.metadata.name,R:.status.conditions[?(@.type==\"Ready\")].status' --no-headers";
   # The app's Deployment and volume, by UID, and its file.
-  uids = "${k} -n notes get deployment notes pvc notes-data -o jsonpath='{.items[*].metadata.uid}'";
+  uids = "${k} -n notes get deployment/notes pvc/notes-data -o jsonpath='{.items[*].metadata.uid}'";
   proof = "${k} -n notes exec deploy/notes -- cat /data/proof";
 
   # Every app synced: all Applications Synced and Healthy, or all
