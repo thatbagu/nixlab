@@ -190,7 +190,6 @@ let
     vpn.enable = false;
     cloudflare.enable = false;
     nextcloud.enable = false;
-    signalProxy.enable = false;
   };
 
   ssoVmOverrides = allLayersOff // {
@@ -346,7 +345,6 @@ let
       profile = "single";
       cloudflare.enable = false;
       nextcloud.enable = false;
-      signalProxy.enable = false;
     };
     replace.nodes.tmaster = {
       hostname = "tmaster";
@@ -591,7 +589,6 @@ let
     # Just the platform: no built-in apps.
     core-only.overrides = {
       nextcloud.enable = false;
-      signalProxy.enable = false;
       backups.enable = true;
     };
     backups-s3.overrides.backups = {
@@ -1076,7 +1073,8 @@ let
     # The edge proxy sharing :443 with the Telegram proxy, an extra domain
     # and TCP port, DDNS records in another zone, and the k3s tuning.
     edge.overrides = {
-      telegramProxy.enable = true;
+      apps.telegram-proxy.enable = true;
+      apps.signal-proxy.enable = true;
       edge = {
         domains = [ "example.org" ];
         tcp."22" = "cv-tui.cv.svc.cluster.local:2222";
@@ -1799,9 +1797,12 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       (is (
         (lib.head (lib.head example.rules).backendRefs).name == "uptime-kuma"
       ) "webApp: the route reaches its Service")
-      (is (lib.elem "tls-signal-yourdomain-example-com" (listeners labs.default)) "the Signal proxy gets a passthrough listener")
       (is (
-        (route labs.default "signal-proxy" "TLSRoute" "signal-proxy").hostnames
+        lib.elem "tls-signal-yourdomain-example-com" (listeners labs.edge)
+        && !(lib.elem "tls-signal-yourdomain-example-com" (listeners labs.default))
+      ) "the Signal proxy gets a passthrough listener (only when it's on)")
+      (is (
+        (route labs.edge "signal-proxy" "TLSRoute" "signal-proxy").hostnames
         == [ "signal.yourdomain.example.com" ]
       ) "the Signal proxy's TLSRoute")
       (is (
@@ -2063,11 +2064,12 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       !lib.hasInfix "cloudflare-api-token" (secretsScript labs.no-cloudflare)
     ) "Cloudflare off: the token isn't pushed")
     (is (!hasApp labs.default.nixidyEnv "backups") "backups are off by default")
-    (is (
-      hasApp labs.default.nixidyEnv "nextcloud" && hasApp labs.default.nixidyEnv "signal-proxy"
-    ) "Nextcloud and the Signal proxy are on by default")
+    (is (hasApp labs.default.nixidyEnv "nextcloud") "Nextcloud is on by default")
     (is (!hasApp labs.core-only.nixidyEnv "nextcloud") "nextcloud.enable = false: no Nextcloud")
-    (is (!hasApp labs.core-only.nixidyEnv "signal-proxy") "signalProxy.enable = false: no Signal proxy")
+    (is (
+      !hasApp labs.default.nixidyEnv "signal-proxy"
+      && hasApp (mkTestLab { overrides.apps.signal-proxy.enable = true; }).nixidyEnv "signal-proxy"
+    ) "the Signal proxy is a catalog app: off by default, on with apps.signal-proxy.enable")
     (is (
       !hasApp labs.core-only.nixidyEnv "nextcloud-db-dump"
     ) "no Nextcloud: backups without the DB dump")
@@ -3079,8 +3081,8 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && c.services.vaultwarden.config.SIGNUPS_ALLOWED == true
         && c.services.vaultwarden.config.ROCKET_PORT == 8222
       ) "apps.<name>.nixos reaches the app's service, and wins over the catalog's values (the rest stay)")
-      (is (lib.all
-        (
+      (is
+        (lib.all (
           e:
           lib.all (k: e.meta ? ${k}) [
             "category"
@@ -3088,18 +3090,21 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
             "homepage"
             "health"
           ]
-          && e ? native
-          && lib.all (k: e.native ? ${k}) [
-            "port"
-            "state"
-            "nixos"
-          ]
-        )
-        (lib.attrValues entries)
-      ) "every catalog entry says what it is and how to check it, with its native form complete")
-      (is (lib.all (e: e ? native && (e.meta.kubernetes or true)) (
-        lib.attrValues entries
-      )) "every app so far runs both ways, from its one NixOS form")
+          && (
+            e ? native
+            && lib.all (k: e.native ? ${k}) [
+              "port"
+              "state"
+              "nixos"
+            ]
+            || e ? module && e.meta.runtimes == [ "kubernetes" ]
+          )
+        ) (lib.attrValues entries))
+        "every catalog entry says what it is and how to check it: a complete NixOS form, or a module that says it's Kubernetes only"
+      )
+      (is (lib.all (
+        e: !(e ? native) || lib.elem "kubernetes" ((import ../lib { inherit lib; }).catalog.runtimesOf e)
+      ) (lib.attrValues entries)) "every app with a NixOS form runs both ways, from that one form")
       (is (refused {
         apps.jellyfin.runtime = "kubernetes";
       }) "Kubernetes asked for in a lab without k3s is refused")
@@ -4392,8 +4397,41 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         ]
       ) "Nextcloud without its layers is reported")
       (is (
-        (k8sVars { ingress.enable = false; }).errors == [ "signalProxy.enable needs ingress.enable = true" ]
+        (k8sVars {
+          ingress.enable = false;
+          apps.signal-proxy.enable = true;
+        }).errors == [ "apps.signal-proxy needs ingress.enable = true" ]
       ) "the Signal proxy without ingress is reported")
+      (is (lib.elem
+        "apps.signal-proxy needs Cloudflare (cloudflare.enable): a public certificate and DNS name"
+        (k8sVars {
+          cloudflare.enable = false;
+          apps.signal-proxy.enable = true;
+        }).errors
+      ) "the Signal proxy without Cloudflare is reported, not skipped")
+      (is (lib.elem "telegramProxy moved to the App Catalog: apps.telegram-proxy.enable = true"
+        (k8sVars { telegramProxy.enable = true; }).errors
+      ) "the old settings say where they went")
+      (is (
+        (import ../modules/k8s/catalog.nix {
+          inherit lib;
+          userVars = {
+            kubernetes.enable = false;
+            apps.telegram-proxy.enable = true;
+          };
+        }).formErrors == [ "apps.telegram-proxy (Kubernetes only): needs kubernetes.enable = true" ]
+      ) "a proxy without k3s is reported: it runs only on Kubernetes")
+      (is (
+        (import ../modules/k8s/catalog.nix {
+          inherit lib;
+          userVars.apps.signal-proxy = {
+            enable = true;
+            nixos.foo = 1;
+          };
+        }).formErrors == [
+          "apps.signal-proxy.nixos: signal-proxy has no NixOS form to apply it to (it runs only on Kubernetes)"
+        ]
+      ) "apps.<name>.nixos on an app without a NixOS form is reported, not ignored")
       (is (
         (k8sVars {
           longhorn.enable = false;

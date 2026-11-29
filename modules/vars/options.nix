@@ -270,12 +270,6 @@ in
     nextcloud = section "Nextcloud (VPN-only): files, calendar and contacts." {
       enable = withKube "Run Nextcloud.";
     };
-    signalProxy = section "A Signal TLS proxy at signal.<domain> (needs Cloudflare)." {
-      enable = withKube "Run the Signal proxy.";
-    };
-    telegramProxy = section "A Telegram proxy on port 443, disguised as HTTPS." {
-      enable = enable "Run the Telegram proxy." false;
-    };
     auth =
       section "Logging in to apps with auth = true, at https://login.<domain> (docs: Adding Apps)."
         {
