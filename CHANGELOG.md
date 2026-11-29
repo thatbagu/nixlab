@@ -12,6 +12,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 `signalProxy.enable` and `telegramProxy.enable` become `apps.signal-proxy.enable` and `apps.telegram-proxy.enable`, in the App Catalog. The Signal proxy is no longer on by default with Cloudflare. Both run on Kubernetes only. The old settings fail with a message saying where they went.
 
 
+### Under the hood
+- **Longhorn updates come one minor version at a time** (Renovate): each minor is its own pull request and none merges by itself. Longhorn only supports upgrading one minor at a time; v0.32.0 moved it from 1.11 to 1.13 in one step (fine for a fresh install; a lab on 1.11 should sync Longhorn through 1.12 when it can).
+
 ## v0.32.0: the App Catalog, switching GitOps engines live, several machines without Kubernetes
 
 *Released 2026-11-29.*
