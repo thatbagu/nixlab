@@ -136,6 +136,13 @@ testLib.mkVmTest {
     "${k} -n gateway-system get gateway nixlab -o jsonpath='class={.spec.gatewayClassName} labels={.metadata.labels} annotations={.metadata.annotations}{\"\\n\"}managers={range .metadata.managedFields[*]}{.manager}/{.operation} {end}{\"\\n\"}'"
     "${k} -n argocd get application cilium-gateway -o jsonpath='{range .status.resources[*]}{.kind}/{.name}: {.status} {.health.status} req={.requiresPruning}{\"\\n\"}{end}{.status.conditions}{\"\\n\"}{.status.operationState.message}'"
     "${k} get gatewayclass -o wide"
+    # What a request gets, and what serves it.
+    "curl -skv --max-time 10 --resolve ${host}:443:192.168.1.193 https://${host}/ 2>&1 | tail -15"
+    "${k} -n gateway-system get gateway nixlab -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}: {.message}{\"\\n\"}{end}{range .status.listeners[*]}listener {.name}: routes={.attachedRoutes} {range .conditions[*]}{.type}={.status} {.reason}; {end}{\"\\n\"}{end}'"
+    "${k} get httproute -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}: {range .status.parents[*]}{.controllerName} {range .conditions[*]}{.type}={.status} {.reason}; {end}{end}{\"\\n\"}{end}'"
+    "${k} -n kube-system get pods -o wide | grep -E 'cilium|envoy'"
+    "${k} -n kube-system logs ds/cilium-envoy --tail=20 2>&1 | tail -20"
+    "${k} -n kube-system logs deploy/cilium-operator --tail=40 2>&1 | grep -iE 'gateway|error|warn' | tail -20"
     "${k} get svc -A | grep -i -E 'LoadBalancer|gateway'"
     "journalctl -u nixlab-network-bootstrap -u argocd-bootstrap --no-pager | tail -40"
   ];
