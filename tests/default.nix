@@ -1472,6 +1472,13 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     (is (bad == { }) "every app that claims Kubernetes translates (or it says native only): ${builtins.toJSON bad}")
   ];
 
+  # Every Nix file is in nixfmt's style (`nix fmt` formats them).
+  formatting = pkgs.runCommand "formatting" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
+    cd ${lib.cleanSource ../.}
+    find . -name '*.nix' -print0 | xargs -0 nixfmt --check
+    touch $out
+  '';
+
   # nixlab's own tools (library = true: update, ...) accept nixlab's own
   # tree as the repository's root (Renovate's fixup runs `nix run
   # .#update`; after system/ moved, they refused it).

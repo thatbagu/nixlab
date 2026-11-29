@@ -77,6 +77,10 @@
       # `nix flake check` runs everything in tests/ (see tests/default.nix).
       checks.${system} = import ./tests { inherit inputs pkgs mkNixlab mkFlake mkTools; };
 
+      # `nix fmt`: nixfmt, the official Nix style (RFC 166); CI checks it
+      # (tests/default.nix: formatting).
+      formatter.${system} = pkgs.nixfmt;
+
       devShells.${system}.default = pkgs.mkShell {
         packages = (with pkgs; [ age sops colmena kubectl wireguard-tools mkpasswd openssl crane ])
           ++ [ nixidyCli ];

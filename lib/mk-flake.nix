@@ -64,6 +64,9 @@ in
     (pkgs.writeText "node-${name}" (builtins.unsafeDiscardStringContext node.config.system.build.toplevel.drvPath))) lab.nixosConfigurations
   // tools;
 
+  # `nix fmt`: your repo's Nix in nixfmt's style (the official one, RFC 166).
+  formatter.${system} = pkgs.nixfmt;
+
   # `nix develop`: nixlab, and everything the docs use.
   devShells.${system}.default = pkgs.mkShell {
     packages = (with pkgs; [ age sops colmena kubectl wireguard-tools mkpasswd openssl crane ])
