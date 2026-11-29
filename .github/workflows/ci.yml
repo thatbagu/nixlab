@@ -1,15 +1,15 @@
 # Tests for every pull request and push to main.
 #
 # nixlab's tests: `nix flake check` (tests/), split into parallel jobs.
-# Docs-only changes skip it. (Homelab repos get their own CI from template/.)
+# Docs-only changes skip the tests, but ci-ok still reports, so main's
+# required check works for them too. (Homelab repos get their own CI from
+# template/.)
 name: CI
 
 on:
   pull_request:
-    paths-ignore: ["docs/**", "**.md", "LICENSE"]
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**.md", "LICENSE"]
   workflow_dispatch:
 
 concurrency:
@@ -20,6 +20,28 @@ permissions:
   contents: read
 
 jobs:
+  # Whether anything but docs, Markdown or the license changed: the tests
+  # below only run then.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          code=true
+          if [ "$EVENT" != workflow_dispatch ] && git cat-file -e "$BASE^{commit}" 2>/dev/null \
+            && ! git diff --name-only "$BASE" HEAD | grep -qvE '^docs/|\.md$|^LICENSE$'; then
+            code=false
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   # `nix flake check`'s checks (tests/default.nix), in the template and in
   # your copy, split into parallel jobs: the slow ones (host builds, VM tests)
   # each get their own. Every job caches its Nix store between runs, so things
@@ -32,6 +54,8 @@ jobs:
   # change to tools/netboot.nix, only vm-netboot), without a hand-kept list
   # of which files matter to which test.
   checks:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # The slowest healthy job (vm-cilium-bootstrap) takes about 35 minutes:
     # a hung one is stopped here, not at GitHub's 6-hour default.
@@ -39,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [quick, quick-eval, quick-render, hosts, vm-cluster, vm-minimal, vm-sso, vm-gateway, vm-bootstrap, vm-flux-bootstrap, vm-cilium-bootstrap, vm-native-app, vm-move-app, vm-nas-app, vm-compose-app, vm-devices, vm-status-page, vm-cold-restore, vm-no-kubernetes, vm-gateway-switch, vm-native-vpn, vm-native-monitoring, vm-tunnel, vm-auth, vm-upgrade, vm-ha, vm-multinode, vm-longhorn, vm-install, vm-app-backups, vm-single, vm-install-encrypted, vm-nas, vm-power, vm-tailscale, vm-monitoring, vm-monitoring-full, vm-compose-native, vm-netboot, vm-catalog-1]
+        group: [quick, quick-eval, quick-render, hosts, vm-cluster, vm-minimal, vm-sso, vm-gateway, vm-bootstrap, vm-flux-bootstrap, vm-cilium-bootstrap, vm-native-app, vm-move-app, vm-nas-app, vm-compose-app, vm-devices, vm-status-page, vm-cold-restore, vm-no-kubernetes, vm-gateway-switch, vm-no-kubernetes-multi, vm-native-vpn, vm-native-monitoring, vm-tunnel, vm-auth, vm-upgrade, vm-ha, vm-multinode, vm-longhorn, vm-install, vm-app-backups, vm-single, vm-install-encrypted, vm-nas, vm-power, vm-tailscale, vm-monitoring, vm-monitoring-full, vm-compose-native, vm-netboot, vm-catalog-1]
     name: checks (${{ matrix.group }})
     steps:
       - uses: actions/checkout@v7
@@ -71,7 +95,7 @@ jobs:
           # everything at once: together they exhaust a runner's memory.
           filter='n: let
               g = builtins.getEnv "GROUP";
-              vmsAndHosts = [ "host-master" "host-worker" "vm-cluster" "vm-minimal" "vm-sso" "vm-gateway" "vm-bootstrap" "vm-flux-bootstrap" "vm-cilium-bootstrap" "vm-native-app" "vm-move-app" "vm-nas-app" "vm-compose-app" "vm-devices" "vm-status-page" "vm-cold-restore" "vm-no-kubernetes" "vm-gateway-switch" "vm-native-vpn" "vm-native-monitoring" "vm-tunnel" "vm-auth" "vm-upgrade" "vm-ha" "vm-multinode" "vm-longhorn" "vm-install" "vm-app-backups" "vm-single" "vm-install-encrypted" "vm-nas" "vm-power" "vm-tailscale" "vm-monitoring" "vm-monitoring-full" "vm-compose-native" "vm-netboot" "vm-catalog-1"];
+              vmsAndHosts = [ "host-master" "host-worker" "vm-cluster" "vm-minimal" "vm-sso" "vm-gateway" "vm-bootstrap" "vm-flux-bootstrap" "vm-cilium-bootstrap" "vm-native-app" "vm-move-app" "vm-nas-app" "vm-compose-app" "vm-devices" "vm-status-page" "vm-cold-restore" "vm-no-kubernetes" "vm-gateway-switch" "vm-no-kubernetes-multi" "vm-native-vpn" "vm-native-monitoring" "vm-tunnel" "vm-auth" "vm-upgrade" "vm-ha" "vm-multinode" "vm-longhorn" "vm-install" "vm-app-backups" "vm-single" "vm-install-encrypted" "vm-nas" "vm-power" "vm-tailscale" "vm-monitoring" "vm-monitoring-full" "vm-compose-native" "vm-netboot" "vm-catalog-1"];
               prefix = p: builtins.substring 0 (builtins.stringLength p) n == p;
             in
             if g == "quick" then !(builtins.elem n vmsAndHosts) && !(prefix "eval-") && !(prefix "render-")
@@ -128,6 +152,30 @@ jobs:
           done
           [ ${#charts[@]} = 0 ] || cachix push thatbagu0nixlab "${charts[@]}"
 
+  # Linters that run on every change, docs included (a few minutes): the
+  # workflows (actionlint, with shellcheck for their scripts), nixlab.sh
+  # (shellcheck; the Nix-built tools are shellchecked when they build),
+  # the Renovate preset labs extend, and the docs site's links and anchors
+  # (built with mdBook, checked offline with lychee).
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      - name: Workflows
+        run: nix shell nixpkgs#actionlint nixpkgs#shellcheck -c actionlint
+      - name: nixlab.sh
+        run: nix run nixpkgs#shellcheck -- -s sh tools/nixlab.sh
+      - name: Renovate preset
+        run: nix shell nixpkgs#renovate -c renovate-config-validator renovate/default.json5 renovate.json5
+      - name: Docs links and anchors
+        run: |
+          nix shell nixpkgs#mdbook-mermaid -c mdbook-mermaid install docs >/dev/null
+          nix shell nixpkgs#mdbook nixpkgs#mdbook-mermaid -c mdbook build docs -d "$RUNNER_TEMP/book"
+          nix shell nixpkgs#lychee -c lychee --offline --include-fragments --no-progress \
+            --root-dir "$RUNNER_TEMP/book" "$RUNNER_TEMP/book/**/*.html"
+
   # tools/nixlab.sh, nixlab without Nix installed, on machines without Nix.
   # Linux: Ubuntu's default block on user namespaces is explained; with them
   # allowed (as the message says), a homelab repo from the template,
@@ -136,6 +184,8 @@ jobs:
   # macOS: the VM can't start on GitHub's runners (no nested
   # virtualization), so only Lima's download and checksum.
   portable:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -167,7 +217,7 @@ jobs:
           sh "$GITHUB_WORKSPACE/tools/nixlab.sh" new demo
           cd demo
           # This commit of nixlab, not the released one.
-          sed -i "s|github:thatbagu/nixlab|path:$GITHUB_WORKSPACE|" flake.nix
+          sed -i "s|github:thatbagu/nixlab[^\"]*|path:$GITHUB_WORKSPACE|" flake.nix
           git add -A
           sh "$GITHUB_WORKSPACE/tools/nixlab.sh" render
           # Plain files you can open (not links into the store).
@@ -175,3 +225,18 @@ jobs:
           # A tool runs: wake without a node prints its usage (exit 2).
           status=0; sh "$GITHUB_WORKSPACE/tools/nixlab.sh" wake 2>wake.log || status=$?
           cat wake.log; [ "$status" = 2 ] && grep -q usage wake.log
+
+  # The one check main requires (its ruleset): every job above passed, or was
+  # skipped because only docs changed. A new job goes into `needs`.
+  ci-ok:
+    if: always()
+    needs: [changes, checks, portable, lint]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+          done

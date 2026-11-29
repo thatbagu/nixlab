@@ -348,6 +348,16 @@ let
         (nixlab.webApp { name = "public"; image = "docker.io/traefik/whoami:v1.11.0"; port = 80; })
       ]) ];
     };
+    # No Kubernetes, two machines: an app on each, behind the master's gateway,
+    # with the VPN, monitoring and the status page.
+    no-kubernetes-multi = {
+      overrides = { kubernetes.enable = false; vpn.enable = true; monitoring.enable = true; statusPage.enable = true;
+        nodes.tmaster.address = "192.168.1.10"; nodes.tworker.address = "192.168.1.11"; };
+      extraAppModules = [ ({ nixlab, ... }: { imports = [
+        (nixlab.app { name = "whoami"; port = 8080; image = "docker.io/traefik/whoami:v1.11.0"; runtime = "native"; node = "tmaster"; env.WHOAMI_PORT_NUMBER = 8080; })
+        (nixlab.app { name = "echo"; port = 8081; image = "docker.io/traefik/whoami:v1.11.0"; runtime = "native"; node = "tworker"; env.WHOAMI_PORT_NUMBER = 8081; })
+      ]; }) ];
+    };
     # No Kubernetes: one machine, every app native, behind the master's gateway.
     no-kubernetes = {
       overrides = { profile = "single"; kubernetes.enable = false; nodes.tmaster.address = "192.168.1.10"; };
@@ -572,6 +582,32 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   # make this check depend on (and so build) the whole system.
   (pkgs.writeText "eval-${name}" (builtins.unsafeDiscardStringContext (master lab).system.build.toplevel.drvPath))) labs
 // {
+  # No Kubernetes on two machines: the master's gateway reaches the worker's
+  # app, which takes its port from the master only; the master runs the
+  # platform (VPN, monitoring of both nodes, the status page), the worker none.
+  no-kubernetes-multi = let
+    lab = labs.no-kubernetes-multi;
+    m = lab.nixosConfigurations.tmaster.config; w = lab.nixosConfigurations.tworker.config;
+    caddy = builtins.toJSON m.services.caddy.virtualHosts;
+    targets = lib.concatMap (s: lib.concatMap (c: c.targets) (s.static_configs or [ ])) m.services.prometheus.scrapeConfigs;
+  in expect "no-kubernetes-multi" [
+    (is (!m.services.k3s.enable && !w.services.k3s.enable) "no k3s on either machine")
+    (is (lib.hasInfix "192.168.1.11:8081" caddy && lib.hasInfix "127.0.0.1:8080" caddy) "the gateway (master) routes to the worker's app at its address, to its own on localhost")
+    (is (w.virtualisation.oci-containers.containers ? echo && !(m.virtualisation.oci-containers.containers ? echo)) "each app runs on its node")
+    (is (lib.hasInfix "-s 192.168.1.10 --dport 8081 -j nixos-fw-accept" w.networking.firewall.extraCommands) "the worker takes its app's port from the master only")
+    (is (lib.hasInfix "-s 192.168.1.10 --dport 9100 -j nixos-fw-accept" w.networking.firewall.extraCommands && w.services.prometheus.exporters.node.enable) "the worker's node-exporter, scraped by the master only")
+    (is (lib.elem "192.168.1.11:9100" targets && lib.elem "127.0.0.1:9100" targets) "the master monitors both machines")
+    (is (m.services.prometheus.enable && !w.services.prometheus.enable && !(w.services.caddy.enable or false)) "the platform runs on the master, not the worker")
+    (is (!(lib.hasInfix "--dports 9100,9633" w.networking.firewall.extraCommands)) "the worker's exporters aren't open to the LAN (only the master scrapes them)")
+    # With Kubernetes, Prometheus' scrapes arrive from any node's address:
+    # those only, or the LAN when a node has none (mDNS).
+    (is (let c = (mkTestLab { overrides = { monitoring.enable = true; nodes.tmaster.address = "192.168.1.10"; nodes.tworker.address = "192.168.1.11"; }; }).nixosConfigurations.tworker.config.networking.firewall.extraCommands; in
+        lib.hasInfix "-s 192.168.1.10 -m multiport --dports 9100,9633" c && lib.hasInfix "-s 192.168.1.11 -m multiport --dports 9100,9633" c && !(lib.hasInfix "192.168.1.0/24 -m multiport" c))
+      "Kubernetes: the exporters take the nodes' addresses only")
+    (is (lib.hasInfix "-s 192.168.1.0/24 -m multiport --dports 9100,9633" (mkTestLab { overrides.monitoring.enable = true; }).nixosConfigurations.tworker.config.networking.firewall.extraCommands)
+      "Kubernetes, nodes without fixed addresses: the LAN, as before")
+  ];
+
   host-master = labs.default.nixosConfigurations.tmaster.config.system.build.toplevel;
   host-worker = labs.default.nixosConfigurations.tworker.config.system.build.toplevel;
 
@@ -677,6 +713,11 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     (is (lib.hasInfix ''update_record "$ZONE_ID_1" "example.org" true'' (ddnsScript labs.edge) && lib.hasInfix ''update_record "$ZONE_ID_1" "www.example.org" false'' (ddnsScript labs.edge)) "DDNS: your records, in their zone")
     (is (lib.hasInfix ''update_record "$ZONE_ID_0" "extra.yourdomain.example.com" false'' (ddnsScript labs.edge)) "DDNS: a record under <domain> is in its zone")
     (is (lib.hasInfix "jq -e '.success'" (ddnsScript labs.default)) "DDNS: Cloudflare's replies are checked")
+    (is (let l = mkTestLab { overrides.cloudflare.publicIp = "203.0.113.7"; }; j = object l "cloudflare-ddns" "CronJob" "cloudflare-ddns"; in
+        j.spec.schedule == "0 * * * *" && lib.hasInfix "CURRENT_IP=203.0.113.7" (ddnsScript l) && !(lib.hasInfix "ipify" (ddnsScript l)))
+      "cloudflare.publicIp: the records at the static IP, no lookups, checked hourly")
+    (is ((object labs.default "cloudflare-ddns" "CronJob" "cloudflare-ddns").spec.schedule == "*/5 * * * *") "DDNS follows a changing IP every 5 minutes")
+    (is (!hasApp (mkTestLab { overrides.cloudflare.ddns.enable = false; }).nixidyEnv "cloudflare-ddns") "cloudflare.ddns.enable = false: no DDNS")
     (is (lib.hasInfix "--node-label=node-role=master" (flags labs.default "tmaster") && lib.hasInfix "--node-label=node-role=worker" (flags labs.default "tworker")) "nodes are labelled by role")
     (is (!lib.hasInfix "leader-elect" (flags labs.default "tmaster")) "default: k3s' own leader election")
     (is (lib.hasInfix "--kube-controller-manager-arg=leader-elect-lease-duration=60s" (flags labs.edge "tmaster") && !lib.hasInfix "leader-elect" (flags labs.edge "tworker")) "leaderElection: masters only")
@@ -685,7 +726,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       && !(labs.edge.nixosConfigurations.tmaster.config.systemd.services ? k3s-node-password)) "stableNodePasswords: workers only, opt-in")
     (is (lib.hasInfix "--dports 9100,9633" labs.monitoring.nixosConfigurations.tworker.config.networking.firewall.extraCommands
       && !(lib.hasInfix "9100" labs.default.nixosConfigurations.tworker.config.networking.firewall.extraCommands))
-      "monitoring: every node's exporters are reachable from the LAN (Prometheus on another node), only with monitoring")
+      "monitoring: every node's exporters are reachable from the other nodes (here the LAN: no fixed addresses), only with monitoring")
     # Workers turned into masters next to an existing one ("zmaster", sorted
     # last): it must stay the one that founds the cluster.
     (is (let
@@ -1583,9 +1624,19 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       && lib.elem "[CONNECTED] == true" (lib.head c.services.gatus.settings.endpoints).conditions
       && lib.hasInfix "reverse_proxy 127.0.0.1:8099" c.services.caddy.virtualHosts."status.yourdomain.example.com".extraConfig)
       "with statusPage.enable: Gatus at status.<domain>, a monitor per native app")
-    (is (let c = master (mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides = { cloudflare.enable = true; vpn.enable = true; }; })); in
-      c.services.cloudflare-dyndns.enable && lib.elem "vpn.yourdomain.example.com" c.services.cloudflare-dyndns.domains
-      && c.services.cloudflare-dyndns.apiTokenFile == c.sops.secrets.nixlab-cloudflare-token.path) "with Cloudflare: DDNS keeps the VPN's endpoint on your public IP")
+    (is (let c = master (mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides = { cloudflare.enable = true; vpn.enable = true;
+        cloudflare.ddns.records = [ { name = "pinned.yourdomain.example.com"; ip = "198.51.100.4"; } ]; }; })); s = c.systemd.services.nixlab-ddns; in
+      lib.hasInfix ''update_record "$ZONE_ID_0" "vpn.yourdomain.example.com" false'' s.script
+      && lib.hasInfix ''"pinned.yourdomain.example.com" false 198.51.100.4'' s.script
+      && lib.hasInfix "curl -sf https://api.ipify.org" s.script
+      && s.serviceConfig.LoadCredential == "token:${c.sops.secrets.nixlab-cloudflare-token.path}"
+      && c.systemd.timers.nixlab-ddns.timerConfig.OnUnitActiveSec == "5min")
+      "with Cloudflare: DDNS keeps the VPN's endpoint on your public IP, and a pinned record at its own address")
+    (is (let c = master (mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides = { cloudflare = { enable = true; publicIp = "203.0.113.7"; }; vpn.enable = true; }; })); s = c.systemd.services.nixlab-ddns.script; in
+      lib.hasInfix "CURRENT_IP=203.0.113.7" s && !(lib.hasInfix "ipify" s) && c.systemd.timers.nixlab-ddns.timerConfig.OnUnitActiveSec == "60min")
+      "cloudflare.publicIp: the records at the static IP, no lookups, checked hourly")
+    (is (!((master (mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides = { cloudflare = { enable = true; ddns.enable = false; }; vpn.enable = true; }; }))).systemd.services ? nixlab-ddns))
+      "cloudflare.ddns.enable = false: no DDNS (natively)")
     (is (let p = mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.pihole.enable = true; }); c = master p; in
       c.services.pihole-ftl.enable && lib.elem "192.168.1.10 whoami.yourdomain.example.com" c.services.pihole-ftl.settings.dns.hosts)
       "with pihole.enable: Pi-hole natively, the app's name pointing at the gateway")
@@ -1739,6 +1790,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     (is ((lib.head (k8sVars { cloudflare.ddns.records = [ { name = "app.yourdomain.example.com"; ip = "203.0.113.5"; } ]; }).ddns.records).ip == "203.0.113.5")
       "a DDNS record pinned to an address keeps it (the tunnel's VPS)")
     (is (lib.elem "cloudflare.ddns.records: www.other.org isn't in its zone example.org" (k8sVars { cloudflare.ddns.records = [ { name = "www.other.org"; zone = "example.org"; } ]; }).errors) "a DDNS record outside its zone")
+    (is (lib.elem "cloudflare.publicIp: home isn't an IPv4 address (like 203.0.113.7)" (k8sVars { cloudflare.publicIp = "home"; }).errors) "a public IP that isn't one is reported")
     (is ((k8sVars { vpn.enable = false; pihole.enable = false; }).errors
       == [ "nextcloud.enable needs vpn.enable = true" "nextcloud.enable needs pihole.enable = true" ])
       "Nextcloud without its layers is reported")
@@ -2221,6 +2273,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   vm-catalog-1 = import ./vm/catalog.nix { inherit pkgs mkTestLab testLib; name = "catalog-1"; apps = [ "jellyfin" "vaultwarden" "uptime-kuma" ]; };
   vm-compose-app = import ./vm/compose-app.nix { inherit pkgs mkTestLab testLib; overrides = allLayersOff; };
   vm-nas-app = import ./vm/nas-app.nix { inherit pkgs mkTestLab testLib; };
+  vm-no-kubernetes-multi = import ./vm/no-kubernetes-multi.nix { inherit pkgs mkTestLab testLib; };
   vm-native-app = import ./vm/native-app.nix { inherit pkgs mkTestLab testLib; inherit (nativeAppVm) overrides extraAppModules; };
   # Switching the gateway on a running cluster, both ways (tests/vm/gateway-switch.nix).
   vm-gateway-switch = import ./vm/gateway-switch.nix {

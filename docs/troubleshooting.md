@@ -7,7 +7,7 @@ What goes wrong in practice, and what to run. Each entry is something that happe
 | Symptom | What to do |
 |---|---|
 | `nix flake check` or CI fails with a message about `vars.nix` | nixlab checks your settings before anything deploys, and the message names the setting and what to do. `nixlab doctor` checks the rest (keys, secrets, the machines). |
-| A warning: `"x" isn't a nixlab setting` | A typo, or a setting that moved: the [Settings Reference](./options/README.md) lists every one. Settings of your own go in `extraVarsModules` ([Customizing](./customizing.md#settings-of-your-own-extravarsmodules)). |
+| A warning: `"x" isn't a nixlab setting` | A typo, or a setting that moved: the [Settings Reference](./options/index.md) lists every one. Settings of your own go in `extraVarsModules` ([Customizing](./customizing.md#settings-of-your-own-extravarsmodules)). |
 | `apps.<name>`: no such catalog app, or a misspelled app in `overrides` | The error lists the names that exist. Catalog apps are on the [App Catalog](./catalog.md) page; `nixlab render` shows nixlab's apps, one directory each. |
 | CI says a secret is missing | Run the command it prints (usually `nixlab secrets sync`), commit and push. |
 

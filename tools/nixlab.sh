@@ -29,8 +29,9 @@ set -eu
 NIX_VERSION=2.35.7
 LIMA_VERSION=2.3.0
 CACHE="${NIXLAB_CACHE:-$HOME/.cache/nixlab}"
-# Where the template comes from (new): a GitHub ref, or a local folder.
-REF="${NIXLAB_REF:-main}"
+# Where the template comes from (new): the newest release (the release
+# workflow keeps it current), another GitHub ref, or a local folder.
+REF="${NIXLAB_REF:-v0.31.1}"
 # nixlab's public binary cache: Helm charts and the like without building.
 SUBSTITUTER="https://thatbagu0nixlab.cachix.org"
 SUBSTITUTER_KEY="thatbagu0nixlab.cachix.org-1:lDn7Sh/5cH1piYt62BAPMT4cdVrvxvGdS4fy5+z1u3Q="
@@ -69,8 +70,13 @@ new_repo() {
     cp -R "$NIXLAB_TEMPLATE_DIR/." "$1/"
   else
     curl -fsSL "https://github.com/thatbagu/nixlab/archive/$REF.tar.gz" \
-      | tar -xz -C "$1" --strip-components=2 "nixlab-$REF/template" 2>/dev/null \
+      | tar -xz -C "$1" --strip-components=2 "nixlab-${REF#v}/template" 2>/dev/null \
       || { rm -rf "$1"; die "couldn't download nixlab's template ($REF)"; }
+    # From a release: the new repo uses that release (older templates
+    # pointed at main).
+    case "$REF" in
+      v[0-9]*) sed -i.orig "s|github:thatbagu/nixlab[^\"]*\"|github:thatbagu/nixlab/$REF\"|" "$1/flake.nix" && rm -f "$1/flake.nix.orig" ;;
+    esac
   fi
   # Nix only sees the files git knows about.
   if command -v git >/dev/null 2>&1; then

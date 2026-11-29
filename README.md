@@ -87,7 +87,12 @@ Push to GitHub. CI checks everything and renders the Kubernetes manifests with [
 
 ### Also included
 
-HTTPS and a DNS name for every app · Pi-hole ad blocking · a WireGuard VPN with access groups · single sign-on · backups to S3 or NFS · alerts to Telegram, Discord, ntfy or email · a status page · a ZFS NAS with SMB and NFS shares · UPS shutdown and Wake-on-LAN · TPM-unlocked disk encryption · Tailscale, or a VPS tunnel for labs behind CGNAT · installs over the network · `nixlab status`: the whole lab on one screen · works from a laptop without Nix installed (Linux or macOS).
+- **Networking:** HTTPS and a DNS name for every app, Pi-hole ad blocking, installs over the network
+- **Access:** a WireGuard VPN with access groups, single sign-on, and Tailscale or a VPS tunnel for labs behind CGNAT
+- **Data:** backups to S3 or NFS, a ZFS NAS with SMB and NFS shares, TPM-unlocked disk encryption
+- **Running it:** alerts to Telegram, Discord, ntfy or email, a status page, `nixlab status` for the whole lab on one screen
+- **Hardware:** UPS shutdown and Wake-on-LAN
+- **Your laptop:** works without Nix installed (Linux or macOS)
 
 [How it works under the hood →](https://thatbagu.github.io/nixlab/#design-principles)
 
@@ -108,7 +113,7 @@ sh ../nixlab.sh install mynode root@192.168.1.20      # boot the machine from an
 ### With Flakes
 
 ```sh
-nix flake init -t github:thatbagu/nixlab
+nix flake init -t github:thatbagu/nixlab/v0.31.1
 nix develop                                   # puts the nixlab command on your PATH
 nixlab init                                   # keys and secrets
 $EDITOR vars.nix                              # your domain, nodes, network
@@ -119,7 +124,18 @@ Push the repo to GitHub, and Argo CD deploys the rest. [template/](template/) sh
 
 ## Documentation
 
-Two levels: the **[Guide](https://thatbagu.github.io/nixlab/choosing.html)** gets a lab running and keeps it running ([Getting Started](https://thatbagu.github.io/nixlab/getting-started.html), [Day to Day](https://thatbagu.github.io/nixlab/everyday.html), [App Catalog](https://thatbagu.github.io/nixlab/catalog.html), [Troubleshooting](https://thatbagu.github.io/nixlab/troubleshooting.html)); **[Advanced](https://thatbagu.github.io/nixlab/advanced.html)** covers how it works, every setting, customizing and developing nixlab ([Architecture](https://thatbagu.github.io/nixlab/architecture.html), [Settings Reference](https://thatbagu.github.io/nixlab/options/), [Customizing](https://thatbagu.github.io/nixlab/customizing.html)).
+The docs come in two levels.
+
+**[Guide](https://thatbagu.github.io/nixlab/choosing.html)**: get a lab running and keep it running.
+- [Getting Started](https://thatbagu.github.io/nixlab/getting-started.html)
+- [Day to Day](https://thatbagu.github.io/nixlab/everyday.html)
+- [App Catalog](https://thatbagu.github.io/nixlab/catalog.html)
+- [Troubleshooting](https://thatbagu.github.io/nixlab/troubleshooting.html)
+
+**[Advanced](https://thatbagu.github.io/nixlab/advanced.html)**: how it works, every setting, customizing and developing nixlab.
+- [Architecture](https://thatbagu.github.io/nixlab/architecture.html)
+- [Settings Reference](https://thatbagu.github.io/nixlab/options/)
+- [Customizing](https://thatbagu.github.io/nixlab/customizing.html)
 
 ## Comparison
 
@@ -131,7 +147,7 @@ Two levels: the **[Guide](https://thatbagu.github.io/nixlab/choosing.html)** get
 | Rebuild a machine | 🟢 One command, the same system every time | 🟡 Reinstall, restore your data | 🟡 Reinstall, restore your settings | 🟡 Reinstall, upload a config backup | 🟢 Re-apply its Talos config |
 | The OS between boots | 🟢 Wiped and rebuilt from config | 🟡 Kept | 🟡 Kept | 🟡 Kept | 🟢 Immutable (Talos) |
 | Updates | 🟢 Each tested alone in VM tests; the safe ones merged when they pass, major versions wait for you | 🟡 Vendor releases | 🟡 Vendor releases | 🟡 Vendor releases | 🟡 Renovate pull requests |
-| Upgrading the platform | 🟢 `nix flake update nixlab` | 🟢 Over the air | 🟢 Over the air | 🟢 Over the air | 🔴 Merge upstream changes by hand |
+| Upgrading the platform | 🟢 A pull request per release; patches merge by themselves | 🟢 Over the air | 🟢 Over the air | 🟢 Over the air | 🔴 Merge upstream changes by hand |
 | Moving to new hardware | 🟢 Rebuild from git, then restore data from backups | 🟢 Restore a backup during setup | 🟡 Restore the boot-drive backup, plus a plugin for app data | 🟡 Upload a config backup, then replicate pools | 🟡 Re-apply from git; data only if you set up VolSync |
 | Apps | 🟢 A catalog, one line each; any container, Compose file or Helm chart, one Nix file each | 🟢 App store | 🟢 Community apps, VMs | 🟢 App catalog, VMs | 🟢 Any Helm chart, as YAML |
 
@@ -139,7 +155,7 @@ Want a web UI, an app store or VMs? Umbrel, Unraid and TrueNAS are easier. nixla
 
 ## Status
 
-nixlab is before 1.0. It runs its author's three-node lab every day, and the test suite boots real clusters in VMs for every change, but few other labs run it yet. Some parts are newer than others: running without Kubernetes, the App Catalog and continuous deploys arrived in late 2026. A minor release may still ask something of you; its release notes say so under **Upgrading**. See [nixlab's own versions](https://thatbagu.github.io/nixlab/updates.html#nixlabs-own-versions).
+nixlab is in **beta** (0.x). It runs its author's three-node lab every day, and the test suite boots real clusters in VMs for every change, but few other labs run it yet. Some parts are newer than others: running without Kubernetes, the App Catalog and continuous deploys arrived in late 2026. A minor release may still ask something of you; its release notes say so under **Upgrading**. See [nixlab's own versions](https://thatbagu.github.io/nixlab/updates.html#nixlabs-own-versions).
 
 ## What it costs
 
@@ -158,7 +174,12 @@ The software is free (MIT). What you need:
 
 ## Contributing
 
-Pull requests are welcome; issues labeled [good first issue](https://github.com/thatbagu/nixlab/labels/good%20first%20issue) are a good start. See [CONTRIBUTING.md](CONTRIBUTING.md), and [Developing nixlab](https://thatbagu.github.io/nixlab/developing.html) for how the code is laid out and how to add an app, a setting or a command.
+Pull requests are welcome; issues labeled [good first issue](https://github.com/thatbagu/nixlab/labels/good%20first%20issue) are a good start.
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to submit a change
+- [Developing nixlab](https://thatbagu.github.io/nixlab/developing.html): how the code is laid out, and how to add an app, a setting or a command
+- [SECURITY.md](SECURITY.md): report a security problem privately
+- [Code of conduct](CODE_OF_CONDUCT.md), [governance](GOVERNANCE.md), [changelog](CHANGELOG.md)
 
 ## Acknowledgments
 
