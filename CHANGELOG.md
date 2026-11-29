@@ -20,10 +20,8 @@ Popular self-hosted apps, each turned on with one line: `apps.jellyfin.enable = 
 - **`overrides.nixos`:** NixOS configuration for every node, over nixlab's.
 A misspelled app name is reported.
 
-#### Switch the GitOps engine or the gateway on a running cluster (#169, #173)
-- **`gitops.engine`** (Argo CD ↔ Flux), or turning GitOps off: the master removes the engine no longer in use, leaving everything it deployed for the new one, which takes it over as it is. Argo CD's Applications lose the finalizer that would delete their resources, and Flux's Kustomizations stop pruning, before either goes.
-- **`ingress.implementation`** (Traefik ↔ Cilium's gateway): the Gateway, and the certificates it owns, are never deleted with the old implementation; the new one adopts them.
-Each is VM-tested both ways on a running cluster.
+#### Switch the GitOps engine on a running cluster (#169)
+Change `gitops.engine` (Argo CD ↔ Flux), or turn GitOps off: the master removes the engine no longer in use, leaving everything it deployed for the new one, which takes it over as it is. Argo CD's Applications lose the finalizer that would delete their resources, and Flux's Kustomizations stop pruning, before either goes. VM-tested both ways on a running cluster: the apps keep their Deployments, volumes and data.
 
 #### A static public IP, or no DDNS (#172)
 - **`cloudflare.publicIp = "203.0.113.7"`:** the public records (`vpn.<domain>`, the proxies', your `cloudflare.ddns.records`) point there, with no IP lookups; checked hourly.
@@ -42,9 +40,9 @@ A lab with `kubernetes.enable = false` on two machines is now VM-tested: an app 
 With `monitoring.enable`, every node accepted node-exporter (9100) and the SMART exporter (9633) from the entire LAN subnet, so any device on the network could read each node's system details. Now only the lab's own nodes reach them (with Kubernetes, the nodes' addresses, or the LAN as before when a node has no fixed address), and without Kubernetes only the master.
 
 ### Fixes
-- **Apps turned off under Argo CD kept running (#173):** an app no longer rendered (turned off in `vars.nix`, a removed app file) lost its Argo CD Application, but its workloads stayed in the cluster for good. Now they go with it. Volumes, CRDs, namespaces and the Gateway stay, and turning Longhorn off still leaves Longhorn in place, so storage is never removed from under volumes.
-- **Cilium's gateway never worked (#173):** `ingress.implementation = "cilium"` rendered no GatewayClass, so nothing served the Gateway, on a fresh install as well.
-- **Changes to Cilium's settings needed a reboot (#173):** Cilium reads them only at start, and nothing restarted it on a change. Now its operator and agents restart when their config changes.
+- **Apps turned off under Argo CD kept running (#187):** an app no longer rendered (turned off in `vars.nix`, a removed app file) lost its Argo CD Application, but its workloads stayed in the cluster for good. Now they go with it. Volumes, CRDs, namespaces and the Gateway stay, and turning Longhorn off still leaves Longhorn in place, so storage is never removed from under volumes.
+- **Cilium's gateway had no GatewayClass (#187):** `ingress.implementation = "cilium"` rendered none, so nothing served the Gateway, on a fresh install as well. (Switching the gateway on a running cluster comes in a later release.)
+- **Changes to Cilium's settings needed a reboot (#187):** Cilium reads them only at start, and nothing restarted it on a change. Now its operator and agents restart when their config changes.
 - **Argo CD in a lab without Secrets (#169):** its repo server needed the age key, which the master places only when there are Secrets, so it never started and Argo CD never synced.
 - **Renovate's chart updates came with a stale hash (#183):** nixlab's own tools refused to run in its repository after its folders moved, so Renovate couldn't recompute chart hashes.
 
