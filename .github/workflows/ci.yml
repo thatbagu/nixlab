@@ -27,7 +27,7 @@ jobs:
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - id: diff
@@ -69,16 +69,16 @@ jobs:
         group: [quick, quick-eval, quick-render, hosts, vm-cluster, vm-minimal, vm-sso, vm-gateway, vm-bootstrap, vm-flux-bootstrap, vm-cilium-bootstrap, vm-native-app, vm-move-app, vm-nas-app, vm-compose-app, vm-devices, vm-status-page, vm-cold-restore, vm-no-kubernetes, vm-gitops-switch, vm-no-kubernetes-multi, vm-native-vpn, vm-native-monitoring, vm-tunnel, vm-auth, vm-upgrade, vm-ha, vm-multinode, vm-longhorn, vm-install, vm-app-backups, vm-single, vm-install-encrypted, vm-nas, vm-power, vm-tailscale, vm-monitoring, vm-monitoring-full, vm-compose-native, vm-netboot, vm-catalog-1]
     name: checks (${{ matrix.group }})
     steps:
-      - uses: actions/checkout@v7
-      - uses: cachix/install-nix-action@v32
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
       # Helm charts from the public binary cache, not from GitHub release
       # pages (which time out for hours at a time). Reading needs no token;
       # pushing (below) only happens where the CACHIX_AUTH_TOKEN secret is set.
-      - uses: cachix/cachix-action@v17
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
         with:
           name: thatbagu0nixlab
           skipPush: true
-      - uses: nix-community/cache-nix-action@v7
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
         with:
           primary-key: nix-${{ matrix.group }}-${{ hashFiles('flake.lock', '**/*.nix', 'tests/**', 'apps/**') }}
           restore-prefixes-first-match: nix-${{ matrix.group }}-
@@ -164,8 +164,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: cachix/install-nix-action@v32
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
       # Every Nix file in nixfmt's style (`nix fmt` fixes it): the flake's
       # own check, so it's the same here as in `nix flake check`.
       - name: Formatting
@@ -200,7 +200,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     name: portable (${{ matrix.os }})
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: No Nix here
         run: "! command -v nix"
       - name: Ubuntu's block on user namespaces is explained
