@@ -156,6 +156,11 @@ in
               default = { };
               description = "NixOS settings for the app's service, over the catalog's (e.g. services.vaultwarden.config.SMTP_HOST): natively on its node, or in its image on Kubernetes.";
             };
+            auth = mkOption {
+              type = types.bool;
+              default = false;
+              description = "A login page in front of the app (vars.nix auth: only people in auth.allowedEmails get in). Kubernetes only. For apps with a login of their own, and not for apps reached by other clients than a browser (e.g. Forgejo: git over HTTPS couldn't get through).";
+            };
           };
         }
       );

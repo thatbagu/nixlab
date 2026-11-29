@@ -9,7 +9,9 @@
 # Commands:
 #   start              your first lab, step by step (a new repo, the USB stick,
 #                      your machine found on the network, installed)
-#   new <dir>          a new homelab repo, from nixlab's template
+#   new <dir> [--format nix|toml|yaml]
+#                      a new homelab repo, from nixlab's template; init then
+#                      keeps its settings in vars.nix, vars.toml or vars.yaml
 #   init, install, add-wg-user, new-app, render, update, wake ...
 #                      your repo's tools (nix run .#<tool>), from its folder
 #   sops <args>        edit secrets.yaml (sops secrets.yaml)
@@ -65,7 +67,23 @@ fetch() {
 # --- new: the template, without Nix ----------------------------------------
 
 new_repo() {
-  [ $# -eq 1 ] || die "usage: sh nixlab.sh new <dir>"
+  format=nix dir=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --format) [ $# -ge 2 ] || die "--format needs nix, toml or yaml"; format=$2; shift ;;
+      --format=*) format=${1#--format=} ;;
+      -*) die "usage: sh nixlab.sh new <dir> [--format nix|toml|yaml]" ;;
+      *) [ -z "$dir" ] || die "usage: sh nixlab.sh new <dir> [--format nix|toml|yaml]"; dir=$1 ;;
+    esac
+    shift
+  done
+  case "$format" in
+    nix|toml|yaml) ;;
+    yml) format=yaml ;;
+    *) die "the format is nix, toml or yaml, not \"$format\"" ;;
+  esac
+  [ -n "$dir" ] || die "usage: sh nixlab.sh new <dir> [--format nix|toml|yaml]"
+  set -- "$dir"
   [ ! -e "$1" ] || die "$1 already exists"
   mkdir -p "$1"
   if [ -n "${NIXLAB_TEMPLATE_DIR:-}" ]; then
@@ -85,6 +103,11 @@ new_repo() {
     ( cd "$1" && git init -q && git add -A )
   else
     say "no git here: run git init && git add -A in $1 before the next step"
+  fi
+  # init turns vars.nix into vars.toml or vars.yaml (it needs Nix, which
+  # new doesn't): this note, outside git, tells sh nixlab.sh init which.
+  if [ "$format" != nix ]; then
+    echo "$format" > "$1/.nixlab-format"
   fi
   say "created $1: next, cd $1 and run: sh $0 init"
 }
@@ -194,8 +217,16 @@ run_linux() {
     nix) nix_do "$@" || status=$? ;;
     sops) nix_do run nixpkgs#sops -- "$@" || status=$? ;;
     *)
-      [ -f flake.nix ] && [ -f vars.nix ] || die "run this from your homelab repo's folder (where vars.nix is), or: sh $0 new <dir>"
+      if [ ! -f flake.nix ] || { [ ! -f vars.nix ] && [ ! -f vars.toml ] && [ ! -f vars.yaml ] && [ ! -f vars.yml ]; }; then
+        die "run this from your homelab repo's folder (where vars.nix is), or: sh $0 new <dir>"
+      fi
+      # The format new was asked for (init: unless told otherwise).
+      if [ "$cmd" = init ] && [ -f .nixlab-format ] && [ -z "${NIXLAB_FORMAT:-}" ]; then
+        NIXLAB_FORMAT=$(cat .nixlab-format)
+        export NIXLAB_FORMAT
+      fi
       nix_do run ".#$cmd" -- "$@" || status=$?
+      if [ "$cmd" = init ] && [ "$status" = 0 ]; then rm -f .nixlab-format; fi
       ;;
   esac
   fix_result

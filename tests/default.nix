@@ -137,6 +137,52 @@ let
     };
   mkTestLab = args: mkNixlab (testLabArgs args);
 
+  # A repo with baseVars in another format (convert: writes $out/vars.<format>
+  # from baseVarsJson) against the same settings in vars.nix.
+  baseVarsJson = builtins.toFile "vars.json" (builtins.toJSON baseVars);
+  varsFormatTest =
+    format: convert:
+    let
+      src =
+        pkgs.runCommand "${format}-lab"
+          {
+            nativeBuildInputs = [
+              pkgs.remarshal
+              pkgs.yq-go
+            ];
+          }
+          ''
+            mkdir -p $out/hosts/example
+            cp ${../template/hosts/example/hardware-configuration.nix} $out/hosts/example/hardware-configuration.nix
+            ${convert}
+          '';
+      flakeArgs = {
+        secretsFile = testSecrets;
+        allowUnencryptedSecrets = true;
+        hardwareConfig = _: ../template/hosts/example/hardware-configuration.nix;
+      };
+      lab = mkFlake (flakeArgs // { inherit src; });
+      nixLab = mkFlake (
+        flakeArgs
+        // {
+          src = ../template;
+          vars = baseVars;
+        }
+      );
+    in
+    expect "vars-${format}" [
+      (is (
+        (import ../lib/vars-file.nix { inherit pkgs; }).read "${src}/vars.${format}" == baseVars
+      ) "vars.${format} reads as the same settings")
+      (is (
+        lab.nixidyEnvs.x86_64-linux.homelab.environmentPackage.drvPath
+        == nixLab.nixidyEnvs.x86_64-linux.homelab.environmentPackage.drvPath
+      ) "a repo with vars.${format} renders exactly like the same settings in vars.nix")
+      (is (
+        lib.attrNames lab.nixosConfigurations == lib.attrNames nixLab.nixosConfigurations
+      ) "and has the same nodes")
+    ];
+
   # One machine with the whole platform (profile = "single").
   singleNode = {
     overrides.profile = "single";
@@ -2794,37 +2840,26 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       } lab.nixidyEnv.config.nixlab.backupVolumes) "its volume is backed up")
     ];
 
-  # vars.toml instead of vars.nix: the same settings, the same result.
-  vars-toml =
-    let
-      src = pkgs.runCommand "toml-lab" { nativeBuildInputs = [ pkgs.remarshal ]; } ''
-        mkdir -p $out/hosts/example
-        cp ${../template/hosts/example/hardware-configuration.nix} $out/hosts/example/hardware-configuration.nix
-        json2toml ${builtins.toFile "vars.json" (builtins.toJSON baseVars)} $out/vars.toml
-      '';
-      lab = mkFlake {
-        inherit src;
-        secretsFile = testSecrets;
-        allowUnencryptedSecrets = true;
-        hardwareConfig = _: ../template/hosts/example/hardware-configuration.nix;
-      };
-      nixLab = mkFlake {
-        src = ../template;
-        vars = baseVars;
-        secretsFile = testSecrets;
-        allowUnencryptedSecrets = true;
-        hardwareConfig = _: ../template/hosts/example/hardware-configuration.nix;
-      };
-    in
-    expect "vars-toml" [
-      (is (
-        lab.nixidyEnvs.x86_64-linux.homelab.environmentPackage.drvPath
-        == nixLab.nixidyEnvs.x86_64-linux.homelab.environmentPackage.drvPath
-      ) "a repo with vars.toml renders exactly like the same settings in vars.nix")
-      (is (
-        lib.attrNames lab.nixosConfigurations == lib.attrNames nixLab.nixosConfigurations
-      ) "and has the same nodes")
+  # vars.toml or vars.yaml instead of vars.nix: the same settings, the same
+  # result (lib/vars-file.nix).
+  vars-toml = varsFormatTest "toml" "json2toml ${baseVarsJson} $out/vars.toml";
+  vars-yaml = varsFormatTest "yaml" "yq -p json -o yaml ${baseVarsJson} > $out/vars.yaml";
+  # Several settings files: refused, naming them.
+  vars-several = testLib.mkSandboxTest {
+    name = "vars-several";
+    runtimeInputs = [ pkgs.nix ];
+    setup = "mkdir repo && cd repo && echo '{ }' > vars.nix && echo 'domain: x' > vars.yaml";
+    steps = [
+      {
+        desc = "vars.nix and vars.yaml together are refused, naming both";
+        succeed = "! nix-instantiate --eval -E '(import ${../lib/vars-file.nix} { pkgs = null; }).find ./.' 2>err && grep -c 'your repo has vars.nix and vars.yaml: keep one of them' err >/dev/null";
+      }
+      {
+        desc = "one of them is fine";
+        succeed = "rm vars.nix && [ \"$(nix-instantiate --eval -E '(import ${../lib/vars-file.nix} { pkgs = null; }).find ./.')\" = '\"vars.yaml\"' ]";
+      }
     ];
+  };
 
   # nixlab.database: Postgres with a generated password, backed up.
   database =
@@ -3033,6 +3068,27 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       m = master lab;
       native = lab.nixidyEnv.config.nixlab.nativeApps;
       entries = import ../catalog { inherit lib; };
+      # Forgejo with its mirrors as given.
+      forgejo =
+        apps:
+        master (
+          mkTestLab (
+            lib.recursiveUpdate variants.catalog {
+              overrides.apps.forgejo = {
+                enable = true;
+              }
+              // apps;
+            }
+          )
+        );
+      forgejoDefault = forgejo { };
+      forgejoTwo = forgejo {
+        mirrors = [
+          "https://github.com/thatbagu/nixlab"
+          "https://codeberg.org/forgejo/forgejo.git"
+        ];
+      };
+      forgejoNone = forgejo { mirrors = [ ]; };
       refused =
         changes:
         !(builtins.tryEval
@@ -3091,6 +3147,16 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && c.services.vaultwarden.config.SIGNUPS_ALLOWED
         && c.services.vaultwarden.config.ROCKET_PORT == 8222
       ) "apps.<name>.nixos reaches the app's service, and wins over the catalog's values (the rest stay)")
+      # Forgejo: no mirrors by default, as many as listed, none
+      # with [ ]; its own module (native.extra) comes in with the settings.
+      (is (!(forgejoDefault.systemd.services ? forgejo-mirrors)) "Forgejo: no mirrors by default")
+      (is (
+        forgejoTwo.systemd.timers.forgejo-mirrors.timerConfig.OnUnitActiveSec == "1h"
+      ) "Forgejo: the mirrors are checked hourly")
+      (is (lib.hasInfix "codeberg.org/forgejo/forgejo.git" forgejoTwo.systemd.services.forgejo-mirrors.script) "Forgejo: the mirrors you list")
+      (is (!(forgejoNone.systemd.services ? forgejo-mirrors)) "Forgejo: no mirrors with [ ]")
+      (is forgejoDefault.services.forgejo.settings.service.DISABLE_REGISTRATION "Forgejo: no sign-ups unless asked")
+      (is (lib.hasPrefix "https://forgejo." forgejoDefault.services.forgejo.settings.server.ROOT_URL) "Forgejo: its URL is https://forgejo.<domain>/")
       (is
         (lib.all (
           e:
@@ -4165,6 +4231,21 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && !(lib.any (f: f.type == "ExtensionRef") ((rule "public").filters or [ ]))
       ) "the protected app's route goes through the login, the other's doesn't")
       (is (
+        let
+          e =
+            (mkTestLab (
+              lib.recursiveUpdate variants.auth {
+                overrides.apps.vaultwarden = {
+                  enable = true;
+                  auth = true;
+                };
+              }
+            )).nixidyEnv.config;
+          route = lib.findFirst (o: o.kind == "HTTPRoute") null e.applications.vaultwarden.objects;
+        in
+        lib.any (f: f.type == "ExtensionRef") (lib.head route.spec.rules).filters
+      ) "apps.<name>.auth puts the login in front of a catalog app")
+      (is (
         (obj "private" "Middleware").metadata.namespace == "private"
         &&
           (obj "private" "Middleware").spec.forwardAuth.address
@@ -4767,7 +4848,17 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     '';
 
   # The `nix run` helpers, for real, in the build sandbox (tests/tools.nix).
-  tools = import ./tools.nix { inherit pkgs tools testLib; };
+  tools = import ./tools.nix {
+    inherit pkgs tools testLib;
+    formatTools = lib.genAttrs [ "toml" "yaml" ] (
+      format:
+      mkTools {
+        vars = templateVars;
+        secretsData = templateSecretsData;
+        paths.vars = "vars.${format}";
+      }
+    );
+  };
   # nixlab start, with scripted answers and stand-in tools (tests/start.nix).
   start = import ./start.nix { inherit pkgs testLib; };
   # The install tool (with the test nodes: the template has none yet).
@@ -5472,6 +5563,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       "jellyfin"
       "vaultwarden"
       "uptime-kuma"
+      "forgejo"
     ];
   };
   vm-compose-app = import ./vm/compose-app.nix {

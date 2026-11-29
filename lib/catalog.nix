@@ -44,9 +44,13 @@ rec {
 
   # An app's NixOS module: the catalog's settings, yours (apps.<name>.nixos)
   # over them. The same either way it runs.
+  # native.extra (optional): a NixOS module of the app's own (e.g. a helper
+  # unit needing pkgs or config), imported as it is: only the settings in
+  # native.nixos are the catalog's defaults under yours.
   nixosOf = name: app: {
     imports = [
       (priorities.deepDefault (entries.${name}.native.nixos app))
+      ((entries.${name}.native.extra or (_: { })) app)
       (app.nixos or { })
     ];
   };

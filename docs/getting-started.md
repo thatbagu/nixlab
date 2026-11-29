@@ -9,7 +9,7 @@ Not sure yet whether you want one machine or several, Kubernetes or not, Cloudfl
 
 ## Prerequisites
 
-- **A computer to run it from:** Linux or macOS (on Windows, WSL). You don't need Nix: `nixlab.sh` brings its own, without installing anything system-wide or needing root (on macOS, in a small Linux VM). If Nix is installed, it's used. On macOS, `nixlab start` is new: its Mac-side steps are tested on a Mac in CI, but a full run on a real Mac hasn't been done yet. If it stops somewhere, the [manual way](#the-manual-way) gets you there, and an [issue](https://github.com/thatbagu/nixlab/issues) helps fix it.
+- **A computer to run it from:** Linux or macOS (on Windows, WSL). You don't need Nix: `nixlab.sh` brings its own, without installing anything system-wide or needing root (on macOS, in a small Linux VM). If Nix is installed, it's used.
 - **A machine for the lab:** a mini PC, an old laptop, a server; a PC (Intel or AMD) or an ARM machine that boots UEFI, with 4 GB of RAM or more. **Its disk is erased.** Connect it to your network with a cable if you can.
 - **A USB stick** (2 GB or more) to start the machine from, or another Linux machine on the same network to boot it over the network instead.
 - **A GitHub account** (free): your machine upgrades itself from your lab's repository there. With [GitHub's `gh` command](https://cli.github.com) logged in, the wizard creates the repository for you.
@@ -24,6 +24,8 @@ On **Linux** it uses Nix's official static build, with its packages kept in `~/.
 </details>
 
 ## The guided way: nixlab start
+
+> **New in v0.33.0.** `nixlab start` is tested in CI (the pairing, a scripted run of the whole wizard, and its Mac-side steps on a macOS runner), but not yet on many real machines, and a full run on a real Mac hasn't been done yet. If it stops somewhere, the [manual way](#the-manual-way) gets you there, and an [issue](https://github.com/thatbagu/nixlab/issues) helps fix it.
 
 On your computer, in a terminal:
 
@@ -46,7 +48,7 @@ It walks you through, one step at a time, and asks only what it can't find out. 
 
 ### Your settings file
 
-Your lab's settings live in one file: `vars.nix` (the default), or `vars.toml` if you'd rather not write Nix; YAML is coming in v0.33.0. Each setting is the same in all of them: see the [Configuration Guide](./configuration.md).
+Your lab's settings live in one file: `vars.nix` (the default), `vars.toml` or `vars.yaml`, if you'd rather not write Nix. The wizard asks which; each setting is the same in all three: [which format](./configuration.md#varsnix-varstoml-or-varsyaml).
 
 ### After the wizard
 

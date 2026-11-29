@@ -6,12 +6,36 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### New
+
+#### Your first lab without the docs: nixlab start (new)
+One command on Linux or macOS, with or without Nix:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.sh
+sh nixlab.sh start
+```
+
+It creates your lab's repo, writes nixlab's installer to a USB stick (the disk you confirm by typing its name), finds your machine on the network once it boots from it, pairs with it using the code on its screen, installs it, and ends with your apps' addresses and what to set on your router. One machine for now; add more with `nixlab add-node`.
+- **A ready-made installer** for everyone, x86_64 and aarch64, attached to each release: no key inside; it shows a 6-digit pairing code and takes your key with it, then keys only.
+- **`nixlab discover`** finds machines running it (mDNS); **`nixlab pair <address>`** gives one your key and proposes the disk to install on (the largest internal one, never USB).
+- New: tested in CI (vm-pairing, a scripted run of the whole wizard, the macOS-side steps on a macOS runner), not yet on many real machines, and not yet on a real Mac. The manual way in Getting Started is unchanged.
+
+#### Forgejo in the App Catalog (#204)
+`apps.forgejo.enable = true`: git hosting at `forgejo.<domain>`. It keeps pull mirrors of the repositories you list in `apps.forgejo.mirrors` (none by default), e.g. a copy of a repo you depend on. On Kubernetes too, through the multi-service translator (Forgejo, its secrets step and the mirror job in one container).
+
+#### A login page for any catalog app (#204)
+`apps.<name>.auth = true` puts the lab's login page (vars.nix `auth`) in front of a catalog app, as for your own apps. Kubernetes only.
+
 ### Breaking
 
 #### The Signal and Telegram proxies are catalog apps, off by default (#197)
 `signalProxy.enable` and `telegramProxy.enable` become `apps.signal-proxy.enable` and `apps.telegram-proxy.enable`, in the App Catalog. The Signal proxy is no longer on by default with Cloudflare. Both run on Kubernetes only. The old settings fail with a message saying where they went.
 
 ### New
+
+#### Settings in TOML or YAML
+Your settings can be `vars.nix`, `vars.toml` or `vars.yaml`: the same settings, names and checks, so a lab built from the catalog needs no Nix. `nixlab init --format toml|yaml` (or `sh nixlab.sh new <dir> --format ...`) moves a `vars.nix` there, checking it reads back the same. `init`, `add-node` and `replace-node` edit the settings in their own format, and `add-wg-user` prints its entry in it. A repo with more than one settings file is refused (one with both `vars.nix` and `vars.toml` used to read `vars.nix`: remove the other). Why you might keep `vars.nix` anyway: [vars.nix, vars.toml or vars.yaml](https://thatbagu.github.io/nixlab/configuration.html#varsnix-varstoml-or-varsyaml).
 
 #### Switch the gateway on a running cluster (#199)
 Change `ingress.implementation` (Traefik ↔ Cilium's gateway) and deploy: the Gateway, with its certificates, moves to the new class, the old implementation's app goes, and the routes answer again at the same address. VM-tested both ways.

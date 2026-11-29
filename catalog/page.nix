@@ -44,6 +44,7 @@ in
   | `apps.<name>.runtime` | `"kubernetes"` or `"native"` (default: kubernetes when the lab runs k3s). |
   | `apps.<name>.node` | The node it runs on, by hostname (natively: default the first master; on Kubernetes: pins it). |
   | `apps.<name>.nixos` | Any NixOS setting for its service, over the catalog's (below), either way it runs. |
+  | `apps.<name>.auth` | `true`: a login page in front ([vars.nix `auth`](./adding-charts.md#requiring-a-login)), on Kubernetes. For apps without a login of their own, reached only from a browser. |
 
   ### Changing anything else
 

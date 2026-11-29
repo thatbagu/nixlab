@@ -139,6 +139,8 @@ nixlab install mynode root@192.168.1.20       # the machine booted from nixlab's
 
 Without Nix, `sh nixlab.sh <command>` runs each of these. Push the repo to GitHub, and Argo CD deploys the rest. [template/](template/) shows what the repo looks like; [Getting Started](https://thatbagu.github.io/nixlab/getting-started.html) walks through both ways.
 
+No Nix needed for a lab: the settings can be TOML or YAML instead (`new --format toml` or `init --format yaml`), and Nix only comes in for your own apps beyond the catalog, a few lines each. `vars.nix` gives you more if you want it, like reusing and computing values: [which format](https://thatbagu.github.io/nixlab/configuration.html#varsnix-varstoml-or-varsyaml).
+
 ## Documentation
 
 The docs come in two levels.

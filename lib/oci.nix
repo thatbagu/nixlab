@@ -218,7 +218,7 @@ rec {
               (
                 l:
                 lib.optional (
-                  builtins.match ".*%[^tSCLTVnNphu%].*" l != null
+                  builtins.match ".*%[^tSCLTVnNphud%].*" l != null
                 ) "its command uses a systemd specifier this translation doesn't know (${l})"
               )
               (
@@ -400,6 +400,7 @@ rec {
             "%p"
             "%h"
             "%u"
+            "%d"
             "%%"
           ]
           [
@@ -414,6 +415,8 @@ rec {
             u.name
             (homeOf u)
             (userOf u)
+            # The unit's credentials (LoadCredential), copied there at start.
+            "/run/credentials/${u.name}.service"
             "%"
           ]
           s;
@@ -562,7 +565,7 @@ rec {
             [ -n "$out" ] && echo "--inh-caps=''${out#,} --ambient-caps=''${out#,}"; }
           # What systemd sets for a unit (with User=: its user's), then its own.
           export USER=${sh user} LOGNAME=${sh user} HOME=${sh (homeOf u)} SHELL=${pkgs.bash}/bin/bash
-          ${lib.concatStrings (lib.mapAttrsToList (k: v: "export ${k}=${sh (toString v)}\n") env)}
+          ${lib.concatStrings (lib.mapAttrsToList (k: v: "export ${k}=${sh (spec u (toString v))}\n") env)}
           ${lib.concatMapStrings (e: lib.optionalString (lib.hasInfix "=" e) "export ${sh e}\n") envLines}
           ${lib.concatMapStrings (
             f:
@@ -581,6 +584,10 @@ rec {
             ) dirs}
             ${lib.optionalString (creds != [ ] || setCreds != [ ]) ''
               export CREDENTIALS_DIRECTORY=/run/credentials/${u.name}.service
+              # /run/credentials is open to everyone, as systemd makes it (a
+              # strict UMask would lock the unit's own user out); each unit's
+              # directory is its user's alone.
+              mkdir -p /run/credentials && chmod 755 /run/credentials
               mkdir -p "$CREDENTIALS_DIRECTORY"
               ${lib.concatMapStrings (
                 c:
