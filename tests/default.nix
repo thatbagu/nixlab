@@ -309,7 +309,19 @@ let
     bootstrap-vm = bootstrapVm;
     flux-bootstrap-vm = bootstrapVm // { overrides = bootstrapVm.overrides // { gitops = { enable = true; engine = "flux"; }; }; };
     # The same with Cilium as the pod network (the VM is the master, .1).
-    cilium-bootstrap-vm = bootstrapVm // { overrides = bootstrapVm.overrides // { network.stack = "cilium"; metallb.enable = false; nodes.tmaster.address = "192.168.1.1"; }; };
+    # Only what Cilium changes (the pod network, LB addresses, the gateway
+    # through it): Longhorn, Pi-hole and the VPN are vm-bootstrap's, and their
+    # images made this test the slowest, at its time limits.
+    cilium-bootstrap-vm = bootstrapVm // {
+      overrides = bootstrapVm.overrides // {
+        network.stack = "cilium";
+        metallb.enable = false;
+        nodes.tmaster.address = "192.168.1.1";
+        longhorn.enable = false;
+        pihole.enable = false;
+        vpn.enable = false;
+      };
+    };
     # Every layer off: k3s on NixOS and nothing else.
     minimal.overrides = allLayersOff;
     # Everything on one machine (profile = "single").

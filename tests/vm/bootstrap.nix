@@ -108,6 +108,7 @@ testLib.mkVmTest {
         { waitUntil = "curl -skf --resolve whoami.yourdomain.example.com:443:192.168.1.193 https://whoami.yourdomain.example.com/ | grep -c Hostname"; timeout = 600; }
       ];
     }
+  ] ++ lib.optionals (overrides.longhorn.enable or true) [
     {
       name = "Longhorn's first sync went through without help";
       steps = lib.optional (!flux)
