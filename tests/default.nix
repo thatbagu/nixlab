@@ -5866,6 +5866,9 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
           env.WHOAMI_PORT_NUMBER = 8080;
           runtime = "native";
           node = "tmaster";
+          # For the internet, through the tunnel (which can't tell it from
+          # the LAN: lan apps are refused with it).
+          exposure = "public";
         }
       )
     ];
@@ -5965,6 +5968,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   };
   vm-nas-app = import ./vm/nas-app.nix { inherit pkgs mkTestLab testLib; };
   vm-no-kubernetes-multi = import ./vm/no-kubernetes-multi.nix { inherit pkgs mkTestLab testLib; };
+  vm-exposure = import ./vm/exposure.nix { inherit pkgs mkTestLab testLib; };
   vm-native-app = import ./vm/native-app.nix {
     inherit pkgs mkTestLab testLib;
     inherit (nativeAppVm) overrides extraAppModules;
