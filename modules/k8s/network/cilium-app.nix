@@ -43,8 +43,13 @@ in
           rollOutPods = true;
         };
         rollOutCiliumPods = true;
-        # The Gateway API (ingress.implementation = "cilium").
-        gatewayAPI.enabled = gateway;
+        # The Gateway API (ingress.implementation = "cilium"). Its
+        # GatewayClass comes with the Gateway (services/core/gateway.nix):
+        # this app goes first, before the Gateway API's CRDs.
+        gatewayAPI = {
+          enabled = gateway;
+          gatewayClass.create = "false";
+        };
         hubble = { relay.enabled = false; ui.enabled = false; };
       };
     };

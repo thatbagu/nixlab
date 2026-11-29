@@ -1179,6 +1179,11 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       "a removed app's objects go with it (Argo CD's finalizer)")
     (is (!(lib.hasInfix "finalizers" (builtins.readFile "${labs.default.nixidyEnv.environmentPackage}/apps/Application-longhorn.yaml")))
       "but not Longhorn's: turning it off leaves storage in place")
+    # Cilium's gateway has its GatewayClass (the chart's "auto" can't see
+    # the cluster from a render).
+    (is (builtins.pathExists "${labs.cilium-gateway.nixidyEnv.environmentPackage}/cilium-gateway/GatewayClass-cilium.yaml"
+        && !(builtins.pathExists "${labs.cilium-gateway.nixidyEnv.environmentPackage}/cilium/GatewayClass-cilium.yaml"))
+      "Cilium's gateway: the GatewayClass cilium exists, with the Gateway API's CRDs (not in Cilium's app, which goes first)")
     # Cilium's settings reach its running pods (they read them at start).
     (is (let r = labs.cilium-gateway.nixidyEnv.environmentPackage; in
         lib.hasInfix "cilium.io/cilium-configmap-checksum" (builtins.readFile "${r}/cilium/Deployment-cilium-operator.yaml")

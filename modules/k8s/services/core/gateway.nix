@@ -126,6 +126,16 @@ let
     }} > $out
   '');
 
+  # Cilium's GatewayClass: its chart creates one only when it sees the
+  # Gateway API's CRDs at install ("auto"), which a render can't, so without
+  # this no class "cilium" existed and nothing served the Gateway.
+  ciliumGatewayClass = {
+    apiVersion = "gateway.networking.k8s.io/v1";
+    kind = "GatewayClass";
+    metadata.name = "cilium";
+    spec.controllerName = "io.cilium/gateway-controller";
+  };
+
   traefikValues = {
     # Pinned to a digest so the image can't change without a commit.
     image = { registry = "docker.io"; repository = "library/traefik"; tag = "v3.7.0@sha256:eb328e2c806c53aafbbace6c451fa54d268961261a85452fcf0fb752a30c17be"; };
@@ -201,7 +211,7 @@ in
     inherit namespace;
     syncWave = 1;
     syncPolicy.syncOptions.serverSideApply = true;
-    yamls = [ gatewayApiCrds ] ++ map builtins.toJSON ([ gateway ] ++ lib.optional tls httpsRedirect);
+    yamls = [ gatewayApiCrds ] ++ map builtins.toJSON ([ ciliumGatewayClass gateway ] ++ lib.optional tls httpsRedirect);
   };
 
   config.applications.traefik = lib.mkIf (vars.layers.ingress && ingress.app == "traefik") {
