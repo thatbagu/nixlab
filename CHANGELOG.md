@@ -44,10 +44,16 @@ With `monitoring.enable`, every node accepted node-exporter (9100) and the SMART
 - **Cilium's gateway had no GatewayClass (#187):** `ingress.implementation = "cilium"` rendered none, so nothing served the Gateway, on a fresh install as well. Cilium's gateway isn't VM-tested end to end yet, and in testing it still answered 503 to apps: keep Traefik (the default) until a later release, which also brings switching the gateway on a running cluster.
 - **Changes to Cilium's settings needed a reboot (#187):** Cilium reads them only at start, and nothing restarted it on a change. Now its operator and agents restart when their config changes.
 - **Argo CD in a lab without Secrets (#169):** its repo server needed the age key, which the master places only when there are Secrets, so it never started and Argo CD never synced.
+- **nixlab's update tool found none of its pinned images (#191),** since its folders moved: image digests and tags weren't updated.
+- **Without Kubernetes, the other machines' disk alerts (#191):** the master could no longer reach their SMART exporters after the exporters were closed to the LAN (#167). Fixed before release.
 - **Renovate's chart updates came with a stale hash (#183):** nixlab's own tools refused to run in its repository after its folders moved, so Renovate couldn't recompute chart hashes.
 
 ### Under the hood
 - **One shared library (#164):** `lib/` holds the functions every part of nixlab uses (nodes, settings priorities, the catalog, the app helpers), given to every module as `nixlab`; the code moved from `system/` to `modules/nixos`, `modules/k8s` and `modules/vars`. Your `flake.nix` and `apps/` don't change.
+
+### Known issues
+- **Your own SSO clients can't have a client secret yet** (`sso.clients.*.secretEnv` isn't passed to Dex): apps that sign in without one (a public client) work. See [Single Sign-On](https://thatbagu.github.io/nixlab/sso.html#limits).
+- **Cilium's gateway** (`ingress.implementation = "cilium"`) isn't verified end to end: keep Traefik, the default.
 
 ### Upgrading
 If your `flake.nix` says `github:thatbagu/nixlab` with no version, it follows nixlab's `main`. Pin it to a release to get tested releases and their pull requests: `inputs.nixlab.url = "github:thatbagu/nixlab/v0.31.1";`, then `nix flake update nixlab`.

@@ -1,6 +1,6 @@
 # Built-in apps
 
-The apps nixlab ships, and the App Catalog's (apps.<name>.enable). Your own go in apps/ (see Adding Apps). All of these go in `vars.nix`.
+The apps nixlab ships, and the App Catalog's (apps.&lt;name&gt;.enable). Your own go in apps/ (see Adding Apps). All of these go in `vars.nix`.
 
 <!-- Generated from modules/vars/options.nix (nix build .#options-doc): don't edit by hand. -->
 

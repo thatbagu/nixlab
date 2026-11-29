@@ -10,7 +10,7 @@ There are three ways to add an app, from least to most work:
 
 Whichever you pick, the app gets an address (`https://<app>.<domain>`) with a certificate, a DNS name, its data kept and backed up, and a monitor on the status page.
 
-Your own apps live in `apps/`, one file each: `apps/<name>.nix` (or `apps/<name>/default.nix` for bigger ones). Every file there is picked up automatically. Files starting with `_` are skipped: `apps/_example.nix` is an example, and renaming an app to `_name.nix` turns it off.
+Your own apps live in `apps/`, one file each: `apps/<name>.nix` (or `apps/<name>/default.nix` for bigger ones). Every file there is picked up automatically. Files starting with `_` are skipped: `apps/_example.nix` is an example, and renaming an app to `_name.nix` turns it off. Under Argo CD, an app turned off or removed from `apps/` is removed from the cluster with what it deployed; its volumes stay.
 
 This page covers the everyday options. Every option of every helper, and writing Kubernetes objects yourself, is in [Apps in Depth](./app-modules.md).
 
@@ -23,13 +23,20 @@ nixlab new-app uptime-kuma docker.io/louislam/uptime-kuma:1.23.16 3001
 creates `apps/uptime-kuma.nix`, with the image pinned to its current digest:
 
 ```nix
+# apps/uptime-kuma.nix
+# uptime-kuma: https://uptime-kuma.<your domain> (LAN, and VPN peers allowed to reach it).
+# All options: nixlab's docs/adding-charts.md (nixlab.webApp).
 { nixlab, ... }:
 
 nixlab.webApp {
   name = "uptime-kuma";
   image = "docker.io/louislam/uptime-kuma:1.23.16@sha256:...";
   port = 3001;
-  storage."/app/data" = "2Gi";   # uncomment/add what you need
+
+  # Persistent storage (Longhorn, backed up with everything else):
+  # storage."/data" = "1Gi";
+
+  # ... (commented-out env, secretEnv and host: uncomment what you need)
 }
 ```
 
@@ -66,20 +73,29 @@ Nothing is published to the internet: the Cloudflare ExternalDNS instance only p
 ```nix
 # vars.nix
 auth = {
-  provider = "github";                       # or "google", or "oidc" with oidcIssuer
-  allowedEmails = [ "you@example.com" "partner@example.com" ];
+  provider = "github"; # or "google", or "oidc" with oidcIssuer
+  allowedEmails = [
+    "you@example.com"
+    "partner@example.com"
+  ];
 };
 ```
 
 ```nix
 # apps/myapp.nix
-nixlab.webApp { name = "myapp"; ...; auth = true; }
+{ nixlab, ... }:
+
+nixlab.webApp {
+  name = "myapp";
+  # ...
+  auth = true;
+}
 ```
 
 1. Create an OAuth app at your provider. For GitHub, that's Settings → Developer settings → OAuth Apps. Its callback URL is `https://login.<domain>/oauth2/callback`.
 2. Run `nixlab secrets sync`, and give it the client ID and secret when asked.
 
-Logging in once covers every app behind the login: the session is for the whole domain. The app gets the person's email in the `X-Auth-Request-Email` header. This works with Traefik, the default gateway.
+Logging in once covers every app behind the login: the session is for the whole domain. The app gets the person's email in the `X-Auth-Request-Email` header. This works with Traefik, the default gateway, and only for apps on Kubernetes: a native app with `auth = true` is refused, because the login runs in the Kubernetes gateway.
 
 ## A status page for your apps
 
@@ -88,7 +104,14 @@ Logging in once covers every app behind the login: the session is for the whole 
 An app is up when its address answers below 400 at `/`. If that's a redirect to a login page or too slow, give the app a better path:
 
 ```nix
-nixlab.webApp { name = "myapp"; ...; healthcheck = "/health"; }
+# apps/myapp.nix
+{ nixlab, ... }:
+
+nixlab.webApp {
+  name = "myapp";
+  # ...
+  healthcheck = "/health";
+}
 ```
 
 To list every app's address, where it runs and whether it's backed up from your repository, without the cluster: `nix run .#routes`.
@@ -98,12 +121,15 @@ To list every app's address, where it runs and whether it's backed up from your 
 `devices` gives an app's container a device plugged into a node:
 
 ```nix
-{ nixlab, ... }: nixlab.webApp {
+# apps/zigbee2mqtt.nix
+{ nixlab, ... }:
+
+nixlab.webApp {
   name = "zigbee2mqtt";
   image = "docker.io/koenkk/zigbee2mqtt:2.6.0";
   port = 8080;
   devices = [ "/dev/serial/by-id/usb-ITead_Sonoff_Zigbee-if00" ];
-  node = "mymaster";            # the node the stick is plugged into
+  node = "mymaster"; # the node the stick is plugged into
 }
 ```
 
@@ -116,14 +142,25 @@ To list every app's address, where it runs and whether it's backed up from your 
 `vpnEgress` sends an app's outgoing traffic through a commercial VPN provider ([gluetun](https://github.com/qdm12/gluetun) supports most of them), for example a download client:
 
 ```nix
-{ nixlab, ... }: nixlab.webApp {
-  name = "qbittorrent"; image = "..."; port = 8080;
+# apps/qbittorrent.nix
+{ nixlab, ... }:
+
+nixlab.webApp {
+  name = "qbittorrent";
+  image = "...";
+  port = 8080;
   vpnEgress = {
     provider = "mullvad";
-    env = { VPN_TYPE = "wireguard"; SERVER_COUNTRIES = "Netherlands"; };
-    secretEnv.WIREGUARD_PRIVATE_KEY = { secret = "qbittorrent-vpn"; key = "private-key"; };
+    env = {
+      VPN_TYPE = "wireguard";
+      SERVER_COUNTRIES = "Netherlands";
+    };
+    secretEnv.WIREGUARD_PRIVATE_KEY = {
+      secret = "qbittorrent-vpn";
+      key = "private-key";
+    };
   };
-  secrets.qbittorrent-vpn.private-key = "qbittorrent_vpn_key";   # nixlab secrets set
+  secrets.qbittorrent-vpn.private-key = "qbittorrent_vpn_key"; # nixlab secrets set
 }
 ```
 
@@ -139,11 +176,13 @@ Most self-hosted apps ship a `docker-compose.yml`. Put it next to your app file 
 
 ```nix
 # apps/paperless.nix
-{ nixlab, ... }: nixlab.composeApp {
+{ nixlab, ... }:
+
+nixlab.composeApp {
   name = "paperless";
   file = ./paperless/docker-compose.yml;
-  service = "webserver";        # the one the route goes to (default: the only service with ports)
-  volumeSizes.data = "10Gi";    # per named volume (default 1Gi)
+  service = "webserver"; # the one the route goes to (default: the only service with ports)
+  volumeSizes.data = "10Gi"; # per named volume (default 1Gi)
 }
 ```
 
@@ -171,14 +210,16 @@ See the next section for what native apps trade away (no moving to another node 
 
 ```nix
 # apps/jellyfin.nix
-{ nixlab, ... }: nixlab.app {
+{ nixlab, ... }:
+
+nixlab.app {
   name = "jellyfin";
   port = 8096;
   image = "docker.io/jellyfin/jellyfin:10.11.0";
   state."/config" = "10Gi";
 
-  runtime = "native";   # or "kubernetes" (the default)
-  node = "mymaster";    # native: the node it runs on
+  runtime = "native"; # or "kubernetes" (the default)
+  node = "mymaster"; # native: the node it runs on
 }
 ```
 
@@ -214,14 +255,20 @@ git commit -am "jellyfin: run natively" && git push
 Declare the Secrets an app needs next to it; they're encrypted in your repo and decrypted in the cluster:
 
 ```nix
+# apps/myapp.nix
+{ nixlab, ... }:
+
 nixlab.webApp {
   name = "myapp";
   # ...
   secrets.myapp-credentials = {
-    password = { generate = 32; };   # random
-    api-key = "myapp_api_key";       # from elsewhere: you're asked for it
+    password.generate = 32; # random
+    api-key = "myapp_api_key"; # from elsewhere: you're asked for it
   };
-  secretEnv.DB_PASSWORD = { secret = "myapp-credentials"; key = "password"; };
+  secretEnv.DB_PASSWORD = {
+    secret = "myapp-credentials";
+    key = "password";
+  };
 }
 ```
 

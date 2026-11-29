@@ -15,7 +15,7 @@
 
 What `vars.nix` doesn't cover (changing nixlab's own apps, modules of your own) is in [Customizing nixlab](./customizing.md).
 
-**Prefer TOML?** Put the same settings in `vars.toml` instead (`mkFlake` reads it when there's no `vars.nix`): `domain = "home.example.com"`, `[nodes.box]` with `hostname = "box"`, `[cloudflare]` with `enable = false`. The tools (`init`, `add-node`, ...) edit whichever file you have.
+**Prefer TOML?** Put the same settings in `vars.toml` instead (`mkFlake` reads it when there's no `vars.nix`): `domain = "home.example.com"`, `[nodes.box]` with `hostname = "box"`, `[cloudflare]` with `enable = false`. nixlab's tools that edit settings write Nix syntax (`init` edits `vars.nix`, `add-wg-user` prints a `vars.nix` entry): with `vars.toml`, carry their changes over yourself.
 
 ---
 
@@ -34,20 +34,33 @@ What `vars.nix` doesn't cover (changing nixlab's own apps, modules of your own) 
 Each entry in `nodes` is one machine. The attribute name is a label; `hostname` is what matters:
 
 ```nix
+# vars.nix
 nodes = {
   master = {
-    hostname = "mymaster";        # hosts/mymaster/hardware-configuration.nix
-    master   = true;
-    address  = "192.168.1.10";    # a DHCP reservation
-    disk     = "/dev/nvme0n1";    # erased at install
-    tags     = [ "homelab" "master" ];
+    hostname = "mymaster"; # hosts/mymaster/hardware-configuration.nix
+    master = true;
+    address = "192.168.1.10"; # a DHCP reservation
+    disk = "/dev/nvme0n1"; # erased at install
+    tags = [
+      "homelab"
+      "master"
+    ];
   };
-  worker1 = { hostname = "worker1"; master = false; address = "192.168.1.11"; disk = "/dev/sda"; tags = [ "homelab" "worker" ]; };
+  worker1 = {
+    hostname = "worker1";
+    master = false;
+    address = "192.168.1.11";
+    disk = "/dev/sda";
+    tags = [
+      "homelab"
+      "worker"
+    ];
+  };
 };
 ```
 
 - **`master`:** masters run the control plane (the k3s server and etcd) and give the cluster the age key; the others are k3s agents. Use **one master, or three (or five)** for [high availability](#high-availability): etcd needs a majority up, so two are refused. The first master by hostname starts the cluster; every other node joins through it.
-- **`address`:** set it on every node. With it, deploys go to the address, nodes join through the first master's address, and every node knows every other's in `/etc/hosts`, so nothing depends on mDNS or your router's DNS, which can fail after a reboot. Without it, nodes are found as `<hostname>.local` (deploys) and by bare hostname (joining). It's required with `profile = "single"` and with Cilium.
+- **`address`:** set it on every node. With it, deploys go to the address, nodes join through the first master's address, and every node knows every other's in `/etc/hosts`, so nothing depends on mDNS or your router's DNS, which can fail after a reboot. Without it, nodes are found as `<hostname>.local` (deploys) and by bare hostname (joining). It's required with `profile = "single"`, and on the first master with Cilium.
 - **`disk`:** completely wiped at install. Check it with `lsblk -d -o NAME,SIZE,MODEL` on the machine first.
 - **`tags`:** Colmena's groups: `colmena apply --on @master` deploys to every node tagged `master`.
 - **`system`:** `"aarch64-linux"` for ARM boards (Raspberry Pi 4/5); both kinds can be mixed. Building an ARM node on an x86 workstation needs `boot.binfmt.emulatedSystems = [ "aarch64-linux" ];` there, or a remote ARM builder.
@@ -66,10 +79,29 @@ With **three masters**, the cluster keeps running when any one of them is down:
 Upgrades go one node at a time, so quorum always holds. Masters run apps too (`nixlab.webApp` prefers workers when there are any). etcd's ports (2379, 2380) open between nodes only when there's more than one master. Give every master a fixed `address`: the other nodes join through it (nixlab warns otherwise).
 
 ```nix
+# vars.nix
 nodes = {
-  node1 = { hostname = "node1"; master = true; disk = "/dev/sda"; address = "192.168.1.11"; tags = [ "homelab" ]; };
-  node2 = { hostname = "node2"; master = true; disk = "/dev/sda"; address = "192.168.1.12"; tags = [ "homelab" ]; };
-  node3 = { hostname = "node3"; master = true; disk = "/dev/sda"; address = "192.168.1.13"; tags = [ "homelab" ]; };
+  node1 = {
+    hostname = "node1";
+    master = true;
+    disk = "/dev/sda";
+    address = "192.168.1.11";
+    tags = [ "homelab" ];
+  };
+  node2 = {
+    hostname = "node2";
+    master = true;
+    disk = "/dev/sda";
+    address = "192.168.1.12";
+    tags = [ "homelab" ];
+  };
+  node3 = {
+    hostname = "node3";
+    master = true;
+    disk = "/dev/sda";
+    address = "192.168.1.13";
+    tags = [ "homelab" ];
+  };
 };
 ```
 
@@ -112,7 +144,7 @@ Keep `backups.schedule` outside the reboot window. The nodes must be able to rea
 
 ### `domain`
 
-Your domain. Every app is at `https://<app>.<domain>`. With [`cloudflare.enable`](#cloudflareenable) (the default) it must be a public domain in a Cloudflare-managed zone; it's then used for Let's Encrypt certificates (DNS-01), public DNS records, `vpn.<domain>` (kept pointed at your home IP), `signal.<domain>`, and `nextcloud.<domain>` (whose public record points at the VPN-only `10.0.100.1`). Without Cloudflare it can be a private name such as `home.arpa` (avoid `.local`, which mDNS uses).
+Your domain. Every app is at `https://<app>.<domain>`. With [`cloudflare.enable`](#cloudflareenable) (the default) it must be a public domain in a Cloudflare-managed zone; it's then used for Let's Encrypt certificates (DNS-01), public DNS records, `vpn.<domain>` (kept pointed at your home IP), `signal.<domain>`, and `nextcloud.<domain>` (whose public record points at the VPN server's address, `10.0.100.1` by default, reachable only over the VPN). Without Cloudflare it can be a private name such as `home.arpa` (avoid `.local`, which mDNS uses).
 
 ### `cloudflare.enable`
 
@@ -131,7 +163,8 @@ Pi-hole, local DNS, the VPN and Nextcloud (over the VPN) work the same either wa
 With Cloudflare, a DDNS job keeps nixlab's public records (`vpn.<domain>`, the proxies', your `cloudflare.ddns.records`) at your public IP, checking every 5 minutes. If your IP doesn't change:
 
 ```nix
-cloudflare.publicIp = "203.0.113.7";   # the records point here: no lookups, checked hourly
+# vars.nix
+cloudflare.publicIp = "203.0.113.7"; # the records point here: no lookups, checked hourly
 ```
 
 Or, to keep the records yourself (in Cloudflare's dashboard, Terraform, ...): `cloudflare.ddns.enable = false;`. Both work the same with or without Kubernetes.
@@ -141,9 +174,17 @@ Or, to keep the records yourself (in Cloudflare's dashboard, Terraform, ...): `c
 More records the DDNS job keeps pointed at your public IP every 5 minutes, next to nixlab's own. `proxied = true` puts a record behind Cloudflare's proxy. A name under `domain` is in that zone; any other name is taken as its zone's apex, so set `zone` for a subdomain of another zone. The token needs access to every zone used, and the job fails visibly if one is refused.
 
 ```nix
+# vars.nix
 cloudflare.ddns.records = [
-  { name = "example.org"; proxied = true; }
-  { name = "www.example.org"; zone = "example.org"; proxied = true; }
+  {
+    name = "example.org";
+    proxied = true;
+  }
+  {
+    name = "www.example.org";
+    zone = "example.org";
+    proxied = true;
+  }
 ];
 ```
 
@@ -174,14 +215,15 @@ All of them must be in your LAN's subnet, **outside your router's DHCP range**, 
 Users go in `wireguardUsers`; `nixlab add-wg-user <name>` adds one, with the next free address and their keys stored:
 
 ```nix
+# vars.nix
 wireguardUsers.alice = {
-  ip              = "10.0.100.2";
-  group           = "admin";              # what they may reach (below)
+  ip = "10.0.100.2";
+  group = "admin"; # what they may reach (below)
   publicKeySecret = "alice_wg_public_key";
-  allowedIPs      = "0.0.0.0/0";          # what their client sends through the tunnel
-  nextcloudUser   = "alice";              # optional: automatic Nextcloud login
-  description     = "Alice's laptop";
-  enabled         = true;                 # false: off, without removing the entry
+  allowedIPs = "0.0.0.0/0"; # what their client sends through the tunnel
+  nextcloudUser = "alice"; # optional: automatic Nextcloud login
+  description = "Alice's laptop";
+  enabled = true; # false: off, without removing the entry
 };
 ```
 
@@ -204,11 +246,12 @@ The pod network, and what serves the Gateway API for your apps:
 
 Cilium needs the first master's fixed `address` (with kube-proxy gone, it reaches the API server there). Leave `metallb` off with it. The master installs Cilium first on a fresh cluster, then the GitOps controller manages it like any app. Pick it when you install: switching an existing cluster means reinstalling it.
 
-`ingress.implementation = "cilium"` (with `network.stack = "cilium"`) replaces Traefik with Cilium's own gateway: one less app. Your apps' routes don't change (they're standard Gateway API). It doesn't take the edge proxy's PROXY protocol, so it's not available with `edge.enable`.
+`ingress.implementation = "cilium"` (with `network.stack = "cilium"`) replaces Traefik with Cilium's own gateway: one less app. Your apps' routes don't change (they're standard Gateway API). It doesn't take the edge proxy's PROXY protocol, so it's not available with `edge.enable`. It isn't verified end to end yet: Traefik (the default) is the recommended choice. Switching `ingress.implementation` on a running cluster isn't supported yet.
 
 ```nix
+# vars.nix
 network.stack = "cilium";
-ingress.implementation = "cilium";   # optional
+ingress.implementation = "cilium"; # optional
 nodes.mymaster.address = "192.168.1.10";
 ```
 
@@ -238,7 +281,7 @@ The gateway then only listens inside the cluster and gets each client's real add
 
 `gitRepository` is your repo's URL; `renderedBranch` (`"k8s-rendered"`) is the branch CI commits the rendered manifests to, created on the first run (don't edit it by hand). The GitOps controller syncs from it, and the nodes upgrade from `main`, so both must be able to read the repo: public, or with credentials (Argo CD's repository credentials; a read token for the nodes, see [Updates](./updates.md#nightly-node-upgrades)). The rendered manifests contain no secrets.
 
-`kubernetes.enable = false` (one machine only) drops k3s altogether: apps run natively behind Caddy. See [Without Kubernetes](./without-kubernetes.md).
+`kubernetes.enable = false` drops k3s altogether: apps run natively on their node, behind Caddy on the first master. It works on one machine or several, with no failover between them. See [Without Kubernetes](./without-kubernetes.md).
 
 ### Platform layers
 
@@ -254,15 +297,18 @@ Every layer of the platform is optional and **on by default**. Turned off, nixla
 | `pihole.enable` | LAN DNS with ad blocking, DNS names for apps | no LAN DNS; VPN clients use `upstreamDns` |
 | `vpn.enable` | the WireGuard VPN | no VPN |
 
+On a running cluster under Argo CD, a layer or app you turn off (in `vars.nix`, or a removed `apps/` file) is removed from the cluster with what it deployed. Volumes (PVCs), CRDs, namespaces and the Gateway are kept, and Longhorn, turned off, is left in place.
+
 `gitops.engine` picks the controller: `"argocd"` (the default, with its web UI) or `"flux"` (no UI, lighter; `flux get kustomizations` on the master). See [Architecture: Flux](./architecture.md#flux-instead-of-argo-cd). **Switching a running cluster** is this one setting: on the next deploy the master removes the engine no longer in use (its namespace, CRDs and objects), then the new one installs itself and takes over everything as it is. Nothing the old engine deployed is deleted or recreated: Argo CD's Applications lose the finalizer that would delete their resources, and Flux's Kustomizations stop pruning, before either goes. Turning `gitops.enable` off removes both, and k3s' auto-deploy takes over. (A VM test switches a running cluster both ways: `vm-gitops-switch`.) Don't delete `argocd` or `flux-system` by hand: an engine still running deletes what its objects deployed.
 
-Some parts need others, and `nix flake check` (and every render or node build) lists any combination that can't work, e.g. `nextcloud.enable` needs `vpn`, `pihole` and `certManager`; `signalProxy.enable` needs `ingress`, `certManager` and Cloudflare; `backups.enable` needs `longhorn`.
+Some parts need others, and `nix flake check` (and every render or node build) lists any combination that can't work, e.g. `nextcloud.enable` needs `vpn`, `pihole` and `certManager`; `signalProxy.enable` needs `ingress` and `certManager` (and is off without Cloudflare); `backups.enable` needs `longhorn`.
 
 ### A minimal cluster
 
 Just k3s on NixOS, for orchestration and nothing else:
 
 ```nix
+# vars.nix
 gitops.enable = false;
 metallb.enable = false;
 ingress.enable = false;

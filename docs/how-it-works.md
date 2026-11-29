@@ -31,7 +31,7 @@ flowchart LR
 - **Machines** (the operating system) rebuild themselves from `main`: every night by default, or within a minute with continuous deploys. They go one at a time, so the lab stays up.
 - **Mistakes are caught before they deploy:** a typo in `vars.nix` or a broken app fails CI, with a message saying what's wrong.
 
-Without Kubernetes, there's only the second path: the machine rebuilds and runs your apps directly.
+Without Kubernetes, there's only the second path: the machines rebuild and run your apps directly.
 
 ## Every boot starts clean
 

@@ -4,9 +4,9 @@ Updates mostly take care of themselves. This page is what you need to know to ru
 
 ## How updates reach your lab
 
-1. **Your repo gets updates as pull requests.** Renovate opens one per update: nixlab, NixOS, the Helm charts, your apps' images. CI tests each one.
+1. **Your repo gets updates as pull requests.** Renovate opens one per update: nixlab (and with it NixOS), your Helm charts, your apps' images. CI tests each one.
 2. **Safe updates merge themselves** when CI passes: security fixes (a new build of the same image tag), patch and minor versions.
-3. **Big ones wait for you:** a new major version, or a new image tag. Read the release notes, then merge the pull request.
+3. **Big ones wait for you:** a new major version, a new image tag, or a new nixlab minor release. Read the release notes, then merge the pull request.
 4. **Your machines follow `main`:** every night at 03:30 they rebuild themselves, one at a time. They reboot only when the kernel changed, and only between 03:00 and 06:00.
 
 Renovate needs a token, once: see [Updates: Renovate](./updates.md#renovate). Don't want to set it up? `nixlab update` applies the safe updates by hand, or switch to the built-in weekly update job.
@@ -16,6 +16,7 @@ Renovate needs a token, once: see [Updates: Renovate](./updates.md#renovate). Do
 By default machines pick up changes overnight. To have them deploy each push within about a minute:
 
 ```nix
+# vars.nix
 autoUpgrade.mode = "continuous";
 ```
 

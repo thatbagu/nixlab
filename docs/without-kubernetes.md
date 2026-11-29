@@ -3,6 +3,7 @@
 For one small machine, Kubernetes can be more than you need. With
 
 ```nix
+# vars.nix
 kubernetes.enable = false;
 ```
 
@@ -12,13 +13,18 @@ the nodes don't run k3s at all. Every app runs natively, as a NixOS service or a
 
 ```nix
 # apps/jellyfin.nix
-{ nixlab, ... }: nixlab.app {
-  name = "jellyfin"; port = 8096;
+{ nixlab, ... }:
+nixlab.app {
+  name = "jellyfin";
+  port = 8096;
   image = "docker.io/jellyfin/jellyfin:10.11.0";
   state."/config" = "10Gi";
-  runtime = "native"; node = "mymaster";
+  runtime = "native";
+  node = "mymaster";
 }
 ```
+
+It works on several machines too. Each app runs on its `node`, and Caddy on the first master proxies to it; on the other machines, an app's port and node-exporter (with monitoring) accept only the master's address. There's no failover: when a machine is down, its apps are down until it's back.
 
 ## What you keep
 
@@ -38,11 +44,11 @@ With `vpn.enable = true;`, WireGuard runs natively on the master, from the same 
 
 ## DDNS
 
-With Cloudflare, the master keeps `vpn.<domain>` (with the VPN on) and your `ddns.records` pointed at your public IP. Records pinned to an address (`ip = ...`) need the cluster's DDNS. This is unit-tested; a live test needs a Cloudflare account.
+With Cloudflare (and `cloudflare.ddns.enable`, on by default), the master keeps `vpn.<domain>` (with the VPN on) and your `cloudflare.ddns.records` pointed at your public IP: a systemd timer, `nixlab-ddns`, every 5 minutes (hourly with a static `cloudflare.publicIp`, which it writes instead of looking up). Records pinned to an address (`ip = ...`) are written as they are. It's the same script as the cluster's CronJob (`lib/ddns.nix`). This is unit-tested; a live test needs a Cloudflare account.
 
 ## Monitoring
 
-With `monitoring.enable = true;`, Prometheus and Alertmanager run on the master, and node-exporter on every node. You get the alerts that don't need Kubernetes:
+With `monitoring.enable = true;`, Prometheus and Alertmanager run on the master, and node-exporter on every node (answering the master only). You get the alerts that don't need Kubernetes:
 - a node down;
 - a filesystem almost full;
 - a disk failing (with the SMART exporter);
@@ -64,7 +70,7 @@ The platform's Kubernetes layers don't run, and have no native replacement yet:
 
 These are turned off by default with `kubernetes.enable = false`. An app that needs Kubernetes, such as `nixlab.webApp`, `chartApp`, `composeApp` or a native app's Kubernetes runtime, stops the build with its name, so nothing is silently skipped.
 
-This is new and experimental. It's tested in a VM (`vm-no-kubernetes`: no k3s, a Podman app answering over HTTPS through Caddy), but not yet on real labs. The native versions of the layers above come next.
+This is new and experimental. It's tested in VMs, but not yet on real labs: `vm-no-kubernetes` (one machine: no k3s, a Podman app answering over HTTPS through Caddy) and `vm-no-kubernetes-multi` (two machines: both apps through the master's Caddy, the worker's app never on its own port, and with the worker down, the master's app keeps working while the worker's fails). The native versions of the layers above come next.
 
 ## Switching back
 

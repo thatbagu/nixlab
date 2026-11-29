@@ -11,7 +11,7 @@ let
     let
       m = catalog.${n}.meta;
     in
-    "| [${n}](${m.homepage}) | ${m.description} | ${
+    "| [${n}](${m.homepage}) | ${lib.replaceStrings [ "<" ">" ] [ "&lt;" "&gt;" ] m.description} | ${
       lib.concatStringsSep ", " (cat.runtimesOf catalog.${n})
     } | ${lib.concatStringsSep ", " (lib.mapAttrsToList (s: d: "`${s}`: ${d}") (m.settings or { }))} |";
 in

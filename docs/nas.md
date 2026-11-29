@@ -31,22 +31,35 @@ The shares answer your LAN (`lan.subnet`) only. From outside, use the [VPN or Ta
 3. **In `vars.nix`:**
 
    ```nix
+   # vars.nix
    nas = {
      enable = true;
-     node = "mymaster";            # the node with the disks
+     node = "mymaster"; # the node with the disks
      pool = {
-       layout = "mirror";          # single, mirror, raidz1, raidz2
+       layout = "mirror"; # single, mirror, raidz1, raidz2
        disks = [
          "/dev/disk/by-id/ata-WDC_WD40EFRX-1_WD-AAAA"
          "/dev/disk/by-id/ata-WDC_WD40EFRX-2_WD-BBBB"
        ];
      };
-     users = [ "alice" "bob" ];
+     users = [
+       "alice"
+       "bob"
+     ];
      shares = {
-       family = { users = [ "alice" "bob" ]; };                       # both read and write
-       media  = { users = [ "alice" ]; readOnlyUsers = [ "bob" ]; nfs = true; };
+       # both read and write
+       family.users = [
+         "alice"
+         "bob"
+       ];
+       media = {
+         users = [ "alice" ];
+         readOnlyUsers = [ "bob" ];
+         nfs = true;
+       };
      };
-     # snapshots = { hourly = 24; daily = 30; monthly = 6; };       # how many to keep
+     # how many to keep:
+     # snapshots = { hourly = 24; daily = 30; monthly = 6; };
    };
    ```
 

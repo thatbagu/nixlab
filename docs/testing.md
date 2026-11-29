@@ -9,7 +9,7 @@ There are two sets of checks: the ones that test **nixlab itself** (in the nixla
 | Workflow | Runs | Does |
 |---|---|---|
 | `ci.yml` | every push and pull request | `nix flake check` (your manifests render, every node's configuration evaluates, the tools build), then a **full build of every node** in `vars.nix` (pushed to your binary cache, if you set one up) |
-| `k8s-render.yml` | pushes to `main` that touch `vars.nix`, `apps/`, `flake.nix` or `flake.lock` | renders the Kubernetes manifests and commits them to `renderedBranch`, which Argo CD syncs |
+| `k8s-render.yml` | pushes to `main` that touch `vars.nix`, `apps/`, `secrets/`, `.sops.yaml`, `flake.nix` or `flake.lock` | renders the Kubernetes manifests and commits them to `renderedBranch`, which Argo CD syncs |
 | `renovate.yml` | daily, or by hand | Renovate: one pull request per update, the safe ones merged when CI passes (see [Updates](./updates.md#renovate)) |
 | `update.yml` | Mondays 01:00 UTC, or by hand | the built-in alternative to Renovate: each update tested alone, merged or opened as a pull request (see [Updates](./updates.md#the-weekly-update)) |
 
@@ -17,7 +17,7 @@ There are two sets of checks: the ones that test **nixlab itself** (in the nixla
 
 ### Binary cache
 
-Helm charts download from GitHub release pages, which can time out for hours at a time. So all three workflows first read nixlab's public binary cache, `thatbagu0nixlab.cachix.org`: your charts are the same store paths as nixlab's (same chart versions, same hashes), so they come from there instead. This needs no account or token. A chart that isn't cached yet downloads from GitHub, and the render retries if that download fails.
+Helm charts download from GitHub release pages, which can time out for hours at a time. So every workflow first reads nixlab's public binary cache, `thatbagu0nixlab.cachix.org`: your charts are the same store paths as nixlab's (same chart versions, same hashes), so they come from there instead. This needs no account or token. A chart that isn't cached yet downloads from GitHub, and the render retries if that download fails.
 
 Reading a cache means trusting its signing key, the same trust as running nixlab's code. To build everything yourself instead, delete the `cachix/cachix-action` step.
 
@@ -45,10 +45,10 @@ The checks fall into a few kinds (`nix flake show` lists every one):
 
 | Kind | Examples | What they prove |
 |---|---|---|
-| **Renders and evaluations** | `render-<variant>`, `eval-<variant>`, `variants`, `layers` | the manifests render and the master's NixOS configuration evaluates in each variant: no Cloudflare, every layer off, Flux, Cilium, one machine, no Kubernetes, backups to S3 or NFS, both monitoring flavors |
-| **Full builds** | `host-master`, `host-worker`, `template-node` | a master, a worker and the starter repo's node **build completely** |
-| **Features** | `features`, `apps`, `catalog`, `overrides`, `compose-app`, `chart-app`, `database`, `auth`, `devices`, `vpn-egress`, `status-page`, `native-apps`, `tunnel` | each switch and helper produces the right objects and nothing else: apps, pushed secrets, DNS records, routes, the upgrade schedule |
-| **Validation** | `validation`, `expect` | bad settings are refused with the right message (a malformed address, Nextcloud without the VPN, a misspelled app in `overrides`) |
+| **Renders and evaluations** | `render-<variant>`, `eval-<variant>`, `layers`, `template-node` | the manifests render and the master's NixOS configuration evaluates in each variant: no Cloudflare, every layer off, Flux, Cilium, one machine, no Kubernetes, backups to S3 or NFS, both monitoring flavors; and the starter repo's node evaluates through `mkFlake` |
+| **Full builds** | `host-master`, `host-worker` | a master and a worker **build completely** |
+| **Features** | `features`, `catalog`, `overrides`, `compose-app`, `chart-app`, `database`, `auth`, `devices`, `vpn-egress`, `status-page`, `native-apps`, `tunnel` | each switch and helper produces the right objects and nothing else: apps, pushed secrets, DNS records, routes, the upgrade schedule |
+| **Validation** | `validation` | bad settings are refused with the right message (a malformed address, Nextcloud without the VPN, a misspelled app in `overrides`) |
 | **Generated docs** | `options-doc`, `cli-reference`, `catalog-reference` | `docs/options/`, `docs/cli.md` and `docs/catalog.md` match the code |
 | **Alert rules** | `monitoring-rules` | `promtool` checks every alert rule and runs their **unit tests**: synthetic metrics in, expected alerts out, including the cases that must not fire |
 | **Tools** | `tools`, `tool-install`, `tool-reinstall`, `tool-rekey`, `tool-status`, `tool-routes`, `nixlab-sh`, ... | the `nixlab` commands run **for real** in the build sandbox (no network, a throwaway `$HOME`) against a fresh copy of the starter repo |
@@ -58,23 +58,23 @@ The VM tests, by area:
 
 | Area | Tests |
 |---|---|
-| The cluster | `vm-cluster` (k3s, secrets, Argo CD bootstrap, every object accepted), `vm-multinode`, `vm-ha` (three masters, one powered off), `vm-single`, `vm-minimal` (every layer off), `vm-flux-bootstrap`, `vm-cilium-bootstrap`, `vm-bootstrap` |
+| The cluster | `vm-cluster` (k3s, secrets, Argo CD bootstrap, every object accepted), `vm-multinode`, `vm-ha` (three masters, one powered off), `vm-single`, `vm-minimal` (every layer off), `vm-flux-bootstrap`, `vm-cilium-bootstrap`, `vm-bootstrap`, `vm-gitops-switch` (Argo CD ↔ Flux on a running cluster) |
 | Installing and lifecycle | `vm-install`, `vm-install-encrypted` (TPM unlock), `vm-netboot`, `vm-upgrade` (from the previous release's deployed state) |
 | Network and access | `vm-gateway` (HTTPS, the edge proxy, the client's real address), `vm-sso`, `vm-auth`, `vm-tailscale`, `vm-tunnel` |
 | Data | `vm-longhorn` (a backup restored byte for byte), `vm-app-backups`, `vm-cold-restore`, `vm-nas`, `vm-nas-app`, `vm-move-app` |
 | Apps | `vm-catalog-*`, `vm-compose-app`, `vm-compose-native`, `vm-native-app`, `vm-devices`, `vm-status-page` |
-| Without Kubernetes | `vm-no-kubernetes`, `vm-native-vpn`, `vm-native-monitoring` |
+| Without Kubernetes | `vm-no-kubernetes`, `vm-no-kubernetes-multi` (two machines), `vm-native-vpn`, `vm-native-monitoring` |
 | Operations | `vm-monitoring`, `vm-monitoring-full` (an alert reaches a webhook), `vm-power` (a UPS power cut) |
 
 The VM tests boot exactly the modules your nodes run (the same `mkNixlab`), with three test-only changes: the disk layout comes from the VM, k3s gets its container images preloaded (the VM has no internet), and the secrets are decrypted with a **published test-only key** (`tests/vm/age-key.txt`; `tests/vm/secrets.yaml` holds only fake values).
 
 ### CI
 
-`.github/workflows/ci.yml` runs on every pull request and push to `main`. The checks are split into parallel jobs so the slow ones don't queue behind each other: `quick` (everything except the host builds and VM tests), `hosts` (`host-master`, `host-worker`), and one job per VM test. Next to them, `lint` checks the formatting (nixfmt), the workflows (actionlint), `nixlab.sh` (shellcheck), the Renovate preset, and every link and anchor in the docs site (mdBook, then lychee, offline), and `portable` runs `nixlab.sh` on machines without Nix. **`ci-ok`** sums them up: it's the one check `main` requires. A full run takes about 25 minutes. A check that passed is pushed to the binary cache, so a later run whose inputs didn't change gets it from there instead of running it again, and a hung job is stopped after 60 minutes.
+`.github/workflows/ci.yml` runs on every pull request and push to `main`. The checks are split into parallel jobs so the slow ones don't queue behind each other: `quick`, `quick-eval` and `quick-render` (everything except the host builds and VM tests, split in three), `hosts` (`host-master`, `host-worker`), and one job per VM test. Next to them, `lint` checks the formatting (the flake's `formatting` check: nixfmt), the workflows (actionlint), `nixlab.sh` (shellcheck), the Renovate preset, and every link and anchor in the docs site (mdBook, then lychee, offline), and `portable` runs `nixlab.sh` on machines without Nix. **`ci-ok`** sums them up: it's the one check `main` requires. A full run takes about 35 minutes (the slowest job, `vm-cilium-bootstrap`). A check that passed is pushed to the binary cache, so a later run whose inputs didn't change gets it from there instead of running it again, and a hung job is stopped after 60 minutes.
 
-Each job caches its Nix store between runs. Helm charts come from a public binary cache (`thatbagu0nixlab.cachix.org`) rather than GitHub release pages, which time out for hours at a time; the jobs push only new chart downloads to it, and only where the `CACHIX_AUTH_TOKEN` secret is set (pull requests from forks read it without pushing). A build that still hits a GitHub download error (`5xx`) is retried up to 3 times. A change to only `docs/`, Markdown files or the license skips the checks and `portable` (decided by the `changes` job, from all of a pull request's changes), but still runs `lint` and gets a `ci-ok`.
+Each job caches its Nix store between runs. Helm charts come from a public binary cache (`thatbagu0nixlab.cachix.org`) rather than GitHub release pages, which time out for hours at a time; the jobs push new chart and image downloads (and passing checks) to it, and only where the `CACHIX_AUTH_TOKEN` secret is set (pull requests from forks read it without pushing). A build that still hits a chart or image download error (GitHub `5xx`) is tried up to 3 times. A change to only `docs/`, Markdown files or the license skips the checks and `portable` (decided by the `changes` job, from all of a pull request's changes), but still runs `lint` and gets a `ci-ok`.
 
-The weekly `update.yml` in nixlab updates nixlab's own inputs, the platform's image digests and the VM tests' images, runs every check, and merges or opens a pull request, the same way your repo's update works.
+nixlab's own updates come from Renovate (`renovate.yml`, with the same preset as your repo, plus the GitHub Actions pinned by digest): each is a pull request that CI tests. Its `update.yml` (Weekly updates) only runs by hand: it updates nixlab's inputs, the platform's image digests and the VM tests' images, the same way your repo's weekly update works.
 
 ### Running the tests locally
 
@@ -108,6 +108,7 @@ Tests are Nix data, compiled by [`tests/lib.nix`](https://github.com/thatbagu/ni
 Add `desc = "..."` to any step for a readable log line. A VM test, e.g. checking that an app comes up:
 
 ```nix
+# tests/vm/my-test.nix
 testLib.mkVmTest {
   name = "my-test";
   nodeName = "tmaster";
@@ -118,13 +119,22 @@ testLib.mkVmTest {
       name = "the app runs";
       steps = [
         { waitForUnit = "k3s.service"; }
-        { waitUntil = "k3s kubectl -n myapp rollout status deploy/myapp --timeout=10s"; timeout = 600; }
-        { desc = "it answers"; waitUntil = "curl -sf http://$(k3s kubectl -n myapp get svc myapp -o jsonpath='{.spec.clusterIP}')/ | grep -c ok >/dev/null"; }
+        {
+          waitUntil = "k3s kubectl -n myapp rollout status deploy/myapp --timeout=10s";
+          timeout = 600;
+        }
+        {
+          desc = "it answers";
+          waitUntil = "curl -sf http://$(k3s kubectl -n myapp get svc myapp -o jsonpath='{.spec.clusterIP}')/ | grep -c ok >/dev/null";
+        }
       ];
     }
   ];
   # Printed when a step fails, to see why.
-  onFailure = [ "k3s kubectl -n myapp get pods -o wide" "k3s kubectl -n myapp logs deploy/myapp --tail=50" ];
+  onFailure = [
+    "k3s kubectl -n myapp get pods -o wide"
+    "k3s kubectl -n myapp logs deploy/myapp --tail=50"
+  ];
 }
 ```
 
@@ -133,7 +143,7 @@ testLib.mkVmTest {
 Two things to know:
 
 - **Never end a pipe in `grep -q` in a step.** The VM test driver uses `pipefail`; `grep -q` exits at the first match, the command writing into the pipe dies of SIGPIPE, and a successful match counts as a failure. Use `grep -c PATTERN >/dev/null`.
-- **VM tests have no internet.** A new container image must be added to `tests/vm/images.json` (pinned by digest and hash). `nixlab update vm-images` regenerates that file from what the tests' renders use (the weekly update does it for every update).
+- **VM tests have no internet.** A new container image must be added to `tests/vm/images.json` (pinned by digest and hash). `nix run .#update -- vm-images` regenerates that file from what the tests' renders use (Renovate's `nix run .#update -- fixup` does it on every update).
 
 ### When a check fails
 

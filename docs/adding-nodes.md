@@ -16,15 +16,20 @@ nixlab add-node box root@192.168.1.30 --master --disk /dev/nvme0n1
 Open `vars.nix` and add an entry under `nodes`:
 
 ```nix
+# vars.nix
 nodes = {
-  master = { ... };  # existing master
+  master = { ... }; # existing master
 
   worker1 = {
-    hostname = "worker1";      # must match hosts/<hostname>/ directory
-    master   = false;          # true on 1 or 3 nodes (see configuration: High availability)
-    address  = "192.168.1.21"; # optional, recommended: fixed IP, no mDNS needed
-    disk     = "/dev/sda";     # verify with lsblk on the target
-    tags     = [ "homelab" "worker" "worker1" ];
+    hostname = "worker1"; # must match hosts/<hostname>/ directory
+    master = false; # true on an odd number of nodes, e.g. 1 or 3 (see configuration: High availability)
+    address = "192.168.1.21"; # optional, recommended: fixed IP, no mDNS needed
+    disk = "/dev/sda"; # verify with lsblk on the target
+    tags = [
+      "homelab"
+      "worker"
+      "worker1"
+    ];
   };
 };
 ```
@@ -169,4 +174,4 @@ colmena apply --on @worker
 
 4. Delete the `hosts/<hostname>/` directory.
 
-5. Run `colmena apply` to update the remaining nodes (removes the node from the k3s agent token scope).
+5. Run `colmena apply` to update the remaining nodes (they drop it from their `/etc/hosts`).

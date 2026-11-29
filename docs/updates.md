@@ -6,13 +6,13 @@ nixlab keeps itself up to date in two steps: **the repository** gets updates as 
 
 ## Renovate
 
-[Renovate](https://docs.renovatebot.com/) opens **one pull request per update**: nixlab itself (and with it NixOS, k3s and the platform's charts), every other flake input, the Helm charts in `charts/` and the images pinned in `apps/`. CI tests each one.
+[Renovate](https://docs.renovatebot.com/) opens **one pull request per update**: nixlab itself (and with it NixOS, k3s and the platform's charts), the Helm charts in `charts/` and the images pinned in `apps/`. Any other flake inputs come together, in one weekly `flake.lock` refresh. CI tests each one.
 
 | Update | Merged by itself when CI passes? |
 |---|---|
 | a new digest of the same image tag (security fixes) | yes |
-| a chart's or input's patch or minor version | yes |
-| a new image tag, or any new major version | no: it waits for you (read the release notes) |
+| a chart's patch or minor version, a nixlab patch release | yes |
+| a new image tag, a nixlab minor release, the weekly `flake.lock` refresh, or any new major version | no: it waits for you (read the release notes) |
 
 How, is nixlab's preset (`renovate/default.json5`), which your `renovate.json5` extends; add your own rules there. A Helm chart's new version also needs its hash in `charts/.../default.nix`: Renovate runs `nix run .#update -- fixup` on its branch for that, which is why it runs self-hosted, in your repo's `.github/workflows/renovate.yml` (daily), rather than as the Renovate app.
 
@@ -67,17 +67,21 @@ To run the CI job now: Actions → **Weekly updates** → Run workflow.
 
 ## Nightly node upgrades
 
-Every node runs NixOS' `system.autoUpgrade` against `main` of `gitRepository`: it builds its own configuration from the repo and switches to it. It runs **one node at a time**, the master first (`autoUpgrade.time`, default 03:30), then each worker `autoUpgrade.spacingMinutes` (15) later, so the cluster never loses several nodes at once.
+Every node runs NixOS' `system.autoUpgrade` against `main` of `gitRepository`: it builds its own configuration from the repo and switches to it. It runs **one node at a time**, masters first (the first at `autoUpgrade.time`, default 03:30), then each next node `autoUpgrade.spacingMinutes` (15) later, so the cluster never loses several nodes at once.
 
-A node **reboots only when its kernel or initrd changed**, and only inside `autoUpgrade.rebootWindow` (03:00–06:00, in the nodes' local time, `timezone`). [Backups](./backups.md) run before it by default, at 02:00 UTC; east of UTC, check the two don't overlap. Longhorn keeps every volume on 3 replicas, so one node rebooting doesn't take data offline; pods on it are restarted elsewhere or when it's back.
+A node **reboots only when its kernel or initrd changed**, and only inside `autoUpgrade.rebootWindow` (03:00–06:00, in the nodes' local time, `timezone`). [Backups](./backups.md) run before it by default, at 02:00 in the same time zone; if you move `backups.schedule`, keep it out of the window. Longhorn keeps every volume on 3 replicas, so one node rebooting doesn't take data offline; pods on it are restarted elsewhere or when it's back.
 
 ```nix
+# vars.nix
 autoUpgrade = {
   enable = true;
   time = "03:30";
   spacingMinutes = 15;
   allowReboot = true;
-  rebootWindow = { lower = "03:00"; upper = "06:00"; };
+  rebootWindow = {
+    lower = "03:00";
+    upper = "06:00";
+  };
 };
 ```
 
@@ -90,6 +94,7 @@ Check a node: `systemctl status nixos-upgrade` and `journalctl -u nixos-upgrade`
 With `autoUpgrade.mode = "continuous"`, the nodes don't wait for the night. Each one runs [comin](https://github.com/nlewo/comin), which checks `main` every `pollSeconds` (60) and deploys each new commit within about a minute: push a change to a node's configuration, and it's live.
 
 ```nix
+# vars.nix
 autoUpgrade = {
   mode = "continuous";
   pollSeconds = 60;
@@ -118,9 +123,10 @@ Every node builds its own system when it upgrades, which is slow on a small mach
 3. In `vars.nix`:
 
    ```nix
+   # vars.nix
    binaryCache = {
      url = "https://mylab.cachix.org";
-     publicKey = "mylab.cachix.org-1:...";   # from the cache's settings page
+     publicKey = "mylab.cachix.org-1:..."; # from the cache's settings page
    };
    ```
 
@@ -130,7 +136,7 @@ Nodes then fetch from it, trusting only what its key signed, and build only what
 
 Your `flake.nix` pins nixlab to a release tag (`github:thatbagu/nixlab/v0.31.1`). Renovate opens a pull request for each new release: patch releases merge by themselves once CI passes, minor releases wait for you (labelled `nixlab-release`); its branch updates `flake.lock` to match. The weekly update keeps the tag; there, moving to a newer release is changing the tag, then `nix flake update nixlab`.
 
-A repo made before v0.32 may point at `github:thatbagu/nixlab` with no tag, which follows nixlab's `main` between releases. Pin it to a release (`github:thatbagu/nixlab/v0.31.1`, then `nix flake update nixlab`) to get tested releases and their pull requests instead.
+A repo made before v0.32 may have no tag in its nixlab URL (just `thatbagu/nixlab`), which follows nixlab's `main` between releases. Pin it to a release (`github:thatbagu/nixlab/v0.31.1`, then `nix flake update nixlab`) to get tested releases and their pull requests instead.
 
 nixlab is before 1.0: it's still finding its shape, so a minor release may ask something of you. The numbers say what to expect:
 
@@ -147,6 +153,6 @@ Every release's notes end with **Upgrading**, which says what to do, if anything
 
 - **An app:** revert the update commit on `main` (`git revert <sha>` and push); Argo CD rolls back. Or roll back one app in the Argo CD UI (History and rollback).
 - **A node:** the previous NixOS generation is still there. Reboot and pick it in the boot menu, or run `sudo nixos-rebuild switch --rollback`. Then revert the commit so the next nightly run doesn't upgrade it again.
-- **Pause updates:** turn off the workflow (Actions → Weekly updates → Disable workflow) and/or set `autoUpgrade.enable = false` (deploy once with `colmena apply` for that to take effect).
+- **Pause updates:** turn off the workflow (Actions → Renovate, or Weekly updates → Disable workflow) and/or set `autoUpgrade.enable = false` (deploy once with `colmena apply` for that to take effect).
 
 With [monitoring](./monitoring.md) on, failing apps after an update show up as `ArgoAppDegraded`, and the standard alerts cover nodes that don't come back.

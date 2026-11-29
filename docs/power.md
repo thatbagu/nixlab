@@ -11,7 +11,7 @@ What happens on a power cut:
 3. The **UPS node** shuts down last, then **tells the UPS to cut its output**.
 4. When power returns, the UPS turns its outlets back on. Machines set to power on after a power loss (see below) boot, and the cluster comes back by itself.
 
-Every node stops its pods gracefully before it goes down (up to 60 seconds; databases last), so nothing is killed mid-write. That applies to every shutdown, including the nightly upgrade reboots.
+With Kubernetes, every node stops its pods gracefully before it goes down (up to 60 seconds; critical system pods last, in the final 20), so nothing is killed mid-write. That applies to every shutdown, including the nightly upgrade reboots.
 
 ### Setting it up
 
@@ -25,10 +25,11 @@ Every node stops its pods gracefully before it goes down (up to 60 seconds; data
 3. In `vars.nix`:
 
    ```nix
+   # vars.nix
    ups = {
      enable = true;
-     node = "mymaster";        # the node with the USB cable
-     shutdownAtCharge = 50;    # optional: shut down at 50% (default: when the UPS says the battery is low)
+     node = "mymaster"; # the node with the USB cable
+     shutdownAtCharge = 50; # optional: shut down at 50% (default: when the UPS says the battery is low)
    };
    ```
 
@@ -50,9 +51,13 @@ In each machine's BIOS/UEFI, set **"Restore on AC power loss"** (also called "AC
 Wake-on-LAN starts a powered-off machine with a network packet. For each node that supports it, add its network interface and MAC address (`ip link` on the node):
 
 ```nix
+# vars.nix
 nodes.worker1 = {
   # ...
-  wakeOnLan = { interface = "enp1s0"; mac = "aa:bb:cc:dd:ee:ff"; };
+  wakeOnLan = {
+    interface = "enp1s0";
+    mac = "aa:bb:cc:dd:ee:ff";
+  };
 };
 ```
 
