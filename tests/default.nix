@@ -1179,6 +1179,11 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       "a removed app's objects go with it (Argo CD's finalizer)")
     (is (!(lib.hasInfix "finalizers" (builtins.readFile "${labs.default.nixidyEnv.environmentPackage}/apps/Application-longhorn.yaml")))
       "but not Longhorn's: turning it off leaves storage in place")
+    # Cilium's settings reach its running pods (they read them at start).
+    (is (let r = labs.cilium-gateway.nixidyEnv.environmentPackage; in
+        lib.hasInfix "cilium.io/cilium-configmap-checksum" (builtins.readFile "${r}/cilium/Deployment-cilium-operator.yaml")
+        && lib.hasInfix "cilium.io/cilium-configmap-checksum" (builtins.readFile "${r}/cilium/DaemonSet-cilium.yaml"))
+      "a change to Cilium's settings restarts its operator and agents")
     # Switching gateways (ingress.implementation): the old app's removal
     # leaves the Gateway (and its certificates) for the new one to adopt.
     (is (lib.hasInfix "Delete=false" (builtins.readFile "${labs.default.nixidyEnv.environmentPackage}/traefik/Gateway-nixlab.yaml"))
