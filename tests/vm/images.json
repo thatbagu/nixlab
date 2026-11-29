@@ -264,12 +264,6 @@
     }
   },
   "vm-cilium-bootstrap": {
-    "alpine": {
-      "finalImageTag": "3.24",
-      "hash": "sha256-XLpIV3xAmdny3N20YvVQT/gG+dI+Y3XgDfoA9cQaouM=",
-      "imageDigest": "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
-      "imageName": "docker.io/library/alpine"
-    },
     "argocd": {
       "finalImageTag": "v3.6.3",
       "hash": "sha256-gl7OLgilh/GDlksNNXovuwHEmlg9ePi5Xd7ka0bc0Ow=",
@@ -312,42 +306,6 @@
       "imageDigest": "sha256:bdef13043ebaa7b9dcd8e3a86be41080bb5369e017cd759a12daf89e2b8fafe7",
       "imageName": "quay.io/cilium/cilium-envoy"
     },
-    "csi-attacher": {
-      "finalImageTag": "v4.13.0",
-      "hash": "sha256-7fNB7q9Er6Kt+h9CpKkWc5q2vTFh7P/20RvFwJFVJwg=",
-      "imageDigest": "sha256:fef34c2d823b78da7d6c29fdf0f80d236293b0ac06944d14e8c366add880a4c8",
-      "imageName": "docker.io/longhornio/csi-attacher"
-    },
-    "csi-node-driver-registrar": {
-      "finalImageTag": "v2.18.0",
-      "hash": "sha256-G3o/PNGbulTUJRV6Y5JN8PrZhZjlQAAArkmqKwtSs9M=",
-      "imageDigest": "sha256:085f63e62fea391734f5668d9cbb20ac8788a8e7faea83ce2c994f0cc1834fce",
-      "imageName": "docker.io/longhornio/csi-node-driver-registrar"
-    },
-    "csi-provisioner": {
-      "finalImageTag": "v6.3.0",
-      "hash": "sha256-cCLgyH9NklND+2eo1YbLnumPhfh7BEEkpmwkvs9ZnJM=",
-      "imageDigest": "sha256:2d2694540109d2e8887f62a0bc711aca8d3033e52dddf1c39bb5c65600d9c5af",
-      "imageName": "docker.io/longhornio/csi-provisioner"
-    },
-    "csi-resizer": {
-      "finalImageTag": "v2.2.1",
-      "hash": "sha256-jpdQ4qN6cuWMN8chSGDbQ0GRiswmMmlF4e5TX+wTdfE=",
-      "imageDigest": "sha256:63d0aef25114d4a682b25afa6d9623a3cfcc19aca910269124408476bbe2c6fd",
-      "imageName": "docker.io/longhornio/csi-resizer"
-    },
-    "csi-snapshotter": {
-      "finalImageTag": "v8.6.0",
-      "hash": "sha256-vhpFElDccyMVGB4XtiZ04iT8mbaW88FzEn/Ccc+ZlhE=",
-      "imageDigest": "sha256:2bca9ac55170efa61dc50e5cc8d9550373db2e3e5161d82d3fdaac5c25150360",
-      "imageName": "docker.io/longhornio/csi-snapshotter"
-    },
-    "external-dns": {
-      "finalImageTag": "v0.24.0",
-      "hash": "sha256-m69BNDHJrvK0iUdTHCwPwSAKASg7CMHs4I3EW02aFH0=",
-      "imageDigest": "sha256:a80a146d2540fa138565e404f0625157271071a06093021f27ae19d8316d10f9",
-      "imageName": "registry.k8s.io/external-dns/external-dns"
-    },
     "haproxy": {
       "finalImageTag": "3.4-alpine",
       "hash": "sha256-fjh/10hM0lymFh3bz3TB/SCQ6ky+ndiWTB1z+HWiu2Y=",
@@ -360,53 +318,11 @@
       "imageDigest": "sha256:4def9fdd4e2f850265740ebe9592c5455d19b76891e88e602df8b52d74b95334",
       "imageName": "docker.io/viaductoss/ksops"
     },
-    "livenessprobe": {
-      "finalImageTag": "v2.20.0",
-      "hash": "sha256-IDAapl0yUAZq9UmftCFrkX7tjYEB+S7Nzteil6B18pE=",
-      "imageDigest": "sha256:d1199b77452bfc11cfc62feb8a266758fe8d72953e97faac8065941e3767f1a3",
-      "imageName": "docker.io/longhornio/livenessprobe"
-    },
-    "longhorn-engine": {
-      "finalImageTag": "v1.13.0",
-      "hash": "sha256-4NSQfj+z5CFxxAyisw0kKyoWZgPACYOq4/CgJ2XQrdY=",
-      "imageDigest": "sha256:b0cc5090889d57705acd69c5106492992e84560170ac3bec4a1cc8dd3fe83ca6",
-      "imageName": "docker.io/longhornio/longhorn-engine"
-    },
-    "longhorn-instance-manager": {
-      "finalImageTag": "v1.13.0",
-      "hash": "sha256-m/d98c6o9pJf3kwO4g0MwDv4rrQrss46qdFvCCl2NoE=",
-      "imageDigest": "sha256:fc9e1c15e81988b04c146866ce7010b6df3a70f88302809bf53e19b27d1658a3",
-      "imageName": "docker.io/longhornio/longhorn-instance-manager"
-    },
-    "longhorn-manager": {
-      "finalImageTag": "v1.13.0",
-      "hash": "sha256-y+kQF/ZD/OhxH/ykmwenzGkKVYCl7eg0I+JUkzILFXE=",
-      "imageDigest": "sha256:7372f3c59239e9a67c0017b3af32fabdf08c4dcc0631140161da9a47e3b142f0",
-      "imageName": "docker.io/longhornio/longhorn-manager"
-    },
-    "longhorn-share-manager": {
-      "finalImageTag": "v1.13.0",
-      "hash": "sha256-N4NLHZbP6CRJiaIu/7OuuTxoiGBbzkLgmGDbXJ5vXKA=",
-      "imageDigest": "sha256:53950f78b7af38b8a943c298cd3020622191a4661a13036f69d83c154cc8690d",
-      "imageName": "docker.io/longhornio/longhorn-share-manager"
-    },
-    "longhorn-ui": {
-      "finalImageTag": "v1.13.0",
-      "hash": "sha256-PjI+Xeos9J4Js2XnAU1XaapdIcwLiOZtFxZFkPuHbZc=",
-      "imageDigest": "sha256:f22fb0254ae50195c1635ce428dfae26375956b3d7bd39640fae8fe33a236023",
-      "imageName": "docker.io/longhornio/longhorn-ui"
-    },
     "operator-generic": {
       "finalImageTag": "v1.20.5",
       "hash": "sha256-HAZ45JFJyrkY4oZmKFoemjZ/RSHAKxQiBii3cfHJdK0=",
       "imageDigest": "sha256:c6e7de6665aa9701db86c4fe46828a75a0d167afe084a9ffb5bce34b2c4fa8c4",
       "imageName": "quay.io/cilium/operator-generic"
-    },
-    "pihole": {
-      "finalImageTag": "2025.11.1",
-      "hash": "sha256-0CYHbyO4MgCwmr2vpaIurQhweK8IkiM61uiWIrJFumM=",
-      "imageDigest": "sha256:91dc91ddd413bf461c283204558f8f21839851e9824799075a7ceff7c77eea40",
-      "imageName": "docker.io/pihole/pihole"
     },
     "redis": {
       "finalImageTag": "8.6.4-alpine",
@@ -425,12 +341,6 @@
       "hash": "sha256-qBTCdI2Hf7Rd8SCWOge0ZtJ+gK5C1Ztq/XfeU5clMew=",
       "imageDigest": "sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
       "imageName": "docker.io/traefik/whoami"
-    },
-    "wireguard": {
-      "finalImageTag": "latest",
-      "hash": "sha256-mBzayAz7RneKTuBVLOMCfKk7YTrgxCc5V2RjA18A4xM=",
-      "imageDigest": "sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90",
-      "imageName": "lscr.io/linuxserver/wireguard"
     }
   },
   "vm-cluster": {
