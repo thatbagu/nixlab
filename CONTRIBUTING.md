@@ -109,13 +109,13 @@ nixlab itself is largely written with AI assistance (see [AI usage disclosure](A
 
 ## Releasing
 
-Notes first, then one click:
+`main` only takes pull requests whose CI passed, so a release is two runs of **Actions → Release**:
 
-1. Changes that labs will notice go into `CHANGELOG.md` under **Unreleased** as they're merged, with an **Upgrading** section when a lab must change something.
-2. To release, merge a pull request that turns **Unreleased** into `## v0.32.0: <title>` (the title is the release's name) and adds a fresh, empty **Unreleased** above it. Pick the version by [nixlab's versioning](https://thatbagu.github.io/nixlab/updates.html#nixlabs-own-versions): fixes are a patch, anything new a minor.
-3. Run **Actions → Release → Run workflow** with the version. It checks that CI (`ci-ok`) passed on `main` and that the notes exist, tags the commit, publishes the GitHub release with those notes, and opens a pull request pointing the upgrade test (`vm-upgrade`) at the new release. Merge that once CI passes.
+1. As changes are merged, the ones labs will notice go into `CHANGELOG.md` under **Unreleased**, with an **Upgrading** section when a lab must change something.
+2. **Release → step `prepare`**, with the version and a title. Pick the version by [nixlab's versioning](https://thatbagu.github.io/nixlab/updates.html#nixlabs-own-versions): fixes are a patch, anything new a minor. It opens a pull request that turns **Unreleased** into `## v0.32.0: <title>` and points new labs at the release. Merge it once CI passes.
+3. **Release → step `publish`**, with the version. It checks `main` has the section and the pointers and that CI (`ci-ok`) passed, tags `main`, publishes the GitHub release with those notes, and opens a pull request pointing the upgrade test (`vm-upgrade`) at the new release. Merge that once CI passes.
 
-For that last pull request to run CI by itself, the workflow needs a token that may open pull requests (`RELEASE_TOKEN`, or Renovate's `RENOVATE_TOKEN`); with only its own token, push an empty commit to the branch to start CI.
+For those pull requests to run CI by themselves, the workflow needs a token that may open pull requests (`RELEASE_TOKEN`, or Renovate's `RENOVATE_TOKEN`); with only its own token, push an empty commit to the branch to start CI.
 
 ## License
 
