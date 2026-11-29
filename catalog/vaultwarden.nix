@@ -4,7 +4,7 @@
     description = "Password manager, compatible with the Bitwarden apps.";
     homepage = "https://github.com/dani-garcia/vaultwarden";
     health = "/alive";
-    settings.signups = "Let new accounts sign up (default true: create yours, then set it false).";
+    settings.signups = "Let new accounts sign up (default false: anyone who finds the page could otherwise make one). For your first account, set it true, push, sign up, then remove it.";
   };
   native = {
     port = 8222;
@@ -20,7 +20,7 @@
           # port to it).
           ROCKET_ADDRESS = "0.0.0.0";
           ROCKET_PORT = 8222;
-          SIGNUPS_ALLOWED = app.signups or true;
+          SIGNUPS_ALLOWED = app.signups or false;
         };
       };
     };

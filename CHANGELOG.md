@@ -16,6 +16,15 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### Breaking
 
+#### Vaultwarden sign-ups are off by default (#PR)
+`apps.vaultwarden.signups` now defaults to false, like Forgejo's: anyone who found the page could make an account. For your first account, set it true, push, sign up, then remove it. A lab that relied on open sign-ups sets `apps.vaultwarden.signups = true`.
+
+#### A misspelled app setting is an error (#PR)
+`apps.<name>` accepts only its typed settings (`enable`, `host`, `node`, `runtime`, `nixos`, `auth`, ...) and the ones its catalog entry documents: anything else (`apps.vaultwarden.singups`) is refused with the known settings listed, instead of silently ignored.
+
+#### Nextcloud only for VPN users with `nextcloudUser`, with single sign-on (#PR)
+With `sso.enable`, Nextcloud now answers only VPN users with `nextcloudUser` (others get a 403), as without single sign-on; before, every VPN user got an account on first visit. A VPN user without `nextcloudUser` named like a Nextcloud account (`admin`, or another user's `nextcloudUser`) is refused: rename them or give them `nextcloudUser`.
+
 #### The Signal and Telegram proxies are catalog apps, off by default (#197)
 `signalProxy.enable` and `telegramProxy.enable` become `apps.signal-proxy.enable` and `apps.telegram-proxy.enable`, in the App Catalog. The Signal proxy is no longer on by default with Cloudflare. Both run on Kubernetes only. The old settings fail with a message saying where they went.
 
@@ -28,6 +37,10 @@ Your settings can be `vars.nix`, `vars.toml` or `vars.yaml`: the same settings, 
 Change `ingress.implementation` (Traefik ↔ Cilium's gateway) and deploy: the Gateway, with its certificates, moves to the new class, the old implementation's app goes, and the routes answer again at the same address. VM-tested both ways.
 
 ### Fixes
+- **The login lets in only `auth.allowedEmails` (#PR):** oauth2-proxy was also given the email domain `*`, which lets every account in whatever the emails file says: any GitHub or Google account passed `auth = true`. Only the emails file is left.
+- **The login trusts only Traefik's forwarded headers (#PR):** the forward-auth middleware passed the client's own `X-Forwarded-*` headers to oauth2-proxy (`trustForwardHeader`); now Traefik sets them from the request. The session cookie stays for the whole domain, which the login across app hosts needs; the docs now say what that means.
+- **Pods don't get a Kubernetes API token (#PR):** `webApp`, `database` and the Signal and Telegram proxies set `automountServiceAccountToken = false` (`webApp`'s `serviceAccountToken = true` for an app that needs it), and the database and the proxies' containers can't escalate privileges.
+- **The Signal proxy's image is pinned (#PR):** `nginx:stable-alpine` becomes a version with its digest, which Renovate updates.
 - **Cilium's gateway works (#199):** NixOS' reverse-path filter dropped the traffic of Cilium's proxy to the pods, so the gateway answered 503. It's off with Cilium (Cilium does its own source checks); flannel's is unchanged. Switching back to Traefik also frees the address Cilium's Service held.
 
 ### Under the hood
