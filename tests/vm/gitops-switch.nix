@@ -38,7 +38,8 @@ let
   serve = pkgs.writeShellScriptBin "nixlab-test-serve" ''
     set -euo pipefail
     export PATH=${lib.makeBinPath (with pkgs; [ git gnused coreutils findutils rsync ])}
-    rsync -a --delete --exclude .git "$1"/ /run/rendered/ && chmod -R u+w /run/rendered
+    # -L: the render's app directories are symlinks into the store.
+    rsync -aL --delete --exclude .git "$1"/ /run/rendered/ && chmod -R u+w /run/rendered
     find /run/rendered -name '*.yaml' -exec sed -i -E 's/@sha256:[0-9a-f]{64}//' {} +
     cd /run/rendered && git add -A && git -c user.email=ci@test -c user.name=ci commit -qm "render $1" && git push -q /srv/git/rendered.git k8s-rendered
   '';
