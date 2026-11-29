@@ -25,6 +25,7 @@ pkgs.testers.runNixOSTest {
         pkgs.avahi
         pkgs.openssh
         pkgs.sshpass
+        pkgs.dig
       ];
     };
   };
@@ -53,6 +54,15 @@ pkgs.testers.runNixOSTest {
             timeout=120,
         )
         laptop.succeed("avahi-browse -rpt _nixlab-installer._tcp | grep '^=' | grep -c 'v=1' >/dev/null")
+
+    with subtest("without avahi, a one-shot mDNS query finds it too (nixlab discover's fallback; the laptop's firewall is on)"):
+        laptop.succeed("systemctl stop avahi-daemon.socket avahi-daemon.service")
+        laptop.wait_until_succeeds(
+            "dig +short +time=2 +tries=1 -p 5353 @224.0.0.251 _nixlab-installer._tcp.local PTR | grep -c nixlab >/dev/null",
+            timeout=60,
+        )
+        laptop.succeed("dig +short +time=2 +tries=1 -p 5353 @224.0.0.251 installer.local A | grep -c '^192.168.1.1$' >/dev/null")
+        laptop.succeed("systemctl start avahi-daemon.service")
 
     with subtest("a wrong code is refused, and that source then waits"):
         laptop.fail(f"sshpass -p {wrong} {ssh} root@192.168.1.1 true")
