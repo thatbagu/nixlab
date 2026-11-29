@@ -6,6 +6,8 @@
 #   oci         a NixOS service as a container image (oci.nix)
 #   catalog     the app catalog's machinery (catalog.nix; the apps: catalog/)
 #   ddns        Cloudflare DDNS, the same in both runtimes (ddns.nix)
+#   cron        cron schedules as systemd calendars (cron.nix)
+#   nativeState where a native NixOS-module app keeps its state (native-state.nix)
 #   webApp, app, composeApp, chartApp, database, ...: apps on the platform
 #               (k8s-apps.nix), given the settings (userVars)
 {
@@ -18,6 +20,8 @@ let
   priorities = import ./priorities.nix { inherit lib; };
   oci = import ./oci.nix { inherit lib; };
   ddns = import ./ddns.nix { inherit lib; };
+  cron = import ./cron.nix { inherit lib; };
+  nativeState = import ./native-state.nix { inherit lib; };
   catalog = import ./catalog.nix { inherit lib oci priorities; };
 in
 {
@@ -26,6 +30,8 @@ in
     priorities
     oci
     ddns
+    cron
+    nativeState
     catalog
     ;
   inherit (priorities) deepDefault deepForce;

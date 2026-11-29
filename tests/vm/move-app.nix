@@ -139,6 +139,10 @@ testLib.mkVmTest {
           succeed = "grep -c 'runtime = \"native\"; node = \"tmaster\";' /root/repo/apps/notes.nix >/dev/null";
         }
         {
+          desc = "the app was stopped on Kubernetes before the copy (nothing written after it is lost)";
+          succeed = "[ \"$(${k} -n notes get deploy notes -o jsonpath='{.spec.replicas}')\" = 0 ]";
+        }
+        {
           desc = "under /persist, where the deploy mounts it from";
           succeed = "grep -x from-kubernetes /persist/var/lib/nixlab/notes/data/hello";
         }

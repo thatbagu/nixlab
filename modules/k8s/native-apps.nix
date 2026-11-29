@@ -159,6 +159,13 @@ let
     };
 in
 {
+  options.nixlab.composeApps = lib.mkOption {
+    type = lib.types.listOf lib.types.str;
+    default = [ ];
+    internal = true;
+    description = "The apps made by nixlab.composeApp (move-app refuses them).";
+  };
+
   options.nixlab.nativeApps = lib.mkOption {
     type = lib.types.attrsOf (
       lib.types.submodule (

@@ -580,7 +580,10 @@ rec {
           start)
             ${lib.concatMapStrings (
               d:
-              "mkdir -p ${sh d.path}; chmod ${d.mode} ${sh d.path}; chown ${sh "${user}:${group}"} ${sh d.path}\n"
+              # Its contents too when its owner isn't the unit's (data copied
+              # in from elsewhere, e.g. by move-app), as systemd does; else
+              # nothing, so a start stays quick.
+              "mkdir -p ${sh d.path}; chmod ${d.mode} ${sh d.path}; [ \"$(stat -c %U:%G ${sh d.path})\" = ${sh "${user}:${group}"} ] || chown -R ${sh "${user}:${group}"} ${sh d.path}\n"
             ) dirs}
             ${lib.optionalString (creds != [ ] || setCreds != [ ]) ''
               export CREDENTIALS_DIRECTORY=/run/credentials/${u.name}.service

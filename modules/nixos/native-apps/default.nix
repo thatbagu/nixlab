@@ -3,9 +3,13 @@
 # - the app itself: its NixOS module, or its image under Podman (a systemd
 #   unit), its port on the node, its data under /var/lib/nixlab/<app>;
 # - its data kept across reboots (the root is wiped at boot) and, with
-#   per-app backups on, a restic job into the same repositories as
-#   Kubernetes apps' (<repo>/<namespace>-<name>), so data moves between
-#   runtimes (nix run .#move-app);
+#   per-app backups on, a restic job into the same S3 target as Kubernetes
+#   apps' volumes, but one repository per app (<repo>/<namespace>-<name>,
+#   all its state paths), where Kubernetes has one per volume
+#   (<repo>/<namespace>-<claim>): a backup doesn't carry over when an app
+#   switches runtime; nix run .#move-app copies its data directly. The app
+#   stops while it's backed up. Data on the NAS (stateOn = "nas") isn't:
+#   the NAS's snapshots keep it;
 # - its Secrets: sops-nix reads the same secrets/k8s/ files the cluster gets.
 # The gateway reaches it over the pod network, which the nodes trust, or
 # from another node's address: the port is opened to the nodes only, not
@@ -48,44 +52,25 @@ let
     else
       map (persisted a) a.state;
 
-  # A service with DynamicUser keeps /var/lib/<dir> in /var/lib/private/<dir>
-  # (/var/lib/<dir> is systemd's symlink to it): that's what to keep. Read
-  # from the app's NixOS module evaluated on its own (this node's merged
-  # systemd.services would depend on the persistence below).
-  # (Evaluated once per app, here: a NixOS evaluation is costly, and Nix
-  # doesn't remember function calls.)
+  # A service with DynamicUser keeps /var/lib/<dir> in /var/lib/private/<dir>:
+  # that's what to keep (lib/native-state.nix, which move-app uses too).
+  # Read from the app's NixOS module evaluated on its own (this node's
+  # merged systemd.services would depend on the persistence below), once
+  # per app, here.
   moduleServices = lib.listToAttrs (
     map (
       a:
-      lib.nameValuePair a.name
-        (pkgs.nixos {
-          imports = [ a.nixos ];
-          boot.isContainer = true;
-          system.stateVersion = config.system.stateVersion;
-        }).config.systemd.services
+      lib.nameValuePair a.name (
+        nixlab.nativeState.servicesOf {
+          inherit pkgs;
+          module = a.nixos;
+          inherit (config.system) stateVersion;
+        }
+      )
     ) (lib.filter (a: a.nixos != null) mine)
   );
-  dynamicStateDirsOf = lib.mapAttrs (
-    _: services:
-    lib.concatMap (
-      svc:
-      let
-        c = svc.serviceConfig or { };
-        d = c.StateDirectory or [ ];
-      in
-      lib.optionals (c.DynamicUser or false) (if lib.isList d then d else lib.splitString " " d)
-    ) (lib.attrValues services)
-  ) moduleServices;
-  dynamicStateDirs = a: dynamicStateDirsOf.${a.name};
-  persisted =
-    a: path:
-    let
-      dir = lib.removePrefix "/var/lib/" path;
-    in
-    if lib.hasPrefix "/var/lib/" path && lib.elem dir (dynamicStateDirs a) then
-      "/var/lib/private/${dir}"
-    else
-      path;
+  dynamicStateDirsOf = lib.mapAttrs (_: nixlab.nativeState.dynamicStateDirs) moduleServices;
+  persisted = a: nixlab.nativeState.persisted dynamicStateDirsOf.${a.name};
 
   # Apps whose data is on the NAS (stateOn = "nas"): each state path is an
   # NFS mount of /<pool>/apps/<app>/<path as name> from the NAS node.
@@ -117,15 +102,9 @@ let
   # The shared backup credentials (secrets/k8s/_shared/backup-credentials.yaml).
   creds = secretsDir + "/_shared/backup-credentials.yaml";
 
-  # backups.apps.schedule (cron, "M H * * *") as a systemd calendar.
-  onCalendar =
-    let
-      f = lib.splitString " " b.apps.schedule;
-    in
-    if lib.length f == 5 && lib.all (x: x == "*") (lib.drop 2 f) then
-      "*-*-* ${lib.elemAt f 1}:${lib.elemAt f 0}:00"
-    else
-      "daily";
+  # backups.apps.schedule (cron, in UTC as VolSync reads it) as a systemd
+  # calendar, in UTC too; a cron it can't express stops the evaluation.
+  onCalendar = nixlab.cron.toCalendar "backups.apps.schedule (native apps' backups)" b.apps.schedule;
 
   # The systemd unit that runs it: Podman's, or (a NixOS module) the unit
   # named like the app, else the first service with its state directory.
@@ -146,6 +125,15 @@ let
         );
       in
       "${if services ? ${a.name} || withState == [ ] then a.name else lib.head withState}.service";
+
+  # What a backup stops: the app's unit, and a Compose app's other services
+  # (they stop with it, but don't start with it).
+  unitsOf =
+    a:
+    [ (unitOf a) ]
+    ++ lib.optionals (a.nixos == null) (
+      map (svc: "podman-${a.name}-${svc}.service") (lib.attrNames a.sidecars)
+    );
 
   # sops-nix secret names for an app's Secret keys, and backup keys.
   secretName = a: var: "native-${a.name}-${var}";
@@ -398,11 +386,30 @@ in
                   OnCalendar = onCalendar;
                   Persistent = true;
                 };
-                pruneOpts = [
-                  "--keep-daily ${toString b.apps.retain.daily}"
-                  "--keep-weekly ${toString b.apps.retain.weekly}"
-                  "--keep-monthly ${toString b.apps.retain.monthly}"
-                ];
+                # The app stops while it's backed up (and its old backups are
+                # pruned), so its files are copied at rest: a database's
+                # too. Only units that were running start again.
+                backupPrepareCommand = ''
+                  for u in ${lib.escapeShellArgs (unitsOf a)}; do
+                    if ${pkgs.systemd}/bin/systemctl is-active --quiet "$u"; then
+                      echo "$u" >> /run/nixlab-backup-${a.name}.stopped
+                      ${pkgs.systemd}/bin/systemctl stop "$u"
+                    fi
+                  done
+                '';
+                backupCleanupCommand = ''
+                  if [ -e /run/nixlab-backup-${a.name}.stopped ]; then
+                    ${pkgs.systemd}/bin/systemctl start --no-block $(cat /run/nixlab-backup-${a.name}.stopped) || true
+                    rm -f /run/nixlab-backup-${a.name}.stopped
+                  fi
+                '';
+                pruneOpts =
+                  lib.optional ((b.apps.retain.within or null) != null) "--keep-within ${b.apps.retain.within}"
+                  ++ [
+                    "--keep-daily ${toString b.apps.retain.daily}"
+                    "--keep-weekly ${toString b.apps.retain.weekly}"
+                    "--keep-monthly ${toString b.apps.retain.monthly}"
+                  ];
               }
             ) (lib.filter (a: statePaths a != [ ]) local)
           )

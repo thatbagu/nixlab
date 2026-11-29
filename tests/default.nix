@@ -2426,9 +2426,10 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         in
         lib.elem "nixlab-restore-all" (names labs.app-backups)
         && lib.elem "nixlab-restore-nextcloud-db" (names labs.app-backups)
+        && lib.elem "nixlab-restore-db" (names labs.app-backups)
         && !(lib.elem "nixlab-restore-all" (names labs.default))
       )
-      "per-app backups: masters can restore everything as of a time, and Nextcloud's database from a dump"
+      "per-app backups: masters can restore everything as of a time, and Nextcloud's database and nixlab.database ones from a dump"
     )
     (is (
       let
@@ -2600,6 +2601,32 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         o: o.kind == "ReplicationSource"
       ) labs.app-backups-local.nixidyEnv.config.applications.app-backups.objects
     )) "per-app backups on local storage: the volume itself")
+    (is
+      (
+        let
+          objs = labs.app-backups.nixidyEnv.config.applications.app-backups.objects;
+          class = lib.findFirst (o: o.kind == "StorageClass") null objs;
+          localObjs = labs.app-backups-local.nixidyEnv.config.applications.app-backups.objects;
+        in
+        class.metadata.name == "longhorn-nobackup"
+        && class.provisioner == "driver.longhorn.io"
+        &&
+          builtins.fromJSON class.parameters.recurringJobSelector == [
+            {
+              name = "nobackup";
+              isGroup = true;
+            }
+          ]
+        && lib.all (o: o.spec.restic.cacheStorageClassName == "longhorn-nobackup") (
+          lib.filter (o: o.kind == "ReplicationSource") objs
+        )
+        && !(lib.any (o: o.kind == "StorageClass") localObjs)
+        && lib.all (o: o.spec.restic.cacheStorageClassName == "local-path") (
+          lib.filter (o: o.kind == "ReplicationSource") localObjs
+        )
+      )
+      "per-app backups: VolSync's restic caches are kept out of Longhorn's nightly backups (a class whose volumes join no backup group)"
+    )
     (is (hasApp labs.app-backups.nixidyEnv "nextcloud-db-dump") "per-app backups: Nextcloud's database is dumped (its dumps are backed up, not its live files)")
     (is (
       let
@@ -3182,7 +3209,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   database =
     let
       # As the docs show it: with its app, in one file.
-      lab = mkTestLab {
+      dbApp = {
         extraAppModules = [
           (
             { lib, nixlab, ... }:
@@ -3204,6 +3231,33 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
           )
         ];
       };
+      lab = mkTestLab dbApp;
+      # With per-app backups on Longhorn, and on local storage.
+      backedUp =
+        overrides:
+        mkTestLab (
+          dbApp
+          // {
+            overrides = lib.recursiveUpdate {
+              backups = {
+                target = "s3://homelab-backup@auto/longhorn";
+                s3Endpoint = "https://r2.example.com";
+                apps.enable = true;
+              };
+            } overrides;
+          }
+        );
+      withBackups = backedUp { };
+      localBackups = backedUp { longhorn.enable = false; };
+      dumpApp = withBackups.nixidyEnv.config.applications.myapp-db-dump;
+      dumpJob = lib.findFirst (o: o.kind == "CronJob") null dumpApp.objects;
+      sources =
+        l:
+        map (o: o.metadata.name) (
+          lib.filter (
+            o: o.kind == "ReplicationSource" && o.metadata.namespace == "myapp"
+          ) l.nixidyEnv.config.applications.app-backups.objects
+        );
       app = lab.nixidyEnv.config.applications.myapp-db;
       sts = lib.findFirst (o: o.kind == "StatefulSet") null app.objects;
       secret = lib.findFirst (
@@ -3233,10 +3287,28 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         )
         "its password is a generated Secret (nix run .#secrets -- sync), which says how to change it in the database"
       )
-      (is (lib.elem {
-        namespace = "myapp";
-        claim = "myapp-db-data";
-      } lab.nixidyEnv.config.nixlab.backupVolumes) "its volume is backed up")
+      (is (
+        !(lab.nixidyEnv.config.applications ? myapp-db-dump)
+        && lab.nixidyEnv.config.nixlab.backupVolumes == [ ]
+      ) "without backups: no dumps")
+      (is (
+        dumpJob.metadata.namespace == "myapp"
+        && dumpJob.metadata.labels."nixlab/database" == "myapp-db"
+        && dumpJob.spec.schedule == "30 1 * * *"
+        &&
+          (lib.head dumpJob.spec.jobTemplate.spec.template.spec.volumes).persistentVolumeClaim.claimName
+          == "myapp-db-dumps"
+        && lib.any (
+          e: e.name == "PGHOST" && e.value == "myapp-db"
+        ) (lib.head dumpJob.spec.jobTemplate.spec.template.spec.containers).env
+        && lib.any (
+          o: o.kind == "PersistentVolumeClaim" && o.metadata.name == "myapp-db-dumps"
+        ) dumpApp.objects
+      ) "with backups: a nightly pg_dump (Nextcloud's job) onto its own volume, myapp-db-dumps")
+      (is (lib.all (l: lib.elem "myapp-db-dumps" (sources l) && !(lib.elem "myapp-db-data" (sources l))) [
+        withBackups
+        localBackups
+      ]) "per-app backups take its dumps, not its live files (on Longhorn and on local storage)")
       (is (
         app.syncWave < lab.nixidyEnv.config.applications.myapp.syncWave
       ) "it comes before the app using it, both from one file")
@@ -3348,7 +3420,41 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         m.services.restic.backups.nixlab-whoami.repository
         == "s3:https://r2.example.com/homelab-backup/longhorn/volsync/myapp-whoami"
         && m.services.restic.backups.nixlab-kuma.paths == [ "/var/lib/private/uptime-kuma" ]
-      ) "backed up into the same repositories as Kubernetes apps' volumes")
+      ) "backed up to the same S3 target as Kubernetes apps' volumes, one repository per app")
+      (is (
+        lib.elem "--keep-within 7d" m.services.restic.backups.nixlab-whoami.pruneOpts
+        && lib.elem "--keep-daily 7" m.services.restic.backups.nixlab-whoami.pruneOpts
+      ) "its backups are kept as retain says, within included")
+      (is (
+        m.services.restic.backups.nixlab-whoami.timerConfig.OnCalendar == "*-*-* 2:15:00 UTC"
+      ) "on backups.apps.schedule, in UTC as on Kubernetes")
+      (is (
+        lib.hasInfix "podman-whoami.service" m.services.restic.backups.nixlab-whoami.backupPrepareCommand
+        && lib.hasInfix "systemctl stop" m.services.restic.backups.nixlab-whoami.backupPrepareCommand
+        && lib.hasInfix "uptime-kuma.service" m.services.restic.backups.nixlab-kuma.backupPrepareCommand
+        && lib.hasInfix "systemctl start" m.services.restic.backups.nixlab-kuma.backupCleanupCommand
+      ) "the app stops while it's backed up (its files at rest), and starts again after")
+      (is (
+        let
+          c = (import ../lib { inherit lib; }).cron.toCalendar "test";
+          refused = cron: !(builtins.tryEval (c cron)).success;
+        in
+        c "15 2 * * *" == "*-*-* 2:15:00 UTC"
+        && c "0 3 * * 0" == "Sun *-*-* 3:0:00 UTC"
+        && c "30 1 * * 1-5" == "Mon..Fri *-*-* 1:30:00 UTC"
+        && c "0 */6 * * *" == "*-*-* 0/6:0:00 UTC"
+        && c "*/15 * * * *" == "*-*-* *:0/15:00 UTC"
+        && c "0 1,13 * * *" == "*-*-* 1,13:0:00 UTC"
+        && refused "0 2 1 * *"
+        && refused "@daily"
+        && refused "0 2-4 * * *"
+      ) "a backup cron becomes a systemd calendar, or is refused (not silently daily)")
+      (is (
+        (import ../lib/apps-data.nix {
+          inherit lib pkgs;
+          inherit (lab.nixidyEnv) config;
+        }).native.kuma.nativeDirs."/var/lib/uptime-kuma" == "/var/lib/private/uptime-kuma"
+      ) "move-app knows where a DynamicUser app's state is kept on its node (as the node persists it)")
       (is (
         !((master labs.default).virtualisation.oci-containers.containers ? whoami)
       ) "nothing native without native apps")
@@ -3777,6 +3883,34 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         bad == { }
       ) "every app that claims Kubernetes translates (or it says native only): ${builtins.toJSON bad}")
     ];
+
+  # A catalog image's unit takes its state directory over, contents
+  # included, when another owner left it (data move-app copied from a
+  # node), and leaves it alone when it's already its own.
+  oci-state-owner =
+    let
+      t = (import ../lib { inherit lib; }).oci.translate {
+        inherit pkgs;
+        name = "hello";
+        stateVersion = "26.05";
+        nixos = {
+          systemd.services.hello = {
+            wantedBy = [ "multi-user.target" ];
+            serviceConfig = {
+              DynamicUser = true;
+              StateDirectory = "hello";
+              ExecStart = "${pkgs.coreutils}/bin/sleep infinity";
+            };
+          };
+        };
+      };
+    in
+    pkgs.runCommand "oci-state-owner" { } ''
+      scripts=$(grep -oE '/nix/store/[a-z0-9]{32}-hello-[^ "'"'"']*' ${t.entrypoint} | sort -u)
+      grep -lE 'stat -c %U:%G .?/var/lib/hello' $scripts | xargs grep -c 'chown -R' >/dev/null \
+        || { echo "no recursive chown of /var/lib/hello when its owner differs in: $scripts"; exit 1; }
+      touch $out
+    '';
 
   # Every Nix file is in nixfmt's style (`nix fmt` formats them).
   formatting = pkgs.runCommand "formatting" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
@@ -5390,6 +5524,107 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         }
       ];
     };
+  # nixlab restore and restore-db, against a stand-in kubectl: what they
+  # stop (a chart's StatefulSet by its volumeClaimTemplates, a Deployment
+  # whose pod mounts the volume, the apps reading a database's Secret), the
+  # GitOps engine paused and resumed, and a restore that replaces.
+  restore-tools =
+    let
+      kubectl = pkgs.writeShellScriptBin "kubectl" ''
+        echo "$*" >> "$HOME/calls"
+        case "$*" in
+          "-n gitea get deployments,statefulsets,replicasets,pods -o json") cat <<'J'
+        {"items": [
+          {"kind": "StatefulSet", "metadata": {"name": "gitea", "labels": {"kustomize.toolkit.fluxcd.io/name": "gitea", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"}},
+           "spec": {"replicas": 1, "template": {"spec": {"volumes": []}}, "volumeClaimTemplates": [{"metadata": {"name": "data"}}]}},
+          {"kind": "Deployment", "metadata": {"name": "runner"}, "spec": {"replicas": 2, "template": {"spec": {}}}},
+          {"kind": "ReplicaSet", "metadata": {"name": "runner-abc", "ownerReferences": [{"kind": "Deployment", "name": "runner", "controller": true}]}, "spec": {}},
+          {"kind": "Pod", "metadata": {"name": "runner-abc-1", "ownerReferences": [{"kind": "ReplicaSet", "name": "runner-abc", "controller": true}]},
+           "spec": {"volumes": [{"name": "d", "persistentVolumeClaim": {"claimName": "data-gitea-0"}}]}},
+          {"kind": "Deployment", "metadata": {"name": "unrelated"}, "spec": {"replicas": 1, "template": {"spec": {"volumes": [{"persistentVolumeClaim": {"claimName": "other"}}]}}}},
+          {"kind": "StatefulSet", "metadata": {"name": "gitea-x"}, "spec": {"replicas": 1, "template": {"spec": {}}, "volumeClaimTemplates": [{"metadata": {"name": "data"}}]}}
+        ]}
+        J
+          ;;
+          "-n myapp get statefulset myapp-db -o json") cat <<'J'
+        {"spec": {"template": {"spec": {"containers": [{"image": "postgres:17-alpine", "env": [{"name": "POSTGRES_USER", "value": "app"}, {"name": "POSTGRES_DB", "value": "appdb"}]}]}}}}
+        J
+          ;;
+          "-n myapp get deployments,statefulsets -o json") cat <<'J'
+        {"items": [
+          {"kind": "StatefulSet", "metadata": {"name": "myapp-db"}, "spec": {"replicas": 1, "template": {"spec": {"containers": [{"env": [{"name": "POSTGRES_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "myapp-db", "key": "password"}}}]}]}}}},
+          {"kind": "Deployment", "metadata": {"name": "myapp", "annotations": {"argocd.argoproj.io/tracking-id": "myapp:apps/Deployment:myapp/myapp"}},
+           "spec": {"replicas": 1, "template": {"spec": {"containers": [{"env": [{"name": "DB_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "myapp-db", "key": "password"}}}]}]}}}},
+          {"kind": "Deployment", "metadata": {"name": "web"}, "spec": {"replicas": 1, "template": {"spec": {"containers": [{"env": []}]}}}}
+        ]}
+        J
+          ;;
+          *"get pods -o json"*) echo '{"items": []}' ;;
+          *"jsonpath={.status.lastManualSync}"*) sed -n 's/.*manual: "\(.*\)".*/\1/p' "$HOME/applied" ;;
+          *"jsonpath={.status.phase}"*) echo Succeeded ;;
+          *jsonpath*) ;;
+          "apply -f -") cat >> "$HOME/applied" ;;
+        esac
+        exit 0
+      '';
+      t = import ../modules/k8s/app-backups-tools.nix {
+        inherit pkgs kubectl;
+      };
+    in
+    testLib.mkSandboxTest {
+      name = "restore-tools";
+      setup = "cd $HOME";
+      runtimeInputs = [
+        t.restore
+        t.restoreDb
+        pkgs.gnugrep
+      ];
+      steps = [
+        {
+          desc = "nixlab restore runs";
+          succeed = "nixlab-restore gitea/data-gitea-0 --yes >/dev/null";
+        }
+        {
+          desc = "it stops the chart's StatefulSet (its volumeClaimTemplates volume) and the Deployment whose pod mounts it, and only those";
+          succeed = ''
+            grep -cx -- '-n gitea scale statefulset/gitea --replicas=0' calls >/dev/null &&
+            grep -cx -- '-n gitea scale deployment/runner --replicas=0' calls >/dev/null &&
+            ! grep -q 'unrelated\|gitea-x' calls
+          '';
+        }
+        {
+          desc = "it suspends the app's Flux Kustomization meanwhile, and resumes it with the apps";
+          succeed = ''
+            grep -c -- '-n flux-system patch kustomization gitea .*"suspend":true' calls >/dev/null &&
+            grep -c -- '-n flux-system patch kustomization gitea .*"suspend":false' calls >/dev/null &&
+            grep -cx -- '-n gitea scale statefulset/gitea --replicas=1' calls >/dev/null &&
+            grep -cx -- '-n gitea scale deployment/runner --replicas=2' calls >/dev/null
+          '';
+        }
+        {
+          desc = "the restore replaces the volume's contents (files newer than the backup go)";
+          succeed = "grep -c 'enableFileDeletion: true' applied >/dev/null && grep -c 'destinationPVC: data-gitea-0' applied >/dev/null";
+        }
+        {
+          desc = "nixlab restore-db runs";
+          succeed = ": > calls; : > applied; nixlab-restore-db myapp/myapp-db --yes >/dev/null";
+        }
+        {
+          desc = "it stops the apps reading the database's Secret (not the database), pausing Argo CD for them, and starts them again";
+          succeed = ''
+            grep -cx -- '-n myapp scale deployment/myapp --replicas=0' calls >/dev/null &&
+            grep -cx -- '-n myapp scale deployment/myapp --replicas=1' calls >/dev/null &&
+            ! grep -q 'scale statefulset/myapp-db\|deployment/web' calls &&
+            grep -c -- '-n argocd annotate application myapp argocd.argoproj.io/skip-reconcile=true' calls >/dev/null &&
+            grep -c -- '-n argocd annotate application myapp argocd.argoproj.io/skip-reconcile-' calls >/dev/null
+          '';
+        }
+        {
+          desc = "it restores the newest dump from <name>-dumps as the database's user, into its database";
+          succeed = "grep -c 'claimName: myapp-db-dumps' applied >/dev/null && grep -c 'pg_restore --clean --if-exists --no-owner' applied >/dev/null && grep -c 'value: \"appdb\"' applied >/dev/null && grep -c 'image: postgres:17-alpine' applied >/dev/null";
+        }
+      ];
+    };
   # The bootstrap's first Longhorn sync, its jq program run on the rendered
   # Application: the operation must carry the app's sync options (the
   # namespace gets created) and its retry (a failure isn't final).
@@ -5455,6 +5690,54 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         {
           desc = "only for that node";
           succeed = "[ \"$(grep -c deployed out.txt)\" = 1 ]";
+        }
+      ];
+    };
+  # move-app with a catalog app (its runtime is in vars.nix, not apps/):
+  # the data moves, to where its node keeps a DynamicUser service's state,
+  # and it prints what to set.
+  tool-move-app-catalog =
+    let
+      data = pkgs.writeText "apps.json" (
+        builtins.toJSON {
+          native = { };
+          kubernetes.uptime-kuma = {
+            namespace = "uptime-kuma";
+            volumes = [
+              {
+                path = "/var/lib/uptime-kuma";
+                claim = "uptime-kuma-var-lib-uptime-kuma";
+              }
+            ];
+            nativeDirs."/var/lib/uptime-kuma" = "/var/lib/private/uptime-kuma";
+          };
+        }
+      );
+      recordingSsh = pkgs.writeShellScriptBin "fake-ssh" ''echo "$@" >> "$HOME/ssh.log"; cat >/dev/null'';
+    in
+    testLib.mkSandboxTest {
+      name = "move-app-catalog";
+      runtimeInputs = [
+        (mkTools { vars = lib.recursiveUpdate templateVars { apps.uptime-kuma.enable = true; }; }).move-app
+        pkgs.gnugrep
+      ];
+      setup = "mkdir repo && cd repo && touch flake.nix vars.nix && export NIXLAB_APPS_DATA=${data} NIXLAB_SSH=${recordingSsh}/bin/fake-ssh";
+      steps = [
+        {
+          desc = "a catalog app moves without an app file";
+          succeed = "nixlab-move-app uptime-kuma native --node box > out.txt";
+        }
+        {
+          desc = "its data goes where its node keeps it";
+          succeed = "grep -cF 'd=/persist/var/lib/private/uptime-kuma;' $HOME/ssh.log >/dev/null";
+        }
+        {
+          desc = "it says what to set in vars.nix";
+          succeed = "grep -cF 'apps.uptime-kuma = { ...; runtime = \"native\"; node = \"box\"; };' out.txt >/dev/null";
+        }
+        {
+          desc = "an app that's neither in apps/ nor the catalog is refused";
+          succeed = "! nixlab-move-app nope native --node box 2>err.txt && grep -c 'catalog app' err.txt >/dev/null";
         }
       ];
     };

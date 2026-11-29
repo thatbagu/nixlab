@@ -8,11 +8,16 @@
 #                                                database from that time's dump
 #   nixlab-restore-nextcloud-db [<dump>] [--yes] Nextcloud's database from its
 #                                                newest (or a given) dump
-# A restore stops the apps using the volume (and pauses Argo CD for them, so
-# it doesn't start them again), restores into the volume, then starts them.
+#   nixlab-restore-db <namespace>/<name> [<dump>] [--yes]
+#                                                a nixlab.database from its
+#                                                newest (or a given) dump
+# A restore stops the apps using the volume (and pauses Argo CD or Flux for
+# them, so they don't start them again), replaces the volume's contents with
+# the backup's, then starts them.
 {
   pkgs,
   nextcloud ? false,
+  kubectl ? pkgs.kubectl, # (tests: a stand-in)
 }:
 
 let
@@ -33,6 +38,52 @@ let
       done
       echo "timed out after an hour; see: kubectl -n $ns describe $1 $2" >&2
       return 1
+    }
+  '';
+
+  # The GitOps owners of an object (on stdin, as JSON), as "<argo> <flux>":
+  # its Argo CD Application ("argocd:<app>") and its Flux Kustomization
+  # ("flux:<namespace>/<name>"), "-" for none. Either would start a stopped
+  # app again (self-heal, or the re-apply every 10 minutes).
+  ownersJq = ''
+    [(.metadata.annotations["argocd.argoproj.io/tracking-id"] // .metadata.labels["app.kubernetes.io/instance"] // "" | split(":")[0] | if . == "" then "-" else "argocd:\(.)" end),
+     (.metadata.labels as $l | if $l["kustomize.toolkit.fluxcd.io/name"] then "flux:\($l["kustomize.toolkit.fluxcd.io/namespace"] // "flux-system")/\($l["kustomize.toolkit.fluxcd.io/name"])" else "-" end)]
+    | join(" ")'';
+  # pause <owner>...: pauses each (unless it already was: then it stays so
+  # after); resume_gitops: resumes what pause paused. Without GitOps, k3s
+  # applies its manifests when they change or k3s restarts, so there's
+  # nothing to pause.
+  gitops = ''
+    paused=()
+    pause() {
+      local o
+      for o in "$@"; do
+        [[ " ''${paused[*]} " == *" $o "* ]] && continue
+        case "$o" in
+          argocd:*)
+            o=''${o#argocd:}
+            kubectl -n argocd get application "$o" >/dev/null 2>&1 || continue
+            [[ "$(kubectl -n argocd get application "$o" -o jsonpath='{.metadata.annotations.argocd\.argoproj\.io/skip-reconcile}')" == true ]] && continue
+            kubectl -n argocd annotate application "$o" argocd.argoproj.io/skip-reconcile=true --overwrite >/dev/null
+            paused+=("argocd:$o") ;;
+          flux:*)
+            o=''${o#flux:}
+            kubectl -n "''${o%%/*}" get kustomization "''${o#*/}" >/dev/null 2>&1 || continue
+            [[ "$(kubectl -n "''${o%%/*}" get kustomization "''${o#*/}" -o jsonpath='{.spec.suspend}')" == true ]] && continue
+            # Its own field manager: Flux takes kubectl's fields over.
+            kubectl -n "''${o%%/*}" patch kustomization "''${o#*/}" --field-manager=nixlab-restore --type merge -p '{"spec":{"suspend":true}}' >/dev/null
+            paused+=("flux:$o") ;;
+        esac
+      done
+    }
+    resume_gitops() {
+      local o
+      for o in "''${paused[@]}"; do
+        case "$o" in
+          argocd:*) kubectl -n argocd annotate application "''${o#argocd:}" argocd.argoproj.io/skip-reconcile- >/dev/null 2>&1 || true ;;
+          flux:*) o=''${o#flux:}; kubectl -n "''${o%%/*}" patch kustomization "''${o#*/}" --field-manager=nixlab-restore --type merge -p '{"spec":{"suspend":false}}' >/dev/null 2>&1 || true ;;
+        esac
+      done
     }
   '';
 in
@@ -89,39 +140,48 @@ in
         shift
       done
 
-      # The Deployments and StatefulSets using the volume, with their sizes.
-      mapfile -t workloads < <(kubectl -n "$ns" get deployments,statefulsets -o json | jq -r --arg c "$claim" '
-        .items[] | select([.spec.template.spec.volumes[]?.persistentVolumeClaim.claimName] | index($c))
-        | "\(.kind | ascii_downcase)/\(.metadata.name) \(.spec.replicas // 1) \(.metadata.annotations["argocd.argoproj.io/tracking-id"] // .metadata.labels["app.kubernetes.io/instance"] // "" | split(":")[0])"')
+      # The Deployments and StatefulSets using the volume, with their sizes
+      # and GitOps owners: those whose pods name it (as a volume, or a
+      # StatefulSet's volumeClaimTemplates: <template>-<set>-<ordinal>), and
+      # the owners of pods that mount it now (a ReplicaSet's: its Deployment).
+      mapfile -t workloads < <(kubectl -n "$ns" get deployments,statefulsets,replicasets,pods -o json | jq -r --arg c "$claim" '
+        def key: "\(.kind)/\(.metadata.name)";
+        def owner: (.metadata.ownerReferences // [])[] | select(.controller) | "\(.kind)/\(.name)";
+        def mounts: [.volumes[]?.persistentVolumeClaim.claimName] | index($c) != null;
+        (reduce .items[] as $i ({}; .[$i | key] = $i)) as $by
+        | [.items[] | select(.kind == "Pod" and (.spec | mounts))
+            | owner | $by[.] // empty
+            | if .kind == "ReplicaSet" then (owner | $by[.] // empty) else . end]
+          + [.items[] | select(.kind == "Deployment" or .kind == "StatefulSet")
+            | select((.spec.template.spec | mounts)
+                or (.kind == "StatefulSet" and (.metadata.name as $n | any(.spec.volumeClaimTemplates[]?;
+                  "\(.metadata.name)-\($n)-" as $p | ($c | startswith($p)) and ($c | ltrimstr($p) | test("^[0-9]+$"))))))]
+        | map(select(.kind == "Deployment" or .kind == "StatefulSet")) | unique_by(key)[]
+        | "\(.kind | ascii_downcase)/\(.metadata.name) \(.spec.replicas // 1) \(${ownersJq})"')
 
       if [[ -n "$asOf" ]]; then from="the last backup before $asOf"; else from="its latest backup"; fi
       echo "Restoring $ns/$claim from $from."
-      echo "Its current contents are replaced. Stopped meanwhile: ${"$"}{workloads[*]:-nothing (no app uses it)}"
+      echo "Its current contents are replaced (files newer than the backup are deleted). Stopped meanwhile: ${"$"}{workloads[*]:-nothing (no app uses it)}"
       if [[ $yes != 1 ]]; then
         read -r -p "Type the volume name ($claim) to continue: " answer
         [[ "$answer" == "$claim" ]] || { echo "Cancelled."; exit 1; }
       fi
 
-      apps=()
+      ${gitops}
       resume() {
         local w
         for w in "''${workloads[@]}"; do
           read -r name replicas _ <<<"$w"
           kubectl -n "$ns" scale "$name" --replicas="$replicas" >/dev/null || true
         done
-        for app in "''${apps[@]}"; do
-          kubectl -n argocd annotate application "$app" argocd.argoproj.io/skip-reconcile- >/dev/null 2>&1 || true
-        done
+        resume_gitops
       }
       trap resume EXIT
 
       for w in "''${workloads[@]}"; do
-        read -r name _ app <<<"$w"
-        # Argo CD would start it again (self-heal): pause it for this app.
-        if [[ -n "$app" ]] && kubectl -n argocd get application "$app" >/dev/null 2>&1; then
-          kubectl -n argocd annotate application "$app" argocd.argoproj.io/skip-reconcile=true --overwrite >/dev/null
-          apps+=("$app")
-        fi
+        read -r name _ argo flux <<<"$w"
+        # Argo CD or Flux would start it again: pause them for this app.
+        pause "$argo" "$flux"
         kubectl -n "$ns" scale "$name" --replicas=0 >/dev/null
       done
       # Until no pod uses the volume any more.
@@ -144,6 +204,8 @@ in
           repository: volsync-$claim
           destinationPVC: $claim
           copyMethod: Direct
+          # Replace, don't merge: files written since the backup go.
+          enableFileDeletion: true
           $( [[ -n "$asOf" ]] && echo "restoreAsOf: \"$asOf\"" )
       EOF
       echo "restoring ..."
@@ -180,7 +242,7 @@ in
       [[ ''${#volumes[@]} -gt 0 ]] || { echo "No volumes with per-app backups (ReplicationSources) yet." >&2; exit 1; }
       echo "Restoring, each as it was before $asOf: ''${volumes[*]}${
         if nextcloud then ", then Nextcloud's database" else ""
-      }"
+      }, then the databases (nixlab.database) from their dumps"
       if [[ $yes != 1 ]]; then
         read -r -p "Their current contents are replaced. Type yes to continue: " answer
         [[ "$answer" == yes ]] || { echo "Cancelled."; exit 1; }
@@ -193,7 +255,119 @@ in
         # safe to copy): the restored dumps volume now holds that time's.
         nixlab-restore-nextcloud-db --yes
       ''}
+      # So are nixlab.database's: each from its restored dumps volume.
+      mapfile -t dbs < <(kubectl get cronjobs -A -l nixlab/database -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.labels.nixlab/database}{"\n"}{end}')
+      for db in "''${dbs[@]}"; do
+        nixlab-restore-db "$db" --yes
+      done
       echo "Restored everything as it was before $asOf."
+    '';
+  };
+
+  # A nixlab.database from a dump (lib/pg-dump.nix): the apps using it
+  # (those reading its Secret) stop meanwhile. The dump restores as the
+  # database's own user, who then owns everything again.
+  restoreDb = pkgs.writeShellApplication {
+    name = "nixlab-restore-db";
+    runtimeInputs = with pkgs; [
+      kubectl
+      jq
+      coreutils
+    ];
+    text = ''
+      export KUBECONFIG=''${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}
+      usage() { echo "usage: nixlab-restore-db <namespace>/<name> [<dump file>] [--yes]" >&2; exit 2; }
+      target="" dump="" yes=0
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --yes) yes=1 ;;
+          -*) usage ;;
+          *) if [[ -z "$target" ]]; then target=$1; else dump=$1; fi ;;
+        esac
+        shift
+      done
+      ns=''${target%%/*} db=''${target#*/}
+      [[ -n "$target" && "$ns" != "$target" && -n "$db" ]] || usage
+      kubectl -n "$ns" get cronjob "$db-dump" >/dev/null 2>&1 \
+        || { echo "$ns/$db has no dumps (nixlab.database, with backups on, makes them)" >&2; exit 1; }
+      sts=$(kubectl -n "$ns" get statefulset "$db" -o json)
+      envOf() { jq -r --arg n "$1" '.spec.template.spec.containers[0].env[] | select(.name == $n) | .value' <<<"$sts"; }
+      user=$(envOf POSTGRES_USER) database=$(envOf POSTGRES_DB)
+      image=$(jq -r '.spec.template.spec.containers[0].image' <<<"$sts")
+
+      # The apps using it: the workloads (but itself) reading its Secret.
+      mapfile -t workloads < <(kubectl -n "$ns" get deployments,statefulsets -o json | jq -r --arg s "$db" '
+        .items[] | select(.metadata.name != $s or .kind != "StatefulSet")
+        | select([.spec.template.spec | (.containers + (.initContainers // []))[]
+            | (.env[]?.valueFrom.secretKeyRef.name, .envFrom[]?.secretRef.name)] | index($s) != null)
+        | "\(.kind | ascii_downcase)/\(.metadata.name) \(.spec.replicas // 1) \(${ownersJq})"')
+
+      echo "Restoring $ns/$db (database $database) from ''${dump:-its newest dump}. Its current contents are replaced. Stopped meanwhile: ''${workloads[*]:-nothing (no app reads its Secret)}"
+      if [[ $yes != 1 ]]; then
+        read -r -p "Type the database's name ($db) to continue: " answer
+        [[ "$answer" == "$db" ]] || { echo "Cancelled."; exit 1; }
+      fi
+
+      ${gitops}
+      pod=nixlab-restore-$db
+      resume() {
+        local w
+        kubectl -n "$ns" delete pod "$pod" --ignore-not-found >/dev/null 2>&1 || true
+        for w in "''${workloads[@]}"; do
+          read -r name replicas _ <<<"$w"
+          kubectl -n "$ns" scale "$name" --replicas="$replicas" >/dev/null || true
+        done
+        resume_gitops
+      }
+      trap resume EXIT
+      for w in "''${workloads[@]}"; do
+        read -r name _ argo flux <<<"$w"
+        pause "$argo" "$flux"
+        kubectl -n "$ns" scale "$name" --replicas=0 >/dev/null
+      done
+      # The database itself must be up (after a new cluster: still starting).
+      kubectl -n "$ns" rollout status "statefulset/$db" --timeout=600s >/dev/null
+
+      kubectl -n "$ns" delete pod "$pod" --ignore-not-found >/dev/null
+      kubectl apply -f - >/dev/null <<EOF
+      apiVersion: v1
+      kind: Pod
+      metadata: { name: $pod, namespace: $ns }
+      spec:
+        restartPolicy: Never
+        securityContext: { runAsNonRoot: true, runAsUser: 70, runAsGroup: 70, seccompProfile: { type: RuntimeDefault } }
+        containers:
+        - name: restore
+          image: $image
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          env:
+          - { name: PGHOST, value: $db }
+          - { name: PGUSER, value: "$user" }
+          - { name: PGDATABASE, value: "$database" }
+          - { name: PGPASSWORD, valueFrom: { secretKeyRef: { name: $db, key: password } } }
+          - { name: DUMP, value: "$dump" }
+          command:
+          - sh
+          - -ec
+          - |
+            f=\''${DUMP:-\$(ls -t /dumps/*.dump | head -1)}
+            case "\$f" in /*) ;; *) f=/dumps/\$f ;; esac
+            echo "dump: \$f"
+            pg_restore --clean --if-exists --no-owner --dbname="\$PGDATABASE" "\$f"
+            echo restored
+          volumeMounts:
+          - { name: dumps, mountPath: /dumps, readOnly: true }
+        volumes:
+        - { name: dumps, persistentVolumeClaim: { claimName: $db-dumps } }
+      EOF
+      for ((i = 0; i < 360; i++)); do
+        phase=$(kubectl -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null)
+        [[ $phase == Succeeded || $phase == Failed ]] && break
+        sleep 5
+      done
+      kubectl -n "$ns" logs "$pod" || true
+      [[ $phase == Succeeded ]] || { echo "the database restore failed (pod: $phase)" >&2; exit 1; }
+      echo "Restored $ns/$db; starting its apps again."
     '';
   };
 }
@@ -226,11 +400,13 @@ in
         [[ "$answer" == yes ]] || { echo "Cancelled."; exit 1; }
       fi
 
-      kubectl -n argocd annotate application nextcloud argocd.argoproj.io/skip-reconcile=true --overwrite >/dev/null 2>&1 || true
+      ${gitops}
+      # shellcheck disable=SC2046 # two words
+      pause $(kubectl -n "$ns" get deployment/nextcloud -o json | jq -r '${ownersJq}')
       resume() {
         kubectl -n "$ns" delete pod nixlab-restore-db --ignore-not-found >/dev/null 2>&1 || true
         kubectl -n "$ns" scale deployment/nextcloud --replicas=1 >/dev/null || true
-        kubectl -n argocd annotate application nextcloud argocd.argoproj.io/skip-reconcile- >/dev/null 2>&1 || true
+        resume_gitops
       }
       trap resume EXIT
       kubectl -n "$ns" scale deployment/nextcloud --replicas=0 >/dev/null
