@@ -48,6 +48,11 @@ mkTool {
       else reply=$default; fi
     }
     confirmed() { [[ ''${NIXLAB_YES:-} == 1 ]]; }
+    # commit "message": as you (your git identity), or as nixlab if git has none yet.
+    commit() {
+      if git config user.email >/dev/null; then git commit -qm "$1"
+      else git -c user.name=nixlab -c user.email=nixlab@localhost commit -qm "$1"; fi
+    }
     set_var() { # set_var key value: in vars.nix, on its `  key = ...;` line
       sed -i -E "s|^(  $1 *= *).*;(.*)$|\1$2;\2|" "$vars"
     }
@@ -169,7 +174,7 @@ mkTool {
     # --- commit, push, install ---------------------------------------------
     step "Saving your lab"
     git add -A
-    git -c user.name="''${GIT_AUTHOR_NAME:-nixlab}" -c user.email="''${GIT_AUTHOR_EMAIL:-nixlab@localhost}" commit -qm "nixlab start" || true
+    git diff --cached --quiet || commit "nixlab start"
     if [[ ''${NIXLAB_GITHUB:-yes} == no ]]; then
       hint "Not putting it on GitHub (NIXLAB_GITHUB=no)."
     elif command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
@@ -192,7 +197,11 @@ mkTool {
 
     step "Installing (10 to 30 minutes)"
     NIXLAB_INSTALL=''${NIXLAB_INSTALL:-} ${tools.addNode}/bin/nixlab-add-node "$name" "root@$address" --master --disk "$disk" --address "$address" --yes
-    git add -A && git commit -qm "hosts: $name" && { git push -q 2>/dev/null || true; }
+    git add -A
+    git diff --cached --quiet || commit "hosts: $name"
+    if [[ ''${NIXLAB_GITHUB:-yes} != no ]] && git remote get-url origin >/dev/null 2>&1; then
+      git push -q 2>/dev/null || hint "Couldn't push the machine's hardware config: git push, later."
+    fi
 
     # --- done --------------------------------------------------------------
     step "Your lab is up"
