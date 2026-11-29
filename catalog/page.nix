@@ -3,7 +3,8 @@
 { lib }:
 
 let
-  cat = (import ../lib { inherit lib; }).catalog;
+  nixlabLib = import ../lib { inherit lib; };
+  cat = nixlabLib.catalog;
   catalog = cat.entries;
   byCategory = builtins.groupBy (n: catalog.${n}.meta.category) (lib.attrNames catalog);
   row =
@@ -62,6 +63,17 @@ in
 
   The options are the app's NixOS module's (search them at [search.nixos.org/options](https://search.nixos.org/options)). For anything beyond settings: natively, a NixOS module of your own in `flake.nix` (`extraNixosModules`); for the Kubernetes objects, an app module of your own in `apps/` (it can set `applications.<name>`).
 
+  ### What changes on Kubernetes
+
+  On Kubernetes, the app's systemd units run in one container, under a small supervisor that does what systemd would: each unit as its own user and group, with its environment, credentials, state directories, setup steps and timers, in order. What systemd enforces per unit beyond that, the container replaces with its own isolation. These unit settings aren't applied (and nor is any other setting not listed among those applied: ${
+    lib.concatMapStringsSep ", " (k: "`${k}`") nixlabLib.oci.applied
+  }):
+
+  | Settings | What holds instead |
+  |---|---|
+  ${lib.concatMapStringsSep "\n" (
+    g: "| ${lib.concatMapStringsSep ", " (k: "`${k}`") g.keys} | ${g.instead} |"
+  ) nixlabLib.oci.notEnforced}
   ${lib.concatStrings (
     lib.mapAttrsToList (cat: names: ''
 

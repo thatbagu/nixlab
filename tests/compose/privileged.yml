@@ -1,0 +1,7 @@
+# A Compose key nixlab can't carry over: refused, not dropped.
+services:
+  web:
+    image: docker.io/library/nginx:1.29
+    ports:
+      - "8080:80"
+    privileged: true

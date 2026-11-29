@@ -66,12 +66,13 @@ let
   # What Caddy serves: each app, and the status page.
   routes =
     map (a: {
-      inherit (a) host exposure;
+      inherit (a) host exposure responseHeaders;
       target = "${addressOf a}:${toString a.port}";
     }) apps
     ++ lib.optional statusPage {
       host = statusHost;
       exposure = statusExposure;
+      responseHeaders = { };
       target = "127.0.0.1:${toString statusPort}";
     };
   errors = lib.concatMap (a: k8sVars.exposure.errors a.name a.exposure) withHost;
@@ -110,6 +111,12 @@ in
                 ${lib.optionalString (r.exposure == "lan") ''
                   @outside not remote_ip ${lib.concatStringsSep " " lanRanges}
                   respond @outside 403
+                ''}
+                ${lib.optionalString (r.responseHeaders != { }) ''
+                  header {
+                    defer
+                    ${lib.concatStrings (lib.mapAttrsToList (n: v: "${n} ${builtins.toJSON v}\n") r.responseHeaders)}
+                  }
                 ''}
                 reverse_proxy ${r.target}
               '';

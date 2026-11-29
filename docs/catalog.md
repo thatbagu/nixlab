@@ -42,6 +42,19 @@ apps.vaultwarden = {
 
 The options are the app's NixOS module's (search them at [search.nixos.org/options](https://search.nixos.org/options)). For anything beyond settings: natively, a NixOS module of your own in `flake.nix` (`extraNixosModules`); for the Kubernetes objects, an app module of your own in `apps/` (it can set `applications.<name>`).
 
+### What changes on Kubernetes
+
+On Kubernetes, the app's systemd units run in one container, under a small supervisor that does what systemd would: each unit as its own user and group, with its environment, credentials, state directories, setup steps and timers, in order. What systemd enforces per unit beyond that, the container replaces with its own isolation. These unit settings aren't applied (and nor is any other setting not listed among those applied: `Type`, `ExecStart`, `ExecStartPre`, `ExecStartPost`, `User`, `Group`, `DynamicUser`, `UMask`, `WorkingDirectory`, `Environment`, `EnvironmentFile`, `LoadCredential`, `SetCredential`, `StateDirectory`, `StateDirectoryMode`, `CacheDirectory`, `CacheDirectoryMode`, `LogsDirectory`, `LogsDirectoryMode`, `RuntimeDirectory`, `RuntimeDirectoryMode`, `ConfigurationDirectory`, `ConfigurationDirectoryMode`, `Restart`, `RemainAfterExit`, `TimeoutSec`, `TimeoutStartSec`, `PIDFile`, `PermissionsStartOnly`, `AmbientCapabilities`):
+
+| Settings | What holds instead |
+|---|---|
+| `ProtectSystem`, `ProtectHome`, `ReadWritePaths`, `ReadOnlyPaths`, `InaccessiblePaths`, `PrivateTmp`, `PrivateMounts`, `MountAPIVFS`, `TemporaryFileSystem` | The container has a filesystem of its own (the app's store paths and its volumes, nothing of the node's): a unit can write wherever its user's permissions allow there, and only its volumes are kept. |
+| `PrivateDevices`, `DeviceAllow`, `DevicePolicy` | The container sees only the runtime's basic devices (/dev/null, /dev/zero, /dev/urandom, ...), never the node's. |
+| `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectKernelLogs`, `ProtectControlGroups`, `ProtectClock`, `ProtectHostname`, `ProtectProc`, `ProcSubset`, `PrivateUsers`, `RestrictNamespaces`, `LockPersonality`, `MemoryDenyWriteExecute`, `RestrictRealtime`, `RemoveIPC` | The container runtime's isolation applies to every unit instead (its own namespaces, a read-only /sys and /proc/sys, no kernel modules or logs, no clock changes), not each unit's finer restrictions. |
+| `SystemCallFilter`, `SystemCallArchitectures`, `SystemCallErrorNumber`, `RestrictAddressFamilies` | The pod's RuntimeDefault seccomp profile filters every unit's system calls, in place of each unit's own filter. |
+| `NoNewPrivileges`, `RestrictSUIDSGID`, `CapabilityBoundingSet` | Every unit runs without privilege escalation (the container's allowPrivilegeEscalation: false, as NoNewPrivileges=yes), whether it asks or not. Capabilities are the container's default set (the supervisor runs as root and switches to each unit's user): a unit running as root keeps that set whatever its CapabilityBoundingSet, and AmbientCapabilities outside it aren't granted. |
+| `LimitNOFILE`, `LimitNPROC`, `LimitCORE`, `Nice`, `CPUQuota`, `MemoryMax`, `MemoryHigh`, `TasksMax`, `OOMScoreAdjust`, `IOSchedulingClass` | The container's limits (its resources) apply to the app as a whole. |
+| `SuccessExitStatus`, `RestartSec`, `Condition*` | A unit's exit is a success only with status 0; a unit that fails restarts the whole app (Kubernetes restarts the pod); every unit starts, whatever its Condition*/Assert* settings. |
 
 ## Development
 
