@@ -29,8 +29,24 @@ Describe your machines and services in `vars.nix`:
   domain = "home.example.com";
 
   nodes = {
-    mymaster = { hostname = "mymaster"; master = true; disk = "/dev/nvme0n1"; tags = [ "homelab" "master" ]; };
-    myworker = { hostname = "myworker"; master = false; disk = "/dev/sda"; tags = [ "homelab" "worker" ]; };
+    mymaster = {
+      hostname = "mymaster";
+      master = true;
+      disk = "/dev/nvme0n1";
+      tags = [
+        "homelab"
+        "master"
+      ];
+    };
+    myworker = {
+      hostname = "myworker";
+      master = false;
+      disk = "/dev/sda";
+      tags = [
+        "homelab"
+        "worker"
+      ];
+    };
   };
 
   backups.enable = true;
