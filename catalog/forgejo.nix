@@ -4,6 +4,7 @@
     description = "Git hosting (Forgejo), with pull mirrors of other repositories if you list them.";
     homepage = "https://forgejo.org";
     health = "/api/healthz";
+    exposure = "lan";
     settings = {
       mirrors = ''Repositories to keep mirrored, as clone URLs (default [ ]: none), e.g. [ "https://github.com/thatbagu/nixlab" ]. They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password.'';
       signups = "Let new accounts sign up (default false: the nixlab account, an admin, makes them).";
