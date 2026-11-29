@@ -4859,6 +4859,8 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       }
     );
   };
+  # nixlab start, with scripted answers and stand-in tools (tests/start.nix).
+  start = import ./start.nix { inherit pkgs testLib; };
   # The install tool (with the test nodes: the template has none yet).
   # Finished pods: those a controller replaced go, Job pods stay.
   gc-failed-pods =
@@ -5670,6 +5672,11 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       appBackupsVm
       ;
   };
+  # The ready-made installer's pairing (tools/installer-pairing.nix), what
+  # `nixlab start` relies on: found by mDNS, the code on screen, keys only after.
+  vm-pairing = import ./vm/pairing.nix { inherit pkgs; };
+  # The ready-made installer's USB image builds (its own CI job: it's big).
+  installer-iso = import ../tools/installer-iso.nix { inherit pkgs; };
   vm-netboot = import ./vm/netboot.nix {
     inherit pkgs mkTools;
     vars = baseVars;

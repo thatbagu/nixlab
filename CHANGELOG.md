@@ -8,6 +8,19 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### New
 
+#### Your first lab without the docs: nixlab start (new)
+One command on Linux or macOS, with or without Nix:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.sh
+sh nixlab.sh start
+```
+
+It creates your lab's repo, writes nixlab's installer to a USB stick (the disk you confirm by typing its name), finds your machine on the network once it boots from it, pairs with it using the code on its screen, installs it, and ends with your apps' addresses and what to set on your router. One machine for now; add more with `nixlab add-node`.
+- **A ready-made installer** for everyone, x86_64 and aarch64, attached to each release: no key inside; it shows a 6-digit pairing code and takes your key with it, then keys only.
+- **`nixlab discover`** finds machines running it (mDNS); **`nixlab pair <address>`** gives one your key and proposes the disk to install on (the largest internal one, never USB).
+- New: tested in CI (vm-pairing, a scripted run of the whole wizard, the macOS-side steps on a macOS runner), not yet on many real machines, and not yet on a real Mac. The manual way in Getting Started is unchanged.
+
 #### Forgejo in the App Catalog (#204)
 `apps.forgejo.enable = true`: git hosting at `forgejo.<domain>`. It keeps pull mirrors of the repositories you list in `apps.forgejo.mirrors` (none by default), e.g. a copy of a repo you depend on. On Kubernetes too, through the multi-service translator (Forgejo, its secrets step and the mirror job in one container).
 
