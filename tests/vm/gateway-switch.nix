@@ -132,7 +132,10 @@ testLib.mkVmTest {
   onFailure = [
     "${apps}"
     "${k} get pods -A | grep -vE 'Running|Completed'"
-    "${k} -n gateway-system get gateway nixlab -o yaml | tail -40"
+    # Who owns the Gateway, what it asks for, and what Argo CD thinks of it.
+    "${k} -n gateway-system get gateway nixlab -o jsonpath='class={.spec.gatewayClassName} labels={.metadata.labels} annotations={.metadata.annotations}{\"\\n\"}managers={range .metadata.managedFields[*]}{.manager}/{.operation} {end}{\"\\n\"}'"
+    "${k} -n argocd get application cilium-gateway -o jsonpath='{range .status.resources[*]}{.kind}/{.name}: {.status} {.health.status} req={.requiresPruning}{\"\\n\"}{end}{.status.conditions}{\"\\n\"}{.status.operationState.message}'"
+    "${k} get gatewayclass -o wide"
     "${k} get svc -A | grep -i -E 'LoadBalancer|gateway'"
     "journalctl -u nixlab-network-bootstrap -u argocd-bootstrap --no-pager | tail -40"
   ];
