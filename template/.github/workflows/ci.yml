@@ -21,21 +21,21 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: cachix/install-nix-action@v32
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
       # Helm charts from nixlab's public binary cache, not from GitHub release
       # pages (which time out for hours at a time): your charts are the same
       # store paths as nixlab's. Reading needs no account. Your own Cachix
       # cache: set the CACHIX_CACHE variable and CACHIX_AUTH_TOKEN secret.
       # (Using a cache means trusting its signing key; remove this step to
       # build everything yourself.)
-      - uses: cachix/cachix-action@v17
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
         with:
           name: ${{ vars.CACHIX_CACHE || 'thatbagu0nixlab' }}
           extraPullNames: thatbagu0nixlab
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
           skipPush: true
-      - uses: nix-community/cache-nix-action@v7
+      - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
         with:
           primary-key: nix-${{ hashFiles('flake.lock', '**/*.nix') }}
           restore-prefixes-first-match: nix-

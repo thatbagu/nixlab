@@ -28,7 +28,7 @@ nixlab is a flake you *use*, not a repo you copy. Your deployment gets its own s
 
 ```bash
 mkdir myinfra && cd myinfra && git init
-nix flake init -t github:thatbagu/nixlab/v0.31.1
+nix flake init -t github:thatbagu/nixlab/v0.32.0
 # without Nix: sh nixlab.sh new myinfra
 ```
 
