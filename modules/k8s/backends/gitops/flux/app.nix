@@ -15,7 +15,8 @@
 #   itself included, in sync with git;
 # - the apps' namespaces (Argo CD creates them as it syncs; Flux doesn't).
 # The master installs Flux and applies flux-apps/ once, on a fresh cluster
-# (modules/k8s/default.nix); from then on Flux manages everything, itself too.
+# (modules/nixos/cluster/bootstrap.nix); from then on Flux manages
+# everything, itself too.
 # Kept lean like Argo CD: only the source and kustomize controllers.
 let
   namespace = "flux-system";
@@ -117,7 +118,7 @@ let
         suspend = manual name;
       }
       // lib.optionalAttrs app.sopsDecrypt {
-        # The age key, placed by the master (modules/k8s/default.nix).
+        # The age key, placed by the master (modules/nixos/cluster/bootstrap.nix).
         decryption = {
           provider = "sops";
           secretRef.name = "sops-age";

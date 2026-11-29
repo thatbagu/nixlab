@@ -35,7 +35,7 @@ Cloudflare: Let's Encrypt certificates, public DNS records and DDNS. Off: an int
 
 The pod network and how services get LAN addresses.
 
-- **`network.stack`**: The network stack: flannel with MetalLB, or Cilium (eBPF: replaces kube-proxy, enforces network policy, gives services their addresses itself; needs the first master's address). See modules/k8s/network/.
+- **`network.stack`**: The network stack: flannel with MetalLB, or Cilium (eBPF: replaces kube-proxy, enforces network policy, gives services their addresses itself; needs the first master's address). See modules/k8s/backends/network/.
   <br>*one of "flannel", "cilium"*, default `"flannel"`
 
 

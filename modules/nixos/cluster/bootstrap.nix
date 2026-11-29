@@ -9,20 +9,21 @@
   ...
 }:
 
-# Workloads are deployed by Argo CD from the rendered branch (see nixidy.nix),
-# their Secrets included (decrypted in the cluster, see services/core/
-# secrets.nix). The host places the age key in the cluster and, on a fresh
-# cluster, installs Argo CD once. With gitops.enable =
-# false there's no Argo CD: k3s applies the rendered manifests itself.
+# Workloads are deployed by Argo CD from the rendered branch (see
+# modules/k8s/nixidy.nix), their Secrets included (decrypted in the cluster,
+# see modules/k8s/platform/core/secrets.nix). The host places the age key in
+# the cluster and, on a fresh cluster, installs Argo CD once. With
+# gitops.enable = false there's no Argo CD: k3s applies the rendered
+# manifests itself.
 with lib;
 let
   cfg = config.modules.k8s;
-  k8sVars = import ./vars.nix userVars;
-  gitops = import ./gitops { inherit lib; };
+  k8sVars = import ../../vars/derive.nix userVars;
+  gitops = import ../../k8s/backends/gitops { inherit lib; };
   engine = gitops.selected k8sVars;
-  network = (import ./network { inherit lib; }).selected k8sVars;
-  ingress = (import ./ingress { inherit lib; }).selected k8sVars;
-  # The Kubernetes Secrets (services/core/secrets.nix), encrypted.
+  network = (import ../../k8s/backends/network { inherit lib; }).selected k8sVars;
+  ingress = (import ../../k8s/backends/ingress { inherit lib; }).selected k8sVars;
+  # The Kubernetes Secrets (platform/core/secrets.nix), encrypted.
   hasSecrets = nixidyEnv.config.nixlab.secrets.declared != [ ];
   secretFiles = nixidyEnv.config.nixlab.secrets.files;
 
@@ -160,7 +161,7 @@ in
         ++ map (c: c.package) nodeCommands
         # `nixlab <command>` for them (each nixlab-<command> works too).
         ++ optional (nodeCommands != [ ]) (
-          (import ../../tools/cli.nix { inherit pkgs; }).mkCli {
+          (import ../../../tools/cli.nix { inherit pkgs; }).mkCli {
             where = "on this node; most need sudo";
             commands = nodeCommands;
           }
@@ -182,7 +183,7 @@ in
       };
 
       # The age key into the cluster, for the GitOps controller to decrypt the
-      # Secrets with (services/core/secrets.nix): Argo CD's KSOPS reads it as
+      # Secrets with (platform/core/secrets.nix): Argo CD's KSOPS reads it as
       # keys.txt, Flux as a *.agekey entry. Only the key: the Secrets
       # themselves come through git. Runs at every boot; idempotent.
       systemd.services.nixlab-age-key = mkIf (k8sVars.layers.gitops && hasSecrets) {
@@ -262,7 +263,7 @@ in
       services.k3s.manifests = mkIf (!k8sVars.layers.gitops) appManifests;
     }
 
-    # The pod network, if k3s doesn't bring its own (Cilium, k8s/network/):
+    # The pod network, if k3s doesn't bring its own (Cilium, k8s/backends/network/):
     # nothing runs without it, the GitOps controller included, so the master
     # installs it once, from the render; the controller then takes it over.
     # (Without GitOps, k3s' auto-deploy directory has it like every app.)

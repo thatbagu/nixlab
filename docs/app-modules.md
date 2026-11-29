@@ -155,7 +155,7 @@ lib.mkMerge [
 
 When no helper fits, write the nixidy module directly. A module defines one or more Argo CD applications under `applications.<name>`; each becomes its own app (and directory in the rendered branch). Modules receive:
 
-- `vars`: the settings nixlab derives from your `vars.nix` (its `modules/k8s/vars.nix`) (see the table below)
+- `vars`: the settings nixlab derives from your `vars.nix` (its `modules/vars/derive.nix`) (see the table below)
 - `charts`: the Helm charts pinned in nixlab and in your `charts/`, as `charts.<repo>.<chart>` (see [Helm chart](#helm-chart))
 - `lib`: nixpkgs' lib
 - `nixlab`: the helpers above
@@ -334,11 +334,11 @@ nixlab's own apps (the platform, Nextcloud, ...) live in nixlab, not in your rep
 | `vars.ipPools.nginxExternal` | `vars.nginxIp` | `"192.168.1.193"` |
 | `vars.ipPools.pihole` / `vars.piholeIp` | `vars.piholeIp` | `"192.168.1.250"` |
 | `vars.ipPools.wireguard` | `vars.wireguardIp` | `"192.168.1.194"` |
-| `vars.namespaces.<name>` | `k8s/vars.nix` | `"nextcloud"` |
-| `vars.tls.defaultIssuer` | `k8s/vars.nix` | `"letsencrypt-prod"` (`"homelab-ca"` without Cloudflare) |
-| `vars.tls.stagingIssuer` | `k8s/vars.nix` | `"letsencrypt-staging"` |
-| `vars.versions.pihole` | `k8s/vars.nix` | `"2025.11.1"` |
-| `vars.defaultReplicas` | `k8s/vars.nix` | `1` |
+| `vars.namespaces.<name>` | `vars/derive.nix` | `"nextcloud"` |
+| `vars.tls.defaultIssuer` | `vars/derive.nix` | `"letsencrypt-prod"` (`"homelab-ca"` without Cloudflare) |
+| `vars.tls.stagingIssuer` | `vars/derive.nix` | `"letsencrypt-staging"` |
+| `vars.versions.pihole` | `vars/derive.nix` | `"2025.11.1"` |
+| `vars.defaultReplicas` | `vars/derive.nix` | `1` |
 
 ## Debugging
 

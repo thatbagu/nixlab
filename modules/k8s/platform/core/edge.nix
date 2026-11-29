@@ -11,11 +11,11 @@
 let
   namespace = vars.namespaces.gateway;
   # The gateway (Traefik), which takes the PROXY protocol from us.
-  gateway = ((import ../../ingress { inherit lib; }).selected vars).service {
+  gateway = ((import ../../backends/ingress { inherit lib; }).selected vars).service {
     inherit namespace;
     gateway = vars.gateway.name;
   };
-  lb = ((import ../../network { inherit lib; }).selected vars).lbService {
+  lb = ((import ../../backends/network { inherit lib; }).selected vars).lbService {
     ip = vars.ipPools.nginxExternal;
   };
   tcpPorts = lib.attrNames vars.edge.tcp;

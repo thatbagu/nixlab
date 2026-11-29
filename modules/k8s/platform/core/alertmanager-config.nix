@@ -1,5 +1,5 @@
 # Alertmanager's routing and receivers, shared by the cluster's monitoring
-# (services/core/monitoring.nix) and monitoring without Kubernetes
+# (platform/core/monitoring.nix) and monitoring without Kubernetes
 # (modules/nixos/native-monitoring). secretFile: where a notification secret's file
 # is, by its key in the Secret alertmanager-notifications.
 {

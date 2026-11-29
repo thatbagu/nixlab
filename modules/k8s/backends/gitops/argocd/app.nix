@@ -56,7 +56,7 @@ in
         # chart 10. Argo CD is reached only inside the cluster.
         global.networkPolicy.create = false;
 
-        # KSOPS (services/core/secrets.nix), as Argo CD's sidecar plugin: a
+        # KSOPS (platform/core/secrets.nix), as Argo CD's sidecar plugin: a
         # container next to the repo server, from KSOPS' image (its kustomize
         # and ksops), running Argo CD's own plugin server (shared through
         # the chart's var-files volume; the image needs no shell). It builds

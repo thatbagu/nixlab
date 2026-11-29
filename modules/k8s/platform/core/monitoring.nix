@@ -164,7 +164,7 @@ let
     };
 
   # The GitOps engine's metrics and readiness (gitops/<engine>).
-  engine = (import ../../gitops { inherit lib; }).selected vars;
+  engine = (import ../../backends/gitops { inherit lib; }).selected vars;
   gitopsMetrics =
     if engine == null then
       {
@@ -210,7 +210,7 @@ let
     let
       all = import ./monitoring-rules.nix;
       others = lib.filter (e: engine == null || e.alertPrefix != engine.alertPrefix) (
-        lib.attrValues (import ../../gitops { inherit lib; }).engines
+        lib.attrValues (import ../../backends/gitops { inherit lib; }).engines
       );
       gitops = r: !(lib.any (e: lib.hasPrefix e.alertPrefix r.alert) others);
     in

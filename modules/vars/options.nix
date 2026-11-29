@@ -223,7 +223,7 @@ in
           "cilium"
         ];
         default = "traefik";
-        description = "What serves the Gateway API: Traefik, or Cilium's own gateway (needs network.stack = \"cilium\"; not with the edge proxy). See modules/k8s/ingress/.";
+        description = "What serves the Gateway API: Traefik, or Cilium's own gateway (needs network.stack = \"cilium\"; not with the edge proxy). See modules/k8s/backends/ingress/.";
       };
     };
     network = section "The pod network and how services get LAN addresses." {
@@ -233,7 +233,7 @@ in
           "cilium"
         ];
         default = "flannel";
-        description = "The network stack: flannel with MetalLB, or Cilium (eBPF: replaces kube-proxy, enforces network policy, gives services their addresses itself; needs the first master's address). See modules/k8s/network/.";
+        description = "The network stack: flannel with MetalLB, or Cilium (eBPF: replaces kube-proxy, enforces network policy, gives services their addresses itself; needs the first master's address). See modules/k8s/backends/network/.";
       };
     };
     certManager = section "cert-manager: TLS certificates." {

@@ -5,11 +5,11 @@
 #   service           { namespace, gateway } -> the in-cluster DNS name of its
 #                     Service (where the edge proxy forwards)
 #   proxyProtocol     whether it takes the edge proxy's PROXY protocol
-#   app               the name of its app (services/core/gateway.nix)
+#   app               the name of its app (platform/core/gateway.nix)
 #   listenerPorts     { web; websecure; }: the ports the Gateway's listeners
 #                     use (Traefik's are its container's; its Service maps
 #                     80/443 to them)
-# The gateway's own app is in services/core/gateway.nix, gated on the
+# The gateway's own app is in platform/core/gateway.nix, gated on the
 # implementation. A test checks every gateway provides all of it.
 { lib }:
 

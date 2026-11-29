@@ -13,7 +13,7 @@
   extraAppModules ? [ ], # more nixidy app modules
   extraNixosModules ? [ ], # more NixOS modules for every node
   chartsDir ? null, # your Helm charts: <dir>/<repo>/<chart>/default.nix (docs/adding-charts.md)
-  extraSecrets ? [ ], # more Kubernetes Secrets (format: k8s/secrets.nix)
+  extraSecrets ? [ ], # more Kubernetes Secrets (format: modules/k8s/secrets/default.nix)
   allowUnencryptedSecrets ? false, # tests only: plaintext Kubernetes Secrets may be rendered
 }:
 
@@ -33,10 +33,10 @@ let
   varsEval = import ../modules/vars { inherit lib; } { inherit vars extraVarsModules; };
   allVars = varsEval.vars;
 
-  # vars.nix mistakes (k8s/vars.nix `errors`): nothing renders or builds
+  # vars.nix mistakes (modules/vars/derive.nix `errors`): nothing renders or builds
   # until they're fixed, and every one is listed at once.
   errors =
-    (import ../modules/k8s/vars.nix allVars).errors
+    (import ../modules/vars/derive.nix allVars).errors
     # The catalog (catalog/, vars.nix apps): names it has, and somewhere to run.
     ++ (
       let

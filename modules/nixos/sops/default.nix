@@ -30,7 +30,8 @@ in
 
         # Everything pushed into the cluster (Pi-hole's password, WireGuard's
         # keys, Nextcloud's secrets, ...; only for the layers that are on) is
-        # decrypted in the cluster by the nixlab-secrets app (k8s/secrets.nix).
+        # decrypted in the cluster by the nixlab-secrets app
+        # (k8s/secrets/default.nix).
 
         # Linux user login password (hashed with mkpasswd)
         user_password = {
@@ -45,7 +46,7 @@ in
         };
       };
       # Everything else in secrets.yaml is for the cluster's apps, delivered
-      # through git by the nixlab-secrets app (k8s/services/core/secrets.nix).
+      # through git by the nixlab-secrets app (k8s/platform/core/secrets.nix).
     };
   };
 }

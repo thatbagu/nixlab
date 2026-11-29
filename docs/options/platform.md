@@ -51,7 +51,7 @@ The gateway (Gateway API): https://&lt;app&gt;.&lt;domain&gt;.
 
 - **`ingress.enable`**: Route apps through the gateway.
   <br>*boolean*, default `kubernetes.enable`
-- **`ingress.implementation`**: What serves the Gateway API: Traefik, or Cilium's own gateway (needs network.stack = "cilium"; not with the edge proxy). See modules/k8s/ingress/.
+- **`ingress.implementation`**: What serves the Gateway API: Traefik, or Cilium's own gateway (needs network.stack = "cilium"; not with the edge proxy). See modules/k8s/backends/ingress/.
   <br>*one of "traefik", "cilium"*, default `"traefik"`
 
 

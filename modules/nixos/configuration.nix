@@ -22,7 +22,7 @@ in
     ./nas
     ./power
     ./tailscale
-    ../k8s
+    ./cluster/bootstrap.nix
     ./auto-upgrade
   ];
 
@@ -85,7 +85,7 @@ in
   '';
 
   # Disk health (SMART) for monitoring. Alerts: nixlab.disks in
-  # k8s/services/core/monitoring-rules.nix.
+  # k8s/platform/core/monitoring-rules.nix.
   services.prometheus.exporters.smartctl = lib.mkIf (vars.monitoring.enable or false) {
     enable = true;
     openFirewall = false;

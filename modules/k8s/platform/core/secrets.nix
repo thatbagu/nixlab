@@ -4,11 +4,12 @@
 # render as they are, and the GitOps controller decrypts them in the cluster:
 # - Flux: its own SOPS support (the Kustomization's `decryption`);
 # - Argo CD: KSOPS, a Kustomize plugin in its repo server (argocd.nix);
-# - without GitOps: the master decrypts and applies them (modules/k8s/default.nix).
+# - without GitOps: the master decrypts and applies them
+#   (modules/nixos/cluster/bootstrap.nix).
 # The age key reaches the cluster once, from the master. Decrypted values never
 # go through git, CI or the render.
 #
-# Which Secrets exist and which keys they need comes from k8s/secrets.nix,
+# Which Secrets exist and which keys they need comes from k8s/secrets/default.nix,
 # extraSecrets and the per-app backups; every file is checked against that
 # when the render is evaluated (no key needed: names stay readable).
 #
@@ -31,7 +32,7 @@
 
 let
   # The GitOps engine in use (gitops/), or null: the master applies them.
-  engine = (import ../../gitops { inherit lib; }).selected vars;
+  engine = (import ../../backends/gitops { inherit lib; }).selected vars;
 
   # Per-app backups (app-backups.nix): each volume's restic repository,
   # password and S3 keys, in its namespace: a copy of the shared credentials
@@ -82,11 +83,11 @@ let
   );
   userSecrets = extraSecrets ++ appSecrets;
 
-  declared = import ../../secrets.nix { inherit lib userVars; } ++ userSecrets ++ backupSecrets;
+  declared = import ../../secrets { inherit lib userVars; } ++ userSecrets ++ backupSecrets;
 
-  # Where each value comes from (secret-values.nix; an app's own say), and
+  # Where each value comes from (secrets/values.nix; an app's own say), and
   # every Secret key carrying it: what `nixlab secrets` works from.
-  sources = import ../../secret-values.nix vars;
+  sources = import ../../secrets/values.nix vars;
   sourceOf =
     e:
     if e ? generate then

@@ -1,4 +1,4 @@
-# promtool unit tests for monitoring-rules-essential.nix.
+# promtool unit tests for modules/k8s/platform/core/monitoring-rules-essential.nix.
 {
   rule_files = [ "rules.yaml" ];
   evaluation_interval = "1m";

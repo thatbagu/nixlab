@@ -44,7 +44,7 @@ On top of the chart's standard alerts (node down, disk or memory filling up, pod
 | `NixlabUpgradeFailed` / `NixlabUpgradeNotRunning` | a node's upgrade failed (`journalctl -u nixos-upgrade` on it) / its nightly upgrade hasn't run for 3 days |
 | `NixlabNativeAppDown` | a [native app](./without-kubernetes.md) stopped, for 5 minutes |
 
-The rules are in `modules/k8s/services/core/monitoring-rules.nix`; `nix flake check` validates them and runs their unit tests (`monitoring-rules-test.nix`: synthetic metrics in, expected alerts out). Add your own there, with a test.
+The rules are in `modules/k8s/platform/core/monitoring-rules.nix`; `nix flake check` validates them and runs their unit tests (`tests/promtool/monitoring-rules-test.nix`: synthetic metrics in, expected alerts out). Add your own there, with a test.
 
 Disk health comes from the disks themselves (SMART): with monitoring on, every node runs [smartctl_exporter](https://github.com/prometheus-community/smartctl_exporter) and Prometheus reads it at each node's address. The node firewall lets node-exporter (9100) and the SMART exporter (9633) answer only the nodes' own addresses (or `lan.subnet` when a node has no fixed address). Check a disk by hand with `sudo smartctl -a /dev/sda` on its node.
 

@@ -6,8 +6,8 @@
 }:
 
 let
-  # Its fixed LAN address, the network stack's way (k8s/network/).
-  lb = ((import ../../network { inherit lib; }).selected vars).lbService {
+  # Its fixed LAN address, the network stack's way (k8s/backends/network/).
+  lb = ((import ../../backends/network { inherit lib; }).selected vars).lbService {
     ip = vars.ipPools.pihole;
     sharingKey = "pihole-svc";
   };

@@ -16,12 +16,12 @@
 }:
 
 let
-  vars = import ../../k8s/vars.nix userVars;
+  vars = import ../../vars/derive.nix userVars;
   masters = nixlab.nodes.masters userVars;
   here =
     vars.nativeVpn && masters != [ ] && (lib.head masters).hostname == hostname && secretsDir != null;
 
-  usersCfg = import ../../k8s/services/vpn/users.nix {
+  usersCfg = import ../../k8s/platform/vpn/users.nix {
     inherit lib vars;
     config = null;
   };
