@@ -75,7 +75,7 @@ One description, two places to run (`runtime`). On Kubernetes it is `webApp` (`s
 | `runtime` | `"kubernetes"` | or `"native"` |
 | `image` | `null` | required on Kubernetes; natively, the image or `nixos` |
 | `nixos` | `null` | native only: a NixOS module that runs the app instead of an image, e.g. `{ services.uptime-kuma.enable = true; }` |
-| `state` | `{ }` | its data: `{ "/config" = "5Gi"; }`. Natively, kept across reboots in `/persist` and backed up with restic; the sizes apply on Kubernetes |
+| `state` | `{ }` | its data: `{ "/config" = "5Gi"; }`. Natively, kept across reboots in `/persist` and backed up with restic (the app stops for the backup's minutes, so its files are copied at rest; not with `stateOn = "nas"`, whose data the NAS's snapshots keep); the sizes apply on Kubernetes |
 | `node` | `null` | native: the node it runs on (required) |
 | `stateOn` | `"node"` | native: `"nas"` keeps `state` on the [NAS](./nas.md) (a dataset per app, mounted over NFS) |
 | `devices` | `[ ]` | host devices; natively Podman passes just the device, unprivileged |

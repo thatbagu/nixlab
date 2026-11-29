@@ -169,7 +169,7 @@ let
         name = "move-app";
         usage = "nixlab move-app <app> native|kubernetes [--node <hostname>] [--dry-run]";
         about = "Move an app between Kubernetes and running natively, with its data";
-        details = "The data is copied before the switch; then it sets runtime (and node) in the app's file: commit and push.";
+        details = "The data is copied before the switch (an app on Kubernetes stops first, its GitOps paused); then it sets runtime (and node) in the app's file, or says what to set in vars.nix for a catalog app: commit and push. Not for Compose apps.";
       }
       {
         name = "routes";
