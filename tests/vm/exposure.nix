@@ -54,7 +54,7 @@ let
         { nixlab, ... }:
         {
           imports = [
-            (whoami nixlab "private" 8080 { })
+            (whoami nixlab "inside" 8080 { })
             (whoami nixlab "open" 8081 { exposure = "public"; })
           ];
         }
@@ -92,7 +92,7 @@ testLib.mkVmTest {
       setupSecrets.deps = [ "vmTestAgeKey" ];
       setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
     };
-    virtualisation.oci-containers.containers = lib.genAttrs [ "private" "open" ] (_: {
+    virtualisation.oci-containers.containers = lib.genAttrs [ "inside" "open" ] (_: {
       imageFile = whoamiImage;
     });
     environment.systemPackages = [ pkgs.curl ];
@@ -110,7 +110,7 @@ testLib.mkVmTest {
           timeout = 600;
         }
         {
-          waitForUnit = "podman-private.service";
+          waitForUnit = "podman-inside.service";
           timeout = 300;
         }
         {
@@ -128,7 +128,7 @@ testLib.mkVmTest {
       steps = [
         {
           desc = "the lan app";
-          waitUntil = answers "private";
+          waitUntil = answers "inside";
           timeout = 180;
         }
         {
@@ -155,22 +155,22 @@ testLib.mkVmTest {
         {
           on = "outside";
           desc = "the lan app answers 403";
-          succeed = "[ \"$(${status "private"})\" = 403 ]";
+          succeed = "[ \"$(${status "inside"})\" = 403 ]";
         }
         {
           on = "outside";
           desc = "and never reaches the app";
-          fail = "curl -sk --max-time 10 --resolve private.${domain}:443:192.168.1.2 https://private.${domain}/ | grep -c '^Hostname:'";
+          fail = "curl -sk --max-time 10 --resolve inside.${domain}:443:192.168.1.2 https://inside.${domain}/ | grep -c '^Hostname:'";
         }
       ];
     }
   ];
 
   onFailure = [
-    "systemctl status caddy podman-private podman-open --no-pager | tail -30; journalctl -u caddy --no-pager | tail -20; cat /etc/caddy/caddy_config 2>/dev/null | head -60"
+    "systemctl status caddy podman-inside podman-open --no-pager | tail -30; journalctl -u caddy --no-pager | tail -20; cat /etc/caddy/caddy_config 2>/dev/null | head -60"
     {
       on = "outside";
-      cmd = "curl -skv --max-time 10 --resolve private.${domain}:443:192.168.1.2 https://private.${domain}/ 2>&1 | tail -15";
+      cmd = "curl -skv --max-time 10 --resolve inside.${domain}:443:192.168.1.2 https://inside.${domain}/ 2>&1 | tail -15";
     }
   ];
 }
