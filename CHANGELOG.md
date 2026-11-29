@@ -41,7 +41,7 @@ With `monitoring.enable`, every node accepted node-exporter (9100) and the SMART
 
 ### Fixes
 - **Apps turned off under Argo CD kept running (#187):** an app no longer rendered (turned off in `vars.nix`, a removed app file) lost its Argo CD Application, but its workloads stayed in the cluster for good. Now they go with it. Volumes, CRDs, namespaces and the Gateway stay, and turning Longhorn off still leaves Longhorn in place, so storage is never removed from under volumes.
-- **Cilium's gateway had no GatewayClass (#187):** `ingress.implementation = "cilium"` rendered none, so nothing served the Gateway, on a fresh install as well. (Switching the gateway on a running cluster comes in a later release.)
+- **Cilium's gateway had no GatewayClass (#187):** `ingress.implementation = "cilium"` rendered none, so nothing served the Gateway, on a fresh install as well. Cilium's gateway isn't VM-tested end to end yet, and in testing it still answered 503 to apps: keep Traefik (the default) until a later release, which also brings switching the gateway on a running cluster.
 - **Changes to Cilium's settings needed a reboot (#187):** Cilium reads them only at start, and nothing restarted it on a change. Now its operator and agents restart when their config changes.
 - **Argo CD in a lab without Secrets (#169):** its repo server needed the age key, which the master places only when there are Secrets, so it never started and Argo CD never synced.
 - **Renovate's chart updates came with a stale hash (#183):** nixlab's own tools refused to run in its repository after its folders moved, so Renovate couldn't recompute chart hashes.
