@@ -78,11 +78,11 @@ Services that need a fixed LAN address (the gateway, Pi-hole, the VPN) get one f
 | Needs | nothing | `network.stack = "cilium"` |
 | Edge proxy (`edge.enable`) | yes (PROXY protocol) | no |
 | Per-app login (`auth = true`) | yes | no |
-| Tested | VM-tested | not verified end to end yet |
+| Tested | VM-tested | VM-tested (`vm-gateway-switch`) |
 
-**Default and recommended:** Traefik. Cilium's gateway saves a component, but it isn't verified end to end yet: keep Traefik for now. Your routes are standard Gateway API either way.
+**Default:** Traefik, which works with the edge proxy and per-app login. **Pick Cilium's gateway** with Cilium as the network stack and neither of those: one component fewer. Your routes are standard Gateway API either way.
 
-**Switching:** not supported on a running cluster in this release (planned).
+**Switching: live.** Change `ingress.implementation` and deploy: the Gateway and its certificates stay, the new implementation takes over the routes. VM-tested both ways (`vm-gateway-switch`).
 
 ## Storage: Longhorn or local-path
 

@@ -66,7 +66,7 @@ The Service gets `vars.nginxIp` (from MetalLB, or k3s' or Cilium's load balancer
 
 Nextcloud has no route (it is VPN-only, see below).
 
-Cilium's own gateway (`ingress.implementation = "cilium"`, with `network.stack = "cilium"`) can take Traefik's place, but it isn't verified end to end yet (in testing it still answered 503), and switching between the two on a running cluster isn't supported: use Traefik.
+Cilium's own gateway (`ingress.implementation = "cilium"`, with `network.stack = "cilium"`) can take Traefik's place, and the two can be switched on a running cluster (VM-tested both ways). It doesn't take the edge proxy's PROXY protocol or per-app login (`auth = true`).
 
 With the [edge proxy](#edge-proxy-haproxy) on, Traefik is a ClusterIP Service behind it instead, and takes each client's address from the PROXY protocol. A NetworkPolicy lets only HAProxy reach its listeners, so no other pod can claim someone else's address.
 
