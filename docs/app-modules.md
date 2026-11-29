@@ -32,7 +32,8 @@ What it renders:
 - a **Service**, and an **HTTPRoute** at `https://<host>` through the gateway, which gets an HTTPS listener and a cert-manager certificate for that host;
 - a **DNS name** in Pi-hole, registered by ExternalDNS;
 - a **PersistentVolumeClaim** for every `storage` entry (Longhorn, or local-path on one machine), never pruned by the GitOps controller and covered by backups;
-- its **Secrets** (`secrets`), its **status page monitor**, and with `auth` the login in front of it.
+- its **Secrets** (`secrets`), its **status page monitor**, and with `auth` the login in front of it;
+- who reaches it, `exposure`: your LAN and the VPN by default (an allow-list on the route), or anyone, or nobody (see [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure)).
 
 | Option | Default | |
 |---|---|---|
@@ -51,10 +52,12 @@ What it renders:
 | `replicas` | `1` | apps with `storage` are replaced, not rolled, on update |
 | `resources` | 50m CPU / 64Mi requested, 512Mi limit | |
 | `runAsUser` | `null` | a UID, if the image can run as non-root |
+| `serviceAccountToken` | `false` | mount the pod's Kubernetes API token: only for an app that talks to the Kubernetes API (the namespace's `default` ServiceAccount: give it a Role in `extraResources`) |
 | `responseHeaders` | `{ }` | set on every response: `{ "Cache-Control" = "no-store"; }` |
 | `routeRules` | `null` | the HTTPRoute's rules in full (Gateway API); each rule gets the app as its backend unless it names one |
 | `healthcheck` | `"/"` | the path the status page checks |
 | `auth` | `false` | a login in front of the app (`auth` in `vars.nix`; see [Adding Apps](./adding-charts.md#requiring-a-login)) |
+| `exposure` | `"lan"` (`"public"` under `edge.domains`) | who reaches it: `"lan"` (your LAN and the VPN), `"public"` or `"none"` (no route); see [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure) |
 | `devices` | `[ ]` | host devices, e.g. `[ "/dev/serial/by-id/..." ]`: the container runs **privileged** on `node` |
 | `node` | `null` | pin the pod to this node (hostname); needed with `devices` |
 | `vpnEgress` | `null` | `{ provider; env ? { }; secretEnv ? { }; }`: outgoing traffic through a VPN provider (gluetun, with a kill switch) |
@@ -71,11 +74,11 @@ One description, two places to run (`runtime`). On Kubernetes it is `webApp` (`s
 
 | Option | Default | |
 |---|---|---|
-| `name`, `port`, `host`, `namespace`, `env`, `secretEnv`, `secrets`, `healthcheck`, `syncWave` | | as `webApp` |
+| `name`, `port`, `host`, `namespace`, `env`, `secretEnv`, `secrets`, `healthcheck`, `syncWave`, `exposure` | | as `webApp` |
 | `runtime` | `"kubernetes"` | or `"native"` |
 | `image` | `null` | required on Kubernetes; natively, the image or `nixos` |
 | `nixos` | `null` | native only: a NixOS module that runs the app instead of an image, e.g. `{ services.uptime-kuma.enable = true; }` |
-| `state` | `{ }` | its data: `{ "/config" = "5Gi"; }`. Natively, kept across reboots in `/persist` and backed up with restic; the sizes apply on Kubernetes |
+| `state` | `{ }` | its data: `{ "/config" = "5Gi"; }`. Natively, kept across reboots in `/persist` and backed up with restic (the app stops for the backup's minutes, so its files are copied at rest; not with `stateOn = "nas"`, whose data the NAS's snapshots keep); the sizes apply on Kubernetes |
 | `node` | `null` | native: the node it runs on (required) |
 | `stateOn` | `"node"` | native: `"nas"` keeps `state` on the [NAS](./nas.md) (a dataset per app, mounted over NFS) |
 | `devices` | `[ ]` | host devices; natively Podman passes just the device, unprivileged |
@@ -119,6 +122,8 @@ nixlab.chartApp {
   backupClaims = [ "data-gitea-0" ];
 }
 ```
+
+`exposure` works as `webApp`'s (lan by default).
 
 ## `nixlab.database`
 

@@ -116,31 +116,30 @@ Push to GitHub. CI checks everything and renders the Kubernetes manifests with [
 
 ## Quick Start
 
-### Without Nix
-
-On your laptop (Linux or macOS):
+On your computer (Linux or macOS, with or without Nix):
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.sh
-sh nixlab.sh new myinfra && cd myinfra
-sh ../nixlab.sh init                                  # keys and secrets
-$EDITOR vars.nix                                      # your domain, nodes, network
-sh ../nixlab.sh install mynode root@192.168.1.20      # boot the machine from any Linux USB first
+sh nixlab.sh start
 ```
 
-### With Flakes
+`nixlab start` creates your lab's repo, writes nixlab's installer to a USB stick, finds your machine on the network once it boots from it, pairs with it using the code on its screen, installs it, and ends with your apps' addresses and what to set on your router. One machine to start; add more with `nixlab add-node`.
+
+### The manual way
+
+For several machines at once, or to see each step:
 
 ```sh
 nix flake init -t github:thatbagu/nixlab/v0.32.0
 nix develop                                   # puts the nixlab command on your PATH
 nixlab init                                   # keys and secrets
 $EDITOR vars.nix                              # your domain, nodes, network
-nixlab install mynode root@192.168.1.20       # boot the machine from any Linux USB first
+nixlab install mynode root@192.168.1.20       # the machine booted from nixlab's installer, or any Linux with SSH
 ```
 
-No Nix needed for a lab: the settings can be TOML or YAML instead (`new --format toml` or `init --format yaml`), and Nix only comes in for your own apps beyond the catalog, a few lines each. `vars.nix` gives you more if you want it, like reusing and computing values: [which format](https://thatbagu.github.io/nixlab/configuration.html#varsnix-varstoml-or-varsyaml).
+Without Nix, `sh nixlab.sh <command>` runs each of these. Push the repo to GitHub, and Argo CD deploys the rest. [template/](template/) shows what the repo looks like; [Getting Started](https://thatbagu.github.io/nixlab/getting-started.html) walks through both ways.
 
-Push the repo to GitHub, and Argo CD deploys the rest. [template/](template/) shows what the repo looks like; the [Getting Started](https://thatbagu.github.io/nixlab/getting-started.html) guide walks through every step.
+No Nix needed for a lab: the settings can be TOML or YAML instead (`new --format toml` or `init --format yaml`), and Nix only comes in for your own apps beyond the catalog, a few lines each. `vars.nix` gives you more if you want it, like reusing and computing values: [which format](https://thatbagu.github.io/nixlab/configuration.html#varsnix-varstoml-or-varsyaml).
 
 ## Documentation
 

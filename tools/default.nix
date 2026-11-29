@@ -94,6 +94,12 @@ let
     tools:
     map (c: c // { package = tools.${c.name}; }) [
       {
+        name = "start";
+        usage = "nixlab start";
+        about = "Set up your first lab, step by step";
+        details = "Asks only what it can't find out, finds your machine on the network (booted from nixlab's installer), pairs with it using the code on its screen, installs it, and ends with your apps' addresses and the router settings to make. One machine for now; add more with add-node.";
+      }
+      {
         name = "init";
         usage = "nixlab init [--format nix|toml|yaml]";
         about = "Create your keys and the encrypted secrets.yaml";
@@ -122,6 +128,18 @@ let
         usage = "nixlab replace-node <old> <new> <root@IP> [--disk /dev/sda] [--no-wait] [--yes] [--dry-run]";
         about = "Put a new machine in place of a node (e.g. a dead one)";
         details = "Drains the old node, gives the new one its role in vars.nix (or .toml, .yaml), installs it, then forgets the old node and its Longhorn disk.";
+      }
+      {
+        name = "discover";
+        usage = "nixlab discover [--json]";
+        about = "Find machines running nixlab's installer on your network";
+        details = "They announce themselves (mDNS) once booted from the installer's USB stick or nixlab netboot.";
+      }
+      {
+        name = "pair";
+        usage = "nixlab pair <address> [--key ~/.ssh/nixlab-cluster] [--json]";
+        about = "Give a machine running the installer your key, with the code on its screen";
+        details = "Then shows its hardware and the disk it would install on (the largest internal one).";
       }
       {
         name = "netboot";
@@ -169,7 +187,7 @@ let
         name = "move-app";
         usage = "nixlab move-app <app> native|kubernetes [--node <hostname>] [--dry-run]";
         about = "Move an app between Kubernetes and running natively, with its data";
-        details = "The data is copied before the switch; then it sets runtime (and node) in the app's file: commit and push.";
+        details = "The data is copied before the switch (an app on Kubernetes stops first, its GitOps paused); then it sets runtime (and node) in the app's file, or says what to set in vars.nix for a catalog app: commit and push. Not for Compose apps.";
       }
       {
         name = "routes";
@@ -185,7 +203,7 @@ let
       }
       {
         name = "secrets";
-        usage = "nixlab secrets list | sync [--yes] | set <value> [--generate] | get <value>";
+        usage = "nixlab secrets list | sync [--yes] | set <value> [--generate] [--force] | get <value>";
         about = "The cluster's Kubernetes Secrets (secrets/k8s/)";
         details = "list: every value and where it comes from. sync: create what's missing (run it after turning something on). set/get: one value, in every Secret that carries it.";
       }
@@ -245,6 +263,23 @@ else
       doctor = import ./doctor.nix args;
       add-node = import ./add-node.nix args;
       replace-node = import ./replace-node.nix args;
+      # The first lab, step by step (nixlab start), and what it's made of.
+      discover = import ./discover.nix args;
+      pair = import ./pair.nix args;
+      start = import ./start.nix (
+        args
+        // {
+          tools = {
+            inherit (tools)
+              init
+              secrets
+              discover
+              pair
+              ;
+            addNode = tools.add-node;
+          };
+        }
+      );
       netboot = import ./netboot.nix (
         args
         // {

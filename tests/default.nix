@@ -271,6 +271,38 @@ let
       port = 80;
     };
 
+  # Apps at each exposure level: lan (the default), public, none, one under
+  # an edge.domains entry (public by default) and a native one (lan).
+  exposureApps =
+    { nixlab, ... }:
+    let
+      whoami =
+        name: extra:
+        nixlab.webApp (
+          {
+            inherit name;
+            image = "docker.io/traefik/whoami:v1.11.0";
+            port = 80;
+          }
+          // extra
+        );
+    in
+    {
+      imports = [
+        (whoami "private" { })
+        (whoami "open" { exposure = "public"; })
+        (whoami "hidden" { exposure = "none"; })
+        (whoami "site" { host = "blog.example.org"; })
+        (nixlab.app {
+          name = "nat";
+          port = 8080;
+          image = "docker.io/traefik/whoami:v1.11.0";
+          runtime = "native";
+          node = "tmaster";
+        })
+      ];
+    };
+
   # The native apps' VM test: the gateway and the internal CA on the master
   # (machines are numbered in name order: s3 .1, tmaster .2), a container app
   # under Podman and a NixOS-module app, backed up to S3 on the s3 machine.
@@ -604,21 +636,30 @@ let
     argocd-only.overrides = allLayersOff // {
       gitops.enable = true;
     };
-    # Cilium as the pod network (and load balancer), with Traefik, with its
-    # own gateway, and on one machine.
+    # Cilium as the pod network (and load balancer), with Traefik, and with
+    # its own gateway. (Not on one machine: a validation error.)
     cilium.overrides = {
       network.stack = "cilium";
       nodes.tmaster.address = "192.168.1.10";
     };
-    cilium-gateway.overrides = {
-      network.stack = "cilium";
-      ingress.implementation = "cilium";
-      nodes.tmaster.address = "192.168.1.10";
-    };
-    cilium-single = singleNode // {
-      overrides = singleNode.overrides // {
+    cilium-gateway = {
+      overrides = {
         network.stack = "cilium";
+        ingress.implementation = "cilium";
+        nodes.tmaster.address = "192.168.1.10";
+        # The lan apps' Gateway (exposure = "lan").
+        lanGatewayIp = "192.168.1.195";
+        edge.domains = [ "example.org" ];
       };
+      extraAppModules = [ exposureApps ];
+    };
+    # Every exposure level, with Traefik (the default gateway).
+    exposure = {
+      overrides = {
+        nodes.tmaster.address = "192.168.1.10";
+        edge.domains = [ "example.org" ];
+      };
+      extraAppModules = [ exposureApps ];
     };
     # Flux instead of Argo CD: the whole platform, and Flux by itself.
     flux.overrides.gitops.engine = "flux";
@@ -1404,6 +1445,41 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ) "Caddy vouches for VPN users by address")
       (is (!lib.hasInfix "X-Remote-Auth" configMap.Caddyfile) "no header-SSO secret with OIDC")
       (is (
+        let
+          block = lib.head (
+            lib.splitString "}" (lib.elemAt (lib.splitString "@nextcloud {" configMap.Caddyfile) 1)
+          );
+        in
+        lib.hasInfix "host nextcloud.yourdomain.example.com" block
+        && lib.hasInfix "remote_ip 10.0.100.2" block
+        && !lib.hasInfix "10.0.100.3" block
+        && lib.hasInfix "No Nextcloud account for this VPN user\" 403" configMap.Caddyfile
+      ) "Nextcloud only for VPN users with nextcloudUser (bob, without one, gets a 403 and no account)")
+      (is
+        (
+          let
+            renders =
+              admin:
+              (builtins.tryEval
+                (mkTestLab (
+                  lib.recursiveUpdate variants.sso {
+                    overrides.wireguardUsers.admin = baseVars.wireguardUsers.bob // { ip = "10.0.100.4"; } // admin;
+                  }
+                )).nixidyEnv.environmentPackage.drvPath
+              ).success;
+          in
+          !(renders { }) && renders { nextcloudUser = "admin"; }
+        )
+        "a VPN user named admin isn't Nextcloud's admin unless nextcloudUser says so (refused without it)"
+      )
+      (is (
+        !(builtins.tryEval
+          (mkTestLab (
+            lib.recursiveUpdate variants.sso { overrides.wireguardUsers.alice.nextcloudUser = "bob"; }
+          )).nixidyEnv.environmentPackage.drvPath
+        ).success
+      ) "a VPN user named like another's nextcloudUser is refused")
+      (is (
         lib.hasInfix "user_oidc:provider" nc
         && lib.hasInfix "security:certificates:import" nc
         && !lib.hasInfix "saml:config:set" nc
@@ -1471,8 +1547,71 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ddnsScript = lab: lib.concatStrings (ddns lab).args;
       flags = lab: node: lab.nixosConfigurations.${node}.config.services.k3s.extraFlags;
       example = (object labs.example-app "uptime-kuma" "Deployment" "uptime-kuma").spec.template.spec;
+      proxyPod = app: (object labs.edge app "Deployment" app).spec.template.spec;
     in
     expect "edge" [
+      # Public DNS: public apps by DDNS, at the public IP; lan ones nowhere.
+      (is (
+        let
+          sc = ddnsScript labs.exposure;
+        in
+        lib.hasInfix ''update_record "$ZONE_ID_0" "open.yourdomain.example.com" false'' sc
+        && lib.hasInfix ''ZONE_ID_1=$(get_zone_id "example.org")'' sc
+        && lib.hasInfix ''update_record "$ZONE_ID_1" "blog.example.org" false'' sc
+        && !(lib.hasInfix "private.yourdomain" sc)
+        && !(lib.hasInfix "nat.yourdomain" sc)
+        && !(lib.hasInfix "hidden.yourdomain" sc)
+      ) "DNS: public apps get a DDNS record at the public IP (in their zone), lan and hidden ones none")
+      (is (
+        let
+          sc = ddnsScript (
+            mkTestLab (
+              variants.edge
+              // {
+                extraAppModules = [
+                  (
+                    { nixlab, ... }:
+                    nixlab.webApp {
+                      name = "www";
+                      image = "docker.io/traefik/whoami:v1.11.0";
+                      port = 80;
+                      host = "www.example.org";
+                    }
+                  )
+                ];
+              }
+            )
+          );
+        in
+        lib.length (lib.splitString ''"www.example.org"'' sc) == 2
+      ) "DNS: an app's record you also list in cloudflare.ddns.records is written once (yours)")
+      (is
+        (
+          let
+            values = app: labs.exposure.nixidyEnv.config.applications.${app}.helm.releases.${app}.values;
+          in
+          lib.elem "--annotation-filter=nixlab/public in (true)" (values "externaldns-cloudflare").extraArgs
+          && !(lib.any (lib.hasPrefix "--annotation-filter") (
+            (values "externaldns-pihole").extraArgs ++ (values "externaldns-pihole").args
+          ))
+        )
+        "DNS: Cloudflare's ExternalDNS publishes only what opts in (nixlab's routes don't: public apps go by DDNS); Pi-hole's publishes every route"
+      )
+      (is (lib.all
+        (
+          app:
+          !(proxyPod app).automountServiceAccountToken
+          && !(lib.head (proxyPod app).containers).securityContext.allowPrivilegeEscalation
+        )
+        [
+          "signal-proxy"
+          "telegram-proxy"
+        ]
+      ) "the proxies: no Kubernetes API token, no privilege escalation")
+      (is (
+        builtins.match "docker\\.io/library/nginx:[0-9.]+-alpine@sha256:[0-9a-f]{64}" (lib.head (proxyPod "signal-proxy")
+        .containers).image != null
+      ) "the Signal proxy's image is pinned by version and digest (Renovate updates it)")
       (is (
         !hasApp labs.default.nixidyEnv "haproxy" && !hasApp labs.default.nixidyEnv "telegram-proxy"
       ) "default: no edge or Telegram proxy")
@@ -1541,6 +1680,19 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && lib.hasInfix "req.ssl_sni -m str example.org" cfg
       ) "edge: your domains go to the gateway")
       (is (lib.hasInfix "reject if { req.ssl_sni -i nextcloud.yourdomain.example.com }" cfg) "edge: Nextcloud (VPN-only) is refused")
+      (is (
+        let
+          l = mkTestLab {
+            overrides = {
+              edge.enable = true;
+              sso.enable = true;
+            };
+          };
+        in
+        lib.hasInfix "reject if { req.ssl_sni -i auth.yourdomain.example.com }"
+          (object l "haproxy" "ConfigMap" "haproxy-config").data."haproxy.cfg"
+        && !lib.hasInfix "auth.yourdomain.example.com" cfg
+      ) "edge: the single sign-on host (VPN-only) is refused too, when it's on")
       (is (lib.hasInfix "default_backend b_telegram" cfg) "edge: other TLS goes to the Telegram proxy")
       (is (lib.hasInfix "bind :22" cfg && lib.elem 22 servicePorts) "edge: TCP ports are forwarded")
       (is (
@@ -1555,6 +1707,17 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ) "DDNS: your records, in their zone")
       (is (lib.hasInfix ''update_record "$ZONE_ID_0" "extra.yourdomain.example.com" false'' (ddnsScript labs.edge)) "DDNS: a record under <domain> is in its zone")
       (is (lib.hasInfix "jq -e '.success'" (ddnsScript labs.default)) "DDNS: Cloudflare's replies are checked")
+      (is (
+        lib.hasInfix ''"vpn.yourdomain.example.com"'' (ddnsScript labs.default)
+        && !lib.hasInfix "vpn.yourdomain.example.com" (
+          ddnsScript (mkTestLab {
+            overrides = {
+              vpn.enable = false;
+              nextcloud.enable = false;
+            };
+          })
+        )
+      ) "DDNS: vpn.<domain> only with the VPN on")
       (is (
         let
           l = mkTestLab { overrides.cloudflare.publicIp = "203.0.113.7"; };
@@ -1762,6 +1925,53 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         )
         "firewall: with lan.restrictClusterPorts, the cluster's ports (VXLAN, kubelet, API, NodePorts) answer only lan.subnet"
       )
+      (is
+        (
+          let
+            fw =
+              (mkTestLab {
+                overrides.lan = {
+                  subnet = "192.168.50.0/24";
+                  restrictClusterPorts = true;
+                };
+              }).nixosConfigurations.tworker.config.networking.firewall;
+            jump =
+              p:
+              "iptables -t mangle -I FORWARD -p ${p} -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport 30000:32767 -j nixlab-nodeports";
+          in
+          lib.hasInfix (jump "tcp") fw.extraCommands
+          && lib.hasInfix (jump "udp") fw.extraCommands
+          && lib.hasInfix "iptables -t mangle -A nixlab-nodeports -s 192.168.50.0/24 -j RETURN\niptables -t mangle -A nixlab-nodeports -s 10.42.0.0/16 -j RETURN\niptables -t mangle -A nixlab-nodeports -j DROP" fw.extraCommands
+          && !lib.hasInfix "-I FORWARD" labs.default.nixosConfigurations.tworker.config.networking.firewall.extraCommands
+          && lib.hasInfix "-X nixlab-nodeports" labs.default.nixosConfigurations.tworker.config.networking.firewall.extraCommands
+        )
+        "firewall: NodePorts (DNATed: FORWARD, not input) too, from lan.subnet and the pod network only; without the setting, a left-over rule is removed"
+      )
+      (is
+        (
+          let
+            lbServices =
+              lab:
+              lib.filter (o: o.kind == "Service" && (o.spec.type or "") == "LoadBalancer") (
+                lib.concatLists (lib.attrValues lab.nixidyEnv.config.build._transformedObjects)
+              );
+            names = lab: map (o: o.metadata.name) (lbServices lab);
+          in
+          lib.all (n: lib.elem n (names labs.default)) [
+            "traefik"
+            "wireguard"
+            "pihole-dns-tcp"
+            "pihole-dns-udp"
+          ]
+          && lib.all (o: !o.spec.allocateLoadBalancerNodePorts) (lbServices labs.default)
+          && lib.all (o: !o.spec.allocateLoadBalancerNodePorts) (lbServices labs.cilium)
+          && lib.elem "haproxy" (names labs.edge)
+          && lib.all (o: !o.spec.allocateLoadBalancerNodePorts) (lbServices labs.edge)
+          && lbServices labs.single != [ ]
+          && lib.all (o: !(o.spec ? allocateLoadBalancerNodePorts)) (lbServices labs.single)
+        )
+        "nixlab's LoadBalancer Services have no NodePorts with MetalLB or Cilium (k3s' servicelb, on one machine, needs them)"
+      )
       (is (
         let
           fw = labs.default.nixosConfigurations.tworker.config.networking.firewall;
@@ -1787,19 +1997,27 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       (is
         (
           let
-            args =
+            daemonSet =
               lab:
-              lib.concatLists (
-                map (c: c.args or [ ])
-                  (lib.findFirst (
-                    o: o.kind == "DaemonSet" && lib.hasSuffix "node-exporter" o.metadata.name
-                  ) null lab.nixidyEnvs.homelab.config.applications.monitoring.objects).spec.template.spec.containers
-              );
+              lib.findFirst (
+                o: o.kind == "DaemonSet" && lib.hasSuffix "node-exporter" o.metadata.name
+              ) null lab.nixidyEnvs.homelab.config.applications.monitoring.objects;
+            args = lab: lib.concatLists (map (c: c.args or [ ]) (daemonSet lab).spec.template.spec.containers);
             textfile =
               lab: lib.elem "--collector.textfile.directory=/host/root/var/lib/nixlab-metrics" (args lab);
+            # The systemd collector, talking to the host's D-Bus.
+            systemd =
+              lab:
+              lib.elem "--collector.systemd" (args lab)
+              && lib.elem {
+                name = "DBUS_SYSTEM_BUS_ADDRESS";
+                value = "unix:path=/host/root/run/dbus/system_bus_socket";
+              } (lib.concatMap (c: c.env or [ ]) (daemonSet lab).spec.template.spec.containers);
           in
           textfile labs.monitoring
           && textfile labs.monitoring-full
+          && systemd labs.monitoring
+          && systemd labs.monitoring-full
           && lib.any (lib.hasPrefix "--collector.filesystem.fs-types-exclude=") (args labs.monitoring-full)
           && labs.monitoring.nixosConfigurations.tworker.config.systemd.services.nixos-upgrade.serviceConfig
           ? ExecStopPost
@@ -1808,12 +2026,84 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
             ? ExecStopPost
           )
         )
-        "monitoring: each node's nightly-upgrade result reaches node-exporter (both flavors, chart's excludes kept)"
+        "monitoring: each node's nightly-upgrade result and failed units reach node-exporter (both flavors, chart's excludes kept)"
       )
       (is (
         example.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution != [ ]
       ) "webApp prefers workers")
     ];
+
+  # The DDNS script run against a fake Cloudflare (a curl that answers from
+  # the URL, and logs every change): a failed lookup creates nothing, a
+  # changed proxied setting is updated, an unchanged record left alone, a
+  # missing one created, and the run fails although the last record worked.
+  ddns-script =
+    let
+      script = (import ../lib/ddns.nix { inherit lib; }).script {
+        tokenFile = "$TMPDIR/token";
+        publicIp = "203.0.113.7";
+        records = map (r: r // { zone = "example.org"; }) [
+          {
+            name = "lookup-fails.example.org";
+            proxied = false;
+          }
+          {
+            name = "now-proxied.example.org";
+            proxied = true;
+          }
+          {
+            name = "unchanged.example.org";
+            proxied = false;
+          }
+          {
+            name = "missing.example.org";
+            proxied = false;
+          }
+        ];
+      };
+      fakeCurl = pkgs.writeShellScriptBin "curl" ''
+        method=GET url= data=
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            -X) method=$2; shift ;;
+            -d) data=$2; shift ;;
+            -H) shift ;;
+            https://*) url=$1 ;;
+          esac
+          shift
+        done
+        [ "$method" = GET ] || echo "$method $url $data" >> "$TMPDIR/changes"
+        case "$method $url" in
+          "GET "*"zones?name=example.org") echo '{"success":true,"result":[{"id":"z"}]}' ;;
+          *"name=lookup-fails."*) exit 22 ;;
+          *"name=now-proxied."*) echo '{"success":true,"result":[{"id":"r1","content":"203.0.113.7","proxied":false}]}' ;;
+          *"name=unchanged."*) echo '{"success":true,"result":[{"id":"r2","content":"203.0.113.7","proxied":false}]}' ;;
+          *"name=missing."*) echo '{"success":true,"result":[]}' ;;
+          "POST "* | "PATCH "*) echo '{"success":true}' ;;
+          *) exit 22 ;;
+        esac
+      '';
+    in
+    pkgs.runCommand "ddns-script"
+      {
+        nativeBuildInputs = [
+          fakeCurl
+          pkgs.jq
+          pkgs.dash
+        ];
+        inherit script;
+        passAsFile = [ "script" ];
+      }
+      ''
+        echo token > $TMPDIR/token; touch $TMPDIR/changes
+        if dash "$scriptPath"; then echo "a failed record must fail the run"; exit 1; fi
+        cat $TMPDIR/changes
+        grep -q 'PATCH .*/dns_records/r1 .*"proxied":true' $TMPDIR/changes || { echo "the proxied change wasn't applied"; exit 1; }
+        grep -q 'POST .*"name":"missing.example.org"' $TMPDIR/changes || { echo "the missing record wasn't created"; exit 1; }
+        ! grep -q 'lookup-fails\|/r2' $TMPDIR/changes || { echo "a failed lookup or an unchanged record was written"; exit 1; }
+        [ "$(wc -l < $TMPDIR/changes)" = 2 ] || { echo "expected exactly two changes"; exit 1; }
+        touch $out
+      '';
 
   # The gateway (Traefik, Gateway API): listeners, routes, certificates.
   gateway =
@@ -1824,8 +2114,198 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         lab: app: kind: name:
         (object lab app kind name).spec;
       example = route labs.example-app "uptime-kuma" "HTTPRoute" "uptime-kuma";
+      xroute = name: object labs.exposure name "HTTPRoute" name;
+      croute = name: object labs.cilium-gateway name "HTTPRoute" name;
+      allowList = name: {
+        type = "ExtensionRef";
+        extensionRef = {
+          group = "traefik.io";
+          kind = "Middleware";
+          name = "nixlab-lan-${name}";
+        };
+      };
     in
     expect "gateway" [
+      # Exposure, with Traefik: lan routes through an allow-list.
+      (is (
+        (xroute "private").metadata.annotations."nixlab.dev/exposure" == "lan"
+        && lib.elem (allowList "private") (lib.head (xroute "private").spec.rules).filters
+      ) "exposure: a webApp is lan by default: its route says so and goes through the allow-list")
+      (is (
+        (object labs.exposure "private" "Middleware" "nixlab-lan-private").spec.ipAllowList.sourceRange == [
+          "192.168.1.0/24"
+          "10.42.0.0/16"
+          "10.0.100.0/24"
+        ]
+        &&
+          (object labs.exposure "private" "Middleware" "nixlab-lan-private").metadata.namespace == "private"
+      ) "exposure: the allow-list (in the app's namespace) lets in the LAN, the pod network and the VPN")
+      (is (
+        (xroute "open").metadata.annotations."nixlab.dev/exposure" == "public"
+        && !(lib.any (f: f.type == "ExtensionRef") ((lib.head (xroute "open").spec.rules).filters or [ ]))
+        && object labs.exposure "open" "Middleware" "nixlab-lan-open" == null
+      ) "exposure: a public route has no allow-list")
+      (is (
+        xroute "hidden" == null
+        && !(lib.elem "https-hidden-yourdomain-example-com" (listeners labs.exposure))
+        && object labs.exposure "hidden" "Deployment" "hidden" != null
+      ) "exposure = \"none\": the app runs, without a route or a listener")
+      (is (
+        (xroute "site").metadata.annotations."nixlab.dev/exposure" == "public"
+      ) "exposure: a host under edge.domains is public by default")
+      (is (
+        let
+          r = object labs.exposure "nat" "HTTPRoute" "nat";
+        in
+        r.metadata.annotations."nixlab.dev/exposure" == "lan"
+        && lib.elem (allowList "nat") (lib.head r.spec.rules).filters
+      ) "exposure: a native app's route (with k3s) too")
+      (is (
+        (object labs.default "pihole" "HTTPRoute" "pihole").metadata.annotations."nixlab.dev/exposure"
+        == "lan"
+        &&
+          (object labs.monitoring-full "monitoring" "HTTPRoute" "grafana")
+          .metadata.annotations."nixlab.dev/exposure" == "lan"
+      ) "exposure: Pi-hole's and Grafana's pages are lan")
+      (is labs.default.nixidyEnv.config.applications.traefik.helm.releases.traefik.values.providers.kubernetesCRD.enabled "exposure: Traefik reads the allow-lists (its CRD provider is on with a lan route)")
+      # The client's own address reaches the gateway.
+      (is
+        (lib.all
+          (
+            lab:
+            (object lab "traefik" "Service" "traefik").spec.externalTrafficPolicy == "Local"
+            && (object lab "traefik" "Service" "traefik").spec.type == "LoadBalancer"
+          )
+          [
+            labs.default
+            labs.cilium
+          ]
+        )
+        "flannel with MetalLB, and Cilium: the gateway's LoadBalancer keeps the client's address (externalTrafficPolicy Local)"
+      )
+      (is
+        (
+          let
+            svc = object labs.single "traefik" "Service" "traefik";
+            ports =
+              map (p: p.hostPort or null)
+                (lib.head (object labs.single "traefik" "Deployment" "traefik").spec.template.spec.containers)
+                .ports;
+          in
+          svc.spec.type == "ClusterIP"
+          && lib.elem 80 ports
+          && lib.elem 443 ports
+          && (object labs.single "traefik" "Deployment" "traefik").spec.strategy.rollingUpdate.maxSurge == 0
+        )
+        "one machine with k3s' servicelb (which masquerades): Traefik on the node's ports 80 and 443 instead"
+      )
+      (is (
+        !(builtins.tryEval
+          (mkTestLab (
+            variants.exposure
+            // {
+              overrides = variants.exposure.overrides // {
+                metallb.enable = false;
+              };
+            }
+          )).nixidyEnv.environmentPackage.drvPath
+        ).success
+      ) "exposure = \"lan\" is refused with servicelb on several nodes (it hides the clients' addresses)")
+      (is (
+        !(builtins.tryEval
+          (mkTestLab (
+            variants.exposure
+            // {
+              overrides = variants.exposure.overrides // {
+                tunnel = {
+                  enable = true;
+                  server = "vps.example.com:2333";
+                };
+              };
+            }
+          )).nixidyEnv.environmentPackage.drvPath
+        ).success
+        && (builtins.tryEval
+          (mkTestLab {
+            overrides.tunnel = {
+              enable = true;
+              server = "vps.example.com:2333";
+            };
+          }).nixidyEnv.environmentPackage.drvPath
+        ).success
+      ) "the tunnel refuses lan apps (it hides the clients' addresses), not nixlab's own pages")
+      # Cilium's gateway: lan routes on the lan Gateway, at its own address.
+      (is
+        (
+          (lib.head (croute "private").spec.parentRefs).name == "nixlab-lan"
+          && (lib.head (croute "open").spec.parentRefs).name == "nixlab"
+          && !(lib.any (f: f.type == "ExtensionRef") (
+            (lib.head (croute "private").spec.rules).filters or [ ]
+          ))
+          && object labs.cilium-gateway "private" "Middleware" "nixlab-lan-private" == null
+        )
+        "Cilium's gateway: a lan route attaches to the lan Gateway (no Traefik middleware), a public one to the main one"
+      )
+      (is
+        (
+          let
+            lan = object labs.cilium-gateway "cilium-gateway" "Gateway" "nixlab-lan";
+            main = object labs.cilium-gateway "cilium-gateway" "Gateway" "nixlab";
+            names = g: map (l: l.name) g.spec.listeners;
+          in
+          lan.spec.gatewayClassName == "cilium-lan"
+          &&
+            lan.spec.addresses == [
+              {
+                type = "IPAddress";
+                value = "192.168.1.195";
+              }
+            ]
+          && lan.spec.infrastructure.annotations."lbipam.cilium.io/ips" == "192.168.1.195"
+          && lib.elem "https-private-yourdomain-example-com" (names lan)
+          && !(lib.elem "https-private-yourdomain-example-com" (names main))
+          && lib.elem "https-open-yourdomain-example-com" (names main)
+          && lib.elem "http" (names lan)
+          && !(lib.hasInfix "Delete=false" (
+            builtins.readFile "${labs.cilium-gateway.nixidyEnv.environmentPackage}/cilium-gateway/Gateway-nixlab-lan.yaml"
+          ))
+        )
+        "Cilium's gateway: the lan Gateway has its own class, address (lanGatewayIp) and the lan hosts' listeners (and goes with its app, unlike the main one)"
+      )
+      (is (
+        let
+          cfg = object labs.cilium-gateway "cilium-gateway" "CiliumGatewayClassConfig" "nixlab-lan";
+          cls = object labs.cilium-gateway "cilium-gateway" "GatewayClass" "cilium-lan";
+        in
+        cfg.spec.service.loadBalancerSourceRanges == [
+          "192.168.1.0/24"
+          "10.42.0.0/16"
+          "10.0.100.0/24"
+        ]
+        && cfg.spec.service.loadBalancerSourceRangesPolicy == "Allow"
+        && cls.spec.controllerName == "io.cilium/gateway-controller"
+        && cls.spec.parametersRef.name == "nixlab-lan"
+      ) "Cilium's gateway: the lan Gateway's Service takes only the LAN, the pod network and the VPN")
+      (is (
+        map (p: p.name)
+          (object labs.cilium-gateway "cilium-gateway" "HTTPRoute" "https-redirect").spec.parentRefs == [
+          "nixlab"
+          "nixlab-lan"
+        ]
+      ) "Cilium's gateway: both Gateways redirect HTTP to HTTPS")
+      (is (
+        !(builtins.tryEval
+          (mkTestLab (
+            variants.cilium-gateway
+            // {
+              overrides = removeAttrs variants.cilium-gateway.overrides [ "lanGatewayIp" ];
+            }
+          )).nixidyEnv.environmentPackage.drvPath
+        ).success
+        &&
+          lib.elem "lanGatewayIp (192.168.1.193) is also nginxIp: give the lan gateway an address of its own"
+            (k8sVars { lanGatewayIp = "192.168.1.193"; }).errors
+      ) "Cilium's gateway with lan routes needs lanGatewayIp, an address of its own")
       (is (
         !hasApp labs.default.nixidyEnv "ingress-nginx" && hasApp labs.default.nixidyEnv "traefik"
       ) "Traefik replaces ingress-nginx")
@@ -1961,8 +2441,39 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         pkgs.runCommand "secrets-k8s" {
           nativeBuildInputs = [ pkgs.yq-go ];
         } "cp -r ${./secrets/k8s} $out; chmod -R u+w $out; cd $out; ${f}";
+      # Workloads' pods roll when a Secret they use changes: its file's hash
+      # on the pod template.
+      secretsHash =
+        lab: app: kind: name:
+        let
+          o = lib.findFirst (
+            o: o.kind == kind && o.metadata.name == name
+          ) null lab.nixidyEnv.config.build._transformedObjects.${app};
+        in
+        o.spec.template.metadata.annotations."nixlab.dev/secrets-hash" or null;
+      rekeyedLab = mkNixlab (
+        testLabArgs { }
+        // {
+          secretsDir = changed "yq -i '.stringData.server-private-key = \"other\"' wireguard-system/wireguard-secrets.yaml";
+        }
+      );
     in
     expect "gitops-secrets" [
+      (is (
+        secretsHash labs.default "wireguard" "Deployment" "wireguard" != null
+        &&
+          secretsHash labs.default "wireguard" "Deployment" "wireguard"
+          != secretsHash rekeyedLab "wireguard" "Deployment" "wireguard"
+      ) "a changed Secret changes the pod-template hash of the workloads using it (they roll)")
+      (is (
+        secretsHash labs.default "pihole" "Deployment" "pihole" != null
+        &&
+          secretsHash labs.default "pihole" "Deployment" "pihole"
+          == secretsHash rekeyedLab "pihole" "Deployment" "pihole"
+      ) "and not of the others")
+      (is (
+        secretsHash labs.default "traefik" "Deployment" "traefik" == null
+      ) "a workload using none of nixlab's Secrets has no hash")
       (is (
         !(withSecretsDir ./secrets/k8s).success
       ) "plaintext Secrets are refused (the render is published)")
@@ -2198,9 +2709,10 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         in
         lib.elem "nixlab-restore-all" (names labs.app-backups)
         && lib.elem "nixlab-restore-nextcloud-db" (names labs.app-backups)
+        && lib.elem "nixlab-restore-db" (names labs.app-backups)
         && !(lib.elem "nixlab-restore-all" (names labs.default))
       )
-      "per-app backups: masters can restore everything as of a time, and Nextcloud's database from a dump"
+      "per-app backups: masters can restore everything as of a time, and Nextcloud's database and nixlab.database ones from a dump"
     )
     (is (
       let
@@ -2221,6 +2733,73 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       && lib.hasInfix "insecure_skip_verify" scrape
       && !(lib.hasInfix "volsync" labs.monitoring.nixidyEnv.config.applications.monitoring.helm.releases.prometheus.values.extraScrapeConfigs)
     ) "monitoring: VolSync's metrics are scraped (AppBackupOutOfSync) when per-app backups are on")
+    (is
+      (
+        let
+          lightApp = labs.monitoring.nixidyEnv.config.applications.monitoring;
+          light = lightApp.helm.releases.prometheus.values;
+          full = labs.monitoring-full.nixidyEnv.config.applications.monitoring.objects;
+          # A rendered Service's port names, and the light flavor scraping one.
+          ports = app: name: map (p: p.name) (object labs.monitoring app "Service" name).spec.ports;
+          scraped =
+            job: service: port:
+            lib.hasInfix ''"job_name":"${job}"'' light.extraScrapeConfigs
+            && lib.hasInfix ''"regex":"${service};${port}"'' light.extraScrapeConfigs
+            && lib.elem port (ports (if job == "alertmanager" then "monitoring" else job) service);
+          monitorPort =
+            name:
+            (lib.head
+              (lib.findFirst (o: o.kind == "ServiceMonitor" && o.metadata.name == name) null full).spec.endpoints
+            ).port;
+        in
+        scraped "cert-manager" "cert-manager" (monitorPort "cert-manager")
+        && scraped "longhorn" "longhorn-backend" (monitorPort "longhorn")
+        && scraped "alertmanager" "prometheus-alertmanager" "http"
+      )
+      "monitoring: cert-manager, Longhorn and Alertmanager are scraped at ports their Services have (both flavors)"
+    )
+    (is
+      (
+        let
+          rules =
+            lib.concatMap (g: g.rules)
+              labs.monitoring.nixidyEnv.config.applications.monitoring.helm.releases.prometheus.values.serverFiles."alerting_rules.yml".groups;
+          missing = (lib.findFirst (r: (r.alert or "") == "ScrapeJobMissing") { expr = ""; } rules).expr;
+        in
+        lib.all (job: lib.hasInfix ''absent(up{job="${job}"})'' missing) [
+          "longhorn"
+          "cert-manager"
+          "smartctl"
+          "alertmanager"
+          "argocd"
+        ]
+        && lib.any (r: (r.alert or "") == "AlertmanagerFailedToSendAlerts") rules
+        && lib.any (r: (r.alert or "") == "NodeSystemdUnitFailed") rules
+      )
+      "monitoring (light): an alert for each of nixlab's scrape jobs that finds nothing, and for the pipeline's own failures"
+    )
+    (is
+      (
+        let
+          np = lab: object lab "longhorn" "NetworkPolicy" "longhorn-manager";
+          scrapeRule =
+            lab: lib.findFirst (r: map (p: p.port) (r.ports or [ ]) == [ 9500 ]) null (np lab).spec.ingress;
+          prometheusLabels =
+            (object labs.monitoring "monitoring" "Deployment" "prometheus-server")
+            .spec.template.metadata.labels;
+        in
+        (scrapeRule labs.monitoring).from == [
+          {
+            namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "monitoring";
+            podSelector.matchLabels."app.kubernetes.io/name" = "prometheus";
+          }
+        ]
+        && prometheusLabels."app.kubernetes.io/name" == "prometheus"
+        && np labs.default != null
+        && scrapeRule labs.default == null
+      )
+      "monitoring: Prometheus may reach longhorn-manager's metrics through the chart's NetworkPolicy (only with monitoring on)"
+    )
     (is (!hasApp labs.default.nixidyEnv "monitoring") "monitoring is off by default")
     (is (hasApp labs.monitoring.nixidyEnv "monitoring") "monitoring on: monitoring app")
     (is (lib.all (o: !(o.spec ? minReadySeconds)) (
@@ -2305,6 +2884,32 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         o: o.kind == "ReplicationSource"
       ) labs.app-backups-local.nixidyEnv.config.applications.app-backups.objects
     )) "per-app backups on local storage: the volume itself")
+    (is
+      (
+        let
+          objs = labs.app-backups.nixidyEnv.config.applications.app-backups.objects;
+          class = lib.findFirst (o: o.kind == "StorageClass") null objs;
+          localObjs = labs.app-backups-local.nixidyEnv.config.applications.app-backups.objects;
+        in
+        class.metadata.name == "longhorn-nobackup"
+        && class.provisioner == "driver.longhorn.io"
+        &&
+          builtins.fromJSON class.parameters.recurringJobSelector == [
+            {
+              name = "nobackup";
+              isGroup = true;
+            }
+          ]
+        && lib.all (o: o.spec.restic.cacheStorageClassName == "longhorn-nobackup") (
+          lib.filter (o: o.kind == "ReplicationSource") objs
+        )
+        && !(lib.any (o: o.kind == "StorageClass") localObjs)
+        && lib.all (o: o.spec.restic.cacheStorageClassName == "local-path") (
+          lib.filter (o: o.kind == "ReplicationSource") localObjs
+        )
+      )
+      "per-app backups: VolSync's restic caches are kept out of Longhorn's nightly backups (a class whose volumes join no backup group)"
+    )
     (is (hasApp labs.app-backups.nixidyEnv "nextcloud-db-dump") "per-app backups: Nextcloud's database is dumped (its dumps are backed up, not its live files)")
     (is (
       let
@@ -2781,6 +3386,23 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       pod =
         (lib.findFirst (o: o.kind == "Deployment") null lab.nixidyEnv.config.applications.blog.objects)
         .spec.template.spec;
+      # An app that talks to the Kubernetes API.
+      withToken =
+        (lib.findFirst (o: o.kind == "Deployment") null
+          (mkTestLab {
+            extraAppModules = [
+              (
+                { nixlab, ... }:
+                nixlab.webApp {
+                  name = "operator";
+                  image = "docker.io/traefik/whoami:v1.11.0";
+                  port = 80;
+                  serviceAccountToken = true;
+                }
+              )
+            ];
+          }).nixidyEnv.config.applications.operator.objects
+        ).spec.template.spec;
     in
     expect "web-app-sidecars" [
       (is (
@@ -2799,6 +3421,11 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
             }
           ]
       ) "the sidecar mounts the app's volume")
+      (is (
+        !pod.automountServiceAccountToken
+        && !(lib.head pod.containers).securityContext.allowPrivilegeEscalation
+      ) "no Kubernetes API token in the pod unless asked, and no privilege escalation")
+      (is withToken.automountServiceAccountToken "an app that talks to the Kubernetes API can have the token (serviceAccountToken = true)")
     ];
 
   # nixlab.chartApp: a chart, routed and backed up like a webApp.
@@ -2865,7 +3492,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   database =
     let
       # As the docs show it: with its app, in one file.
-      lab = mkTestLab {
+      dbApp = {
         extraAppModules = [
           (
             { lib, nixlab, ... }:
@@ -2887,6 +3514,33 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
           )
         ];
       };
+      lab = mkTestLab dbApp;
+      # With per-app backups on Longhorn, and on local storage.
+      backedUp =
+        overrides:
+        mkTestLab (
+          dbApp
+          // {
+            overrides = lib.recursiveUpdate {
+              backups = {
+                target = "s3://homelab-backup@auto/longhorn";
+                s3Endpoint = "https://r2.example.com";
+                apps.enable = true;
+              };
+            } overrides;
+          }
+        );
+      withBackups = backedUp { };
+      localBackups = backedUp { longhorn.enable = false; };
+      dumpApp = withBackups.nixidyEnv.config.applications.myapp-db-dump;
+      dumpJob = lib.findFirst (o: o.kind == "CronJob") null dumpApp.objects;
+      sources =
+        l:
+        map (o: o.metadata.name) (
+          lib.filter (
+            o: o.kind == "ReplicationSource" && o.metadata.namespace == "myapp"
+          ) l.nixidyEnv.config.applications.app-backups.objects
+        );
       app = lab.nixidyEnv.config.applications.myapp-db;
       sts = lib.findFirst (o: o.kind == "StatefulSet") null app.objects;
       secret = lib.findFirst (
@@ -2899,22 +3553,52 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && lib.any (o: o.kind == "Service") app.objects
         && lib.any (o: o.kind == "PersistentVolumeClaim") app.objects
       ) "a StatefulSet with its volume and a Service")
+      (is
+        (
+          secret != null
+          && secret.keys == [ "password" ]
+          && (
+            let
+              src = lab.nixidyEnv.config.nixlab.secrets.values.myapp_myapp-db_password.source;
+            in
+            removeAttrs src [ "database" ] == {
+              generate = "hex";
+              length = 32;
+            }
+            && lib.hasInfix "ALTER USER app PASSWORD" src.database
+          )
+        )
+        "its password is a generated Secret (nix run .#secrets -- sync), which says how to change it in the database"
+      )
       (is (
-        secret != null
-        && secret.keys == [ "password" ]
+        !(lab.nixidyEnv.config.applications ? myapp-db-dump)
+        && lab.nixidyEnv.config.nixlab.backupVolumes == [ ]
+      ) "without backups: no dumps")
+      (is (
+        dumpJob.metadata.namespace == "myapp"
+        && dumpJob.metadata.labels."nixlab/database" == "myapp-db"
+        && dumpJob.spec.schedule == "30 1 * * *"
         &&
-          lab.nixidyEnv.config.nixlab.secrets.values.myapp_myapp-db_password.source == {
-            generate = "hex";
-            length = 32;
-          }
-      ) "its password is a generated Secret (nix run .#secrets -- sync)")
-      (is (lib.elem {
-        namespace = "myapp";
-        claim = "myapp-db-data";
-      } lab.nixidyEnv.config.nixlab.backupVolumes) "its volume is backed up")
+          (lib.head dumpJob.spec.jobTemplate.spec.template.spec.volumes).persistentVolumeClaim.claimName
+          == "myapp-db-dumps"
+        && lib.any (
+          e: e.name == "PGHOST" && e.value == "myapp-db"
+        ) (lib.head dumpJob.spec.jobTemplate.spec.template.spec.containers).env
+        && lib.any (
+          o: o.kind == "PersistentVolumeClaim" && o.metadata.name == "myapp-db-dumps"
+        ) dumpApp.objects
+      ) "with backups: a nightly pg_dump (Nextcloud's job) onto its own volume, myapp-db-dumps")
+      (is (lib.all (l: lib.elem "myapp-db-dumps" (sources l) && !(lib.elem "myapp-db-data" (sources l))) [
+        withBackups
+        localBackups
+      ]) "per-app backups take its dumps, not its live files (on Longhorn and on local storage)")
       (is (
         app.syncWave < lab.nixidyEnv.config.applications.myapp.syncWave
       ) "it comes before the app using it, both from one file")
+      (is (
+        !sts.spec.template.spec.automountServiceAccountToken
+        && !(lib.head sts.spec.template.spec.containers).securityContext.allowPrivilegeEscalation
+      ) "no Kubernetes API token in its pod, and no privilege escalation")
     ];
 
   # Native apps: the platform's side (route to the node) and the node's.
@@ -2975,6 +3659,13 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         )
         "a container app's published port is kept to the lab's own machines (Podman forwards it past the input rules)"
       )
+      (is
+        (
+          lib.hasInfix "iptables -A nixos-fw -p tcp -s 192.168.1.10 --dport 3001 -j nixos-fw-accept" m.networking.firewall.extraCommands
+          && !lib.hasInfix "--dport 8080 -j nixos-fw-accept" m.networking.firewall.extraCommands
+        )
+        "a NixOS-module app's port takes the nodes' addresses (the gateway on another node comes masqueraded as it), not the LAN"
+      )
       (is (
         m.virtualisation.oci-containers.containers.whoami.image == "docker.io/traefik/whoami:v1.11.0"
         && m.virtualisation.oci-containers.containers.whoami.ports == [ "8080:8080" ]
@@ -3012,7 +3703,41 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         m.services.restic.backups.nixlab-whoami.repository
         == "s3:https://r2.example.com/homelab-backup/longhorn/volsync/myapp-whoami"
         && m.services.restic.backups.nixlab-kuma.paths == [ "/var/lib/private/uptime-kuma" ]
-      ) "backed up into the same repositories as Kubernetes apps' volumes")
+      ) "backed up to the same S3 target as Kubernetes apps' volumes, one repository per app")
+      (is (
+        lib.elem "--keep-within 7d" m.services.restic.backups.nixlab-whoami.pruneOpts
+        && lib.elem "--keep-daily 7" m.services.restic.backups.nixlab-whoami.pruneOpts
+      ) "its backups are kept as retain says, within included")
+      (is (
+        m.services.restic.backups.nixlab-whoami.timerConfig.OnCalendar == "*-*-* 2:15:00 UTC"
+      ) "on backups.apps.schedule, in UTC as on Kubernetes")
+      (is (
+        lib.hasInfix "podman-whoami.service" m.services.restic.backups.nixlab-whoami.backupPrepareCommand
+        && lib.hasInfix "systemctl stop" m.services.restic.backups.nixlab-whoami.backupPrepareCommand
+        && lib.hasInfix "uptime-kuma.service" m.services.restic.backups.nixlab-kuma.backupPrepareCommand
+        && lib.hasInfix "systemctl start" m.services.restic.backups.nixlab-kuma.backupCleanupCommand
+      ) "the app stops while it's backed up (its files at rest), and starts again after")
+      (is (
+        let
+          c = (import ../lib { inherit lib; }).cron.toCalendar "test";
+          refused = cron: !(builtins.tryEval (c cron)).success;
+        in
+        c "15 2 * * *" == "*-*-* 2:15:00 UTC"
+        && c "0 3 * * 0" == "Sun *-*-* 3:0:00 UTC"
+        && c "30 1 * * 1-5" == "Mon..Fri *-*-* 1:30:00 UTC"
+        && c "0 */6 * * *" == "*-*-* 0/6:0:00 UTC"
+        && c "*/15 * * * *" == "*-*-* *:0/15:00 UTC"
+        && c "0 1,13 * * *" == "*-*-* 1,13:0:00 UTC"
+        && refused "0 2 1 * *"
+        && refused "@daily"
+        && refused "0 2-4 * * *"
+      ) "a backup cron becomes a systemd calendar, or is refused (not silently daily)")
+      (is (
+        (import ../lib/apps-data.nix {
+          inherit lib pkgs;
+          inherit (lab.nixidyEnv) config;
+        }).native.kuma.nativeDirs."/var/lib/uptime-kuma" == "/var/lib/private/uptime-kuma"
+      ) "move-app knows where a DynamicUser app's state is kept on its node (as the node persists it)")
       (is (
         !((master labs.default).virtualisation.oci-containers.containers ? whoami)
       ) "nothing native without native apps")
@@ -3048,6 +3773,14 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ]) "what it deployed is kept across reboots")
       (is (lib.hasInfix "nixlab_upgrade_success" (builtins.readFile m.services.comin.postDeploymentCommand)) "each deploy's result feeds NixlabUpgradeFailed")
       (is (
+        let
+          built = builtins.readFile m.services.comin.postBuildCommand;
+        in
+        lib.hasInfix ''[ "$COMIN_STATUS" = failed ] || exit 0'' built
+        && lib.hasInfix "nixlab_upgrade_success" built
+        && (master labs.default).services.comin.postBuildCommand == null
+      ) "a commit that fails to build feeds NixlabUpgradeFailed too")
+      (is (
         m.services.comin.deployConfirmer.mode == "without"
         && (
           labs.continuous.nixosConfigurations.tworker.config.services.comin.deployConfirmer == {
@@ -3068,6 +3801,27 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       m = master lab;
       native = lab.nixidyEnv.config.nixlab.nativeApps;
       entries = import ../catalog { inherit lib; };
+      # Forgejo with its mirrors as given.
+      forgejo =
+        apps:
+        master (
+          mkTestLab (
+            lib.recursiveUpdate variants.catalog {
+              overrides.apps.forgejo = {
+                enable = true;
+              }
+              // apps;
+            }
+          )
+        );
+      forgejoDefault = forgejo { };
+      forgejoTwo = forgejo {
+        mirrors = [
+          "https://github.com/thatbagu/nixlab"
+          "https://codeberg.org/forgejo/forgejo.git"
+        ];
+      };
+      forgejoNone = forgejo { mirrors = [ ]; };
       refused =
         changes:
         !(builtins.tryEval
@@ -3110,6 +3864,56 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ) "its health path goes to the status page")
       (is (refused { apps.nope.enable = true; }) "an app the catalog doesn't have is refused")
       (is (
+        !(entries.vaultwarden.native.nixos { host = "v.example.com"; })
+        .services.vaultwarden.config.SIGNUPS_ALLOWED
+        && (master (
+          mkTestLab (lib.recursiveUpdate variants.catalog { overrides.apps.vaultwarden.signups = true; })
+        )).services.vaultwarden.config.SIGNUPS_ALLOWED
+      ) "Vaultwarden: no sign-ups unless asked (signups = true)")
+      (is (refused {
+        apps.vaultwarden.singups = true;
+      }) "a misspelled app setting is refused, not ignored")
+      (is (
+        (import ../modules/k8s/catalog.nix {
+          inherit lib;
+          userVars.apps.vaultwarden = {
+            enable = true;
+            singups = true;
+          };
+        }).unknownSettings == [
+          "apps.vaultwarden.singups: unknown setting (known: auth, enable, exposure, host, nixos, node, runtime, signups)"
+        ]
+      ) "an unknown app setting is named, with the known ones")
+      (is (
+        (import ../modules/k8s/catalog.nix {
+          inherit lib;
+          userVars.apps = lib.mapAttrs (
+            _: e:
+            {
+              enable = true;
+              host = null;
+              node = null;
+              runtime = null;
+              nixos = { };
+              auth = false;
+            }
+            // lib.mapAttrs (_: _: null) (e.meta.settings or { })
+          ) entries;
+        }).unknownSettings == [ ]
+      ) "every catalog app's typed and documented settings are accepted")
+      (is (
+        let
+          lanOnly = "@outside not remote_ip 192.168.1.0/24 10.0.100.0/24 127.0.0.1/8 ::1";
+          c = master (
+            mkTestLab (lib.recursiveUpdate variants.catalog { overrides.apps.jellyfin.exposure = "public"; })
+          );
+        in
+        lib.hasInfix lanOnly m.services.caddy.virtualHosts."kuma.home.arpa".extraConfig
+        && lib.hasInfix lanOnly m.services.caddy.virtualHosts."jellyfin.home.arpa".extraConfig
+        && !(lib.hasInfix "remote_ip" c.services.caddy.virtualHosts."jellyfin.home.arpa".extraConfig)
+      ) "natively: the entry's exposure (lan) and apps.<name>.exposure reach Caddy")
+      (is (refused { apps.jellyfin.exposure = "vpn"; }) "exposure = \"vpn\" is refused (a later release)")
+      (is (
         let
           c = master (
             mkTestLab (
@@ -3126,6 +3930,16 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && c.services.vaultwarden.config.SIGNUPS_ALLOWED
         && c.services.vaultwarden.config.ROCKET_PORT == 8222
       ) "apps.<name>.nixos reaches the app's service, and wins over the catalog's values (the rest stay)")
+      # Forgejo: no mirrors by default, as many as listed, none
+      # with [ ]; its own module (native.extra) comes in with the settings.
+      (is (!(forgejoDefault.systemd.services ? forgejo-mirrors)) "Forgejo: no mirrors by default")
+      (is (
+        forgejoTwo.systemd.timers.forgejo-mirrors.timerConfig.OnUnitActiveSec == "1h"
+      ) "Forgejo: the mirrors are checked hourly")
+      (is (lib.hasInfix "codeberg.org/forgejo/forgejo.git" forgejoTwo.systemd.services.forgejo-mirrors.script) "Forgejo: the mirrors you list")
+      (is (!(forgejoNone.systemd.services ? forgejo-mirrors)) "Forgejo: no mirrors with [ ]")
+      (is forgejoDefault.services.forgejo.settings.service.DISABLE_REGISTRATION "Forgejo: no sign-ups unless asked")
+      (is (lib.hasPrefix "https://forgejo." forgejoDefault.services.forgejo.settings.server.ROOT_URL) "Forgejo: its URL is https://forgejo.<domain>/")
       (is
         (lib.all (
           e:
@@ -3365,6 +4179,34 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ) "every app that claims Kubernetes translates (or it says native only): ${builtins.toJSON bad}")
     ];
 
+  # A catalog image's unit takes its state directory over, contents
+  # included, when another owner left it (data move-app copied from a
+  # node), and leaves it alone when it's already its own.
+  oci-state-owner =
+    let
+      t = (import ../lib { inherit lib; }).oci.translate {
+        inherit pkgs;
+        name = "hello";
+        stateVersion = "26.05";
+        nixos = {
+          systemd.services.hello = {
+            wantedBy = [ "multi-user.target" ];
+            serviceConfig = {
+              DynamicUser = true;
+              StateDirectory = "hello";
+              ExecStart = "${pkgs.coreutils}/bin/sleep infinity";
+            };
+          };
+        };
+      };
+    in
+    pkgs.runCommand "oci-state-owner" { } ''
+      scripts=$(grep -oE '/nix/store/[a-z0-9]{32}-hello-[^ "'"'"']*' ${t.entrypoint} | sort -u)
+      grep -lE 'stat -c %U:%G .?/var/lib/hello' $scripts | xargs grep -c 'chown -R' >/dev/null \
+        || { echo "no recursive chown of /var/lib/hello when its owner differs in: $scripts"; exit 1; }
+      touch $out
+    '';
+
   # Every Nix file is in nixfmt's style (`nix fmt` formats them).
   formatting = pkgs.runCommand "formatting" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
     cd ${lib.cleanSource ../.}
@@ -3456,6 +4298,46 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && native.uptime-kuma.node == "tmaster"
         && obj "uptime-kuma" "Deployment" == null
       ) "runtime = \"native\" runs one natively, in a lab with k3s")
+      (is (
+        (obj "jellyfin" "HTTPRoute").metadata.annotations."nixlab.dev/exposure" == "lan"
+        && obj "jellyfin" "Middleware" != null
+        && native.uptime-kuma.exposure == "lan"
+      ) "exposure: the entry's default applies (jellyfin, uptime-kuma: lan)")
+      (is (
+        let
+          other = mkTestLab (
+            lib.recursiveUpdate variants.catalog-k8s { overrides.apps.vaultwarden.exposure = "public"; }
+          );
+          of =
+            l: kind: lib.findFirst (o: o.kind == kind) null l.nixidyEnv.config.applications.vaultwarden.objects;
+        in
+        (of other "HTTPRoute").metadata.annotations."nixlab.dev/exposure" == "public"
+        && of other "Middleware" == null
+        &&
+          (lib.head (of other "Deployment").spec.template.spec.containers).image == (container "vaultwarden")
+          .image
+      ) "exposure: apps.<name>.exposure reaches the route (and doesn't change the image)")
+      (is
+        (lib.all
+          (
+            changes:
+            !(builtins.tryEval
+              (mkTestLab (lib.recursiveUpdate variants.catalog-k8s { overrides.apps = changes; }))
+              .nixidyEnv.environmentPackage.drvPath
+            ).success
+          )
+          [
+            { jellyfin.exposure = "vpn"; }
+            {
+              signal-proxy = {
+                enable = true;
+                exposure = "lan";
+              };
+            }
+          ]
+        )
+        "exposure: \"vpn\" is refused (a later release), and so is an exposure for the proxies (public by nature)"
+      )
     ];
 
   # Your changes to nixlab's own apps and nodes (vars.nix overrides).
@@ -3804,6 +4686,17 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         ep "status.yourdomain.example.com" == null
         && lib.elem "status.yourdomain.example.com" lab.nixidyEnv.config.nixlab.gateway.hosts
       ) "the page itself is at status.<domain>, not monitoring itself")
+      (is (
+        let
+          route =
+            l: lib.findFirst (o: o.kind == "HTTPRoute") null l.nixidyEnv.config.applications.status.objects;
+        in
+        (route lab).metadata.annotations."nixlab.dev/exposure" == "lan"
+        &&
+          (route (
+            mkTestLab (lib.recursiveUpdate variants.status-page { overrides.statusPage.exposure = "public"; })
+          )).metadata.annotations."nixlab.dev/exposure" == "public"
+      ) "exposure: the page is lan by default, statusPage.exposure changes it")
       (is (!(labs.default.nixidyEnv.config.applications ? status)) "off by default")
     ];
 
@@ -3895,6 +4788,77 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         m.virtualisation.oci-containers.containers.whoami.image == "docker.io/traefik/whoami:v1.11.0"
       ) "the app runs under Podman")
       (is (lib.elem 443 m.networking.firewall.allowedTCPPorts) "the gateway's ports are open")
+      (is
+        (
+          let
+            lab = mkTestLab (
+              lib.recursiveUpdate variants.no-kubernetes {
+                overrides.cloudflare.enable = true;
+                extraAppModules = variants.no-kubernetes.extraAppModules ++ [
+                  (
+                    { nixlab, ... }:
+                    {
+                      imports =
+                        map
+                          (
+                            a:
+                            nixlab.app (
+                              {
+                                port = 8090;
+                                image = "docker.io/traefik/whoami:v1.11.0";
+                                runtime = "native";
+                                node = "tmaster";
+                              }
+                              // a
+                            )
+                          )
+                          [
+                            {
+                              name = "open";
+                              exposure = "public";
+                              port = 8091;
+                            }
+                            {
+                              name = "hidden";
+                              exposure = "none";
+                              port = 8092;
+                            }
+                          ];
+                    }
+                  )
+                ];
+              }
+            );
+            c = master lab;
+            vh = c.services.caddy.virtualHosts;
+            sc = c.systemd.services.nixlab-ddns.script;
+          in
+          lib.hasInfix "@outside not remote_ip 192.168.1.0/24 10.0.100.0/24 127.0.0.1/8 ::1"
+            vh."whoami.yourdomain.example.com".extraConfig
+          && lib.hasInfix "respond @outside 403" vh."whoami.yourdomain.example.com".extraConfig
+          && !(lib.hasInfix "remote_ip" vh."open.yourdomain.example.com".extraConfig)
+          && !(vh ? "hidden.yourdomain.example.com")
+          && !(c.security.acme.certs ? "hidden.yourdomain.example.com")
+          && lib.hasInfix ''"open.yourdomain.example.com" false'' sc
+          && !(lib.hasInfix "whoami.yourdomain" sc)
+          && !(lib.hasInfix "hidden.yourdomain" sc)
+        )
+        "exposure: lan apps answer only the LAN, the VPN and the machine (403 otherwise; no global IPv6), public ones anyone; DDNS only for public ones; none: no route"
+      )
+      (is (
+        !(builtins.tryEval
+          (master (
+            mkTestLab (
+              lib.recursiveUpdate variants.no-kubernetes {
+                overrides.tunnel = {
+                  enable = true;
+                  server = "vps.example.com:2333";
+                };
+              }
+            )
+          )).system.build.toplevel.drvPath
+        ).success
+      ) "exposure: the tunnel refuses lan apps (it hides the clients' addresses)")
       (is refused "a Kubernetes app is refused without Kubernetes")
       (is (
         let
@@ -4033,6 +4997,21 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       };
       m = master lab;
       conf = m.sops.templates."nixlab-wg0.conf".content;
+      # The script a wg-quick hook runs (the path cut out of conf, which
+      # keeps its context, so it can be read).
+      hook =
+        name:
+        let
+          parts = builtins.match "(.*${name} = )([^\n]*)\n.*" conf;
+        in
+        builtins.readFile (
+          builtins.substring (builtins.stringLength (lib.elemAt parts 0)) (builtins.stringLength (
+            lib.elemAt parts 1
+          )) conf
+        );
+      up = hook "PostUp";
+      down = hook "PostDown";
+      fw = m.networking.firewall.extraCommands;
     in
     expect "native-vpn" [
       (is (
@@ -4057,6 +5036,45 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       (is (
         !(master labs.default).networking.wg-quick.interfaces ? wg0
       ) "not with Kubernetes (the cluster runs the VPN)")
+      (is
+        (
+          lib.hasInfix "iptables -N NIXLAB-WG-PEERS 2>/dev/null || iptables -F NIXLAB-WG-PEERS" up
+          && lib.hasInfix "iptables -I FORWARD 1 -i wg0 -j NIXLAB-WG-PEERS" up
+          && lib.hasInfix "iptables -X NIXLAB-WG-PEERS" down
+          && !lib.hasInfix "-A FORWARD" up
+        )
+        "the peers' rules are a chain of their own, emptied whenever wg0 comes up (a demoted or removed peer loses its rules)"
+      )
+      (is (
+        lib.hasInfix "-A NIXLAB-WG-PEERS -s 10.0.100.2/32 -j ACCEPT" up
+        && !lib.hasInfix "-s 10.0.100.2/32 -d" up
+      ) "admin (alice) reaches everything, whatever its allowedNetworks, as on Kubernetes")
+      (is (
+        lib.hasInfix "-A NIXLAB-WG-PEERS -s 10.0.100.3/32 -d 192.168.1.0/24 -j ACCEPT" up
+        && !lib.hasInfix "-A NIXLAB-WG-PEERS -s 10.0.100.3/32 -j ACCEPT" up
+        && lib.hasInfix "-s 10.0.100.3/32 -d 192.168.1.0/24 -j ACCEPT\niptables -A NIXLAB-WG-PEERS -j DROP\n" up
+      ) "family (bob) is forwarded only to its networks, the rest dropped")
+      (is
+        (
+          m.networking.firewall.interfaces.wg0.allowedTCPPorts == [ 53 ]
+          && lib.hasInfix "-i wg0 -s 10.0.100.2/32 -p tcp -m multiport --dports 80,443 -j nixos-fw-accept" fw
+          && lib.hasInfix "-i wg0 -s 10.0.100.3/32 -d 192.168.1.0/24 -p tcp -m multiport --dports 80,443 -j nixos-fw-accept" fw
+        )
+        "the master's gateway: admins, and others only at an address in their networks (not 80/443 for every peer)"
+      )
+      (is (
+        (k8sVars {
+          kubernetes.enable = false;
+          pihole.enable = true;
+        }).vpn.dns == "10.0.100.1"
+        &&
+          (k8sVars {
+            kubernetes.enable = false;
+            pihole.enable = false;
+          }).vpn.dns == baseVars.upstreamDns
+        && (k8sVars { }).vpn.dns == baseVars.piholeIp
+      ) "VPN clients' DNS natively: the master's Pi-hole at the VPN address, else upstreamDns")
+      (is (lib.hasInfix "-s 10.0.100.3/32 -d 10.0.100.1 -p udp --dport 53 -j ACCEPT" up) "restricted peers reach their DNS server (here the master's Pi-hole, at the VPN address)")
     ];
 
   # Monitoring without Kubernetes: Prometheus and Alertmanager on the master.
@@ -4108,10 +5126,12 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
           "NixlabNativeAppDown"
           "NixlabUpgradeFailed"
           "NodeDown"
+          "NodeSystemdUnitFailed"
           "Watchdog"
         ]
         && !(lib.elem "BackupNotRecent" alertNames)
-      ) "nixlab's rules that don't need Kubernetes, plus node health")
+        && lib.elem "systemd" m.services.prometheus.exporters.node.enabledCollectors
+      ) "nixlab's rules that don't need Kubernetes, plus node health (failed units included)")
       (is (
         (lib.head (lib.findFirst (r: r.name == "notify") null am.receivers).telegram_configs).bot_token_file
         == "/run/credentials/alertmanager.service/telegram-bot-token"
@@ -4197,8 +5217,23 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
             name = "nixlab-auth";
           };
         } (rule "private").filters
-        && !(lib.any (f: f.type == "ExtensionRef") ((rule "public").filters or [ ]))
+        && !(lib.any (f: (f.extensionRef.name or "") == "nixlab-auth") ((rule "public").filters or [ ]))
       ) "the protected app's route goes through the login, the other's doesn't")
+      (is (
+        let
+          e =
+            (mkTestLab (
+              lib.recursiveUpdate variants.auth {
+                overrides.apps.vaultwarden = {
+                  enable = true;
+                  auth = true;
+                };
+              }
+            )).nixidyEnv.config;
+          route = lib.findFirst (o: o.kind == "HTTPRoute") null e.applications.vaultwarden.objects;
+        in
+        lib.any (f: f.type == "ExtensionRef") (lib.head route.spec.rules).filters
+      ) "apps.<name>.auth puts the login in front of a catalog app")
       (is (
         (obj "private" "Middleware").metadata.namespace == "private"
         &&
@@ -4211,6 +5246,13 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && proxyEnv.OAUTH2_PROXY_COOKIE_DOMAINS == ".yourdomain.example.com"
       ) "oauth2-proxy at login.<domain>, one session for every app")
       (is (
+        !(proxyEnv ? OAUTH2_PROXY_EMAIL_DOMAINS)
+        && proxyEnv.OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE == "/etc/oauth2-proxy/emails"
+      ) "only the allowed emails get in (an email domain \"*\" would let every account in)")
+      (is (
+        !(obj "private" "Middleware").spec.forwardAuth.trustForwardHeader
+      ) "the login trusts Traefik's X-Forwarded-* headers, not the client's")
+      (is (
         proxyEnv.OAUTH2_PROXY_CLIENT_SECRET == {
           secretKeyRef = {
             name = "oauth2-proxy";
@@ -4221,9 +5263,41 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ) "its credentials from a Secret; only the allowed emails")
       (is traefik.providers.kubernetesCRD.enabled "Traefik reads the middlewares")
       (is (
-        !labs.default.nixidyEnv.config.applications.traefik.helm.releases.traefik.values.providers.kubernetesCRD.enabled
-        && !(labs.default.nixidyEnv.config.applications ? oauth2-proxy)
+        !(labs.default.nixidyEnv.config.applications ? oauth2-proxy)
       ) "without auth apps: nothing of it")
+      (is (
+        let
+          inherit (rule "private") filters;
+        in
+        (lib.head filters).extensionRef.name == "nixlab-lan-private"
+        && (lib.last filters).extensionRef.name == "nixlab-auth"
+      ) "a lan app's allow-list comes before its login (outsiders get 403, not a login page)")
+      (is (
+        let
+          login =
+            changes:
+            (lib.findFirst (o: o.kind == "HTTPRoute") null
+              (mkTestLab (lib.recursiveUpdate variants.auth changes))
+              .nixidyEnv.config.applications.oauth2-proxy.objects
+            ).metadata.annotations."nixlab.dev/exposure";
+        in
+        (obj "oauth2-proxy" "HTTPRoute").metadata.annotations."nixlab.dev/exposure" == "lan"
+        &&
+          login {
+            extraAppModules = variants.auth.extraAppModules ++ [
+              (
+                { nixlab, ... }:
+                nixlab.webApp {
+                  name = "shared";
+                  image = "docker.io/traefik/whoami:v1.11.0";
+                  port = 80;
+                  auth = true;
+                  exposure = "public";
+                }
+              )
+            ];
+          } == "public"
+      ) "the login (login.<domain>) is lan while every protected app is, public once one is public")
     ];
 
   # A binary cache for the nodes' upgrades.
@@ -4251,6 +5325,43 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         changes: import ../modules/vars { inherit lib; } { vars = lib.recursiveUpdate baseVars changes; };
     in
     expect "validation" [
+      (is (
+        (k8sVars { statusPage.exposure = "vpn"; }).errors == [
+          "statusPage: exposure = \"vpn\" comes in a later release; use \"lan\" for now"
+        ]
+        &&
+          (k8sVars { statusPage.exposure = "everyone"; }).errors == [
+            "statusPage: exposure must be \"public\", \"lan\" or \"none\", not \"everyone\""
+          ]
+        && (k8sVars { statusPage.exposure = "public"; }).errors == [ ]
+      ) "exposure: \"vpn\" (a later release) and unknown levels are refused, with what to use")
+      (is (lib.all
+        (
+          exposure:
+          !(builtins.tryEval
+            (mkTestLab {
+              extraAppModules = [
+                (
+                  { nixlab, ... }:
+                  nixlab.webApp {
+                    name = "x";
+                    image = "x";
+                    port = 80;
+                    inherit exposure;
+                  }
+                )
+              ];
+            }).nixidyEnv.environmentPackage.drvPath
+          ).success
+        )
+        [
+          "vpn"
+          "everyone"
+        ]
+      ) "exposure: a webApp with \"vpn\" or an unknown level is refused")
+      (is (
+        !(builtins.tryEval ((typedVars { apps.jellyfin.exposure = "everyone"; }).check true)).success
+      ) "exposure: apps.<name>.exposure is typed")
       (is (lib.elem
         "backups.apps needs an S3 target: backups.target (or backups.offsite.target) = s3://<bucket>@<region>/<path>"
         (k8sVars {
@@ -4286,6 +5397,42 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
           nodes.tmaster.address = "192.168.1.10";
         }).errors
       ) "Cilium refuses MetalLB alongside")
+      (is (lib.elem
+        "network.stack = \"cilium\" needs metallbPool: Cilium gives services (nginxIp, piholeIp, wireguardIp) their addresses from it"
+        (k8sVars {
+          network.stack = "cilium";
+          metallbPool = "";
+          nodes.tmaster.address = "192.168.1.10";
+        }).errors
+      ) "Cilium without metallbPool is refused (its address pool would be empty)")
+      (is (lib.any (lib.hasPrefix "network.stack = \"cilium\" doesn't work with profile = \"single\"")
+        (import ../modules/vars/derive.nix (
+          lib.recursiveUpdate baseVars singleNode.overrides
+          // {
+            inherit (singleNode.replace) nodes;
+          }
+          // {
+            network.stack = "cilium";
+          }
+        )).errors
+      ) "Cilium on one machine is refused (services are on the node's address)")
+      (is (
+        !lib.any (lib.hasPrefix "network.stack = \"cilium\" needs metallbPool")
+          (k8sVars {
+            network.stack = "cilium";
+            nodes.tmaster.address = "192.168.1.10";
+          }).errors
+      ) "Cilium with metallbPool is fine")
+      (is (lib.elem
+        "wireguardUsers.bob.group = \"nope\" isn't a VPN group: admin, family, friends, guests (vpn.groups adds more)"
+        (k8sVars { wireguardUsers.bob.group = "nope"; }).vpn.errors
+      ) "an unknown VPN group is refused (natively it would mean no access, silently)")
+      (is (
+        (k8sVars {
+          wireguardUsers.bob.group = "work";
+          vpn.groups.work.allowedNetworks = [ "192.168.1.0/24" ];
+        }).vpn.errors == [ ]
+      ) "a group from vpn.groups is known")
       (is (lib.elem "ingress.implementation = \"cilium\" needs network.stack = \"cilium\""
         (k8sVars { ingress.implementation = "cilium"; }).errors
       ) "Cilium's gateway needs Cilium")
@@ -4813,6 +5960,8 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       }
     );
   };
+  # nixlab start, with scripted answers and stand-in tools (tests/start.nix).
+  start = import ./start.nix { inherit pkgs testLib; };
   # The install tool (with the test nodes: the template has none yet).
   # Finished pods: those a controller replaced go, Job pods stay.
   gc-failed-pods =
@@ -4858,6 +6007,107 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         {
           desc = "a pod without a controller stays";
           fail = "grep -q bare deleted";
+        }
+      ];
+    };
+  # nixlab restore and restore-db, against a stand-in kubectl: what they
+  # stop (a chart's StatefulSet by its volumeClaimTemplates, a Deployment
+  # whose pod mounts the volume, the apps reading a database's Secret), the
+  # GitOps engine paused and resumed, and a restore that replaces.
+  restore-tools =
+    let
+      kubectl = pkgs.writeShellScriptBin "kubectl" ''
+        echo "$*" >> "$HOME/calls"
+        case "$*" in
+          "-n gitea get deployments,statefulsets,replicasets,pods -o json") cat <<'J'
+        {"items": [
+          {"kind": "StatefulSet", "metadata": {"name": "gitea", "labels": {"kustomize.toolkit.fluxcd.io/name": "gitea", "kustomize.toolkit.fluxcd.io/namespace": "flux-system"}},
+           "spec": {"replicas": 1, "template": {"spec": {"volumes": []}}, "volumeClaimTemplates": [{"metadata": {"name": "data"}}]}},
+          {"kind": "Deployment", "metadata": {"name": "runner"}, "spec": {"replicas": 2, "template": {"spec": {}}}},
+          {"kind": "ReplicaSet", "metadata": {"name": "runner-abc", "ownerReferences": [{"kind": "Deployment", "name": "runner", "controller": true}]}, "spec": {}},
+          {"kind": "Pod", "metadata": {"name": "runner-abc-1", "ownerReferences": [{"kind": "ReplicaSet", "name": "runner-abc", "controller": true}]},
+           "spec": {"volumes": [{"name": "d", "persistentVolumeClaim": {"claimName": "data-gitea-0"}}]}},
+          {"kind": "Deployment", "metadata": {"name": "unrelated"}, "spec": {"replicas": 1, "template": {"spec": {"volumes": [{"persistentVolumeClaim": {"claimName": "other"}}]}}}},
+          {"kind": "StatefulSet", "metadata": {"name": "gitea-x"}, "spec": {"replicas": 1, "template": {"spec": {}}, "volumeClaimTemplates": [{"metadata": {"name": "data"}}]}}
+        ]}
+        J
+          ;;
+          "-n myapp get statefulset myapp-db -o json") cat <<'J'
+        {"spec": {"template": {"spec": {"containers": [{"image": "postgres:17-alpine", "env": [{"name": "POSTGRES_USER", "value": "app"}, {"name": "POSTGRES_DB", "value": "appdb"}]}]}}}}
+        J
+          ;;
+          "-n myapp get deployments,statefulsets -o json") cat <<'J'
+        {"items": [
+          {"kind": "StatefulSet", "metadata": {"name": "myapp-db"}, "spec": {"replicas": 1, "template": {"spec": {"containers": [{"env": [{"name": "POSTGRES_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "myapp-db", "key": "password"}}}]}]}}}},
+          {"kind": "Deployment", "metadata": {"name": "myapp", "annotations": {"argocd.argoproj.io/tracking-id": "myapp:apps/Deployment:myapp/myapp"}},
+           "spec": {"replicas": 1, "template": {"spec": {"containers": [{"env": [{"name": "DB_PASSWORD", "valueFrom": {"secretKeyRef": {"name": "myapp-db", "key": "password"}}}]}]}}}},
+          {"kind": "Deployment", "metadata": {"name": "web"}, "spec": {"replicas": 1, "template": {"spec": {"containers": [{"env": []}]}}}}
+        ]}
+        J
+          ;;
+          *"get pods -o json"*) echo '{"items": []}' ;;
+          *"jsonpath={.status.lastManualSync}"*) sed -n 's/.*manual: "\(.*\)".*/\1/p' "$HOME/applied" ;;
+          *"jsonpath={.status.phase}"*) echo Succeeded ;;
+          *jsonpath*) ;;
+          "apply -f -") cat >> "$HOME/applied" ;;
+        esac
+        exit 0
+      '';
+      t = import ../modules/nixos/cluster/app-backups-tools.nix {
+        inherit pkgs kubectl;
+      };
+    in
+    testLib.mkSandboxTest {
+      name = "restore-tools";
+      setup = "cd $HOME";
+      runtimeInputs = [
+        t.restore
+        t.restoreDb
+        pkgs.gnugrep
+      ];
+      steps = [
+        {
+          desc = "nixlab restore runs";
+          succeed = "nixlab-restore gitea/data-gitea-0 --yes >/dev/null";
+        }
+        {
+          desc = "it stops the chart's StatefulSet (its volumeClaimTemplates volume) and the Deployment whose pod mounts it, and only those";
+          succeed = ''
+            grep -cx -- '-n gitea scale statefulset/gitea --replicas=0' calls >/dev/null &&
+            grep -cx -- '-n gitea scale deployment/runner --replicas=0' calls >/dev/null &&
+            ! grep -q 'unrelated\|gitea-x' calls
+          '';
+        }
+        {
+          desc = "it suspends the app's Flux Kustomization meanwhile, and resumes it with the apps";
+          succeed = ''
+            grep -c -- '-n flux-system patch kustomization gitea .*"suspend":true' calls >/dev/null &&
+            grep -c -- '-n flux-system patch kustomization gitea .*"suspend":false' calls >/dev/null &&
+            grep -cx -- '-n gitea scale statefulset/gitea --replicas=1' calls >/dev/null &&
+            grep -cx -- '-n gitea scale deployment/runner --replicas=2' calls >/dev/null
+          '';
+        }
+        {
+          desc = "the restore replaces the volume's contents (files newer than the backup go)";
+          succeed = "grep -c 'enableFileDeletion: true' applied >/dev/null && grep -c 'destinationPVC: data-gitea-0' applied >/dev/null";
+        }
+        {
+          desc = "nixlab restore-db runs";
+          succeed = ": > calls; : > applied; nixlab-restore-db myapp/myapp-db --yes >/dev/null";
+        }
+        {
+          desc = "it stops the apps reading the database's Secret (not the database), pausing Argo CD for them, and starts them again";
+          succeed = ''
+            grep -cx -- '-n myapp scale deployment/myapp --replicas=0' calls >/dev/null &&
+            grep -cx -- '-n myapp scale deployment/myapp --replicas=1' calls >/dev/null &&
+            ! grep -q 'scale statefulset/myapp-db\|deployment/web' calls &&
+            grep -c -- '-n argocd annotate application myapp argocd.argoproj.io/skip-reconcile=true' calls >/dev/null &&
+            grep -c -- '-n argocd annotate application myapp argocd.argoproj.io/skip-reconcile-' calls >/dev/null
+          '';
+        }
+        {
+          desc = "it restores the newest dump from <name>-dumps as the database's user, into its database";
+          succeed = "grep -c 'claimName: myapp-db-dumps' applied >/dev/null && grep -c 'pg_restore --clean --if-exists --no-owner' applied >/dev/null && grep -c 'value: \"appdb\"' applied >/dev/null && grep -c 'image: postgres:17-alpine' applied >/dev/null";
         }
       ];
     };
@@ -4926,6 +6176,54 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         {
           desc = "only for that node";
           succeed = "[ \"$(grep -c deployed out.txt)\" = 1 ]";
+        }
+      ];
+    };
+  # move-app with a catalog app (its runtime is in vars.nix, not apps/):
+  # the data moves, to where its node keeps a DynamicUser service's state,
+  # and it prints what to set.
+  tool-move-app-catalog =
+    let
+      data = pkgs.writeText "apps.json" (
+        builtins.toJSON {
+          native = { };
+          kubernetes.uptime-kuma = {
+            namespace = "uptime-kuma";
+            volumes = [
+              {
+                path = "/var/lib/uptime-kuma";
+                claim = "uptime-kuma-var-lib-uptime-kuma";
+              }
+            ];
+            nativeDirs."/var/lib/uptime-kuma" = "/var/lib/private/uptime-kuma";
+          };
+        }
+      );
+      recordingSsh = pkgs.writeShellScriptBin "fake-ssh" ''echo "$@" >> "$HOME/ssh.log"; cat >/dev/null'';
+    in
+    testLib.mkSandboxTest {
+      name = "move-app-catalog";
+      runtimeInputs = [
+        (mkTools { vars = lib.recursiveUpdate templateVars { apps.uptime-kuma.enable = true; }; }).move-app
+        pkgs.gnugrep
+      ];
+      setup = "mkdir repo && cd repo && touch flake.nix vars.nix && export NIXLAB_APPS_DATA=${data} NIXLAB_SSH=${recordingSsh}/bin/fake-ssh";
+      steps = [
+        {
+          desc = "a catalog app moves without an app file";
+          succeed = "nixlab-move-app uptime-kuma native --node box > out.txt";
+        }
+        {
+          desc = "its data goes where its node keeps it";
+          succeed = "grep -cF 'd=/persist/var/lib/private/uptime-kuma;' $HOME/ssh.log >/dev/null";
+        }
+        {
+          desc = "it says what to set in vars.nix";
+          succeed = "grep -cF 'apps.uptime-kuma = { ...; runtime = \"native\"; node = \"box\"; };' out.txt >/dev/null";
+        }
+        {
+          desc = "an app that's neither in apps/ nor the catalog is refused";
+          succeed = "! nixlab-move-app nope native --node box 2>err.txt && grep -c 'catalog app' err.txt >/dev/null";
         }
       ];
     };
@@ -5424,6 +6722,9 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
           env.WHOAMI_PORT_NUMBER = 8080;
           runtime = "native";
           node = "tmaster";
+          # For the internet, through the tunnel (which can't tell it from
+          # the LAN: lan apps are refused with it).
+          exposure = "public";
         }
       )
     ];
@@ -5515,6 +6816,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       "jellyfin"
       "vaultwarden"
       "uptime-kuma"
+      "forgejo"
     ];
   };
   vm-compose-app = import ./vm/compose-app.nix {
@@ -5523,6 +6825,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   };
   vm-nas-app = import ./vm/nas-app.nix { inherit pkgs mkTestLab testLib; };
   vm-no-kubernetes-multi = import ./vm/no-kubernetes-multi.nix { inherit pkgs mkTestLab testLib; };
+  vm-exposure = import ./vm/exposure.nix { inherit pkgs mkTestLab testLib; };
   vm-native-app = import ./vm/native-app.nix {
     inherit pkgs mkTestLab testLib;
     inherit (nativeAppVm) overrides extraAppModules;
@@ -5545,7 +6848,19 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         nodes.tmaster.address = "192.168.1.1";
         gitRepository = "http://192.168.1.1:8000/rendered.git";
       };
-      extraAppModules = [ gatewayVmApp ];
+      # Public: on the main Gateway (nginxIp) with either implementation
+      # (with Cilium's, a lan app moves to the lan Gateway's address).
+      extraAppModules = [
+        (
+          { nixlab, ... }:
+          nixlab.webApp {
+            name = "whoami";
+            image = "docker.io/traefik/whoami:v1.11.0";
+            port = 80;
+            exposure = "public";
+          }
+        )
+      ];
     };
   };
   vm-gitops-switch = import ./vm/gitops-switch.nix {
@@ -5623,6 +6938,11 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       appBackupsVm
       ;
   };
+  # The ready-made installer's pairing (tools/installer-pairing.nix), what
+  # `nixlab start` relies on: found by mDNS, the code on screen, keys only after.
+  vm-pairing = import ./vm/pairing.nix { inherit pkgs; };
+  # The ready-made installer's USB image builds (its own CI job: it's big).
+  installer-iso = import ../tools/installer-iso.nix { inherit pkgs; };
   vm-netboot = import ./vm/netboot.nix {
     inherit pkgs mkTools;
     vars = baseVars;
@@ -5667,7 +6987,12 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         rules = builtins.toJSON (import ../modules/k8s/platform/core/monitoring-rules.nix);
         tests = builtins.toJSON (import ./promtool/monitoring-rules-test.nix);
         essentialRules = builtins.toJSON (
-          import ../modules/k8s/platform/core/monitoring-rules-essential.nix
+          import ../modules/k8s/platform/core/monitoring-rules-essential.nix {
+            scrapeJobs = [
+              "longhorn"
+              "cert-manager"
+            ];
+          }
         );
         essentialTests = builtins.toJSON (import ./promtool/monitoring-rules-essential-test.nix);
         passAsFile = [

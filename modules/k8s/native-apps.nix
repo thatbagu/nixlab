@@ -3,8 +3,9 @@
 # platform from here: a Service with no pods whose endpoint is the node's
 # address and the app's port, so the gateway routes https://<host> to it with
 # a certificate, and the route's name reaches Pi-hole/ExternalDNS like any
-# app's. (Traffic comes from the gateway's pods, over the pod network the
-# nodes trust: the port isn't opened on your LAN.)
+# app's. (Traffic comes from the gateway's pods: over the pod network the
+# nodes trust, or from another node's address. The port is opened to the
+# nodes only, not your LAN: modules/nixos/native-apps.)
 {
   lib,
   nixlab,
@@ -63,6 +64,7 @@ let
         )
       ) apps
     )
+    ++ lib.concatLists (lib.mapAttrsToList (name: a: vars.exposure.errors name a.exposure) apps)
     ++ (
       let
         byNodePort = builtins.groupBy (a: "${a.node}:${toString a.port}") (lib.attrValues apps);
@@ -129,35 +131,51 @@ let
         ];
       }
     ]
-    ++ lib.optional routed {
-      apiVersion = "gateway.networking.k8s.io/v1";
-      kind = "HTTPRoute";
-      metadata = {
-        inherit (a) name namespace;
-        inherit labels;
-      };
-      spec = {
-        parentRefs = [
-          {
-            inherit (vars.gateway) name namespace;
-            sectionName = if vars.layers.certManager then vars.gateway.listener a.host else "http";
-          }
-        ];
-        hostnames = [ a.host ];
-        rules = [
-          {
-            backendRefs = [
-              {
-                inherit (a) name;
-                port = 80;
-              }
-            ];
-          }
-        ];
-      };
+    ++ lib.optionals routed (exposed a).objects;
+
+  # Its route, as its exposure says (lib/k8s-apps.nix exposeRoute).
+  exposed =
+    a:
+    nixlab.exposeRoute {
+      inherit (a) name namespace exposure;
+      route = routeOf a;
     };
+  routeOf = a: {
+    apiVersion = "gateway.networking.k8s.io/v1";
+    kind = "HTTPRoute";
+    metadata = {
+      inherit (a) name namespace;
+      labels."app.kubernetes.io/name" = a.name;
+    };
+    spec = {
+      parentRefs = [
+        {
+          inherit (vars.gateway) name namespace;
+          sectionName = if vars.layers.certManager then vars.gateway.listener a.host else "http";
+        }
+      ];
+      hostnames = [ a.host ];
+      rules = [
+        {
+          backendRefs = [
+            {
+              inherit (a) name;
+              port = 80;
+            }
+          ];
+        }
+      ];
+    };
+  };
 in
 {
+  options.nixlab.composeApps = lib.mkOption {
+    type = lib.types.listOf lib.types.str;
+    default = [ ];
+    internal = true;
+    description = "The apps made by nixlab.composeApp (move-app refuses them).";
+  };
+
   options.nixlab.nativeApps = lib.mkOption {
     type = lib.types.attrsOf (
       lib.types.submodule (
@@ -183,6 +201,11 @@ in
             host = lib.mkOption {
               type = lib.types.nullOr lib.types.str;
               default = null;
+            };
+            exposure = lib.mkOption {
+              type = lib.types.str;
+              default = "lan";
+              description = "Who can reach it: \"public\", \"lan\" (the LAN and the VPN) or \"none\" (no route).";
             };
             state = lib.mkOption {
               type = lib.types.listOf lib.types.str;
@@ -309,7 +332,10 @@ in
       port = 80;
     }) (lib.filterAttrs (_: a: a.host != null && vars.layers.ingress) apps);
     nixlab.gateway.hosts = lib.concatMap (
-      a: lib.optional (a.host != null && vars.layers.ingress) a.host
+      a: lib.optional (a.host != null && vars.layers.ingress && a.exposure != "none") a.host
     ) (lib.attrValues apps);
+    nixlab.gateway.exposures = lib.concatMapAttrs (_: a: (exposed a).gateway) (
+      lib.filterAttrs (_: a: a.host != null && vars.layers.ingress) apps
+    );
   };
 }

@@ -1,5 +1,6 @@
 {
   lib,
+  config,
   vars,
   nixlab,
   ...
@@ -15,7 +16,8 @@ let
         zone = vars.domain;
       })
       (
-        [ "vpn.${vars.domain}" ]
+        # The VPN's endpoint, with the VPN on.
+        lib.optional vars.layers.vpn "vpn.${vars.domain}"
         ++ lib.optional vars.features.signalProxy "signal.${vars.domain}"
         ++ lib.optional vars.features.telegramProxy "telegram.${vars.domain}"
       );
@@ -34,7 +36,18 @@ let
           [ "nextcloud.${vars.domain}" ] ++ lib.optional vars.features.sso vars.sso.host
         )
       );
-  records = own ++ vpnOnly ++ vars.ddns.records;
+  # Public apps (exposure = "public"): their hosts at the public IP. Lan
+  # ones get no public record (Pi-hole resolves them on the LAN).
+  publicApps = map vars.ddns.recordFor (
+    lib.unique (
+      lib.sort lib.lessThan (
+        lib.concatMap (e: e.hosts) (
+          lib.filter (e: e.exposure == "public") (lib.attrValues config.nixlab.gateway.exposures)
+        )
+      )
+    )
+  );
+  records = vars.ddns.merge (own ++ vpnOnly ++ publicApps);
 
   cronJobResource = {
     apiVersion = "batch/v1";

@@ -66,6 +66,26 @@ let
   # get no identity.
   ssoUsers = filterAttrs (_: u: u.enabled) usersConfig.wireguardUsers;
   ssoIdentity = name: u: u.nextcloudUser or name;
+  # A VPN user without nextcloudUser is known by their VPN name, which must
+  # not be a Nextcloud account they weren't given: Nextcloud's admin
+  # (nextcloud.nix: "admin") or another user's nextcloudUser. Only
+  # nextcloudUser maps onto an account, and only when it says so.
+  ssoErrors = lib.optionals vars.features.sso (
+    mapAttrsToList
+      (
+        name: _:
+        "wireguardUsers.${name}: with single sign-on, a VPN user named like a Nextcloud account (the admin, or another user's nextcloudUser) would sign in as it: rename them, or give them nextcloudUser"
+      )
+      (
+        filterAttrs (
+          name: u:
+          !(u ? nextcloudUser)
+          && lib.elem name (
+            lib.optional vars.features.nextcloud "admin" ++ mapAttrsToList (_: v: v.nextcloudUser) ncUsers
+          )
+        ) ssoUsers
+      )
+  );
   matcherName = name: builtins.replaceStrings [ "-" ] [ "_" ] name;
 
   dexConfig = builtins.toJSON {
@@ -141,12 +161,24 @@ let
         reverse_proxy 127.0.0.1:5556
       }
     ${lib.optionalString vars.features.nextcloud ''
-      @nextcloud host nextcloud.${vars.domain}
-      handle @nextcloud {
-        reverse_proxy http://nextcloud.nextcloud.svc.cluster.local:8080 {
-          header_up Host nextcloud.${vars.domain}
-          header_up X-Real-IP {remote_host}
+      # Nextcloud only for VPN users with a nextcloudUser: Dex vouches for
+      # every VPN user (for your own apps), and user_oidc would make anyone
+      # it vouches for an account.
+      ${lib.optionalString (ncUsers != { }) ''
+        @nextcloud {
+          host nextcloud.${vars.domain}
+          remote_ip ${concatStringsSep " " (mapAttrsToList (_: u: u.ip) ncUsers)}
         }
+        handle @nextcloud {
+          reverse_proxy http://nextcloud.nextcloud.svc.cluster.local:8080 {
+            header_up Host nextcloud.${vars.domain}
+            header_up X-Real-IP {remote_host}
+          }
+        }
+      ''}
+      @nextcloud_others host nextcloud.${vars.domain}
+      handle @nextcloud_others {
+        respond "No Nextcloud account for this VPN user" 403
       }
     ''}
       handle {
@@ -699,6 +731,10 @@ let
 in
 {
   applications.wireguard = lib.mkIf vars.layers.vpn {
+    assertions = map (message: {
+      assertion = false;
+      message = "nixlab: ${message}";
+    }) ssoErrors;
     namespace = vars.namespaces.wireguard;
     syncWave = 4;
     yamls =

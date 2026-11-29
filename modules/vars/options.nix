@@ -53,6 +53,14 @@ let
       inherit description;
     };
 
+  # Who can reach an app or page (docs: Adding Apps, "Who can reach an app").
+  exposureType = types.enum [
+    "public"
+    "lan"
+    "vpn"
+    "none"
+  ];
+
   node = types.submodule {
     freeformType = types.attrsOf types.anything;
     options = {
@@ -155,6 +163,16 @@ in
               type = types.attrsOf types.anything;
               default = { };
               description = "NixOS settings for the app's service, over the catalog's (e.g. services.vaultwarden.config.SMTP_HOST): natively on its node, or in its image on Kubernetes.";
+            };
+            exposure = mkOption {
+              type = types.nullOr exposureType;
+              default = null;
+              description = "Who can reach it: \"public\" (anyone; a public DNS record with Cloudflare), \"lan\" (your LAN and the VPN, by client address), \"none\" (no route). \"vpn\" comes in a later release. Default: the catalog entry's (most are \"lan\"), or \"public\" for a host under one of edge.domains.";
+            };
+            auth = mkOption {
+              type = types.bool;
+              default = false;
+              description = "A login page in front of the app (vars.nix auth: only people in auth.allowedEmails get in). Kubernetes only. For apps with a login of their own, and not for apps reached by other clients than a browser (e.g. Forgejo: git over HTTPS couldn't get through).";
             };
           };
         }
@@ -260,6 +278,7 @@ in
     piholeIp = nullStr "Pi-hole's address (from the MetalLB pool).";
     wireguardIp = nullStr "The VPN's address (from the MetalLB pool).";
     nginxIp = nullStr "The gateway's address (from the MetalLB pool): every app's HTTPS.";
+    lanGatewayIp = nullStr "With Cilium's gateway (ingress.implementation = \"cilium\"): the address of the second gateway that serves the lan apps (exposure = \"lan\"), only to your LAN and the VPN. From the pool, and not forwarded by your router.";
 
     gitRepository = mkOption {
       type = types.str;
@@ -298,7 +317,14 @@ in
     statusPage =
       section
         "A status page at status.<domain>: a monitor per app, made from your apps (docs: Adding Apps)."
-        { enable = enable "Run the status page (Gatus)." false; };
+        {
+          enable = enable "Run the status page (Gatus)." false;
+          exposure = mkOption {
+            type = exposureType;
+            default = "lan";
+            description = "Who can reach it: \"lan\" (your LAN and the VPN), \"public\" (anyone) or \"none\" (no route).";
+          };
+        };
     sso = section "Single sign-on (OIDC) at https://auth.<domain>, VPN-only (docs: SSO)." {
       enable = enable "Run single sign-on." false;
     };

@@ -50,15 +50,19 @@
         # Optional 4th argument pins the record to a fixed IP.
         IP="''${4:-$CURRENT_IP}"
 
+        # A failed lookup isn't "no record": creating one would duplicate it.
         RECORD=$(curl -sf \
           "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?type=A&name=$DOMAIN" \
-          -H "Authorization: Bearer $CF_TOKEN")
+          -H "Authorization: Bearer $CF_TOKEN") \
+          && echo "$RECORD" | jq -e '.success' > /dev/null \
+          || { echo "ERROR: Could not look up the A record for $DOMAIN" >&2; return 1; }
 
         CF_IP=$(echo "$RECORD" | jq -r '.result[0].content')
+        CF_PROXIED=$(echo "$RECORD" | jq -r '.result[0].proxied')
         RECORD_ID=$(echo "$RECORD" | jq -r '.result[0].id')
 
-        if [ "$IP" = "$CF_IP" ]; then
-          echo "IP unchanged for $DOMAIN: $IP"
+        if [ "$IP" = "$CF_IP" ] && [ "$PROXIED" = "$CF_PROXIED" ]; then
+          echo "Unchanged: $DOMAIN at $IP (proxied: $PROXIED)"
           return 0
         fi
 
@@ -81,6 +85,8 @@
         echo "Updated $DOMAIN to $IP"
       }
 
+      # Every record is tried; the run fails if any of them did.
+      FAILED=0
       ${lib.concatStringsSep "\n" (
         map (zone: "${zoneVar zone}=$(get_zone_id \"${zone}\") || exit 1") zones
         ++ map (
@@ -89,8 +95,10 @@
           + zoneVar r.zone
           + "\" \"${r.name}\" ${lib.boolToString r.proxied}"
           + lib.optionalString ((r.ip or null) != null) " ${r.ip}"
+          + " || FAILED=1"
         ) records
       )}
+      exit $FAILED
     '';
 
   # How often it runs: a fixed IP only needs keeping (hourly), a changing

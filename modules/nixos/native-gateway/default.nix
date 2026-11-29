@@ -25,7 +25,19 @@ let
   here = !kube && masters != [ ] && (lib.head masters).hostname == hostname;
   inherit (k8sVars) cloudflare;
 
-  apps = lib.filter (a: a.host != null) (lib.attrValues nixidyEnv.config.nixlab.nativeApps);
+  withHost = lib.filter (a: a.host != null) (lib.attrValues nixidyEnv.config.nixlab.nativeApps);
+  # Every routed app (exposure = "none": no route, no name, no certificate).
+  apps = lib.filter (a: a.exposure != "none") withHost;
+  # What "lan" lets in: your LAN, the VPN (natively, VPN users arrive with
+  # their own addresses) and this machine. Caddy sees each client's own
+  # address (no proxy in front of it).
+  lanRanges = [
+    k8sVars.lan.subnet
+    k8sVars.vpn.subnet
+    "127.0.0.1/8"
+    "::1"
+  ];
+  statusExposure = userVars.statusPage.exposure or "lan";
   # LAN DNS without Kubernetes (pihole.enable = true): Pi-hole on this node,
   # every app's name pointing at it (the gateway).
   pihole = userVars.pihole.enable or false;
@@ -38,7 +50,7 @@ let
   );
   # The status page (statusPage.enable): Gatus here, at status.<domain>, a
   # monitor per native app, checked at its node and port.
-  statusPage = userVars.statusPage.enable or false;
+  statusPage = (userVars.statusPage.enable or false) && statusExposure != "none";
   statusHost = "status.${userVars.domain}";
   statusPort = 8099;
   healthchecks = nixidyEnv.config.nixlab.healthchecks or { };
@@ -48,17 +60,21 @@ let
       zone = userVars.domain;
       proxied = false;
     }
-    ++ k8sVars.ddns.records;
+    # Public apps: their hosts at your public IP (lan ones get no record).
+    ++ map (r: k8sVars.ddns.recordFor r.host) (lib.filter (r: r.exposure == "public") routes);
+  ddnsAll = k8sVars.ddns.merge ddnsRecords;
   # What Caddy serves: each app, and the status page.
   routes =
     map (a: {
-      inherit (a) host;
+      inherit (a) host exposure;
       target = "${addressOf a}:${toString a.port}";
     }) apps
     ++ lib.optional statusPage {
       host = statusHost;
+      exposure = statusExposure;
       target = "127.0.0.1:${toString statusPort}";
     };
+  errors = lib.concatMap (a: k8sVars.exposure.errors a.name a.exposure) withHost;
   addressOf =
     a:
     if a.node == hostname then
@@ -68,6 +84,20 @@ let
 in
 {
   config = lib.mkIf here {
+    assertions = [
+      {
+        assertion = errors == [ ];
+        message = "nixlab: ${lib.concatStringsSep "; " errors}";
+      }
+      {
+        # rathole hands everything from the tunnel to Caddy from this
+        # machine's own address: Caddy can't tell the internet from your LAN.
+        assertion = !(userVars.tunnel.enable or false) || !(lib.any (r: r.exposure == "lan") routes);
+        message = "nixlab: exposure = \"lan\" (${
+          lib.concatMapStringsSep ", " (r: r.host) (lib.filter (r: r.exposure == "lan") routes)
+        }) can't be enforced with the tunnel (tunnel.enable): everything that comes through it reaches the gateway from this machine's own address, so the internet looks like your LAN. Set those to \"public\" or \"none\" (statusPage.exposure for the status page), or turn the tunnel off.";
+      }
+    ];
     services.caddy = {
       enable = true;
       virtualHosts = lib.listToAttrs (
@@ -77,6 +107,10 @@ in
             {
               extraConfig = ''
                 ${lib.optionalString (!cloudflare) "tls internal"}
+                ${lib.optionalString (r.exposure == "lan") ''
+                  @outside not remote_ip ${lib.concatStringsSep " " lanRanges}
+                  respond @outside 403
+                ''}
                 reverse_proxy ${r.target}
               '';
             }
@@ -103,7 +137,7 @@ in
             "[CONNECTED] == true"
             "[STATUS] < 400"
           ];
-        }) apps;
+        }) withHost;
       };
     };
 
@@ -133,7 +167,7 @@ in
     # DDNS with Cloudflare: the VPN's endpoint (vpn.<domain>, with the VPN on)
     # and your ddns.records, at your public IP (or their own address, or
     # cloudflare.publicIp): the same script as the cluster's (lib/ddns.nix).
-    systemd.services.nixlab-ddns = lib.mkIf (k8sVars.ddns.enable && ddnsRecords != [ ]) {
+    systemd.services.nixlab-ddns = lib.mkIf (k8sVars.ddns.enable && ddnsAll != [ ]) {
       description = "Keep the public DNS records at the public IP (Cloudflare)";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
@@ -142,7 +176,7 @@ in
         pkgs.jq
       ];
       script = nixlab.ddns.script {
-        records = ddnsRecords;
+        records = ddnsAll;
         inherit (k8sVars.ddns) publicIp;
         tokenFile = "$CREDENTIALS_DIRECTORY/token";
       };
@@ -153,7 +187,7 @@ in
         LoadCredential = "token:${config.sops.secrets.nixlab-cloudflare-token.path}";
       };
     };
-    systemd.timers.nixlab-ddns = lib.mkIf (k8sVars.ddns.enable && ddnsRecords != [ ]) {
+    systemd.timers.nixlab-ddns = lib.mkIf (k8sVars.ddns.enable && ddnsAll != [ ]) {
       wantedBy = [ "timers.target" ];
       timerConfig = {
         OnBootSec = "1min";

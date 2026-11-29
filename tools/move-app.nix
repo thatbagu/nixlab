@@ -2,20 +2,26 @@
 # move an app (nixlab.app) between Kubernetes and running natively on a node,
 # with its data. The data is copied before the switch, so the app starts with
 # it either way:
-# - to native: a helper pod mounts each of the app's volumes and streams it
-#   into the node's directory (under /persist on nodes whose root is wiped at
-#   boot, where the deploy's mount reads it from; the app keeps running until
-#   the deploy; with GitOps its old volume stays, as nixlab never prunes
-#   volumes, and without it k3s removes it with the app);
+# - to native: the app stops on Kubernetes (Argo CD or Flux paused for it,
+#   so they don't start it again), then a helper pod mounts each of its
+#   volumes and streams it into the node's directory (under /persist on
+#   nodes whose root is wiped at boot, where the deploy's mount reads it
+#   from: a NixOS-module app's as its node keeps it, lib/native-state.nix);
+#   with GitOps its old volume stays, as nixlab never prunes volumes, and
+#   without it k3s removes it with the app;
 # - to Kubernetes: the native service stops, each volume is created, and a
 #   helper pod streams the node's directory into it.
-# Then it sets `runtime` (and `node`) in the app's file: commit and push.
+# Then it sets `runtime` (and `node`) in the app's file (a catalog app's:
+# it prints what to set in vars.nix): commit and push. Compose apps
+# (nixlab.composeApp) are refused: their named volumes map differently.
 {
   pkgs,
   lib,
   nixlab,
   vars,
   mkTool,
+  varsPath,
+  varsFormat,
   appsData ? null,
   ...
 }:
@@ -26,6 +32,23 @@ let
   k8sVars = import ../modules/vars/derive.nix vars;
   # nixlab's pinned alpine (platform/vpn/wireguard.nix): tar in the helper pod.
   helperImage = "docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf";
+  # The catalog's apps turned on: their runtime is in vars.nix, not apps/.
+  catalogEntries =
+    (import ../modules/k8s/catalog.nix {
+      inherit lib;
+      userVars = vars;
+    }).catalog;
+  catalogApps = lib.attrNames (
+    lib.filterAttrs (n: a: (a.enable or false) && catalogEntries ? ${n}) (vars.apps or { })
+  );
+  # What resumes the GitOps engine for the app, once the move is pushed.
+  resumeHint =
+    if k8sVars.argocd then
+      "kubectl -n argocd annotate application $app argocd.argoproj.io/skip-reconcile-"
+    else if k8sVars.flux then
+      "kubectl -n flux-system patch kustomization $app --field-manager=nixlab-move-app --type merge -p '{\"spec\":{\"suspend\":false}}'"
+    else
+      "";
 in
 mkTool {
   name = "move-app";
@@ -60,7 +83,7 @@ mkTool {
     }; }
     # The helper pod copying the data: a new name for each volume of each run
     # (the one before may still be terminating; its sleep ignores SIGTERM).
-    stamp=$(date +%s) n=0
+    stamp=$(date +%s) n=0 pairs=()
     next_pod() { n=$((n + 1)); pod="move-$app-$stamp-$n"; }
     run() { if [[ $dry == 1 ]]; then echo "  would: $*"; else eval "$*"; fi; }
 
@@ -71,8 +94,18 @@ mkTool {
     }}
     [[ -n "$data" ]] || { echo "move-app needs your lab's render (run it from your homelab repo)." >&2; exit 1; }
     info=$(jq --arg a "$app" '{ native: .native[$a], k8s: .kubernetes[$a] }' "$data")
-    file=$(grep -rlE "name = \"$app\";" apps/ 2>/dev/null | head -1)
-    [[ -n "$file" ]] || { echo "No app file in apps/ names $app." >&2; exit 1; }
+    if jq -e --arg a "$app" '(.compose // []) | index($a) != null' "$data" >/dev/null; then
+      echo "$app is a Compose app (nixlab.composeApp): move-app doesn't move those yet (their named volumes, <name>-<volume> on Kubernetes, are /var/lib/nixlab/$app/<volume> natively). By hand: stop it, copy each volume across, then set runtime in its file." >&2
+      exit 1
+    fi
+    catalog=0
+    catalogApps=${lib.escapeShellArg " ${lib.concatStringsSep " " catalogApps} "}
+    if [[ "$catalogApps" == *" $app "* ]]; then catalog=1; fi
+    file=""
+    if [[ $catalog == 0 ]]; then
+      file=$(grep -rlE "name = \"$app\";" apps/ 2>/dev/null | head -1 || true)
+      [[ -n "$file" ]] || { echo "No app file in apps/ names $app, and it isn't a catalog app turned on in ${varsPath} (apps.$app.enable)." >&2; exit 1; }
+    fi
     from=kubernetes; jq -e '.native != null' <<<"$info" >/dev/null && from=native
     [[ "$from" != "$to" ]] || { echo "$app already runs on $to." >&2; exit 1; }
     if jq -e '.native.stateOn == "nas"' <<<"$info" >/dev/null; then
@@ -81,8 +114,16 @@ mkTool {
     fi
 
     # Its data: (mount path in the container, claim) pairs on Kubernetes; the
-    # node's directory per path natively (Podman apps: /var/lib/nixlab/<app>/...).
-    nativeDir() { local p=''${1#/}; if jq -e '.native == null or (.native.module | not)' <<<"$info" >/dev/null; then echo "/var/lib/nixlab/$app/''${p//\//-}"; else echo "$1"; fi; }
+    # node's directory per path natively: a NixOS-module app's as its node
+    # keeps it (nativeDirs: DynamicUser services under /var/lib/private),
+    # Podman apps' /var/lib/nixlab/<app>/...
+    nativeDir() {
+      local p=''${1#/} d
+      d=$(jq -r --arg p "$1" '(.native.nativeDirs // .k8s.nativeDirs // {})[$p] // empty' <<<"$info")
+      if [[ -n "$d" ]]; then echo "$d"
+      elif jq -e '.native.module == true' <<<"$info" >/dev/null; then echo "$1"
+      else echo "/var/lib/nixlab/$app/''${p//\//-}"; fi
+    }
 
     if [[ "$to" == native ]]; then
       [[ -n "$node" ]] || { echo "Moving to native needs --node <hostname>." >&2; exit 1; }
@@ -91,6 +132,29 @@ mkTool {
       mapfile -t pairs < <(jq -r '.k8s.volumes[]? | "\(.path) \(.claim)"' <<<"$info")
       echo "Moving $app ($ns) to native on $node: ''${#pairs[@]} volume(s)."
       podNode=$(k "-n $ns get pods -l app.kubernetes.io/name=$app -o jsonpath='{.items[0].spec.nodeName}'" 2>/dev/null || true)
+      # Stopped first: what it writes after the copy would be lost. It stays
+      # stopped (the deploy moves it); GitOps would start it again, so it's
+      # paused for the app until you've pushed.
+      if [[ ''${#pairs[@]} -gt 0 ]]; then
+        echo "Stopping $app on Kubernetes before copying its data${
+          if k8sVars.argocd then
+            " (pausing Argo CD for it)"
+          else if k8sVars.flux then
+            " (suspending its Flux Kustomization)"
+          else
+            ""
+        }."
+        ${
+          if k8sVars.argocd then
+            ''run "k \"-n argocd annotate application $app argocd.argoproj.io/skip-reconcile=true --overwrite\" >/dev/null"''
+          else if k8sVars.flux then
+            ''run "k \"-n flux-system patch kustomization $app --field-manager=nixlab-move-app --type merge -p '{\\\"spec\\\":{\\\"suspend\\\":true}}'\" >/dev/null"''
+          else
+            ""
+        }
+        run "k \"-n $ns scale deployment,statefulset -l app.kubernetes.io/name=$app --replicas=0\" >/dev/null"
+        run "k \"-n $ns wait --for=delete pod -l app.kubernetes.io/name=$app --timeout=300s\" >/dev/null 2>&1 || true"
+      fi
       for pair in "''${pairs[@]}"; do
         path=''${pair% *} claim=''${pair#* } dir=$(nativeDir "$path")
         echo "  $claim ($path) -> $node:$dir"
@@ -120,7 +184,26 @@ mkTool {
       done
     fi
 
-    # The switch, in the app's file.
+    # The switch: a catalog app's in vars.nix, by you (a nested setting in
+    # one of three formats: printed rather than edited blindly).
+    if [[ $catalog == 1 ]]; then
+      echo "Done: $app's data is in place for $to. Now set, in ${varsPath}:"
+      ${
+        {
+          nix = ''echo "  apps.$app = { ...; runtime = \"$to\";$([[ $to == native ]] && echo " node = \"$node\";") };"'';
+          toml = ''printf '  [apps.%s]\n  runtime = "%s"\n' "$app" "$to"; [[ $to == native ]] && printf '  node = "%s"\n' "$node"'';
+          yaml = ''printf '  apps:\n    %s:\n      runtime: %s\n' "$app" "$to"; [[ $to == native ]] && printf '      node: %s\n' "$node"'';
+        }
+        .${varsFormat}
+      }
+      echo "then commit and push; the app starts there with its data.${
+        if k8sVars.layers.gitops then "" else " (Without GitOps: colmena apply.)"
+      }"
+      ${lib.optionalString (resumeHint != "") ''
+        if [[ "$to" == native && ''${#pairs[@]} -gt 0 ]]; then echo "Once pushed, on a master: ${lib.escape [ "\"" ] resumeHint} (until then $app stays stopped on Kubernetes)."; fi
+      ''}
+      exit 0
+    fi
     if grep -qE 'runtime = "(native|kubernetes)";' "$file"; then
       run "sed -i -E 's/runtime = \"(native|kubernetes)\";/runtime = \"$to\";/' $file"
     else
@@ -134,5 +217,12 @@ mkTool {
     echo "Commit and push it; the app starts there with its data.${
       if k8sVars.layers.gitops then "" else " (Without GitOps: colmena apply.)"
     }"
+    ${lib.optionalString (resumeHint != "") ''
+      if [[ "$to" == native && ''${#pairs[@]} -gt 0 ]]; then
+        echo "Once pushed, on a master: ${lib.escape [ "\"" ] resumeHint} (until then $app stays stopped on Kubernetes, and ${
+          if k8sVars.argocd then "Argo CD" else "Flux"
+        } won't deploy it)."
+      fi
+    ''}
   '';
 }

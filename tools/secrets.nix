@@ -8,10 +8,12 @@
 #                        Cloudflare token, ...); offers to delete the files of
 #                        features you turned off. `init` runs it; run it again
 #                        whenever you turn something on.
-#   set <value> [--generate]
+#   set <value> [--generate] [--force]
 #                        set one value (asked for, hidden; or read from
 #                        stdin when it isn't a terminal), in every Secret
-#                        that carries it
+#                        that carries it. A database's password that's
+#                        already set: it asks first (--force: doesn't), as
+#                        the database keeps the old one
 #   get <value>          print one value
 #   edit <ns>/<name>     open one Secret in your editor (sops)
 #   migrate              move the cluster's values out of an old, single
@@ -219,7 +221,14 @@ mkTool {
       fi
     }
 
-    for a in "$@"; do [[ "$a" == --yes ]] && YES=1; done
+    FORCE=0 GENERATE=0
+    for a in "$@"; do
+      case "$a" in
+        --yes) YES=1 ;;
+        --force) FORCE=1 ;;
+        --generate) GENERATE=1 ;;
+      esac
+    done
     cmd=''${1:-}
     case "$cmd" in
       list)
@@ -239,11 +248,36 @@ mkTool {
       sync) sync ;;
 
       set)
-        name=''${2:?usage: nixlab secrets set <value> [--generate]}
+        name=''${2:?usage: nixlab secrets set <value> [--generate] [--force]}
         load; ensure_rule
         jq -e --arg n "$name" '.values | has($n)' <<<"$data" >/dev/null \
           || { echo "No Secret uses a value called $name (see: nixlab secrets list)." >&2; exit 1; }
-        if [[ "''${3:-}" == --generate ]]; then fill "$name"
+        # A database's password, already set: the database keeps the one it
+        # was created with, so a new one here locks its clients out until
+        # it's changed there too.
+        db=$(jq -r --arg n "$name" '.values[$n].source.database // empty' <<<"$data")
+        if [[ -n "$db" && $FORCE == 0 ]]; then
+          set=0
+          while IFS=$'\t' read -r file key; do has_key "$file" "$key" && set=1; done \
+            < <(jq -r --arg n "$name" '.values[$n].uses[] | [.file, .key] | @tsv' <<<"$data")
+          if [[ $set == 1 ]]; then
+            {
+              echo "$name is a database's password. The database keeps the password it was"
+              echo "created with: a new one here only changes what its apps log in with, so"
+              echo "they can't any more. Change it in the database as well, e.g.:"
+              echo "  $db"
+              echo "(nixlab secrets get $name prints the new one once it's set.)"
+            } >&2
+            if [[ -t 0 ]]; then
+              read -r -p "Replace it anyway? [y/N] " a </dev/tty
+              [[ "$a" == [yY]* ]] || { echo "Nothing set." >&2; exit 1; }
+            else
+              echo "Nothing set: run it again with --force to replace it." >&2
+              exit 1
+            fi
+          fi
+        fi
+        if [[ $GENERATE == 1 ]]; then fill "$name"
         elif [[ ! -t 0 ]]; then
           # Not a terminal (a script, a pipe): the value is stdin. Several
           # lines (a private key, a certificate) are kept byte for byte, their
@@ -291,7 +325,7 @@ mkTool {
         ;;
 
       *)
-        echo "usage: nixlab secrets list | sync [--yes] | set <value> [--generate] | get <value> | edit <ns>/<name> | migrate" >&2
+        echo "usage: nixlab secrets list | sync [--yes] | set <value> [--generate] [--force] | get <value> | edit <ns>/<name> | migrate" >&2
         exit 2
         ;;
     esac

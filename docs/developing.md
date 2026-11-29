@@ -67,7 +67,7 @@ A catalog app is one data file, `catalog/<name>.nix`. Prefer an app with a good 
     description = "Password manager, compatible with the Bitwarden apps.";
     homepage = "https://github.com/dani-garcia/vaultwarden";
     health = "/alive"; # answers when it's up: status page and tests
-    settings.signups = "Let new accounts sign up (default true)."; # its own settings
+    settings.signups = "Let new accounts sign up (default false)."; # its own settings
   };
   native = {
     port = 8222;

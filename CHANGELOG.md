@@ -6,7 +6,44 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### New
+
+#### Your first lab without the docs: nixlab start (new)
+One command on Linux or macOS, with or without Nix:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.sh
+sh nixlab.sh start
+```
+
+It creates your lab's repo, writes nixlab's installer to a USB stick (the disk you confirm by typing its name), finds your machine on the network once it boots from it, pairs with it using the code on its screen, installs it, and ends with your apps' addresses and what to set on your router. One machine for now; add more with `nixlab add-node`.
+- **A ready-made installer** for everyone, x86_64 and aarch64, attached to each release: no key inside; it shows a 6-digit pairing code and takes your key with it, then keys only.
+- **`nixlab discover`** finds machines running it (mDNS); **`nixlab pair <address>`** gives one your key and proposes the disk to install on (the largest internal one, never USB).
+- New: tested in CI (vm-pairing, a scripted run of the whole wizard, the macOS-side steps on a macOS runner), not yet on many real machines, and not yet on a real Mac. The manual way in Getting Started is unchanged.
+
+#### Forgejo in the App Catalog (#204)
+`apps.forgejo.enable = true`: git hosting at `forgejo.<domain>`. It keeps pull mirrors of the repositories you list in `apps.forgejo.mirrors` (none by default), e.g. a copy of a repo you depend on. On Kubernetes too, through the multi-service translator (Forgejo, its secrets step and the mirror job in one container).
+
+#### A login page for any catalog app (#204)
+`apps.<name>.auth = true` puts the lab's login page (vars.nix `auth`) in front of a catalog app, as for your own apps. Kubernetes only.
+
 ### Breaking
+
+#### Apps are private by default: exposure (#209)
+Every app now has an exposure level, `exposure = "lan" | "public" | "none"`, and the default is **`"lan"`**: only your LAN, the VPN (and the pod network) reach it; anyone else gets 403. Until now every routed app answered anyone who reached the gateway, so with port 443 forwarded (the edge proxy, a public site, the tunnel) every app was on the internet. An app that must be public says so: `exposure = "public"` on `webApp`, `app`, `composeApp`, `chartApp`, or `apps.<name>.exposure` for catalog apps. A host under one of `edge.domains` is public by default. `"none"` keeps the app without a route; `"vpn"` comes in a later release. nixlab's own pages: Pi-hole's and Grafana's are lan, the status page follows the new `statusPage.exposure` (`"lan"`), and the login page is public only if an app behind it is.
+- **Traefik:** an allow-list middleware on each lan route (Traefik's CRD provider is now on whenever there's one).
+- **Cilium's gateway:** lan apps move to a second gateway at a new address, `lanGatewayIp` (required once there's a lan route, Pi-hole's page included), open only to the LAN, the pod network and the VPN.
+- **Refused:** lan apps with the tunnel (everything through it comes from the master's address: make those apps public), and with k3s' own load balancer on several nodes (it hides the clients' addresses: turn MetalLB on).
+- **On one machine with k3s** (`profile = "single"`), Traefik now takes the node's ports 80 and 443 itself instead of through k3s' load balancer, which hid every client's address.
+- **Public DNS:** public apps now get a DDNS record at your public IP (with Cloudflare); lan apps get none. nixlab published no app record before (Cloudflare's ExternalDNS only takes objects annotated `nixlab/public: "true"`, unchanged), so a public app no longer needs a hand-made `cloudflare.ddns.records` entry; one you keep wins over nixlab's.
+#### Vaultwarden sign-ups are off by default (#206)
+`apps.vaultwarden.signups` now defaults to false, like Forgejo's: anyone who found the page could make an account. For your first account, set it true, push, sign up, then remove it. A lab that relied on open sign-ups sets `apps.vaultwarden.signups = true`.
+
+#### A misspelled app setting is an error (#206)
+`apps.<name>` accepts only its typed settings (`enable`, `host`, `node`, `runtime`, `nixos`, `auth`, ...) and the ones its catalog entry documents: anything else (`apps.vaultwarden.singups`) is refused with the known settings listed, instead of silently ignored.
+
+#### Nextcloud only for VPN users with `nextcloudUser`, with single sign-on (#206)
+With `sso.enable`, Nextcloud now answers only VPN users with `nextcloudUser` (others get a 403), as without single sign-on; before, every VPN user got an account on first visit. A VPN user without `nextcloudUser` named like a Nextcloud account (`admin`, or another user's `nextcloudUser`) is refused: rename them or give them `nextcloudUser`.
 
 #### The Signal and Telegram proxies are catalog apps, off by default (#197)
 `signalProxy.enable` and `telegramProxy.enable` become `apps.signal-proxy.enable` and `apps.telegram-proxy.enable`, in the App Catalog. The Signal proxy is no longer on by default with Cloudflare. Both run on Kubernetes only. The old settings fail with a message saying where they went.
@@ -20,10 +57,42 @@ Your settings can be `vars.nix`, `vars.toml` or `vars.yaml`: the same settings, 
 Change `ingress.implementation` (Traefik ↔ Cilium's gateway) and deploy: the Gateway, with its certificates, moves to the new class, the old implementation's app goes, and the routes answer again at the same address. VM-tested both ways.
 
 ### Fixes
+- **NodePorts are kept to the LAN (#207):** `lan.restrictClusterPorts` only filtered NodePorts in the input rules, but they're forwarded to pods before those see them, so every LoadBalancer Service's NodePort (Pi-hole's DNS, WireGuard, the gateway or edge proxy, its `edge.tcp` ports) answered on every node, from anywhere. A forward rule now drops NodePort connections from outside `lan.subnet` and the pod network, and with MetalLB or Cilium (whose eBPF the rule can't see) nixlab's LoadBalancer Services have no NodePorts at all. Existing Services keep theirs until recreated (`kubectl delete service <name>`).
+- **Native apps on another node than the gateway are reachable (#207):** a NixOS-module app's port was only opened without Kubernetes, so a gateway pod on another node (masqueraded as that node) couldn't reach it. It now takes the nodes' fixed addresses.
+- **Cilium needs `metallbPool` (#207):** without one (or with `profile = "single"`), Cilium's address pool was empty and no service got an address, silently. Both are configuration errors now; on one machine, use flannel (the default).
+- **The VPN without Kubernetes enforces the groups as on Kubernetes (#207):** a demoted or removed user kept their forwarding rules until a reboot (they were removed with the new config's list); they're now a chain of their own, refilled whenever the VPN restarts. Every peer reached the master's apps (80/443): now only admins and groups whose networks include its address. VPN clients' DNS is Pi-hole on the master, at the VPN address (it pointed at `piholeIp`, which nothing answered natively), and restricted peers may reach it. An unknown `group` is a configuration error (natively it meant no access); `admin` ignores `allowedNetworks` on both.
+- **Changed Secrets roll the pods using them (#207):** pods only read Secrets at start, so a new password waited for their next restart. Workloads using nixlab's Secrets carry a hash of the encrypted files in their pod template (`nixlab.dev/secrets-hash`).
+- **`nixlab secrets set` asks before replacing a database's password (#207):** Postgres keeps the password it was created with, so `set nextcloud_db_password --generate` locked Nextcloud out. It now says how to change it in the database (`ALTER USER`) and asks; in a script it needs `--force`.
+- **No `vpn.<domain>` DDNS record without the VPN (#207)**, on Kubernetes (the native timer already left it out).
+- **The edge proxy refuses the single sign-on host too (#207):** like Nextcloud's, it's VPN-only.
+- **Pi-hole's stale records, documented (#207):** Pi-hole has no registry for external-dns to tell its records from yours, so a removed app's name stays; the docs say how to delete it.
+- **The login lets in only `auth.allowedEmails` (#206):** oauth2-proxy was also given the email domain `*`, which lets every account in whatever the emails file says: any GitHub or Google account passed `auth = true`. Only the emails file is left.
+- **The login trusts only Traefik's forwarded headers (#206):** the forward-auth middleware passed the client's own `X-Forwarded-*` headers to oauth2-proxy (`trustForwardHeader`); now Traefik sets them from the request. The session cookie stays for the whole domain, which the login across app hosts needs; the docs now say what that means.
+- **Pods don't get a Kubernetes API token (#206):** `webApp`, `database` and the Signal and Telegram proxies set `automountServiceAccountToken = false` (`webApp`'s `serviceAccountToken = true` for an app that needs it), and the database and the proxies' containers can't escalate privileges.
+- **The Signal proxy's image is pinned (#206):** `nginx:stable-alpine` becomes a version with its digest, which Renovate updates.
+- **cert-manager is scraped again (#205):** the scrape config asked for a port named `tcp-prometheus-servicemonitor`, but cert-manager's Service calls it `http-metrics`, so `CertificateExpiringSoon` and `CertificateNotReady` could never fire. A test now reads the port name from the rendered chart.
+- **Longhorn is scraped again (#205):** Longhorn 1.13's NetworkPolicies let only its own pods reach longhorn-manager, so Prometheus was refused and the Longhorn alerts couldn't fire. The chart's `networkPolicies.metricsScrapeSources` now lets the monitoring namespace's Prometheus in.
+- **An alert when a scrape job finds nothing (#205):** `ScrapeJobMissing` (light flavor) fires when one of nixlab's scrape jobs has no target at all, which `TargetDown` can't see.
+- **Alerting watches itself (#205):** the light flavor scrapes Alertmanager and alerts on failed notifications, rule evaluation failures and configuration reloads that fail.
+- **More Argo CD states alert (#205):** `ArgoAppSyncUnknown` (a comparison error, for 30 minutes) and `ArgoAppProgressingTooLong` (an hour).
+- **Continuous deploys report failed builds (#205):** a commit that failed to build never reached comin's post-deploy hook, so `NixlabUpgradeFailed` stayed silent; its post-build hook now records the failure.
+- **Failed systemd units alert (#205):** node-exporter on Kubernetes reads systemd (over the host's D-Bus), and `NodeSystemdUnitFailed` (light flavor and without Kubernetes; the full flavor has the chart's `NodeSystemdServiceFailed`) fires after 15 minutes: failed restic backups and DDNS runs included.
+- **DDNS (#205):** a run fails when any record failed (not only the last one), a failed lookup no longer creates a duplicate record, and a record whose `proxied` setting changed is updated even when its IP didn't.
 - **Cilium's gateway works (#199):** NixOS' reverse-path filter dropped the traffic of Cilium's proxy to the pods, so the gateway answered 503. It's off with Cilium (Cilium does its own source checks); flannel's is unchanged. Switching back to Traefik also frees the address Cilium's Service held.
+- **`nixlab restore` replaces instead of merging (#208):** it said a volume's contents were replaced, but files written since the backup survived the restore. VolSync now deletes them (`enableFileDeletion`).
+- **Restores pause Flux too (#208):** `nixlab restore`, `restore-nextcloud-db` (and `restore-all`) paused only Argo CD for the apps they stop, so with Flux the next re-apply could start an app in the middle of its restore. They now suspend the app's Kustomization, and resume it after (also when the restore fails). An engine already paused stays paused.
+- **`nixlab restore` finds a chart's StatefulSet (#208):** a volume from `volumeClaimTemplates` (the documented `chartApp` case, `backupClaims = [ "data-gitea-0" ]`) wasn't matched to its StatefulSet, so the restore waited 10 minutes for its pod and gave up. It now also stops the workloads owning the pods that mount the volume (a ReplicaSet's Deployment, a StatefulSet).
+- **`nixlab.database` is backed up as dumps (#208):** per-app backups copied the live PGDATA volume, inconsistent on local storage. Like Nextcloud's, it now gets a nightly `pg_dump` (`backups.dumpSchedule`) onto `<name>-dumps`, which is what's backed up, and `nixlab restore-db <namespace>/<name>` restores one (`restore-all` restores them all). A failed dump alerts (`KubeJobFailed`). The live volume's repository (`volsync/<namespace>-<name>-data`) stays in S3 with its old backups, and gets no new ones.
+- **VolSync's restic caches leave Longhorn's backups (#208):** each 1Gi cache was in Longhorn's nightly backups (every volume without recurring-job labels is). They now use the class `longhorn-nobackup`, whose volumes join no backup group. Existing caches keep their class until you delete them (VolSync makes a new one at the next backup; [Per-app backups](https://thatbagu.github.io/nixlab/backups.html#per-app-backups)). Prometheus' volume stays in Longhorn's backups on purpose.
+- **Native apps' backups (#208):** their schedule was read in local time and anything but `M H * * *` silently became "daily"; it's now in UTC like Kubernetes', with `M H * * D` and `*/N` steps too, and a schedule a timer can't express is refused. `retain.within` now applies. And the app stops for its backup (a minute or so), so its files, a database's included, are copied at rest. Apps with `stateOn = "nas"` aren't backed up by restic (the NAS's snapshots keep them): now documented.
+- **The backup docs no longer promise one repository layout in both runtimes (#208):** Kubernetes has a repository per volume (`<namespace>-<claim>`), native apps one per app (`<namespace>-<name>`); unchanged, as changing it would orphan existing backups.
+- **`nixlab move-app` (#208):** a NixOS-module app with DynamicUser now lands where its node keeps it (`/var/lib/private/<dir>`); an app moving to native stops on Kubernetes first (its GitOps engine paused until you push), so nothing it writes after the copy is lost; a catalog image takes over files copied in with another owner; catalog apps move too (it says what to set in `vars.nix`); Compose apps are refused with a message instead of moving nothing.
 
 ### Under the hood
 - **Longhorn updates come one minor version at a time** (Renovate): each minor is its own pull request and none merges by itself. Longhorn only supports upgrading one minor at a time; v0.32.0 moved it from 1.11 to 1.13 in one step (fine for a fresh install; a lab on 1.11 should sync Longhorn through 1.12 when it can).
+
+### Upgrading
+**Decide which apps are public.** After this release every app is lan unless it says otherwise: check each app that people reach from the internet (or through the tunnel) and give it `exposure = "public"` (`apps.<name>.exposure = "public"` for catalog apps). With Cilium's gateway, set `lanGatewayIp` to a free address in your pool (not the one your router forwards). With the tunnel, lan apps are refused: set those apps to `"public"` or `"none"`. With `metallb.enable = false` on several nodes, lan apps are refused: turn MetalLB on.
 
 ## v0.32.0: the App Catalog, switching GitOps engines live, several machines without Kubernetes
 

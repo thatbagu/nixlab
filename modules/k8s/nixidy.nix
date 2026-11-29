@@ -13,6 +13,7 @@ let
   vars = import ../vars/derive.nix userVars;
   gitops = import ./backends/gitops { inherit lib; };
   engine = gitops.selected vars;
+  network = (import ./backends/network { inherit lib; }).selected vars;
 
   # Every app in apps/ is picked up automatically: apps/<name>.nix or
   # apps/<name>/default.nix. Names starting with "_" are skipped (examples,
@@ -175,10 +176,32 @@ in
       "Namespace"
       "Gateway"
     ];
-    update = obj: {
-      metadata.annotations =
-        gitops.engines.argocd.protect obj
-        // lib.optionalAttrs (engine != null && vars.gitopsEngine != "argocd") (engine.protect obj);
-    };
+    # (Not the lan apps' Gateway, Cilium's only: it goes with its app.)
+    update =
+      obj:
+      lib.optionalAttrs (obj.kind != "Gateway" || obj.metadata.name == vars.gateway.name) {
+        metadata.annotations =
+          gitops.engines.argocd.protect obj
+          // lib.optionalAttrs (engine != null && vars.gitopsEngine != "argocd") (engine.protect obj);
+      };
+  };
+
+  # nixlab's LoadBalancer Services (at nginxIp, piholeIp, wireguardIp, Helm
+  # charts' included) get no NodePorts when the load balancer doesn't need
+  # them (network/default.nix lbNodePorts): a NodePort answers on every
+  # node, from anywhere, around the firewall's input rules.
+  nixidy.objectTransforms.lb-no-node-ports = lib.mkIf (!network.lbNodePorts vars.layers) {
+    match =
+      obj:
+      obj.kind == "Service"
+      && (obj.spec.type or "") == "LoadBalancer"
+      && lib.elem (obj.spec.loadBalancerIP or null) (
+        lib.filter (ip: ip != null) [
+          vars.ipPools.nginxExternal
+          vars.ipPools.pihole
+          vars.ipPools.wireguard
+        ]
+      );
+    update.spec.allocateLoadBalancerNodePorts = false;
   };
 }

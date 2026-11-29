@@ -4,6 +4,7 @@
     description = "Watch your sites and services, with notifications when one goes down.";
     homepage = "https://github.com/louislam/uptime-kuma";
     health = "/";
+    exposure = "lan";
   };
   native = {
     port = 3001;

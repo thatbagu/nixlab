@@ -69,6 +69,8 @@ Traffic from Tailscale reaches your LAN from the router node's address. Nextclou
 
 Some home connections can't open ports at all (CGNAT): nothing from outside reaches your router. A small VPS you rent fixes that. The master connects out to it, and the VPS's ports 443 and 80 lead to your gateway through the tunnel ([rathole](https://github.com/rapiz1/rathole)). TLS passes through untouched, so your apps keep their own certificates, and the VPS never sees their traffic decrypted.
 
+The tunnel is for public apps (`exposure = "public"`): everything through it reaches your gateway from the master's own address, so the gateway can't tell the internet from your LAN, and nixlab refuses lan apps while the tunnel is on ([Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure)). Make each app public, or `"none"`, or reach it over a VPN instead.
+
 In `vars.nix`:
 
 ```nix
