@@ -3,8 +3,9 @@
 # platform from here: a Service with no pods whose endpoint is the node's
 # address and the app's port, so the gateway routes https://<host> to it with
 # a certificate, and the route's name reaches Pi-hole/ExternalDNS like any
-# app's. (Traffic comes from the gateway's pods, over the pod network the
-# nodes trust: the port isn't opened on your LAN.)
+# app's. (Traffic comes from the gateway's pods: over the pod network the
+# nodes trust, or from another node's address. The port is opened to the
+# nodes only, not your LAN: modules/nixos/native-apps.)
 {
   lib,
   nixlab,
@@ -168,6 +169,13 @@ let
   };
 in
 {
+  options.nixlab.composeApps = lib.mkOption {
+    type = lib.types.listOf lib.types.str;
+    default = [ ];
+    internal = true;
+    description = "The apps made by nixlab.composeApp (move-app refuses them).";
+  };
+
   options.nixlab.nativeApps = lib.mkOption {
     type = lib.types.attrsOf (
       lib.types.submodule (

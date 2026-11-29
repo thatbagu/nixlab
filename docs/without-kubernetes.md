@@ -42,7 +42,7 @@ With `pihole.enable = true;`, Pi-hole runs natively on the master as your LAN's 
 
 ## The VPN
 
-With `vpn.enable = true;`, WireGuard runs natively on the master, from the same `wireguardUsers`, groups and keys as the cluster's VPN (`nixlab add-wg-user` works the same). Each peer may reach its group's `allowedNetworks` (admins: everything), plus the master's DNS and gateway. Forward UDP 51820 on your router to the master. Both are tested in a VM: an admin reaches another peer, and a family member can't.
+With `vpn.enable = true;`, WireGuard runs natively on the master, from the same `wireguardUsers`, groups and keys as the cluster's VPN (`nixlab add-wg-user` works the same). As on Kubernetes, an admin may reach everything and any other peer only DNS and its group's `allowedNetworks`: the master's gateway (Caddy, the apps) only when those include the master's address (`family`'s LAN does), and VPN clients' DNS is Pi-hole on the master, at the VPN server's address (`upstreamDns` without Pi-hole). Changing users or groups takes effect at the deploy: the VPN restarts with its rules rebuilt. Forward UDP 51820 on your router to the master. Both are tested in a VM: an admin reaches another peer, and a family member can't.
 
 ## DDNS
 

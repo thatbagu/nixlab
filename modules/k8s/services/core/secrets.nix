@@ -77,6 +77,7 @@ let
             if (value.name or null) != null then value.name else "${a.namespace}_${secretName}_${key}";
         }
         // lib.optionalAttrs ((value.generate or null) != null) { inherit (value) generate; }
+        // lib.optionalAttrs ((value.database or null) != null) { inherit (value) database; }
       ) a.keys
     ) config.nixlab.appSecrets
   );
@@ -94,6 +95,7 @@ let
         generate = "hex";
         length = e.generate;
       }
+      // lib.optionalAttrs (e ? database) { inherit (e) database; }
     else
       sources.${e.sopsSecretName} or (
         let
@@ -205,6 +207,64 @@ let
       );
 
   errors = lib.concatMap problems encrypted;
+
+  # A workload's pods only read their Secrets when they start: a pod-template
+  # annotation that changes with them rolls the pods. The values are
+  # encrypted (unknown here), but a changed value changes its file, so the
+  # hash is of the files (and the literals nixlab adds) of the Secrets the
+  # pods use. (Re-encrypting a file, e.g. for a new key, rolls them too.)
+  secretNamesOf =
+    spec:
+    let
+      containers = (spec.containers or [ ]) ++ (spec.initContainers or [ ]);
+    in
+    lib.unique (
+      lib.filter (n: n != null) (
+        lib.concatMap (
+          v:
+          lib.optional (v ? secret) (v.secret.secretName or null)
+          ++ map (src: src.secret.name or null) (
+            lib.filter (src: src ? secret) ((v.projected or { }).sources or [ ])
+          )
+        ) (spec.volumes or [ ])
+        ++ lib.concatMap (
+          c:
+          map (e: ((e.valueFrom or { }).secretKeyRef or { }).name or null) (c.env or [ ])
+          ++ map (e: (e.secretRef or { }).name or null) (c.envFrom or [ ])
+        ) containers
+      )
+    );
+  secretsHash =
+    namespace: names:
+    let
+      used = lib.filter (s: s.namespace == namespace && lib.elem s.secretName names) secrets;
+    in
+    if used == [ ] then
+      null
+    else
+      builtins.hashString "sha256" (
+        builtins.toJSON (
+          map (s: {
+            inherit (s) secretName literals;
+            file =
+              if s.keys != [ ] && initialized && exists s then builtins.hashFile "sha256" (path s) else null;
+          }) used
+        )
+      );
+  podSecretsHash =
+    app: obj:
+    if
+      lib.elem obj.kind [
+        "Deployment"
+        "StatefulSet"
+        "DaemonSet"
+      ]
+    then
+      secretsHash (obj.metadata.namespace or app.namespace) (
+        secretNamesOf ((obj.spec.template or { }).spec or { })
+      )
+    else
+      null;
 
   # The files as the cluster gets them: <namespace>/<name>.yaml.
   edit =
@@ -369,6 +429,15 @@ in
                       default = null;
                       description = "Generate it: this many random bytes, as hex.";
                     };
+                    database = lib.mkOption {
+                      type = lib.types.nullOr lib.types.str;
+                      default = null;
+                      description = ''
+                        A database's password, which the database keeps from when it
+                        was created: how to change it there (`nixlab secrets set`
+                        asks before replacing it).
+                      '';
+                    };
                   };
                 }
               )
@@ -438,5 +507,20 @@ in
     );
 
     nixidy.extraFiles = platform.extraFiles // user.extraFiles;
+
+    # Every app's workloads (nixlab's, charts', yours) using nixlab's Secrets.
+    nixidy.applicationImports = [
+      (
+        { config, ... }:
+        {
+          objectTransforms.nixlab-secrets-hash = {
+            match = obj: podSecretsHash config obj != null;
+            update = obj: {
+              spec.template.metadata.annotations."nixlab.dev/secrets-hash" = podSecretsHash config obj;
+            };
+          };
+        }
+      )
+    ];
   };
 }

@@ -30,6 +30,28 @@ let
           }
         ];
       };
+      # A NixOS-module app on Kubernetes whose service has DynamicUser: its
+      # node keeps the state under /var/lib/private (lib/apps-data.nix).
+      kubernetes.vw = {
+        namespace = "vw";
+        volumes = [
+          {
+            path = "/var/lib/vaultwarden";
+            claim = "vw-var-lib-vaultwarden";
+          }
+        ];
+        nativeDirs."/var/lib/vaultwarden" = "/var/lib/private/vaultwarden";
+      };
+      kubernetes.paper = {
+        namespace = "paper";
+        volumes = [
+          {
+            path = "/data";
+            claim = "paper-data";
+          }
+        ];
+      };
+      compose = [ "paper" ];
     }
   );
   install = pkgs.writeShellScriptBin "fake-install" ''echo "install $*" > "$HOME/install.log"'';
@@ -137,6 +159,33 @@ testLib.mkSandboxTest {
         grep -c 'name = "jelly"; runtime = "native"; node = "box";' apps/jelly.nix >/dev/null
         grep -c 'persistentVolumeClaim.*jelly-config' $HOME/ssh.log >/dev/null
         grep -cF '@box d=/var/lib/nixlab/jelly/config; [ -d /persist ] && d=/persist/var/lib/nixlab/jelly/config; sudo mkdir -p $d && sudo tar -C $d -xpf -' $HOME/ssh.log >/dev/null
+      '';
+    }
+    {
+      desc = "move-app: to native, the app stops on Kubernetes before its data is copied (nothing written after the copy is lost)";
+      succeed = ''
+        stop=$(grep -n 'kubectl -n media scale deployment,statefulset -l app.kubernetes.io/name=jelly --replicas=0' $HOME/ssh.log | head -1 | cut -d: -f1)
+        copy=$(grep -n 'tar -C /d -cf -' $HOME/ssh.log | head -1 | cut -d: -f1)
+        [ -n "$stop" ] && [ -n "$copy" ] && [ "$stop" -lt "$copy" ]
+      '';
+    }
+    {
+      desc = "move-app: a DynamicUser app's data goes where its node keeps it (/var/lib/private)";
+      succeed = ''
+        : > $HOME/ssh.log
+        printf '{ nixlab, ... }: nixlab.app {\n  name = "vw"; port = 8000; image = "x";\n}\n' > apps/vw.nix
+        NIXLAB_APPS_DATA=${appsData} NIXLAB_SSH=${recordingSsh}/bin/fake-ssh nixlab-move-app vw native --node box >/dev/null &&
+          grep -cF '@box d=/var/lib/private/vaultwarden; [ -d /persist ] && d=/persist/var/lib/private/vaultwarden;' $HOME/ssh.log >/dev/null
+      '';
+    }
+    {
+      desc = "move-app: a Compose app is refused, with why, before anything happens";
+      succeed = ''
+        : > $HOME/ssh.log
+        printf '{ nixlab, ... }: nixlab.composeApp {\n  name = "paper"; file = ./x.yml;\n}\n' > apps/paper.nix
+        ! NIXLAB_APPS_DATA=${appsData} NIXLAB_SSH=${recordingSsh}/bin/fake-ssh nixlab-move-app paper native --node box 2>err.txt >/dev/null &&
+          grep -c 'Compose app' err.txt >/dev/null &&
+          [ ! -s $HOME/ssh.log ]
       '';
     }
     {

@@ -9,6 +9,10 @@
 #   lbService   { ip, sharingKey } -> { loadBalancerIP; annotations; }: a
 #               LoadBalancer Service at a fixed address (sharingKey: Services
 #               sharing that address, or null)
+#   lbNodePorts layers -> whether its load balancer needs the NodePorts
+#               Kubernetes gives every LoadBalancer Service (k3s' servicelb
+#               does, for externalTrafficPolicy = Local; MetalLB and
+#               Cilium's don't, so nixlab's Services go without)
 # A test checks every stack provides all of it.
 { lib }:
 
@@ -24,6 +28,7 @@ rec {
     "bootstrap"
     "firewall"
     "lbService"
+    "lbNodePorts"
   ];
   selected = vars: stacks.${vars.networkStack};
 }

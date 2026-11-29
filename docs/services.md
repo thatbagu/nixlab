@@ -14,7 +14,7 @@ Service configuration lives in `modules/k8s/services/` as [nixidy](https://nixid
 **Chart:** `metallb/metallb`  
 **IP pool:** `vars.metallbPool`
 
-MetalLB provides LoadBalancer-type Services on bare metal by assigning IPs from `vars.metallbPool` and responding to ARP requests on your LAN. Without it (`metallb.enable = false`, the default with `profile = "single"` or `network.stack = "cilium"`), k3s' own load balancer (or Cilium's) serves them on the nodes' addresses instead.
+MetalLB provides LoadBalancer-type Services on bare metal by assigning IPs from `vars.metallbPool` and responding to ARP requests on your LAN. Without it (`metallb.enable = false`, the default with `profile = "single"` or `network.stack = "cilium"`), k3s' own load balancer serves them on the nodes' addresses instead; with Cilium, Cilium's load balancer hands out the same addresses from `vars.metallbPool` (which it needs: Cilium on one machine is refused). With MetalLB or Cilium, nixlab's LoadBalancer Services get no NodePorts (`allocateLoadBalancerNodePorts: false`): neither needs them, and a NodePort answers on every node.
 
 The pool is configured by the `metallb-config` app (an `IPAddressPool` + `L2Advertisement` pair), which syncs in wave 1 after MetalLB itself is healthy. MetalLB runs in L2 mode only; its FRR (BGP) sidecar is disabled.
 
@@ -112,7 +112,7 @@ The admin UI and API require the password from SOPS (`pihole_password`); Pi-hole
 
 Watches HTTPRoutes, Ingress and Service objects and registers DNS entries in Pi-hole, so any app with a route gets a local DNS name without manual Pi-hole configuration.
 
-It logs into the Pi-hole API with `pihole_password`. It runs with `--policy=upsert-only` and never deletes records: if you remove a route, delete its Pi-hole record by hand. `nextcloud.<vars.domain>` is excluded so it can't override the VPN-only entry.
+It logs into the Pi-hole API with `pihole_password`. It runs with `--policy=upsert-only` and never deletes records. That's a limit of Pi-hole: it has no TXT records, so external-dns (0.24) can't keep a registry of which records are its own (`--registry=noop`), and with `--policy=sync` it would delete every Local DNS record it didn't make, yours included. So when you remove or rename an app, its old name stays in Pi-hole, pointing at the gateway: delete it in Pi-hole's web UI (Settings → Local DNS Records). `nextcloud.<vars.domain>` is excluded so it can't override the VPN-only entry.
 
 ---
 

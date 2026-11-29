@@ -25,7 +25,15 @@ userVars: rec {
       inherit subnet prefix;
       groups = userVars.vpn.groups or { }; # merged over the defaults in vpn/users.nix
       # The DNS server VPN clients use: Pi-hole, or your router without it.
-      dns = if userVars.pihole.enable or true then ipPools.pihole else userVars.upstreamDns;
+      # Without Kubernetes, Pi-hole runs on the master (native-gateway),
+      # reached through the tunnel at the VPN server's address.
+      dns =
+        if !(userVars.pihole.enable or kube) then
+          userVars.upstreamDns
+        else if kube then
+          ipPools.pihole
+        else
+          "${prefix}.1";
       network = "${prefix}.0";
       serverIp = "${prefix}.1";
       address = i: "${prefix}.${toString i}";
@@ -42,6 +50,27 @@ userVars: rec {
             [ "wireguardUsers.${name}.ip (${ip}) isn't in vpn.subnet ${subnet}" ]
           else
             [ ]
+        ) (builtins.attrNames (userVars.wireguardUsers or { }))
+        # The same groups on Kubernetes and natively (vpn/users.nix): an
+        # unknown one would mean no access natively, and fail on Kubernetes.
+        ++ builtins.concatMap (
+          name:
+          let
+            group = userVars.wireguardUsers.${name}.group or null;
+            known = [
+              "admin"
+              "family"
+              "friends"
+              "guests"
+            ]
+            ++ builtins.attrNames (userVars.vpn.groups or { });
+          in
+          if builtins.elem group known then
+            [ ]
+          else
+            [
+              "wireguardUsers.${name}.group = \"${toString group}\" isn't a VPN group: ${builtins.concatStringsSep ", " known} (vpn.groups adds more)"
+            ]
         ) (builtins.attrNames (userVars.wireguardUsers or { }));
     };
 
@@ -123,6 +152,21 @@ userVars: rec {
     ++ (
       if networkStack == "cilium" && layers.metallb then
         [ "network.stack = \"cilium\": leave metallb off (Cilium gives services their addresses)" ]
+      else
+        [ ]
+    )
+    # Cilium hands out services' addresses from metallbPool (cilium-app.nix):
+    # without one, no service gets an address. On one machine they are the
+    # node's own address, which only k3s' load balancer (flannel's) serves.
+    ++ (
+      if networkStack == "cilium" && single then
+        [
+          "network.stack = \"cilium\" doesn't work with profile = \"single\": services are on the node's address, which Cilium's load balancer can't hand out. Use the default network stack (flannel) on one machine"
+        ]
+      else if networkStack == "cilium" && ipPools.metallb == "" then
+        [
+          "network.stack = \"cilium\" needs metallbPool: Cilium gives services (nginxIp, piholeIp, wireguardIp) their addresses from it"
+        ]
       else
         [ ]
     )

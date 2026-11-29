@@ -272,13 +272,15 @@ The platform's services get fixed LAN addresses, so your router and devices can 
 | `wireguardIp` | `"192.168.1.194"` | the VPN (UDP 51820), and the VPN-only Nextcloud proxy (TCP 443) |
 | `upstreamDns` | `"192.168.1.1"` | where Pi-hole forwards what it doesn't block: usually your router |
 
-All of them must be in your LAN's subnet, **outside your router's DHCP range**, and inside `metallbPool`. With `profile = "single"` there's no pool: everything answers on the node's own address. With Cilium, Cilium hands out the same addresses from `metallbPool`.
+All of them must be in your LAN's subnet, **outside your router's DHCP range**, and inside `metallbPool`. With `profile = "single"` there's no pool: everything answers on the node's own address (k3s' own load balancer). With Cilium, Cilium hands out the same addresses from `metallbPool`, so it needs one, and it doesn't work with `profile = "single"`: both are configuration errors.
 
 ### `lan.subnet` and `lan.restrictClusterPorts`
 
 `lan.subnet` (`"192.168.1.0/24"`) is your home network; the VPN's `family` group may reach all of it, and lan apps (`exposure = "lan"`, the default) answer it, the VPN and the pod network only.
 
 `lan.restrictClusterPorts = true` makes the ports the nodes use among themselves (the Kubernetes API 6443, kubelet 10250, flannel's VXLAN 8472/udp, MetalLB 7946, NodePorts) answer only `lan.subnet`; SSH stays open. Recommended once `lan.subnet` is right: flannel's VXLAN is unauthenticated, so anyone who can reach a node on it can inject packets into the pod network. It's off by default because a wrong `lan.subnet` would cut the nodes apart.
+
+NodePorts are forwarded to pods before the firewall's input rules see them, so they get a rule of their own (in the `mangle` table's `FORWARD` chain): connections to ports 30000-32767 from anywhere but `lan.subnet` and the pod network are dropped. With Cilium that rule sees nothing (Cilium handles NodePorts in eBPF, before iptables); there, and with MetalLB, nixlab's own LoadBalancer Services (the gateway or edge proxy, Pi-hole, WireGuard) have no NodePorts at all (`allocateLoadBalancerNodePorts: false`), whatever this setting says. k3s' own load balancer (`profile = "single"`, or `metallb.enable = false`) needs them, so they stay there. A Service that already has NodePorts keeps them until it's recreated (`kubectl delete service <name>`; the GitOps controller makes it again), and your own NodePort or LoadBalancer Services keep theirs.
 
 ### The VPN
 

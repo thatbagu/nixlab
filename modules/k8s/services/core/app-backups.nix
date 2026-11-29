@@ -73,11 +73,42 @@ let
         # the volume itself otherwise.
         copyMethod = if vars.layers.longhorn then "Clone" else "Direct";
         storageClassName = vars.storageClass;
-        cacheStorageClassName = vars.storageClass;
+        # restic's cache: rebuilt from the repository when lost, so kept out
+        # of Longhorn's nightly backups (below).
+        cacheStorageClassName =
+          if vars.layers.longhorn then noBackupClass.metadata.name else vars.storageClass;
         cacheCapacity = "1Gi";
         pruneIntervalDays = 7;
         inherit (a) retain;
       };
+    };
+  };
+
+  # Longhorn's class, but out of its nightly backups (backups.enable): a
+  # volume with no recurring-job labels joins the "default" group, which
+  # that job covers; this class gives its volumes a group of their own,
+  # which no job uses. (VolSync takes only a class for its caches, no
+  # labels.) Parameters as the chart's "longhorn" class.
+  noBackupClass = {
+    apiVersion = "storage.k8s.io/v1";
+    kind = "StorageClass";
+    metadata.name = "longhorn-nobackup";
+    provisioner = "driver.longhorn.io";
+    allowVolumeExpansion = true;
+    reclaimPolicy = "Delete";
+    volumeBindingMode = "Immediate";
+    parameters = {
+      numberOfReplicas = "3";
+      staleReplicaTimeout = "30";
+      fsType = "ext4";
+      dataLocality = "disabled";
+      dataEngine = "v1";
+      recurringJobSelector = builtins.toJSON [
+        {
+          name = "nobackup";
+          isGroup = true;
+        }
+      ];
     };
   };
 in
@@ -141,7 +172,9 @@ in
         syncWave = 6;
         yamls =
           assert lib.assertMsg (b.errors == [ ]) (lib.concatStringsSep "\n" b.errors);
-          map (v: builtins.toJSON (replicationSource v)) volumes;
+          map builtins.toJSON (
+            lib.optional vars.layers.longhorn noBackupClass ++ map replicationSource volumes
+          );
       };
     })
   ];

@@ -2,8 +2,9 @@
 # (Traefik).
 # - :80 goes to the gateway;
 # - :443 is routed by the TLS server name: your domains (edge.domains) to
-#   the gateway, Nextcloud's name refused outright (it is VPN-only), and anything
-#   else to the Telegram proxy when it's on (its fake-TLS hides in there);
+#   the gateway, VPN-only names (Nextcloud's, single sign-on's) refused
+#   outright, and anything else to the Telegram proxy when it's on (its
+#   fake-TLS hides in there);
 # - every edge.tcp port is forwarded as raw TCP.
 # The gateway gets each client's real address with the PROXY protocol.
 { lib, vars, ... }:
@@ -19,6 +20,11 @@ let
     ip = vars.ipPools.nginxExternal;
   };
   tcpPorts = lib.attrNames vars.edge.tcp;
+  # Names only served through the VPN (they resolve to its proxy): refused
+  # here, so the public side never answers for them.
+  vpnOnlyHosts =
+    lib.optional vars.features.nextcloud "nextcloud.${vars.domain}"
+    ++ lib.optional vars.features.sso vars.sso.host;
 
   config =
     lib.concatStringsSep "\n" (
@@ -48,7 +54,7 @@ let
             bind :443
             tcp-request inspect-delay 5s''
       ]
-      ++ lib.optional vars.features.nextcloud "  tcp-request content reject if { req.ssl_sni -i nextcloud.${vars.domain} }"
+      ++ map (h: "  tcp-request content reject if { req.ssl_sni -i ${h} }") vpnOnlyHosts
       ++ [ "  tcp-request content accept if { req.ssl_hello_type 1 }" ]
       ++ lib.concatMap (d: [
         "  use_backend b_gateway_https if { req.ssl_sni -m str ${d} }"

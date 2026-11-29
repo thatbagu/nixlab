@@ -27,6 +27,11 @@
     ];
   };
 
+  # k3s' servicelb forwards a Local-policy Service's traffic to the
+  # Service's NodePort on the node (klipper-lb's DEST_PORT); MetalLB answers
+  # at the address itself.
+  lbNodePorts = layers: !layers.metallb;
+
   lbService =
     {
       ip,

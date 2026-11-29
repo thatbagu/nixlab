@@ -58,111 +58,24 @@ let
     };
   };
 
-  dumpPvc = {
-    apiVersion = "v1";
-    kind = "PersistentVolumeClaim";
-    metadata = {
-      name = "nextcloud-db-dumps";
-      namespace = nextcloudNs;
-    };
-    spec = {
-      accessModes = [ "ReadWriteOnce" ];
-      storageClassName = vars.storageClass;
-      resources.requests.storage = "8Gi";
-    };
+  # (lib/pg-dump.nix, nixlab.database's too)
+  dump = import ../../../../lib/pg-dump.nix {
+    name = "nextcloud-db-dump";
+    namespace = nextcloudNs;
+    claim = "nextcloud-db-dumps";
+    inherit (vars) storageClass;
+    size = "8Gi";
+    schedule = b.dumpSchedule;
+    image = postgresImage;
+    host = "nextcloud-db";
+    user = "nextcloud";
+    database = "nextcloud";
+    passwordSecret = "nextcloud-db";
+    prefix = "nextcloud";
+    kept = dumpsKept;
   };
-
-  dumpCronJob = {
-    apiVersion = "batch/v1";
-    kind = "CronJob";
-    metadata = {
-      name = "nextcloud-db-dump";
-      namespace = nextcloudNs;
-    };
-    spec = {
-      schedule = b.dumpSchedule;
-      concurrencyPolicy = "Forbid";
-      successfulJobsHistoryLimit = 1;
-      failedJobsHistoryLimit = 3;
-      jobTemplate.spec = {
-        backoffLimit = 2;
-        activeDeadlineSeconds = 3600;
-        template.spec = {
-          restartPolicy = "OnFailure";
-          securityContext = {
-            runAsNonRoot = true;
-            runAsUser = 70; # postgres in the alpine image
-            runAsGroup = 70;
-            fsGroup = 70;
-            seccompProfile.type = "RuntimeDefault";
-          };
-          containers = [
-            {
-              name = "dump";
-              image = postgresImage;
-              securityContext = restricted;
-              env = [
-                {
-                  name = "PGHOST";
-                  value = "nextcloud-db";
-                }
-                {
-                  name = "PGUSER";
-                  value = "nextcloud";
-                }
-                {
-                  name = "PGDATABASE";
-                  value = "nextcloud";
-                }
-                {
-                  name = "PGPASSWORD";
-                  valueFrom.secretKeyRef = {
-                    name = "nextcloud-db";
-                    key = "password";
-                  };
-                }
-              ];
-              command = [
-                "/bin/sh"
-                "-ec"
-              ];
-              args = [
-                ''
-                  f="/dumps/nextcloud-$(date -u +%Y%m%dT%H%M%SZ).dump"
-                  pg_dump --format=custom --file="$f.partial"
-                  # A dump that can't be listed is broken; don't keep it.
-                  pg_restore --list "$f.partial" > /dev/null
-                  mv "$f.partial" "$f"
-                  echo "wrote $f ($(du -h "$f" | cut -f1))"
-                  ls -1t /dumps/nextcloud-*.dump | tail -n +${toString (dumpsKept + 1)} | xargs -r rm -f
-                  rm -f /dumps/*.partial
-                ''
-              ];
-              resources = {
-                requests = {
-                  cpu = "50m";
-                  memory = "64Mi";
-                };
-                limits.memory = "512Mi";
-              };
-              volumeMounts = [
-                {
-                  name = "dumps";
-                  mountPath = "/dumps";
-                }
-              ];
-            }
-          ];
-          volumes = [
-            {
-              name = "dumps";
-              persistentVolumeClaim.claimName = "nextcloud-db-dumps";
-            }
-          ];
-        };
-      };
-    };
-  };
+  dumpPvc = dump.pvc;
+  dumpCronJob = dump.cronJob;
 
   # Off-site copy of an NFS backup store to S3. rclone mirrors the store, so
   # deletions done by Longhorn's retention are mirrored too; enable bucket

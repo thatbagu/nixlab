@@ -538,13 +538,16 @@ rec {
       nixlab.backupVolumes = map (claim: { inherit namespace claim; }) backupClaims;
     };
 
-  # A PostgreSQL database for an app: one pod with its volume (backed up like
-  # an app's), a Service at <name>.<namespace>.svc:5432, and a generated
+  # A PostgreSQL database for an app: one pod with its volume, a Service at
+  # <name>.<namespace>.svc:5432, and a generated
   # password in the Secret <name>, key password (`nix run .#secrets -- sync`
   # makes it); the user and database are `username` and `database`. Use it
   # from your app with
   #   secretEnv.DB_PASSWORD = { secret = "<name>"; key = "password"; };
   # e.g. { nixlab, ... }: nixlab.database { name = "myapp-db"; namespace = "myapp"; }
+  # With backups on, a nightly pg_dump (backups.dumpSchedule) lands on the
+  # volume <name>-dumps, which is what's backed up, not the live database's
+  # files (lib/pg-dump.nix); nixlab restore-db restores from it.
   database =
     {
       name,
@@ -560,8 +563,32 @@ rec {
         "app.kubernetes.io/name" = name;
       };
       claim = "${name}-data";
+      dumps = vars.backups.enable || vars.backups.apps.enable;
+      dump = import ./pg-dump.nix {
+        name = "${name}-dump";
+        inherit namespace image database;
+        claim = "${name}-dumps";
+        inherit (vars) storageClass;
+        size = storage;
+        schedule = vars.backups.dumpSchedule;
+        host = name;
+        user = username;
+        passwordSecret = name;
+        prefix = database;
+        # nixlab restore-db and restore-all find the databases by it.
+        labels."nixlab/database" = name;
+      };
     in
     {
+      # Its nightly dump, with backups on (next to it, as Nextcloud's).
+      applications."${name}-dump" = lib.mkIf dumps {
+        inherit namespace;
+        syncWave = syncWave + 1;
+        yamls = map builtins.toJSON [
+          dump.pvc
+          dump.cronJob
+        ];
+      };
       applications.${name} = {
         inherit namespace syncWave;
         yamls = map builtins.toJSON [
@@ -677,14 +704,20 @@ rec {
           }
         ];
       };
-      # Its password, generated; username and database, literal.
+      # Its password, generated; username and database, literal. (Postgres
+      # reads it only when it creates the database.)
       nixlab.appSecrets.${name} = {
         inherit namespace;
         keys.password = {
           generate = 32;
+          database = "kubectl -n ${namespace} exec statefulset/${name} -- psql -U ${username} -d ${database} -c \"ALTER USER ${username} PASSWORD '<new password>'\"";
         };
       };
-      nixlab.backupVolumes = [ { inherit namespace claim; } ];
+      # Its dumps, not its live files.
+      nixlab.backupVolumes = lib.optional dumps {
+        inherit namespace;
+        claim = "${name}-dumps";
+      };
     };
 
   # One app, two ways to run it: on Kubernetes (like nixlab.webApp), or
@@ -812,6 +845,8 @@ rec {
     # A module (it needs pkgs to read the file), returned inside imports:
     # app modules return attrsets.
     {
+      # (move-app refuses these: lib/apps-data.nix)
+      nixlab.composeApps = [ name ];
       imports = [
         (
           { pkgs, ... }:

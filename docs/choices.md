@@ -103,7 +103,7 @@ The [NAS](./nas.md) adds a third place: native apps can keep their data on it (`
 ## Backups
 
 - **Longhorn's** (`backups.enable`, needs Longhorn): every volume, to S3 or NFS, nightly.
-- **Per-app** (`backups.apps.enable`): each app's volumes with restic (VolSync on Kubernetes, restic natively), to S3. Works with local-path too, and the same repository layout in both runtimes, so data can move between them.
+- **Per-app** (`backups.apps.enable`): each app's volumes with restic (VolSync on Kubernetes, restic natively), to S3. Works with local-path too. The repositories differ between the runtimes (one per volume on Kubernetes, `<namespace>-<claim>`; one per app natively, `<namespace>-<name>`), so a backup doesn't follow an app that switches runtime: `nixlab move-app` copies its data directly.
 
 See [Backups](./backups.md).
 
