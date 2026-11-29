@@ -257,7 +257,7 @@ nodes.mymaster.address = "192.168.1.10";
 
 ### `edge`
 
-HAProxy at `nginxIp`, in front of the gateway, so one address and port 443 can serve several things. Off by default (the gateway owns `nginxIp`); on with `edge.enable` or `telegramProxy.enable`. Needs `ingress.enable`.
+HAProxy at `nginxIp`, in front of the gateway, so one address and port 443 can serve several things. Off by default (the gateway owns `nginxIp`); on with `edge.enable` or `apps.telegram-proxy.enable`. Needs `ingress.enable`.
 
 - `:80` goes to the gateway.
 - `:443` is routed by TLS server name: `domain`, `edge.domains` and their subdomains go to the gateway; `nextcloud.<domain>` is refused (it's VPN-only); anything else goes to the Telegram proxy when it's on, otherwise the gateway.
@@ -301,7 +301,7 @@ On a running cluster under Argo CD, a layer or app you turn off (in `vars.nix`, 
 
 `gitops.engine` picks the controller: `"argocd"` (the default, with its web UI) or `"flux"` (no UI, lighter; `flux get kustomizations` on the master). See [Architecture: Flux](./architecture.md#flux-instead-of-argo-cd). **Switching a running cluster** is this one setting: on the next deploy the master removes the engine no longer in use (its namespace, CRDs and objects), then the new one installs itself and takes over everything as it is. Nothing the old engine deployed is deleted or recreated: Argo CD's Applications lose the finalizer that would delete their resources, and Flux's Kustomizations stop pruning, before either goes. Turning `gitops.enable` off removes both, and k3s' auto-deploy takes over. (A VM test switches a running cluster both ways: `vm-gitops-switch`.) Don't delete `argocd` or `flux-system` by hand: an engine still running deletes what its objects deployed.
 
-Some parts need others, and `nix flake check` (and every render or node build) lists any combination that can't work, e.g. `nextcloud.enable` needs `vpn`, `pihole` and `certManager`; `signalProxy.enable` needs `ingress` and `certManager` (and is off without Cloudflare); `backups.enable` needs `longhorn`.
+Some parts need others, and `nix flake check` (and every render or node build) lists any combination that can't work, e.g. `nextcloud.enable` needs `vpn`, `pihole` and `certManager`; `apps.signal-proxy` needs `ingress`, `certManager` and Cloudflare; `backups.enable` needs `longhorn`.
 
 ### A minimal cluster
 
@@ -318,7 +318,6 @@ pihole.enable = false;
 vpn.enable = false;
 cloudflare.enable = false;
 nextcloud.enable = false;
-signalProxy.enable = false;
 ```
 
 The nodes still get everything else nixlab does for them (impermanence, SOPS, the hardened SSH and firewall, upgrades), and your `apps/` still deploy (through k3s' auto-deploy). Keep `gitops.enable = true` to have Argo CD alone manage your apps from git. Turn layers back on one at a time as you need them.
@@ -347,13 +346,13 @@ Single sign-on with OpenID Connect at `https://auth.<domain>`, with automatic lo
 
 [Gatus](https://github.com/TwiN/gatus) at `https://status.<domain>`, with a monitor per app, made from your apps: nothing to list. See [Adding Apps: A status page](./adding-charts.md#a-status-page-for-your-apps).
 
-### `signalProxy.enable`
+### The proxies: `apps.signal-proxy`, `apps.telegram-proxy`
 
-On by default with Cloudflare: a [Signal TLS proxy](./services.md#signal-proxy) at `signal.<domain>`, for people where Signal is blocked. It only runs with `cloudflare.enable` (it needs a publicly trusted certificate and public DNS).
+They're in the [App Catalog](./catalog.md) now, off by default (`apps.signal-proxy.enable = true`). Both run on Kubernetes only: the platform routes them in ways that have no native counterpart.
+- **Signal** (`signal.<domain>`): a [Signal TLS proxy](./services.md#signal-proxy) for people where Signal is blocked. Only with `cloudflare.enable`, for a publicly trusted certificate and public DNS.
+- **Telegram** (`telegram.<domain>:443`): a Telegram (MTProto) proxy with fake TLS: to anyone watching, its traffic looks like HTTPS to `www.google.com`. It shares port 443 with your websites through the [edge proxy](#edge) (turned on with it), which sends it every TLS connection that isn't for one of your domains. Needs the secret `telegram_proxy_secret`, 32 hex characters (`openssl rand -hex 16`). With Cloudflare, DDNS keeps `telegram.<domain>` pointed at your public IP; forward port 443 on your router to `nginxIp`. In Telegram, add a proxy with server `telegram.<domain>`, port `443` and secret `ee` + `telegram_proxy_secret` + `7777772e676f6f676c652e636f6d`.
 
-### `telegramProxy.enable`
-
-A Telegram (MTProto) proxy with fake TLS: to anyone watching, its traffic looks like HTTPS to `www.google.com`. It shares port 443 with your websites through the [edge proxy](#edge) (turned on with it), which sends it every TLS connection that isn't for one of your domains. Needs the secret `telegram_proxy_secret`, 32 hex characters (`openssl rand -hex 16`). With Cloudflare, DDNS keeps `telegram.<domain>` pointed at your public IP; forward port 443 on your router to `nginxIp`. In Telegram, add a proxy with server `telegram.<domain>`, port `443` and secret `ee` + `telegram_proxy_secret` + `7777772e676f6f676c652e636f6d`.
+Before v0.33 they were `signalProxy.enable` (on by default with Cloudflare) and `telegramProxy.enable`; those settings now fail with a message saying where they went.
 
 ---
 
