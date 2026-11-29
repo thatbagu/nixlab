@@ -29,7 +29,7 @@ It creates your lab's repo, writes nixlab's installer to a USB stick (the disk y
 
 ### Breaking
 
-#### Apps are private by default: exposure
+#### Apps are private by default: exposure (#209)
 Every app now has an exposure level, `exposure = "lan" | "public" | "none"`, and the default is **`"lan"`**: only your LAN, the VPN (and the pod network) reach it; anyone else gets 403. Until now every routed app answered anyone who reached the gateway, so with port 443 forwarded (the edge proxy, a public site, the tunnel) every app was on the internet. An app that must be public says so: `exposure = "public"` on `webApp`, `app`, `composeApp`, `chartApp`, or `apps.<name>.exposure` for catalog apps. A host under one of `edge.domains` is public by default. `"none"` keeps the app without a route; `"vpn"` comes in a later release. nixlab's own pages: Pi-hole's and Grafana's are lan, the status page follows the new `statusPage.exposure` (`"lan"`), and the login page is public only if an app behind it is.
 - **Traefik:** an allow-list middleware on each lan route (Traefik's CRD provider is now on whenever there's one).
 - **Cilium's gateway:** lan apps move to a second gateway at a new address, `lanGatewayIp` (required once there's a lan route, Pi-hole's page included), open only to the LAN, the pod network and the VPN.
