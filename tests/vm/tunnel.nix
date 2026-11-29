@@ -50,7 +50,7 @@ testLib.mkVmTest {
   };
   extraNodes = {
     vps = {
-      imports = [ ../../modules/nixos/tunnel/server.nix ];
+      imports = [ ../../modules/nixos/extras/tunnel/server.nix ];
       services.nixlab-tunnel-server = {
         enable = true;
         # The test token, as in secrets/k8s/tunnel/tunnel.yaml.

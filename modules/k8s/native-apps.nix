@@ -1,5 +1,5 @@
 # Native apps (nixlab.app with runtime = "native"): they run on a node, as
-# a NixOS service or a Podman container (modules/nixos/native-apps), and get the
+# a NixOS service or a Podman container (modules/nixos/native/apps), and get the
 # platform from here: a Service with no pods whose endpoint is the node's
 # address and the app's port, so the gateway routes https://<host> to it with
 # a certificate, and the route's name reaches Pi-hole/ExternalDNS like any

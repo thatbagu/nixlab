@@ -13,11 +13,11 @@ in
 {
   imports = [
     ./configuration.nix
-    ./native-apps
-    ./native-gateway
-    ./native-vpn
-    ./native-monitoring
-    ./tunnel
+    ../native/apps
+    ../native/gateway
+    ../native/vpn
+    ../native/monitoring
+    ../extras/tunnel
   ];
 
   config = {

@@ -18,11 +18,11 @@ in
     ./impermanence
     ./disko
     ./encryption
-    ./k3s
-    ./nas
-    ./power
-    ./tailscale
-    ./cluster/bootstrap.nix
+    ../cluster/k3s.nix
+    ../extras/nas
+    ../extras/power
+    ../extras/tailscale
+    ../cluster/bootstrap.nix
     ./auto-upgrade
   ];
 

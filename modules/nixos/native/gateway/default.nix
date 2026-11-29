@@ -19,7 +19,7 @@
 }:
 
 let
-  k8sVars = import ../../vars/derive.nix userVars;
+  k8sVars = import ../../../vars/derive.nix userVars;
   kube = userVars.kubernetes.enable or true;
   masters = nixlab.nodes.masters userVars;
   here = !kube && masters != [ ] && (lib.head masters).hostname == hostname;

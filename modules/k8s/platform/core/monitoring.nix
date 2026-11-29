@@ -33,8 +33,8 @@ let
       alerts = a;
     }).config;
 
-  # Each node's last nightly upgrade (modules/nixos/auto-upgrade writes it there),
-  # for the NixlabUpgradeFailed alert.
+  # Each node's last nightly upgrade (modules/nixos/base/auto-upgrade writes
+  # it there), for the NixlabUpgradeFailed alert.
   textfileArg = "--collector.textfile.directory=/host/root/var/lib/nixlab-metrics";
 
   values = {
@@ -262,8 +262,9 @@ let
     };
 
   # Disk health (SMART) from every node: smartctl_exporter runs on the nodes
-  # themselves (it needs raw disk access; modules/nixos/configuration.nix), reached
-  # at each node's address (modules/nixos/configuration.nix opens 9633 to the LAN).
+  # themselves (it needs raw disk access; modules/nixos/base/configuration.nix),
+  # reached at each node's address (modules/nixos/base/configuration.nix opens
+  # 9633 to the LAN).
   smartScrape = {
     job_name = "smartctl";
     scrape_interval = "60s";
