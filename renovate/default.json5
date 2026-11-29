@@ -78,6 +78,16 @@
       labels: ["nixlab-release"],
     },
     {
+      // Longhorn upgrades one minor version at a time only (1.11 -> 1.12 ->
+      // 1.13): each minor is its own pull request, and none merges by
+      // itself. v0.32.0 shipped a 1.11 -> 1.13 jump that Renovate merged as
+      // one update.
+      matchPackageNames: ["longhorn"],
+      separateMultipleMinor: true,
+      automerge: false,
+      labels: ["storage"],
+    },
+    {
       // New major versions (charts, images) wait for you: read their
       // release notes first.
       matchUpdateTypes: ["major"],
