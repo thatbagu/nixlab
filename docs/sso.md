@@ -27,6 +27,7 @@ sequenceDiagram
 - **Dex trusts only Caddy.** It listens on localhost inside the VPN pod, so nothing else in the cluster or on the network can reach it. Caddy strips `X-Remote-User` from every incoming request and sets it itself, and only for requests from a known VPN address.
 - **Requests from anywhere else get no identity:** apps exchanging codes, or a peer without an entry in `wireguardUsers`. Apps reach Dex for that exchange through the cluster: `auth.<domain>` resolves to the VPN pod inside the cluster.
 - **Your identity** is your `nextcloudUser`, or your VPN user name if you don't set one. Existing Nextcloud accounts keep working.
+- **Nextcloud is only for VPN users with `nextcloudUser`.** Caddy serves `nextcloud.<domain>` only to their addresses; everyone else (a guest, say) gets a 403, and so never gets a Nextcloud account. Your own apps take every VPN user. A VPN user without `nextcloudUser` can't be named like a Nextcloud account (`admin`, or someone else's `nextcloudUser`): the render refuses it, because their identity would be that account's name.
 
 Off the VPN, `auth.<domain>` isn't reachable at all, just like Nextcloud.
 

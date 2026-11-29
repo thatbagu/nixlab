@@ -29,6 +29,15 @@ It creates your lab's repo, writes nixlab's installer to a USB stick (the disk y
 
 ### Breaking
 
+#### Vaultwarden sign-ups are off by default (#206)
+`apps.vaultwarden.signups` now defaults to false, like Forgejo's: anyone who found the page could make an account. For your first account, set it true, push, sign up, then remove it. A lab that relied on open sign-ups sets `apps.vaultwarden.signups = true`.
+
+#### A misspelled app setting is an error (#206)
+`apps.<name>` accepts only its typed settings (`enable`, `host`, `node`, `runtime`, `nixos`, `auth`, ...) and the ones its catalog entry documents: anything else (`apps.vaultwarden.singups`) is refused with the known settings listed, instead of silently ignored.
+
+#### Nextcloud only for VPN users with `nextcloudUser`, with single sign-on (#206)
+With `sso.enable`, Nextcloud now answers only VPN users with `nextcloudUser` (others get a 403), as without single sign-on; before, every VPN user got an account on first visit. A VPN user without `nextcloudUser` named like a Nextcloud account (`admin`, or another user's `nextcloudUser`) is refused: rename them or give them `nextcloudUser`.
+
 #### The Signal and Telegram proxies are catalog apps, off by default (#197)
 `signalProxy.enable` and `telegramProxy.enable` become `apps.signal-proxy.enable` and `apps.telegram-proxy.enable`, in the App Catalog. The Signal proxy is no longer on by default with Cloudflare. Both run on Kubernetes only. The old settings fail with a message saying where they went.
 
@@ -41,6 +50,10 @@ Your settings can be `vars.nix`, `vars.toml` or `vars.yaml`: the same settings, 
 Change `ingress.implementation` (Traefik ↔ Cilium's gateway) and deploy: the Gateway, with its certificates, moves to the new class, the old implementation's app goes, and the routes answer again at the same address. VM-tested both ways.
 
 ### Fixes
+- **The login lets in only `auth.allowedEmails` (#206):** oauth2-proxy was also given the email domain `*`, which lets every account in whatever the emails file says: any GitHub or Google account passed `auth = true`. Only the emails file is left.
+- **The login trusts only Traefik's forwarded headers (#206):** the forward-auth middleware passed the client's own `X-Forwarded-*` headers to oauth2-proxy (`trustForwardHeader`); now Traefik sets them from the request. The session cookie stays for the whole domain, which the login across app hosts needs; the docs now say what that means.
+- **Pods don't get a Kubernetes API token (#206):** `webApp`, `database` and the Signal and Telegram proxies set `automountServiceAccountToken = false` (`webApp`'s `serviceAccountToken = true` for an app that needs it), and the database and the proxies' containers can't escalate privileges.
+- **The Signal proxy's image is pinned (#206):** `nginx:stable-alpine` becomes a version with its digest, which Renovate updates.
 - **cert-manager is scraped again (#205):** the scrape config asked for a port named `tcp-prometheus-servicemonitor`, but cert-manager's Service calls it `http-metrics`, so `CertificateExpiringSoon` and `CertificateNotReady` could never fire. A test now reads the port name from the rendered chart.
 - **Longhorn is scraped again (#205):** Longhorn 1.13's NetworkPolicies let only its own pods reach longhorn-manager, so Prometheus was refused and the Longhorn alerts couldn't fire. The chart's `networkPolicies.metricsScrapeSources` now lets the monitoring namespace's Prometheus in.
 - **An alert when a scrape job finds nothing (#205):** `ScrapeJobMissing` (light flavor) fires when one of nixlab's scrape jobs has no target at all, which `TargetDown` can't see.

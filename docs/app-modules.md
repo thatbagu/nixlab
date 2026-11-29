@@ -51,6 +51,7 @@ What it renders:
 | `replicas` | `1` | apps with `storage` are replaced, not rolled, on update |
 | `resources` | 50m CPU / 64Mi requested, 512Mi limit | |
 | `runAsUser` | `null` | a UID, if the image can run as non-root |
+| `serviceAccountToken` | `false` | mount the pod's Kubernetes API token: only for an app that talks to the Kubernetes API (the namespace's `default` ServiceAccount: give it a Role in `extraResources`) |
 | `responseHeaders` | `{ }` | set on every response: `{ "Cache-Control" = "no-store"; }` |
 | `routeRules` | `null` | the HTTPRoute's rules in full (Gateway API); each rule gets the app as its backend unless it names one |
 | `healthcheck` | `"/"` | the path the status page checks |
