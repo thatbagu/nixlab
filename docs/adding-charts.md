@@ -220,12 +220,14 @@ It becomes one app, like `nixlab.webApp`:
 - **The route:** `service` gets `https://paperless.<domain>`, on the container side of its first `ports` entry (or `port = ...;`).
 - **The other services** (database, Redis…) run next to it in the same pod, and reach each other by their Compose names, as in Compose. So two services can't listen on the same port.
 - **Named volumes** become volumes, backed up like any app's.
-- **`environment`, `command` and `entrypoint`** carry over. `depends_on` and healthchecks are ignored: Kubernetes restarts a service until what it needs is up.
+- **`environment`, `command` and `entrypoint`** carry over, and so do `user` (as numbers), `working_dir`, `cap_add`/`cap_drop`, `extra_hosts`, `tmpfs` (in memory) and the routed service's `devices`.
+- **Ignored:** `depends_on`, healthchecks and `restart` (Kubernetes restarts a service until what it needs is up), `container_name`, `labels`, `logging`, `expose`, `links` and `networks` (the services share one network).
 
 Not supported, each with an error saying what to do instead:
 - **bind mounts** (`./data:/data`): use a named volume, so the data is backed up;
 - **`build`:** push the image to a registry first;
-- **`env_file`:** put values in `environment`, and passwords in `secretEnv` (any `webApp` setting works here too).
+- **`env_file`:** put values in `environment`, and passwords in `secretEnv` (any `webApp` setting works here too);
+- **any other key** (`privileged`, `network_mode`, `secrets`, `configs`, `security_opt`, ...): nixlab refuses it rather than run the service without it.
 
 **Natively on a node:** add `runtime = "native"; node = "<hostname>";` and the same file runs under Podman on that node, without Kubernetes.
 - **The route:** `service` gets the route, on the node's side of its first `ports` entry (`"8080:80"`: 8080).

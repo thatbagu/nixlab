@@ -63,6 +63,7 @@ What it renders:
 | `vpnEgress` | `null` | `{ provider; env ? { }; secretEnv ? { }; }`: outgoing traffic through a VPN provider (gluetun, with a kill switch) |
 | `sidecars` | `[ ]` | more containers in the pod (Kubernetes container attrsets); they mount volumes by claim name, `<name>-<path with / as ->` |
 | `extraVolumes`, `extraMounts` | `[ ]` | more pod volumes (e.g. a ConfigMap) and the container's mounts of them |
+| `container` | `{ }` | more fields for the app's container (e.g. `workingDir`, `securityContext.capabilities`), merged over nixlab's |
 | `hostAliases` | `[ ]` | the pod's `/etc/hosts` entries (`{ ip; hostnames; }`) |
 | `preferWorkers` | `true` | schedule on workers when there are any (the master keeps running pods if no worker can) |
 | `syncWave` | `4` | see [Sync waves](#sync-waves) |
@@ -83,7 +84,20 @@ One description, two places to run (`runtime`). On Kubernetes it is `webApp` (`s
 | `stateOn` | `"node"` | native: `"nas"` keeps `state` on the [NAS](./nas.md) (a dataset per app, mounted over NFS) |
 | `devices` | `[ ]` | host devices; natively Podman passes just the device, unprivileged |
 
-Natively, `auth = true` is refused (the login runs in the Kubernetes gateway), and the app's port stays closed to the LAN: only the gateway reaches it. With monitoring on, `NixlabNativeAppDown` fires when a native app stops.
+Natively, the app's port stays closed to the LAN: only the gateway reaches it. With monitoring on, `NixlabNativeAppDown` fires when a native app stops. Of the other `webApp` options, natively:
+
+| Option | Natively |
+|---|---|
+| `env`, `secretEnv` | the container's environment; with `nixos`, the environment of the app's systemd service (the one named like the app, else the one with its `state`; refused if there's neither) |
+| `command`, `args` | the container's entrypoint and arguments (image apps) |
+| `resources` | Podman limits: `limits.memory` is `--memory`, `requests.memory` `--memory-reservation`, `limits.cpu` `--cpus` (`requests.cpu` only schedules pods: it has no native meaning) |
+| `runAsUser` | `--user=<uid>:<uid>`, and its `state` directories are that user's |
+| `hostAliases` | `--add-host` entries |
+| `responseHeaders` | set by the gateway, Kubernetes' or Caddy |
+| `replicas = 1`, `serviceAccountToken = false`, `preferWorkers` | accepted (one copy, on `node`, no Kubernetes API) |
+| `vpnEgress`, `routeRules`, `sidecars`, `extraResources`, `extraVolumes`, `extraMounts`, `claims`, `mounts`, `container`, `auth`, other `replicas`, `serviceAccountToken = true` | refused, with what to do instead (`vpnEgress` especially: natively the traffic would go out directly, with no kill switch) |
+
+With `nixos`, the container options (`command`, `args`, `devices`, `resources`, `runAsUser`, `hostAliases`) are refused: set their equivalent in the module (e.g. `systemd.services.<name>.serviceConfig.MemoryMax`). A misspelt option is refused natively too, as on Kubernetes.
 
 ## `nixlab.composeApp`
 
@@ -95,12 +109,14 @@ Natively, `auth = true` is refused (the login runs in the Kubernetes gateway), a
 | `host`, `namespace` | as `webApp` | |
 | `volumeSizes` | 1Gi each | per named volume: `{ data = "10Gi"; }` |
 | `runtime` | `"kubernetes"` | or `"native"`, with `node` (and optionally `stateOn = "nas"`) |
-| anything else | | passed to `webApp` (e.g. `secretEnv`, `auth`) |
+| anything else | | passed to `webApp` (e.g. `secretEnv`, `auth`); natively, as `nixlab.app`'s (above) |
 
 How a Compose file maps:
 - **On Kubernetes**, every service is a container in **one pod**. Their Compose names point at `127.0.0.1`, so they reach each other as in Compose, and two can't listen on the same port. Named volumes become volumes (`<name>-<volume>`), backed up.
 - **Natively**, the services run under Podman in one network, restart together, and named volumes are directories in `/var/lib/nixlab/<name>/<volume>`.
-- `environment`, `command` and `entrypoint` carry over; `depends_on` and healthchecks are ignored. Bind mounts, `build` and `env_file` are refused, each with a message saying what to do instead.
+- `environment`, `command`, `entrypoint`, `user` (numeric), `working_dir`, `cap_add`/`cap_drop`, `extra_hosts` (for the whole pod), `tmpfs` (in memory) and `devices` (the routed service's) carry over, on both runtimes.
+- Ignored: `depends_on`, `healthcheck`, `restart` (Kubernetes and systemd restart services anyway), `container_name`, `labels`, `logging`, `expose`, `links` and `networks` (the services share one network), and `build` when there's an `image`.
+- Any other key (`privileged`, `network_mode`, `pid`, `ipc`, `secrets`, `configs`, `security_opt`, `sysctls`, ...) is refused, as are bind mounts, `build` without an image and `env_file`, each with a message saying what to do instead.
 
 ## `nixlab.chartApp`
 

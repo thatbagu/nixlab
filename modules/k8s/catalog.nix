@@ -2,10 +2,11 @@
 # app modules. Imported by nixidy.nix (a list known before the module system
 # runs: userVars is a special argument).
 #
-# An entry (catalog/<name>.nix) is data: meta, and the app in one or both
-# forms, `native` (its NixOS module) and `kubernetes` (its image). Which one
-# runs: apps.<name>.runtime, by default "kubernetes" when the lab runs k3s
-# (kubernetes.enable), else "native".
+# An entry (catalog/<name>.nix) is data: meta, and the app as `native` (its
+# NixOS module: natively, or on Kubernetes as an image built from it,
+# lib/oci.nix), or as `module` (a nixidy module the platform routes, on
+# Kubernetes only). Where it runs: apps.<name>.runtime, by default
+# "kubernetes" when the lab runs k3s (kubernetes.enable), else "native".
 {
   lib,
   userVars,
@@ -133,6 +134,24 @@ in
       let
         rt = runtimeOf name a;
         can = cat.runtimesOf catalog.${name};
+        # An entry with a module: the platform places and routes it (the
+        # edge proxy, at its fixed name), so the settings appOf reads would
+        # be silently ignored.
+        fixed = lib.optionals (catalog.${name} ? module) (
+          lib.filter
+            (
+              k:
+              !(lib.elem (a.${k} or null) [
+                null
+                false
+              ])
+            )
+            [
+              "host"
+              "node"
+              "auth"
+            ]
+        );
       in
       if
         !(lib.elem rt [
@@ -162,6 +181,11 @@ in
         [
           "apps.${name}.nixos: ${name} has no NixOS form to apply it to (it runs only on Kubernetes)"
         ]
+      else if fixed != [ ] then
+        map (
+          k:
+          "apps.${name}.${k}: ${name} is placed and routed by the platform (the edge proxy, at its fixed name), not as an app: remove the setting"
+        ) fixed
       else if (a.exposure or null) != null && catalog.${name} ? module then
         [
           "apps.${name}.exposure: ${name} is public by nature (the edge proxy routes it, not as an app): remove the setting"

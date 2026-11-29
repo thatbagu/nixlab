@@ -1,7 +1,8 @@
 # nixlab status: the whole lab on one screen, from your machine over SSH:
 # every node (reachable, Ready, its NixOS generation, its last nightly
 # upgrade, failed units, and with continuous deploys the commit it last
-# deployed), the GitOps controller's apps, certificates, backups and
+# deployed), the GitOps controller's apps, certificates, backups (Longhorn's
+# nightly one, database dumps, the off-site copy, per-app backups) and
 # Longhorn's volumes. Read-only.
 {
   pkgs,
@@ -59,9 +60,16 @@ mkTool {
     section "Nodes"
     printf '%-14s %-16s %-11s %-30s %s\n' NODE ADDRESS REACHABLE "LAST UPGRADE" "FAILED UNITS"
     ${lib.concatMapStrings (n: ''
-      if out=$(on ${lib.escapeShellArg (addressOf n)} 'systemctl show nixos-upgrade -p Result -p ExecMainExitTimestamp --value | paste -sd" "; systemctl --failed --no-legend --plain | wc -l; cat /var/lib/nixlab/deployed 2>/dev/null || true' 2>/dev/null); then
-        upgrade=$(sed -n 1p <<<"$out"); failed=$(sed -n 2p <<<"$out"); deployed=$(sed -n 3p <<<"$out")
+      if out=$(on ${lib.escapeShellArg (addressOf n)} 'systemctl show nixos-upgrade -p Result -p ExecMainExitTimestamp --value | paste -sd" "; systemctl --failed --no-legend --plain | wc -l; { readlink /nix/var/nix/profiles/system || echo "?"; readlink /run/current-system || echo "?"; nixos-version || echo "?"; } 2>/dev/null | paste -sd" "; cat /var/lib/nixlab/deployed 2>/dev/null || true' 2>/dev/null); then
+        upgrade=$(sed -n 1p <<<"$out"); failed=$(sed -n 2p <<<"$out"); generation=$(sed -n 3p <<<"$out"); deployed=$(sed -n 4p <<<"$out")
         printf '%-14s %-16s %-11s %-30s %s\n' ${lib.escapeShellArg n.hostname} ${lib.escapeShellArg (addressOf n)} yes "''${upgrade:--}" "$failed"
+        # Its NixOS generation: the system profile's generation number, the
+        # running system (/run/current-system) and its version.
+        if [[ -n "$generation" ]]; then
+          read -r profile current version <<<"$generation"
+          gen=''${profile#system-}; gen=''${gen%-link}
+          printf '%-14s NixOS %s, generation %s, running %s\n' "" "$version" "$gen" "$(basename "$current")"
+        fi
         # Continuous deploys (comin) record the commit and its result.
         if [[ -n "$deployed" ]]; then
           read -r sha result <<<"$deployed"
@@ -72,41 +80,52 @@ mkTool {
       fi
     '') nodes}
 
-    # The cluster's view, from the first master that answers.
+    # The cluster's view, from the first master that answers. A kubectl
+    # query that fails is an error (and the exit status), not "none".
     for m in "''${masters[@]}"; do
       on "$m" true 2>/dev/null || continue
       on "$m" 'bash -s' <<'REMOTE'
     export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
-    k() { kubectl "$@" 2>/dev/null; }
-    has() { k get crd "$1" >/dev/null; }
+    rc=0
+    # kubectl's output, or its error (on stderr, marked as one).
+    k() { local out; if out=$(kubectl "$@" 2>&1); then [ -z "$out" ] || printf '%s\n' "$out"; else printf 'ERROR: kubectl %s: %s\n' "$*" "$out" >&2; rc=1; return 1; fi; }
+    # The rows an awk filter keeps, or $2 when there are none (nothing, when
+    # the query failed).
+    rows() { local out; out=$(k "''${@:3}") || { rc=1; return 0; }; awk "$1" <<<"$out" | grep . || echo "$2"; }
+    has() { local out; out=$(k get crd "$1" -o name --ignore-not-found) || { rc=1; return 1; }; [ -n "$out" ]; }
     section() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
     section "Kubernetes nodes"
     k get nodes -o custom-columns='NODE:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,VERSION:.status.nodeInfo.kubeletVersion,OS:.status.nodeInfo.osImage'
     if has applications.argoproj.io; then
       section "Apps (Argo CD): not Synced and Healthy"
-      k -n argocd get applications --no-headers -o custom-columns='A:.metadata.name,S:.status.sync.status,H:.status.health.status' | grep -v 'Synced *Healthy' || echo "all Synced and Healthy"
+      rows '!/Synced +Healthy/' "all Synced and Healthy" -n argocd get applications --no-headers -o custom-columns='A:.metadata.name,S:.status.sync.status,H:.status.health.status'
     fi
     if has kustomizations.kustomize.toolkit.fluxcd.io; then
       section "Apps (Flux): not Ready"
-      k -n flux-system get kustomizations --no-headers -o custom-columns='A:.metadata.name,R:.status.conditions[?(@.type=="Ready")].status,S:.spec.suspend' | awk '$2 != "True" && $3 != "true"' | grep . || echo "all Ready (suspended ones aside)"
+      rows '$2 != "True" && $3 != "true"' "all Ready (suspended ones aside)" -n flux-system get kustomizations --no-headers -o custom-columns='A:.metadata.name,R:.status.conditions[?(@.type=="Ready")].status,S:.spec.suspend'
     fi
     if has certificates.cert-manager.io; then
       section "Certificates: not ready, or expiring within 14 days"
-      k get certificates -A --no-headers -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,EXPIRES:.status.notAfter' \
-        | awk -v soon="$(date -u -d '+14 days' +%Y-%m-%dT%H:%M:%SZ)" '$3 != "True" || $4 < soon' | grep . || echo "all ready"
+      soon=$(date -u -d '+14 days' +%Y-%m-%dT%H:%M:%SZ); export soon
+      rows '$3 != "True" || $4 < ENVIRON["soon"]' "all ready" get certificates -A --no-headers -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,EXPIRES:.status.notAfter'
     fi
+    # Longhorn's nightly backup (its RecurringJob runs as the CronJob
+    # backup-daily), the database dumps (<name>-dump) and the off-site copy.
+    section "Backups (last success)"
+    rows '$2 ~ /^(backup-daily|backup-offsite-copy)$|-dump$/' "no backup jobs" get cronjobs -A --no-headers -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,LAST-SUCCESS:.status.lastSuccessfulTime,SCHEDULE:.spec.schedule'
     if has replicationsources.volsync.backube; then
       section "Per-app backups (last run)"
       k get replicationsources -A --no-headers -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,LAST:.status.lastSyncTime,RESULT:.status.latestMoverStatus.result'
     fi
     if has volumes.longhorn.io; then
       section "Longhorn volumes: not healthy"
-      k -n longhorn-system get volumes.longhorn.io --no-headers -o custom-columns='NAME:.metadata.name,STATE:.status.state,ROBUSTNESS:.status.robustness' | grep -vE 'healthy|detached *unknown' || echo "all healthy"
+      rows '!/healthy|detached +unknown/' "all healthy" -n longhorn-system get volumes.longhorn.io --no-headers -o custom-columns='NAME:.metadata.name,STATE:.status.state,ROBUSTNESS:.status.robustness'
     fi
     section "Pods not running"
-    k get pods -A --no-headers | grep -vE 'Running|Completed' || echo "none"
+    rows '!/Running|Completed/' "none" get pods -A --no-headers
+    exit $rc
     REMOTE
-      exit 0
+      exit $?
     done
     echo; echo "No master answered over SSH: the cluster's view is unavailable." >&2
     exit 1

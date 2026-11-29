@@ -156,14 +156,28 @@ let
       ];
       hostnames = [ a.host ];
       rules = [
-        {
-          backendRefs = [
-            {
-              inherit (a) name;
-              port = 80;
-            }
-          ];
-        }
+        (
+          {
+            backendRefs = [
+              {
+                inherit (a) name;
+                port = 80;
+              }
+            ];
+          }
+          # responseHeaders, as nixlab.webApp sets them.
+          // lib.optionalAttrs (a.responseHeaders != { }) {
+            filters = [
+              {
+                type = "ResponseHeaderModifier";
+                responseHeaderModifier.set = lib.mapAttrsToList (n: v: {
+                  name = n;
+                  value = v;
+                }) a.responseHeaders;
+              }
+            ];
+          }
+        )
       ];
     };
   };
@@ -174,6 +188,13 @@ in
     default = [ ];
     internal = true;
     description = "The apps made by nixlab.composeApp (move-app refuses them).";
+  };
+
+  options.nixlab.nativeBackups = lib.mkOption {
+    type = lib.types.bool;
+    internal = true;
+    readOnly = true;
+    description = "Whether native apps' data on their node is backed up (per-app backups with an S3 target: modules/nixos/native-apps), for nix run .#routes.";
   };
 
   options.nixlab.nativeApps = lib.mkOption {
@@ -277,6 +298,10 @@ in
                       type = lib.types.listOf (lib.types.attrsOf lib.types.str);
                       default = [ ];
                     };
+                    podmanOptions = lib.mkOption {
+                      type = lib.types.listOf lib.types.str;
+                      default = [ ];
+                    };
                   };
                 }
               );
@@ -287,6 +312,21 @@ in
               type = lib.types.listOf lib.types.str;
               default = [ ];
               description = "Names that point at 127.0.0.1 in the app's network (the Compose services' names).";
+            };
+            podmanOptions = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [ ];
+              description = "More podman run options for its container (from resources, runAsUser, hostAliases, a Compose service's user, cap_add, ...).";
+            };
+            owner = lib.mkOption {
+              type = lib.types.nullOr lib.types.int;
+              default = null;
+              description = "The uid its container runs as (runAsUser): its data directories are its.";
+            };
+            responseHeaders = lib.mkOption {
+              type = lib.types.attrsOf lib.types.str;
+              default = { };
+              description = "Headers the gateway sets on every response (as nixlab.webApp's).";
             };
             nixos = lib.mkOption {
               type = lib.types.nullOr lib.types.deferredModule;
@@ -316,6 +356,7 @@ in
   };
 
   config = {
+    nixlab.nativeBackups = (vars.backups.apps.enable or false) && vars.backups.appsRepository != null;
     applications = lib.mapAttrs (_: a: {
       inherit (a) namespace syncWave;
       assertions = [

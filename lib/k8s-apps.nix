@@ -29,9 +29,166 @@ let
 
   pathName =
     path: lib.concatStringsSep "-" (lib.filter (s: s != "") (lib.splitString "/" (lib.toLower path)));
+
+  # A Kubernetes quantity as bytes ("512Mi", "1G", "1048576"), or null.
+  bytesOf =
+    q:
+    let
+      m = builtins.match "([0-9]+)(Ki|Mi|Gi|Ti|k|M|G|T)?" (toString q);
+      unit = {
+        "" = 1;
+        Ki = 1024;
+        Mi = 1024 * 1024;
+        Gi = 1024 * 1024 * 1024;
+        Ti = 1024 * 1024 * 1024 * 1024;
+        k = 1000;
+        M = 1000 * 1000;
+        G = 1000 * 1000 * 1000;
+        T = 1000 * 1000 * 1000 * 1000;
+      };
+    in
+    if m == null then
+      null
+    else
+      lib.toInt (lib.head m) * unit.${if lib.elemAt m 1 == null then "" else lib.elemAt m 1};
+  # A CPU quantity ("500m", "2", "0.5") as Podman's --cpus ("0.500"), or null.
+  cpusOf =
+    q:
+    let
+      milli = builtins.match "([0-9]+)m" (toString q);
+      whole = builtins.match "([0-9]+)(\\.([0-9]{1,3}))?" (toString q);
+      m =
+        if milli != null then
+          lib.toInt (lib.head milli)
+        else if whole != null then
+          lib.toInt (lib.head whole) * 1000
+          + (
+            if lib.elemAt whole 2 == null then 0 else lib.toInt (lib.substring 0 3 (lib.elemAt whole 2 + "00"))
+          )
+        else
+          null;
+      frac = toString (lib.mod m 1000);
+    in
+    if m == null then null else "${toString (m / 1000)}.${lib.fixedWidthString 3 "0" frac}";
+
+  # Natively (runtime = "native"), nixlab.webApp's settings that carry over:
+  # as Podman options for the container, or its route's headers (on the
+  # gateway either way). Every other setting is an error naming it, rather
+  # than dropped without a word (`errors`: the caller stops on them).
+  # `own`: the settings the caller handles itself; `container`: false for a
+  # NixOS-module app (no container).
+  nativeSettings =
+    {
+      who,
+      args,
+      own,
+      container ? true,
+    }:
+    let
+      given = lib.attrNames (removeAttrs args own);
+      res = args.resources or { };
+      resErrors = lib.concatLists (
+        lib.mapAttrsToList (
+          kind: v:
+          if
+            !(lib.elem kind [
+              "limits"
+              "requests"
+            ])
+          then
+            [ "resources.${kind}: only limits and requests" ]
+          else
+            lib.concatLists (
+              lib.mapAttrsToList (
+                r: q:
+                if r == "memory" then
+                  lib.optional (bytesOf q == null)
+                    "resources.${kind}.memory = \"${toString q}\": write it as a whole number with Ki, Mi, Gi (or k, M, G)"
+                else if r == "cpu" then
+                  lib.optional (cpusOf q == null)
+                    "resources.${kind}.cpu = \"${toString q}\": write it as cores (\"0.5\", \"2\") or millicores (\"500m\")"
+                else
+                  [ "resources.${kind}.${r}: only cpu and memory work natively" ]
+              ) v
+            )
+        ) res
+      );
+      # Container settings (the caller or podmanOptions below take them).
+      containerOnly = [
+        "command"
+        "args"
+        "devices"
+        "resources"
+        "runAsUser"
+        "hostAliases"
+      ];
+      refused = {
+        vpnEgress = "the VPN egress (gluetun, its kill switch) runs only in a Kubernetes pod: natively the app's traffic would go out directly. Keep the app on Kubernetes";
+        routeRules = "full HTTPRoute rules need the Kubernetes gateway: use responseHeaders, or keep the app on Kubernetes";
+        sidecars = "more containers are Kubernetes containers: use nixlab.composeApp (its other services run next to the app natively), or another nixlab.app";
+        extraResources = "these are Kubernetes objects";
+        extraVolumes = "Kubernetes volumes: natively, data goes in state";
+        extraMounts = "Kubernetes volume mounts: natively, data goes in state";
+        claims = "volumes are state natively";
+        mounts = "volumes are state natively";
+        storage = "nixlab.app's volumes are state";
+        ingressAnnotations = "it was removed in v1.7: use responseHeaders";
+        container = "it's a Kubernetes container's fields";
+        auth = "the login runs in the Kubernetes gateway: keep the app on Kubernetes, or reach it over the VPN only";
+      };
+      # Values that mean nothing natively are fine: anything else isn't.
+      noop = {
+        replicas = 1;
+        serviceAccountToken = false;
+        preferWorkers = null; # any: the node is set
+      };
+      errorOf =
+        k:
+        if lib.elem k containerOnly then
+          (
+            if container then
+              null
+            else
+              "${k} is for a container (image): with a NixOS module, set its equivalent in the module (e.g. systemd.services.<name>.serviceConfig: MemoryMax, CPUQuota, User, DeviceAllow)"
+          )
+        else if k == "responseHeaders" then
+          null
+        else if noop ? ${k} then
+          (
+            if noop.${k} == null || args.${k} == noop.${k} then
+              null
+            else
+              "${k} = ${builtins.toJSON args.${k}} isn't available natively (one copy on one node, no Kubernetes API)"
+          )
+        else if refused ? ${k} then
+          "${k} isn't available natively: ${refused.${k}}"
+        else
+          "${k}: unknown setting";
+      errors =
+        lib.filter (e: e != null) (map errorOf given)
+        ++ lib.optionals (container && args ? resources) resErrors;
+      limits = res.limits or { };
+      requests = res.requests or { };
+      hostAliases = args.hostAliases or [ ];
+    in
+    {
+      errors = map (e: "${who} (runtime = \"native\"): ${e}") errors;
+      podmanOptions =
+        lib.optional (limits ? memory) "--memory=${toString (bytesOf limits.memory)}"
+        ++ lib.optional (requests ? memory) "--memory-reservation=${toString (bytesOf requests.memory)}"
+        ++ lib.optional (limits ? cpu) "--cpus=${cpusOf limits.cpu}"
+        ++ lib.optional (
+          (args.runAsUser or null) != null
+        ) "--user=${toString args.runAsUser}:${toString args.runAsUser}"
+        ++ lib.concatMap (h: map (n: "--add-host=${n}:${h.ip}") h.hostnames) hostAliases;
+      owner = args.runAsUser or null;
+      responseHeaders = args.responseHeaders or { };
+    };
 in
 rec {
   inherit vars;
+  # (For the tests.)
+  inherit nativeSettings;
 
   # A route as its exposure says (vars.nix exposure): annotated with its
   # level; "none" drops it; "lan" lets only exposure.sourceRanges in: with
@@ -156,6 +313,7 @@ rec {
       hostAliases ? [ ], # the pod's /etc/hosts entries ({ ip; hostnames; })
       extraVolumes ? [ ], # more pod volumes (Kubernetes volume attrsets), e.g. a ConfigMap
       extraMounts ? [ ], # more mounts in the app's container (volumeMount attrsets)
+      container ? { }, # more fields for the app's container (e.g. workingDir, securityContext), over nixlab's
       healthcheck ? null, # the path the status page checks ("/" by default)
       auth ? false, # only people in auth.allowedEmails get in, after logging in (vars.nix auth)
       exposure ? null,
@@ -260,7 +418,7 @@ rec {
                   runAsNonRoot = true;
                 };
                 containers = [
-                  (
+                  (lib.recursiveUpdate (
                     {
                       inherit name image resources;
                       ports = [
@@ -304,7 +462,7 @@ rec {
                     }
                     // lib.optionalAttrs (command != null) { inherit command; }
                     // lib.optionalAttrs (args != null) { inherit args; }
-                  )
+                  ) container)
                 ]
                 ++ map (c: { securityContext.allowPrivilegeEscalation = false; } // c) sidecars;
                 volumes =
@@ -771,6 +929,9 @@ rec {
       assert lib.assertMsg (
         stateOn == "node"
       ) "nixlab.app ${name}: stateOn = \"nas\" is for native apps (runtime = \"native\")";
+      assert lib.assertMsg (
+        !(args ? storage)
+      ) "nixlab.app ${name}: its volumes are state (state = { \"/data\" = \"1Gi\"; }), not storage";
       webApp (
         removeAttrs args [
           "runtime"
@@ -784,6 +945,32 @@ rec {
         }
       )
     else
+      let
+        extra = nativeSettings {
+          who = "nixlab.app ${name}";
+          inherit args;
+          container = nixos == null;
+          own = [
+            "name"
+            "port"
+            "host"
+            "namespace"
+            "image"
+            "nixos"
+            "state"
+            "env"
+            "secretEnv"
+            "secrets"
+            "runtime"
+            "node"
+            "stateOn"
+            "syncWave"
+            "exposure"
+            "healthcheck"
+          ];
+        };
+      in
+      assert lib.assertMsg (extra.errors == [ ]) (lib.concatStringsSep "\n" extra.errors);
       {
         nixlab.nativeApps.${name} = {
           inherit
@@ -797,7 +984,9 @@ rec {
             syncWave
             secretEnv
             ;
+          inherit (extra) podmanOptions owner responseHeaders;
           command = args.command or null;
+          args = args.args or null;
           exposure = vars.exposure.of host (args.exposure or null);
           stateSizes = state;
           inherit stateOn devices;
@@ -813,7 +1002,9 @@ rec {
   # to it in the same pod and reach each other by their names, as in Compose
   # (their names point at 127.0.0.1, so two services can't use one port).
   # Named volumes become backed-up volumes; bind mounts, `build` and
-  # `env_file` aren't supported (each says what to do instead).
+  # `env_file` aren't supported (each says what to do instead), nor are
+  # Compose keys nixlab can't carry over (privileged, network_mode, ...:
+  # `check` below lists what it reads and what it ignores).
   #   { nixlab, ... }: nixlab.composeApp {
   #     name = "paperless"; file = ./paperless/docker-compose.yml;
   #     service = "webserver"; volumeSizes.data = "10Gi";
@@ -842,6 +1033,23 @@ rec {
     ) "nixlab.composeApp ${name}: stateOn = \"nas\" is for native apps (runtime = \"native\")";
     assert lib.assertMsg (runtime == "kubernetes" || !(args.auth or false))
       "nixlab.composeApp ${name}: auth = true isn't available for native apps yet (the login runs in the Kubernetes gateway): keep the app on Kubernetes, or reach it over the VPN only";
+    assert lib.assertMsg
+      (lib.all (k: !(args ? ${k})) [
+        "image"
+        "command"
+        "args"
+        "storage"
+      ])
+      "nixlab.composeApp ${name}: image, command and args come from the Compose file, and its volumes are its named volumes (volumeSizes): remove ${
+        lib.concatStringsSep ", " (
+          lib.filter (k: args ? ${k}) [
+            "image"
+            "command"
+            "args"
+            "storage"
+          ]
+        )
+      }";
     # A module (it needs pkgs to read the file), returned inside imports:
     # app modules return attrsets.
     {
@@ -995,10 +1203,56 @@ rec {
                 else
                   end.words ++ lib.optional end.started end.cur;
 
+            # The Compose keys nixlab carries over, and those it ignores (what
+            # they do happens anyway, or doesn't matter here): any other key
+            # is refused, not dropped.
+            reads = [
+              "image"
+              "ports"
+              "volumes"
+              "environment"
+              "entrypoint"
+              "command"
+              "user"
+              "working_dir"
+              "cap_add"
+              "cap_drop"
+              "extra_hosts"
+              "tmpfs"
+              "devices"
+            ];
+            ignored = [
+              "build" # with an image: the image
+              "depends_on" # every service starts with the pod (natively: after the app)
+              "healthcheck"
+              "restart" # Kubernetes and systemd restart them anyway
+              "container_name"
+              "labels"
+              "logging"
+              "expose"
+              "links" # the services reach each other by name anyway
+              "networks" # the services share one network
+            ];
+            hints = {
+              privileged = "nixlab doesn't run Compose services privileged: for a device, use devices";
+              network_mode = "the services share the app's network";
+              pid = "each service has its own process namespace";
+              ipc = "each service has its own IPC namespace";
+              secrets = "use secretEnv (nixlab's Secrets)";
+              configs = "put the file in a named volume, or the setting in environment";
+              security_opt = "the container runs with the runtime's default profile";
+              sysctls = "set them on the node (overrides.nixos)";
+              ulimits = "set them on the node (overrides.nixos)";
+              volumes_from = "mount the same named volume";
+              shm_size = "mount a tmpfs at /dev/shm";
+            };
             check =
               svc:
               let
                 s = services.${svc};
+                unsupported = lib.filter (k: !(lib.elem k (reads ++ ignored)) && !(lib.hasPrefix "x-" k)) (
+                  lib.attrNames s
+                );
               in
               if s ? build && !(s ? image) then
                 fail "service ${svc} is built from source (build): nixlab needs an image, push it to a registry first"
@@ -1006,8 +1260,177 @@ rec {
                 fail "service ${svc}: env_file isn't supported: put the values in environment, and secrets in secretEnv"
               else if !(s ? image) then
                 fail "service ${svc} has no image"
+              else if unsupported != [ ] then
+                fail "service ${svc}: ${
+                  lib.concatMapStringsSep "; " (
+                    k: "${k} isn't supported" + lib.optionalString (hints ? ${k}) " (${hints.${k}})"
+                  ) unsupported
+                }. nixlab reads ${lib.concatStringsSep ", " reads}, and ignores ${lib.concatStringsSep ", " ignored}"
+              else if svc != main && s ? devices then
+                fail "service ${svc}: devices go to the app's own service (${main}) only"
               else
-                true;
+                builtins.deepSeq [
+                  (userOf svc)
+                  (devicesOf svc)
+                  (extraHostsOf svc)
+                  (tmpfsOf svc)
+                ] true;
+
+            # user: "1000" or "1000:1000" (numbers: Kubernetes takes no names).
+            userOf =
+              svc:
+              let
+                u = toString services.${svc}.user;
+                m = builtins.match "([0-9]+)(:([0-9]+))?" u;
+              in
+              if !(services.${svc} ? user) then
+                null
+              else if m == null then
+                fail "service ${svc}: user \"${u}\": give it as numbers (uid, or uid:gid), as Kubernetes needs"
+              else
+                {
+                  raw = u;
+                  uid = lib.toInt (lib.head m);
+                  gid = if lib.elemAt m 2 == null then null else lib.toInt (lib.elemAt m 2);
+                };
+            # devices: "/dev/ttyUSB0" or "/dev/ttyUSB0:/dev/ttyUSB0" (the same path).
+            devicesOf =
+              svc:
+              map (
+                d:
+                let
+                  p = lib.splitString ":" d;
+                in
+                if !(lib.isString d) then
+                  fail "service ${svc}: devices: write each as \"/dev/x\" (or \"/dev/x:/dev/x\")"
+                else if lib.length p > 1 && lib.elemAt p 0 != lib.elemAt p 1 then
+                  fail "service ${svc}: device ${d}: it's mounted at its own path (${lib.head p}), not another"
+                else
+                  lib.head p
+              ) (services.${svc}.devices or [ ]);
+            # extra_hosts: [ "host:ip" "host=ip" ] or { host = ip; }.
+            extraHostsOf =
+              svc:
+              let
+                h = services.${svc}.extra_hosts or [ ];
+              in
+              if lib.isAttrs h then
+                lib.mapAttrsToList (host: ip: {
+                  inherit host;
+                  ip = toString ip;
+                }) h
+              else
+                map (
+                  e:
+                  let
+                    m = builtins.match "([^:=]+)[:=]\\[?([^]]*)]?" e;
+                  in
+                  if m == null then
+                    fail "service ${svc}: extra_hosts entry ${e}: write it as host:ip"
+                  else
+                    {
+                      host = lib.head m;
+                      ip = lib.elemAt m 1;
+                    }
+                ) h;
+            # tmpfs: "/run" or "/run:size=64m,mode=1777", one or a list.
+            tmpfsOf =
+              svc:
+              lib.imap0 (
+                i: t:
+                let
+                  p = lib.splitString ":" t;
+                  opts = lib.listToAttrs (
+                    map (
+                      o:
+                      let
+                        kv = lib.splitString "=" o;
+                      in
+                      lib.nameValuePair (lib.head kv) (lib.concatStringsSep "=" (lib.tail kv))
+                    ) (lib.filter (o: o != "") (lib.splitString "," (lib.concatStringsSep ":" (lib.tail p))))
+                  );
+                  size = builtins.match "([0-9]+)([bkmg]?)" (opts.size or "");
+                in
+                if !(lib.isString t) then
+                  fail "service ${svc}: tmpfs: write each as \"/path\" or \"/path:size=64m\""
+                else if opts ? size && size == null then
+                  fail "service ${svc}: tmpfs ${t}: size is a number with b, k, m or g"
+                else
+                  {
+                    raw = t;
+                    path = lib.head p;
+                    volume = "tmp-${svc}-${toString i}";
+                    # As a Kubernetes quantity.
+                    sizeLimit =
+                      if size == null then
+                        null
+                      else
+                        lib.head size
+                        + {
+                          "" = "";
+                          b = "";
+                          k = "Ki";
+                          m = "Mi";
+                          g = "Gi";
+                        }
+                        .${lib.elemAt size 1};
+                  }
+              ) (lib.toList (services.${svc}.tmpfs or [ ]));
+            capName = c: lib.removePrefix "CAP_" (lib.toUpper c);
+
+            # On Kubernetes: the container fields a service's keys become
+            # (its tmpfs mounts aside).
+            k8sFields =
+              svc:
+              let
+                s = services.${svc};
+                u = userOf svc;
+                securityContext =
+                  lib.optionalAttrs (u != null) (
+                    {
+                      runAsUser = u.uid;
+                    }
+                    // lib.optionalAttrs (u.gid != null) { runAsGroup = u.gid; }
+                  )
+                  // lib.optionalAttrs (s ? cap_add || s ? cap_drop) {
+                    capabilities =
+                      lib.optionalAttrs (s ? cap_add) { add = map capName s.cap_add; }
+                      // lib.optionalAttrs (s ? cap_drop) { drop = map capName s.cap_drop; };
+                  };
+              in
+              lib.optionalAttrs (s ? working_dir) { workingDir = s.working_dir; }
+              // lib.optionalAttrs (securityContext != { }) { inherit securityContext; };
+            tmpfsMounts =
+              svc:
+              map (t: {
+                name = t.volume;
+                mountPath = t.path;
+              }) (tmpfsOf svc);
+            tmpfsVolumes = lib.concatMap (
+              svc:
+              map (t: {
+                name = t.volume;
+                emptyDir = {
+                  medium = "Memory";
+                }
+                // lib.optionalAttrs (t.sizeLimit != null) { inherit (t) sizeLimit; };
+              }) (tmpfsOf svc)
+            ) (lib.attrNames services);
+            # Natively: the same keys as Podman options.
+            podmanOptionsOf =
+              svc:
+              let
+                s = services.${svc};
+                u = userOf svc;
+              in
+              lib.optional (u != null) "--user=${u.raw}"
+              ++ lib.optional (s ? working_dir) "--workdir=${s.working_dir}"
+              ++ map (c: "--cap-add=${capName c}") (s.cap_add or [ ])
+              ++ map (c: "--cap-drop=${capName c}") (s.cap_drop or [ ])
+              ++ map (t: "--tmpfs=${t.raw}") (tmpfsOf svc);
+            # Every service's extra_hosts (one network: the pod's, or the app
+            # container's, which the others join).
+            extraHosts = lib.concatMap extraHostsOf (lib.attrNames services);
 
             sidecar =
               svc:
@@ -1022,13 +1445,18 @@ rec {
                   name = n;
                   value = v;
                 }) (envOf svc);
-                volumeMounts = map (v: {
-                  name = claimOf v.source;
-                  mountPath = v.target;
-                }) (volumesOf svc);
+                volumeMounts =
+                  map (v: {
+                    name = claimOf v.source;
+                    mountPath = v.target;
+                  }) (volumesOf svc)
+                  ++ tmpfsMounts svc;
               }
               // lib.optionalAttrs (s ? entrypoint) { command = words s.entrypoint; }
-              // lib.optionalAttrs (s ? command) { args = words s.command; };
+              // lib.optionalAttrs (s ? command) { args = words s.command; }
+              # (webApp's allowPrivilegeEscalation = false is replaced by a
+              # sidecar's own securityContext: kept here.)
+              // lib.recursiveUpdate { securityContext.allowPrivilegeEscalation = false; } (k8sFields svc);
 
             others = lib.filter (svc: svc != main) (lib.attrNames services);
             mainVolumes = volumesOf main;
@@ -1062,10 +1490,37 @@ rec {
                 lib.toInt (toString p.published)
               else
                 appPort;
+            extra = nativeSettings {
+              who = "nixlab.composeApp ${name}";
+              inherit args;
+              own = [
+                "name"
+                "file"
+                "service"
+                "port"
+                "host"
+                "namespace"
+                "volumeSizes"
+                "runtime"
+                "node"
+                "stateOn"
+                "env"
+                "secretEnv"
+                "secrets"
+                "syncWave"
+                "exposure"
+                "healthcheck"
+                "devices"
+              ];
+            };
             native = {
               nixlab.nativeApps.${name} = {
                 inherit name namespace host;
                 inherit (args) node;
+                inherit (extra) responseHeaders;
+                podmanOptions =
+                  extra.podmanOptions ++ podmanOptionsOf main ++ map (h: "--add-host=${h.host}:${h.ip}") extraHosts;
+                devices = devicesOf main ++ args.devices or [ ];
                 port = if port != null then port else hostPort;
                 containerPort = appPort;
                 inherit (mainService) image;
@@ -1083,6 +1538,7 @@ rec {
                     command = nativeCommand svc;
                     args = nativeArgs svc;
                     volumes = volumesOf svc;
+                    podmanOptions = podmanOptionsOf svc;
                   }
                 );
                 hostAliases = lib.attrNames services;
@@ -1099,7 +1555,10 @@ rec {
           # Natively, check every service's volumes now (the render itself only
           # needs the route), so a bind mount is refused as on Kubernetes.
           if runtime == "native" then
-            builtins.deepSeq (map volumesOf (lib.attrNames services)) native
+            builtins.deepSeq (map volumesOf (lib.attrNames services)) (
+              assert lib.assertMsg (extra.errors == [ ]) (lib.concatStringsSep "\n" extra.errors);
+              native
+            )
           else
             webApp (
               removeAttrs args [
@@ -1107,6 +1566,7 @@ rec {
                 "service"
                 "volumeSizes"
                 "runtime"
+                "stateOn"
               ]
               // {
                 inherit name namespace host;
@@ -1115,15 +1575,25 @@ rec {
                 env = envOf main // (args.env or { });
                 # Each named volume is a claim ("<name>-<volume>"), mounted where each
                 # service has it (services may share one).
-                claims = lib.genAttrs named (vol: volumeSizes.${vol} or "1Gi");
-                mounts = lib.listToAttrs (map (v: lib.nameValuePair v.target v.source) mainVolumes);
-                sidecars = map sidecar others;
+                claims = lib.genAttrs named (vol: volumeSizes.${vol} or "1Gi") // args.claims or { };
+                mounts =
+                  lib.listToAttrs (map (v: lib.nameValuePair v.target v.source) mainVolumes) // args.mounts or { };
+                sidecars = map sidecar others ++ args.sidecars or [ ];
                 hostAliases = [
                   {
                     ip = "127.0.0.1";
                     hostnames = lib.attrNames services;
                   }
-                ];
+                ]
+                ++ map (h: {
+                  inherit (h) ip;
+                  hostnames = [ h.host ];
+                }) extraHosts
+                ++ args.hostAliases or [ ];
+                devices = devicesOf main ++ args.devices or [ ];
+                extraVolumes = tmpfsVolumes ++ args.extraVolumes or [ ];
+                extraMounts = tmpfsMounts main ++ args.extraMounts or [ ];
+                container = lib.recursiveUpdate (k8sFields main) (args.container or { });
               }
               // lib.optionalAttrs (mainService ? entrypoint) { command = words mainService.entrypoint; }
               // lib.optionalAttrs (mainService ? command) { args = words mainService.command; }

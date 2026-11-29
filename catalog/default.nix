@@ -9,11 +9,13 @@
 #   meta = { category, description, homepage, health (the path that answers
 #            when the app is up: the status page and the tests use it),
 #            settings (its own settings: { name = "what it does"; }) };
-#   native = { port, state, nixos = app: <NixOS settings> };     # its NixOS module
-#   kubernetes = { image, port, state, env = app: { ... } };     # its image
+#   native = { port, state, nixos = app: <NixOS settings>, extra ? app: <module> };
 # where `app` is its settings (vars.nix apps.<name>) with the defaults filled
-# in: host, node, runtime, plus its own. It runs as apps.<name>.runtime says:
-# by default "kubernetes" when the lab runs k3s, else "native". The
+# in: host, node, runtime, plus its own. On Kubernetes that NixOS module runs
+# as an image (lib/oci.nix). It runs as apps.<name>.runtime says: by default
+# "kubernetes" when the lab runs k3s, else "native". An entry the platform
+# routes itself (the proxies) has `module` instead: a nixidy module, with
+# meta.runtimes = [ "kubernetes" ]. The
 # platform's apps (Nextcloud, Pi-hole, ...) aren't here: they have their own
 # settings.
 { lib }:

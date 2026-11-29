@@ -15,6 +15,193 @@ rec {
   # The name of an app's image (its tag: catalog.nix tagOf).
   repository = name: "docker.io/nixlab-catalog/${name}";
 
+  # The unit settings the translation applies (the others are listed in
+  # notEnforced, or ignored).
+  applied = [
+    "Type"
+    "ExecStart"
+    "ExecStartPre"
+    "ExecStartPost"
+    "User"
+    "Group"
+    "DynamicUser"
+    "UMask"
+    "WorkingDirectory"
+    "Environment"
+    "EnvironmentFile"
+    "LoadCredential"
+    "SetCredential"
+    "StateDirectory"
+    "StateDirectoryMode"
+    "CacheDirectory"
+    "CacheDirectoryMode"
+    "LogsDirectory"
+    "LogsDirectoryMode"
+    "RuntimeDirectory"
+    "RuntimeDirectoryMode"
+    "ConfigurationDirectory"
+    "ConfigurationDirectoryMode"
+    "Restart"
+    "RemainAfterExit"
+    "TimeoutSec"
+    "TimeoutStartSec"
+    "PIDFile"
+    "PermissionsStartOnly"
+    "AmbientCapabilities"
+  ];
+
+  # What changes on Kubernetes: unit settings the container doesn't enforce
+  # per unit, and what holds instead (docs/catalog.md, catalog/page.nix).
+  # A unit's unitConfig Condition*/Assert* are listed as "Condition*".
+  notEnforced = [
+    {
+      keys = [
+        "ProtectSystem"
+        "ProtectHome"
+        "ReadWritePaths"
+        "ReadOnlyPaths"
+        "InaccessiblePaths"
+        "PrivateTmp"
+        "PrivateMounts"
+        "MountAPIVFS"
+        "TemporaryFileSystem"
+      ];
+      instead = "The container has a filesystem of its own (the app's store paths and its volumes, nothing of the node's): a unit can write wherever its user's permissions allow there, and only its volumes are kept.";
+    }
+    {
+      keys = [
+        "PrivateDevices"
+        "DeviceAllow"
+        "DevicePolicy"
+      ];
+      instead = "The container sees only the runtime's basic devices (/dev/null, /dev/zero, /dev/urandom, ...), never the node's.";
+    }
+    {
+      keys = [
+        "ProtectKernelTunables"
+        "ProtectKernelModules"
+        "ProtectKernelLogs"
+        "ProtectControlGroups"
+        "ProtectClock"
+        "ProtectHostname"
+        "ProtectProc"
+        "ProcSubset"
+        "PrivateUsers"
+        "RestrictNamespaces"
+        "LockPersonality"
+        "MemoryDenyWriteExecute"
+        "RestrictRealtime"
+        "RemoveIPC"
+      ];
+      instead = "The container runtime's isolation applies to every unit instead (its own namespaces, a read-only /sys and /proc/sys, no kernel modules or logs, no clock changes), not each unit's finer restrictions.";
+    }
+    {
+      keys = [
+        "SystemCallFilter"
+        "SystemCallArchitectures"
+        "SystemCallErrorNumber"
+        "RestrictAddressFamilies"
+      ];
+      instead = "The pod's RuntimeDefault seccomp profile filters every unit's system calls, in place of each unit's own filter.";
+    }
+    {
+      keys = [
+        "NoNewPrivileges"
+        "RestrictSUIDSGID"
+        "CapabilityBoundingSet"
+      ];
+      instead = "Every unit runs without privilege escalation (the container's allowPrivilegeEscalation: false, as NoNewPrivileges=yes), whether it asks or not. Capabilities are the container's default set (the supervisor runs as root and switches to each unit's user): a unit running as root keeps that set whatever its CapabilityBoundingSet, and AmbientCapabilities outside it aren't granted.";
+    }
+    {
+      keys = [
+        "LimitNOFILE"
+        "LimitNPROC"
+        "LimitCORE"
+        "Nice"
+        "CPUQuota"
+        "MemoryMax"
+        "MemoryHigh"
+        "TasksMax"
+        "OOMScoreAdjust"
+        "IOSchedulingClass"
+      ];
+      instead = "The container's limits (its resources) apply to the app as a whole.";
+    }
+    {
+      keys = [
+        "SuccessExitStatus"
+        "RestartSec"
+        "Condition*"
+      ];
+      instead = "A unit's exit is a success only with status 0; a unit that fails restarts the whole app (Kubernetes restarts the pod); every unit starts, whatever its Condition*/Assert* settings.";
+    }
+  ];
+
+  # A unit's settings the translation doesn't apply: notEnforced's, and any
+  # other it doesn't know.
+  unenforced =
+    svc:
+    lib.subtractLists applied (lib.attrNames (svc.serviceConfig or { }))
+    ++ lib.optional (lib.any (k: lib.hasPrefix "Condition" k || lib.hasPrefix "Assert" k) (
+      lib.attrNames (svc.unitConfig or { })
+    )) "Condition*";
+
+  # A systemd Environment= value as its assignments, as systemd reads it:
+  # words separated by spaces, except inside "..." or '...' (the quotes
+  # removed; a backslash keeps the next character as it is): "A=b c" D=e.
+  envWords =
+    v:
+    let
+      step =
+        st: ch:
+        if st.escape then
+          st
+          // {
+            cur = st.cur + ch;
+            escape = false;
+          }
+        else if ch == "\\" then
+          st
+          // {
+            escape = true;
+            started = true;
+          }
+        else if st.quote != null then
+          (if ch == st.quote then st // { quote = null; } else st // { cur = st.cur + ch; })
+        else if ch == "\"" || ch == "'" then
+          st
+          // {
+            quote = ch;
+            started = true;
+          }
+        else if ch == " " || ch == "\t" || ch == "\n" then
+          (
+            if st.started then
+              st
+              // {
+                words = st.words ++ [ st.cur ];
+                cur = "";
+                started = false;
+              }
+            else
+              st
+          )
+        else
+          st
+          // {
+            cur = st.cur + ch;
+            started = true;
+          };
+      end = lib.foldl' step {
+        words = [ ];
+        cur = "";
+        quote = null;
+        escape = false;
+        started = false;
+      } (lib.stringToCharacters (toString v));
+    in
+    end.words ++ lib.optional end.started end.cur;
+
   # A systemd time span ("5m", "1h 30min", "300") in seconds, or null.
   seconds =
     s:
@@ -335,6 +522,8 @@ rec {
         gid = gids.${n};
         members = groupMembers n;
       });
+      # Each unit's settings the container doesn't apply (notEnforced).
+      unenforced = lib.listToAttrs (map (u: lib.nameValuePair u.name (unenforced u.svc)) units);
       problems =
         lib.concatMap problemsOf units
         ++ lib.optional (
@@ -371,14 +560,49 @@ rec {
 
       # systemctl for the units' scripts: what they ask of it, from the
       # supervisor's markers (R/<unit>.active holds its main PID, or "done").
+      # (NIXLAB_RUN: the markers' directory elsewhere, for the tests.)
       systemctl = pkgs.writeShellScriptBin "systemctl" ''
-        q=; while [ "''${1:-}" != "" ] && [ "''${1#-}" != "$1" ]; do case "$1" in -q|--quiet) q=1;; esac; shift; done
-        cmd=''${1:-}; shift || true
-        active() { local u=''${1%.service}; local f=${R}/$u.active; [ -e "$f" ] || return 1; local p; p=$(cat "$f"); [ "$p" = done ] || [ -d "/proc/$p" ]; }
+        R=''${NIXLAB_RUN:-${R}}
+        q=; value=; props=; args=()
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            -q|--quiet) q=1 ;;
+            --value) value=1 ;;
+            -p|--property) props="$props,''${2:-}"; shift ;;
+            -P) props="$props,''${2:-}"; value=1; shift ;;
+            --property=*) props="$props,''${1#--property=}" ;;
+            -p*) props="$props,''${1#-p}" ;;
+            -*) ;;
+            *) args+=("$1") ;;
+          esac
+          shift
+        done
+        cmd=''${args[0]:-}; unit=''${args[1]:-}; u=''${unit%.service}
+        active() { local f=$R/$u.active; [ -e "$f" ] || return 1; local p; p=$(cat "$f"); [ "$p" = done ] || [ -d "/proc/$p" ]; }
         case "$cmd" in
-          is-active) if active "$1"; then [ -n "$q" ] || echo active; exit 0; else [ -n "$q" ] || echo inactive; exit 3; fi ;;
-          is-failed) if [ -e "${R}/''${1%.service}.failed" ]; then [ -n "$q" ] || echo failed; exit 0; else [ -n "$q" ] || echo active; exit 1; fi ;;
-          show) while [ $# -gt 1 ]; do shift; done; [ -e "${R}/''${1%.service}.active" ] && cat "${R}/''${1%.service}.active" || echo 0 ;;
+          is-active) if active; then [ -n "$q" ] || echo active; exit 0; else [ -n "$q" ] || echo inactive; exit 3; fi ;;
+          is-failed) if [ -e "$R/$u.failed" ]; then [ -n "$q" ] || echo failed; exit 0; else [ -n "$q" ] || echo active; exit 1; fi ;;
+          show)
+            pid=0 state=inactive sub=dead result=success
+            if active; then
+              p=$(cat "$R/$u.active"); state=active
+              if [ "$p" = done ]; then sub=exited; else sub=running; pid=$p; fi
+            elif [ -e "$R/$u.failed" ]; then state=failed sub=failed result=exit-code
+            fi
+            IFS=, read -ra asked <<< "''${props#,}"
+            [ ''${#asked[@]} -gt 0 ] || asked=(Id LoadState ActiveState SubState Result MainPID)
+            for p in "''${asked[@]}"; do
+              case "$p" in
+                Id) v=$u.service ;;
+                LoadState) v=loaded ;;
+                ActiveState) v=$state ;;
+                SubState) v=$sub ;;
+                Result) v=$result ;;
+                MainPID|ExecMainPID) v=$pid ;;
+                *) v= ;;
+              esac
+              if [ -n "$value" ]; then echo "$v"; else echo "$p=$v"; fi
+            done ;;
           daemon-reload|reset-failed) exit 0 ;;
           *) echo "systemctl $cmd: not available in nixlab's container (the supervisor runs the units)" >&2; exit 1 ;;
         esac
@@ -554,7 +778,7 @@ rec {
           pre = if sc.PermissionsStartOnly or false then rootPre "ExecStartPre" else lines "ExecStartPre";
           step = l: if lib.elem "-" l.prefixes then "${l.run} || true" else "${l.run} || exit $?";
           env = lib.filterAttrs (_: v: v != null) u.svc.environment;
-          envLines = lib.concatMap (e: lib.splitString " " (toString e)) (toList (sc.Environment or null));
+          envLines = lib.concatMap envWords (toList (sc.Environment or null));
         in
         pkgs.writeShellScript "${name}-${u.name}" ''
           set -u
@@ -728,7 +952,7 @@ rec {
       '';
     in
     {
-      inherit entrypoint;
+      inherit entrypoint systemctl;
       graph = g;
       inherit (g) problems units;
     };

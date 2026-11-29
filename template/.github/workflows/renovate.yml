@@ -45,6 +45,11 @@ jobs:
           RENOVATE_ALLOWED_COMMANDS: '["^nix run \\.#update -- fixup$"]'
           LOG_LEVEL: info
         run: |
-          # Without the token, skip (with a warning) instead of failing daily.
-          [ -n "$RENOVATE_TOKEN" ] || { echo "::warning::Renovate is off: set the RENOVATE_TOKEN secret to turn it on (see this workflow's header)"; exit 0; }
+          # Without the token nothing would update the repository: fail (daily,
+          # so it's noticed) rather than pass quietly. Not using Renovate:
+          # delete this workflow (docs/updates.md: the weekly update).
+          if [ -z "$RENOVATE_TOKEN" ]; then
+            echo "::error::The RENOVATE_TOKEN secret isn't set, so Renovate can't update this repository: add it (see this workflow's header and docs/updates.md), or delete this workflow to update another way."
+            exit 1
+          fi
           nix run nixpkgs#renovate
