@@ -3684,7 +3684,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
             singups = true;
           };
         }).unknownSettings == [
-          "apps.vaultwarden.singups: unknown setting (known: auth, enable, host, nixos, node, runtime, signups)"
+          "apps.vaultwarden.singups: unknown setting (known: auth, enable, exposure, host, nixos, node, runtime, signups)"
         ]
       ) "an unknown app setting is named, with the known ones")
       (is (
