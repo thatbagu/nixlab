@@ -69,8 +69,6 @@ let
       settings = [
         "apps"
         "nextcloud"
-        "signalProxy"
-        "telegramProxy"
         "sso"
         "statusPage"
         "auth"

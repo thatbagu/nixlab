@@ -37,7 +37,7 @@ Many topics are in both, at different depths: [How It Works](./how-it-works.md) 
 **Network and access**
 - Pi-hole for LAN DNS and ad blocking; Traefik on the Gateway API; certificates from Let's Encrypt (with Cloudflare) or an internal CA.
 - A WireGuard VPN with access groups ([VPN Users](./wireguard.md)); Tailscale, or a tunnel through a VPS for labs behind CGNAT ([Remote Access](./remote-access.md)).
-- Single sign-on with automatic login over the VPN ([Single Sign-On](./sso.md)); Nextcloud, VPN-only; Signal and Telegram proxies ([Configuration](./configuration.md#signalproxyenable)).
+- Single sign-on with automatic login over the VPN ([Single Sign-On](./sso.md)); Nextcloud, VPN-only; Signal and Telegram proxies from the [App Catalog](./catalog.md).
 
 **Running it**
 - Backups of every volume, or per app, to S3 or NFS, with one-command restores ([Backups & Restore](./backups.md)).
@@ -62,7 +62,7 @@ What runs in a Kubernetes lab, by default:
 | DDNS* | Keeps Cloudflare A records current | - |
 | WireGuard | VPN with per-group access and Nextcloud auto-login | `vars.wireguardIp` |
 | Nextcloud | Self-hosted cloud storage | **VPN only** (`nextcloud.<vars.domain>`) |
-| Signal proxy* | Signal messenger proxy (`signalProxy.enable`) | `signal.<vars.domain>` |
+| Signal proxy* | Signal messenger proxy (App Catalog: `apps.signal-proxy`) | `signal.<vars.domain>` |
 | Backups | Longhorn volume backups (S3/NFS, optional off-site copy), per-app backups, Nextcloud DB dumps; opt-in | - |
 | Monitoring | Prometheus, Alertmanager, optionally Grafana; opt-in | `grafana.<vars.domain>` |
 

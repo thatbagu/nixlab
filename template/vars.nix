@@ -48,13 +48,14 @@
   # ============================================================
   # CLOUDFLARE (optional)
   # true:  Let's Encrypt certificates via Cloudflare DNS-01, public DNS records
-  #        (ExternalDNS), DDNS for vpn.<domain>, Signal proxy.
+  #        (ExternalDNS), DDNS for vpn.<domain>; the Signal proxy can run
+  #        (apps.signal-proxy.enable, from the App Catalog).
   #        Needs cloudflare_token (nixlab secrets sync asks for it).
   # false: no Cloudflare account needed. Certificates come from an internal
   #        homelab CA (install its certificate on your devices, see
   #        docs/services.md), no public DNS or DDNS (set
   #        wireguard_server_endpoint to a static IP or your own DDNS name),
-  #        no Signal proxy (it needs a publicly trusted certificate).
+  #        and no Signal proxy (it needs a publicly trusted certificate).
   # ============================================================
   cloudflare.enable = true;
 
@@ -83,14 +84,11 @@
   # BUILT-IN APPS (optional; the platform works without them)
   # nextcloud:   files, calendar and contacts, reachable only over the VPN,
   #              with automatic login per VPN user (wireguardUsers' nextcloudUser)
-  # signalProxy:   a Signal TLS proxy at signal.<domain> (needs Cloudflare)
-  # telegramProxy: a Telegram proxy on port 443 at telegram.<domain>, disguised
-  #                as HTTPS (secret telegram_proxy_secret; brings the edge proxy)
+  # More apps, like the Signal and Telegram proxies, come from the App
+  # Catalog: apps.<name>.enable = true (docs/catalog.md).
   # Your own apps go in apps/ (see docs/adding-charts.md).
   # ============================================================
   nextcloud.enable = true;
-  signalProxy.enable = true;
-  telegramProxy.enable = false;
 
   # The edge proxy (optional): HAProxy at nginxIp in front of the gateway, sharing
   # port 443 by TLS server name and forwarding raw TCP ports to your apps.
