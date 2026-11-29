@@ -28,7 +28,7 @@ let
   };
   ingress = (import ../../ingress { inherit lib; }).selected vars;
   gw = vars.gateway;
-  namespace = gw.namespace;
+  inherit (gw) namespace;
   tls = vars.layers.certManager;
   hosts = lib.unique (lib.sort lib.lessThan config.nixlab.gateway.hosts);
   passthroughHosts = lib.unique (lib.sort lib.lessThan config.nixlab.gateway.passthroughHosts);
@@ -67,7 +67,7 @@ let
         infrastructure.annotations = lb.annotations;
       }
       // {
-        gatewayClassName = ingress.gatewayClassName;
+        inherit (ingress) gatewayClassName;
         listeners = [
           {
             name = "http";

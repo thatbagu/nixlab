@@ -60,7 +60,7 @@ let
   # The node's tools (nixlab <command>, or nixlab-<command>).
   appBackupTools = import ./app-backups-tools.nix {
     inherit pkgs;
-    nextcloud = k8sVars.features.nextcloud;
+    inherit (k8sVars.features) nextcloud;
   };
   nodeCommands =
     optionals k8sVars.backups.apps.enable (

@@ -36,7 +36,7 @@ userVars: rec {
         ++ builtins.concatMap (
           name:
           let
-            ip = userVars.wireguardUsers.${name}.ip;
+            inherit (userVars.wireguardUsers.${name}) ip;
           in
           if m != null && !(inSubnet ip) then
             [ "wireguardUsers.${name}.ip (${ip}) isn't in vpn.subnet ${subnet}" ]
@@ -645,7 +645,7 @@ userVars: rec {
     };
 
   # Git repository Argo CD or Flux syncs from; CI renders manifests into this branch.
-  gitRepository = userVars.gitRepository;
+  inherit (userVars) gitRepository;
   renderedBranch = userVars.renderedBranch or "k8s-rendered";
 
   namespaces = {

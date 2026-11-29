@@ -1,0 +1,4 @@
+# statix (nixlab's lint job): every check but W20, "repeated keys". Modules
+# set e.g. nixidy.target and nixidy.defaults apart, each next to its own
+# explanation; merging them into one attribute set would hide that.
+disabled = [ "repeated_keys" ]

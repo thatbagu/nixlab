@@ -11,7 +11,6 @@
 with lib;
 let
   cfg = config.modules.sops;
-  vars = userVars;
 in
 {
   options.modules.sops = {

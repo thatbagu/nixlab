@@ -176,7 +176,7 @@ lib.optionals vars.layers.pihole [
 
 ++ lib.optionals vars.monitoring.enable (
   let
-    alerts = vars.monitoring.alerts;
+    inherit (vars.monitoring) alerts;
     notify =
       enabled: key: sops:
       lib.optional enabled {

@@ -23,7 +23,7 @@ let
   kube = userVars.kubernetes.enable or true;
   masters = nixlab.nodes.masters userVars;
   here = !kube && masters != [ ] && (lib.head masters).hostname == hostname;
-  cloudflare = k8sVars.cloudflare;
+  inherit (k8sVars) cloudflare;
 
   apps = lib.filter (a: a.host != null) (lib.attrValues nixidyEnv.config.nixlab.nativeApps);
   # LAN DNS without Kubernetes (pihole.enable = true): Pi-hole on this node,
@@ -116,7 +116,7 @@ in
           lib.nameValuePair r.host {
             dnsProvider = "cloudflare";
             environmentFile = config.sops.templates."nixlab-acme-cloudflare.env".path;
-            group = config.services.caddy.group;
+            inherit (config.services.caddy) group;
           }
         ) routes
       );
@@ -166,7 +166,7 @@ in
       openFirewallDNS = true;
       settings = {
         dns = {
-          upstreams = upstreams;
+          inherit upstreams;
           listeningMode = "LOCAL";
           # https://<app>.<domain> -> the gateway, on the LAN.
           hosts = map (r: "${gatewayIp} ${r.host}") routes;
@@ -201,7 +201,7 @@ in
       script =
         let
           pihole = lib.getExe config.services.pihole-ftl.piholePackage;
-          gravity = config.services.pihole-ftl.settings.files.gravity;
+          inherit (config.services.pihole-ftl.settings.files) gravity;
         in
         ''
           set -eo pipefail

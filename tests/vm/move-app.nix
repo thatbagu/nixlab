@@ -26,7 +26,7 @@ let
       builtins.toJSON (
         import ../../lib/apps-data.nix {
           inherit lib;
-          config = lab.nixidyEnv.config;
+          inherit (lab.nixidyEnv) config;
         }
       )
     )

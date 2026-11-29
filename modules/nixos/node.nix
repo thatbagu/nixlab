@@ -41,7 +41,7 @@ in
       # cluster setup: apps run natively (native-apps, native-gateway).
       k3s = {
         enable = vars.kubernetes.enable or true;
-        master = node.master;
+        inherit (node) master;
       };
       k8s.enable = node.master && (vars.kubernetes.enable or true);
       sops.enable = true;

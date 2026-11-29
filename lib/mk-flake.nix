@@ -67,7 +67,7 @@ let
     secretsData = { inherit (lab.nixidyEnv.config.nixlab.secrets) declared values; };
     appsData = import ./apps-data.nix {
       inherit lib;
-      config = lab.nixidyEnv.config;
+      inherit (lab.nixidyEnv) config;
     };
   };
 in

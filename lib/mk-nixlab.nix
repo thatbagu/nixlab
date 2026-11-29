@@ -212,7 +212,7 @@ let
               inherit pkgs;
               inherit (a) name;
               nixos = c.nixosOf a.name a.settings;
-              stateVersion = config.system.stateVersion;
+              inherit (config.system) stateVersion;
               tag = c.tagOf a.name a.settings;
             }
           ) c.kubernetesApps;
@@ -259,7 +259,7 @@ in
         "sudo"
         "-S"
       ];
-      tags = node.tags;
+      inherit (node) tags;
     };
   }) allVars.nodes;
 }

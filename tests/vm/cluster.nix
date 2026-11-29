@@ -16,7 +16,6 @@
 }:
 
 let
-  inherit (pkgs) lib;
   images = import ./images.nix { inherit pkgs; };
 
   lab = mkTestLab {

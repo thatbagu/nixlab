@@ -46,7 +46,7 @@ let
   answers =
     app:
     let
-      host = native.${app}.host;
+      inherit (native.${app}) host;
     in
     "[[ $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --cacert ${rootCa} --resolve ${host}:443:127.0.0.1 https://${host}${catalog.${app}.meta.health}) =~ ^[23] ]]";
 in

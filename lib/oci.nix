@@ -65,12 +65,8 @@ rec {
     in
     if c == null then
       null
-    else if named ? ${c} then
-      named.${c}
-    else if every != null then
-      60 * lib.toInt (lib.elemAt every 1)
     else
-      null;
+      named.${c} or (if every != null then 60 * lib.toInt (lib.elemAt every 1) else null);
 
   # The app's units: { units (in start order), users, groups, tmpfiles,
   # etc, problems }. A unit: { name, svc, kind ("service", "oneshot" or

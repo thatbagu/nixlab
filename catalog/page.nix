@@ -5,7 +5,7 @@
 let
   cat = (import ../lib { inherit lib; }).catalog;
   catalog = cat.entries;
-  byCategory = lib.groupBy (n: catalog.${n}.meta.category) (lib.attrNames catalog);
+  byCategory = builtins.groupBy (n: catalog.${n}.meta.category) (lib.attrNames catalog);
   row =
     n:
     let

@@ -287,7 +287,7 @@ let
       inherit (m) retention;
       persistentVolume = {
         enabled = true;
-        storageClass = vars.storageClass;
+        inherit (vars) storageClass;
         size = m.storage;
       };
       # A 3-node cluster's Prometheus sat at ~660Mi, close to the old 768Mi

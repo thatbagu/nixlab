@@ -62,11 +62,9 @@ testLib.mkVmTest {
     environment.systemPackages = [ pkgs.curl ];
   };
 
-  extraNodes.client =
-    { ... }:
-    {
-      environment.systemPackages = [ pkgs.curl ];
-    };
+  extraNodes.client = _: {
+    environment.systemPackages = [ pkgs.curl ];
+  };
 
   subtests = [
     {
