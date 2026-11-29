@@ -66,7 +66,7 @@ let
         # Failed units (restic backups and DDNS included): the light flavor's.
         ++ lib.filter (r: (r.alert or "") == "NodeSystemdUnitFailed") (
           lib.concatMap (g: g.rules)
-            (import ../../k8s/platform/core/monitoring-rules-essential.nix { scrapeJobs = [ ]; }).groups
+            (import ../../../k8s/platform/core/monitoring-rules-essential.nix { scrapeJobs = [ ]; }).groups
         )
         ++ [
           # Always firing while the pipeline works (the dead man's switch).

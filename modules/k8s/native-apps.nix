@@ -5,7 +5,7 @@
 # a certificate, and the route's name reaches Pi-hole/ExternalDNS like any
 # app's. (Traffic comes from the gateway's pods: over the pod network the
 # nodes trust, or from another node's address. The port is opened to the
-# nodes only, not your LAN: modules/nixos/native-apps.)
+# nodes only, not your LAN: modules/nixos/native/apps.)
 {
   lib,
   nixlab,
