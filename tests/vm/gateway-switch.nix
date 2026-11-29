@@ -136,9 +136,6 @@ testLib.mkVmTest {
         services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
         modules.k8s.stripImageDigests = true;
         system.switch.enable = true;
-        # EXPERIMENT (not for merging): is the host firewall what keeps Cilium's
-        # Envoy from reaching the app (connection timeout)?
-        networking.firewall.enable = lib.mkForce false;
         environment.systemPackages = [
           pkgs.curl
           serve
