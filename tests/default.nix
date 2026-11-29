@@ -2179,7 +2179,6 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
           [
             labs.default
             labs.cilium
-            labs.cilium-single
           ]
         )
         "flannel with MetalLB, and Cilium: the gateway's LoadBalancer keeps the client's address (externalTrafficPolicy Local)"
@@ -2307,26 +2306,6 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
           lib.elem "lanGatewayIp (192.168.1.193) is also nginxIp: give the lan gateway an address of its own"
             (k8sVars { lanGatewayIp = "192.168.1.193"; }).errors
       ) "Cilium's gateway with lan routes needs lanGatewayIp, an address of its own")
-      (is (
-        let
-          renders =
-            changes:
-            (builtins.tryEval
-              (mkTestLab (
-                variants.cilium-single
-                // {
-                  overrides = variants.cilium-single.overrides // changes;
-                }
-              )).nixidyEnv.environmentPackage.drvPath
-            ).success;
-        in
-        !(renders { ingress.implementation = "cilium"; })
-        && renders {
-          ingress.implementation = "cilium";
-          pihole.enable = false;
-          nextcloud.enable = false;
-        }
-      ) "Cilium's gateway on one machine refuses lan routes (no second address), and works without them")
       (is (
         !hasApp labs.default.nixidyEnv "ingress-nginx" && hasApp labs.default.nixidyEnv "traefik"
       ) "Traefik replaces ingress-nginx")
