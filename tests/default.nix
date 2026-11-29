@@ -3068,6 +3068,27 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       m = master lab;
       native = lab.nixidyEnv.config.nixlab.nativeApps;
       entries = import ../catalog { inherit lib; };
+      # Forgejo with its mirrors as given.
+      forgejo =
+        apps:
+        master (
+          mkTestLab (
+            lib.recursiveUpdate variants.catalog {
+              overrides.apps.forgejo = {
+                enable = true;
+              }
+              // apps;
+            }
+          )
+        );
+      forgejoDefault = forgejo { };
+      forgejoTwo = forgejo {
+        mirrors = [
+          "https://github.com/thatbagu/nixlab"
+          "https://codeberg.org/forgejo/forgejo.git"
+        ];
+      };
+      forgejoNone = forgejo { mirrors = [ ]; };
       refused =
         changes:
         !(builtins.tryEval
@@ -3126,6 +3147,16 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && c.services.vaultwarden.config.SIGNUPS_ALLOWED
         && c.services.vaultwarden.config.ROCKET_PORT == 8222
       ) "apps.<name>.nixos reaches the app's service, and wins over the catalog's values (the rest stay)")
+      # Forgejo: no mirrors by default, as many as listed, none
+      # with [ ]; its own module (native.extra) comes in with the settings.
+      (is (!(forgejoDefault.systemd.services ? forgejo-mirrors)) "Forgejo: no mirrors by default")
+      (is (
+        forgejoTwo.systemd.timers.forgejo-mirrors.timerConfig.OnUnitActiveSec == "1h"
+      ) "Forgejo: the mirrors are checked hourly")
+      (is (lib.hasInfix "codeberg.org/forgejo/forgejo.git" forgejoTwo.systemd.services.forgejo-mirrors.script) "Forgejo: the mirrors you list")
+      (is (!(forgejoNone.systemd.services ? forgejo-mirrors)) "Forgejo: no mirrors with [ ]")
+      (is forgejoDefault.services.forgejo.settings.service.DISABLE_REGISTRATION "Forgejo: no sign-ups unless asked")
+      (is (lib.hasPrefix "https://forgejo." forgejoDefault.services.forgejo.settings.server.ROOT_URL) "Forgejo: its URL is https://forgejo.<domain>/")
       (is
         (lib.all (
           e:
@@ -4199,6 +4230,21 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         } (rule "private").filters
         && !(lib.any (f: f.type == "ExtensionRef") ((rule "public").filters or [ ]))
       ) "the protected app's route goes through the login, the other's doesn't")
+      (is (
+        let
+          e =
+            (mkTestLab (
+              lib.recursiveUpdate variants.auth {
+                overrides.apps.vaultwarden = {
+                  enable = true;
+                  auth = true;
+                };
+              }
+            )).nixidyEnv.config;
+          route = lib.findFirst (o: o.kind == "HTTPRoute") null e.applications.vaultwarden.objects;
+        in
+        lib.any (f: f.type == "ExtensionRef") (lib.head route.spec.rules).filters
+      ) "apps.<name>.auth puts the login in front of a catalog app")
       (is (
         (obj "private" "Middleware").metadata.namespace == "private"
         &&
@@ -5515,6 +5561,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       "jellyfin"
       "vaultwarden"
       "uptime-kuma"
+      "forgejo"
     ];
   };
   vm-compose-app = import ./vm/compose-app.nix {
