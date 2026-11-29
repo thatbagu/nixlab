@@ -4802,8 +4802,17 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     '';
 
   # The `nix run` helpers, for real, in the build sandbox (tests/tools.nix).
-  tools = import ./tools.nix { inherit pkgs tools testLib; };
-
+  tools = import ./tools.nix {
+    inherit pkgs tools testLib;
+    formatTools = lib.genAttrs [ "toml" "yaml" ] (
+      format:
+      mkTools {
+        vars = templateVars;
+        secretsData = templateSecretsData;
+        paths.vars = "vars.${format}";
+      }
+    );
+  };
   # The install tool (with the test nodes: the template has none yet).
   # Finished pods: those a controller replaced go, Job pods stay.
   gc-failed-pods =
