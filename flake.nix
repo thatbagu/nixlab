@@ -38,10 +38,27 @@
       mkNixlab = import ./lib/mk-nixlab.nix { inherit inputs; };
       # The `nix run` helpers, built for a given vars.nix (tools/).
       # (They read the typed settings, like the rest of nixlab: modules/vars.)
-      mkTools = { vars, mode ? "consumer", paths ? { }, installerImage ? null, secretsData ? null, appsData ? null }: import ./tools {
-        inherit pkgs nixidyCli mode paths installerImage secretsData appsData;
-        vars = (import ./modules/vars { inherit (pkgs) lib; } { inherit vars; }).vars;
-      };
+      mkTools =
+        {
+          vars,
+          mode ? "consumer",
+          paths ? { },
+          installerImage ? null,
+          secretsData ? null,
+          appsData ? null,
+        }:
+        import ./tools {
+          inherit
+            pkgs
+            nixidyCli
+            mode
+            paths
+            installerImage
+            secretsData
+            appsData
+            ;
+          vars = (import ./modules/vars { inherit (pkgs) lib; } { inherit vars; }).vars;
+        };
       # The whole flake of a homelab repo (template/flake.nix uses it).
       mkFlake = import ./lib/mk-flake.nix { inherit inputs mkNixlab mkTools; };
     in
@@ -65,24 +82,50 @@
       };
 
       # For nixlab itself: the weekly update (platform digests, VM test images).
-      apps.${system}.update = let tool = (mkTools { vars = import ./template/vars.nix; mode = "library"; }).update; in {
-        type = "app";
-        program = "${tool}/bin/${tool.name}";
-      };
+      apps.${system}.update =
+        let
+          tool =
+            (mkTools {
+              vars = import ./template/vars.nix;
+              mode = "library";
+            }).update;
+        in
+        {
+          type = "app";
+          program = "${tool}/bin/${tool.name}";
+        };
 
       # docs/options/: every vars.nix setting by topic, from modules/vars/options.nix.
       # Regenerate: rm -r docs/options && cp -r "$(nix build --print-out-paths .#options-doc)" docs/options && chmod -R u+w docs/options
       packages.${system}.options-doc = import ./modules/vars/doc.nix { inherit pkgs; };
 
       # `nix flake check` runs everything in tests/ (see tests/default.nix).
-      checks.${system} = import ./tests { inherit inputs pkgs mkNixlab mkFlake mkTools; };
+      checks.${system} = import ./tests {
+        inherit
+          inputs
+          pkgs
+          mkNixlab
+          mkFlake
+          mkTools
+          ;
+      };
 
       # `nix fmt`: nixfmt, the official Nix style (RFC 166); CI checks it
       # (tests/default.nix: formatting).
       formatter.${system} = pkgs.nixfmt;
 
       devShells.${system}.default = pkgs.mkShell {
-        packages = (with pkgs; [ age sops colmena kubectl wireguard-tools mkpasswd openssl crane ])
+        packages =
+          (with pkgs; [
+            age
+            sops
+            colmena
+            kubectl
+            wireguard-tools
+            mkpasswd
+            openssl
+            crane
+          ])
           ++ [ nixidyCli ];
       };
     };

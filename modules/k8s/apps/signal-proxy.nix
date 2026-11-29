@@ -104,34 +104,50 @@ let
       template = {
         metadata.labels.app = "signal-proxy";
         spec = {
-          containers = [{
-            name = "signal-proxy";
-            image = "nginx:stable-alpine";
-            ports = [{
-              name = "tcp";
-              containerPort = 443;
-              protocol = "TCP";
-            }];
-            volumeMounts = [
-              {
-                name = "config";
-                mountPath = "/etc/nginx/nginx.conf";
-                subPath = "nginx.conf";
-              }
-              {
-                name = "tls";
-                mountPath = "/etc/ssl/signal";
-                readOnly = true;
-              }
-            ];
-            resources = {
-              requests = { cpu = "10m"; memory = "16Mi"; };
-              limits = { cpu = "100m"; memory = "64Mi"; };
-            };
-          }];
+          containers = [
+            {
+              name = "signal-proxy";
+              image = "nginx:stable-alpine";
+              ports = [
+                {
+                  name = "tcp";
+                  containerPort = 443;
+                  protocol = "TCP";
+                }
+              ];
+              volumeMounts = [
+                {
+                  name = "config";
+                  mountPath = "/etc/nginx/nginx.conf";
+                  subPath = "nginx.conf";
+                }
+                {
+                  name = "tls";
+                  mountPath = "/etc/ssl/signal";
+                  readOnly = true;
+                }
+              ];
+              resources = {
+                requests = {
+                  cpu = "10m";
+                  memory = "16Mi";
+                };
+                limits = {
+                  cpu = "100m";
+                  memory = "64Mi";
+                };
+              };
+            }
+          ];
           volumes = [
-            { name = "config"; configMap.name = "signal-proxy-config"; }
-            { name = "tls"; secret.secretName = "signal-proxy-tls"; }
+            {
+              name = "config";
+              configMap.name = "signal-proxy-config";
+            }
+            {
+              name = "tls";
+              secret.secretName = "signal-proxy-tls";
+            }
           ];
         };
       };
@@ -149,12 +165,14 @@ let
     spec = {
       type = "ClusterIP";
       selector.app = "signal-proxy";
-      ports = [{
-        name = "tcp";
-        port = 443;
-        targetPort = 443;
-        protocol = "TCP";
-      }];
+      ports = [
+        {
+          name = "tcp";
+          port = 443;
+          targetPort = 443;
+          protocol = "TCP";
+        }
+      ];
     };
   };
 
@@ -170,12 +188,23 @@ let
       namespace = vars.namespaces.signalProxy;
     };
     spec = {
-      parentRefs = [{
-        inherit (vars.gateway) name namespace;
-        sectionName = vars.gateway.passthroughListener "signal.${vars.domain}";
-      }];
+      parentRefs = [
+        {
+          inherit (vars.gateway) name namespace;
+          sectionName = vars.gateway.passthroughListener "signal.${vars.domain}";
+        }
+      ];
       hostnames = [ "signal.${vars.domain}" ];
-      rules = [{ backendRefs = [{ name = "signal-proxy"; port = 443; }]; }];
+      rules = [
+        {
+          backendRefs = [
+            {
+              name = "signal-proxy";
+              port = 443;
+            }
+          ];
+        }
+      ];
     };
   };
   hpaResource = {
@@ -198,20 +227,27 @@ let
           type = "Resource";
           resource = {
             name = "memory";
-            target = { type = "Utilization"; averageUtilization = 75; };
+            target = {
+              type = "Utilization";
+              averageUtilization = 75;
+            };
           };
         }
         {
           type = "Resource";
           resource = {
             name = "cpu";
-            target = { type = "Utilization"; averageUtilization = 70; };
+            target = {
+              type = "Utilization";
+              averageUtilization = 70;
+            };
           };
         }
       ];
     };
   };
-in {
+in
+{
   # Signal clients verify the proxy's certificate against public CAs and need
   # public DNS, so this only runs with Cloudflare enabled.
   applications.signal-proxy = lib.mkIf vars.features.signalProxy {

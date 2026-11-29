@@ -3,7 +3,14 @@
 # upgrade, failed units, and with continuous deploys the commit it last
 # deployed), the GitOps controller's apps, certificates, backups and
 # Longhorn's volumes. Read-only.
-{ pkgs, lib, nixlab, vars, mkTool, ... }:
+{
+  pkgs,
+  lib,
+  nixlab,
+  vars,
+  mkTool,
+  ...
+}:
 
 let
   addressOf = nixlab.nodes.sshAddress;
@@ -12,15 +19,28 @@ let
   user = vars.username;
   # The catalog's apps and where each runs (from vars.nix: shown even when no
   # node answers).
-  catalog = import ../modules/k8s/catalog.nix { inherit lib; userVars = vars; };
-  catalogLines = lib.mapAttrsToList (name: p:
-    let a = vars.apps.${name}; in
-    "${name}|${p.runtime}${lib.optionalString (p.runtime == "native") " on ${toString (a.node or catalog.defaultNode)}"}|${toString (a.host or "${name}.${vars.domain}")}|${lib.optionalString p.fallback "native only: no failover"}")
-    catalog.placement;
+  catalog = import ../modules/k8s/catalog.nix {
+    inherit lib;
+    userVars = vars;
+  };
+  catalogLines = lib.mapAttrsToList (
+    name: p:
+    let
+      a = vars.apps.${name};
+    in
+    "${name}|${p.runtime}${
+      lib.optionalString (p.runtime == "native") " on ${toString (a.node or catalog.defaultNode)}"
+    }|${
+      toString (a.host or "${name}.${vars.domain}")
+    }|${lib.optionalString p.fallback "native only: no failover"}"
+  ) catalog.placement;
 in
 mkTool {
   name = "status";
-  runtimeInputs = with pkgs; [ openssh coreutils ];
+  runtimeInputs = with pkgs; [
+    openssh
+    coreutils
+  ];
   text = ''
     SSH=''${NIXLAB_SSH:-ssh}
     on() { $SSH -o BatchMode=yes -o ConnectTimeout=5 ${lib.escapeShellArg user}@"$1" "$2"; }
@@ -29,12 +49,12 @@ mkTool {
     [[ ''${#masters[@]} -gt 0 ]] || { echo "No masters in vars.nix." >&2; exit 1; }
 
     ${lib.optionalString (catalogLines != [ ]) ''
-      section "Catalog apps"
-      printf '%-18s %-24s %-36s %s\n' APP RUNS HOST NOTE
-      while IFS='|' read -r app runs host note; do printf '%-18s %-24s %-36s %s\n' "$app" "$runs" "$host" "$note"; done <<'APPS'
-    ${lib.concatStringsSep "
+        section "Catalog apps"
+        printf '%-18s %-24s %-36s %s\n' APP RUNS HOST NOTE
+        while IFS='|' read -r app runs host note; do printf '%-18s %-24s %-36s %s\n' "$app" "$runs" "$host" "$note"; done <<'APPS'
+      ${lib.concatStringsSep "
 " catalogLines}
-    APPS
+      APPS
     ''}
     section "Nodes"
     printf '%-14s %-16s %-11s %-30s %s\n' NODE ADDRESS REACHABLE "LAST UPGRADE" "FAILED UNITS"

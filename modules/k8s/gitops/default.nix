@@ -27,7 +27,19 @@ rec {
     argocd = import ./argocd { inherit lib; };
     flux = import ./flux { inherit lib; };
   };
-  interface = [ "name" "module" "protect" "bootstrapOption" "bootstrap" "uninstall" "cli" "monitoring" "alertPrefix" "sopsKey" "secretsFiles" ];
+  interface = [
+    "name"
+    "module"
+    "protect"
+    "bootstrapOption"
+    "bootstrap"
+    "uninstall"
+    "cli"
+    "monitoring"
+    "alertPrefix"
+    "sopsKey"
+    "secretsFiles"
+  ];
   # The engine in use, or null without GitOps.
   selected = vars: if vars.layers.gitops then engines.${vars.gitopsEngine} else null;
 }

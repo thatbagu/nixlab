@@ -4,7 +4,16 @@
 # its own disk, booted once through GRUB), so it works where kexec doesn't.
 # Then `install` runs against the installer, and once the node is back, its
 # old Longhorn disk is forgotten (nixlab-longhorn-reset-node on a master).
-{ pkgs, lib, nixlab, vars, mkTool, install, installerImage, ... }:
+{
+  pkgs,
+  lib,
+  nixlab,
+  vars,
+  mkTool,
+  install,
+  installerImage,
+  ...
+}:
 
 let
   k8s = import ../modules/k8s/vars.nix vars;
@@ -27,7 +36,11 @@ let
 in
 mkTool {
   name = "reinstall";
-  runtimeInputs = with pkgs; [ openssh coreutils gnugrep ];
+  runtimeInputs = with pkgs; [
+    openssh
+    coreutils
+    gnugrep
+  ];
   text = ''
     usage() {
       cat <<'EOF'
@@ -59,9 +72,19 @@ mkTool {
 
     hostname=""; address=""; master=0; other=""; otherAddress=""; server=""; serverAddress=""
     case "$node" in
-    ${lib.concatStrings (lib.mapAttrsToList (name: n: ''
-      ${lib.escapeShellArg name}${lib.optionalString (n.hostname != name) "|${lib.escapeShellArg n.hostname}"}) node=${lib.escapeShellArg name}; hostname=${lib.escapeShellArg n.hostname}; address=${lib.escapeShellArg (addressOf n)}; master=${if n.master or false then "1" else "0"}; other=${lib.escapeShellArg (otherMaster name)}; otherAddress=${lib.escapeShellArg (if otherMaster name == "" then "" else addressOf vars.nodes.${otherMaster name})}; server=${lib.escapeShellArg (serverOf name)}; serverAddress=${lib.escapeShellArg (if serverOf name == "" then "" else addressOf vars.nodes.${serverOf name})} ;;
-    '') vars.nodes)}
+    ${lib.concatStrings (
+      lib.mapAttrsToList (name: n: ''
+        ${lib.escapeShellArg name}${
+          lib.optionalString (n.hostname != name) "|${lib.escapeShellArg n.hostname}"
+        }) node=${lib.escapeShellArg name}; hostname=${lib.escapeShellArg n.hostname}; address=${lib.escapeShellArg (addressOf n)}; master=${
+          if n.master or false then "1" else "0"
+        }; other=${lib.escapeShellArg (otherMaster name)}; otherAddress=${
+          lib.escapeShellArg (if otherMaster name == "" then "" else addressOf vars.nodes.${otherMaster name})
+        }; server=${lib.escapeShellArg (serverOf name)}; serverAddress=${
+          lib.escapeShellArg (if serverOf name == "" then "" else addressOf vars.nodes.${serverOf name})
+        } ;;
+      '') vars.nodes
+    )}
     esac
     [[ -n $hostname ]] || { echo "No node \"$node\" in vars.nix." >&2; exit 1; }
     # A new cluster replaces the only master's: anywhere else it would roll a
@@ -88,7 +111,12 @@ mkTool {
     if [[ $dry == 1 ]]; then
       echo "Would reinstall $node ($address):"
       if [[ $newCluster == 1 ]]; then
-        echo "  - back up every volume now (${if appBackups then "per-app backups, and Nextcloud's database dump" else "none: backups.apps is off, the apps come back empty"})"
+        echo "  - back up every volume now (${
+          if appBackups then
+            "per-app backups, and Nextcloud's database dump"
+          else
+            "none: backups.apps is off, the apps come back empty"
+        })"
       fi
       echo "  - copy the installer ($img) to /persist/nixlab-installer on $node"
       echo "  - add a one-time GRUB entry \"$entry\" (falling back to NixOS) and reboot into it"
@@ -98,7 +126,12 @@ mkTool {
         echo "  - a new cluster: the workers (${lib.concatStringsSep " " (lib.attrNames workers)}) forget the old one's certificates and join it"
         ${lib.optionalString appBackups ''echo "  - once the apps are back: nixlab-restore-all --as-of <the backups' time> on $node"''}
       else
-        echo "  - ${if k8s.k3s.stableNodePasswords or false then "(workers keep their k3s node password)" else "forget $node's k3s node password on $other, so it can rejoin"}"
+        echo "  - ${
+          if k8s.k3s.stableNodePasswords or false then
+            "(workers keep their k3s node password)"
+          else
+            "forget $node's k3s node password on $other, so it can rejoin"
+        }"
         echo "  - wait for $node to rejoin, then on $other: nixlab-longhorn-reset-node $node"
       fi
       exit 0
@@ -140,27 +173,27 @@ mkTool {
     fi
 
     ${lib.optionalString appBackups ''
-      if [[ $newCluster == 1 ]]; then
-        echo "==> Backing up every volume before the old cluster goes"
-        "''${ssh_node[@]}" bash -s <<'EOF'
-    set -euo pipefail
-    K="sudo k3s kubectl"
-    # A fresh dump of Nextcloud's database first: its dumps are what's backed up.
-    if $K -n nextcloud get cronjob nextcloud-db-dump >/dev/null 2>&1; then
-      $K -n nextcloud delete job nixlab-reinstall-dump --ignore-not-found >/dev/null
-      $K -n nextcloud create job nixlab-reinstall-dump --from=cronjob/nextcloud-db-dump >/dev/null
-      $K -n nextcloud wait --for=condition=complete job/nixlab-reinstall-dump --timeout=600s >/dev/null
-    fi
-    for v in $($K get replicationsources -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {end}'); do
-      sudo nixlab-backup-now "$v"
-    done
-    EOF
-        # The new cluster backs its fresh, empty volumes up within minutes:
-        # restore as of now, not the latest backup.
-        asOf=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-        volumes=$("''${ssh_node[@]}" sudo k3s kubectl get replicationsources -A --no-headers | wc -l)
-        echo "    backed up $volumes volume(s); they'll be restored as of $asOf"
+        if [[ $newCluster == 1 ]]; then
+          echo "==> Backing up every volume before the old cluster goes"
+          "''${ssh_node[@]}" bash -s <<'EOF'
+      set -euo pipefail
+      K="sudo k3s kubectl"
+      # A fresh dump of Nextcloud's database first: its dumps are what's backed up.
+      if $K -n nextcloud get cronjob nextcloud-db-dump >/dev/null 2>&1; then
+        $K -n nextcloud delete job nixlab-reinstall-dump --ignore-not-found >/dev/null
+        $K -n nextcloud create job nixlab-reinstall-dump --from=cronjob/nextcloud-db-dump >/dev/null
+        $K -n nextcloud wait --for=condition=complete job/nixlab-reinstall-dump --timeout=600s >/dev/null
       fi
+      for v in $($K get replicationsources -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {end}'); do
+        sudo nixlab-backup-now "$v"
+      done
+      EOF
+          # The new cluster backs its fresh, empty volumes up within minutes:
+          # restore as of now, not the latest backup.
+          asOf=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          volumes=$("''${ssh_node[@]}" sudo k3s kubectl get replicationsources -A --no-headers | wc -l)
+          echo "    backed up $volumes volume(s); they'll be restored as of $asOf"
+        fi
     ''}
     if [[ $netboot == 1 ]]; then
       echo "==> Serving the installer from $server (about 500 MB)"
@@ -301,17 +334,19 @@ mkTool {
         echo "The new cluster's API didn't come up within 15 minutes (on $node: journalctl -u k3s). The backups are in S3; restore later with: nixlab-restore-all --as-of ''${asOf:-<the time of the backups>}" >&2
         exit 1
       }
-      ${lib.concatStrings (lib.mapAttrsToList (name: n: ''
-        echo "==> ${name} joins the new cluster"
-        ssh -o BatchMode=yes -o ConnectTimeout=8 "$user@${addressOf n}" bash -s <<'EOF' || echo "    couldn't reach ${name}; on it: forget /var/lib/rancher/k3s/agent's certificates and restart k3s" >&2
-    set -euo pipefail
-    # It still trusts the old cluster's certificate authority: forget its
-    # certificates and kubeconfigs (the container images stay).
-    sudo systemctl stop k3s
-    sudo find /var/lib/rancher/k3s/agent -maxdepth 1 \( -name '*.crt' -o -name '*.key' -o -name '*.kubeconfig' \) -delete
-    sudo systemctl start k3s
-    EOF
-      '') workers)}
+      ${lib.concatStrings (
+        lib.mapAttrsToList (name: n: ''
+              echo "==> ${name} joins the new cluster"
+              ssh -o BatchMode=yes -o ConnectTimeout=8 "$user@${addressOf n}" bash -s <<'EOF' || echo "    couldn't reach ${name}; on it: forget /var/lib/rancher/k3s/agent's certificates and restart k3s" >&2
+          set -euo pipefail
+          # It still trusts the old cluster's certificate authority: forget its
+          # certificates and kubeconfigs (the container images stay).
+          sudo systemctl stop k3s
+          sudo find /var/lib/rancher/k3s/agent -maxdepth 1 \( -name '*.crt' -o -name '*.key' -o -name '*.kubeconfig' \) -delete
+          sudo systemctl start k3s
+          EOF
+        '') workers
+      )}
       for _ in $(seq 60); do
         notReady=$("''${ssh_new[@]}" sudo k3s kubectl get nodes --no-headers 2>/dev/null | grep -vc ' Ready ' || true)
         total=$("''${ssh_new[@]}" sudo k3s kubectl get nodes --no-headers 2>/dev/null | wc -l)

@@ -5,7 +5,11 @@
 # - when the UPS goes on battery with its battery low, both shut down: NUT's
 #   primary waits for the other nodes before powering itself off, then tells
 #   the UPS to cut its output (ups-killpower)
-{ pkgs, mkTestLab, testLib }:
+{
+  pkgs,
+  mkTestLab,
+  testLib,
+}:
 
 let
   inherit (pkgs) lib;
@@ -14,7 +18,12 @@ let
     overrides = {
       nodes.tmaster.address = "192.168.1.1";
       nodes.tworker.address = "192.168.1.2";
-      ups = { enable = true; node = "tmaster"; driver = "dummy-ups"; port = "/var/lib/nut-test/ups.dev"; };
+      ups = {
+        enable = true;
+        node = "tmaster";
+        driver = "dummy-ups";
+        port = "/var/lib/nut-test/ups.dev";
+      };
     };
   };
   machine = name: {
@@ -23,7 +32,12 @@ let
     virtualisation = {
       memorySize = 1536;
       emptyDiskImages = [ 1024 ];
-      fileSystems."/persist" = { device = "/dev/vdb"; fsType = "ext4"; autoFormat = true; neededForBoot = true; };
+      fileSystems."/persist" = {
+        device = "/dev/vdb";
+        fsType = "ext4";
+        autoFormat = true;
+        neededForBoot = true;
+      };
     };
     system.activationScripts = {
       vmTestAgeKey.text = ''
@@ -46,7 +60,10 @@ testLib.mkVmTest {
   name = "nixlab-power";
   nodeName = "tmaster";
   node = lib.recursiveUpdate (machine "tmaster") {
-    systemd.tmpfiles.rules = [ "d /var/lib/nut-test 0755 root root -" "C /var/lib/nut-test/ups.dev 0644 root root - ${onLine}" ];
+    systemd.tmpfiles.rules = [
+      "d /var/lib/nut-test 0755 root root -"
+      "C /var/lib/nut-test/ups.dev 0644 root root - ${onLine}"
+    ];
   };
   extraNodes.tworker = machine "tworker";
 
@@ -55,19 +72,37 @@ testLib.mkVmTest {
       name = "both nodes watch the UPS";
       steps = [
         { waitForUnit = "upsmon.service"; }
-        { waitUntil = "[ \"$(upsc ups@localhost ups.status 2>/dev/null)\" = OL ]"; timeout = 120; }
-        { on = "tworker"; waitForUnit = "upsmon.service"; }
-        { on = "tworker"; desc = "the worker reaches it over the LAN";
-          waitUntil = "[ \"$(upsc ups@192.168.1.1 ups.status 2>/dev/null)\" = OL ]"; timeout = 120; }
-        { desc = "the worker logged in to upsd as a secondary";
-          waitUntil = "upsc -c ups@localhost 2>/dev/null | grep -c 192.168.1.2 >/dev/null"; timeout = 120; }
+        {
+          waitUntil = "[ \"$(upsc ups@localhost ups.status 2>/dev/null)\" = OL ]";
+          timeout = 120;
+        }
+        {
+          on = "tworker";
+          waitForUnit = "upsmon.service";
+        }
+        {
+          on = "tworker";
+          desc = "the worker reaches it over the LAN";
+          waitUntil = "[ \"$(upsc ups@192.168.1.1 ups.status 2>/dev/null)\" = OL ]";
+          timeout = 120;
+        }
+        {
+          desc = "the worker logged in to upsd as a secondary";
+          waitUntil = "upsc -c ups@localhost 2>/dev/null | grep -c 192.168.1.2 >/dev/null";
+          timeout = 120;
+        }
       ];
     }
     {
       name = "on battery with the battery low, the cluster shuts down";
       steps = [
-        { succeed = "printf 'device.mfr: nixlab\\ndevice.model: test UPS\\nups.status: OB LB\\nbattery.charge: 5\\n' > /var/lib/nut-test/ups.dev.new && mv /var/lib/nut-test/ups.dev.new /var/lib/nut-test/ups.dev"; }
-        { on = "tworker"; waitForShutdown = true; }
+        {
+          succeed = "printf 'device.mfr: nixlab\\ndevice.model: test UPS\\nups.status: OB LB\\nbattery.charge: 5\\n' > /var/lib/nut-test/ups.dev.new && mv /var/lib/nut-test/ups.dev.new /var/lib/nut-test/ups.dev";
+        }
+        {
+          on = "tworker";
+          waitForShutdown = true;
+        }
         { waitForShutdown = true; }
       ];
     }
@@ -75,6 +110,9 @@ testLib.mkVmTest {
 
   onFailure = [
     "upsc ups@localhost; upsc -c ups@localhost; journalctl -u upsmon -u upsd -u upsdrv --no-pager | tail -40"
-    { on = "tworker"; cmd = "journalctl -u upsmon --no-pager | tail -30"; }
+    {
+      on = "tworker";
+      cmd = "journalctl -u upsmon --no-pager | tail -30";
+    }
   ];
 }

@@ -7,7 +7,12 @@
 
 pkgs.writeShellApplication {
   name = "validate";
-  runtimeInputs = with pkgs; [ kubectl gawk findutils gnugrep ];
+  runtimeInputs = with pkgs; [
+    kubectl
+    gawk
+    findutils
+    gnugrep
+  ];
   text = ''
     ENV=$1
     mapfile -t crds < <(find -L "$ENV" -name 'CustomResourceDefinition-*.yaml' | sort)

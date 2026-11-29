@@ -1,8 +1,7 @@
 # Internal settings for the Kubernetes side, derived from the top-level
 # vars.nix (the only file users edit), passed in as `userVars`. Shared by the
 # nixidy modules.
-userVars:
-rec {
+userVars: rec {
   inherit (userVars) domain upstreamDns wireguardUsers;
 
   # Optional Cloudflare integration (see vars.nix). Off: internal CA for TLS,
@@ -19,22 +18,31 @@ rec {
       subnet = userVars.vpn.subnet or "10.0.100.0/24";
       m = builtins.match "([0-9]+\\.[0-9]+\\.[0-9]+)\\.0/24" subnet;
       prefix = if m == null then "10.0.100" else builtins.elemAt m 0;
-      inSubnet = ip: builtins.match "${builtins.replaceStrings [ "." ] [ "\\." ] prefix}\\.([0-9]+)" ip != null;
+      inSubnet =
+        ip: builtins.match "${builtins.replaceStrings [ "." ] [ "\\." ] prefix}\\.([0-9]+)" ip != null;
     in
     {
       inherit subnet prefix;
-      groups = userVars.vpn.groups or { };  # merged over the defaults in vpn/users.nix
+      groups = userVars.vpn.groups or { }; # merged over the defaults in vpn/users.nix
       # The DNS server VPN clients use: Pi-hole, or your router without it.
       dns = if userVars.pihole.enable or true then ipPools.pihole else userVars.upstreamDns;
       network = "${prefix}.0";
       serverIp = "${prefix}.1";
       address = i: "${prefix}.${toString i}";
       errors =
-        (if m == null then [ "vpn.subnet must be a /24 like \"10.0.100.0/24\", got \"${subnet}\"" ] else [ ])
-        ++ builtins.concatMap (name:
-          let ip = userVars.wireguardUsers.${name}.ip; in
-          if m != null && !(inSubnet ip) then [ "wireguardUsers.${name}.ip (${ip}) isn't in vpn.subnet ${subnet}" ] else [ ])
-          (builtins.attrNames (userVars.wireguardUsers or { }));
+        (
+          if m == null then [ "vpn.subnet must be a /24 like \"10.0.100.0/24\", got \"${subnet}\"" ] else [ ]
+        )
+        ++ builtins.concatMap (
+          name:
+          let
+            ip = userVars.wireguardUsers.${name}.ip;
+          in
+          if m != null && !(inSubnet ip) then
+            [ "wireguardUsers.${name}.ip (${ip}) isn't in vpn.subnet ${subnet}" ]
+          else
+            [ ]
+        ) (builtins.attrNames (userVars.wireguardUsers or { }));
     };
 
   # profile = "single" (vars.nix): the whole platform on one machine, a mini
@@ -44,7 +52,10 @@ rec {
   # manifests, updated by the nightly upgrade). Every service is on the
   # node's address, and k3s keeps its state in SQLite instead of etcd.
   single = (userVars.profile or "cluster") == "single";
-  singleNode = let ns = builtins.attrValues (userVars.nodes or { }); in
+  singleNode =
+    let
+      ns = builtins.attrValues (userVars.nodes or { });
+    in
     if single && builtins.length ns == 1 then builtins.head ns else null;
 
   # The platform's layers (vars.nix), all on by default. Every one can be
@@ -54,14 +65,14 @@ rec {
   # The VPN natively on the master, without Kubernetes (modules/nixos/native-vpn).
   nativeVpn = !kube && (userVars.vpn.enable or false);
   layers = builtins.mapAttrs (_: on: on && kube) {
-    gitops = userVars.gitops.enable or (!single);      # Argo CD or Flux (off: k3s applies the manifests itself)
+    gitops = userVars.gitops.enable or (!single); # Argo CD or Flux (off: k3s applies the manifests itself)
     # off: k3s' built-in service load balancer (or Cilium's, network.stack)
     metallb = userVars.metallb.enable or (!single && (userVars.network.stack or "flannel") != "cilium");
-    ingress = userVars.ingress.enable or true;         # the gateway: Traefik on Gateway API
+    ingress = userVars.ingress.enable or true; # the gateway: Traefik on Gateway API
     certManager = userVars.certManager.enable or true; # TLS certificates
-    longhorn = userVars.longhorn.enable or (!single);  # off: k3s' local-path storage
-    pihole = userVars.pihole.enable or true;           # LAN DNS (off: the VPN uses upstreamDns)
-    vpn = userVars.vpn.enable or true;                 # WireGuard
+    longhorn = userVars.longhorn.enable or (!single); # off: k3s' local-path storage
+    pihole = userVars.pihole.enable or true; # LAN DNS (off: the VPN uses upstreamDns)
+    vpn = userVars.vpn.enable or true; # WireGuard
   };
 
   # Which GitOps controller deploys from the rendered branch (vars.nix
@@ -75,77 +86,214 @@ rec {
   networkStack = userVars.network.stack or "flannel";
   ingressImplementation = userVars.ingress.implementation or "traefik";
   # The first master's fixed address (Cilium reaches the API server there).
-  apiServer = let
-    masters = builtins.sort (a: b: a.hostname < b.hostname)
-      (builtins.filter (n: n.master or false) (builtins.attrValues (userVars.nodes or { })));
-  in if masters == [ ] then null else (builtins.head masters).address or null;
+  apiServer =
+    let
+      masters = builtins.sort (a: b: a.hostname < b.hostname) (
+        builtins.filter (n: n.master or false) (builtins.attrValues (userVars.nodes or { }))
+      );
+    in
+    if masters == [ ] then null else (builtins.head masters).address or null;
 
   # The storage class persistent volumes use.
   storageClass = if layers.longhorn then "longhorn" else "local-path";
 
   # A setting naming a node (nas.node, ups.node, tailscale.routers): its key
   # in nodes, or its hostname.
-  isNode = r: r != null && (userVars.nodes ? ${toString r}
-    || builtins.any (n: (n.hostname or null) == r) (builtins.attrValues (userVars.nodes or { })));
+  isNode =
+    r:
+    r != null
+    && (
+      userVars.nodes ? ${toString r}
+      || builtins.any (n: (n.hostname or null) == r) (builtins.attrValues (userVars.nodes or { }))
+    );
 
   # Every configuration mistake nixlab can detect; nothing renders or builds
   # while there is one (lib/mk-nixlab.nix).
   errors =
     let
-      need = what: enabled: deps: builtins.concatMap (d:
-        if enabled && !layers.${d} then [ "${what} needs ${d}.enable = true" ] else [ ]) deps;
+      need =
+        what: enabled: deps:
+        builtins.concatMap (
+          d: if enabled && !layers.${d} then [ "${what} needs ${d}.enable = true" ] else [ ]
+        ) deps;
     in
-    backups.errors ++ vpn.errors ++ nodeErrors
-    ++ (if networkStack == "cilium" && layers.metallb then [ "network.stack = \"cilium\": leave metallb off (Cilium gives services their addresses)" ] else [ ])
-    ++ (if networkStack == "cilium" && apiServer == null then [ "network.stack = \"cilium\" needs the first master's fixed address (nodes.<name>.address): Cilium replaces kube-proxy and reaches the API server there" ] else [ ])
-    ++ (if ingressImplementation == "cilium" && networkStack != "cilium" then [ "ingress.implementation = \"cilium\" needs network.stack = \"cilium\"" ] else [ ])
-    ++ (if ingressImplementation == "cilium" && edge.enable then [ "edge.enable doesn't work with ingress.implementation = \"cilium\" (the edge proxy sends the PROXY protocol, which Cilium's gateway doesn't take)" ] else [ ])
-    ++ (if builtins.elem gitopsEngine [ "argocd" "flux" ] then [ ] else [ "gitops.engine must be \"argocd\" or \"flux\", got \"${toString gitopsEngine}\"" ])
-    ++ need "nextcloud.enable" features.nextcloud [ "vpn" "pihole" "certManager" ]
-    ++ need "signalProxy.enable" features.signalProxy [ "ingress" "certManager" ]
+    backups.errors
+    ++ vpn.errors
+    ++ nodeErrors
+    ++ (
+      if networkStack == "cilium" && layers.metallb then
+        [ "network.stack = \"cilium\": leave metallb off (Cilium gives services their addresses)" ]
+      else
+        [ ]
+    )
+    ++ (
+      if networkStack == "cilium" && apiServer == null then
+        [
+          "network.stack = \"cilium\" needs the first master's fixed address (nodes.<name>.address): Cilium replaces kube-proxy and reaches the API server there"
+        ]
+      else
+        [ ]
+    )
+    ++ (
+      if ingressImplementation == "cilium" && networkStack != "cilium" then
+        [ "ingress.implementation = \"cilium\" needs network.stack = \"cilium\"" ]
+      else
+        [ ]
+    )
+    ++ (
+      if ingressImplementation == "cilium" && edge.enable then
+        [
+          "edge.enable doesn't work with ingress.implementation = \"cilium\" (the edge proxy sends the PROXY protocol, which Cilium's gateway doesn't take)"
+        ]
+      else
+        [ ]
+    )
+    ++ (
+      if
+        builtins.elem gitopsEngine [
+          "argocd"
+          "flux"
+        ]
+      then
+        [ ]
+      else
+        [ "gitops.engine must be \"argocd\" or \"flux\", got \"${toString gitopsEngine}\"" ]
+    )
+    ++ need "nextcloud.enable" features.nextcloud [
+      "vpn"
+      "pihole"
+      "certManager"
+    ]
+    ++ need "signalProxy.enable" features.signalProxy [
+      "ingress"
+      "certManager"
+    ]
     ++ need "backups.enable" backups.enable [ "longhorn" ]
-    ++ need "sso.enable" features.sso [ "vpn" "certManager" ]
+    ++ need "sso.enable" features.sso [
+      "vpn"
+      "certManager"
+    ]
     ++ need "edge.enable" edge.enable [ "ingress" ]
     ++ need "telegramProxy.enable" features.telegramProxy [ "ingress" ]
     ++ need "statusPage.enable" features.statusPage [ "ingress" ]
-    ++ (if !single then [ ] else
-      let ns = builtins.attrValues (userVars.nodes or { }); in
-      (if builtins.length ns != 1 then [ "profile = \"single\" is for one node: nodes has ${toString (builtins.length ns)}" ] else [ ])
-      ++ (if singleNode != null && !(singleNode ? address) then [ "profile = \"single\": give the node its fixed address (nodes.${singleNode.hostname}.address): every service is reached there" ] else [ ])
-      ++ (if edge.enable then [ "edge.enable needs its own address: not with profile = \"single\"" ] else [ ])
-      ++ (if layers.metallb then [ "profile = \"single\": leave metallb off (services are on the node's address)" ] else [ ]))
+    ++ (
+      if !single then
+        [ ]
+      else
+        let
+          ns = builtins.attrValues (userVars.nodes or { });
+        in
+        (
+          if builtins.length ns != 1 then
+            [ "profile = \"single\" is for one node: nodes has ${toString (builtins.length ns)}" ]
+          else
+            [ ]
+        )
+        ++ (
+          if singleNode != null && !(singleNode ? address) then
+            [
+              "profile = \"single\": give the node its fixed address (nodes.${singleNode.hostname}.address): every service is reached there"
+            ]
+          else
+            [ ]
+        )
+        ++ (
+          if edge.enable then [ "edge.enable needs its own address: not with profile = \"single\"" ] else [ ]
+        )
+        ++ (
+          if layers.metallb then
+            [ "profile = \"single\": leave metallb off (services are on the node's address)" ]
+          else
+            [ ]
+        )
+    )
     ++ ddns.errors
     # An unknown zone isn't an error to NixOS: the clock just runs on UTC.
-    ++ (let tz = userVars.timezone or null; in
-      if tz == null || builtins.elem tz [ "UTC" "GMT" ] || builtins.match "[A-Z][A-Za-z_+-]*(/[A-Za-z0-9_+-]+)+" tz != null then [ ]
-      else [ "timezone = \"${tz}\" isn't a time zone: use Region/City, like \"Europe/Berlin\" or \"Asia/Almaty\" (timedatectl list-timezones lists them)" ])
-    ++ (let ups = userVars.ups or { }; in
-      if (ups.enable or false) && !(isNode (ups.node or ""))
-      then [ "ups.node must be the node the UPS is plugged into (one of your nodes)" ] else [ ])
-    ++ builtins.concatMap (n:
-      if n ? wakeOnLan && builtins.match "([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}" (n.wakeOnLan.mac or "") == null
-      then [ "nodes.${n.hostname}.wakeOnLan.mac must look like \"aa:bb:cc:dd:ee:ff\"" ] else [ ])
-      (builtins.attrValues userVars.nodes)
-    ++ map (r: "tailscale.routers: \"${r}\" isn't one of your nodes")
-      (builtins.filter (r: !(isNode r)) (userVars.tailscale.routers or [ ]))
-    ++ (let
-      nas = userVars.nas or { };
-      disks = nas.pool.disks or [ ];
-      layout = nas.pool.layout or "mirror";
-      minDisks = { single = 1; mirror = 2; raidz1 = 3; raidz2 = 4; }.${layout} or 0;
-      users = nas.users or [ ];
-      unknownUsers = builtins.concatMap (name:
-        let s = nas.shares.${name}; in
-        map (u: "nas.shares.${name}: \"${u}\" isn't in nas.users")
-          (builtins.filter (u: !(builtins.elem u users)) ((s.users or [ ]) ++ (s.readOnlyUsers or [ ]))))
-        (builtins.attrNames (nas.shares or { }));
-    in if !(nas.enable or false) then [ ] else
-      (if !(isNode (nas.node or "")) then [ "nas.node must be the node with the NAS disks (one of your nodes)" ] else [ ])
-      ++ (if minDisks == 0 then [ "nas.pool.layout must be single, mirror, raidz1 or raidz2" ]
-          else if builtins.length disks < minDisks then [ "nas.pool.layout = \"${layout}\" needs at least ${toString minDisks} disks in nas.pool.disks" ] else [ ])
-      ++ unknownUsers
-      ++ map (u: "nas.users: \"${u}\" must be lowercase letters, digits and - (and not root)")
-        (builtins.filter (u: builtins.match "[a-z][a-z0-9-]*" u == null || u == "root") users));
+    ++ (
+      let
+        tz = userVars.timezone or null;
+      in
+      if
+        tz == null
+        || builtins.elem tz [
+          "UTC"
+          "GMT"
+        ]
+        || builtins.match "[A-Z][A-Za-z_+-]*(/[A-Za-z0-9_+-]+)+" tz != null
+      then
+        [ ]
+      else
+        [
+          "timezone = \"${tz}\" isn't a time zone: use Region/City, like \"Europe/Berlin\" or \"Asia/Almaty\" (timedatectl list-timezones lists them)"
+        ]
+    )
+    ++ (
+      let
+        ups = userVars.ups or { };
+      in
+      if (ups.enable or false) && !(isNode (ups.node or "")) then
+        [ "ups.node must be the node the UPS is plugged into (one of your nodes)" ]
+      else
+        [ ]
+    )
+    ++ builtins.concatMap (
+      n:
+      if
+        n ? wakeOnLan && builtins.match "([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}" (n.wakeOnLan.mac or "") == null
+      then
+        [ "nodes.${n.hostname}.wakeOnLan.mac must look like \"aa:bb:cc:dd:ee:ff\"" ]
+      else
+        [ ]
+    ) (builtins.attrValues userVars.nodes)
+    ++ map (r: "tailscale.routers: \"${r}\" isn't one of your nodes") (
+      builtins.filter (r: !(isNode r)) (userVars.tailscale.routers or [ ])
+    )
+    ++ (
+      let
+        nas = userVars.nas or { };
+        disks = nas.pool.disks or [ ];
+        layout = nas.pool.layout or "mirror";
+        minDisks =
+          {
+            single = 1;
+            mirror = 2;
+            raidz1 = 3;
+            raidz2 = 4;
+          }
+          .${layout} or 0;
+        users = nas.users or [ ];
+        unknownUsers = builtins.concatMap (
+          name:
+          let
+            s = nas.shares.${name};
+          in
+          map (u: "nas.shares.${name}: \"${u}\" isn't in nas.users") (
+            builtins.filter (u: !(builtins.elem u users)) ((s.users or [ ]) ++ (s.readOnlyUsers or [ ]))
+          )
+        ) (builtins.attrNames (nas.shares or { }));
+      in
+      if !(nas.enable or false) then
+        [ ]
+      else
+        (
+          if !(isNode (nas.node or "")) then
+            [ "nas.node must be the node with the NAS disks (one of your nodes)" ]
+          else
+            [ ]
+        )
+        ++ (
+          if minDisks == 0 then
+            [ "nas.pool.layout must be single, mirror, raidz1 or raidz2" ]
+          else if builtins.length disks < minDisks then
+            [ "nas.pool.layout = \"${layout}\" needs at least ${toString minDisks} disks in nas.pool.disks" ]
+          else
+            [ ]
+        )
+        ++ unknownUsers
+        ++ map (u: "nas.users: \"${u}\" must be lowercase letters, digits and - (and not root)") (
+          builtins.filter (u: builtins.match "[a-z][a-z0-9-]*" u == null || u == "root") users
+        )
+    );
 
   # The nodes: an odd number of masters (etcd needs a majority of them up, so
   # 2 masters survive no more failures than 1), and well-formed addresses.
@@ -154,20 +302,41 @@ rec {
       nodes = builtins.attrValues (userVars.nodes or { });
       masterCount = builtins.length (builtins.filter (n: n.master or false) nodes);
       inits = builtins.filter (n: n.clusterInit or false) nodes;
-      badAddress = builtins.filter (n: n ? address
-        && builtins.match "([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3})" n.address == null) nodes;
+      badAddress = builtins.filter (
+        n:
+        n ? address
+        && builtins.match "([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3})\\.([0-9]{1,3})" n.address == null
+      ) nodes;
     in
     # (No nodes at all is fine: the template before you add yours.)
-    (if nodes == [ ] then [ ]
-     else if masterCount == 0 then [ "nodes: at least one node needs master = true" ]
-     else if masterCount - (masterCount / 2) * 2 == 0 then
-       [ "nodes: use an odd number of masters (1, 3, 5, ...), not ${toString masterCount}: etcd needs a majority of them up, so ${toString masterCount} masters survive no more failures than ${toString (masterCount - 1)}" ]
-     else [ ])
-    ++ map (n: "nodes.${n.hostname}.address must be an IPv4 address like \"192.168.1.10\", got \"${n.address}\"") badAddress
-    ++ map (n: "nodes.${n.hostname}.disk must be a device path like \"/dev/sda\" or \"/dev/nvme0n1\" (lsblk lists them), got \"${n.disk}\"")
-      (builtins.filter (n: n ? disk && builtins.substring 0 5 n.disk != "/dev/") nodes)
-    ++ (if builtins.length inits > 1 then [ "nodes: clusterInit = true on one master only (the one that has the cluster)" ] else [ ])
-    ++ map (n: "nodes.${n.hostname}: clusterInit = true needs master = true") (builtins.filter (n: !(n.master or false)) inits);
+    (
+      if nodes == [ ] then
+        [ ]
+      else if masterCount == 0 then
+        [ "nodes: at least one node needs master = true" ]
+      else if masterCount - (masterCount / 2) * 2 == 0 then
+        [
+          "nodes: use an odd number of masters (1, 3, 5, ...), not ${toString masterCount}: etcd needs a majority of them up, so ${toString masterCount} masters survive no more failures than ${toString (masterCount - 1)}"
+        ]
+      else
+        [ ]
+    )
+    ++ map (
+      n: "nodes.${n.hostname}.address must be an IPv4 address like \"192.168.1.10\", got \"${n.address}\""
+    ) badAddress
+    ++ map (
+      n:
+      "nodes.${n.hostname}.disk must be a device path like \"/dev/sda\" or \"/dev/nvme0n1\" (lsblk lists them), got \"${n.disk}\""
+    ) (builtins.filter (n: n ? disk && builtins.substring 0 5 n.disk != "/dev/") nodes)
+    ++ (
+      if builtins.length inits > 1 then
+        [ "nodes: clusterInit = true on one master only (the one that has the cluster)" ]
+      else
+        [ ]
+    )
+    ++ map (n: "nodes.${n.hostname}: clusterInit = true needs master = true") (
+      builtins.filter (n: !(n.master or false)) inits
+    );
 
   # The edge proxy (vars.nix edge): HAProxy at nginxIp, in front of the
   # gateway. It shares port 443 between HTTPS (routed to the gateway by the
@@ -188,9 +357,13 @@ rec {
   # public IP every 5 minutes.
   ddns =
     let
-      hasSuffix = suffix: str:
-        let l = builtins.stringLength str; n = builtins.stringLength suffix;
-        in l >= n && builtins.substring (l - n) n str == suffix;
+      hasSuffix =
+        suffix: str:
+        let
+          l = builtins.stringLength str;
+          n = builtins.stringLength suffix;
+        in
+        l >= n && builtins.substring (l - n) n str == suffix;
       records = map (r: {
         inherit (r) name;
         proxied = r.proxied or false;
@@ -207,12 +380,23 @@ rec {
       enable = cloudflare && (userVars.cloudflare.ddns.enable or true);
       # cloudflare.publicIp: a static IP, written instead of looked up.
       publicIp = userVars.cloudflare.publicIp or null;
-      errors = (let ip = userVars.cloudflare.publicIp or null; in
-        if ip != null && builtins.match "([0-9]{1,3}\\.){3}[0-9]{1,3}" ip == null
-        then [ "cloudflare.publicIp: ${ip} isn't an IPv4 address (like 203.0.113.7)" ] else [ ])
-        ++ builtins.concatMap (r:
-        if r.name != r.zone && !hasSuffix ".${r.zone}" r.name
-        then [ "cloudflare.ddns.records: ${r.name} isn't in its zone ${r.zone}" ] else [ ]) records;
+      errors =
+        (
+          let
+            ip = userVars.cloudflare.publicIp or null;
+          in
+          if ip != null && builtins.match "([0-9]{1,3}\\.){3}[0-9]{1,3}" ip == null then
+            [ "cloudflare.publicIp: ${ip} isn't an IPv4 address (like 203.0.113.7)" ]
+          else
+            [ ]
+        )
+        ++ builtins.concatMap (
+          r:
+          if r.name != r.zone && !hasSuffix ".${r.zone}" r.name then
+            [ "cloudflare.ddns.records: ${r.name} isn't in its zone ${r.zone}" ]
+          else
+            [ ]
+        ) records;
     };
 
   # The gateway (Traefik, Gateway API): one Gateway that every app's route
@@ -277,7 +461,12 @@ rec {
         schedule = "0 2 * * *";
         retain = 14;
         dumpSchedule = "30 1 * * *";
-        offsite = { enable = false; target = ""; s3Endpoint = ""; schedule = "0 5 * * *"; };
+        offsite = {
+          enable = false;
+          target = "";
+          s3Endpoint = "";
+          schedule = "0 5 * * *";
+        };
         # Per-app backups (docs/backups.md): each app's volumes on their own,
         # with restic, to the S3 target (or the off-site one). Independent of
         # Longhorn's (backups.enable), so they work on one machine too.
@@ -287,19 +476,33 @@ rec {
           # within: every backup of the last 7 days too, not just the newest
           # of each day. A restore "as of" an earlier one the same day (a
           # rebuild's, before the new cluster's first) needs it still there.
-          retain = { within = "7d"; daily = 7; weekly = 4; monthly = 6; };
-          volumes = [ ];  # more volumes than webApp's: [ "<namespace>/<claim>" ]
+          retain = {
+            within = "7d";
+            daily = 7;
+            weekly = 4;
+            monthly = 6;
+          };
+          volumes = [ ]; # more volumes than webApp's: [ "<namespace>/<claim>" ]
         };
       };
       user = userVars.backups or { };
-      b = defaults // user // {
-        offsite = defaults.offsite // (user.offsite or { });
-        apps = defaults.apps // (user.apps or { }) // { retain = defaults.apps.retain // ((user.apps or { }).retain or { }); };
-      };
+      b =
+        defaults
+        // user
+        // {
+          offsite = defaults.offsite // (user.offsite or { });
+          apps =
+            defaults.apps
+            // (user.apps or { })
+            // {
+              retain = defaults.apps.retain // ((user.apps or { }).retain or { });
+            };
+        };
       s3 = url: builtins.match "s3://([^@/]+)@([^/]+)/?(.*)" url; # bucket, region, path
       nfs = builtins.match "nfs://([^:/]+):(/.*)" b.target; # server, path
     in
-    b // {
+    b
+    // {
       isS3 = s3 b.target != null;
       isNfs = nfs != null;
       nfsServer = if nfs != null then builtins.elemAt nfs 0 else null;
@@ -313,26 +516,67 @@ rec {
       # <target>/volsync/, on the S3 target, or the off-site one.
       appsRepository =
         let
-          t = if s3 b.target != null then { p = s3 b.target; e = b.s3Endpoint; }
-              else if b.offsite.enable && s3 b.offsite.target != null then { p = s3 b.offsite.target; e = b.offsite.s3Endpoint; }
-              else null;
-          bucket = builtins.elemAt t.p 0; region = builtins.elemAt t.p 1; path = builtins.elemAt t.p 2;
+          t =
+            if s3 b.target != null then
+              {
+                p = s3 b.target;
+                e = b.s3Endpoint;
+              }
+            else if b.offsite.enable && s3 b.offsite.target != null then
+              {
+                p = s3 b.offsite.target;
+                e = b.offsite.s3Endpoint;
+              }
+            else
+              null;
+          bucket = builtins.elemAt t.p 0;
+          region = builtins.elemAt t.p 1;
+          path = builtins.elemAt t.p 2;
           host = if t.e == "" then "s3.${region}.amazonaws.com" else t.e;
-          prefix = builtins.concatStringsSep "/" (builtins.filter (x: x != "") [ bucket path "volsync" ]);
-        in if t == null then null else { base = "s3:${host}/${prefix}"; inherit region; };
+          prefix = builtins.concatStringsSep "/" (
+            builtins.filter (x: x != "") [
+              bucket
+              path
+              "volsync"
+            ]
+          );
+        in
+        if t == null then
+          null
+        else
+          {
+            base = "s3:${host}/${prefix}";
+            inherit region;
+          };
       # Configuration mistakes; the backups module refuses to render with any.
       errors =
-        (if b.enable && s3 b.target == null && nfs == null then
-          [ "backups.target must look like s3://<bucket>@<region>/<path> or nfs://<host>:/<path>, got \"${b.target}\"" ]
-        else [ ])
-        ++ (if b.enable && b.offsite.enable && (nfs == null || s3 b.offsite.target == null) then
-          [ "backups.offsite needs an nfs:// backups.target and an s3://<bucket>@<region>/<path> offsite.target" ]
-        else [ ])
-        ++ (if b.apps.enable && s3 b.target == null && !(b.offsite.enable && s3 b.offsite.target != null) then
-          [ "backups.apps needs an S3 target: backups.target (or backups.offsite.target) = s3://<bucket>@<region>/<path>" ]
-        else [ ])
-        ++ map (v: "backups.apps.volumes: \"${v}\" must look like <namespace>/<claim>")
-          (builtins.filter (v: builtins.match "[a-z0-9-]+/[a-z0-9.-]+" v == null) b.apps.volumes);
+        (
+          if b.enable && s3 b.target == null && nfs == null then
+            [
+              "backups.target must look like s3://<bucket>@<region>/<path> or nfs://<host>:/<path>, got \"${b.target}\""
+            ]
+          else
+            [ ]
+        )
+        ++ (
+          if b.enable && b.offsite.enable && (nfs == null || s3 b.offsite.target == null) then
+            [
+              "backups.offsite needs an nfs:// backups.target and an s3://<bucket>@<region>/<path> offsite.target"
+            ]
+          else
+            [ ]
+        )
+        ++ (
+          if b.apps.enable && s3 b.target == null && !(b.offsite.enable && s3 b.offsite.target != null) then
+            [
+              "backups.apps needs an S3 target: backups.target (or backups.offsite.target) = s3://<bucket>@<region>/<path>"
+            ]
+          else
+            [ ]
+        )
+        ++ map (v: "backups.apps.volumes: \"${v}\" must look like <namespace>/<claim>") (
+          builtins.filter (v: builtins.match "[a-z0-9-]+/[a-z0-9.-]+" v == null) b.apps.volumes
+        );
     };
 
   # Monitoring (see vars.nix), with defaults.
@@ -344,9 +588,18 @@ rec {
         retention = "15d";
         storage = "20Gi";
         alerts = {
-          telegram = { enable = false; chatId = 0; };
+          telegram = {
+            enable = false;
+            chatId = 0;
+          };
           discord.enable = false;
-          email = { enable = false; to = ""; from = ""; smarthost = ""; username = ""; };
+          email = {
+            enable = false;
+            to = "";
+            from = "";
+            smarthost = "";
+            username = "";
+          };
           webhook.enable = false;
           ntfy.enable = false;
           deadMansSwitch.enable = false;
@@ -355,7 +608,9 @@ rec {
       user = userVars.monitoring or { };
       a = user.alerts or { };
     in
-    defaults // user // {
+    defaults
+    // user
+    // {
       alerts = builtins.mapAttrs (name: d: d // (a.${name} or { })) defaults.alerts;
     };
 
@@ -379,16 +634,22 @@ rec {
 
   # The services' addresses. One machine: all on the node's own address
   # (k3s' load balancer); otherwise MetalLB's, from vars.nix.
-  ipPools = let node = if singleNode != null then singleNode.address or null else null; in {
-    metallb = userVars.metallbPool or "";
-    nginxExternal = if node != null then node else userVars.nginxIp;
-    pihole = if node != null then node else userVars.piholeIp;
-    wireguard = if node != null then node else userVars.wireguardIp;
-  };
+  ipPools =
+    let
+      node = if singleNode != null then singleNode.address or null else null;
+    in
+    {
+      metallb = userVars.metallbPool or "";
+      nginxExternal = if node != null then node else userVars.nginxIp;
+      pihole = if node != null then node else userVars.piholeIp;
+      wireguard = if node != null then node else userVars.wireguardIp;
+    };
 
   piholeIp = ipPools.pihole;
 
-  versions = { pihole = "2025.11.1"; };
+  versions = {
+    pihole = "2025.11.1";
+  };
 
   defaultReplicas = 1;
 

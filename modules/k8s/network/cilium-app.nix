@@ -1,13 +1,20 @@
 # Cilium's app (network.stack = "cilium", network/cilium.nix): the agent and
 # operator, configured for k3s, and its address pool and L2 announcements.
-{ lib, charts, vars, ... }:
+{
+  lib,
+  charts,
+  vars,
+  ...
+}:
 
 let
   on = vars.networkStack == "cilium";
   gateway = vars.layers.ingress && vars.ingressImplementation == "cilium";
   namespace = "kube-system";
   # Cilium's own CRDs: the operator creates them once it runs.
-  skipDryRun = { "argocd.argoproj.io/sync-options" = "SkipDryRunOnMissingResource=true"; };
+  skipDryRun = {
+    "argocd.argoproj.io/sync-options" = "SkipDryRunOnMissingResource=true";
+  };
 in
 {
   applications.cilium = lib.mkIf on {
@@ -34,7 +41,10 @@ in
         l2announcements.enabled = true;
         externalIPs.enabled = true;
         # L2 announcements renew a lease per service: room for that.
-        k8sClientRateLimit = { qps = 20; burst = 40; };
+        k8sClientRateLimit = {
+          qps = 20;
+          burst = 40;
+        };
         # A change to Cilium's settings (e.g. ingress.implementation turning
         # its Gateway API on) restarts the operator and the agents, which
         # read them only at start; otherwise it waits for a reboot.
@@ -50,7 +60,10 @@ in
           enabled = gateway;
           gatewayClass.create = "false";
         };
-        hubble = { relay.enabled = false; ui.enabled = false; };
+        hubble = {
+          relay.enabled = false;
+          ui.enabled = false;
+        };
       };
     };
   };
@@ -62,14 +75,23 @@ in
       {
         apiVersion = "cilium.io/v2";
         kind = "CiliumLoadBalancerIPPool";
-        metadata = { name = "pool"; annotations = skipDryRun; };
-        spec.blocks = [{ cidr = vars.ipPools.metallb; }];
+        metadata = {
+          name = "pool";
+          annotations = skipDryRun;
+        };
+        spec.blocks = [ { cidr = vars.ipPools.metallb; } ];
       }
       {
         apiVersion = "cilium.io/v2alpha1";
         kind = "CiliumL2AnnouncementPolicy";
-        metadata = { name = "pool"; annotations = skipDryRun; };
-        spec = { loadBalancerIPs = true; externalIPs = true; };
+        metadata = {
+          name = "pool";
+          annotations = skipDryRun;
+        };
+        spec = {
+          loadBalancerIPs = true;
+          externalIPs = true;
+        };
       }
     ];
   };

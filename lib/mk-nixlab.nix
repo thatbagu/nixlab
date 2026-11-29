@@ -3,17 +3,18 @@
 # Builds a whole nixlab from a set of vars: the Kubernetes render (nixidy),
 # the NixOS configurations and the Colmena hive. flake.nix calls it with your
 # vars.nix; the tests (tests/) call it with fake setups.
-{ vars                     # contents of vars.nix
-, extraVarsModules ? [ ]   # modules adding settings of your own (options), checked like nixlab's
-, secretsFile              # SOPS secrets file for the nodes
-, secretsDir ? null        # the cluster's Secrets: SOPS-encrypted manifests, <dir>/<namespace>/<name>.yaml
-, appsDir ? null           # apps/, picked up automatically
-, hardwareConfig           # hostname -> hardware-configuration.nix
-, extraAppModules ? [ ]    # more nixidy app modules
-, extraNixosModules ? [ ]  # more NixOS modules for every node
-, chartsDir ? null         # your Helm charts: <dir>/<repo>/<chart>/default.nix (docs/adding-charts.md)
-, extraSecrets ? [ ]       # more Kubernetes Secrets (format: k8s/secrets.nix)
-, allowUnencryptedSecrets ? false # tests only: plaintext Kubernetes Secrets may be rendered
+{
+  vars, # contents of vars.nix
+  extraVarsModules ? [ ], # modules adding settings of your own (options), checked like nixlab's
+  secretsFile, # SOPS secrets file for the nodes
+  secretsDir ? null, # the cluster's Secrets: SOPS-encrypted manifests, <dir>/<namespace>/<name>.yaml
+  appsDir ? null, # apps/, picked up automatically
+  hardwareConfig, # hostname -> hardware-configuration.nix
+  extraAppModules ? [ ], # more nixidy app modules
+  extraNixosModules ? [ ], # more NixOS modules for every node
+  chartsDir ? null, # your Helm charts: <dir>/<repo>/<chart>/default.nix (docs/adding-charts.md)
+  extraSecrets ? [ ], # more Kubernetes Secrets (format: k8s/secrets.nix)
+  allowUnencryptedSecrets ? false, # tests only: plaintext Kubernetes Secrets may be rendered
 }:
 
 let
@@ -34,55 +35,109 @@ let
 
   # vars.nix mistakes (k8s/vars.nix `errors`): nothing renders or builds
   # until they're fixed, and every one is listed at once.
-  errors = (import ../modules/k8s/vars.nix allVars).errors
+  errors =
+    (import ../modules/k8s/vars.nix allVars).errors
     # The catalog (catalog/, vars.nix apps): names it has, and somewhere to run.
-    ++ (let c = import ../modules/k8s/catalog.nix { inherit lib; userVars = allVars; }; in
+    ++ (
+      let
+        c = import ../modules/k8s/catalog.nix {
+          inherit lib;
+          userVars = allVars;
+        };
+      in
       map (n: "apps.${n}: there's no ${n} in nixlab's catalog (docs: App Catalog lists them)") c.unknown
       ++ c.formErrors
-      ++ lib.concatMap (n: lib.optional ((allVars.apps.${n}.node or null) == null && c.defaultNode == null && !(allVars.kubernetes.enable or true))
-        "apps.${n}: no node to run it on (give it apps.${n}.node, or a node master = true)")
-        (lib.attrNames (lib.filterAttrs (_: a: a.enable or false) (allVars.apps or { }))));
+      ++ lib.concatMap (
+        n:
+        lib.optional (
+          (allVars.apps.${n}.node or null) == null
+          && c.defaultNode == null
+          && !(allVars.kubernetes.enable or true)
+        ) "apps.${n}: no node to run it on (give it apps.${n}.node, or a node master = true)"
+      ) (lib.attrNames (lib.filterAttrs (_: a: a.enable or false) (allVars.apps or { })))
+    );
   # Without Kubernetes, every app must run natively.
   kube = allVars.kubernetes.enable or true;
-  needsKubernetes = env: lib.attrNames (lib.filterAttrs (_: a:
-    lib.any (o: lib.elem o.kind [ "Deployment" "StatefulSet" "DaemonSet" ]) a.objects) env.config.applications);
-  checked = x:
-    if errors != [ ] then throw "nixlab: please fix vars.nix:\n${lib.concatMapStrings (e: "  - ${e}\n") errors}"
+  needsKubernetes =
+    env:
+    lib.attrNames (
+      lib.filterAttrs (
+        _: a:
+        lib.any (
+          o:
+          lib.elem o.kind [
+            "Deployment"
+            "StatefulSet"
+            "DaemonSet"
+          ]
+        ) a.objects
+      ) env.config.applications
+    );
+  checked =
+    x:
+    if errors != [ ] then
+      throw "nixlab: please fix vars.nix:\n${lib.concatMapStrings (e: "  - ${e}\n") errors}"
     # (checked also wraps the nodes' configurations: only the render has apps.)
     else if !kube && x ? environmentPackage && needsKubernetes x != [ ] then
       throw "nixlab: kubernetes.enable = false, but these apps run on Kubernetes: ${lib.concatStringsSep ", " (needsKubernetes x)}. Give them runtime = \"native\" (nixlab.app), or turn Kubernetes on."
-    else lib.foldr lib.warn (varsEval.check x) varsEval.warnings;
+    else
+      lib.foldr lib.warn (varsEval.check x) varsEval.warnings;
 
-  nixidyEnvs = builtins.mapAttrs (_: checked) (inputs.nixidy.lib.mkEnvs {
-    inherit pkgs;
-    extraSpecialArgs = {
-      inherit inputs appsDir extraAppModules secretsDir extraSecrets allowUnencryptedSecrets;
-      userVars = allVars;
-      # The shared library, with the helpers for apps/ (nixlab.webApp, ...):
-      # lib/.
-      nixlab = import ./. { inherit (nixpkgs) lib; userVars = allVars; };
-    };
-    envs.homelab.modules = [
-      ../modules/k8s/nixidy.nix
-      # Helm charts, one pinned file each (nixidy's chartsDir layout):
-      # nixlab's in k8s/charts/, yours in chartsDir. Yours win on a clash, so
-      # you can also hold back or move a platform chart. Modules get them as
-      # charts.<repo>.<chart>.
-      ({ lib, ... }: {
-        nixidy.charts = lib.recursiveUpdate (lib.helm.mkChartAttrs ../modules/k8s/charts)
-          (lib.optionalAttrs (chartsDir != null) (lib.helm.mkChartAttrs chartsDir));
-      })
-    ];
-  });
+  nixidyEnvs = builtins.mapAttrs (_: checked) (
+    inputs.nixidy.lib.mkEnvs {
+      inherit pkgs;
+      extraSpecialArgs = {
+        inherit
+          inputs
+          appsDir
+          extraAppModules
+          secretsDir
+          extraSecrets
+          allowUnencryptedSecrets
+          ;
+        userVars = allVars;
+        # The shared library, with the helpers for apps/ (nixlab.webApp, ...):
+        # lib/.
+        nixlab = import ./. {
+          inherit (nixpkgs) lib;
+          userVars = allVars;
+        };
+      };
+      envs.homelab.modules = [
+        ../modules/k8s/nixidy.nix
+        # Helm charts, one pinned file each (nixidy's chartsDir layout):
+        # nixlab's in k8s/charts/, yours in chartsDir. Yours win on a clash, so
+        # you can also hold back or move a platform chart. Modules get them as
+        # charts.<repo>.<chart>.
+        (
+          { lib, ... }:
+          {
+            nixidy.charts = lib.recursiveUpdate (lib.helm.mkChartAttrs ../modules/k8s/charts) (
+              lib.optionalAttrs (chartsDir != null) (lib.helm.mkChartAttrs chartsDir)
+            );
+          }
+        )
+      ];
+    }
+  );
   nixidyEnv = nixidyEnvs.homelab;
 
   # A node's entry in allVars.nodes, found by its hostname: the attribute name
   # (master, worker1, ...) may differ from it.
-  nodeByHostname = hostname: lib.findFirst (n: n.hostname == hostname)
-    (throw "no node in allVars.nodes has hostname \"${hostname}\"") (lib.attrValues allVars.nodes);
+  nodeByHostname =
+    hostname:
+    lib.findFirst (
+      n: n.hostname == hostname
+    ) (throw "no node in allVars.nodes has hostname \"${hostname}\"") (lib.attrValues allVars.nodes);
 
   specialArgsFor = hostname: {
-    inherit inputs hostname nixidyEnv secretsFile secretsDir;
+    inherit
+      inputs
+      hostname
+      nixidyEnv
+      secretsFile
+      secretsDir
+      ;
     nixlab = nixlabLib;
     userVars = allVars;
     nodeVars = nodeByHostname hostname;
@@ -95,50 +150,81 @@ let
   # A node's hardware configuration, or what to do when it's missing.
   # Nix only sees files git knows: a file you made but didn't `git add` is
   # missing too.
-  hardwareConfigChecked = hostname:
-    let p = hardwareConfig hostname; in
-    if builtins.isPath p && !(builtins.pathExists p) then
-      throw ("nixlab: hosts/${hostname}/hardware-configuration.nix is missing (a node in vars.nix has hostname = \"${hostname}\").\n"
-        + "  If you made it: git add it (Nix only sees files git knows).\n"
-        + "  If not: nixlab install ${hostname} root@<its IP> reads it off the machine, or run nixos-generate-config --show-hardware-config there.")
-    else p;
-
-  modulesFor = hostname: [
-    {
-      networking.hostName = hostname;
-      nixpkgs.hostPlatform = nodeSystem hostname;
-      nixpkgs.config.allowUnfree = true;
-    }
-    ../modules/nixos/node.nix
-    (hardwareConfigChecked hostname)
-    inputs.sops-nix.nixosModules.sops
-    inputs.disko.nixosModules.disko
-    inputs.impermanence.nixosModules.impermanence
-    inputs.comin.nixosModules.default
-  ]
-  # The NixOS modules of the native apps assigned to this node: here, from
-  # the hostname, not as the node module's imports (those can't depend on
-  # module arguments, which tests set per machine).
-  ++ map (a: a.nixos) (builtins.filter (a: a.node == hostname && a.nixos != null)
-    (builtins.attrValues nixidyEnv.config.nixlab.nativeApps))
-  # The catalog's apps on Kubernetes: their images, built here from their
-  # NixOS modules (lib/catalog.nix, lib/oci.nix), for k3s to import at boot.
-  ++ [ ({ pkgs, config, lib, ... }:
+  hardwareConfigChecked =
+    hostname:
     let
-      c = import ../modules/k8s/catalog.nix { inherit lib; userVars = allVars; nixpkgs = inputs.nixpkgs.narHash or ""; };
-      img = (import ./. { inherit lib; }).catalog;
-    in lib.mkIf ((allVars.kubernetes.enable or true) && c.kubernetesApps != [ ]) {
-      services.k3s.images = map (a: img.image {
-        inherit pkgs; inherit (a) name;
-        nixos = c.nixosOf a.name a.settings;
-        stateVersion = config.system.stateVersion;
-        tag = c.tagOf a.name a.settings;
-      }) c.kubernetesApps;
-    }) ]
-  ++ extraNixosModules
-  # vars.nix overrides.nixos: your NixOS settings for every node, over
-  # nixlab's (each value).
-  ++ lib.optional ((allVars.overrides.nixos or { }) != { }) (nixlabLib.deepForce allVars.overrides.nixos);
+      p = hardwareConfig hostname;
+    in
+    if builtins.isPath p && !(builtins.pathExists p) then
+      throw (
+        "nixlab: hosts/${hostname}/hardware-configuration.nix is missing (a node in vars.nix has hostname = \"${hostname}\").\n"
+        + "  If you made it: git add it (Nix only sees files git knows).\n"
+        + "  If not: nixlab install ${hostname} root@<its IP> reads it off the machine, or run nixos-generate-config --show-hardware-config there."
+      )
+    else
+      p;
+
+  modulesFor =
+    hostname:
+    [
+      {
+        networking.hostName = hostname;
+        nixpkgs.hostPlatform = nodeSystem hostname;
+        nixpkgs.config.allowUnfree = true;
+      }
+      ../modules/nixos/node.nix
+      (hardwareConfigChecked hostname)
+      inputs.sops-nix.nixosModules.sops
+      inputs.disko.nixosModules.disko
+      inputs.impermanence.nixosModules.impermanence
+      inputs.comin.nixosModules.default
+    ]
+    # The NixOS modules of the native apps assigned to this node: here, from
+    # the hostname, not as the node module's imports (those can't depend on
+    # module arguments, which tests set per machine).
+    ++ map (a: a.nixos) (
+      builtins.filter (a: a.node == hostname && a.nixos != null) (
+        builtins.attrValues nixidyEnv.config.nixlab.nativeApps
+      )
+    )
+    # The catalog's apps on Kubernetes: their images, built here from their
+    # NixOS modules (lib/catalog.nix, lib/oci.nix), for k3s to import at boot.
+    ++ [
+      (
+        {
+          pkgs,
+          config,
+          lib,
+          ...
+        }:
+        let
+          c = import ../modules/k8s/catalog.nix {
+            inherit lib;
+            userVars = allVars;
+            nixpkgs = inputs.nixpkgs.narHash or "";
+          };
+          img = (import ./. { inherit lib; }).catalog;
+        in
+        lib.mkIf ((allVars.kubernetes.enable or true) && c.kubernetesApps != [ ]) {
+          services.k3s.images = map (
+            a:
+            img.image {
+              inherit pkgs;
+              inherit (a) name;
+              nixos = c.nixosOf a.name a.settings;
+              stateVersion = config.system.stateVersion;
+              tag = c.tagOf a.name a.settings;
+            }
+          ) c.kubernetesApps;
+        }
+      )
+    ]
+    ++ extraNixosModules
+    # vars.nix overrides.nixos: your NixOS settings for every node, over
+    # nixlab's (each value).
+    ++ lib.optional ((allVars.overrides.nixos or { }) != { }) (
+      nixlabLib.deepForce allVars.overrides.nixos
+    );
 in
 {
   inherit nixidyEnvs nixidyEnv;
@@ -147,24 +233,32 @@ in
   # A node's modules and special arguments, e.g. to boot it in a NixOS VM test.
   inherit modulesFor specialArgsFor;
 
-  nixosConfigurations = builtins.mapAttrs (_: node: checked (
-    nixpkgs.lib.nixosSystem {
-      specialArgs = specialArgsFor node.hostname;
-      modules = modulesFor node.hostname;
-    })) allVars.nodes;
+  nixosConfigurations = builtins.mapAttrs (
+    _: node:
+    checked (
+      nixpkgs.lib.nixosSystem {
+        specialArgs = specialArgsFor node.hostname;
+        modules = modulesFor node.hostname;
+      }
+    )
+  ) allVars.nodes;
 
   colmena = {
     meta = {
       nixpkgs = pkgs;
       nodeSpecialArgs = builtins.mapAttrs (_: node: specialArgsFor node.hostname) allVars.nodes;
     };
-  } // builtins.mapAttrs (_: node: {
+  }
+  // builtins.mapAttrs (_: node: {
     imports = modulesFor node.hostname;
     deployment = {
       # Its fixed address, else its mDNS name.
       targetHost = node.address or "${node.hostname}.local";
       targetUser = allVars.username;
-      privilegeEscalationCommand = [ "sudo" "-S" ];
+      privilegeEscalationCommand = [
+        "sudo"
+        "-S"
+      ];
       tags = node.tags;
     };
   }) allVars.nodes;

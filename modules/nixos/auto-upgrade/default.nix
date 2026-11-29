@@ -1,4 +1,10 @@
-{ lib, pkgs, hostname, userVars, ... }:
+{
+  lib,
+  pkgs,
+  hostname,
+  userVars,
+  ...
+}:
 
 # The nodes upgrade themselves from main of your repository (gitRepository;
 # see vars.nix "UPDATES"):
@@ -19,15 +25,25 @@ let
     time = "03:30";
     spacingMinutes = 15;
     allowReboot = true;
-    rebootWindow = { lower = "03:00"; upper = "06:00"; };
-  } // (vars.autoUpgrade or { });
+    rebootWindow = {
+      lower = "03:00";
+      upper = "06:00";
+    };
+  }
+  // (vars.autoUpgrade or { });
 
   # Master first, then the workers by name; each starts spacingMinutes later.
-  order = lib.sort (a: b: if a.master != b.master then a.master else a.hostname < b.hostname)
-    (lib.attrValues vars.nodes);
+  order = lib.sort (a: b: if a.master != b.master then a.master else a.hostname < b.hostname) (
+    lib.attrValues vars.nodes
+  );
   position = lib.lists.findFirstIndex (n: n.hostname == hostname) 0 order;
 
-  toMinutes = t: let p = map lib.toIntBase10 (lib.splitString ":" t); in builtins.elemAt p 0 * 60 + builtins.elemAt p 1;
+  toMinutes =
+    t:
+    let
+      p = map lib.toIntBase10 (lib.splitString ":" t);
+    in
+    builtins.elemAt p 0 * 60 + builtins.elemAt p 1;
   pad = n: lib.fixedWidthString 2 "0" (toString n);
   fromMinutes = m: "${pad (lib.mod (m / 60) 24)}:${pad (lib.mod m 60)}";
   start = fromMinutes (toMinutes cfg.time + position * cfg.spacingMinutes);
@@ -56,7 +72,10 @@ in
     inherit flake;
     dates = start;
     # Fetch main again every night instead of using a cached copy.
-    flags = [ "--refresh" "--print-build-logs" ];
+    flags = [
+      "--refresh"
+      "--print-build-logs"
+    ];
     randomizedDelaySec = "0";
     persistent = true; # a node that was off at its time catches up at boot
     inherit (cfg) allowReboot;
@@ -67,15 +86,23 @@ in
     enable = true;
     # Staggered, masters first: the first node deploys at once, each next
     # one staggerSeconds later (comin confirms the deploy after the delay).
-    deployConfirmer = if position == 0 || cfg.staggerSeconds == 0 then { mode = "without"; }
-      else { mode = "auto"; autoconfirm_duration = position * cfg.staggerSeconds; };
+    deployConfirmer =
+      if position == 0 || cfg.staggerSeconds == 0 then
+        { mode = "without"; }
+      else
+        {
+          mode = "auto";
+          autoconfirm_duration = position * cfg.staggerSeconds;
+        };
     inherit hostname;
-    remotes = [{
-      name = "origin";
-      url = vars.gitRepository;
-      branches.main.name = "main";
-      poller.period = cfg.pollSeconds;
-    }];
+    remotes = [
+      {
+        name = "origin";
+        url = vars.gitRepository;
+        branches.main.name = "main";
+        poller.period = cfg.pollSeconds;
+      }
+    ];
     # The result of each deploy, and the commit it deployed (nix run .#status).
     postDeploymentCommand = pkgs.writeShellScript "nixlab-comin-deployed" ''
       [ "$COMIN_STATUS" = done ] || [ "$COMIN_STATUS" = failed ] || exit 0
@@ -88,13 +115,18 @@ in
     '';
   };
 
-  systemd.services.nixos-upgrade.serviceConfig.ExecStopPost = lib.mkIf (nightly && metrics)
-    (pkgs.writeShellScript "nixlab-upgrade-metrics" ''
+  systemd.services.nixos-upgrade.serviceConfig.ExecStopPost = lib.mkIf (nightly && metrics) (
+    pkgs.writeShellScript "nixlab-upgrade-metrics" ''
       set -- "$([ "$SERVICE_RESULT" = success ] && echo 1 || echo 0)"
       ${writeMetrics}
-    '');
+    ''
+  );
   environment.persistence."/persist".directories = lib.mkIf cfg.enable (
     lib.optional metrics "/var/lib/nixlab-metrics"
     # comin's state: what it deployed, so a reboot doesn't redeploy.
-    ++ lib.optionals continuous [ "/var/lib/comin" "/var/lib/nixlab" ]);
+    ++ lib.optionals continuous [
+      "/var/lib/comin"
+      "/var/lib/nixlab"
+    ]
+  );
 }

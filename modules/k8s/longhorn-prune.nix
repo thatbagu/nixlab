@@ -5,11 +5,18 @@
 # confirm, deletes them. Ones whose last backup is newer than --older-than
 # days (7) stay: right after a rebuild, the old cluster's backups may still
 # be wanted.
-{ pkgs, kubectl ? pkgs.kubectl }:
+{
+  pkgs,
+  kubectl ? pkgs.kubectl,
+}:
 
 pkgs.writeShellApplication {
   name = "nixlab-longhorn-prune-backups";
-  runtimeInputs = [ kubectl pkgs.jq pkgs.coreutils ];
+  runtimeInputs = [
+    kubectl
+    pkgs.jq
+    pkgs.coreutils
+  ];
   text = ''
     export KUBECONFIG=''${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}
     days=7 yes=0

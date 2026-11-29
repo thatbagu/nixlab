@@ -10,7 +10,10 @@
 #                                                newest (or a given) dump
 # A restore stops the apps using the volume (and pauses Argo CD for them, so
 # it doesn't start them again), restores into the volume, then starts them.
-{ pkgs, nextcloud ? false }:
+{
+  pkgs,
+  nextcloud ? false,
+}:
 
 let
   common = ''
@@ -36,7 +39,10 @@ in
 {
   backupNow = pkgs.writeShellApplication {
     name = "nixlab-backup-now";
-    runtimeInputs = with pkgs; [ kubectl coreutils ];
+    runtimeInputs = with pkgs; [
+      kubectl
+      coreutils
+    ];
     text = common + ''
       rs() { kubectl -n "$ns" get replicationsource "$claim" -o jsonpath="$1" 2>/dev/null; }
       # A backup already running (e.g. the first one, right after the volume
@@ -66,7 +72,11 @@ in
 
   restore = pkgs.writeShellApplication {
     name = "nixlab-restore";
-    runtimeInputs = with pkgs; [ kubectl jq coreutils ];
+    runtimeInputs = with pkgs; [
+      kubectl
+      jq
+      coreutils
+    ];
     text = common + ''
       shift
       asOf="" yes=0
@@ -150,7 +160,10 @@ in
   # cluster (its first backups are of empty volumes, so "latest" won't do).
   restoreAll = pkgs.writeShellApplication {
     name = "nixlab-restore-all";
-    runtimeInputs = with pkgs; [ kubectl coreutils ];
+    runtimeInputs = with pkgs; [
+      kubectl
+      coreutils
+    ];
     text = ''
       export KUBECONFIG=''${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}
       asOf="" yes=0
@@ -165,7 +178,9 @@ in
       [[ -n "$asOf" ]] || { echo "usage: nixlab-restore-all --as-of <time> [--yes]" >&2; exit 2; }
       mapfile -t volumes < <(kubectl get replicationsources -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}')
       [[ ''${#volumes[@]} -gt 0 ]] || { echo "No volumes with per-app backups (ReplicationSources) yet." >&2; exit 1; }
-      echo "Restoring, each as it was before $asOf: ''${volumes[*]}${if nextcloud then ", then Nextcloud's database" else ""}"
+      echo "Restoring, each as it was before $asOf: ''${volumes[*]}${
+        if nextcloud then ", then Nextcloud's database" else ""
+      }"
       if [[ $yes != 1 ]]; then
         read -r -p "Their current contents are replaced. Type yes to continue: " answer
         [[ "$answer" == yes ]] || { echo "Cancelled."; exit 1; }
@@ -181,13 +196,18 @@ in
       echo "Restored everything as it was before $asOf."
     '';
   };
-} // pkgs.lib.optionalAttrs nextcloud {
+}
+// pkgs.lib.optionalAttrs nextcloud {
   # Nextcloud's database from a dump. A dump holds the data but not the
   # database user Nextcloud logs in as (config.php: dbuser, dbpassword, made
   # at install), so that user is set up again, owning the tables.
   restoreNextcloudDb = pkgs.writeShellApplication {
     name = "nixlab-restore-nextcloud-db";
-    runtimeInputs = with pkgs; [ kubectl jq coreutils ];
+    runtimeInputs = with pkgs; [
+      kubectl
+      jq
+      coreutils
+    ];
     text = ''
       export KUBECONFIG=''${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}
       dump="" yes=0

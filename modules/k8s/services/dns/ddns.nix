@@ -1,16 +1,39 @@
-{ lib, vars, nixlab, ...}:
+{
+  lib,
+  vars,
+  nixlab,
+  ...
+}:
 
 let
   # Every record, in order: { name; proxied; zone; ip ? null } (ip pins it).
-  own = map (name: { inherit name; proxied = false; zone = vars.domain; })
-    ([ "vpn.${vars.domain}" ]
-      ++ lib.optional vars.features.signalProxy "signal.${vars.domain}"
-      ++ lib.optional vars.features.telegramProxy "telegram.${vars.domain}");
+  own =
+    map
+      (name: {
+        inherit name;
+        proxied = false;
+        zone = vars.domain;
+      })
+      (
+        [ "vpn.${vars.domain}" ]
+        ++ lib.optional vars.features.signalProxy "signal.${vars.domain}"
+        ++ lib.optional vars.features.telegramProxy "telegram.${vars.domain}"
+      );
   # VPN-only names resolve everywhere to the VPN proxy, unreachable without
   # the VPN (this also keeps browsers that use DNS over HTTPS on the VPN path).
-  vpnOnly = map (name: { inherit name; proxied = false; zone = vars.domain; ip = vars.vpn.serverIp; })
-    (lib.optionals vars.features.nextcloud ([ "nextcloud.${vars.domain}" ]
-      ++ lib.optional vars.features.sso vars.sso.host));
+  vpnOnly =
+    map
+      (name: {
+        inherit name;
+        proxied = false;
+        zone = vars.domain;
+        ip = vars.vpn.serverIp;
+      })
+      (
+        lib.optionals vars.features.nextcloud (
+          [ "nextcloud.${vars.domain}" ] ++ lib.optional vars.features.sso vars.sso.host
+        )
+      );
   records = own ++ vpnOnly ++ vars.ddns.records;
 
   cronJobResource = {
@@ -27,26 +50,42 @@ let
       failedJobsHistoryLimit = 1;
       jobTemplate.spec.template.spec = {
         restartPolicy = "OnFailure";
-        containers = [{
-          name = "ddns";
-          # Pinned to a digest so the image can't change without a commit.
-          image = "badouralix/curl-jq@sha256:7f3c18b2a7d72e8f6f89d5395f171d37a83d6015b6de718e5f4c5396305981b7";
-          command = [ "/bin/sh" "-c" ];
-          args = [ (nixlab.ddns.script { inherit records; inherit (vars.ddns) publicIp; tokenFile = "/secrets/api-token"; }) ];
-          volumeMounts = [{
+        containers = [
+          {
+            name = "ddns";
+            # Pinned to a digest so the image can't change without a commit.
+            image = "badouralix/curl-jq@sha256:7f3c18b2a7d72e8f6f89d5395f171d37a83d6015b6de718e5f4c5396305981b7";
+            command = [
+              "/bin/sh"
+              "-c"
+            ];
+            args = [
+              (nixlab.ddns.script {
+                inherit records;
+                inherit (vars.ddns) publicIp;
+                tokenFile = "/secrets/api-token";
+              })
+            ];
+            volumeMounts = [
+              {
+                name = "cf-token";
+                mountPath = "/secrets";
+                readOnly = true;
+              }
+            ];
+          }
+        ];
+        volumes = [
+          {
             name = "cf-token";
-            mountPath = "/secrets";
-            readOnly = true;
-          }];
-        }];
-        volumes = [{
-          name = "cf-token";
-          secret.secretName = "cloudflare-api-token";
-        }];
+            secret.secretName = "cloudflare-api-token";
+          }
+        ];
       };
     };
   };
-in {
+in
+{
   # Only with Cloudflare (and cloudflare.ddns.enable); otherwise keeping the
   # VPN endpoint reachable is up to you (static IP or your own DDNS name in
   # wireguard_server_endpoint).

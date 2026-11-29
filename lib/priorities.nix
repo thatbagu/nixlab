@@ -5,9 +5,12 @@
 { lib }:
 
 rec {
-  deepOverride = priority: v:
-    if builtins.isAttrs v && !(v ? _type) && !(lib.isDerivation v) then lib.mapAttrs (_: deepOverride priority) v
-    else lib.mkOverride priority v;
+  deepOverride =
+    priority: v:
+    if builtins.isAttrs v && !(v ? _type) && !(lib.isDerivation v) then
+      lib.mapAttrs (_: deepOverride priority) v
+    else
+      lib.mkOverride priority v;
 
   # Between the NixOS modules' own defaults (mkDefault, 1000) and yours
   # (100): the catalog's values, which yours override.

@@ -5,7 +5,12 @@
 #   restic repository's Secret delivered from secrets.yaml
 # - nixlab-backup-now backs the volume up into the bucket
 # - nixlab-restore brings back what was backed up, and starts the app again
-{ pkgs, mkTestLab, testLib, appBackupsVm }:
+{
+  pkgs,
+  mkTestLab,
+  testLib,
+  appBackupsVm,
+}:
 
 let
   images = (import ./images.nix { inherit pkgs; }).vm-app-backups;
@@ -25,7 +30,12 @@ testLib.mkVmTest {
       cores = 2;
       diskSize = 8192;
       emptyDiskImages = [ 8192 ];
-      fileSystems."/persist" = { device = "/dev/vdb"; fsType = "ext4"; autoFormat = true; neededForBoot = true; };
+      fileSystems."/persist" = {
+        device = "/dev/vdb";
+        fsType = "ext4";
+        autoFormat = true;
+        neededForBoot = true;
+      };
     };
     system.activationScripts = {
       vmTestAgeKey.text = ''
@@ -55,40 +65,81 @@ testLib.mkVmTest {
     {
       name = "VolSync runs, with a backup scheduled for the app's volume";
       steps = [
-        { on = "s3"; waitForUnit = "s3.service"; }
-        { on = "s3"; waitUntil = "${pkgs.curl}/bin/curl -s -o /dev/null http://localhost:9000/"; }
+        {
+          on = "s3";
+          waitForUnit = "s3.service";
+        }
+        {
+          on = "s3";
+          waitUntil = "${pkgs.curl}/bin/curl -s -o /dev/null http://localhost:9000/";
+        }
         { waitForUnit = "k3s.service"; }
-        { waitUntil = "${k} -n volsync-system rollout status deploy/volsync --timeout=10s"; timeout = 900; }
-        { desc = "and stays up (else: why)";
-          succeed = "sleep 120; r=$(${k} -n volsync-system get pods -o jsonpath='{.items[*].status.containerStatuses[*].restartCount}'); echo \"restarts: $r\" >&2; case \" $r \" in *' 0 '*|' 0 ') ;; *) ${k} -n volsync-system logs deploy/volsync --all-containers --previous --tail=60 >&2; ${k} -n volsync-system describe pods | tail -40 >&2; false ;; esac"; }
-        { waitUntil = "${k} -n notes rollout status deploy/notes --timeout=10s"; timeout = 600; }
-        { waitUntil = "${k} -n notes get replicationsource notes-data"; timeout = 300; }
-        { desc = "its repository's Secret, from secrets.yaml";
-          waitUntil = "[ \"$(${k} -n notes get secret volsync-notes-data -o jsonpath='{.data.RESTIC_REPOSITORY}' | base64 -d)\" = s3:http://192.168.1.1:9000/homelab-backup/apps/volsync/notes-notes-data ]"; timeout = 600; }
+        {
+          waitUntil = "${k} -n volsync-system rollout status deploy/volsync --timeout=10s";
+          timeout = 900;
+        }
+        {
+          desc = "and stays up (else: why)";
+          succeed = "sleep 120; r=$(${k} -n volsync-system get pods -o jsonpath='{.items[*].status.containerStatuses[*].restartCount}'); echo \"restarts: $r\" >&2; case \" $r \" in *' 0 '*|' 0 ') ;; *) ${k} -n volsync-system logs deploy/volsync --all-containers --previous --tail=60 >&2; ${k} -n volsync-system describe pods | tail -40 >&2; false ;; esac";
+        }
+        {
+          waitUntil = "${k} -n notes rollout status deploy/notes --timeout=10s";
+          timeout = 600;
+        }
+        {
+          waitUntil = "${k} -n notes get replicationsource notes-data";
+          timeout = 300;
+        }
+        {
+          desc = "its repository's Secret, from secrets.yaml";
+          waitUntil = "[ \"$(${k} -n notes get secret volsync-notes-data -o jsonpath='{.data.RESTIC_REPOSITORY}' | base64 -d)\" = s3:http://192.168.1.1:9000/homelab-backup/apps/volsync/notes-notes-data ]";
+          timeout = 600;
+        }
       ];
     }
     {
       name = "a backup now";
       steps = [
         { succeed = "${notes} sh -c 'echo backed-up > /data/hello'"; }
-        { succeed = "nixlab-backup-now notes/notes-data"; timeout = 900; }
-        { on = "s3"; desc = "restic's repository is in the bucket";
-          succeed = "test -n \"$(ls -A /srv/s3/homelab-backup/apps/volsync/notes-notes-data/snapshots)\""; }
+        {
+          succeed = "nixlab-backup-now notes/notes-data";
+          timeout = 900;
+        }
+        {
+          on = "s3";
+          desc = "restic's repository is in the bucket";
+          succeed = "test -n \"$(ls -A /srv/s3/homelab-backup/apps/volsync/notes-notes-data/snapshots)\"";
+        }
       ];
     }
     {
       name = "a restore brings it back";
       steps = [
         { succeed = "${notes} sh -c 'echo changed-since > /data/hello'"; }
-        { succeed = "nixlab-restore notes/notes-data --yes"; timeout = 900; }
-        { waitUntil = "${k} -n notes rollout status deploy/notes --timeout=10s"; timeout = 300; }
-        { desc = "the backed-up contents, and the app running again";
-          succeed = "[ \"$(${notes} cat /data/hello)\" = backed-up ]"; }
-        { desc = "the next backup unlocks the repository first (a restore can leave its lock)";
-          succeed = "[ -n \"$(${k} -n notes get replicationsource notes-data -o jsonpath='{.spec.restic.unlock}')\" ]"; }
-        { succeed = "nixlab-backup-now notes/notes-data"; timeout = 900; }
-        { desc = "and succeeds";
-          succeed = "[ \"$(${k} -n notes get replicationsource notes-data -o jsonpath='{.status.latestMoverStatus.result}')\" = Successful ] && [ -n \"$(${k} -n notes get replicationsource notes-data -o jsonpath='{.status.restic.lastUnlocked}')\" ]"; }
+        {
+          succeed = "nixlab-restore notes/notes-data --yes";
+          timeout = 900;
+        }
+        {
+          waitUntil = "${k} -n notes rollout status deploy/notes --timeout=10s";
+          timeout = 300;
+        }
+        {
+          desc = "the backed-up contents, and the app running again";
+          succeed = "[ \"$(${notes} cat /data/hello)\" = backed-up ]";
+        }
+        {
+          desc = "the next backup unlocks the repository first (a restore can leave its lock)";
+          succeed = "[ -n \"$(${k} -n notes get replicationsource notes-data -o jsonpath='{.spec.restic.unlock}')\" ]";
+        }
+        {
+          succeed = "nixlab-backup-now notes/notes-data";
+          timeout = 900;
+        }
+        {
+          desc = "and succeeds";
+          succeed = "[ \"$(${k} -n notes get replicationsource notes-data -o jsonpath='{.status.latestMoverStatus.result}')\" = Successful ] && [ -n \"$(${k} -n notes get replicationsource notes-data -o jsonpath='{.status.restic.lastUnlocked}')\" ]";
+        }
       ];
     }
     {
@@ -98,13 +149,27 @@ testLib.mkVmTest {
       name = "a restore as of an earlier backup the same day";
       steps = [
         { succeed = "${notes} sh -c 'echo first > /data/hello'"; }
-        { succeed = "nixlab-backup-now notes/notes-data && date -u +%Y-%m-%dT%H:%M:%SZ > /tmp/as-of"; timeout = 900; }
+        {
+          succeed = "nixlab-backup-now notes/notes-data && date -u +%Y-%m-%dT%H:%M:%SZ > /tmp/as-of";
+          timeout = 900;
+        }
         { succeed = "sleep 2; ${notes} sh -c 'echo second > /data/hello'"; }
-        { succeed = "nixlab-backup-now notes/notes-data"; timeout = 900; }
-        { succeed = "nixlab-restore notes/notes-data --as-of $(cat /tmp/as-of) --yes"; timeout = 900; }
-        { waitUntil = "${k} -n notes rollout status deploy/notes --timeout=10s"; timeout = 300; }
-        { desc = "the first one's contents";
-          succeed = "c=$(${notes} cat /data/hello); echo \"got: $c\" >&2; [ \"$c\" = first ]"; }
+        {
+          succeed = "nixlab-backup-now notes/notes-data";
+          timeout = 900;
+        }
+        {
+          succeed = "nixlab-restore notes/notes-data --as-of $(cat /tmp/as-of) --yes";
+          timeout = 900;
+        }
+        {
+          waitUntil = "${k} -n notes rollout status deploy/notes --timeout=10s";
+          timeout = 300;
+        }
+        {
+          desc = "the first one's contents";
+          succeed = "c=$(${notes} cat /data/hello); echo \"got: $c\" >&2; [ \"$c\" = first ]";
+        }
       ];
     }
   ];

@@ -6,7 +6,17 @@
 # once: /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt).
 # With pihole.enable, Pi-hole runs here too, natively: LAN DNS with ad
 # blocking, every app's name pointing at this node.
-{ lib, nixlab, config, pkgs, hostname, nixidyEnv, userVars, secretsDir ? null, ... }:
+{
+  lib,
+  nixlab,
+  config,
+  pkgs,
+  hostname,
+  nixidyEnv,
+  userVars,
+  secretsDir ? null,
+  ...
+}:
 
 let
   k8sVars = import ../../k8s/vars.nix userVars;
@@ -20,44 +30,79 @@ let
   # every app's name pointing at it (the gateway).
   pihole = userVars.pihole.enable or false;
   gatewayIp = (lib.head masters).address or null;
-  upstreams = lib.toList (userVars.upstreamDns or [ "1.1.1.1" "9.9.9.9" ]);
+  upstreams = lib.toList (
+    userVars.upstreamDns or [
+      "1.1.1.1"
+      "9.9.9.9"
+    ]
+  );
   # The status page (statusPage.enable): Gatus here, at status.<domain>, a
   # monitor per native app, checked at its node and port.
   statusPage = userVars.statusPage.enable or false;
   statusHost = "status.${userVars.domain}";
   statusPort = 8099;
   healthchecks = nixidyEnv.config.nixlab.healthchecks or { };
-  ddnsRecords = lib.optional k8sVars.nativeVpn { name = "vpn.${userVars.domain}"; zone = userVars.domain; proxied = false; }
+  ddnsRecords =
+    lib.optional k8sVars.nativeVpn {
+      name = "vpn.${userVars.domain}";
+      zone = userVars.domain;
+      proxied = false;
+    }
     ++ k8sVars.ddns.records;
   # What Caddy serves: each app, and the status page.
-  routes = map (a: { inherit (a) host; target = "${addressOf a}:${toString a.port}"; }) apps
-    ++ lib.optional statusPage { host = statusHost; target = "127.0.0.1:${toString statusPort}"; };
-  addressOf = a: if a.node == hostname then "127.0.0.1"
-    else (nixlab.nodes.byHostname userVars a.node).address or a.node;
+  routes =
+    map (a: {
+      inherit (a) host;
+      target = "${addressOf a}:${toString a.port}";
+    }) apps
+    ++ lib.optional statusPage {
+      host = statusHost;
+      target = "127.0.0.1:${toString statusPort}";
+    };
+  addressOf =
+    a:
+    if a.node == hostname then
+      "127.0.0.1"
+    else
+      (nixlab.nodes.byHostname userVars a.node).address or a.node;
 in
 {
   config = lib.mkIf here {
     services.caddy = {
       enable = true;
-      virtualHosts = lib.listToAttrs (map (r: lib.nameValuePair r.host ({
-        extraConfig = ''
-          ${lib.optionalString (!cloudflare) "tls internal"}
-          reverse_proxy ${r.target}
-        '';
-      } // lib.optionalAttrs cloudflare { useACMEHost = r.host; })) routes);
+      virtualHosts = lib.listToAttrs (
+        map (
+          r:
+          lib.nameValuePair r.host (
+            {
+              extraConfig = ''
+                ${lib.optionalString (!cloudflare) "tls internal"}
+                reverse_proxy ${r.target}
+              '';
+            }
+            // lib.optionalAttrs cloudflare { useACMEHost = r.host; }
+          )
+        ) routes
+      );
     };
 
     services.gatus = lib.mkIf statusPage {
       enable = true;
       settings = {
-        web = { address = "127.0.0.1"; port = statusPort; };
+        web = {
+          address = "127.0.0.1";
+          port = statusPort;
+        };
         ui.title = "${userVars.domain}: status";
         endpoints = map (a: {
           name = a.host;
           url = "http://${addressOf a}:${toString a.port}${healthchecks.${a.name} or "/"}";
           interval = "1m";
           # A refused connection has status 0: check it connected.
-          conditions = [ "[CONNECTED] == true" "[STATUS] < 400" ];
+          conditions = [
+            "[CONNECTED] == true"
+            "[STATUS] < 400"
+          ];
         }) apps;
       };
     };
@@ -65,11 +110,16 @@ in
     security.acme = lib.mkIf cloudflare {
       acceptTerms = true;
       defaults.email = userVars.acmeEmail or "admin@${userVars.domain}";
-      certs = lib.listToAttrs (map (r: lib.nameValuePair r.host {
-        dnsProvider = "cloudflare";
-        environmentFile = config.sops.templates."nixlab-acme-cloudflare.env".path;
-        group = config.services.caddy.group;
-      }) routes);
+      certs = lib.listToAttrs (
+        map (
+          r:
+          lib.nameValuePair r.host {
+            dnsProvider = "cloudflare";
+            environmentFile = config.sops.templates."nixlab-acme-cloudflare.env".path;
+            group = config.services.caddy.group;
+          }
+        ) routes
+      );
     };
     sops.secrets.nixlab-cloudflare-token = lib.mkIf (cloudflare && secretsDir != null) {
       sopsFile = secretsDir + "/${k8sVars.namespaces.dns}/cloudflare-api-token.yaml";
@@ -87,14 +137,28 @@ in
       description = "Keep the public DNS records at the public IP (Cloudflare)";
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
-      path = [ pkgs.curl pkgs.jq ];
-      script = nixlab.ddns.script { records = ddnsRecords; inherit (k8sVars.ddns) publicIp; tokenFile = "$CREDENTIALS_DIRECTORY/token"; };
+      path = [
+        pkgs.curl
+        pkgs.jq
+      ];
+      script = nixlab.ddns.script {
+        records = ddnsRecords;
+        inherit (k8sVars.ddns) publicIp;
+        tokenFile = "$CREDENTIALS_DIRECTORY/token";
+      };
       # The token (root's) handed to the unit's own user.
-      serviceConfig = { Type = "oneshot"; DynamicUser = true; LoadCredential = "token:${config.sops.secrets.nixlab-cloudflare-token.path}"; };
+      serviceConfig = {
+        Type = "oneshot";
+        DynamicUser = true;
+        LoadCredential = "token:${config.sops.secrets.nixlab-cloudflare-token.path}";
+      };
     };
     systemd.timers.nixlab-ddns = lib.mkIf (k8sVars.ddns.enable && ddnsRecords != [ ]) {
       wantedBy = [ "timers.target" ];
-      timerConfig = { OnBootSec = "1min"; OnUnitActiveSec = "${toString (nixlab.ddns.minutes k8sVars.ddns.publicIp)}min"; };
+      timerConfig = {
+        OnBootSec = "1min";
+        OnUnitActiveSec = "${toString (nixlab.ddns.minutes k8sVars.ddns.publicIp)}min";
+      };
     };
 
     services.pihole-ftl = lib.mkIf pihole {
@@ -117,41 +181,58 @@ in
     systemd.services.nixlab-pihole-blocklist = lib.mkIf pihole {
       description = "Load nixlab's blocklist into Pi-hole";
       wantedBy = [ "multi-user.target" ];
-      after = [ "pihole-ftl.service" "network-online.target" ];
+      after = [
+        "pihole-ftl.service"
+        "network-online.target"
+      ];
       wants = [ "network-online.target" ];
       requires = [ "pihole-ftl.service" ];
-      path = [ pkgs.sqlite pkgs.dig pkgs.procps ];
+      path = [
+        pkgs.sqlite
+        pkgs.dig
+        pkgs.procps
+      ];
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
         User = config.services.pihole-ftl.user;
         Group = config.services.pihole-ftl.group;
       };
-      script = let
-        pihole = lib.getExe config.services.pihole-ftl.piholePackage;
-        gravity = config.services.pihole-ftl.settings.files.gravity;
-      in ''
-        set -eo pipefail
-        [ -f ${gravity} ] || ${pihole} -g
-        sqlite3 ${gravity} "INSERT OR IGNORE INTO adlist (address, enabled, comment, type) VALUES ('file://${pkgs.stevenblack-blocklist}/hosts', 1, 'nixlab: Steven Black (from nixpkgs)', 0);"
-        ${pihole} -g
-        # pihole -g tells FTL to reload the lists (SIGRTMIN), but an FTL that's
-        # still starting up misses it and keeps serving without them. Until a
-        # listed domain is blocked, tell it again.
-        domain=$(sqlite3 ${gravity} "SELECT domain FROM gravity LIMIT 1;")
-        for ((i = 0; i < 60; i++)); do
-          [ "$(dig +short +time=1 +tries=1 -p ${toString (config.services.pihole-ftl.settings.dns.port or 53)} @127.0.0.1 "$domain" A)" = 0.0.0.0 ] && exit 0
-          pkill -RTMIN -x pihole-FTL || true
-          sleep 2
-        done
-        echo "Pi-hole isn't blocking the loaded lists ($domain still resolves); see: journalctl -u pihole-ftl" >&2
-        exit 1
-      '';
+      script =
+        let
+          pihole = lib.getExe config.services.pihole-ftl.piholePackage;
+          gravity = config.services.pihole-ftl.settings.files.gravity;
+        in
+        ''
+          set -eo pipefail
+          [ -f ${gravity} ] || ${pihole} -g
+          sqlite3 ${gravity} "INSERT OR IGNORE INTO adlist (address, enabled, comment, type) VALUES ('file://${pkgs.stevenblack-blocklist}/hosts', 1, 'nixlab: Steven Black (from nixpkgs)', 0);"
+          ${pihole} -g
+          # pihole -g tells FTL to reload the lists (SIGRTMIN), but an FTL that's
+          # still starting up misses it and keeps serving without them. Until a
+          # listed domain is blocked, tell it again.
+          domain=$(sqlite3 ${gravity} "SELECT domain FROM gravity LIMIT 1;")
+          for ((i = 0; i < 60; i++)); do
+            [ "$(dig +short +time=1 +tries=1 -p ${
+              toString (config.services.pihole-ftl.settings.dns.port or 53)
+            } @127.0.0.1 "$domain" A)" = 0.0.0.0 ] && exit 0
+            pkill -RTMIN -x pihole-FTL || true
+            sleep 2
+          done
+          echo "Pi-hole isn't blocking the loaded lists ($domain still resolves); see: journalctl -u pihole-ftl" >&2
+          exit 1
+        '';
     };
 
-    networking.firewall.allowedTCPPorts = [ 80 443 ];
+    networking.firewall.allowedTCPPorts = [
+      80
+      443
+    ];
     # Caddy's state (its internal CA, certificates) and ACME's, across reboots.
-    environment.persistence."/persist".directories = [ "/var/lib/caddy" ] ++ lib.optional cloudflare "/var/lib/acme"
-      ++ lib.optional pihole "/var/lib/pihole";
+    environment.persistence."/persist".directories = [
+      "/var/lib/caddy"
+    ]
+    ++ lib.optional cloudflare "/var/lib/acme"
+    ++ lib.optional pihole "/var/lib/pihole";
   };
 }
