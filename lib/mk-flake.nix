@@ -4,26 +4,21 @@
   mkTools,
 }:
 
+let
+  varsFiles = import ./vars-file.nix { pkgs = inputs.nixpkgs.legacyPackages.x86_64-linux; };
+in
+
 # The whole flake of a homelab repo (see template/flake.nix):
 #   outputs = { nixlab, ... }: nixlab.lib.mkFlake { src = ./.; };
-# Reads vars.nix, secrets.yaml, secrets/k8s/, hosts/<hostname>/hardware-configuration.nix,
-# apps/ and charts/ from `src`; each can be overridden.
+# Reads vars.nix (or vars.toml, vars.yaml), secrets.yaml, secrets/k8s/,
+# hosts/<hostname>/hardware-configuration.nix, apps/ and charts/ from `src`;
+# each can be overridden.
 {
   src,
-  # vars.nix, or vars.toml (the same settings in TOML, for repos without Nix
-  # syntax: docs/configuration.md).
-  varsFile ? (
-    if builtins.pathExists (src + "/vars.nix") || !(builtins.pathExists (src + "/vars.toml")) then
-      "vars.nix"
-    else
-      "vars.toml"
-  ),
-  vars ? (
-    if varsFile == "vars.toml" then
-      builtins.fromTOML (builtins.readFile (src + "/vars.toml"))
-    else
-      import (src + "/vars.nix")
-  ),
+  # vars.nix, vars.toml or vars.yaml (vars.yml): the same settings in three
+  # formats, one file per repo (docs/configuration.md; lib/vars-file.nix).
+  varsFile ? varsFiles.find src,
+  vars ? varsFiles.read (src + "/${varsFile}"),
   secretsFile ? src + "/secrets.yaml",
   # Kubernetes Secrets, SOPS-encrypted manifests: <dir>/<namespace>/<name>.yaml
   secretsDir ? src + "/secrets/k8s",
