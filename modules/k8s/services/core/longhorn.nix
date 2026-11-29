@@ -4,6 +4,9 @@
   # Longhorn - distributed storage. Manual sync only: a bad push must never
   # reach storage without someone pressing Sync.
   applications.longhorn = lib.mkIf vars.layers.longhorn {
+    # Turning Longhorn off leaves it in place: removing storage from under
+    # existing volumes would strand their data (nixidy.nix: finalizer).
+    finalizer = "non-cascading";
     namespace = vars.namespaces.longhorn;
     syncWave = 0;
     syncPolicy.autoSync = {

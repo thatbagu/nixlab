@@ -126,13 +126,24 @@ in
     prune = true;
   };
 
+  # An app no longer rendered (turned off in vars.nix, a removed app file)
+  # goes with what it deployed, not only its Application: Argo CD deletes
+  # its objects in the background. Volumes, CRDs, namespaces and the Gateway
+  # stay (protect-stateful, below). Longhorn opts out (services/core/
+  # longhorn.nix): storage isn't removed from under volumes.
+  nixidy.defaults.finalizer = "background";
+
 
   # Never let the GitOps controller delete storage, CRDs (would cascade to
-  # every CR) or namespaces, whether by pruning or by deleting its app: each
-  # engine says how (gitops/<engine>). Argo CD's annotation is always there
-  # (it predates the engines and does nothing without Argo CD).
+  # every CR), namespaces or the Gateway, whether by pruning or by deleting
+  # its app: each engine says how (gitops/<engine>). The Gateway lives in its
+  # implementation's app (traefik or cilium-gateway): switching
+  # implementations (ingress.implementation) hands it over in place, with
+  # its certificates, instead of deleting it with the old app. Argo CD's
+  # annotation is always there (it predates the engines and does nothing
+  # without Argo CD).
   nixidy.objectTransforms.protect-stateful = {
-    match.kind = [ "PersistentVolumeClaim" "CustomResourceDefinition" "Namespace" ];
+    match.kind = [ "PersistentVolumeClaim" "CustomResourceDefinition" "Namespace" "Gateway" ];
     update = obj: {
       metadata.annotations = gitops.engines.argocd.protect obj
         // lib.optionalAttrs (engine != null && vars.gitopsEngine != "argocd") (engine.protect obj);
