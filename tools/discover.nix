@@ -8,7 +8,6 @@ mkTool {
   name = "discover";
   runtimeInputs = [
     pkgs.avahi
-    pkgs.dig
     pkgs.coreutils
     pkgs.gawk
     pkgs.jq
@@ -28,32 +27,21 @@ mkTool {
     elif [[ -n ''${NIXLAB_DISCOVERED:-} ]]; then
       found=$NIXLAB_DISCOVERED
     else
-      if out=$(timeout 8 avahi-browse --resolve --parsable --terminate _nixlab-installer._tcp 2>&1) \
-        || ! grep -qi 'daemon not running\|Failed to create client' <<<"$out"; then
-        # =;eth0;IPv4;<name>;_nixlab-installer._tcp;local;<host>;<address>;22;"v=1" "arch=..."
-        found=$(awk -F';' '$1 == "=" && $3 == "IPv4" {
-            arch = "?"; if (match($10, /arch=[^" ]+/)) arch = substr($10, RSTART + 5, RLENGTH - 5)
-            print $7 "\t" $8 "\t" arch
-          }' <<<"$out" | sort -u)
-      else
-        # No avahi-daemon here (common on NixOS): ask the network directly. A
-        # one-shot mDNS query from another port than 5353 is answered straight
-        # back (RFC 6762, 6.7), so no daemon is needed; dig keeps the first
-        # answer, so this finds one installer at a time.
-        mdns() { dig +short +time=2 +tries=1 -p 5353 @224.0.0.251 "$@" 2>/dev/null || true; }
-        found=""
-        while IFS= read -r inst; do
-          [[ -n $inst ]] || continue
-          srv=$(mdns "$inst" SRV | head -n 1) # 0 0 22 <host>.local.
-          host=''${srv##* }
-          host=''${host%.}
-          [[ -n $host ]] || continue
-          addr=$(mdns "$host" A | head -n 1)
-          arch=$(mdns "$inst" TXT | grep -o 'arch=[^" ]*' | head -n 1 | cut -d= -f2 || true)
-          [[ -n $addr ]] && found+="$host"$'\t'"$addr"$'\t'"''${arch:-?}"$'\n'
-        done < <(mdns _nixlab-installer._tcp.local PTR)
-        found=''${found%$'\n'}
+      if ! out=$(timeout 8 avahi-browse --resolve --parsable --terminate _nixlab-installer._tcp 2>&1); then
+        if grep -qi 'daemon not running\|Failed to create client' <<<"$out"; then
+          # (A one-shot mDNS query without the daemon was tried: a firewall
+          # drops its answer, which comes from another address than the
+          # multicast one asked; vm-pairing showed it.)
+          echo "mDNS isn't available here (avahi-daemon isn't running)." >&2
+          echo "Type the machine's address instead: the installer shows it on its screen." >&2
+          exit 1
+        fi
       fi
+      # =;eth0;IPv4;<name>;_nixlab-installer._tcp;local;<host>;<address>;22;"v=1" "arch=..."
+      found=$(awk -F';' '$1 == "=" && $3 == "IPv4" {
+          arch = "?"; if (match($10, /arch=[^" ]+/)) arch = substr($10, RSTART + 5, RLENGTH - 5)
+          print $7 "\t" $8 "\t" arch
+        }' <<<"$out" | sort -u)
     fi
 
     if $json; then
