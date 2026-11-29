@@ -150,7 +150,8 @@ Your `flake.nix` calls `nixlab.lib.mkFlake { src = ./.; }`. Everything else is o
 | Option | Default | |
 |---|---|---|
 | `src` | (required) | your repo: where the files below are read from |
-| `vars` | `vars.nix`, or `vars.toml` when there's no `vars.nix` | the settings ([Configuration](./configuration.md)) |
+| `varsFile` | the one of `vars.nix`, `vars.toml`, `vars.yaml` (`vars.yml`) in `src` | where the settings are; the tools edit it |
+| `vars` | read from `varsFile` | the settings ([Configuration](./configuration.md)) |
 | `secretsFile` | `src + "/secrets.yaml"` | the SOPS file the nodes decrypt |
 | `secretsDir` | `src + "/secrets/k8s"` | the cluster's Secrets, one encrypted manifest each ([Managing Secrets](./secrets.md)) |
 | `appsDir` | `src + "/apps"` | your apps, picked up automatically |
@@ -187,6 +188,6 @@ apps.x86_64-linux =
 
 [thatbagu/dotfiles](https://github.com/thatbagu/dotfiles/tree/main/homelab) is a lab set up this way.
 
-## TOML instead of Nix
+## TOML or YAML instead of Nix
 
-Put the same settings in `vars.toml` instead of `vars.nix` (`mkFlake` reads `vars.toml` when there's no `vars.nix`): `domain = "home.example.com"`, `[nodes.box]` with `hostname = "box"`, `[cloudflare]` with `enable = false`. nixlab's tools that edit settings write Nix syntax (`init` edits `vars.nix`, `add-wg-user` prints a `vars.nix` entry): with `vars.toml`, carry their changes over yourself. `overrides` and `apps.<name>.nixos` work the same in TOML, as tables.
+Put the same settings in `vars.toml` or `vars.yaml` instead of `vars.nix` (`mkFlake` reads whichever one the repo has; [vars.nix, vars.toml or vars.yaml](./configuration.md#varsnix-varstoml-or-varsyaml) compares them). `nixlab init --format toml` (or `yaml`) converts a `vars.nix`, and every tool that edits settings writes your file's format. `overrides` and `apps.<name>.nixos` work the same in TOML and YAML, as tables or mappings; your own apps (`apps/`) and modules stay Nix.

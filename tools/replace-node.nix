@@ -10,6 +10,7 @@
   vars,
   mkTool,
   varsPath,
+  varsFormat,
   ...
 }:
 
@@ -27,6 +28,7 @@ mkTool {
     jq
     nix
     openssh
+    yq-go
   ];
   text = ''
     usage() { echo "usage: nixlab replace-node <old> <new> <root@IP> [--disk /dev/sda] [--no-wait] [--yes] [--dry-run]" >&2; exit 2; }
@@ -50,11 +52,14 @@ mkTool {
     on() { $SSH -o BatchMode=yes -o ConnectTimeout=10 ${lib.escapeShellArg vars.username}@"$1" "$2"; }
     kube() { on "$master" "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl $1"; }
 
-    # The nodes as vars.nix (or vars.toml) has them now.
+    # The nodes as vars.nix (or vars.toml, vars.yaml) has them now.
     file=${varsPath}
-    toml=0; [[ -f vars.toml && ! -f "$file" ]] && { file=vars.toml; toml=1; }
-    if [[ $toml == 1 ]]; then nodes=$(nix-instantiate --eval --json --strict -E '(builtins.fromTOML (builtins.readFile ./vars.toml)).nodes or { }')
-    else nodes=$(nix-instantiate --eval --json --strict -E '(import ./vars.nix).nodes or { }'); fi
+    fmt=${varsFormat}
+    case $fmt in
+      toml) nodes=$(nix-instantiate --eval --json --strict -E "(builtins.fromTOML (builtins.readFile ./$file)).nodes or { }") ;;
+      yaml) nodes=$(yq -o json '.nodes // {}' "$file") ;;
+      *) nodes=$(nix-instantiate --eval --json --strict -E "(import ./$file).nodes or { }") ;;
+    esac
 
     entry=$(jq -c --arg n "$old" 'to_entries | map(select(.key == $n or .value.hostname == $n)) | first // empty' <<<"$nodes")
     [[ -n "$entry" ]] || { echo "$old isn't a node in $file." >&2; exit 1; }
@@ -81,7 +86,7 @@ mkTool {
     fi
     address=''${target#*@}
     # Everything that could stop the edit, checked before anything changes.
-    if [[ $toml == 0 ]]; then
+    if [[ $fmt == nix ]]; then
       lines=$(grep -nE "^[[:space:]]*''${oldKey}[[:space:]]*=[[:space:]]*\{.*\};[[:space:]]*$" "$file" | cut -d: -f1)
       [[ $(wc -w <<<"$lines") == 1 ]] || { echo "$oldKey's entry in $file spans several lines: replace it with $new by hand, then: nixlab install $new $target" >&2; exit 1; }
       grep -qE '^[[:space:]]*nodes[[:space:]]*=[[:space:]]*\{' "$file" || { echo "Can't find 'nodes = {' in $file: add $new by hand (docs/adding-nodes.md)." >&2; exit 1; }
@@ -114,9 +119,14 @@ mkTool {
       || echo "    couldn't drain $oldHost (gone already?): going on" >&2
 
     echo "==> $file: $oldKey becomes $new"
-    if [[ $toml == 1 ]]; then
+    if [[ $fmt == toml ]]; then
       awk -v s="[nodes.$oldKey]" '$0 == s { skip = 1; next } skip && /^\[/ { skip = 0 } !skip' "$file" > "$file.tmp" && mv "$file.tmp" "$file"
       printf '\n[nodes.%s]\nhostname = "%s"\nmaster = %s\ndisk = "%s"\ntags = [%s]\naddress = "%s"\n%s' "$new" "$new" "$isMaster" "$disk" "$tomlTags" "$address" "$extraToml" >> "$file"
+    elif [[ $fmt == yaml ]]; then
+      # The same entry, the old node's other settings included (comments stay).
+      E=$(jq -c --arg new "$new" --arg old "$oldHost" --arg disk "$disk" --arg address "$address" \
+        '{ hostname: $new, master: (.value.master // false), disk: $disk, tags: ((.value.tags // ["homelab"]) | map(if . == $old then $new else . end)), address: $address } + (.value | del(.hostname, .master, .disk, .tags, .address, .wakeOnLan))' <<<"$entry")
+      OLD="$oldKey" NEW="$new" E="$E" yq -i 'del(.nodes[strenv(OLD)]) | .nodes[strenv(NEW)] = env(E) | (.nodes[strenv(NEW)] | .. | select(tag == "!!str")) style="double" | .nodes[strenv(NEW)].tags style="flow"' "$file"
     else
       sed -i "''${lines}d" "$file"
       newEntry=$(printf '    %s = { hostname = "%s"; master = %s; disk = "%s"; tags = [ %s ]; address = "%s";%s };' "$new" "$new" "$isMaster" "$disk" "$tags" "$address" "$extraNix")

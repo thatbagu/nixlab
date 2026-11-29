@@ -5,12 +5,32 @@
 {
   pkgs,
   tools,
+  # The same tools for a repo whose settings are vars.toml or vars.yaml.
+  formatTools,
   testLib,
 }:
 
 let
   inherit (pkgs) lib;
   decrypt = "SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt sops -d secrets.yaml";
+  # A fresh copy of the template, in git, in ../<dir>.
+  fresh =
+    dir:
+    "cp -r ${../template} ../${dir} && chmod -R u+w ../${dir} && cd ../${dir} && git init -q && git add -A";
+  init = env: "printf 'pw-test-1\\npw-test-1\\n' | ${env} nixlab-init";
+  # The settings in vars.toml or vars.yaml, read as mkFlake reads them
+  # (lib/vars-file.nix): Nix's TOML reader; yq's JSON.
+  readToml = "builtins.fromTOML (builtins.readFile ./vars.toml)";
+  readYaml = "builtins.fromJSON (builtins.readFile ./vars.json)";
+  # The template's settings, but for the SSH key init writes.
+  sameAsTemplate =
+    read:
+    "[ \"$(nix-instantiate --eval -E 'removeAttrs (${read}) [ \"clusterSshKey\" ] == removeAttrs (import ${../template/vars.nix}) [ \"clusterSshKey\" ]')\" = true ]";
+  isClusterKey =
+    read:
+    "[ \"$(nix-instantiate --eval --json -E '(${read}).clusterSshKey')\" = \"\\\"$(cat $HOME/.ssh/nixlab-cluster.pub)\\\"\" ]";
+  recordingSsh = pkgs.writeShellScriptBin "fake-ssh" ''echo "$@" >> "$HOME/ssh.log"; cat >/dev/null'';
+  fakeInstall = pkgs.writeShellScriptBin "fake-install" ''echo "install $*" > "$HOME/install.log"'';
 in
 testLib.mkSandboxTest {
   name = "tools";
@@ -58,6 +78,86 @@ testLib.mkSandboxTest {
         "cp -r ${../template} ../single && chmod -R u+w ../single && cd ../single"
         "printf 'pw-test-1\\npw-test-1\\n' | NIXLAB_SHAPE=single nixlab-init >/dev/null"
         "grep -q '^  profile = \"single\";' vars.nix && ! grep -q 'kubernetes.enable' vars.nix"
+      ];
+    }
+    # The settings in TOML or YAML: init --format moves vars.nix there.
+    {
+      desc = "init --format toml: vars.toml, the template's settings, and no vars.nix";
+      succeed = lib.concatStringsSep " && " [
+        (fresh "toml")
+        "${init ""} --format toml >/dev/null"
+        "test -f vars.toml && ! test -f vars.nix"
+        "head -1 vars.toml | grep -c '^# nixlab settings, in TOML' >/dev/null"
+        (sameAsTemplate readToml)
+        (isClusterKey readToml)
+        "git ls-files --error-unmatch vars.toml >/dev/null && ! git ls-files --error-unmatch vars.nix >/dev/null 2>&1"
+        "[ \"$(nix-instantiate --eval -E '(import ${../lib/vars-file.nix} { pkgs = null; }).find ./.')\" = '\"vars.toml\"' ]"
+      ];
+    }
+    {
+      desc = "NIXLAB_FORMAT=yaml: vars.yaml, the template's settings, and no vars.nix";
+      succeed = lib.concatStringsSep " && " [
+        (fresh "yaml")
+        "${init "NIXLAB_FORMAT=yaml"} >/dev/null"
+        "test -f vars.yaml && ! test -f vars.nix"
+        "head -1 vars.yaml | grep -c '^# nixlab settings, in YAML' >/dev/null"
+        "yq -o json . vars.yaml > vars.json"
+        (sameAsTemplate readYaml)
+        (isClusterKey readYaml)
+      ];
+    }
+    {
+      desc = "a bad --format is refused, and vars.nix stays";
+      succeed = "${fresh "badformat"} && ! nixlab-init --format json </dev/null >/dev/null 2>&1 && test -f vars.nix";
+    }
+    {
+      desc = "TOML: init writes clusterSshKey and the lab's shape, comments kept";
+      succeed = lib.concatStringsSep " && " [
+        "cp -r ../toml ../toml2 && cd ../toml2"
+        "sed -i 's|^clusterSshKey = .*|clusterSshKey = \"ssh-ed25519 REPLACE_WITH_YOUR_PUBLIC_KEY x\"|' vars.toml"
+        "${formatTools.toml.init}/bin/nixlab-init </dev/null >/dev/null"
+        (isClusterKey readToml)
+        "NIXLAB_SHAPE=simple ${formatTools.toml.init}/bin/nixlab-init </dev/null >/dev/null"
+        "[ \"$(nix-instantiate --eval -E 'let v = ${readToml}; in v.profile == \"single\" && v.kubernetes.enable == false')\" = true ]"
+        "head -1 vars.toml | grep -c '^# nixlab settings' >/dev/null"
+      ];
+    }
+    {
+      desc = "YAML: init writes clusterSshKey and the lab's shape, comments kept";
+      succeed = lib.concatStringsSep " && " [
+        "cp -r ../yaml ../yaml2 && cd ../yaml2"
+        "yq -i '.clusterSshKey = \"ssh-ed25519 REPLACE_WITH_YOUR_PUBLIC_KEY x\"' vars.yaml"
+        "${formatTools.yaml.init}/bin/nixlab-init </dev/null >/dev/null"
+        "yq -o json . vars.yaml > vars.json"
+        (isClusterKey readYaml)
+        "NIXLAB_SHAPE=single ${formatTools.yaml.init}/bin/nixlab-init </dev/null >/dev/null"
+        "[ \"$(yq '.profile' vars.yaml)\" = single ] && [ \"$(yq '.kubernetes' vars.yaml)\" = null ]"
+        "head -1 vars.yaml | grep -c '^# nixlab settings' >/dev/null"
+      ];
+    }
+    {
+      desc = "YAML: add-node adds the node, replace-node swaps it (other settings kept)";
+      succeed = lib.concatStringsSep " && " [
+        "cd ../yaml"
+        "export NIXLAB_INSTALL=${fakeInstall}/bin/fake-install"
+        "${formatTools.yaml.add-node}/bin/nixlab-add-node box root@192.168.1.30 --master --yes >/dev/null"
+        "${formatTools.yaml.add-node}/bin/nixlab-add-node w1 root@192.168.1.40 --yes >/dev/null"
+        "[ \"$(yq -o json -I0 '.nodes.w1' vars.yaml)\" = '{\"hostname\":\"w1\",\"master\":false,\"disk\":\"/dev/sda\",\"tags\":[\"homelab\",\"worker\"],\"address\":\"192.168.1.40\"}' ]"
+        "yq -i '.nodes.w1.encrypt = true' vars.yaml"
+        "NIXLAB_SSH=${recordingSsh}/bin/fake-ssh ${formatTools.yaml.replace-node}/bin/nixlab-replace-node w1 w2 root@192.168.1.41 --yes --no-wait >/dev/null"
+        "[ \"$(yq -o json -I0 '.nodes.w2' vars.yaml)\" = '{\"hostname\":\"w2\",\"master\":false,\"disk\":\"/dev/sda\",\"tags\":[\"homelab\",\"worker\"],\"address\":\"192.168.1.41\",\"encrypt\":true}' ]"
+        "[ \"$(yq '.nodes.w1' vars.yaml)\" = null ] && [ \"$(yq '.nodes.box.master' vars.yaml)\" = true ]"
+        "head -1 vars.yaml | grep -c '^# nixlab settings' >/dev/null"
+      ];
+    }
+    {
+      desc = "add-wg-user prints the entry in the settings' format";
+      succeed = lib.concatStringsSep " && " [
+        "cd ../yaml && export SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt"
+        "${formatTools.yaml.add-wg-user}/bin/nixlab-add-wg-user dave > dave.txt"
+        "sed -n '/^  dave:/,/^$/p' dave.txt | sed '1i wireguardUsers:' | yq -e '.wireguardUsers.dave.ip == \"10.0.100.2\"' >/dev/null"
+        "cd ../toml && ${formatTools.toml.add-wg-user}/bin/nixlab-add-wg-user erin > erin.txt"
+        "grep -c '^\\[wireguardUsers.erin\\]$' erin.txt >/dev/null"
       ];
     }
     {

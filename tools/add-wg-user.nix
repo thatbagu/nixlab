@@ -1,6 +1,7 @@
 # nixlab add-wg-user <name>: create a VPN user's keys, store them (the
 # public key in the VPN server's Secret, secrets/k8s/; the private one in
-# secrets.yaml) and print the client config plus the vars.nix entry to add.
+# secrets.yaml) and print the client config plus the entry to add to your
+# settings (vars.nix, vars.toml or vars.yaml: in that file's format).
 # Everything that comes from vars.nix (the next free VPN address, Pi-hole's
 # IP) is worked out here, in Nix; the script only makes keys and calls sops.
 {
@@ -9,6 +10,8 @@
   vars,
   mkTool,
   secretsPath,
+  varsPath,
+  varsFormat,
   ...
 }:
 
@@ -18,6 +21,48 @@ let
   # Clients start at .2 (the server is .1).
   nextIp = lib.findFirst (ip: !lib.elem ip usedIps) null (map k8s.vpn.address (lib.range 2 254));
   allowedIPs = "${k8s.vpn.subnet}, ${k8s.vpn.dns}/32";
+  # The user's entry, in the settings file's format ($name: the user).
+  entry =
+    {
+      nix = ''
+        Add to ${varsPath} wireguardUsers
+        ============================
+        "$name" = {
+          ip              = "${nextIp}";
+          group           = "family";          # admin | family | friends | guests
+          publicKeySecret = "''${name}_wg_public_key";
+          allowedIPs      = "${allowedIPs}";
+          # nextcloudUser = "$name";        # optional: Nextcloud auto-login over the VPN
+          description     = "";
+          enabled         = true;
+        };
+      '';
+      toml = ''
+        Add to ${varsPath}
+        ============================
+        [wireguardUsers.$name]
+        ip = "${nextIp}"
+        group = "family"          # admin | family | friends | guests
+        publicKeySecret = "''${name}_wg_public_key"
+        allowedIPs = "${allowedIPs}"
+        # nextcloudUser = "$name"   # optional: Nextcloud auto-login over the VPN
+        description = ""
+        enabled = true
+      '';
+      yaml = ''
+        Add to ${varsPath}, under wireguardUsers:
+        ============================
+          $name:
+            ip: "${nextIp}"
+            group: "family"          # admin | family | friends | guests
+            publicKeySecret: "''${name}_wg_public_key"
+            allowedIPs: "${allowedIPs}"
+            # nextcloudUser: "$name"   # optional: Nextcloud auto-login over the VPN
+            description: ""
+            enabled: true
+      '';
+    }
+    .${varsFormat};
 in
 mkTool {
   name = "add-wg-user";
@@ -36,7 +81,7 @@ mkTool {
       if nextIp == null then ''echo "No free VPN address left in ${k8s.vpn.subnet}." >&2; exit 1'' else ""
     }
     ${lib.concatMapStrings (u: ''
-      [[ "$name" == ${lib.escapeShellArg u} ]] && { echo "$name is already in vars.nix wireguardUsers." >&2; exit 1; }
+      [[ "$name" == ${lib.escapeShellArg u} ]] && { echo "$name is already in ${varsPath} wireguardUsers." >&2; exit 1; }
     '') (lib.attrNames vars.wireguardUsers)}
 
     # The VPN server's Secret (nixlab secrets): its keys, and where the
@@ -74,18 +119,7 @@ mkTool {
     the group has any. Admin peers can use "AllowedIPs = 0.0.0.0/0, ::/0" to send
     all traffic through home. A full tunnel on a non-admin peer cuts its internet.)
 
-    Add to vars.nix wireguardUsers
-    ============================
-    "$name" = {
-      ip              = "${nextIp}";
-      group           = "family";          # admin | family | friends | guests
-      publicKeySecret = "''${name}_wg_public_key";
-      allowedIPs      = "${allowedIPs}";
-      # nextcloudUser = "$name";        # optional: Nextcloud auto-login over the VPN
-      description     = "";
-      enabled         = true;
-    };
-
+    ${entry}
     To print this config again later:
       sops --decrypt --extract '["''${name}_wg_private_key"]' $secrets
     EOF
