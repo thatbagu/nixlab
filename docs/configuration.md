@@ -2,7 +2,7 @@
 
 > **Getting started?** [Choose Your Setup](./choosing.md) and [Getting Started](./getting-started.md#step-3-fill-in-varsnix) cover the settings you need first.
 
-`vars.nix` in your repo configures your lab: a plain Nix attribute set that nixlab checks against its typed settings (a typo or a wrong type is an error that names the setting). This page explains how the settings fit together and what to weigh when choosing them. It follows the same six topics as the **[Settings Reference](./options/README.md)**, which lists every setting with its type and default, generated from the code:
+`vars.nix` in your repo configures your lab: a plain Nix attribute set that nixlab checks against its typed settings (a typo or a wrong type is an error that names the setting). This page explains how the settings fit together and what to weigh when choosing them. It follows the same six topics as the **[Settings Reference](./options/index.md)**, which lists every setting with its type and default, generated from the code:
 
 | Topic | Explained here | Every setting |
 |---|---|---|
@@ -125,6 +125,16 @@ Your domain. Every app is at `https://<app>.<domain>`. With [`cloudflare.enable`
 | Secrets | `cloudflare_token` (`Zone:DNS:Edit` on the zone) | none |
 
 Pi-hole, local DNS, the VPN and Nextcloud (over the VPN) work the same either way. Set it **before** `nixlab init`, so it asks for the right secrets.
+
+### A static public IP: `cloudflare.publicIp`, `cloudflare.ddns.enable`
+
+With Cloudflare, a DDNS job keeps nixlab's public records (`vpn.<domain>`, the proxies', your `cloudflare.ddns.records`) at your public IP, checking every 5 minutes. If your IP doesn't change:
+
+```nix
+cloudflare.publicIp = "203.0.113.7";   # the records point here: no lookups, checked hourly
+```
+
+Or, to keep the records yourself (in Cloudflare's dashboard, Terraform, ...): `cloudflare.ddns.enable = false;`. Both work the same with or without Kubernetes.
 
 ### `cloudflare.ddns.records`
 

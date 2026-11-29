@@ -1,0 +1,92 @@
+# A release, from Actions -> Release -> Run workflow, with the version
+# (e.g. 0.32.0). Before running it, merge a pull request that turns
+# CHANGELOG.md's "Unreleased" into "## v0.32.0: <title>" (the notes, ending
+# with Upgrading). Then this:
+# 1. checks main's CI passed (ci-ok) on the commit being released, and that
+#    the version is new and has its CHANGELOG.md section;
+# 2. commits "release: vX.Y.Z", pointing new labs at it (the README's and
+#    docs' nix flake init, the template's nixlab input, nixlab.sh), tags that
+#    commit (an annotated tag) and publishes the GitHub release with the
+#    CHANGELOG section as its notes;
+# 3. opens a pull request pointing the upgrade test (tests/vm/upgrade.nix) at
+#    the new release, so the next one is checked against it.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. 0.32.0"
+        required: true
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Check the version, its notes and main's CI
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Version must look like 0.32.0, not $VERSION"; exit 1; }
+          tag="v$VERSION"
+          ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null || { echo "::error::$tag already exists"; exit 1; }
+          # The section "## vX.Y.Z: title" up to the next "## ".
+          awk -v t="$tag" '$0 ~ "^## " t "(:|$)" {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
+          title=$(grep -m1 -E "^## $tag(:|$)" CHANGELOG.md | sed -E 's/^## //')
+          if [ -z "$title" ] || ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no '## $tag: <title>' section with notes: merge one first"; exit 1
+          fi
+          sha=$(git rev-parse HEAD)
+          ok=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?check_name=ci-ok" -q '[.check_runs[] | select(.conclusion == "success")] | length')
+          [ "$ok" -gt 0 ] || { echo "::error::CI (ci-ok) hasn't passed on main's $sha yet"; exit 1; }
+          { echo "TAG=$tag"; echo "TITLE=$title"; } >> "$GITHUB_ENV"
+      - name: Point new labs at the release, tag it and publish
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898273+github-actions[bot]@users.noreply.github.com"
+          # Every "start here" pointer names the new release, in the commit
+          # that gets tagged: the README and docs' nix flake init, the
+          # template's nixlab input (so a release's template uses that
+          # release), nixlab.sh's default.
+          for f in README.md flake.nix template/flake.nix docs/*.md; do
+            sed -i -E "s#github:thatbagu/nixlab(/v[0-9]+\.[0-9]+\.[0-9]+)?([^/A-Za-z0-9.-]|\$)#github:thatbagu/nixlab/$TAG\2#g" "$f"
+          done
+          sed -i -E "s#(NIXLAB_REF:-)[^}]*#\1$TAG#" tools/nixlab.sh
+          if ! git diff --quiet; then
+            git commit -qam "release: $TAG"
+            git push origin HEAD:main || { echo "::error::main moved while releasing: run the workflow again"; exit 1; }
+          fi
+          git tag -a "$TAG" -m "$TITLE" HEAD
+          git push origin "$TAG"
+          gh release create "$TAG" --verify-tag --latest --title "$TITLE" --notes-file notes.md
+      - uses: cachix/install-nix-action@v32
+      - name: Point the upgrade test at the new release
+        # A pull request opened with the workflow's own token doesn't run CI:
+        # RELEASE_TOKEN (a token that may open pull requests, like Renovate's)
+        # lets it run; without one, push an empty commit to the branch.
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.RENOVATE_TOKEN || github.token }}
+        run: |
+          hash=$(nix-prefetch-url --unpack "https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/$TAG.tar.gz")
+          sed -i -E "s|(previousVersion = )\"[^\"]+\"|\1\"$TAG\"|; s|(sha256 = )\"[^\"]+\"|\1\"$hash\"|" tests/vm/upgrade.nix
+          git diff --exit-code --quiet tests/vm/upgrade.nix && { echo "Already pointing at $TAG"; exit 0; }
+          branch="release/upgrade-test-$TAG"
+          git switch -c "$branch"
+          git commit -qam "test(upgrade): the previous release is $TAG"
+          git push -q --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "$branch"
+          gh pr create --base main --head "$branch" --title "test(upgrade): the previous release is $TAG" \
+            --body "Released $TAG: the upgrade test (vm-upgrade) now starts from it, so the next release is checked against it."

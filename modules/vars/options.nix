@@ -94,6 +94,15 @@ in
 
     cloudflare = section "Cloudflare: Let's Encrypt certificates, public DNS records and DDNS. Off: an internal certificate authority." {
       enable = enable "Use Cloudflare (needs cloudflare_token in the secrets)." true;
+      publicIp = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "203.0.113.7";
+        description = "Your static public IP: the DNS records point there (no lookups). Null: DDNS follows your public IP.";
+      };
+      ddns = section "Keeping the public DNS records (vpn.<domain>, the proxies', your ddns.records) at your public IP." {
+        enable = enable "Keep them (every 5 minutes, or hourly with publicIp). Off: you manage the records yourself." true;
+      };
     };
 
     gitops = section "How the manifests reach the cluster." {
