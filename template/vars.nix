@@ -162,14 +162,15 @@
 
   # ============================================================
   # MONITORING (optional)
-  # Prometheus + Alertmanager + Grafana (kube-prometheus-stack): node, disk,
-  # Kubernetes, Longhorn, backup, certificate and Argo CD alerts. Grafana at
-  # https://grafana.<domain> (LAN), admin password = grafana_admin_password.
-  # Needs ~1.5 GB RAM across the cluster.
+  # Prometheus + Alertmanager: node, disk, Kubernetes, Longhorn, backup,
+  # certificate and Argo CD alerts. The "light" flavor (default, ~0.5 GB RAM)
+  # stops there; "full" (kube-prometheus-stack, ~1.5 GB RAM across the
+  # cluster) adds Grafana at https://grafana.<domain> (LAN), admin password =
+  # grafana_admin_password.
   #
   # alerts: where notifications go. Turn on any number; each needs its secret
   # (nixlab secrets sync asks for it; docs/monitoring.md). With none, alerts are only
-  # visible in Alertmanager/Grafana.
+  # visible in Alertmanager (and Grafana, with "full").
   # ============================================================
   monitoring = {
     enable = false;

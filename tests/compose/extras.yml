@@ -1,0 +1,32 @@
+# Compose keys nixlab carries over (user, working_dir, capabilities,
+# extra_hosts, tmpfs, devices) and ones it ignores (restart, depends_on,
+# networks).
+services:
+  web:
+    image: docker.io/library/nginx:1.29
+    ports:
+      - "8080:80"
+    user: "101:101"
+    working_dir: /srv
+    cap_add:
+      - NET_BIND_SERVICE
+    cap_drop:
+      - ALL
+    extra_hosts:
+      - "printer.lan:192.168.1.50"
+    tmpfs: /var/cache/nginx:size=64m
+    devices:
+      - /dev/ttyUSB0:/dev/ttyUSB0
+    restart: unless-stopped
+    depends_on:
+      - cache
+    networks:
+      - default
+  cache:
+    image: docker.io/library/redis:8
+    user: "999"
+    cap_add:
+      - CAP_SYS_RESOURCE
+    tmpfs:
+      - /tmp
+    restart: always

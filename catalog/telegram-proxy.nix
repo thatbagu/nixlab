@@ -1,7 +1,7 @@
 # A Telegram (MTProto) proxy with fake TLS (apps.telegram-proxy): to a
-# censor it looks like HTTPS to www.google.com. It shares port 443 with
-# nginx behind the edge proxy, which sends it every TLS connection that isn't
-# for one of your domains. Clients connect to telegram.<domain>:443 with the
+# censor it looks like HTTPS to www.google.com. It shares port 443 with the
+# gateway behind the edge proxy, which sends it every TLS connection that
+# isn't for one of your domains. Clients connect to telegram.<domain>:443 with the
 # secret "ee" + telegram_proxy_secret + hex("www.google.com").
 # A catalog app that runs only on Kubernetes: the platform routes it (the
 # edge proxy, the gateway's TLS passthrough), which has no native
