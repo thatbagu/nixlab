@@ -25,7 +25,7 @@ let
     name = "nixlab-${name}";
     inherit runtimeInputs;
     text = (if library then ''
-      if [[ ! -f flake.nix || ! -d template || ! -d system ]]; then
+      if [[ ! -f flake.nix || ! -d template || ! -d modules ]]; then
         echo "Run this from the root of the nixlab repository." >&2
         exit 1
       fi
