@@ -271,6 +271,38 @@ let
       port = 80;
     };
 
+  # Apps at each exposure level: lan (the default), public, none, one under
+  # an edge.domains entry (public by default) and a native one (lan).
+  exposureApps =
+    { nixlab, ... }:
+    let
+      whoami =
+        name: extra:
+        nixlab.webApp (
+          {
+            inherit name;
+            image = "docker.io/traefik/whoami:v1.11.0";
+            port = 80;
+          }
+          // extra
+        );
+    in
+    {
+      imports = [
+        (whoami "private" { })
+        (whoami "open" { exposure = "public"; })
+        (whoami "hidden" { exposure = "none"; })
+        (whoami "site" { host = "blog.example.org"; })
+        (nixlab.app {
+          name = "nat";
+          port = 8080;
+          image = "docker.io/traefik/whoami:v1.11.0";
+          runtime = "native";
+          node = "tmaster";
+        })
+      ];
+    };
+
   # The native apps' VM test: the gateway and the internal CA on the master
   # (machines are numbered in name order: s3 .1, tmaster .2), a container app
   # under Podman and a NixOS-module app, backed up to S3 on the s3 machine.
@@ -610,10 +642,24 @@ let
       network.stack = "cilium";
       nodes.tmaster.address = "192.168.1.10";
     };
-    cilium-gateway.overrides = {
-      network.stack = "cilium";
-      ingress.implementation = "cilium";
-      nodes.tmaster.address = "192.168.1.10";
+    cilium-gateway = {
+      overrides = {
+        network.stack = "cilium";
+        ingress.implementation = "cilium";
+        nodes.tmaster.address = "192.168.1.10";
+        # The lan apps' Gateway (exposure = "lan").
+        lanGatewayIp = "192.168.1.195";
+        edge.domains = [ "example.org" ];
+      };
+      extraAppModules = [ exposureApps ];
+    };
+    # Every exposure level, with Traefik (the default gateway).
+    exposure = {
+      overrides = {
+        nodes.tmaster.address = "192.168.1.10";
+        edge.domains = [ "example.org" ];
+      };
+      extraAppModules = [ exposureApps ];
     };
     # Flux instead of Argo CD: the whole platform, and Flux by itself.
     flux.overrides.gitops.engine = "flux";
@@ -1504,6 +1550,53 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       proxyPod = app: (object labs.edge app "Deployment" app).spec.template.spec;
     in
     expect "edge" [
+      # Public DNS: public apps by DDNS, at the public IP; lan ones nowhere.
+      (is (
+        let
+          sc = ddnsScript labs.exposure;
+        in
+        lib.hasInfix ''update_record "$ZONE_ID_0" "open.yourdomain.example.com" false'' sc
+        && lib.hasInfix ''ZONE_ID_1=$(get_zone_id "example.org")'' sc
+        && lib.hasInfix ''update_record "$ZONE_ID_1" "blog.example.org" false'' sc
+        && !(lib.hasInfix "private.yourdomain" sc)
+        && !(lib.hasInfix "nat.yourdomain" sc)
+        && !(lib.hasInfix "hidden.yourdomain" sc)
+      ) "DNS: public apps get a DDNS record at the public IP (in their zone), lan and hidden ones none")
+      (is (
+        let
+          sc = ddnsScript (
+            mkTestLab (
+              variants.edge
+              // {
+                extraAppModules = [
+                  (
+                    { nixlab, ... }:
+                    nixlab.webApp {
+                      name = "www";
+                      image = "docker.io/traefik/whoami:v1.11.0";
+                      port = 80;
+                      host = "www.example.org";
+                    }
+                  )
+                ];
+              }
+            )
+          );
+        in
+        lib.length (lib.splitString ''"www.example.org"'' sc) == 2
+      ) "DNS: an app's record you also list in cloudflare.ddns.records is written once (yours)")
+      (is
+        (
+          let
+            values = app: labs.exposure.nixidyEnv.config.applications.${app}.helm.releases.${app}.values;
+          in
+          lib.elem "--annotation-filter=nixlab/public in (true)" (values "externaldns-cloudflare").extraArgs
+          && !(lib.any (lib.hasPrefix "--annotation-filter") (
+            (values "externaldns-pihole").extraArgs ++ (values "externaldns-pihole").args
+          ))
+        )
+        "DNS: Cloudflare's ExternalDNS publishes only what opts in (nixlab's routes don't: public apps go by DDNS); Pi-hole's publishes every route"
+      )
       (is (lib.all
         (
           app:
@@ -2021,8 +2114,198 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         lab: app: kind: name:
         (object lab app kind name).spec;
       example = route labs.example-app "uptime-kuma" "HTTPRoute" "uptime-kuma";
+      xroute = name: object labs.exposure name "HTTPRoute" name;
+      croute = name: object labs.cilium-gateway name "HTTPRoute" name;
+      allowList = name: {
+        type = "ExtensionRef";
+        extensionRef = {
+          group = "traefik.io";
+          kind = "Middleware";
+          name = "nixlab-lan-${name}";
+        };
+      };
     in
     expect "gateway" [
+      # Exposure, with Traefik: lan routes through an allow-list.
+      (is (
+        (xroute "private").metadata.annotations."nixlab.dev/exposure" == "lan"
+        && lib.elem (allowList "private") (lib.head (xroute "private").spec.rules).filters
+      ) "exposure: a webApp is lan by default: its route says so and goes through the allow-list")
+      (is (
+        (object labs.exposure "private" "Middleware" "nixlab-lan-private").spec.ipAllowList.sourceRange == [
+          "192.168.1.0/24"
+          "10.42.0.0/16"
+          "10.0.100.0/24"
+        ]
+        &&
+          (object labs.exposure "private" "Middleware" "nixlab-lan-private").metadata.namespace == "private"
+      ) "exposure: the allow-list (in the app's namespace) lets in the LAN, the pod network and the VPN")
+      (is (
+        (xroute "open").metadata.annotations."nixlab.dev/exposure" == "public"
+        && !(lib.any (f: f.type == "ExtensionRef") ((lib.head (xroute "open").spec.rules).filters or [ ]))
+        && object labs.exposure "open" "Middleware" "nixlab-lan-open" == null
+      ) "exposure: a public route has no allow-list")
+      (is (
+        xroute "hidden" == null
+        && !(lib.elem "https-hidden-yourdomain-example-com" (listeners labs.exposure))
+        && object labs.exposure "hidden" "Deployment" "hidden" != null
+      ) "exposure = \"none\": the app runs, without a route or a listener")
+      (is (
+        (xroute "site").metadata.annotations."nixlab.dev/exposure" == "public"
+      ) "exposure: a host under edge.domains is public by default")
+      (is (
+        let
+          r = object labs.exposure "nat" "HTTPRoute" "nat";
+        in
+        r.metadata.annotations."nixlab.dev/exposure" == "lan"
+        && lib.elem (allowList "nat") (lib.head r.spec.rules).filters
+      ) "exposure: a native app's route (with k3s) too")
+      (is (
+        (object labs.default "pihole" "HTTPRoute" "pihole").metadata.annotations."nixlab.dev/exposure"
+        == "lan"
+        &&
+          (object labs.monitoring-full "monitoring" "HTTPRoute" "grafana")
+          .metadata.annotations."nixlab.dev/exposure" == "lan"
+      ) "exposure: Pi-hole's and Grafana's pages are lan")
+      (is labs.default.nixidyEnv.config.applications.traefik.helm.releases.traefik.values.providers.kubernetesCRD.enabled "exposure: Traefik reads the allow-lists (its CRD provider is on with a lan route)")
+      # The client's own address reaches the gateway.
+      (is
+        (lib.all
+          (
+            lab:
+            (object lab "traefik" "Service" "traefik").spec.externalTrafficPolicy == "Local"
+            && (object lab "traefik" "Service" "traefik").spec.type == "LoadBalancer"
+          )
+          [
+            labs.default
+            labs.cilium
+          ]
+        )
+        "flannel with MetalLB, and Cilium: the gateway's LoadBalancer keeps the client's address (externalTrafficPolicy Local)"
+      )
+      (is
+        (
+          let
+            svc = object labs.single "traefik" "Service" "traefik";
+            ports =
+              map (p: p.hostPort or null)
+                (lib.head (object labs.single "traefik" "Deployment" "traefik").spec.template.spec.containers)
+                .ports;
+          in
+          svc.spec.type == "ClusterIP"
+          && lib.elem 80 ports
+          && lib.elem 443 ports
+          && (object labs.single "traefik" "Deployment" "traefik").spec.strategy.rollingUpdate.maxSurge == 0
+        )
+        "one machine with k3s' servicelb (which masquerades): Traefik on the node's ports 80 and 443 instead"
+      )
+      (is (
+        !(builtins.tryEval
+          (mkTestLab (
+            variants.exposure
+            // {
+              overrides = variants.exposure.overrides // {
+                metallb.enable = false;
+              };
+            }
+          )).nixidyEnv.environmentPackage.drvPath
+        ).success
+      ) "exposure = \"lan\" is refused with servicelb on several nodes (it hides the clients' addresses)")
+      (is (
+        !(builtins.tryEval
+          (mkTestLab (
+            variants.exposure
+            // {
+              overrides = variants.exposure.overrides // {
+                tunnel = {
+                  enable = true;
+                  server = "vps.example.com:2333";
+                };
+              };
+            }
+          )).nixidyEnv.environmentPackage.drvPath
+        ).success
+        && (builtins.tryEval
+          (mkTestLab {
+            overrides.tunnel = {
+              enable = true;
+              server = "vps.example.com:2333";
+            };
+          }).nixidyEnv.environmentPackage.drvPath
+        ).success
+      ) "the tunnel refuses lan apps (it hides the clients' addresses), not nixlab's own pages")
+      # Cilium's gateway: lan routes on the lan Gateway, at its own address.
+      (is
+        (
+          (lib.head (croute "private").spec.parentRefs).name == "nixlab-lan"
+          && (lib.head (croute "open").spec.parentRefs).name == "nixlab"
+          && !(lib.any (f: f.type == "ExtensionRef") (
+            (lib.head (croute "private").spec.rules).filters or [ ]
+          ))
+          && object labs.cilium-gateway "private" "Middleware" "nixlab-lan-private" == null
+        )
+        "Cilium's gateway: a lan route attaches to the lan Gateway (no Traefik middleware), a public one to the main one"
+      )
+      (is
+        (
+          let
+            lan = object labs.cilium-gateway "cilium-gateway" "Gateway" "nixlab-lan";
+            main = object labs.cilium-gateway "cilium-gateway" "Gateway" "nixlab";
+            names = g: map (l: l.name) g.spec.listeners;
+          in
+          lan.spec.gatewayClassName == "cilium-lan"
+          &&
+            lan.spec.addresses == [
+              {
+                type = "IPAddress";
+                value = "192.168.1.195";
+              }
+            ]
+          && lan.spec.infrastructure.annotations."lbipam.cilium.io/ips" == "192.168.1.195"
+          && lib.elem "https-private-yourdomain-example-com" (names lan)
+          && !(lib.elem "https-private-yourdomain-example-com" (names main))
+          && lib.elem "https-open-yourdomain-example-com" (names main)
+          && lib.elem "http" (names lan)
+          && !(lib.hasInfix "Delete=false" (
+            builtins.readFile "${labs.cilium-gateway.nixidyEnv.environmentPackage}/cilium-gateway/Gateway-nixlab-lan.yaml"
+          ))
+        )
+        "Cilium's gateway: the lan Gateway has its own class, address (lanGatewayIp) and the lan hosts' listeners (and goes with its app, unlike the main one)"
+      )
+      (is (
+        let
+          cfg = object labs.cilium-gateway "cilium-gateway" "CiliumGatewayClassConfig" "nixlab-lan";
+          cls = object labs.cilium-gateway "cilium-gateway" "GatewayClass" "cilium-lan";
+        in
+        cfg.spec.service.loadBalancerSourceRanges == [
+          "192.168.1.0/24"
+          "10.42.0.0/16"
+          "10.0.100.0/24"
+        ]
+        && cfg.spec.service.loadBalancerSourceRangesPolicy == "Allow"
+        && cls.spec.controllerName == "io.cilium/gateway-controller"
+        && cls.spec.parametersRef.name == "nixlab-lan"
+      ) "Cilium's gateway: the lan Gateway's Service takes only the LAN, the pod network and the VPN")
+      (is (
+        map (p: p.name)
+          (object labs.cilium-gateway "cilium-gateway" "HTTPRoute" "https-redirect").spec.parentRefs == [
+          "nixlab"
+          "nixlab-lan"
+        ]
+      ) "Cilium's gateway: both Gateways redirect HTTP to HTTPS")
+      (is (
+        !(builtins.tryEval
+          (mkTestLab (
+            variants.cilium-gateway
+            // {
+              overrides = removeAttrs variants.cilium-gateway.overrides [ "lanGatewayIp" ];
+            }
+          )).nixidyEnv.environmentPackage.drvPath
+        ).success
+        &&
+          lib.elem "lanGatewayIp (192.168.1.193) is also nginxIp: give the lan gateway an address of its own"
+            (k8sVars { lanGatewayIp = "192.168.1.193"; }).errors
+      ) "Cilium's gateway with lan routes needs lanGatewayIp, an address of its own")
       (is (
         !hasApp labs.default.nixidyEnv "ingress-nginx" && hasApp labs.default.nixidyEnv "traefik"
       ) "Traefik replaces ingress-nginx")
@@ -3598,7 +3881,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
             singups = true;
           };
         }).unknownSettings == [
-          "apps.vaultwarden.singups: unknown setting (known: auth, enable, host, nixos, node, runtime, signups)"
+          "apps.vaultwarden.singups: unknown setting (known: auth, enable, exposure, host, nixos, node, runtime, signups)"
         ]
       ) "an unknown app setting is named, with the known ones")
       (is (
@@ -3618,6 +3901,18 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
           ) entries;
         }).unknownSettings == [ ]
       ) "every catalog app's typed and documented settings are accepted")
+      (is (
+        let
+          lanOnly = "@outside not remote_ip 192.168.1.0/24 10.0.100.0/24 127.0.0.1/8 ::1";
+          c = master (
+            mkTestLab (lib.recursiveUpdate variants.catalog { overrides.apps.jellyfin.exposure = "public"; })
+          );
+        in
+        lib.hasInfix lanOnly m.services.caddy.virtualHosts."kuma.home.arpa".extraConfig
+        && lib.hasInfix lanOnly m.services.caddy.virtualHosts."jellyfin.home.arpa".extraConfig
+        && !(lib.hasInfix "remote_ip" c.services.caddy.virtualHosts."jellyfin.home.arpa".extraConfig)
+      ) "natively: the entry's exposure (lan) and apps.<name>.exposure reach Caddy")
+      (is (refused { apps.jellyfin.exposure = "vpn"; }) "exposure = \"vpn\" is refused (a later release)")
       (is (
         let
           c = master (
@@ -4003,6 +4298,46 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && native.uptime-kuma.node == "tmaster"
         && obj "uptime-kuma" "Deployment" == null
       ) "runtime = \"native\" runs one natively, in a lab with k3s")
+      (is (
+        (obj "jellyfin" "HTTPRoute").metadata.annotations."nixlab.dev/exposure" == "lan"
+        && obj "jellyfin" "Middleware" != null
+        && native.uptime-kuma.exposure == "lan"
+      ) "exposure: the entry's default applies (jellyfin, uptime-kuma: lan)")
+      (is (
+        let
+          other = mkTestLab (
+            lib.recursiveUpdate variants.catalog-k8s { overrides.apps.vaultwarden.exposure = "public"; }
+          );
+          of =
+            l: kind: lib.findFirst (o: o.kind == kind) null l.nixidyEnv.config.applications.vaultwarden.objects;
+        in
+        (of other "HTTPRoute").metadata.annotations."nixlab.dev/exposure" == "public"
+        && of other "Middleware" == null
+        &&
+          (lib.head (of other "Deployment").spec.template.spec.containers).image == (container "vaultwarden")
+          .image
+      ) "exposure: apps.<name>.exposure reaches the route (and doesn't change the image)")
+      (is
+        (lib.all
+          (
+            changes:
+            !(builtins.tryEval
+              (mkTestLab (lib.recursiveUpdate variants.catalog-k8s { overrides.apps = changes; }))
+              .nixidyEnv.environmentPackage.drvPath
+            ).success
+          )
+          [
+            { jellyfin.exposure = "vpn"; }
+            {
+              signal-proxy = {
+                enable = true;
+                exposure = "lan";
+              };
+            }
+          ]
+        )
+        "exposure: \"vpn\" is refused (a later release), and so is an exposure for the proxies (public by nature)"
+      )
     ];
 
   # Your changes to nixlab's own apps and nodes (vars.nix overrides).
@@ -4351,6 +4686,17 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         ep "status.yourdomain.example.com" == null
         && lib.elem "status.yourdomain.example.com" lab.nixidyEnv.config.nixlab.gateway.hosts
       ) "the page itself is at status.<domain>, not monitoring itself")
+      (is (
+        let
+          route =
+            l: lib.findFirst (o: o.kind == "HTTPRoute") null l.nixidyEnv.config.applications.status.objects;
+        in
+        (route lab).metadata.annotations."nixlab.dev/exposure" == "lan"
+        &&
+          (route (
+            mkTestLab (lib.recursiveUpdate variants.status-page { overrides.statusPage.exposure = "public"; })
+          )).metadata.annotations."nixlab.dev/exposure" == "public"
+      ) "exposure: the page is lan by default, statusPage.exposure changes it")
       (is (!(labs.default.nixidyEnv.config.applications ? status)) "off by default")
     ];
 
@@ -4442,6 +4788,77 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         m.virtualisation.oci-containers.containers.whoami.image == "docker.io/traefik/whoami:v1.11.0"
       ) "the app runs under Podman")
       (is (lib.elem 443 m.networking.firewall.allowedTCPPorts) "the gateway's ports are open")
+      (is
+        (
+          let
+            lab = mkTestLab (
+              lib.recursiveUpdate variants.no-kubernetes {
+                overrides.cloudflare.enable = true;
+                extraAppModules = variants.no-kubernetes.extraAppModules ++ [
+                  (
+                    { nixlab, ... }:
+                    {
+                      imports =
+                        map
+                          (
+                            a:
+                            nixlab.app (
+                              {
+                                port = 8090;
+                                image = "docker.io/traefik/whoami:v1.11.0";
+                                runtime = "native";
+                                node = "tmaster";
+                              }
+                              // a
+                            )
+                          )
+                          [
+                            {
+                              name = "open";
+                              exposure = "public";
+                              port = 8091;
+                            }
+                            {
+                              name = "hidden";
+                              exposure = "none";
+                              port = 8092;
+                            }
+                          ];
+                    }
+                  )
+                ];
+              }
+            );
+            c = master lab;
+            vh = c.services.caddy.virtualHosts;
+            sc = c.systemd.services.nixlab-ddns.script;
+          in
+          lib.hasInfix "@outside not remote_ip 192.168.1.0/24 10.0.100.0/24 127.0.0.1/8 ::1"
+            vh."whoami.yourdomain.example.com".extraConfig
+          && lib.hasInfix "respond @outside 403" vh."whoami.yourdomain.example.com".extraConfig
+          && !(lib.hasInfix "remote_ip" vh."open.yourdomain.example.com".extraConfig)
+          && !(vh ? "hidden.yourdomain.example.com")
+          && !(c.security.acme.certs ? "hidden.yourdomain.example.com")
+          && lib.hasInfix ''"open.yourdomain.example.com" false'' sc
+          && !(lib.hasInfix "whoami.yourdomain" sc)
+          && !(lib.hasInfix "hidden.yourdomain" sc)
+        )
+        "exposure: lan apps answer only the LAN, the VPN and the machine (403 otherwise; no global IPv6), public ones anyone; DDNS only for public ones; none: no route"
+      )
+      (is (
+        !(builtins.tryEval
+          (master (
+            mkTestLab (
+              lib.recursiveUpdate variants.no-kubernetes {
+                overrides.tunnel = {
+                  enable = true;
+                  server = "vps.example.com:2333";
+                };
+              }
+            )
+          )).system.build.toplevel.drvPath
+        ).success
+      ) "exposure: the tunnel refuses lan apps (it hides the clients' addresses)")
       (is refused "a Kubernetes app is refused without Kubernetes")
       (is (
         let
@@ -4800,7 +5217,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
             name = "nixlab-auth";
           };
         } (rule "private").filters
-        && !(lib.any (f: f.type == "ExtensionRef") ((rule "public").filters or [ ]))
+        && !(lib.any (f: (f.extensionRef.name or "") == "nixlab-auth") ((rule "public").filters or [ ]))
       ) "the protected app's route goes through the login, the other's doesn't")
       (is (
         let
@@ -4846,9 +5263,41 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ) "its credentials from a Secret; only the allowed emails")
       (is traefik.providers.kubernetesCRD.enabled "Traefik reads the middlewares")
       (is (
-        !labs.default.nixidyEnv.config.applications.traefik.helm.releases.traefik.values.providers.kubernetesCRD.enabled
-        && !(labs.default.nixidyEnv.config.applications ? oauth2-proxy)
+        !(labs.default.nixidyEnv.config.applications ? oauth2-proxy)
       ) "without auth apps: nothing of it")
+      (is (
+        let
+          inherit (rule "private") filters;
+        in
+        (lib.head filters).extensionRef.name == "nixlab-lan-private"
+        && (lib.last filters).extensionRef.name == "nixlab-auth"
+      ) "a lan app's allow-list comes before its login (outsiders get 403, not a login page)")
+      (is (
+        let
+          login =
+            changes:
+            (lib.findFirst (o: o.kind == "HTTPRoute") null
+              (mkTestLab (lib.recursiveUpdate variants.auth changes))
+              .nixidyEnv.config.applications.oauth2-proxy.objects
+            ).metadata.annotations."nixlab.dev/exposure";
+        in
+        (obj "oauth2-proxy" "HTTPRoute").metadata.annotations."nixlab.dev/exposure" == "lan"
+        &&
+          login {
+            extraAppModules = variants.auth.extraAppModules ++ [
+              (
+                { nixlab, ... }:
+                nixlab.webApp {
+                  name = "shared";
+                  image = "docker.io/traefik/whoami:v1.11.0";
+                  port = 80;
+                  auth = true;
+                  exposure = "public";
+                }
+              )
+            ];
+          } == "public"
+      ) "the login (login.<domain>) is lan while every protected app is, public once one is public")
     ];
 
   # A binary cache for the nodes' upgrades.
@@ -4876,6 +5325,43 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         changes: import ../modules/vars { inherit lib; } { vars = lib.recursiveUpdate baseVars changes; };
     in
     expect "validation" [
+      (is (
+        (k8sVars { statusPage.exposure = "vpn"; }).errors == [
+          "statusPage: exposure = \"vpn\" comes in a later release; use \"lan\" for now"
+        ]
+        &&
+          (k8sVars { statusPage.exposure = "everyone"; }).errors == [
+            "statusPage: exposure must be \"public\", \"lan\" or \"none\", not \"everyone\""
+          ]
+        && (k8sVars { statusPage.exposure = "public"; }).errors == [ ]
+      ) "exposure: \"vpn\" (a later release) and unknown levels are refused, with what to use")
+      (is (lib.all
+        (
+          exposure:
+          !(builtins.tryEval
+            (mkTestLab {
+              extraAppModules = [
+                (
+                  { nixlab, ... }:
+                  nixlab.webApp {
+                    name = "x";
+                    image = "x";
+                    port = 80;
+                    inherit exposure;
+                  }
+                )
+              ];
+            }).nixidyEnv.environmentPackage.drvPath
+          ).success
+        )
+        [
+          "vpn"
+          "everyone"
+        ]
+      ) "exposure: a webApp with \"vpn\" or an unknown level is refused")
+      (is (
+        !(builtins.tryEval ((typedVars { apps.jellyfin.exposure = "everyone"; }).check true)).success
+      ) "exposure: apps.<name>.exposure is typed")
       (is (lib.elem
         "backups.apps needs an S3 target: backups.target (or backups.offsite.target) = s3://<bucket>@<region>/<path>"
         (k8sVars {
@@ -6236,6 +6722,9 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
           env.WHOAMI_PORT_NUMBER = 8080;
           runtime = "native";
           node = "tmaster";
+          # For the internet, through the tunnel (which can't tell it from
+          # the LAN: lan apps are refused with it).
+          exposure = "public";
         }
       )
     ];
@@ -6336,6 +6825,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   };
   vm-nas-app = import ./vm/nas-app.nix { inherit pkgs mkTestLab testLib; };
   vm-no-kubernetes-multi = import ./vm/no-kubernetes-multi.nix { inherit pkgs mkTestLab testLib; };
+  vm-exposure = import ./vm/exposure.nix { inherit pkgs mkTestLab testLib; };
   vm-native-app = import ./vm/native-app.nix {
     inherit pkgs mkTestLab testLib;
     inherit (nativeAppVm) overrides extraAppModules;
@@ -6358,7 +6848,19 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         nodes.tmaster.address = "192.168.1.1";
         gitRepository = "http://192.168.1.1:8000/rendered.git";
       };
-      extraAppModules = [ gatewayVmApp ];
+      # Public: on the main Gateway (nginxIp) with either implementation
+      # (with Cilium's, a lan app moves to the lan Gateway's address).
+      extraAppModules = [
+        (
+          { nixlab, ... }:
+          nixlab.webApp {
+            name = "whoami";
+            image = "docker.io/traefik/whoami:v1.11.0";
+            port = 80;
+            exposure = "public";
+          }
+        )
+      ];
     };
   };
   vm-gitops-switch = import ./vm/gitops-switch.nix {

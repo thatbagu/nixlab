@@ -69,6 +69,8 @@ Services that need a fixed LAN address (the gateway, Pi-hole, the VPN) get one f
 - **Cilium's LB IPAM** (with `network.stack = "cilium"`): the same addresses, without MetalLB;
 - **k3s' own load balancer** (`metallb.enable = false`, or `profile = "single"`): on the nodes' own addresses.
 
+Lan apps (`exposure = "lan"`, the default) are told from the internet by the client's address, which MetalLB and Cilium keep. k3s' load balancer hides it: on one machine the gateway takes the node's ports itself instead (nothing to do), and on several nodes without MetalLB lan apps are refused.
+
 **Switching:** with downtime: services get their address again from the new announcer.
 
 ## Gateway: Traefik or Cilium's
@@ -78,9 +80,10 @@ Services that need a fixed LAN address (the gateway, Pi-hole, the VPN) get one f
 | Needs | nothing | `network.stack = "cilium"` |
 | Edge proxy (`edge.enable`) | yes (PROXY protocol) | no |
 | Per-app login (`auth = true`) | yes | no |
-| Tested | VM-tested | VM-tested (`vm-gateway-switch`) |
+| Lan apps (`exposure = "lan"`) | an allow-list on each route | a second gateway at its own address (`lanGatewayIp`), open only to the LAN, the pod network and the VPN |
+| Tested | VM-tested | VM-tested (`vm-gateway-switch`); lan apps in render only |
 
-**Default:** Traefik, which works with the edge proxy and per-app login. **Pick Cilium's gateway** with Cilium as the network stack and neither of those: one component fewer. Your routes are standard Gateway API either way.
+**Default:** Traefik, which works with the edge proxy and per-app login, and keeps lan apps on the one address. **Pick Cilium's gateway** with Cilium as the network stack and neither of those: one component fewer. Your routes are standard Gateway API either way.
 
 **Switching: live.** Change `ingress.implementation` and deploy: the Gateway and its certificates stay, the new implementation takes over the routes. VM-tested both ways (`vm-gateway-switch`).
 
@@ -118,16 +121,16 @@ See [Backups](./backups.md).
 | | Cloudflare (default) | internal CA (`cloudflare.enable = false`) |
 |---|---|---|
 | Certificates | Let's Encrypt (DNS-01), trusted everywhere | your lab's own CA: install it on your devices |
-| Public DNS | records, and DDNS for your public IP | none |
+| Public DNS | DDNS for your public IP: `vpn.<domain>`, public apps (`exposure = "public"`), your records | none |
 | Needs | a domain on Cloudflare and a token | nothing (`home.arpa` works) |
 
 A static IP: `cloudflare.publicIp`. DNS records you keep yourself: `cloudflare.ddns.enable = false`. **Switching:** a deploy: certificates are reissued by the other issuer, and devices need to trust the internal CA (or stop needing to). Not VM-tested as a switch.
 
 ## Remote access: WireGuard, Tailscale, or a VPS tunnel
 
-- **WireGuard** (`vpn.enable`): nixlab's own VPN, per-user and per-group access. Needs a port forwarded to your lab.
+- **WireGuard** (`vpn.enable`): nixlab's own VPN, per-user and per-group access. Needs a port forwarded to your lab. VPN users reach lan apps.
 - **Tailscale** (`tailscale.enable`): no port forwarding; through Tailscale's coordination service.
-- **A VPS tunnel** (`tunnel`): for connections behind CGNAT: a small VPS forwards to your lab, with no open port at home.
+- **A VPS tunnel** (`tunnel`): for connections behind CGNAT: a small VPS forwards to your lab, with no open port at home. It's for public apps: everything through it arrives from the master's address, so lan apps are refused with it.
 
 They can be combined. See [Remote Access](./remote-access.md).
 

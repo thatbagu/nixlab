@@ -12,6 +12,9 @@
     description = "A Telegram proxy on port 443, disguised as HTTPS, for people where Telegram is blocked.";
     homepage = "https://github.com/9seconds/mtg";
     health = null; # not HTTP: the edge proxy's fallback for TLS
+    # Public by nature: a proxy for people elsewhere, reached through the
+    # edge proxy (not an app route, so apps.<name>.exposure doesn't apply).
+    exposure = "public";
     runtimes = [ "kubernetes" ];
   };
   module =

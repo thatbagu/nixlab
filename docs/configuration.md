@@ -222,7 +222,7 @@ Your domain. Every app is at `https://<app>.<domain>`. With [`cloudflare.enable`
 | | `true` (default) | `false` |
 |---|---|---|
 | TLS certificates | Let's Encrypt via Cloudflare DNS-01 | internal CA: trust its certificate on your devices ([Services: cert-manager](./services.md#cert-manager)) |
-| Public DNS records | ExternalDNS (Cloudflare) | none |
+| Public DNS records | public apps (`exposure = "public"`) by DDNS, at your public IP; lan apps none | none |
 | DDNS for `vpn.<domain>` and `cloudflare.ddns.records` | yes | no: set `wireguard_server_endpoint` to a static IP or your own DDNS hostname |
 | Signal proxy | yes | no (it needs a publicly trusted certificate) |
 | Secrets | `cloudflare_token` (`Zone:DNS:Edit` on the zone) | none |
@@ -231,7 +231,7 @@ Pi-hole, local DNS, the VPN and Nextcloud (over the VPN) work the same either wa
 
 ### A static public IP: `cloudflare.publicIp`, `cloudflare.ddns.enable`
 
-With Cloudflare, a DDNS job keeps nixlab's public records (`vpn.<domain>`, the proxies', your `cloudflare.ddns.records`) at your public IP, checking every 5 minutes. If your IP doesn't change:
+With Cloudflare, a DDNS job keeps nixlab's public records (`vpn.<domain>`, the proxies', public apps', your `cloudflare.ddns.records`) at your public IP, checking every 5 minutes. Only apps with `exposure = "public"` get one ([Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure)); before, nixlab published no app at all. Cloudflare's ExternalDNS publishes only objects you annotate `nixlab/public: "true"` yourself (it writes their records unproxied, whatever `cloudflare.proxied` says: that value is ignored by its chart). If your IP doesn't change:
 
 ```nix
 # vars.nix
@@ -242,7 +242,7 @@ Or, to keep the records yourself (in Cloudflare's dashboard, Terraform, ...): `c
 
 ### `cloudflare.ddns.records`
 
-More records the DDNS job keeps pointed at your public IP every 5 minutes, next to nixlab's own. `proxied = true` puts a record behind Cloudflare's proxy. A name under `domain` is in that zone; any other name is taken as its zone's apex, so set `zone` for a subdomain of another zone. The token needs access to every zone used, and the job fails visibly if one is refused.
+More records the DDNS job keeps pointed at your public IP every 5 minutes, next to nixlab's own (a name you list here wins over nixlab's record for it, e.g. to proxy a public app through Cloudflare). `proxied = true` puts a record behind Cloudflare's proxy. A name under `domain` is in that zone; any other name is taken as its zone's apex, so set `zone` for a subdomain of another zone. The token needs access to every zone used, and the job fails visibly if one is refused.
 
 ```nix
 # vars.nix
@@ -267,6 +267,7 @@ The platform's services get fixed LAN addresses, so your router and devices can 
 |---|---|---|
 | `metallbPool` | `"192.168.1.192/26"` | the range the addresses below come from (a `/26` is plenty) |
 | `nginxIp` | `"192.168.1.193"` | the gateway (or the edge proxy): every app's HTTP/S; ExternalDNS points every app's name here. (The name predates the move from nginx to Traefik.) |
+| `lanGatewayIp` | `"192.168.1.195"` | only with Cilium's gateway: its second gateway, for lan apps (`exposure = "lan"`), open only to your LAN and the VPN. Don't forward it on your router. |
 | `piholeIp` | `"192.168.1.250"` | Pi-hole: DNS (53) and its web UI. Point your router's DHCP DNS here. |
 | `wireguardIp` | `"192.168.1.194"` | the VPN (UDP 51820), and the VPN-only Nextcloud proxy (TCP 443) |
 | `upstreamDns` | `"192.168.1.1"` | where Pi-hole forwards what it doesn't block: usually your router |
@@ -275,7 +276,7 @@ All of them must be in your LAN's subnet, **outside your router's DHCP range**, 
 
 ### `lan.subnet` and `lan.restrictClusterPorts`
 
-`lan.subnet` (`"192.168.1.0/24"`) is your home network; the VPN's `family` group may reach all of it.
+`lan.subnet` (`"192.168.1.0/24"`) is your home network; the VPN's `family` group may reach all of it, and lan apps (`exposure = "lan"`, the default) answer it, the VPN and the pod network only.
 
 `lan.restrictClusterPorts = true` makes the ports the nodes use among themselves (the Kubernetes API 6443, kubelet 10250, flannel's VXLAN 8472/udp, MetalLB 7946, NodePorts) answer only `lan.subnet`; SSH stays open. Recommended once `lan.subnet` is right: flannel's VXLAN is unauthenticated, so anyone who can reach a node on it can inject packets into the pod network. It's off by default because a wrong `lan.subnet` would cut the nodes apart.
 
@@ -319,12 +320,13 @@ The pod network, and what serves the Gateway API for your apps:
 
 Cilium needs the first master's fixed `address` (with kube-proxy gone, it reaches the API server there). Leave `metallb` off with it. The master installs Cilium first on a fresh cluster, then the GitOps controller manages it like any app. Pick it when you install: switching an existing cluster means reinstalling it.
 
-`ingress.implementation = "cilium"` (with `network.stack = "cilium"`) replaces Traefik with Cilium's own gateway: one less app. Your apps' routes don't change (they're standard Gateway API). It doesn't take the edge proxy's PROXY protocol, so it's not available with `edge.enable`. **Switching on a running cluster** is this one setting: the Gateway, with its certificates, moves to the new implementation, which takes over the routes; expect a minute or two between them. VM-tested both ways (`vm-gateway-switch`).
+`ingress.implementation = "cilium"` (with `network.stack = "cilium"`) replaces Traefik with Cilium's own gateway: one less app. Lan apps (`exposure = "lan"`) then get a second gateway at `lanGatewayIp`, which only your LAN, the pod network and the VPN may reach (Cilium's gateway has no per-route allow-list). Your apps' routes don't change (they're standard Gateway API). It doesn't take the edge proxy's PROXY protocol, so it's not available with `edge.enable`. **Switching on a running cluster** is this one setting: the Gateway, with its certificates, moves to the new implementation, which takes over the routes; expect a minute or two between them. VM-tested both ways (`vm-gateway-switch`).
 
 ```nix
 # vars.nix
 network.stack = "cilium";
 ingress.implementation = "cilium"; # optional
+lanGatewayIp = "192.168.1.195"; # with Cilium's gateway: the lan apps' address
 nodes.mymaster.address = "192.168.1.10";
 ```
 
@@ -336,12 +338,12 @@ HAProxy at `nginxIp`, in front of the gateway, so one address and port 443 can s
 - `:443` is routed by TLS server name: `domain`, `edge.domains` and their subdomains go to the gateway; `nextcloud.<domain>` is refused (it's VPN-only); anything else goes to the Telegram proxy when it's on, otherwise the gateway.
 - Each `edge.tcp` port is forwarded as raw TCP.
 
-The gateway then only listens inside the cluster and gets each client's real address over the PROXY protocol, so access rules based on client IPs keep working.
+The gateway then only listens inside the cluster and gets each client's real address over the PROXY protocol, so access rules based on client IPs keep working (lan apps' allow-lists).
 
 | Field | Default | |
 |---|---|---|
 | `edge.enable` | `false` | turn the edge proxy on |
-| `edge.domains` | `[ ]` | more domains served by the gateway, e.g. `[ "example.org" ]` |
+| `edge.domains` | `[ ]` | more domains served by the gateway, e.g. `[ "example.org" ]`; apps under them are public by default |
 | `edge.tcp` | `{ }` | raw TCP ports: `{ "22" = "my-ssh.my-ns.svc.cluster.local:2222"; }` |
 
 ---
@@ -417,11 +419,11 @@ Single sign-on with OpenID Connect at `https://auth.<domain>`, with automatic lo
 
 ### `statusPage.enable`
 
-[Gatus](https://github.com/TwiN/gatus) at `https://status.<domain>`, with a monitor per app, made from your apps: nothing to list. See [Adding Apps: A status page](./adding-charts.md#a-status-page-for-your-apps).
+[Gatus](https://github.com/TwiN/gatus) at `https://status.<domain>`, with a monitor per app, made from your apps: nothing to list. `statusPage.exposure` (`"lan"`) says who reaches it, like an app's `exposure`. See [Adding Apps: A status page](./adding-charts.md#a-status-page-for-your-apps).
 
 ### The proxies: `apps.signal-proxy`, `apps.telegram-proxy`
 
-They're in the [App Catalog](./catalog.md) now, off by default (`apps.signal-proxy.enable = true`). Both run on Kubernetes only: the platform routes them in ways that have no native counterpart.
+They're in the [App Catalog](./catalog.md) now, off by default (`apps.signal-proxy.enable = true`). Both run on Kubernetes only: the platform routes them in ways that have no native counterpart. Both are public by nature (they're for people elsewhere), so they take no `exposure`.
 - **Signal** (`signal.<domain>`): a [Signal TLS proxy](./services.md#signal-proxy) for people where Signal is blocked. Only with `cloudflare.enable`, for a publicly trusted certificate and public DNS.
 - **Telegram** (`telegram.<domain>:443`): a Telegram (MTProto) proxy with fake TLS: to anyone watching, its traffic looks like HTTPS to `www.google.com`. It shares port 443 with your websites through the [edge proxy](#edge) (turned on with it), which sends it every TLS connection that isn't for one of your domains. Needs the secret `telegram_proxy_secret`, 32 hex characters (`openssl rand -hex 16`). With Cloudflare, DDNS keeps `telegram.<domain>` pointed at your public IP; forward port 443 on your router to `nginxIp`. In Telegram, add a proxy with server `telegram.<domain>`, port `443` and secret `ee` + `telegram_proxy_secret` + `7777772e676f6f676c652e636f6d`.
 

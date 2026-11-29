@@ -10,12 +10,21 @@
 #
 # Traefik keeps serving plain Ingress objects too (ingress class "traefik"),
 # for apps not moved to routes yet.
+#
+# Who can reach each route (exposure, lib/k8s-apps.nix exposeRoute): routes
+# register their level in nixlab.gateway.exposures. With Traefik, a lan
+# route goes through an ipAllowList middleware. Cilium's gateway has no
+# per-route filter, so lan routes attach to a second Gateway (nixlab-lan) at
+# its own address (lanGatewayIp), whose Service lets only the LAN, the pod
+# network and the VPN in (loadBalancerSourceRanges, which Cilium enforces in
+# its load balancer, on the client's own address, before Envoy).
 {
   lib,
   pkgs,
   config,
   charts,
   vars,
+  userVars,
   ...
 }:
 
@@ -30,7 +39,26 @@ let
   gw = vars.gateway;
   inherit (gw) namespace;
   tls = vars.layers.certManager;
-  hosts = lib.unique (lib.sort lib.lessThan config.nixlab.gateway.hosts);
+  lanRoutes = lib.filterAttrs (_: e: e.exposure == "lan") config.nixlab.gateway.exposures;
+  cilium = ingress.app == "cilium-gateway";
+  # Cilium's gateway: the lan hosts' listeners (and certificates) are the
+  # lan Gateway's, the rest the main one's.
+  # (HTTPS hosts only: Pi-hole's LAN names stay on plain HTTP.)
+  allHosts = lib.unique (lib.sort lib.lessThan config.nixlab.gateway.hosts);
+  lanHosts = lib.optionals cilium (
+    lib.intersectLists (lib.concatMap (e: e.hosts) (lib.attrValues lanRoutes)) allHosts
+  );
+  lanGateway = cilium && lanRoutes != { };
+  hosts = lib.subtractLists lanHosts allHosts;
+  # k3s' servicelb masquerades clients to its own pod's address: on one
+  # machine Traefik takes ports 80 and 443 on the node itself (host ports,
+  # which keep the client's address) instead of a LoadBalancer Service.
+  hostPorts = vars.gateway.serviceLb && vars.single && !vars.edge.enable;
+  # Where lan routes' levels are set, for messages (the platform's own
+  # pages, fixed at lan, have none).
+  adjustable = lib.filterAttrs (_: e: e.setting != null) lanRoutes;
+  lanSettings = lib.unique (map (e: e.setting) (lib.attrValues adjustable));
+  listed = if lanSettings == [ ] then "nixlab's own pages" else lib.concatStringsSep ", " lanSettings;
   passthroughHosts = lib.unique (lib.sort lib.lessThan config.nixlab.gateway.passthroughHosts);
 
   # The listeners' ports: Traefik's entry points (container ports), or 80/443
@@ -39,79 +67,146 @@ let
 
   allRoutes.namespaces.from = "All";
 
-  gateway = {
-    apiVersion = "gateway.networking.k8s.io/v1";
-    kind = "Gateway";
-    metadata = {
-      inherit (gw) name;
-      inherit namespace;
-      annotations = {
-        # The Gateway API CRDs come with Traefik's chart, in this same app.
-        "argocd.argoproj.io/sync-options" = "SkipDryRunOnMissingResource=true";
-      }
-      // lib.optionalAttrs tls {
-        # cert-manager issues each HTTPS listener's certificate.
-        "cert-manager.io/cluster-issuer" = vars.tls.defaultIssuer;
+  # A Gateway: `name`, its class, its address (Cilium), the HTTPS hosts it
+  # serves, and the passthrough ones.
+  mkGateway =
+    {
+      name,
+      className,
+      ip,
+      hosts,
+      passthroughHosts,
+    }:
+    let
+      lb' = ((import ../../network { inherit lib; }).selected vars).lbService {
+        inherit ip;
+        sharingKey = null;
       };
-    };
-    spec =
-      lib.optionalAttrs (ingress.app != "traefik") {
-        # Cilium makes the Gateway's LoadBalancer Service itself: its LAN
-        # address, the network stack's way.
-        addresses = [
-          {
-            type = "IPAddress";
-            value = vars.ipPools.nginxExternal;
-          }
-        ];
-        infrastructure.annotations = lb.annotations;
-      }
-      // {
-        inherit (ingress) gatewayClassName;
-        listeners = [
-          {
-            name = "http";
-            port = ports.web;
-            protocol = "HTTP";
-            allowedRoutes = allRoutes;
-          }
-        ]
-        ++ lib.optionals tls (
-          map (host: {
-            name = gw.listener host;
+    in
+    {
+      apiVersion = "gateway.networking.k8s.io/v1";
+      kind = "Gateway";
+      metadata = {
+        inherit name;
+        inherit namespace;
+        annotations = {
+          # The Gateway API CRDs come with Traefik's chart, in this same app.
+          "argocd.argoproj.io/sync-options" = "SkipDryRunOnMissingResource=true";
+        }
+        // lib.optionalAttrs tls {
+          # cert-manager issues each HTTPS listener's certificate.
+          "cert-manager.io/cluster-issuer" = vars.tls.defaultIssuer;
+        };
+      };
+      spec =
+        lib.optionalAttrs (ingress.app != "traefik") {
+          # Cilium makes the Gateway's LoadBalancer Service itself: its LAN
+          # address, the network stack's way.
+          addresses = [
+            {
+              type = "IPAddress";
+              value = ip;
+            }
+          ];
+          infrastructure.annotations = lb'.annotations;
+        }
+        // {
+          gatewayClassName = className;
+          listeners = [
+            {
+              name = "http";
+              port = ports.web;
+              protocol = "HTTP";
+              allowedRoutes = allRoutes;
+            }
+          ]
+          ++ lib.optionals tls (
+            map (host: {
+              name = gw.listener host;
+              hostname = host;
+              port = ports.websecure;
+              protocol = "HTTPS";
+              tls = {
+                mode = "Terminate";
+                certificateRefs = [
+                  {
+                    group = "";
+                    kind = "Secret";
+                    name = gw.listener host;
+                  }
+                ];
+              };
+              allowedRoutes = allRoutes;
+            }) hosts
+          )
+          ++ map (host: {
+            name = gw.passthroughListener host;
             hostname = host;
             port = ports.websecure;
-            protocol = "HTTPS";
-            tls = {
-              mode = "Terminate";
-              certificateRefs = [
+            protocol = "TLS";
+            tls.mode = "Passthrough";
+            allowedRoutes = allRoutes // {
+              kinds = [
                 {
-                  group = "";
-                  kind = "Secret";
-                  name = gw.listener host;
+                  group = "gateway.networking.k8s.io";
+                  kind = "TLSRoute";
                 }
               ];
             };
-            allowedRoutes = allRoutes;
-          }) hosts
-        )
-        ++ map (host: {
-          name = gw.passthroughListener host;
-          hostname = host;
-          port = ports.websecure;
-          protocol = "TLS";
-          tls.mode = "Passthrough";
-          allowedRoutes = allRoutes // {
-            kinds = [
-              {
-                group = "gateway.networking.k8s.io";
-                kind = "TLSRoute";
-              }
-            ];
-          };
-        }) passthroughHosts;
-      };
+          }) passthroughHosts;
+        };
+    };
+
+  gateway = mkGateway {
+    inherit (gw) name;
+    className = ingress.gatewayClassName;
+    ip = vars.ipPools.nginxExternal;
+    inherit hosts passthroughHosts;
   };
+
+  # Cilium's gateway: the lan apps' Gateway, of its own class, whose
+  # configuration gives its Service the source ranges (Cilium 1.18+:
+  # CiliumGatewayClassConfig; the class's parametersRef).
+  lanGatewayObjects = [
+    {
+      apiVersion = "cilium.io/v2alpha1";
+      kind = "CiliumGatewayClassConfig";
+      metadata = {
+        name = gw.lanName;
+        inherit namespace;
+        annotations."argocd.argoproj.io/sync-options" = "SkipDryRunOnMissingResource=true";
+      };
+      spec = {
+        description = "nixlab: lan apps, only from the LAN, the pod network and the VPN";
+        service = {
+          type = "LoadBalancer";
+          loadBalancerSourceRanges = vars.exposure.sourceRanges;
+          loadBalancerSourceRangesPolicy = "Allow";
+        };
+      };
+    }
+    {
+      apiVersion = "gateway.networking.k8s.io/v1";
+      kind = "GatewayClass";
+      metadata.name = "cilium-lan";
+      spec = {
+        controllerName = "io.cilium/gateway-controller";
+        parametersRef = {
+          group = "cilium.io";
+          kind = "CiliumGatewayClassConfig";
+          name = gw.lanName;
+          inherit namespace;
+        };
+      };
+    }
+    (mkGateway {
+      name = gw.lanName;
+      className = "cilium-lan";
+      ip = vars.ipPools.lanGateway;
+      hosts = lanHosts;
+      passthroughHosts = [ ];
+    })
+  ];
 
   # Plain HTTP: redirect to HTTPS (routes for http-only hostnames, e.g.
   # Pi-hole's LAN names, are more specific and win).
@@ -124,15 +219,12 @@ let
       annotations."argocd.argoproj.io/sync-options" = "SkipDryRunOnMissingResource=true";
     };
     spec = {
-      parentRefs = [
-        {
-          group = "gateway.networking.k8s.io";
-          kind = "Gateway";
-          inherit (gw) name;
-          inherit namespace;
-          sectionName = "http";
-        }
-      ];
+      parentRefs = map (name: {
+        group = "gateway.networking.k8s.io";
+        kind = "Gateway";
+        inherit name namespace;
+        sectionName = "http";
+      }) ([ gw.name ] ++ lib.optional lanGateway gw.lanName);
       rules = [
         {
           matches = [
@@ -263,9 +355,10 @@ let
       isDefaultClass = true;
       name = "traefik";
     };
-    # Only for the login's middlewares (apps with auth = true).
+    # Only for nixlab's middlewares: the login's (apps with auth = true) and
+    # the lan apps' allow-lists.
     providers.kubernetesCRD = {
-      enabled = config.nixlab.auth.apps != { };
+      enabled = config.nixlab.auth.apps != { } || lanRoutes != { };
       allowCrossNamespace = false;
     };
 
@@ -275,6 +368,9 @@ let
         {
           inherit port;
           exposedPort = if name == "web" then 80 else 443;
+        }
+        // lib.optionalAttrs hostPorts {
+          hostPort = if name == "web" then 80 else 443;
         }
         // lib.optionalAttrs vars.edge.enable {
           # The edge proxy passes each client's real address; only it may.
@@ -290,6 +386,11 @@ let
       if vars.edge.enable then
         {
           # Behind the edge proxy (edge.nix), which owns nginxIp.
+          spec.type = "ClusterIP";
+        }
+      else if hostPorts then
+        {
+          # On the node's ports themselves (hostPorts above).
           spec.type = "ClusterIP";
         }
       else
@@ -310,10 +411,49 @@ let
       };
       limits.memory = "512Mi";
     };
+  }
+  // lib.optionalAttrs hostPorts {
+    # A new pod can't take the node's ports while the old one holds them:
+    # replace it instead of starting the new one first.
+    updateStrategy = {
+      type = "RollingUpdate";
+      rollingUpdate = {
+        maxUnavailable = 1;
+        maxSurge = 0;
+      };
+    };
   };
+
+  # Where "lan" can't be told from the internet by address, refuse it.
+  lanAssertions = [
+    {
+      assertion = lanRoutes == { } || !(vars.gateway.serviceLb && !vars.single);
+      message = "nixlab: exposure = \"lan\" (${listed}) can't be enforced with k3s' own load balancer on several nodes (metallb.enable = false with flannel): it hides the clients' addresses from the gateway. Turn MetalLB on, or use network.stack = \"cilium\".";
+    }
+    {
+      # (The platform's own lan pages, Pi-hole's and Grafana's, have their
+      # own passwords; with the tunnel they're reached like public ones.)
+      assertion = adjustable == { } || !(userVars.tunnel.enable or false);
+      message = "nixlab: exposure = \"lan\" (${listed}) can't be enforced with the tunnel (tunnel.enable): everything that comes through it reaches the gateway from the master's own address, so the internet looks like your LAN. Set those to \"public\" or \"none\", or turn the tunnel off.";
+    }
+  ];
 in
 {
   options.nixlab.gateway = {
+    exposures = lib.mkOption {
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            hosts = lib.mkOption { type = lib.types.listOf lib.types.str; };
+            exposure = lib.mkOption { type = lib.types.str; };
+            setting = lib.mkOption { type = lib.types.nullOr lib.types.str; };
+          };
+        }
+      );
+      default = { };
+      internal = true;
+      description = "Every route's exposure (lib/k8s-apps.nix exposeRoute), by <namespace>/<name>: its hosts, its level and where that's set (null: fixed, a platform page).";
+    };
     hosts = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
@@ -334,6 +474,18 @@ in
         inherit namespace;
         syncWave = 1;
         syncPolicy.syncOptions.serverSideApply = true;
+        assertions = lanAssertions ++ [
+          {
+            # One machine has no address pool: no second address to serve
+            # lan apps from, and Cilium's gateway has no per-route filter.
+            assertion = !lanGateway || !vars.single;
+            message = "nixlab: lan apps (${listed}) can't be served by Cilium's gateway on one machine (profile = \"single\"): it has no per-route allow-list, and one machine has no second address for a lan gateway. Use ingress.implementation = \"traefik\", or exposure = \"public\".";
+          }
+          {
+            assertion = !lanGateway || vars.single || vars.ipPools.lanGateway != null;
+            message = "nixlab: with Cilium's gateway, the lan apps (${listed}) are served from a second address, only to your LAN and the VPN: set lanGatewayIp (from the pool, not forwarded by your router).";
+          }
+        ];
         yamls = [
           gatewayApiCrds
         ]
@@ -342,6 +494,7 @@ in
             ciliumGatewayClass
             gateway
           ]
+          ++ lib.optionals lanGateway lanGatewayObjects
           ++ lib.optional tls httpsRedirect
         );
       };
@@ -351,6 +504,7 @@ in
     syncWave = 1;
     # The Gateway API CRDs are too big for client-side apply's annotation.
     syncPolicy.syncOptions.serverSideApply = true;
+    assertions = lanAssertions;
     helm.releases.traefik = {
       chart = charts.traefik.traefik;
       values = traefikValues;

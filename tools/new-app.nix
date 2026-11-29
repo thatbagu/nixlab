@@ -18,7 +18,7 @@ let
 
   # @NAME@, @IMAGE@ and @PORT@ are filled in by the script.
   templateText = ''
-    # @NAME@: https://@NAME@.<your domain> (LAN, and VPN peers allowed to reach it).
+    # @NAME@: https://@NAME@.<your domain> (your LAN and the VPN: exposure = "lan").
     # All options: nixlab's docs/adding-charts.md (nixlab.webApp).
     { nixlab, ... }:
 

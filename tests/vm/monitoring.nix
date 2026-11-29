@@ -245,7 +245,7 @@ testLib.mkVmTest {
         }
         { succeed = "k3s kubectl wait --for=condition=Established crd --all --timeout=120s"; }
         {
-          succeed = "for f in ${env}/monitoring/*.yaml; do case $f in */CustomResourceDefinition-*|*/HTTPRoute-*) continue;; esac; k3s kubectl apply --server-side --force-conflicts -f $f; done";
+          succeed = "for f in ${env}/monitoring/*.yaml; do case $f in */CustomResourceDefinition-*|*/HTTPRoute-*|*/Middleware-*) continue;; esac; k3s kubectl apply --server-side --force-conflicts -f $f; done";
         }
       ];
     }

@@ -24,6 +24,8 @@ nixlab.app {
 }
 ```
 
+Lan apps (`exposure = "lan"`, the default) answer only `lan.subnet`, `vpn.subnet` and the master itself; Caddy refuses everyone else, any global IPv6 address included, with 403. Public apps answer anyone, and with Cloudflare get a DDNS record at your public IP. See [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure).
+
 It works on several machines too. Each app runs on its `node`, and Caddy on the first master proxies to it; on the other machines, an app's port and node-exporter (with monitoring) accept only the master's address. There's no failover: when a machine is down, its apps are down until it's back.
 
 ## What you keep
@@ -71,7 +73,7 @@ The platform's Kubernetes layers don't run, and have no native replacement yet:
 
 These are turned off by default with `kubernetes.enable = false`. An app that needs Kubernetes, such as `nixlab.webApp`, `chartApp`, `composeApp` or a native app's Kubernetes runtime, stops the build with its name, so nothing is silently skipped.
 
-This is new and experimental. It's tested in VMs, but not yet on real labs: `vm-no-kubernetes` (one machine: no k3s, a Podman app answering over HTTPS through Caddy) and `vm-no-kubernetes-multi` (two machines: both apps through the master's Caddy, the worker's app never on its own port, and with the worker down, the master's app keeps working while the worker's fails). The native versions of the layers above come next.
+This is new and experimental. It's tested in VMs, but not yet on real labs: `vm-no-kubernetes` (one machine: no k3s, a Podman app answering over HTTPS through Caddy) and `vm-no-kubernetes-multi` (two machines: both apps through the master's Caddy, the worker's app never on its own port, and with the worker down, the master's app keeps working while the worker's fails) and `vm-exposure` (from outside `lan.subnet` a public app answers and a lan app refuses; from inside, both answer). The native versions of the layers above come next.
 
 ## Switching back
 

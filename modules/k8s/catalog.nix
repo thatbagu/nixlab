@@ -71,6 +71,9 @@ let
         inherit (app) host node runtime;
         inherit (e.native) port state;
         healthcheck = e.meta.health;
+        # Who can reach it: apps.<name>.exposure, else the entry's default
+        # (else nixlab.app's: lan, or public under edge.domains).
+        exposure = app.exposure or e.meta.exposure or null;
       }
       # A login page in front (vars.nix auth; Kubernetes only: nixlab.app
       # refuses it for native apps).
@@ -159,6 +162,12 @@ in
         [
           "apps.${name}.nixos: ${name} has no NixOS form to apply it to (it runs only on Kubernetes)"
         ]
+      else if (a.exposure or null) != null && catalog.${name} ? module then
+        [
+          "apps.${name}.exposure: ${name} is public by nature (the edge proxy routes it, not as an app): remove the setting"
+        ]
+      else if (a.exposure or null) != null then
+        (import ./vars.nix userVars).exposure.errors "apps.${name}" a.exposure
       else
         [ ]
     ) enabled

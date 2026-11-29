@@ -176,11 +176,14 @@ in
       "Namespace"
       "Gateway"
     ];
-    update = obj: {
-      metadata.annotations =
-        gitops.engines.argocd.protect obj
-        // lib.optionalAttrs (engine != null && vars.gitopsEngine != "argocd") (engine.protect obj);
-    };
+    # (Not the lan apps' Gateway, Cilium's only: it goes with its app.)
+    update =
+      obj:
+      lib.optionalAttrs (obj.kind != "Gateway" || obj.metadata.name == vars.gateway.name) {
+        metadata.annotations =
+          gitops.engines.argocd.protect obj
+          // lib.optionalAttrs (engine != null && vars.gitopsEngine != "argocd") (engine.protect obj);
+      };
   };
 
   # nixlab's LoadBalancer Services (at nginxIp, piholeIp, wireguardIp, Helm

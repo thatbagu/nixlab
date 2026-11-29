@@ -123,7 +123,7 @@ It logs into the Pi-hole API with `pihole_password`. It runs with `--policy=upse
 
 *Only with `cloudflare.enable = true`.*
 
-A second ExternalDNS instance that registers public DNS records in Cloudflare (proxied by Cloudflare). It watches the same objects but only registers hostnames that match `vars.domain`, from objects annotated `nixlab/public: "true"`. `signal.<domain>` and `nextcloud.<domain>` are left to DDNS.
+A second ExternalDNS instance that registers public DNS records in Cloudflare. It watches the same objects but only registers hostnames that match `vars.domain`, from objects you annotate `nixlab/public: "true"` yourself; nixlab's own routes never are (their records would point at the gateway's LAN address). Public apps (`exposure = "public"`) get their record from DDNS instead, at your public IP; lan apps get none. `signal.<domain>` and `nextcloud.<domain>` are left to DDNS. (Its records aren't proxied by Cloudflare: the chart has no such setting.)
 
 Requires the Cloudflare API token (`cloudflare_token`, see [Managing Secrets](./secrets.md)), delivered as a Kubernetes Secret.
 

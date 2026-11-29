@@ -64,6 +64,7 @@ let
         )
       ) apps
     )
+    ++ lib.concatLists (lib.mapAttrsToList (name: a: vars.exposure.errors name a.exposure) apps)
     ++ (
       let
         byNodePort = builtins.groupBy (a: "${a.node}:${toString a.port}") (lib.attrValues apps);
@@ -130,33 +131,42 @@ let
         ];
       }
     ]
-    ++ lib.optional routed {
-      apiVersion = "gateway.networking.k8s.io/v1";
-      kind = "HTTPRoute";
-      metadata = {
-        inherit (a) name namespace;
-        inherit labels;
-      };
-      spec = {
-        parentRefs = [
-          {
-            inherit (vars.gateway) name namespace;
-            sectionName = if vars.layers.certManager then vars.gateway.listener a.host else "http";
-          }
-        ];
-        hostnames = [ a.host ];
-        rules = [
-          {
-            backendRefs = [
-              {
-                inherit (a) name;
-                port = 80;
-              }
-            ];
-          }
-        ];
-      };
+    ++ lib.optionals routed (exposed a).objects;
+
+  # Its route, as its exposure says (lib/k8s-apps.nix exposeRoute).
+  exposed =
+    a:
+    nixlab.exposeRoute {
+      inherit (a) name namespace exposure;
+      route = routeOf a;
     };
+  routeOf = a: {
+    apiVersion = "gateway.networking.k8s.io/v1";
+    kind = "HTTPRoute";
+    metadata = {
+      inherit (a) name namespace;
+      labels."app.kubernetes.io/name" = a.name;
+    };
+    spec = {
+      parentRefs = [
+        {
+          inherit (vars.gateway) name namespace;
+          sectionName = if vars.layers.certManager then vars.gateway.listener a.host else "http";
+        }
+      ];
+      hostnames = [ a.host ];
+      rules = [
+        {
+          backendRefs = [
+            {
+              inherit (a) name;
+              port = 80;
+            }
+          ];
+        }
+      ];
+    };
+  };
 in
 {
   options.nixlab.composeApps = lib.mkOption {
@@ -191,6 +201,11 @@ in
             host = lib.mkOption {
               type = lib.types.nullOr lib.types.str;
               default = null;
+            };
+            exposure = lib.mkOption {
+              type = lib.types.str;
+              default = "lan";
+              description = "Who can reach it: \"public\", \"lan\" (the LAN and the VPN) or \"none\" (no route).";
             };
             state = lib.mkOption {
               type = lib.types.listOf lib.types.str;
@@ -317,7 +332,10 @@ in
       port = 80;
     }) (lib.filterAttrs (_: a: a.host != null && vars.layers.ingress) apps);
     nixlab.gateway.hosts = lib.concatMap (
-      a: lib.optional (a.host != null && vars.layers.ingress) a.host
+      a: lib.optional (a.host != null && vars.layers.ingress && a.exposure != "none") a.host
     ) (lib.attrValues apps);
+    nixlab.gateway.exposures = lib.concatMapAttrs (_: a: (exposed a).gateway) (
+      lib.filterAttrs (_: a: a.host != null && vars.layers.ingress) apps
+    );
   };
 }

@@ -13,6 +13,8 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
   <br>*boolean*, default `false`
 - **`apps.<name>.enable`**: Run this catalog app.
   <br>*boolean*, default `false`
+- **`apps.<name>.exposure`**: Who can reach it: "public" (anyone; a public DNS record with Cloudflare), "lan" (your LAN and the VPN, by client address), "none" (no route). "vpn" comes in a later release. Default: the catalog entry's (most are "lan"), or "public" for a host under one of edge.domains.
+  <br>*null or one of "public", "lan", "vpn", "none"*, default `null`
 - **`apps.<name>.host`**: Where it's reached (default &lt;name&gt;.&lt;domain&gt;).
   <br>*null or string*, default `null`
 - **`apps.<name>.nixos`**: NixOS settings for the app's service, over the catalog's (e.g. services.vaultwarden.config.SMTP_HOST): natively on its node, or in its image on Kubernetes.
@@ -45,6 +47,8 @@ A status page at status.&lt;domain&gt;: a monitor per app, made from your apps (
 
 - **`statusPage.enable`**: Run the status page (Gatus).
   <br>*boolean*, default `false`
+- **`statusPage.exposure`**: Who can reach it: "lan" (your LAN and the VPN), "public" (anyone) or "none" (no route).
+  <br>*one of "public", "lan", "vpn", "none"*, default `"lan"`
 
 
 ## `auth`

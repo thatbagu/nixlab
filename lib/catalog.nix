@@ -69,7 +69,11 @@ rec {
       builtins.hashString "sha256" (
         builtins.toJSON {
           inherit name nixpkgs;
-          settings = removeAttrs settings [ "node" ];
+          # (Where it runs and who reaches it don't change the image.)
+          settings = removeAttrs settings [
+            "node"
+            "exposure"
+          ];
           entry = builtins.hashFile "sha256" (../catalog + "/${name}.nix");
           translation = builtins.hashFile "sha256" ./oci.nix;
         }

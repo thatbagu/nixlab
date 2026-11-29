@@ -13,7 +13,9 @@ let
     in
     "| [${n}](${m.homepage}) | ${lib.replaceStrings [ "<" ">" ] [ "&lt;" "&gt;" ] m.description} | ${
       lib.concatStringsSep ", " (cat.runtimesOf catalog.${n})
-    } | ${lib.concatStringsSep ", " (lib.mapAttrsToList (s: d: "`${s}`: ${d}") (m.settings or { }))} |";
+    } | ${m.exposure or "lan"} | ${
+      lib.concatStringsSep ", " (lib.mapAttrsToList (s: d: "`${s}`: ${d}") (m.settings or { }))
+    } |";
 in
 ''
   <!-- Generated from catalog/ by catalog/page.nix: don't edit by hand.
@@ -44,6 +46,7 @@ in
   | `apps.<name>.runtime` | `"kubernetes"` or `"native"` (default: kubernetes when the lab runs k3s). |
   | `apps.<name>.node` | The node it runs on, by hostname (natively: default the first master; on Kubernetes: pins it). |
   | `apps.<name>.nixos` | Any NixOS setting for its service, over the catalog's (below), either way it runs. |
+  | `apps.<name>.exposure` | Who can reach it: `"public"` (anyone), `"lan"` (your LAN and the VPN) or `"none"` (no route). Default: the app's own (the "Reached by" column below), or `"public"` for a host under one of `edge.domains`. See [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure). |
   | `apps.<name>.auth` | `true`: a login page in front ([vars.nix `auth`](./adding-charts.md#requiring-a-login)), on Kubernetes. For apps without a login of their own, reached only from a browser. |
 
   ### Changing anything else
@@ -64,8 +67,8 @@ in
 
       ## ${cat}
 
-      | App | What it is | Runs | Its own settings |
-      |---|---|---|---|
+      | App | What it is | Runs | Reached by | Its own settings |
+      |---|---|---|---|---|
       ${lib.concatMapStringsSep "\n" row names}
     '') byCategory
   )}''
