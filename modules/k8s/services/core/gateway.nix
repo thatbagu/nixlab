@@ -476,7 +476,13 @@ in
         syncPolicy.syncOptions.serverSideApply = true;
         assertions = lanAssertions ++ [
           {
-            assertion = !lanGateway || vars.ipPools.lanGateway != null;
+            # One machine has no address pool: no second address to serve
+            # lan apps from, and Cilium's gateway has no per-route filter.
+            assertion = !lanGateway || !vars.single;
+            message = "nixlab: lan apps (${listed}) can't be served by Cilium's gateway on one machine (profile = \"single\"): it has no per-route allow-list, and one machine has no second address for a lan gateway. Use ingress.implementation = \"traefik\", or exposure = \"public\".";
+          }
+          {
+            assertion = !lanGateway || vars.single || vars.ipPools.lanGateway != null;
             message = "nixlab: with Cilium's gateway, the lan apps (${listed}) are served from a second address, only to your LAN and the VPN: set lanGatewayIp (from the pool, not forwarded by your router).";
           }
         ];
