@@ -113,7 +113,7 @@ let
         key = e.secretKey;
       }) es
     );
-  }) (lib.groupBy (e: e.sopsSecretName) (lib.filter (e: e ? sopsSecretName) declared));
+  }) (builtins.groupBy (e: e.sopsSecretName) (lib.filter (e: e ? sopsSecretName) declared));
 
   # One entry per Secret: its file (relative to secretsDir, without .yaml),
   # the keys that file must have, and the literal values nixlab adds.
@@ -138,7 +138,7 @@ let
         )
       );
     }
-  ) (lib.groupBy (s: "${s.namespace}/${s.secretName}") declared);
+  ) (builtins.groupBy (s: "${s.namespace}/${s.secretName}") declared);
 
   # A Secret made of literal values only needs no file: it's a plain object.
   plain = lib.filter (s: s.keys == [ ]) secrets;

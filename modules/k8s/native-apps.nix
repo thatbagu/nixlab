@@ -65,7 +65,7 @@ let
     )
     ++ (
       let
-        byNodePort = lib.groupBy (a: "${a.node}:${toString a.port}") (lib.attrValues apps);
+        byNodePort = builtins.groupBy (a: "${a.node}:${toString a.port}") (lib.attrValues apps);
       in
       lib.concatLists (
         lib.mapAttrsToList (
@@ -117,7 +117,7 @@ let
         ports = [
           {
             name = "http";
-            port = a.port;
+            inherit (a) port;
             protocol = "TCP";
           }
         ];

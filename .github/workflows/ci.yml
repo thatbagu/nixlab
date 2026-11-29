@@ -170,6 +170,11 @@ jobs:
       # own check, so it's the same here as in `nix flake check`.
       - name: Formatting
         run: nix build --no-link .#checks.x86_64-linux.formatting
+      # Lints: statix (anti-patterns) and deadnix (unused let bindings;
+      # unused function arguments are left alone: modules take what they're
+      # given).
+      - name: statix and deadnix
+        run: nix shell nixpkgs#statix nixpkgs#deadnix -c sh -c 'statix check . && deadnix --fail --no-lambda-arg --no-lambda-pattern-names .'
       - name: Workflows
         run: nix shell nixpkgs#actionlint nixpkgs#shellcheck -c actionlint
       - name: nixlab.sh

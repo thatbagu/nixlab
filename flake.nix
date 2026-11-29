@@ -57,7 +57,7 @@
             secretsData
             appsData
             ;
-          vars = (import ./modules/vars { inherit (pkgs) lib; } { inherit vars; }).vars;
+          inherit ((import ./modules/vars { inherit (pkgs) lib; } { inherit vars; })) vars;
         };
       # The whole flake of a homelab repo (template/flake.nix uses it).
       mkFlake = import ./lib/mk-flake.nix { inherit inputs mkNixlab mkTools; };

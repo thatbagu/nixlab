@@ -1601,8 +1601,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
               disk = "/dev/vda";
               tags = [ ];
             };
-          in
-          let
+
             c =
               (mkTestLab {
                 replace.nodes = {
@@ -2112,7 +2111,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     )
     (is (
       let
-        script = (master labs.default).systemd.services.argocd-bootstrap.script;
+        inherit ((master labs.default).systemd.services.argocd-bootstrap) script;
         after = lib.last (lib.splitString "Syncing Longhorn for the first time" script);
       in
       lib.hasInfix "Syncing Longhorn for the first time" script
@@ -2121,7 +2120,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     (is
       (
         let
-          script = (master labs.default).systemd.services.argocd-bootstrap.script;
+          inherit ((master labs.default).systemd.services.argocd-bootstrap) script;
           parts = lib.splitString "already bootstrapped" script;
         in
         lib.length parts == 2
@@ -2275,7 +2274,6 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     ) "per-app backups: VolSync may read the apps' files")
     (is (
       let
-        v = labs.single.nixidyEnv.config;
         apps' = apps labs.single.nixidyEnv;
       in
       !(lib.elem "longhorn" apps')
@@ -2354,7 +2352,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     (is (lib.elem "tpm2-device=auto" (master labs.encrypted).boot.initrd.luks.devices.crypted.crypttabExtraOpts) "encrypted: the TPM unlocks it at boot")
     (is (
       let
-        ssh = (master labs.encrypted).boot.initrd.network.ssh;
+        inherit ((master labs.encrypted).boot.initrd.network) ssh;
       in
       ssh.enable
       && ssh.port == 2222
@@ -2504,7 +2502,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && o.spec.url == lab.nixidyEnv.config.nixidy.target.repository
         && o.spec.ref.branch == "k8s-rendered"
       ) (fluxObjects lab)) "the GitRepository is the rendered branch")
-      (is ((fluxApp lab "longhorn").spec.suspend) "Longhorn is suspended (manual, like its Argo CD sync)")
+      (is (fluxApp lab "longhorn").spec.suspend "Longhorn is suspended (manual, like its Argo CD sync)")
       (is (lib.all (name: !(lib.elem "longhorn" (dependsOn lab name))) (
         apps lab.nixidyEnv
       )) "nothing waits for the suspended Longhorn")
@@ -2638,9 +2636,9 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       flags = m.services.k3s.extraFlags;
       app = name: lab.nixidyEnv.config.applications.${name};
       gatewayLab = labs.cilium-gateway;
-      gatewayObj = lib.findFirst (o: o.kind == "Gateway") null (
-        gatewayLab.nixidyEnv.config.applications.cilium-gateway.objects
-      );
+      gatewayObj = lib.findFirst (
+        o: o.kind == "Gateway"
+      ) null gatewayLab.nixidyEnv.config.applications.cilium-gateway.objects;
     in
     expect "cilium" [
       (is (lib.all (f: lib.hasInfix f flags) [
@@ -2906,7 +2904,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     in
     expect "native-apps" [
       (is (
-        (obj "whoami" "Service").spec ? selector == false
+        !(obj "whoami" "Service").spec ? selector
         &&
           lib.head slice.endpoints == {
             addresses = [ "192.168.1.10" ];
@@ -2949,7 +2947,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
             "8080"
           ]
       ) "its command becomes the container's entrypoint and arguments")
-      (is (m.services.uptime-kuma.enable) "a NixOS-module app runs from its module")
+      (is m.services.uptime-kuma.enable "a NixOS-module app runs from its module")
       (is (lib.all
         (d: lib.elem d (map (x: x.directory or x) m.environment.persistence."/persist".directories))
         [
@@ -3054,7 +3052,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && m.services.caddy.virtualHosts ? "kuma.home.arpa"
       ) "at <name>.<domain> through the gateway, or the host you give")
       (is (
-        m.services.vaultwarden.config.SIGNUPS_ALLOWED == false
+        !m.services.vaultwarden.config.SIGNUPS_ALLOWED
         && m.services.vaultwarden.config.DOMAIN == "https://vaultwarden.home.arpa"
       ) "an app's own settings reach it")
       (is (lib.elem "/var/lib/jellyfin" (
@@ -3078,7 +3076,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
           );
         in
         c.services.vaultwarden.config.SMTP_HOST == "smtp.example.com"
-        && c.services.vaultwarden.config.SIGNUPS_ALLOWED == true
+        && c.services.vaultwarden.config.SIGNUPS_ALLOWED
         && c.services.vaultwarden.config.ROCKET_PORT == 8222
       ) "apps.<name>.nixos reaches the app's service, and wins over the catalog's values (the rest stay)")
       (is
@@ -3373,9 +3371,6 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         app: kind:
         lib.findFirst (o: o.kind == kind) null (lab.nixidyEnv.config.applications.${app}.objects or [ ]);
       container = app: lib.head (obj app "Deployment").spec.template.spec.containers;
-      env =
-        app:
-        lib.listToAttrs (map (e: lib.nameValuePair e.name (e.value or null)) ((container app).env or [ ]));
       native = lab.nixidyEnv.config.nixlab.nativeApps;
     in
     expect "catalog-k8s" [
@@ -4741,14 +4736,17 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   # nix run .#vm builds: the template's master as a local VM.
   local-vm =
     let
-      program =
-        (mkFlake {
+      inherit
+        ((mkFlake {
           src = ../template;
           vars = baseVars;
           secretsFile = testSecrets;
           allowUnencryptedSecrets = true;
           hardwareConfig = _: ../template/hosts/example/hardware-configuration.nix;
-        }).apps.x86_64-linux.vm.program;
+        }).apps.x86_64-linux.vm
+        )
+        program
+        ;
     in
     pkgs.runCommand "local-vm" { } ''
       grep -q 'run-tmaster-vm' ${program}
@@ -4811,7 +4809,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   # namespace gets created) and its retry (a failure isn't final).
   bootstrap-longhorn-sync =
     let
-      script = (master labs.default).systemd.services.argocd-bootstrap.script;
+      inherit ((master labs.default).systemd.services.argocd-bootstrap) script;
       program = lib.head (lib.splitString "' \\" (lib.last (lib.splitString "jq -c '" script)));
     in
     testLib.mkSandboxTest {
@@ -4846,7 +4844,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   # deploys shows its last deployed commit, one without shows nothing more.
   tool-status =
     let
-      status = (mkTools { vars = baseVars; }).status;
+      inherit ((mkTools { vars = baseVars; })) status;
       ssh = pkgs.writeShellScriptBin "fake-ssh" ''
         cmd="''${@: -1}"; host="''${@: -2:1}"
         case "$cmd" in
@@ -4882,7 +4880,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         builtins.toJSON (
           import ../lib/apps-data.nix {
             inherit lib;
-            config = labs.native-apps.nixidyEnv.config;
+            inherit (labs.native-apps.nixidyEnv) config;
           }
         )
       );
@@ -5013,7 +5011,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   };
   tool-install = import ./install.nix {
     inherit pkgs testLib;
-    install = (mkTools { vars = baseVars; }).install;
+    inherit ((mkTools { vars = baseVars; })) install;
   };
   # The template's placeholder SSH key: install refuses, before touching anything.
   tool-install-placeholder-key = testLib.mkSandboxTest {
@@ -5099,19 +5097,24 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   # Remote unlock of an encrypted node (tmaster encrypted here).
   tool-unlock = import ./unlock.nix {
     inherit pkgs testLib;
-    unlock =
-      (mkTools { vars = lib.recursiveUpdate baseVars { nodes.tmaster.encrypt = true; }; }).unlock;
+    inherit ((mkTools { vars = lib.recursiveUpdate baseVars { nodes.tmaster.encrypt = true; }; }))
+      unlock
+      ;
   };
   # The remote reinstall (a stub installer image: the real one is big).
   tool-reinstall = import ./reinstall.nix {
     inherit pkgs testLib;
-    reinstall =
-      (mkTools {
-        vars = baseVars;
-        installerImage =
-          pkgs.runCommand "installer-stub" { }
-            "mkdir $out && touch $out/bzImage $out/initrd && echo init=/stub > $out/cmdline";
-      }).reinstall;
+    inherit
+      (
+        (mkTools {
+          vars = baseVars;
+          installerImage =
+            pkgs.runCommand "installer-stub" { }
+              "mkdir $out && touch $out/bzImage $out/initrd && echo init=/stub > $out/cmdline";
+        })
+      )
+      reinstall
+      ;
   };
   # --new-cluster with per-app backups: back everything up first, restore it
   # into the new cluster as of then.
@@ -5220,19 +5223,23 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   vm-install = import ./vm/install.nix {
     inherit pkgs mkTestLab testLib;
     overrides = installVmOverrides;
-    install = (mkTools { vars = lib.recursiveUpdate baseVars installVmOverrides; }).install;
+    inherit ((mkTools { vars = lib.recursiveUpdate baseVars installVmOverrides; })) install;
   };
   # The same, for an encrypted node on a machine with a TPM.
   vm-install-encrypted = import ./vm/install.nix {
     inherit pkgs mkTestLab testLib;
     encrypted = true;
     overrides = lib.recursiveUpdate installVmOverrides { nodes.tworker.encrypt = true; };
-    install =
-      (mkTools {
-        vars = lib.recursiveUpdate baseVars (
-          lib.recursiveUpdate installVmOverrides { nodes.tworker.encrypt = true; }
-        );
-      }).install;
+    inherit
+      (
+        (mkTools {
+          vars = lib.recursiveUpdate baseVars (
+            lib.recursiveUpdate installVmOverrides { nodes.tworker.encrypt = true; }
+          );
+        })
+      )
+      install
+      ;
   };
   # NixOS VM test: HTTPS through the gateway (Traefik, Gateway API), with a
   # cert-manager certificate, behind the edge proxy (tests/vm/gateway.nix).

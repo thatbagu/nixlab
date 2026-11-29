@@ -27,7 +27,7 @@ let
   credential = key: "/run/credentials/alertmanager.service/${key}";
   am = import ../../k8s/services/core/alertmanager-config.nix {
     inherit lib;
-    alerts = vars.monitoring.alerts;
+    inherit (vars.monitoring) alerts;
     secretFile = credential;
   };
   secretsFile = secretsDir + "/${vars.namespaces.monitoring}/alertmanager-notifications.yaml";
