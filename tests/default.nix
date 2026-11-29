@@ -1420,6 +1420,27 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     (is (bad == { }) "every app that claims Kubernetes translates (or it says native only): ${builtins.toJSON bad}")
   ];
 
+  # nixlab's own tools (library = true: update, ...) accept nixlab's own
+  # tree as the repository's root (Renovate's fixup runs `nix run
+  # .#update`; after system/ moved, they refused it).
+  tool-library-root = testLib.mkSandboxTest {
+    name = "library-root";
+    runtimeInputs = [
+      (mkTools {
+        vars = import ../template/vars.nix;
+        mode = "library";
+      }).update
+      pkgs.gnugrep
+    ];
+    setup = "cp -r ${lib.cleanSource ../.} repo && chmod -R u+w repo && cd repo";
+    steps = [
+      {
+        desc = "update runs in nixlab's repository";
+        succeed = "out=$(nixlab-update list 2>&1 || true); [ \"$(grep -c 'Run this from the root' <<<\"$out\")\" = 0 ]";
+      }
+    ];
+  };
+
   # nixlab status lists the catalog's apps and where each runs (before any
   # SSH: here it fails, on purpose).
   tool-status-catalog = testLib.mkSandboxTest {
