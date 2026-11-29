@@ -100,6 +100,29 @@ in
       (lib.filterAttrs (name: a: runtimeOf name a == "kubernetes" && catalog.${name} ? native) enabled);
   # Names in vars.nix apps that the catalog doesn't have.
   unknown = lib.filter (n: !(catalog ? ${n})) (lib.attrNames (userVars.apps or { }));
+  # Settings neither apps.<name> (options.nix) nor the app's entry
+  # (meta.settings) has: most likely a typo, which would otherwise be
+  # silently ignored (apps.vaultwarden.singups).
+  unknownSettings =
+    let
+      # (Not the module system's own: _module, _freeformOptions.)
+      typed = lib.filter (n: !lib.hasPrefix "_" n) (
+        lib.attrNames (
+          (lib.evalModules { modules = [ ../vars/options.nix ]; }).options.apps.type.getSubOptions [ ]
+        )
+      );
+    in
+    lib.concatLists (
+      lib.mapAttrsToList (
+        name: a:
+        let
+          known = typed ++ lib.attrNames (catalog.${name}.meta.settings or { });
+        in
+        map (k: "apps.${name}.${k}: unknown setting (known: ${lib.concatStringsSep ", " known})") (
+          lib.subtractLists known (lib.attrNames a)
+        )
+      ) (lib.filterAttrs (n: _: catalog ? ${n}) (userVars.apps or { }))
+    );
   # Apps turned on in a form their entry doesn't have, or that can't run here.
   formErrors = lib.concatLists (
     lib.mapAttrsToList (

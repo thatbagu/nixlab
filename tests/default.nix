@@ -1399,6 +1399,41 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ) "Caddy vouches for VPN users by address")
       (is (!lib.hasInfix "X-Remote-Auth" configMap.Caddyfile) "no header-SSO secret with OIDC")
       (is (
+        let
+          block = lib.head (
+            lib.splitString "}" (lib.elemAt (lib.splitString "@nextcloud {" configMap.Caddyfile) 1)
+          );
+        in
+        lib.hasInfix "host nextcloud.yourdomain.example.com" block
+        && lib.hasInfix "remote_ip 10.0.100.2" block
+        && !lib.hasInfix "10.0.100.3" block
+        && lib.hasInfix "No Nextcloud account for this VPN user\" 403" configMap.Caddyfile
+      ) "Nextcloud only for VPN users with nextcloudUser (bob, without one, gets a 403 and no account)")
+      (is
+        (
+          let
+            renders =
+              admin:
+              (builtins.tryEval
+                (mkTestLab (
+                  lib.recursiveUpdate variants.sso {
+                    overrides.wireguardUsers.admin = baseVars.wireguardUsers.bob // { ip = "10.0.100.4"; } // admin;
+                  }
+                )).nixidyEnv.environmentPackage.drvPath
+              ).success;
+          in
+          !(renders { }) && renders { nextcloudUser = "admin"; }
+        )
+        "a VPN user named admin isn't Nextcloud's admin unless nextcloudUser says so (refused without it)"
+      )
+      (is (
+        !(builtins.tryEval
+          (mkTestLab (
+            lib.recursiveUpdate variants.sso { overrides.wireguardUsers.alice.nextcloudUser = "bob"; }
+          )).nixidyEnv.environmentPackage.drvPath
+        ).success
+      ) "a VPN user named like another's nextcloudUser is refused")
+      (is (
         lib.hasInfix "user_oidc:provider" nc
         && lib.hasInfix "security:certificates:import" nc
         && !lib.hasInfix "saml:config:set" nc
@@ -1466,8 +1501,24 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ddnsScript = lab: lib.concatStrings (ddns lab).args;
       flags = lab: node: lab.nixosConfigurations.${node}.config.services.k3s.extraFlags;
       example = (object labs.example-app "uptime-kuma" "Deployment" "uptime-kuma").spec.template.spec;
+      proxyPod = app: (object labs.edge app "Deployment" app).spec.template.spec;
     in
     expect "edge" [
+      (is (lib.all
+        (
+          app:
+          !(proxyPod app).automountServiceAccountToken
+          && !(lib.head (proxyPod app).containers).securityContext.allowPrivilegeEscalation
+        )
+        [
+          "signal-proxy"
+          "telegram-proxy"
+        ]
+      ) "the proxies: no Kubernetes API token, no privilege escalation")
+      (is (
+        builtins.match "docker\\.io/library/nginx:[0-9.]+-alpine@sha256:[0-9a-f]{64}" (lib.head (proxyPod "signal-proxy")
+        .containers).image != null
+      ) "the Signal proxy's image is pinned by version and digest (Renovate updates it)")
       (is (
         !hasApp labs.default.nixidyEnv "haproxy" && !hasApp labs.default.nixidyEnv "telegram-proxy"
       ) "default: no edge or Telegram proxy")
@@ -1853,19 +1904,27 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       (is
         (
           let
-            args =
+            daemonSet =
               lab:
-              lib.concatLists (
-                map (c: c.args or [ ])
-                  (lib.findFirst (
-                    o: o.kind == "DaemonSet" && lib.hasSuffix "node-exporter" o.metadata.name
-                  ) null lab.nixidyEnvs.homelab.config.applications.monitoring.objects).spec.template.spec.containers
-              );
+              lib.findFirst (
+                o: o.kind == "DaemonSet" && lib.hasSuffix "node-exporter" o.metadata.name
+              ) null lab.nixidyEnvs.homelab.config.applications.monitoring.objects;
+            args = lab: lib.concatLists (map (c: c.args or [ ]) (daemonSet lab).spec.template.spec.containers);
             textfile =
               lab: lib.elem "--collector.textfile.directory=/host/root/var/lib/nixlab-metrics" (args lab);
+            # The systemd collector, talking to the host's D-Bus.
+            systemd =
+              lab:
+              lib.elem "--collector.systemd" (args lab)
+              && lib.elem {
+                name = "DBUS_SYSTEM_BUS_ADDRESS";
+                value = "unix:path=/host/root/run/dbus/system_bus_socket";
+              } (lib.concatMap (c: c.env or [ ]) (daemonSet lab).spec.template.spec.containers);
           in
           textfile labs.monitoring
           && textfile labs.monitoring-full
+          && systemd labs.monitoring
+          && systemd labs.monitoring-full
           && lib.any (lib.hasPrefix "--collector.filesystem.fs-types-exclude=") (args labs.monitoring-full)
           && labs.monitoring.nixosConfigurations.tworker.config.systemd.services.nixos-upgrade.serviceConfig
           ? ExecStopPost
@@ -1874,12 +1933,84 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
             ? ExecStopPost
           )
         )
-        "monitoring: each node's nightly-upgrade result reaches node-exporter (both flavors, chart's excludes kept)"
+        "monitoring: each node's nightly-upgrade result and failed units reach node-exporter (both flavors, chart's excludes kept)"
       )
       (is (
         example.affinity.nodeAffinity.preferredDuringSchedulingIgnoredDuringExecution != [ ]
       ) "webApp prefers workers")
     ];
+
+  # The DDNS script run against a fake Cloudflare (a curl that answers from
+  # the URL, and logs every change): a failed lookup creates nothing, a
+  # changed proxied setting is updated, an unchanged record left alone, a
+  # missing one created, and the run fails although the last record worked.
+  ddns-script =
+    let
+      script = (import ../lib/ddns.nix { inherit lib; }).script {
+        tokenFile = "$TMPDIR/token";
+        publicIp = "203.0.113.7";
+        records = map (r: r // { zone = "example.org"; }) [
+          {
+            name = "lookup-fails.example.org";
+            proxied = false;
+          }
+          {
+            name = "now-proxied.example.org";
+            proxied = true;
+          }
+          {
+            name = "unchanged.example.org";
+            proxied = false;
+          }
+          {
+            name = "missing.example.org";
+            proxied = false;
+          }
+        ];
+      };
+      fakeCurl = pkgs.writeShellScriptBin "curl" ''
+        method=GET url= data=
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            -X) method=$2; shift ;;
+            -d) data=$2; shift ;;
+            -H) shift ;;
+            https://*) url=$1 ;;
+          esac
+          shift
+        done
+        [ "$method" = GET ] || echo "$method $url $data" >> "$TMPDIR/changes"
+        case "$method $url" in
+          "GET "*"zones?name=example.org") echo '{"success":true,"result":[{"id":"z"}]}' ;;
+          *"name=lookup-fails."*) exit 22 ;;
+          *"name=now-proxied."*) echo '{"success":true,"result":[{"id":"r1","content":"203.0.113.7","proxied":false}]}' ;;
+          *"name=unchanged."*) echo '{"success":true,"result":[{"id":"r2","content":"203.0.113.7","proxied":false}]}' ;;
+          *"name=missing."*) echo '{"success":true,"result":[]}' ;;
+          "POST "* | "PATCH "*) echo '{"success":true}' ;;
+          *) exit 22 ;;
+        esac
+      '';
+    in
+    pkgs.runCommand "ddns-script"
+      {
+        nativeBuildInputs = [
+          fakeCurl
+          pkgs.jq
+          pkgs.dash
+        ];
+        inherit script;
+        passAsFile = [ "script" ];
+      }
+      ''
+        echo token > $TMPDIR/token; touch $TMPDIR/changes
+        if dash "$scriptPath"; then echo "a failed record must fail the run"; exit 1; fi
+        cat $TMPDIR/changes
+        grep -q 'PATCH .*/dns_records/r1 .*"proxied":true' $TMPDIR/changes || { echo "the proxied change wasn't applied"; exit 1; }
+        grep -q 'POST .*"name":"missing.example.org"' $TMPDIR/changes || { echo "the missing record wasn't created"; exit 1; }
+        ! grep -q 'lookup-fails\|/r2' $TMPDIR/changes || { echo "a failed lookup or an unchanged record was written"; exit 1; }
+        [ "$(wc -l < $TMPDIR/changes)" = 2 ] || { echo "expected exactly two changes"; exit 1; }
+        touch $out
+      '';
 
   # The gateway (Traefik, Gateway API): listeners, routes, certificates.
   gateway =
@@ -2318,6 +2449,73 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       && lib.hasInfix "insecure_skip_verify" scrape
       && !(lib.hasInfix "volsync" labs.monitoring.nixidyEnv.config.applications.monitoring.helm.releases.prometheus.values.extraScrapeConfigs)
     ) "monitoring: VolSync's metrics are scraped (AppBackupOutOfSync) when per-app backups are on")
+    (is
+      (
+        let
+          lightApp = labs.monitoring.nixidyEnv.config.applications.monitoring;
+          light = lightApp.helm.releases.prometheus.values;
+          full = labs.monitoring-full.nixidyEnv.config.applications.monitoring.objects;
+          # A rendered Service's port names, and the light flavor scraping one.
+          ports = app: name: map (p: p.name) (object labs.monitoring app "Service" name).spec.ports;
+          scraped =
+            job: service: port:
+            lib.hasInfix ''"job_name":"${job}"'' light.extraScrapeConfigs
+            && lib.hasInfix ''"regex":"${service};${port}"'' light.extraScrapeConfigs
+            && lib.elem port (ports (if job == "alertmanager" then "monitoring" else job) service);
+          monitorPort =
+            name:
+            (lib.head
+              (lib.findFirst (o: o.kind == "ServiceMonitor" && o.metadata.name == name) null full).spec.endpoints
+            ).port;
+        in
+        scraped "cert-manager" "cert-manager" (monitorPort "cert-manager")
+        && scraped "longhorn" "longhorn-backend" (monitorPort "longhorn")
+        && scraped "alertmanager" "prometheus-alertmanager" "http"
+      )
+      "monitoring: cert-manager, Longhorn and Alertmanager are scraped at ports their Services have (both flavors)"
+    )
+    (is
+      (
+        let
+          rules =
+            lib.concatMap (g: g.rules)
+              labs.monitoring.nixidyEnv.config.applications.monitoring.helm.releases.prometheus.values.serverFiles."alerting_rules.yml".groups;
+          missing = (lib.findFirst (r: (r.alert or "") == "ScrapeJobMissing") { expr = ""; } rules).expr;
+        in
+        lib.all (job: lib.hasInfix ''absent(up{job="${job}"})'' missing) [
+          "longhorn"
+          "cert-manager"
+          "smartctl"
+          "alertmanager"
+          "argocd"
+        ]
+        && lib.any (r: (r.alert or "") == "AlertmanagerFailedToSendAlerts") rules
+        && lib.any (r: (r.alert or "") == "NodeSystemdUnitFailed") rules
+      )
+      "monitoring (light): an alert for each of nixlab's scrape jobs that finds nothing, and for the pipeline's own failures"
+    )
+    (is
+      (
+        let
+          np = lab: object lab "longhorn" "NetworkPolicy" "longhorn-manager";
+          scrapeRule =
+            lab: lib.findFirst (r: map (p: p.port) (r.ports or [ ]) == [ 9500 ]) null (np lab).spec.ingress;
+          prometheusLabels =
+            (object labs.monitoring "monitoring" "Deployment" "prometheus-server")
+            .spec.template.metadata.labels;
+        in
+        (scrapeRule labs.monitoring).from == [
+          {
+            namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "monitoring";
+            podSelector.matchLabels."app.kubernetes.io/name" = "prometheus";
+          }
+        ]
+        && prometheusLabels."app.kubernetes.io/name" == "prometheus"
+        && np labs.default != null
+        && scrapeRule labs.default == null
+      )
+      "monitoring: Prometheus may reach longhorn-manager's metrics through the chart's NetworkPolicy (only with monitoring on)"
+    )
     (is (!hasApp labs.default.nixidyEnv "monitoring") "monitoring is off by default")
     (is (hasApp labs.monitoring.nixidyEnv "monitoring") "monitoring on: monitoring app")
     (is (lib.all (o: !(o.spec ? minReadySeconds)) (
@@ -2878,6 +3076,23 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       pod =
         (lib.findFirst (o: o.kind == "Deployment") null lab.nixidyEnv.config.applications.blog.objects)
         .spec.template.spec;
+      # An app that talks to the Kubernetes API.
+      withToken =
+        (lib.findFirst (o: o.kind == "Deployment") null
+          (mkTestLab {
+            extraAppModules = [
+              (
+                { nixlab, ... }:
+                nixlab.webApp {
+                  name = "operator";
+                  image = "docker.io/traefik/whoami:v1.11.0";
+                  port = 80;
+                  serviceAccountToken = true;
+                }
+              )
+            ];
+          }).nixidyEnv.config.applications.operator.objects
+        ).spec.template.spec;
     in
     expect "web-app-sidecars" [
       (is (
@@ -2896,6 +3111,11 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
             }
           ]
       ) "the sidecar mounts the app's volume")
+      (is (
+        !pod.automountServiceAccountToken
+        && !(lib.head pod.containers).securityContext.allowPrivilegeEscalation
+      ) "no Kubernetes API token in the pod unless asked, and no privilege escalation")
+      (is withToken.automountServiceAccountToken "an app that talks to the Kubernetes API can have the token (serviceAccountToken = true)")
     ];
 
   # nixlab.chartApp: a chart, routed and backed up like a webApp.
@@ -3020,6 +3240,10 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       (is (
         app.syncWave < lab.nixidyEnv.config.applications.myapp.syncWave
       ) "it comes before the app using it, both from one file")
+      (is (
+        !sts.spec.template.spec.automountServiceAccountToken
+        && !(lib.head sts.spec.template.spec.containers).securityContext.allowPrivilegeEscalation
+      ) "no Kubernetes API token in its pod, and no privilege escalation")
     ];
 
   # Native apps: the platform's side (route to the node) and the node's.
@@ -3160,6 +3384,14 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ]) "what it deployed is kept across reboots")
       (is (lib.hasInfix "nixlab_upgrade_success" (builtins.readFile m.services.comin.postDeploymentCommand)) "each deploy's result feeds NixlabUpgradeFailed")
       (is (
+        let
+          built = builtins.readFile m.services.comin.postBuildCommand;
+        in
+        lib.hasInfix ''[ "$COMIN_STATUS" = failed ] || exit 0'' built
+        && lib.hasInfix "nixlab_upgrade_success" built
+        && (master labs.default).services.comin.postBuildCommand == null
+      ) "a commit that fails to build feeds NixlabUpgradeFailed too")
+      (is (
         m.services.comin.deployConfirmer.mode == "without"
         && (
           labs.continuous.nixosConfigurations.tworker.config.services.comin.deployConfirmer == {
@@ -3242,6 +3474,44 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         lab.nixidyEnv.config.nixlab.healthchecks.vaultwarden == "/alive"
       ) "its health path goes to the status page")
       (is (refused { apps.nope.enable = true; }) "an app the catalog doesn't have is refused")
+      (is (
+        !(entries.vaultwarden.native.nixos { host = "v.example.com"; })
+        .services.vaultwarden.config.SIGNUPS_ALLOWED
+        && (master (
+          mkTestLab (lib.recursiveUpdate variants.catalog { overrides.apps.vaultwarden.signups = true; })
+        )).services.vaultwarden.config.SIGNUPS_ALLOWED
+      ) "Vaultwarden: no sign-ups unless asked (signups = true)")
+      (is (refused {
+        apps.vaultwarden.singups = true;
+      }) "a misspelled app setting is refused, not ignored")
+      (is (
+        (import ../modules/k8s/catalog.nix {
+          inherit lib;
+          userVars.apps.vaultwarden = {
+            enable = true;
+            singups = true;
+          };
+        }).unknownSettings == [
+          "apps.vaultwarden.singups: unknown setting (known: auth, enable, host, nixos, node, runtime, signups)"
+        ]
+      ) "an unknown app setting is named, with the known ones")
+      (is (
+        (import ../modules/k8s/catalog.nix {
+          inherit lib;
+          userVars.apps = lib.mapAttrs (
+            _: e:
+            {
+              enable = true;
+              host = null;
+              node = null;
+              runtime = null;
+              nixos = { };
+              auth = false;
+            }
+            // lib.mapAttrs (_: _: null) (e.meta.settings or { })
+          ) entries;
+        }).unknownSettings == [ ]
+      ) "every catalog app's typed and documented settings are accepted")
       (is (
         let
           c = master (
@@ -4305,10 +4575,12 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
           "NixlabNativeAppDown"
           "NixlabUpgradeFailed"
           "NodeDown"
+          "NodeSystemdUnitFailed"
           "Watchdog"
         ]
         && !(lib.elem "BackupNotRecent" alertNames)
-      ) "nixlab's rules that don't need Kubernetes, plus node health")
+        && lib.elem "systemd" m.services.prometheus.exporters.node.enabledCollectors
+      ) "nixlab's rules that don't need Kubernetes, plus node health (failed units included)")
       (is (
         (lib.head (lib.findFirst (r: r.name == "notify") null am.receivers).telegram_configs).bot_token_file
         == "/run/credentials/alertmanager.service/telegram-bot-token"
@@ -4422,6 +4694,13 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && proxyEnv.OAUTH2_PROXY_REDIRECT_URL == "https://login.yourdomain.example.com/oauth2/callback"
         && proxyEnv.OAUTH2_PROXY_COOKIE_DOMAINS == ".yourdomain.example.com"
       ) "oauth2-proxy at login.<domain>, one session for every app")
+      (is (
+        !(proxyEnv ? OAUTH2_PROXY_EMAIL_DOMAINS)
+        && proxyEnv.OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE == "/etc/oauth2-proxy/emails"
+      ) "only the allowed emails get in (an email domain \"*\" would let every account in)")
+      (is (
+        !(obj "private" "Middleware").spec.forwardAuth.trustForwardHeader
+      ) "the login trusts Traefik's X-Forwarded-* headers, not the client's")
       (is (
         proxyEnv.OAUTH2_PROXY_CLIENT_SECRET == {
           secretKeyRef = {
@@ -5061,6 +5340,8 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       }
     );
   };
+  # nixlab start, with scripted answers and stand-in tools (tests/start.nix).
+  start = import ./start.nix { inherit pkgs testLib; };
   # The install tool (with the test nodes: the template has none yet).
   # Finished pods: those a controller replaced go, Job pods stay.
   gc-failed-pods =
@@ -5872,6 +6153,11 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       appBackupsVm
       ;
   };
+  # The ready-made installer's pairing (tools/installer-pairing.nix), what
+  # `nixlab start` relies on: found by mDNS, the code on screen, keys only after.
+  vm-pairing = import ./vm/pairing.nix { inherit pkgs; };
+  # The ready-made installer's USB image builds (its own CI job: it's big).
+  installer-iso = import ../tools/installer-iso.nix { inherit pkgs; };
   vm-netboot = import ./vm/netboot.nix {
     inherit pkgs mkTools;
     vars = baseVars;
@@ -5916,7 +6202,12 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         rules = builtins.toJSON (import ../modules/k8s/services/core/monitoring-rules.nix);
         tests = builtins.toJSON (import ../modules/k8s/services/core/monitoring-rules-test.nix);
         essentialRules = builtins.toJSON (
-          import ../modules/k8s/services/core/monitoring-rules-essential.nix
+          import ../modules/k8s/services/core/monitoring-rules-essential.nix {
+            scrapeJobs = [
+              "longhorn"
+              "cert-manager"
+            ];
+          }
         );
         essentialTests = builtins.toJSON (
           import ../modules/k8s/services/core/monitoring-rules-essential-test.nix

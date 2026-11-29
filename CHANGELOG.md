@@ -8,6 +8,19 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### New
 
+#### Your first lab without the docs: nixlab start (new)
+One command on Linux or macOS, with or without Nix:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.sh
+sh nixlab.sh start
+```
+
+It creates your lab's repo, writes nixlab's installer to a USB stick (the disk you confirm by typing its name), finds your machine on the network once it boots from it, pairs with it using the code on its screen, installs it, and ends with your apps' addresses and what to set on your router. One machine for now; add more with `nixlab add-node`.
+- **A ready-made installer** for everyone, x86_64 and aarch64, attached to each release: no key inside; it shows a 6-digit pairing code and takes your key with it, then keys only.
+- **`nixlab discover`** finds machines running it (mDNS); **`nixlab pair <address>`** gives one your key and proposes the disk to install on (the largest internal one, never USB).
+- New: tested in CI (vm-pairing, a scripted run of the whole wizard, the macOS-side steps on a macOS runner), not yet on many real machines, and not yet on a real Mac. The manual way in Getting Started is unchanged.
+
 #### Forgejo in the App Catalog (#204)
 `apps.forgejo.enable = true`: git hosting at `forgejo.<domain>`. It keeps pull mirrors of the repositories you list in `apps.forgejo.mirrors` (none by default), e.g. a copy of a repo you depend on. On Kubernetes too, through the multi-service translator (Forgejo, its secrets step and the mirror job in one container).
 
@@ -15,6 +28,15 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 `apps.<name>.auth = true` puts the lab's login page (vars.nix `auth`) in front of a catalog app, as for your own apps. Kubernetes only.
 
 ### Breaking
+
+#### Vaultwarden sign-ups are off by default (#206)
+`apps.vaultwarden.signups` now defaults to false, like Forgejo's: anyone who found the page could make an account. For your first account, set it true, push, sign up, then remove it. A lab that relied on open sign-ups sets `apps.vaultwarden.signups = true`.
+
+#### A misspelled app setting is an error (#206)
+`apps.<name>` accepts only its typed settings (`enable`, `host`, `node`, `runtime`, `nixos`, `auth`, ...) and the ones its catalog entry documents: anything else (`apps.vaultwarden.singups`) is refused with the known settings listed, instead of silently ignored.
+
+#### Nextcloud only for VPN users with `nextcloudUser`, with single sign-on (#206)
+With `sso.enable`, Nextcloud now answers only VPN users with `nextcloudUser` (others get a 403), as without single sign-on; before, every VPN user got an account on first visit. A VPN user without `nextcloudUser` named like a Nextcloud account (`admin`, or another user's `nextcloudUser`) is refused: rename them or give them `nextcloudUser`.
 
 #### The Signal and Telegram proxies are catalog apps, off by default (#197)
 `signalProxy.enable` and `telegramProxy.enable` become `apps.signal-proxy.enable` and `apps.telegram-proxy.enable`, in the App Catalog. The Signal proxy is no longer on by default with Cloudflare. Both run on Kubernetes only. The old settings fail with a message saying where they went.
@@ -37,6 +59,18 @@ Change `ingress.implementation` (Traefik ↔ Cilium's gateway) and deploy: the G
 - **No `vpn.<domain>` DDNS record without the VPN (#207)**, on Kubernetes (the native timer already left it out).
 - **The edge proxy refuses the single sign-on host too (#207):** like Nextcloud's, it's VPN-only.
 - **Pi-hole's stale records, documented (#207):** Pi-hole has no registry for external-dns to tell its records from yours, so a removed app's name stays; the docs say how to delete it.
+- **The login lets in only `auth.allowedEmails` (#206):** oauth2-proxy was also given the email domain `*`, which lets every account in whatever the emails file says: any GitHub or Google account passed `auth = true`. Only the emails file is left.
+- **The login trusts only Traefik's forwarded headers (#206):** the forward-auth middleware passed the client's own `X-Forwarded-*` headers to oauth2-proxy (`trustForwardHeader`); now Traefik sets them from the request. The session cookie stays for the whole domain, which the login across app hosts needs; the docs now say what that means.
+- **Pods don't get a Kubernetes API token (#206):** `webApp`, `database` and the Signal and Telegram proxies set `automountServiceAccountToken = false` (`webApp`'s `serviceAccountToken = true` for an app that needs it), and the database and the proxies' containers can't escalate privileges.
+- **The Signal proxy's image is pinned (#206):** `nginx:stable-alpine` becomes a version with its digest, which Renovate updates.
+- **cert-manager is scraped again (#205):** the scrape config asked for a port named `tcp-prometheus-servicemonitor`, but cert-manager's Service calls it `http-metrics`, so `CertificateExpiringSoon` and `CertificateNotReady` could never fire. A test now reads the port name from the rendered chart.
+- **Longhorn is scraped again (#205):** Longhorn 1.13's NetworkPolicies let only its own pods reach longhorn-manager, so Prometheus was refused and the Longhorn alerts couldn't fire. The chart's `networkPolicies.metricsScrapeSources` now lets the monitoring namespace's Prometheus in.
+- **An alert when a scrape job finds nothing (#205):** `ScrapeJobMissing` (light flavor) fires when one of nixlab's scrape jobs has no target at all, which `TargetDown` can't see.
+- **Alerting watches itself (#205):** the light flavor scrapes Alertmanager and alerts on failed notifications, rule evaluation failures and configuration reloads that fail.
+- **More Argo CD states alert (#205):** `ArgoAppSyncUnknown` (a comparison error, for 30 minutes) and `ArgoAppProgressingTooLong` (an hour).
+- **Continuous deploys report failed builds (#205):** a commit that failed to build never reached comin's post-deploy hook, so `NixlabUpgradeFailed` stayed silent; its post-build hook now records the failure.
+- **Failed systemd units alert (#205):** node-exporter on Kubernetes reads systemd (over the host's D-Bus), and `NodeSystemdUnitFailed` (light flavor and without Kubernetes; the full flavor has the chart's `NodeSystemdServiceFailed`) fires after 15 minutes: failed restic backups and DDNS runs included.
+- **DDNS (#205):** a run fails when any record failed (not only the last one), a failed lookup no longer creates a duplicate record, and a record whose `proxied` setting changed is updated even when its IP didn't.
 - **Cilium's gateway works (#199):** NixOS' reverse-path filter dropped the traffic of Cilium's proxy to the pods, so the gateway answered 503. It's off with Cilium (Cilium does its own source checks); flannel's is unchanged. Switching back to Traefik also frees the address Cilium's Service held.
 
 ### Under the hood

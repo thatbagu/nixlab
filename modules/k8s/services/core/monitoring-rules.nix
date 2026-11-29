@@ -219,6 +219,25 @@
           annotations.summary = "Argo CD app {{ $labels.name }} has been OutOfSync for 30 minutes";
         }
         {
+          # Argo CD can't even compare the app with git (a ComparisonError:
+          # a manifest that doesn't render, a repo it can't read), Longhorn
+          # included.
+          alert = "ArgoAppSyncUnknown";
+          expr = ''argocd_app_info{sync_status="Unknown"} == 1'';
+          for = "30m";
+          labels.severity = "warning";
+          annotations.summary = "Argo CD can't tell whether app {{ $labels.name }} is in sync (a comparison error?)";
+        }
+        {
+          # Stuck coming up: a rollout that never becomes ready, a PVC that
+          # never binds.
+          alert = "ArgoAppProgressingTooLong";
+          expr = ''argocd_app_info{health_status="Progressing"} == 1'';
+          for = "1h";
+          labels.severity = "warning";
+          annotations.summary = "Argo CD app {{ $labels.name }} has been Progressing for an hour";
+        }
+        {
           # Flux (gitops.engine = "flux"): an app that doesn't apply or come
           # up healthy, or git that can't be read. Suspended ones (Longhorn,
           # on purpose) are left out. From kube-state-metrics.

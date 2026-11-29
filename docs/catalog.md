@@ -71,4 +71,4 @@ The options are the app's NixOS module's (search them at [search.nixos.org/optio
 
 | App | What it is | Runs | Its own settings |
 |---|---|---|---|
-| [vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager, compatible with the Bitwarden apps. | native, kubernetes | `signups`: Let new accounts sign up (default true: create yours, then set it false). |
+| [vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager, compatible with the Bitwarden apps. | native, kubernetes | `signups`: Let new accounts sign up (default false: anyone who finds the page could otherwise make one). For your first account, set it true, push, sign up, then remove it. |

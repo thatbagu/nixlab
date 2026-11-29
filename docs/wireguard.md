@@ -83,7 +83,7 @@ After running the script:
        group = "admin";
        publicKeySecret = "alice_wg_public_key";
        allowedIPs = "0.0.0.0/0, ::/0"; # admins may use a full tunnel
-       nextcloudUser = "alice"; # optional: enables Nextcloud SSO
+       nextcloudUser = "alice"; # optional: the Nextcloud account; without it, no Nextcloud
        description = "Alice - full access";
        enabled = true;
      };
@@ -228,5 +228,7 @@ handle @alice {
 (plus `header_up X-Remote-Auth "{$NEXTCLOUD_SSO_SECRET}"` and `header_up X-Real-IP {remote_host}`). `header_up` replaces any value the client sent, so a VPN user can't claim another user's name.
 
 Requests from unrecognized VPN IPs get a 403, as do VPN users without `nextcloudUser`.
+
+With [single sign-on](./sso.md) it's the same: Nextcloud answers only the addresses of VPN users with `nextcloudUser`, and everyone else gets a 403. `nextcloudUser` is the only thing that maps a VPN user onto a Nextcloud account, the admin included (`nextcloudUser = "admin"` gives a VPN user the admin account, on purpose). A VPN user without it who is named like a Nextcloud account (`admin`, or another user's `nextcloudUser`) is refused at render time: SSO would otherwise sign them in to that account in your own apps.
 
 On the Nextcloud side, an `.htaccess` rule (written by the chart's `before-starting` hook) turns `X-Remote-User` into `REMOTE_USER` **only when `X-Remote-Auth` equals `nextcloud_sso_secret`**, which only Caddy has. Combined with WireGuard binding each key to one VPN address, nobody can log in as someone else, and nothing but Caddy can use the header at all.

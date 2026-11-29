@@ -87,6 +87,7 @@ rec {
       extraMounts ? [ ], # more mounts in the app's container (volumeMount attrsets)
       healthcheck ? null, # the path the status page checks ("/" by default)
       auth ? false, # only people in auth.allowedEmails get in, after logging in (vars.nix auth)
+      serviceAccountToken ? false, # mount the pod's Kubernetes API token (only for apps that talk to the API)
       vpnEgress ? null,
       # { provider; env ? { }; secretEnv ? { }; }: the app's outgoing
       # traffic through a commercial VPN (gluetun), with a kill switch
@@ -174,6 +175,7 @@ rec {
                 nodeSelector."kubernetes.io/hostname" = node;
               }
               // {
+                automountServiceAccountToken = serviceAccountToken;
                 securityContext = {
                   seccompProfile.type = "RuntimeDefault";
                 }
@@ -496,6 +498,7 @@ rec {
               template = {
                 metadata = { inherit labels; };
                 spec = {
+                  automountServiceAccountToken = false;
                   securityContext = {
                     runAsUser = 70;
                     runAsGroup = 70;
@@ -506,6 +509,7 @@ rec {
                     {
                       name = "postgres";
                       inherit image;
+                      securityContext.allowPrivilegeEscalation = false;
                       env = [
                         {
                           name = "POSTGRES_DB";

@@ -1,6 +1,8 @@
 # Essential alerts for the light monitoring flavor. The full flavor gets these
 # (and many more) from kube-prometheus-stack's default rules. Plain data like
-# monitoring-rules.nix; `nix flake check` runs their unit tests too.
+# monitoring-rules.nix, given the scrape jobs nixlab configures (job names,
+# for ScrapeJobMissing); `nix flake check` runs their unit tests too.
+{ scrapeJobs }:
 {
   groups = [
     {
@@ -19,6 +21,59 @@
           for = "10m";
           labels.severity = "warning";
           annotations.summary = "{{ $labels.job }} on {{ $labels.instance }} can't be scraped";
+        }
+      ]
+      # A scrape job that finds no target at all has no `up` series, so
+      # TargetDown (and the alerts on its metrics) stay silent: e.g. a
+      # Service port renamed by a chart upgrade.
+      ++ (
+        if scrapeJobs == [ ] then
+          [ ]
+        else
+          [
+            {
+              alert = "ScrapeJobMissing";
+              expr = builtins.concatStringsSep " or " (map (j: ''absent(up{job="${j}"})'') scrapeJobs);
+              for = "15m";
+              labels.severity = "warning";
+              annotations.summary = "Prometheus finds nothing to scrape for {{ $labels.job }} (its alerts can't fire)";
+            }
+          ]
+      )
+      ++ [
+        {
+          # Alertmanager can't deliver to a channel (a revoked bot token, a
+          # dead webhook, SMTP refusing it). The other channels still get it.
+          alert = "AlertmanagerFailedToSendAlerts";
+          expr = ''
+            sum by (integration) (rate(alertmanager_notifications_failed_total[15m]))
+              / sum by (integration) (rate(alertmanager_notifications_total[15m])) > 0.01
+          '';
+          for = "15m";
+          labels.severity = "warning";
+          annotations.summary = "Alertmanager fails to send {{ $value | humanizePercentage }} of its {{ $labels.integration }} notifications";
+        }
+        {
+          # A rule that doesn't evaluate never fires.
+          alert = "PrometheusRuleFailures";
+          expr = "increase(prometheus_rule_evaluation_failures_total[5m]) > 0";
+          for = "15m";
+          labels.severity = "critical";
+          annotations.summary = "Prometheus fails to evaluate rules in {{ $labels.rule_group }}";
+        }
+        {
+          alert = "PrometheusConfigReloadFailed";
+          expr = "max_over_time(prometheus_config_last_reload_successful[5m]) == 0";
+          for = "10m";
+          labels.severity = "warning";
+          annotations.summary = "Prometheus can't load its new configuration (it keeps the old one)";
+        }
+        {
+          alert = "AlertmanagerConfigReloadFailed";
+          expr = "max_over_time(alertmanager_config_last_reload_successful[5m]) == 0";
+          for = "10m";
+          labels.severity = "warning";
+          annotations.summary = "Alertmanager can't load its new configuration (it keeps the old one)";
         }
       ];
     }
@@ -41,6 +96,16 @@
           for = "15m";
           labels.severity = "warning";
           annotations.summary = "{{ $labels.instance }} has {{ $value | humanizePercentage }} of its memory left";
+        }
+        {
+          # Any failed unit: services, and the timers' jobs (restic backups
+          # natively, DDNS, ...). Also used without Kubernetes
+          # (modules/nixos/native-monitoring).
+          alert = "NodeSystemdUnitFailed";
+          expr = ''node_systemd_unit_state{state="failed"} == 1'';
+          for = "15m";
+          labels.severity = "warning";
+          annotations.summary = "{{ $labels.name }} failed on {{ $labels.instance }} (systemctl status {{ $labels.name }})";
         }
       ];
     }

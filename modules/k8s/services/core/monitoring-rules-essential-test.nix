@@ -1,4 +1,5 @@
-# promtool unit tests for monitoring-rules-essential.nix.
+# promtool unit tests for monitoring-rules-essential.nix (given the scrape
+# jobs "longhorn" and "cert-manager": tests/default.nix).
 {
   rule_files = [ "rules.yaml" ];
   evaluation_interval = "1m";
@@ -161,6 +162,137 @@
                 job_name = "backup-1";
               };
               exp_annotations.summary = "Job b/backup-1 failed";
+            }
+          ];
+        }
+      ];
+    }
+    {
+      # The pipeline's own health: cert-manager's scrape job finds nothing
+      # (longhorn's does), Telegram fails half its notifications (the
+      # webhook none), a rule group fails, Prometheus can't reload its
+      # configuration (Alertmanager can); a node's backup unit failed.
+      interval = "1m";
+      input_series = [
+        {
+          series = ''up{job="longhorn",instance="10.42.0.5:9500"}'';
+          values = "1x30";
+        }
+        {
+          series = ''alertmanager_notifications_total{job="alertmanager",integration="telegram"}'';
+          values = "0+10x30";
+        }
+        {
+          series = ''alertmanager_notifications_failed_total{job="alertmanager",integration="telegram",reason="clientError"}'';
+          values = "0+5x30";
+        }
+        {
+          series = ''alertmanager_notifications_total{job="alertmanager",integration="webhook"}'';
+          values = "0+10x30";
+        }
+        {
+          series = ''alertmanager_notifications_failed_total{job="alertmanager",integration="webhook",reason="clientError"}'';
+          values = "0x30";
+        }
+        {
+          series = ''prometheus_rule_evaluation_failures_total{job="prometheus",rule_group="nixlab.gitops"}'';
+          values = "0+1x30";
+        }
+        {
+          series = ''prometheus_config_last_reload_successful{job="prometheus",instance="localhost:9090"}'';
+          values = "0x30";
+        }
+        {
+          series = ''alertmanager_config_last_reload_successful{job="alertmanager",instance="am:9093"}'';
+          values = "1x30";
+        }
+        {
+          series = ''node_systemd_unit_state{instance="a",name="restic-backups-nas.service",state="failed",type="simple"}'';
+          values = "1x30";
+        }
+        {
+          series = ''node_systemd_unit_state{instance="a",name="sshd.service",state="failed",type="simple"}'';
+          values = "0x30";
+        }
+      ];
+      alert_rule_test = [
+        {
+          eval_time = "20m";
+          alertname = "ScrapeJobMissing";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                job = "cert-manager";
+              };
+              exp_annotations.summary = "Prometheus finds nothing to scrape for cert-manager (its alerts can't fire)";
+            }
+          ];
+        }
+        {
+          eval_time = "20m";
+          alertname = "AlertmanagerFailedToSendAlerts";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                integration = "telegram";
+              };
+              exp_annotations.summary = "Alertmanager fails to send 50% of its telegram notifications";
+            }
+          ];
+        }
+        {
+          eval_time = "20m";
+          alertname = "PrometheusRuleFailures";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "critical";
+                job = "prometheus";
+                rule_group = "nixlab.gitops";
+              };
+              exp_annotations.summary = "Prometheus fails to evaluate rules in nixlab.gitops";
+            }
+          ];
+        }
+        {
+          eval_time = "20m";
+          alertname = "PrometheusConfigReloadFailed";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                job = "prometheus";
+                instance = "localhost:9090";
+              };
+              exp_annotations.summary = "Prometheus can't load its new configuration (it keeps the old one)";
+            }
+          ];
+        }
+        {
+          eval_time = "20m";
+          alertname = "AlertmanagerConfigReloadFailed";
+          exp_alerts = [ ];
+        }
+        {
+          eval_time = "10m";
+          alertname = "NodeSystemdUnitFailed";
+          exp_alerts = [ ];
+        }
+        {
+          eval_time = "20m";
+          alertname = "NodeSystemdUnitFailed";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                instance = "a";
+                name = "restic-backups-nas.service";
+                state = "failed";
+                type = "simple";
+              };
+              exp_annotations.summary = "restic-backups-nas.service failed on a (systemctl status restic-backups-nas.service)";
             }
           ];
         }
