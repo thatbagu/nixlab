@@ -24,8 +24,9 @@ let
       "argocd"
       "redis"
       "ksops"
-      "alpine"
     ]
+    # The app's image (it names the same entry: tests/default.nix).
+    ++ pick "vm-app-backups" [ "alpine" ]
     ++ pick "vm-flux-bootstrap" [
       "source-controller"
       "kustomize-controller"

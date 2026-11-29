@@ -2298,7 +2298,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       };
       extraAppModules = [ ({ nixlab, ... }: nixlab.webApp {
         name = "notes";
-        image = "docker.io/library/alpine:3.22";
+        image = import ./vm/image-ref.nix "vm-app-backups" "alpine";
         # Keeps a port open (webApp's readiness check connects to it).
         command = [ "nc" "-lk" "-p" "80" "-e" "true" ];
         port = 80;
