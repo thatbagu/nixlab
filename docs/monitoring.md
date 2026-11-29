@@ -19,6 +19,8 @@ monitoring = {
 };
 ```
 
+> **Set up a dead man's switch** (`monitoring.alerts.deadMansSwitch`, [below](#notifications)). Every other alert needs the cluster, Prometheus, Alertmanager and your internet connection to be up: when one of them is down, nothing tells you. The dead man's switch is the only alert that reaches you then. It's off by default because it needs an account with an outside service (healthchecks.io's free tier is enough).
+
 ## What you get alerted about
 
 On top of the chart's standard alerts (node down, disk or memory filling up, pods crash-looping, jobs failing, Prometheus itself unhealthy, ...), nixlab adds:
@@ -40,11 +42,23 @@ On top of the chart's standard alerts (node down, disk or memory filling up, pod
 | `LonghornDiskAlmostFull` | a node's Longhorn disk is over 85% full |
 | `CertificateExpiringSoon` / `CertificateNotReady` | a certificate expires within 14 days (cert-manager renews at 30, so renewal is failing) / isn't issued |
 | `ArgoAppDegraded` / `ArgoAppOutOfSync` | a deployed app is unhealthy for 15 minutes / a push hasn't been applied for 30 minutes (Longhorn, manual-sync on purpose, is left out) |
+| `ArgoAppSyncUnknown` | Argo CD can't compare an app with git for 30 minutes (a comparison error: a manifest that doesn't render, a repo it can't read) |
+| `ArgoAppProgressingTooLong` | an app has been Progressing for an hour (a rollout that never becomes ready, a volume that never binds) |
 | `FluxNotReady` | with Flux: an app's Kustomization (or the GitRepository) hasn't been Ready for 15 minutes (the suspended Longhorn is left out) |
-| `NixlabUpgradeFailed` / `NixlabUpgradeNotRunning` | a node's upgrade failed (`journalctl -u nixos-upgrade` on it) / its nightly upgrade hasn't run for 3 days |
+| `NixlabUpgradeFailed` / `NixlabUpgradeNotRunning` | a node's upgrade failed (`journalctl -u nixos-upgrade` on it; with continuous deploys, a commit that doesn't build counts too: `journalctl -u comin`) / its nightly upgrade hasn't run for 3 days |
 | `NixlabNativeAppDown` | a [native app](./without-kubernetes.md) stopped, for 5 minutes |
 
-The rules are in `modules/k8s/services/core/monitoring-rules.nix`; `nix flake check` validates them and runs their unit tests (`monitoring-rules-test.nix`: synthetic metrics in, expected alerts out). Add your own there, with a test.
+The light flavor's essential standard alerts (the full flavor has the chart's equivalents) include:
+
+| Alert | Fires when |
+|---|---|
+| `TargetDown` | something Prometheus scrapes doesn't answer for 10 minutes |
+| `ScrapeJobMissing` | one of nixlab's scrape jobs (Longhorn, cert-manager, Argo CD or Flux, VolSync, the disks, Alertmanager) finds nothing to scrape for 15 minutes, e.g. after a chart renamed a port: that job's alerts couldn't fire |
+| `AlertmanagerFailedToSendAlerts` | over 1% of a channel's notifications fail for 15 minutes (a revoked token, a dead webhook) |
+| `PrometheusRuleFailures` / `PrometheusConfigReloadFailed` / `AlertmanagerConfigReloadFailed` | rules fail to evaluate / a new configuration doesn't load |
+| `NodeSystemdUnitFailed` | a systemd unit on a node failed for 15 minutes (the full flavor's `NodeSystemdServiceFailed`; without Kubernetes too) |
+
+The rules are in `modules/k8s/services/core/monitoring-rules.nix` (the light flavor's essentials in `monitoring-rules-essential.nix`); `nix flake check` validates them and runs their unit tests (`monitoring-rules-test.nix`: synthetic metrics in, expected alerts out). Add your own there, with a test.
 
 Disk health comes from the disks themselves (SMART): with monitoring on, every node runs [smartctl_exporter](https://github.com/prometheus-community/smartctl_exporter) and Prometheus reads it at each node's address. The node firewall lets node-exporter (9100) and the SMART exporter (9633) answer only the nodes' own addresses (or `lan.subnet` when a node has no fixed address). Check a disk by hand with `sudo smartctl -a /dev/sda` on its node.
 
@@ -77,7 +91,7 @@ nixlab secrets get monitoring_ntfy_url   # the topic to subscribe to
 
 Then install the ntfy app ([Android](https://play.google.com/store/apps/details?id=io.heckel.ntfy), [iOS](https://apps.apple.com/app/ntfy/id1625396347)) and subscribe to that topic. `?template=alertmanager` makes ntfy turn the alert into a readable title and message. A self-hosted ntfy server works the same: use its URL instead (`?auth=` for a protected topic, see [ntfy's docs](https://docs.ntfy.sh/publish/)).
 
-**The dead man's switch** catches what alerts can't: the whole cluster (or monitoring itself) being down. Alertmanager pings the URL every minute; when the pings stop, the external service notifies you. Set one up: it's free, and the only alert that still works when your power or internet is out.
+**The dead man's switch** catches what alerts can't: the whole cluster (or monitoring itself) being down. Alertmanager pings the URL every minute (the always-firing `Watchdog` alert); when the pings stop, the external service notifies you. **Set one up**: it's free, and the only alert that still works when your power or internet is out.
 
 Then commit and push (the secrets come with it):
 
