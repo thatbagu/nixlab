@@ -27,7 +27,7 @@ in
       disk = {
         main = {
           type = "disk";
-          device = config.diskConfig.device;
+          inherit (config.diskConfig) device;
           content = {
             type = "gpt";
             partitions = {

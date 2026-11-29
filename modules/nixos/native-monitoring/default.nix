@@ -27,7 +27,7 @@ let
   credential = key: "/run/credentials/alertmanager.service/${key}";
   am = import ../../k8s/services/core/alertmanager-config.nix {
     inherit lib;
-    alerts = vars.monitoring.alerts;
+    inherit (vars.monitoring) alerts;
     secretFile = credential;
   };
   secretsFile = secretsDir + "/${vars.namespaces.monitoring}/alertmanager-notifications.yaml";
@@ -86,9 +86,12 @@ in
           extraFlags = [ "--collector.textfile.directory=/var/lib/nixlab-metrics" ];
         };
         systemd.tmpfiles.rules = [ "d /var/lib/nixlab-metrics 0755 root root -" ];
-        # Scraped by the master only.
-        networking.firewall.extraCommands = lib.mkIf (!here && master != null && master ? address) ''
-          iptables -A nixos-fw -p tcp -s ${master.address} --dport 9100 -j nixos-fw-accept
+        # node-exporter and the SMART exporter, scraped by the master only:
+        # from its address, or the LAN when it has none (found by mDNS).
+        networking.firewall.extraCommands = lib.mkIf (!here && master != null) ''
+          iptables -A nixos-fw -p tcp -s ${
+            master.address or (userVars.lan.subnet or "192.168.1.0/24")
+          } -m multiport --dports 9100,9633 -j nixos-fw-accept
         '';
       }
       (lib.mkIf here {

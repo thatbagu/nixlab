@@ -21,6 +21,7 @@ let
   gitops = import ./gitops { inherit lib; };
   engine = gitops.selected k8sVars;
   network = (import ./network { inherit lib; }).selected k8sVars;
+  ingress = (import ./ingress { inherit lib; }).selected k8sVars;
   # The Kubernetes Secrets (services/core/secrets.nix), encrypted.
   hasSecrets = nixidyEnv.config.nixlab.secrets.declared != [ ];
   secretFiles = nixidyEnv.config.nixlab.secrets.files;
@@ -60,7 +61,7 @@ let
   # The node's tools (nixlab <command>, or nixlab-<command>).
   appBackupTools = import ./app-backups-tools.nix {
     inherit pkgs;
-    nextcloud = k8sVars.features.nextcloud;
+    inherit (k8sVars.features) nextcloud;
   };
   nodeCommands =
     optionals k8sVars.backups.apps.enable (
@@ -305,6 +306,48 @@ in
         '';
       };
     })
+
+    # Switching the gateway back from Cilium's (ingress.implementation): Cilium
+    # made a LoadBalancer Service for the Gateway, holding its address, and
+    # leaves it once the Gateway isn't its class anymore; the Gateway stays (it's
+    # protected), so nothing else removes it. Once the Gateway is on Traefik's
+    # class, the master deletes it, freeing the address for Traefik's Service.
+    {
+      systemd.services.nixlab-gateway-handover =
+        mkIf
+          (
+            k8sVars.layers.ingress && k8sVars.networkStack == "cilium" && ingress.gatewayClassName == "traefik"
+          )
+          {
+            description = "Free the gateway's address from Cilium's leftover Service";
+            after = [ "k3s.service" ];
+            wants = [ "k3s.service" ];
+            wantedBy = [ "multi-user.target" ];
+            path = [ pkgs.kubectl ];
+            environment.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
+            script = ''
+              until kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
+              svc=cilium-gateway-${k8sVars.gateway.name}
+              ns=${k8sVars.gateway.namespace}
+              kubectl -n "$ns" get service "$svc" >/dev/null 2>&1 || exit 0
+              # Wait for the Gateway to be Traefik's (the new render applied).
+              for _ in $(seq 360); do
+                class=$(kubectl -n "$ns" get gateway ${k8sVars.gateway.name} -o jsonpath='{.spec.gatewayClassName}' 2>/dev/null || true)
+                [ "$class" = traefik ] && break
+                sleep 10
+              done
+              [ "$class" = traefik ] || { echo "The Gateway isn't Traefik's yet"; exit 1; }
+              kubectl -n "$ns" delete service "$svc" --ignore-not-found
+              echo "Removed Cilium's leftover Service $svc."
+            '';
+            serviceConfig = {
+              Type = "oneshot";
+              RemainAfterExit = true;
+              Restart = "on-failure";
+              RestartSec = 60;
+            };
+          };
+    }
 
     # Switching engines (or turning GitOps off) on a running cluster: the
     # engines not in use are removed first, leaving what they deployed for the

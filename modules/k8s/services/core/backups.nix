@@ -51,7 +51,7 @@ let
     spec = {
       task = "backup";
       cron = b.schedule;
-      retain = b.retain;
+      inherit (b) retain;
       concurrency = 1;
       groups = [ "default" ];
       labels = { };
@@ -176,7 +176,7 @@ let
       namespace = longhornNs;
     };
     spec = {
-      schedule = b.offsite.schedule;
+      inherit (b.offsite) schedule;
       concurrencyPolicy = "Forbid";
       successfulJobsHistoryLimit = 1;
       failedJobsHistoryLimit = 3;

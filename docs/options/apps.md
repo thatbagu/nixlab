@@ -1,6 +1,6 @@
 # Built-in apps
 
-The apps nixlab ships, and the App Catalog's (apps.<name>.enable). Your own go in apps/ (see Adding Apps). All of these go in `vars.nix`.
+The apps nixlab ships, and the App Catalog's (apps.&lt;name&gt;.enable). Your own go in apps/ (see Adding Apps). All of these go in `vars.nix`.
 
 <!-- Generated from modules/vars/options.nix (nix build .#options-doc): don't edit by hand. -->
 
@@ -27,22 +27,6 @@ Nextcloud (VPN-only): files, calendar and contacts.
 
 - **`nextcloud.enable`**: Run Nextcloud.
   <br>*boolean*, default `kubernetes.enable`
-
-
-## `signalProxy`
-
-A Signal TLS proxy at signal.&lt;domain&gt; (needs Cloudflare).
-
-- **`signalProxy.enable`**: Run the Signal proxy.
-  <br>*boolean*, default `kubernetes.enable`
-
-
-## `telegramProxy`
-
-A Telegram proxy on port 443, disguised as HTTPS.
-
-- **`telegramProxy.enable`**: Run the Telegram proxy.
-  <br>*boolean*, default `false`
 
 
 ## `sso`

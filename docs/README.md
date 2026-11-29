@@ -1,6 +1,6 @@
 # nixlab
 
-<p align="center"><img src="images/logo.png" alt="nixlab logo" width="320" /></p>
+<p align="center"><img src="images/logo.svg" alt="nixlab logo" width="320" /></p>
 
 A NixOS and k3s platform for running services on your own hardware, configured from one file.
 
@@ -37,7 +37,7 @@ Many topics are in both, at different depths: [How It Works](./how-it-works.md) 
 **Network and access**
 - Pi-hole for LAN DNS and ad blocking; Traefik on the Gateway API; certificates from Let's Encrypt (with Cloudflare) or an internal CA.
 - A WireGuard VPN with access groups ([VPN Users](./wireguard.md)); Tailscale, or a tunnel through a VPS for labs behind CGNAT ([Remote Access](./remote-access.md)).
-- Single sign-on with automatic login over the VPN ([Single Sign-On](./sso.md)); Nextcloud, VPN-only; Signal and Telegram proxies ([Configuration](./configuration.md#signalproxyenable)).
+- Single sign-on with automatic login over the VPN ([Single Sign-On](./sso.md)); Nextcloud, VPN-only; Signal and Telegram proxies from the [App Catalog](./catalog.md).
 
 **Running it**
 - Backups of every volume, or per app, to S3 or NFS, with one-command restores ([Backups & Restore](./backups.md)).
@@ -53,7 +53,7 @@ What runs in a Kubernetes lab, by default:
 |---|---|---|
 | Argo CD (or Flux) | GitOps: syncs the cluster from your repo | internal (port-forward) |
 | MetalLB (or Cilium) | LoadBalancer IPs from your LAN | pool from `vars.metallbPool` |
-| Longhorn | Distributed block storage (local disks on one machine) | internal |
+| Longhorn | Distributed block storage (on one machine, k3s' local storage instead) | internal |
 | Traefik (Gateway API) | HTTP/S gateway: every app's route, certificates per host | `vars.nginxIp` |
 | Pi-hole | LAN DNS + ad blocking | `vars.piholeIp` (LAN, password) |
 | ExternalDNS (Pi-hole) | Auto-registers local DNS from routes | LAN |
@@ -62,13 +62,13 @@ What runs in a Kubernetes lab, by default:
 | DDNS* | Keeps Cloudflare A records current | - |
 | WireGuard | VPN with per-group access and Nextcloud auto-login | `vars.wireguardIp` |
 | Nextcloud | Self-hosted cloud storage | **VPN only** (`nextcloud.<vars.domain>`) |
-| Signal proxy* | Signal messenger proxy (`signalProxy.enable`) | `signal.<vars.domain>` |
+| Signal proxy* | Signal messenger proxy (App Catalog: `apps.signal-proxy`) | `signal.<vars.domain>` |
 | Backups | Longhorn volume backups (S3/NFS, optional off-site copy), per-app backups, Nextcloud DB dumps; opt-in | - |
 | Monitoring | Prometheus, Alertmanager, optionally Grafana; opt-in | `grafana.<vars.domain>` |
 
 \* Only with the optional Cloudflare integration (`cloudflare.enable`, on by default). Without it nixlab needs no Cloudflare account or public domain: certificates come from an internal CA.
 
-Without Kubernetes, Caddy, Pi-hole, WireGuard, Prometheus and Gatus run directly on the machine instead ([Without Kubernetes](./without-kubernetes.md)). Each layer can be turned off ([Configuration: Platform layers](./configuration.md#platform-layers)).
+Without Kubernetes, Caddy, Pi-hole, WireGuard, Prometheus and Gatus run directly on the (first) master instead ([Without Kubernetes](./without-kubernetes.md)). Each layer can be turned off ([Configuration: Platform layers](./configuration.md#platform-layers)).
 
 ## Design principles
 

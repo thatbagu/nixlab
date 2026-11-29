@@ -34,6 +34,7 @@
 
 - [Overview](./advanced.md)
 - [Understand It](./understand.md)
+  - [Choosing the Core](./choices.md)
   - [Architecture](./architecture.md)
   - [Platform Services](./services.md)
   - [Managing Secrets](./secrets.md)

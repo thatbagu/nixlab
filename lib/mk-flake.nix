@@ -33,7 +33,7 @@
   hardwareConfig ? hostname: src + "/hosts/${hostname}/hardware-configuration.nix",
   extraNixosModules ? [ ], # more NixOS modules for every node
   extraAppModules ? [ ], # more nixidy app modules (or override nixlab's)
-  extraVarsModules ? [ ], # settings of your own for vars.nix (options), read in apps/ as nixlab.vars.<name>
+  extraVarsModules ? [ ], # settings of your own for vars.nix (options), read in apps/ as userVars.<name>
   allowUnencryptedSecrets ? false, # tests only: render plaintext Kubernetes Secrets
   extraSecrets ? [ ],
   # more Kubernetes Secrets (secretsDir/<namespace>/<secretName>.yaml):
@@ -67,7 +67,7 @@ let
     secretsData = { inherit (lab.nixidyEnv.config.nixlab.secrets) declared values; };
     appsData = import ./apps-data.nix {
       inherit lib;
-      config = lab.nixidyEnv.config;
+      inherit (lab.nixidyEnv) config;
     };
   };
 in
@@ -123,7 +123,7 @@ in
   // tools;
 
   # `nix fmt`: your repo's Nix in nixfmt's style (the official one, RFC 166).
-  formatter.${system} = pkgs.nixfmt;
+  formatter.${system} = pkgs.nixfmt-tree;
 
   # `nix develop`: nixlab, and everything the docs use.
   devShells.${system}.default = pkgs.mkShell {

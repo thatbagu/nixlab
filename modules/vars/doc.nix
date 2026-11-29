@@ -69,8 +69,6 @@ let
       settings = [
         "apps"
         "nextcloud"
-        "signalProxy"
-        "telegramProxy"
         "sso"
         "statusPage"
         "auth"
@@ -134,7 +132,10 @@ let
     else
       builtins.toJSON v;
   # One line, and <placeholders> shown as text (not read as HTML tags).
+  # Text on one line, its <placeholders> escaped (mdBook reads them as HTML
+  # tags); in `code`, only joined (nothing is HTML there).
   oneLine = s: lib.replaceStrings [ "\n" "<" ">" ] [ " " "&lt;" "&gt;" ] s;
+  oneLineCode = s: lib.replaceStrings [ "\n" ] [ " " ] s;
   isSection = o: lib.hasInfix "submodule" o.type;
 
   entry =
@@ -147,7 +148,7 @@ let
     else
       ''
         - **`${o.name}`**: ${oneLine o.description}
-          <br>*${o.type}*${lib.optionalString (default != null) ", default `${oneLine default}`"}
+          <br>*${o.type}*${lib.optionalString (default != null) ", default `${oneLineCode default}`"}
       '';
 
   # A group of settings (a submodule): its own heading.
@@ -178,7 +179,7 @@ let
     pkgs.writeText "${p.file}.md" ''
       # ${p.title}
 
-      ${p.intro} All of these go in `vars.nix`.
+      ${oneLine p.intro} All of these go in `vars.nix`.
 
       <!-- Generated from modules/vars/options.nix (nix build .#options-doc): don't edit by hand. -->
 
@@ -193,7 +194,7 @@ let
     only change a few of them; [Configuration](../configuration.md) explains
     how they fit together.
 
-    ${lib.concatMapStrings (p: "- [${p.title}](./${p.file}.md): ${p.intro}\n") pages}
+    ${lib.concatMapStrings (p: "- [${p.title}](./${p.file}.md): ${oneLine p.intro}\n") pages}
   '';
 in
 assert lib.assertMsg (

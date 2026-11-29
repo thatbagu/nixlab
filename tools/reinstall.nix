@@ -29,7 +29,7 @@ let
   # first: during --new-cluster the master is the one being reinstalled).
   serverOf = name: lib.findFirst (m: m != name) "" (lib.attrNames workers ++ masters);
   netbootPort = "8642";
-  efibootmgr = pkgs.efibootmgr;
+  inherit (pkgs) efibootmgr;
   python = pkgs.python3;
   appBackups = k8s.backups.apps.enable or false;
   grub = pkgs.grub2_efi;

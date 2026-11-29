@@ -20,10 +20,10 @@ A helper returns a module, so an app file can be just the helper call, or severa
 | `nixlab.composeApp` | a `docker-compose.yml`, as one app | Kubernetes (one pod), or Podman on a node |
 | `nixlab.chartApp` | a Helm chart, with nixlab's route and backups | Kubernetes |
 | `nixlab.database` | a PostgreSQL for one app, with a generated password | Kubernetes |
-| `nixlab.appSecrets` | a Secret, in a hand-written module | either |
+| `nixlab.appSecrets` | a Secret, in a hand-written module (an option you set, not a function) | either |
 | `nixlab.preferWorkers` | the worker-preferring affinity `webApp` uses, for your own Deployments | Kubernetes |
 
-The [App Catalog](./catalog.md) is built on `nixlab.app`: each catalog entry is a call to it (see [Developing nixlab](./developing.md#adding-an-app-to-the-catalog)).
+The [App Catalog](./catalog.md) is built on `nixlab.app`: each catalog app you turn on becomes a call to it (see [Developing nixlab](./developing.md#adding-an-app-to-the-catalog)).
 
 ## `nixlab.webApp`
 
@@ -110,9 +110,11 @@ For an app that comes as a Helm chart, `nixlab.chartApp` gives it the same wirin
 nixlab.chartApp {
   name = "gitea";
   chart = charts.gitea.gitea;
-  values = { gitea.admin.existingSecret = "gitea-admin"; };
+  values = {
+    gitea.admin.existingSecret = "gitea-admin";
+  };
   host = "git.${nixlab.vars.domain}";
-  service = "gitea-http";      # the chart's Service, and its port
+  service = "gitea-http"; # the chart's Service, and its port
   port = 3000;
   backupClaims = [ "data-gitea-0" ];
 }
@@ -127,12 +129,22 @@ nixlab.chartApp {
 { lib, nixlab, ... }:
 
 lib.mkMerge [
-  (nixlab.database { name = "myapp-db"; namespace = "myapp"; })
+  (nixlab.database {
+    name = "myapp-db";
+    namespace = "myapp";
+  })
   (nixlab.webApp {
     name = "myapp";
     # ...
-    env = { DB_HOST = "myapp-db.myapp.svc"; DB_USER = "app"; DB_NAME = "app"; };
-    secretEnv.DB_PASSWORD = { secret = "myapp-db"; key = "password"; };
+    env = {
+      DB_HOST = "myapp-db.myapp.svc";
+      DB_USER = "app";
+      DB_NAME = "app";
+    };
+    secretEnv.DB_PASSWORD = {
+      secret = "myapp-db";
+      key = "password";
+    };
   })
 ]
 ```
@@ -141,7 +153,7 @@ lib.mkMerge [
 
 ## Writing the module yourself
 
-When `webApp` doesn't fit (several containers, a database, a Helm chart), write the nixidy module directly. A module defines one or more Argo CD applications under `applications.<name>`; each becomes its own app (and directory in the rendered branch). Modules receive:
+When no helper fits, write the nixidy module directly. A module defines one or more Argo CD applications under `applications.<name>`; each becomes its own app (and directory in the rendered branch). Modules receive:
 
 - `vars`: the settings nixlab derives from your `vars.nix` (its `modules/k8s/vars.nix`) (see the table below)
 - `charts`: the Helm charts pinned in nixlab and in your `charts/`, as `charts.<repo>.<chart>` (see [Helm chart](#helm-chart))
@@ -158,7 +170,7 @@ First pin the chart: one file per chart in your repo's `charts/<repo>/<chart>/de
   repo = "https://charts.someorg.example/";
   chart = "myapp";
   version = "1.4.2";
-  chartHash = "";  # first build prints the right one: paste it here
+  chartHash = ""; # first build prints the right one: paste it here
 }
 ```
 
@@ -167,11 +179,12 @@ The weekly update keeps it current: a newer release in the same major version is
 Then use it in `apps/myapp.nix`:
 
 ```nix
-{ charts, vars, ... }:
+# apps/myapp.nix
+{ charts, ... }:
 
 {
   applications.myapp = {
-    namespace = vars.namespaces.myapp;
+    namespace = "myapp";
     syncWave = 4; # see "Sync waves" below
 
     helm.releases.myapp = {
@@ -190,6 +203,7 @@ To layer defaults with overrides, merge the values with `lib.recursiveUpdate def
 To change something the chart doesn't expose, filter or edit its rendered objects with `transformer`:
 
 ```nix
+# apps/myapp.nix, in applications.myapp
 helm.releases.myapp = {
   chart = charts.someorg.myapp;
   # drop a hook Job the chart ships
@@ -202,25 +216,31 @@ helm.releases.myapp = {
 When there's no chart, write the resources as Nix attribute sets and pass them through `yamls`. They are parsed into nixidy's typed resources, so typos in field names fail the render instead of being silently ignored by Kubernetes:
 
 ```nix
-{ vars, ... }:
+# apps/myapp.nix
+{ ... }:
 
 let
-  namespace = vars.namespaces.myapp;
+  namespace = "myapp";
 
   deployment = {
     apiVersion = "apps/v1";
     kind = "Deployment";
-    metadata = { name = "myapp"; inherit namespace; };
+    metadata = {
+      name = "myapp";
+      inherit namespace;
+    };
     spec = {
       replicas = 1;
       selector.matchLabels.app = "myapp";
       template = {
         metadata.labels.app = "myapp";
-        spec.containers = [{
-          name = "myapp";
-          image = "myapp:1.2.3"; # pin a version (or a digest), not :latest
-          ports = [{ containerPort = 8080; }];
-        }];
+        spec.containers = [
+          {
+            name = "myapp";
+            image = "myapp:1.2.3"; # pin a version (or a digest), not :latest
+            ports = [ { containerPort = 8080; } ];
+          }
+        ];
       };
     };
   };
@@ -228,17 +248,29 @@ let
   service = {
     apiVersion = "v1";
     kind = "Service";
-    metadata = { name = "myapp"; inherit namespace; };
+    metadata = {
+      name = "myapp";
+      inherit namespace;
+    };
     spec = {
       selector.app = "myapp";
-      ports = [{ port = 80; targetPort = 8080; }];
+      ports = [
+        {
+          port = 80;
+          targetPort = 8080;
+        }
+      ];
     };
   };
-in {
+in
+{
   applications.myapp = {
     inherit namespace;
     syncWave = 4;
-    yamls = map builtins.toJSON [ deployment service ];
+    yamls = map builtins.toJSON [
+      deployment
+      service
+    ];
   };
 }
 ```
@@ -250,6 +282,7 @@ A module can define several applications, and an application can combine `helm.r
 Every app auto-syncs, self-heals and prunes by default. To make an app manual-sync (as Longhorn is), opt out:
 
 ```nix
+# apps/myapp.nix
 applications.myapp.syncPolicy.autoSync = {
   enable = false;
   prune = false;
@@ -257,7 +290,9 @@ applications.myapp.syncPolicy.autoSync = {
 };
 ```
 
-PersistentVolumeClaims, CRDs and Namespaces are never pruned or deleted by Argo CD (an env-wide transform in `nixidy.nix` adds `Prune=false,Delete=false`).
+PersistentVolumeClaims, CRDs, Namespaces and the Gateway are never pruned or deleted by Argo CD (an env-wide transform in `nixidy.nix` adds `Prune=false,Delete=false`).
+
+Under Argo CD, an app that's no longer rendered (its file removed from `apps/`, or turned off in `vars.nix`) is removed from the cluster with what it deployed. Its volumes, CRDs and namespaces stay. Longhorn opts out: turning it off leaves it in place.
 
 ### Sync waves
 
@@ -265,14 +300,17 @@ PersistentVolumeClaims, CRDs and Namespaces are never pruned or deleted by Argo 
 
 | Wave | Apps |
 |---|---|
-| -1 | argocd |
-| 0 | metallb, longhorn |
-| 1 | metallb-config, backups, monitoring |
-| 1 | Traefik (the gateway) |
-| 2 | pihole, cert-manager |
-| 3 | external-dns, cert-manager-issuers, cloudflare-ddns |
-| 4 | wireguard, nextcloud, signal-proxy, your apps (`webApp` default) |
+| -2 | cilium |
+| -1 | argocd, nixlab-secrets |
+| 0 | metallb, longhorn, cilium-config, snapshot-controller |
+| 1 | metallb-config, backups, monitoring, volsync, the gateway (traefik or cilium-gateway) |
+| 2 | pihole, cert-manager, haproxy |
+| 3 | externaldns-pihole, externaldns-cloudflare, cert-manager-issuers, cloudflare-ddns, `nixlab.database` (default) |
+| 4 | wireguard, nextcloud, signal-proxy, telegram-proxy, your apps (the helpers' default) |
 | 5 | nextcloud-db-dump |
+| 6 | app-backups |
+
+`nixlab-secrets-apps` (your apps' Secrets) takes the highest wave of all the other apps.
 
 Most apps belong in wave 4.
 
@@ -282,7 +320,7 @@ An application's namespace defaults to its name; set `namespace = "...";` to cha
 
 ### Built-in apps and the platform
 
-nixlab's own apps (the platform, Nextcloud, ...) live in nixlab, not in your repo. To change them, use `overrides` in `vars.nix` for their Helm values, or a module of your own for anything else: see [Customizing nixlab](./customizing.md).
+nixlab's own apps (the platform, Nextcloud, ...) live in nixlab, not in your repo. To change them, use `overrides.<app>.values` (or `overrides.<app>.releases.<release>`) in `vars.nix` for their Helm values, or a module of your own for anything else: see [Customizing nixlab](./customizing.md).
 
 ## The vars available to modules
 
@@ -297,7 +335,7 @@ nixlab's own apps (the platform, Nextcloud, ...) live in nixlab, not in your rep
 | `vars.ipPools.pihole` / `vars.piholeIp` | `vars.piholeIp` | `"192.168.1.250"` |
 | `vars.ipPools.wireguard` | `vars.wireguardIp` | `"192.168.1.194"` |
 | `vars.namespaces.<name>` | `k8s/vars.nix` | `"nextcloud"` |
-| `vars.tls.defaultIssuer` | `k8s/vars.nix` | `"letsencrypt-prod"` |
+| `vars.tls.defaultIssuer` | `k8s/vars.nix` | `"letsencrypt-prod"` (`"homelab-ca"` without Cloudflare) |
 | `vars.tls.stagingIssuer` | `k8s/vars.nix` | `"letsencrypt-staging"` |
 | `vars.versions.pihole` | `k8s/vars.nix` | `"2025.11.1"` |
 | `vars.defaultReplicas` | `k8s/vars.nix` | `1` |

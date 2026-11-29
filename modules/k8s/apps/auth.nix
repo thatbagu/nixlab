@@ -13,7 +13,7 @@
 }:
 
 let
-  apps = config.nixlab.auth.apps;
+  inherit (config.nixlab.auth) apps;
   on = apps != { } && vars.layers.ingress;
   cfg = {
     provider = "github";
@@ -58,7 +58,7 @@ in
   };
 
   config = lib.mkIf on (
-    lib.mkMerge ([
+    lib.mkMerge [
       {
         applications.oauth2-proxy.assertions = [
           {
@@ -155,6 +155,6 @@ in
           yamls = [ (builtins.toJSON (middleware a.namespace)) ];
         }) apps;
       }
-    ])
+    ]
   );
 }

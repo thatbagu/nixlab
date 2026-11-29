@@ -25,6 +25,7 @@ Encryption is chosen **when a node is installed**: it changes how the disk is la
 2. **Mark the node** in `vars.nix`:
 
    ```nix
+   # vars.nix
    nodes.worker1 = {
      # ...
      encrypt = true;
@@ -34,7 +35,7 @@ Encryption is chosen **when a node is installed**: it changes how the disk is la
 3. **Install it** with `nixlab install worker1 root@<address>`. The tool:
    1. formats the disk with the passphrase;
    2. enrolls the machine's TPM to unlock it;
-   3. creates the SSH key for remote unlock;
+   3. creates the boot stage's SSH host key, for remote unlock;
    4. reboots.
 
    It warns you if the machine has no TPM (or it's off in the firmware: look for "TPM", "fTPM" or "PTT").
@@ -54,9 +55,10 @@ The boot stage gets the node's usual address by DHCP. Common network cards (Inte
 ## Options
 
 ```nix
+# vars.nix
 diskEncryption = {
-  tpm = true;           # the TPM unlocks at boot; false: always unlock by hand
-  remoteUnlock = true;  # SSH on port 2222 in the boot stage; false: at the console only
+  tpm = true; # the TPM unlocks at boot; false: always unlock by hand
+  remoteUnlock = true; # SSH on port 2222 in the boot stage; false: at the console only
 };
 ```
 

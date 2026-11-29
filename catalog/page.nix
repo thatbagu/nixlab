@@ -5,13 +5,13 @@
 let
   cat = (import ../lib { inherit lib; }).catalog;
   catalog = cat.entries;
-  byCategory = lib.groupBy (n: catalog.${n}.meta.category) (lib.attrNames catalog);
+  byCategory = builtins.groupBy (n: catalog.${n}.meta.category) (lib.attrNames catalog);
   row =
     n:
     let
       m = catalog.${n}.meta;
     in
-    "| [${n}](${m.homepage}) | ${m.description} | ${
+    "| [${n}](${m.homepage}) | ${lib.replaceStrings [ "<" ">" ] [ "&lt;" "&gt;" ] m.description} | ${
       lib.concatStringsSep ", " (cat.runtimesOf catalog.${n})
     } | ${lib.concatStringsSep ", " (lib.mapAttrsToList (s: d: "`${s}`: ${d}") (m.settings or { }))} |";
 in

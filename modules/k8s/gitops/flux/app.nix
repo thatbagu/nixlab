@@ -109,7 +109,7 @@ let
     kustomization name (
       {
         path = "./${if app.deployPath != null then app.deployPath else app.output.path}";
-        prune = app.syncPolicy.autoSync.prune;
+        inherit (app.syncPolicy.autoSync) prune;
         # Ready only once everything it applied is (Deployments rolled out, Jobs
         # complete, ...), so the next wave starts on a working one.
         wait = true;

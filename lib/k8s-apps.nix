@@ -106,7 +106,7 @@ rec {
       # it starts before the app, so its firewall (the kill switch) is up
       # before the app sends anything. The gateway still reaches the app's
       # port, and the app still uses cluster DNS and Services.
-      vpnSidecar = lib.optional (vpnEgress != null) ({
+      vpnSidecar = lib.optional (vpnEgress != null) {
         name = "vpn";
         image = "docker.io/qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027";
         restartPolicy = "Always";
@@ -142,7 +142,7 @@ rec {
           periodSeconds = 5;
           failureThreshold = 60;
         };
-      });
+      };
       mounted = lib.mapAttrsToList (path: size: {
         inherit path size;
         claim = "${name}-${pathName path}";
@@ -886,7 +886,7 @@ rec {
               assert check svc;
               {
                 name = svc;
-                image = s.image;
+                inherit (s) image;
                 env = lib.mapAttrsToList (n: v: {
                   name = n;
                   value = v;
@@ -937,7 +937,7 @@ rec {
                 inherit (args) node;
                 port = if port != null then port else hostPort;
                 containerPort = appPort;
-                image = mainService.image;
+                inherit (mainService) image;
                 command = nativeCommand main;
                 args = nativeArgs main;
                 env = envOf main // lib.mapAttrs (_: toString) (args.env or { });
@@ -947,7 +947,7 @@ rec {
                   svc:
                   assert check svc;
                   {
-                    image = services.${svc}.image;
+                    inherit (services.${svc}) image;
                     env = envOf svc;
                     command = nativeCommand svc;
                     args = nativeArgs svc;
@@ -978,7 +978,7 @@ rec {
               ]
               // {
                 inherit name namespace host;
-                image = mainService.image;
+                inherit (mainService) image;
                 port = appPort;
                 env = envOf main // (args.env or { });
                 # Each named volume is a claim ("<name>-<volume>"), mounted where each

@@ -11,7 +11,6 @@ let
     mapAttrs
     mapAttrsToList
     concatStringsSep
-    listToAttrs
     toUpper
     ;
 
@@ -70,7 +69,7 @@ let
   matcherName = name: builtins.replaceStrings [ "-" ] [ "_" ] name;
 
   dexConfig = builtins.toJSON {
-    issuer = vars.sso.issuer;
+    inherit (vars.sso) issuer;
     storage.type = "memory"; # sessions are cheap to redo: login is automatic on the VPN
     web.http = "127.0.0.1:5556";
     enablePasswordDB = false;

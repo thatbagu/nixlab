@@ -87,10 +87,13 @@ in
     tagOf
     ;
   # The apps that run on Kubernetes: their images go on the nodes (mkNixlab).
-  kubernetesApps = lib.mapAttrsToList (name: a: {
-    inherit name;
-    settings = settingsOf name a;
-  }) (lib.filterAttrs (name: a: runtimeOf name a == "kubernetes") enabled);
+  kubernetesApps =
+    lib.mapAttrsToList
+      (name: a: {
+        inherit name;
+        settings = settingsOf name a;
+      })
+      (lib.filterAttrs (name: a: runtimeOf name a == "kubernetes" && catalog.${name} ? native) enabled);
   # Names in vars.nix apps that the catalog doesn't have.
   unknown = lib.filter (n: !(catalog ? ${n})) (lib.attrNames (userVars.apps or { }));
   # Apps turned on in a form their entry doesn't have, or that can't run here.
@@ -125,6 +128,10 @@ in
             lib.optionalString ((a.runtime or null) == null) " (Kubernetes only)"
           }: needs kubernetes.enable = true"
         ]
+      else if (a.nixos or { }) != { } && !(catalog.${name} ? native) then
+        [
+          "apps.${name}.nixos: ${name} has no NixOS form to apply it to (it runs only on Kubernetes)"
+        ]
       else
         [ ]
     ) enabled
@@ -141,7 +148,18 @@ in
       fallback = kube && rt == "native" && !(lib.elem "kubernetes" (cat.runtimesOf catalog.${name}));
     }
   ) enabled;
+  # An entry with a module (Kubernetes-only apps the platform routes) is that
+  # module, given the app's settings as `app`; the rest go through appOf.
   modules = lib.mapAttrsToList (
-    name: a: { nixlab, ... }: appOf nixlab name (settingsOf name a)
+    name: a:
+    let
+      e = catalog.${name};
+    in
+    if e ? module then
+      lib.setFunctionArgs (args: e.module (args // { app = settingsOf name a; })) (
+        removeAttrs (lib.functionArgs e.module) [ "app" ]
+      )
+    else
+      { nixlab, ... }: appOf nixlab name (settingsOf name a)
   ) enabled;
 }

@@ -4,7 +4,7 @@
 
 ## Cluster topology
 
-nixlab runs a [k3s](https://k3s.io/) cluster where nodes are divided into masters (one, or three for high availability) and any number of workers. Masters run the k3s server and etcd, and give the cluster the age key that decrypts its secrets; Kubernetes schedules workloads across all nodes. Workers run k3s agent and contribute CPU, RAM, and disk (via Longhorn) to the cluster. Workloads are deployed by Argo CD from manifests that CI renders into a branch of your repo.
+nixlab runs a [k3s](https://k3s.io/) cluster where nodes are divided into masters (one, or three for high availability) and any number of workers. Masters run the k3s server and etcd, and give the cluster the age key that decrypts its secrets; Kubernetes schedules workloads across all nodes. Workers run k3s agent and contribute CPU, RAM, and disk (via Longhorn) to the cluster. Workloads are deployed by Argo CD (or Flux) from manifests that CI renders into a branch of your repo.
 
 ```mermaid
 graph TD
@@ -38,10 +38,11 @@ graph TD
 
 ## nixlab and your repo
 
-nixlab is a library flake. Your deployment is a separate, small repo (made with `nix flake init -t github:thatbagu/nixlab/v0.31.1`) whose `flake.nix` is one call:
+nixlab is a library flake. Your deployment is a separate, small repo (made with `nix flake init -t github:thatbagu/nixlab/v0.32.0`) whose `flake.nix` is one call:
 
 ```nix
-inputs.nixlab.url = "github:thatbagu/nixlab/v0.31.1";
+# flake.nix
+inputs.nixlab.url = "github:thatbagu/nixlab/v0.32.0";
 outputs = { nixlab, ... }: nixlab.lib.mkFlake { src = ./.; };
 ```
 
@@ -50,11 +51,23 @@ outputs = { nixlab, ... }: nixlab.lib.mkFlake { src = ./.; };
 A repo that calls `lib.mkNixlab` directly (instead of `mkFlake`) can keep its files anywhere and still get the `nix run` helpers from `lib.mkTools`:
 
 ```nix
-apps.x86_64-linux = builtins.mapAttrs (_: tool: { type = "app"; program = "${tool}/bin/${tool.name}"; })
-  (nixlab.lib.mkTools {
-    vars = import ./homelab/vars.nix;
-    paths = { vars = "homelab/vars.nix"; secrets = "secrets/secrets.yaml"; hosts = "homelab/hosts"; };
-  });
+# flake.nix, in outputs
+apps.x86_64-linux =
+  builtins.mapAttrs
+    (_: tool: {
+      type = "app";
+      program = "${tool}/bin/${tool.name}";
+    })
+    (
+      nixlab.lib.mkTools {
+        vars = import ./homelab/vars.nix;
+        paths = {
+          vars = "homelab/vars.nix";
+          secrets = "secrets/secrets.yaml";
+          hosts = "homelab/hosts";
+        };
+      }
+    );
 ```
 
 Inside nixlab (`lib.mkNixlab`, `lib/mk-nixlab.nix`), your vars reach every part as an argument, never by importing a file:
@@ -65,7 +78,7 @@ Inside nixlab (`lib.mkNixlab`, `lib/mk-nixlab.nix`), your vars reach every part 
 
 2. **`modules/nixos/node.nix`** looks up `vars.nodes.${hostname}` to set `diskConfig.device`, `diskConfig.espSize`, and the `master` flag for k3s.
 
-3. **`modules/k8s/vars.nix`** derives the Kubernetes-side settings (namespaces, IP pools, TLS issuers, `gitRepository`, which built-in apps are on) from it. Every [nixidy](https://nixidy.dev) module reads those. CI renders the nixidy environment (`.#homelab`) into `renderedBranch`, which Argo CD syncs.
+3. **`modules/k8s/vars.nix`** derives the Kubernetes-side settings (namespaces, IP pools, TLS issuers, `gitRepository`, which built-in apps are on) from it. Every [nixidy](https://nixidy.dev) module reads those. CI renders the nixidy environment (`.#homelab`) into `renderedBranch`, which Argo CD (or Flux) syncs.
 
 ```mermaid
 graph LR
@@ -74,7 +87,7 @@ graph LR
     N["node.nix\ndiskConfig\nk3s.master"]
     K["k8s/vars.nix\nnixidy modules"]
     R["CI render\n→ renderedBranch"]
-    A["Argo CD\nin the cluster"]
+    A["Argo CD or Flux\nin the cluster"]
 
     V --> F
     V --> N
@@ -117,10 +130,10 @@ The result: every boot starts from a clean slate. Files written to `/` during a 
 The [impermanence](https://github.com/nix-community/impermanence) module (`modules/nixos/impermanence/default.nix`) bind-mounts selected paths from `/persist` into the fresh `/`:
 
 **System state:**
-- `/etc/nixos`, `/var/log`, `/var/lib/nixos` - NixOS metadata
+- `/etc/nixos`, `/var/log`, `/var/lib/nixos`, `/var/lib/systemd` - NixOS and systemd state
 - `/etc/NetworkManager/system-connections`, `/var/lib/NetworkManager` - network config
 - `/var/lib/kubelet`, `/var/lib/rancher/k3s`, `/etc/rancher` - k3s state
-- `/var/lib/longhorn`, `/var/lib/csi`, `/var/lib/docker` - storage
+- `/var/lib/longhorn`, `/var/lib/csi`, `/var/lib/docker`, `/var/lib/containers` - storage
 - `/etc/machine-id`, `/etc/adjtime` - stable machine identity
 
 **SSH host keys** live at `/persist/etc/ssh/ssh_host_ed25519_key` and `ssh_host_rsa_key`. The `openssh` service is configured to use those paths so host key fingerprints don't change across reboots.
@@ -133,19 +146,19 @@ The [impermanence](https://github.com/nix-community/impermanence) module (`modul
 
 `modules/nixos/k3s/default.nix` configures k3s based on `node.master`:
 
-- **Master** (`master = true`): runs as `server` with `--cluster-init`, `--disable=servicelb`, `--disable=traefik`, `--disable=local-storage`. Writes the admin kubeconfig to `/etc/rancher/k3s/k3s.yaml` with mode `0640`, group `wheel`: your user can run `kubectl` without sudo, other local users and services can't (a world-readable admin kubeconfig is cluster-admin for anything on the box).
-- **Agent** (`master = false`): runs as `agent` and derives the master's URL from `vars.nodes` at build time - `serverAddr = "https://${masterHostname}:6443"`. No manual IP configuration needed.
+- **Master** (`master = true`): runs as `server`, with `--disable=traefik` (nixlab deploys its own gateway), `--disable=servicelb` when MetalLB or Cilium gives services their addresses, and `--disable=local-storage` when Longhorn is on. The first master (the one with `clusterInit = true`, else the first by hostname) adds `--cluster-init` and starts etcd; with `profile = "single"` it keeps k3s' SQLite instead. Writes the admin kubeconfig to `/etc/rancher/k3s/k3s.yaml` with mode `0640`, group `wheel`: your user can run `kubectl` without sudo, other local users and services can't (a world-readable admin kubeconfig is cluster-admin for anything on the box).
+- **Agent** (`master = false`): runs as `agent`. Every node but the first master (agents and other masters) joins through the first master, at a URL derived from `vars.nodes` at build time: `serverAddr = "https://<its address, else its hostname>:6443"`. No manual IP configuration needed.
 
 Both roles use `config.sops.secrets.k3s_token.path` as the token file and run `openiscsi` (required by Longhorn).
 
-The NixOS firewall is **on** and allows only what the cluster needs from the LAN: SSH (22), the Kubernetes API (6443), the kubelet (10250), MetalLB memberlist (7946 TCP/UDP), flannel VXLAN (8472/UDP) and the NodePort range. `cni0` and `flannel.1` are trusted (pod-to-host traffic) and reverse-path filtering is loose. LoadBalancer/NodePort traffic is DNATed to pods before the input chain, so services aren't affected. etcd (2379/2380) stays closed: with a single server it is only used locally.
+The NixOS firewall is **on** and allows only what the cluster needs from the LAN: SSH (22), the Kubernetes API (6443), the kubelet (10250), the network stack's ports (flannel: VXLAN 8472/UDP and MetalLB memberlist 7946 TCP/UDP; Cilium: VXLAN 8472/UDP, health checks 4240, Hubble 4244) and the NodePort range. With `lan.restrictClusterPorts`, those (all but SSH) answer `lan.subnet` only. The pod network's interfaces are trusted (`cni0` and `flannel.1`, or Cilium's) and reverse-path filtering is loose. LoadBalancer/NodePort traffic is DNATed to pods before the input chain, so services aren't affected. etcd (2379/2380) opens only between several masters; with one, it is only used locally.
 
 SSH is **keys-only** (`PasswordAuthentication = false`, `PermitRootLogin = "no"`): the cluster user has passwordless sudo, so a password login would make a guessed or phished password root on the cluster.
 
 ## Kubernetes deployment (GitOps)
 
 Kubernetes resources are described in Nix with [nixidy](https://nixidy.dev) and
-deployed by [Argo CD](https://argo-cd.readthedocs.io/):
+deployed by [Argo CD](https://argo-cd.readthedocs.io/) (or Flux):
 
 1. Each file under `modules/k8s/services/` (the platform) and `apps/`
    (your apps, picked up automatically) is a nixidy module that
@@ -156,10 +169,11 @@ deployed by [Argo CD](https://argo-cd.readthedocs.io/):
 2. On every push to `main` that touches them, the **Render k8s manifests**
    workflow builds `.#homelab` and commits the YAML to `renderedBranch`
    (`apps/` holds the Argo CD Applications, every other directory is one app).
-3. (With `gitops.enable = false` there's no Argo CD: the master hands every app's manifests to k3s' auto-deploy directory instead. With `gitops.engine = "flux"`, Flux deploys them: see [Flux instead of Argo CD](#flux-instead-of-argo-cd).)
-   Argo CD (itself an app, `argocd`) syncs everything from that branch through
+3. Argo CD (itself an app, `argocd`) syncs everything from that branch through
    an app-of-apps (`apps`). On a fresh cluster the master's `argocd-bootstrap`
    unit installs Argo CD and that parent app once, from the same render.
+   (With `gitops.engine = "flux"`, Flux deploys them: see [Flux instead of Argo CD](#flux-instead-of-argo-cd).
+   With `gitops.enable = false` there's no GitOps controller: the master hands every app's manifests to k3s' auto-deploy directory instead.)
 
 To install Argo CD yourself instead (or into an existing cluster), set
 `modules.k8s.bootstrapArgo = false` and apply `argocd/` from the rendered branch
@@ -169,11 +183,16 @@ Defaults set in `modules/k8s/nixidy.nix`:
 
 - Every app **auto-syncs, self-heals and prunes**. Removing a resource from Nix
   deletes it from the cluster; manual `kubectl` edits are reverted.
+- **An app no longer rendered** (turned off in `vars.nix`, its file removed)
+  goes with what it deployed, not only its Application: each Application has
+  Argo CD's background finalizer.
 - **Longhorn is manual-sync** so a bad push can't reach storage unattended (its
-  chart's uninstall Job is filtered out of the render).
-- **PersistentVolumeClaims, CRDs and Namespaces** carry
-  `Prune=false,Delete=false`: Argo CD never deletes storage or a CRD (which
-  would delete every resource of that kind).
+  chart's uninstall Job is filtered out of the render). It opts out of the
+  finalizer: turning Longhorn off leaves it in place.
+- **PersistentVolumeClaims, CRDs, Namespaces and the Gateway** carry
+  `Prune=false,Delete=false`: Argo CD never deletes storage, a CRD (which
+  would delete every resource of that kind), a namespace or the Gateway, by
+  pruning or with its app.
 - `syncWave` orders the apps: storage and MetalLB (0), MetalLB config (1),
   the gateway (1), Pi-hole/cert-manager (2), DNS and issuers (3), VPN and apps (4).
 
@@ -204,6 +223,15 @@ source and kustomize controllers) and applies `flux-apps/` once, and Longhorn
 once; from then on Flux manages everything, itself too. `flux get
 kustomizations` on the master shows where each app is.
 
+### Switching engines
+
+`gitops.engine` (Argo CD or Flux) and `gitops.enable` can change on a running
+cluster. On the next deploy the master's `nixlab-gitops-handover` unit removes
+the engine no longer in use and keeps what it deployed: Argo CD's Applications
+lose their finalizer first, Flux's Kustomizations stop pruning first. Then the
+new engine's bootstrap (or, without GitOps, k3s' auto-deploy directory) takes
+over the same objects. Switching between Argo CD and Flux is tested in a VM, both ways (`vm-gitops-switch`).
+
 Secrets go through git too, still encrypted: the **`nixlab-secrets`** app
 carries `secrets/k8s/` as it is, and Argo CD (KSOPS) or Flux decrypts it in
 the cluster (see [Managing Secrets](./secrets.md#how-the-clusters-secrets-reach-it)).
@@ -215,9 +243,11 @@ Where nixlab offers alternatives, each one implements the same small interface i
 
 | Choice | Setting | Where | Interface |
 |---|---|---|---|
-| GitOps engine | `gitops.engine` | `modules/k8s/gitops/<engine>/` | its controller app, what protects objects from deletion, the master's bootstrap, its CLI, its metrics, its alerts' prefix |
-| Network stack | `network.stack` | `modules/k8s/network/` | k3s components it replaces, firewall ports and interfaces, a LoadBalancer Service at a fixed address |
-| Gateway | `ingress.implementation` | `modules/k8s/ingress/` | its GatewayClass, its Service (for the edge proxy), whether it takes the PROXY protocol |
+| GitOps engine | `gitops.engine` | `modules/k8s/gitops/<engine>/` | its controller app, what protects objects from deletion, the master's bootstrap, its removal (switching engines), its CLI, its metrics, its alerts' prefix, where it reads the age key |
+| Network stack | `network.stack` | `modules/k8s/network/` | k3s components it replaces, extra k3s flags, the app the master installs first, firewall ports and interfaces, a LoadBalancer Service at a fixed address |
+| Gateway | `ingress.implementation` | `modules/k8s/ingress/` | its app, its GatewayClass, its listeners' ports, its Service (for the edge proxy), whether it takes the PROXY protocol |
+
+`ingress.implementation` can be switched on a running cluster: the Gateway (protected) moves to the new class with its certificates, the old implementation's app goes, and the master frees the address Cilium's Service held (`nixlab-gateway-handover`). With Cilium, NixOS' reverse-path filter is off: it dropped the traffic of Cilium's proxy to the pods. VM-tested both ways (`vm-gateway-switch`).
 
 A test checks that every implementation provides its whole interface. `vars.nix` itself is typed: `modules/vars/options.nix` declares every setting with its type and default (some defaults follow other settings, like `metallb` off with `profile = "single"` or Cilium), the code reads the typed settings with those defaults filled in, and the same options generate the [Settings Reference](./options/index.md).
 
@@ -247,4 +277,4 @@ The cluster's own secrets are one encrypted Kubernetes Secret manifest each, in 
   forwarded headers from nobody), so clients can't spoof their IP; behind the
   edge proxy it takes the address from the PROXY protocol, and a NetworkPolicy
   lets only HAProxy reach its listeners, so no other pod can claim an address.
-- **Secret files on the nodes are `0400 root`.**
+- **Secret files on the nodes are `0400 root`**, except the two the cluster user needs: the k3s token (`0400`) and its SSH key (`0600`).

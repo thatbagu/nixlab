@@ -1,6 +1,6 @@
 # Monitoring & Alerts
 
-With `monitoring.enable = true`, nixlab runs Prometheus (metrics), Alertmanager (notifications), node-exporter (every node's CPU, memory, disks, network) and kube-state-metrics (Kubernetes objects), tuned for k3s. Prometheus keeps `monitoring.retention` (15 days) of data on a Longhorn volume of `monitoring.storage` (20Gi).
+With `monitoring.enable = true`, nixlab runs Prometheus (metrics), Alertmanager (notifications), node-exporter (every node's CPU, memory, disks, network) and kube-state-metrics (Kubernetes objects), tuned for k3s. Prometheus keeps `monitoring.retention` (15 days) of data on a volume (Longhorn's, when it's on) of `monitoring.storage` (20Gi). Without Kubernetes, Prometheus and Alertmanager run natively on the master instead: see [Without Kubernetes](./without-kubernetes.md#monitoring).
 
 There are two flavors (`monitoring.flavor`):
 
@@ -12,7 +12,11 @@ There are two flavors (`monitoring.flavor`):
 | RAM across the cluster | about 0.75 GB (Prometheus may use up to 1.5 GB) | about 1.5 GB |
 
 ```nix
-monitoring = { enable = true; flavor = "full"; };   # Grafana and the operator
+# vars.nix
+monitoring = {
+  enable = true;
+  flavor = "full"; # Grafana and the operator
+};
 ```
 
 ## What you get alerted about
@@ -27,6 +31,7 @@ On top of the chart's standard alerts (node down, disk or memory filling up, pod
 | `DiskWornOut` | an SSD has used 90% of its rated write endurance |
 | `DiskHot` | a disk is over 60°C for 30 minutes |
 | `DiskHealthUnknown` | a node's disk-health exporter can't be reached for 30 minutes |
+| `ZfsPoolUnhealthy` | the [NAS](./nas.md) pool lost or is losing a disk |
 | `BackupNotRecent` | the Longhorn backup job, the Nextcloud DB dump or the off-site copy hasn't succeeded for 26 hours |
 | `BackupNeverSucceeded` | one of those jobs has existed for a day without ever succeeding |
 | `LonghornBackupFailed` | a Longhorn backup ended in Error |
@@ -36,11 +41,12 @@ On top of the chart's standard alerts (node down, disk or memory filling up, pod
 | `CertificateExpiringSoon` / `CertificateNotReady` | a certificate expires within 14 days (cert-manager renews at 30, so renewal is failing) / isn't issued |
 | `ArgoAppDegraded` / `ArgoAppOutOfSync` | a deployed app is unhealthy for 15 minutes / a push hasn't been applied for 30 minutes (Longhorn, manual-sync on purpose, is left out) |
 | `FluxNotReady` | with Flux: an app's Kustomization (or the GitRepository) hasn't been Ready for 15 minutes (the suspended Longhorn is left out) |
-| `NixlabUpgradeFailed` / `NixlabUpgradeNotRunning` | a node's nightly upgrade failed (`journalctl -u nixos-upgrade` on it) / hasn't run for 3 days |
+| `NixlabUpgradeFailed` / `NixlabUpgradeNotRunning` | a node's upgrade failed (`journalctl -u nixos-upgrade` on it) / its nightly upgrade hasn't run for 3 days |
+| `NixlabNativeAppDown` | a [native app](./without-kubernetes.md) stopped, for 5 minutes |
 
 The rules are in `modules/k8s/services/core/monitoring-rules.nix`; `nix flake check` validates them and runs their unit tests (`monitoring-rules-test.nix`: synthetic metrics in, expected alerts out). Add your own there, with a test.
 
-Disk health comes from the disks themselves (SMART): with monitoring on, every node runs [smartctl_exporter](https://github.com/prometheus-community/smartctl_exporter) and Prometheus reads it over the cluster network (the node firewall keeps it off the LAN). Check a disk by hand with `sudo smartctl -a /dev/sda` on its node.
+Disk health comes from the disks themselves (SMART): with monitoring on, every node runs [smartctl_exporter](https://github.com/prometheus-community/smartctl_exporter) and Prometheus reads it at each node's address. The node firewall lets node-exporter (9100) and the SMART exporter (9633) answer only the nodes' own addresses (or `lan.subnet` when a node has no fixed address). Check a disk by hand with `sudo smartctl -a /dev/sda` on its node.
 
 ## Notifications
 
@@ -89,16 +95,27 @@ Without any channel, alerts are only visible in Alertmanager (and Grafana, with 
 
 ## Monitoring your own apps
 
-Prometheus picks up every `ServiceMonitor`, `PodMonitor` and `PrometheusRule` in the cluster. If your app exposes metrics, add a ServiceMonitor to its `extraResources` (see [Adding Apps](./adding-charts.md)):
+With the full flavor, Prometheus picks up every `ServiceMonitor`, `PodMonitor` and `PrometheusRule` in the cluster (the light flavor has no operator, so it doesn't read them). If your app exposes metrics, add a ServiceMonitor to its `extraResources` (see [Adding Apps](./adding-charts.md)):
 
 ```nix
-extraResources = [{
-  apiVersion = "monitoring.coreos.com/v1";
-  kind = "ServiceMonitor";
-  metadata = { name = "myapp"; namespace = "myapp"; };
-  spec = {
-    selector.matchLabels."app.kubernetes.io/name" = "myapp";
-    endpoints = [{ port = "http"; path = "/metrics"; }];
-  };
-}];
+# apps/myapp.nix, in nixlab.webApp { ... } (or chartApp)
+extraResources = [
+  {
+    apiVersion = "monitoring.coreos.com/v1";
+    kind = "ServiceMonitor";
+    metadata = {
+      name = "myapp";
+      namespace = "myapp";
+    };
+    spec = {
+      selector.matchLabels."app.kubernetes.io/name" = "myapp";
+      endpoints = [
+        {
+          port = "http";
+          path = "/metrics";
+        }
+      ];
+    };
+  }
+];
 ```

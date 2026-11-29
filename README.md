@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/logo.png" alt="nixlab" width="320" />
+  <img src="docs/images/logo.svg" alt="nixlab" width="320" />
 </p>
 
 <p align="center">
@@ -131,7 +131,7 @@ sh ../nixlab.sh install mynode root@192.168.1.20      # boot the machine from an
 ### With Flakes
 
 ```sh
-nix flake init -t github:thatbagu/nixlab/v0.31.1
+nix flake init -t github:thatbagu/nixlab/v0.32.0
 nix develop                                   # puts the nixlab command on your PATH
 nixlab init                                   # keys and secrets
 $EDITOR vars.nix                              # your domain, nodes, network

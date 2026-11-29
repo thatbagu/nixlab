@@ -3,13 +3,14 @@
 The whole platform on **one machine**: a mini PC, an old laptop, a Raspberry Pi 4/5 with 4 GB or more. Set it in `vars.nix`:
 
 ```nix
+# vars.nix
 profile = "single";
 
 nodes.home = {
   hostname = "home";
   master = true;
   disk = "/dev/nvme0n1";
-  address = "192.168.1.20";   # required: every service is reached here
+  address = "192.168.1.20"; # required: every service is reached here
 };
 ```
 

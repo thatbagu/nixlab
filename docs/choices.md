@@ -1,0 +1,154 @@
+# Choosing the Core
+
+nixlab has a default for every layer, and it works without changing any of them. This page is for when you want to know what the alternatives are, what each one costs, and how hard it is to change your mind later.
+
+Each section has the options, the trade-offs, the default and why, and **how to switch later**. Switching comes in three kinds:
+- **live:** change the setting and deploy; the running lab moves over, and a VM test proves it;
+- **with downtime:** change the setting; things restart or move, and you may need a backup and restore;
+- **reinstall:** pick it before installing, or rebuild the nodes.
+
+The settings are in the [Settings Reference](./options/index.md).
+
+## Kubernetes, or not
+
+| | `kubernetes.enable = true` (default) | `kubernetes.enable = false` |
+|---|---|---|
+| Apps run | as pods on k3s, or natively per app | natively: NixOS services or Podman containers |
+| Gateway | Traefik (in the cluster) | Caddy on the first master |
+| Failover | pods move when a node dies | none: a dead machine's apps are down until you move them |
+| Placement | the scheduler | you, per app (`node`) |
+| Resources | k3s and the platform's pods | only the services you run |
+| Catalog apps | as containers built from their NixOS module | as their NixOS service |
+
+**Default:** Kubernetes, for failover and the full platform. **Pick no Kubernetes** for one small machine, or a few machines where you're fine placing apps yourself. Several machines without Kubernetes are VM-tested (`vm-no-kubernetes-multi`). See [Without Kubernetes](./without-kubernetes.md).
+
+**Switching:** turning Kubernetes on keeps native apps running natively; move one onto Kubernetes with its data using `nix run .#move-app -- <app> kubernetes`. Turning it off needs every app native first (`move-app <app> native`). Per app, `move-app` is VM-tested (`vm-move-app`).
+
+## One machine or a cluster (`profile`)
+
+| | `profile = "cluster"` (default) | `profile = "single"` |
+|---|---|---|
+| Storage | Longhorn (replicated) | k3s' local-path (on the node) |
+| Service addresses | MetalLB | k3s' own load balancer, on the node's address |
+| GitOps | Argo CD (or Flux) | none: k3s applies the manifests |
+
+**Pick `single`** for one machine with Kubernetes: fewer moving parts. Each of these can still be turned back on by itself. **Switching:** with downtime (see Storage and GitOps below for what moves).
+
+## GitOps: Argo CD, Flux, or none
+
+| | Argo CD (default) | Flux | None (`gitops.enable = false`) |
+|---|---|---|---|
+| UI | a web UI | none (`flux get kustomizations` on the master) | none |
+| Resources | heavier (several components) | two controllers | nothing extra |
+| How it syncs | Applications, sync waves | Kustomizations, `dependsOn` | k3s' auto-deploy, at each node deploy |
+| Longhorn | manual sync (nothing reaches storage unattended) | suspended (the same) | applied with everything else |
+| Removing an app | its objects go with it; volumes, CRDs, namespaces stay | the same (pruning) | its manifest stops being applied |
+
+**Default:** Argo CD, for its UI. **Pick Flux** to save memory if you don't use the UI. **Pick none** for a single machine where your commits deploy with the node anyway.
+
+**Switching: live.** Change `gitops.engine` (or turn GitOps off) and deploy: the master removes the engine no longer in use, keeping everything it deployed, and the new one takes over as it is. VM-tested both ways (`vm-gitops-switch`). See [Architecture](./architecture.md#flux-instead-of-argo-cd).
+
+## Network stack: flannel or Cilium
+
+| | flannel (default) | Cilium (`network.stack = "cilium"`) |
+|---|---|---|
+| What it is | k3s' built-in pod network | eBPF networking, replacing kube-proxy |
+| Network policy | k3s' policy controller | Cilium's |
+| Service addresses | MetalLB | Cilium's own (LB IPAM, L2 announcements) |
+| Needs | nothing | the first master's fixed address (`nodes.<name>.address`) |
+| Tested | every cluster VM test | `vm-cilium-bootstrap` |
+
+**Default:** flannel, the simplest and most tested. **Pick Cilium** for eBPF features and one component fewer (no MetalLB).
+
+**Switching: reinstall.** The pod network is under everything: every pod would need restarting on the new network. A guided switch with a few minutes of downtime is planned.
+
+## Service addresses: MetalLB, Cilium, or k3s
+
+Services that need a fixed LAN address (the gateway, Pi-hole, the VPN) get one from:
+- **MetalLB** (default in a cluster with flannel): addresses from `ipPools`, announced on the LAN;
+- **Cilium's LB IPAM** (with `network.stack = "cilium"`): the same addresses, without MetalLB;
+- **k3s' own load balancer** (`metallb.enable = false`, or `profile = "single"`): on the nodes' own addresses.
+
+**Switching:** with downtime: services get their address again from the new announcer.
+
+## Gateway: Traefik or Cilium's
+
+| | Traefik (default) | Cilium's gateway (`ingress.implementation = "cilium"`) |
+|---|---|---|
+| Needs | nothing | `network.stack = "cilium"` |
+| Edge proxy (`edge.enable`) | yes (PROXY protocol) | no |
+| Per-app login (`auth = true`) | yes | no |
+| Tested | VM-tested | VM-tested (`vm-gateway-switch`) |
+
+**Default:** Traefik, which works with the edge proxy and per-app login. **Pick Cilium's gateway** with Cilium as the network stack and neither of those: one component fewer. Your routes are standard Gateway API either way.
+
+**Switching: live.** Change `ingress.implementation` and deploy: the Gateway and its certificates stay, the new implementation takes over the routes. VM-tested both ways (`vm-gateway-switch`).
+
+## Storage: Longhorn or local-path
+
+| | Longhorn (default in a cluster) | local-path (`longhorn.enable = false`) |
+|---|---|---|
+| A volume lives | replicated across nodes | on one node |
+| A node dies | the volume is still there | its volumes are down until it's back |
+| Backups | Longhorn's volume backups, or per-app | per-app (`backups.apps.enable`) |
+| Resources | Longhorn's components on every node | none |
+
+The [NAS](./nas.md) adds a third place: native apps can keep their data on it (`stateOn = "nas"`), so moving one between nodes is a restart.
+
+**Switching:** with downtime: volumes don't move by themselves. Back up per app, switch, restore.
+
+## Backups
+
+- **Longhorn's** (`backups.enable`, needs Longhorn): every volume, to S3 or NFS, nightly.
+- **Per-app** (`backups.apps.enable`): each app's volumes with restic (VolSync on Kubernetes, restic natively), to S3. Works with local-path too, and the same repository layout in both runtimes, so data can move between them.
+
+See [Backups](./backups.md).
+
+## Monitoring: light or full
+
+| | light (default) | full |
+|---|---|---|
+| What | Prometheus, Alertmanager, node-exporter | adds the Prometheus operator and Grafana |
+| RAM across the cluster | about 0.75 GB | about 1.5 GB |
+
+**Switching:** a deploy: the other flavor replaces it (they're different charts, so don't count on the metrics history carrying over). Not VM-tested. See [Monitoring](./monitoring.md).
+
+## Certificates and DNS: Cloudflare or the internal CA
+
+| | Cloudflare (default) | internal CA (`cloudflare.enable = false`) |
+|---|---|---|
+| Certificates | Let's Encrypt (DNS-01), trusted everywhere | your lab's own CA: install it on your devices |
+| Public DNS | records, and DDNS for your public IP | none |
+| Needs | a domain on Cloudflare and a token | nothing (`home.arpa` works) |
+
+A static IP: `cloudflare.publicIp`. DNS records you keep yourself: `cloudflare.ddns.enable = false`. **Switching:** a deploy: certificates are reissued by the other issuer, and devices need to trust the internal CA (or stop needing to). Not VM-tested as a switch.
+
+## Remote access: WireGuard, Tailscale, or a VPS tunnel
+
+- **WireGuard** (`vpn.enable`): nixlab's own VPN, per-user and per-group access. Needs a port forwarded to your lab.
+- **Tailscale** (`tailscale.enable`): no port forwarding; through Tailscale's coordination service.
+- **A VPS tunnel** (`tunnel`): for connections behind CGNAT: a small VPS forwards to your lab, with no open port at home.
+
+They can be combined. See [Remote Access](./remote-access.md).
+
+## Login: SSO or per-app login
+
+- **`sso.enable`:** Dex (OpenID Connect) at `auth.<domain>`, with automatic login over the VPN, for apps that speak OIDC. Kubernetes only.
+- **`auth = true`** on an app: a login page (oauth2-proxy) in front of an app that has none, through the gateway. Kubernetes only (refused for native apps).
+
+See [Single Sign-On](./sso.md).
+
+## Updates
+
+- **nixlab and charts:** Renovate opens pull requests (the template's default), or the weekly workflow updates by itself.
+- **The nodes:** `autoUpgrade.mode = "nightly"` (default: one node at a time, overnight) or `"continuous"` (each commit to `main` within about a minute, with comin); `binaryCache` lets nodes download their builds instead of building them.
+
+See [Updates](./updates.md).
+
+## Apps: catalog, helpers, or your own module
+
+- **The [App Catalog](./catalog.md):** popular apps with one line (`apps.<name>.enable = true`), native or on Kubernetes from one definition.
+- **`nixlab.webApp`, `app`, `composeApp`, `chartApp`:** your own apps, from an image, a Compose file or a Helm chart.
+- **A nixidy module:** anything else.
+
+Per app, `runtime = "native"` or `"kubernetes"`; switch with its data using `move-app`. See [Apps in Depth](./app-modules.md).

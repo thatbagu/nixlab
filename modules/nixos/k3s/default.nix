@@ -73,7 +73,7 @@ in
       # they're on (vars.nix); k3s' own Traefik is never used (nixlab deploys its own, or none).
       default =
         let
-          layers = k8sVars.layers;
+          inherit (k8sVars) layers;
         in
         network.k3sDisable layers ++ [ "traefik" ] ++ optional layers.longhorn "local-storage";
       description = "Bundled k3s components to turn off on the server.";
@@ -207,9 +207,9 @@ in
           concatMapStringsSep "," toString clusterUdp
         },30000:32767 -j nixos-fw-accept
       '';
-      trustedInterfaces = network.firewall.trustedInterfaces;
+      inherit (network.firewall) trustedInterfaces;
       # Strict reverse-path filtering drops asymmetric overlay/LB traffic.
-      checkReversePath = "loose";
+      checkReversePath = network.firewall.checkReversePath or "loose";
     };
     systemd.services.sshd.stopIfChanged = mkForce false;
 

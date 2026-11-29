@@ -190,7 +190,6 @@ let
     vpn.enable = false;
     cloudflare.enable = false;
     nextcloud.enable = false;
-    signalProxy.enable = false;
   };
 
   ssoVmOverrides = allLayersOff // {
@@ -346,7 +345,6 @@ let
       profile = "single";
       cloudflare.enable = false;
       nextcloud.enable = false;
-      signalProxy.enable = false;
     };
     replace.nodes.tmaster = {
       hostname = "tmaster";
@@ -591,7 +589,6 @@ let
     # Just the platform: no built-in apps.
     core-only.overrides = {
       nextcloud.enable = false;
-      signalProxy.enable = false;
       backups.enable = true;
     };
     backups-s3.overrides.backups = {
@@ -1076,7 +1073,8 @@ let
     # The edge proxy sharing :443 with the Telegram proxy, an extra domain
     # and TCP port, DDNS records in another zone, and the k3s tuning.
     edge.overrides = {
-      telegramProxy.enable = true;
+      apps.telegram-proxy.enable = true;
+      apps.signal-proxy.enable = true;
       edge = {
         domains = [ "example.org" ];
         tcp."22" = "cv-tui.cv.svc.cluster.local:2222";
@@ -1244,9 +1242,9 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ) "each app runs on its node")
       (is (lib.hasInfix "-s 192.168.1.10 --dport 8081 -j nixos-fw-accept" w.networking.firewall.extraCommands) "the worker takes its app's port from the master only")
       (is (
-        lib.hasInfix "-s 192.168.1.10 --dport 9100 -j nixos-fw-accept" w.networking.firewall.extraCommands
+        lib.hasInfix "-s 192.168.1.10 -m multiport --dports 9100,9633 -j nixos-fw-accept" w.networking.firewall.extraCommands
         && w.services.prometheus.exporters.node.enable
-      ) "the worker's node-exporter, scraped by the master only")
+      ) "the worker's exporters (node, SMART), scraped by the master only")
       (is (
         lib.elem "192.168.1.11:9100" targets && lib.elem "127.0.0.1:9100" targets
       ) "the master monitors both machines")
@@ -1254,8 +1252,16 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         m.services.prometheus.enable && !w.services.prometheus.enable && !(w.services.caddy.enable or false)
       ) "the platform runs on the master, not the worker")
       (is (
-        !(lib.hasInfix "--dports 9100,9633" w.networking.firewall.extraCommands)
+        !(lib.hasInfix "192.168.1.0/24 -m multiport --dports 9100,9633" w.networking.firewall.extraCommands)
       ) "the worker's exporters aren't open to the LAN (only the master scrapes them)")
+      (is (lib.hasInfix "-s 192.168.1.0/24 -m multiport --dports 9100,9633"
+        (mkTestLab {
+          overrides = {
+            kubernetes.enable = false;
+            monitoring.enable = true;
+          };
+        }).nixosConfigurations.tworker.config.networking.firewall.extraCommands
+      ) "without Kubernetes, a master without a fixed address still scrapes the others (from the LAN)")
       # With Kubernetes, Prometheus' scrapes arrive from any node's address:
       # those only, or the LAN when a node has none (mDNS).
       (is (
@@ -1595,8 +1601,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
               disk = "/dev/vda";
               tags = [ ];
             };
-          in
-          let
+
             c =
               (mkTestLab {
                 replace.nodes = {
@@ -1791,9 +1796,12 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       (is (
         (lib.head (lib.head example.rules).backendRefs).name == "uptime-kuma"
       ) "webApp: the route reaches its Service")
-      (is (lib.elem "tls-signal-yourdomain-example-com" (listeners labs.default)) "the Signal proxy gets a passthrough listener")
       (is (
-        (route labs.default "signal-proxy" "TLSRoute" "signal-proxy").hostnames
+        lib.elem "tls-signal-yourdomain-example-com" (listeners labs.edge)
+        && !(lib.elem "tls-signal-yourdomain-example-com" (listeners labs.default))
+      ) "the Signal proxy gets a passthrough listener (only when it's on)")
+      (is (
+        (route labs.edge "signal-proxy" "TLSRoute" "signal-proxy").hostnames
         == [ "signal.yourdomain.example.com" ]
       ) "the Signal proxy's TLSRoute")
       (is (
@@ -2055,11 +2063,12 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       !lib.hasInfix "cloudflare-api-token" (secretsScript labs.no-cloudflare)
     ) "Cloudflare off: the token isn't pushed")
     (is (!hasApp labs.default.nixidyEnv "backups") "backups are off by default")
-    (is (
-      hasApp labs.default.nixidyEnv "nextcloud" && hasApp labs.default.nixidyEnv "signal-proxy"
-    ) "Nextcloud and the Signal proxy are on by default")
+    (is (hasApp labs.default.nixidyEnv "nextcloud") "Nextcloud is on by default")
     (is (!hasApp labs.core-only.nixidyEnv "nextcloud") "nextcloud.enable = false: no Nextcloud")
-    (is (!hasApp labs.core-only.nixidyEnv "signal-proxy") "signalProxy.enable = false: no Signal proxy")
+    (is (
+      !hasApp labs.default.nixidyEnv "signal-proxy"
+      && hasApp (mkTestLab { overrides.apps.signal-proxy.enable = true; }).nixidyEnv "signal-proxy"
+    ) "the Signal proxy is a catalog app: off by default, on with apps.signal-proxy.enable")
     (is (
       !hasApp labs.core-only.nixidyEnv "nextcloud-db-dump"
     ) "no Nextcloud: backups without the DB dump")
@@ -2102,7 +2111,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     )
     (is (
       let
-        script = (master labs.default).systemd.services.argocd-bootstrap.script;
+        inherit ((master labs.default).systemd.services.argocd-bootstrap) script;
         after = lib.last (lib.splitString "Syncing Longhorn for the first time" script);
       in
       lib.hasInfix "Syncing Longhorn for the first time" script
@@ -2111,7 +2120,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     (is
       (
         let
-          script = (master labs.default).systemd.services.argocd-bootstrap.script;
+          inherit ((master labs.default).systemd.services.argocd-bootstrap) script;
           parts = lib.splitString "already bootstrapped" script;
         in
         lib.length parts == 2
@@ -2265,7 +2274,6 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     ) "per-app backups: VolSync may read the apps' files")
     (is (
       let
-        v = labs.single.nixidyEnv.config;
         apps' = apps labs.single.nixidyEnv;
       in
       !(lib.elem "longhorn" apps')
@@ -2344,7 +2352,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     (is (lib.elem "tpm2-device=auto" (master labs.encrypted).boot.initrd.luks.devices.crypted.crypttabExtraOpts) "encrypted: the TPM unlocks it at boot")
     (is (
       let
-        ssh = (master labs.encrypted).boot.initrd.network.ssh;
+        inherit ((master labs.encrypted).boot.initrd.network) ssh;
       in
       ssh.enable
       && ssh.port == 2222
@@ -2494,7 +2502,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && o.spec.url == lab.nixidyEnv.config.nixidy.target.repository
         && o.spec.ref.branch == "k8s-rendered"
       ) (fluxObjects lab)) "the GitRepository is the rendered branch")
-      (is ((fluxApp lab "longhorn").spec.suspend) "Longhorn is suspended (manual, like its Argo CD sync)")
+      (is (fluxApp lab "longhorn").spec.suspend "Longhorn is suspended (manual, like its Argo CD sync)")
       (is (lib.all (name: !(lib.elem "longhorn" (dependsOn lab name))) (
         apps lab.nixidyEnv
       )) "nothing waits for the suspended Longhorn")
@@ -2562,6 +2570,18 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         in
         lib.all (e: lib.all (f: e ? ${f}) g.interface) (lib.attrValues g.engines)
       ) "every GitOps engine provides the whole interface (gitops/default.nix)")
+      # Cilium's gateway: NixOS' reverse-path filter drops its proxy's traffic
+      # to the pods (off with Cilium, loose with flannel), and switching back to
+      # Traefik frees the address Cilium's Service holds.
+      (is (
+        !(master labs.cilium).networking.firewall.checkReversePath
+        && (master labs.default).networking.firewall.checkReversePath == "loose"
+      ) "the reverse-path filter: off with Cilium (its proxy's traffic), loose with flannel")
+      (is (
+        (master labs.cilium).systemd.services ? nixlab-gateway-handover
+        && !((master labs.cilium-gateway).systemd.services ? nixlab-gateway-handover)
+        && !((master labs.default).systemd.services ? nixlab-gateway-handover)
+      ) "with Cilium and Traefik, the master frees the gateway's address from Cilium's leftover Service")
       # A lab without Secrets has no age key: Argo CD's repo server (and its
       # KSOPS sidecar) starts anyway.
       (is (lib.hasInfix "optional: true" (builtins.readFile "${labs.argocd-only.nixidyEnv.environmentPackage}/argocd/Deployment-argocd-repo-server.yaml")) "Argo CD's repo server doesn't need the age key (labs without Secrets have none)")
@@ -2628,9 +2648,9 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       flags = m.services.k3s.extraFlags;
       app = name: lab.nixidyEnv.config.applications.${name};
       gatewayLab = labs.cilium-gateway;
-      gatewayObj = lib.findFirst (o: o.kind == "Gateway") null (
-        gatewayLab.nixidyEnv.config.applications.cilium-gateway.objects
-      );
+      gatewayObj = lib.findFirst (
+        o: o.kind == "Gateway"
+      ) null gatewayLab.nixidyEnv.config.applications.cilium-gateway.objects;
     in
     expect "cilium" [
       (is (lib.all (f: lib.hasInfix f flags) [
@@ -2896,7 +2916,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     in
     expect "native-apps" [
       (is (
-        (obj "whoami" "Service").spec ? selector == false
+        !(obj "whoami" "Service").spec ? selector
         &&
           lib.head slice.endpoints == {
             addresses = [ "192.168.1.10" ];
@@ -2939,7 +2959,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
             "8080"
           ]
       ) "its command becomes the container's entrypoint and arguments")
-      (is (m.services.uptime-kuma.enable) "a NixOS-module app runs from its module")
+      (is m.services.uptime-kuma.enable "a NixOS-module app runs from its module")
       (is (lib.all
         (d: lib.elem d (map (x: x.directory or x) m.environment.persistence."/persist".directories))
         [
@@ -3044,7 +3064,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && m.services.caddy.virtualHosts ? "kuma.home.arpa"
       ) "at <name>.<domain> through the gateway, or the host you give")
       (is (
-        m.services.vaultwarden.config.SIGNUPS_ALLOWED == false
+        !m.services.vaultwarden.config.SIGNUPS_ALLOWED
         && m.services.vaultwarden.config.DOMAIN == "https://vaultwarden.home.arpa"
       ) "an app's own settings reach it")
       (is (lib.elem "/var/lib/jellyfin" (
@@ -3068,11 +3088,11 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
           );
         in
         c.services.vaultwarden.config.SMTP_HOST == "smtp.example.com"
-        && c.services.vaultwarden.config.SIGNUPS_ALLOWED == true
+        && c.services.vaultwarden.config.SIGNUPS_ALLOWED
         && c.services.vaultwarden.config.ROCKET_PORT == 8222
       ) "apps.<name>.nixos reaches the app's service, and wins over the catalog's values (the rest stay)")
-      (is (lib.all
-        (
+      (is
+        (lib.all (
           e:
           lib.all (k: e.meta ? ${k}) [
             "category"
@@ -3080,18 +3100,21 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
             "homepage"
             "health"
           ]
-          && e ? native
-          && lib.all (k: e.native ? ${k}) [
-            "port"
-            "state"
-            "nixos"
-          ]
-        )
-        (lib.attrValues entries)
-      ) "every catalog entry says what it is and how to check it, with its native form complete")
-      (is (lib.all (e: e ? native && (e.meta.kubernetes or true)) (
-        lib.attrValues entries
-      )) "every app so far runs both ways, from its one NixOS form")
+          && (
+            e ? native
+            && lib.all (k: e.native ? ${k}) [
+              "port"
+              "state"
+              "nixos"
+            ]
+            || e ? module && e.meta.runtimes == [ "kubernetes" ]
+          )
+        ) (lib.attrValues entries))
+        "every catalog entry says what it is and how to check it: a complete NixOS form, or a module that says it's Kubernetes only"
+      )
+      (is (lib.all (
+        e: !(e ? native) || lib.elem "kubernetes" ((import ../lib { inherit lib; }).catalog.runtimesOf e)
+      ) (lib.attrValues entries)) "every app with a NixOS form runs both ways, from that one form")
       (is (refused {
         apps.jellyfin.runtime = "kubernetes";
       }) "Kubernetes asked for in a lab without k3s is refused")
@@ -3145,6 +3168,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     let
       n = (import ../lib { inherit lib; }).nodes;
       p = (import ../lib { inherit lib; }).priorities;
+      o = (import ../lib { inherit lib; }).oci;
       vars = {
         nodes = {
           b = {
@@ -3208,6 +3232,76 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         d.a.b._type == "override" && d.a.b.priority == 900 && d.c.priority == 900
       ) "priorities.deepDefault: each value at 900 (lists as a whole)")
       (is ((p.deepForce { x = "y"; }).x.priority == 50) "priorities.deepForce: each value at 50")
+      (is (
+        map o.seconds [
+          "5m"
+          "1h 30min"
+          "300"
+          "1h30m"
+        ] == [
+          300
+          5400
+          300
+          null
+        ]
+      ) "oci.seconds: systemd time spans, null when not understood")
+      (is (
+        map o.calendar [
+          "hourly"
+          "*:0/15"
+          "*-*-* *:00/10:00"
+          "Mon 04:00"
+        ] == [
+          3600
+          900
+          600
+          null
+        ]
+      ) "oci.calendar: the intervals services use, null otherwise")
+      # A NixOS app's service graph: Nextcloud's (a database, its setup, a
+      # setup after it, a timer, three users).
+      (is
+        (
+          let
+            g = o.graph {
+              inherit pkgs;
+              stateVersion = "26.05";
+              nixos =
+                { pkgs, ... }:
+                {
+                  services.nextcloud = {
+                    enable = true;
+                    package = pkgs.nextcloud32;
+                    hostName = "nc.example.org";
+                    config = {
+                      adminpassFile = "/run/secrets/adminpass";
+                      dbtype = "pgsql";
+                    };
+                    database.createLocally = true;
+                    configureRedis = true;
+                  };
+                };
+            };
+            names = map (u: u.name) g.units;
+            index = n: lib.lists.findFirstIndex (x: x == n) null names;
+            before = a: b: index a < index b;
+            cron = lib.findFirst (u: u.name == "nextcloud-cron") null g.units;
+          in
+          g.problems == [ ]
+          && before "postgresql" "postgresql-setup"
+          && before "postgresql-setup" "nextcloud-setup"
+          && before "nextcloud-setup" "phpfpm-nextcloud"
+          && cron.kind == "timer"
+          && cron.timer.every == 300
+          && lib.all (u: g.users ? ${u}) [
+            "nextcloud"
+            "nginx"
+            "postgres"
+          ]
+          && lib.elem "nginx" g.groups.nextcloud.members
+        )
+        "oci.graph: every unit the app starts, after what it's ordered after (a target's members too), its timers, its users"
+      )
     ];
 
   # Every catalog app that claims Kubernetes translates into a container
@@ -3289,9 +3383,6 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         app: kind:
         lib.findFirst (o: o.kind == kind) null (lab.nixidyEnv.config.applications.${app}.objects or [ ]);
       container = app: lib.head (obj app "Deployment").spec.template.spec.containers;
-      env =
-        app:
-        lib.listToAttrs (map (e: lib.nameValuePair e.name (e.value or null)) ((container app).env or [ ]));
       native = lab.nixidyEnv.config.nixlab.nativeApps;
     in
     expect "catalog-k8s" [
@@ -4384,8 +4475,41 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         ]
       ) "Nextcloud without its layers is reported")
       (is (
-        (k8sVars { ingress.enable = false; }).errors == [ "signalProxy.enable needs ingress.enable = true" ]
+        (k8sVars {
+          ingress.enable = false;
+          apps.signal-proxy.enable = true;
+        }).errors == [ "apps.signal-proxy needs ingress.enable = true" ]
       ) "the Signal proxy without ingress is reported")
+      (is (lib.elem
+        "apps.signal-proxy needs Cloudflare (cloudflare.enable): a public certificate and DNS name"
+        (k8sVars {
+          cloudflare.enable = false;
+          apps.signal-proxy.enable = true;
+        }).errors
+      ) "the Signal proxy without Cloudflare is reported, not skipped")
+      (is (lib.elem "telegramProxy moved to the App Catalog: apps.telegram-proxy.enable = true"
+        (k8sVars { telegramProxy.enable = true; }).errors
+      ) "the old settings say where they went")
+      (is (
+        (import ../modules/k8s/catalog.nix {
+          inherit lib;
+          userVars = {
+            kubernetes.enable = false;
+            apps.telegram-proxy.enable = true;
+          };
+        }).formErrors == [ "apps.telegram-proxy (Kubernetes only): needs kubernetes.enable = true" ]
+      ) "a proxy without k3s is reported: it runs only on Kubernetes")
+      (is (
+        (import ../modules/k8s/catalog.nix {
+          inherit lib;
+          userVars.apps.signal-proxy = {
+            enable = true;
+            nixos.foo = 1;
+          };
+        }).formErrors == [
+          "apps.signal-proxy.nixos: signal-proxy has no NixOS form to apply it to (it runs only on Kubernetes)"
+        ]
+      ) "apps.<name>.nixos on an app without a NixOS form is reported, not ignored")
       (is (
         (k8sVars {
           longhorn.enable = false;
@@ -4624,14 +4748,17 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   # nix run .#vm builds: the template's master as a local VM.
   local-vm =
     let
-      program =
-        (mkFlake {
+      inherit
+        ((mkFlake {
           src = ../template;
           vars = baseVars;
           secretsFile = testSecrets;
           allowUnencryptedSecrets = true;
           hardwareConfig = _: ../template/hosts/example/hardware-configuration.nix;
-        }).apps.x86_64-linux.vm.program;
+        }).apps.x86_64-linux.vm
+        )
+        program
+        ;
     in
     pkgs.runCommand "local-vm" { } ''
       grep -q 'run-tmaster-vm' ${program}
@@ -4696,7 +4823,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   # namespace gets created) and its retry (a failure isn't final).
   bootstrap-longhorn-sync =
     let
-      script = (master labs.default).systemd.services.argocd-bootstrap.script;
+      inherit ((master labs.default).systemd.services.argocd-bootstrap) script;
       program = lib.head (lib.splitString "' \\" (lib.last (lib.splitString "jq -c '" script)));
     in
     testLib.mkSandboxTest {
@@ -4731,7 +4858,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   # deploys shows its last deployed commit, one without shows nothing more.
   tool-status =
     let
-      status = (mkTools { vars = baseVars; }).status;
+      inherit ((mkTools { vars = baseVars; })) status;
       ssh = pkgs.writeShellScriptBin "fake-ssh" ''
         cmd="''${@: -1}"; host="''${@: -2:1}"
         case "$cmd" in
@@ -4767,7 +4894,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         builtins.toJSON (
           import ../lib/apps-data.nix {
             inherit lib;
-            config = labs.native-apps.nixidyEnv.config;
+            inherit (labs.native-apps.nixidyEnv) config;
           }
         )
       );
@@ -4898,7 +5025,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   };
   tool-install = import ./install.nix {
     inherit pkgs testLib;
-    install = (mkTools { vars = baseVars; }).install;
+    inherit ((mkTools { vars = baseVars; })) install;
   };
   # The template's placeholder SSH key: install refuses, before touching anything.
   tool-install-placeholder-key = testLib.mkSandboxTest {
@@ -4984,19 +5111,24 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   # Remote unlock of an encrypted node (tmaster encrypted here).
   tool-unlock = import ./unlock.nix {
     inherit pkgs testLib;
-    unlock =
-      (mkTools { vars = lib.recursiveUpdate baseVars { nodes.tmaster.encrypt = true; }; }).unlock;
+    inherit ((mkTools { vars = lib.recursiveUpdate baseVars { nodes.tmaster.encrypt = true; }; }))
+      unlock
+      ;
   };
   # The remote reinstall (a stub installer image: the real one is big).
   tool-reinstall = import ./reinstall.nix {
     inherit pkgs testLib;
-    reinstall =
-      (mkTools {
-        vars = baseVars;
-        installerImage =
-          pkgs.runCommand "installer-stub" { }
-            "mkdir $out && touch $out/bzImage $out/initrd && echo init=/stub > $out/cmdline";
-      }).reinstall;
+    inherit
+      (
+        (mkTools {
+          vars = baseVars;
+          installerImage =
+            pkgs.runCommand "installer-stub" { }
+              "mkdir $out && touch $out/bzImage $out/initrd && echo init=/stub > $out/cmdline";
+        })
+      )
+      reinstall
+      ;
   };
   # --new-cluster with per-app backups: back everything up first, restore it
   # into the new cluster as of then.
@@ -5105,19 +5237,23 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   vm-install = import ./vm/install.nix {
     inherit pkgs mkTestLab testLib;
     overrides = installVmOverrides;
-    install = (mkTools { vars = lib.recursiveUpdate baseVars installVmOverrides; }).install;
+    inherit ((mkTools { vars = lib.recursiveUpdate baseVars installVmOverrides; })) install;
   };
   # The same, for an encrypted node on a machine with a TPM.
   vm-install-encrypted = import ./vm/install.nix {
     inherit pkgs mkTestLab testLib;
     encrypted = true;
     overrides = lib.recursiveUpdate installVmOverrides { nodes.tworker.encrypt = true; };
-    install =
-      (mkTools {
-        vars = lib.recursiveUpdate baseVars (
-          lib.recursiveUpdate installVmOverrides { nodes.tworker.encrypt = true; }
-        );
-      }).install;
+    inherit
+      (
+        (mkTools {
+          vars = lib.recursiveUpdate baseVars (
+            lib.recursiveUpdate installVmOverrides { nodes.tworker.encrypt = true; }
+          );
+        })
+      )
+      install
+      ;
   };
   # NixOS VM test: HTTPS through the gateway (Traefik, Gateway API), with a
   # cert-manager certificate, behind the edge proxy (tests/vm/gateway.nix).
@@ -5349,6 +5485,26 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     inherit (nativeAppVm) overrides extraAppModules;
   };
   # Switching GitOps engines on a running cluster, both ways (tests/vm/gitops-switch.nix).
+  # Switching the gateway on a running cluster, both ways (tests/vm/gateway-switch.nix).
+  vm-gateway-switch = import ./vm/gateway-switch.nix {
+    inherit pkgs mkTestLab testLib;
+    labArgs = impl: {
+      secretsFile = ./vm/secrets.yaml;
+      overrides = allLayersOff // {
+        gitops.enable = true;
+        ingress = {
+          enable = true;
+          implementation = impl;
+        };
+        certManager.enable = true;
+        cloudflare.enable = false;
+        network.stack = "cilium";
+        nodes.tmaster.address = "192.168.1.1";
+        gitRepository = "http://192.168.1.1:8000/rendered.git";
+      };
+      extraAppModules = [ gatewayVmApp ];
+    };
+  };
   vm-gitops-switch = import ./vm/gitops-switch.nix {
     inherit pkgs mkTestLab testLib;
     labArgs = engine: {
