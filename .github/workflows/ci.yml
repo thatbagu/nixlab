@@ -34,10 +34,13 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          # A pull request's own commits (not the test merge with main, which
+          # also holds whatever main gained since); a push: what it brought.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           code=true
           if [ "$EVENT" != workflow_dispatch ] && git cat-file -e "$BASE^{commit}" 2>/dev/null \
-            && ! git diff --name-only "$BASE" HEAD | grep -qvE '^docs/|\.md$|^LICENSE$'; then
+            && ! git diff --name-only "$BASE...$HEAD_SHA" | grep -qvE '^docs/|\.md$|^LICENSE$'; then
             code=false
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
