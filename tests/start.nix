@@ -11,7 +11,11 @@ let
   inherit (pkgs) lib;
   stub = name: text: pkgs.writeShellScriptBin "nixlab-${name}" text;
   tools = {
-    init = stub "init" ''echo "shape=$NIXLAB_SHAPE" >> "$HOME/calls"'';
+    # As the real init does with --format toml: vars.nix moves to vars.toml.
+    init = stub "init" ''
+      echo "shape=$NIXLAB_SHAPE format=$NIXLAB_FORMAT" >> "$HOME/calls"
+      if [ "$NIXLAB_FORMAT" = toml ]; then mv vars.nix vars.toml; fi
+    '';
     secrets = stub "secrets" ''cat > /dev/null; echo "secrets $*" >> "$HOME/calls"'';
     discover = stub "discover" "echo '[]'";
     pair = stub "pair" ''
@@ -64,23 +68,23 @@ testLib.mkSandboxTest {
     }
     {
       desc = "with the confirmation given (NIXLAB_YES), it runs to the end";
-      succeed = "${answers} NIXLAB_YES=1 NIXLAB_USB_WRITTEN=1 nixlab-start </dev/null > out";
+      succeed = "${answers} NIXLAB_YES=1 NIXLAB_USB_WRITTEN=1 NIXLAB_FORMAT=toml nixlab-start </dev/null > out";
     }
     {
       desc = "the settings are written";
       succeed = lib.concatStringsSep " && " [
-        "grep -q '^  username = \"egor\";' vars.nix"
-        "grep -q '^  timezone = \"Asia/Almaty\";' vars.nix"
-        "grep -q '^  domain = \"home.arpa\";' vars.nix"
-        "grep -q '^  cloudflare.enable = false;' vars.nix"
-        "grep -q '^  gitRepository = \"https://github.com/someone/lab.git\";' vars.nix"
-        "grep -q '^  upstreamDns = \"192.168.7.1\";' vars.nix"
-        "grep -q '^  lan.subnet = \"192.168.7.0/24\";' vars.nix"
+        "grep -q '^  username = \"egor\";' vars.toml"
+        "grep -q '^  timezone = \"Asia/Almaty\";' vars.toml"
+        "grep -q '^  domain = \"home.arpa\";' vars.toml"
+        "grep -q '^  cloudflare.enable = false;' vars.toml"
+        "grep -q '^  gitRepository = \"https://github.com/someone/lab.git\";' vars.toml"
+        "grep -q '^  upstreamDns = \"192.168.7.1\";' vars.toml"
+        "grep -q '^  lan.subnet = \"192.168.7.0/24\";' vars.toml"
       ];
     }
     {
-      desc = "init ran with the lab's shape";
-      succeed = "grep -qx 'shape=simple' $HOME/calls";
+      desc = "init ran with the lab's shape and the settings' format";
+      succeed = "grep -qx 'shape=simple format=toml' $HOME/calls";
     }
     {
       desc = "it paired with the machine";
@@ -101,6 +105,14 @@ testLib.mkSandboxTest {
     {
       desc = "it ends with the router settings: the reservation for the machine's network card";
       succeed = "grep -q 'reserve 192.168.7.20 for aa:bb:cc:dd:ee:ff' out";
+    }
+    {
+      desc = "after init moved vars.nix away, it still finished: your user from memory, not the file";
+      succeed = "test ! -e vars.nix && grep -q 'Log in: ssh -i ~/.ssh/nixlab-cluster egor@192.168.7.20' out";
+    }
+    {
+      desc = "a lab whose settings aren't the template's vars.nix is refused (it sets up new labs)";
+      succeed = "out2=$(${answers} nixlab-start </dev/null 2>&1) && false || echo \"$out2\" | grep -q 'sets up new labs'";
     }
     {
       desc = "GitHub isn't touched";
