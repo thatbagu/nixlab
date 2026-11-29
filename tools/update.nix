@@ -33,7 +33,7 @@
 
 let
   # Where pinned images and charts live: the platform's, or your repo's.
-  digestDirs = if library then "system" else "apps";
+  digestDirs = if library then "modules lib" else "apps";
   chartsDir = if library then "modules/k8s/charts" else "charts";
   # Each VM test's preloaded images: those of its rendered apps (apps; left
   # out: every app in its render), plus the test's own fixtures (not part of

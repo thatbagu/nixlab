@@ -123,7 +123,7 @@ in
   // tools;
 
   # `nix fmt`: your repo's Nix in nixfmt's style (the official one, RFC 166).
-  formatter.${system} = pkgs.nixfmt;
+  formatter.${system} = pkgs.nixfmt-tree;
 
   # `nix develop`: nixlab, and everything the docs use.
   devShells.${system}.default = pkgs.mkShell {
