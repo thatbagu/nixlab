@@ -16,6 +16,13 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 #### The Signal and Telegram proxies are catalog apps, off by default (#197)
 `signalProxy.enable` and `telegramProxy.enable` become `apps.signal-proxy.enable` and `apps.telegram-proxy.enable`, in the App Catalog. The Signal proxy is no longer on by default with Cloudflare. Both run on Kubernetes only. The old settings fail with a message saying where they went.
 
+### New
+
+#### Switch the gateway on a running cluster (#199)
+Change `ingress.implementation` (Traefik ↔ Cilium's gateway) and deploy: the Gateway, with its certificates, moves to the new class, the old implementation's app goes, and the routes answer again at the same address. VM-tested both ways.
+
+### Fixes
+- **Cilium's gateway works (#199):** NixOS' reverse-path filter dropped the traffic of Cilium's proxy to the pods, so the gateway answered 503. It's off with Cilium (Cilium does its own source checks); flannel's is unchanged. Switching back to Traefik also frees the address Cilium's Service held.
 
 ### Under the hood
 - **Longhorn updates come one minor version at a time** (Renovate): each minor is its own pull request and none merges by itself. Longhorn only supports upgrading one minor at a time; v0.32.0 moved it from 1.11 to 1.13 in one step (fine for a fresh install; a lab on 1.11 should sync Longhorn through 1.12 when it can).

@@ -2570,6 +2570,18 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         in
         lib.all (e: lib.all (f: e ? ${f}) g.interface) (lib.attrValues g.engines)
       ) "every GitOps engine provides the whole interface (gitops/default.nix)")
+      # Cilium's gateway: NixOS' reverse-path filter drops its proxy's traffic
+      # to the pods (off with Cilium, loose with flannel), and switching back to
+      # Traefik frees the address Cilium's Service holds.
+      (is (
+        !(master labs.cilium).networking.firewall.checkReversePath
+        && (master labs.default).networking.firewall.checkReversePath == "loose"
+      ) "the reverse-path filter: off with Cilium (its proxy's traffic), loose with flannel")
+      (is (
+        (master labs.cilium).systemd.services ? nixlab-gateway-handover
+        && !((master labs.cilium-gateway).systemd.services ? nixlab-gateway-handover)
+        && !((master labs.default).systemd.services ? nixlab-gateway-handover)
+      ) "with Cilium and Traefik, the master frees the gateway's address from Cilium's leftover Service")
       # A lab without Secrets has no age key: Argo CD's repo server (and its
       # KSOPS sidecar) starts anyway.
       (is (lib.hasInfix "optional: true" (builtins.readFile "${labs.argocd-only.nixidyEnv.environmentPackage}/argocd/Deployment-argocd-repo-server.yaml")) "Argo CD's repo server doesn't need the age key (labs without Secrets have none)")
@@ -5503,6 +5515,26 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     inherit (nativeAppVm) overrides extraAppModules;
   };
   # Switching GitOps engines on a running cluster, both ways (tests/vm/gitops-switch.nix).
+  # Switching the gateway on a running cluster, both ways (tests/vm/gateway-switch.nix).
+  vm-gateway-switch = import ./vm/gateway-switch.nix {
+    inherit pkgs mkTestLab testLib;
+    labArgs = impl: {
+      secretsFile = ./vm/secrets.yaml;
+      overrides = allLayersOff // {
+        gitops.enable = true;
+        ingress = {
+          enable = true;
+          implementation = impl;
+        };
+        certManager.enable = true;
+        cloudflare.enable = false;
+        network.stack = "cilium";
+        nodes.tmaster.address = "192.168.1.1";
+        gitRepository = "http://192.168.1.1:8000/rendered.git";
+      };
+      extraAppModules = [ gatewayVmApp ];
+    };
+  };
   vm-gitops-switch = import ./vm/gitops-switch.nix {
     inherit pkgs mkTestLab testLib;
     labArgs = engine: {

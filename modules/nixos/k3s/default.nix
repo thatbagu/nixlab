@@ -209,7 +209,7 @@ in
       '';
       inherit (network.firewall) trustedInterfaces;
       # Strict reverse-path filtering drops asymmetric overlay/LB traffic.
-      checkReversePath = "loose";
+      checkReversePath = network.firewall.checkReversePath or "loose";
     };
     systemd.services.sshd.stopIfChanged = mkForce false;
 
