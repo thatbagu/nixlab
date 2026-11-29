@@ -1172,6 +1172,13 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       "every app's namespace is created (Flux doesn't, unlike Argo CD)")
     (is (lib.all (o: o.kind != "Namespace" || o.metadata.annotations."kustomize.toolkit.fluxcd.io/prune" == "disabled") (fluxObjects lab))
       "Flux never deletes the namespaces it creates")
+    # An app no longer rendered goes with what it deployed (Argo CD deletes
+    # its objects; volumes, CRDs, namespaces and the Gateway stay), but
+    # Longhorn: storage stays under volumes.
+    (is (lib.hasInfix "resources-finalizer.argocd.argoproj.io/background" (builtins.readFile "${labs.default.nixidyEnv.environmentPackage}/apps/Application-traefik.yaml"))
+      "a removed app's objects go with it (Argo CD's finalizer)")
+    (is (!(lib.hasInfix "finalizers" (builtins.readFile "${labs.default.nixidyEnv.environmentPackage}/apps/Application-longhorn.yaml")))
+      "but not Longhorn's: turning it off leaves storage in place")
     # Switching gateways (ingress.implementation): the old app's removal
     # leaves the Gateway (and its certificates) for the new one to adopt.
     (is (lib.hasInfix "Delete=false" (builtins.readFile "${labs.default.nixidyEnv.environmentPackage}/traefik/Gateway-nixlab.yaml"))

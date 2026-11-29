@@ -55,7 +55,7 @@ let
     { desc = "the Gateway uses ${impl}'s class"; waitUntil = "[ \"$(${className})\" = ${impl} ]"; timeout = 900; }
     { desc = "every app synced, by itself"; waitUntil = settled; timeout = 1800; }
     { desc = "the app answers again, at the same address"; waitUntil = answers; timeout = 900; }
-  ] ++ lib.optional (impl == "cilium") { desc = "Traefik is gone"; waitUntil = "! ${k} get namespace traefik"; timeout = 600; };
+  ] ++ lib.optional (impl == "cilium") { desc = "Traefik is gone (its app took its objects along)"; waitUntil = "! ${k} -n gateway-system get deployment traefik"; timeout = 600; };
 in
 testLib.mkVmTest {
   name = "nixlab-gateway-switch";

@@ -126,6 +126,13 @@ in
     prune = true;
   };
 
+  # An app no longer rendered (turned off in vars.nix, a removed app file)
+  # goes with what it deployed, not only its Application: Argo CD deletes
+  # its objects in the background. Volumes, CRDs, namespaces and the Gateway
+  # stay (protect-stateful, below). Longhorn opts out (services/core/
+  # longhorn.nix): storage isn't removed from under volumes.
+  nixidy.defaults.finalizer = "background";
+
 
   # Never let the GitOps controller delete storage, CRDs (would cascade to
   # every CR), namespaces or the Gateway, whether by pruning or by deleting
