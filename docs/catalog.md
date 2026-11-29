@@ -26,6 +26,7 @@ Every app here is tested: it comes up, answers over HTTPS through the gateway, a
 | `apps.<name>.runtime` | `"kubernetes"` or `"native"` (default: kubernetes when the lab runs k3s). |
 | `apps.<name>.node` | The node it runs on, by hostname (natively: default the first master; on Kubernetes: pins it). |
 | `apps.<name>.nixos` | Any NixOS setting for its service, over the catalog's (below), either way it runs. |
+| `apps.<name>.auth` | `true`: a login page in front ([vars.nix `auth`](./adding-charts.md#requiring-a-login)), on Kubernetes. For apps without a login of their own, reached only from a browser. |
 
 ### Changing anything else
 
@@ -45,7 +46,7 @@ The options are the app's NixOS module's (search them at [search.nixos.org/optio
 
 | App | What it is | Runs | Its own settings |
 |---|---|---|---|
-| [forgejo](https://forgejo.org) | Git hosting (Forgejo), with pull mirrors of other repositories: by default nixlab itself, so a copy stays at home. | native, kubernetes | `mirrors`: Repositories to keep mirrored, as clone URLs (default [ "https://github.com/thatbagu/nixlab" ]; [ ] for none). They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password., `signups`: Let new accounts sign up (default false: the nixlab account, an admin, makes them). |
+| [forgejo](https://forgejo.org) | Git hosting (Forgejo), with pull mirrors of other repositories if you list them. | native, kubernetes | `mirrors`: Repositories to keep mirrored, as clone URLs (default [ ]: none), e.g. [ "https://github.com/thatbagu/nixlab" ]. They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password., `signups`: Let new accounts sign up (default false: the nixlab account, an admin, makes them). |
 
 ## Media
 

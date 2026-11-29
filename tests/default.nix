@@ -3112,11 +3112,11 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && c.services.vaultwarden.config.SIGNUPS_ALLOWED
         && c.services.vaultwarden.config.ROCKET_PORT == 8222
       ) "apps.<name>.nixos reaches the app's service, and wins over the catalog's values (the rest stay)")
-      # Forgejo: nixlab mirrored by default, as many mirrors as listed, none
+      # Forgejo: no mirrors by default, as many as listed, none
       # with [ ]; its own module (native.extra) comes in with the settings.
-      (is (lib.hasInfix "https://github.com/thatbagu/nixlab" forgejoDefault.systemd.services.forgejo-mirrors.script) "Forgejo: nixlab is mirrored by default")
+      (is (!(forgejoDefault.systemd.services ? forgejo-mirrors)) "Forgejo: no mirrors by default")
       (is (
-        forgejoDefault.systemd.timers.forgejo-mirrors.timerConfig.OnUnitActiveSec == "1h"
+        forgejoTwo.systemd.timers.forgejo-mirrors.timerConfig.OnUnitActiveSec == "1h"
       ) "Forgejo: the mirrors are checked hourly")
       (is (lib.hasInfix "codeberg.org/forgejo/forgejo.git" forgejoTwo.systemd.services.forgejo-mirrors.script) "Forgejo: the mirrors you list")
       (is (!(forgejoNone.systemd.services ? forgejo-mirrors)) "Forgejo: no mirrors with [ ]")
@@ -4195,6 +4195,21 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         } (rule "private").filters
         && !(lib.any (f: f.type == "ExtensionRef") ((rule "public").filters or [ ]))
       ) "the protected app's route goes through the login, the other's doesn't")
+      (is (
+        let
+          e =
+            (mkTestLab (
+              lib.recursiveUpdate variants.auth {
+                overrides.apps.vaultwarden = {
+                  enable = true;
+                  auth = true;
+                };
+              }
+            )).nixidyEnv.config;
+          route = lib.findFirst (o: o.kind == "HTTPRoute") null e.applications.vaultwarden.objects;
+        in
+        lib.any (f: f.type == "ExtensionRef") (lib.head route.spec.rules).filters
+      ) "apps.<name>.auth puts the login in front of a catalog app")
       (is (
         (obj "private" "Middleware").metadata.namespace == "private"
         &&

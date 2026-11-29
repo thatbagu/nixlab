@@ -8,8 +8,11 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### New
 
-#### Forgejo in the App Catalog, mirroring nixlab (#204)
-`apps.forgejo.enable = true`: git hosting at `forgejo.<domain>`. It keeps pull mirrors of the repositories in `apps.forgejo.mirrors`, by default nixlab itself, so a copy of nixlab stays at home. On Kubernetes too, through the multi-service translator (Forgejo, its secrets step and the mirror job in one container).
+#### Forgejo in the App Catalog (#204)
+`apps.forgejo.enable = true`: git hosting at `forgejo.<domain>`. It keeps pull mirrors of the repositories you list in `apps.forgejo.mirrors` (none by default), e.g. a copy of a repo you depend on. On Kubernetes too, through the multi-service translator (Forgejo, its secrets step and the mirror job in one container).
+
+#### A login page for any catalog app (#204)
+`apps.<name>.auth = true` puts the lab's login page (vars.nix `auth`) in front of a catalog app, as for your own apps. Kubernetes only.
 
 ### Breaking
 

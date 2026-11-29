@@ -53,7 +53,8 @@ let
     name: app:
     cat.tagOf {
       inherit name nixpkgs;
-      settings = app;
+      # The login is the gateway's, not the image's.
+      settings = removeAttrs app [ "auth" ];
     };
 
   # The nixlab.app call for an app: natively its NixOS module; on Kubernetes
@@ -71,6 +72,9 @@ let
         inherit (e.native) port state;
         healthcheck = e.meta.health;
       }
+      # A login page in front (vars.nix auth; Kubernetes only: nixlab.app
+      # refuses it for native apps).
+      // lib.optionalAttrs (app.auth or false) { auth = true; }
       // (
         if app.runtime == "native" then
           { nixos = nixosOf name app; }

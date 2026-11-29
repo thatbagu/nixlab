@@ -1,11 +1,11 @@
 {
   meta = {
     category = "Development";
-    description = "Git hosting (Forgejo), with pull mirrors of other repositories: by default nixlab itself, so a copy stays at home.";
+    description = "Git hosting (Forgejo), with pull mirrors of other repositories if you list them.";
     homepage = "https://forgejo.org";
     health = "/api/healthz";
     settings = {
-      mirrors = ''Repositories to keep mirrored, as clone URLs (default [ "https://github.com/thatbagu/nixlab" ]; [ ] for none). They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password.'';
+      mirrors = ''Repositories to keep mirrored, as clone URLs (default [ ]: none), e.g. [ "https://github.com/thatbagu/nixlab" ]. They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password.'';
       signups = "Let new accounts sign up (default false: the nixlab account, an admin, makes them).";
     };
   };
@@ -49,7 +49,7 @@
       }:
       let
         cfg = config.services.forgejo;
-        mirrors = app.mirrors or [ "https://github.com/thatbagu/nixlab" ];
+        mirrors = app.mirrors or [ ];
         forgejo = lib.getExe cfg.package;
         api = "http://127.0.0.1:3000/api/v1";
       in
