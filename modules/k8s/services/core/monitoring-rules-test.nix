@@ -450,6 +450,63 @@
       ];
     }
     {
+      # A comparison error (sync Unknown) alerts after 30 minutes, Longhorn
+      # included; Progressing alerts after an hour, not before.
+      interval = "1m";
+      input_series = [
+        {
+          series = ''argocd_app_info{name="longhorn",sync_status="Unknown",health_status="Healthy"}'';
+          values = "1x90";
+        }
+        {
+          series = ''argocd_app_info{name="pihole",sync_status="Synced",health_status="Progressing"}'';
+          values = "1x90";
+        }
+      ];
+      alert_rule_test = [
+        {
+          eval_time = "20m";
+          alertname = "ArgoAppSyncUnknown";
+          exp_alerts = [ ];
+        }
+        {
+          eval_time = "40m";
+          alertname = "ArgoAppSyncUnknown";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                name = "longhorn";
+                sync_status = "Unknown";
+                health_status = "Healthy";
+              };
+              exp_annotations.summary = "Argo CD can't tell whether app longhorn is in sync (a comparison error?)";
+            }
+          ];
+        }
+        {
+          eval_time = "50m";
+          alertname = "ArgoAppProgressingTooLong";
+          exp_alerts = [ ];
+        }
+        {
+          eval_time = "70m";
+          alertname = "ArgoAppProgressingTooLong";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                name = "pihole";
+                sync_status = "Synced";
+                health_status = "Progressing";
+              };
+              exp_annotations.summary = "Argo CD app pihole has been Progressing for an hour";
+            }
+          ];
+        }
+      ];
+    }
+    {
       # Flux: a failing app and unreadable git alert; a suspended Longhorn
       # and a ready app don't.
       interval = "1m";
