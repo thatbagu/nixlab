@@ -105,8 +105,8 @@ rec {
     };
 
   # One web app: a Deployment, a Service, optional persistent volumes and an
-  # HTTPS route at https://<host> through the gateway (LAN, and VPN peers
-  # allowed to reach the LAN). Returns a nixidy module defining
+  # HTTPS route at https://<host> through the gateway (who reaches it:
+  # `exposure`, your LAN and the VPN by default). Returns a nixidy module defining
   # `applications.<name>` (and registering the host with the gateway).
   # Pod affinity that prefers worker nodes (labelled node-role=worker by
   # nixlab), keeping the master free for the control plane. Preferred, not

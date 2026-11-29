@@ -8,6 +8,14 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### Breaking
 
+#### Apps are private by default: exposure
+Every app now has an exposure level, `exposure = "lan" | "public" | "none"`, and the default is **`"lan"`**: only your LAN, the VPN (and the pod network) reach it; anyone else gets 403. Until now every routed app answered anyone who reached the gateway, so with port 443 forwarded (the edge proxy, a public site, the tunnel) every app was on the internet. An app that must be public says so: `exposure = "public"` on `webApp`, `app`, `composeApp`, `chartApp`, or `apps.<name>.exposure` for catalog apps. A host under one of `edge.domains` is public by default. `"none"` keeps the app without a route; `"vpn"` comes in a later release. nixlab's own pages: Pi-hole's and Grafana's are lan, the status page follows the new `statusPage.exposure` (`"lan"`), and the login page is public only if an app behind it is.
+- **Traefik:** an allow-list middleware on each lan route (Traefik's CRD provider is now on whenever there's one).
+- **Cilium's gateway:** lan apps move to a second gateway at a new address, `lanGatewayIp` (required once there's a lan route, Pi-hole's page included), open only to the LAN, the pod network and the VPN.
+- **Refused:** lan apps with the tunnel (everything through it comes from the master's address: make those apps public), and with k3s' own load balancer on several nodes (it hides the clients' addresses: turn MetalLB on).
+- **On one machine with k3s** (`profile = "single"`), Traefik now takes the node's ports 80 and 443 itself instead of through k3s' load balancer, which hid every client's address.
+- **Public DNS:** public apps now get a DDNS record at your public IP (with Cloudflare); lan apps get none. nixlab published no app record before (Cloudflare's ExternalDNS only takes objects annotated `nixlab/public: "true"`, unchanged), so a public app no longer needs a hand-made `cloudflare.ddns.records` entry; one you keep wins over nixlab's.
+
 #### The Signal and Telegram proxies are catalog apps, off by default (#197)
 `signalProxy.enable` and `telegramProxy.enable` become `apps.signal-proxy.enable` and `apps.telegram-proxy.enable`, in the App Catalog. The Signal proxy is no longer on by default with Cloudflare. Both run on Kubernetes only. The old settings fail with a message saying where they went.
 
@@ -21,6 +29,9 @@ Change `ingress.implementation` (Traefik ↔ Cilium's gateway) and deploy: the G
 
 ### Under the hood
 - **Longhorn updates come one minor version at a time** (Renovate): each minor is its own pull request and none merges by itself. Longhorn only supports upgrading one minor at a time; v0.32.0 moved it from 1.11 to 1.13 in one step (fine for a fresh install; a lab on 1.11 should sync Longhorn through 1.12 when it can).
+
+### Upgrading
+**Decide which apps are public.** After this release every app is lan unless it says otherwise: check each app that people reach from the internet (or through the tunnel) and give it `exposure = "public"` (`apps.<name>.exposure = "public"` for catalog apps). With Cilium's gateway, set `lanGatewayIp` to a free address in your pool (not the one your router forwards). With the tunnel, lan apps are refused: set those apps to `"public"` or `"none"`. With `metallb.enable = false` on several nodes, lan apps are refused: turn MetalLB on.
 
 ## v0.32.0: the App Catalog, switching GitOps engines live, several machines without Kubernetes
 

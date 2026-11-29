@@ -24,7 +24,7 @@ creates `apps/uptime-kuma.nix`, with the image pinned to its current digest:
 
 ```nix
 # apps/uptime-kuma.nix
-# uptime-kuma: https://uptime-kuma.<your domain> (LAN, and VPN peers allowed to reach it).
+# uptime-kuma: https://uptime-kuma.<your domain> (your LAN and the VPN: exposure = "lan").
 # All options: nixlab's docs/adding-charts.md (nixlab.webApp).
 { nixlab, ... }:
 
@@ -60,11 +60,41 @@ The options you'll use most:
 
 There are more (resources, sidecars, custom routes, extra Kubernetes objects): see [`nixlab.webApp` in Apps in Depth](./app-modules.md#nixlabwebapp).
 
-### Who can reach it
+### Who can reach an app: exposure
 
-Apps are **LAN-only by default**: their hostname resolves through Pi-hole to the gateway's LAN address (`nginxIp`). VPN peers in the `admin` group reach them too. For other groups, add `vars.nginxIp` to the group's `allowedNetworks` and to the peer's `AllowedIPs` (see [WireGuard VPN](./wireguard.md#access-groups)).
+Every app has an exposure level, one setting that decides who reaches it. **Apps are private unless you say otherwise.**
 
-Nothing is published to the internet: the Cloudflare ExternalDNS instance only publishes objects annotated `nixlab/public: "true"`. Exposing an app publicly also needs port forwarding to `nginxIp` and some thought about its authentication; think twice about it.
+| `exposure` | Who reaches it | Route | Public DNS (with Cloudflare) |
+|---|---|---|---|
+| `"lan"` (default) | your LAN and the VPN | yes, with an allow-list by client address | none: Pi-hole resolves it on the LAN |
+| `"public"` | anyone who reaches your gateway | yes | a record at your public IP (DDNS) |
+| `"none"` | nobody: the app runs, cluster-internal | none | none |
+| `"vpn"` | not yet: comes in a later release (refused for now: use `"lan"`) | | |
+
+```nix
+# apps/myapp.nix
+nixlab.webApp {
+  name = "myapp";
+  # ...
+  exposure = "public"; # on the internet (think about its login: auth = true below)
+}
+```
+
+`exposure` works the same on `nixlab.webApp`, `nixlab.app` (both runtimes), `nixlab.composeApp` and `nixlab.chartApp`, and for catalog apps as `apps.<name>.exposure` in `vars.nix` (each catalog app has its own default, shown in the [catalog](./catalog.md)). `host = null` still means no route at all.
+
+**Defaults.** `"lan"`, except for a host under one of `edge.domains` (other domains your gateway serves, such as a public website), which is `"public"`; an explicit `exposure` always wins. nixlab's own pages: Pi-hole's and Grafana's are lan; the status page follows `statusPage.exposure` (`"lan"`); the login page (`login.<domain>`) is public as soon as one app behind the login is public (whoever reaches the app must reach its login, and the page only lets in `auth.allowedEmails`), otherwise lan. The Signal and Telegram proxies are public by nature: they're for people elsewhere, routed by the edge proxy rather than as apps, so they take no `exposure`.
+
+**How "lan" is enforced.** By the client's address: `lan.subnet`, the pod network (`10.42.0.0/16`: VPN users reach the gateway through the WireGuard pod, and in-cluster callers come from it) and `vpn.subnet`. Anyone else gets `403 Forbidden`.
+
+- **Traefik** (the default gateway): an allow-list middleware on the app's route. Traefik sees each client's own address: through the edge proxy by the PROXY protocol (trusted only from the pod network, which only HAProxy may use to reach Traefik), and otherwise because the gateway's LoadBalancer Service keeps it (`externalTrafficPolicy: Local`; MetalLB and Cilium then answer only from the node running Traefik). k3s' own load balancer (`profile = "single"`, or MetalLB off) hides it, so on one machine Traefik takes the node's ports 80 and 443 itself instead; on several nodes without MetalLB, lan apps are refused.
+- **Cilium's gateway** (`ingress.implementation = "cilium"`): the Gateway API has no per-route source filter, so lan apps get a second gateway at its own address, `lanGatewayIp` (from your pool, and not the one your router forwards). Its Service takes only the ranges above (`loadBalancerSourceRanges`, enforced by Cilium's load balancer before the traffic reaches Envoy), and Pi-hole resolves lan apps' names to it.
+- **Without Kubernetes:** Caddy answers lan apps only from `lan.subnet`, `vpn.subnet` and the machine itself.
+
+**What it doesn't do.** The allow-list is by address, so every device on your LAN reaches lan apps, guests included: it's not a login (`auth = true` and SSO are), nor network isolation. It's refused where the address can't be trusted: with the tunnel (`tunnel.enable`: everything through it arrives from the master's own address, so set your apps to `"public"` or `"none"`; Pi-hole's and Grafana's own pages are then reachable through the tunnel too, behind their passwords). IPv6: the gateway's addresses are IPv4 (k3s and MetalLB are set up single-stack), and natively Caddy refuses lan apps to any IPv6 client but the machine itself (`::1`), so a node's global IPv6 address doesn't open them. Exposing an app publicly also needs port 443 forwarded to `nginxIp` and some thought about its login.
+
+**Public DNS.** With Cloudflare, public apps get a record at your public IP, kept by the DDNS job (with `vpn.<domain>` and your `cloudflare.ddns.records`, which win for a name you list yourself); lan apps get none. Before this, nixlab published no record for any app. Cloudflare's ExternalDNS publishes only objects you annotate `nixlab/public: "true"` yourself (nixlab's routes never are: their records would point at the gateway's LAN address).
+
+VPN peers in the `admin` group reach lan apps; for other groups, add `vars.nginxIp` (and `lanGatewayIp` with Cilium's gateway) to the group's `allowedNetworks` and to the peer's `AllowedIPs` (see [WireGuard VPN](./wireguard.md#access-groups)).
 
 ## Requiring a login
 
