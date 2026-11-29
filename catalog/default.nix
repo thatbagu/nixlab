@@ -19,6 +19,17 @@
 { lib }:
 
 let
-  files = lib.filterAttrs (n: t: t == "regular" && lib.hasSuffix ".nix" n && !(lib.elem n [ "default.nix" "page.nix" "lib.nix" ])) (builtins.readDir ./.);
+  files = lib.filterAttrs (
+    n: t:
+    t == "regular"
+    && lib.hasSuffix ".nix" n
+    && !(lib.elem n [
+      "default.nix"
+      "page.nix"
+      "lib.nix"
+    ])
+  ) (builtins.readDir ./.);
 in
-lib.mapAttrs' (file: _: lib.nameValuePair (lib.removeSuffix ".nix" file) (import (./. + "/${file}"))) files
+lib.mapAttrs' (
+  file: _: lib.nameValuePair (lib.removeSuffix ".nix" file) (import (./. + "/${file}"))
+) files

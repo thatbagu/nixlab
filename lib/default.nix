@@ -8,7 +8,10 @@
 #   ddns        Cloudflare DDNS, the same in both runtimes (ddns.nix)
 #   webApp, app, composeApp, chartApp, database, ...: apps on the platform
 #               (k8s-apps.nix), given the settings (userVars)
-{ lib, userVars ? null }:
+{
+  lib,
+  userVars ? null,
+}:
 
 let
   nodes = import ./nodes.nix { inherit lib; };
@@ -18,7 +21,13 @@ let
   catalog = import ./catalog.nix { inherit lib oci priorities; };
 in
 {
-  inherit nodes priorities oci ddns catalog;
+  inherit
+    nodes
+    priorities
+    oci
+    ddns
+    catalog
+    ;
   inherit (priorities) deepDefault deepForce;
 }
 // lib.optionalAttrs (userVars != null) (import ./k8s-apps.nix { inherit lib userVars; })

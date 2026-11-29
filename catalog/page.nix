@@ -6,8 +6,14 @@ let
   cat = (import ../lib { inherit lib; }).catalog;
   catalog = cat.entries;
   byCategory = lib.groupBy (n: catalog.${n}.meta.category) (lib.attrNames catalog);
-  row = n: let m = catalog.${n}.meta; in
-    "| [${n}](${m.homepage}) | ${m.description} | ${lib.concatStringsSep ", " (cat.runtimesOf catalog.${n})} | ${lib.concatStringsSep ", " (lib.mapAttrsToList (s: d: "`${s}`: ${d}") (m.settings or { }))} |";
+  row =
+    n:
+    let
+      m = catalog.${n}.meta;
+    in
+    "| [${n}](${m.homepage}) | ${m.description} | ${
+      lib.concatStringsSep ", " (cat.runtimesOf catalog.${n})
+    } | ${lib.concatStringsSep ", " (lib.mapAttrsToList (s: d: "`${s}`: ${d}") (m.settings or { }))} |";
 in
 ''
   <!-- Generated from catalog/ by catalog/page.nix: don't edit by hand.
@@ -52,11 +58,13 @@ in
 
   The options are the app's NixOS module's (search them at [search.nixos.org/options](https://search.nixos.org/options)). For anything beyond settings: natively, a NixOS module of your own in `flake.nix` (`extraNixosModules`); for the Kubernetes objects, an app module of your own in `apps/` (it can set `applications.<name>`).
 
-  ${lib.concatStrings (lib.mapAttrsToList (cat: names: ''
+  ${lib.concatStrings (
+    lib.mapAttrsToList (cat: names: ''
 
-  ## ${cat}
+      ## ${cat}
 
-  | App | What it is | Runs | Its own settings |
-  |---|---|---|---|
-  ${lib.concatMapStringsSep "\n" row names}
-  '') byCategory)}''
+      | App | What it is | Runs | Its own settings |
+      |---|---|---|---|
+      ${lib.concatMapStringsSep "\n" row names}
+    '') byCategory
+  )}''

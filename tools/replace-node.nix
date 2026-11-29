@@ -4,14 +4,30 @@
 # (or vars.toml) becomes the new one's (same role, tags, disk), the new
 # machine is installed (nixlab install), and once it's Ready the old node
 # object and its Longhorn disk are forgotten. <target>: root@<its IP>.
-{ pkgs, lib, vars, mkTool, varsPath, ... }:
+{
+  pkgs,
+  lib,
+  vars,
+  mkTool,
+  varsPath,
+  ...
+}:
 
 let
   k8s = import ../modules/k8s/vars.nix vars;
 in
 mkTool {
   name = "replace-node";
-  runtimeInputs = with pkgs; [ coreutils gnugrep gnused gawk git jq nix openssh ];
+  runtimeInputs = with pkgs; [
+    coreutils
+    gnugrep
+    gnused
+    gawk
+    git
+    jq
+    nix
+    openssh
+  ];
   text = ''
     usage() { echo "usage: nixlab replace-node <old> <new> <root@IP> [--disk /dev/sda] [--no-wait] [--yes] [--dry-run]" >&2; exit 2; }
     old=''${1:-}; new=''${2:-}; target=''${3:-}
@@ -82,7 +98,9 @@ mkTool {
       echo "  - in $file: replace $oldKey's entry with $new ($address)"
       echo "  - install $new: nixlab install $new $target --yes"
       [[ $wait == 1 ]] && echo "  - wait for $new to be Ready"
-      echo "  - delete the node $oldHost from the cluster${if k8s.layers.longhorn then ", and forget its Longhorn disk" else ""}"
+      echo "  - delete the node $oldHost from the cluster${
+        if k8s.layers.longhorn then ", and forget its Longhorn disk" else ""
+      }"
       exit 0
     fi
     if [[ $yes == 0 ]]; then

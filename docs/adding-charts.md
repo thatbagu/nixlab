@@ -230,7 +230,7 @@ Then run `nixlab secrets sync` (it creates `secrets/k8s/myapp/myapp-credentials.
 
 ## Preview and deploy
 
-Render locally and look at the output (one directory per app):
+`nix fmt` formats your app files (and the rest of your repo's Nix) with nixfmt. Render locally and look at the output (one directory per app):
 
 ```bash
 nixlab render

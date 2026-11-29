@@ -9,12 +9,20 @@
 # - nobody outside the VPN gets an identity: a request from the cluster (not
 #   a VPN address) with a forged X-Remote-User: alice gets no login
 # - pods reach the provider at auth.<domain> (the cluster DNS rewrite)
-{ pkgs, mkTestLab, testLib, overrides }:
+{
+  pkgs,
+  mkTestLab,
+  testLib,
+  overrides,
+}:
 
 let
   inherit (pkgs) lib;
   images = (import ./images.nix { inherit pkgs; }).vm-sso;
-  lab = mkTestLab { secretsFile = ./secrets.yaml; inherit overrides; };
+  lab = mkTestLab {
+    secretsFile = ./secrets.yaml;
+    inherit overrides;
+  };
   domain = "yourdomain.example.com";
   authHost = "auth.${domain}";
   k = "k3s kubectl";
@@ -27,7 +35,12 @@ let
   # login). Extra arguments go to every curl call (e.g. a forged header).
   oidcLogin = pkgs.writeShellApplication {
     name = "oidc-login";
-    runtimeInputs = with pkgs; [ curl jq coreutils gnused ];
+    runtimeInputs = with pkgs; [
+      curl
+      jq
+      coreutils
+      gnused
+    ];
     text = ''
       ip=$1; shift
       c=(curl -sk --max-time 20 --resolve "${authHost}:443:$ip" "$@")
@@ -64,7 +77,12 @@ testLib.mkVmTest {
       cores = 4;
       diskSize = 8192;
       emptyDiskImages = [ 12288 ];
-      fileSystems."/persist" = { device = "/dev/vdb"; fsType = "ext4"; autoFormat = true; neededForBoot = true; };
+      fileSystems."/persist" = {
+        device = "/dev/vdb";
+        fsType = "ext4";
+        autoFormat = true;
+        neededForBoot = true;
+      };
     };
     system.activationScripts = {
       vmTestAgeKey.text = ''
@@ -81,21 +99,28 @@ testLib.mkVmTest {
     environment.systemPackages = [ oidcLogin ];
   };
 
-  extraNodes.client = { nodes, ... }: {
-    networking.wg-quick.interfaces.wg0 = {
-      address = [ "10.0.100.2/32" ]; # alice (tests/default.nix)
-      privateKeyFile = "${./alice-wg-private.key}";
-      peers = [{
-        publicKey = serverPublicKey;
-        # By IPv4: the test network also gives tmaster an IPv6 address, which
-        # the (IPv4-only) cluster doesn't listen on.
-        endpoint = "${nodes.tmaster.networking.primaryIPAddress}:51820";
-        allowedIPs = [ "10.0.100.0/24" ];
-        persistentKeepalive = 5;
-      }];
+  extraNodes.client =
+    { nodes, ... }:
+    {
+      networking.wg-quick.interfaces.wg0 = {
+        address = [ "10.0.100.2/32" ]; # alice (tests/default.nix)
+        privateKeyFile = "${./alice-wg-private.key}";
+        peers = [
+          {
+            publicKey = serverPublicKey;
+            # By IPv4: the test network also gives tmaster an IPv6 address, which
+            # the (IPv4-only) cluster doesn't listen on.
+            endpoint = "${nodes.tmaster.networking.primaryIPAddress}:51820";
+            allowedIPs = [ "10.0.100.0/24" ];
+            persistentKeepalive = 5;
+          }
+        ];
+      };
+      environment.systemPackages = [
+        oidcLogin
+        pkgs.iputils
+      ];
     };
-    environment.systemPackages = [ oidcLogin pkgs.iputils ];
-  };
 
   subtests = [
     {
@@ -104,56 +129,108 @@ testLib.mkVmTest {
         { waitForUnit = "k3s.service"; }
         { waitUntil = "${k} get nodes | grep -w Ready"; }
         # Without GitOps the master decrypts and applies the Secrets.
-        { waitForUnit = "nixlab-k8s-secrets.service"; timeout = 600; }
-        { desc = "the Secrets are delivered";
-          waitUntil = "${k} -n wireguard-system get secret wireguard-secrets"; timeout = 600; }
-        { waitUntil = "${k} -n wireguard-system wait --for=condition=Ready certificate/nextcloud-tls --timeout=10s"; timeout = 900; }
-        { waitUntil = "${k} -n wireguard-system rollout status deploy/wireguard --timeout=10s"; timeout = 600; }
+        {
+          waitForUnit = "nixlab-k8s-secrets.service";
+          timeout = 600;
+        }
+        {
+          desc = "the Secrets are delivered";
+          waitUntil = "${k} -n wireguard-system get secret wireguard-secrets";
+          timeout = 600;
+        }
+        {
+          waitUntil = "${k} -n wireguard-system wait --for=condition=Ready certificate/nextcloud-tls --timeout=10s";
+          timeout = 900;
+        }
+        {
+          waitUntil = "${k} -n wireguard-system rollout status deploy/wireguard --timeout=10s";
+          timeout = 600;
+        }
       ];
     }
     {
       name = "pods reach the provider at auth.<domain>";
       steps = [
         # A separate pod, like an app (e.g. Nextcloud) exchanging a code.
-        { succeed = "${k} -n default run probe --image=${import ./image-ref.nix "vm-sso" "alpine"} --image-pull-policy=IfNotPresent --restart=Never --command -- sleep 3600"; }
+        {
+          succeed = "${k} -n default run probe --image=${
+            import ./image-ref.nix "vm-sso" "alpine"
+          } --image-pull-policy=IfNotPresent --restart=Never --command -- sleep 3600";
+        }
         { waitUntil = "${k} -n default wait --for=condition=Ready pod/probe --timeout=10s"; }
-        { desc = "auth.<domain> resolves to the VPN pod's proxy Service (cluster DNS rewrite)";
-          waitUntil = "${k} -n default exec probe -- nslookup ${authHost} | grep -c \"$(${k} -n wireguard-system get svc wireguard-proxy -o jsonpath='{.spec.clusterIP}')\" >/dev/null"; }
-        { desc = "and serves the provider's discovery document";
-          waitUntil = "${k} -n default exec probe -- wget -qO- --no-check-certificate https://${authHost}/.well-known/openid-configuration | grep -c '\"issuer\": *\"https://${authHost}\"' >/dev/null"; }
+        {
+          desc = "auth.<domain> resolves to the VPN pod's proxy Service (cluster DNS rewrite)";
+          waitUntil = "${k} -n default exec probe -- nslookup ${authHost} | grep -c \"$(${k} -n wireguard-system get svc wireguard-proxy -o jsonpath='{.spec.clusterIP}')\" >/dev/null";
+        }
+        {
+          desc = "and serves the provider's discovery document";
+          waitUntil = "${k} -n default exec probe -- wget -qO- --no-check-certificate https://${authHost}/.well-known/openid-configuration | grep -c '\"issuer\": *\"https://${authHost}\"' >/dev/null";
+        }
       ];
     }
     {
       name = "alice connects to the VPN";
       steps = [
-        { on = "client"; waitForUnit = "wg-quick-wg0.service"; }
-        { on = "client"; waitUntil = "ping -c1 -W2 10.0.100.1"; timeout = 300; }
+        {
+          on = "client";
+          waitForUnit = "wg-quick-wg0.service";
+        }
+        {
+          on = "client";
+          waitUntil = "ping -c1 -W2 10.0.100.1";
+          timeout = 300;
+        }
       ];
     }
     {
       name = "alice is signed in without a password";
       steps = [
-        { on = "client"; desc = "a real OIDC login returns an ID token for alice";
-          waitUntil = "[ \"$(oidc-login 10.0.100.1)\" = alice ]"; timeout = 120; }
+        {
+          on = "client";
+          desc = "a real OIDC login returns an ID token for alice";
+          waitUntil = "[ \"$(oidc-login 10.0.100.1)\" = alice ]";
+          timeout = 120;
+        }
       ];
     }
     {
       name = "nobody can impersonate anyone";
       steps = [
-        { on = "client"; desc = "alice claiming to be bob still gets alice";
-          succeed = "[ \"$(oidc-login 10.0.100.1 -H 'X-Remote-User: bob')\" = alice ]"; }
-        { on = "client"; desc = "...nor through Dex's other identity headers (ID, name, email, groups)";
-          succeed = lib.concatStringsSep " && " (map (claim:
-            "[ \"$(CLAIM=${claim} oidc-login 10.0.100.1 -H 'X-Remote-User-Id: bob' -H 'X-Remote-User-Name: bob' -H 'X-Remote-User-Email: bob@example.com' -H 'X-Remote-Group: admins' -H 'X-Remote-Groups: admins')\" = \"$(CLAIM=${claim} oidc-login 10.0.100.1)\" ]")
-            [ "sub" "name" "email" "groups" ]); }
-        { desc = "a non-VPN address with a forged header gets no login";
-          fail = "oidc-login \"$(${k} -n wireguard-system get svc wireguard-proxy -o jsonpath='{.spec.clusterIP}')\" -H 'X-Remote-User: alice'"; }
+        {
+          on = "client";
+          desc = "alice claiming to be bob still gets alice";
+          succeed = "[ \"$(oidc-login 10.0.100.1 -H 'X-Remote-User: bob')\" = alice ]";
+        }
+        {
+          on = "client";
+          desc = "...nor through Dex's other identity headers (ID, name, email, groups)";
+          succeed = lib.concatStringsSep " && " (
+            map
+              (
+                claim:
+                "[ \"$(CLAIM=${claim} oidc-login 10.0.100.1 -H 'X-Remote-User-Id: bob' -H 'X-Remote-User-Name: bob' -H 'X-Remote-User-Email: bob@example.com' -H 'X-Remote-Group: admins' -H 'X-Remote-Groups: admins')\" = \"$(CLAIM=${claim} oidc-login 10.0.100.1)\" ]"
+              )
+              [
+                "sub"
+                "name"
+                "email"
+                "groups"
+              ]
+          );
+        }
+        {
+          desc = "a non-VPN address with a forged header gets no login";
+          fail = "oidc-login \"$(${k} -n wireguard-system get svc wireguard-proxy -o jsonpath='{.spec.clusterIP}')\" -H 'X-Remote-User: alice'";
+        }
       ];
     }
   ];
 
   onFailure = [
-    { on = "client"; cmd = "wg show; getent hosts tmaster; ip route"; }
+    {
+      on = "client";
+      cmd = "wg show; getent hosts tmaster; ip route";
+    }
     "${k} -n wireguard-system exec deploy/wireguard -c wireguard -- wg show"
     "${k} -n wireguard-system logs deploy/wireguard -c wireguard --tail=80"
     "${k} -n wireguard-system logs deploy/wireguard -c setup-config --tail=20"

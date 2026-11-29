@@ -1,6 +1,8 @@
 { config, lib, ... }:
-let inherit (lib) types mkOption;
-in {
+let
+  inherit (lib) types mkOption;
+in
+{
   options.diskConfig = {
     device = mkOption {
       type = types.str;
@@ -56,16 +58,25 @@ in {
               root = {
                 name = "root";
                 size = "100%";
-                content = let pv = { type = "lvm_pv"; vg = "root_vg"; }; in
-                  if config.diskConfig.encrypt then {
-                    type = "luks";
-                    name = "crypted";
-                    # The recovery passphrase (secrets.yaml), only while
-                    # installing: nixlab install puts it there.
-                    passwordFile = "/tmp/disk.key";
-                    settings.allowDiscards = true;
-                    content = pv;
-                  } else pv;
+                content =
+                  let
+                    pv = {
+                      type = "lvm_pv";
+                      vg = "root_vg";
+                    };
+                  in
+                  if config.diskConfig.encrypt then
+                    {
+                      type = "luks";
+                      name = "crypted";
+                      # The recovery passphrase (secrets.yaml), only while
+                      # installing: nixlab install puts it there.
+                      passwordFile = "/tmp/disk.key";
+                      settings.allowDiscards = true;
+                      content = pv;
+                    }
+                  else
+                    pv;
               };
             };
           };
@@ -81,13 +92,21 @@ in {
                 type = "btrfs";
                 extraArgs = [ "-f" ];
                 subvolumes = {
-                  "/root" = { mountpoint = "/"; };
+                  "/root" = {
+                    mountpoint = "/";
+                  };
                   "/persist" = {
-                    mountOptions = [ "subvol=persist" "noatime" ];
+                    mountOptions = [
+                      "subvol=persist"
+                      "noatime"
+                    ];
                     mountpoint = "/persist";
                   };
                   "/nix" = {
-                    mountOptions = [ "subvol=nix" "noatime" ];
+                    mountOptions = [
+                      "subvol=nix"
+                      "noatime"
+                    ];
                     mountpoint = "/nix";
                   };
                 };

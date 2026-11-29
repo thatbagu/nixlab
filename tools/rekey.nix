@@ -6,7 +6,15 @@
 #      key. You commit and push.
 #   2. rekey --finish: once that's pushed, the old key goes everywhere. Your
 #      workstation's copy is set aside in <keyfile>.retired-<date>.
-{ pkgs, lib, nixlab, vars, mkTool, secretsPath, ... }:
+{
+  pkgs,
+  lib,
+  nixlab,
+  vars,
+  mkTool,
+  secretsPath,
+  ...
+}:
 
 let
   addressOf = nixlab.nodes.sshAddress;
@@ -15,7 +23,15 @@ let
 in
 mkTool {
   name = "rekey";
-  runtimeInputs = with pkgs; [ age sops openssh gnused gnugrep coreutils git ];
+  runtimeInputs = with pkgs; [
+    age
+    sops
+    openssh
+    gnused
+    gnugrep
+    coreutils
+    git
+  ];
   text = ''
     finish=0 dry=0
     for a in "$@"; do
@@ -30,7 +46,11 @@ mkTool {
     SSH=''${NIXLAB_SSH:-ssh}
     user=${lib.escapeShellArg vars.username}
     addresses=(${lib.concatMapStringsSep " " (n: lib.escapeShellArg (addressOf n)) nodes})
-    masters=(${lib.concatMapStringsSep " " (n: lib.escapeShellArg (addressOf n)) (lib.filter (n: n.master or false) nodes)})
+    masters=(${
+      lib.concatMapStringsSep " " (n: lib.escapeShellArg (addressOf n)) (
+        lib.filter (n: n.master or false) nodes
+      )
+    })
     [[ -r "$AGE_KEY" ]] || { echo "Can't read your age key ($AGE_KEY); point SOPS_AGE_KEY_FILE at it." >&2; exit 1; }
     [[ -f .sops.yaml && -f "$SECRETS" ]] || { echo "Run this in your nixlab repository (.sops.yaml, $SECRETS)." >&2; exit 1; }
 

@@ -1,9 +1,17 @@
-{ lib, charts, vars, ... }:
+{
+  lib,
+  charts,
+  vars,
+  ...
+}:
 
 {
   # Longhorn - distributed storage. Manual sync only: a bad push must never
   # reach storage without someone pressing Sync.
   applications.longhorn = lib.mkIf vars.layers.longhorn {
+    # Turning Longhorn off leaves it in place: removing storage from under
+    # existing volumes would strand their data (nixidy.nix: finalizer).
+    finalizer = "non-cascading";
     namespace = vars.namespaces.longhorn;
     syncWave = 0;
     syncPolicy.autoSync = {
@@ -15,8 +23,7 @@
       chart = charts.longhorn.longhorn;
       # Drop the chart's pre-delete uninstall Job so no Argo operation can ever
       # run it against live volumes.
-      transformer = lib.filter (obj:
-        !(obj.kind == "Job" && obj.metadata.name == "longhorn-uninstall"));
+      transformer = lib.filter (obj: !(obj.kind == "Job" && obj.metadata.name == "longhorn-uninstall"));
       values = {
         # The chart's pre-upgrade check is an Argo CD PreSync hook that needs
         # Longhorn's service account, which only the sync itself creates: on a

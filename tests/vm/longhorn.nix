@@ -4,11 +4,19 @@
 # - Longhorn runs, and its backup target (the NFS share) is available
 # - a volume with known data backs up, and the backup completes
 # - restored into a brand-new volume, the data matches byte for byte
-{ pkgs, mkTestLab, testLib, overrides }:
+{
+  pkgs,
+  mkTestLab,
+  testLib,
+  overrides,
+}:
 
 let
   images = (import ./images.nix { inherit pkgs; }).vm-longhorn;
-  lab = mkTestLab { secretsFile = ./secrets.yaml; inherit overrides; };
+  lab = mkTestLab {
+    secretsFile = ./secrets.yaml;
+    inherit overrides;
+  };
   k = "k3s kubectl";
   lh = "${k} -n longhorn-system";
 
@@ -81,7 +89,12 @@ testLib.mkVmTest {
       cores = 4;
       diskSize = 12288;
       emptyDiskImages = [ 16384 ];
-      fileSystems."/persist" = { device = "/dev/vdb"; fsType = "ext4"; autoFormat = true; neededForBoot = true; };
+      fileSystems."/persist" = {
+        device = "/dev/vdb";
+        fsType = "ext4";
+        autoFormat = true;
+        neededForBoot = true;
+      };
     };
     system.activationScripts = {
       vmTestAgeKey.text = ''
@@ -96,8 +109,14 @@ testLib.mkVmTest {
       exports = "/export/backups *(rw,sync,no_subtree_check,no_root_squash,insecure)";
     };
     systemd.tmpfiles.rules = [ "d /export/backups 0777 root root -" ];
-    networking.firewall.allowedTCPPorts = [ 2049 111 ];
-    networking.firewall.allowedUDPPorts = [ 2049 111 ];
+    networking.firewall.allowedTCPPorts = [
+      2049
+      111
+    ];
+    networking.firewall.allowedUDPPorts = [
+      2049
+      111
+    ];
     services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
     # Preloaded images keep only their tag (no internet to resolve digests).
     modules.k8s.stripImageDigests = true;
@@ -110,43 +129,75 @@ testLib.mkVmTest {
         { waitForUnit = "k3s.service"; }
         { waitForUnit = "nfs-server.service"; }
         { waitUntil = "${k} get nodes | grep -w Ready"; }
-        { waitUntil = "${lh} rollout status ds/longhorn-manager --timeout=10s"; timeout = 900; }
-        { waitUntil = "${lh} rollout status deploy/longhorn-driver-deployer --timeout=10s"; timeout = 600; }
-        { waitUntil = "[ \"$(${lh} get backuptargets.longhorn.io default -o jsonpath='{.status.available}')\" = true ]"; timeout = 600; }
+        {
+          waitUntil = "${lh} rollout status ds/longhorn-manager --timeout=10s";
+          timeout = 900;
+        }
+        {
+          waitUntil = "${lh} rollout status deploy/longhorn-driver-deployer --timeout=10s";
+          timeout = 600;
+        }
+        {
+          waitUntil = "[ \"$(${lh} get backuptargets.longhorn.io default -o jsonpath='{.status.available}')\" = true ]";
+          timeout = 600;
+        }
       ];
     }
     {
       name = "a volume with known data backs up";
       steps = [
         { succeed = "${k} apply -f ${manifests}"; }
-        { waitUntil = "${k} -n backup-test exec writer -- test -e /data/done"; timeout = 900; }
-        { succeed = ''
+        {
+          waitUntil = "${k} -n backup-test exec writer -- test -e /data/done";
+          timeout = 900;
+        }
+        {
+          succeed = ''
             VOL=$(${k} -n backup-test get pvc src -o jsonpath='{.spec.volumeName}')
             printf 'apiVersion: longhorn.io/v1beta2\nkind: Snapshot\nmetadata: { name: test-snap, namespace: longhorn-system }\nspec: { volume: %s, createSnapshot: true }\n' "$VOL" | ${k} apply -f -
-          ''; }
-        { waitUntil = "[ \"$(${lh} get snapshots.longhorn.io test-snap -o jsonpath='{.status.readyToUse}')\" = true ]"; timeout = 300; }
-        { succeed = ''
+          '';
+        }
+        {
+          waitUntil = "[ \"$(${lh} get snapshots.longhorn.io test-snap -o jsonpath='{.status.readyToUse}')\" = true ]";
+          timeout = 300;
+        }
+        {
+          succeed = ''
             VOL=$(${k} -n backup-test get pvc src -o jsonpath='{.spec.volumeName}')
             printf 'apiVersion: longhorn.io/v1beta2\nkind: Backup\nmetadata: { name: test-backup, namespace: longhorn-system, labels: { backup-volume: %s } }\nspec: { snapshotName: test-snap }\n' "$VOL" | ${k} apply -f -
-          ''; }
-        { desc = "the backup completes";
-          waitUntil = "[ \"$(${lh} get backups.longhorn.io test-backup -o jsonpath='{.status.state}')\" = Completed ]"; timeout = 600; }
-        { desc = "and lands on the NFS share";
-          succeed = "[ -n \"$(find /export/backups -type f | head -1)\" ]"; }
+          '';
+        }
+        {
+          desc = "the backup completes";
+          waitUntil = "[ \"$(${lh} get backups.longhorn.io test-backup -o jsonpath='{.status.state}')\" = Completed ]";
+          timeout = 600;
+        }
+        {
+          desc = "and lands on the NFS share";
+          succeed = "[ -n \"$(find /export/backups -type f | head -1)\" ]";
+        }
       ];
     }
     {
       name = "restored into a new volume, the data matches";
       steps = [
-        { succeed = ''
+        {
+          succeed = ''
             URL=$(${lh} get backups.longhorn.io test-backup -o jsonpath='{.status.url}')
             # The URL has & and | in it, special in a sed replacement.
             ESC=$(printf '%s' "$URL" | sed 's/[&|\\]/\\&/g')
             sed "s|[$]URL|$ESC|" ${restore} | ${k} apply -f -
             ${k} get storageclass longhorn-restore -o jsonpath='{.parameters.fromBackup}' | grep -xF "$URL"
-          ''; }
-        { waitUntil = "${k} -n backup-test wait --for=condition=Ready pod/reader --timeout=10s"; timeout = 900; }
-        { waitUntil = "${k} -n backup-test logs reader | grep -c 'random.bin: OK' >/dev/null"; timeout = 120; }
+          '';
+        }
+        {
+          waitUntil = "${k} -n backup-test wait --for=condition=Ready pod/reader --timeout=10s";
+          timeout = 900;
+        }
+        {
+          waitUntil = "${k} -n backup-test logs reader | grep -c 'random.bin: OK' >/dev/null";
+          timeout = 120;
+        }
         { succeed = "${k} -n backup-test logs reader | grep -c 'note.txt: OK' >/dev/null"; }
         { succeed = "${k} -n backup-test logs reader | grep -x hello-backup"; }
       ];

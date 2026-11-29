@@ -21,11 +21,21 @@
       7946 # MetalLB memberlist
     ];
     # Pod traffic to the host (kubelet, API via the kubernetes Service, ...).
-    trustedInterfaces = [ "cni0" "flannel.1" ];
+    trustedInterfaces = [
+      "cni0"
+      "flannel.1"
+    ];
   };
 
-  lbService = { ip, sharingKey ? null }: {
-    loadBalancerIP = ip;
-    annotations = lib.optionalAttrs (sharingKey != null) { "metallb.universe.tf/allow-shared-ip" = sharingKey; };
-  };
+  lbService =
+    {
+      ip,
+      sharingKey ? null,
+    }:
+    {
+      loadBalancerIP = ip;
+      annotations = lib.optionalAttrs (sharingKey != null) {
+        "metallb.universe.tf/allow-shared-ip" = sharingKey;
+      };
+    };
 }

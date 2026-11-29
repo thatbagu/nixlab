@@ -6,7 +6,16 @@
 #
 # What gets generated is decided here from vars.nix; the script only asks the
 # questions Nix can't answer, creates keys and calls sops.
-{ pkgs, lib, vars, mkTool, secretsPath, varsPath, secretsTool, ... }:
+{
+  pkgs,
+  lib,
+  vars,
+  mkTool,
+  secretsPath,
+  varsPath,
+  secretsTool,
+  ...
+}:
 
 let
   nextcloud = vars.nextcloud.enable or true;
@@ -17,14 +26,23 @@ let
   # `nixlab secrets sync` (run below).
   random = {
     k3s_token = 32;
-  } // lib.optionalAttrs encrypted {
+  }
+  // lib.optionalAttrs encrypted {
     # Unlocks encrypted disks when the TPM doesn't (nixlab unlock).
     disk_encryption_passphrase = 32;
   };
 in
 (mkTool {
   name = "init";
-  runtimeInputs = with pkgs; [ age sops openssh openssl wireguard-tools mkpasswd gnused ];
+  runtimeInputs = with pkgs; [
+    age
+    sops
+    openssh
+    openssl
+    wireguard-tools
+    mkpasswd
+    gnused
+  ];
   text = ''
     SECRETS=${secretsPath}
     AGE_KEY=''${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
@@ -111,12 +129,14 @@ in
       ok "already exists (edit with: sops $SECRETS)"
       # Settings changed since (say, a node now encrypted): add the generated
       # secrets it lacks; existing values stay.
-      ${lib.concatStrings (lib.mapAttrsToList (name: len: ''
-        if ! SOPS_AGE_KEY_FILE="$AGE_KEY" sops -d --extract '["${name}"]' "$SECRETS" >/dev/null 2>&1; then
-          SOPS_AGE_KEY_FILE="$AGE_KEY" sops set "$SECRETS" '["${name}"]' "\"$(openssl rand -hex ${toString len})\""
-          ok "added ${name}"
-        fi
-      '') random)}
+      ${lib.concatStrings (
+        lib.mapAttrsToList (name: len: ''
+          if ! SOPS_AGE_KEY_FILE="$AGE_KEY" sops -d --extract '["${name}"]' "$SECRETS" >/dev/null 2>&1; then
+            SOPS_AGE_KEY_FILE="$AGE_KEY" sops set "$SECRETS" '["${name}"]' "\"$(openssl rand -hex ${toString len})\""
+            ok "added ${name}"
+          fi
+        '') random
+      )}
     else
       ok "Answer a few questions; everything else is generated."
 
@@ -133,9 +153,11 @@ in
 
       # Plaintext only ever exists in this pipe: sops encrypts from stdin.
       {
-        ${lib.concatStrings (lib.mapAttrsToList (name: len: ''
-          printf '${name}: "%s"\n' "$(openssl rand -hex ${toString len})"
-        '') random)}
+        ${lib.concatStrings (
+          lib.mapAttrsToList (name: len: ''
+            printf '${name}: "%s"\n' "$(openssl rand -hex ${toString len})"
+          '') random
+        )}
         printf "user_password: '%s'\n" "$user_hash"
         printf 'private_ssh_key: |\n'
         sed 's/^/  /' "$SSH_KEY"
@@ -196,7 +218,11 @@ in
         Preview:       nixlab render
     EOF
   '';
-}) // {
+})
+// {
   # For the tests: every secret init writes.
-  secretNames = lib.attrNames random ++ [ "user_password" "private_ssh_key" ];
+  secretNames = lib.attrNames random ++ [
+    "user_password"
+    "private_ssh_key"
+  ];
 }

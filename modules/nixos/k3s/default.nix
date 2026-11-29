@@ -1,4 +1,14 @@
-{ pkgs, lib, nixlab, config, username, hostname, userVars, nodeVars, ... }:
+{
+  pkgs,
+  lib,
+  nixlab,
+  config,
+  username,
+  hostname,
+  userVars,
+  nodeVars,
+  ...
+}:
 
 with lib;
 let
@@ -24,13 +34,16 @@ let
   joinAddress = firstMaster.address or firstMaster.hostname;
   multiMaster = length masters > 1;
   # The ports the cluster's own nodes (and kubectl) use.
-  clusterTcp = optionals (cfg.master && multiMaster) [
-    2379 # etcd clients (the other servers)
-    2380 # etcd peers
-  ] ++ [
-    6443 # Kubernetes API (agents -> server, kubectl)
-    10250 # kubelet (API server, metrics-server)
-  ] ++ network.firewall.tcp; # the network stack's (k8s/network/)
+  clusterTcp =
+    optionals (cfg.master && multiMaster) [
+      2379 # etcd clients (the other servers)
+      2380 # etcd peers
+    ]
+    ++ [
+      6443 # Kubernetes API (agents -> server, kubectl)
+      10250 # kubelet (API server, metrics-server)
+    ]
+    ++ network.firewall.tcp; # the network stack's (k8s/network/)
   clusterUdp = network.firewall.udp;
   # This node's fixed address, if it has one. k3s then uses it for the API,
   # etcd and pod networking, instead of guessing from the default route (on a
@@ -38,13 +51,16 @@ let
   # nodes can't reach).
   nodeAddress = nodeVars.address or null;
 
-  kubeletShutdown = pkgs.writeText "kubelet-graceful-shutdown.conf" (builtins.toJSON {
-    apiVersion = "kubelet.config.k8s.io/v1beta1";
-    kind = "KubeletConfiguration";
-    shutdownGracePeriod = "60s";
-    shutdownGracePeriodCriticalPods = "20s";
-  });
-in {
+  kubeletShutdown = pkgs.writeText "kubelet-graceful-shutdown.conf" (
+    builtins.toJSON {
+      apiVersion = "kubelet.config.k8s.io/v1beta1";
+      kind = "KubeletConfiguration";
+      shutdownGracePeriod = "60s";
+      shutdownGracePeriodCriticalPods = "20s";
+    }
+  );
+in
+{
   options.modules.k3s = {
     enable = mkEnableOption "k3s";
     master = mkOption {
@@ -55,22 +71,30 @@ in {
       type = types.listOf types.str;
       # MetalLB and Longhorn replace k3s' own load balancer and storage when
       # they're on (vars.nix); k3s' own Traefik is never used (nixlab deploys its own, or none).
-      default = let layers = k8sVars.layers; in
+      default =
+        let
+          layers = k8sVars.layers;
+        in
         network.k3sDisable layers ++ [ "traefik" ] ++ optional layers.longhorn "local-storage";
       description = "Bundled k3s components to turn off on the server.";
     };
   };
 
   config = mkIf cfg.enable {
-    environment.systemPackages = with pkgs; [ k3s cifs-utils nfs-utils ];
+    environment.systemPackages = with pkgs; [
+      k3s
+      cifs-utils
+      nfs-utils
+    ];
     # The VPN pod needs the WireGuard kernel module; NixOS has no /lib/modules
     # for the container to load it from, so the node loads it.
     boot.kernelModules = optional k8sVars.layers.vpn "wireguard";
 
     # Joining by name needs the LAN's DNS, which can be Pi-hole, inside the
     # cluster: a node whose k3s is down can't resolve it (seen on hardware).
-    warnings = optional (multiMaster && cfg.master && !(nodeVars ? address))
-      "nodes.${hostname}: with several masters, give each its fixed address (nodes.<name>.address); nodes join through them, and by name that needs the LAN's DNS, which can be Pi-hole, inside the cluster.";
+    warnings =
+      optional (multiMaster && cfg.master && !(nodeVars ? address))
+        "nodes.${hostname}: with several masters, give each its fixed address (nodes.<name>.address); nodes join through them, and by name that needs the LAN's DNS, which can be Pi-hole, inside the cluster.";
 
     # A master about to found a cluster (no etcd data yet) while another
     # master already answers would split it in two: refuse, and say why.
@@ -79,11 +103,22 @@ in {
     systemd.services.k3s = {
       # Skipped (ExecCondition), not failed: a failed start would loop
       # through k3s' restarts and hang the deploy instead of ending it.
-      serviceConfig.ExecCondition = mkIf (cfg.master && isFirstMaster && multiMaster)
-        (pkgs.writeShellScript "k3s-founder-guard" ''
+      serviceConfig.ExecCondition = mkIf (cfg.master && isFirstMaster && multiMaster) (
+        pkgs.writeShellScript "k3s-founder-guard" ''
           if [ ! -d /var/lib/rancher/k3s/server/db/etcd ]; then
             for _ in 1 2 3; do
-              for a in ${concatMapStringsSep " " (n: concatMapStringsSep " " escapeShellArg (optional (n ? address) n.address ++ [ n.hostname "${n.hostname}.local" ])) (filter (n: n.hostname != hostname) masters)}; do
+              for a in ${
+                concatMapStringsSep " " (
+                  n:
+                  concatMapStringsSep " " escapeShellArg (
+                    optional (n ? address) n.address
+                    ++ [
+                      n.hostname
+                      "${n.hostname}.local"
+                    ]
+                  )
+                ) (filter (n: n.hostname != hostname) masters)
+              }; do
                 if ${pkgs.curl}/bin/curl -sk -m 3 -o /dev/null "https://$a:6443/ping"; then
                   echo "Another master ($a) already runs a cluster: this node would start a second, empty one." >&2
                   echo "Set clusterInit = true on the master that has the cluster (vars.nix nodes.<name>), then deploy again." >&2
@@ -93,7 +128,8 @@ in {
               sleep 2
             done
           fi
-        '');
+        ''
+      );
       # k3s starting without its state (a reinstall, a role switched in place,
       # another cluster): the old cluster's pod network leftovers would give
       # the first pods addresses from its subnet, which nothing routes.
@@ -103,7 +139,8 @@ in {
         if [ ! -d /var/lib/rancher/k3s/agent/containerd ]; then
           rm -rf /run/flannel /var/lib/cni
         fi
-      '' + optionalString (nodeAddress != null) ''
+      ''
+      + optionalString (nodeAddress != null) ''
         # Pod traffic between nodes on the interface with the node's address,
         # not the default route's (a second network: Wi-Fi, a VPN, a VM's NAT).
         iface=$(${pkgs.iproute2}/bin/ip -o -4 addr show | ${pkgs.gawk}/bin/awk -v a=${escapeShellArg nodeAddress} '{ split($4, p, "/"); if (p[1] == a) { print $2; exit } }')
@@ -145,14 +182,30 @@ in {
     # lan.subnet: flannel's VXLAN is unauthenticated (anyone reaching it could
     # inject packets into the pod network), and nothing else needs the others.
     networking.firewall = {
-      allowedTCPPorts = [ 22 ] # ssh (keys only)
-        ++ optionals (!lanOnly) clusterTcp;
+      allowedTCPPorts = [
+        22
+      ] # ssh (keys only)
+      ++ optionals (!lanOnly) clusterTcp;
       allowedUDPPorts = optionals (!lanOnly) clusterUdp;
-      allowedTCPPortRanges = optionals (!lanOnly) [{ from = 30000; to = 32767; }]; # NodePorts / health checks
-      allowedUDPPortRanges = optionals (!lanOnly) [{ from = 30000; to = 32767; }];
+      allowedTCPPortRanges = optionals (!lanOnly) [
+        {
+          from = 30000;
+          to = 32767;
+        }
+      ]; # NodePorts / health checks
+      allowedUDPPortRanges = optionals (!lanOnly) [
+        {
+          from = 30000;
+          to = 32767;
+        }
+      ];
       extraCommands = mkIf lanOnly ''
-        iptables -A nixos-fw -s ${vars.lan.subnet} -p tcp -m multiport --dports ${concatMapStringsSep "," toString clusterTcp},30000:32767 -j nixos-fw-accept
-        iptables -A nixos-fw -s ${vars.lan.subnet} -p udp -m multiport --dports ${concatMapStringsSep "," toString clusterUdp},30000:32767 -j nixos-fw-accept
+        iptables -A nixos-fw -s ${vars.lan.subnet} -p tcp -m multiport --dports ${
+          concatMapStringsSep "," toString clusterTcp
+        },30000:32767 -j nixos-fw-accept
+        iptables -A nixos-fw -s ${vars.lan.subnet} -p udp -m multiport --dports ${
+          concatMapStringsSep "," toString clusterUdp
+        },30000:32767 -j nixos-fw-accept
       '';
       trustedInterfaces = network.firewall.trustedInterfaces;
       # Strict reverse-path filtering drops asymmetric overlay/LB traffic.
@@ -182,27 +235,53 @@ in {
         tokenFile = config.sops.secrets.k3s_token.path;
         extraFlags = toString (
           # One machine (profile = "single"): SQLite, much lighter than etcd.
-          (if cfg.master then optional (isFirstMaster && !k8sVars.single) "--cluster-init" ++ [
-            # Admin kubeconfig: root + wheel only (0644 would make it
-            # cluster-admin for any local user or process).
-            "--write-kubeconfig-mode=0640"
-            "--write-kubeconfig-group=wheel"
-          ] ++ map (c: "--disable=${c}") cfg.disable
-          # The network stack's (k8s/network/): Cilium turns off flannel,
-          # kube-proxy and k3s' network policy controller.
-          ++ network.k3sFlags else [])
+          (
+            if cfg.master then
+              optional (isFirstMaster && !k8sVars.single) "--cluster-init"
+              ++ [
+                # Admin kubeconfig: root + wheel only (0644 would make it
+                # cluster-admin for any local user or process).
+                "--write-kubeconfig-mode=0640"
+                "--write-kubeconfig-group=wheel"
+              ]
+              ++ map (c: "--disable=${c}") cfg.disable
+              # The network stack's (k8s/network/): Cilium turns off flannel,
+              # kube-proxy and k3s' network policy controller.
+              ++ network.k3sFlags
+            else
+              [ ]
+          )
           # node-role=master|worker: apps can prefer workers (nixlab.webApp
           # does), keeping the master free for the control plane.
           ++ [ "--node-label=node-role=${if cfg.master then "master" else "worker"}" ]
-          ++ optionals (cfg.master && k8sVars.k3s.leaderElection != null) (concatMap (c: [
-            "--${c}-arg=leader-elect-lease-duration=${k8sVars.k3s.leaderElection.leaseDuration}"
-            "--${c}-arg=leader-elect-renew-deadline=${k8sVars.k3s.leaderElection.renewDeadline}"
-          ]) [ "kube-controller-manager" "kube-scheduler" "kube-cloud-controller-manager" ])
-          ++ optionals cfg.master (map (t: "--kube-apiserver-arg=default-${t}-toleration-seconds=${toString k8sVars.k3s.deadNodeTolerationSeconds}") [ "not-ready" "unreachable" ])
+          ++ optionals (cfg.master && k8sVars.k3s.leaderElection != null) (
+            concatMap
+              (c: [
+                "--${c}-arg=leader-elect-lease-duration=${k8sVars.k3s.leaderElection.leaseDuration}"
+                "--${c}-arg=leader-elect-renew-deadline=${k8sVars.k3s.leaderElection.renewDeadline}"
+              ])
+              [
+                "kube-controller-manager"
+                "kube-scheduler"
+                "kube-cloud-controller-manager"
+              ]
+          )
+          ++ optionals cfg.master (
+            map
+              (
+                t:
+                "--kube-apiserver-arg=default-${t}-toleration-seconds=${toString k8sVars.k3s.deadNodeTolerationSeconds}"
+              )
+              [
+                "not-ready"
+                "unreachable"
+              ]
+          )
           ++ [ "--node-label=node.longhorn.io/create-default-disk=true" ]
           ++ optional (nodeAddress != null) "--node-ip=${nodeAddress}"
         );
-      } // (optionalAttrs (!isFirstMaster) {
+      }
+      // (optionalAttrs (!isFirstMaster) {
         serverAddr = "https://${joinAddress}:6443";
       });
     };

@@ -8,15 +8,36 @@
 # With nodes.<name>.encrypt: the disk is encrypted with the recovery
 # passphrase from secrets.yaml, and the machine's TPM is enrolled so the node
 # boots unattended (docs/encryption.md).
-{ pkgs, lib, vars, mkTool, secretsPath, hostsDir, ... }:
+{
+  pkgs,
+  lib,
+  vars,
+  mkTool,
+  secretsPath,
+  hostsDir,
+  ...
+}:
 
 let
-  nodes = lib.mapAttrs (name: n: { inherit (n) hostname disk; encrypt = n.encrypt or false; }) vars.nodes;
-  enc = { tpm = true; remoteUnlock = true; } // (vars.diskEncryption or { });
+  nodes = lib.mapAttrs (name: n: {
+    inherit (n) hostname disk;
+    encrypt = n.encrypt or false;
+  }) vars.nodes;
+  enc = {
+    tpm = true;
+    remoteUnlock = true;
+  }
+  // (vars.diskEncryption or { });
 in
 mkTool {
   name = "install";
-  runtimeInputs = with pkgs; [ nixos-anywhere openssh coreutils gnugrep sops ];
+  runtimeInputs = with pkgs; [
+    nixos-anywhere
+    openssh
+    coreutils
+    gnugrep
+    sops
+  ];
   text = ''
     usage() {
       cat <<'EOF'
@@ -64,12 +85,20 @@ mkTool {
     # The node's hostname and disk, from vars.nix.
     hostname=""; disk=""; encrypt=0
     case "$node" in
-    ${lib.concatStrings (lib.mapAttrsToList (name: n: ''
-      ${lib.escapeShellArg name}${lib.optionalString (n.hostname != name) "|${lib.escapeShellArg n.hostname}"}) node=${lib.escapeShellArg name}; hostname=${lib.escapeShellArg n.hostname}; disk=${lib.escapeShellArg n.disk}; encrypt=${if n.encrypt then "1" else "0"} ;;
-    '') nodes)}
+    ${lib.concatStrings (
+      lib.mapAttrsToList (name: n: ''
+        ${lib.escapeShellArg name}${
+          lib.optionalString (n.hostname != name) "|${lib.escapeShellArg n.hostname}"
+        }) node=${lib.escapeShellArg name}; hostname=${lib.escapeShellArg n.hostname}; disk=${lib.escapeShellArg n.disk}; encrypt=${
+          if n.encrypt then "1" else "0"
+        } ;;
+      '') nodes
+    )}
     esac
     if [[ -z "$hostname" ]]; then
-      echo "No node \"$node\" in vars.nix (nodes: ${if nodes == { } then "none yet" else lib.concatStringsSep ", " (lib.attrNames nodes)})." >&2
+      echo "No node \"$node\" in vars.nix (nodes: ${
+        if nodes == { } then "none yet" else lib.concatStringsSep ", " (lib.attrNames nodes)
+      })." >&2
       exit 1
     fi
 
@@ -115,7 +144,9 @@ mkTool {
     if [[ $dry = 1 ]]; then
       printf '%q ' "''${cmd[@]}"; echo
       echo "(the age key would be placed at /persist/etc/sops-nix/keys.txt, mode 0400)"
-      [[ $encrypt = 0 ]] || echo "(the disk would be encrypted${if enc.tpm then ", and the TPM enrolled to unlock it" else ""})"
+      [[ $encrypt = 0 ]] || echo "(the disk would be encrypted${
+        if enc.tpm then ", and the TPM enrolled to unlock it" else ""
+      })"
       [[ $reboot = 0 ]] || echo "(then the machine reboots)"
       exit 0
     fi
@@ -146,17 +177,26 @@ mkTool {
     # nixos-anywhere logs in as root after switching to its installer.
     root="root@''${target#*@}"
     if [[ $encrypt = 1 ]]; then
-      ${if enc.tpm then ''
-        if ssh "''${ssh[@]}" "$root" 'test -e /dev/tpmrm0 || test -e /dev/tpm0'; then
-          ssh "''${ssh[@]}" "$root" systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7 \
-            --unlock-key-file=/tmp/disk.key /dev/disk/by-partlabel/disk-main-root
-          echo "The TPM unlocks the disk at boot."
+      ${
+        if enc.tpm then
+          ''
+            if ssh "''${ssh[@]}" "$root" 'test -e /dev/tpmrm0 || test -e /dev/tpm0'; then
+              ssh "''${ssh[@]}" "$root" systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7 \
+                --unlock-key-file=/tmp/disk.key /dev/disk/by-partlabel/disk-main-root
+              echo "The TPM unlocks the disk at boot."
+            else
+              echo "WARNING: this machine has no TPM (or it's off in the firmware): it will ask for the passphrase at every boot${
+                if enc.remoteUnlock then " (ssh -p 2222 root@<node>)" else ""
+              }." >&2
+            fi
+          ''
         else
-          echo "WARNING: this machine has no TPM (or it's off in the firmware): it will ask for the passphrase at every boot${if enc.remoteUnlock then " (ssh -p 2222 root@<node>)" else ""}." >&2
-        fi
-      '' else ''
-        echo "The disk asks for its passphrase at every boot${if enc.remoteUnlock then " (ssh -p 2222 root@<node>)" else ""}."
-      ''}
+          ''
+            echo "The disk asks for its passphrase at every boot${
+              if enc.remoteUnlock then " (ssh -p 2222 root@<node>)" else ""
+            }."
+          ''
+      }
     fi
     if [[ $reboot = 1 ]]; then
       ssh "''${ssh[@]}" "$root" reboot || true

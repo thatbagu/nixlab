@@ -1,6 +1,13 @@
 # Special arguments (from mkNixlab, lib/mk-nixlab.nix): userVars
 # (vars.nix), appsDir (apps/), extraAppModules (more app modules, e.g. tests).
-{ lib, inputs, userVars, appsDir, extraAppModules ? [ ], ... }:
+{
+  lib,
+  inputs,
+  userVars,
+  appsDir,
+  extraAppModules ? [ ],
+  ...
+}:
 
 let
   vars = import ./vars.nix userVars;
@@ -10,14 +17,23 @@ let
   # Every app in apps/ is picked up automatically: apps/<name>.nix or
   # apps/<name>/default.nix. Names starting with "_" are skipped (examples,
   # disabled apps).
-  appModules = lib.optionals (appsDir != null && builtins.pathExists appsDir) (lib.mapAttrsToList (name: _: appsDir + "/${name}") (
-    lib.filterAttrs (name: type:
-      !lib.hasPrefix "_" name
-      && ((type == "regular" && lib.hasSuffix ".nix" name)
-        || (type == "directory" && builtins.pathExists (appsDir + "/${name}/default.nix"))))
-      (builtins.readDir appsDir)));
+  appModules = lib.optionals (appsDir != null && builtins.pathExists appsDir) (
+    lib.mapAttrsToList (name: _: appsDir + "/${name}") (
+      lib.filterAttrs (
+        name: type:
+        !lib.hasPrefix "_" name
+        && (
+          (type == "regular" && lib.hasSuffix ".nix" name)
+          || (type == "directory" && builtins.pathExists (appsDir + "/${name}/default.nix"))
+        )
+      ) (builtins.readDir appsDir)
+    )
+  );
   # The catalog's apps turned on in vars.nix (apps.<name>.enable).
-  catalog = import ./catalog.nix { inherit lib userVars; nixpkgs = inputs.nixpkgs.narHash or ""; };
+  catalog = import ./catalog.nix {
+    inherit lib userVars;
+    nixpkgs = inputs.nixpkgs.narHash or "";
+  };
 in
 
 # nixidy environment for the homelab cluster. Each module defines its own
@@ -56,7 +72,10 @@ in
     ./apps/auth.nix
     # Your changes to them (vars.nix overrides).
     ./overrides.nix
-  ] ++ catalog.modules ++ appModules ++ extraAppModules;
+  ]
+  ++ catalog.modules
+  ++ appModules
+  ++ extraAppModules;
 
   _module.args.vars = vars;
 
@@ -69,48 +88,58 @@ in
     # once the previous wave is healthy, so its wait between attempts adds
     # straight to how long a new cluster takes (with 5 minutes, often half
     # an hour; the bootstrap VM tests timed out on it).
-    ({ lib, ... }: {
-      syncPolicy.retry = lib.mkDefault {
-        limit = -1;
-        backoff = { duration = "15s"; factor = 2; maxDuration = "1m"; };
-      };
-    })
-    ({ config, lib, ... }: {
-      options.syncWave = lib.mkOption {
-        type = lib.types.int;
-        default = 0;
-        description = "Argo CD sync wave of the Application within the app-of-apps.";
-      };
-      options.sopsDecrypt = lib.mkOption {
-        type = lib.types.bool;
-        default = false;
-        description = "The app carries SOPS-encrypted Secrets (services/core/secrets.nix): Flux decrypts them.";
-      };
-      options.deployPath = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
-        default = null;
-        description = ''
-          The directory of the render the GitOps controller deploys, when it
-          isn't the app's own (output.path): e.g. the app's objects plus extra
-          files next to them (services/core/secrets.nix).
-        '';
-      };
-      options.syncAlone = lib.mkOption {
-        type = lib.types.bool;
-        default = false;
-        description = ''
-          Flux: nothing waits for this app and it waits for nothing; it retries
-          until what it needs exists (e.g. namespaces other apps create).
-        '';
-      };
-      config = {
-        annotations."argocd.argoproj.io/sync-wave" = toString config.syncWave;
-        syncPolicy.syncOptions = {
-          createNamespace = lib.mkDefault true;
-          pruneLast = lib.mkDefault true;
+    (
+      { lib, ... }:
+      {
+        syncPolicy.retry = lib.mkDefault {
+          limit = -1;
+          backoff = {
+            duration = "15s";
+            factor = 2;
+            maxDuration = "1m";
+          };
         };
-      };
-    })
+      }
+    )
+    (
+      { config, lib, ... }:
+      {
+        options.syncWave = lib.mkOption {
+          type = lib.types.int;
+          default = 0;
+          description = "Argo CD sync wave of the Application within the app-of-apps.";
+        };
+        options.sopsDecrypt = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          description = "The app carries SOPS-encrypted Secrets (services/core/secrets.nix): Flux decrypts them.";
+        };
+        options.deployPath = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          description = ''
+            The directory of the render the GitOps controller deploys, when it
+            isn't the app's own (output.path): e.g. the app's objects plus extra
+            files next to them (services/core/secrets.nix).
+          '';
+        };
+        options.syncAlone = lib.mkOption {
+          type = lib.types.bool;
+          default = false;
+          description = ''
+            Flux: nothing waits for this app and it waits for nothing; it retries
+            until what it needs exists (e.g. namespaces other apps create).
+          '';
+        };
+        config = {
+          annotations."argocd.argoproj.io/sync-wave" = toString config.syncWave;
+          syncPolicy.syncOptions = {
+            createNamespace = lib.mkDefault true;
+            pruneLast = lib.mkDefault true;
+          };
+        };
+      }
+    )
   ];
 
   nixidy.target = {
@@ -126,15 +155,31 @@ in
     prune = true;
   };
 
+  # An app no longer rendered (turned off in vars.nix, a removed app file)
+  # goes with what it deployed, not only its Application: Argo CD deletes
+  # its objects in the background. Volumes, CRDs, namespaces and the Gateway
+  # stay (protect-stateful, below). Longhorn opts out (services/core/
+  # longhorn.nix): storage isn't removed from under volumes.
+  nixidy.defaults.finalizer = "background";
 
   # Never let the GitOps controller delete storage, CRDs (would cascade to
-  # every CR) or namespaces, whether by pruning or by deleting its app: each
-  # engine says how (gitops/<engine>). Argo CD's annotation is always there
-  # (it predates the engines and does nothing without Argo CD).
+  # every CR), namespaces or the Gateway, whether by pruning or by deleting
+  # its app: each engine says how (gitops/<engine>). The Gateway lives in its
+  # implementation's app (traefik or cilium-gateway): switching
+  # implementations (ingress.implementation) hands it over in place, with
+  # its certificates, instead of deleting it with the old app. Argo CD's
+  # annotation is always there (it predates the engines and does nothing
+  # without Argo CD).
   nixidy.objectTransforms.protect-stateful = {
-    match.kind = [ "PersistentVolumeClaim" "CustomResourceDefinition" "Namespace" ];
+    match.kind = [
+      "PersistentVolumeClaim"
+      "CustomResourceDefinition"
+      "Namespace"
+      "Gateway"
+    ];
     update = obj: {
-      metadata.annotations = gitops.engines.argocd.protect obj
+      metadata.annotations =
+        gitops.engines.argocd.protect obj
         // lib.optionalAttrs (engine != null && vars.gitopsEngine != "argocd") (engine.protect obj);
     };
   };

@@ -4,5 +4,6 @@
 # never name image versions: they preload their whole group.
 { pkgs }:
 
-builtins.mapAttrs (_: group: map pkgs.dockerTools.pullImage (builtins.attrValues group))
-  (builtins.fromJSON (builtins.readFile ./images.json))
+builtins.mapAttrs (_: group: map pkgs.dockerTools.pullImage (builtins.attrValues group)) (
+  builtins.fromJSON (builtins.readFile ./images.json)
+)

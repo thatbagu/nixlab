@@ -1,4 +1,10 @@
-{ lib, config, charts, vars, ... }:
+{
+  lib,
+  config,
+  charts,
+  vars,
+  ...
+}:
 
 # Flux (vars.nix gitops.engine = "flux"), the alternative to Argo CD. The
 # render is the same: one directory per app. Next to them, flux-apps/ holds
@@ -16,7 +22,10 @@ let
 
   # The apps Flux deploys: every nixidy app but nixidy's own entries (the
   # Argo CD app-of-apps, unused with Flux).
-  apps = removeAttrs config.applications [ "apps" "__bootstrap" ];
+  apps = removeAttrs config.applications [
+    "apps"
+    "__bootstrap"
+  ];
 
   # Manual-sync apps (Longhorn: no push reaches storage unattended) are
   # suspended: Flux leaves them alone until you resume them. Nothing waits
@@ -31,18 +40,29 @@ let
   # earlier wave (and so, transitively, for all earlier ones).
   wave = name: apps.${name}.syncWave;
   waves = lib.sort lib.lessThan (lib.unique (map wave synced));
-  dependsOn = name:
-    let earlier = lib.filter (w: w < wave name) waves; in
-    lib.optionals (!(alone name) && earlier != [ ])
-      (map (n: { name = n; }) (lib.filter (n: wave n == lib.last earlier) synced));
+  dependsOn =
+    name:
+    let
+      earlier = lib.filter (w: w < wave name) waves;
+    in
+    lib.optionals (!(alone name) && earlier != [ ]) (
+      map (n: { name = n; }) (lib.filter (n: wave n == lib.last earlier) synced)
+    );
 
   # Every app's namespace, unless an app declares it as an object itself.
-  declared = lib.unique (lib.concatMap (app:
-    map (o: o.metadata.name) (lib.filter (o: o.kind == "Namespace") app.objects)) (lib.attrValues apps));
-  namespaces = lib.subtractLists declared
-    (lib.unique ([ namespace ] ++ map (app: app.namespace) (lib.attrValues apps)));
+  declared = lib.unique (
+    lib.concatMap (app: map (o: o.metadata.name) (lib.filter (o: o.kind == "Namespace") app.objects)) (
+      lib.attrValues apps
+    )
+  );
+  namespaces = lib.subtractLists declared (
+    lib.unique ([ namespace ] ++ map (app: app.namespace) (lib.attrValues apps))
+  );
 
-  source = { kind = "GitRepository"; name = "nixlab"; };
+  source = {
+    kind = "GitRepository";
+    name = "nixlab";
+  };
 
   kustomization = name: spec: {
     apiVersion = "kustomize.toolkit.fluxcd.io/v1";
@@ -58,33 +78,53 @@ let
       # wait for images, certificates and each other for a while.
       retryInterval = "2m";
       timeout = "5m";
-    } // spec;
+    }
+    // spec;
   };
 
   objects = [
     {
       apiVersion = "source.toolkit.fluxcd.io/v1";
       inherit (source) kind;
-      metadata = { inherit (source) name; inherit namespace; };
+      metadata = {
+        inherit (source) name;
+        inherit namespace;
+      };
       spec = {
         interval = "3m";
         url = vars.gitRepository;
         ref.branch = vars.renderedBranch;
       };
     }
-    (kustomization "apps" { path = "./flux-apps"; prune = true; })
-  ] ++ map (name: let app = apps.${name}; in kustomization name ({
-    path = "./${if app.deployPath != null then app.deployPath else app.output.path}";
-    prune = app.syncPolicy.autoSync.prune;
-    # Ready only once everything it applied is (Deployments rolled out, Jobs
-    # complete, ...), so the next wave starts on a working one.
-    wait = true;
-    dependsOn = dependsOn name;
-    suspend = manual name;
-  } // lib.optionalAttrs app.sopsDecrypt {
-    # The age key, placed by the master (modules/k8s/default.nix).
-    decryption = { provider = "sops"; secretRef.name = "sops-age"; };
-  })) (lib.attrNames apps)
+    (kustomization "apps" {
+      path = "./flux-apps";
+      prune = true;
+    })
+  ]
+  ++ map (
+    name:
+    let
+      app = apps.${name};
+    in
+    kustomization name (
+      {
+        path = "./${if app.deployPath != null then app.deployPath else app.output.path}";
+        prune = app.syncPolicy.autoSync.prune;
+        # Ready only once everything it applied is (Deployments rolled out, Jobs
+        # complete, ...), so the next wave starts on a working one.
+        wait = true;
+        dependsOn = dependsOn name;
+        suspend = manual name;
+      }
+      // lib.optionalAttrs app.sopsDecrypt {
+        # The age key, placed by the master (modules/k8s/default.nix).
+        decryption = {
+          provider = "sops";
+          secretRef.name = "sops-age";
+        };
+      }
+    )
+  ) (lib.attrNames apps)
   ++ map (name: {
     apiVersion = "v1";
     kind = "Namespace";
@@ -118,15 +158,21 @@ in
     };
   };
 
-  nixidy.extraFiles = lib.mkIf vars.flux (lib.listToAttrs (map (o:
-    lib.nameValuePair (fileName o) { text = builtins.toJSON o; }) objects));
+  nixidy.extraFiles = lib.mkIf vars.flux (
+    lib.listToAttrs (map (o: lib.nameValuePair (fileName o) { text = builtins.toJSON o; }) objects)
+  );
 
   # What Argo CD does with Helm hooks, Flux doesn't: it applies every object
   # as it is.
   nixidy.objectTransforms = lib.mkIf vars.flux {
     # Charts' test pods (helm test) aren't part of the app.
     flux-drop-helm-tests = {
-      match = obj: lib.elem (obj.metadata.annotations."helm.sh/hook" or "") [ "test" "test-success" ];
+      match =
+        obj:
+        lib.elem (obj.metadata.annotations."helm.sh/hook" or "") [
+          "test"
+          "test-success"
+        ];
       replace = _: null;
     };
     # A Job can't change once created: replace it when it does (a chart's
@@ -135,8 +181,11 @@ in
     # would make Flux create and run them again at every interval.
     flux-jobs = {
       match.kind = "Job";
-      replace = obj:
-        let hook = (obj.metadata.annotations or { }) ? "helm.sh/hook"; in
+      replace =
+        obj:
+        let
+          hook = (obj.metadata.annotations or { }) ? "helm.sh/hook";
+        in
         lib.recursiveUpdate obj { metadata.annotations."kustomize.toolkit.fluxcd.io/force" = "Enabled"; }
         // lib.optionalAttrs hook { spec = removeAttrs obj.spec [ "ttlSecondsAfterFinished" ]; };
     };

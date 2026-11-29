@@ -8,11 +8,20 @@
 #   (externalTrafficPolicy Local) keeps it, HAProxy passes it to Traefik with
 #   the PROXY protocol
 # Everything goes through nginxIp (MetalLB, as on a real LAN).
-{ pkgs, mkTestLab, testLib, overrides, extraAppModules }:
+{
+  pkgs,
+  mkTestLab,
+  testLib,
+  overrides,
+  extraAppModules,
+}:
 
 let
   images = (import ./images.nix { inherit pkgs; }).vm-gateway;
-  lab = mkTestLab { secretsFile = ./secrets.yaml; inherit overrides extraAppModules; };
+  lab = mkTestLab {
+    secretsFile = ./secrets.yaml;
+    inherit overrides extraAppModules;
+  };
   host = "whoami.yourdomain.example.com";
   listener = "https-whoami-yourdomain-example-com";
   k = "k3s kubectl";
@@ -30,7 +39,12 @@ testLib.mkVmTest {
       cores = 4;
       diskSize = 8192;
       emptyDiskImages = [ 12288 ];
-      fileSystems."/persist" = { device = "/dev/vdb"; fsType = "ext4"; autoFormat = true; neededForBoot = true; };
+      fileSystems."/persist" = {
+        device = "/dev/vdb";
+        fsType = "ext4";
+        autoFormat = true;
+        neededForBoot = true;
+      };
     };
     system.activationScripts = {
       vmTestAgeKey.text = ''
@@ -48,9 +62,11 @@ testLib.mkVmTest {
     environment.systemPackages = [ pkgs.curl ];
   };
 
-  extraNodes.client = { ... }: {
-    environment.systemPackages = [ pkgs.curl ];
-  };
+  extraNodes.client =
+    { ... }:
+    {
+      environment.systemPackages = [ pkgs.curl ];
+    };
 
   subtests = [
     {
@@ -58,32 +74,61 @@ testLib.mkVmTest {
       steps = [
         { waitForUnit = "k3s.service"; }
         { waitUntil = "${k} get nodes | grep -w Ready"; }
-        { waitUntil = "${k} -n gateway-system rollout status deploy/traefik --timeout=10s"; timeout = 600; }
-        { desc = "cert-manager issues the app's listener certificate";
-          waitUntil = "${k} -n gateway-system wait --for=condition=Ready certificate/${listener} --timeout=10s"; timeout = 900; }
-        { waitUntil = "${k} -n gateway-system wait --for=condition=Programmed gateway/nixlab --timeout=10s"; timeout = 300; }
-        { waitUntil = "${k} -n whoami rollout status deploy/whoami --timeout=10s"; timeout = 300; }
-        { waitUntil = "${k} -n gateway-system rollout status deploy/haproxy --timeout=10s"; timeout = 300; }
-        { desc = "MetalLB gives the edge proxy nginxIp";
-          waitUntil = "${k} -n gateway-system get svc haproxy -o jsonpath='{.status.loadBalancer.ingress[0].ip}' | grep -x ${ip}"; timeout = 300; }
+        {
+          waitUntil = "${k} -n gateway-system rollout status deploy/traefik --timeout=10s";
+          timeout = 600;
+        }
+        {
+          desc = "cert-manager issues the app's listener certificate";
+          waitUntil = "${k} -n gateway-system wait --for=condition=Ready certificate/${listener} --timeout=10s";
+          timeout = 900;
+        }
+        {
+          waitUntil = "${k} -n gateway-system wait --for=condition=Programmed gateway/nixlab --timeout=10s";
+          timeout = 300;
+        }
+        {
+          waitUntil = "${k} -n whoami rollout status deploy/whoami --timeout=10s";
+          timeout = 300;
+        }
+        {
+          waitUntil = "${k} -n gateway-system rollout status deploy/haproxy --timeout=10s";
+          timeout = 300;
+        }
+        {
+          desc = "MetalLB gives the edge proxy nginxIp";
+          waitUntil = "${k} -n gateway-system get svc haproxy -o jsonpath='{.status.loadBalancer.ingress[0].ip}' | grep -x ${ip}";
+          timeout = 300;
+        }
       ];
     }
     {
       name = "the app answers over HTTPS, with a trusted certificate";
       steps = [
-        { succeed = "${k} -n gateway-system get secret ${listener} -o jsonpath='{.data.ca\\.crt}' | base64 -d > /tmp/ca.crt"; }
-        { desc = "verified against the internal CA";
-          waitUntil = "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${host}:443:${ip} https://${host}/ | grep -c '^Hostname: whoami' >/dev/null"; timeout = 300; }
+        {
+          succeed = "${k} -n gateway-system get secret ${listener} -o jsonpath='{.data.ca\\.crt}' | base64 -d > /tmp/ca.crt";
+        }
+        {
+          desc = "verified against the internal CA";
+          waitUntil = "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${host}:443:${ip} https://${host}/ | grep -c '^Hostname: whoami' >/dev/null";
+          timeout = 300;
+        }
         # (Traefik spells out the default port: https://<host>:443/.)
-        { desc = "plain HTTP redirects to HTTPS";
-          waitUntil = "r=$(curl -s --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}' --resolve ${host}:80:${ip} http://${host}/); echo \"redirect: $r\"; case \"$r\" in '301 https://${host}/'|'301 https://${host}:443/') ;; *) exit 1;; esac"; }
+        {
+          desc = "plain HTTP redirects to HTTPS";
+          waitUntil = "r=$(curl -s --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}' --resolve ${host}:80:${ip} http://${host}/); echo \"redirect: $r\"; case \"$r\" in '301 https://${host}/'|'301 https://${host}:443/') ;; *) exit 1;; esac";
+        }
       ];
     }
     {
       name = "the app sees the client's real address through the edge proxy";
       steps = [
-        { on = "client"; desc = "X-Forwarded-For is the client, not the edge proxy";
-          waitUntil = "curl -sk --max-time 10 --resolve ${host}:443:${ip} https://${host}/ | grep -c \"^X-Forwarded-For: $(ip -4 -o addr show eth1 | awk '{print $4}' | cut -d/ -f1)\" >/dev/null"; timeout = 120; }
+        {
+          on = "client";
+          desc = "X-Forwarded-For is the client, not the edge proxy";
+          waitUntil = "curl -sk --max-time 10 --resolve ${host}:443:${ip} https://${host}/ | grep -c \"^X-Forwarded-For: $(ip -4 -o addr show eth1 | awk '{print $4}' | cut -d/ -f1)\" >/dev/null";
+          timeout = 120;
+        }
       ];
     }
     {
@@ -91,13 +136,25 @@ testLib.mkVmTest {
       # edge proxy may connect, or any pod could claim any address.
       name = "no other pod reaches the gateway directly";
       steps = [
-        { desc = "a pod (BusyBox, from the preloaded HAProxy image, whatever its version)";
-          succeed = "${k} -n default run probe --image=${import ./image-ref.nix "vm-gateway" "haproxy"} --restart=Never --command -- sleep 600 >/dev/null"; }
-        { waitUntil = "${k} -n default wait --for=condition=Ready pod/probe --timeout=10s"; timeout = 300; }
-        { desc = "reaches the edge proxy (so nc and cluster DNS work: the next failure is the policy)";
-          waitUntil = "${k} -n default exec probe -- nc -w 5 haproxy.gateway-system.svc.cluster.local 443 </dev/null"; timeout = 60; }
-        { desc = "can't open a connection to the gateway's listeners (the NetworkPolicy)";
-          fail = "${k} -n default exec probe -- nc -w 5 traefik.gateway-system.svc.cluster.local 443 </dev/null"; }
+        {
+          desc = "a pod (BusyBox, from the preloaded HAProxy image, whatever its version)";
+          succeed = "${k} -n default run probe --image=${
+            import ./image-ref.nix "vm-gateway" "haproxy"
+          } --restart=Never --command -- sleep 600 >/dev/null";
+        }
+        {
+          waitUntil = "${k} -n default wait --for=condition=Ready pod/probe --timeout=10s";
+          timeout = 300;
+        }
+        {
+          desc = "reaches the edge proxy (so nc and cluster DNS work: the next failure is the policy)";
+          waitUntil = "${k} -n default exec probe -- nc -w 5 haproxy.gateway-system.svc.cluster.local 443 </dev/null";
+          timeout = 60;
+        }
+        {
+          desc = "can't open a connection to the gateway's listeners (the NetworkPolicy)";
+          fail = "${k} -n default exec probe -- nc -w 5 traefik.gateway-system.svc.cluster.local 443 </dev/null";
+        }
       ];
     }
   ];
@@ -113,6 +170,9 @@ testLib.mkVmTest {
     "${k} -n gateway-system logs deploy/haproxy --tail=30"
     "${k} -n dns-system logs deploy/cert-manager --tail=40"
     "${k} get svc -A -o wide"
-    { on = "client"; cmd = "ip -4 -o addr; getent ahostsv4 tmaster; curl -sk -v --max-time 10 --resolve ${host}:443:${ip} https://${host}/"; }
+    {
+      on = "client";
+      cmd = "ip -4 -o addr; getent ahostsv4 tmaster; curl -sk -v --max-time 10 --resolve ${host}:443:${ip} https://${host}/";
+    }
   ];
 }

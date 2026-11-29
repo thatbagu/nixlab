@@ -6,11 +6,20 @@
 # It answers only network boot requests (proxy DHCP), next to your router's
 # DHCP, which keeps handing out addresses. Needs root (sudo) and, on this
 # machine's firewall, UDP 67, 69, 4011 and TCP 64172 open. Ctrl-C stops it.
-{ pkgs, lib, mkTool, installerImage, ... }:
+{
+  pkgs,
+  lib,
+  mkTool,
+  installerImage,
+  ...
+}:
 
 mkTool {
   name = "netboot";
-  runtimeInputs = with pkgs; [ pixiecore coreutils ];
+  runtimeInputs = with pkgs; [
+    pixiecore
+    coreutils
+  ];
   text = ''
     img=${installerImage}
     echo "Serving nixlab's installer over the network (Ctrl-C stops)."

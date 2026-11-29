@@ -1,6 +1,12 @@
 # nixlab wake <node>... | --all: wake nodes with Wake-on-LAN
 # (vars.nix nodes.<name>.wakeOnLan), from any machine on the same LAN.
-{ pkgs, lib, vars, mkTool, ... }:
+{
+  pkgs,
+  lib,
+  vars,
+  mkTool,
+  ...
+}:
 
 let
   wakeable = lib.filterAttrs (_: n: n ? wakeOnLan) vars.nodes;
@@ -9,9 +15,13 @@ mkTool {
   name = "wake";
   runtimeInputs = [ pkgs.wakeonlan ];
   text = ''
-    declare -A macs=(${lib.concatStrings (lib.mapAttrsToList (name: n: " [${name}]=${n.wakeOnLan.mac}") wakeable)} )
+    declare -A macs=(${
+      lib.concatStrings (lib.mapAttrsToList (name: n: " [${name}]=${n.wakeOnLan.mac}") wakeable)
+    } )
     # A node's hostname works too.
-    declare -A byHostname=(${lib.concatStrings (lib.mapAttrsToList (name: n: " [${n.hostname}]=${n.wakeOnLan.mac}") wakeable)} )
+    declare -A byHostname=(${
+      lib.concatStrings (lib.mapAttrsToList (name: n: " [${n.hostname}]=${n.wakeOnLan.mac}") wakeable)
+    } )
     if [[ $# == 0 ]]; then
       echo "usage: nixlab wake <node>... | --all" >&2
       echo "nodes with Wake-on-LAN: ''${!macs[*]}" >&2

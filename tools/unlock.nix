@@ -3,7 +3,15 @@
 # change). The boot stage answers SSH on port 2222 with the cluster key; this
 # gives it the recovery passphrase from secrets.yaml, waits for the node to
 # boot, and re-enrolls its TPM so it unlocks itself again next time.
-{ pkgs, lib, nixlab, vars, mkTool, secretsPath, ... }:
+{
+  pkgs,
+  lib,
+  nixlab,
+  vars,
+  mkTool,
+  secretsPath,
+  ...
+}:
 
 let
   encrypted = lib.filterAttrs (_: n: n.encrypt or false) vars.nodes;
@@ -11,16 +19,25 @@ let
 in
 mkTool {
   name = "unlock";
-  runtimeInputs = with pkgs; [ openssh sops netcat-openbsd coreutils ];
+  runtimeInputs = with pkgs; [
+    openssh
+    sops
+    netcat-openbsd
+    coreutils
+  ];
   text = ''
     [[ $# -ge 1 && $1 != -* ]] || { echo "usage: nixlab unlock <node> [--dry-run]" >&2; exit 2; }
     node=$1; dry=0; [[ ''${2:-} == --dry-run ]] && dry=1
 
     address=""
     case "$node" in
-    ${lib.concatStrings (lib.mapAttrsToList (name: n: ''
-      ${lib.escapeShellArg name}${lib.optionalString (n.hostname != name) "|${lib.escapeShellArg n.hostname}"}) node=${lib.escapeShellArg name}; address=${lib.escapeShellArg (addressOf n)} ;;
-    '') encrypted)}
+    ${lib.concatStrings (
+      lib.mapAttrsToList (name: n: ''
+        ${lib.escapeShellArg name}${
+          lib.optionalString (n.hostname != name) "|${lib.escapeShellArg n.hostname}"
+        }) node=${lib.escapeShellArg name}; address=${lib.escapeShellArg (addressOf n)} ;;
+      '') encrypted
+    )}
     esac
     [[ -n $address ]] || { echo "\"$node\" isn't an encrypted node in vars.nix (nodes.<name>.encrypt)." >&2; exit 1; }
 

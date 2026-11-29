@@ -1,0 +1,6 @@
+# Formatting-only commits, for `git blame` to skip:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# (GitHub's blame view reads this file by itself.)
+
+# style: format every Nix file with nixfmt
+f8510e48dc28d562713500d62e48b04eed7cef53

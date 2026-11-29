@@ -17,5 +17,5 @@ nixlab.app {
   env.TZ = "UTC";
 
   runtime = "native";
-  node = "mymaster";   # the machine it runs on: its hostname in vars.nix nodes
+  node = "mymaster"; # the machine it runs on: its hostname in vars.nix nodes
 }

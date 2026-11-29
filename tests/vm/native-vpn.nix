@@ -6,12 +6,24 @@
 # - alice (admin) may reach anything through the VPN, bob included;
 # - bob (family: the LAN only) may not reach alice.
 # Machines are numbered by name: alice .1, bob .2, tmaster .3.
-{ pkgs, mkTestLab, testLib, overrides, replace }:
+{
+  pkgs,
+  mkTestLab,
+  testLib,
+  overrides,
+  replace,
+}:
 
 let
-  lab = mkTestLab { secretsFile = ./secrets.yaml; inherit overrides replace; };
+  lab = mkTestLab {
+    secretsFile = ./secrets.yaml;
+    inherit overrides replace;
+  };
   device = {
-    environment.systemPackages = [ pkgs.wireguard-tools pkgs.iputils ];
+    environment.systemPackages = [
+      pkgs.wireguard-tools
+      pkgs.iputils
+    ];
     networking.firewall.enable = false;
   };
   # A device's tunnel: its key, its VPN address, the master as its peer.
@@ -30,7 +42,12 @@ testLib.mkVmTest {
     virtualisation = {
       memorySize = 1536;
       emptyDiskImages = [ 1024 ];
-      fileSystems."/persist" = { device = "/dev/vdb"; fsType = "ext4"; autoFormat = true; neededForBoot = true; };
+      fileSystems."/persist" = {
+        device = "/dev/vdb";
+        fsType = "ext4";
+        autoFormat = true;
+        neededForBoot = true;
+      };
     };
     system.activationScripts = {
       vmTestAgeKey.text = ''
@@ -40,32 +57,83 @@ testLib.mkVmTest {
       setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
     };
   };
-  extraNodes = { alice = device; bob = device; };
+  extraNodes = {
+    alice = device;
+    bob = device;
+  };
 
   subtests = [
     {
       name = "alice and bob connect to the master's VPN";
       steps = [
-        { waitForUnit = "wg-quick-wg0.service"; timeout = 300; }
+        {
+          waitForUnit = "wg-quick-wg0.service";
+          timeout = 300;
+        }
         { succeed = "wg show wg0 public-key > /tmp/server.pub"; }
-        { copy = { from = "tmaster"; path = "/tmp/server.pub"; to = "alice"; }; }
-        { copy = { from = "tmaster"; path = "/tmp/server.pub"; to = "bob"; }; }
-        { on = "alice"; succeed = up ./alice-wg-private.key "10.0.100.2"; }
-        { on = "bob"; succeed = up ./wg-client2-test.key "10.0.100.3"; }
-        { on = "alice"; desc = "alice's tunnel answers"; waitUntil = "ping -c1 -W2 10.0.100.1"; timeout = 60; }
-        { on = "bob"; desc = "bob's tunnel answers"; waitUntil = "ping -c1 -W2 10.0.100.1"; timeout = 60; }
+        {
+          copy = {
+            from = "tmaster";
+            path = "/tmp/server.pub";
+            to = "alice";
+          };
+        }
+        {
+          copy = {
+            from = "tmaster";
+            path = "/tmp/server.pub";
+            to = "bob";
+          };
+        }
+        {
+          on = "alice";
+          succeed = up ./alice-wg-private.key "10.0.100.2";
+        }
+        {
+          on = "bob";
+          succeed = up ./wg-client2-test.key "10.0.100.3";
+        }
+        {
+          on = "alice";
+          desc = "alice's tunnel answers";
+          waitUntil = "ping -c1 -W2 10.0.100.1";
+          timeout = 60;
+        }
+        {
+          on = "bob";
+          desc = "bob's tunnel answers";
+          waitUntil = "ping -c1 -W2 10.0.100.1";
+          timeout = 60;
+        }
       ];
     }
     {
       name = "each group reaches only what it may";
       steps = [
-        { on = "alice"; desc = "alice (admin) reaches bob, and gets his replies";
-          waitUntil = "ping -c1 -W2 10.0.100.3"; timeout = 60; }
-        { on = "bob"; desc = "bob (family: the LAN only) can't reach alice";
-          fail = "ping -c3 -W2 10.0.100.2"; }
+        {
+          on = "alice";
+          desc = "alice (admin) reaches bob, and gets his replies";
+          waitUntil = "ping -c1 -W2 10.0.100.3";
+          timeout = 60;
+        }
+        {
+          on = "bob";
+          desc = "bob (family: the LAN only) can't reach alice";
+          fail = "ping -c3 -W2 10.0.100.2";
+        }
       ];
     }
   ];
 
-  onFailure = [ "wg show; iptables -S FORWARD" { on = "alice"; cmd = "wg show"; } { on = "bob"; cmd = "wg show"; } ];
+  onFailure = [
+    "wg show; iptables -S FORWARD"
+    {
+      on = "alice";
+      cmd = "wg show";
+    }
+    {
+      on = "bob";
+      cmd = "wg show";
+    }
+  ];
 }

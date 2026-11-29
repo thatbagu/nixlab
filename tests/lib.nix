@@ -28,44 +28,63 @@ let
   py = builtins.toJSON; # a JSON string is a valid Python string literal
 
   # One step as Python statement lines (unindented).
-  vmStep = mainNode: step:
+  vmStep =
+    mainNode: step:
     let
       t = toString (step.timeout or 300);
       node = step.on or mainNode;
     in
-    lib.optional (step ? desc) "# ${step.desc}" ++ [
-      (if step ? succeed then "${node}.succeed(${py step.succeed})"
-      else if step ? fail then "${node}.fail(${py step.fail})"
-      else if step ? waitUntil then "${node}.wait_until_succeeds(${py step.waitUntil}, timeout=${t})"
-      else if step ? waitForUnit then "${node}.wait_for_unit(${py step.waitForUnit}, timeout=${t})"
-      else if step ? shutdown then "${node}.shutdown()"
-      else if step ? start then "${node}.start()"
-      else if step ? waitForShutdown then "${node}.wait_for_shutdown()"
-      else if step ? copy then
-        let c = step.copy; in
-        "${c.to}.succeed(\"install -D -m 0400 /dev/stdin ${c.dest or c.path} <<'NIXLAB_EOF'\\n\" + ${c.from}.succeed(${py "cat ${c.path}"}).strip() + \"\\nNIXLAB_EOF\")"
-      else throw "unknown test step: ${builtins.toJSON step}")
+    lib.optional (step ? desc) "# ${step.desc}"
+    ++ [
+      (
+        if step ? succeed then
+          "${node}.succeed(${py step.succeed})"
+        else if step ? fail then
+          "${node}.fail(${py step.fail})"
+        else if step ? waitUntil then
+          "${node}.wait_until_succeeds(${py step.waitUntil}, timeout=${t})"
+        else if step ? waitForUnit then
+          "${node}.wait_for_unit(${py step.waitForUnit}, timeout=${t})"
+        else if step ? shutdown then
+          "${node}.shutdown()"
+        else if step ? start then
+          "${node}.start()"
+        else if step ? waitForShutdown then
+          "${node}.wait_for_shutdown()"
+        else if step ? copy then
+          let
+            c = step.copy;
+          in
+          "${c.to}.succeed(\"install -D -m 0400 /dev/stdin ${c.dest or c.path} <<'NIXLAB_EOF'\\n\" + ${c.from}.succeed(${py "cat ${c.path}"}).strip() + \"\\nNIXLAB_EOF\")"
+        else
+          throw "unknown test step: ${builtins.toJSON step}"
+      )
     ];
 
   indent = n: map (l: lib.fixedWidthString n " " "" + l);
   lines = ls: lib.concatMapStrings (l: l + "\n") ls;
 
-  shellStep = step:
+  shellStep =
+    step:
     let
       desc = step.desc or (step.succeed or step.fail or step.waitUntil);
       t = toString (step.timeout or 60);
     in
-    if step ? succeed then ''
-      if ( ${step.succeed} ); then pass ${lib.escapeShellArg desc}; else fail ${lib.escapeShellArg desc}; fi
-    ''
-    else if step ? fail then ''
-      if ( ${step.fail} ); then fail ${lib.escapeShellArg desc}; else pass ${lib.escapeShellArg desc}; fi
-    ''
-    else if step ? waitUntil then ''
-      ok=; for _ in $(seq 1 ${t}); do if ( ${step.waitUntil} ); then ok=1; break; fi; sleep 1; done
-      if [[ -n "$ok" ]]; then pass ${lib.escapeShellArg desc}; else fail ${lib.escapeShellArg desc}; fi
-    ''
-    else throw "step not supported outside VM tests: ${builtins.toJSON step}";
+    if step ? succeed then
+      ''
+        if ( ${step.succeed} ); then pass ${lib.escapeShellArg desc}; else fail ${lib.escapeShellArg desc}; fi
+      ''
+    else if step ? fail then
+      ''
+        if ( ${step.fail} ); then fail ${lib.escapeShellArg desc}; else pass ${lib.escapeShellArg desc}; fi
+      ''
+    else if step ? waitUntil then
+      ''
+        ok=; for _ in $(seq 1 ${t}); do if ( ${step.waitUntil} ); then ok=1; break; fi; sleep 1; done
+        if [[ -n "$ok" ]]; then pass ${lib.escapeShellArg desc}; else fail ${lib.escapeShellArg desc}; fi
+      ''
+    else
+      throw "step not supported outside VM tests: ${builtins.toJSON step}";
 in
 {
   # A NixOS VM test. subtests: [ { name; steps = [ ... ]; } ].
@@ -75,30 +94,70 @@ in
   # extraNodes: more machines (e.g. a VPN client), { name = module; }.
   # startLater: machines that boot only when a { start = true; } step starts
   # them (e.g. a replacement for one that's shut down first).
-  mkVmTest = { name, node, specialArgs ? { }, nodeName ? "machine", extraNodes ? { }, startLater ? [ ], subtests, onFailure ? [ ] }:
+  mkVmTest =
+    {
+      name,
+      node,
+      specialArgs ? { },
+      nodeName ? "machine",
+      extraNodes ? { },
+      startLater ? [ ],
+      subtests,
+      onFailure ? [ ],
+    }:
     pkgs.testers.runNixOSTest {
       inherit name;
       node.specialArgs = specialArgs;
       # nixlab's node config sets nixpkgs options (allowUnfree).
       node.pkgsReadOnly = false;
-      nodes = { ${nodeName} = node; } // extraNodes;
-      testScript = lines ((if startLater == [ ] then [ "start_all()" ]
-        else map (n: "${n}.start()") (lib.filter (n: !(lib.elem n startLater)) ([ nodeName ] ++ lib.attrNames extraNodes)))
+      nodes = {
+        ${nodeName} = node;
+      }
+      // extraNodes;
+      testScript = lines (
+        (
+          if startLater == [ ] then
+            [ "start_all()" ]
+          else
+            map (n: "${n}.start()") (
+              lib.filter (n: !(lib.elem n startLater)) ([ nodeName ] ++ lib.attrNames extraNodes)
+            )
+        )
         ++ [ "try:" ]
-        ++ indent 4 (lib.concatMap (st:
-          [ "with subtest(${py st.name}):" ] ++ indent 4 (lib.concatMap (vmStep nodeName) st.steps)) subtests)
+        ++ indent 4 (
+          lib.concatMap (
+            st: [ "with subtest(${py st.name}):" ] ++ indent 4 (lib.concatMap (vmStep nodeName) st.steps)
+          ) subtests
+        )
         ++ [ "except Exception:" ]
-        ++ indent 4 (lib.concatMap (f:
-          let node = if builtins.isString f then nodeName else f.on or nodeName;
+        ++ indent 4 (
+          lib.concatMap (
+            f:
+            let
+              node = if builtins.isString f then nodeName else f.on or nodeName;
               cmd = if builtins.isString f then f else f.cmd;
-          # Only machines that are up: execute() would boot one that isn't.
-          in [ "if ${node}.booted:" "    print(${py "--- ${node}: ${cmd}"})" "    print(${node}.execute(${py cmd})[1])" ]) onFailure
-          ++ [ "raise" ]));
+              # Only machines that are up: execute() would boot one that isn't.
+            in
+            [
+              "if ${node}.booted:"
+              "    print(${py "--- ${node}: ${cmd}"})"
+              "    print(${node}.execute(${py cmd})[1])"
+            ]
+          ) onFailure
+          ++ [ "raise" ]
+        )
+      );
     };
 
   # A test that runs commands in the build sandbox (no network, a throwaway
   # $HOME). runtimeInputs: packages on PATH. setup: commands run first.
-  mkSandboxTest = { name, runtimeInputs ? [ ], setup ? "", steps }:
+  mkSandboxTest =
+    {
+      name,
+      runtimeInputs ? [ ],
+      setup ? "",
+      steps,
+    }:
     pkgs.runCommand "test-${name}" { nativeBuildInputs = runtimeInputs; } ''
       set -uo pipefail
       export HOME=$TMPDIR/home; mkdir -p "$HOME"

@@ -8,7 +8,9 @@
   };
   native = {
     port = 8222;
-    state = { "/var/lib/vaultwarden" = "1Gi"; };
+    state = {
+      "/var/lib/vaultwarden" = "1Gi";
+    };
     nixos = app: {
       services.vaultwarden = {
         enable = true;

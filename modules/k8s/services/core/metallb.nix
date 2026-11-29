@@ -1,20 +1,33 @@
-{ lib, charts, vars, ... }:
+{
+  lib,
+  charts,
+  vars,
+  ...
+}:
 
 let
   # Default values for MetalLB with monitoring removed
   metallbDefaults = {
     # Remove any Prometheus/serviceMonitor settings
     prometheus = {
-      serviceMonitor = { enabled = false; };
-      prometheusRule = { enabled = false; };
+      serviceMonitor = {
+        enabled = false;
+      };
+      prometheusRule = {
+        enabled = false;
+      };
     };
     controller = {
       # Disable metrics reporting
-      metrics = { enabled = false; };
+      metrics = {
+        enabled = false;
+      };
     };
     speaker = {
       # Disable metrics reporting
-      metrics = { enabled = false; };
+      metrics = {
+        enabled = false;
+      };
       # L2 mode only (no BGP): the FRR sidecar would just be extra
       # host-network exposure.
       frr.enabled = false;
@@ -28,7 +41,9 @@ let
       name = "pool";
       namespace = vars.namespaces.metallb;
     };
-    spec = { addresses = [ vars.ipPools.metallb ]; };
+    spec = {
+      addresses = [ vars.ipPools.metallb ];
+    };
   };
 
   l2AdvertisementConfig = {
@@ -38,9 +53,12 @@ let
       name = "pool";
       namespace = vars.namespaces.metallb;
     };
-    spec = { ipAddressPools = [ "pool" ]; };
+    spec = {
+      ipAddressPools = [ "pool" ];
+    };
   };
-in {
+in
+{
   # MetalLB - load balancer for bare metal clusters
   applications.metallb = lib.mkIf vars.layers.metallb {
     namespace = vars.namespaces.metallb;
@@ -54,6 +72,9 @@ in {
   applications.metallb-config = lib.mkIf vars.layers.metallb {
     namespace = vars.namespaces.metallb;
     syncWave = 1;
-    yamls = map builtins.toJSON [ poolConfig l2AdvertisementConfig ];
+    yamls = map builtins.toJSON [
+      poolConfig
+      l2AdvertisementConfig
+    ];
   };
 }

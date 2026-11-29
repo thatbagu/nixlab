@@ -7,13 +7,18 @@
   };
   native = {
     port = 3001;
-    state = { "/var/lib/uptime-kuma" = "2Gi"; };
+    state = {
+      "/var/lib/uptime-kuma" = "2Gi";
+    };
     nixos = app: {
       services.uptime-kuma = {
         enable = true;
         # The gateway may be on another node (the firewall still keeps the
         # port to it).
-        settings = { HOST = "0.0.0.0"; PORT = "3001"; };
+        settings = {
+          HOST = "0.0.0.0";
+          PORT = "3001";
+        };
       };
     };
   };

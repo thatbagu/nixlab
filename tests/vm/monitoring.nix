@@ -11,36 +11,68 @@
 #   notification webhook and ntfy (in ntfy's Alertmanager format), with no
 #   failed deliveries
 # flavor: "light" (the default) or "full".
-{ pkgs, mkTestLab, testLib, flavor ? "light" }:
+{
+  pkgs,
+  mkTestLab,
+  testLib,
+  flavor ? "light",
+}:
 
 let
   light = flavor == "light";
-  images = (import ./images.nix { inherit pkgs; }).${if light then "vm-monitoring" else "vm-monitoring-full"};
+  images =
+    (import ./images.nix { inherit pkgs; }).${if light then "vm-monitoring" else "vm-monitoring-full"};
   ns = "monitoring";
   k = "k3s kubectl -n ${ns}";
   # Where Prometheus and Alertmanager run in each flavor.
-  promTarget = if light then "deploy/prometheus-server -c prometheus-server" else "prometheus-kube-prometheus-stack-prometheus-0 -c prometheus";
-  amTarget = if light then "prometheus-alertmanager-0 -c alertmanager" else "alertmanager-kube-prometheus-stack-alertmanager-0 -c alertmanager";
+  promTarget =
+    if light then
+      "deploy/prometheus-server -c prometheus-server"
+    else
+      "prometheus-kube-prometheus-stack-prometheus-0 -c prometheus";
+  amTarget =
+    if light then
+      "prometheus-alertmanager-0 -c alertmanager"
+    else
+      "alertmanager-kube-prometheus-stack-alertmanager-0 -c alertmanager";
   # Prometheus' API through the Kubernetes API's service proxy: its image
   # may have no shell or wget (distroless, from kube-prometheus-stack 94).
   promService = if light then "prometheus-server:80" else "kube-prometheus-stack-prometheus:9090";
-  prom = path: "k3s kubectl get --raw '/api/v1/namespaces/${ns}/services/${promService}/proxy${path}'";
+  prom =
+    path: "k3s kubectl get --raw '/api/v1/namespaces/${ns}/services/${promService}/proxy${path}'";
   am = cmd: "${k} exec ${amTarget} -- ${cmd}";
-  ruleGroups = [ "nixlab.disks" "nixlab.backups" "nixlab.storage" "nixlab.certificates" "nixlab.gitops" ]
-    ++ pkgs.lib.optionals light [ "essential.pipeline" "essential.nodes" "essential.kubernetes" ];
-  workloads = (if light then [
-    "deploy/prometheus-server"
-    "statefulset/prometheus-alertmanager"
-    "deploy/prometheus-kube-state-metrics"
-    "daemonset/prometheus-prometheus-node-exporter"
-  ] else [
-    "deploy/kube-prometheus-stack-operator"
-    "deploy/kube-prometheus-stack-kube-state-metrics"
-    "deploy/kube-prometheus-stack-grafana"
-    "daemonset/kube-prometheus-stack-prometheus-node-exporter"
-    "statefulset/prometheus-kube-prometheus-stack-prometheus"
-    "statefulset/alertmanager-kube-prometheus-stack-alertmanager"
-  ]) ++ [ "deploy/echo" ];
+  ruleGroups = [
+    "nixlab.disks"
+    "nixlab.backups"
+    "nixlab.storage"
+    "nixlab.certificates"
+    "nixlab.gitops"
+  ]
+  ++ pkgs.lib.optionals light [
+    "essential.pipeline"
+    "essential.nodes"
+    "essential.kubernetes"
+  ];
+  workloads =
+    (
+      if light then
+        [
+          "deploy/prometheus-server"
+          "statefulset/prometheus-alertmanager"
+          "deploy/prometheus-kube-state-metrics"
+          "daemonset/prometheus-prometheus-node-exporter"
+        ]
+      else
+        [
+          "deploy/kube-prometheus-stack-operator"
+          "deploy/kube-prometheus-stack-kube-state-metrics"
+          "deploy/kube-prometheus-stack-grafana"
+          "daemonset/kube-prometheus-stack-prometheus-node-exporter"
+          "statefulset/prometheus-kube-prometheus-stack-prometheus"
+          "statefulset/alertmanager-kube-prometheus-stack-alertmanager"
+        ]
+    )
+    ++ [ "deploy/echo" ];
 
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
@@ -49,7 +81,11 @@ let
       inherit flavor;
       # The channels an echo server can stand in for; their URLs (in
       # secrets.yaml) point at it.
-      alerts = { webhook.enable = true; ntfy.enable = true; deadMansSwitch.enable = true; };
+      alerts = {
+        webhook.enable = true;
+        ntfy.enable = true;
+        deadMansSwitch.enable = true;
+      };
     };
   };
   env = lab.nixidyEnv.environmentPackage;
@@ -57,42 +93,65 @@ let
 
   # No Longhorn in the VM: its "longhorn" storage class is k3s' local-path.
   # The echo server logs every request it gets.
-  fixtures = pkgs.writeText "fixtures.json" (builtins.toJSON {
-    apiVersion = "v1";
-    kind = "List";
-    items = [
-      {
-        apiVersion = "storage.k8s.io/v1";
-        kind = "StorageClass";
-        metadata.name = "longhorn";
-        provisioner = "rancher.io/local-path";
-        volumeBindingMode = "WaitForFirstConsumer";
-      }
-      {
-        apiVersion = "apps/v1";
-        kind = "Deployment";
-        metadata = { name = "echo"; namespace = ns; };
-        spec = {
-          selector.matchLabels.app = "echo";
-          template = {
-            metadata.labels.app = "echo";
-            spec.containers = [{
-              name = "echo";
-              image = "docker.io/mendhak/http-https-echo:43";
-              env = [ { name = "HTTP_PORT"; value = "8080"; } ];
-              ports = [{ containerPort = 8080; }];
-            }];
+  fixtures = pkgs.writeText "fixtures.json" (
+    builtins.toJSON {
+      apiVersion = "v1";
+      kind = "List";
+      items = [
+        {
+          apiVersion = "storage.k8s.io/v1";
+          kind = "StorageClass";
+          metadata.name = "longhorn";
+          provisioner = "rancher.io/local-path";
+          volumeBindingMode = "WaitForFirstConsumer";
+        }
+        {
+          apiVersion = "apps/v1";
+          kind = "Deployment";
+          metadata = {
+            name = "echo";
+            namespace = ns;
           };
-        };
-      }
-      {
-        apiVersion = "v1";
-        kind = "Service";
-        metadata = { name = "echo"; namespace = ns; };
-        spec = { selector.app = "echo"; ports = [{ port = 80; targetPort = 8080; }]; };
-      }
-    ];
-  });
+          spec = {
+            selector.matchLabels.app = "echo";
+            template = {
+              metadata.labels.app = "echo";
+              spec.containers = [
+                {
+                  name = "echo";
+                  image = "docker.io/mendhak/http-https-echo:43";
+                  env = [
+                    {
+                      name = "HTTP_PORT";
+                      value = "8080";
+                    }
+                  ];
+                  ports = [ { containerPort = 8080; } ];
+                }
+              ];
+            };
+          };
+        }
+        {
+          apiVersion = "v1";
+          kind = "Service";
+          metadata = {
+            name = "echo";
+            namespace = ns;
+          };
+          spec = {
+            selector.app = "echo";
+            ports = [
+              {
+                port = 80;
+                targetPort = 8080;
+              }
+            ];
+          };
+        }
+      ];
+    }
+  );
 in
 testLib.mkVmTest {
   name = "nixlab-monitoring-${flavor}";
@@ -116,7 +175,10 @@ testLib.mkVmTest {
     };
 
     # Keep k3s' local-path storage (Longhorn's stand-in here).
-    modules.k3s.disable = [ "servicelb" "traefik" ];
+    modules.k3s.disable = [
+      "servicelb"
+      "traefik"
+    ];
 
     system.activationScripts = {
       vmTestAgeKey.text = ''
@@ -144,7 +206,9 @@ testLib.mkVmTest {
     "${prom "/api/v1/rules"} | jq -c '[.data.groups[].name]'"
     "${k} get prometheusrules"
     "${k} logs -l app.kubernetes.io/name=kube-prometheus-stack-prometheus-operator --tail=40 || ${k} logs deploy/kube-prometheus-stack-operator --tail=40"
-    "${k} logs ${if light then "deploy/prometheus-server" else "prometheus-kube-prometheus-stack-prometheus-0"} --all-containers --tail=20"
+    "${k} logs ${
+      if light then "deploy/prometheus-server" else "prometheus-kube-prometheus-stack-prometheus-0"
+    } --all-containers --tail=20"
   ];
 
   subtests = [
@@ -152,8 +216,14 @@ testLib.mkVmTest {
       name = "k3s comes up";
       steps = [
         # k3s first imports the stack's ~2.5 GB of preloaded images.
-        { waitForUnit = "k3s.service"; timeout = 900; }
-        { waitUntil = "k3s kubectl get nodes | grep -w Ready"; timeout = 900; }
+        {
+          waitForUnit = "k3s.service";
+          timeout = 900;
+        }
+        {
+          waitUntil = "k3s kubectl get nodes | grep -w Ready";
+          timeout = 900;
+        }
       ];
     }
     {
@@ -163,8 +233,10 @@ testLib.mkVmTest {
         # Argo CD would sync this from git (unreachable here): build it as
         # its repo server does (KSOPS).
         { succeed = "${applySecrets}/bin/apply-secrets ${env}/nixlab-secrets"; }
-        { desc = "the enabled channels' secrets (the file may hold more: secrets/k8s is yours)";
-          succeed = "${k} get secret alertmanager-notifications -o json | jq -e '.data | has(\"deadmans-switch-url\") and has(\"ntfy-url\") and has(\"webhook-url\")'"; }
+        {
+          desc = "the enabled channels' secrets (the file may hold more: secrets/k8s is yours)";
+          succeed = "${k} get secret alertmanager-notifications -o json | jq -e '.data | has(\"deadmans-switch-url\") and has(\"ntfy-url\") and has(\"webhook-url\")'";
+        }
         { succeed = "${k} get secret grafana-admin"; }
       ];
     }
@@ -172,58 +244,93 @@ testLib.mkVmTest {
       name = "the monitoring app is accepted by the API server";
       steps = [
         { succeed = "k3s kubectl apply -f ${fixtures}"; }
-        { desc = "as Argo CD applies it: CRDs first, then everything, server-side";
-          succeed = "for f in ${env}/monitoring/CustomResourceDefinition-*.yaml; do [ -e $f ] || continue; k3s kubectl apply --server-side -f $f; done"; }
+        {
+          desc = "as Argo CD applies it: CRDs first, then everything, server-side";
+          succeed = "for f in ${env}/monitoring/CustomResourceDefinition-*.yaml; do [ -e $f ] || continue; k3s kubectl apply --server-side -f $f; done";
+        }
         { succeed = "k3s kubectl wait --for=condition=Established crd --all --timeout=120s"; }
-        { succeed = "for f in ${env}/monitoring/*.yaml; do case $f in */CustomResourceDefinition-*|*/HTTPRoute-*) continue;; esac; k3s kubectl apply --server-side --force-conflicts -f $f; done"; }
+        {
+          succeed = "for f in ${env}/monitoring/*.yaml; do case $f in */CustomResourceDefinition-*|*/HTTPRoute-*) continue;; esac; k3s kubectl apply --server-side --force-conflicts -f $f; done";
+        }
       ];
     }
     {
       name = "the stack runs";
       steps =
         # The operator creates these from the Prometheus/Alertmanager objects.
-        pkgs.lib.optional (!light)
-          { waitUntil = "${k} get statefulset prometheus-kube-prometheus-stack-prometheus alertmanager-kube-prometheus-stack-alertmanager"; }
-        ++ map (w: { waitUntil = "${k} rollout status ${w} --timeout=10s"; timeout = 600; }) workloads;
+        pkgs.lib.optional (!light) {
+          waitUntil = "${k} get statefulset prometheus-kube-prometheus-stack-prometheus alertmanager-kube-prometheus-stack-alertmanager";
+        }
+        ++ map (w: {
+          waitUntil = "${k} rollout status ${w} --timeout=10s";
+          timeout = 600;
+        }) workloads;
     }
     {
       name = "nixlab's alert rules load without errors";
       steps = [
-        { desc = "all nixlab rule groups are loaded";
-          waitUntil = "${prom "/api/v1/rules"} | jq -e '[.data.groups[].name] | contains(${builtins.toJSON ruleGroups})'"; }
-        { desc = "no rule fails to evaluate";
-          succeed = "${prom "/api/v1/rules"} | jq -e '[.data.groups[].rules[] | select(.health == \"err\")] | length == 0'"; }
+        {
+          desc = "all nixlab rule groups are loaded";
+          waitUntil = "${prom "/api/v1/rules"} | jq -e '[.data.groups[].name] | contains(${builtins.toJSON ruleGroups})'";
+        }
+        {
+          desc = "no rule fails to evaluate";
+          succeed = "${prom "/api/v1/rules"} | jq -e '[.data.groups[].rules[] | select(.health == \"err\")] | length == 0'";
+        }
       ];
     }
     {
       name = "the metrics the rules need are scraped";
-      steps = map (query: {
-        desc = "Prometheus has ${query}";
-        waitUntil = "${prom "/api/v1/query?query=${query}"} | jq -e '.data.result | length > 0'";
-      }) [ "node_disk_flush_requests_total" "kube_pod_info" ];
+      steps =
+        map
+          (query: {
+            desc = "Prometheus has ${query}";
+            waitUntil = "${prom "/api/v1/query?query=${query}"} | jq -e '.data.result | length > 0'";
+          })
+          [
+            "node_disk_flush_requests_total"
+            "kube_pod_info"
+          ];
     }
     {
       name = "the node's disk health is scraped";
       steps = [
         { waitForUnit = "prometheus-smartctl-exporter.service"; }
-        { desc = "the firewall opens it to the LAN subnet only (Prometheus on another node), never to everyone"; succeed = "iptables -S nixos-fw | grep 9633 | grep -q -- '-s ' && ! iptables -S nixos-fw | grep 9633 | grep -qv -- '-s '"; }
-        { desc = "Prometheus scrapes it over the pod network";
-          waitUntil = "${prom "/api/v1/query?query=up%7Bjob%3D%22smartctl%22%7D"} | jq -e '.data.result[0].value[1] == \"1\"'"; timeout = 300; }
+        {
+          desc = "the firewall opens it to the LAN subnet only (Prometheus on another node), never to everyone";
+          succeed = "iptables -S nixos-fw | grep 9633 | grep -q -- '-s ' && ! iptables -S nixos-fw | grep 9633 | grep -qv -- '-s '";
+        }
+        {
+          desc = "Prometheus scrapes it over the pod network";
+          waitUntil = "${prom "/api/v1/query?query=up%7Bjob%3D%22smartctl%22%7D"} | jq -e '.data.result[0].value[1] == \"1\"'";
+          timeout = 300;
+        }
       ];
     }
     {
       name = "the Watchdog reaches the dead man's switch";
-      steps = [ { waitUntil = "${k} logs deploy/echo | grep -c deadmans-switch >/dev/null"; timeout = 600; } ];
+      steps = [
+        {
+          waitUntil = "${k} logs deploy/echo | grep -c deadmans-switch >/dev/null";
+          timeout = 600;
+        }
+      ];
     }
     {
       name = "an alert reaches the notification webhook";
       steps = [
-        { succeed = am "amtool alert add NixlabVmTest severity=warning --annotation=summary=test --alertmanager.url=http://localhost:9093"; }
+        {
+          succeed = am "amtool alert add NixlabVmTest severity=warning --annotation=summary=test --alertmanager.url=http://localhost:9093";
+        }
         { waitUntil = "${k} logs deploy/echo | grep -c NixlabVmTest >/dev/null"; }
-        { desc = "ntfy gets it too, asking for its Alertmanager template";
-          waitUntil = "${k} logs deploy/echo | grep -F nixlab-test-topic | grep -cF template=alertmanager >/dev/null"; }
-        { desc = "Alertmanager counts no failed webhook deliveries";
-          succeed = "${am "wget -qO- http://localhost:9093/metrics"} | awk '/^alertmanager_notifications_failed_total\\{.*integration=\"webhook\"/ {n += $2} END {exit n > 0}'"; }
+        {
+          desc = "ntfy gets it too, asking for its Alertmanager template";
+          waitUntil = "${k} logs deploy/echo | grep -F nixlab-test-topic | grep -cF template=alertmanager >/dev/null";
+        }
+        {
+          desc = "Alertmanager counts no failed webhook deliveries";
+          succeed = "${am "wget -qO- http://localhost:9093/metrics"} | awk '/^alertmanager_notifications_failed_total\\{.*integration=\"webhook\"/ {n += $2} END {exit n > 0}'";
+        }
       ];
     }
   ];

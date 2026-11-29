@@ -25,19 +25,23 @@ in
       defaultSopsFormat = "yaml";
       secrets = {
         # k3s cluster join token
-        k3s_token = { owner = "${username}"; };
+        k3s_token = {
+          owner = "${username}";
+        };
 
         # Everything pushed into the cluster (Pi-hole's password, WireGuard's
         # keys, Nextcloud's secrets, ...; only for the layers that are on) is
         # decrypted in the cluster by the nixlab-secrets app (k8s/secrets.nix).
 
         # Linux user login password (hashed with mkpasswd)
-        user_password = { neededForUsers = true; };
+        user_password = {
+          neededForUsers = true;
+        };
 
         # SSH private key deployed to the node
         private_ssh_key = {
-          path  = "/home/${username}/.ssh/ssh_host_ed25519_key";
-          mode  = "0600";
+          path = "/home/${username}/.ssh/ssh_host_ed25519_key";
+          mode = "0600";
           owner = "${username}";
         };
       };

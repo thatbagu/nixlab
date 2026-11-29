@@ -21,7 +21,10 @@ rec {
       service = { namespace, ... }: "traefik.${namespace}.svc.cluster.local";
       proxyProtocol = true;
       app = "traefik";
-      listenerPorts = { web = 8000; websecure = 8443; };
+      listenerPorts = {
+        web = 8000;
+        websecure = 8443;
+      };
     };
     # Cilium's own gateway (network.stack = "cilium"): Envoy in the Cilium
     # agent, behind a LoadBalancer Service Cilium makes for the Gateway.
@@ -31,9 +34,19 @@ rec {
       service = { namespace, gateway }: "cilium-gateway-${gateway}.${namespace}.svc.cluster.local";
       proxyProtocol = false;
       app = "cilium-gateway";
-      listenerPorts = { web = 80; websecure = 443; };
+      listenerPorts = {
+        web = 80;
+        websecure = 443;
+      };
     };
   };
-  interface = [ "name" "gatewayClassName" "service" "proxyProtocol" "app" "listenerPorts" ];
+  interface = [
+    "name"
+    "gatewayClassName"
+    "service"
+    "proxyProtocol"
+    "app"
+    "listenerPorts"
+  ];
   selected = vars: gateways.${vars.ingressImplementation};
 }

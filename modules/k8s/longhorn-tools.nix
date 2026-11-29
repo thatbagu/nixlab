@@ -8,7 +8,11 @@
 
 pkgs.writeShellApplication {
   name = "nixlab-longhorn-reset-node";
-  runtimeInputs = with pkgs; [ kubectl jq coreutils ];
+  runtimeInputs = with pkgs; [
+    kubectl
+    jq
+    coreutils
+  ];
   text = ''
     export KUBECONFIG=''${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}
     node=''${1:?usage: nixlab-longhorn-reset-node <node> [--yes]}

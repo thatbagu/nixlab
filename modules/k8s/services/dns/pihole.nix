@@ -1,20 +1,32 @@
-{ lib, charts, vars, ... }:
+{
+  lib,
+  charts,
+  vars,
+  ...
+}:
 
 let
   # Its fixed LAN address, the network stack's way (k8s/network/).
-  lb = ((import ../../network { inherit lib; }).selected vars).lbService { ip = vars.ipPools.pihole; sharingKey = "pihole-svc"; };
+  lb = ((import ../../network { inherit lib; }).selected vars).lbService {
+    ip = vars.ipPools.pihole;
+    sharingKey = "pihole-svc";
+  };
   piholeDefaults = {
     image = {
       repository = "pihole/pihole";
       tag = vars.versions.pihole;
     };
     DNS1 = vars.upstreamDns;
-    persistentVolumeClaim = { enabled = true; };
+    persistentVolumeClaim = {
+      enabled = true;
+    };
     replicaCount = vars.defaultReplicas;
     # Remove monitoring settings
     monitoring = {
       enabled = false;
-      serviceMonitor = { enabled = false; };
+      serviceMonitor = {
+        enabled = false;
+      };
     };
   };
 
@@ -24,9 +36,14 @@ let
     ingress.enabled = false;
     # On one machine its port 80 would collide with the gateway's on the
     # node's address: the gateway only, then.
-    serviceWeb = if vars.single then { type = "ClusterIP"; } else lb // {
-      type = "LoadBalancer";
-    };
+    serviceWeb =
+      if vars.single then
+        { type = "ClusterIP"; }
+      else
+        lb
+        // {
+          type = "LoadBalancer";
+        };
     serviceDns = lb // {
       type = "LoadBalancer";
     };
@@ -43,12 +60,15 @@ let
       customDnsEntries = [
         # Point local domain to Pi-hole IP
         "address=/pihole.home/${vars.ipPools.pihole}"
-      ] ++ lib.optional vars.features.nextcloud
-        # VPN-only: nextcloud resolves to WireGuard caddy proxy for header-based auto-login
-        "address=/nextcloud.${vars.domain}/${vars.vpn.serverIp}"
-      ++ lib.optional vars.features.sso
-        # Single sign-on, also only through the VPN proxy.
-        "address=/${vars.sso.host}/${vars.vpn.serverIp}";
+      ]
+      ++
+        lib.optional vars.features.nextcloud
+          # VPN-only: nextcloud resolves to WireGuard caddy proxy for header-based auto-login
+          "address=/nextcloud.${vars.domain}/${vars.vpn.serverIp}"
+      ++
+        lib.optional vars.features.sso
+          # Single sign-on, also only through the VPN proxy.
+          "address=/${vars.sso.host}/${vars.vpn.serverIp}";
       additionalHostsEntries = [
         "${vars.ipPools.pihole} pihole.home"
         "${vars.ipPools.pihole} pihole.test"
@@ -60,7 +80,8 @@ let
   # Final values are the defaults merged with custom values
   finalValues = lib.recursiveUpdate piholeDefaults piholeValues;
 
-in {
+in
+{
   # Pi-hole - network-wide ad blocking
   applications.pihole = lib.mkIf vars.layers.pihole {
     namespace = vars.namespaces.pihole;
@@ -71,15 +92,37 @@ in {
     };
     # Its web UI at http://pihole.home and http://pihole.test (LAN names,
     # plain HTTP: no public certificate exists for them).
-    yamls = lib.optional vars.layers.ingress (builtins.toJSON {
-      apiVersion = "gateway.networking.k8s.io/v1";
-      kind = "HTTPRoute";
-      metadata = { name = "pihole"; namespace = vars.namespaces.pihole; };
-      spec = {
-        parentRefs = [{ inherit (vars.gateway) name namespace; sectionName = "http"; }];
-        hostnames = [ "pihole.home" "pihole.test" ];
-        rules = [{ backendRefs = [{ name = "pihole-web"; port = 80; }]; }];
-      };
-    });
+    yamls = lib.optional vars.layers.ingress (
+      builtins.toJSON {
+        apiVersion = "gateway.networking.k8s.io/v1";
+        kind = "HTTPRoute";
+        metadata = {
+          name = "pihole";
+          namespace = vars.namespaces.pihole;
+        };
+        spec = {
+          parentRefs = [
+            {
+              inherit (vars.gateway) name namespace;
+              sectionName = "http";
+            }
+          ];
+          hostnames = [
+            "pihole.home"
+            "pihole.test"
+          ];
+          rules = [
+            {
+              backendRefs = [
+                {
+                  name = "pihole-web";
+                  port = 80;
+                }
+              ];
+            }
+          ];
+        };
+      }
+    );
   };
 }

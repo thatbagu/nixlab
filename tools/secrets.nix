@@ -19,16 +19,41 @@
 # Values have the names they had in secrets.yaml (pihole_password, ...). What
 # exists comes from your config (the render's nixlab.secrets), so a feature
 # you turn on shows up here.
-{ pkgs, lib, mkTool, secretsPath, secretsData ? null, ... }:
+{
+  pkgs,
+  lib,
+  mkTool,
+  secretsPath,
+  secretsData ? null,
+  ...
+}:
 
 let
   # The non-secret keys nixlab adds to some Secrets at render time
   # (services/core/secrets.nix): the files' rule leaves them unencrypted.
-  plaintextKeys = [ "apiVersion" "kind" "metadata" "type" "RESTIC_REPOSITORY" "AWS_DEFAULT_REGION" "AWS_ENDPOINTS" "admin-user" ];
+  plaintextKeys = [
+    "apiVersion"
+    "kind"
+    "metadata"
+    "type"
+    "RESTIC_REPOSITORY"
+    "AWS_DEFAULT_REGION"
+    "AWS_ENDPOINTS"
+    "admin-user"
+  ];
 in
 mkTool {
   name = "secrets";
-  runtimeInputs = with pkgs; [ sops yq-go jq nix openssl wireguard-tools coreutils findutils ];
+  runtimeInputs = with pkgs; [
+    sops
+    yq-go
+    jq
+    nix
+    openssl
+    wireguard-tools
+    coreutils
+    findutils
+  ];
   text = ''
     SECRETS=${secretsPath}
     DIR=''${NIXLAB_SECRETS_DIR:-secrets/k8s}
@@ -41,7 +66,12 @@ mkTool {
     data=""
     # Built into the tool by mkFlake (your config's Secrets, so it works
     # offline), else evaluated from $FROM.
-    BAKED=${if secretsData == null then "" else pkgs.writeText "nixlab-secrets.json" (builtins.toJSON secretsData)}
+    BAKED=${
+      if secretsData == null then
+        ""
+      else
+        pkgs.writeText "nixlab-secrets.json" (builtins.toJSON secretsData)
+    }
     load() {
       [[ -n "$data" ]] && return
       if [[ -n "$BAKED" && -z "''${NIXLAB_SECRETS_FROM:-}" ]]; then data=$(cat "$BAKED")

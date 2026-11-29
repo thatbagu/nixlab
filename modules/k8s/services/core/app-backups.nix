@@ -1,4 +1,10 @@
-{ lib, config, charts, vars, ... }:
+{
+  lib,
+  config,
+  charts,
+  vars,
+  ...
+}:
 
 # Per-app backups (vars.nix backups.apps, docs/backups.md): VolSync backs up
 # each app's volumes on their own with restic, on a schedule, into one
@@ -22,18 +28,42 @@ let
 
   platform =
     lib.optionals vars.features.nextcloud [
-      { namespace = vars.namespaces.nextcloud; claim = "nextcloud-nextcloud"; }
-      { namespace = vars.namespaces.nextcloud; claim = "nextcloud-db-dumps"; }
+      {
+        namespace = vars.namespaces.nextcloud;
+        claim = "nextcloud-nextcloud";
+      }
+      {
+        namespace = vars.namespaces.nextcloud;
+        claim = "nextcloud-db-dumps";
+      }
     ]
-    ++ lib.optional vars.layers.pihole { namespace = vars.namespaces.pihole; claim = "pihole"; }
-    ++ lib.optional vars.layers.vpn { namespace = vars.namespaces.wireguard; claim = "wireguard-data"; };
-  listed = map (v: let p = lib.splitString "/" v; in { namespace = lib.head p; claim = lib.last p; }) a.volumes;
+    ++ lib.optional vars.layers.pihole {
+      namespace = vars.namespaces.pihole;
+      claim = "pihole";
+    }
+    ++ lib.optional vars.layers.vpn {
+      namespace = vars.namespaces.wireguard;
+      claim = "wireguard-data";
+    };
+  listed = map (
+    v:
+    let
+      p = lib.splitString "/" v;
+    in
+    {
+      namespace = lib.head p;
+      claim = lib.last p;
+    }
+  ) a.volumes;
   volumes = lib.unique (platform ++ config.nixlab.backupVolumes ++ listed);
 
   replicationSource = v: {
     apiVersion = "volsync.backube/v1alpha1";
     kind = "ReplicationSource";
-    metadata = { name = v.claim; inherit (v) namespace; };
+    metadata = {
+      name = v.claim;
+      inherit (v) namespace;
+    };
     spec = {
       sourcePVC = v.claim;
       trigger.schedule = a.schedule;
@@ -53,12 +83,14 @@ let
 in
 {
   options.nixlab.backupVolumes = mkOption {
-    type = types.listOf (types.submodule {
-      options = {
-        namespace = mkOption { type = types.str; };
-        claim = mkOption { type = types.str; };
-      };
-    });
+    type = types.listOf (
+      types.submodule {
+        options = {
+          namespace = mkOption { type = types.str; };
+          claim = mkOption { type = types.str; };
+        };
+      }
+    );
     default = [ ];
     description = "Volumes per-app backups cover (nixlab.webApp adds its own).";
   };
