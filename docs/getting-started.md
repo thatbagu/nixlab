@@ -1,32 +1,79 @@
 # Getting Started
 
-This guide walks you through setting up nixlab from scratch: generating keys, filling in `vars.nix`, preparing your first node, and deploying the cluster. Not sure yet whether you want one machine or several, Kubernetes or not, Cloudflare or not? Read [Choose Your Setup](./choosing.md) first; it takes two minutes.
+There are two ways to your first lab:
+
+- **[The guided way](#the-guided-way-nixlab-start)**, `nixlab start`: one command that asks a few questions, writes the installer to a USB stick, finds your machine on the network, installs it, and tells you what to set on your router. For one machine (add more later). Start here.
+- **[The manual way](#the-manual-way)**: the same steps one by one, for several machines at once or to see what happens at each step.
+
+Not sure yet whether you want one machine or several, Kubernetes or not, Cloudflare or not? [Choose Your Setup](./choosing.md) takes two minutes.
 
 ## Prerequisites
 
-Your **workstation** (not the nodes) runs nixlab's helper commands. Either way works:
+- **A computer to run it from:** Linux or macOS (on Windows, WSL). You don't need Nix: `nixlab.sh` brings its own, without installing anything system-wide or needing root (on macOS, in a small Linux VM). If Nix is installed, it's used.
+- **A machine for the lab:** a mini PC, an old laptop, a server; a PC (Intel or AMD) or an ARM machine that boots UEFI, with 4 GB of RAM or more. **Its disk is erased.** Connect it to your network with a cable if you can.
+- **A USB stick** (2 GB or more) to start the machine from, or another Linux machine on the same network to boot it over the network instead.
+- **A GitHub account** (free): your machine upgrades itself from your lab's repository there. With [GitHub's `gh` command](https://cli.github.com) logged in, the wizard creates the repository for you.
+- **Optional, a domain on Cloudflare** (about $10 a year), for real certificates. Without one, nixlab runs its own certificate authority, which your devices trust once.
 
-- **[Nix](https://nixos.org/download)** installed, with flakes enabled (`experimental-features = nix-command flakes` in `~/.config/nix/nix.conf`). The commands below are written for this: `nixlab init` and so on. `nix develop` opens a shell with age, sops, Colmena, kubectl and friends.
-- **No Nix, on Linux or macOS:** one script runs the same commands without installing anything system-wide or needing root:
+<details><summary>How nixlab.sh runs without Nix</summary>
 
-  ```bash
-  curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.sh
-  sh nixlab.sh new myinfra          # step 1
-  cd myinfra
-  sh ../nixlab.sh init              # instead of: nixlab init
-  sh ../nixlab.sh install worker1 root@192.168.1.21
-  sh ../nixlab.sh sops secrets.yaml # edit secrets
+On **Linux** it uses Nix's official static build, with its packages kept in `~/.cache/nixlab` (Linux's user namespaces make them look like a normal Nix install). On **macOS**, Nix needs Linux, so it starts a small Linux VM with Apple's built-in virtualization ([Lima](https://lima-vm.io), also in `~/.cache/nixlab`) and runs there. The first run downloads a VM image (a few minutes); after that, commands start in seconds. Your home folder is shared with the VM and your ssh-agent forwarded, so keys and files land in the usual places. Downloads are pinned and checked against their SHA-256. `sh nixlab.sh doctor` shows what it would use.
+
+**Ubuntu 23.10 and later** block the user namespaces this needs, by default. The script says so and offers two ways out: allow them until the next reboot (`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`), or install Nix.
+
+</details>
+
+## The guided way: nixlab start
+
+On your computer, in a terminal:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.sh
+sh nixlab.sh start
+```
+
+It walks you through, one step at a time, and asks only what it can't find out. Enter accepts the suggestion in brackets; Ctrl-C stops; running it again skips what is already done.
+
+1. **Your lab's folder:** a new repository, from nixlab's template.
+2. **The USB stick:** it downloads nixlab's installer (checked against its checksum), lists your USB disks and writes the one you confirm, by typing its name.
+3. **About you and your lab:** your user name and time zone, one machine simple (apps run directly on it) or with Kubernetes, your network and router (found for you), and your domain. With Cloudflare, it checks your token right away.
+4. **Keys and secrets:** your keys (back up `~/.config/sops/age/keys.txt` somewhere safe: without it, nobody can decrypt your secrets) and every password your lab needs, generated and encrypted.
+5. **Your machine:** boot it from the stick (the boot menu key is F12, F11, F8 or Esc on most PCs, F7 on Beelink, F10 on Intel NUCs). It shows a **pairing code** on its screen, and the wizard finds it on your network within a minute and asks for that code. Then it shows the machine's hardware and the disk it will install on: the largest internal one, never the stick.
+6. **Confirm:** type the machine's name, and only then is its disk erased.
+7. **Your repository:** it offers to create it on GitHub and push.
+8. **The install:** 10 to 30 minutes.
+9. **Done:** how to log in, your apps' addresses, and two things to set on your router (its admin page, usually your router's address in a browser): keep the machine's address (a DHCP reservation, with the values filled in), and hand out the machine as your network's DNS server. Without Cloudflare, it also says how to trust your lab's certificates on your devices.
+
+### Your settings file
+
+Your lab's settings live in one file: `vars.nix` (the default), or `vars.toml` if you'd rather not write Nix; YAML is coming in v0.33.0. Each setting is the same in all of them: see the [Configuration Guide](./configuration.md).
+
+### After the wizard
+
+- **Add apps:** the [App Catalog](./catalog.md) has ready-made ones, on with a line in your settings, then commit and push:
+
+  ```nix
+  # vars.nix
+  apps = {
+    jellyfin.enable = true;
+    vaultwarden.enable = true;
+  };
   ```
 
-  Everywhere below, `nix run .#<tool> -- <args>` becomes `sh nixlab.sh <tool> <args>`. On **Linux** it uses Nix's official static build, with its packages kept in `~/.cache/nixlab` (Linux's user namespaces make them look like a normal Nix install). On **macOS**, Nix needs Linux, so it starts a small Linux VM with Apple's built-in virtualization ([Lima](https://lima-vm.io), also in `~/.cache/nixlab`) and runs there. The first run downloads a VM image (a few minutes); after that, commands start in seconds. Your home folder is shared with the VM and your ssh-agent forwarded, so keys and files land in the usual places. Downloads are pinned and checked against their SHA-256. `sh nixlab.sh doctor` shows what it would use.
+  For anything with a container image: `nixlab new-app uptime-kuma docker.io/louislam/uptime-kuma:1.23.16 3001` (see [Adding Apps](./adding-charts.md)).
+- **Add VPN users:** `nixlab add-wg-user alice` ([VPN Users](./wireguard.md)).
+- **More machines:** `nixlab add-node` ([Adding Nodes](./adding-nodes.md)).
+- **Day to day:** `nixlab status` shows the whole lab; changes are commit and push. See [Day to Day](./everyday.md).
 
-  **Ubuntu 23.10 and later** block the user namespaces this needs, by default. The script says so and offers two ways out: allow them until the next reboot (`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`), or install Nix.
+## The manual way
 
-## Step 1: Create your repo
+The same, by hand. Commands are written for Nix (`nix develop` puts `nixlab` on your PATH); without it, `sh nixlab.sh <command>` runs each one.
 
-nixlab is a flake you *use*, not a repo you copy. Your deployment gets its own small repo that holds only your configuration:
+### Step 1: Create your repo
 
-```bash
+nixlab is a flake you *use*, not a repo you copy. Your lab gets its own small repo that holds only your configuration:
+
+```sh
 mkdir myinfra && cd myinfra && git init
 nix flake init -t github:thatbagu/nixlab/v0.32.0
 # without Nix: sh nixlab.sh new myinfra
@@ -37,219 +84,116 @@ flake.nix          inputs.nixlab; outputs = nixlab.lib.mkFlake { src = ./.; }
 vars.nix           your settings (the next steps fill it in)
 hosts/             one hardware-configuration.nix per node
 apps/              your own apps (one file each)
-secrets.yaml       created by `nixlab init`, encrypted
-.github/workflows/ CI: render the manifests, build the nodes, weekly updates
+secrets.yaml       created by nixlab init, encrypted
+.github/workflows/ CI: render the manifests, build the nodes, updates
 ```
 
-Push it to GitHub (e.g. `gh repo create myinfra --public --source . --push`). Argo CD syncs from **your** repo (CI renders the Kubernetes manifests into a branch of it), so keep it public, or add repository credentials to Argo CD after bootstrapping. Secrets are never in git in plaintext.
+Push it to GitHub (e.g. `gh repo create myinfra --public --source . --push`). Argo CD syncs from **your** repo (CI renders the Kubernetes manifests into a branch of it), so keep it public, or add repository credentials to Argo CD after bootstrapping. Secrets are never in git in plaintext. Your `flake.nix` uses the newest nixlab release; new ones come as pull requests ([Staying Up to Date](./updates-basics.md)).
 
-Your `flake.nix` uses the newest nixlab release. New releases come as pull requests (Renovate): patches merge by themselves once CI passes, and minor releases wait for you. See [Staying Up to Date](./updates-basics.md).
+### Step 2: Keys and secrets
 
-## Step 2: Run the setup helper
-
-Everything goes through one command, `nixlab` ([Command line](./cli.md)). Enter your repo's shell to have it, and the other tools the docs use (sops, kubectl), on your PATH:
-
-```bash
-nix develop        # or, with direnv: direnv allow (the repo has an .envrc)
+```sh
+nix develop        # or, with direnv: direnv allow
 nixlab init
 ```
 
-Without the shell, `nix run . -- init` does the same.
+It does the fiddly parts, and is safe to re-run (it never overwrites anything):
 
-It does the fiddly parts for you, and is safe to re-run (it never overwrites anything that exists):
+- asks **one machine or several**, and for one machine **simple or Kubernetes**, and sets `profile` and `kubernetes.enable`;
+- creates your **age key** (`~/.config/sops/age/keys.txt`, **back it up offline**) and the **cluster SSH key** (`~/.ssh/nixlab-cluster`);
+- asks for your node password and **generates and encrypts `secrets.yaml`** for the nodes;
+- creates the **cluster's Secrets** in `secrets/k8s/`: passwords are generated, and you're asked only for values from elsewhere. With Cloudflare, that's an API token with `Zone:DNS:Edit` for your zone ([create one](https://dash.cloudflare.com/profile/api-tokens)). Without Cloudflare (`cloudflare.enable = false`, set *before* `init`), it asks for the VPN's public endpoint instead: a static IP or a DDNS hostname.
 
-- asks **one machine or several**, and for one machine, **simple or Kubernetes** (below), and sets `profile` and `kubernetes.enable` in `vars.nix`
-- creates your **age key** (`~/.config/sops/age/keys.txt`) and puts its public key into `.sops.yaml`. **Back the key up offline**: without it your secrets can't be decrypted.
-- creates the **cluster SSH key** (`~/.ssh/nixlab-cluster`) and puts its public key into `vars.nix`
-- asks for your node password and **generates and encrypts `secrets.yaml`** for the nodes (the k3s token, your login, the cluster SSH key)
-- creates the **cluster's Secrets** in `secrets/k8s/` (`nixlab secrets sync`): random passwords for Pi-hole, Nextcloud, its database and cache (Valkey), the VPN auto-login secret and the WireGuard server keys are generated; you're asked only for values from elsewhere. The plaintext never touches the disk.
-
-With Cloudflare, that's the API token: create one at https://dash.cloudflare.com/profile/api-tokens with `Zone:DNS:Edit` permission for your zone. The VPN's endpoint is then `vpn.<domain>` (the DDNS job keeps it pointed at your home IP). Without Cloudflare (`cloudflare.enable = false`, set in `vars.nix` *before* running `init`) you're asked for the endpoint instead: a static IP or a hostname from your router's or another DDNS service.
-
-Commit the result:
-
-```bash
-git add .sops.yaml vars.nix secrets.yaml secrets/
-git commit -m "add keys and encrypted secrets"
+```sh
+git add .sops.yaml vars.nix secrets.yaml secrets/ && git commit -m "keys and encrypted secrets"
 ```
 
-Later: `nixlab secrets get nextcloud_admin_password` prints the generated Nextcloud admin password, and `nixlab secrets list` shows every value. See [Managing Secrets](./secrets.md).
+For one machine, `init` suggests no Kubernetes: lighter, with apps running natively behind Caddy, and Pi-hole, the VPN, monitoring and the status page natively too. You give up Nextcloud, single sign-on, `webApp` and Helm charts. See [Without Kubernetes](./without-kubernetes.md); switching later is one setting.
 
-### One machine, no Kubernetes
+### Step 3: Fill in vars.nix
 
-For one machine, `init` suggests the simple path: no Kubernetes (`kubernetes.enable = false`). It's lighter, with fewer moving parts:
-- Your apps run natively, under Podman or as NixOS services.
-- Caddy on the machine serves each one at `https://<app>.<domain>` with a certificate.
-- Pi-hole, the VPN, monitoring and the status page can run natively too.
-
-You give up the apps that need Kubernetes (Nextcloud, single sign-on, `webApp` and Helm charts).
-
-Your apps use `nixlab.app` with `runtime = "native"`. Copy `apps/_example-native.nix` to start:
+Replace the remaining placeholders. For one machine, `address` is where every service answers; for a cluster, the four service addresses must be in your network's subnet and outside your router's DHCP range:
 
 ```nix
-{ nixlab, ... }: nixlab.app {
-  name = "uptime-kuma"; image = "docker.io/louislam/uptime-kuma:1.23.16"; port = 3001;
-  state."/app/data" = "2Gi";
-  runtime = "native"; node = "mymaster";
-}
-```
-
-The rest of this guide applies, minus the Kubernetes steps (Argo CD, `kubectl`). To switch later, set `kubernetes.enable = true;`. Your native apps keep running, and `nixlab move-app` moves one onto Kubernetes with its data. Everything this mode has and lacks: [Without Kubernetes](./without-kubernetes.md).
-
-## Step 3: Fill in vars.nix
-
-Open `vars.nix` and replace the remaining placeholders:
-
-```nix
+# vars.nix
 {
-  username = "youruser";          # your Linux username
-  timezone = "Europe/Berlin";     # timedatectl list-timezones
-  # clusterSshKey: already set by nixlab init
+  username = "youruser";
+  timezone = "Europe/Berlin"; # timedatectl list-timezones
 
   nodes = {
     master = {
-      hostname = "mymaster";   # must match hosts/<hostname>/
-      master   = true;
-      disk     = "/dev/sda";   # check with lsblk on the target machine
-      tags     = [ "homelab" "master" "mymaster" ];
+      hostname = "mymaster"; # hosts/mymaster/
+      master = true;
+      disk = "/dev/sda"; # check with lsblk on the machine
+      address = "192.168.1.10"; # a DHCP reservation on your router
+      tags = [
+        "homelab"
+        "master"
+      ];
     };
   };
 
-  domain      = "yourdomain.example.com";  # Cloudflare-managed domain (or e.g. "home.arpa")
-  cloudflare.enable = true;                 # false: no Cloudflare, internal CA for TLS
+  domain = "home.example.com"; # or e.g. "home.arpa" without Cloudflare
+  cloudflare.enable = true;
+  gitRepository = "https://github.com/you/myinfra.git";
 
-  gitRepository  = "https://github.com/<you>/nixlab.git";  # your copy (Step 1)
-  renderedBranch = "k8s-rendered";                          # CI writes manifests here
-  metallbPool = "192.168.1.192/26";        # outside your DHCP range
-  piholeIp    = "192.168.1.250";
+  # A cluster's service addresses (not needed with profile = "single"):
+  metallbPool = "192.168.1.192/26";
+  piholeIp = "192.168.1.250";
   wireguardIp = "192.168.1.194";
-  nginxIp     = "192.168.1.193";
-  upstreamDns = "192.168.1.1";            # your router
-
-  wireguardUsers = {};  # add users later with: nixlab add-wg-user <name>
+  nginxIp = "192.168.1.193";
+  upstreamDns = "192.168.1.1"; # your router
 }
 ```
 
-The IPs in `metallbPool`, `piholeIp`, `wireguardIp`, and `nginxIp` must all be in the same subnet and outside your router's DHCP assignment range.
+Turned something on that needs a secret, like `encrypt = true` for a node? Run `nixlab init` again: it adds what's missing. Every setting: [Configuration Guide](./configuration.md).
 
-Turned something on that needs a secret, like `encrypt = true` for a node? Run `nixlab init` again: it adds what's missing and leaves the rest alone.
+### Step 4: Push
 
-See [Configuration](./configuration.md) for a full field reference.
-
-## Step 4: Push
-
-```bash
+```sh
 git commit -am "configure nixlab" && git push
 ```
 
-The **Render k8s manifests** GitHub Action builds the Kubernetes manifests and commits them to `renderedBranch` (it creates the branch on the first run). Check the Actions tab; the first run takes a few minutes. Argo CD syncs from that branch, so let it finish before installing the master.
+The **Render k8s manifests** workflow builds the Kubernetes manifests into `renderedBranch` (the first run takes a few minutes; check the Actions tab). Argo CD syncs from that branch, so let it finish before installing the master.
 
-## Step 5: Boot the first node into any Linux with SSH
+### Step 5: Start the machine
 
-Boot the master machine from a USB stick: the NixOS installer ISO (run `passwd` once it's up, to set a root password), an Ubuntu live USB with `openssh-server`, or any Linux already on it. Note its IP address (`ip -4 addr`); give it a DHCP reservation on your router and put it in the node's `address` in `vars.nix`.
+From nixlab's installer: a USB stick with `nixlab-installer-x86_64-linux.iso` (or `aarch64`) from the [latest release](https://github.com/thatbagu/nixlab/releases/latest), or `nixlab netboot` from another Linux machine. It shows a pairing code and its address on its screen; give it your key with:
 
-## Step 6: Install it from your workstation
+```sh
+nixlab pair 192.168.1.10   # asks for the code, then shows the hardware and the disk it proposes
+```
 
-```bash
+Any Linux with SSH works too (a NixOS or Ubuntu live USB with a root password, or a Linux already on it). Machines that won't boot the installer: [Installing on Difficult Hardware](./hardware-quirks.md).
+
+### Step 6: Install
+
+```sh
 nixlab install mymaster root@192.168.1.10
 ```
 
-After you type the node's name to confirm (its disk is erased), [nixos-anywhere](https://github.com/nix-community/nixos-anywhere) does the rest over SSH:
-- it switches the machine into a NixOS installer if needed, and reads its hardware config into `hosts/mymaster/hardware-configuration.nix`;
-- it partitions the disk with disko and installs the node's configuration;
-- it copies your age key onto it, so it decrypts its secrets from the first boot;
-- it reboots it into nixlab.
+After you type the node's name to confirm (its disk is erased), [nixos-anywhere](https://github.com/nix-community/nixos-anywhere) reads its hardware config into `hosts/mymaster/`, partitions the disk, installs the node with your age key, and reboots it into nixlab. From a Mac, the system is built on the node itself. Then:
 
-Commit the hardware config and push. From a Mac, the system is built on the node itself; on Windows, run this in WSL. See [Adding Nodes](./adding-nodes.md) for options and the manual way.
-
-```bash
+```sh
 git add hosts/mymaster && git commit -m "hosts: mymaster" && git push
 ```
 
-Later changes deploy with Colmena (it connects to the node's `address`, or `<hostname>.local` via mDNS without one):
+Nodes accept only the cluster SSH key: `ssh -i ~/.ssh/nixlab-cluster youruser@192.168.1.10`.
 
-```bash
-colmena apply --on mymaster
+### Step 7: Watch it come up
+
+Nothing to run: on its first boot the master installs Argo CD (from the same render CI made), which then deploys everything from `renderedBranch`, itself included:
+
+```sh
+nixlab status   # every node, the apps, certificates, backups, volumes
 ```
 
-Nodes only accept the cluster SSH key (password and root logins are disabled), so make sure `~/.ssh/nixlab-cluster` is loaded in your agent or configured in `~/.ssh/config` for your nodes.
+Every app should end up `Synced` and `Healthy` within a few minutes; Longhorn syncs by hand on purpose (sync it once from the Argo CD UI, `kubectl -n argocd port-forward svc/argocd-server 8080:443`; the initial password is in the `argocd-initial-admin-secret` Secret). If an app shows a repository error, check `gitRepository` and that the render workflow ran. Without Cloudflare, trust nixlab's certificate authority on your devices once ([Services: cert-manager](./services.md#cert-manager)).
 
-## Step 7: Verify the node
-
-After the install reboots:
-
-```bash
-# SSH into the master
-ssh -i ~/.ssh/nixlab-cluster youruser@mymaster.local
-
-# Check k3s is running
-sudo k3s kubectl get nodes
-
-# The age key is in the cluster, for Argo CD to decrypt the Secrets with
-systemctl status nixlab-age-key
-sudo k3s kubectl -n argocd get secret sops-age
-```
-
-## Step 8: Watch Argo CD deploy everything
-
-Nothing to run: on its first boot the master's `argocd-bootstrap` unit installs
-[Argo CD](https://argo-cd.readthedocs.io/) (from the same render CI produces)
-and the parent "apps" Application. From then on Argo CD manages everything,
-itself included, from `renderedBranch`, and the unit does nothing on later
-boots.
-
-```bash
-ssh youruser@mymaster.local 'systemctl status argocd-bootstrap; sudo k3s kubectl -n argocd get applications'
-```
-
-Sync waves bring up MetalLB and storage first, then networking, DNS/TLS, the
-VPN and apps; give it a few minutes. Every app should end up `Synced` /
-`Healthy`. Longhorn is manual-sync on purpose: sync it once from the Argo CD UI
-or with `argocd app sync longhorn`. If an app shows a repository error, check
-that `gitRepository` is right and the render workflow has run.
-
-To install Argo CD yourself instead (or into an existing cluster), see [Architecture](./architecture.md#kubernetes-deployment-gitops).
-
-Without Cloudflare, export the internal CA certificate once and install it as
-trusted on your devices (see [Services: cert-manager](./services.md#cert-manager)),
-otherwise browsers warn about Nextcloud's certificate.
-
-The initial Argo CD admin password is in the `argocd-initial-admin-secret`
-Secret. Store it somewhere safe (e.g. in SOPS) and delete the Secret. Reach the
-UI with `kubectl -n argocd port-forward svc/argocd-server 8080:443`; it is not
-exposed through the gateway.
-
-## Step 9: Add more nodes
-
-See [Adding Nodes](./adding-nodes.md).
-
-## Step 10: Add VPN users
-
-```bash
-nixlab add-wg-user alice
-```
-
-See [WireGuard VPN](./wireguard.md).
-
-## Step 11: Add apps
-
-The quickest: turn on apps from the [App Catalog](./catalog.md) in `vars.nix`, then commit and push:
-
-```nix
-apps.jellyfin.enable = true;
-apps.vaultwarden.enable = true;
-```
-
-For any other app with a container image:
-
-```bash
-nixlab new-app uptime-kuma docker.io/louislam/uptime-kuma:1.23.16 3001
-```
-
-creates `apps/uptime-kuma.nix`; push it and it's deployed. See [Adding Apps](./adding-charts.md).
+Then: more nodes ([Adding Nodes](./adding-nodes.md)), VPN users (`nixlab add-wg-user alice`), and apps ([after the wizard](#after-the-wizard) lists them).
 
 ## What's next
 
 - **[Day to Day](./everyday.md):** checking on the lab, deploying changes, the common tasks.
 - **Turn things on:** [monitoring](./monitoring.md), [backups](./backups.md), the [status page](./adding-charts.md#a-status-page-for-your-apps). [Choose Your Setup](./choosing.md#what-else-you-might-want) lists them all.
-- **Deploying changes:** commit and push. Apps update in minutes; machines at their nightly upgrade (or `nixlab upgrade` now). To deploy a machine change by hand: `colmena apply --on <machine>` (or `@master`, `@worker`, from the `tags` in `vars.nix`).
+- **How it all fits together:** [How It Works](./how-it-works.md).
