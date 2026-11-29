@@ -6,6 +6,10 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+## v0.32.0: the App Catalog, switching GitOps engines live, several machines without Kubernetes
+
+*Released 2026-11-29.*
+
 ### New
 
 #### The App Catalog (#160, #162, #163)
