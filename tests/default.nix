@@ -3751,6 +3751,227 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       (is (refused { runtime = "nativ"; }) "an unknown runtime is refused")
     ];
 
+  # Natively, webApp's settings carry over or are refused by name, never
+  # dropped: resources, runAsUser, hostAliases, args as Podman options,
+  # responseHeaders on the gateway (Kubernetes' and Caddy).
+  native-settings =
+    let
+      app =
+        extra:
+        { nixlab, ... }:
+        nixlab.app (
+          {
+            name = "web";
+            port = 8080;
+            image = "docker.io/traefik/whoami:v1.11.0";
+            state."/data" = "1Gi";
+            runtime = "native";
+            node = "tmaster";
+            resources = {
+              limits = {
+                memory = "512Mi";
+                cpu = "500m";
+              };
+              requests.memory = "64Mi";
+            };
+            runAsUser = 1000;
+            hostAliases = [
+              {
+                ip = "10.0.0.1";
+                hostnames = [ "db.lan" ];
+              }
+            ];
+            args = [
+              "--port"
+              "8080"
+            ];
+            responseHeaders."X-Frame-Options" = "DENY";
+          }
+          // extra
+        );
+      lab = mkTestLab {
+        overrides.nodes.tmaster.address = "192.168.1.10";
+        extraAppModules = [ (app { }) ];
+      };
+      c = (master lab).virtualisation.oci-containers.containers.web;
+      route = object lab "web" "HTTPRoute" "web";
+      noKube = mkTestLab {
+        overrides = {
+          kubernetes.enable = false;
+          nodes.tmaster.address = "192.168.1.10";
+        };
+        extraAppModules = [ (app { }) ];
+      };
+      vhost = (master noKube).services.caddy.virtualHosts."web.yourdomain.example.com".extraConfig;
+      inherit
+        (import ../lib/k8s-apps.nix {
+          inherit lib;
+          userVars = baseVars;
+        })
+        nativeSettings
+        ;
+      errorsOf =
+        args: container:
+        (nativeSettings {
+          who = "nixlab.app x";
+          inherit args container;
+          own = [ "name" ];
+        }).errors;
+      refused =
+        changes:
+        !(builtins.tryEval
+          (mkTestLab {
+            overrides.nodes.tmaster.address = "192.168.1.10";
+            extraAppModules = [ (app changes) ];
+          }).nixidyEnv.environmentPackage.drvPath
+        ).success;
+    in
+    expect "native-settings" [
+      (is (lib.all (o: lib.elem o c.extraOptions) [
+        "--memory=536870912"
+        "--memory-reservation=67108864"
+        "--cpus=0.500"
+        "--user=1000:1000"
+        "--add-host=db.lan:10.0.0.1"
+      ]) "resources, runAsUser and hostAliases become Podman options: ${builtins.toJSON c.extraOptions}")
+      (is (
+        c.cmd == [
+          "--port"
+          "8080"
+        ]
+      ) "args reach the container (the image's entrypoint stays)")
+      (is (lib.elem "d /var/lib/nixlab/web/data 0750 1000 1000 -" (master lab).systemd.tmpfiles.rules) "with runAsUser, its data is its user's")
+      (is (lib.elem {
+        type = "ResponseHeaderModifier";
+        responseHeaderModifier.set = [
+          {
+            name = "X-Frame-Options";
+            value = "DENY";
+          }
+        ];
+      } (lib.head route.spec.rules).filters) "responseHeaders: on its route, as a webApp's")
+      (is (lib.hasInfix ''X-Frame-Options "DENY"'' vhost) "responseHeaders without Kubernetes: Caddy sets them")
+      (is (
+        lib.any (lib.hasInfix "vpnEgress isn't available natively") (
+          errorsOf {
+            vpnEgress.provider = "mullvad";
+          } true
+        )
+        && lib.any (lib.hasInfix "nixlab.app x (runtime = \"native\"): tpyo: unknown setting") (
+          errorsOf {
+            tpyo = 1;
+          } true
+        )
+        && lib.any (lib.hasInfix "resources is for a container") (
+          errorsOf {
+            resources.limits.memory = "1Gi";
+          } false
+        )
+        &&
+          errorsOf {
+            replicas = 1;
+            serviceAccountToken = false;
+            responseHeaders.A = "b";
+          } true == [ ]
+      ) "the error names the app and the setting (and what to do instead)")
+      (is (refused {
+        vpnEgress.provider = "mullvad";
+      }) "vpnEgress is refused natively (its traffic would go out directly)")
+      (is (refused { sidecars = [ { name = "x"; } ]; }) "sidecars are refused natively")
+      (is (refused { replicas = 2; }) "replicas other than 1 are refused natively")
+      (is (refused { tpyo = 1; }) "a typo is refused natively, as on Kubernetes")
+      (is (refused {
+        image = null;
+        nixos.services.uptime-kuma.enable = true;
+      }) "container settings with a NixOS module are refused (set them in the module)")
+      (is (refused { resources.limits.memory = "1.5Gi"; }) "a quantity Podman can't take is refused")
+    ];
+  native-settings-caddy =
+    pkgs.runCommand "native-settings-caddy" { nativeBuildInputs = [ pkgs.caddy ]; }
+      ''
+        export HOME=$TMPDIR
+        caddy adapt --config ${pkgs.writeText "Caddyfile" "web.yourdomain.example.com {\n${
+          (master (mkTestLab {
+            overrides = {
+              kubernetes.enable = false;
+              nodes.tmaster.address = "192.168.1.10";
+            };
+            extraAppModules = [
+              (
+                { nixlab, ... }:
+                nixlab.app {
+                  name = "web";
+                  port = 8080;
+                  image = "x";
+                  runtime = "native";
+                  node = "tmaster";
+                  responseHeaders."X-Frame-Options" = "DENY";
+                }
+              )
+            ];
+          })).services.caddy.virtualHosts."web.yourdomain.example.com".extraConfig
+        }\n}\n"} --adapter caddyfile > adapted.json
+        grep -q '"X-Frame-Options":\["DENY"\]' adapted.json || { cat adapted.json; exit 1; }
+        grep -q '"deferred":true' adapted.json || { echo "not deferred: the app's own header would win"; exit 1; }
+        touch $out
+      '';
+
+  # A NixOS-module app's env and secretEnv reach its systemd service.
+  native-module-env =
+    let
+      lab = mkTestLab {
+        overrides.nodes.tmaster.address = "192.168.1.10";
+        extraAppModules = [
+          (
+            { nixlab, ... }:
+            nixlab.app {
+              name = "kuma";
+              port = 3001;
+              state."/var/lib/uptime-kuma" = "1Gi";
+              nixos.services.uptime-kuma.enable = true;
+              env.NIXLAB_TEST = "yes";
+              secretEnv.API_KEY = {
+                secret = "myapp-credentials";
+                key = "api-key";
+              };
+              runtime = "native";
+              node = "tmaster";
+            }
+          )
+        ];
+      };
+      m = master lab;
+      svc = m.systemd.services.uptime-kuma;
+    in
+    expect "native-module-env" [
+      (is (svc.environment.NIXLAB_TEST == "yes") "env: on the app's service (the one with its state)")
+      (is (
+        lib.elem m.sops.templates."native-kuma.env".path (lib.toList svc.serviceConfig.EnvironmentFile)
+        && lib.hasInfix "API_KEY=" m.sops.templates."native-kuma.env".content
+      ) "secretEnv: its sops env file, on the same service")
+      (is (
+        let
+          bad = mkTestLab {
+            overrides.nodes.tmaster.address = "192.168.1.10";
+            extraAppModules = [
+              (
+                { nixlab, ... }:
+                nixlab.app {
+                  name = "other";
+                  port = 3001;
+                  nixos.services.uptime-kuma.enable = true;
+                  env.X = "y";
+                  runtime = "native";
+                  node = "tmaster";
+                }
+              )
+            ];
+          };
+        in
+        !(builtins.tryEval (master bad).system.build.toplevel.drvPath).success
+      ) "when its service can't be told (no service named like the app, no state), env is refused")
+    ];
+
   # Continuous deploys: comin instead of the nightly upgrade.
   continuous =
     let
@@ -4010,6 +4231,34 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         )
         "with k3s an app runs on Kubernetes when it can, else natively (no setting needed); without k3s natively; asked, as asked"
       )
+      (is
+        (
+          (import ../modules/k8s/catalog.nix {
+            inherit lib;
+            userVars.apps = {
+              signal-proxy = {
+                enable = true;
+                host = "proxy.example.org";
+              };
+              telegram-proxy = {
+                enable = true;
+                node = "tmaster";
+                auth = true;
+              };
+            };
+          }).formErrors == [
+            "apps.signal-proxy.host: signal-proxy is placed and routed by the platform (the edge proxy, at its fixed name), not as an app: remove the setting"
+            "apps.telegram-proxy.node: telegram-proxy is placed and routed by the platform (the edge proxy, at its fixed name), not as an app: remove the setting"
+            "apps.telegram-proxy.auth: telegram-proxy is placed and routed by the platform (the edge proxy, at its fixed name), not as an app: remove the setting"
+          ]
+          &&
+            (import ../modules/k8s/catalog.nix {
+              inherit lib;
+              userVars.apps.signal-proxy.enable = true;
+            }).formErrors == [ ]
+        )
+        "the proxies' host, node and auth are refused, not silently ignored (the platform places and routes them)"
+      )
     ];
 
   # The shared library (lib/): pure functions, on made-up settings.
@@ -4157,11 +4406,12 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   # (lib/oci.nix): checked here, so the render never has to evaluate it.
   catalog-translates =
     let
-      c = (import ../lib { inherit lib; }).catalog;
+      nixlabLib = import ../lib { inherit lib; };
+      c = nixlabLib.catalog;
       claims = lib.filterAttrs (_: e: lib.elem "kubernetes" (c.runtimesOf e) && e ? native) c.entries;
-      problems = lib.mapAttrs (
+      translated = lib.mapAttrs (
         name: _:
-        (c.translate {
+        c.translate {
           inherit pkgs name;
           stateVersion = "26.05";
           nixos = c.nixosOf name {
@@ -4169,14 +4419,28 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
             node = null;
             runtime = "kubernetes";
           };
-        }).problems
+        }
       ) claims;
-      bad = lib.filterAttrs (_: p: p != [ ]) problems;
+      bad = lib.filterAttrs (_: p: p != [ ]) (lib.mapAttrs (_: t: t.problems) translated);
+      # Settings of the apps' units that the container doesn't apply and the
+      # catalog page doesn't list (what changes on Kubernetes).
+      documented = lib.concatMap (g: g.keys) nixlabLib.oci.notEnforced;
+      undocumented = lib.filterAttrs (_: v: v != { }) (
+        lib.mapAttrs (
+          _: t:
+          lib.filterAttrs (_: ks: ks != [ ]) (
+            lib.mapAttrs (_: lib.subtractLists documented) t.graph.unenforced
+          )
+        ) translated
+      );
     in
     expect "catalog-translates" [
       (is (
         bad == { }
       ) "every app that claims Kubernetes translates (or it says native only): ${builtins.toJSON bad}")
+      (is (undocumented == { })
+        "every unit setting the container doesn't apply is on the catalog page: ${builtins.toJSON undocumented}"
+      )
     ];
 
   # A catalog image's unit takes its state directory over, contents
@@ -4204,6 +4468,68 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       scripts=$(grep -oE '/nix/store/[a-z0-9]{32}-hello-[^ "'"'"']*' ${t.entrypoint} | sort -u)
       grep -lE 'stat -c %U:%G .?/var/lib/hello' $scripts | xargs grep -c 'chown -R' >/dev/null \
         || { echo "no recursive chown of /var/lib/hello when its owner differs in: $scripts"; exit 1; }
+      touch $out
+    '';
+
+  # The translator: Environment= values with quoted spaces, systemctl show
+  # answering the properties asked, and each unit's settings the container
+  # doesn't apply.
+  oci-translator =
+    let
+      inherit (import ../lib { inherit lib; }) oci;
+      t = oci.translate {
+        inherit pkgs;
+        name = "envy";
+        stateVersion = "26.05";
+        nixos = {
+          systemd.services.envy = {
+            wantedBy = [ "multi-user.target" ];
+            unitConfig.ConditionPathExists = "/etc/envy";
+            serviceConfig = {
+              ExecStart = "${pkgs.coreutils}/bin/sleep infinity";
+              Environment = [
+                "\"A=b c\" D=e"
+                "F='g h' I=j\\ k"
+              ];
+              ProtectSystem = "strict";
+              NoNewPrivileges = true;
+            };
+          };
+        };
+      };
+    in
+    assert lib.assertMsg (
+      oci.envWords "\"A=b c\" D=e 'F=g \"h\"'" == [
+        "A=b c"
+        "D=e"
+        "F=g \"h\""
+      ]
+    ) "envWords splits as systemd does";
+    assert lib.assertMsg (
+      lib.sort (a: b: a < b) t.graph.unenforced.envy == [
+        "Condition*"
+        "NoNewPrivileges"
+        "ProtectSystem"
+      ]
+    ) "the unit's unapplied settings are listed: ${builtins.toJSON t.graph.unenforced}";
+    pkgs.runCommand "oci-translator" { } ''
+      script=$(grep -oE '/nix/store/[a-z0-9]{32}-envy-envy' ${t.entrypoint} | head -1)
+      for e in "export 'A=b c'" "export 'D=e'" "export 'F=g h'" "export 'I=j k'"; do
+        grep -qF "$e" $script || { echo "missing: $e in $script"; cat $script; exit 1; }
+      done
+      export NIXLAB_RUN=$PWD/run; mkdir run
+      sc=${t.systemctl}/bin/systemctl
+      sleep 100 & pid=$!
+      echo $pid > run/app.active; echo done > run/setup.active; touch run/broken.failed
+      check() { [ "$1" = "$2" ] || { echo "expected '$2', got '$1'"; exit 1; }; }
+      check "$($sc show -p MainPID --value app.service)" "$pid"
+      check "$($sc show app --property=ActiveState)" "ActiveState=active"
+      check "$($sc show -p SubState,MainPID setup)" "$(printf 'SubState=exited\nMainPID=0')"
+      check "$($sc show -P Result broken)" "exit-code"
+      check "$($sc show -p ActiveState --value broken)" "failed"
+      check "$($sc show -p ActiveState --value gone)" "inactive"
+      $sc is-active -q app || { echo "app should be active"; exit 1; }
+      kill $pid
       touch $out
     '';
 
@@ -4539,6 +4865,61 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && of "HTTPRoute" != [ ]
       ) "it gets a route")
       (is (refused ./compose/bind-mount.yml) "a bind mount is refused")
+      (is (refused ./compose/privileged.yml) "a Compose key nixlab can't carry over (privileged) is refused, not dropped")
+      (is (
+        let
+          ex = mkTestLab {
+            extraAppModules = [
+              (
+                { nixlab, ... }:
+                nixlab.composeApp {
+                  name = "shop";
+                  file = ./compose/extras.yml;
+                  node = "tmaster";
+                }
+              )
+            ];
+          };
+          p =
+            (lib.findFirst (o: o.kind == "Deployment") null ex.nixidyEnv.config.applications.shop.objects)
+            .spec.template.spec;
+          cx = n: lib.findFirst (x: x.name == n) null p.containers;
+        in
+        (cx "shop").workingDir == "/srv"
+        && (cx "shop").securityContext.runAsUser == 101
+        && (cx "shop").securityContext.runAsGroup == 101
+        &&
+          (cx "shop").securityContext.capabilities == {
+            add = [ "NET_BIND_SERVICE" ];
+            drop = [ "ALL" ];
+          }
+        &&
+          (cx "cache").securityContext == {
+            allowPrivilegeEscalation = false;
+            runAsUser = 999;
+            capabilities.add = [ "SYS_RESOURCE" ];
+          }
+        && lib.elem {
+          ip = "192.168.1.50";
+          hostnames = [ "printer.lan" ];
+        } p.hostAliases
+        && lib.elem {
+          name = "tmp-web-0";
+          emptyDir = {
+            medium = "Memory";
+            sizeLimit = "64Mi";
+          };
+        } p.volumes
+        && lib.elem {
+          name = "tmp-web-0";
+          mountPath = "/var/cache/nginx";
+        } (cx "shop").volumeMounts
+        && lib.elem {
+          name = "tmp-cache-0";
+          mountPath = "/tmp";
+        } (cx "cache").volumeMounts
+        && lib.any (v: (v.hostPath.path or null) == "/dev/ttyUSB0") p.volumes
+      ) "user, working_dir, cap_add/cap_drop, extra_hosts, tmpfs (in memory) and devices carry over")
     ];
 
   # The same Compose file natively: Podman containers sharing a network.
@@ -4615,6 +4996,64 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && (lib.head (lib.findFirst (o: o.kind == "EndpointSlice") null objs).ports).port == 8080
       ) "routed to the node, no pods")
       (is refused "a bind mount is refused natively too")
+      (is (
+        let
+          ex = master (
+            mkTestLab (
+              lib.recursiveUpdate variants.compose-native {
+                extraAppModules = [
+                  (
+                    { nixlab, ... }:
+                    nixlab.composeApp {
+                      name = "shop";
+                      file = ./compose/extras.yml;
+                      runtime = "native";
+                      node = "tmaster";
+                    }
+                  )
+                ];
+              }
+            )
+          );
+          xs = ex.virtualisation.oci-containers.containers;
+        in
+        lib.all (o: lib.elem o xs.shop.extraOptions) [
+          "--user=101:101"
+          "--workdir=/srv"
+          "--cap-add=NET_BIND_SERVICE"
+          "--cap-drop=ALL"
+          "--tmpfs=/var/cache/nginx:size=64m"
+          "--add-host=printer.lan:192.168.1.50"
+        ]
+        && xs.shop.devices == [ "/dev/ttyUSB0" ]
+        &&
+          xs.shop-cache.extraOptions == [
+            "--network=container:shop"
+            "--user=999"
+            "--cap-add=SYS_RESOURCE"
+            "--tmpfs=/tmp"
+          ]
+      ) "natively the same keys become Podman options (devices: the app container's)")
+      (is (
+        !(builtins.tryEval
+          (mkTestLab (
+            lib.recursiveUpdate variants.compose-native {
+              extraAppModules = [
+                (
+                  { nixlab, ... }:
+                  nixlab.composeApp {
+                    name = "x";
+                    file = ./compose/docker-compose.yml;
+                    runtime = "native";
+                    node = "tmaster";
+                    vpnEgress.provider = "mullvad";
+                  }
+                )
+              ];
+            }
+          )).nixidyEnv.environmentPackage.drvPath
+        ).success
+      ) "webApp settings it can't carry natively (vpnEgress) are refused")
     ];
 
   # Host devices for apps (Zigbee sticks, serial adapters).
@@ -6152,21 +6591,42 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   tool-status =
     let
       inherit ((mkTools { vars = baseVars; })) status;
+      # The master's kubectl: backup CronJobs, and (with FAIL_PODS set) a
+      # query that fails.
+      kubectl = pkgs.writeShellScriptBin "kubectl" ''
+        case "$*" in
+          "get crd"*) ;;
+          "get cronjobs"*)
+            echo "longhorn-system backup-daily 2026-11-29T03:00:12Z 0 3 * * *"
+            echo "longhorn-system backup-offsite-copy <none> 0 5 * * *"
+            echo "myapp myapp-db-dump 2026-11-29T02:00:05Z 0 2 * * *"
+            echo "dns ddns 2026-11-29T03:05:00Z */5 * * * *"
+            ;;
+          "get pods"*)
+            if [ -n "''${FAIL_PODS:-}" ]; then echo "The connection to the server was refused" >&2; exit 1; fi
+            echo "myapp myapp-x 1/1 Running 0 1d"
+            ;;
+        esac
+      '';
       ssh = pkgs.writeShellScriptBin "fake-ssh" ''
         cmd="''${@: -1}"; host="''${@: -2:1}"
         case "$cmd" in
           *nixos-upgrade*)
             printf 'success Thu 2026-11-26 03:30:00 UTC\n0\n'
+            printf 'system-42-link /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos-system-x-26.05 26.05.20261120.abcdef (Yarara)\n'
             if [[ "$host" == *tmaster* ]]; then printf 'abcdef1234567890 done\n'; fi
             ;;
-          'bash -s') cat >/dev/null ;;
+          'bash -s') PATH=${kubectl}/bin:$PATH ${pkgs.bash}/bin/bash -s; exit $? ;;
         esac
         exit 0
       '';
     in
     testLib.mkSandboxTest {
       name = "status";
-      runtimeInputs = [ status ];
+      runtimeInputs = [
+        status
+        pkgs.gnugrep
+      ];
       setup = "mkdir repo && cd repo && touch flake.nix vars.nix && export NIXLAB_SSH=${ssh}/bin/fake-ssh";
       steps = [
         {
@@ -6176,6 +6636,22 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         {
           desc = "only for that node";
           succeed = "[ \"$(grep -c deployed out.txt)\" = 1 ]";
+        }
+        {
+          desc = "each node's NixOS generation";
+          succeed = "grep -cE '^ +NixOS 26.05.20261120.abcdef [(]Yarara[)], generation 42, running aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos-system-x-26.05$' out.txt >/dev/null";
+        }
+        {
+          desc = "the backup CronJobs' last success: Longhorn's, the off-site copy, the dumps (not other CronJobs)";
+          succeed = "grep -cE '^longhorn-system +backup-daily +2026-11-29T03:00:12Z' out.txt >/dev/null && grep -cE 'backup-offsite-copy +<none>' out.txt >/dev/null && grep -cE '^myapp +myapp-db-dump ' out.txt >/dev/null && ! grep -q ddns out.txt";
+        }
+        {
+          desc = "a kubectl query that fails is an error and the exit status, not \"none\"";
+          succeed = "! FAIL_PODS=1 nixlab-status > fail.txt 2>&1 && grep -c 'ERROR: kubectl get pods -A --no-headers: The connection to the server was refused' fail.txt >/dev/null && ! sed -n '/Pods not running/,$p' fail.txt | grep -qx none";
+        }
+        {
+          desc = "and a working one isn't";
+          succeed = "nixlab-status >/dev/null 2>&1";
         }
       ];
     };
@@ -6231,14 +6707,69 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
   # NixOS-module one, and one on Kubernetes).
   tool-routes =
     let
-      data = pkgs.writeText "apps.json" (
-        builtins.toJSON (
-          import ../lib/apps-data.nix {
-            inherit lib;
-            inherit (labs.native-apps.nixidyEnv) config;
-          }
-        )
-      );
+      dataOf =
+        lab:
+        pkgs.writeText "apps.json" (
+          builtins.toJSON (
+            import ../lib/apps-data.nix {
+              inherit lib;
+              inherit (lab.nixidyEnv) config;
+            }
+          )
+        );
+      data = dataOf labs.native-apps;
+      apps =
+        { nixlab, charts, ... }:
+        lib.mkMerge [
+          (nixlab.app {
+            name = "nat";
+            port = 8081;
+            image = "x";
+            state."/data" = "1Gi";
+            runtime = "native";
+            node = "tmaster";
+          })
+          (nixlab.webApp {
+            name = "vol";
+            image = "x";
+            port = 80;
+            storage."/data" = "1Gi";
+          })
+          # A chart's StatefulSet: its volume comes from a claim template.
+          (nixlab.chartApp {
+            name = "sts";
+            chart = charts.metallb.metallb;
+            host = "sts.yourdomain.example.com";
+            backupClaims = [ "data-sts-0" ];
+            extraResources = [
+              {
+                apiVersion = "apps/v1";
+                kind = "StatefulSet";
+                metadata = {
+                  name = "sts";
+                  namespace = "sts";
+                };
+                spec.volumeClaimTemplates = [ { metadata.name = "data"; } ];
+              }
+            ];
+          })
+        ];
+      # Per-app backups off: nothing is backed up, whatever the app.
+      off = dataOf (mkTestLab {
+        overrides.nodes.tmaster.address = "192.168.1.10";
+        extraAppModules = [ apps ];
+      });
+      on = dataOf (mkTestLab {
+        overrides = {
+          nodes.tmaster.address = "192.168.1.10";
+          backups = {
+            target = "s3://homelab-backup@auto/longhorn";
+            s3Endpoint = "https://r2.example.com";
+            apps.enable = true;
+          };
+        };
+        extraAppModules = [ apps ];
+      });
     in
     testLib.mkSandboxTest {
       name = "routes";
@@ -6259,6 +6790,14 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         {
           desc = "--json for scripts";
           succeed = "[ \"$(nixlab-routes --json | jq -r '.[] | select(.app == \"kuma\") | .node')\" = tmaster ]";
+        }
+        {
+          desc = "per-app backups off: native and Kubernetes volumes show as not backed up";
+          succeed = "NIXLAB_APPS_DATA=${off} nixlab-routes > out; grep -E '^nat[.].* NOT backed up' out && grep -E '^vol[.].* NOT backed up' out && ! grep -E ', backed up' out";
+        }
+        {
+          desc = "a chart's StatefulSet volume (backupClaims) counts, and is backed up with backups on";
+          succeed = "NIXLAB_APPS_DATA=${on} nixlab-routes > out; grep -E '^sts[.].* 1 volume[(]s[)], backed up' out && grep -E '^vol[.].* 1 volume[(]s[)], backed up' out";
         }
       ];
     };

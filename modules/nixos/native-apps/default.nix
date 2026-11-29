@@ -135,6 +135,11 @@ let
       map (svc: "podman-${a.name}-${svc}.service") (lib.attrNames a.sidecars)
     );
 
+  # A NixOS-module app's env and secretEnv go to its unit (unitOf), when its
+  # module has one it can be: named like the app, or with its state.
+  withEnv = lib.filter (a: a.nixos != null && (a.env != { } || a.secretEnv != { })) mine;
+  unitKnown = a: moduleServices.${a.name} ? ${unitName a};
+
   # sops-nix secret names for an app's Secret keys, and backup keys.
   secretName = a: var: "native-${a.name}-${var}";
   secretFile = ns: secret: secretsDir + "/${ns}/${secret}.yaml";
@@ -169,8 +174,8 @@ in
                 // lib.optionalAttrs (a.command == null && a.args != null) {
                   cmd = a.args;
                 }
-                // lib.optionalAttrs (a.hostAliases != [ ]) {
-                  extraOptions = map (h: "--add-host=${h}:127.0.0.1") a.hostAliases;
+                // lib.optionalAttrs (a.hostAliases != [ ] || a.podmanOptions != [ ]) {
+                  extraOptions = map (h: "--add-host=${h}:127.0.0.1") a.hostAliases ++ a.podmanOptions;
                 }
                 // {
                   environmentFiles = lib.optional (
@@ -196,7 +201,7 @@ in
                     environment = c.env;
                     volumes = map (v: "${volumeDir a v.source}:${v.target}") c.volumes;
                     dependsOn = [ a.name ];
-                    extraOptions = [ "--network=container:${a.name}" ];
+                    extraOptions = [ "--network=container:${a.name}" ] ++ c.podmanOptions;
                   }
                   // lib.optionalAttrs (c.command != null) {
                     entrypoint = lib.head c.command;
@@ -212,7 +217,10 @@ in
 
         systemd.tmpfiles.rules = lib.concatMap (
           a:
-          map (p: "d ${dataDir a p} 0750 root root -") a.state
+          let
+            owner = if a.owner == null then "root" else toString a.owner;
+          in
+          map (p: "d ${dataDir a p} 0750 ${owner} ${owner} -") a.state
           ++ map (v: "d ${volumeDir a v} 0755 root root -") (composeVolumes a)
         ) containerApps;
 
@@ -413,6 +421,23 @@ in
               }
             ) (lib.filter (a: statePaths a != [ ]) local)
           )
+        );
+      }
+      {
+        assertions = map (a: {
+          assertion = unitKnown a;
+          message = "nixlab.app ${a.name}: env and secretEnv go to the app's systemd service, but its nixos module has none named ${a.name}, nor one with its state (${lib.concatStringsSep ", " a.state}): name the app like its service, or set them in the module (systemd.services.<name>.environment)";
+        }) withEnv;
+        systemd.services = lib.listToAttrs (
+          map (
+            a:
+            lib.nameValuePair (unitName a) {
+              environment = a.env;
+              serviceConfig.EnvironmentFile = lib.optional (
+                a.secretEnv != { }
+              ) config.sops.templates."native-${a.name}.env".path;
+            }
+          ) (lib.filter unitKnown withEnv)
         );
       }
       {

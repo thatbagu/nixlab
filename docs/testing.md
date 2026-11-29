@@ -9,7 +9,7 @@ There are two sets of checks: the ones that test **nixlab itself** (in the nixla
 | Workflow | Runs | Does |
 |---|---|---|
 | `ci.yml` | every push and pull request | `nix flake check` (your manifests render, every node's configuration evaluates, the tools build), then a **full build of every node** in `vars.nix` (pushed to your binary cache, if you set one up) |
-| `k8s-render.yml` | pushes to `main` that touch `vars.nix`, `apps/`, `secrets/`, `.sops.yaml`, `flake.nix` or `flake.lock` | renders the Kubernetes manifests and commits them to `renderedBranch`, which Argo CD syncs |
+| `k8s-render.yml` | pushes to `main` that touch `vars.nix` (or `vars.toml`/`vars.yaml`), `apps/`, `charts/`, `secrets/`, `.sops.yaml`, `flake.nix` or `flake.lock` | renders the Kubernetes manifests and commits them to `renderedBranch`, which Argo CD syncs; a failed render opens an issue labelled `render-failure` (later failures comment on it) |
 | `renovate.yml` | daily, or by hand | Renovate: one pull request per update, the safe ones merged when CI passes (see [Updates](./updates.md#renovate)) |
 | `update.yml` | Mondays 01:00 UTC, or by hand | the built-in alternative to Renovate: each update tested alone, merged or opened as a pull request (see [Updates](./updates.md#the-weekly-update)) |
 

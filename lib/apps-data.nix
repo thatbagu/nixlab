@@ -90,9 +90,23 @@ in
       app: a:
       let
         native = config.nixlab.nativeApps.${app} or null;
-        claims = map (o: o.metadata.name) (lib.filter (o: o.kind == "PersistentVolumeClaim") a.objects);
+        # Its volumes: claims, and a StatefulSet's from its templates
+        # (<template>-<set>-<ordinal>, e.g. a chart's data-gitea-0).
+        claims = lib.unique (
+          map (o: o.metadata.name) (lib.filter (o: o.kind == "PersistentVolumeClaim") a.objects)
+          ++ lib.concatMap (
+            o:
+            lib.concatMap (
+              t:
+              map (i: "${t.metadata.name}-${o.metadata.name}-${toString i}") (
+                lib.range 0 ((if o.spec.replicas or null == null then 1 else o.spec.replicas) - 1)
+              )
+            ) (o.spec.volumeClaimTemplates or [ ])
+          ) (lib.filter (o: o.kind == "StatefulSet") a.objects)
+        );
+        # What per-app backups cover (none with them off).
         backedUp = map (v: v.claim) (
-          lib.filter (v: v.namespace == (a.namespace or app)) (config.nixlab.backupVolumes or [ ])
+          lib.filter (v: v.namespace == (a.namespace or app)) (config.nixlab.backupVolumesResolved or [ ])
         );
       in
       map (r: {
@@ -104,7 +118,7 @@ in
         volumes = if native != null then native.state else claims;
         backedUp =
           if native != null then
-            native.stateOn == "node"
+            native.stateOn == "node" && (config.nixlab.nativeBackups or false)
           else
             claims != [ ] && lib.all (c: lib.elem c backedUp) claims;
       }) (lib.filter (o: o.kind == "HTTPRoute") a.objects)

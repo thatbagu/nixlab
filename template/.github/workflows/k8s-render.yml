@@ -10,6 +10,10 @@ on:
       - "secrets/**"
       - ".sops.yaml"
       - "vars.nix"
+      - "vars.toml"
+      - "vars.yaml"
+      - "vars.yml"
+      - "charts/**"
       - "flake.nix"
       - "flake.lock"
   workflow_dispatch:
@@ -21,6 +25,7 @@ concurrency:
 
 permissions:
   contents: write
+  issues: write # a failed render opens an issue (below)
 
 jobs:
   render:
@@ -106,3 +111,23 @@ jobs:
           fi
           git commit -m "render: main@${GITHUB_SHA::7}"
           git push origin "HEAD:$BRANCH"
+
+      # A failed render leaves the cluster on the previous manifests without a
+      # word: open an issue (one, labelled render-failure; later failures
+      # comment on it). Close it once renders work again.
+      - name: Report a failed render
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create render-failure --color B60205 --description "The Kubernetes manifests failed to render" --force
+          body="Rendering the Kubernetes manifests failed for main@${GITHUB_SHA::7}: $RUN_URL
+          The cluster stays on the last rendered manifests until a render succeeds. Close this issue once it's fixed."
+          issue=$(gh issue list --label render-failure --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "Rendering the Kubernetes manifests fails" --label render-failure --body "$body"
+          fi
