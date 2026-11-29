@@ -6,6 +6,12 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### Breaking
+
+#### The Signal and Telegram proxies are catalog apps, off by default (#197)
+`signalProxy.enable` and `telegramProxy.enable` become `apps.signal-proxy.enable` and `apps.telegram-proxy.enable`, in the App Catalog. The Signal proxy is no longer on by default with Cloudflare. Both run on Kubernetes only. The old settings fail with a message saying where they went.
+
+
 ## v0.32.0: the App Catalog, switching GitOps engines live, several machines without Kubernetes
 
 *Released 2026-11-29.*
