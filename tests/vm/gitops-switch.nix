@@ -147,6 +147,9 @@ testLib.mkVmTest {
     "${argoApps} 2>&1; ${fluxApps} 2>&1"
     "${k} get pods -A | grep -vE 'Running|Completed'"
     "journalctl -u nixlab-gitops-handover -u argocd-bootstrap -u flux-bootstrap --no-pager | tail -60"
-    "${k} -n flux-system get kustomizations,gitrepositories -o yaml 2>&1 | grep -A3 'type: Ready' | head -40"
+    # Why a Kustomization isn't Ready, and what Flux's controller says.
+    "${k} -n flux-system get kustomizations,gitrepositories -o jsonpath='{range .items[*]}{.kind}/{.metadata.name}: {range .status.conditions[*]}{.type}={.status} {.reason}: {.message}; {end}{\"\\n\"}{end}' 2>&1"
+    "${k} -n flux-system logs deploy/kustomize-controller --tail=80 2>&1 | grep -iE 'error|fail|conflict|forbid|health' | tail -30"
+    "${k} -n notes get all,pvc -o wide 2>&1"
   ];
 }
