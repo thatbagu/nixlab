@@ -169,6 +169,11 @@ in
               default = null;
               description = "Who can reach it: \"public\" (anyone; a public DNS record with Cloudflare), \"lan\" (your LAN and the VPN, by client address), \"none\" (no route). \"vpn\" comes in a later release. Default: the catalog entry's (most are \"lan\"), or \"public\" for a host under one of edge.domains.";
             };
+            auth = mkOption {
+              type = types.bool;
+              default = false;
+              description = "A login page in front of the app (vars.nix auth: only people in auth.allowedEmails get in). Kubernetes only. For apps with a login of their own, and not for apps reached by other clients than a browser (e.g. Forgejo: git over HTTPS couldn't get through).";
+            };
           };
         }
       );

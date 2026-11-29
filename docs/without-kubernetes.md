@@ -55,7 +55,8 @@ With `monitoring.enable = true;`, Prometheus and Alertmanager run on the master,
 - a filesystem almost full;
 - a disk failing (with the SMART exporter);
 - a failed upgrade;
-- a native app that stopped.
+- a native app that stopped;
+- a failed systemd unit (a restic backup, DDNS, any service) for 15 minutes.
 
 Notifications use the same `monitoring.alerts` settings and secrets as the cluster's (Telegram, Discord, email, webhook, ntfy, the dead man's switch). There's no Grafana in this mode: Prometheus' own UI is at `http://127.0.0.1:9090` on the master (`ssh -L 9090:127.0.0.1:9090 <master>`).
 

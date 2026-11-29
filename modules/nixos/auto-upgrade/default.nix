@@ -113,6 +113,16 @@ in
         ${writeMetrics}
       ''}
     '';
+    # A commit that fails to build never reaches the deploy step (nor
+    # postDeploymentCommand): record the failure here (COMIN_STATUS is
+    # "built", "already built" or "failed").
+    postBuildCommand = lib.mkIf metrics (
+      pkgs.writeShellScript "nixlab-comin-built" ''
+        [ "$COMIN_STATUS" = failed ] || exit 0
+        set -- 0
+        ${writeMetrics}
+      ''
+    );
   };
 
   systemd.services.nixos-upgrade.serviceConfig.ExecStopPost = lib.mkIf (nightly && metrics) (

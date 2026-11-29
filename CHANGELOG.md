@@ -6,6 +6,27 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### New
+
+#### Your first lab without the docs: nixlab start (new)
+One command on Linux or macOS, with or without Nix:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.sh
+sh nixlab.sh start
+```
+
+It creates your lab's repo, writes nixlab's installer to a USB stick (the disk you confirm by typing its name), finds your machine on the network once it boots from it, pairs with it using the code on its screen, installs it, and ends with your apps' addresses and what to set on your router. One machine for now; add more with `nixlab add-node`.
+- **A ready-made installer** for everyone, x86_64 and aarch64, attached to each release: no key inside; it shows a 6-digit pairing code and takes your key with it, then keys only.
+- **`nixlab discover`** finds machines running it (mDNS); **`nixlab pair <address>`** gives one your key and proposes the disk to install on (the largest internal one, never USB).
+- New: tested in CI (vm-pairing, a scripted run of the whole wizard, the macOS-side steps on a macOS runner), not yet on many real machines, and not yet on a real Mac. The manual way in Getting Started is unchanged.
+
+#### Forgejo in the App Catalog (#204)
+`apps.forgejo.enable = true`: git hosting at `forgejo.<domain>`. It keeps pull mirrors of the repositories you list in `apps.forgejo.mirrors` (none by default), e.g. a copy of a repo you depend on. On Kubernetes too, through the multi-service translator (Forgejo, its secrets step and the mirror job in one container).
+
+#### A login page for any catalog app (#204)
+`apps.<name>.auth = true` puts the lab's login page (vars.nix `auth`) in front of a catalog app, as for your own apps. Kubernetes only.
+
 ### Breaking
 
 #### Apps are private by default: exposure
@@ -21,10 +42,21 @@ Every app now has an exposure level, `exposure = "lan" | "public" | "none"`, and
 
 ### New
 
+#### Settings in TOML or YAML
+Your settings can be `vars.nix`, `vars.toml` or `vars.yaml`: the same settings, names and checks, so a lab built from the catalog needs no Nix. `nixlab init --format toml|yaml` (or `sh nixlab.sh new <dir> --format ...`) moves a `vars.nix` there, checking it reads back the same. `init`, `add-node` and `replace-node` edit the settings in their own format, and `add-wg-user` prints its entry in it. A repo with more than one settings file is refused (one with both `vars.nix` and `vars.toml` used to read `vars.nix`: remove the other). Why you might keep `vars.nix` anyway: [vars.nix, vars.toml or vars.yaml](https://thatbagu.github.io/nixlab/configuration.html#varsnix-varstoml-or-varsyaml).
+
 #### Switch the gateway on a running cluster (#199)
 Change `ingress.implementation` (Traefik ↔ Cilium's gateway) and deploy: the Gateway, with its certificates, moves to the new class, the old implementation's app goes, and the routes answer again at the same address. VM-tested both ways.
 
 ### Fixes
+- **cert-manager is scraped again (#205):** the scrape config asked for a port named `tcp-prometheus-servicemonitor`, but cert-manager's Service calls it `http-metrics`, so `CertificateExpiringSoon` and `CertificateNotReady` could never fire. A test now reads the port name from the rendered chart.
+- **Longhorn is scraped again (#205):** Longhorn 1.13's NetworkPolicies let only its own pods reach longhorn-manager, so Prometheus was refused and the Longhorn alerts couldn't fire. The chart's `networkPolicies.metricsScrapeSources` now lets the monitoring namespace's Prometheus in.
+- **An alert when a scrape job finds nothing (#205):** `ScrapeJobMissing` (light flavor) fires when one of nixlab's scrape jobs has no target at all, which `TargetDown` can't see.
+- **Alerting watches itself (#205):** the light flavor scrapes Alertmanager and alerts on failed notifications, rule evaluation failures and configuration reloads that fail.
+- **More Argo CD states alert (#205):** `ArgoAppSyncUnknown` (a comparison error, for 30 minutes) and `ArgoAppProgressingTooLong` (an hour).
+- **Continuous deploys report failed builds (#205):** a commit that failed to build never reached comin's post-deploy hook, so `NixlabUpgradeFailed` stayed silent; its post-build hook now records the failure.
+- **Failed systemd units alert (#205):** node-exporter on Kubernetes reads systemd (over the host's D-Bus), and `NodeSystemdUnitFailed` (light flavor and without Kubernetes; the full flavor has the chart's `NodeSystemdServiceFailed`) fires after 15 minutes: failed restic backups and DDNS runs included.
+- **DDNS (#205):** a run fails when any record failed (not only the last one), a failed lookup no longer creates a duplicate record, and a record whose `proxied` setting changed is updated even when its IP didn't.
 - **Cilium's gateway works (#199):** NixOS' reverse-path filter dropped the traffic of Cilium's proxy to the pods, so the gateway answered 503. It's off with Cilium (Cilium does its own source checks); flannel's is unchanged. Switching back to Traefik also frees the address Cilium's Service held.
 
 ### Under the hood

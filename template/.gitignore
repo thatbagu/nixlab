@@ -3,3 +3,6 @@ result-*
 
 # nix run .#vm
 nixlab-vm/
+
+# sh nixlab.sh new --format: the format, for sh nixlab.sh init (removed by it)
+.nixlab-format
