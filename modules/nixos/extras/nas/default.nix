@@ -57,7 +57,7 @@ let
   nodeAddresses = lib.concatMap (n: lib.optional (n ? address) n.address) (lib.attrValues vars.nodes);
   appDir =
     a: p: "/${pool}/apps/${a.name}/${lib.replaceStrings [ "/" ] [ "-" ] (lib.removePrefix "/" p)}";
-  # A Compose app's named volumes: on the NAS too (modules/nixos/native-apps).
+  # A Compose app's named volumes: on the NAS too (modules/nixos/native/apps).
   composeVolumes =
     a:
     lib.unique (

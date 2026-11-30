@@ -66,7 +66,7 @@
       lib = { inherit mkFlake mkNixlab mkTools; };
 
       # For machines outside the lab: the VPS end of the tunnel (vars.nix tunnel).
-      nixosModules.tunnel-server = ./modules/nixos/tunnel/server.nix;
+      nixosModules.tunnel-server = ./modules/nixos/extras/tunnel/server.nix;
 
       # nix flake init -t github:thatbagu/nixlab/v0.32.0
       templates.default = {

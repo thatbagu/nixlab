@@ -76,7 +76,7 @@ Inside nixlab (`lib.mkNixlab`, `lib/mk-nixlab.nix`), your vars reach every part 
 
 1. **`mkNixlab`** reads `vars.nodes` to build `nixosConfigurations` and the [Colmena](https://colmena.cli.rs/) hive. Each node becomes one configuration, using `node.hostname` as the NixOS hostname and `node.tags` as Colmena tags for targeted deploys.
 
-2. **`modules/nixos/node.nix`** looks up `vars.nodes.${hostname}` to set `diskConfig.device`, `diskConfig.espSize`, and the `master` flag for k3s.
+2. **`modules/nixos/base/node.nix`** looks up `vars.nodes.${hostname}` to set `diskConfig.device`, `diskConfig.espSize`, and the `master` flag for k3s.
 
 3. **`modules/vars/derive.nix`** derives the Kubernetes-side settings (namespaces, IP pools, TLS issuers, `gitRepository`, which built-in apps are on) from it. Every [nixidy](https://nixidy.dev) module reads those. CI renders the nixidy environment (`.#homelab`) into `renderedBranch`, which Argo CD (or Flux) syncs.
 
@@ -84,7 +84,7 @@ Inside nixlab (`lib.mkNixlab`, `lib/mk-nixlab.nix`), your vars reach every part 
 graph LR
     V["vars.nix"]
     F["mkFlake / mkNixlab\nnixosConfigurations\ncolmena"]
-    N["node.nix\ndiskConfig\nk3s.master"]
+    N["base/node.nix\ndiskConfig\nk3s.master"]
     K["vars/derive.nix\nnixidy modules"]
     R["CI render\n→ renderedBranch"]
     A["Argo CD or Flux\nin the cluster"]
@@ -127,7 +127,7 @@ The result: every boot starts from a clean slate. Files written to `/` during a 
 
 ### What persists
 
-The [impermanence](https://github.com/nix-community/impermanence) module (`modules/nixos/impermanence/default.nix`) bind-mounts selected paths from `/persist` into the fresh `/`:
+The [impermanence](https://github.com/nix-community/impermanence) module (`modules/nixos/base/impermanence/default.nix`) bind-mounts selected paths from `/persist` into the fresh `/`:
 
 **System state:**
 - `/etc/nixos`, `/var/log`, `/var/lib/nixos`, `/var/lib/systemd` - NixOS and systemd state
@@ -144,7 +144,7 @@ The [impermanence](https://github.com/nix-community/impermanence) module (`modul
 
 ## k3s module
 
-`modules/nixos/k3s/default.nix` configures k3s based on `node.master`:
+`modules/nixos/cluster/k3s.nix` configures k3s based on `node.master`:
 
 - **Master** (`master = true`): runs as `server`, with `--disable=traefik` (nixlab deploys its own gateway), `--disable=servicelb` when MetalLB or Cilium gives services their addresses, and `--disable=local-storage` when Longhorn is on. The first master (the one with `clusterInit = true`, else the first by hostname) adds `--cluster-init` and starts etcd; with `profile = "single"` it keeps k3s' SQLite instead. Writes the admin kubeconfig to `/etc/rancher/k3s/k3s.yaml` with mode `0640`, group `wheel`: your user can run `kubectl` without sudo, other local users and services can't (a world-readable admin kubeconfig is cluster-admin for anything on the box).
 - **Agent** (`master = false`): runs as `agent`. Every node but the first master (agents and other masters) joins through the first master, at a URL derived from `vars.nodes` at build time: `serverAddr = "https://<its address, else its hostname>:6443"`. No manual IP configuration needed.
@@ -255,7 +255,7 @@ A test checks that every implementation provides its whole interface. `vars.nix`
 
 The nodes' secrets live in `secrets.yaml`, encrypted with [SOPS](https://github.com/getsops/sops) + age. The key file location on running nodes is `/persist/etc/sops-nix/keys.txt`. [sops-nix](https://github.com/Mic92/sops-nix) decrypts secrets at activation time.
 
-`modules/nixos/sops/default.nix` declares every secret the nodes need and maps it to a file path that NixOS services can read.
+`modules/nixos/base/sops/default.nix` declares every secret the nodes need and maps it to a file path that NixOS services can read.
 
 The cluster's own secrets are one encrypted Kubernetes Secret manifest each, in `secrets/k8s/`, and are decrypted in the cluster by the GitOps controller (or, without one, by the master). `modules/k8s/secrets.nix` and `modules/k8s/secret-values.nix` say which Secrets exist and where each value comes from; `nixlab secrets` manages the files. Decrypted values never go through git, CI or the render.
 

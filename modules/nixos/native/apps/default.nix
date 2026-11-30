@@ -29,7 +29,7 @@
 }:
 
 let
-  k8sVars = import ../../vars/derive.nix userVars;
+  k8sVars = import ../../../vars/derive.nix userVars;
   mine = lib.filter (a: a.node == hostname) (lib.attrValues nixidyEnv.config.nixlab.nativeApps);
   containerApps = lib.filter (a: a.nixos == null) mine;
 

@@ -618,7 +618,7 @@ let
               hostPath = {
                 path = "/lib/modules";
                 # NixOS has no /lib/modules (modules live in the Nix store); the node
-                # loads the wireguard module itself (k3s/default.nix), so an
+                # loads the wireguard module itself (nixos/cluster/k3s.nix), so an
                 # empty directory is enough here.
                 type = "DirectoryOrCreate";
               };

@@ -253,7 +253,7 @@
       name = "nixlab.upgrades";
       rules = [
         {
-          # Written by each node's nixos-upgrade (modules/nixos/auto-upgrade).
+          # Written by each node's nixos-upgrade (modules/nixos/base/auto-upgrade).
           alert = "NixlabUpgradeFailed";
           expr = "nixlab_upgrade_success == 0";
           labels.severity = "warning";
@@ -273,7 +273,7 @@
       name = "nixlab.native-apps";
       rules = [
         {
-          # Written every minute by nodes running native apps (modules/nixos/native-apps).
+          # Written every minute by nodes running native apps (modules/nixos/native/apps).
           alert = "NixlabNativeAppDown";
           expr = "nixlab_native_app_up == 0";
           "for" = "5m";

@@ -173,7 +173,7 @@ let
         nixpkgs.hostPlatform = nodeSystem hostname;
         nixpkgs.config.allowUnfree = true;
       }
-      ../modules/nixos/node.nix
+      ../modules/nixos/base/node.nix
       (hardwareConfigChecked hostname)
       inputs.sops-nix.nixosModules.sops
       inputs.disko.nixosModules.disko

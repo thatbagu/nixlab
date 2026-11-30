@@ -100,7 +100,7 @@
         {
           # Any failed unit: services, and the timers' jobs (restic backups
           # natively, DDNS, ...). Also used without Kubernetes
-          # (modules/nixos/native-monitoring).
+          # (modules/nixos/native/monitoring).
           alert = "NodeSystemdUnitFailed";
           expr = ''node_systemd_unit_state{state="failed"} == 1'';
           for = "15m";

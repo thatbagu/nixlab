@@ -1,11 +1,11 @@
 # Native apps (nixlab.app with runtime = "native"): they run on a node, as
-# a NixOS service or a Podman container (modules/nixos/native-apps), and get the
+# a NixOS service or a Podman container (modules/nixos/native/apps), and get the
 # platform from here: a Service with no pods whose endpoint is the node's
 # address and the app's port, so the gateway routes https://<host> to it with
 # a certificate, and the route's name reaches Pi-hole/ExternalDNS like any
 # app's. (Traffic comes from the gateway's pods: over the pod network the
 # nodes trust, or from another node's address. The port is opened to the
-# nodes only, not your LAN: modules/nixos/native-apps.)
+# nodes only, not your LAN: modules/nixos/native/apps.)
 {
   lib,
   nixlab,
@@ -194,7 +194,7 @@ in
     type = lib.types.bool;
     internal = true;
     readOnly = true;
-    description = "Whether native apps' data on their node is backed up (per-app backups with an S3 target: modules/nixos/native-apps), for nix run .#routes.";
+    description = "Whether native apps' data on their node is backed up (per-app backups with an S3 target: modules/nixos/native/apps), for nix run .#routes.";
   };
 
   options.nixlab.nativeApps = lib.mkOption {
