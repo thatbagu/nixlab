@@ -247,24 +247,71 @@
     (is
       (
         let
-          np = lab: object lab "longhorn" "NetworkPolicy" "longhorn-manager";
-          scrapeRule =
-            lab: lib.findFirst (r: map (p: p.port) (r.ports or [ ]) == [ 9500 ]) null (np lab).spec.ingress;
+          np = lab: object lab "longhorn-monitoring" "NetworkPolicy" "longhorn-manager-metrics";
+          chartNp = lab: object lab "longhorn" "NetworkPolicy" "longhorn-manager";
           prometheusLabels =
             (object labs.monitoring "monitoring" "Deployment" "prometheus-server")
             .spec.template.metadata.labels;
+          allowsPrometheus =
+            lab:
+            let
+              p = np lab;
+            in
+            p.metadata.namespace == "longhorn-system"
+            # The pods the chart's own policy selects: longhorn-manager's.
+            && p.spec.podSelector == (chartNp lab).spec.podSelector
+            &&
+              p.spec.ingress == [
+                {
+                  from = [
+                    {
+                      namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "monitoring";
+                      podSelector.matchLabels."app.kubernetes.io/name" = "prometheus";
+                    }
+                  ];
+                  ports = [
+                    {
+                      protocol = "TCP";
+                      port = 9500;
+                    }
+                  ];
+                }
+              ];
+          app = labs.monitoring.nixidyEnv.config.applications.longhorn-monitoring;
+          kustomization =
+            name:
+            (builtins.fromJSON
+              labs.flux-monitoring.nixidyEnv.config.nixidy.extraFiles."flux-apps/Kustomization-${name}.yaml".text
+            ).spec;
         in
-        (scrapeRule labs.monitoring).from == [
-          {
-            namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "monitoring";
-            podSelector.matchLabels."app.kubernetes.io/name" = "prometheus";
-          }
-        ]
+        allowsPrometheus labs.monitoring
+        && allowsPrometheus labs.monitoring-full
+        && allowsPrometheus labs.flux-monitoring
+        && (chartNp labs.monitoring).spec.podSelector.matchLabels == { app = "longhorn-manager"; }
         && prometheusLabels."app.kubernetes.io/name" == "prometheus"
-        && np labs.default != null
-        && scrapeRule labs.default == null
+        # Synced by itself, after Longhorn, unlike Longhorn's own app.
+        && app.syncPolicy.autoSync.enable
+        && app.syncWave > labs.monitoring.nixidyEnv.config.applications.longhorn.syncWave
+        && !labs.monitoring.nixidyEnv.config.applications.longhorn.syncPolicy.autoSync.enable
+        # One source of truth: the chart's policy no longer lists Prometheus.
+        &&
+          lib.all (r: !(lib.any (p: p.port == 9500) (r.ports or [ ])))
+            (chartNp labs.monitoring).spec.ingress
+        # Flux: its own Kustomization, not Longhorn's suspended one.
+        && !((kustomization "longhorn-monitoring").suspend or false)
+        && (kustomization "longhorn-monitoring").path == "./longhorn-monitoring"
+        && (kustomization "longhorn").suspend
+        && !hasApp labs.default.nixidyEnv "longhorn-monitoring"
+        && !hasApp
+          (mkTestLab {
+            overrides = {
+              monitoring.enable = true;
+              longhorn.enable = false;
+            };
+          }).nixidyEnv
+          "longhorn-monitoring"
       )
-      "monitoring: Prometheus may reach longhorn-manager's metrics through the chart's NetworkPolicy (only with monitoring on)"
+      "monitoring: Prometheus may reach longhorn-manager's metrics through nixlab's own NetworkPolicy, in an app that syncs by itself (Longhorn's waits for a manual sync), only with monitoring and Longhorn on"
     )
     (is (!hasApp labs.default.nixidyEnv "monitoring") "monitoring is off by default")
     (is (hasApp labs.monitoring.nixidyEnv "monitoring") "monitoring on: monitoring app")
