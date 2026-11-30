@@ -23,25 +23,17 @@ rec {
   load =
     src:
     let
-      fromDir =
-        lib.mapAttrs'
-          (
-            n: t:
-            lib.nameValuePair (lib.removeSuffix ".nix" n) (
-              if t == "directory" then src + "/${n}/default.nix" else src + "/${n}"
-            )
+      fromDir = lib.mapAttrs' (n: t: lib.nameValuePair (lib.removeSuffix ".nix" n) (src + "/${n}")) (
+        lib.filterAttrs (
+          n: t:
+          !lib.hasPrefix "_" n
+          && n != "default.nix"
+          && (
+            (t == "regular" && lib.hasSuffix ".nix" n)
+            || (t == "directory" && builtins.pathExists (src + "/${n}/default.nix"))
           )
-          (
-            lib.filterAttrs (
-              n: t:
-              !lib.hasPrefix "_" n
-              && n != "default.nix"
-              && (
-                (t == "regular" && lib.hasSuffix ".nix" n)
-                || (t == "directory" && builtins.pathExists (src + "/${n}/default.nix"))
-              )
-            ) (builtins.readDir src)
-          );
+        ) (builtins.readDir src)
+      );
       raw = if builtins.isAttrs src && !(src ? outPath) then src else fromDir;
       entry =
         e:
@@ -50,10 +42,24 @@ rec {
         in
         if lib.isFunction v then v { inherit lib; } else v;
     in
-    if src == null then { } else lib.mapAttrs (_: entry) raw;
+    if src == null then
+      { }
+    else
+      lib.mapAttrs (_: e: {
+        value = entry e;
+        # Where it's written, when it's a file or a directory of its own
+        # (the image's tag hashes it: tagOf).
+        source = if builtins.isPath e || builtins.isString e then e else null;
+      }) raw;
 
+  nixlabEntries = import ../catalog { inherit lib; };
+  loaded = load extraCatalog;
   # The entries, by name: nixlab's (catalog/), yours over them.
-  entries = import ../catalog { inherit lib; } // load extraCatalog;
+  entries = nixlabEntries // lib.mapAttrs (_: e: e.value) loaded;
+  # Each entry's source: nixlab's own file, or yours (a file, or a directory
+  # with everything in it); null for an entry given inline (an attrset).
+  sources =
+    lib.mapAttrs (n: _: ../catalog + "/${n}.nix") nixlabEntries // lib.mapAttrs (_: e: e.source) loaded;
 
   # An app's settings with its entry's own typed (its `settings`, module
   # options: nixlab's features for it, the same on both sides, e.g. Forgejo's
@@ -66,7 +72,8 @@ rec {
       opts = entries.${name}.settings or { };
       own = lib.filterAttrs (n: v: opts ? ${n} && v != null) app;
     in
-    if opts == { } then
+    # (An app that has them all already went through here: settingsOf's.)
+    if lib.all (n: (app.${n} or null) != null) (lib.attrNames opts) then
       app
     else
       app
@@ -91,11 +98,10 @@ rec {
   # nixlab.chartApp), "image" (its image, through nixlab.webApp),
   # "translated" (none: its NixOS module as an image, oci.nix) or "module"
   # (a nixidy module the platform routes).
-  kindOf =
-    name:
-    let
-      e = entries.${name};
-    in
+  # (Once per entry: kinds.)
+  kindOf = name: kinds.${name};
+  kinds = lib.mapAttrs (
+    name: e:
     if e ? kubernetes then
       if
         (e.kubernetes (
@@ -113,7 +119,8 @@ rec {
     else if e ? native then
       "translated"
     else
-      "module";
+      "module"
+  ) entries;
 
   # How an entry can run: meta.runtimes when it says, else from its form (a
   # NixOS module: natively; on Kubernetes, its own side, else through the
@@ -160,11 +167,12 @@ rec {
     };
 
   # Its state paths and their sizes (native.state, or a function of the
-  # app's settings: a size it lets you change).
+  # app's settings: a size it lets you change); none without a NixOS form
+  # (an image entry's own `state` says them) or without state.
   stateOf =
     name: app:
     let
-      s = entries.${name}.native.state;
+      s = entries.${name}.native.state or { };
     in
     if lib.isFunction s then s (withSettings name app) else s;
 
@@ -175,9 +183,7 @@ rec {
     let
       e = entries.${name};
     in
-    lib.genAttrs (lib.attrNames (if e ? native then stateOf name app else { })) (
-      p: e.stateMap.${p} or p
-    );
+    lib.genAttrs (lib.attrNames (stateOf name app)) (p: e.stateMap.${p} or p);
 
   # The image's name and tag, from what decides its contents: the app's
   # settings, its catalog entry, this translation and nixpkgs (not the
@@ -206,14 +212,34 @@ rec {
               "native"
             ]
             // lib.optionalAttrs (settings ? native) { nixos = settings.native; };
-          # The entry's file (where it's defined: nixlab's or yours).
+          # The entry's source: its file, or its directory, every file in it
+          # (an entry in catalog/<name>/ may import helpers next to it). An
+          # entry given inline: the file it's written in (files it imports
+          # aren't seen: give it a file or directory of its own for that).
           entry =
             let
+              src = sources.${name} or null;
               pos = builtins.unsafeGetAttrPos "native" entries.${name};
             in
-            if pos == null then "" else builtins.hashFile "sha256" pos.file;
+            if src != null then
+              hashSource src
+            else if pos == null then
+              ""
+            else
+              builtins.hashFile "sha256" pos.file;
           translation = builtins.hashFile "sha256" ./oci.nix;
         }
       )
     );
+
+  # A file's hash (the same as hashFile's, so a one-file entry's tag doesn't
+  # change), or a directory's: its files' names and hashes.
+  hashSource =
+    p:
+    if builtins.readFileType p == "directory" then
+      builtins.hashString "sha256" (
+        builtins.toJSON (lib.mapAttrs (n: _: hashSource (p + "/${n}")) (builtins.readDir p))
+      )
+    else
+      builtins.hashFile "sha256" p;
 }

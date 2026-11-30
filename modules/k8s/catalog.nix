@@ -108,6 +108,9 @@ let
       }
     );
 
+  # Each app turned on, its settings (once per app: settingsOf types them).
+  settings = lib.mapAttrs settingsOf enabled;
+
   inherit (cat) nixosOf stateOf;
   tagOf =
     name: app:
@@ -257,7 +260,8 @@ let
       inherit name;
       inherit (app) host;
       # Who can reach it: apps.<name>.exposure, else the entry's default
-      # (else the helper's: lan, or public under edge.domains).
+      # (else the helper's, webApp's or nixlab.app's: lan, or public under
+      # edge.domains).
       exposure = app.exposure or e.meta.exposure or null;
       vpnGroups = app.vpnGroups or null;
     };
@@ -302,8 +306,11 @@ let
           }
           // contractOf name app
         else
-          lib.recursiveUpdate (mergeArgs [
-            (
+          # Yours over the entry's (lists replaced), then single sign-on's
+          # volumes, mounts, init container and certificate added to them:
+          # a list of yours doesn't drop the platform's.
+          mergeArgs [
+            (lib.recursiveUpdate (
               {
                 port = e.native.port or 80;
               }
@@ -311,9 +318,9 @@ let
                 "state"
                 "noBackup"
               ]
-            )
+            ) values)
             (ssoPod name app)
-          ]) values
+          ]
           // contractOf name app
           // {
             node = app.node or null;
@@ -365,16 +372,12 @@ let
       }
     else
       nixlab.app (
-        {
-          inherit name;
-          inherit (app) host node runtime;
+        contractOf name app
+        // {
+          inherit (app) node runtime;
           inherit (e.native) port;
           state = stateOf name app;
           noBackup = e.native.noBackup or [ ];
-          # Who can reach it: apps.<name>.exposure, else the entry's default
-          # (else nixlab.app's: lan, or public under edge.domains).
-          exposure = app.exposure or e.meta.exposure or null;
-          vpnGroups = app.vpnGroups or null;
         }
         // lib.optionalAttrs (e.meta.health or null != null) { healthcheck = e.meta.health; }
         # A login page in front (vars.nix auth; Kubernetes only: nixlab.app
@@ -507,6 +510,10 @@ let
       [
         "apps.${name}.native: ${name} has no NixOS form to apply it to (it runs only on Kubernetes)"
       ]
+    else if (a.kubernetes or { }) != { } && catalog.${name} ? module then
+      [
+        "apps.${name}.kubernetes: ${name} is placed and routed by the platform (no Kubernetes side of its own to apply it to): remove the setting"
+      ]
     else if sideErrors != [ ] then
       sideErrors
     else if fixed != [ ] then
@@ -528,15 +535,19 @@ let
         )
     else
       let
-        level = vars.exposure.of (a.host or "${name}.${userVars.domain}") (
-          a.exposure or catalog.${name}.meta.exposure or null
+        reach = contractOf name (
+          {
+            host = "${name}.${userVars.domain}";
+          }
+          // lib.filterAttrs (_: v: v != null) a
         );
+        level = vars.exposure.of reach.host reach.exposure;
       in
       # (The entry's own default too: Vaultwarden's "vpn" needs the VPN.)
       vars.exposure.errors "apps.${name}${
         lib.optionalString ((a.exposure or null) == null) " (the catalog's default exposure)"
       }" level
-      ++ vars.exposure.vpnGroupErrors "apps.${name}" level (a.vpnGroups or null);
+      ++ vars.exposure.vpnGroupErrors "apps.${name}" level reach.vpnGroups;
 in
 {
   inherit
@@ -553,23 +564,23 @@ in
   # side is: the translated ones' images go on the nodes (mkNixlab).
   kubernetesApps =
     lib.mapAttrsToList
-      (name: a: {
+      (name: _: {
         inherit name;
         kind = cat.kindOf name;
-        settings = settingsOf name a;
+        settings = settings.${name};
       })
       (lib.filterAttrs (name: a: runtimeOf name a == "kubernetes" && catalog.${name} ? native) enabled);
   # How each app's data goes between its runtimes: where each native state
   # path is on Kubernetes (stateMap), its own steps for data that differs
   # (migrate), or that it can't (move.enable = false, and why).
   handover = lib.mapAttrs (
-    name: a:
+    name: _:
     let
       e = catalog.${name};
     in
     {
       kind = cat.kindOf name;
-      stateMap = cat.stateMapOf name (settingsOf name a);
+      stateMap = cat.stateMapOf name settings.${name};
       migrate = e.migrate or null;
       move = {
         enable = e.move.enable or true;
@@ -623,12 +634,12 @@ in
   # An entry with a module (Kubernetes-only apps the platform routes) is that
   # module, given the app's settings as `app`; the rest go through appOf.
   modules = lib.mapAttrsToList (
-    name: a:
+    name: _:
     let
       e = catalog.${name};
     in
     if e ? module then
-      lib.setFunctionArgs (args: e.module (args // { app = settingsOf name a; })) (
+      lib.setFunctionArgs (args: e.module (args // { app = settings.${name}; })) (
         removeAttrs (lib.functionArgs e.module) [ "app" ]
       )
     else
@@ -641,6 +652,6 @@ in
       appOf {
         inherit nixlab charts;
         inherit (lib) helm;
-      } name (settingsOf name a)
+      } name settings.${name}
   ) enabled;
 }

@@ -2,7 +2,7 @@
 
 A [catalog](./catalog.md) app is one file of data: what the app is, how it runs natively (its NixOS module), how it runs on Kubernetes (its official image or upstream Helm chart), and where its data lives on each side. nixlab does the rest: the route and certificate, who can reach it, the login, single sign-on, the volumes and their backups, the status page.
 
-nixlab's own entries are in `catalog/` in nixlab. Yours go in your repo's `catalog/`, one `<name>.nix` each, in the same format: `mkFlake` picks the directory up (or give it yourself: `mkFlake { src = ./.; extraCatalog = ./catalog; }`; a directory, or an attrset of entries). Your entries are first-class: turned on the same way (`apps.<name>.enable = true`), typed the same way, and an entry of yours **wins over nixlab's of the same name**, so you can also replace one of nixlab's. Files starting with `_` are skipped, like in `apps/`.
+nixlab's own entries are in `catalog/` in nixlab. Yours go in your repo's `catalog/`, one `<name>.nix` each, in the same format: `mkFlake` picks the directory up (or give it yourself: `mkFlake { src = ./.; extraCatalog = ./catalog; }`; a directory, or an attrset of entries). Your entries are first-class: turned on the same way (`apps.<name>.enable = true`), typed the same way, and an entry of yours **wins over nixlab's of the same name**, so you can also replace one of nixlab's. Files starting with `_` are skipped, like in `apps/`. An entry can also be a directory, `catalog/<name>/default.nix`, with files of its own next to it (helpers it imports).
 
 ## The minimal entry
 
@@ -22,7 +22,7 @@ nixlab's own entries are in `catalog/` in nixlab. Yours go in your repo's `catal
 }
 ```
 
-Everything else is optional. Either side alone works too: an entry with only `native` runs natively, and on Kubernetes as its NixOS module turned into an image (the Runs column says `translated`); an entry with only `kubernetes` runs only there.
+Everything else is optional. Either side alone works too: an entry with only `native` runs natively, and on Kubernetes as its NixOS module turned into an image (the Runs column says `translated`); an entry with only `kubernetes` runs only there. An entry that runs as its NixOS module turned into an image gets a new image (a new tag) when its file changes, or any file in its directory.
 
 ## The format
 

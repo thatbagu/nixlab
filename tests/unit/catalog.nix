@@ -7,6 +7,7 @@
   lib,
   master,
   mkTestLab,
+  mkTools,
   object,
   pkgs,
   variants,
@@ -808,10 +809,81 @@
       chart = labWith {
         chartdemo = {
           enable = true;
-          kubernetes.deployment.replicas = 2;
+          kubernetes.deployment = {
+            replicas = 2;
+            podAnnotations = null;
+          };
         };
       };
       release = chart.nixidyEnv.config.applications.chartdemo.helm.releases.chartdemo;
+      # An image entry without a NixOS form (echo): with single sign-on and
+      # lists of your own for its pod; with null for a webApp argument.
+      objsOf =
+        apps: overrides:
+        (mkTestLab {
+          inherit extraCatalog;
+          overrides = lib.recursiveUpdate overrides { inherit apps; };
+        }).nixidyEnv.config.applications.echo.objects;
+      podOf = objs: (lib.findFirst (o: o.kind == "Deployment") null objs).spec.template.spec;
+      echo = objsOf { echo.enable = true; } { };
+      echoSso = objsOf {
+        echo = {
+          enable = true;
+          kubernetes = {
+            extraVolumes = [
+              {
+                name = "mine";
+                emptyDir = { };
+              }
+            ];
+            extraMounts = [
+              {
+                name = "mine";
+                mountPath = "/mine";
+              }
+            ];
+          };
+        };
+      } variants.sso.overrides;
+      echoRoot = objsOf {
+        echo = {
+          enable = true;
+          kubernetes.runAsUser = null;
+        };
+      } { };
+      # The image's tag of a translated entry, with the catalog as given.
+      tagWith =
+        extra:
+        (import ../../lib {
+          inherit lib;
+          extraCatalog = extra;
+        }).catalog.tagOf
+          {
+            name = "helped";
+            settings = { };
+            nixpkgs = "";
+          };
+      # The documented lib.mkNixlab + lib.mkTools pattern (docs/customizing.md),
+      # with a typed setting of an entry of yours.
+      toolsWith =
+        args:
+        mkTools (
+          {
+            vars = lib.recursiveUpdate baseVars {
+              apps.whoami = {
+                enable = true;
+                greeting = "hi";
+              };
+            };
+            paths = {
+              vars = "homelab/vars.nix";
+              secrets = "secrets/secrets.yaml";
+              hosts = "homelab/hosts";
+            };
+          }
+          // args
+        );
+      evaluates = x: (builtins.tryEval (builtins.unsafeDiscardStringContext x)).success;
     in
     expect "catalog-entries" [
       (is
@@ -924,6 +996,65 @@
           } chart.nixidyEnv.config.nixlab.backupVolumes
         )
         "a chart entry: its values, apps.<name>.kubernetes over them (Helm values), its health path and backed-up claims"
+      )
+      (is (
+        (podOf echo).containers != [ ]
+        && !(lib.any (o: o.kind == "PersistentVolumeClaim") echo)
+        && (podOf echo).securityContext.runAsUser == 65534
+      ) "an image entry with only a Kubernetes side, without state, runs there (no volumes)")
+      (is
+        (
+          let
+            pod = podOf echoSso;
+            names = map (v: v.name) pod.volumes;
+            mounts = map (m: m.mountPath) (lib.head pod.containers).volumeMounts;
+          in
+          lib.all (n: lib.elem n names) [
+            "mine"
+            "sso"
+            "sso-ca"
+            "ca-bundle"
+          ]
+          && lib.elem "/mine" mounts
+          && lib.elem "/nixlab/sso" mounts
+          && lib.elem "/nixlab/ca" mounts
+          && lib.any (c: c.name == "ca-bundle") pod.initContainers
+          && lib.any (o: o.kind == "Certificate" && o.metadata.name == "sso-ca") echoSso
+        )
+        "with single sign-on, lists of yours in apps.<name>.kubernetes keep the platform's: the client secret's volume and mount, the CA bundle's init container and certificate"
+      )
+      (is
+        (
+          !((podOf echoRoot).securityContext ? runAsUser)
+          && release.values.deployment ? podAnnotations
+          && release.values.deployment.podAnnotations == null
+        )
+        "null in apps.<name>.kubernetes reaches the side: a webApp argument dropped (runAsUser), a Helm value set to null (which removes the chart's default)"
+      )
+      (is
+        (
+          tagWith extraCatalog != tagWith { helped = ../catalog/_helped-changed; }
+          && tagWith extraCatalog == tagWith { helped = ../catalog/helped; }
+        )
+        "a translated entry in a directory: its image's tag follows the helper files next to it, not the files around it"
+      )
+      (is (
+        (catalogOf {
+          signal-proxy = {
+            enable = true;
+            kubernetes.replicas = 2;
+          };
+        }).formErrors == [
+          "apps.signal-proxy.kubernetes: signal-proxy is placed and routed by the platform (no Kubernetes side of its own to apply it to): remove the setting"
+        ]
+      ) "apps.<name>.kubernetes on a platform module (the proxies) is refused, not ignored")
+      (is
+        (
+          evaluates (toolsWith { inherit extraCatalog; }).status.drvPath
+          && evaluates (toolsWith { inherit extraCatalog; }).move-app.drvPath
+          && !(evaluates (toolsWith { }).status.drvPath)
+        )
+        "lib.mkTools with extraCatalog takes an entry of yours' typed settings (without it, they're refused: the catalog doesn't have it)"
       )
     ];
 

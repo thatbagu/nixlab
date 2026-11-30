@@ -272,7 +272,18 @@
     testLib.mkSandboxTest {
       name = "move-app-catalog";
       runtimeInputs = [
-        (mkTools { vars = lib.recursiveUpdate templateVars { apps.uptime-kuma.enable = true; }; }).move-app
+        (mkTools {
+          vars = lib.recursiveUpdate templateVars {
+            apps = {
+              uptime-kuma.enable = true;
+              # Entries with a Kubernetes side of their own (the tests'):
+              # refused, until the declarative runtime switch.
+              whoami.enable = true;
+              chartdemo.enable = true;
+            };
+          };
+          extraCatalog = ../catalog;
+        }).move-app
         pkgs.gnugrep
       ];
       setup = "mkdir repo && cd repo && touch flake.nix vars.nix && export NIXLAB_APPS_DATA=${data} NIXLAB_SSH=${recordingSsh}/bin/fake-ssh";
@@ -288,6 +299,10 @@
         {
           desc = "it says what to set in vars.nix";
           succeed = "grep -cF 'apps.uptime-kuma = { ...; runtime = \"native\"; node = \"box\"; };' out.txt >/dev/null";
+        }
+        {
+          desc = "a catalog app with a Kubernetes side of its own (an image, a chart) is refused, before anything moves";
+          succeed = "for a in whoami chartdemo; do ! nixlab-move-app $a native --node box 2>err.txt && grep -cF \"$a runs its own Kubernetes side; moving it between runtimes comes with the declarative runtime switch.\" err.txt >/dev/null || exit 1; done; ! grep -q whoami $HOME/ssh.log";
         }
         {
           desc = "an app that's neither in apps/ nor the catalog is refused";

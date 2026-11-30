@@ -61,6 +61,8 @@ apps.x86_64-linux =
     (
       nixlab.lib.mkTools {
         vars = import ./homelab/vars.nix;
+        # Your catalog entries, if any: the same as mkNixlab's.
+        extraCatalog = ./homelab/catalog;
         paths = {
           vars = "homelab/vars.nix";
           secrets = "secrets/secrets.yaml";

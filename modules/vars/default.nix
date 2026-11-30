@@ -33,7 +33,29 @@ let
   # Every option, yours included.
   known = lib.attrNames (removeAttrs (evaluate { }).options [ "_module" ]);
   unknown = lib.subtractLists known (lib.attrNames vars);
-  evaluated = evaluate (removeAttrs vars unknown);
+  evaluated =
+    if strays == [ ] then
+      evaluate (removeAttrs vars unknown)
+    else
+      throw "vars.nix: ${lib.concatStringsSep ", " strays}: ${
+        lib.concatStringsSep ", " (lib.unique (map (s: lib.elemAt (lib.splitString "." s) 1) strays))
+      } isn't in the catalog (nixlab's, or yours: extraCatalog), so it has no such setting. An entry of yours: give mkTools the same extraCatalog as mkNixlab (mkFlake does).";
+  # Settings of an app the catalog doesn't have, beyond every app's (enable,
+  # host, ...): its entry's own, for an entry the catalog wasn't given.
+  strays =
+    let
+      common = lib.filter (n: !lib.hasPrefix "_" n) (
+        lib.attrNames (options'.apps.type.getSubOptions [ ])._freeformOptions
+      );
+    in
+    lib.concatLists (
+      lib.mapAttrsToList (
+        n: a:
+        lib.optionals (!(nixlabCatalog ? ${n}) && builtins.isAttrs a) (
+          map (k: "apps.${n}.${k}") (lib.subtractLists common (lib.attrNames a))
+        )
+      ) (vars.apps or { })
+    );
   # Inside a section (or a node), settings no option declares are accepted:
   # not every setting is typed yet. One a letter or two away from a declared
   # one is most likely a typo of it (monitoring.enabel).
@@ -86,6 +108,24 @@ let
       map clean v
     else
       v;
+  # apps.<name>.kubernetes and .native are override trees in another tool's
+  # words (Helm values, webApp arguments, NixOS settings), where null means
+  # something (a Helm value set to null removes the chart's default;
+  # runAsUser = null drops the entry's): kept as you wrote them, nulls
+  # included, past clean.
+  keepOverrideNulls =
+    v:
+    v
+    // lib.optionalAttrs (v ? apps) {
+      apps = lib.mapAttrs (
+        n: a:
+        a
+        // lib.getAttrs (lib.filter (k: a ? ${k}) [
+          "kubernetes"
+          "native"
+        ]) evaluated.config.apps.${n}
+      ) v.apps;
+    };
 in
 {
   inherit evaluated unknown;
@@ -117,7 +157,8 @@ in
   # filled in (settings left null stay absent, so "is it set?" still means
   # what it did), plus settings no option declares, as you wrote them (apps
   # may read them).
-  vars = clean (removeAttrs evaluated.config [ "_module" ]) // lib.getAttrs unknown vars;
+  vars =
+    keepOverrideNulls (clean (removeAttrs evaluated.config [ "_module" ])) // lib.getAttrs unknown vars;
 
   options = removeAttrs evaluated.options [ "_module" ];
 }

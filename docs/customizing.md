@@ -166,7 +166,7 @@ Your `flake.nix` calls `nixlab.lib.mkFlake { src = ./.; }`. Everything else is o
 
 ### Files somewhere else: `lib.mkNixlab`
 
-A repo that doesn't fit `mkFlake`'s layout (nixlab inside a bigger flake, next to your desktop configs) can call `lib.mkNixlab` with the same arguments, except `src` (pass `vars` and each path itself), and take its outputs (`nixosConfigurations`, the Colmena hive, `nixidyEnvs`) where it wants. `lib.mkTools` gives it the `nixlab` commands, told where the files are:
+A repo that doesn't fit `mkFlake`'s layout (nixlab inside a bigger flake, next to your desktop configs) can call `lib.mkNixlab` with the same arguments, except `src` (pass `vars` and each path itself), and take its outputs (`nixosConfigurations`, the Colmena hive, `nixidyEnvs`) where it wants. `lib.mkTools` gives it the `nixlab` commands, told where the files are (and given the same `extraCatalog` as `mkNixlab`, if you have entries of your own: without it, their settings are refused as an app the catalog doesn't have):
 
 ```nix
 # flake.nix, in your outputs
@@ -179,6 +179,8 @@ apps.x86_64-linux =
     (
       nixlab.lib.mkTools {
         vars = import ./homelab/vars.nix;
+        # Your catalog entries, if any: the same as mkNixlab's.
+        extraCatalog = ./homelab/catalog;
         paths = {
           vars = "homelab/vars.nix";
           secrets = "secrets/secrets.yaml";

@@ -13,7 +13,9 @@
 #   helper pod streams the node's directory into it.
 # Then it sets `runtime` (and `node`) in the app's file (a catalog app's:
 # it prints what to set in vars.nix): commit and push. Compose apps
-# (nixlab.composeApp) are refused: their named volumes map differently.
+# (nixlab.composeApp) are refused: their named volumes map differently; so
+# are catalog apps with a Kubernetes side of their own (their data is where
+# their stateMap and claims say: the declarative runtime switch carries it).
 {
   pkgs,
   lib,
@@ -23,6 +25,7 @@
   varsPath,
   varsFormat,
   appsData ? null,
+  extraCatalog ? null,
   ...
 }:
 
@@ -32,15 +35,20 @@ let
   k8sVars = import ../modules/vars/derive.nix vars;
   # nixlab's pinned alpine (platform/vpn/wireguard.nix): tar in the helper pod.
   helperImage = "docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf";
-  # The catalog's apps turned on: their runtime is in vars.nix, not apps/.
-  catalogEntries =
+  # The catalog's apps turned on (yours too: extraCatalog): their runtime
+  # is in vars.nix, not apps/. Only those whose NixOS module runs as an
+  # image on Kubernetes (translated) move here: one with a Kubernetes side
+  # of its own keeps its data elsewhere there (stateMap, its claims), which
+  # the declarative runtime switch will carry.
+  inherit
     (import ../modules/k8s/catalog.nix {
-      inherit lib;
+      inherit lib extraCatalog;
       userVars = vars;
-    }).catalog;
-  catalogApps = lib.attrNames (
-    lib.filterAttrs (n: a: (a.enable or false) && catalogEntries ? ${n}) (vars.apps or { })
-  );
+    })
+    placement
+    ;
+  catalogApps = lib.attrNames (lib.filterAttrs (_: p: p.kind == "translated") placement);
+  ownSide = lib.attrNames (lib.filterAttrs (_: p: p.kind != "translated") placement);
   # What resumes the GitOps engine for the app, once the move is pushed.
   resumeHint =
     if k8sVars.argocd then
@@ -86,6 +94,13 @@ mkTool {
     stamp=$(date +%s) n=0 pairs=()
     next_pod() { n=$((n + 1)); pod="move-$app-$stamp-$n"; }
     run() { if [[ $dry == 1 ]]; then echo "  would: $*"; else eval "$*"; fi; }
+
+    # A catalog app with a Kubernetes side of its own (its image or chart, or
+    # a platform module): not moved here.
+    if [[ ${lib.escapeShellArg " ${lib.concatStringsSep " " ownSide} "} == *" $app "* ]]; then
+      echo "$app runs its own Kubernetes side; moving it between runtimes comes with the declarative runtime switch." >&2
+      exit 1
+    fi
 
     # What the render knows about the app (baked in: nix run builds this tool
     # from your current checkout). NIXLAB_APPS_DATA overrides it (tests).
