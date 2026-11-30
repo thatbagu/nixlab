@@ -18,6 +18,10 @@
 #   edit <ns>/<name>     open one Secret in your editor (sops)
 #   migrate              move the cluster's values out of an old, single
 #                        secrets.yaml (then sync)
+#   split-key            give the cluster its own age key (cluster_age_key
+#                        in secrets.yaml, a recipient of secrets/k8s/ only),
+#                        so it no longer gets the nodes' key, which also
+#                        opens secrets.yaml. `init` runs it; twice-run safe
 # Values have the names they had in secrets.yaml (pihole_password, ...). What
 # exists comes from your config (the render's nixlab.secrets), so a feature
 # you turn on shows up here.
@@ -47,6 +51,7 @@ in
 mkTool {
   name = "secrets";
   runtimeInputs = with pkgs; [
+    age
     sops
     yq-go
     jq
@@ -221,10 +226,116 @@ mkTool {
       fi
     }
 
-    FORCE=0 GENERATE=0
+    # The cluster's own age key (docs/secrets.md, "The cluster's key"): in
+    # secrets.yaml as cluster_age_key, and a recipient of the secrets/k8s/
+    # rule only. The master hands it to Argo CD or Flux instead of the nodes'
+    # key, which also opens secrets.yaml. The nodes' key stays a recipient of
+    # secrets/k8s/ (the nodes are trusted with everything, and the cluster
+    # keeps decrypting while the master still hands out the old key).
+    K8S_RULE='secrets/k8s/.*\.yaml$'
+    split_key_manual() {
+      cat >&2 <<EOF
+    .sops.yaml has a shape split-key doesn't know ($1). By hand:
+      1. A key, into secrets.yaml (it never touches the disk unencrypted):
+           key=\$(age-keygen 2>/dev/null)
+           sops set $SECRETS '["cluster_age_key"]' "\$(jq -Rs . <<<"\$key")"
+           age-keygen -y <<<"\$key"      # its public key
+      2. In .sops.yaml, add that public key to the age recipients of the rule
+         for secrets/k8s/ files, and NOT to the one for $SECRETS.
+      3. For each file in $DIR: sops updatekeys -y <file>
+      4. Commit and push .sops.yaml, $SECRETS and $DIR; deploy the master.
+    EOF
+      exit 1
+    }
+    # opens_with <keyfile> <file>: that key alone decrypts the file (sops
+    # would also try ~/.config/sops/age/keys.txt and SSH keys: hidden here).
+    opens_with() { env -u SOPS_AGE_KEY -u SOPS_AGE_KEY_CMD -u SOPS_AGE_SSH_PRIVATE_KEY_FILE HOME="$tmp/nohome" XDG_CONFIG_HOME="$tmp/nohome" SOPS_AGE_KEY_FILE="$1" sops -d "$2" >/dev/null 2>&1; }
+    split_key() {
+      [[ -f "$SECRETS" ]] || { echo "No $SECRETS here: run nixlab init first." >&2; exit 1; }
+      ensure_rule
+      # What it knows: one rule with that path_regex, the first to match
+      # secrets/k8s/ files, with one key group whose age recipients are a
+      # list; keys (the anchors), if any, a list.
+      local rules
+      rules=$(yq -o json 'explode(.) | .creation_rules' .sops.yaml)
+      [[ "$(jq --arg r "$K8S_RULE" 'map(select(.path_regex == $r)) | length' <<<"$rules")" == 1 ]] \
+        || split_key_manual "not exactly one rule for $K8S_RULE"
+      # (A rule without path_regex matches every file.)
+      [[ "$(jq -r '[.[] | (.path_regex // "") as $r | select("secrets/k8s/ns/name.yaml" | test($r))][0].path_regex // ""' <<<"$rules")" == "$K8S_RULE" ]] \
+        || split_key_manual "another rule matches secrets/k8s/ files first"
+      jq -e --arg r "$K8S_RULE" '.[] | select(.path_regex == $r) | (.key_groups | length) == 1 and (.key_groups[0].age | type) == "array" and (has("age") | not)' <<<"$rules" >/dev/null \
+        || split_key_manual "the secrets/k8s/ rule needs key_groups with one age list"
+      [[ "$(yq '.keys | tag' .sops.yaml)" == '!!seq' || "$(yq '.keys | tag' .sops.yaml)" == '!!null' ]] \
+        || split_key_manual "keys isn't a list"
+
+      sops -d "$SECRETS" >/dev/null || { echo "Your age key ($SOPS_AGE_KEY_FILE) doesn't decrypt $SECRETS." >&2; exit 1; }
+      tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; chmod 700 "$tmp"; mkdir "$tmp/nohome"
+      local changed=0
+      # 1. The key, in secrets.yaml.
+      if sops -d --extract '["cluster_age_key"]' "$SECRETS" > "$tmp/cluster" 2>/dev/null; then
+        echo "  $SECRETS already has cluster_age_key"
+      else
+        age-keygen 2>/dev/null > "$tmp/cluster"
+        sops set "$SECRETS" '["cluster_age_key"]' "$(jq -Rs . < "$tmp/cluster")"
+        echo "  added    cluster_age_key to $SECRETS"; changed=1
+      fi
+      local pub
+      pub=$(age-keygen -y "$tmp/cluster")
+      # 2. Its recipient, in the secrets/k8s/ rule (only there).
+      if jq -e --arg r "$K8S_RULE" --arg p "$pub" '.[] | select(.path_regex == $r) | .key_groups[0].age | index($p)' <<<"$rules" >/dev/null; then
+        echo "  .sops.yaml already encrypts secrets/k8s/ for it ($pub)"
+      else
+        local add='(.creation_rules[] | select(.path_regex == strenv(K8S_RULE)) | .key_groups[0].age) += [strenv(PUB)]'
+        if [[ "$(yq '.keys | tag' .sops.yaml)" == '!!seq' ]] && [[ "$(yq '.keys[] | select(anchor == "cluster") | anchor' .sops.yaml)" == "" ]]; then
+          # Next to the other keys, by name (an anchor), as the template does.
+          add='.keys += [strenv(PUB)] | .keys[-1] anchor = "cluster" | '"$add"' | (.creation_rules[] | select(.path_regex == strenv(K8S_RULE)) | .key_groups[0].age[-1]) alias = "cluster"'
+        fi
+        K8S_RULE=$K8S_RULE PUB=$pub yq -i "$add" .sops.yaml
+        echo "  added    the cluster's key to the secrets/k8s/ rule in .sops.yaml ($pub)"; changed=1
+      fi
+      # 3. Every Secret, encrypted for it too.
+      local f n=0
+      if [[ -d "$DIR" ]]; then
+        while IFS= read -r -d "" f; do
+          opens_with "$tmp/cluster" "$f" && continue
+          if ! err=$(sops updatekeys -y "$f" 2>&1 >/dev/null); then
+            echo "Couldn't re-encrypt $f for the cluster's key: $err" >&2
+            echo "Fix it, then run split-key again." >&2
+            exit 1
+          fi
+          opens_with "$tmp/cluster" "$f" || { echo "$f still doesn't open with the cluster's key (does .sops.yaml's secrets/k8s/ rule match it?)." >&2; exit 1; }
+          echo "  re-encrypted $f"; n=$((n + 1))
+        done < <(find "$DIR" -name '*.yaml' -print0 | sort -z)
+      fi
+      # The point of it all: the cluster's key doesn't open secrets.yaml.
+      if opens_with "$tmp/cluster" "$SECRETS"; then
+        echo "$SECRETS opens with the cluster's key: take $pub out of .sops.yaml's rule for it, then: sops updatekeys -y $SECRETS" >&2
+        exit 1
+      fi
+      if [[ $n == 0 && $changed == 0 ]]; then
+        echo "  nothing to do: the cluster has its own key"
+        return
+      fi
+      [[ $QUIET == 0 ]] || return 0
+      cat <<EOF
+
+    Done: the cluster has its own age key, which opens $DIR and not $SECRETS.
+    Next:
+      git add .sops.yaml $SECRETS $DIR && git commit -m "The cluster gets its own age key" && git push
+    Then deploy the master(s) (nixlab deploy, or wait for comin): the master
+    puts the new key into the cluster (the Secret sops-age of Argo CD or Flux)
+    instead of the nodes' key. $n Secret file(s) were re-encrypted, so the
+    apps that use them may restart once (their secrets-hash annotation
+    changes): expected. Until the master is deployed the cluster keeps
+    decrypting with the old key, which still opens $DIR.
+    EOF
+    }
+
+    FORCE=0 GENERATE=0 QUIET=0
     for a in "$@"; do
       case "$a" in
         --yes) YES=1 ;;
+        --quiet) QUIET=1 ;;
         --force) FORCE=1 ;;
         --generate) GENERATE=1 ;;
       esac
@@ -324,8 +435,10 @@ mkTool {
         echo "Moved $n values out of $SECRETS. Commit $DIR, .sops.yaml and $SECRETS."
         ;;
 
+      split-key) split_key ;;
+
       *)
-        echo "usage: nixlab secrets list | sync [--yes] | set <value> [--generate] [--force] | get <value> | edit <ns>/<name> | migrate" >&2
+        echo "usage: nixlab secrets list | sync [--yes] | set <value> [--generate] [--force] | get <value> | edit <ns>/<name> | migrate | split-key" >&2
         exit 2
         ;;
     esac
