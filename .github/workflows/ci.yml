@@ -45,7 +45,7 @@ jobs:
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
-  # `nix flake check`'s checks (tests/default.nix), in the template and in
+  # `nix flake check`'s checks (tests/: default.nix lists them), in the template and in
   # your copy, split into parallel jobs: the slow ones (host builds, VM tests)
   # each get their own. Every job caches its Nix store between runs, so things
   # like the VM tests' container images aren't fetched again.

@@ -46,7 +46,7 @@ A lab is assembled in one place: `lib/build/mk-nixlab.nix` evaluates the user's 
 1. Declare it in `modules/vars/options.nix` with its type, default and a `description` written for someone who doesn't know Nix. Defaults that follow other settings use `defaultText`.
 2. Read it where it's used. Kubernetes modules get derived values from `modules/vars/derive.nix` (`vars.features.*` for what's on); NixOS modules get the typed settings.
 3. If a combination can't work, add an assertion with a message that says what to do, and a case in the `validation` check.
-4. Add a test configuration in `tests/default.nix` that turns it on: it gets evaluation and render checks for free. Then a few assertions in `features`.
+4. Add a test configuration to `variants` in `tests/labs.nix` that turns it on: it gets evaluation and render checks for free. Then a few assertions in `features` (`tests/unit/features.nix`). See [Testing & CI](./testing.md#where-tests-live) for where the other kinds of test go.
 5. Regenerate the Settings Reference (a check fails until you do):
 
    ```bash
@@ -90,7 +90,7 @@ A catalog app is one data file, `catalog/<name>.nix`. Prefer an app with a good 
 - **The forms:** `native` (a NixOS module; runs both ways), or `kubernetes` (an image: `{ image; port; state; env = app: { ... }; }`). What a container can't do (systemd specifiers in the command, `LoadCredential`, an environment file outside the store), the translation refuses, and the app stays native.
 - **Values are defaults:** the user's `apps.<name>.nixos` is merged over the entry's values, so write the entry's settings plainly.
 - **The wiring** (settings, runtimes, unknown names refused) is `modules/k8s/catalog.nix`; the settings' types are in `modules/vars/options.nix` (`apps`).
-- **Test it:** add it to a `vm-catalog-*` test's `apps` list in `tests/default.nix` (it comes up, answers over HTTPS through the gateway, and again after a restart). The `catalog` check verifies every entry is complete.
+- **Test it:** add it to a `vm-catalog-*` test's `apps` list in `tests/vm/default.nix` (it comes up, answers over HTTPS through the gateway, and again after a restart). The `catalog` check verifies every entry is complete.
 - **Regenerate the page:** `nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md`.
 
 ## Adding a platform service

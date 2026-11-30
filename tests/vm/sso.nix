@@ -103,7 +103,7 @@ testLib.mkVmTest {
     { nodes, ... }:
     {
       networking.wg-quick.interfaces.wg0 = {
-        address = [ "10.0.100.2/32" ]; # alice (tests/default.nix)
+        address = [ "10.0.100.2/32" ]; # alice (tests/labs.nix)
         privateKeyFile = "${./alice-wg-private.key}";
         peers = [
           {

@@ -33,7 +33,7 @@ let
       "redis"
       "ksops"
     ]
-    # The app's image (it names the same entry: tests/default.nix).
+    # The app's image (it names the same entry: tests/vm/default.nix).
     ++ pick "vm-app-backups" [ "alpine" ]
     ++ pick "vm-flux-bootstrap" [
       "source-controller"

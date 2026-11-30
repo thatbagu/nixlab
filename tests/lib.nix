@@ -169,4 +169,17 @@ in
       if [[ $failures -gt 0 ]]; then echo "$failures step(s) failed"; exit 1; fi
       touch $out
     '';
+
+  # A check that passes when every assertion holds, and otherwise fails with
+  # the messages of those that don't.
+  expect =
+    name: assertions:
+    let
+      failed = lib.filter (a: !a.ok) assertions;
+    in
+    if failed == [ ] then
+      pkgs.runCommand "test-${name}" { } "touch $out"
+    else
+      throw "test ${name} failed:\n${lib.concatMapStringsSep "\n" (a: "  - ${a.msg}") failed}";
+  is = ok: msg: { inherit ok msg; };
 }

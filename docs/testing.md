@@ -94,6 +94,19 @@ To try a nixlab change against your real repo, point its input at your checkout:
 cd myinfra && nix flake check --override-input nixlab path:/path/to/nixlab
 ```
 
+### Where tests live
+
+[`tests/default.nix`](https://github.com/thatbagu/nixlab/blob/main/tests/default.nix) only puts the checks together; the tests are in:
+
+| File | What's in it | Add here |
+|---|---|---|
+| `tests/labs.nix` | the fake cluster (`baseVars`, `mkTestLab`), its **variants** and the setups the VM tests start from, plus helpers for reading a lab (`master`, `object`, `apps`, ...) | a test configuration: an entry in `variants` gets its `render-<name>` and `eval-<name>` checks for free |
+| `tests/unit/<area>.nix` | every check that doesn't boot a VM, one file per area (`features.nix`, `validation.nix`, `gateway.nix`, `catalog.nix`, `native.nix`, `tools.nix`, ...) | assertions about a lab (`expect "name" [ (is condition "what it means") ]`), or a sandbox test; a new file in `tests/unit/` is picked up by itself |
+| `tests/vm/default.nix` | the VM tests' registrations, each a `vm-<name>` check running `tests/vm/<name>.nix` | a VM test (and add its name to the `checks` job's `group` matrix and `vmsAndHosts` list in `.github/workflows/ci.yml`) |
+| `tests/lib.nix` | tests as data (below), and `expect`/`is` | |
+
+A test file is a function of the names it needs (`{ lib, labs, expect, is, ... }:`), taken from `labs.nix`, `lib.nix` and the flake, and returns its checks by name; a name defined twice is an error.
+
 ### Writing a test
 
 Tests are Nix data, compiled by [`tests/lib.nix`](https://github.com/thatbagu/nixlab/blob/main/tests/lib.nix). A test is a list of steps:
@@ -138,7 +151,7 @@ testLib.mkVmTest {
 }
 ```
 
-`mkSandboxTest` takes the same steps and runs them in the build sandbox instead (see `tests/tools.nix`). Most new checks don't need either: an assertion in `features` or `validation` in `tests/default.nix` (`is condition "what it means"`) is usually enough.
+`mkSandboxTest` takes the same steps and runs them in the build sandbox instead (see `tests/tools.nix`). Most new checks don't need either: an assertion in `features` (`tests/unit/features.nix`) or `validation` (`tests/unit/validation.nix`), `is condition "what it means"`, is usually enough.
 
 Two things to know:
 
