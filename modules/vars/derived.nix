@@ -1,12 +1,15 @@
-# What nixlab derives from your settings: read-only options under `derived`,
-# computed from the evaluated settings (options.nix: typed, defaults filled
-# in), never from vars.nix as written. The modules read them as `vars`
-# (vars/derive.nix): vars.layers.metallb, vars.vpn.serverIp, vars.exposure.of.
+# What nixlab derives from your settings: read-only options under
+# `_nixlab.derived` (nixlab's own namespace, so no setting of yours,
+# extraVarsModules', can collide with it), computed from the evaluated
+# settings (options.nix: typed, defaults filled in), never from vars.nix as
+# written. The modules read them as `vars` (vars/derive.nix):
+# vars.layers.metallb, vars.vpn.serverIp, vars.exposure.of.
 #
-# Also the checks across settings (`assertions`): every one that fails is a
-# vars.nix mistake, and nothing renders or builds while there is one
-# (lib/build/mk-nixlab.nix lists them all). What a single setting must look
-# like is its type's job (options.nix), not a check's.
+# Also the checks across settings (`assertions`, which extraVarsModules add
+# their own to, as in NixOS): every one that fails is a vars.nix mistake, and
+# nothing renders or builds while there is one (lib/build/mk-nixlab.nix lists
+# them all). What a single setting must look like is its type's job
+# (options.nix), not a check's.
 #
 # The mechanics (addresses, names) are lib/'s helpers; what's here is
 # nixlab's policy: which layers run, where services get their addresses, who
@@ -21,9 +24,10 @@ let
   inherit (lib) mkOption types;
   net = import ../../lib/net.nix { inherit lib; };
   names = import ../../lib/names.nix { inherit lib; };
+  nodesLib = import ../../lib/nodes.nix { inherit lib; };
   inherit (import ../../lib/attrs.nix { inherit lib; }) withoutNulls;
 
-  d = config.derived;
+  d = config._nixlab.derived;
 
   # A derived value: read-only, and not a setting (not in the Settings
   # Reference).
@@ -191,12 +195,11 @@ in
       );
       default = [ ];
       internal = true;
-      description = "Checks across settings: each one that fails is a vars.nix mistake (derived.errors).";
+      description = "Checks across settings: each one that fails is a vars.nix mistake (_nixlab.derived.errors).";
     };
 
-    derived = {
+    _nixlab.derived = {
       errors = strs "Every vars.nix mistake nixlab can detect: the failed assertions. Nothing renders or builds while there is one.";
-      nodeErrors = strs "The nodes' mistakes (masters, clusterInit).";
 
       # Settings, as the modules read them.
       domain = str "domain.";
@@ -291,7 +294,6 @@ in
         merge = function (types.listOf types.raw) "nixlab's records, then yours: one per name (yours win).";
         enable = bool "The DDNS job runs (Cloudflare and cloudflare.ddns.enable).";
         publicIp = nullStr "cloudflare.publicIp: a static IP, written instead of looked up.";
-        errors = strs "DDNS' mistakes.";
       };
 
       # The gateway (Gateway API): one Gateway that every app's route attaches
@@ -326,7 +328,6 @@ in
         secretName = function types.str "The client's Secret.";
         secretKey = function types.str "Its key in wireguard-secrets.";
         secretEnv = function types.str "Dex's environment variable for it.";
-        errors = strs "Single sign-on's mistakes.";
       };
       vpnProxy = bool "The VPN pod runs the HTTPS proxy (Caddy): something needs it.";
 
@@ -448,6 +449,19 @@ in
           !d.layers.metallb
         ) "profile = \"single\": leave metallb off (services are on the node's address)")
       ]
+      # The services' fixed addresses, on several machines (on one, they're
+      # the node's own: the checks above).
+      ++ lib.optionals (!d.single) [
+        (check (!((d.layers.ingress || (d.kube && config.tunnel.enable)) && config.nginxIp == null))
+          "nginxIp: give the gateway its address (from metallbPool): every app's HTTPS is reached there (and the tunnel forwards to it). Or turn the gateway off (ingress.enable = false)"
+        )
+        (check (!(d.layers.pihole && config.piholeIp == null))
+          "piholeIp: give Pi-hole its address (from metallbPool): your LAN's and the VPN's DNS server. Or turn Pi-hole off (pihole.enable = false)"
+        )
+        (check (!(d.layers.vpn && config.wireguardIp == null))
+          "wireguardIp: give the VPN its address (from metallbPool): your router forwards WireGuard's port there. Or turn the VPN off (vpn.enable = false)"
+        )
+      ]
       ++ ddnsChecks
       ++ map (m: check false m) (d.exposure.errors "statusPage" config.statusPage.exposure)
       ++ (
@@ -521,9 +535,8 @@ in
         )
       );
 
-    derived = {
+    _nixlab.derived = {
       errors = failed config.assertions;
-      nodeErrors = failed nodeChecks;
 
       inherit (config)
         domain
@@ -583,11 +596,11 @@ in
       ingressImplementation = config.ingress.implementation;
       apiServer =
         let
-          masters = lib.sort (a: b: a.hostname < b.hostname) (lib.filter (n: n.master) nodes);
+          first = nodesLib.firstMaster config;
         in
-        if masters == [ ] then null else (builtins.head masters).address;
+        if first == null then null else first.address;
       storageClass = if d.layers.longhorn then "longhorn" else "local-path";
-      isNode = r: r != null && (config.nodes ? ${toString r} || builtins.any (n: n.hostname == r) nodes);
+      isNode = nodesLib.isNode config;
 
       edge = {
         enable = config.edge.enable || d.features.telegramProxy;
@@ -686,7 +699,6 @@ in
           lib.filter (r: !builtins.elem r.name ours) own ++ d.ddns.records;
         enable = d.cloudflare && config.cloudflare.ddns.enable;
         inherit (config.cloudflare) publicIp;
-        errors = failed ddnsChecks;
       };
 
       gateway = {
@@ -722,7 +734,6 @@ in
         secretName = id: "sso-${id}";
         secretKey = id: "sso-${id}-client-secret";
         secretEnv = id: "SSO_${names.envName id}_CLIENT_SECRET";
-        errors = failed ssoChecks;
       };
       vpnProxy = d.features.sso;
 

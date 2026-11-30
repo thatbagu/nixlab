@@ -3,8 +3,8 @@
 # and passes `vars` on: the typed settings with their defaults, which is what
 # the rest of nixlab reads, plus the settings your own modules add
 # (mkFlake's extraVarsModules, e.g. options for your apps, read in apps/ as
-# nixlab.vars.<name>). `vars.derived` is what nixlab derives from them
-# (derived.nix), which the modules read as `vars` (derive.nix), and its
+# nixlab.vars.<name>). `vars._nixlab.derived` is what nixlab derives from
+# them (derived.nix), which the modules read as `vars` (derive.nix), and its
 # `errors`, the mistakes across settings.
 { lib }:
 {
@@ -13,9 +13,12 @@
 }:
 
 let
-  # Typed settings given again (they carry what's derived from them,
-  # `derived`, which is no setting) evaluate to themselves.
-  input = removeAttrs vars [ "derived" ];
+  # Typed settings given again (mkTools with a lab's userVars) evaluate to
+  # themselves: what they carry under _nixlab (what's derived from them,
+  # marked typed) is no setting. A _nixlab in vars.nix is pointed out like
+  # any setting nixlab doesn't have (and ignored).
+  typed = vars._nixlab.typed or false;
+  input = if typed then removeAttrs vars [ "_nixlab" ] else vars;
 
   # _file: a wrong type is reported as "In `vars.nix'", not an unknown file.
   evaluate =
@@ -31,8 +34,13 @@ let
       ]
       ++ extraVarsModules;
     };
-  # Every option, yours included.
-  known = lib.attrNames (removeAttrs (evaluate { }).options [ "_module" ]);
+  # Every setting, yours included (not what nixlab derives).
+  known = lib.attrNames (
+    removeAttrs (evaluate { }).options [
+      "_module"
+      "_nixlab"
+    ]
+  );
   unknown = lib.subtractLists known (lib.attrNames input);
   evaluated = evaluate (removeAttrs input unknown);
   # Inside a section (or a node), settings no option declares are accepted:
@@ -82,7 +90,7 @@ let
   # The settings alone: not what's derived from them, nor the checks.
   settings = removeAttrs evaluated.config [
     "_module"
-    "derived"
+    "_nixlab"
     "assertions"
   ];
 in
@@ -118,10 +126,13 @@ in
   # may read them). And what nixlab derives from them (derived.nix).
   vars =
     withoutNulls settings
+    // lib.getAttrs unknown input
     // {
-      inherit (evaluated.config) derived;
-    }
-    // lib.getAttrs unknown input;
+      _nixlab = {
+        typed = true;
+        inherit (evaluated.config._nixlab) derived;
+      };
+    };
 
   options = removeAttrs evaluated.options [ "_module" ];
 }

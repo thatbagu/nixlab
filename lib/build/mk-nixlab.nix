@@ -36,7 +36,7 @@ let
   # vars.nix mistakes (the failed checks across settings, modules/vars/derived.nix):
   # nothing renders or builds until they're fixed, and every one is listed at once.
   errors =
-    allVars.derived.errors
+    allVars._nixlab.derived.errors
     # The catalog (catalog/, vars.nix apps): names it has, and somewhere to run.
     ++ (
       let

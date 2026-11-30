@@ -225,17 +225,136 @@
             ];
           };
         in
-        t.vars.derived.errors == [ "myapp.replicas must be at least 1" ]
+        t.vars._nixlab.derived.errors == [ "myapp.replicas must be at least 1" ]
       ) "extraVarsModules: checks of your own are reported with nixlab's")
       (is (
         let
           once = (typedVars { }).vars;
           twice = (import ../../modules/vars { inherit lib; } { vars = once; }).vars;
         in
-        removeAttrs twice [ "derived" ] == removeAttrs once [ "derived" ]
-        && twice.derived.errors == once.derived.errors
-        && twice.derived.layers == once.derived.layers
+        removeAttrs twice [ "_nixlab" ] == removeAttrs once [ "_nixlab" ]
+        && twice._nixlab.derived.errors == once._nixlab.derived.errors
+        && twice._nixlab.derived.layers == once._nixlab.derived.layers
       ) "typed settings given again (mkTools with a lab's userVars) evaluate to themselves")
+      (is (
+        let
+          t = typedVars { derived.layers.metallb = false; };
+          t' = typedVars { _nixlab.derived.domain = "elsewhere.example.org"; };
+        in
+        lib.any (lib.hasInfix "\"derived\" isn't a nixlab setting") t.warnings
+        && t.vars._nixlab.derived.layers.metallb == (typedVars { }).vars._nixlab.derived.layers.metallb
+        && lib.any (lib.hasInfix "\"_nixlab\" isn't a nixlab setting") t'.warnings
+        && t'.vars._nixlab.derived.domain == baseVars.domain
+      ) "what's derived can't be set in vars.nix: derived and _nixlab are pointed out and ignored")
+      (is (
+        let
+          t = import ../../modules/vars { inherit lib; } {
+            vars = baseVars // {
+              derived = 2;
+            };
+            extraVarsModules = [
+              {
+                options.derived = lib.mkOption {
+                  type = lib.types.int;
+                  default = 1;
+                };
+              }
+            ];
+          };
+        in
+        t.check true && t.vars.derived == 2 && t.vars._nixlab.derived.errors == [ ]
+      ) "extraVarsModules: a setting of your own may be called derived (nixlab's are under _nixlab)")
+      (is (
+        let
+          about = setting: lib.any (lib.hasPrefix "${setting}: give ");
+          missing = setting: overrides: about setting (k8sVars (overrides // { ${setting} = null; })).errors;
+        in
+        # Several machines: MetalLB's, Cilium's or k3s' own load balancer.
+        lib.all
+          (
+            overrides:
+            missing "nginxIp" overrides && missing "piholeIp" overrides && missing "wireguardIp" overrides
+          )
+          [
+            { metallb.enable = true; }
+            { metallb.enable = false; }
+            {
+              network.stack = "cilium";
+              nodes.tmaster.address = "192.168.1.10";
+            }
+          ]
+        # Only what's on needs its address.
+        && !missing "nginxIp" { ingress.enable = false; }
+        && !missing "piholeIp" { pihole.enable = false; }
+        && !missing "wireguardIp" { vpn.enable = false; }
+        && !lib.any (s: missing s { kubernetes.enable = false; }) [
+          "nginxIp"
+          "piholeIp"
+          "wireguardIp"
+        ]
+        && missing "nginxIp" {
+          ingress.enable = false;
+          tunnel = {
+            enable = true;
+            server = "203.0.113.7:2333";
+          };
+        }
+        && (k8sVars { }).errors == [ ]
+      ) "nginxIp, piholeIp and wireguardIp are needed on several machines, by what's on")
+      (is (
+        let
+          single = lib.recursiveUpdate baseVars singleNode.overrides // {
+            inherit (singleNode.replace) nodes;
+            nginxIp = null;
+            piholeIp = null;
+            wireguardIp = null;
+          };
+          d = derivedOf single;
+        in
+        d.errors == [ ]
+        && d.ipPools.nginxExternal == d.singleNode.address
+        && d.ipPools.pihole == d.singleNode.address
+        && d.ipPools.wireguard == d.singleNode.address
+      ) "one machine: the services are on the node's address, no nginxIp, piholeIp or wireguardIp needed")
+      (is (
+        let
+          d = k8sVars {
+            nodes = {
+              # Keys sorted the other way round: the first master is by hostname.
+              a = {
+                hostname = "zmaster";
+                master = true;
+                disk = "/dev/vda";
+                address = "192.168.1.12";
+              };
+              b = {
+                hostname = "mmaster";
+                master = true;
+                disk = "/dev/vda";
+                address = "192.168.1.11";
+              };
+              c = {
+                hostname = "amaster";
+                master = true;
+                disk = "/dev/vda";
+                address = "192.168.1.10";
+              };
+            };
+          };
+        in
+        d.apiServer == "192.168.1.10"
+        && d.isNode "a"
+        && d.isNode "amaster"
+        && !d.isNode "zz"
+        && !d.isNode null
+        && (k8sVars { nodes.tmaster.master = false; }).apiServer == null
+      ) "the API server is the first master by hostname, and a node is named by its key or hostname")
+      (is (
+        let
+          d = k8sVars { };
+        in
+        !(d ? nodeErrors) && !(d.ddns ? errors) && !(d.sso ? errors)
+      ) "no unread error lists: every check is in errors")
       (is (lib.elem "profile = \"single\" is for one node: nodes has 2"
         (k8sVars { profile = "single"; }).errors
       ) "the single profile refuses two nodes")
