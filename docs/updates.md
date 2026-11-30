@@ -134,9 +134,9 @@ Nodes then fetch from it, trusting only what its key signed, and build only what
 
 ## nixlab's own versions
 
-Your `flake.nix` pins nixlab to a release tag (`github:thatbagu/nixlab/v0.32.0`). Renovate opens a pull request for each new release: patch releases merge by themselves once CI passes, minor releases wait for you (labelled `nixlab-release`); its branch updates `flake.lock` to match. The weekly update keeps the tag; there, moving to a newer release is changing the tag, then `nix flake update nixlab`.
+Your `flake.nix` pins nixlab to a release tag (`github:thatbagu/nixlab/v0.33.0`). Renovate opens a pull request for each new release: patch releases merge by themselves once CI passes, minor releases wait for you (labelled `nixlab-release`); its branch updates `flake.lock` to match. The weekly update keeps the tag; there, moving to a newer release is changing the tag, then `nix flake update nixlab`.
 
-A repo made before v0.32 may have no tag in its nixlab URL (just `thatbagu/nixlab`), which follows nixlab's `main` between releases. Pin it to a release (`github:thatbagu/nixlab/v0.32.0`, then `nix flake update nixlab`) to get tested releases and their pull requests instead.
+A repo made before v0.32 may have no tag in its nixlab URL (just `thatbagu/nixlab`), which follows nixlab's `main` between releases. Pin it to a release (`github:thatbagu/nixlab/v0.33.0`, then `nix flake update nixlab`) to get tested releases and their pull requests instead.
 
 nixlab is before 1.0: it's still finding its shape, so a minor release may ask something of you. The numbers say what to expect:
 
