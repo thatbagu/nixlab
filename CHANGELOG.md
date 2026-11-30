@@ -57,6 +57,10 @@ nixlab's own Nextcloud (`nextcloud.enable`, on by default; the Helm chart with i
 - **Without Kubernetes, with VPN-only apps:** every VPN peer may reach the master's VPN address on ports 80 and 443 (Caddy decides who gets in), and lan apps then answer only admin peers at that address (others reach them where their group's networks allow, as before).
 - **`nix run .#routes`** has a new column, REACH (the level), before APP; `--json` entries have `exposure`.
 
+### Fixes
+- **Longhorn's metrics come back after an upgrade (#223):** v0.33.0 let Prometheus past Longhorn 1.13's NetworkPolicies through a value of the Longhorn chart, but Longhorn only changes when someone syncs it by hand (Argo CD) or resumes it (Flux), so on upgraded labs Longhorn's scrape stayed down (`TargetDown`, no Longhorn alerts). The permission is now a NetworkPolicy of nixlab's own in `longhorn-system`, in a small app that syncs by itself (`longhorn-monitoring`); the chart value is gone, so the policy has one source.
+- **A firewall reload no longer leaves a node unprotected (#223):** k3s' network policy controller rewrites the whole filter table (it saves it, then restores all of it a moment later), undoing whatever the firewall changed in between. A reload that ran then failed (`Chain 'nixos-fw-accept' does not exist`) and, as NixOS does on a failed reload, stopped the firewall; or it "succeeded" with rules missing, or twice over, and every later reload failed. With k3s running, the firewall's chains are now also built where nothing else writes, and a start or reload whose result differs, right away or a moment later, runs again (up to 3 times, each failure saying why; a broken configuration still fails); and nixlab's own firewall lines (the NodePort guard, native apps' container ports) can run again on what an older version or a failed run left.
+
 ## v0.33.0: apps private by default, the cluster's own key, nixlab start, settings in TOML or YAML
 
 *Released 2026-11-30.*
@@ -171,6 +175,8 @@ The template's `renovate.yml` passed every day with only a warning when the `REN
 - **Cilium's LAN gateway** (`lanGatewayIp`, #209) isn't VM-tested yet; Traefik's allow-list is.
 - **Tailscale users counting as LAN** for `exposure = "lan"` is unverified.
 - **`nixlab start` is new:** tested in CI (the pairing, a scripted run, its macOS-side steps), not yet on many real machines, and not yet on a real Mac.
+- **Longhorn's alerts stay off on upgraded labs** until Longhorn is synced once by hand (Argo CD) or resumed once (Flux): the permission for Prometheus to scrape it is in Longhorn's own app. Fixed in the next release.
+- **A firewall reload can fail on a node** while k3s rewrites its rules, leaving the firewall stopped (`switch-to-configuration` exits 4): `systemctl restart firewall` on that node fixes it. Fixed in the next release.
 
 ### Upgrading
 In this order; the build stops with a message on anything it can't take, so `nix flake check` (or a render) after changing the version shows what's left:
