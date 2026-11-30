@@ -30,7 +30,9 @@
           labs.exposure
         ]
     }; do
-      caddy adapt --config "$f" --adapter caddyfile >/dev/null
+      # ... and a restart (certificate renewal) waits 10s at most for open
+      # requests (Caddy's default: forever).
+      caddy adapt --config "$f" --adapter caddyfile | grep -c '"grace_period":10000000000' >/dev/null
     done
     touch $out
   '';
