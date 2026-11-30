@@ -4,7 +4,7 @@ There are two sets of checks: the ones that test **nixlab itself** (in the nixla
 
 ## Your repo
 
-`nix flake init -t github:thatbagu/nixlab/v0.32.0` gives your repo these workflows in `.github/workflows/`:
+`nix flake init -t github:thatbagu/nixlab/v0.33.0` gives your repo these workflows in `.github/workflows/`:
 
 | Workflow | Runs | Does |
 |---|---|---|
