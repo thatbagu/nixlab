@@ -6,6 +6,10 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+## v0.34.0: VPN-only apps, single sign-on for catalog apps, Nextcloud in the catalog
+
+*Released 2026-11-30.*
+
 ### New
 
 #### Single sign-on for catalog apps; client secrets for every SSO client (#220)
