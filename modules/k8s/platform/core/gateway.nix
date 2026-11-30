@@ -30,12 +30,12 @@
 
 let
   # The network stack (fixed LB address) and what serves the Gateway API
-  # (k8s/network/, k8s/ingress/).
-  lb = ((import ../../network { inherit lib; }).selected vars).lbService {
+  # (k8s/backends/network/, k8s/backends/ingress/).
+  lb = ((import ../../backends/network { inherit lib; }).selected vars).lbService {
     ip = vars.ipPools.nginxExternal;
     sharingKey = "gateway-svc";
   };
-  ingress = (import ../../ingress { inherit lib; }).selected vars;
+  ingress = (import ../../backends/ingress { inherit lib; }).selected vars;
   gw = vars.gateway;
   inherit (gw) namespace;
   tls = vars.layers.certManager;
@@ -78,7 +78,7 @@ let
       passthroughHosts,
     }:
     let
-      lb' = ((import ../../network { inherit lib; }).selected vars).lbService {
+      lb' = ((import ../../backends/network { inherit lib; }).selected vars).lbService {
         inherit ip;
         sharingKey = null;
       };
@@ -466,7 +466,7 @@ in
     };
   };
 
-  # Cilium's gateway (ingress.implementation = "cilium", k8s/ingress/): the
+  # Cilium's gateway (ingress.implementation = "cilium", k8s/backends/ingress/): the
   # Gateway and its routes, plus the Gateway API CRDs.
   config.applications.cilium-gateway =
     lib.mkIf (vars.layers.ingress && ingress.app == "cilium-gateway")

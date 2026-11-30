@@ -32,7 +32,7 @@
 
 let
   # The non-secret keys nixlab adds to some Secrets at render time
-  # (services/core/secrets.nix): the files' rule leaves them unencrypted.
+  # (platform/core/secrets.nix): the files' rule leaves them unencrypted.
   plaintextKeys = [
     "apiVersion"
     "kind"

@@ -2,8 +2,9 @@
 # is what gets backed up: a dump restores cleanly, while a copy of the live
 # database's files is only crash-consistent (and on storage that can't
 # clone, k3s' local-path, not even that). Nextcloud's database
-# (services/core/backups.nix) and nixlab.database (lib/k8s-apps.nix) use it;
-# nixlab-restore-nextcloud-db and nixlab-restore-db restore from it.
+# (modules/k8s/platform/core/backups.nix) and nixlab.database
+# (lib/k8s-apps.nix) use it; nixlab-restore-nextcloud-db and nixlab-restore-db
+# restore from it.
 # Returns { pvc; cronJob; }.
 {
   name, # the CronJob's

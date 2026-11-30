@@ -1,6 +1,7 @@
-# promtool unit tests for monitoring-rules.nix (run by `nix flake check`):
-# synthetic series in, expected alerts out. `values` use promtool's expanding
-# notation: "0+60x30" = 0, 60, 120, ... (31 samples, one per interval).
+# promtool unit tests for modules/k8s/platform/core/monitoring-rules.nix
+# (run by `nix flake check`): synthetic series in, expected alerts out.
+# `values` use promtool's expanding notation: "0+60x30" = 0, 60, 120, ...
+# (31 samples, one per interval).
 {
   rule_files = [ "rules.yaml" ];
   evaluation_interval = "1m";

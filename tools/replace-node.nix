@@ -15,7 +15,7 @@
 }:
 
 let
-  k8s = import ../modules/k8s/vars.nix vars;
+  k8s = import ../modules/vars/derive.nix vars;
 in
 mkTool {
   name = "replace-node";

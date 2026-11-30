@@ -78,14 +78,14 @@ Inside nixlab (`lib.mkNixlab`, `lib/mk-nixlab.nix`), your vars reach every part 
 
 2. **`modules/nixos/node.nix`** looks up `vars.nodes.${hostname}` to set `diskConfig.device`, `diskConfig.espSize`, and the `master` flag for k3s.
 
-3. **`modules/k8s/vars.nix`** derives the Kubernetes-side settings (namespaces, IP pools, TLS issuers, `gitRepository`, which built-in apps are on) from it. Every [nixidy](https://nixidy.dev) module reads those. CI renders the nixidy environment (`.#homelab`) into `renderedBranch`, which Argo CD (or Flux) syncs.
+3. **`modules/vars/derive.nix`** derives the Kubernetes-side settings (namespaces, IP pools, TLS issuers, `gitRepository`, which built-in apps are on) from it. Every [nixidy](https://nixidy.dev) module reads those. CI renders the nixidy environment (`.#homelab`) into `renderedBranch`, which Argo CD (or Flux) syncs.
 
 ```mermaid
 graph LR
     V["vars.nix"]
     F["mkFlake / mkNixlab\nnixosConfigurations\ncolmena"]
     N["node.nix\ndiskConfig\nk3s.master"]
-    K["k8s/vars.nix\nnixidy modules"]
+    K["vars/derive.nix\nnixidy modules"]
     R["CI render\n→ renderedBranch"]
     A["Argo CD or Flux\nin the cluster"]
 
@@ -160,7 +160,7 @@ SSH is **keys-only** (`PasswordAuthentication = false`, `PermitRootLogin = "no"`
 Kubernetes resources are described in Nix with [nixidy](https://nixidy.dev) and
 deployed by [Argo CD](https://argo-cd.readthedocs.io/) (or Flux):
 
-1. Each file under `modules/k8s/services/` (the platform) and `apps/`
+1. Each file under `modules/k8s/platform/` (the platform) and `apps/`
    (your apps, picked up automatically) is a nixidy module that
    defines one or more `applications.<name>`: Helm charts via
    `helm.releases` (charts pinned in `modules/k8s/charts/` and your `charts/`),
@@ -199,7 +199,7 @@ Defaults set in `modules/k8s/nixidy.nix`:
 ### Flux instead of Argo CD
 
 With `gitops.engine = "flux"`, [Flux](https://fluxcd.io/) deploys the same
-render instead (`modules/k8s/gitops/flux/`). The app directories don't change; next
+render instead (`modules/k8s/backends/gitops/flux/`). The app directories don't change; next
 to them, `flux-apps/` takes the place of `apps/`:
 
 - a `GitRepository` (`nixlab`) for the rendered branch, checked every 3
@@ -243,9 +243,9 @@ Where nixlab offers alternatives, each one implements the same small interface i
 
 | Choice | Setting | Where | Interface |
 |---|---|---|---|
-| GitOps engine | `gitops.engine` | `modules/k8s/gitops/<engine>/` | its controller app, what protects objects from deletion, the master's bootstrap, its removal (switching engines), its CLI, its metrics, its alerts' prefix, where it reads the age key |
-| Network stack | `network.stack` | `modules/k8s/network/` | k3s components it replaces, extra k3s flags, the app the master installs first, firewall ports and interfaces, a LoadBalancer Service at a fixed address |
-| Gateway | `ingress.implementation` | `modules/k8s/ingress/` | its app, its GatewayClass, its listeners' ports, its Service (for the edge proxy), whether it takes the PROXY protocol |
+| GitOps engine | `gitops.engine` | `modules/k8s/backends/gitops/<engine>/` | its controller app, what protects objects from deletion, the master's bootstrap, its removal (switching engines), its CLI, its metrics, its alerts' prefix, where it reads the age key |
+| Network stack | `network.stack` | `modules/k8s/backends/network/` | k3s components it replaces, extra k3s flags, the app the master installs first, firewall ports and interfaces, a LoadBalancer Service at a fixed address |
+| Gateway | `ingress.implementation` | `modules/k8s/backends/ingress/` | its app, its GatewayClass, its listeners' ports, its Service (for the edge proxy), whether it takes the PROXY protocol |
 
 `ingress.implementation` can be switched on a running cluster: the Gateway (protected) moves to the new class with its certificates, the old implementation's app goes, and the master frees the address Cilium's Service held (`nixlab-gateway-handover`). With Cilium, NixOS' reverse-path filter is off: it dropped the traffic of Cilium's proxy to the pods. VM-tested both ways (`vm-gateway-switch`).
 

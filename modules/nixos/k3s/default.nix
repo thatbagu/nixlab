@@ -17,9 +17,9 @@ let
   # Opt-in (vars.nix lan.restrictClusterPorts): the template's lan.subnet is
   # only an example, and a wrong one would cut the nodes apart.
   lanOnly = (vars.lan.restrictClusterPorts or false) && (vars.lan or { }) ? subnet;
-  k8sVars = import ../../k8s/vars.nix userVars;
-  # The pod network and load balancer (k8s/network/).
-  network = (import ../../k8s/network { inherit lib; }).selected k8sVars;
+  k8sVars = import ../../vars/derive.nix userVars;
+  # The pod network and load balancer (k8s/backends/network/).
+  network = (import ../../k8s/backends/network { inherit lib; }).selected k8sVars;
 
   # The control plane: every master runs k3s' server and etcd. The first one
   # (the one with clusterInit = true, else the first by hostname) starts the
@@ -43,7 +43,7 @@ let
       6443 # Kubernetes API (agents -> server, kubectl)
       10250 # kubelet (API server, metrics-server)
     ]
-    ++ network.firewall.tcp; # the network stack's (k8s/network/)
+    ++ network.firewall.tcp; # the network stack's (k8s/backends/network/)
   clusterUdp = network.firewall.udp;
   # This node's fixed address, if it has one. k3s then uses it for the API,
   # etcd and pod networking, instead of guessing from the default route (on a
@@ -281,8 +281,8 @@ in
                 "--write-kubeconfig-group=wheel"
               ]
               ++ map (c: "--disable=${c}") cfg.disable
-              # The network stack's (k8s/network/): Cilium turns off flannel,
-              # kube-proxy and k3s' network policy controller.
+              # The network stack's (k8s/backends/network/): Cilium turns off
+              # flannel, kube-proxy and k3s' network policy controller.
               ++ network.k3sFlags
             else
               [ ]

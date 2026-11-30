@@ -191,7 +191,7 @@ in
           "apps.${name}.exposure: ${name} is public by nature (the edge proxy routes it, not as an app): remove the setting"
         ]
       else if (a.exposure or null) != null then
-        (import ./vars.nix userVars).exposure.errors "apps.${name}" a.exposure
+        (import ../vars/derive.nix userVars).exposure.errors "apps.${name}" a.exposure
       else
         [ ]
     ) enabled

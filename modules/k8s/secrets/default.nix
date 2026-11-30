@@ -1,13 +1,13 @@
 { lib, userVars }:
 
 # Kubernetes Secrets made from secrets.yaml by the nixlab-secrets app
-# (services/core/secrets.nix), in the cluster.
+# (modules/k8s/platform/core/secrets.nix), in the cluster.
 # They never go through git/Argo CD. Entries targeting the same secretName are
 # merged key by key.
 let
-  vars = import ./vars.nix userVars;
+  vars = import ../../vars/derive.nix userVars;
   users =
-    (import ./services/vpn/users.nix {
+    (import ../platform/vpn/users.nix {
       inherit lib vars;
       config = null;
     }).wireguardUsers;

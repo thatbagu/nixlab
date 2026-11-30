@@ -16,7 +16,7 @@
 }:
 
 let
-  vars = import ../../k8s/vars.nix userVars;
+  vars = import ../../vars/derive.nix userVars;
   cfg = userVars.tunnel or { };
   masters = nixlab.nodes.masters userVars;
   here =

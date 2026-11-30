@@ -1273,7 +1273,7 @@ let
 
   # Every Kubernetes Secret delivered, as text: "<ns>/<name>" with its keys,
   # their values' names and its literal values ("KEY: \"value\""), for
-  # checking what a setup delivers (services/core/secrets.nix).
+  # checking what a setup delivers (platform/core/secrets.nix).
   secretsScriptOf =
     env:
     lib.concatMapStrings (
@@ -1285,7 +1285,7 @@ let
     ) env.config.nixlab.secrets.declared;
   secretsScript = lab: secretsScriptOf lab.nixidyEnv;
   # vars.nix -> internal settings, the way the modules see them.
-  k8sVars = overrides: import ../modules/k8s/vars.nix (lib.recursiveUpdate baseVars overrides);
+  k8sVars = overrides: import ../modules/vars/derive.nix (lib.recursiveUpdate baseVars overrides);
 in
 
 # Every variant renders.
@@ -2418,7 +2418,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     ];
 
   # Secrets through git, still encrypted, decrypted in the cluster
-  # (services/core/secrets.nix).
+  # (platform/core/secrets.nix).
   gitops-secrets =
     let
       env = labs.default.nixidyEnv;
@@ -3217,7 +3217,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       (is (fluxObjects labs.default == [ ]) "Argo CD (the default): no flux-apps/")
       (is (
         let
-          g = import ../modules/k8s/gitops { inherit lib; };
+          g = import ../modules/k8s/backends/gitops { inherit lib; };
         in
         lib.all (e: lib.all (f: e ? ${f}) g.interface) (lib.attrValues g.engines)
       ) "every GitOps engine provides the whole interface (gitops/default.nix)")
@@ -3268,13 +3268,13 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ) "the handover strips Argo CD's finalizers first: deleting an Application leaves its resources")
       (is (
         let
-          n = import ../modules/k8s/network { inherit lib; };
+          n = import ../modules/k8s/backends/network { inherit lib; };
         in
         lib.all (st: lib.all (f: st ? ${f}) n.interface) (lib.attrValues n.stacks)
       ) "every network stack provides the whole interface (network/default.nix)")
       (is (
         let
-          i = import ../modules/k8s/ingress { inherit lib; };
+          i = import ../modules/k8s/backends/ingress { inherit lib; };
         in
         lib.all (g: lib.all (f: g ? ${f}) i.interface) (lib.attrValues i.gateways)
       ) "every gateway provides the whole interface (ingress/default.nix)")
@@ -3291,7 +3291,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ) "monitoring: Flux's readiness (kube-state-metrics) and its controllers' metrics, both flavors")
     ];
 
-  # Cilium (network.stack = "cilium", k8s/network/cilium.nix).
+  # Cilium (network.stack = "cilium", k8s/backends/network/cilium.nix).
   cilium =
     let
       lab = labs.cilium;
@@ -5845,7 +5845,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         }).errors
       ) "Cilium without metallbPool is refused (its address pool would be empty)")
       (is (lib.any (lib.hasPrefix "network.stack = \"cilium\" doesn't work with profile = \"single\"")
-        (import ../modules/k8s/vars.nix (
+        (import ../modules/vars/derive.nix (
           lib.recursiveUpdate baseVars singleNode.overrides
           // {
             inherit (singleNode.replace) nodes;
@@ -5960,7 +5960,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       ) "the single profile refuses two nodes")
       (is (lib.elem
         "profile = \"single\": give the node its fixed address (nodes.tmaster.address): every service is reached there"
-        (import ../modules/k8s/vars.nix (
+        (import ../modules/vars/derive.nix (
           baseVars
           // {
             profile = "single";
@@ -5973,7 +5973,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         )).errors
       ) "the single profile needs the node's address")
       (is (lib.elem "edge.enable needs its own address: not with profile = \"single\""
-        (import ../modules/k8s/vars.nix (
+        (import ../modules/vars/derive.nix (
           baseVars
           // {
             profile = "single";
@@ -6423,7 +6423,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     testLib.mkSandboxTest {
       name = "gc-failed-pods";
       runtimeInputs = [
-        (import ../modules/k8s/failed-pods.nix { inherit pkgs kubectl; })
+        (import ../modules/nixos/cluster/failed-pods.nix { inherit pkgs kubectl; })
         pkgs.gnugrep
       ];
       steps = [
@@ -6492,7 +6492,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         esac
         exit 0
       '';
-      t = import ../modules/k8s/app-backups-tools.nix {
+      t = import ../modules/nixos/cluster/app-backups-tools.nix {
         inherit pkgs kubectl;
       };
     in
@@ -6831,7 +6831,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     testLib.mkSandboxTest {
       name = "longhorn-prune-backups";
       runtimeInputs = [
-        (import ../modules/k8s/longhorn-prune.nix { inherit pkgs kubectl; })
+        (import ../modules/nixos/cluster/longhorn-prune.nix { inherit pkgs kubectl; })
         pkgs.gnugrep
       ];
       steps = [
@@ -7523,19 +7523,17 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     pkgs.runCommand "monitoring-rules"
       {
         nativeBuildInputs = [ pkgs.prometheus.cli ];
-        rules = builtins.toJSON (import ../modules/k8s/services/core/monitoring-rules.nix);
-        tests = builtins.toJSON (import ../modules/k8s/services/core/monitoring-rules-test.nix);
+        rules = builtins.toJSON (import ../modules/k8s/platform/core/monitoring-rules.nix);
+        tests = builtins.toJSON (import ./promtool/monitoring-rules-test.nix);
         essentialRules = builtins.toJSON (
-          import ../modules/k8s/services/core/monitoring-rules-essential.nix {
+          import ../modules/k8s/platform/core/monitoring-rules-essential.nix {
             scrapeJobs = [
               "longhorn"
               "cert-manager"
             ];
           }
         );
-        essentialTests = builtins.toJSON (
-          import ../modules/k8s/services/core/monitoring-rules-essential-test.nix
-        );
+        essentialTests = builtins.toJSON (import ./promtool/monitoring-rules-essential-test.nix);
         passAsFile = [
           "rules"
           "tests"

@@ -26,9 +26,9 @@ nixlab render                                    # in the lab's dev shell: the m
 |---|---|
 | `flake.nix` | `lib.mkFlake`, `lib.mkNixlab`, `lib.mkTools`, the template, the checks |
 | `lib/` | the shared library, given to every part as `nixlab`: `nodes`, `priorities`, `oci` (a NixOS app as a container), `catalog`, the app helpers (`k8s-apps.nix`), and `mk-nixlab.nix` / `mk-flake.nix`, which assemble a lab |
-| `modules/nixos/` | what runs on the nodes (k3s, disks, impermanence, SOPS, encryption, upgrades, NAS, power, Tailscale, the tunnel, and the native gateway, VPN, monitoring and apps) |
-| `modules/k8s/` | the Kubernetes side, as nixidy modules: the platform (`services/`), the built-in apps (`apps/`), the catalog's wiring, the GitOps engines, network stacks and gateways, the pinned charts (`charts/`) |
-| `modules/vars/` | the typed `vars.nix` settings (`options.nix`) and the Settings Reference generator |
+| `modules/nixos/` | what runs on the nodes (k3s, disks, impermanence, SOPS, encryption, upgrades, NAS, power, Tailscale, the tunnel, and the native gateway, VPN, monitoring and apps); `cluster/` is the master's side of the cluster: its bootstrap, the handover to GitOps and its node commands |
+| `modules/k8s/` | the Kubernetes render, as nixidy modules: the platform (`platform/`), the built-in apps (`apps/`), the catalog's wiring, the GitOps engines, network stacks and gateways (`backends/`), the Secrets' declarations (`secrets/`), the pinned charts (`charts/`) |
+| `modules/vars/` | the typed `vars.nix` settings (`options.nix`), the settings derived from them for both sides (`derive.nix`) and the Settings Reference generator |
 | `catalog/` | the app catalog: one data file per app, and the page generator |
 | `tools/` | the `nixlab` commands (one `writeShellApplication` each), `nixlab.sh`, the `nixlab` command itself (`cli.nix`) and the local VM (`local-vm.nix`) |
 | `template/` | the starter lab repo users get from `nix flake init` |
@@ -44,7 +44,7 @@ A lab is assembled in one place: `lib/mk-nixlab.nix` evaluates the user's settin
 ## Adding a setting
 
 1. Declare it in `modules/vars/options.nix` with its type, default and a `description` written for someone who doesn't know Nix. Defaults that follow other settings use `defaultText`.
-2. Read it where it's used. Kubernetes modules get derived values from `modules/k8s/vars.nix` (`vars.features.*` for what's on); NixOS modules get the typed settings.
+2. Read it where it's used. Kubernetes modules get derived values from `modules/vars/derive.nix` (`vars.features.*` for what's on); NixOS modules get the typed settings.
 3. If a combination can't work, add an assertion with a message that says what to do, and a case in the `validation` check.
 4. Add a test configuration in `tests/default.nix` that turns it on: it gets evaluation and render checks for free. Then a few assertions in `features`.
 5. Regenerate the Settings Reference (a check fails until you do):
@@ -95,12 +95,12 @@ A catalog app is one data file, `catalog/<name>.nix`. Prefer an app with a good 
 
 ## Adding a platform service
 
-Platform services are nixidy modules in `modules/k8s/services/<area>/`, imported in `modules/k8s/nixidy.nix`:
+Platform services are nixidy modules in `modules/k8s/platform/<area>/`, imported in `modules/k8s/nixidy.nix`:
 
 - Pin its chart in `modules/k8s/charts/<repo>/<chart>/default.nix` (the first build prints the `chartHash`).
 - Put it behind a switch (`vars.features.<name>`), so it can be turned off and its secrets aren't generated when it is.
 - Give it a `syncWave` that fits the [order](./app-modules.md#sync-waves).
-- Declare its Secrets in `modules/k8s/secrets.nix` and where each value comes from in `secret-values.nix`; `nixlab secrets sync` then generates or asks for them.
+- Declare its Secrets in `modules/k8s/secrets/default.nix` and where each value comes from in `secrets/values.nix`; `nixlab secrets sync` then generates or asks for them.
 - If it needs state on the nodes, add the paths to `modules/nixos/impermanence/`.
 - New images must be in `tests/vm/images.json` for the VM tests (they have no internet): `nix run .#update -- vm-images` regenerates it.
 

@@ -10,7 +10,8 @@
   # not when their Kustomization goes.
   protect = _obj: { "kustomize.toolkit.fluxcd.io/prune" = "disabled"; };
 
-  # The master's one-time install on a fresh cluster (modules/k8s/default.nix).
+  # The master's one-time install on a fresh cluster
+  # (modules/nixos/cluster/bootstrap.nix).
   bootstrapOption = "bootstrapFlux";
   bootstrap =
     {
@@ -238,7 +239,7 @@
       kubeStateMetrics = stateMetrics;
     };
   # Where the master puts the SOPS age key for decrypting Secrets
-  # (services/core/secrets.nix): the Secret sops-age, this namespace and
+  # (platform/core/secrets.nix): the Secret sops-age, this namespace and
   # entry; its kustomize-controller takes the *.agekey entries of the Secret a Kustomization names.
   sopsKey = {
     namespace = "flux-system";

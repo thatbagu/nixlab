@@ -23,7 +23,8 @@
       ${key} = lib.concatStringsSep "," (lib.unique options);
     };
 
-  # The master's one-time install on a fresh cluster (modules/k8s/default.nix).
+  # The master's one-time install on a fresh cluster
+  # (modules/nixos/cluster/bootstrap.nix).
   bootstrapOption = "bootstrapArgo";
   bootstrap =
     {
@@ -147,14 +148,14 @@
       kubeStateMetrics = { };
     };
   # Where the master puts the SOPS age key for decrypting Secrets
-  # (services/core/secrets.nix): the Secret sops-age, this namespace and
+  # (platform/core/secrets.nix): the Secret sops-age, this namespace and
   # entry; KSOPS in its repo server reads it as a file (argocd/app.nix).
   sopsKey = {
     namespace = "argocd";
     entry = "keys.txt";
   };
 
-  # The Secrets' directory (services/core/secrets.nix) built with Kustomize,
+  # The Secrets' directory (platform/core/secrets.nix) built with Kustomize,
   # KSOPS decrypting the encrypted files in the repo server (app.nix).
   secretsFiles =
     {

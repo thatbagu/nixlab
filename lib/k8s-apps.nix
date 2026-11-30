@@ -9,7 +9,7 @@
 # (`nixlab` is a special argument, not a module argument, so a whole module can
 # be built from it.)
 let
-  vars = import ../modules/k8s/vars.nix userVars;
+  vars = import ../modules/vars/derive.nix userVars;
 
   # "/app/data" -> "app-data"
   workerAffinity = {
@@ -616,7 +616,7 @@ rec {
           port = 80;
         };
       };
-      # Made and delivered with the platform's (services/core/secrets.nix).
+      # Made and delivered with the platform's (platform/core/secrets.nix).
       nixlab.appSecrets = lib.mapAttrs (_: keys: { inherit namespace keys; }) secrets;
     };
 

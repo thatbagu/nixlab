@@ -3,7 +3,7 @@
 # textfile metrics: upgrades, native apps), and on the (first) master
 # Prometheus with nixlab's alert rules that don't need Kubernetes, and
 # Alertmanager with the same routing and receivers as the cluster's
-# (services/core/alertmanager-config.nix). Its notification secrets come
+# (platform/core/alertmanager-config.nix). Its notification secrets come
 # from the same secrets/k8s/ file, handed to it as systemd credentials.
 {
   lib,
@@ -17,7 +17,7 @@
 }:
 
 let
-  vars = import ../../k8s/vars.nix userVars;
+  vars = import ../../vars/derive.nix userVars;
   on = !vars.kube && vars.monitoring.enable;
   nodes = lib.attrValues userVars.nodes;
   master = nixlab.nodes.firstMaster userVars;
@@ -25,7 +25,7 @@ let
   addressOf = nixlab.nodes.addressFrom hostname;
 
   credential = key: "/run/credentials/alertmanager.service/${key}";
-  am = import ../../k8s/services/core/alertmanager-config.nix {
+  am = import ../../k8s/platform/core/alertmanager-config.nix {
     inherit lib;
     inherit (vars.monitoring) alerts;
     secretFile = credential;
@@ -34,7 +34,7 @@ let
 
   # nixlab's rules that don't need Kubernetes' metrics, plus node and
   # pipeline health.
-  rules = import ../../k8s/services/core/monitoring-rules.nix;
+  rules = import ../../k8s/platform/core/monitoring-rules.nix;
   groups =
     lib.filter (
       g:
@@ -66,7 +66,7 @@ let
         # Failed units (restic backups and DDNS included): the light flavor's.
         ++ lib.filter (r: (r.alert or "") == "NodeSystemdUnitFailed") (
           lib.concatMap (g: g.rules)
-            (import ../../k8s/services/core/monitoring-rules-essential.nix { scrapeJobs = [ ]; }).groups
+            (import ../../k8s/platform/core/monitoring-rules-essential.nix { scrapeJobs = [ ]; }).groups
         )
         ++ [
           # Always firing while the pipeline works (the dead man's switch).

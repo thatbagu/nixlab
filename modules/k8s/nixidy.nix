@@ -10,10 +10,10 @@
 }:
 
 let
-  vars = import ./vars.nix userVars;
-  gitops = import ./gitops { inherit lib; };
+  vars = import ../vars/derive.nix userVars;
+  gitops = import ./backends/gitops { inherit lib; };
   engine = gitops.selected vars;
-  network = (import ./network { inherit lib; }).selected vars;
+  network = (import ./backends/network { inherit lib; }).selected vars;
 
   # Every app in apps/ is picked up automatically: apps/<name>.nix or
   # apps/<name>/default.nix. Names starting with "_" are skipped (examples,
@@ -39,7 +39,7 @@ in
 
 # nixidy environment for the homelab cluster. Each module defines its own
 # `applications.<name>`: the platform (networking, storage, DNS, TLS, VPN) in
-# ./services, your apps in apps/ at the repo root.
+# ./platform, your apps in apps/ at the repo root.
 #
 # On every push to main, .github/workflows/k8s-render.yml renders this env and
 # commits the YAML to the rendered branch (vars.renderedBranch), which Argo CD
@@ -47,24 +47,24 @@ in
 # Preview locally with: nixlab render
 {
   imports = [
-    # The GitOps engines' controllers (each self-gated: gitops/default.nix).
-    ./gitops/argocd/app.nix
-    ./gitops/flux/app.nix
-    ./services/core/longhorn.nix
-    ./network/cilium-app.nix
+    # The GitOps engines' controllers (each self-gated: backends/gitops/default.nix).
+    ./backends/gitops/argocd/app.nix
+    ./backends/gitops/flux/app.nix
+    ./platform/core/longhorn.nix
+    ./backends/network/cilium-app.nix
     ./native-apps.nix
-    ./services/core/metallb.nix
-    ./services/core/gateway.nix
-    ./services/core/secrets.nix
-    ./services/core/edge.nix
-    ./services/core/backups.nix
-    ./services/core/app-backups.nix
-    ./services/core/monitoring.nix
-    ./services/dns/pihole.nix
-    ./services/dns/externaldns.nix
-    ./services/dns/cert-manager.nix
-    ./services/dns/ddns.nix
-    ./services/vpn/wireguard.nix
+    ./platform/core/metallb.nix
+    ./platform/core/gateway.nix
+    ./platform/core/secrets.nix
+    ./platform/core/edge.nix
+    ./platform/core/backups.nix
+    ./platform/core/app-backups.nix
+    ./platform/core/monitoring.nix
+    ./platform/dns/pihole.nix
+    ./platform/dns/externaldns.nix
+    ./platform/dns/cert-manager.nix
+    ./platform/dns/ddns.nix
+    ./platform/vpn/wireguard.nix
     # Built-in optional apps (vars.nix: nextcloud.enable).
     ./apps/nextcloud.nix
     ./apps/status-page.nix
@@ -111,7 +111,7 @@ in
         options.sopsDecrypt = lib.mkOption {
           type = lib.types.bool;
           default = false;
-          description = "The app carries SOPS-encrypted Secrets (services/core/secrets.nix): Flux decrypts them.";
+          description = "The app carries SOPS-encrypted Secrets (platform/core/secrets.nix): Flux decrypts them.";
         };
         options.deployPath = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
@@ -119,7 +119,7 @@ in
           description = ''
             The directory of the render the GitOps controller deploys, when it
             isn't the app's own (output.path): e.g. the app's objects plus extra
-            files next to them (services/core/secrets.nix).
+            files next to them (platform/core/secrets.nix).
           '';
         };
         options.syncAlone = lib.mkOption {
@@ -157,7 +157,7 @@ in
   # An app no longer rendered (turned off in vars.nix, a removed app file)
   # goes with what it deployed, not only its Application: Argo CD deletes
   # its objects in the background. Volumes, CRDs, namespaces and the Gateway
-  # stay (protect-stateful, below). Longhorn opts out (services/core/
+  # stay (protect-stateful, below). Longhorn opts out (platform/core/
   # longhorn.nix): storage isn't removed from under volumes.
   nixidy.defaults.finalizer = "background";
 
