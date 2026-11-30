@@ -52,7 +52,12 @@
   };
   # A master and a worker: cross-node pod traffic, Services, DNS, kubelet.
   vm-multinode = import ./multinode.nix {
-    inherit pkgs mkTestLab testLib;
+    inherit
+      pkgs
+      lib
+      mkTestLab
+      testLib
+      ;
     overrides = multinodeOverrides;
   };
   # NixOS VM test: a Longhorn backup to NFS, restored into a new volume

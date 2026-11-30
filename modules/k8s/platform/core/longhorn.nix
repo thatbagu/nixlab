@@ -30,13 +30,6 @@
         # fresh cluster the first sync waits for it forever. Longhorn's docs
         # turn it off under Argo CD.
         preUpgradeChecker.jobEnabled = false;
-        # The chart's NetworkPolicies (1.13+) let only Longhorn's own pods
-        # reach longhorn-manager: let Prometheus (either flavor's pods are
-        # app.kubernetes.io/name=prometheus) scrape its metrics too.
-        networkPolicies.metricsScrapeSources = lib.optional vars.monitoring.enable {
-          namespaceSelector.matchLabels."kubernetes.io/metadata.name" = vars.namespaces.monitoring;
-          podSelector.matchLabels."app.kubernetes.io/name" = "prometheus";
-        };
         persistence = {
           defaultClass = true;
           defaultClassReplicaCount = 3;
@@ -58,5 +51,48 @@
         };
       };
     };
+  };
+
+  # The chart's NetworkPolicies (1.13+) let only Longhorn's own pods reach
+  # longhorn-manager. Prometheus (either flavor's pods are
+  # app.kubernetes.io/name=prometheus) may scrape its metrics through a
+  # policy of nixlab's own (policies add up), in an app that syncs by
+  # itself: anything in the Longhorn app waits for someone to press Sync
+  # (under Flux, for its Kustomization to be resumed), so the chart's
+  # networkPolicies.metricsScrapeSources never reached upgraded labs.
+  applications.longhorn-monitoring = lib.mkIf (vars.layers.longhorn && vars.monitoring.enable) {
+    namespace = vars.namespaces.longhorn;
+    # After Longhorn (wave 0), with Prometheus (monitoring: wave 1).
+    syncWave = 1;
+    yamls = [
+      (builtins.toJSON {
+        apiVersion = "networking.k8s.io/v1";
+        kind = "NetworkPolicy";
+        metadata = {
+          name = "longhorn-manager-metrics";
+          namespace = vars.namespaces.longhorn;
+        };
+        spec = {
+          podSelector.matchLabels.app = "longhorn-manager";
+          policyTypes = [ "Ingress" ];
+          ingress = [
+            {
+              from = [
+                {
+                  namespaceSelector.matchLabels."kubernetes.io/metadata.name" = vars.namespaces.monitoring;
+                  podSelector.matchLabels."app.kubernetes.io/name" = "prometheus";
+                }
+              ];
+              ports = [
+                {
+                  protocol = "TCP";
+                  port = 9500;
+                }
+              ];
+            }
+          ];
+        };
+      })
+    ];
   };
 }

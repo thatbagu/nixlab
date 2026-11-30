@@ -3,6 +3,7 @@
   lib,
   nixlab,
   config,
+  options,
   username,
   hostname,
   userVars,
@@ -202,26 +203,23 @@ in
           to = 32767;
         }
       ];
-      # The NodePort rule is removed first on every firewall start (it isn't
-      # in the NixOS firewall's chains), so turning the setting off takes it
-      # away.
+      # The NodePort rules are removed first on every firewall start (they
+      # aren't in the NixOS firewall's chains), so turning the setting off
+      # takes them away. Every jump to the chain goes, whatever its exact
+      # spec (an older nixlab's included), and every line can run again on
+      # what a failed run left behind.
       extraCommands = ''
-        ${concatMapStrings
-          (p: ''
-            while iptables -t mangle -D FORWARD -p ${p} -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport 30000:32767 -j nixlab-nodeports 2>/dev/null; do :; done
-          '')
-          [
-            "tcp"
-            "udp"
-          ]
-        }
-        iptables -t mangle -F nixlab-nodeports 2>/dev/null && iptables -t mangle -X nixlab-nodeports || true
+        iptables -w -t mangle -S FORWARD \
+          | sed -n 's/^-A \(.* -j nixlab-nodeports\)$/-D \1/p' \
+          | while read -r rule; do iptables -w -t mangle $rule || true; done
+        iptables -w -t mangle -F nixlab-nodeports 2>/dev/null || true
+        iptables -w -t mangle -X nixlab-nodeports 2>/dev/null || true
       ''
       + optionalString lanOnly ''
-        iptables -A nixos-fw -s ${vars.lan.subnet} -p tcp -m multiport --dports ${
+        iptables -w -A nixos-fw -s ${vars.lan.subnet} -p tcp -m multiport --dports ${
           concatMapStringsSep "," toString clusterTcp
         },30000:32767 -j nixos-fw-accept
-        iptables -A nixos-fw -s ${vars.lan.subnet} -p udp -m multiport --dports ${
+        iptables -w -A nixos-fw -s ${vars.lan.subnet} -p udp -m multiport --dports ${
           concatMapStringsSep "," toString clusterUdp
         },30000:32767 -j nixos-fw-accept
         # NodePorts: from lan.subnet (nodes masquerade pods' traffic to other
@@ -229,13 +227,13 @@ in
         # to them from its pods); from anywhere else, dropped. In the mangle
         # table, which comes before every filter rule (kube-router's network
         # policy chains accept pod traffic in filter's FORWARD first).
-        iptables -t mangle -N nixlab-nodeports
-        iptables -t mangle -A nixlab-nodeports -s ${vars.lan.subnet} -j RETURN
-        iptables -t mangle -A nixlab-nodeports -s ${k8sVars.gateway.podCidr} -j RETURN
-        iptables -t mangle -A nixlab-nodeports -j DROP
+        iptables -w -t mangle -N nixlab-nodeports 2>/dev/null || iptables -w -t mangle -F nixlab-nodeports
+        iptables -w -t mangle -A nixlab-nodeports -s ${vars.lan.subnet} -j RETURN
+        iptables -w -t mangle -A nixlab-nodeports -s ${k8sVars.gateway.podCidr} -j RETURN
+        iptables -w -t mangle -A nixlab-nodeports -j DROP
         ${concatMapStrings
           (p: ''
-            iptables -t mangle -I FORWARD -p ${p} -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport 30000:32767 -j nixlab-nodeports
+            iptables -w -t mangle -I FORWARD -p ${p} -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport 30000:32767 -j nixlab-nodeports
           '')
           [
             "tcp"
@@ -248,6 +246,56 @@ in
       checkReversePath = network.firewall.checkReversePath or "loose";
     };
     systemd.services.sshd.stopIfChanged = mkForce false;
+
+    # k3s' network policy controller (kube-router) rewrites the whole filter
+    # table: it saves it, works out its own chains, then restores all of it
+    # (iptables-restore without --noflush). Whatever the NixOS firewall
+    # changed in between is undone, and a reload that runs then fails
+    # ("Chain 'nixos-fw-accept' does not exist") and leaves the firewall
+    # stopped. No lock covers that window (the xtables lock is per command,
+    # and iptables-nft ignores it), so: run it again when it fails, or when
+    # its chains changed under it right after (k3s running), up to 3 times.
+    # A config that is broken fails all three, as visibly as before.
+    systemd.services.firewall.serviceConfig =
+      let
+        fw = config.networking.firewall;
+        # The NixOS firewall's own scripts, from its definition (they aren't
+        # exposed otherwise).
+        upstream =
+          (findFirst (d: hasSuffix "/firewall-iptables.nix" d.file)
+            (throw "modules/nixos/cluster/k3s.nix: NixOS' firewall service definition not found")
+            options.systemd.services.definitionsWithLocations
+          ).value.firewall.serviceConfig;
+        script = cmd: head (splitString " " (removePrefix "@" cmd));
+        retry = pkgs.writeShellScript "nixlab-firewall-retry" ''
+          # $1: the NixOS firewall script to run (start or reload). (iptables:
+          # on the service's PATH.)
+          intact() {
+            iptables -w -C INPUT -j nixos-fw 2>/dev/null \
+              && ! iptables -w -C INPUT -j nixos-drop 2>/dev/null \
+              && iptables -w -S nixos-fw-accept >/dev/null 2>&1
+          }
+          chains() { iptables -w -S nixos-fw; iptables -w -S nixos-fw-accept; }
+          for attempt in 1 2 3; do
+            if "$1" && intact; then
+              # A restore from a copy taken during the run lands a moment
+              # later: look again once it would have.
+              systemctl is-active -q k3s.service || exit 0
+              before=$(chains 2>&1)
+              sleep 2
+              if intact && [ "$(chains 2>&1)" = "$before" ]; then exit 0; fi
+            fi
+            echo "nixlab: firewall attempt $attempt failed or was undone by another iptables writer (k3s' network policy controller)" >&2
+            sleep 1
+          done
+          echo "nixlab: the firewall failed 3 times" >&2
+          exit 1
+        '';
+      in
+      mkIf (fw.enable && fw.backend == "iptables") {
+        ExecStart = mkForce "@${retry} firewall-start ${script upstream.ExecStart}";
+        ExecReload = mkForce "@${retry} firewall-reload ${script upstream.ExecReload}";
+      };
 
     services = {
       openssh = {

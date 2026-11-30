@@ -438,11 +438,11 @@
               }).nixosConfigurations.tworker.config.networking.firewall;
             jump =
               p:
-              "iptables -t mangle -I FORWARD -p ${p} -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport 30000:32767 -j nixlab-nodeports";
+              "iptables -w -t mangle -I FORWARD -p ${p} -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport 30000:32767 -j nixlab-nodeports";
           in
           lib.hasInfix (jump "tcp") fw.extraCommands
           && lib.hasInfix (jump "udp") fw.extraCommands
-          && lib.hasInfix "iptables -t mangle -A nixlab-nodeports -s 192.168.50.0/24 -j RETURN\niptables -t mangle -A nixlab-nodeports -s 10.42.0.0/16 -j RETURN\niptables -t mangle -A nixlab-nodeports -j DROP" fw.extraCommands
+          && lib.hasInfix "iptables -w -t mangle -A nixlab-nodeports -s 192.168.50.0/24 -j RETURN\niptables -w -t mangle -A nixlab-nodeports -s 10.42.0.0/16 -j RETURN\niptables -w -t mangle -A nixlab-nodeports -j DROP" fw.extraCommands
           && !lib.hasInfix "-I FORWARD" labs.default.nixosConfigurations.tworker.config.networking.firewall.extraCommands
           && lib.hasInfix "-X nixlab-nodeports" labs.default.nixosConfigurations.tworker.config.networking.firewall.extraCommands
         )
@@ -538,6 +538,98 @@
   # the URL, and logs every change): a failed lookup creates nothing, a
   # changed proxied setting is updated, an unchanged record left alone, a
   # missing one created, and the run fails although the last record worked.
+  # The NodePort guard's firewall lines run again on what an older nixlab or
+  # a failed run left: a jump of another spec (before --ctdir), the chain
+  # still there. A fake iptables keeps the mangle FORWARD rules in a file;
+  # each run must leave exactly one jump per protocol and others' rules alone.
+  nodeport-guard-rerun =
+    let
+      fw =
+        (mkTestLab {
+          overrides.lan = {
+            subnet = "192.168.50.0/24";
+            restrictClusterPorts = true;
+          };
+        }).nixosConfigurations.tworker.config.networking.firewall;
+      fakeIptables = pkgs.writeShellScript "iptables" ''
+        args="$*"
+        case "$args" in
+          "-w -t mangle -S FORWARD") echo "-P FORWARD ACCEPT"; cat "$RULES" ;;
+          "-w -t mangle -D FORWARD "*)
+            rule="-A ''${args#-w -t mangle -D }"
+            grep -qxF -- "$rule" "$RULES" || exit 1
+            grep -vxF -- "$rule" "$RULES" > "$RULES.new" || true
+            mv "$RULES.new" "$RULES" ;;
+          "-w -t mangle -I FORWARD "*) echo "-A ''${args#-w -t mangle -I }" >> "$RULES" ;;
+          "-w -t mangle -X nixlab-nodeports")
+            ! grep -q -- "-j nixlab-nodeports$" "$RULES" || exit 1
+            rm -f "$CHAIN" ;;
+          "-w -t mangle -N nixlab-nodeports") [ ! -e "$CHAIN" ] || exit 1; touch "$CHAIN" ;;
+        esac
+      '';
+    in
+    pkgs.runCommand "nodeport-guard-rerun" { } ''
+      mkdir bin
+      cp ${fakeIptables} bin/iptables
+      cp ${fakeIptables} bin/ip6tables
+      export PATH=$PWD/bin:$PATH RULES=$PWD/rules CHAIN=$PWD/chain
+      touch "$CHAIN"
+      cat > "$RULES" <<'EOF'
+      -A FORWARD -p tcp -m conntrack --ctstate DNAT --ctorigdstport 30000:32767 -j nixlab-nodeports
+      -A FORWARD -m comment --comment "kube-proxy" -j KUBE-FORWARD
+      -A FORWARD -p udp -m conntrack --ctstate DNAT --ctorigdstport 30000:32767 --ctdir ORIGINAL -j nixlab-nodeports
+      EOF
+      sed -i 's/^ *//' "$RULES"
+      for run in 1 2 3; do
+        ${pkgs.runtimeShell} -e ${pkgs.writeText "extra-commands" fw.extraCommands}
+        for p in tcp udp; do
+          n=$(grep -c -- "-p $p .*-j nixlab-nodeports$" "$RULES" || true)
+          [ "$n" = 1 ] || { echo "run $run: $n $p jumps"; cat "$RULES"; exit 1; }
+        done
+        grep -q -- "-j KUBE-FORWARD$" "$RULES" || { echo "run $run: removed another rule"; exit 1; }
+        grep -q -- "--ctdir ORIGINAL" <(grep -- "-p tcp" "$RULES") || { echo "run $run: the old spec stayed"; exit 1; }
+      done
+      touch $out
+    '';
+
+  # The firewall's start and reload run NixOS' script again when it fails
+  # (another iptables writer undid its chains mid-run), up to 3 times, then
+  # fail: a script that fails once succeeds, one that always fails fails.
+  firewall-retry =
+    let
+      unit = labs.default.nixosConfigurations.tworker.config.systemd.services.firewall.serviceConfig;
+      words = cmd: lib.splitString " " (lib.removePrefix "@" cmd);
+      retry = lib.head (words unit.ExecReload);
+      fakeIptables = pkgs.writeShellScript "iptables" ''
+        case "$*" in
+          *"-C INPUT -j nixos-drop") exit 1 ;;
+        esac
+      '';
+    in
+    assert lib.hasSuffix "/bin/firewall-reload" (lib.last (words unit.ExecReload));
+    assert lib.hasSuffix "/bin/firewall-start" (lib.last (words unit.ExecStart));
+    assert lib.hasInfix "nixlab-firewall-retry" retry && lib.head (words unit.ExecStart) == retry;
+    pkgs.runCommand "firewall-retry" { } ''
+      mkdir bin
+      cp ${fakeIptables} bin/iptables
+      printf '#!${pkgs.runtimeShell}\nexit 3\n' > bin/systemctl
+      chmod +x bin/systemctl
+      export PATH=$PWD/bin:$PATH
+      cat > flaky <<'EOF'
+      #!${pkgs.runtimeShell}
+      echo x >> calls
+      [ "$(wc -l < calls)" -ge 2 ]
+      EOF
+      printf '#!${pkgs.runtimeShell}\necho x >> calls\nexit 1\n' > broken
+      chmod +x flaky broken
+      ${retry} ./flaky
+      [ "$(wc -l < calls)" = 2 ]
+      rm calls
+      if ${retry} ./broken; then echo "a broken firewall passed"; exit 1; fi
+      [ "$(wc -l < calls)" = 3 ]
+      touch $out
+    '';
+
   ddns-script =
     let
       script = (import ../../lib/ddns.nix { inherit lib; }).script {
