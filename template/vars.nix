@@ -62,8 +62,8 @@
   # ============================================================
   # PLATFORM LAYERS (all on; turn off what you don't need)
   # Each one is optional. Off, nixlab leaves it out entirely; if another part
-  # needs it, `nix flake check` tells you (e.g. Nextcloud needs the VPN).
-  # With all of them off (and the built-in apps below), nixlab is plain k3s
+  # needs it, `nix flake check` tells you (e.g. single sign-on needs the VPN).
+  # With all of them off, nixlab is plain k3s
   # on NixOS: see docs/configuration.md "A minimal cluster".
   # ============================================================
   # "cluster" (several machines), or "single" for everything on one machine
@@ -81,14 +81,13 @@
   # The VPN (WireGuard) is vpn.enable, below.
 
   # ============================================================
-  # BUILT-IN APPS (optional; the platform works without them)
-  # nextcloud:   files, calendar and contacts, reachable only over the VPN,
-  #              with automatic login per VPN user (wireguardUsers' nextcloudUser)
-  # More apps, like the Signal and Telegram proxies, come from the App
-  # Catalog: apps.<name>.enable = true (docs/catalog.md).
+  # APPS (optional; the platform works without them)
+  # Apps like Nextcloud (files, calendar and contacts, only over the VPN),
+  # Vaultwarden or the Signal and Telegram proxies come from the App
+  # Catalog: apps.<name>.enable = true (docs/catalog.md), e.g.
+  #   apps.nextcloud.enable = true;
   # Your own apps go in apps/ (see docs/adding-charts.md).
   # ============================================================
-  nextcloud.enable = true;
 
   # The edge proxy (optional): HAProxy at nginxIp in front of the gateway, sharing
   # port 443 by TLS server name and forwarding raw TCP ports to your apps.
@@ -106,9 +105,9 @@
   # k3s.stableNodePasswords = true;  # reinstalled workers rejoin (new clusters only)
 
   # Single sign-on (OIDC) at https://auth.<domain>, VPN-only. On the VPN you're
-  # signed in automatically (by your VPN address), in Nextcloud and in any app
-  # you register in sso.clients. Off: Nextcloud uses its older header-based
-  # VPN login. See docs/sso.md.
+  # signed in automatically (by your VPN address), in the catalog's apps that
+  # have it (Nextcloud, Forgejo, ...) and in any app you register in
+  # sso.clients. See docs/sso.md.
   sso = {
     enable = false;
     clients = [ ];
@@ -116,8 +115,8 @@
 
   # ============================================================
   # BACKUPS (optional)
-  # Longhorn backs up every volume (Nextcloud files, its database, WireGuard,
-  # Pi-hole) on a schedule, and a nightly pg_dump of Nextcloud's database is
+  # Longhorn backs up every volume (your apps' data, WireGuard, Pi-hole) on
+  # a schedule, and a nightly pg_dump of each database (nixlab.database) is
   # kept on its own volume (so it is part of the backups).
   #
   # target, one of:
@@ -138,7 +137,7 @@
     s3Endpoint = ""; # e.g. "https://<account-id>.r2.cloudflarestorage.com" (target region: auto); see docs/backups.md
     schedule = "0 2 * * *"; # nodes' time zone; keep it outside autoUpgrade.rebootWindow
     retain = 14; # backups kept per volume
-    dumpSchedule = "30 1 * * *"; # Nextcloud DB dump; keep it before `schedule`
+    dumpSchedule = "30 1 * * *"; # databases' dumps (nixlab.database); keep it before `schedule`
     offsite = {
       enable = false;
       target = "s3://nixlab-backups@us-east-1/longhorn";
@@ -295,7 +294,7 @@
     #   group           = "admin";               # "admin" | "family" | "friends" | "guests"
     #   publicKeySecret = "alice_wg_public_key"; # SOPS secret name holding the WG public key
     #   allowedIPs      = "0.0.0.0/0";          # Traffic to route through VPN
-    #   nextcloudUser   = "alice";               # Optional: enables Nextcloud VPN-SSO
+    #   ssoUser         = "alice";               # Optional: single sign-on identity (default: the name); share it across a person's devices
     #   description     = "Alice — full admin access";
     #   enabled         = true;
     # };

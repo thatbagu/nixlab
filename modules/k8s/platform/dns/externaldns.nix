@@ -122,11 +122,10 @@ let
       # removed --pihole-api-version: passing it stops it from starting.)
       "--pihole-tls-skip-verify"
       "--txt-owner-id=k8s"
-      # nextcloud.<domain> resolves to the VPN server address (Caddy/WireGuard) via dnsmasq
-      # override; keep external-dns out so it doesn't clobber that entry.
-      "--exclude-domains=nextcloud.${vars.domain}"
     ]
-    # So do apps with exposure = "vpn" (they have no route to read anyway).
+    # Apps with exposure = "vpn" resolve to the VPN server address (Caddy)
+    # through dnsmasq: keep external-dns out of their records (they have
+    # no route to read anyway).
     ++ vpnExcluded;
   };
   vpnExcluded = map (host: "--exclude-domains=${host}") config.nixlab.gateway.vpnHosts;
@@ -160,7 +159,6 @@ let
     # LAN IP, which is unreachable from the internet.
     extraArgs = [
       "--exclude-domains=signal.${vars.domain}"
-      "--exclude-domains=nextcloud.${vars.domain}"
       # Only objects that opt in are published, and nixlab's own routes
       # don't: a route's record would point at the gateway's LAN address,
       # useless (and revealing your hostnames) in public DNS. Public apps

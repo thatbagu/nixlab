@@ -34,7 +34,7 @@ On top of the chart's standard alerts (node down, disk or memory filling up, pod
 | `DiskHot` | a disk is over 60°C for 30 minutes |
 | `DiskHealthUnknown` | a node's disk-health exporter can't be reached for 30 minutes |
 | `ZfsPoolUnhealthy` | the [NAS](./nas.md) pool lost or is losing a disk |
-| `BackupNotRecent` | the Longhorn backup job, the Nextcloud DB dump or the off-site copy hasn't succeeded for 26 hours |
+| `BackupNotRecent` | the Longhorn backup job or the off-site copy hasn't succeeded for 26 hours |
 | `BackupNeverSucceeded` | one of those jobs has existed for a day without ever succeeding |
 | `LonghornBackupFailed` | a Longhorn backup ended in Error |
 | `AppBackupOutOfSync` | a [per-app backup](./backups.md#per-app-backups) failed or didn't finish before the next one was due, for an hour |

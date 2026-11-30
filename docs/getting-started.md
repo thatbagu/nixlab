@@ -110,7 +110,7 @@ It does the fiddly parts, and is safe to re-run (it never overwrites anything):
 git add .sops.yaml vars.nix secrets.yaml secrets/ && git commit -m "keys and encrypted secrets"
 ```
 
-For one machine, `init` suggests no Kubernetes: lighter, with apps running natively behind Caddy, and Pi-hole, the VPN, monitoring and the status page natively too. You give up Nextcloud, single sign-on, `webApp` and Helm charts. See [Without Kubernetes](./without-kubernetes.md); switching later is one setting.
+For one machine, `init` suggests no Kubernetes: lighter, with apps running natively behind Caddy, and Pi-hole, the VPN, monitoring and the status page natively too. You give up single sign-on, `webApp` and Helm charts. See [Without Kubernetes](./without-kubernetes.md); switching later is one setting.
 
 ### Step 3: Fill in vars.nix
 

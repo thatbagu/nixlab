@@ -180,7 +180,18 @@
         lib.hasInfix "req.ssl_sni -m end .yourdomain.example.com" cfg
         && lib.hasInfix "req.ssl_sni -m str example.org" cfg
       ) "edge: your domains go to the gateway")
-      (is (lib.hasInfix "reject if { req.ssl_sni -i nextcloud.yourdomain.example.com }" cfg) "edge: Nextcloud (VPN-only) is refused")
+      (is
+        (
+          let
+            l = mkTestLab (lib.recursiveUpdate variants.edge { overrides.apps.nextcloud.enable = true; });
+          in
+          lib.hasInfix "reject if { req.ssl_sni -i nextcloud.yourdomain.example.com }"
+            (object l "haproxy" "ConfigMap" "haproxy-config").data."haproxy.cfg"
+          && !lib.hasInfix "nextcloud" cfg
+          && !lib.hasInfix "nextcloud" (ddnsScript l)
+        )
+        "edge: the catalog's Nextcloud (a vpn app) is refused like any vpn app; nothing of it without it, no public record for it"
+      )
       (is (
         let
           l = mkTestLab {
@@ -212,10 +223,7 @@
         lib.hasInfix ''"vpn.yourdomain.example.com"'' (ddnsScript labs.default)
         && !lib.hasInfix "vpn.yourdomain.example.com" (
           ddnsScript (mkTestLab {
-            overrides = {
-              vpn.enable = false;
-              nextcloud.enable = false;
-            };
+            overrides.vpn.enable = false;
           })
         )
       ) "DDNS: vpn.<domain> only with the VPN on")

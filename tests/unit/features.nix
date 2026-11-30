@@ -52,7 +52,7 @@
       (is (!((master labs.no-gitops).systemd.services ? argocd-bootstrap)) "no-gitops: no bootstrap")
       (is (
         lib.elem "nixlab-pihole" (manifests labs.no-gitops)
-        && lib.elem "nixlab-nextcloud" (manifests labs.no-gitops)
+        && lib.elem "nixlab-wireguard" (manifests labs.no-gitops)
       ) "no-gitops: k3s gets every app from its auto-deploy directory")
       (is (manifests labs.default == [ ]) "with Argo CD, k3s' auto-deploy directory stays empty")
       (is (apps labs.flux-only.nixidyEnv == [ "flux" ]) "flux-only: just Flux")
@@ -97,32 +97,21 @@
       !lib.hasInfix "cloudflare-api-token" (secretsScript labs.no-cloudflare)
     ) "Cloudflare off: the token isn't pushed")
     (is (!hasApp labs.default.nixidyEnv "backups") "backups are off by default")
-    (is (hasApp labs.default.nixidyEnv "nextcloud") "Nextcloud is on by default")
-    (is (!hasApp labs.core-only.nixidyEnv "nextcloud") "nextcloud.enable = false: no Nextcloud")
+    (is (
+      !hasApp labs.default.nixidyEnv "nextcloud"
+      && hasApp (mkTestLab { overrides.apps.nextcloud.enable = true; }).nixidyEnv "nextcloud"
+    ) "Nextcloud is a catalog app: off by default, on with apps.nextcloud.enable")
     (is (
       !hasApp labs.default.nixidyEnv "signal-proxy"
       && hasApp (mkTestLab { overrides.apps.signal-proxy.enable = true; }).nixidyEnv "signal-proxy"
     ) "the Signal proxy is a catalog app: off by default, on with apps.signal-proxy.enable")
-    (is (
-      !hasApp labs.core-only.nixidyEnv "nextcloud-db-dump"
-    ) "no Nextcloud: backups without the DB dump")
-    (is (hasApp labs.core-only.nixidyEnv "backups") "no Nextcloud: volume backups still work")
-    (is (
-      !lib.hasInfix "nextcloud" (secretsScript labs.core-only)
-    ) "no Nextcloud: none of its secrets are pushed")
+    (is (hasApp labs.core-only.nixidyEnv "backups") "core-only: volume backups work")
     (is (
       !lib.hasInfix "caddy" (
-        builtins.toJSON labs.core-only.nixidyEnv.config.applications.wireguard.resources
+        builtins.toJSON labs.default.nixidyEnv.config.applications.wireguard.resources
       )
-    ) "no Nextcloud: the VPN pod runs without the Caddy proxy")
-    (is (
-      !lib.hasInfix "nextcloud" (
-        builtins.toJSON labs.core-only.nixidyEnv.config.applications.pihole.resources
-      )
-    ) "no Nextcloud: no Nextcloud DNS record in Pi-hole")
-    (is (
-      hasApp labs.backups-s3.nixidyEnv "backups" && hasApp labs.backups-s3.nixidyEnv "nextcloud-db-dump"
-    ) "backups on: backups and DB dump apps")
+    ) "without single sign-on or vpn apps, the VPN pod runs without the Caddy proxy")
+    (is (hasApp labs.backups-s3.nixidyEnv "backups") "backups on: the backups app")
     (is (lib.hasInfix "backup-s3" (secretsScript labs.backups-s3)) "S3 backups: the S3 keys are pushed")
     (is (
       lib.hasInfix "AWS_ENDPOINTS: \\\"https://s3.example.com\\\"" (secretsScript labs.backups-s3)
@@ -131,7 +120,7 @@
     (is (lib.hasInfix "allow-recurring-job-while-volume-detached: true"
       (object labs.backups-s3 "longhorn" "ConfigMap" "longhorn-default-setting")
       .data."default-setting.yaml"
-    ) "backups: detached volumes (Nextcloud's dumps) are backed up too")
+    ) "backups: detached volumes (databases' dumps) are backed up too")
     (is (lib.hasInfix "node-down-pod-deletion-policy: \"delete-both-statefulset-and-deployment-pod\""
       (object labs.default "longhorn" "ConfigMap" "longhorn-default-setting").data."default-setting.yaml"
     ) "longhorn: apps on a dead node start elsewhere by themselves")
@@ -185,11 +174,11 @@
           names = lab: map (p: p.name or "") (master lab).environment.systemPackages;
         in
         lib.elem "nixlab-restore-all" (names labs.app-backups)
-        && lib.elem "nixlab-restore-nextcloud-db" (names labs.app-backups)
         && lib.elem "nixlab-restore-db" (names labs.app-backups)
+        && !(lib.any (lib.hasInfix "nextcloud") (names labs.app-backups))
         && !(lib.elem "nixlab-restore-all" (names labs.default))
       )
-      "per-app backups: masters can restore everything as of a time, and Nextcloud's database and nixlab.database ones from a dump"
+      "per-app backups: masters can restore everything as of a time, and nixlab.database ones from a dump (no Nextcloud tool: the catalog's restores its own)"
     )
     (is (
       let
@@ -345,8 +334,8 @@
       in
       hasApp labs.app-backups.nixidyEnv "volsync"
       && lib.all (n: lib.elem n names) [
-        "nextcloud/nextcloud-nextcloud"
-        "nextcloud/nextcloud-db-dumps"
+        "nextcloud/nextcloud-var-lib-nextcloud"
+        "nextcloud/nextcloud-var-lib-nextcloud-dumps"
         "pihole-system/pihole"
         "wireguard-system/wireguard-data"
         "uptime-kuma/uptime-kuma-app-data"
@@ -387,14 +376,28 @@
       )
       "per-app backups: VolSync's restic caches are kept out of Longhorn's nightly backups (a class whose volumes join no backup group)"
     )
-    (is (hasApp labs.app-backups.nixidyEnv "nextcloud-db-dump") "per-app backups: Nextcloud's database is dumped (its dumps are backed up, not its live files)")
+    (is
+      (
+        let
+          names = map (o: o.metadata.name) (
+            lib.filter (
+              o: o.kind == "ReplicationSource"
+            ) labs.app-backups.nixidyEnv.config.applications.app-backups.objects
+          );
+        in
+        !(lib.elem "nextcloud-var-lib-postgresql" names)
+        &&
+          (object labs.app-backups "nextcloud" "PersistentVolumeClaim" "nextcloud-var-lib-postgresql") != null
+      )
+      "per-app backups: a catalog app's noBackup volume (Nextcloud's live database) is kept, not backed up (its dumps are)"
+    )
     (is (
       let
         s = secretsScript labs.app-backups;
       in
-      lib.hasInfix "volsync-nextcloud-nextcloud" s
+      lib.hasInfix "volsync-nextcloud-var-lib-nextcloud" s
       && lib.hasInfix "backup_restic_password" s
-      && lib.hasInfix "s3:https://r2.example.com/homelab-backup/longhorn/volsync/nextcloud-nextcloud-nextcloud" s
+      && lib.hasInfix "s3:https://r2.example.com/homelab-backup/longhorn/volsync/nextcloud-nextcloud-var-lib-nextcloud" s
     ) "per-app backups: each volume's repository, password and S3 keys")
     (is (
       (object labs.app-backups "nixlab-secrets" "Namespace" "nextcloud")
@@ -598,9 +601,9 @@
       lab = mkTestLab {
         overrides.overrides = {
           traefik.values.deployment.replicas = 2;
-          nextcloud.values.nextcloud = {
-            username = "boss";
-            mail.enabled = true;
+          pihole.values.admin = {
+            passwordKey = "pw";
+            extra.enabled = true;
           };
           nixos.time.timeZone = "Asia/Almaty";
         };
@@ -639,9 +642,9 @@
         && (values labs.default "traefik" "traefik").deployment.replicas == 1
       ) "an app's Helm value, over nixlab's")
       (is (
-        (values lab "nextcloud" "nextcloud").nextcloud.username == "boss"
-        && (values lab "nextcloud" "nextcloud").nextcloud.mail.enabled
-        && (values lab "nextcloud" "nextcloud").nextcloud.host == "nextcloud.yourdomain.example.com"
+        (values lab "pihole" "pihole").admin.passwordKey == "pw"
+        && (values lab "pihole" "pihole").admin.extra.enabled
+        && (values lab "pihole" "pihole").admin.existingSecret == "pihole-admin"
       ) "a value nixlab sets is replaced, a new one added, the rest stay")
       (is (
         (values full "monitoring" "kube-prometheus-stack").prometheus.prometheusSpec.retention == "90d"

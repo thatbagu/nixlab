@@ -388,7 +388,8 @@ in
                 repository = "${b.appsRepository.base}/${a.namespace}-${a.name}";
                 passwordFile = config.sops.secrets.native-restic-password.path;
                 environmentFile = config.sops.templates."native-restic-s3.env".path;
-                paths = statePaths a;
+                # (Not its noBackup paths: e.g. a database backed up as its dumps.)
+                paths = statePaths (a // { state = lib.subtractLists a.noBackup a.state; });
                 initialize = true;
                 timerConfig = {
                   OnCalendar = onCalendar;

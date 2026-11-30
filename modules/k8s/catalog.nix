@@ -46,6 +46,9 @@ let
   ssoDir = "/nixlab/sso";
   caDir = "/nixlab/ca";
   internalCa = !vars.cloudflare;
+  nodeAddresses = lib.unique (
+    lib.filter (x: x != null) (map (n: n.address or null) (lib.attrValues (userVars.nodes or { })))
+  );
 
   # (Settings left null mean the default.)
   settingsOf =
@@ -58,6 +61,19 @@ let
       # On Kubernetes the scheduler places it, unless you pin it.
       node = if rt == "native" then defaultNode else null;
       runtime = rt;
+      # Where its requests come from: the gateway or the VPN's Caddy (on
+      # Kubernetes, pods; natively, this node or another), for an app that
+      # takes the client's address from X-Forwarded-For from them only.
+      proxies =
+        if rt == "native" then
+          [
+            "127.0.0.1"
+            "::1"
+            vars.gateway.podCidr
+          ]
+          ++ nodeAddresses
+        else
+          [ vars.gateway.podCidr ];
     }
     // lib.filterAttrs (_: v: v != null) (
       removeAttrs a [
@@ -73,10 +89,14 @@ let
         inherit (vars.sso) issuer;
         clientId = name;
         secretFile = "${ssoDir}/client-secret";
+        # With the internal CA: a CA bundle that trusts Dex's certificate
+        # too, for an app that doesn't read SSL_CERT_FILE (null: the
+        # system's bundle does).
+        caFile = if internalCa then "${caDir}/ca-bundle.crt" else null;
       };
     };
 
-  inherit (cat) nixosOf;
+  inherit (cat) nixosOf stateOf;
   tagOf =
     name: app:
     cat.tagOf {
@@ -108,8 +128,8 @@ let
   # Single sign-on on Kubernetes: the client secret (sso-<name>) mounted
   # where settings.sso.secretFile says; with the internal CA, Dex's
   # certificate is trusted through SSL_CERT_FILE: the image's CA bundle
-  # plus the internal CA (from a certificate of the same issuer, as for
-  # Nextcloud), joined at start by an init container.
+  # plus the internal CA (from a certificate of the same issuer), joined at
+  # start by an init container.
   ssoPod =
     name: app:
     lib.optionalAttrs (app ? sso) (
@@ -205,7 +225,9 @@ let
       {
         inherit name;
         inherit (app) host node runtime;
-        inherit (e.native) port state;
+        inherit (e.native) port;
+        state = stateOf name app;
+        noBackup = e.native.noBackup or [ ];
         healthcheck = e.meta.health;
         # Who can reach it: apps.<name>.exposure, else the entry's default
         # (else nixlab.app's: lan, or public under edge.domains).
@@ -326,6 +348,7 @@ in
     catalog
     defaultNode
     nixosOf
+    stateOf
     tagOf
     ;
   # The apps that run on Kubernetes: their images go on the nodes (mkNixlab).

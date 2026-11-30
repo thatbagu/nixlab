@@ -69,7 +69,6 @@ let
       intro = "The apps nixlab ships, and the App Catalog's (apps.<name>.enable). Your own go in apps/ (see Adding Apps).";
       settings = [
         "apps"
-        "nextcloud"
         "sso"
         "statusPage"
         "auth"

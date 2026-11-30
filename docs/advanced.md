@@ -5,7 +5,7 @@ The [Guide](./getting-started.md) is enough to run a lab. This half is for when 
 ## Understand it
 
 - **[Architecture](./architecture.md):** the cluster's topology, how `vars.nix` reaches every part, disks and impermanence, the k3s and firewall setup, GitOps with Argo CD or Flux, the choices behind one interface, the security model.
-- **[Platform Services](./services.md):** every service nixlab runs (MetalLB, Longhorn, Traefik, the edge proxy, Pi-hole, ExternalDNS, cert-manager, DDNS, WireGuard, Nextcloud), how each is configured and why.
+- **[Platform Services](./services.md):** every service nixlab runs (MetalLB, Longhorn, Traefik, the edge proxy, Pi-hole, ExternalDNS, cert-manager, DDNS, WireGuard), how each is configured and why.
 - **[Managing Secrets](./secrets.md):** the two places secrets live, how the cluster decrypts its own, the leak guard, replacing the age key.
 - **[Updates](./updates.md):** Renovate and the weekly update in detail, nightly and continuous node deploys, a binary cache for faster upgrades, trying a change in a local VM, nixlab's versioning.
 

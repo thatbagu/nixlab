@@ -127,7 +127,7 @@ It won't reinstall the **only master** unless you ask: that starts a new, empty 
 nixlab reinstall master1 --new-cluster
 ```
 
-With [per-app backups](./backups.md#per-app-backups) on, it backs every volume up (and Nextcloud's database) right before, reinstalls the master, lets the workers join the new cluster, waits for Argo CD to bring the apps back, and restores every volume as it was before the reinstall. Expect your services to be down for up to an hour. Without per-app backups, the apps come back empty.
+With [per-app backups](./backups.md#per-app-backups) on, it backs every volume up (and the databases, freshly dumped) right before, reinstalls the master, lets the workers join the new cluster, waits for Argo CD to bring the apps back, and restores every volume as it was before the reinstall. Expect your services to be down for up to an hour. Without per-app backups, the apps come back empty.
 
 `install` itself can't reinstall a running node: nixlab nodes have kexec disabled on purpose (`security.protectKernelImage`), and it checks this and stops before touching anything.
 

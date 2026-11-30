@@ -14,7 +14,7 @@ nixlab generates almost every password your lab needs and keeps them encrypted i
 
 ```bash
 nixlab secrets list                          # every value: where it comes from, whether it's set
-nixlab secrets get nextcloud_admin_password  # print one
+nixlab secrets get pihole_password  # print one
 nixlab secrets set cloudflare_token          # change one (asks for it, hidden)
 nixlab secrets set pihole_password --generate   # a new random one
 ```

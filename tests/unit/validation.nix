@@ -25,7 +25,6 @@
         (k8sVars {
           statusPage.exposure = "vpn";
           vpn.enable = false;
-          nextcloud.enable = false;
         }).errors == [
           "statusPage: exposure = \"vpn\" serves it only through the VPN, which is off: turn the VPN on (vpn.enable = true), or use \"lan\""
         ]
@@ -342,15 +341,44 @@
       (is (lib.elem "cloudflare.publicIp: home isn't an IPv4 address (like 203.0.113.7)"
         (k8sVars { cloudflare.publicIp = "home"; }).errors
       ) "a public IP that isn't one is reported")
-      (is (
-        (k8sVars {
-          vpn.enable = false;
-          pihole.enable = false;
-        }).errors == [
-          "nextcloud.enable needs vpn.enable = true"
-          "nextcloud.enable needs pihole.enable = true"
-        ]
-      ) "Nextcloud without its layers is reported")
+      (is
+        (
+          (k8sVars {
+            vpn.enable = false;
+            pihole.enable = false;
+          }).errors == [ ]
+          &&
+            (k8sVars { nextcloud.enable = true; }).errors == [
+              "nextcloud: removed. Nextcloud is a catalog app now (apps.nextcloud.enable = true), a new install: back up your files with Nextcloud's own tools first, then restore them into it (docs: App Catalog). Remove the nextcloud setting"
+            ]
+          && (k8sVars { nextcloud.enable = false; }).errors != [ ]
+          &&
+            (k8sVars { wireguardUsers.alice.nextcloudUser = "alice"; }).errors == [
+              "wireguardUsers.alice.nextcloudUser: removed with the built-in Nextcloud (the catalog's signs VPN users in through single sign-on): use ssoUser = \"alice\" (one identity for several devices)"
+            ]
+        )
+        "the built-in Nextcloud is gone: its settings (nextcloud, wireguardUsers.<name>.nextcloudUser) are refused, saying what replaces them; nothing needs the VPN or Pi-hole for it"
+      )
+      (is
+        (
+          (k8sVars {
+            wireguardUsers = {
+              alice.ssoUser = "ally";
+              bob.ssoUser = "ally";
+            };
+          }).errors == [ ]
+          &&
+            (k8sVars { wireguardUsers.alice.ssoUser = "Ally Smith"; }).errors == [
+              "wireguardUsers.alice.ssoUser = \"Ally Smith\": lowercase letters, digits, '.', '_' and '-', starting with a letter or digit"
+            ]
+          &&
+            (k8sVars { wireguardUsers.alice.ssoUser = "admin"; }).errors == [
+              "wireguardUsers.alice.ssoUser = \"admin\": that's the name apps give their local admin (admin, nixlab): pick another"
+            ]
+          && (k8sVars { wireguardUsers.alice.ssoUser = "nixlab"; }).errors != [ ]
+        )
+        "ssoUser: several devices may share one; a malformed one, or an apps' local admin name, is refused"
+      )
       (is (
         (k8sVars {
           ingress.enable = false;
@@ -397,19 +425,27 @@
       (is (
         (k8sVars {
           sso.enable = true;
-          nextcloud.enable = false;
           vpn.enable = false;
         }).errors == [ "sso.enable needs vpn.enable = true" ]
       ) "single sign-on without the VPN is reported")
       (is (
         !(builtins.tryEval
-          (mkTestLab { overrides.vpn.enable = false; }).nixidyEnv.environmentPackage.drvPath
+          (mkTestLab {
+            overrides = {
+              vpn.enable = false;
+              sso.enable = true;
+            };
+          }).nixidyEnv.environmentPackage.drvPath
         ).success
       ) "the render refuses a broken combination")
       (is (
         !(builtins.tryEval
-          (mkTestLab { overrides.vpn.enable = false; })
-          .nixosConfigurations.tmaster.config.system.build.toplevel.drvPath
+          (mkTestLab {
+            overrides = {
+              vpn.enable = false;
+              sso.enable = true;
+            };
+          }).nixosConfigurations.tmaster.config.system.build.toplevel.drvPath
         ).success
       ) "the nodes refuse a broken combination")
       (is (

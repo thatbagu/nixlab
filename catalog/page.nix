@@ -12,7 +12,9 @@ let
     let
       m = catalog.${n}.meta;
     in
-    "| [${n}](${m.homepage}) | ${lib.replaceStrings [ "<" ">" ] [ "&lt;" "&gt;" ] m.description} | ${
+    "| [${n}](${m.homepage}) | ${lib.replaceStrings [ "<" ">" ] [ "&lt;" "&gt;" ] m.description}${
+      lib.optionalString (m ? guide) " See [${n}](${m.guide})."
+    } | ${
       lib.concatStringsSep ", " (cat.runtimesOf catalog.${n})
     } | ${m.exposure or "lan"} | ${if m ? sso then "yes" else ""} | ${
       lib.concatStringsSep ", " (lib.mapAttrsToList (s: d: "`${s}`: ${d}") (m.settings or { }))

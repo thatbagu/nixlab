@@ -30,6 +30,7 @@
   runtime ? "kubernetes", # or "native"
   node ? null, # native: the node (hostname) it runs on
   stateOn ? "node", # native: "nas" keeps `state` on the NAS (NFS)
+  noBackup ? [ ], # state paths kept but not backed up (a database's live files, dumped elsewhere)
   devices ? [ ], # [ "/dev/ttyUSB0" ]: host devices (on `node`)
   syncWave ? 4,
   ...
@@ -64,10 +65,12 @@ if runtime == "kubernetes" then
       "nixos"
       "state"
       "stateOn"
+      "noBackup"
     ]
     // {
       inherit image node devices;
       storage = state;
+      storageNoBackup = noBackup;
     }
   )
 else
@@ -90,6 +93,7 @@ else
         "runtime"
         "node"
         "stateOn"
+        "noBackup"
         "syncWave"
         "exposure"
         "vpnGroups"
@@ -117,7 +121,7 @@ else
       exposure = vars.exposure.of host (args.exposure or null);
       vpnGroups = args.vpnGroups or null;
       stateSizes = state;
-      inherit stateOn devices;
+      inherit stateOn devices noBackup;
       env = lib.mapAttrs (_: toString) env;
       state = lib.attrNames state;
     };

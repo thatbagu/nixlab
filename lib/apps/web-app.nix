@@ -22,6 +22,7 @@ in
   namespace ? name,
   host ? "${name}.${vars.domain}", # null: no Ingress (cluster-internal)
   storage ? { }, # { "/data" = "1Gi"; }: persistent volumes (backed up by Longhorn's and per-app backups)
+  storageNoBackup ? [ ], # [ "/var/lib/postgresql" ]: those of storage left out of per-app backups
   env ? { }, # { TZ = "UTC"; }
   secretEnv ? { }, # { DB_PASSWORD = { secret = "myapp"; key = "db-password"; }; } (see docs: secrets)
   secrets ? { }, # Secrets this app needs, in its namespace: { myapp = { db-password = { generate = 32; }; api-key = "myapp_api_key"; }; }
@@ -358,7 +359,7 @@ assert lib.assertMsg (!(auth && level == "vpn"))
   nixlab.backupVolumes = map (v: {
     inherit namespace;
     inherit (v) claim;
-  }) volumes;
+  }) (lib.filter (v: !(lib.elem (v.path or null) storageNoBackup)) volumes);
   nixlab.healthchecks = lib.optionalAttrs (healthcheck != null) { ${name} = healthcheck; };
   nixlab.auth.apps = lib.optionalAttrs (auth && routed) {
     ${name} = {

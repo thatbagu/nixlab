@@ -215,11 +215,6 @@ userVars: rec {
       else
         [ "gitops.engine must be \"argocd\" or \"flux\", got \"${toString gitopsEngine}\"" ]
     )
-    ++ need "nextcloud.enable" features.nextcloud [
-      "vpn"
-      "pihole"
-      "certManager"
-    ]
     ++ need "apps.signal-proxy" features.signalProxy [
       "ingress"
       "certManager"
@@ -252,6 +247,47 @@ userVars: rec {
           "signalProxy"
           "telegramProxy"
         ]
+    # The built-in Nextcloud is gone: the catalog's is a new install.
+    ++ (
+      if userVars ? nextcloud then
+        [
+          "nextcloud: removed. Nextcloud is a catalog app now (apps.nextcloud.enable = true), a new install: back up your files with Nextcloud's own tools first, then restore them into it (docs: App Catalog). Remove the nextcloud setting"
+        ]
+      else
+        [ ]
+    )
+    ++ builtins.concatMap (
+      name:
+      if userVars.wireguardUsers.${name} ? nextcloudUser then
+        [
+          "wireguardUsers.${name}.nextcloudUser: removed with the built-in Nextcloud (the catalog's signs VPN users in through single sign-on): use ssoUser = \"${
+            toString userVars.wireguardUsers.${name}.nextcloudUser
+          }\" (one identity for several devices)"
+        ]
+      else
+        [ ]
+    ) (builtins.attrNames (userVars.wireguardUsers or { }))
+    # The identity single sign-on gives a VPN user (default: their name);
+    # several devices may share one. Not an apps' local admin's name.
+    ++ builtins.concatMap (
+      name:
+      let
+        u = userVars.wireguardUsers.${name};
+        id = u.ssoUser or null;
+      in
+      if id == null then
+        [ ]
+      else if !(builtins.isString id) || builtins.match "[a-z0-9][a-z0-9._-]*" id == null then
+        [
+          "wireguardUsers.${name}.ssoUser = \"${toString id}\": lowercase letters, digits, '.', '_' and '-', starting with a letter or digit"
+        ]
+      else if builtins.elem id sso.reservedUsers then
+        [
+          "wireguardUsers.${name}.ssoUser = \"${id}\": that's the name apps give their local admin (${builtins.concatStringsSep ", " sso.reservedUsers}): pick another"
+        ]
+      else
+        [ ]
+    ) (builtins.attrNames (userVars.wireguardUsers or { }))
     ++ need "backups.enable" backups.enable [ "longhorn" ]
     ++ need "sso.enable" features.sso [
       "vpn"
@@ -737,6 +773,15 @@ userVars: rec {
       #   [ { id; name ? id; redirectURIs; public ? false; namespace ? id; } ]
       # A client that isn't public gets a generated secret.
       inherit clients;
+      # The identity a VPN user signs in as (wireguardUsers.<name>.ssoUser,
+      # default their name): what the VPN's Caddy vouches for to Dex.
+      identityOf = name: u: u.ssoUser or name;
+      # Local admin accounts apps make (Nextcloud's, Forgejo's): no VPN
+      # user's identity.
+      reservedUsers = [
+        "admin"
+        "nixlab"
+      ];
       # A confidential client's secret: one generated value (valueName), in
       # the Secret sso-<id> (key client-secret) in the client's namespace,
       # for the app, and in wireguard-secrets (secretKey) for Dex, which
@@ -774,12 +819,6 @@ userVars: rec {
               k: "sso.clients.${id}.${k}: unknown setting (known: ${builtins.concatStringsSep ", " known})"
             ) (builtins.filter (k: !(builtins.elem k (known ++ [ "secretEnv" ]))) (builtins.attrNames c))
           ) clients
-          ++ (
-            if features.nextcloud && builtins.elem "nextcloud" ids then
-              [ "sso.clients: \"nextcloud\" is Nextcloud's own client: pick another id" ]
-            else
-              [ ]
-          )
           ++ map (id: "sso.clients: the id \"${id}\" is used more than once") (
             builtins.attrNames (
               builtins.removeAttrs (builtins.groupBy (id: id) ids) (
@@ -789,11 +828,10 @@ userVars: rec {
           );
     };
   # The VPN pod runs the HTTPS proxy (Caddy) when something needs it.
-  vpnProxy = features.nextcloud || features.sso;
+  vpnProxy = features.sso;
 
   # Built-in optional apps (vars.nix). The core platform works without them.
   features = builtins.mapAttrs (_: on: on && kube) {
-    nextcloud = userVars.nextcloud.enable or true;
     # Single sign-on (OIDC, Dex) with zero-click login over the VPN.
     sso = userVars.sso.enable or false;
     # The catalog's proxies (catalog/signal-proxy.nix, telegram-proxy.nix),
@@ -983,7 +1021,6 @@ userVars: rec {
     signalProxy = "signal-proxy";
     telegramProxy = "telegram-proxy";
     statusPage = "status";
-    nextcloud = "nextcloud";
     monitoring = "monitoring";
   };
 

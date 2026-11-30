@@ -37,7 +37,7 @@ Many topics are in both, at different depths: [How It Works](./how-it-works.md) 
 **Network and access**
 - Pi-hole for LAN DNS and ad blocking; Traefik on the Gateway API; certificates from Let's Encrypt (with Cloudflare) or an internal CA.
 - A WireGuard VPN with access groups ([VPN Users](./wireguard.md)); Tailscale, or a tunnel through a VPS for labs behind CGNAT ([Remote Access](./remote-access.md)).
-- Single sign-on with automatic login over the VPN ([Single Sign-On](./sso.md)); Nextcloud, VPN-only; Signal and Telegram proxies from the [App Catalog](./catalog.md).
+- Single sign-on with automatic login over the VPN ([Single Sign-On](./sso.md)); Nextcloud (VPN-only), Vaultwarden, Forgejo, Signal and Telegram proxies and more from the [App Catalog](./catalog.md).
 
 **Running it**
 - Backups of every volume, or per app, to S3 or NFS, with one-command restores ([Backups & Restore](./backups.md)).
@@ -60,10 +60,9 @@ What runs in a Kubernetes lab, by default:
 | ExternalDNS (Cloudflare)* | Auto-registers public DNS | public |
 | cert-manager | TLS: Let's Encrypt via DNS-01, or an internal CA without Cloudflare | - |
 | DDNS* | Keeps Cloudflare A records current | - |
-| WireGuard | VPN with per-group access and Nextcloud auto-login | `vars.wireguardIp` |
-| Nextcloud | Self-hosted cloud storage | **VPN only** (`nextcloud.<vars.domain>`) |
+| WireGuard | VPN with per-group access, VPN-only apps and single sign-on by VPN address | `vars.wireguardIp` |
 | Signal proxy* | Signal messenger proxy (App Catalog: `apps.signal-proxy`) | `signal.<vars.domain>` |
-| Backups | Longhorn volume backups (S3/NFS, optional off-site copy), per-app backups, Nextcloud DB dumps; opt-in | - |
+| Backups | Longhorn volume backups (S3/NFS, optional off-site copy), per-app backups, database dumps; opt-in | - |
 | Monitoring | Prometheus, Alertmanager, optionally Grafana; opt-in | `grafana.<vars.domain>` |
 
 \* Only with the optional Cloudflare integration (`cloudflare.enable`, on by default). Without it nixlab needs no Cloudflare account or public domain: certificates come from an internal CA.
@@ -82,7 +81,7 @@ Without Kubernetes, Caddy, Pi-hole, WireGuard, Prometheus and Gatus run directly
 
 **A library, not a template.** Your repo is a handful of files; nixlab is a flake input. Nothing is copied into your repo, so upgrading is changing nixlab's version, with nothing to merge.
 
-**Checked before it ships.** Mistakes in `vars.nix` fail `nix flake check` with a message (a malformed address, Nextcloud without the VPN), and CI builds every node and renders every manifest before anything reaches a machine.
+**Checked before it ships.** Mistakes in `vars.nix` fail `nix flake check` with a message (a malformed address, single sign-on without the VPN), and CI builds every node and renders every manifest before anything reaches a machine.
 
 **Pinned all the way down.** NixOS, k3s and every input in `flake.lock`, Helm charts by hash, images by digest. The same commit builds the same system.
 
@@ -90,6 +89,6 @@ Without Kubernetes, Caddy, Pi-hole, WireGuard, Prometheus and Gatus run directly
 
 **Updates one at a time.** Each input, chart and image update is its own pull request (Renovate) or job (the weekly update), tested alone: what passes merges as its own commit, so a broken update holds up only itself. Nodes then upgrade one at a time, each keeping its previous generation to boot back into. See [Updates](./updates.md).
 
-**Secure by default.** Nextcloud is VPN-only with forgery-proof auto-login, VPN peers are limited to what their group allows, Pi-hole requires a password, nodes run a host firewall and accept SSH keys only, and secrets stay in SOPS (never in git or Argo CD). See [Security model](./architecture.md#security-model).
+**Secure by default.** Apps holding your data (Nextcloud, Vaultwarden) are VPN-only by default, single sign-on knows VPN users by their keys' addresses, VPN peers are limited to what their group allows, Pi-hole requires a password, nodes run a host firewall and accept SSH keys only, and secrets stay in SOPS (never in git or Argo CD). See [Security model](./architecture.md#security-model).
 
 **AI use:** nixlab is developed with substantial help from generative AI (Claude Code), disclosed per commit. See the [AI usage disclosure](https://github.com/thatbagu/nixlab/blob/main/AI_DISCLOSURE.md).

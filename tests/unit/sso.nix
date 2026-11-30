@@ -20,10 +20,7 @@
       containers =
         map (c: c.name)
           (object labs.sso "wireguard" "Deployment" "wireguard").spec.template.spec.containers;
-      nc = builtins.toJSON (object labs.sso "nextcloud" "ConfigMap" "nextcloud-hooks").data;
-      ncConfig = builtins.toJSON (object labs.default "nextcloud" "ConfigMap" "nextcloud-config").data;
       dex = builtins.fromJSON configMap."dex.yaml";
-      nextcloudEnv = builtins.toJSON labs.sso.nixidyEnv.config.applications.nextcloud.helm.releases.nextcloud.values.nextcloud.extraEnv;
     in
     expect "sso" [
       (is (lib.elem "dex" containers && lib.elem "caddy" containers) "Dex and Caddy run in the VPN pod")
@@ -37,40 +34,20 @@
       (is
         (
           let
-            hooks = builtins.toJSON (object labs.sso "nextcloud" "ConfigMap" "nextcloud-hooks").data;
-          in
-          lib.hasInfix "allow_local_remote_servers --value=true" hooks
-          && lib.hasInfix "/.well-known/openid-configuration && break" hooks
-        )
-        "single sign-on: Nextcloud may reach Dex (a cluster address) and waits for it before setting the provider up"
-      )
-      (is
-        (
-          let
             caddy =
               lib.findFirst (c: c.name == "caddy") null
-                (object labs.default "wireguard" "Deployment" "wireguard").spec.template.spec.containers;
+                (object labs.sso "wireguard" "Deployment" "wireguard").spec.template.spec.containers;
           in
           lib.hasInfix "certificate renewed: restarting Caddy" (lib.concatStringsSep " " caddy.command)
         )
         "the VPN proxy picks up a renewed certificate (Caddy reads it only at start, and its admin API is off)"
       )
-      (is
-        (
-          let
-            hooks = builtins.toJSON (object labs.default "nextcloud" "ConfigMap" "nextcloud-hooks").data;
-          in
-          lib.hasInfix "occ app:disable user_oidc" hooks && lib.hasInfix "user_saml" hooks
-        )
-        "Nextcloud without single sign-on turns user_oidc off (after SSO was on, it would send everyone to Dex, which is gone)"
-      )
-      (is (lib.hasInfix "'overwrite.cli.url' => 'https://nextcloud.yourdomain.example.com'" ncConfig) "Nextcloud knows its own address outside requests (not the chart's localhost)")
       (is (
         map (c: c.id) dex.staticClients == [
           "grafana"
           "nextcloud"
         ]
-      ) "Nextcloud and sso.clients are registered")
+      ) "the catalog's Nextcloud and sso.clients are registered")
       (is (lib.all (h: lib.hasInfix "request_header -${h}\n" configMap.Caddyfile) [
         "X-Remote-User"
         "X-Remote-User-Id"
@@ -83,48 +60,70 @@
         && lib.hasInfix ''header_up X-Remote-User "alice"'' configMap.Caddyfile
       ) "Caddy vouches for VPN users by address")
       (is (!lib.hasInfix "X-Remote-Auth" configMap.Caddyfile) "no header-SSO secret with OIDC")
-      (is (
-        let
-          block = lib.head (
-            lib.splitString "}" (lib.elemAt (lib.splitString "@nextcloud {" configMap.Caddyfile) 1)
-          );
-        in
-        lib.hasInfix "host nextcloud.yourdomain.example.com" block
-        && lib.hasInfix "remote_ip 10.0.100.2" block
-        && !lib.hasInfix "10.0.100.3" block
-        && lib.hasInfix "No Nextcloud account for this VPN user\" 403" configMap.Caddyfile
-      ) "Nextcloud only for VPN users with nextcloudUser (bob, without one, gets a 403 and no account)")
+      (is
+        (
+          !lib.hasInfix "@nextcloud" configMap.Caddyfile
+          && !lib.hasInfix "No Nextcloud account" configMap.Caddyfile
+          && lib.hasInfix "nextcloud.yourdomain.example.com:443 {" configMap.Caddyfile
+          && lib.hasInfix "tls /certs/vpn-nextcloud-yourdomain-example-com/" configMap.Caddyfile
+        )
+        "no Nextcloud special case in the VPN's Caddy: the catalog's is a vpn app like any (its own site and certificate)"
+      )
+      (is
+        (builtins.tryEval
+          (mkTestLab (
+            lib.recursiveUpdate variants.sso {
+              overrides.wireguardUsers.admin = baseVars.wireguardUsers.bob // {
+                ip = "10.0.100.4";
+              };
+            }
+          )).nixidyEnv.environmentPackage.drvPath
+        ).success
+        "a VPN user may be named admin: Nextcloud's accounts from single sign-on are named by a hash (user_oidc's unique-uid), never an existing account"
+      )
+      (is
+        (
+          !(builtins.tryEval
+            (mkTestLab (
+              lib.recursiveUpdate variants.sso { overrides.wireguardUsers.alice.nextcloudUser = "alice"; }
+            )).nixidyEnv.environmentPackage.drvPath
+          ).success
+        )
+        "nextcloudUser on a VPN user is refused (removed with the built-in Nextcloud: ssoUser replaces it)"
+      )
       (is
         (
           let
-            renders =
-              admin:
-              (builtins.tryEval
-                (mkTestLab (
-                  lib.recursiveUpdate variants.sso {
-                    overrides.wireguardUsers.admin = baseVars.wireguardUsers.bob // { ip = "10.0.100.4"; } // admin;
-                  }
-                )).nixidyEnv.environmentPackage.drvPath
-              ).success;
+            # alice's two devices, one identity; bob as himself.
+            shared = mkTestLab (
+              lib.recursiveUpdate variants.sso {
+                overrides.wireguardUsers = {
+                  alice.ssoUser = "ally";
+                  alice-phone = baseVars.wireguardUsers.bob // {
+                    ip = "10.0.100.5";
+                    ssoUser = "ally";
+                  };
+                };
+              }
+            );
+            caddyfile = (object shared "wireguard" "ConfigMap" "wireguard-config").data.Caddyfile;
+            block =
+              name:
+              lib.head (
+                lib.splitString "}\n" (lib.elemAt (lib.splitString "handle @auth_${name} {" caddyfile) 1)
+              );
           in
-          !(renders { }) && renders { nextcloudUser = "admin"; }
+          (builtins.tryEval shared.nixidyEnv.environmentPackage.drvPath).success
+          && lib.hasInfix ''header_up X-Remote-User "ally"'' (block "alice")
+          && lib.hasInfix ''header_up X-Remote-User-Email "ally@auth.yourdomain.example.com"'' (block "alice")
+          && lib.hasInfix ''header_up X-Remote-User "ally"'' (block "alice_phone")
+          && lib.hasInfix ''header_up X-Remote-User "bob"'' (block "bob")
+          && lib.hasInfix ''header_up X-Remote-User-Email "bob@auth.yourdomain.example.com"'' (block "bob")
         )
-        "a VPN user named admin isn't Nextcloud's admin unless nextcloudUser says so (refused without it)"
+        "ssoUser: the identity Caddy vouches for (default the VPN user's name); two devices sharing one render, both signing in as it"
       )
-      (is (
-        !(builtins.tryEval
-          (mkTestLab (
-            lib.recursiveUpdate variants.sso { overrides.wireguardUsers.alice.nextcloudUser = "bob"; }
-          )).nixidyEnv.environmentPackage.drvPath
-        ).success
-      ) "a VPN user named like another's nextcloudUser is refused")
-      (is (
-        lib.hasInfix "user_oidc:provider" nc
-        && lib.hasInfix "security:certificates:import" nc
-        && !lib.hasInfix "saml:config:set" nc
-      ) "Nextcloud uses user_oidc (and trusts the internal CA), not user_saml")
       (is (lib.elem "auth.yourdomain.example.com"
-        (object labs.sso "wireguard" "Certificate" "nextcloud-tls").spec.dnsNames
+        (object labs.sso "wireguard" "Certificate" "sso-tls").spec.dnsNames
       ) "the proxy's certificate covers auth.<domain>")
       (is
         (
@@ -134,9 +133,8 @@
           )
           && !lib.hasInfix "nextcloud-sso-secret" (secretsScript labs.sso)
         )
-        "the OIDC client secret is pushed (Nextcloud's through the generic path: sso-nextcloud), the header-SSO secret isn't"
+        "the OIDC client secret is pushed (Nextcloud's through the generic path: sso-nextcloud), the header-SSO secret is gone"
       )
-      (is (lib.hasInfix "sso-nextcloud" nextcloudEnv) "Nextcloud reads its client secret from sso-nextcloud")
     ];
 
   # Single sign-on for the catalog's apps (meta.sso) and client secrets for
@@ -167,14 +165,15 @@
       container = lib.head forgejoPod.containers;
       inherit (lab.nixidyEnv.config.nixlab.secrets) values;
       # The settings the catalog's images are built with (catalog.nix).
-      settings =
-        name:
+      settingsIn =
+        o: name:
         (lib.findFirst (a: a.name == name) null
           (import ../../modules/k8s/catalog.nix {
             inherit lib;
-            userVars = lib.recursiveUpdate baseVars overrides;
+            userVars = lib.recursiveUpdate baseVars o;
           }).kubernetesApps
         ).settings;
+      settings = settingsIn overrides;
       c = (import ../../lib { inherit lib; }).catalog;
       translated =
         name:
@@ -195,9 +194,8 @@
           (mkTestLab { overrides = lib.recursiveUpdate overrides changes; })
           .nixidyEnv.environmentPackage.drvPath
         ).success;
-      cloudflareLab = mkTestLab {
-        overrides = lib.recursiveUpdate overrides { cloudflare.enable = true; };
-      };
+      cloudflareOverrides = lib.recursiveUpdate overrides { cloudflare.enable = true; };
+      cloudflareLab = mkTestLab { overrides = cloudflareOverrides; };
     in
     expect "sso-apps" [
       (is
@@ -248,16 +246,21 @@
         lib.hasInfix "forgejo/sso-forgejo (forgejo/sso-forgejo): client-secret" (secretsScript lab)
         && lib.hasInfix "sso-forgejo-client-secret" (secretsScript lab)
       ) "the app's Secret (sso-forgejo) and Dex's copy are declared")
-      (is (
-        lib.any (v: v.name == "sso" && v.secret.secretName == "sso-forgejo") forgejoPod.volumes
-        && lib.any (m: m.name == "sso" && m.mountPath == "/nixlab/sso") container.volumeMounts
-        &&
-          (settings "forgejo").sso == {
-            issuer = "https://auth.yourdomain.example.com";
-            clientId = "forgejo";
-            secretFile = "/nixlab/sso/client-secret";
-          }
-      ) "the app gets the issuer, its client id and the secret as a file")
+      (is
+        (
+          lib.any (v: v.name == "sso" && v.secret.secretName == "sso-forgejo") forgejoPod.volumes
+          && lib.any (m: m.name == "sso" && m.mountPath == "/nixlab/sso") container.volumeMounts
+          &&
+            (settings "forgejo").sso == {
+              issuer = "https://auth.yourdomain.example.com";
+              clientId = "forgejo";
+              secretFile = "/nixlab/sso/client-secret";
+              caFile = "/nixlab/ca/ca-bundle.crt";
+            }
+          && (settingsIn cloudflareOverrides "forgejo").sso.caFile == null
+        )
+        "the app gets the issuer, its client id, the secret as a file, and with the internal CA a bundle that trusts it"
+      )
       (is (
         oneshot.serviceConfig.LoadCredential == "client-secret:/nixlab/sso/client-secret"
         && lib.all (f: lib.hasInfix f oneshot.script) [
@@ -303,7 +306,7 @@
           && object lab "wireguard" "Service" "wireguard-proxy" != null
           &&
             lib.elem "auth.yourdomain.example.com"
-              (object lab "wireguard" "Certificate" "nextcloud-tls").spec.dnsNames
+              (object lab "wireguard" "Certificate" "sso-tls").spec.dnsNames
         )
         "pods reach the issuer: auth.<domain> resolves to the VPN pod's Caddy in the cluster, with a certificate for it"
       )

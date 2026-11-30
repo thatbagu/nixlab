@@ -9,7 +9,7 @@
 | Machines and access | [your user, the nodes, high availability, k3s, upgrades](#machines-and-access) | [Reference](./options/machines.md) |
 | Network and DNS | [domain, Cloudflare, addresses, the VPN, Cilium, the edge proxy](#network-and-dns) | [Reference](./options/network.md) |
 | Platform layers and GitOps | [the layers, a minimal cluster, GitOps](#platform-layers-and-gitops) | [Reference](./options/platform.md) |
-| Built-in apps | [catalog apps, Nextcloud, single sign-on, the proxies](#built-in-apps) | [Reference](./options/apps.md) |
+| Built-in apps | [catalog apps (Nextcloud, the proxies, ...), single sign-on](#built-in-apps) | [Reference](./options/apps.md) |
 | Backups and monitoring | [backups, alerts](#backups-and-monitoring) | [Reference](./options/operations.md) |
 | Power, NAS and remote access | [UPS, NAS, Tailscale, the tunnel](#power-nas-and-remote-access) | [Reference](./options/hardware.md) |
 
@@ -215,7 +215,7 @@ Keep `backups.schedule` outside the reboot window. The nodes must be able to rea
 
 ### `domain`
 
-Your domain. Every app is at `https://<app>.<domain>`. With [`cloudflare.enable`](#cloudflareenable) (the default) it must be a public domain in a Cloudflare-managed zone; it's then used for Let's Encrypt certificates (DNS-01), public DNS records, `vpn.<domain>` (kept pointed at your home IP), `signal.<domain>`, and `nextcloud.<domain>` (whose public record points at the VPN server's address, `10.0.100.1` by default, reachable only over the VPN). Without Cloudflare it can be a private name such as `home.arpa` (avoid `.local`, which mDNS uses).
+Your domain. Every app is at `https://<app>.<domain>`. With [`cloudflare.enable`](#cloudflareenable) (the default) it must be a public domain in a Cloudflare-managed zone; it's then used for Let's Encrypt certificates (DNS-01), public DNS records, `vpn.<domain>` (kept pointed at your home IP) and `signal.<domain>`. Without Cloudflare it can be a private name such as `home.arpa` (avoid `.local`, which mDNS uses).
 
 ### `cloudflare.enable`
 
@@ -227,7 +227,7 @@ Your domain. Every app is at `https://<app>.<domain>`. With [`cloudflare.enable`
 | Signal proxy | yes | no (it needs a publicly trusted certificate) |
 | Secrets | `cloudflare_token` (`Zone:DNS:Edit` on the zone) | none |
 
-Pi-hole, local DNS, the VPN and Nextcloud (over the VPN) work the same either way. Set it **before** `nixlab init`, so it asks for the right secrets.
+Pi-hole, local DNS, the VPN and VPN-only apps work the same either way. Set it **before** `nixlab init`, so it asks for the right secrets.
 
 ### A static public IP: `cloudflare.publicIp`, `cloudflare.ddns.enable`
 
@@ -269,7 +269,7 @@ The platform's services get fixed LAN addresses, so your router and devices can 
 | `nginxIp` | `"192.168.1.193"` | the gateway (or the edge proxy): every app's HTTP/S; ExternalDNS points every app's name here. (The name predates the move from nginx to Traefik.) |
 | `lanGatewayIp` | `"192.168.1.195"` | only with Cilium's gateway: its second gateway, for lan apps (`exposure = "lan"`), open only to your LAN and the VPN. Don't forward it on your router. |
 | `piholeIp` | `"192.168.1.250"` | Pi-hole: DNS (53) and its web UI. Point your router's DHCP DNS here. |
-| `wireguardIp` | `"192.168.1.194"` | the VPN (UDP 51820), and the VPN-only Nextcloud proxy (TCP 443) |
+| `wireguardIp` | `"192.168.1.194"` | the VPN (UDP 51820), and the VPN-only apps' proxy (TCP 443) |
 | `upstreamDns` | `"192.168.1.1"` | where Pi-hole forwards what it doesn't block: usually your router |
 
 All of them must be in your LAN's subnet, **outside your router's DHCP range**, and inside `metallbPool`. With `profile = "single"` there's no pool: everything answers on the node's own address (k3s' own load balancer). With Cilium, Cilium hands out the same addresses from `metallbPool`, so it needs one, and it doesn't work with `profile = "single"`: both are configuration errors.
@@ -295,15 +295,15 @@ wireguardUsers.alice = {
   group = "admin"; # what they may reach (below)
   publicKeySecret = "alice_wg_public_key";
   allowedIPs = "0.0.0.0/0"; # what their client sends through the tunnel
-  nextcloudUser = "alice"; # optional: automatic Nextcloud login
+  ssoUser = "alice"; # optional: single sign-on identity, shared by her devices
   description = "Alice's laptop";
   enabled = true; # false: off, without removing the entry
 };
 ```
 
 - **`group`** is enforced by the server: `admin` peers reach everything; any other group only Pi-hole, the VPN proxy and its `allowedNetworks`.
+- **`ssoUser`** (optional) is who the peer is to [single sign-on](./sso.md), by default its name: give a person's devices the same one, and every app sees one account. Not `admin` or `nixlab`.
 - **`allowedIPs`** should stay within what the group allows: a full tunnel (`"0.0.0.0/0"`) only makes sense for `admin`, since other peers' internet traffic would be dropped. See [Choosing AllowedIPs](./wireguard.md#choosing-allowedips).
-- **`nextcloudUser`** logs the peer into Nextcloud as that user (created on first visit); the header is only trusted with the shared `nextcloud_sso_secret`, so it can't be forged. Several devices can share one.
 
 ### `vpn.groups`
 
@@ -335,7 +335,7 @@ nodes.mymaster.address = "192.168.1.10";
 HAProxy at `nginxIp`, in front of the gateway, so one address and port 443 can serve several things. Off by default (the gateway owns `nginxIp`); on with `edge.enable` or `apps.telegram-proxy.enable`. Needs `ingress.enable`.
 
 - `:80` goes to the gateway.
-- `:443` is routed by TLS server name: `domain`, `edge.domains` and their subdomains go to the gateway; `nextcloud.<domain>` is refused (it's VPN-only); anything else goes to the Telegram proxy when it's on, otherwise the gateway.
+- `:443` is routed by TLS server name: `domain`, `edge.domains` and their subdomains go to the gateway; VPN-only names (`auth.<domain>`, apps with `exposure = "vpn"`) are refused; anything else goes to the Telegram proxy when it's on, otherwise the gateway.
 - Each `edge.tcp` port is forwarded as raw TCP.
 
 The gateway then only listens inside the cluster and gets each client's real address over the PROXY protocol, so access rules based on client IPs keep working (lan apps' allow-lists).
@@ -376,7 +376,7 @@ On a running cluster under Argo CD, a layer or app you turn off (in `vars.nix`, 
 
 `gitops.engine` picks the controller: `"argocd"` (the default, with its web UI) or `"flux"` (no UI, lighter; `flux get kustomizations` on the master). See [Architecture: Flux](./architecture.md#flux-instead-of-argo-cd). **Switching a running cluster** is this one setting: on the next deploy the master removes the engine no longer in use (its namespace, CRDs and objects), then the new one installs itself and takes over everything as it is. Nothing the old engine deployed is deleted or recreated: Argo CD's Applications lose the finalizer that would delete their resources, and Flux's Kustomizations stop pruning, before either goes. Turning `gitops.enable` off removes both, and k3s' auto-deploy takes over. (A VM test switches a running cluster both ways: `vm-gitops-switch`.) Don't delete `argocd` or `flux-system` by hand: an engine still running deletes what its objects deployed.
 
-Some parts need others, and `nix flake check` (and every render or node build) lists any combination that can't work, e.g. `nextcloud.enable` needs `vpn`, `pihole` and `certManager`; `apps.signal-proxy` needs `ingress`, `certManager` and Cloudflare; `backups.enable` needs `longhorn`.
+Some parts need others, and `nix flake check` (and every render or node build) lists any combination that can't work, e.g. `sso.enable` needs `vpn` and `certManager`; `apps.signal-proxy` needs `ingress`, `certManager` and Cloudflare; `backups.enable` needs `longhorn`.
 
 ### A minimal cluster
 
@@ -392,7 +392,6 @@ longhorn.enable = false;
 pihole.enable = false;
 vpn.enable = false;
 cloudflare.enable = false;
-nextcloud.enable = false;
 ```
 
 The nodes still get everything else nixlab does for them (impermanence, SOPS, the hardened SSH and firewall, upgrades), and your `apps/` still deploy (through k3s' auto-deploy). Keep `gitops.enable = true` to have Argo CD alone manage your apps from git. Turn layers back on one at a time as you need them.
@@ -407,15 +406,11 @@ The nodes still get everything else nixlab does for them (impermanence, SOPS, th
 
 *Every setting: [Reference: Built-in apps](./options/apps.md).*
 
-**Catalog apps** are on with one line each, `apps.<name>.enable = true`, with `host`, `node`, `runtime` and `nixos` to adjust them: see the [App Catalog](./catalog.md). Your own apps go in `apps/` ([Adding Apps](./adding-charts.md)). The apps below are built into nixlab.
-
-### `nextcloud.enable`
-
-On by default: Nextcloud (files, calendar, contacts), reachable **only over the VPN**, with automatic login per VPN user (`wireguardUsers.<name>.nextcloudUser`). Off: no Nextcloud, no VPN proxy in the WireGuard pod, no Nextcloud DNS records or database dumps, and none of its secrets. See [Services: Nextcloud](./services.md#nextcloud).
+**Catalog apps** are on with one line each, `apps.<name>.enable = true`, with `host`, `node`, `runtime` and `nixos` to adjust them: see the [App Catalog](./catalog.md). Your own apps go in `apps/` ([Adding Apps](./adding-charts.md)). Nextcloud (files, calendar, contacts, only over the VPN by default) is one of them: `apps.nextcloud.enable = true`, see [Nextcloud](./nextcloud.md). The apps below are built into nixlab.
 
 ### `sso.enable`, `sso.clients`
 
-Single sign-on with OpenID Connect at `https://auth.<domain>`, with automatic login over the VPN, for Nextcloud and the apps in `sso.clients`. Needs the VPN and cert-manager. See [Single Sign-On](./sso.md). For a login in front of one app that has none of its own, use `auth = true` on the app, with `auth.provider` and `auth.allowedEmails` here ([Adding Apps: Requiring a login](./adding-charts.md#requiring-a-login)).
+Single sign-on with OpenID Connect at `https://auth.<domain>`, with automatic login over the VPN, for the catalog apps that have it (Nextcloud, Forgejo, Vaultwarden) and the apps in `sso.clients`. Needs the VPN and cert-manager. See [Single Sign-On](./sso.md). For a login in front of one app that has none of its own, use `auth = true` on the app, with `auth.provider` and `auth.allowedEmails` here ([Adding Apps: Requiring a login](./adding-charts.md#requiring-a-login)).
 
 ### `statusPage.enable`
 
@@ -441,11 +436,11 @@ Two kinds, usable together: **Longhorn's** backups of every volume (a whole volu
 
 | Field | Default | |
 |---|---|---|
-| `enable` | `false` | Longhorn's volume backups and the nightly Nextcloud database dump |
+| `enable` | `false` | Longhorn's volume backups and the databases' (`nixlab.database`) nightly dumps |
 | `target` | | `s3://<bucket>@<region>/<path>` or `nfs://<host>:/<export>` |
 | `s3Endpoint` | `""` | for S3 providers other than AWS (R2, B2, MinIO, ...) |
 | `schedule` / `retain` | `"0 2 * * *"` / `14` | when volume backups run (the nodes' time zone; keep it outside the upgrades' reboot window), and how many are kept |
-| `dumpSchedule` | `"30 1 * * *"` | the Nextcloud dump; before `schedule` |
+| `dumpSchedule` | `"30 1 * * *"` | the databases' dumps (`nixlab.database`); before `schedule` |
 | `offsite` | off | `{ enable; target; s3Endpoint; schedule; }`: a nightly copy of an NFS store to S3 |
 | `apps` | off | `{ enable; schedule; retain; volumes; }`: per-app backups |
 

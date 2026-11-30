@@ -36,12 +36,9 @@ let
       // extra
     );
   # Single sign-on (the other Caddyfile), and the VPN's Caddy for vpn apps
-  # alone (no Nextcloud, no single sign-on).
+  # alone (no single sign-on).
   ssoVpn = mkTestLab (variants.sso // { extraAppModules = [ (vpnApp { }) ]; });
-  appsOnly = mkTestLab {
-    overrides.nextcloud.enable = false;
-    extraAppModules = [ (vpnApp { }) ];
-  };
+  appsOnly = mkTestLab { extraAppModules = [ (vpnApp { }) ]; };
   edgeVpn = mkTestLab (variants.edge // { extraAppModules = [ (vpnApp { }) ]; });
   renders = lab: (builtins.tryEval lab.nixidyEnv.environmentPackage.drvPath).success;
   refused = args: !(renders (mkTestLab args));
@@ -158,13 +155,13 @@ in
       c.spec.dnsNames == [ (host "vault") ]
       && c.spec.secretName == "vpn-vault-yourdomain-example-com"
       && c.metadata.namespace == "wireguard-system"
-      && (object labs.exposure "wireguard" "Certificate" "nextcloud-tls") != null
-    ) "a cert-manager Certificate per vpn host, in the VPN's namespace (next to Nextcloud's)")
+      && (object ssoVpn "wireguard" "Certificate" "sso-tls") != null
+    ) "a cert-manager Certificate per vpn host, in the VPN's namespace (next to single sign-on's)")
     (is (
       lib.elem "vpn-vault-yourdomain-example-com" (
-        map (s: s.secret.name) (certsVolume labs.exposure).projected.sources
+        map (s: s.secret.name) (certsVolume ssoVpn).projected.sources
       )
-      && lib.elem "nextcloud-tls" (map (s: s.secret.name) (certsVolume labs.exposure).projected.sources)
+      && lib.elem "sso-tls" (map (s: s.secret.name) (certsVolume ssoVpn).projected.sources)
       && lib.elem {
         name = "certs";
         mountPath = "/certs";
@@ -175,17 +172,17 @@ in
       )
     ) "every certificate mounted in Caddy at /certs/<name>/, and a renewal of any restarts it")
     (is (
-      lib.hasInfix "tls /certs/nextcloud-tls/tls.crt" (caddyfile labs.exposure)
-      && lib.hasInfix "X-Remote-User \"alice\"" (caddyfile labs.exposure)
-      && lib.hasInfix "@nextcloud {" (caddyfile ssoVpn)
+      lib.hasInfix "tls /certs/sso-tls/tls.crt" (caddyfile ssoVpn)
+      && lib.hasInfix "X-Remote-User \"alice\"" (caddyfile ssoVpn)
       && lib.hasInfix "${host "vault"}:443 {" (caddyfile ssoVpn)
-    ) "Nextcloud's VPN path (header login, and single sign-on's) keeps working next to vpn apps")
+    ) "single sign-on's VPN path keeps working next to vpn apps")
     (is (
       (caddy appsOnly) != null
-      && !(lib.hasInfix "nextcloud-tls" (caddyfile appsOnly))
-      && object appsOnly "wireguard" "Certificate" "nextcloud-tls" == null
+      && !(lib.hasInfix "sso-tls" (caddyfile appsOnly))
+      && object appsOnly "wireguard" "Certificate" "sso-tls" == null
       && lib.hasInfix "${host "vault"}:443 {" (caddyfile appsOnly)
-    ) "without Nextcloud and single sign-on, the VPN's Caddy runs for vpn apps alone")
+      && !(lib.hasInfix "X-Remote-User" (caddyfile appsOnly))
+    ) "without single sign-on, the VPN's Caddy runs for vpn apps alone")
     # DNS: Pi-hole points at the VPN, nothing public.
     (is (lib.elem "address=/${host "vault"}/10.0.100.1" (piholeDns labs.exposure).customDnsEntries) "Pi-hole resolves a vpn host to the VPN server address")
     (is (
