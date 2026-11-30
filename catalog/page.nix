@@ -1,4 +1,4 @@
-# docs/catalog.md, generated from the catalog's entries (tests/default.nix
+# docs/catalog.md, generated from the catalog's entries (tests/unit/docs.nix
 # checks the page is up to date).
 { lib }:
 

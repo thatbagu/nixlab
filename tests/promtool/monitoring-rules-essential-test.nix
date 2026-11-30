@@ -1,5 +1,5 @@
 # promtool unit tests for modules/k8s/platform/core/monitoring-rules-essential.nix
-# (given the scrape jobs "longhorn" and "cert-manager": tests/default.nix).
+# (given the scrape jobs "longhorn" and "cert-manager": tests/unit/monitoring.nix).
 {
   rule_files = [ "rules.yaml" ];
   evaluation_interval = "1m";

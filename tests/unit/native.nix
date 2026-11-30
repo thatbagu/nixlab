@@ -1,0 +1,435 @@
+# Native apps (Podman or a NixOS module on a node): the platform's side and the
+# node's, their settings and their data on the NAS.
+{
+  baseVars,
+  expect,
+  is,
+  labs,
+  lib,
+  master,
+  mkTestLab,
+  object,
+  pkgs,
+  variants,
+}:
+
+{
+  # Native apps: the platform's side (route to the node) and the node's.
+  native-apps =
+    let
+      lab = labs.native-apps;
+      m = master lab;
+      obj =
+        app: kind: lib.findFirst (o: o.kind == kind) null lab.nixidyEnv.config.applications.${app}.objects;
+      slice = obj "whoami" "EndpointSlice";
+      refused =
+        changes:
+        !(builtins.tryEval
+          (mkTestLab (
+            lib.recursiveUpdate { overrides.nodes.tmaster.address = "192.168.1.10"; } {
+              extraAppModules = [
+                (
+                  { nixlab, ... }:
+                  nixlab.app (
+                    {
+                      name = "x";
+                      port = 8080;
+                      image = "x";
+                      runtime = "native";
+                      node = "tmaster";
+                    }
+                    // changes
+                  )
+                )
+              ];
+            }
+          )).nixidyEnv.environmentPackage.drvPath
+        ).success;
+    in
+    expect "native-apps" [
+      (is (
+        !(obj "whoami" "Service").spec ? selector
+        &&
+          lib.head slice.endpoints == {
+            addresses = [ "192.168.1.10" ];
+            conditions.ready = true;
+          }
+        && (lib.head slice.ports).port == 8080
+      ) "the gateway reaches it at the node's address and port")
+      (is (
+        (lib.head (lib.head (obj "whoami" "HTTPRoute").spec.rules).backendRefs).name == "whoami"
+        && lib.elem "whoami.yourdomain.example.com" lab.nixidyEnv.config.nixlab.gateway.hosts
+      ) "it gets a route, a listener and a certificate")
+      (is (
+        obj "whoami" "Deployment" == null && obj "k8sapp" "Deployment" != null
+      ) "native: no pods; Kubernetes: as webApp")
+      (is (refused { auth = true; }) "auth = true on a native app is refused, not silently dropped")
+      (is
+        (
+          lib.hasInfix "--ctdir ORIGINAL --ctorigdstport 8080 -j nixlab-native" m.networking.firewall.extraCommands
+          && lib.hasInfix "iptables -A nixlab-native -s 192.168.1.10 -j RETURN" m.networking.firewall.extraCommands
+          && lib.hasInfix "iptables -A nixlab-native -j DROP" m.networking.firewall.extraCommands
+        )
+        "a container app's published port is kept to the lab's own machines (Podman forwards it past the input rules)"
+      )
+      (is
+        (
+          lib.hasInfix "iptables -A nixos-fw -p tcp -s 192.168.1.10 --dport 3001 -j nixos-fw-accept" m.networking.firewall.extraCommands
+          && !lib.hasInfix "--dport 8080 -j nixos-fw-accept" m.networking.firewall.extraCommands
+        )
+        "a NixOS-module app's port takes the nodes' addresses (the gateway on another node comes masqueraded as it), not the LAN"
+      )
+      (is (
+        m.virtualisation.oci-containers.containers.whoami.image == "docker.io/traefik/whoami:v1.11.0"
+        && m.virtualisation.oci-containers.containers.whoami.ports == [ "8080:8080" ]
+        &&
+          m.virtualisation.oci-containers.containers.whoami.volumes == [ "/var/lib/nixlab/whoami/data:/data" ]
+      ) "a container app runs under Podman on its node")
+      (is (
+        m.virtualisation.oci-containers.containers.whoami.environmentFiles
+        == [ m.sops.templates."native-whoami.env".path ]
+        && lib.hasInfix "API_KEY=" m.sops.templates."native-whoami.env".content
+      ) "its Secrets reach the container (an env file from sops)")
+      (is (
+        m.virtualisation.oci-containers.containers.whoami.entrypoint == "/whoami"
+        &&
+          m.virtualisation.oci-containers.containers.whoami.cmd == [
+            "--port"
+            "8080"
+          ]
+      ) "its command becomes the container's entrypoint and arguments")
+      (is m.services.uptime-kuma.enable "a NixOS-module app runs from its module")
+      (is (lib.all
+        (d: lib.elem d (map (x: x.directory or x) m.environment.persistence."/persist".directories))
+        [
+          "/var/lib/nixlab/whoami/data"
+          "/var/lib/private/uptime-kuma"
+        ]
+      ) "its data is kept across reboots (DynamicUser services: /var/lib/private)")
+      (is (
+        m.sops.secrets.native-whoami-API_KEY.key == "stringData/api-key"
+        && lib.hasSuffix "myapp/myapp-credentials.yaml" (
+          toString m.sops.secrets.native-whoami-API_KEY.sopsFile
+        )
+      ) "its Secret comes from the same secrets/k8s file")
+      (is (
+        m.services.restic.backups.nixlab-whoami.repository
+        == "s3:https://r2.example.com/homelab-backup/longhorn/volsync/myapp-whoami"
+        && m.services.restic.backups.nixlab-kuma.paths == [ "/var/lib/private/uptime-kuma" ]
+      ) "backed up to the same S3 target as Kubernetes apps' volumes, one repository per app")
+      (is (
+        lib.elem "--keep-within 7d" m.services.restic.backups.nixlab-whoami.pruneOpts
+        && lib.elem "--keep-daily 7" m.services.restic.backups.nixlab-whoami.pruneOpts
+      ) "its backups are kept as retain says, within included")
+      (is (
+        m.services.restic.backups.nixlab-whoami.timerConfig.OnCalendar == "*-*-* 2:15:00 UTC"
+      ) "on backups.apps.schedule, in UTC as on Kubernetes")
+      (is (
+        lib.hasInfix "podman-whoami.service" m.services.restic.backups.nixlab-whoami.backupPrepareCommand
+        && lib.hasInfix "systemctl stop" m.services.restic.backups.nixlab-whoami.backupPrepareCommand
+        && lib.hasInfix "uptime-kuma.service" m.services.restic.backups.nixlab-kuma.backupPrepareCommand
+        && lib.hasInfix "systemctl start" m.services.restic.backups.nixlab-kuma.backupCleanupCommand
+      ) "the app stops while it's backed up (its files at rest), and starts again after")
+      (is (
+        let
+          c = (import ../../lib { inherit lib; }).cron.toCalendar "test";
+          refused = cron: !(builtins.tryEval (c cron)).success;
+        in
+        c "15 2 * * *" == "*-*-* 2:15:00 UTC"
+        && c "0 3 * * 0" == "Sun *-*-* 3:0:00 UTC"
+        && c "30 1 * * 1-5" == "Mon..Fri *-*-* 1:30:00 UTC"
+        && c "0 */6 * * *" == "*-*-* 0/6:0:00 UTC"
+        && c "*/15 * * * *" == "*-*-* *:0/15:00 UTC"
+        && c "0 1,13 * * *" == "*-*-* 1,13:0:00 UTC"
+        && refused "0 2 1 * *"
+        && refused "@daily"
+        && refused "0 2-4 * * *"
+      ) "a backup cron becomes a systemd calendar, or is refused (not silently daily)")
+      (is (
+        (import ../../lib/build/apps-data.nix {
+          inherit lib pkgs;
+          inherit (lab.nixidyEnv) config;
+        }).native.kuma.nativeDirs."/var/lib/uptime-kuma" == "/var/lib/private/uptime-kuma"
+      ) "move-app knows where a DynamicUser app's state is kept on its node (as the node persists it)")
+      (is (
+        !((master labs.default).virtualisation.oci-containers.containers ? whoami)
+      ) "nothing native without native apps")
+      (is (
+        lib.hasInfix "uptime-kuma.service" (master labs.native-apps-monitored)
+        .systemd.services.nixlab-native-apps-metrics.script
+        && lib.hasInfix "podman-whoami.service" (master labs.native-apps-monitored)
+        .systemd.services.nixlab-native-apps-metrics.script
+      ) "monitored: its unit's state goes to node-exporter")
+      (is (refused { node = "nope"; }) "an unknown node is refused")
+      (is (refused { runtime = "nativ"; }) "an unknown runtime is refused")
+    ];
+
+  # Natively, webApp's settings carry over or are refused by name, never
+  # dropped: resources, runAsUser, hostAliases, args as Podman options,
+  # responseHeaders on the gateway (Kubernetes' and Caddy).
+  native-settings =
+    let
+      app =
+        extra:
+        { nixlab, ... }:
+        nixlab.app (
+          {
+            name = "web";
+            port = 8080;
+            image = "docker.io/traefik/whoami:v1.11.0";
+            state."/data" = "1Gi";
+            runtime = "native";
+            node = "tmaster";
+            resources = {
+              limits = {
+                memory = "512Mi";
+                cpu = "500m";
+              };
+              requests.memory = "64Mi";
+            };
+            runAsUser = 1000;
+            hostAliases = [
+              {
+                ip = "10.0.0.1";
+                hostnames = [ "db.lan" ];
+              }
+            ];
+            args = [
+              "--port"
+              "8080"
+            ];
+            responseHeaders."X-Frame-Options" = "DENY";
+          }
+          // extra
+        );
+      lab = mkTestLab {
+        overrides.nodes.tmaster.address = "192.168.1.10";
+        extraAppModules = [ (app { }) ];
+      };
+      c = (master lab).virtualisation.oci-containers.containers.web;
+      route = object lab "web" "HTTPRoute" "web";
+      noKube = mkTestLab {
+        overrides = {
+          kubernetes.enable = false;
+          nodes.tmaster.address = "192.168.1.10";
+        };
+        extraAppModules = [ (app { }) ];
+      };
+      vhost = (master noKube).services.caddy.virtualHosts."web.yourdomain.example.com".extraConfig;
+      inherit
+        (import ../../lib/apps {
+          inherit lib;
+          userVars = baseVars;
+        })
+        nativeSettings
+        ;
+      errorsOf =
+        args: container:
+        (nativeSettings {
+          who = "nixlab.app x";
+          inherit args container;
+          own = [ "name" ];
+        }).errors;
+      refused =
+        changes:
+        !(builtins.tryEval
+          (mkTestLab {
+            overrides.nodes.tmaster.address = "192.168.1.10";
+            extraAppModules = [ (app changes) ];
+          }).nixidyEnv.environmentPackage.drvPath
+        ).success;
+    in
+    expect "native-settings" [
+      (is (lib.all (o: lib.elem o c.extraOptions) [
+        "--memory=536870912"
+        "--memory-reservation=67108864"
+        "--cpus=0.500"
+        "--user=1000:1000"
+        "--add-host=db.lan:10.0.0.1"
+      ]) "resources, runAsUser and hostAliases become Podman options: ${builtins.toJSON c.extraOptions}")
+      (is (
+        c.cmd == [
+          "--port"
+          "8080"
+        ]
+      ) "args reach the container (the image's entrypoint stays)")
+      (is (lib.elem "d /var/lib/nixlab/web/data 0750 1000 1000 -" (master lab).systemd.tmpfiles.rules) "with runAsUser, its data is its user's")
+      (is (lib.elem {
+        type = "ResponseHeaderModifier";
+        responseHeaderModifier.set = [
+          {
+            name = "X-Frame-Options";
+            value = "DENY";
+          }
+        ];
+      } (lib.head route.spec.rules).filters) "responseHeaders: on its route, as a webApp's")
+      (is (lib.hasInfix ''X-Frame-Options "DENY"'' vhost) "responseHeaders without Kubernetes: Caddy sets them")
+      (is (
+        lib.any (lib.hasInfix "vpnEgress isn't available natively") (
+          errorsOf {
+            vpnEgress.provider = "mullvad";
+          } true
+        )
+        && lib.any (lib.hasInfix "nixlab.app x (runtime = \"native\"): tpyo: unknown setting") (
+          errorsOf {
+            tpyo = 1;
+          } true
+        )
+        && lib.any (lib.hasInfix "resources is for a container") (
+          errorsOf {
+            resources.limits.memory = "1Gi";
+          } false
+        )
+        &&
+          errorsOf {
+            replicas = 1;
+            serviceAccountToken = false;
+            responseHeaders.A = "b";
+          } true == [ ]
+      ) "the error names the app and the setting (and what to do instead)")
+      (is (refused {
+        vpnEgress.provider = "mullvad";
+      }) "vpnEgress is refused natively (its traffic would go out directly)")
+      (is (refused { sidecars = [ { name = "x"; } ]; }) "sidecars are refused natively")
+      (is (refused { replicas = 2; }) "replicas other than 1 are refused natively")
+      (is (refused { tpyo = 1; }) "a typo is refused natively, as on Kubernetes")
+      (is (refused {
+        image = null;
+        nixos.services.uptime-kuma.enable = true;
+      }) "container settings with a NixOS module are refused (set them in the module)")
+      (is (refused { resources.limits.memory = "1.5Gi"; }) "a quantity Podman can't take is refused")
+    ];
+  native-settings-caddy =
+    pkgs.runCommand "native-settings-caddy" { nativeBuildInputs = [ pkgs.caddy ]; }
+      ''
+        export HOME=$TMPDIR
+        caddy adapt --config ${pkgs.writeText "Caddyfile" "web.yourdomain.example.com {\n${
+          (master (mkTestLab {
+            overrides = {
+              kubernetes.enable = false;
+              nodes.tmaster.address = "192.168.1.10";
+            };
+            extraAppModules = [
+              (
+                { nixlab, ... }:
+                nixlab.app {
+                  name = "web";
+                  port = 8080;
+                  image = "x";
+                  runtime = "native";
+                  node = "tmaster";
+                  responseHeaders."X-Frame-Options" = "DENY";
+                }
+              )
+            ];
+          })).services.caddy.virtualHosts."web.yourdomain.example.com".extraConfig
+        }\n}\n"} --adapter caddyfile > adapted.json
+        grep -q '"X-Frame-Options":\["DENY"\]' adapted.json || { cat adapted.json; exit 1; }
+        grep -q '"deferred":true' adapted.json || { echo "not deferred: the app's own header would win"; exit 1; }
+        touch $out
+      '';
+
+  # A NixOS-module app's env and secretEnv reach its systemd service.
+  native-module-env =
+    let
+      lab = mkTestLab {
+        overrides.nodes.tmaster.address = "192.168.1.10";
+        extraAppModules = [
+          (
+            { nixlab, ... }:
+            nixlab.app {
+              name = "kuma";
+              port = 3001;
+              state."/var/lib/uptime-kuma" = "1Gi";
+              nixos.services.uptime-kuma.enable = true;
+              env.NIXLAB_TEST = "yes";
+              secretEnv.API_KEY = {
+                secret = "myapp-credentials";
+                key = "api-key";
+              };
+              runtime = "native";
+              node = "tmaster";
+            }
+          )
+        ];
+      };
+      m = master lab;
+      svc = m.systemd.services.uptime-kuma;
+    in
+    expect "native-module-env" [
+      (is (svc.environment.NIXLAB_TEST == "yes") "env: on the app's service (the one with its state)")
+      (is (
+        lib.elem m.sops.templates."native-kuma.env".path (lib.toList svc.serviceConfig.EnvironmentFile)
+        && lib.hasInfix "API_KEY=" m.sops.templates."native-kuma.env".content
+      ) "secretEnv: its sops env file, on the same service")
+      (is (
+        let
+          bad = mkTestLab {
+            overrides.nodes.tmaster.address = "192.168.1.10";
+            extraAppModules = [
+              (
+                { nixlab, ... }:
+                nixlab.app {
+                  name = "other";
+                  port = 3001;
+                  nixos.services.uptime-kuma.enable = true;
+                  env.X = "y";
+                  runtime = "native";
+                  node = "tmaster";
+                }
+              )
+            ];
+          };
+        in
+        !(builtins.tryEval (master bad).system.build.toplevel.drvPath).success
+      ) "when its service can't be told (no service named like the app, no state), env is refused")
+    ];
+
+  # A native app's data on the NAS: mounted on its node, served by the NAS.
+  native-nas =
+    let
+      lab = labs.native-nas;
+      m = master lab;
+      w = lab.nixosConfigurations.tworker.config;
+      refused =
+        changes:
+        !(builtins.tryEval
+          (mkTestLab (lib.recursiveUpdate variants.native-nas { overrides = changes; }))
+          .nixidyEnv.environmentPackage.drvPath
+        ).success;
+    in
+    expect "native-nas" [
+      (is (lib.any (
+        mt:
+        mt.where == "/var/lib/nixlab/notes/data"
+        && mt.what == "192.168.1.10:/tank/apps/notes/data"
+        && mt.type == "nfs"
+      ) w.systemd.mounts) "on its node, the data is an NFS mount from the NAS")
+      (is (
+        w.systemd.services.podman-notes.unitConfig.RequiresMountsFor == [ "/var/lib/nixlab/notes/data" ]
+      ) "the app starts once its data is mounted")
+      (is (
+        !(lib.elem "/var/lib/nixlab/notes/data" (
+          map (d: d.directory or d) w.environment.persistence."/persist".directories
+        ))
+        && !(w.services.restic.backups ? nixlab-notes)
+      ) "no local copy or restic job: the NAS keeps it (with its snapshots)")
+      (is (
+        lib.hasInfix "/tank/apps/notes 192.168.1.10(rw,sync,no_subtree_check,no_root_squash) 192.168.1.11(rw" m.services.nfs.server.exports
+        && m.services.nfs.server.enable
+      ) "the NAS exports it to the nodes only (any node: the app can move)")
+      (is (
+        lib.hasInfix "zfs create tank/apps/notes" m.systemd.services.nixlab-nas-pool.script
+        && lib.hasInfix "/tank/apps/notes/data" m.systemd.services.nixlab-nas-pool.script
+      ) "a dataset per app on the NAS")
+      (is (
+        lib.any (
+          mt: mt.where == "/var/lib/nixlab/shop/dbdata" && mt.what == "192.168.1.10:/tank/apps/shop/dbdata"
+        ) m.systemd.mounts
+        && lib.hasInfix "/tank/apps/shop/dbdata" m.systemd.services.nixlab-nas-pool.script
+      ) "a Compose app's named volumes are on the NAS too (mounted, and made there)")
+      (is (refused { nas.enable = false; }) "stateOn = nas without the NAS is refused")
+      (is (refused { nodes.tmaster.address = null; }) "stateOn = nas needs the NAS node's address")
+    ];
+
+}

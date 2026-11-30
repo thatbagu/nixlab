@@ -94,6 +94,6 @@ in
   '';
 })
 // {
-  # For the tests: the scaffold must render (tests/default.nix).
+  # For the tests: the scaffold must render (tests/labs.nix).
   inherit templateText;
 }

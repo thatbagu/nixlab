@@ -123,7 +123,7 @@
 
       # `nix fmt`: nixfmt (the official Nix style, RFC 166) over the whole
       # tree, through treefmt; CI checks it
-      # (tests/default.nix: formatting).
+      # (tests/unit/repo.nix: formatting).
       formatter.${system} = pkgs.nixfmt-tree;
 
       devShells.${system}.default = pkgs.mkShell {

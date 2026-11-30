@@ -37,7 +37,7 @@ Before starting something large, open an issue to discuss the approach.
 2. Make your changes. Keep commits focused - one logical change per commit.
 3. Open a pull request against `main`. Describe what changed and why.
 
-CI runs every check on your pull request (forks too: nixlab's binary cache is readable without a token). A new setting or feature comes with a test: usually a test configuration in `tests/default.nix` (it gets evaluation and render checks for free) and a few assertions; see [Testing & CI](https://thatbagu.github.io/nixlab/testing.html). If you also tried it on real machines, say so in the pull request.
+CI runs every check on your pull request (forks too: nixlab's binary cache is readable without a token). A new setting or feature comes with a test: usually a test configuration in `tests/labs.nix` (it gets evaluation and render checks for free) and a few assertions in `tests/unit/`; see [Testing & CI](https://thatbagu.github.io/nixlab/testing.html). If you also tried it on real machines, say so in the pull request.
 
 ## Code layout
 
