@@ -48,7 +48,7 @@ nixlab is a library flake; homelabs use it as an input (`nix flake init -t githu
 | Path | |
 |---|---|
 | `flake.nix` | `lib.mkFlake`, `lib.mkNixlab`, `templates.default`, checks |
-| `lib/` | the shared library: pure functions every part uses (`nodes`, `priorities`, `oci`, `catalog`, the app helpers), and `mk-nixlab.nix` / `mk-flake.nix`, which assemble a lab |
+| `lib/` | the shared library: pure functions every part uses (`nodes`, `priorities`, `oci`, `catalog`, ...), the app helpers (`apps/`, one file per helper) and the builders (`build/`: `mk-nixlab.nix` / `mk-flake.nix`, which assemble a lab) |
 | `modules/nixos/` | what runs on the nodes: `base/` on every node (the entry point `node.nix`, packages, SOPS, impermanence, disks, encryption, upgrades), `cluster/` k3s and the master's side of the cluster (bootstrap, handover to GitOps, node commands), `native/` what runs without Kubernetes (gateway, VPN, monitoring, apps), `extras/` the optional rest (NAS, power, Tailscale, the tunnel) |
 | `modules/k8s/` | the render only, as nixidy modules: the platform (`platform/{core,dns,vpn}`), the swappable GitOps engines, network stacks and gateways (`backends/{gitops,network,ingress}`), the Secrets' declarations (`secrets/`), the built-in apps (`apps/`), the catalog's wiring and the pinned charts (`charts/`) |
 | `modules/vars/` | the typed `vars.nix` settings (`options.nix`) and the settings derived from them (`derive.nix`, used by both sides) |

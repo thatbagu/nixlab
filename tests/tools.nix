@@ -19,7 +19,7 @@ let
     "cp -r ${../template} ../${dir} && chmod -R u+w ../${dir} && cd ../${dir} && git init -q && git add -A";
   init = env: "printf 'pw-test-1\\npw-test-1\\n' | ${env} nixlab-init";
   # The settings in vars.toml or vars.yaml, read as mkFlake reads them
-  # (lib/vars-file.nix): Nix's TOML reader; yq's JSON.
+  # (lib/build/vars-file.nix): Nix's TOML reader; yq's JSON.
   readToml = "builtins.fromTOML (builtins.readFile ./vars.toml)";
   readYaml = "builtins.fromJSON (builtins.readFile ./vars.json)";
   # The template's settings, but for the SSH key init writes.
@@ -91,7 +91,7 @@ testLib.mkSandboxTest {
         (sameAsTemplate readToml)
         (isClusterKey readToml)
         "git ls-files --error-unmatch vars.toml >/dev/null && ! git ls-files --error-unmatch vars.nix >/dev/null 2>&1"
-        "[ \"$(nix-instantiate --eval -E '(import ${../lib/vars-file.nix} { pkgs = null; }).find ./.')\" = '\"vars.toml\"' ]"
+        "[ \"$(nix-instantiate --eval -E '(import ${../lib/build/vars-file.nix} { pkgs = null; }).find ./.')\" = '\"vars.toml\"' ]"
       ];
     }
     {

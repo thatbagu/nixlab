@@ -35,7 +35,7 @@
       nixidyCli = inputs.nixidy.packages.${system}.default;
 
       # Everything (render, nodes, Colmena) from a set of vars.
-      mkNixlab = import ./lib/mk-nixlab.nix { inherit inputs; };
+      mkNixlab = import ./lib/build/mk-nixlab.nix { inherit inputs; };
       # The `nix run` helpers, built for a given vars.nix (tools/).
       # (They read the typed settings, like the rest of nixlab: modules/vars.)
       mkTools =
@@ -60,7 +60,7 @@
           inherit ((import ./modules/vars { inherit (pkgs) lib; } { inherit vars; })) vars;
         };
       # The whole flake of a homelab repo (template/flake.nix uses it).
-      mkFlake = import ./lib/mk-flake.nix { inherit inputs mkNixlab mkTools; };
+      mkFlake = import ./lib/build/mk-flake.nix { inherit inputs mkNixlab mkTools; };
     in
     {
       lib = { inherit mkFlake mkNixlab mkTools; };

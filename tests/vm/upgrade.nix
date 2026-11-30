@@ -23,8 +23,15 @@ let
   };
   # The previous release's code, with today's inputs (what changes between
   # releases is nixlab's own render; inputs have their own update checks).
-  # Since v0.32.0, mk-nixlab is in lib/ (before: system/).
-  previousMkNixlab = import "${previous}/lib/mk-nixlab.nix" { inherit inputs; };
+  # mk-nixlab is in lib/build/ since the release after v0.32.0, in lib/
+  # from v0.32.0 (before: system/): whichever the previous release has.
+  previousMkNixlab =
+    let
+      build = "${previous}/lib/build/mk-nixlab.nix";
+    in
+    import (if builtins.pathExists build then build else "${previous}/lib/mk-nixlab.nix") {
+      inherit inputs;
+    };
   # (Arguments newer than that release, like secretsDir, it doesn't take.)
   before = (previousMkNixlab (removeAttrs labArgs [ "secretsDir" ])).nixidyEnv.environmentPackage;
   after = (mkTestLab { }).nixidyEnv.environmentPackage;

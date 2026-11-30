@@ -16,7 +16,7 @@ in
 {
   src,
   # vars.nix, vars.toml or vars.yaml (vars.yml): the same settings in three
-  # formats, one file per repo (docs/configuration.md; lib/vars-file.nix).
+  # formats, one file per repo (docs/configuration.md; lib/build/vars-file.nix).
   varsFile ? varsFiles.find src,
   vars ? varsFiles.read (src + "/${varsFile}"),
   secretsFile ? src + "/secrets.yaml",
@@ -93,7 +93,7 @@ in
       vm = {
         type = "app";
         program = "${
-          import ../tools/local-vm.nix {
+          import ../../tools/local-vm.nix {
             inherit
               lib
               pkgs

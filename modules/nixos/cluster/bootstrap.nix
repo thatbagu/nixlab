@@ -1,5 +1,5 @@
 # nixidyEnv and userVars are special arguments from mkNixlab
-# (lib/mk-nixlab.nix).
+# (lib/build/mk-nixlab.nix).
 {
   config,
   lib,

@@ -25,7 +25,7 @@ nixlab render                                    # in the lab's dev shell: the m
 | Path | What's there |
 |---|---|
 | `flake.nix` | `lib.mkFlake`, `lib.mkNixlab`, `lib.mkTools`, the template, the checks |
-| `lib/` | the shared library, given to every part as `nixlab`: `nodes`, `priorities`, `oci` (a NixOS app as a container), `catalog`, the app helpers (`k8s-apps.nix`), and `mk-nixlab.nix` / `mk-flake.nix`, which assemble a lab |
+| `lib/` | the shared library, given to every part as `nixlab`: `nodes`, `priorities`, `oci` (a NixOS app as a container), `catalog`, the app helpers (`apps/`: `web-app.nix`, `app.nix`, `compose-app.nix`, `chart-app.nix`, `database.nix`, and what they share). `build/` holds what assembles a lab rather than what's in it: `mk-nixlab.nix`, `mk-flake.nix` (with `vars-file.nix`, reading a repo's settings) and `apps-data.nix` (what the tools know about the apps) |
 | `modules/nixos/` | what runs on the nodes: `base/` on every node (`node.nix`, the entry point; packages, SOPS, impermanence, disks, encryption, upgrades), `cluster/` k3s and the master's side of the cluster (its bootstrap, the handover to GitOps, its node commands), `native/` the gateway, VPN, monitoring and apps without Kubernetes, `extras/` NAS, power, Tailscale and the tunnel |
 | `modules/k8s/` | the Kubernetes render, as nixidy modules: the platform (`platform/`), the built-in apps (`apps/`), the catalog's wiring, the GitOps engines, network stacks and gateways (`backends/`), the Secrets' declarations (`secrets/`), the pinned charts (`charts/`) |
 | `modules/vars/` | the typed `vars.nix` settings (`options.nix`), the settings derived from them for both sides (`derive.nix`) and the Settings Reference generator |
@@ -35,7 +35,7 @@ nixlab render                                    # in the lab's dev shell: the m
 | `tests/` | everything `nix flake check` runs |
 | `docs/` | this site (mdBook) |
 
-A lab is assembled in one place: `lib/mk-nixlab.nix` evaluates the user's settings against `modules/vars/`, then builds every node from `modules/nixos/base/node.nix` and the modules next to it, and the Kubernetes render from `modules/k8s/` plus the user's `apps/`. Settings reach every module as arguments, never by importing a file.
+A lab is assembled in one place: `lib/build/mk-nixlab.nix` evaluates the user's settings against `modules/vars/`, then builds every node from `modules/nixos/base/node.nix` and the modules next to it, and the Kubernetes render from `modules/k8s/` plus the user's `apps/`. Settings reach every module as arguments, never by importing a file.
 
 **Formatting:** `nix fmt` formats every Nix file with nixfmt, the official style (RFC 166) that nixpkgs uses; the `formatting` check, run by CI's `lint` job, fails on anything unformatted. The one-time reformat is in `.git-blame-ignore-revs`, so `git blame` can skip it (`git config blame.ignoreRevsFile .git-blame-ignore-revs`).
 

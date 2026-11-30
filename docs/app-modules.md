@@ -9,7 +9,7 @@ An app file in `apps/` is a [nixidy](https://nixidy.dev) module. It receives:
 - `charts`: the Helm charts pinned in nixlab and in your `charts/`, as `charts.<repo>.<chart>`
 - `lib`: nixpkgs' lib
 
-A helper returns a module, so an app file can be just the helper call, or several merged with `lib.mkMerge [ ... ]`. The helpers live in nixlab's `lib/k8s-apps.nix`: read it to see exactly what each one renders. `nixlab render` puts the result in `./result/<app>/`.
+A helper returns a module, so an app file can be just the helper call, or several merged with `lib.mkMerge [ ... ]`. The helpers live in nixlab's `lib/apps/`, one file each (`web-app.nix`, `app.nix`, ...): read them to see exactly what each one renders. `nixlab render` puts the result in `./result/<app>/`.
 
 ## The helpers at a glance
 

@@ -457,7 +457,7 @@ let
     };
   };
   grafanaRouted = m.flavor != "light" && vars.layers.ingress;
-  # Your LAN and the VPN only (lib/k8s-apps.nix exposeRoute).
+  # Your LAN and the VPN only (lib/apps/common.nix exposeRoute).
   grafanaExposed = nixlab.exposeRoute {
     name = "grafana";
     inherit namespace;

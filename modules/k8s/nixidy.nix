@@ -1,4 +1,4 @@
-# Special arguments (from mkNixlab, lib/mk-nixlab.nix): userVars
+# Special arguments (from mkNixlab, lib/build/mk-nixlab.nix): userVars
 # (vars.nix), appsDir (apps/), extraAppModules (more app modules, e.g. tests).
 {
   lib,
