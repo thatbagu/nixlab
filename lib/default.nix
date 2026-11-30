@@ -13,6 +13,8 @@
 {
   lib,
   userVars ? null,
+  # Your catalog entries (mkFlake's extraCatalog), over nixlab's.
+  extraCatalog ? null,
 }:
 
 let
@@ -22,7 +24,14 @@ let
   ddns = import ./ddns.nix { inherit lib; };
   cron = import ./cron.nix { inherit lib; };
   nativeState = import ./native-state.nix { inherit lib; };
-  catalog = import ./catalog.nix { inherit lib oci priorities; };
+  catalog = import ./catalog.nix {
+    inherit
+      lib
+      oci
+      priorities
+      extraCatalog
+      ;
+  };
 in
 {
   inherit

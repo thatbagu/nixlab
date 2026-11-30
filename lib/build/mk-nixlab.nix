@@ -15,6 +15,7 @@
   chartsDir ? null, # your Helm charts: <dir>/<repo>/<chart>/default.nix (docs/adding-charts.md)
   extraSecrets ? [ ], # more Kubernetes Secrets (format: modules/k8s/secrets/default.nix)
   allowUnencryptedSecrets ? false, # tests only: plaintext Kubernetes Secrets may be rendered
+  extraCatalog ? null, # your catalog entries (a directory or an attrset), over nixlab's: catalog/default.nix
 }:
 
 let
@@ -30,7 +31,9 @@ let
   # plus your extraVarsModules' settings.
   # The shared library (lib/), for the NixOS modules and mkNixlab itself.
   nixlabLib = import ../. { inherit lib; };
-  varsEval = import ../../modules/vars { inherit lib; } { inherit vars extraVarsModules; };
+  varsEval = import ../../modules/vars { inherit lib; } {
+    inherit vars extraVarsModules extraCatalog;
+  };
   allVars = varsEval.vars;
 
   # vars.nix mistakes (the failed checks across settings, modules/vars/derived.nix):
@@ -40,13 +43,9 @@ let
     # The catalog (catalog/, vars.nix apps): names it has, and somewhere to run.
     ++ (
       let
-        c = import ../../modules/k8s/catalog.nix {
-          inherit lib;
-          userVars = allVars;
-        };
+        c = catalogChecks;
       in
       map (n: "apps.${n}: there's no ${n} in nixlab's catalog (docs: App Catalog lists them)") c.unknown
-      ++ c.unknownSettings
       ++ c.formErrors
       ++ lib.concatMap (
         n:
@@ -57,6 +56,12 @@ let
         ) "apps.${n}: no node to run it on (give it apps.${n}.node, or a node master = true)"
       ) (lib.attrNames (lib.filterAttrs (_: a: a.enable or false) (allVars.apps or { })))
     );
+  # The catalog's apps as vars.nix turns them on: its mistakes (above) and
+  # its warnings (overrides for the side an app doesn't run on).
+  catalogChecks = import ../../modules/k8s/catalog.nix {
+    inherit lib extraCatalog;
+    userVars = allVars;
+  };
   # Without Kubernetes, every app must run natively.
   kube = allVars.kubernetes.enable or true;
   needsKubernetes =
@@ -82,7 +87,7 @@ let
     else if !kube && x ? environmentPackage && needsKubernetes x != [ ] then
       throw "nixlab: kubernetes.enable = false, but these apps run on Kubernetes: ${lib.concatStringsSep ", " (needsKubernetes x)}. Give them runtime = \"native\" (nixlab.app), or turn Kubernetes on."
     else
-      lib.foldr lib.warn (varsEval.check x) varsEval.warnings;
+      lib.foldr lib.warn (varsEval.check x) (varsEval.warnings ++ catalogChecks.warnings);
 
   nixidyEnvs = builtins.mapAttrs (_: checked) (
     inputs.nixidy.lib.mkEnvs {
@@ -95,12 +100,14 @@ let
           secretsDir
           extraSecrets
           allowUnencryptedSecrets
+          extraCatalog
           ;
         userVars = allVars;
         # The shared library, with the helpers for apps/ (nixlab.webApp, ...):
         # lib/.
         nixlab = import ../. {
           inherit (nixpkgs) lib;
+          inherit extraCatalog;
           userVars = allVars;
         };
       };
@@ -200,13 +207,15 @@ let
         }:
         let
           c = import ../../modules/k8s/catalog.nix {
-            inherit lib;
+            inherit lib extraCatalog;
             userVars = allVars;
             nixpkgs = inputs.nixpkgs.narHash or "";
           };
           img = (import ../. { inherit lib; }).catalog;
+          # (An entry with a Kubernetes side of its own pulls its image.)
+          translated = builtins.filter (a: a.kind == "translated") c.kubernetesApps;
         in
-        lib.mkIf ((allVars.kubernetes.enable or true) && c.kubernetesApps != [ ]) {
+        lib.mkIf ((allVars.kubernetes.enable or true) && translated != [ ]) {
           services.k3s.images = map (
             a:
             img.image {
@@ -216,7 +225,7 @@ let
               inherit (config.system) stateVersion;
               tag = c.tagOf a.name a.settings;
             }
-          ) c.kubernetesApps;
+          ) translated;
         }
       )
     ]
@@ -228,7 +237,7 @@ let
     );
 in
 {
-  inherit nixidyEnvs nixidyEnv;
+  inherit nixidyEnvs nixidyEnv extraCatalog;
   # The typed settings, as the modules get them (userVars).
   vars = allVars;
   # The typed options, for docs/options/.

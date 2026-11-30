@@ -7,6 +7,7 @@
   lib,
   master,
   mkTestLab,
+  mkTools,
   object,
   pkgs,
   typedVars,
@@ -87,40 +88,40 @@
         !(entries.vaultwarden.native.nixos { host = "v.example.com"; })
         .services.vaultwarden.config.SIGNUPS_ALLOWED
         && (master (
-          mkTestLab (lib.recursiveUpdate variants.catalog { overrides.apps.vaultwarden.signups = true; })
+          mkTestLab (
+            lib.recursiveUpdate variants.catalog {
+              overrides.apps.vaultwarden.native.services.vaultwarden.config.SIGNUPS_ALLOWED = true;
+            }
+          )
         )).services.vaultwarden.config.SIGNUPS_ALLOWED
-      ) "Vaultwarden: no sign-ups unless asked (signups = true)")
+      ) "Vaultwarden: no sign-ups unless asked (apps.vaultwarden.native)")
       (is (refused {
         apps.vaultwarden.singups = true;
       }) "a misspelled app setting is refused, not ignored")
-      (is (
-        (import ../../modules/k8s/catalog.nix {
-          inherit lib;
-          userVars.apps.vaultwarden = {
-            enable = true;
-            singups = true;
-          };
-        }).unknownSettings == [
-          "apps.vaultwarden.singups: unknown setting (known: auth, enable, exposure, host, nixos, node, runtime, sso, vpnGroups, signups)"
-        ]
-      ) "an unknown app setting is named, with the known ones")
-      (is (
-        (import ../../modules/k8s/catalog.nix {
-          inherit lib;
-          userVars.apps = lib.mapAttrs (
-            _: e:
-            {
+      (is
+        (
+          refused {
+            apps.forgejo = {
               enable = true;
-              host = null;
-              node = null;
-              runtime = null;
-              nixos = { };
-              auth = false;
-            }
-            // lib.mapAttrs (_: _: null) (e.meta.settings or { })
-          ) entries;
-        }).unknownSettings == [ ]
-      ) "every catalog app's typed and documented settings are accepted")
+              mirrors = "https://github.com/thatbagu/nixlab";
+            };
+          }
+          && refused { apps.vaultwarden.nixos.services.vaultwarden.config.SMTP_HOST = "x"; }
+        )
+        "an entry's settings are typed (a wrong type is refused), and apps.<name>.nixos is gone (apps.<name>.native)"
+      )
+      (is (
+        let
+          apps =
+            (import ../../modules/vars { inherit lib; } { vars = baseVars; }).options.apps.type.getSubOptions
+              [ ];
+          forgejo = apps.forgejo.type.getSubOptions [ ];
+        in
+        lib.all (n: apps ? ${n}) (lib.attrNames entries)
+        && forgejo.mirrors.default == [ ]
+        && forgejo.mirrors.type.description == "list of string"
+        && (apps.nextcloud.type.getSubOptions [ ]).dataSize.default == "50Gi"
+      ) "every catalog app is typed in vars.nix, with its entry's settings and their defaults")
       (is (
         let
           lanOnly = "@outside not remote_ip 192.168.1.0/24 10.0.100.0/24 127.0.0.1/8 ::1";
@@ -152,23 +153,26 @@
           apps.vaultwarden.exposure = "lan";
         })
       ) "Vaultwarden is VPN-only by default (so it needs the VPN, or another exposure)")
-      (is (
-        let
-          c = master (
-            mkTestLab (
-              lib.recursiveUpdate variants.catalog {
-                overrides.apps.vaultwarden.nixos.services.vaultwarden.config = {
-                  SMTP_HOST = "smtp.example.com";
-                  SIGNUPS_ALLOWED = true;
-                };
-              }
-            )
-          );
-        in
-        c.services.vaultwarden.config.SMTP_HOST == "smtp.example.com"
-        && c.services.vaultwarden.config.SIGNUPS_ALLOWED
-        && c.services.vaultwarden.config.ROCKET_PORT == 8222
-      ) "apps.<name>.nixos reaches the app's service, and wins over the catalog's values (the rest stay)")
+      (is
+        (
+          let
+            c = master (
+              mkTestLab (
+                lib.recursiveUpdate variants.catalog {
+                  overrides.apps.vaultwarden.native.services.vaultwarden.config = {
+                    SMTP_HOST = "smtp.example.com";
+                    SIGNUPS_ALLOWED = true;
+                  };
+                }
+              )
+            );
+          in
+          c.services.vaultwarden.config.SMTP_HOST == "smtp.example.com"
+          && c.services.vaultwarden.config.SIGNUPS_ALLOWED
+          && c.services.vaultwarden.config.ROCKET_PORT == 8222
+        )
+        "apps.<name>.native reaches the app's service, and wins over the catalog's values (the rest stay)"
+      )
       # Forgejo: no mirrors by default, as many as listed, none
       # with [ ]; its own module (native.extra) comes in with the settings.
       (is (!(forgejoDefault.systemd.services ? forgejo-mirrors)) "Forgejo: no mirrors by default")
@@ -513,7 +517,7 @@
               "/apps/user_oidc/code"
               "/index.php/apps/user_oidc/code"
             ]
-          && e.meta.settings ? dataSize
+          && e.settings.dataSize.default == "50Gi"
         )
         "the entry: only VPN users by default, single sign-on through user_oidc, its files' size as a setting"
       )
@@ -680,12 +684,12 @@
             );
           other = mkTestLab (
             lib.recursiveUpdate variants.catalog-k8s {
-              overrides.apps.vaultwarden.nixos.services.vaultwarden.config.SMTP_HOST = "other.example.com";
+              overrides.apps.vaultwarden.native.services.vaultwarden.config.SMTP_HOST = "other.example.com";
             }
           );
         in
         tag lab != tag other
-      ) "apps.<name>.nixos changes the image (its tag), as it changes the native service")
+      ) "apps.<name>.native changes a translated app's image (its tag), as it changes the native service")
       (is (
         native ? uptime-kuma
         && native.uptime-kuma.node == "tmaster"
@@ -749,5 +753,369 @@
         "exposure: vpnGroups without \"vpn\", or naming an unknown group, is refused, and so is an exposure for the proxies (public by nature)"
       )
     ];
+
+  # Catalog entries v2 (catalog/default.nix), with the test-only entries of
+  # tests/catalog/ as a repo's own (extraCatalog): a Kubernetes side of
+  # their own, nixlab's settings typed, overrides per runtime, the data's
+  # paths for the runtime switch, and an entry of yours over nixlab's.
+  catalog-entries =
+    let
+      extraCatalog = ../catalog;
+      c = (import ../../lib { inherit lib extraCatalog; }).catalog;
+      # vars.nix as typed settings, with these entries (mkNixlab's view).
+      typedWith = vars: (import ../../modules/vars { inherit lib; } { inherit vars extraCatalog; }).vars;
+      labWith =
+        apps:
+        mkTestLab {
+          inherit extraCatalog;
+          overrides = { inherit apps; };
+        };
+      lab = labWith {
+        whoami = {
+          enable = true;
+          greeting = "hello";
+          kubernetes.env.EXTRA = "1";
+        };
+        jellyfin = {
+          enable = true;
+          runtime = "native";
+        };
+      };
+      env = lab.nixidyEnv.config;
+      obj = kind: lib.findFirst (o: o.kind == kind) null env.applications.whoami.objects;
+      container = lib.head (obj "Deployment").spec.template.spec.containers;
+      envOf = c: lib.listToAttrs (map (e: lib.nameValuePair e.name e.value) c.env);
+      # Natively, with a NixOS override.
+      native = master (labWith {
+        whoami = {
+          enable = true;
+          runtime = "native";
+          native.systemd.services.whoami.environment.WHOAMI_NAME = "mine";
+        };
+      });
+      catalogOf =
+        apps:
+        import ../../modules/k8s/catalog.nix {
+          inherit lib extraCatalog;
+          userVars = typedWith (lib.recursiveUpdate baseVars { inherit apps; });
+        };
+      refused = apps: !(builtins.tryEval (labWith apps).nixidyEnv.environmentPackage.drvPath).success;
+      appsData = import ../../lib/build/apps-data.nix {
+        inherit lib extraCatalog;
+        config = env;
+        userVars = typedWith (
+          lib.recursiveUpdate baseVars {
+            apps = {
+              whoami.enable = true;
+              jellyfin = {
+                enable = true;
+                runtime = "native";
+              };
+            };
+          }
+        );
+      };
+      chart = labWith {
+        chartdemo = {
+          enable = true;
+          kubernetes.deployment = {
+            replicas = 2;
+            podAnnotations = null;
+          };
+        };
+      };
+      release = chart.nixidyEnv.config.applications.chartdemo.helm.releases.chartdemo;
+      # An image entry without a NixOS form (echo): with single sign-on and
+      # lists of your own for its pod; with null for a webApp argument.
+      objsOf =
+        apps: overrides:
+        (mkTestLab {
+          inherit extraCatalog;
+          overrides = lib.recursiveUpdate overrides { inherit apps; };
+        }).nixidyEnv.config.applications.echo.objects;
+      podOf = objs: (lib.findFirst (o: o.kind == "Deployment") null objs).spec.template.spec;
+      echo = objsOf { echo.enable = true; } { };
+      echoSso = objsOf {
+        echo = {
+          enable = true;
+          kubernetes = {
+            extraVolumes = [
+              {
+                name = "mine";
+                emptyDir = { };
+              }
+            ];
+            extraMounts = [
+              {
+                name = "mine";
+                mountPath = "/mine";
+              }
+            ];
+          };
+        };
+      } variants.sso.overrides;
+      echoRoot = objsOf {
+        echo = {
+          enable = true;
+          kubernetes.runAsUser = null;
+        };
+      } { };
+      # The image's tag of a translated entry, with the catalog as given.
+      tagWith =
+        extra:
+        (import ../../lib {
+          inherit lib;
+          extraCatalog = extra;
+        }).catalog.tagOf
+          {
+            name = "helped";
+            settings = { };
+            nixpkgs = "";
+          };
+      # The documented lib.mkNixlab + lib.mkTools pattern (docs/customizing.md),
+      # with a typed setting of an entry of yours.
+      toolsWith =
+        args:
+        mkTools (
+          {
+            vars = lib.recursiveUpdate baseVars {
+              apps.whoami = {
+                enable = true;
+                greeting = "hi";
+              };
+            };
+            paths = {
+              vars = "homelab/vars.nix";
+              secrets = "secrets/secrets.yaml";
+              hosts = "homelab/hosts";
+            };
+          }
+          // args
+        );
+      evaluates = x: (builtins.tryEval (builtins.unsafeDiscardStringContext x)).success;
+    in
+    expect "catalog-entries" [
+      (is
+        (
+          c.kindOf "whoami" == "image"
+          && c.kindOf "chartdemo" == "chart"
+          && c.kindOf "vaultwarden" == "translated"
+          && c.kindOf "telegram-proxy" == "module"
+          && c.runtimesOf c.entries.chartdemo == [ "kubernetes" ]
+        )
+        "an entry's Kubernetes side is its image, its chart, its NixOS module translated, or a platform module"
+      )
+      (is (
+        container.image == "docker.io/traefik/whoami:v1.11.0"
+        && !(lib.any (i: lib.hasPrefix "whoami" (i.name or "")) (master lab).services.k3s.images)
+      ) "on Kubernetes an image entry runs its image (pulled: nothing built on the nodes)")
+      (is
+        (
+          (envOf container).WHOAMI_NAME == "hello"
+          && (envOf container).WHOAMI_PORT_NUMBER == "8080"
+          && native.systemd.services.whoami.environment.WHOAMI_PORT_NUMBER == "8080"
+          && (c.withSettings "whoami" { }).greeting == "nixlab"
+        )
+        "nixlab's setting for it (typed, with its default) reaches its Kubernetes side, as its native one"
+      )
+      (is
+        ((envOf container).EXTRA == "1" && native.systemd.services.whoami.environment.WHOAMI_NAME == "mine")
+        "each runtime's overrides, in its own words: apps.<name>.kubernetes (webApp arguments) and apps.<name>.native (NixOS)"
+      )
+      (is (
+        lib.any (m: m.mountPath == "/data" && m.name == "whoami-data") container.volumeMounts
+        && (obj "PersistentVolumeClaim").spec.resources.requests.storage == "1Gi"
+        && lib.elem {
+          namespace = "whoami";
+          claim = "whoami-data";
+        } env.nixlab.backupVolumes
+      ) "its volumes: its native state at the paths stateMap gives, backed up")
+      (is (
+        (obj "HTTPRoute").metadata.annotations."nixlab.dev/exposure" == "lan"
+        && (obj "HTTPRoute").spec.hostnames == [ "whoami.yourdomain.example.com" ]
+        && env.nixlab.healthchecks.whoami == "/health"
+      ) "the platform's part is applied for it: its host, exposure and health path")
+      (is
+        (
+          appsData.catalog.whoami.stateMap == {
+            "/var/lib/whoami" = "/data";
+          }
+          && appsData.catalog.whoami.kind == "image"
+          && appsData.catalog.whoami.move.enable
+          && appsData.catalog.jellyfin.stateMap == { "/var/lib/jellyfin" = "/var/lib/jellyfin"; }
+        )
+        "where each app's data is on either side (stateMap) is in the render's data, for the runtime switch"
+      )
+      (is (
+        env.nixlab.nativeApps.jellyfin.port == 8097
+        && c.entries.jellyfin.meta.description == "Jellyfin, from your own catalog."
+      ) "an entry of yours wins over nixlab's of the same name")
+      (is (
+        (catalogOf {
+          whoami = {
+            enable = true;
+            native.services.foo = 1;
+          };
+          jellyfin = {
+            enable = true;
+            kubernetes.env.X = "1";
+          };
+          vaultwarden = {
+            enable = true;
+            runtime = "native";
+            kubernetes.env.X = "1";
+          };
+        }).warnings == [
+          "apps.jellyfin.kubernetes is set, but jellyfin has no Kubernetes side of its own (its NixOS module runs as an image): it won't apply (apps.jellyfin.native does)"
+          "apps.vaultwarden.kubernetes is set, but vaultwarden runs natively: it won't apply (apps.vaultwarden.native does)"
+          "apps.whoami.native is set, but whoami runs on Kubernetes (its image): it won't apply (apps.whoami.kubernetes does)"
+        ]
+      ) "overrides for the side an app doesn't run on are warned about (kept for a switch, not applied)")
+      (is
+        (
+          refused {
+            whoami = {
+              enable = true;
+              kubernetes.host = "x.example.org";
+            };
+          }
+          && refused {
+            whoami = {
+              enable = true;
+              greeting = 1;
+            };
+          }
+          && refused {
+            chartdemo = {
+              enable = true;
+              auth = true;
+            };
+          }
+        )
+        "the platform's part can't be set through apps.<name>.kubernetes; nixlab's settings are typed; a chart can't have auth (yet)"
+      )
+      (is
+        (
+          release.values.deployment.replicas == 2
+          && !release.values.ingressRoute.dashboard.enabled
+          && chart.nixidyEnv.config.nixlab.healthchecks.chartdemo == "/ping"
+          && lib.elem {
+            namespace = "chartdemo";
+            claim = "chartdemo-data";
+          } chart.nixidyEnv.config.nixlab.backupVolumes
+        )
+        "a chart entry: its values, apps.<name>.kubernetes over them (Helm values), its health path and backed-up claims"
+      )
+      (is (
+        (podOf echo).containers != [ ]
+        && !(lib.any (o: o.kind == "PersistentVolumeClaim") echo)
+        && (podOf echo).securityContext.runAsUser == 65534
+      ) "an image entry with only a Kubernetes side, without state, runs there (no volumes)")
+      (is
+        (
+          let
+            pod = podOf echoSso;
+            names = map (v: v.name) pod.volumes;
+            mounts = map (m: m.mountPath) (lib.head pod.containers).volumeMounts;
+          in
+          lib.all (n: lib.elem n names) [
+            "mine"
+            "sso"
+            "sso-ca"
+            "ca-bundle"
+          ]
+          && lib.elem "/mine" mounts
+          && lib.elem "/nixlab/sso" mounts
+          && lib.elem "/nixlab/ca" mounts
+          && lib.any (c: c.name == "ca-bundle") pod.initContainers
+          && lib.any (o: o.kind == "Certificate" && o.metadata.name == "sso-ca") echoSso
+        )
+        "with single sign-on, lists of yours in apps.<name>.kubernetes keep the platform's: the client secret's volume and mount, the CA bundle's init container and certificate"
+      )
+      (is
+        (
+          !((podOf echoRoot).securityContext ? runAsUser)
+          && release.values.deployment ? podAnnotations
+          && release.values.deployment.podAnnotations == null
+        )
+        "null in apps.<name>.kubernetes reaches the side: a webApp argument dropped (runAsUser), a Helm value set to null (which removes the chart's default)"
+      )
+      (is
+        (
+          tagWith extraCatalog != tagWith { helped = ../catalog/_helped-changed; }
+          && tagWith extraCatalog == tagWith { helped = ../catalog/helped; }
+        )
+        "a translated entry in a directory: its image's tag follows the helper files next to it, not the files around it"
+      )
+      (is (
+        (catalogOf {
+          signal-proxy = {
+            enable = true;
+            kubernetes.replicas = 2;
+          };
+        }).formErrors == [
+          "apps.signal-proxy.kubernetes: signal-proxy is placed and routed by the platform (no Kubernetes side of its own to apply it to): remove the setting"
+        ]
+      ) "apps.<name>.kubernetes on a platform module (the proxies) is refused, not ignored")
+      (is
+        (
+          evaluates (toolsWith { inherit extraCatalog; }).status.drvPath
+          && evaluates (toolsWith { inherit extraCatalog; }).move-app.drvPath
+          && !(evaluates (toolsWith { }).status.drvPath)
+        )
+        "lib.mkTools with extraCatalog takes an entry of yours' typed settings (without it, they're refused: the catalog doesn't have it)"
+      )
+    ];
+
+  # The defaults an entry's two sides agree on (its `parity`: what each side
+  # sets, by the same names), for every entry with both a NixOS form and a
+  # Kubernetes side of its own, each required to say them. Here nixlab's
+  # (none yet) and the tests' (tests/catalog/).
+  catalog-parity =
+    let
+      extraCatalog = ../catalog;
+      c = (import ../../lib { inherit lib extraCatalog; }).catalog;
+      # vars.nix as typed settings, with these entries (mkNixlab's view).
+      typedWith = vars: (import ../../modules/vars { inherit lib; } { inherit vars extraCatalog; }).vars;
+      both = lib.filterAttrs (_: e: e ? native && e ? kubernetes) c.entries;
+      sides =
+        name: e:
+        let
+          k8s = import ../../modules/k8s/catalog.nix {
+            inherit lib extraCatalog;
+            userVars = typedWith (lib.recursiveUpdate baseVars { apps.${name}.enable = true; });
+          };
+          app = k8s.settingsOf name { enable = true; };
+          k = k8s.kubernetesArgs name app;
+          inherit
+            (pkgs.nixos {
+              imports = [ (c.nixosOf name (app // { runtime = "native"; })) ];
+              boot.isContainer = true;
+              system.stateVersion = "26.05";
+            })
+            config
+            ;
+        in
+        {
+          native = e.parity.native config;
+          kubernetes = e.parity.kubernetes k;
+        };
+      checked = lib.mapAttrs sides (lib.filterAttrs (_: e: e ? parity) both);
+    in
+    expect "catalog-parity" (
+      [
+        (is (lib.all (e: e ? parity) (lib.attrValues both))
+          "every entry with both sides says the defaults they share (parity): ${
+            toString (lib.attrNames (lib.filterAttrs (_: e: !(e ? parity)) both))
+          }"
+        )
+        (is (checked ? whoami) "the tests' image entry is checked")
+      ]
+      ++ lib.mapAttrsToList (
+        name: s:
+        is (s.native == s.kubernetes)
+          "${name}: both sides' defaults match (native ${builtins.toJSON s.native}, kubernetes ${builtins.toJSON s.kubernetes})"
+      ) checked
+    );
 
 }

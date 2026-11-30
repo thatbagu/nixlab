@@ -10,9 +10,14 @@
 {
   vars,
   extraVarsModules ? [ ],
+  # Your catalog entries (mkFlake's extraCatalog): their settings are typed
+  # like nixlab's (apps.<name>, options.nix).
+  extraCatalog ? null,
 }:
 
 let
+  nixlabCatalog = (import ../../lib { inherit lib extraCatalog; }).catalog.entries;
+
   # Typed settings given again (mkTools with a lab's userVars) evaluate to
   # themselves: what they carry under _nixlab (what's derived from them,
   # marked typed) is no setting. A _nixlab in vars.nix is pointed out like
@@ -24,6 +29,7 @@ let
   evaluate =
     config:
     lib.evalModules {
+      specialArgs = { inherit nixlabCatalog; };
       modules = [
         ./options.nix
         ./derived.nix
@@ -42,14 +48,37 @@ let
     ]
   );
   unknown = lib.subtractLists known (lib.attrNames input);
-  evaluated = evaluate (removeAttrs input unknown);
+  evaluated =
+    if strays == [ ] then
+      evaluate (removeAttrs input unknown)
+    else
+      throw "vars.nix: ${lib.concatStringsSep ", " strays}: ${
+        lib.concatStringsSep ", " (lib.unique (map (s: lib.elemAt (lib.splitString "." s) 1) strays))
+      } isn't in the catalog (nixlab's, or yours: extraCatalog), so it has no such setting. An entry of yours: give mkTools the same extraCatalog as mkNixlab (mkFlake does).";
+  # Settings of an app the catalog doesn't have, beyond every app's (enable,
+  # host, ...): its entry's own, for an entry the catalog wasn't given.
+  strays =
+    let
+      common = lib.filter (n: !lib.hasPrefix "_" n) (
+        lib.attrNames (options'.apps.type.getSubOptions [ ])._freeformOptions
+      );
+    in
+    lib.concatLists (
+      lib.mapAttrsToList (
+        n: a:
+        lib.optionals (!(nixlabCatalog ? ${n}) && builtins.isAttrs a) (
+          map (k: "apps.${n}.${k}") (lib.subtractLists common (lib.attrNames a))
+        )
+      ) (input.apps or { })
+    );
   # Inside a section (or a node), settings no option declares are accepted:
   # not every setting is typed yet. One a letter or two away from a declared
   # one is most likely a typo of it (monitoring.enabel).
   subOptions =
     o:
     if o ? type && o.type ? getSubOptions then
-      lib.attrNames (removeAttrs (o.type.getSubOptions [ ]) [ "_module" ])
+      # (Not the module system's own: _module, _freeformOptions.)
+      lib.filter (n: !lib.hasPrefix "_" n) (lib.attrNames (o.type.getSubOptions [ ]))
     else
       [ ];
   options' = (evaluate { }).options;
@@ -93,6 +122,24 @@ let
     "_nixlab"
     "assertions"
   ];
+  # apps.<name>.kubernetes and .native are override trees in another tool's
+  # words (Helm values, webApp arguments, NixOS settings), where null means
+  # something (a Helm value set to null removes the chart's default;
+  # runAsUser = null drops the entry's): kept as you wrote them, nulls
+  # included, past withoutNulls.
+  keepOverrideNulls =
+    v:
+    v
+    // lib.optionalAttrs (v ? apps) {
+      apps = lib.mapAttrs (
+        n: a:
+        a
+        // lib.getAttrs (lib.filter (k: a ? ${k}) [
+          "kubernetes"
+          "native"
+        ]) settings.apps.${n}
+      ) v.apps;
+    };
 in
 {
   inherit evaluated unknown;
@@ -125,7 +172,7 @@ in
   # what it did), plus settings no option declares, as you wrote them (apps
   # may read them). And what nixlab derives from them (derived.nix).
   vars =
-    withoutNulls settings
+    keepOverrideNulls (withoutNulls settings)
     // lib.getAttrs unknown input
     // {
       _nixlab = {

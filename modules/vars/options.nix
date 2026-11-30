@@ -6,7 +6,14 @@
 # The defaults are the ones the code falls back to (`userVars.x or default`).
 # Sections accept settings not listed here (freeformType): they're documented
 # in docs/configuration.md and typed here as they're migrated.
-{ lib, config, ... }:
+{
+  lib,
+  config,
+  # The catalog's entries (yours included): each app's own settings
+  # (modules/vars/default.nix passes them).
+  nixlabCatalog,
+  ...
+}:
 
 let
   net = import ../../lib/net.nix { inherit lib; };
@@ -178,57 +185,80 @@ in
       description = "Your changes to nixlab's own apps and nodes, over nixlab's values: overrides.<app>.values (its Helm values), overrides.<app>.releases.<release>, overrides.nixos (every node's NixOS settings). Docs: Configuration, Changing nixlab's apps.";
     };
 
-    apps = mkOption {
-      type = types.attrsOf (
-        types.submodule {
-          # An app's own settings (see its entry in the catalog) besides these.
-          freeformType = types.attrsOf types.anything;
-          options = {
-            enable = enable "Run this catalog app." false;
-            host = nullStr "Where it's reached (default <name>.<domain>).";
-            node = nullStr "The node it runs on, by hostname (default: natively, the first master; on Kubernetes, wherever it's scheduled).";
-            runtime = mkOption {
+    apps =
+      let
+        # Every app's settings, besides its own.
+        appOptions = {
+          enable = enable "Run this catalog app." false;
+          host = nullStr "Where it's reached (default <name>.<domain>).";
+          node = nullStr "The node it runs on, by hostname (default: natively, the first master; on Kubernetes, wherever it's scheduled).";
+          runtime = mkOption {
+            type = types.nullOr (
+              types.enum [
+                "native"
+                "kubernetes"
+              ]
+            );
+            default = null;
+            description = "How it runs: \"kubernetes\" (a pod, with failover and replicated storage) or \"native\" (its NixOS module on a node). Default: kubernetes when the lab runs k3s (kubernetes.enable), else native.";
+          };
+          native = mkOption {
+            type = types.attrsOf types.anything;
+            default = { };
+            description = "Your NixOS settings for the app, over its entry's native side (e.g. services.vaultwarden.config.SMTP_HOST): when it runs natively, and on Kubernetes when its NixOS module is translated into an image (the catalog's Runs column). Warned about when it runs on a Kubernetes side of its own (a chart or an image), where it doesn't apply.";
+          };
+          exposure = mkOption {
+            type = types.nullOr exposureType;
+            default = null;
+            description = "Who can reach it: \"public\" (anyone; a public DNS record with Cloudflare), \"lan\" (your LAN and the VPN, by client address), \"vpn\" (only VPN users, through the VPN: needs vpn.enable), \"none\" (no route). Default: the catalog entry's (most are \"lan\"), or \"public\" for a host under one of edge.domains.";
+          };
+          vpnGroups = mkOption {
+            type = types.nullOr (types.listOf types.str);
+            default = null;
+            example = [ "family" ];
+            description = "With exposure = \"vpn\": only the users of these VPN groups (wireguardUsers.<name>.group) get in, everyone else gets 403. Default: every VPN user.";
+          };
+          auth = mkOption {
+            type = types.bool;
+            default = false;
+            description = "A login page in front of the app (vars.nix auth: only people in auth.allowedEmails get in). Kubernetes only. For apps with a login of their own, and not for apps reached by other clients than a browser (e.g. Forgejo: git over HTTPS couldn't get through).";
+          };
+          sso = mkOption {
+            type = types.nullOr types.bool;
+            default = null;
+            description = "Single sign-on for the app, for those with an SSO column in the catalog (docs: SSO): its OIDC client registered with Dex and its login set up. Default: on with sso.enable, on Kubernetes. false: off.";
+          };
+          kubernetes = mkOption {
+            type = types.attrsOf types.anything;
+            default = { };
+            description = "Your settings for the app's Kubernetes side of its own (the catalog's Runs column), over its entry's: Helm values for a chart; for an image, nixlab.webApp arguments (env, args, resources, ...). Merged, lists replaced. Warned about when it runs natively, or has no Kubernetes side of its own, where it doesn't apply.";
+          };
+        };
+        app = types.submodule { options = appOptions; };
+      in
+      mkOption {
+        # The catalog's apps: each its own settings (its entry's `settings`,
+        # typed, with their defaults) besides these. Unknown ones are still
+        # accepted here (mkNixlab names them, the catalog doesn't have them).
+        type = types.submodule {
+          freeformType = types.attrsOf app;
+          options = lib.mapAttrs (
+            name: e:
+            mkOption {
               type = types.nullOr (
-                types.enum [
-                  "native"
-                  "kubernetes"
-                ]
+                types.submodule {
+                  # (Its common settings are listed once, as apps.<name>.)
+                  options = lib.mapAttrs (_: o: o // { visible = false; }) appOptions // e.settings or { };
+                }
               );
               default = null;
-              description = "How it runs: \"kubernetes\" (a pod, with failover and replicated storage) or \"native\" (its NixOS module on a node). Default: kubernetes when the lab runs k3s (kubernetes.enable), else native.";
-            };
-            nixos = mkOption {
-              type = types.attrsOf types.anything;
-              default = { };
-              description = "NixOS settings for the app's service, over the catalog's (e.g. services.vaultwarden.config.SMTP_HOST): natively on its node, or in its image on Kubernetes.";
-            };
-            exposure = mkOption {
-              type = types.nullOr exposureType;
-              default = null;
-              description = "Who can reach it: \"public\" (anyone; a public DNS record with Cloudflare), \"lan\" (your LAN and the VPN, by client address), \"vpn\" (only VPN users, through the VPN: needs vpn.enable), \"none\" (no route). Default: the catalog entry's (most are \"lan\"), or \"public\" for a host under one of edge.domains.";
-            };
-            vpnGroups = mkOption {
-              type = types.nullOr (types.listOf types.str);
-              default = null;
-              example = [ "family" ];
-              description = "With exposure = \"vpn\": only the users of these VPN groups (wireguardUsers.<name>.group) get in, everyone else gets 403. Default: every VPN user.";
-            };
-            auth = mkOption {
-              type = types.bool;
-              default = false;
-              description = "A login page in front of the app (vars.nix auth: only people in auth.allowedEmails get in). Kubernetes only. For apps with a login of their own, and not for apps reached by other clients than a browser (e.g. Forgejo: git over HTTPS couldn't get through).";
-            };
-            sso = mkOption {
-              type = types.nullOr types.bool;
-              default = null;
-              description = "Single sign-on for the app, for those with an SSO column in the catalog (docs: SSO): its OIDC client registered with Dex and its login set up. Default: on with sso.enable, on Kubernetes. false: off.";
-            };
-          };
-        }
-      );
-      default = { };
-      description = "Apps from nixlab's catalog (docs: App Catalog), each on with apps.<name>.enable = true.";
-    };
+              description = "${name} from the catalog: its own settings.";
+            }
+          ) nixlabCatalog;
+        };
+        default = { };
+        description = "Apps from nixlab's catalog (docs: App Catalog), each on with apps.<name>.enable = true.";
+      };
 
     cloudflare =
       section

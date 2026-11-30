@@ -12,6 +12,7 @@
 - [Apps](./apps.md)
   - [App Catalog](./catalog.md)
     - [Nextcloud](./nextcloud.md)
+    - [Writing a Catalog Entry](./catalog-entries.md)
   - [Adding Apps](./adding-charts.md)
   - [Apps That Change Their Own Config](./self-mutating-apps.md)
   - [Passwords and Keys](./secrets-basics.md)

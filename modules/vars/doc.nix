@@ -5,7 +5,13 @@
 
 let
   inherit (pkgs) lib;
-  options = removeAttrs (lib.evalModules { modules = [ ./options.nix ]; }).options [ "_module" ];
+  options =
+    removeAttrs
+      (lib.evalModules {
+        specialArgs.nixlabCatalog = (import ../../lib { inherit lib; }).catalog.entries;
+        modules = [ ./options.nix ];
+      }).options
+      [ "_module" ];
 
   # The pages, in navigation order: each lists top-level settings, and every
   # setting belongs to exactly one page (checked below).

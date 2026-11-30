@@ -23,7 +23,7 @@ A helper returns a module, so an app file can be just the helper call, or severa
 | `nixlab.appSecrets` | a Secret, in a hand-written module (an option you set, not a function) | either |
 | `nixlab.preferWorkers` | the worker-preferring affinity `webApp` uses, for your own Deployments | Kubernetes |
 
-The [App Catalog](./catalog.md) is built on `nixlab.app`: each catalog app you turn on becomes a call to it (see [Developing nixlab](./developing.md#adding-an-app-to-the-catalog)).
+The [App Catalog](./catalog.md) is built on these helpers: each catalog app you turn on becomes a call to `nixlab.app` (natively, or its NixOS module translated into an image), `nixlab.webApp` (an entry with its own image) or `nixlab.chartApp` (an entry with its upstream Helm chart). See [Writing a catalog entry](./catalog-entries.md); your own entries go in your repo's `catalog/`.
 
 ## `nixlab.webApp`
 

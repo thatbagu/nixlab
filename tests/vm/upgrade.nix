@@ -32,8 +32,11 @@ let
     import (if builtins.pathExists build then build else "${previous}/lib/mk-nixlab.nix") {
       inherit inputs;
     };
-  # (Arguments newer than that release, like secretsDir, it doesn't take.)
-  before = (previousMkNixlab (removeAttrs labArgs [ "secretsDir" ])).nixidyEnv.environmentPackage;
+  # Only the arguments that release takes: newer ones (secretsDir,
+  # extraCatalog, ...) it would refuse.
+  before =
+    (previousMkNixlab (builtins.intersectAttrs (builtins.functionArgs previousMkNixlab) labArgs))
+    .nixidyEnv.environmentPackage;
   after = (mkTestLab { }).nixidyEnv.environmentPackage;
 
   # The cluster itself: k3s and nothing else.

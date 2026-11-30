@@ -7,7 +7,6 @@
     # Only your VPN users reach it, through the VPN (apps.vaultwarden.exposure
     # to change it): a password vault isn't for every device on the LAN.
     exposure = "vpn";
-    settings.signups = "Let new accounts sign up (default false: anyone who finds the page could otherwise make one). For your first account, set it true, push, sign up, then remove it.";
     # Single sign-on (sso.enable): "Use single sign-on" on the login page.
     # The vault's master password is still asked for (it encrypts it).
     sso.redirectPaths = [ "/identity/connect/oidc-signin" ];
@@ -31,7 +30,11 @@
             # port to it).
             ROCKET_ADDRESS = "0.0.0.0";
             ROCKET_PORT = 8222;
-            SIGNUPS_ALLOWED = app.signups or false;
+            # No sign-ups: anyone who finds the page could otherwise make
+            # an account. For your first one: apps.vaultwarden.native
+            # .services.vaultwarden.config.SIGNUPS_ALLOWED = true, push, sign
+            # up, then remove it.
+            SIGNUPS_ALLOWED = false;
           }
           // (
             if sso == null then

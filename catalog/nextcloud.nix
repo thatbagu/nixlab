@@ -1,3 +1,5 @@
+{ lib, ... }:
+
 {
   meta = {
     category = "Files";
@@ -9,7 +11,6 @@
     # Only your VPN users reach it, through the VPN (apps.nextcloud.exposure
     # to change it): your files aren't for every device on the LAN.
     exposure = "vpn";
-    settings.dataSize = ''The size of its files' volume on Kubernetes (default "50Gi").'';
     # Single sign-on (sso.enable): "Log in with VPN" on the login page
     # (user_oidc, set up by nextcloud-sso). With and without index.php:
     # Nextcloud links either way.
@@ -18,10 +19,15 @@
       "/index.php/apps/user_oidc/code"
     ];
   };
+  settings.dataSize = lib.mkOption {
+    type = lib.types.str;
+    default = "50Gi";
+    description = "The size of its files' volume on Kubernetes.";
+  };
   native = {
     port = 8380;
     state = app: {
-      "/var/lib/nextcloud" = app.dataSize or "50Gi";
+      "/var/lib/nextcloud" = app.dataSize;
       "/var/lib/postgresql" = "10Gi";
       "/var/lib/nextcloud-dumps" = "10Gi";
     };

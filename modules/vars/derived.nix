@@ -65,7 +65,8 @@ let
     map (l: check (!enabled || d.layers.${l}) "${what} needs ${l}.enable = true") layers;
 
   nodes = lib.attrValues config.nodes;
-  appOn = name: config.apps ? ${name} && config.apps.${name}.enable;
+  # (A catalog entry's apps.<name> is null until it's set.)
+  appOn = name: (config.apps.${name} or null) != null && config.apps.${name}.enable;
   # The single node of profile = "single" (as set: its unset settings null).
   theSingleNode = if d.single && builtins.length nodes == 1 then builtins.head nodes else null;
 

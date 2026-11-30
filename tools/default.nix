@@ -22,6 +22,8 @@
   installerImage ? null,
   secretsData ? null,
   appsData ? null,
+  # Your catalog entries (mkFlake's extraCatalog), over nixlab's.
+  extraCatalog ? null,
 }:
 
 let
@@ -75,6 +77,7 @@ let
       secretsData
       appsData
       nixlab
+      extraCatalog
       ;
     secretsPath = p.secrets;
     hostsDir = p.hosts;
