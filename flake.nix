@@ -46,6 +46,7 @@
           installerImage ? null,
           secretsData ? null,
           appsData ? null,
+          extraCatalog ? null, # your catalog entries (mkFlake's)
         }:
         import ./tools {
           inherit
@@ -56,8 +57,9 @@
             installerImage
             secretsData
             appsData
+            extraCatalog
             ;
-          inherit ((import ./modules/vars { inherit (pkgs) lib; } { inherit vars; })) vars;
+          inherit ((import ./modules/vars { inherit (pkgs) lib; } { inherit vars extraCatalog; })) vars;
         };
       # The whole flake of a homelab repo (template/flake.nix uses it).
       mkFlake = import ./lib/build/mk-flake.nix { inherit inputs mkNixlab mkTools; };

@@ -409,12 +409,12 @@
           inherit lib;
           userVars.apps.signal-proxy = {
             enable = true;
-            nixos.foo = 1;
+            native.foo = 1;
           };
         }).formErrors == [
-          "apps.signal-proxy.nixos: signal-proxy has no NixOS form to apply it to (it runs only on Kubernetes)"
+          "apps.signal-proxy.native: signal-proxy has no NixOS form to apply it to (it runs only on Kubernetes)"
         ]
-      ) "apps.<name>.nixos on an app without a NixOS form is reported, not ignored")
+      ) "apps.<name>.native on an app without a NixOS form is reported, not ignored")
       (is (
         (k8sVars {
           longhorn.enable = false;
