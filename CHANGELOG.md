@@ -6,7 +6,21 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### New
+
+#### Single sign-on for catalog apps; client secrets for every SSO client (#220)
+With `sso.enable`, catalog apps that support it sign VPN users in through Dex, set up by nixlab: Forgejo ("Sign in with VPN": a VPN user gets an account at their first sign-in, even with `signups = false`) and Vaultwarden (Vaultwarden 1.35's SSO; the master password is still asked for). nixlab registers the app's client (id: its name, redirect URIs at its host), generates its secret and gives the app the issuer, client id and secret (a file, read through a systemd credential). On Kubernetes only; `apps.<name>.sso = false` leaves an app out. The catalog page has an SSO column. See [Single Sign-On](https://thatbagu.github.io/nixlab/sso.html#catalog-apps).
+- **Client secrets work for every client** (the v0.32.0 known issue): a client in `sso.clients` is either `public = true` or gets a generated secret, in the Secret `sso-<id>` (key `client-secret`) in its `namespace` (default: its id), and in Dex's environment. Your app reads it like any Secret (e.g. `secretEnv` on `nixlab.webApp`). Nextcloud's goes the same way.
+- **Apps trust Dex with the internal CA:** a catalog app with SSO, without Cloudflare, gets its image's CA bundle plus nixlab's CA (`SSL_CERT_FILE`), as Nextcloud already did; inside the cluster `auth.<domain>` was already rewritten to the VPN pod.
+- **`nixlab.webApp` takes `initContainers`.**
+
 ### Breaking
+
+#### Single sign-on clients: generated secrets, no `secretEnv` (#220)
+- **`sso.clients.<id>.secretEnv` is removed** (it was never passed to Dex): a client that isn't `public = true` now gets a generated secret, in the Secret `sso-<id>` (key `client-secret`) in the client's `namespace` (default: its id). Remove `secretEnv`, run `nixlab secrets sync`, and point your app at that Secret. Client ids must be lowercase letters, digits and dashes, and can't be `nextcloud` or a catalog app with SSO.
+- **Nextcloud's client secret moved** from the Secret `nextcloud-oidc` (key `secret`) to `sso-nextcloud` (key `client-secret`), with the same value (`sso_nextcloud_client_secret`): run `nixlab secrets sync`, then delete `secrets/k8s/nextcloud/nextcloud-oidc.yaml`.
+- **Dex's email claim** is now `<identity>@auth.<domain>`, a valid address (Forgejo and Vaultwarden need one), instead of the bare user name.
+- **Forgejo and Vaultwarden turn single sign-on on by themselves** in a lab with `sso.enable` (Kubernetes): run `nixlab secrets sync` for their client secrets, or set `apps.<name>.sso = false`.
 
 #### exposure = "vpn": apps only VPN users reach; Vaultwarden is VPN-only by default (#219)
 `exposure = "vpn"` (on `webApp`, `app`, `composeApp`, `chartApp`, `apps.<name>.exposure` and `statusPage.exposure`) serves an app only to your VPN users, as Nextcloud always was: no gateway route and no public DNS record; the VPN pod's Caddy serves its host at the VPN server address with its own certificate (one cert-manager Certificate per host in `wireguard-system`), proxying to the app's Service; Pi-hole resolves it there, ExternalDNS leaves it out and the edge proxy refuses it. `vpnGroups = [ "family" ]` (on the helpers and `apps.<name>`) lets in only those groups' users, 403 for the rest. Without Kubernetes, the master's Caddy serves it only to the VPN. `nix run .#routes` and `nixlab status` show each app's level. See [Who can reach an app](https://thatbagu.github.io/nixlab/adding-charts.html#who-can-reach-an-app-exposure).
@@ -21,12 +35,6 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 *Released 2026-11-30.*
 
 ### New
-
-#### Single sign-on for catalog apps; client secrets for every SSO client (#220)
-With `sso.enable`, catalog apps that support it sign VPN users in through Dex, set up by nixlab: Forgejo ("Sign in with VPN": a VPN user gets an account at their first sign-in, even with `signups = false`) and Vaultwarden (Vaultwarden 1.35's SSO; the master password is still asked for). nixlab registers the app's client (id: its name, redirect URIs at its host), generates its secret and gives the app the issuer, client id and secret (a file, read through a systemd credential). On Kubernetes only; `apps.<name>.sso = false` leaves an app out. The catalog page has an SSO column. See [Single Sign-On](https://thatbagu.github.io/nixlab/sso.html#catalog-apps).
-- **Client secrets work for every client** (the v0.32.0 known issue): a client in `sso.clients` is either `public = true` or gets a generated secret, in the Secret `sso-<id>` (key `client-secret`) in its `namespace` (default: its id), and in Dex's environment. Your app reads it like any Secret (e.g. `secretEnv` on `nixlab.webApp`). Nextcloud's goes the same way.
-- **Apps trust Dex with the internal CA:** a catalog app with SSO, without Cloudflare, gets its image's CA bundle plus nixlab's CA (`SSL_CERT_FILE`), as Nextcloud already did; inside the cluster `auth.<domain>` was already rewritten to the VPN pod.
-- **`nixlab.webApp` takes `initContainers`.**
 
 #### Your first lab without the docs: nixlab start (new)
 One command on Linux or macOS, with or without Nix:
@@ -54,12 +62,6 @@ Your settings can be `vars.nix`, `vars.toml` or `vars.yaml`: the same settings, 
 Change `ingress.implementation` (Traefik ↔ Cilium's gateway) and deploy: the Gateway, with its certificates, moves to the new class, the old implementation's app goes, and the routes answer again at the same address. VM-tested both ways.
 
 ### Breaking
-
-#### Single sign-on clients: generated secrets, no `secretEnv` (#220)
-- **`sso.clients.<id>.secretEnv` is removed** (it was never passed to Dex): a client that isn't `public = true` now gets a generated secret, in the Secret `sso-<id>` (key `client-secret`) in the client's `namespace` (default: its id). Remove `secretEnv`, run `nixlab secrets sync`, and point your app at that Secret. Client ids must be lowercase letters, digits and dashes, and can't be `nextcloud` or a catalog app with SSO.
-- **Nextcloud's client secret moved** from the Secret `nextcloud-oidc` (key `secret`) to `sso-nextcloud` (key `client-secret`), with the same value (`sso_nextcloud_client_secret`): run `nixlab secrets sync`, then delete `secrets/k8s/nextcloud/nextcloud-oidc.yaml`.
-- **Dex's email claim** is now `<identity>@auth.<domain>`, a valid address (Forgejo and Vaultwarden need one), instead of the bare user name.
-- **Forgejo and Vaultwarden turn single sign-on on by themselves** in a lab with `sso.enable` (Kubernetes): run `nixlab secrets sync` for their client secrets, or set `apps.<name>.sso = false`.
 
 #### Apps are private by default: exposure (#209)
 Every app now has an exposure level, `exposure = "lan" | "public" | "none"`, and the default is **`"lan"`**: only your LAN, the VPN (and the pod network) reach it; anyone else gets 403. Until now every routed app answered anyone who reached the gateway, so with port 443 forwarded (the edge proxy, a public site, the tunnel) every app was on the internet. An app that must be public says so: `exposure = "public"` on `webApp`, `app`, `composeApp`, `chartApp`, or `apps.<name>.exposure` for catalog apps. A host under one of `edge.domains` is public by default. `"none"` keeps the app without a route; `"vpn"` comes in a later release. nixlab's own pages: Pi-hole's and Grafana's are lan, the status page follows the new `statusPage.exposure` (`"lan"`), and the login page is public only if an app behind it is.
