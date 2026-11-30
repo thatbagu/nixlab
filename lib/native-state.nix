@@ -2,7 +2,7 @@
 # with DynamicUser keeps /var/lib/<dir> in /var/lib/private/<dir> (/var/lib/
 # <dir> is systemd's symlink to it), and that's the directory to persist,
 # back up and copy into (modules/nixos/native/apps, nixlab move-app through
-# lib/apps-data.nix).
+# lib/build/apps-data.nix).
 { lib }:
 
 {

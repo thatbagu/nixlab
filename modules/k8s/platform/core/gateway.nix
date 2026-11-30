@@ -11,7 +11,7 @@
 # Traefik keeps serving plain Ingress objects too (ingress class "traefik"),
 # for apps not moved to routes yet.
 #
-# Who can reach each route (exposure, lib/k8s-apps.nix exposeRoute): routes
+# Who can reach each route (exposure, lib/apps/common.nix exposeRoute): routes
 # register their level in nixlab.gateway.exposures. With Traefik, a lan
 # route goes through an ipAllowList middleware. Cilium's gateway has no
 # per-route filter, so lan routes attach to a second Gateway (nixlab-lan) at
@@ -452,7 +452,7 @@ in
       );
       default = { };
       internal = true;
-      description = "Every route's exposure (lib/k8s-apps.nix exposeRoute), by <namespace>/<name>: its hosts, its level and where that's set (null: fixed, a platform page).";
+      description = "Every route's exposure (lib/apps/common.nix exposeRoute), by <namespace>/<name>: its hosts, its level and where that's set (null: fixed, a platform page).";
     };
     hosts = lib.mkOption {
       type = lib.types.listOf lib.types.str;

@@ -9,7 +9,7 @@
 #   cron        cron schedules as systemd calendars (cron.nix)
 #   nativeState where a native NixOS-module app keeps its state (native-state.nix)
 #   webApp, app, composeApp, chartApp, database, ...: apps on the platform
-#               (k8s-apps.nix), given the settings (userVars)
+#               (apps/), given the settings (userVars)
 {
   lib,
   userVars ? null,
@@ -36,4 +36,4 @@ in
     ;
   inherit (priorities) deepDefault deepForce;
 }
-// lib.optionalAttrs (userVars != null) (import ./k8s-apps.nix { inherit lib userVars; })
+// lib.optionalAttrs (userVars != null) (import ./apps { inherit lib userVars; })

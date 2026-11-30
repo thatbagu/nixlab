@@ -70,7 +70,7 @@ apps.x86_64-linux =
     );
 ```
 
-Inside nixlab (`lib.mkNixlab`, `lib/mk-nixlab.nix`), your vars reach every part as an argument, never by importing a file:
+Inside nixlab (`lib.mkNixlab`, `lib/build/mk-nixlab.nix`), your vars reach every part as an argument, never by importing a file:
 
 ## How vars.nix flows through the system
 

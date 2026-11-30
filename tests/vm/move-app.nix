@@ -24,7 +24,7 @@ let
     _: lab:
     pkgs.writeText "apps.json" (
       builtins.toJSON (
-        import ../../lib/apps-data.nix {
+        import ../../lib/build/apps-data.nix {
           inherit lib;
           inherit (lab.nixidyEnv) config;
         }

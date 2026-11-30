@@ -172,7 +172,7 @@ let
     in
     expect "vars-${format}" [
       (is (
-        (import ../lib/vars-file.nix { inherit pkgs; }).read "${src}/vars.${format}" == baseVars
+        (import ../lib/build/vars-file.nix { inherit pkgs; }).read "${src}/vars.${format}" == baseVars
       ) "vars.${format} reads as the same settings")
       (is (
         lab.nixidyEnvs.x86_64-linux.homelab.environmentPackage.drvPath
@@ -3468,7 +3468,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     ];
 
   # vars.toml or vars.yaml instead of vars.nix: the same settings, the same
-  # result (lib/vars-file.nix).
+  # result (lib/build/vars-file.nix).
   vars-toml = varsFormatTest "toml" "json2toml ${baseVarsJson} $out/vars.toml";
   vars-yaml = varsFormatTest "yaml" "yq -p json -o yaml ${baseVarsJson} > $out/vars.yaml";
   # Several settings files: refused, naming them.
@@ -3479,11 +3479,11 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
     steps = [
       {
         desc = "vars.nix and vars.yaml together are refused, naming both";
-        succeed = "! nix-instantiate --eval -E '(import ${../lib/vars-file.nix} { pkgs = null; }).find ./.' 2>err && grep -c 'your repo has vars.nix and vars.yaml: keep one of them' err >/dev/null";
+        succeed = "! nix-instantiate --eval -E '(import ${../lib/build/vars-file.nix} { pkgs = null; }).find ./.' 2>err && grep -c 'your repo has vars.nix and vars.yaml: keep one of them' err >/dev/null";
       }
       {
         desc = "one of them is fine";
-        succeed = "rm vars.nix && [ \"$(nix-instantiate --eval -E '(import ${../lib/vars-file.nix} { pkgs = null; }).find ./.')\" = '\"vars.yaml\"' ]";
+        succeed = "rm vars.nix && [ \"$(nix-instantiate --eval -E '(import ${../lib/build/vars-file.nix} { pkgs = null; }).find ./.')\" = '\"vars.yaml\"' ]";
       }
     ];
   };
@@ -3733,7 +3733,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         && refused "0 2-4 * * *"
       ) "a backup cron becomes a systemd calendar, or is refused (not silently daily)")
       (is (
-        (import ../lib/apps-data.nix {
+        (import ../lib/build/apps-data.nix {
           inherit lib pkgs;
           inherit (lab.nixidyEnv) config;
         }).native.kuma.nativeDirs."/var/lib/uptime-kuma" == "/var/lib/private/uptime-kuma"
@@ -3804,7 +3804,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       };
       vhost = (master noKube).services.caddy.virtualHosts."web.yourdomain.example.com".extraConfig;
       inherit
-        (import ../lib/k8s-apps.nix {
+        (import ../lib/apps {
           inherit lib;
           userVars = baseVars;
         })
@@ -6711,7 +6711,7 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         lab:
         pkgs.writeText "apps.json" (
           builtins.toJSON (
-            import ../lib/apps-data.nix {
+            import ../lib/build/apps-data.nix {
               inherit lib;
               inherit (lab.nixidyEnv) config;
             }

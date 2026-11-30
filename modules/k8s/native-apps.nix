@@ -133,7 +133,7 @@ let
     ]
     ++ lib.optionals routed (exposed a).objects;
 
-  # Its route, as its exposure says (lib/k8s-apps.nix exposeRoute).
+  # Its route, as its exposure says (lib/apps/common.nix exposeRoute).
   exposed =
     a:
     nixlab.exposeRoute {

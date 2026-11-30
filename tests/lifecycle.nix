@@ -31,7 +31,7 @@ let
         ];
       };
       # A NixOS-module app on Kubernetes whose service has DynamicUser: its
-      # node keeps the state under /var/lib/private (lib/apps-data.nix).
+      # node keeps the state under /var/lib/private (lib/build/apps-data.nix).
       kubernetes.vw = {
         namespace = "vw";
         volumes = [

@@ -29,18 +29,18 @@ let
   # reported by option name, unknown settings pointed out. allVars is yours
   # plus your extraVarsModules' settings.
   # The shared library (lib/), for the NixOS modules and mkNixlab itself.
-  nixlabLib = import ./. { inherit lib; };
-  varsEval = import ../modules/vars { inherit lib; } { inherit vars extraVarsModules; };
+  nixlabLib = import ../. { inherit lib; };
+  varsEval = import ../../modules/vars { inherit lib; } { inherit vars extraVarsModules; };
   allVars = varsEval.vars;
 
   # vars.nix mistakes (modules/vars/derive.nix `errors`): nothing renders or builds
   # until they're fixed, and every one is listed at once.
   errors =
-    (import ../modules/vars/derive.nix allVars).errors
+    (import ../../modules/vars/derive.nix allVars).errors
     # The catalog (catalog/, vars.nix apps): names it has, and somewhere to run.
     ++ (
       let
-        c = import ../modules/k8s/catalog.nix {
+        c = import ../../modules/k8s/catalog.nix {
           inherit lib;
           userVars = allVars;
         };
@@ -99,13 +99,13 @@ let
         userVars = allVars;
         # The shared library, with the helpers for apps/ (nixlab.webApp, ...):
         # lib/.
-        nixlab = import ./. {
+        nixlab = import ../. {
           inherit (nixpkgs) lib;
           userVars = allVars;
         };
       };
       envs.homelab.modules = [
-        ../modules/k8s/nixidy.nix
+        ../../modules/k8s/nixidy.nix
         # Helm charts, one pinned file each (nixidy's chartsDir layout):
         # nixlab's in k8s/charts/, yours in chartsDir. Yours win on a clash, so
         # you can also hold back or move a platform chart. Modules get them as
@@ -113,7 +113,7 @@ let
         (
           { lib, ... }:
           {
-            nixidy.charts = lib.recursiveUpdate (lib.helm.mkChartAttrs ../modules/k8s/charts) (
+            nixidy.charts = lib.recursiveUpdate (lib.helm.mkChartAttrs ../../modules/k8s/charts) (
               lib.optionalAttrs (chartsDir != null) (lib.helm.mkChartAttrs chartsDir)
             );
           }
@@ -173,7 +173,7 @@ let
         nixpkgs.hostPlatform = nodeSystem hostname;
         nixpkgs.config.allowUnfree = true;
       }
-      ../modules/nixos/base/node.nix
+      ../../modules/nixos/base/node.nix
       (hardwareConfigChecked hostname)
       inputs.sops-nix.nixosModules.sops
       inputs.disko.nixosModules.disko
@@ -199,12 +199,12 @@ let
           ...
         }:
         let
-          c = import ../modules/k8s/catalog.nix {
+          c = import ../../modules/k8s/catalog.nix {
             inherit lib;
             userVars = allVars;
             nixpkgs = inputs.nixpkgs.narHash or "";
           };
-          img = (import ./. { inherit lib; }).catalog;
+          img = (import ../. { inherit lib; }).catalog;
         in
         lib.mkIf ((allVars.kubernetes.enable or true) && c.kubernetesApps != [ ]) {
           services.k3s.images = map (

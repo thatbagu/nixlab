@@ -12,7 +12,7 @@
 }:
 
 let
-  nativeState = import ./native-state.nix { inherit lib; };
+  nativeState = import ../native-state.nix { inherit lib; };
   dirsOf =
     module: state:
     let
@@ -25,7 +25,7 @@ let
     if userVars == null then
       null
     else
-      import ../modules/k8s/catalog.nix {
+      import ../../modules/k8s/catalog.nix {
         inherit lib userVars;
       };
   # The catalog's apps on Kubernetes: their native form's directories.

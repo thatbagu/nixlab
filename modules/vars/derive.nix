@@ -137,7 +137,7 @@ userVars: rec {
     );
 
   # Every configuration mistake nixlab can detect; nothing renders or builds
-  # while there is one (lib/mk-nixlab.nix).
+  # while there is one (lib/build/mk-nixlab.nix).
   errors =
     let
       need =

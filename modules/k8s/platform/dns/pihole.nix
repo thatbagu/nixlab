@@ -131,7 +131,7 @@ in
       chart = charts.mojo2600.pihole;
       values = finalValues;
     };
-    # Your LAN and the VPN only (lib/k8s-apps.nix exposeRoute).
+    # Your LAN and the VPN only (lib/apps/common.nix exposeRoute).
     yamls = lib.optionals vars.layers.ingress (map builtins.toJSON piholeRoute.objects);
   };
 }
