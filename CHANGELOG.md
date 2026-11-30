@@ -31,7 +31,6 @@ nixlab's own Nextcloud (`nextcloud.enable`, on by default; the Helm chart with i
 
 #### Single sign-on clients: generated secrets, no `secretEnv` (#220)
 - **`sso.clients.<id>.secretEnv` is removed** (it was never passed to Dex): a client that isn't `public = true` now gets a generated secret, in the Secret `sso-<id>` (key `client-secret`) in the client's `namespace` (default: its id). Remove `secretEnv`, run `nixlab secrets sync`, and point your app at that Secret. Client ids must be lowercase letters, digits and dashes, and can't be `nextcloud` or a catalog app with SSO.
-- **Nextcloud's client secret moved** from the Secret `nextcloud-oidc` (key `secret`) to `sso-nextcloud` (key `client-secret`), with the same value (`sso_nextcloud_client_secret`): run `nixlab secrets sync`, then delete `secrets/k8s/nextcloud/nextcloud-oidc.yaml`.
 - **Dex's email claim** is now `<identity>@auth.<domain>`, a valid address (Forgejo and Vaultwarden need one), instead of the bare user name.
 - **Forgejo and Vaultwarden turn single sign-on on by themselves** in a lab with `sso.enable` (Kubernetes): run `nixlab secrets sync` for their client secrets, or set `apps.<name>.sso = false`.
 
@@ -39,13 +38,27 @@ nixlab's own Nextcloud (`nextcloud.enable`, on by default; the Helm chart with i
 `exposure = "vpn"` (on `webApp`, `app`, `composeApp`, `chartApp`, `apps.<name>.exposure` and `statusPage.exposure`) serves an app only to your VPN users, as Nextcloud always was: no gateway route and no public DNS record; the VPN pod's Caddy serves its host at the VPN server address with its own certificate (one cert-manager Certificate per host in `wireguard-system`), proxying to the app's Service; Pi-hole resolves it there, ExternalDNS leaves it out and the edge proxy refuses it. `vpnGroups = [ "family" ]` (on the helpers and `apps.<name>`) lets in only those groups' users, 403 for the rest. Without Kubernetes, the master's Caddy serves it only to the VPN. `nix run .#routes` and `nixlab status` show each app's level. See [Who can reach an app](https://thatbagu.github.io/nixlab/adding-charts.html#who-can-reach-an-app-exposure).
 - **Vaultwarden is VPN-only by default** (`apps.vaultwarden.exposure` was `"lan"`). A lab with Vaultwarden and the VPN off (`vpn.enable = false`; natively it's off unless you turn it on) is now refused: turn the VPN on, or set `apps.vaultwarden.exposure = "lan"`. With `apps.vaultwarden.auth = true`, set an exposure other than `"vpn"` (the login is the gateway's).
 - **`exposure = "vpn"` needs the VPN** (and cert-manager on Kubernetes): it's an error naming the app, where it used to say "a later release".
-- **The VPN pod's certificates** are mounted at `/certs/<Secret>/` (Nextcloud's at `/certs/nextcloud-tls/`), and its Caddy restarts when any of them is renewed.
+- **The VPN pod's certificates** are mounted at `/certs/<Secret>/`, and its Caddy restarts when any of them is renewed.
 - **Without Kubernetes, with VPN-only apps:** every VPN peer may reach the master's VPN address on ports 80 and 443 (Caddy decides who gets in), and lan apps then answer only admin peers at that address (others reach them where their group's networks allow, as before).
 - **`nix run .#routes`** has a new column, REACH (the level), before APP; `--json` entries have `exposure`.
 
 ### Fixes
 - **Longhorn's metrics come back after an upgrade (#223):** v0.33.0 let Prometheus past Longhorn 1.13's NetworkPolicies through a value of the Longhorn chart, but Longhorn only changes when someone syncs it by hand (Argo CD) or resumes it (Flux), so on upgraded labs Longhorn's scrape stayed down (`TargetDown`, no Longhorn alerts). The permission is now a NetworkPolicy of nixlab's own in `longhorn-system`, in a small app that syncs by itself (`longhorn-monitoring`); the chart value is gone, so the policy has one source.
 - **A firewall reload no longer leaves a node unprotected (#223):** k3s' network policy controller rewrites the whole filter table (it saves it, then restores all of it a moment later), undoing whatever the firewall changed in between. A reload that ran then failed (`Chain 'nixos-fw-accept' does not exist`) and, as NixOS does on a failed reload, stopped the firewall; or it "succeeded" with rules missing, or twice over, and every later reload failed. With k3s running, the firewall's chains are now also built where nothing else writes, and a start or reload whose result differs, right away or a moment later, runs again (up to 3 times, each failure saying why; a broken configuration still fails); and nixlab's own firewall lines (the NodePort guard, native apps' container ports) can run again on what an older version or a failed run left.
+
+### Known issues
+- **Cilium's LAN gateway** (`lanGatewayIp`) still isn't VM-tested; Traefik's allow-list and the VPN path are.
+- **Catalog single sign-on is Kubernetes-only:** natively (and for catalog apps run natively in a k3s lab) Nextcloud, Forgejo and Vaultwarden have their own logins only.
+- **Nextcloud on Kubernetes** runs nginx, PHP-FPM, PostgreSQL and Redis in one container (the catalog's translation of its NixOS module): verified in Docker and natively in a VM test, not yet on a real cluster.
+
+### Upgrading
+In this order:
+
+1. **Nextcloud** (if you ran nixlab's own): it's a new install. Back up your files, calendars and contacts with Nextcloud's own tools first. Then remove `nextcloud = { ... }` from your settings, rename every `wireguardUsers.<name>.nextcloudUser` to **`ssoUser`** (same values: devices sharing one stay one account), set `apps.nextcloud.enable = true`, push, and restore into it. Delete `secrets/k8s/nextcloud/` and the old volumes in the `nextcloud` namespace once you're done.
+2. **Vaultwarden** is VPN-only now: keep the VPN on, or set `apps.vaultwarden.exposure = "lan"`.
+3. **Your own SSO clients:** remove `secretEnv` from `sso.clients`; each confidential client gets a generated secret in the Secret `sso-<id>` (key `client-secret`). Point your app at it.
+4. **With `sso.enable`:** run `nix run .#secrets -- sync` for the new client secrets (Forgejo, Vaultwarden, Nextcloud and your own clients), or set `apps.<name>.sso = false` for an app that shouldn't use it.
+5. **Check before pushing:** `nix flake check` (or a render) stops with a message on anything this release refuses.
 
 ## v0.33.0: apps private by default, the cluster's own key, nixlab start, settings in TOML or YAML
 
