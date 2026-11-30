@@ -26,7 +26,8 @@ Every app here is tested: it comes up, answers over HTTPS through the gateway, a
 | `apps.<name>.runtime` | `"kubernetes"` or `"native"` (default: kubernetes when the lab runs k3s). |
 | `apps.<name>.node` | The node it runs on, by hostname (natively: default the first master; on Kubernetes: pins it). |
 | `apps.<name>.nixos` | Any NixOS setting for its service, over the catalog's (below), either way it runs. |
-| `apps.<name>.exposure` | Who can reach it: `"public"` (anyone), `"lan"` (your LAN and the VPN) or `"none"` (no route). Default: the app's own (the "Reached by" column below), or `"public"` for a host under one of `edge.domains`. See [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure). |
+| `apps.<name>.exposure` | Who can reach it: `"public"` (anyone), `"lan"` (your LAN and the VPN), `"vpn"` (only VPN users, through the VPN: needs `vpn.enable`) or `"none"` (no route). Default: the app's own (the "Reached by" column below), or `"public"` for a host under one of `edge.domains`. See [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure). |
+| `apps.<name>.vpnGroups` | With `exposure = "vpn"`: only these VPN groups' users (`[ "family" ]`); default every VPN user. |
 | `apps.<name>.auth` | `true`: a login page in front ([vars.nix `auth`](./adding-charts.md#requiring-a-login)), on Kubernetes. For apps without a login of their own, reached only from a browser. |
 
 ### Changing anything else
@@ -85,4 +86,4 @@ On Kubernetes, the app's systemd units run in one container, under a small super
 
 | App | What it is | Runs | Reached by | Its own settings |
 |---|---|---|---|---|
-| [vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager, compatible with the Bitwarden apps. | native, kubernetes | lan | `signups`: Let new accounts sign up (default false: anyone who finds the page could otherwise make one). For your first account, set it true, push, sign up, then remove it. |
+| [vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager, compatible with the Bitwarden apps. | native, kubernetes | vpn | `signups`: Let new accounts sign up (default false: anyone who finds the page could otherwise make one). For your first account, set it true, push, sign up, then remove it. |

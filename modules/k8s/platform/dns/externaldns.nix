@@ -1,5 +1,6 @@
 {
   lib,
+  config,
   charts,
   vars,
   ...
@@ -124,8 +125,11 @@ let
       # nextcloud.<domain> resolves to the VPN server address (Caddy/WireGuard) via dnsmasq
       # override; keep external-dns out so it doesn't clobber that entry.
       "--exclude-domains=nextcloud.${vars.domain}"
-    ];
+    ]
+    # So do apps with exposure = "vpn" (they have no route to read anyway).
+    ++ vpnExcluded;
   };
+  vpnExcluded = map (host: "--exclude-domains=${host}") config.nixlab.gateway.vpnHosts;
 
   # Cloudflare specific configuration (unchanged)
   externalDnsCloudflareConfig = lib.recursiveUpdate externalDnsBase {
@@ -163,7 +167,9 @@ let
       # (exposure = "public") get their record from DDNS instead, at your
       # public IP; lan ones get none (Pi-hole resolves them on the LAN).
       "--annotation-filter=nixlab/public in (true)"
-    ];
+    ]
+    # Apps with exposure = "vpn" never get a public record.
+    ++ vpnExcluded;
   };
 
 in

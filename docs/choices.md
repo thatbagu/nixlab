@@ -81,6 +81,7 @@ Lan apps (`exposure = "lan"`, the default) are told from the internet by the cli
 | Edge proxy (`edge.enable`) | yes (PROXY protocol) | no |
 | Per-app login (`auth = true`) | yes | no |
 | Lan apps (`exposure = "lan"`) | an allow-list on each route | a second gateway at its own address (`lanGatewayIp`), open only to the LAN, the pod network and the VPN |
+| VPN-only apps (`exposure = "vpn"`) | not through the gateway: the VPN serves them | the same |
 | Tested | VM-tested | VM-tested (`vm-gateway-switch`); lan apps in render only |
 
 **Default:** Traefik, which works with the edge proxy and per-app login, and keeps lan apps on the one address. **Pick Cilium's gateway** with Cilium as the network stack and neither of those: one component fewer. Your routes are standard Gateway API either way.
@@ -128,7 +129,7 @@ A static IP: `cloudflare.publicIp`. DNS records you keep yourself: `cloudflare.d
 
 ## Remote access: WireGuard, Tailscale, or a VPS tunnel
 
-- **WireGuard** (`vpn.enable`): nixlab's own VPN, per-user and per-group access. Needs a port forwarded to your lab. VPN users reach lan apps.
+- **WireGuard** (`vpn.enable`): nixlab's own VPN, per-user and per-group access. Needs a port forwarded to your lab. VPN users reach lan apps, and VPN-only apps (`exposure = "vpn"`, e.g. Vaultwarden) are only for them.
 - **Tailscale** (`tailscale.enable`): no port forwarding; through Tailscale's coordination service.
 - **A VPS tunnel** (`tunnel`): for connections behind CGNAT: a small VPS forwards to your lab, with no open port at home. It's for public apps: everything through it arrives from the master's address, so lan apps are refused with it.
 

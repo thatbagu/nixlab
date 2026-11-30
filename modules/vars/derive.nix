@@ -37,6 +37,24 @@ userVars: rec {
       network = "${prefix}.0";
       serverIp = "${prefix}.1";
       address = i: "${prefix}.${toString i}";
+      # The VPN groups (vpn/users.nix): the defaults and vpn.groups' own.
+      groupNames =
+        let
+          defaults = [
+            "admin"
+            "family"
+            "friends"
+            "guests"
+          ];
+        in
+        defaults
+        ++ builtins.filter (g: !builtins.elem g defaults) (builtins.attrNames (userVars.vpn.groups or { }));
+      # The VPN addresses of the enabled users in `groups`.
+      addressesOf =
+        groups:
+        builtins.concatMap (
+          u: if (u.enabled or false) && builtins.elem (u.group or null) groups then [ u.ip ] else [ ]
+        ) (builtins.attrValues (userVars.wireguardUsers or { }));
       errors =
         (
           if m == null then [ "vpn.subnet must be a /24 like \"10.0.100.0/24\", got \"${subnet}\"" ] else [ ]
@@ -57,13 +75,7 @@ userVars: rec {
           name:
           let
             group = userVars.wireguardUsers.${name}.group or null;
-            known = [
-              "admin"
-              "family"
-              "friends"
-              "guests"
-            ]
-            ++ builtins.attrNames (userVars.vpn.groups or { });
+            known = vpn.groupNames;
           in
           if builtins.elem group known then
             [ ]
@@ -464,16 +476,21 @@ userVars: rec {
   # Who can reach an app (docs/adding-charts.md, "Who can reach an app"):
   #   public  anyone: no allow-list, a public DNS record (DDNS) with Cloudflare
   #   lan     your LAN and the VPN: an allow-list by client address, no public record
+  #   vpn     only VPN users (vpnGroups: only those groups'): no gateway route,
+  #           served by the VPN's own Caddy at its address (platform/vpn/wireguard.nix;
+  #           natively the gateway's Caddy, only to the VPN), no public record
   #   none    no route at all
-  #   vpn     (later: served only through the VPN)
   # Every route says its level in an annotation; Pi-hole's ExternalDNS
   # publishes public and lan ones.
   exposure = {
     levels = [
       "public"
       "lan"
+      "vpn"
       "none"
     ];
+    # The levels the gateway routes.
+    routed = level: level == "public" || level == "lan";
     annotation = "nixlab.dev/exposure";
     # What "lan" lets in: the LAN, the pod network (VPN users reach the
     # gateway masqueraded to the WireGuard pod's address; in-cluster callers
@@ -484,6 +501,9 @@ userVars: rec {
       gateway.podCidr
       vpn.subnet
     ];
+    # What "vpn" lets in: every VPN user, or with vpnGroups only those
+    # groups' enabled users (by their VPN addresses).
+    vpnSources = groups: if groups == null then [ vpn.subnet ] else vpn.addressesOf groups;
     # An app's level when it doesn't say: public for a host under one of
     # edge.domains (other domains the gateway serves, e.g. a public website;
     # not `domain` itself), lan otherwise.
@@ -497,14 +517,47 @@ userVars: rec {
     # What's wrong with a level, as messages about `what` (an app's name).
     errors =
       what: level:
-      if level == "vpn" then
-        [ "${what}: exposure = \"vpn\" comes in a later release; use \"lan\" for now" ]
-      else if builtins.elem level exposure.levels then
-        [ ]
-      else
+      if !(builtins.elem level exposure.levels) then
         [
-          "${what}: exposure must be \"public\", \"lan\" or \"none\", not ${builtins.toJSON level}"
-        ];
+          "${what}: exposure must be \"public\", \"lan\", \"vpn\" or \"none\", not ${builtins.toJSON level}"
+        ]
+      else if level == "vpn" && !(layers.vpn || nativeVpn) then
+        [
+          "${what}: exposure = \"vpn\" serves it only through the VPN, which is off: turn the VPN on (vpn.enable = true), or use \"lan\""
+        ]
+      else if level == "vpn" && kube && !layers.certManager then
+        [
+          "${what}: exposure = \"vpn\" needs cert-manager (certManager.enable = true) for its certificate at the VPN"
+        ]
+      else
+        [ ];
+    # What's wrong with vpnGroups (null: every VPN user) at `level`.
+    vpnGroupErrors =
+      what: level: groups:
+      if groups == null then
+        [ ]
+      else if level != "vpn" then
+        [
+          "${what}: vpnGroups only applies with exposure = \"vpn\" (it's ${builtins.toJSON level}): remove it, or set exposure = \"vpn\""
+        ]
+      else if groups == [ ] then
+        [
+          "${what}: vpnGroups = [ ] would let nobody in: leave it out for every VPN user, or name groups"
+        ]
+      else
+        builtins.concatMap (
+          g:
+          if builtins.elem g vpn.groupNames then
+            [ ]
+          else
+            [
+              "${what}: vpnGroups: \"${toString g}\" isn't a VPN group: ${builtins.concatStringsSep ", " vpn.groupNames} (vpn.groups adds more)"
+            ]
+        ) groups;
+    # The Kubernetes Secret (and cert-manager Certificate) of a vpn host's
+    # certificate, in the VPN's namespace: "vault.example.org" ->
+    # "vpn-vault-example-org".
+    certName = host: "vpn-" + builtins.replaceStrings [ "." "*" ] [ "-" "all" ] host;
   };
 
   # Cloudflare DDNS (vars.nix cloudflare.ddns): nixlab's records (vpn.,

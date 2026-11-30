@@ -22,39 +22,38 @@
     in
     expect "validation" [
       (is (
-        (k8sVars { statusPage.exposure = "vpn"; }).errors == [
-          "statusPage: exposure = \"vpn\" comes in a later release; use \"lan\" for now"
+        (k8sVars {
+          statusPage.exposure = "vpn";
+          vpn.enable = false;
+          nextcloud.enable = false;
+        }).errors == [
+          "statusPage: exposure = \"vpn\" serves it only through the VPN, which is off: turn the VPN on (vpn.enable = true), or use \"lan\""
         ]
+        && (k8sVars { statusPage.exposure = "vpn"; }).errors == [ ]
         &&
           (k8sVars { statusPage.exposure = "everyone"; }).errors == [
-            "statusPage: exposure must be \"public\", \"lan\" or \"none\", not \"everyone\""
+            "statusPage: exposure must be \"public\", \"lan\", \"vpn\" or \"none\", not \"everyone\""
           ]
         && (k8sVars { statusPage.exposure = "public"; }).errors == [ ]
-      ) "exposure: \"vpn\" (a later release) and unknown levels are refused, with what to use")
-      (is (lib.all
-        (
-          exposure:
-          !(builtins.tryEval
-            (mkTestLab {
-              extraAppModules = [
-                (
-                  { nixlab, ... }:
-                  nixlab.webApp {
-                    name = "x";
-                    image = "x";
-                    port = 80;
-                    inherit exposure;
-                  }
-                )
-              ];
-            }).nixidyEnv.environmentPackage.drvPath
-          ).success
-        )
-        [
-          "vpn"
-          "everyone"
-        ]
-      ) "exposure: a webApp with \"vpn\" or an unknown level is refused")
+      ) "exposure: \"vpn\" without the VPN and unknown levels are refused, with what to use")
+      (is (lib.all (
+        exposure:
+        !(builtins.tryEval
+          (mkTestLab {
+            extraAppModules = [
+              (
+                { nixlab, ... }:
+                nixlab.webApp {
+                  name = "x";
+                  image = "x";
+                  port = 80;
+                  inherit exposure;
+                }
+              )
+            ];
+          }).nixidyEnv.environmentPackage.drvPath
+        ).success
+      ) [ "everyone" ]) "exposure: a webApp with an unknown level is refused")
       (is (
         !(builtins.tryEval ((typedVars { apps.jellyfin.exposure = "everyone"; }).check true)).success
       ) "exposure: apps.<name>.exposure is typed")

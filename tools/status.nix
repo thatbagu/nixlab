@@ -24,15 +24,18 @@ let
     inherit lib;
     userVars = vars;
   };
+  # Who reaches each (exposure): its own setting, else the entry's default.
+  exposureOf = (import ../modules/vars/derive.nix vars).exposure.of;
   catalogLines = lib.mapAttrsToList (
     name: p:
     let
       a = vars.apps.${name};
+      host = toString (a.host or "${name}.${vars.domain}");
     in
     "${name}|${p.runtime}${
       lib.optionalString (p.runtime == "native") " on ${toString (a.node or catalog.defaultNode)}"
-    }|${
-      toString (a.host or "${name}.${vars.domain}")
+    }|${host}|${
+      exposureOf host (a.exposure or catalog.catalog.${name}.meta.exposure or null)
     }|${lib.optionalString p.fallback "native only: no failover"}"
   ) catalog.placement;
 in
@@ -51,8 +54,8 @@ mkTool {
 
     ${lib.optionalString (catalogLines != [ ]) ''
         section "Catalog apps"
-        printf '%-18s %-24s %-36s %s\n' APP RUNS HOST NOTE
-        while IFS='|' read -r app runs host note; do printf '%-18s %-24s %-36s %s\n' "$app" "$runs" "$host" "$note"; done <<'APPS'
+        printf '%-18s %-24s %-36s %-7s %s\n' APP RUNS HOST REACH NOTE
+        while IFS='|' read -r app runs host reach note; do printf '%-18s %-24s %-36s %-7s %s\n' "$app" "$runs" "$host" "$reach" "$note"; done <<'APPS'
       ${lib.concatStringsSep "
 " catalogLines}
       APPS

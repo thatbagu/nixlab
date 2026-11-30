@@ -419,7 +419,7 @@ Single sign-on with OpenID Connect at `https://auth.<domain>`, with automatic lo
 
 ### `statusPage.enable`
 
-[Gatus](https://github.com/TwiN/gatus) at `https://status.<domain>`, with a monitor per app, made from your apps: nothing to list. `statusPage.exposure` (`"lan"`) says who reaches it, like an app's `exposure`. See [Adding Apps: A status page](./adding-charts.md#a-status-page-for-your-apps).
+[Gatus](https://github.com/TwiN/gatus) at `https://status.<domain>`, with a monitor per app, made from your apps: nothing to list. `statusPage.exposure` (`"lan"`; also `"public"`, `"vpn"`, `"none"`) says who reaches it, like an app's `exposure`. See [Adding Apps: A status page](./adding-charts.md#a-status-page-for-your-apps).
 
 ### The proxies: `apps.signal-proxy`, `apps.telegram-proxy`
 

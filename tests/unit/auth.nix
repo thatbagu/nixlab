@@ -62,6 +62,8 @@
                 overrides.apps.vaultwarden = {
                   enable = true;
                   auth = true;
+                  # (VPN-only by default, which the login can't be in front of.)
+                  exposure = "lan";
                 };
               }
             )).nixidyEnv.config;

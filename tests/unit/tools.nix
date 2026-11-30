@@ -49,8 +49,8 @@
     setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
     steps = [
       {
-        desc = "each catalog app, how it runs, and where";
-        succeed = "NIXLAB_SSH=false nixlab-status > out 2>&1 || true; grep -qE '^jellyfin +kubernetes ' out && grep -qE '^uptime-kuma +native on tmaster ' out && grep -q 'vaultwarden.yourdomain.example.com' out";
+        desc = "each catalog app, how it runs, where, and who reaches it";
+        succeed = "NIXLAB_SSH=false nixlab-status > out 2>&1 || true; grep -qE '^jellyfin +kubernetes ' out && grep -qE '^uptime-kuma +native on tmaster ' out && grep -qE 'vaultwarden.yourdomain.example.com +vpn' out && grep -qE 'jellyfin.yourdomain.example.com +lan' out";
       }
     ];
   };
@@ -300,6 +300,13 @@
             port = 80;
             storage."/data" = "1Gi";
           })
+          # VPN-only: no HTTPRoute, still listed.
+          (nixlab.webApp {
+            name = "vlt";
+            image = "x";
+            port = 80;
+            exposure = "vpn";
+          })
           # A chart's StatefulSet: its volume comes from a claim template.
           (nixlab.chartApp {
             name = "sts";
@@ -346,11 +353,15 @@
       steps = [
         {
           desc = "a native app: its host, the node it runs on, its data backed up";
-          succeed = "nixlab-routes | grep -E '^whoami.yourdomain.example.com +whoami +node tmaster +1 volume[(]s[)], backed up' >/dev/null";
+          succeed = "nixlab-routes | grep -E '^whoami.yourdomain.example.com +lan +whoami +node tmaster +1 volume[(]s[)], backed up' >/dev/null";
         }
         {
           desc = "an app on Kubernetes";
-          succeed = "nixlab-routes | grep -E '^k8sapp.yourdomain.example.com +k8sapp +kubernetes +-' >/dev/null";
+          succeed = "nixlab-routes | grep -E '^k8sapp.yourdomain.example.com +lan +k8sapp +kubernetes +-' >/dev/null";
+        }
+        {
+          desc = "a VPN-only app (no route through the gateway) shows, as vpn";
+          succeed = "NIXLAB_APPS_DATA=${off} nixlab-routes | grep -E '^vlt.yourdomain.example.com +vpn +vlt +kubernetes +-' >/dev/null";
         }
         {
           desc = "--json for scripts";

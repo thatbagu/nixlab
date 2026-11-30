@@ -92,6 +92,7 @@ else
         "stateOn"
         "syncWave"
         "exposure"
+        "vpnGroups"
         "healthcheck"
       ];
     };
@@ -114,6 +115,7 @@ else
       command = args.command or null;
       args = args.args or null;
       exposure = vars.exposure.of host (args.exposure or null);
+      vpnGroups = args.vpnGroups or null;
       stateSizes = state;
       inherit stateOn devices;
       env = lib.mapAttrs (_: toString) env;

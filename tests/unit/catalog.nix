@@ -98,7 +98,7 @@
             singups = true;
           };
         }).unknownSettings == [
-          "apps.vaultwarden.singups: unknown setting (known: auth, enable, exposure, host, nixos, node, runtime, signups)"
+          "apps.vaultwarden.singups: unknown setting (known: auth, enable, exposure, host, nixos, node, runtime, vpnGroups, signups)"
         ]
       ) "an unknown app setting is named, with the known ones")
       (is (
@@ -129,7 +129,26 @@
         && lib.hasInfix lanOnly m.services.caddy.virtualHosts."jellyfin.home.arpa".extraConfig
         && !(lib.hasInfix "remote_ip" c.services.caddy.virtualHosts."jellyfin.home.arpa".extraConfig)
       ) "natively: the entry's exposure (lan) and apps.<name>.exposure reach Caddy")
-      (is (refused { apps.jellyfin.exposure = "vpn"; }) "exposure = \"vpn\" is refused (a later release)")
+      (is (
+        refused {
+          vpn.enable = false;
+          apps.vaultwarden.exposure = "lan";
+          apps.jellyfin.exposure = "vpn";
+        }
+        && !(refused { apps.jellyfin.exposure = "vpn"; })
+      ) "exposure = \"vpn\" needs the VPN (here, natively)")
+      (is (
+        entries.vaultwarden.meta.exposure == "vpn"
+        && native.vaultwarden.exposure == "vpn"
+        &&
+          lib.hasInfix "@outside not remote_ip 10.0.100.0/24"
+            m.services.caddy.virtualHosts."vaultwarden.home.arpa".extraConfig
+        && refused { vpn.enable = false; }
+        && !(refused {
+          vpn.enable = false;
+          apps.vaultwarden.exposure = "lan";
+        })
+      ) "Vaultwarden is VPN-only by default (so it needs the VPN, or another exposure)")
       (is (
         let
           c = master (
@@ -439,6 +458,17 @@
         && obj "jellyfin" "Middleware" != null
         && native.uptime-kuma.exposure == "lan"
       ) "exposure: the entry's default applies (jellyfin, uptime-kuma: lan)")
+      (is
+        (
+          obj "vaultwarden" "HTTPRoute" == null
+          && obj "vaultwarden" "Service" != null
+          &&
+            lib.findFirst (
+              o: o.kind == "Certificate" && o.metadata.name == "vpn-vaultwarden-yourdomain-example-com"
+            ) null lab.nixidyEnv.config.applications.wireguard.objects != null
+        )
+        "exposure: Vaultwarden is VPN-only by default (no route; the VPN serves it, with its certificate)"
+      )
       (is (
         let
           other = mkTestLab (
@@ -463,7 +493,13 @@
             ).success
           )
           [
-            { jellyfin.exposure = "vpn"; }
+            { jellyfin.vpnGroups = [ "family" ]; }
+            {
+              vaultwarden = {
+                enable = true;
+                vpnGroups = [ "nobody" ];
+              };
+            }
             {
               signal-proxy = {
                 enable = true;
@@ -472,7 +508,7 @@
             }
           ]
         )
-        "exposure: \"vpn\" is refused (a later release), and so is an exposure for the proxies (public by nature)"
+        "exposure: vpnGroups without \"vpn\", or naming an unknown group, is refused, and so is an exposure for the proxies (public by nature)"
       )
     ];
 

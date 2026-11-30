@@ -13,7 +13,7 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
   <br>*boolean*, default `false`
 - **`apps.<name>.enable`**: Run this catalog app.
   <br>*boolean*, default `false`
-- **`apps.<name>.exposure`**: Who can reach it: "public" (anyone; a public DNS record with Cloudflare), "lan" (your LAN and the VPN, by client address), "none" (no route). "vpn" comes in a later release. Default: the catalog entry's (most are "lan"), or "public" for a host under one of edge.domains.
+- **`apps.<name>.exposure`**: Who can reach it: "public" (anyone; a public DNS record with Cloudflare), "lan" (your LAN and the VPN, by client address), "vpn" (only VPN users, through the VPN: needs vpn.enable), "none" (no route). Default: the catalog entry's (most are "lan"), or "public" for a host under one of edge.domains.
   <br>*null or one of "public", "lan", "vpn", "none"*, default `null`
 - **`apps.<name>.host`**: Where it's reached (default &lt;name&gt;.&lt;domain&gt;).
   <br>*null or string*, default `null`
@@ -23,6 +23,8 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
   <br>*null or string*, default `null`
 - **`apps.<name>.runtime`**: How it runs: "kubernetes" (a pod, with failover and replicated storage) or "native" (its NixOS module on a node). Default: kubernetes when the lab runs k3s (kubernetes.enable), else native.
   <br>*null or one of "native", "kubernetes"*, default `null`
+- **`apps.<name>.vpnGroups`**: With exposure = "vpn": only the users of these VPN groups (wireguardUsers.&lt;name&gt;.group) get in, everyone else gets 403. Default: every VPN user.
+  <br>*null or (list of string)*, default `null`
 
 
 ## `nextcloud`
@@ -47,7 +49,7 @@ A status page at status.&lt;domain&gt;: a monitor per app, made from your apps (
 
 - **`statusPage.enable`**: Run the status page (Gatus).
   <br>*boolean*, default `false`
-- **`statusPage.exposure`**: Who can reach it: "lan" (your LAN and the VPN), "public" (anyone) or "none" (no route).
+- **`statusPage.exposure`**: Who can reach it: "lan" (your LAN and the VPN), "public" (anyone), "vpn" (only VPN users) or "none" (no route).
   <br>*one of "public", "lan", "vpn", "none"*, default `"lan"`
 
 

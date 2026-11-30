@@ -1,4 +1,9 @@
-{ lib, vars, ... }:
+{
+  lib,
+  config,
+  vars,
+  ...
+}:
 
 let
   # Its fixed LAN address, the network stack's way (k8s/backends/network/).
@@ -26,6 +31,56 @@ let
   # Filter users that have a nextcloud account mapping
   ncUsers = filterAttrs (_: u: u.enabled && u ? nextcloudUser) usersConfig.wireguardUsers;
 
+  # --- apps with exposure = "vpn" ----------------------------------------------
+  # No gateway route: Caddy here serves each one's host on the VPN server
+  # address, with its own certificate (picked by the TLS server name),
+  # proxying to the app's Service. Every VPN peer reaches this Caddy (it's
+  # INPUT, which WG-PEERS doesn't filter), so its remote_ip matcher is what
+  # lets in only VPN users (or, with vpnGroups, those groups' users).
+  vpnApps = lib.concatMap (e: map (host: e // { inherit host; }) e.hosts) (
+    lib.filter (e: e.exposure == "vpn") (lib.attrValues config.nixlab.gateway.exposures)
+  );
+  # The Caddy proxy runs for Nextcloud, single sign-on, or vpn apps.
+  proxy = vars.vpnProxy || vpnApps != [ ];
+  # Its certificates, each a Secret mounted at /certs/<name>/: Nextcloud's
+  # and single sign-on's (nextcloud-tls), and one per vpn app's host.
+  certSecrets =
+    lib.optional vars.vpnProxy "nextcloud-tls" ++ map (a: vars.exposure.certName a.host) vpnApps;
+  tlsOf = secret: "tls /certs/${secret}/tls.crt /certs/${secret}/tls.key";
+  vpnSites = concatStringsSep "\n" (
+    map (
+      a:
+      let
+        sources = vars.exposure.vpnSources a.vpnGroups;
+      in
+      ''
+
+        ${a.host}:443 {
+          ${tlsOf (vars.exposure.certName a.host)}
+        ${lib.optionalString (sources != [ ]) ''
+          @vpn_users remote_ip ${concatStringsSep " " sources}
+          handle @vpn_users {
+            reverse_proxy ${a.upstream} {
+              header_up X-Real-IP {remote_host}
+            }
+          }
+        ''}
+          handle {
+            respond "Not for this VPN user" 403
+          }
+        }
+      ''
+    ) vpnApps
+  );
+  # Only vpn apps (no Nextcloud, no single sign-on): their sites alone.
+  generateCaddyfileApps = ''
+    {
+      admin off
+      auto_https off
+    }
+    ${vpnSites}
+  '';
+
   # Caddyfile: terminates TLS on wg0 (the VPN server address, port 443), injects X-Remote-User based on real VPN client IP
   generateCaddyfile = ''
     {
@@ -34,7 +89,7 @@ let
     }
 
     :443 {
-      tls /certs/tls.crt /certs/tls.key
+      ${tlsOf "nextcloud-tls"}
       header Strict-Transport-Security "max-age=15552000"
 
     ${concatStringsSep "\n\n" (
@@ -55,6 +110,7 @@ let
         respond "VPN user not recognized" 403
       }
     }
+    ${vpnSites}
   '';
 
   # --- single sign-on (sso.enable) -------------------------------------------
@@ -130,7 +186,7 @@ let
     }
 
     :443 {
-      tls /certs/tls.crt /certs/tls.key
+      ${tlsOf "nextcloud-tls"}
       header Strict-Transport-Security "max-age=15552000"
       # Identity headers never come from a client, only from below: the one
       # Caddy sets, and every other one Dex's authproxy connector reads
@@ -185,11 +241,12 @@ let
         respond "Not found" 404
       }
     }
+    ${vpnSites}
   '';
 
   # Non-admin peers may only use Pi-hole DNS and their group's allowedNetworks
-  # through the tunnel. Caddy (Nextcloud SSO) runs inside this pod, so reaching
-  # it is INPUT, not FORWARD, and stays allowed. Everything else they send is
+  # through the tunnel. Caddy (Nextcloud, SSO, vpn apps) runs inside this pod,
+  # so reaching it is INPUT, not FORWARD, and stays allowed. Everything else they send is
   # dropped, including traffic to other peers, the LAN and cluster services.
   restrictedUsers = filterAttrs (_: user: user.group != "admin") enabledUsers;
   peerFirewall = concatStringsSep "\n" (
@@ -272,8 +329,14 @@ let
     data = {
       "wg0.conf.template" = generateServerConfig;
     }
-    // lib.optionalAttrs vars.vpnProxy {
-      "Caddyfile" = if vars.features.sso then generateCaddyfileSso else generateCaddyfile;
+    // lib.optionalAttrs proxy {
+      "Caddyfile" =
+        if vars.features.sso then
+          generateCaddyfileSso
+        else if vars.features.nextcloud then
+          generateCaddyfile
+        else
+          generateCaddyfileApps;
     }
     // lib.optionalAttrs vars.features.sso {
       "dex.yaml" = dexConfig;
@@ -298,6 +361,24 @@ let
       dnsNames =
         lib.optional vars.features.nextcloud "nextcloud.${vars.domain}"
         ++ lib.optional vars.features.sso vars.sso.host;
+    };
+  };
+
+  # A vpn app's certificate (the gateway doesn't serve it).
+  vpnCertResource = a: {
+    apiVersion = "cert-manager.io/v1";
+    kind = "Certificate";
+    metadata = {
+      name = vars.exposure.certName a.host;
+      namespace = vars.namespaces.wireguard;
+    };
+    spec = {
+      secretName = vars.exposure.certName a.host;
+      issuerRef = {
+        name = vars.tls.defaultIssuer;
+        kind = "ClusterIssuer";
+      };
+      dnsNames = [ a.host ];
     };
   };
 
@@ -499,9 +580,9 @@ let
               };
             }
           ]
-          ++ lib.optional vars.vpnProxy {
-            # The VPN-only HTTPS entrance (Nextcloud, single sign-on), which
-            # knows each VPN user by address.
+          ++ lib.optional proxy {
+            # The VPN-only HTTPS entrance (Nextcloud, single sign-on, vpn
+            # apps), which knows each VPN user by address.
             name = "caddy";
             image = "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0";
             env = lib.optional (vars.features.nextcloud && !vars.features.sso) {
@@ -511,20 +592,21 @@ let
                 key = "nextcloud-sso-secret";
               };
             };
-            # Caddy reads its certificate once, at start, and its admin API
-            # (reload) is off: when cert-manager renews the certificate, the
-            # process restarts, or it would serve the old one until it expired.
+            # Caddy reads its certificates once, at start, and its admin API
+            # (reload) is off: when cert-manager renews one, the process
+            # restarts, or it would serve the old one until it expired.
             command = [
               "sh"
               "-c"
               ''
                 run() { caddy run --config /etc/caddy/Caddyfile --adapter caddyfile & pid=$!; }
+                certs() { cat /certs/*/tls.crt | sha256sum; }
                 trap 'kill -TERM $pid 2>/dev/null; wait $pid; exit 0' TERM INT
-                seen=$(sha256sum /certs/tls.crt); run
+                seen=$(certs); run
                 while :; do
                   sleep 60 & wait $!
                   kill -0 $pid 2>/dev/null || exit 1
-                  now=$(sha256sum /certs/tls.crt)
+                  now=$(certs)
                   [ "$now" = "$seen" ] && continue
                   echo "certificate renewed: restarting Caddy"
                   kill -TERM $pid; wait $pid; seen=$now; run
@@ -554,7 +636,7 @@ let
                 mountPath = "/etc/caddy";
               }
               {
-                name = "nextcloud-tls";
+                name = "certs";
                 mountPath = "/certs";
                 readOnly = true;
               }
@@ -636,7 +718,7 @@ let
               ];
             };
           }
-          ++ lib.optionals vars.vpnProxy [
+          ++ lib.optionals proxy [
             {
               name = "caddy-config";
               configMap = {
@@ -650,10 +732,23 @@ let
               };
             }
             {
-              name = "nextcloud-tls";
-              secret = {
-                secretName = "nextcloud-tls";
-              };
+              # Every certificate, at /certs/<Secret>/tls.{crt,key}.
+              name = "certs";
+              projected.sources = map (secret: {
+                secret = {
+                  name = secret;
+                  items =
+                    map
+                      (key: {
+                        inherit key;
+                        path = "${secret}/${key}";
+                      })
+                      [
+                        "tls.crt"
+                        "tls.key"
+                      ];
+                };
+              }) certSecrets;
             }
             {
               name = "caddy-data";
@@ -747,6 +842,7 @@ in
           serviceResource
         ]
         ++ lib.optional vars.vpnProxy caddyCertResource
+        ++ map vpnCertResource vpnApps
         ++ lib.optionals vars.features.sso [
           proxyServiceResource
           corednsResource

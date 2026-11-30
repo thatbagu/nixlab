@@ -28,12 +28,20 @@ in
   syncWave ? 4,
   extraResources ? [ ], # more Kubernetes objects (attrsets) for this app
   exposure ? null, # as nixlab.webApp's
+  vpnGroups ? null, # as nixlab.webApp's
 }:
 let
   routed = host != null && vars.layers.ingress;
   level = vars.exposure.of host exposure;
+  # A vpn app needs no gateway: the VPN serves it.
+  registered = host != null && (vars.layers.ingress || level == "vpn");
   exposed = exposeRoute {
-    inherit name namespace route;
+    inherit
+      name
+      namespace
+      route
+      vpnGroups
+      ;
     exposure = level;
   };
   route = {
@@ -67,9 +75,9 @@ in
     helm.releases.${name} = { inherit chart values; };
     yamls = map builtins.toJSON (lib.optionals routed exposed.objects ++ extraResources);
   };
-  nixlab.gateway.hosts = lib.optional (routed && level != "none") host;
-  nixlab.gateway.exposures = lib.optionalAttrs routed exposed.gateway;
-  nixlab.routes = lib.optionalAttrs routed {
+  nixlab.gateway.hosts = lib.optional (routed && vars.exposure.routed level) host;
+  nixlab.gateway.exposures = lib.optionalAttrs registered exposed.gateway;
+  nixlab.routes = lib.optionalAttrs registered {
     ${name} = {
       inherit
         host

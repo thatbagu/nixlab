@@ -73,6 +73,7 @@ rec {
           settings = removeAttrs settings [
             "node"
             "exposure"
+            "vpnGroups"
           ];
           entry = builtins.hashFile "sha256" (../catalog + "/${name}.nix");
           translation = builtins.hashFile "sha256" ./oci.nix;
