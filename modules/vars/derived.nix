@@ -1,0 +1,823 @@
+# What nixlab derives from your settings: read-only options under `derived`,
+# computed from the evaluated settings (options.nix: typed, defaults filled
+# in), never from vars.nix as written. The modules read them as `vars`
+# (vars/derive.nix): vars.layers.metallb, vars.vpn.serverIp, vars.exposure.of.
+#
+# Also the checks across settings (`assertions`): every one that fails is a
+# vars.nix mistake, and nothing renders or builds while there is one
+# (lib/build/mk-nixlab.nix lists them all). What a single setting must look
+# like is its type's job (options.nix), not a check's.
+#
+# The mechanics (addresses, names) are lib/'s helpers; what's here is
+# nixlab's policy: which layers run, where services get their addresses, who
+# can reach an app.
+{
+  lib,
+  config,
+  ...
+}:
+
+let
+  inherit (lib) mkOption types;
+  net = import ../../lib/net.nix { inherit lib; };
+  names = import ../../lib/names.nix { inherit lib; };
+  inherit (import ../../lib/attrs.nix { inherit lib; }) withoutNulls;
+
+  d = config.derived;
+
+  # A derived value: read-only, and not a setting (not in the Settings
+  # Reference).
+  value =
+    type: description:
+    mkOption {
+      inherit type description;
+      readOnly = true;
+      internal = true;
+    };
+  # A function: what it returns is checked against `type` at each call.
+  function = type: value (types.functionTo type);
+  bool = value types.bool;
+  str = value types.str;
+  nullStr = value (types.nullOr types.str);
+  strs = value (types.listOf types.str);
+  raw = value types.raw;
+
+  # A setting that's gone: refused with what to do instead.
+  removed =
+    description:
+    mkOption {
+      type = types.raw;
+      default = null;
+      internal = true;
+      inherit description;
+    };
+
+  # A check: when `assertion` is false, `message` is reported.
+  check = assertion: message: { inherit assertion message; };
+  failed = checks: map (c: c.message) (lib.filter (c: !c.assertion) checks);
+  # What needs these layers on.
+  need =
+    what: enabled: layers:
+    map (l: check (!enabled || d.layers.${l}) "${what} needs ${l}.enable = true") layers;
+
+  nodes = lib.attrValues config.nodes;
+  appOn = name: config.apps ? ${name} && config.apps.${name}.enable;
+  # The single node of profile = "single" (as set: its unset settings null).
+  theSingleNode = if d.single && builtins.length nodes == 1 then builtins.head nodes else null;
+
+  # VPN groups: nixlab's (vpn/users.nix), then vpn.groups' own.
+  defaultGroups = [
+    "admin"
+    "family"
+    "friends"
+    "guests"
+  ];
+
+  vpnChecks =
+    lib.mapAttrsToList (
+      name: u:
+      check (net.contains d.vpn.subnet u.ip) "wireguardUsers.${name}.ip (${u.ip}) isn't in vpn.subnet ${d.vpn.subnet}"
+    ) config.wireguardUsers
+    # The same groups on Kubernetes and natively (vpn/users.nix): an unknown
+    # one would mean no access natively, and fail on Kubernetes.
+    ++ lib.mapAttrsToList (
+      name: u:
+      check (builtins.elem u.group d.vpn.groupNames) "wireguardUsers.${name}.group = \"${toString u.group}\" isn't a VPN group: ${builtins.concatStringsSep ", " d.vpn.groupNames} (vpn.groups adds more)"
+    ) config.wireguardUsers;
+
+  # The nodes: an odd number of masters (etcd needs a majority of them up, so
+  # 2 masters survive no more failures than 1), one clusterInit.
+  nodeChecks =
+    let
+      masterCount = builtins.length (lib.filter (n: n.master) nodes);
+      inits = lib.filter (n: n.clusterInit) nodes;
+    in
+    # (No nodes at all is fine: the template before you add yours.)
+    [
+      (check (nodes == [ ] || masterCount > 0) "nodes: at least one node needs master = true")
+      (check (masterCount == 0 || lib.mod masterCount 2 == 1)
+        "nodes: use an odd number of masters (1, 3, 5, ...), not ${toString masterCount}: etcd needs a majority of them up, so ${toString masterCount} masters survive no more failures than ${toString (masterCount - 1)}"
+      )
+      (check (
+        builtins.length inits <= 1
+      ) "nodes: clusterInit = true on one master only (the one that has the cluster)")
+    ]
+    ++ map (n: check n.master "nodes.${n.hostname}: clusterInit = true needs master = true") inits;
+
+  # Backups: Longhorn's target, and where per-app backups go.
+  s3 = url: builtins.match "s3://([^@/]+)@([^/]+)/?(.*)" url; # bucket, region, path
+  nfs = builtins.match "nfs://([^:/]+):(/.*)" config.backups.target; # server, path
+
+  backupChecks =
+    let
+      b = config.backups;
+    in
+    [
+      (check (!b.enable || s3 b.target != null || nfs != null)
+        "backups.target must look like s3://<bucket>@<region>/<path> or nfs://<host>:/<path>, got \"${b.target}\""
+      )
+      (check (!(b.enable && b.offsite.enable) || (nfs != null && s3 b.offsite.target != null))
+        "backups.offsite needs an nfs:// backups.target and an s3://<bucket>@<region>/<path> offsite.target"
+      )
+      (check (!b.apps.enable || s3 b.target != null || (b.offsite.enable && s3 b.offsite.target != null))
+        "backups.apps needs an S3 target: backups.target (or backups.offsite.target) = s3://<bucket>@<region>/<path>"
+      )
+    ];
+
+  ddnsChecks = map (
+    r:
+    check (net.inDomain r.zone r.name) "cloudflare.ddns.records: ${r.name} isn't in its zone ${r.zone}"
+  ) d.ddns.records;
+
+  ssoChecks =
+    let
+      known = [
+        "id"
+        "name"
+        "redirectURIs"
+        "public"
+        "namespace"
+      ];
+      ids = map (c: c.id or "?") d.sso.clients;
+    in
+    lib.optionals config.sso.enable (
+      lib.concatMap (
+        c:
+        let
+          id = c.id or "?";
+        in
+        [
+          (check (names.isDnsLabel id) "sso.clients: id \"${id}\" must be lowercase letters, digits and dashes (it names the client's Secret, sso-<id>)")
+          (check (!(c ? secretEnv))
+            "sso.clients.${id}.secretEnv: removed: a client that isn't public gets a generated secret, in the Secret sso-${id} (key client-secret) in its namespace; remove secretEnv"
+          )
+        ]
+        ++ map (
+          k:
+          check false "sso.clients.${id}.${k}: unknown setting (known: ${builtins.concatStringsSep ", " known})"
+        ) (lib.subtractLists (known ++ [ "secretEnv" ]) (builtins.attrNames c))
+      ) d.sso.clients
+      ++ map (id: check false "sso.clients: the id \"${id}\" is used more than once") (
+        lib.attrNames (lib.filterAttrs (_: same: builtins.length same > 1) (builtins.groupBy (id: id) ids))
+      )
+    );
+
+  # The services' addresses. One machine: all on the node's own address
+  # (k3s' load balancer); otherwise MetalLB's, from vars.nix.
+  singleAddress = if theSingleNode != null then theSingleNode.address else null;
+  orSingle = ip: if singleAddress != null then singleAddress else ip;
+in
+{
+  options = {
+    # Settings that are gone, still recognized to say what replaced them.
+    signalProxy = removed "Moved to the App Catalog: apps.signal-proxy.enable.";
+    telegramProxy = removed "Moved to the App Catalog: apps.telegram-proxy.enable.";
+    nextcloud = removed "Removed: Nextcloud is a catalog app (apps.nextcloud.enable).";
+
+    assertions = mkOption {
+      type = types.listOf (
+        types.submodule {
+          options = {
+            assertion = mkOption {
+              type = types.bool;
+              description = "Whether the settings are right.";
+            };
+            message = mkOption {
+              type = types.str;
+              description = "What's wrong otherwise, naming the setting.";
+            };
+          };
+        }
+      );
+      default = [ ];
+      internal = true;
+      description = "Checks across settings: each one that fails is a vars.nix mistake (derived.errors).";
+    };
+
+    derived = {
+      errors = strs "Every vars.nix mistake nixlab can detect: the failed assertions. Nothing renders or builds while there is one.";
+      nodeErrors = strs "The nodes' mistakes (masters, clusterInit).";
+
+      # Settings, as the modules read them.
+      domain = str "domain.";
+      upstreamDns = str "upstreamDns.";
+      wireguardUsers = raw "wireguardUsers (unset settings left out).";
+      gitRepository = str "gitRepository: the repository Argo CD or Flux syncs from.";
+      renderedBranch = str "renderedBranch: CI renders the manifests into it.";
+
+      cloudflare = bool "Cloudflare is on: Let's Encrypt, public DNS records, DDNS. Off: an internal CA.";
+      lan.subnet = str "The LAN; VPN groups' default access is derived from it.";
+
+      vpn = {
+        subnet = str "The VPN's subnet, a /24: the server is .1, clients get .2 to .254.";
+        prefix = str "Its first three octets (\"10.0.100\").";
+        groups = raw "vpn.groups, merged over the defaults in vpn/users.nix.";
+        dns = nullStr "The DNS server VPN clients use: Pi-hole, or your router without it. Without Kubernetes, Pi-hole runs on the master, reached through the tunnel at the VPN server's address.";
+        network = str "The subnet's own address.";
+        serverIp = str "The VPN server's address (.1).";
+        address = function types.str "The subnet's nth address.";
+        groupNames = strs "The VPN groups (vpn/users.nix): the defaults and vpn.groups' own.";
+        addressesOf = function (types.listOf types.str) "The VPN addresses of the enabled users in these groups.";
+        errors = strs "The VPN's mistakes (users' addresses and groups).";
+      };
+
+      single = bool "profile = \"single\": the whole platform on one machine (docs/single-node.md). Longhorn, MetalLB and Argo CD are off by default, every service is on the node's address.";
+      singleNode = raw "With profile = \"single\" and one node: that node (unset settings left out), else null.";
+      kube = bool "Kubernetes runs (kubernetes.enable): without it, no layer does.";
+      nativeVpn = bool "The VPN runs natively on the master, without Kubernetes (modules/nixos/native/vpn).";
+
+      # The platform's layers: with all of them off, nixlab is k3s on NixOS.
+      layers = {
+        gitops = bool "Argo CD or Flux deploys from the rendered branch (off: k3s applies the manifests itself).";
+        metallb = bool "MetalLB (off: k3s' built-in service load balancer, or Cilium's).";
+        ingress = bool "The gateway (Gateway API).";
+        certManager = bool "cert-manager: TLS certificates.";
+        longhorn = bool "Longhorn (off: k3s' local-path storage).";
+        pihole = bool "Pi-hole: LAN DNS (off: the VPN uses upstreamDns).";
+        vpn = bool "WireGuard.";
+      };
+
+      gitopsEngine = str "The GitOps controller: \"argocd\" or \"flux\". Only with layers.gitops.";
+      argocd = bool "Argo CD deploys.";
+      flux = bool "Flux deploys.";
+
+      networkStack = str "The pod network and load balancer (network/): network.stack.";
+      ingressImplementation = str "What serves the Gateway API (ingress/): ingress.implementation.";
+      apiServer = nullStr "The first master's fixed address (Cilium reaches the API server there).";
+      storageClass = str "The storage class persistent volumes use.";
+      isNode = function types.bool "Whether a setting naming a node (nas.node, ups.node, tailscale.routers) names one: its key in nodes, or its hostname.";
+
+      # The edge proxy: HAProxy at nginxIp, in front of the gateway. It shares
+      # port 443 between HTTPS (routed to the gateway by the TLS server name)
+      # and the Telegram proxy, and forwards raw TCP ports to your services.
+      # The gateway then only listens inside the cluster and gets each
+      # client's real address over the PROXY protocol.
+      edge = {
+        enable = bool "The edge proxy runs: edge.enable, or with the Telegram proxy.";
+        domains = strs "Domains whose HTTPS goes to the gateway, with all their subdomains: domain and edge.domains.";
+        tcp = value (types.attrsOf types.str) "Raw TCP: port -> service address and port.";
+      };
+
+      hasSuffix = function (types.functionTo types.bool) "\"app.example.org\" ends with \".example.org\".";
+      under = function (types.functionTo types.bool) "A host is the domain or one of its subdomains.";
+
+      # Who can reach an app (docs/adding-charts.md, "Who can reach an app"):
+      #   public  anyone: no allow-list, a public DNS record (DDNS) with Cloudflare
+      #   lan     your LAN and the VPN: an allow-list by client address, no public record
+      #   vpn     only VPN users (vpnGroups: only those groups'): no gateway route,
+      #           served by the VPN's own Caddy at its address (platform/vpn/wireguard.nix;
+      #           natively the gateway's Caddy, only to the VPN), no public record
+      #   none    no route at all
+      # Every route says its level in an annotation; Pi-hole's ExternalDNS
+      # publishes public and lan ones.
+      exposure = {
+        levels = strs "The levels.";
+        routed = function types.bool "The levels the gateway routes.";
+        annotation = str "The annotation every route says its level in.";
+        sourceRanges = strs "What \"lan\" lets in: the LAN, the pod network (VPN users reach the gateway masqueraded to the WireGuard pod's address; in-cluster callers come from it too) and the VPN's own subnet (natively, VPN users arrive with their own addresses).";
+        vpnSources = function (types.listOf types.str) "What \"vpn\" lets in: every VPN user, or with vpnGroups only those groups' enabled users (by their VPN addresses).";
+        default = function types.str "An app's level when it doesn't say: public for a host under one of edge.domains (other domains the gateway serves, e.g. a public website; not domain itself), lan otherwise.";
+        of = function (types.functionTo types.raw) "An app's level: its own, else the default for its host.";
+        errors = function (types.functionTo (types.listOf types.str)) "What's wrong with a level, as messages about `what` (an app's name).";
+        vpnGroupErrors = function (types.functionTo (types.functionTo (types.listOf types.str))) "What's wrong with vpnGroups (null: every VPN user) at a level.";
+        certName = function types.str "The Kubernetes Secret (and cert-manager Certificate) of a vpn host's certificate, in the VPN's namespace: \"vault.example.org\" -> \"vpn-vault-example-org\".";
+      };
+
+      # Cloudflare DDNS: nixlab's records (vpn., signal., telegram., VPN-only
+      # names, public apps) plus yours, kept pointed at the public IP.
+      ddns = {
+        records = value (types.listOf types.raw) "Your records (cloudflare.ddns.records): { name; proxied; ip; zone; }, a name in another zone being that zone's apex unless zone says otherwise.";
+        recordFor = function types.raw "A public app's record: its host at the public IP, not proxied (the gateway serves its own certificate), in the zone it's under (domain, or the edge.domains entry).";
+        merge = function (types.listOf types.raw) "nixlab's records, then yours: one per name (yours win).";
+        enable = bool "The DDNS job runs (Cloudflare and cloudflare.ddns.enable).";
+        publicIp = nullStr "cloudflare.publicIp: a static IP, written instead of looked up.";
+        errors = strs "DDNS' mistakes.";
+      };
+
+      # The gateway (Gateway API): one Gateway that every app's route attaches
+      # to. Each HTTPS host gets its own listener, named here, and a
+      # certificate (from cert-manager) named after it.
+      gateway = {
+        name = str "The Gateway's name.";
+        namespace = str "Its namespace.";
+        listener = function types.str "A host's HTTPS listener: \"app.example.org\" -> \"https-app-example-org\".";
+        passthroughListener = function types.str "A host's TLS passthrough listener.";
+        podCidr = str "The pod network: the edge proxy's PROXY protocol is trusted from it.";
+        lanName = str "With Cilium's gateway, lan apps' routes attach to a second Gateway at its own address (lanGatewayIp), which only exposure.sourceRanges reach.";
+        serviceLb = bool "k3s' own service load balancer (servicelb) gives services their addresses: flannel without MetalLB. It masquerades every connection to its pod's address, so the gateway can't see who's connecting through it.";
+      };
+
+      k3s = {
+        stableNodePasswords = bool "Workers present the k3s token as their node password, so the server still accepts a reinstalled worker.";
+        leaderElection = value (types.nullOr (types.attrsOf types.str)) "Longer control-plane leader election: { leaseDuration; renewDeadline; }.";
+        deadNodeTolerationSeconds = value types.int "How long pods stay on a node that stopped answering.";
+      };
+
+      # Single sign-on: Dex as the OIDC provider at https://auth.<domain>,
+      # inside the VPN pod. VPN users are signed in by their VPN address (Caddy
+      # vouches for them); apps register as clients.
+      sso = {
+        host = str "Dex's host.";
+        issuer = str "The OIDC issuer.";
+        clients = value (types.listOf types.raw) "Extra OIDC clients for your apps: [ { id; name ? id; redirectURIs; public ? false; namespace ? id; } ]. A client that isn't public gets a generated secret.";
+        identityOf = function (types.functionTo types.str) "The identity a VPN user signs in as (wireguardUsers.<name>.ssoUser, default their name): what the VPN's Caddy vouches for to Dex.";
+        reservedUsers = strs "Local admin accounts apps make (Nextcloud's, Forgejo's): no VPN user's identity.";
+        valueName = function types.str "A confidential client's secret: one generated value, in the Secret sso-<id> (key client-secret) in the client's namespace, for the app, and in wireguard-secrets (secretKey) for Dex, which reads it from its environment (secretEnv).";
+        secretName = function types.str "The client's Secret.";
+        secretKey = function types.str "Its key in wireguard-secrets.";
+        secretEnv = function types.str "Dex's environment variable for it.";
+        errors = strs "Single sign-on's mistakes.";
+      };
+      vpnProxy = bool "The VPN pod runs the HTTPS proxy (Caddy): something needs it.";
+
+      # Built-in optional apps. The core platform works without them.
+      features = {
+        sso = bool "Single sign-on (OIDC, Dex) with zero-click login over the VPN.";
+        signalProxy = bool "The catalog's Signal proxy, which the platform wires in (DNS records, the edge proxy, Secrets). It needs a public certificate and DNS: Cloudflare only.";
+        telegramProxy = bool "The catalog's fake-TLS MTProto (Telegram) proxy on port 443, behind the edge proxy.";
+        statusPage = bool "A status page with a monitor per app (Gatus), at status.<domain>.";
+      };
+
+      backups = raw "backups, with the target parsed: isS3, isNfs, nfsServer, nfsPath, offsiteParsed, needsS3Keys, s3EndpointInUse, appsRepository, errors.";
+      monitoring = raw "monitoring (unset settings left out).";
+
+      namespaces = value (types.attrsOf types.str) "The platform's namespaces.";
+      ipPools = {
+        metallb = str "MetalLB's (or Cilium's) address pool: metallbPool.";
+        nginxExternal = nullStr "The gateway's address.";
+        pihole = nullStr "Pi-hole's.";
+        wireguard = nullStr "The VPN's.";
+        lanGateway = nullStr "Cilium's gateway: the lan apps' Gateway.";
+      };
+      piholeIp = nullStr "Pi-hole's address.";
+      versions.pihole = str "Pi-hole's version.";
+      defaultReplicas = value types.int "Replicas of the platform's own services.";
+      tls = {
+        defaultIssuer = str "The issuer every Certificate uses: Let's Encrypt with Cloudflare, otherwise the internal homelab CA.";
+        stagingIssuer = str "Let's Encrypt's staging issuer.";
+        acmeServerProduction = str "Let's Encrypt's ACME server.";
+        acmeServerStaging = str "Its staging server.";
+      };
+    };
+  };
+
+  config = {
+    assertions =
+      backupChecks
+      ++ vpnChecks
+      ++ nodeChecks
+      ++ (
+        let
+          cilium = d.networkStack == "cilium";
+        in
+        [
+          (check (
+            !(cilium && d.layers.metallb)
+          ) "network.stack = \"cilium\": leave metallb off (Cilium gives services their addresses)")
+          # Cilium hands out services' addresses from metallbPool (cilium-app.nix):
+          # without one, no service gets an address. On one machine they are the
+          # node's own address, which only k3s' load balancer (flannel's) serves.
+          (check (!(cilium && d.single))
+            "network.stack = \"cilium\" doesn't work with profile = \"single\": services are on the node's address, which Cilium's load balancer can't hand out. Use the default network stack (flannel) on one machine"
+          )
+          (check (!(cilium && !d.single && d.ipPools.metallb == ""))
+            "network.stack = \"cilium\" needs metallbPool: Cilium gives services (nginxIp, piholeIp, wireguardIp) their addresses from it"
+          )
+          (check (!(cilium && d.apiServer == null))
+            "network.stack = \"cilium\" needs the first master's fixed address (nodes.<name>.address): Cilium replaces kube-proxy and reaches the API server there"
+          )
+          (check (
+            d.ingressImplementation != "cilium" || cilium
+          ) "ingress.implementation = \"cilium\" needs network.stack = \"cilium\"")
+          (check (!(d.ingressImplementation == "cilium" && d.edge.enable))
+            "edge.enable doesn't work with ingress.implementation = \"cilium\" (the edge proxy sends the PROXY protocol, which Cilium's gateway doesn't take)"
+          )
+        ]
+      )
+      ++ need "apps.signal-proxy" d.features.signalProxy [
+        "ingress"
+        "certManager"
+      ]
+      ++ [
+        (check (
+          !(appOn "signal-proxy") || d.cloudflare
+        ) "apps.signal-proxy needs Cloudflare (cloudflare.enable): a public certificate and DNS name")
+        # Moved to the App Catalog (apps.<name>.enable).
+        (check (
+          config.signalProxy == null
+        ) "signalProxy moved to the App Catalog: apps.signal-proxy.enable = true")
+        (check (
+          config.telegramProxy == null
+        ) "telegramProxy moved to the App Catalog: apps.telegram-proxy.enable = true")
+        # The built-in Nextcloud is gone: the catalog's is a new install.
+        (check (config.nextcloud == null)
+          "nextcloud: removed. Nextcloud is a catalog app now (apps.nextcloud.enable = true), a new install: back up your files with Nextcloud's own tools first, then restore them into it (docs: App Catalog). Remove the nextcloud setting"
+        )
+      ]
+      ++ lib.concatLists (
+        lib.mapAttrsToList (name: u: [
+          (check (u.nextcloudUser == null)
+            "wireguardUsers.${name}.nextcloudUser: removed with the built-in Nextcloud (the catalog's signs VPN users in through single sign-on): use ssoUser = \"${toString u.nextcloudUser}\" (one identity for several devices)"
+          )
+          # The identity single sign-on gives a VPN user (default: their
+          # name); several devices may share one. Not an apps' local admin's
+          # name.
+          (check (!(builtins.elem u.ssoUser d.sso.reservedUsers))
+            "wireguardUsers.${name}.ssoUser = \"${toString u.ssoUser}\": that's the name apps give their local admin (${builtins.concatStringsSep ", " d.sso.reservedUsers}): pick another"
+          )
+        ]) config.wireguardUsers
+      )
+      ++ need "backups.enable" config.backups.enable [ "longhorn" ]
+      ++ need "sso.enable" d.features.sso [
+        "vpn"
+        "certManager"
+      ]
+      ++ ssoChecks
+      ++ need "edge.enable" d.edge.enable [ "ingress" ]
+      ++ need "apps.telegram-proxy" d.features.telegramProxy [ "ingress" ]
+      ++ need "statusPage.enable" d.features.statusPage [ "ingress" ]
+      ++ lib.optionals d.single [
+        (check (
+          builtins.length nodes == 1
+        ) "profile = \"single\" is for one node: nodes has ${toString (builtins.length nodes)}")
+        (check (theSingleNode == null || theSingleNode.address != null)
+          "profile = \"single\": give the node its fixed address (nodes.${theSingleNode.hostname}.address): every service is reached there"
+        )
+        (check (!d.edge.enable) "edge.enable needs its own address: not with profile = \"single\"")
+        (check (
+          !d.layers.metallb
+        ) "profile = \"single\": leave metallb off (services are on the node's address)")
+      ]
+      ++ ddnsChecks
+      ++ map (m: check false m) (d.exposure.errors "statusPage" config.statusPage.exposure)
+      ++ (
+        let
+          ip = d.ipPools.lanGateway;
+        in
+        map
+          (
+            n:
+            check (
+              ip == null || n.ip != ip
+            ) "lanGatewayIp (${ip}) is also ${n.name}: give the lan gateway an address of its own"
+          )
+          [
+            {
+              name = "nginxIp";
+              ip = d.ipPools.nginxExternal;
+            }
+            {
+              name = "piholeIp";
+              ip = d.ipPools.pihole;
+            }
+            {
+              name = "wireguardIp";
+              ip = d.ipPools.wireguard;
+            }
+          ]
+      )
+      ++ [
+        (check (
+          !config.ups.enable || d.isNode config.ups.node
+        ) "ups.node must be the node the UPS is plugged into (one of your nodes)")
+      ]
+      ++ map (
+        r: check (d.isNode r) "tailscale.routers: \"${r}\" isn't one of your nodes"
+      ) config.tailscale.routers
+      ++ (
+        let
+          inherit (config) nas;
+          minDisks =
+            {
+              single = 1;
+              mirror = 2;
+              raidz1 = 3;
+              raidz2 = 4;
+            }
+            .${nas.pool.layout} or 0;
+        in
+        lib.optionals nas.enable (
+          [
+            (check (d.isNode nas.node) "nas.node must be the node with the NAS disks (one of your nodes)")
+            (check (minDisks != 0) "nas.pool.layout must be single, mirror, raidz1 or raidz2")
+            (check (minDisks == 0 || builtins.length nas.pool.disks >= minDisks)
+              "nas.pool.layout = \"${nas.pool.layout}\" needs at least ${toString minDisks} disks in nas.pool.disks"
+            )
+          ]
+          ++ lib.concatLists (
+            lib.mapAttrsToList (
+              name: s:
+              map (u: check (builtins.elem u nas.users) "nas.shares.${name}: \"${u}\" isn't in nas.users") (
+                s.users ++ s.readOnlyUsers
+              )
+            ) nas.shares
+          )
+          ++ map (
+            u:
+            check (
+              names.isUnixName u && u != "root"
+            ) "nas.users: \"${u}\" must be lowercase letters, digits and - (and not root)"
+          ) nas.users
+        )
+      );
+
+    derived = {
+      errors = failed config.assertions;
+      nodeErrors = failed nodeChecks;
+
+      inherit (config)
+        domain
+        upstreamDns
+        gitRepository
+        renderedBranch
+        ;
+      wireguardUsers = withoutNulls config.wireguardUsers;
+
+      cloudflare = config.cloudflare.enable;
+      lan.subnet = config.lan.subnet;
+
+      vpn = {
+        inherit (config.vpn) subnet;
+        prefix = lib.concatStringsSep "." (lib.take 3 (lib.splitString "." d.vpn.network));
+        groups = withoutNulls config.vpn.groups;
+        dns =
+          if !config.pihole.enable then
+            config.upstreamDns
+          else if d.kube then
+            d.ipPools.pihole
+          else
+            d.vpn.serverIp;
+        network = net.network d.vpn.subnet;
+        serverIp = d.vpn.address 1;
+        address = net.host d.vpn.subnet;
+        groupNames =
+          defaultGroups ++ lib.filter (g: !builtins.elem g defaultGroups) (lib.attrNames config.vpn.groups);
+        addressesOf =
+          groups:
+          lib.concatMap (u: lib.optional (u.enabled && builtins.elem u.group groups) u.ip) (
+            lib.attrValues config.wireguardUsers
+          );
+        errors = failed vpnChecks;
+      };
+
+      single = config.profile == "single";
+      singleNode = if theSingleNode == null then null else withoutNulls theSingleNode;
+      kube = config.kubernetes.enable;
+      nativeVpn = !d.kube && config.vpn.enable;
+
+      layers = lib.mapAttrs (_: on: on && d.kube) {
+        gitops = config.gitops.enable;
+        metallb = config.metallb.enable;
+        ingress = config.ingress.enable;
+        certManager = config.certManager.enable;
+        longhorn = config.longhorn.enable;
+        pihole = config.pihole.enable;
+        vpn = config.vpn.enable;
+      };
+
+      gitopsEngine = config.gitops.engine;
+      argocd = d.layers.gitops && d.gitopsEngine == "argocd";
+      flux = d.layers.gitops && d.gitopsEngine == "flux";
+
+      networkStack = config.network.stack;
+      ingressImplementation = config.ingress.implementation;
+      apiServer =
+        let
+          masters = lib.sort (a: b: a.hostname < b.hostname) (lib.filter (n: n.master) nodes);
+        in
+        if masters == [ ] then null else (builtins.head masters).address;
+      storageClass = if d.layers.longhorn then "longhorn" else "local-path";
+      isNode = r: r != null && (config.nodes ? ${toString r} || builtins.any (n: n.hostname == r) nodes);
+
+      edge = {
+        enable = config.edge.enable || d.features.telegramProxy;
+        domains = [ config.domain ] ++ config.edge.domains;
+        inherit (config.edge) tcp;
+      };
+
+      inherit (lib) hasSuffix;
+      under = net.inDomain;
+
+      exposure = {
+        levels = [
+          "public"
+          "lan"
+          "vpn"
+          "none"
+        ];
+        routed = level: level == "public" || level == "lan";
+        annotation = "nixlab.dev/exposure";
+        sourceRanges = [
+          d.lan.subnet
+          d.gateway.podCidr
+          d.vpn.subnet
+        ];
+        vpnSources = groups: if groups == null then [ d.vpn.subnet ] else d.vpn.addressesOf groups;
+        default =
+          host:
+          if host != null && builtins.any (dom: net.inDomain dom host) config.edge.domains then
+            "public"
+          else
+            "lan";
+        of = host: level: if level == null then d.exposure.default host else level;
+        errors =
+          what: level:
+          if !(builtins.elem level d.exposure.levels) then
+            [
+              "${what}: exposure must be \"public\", \"lan\", \"vpn\" or \"none\", not ${builtins.toJSON level}"
+            ]
+          else if level == "vpn" && !(d.layers.vpn || d.nativeVpn) then
+            [
+              "${what}: exposure = \"vpn\" serves it only through the VPN, which is off: turn the VPN on (vpn.enable = true), or use \"lan\""
+            ]
+          else if level == "vpn" && d.kube && !d.layers.certManager then
+            [
+              "${what}: exposure = \"vpn\" needs cert-manager (certManager.enable = true) for its certificate at the VPN"
+            ]
+          else
+            [ ];
+        vpnGroupErrors =
+          what: level: groups:
+          if groups == null then
+            [ ]
+          else if level != "vpn" then
+            [
+              "${what}: vpnGroups only applies with exposure = \"vpn\" (it's ${builtins.toJSON level}): remove it, or set exposure = \"vpn\""
+            ]
+          else if groups == [ ] then
+            [
+              "${what}: vpnGroups = [ ] would let nobody in: leave it out for every VPN user, or name groups"
+            ]
+          else
+            map (
+              g:
+              "${what}: vpnGroups: \"${toString g}\" isn't a VPN group: ${builtins.concatStringsSep ", " d.vpn.groupNames} (vpn.groups adds more)"
+            ) (lib.filter (g: !builtins.elem g d.vpn.groupNames) groups);
+        certName = host: "vpn-" + names.slug host;
+      };
+
+      ddns = {
+        records = map (r: {
+          inherit (r) name proxied ip;
+          zone =
+            if r.zone != null then
+              r.zone
+            else if net.inDomain config.domain r.name then
+              config.domain
+            else
+              r.name;
+        }) config.cloudflare.ddns.records;
+        recordFor =
+          host:
+          let
+            zones = lib.filter (dom: net.inDomain dom host) ([ config.domain ] ++ config.edge.domains);
+          in
+          {
+            name = host;
+            proxied = false;
+            ip = null;
+            zone = if zones == [ ] then host else builtins.head zones;
+          };
+        merge =
+          own:
+          let
+            ours = map (r: r.name) d.ddns.records;
+          in
+          lib.filter (r: !builtins.elem r.name ours) own ++ d.ddns.records;
+        enable = d.cloudflare && config.cloudflare.ddns.enable;
+        inherit (config.cloudflare) publicIp;
+        errors = failed ddnsChecks;
+      };
+
+      gateway = {
+        name = "nixlab";
+        namespace = d.namespaces.gateway;
+        listener = host: "https-" + names.slug host;
+        passthroughListener = host: "tls-" + names.slug host;
+        podCidr = "10.42.0.0/16";
+        lanName = "nixlab-lan";
+        serviceLb = d.networkStack == "flannel" && !d.layers.metallb;
+      };
+
+      k3s = {
+        inherit (config.k3s) stableNodePasswords leaderElection deadNodeTolerationSeconds;
+      };
+
+      sso = {
+        host = "auth.${config.domain}";
+        issuer = "https://auth.${config.domain}";
+        clients = withoutNulls config.sso.clients;
+        # (u as the modules have it: a setting left unset is absent.)
+        identityOf =
+          name: u:
+          let
+            id = u.ssoUser or null;
+          in
+          if id == null then name else id;
+        reservedUsers = [
+          "admin"
+          "nixlab"
+        ];
+        valueName = id: "sso_${names.snake id}_client_secret";
+        secretName = id: "sso-${id}";
+        secretKey = id: "sso-${id}-client-secret";
+        secretEnv = id: "SSO_${names.envName id}_CLIENT_SECRET";
+        errors = failed ssoChecks;
+      };
+      vpnProxy = d.features.sso;
+
+      features = lib.mapAttrs (_: on: on && d.kube) {
+        sso = config.sso.enable;
+        signalProxy = appOn "signal-proxy" && d.cloudflare;
+        telegramProxy = appOn "telegram-proxy";
+        statusPage = config.statusPage.enable;
+      };
+
+      backups =
+        let
+          b = withoutNulls config.backups;
+        in
+        b
+        // {
+          isS3 = s3 b.target != null;
+          isNfs = nfs != null;
+          nfsServer = if nfs != null then builtins.elemAt nfs 0 else null;
+          nfsPath = if nfs != null then builtins.elemAt nfs 1 else null;
+          offsiteParsed = s3 b.offsite.target;
+          # S3 keys are needed for an S3 target or the off-site copy.
+          needsS3Keys = b.enable && (s3 b.target != null || b.offsite.enable);
+          # Endpoint for whichever S3 the keys belong to ("" = AWS).
+          s3EndpointInUse = if s3 b.target != null then b.s3Endpoint else b.offsite.s3Endpoint;
+          # Where per-app backups go: a restic repository per volume under
+          # <target>/volsync/, on the S3 target, or the off-site one.
+          appsRepository =
+            let
+              t =
+                if s3 b.target != null then
+                  {
+                    p = s3 b.target;
+                    e = b.s3Endpoint;
+                  }
+                else if b.offsite.enable && s3 b.offsite.target != null then
+                  {
+                    p = s3 b.offsite.target;
+                    e = b.offsite.s3Endpoint;
+                  }
+                else
+                  null;
+              bucket = builtins.elemAt t.p 0;
+              region = builtins.elemAt t.p 1;
+              path = builtins.elemAt t.p 2;
+              host = if t.e == "" then "s3.${region}.amazonaws.com" else t.e;
+              prefix = lib.concatStringsSep "/" (
+                lib.filter (x: x != "") [
+                  bucket
+                  path
+                  "volsync"
+                ]
+              );
+            in
+            if t == null then
+              null
+            else
+              {
+                base = "s3:${host}/${prefix}";
+                inherit region;
+              };
+          # Configuration mistakes; the backups module refuses to render with any.
+          errors = failed backupChecks;
+        };
+      monitoring = withoutNulls config.monitoring;
+
+      namespaces = {
+        dns = "dns-system";
+        pihole = "pihole-system";
+        gateway = "gateway-system";
+        metallb = "metallb-system";
+        longhorn = "longhorn-system";
+        wireguard = "wireguard-system";
+        signalProxy = "signal-proxy";
+        telegramProxy = "telegram-proxy";
+        statusPage = "status";
+        monitoring = "monitoring";
+      };
+
+      ipPools = {
+        metallb = config.metallbPool;
+        nginxExternal = orSingle config.nginxIp;
+        pihole = orSingle config.piholeIp;
+        wireguard = orSingle config.wireguardIp;
+        lanGateway = config.lanGatewayIp;
+      };
+      piholeIp = d.ipPools.pihole;
+      versions.pihole = "2025.11.1";
+      defaultReplicas = 1;
+      tls = {
+        defaultIssuer = if d.cloudflare then "letsencrypt-prod" else "homelab-ca";
+        stagingIssuer = "letsencrypt-staging";
+        acmeServerProduction = "https://acme-v02.api.letsencrypt.org/directory";
+        acmeServerStaging = "https://acme-staging-v02.api.letsencrypt.org/directory";
+      };
+    };
+  };
+}

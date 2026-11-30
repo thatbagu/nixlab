@@ -3,7 +3,9 @@
 # and passes `vars` on: the typed settings with their defaults, which is what
 # the rest of nixlab reads, plus the settings your own modules add
 # (mkFlake's extraVarsModules, e.g. options for your apps, read in apps/ as
-# nixlab.vars.<name>).
+# nixlab.vars.<name>). `vars.derived` is what nixlab derives from them
+# (derived.nix), which the modules read as `vars` (derive.nix), and its
+# `errors`, the mistakes across settings.
 { lib }:
 {
   vars,
@@ -18,6 +20,7 @@ let
     lib.evalModules {
       modules = [
         ./options.nix
+        ./derived.nix
         {
           _file = "vars.nix";
           inherit config;
@@ -72,14 +75,13 @@ let
         n: node: if builtins.isAttrs node then nearMisses "nodes.${n}" nodeOptions node else [ ]
       ) (vars.nodes or { })
     );
-  clean =
-    v:
-    if builtins.isAttrs v && !(lib.isDerivation v) then
-      lib.mapAttrs (_: clean) (lib.filterAttrs (_: x: x != null) v)
-    else if builtins.isList v then
-      map clean v
-    else
-      v;
+  inherit (import ../../lib/attrs.nix { inherit lib; }) withoutNulls;
+  # The settings alone: not what's derived from them, nor the checks.
+  settings = removeAttrs evaluated.config [
+    "_module"
+    "derived"
+    "assertions"
+  ];
 in
 {
   inherit evaluated unknown;
@@ -105,13 +107,18 @@ in
     );
 
   # Forces every setting through its type.
-  check = x: builtins.deepSeq (removeAttrs evaluated.config [ "_module" ]) x;
+  check = x: builtins.deepSeq settings x;
 
   # What the rest of nixlab reads: every setting through its type, defaults
   # filled in (settings left null stay absent, so "is it set?" still means
   # what it did), plus settings no option declares, as you wrote them (apps
-  # may read them).
-  vars = clean (removeAttrs evaluated.config [ "_module" ]) // lib.getAttrs unknown vars;
+  # may read them). And what nixlab derives from them (derived.nix).
+  vars =
+    withoutNulls settings
+    // {
+      inherit (evaluated.config) derived;
+    }
+    // lib.getAttrs unknown vars;
 
   options = removeAttrs evaluated.options [ "_module" ];
 }

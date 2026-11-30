@@ -9,6 +9,9 @@
 { lib, config, ... }:
 
 let
+  net = import ../../lib/net.nix { inherit lib; };
+  names = import ../../lib/names.nix { inherit lib; };
+
   single = config.profile == "single";
   kube = config.kubernetes.enable;
   # On with Kubernetes (the layers that run in it); off without it.
@@ -45,6 +48,12 @@ let
       type = types.str;
       inherit default description;
     };
+  count =
+    description: default:
+    mkOption {
+      type = types.ints.unsigned;
+      inherit default description;
+    };
   nullStr =
     description:
     mkOption {
@@ -52,6 +61,15 @@ let
       default = null;
       inherit description;
     };
+
+  # A string the type checks, described by what it must look like.
+  checkedStr =
+    description: check:
+    types.addCheck types.str check
+    // {
+      inherit description;
+    };
+  ipv4 = checkedStr "IPv4 address (like 192.168.1.10)" net.isIPv4;
 
   # Who can reach an app or page (docs: Adding Apps, "Who can reach an app").
   exposureType = types.enum [
@@ -70,7 +88,9 @@ let
       };
       master = enable "Runs the control plane (k3s server and etcd). One master, or three for high availability." false;
       disk = mkOption {
-        type = types.str;
+        type = checkedStr "device path (like /dev/sda or /dev/nvme0n1: lsblk lists them)" (
+          lib.hasPrefix "/dev/"
+        );
         description = "The disk nixlab installs on (erased), e.g. /dev/nvme0n1.";
       };
       tags = mkOption {
@@ -79,9 +99,23 @@ let
         description = "Colmena tags, for deploying to a group of nodes.";
       };
       address = mkOption {
-        type = types.nullOr types.str;
+        type = types.nullOr ipv4;
         default = null;
         description = "A fixed IP (DHCP reservation): deploys and joins without mDNS. Needed with profile = \"single\".";
+      };
+      clusterInit = enable "On one master of several: the one that has the cluster, which the others join (default: the first master by hostname)." false;
+      wakeOnLan = mkOption {
+        type = types.nullOr (
+          types.submodule {
+            freeformType = types.attrsOf types.anything;
+            options.mac = mkOption {
+              type = checkedStr "MAC address (like aa:bb:cc:dd:ee:ff)" net.isMac;
+              description = "The network card's MAC address.";
+            };
+          }
+        );
+        default = null;
+        description = "Wake the node over the network after a power cut: { interface; mac; } (docs: Power).";
       };
       system = mkOption {
         type = types.enum [
@@ -101,7 +135,11 @@ in
       type = types.str;
       description = "Your Linux user on every node.";
     };
-    timezone = str "Every node's timezone (timedatectl list-timezones)." "UTC";
+    timezone = mkOption {
+      type = checkedStr "time zone (Region/City like \"Europe/Berlin\", or UTC: timedatectl list-timezones lists them)" names.isTimeZone;
+      default = "UTC";
+      description = "Every node's timezone (timedatectl list-timezones).";
+    };
     clusterSshKey = mkOption {
       type = types.str;
       description = "The SSH public key that may log in to every node.";
@@ -198,7 +236,7 @@ in
         {
           enable = enable "Use Cloudflare (needs cloudflare_token in the secrets)." true;
           publicIp = mkOption {
-            type = types.nullOr types.str;
+            type = types.nullOr ipv4;
             default = null;
             example = "203.0.113.7";
             description = "Your static public IP: the DNS records point there (no lookups). Null: DDNS follows your public IP.";
@@ -208,6 +246,33 @@ in
               "Keeping the public DNS records (vpn.<domain>, the proxies', your ddns.records) at your public IP."
               {
                 enable = enable "Keep them (every 5 minutes, or hourly with publicIp). Off: you manage the records yourself." true;
+                records = mkOption {
+                  type = types.listOf (
+                    types.submodule {
+                      freeformType = types.attrsOf types.anything;
+                      options = {
+                        name = mkOption {
+                          type = types.str;
+                          description = "The record's name, e.g. home.example.org.";
+                        };
+                        proxied = enable "Through Cloudflare's proxy." false;
+                        ip = mkOption {
+                          type = types.nullOr types.str;
+                          default = null;
+                          description = "Pinned to this address (e.g. a VPS's), never moved to your public IP.";
+                        };
+                        zone = mkOption {
+                          type = types.nullOr types.str;
+                          default = null;
+                          description = "Its Cloudflare zone. Default: domain for a name under it, else the name itself.";
+                        };
+                      };
+                    }
+                  );
+                  default = [ ];
+                  example = [ { name = "home.example.org"; } ];
+                  description = "Your own records, besides nixlab's (one per name: yours win).";
+                };
               };
         };
 
@@ -273,12 +338,55 @@ in
     };
     vpn = section "The WireGuard VPN." {
       enable = withKube "Run the VPN.";
-      subnet = str "The VPN's own addresses, a /24: the server is .1, users get .2 to .254." "10.0.100.0/24";
+      subnet = mkOption {
+        type = checkedStr "/24 subnet (like \"10.0.100.0/24\")" (
+          s: net.isNetwork s && (net.parseCidr s).prefixLength == 24
+        );
+        default = "10.0.100.0/24";
+        description = "The VPN's own addresses, a /24: the server is .1, users get .2 to .254.";
+      };
+      groups = mkOption {
+        type = types.attrsOf (types.attrsOf types.anything);
+        default = { };
+        example = {
+          work.allowedNetworks = [ "192.168.1.0/24" ];
+        };
+        description = "VPN groups of your own, and changes to nixlab's (admin, family, friends, guests): allowedNetworks, ... (docs: WireGuard).";
+      };
     };
     wireguardUsers = mkOption {
-      type = types.attrsOf (types.attrsOf types.anything);
+      type = types.attrsOf (
+        types.submodule {
+          freeformType = types.attrsOf types.anything;
+          options = {
+            ip = mkOption {
+              type = types.str;
+              description = "The user's VPN address, in vpn.subnet.";
+            };
+            group = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              description = "The user's VPN group: admin, family, friends, guests, or one of vpn.groups.";
+            };
+            enabled = enable "Let the user connect." false;
+            ssoUser = mkOption {
+              type = types.nullOr (
+                checkedStr "login name (lowercase letters, digits, '.', '_' and '-', starting with a letter or digit)" names.isLogin
+              );
+              default = null;
+              description = "The identity single sign-on gives them (default: their name): several devices of one person share it.";
+            };
+            nextcloudUser = mkOption {
+              type = types.nullOr types.anything;
+              default = null;
+              visible = false;
+              description = "Removed with the built-in Nextcloud: use ssoUser.";
+            };
+          };
+        }
+      );
       default = { };
-      description = "VPN users: ip, group, publicKeySecret, allowedIPs, enabled, and ssoUser (the identity single sign-on gives them, default their name: several devices of one person share it) (docs: WireGuard).";
+      description = "VPN users: ip, group, publicKeySecret, allowedIPs, enabled, and ssoUser (docs: WireGuard).";
     };
 
     lan = section "Your home network." {
@@ -289,7 +397,11 @@ in
     piholeIp = nullStr "Pi-hole's address (from the MetalLB pool).";
     wireguardIp = nullStr "The VPN's address (from the MetalLB pool).";
     nginxIp = nullStr "The gateway's address (from the MetalLB pool): every app's HTTPS.";
-    lanGatewayIp = nullStr "With Cilium's gateway (ingress.implementation = \"cilium\"): the address of the second gateway that serves the lan apps (exposure = \"lan\"), only to your LAN and the VPN. From the pool, and not forwarded by your router.";
+    lanGatewayIp = mkOption {
+      type = types.nullOr ipv4;
+      default = null;
+      description = "With Cilium's gateway (ingress.implementation = \"cilium\"): the address of the second gateway that serves the lan apps (exposure = \"lan\"), only to your LAN and the VPN. From the pool, and not forwarded by your router.";
+    };
 
     gitRepository = mkOption {
       type = types.str;
@@ -335,16 +447,76 @@ in
         };
     sso = section "Single sign-on (OIDC) at https://auth.<domain>, VPN-only (docs: SSO)." {
       enable = enable "Run single sign-on." false;
+      clients = mkOption {
+        type = types.listOf (types.attrsOf types.anything);
+        default = [ ];
+        example = [
+          {
+            id = "grafana";
+            redirectURIs = [ "https://grafana.example.org/login/generic_oauth" ];
+          }
+        ];
+        description = "OIDC clients of your own apps: { id; name ? id; redirectURIs; public ? false; namespace ? id; }. One that isn't public gets a generated secret, in the Secret sso-<id> (key client-secret) in its namespace.";
+      };
     };
     edge =
       section
         "The edge proxy: HAProxy in front of the gateway, sharing port 443 by TLS server name and forwarding TCP ports."
         {
           enable = enable "Run the edge proxy." false;
+          domains = mkOption {
+            type = types.listOf types.str;
+            default = [ ];
+            example = [ "example.net" ];
+            description = "More domains whose HTTPS goes to the gateway, with all their subdomains (besides domain). Apps under them are public by default.";
+          };
+          tcp = mkOption {
+            type = types.attrsOf types.str;
+            default = { };
+            example = {
+              "22" = "cv-tui.cv.svc.cluster.local:2222";
+            };
+            description = "Ports forwarded as raw TCP, each to a service's address and port.";
+          };
         };
 
     backups = section "Backups of the volumes (docs: Backups)." {
       enable = enable "Back up every Longhorn volume." false;
+      target = str "Where Longhorn backs up to: s3://<bucket>@<region>/<path> or nfs://<host>:/<path>." "";
+      s3Endpoint = str "An S3-compatible service's endpoint for the target (empty: AWS)." "";
+      schedule = str "When Longhorn backs up (cron, UTC)." "0 2 * * *";
+      retain = count "How many backups of each volume Longhorn keeps." 14;
+      dumpSchedule = str "When databases are dumped (pg_dump) for the backup (cron, UTC)." "30 1 * * *";
+      offsite = section "A copy of an nfs:// target's backups in S3." {
+        enable = enable "Copy the backups off-site." false;
+        target = str "Where to: s3://<bucket>@<region>/<path>." "";
+        s3Endpoint = str "An S3-compatible service's endpoint for it (empty: AWS)." "";
+        schedule = str "When (cron, UTC)." "0 5 * * *";
+      };
+      apps =
+        section
+          "Per-app backups: each app's volumes on their own, with restic, to the S3 target (or the off-site one). Independent of Longhorn's (backups.enable), so they work on one machine too."
+          {
+            enable = enable "Back up each app's volumes." false;
+            schedule = str "When (cron, UTC)." "15 2 * * *";
+            retain = section "Which backups are kept." {
+              within = str "Every backup of this last stretch (a restore as of an earlier one the same day needs it)." "7d";
+              daily = count "The newest of each of this many days." 7;
+              weekly = count "Of weeks." 4;
+              monthly = count "Of months." 6;
+            };
+            volumes = mkOption {
+              type = types.listOf (
+                types.strMatching "[a-z0-9-]+/[a-z0-9.-]+"
+                // {
+                  description = "<namespace>/<claim>";
+                }
+              );
+              default = [ ];
+              example = [ "media/jellyfin-config" ];
+              description = "More volumes than the apps' own: <namespace>/<claim>.";
+            };
+          };
     };
     monitoring = section "Prometheus, Alertmanager and (full flavor) Grafana (docs: Monitoring)." {
       enable = enable "Run monitoring." false;
@@ -355,6 +527,39 @@ in
         ];
         default = "light";
         description = "\"light\" (Prometheus and Alertmanager, ~0.5 GB RAM) or \"full\" (adds the operator and Grafana, ~1.5 GB).";
+      };
+      retention = str "How long Prometheus keeps metrics." "15d";
+      storage = str "Prometheus' volume size." "20Gi";
+      alerts = section "Where alerts go (docs: Monitoring)." {
+        telegram = section "A Telegram chat." {
+          enable = enable "Send alerts there." false;
+          chatId = mkOption {
+            type = types.either types.int types.str;
+            default = 0;
+            description = "The chat's ID.";
+          };
+        };
+        discord = section "A Discord channel (its webhook in the secrets)." {
+          enable = enable "Send alerts there." false;
+        };
+        email = section "Email." {
+          enable = enable "Send alerts there." false;
+          to = str "To this address." "";
+          from = str "From this address." "";
+          smarthost = str "Through this SMTP server, host:port." "";
+          username = str "Its login." "";
+        };
+        webhook = section "A webhook (its URL in the secrets)." {
+          enable = enable "Send alerts there." false;
+        };
+        ntfy = section "An ntfy topic (its URL in the secrets)." {
+          enable = enable "Send alerts there." false;
+        };
+        deadMansSwitch =
+          section "A dead man's switch: an always-firing alert to a service that warns when it stops."
+            {
+              enable = enable "Send it." false;
+            };
       };
     };
     autoUpgrade = section "Upgrades of the nodes from gitRepository (docs: Updates)." {
@@ -398,12 +603,54 @@ in
 
     nas = section "File shares on one node's disks (docs: NAS)." {
       enable = enable "Run the NAS." false;
+      node = nullStr "The node with the NAS disks: its key in nodes, or its hostname.";
+      pool = section "The ZFS pool on its disks." {
+        layout = str "single, mirror, raidz1 or raidz2." "mirror";
+        disks = mkOption {
+          type = types.listOf types.str;
+          default = [ ];
+          description = "Its disks (erased), by /dev/disk/by-id/.";
+        };
+      };
+      users = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = "Who may use the shares: lowercase letters, digits and - (not root).";
+      };
+      shares = mkOption {
+        type = types.attrsOf (
+          types.submodule {
+            freeformType = types.attrsOf types.anything;
+            options = {
+              users = mkOption {
+                type = types.listOf types.str;
+                default = [ ];
+                description = "Of nas.users, who may read and write it.";
+              };
+              readOnlyUsers = mkOption {
+                type = types.listOf types.str;
+                default = [ ];
+                description = "Of nas.users, who may only read it.";
+              };
+            };
+          }
+        );
+        default = { };
+        description = "The shares, by name.";
+      };
     };
     ups = section "A UPS on one node: clean shutdown on a power cut (docs: Power)." {
       enable = enable "Watch the UPS." false;
+      node = nullStr "The node it's plugged into: its key in nodes, or its hostname.";
     };
     tailscale = section "Remote access through Tailscale (docs: Remote Access)." {
       enable = enable "Join the tailnet." false;
+      routers = mkOption {
+        type = types.listOf types.str;
+        default = lib.attrNames (lib.filterAttrs (_: n: n.master) config.nodes);
+        defaultText = literalExpression "lib.attrNames (lib.filterAttrs (_: n: n.master) nodes)";
+        description = "The nodes that join it and route to your LAN: their keys in nodes, or hostnames.";
+      };
     };
     tunnel =
       section
@@ -420,6 +667,20 @@ in
     diskEncryption = section "Disk encryption settings (docs: Encryption at Rest)." { };
     k3s = section "k3s tuning (docs: Configuration, k3s)." {
       stableNodePasswords = enable "Reinstalled workers rejoin with the same node password (new clusters only)." false;
+      leaderElection = mkOption {
+        type = types.nullOr (types.attrsOf types.str);
+        default = null;
+        example = {
+          leaseDuration = "60s";
+          renewDeadline = "40s";
+        };
+        description = "Longer control-plane leader election, for masters on slow disks.";
+      };
+      deadNodeTolerationSeconds = mkOption {
+        type = types.ints.unsigned;
+        default = 60;
+        description = "How long pods stay on a node that stopped answering before they're started elsewhere (Kubernetes' default: 300).";
+      };
     };
   };
 }

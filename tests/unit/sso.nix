@@ -8,6 +8,7 @@
   mkTestLab,
   object,
   pkgs,
+  typedVars,
   secretsScript,
   variants,
 }:
@@ -170,7 +171,7 @@
         (lib.findFirst (a: a.name == name) null
           (import ../../modules/k8s/catalog.nix {
             inherit lib;
-            userVars = lib.recursiveUpdate baseVars o;
+            userVars = typedVars (lib.recursiveUpdate baseVars o);
           }).kubernetesApps
         ).settings;
       settings = settingsIn overrides;

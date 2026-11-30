@@ -9,6 +9,7 @@
   mkTestLab,
   object,
   pkgs,
+  typedVars,
   variants,
 }:
 
@@ -455,7 +456,7 @@
         (lib.findFirst (a: a.name == "nextcloud") null
           (import ../../modules/k8s/catalog.nix {
             inherit lib;
-            userVars = lib.recursiveUpdate baseVars ssoOverrides;
+            userVars = typedVars (lib.recursiveUpdate baseVars ssoOverrides);
           }).kubernetesApps
         )
         settings
