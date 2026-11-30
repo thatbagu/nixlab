@@ -13,6 +13,9 @@
 }:
 
 let
+  # Typed settings given again (they carry what's derived from them,
+  # `derived`, which is no setting) evaluate to themselves.
+  input = removeAttrs vars [ "derived" ];
 
   # _file: a wrong type is reported as "In `vars.nix'", not an unknown file.
   evaluate =
@@ -30,8 +33,8 @@ let
     };
   # Every option, yours included.
   known = lib.attrNames (removeAttrs (evaluate { }).options [ "_module" ]);
-  unknown = lib.subtractLists known (lib.attrNames vars);
-  evaluated = evaluate (removeAttrs vars unknown);
+  unknown = lib.subtractLists known (lib.attrNames input);
+  evaluated = evaluate (removeAttrs input unknown);
   # Inside a section (or a node), settings no option declares are accepted:
   # not every setting is typed yet. One a letter or two away from a declared
   # one is most likely a typo of it (monitoring.enabel).
@@ -68,12 +71,12 @@ let
           [ ]
         else
           nearMisses k (subOptions options'.${k}) v
-      ) vars
+      ) input
     )
     ++ lib.concatLists (
       lib.mapAttrsToList (
         n: node: if builtins.isAttrs node then nearMisses "nodes.${n}" nodeOptions node else [ ]
-      ) (vars.nodes or { })
+      ) (input.nodes or { })
     );
   inherit (import ../../lib/attrs.nix { inherit lib; }) withoutNulls;
   # The settings alone: not what's derived from them, nor the checks.
@@ -98,11 +101,11 @@ in
       "vars.nix: \"${t.setting}\" isn't a nixlab setting: did you mean \"${t.suggestion}\"? (It's ignored as it is.)"
     ) typos
     # The template's placeholders, still there once there are nodes to install.
-    ++ lib.optionals ((vars.nodes or { }) != { }) (
-      lib.optional (lib.hasInfix "REPLACE_WITH_YOUR_PUBLIC_KEY" (vars.clusterSshKey or ""))
+    ++ lib.optionals ((input.nodes or { }) != { }) (
+      lib.optional (lib.hasInfix "REPLACE_WITH_YOUR_PUBLIC_KEY" (input.clusterSshKey or ""))
         "vars.nix: clusterSshKey is still the template's placeholder: put your SSH public key there (cat ~/.ssh/id_ed25519.pub), or you can't log in to the nodes (nixlab install refuses it)"
       ++
-        lib.optional ((vars.cloudflare.enable or true) && (vars.domain or "") == "yourdomain.example.com")
+        lib.optional ((input.cloudflare.enable or true) && (input.domain or "") == "yourdomain.example.com")
           "vars.nix: domain is still the template's example, with Cloudflare on: use your domain on Cloudflare, or turn Cloudflare off (domain = \"home.arpa\" works without it)"
     );
 
@@ -118,7 +121,7 @@ in
     // {
       inherit (evaluated.config) derived;
     }
-    // lib.getAttrs unknown vars;
+    // lib.getAttrs unknown input;
 
   options = removeAttrs evaluated.options [ "_module" ];
 }

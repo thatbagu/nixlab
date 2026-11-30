@@ -228,8 +228,14 @@
         t.vars.derived.errors == [ "myapp.replicas must be at least 1" ]
       ) "extraVarsModules: checks of your own are reported with nixlab's")
       (is (
-        !(builtins.tryEval (typedVars { derived.kube = false; }).vars.derived.kube).success
-      ) "what nixlab derives isn't a setting: it can't be set")
+        let
+          once = (typedVars { }).vars;
+          twice = (import ../../modules/vars { inherit lib; } { vars = once; }).vars;
+        in
+        removeAttrs twice [ "derived" ] == removeAttrs once [ "derived" ]
+        && twice.derived.errors == once.derived.errors
+        && twice.derived.layers == once.derived.layers
+      ) "typed settings given again (mkTools with a lab's userVars) evaluate to themselves")
       (is (lib.elem "profile = \"single\" is for one node: nodes has 2"
         (k8sVars { profile = "single"; }).errors
       ) "the single profile refuses two nodes")
