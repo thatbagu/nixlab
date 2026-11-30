@@ -295,12 +295,14 @@ wireguardUsers.alice = {
   group = "admin"; # what they may reach (below)
   publicKeySecret = "alice_wg_public_key";
   allowedIPs = "0.0.0.0/0"; # what their client sends through the tunnel
+  ssoUser = "alice"; # optional: single sign-on identity, shared by her devices
   description = "Alice's laptop";
   enabled = true; # false: off, without removing the entry
 };
 ```
 
 - **`group`** is enforced by the server: `admin` peers reach everything; any other group only Pi-hole, the VPN proxy and its `allowedNetworks`.
+- **`ssoUser`** (optional) is who the peer is to [single sign-on](./sso.md), by default its name: give a person's devices the same one, and every app sees one account. Not `admin` or `nixlab`.
 - **`allowedIPs`** should stay within what the group allows: a full tunnel (`"0.0.0.0/0"`) only makes sense for `admin`, since other peers' internet traffic would be dropped. See [Choosing AllowedIPs](./wireguard.md#choosing-allowedips).
 
 ### `vpn.groups`

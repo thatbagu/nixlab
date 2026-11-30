@@ -26,10 +26,20 @@ sequenceDiagram
 - **Caddy knows who you are by your VPN address:** every VPN user has a fixed address in `vars.nix`, and WireGuard's keys guarantee nobody else can use it.
 - **Dex trusts only Caddy.** It listens on localhost inside the VPN pod, so nothing else in the cluster or on the network can reach it. Caddy strips `X-Remote-User` from every incoming request and sets it itself, and only for requests from a known VPN address.
 - **Requests from anywhere else get no identity:** apps exchanging codes, or a peer without an entry in `wireguardUsers`. Apps reach Dex for that exchange through the cluster: `auth.<domain>` resolves to the VPN pod inside the cluster.
-- **Your identity** is your VPN user name (`wireguardUsers.<name>`). Your email, for apps that want one, is `<name>@auth.<domain>`: a valid address, not a mailbox (apps such as Forgejo and Vaultwarden make accounts from it).
+- **Your identity** is your VPN user's `ssoUser`, or its name (`wireguardUsers.<name>`) without one. Several devices of one person share it on purpose (below), so every app (Nextcloud, Forgejo, Vaultwarden, your own) sees one person, not one account per device. Your email, for apps that want one, is `<identity>@auth.<domain>`: a valid address, not a mailbox (apps such as Forgejo and Vaultwarden make accounts from it).
 - **Every VPN user can sign in**, to every app with single sign-on. To keep an app to some of them, give it `exposure = "vpn"` and `vpnGroups`: the VPN's Caddy then serves it only to those groups' users.
 
 Off the VPN, `auth.<domain>` isn't reachable at all.
+
+```nix
+# vars.nix: Anya's phone and laptop, one identity
+wireguardUsers = {
+  anya-phone = { ip = "10.0.100.11"; ssoUser = "anya"; group = "family"; /* ... */ };
+  anya-laptop = { ip = "10.0.100.12"; ssoUser = "anya"; group = "family"; /* ... */ };
+};
+```
+
+`ssoUser` is lowercase letters, digits, `.`, `_` and `-`. It can't be `admin` or `nixlab`, the local admin accounts apps make (Nextcloud's, Forgejo's); the apps wouldn't hand them over anyway (Nextcloud names accounts from single sign-on by a hash, Forgejo asks an existing account's password before linking), but an identity named like them only confuses.
 
 ## Turning it on
 

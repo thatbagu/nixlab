@@ -354,10 +354,30 @@
           && (k8sVars { nextcloud.enable = false; }).errors != [ ]
           &&
             (k8sVars { wireguardUsers.alice.nextcloudUser = "alice"; }).errors == [
-              "wireguardUsers.alice.nextcloudUser: removed with the built-in Nextcloud (the catalog's signs VPN users in through single sign-on, as themselves): remove it"
+              "wireguardUsers.alice.nextcloudUser: removed with the built-in Nextcloud (the catalog's signs VPN users in through single sign-on): use ssoUser = \"alice\" (one identity for several devices)"
             ]
         )
         "the built-in Nextcloud is gone: its settings (nextcloud, wireguardUsers.<name>.nextcloudUser) are refused, saying what replaces them; nothing needs the VPN or Pi-hole for it"
+      )
+      (is
+        (
+          (k8sVars {
+            wireguardUsers = {
+              alice.ssoUser = "ally";
+              bob.ssoUser = "ally";
+            };
+          }).errors == [ ]
+          &&
+            (k8sVars { wireguardUsers.alice.ssoUser = "Ally Smith"; }).errors == [
+              "wireguardUsers.alice.ssoUser = \"Ally Smith\": lowercase letters, digits, '.', '_' and '-', starting with a letter or digit"
+            ]
+          &&
+            (k8sVars { wireguardUsers.alice.ssoUser = "admin"; }).errors == [
+              "wireguardUsers.alice.ssoUser = \"admin\": that's the name apps give their local admin (admin, nixlab): pick another"
+            ]
+          && (k8sVars { wireguardUsers.alice.ssoUser = "nixlab"; }).errors != [ ]
+        )
+        "ssoUser: several devices may share one; a malformed one, or an apps' local admin name, is refused"
       )
       (is (
         (k8sVars {

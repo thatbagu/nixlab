@@ -153,11 +153,11 @@ let
         }
         handle @auth_${matcherName name} {
           reverse_proxy 127.0.0.1:5556 {
-            header_up X-Remote-User "${name}"
+            header_up X-Remote-User "${vars.sso.identityOf name user}"
             # An address under auth.<domain>, never a mailbox: apps that
             # make accounts from the email claim (Forgejo, Vaultwarden)
             # need a valid one; Dex would send the bare name.
-            header_up X-Remote-User-Email "${name}@${vars.sso.host}"
+            header_up X-Remote-User-Email "${vars.sso.identityOf name user}@${vars.sso.host}"
           }
         }
       '') ssoUsers

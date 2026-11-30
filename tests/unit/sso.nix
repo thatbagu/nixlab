@@ -81,13 +81,47 @@
         ).success
         "a VPN user may be named admin: Nextcloud's accounts from single sign-on are named by a hash (user_oidc's unique-uid), never an existing account"
       )
-      (is (
-        !(builtins.tryEval
-          (mkTestLab (
-            lib.recursiveUpdate variants.sso { overrides.wireguardUsers.alice.nextcloudUser = "alice"; }
-          )).nixidyEnv.environmentPackage.drvPath
-        ).success
-      ) "nextcloudUser on a VPN user is refused (removed with the built-in Nextcloud)")
+      (is
+        (
+          !(builtins.tryEval
+            (mkTestLab (
+              lib.recursiveUpdate variants.sso { overrides.wireguardUsers.alice.nextcloudUser = "alice"; }
+            )).nixidyEnv.environmentPackage.drvPath
+          ).success
+        )
+        "nextcloudUser on a VPN user is refused (removed with the built-in Nextcloud: ssoUser replaces it)"
+      )
+      (is
+        (
+          let
+            # alice's two devices, one identity; bob as himself.
+            shared = mkTestLab (
+              lib.recursiveUpdate variants.sso {
+                overrides.wireguardUsers = {
+                  alice.ssoUser = "ally";
+                  alice-phone = baseVars.wireguardUsers.bob // {
+                    ip = "10.0.100.5";
+                    ssoUser = "ally";
+                  };
+                };
+              }
+            );
+            caddyfile = (object shared "wireguard" "ConfigMap" "wireguard-config").data.Caddyfile;
+            block =
+              name:
+              lib.head (
+                lib.splitString "}\n" (lib.elemAt (lib.splitString "handle @auth_${name} {" caddyfile) 1)
+              );
+          in
+          (builtins.tryEval shared.nixidyEnv.environmentPackage.drvPath).success
+          && lib.hasInfix ''header_up X-Remote-User "ally"'' (block "alice")
+          && lib.hasInfix ''header_up X-Remote-User-Email "ally@auth.yourdomain.example.com"'' (block "alice")
+          && lib.hasInfix ''header_up X-Remote-User "ally"'' (block "alice_phone")
+          && lib.hasInfix ''header_up X-Remote-User "bob"'' (block "bob")
+          && lib.hasInfix ''header_up X-Remote-User-Email "bob@auth.yourdomain.example.com"'' (block "bob")
+        )
+        "ssoUser: the identity Caddy vouches for (default the VPN user's name); two devices sharing one render, both signing in as it"
+      )
       (is (lib.elem "auth.yourdomain.example.com"
         (object labs.sso "wireguard" "Certificate" "sso-tls").spec.dnsNames
       ) "the proxy's certificate covers auth.<domain>")

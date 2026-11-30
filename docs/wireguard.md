@@ -102,6 +102,7 @@ After running the script:
        group = "admin";
        publicKeySecret = "alice_wg_public_key";
        allowedIPs = "0.0.0.0/0, ::/0"; # admins may use a full tunnel
+       ssoUser = "alice"; # optional: the single sign-on identity (default: the user's name); her other devices can share it
        description = "Alice - full access";
        enabled = true;
      };

@@ -92,7 +92,7 @@ Nextcloud's own [backup guide](https://docs.nextcloud.com/server/latest/admin_ma
 nixlab's earlier built-in Nextcloud (`nextcloud.enable`, the Helm chart, header login with `nextcloudUser`) is gone. The catalog's is a new install, with no migration tool:
 
 1. On the old one, back up your files (and calendars and contacts) with Nextcloud's own tools: the desktop client's sync folder, or WebDAV for files; Calendar and Contacts export `.ics` and `.vcf`.
-2. Remove the built-in one's settings, `nextcloud = { ... }` and your VPN users' `nextcloudUser` (the render refuses both, saying so), and add `apps.nextcloud.enable = true`.
+2. Remove the built-in one's settings: `nextcloud = { ... }`, and replace your VPN users' `nextcloudUser` with `ssoUser` (the same value: one identity for a person's devices, now in every SSO app). The render refuses both old settings, saying so. Add `apps.nextcloud.enable = true` (and `sso.enable = true` for the login by VPN).
 3. Push; once it's up, sign in (single sign-on, or the admin password above) and restore: upload the files (or let the desktop client sync them back), import the `.ics` and `.vcf` files.
 
 The built-in one's volumes (`nextcloud-nextcloud`, `data-nextcloud-db-0` and `nextcloud-db-dumps`, in the namespace `nextcloud`, which the new one uses too) are kept when it goes: delete them once you've restored.

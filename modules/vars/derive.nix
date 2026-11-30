@@ -260,7 +260,30 @@ userVars: rec {
       name:
       if userVars.wireguardUsers.${name} ? nextcloudUser then
         [
-          "wireguardUsers.${name}.nextcloudUser: removed with the built-in Nextcloud (the catalog's signs VPN users in through single sign-on, as themselves): remove it"
+          "wireguardUsers.${name}.nextcloudUser: removed with the built-in Nextcloud (the catalog's signs VPN users in through single sign-on): use ssoUser = \"${
+            toString userVars.wireguardUsers.${name}.nextcloudUser
+          }\" (one identity for several devices)"
+        ]
+      else
+        [ ]
+    ) (builtins.attrNames (userVars.wireguardUsers or { }))
+    # The identity single sign-on gives a VPN user (default: their name);
+    # several devices may share one. Not an apps' local admin's name.
+    ++ builtins.concatMap (
+      name:
+      let
+        u = userVars.wireguardUsers.${name};
+        id = u.ssoUser or null;
+      in
+      if id == null then
+        [ ]
+      else if !(builtins.isString id) || builtins.match "[a-z0-9][a-z0-9._-]*" id == null then
+        [
+          "wireguardUsers.${name}.ssoUser = \"${toString id}\": lowercase letters, digits, '.', '_' and '-', starting with a letter or digit"
+        ]
+      else if builtins.elem id sso.reservedUsers then
+        [
+          "wireguardUsers.${name}.ssoUser = \"${id}\": that's the name apps give their local admin (${builtins.concatStringsSep ", " sso.reservedUsers}): pick another"
         ]
       else
         [ ]
@@ -750,6 +773,15 @@ userVars: rec {
       #   [ { id; name ? id; redirectURIs; public ? false; namespace ? id; } ]
       # A client that isn't public gets a generated secret.
       inherit clients;
+      # The identity a VPN user signs in as (wireguardUsers.<name>.ssoUser,
+      # default their name): what the VPN's Caddy vouches for to Dex.
+      identityOf = name: u: u.ssoUser or name;
+      # Local admin accounts apps make (Nextcloud's, Forgejo's): no VPN
+      # user's identity.
+      reservedUsers = [
+        "admin"
+        "nixlab"
+      ];
       # A confidential client's secret: one generated value (valueName), in
       # the Secret sso-<id> (key client-secret) in the client's namespace,
       # for the app, and in wireguard-secrets (secretKey) for Dex, which

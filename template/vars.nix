@@ -294,6 +294,7 @@
     #   group           = "admin";               # "admin" | "family" | "friends" | "guests"
     #   publicKeySecret = "alice_wg_public_key"; # SOPS secret name holding the WG public key
     #   allowedIPs      = "0.0.0.0/0";          # Traffic to route through VPN
+    #   ssoUser         = "alice";               # Optional: single sign-on identity (default: the name); share it across a person's devices
     #   description     = "Alice — full admin access";
     #   enabled         = true;
     # };

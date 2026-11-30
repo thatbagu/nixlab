@@ -278,7 +278,7 @@ in
     wireguardUsers = mkOption {
       type = types.attrsOf (types.attrsOf types.anything);
       default = { };
-      description = "VPN users: ip, group, publicKeySecret, allowedIPs, enabled (docs: WireGuard).";
+      description = "VPN users: ip, group, publicKeySecret, allowedIPs, enabled, and ssoUser (the identity single sign-on gives them, default their name: several devices of one person share it) (docs: WireGuard).";
     };
 
     lan = section "Your home network." {
