@@ -329,7 +329,7 @@ testLib.mkSandboxTest {
 
     {
       desc = "wake: lists the nodes it can wake when called without one";
-      succeed = "nixlab-wake 2>&1 | grep -c 'usage' >/dev/null; [ \"$(nixlab-wake >/dev/null 2>&1; echo $?)\" = 2 ]";
+      succeed = "rc=0; nixlab-wake 2>err.txt || rc=$?; [ $rc = 2 ] && grep -c 'usage' err.txt >/dev/null";
     }
     {
       desc = "wake: refuses a node without wakeOnLan";

@@ -16,7 +16,11 @@
 #                                              another, root-only (VM tests only)
 # In VM tests with several machines, `on = "client";` runs a step on another
 # one (default: the main node).
-# Commands run in bash; add `desc` to any step for a readable log line.
+# Commands run in bash; add `desc` to any step for a readable log line. A
+# multi-line succeed or waitUntil step fails if any of its commands fails
+# (set -e, in VM and sandbox tests alike; a `! cmd` line in the middle
+# doesn't count, as set -e ignores it). In sandbox tests a failure inside
+# $(...) counts too (the builder sets inherit_errexit).
 # The VM test driver uses pipefail: never end a pipe in `grep -q` (it exits at
 # the first match, the writer dies of SIGPIPE, and the match counts as a
 # failure). Use `grep -c PATTERN >/dev/null`, which reads all its input.
@@ -70,9 +74,17 @@ let
       desc = step.desc or (step.succeed or step.fail or step.waitUntil);
       t = toString (step.timeout or 60);
     in
+    # A succeed or waitUntil step runs under set -e, so a failing command
+    # anywhere in a multi-line step fails it, not only the last one (as the
+    # VM test driver does). Not inside `if ( ... )`: bash ignores set -e in
+    # a condition, subshells included. A fail step only needs to exit
+    # non-zero, as before (its earlier lines may be setup).
     if step ? succeed then
       ''
-        if ( ${step.succeed} ); then pass ${lib.escapeShellArg desc}; else fail ${lib.escapeShellArg desc}; fi
+        ( set -e
+        ${step.succeed}
+        )
+        if [[ $? -eq 0 ]]; then pass ${lib.escapeShellArg desc}; else fail ${lib.escapeShellArg desc}; fi
       ''
     else if step ? fail then
       ''
@@ -80,7 +92,12 @@ let
       ''
     else if step ? waitUntil then
       ''
-        ok=; for _ in $(seq 1 ${t}); do if ( ${step.waitUntil} ); then ok=1; break; fi; sleep 1; done
+        ok=; for _ in $(seq 1 ${t}); do
+          ( set -e
+          ${step.waitUntil}
+          )
+          if [[ $? -eq 0 ]]; then ok=1; break; fi; sleep 1
+        done
         if [[ -n "$ok" ]]; then pass ${lib.escapeShellArg desc}; else fail ${lib.escapeShellArg desc}; fi
       ''
     else
@@ -165,6 +182,9 @@ in
       pass() { printf 'PASS %s\n' "$1"; }
       fail() { printf 'FAIL %s\n' "$1"; failures=$((failures + 1)); }
       ${setup}
+      # The steps count failures themselves: one mustn't end the build (the
+      # builder runs with set -e).
+      set +e
       ${lib.concatMapStrings shellStep steps}
       if [[ $failures -gt 0 ]]; then echo "$failures step(s) failed"; exit 1; fi
       touch $out
