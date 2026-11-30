@@ -2451,6 +2451,26 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
           ) null lab.nixidyEnv.config.build._transformedObjects.${app};
         in
         o.spec.template.metadata.annotations."nixlab.dev/secrets-hash" or null;
+      # The cluster's own age key (secrets.yaml: cluster_age_key).
+      withClusterKey =
+        overrides:
+        mkNixlab (
+          testLabArgs { inherit overrides; }
+          // {
+            secretsFile = builtins.toFile "secrets.yaml" (
+              builtins.readFile testSecrets + "cluster_age_key: test\n"
+            );
+          }
+        );
+      keyed = master (withClusterKey { });
+      keyedFlux = master (withClusterKey {
+        gitops.engine = "flux";
+      });
+      keyedNoGitops = master (withClusterKey {
+        gitops.enable = false;
+      });
+      clusterKeyPath = keyed.sops.secrets.cluster_age_key.path;
+      warnsOfNodesKey = m: lib.any (lib.hasInfix "split-key") m.warnings;
       rekeyedLab = mkNixlab (
         testLabArgs { }
         // {
@@ -2527,6 +2547,33 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
         (master labs.no-gitops).systemd.services ? nixlab-k8s-secrets
         && !((master labs.no-gitops).systemd.services ? nixlab-age-key)
       ) "without GitOps: the master decrypts and applies them itself")
+      (is (
+        lib.hasInfix "=${clusterKeyPath} " keyed.systemd.services.nixlab-age-key.script
+        && !(lib.hasInfix keyed.sops.age.keyFile keyed.systemd.services.nixlab-age-key.script)
+        && lib.hasInfix "=${keyedFlux.sops.secrets.cluster_age_key.path} " keyedFlux.systemd.services.nixlab-age-key.script
+      ) "with cluster_age_key: the cluster gets its own key (Argo CD and Flux), never the nodes' one")
+      (is (
+        keyed.sops.secrets.cluster_age_key.sopsFile == keyed.sops.defaultSopsFile
+        && !(warnsOfNodesKey keyed)
+      ) "decrypted from secrets.yaml by sops-nix on the master; no warning")
+      (is (
+        lib.hasInfix "=${(master labs.default).sops.age.keyFile} " (master labs.default)
+        .systemd.services.nixlab-age-key.script
+        && !((master labs.default).sops.secrets ? cluster_age_key)
+        && warnsOfNodesKey (master labs.default)
+        && warnsOfNodesKey (master labs.flux)
+      ) "without it (labs from before): the nodes' key as before, and a warning pointing at split-key")
+      (is
+        (
+          keyedNoGitops.systemd.services.nixlab-k8s-secrets.environment.SOPS_AGE_KEY_FILE
+          == keyedNoGitops.sops.secrets.cluster_age_key.path
+          &&
+            (master labs.no-gitops).systemd.services.nixlab-k8s-secrets.environment.SOPS_AGE_KEY_FILE
+            == (master labs.no-gitops).sops.age.keyFile
+          && !(warnsOfNodesKey (master labs.no-gitops))
+        )
+        "without GitOps: the master decrypts them with the cluster's key when there is one (no key leaves the node either way: no warning)"
+      )
       (is (
         !((master labs.default).sops.secrets ? cloudflare_token)
       ) "nodes no longer decrypt the cluster's secrets")
@@ -6807,6 +6854,11 @@ lib.mapAttrs' (name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.envir
       inherit (tools) init secrets;
       inherit ((mkTools { vars = baseVars; })) rekey;
     };
+  };
+  # An existing lab's migration to the cluster's own age key.
+  tool-split-key = import ./split-key.nix {
+    inherit pkgs testLib;
+    inherit (tools) secrets;
   };
   # Backups of volumes that no longer exist: old ones go once confirmed,
   # recent ones (a rebuild's) and live volumes' stay.

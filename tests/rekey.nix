@@ -78,6 +78,10 @@ testLib.mkSandboxTest {
       succeed = "sops -d secrets/k8s/pihole-system/pihole-admin.yaml >/dev/null";
     }
     {
+      desc = "the cluster's own key (init made it) is left alone: it still opens secrets/k8s/, and not secrets.yaml";
+      succeed = "SOPS_AGE_KEY_FILE=${K} sops -d --extract '[\"cluster_age_key\"]' secrets.yaml > ../cluster.key && HOME=/nonexistent XDG_CONFIG_HOME=/nonexistent SOPS_AGE_KEY_FILE=../cluster.key sops -d secrets/k8s/pihole-system/pihole-admin.yaml >/dev/null && ! HOME=/nonexistent XDG_CONFIG_HOME=/nonexistent SOPS_AGE_KEY_FILE=../cluster.key sops -d secrets.yaml >/dev/null 2>&1";
+    }
+    {
       desc = "a second rekey before --finish is refused";
       fail = "nixlab-rekey >/dev/null 2>&1";
     }

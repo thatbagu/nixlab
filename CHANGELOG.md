@@ -72,6 +72,7 @@ Your settings can be `vars.nix`, `vars.toml` or `vars.yaml`: the same settings, 
 Change `ingress.implementation` (Traefik ↔ Cilium's gateway) and deploy: the Gateway, with its certificates, moves to the new class, the old implementation's app goes, and the routes answer again at the same address. VM-tested both ways.
 
 ### Fixes
+- **The cluster gets its own age key, not the nodes' (#213):** the master put the nodes' age key into the cluster (the Secret `sops-age` in `argocd` or `flux-system`) so Argo CD or Flux could decrypt `secrets/k8s/`. That key also opens `secrets.yaml`: the disk passphrase, the k3s token, the cluster SSH key, password hashes and every VPN user's private key. Anyone allowed to read Secrets there, or who took over the repo server, could decrypt it from the repo. The cluster now gets a key of its own, `cluster_age_key` in `secrets.yaml`, a recipient of `secrets/k8s/` only; without GitOps the master decrypts with it too. `nixlab init` creates it; existing labs keep the old behaviour, with a warning, until they run `nixlab secrets split-key` ([The cluster's key](https://thatbagu.github.io/nixlab/secrets.html#the-clusters-key)).
 - **NodePorts are kept to the LAN (#207):** `lan.restrictClusterPorts` only filtered NodePorts in the input rules, but they're forwarded to pods before those see them, so every LoadBalancer Service's NodePort (Pi-hole's DNS, WireGuard, the gateway or edge proxy, its `edge.tcp` ports) answered on every node, from anywhere. A forward rule now drops NodePort connections from outside `lan.subnet` and the pod network, and with MetalLB or Cilium (whose eBPF the rule can't see) nixlab's LoadBalancer Services have no NodePorts at all. Existing Services keep theirs until recreated (`kubectl delete service <name>`).
 - **Native apps on another node than the gateway are reachable (#207):** a NixOS-module app's port was only opened without Kubernetes, so a gateway pod on another node (masqueraded as that node) couldn't reach it. It now takes the nodes' fixed addresses.
 - **Cilium needs `metallbPool` (#207):** without one (or with `profile = "single"`), Cilium's address pool was empty and no service got an address, silently. Both are configuration errors now; on one machine, use flannel (the default).
@@ -114,6 +115,8 @@ Change `ingress.implementation` (Traefik ↔ Cilium's gateway) and deploy: the G
 
 ### Upgrading
 **Decide which apps are public.** After this release every app is lan unless it says otherwise: check each app that people reach from the internet (or through the tunnel) and give it `exposure = "public"` (`apps.<name>.exposure = "public"` for catalog apps). With Cilium's gateway, set `lanGatewayIp` to a free address in your pool (not the one your router forwards). With the tunnel, lan apps are refused: set those apps to `"public"` or `"none"`. With `metallb.enable = false` on several nodes, lan apps are refused: turn MetalLB on.
+
+**Give the cluster its own age key.** Run `nix run .#secrets -- split-key`, then commit and push `.sops.yaml`, `secrets.yaml` and `secrets/k8s/`. Once the master is deployed, Argo CD or Flux uses the new key; pods using nixlab's Secrets restart once (the files were re-encrypted). Until you do, the nodes warn when they're built.
 
 ## v0.32.0: the App Catalog, switching GitOps engines live, several machines without Kubernetes
 

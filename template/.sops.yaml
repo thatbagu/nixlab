@@ -7,14 +7,16 @@ creation_rules:
   # The cluster's Kubernetes Secrets (nix run .#secrets). First: rules match in
   # order, and secrets\.yaml$ below would also match e.g. wireguard-secrets.yaml.
   # Names stay readable, and nixlab may rename a copy and add the non-secret
-  # keys listed here at render time (mac_only_encrypted).
+  # keys listed here at render time (mac_only_encrypted). Encrypted for you
+  # and the cluster's own key (&cluster, added by init or
+  # `nix run .#secrets -- split-key`).
   - path_regex: secrets/k8s/.*\.yaml$
     unencrypted_regex: ^(apiVersion|kind|metadata|type|RESTIC_REPOSITORY|AWS_DEFAULT_REGION|AWS_ENDPOINTS|admin-user)$
     mac_only_encrypted: true
     key_groups:
     - age:
       - *primary
-  # The nodes' secrets.
+  # The nodes' secrets: never the cluster's key here.
   - path_regex: secrets\.yaml$
     key_groups:
     - age:
