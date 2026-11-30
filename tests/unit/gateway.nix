@@ -26,6 +26,8 @@
         [
           labs.default
           labs.sso
+          # vpn apps' sites next to Nextcloud's.
+          labs.exposure
         ]
     }; do
       caddy adapt --config "$f" --adapter caddyfile >/dev/null

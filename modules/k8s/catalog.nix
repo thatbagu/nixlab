@@ -75,6 +75,7 @@ let
         # Who can reach it: apps.<name>.exposure, else the entry's default
         # (else nixlab.app's: lan, or public under edge.domains).
         exposure = app.exposure or e.meta.exposure or null;
+        vpnGroups = app.vpnGroups or null;
       }
       # A login page in front (vars.nix auth; Kubernetes only: nixlab.app
       # refuses it for native apps).
@@ -186,14 +187,30 @@ in
           k:
           "apps.${name}.${k}: ${name} is placed and routed by the platform (the edge proxy, at its fixed name), not as an app: remove the setting"
         ) fixed
-      else if (a.exposure or null) != null && catalog.${name} ? module then
-        [
-          "apps.${name}.exposure: ${name} is public by nature (the edge proxy routes it, not as an app): remove the setting"
-        ]
-      else if (a.exposure or null) != null then
-        (import ../vars/derive.nix userVars).exposure.errors "apps.${name}" a.exposure
+      else if catalog.${name} ? module then
+        map
+          (
+            k:
+            "apps.${name}.${k}: ${name} is public by nature (the edge proxy routes it, not as an app): remove the setting"
+          )
+          (
+            lib.filter (k: (a.${k} or null) != null) [
+              "exposure"
+              "vpnGroups"
+            ]
+          )
       else
-        [ ]
+        let
+          vars = import ../vars/derive.nix userVars;
+          level = vars.exposure.of (a.host or "${name}.${userVars.domain}") (
+            a.exposure or catalog.${name}.meta.exposure or null
+          );
+        in
+        # (The entry's own default too: Vaultwarden's "vpn" needs the VPN.)
+        vars.exposure.errors "apps.${name}${
+          lib.optionalString ((a.exposure or null) == null) " (the catalog's default exposure)"
+        }" level
+        ++ vars.exposure.vpnGroupErrors "apps.${name}" level (a.vpnGroups or null)
     ) enabled
   );
   # Each enabled app and where it runs, for `nixlab status`: a native app in

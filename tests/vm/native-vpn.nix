@@ -4,7 +4,10 @@
 # public keys are alice's and bob's in
 # secrets/k8s/wireguard-system/wireguard-secrets.yaml):
 # - alice (admin) may reach anything through the VPN, bob included;
-# - bob (family: the LAN only) may not reach alice.
+# - bob (family: the LAN only) may not reach alice;
+# - a VPN-only app (exposure = "vpn") answers both through the tunnel, at the
+#   master's VPN address, and nobody outside it (403 at the LAN address); one
+#   with vpnGroups = [ "family" ] answers bob only.
 # Machines are numbered by name: alice .1, bob .2, tmaster .3.
 {
   pkgs,
@@ -15,14 +18,49 @@
 }:
 
 let
+  # A VPN-only app: a static page (busybox httpd, no image to pull).
+  vpnApp =
+    name: port: extra:
+    { nixlab, ... }:
+    nixlab.app (
+      {
+        inherit name port;
+        runtime = "native";
+        node = "tmaster";
+        exposure = "vpn";
+        nixos =
+          { pkgs, ... }:
+          {
+            systemd.services.${name} = {
+              wantedBy = [ "multi-user.target" ];
+              serviceConfig = {
+                DynamicUser = true;
+                ExecStart = "${pkgs.busybox}/bin/httpd -f -p ${toString port} -h ${pkgs.writeTextDir "index.html" "${name} here"}";
+              };
+            };
+          };
+      }
+      // extra
+    );
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
     inherit overrides replace;
+    extraAppModules = [
+      (vpnApp "vault" 8090 { })
+      (vpnApp "fam" 8091 { vpnGroups = [ "family" ]; })
+    ];
   };
+  domain = "yourdomain.example.com";
+  # The status code of https://<app>.<domain>/ at `ip` (Caddy's internal CA:
+  # not checked here).
+  status =
+    app: ip:
+    "curl -sk -o /dev/null -w '%{http_code}' --max-time 5 --resolve ${app}.${domain}:443:${ip} https://${app}.${domain}/";
   device = {
     environment.systemPackages = [
       pkgs.wireguard-tools
       pkgs.iputils
+      pkgs.curl
     ];
     networking.firewall.enable = false;
   };
@@ -124,6 +162,39 @@ testLib.mkVmTest {
       ];
     }
     {
+      name = "a VPN-only app answers through the tunnel only";
+      steps = [
+        { waitForUnit = "caddy.service"; }
+        { waitForUnit = "vault.service"; }
+        {
+          on = "alice";
+          desc = "alice reaches the VPN-only app at the master's VPN address";
+          waitUntil = "[ \"$(${status "vault" "10.0.100.1"})\" = 200 ]";
+          timeout = 120;
+        }
+        {
+          on = "bob";
+          desc = "so does bob (family: any VPN user), though his group can't reach the master otherwise";
+          succeed = "[ \"$(${status "vault" "10.0.100.1"})\" = 200 ]";
+        }
+        {
+          on = "bob";
+          desc = "outside the tunnel (the master's LAN address), it's refused";
+          succeed = "[ \"$(${status "vault" "192.168.1.3"})\" = 403 ]";
+        }
+        {
+          on = "bob";
+          desc = "vpnGroups = [ \"family\" ]: bob gets in";
+          succeed = "[ \"$(${status "fam" "10.0.100.1"})\" = 200 ]";
+        }
+        {
+          on = "alice";
+          desc = "... and alice (admin) doesn't";
+          succeed = "[ \"$(${status "fam" "10.0.100.1"})\" = 403 ]";
+        }
+      ];
+    }
+    {
       name = "the peers' rules are a chain of their own, refilled when wg0 restarts";
       steps = [
         {
@@ -140,7 +211,7 @@ testLib.mkVmTest {
   ];
 
   onFailure = [
-    "wg show; iptables -S FORWARD; iptables -S NIXLAB-WG-PEERS"
+    "wg show; iptables -S FORWARD; iptables -S NIXLAB-WG-PEERS; iptables -S nixos-fw | grep wg0; journalctl -u caddy --no-pager | tail -20"
     {
       on = "alice";
       cmd = "wg show";

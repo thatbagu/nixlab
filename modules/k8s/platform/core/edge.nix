@@ -2,12 +2,14 @@
 # (Traefik).
 # - :80 goes to the gateway;
 # - :443 is routed by the TLS server name: your domains (edge.domains) to
-#   the gateway, VPN-only names (Nextcloud's, single sign-on's) refused
+#   the gateway, VPN-only names (Nextcloud's, single sign-on's, apps with
+#   exposure = "vpn") refused
 #   outright, and anything else to the Telegram proxy when it's on (its
 #   fake-TLS hides in there);
 # - every edge.tcp port is forwarded as raw TCP.
 # The gateway gets each client's real address with the PROXY protocol.
-{ lib, vars, ... }:
+# (The module's own `config` is args.config: `config` below is HAProxy's.)
+{ lib, vars, ... }@args:
 
 let
   namespace = vars.namespaces.gateway;
@@ -24,7 +26,8 @@ let
   # here, so the public side never answers for them.
   vpnOnlyHosts =
     lib.optional vars.features.nextcloud "nextcloud.${vars.domain}"
-    ++ lib.optional vars.features.sso vars.sso.host;
+    ++ lib.optional vars.features.sso vars.sso.host
+    ++ args.config.nixlab.gateway.vpnHosts;
 
   config =
     lib.concatStringsSep "\n" (

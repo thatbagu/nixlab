@@ -167,7 +167,13 @@ in
             exposure = mkOption {
               type = types.nullOr exposureType;
               default = null;
-              description = "Who can reach it: \"public\" (anyone; a public DNS record with Cloudflare), \"lan\" (your LAN and the VPN, by client address), \"none\" (no route). \"vpn\" comes in a later release. Default: the catalog entry's (most are \"lan\"), or \"public\" for a host under one of edge.domains.";
+              description = "Who can reach it: \"public\" (anyone; a public DNS record with Cloudflare), \"lan\" (your LAN and the VPN, by client address), \"vpn\" (only VPN users, through the VPN: needs vpn.enable), \"none\" (no route). Default: the catalog entry's (most are \"lan\"), or \"public\" for a host under one of edge.domains.";
+            };
+            vpnGroups = mkOption {
+              type = types.nullOr (types.listOf types.str);
+              default = null;
+              example = [ "family" ];
+              description = "With exposure = \"vpn\": only the users of these VPN groups (wireguardUsers.<name>.group) get in, everyone else gets 403. Default: every VPN user.";
             };
             auth = mkOption {
               type = types.bool;
@@ -322,7 +328,7 @@ in
           exposure = mkOption {
             type = exposureType;
             default = "lan";
-            description = "Who can reach it: \"lan\" (your LAN and the VPN), \"public\" (anyone) or \"none\" (no route).";
+            description = "Who can reach it: \"lan\" (your LAN and the VPN), \"public\" (anyone), \"vpn\" (only VPN users) or \"none\" (no route).";
           };
         };
     sso = section "Single sign-on (OIDC) at https://auth.<domain>, VPN-only (docs: SSO)." {

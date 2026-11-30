@@ -83,8 +83,9 @@ in
       }
     ) config.applications
   );
-  # Every HTTPRoute: its hosts, the app, where it runs, its volumes and
-  # whether each is backed up (per-app backups).
+  # Every HTTPRoute, and every vpn app (served by the VPN, without one): its
+  # hosts, who reaches it (exposure), the app, where it runs, its volumes
+  # and whether each is backed up (per-app backups).
   routes = lib.concatLists (
     lib.mapAttrsToList (
       app: a:
@@ -108,11 +109,29 @@ in
         backedUp = map (v: v.claim) (
           lib.filter (v: v.namespace == (a.namespace or app)) (config.nixlab.backupVolumesResolved or [ ])
         );
+        # Its routes, and its vpn hosts (by the app's name, as the helpers
+        # register them: <namespace>/<app>).
+        reached =
+          map (r: {
+            hosts = r.spec.hostnames or [ ];
+            namespace = r.metadata.namespace or a.namespace or app;
+            exposure = r.metadata.annotations."nixlab.dev/exposure" or null;
+          }) (lib.filter (o: o.kind == "HTTPRoute") a.objects)
+          ++
+            lib.mapAttrsToList
+              (key: e: {
+                inherit (e) hosts exposure;
+                namespace = lib.head (lib.splitString "/" key);
+              })
+              (
+                lib.filterAttrs (key: e: e.exposure == "vpn" && lib.last (lib.splitString "/" key) == app) (
+                  config.nixlab.gateway.exposures or { }
+                )
+              );
       in
       map (r: {
         inherit app;
-        hosts = r.spec.hostnames or [ ];
-        namespace = r.metadata.namespace or a.namespace or app;
+        inherit (r) hosts namespace exposure;
         runtime = if native != null then "native" else "kubernetes";
         node = if native != null then native.node else null;
         volumes = if native != null then native.state else claims;
@@ -121,7 +140,7 @@ in
             native.stateOn == "node" && (config.nixlab.nativeBackups or false)
           else
             claims != [ ] && lib.all (c: lib.elem c backedUp) claims;
-      }) (lib.filter (o: o.kind == "HTTPRoute") a.objects)
+      }) reached
     ) config.applications
   );
 }

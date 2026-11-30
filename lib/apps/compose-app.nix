@@ -516,6 +516,7 @@ assert lib.assertMsg
             "secrets"
             "syncWave"
             "exposure"
+            "vpnGroups"
             "healthcheck"
             "devices"
           ];
@@ -550,6 +551,7 @@ assert lib.assertMsg
             );
             hostAliases = lib.attrNames services;
             exposure = vars.exposure.of host (args.exposure or null);
+            vpnGroups = args.vpnGroups or null;
             # Its data (the named volumes) on the node, or on the NAS.
             stateOn = args.stateOn or "node";
           }

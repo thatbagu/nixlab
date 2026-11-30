@@ -272,8 +272,9 @@ let
       port = 80;
     };
 
-  # Apps at each exposure level: lan (the default), public, none, one under
-  # an edge.domains entry (public by default) and a native one (lan).
+  # Apps at each exposure level: lan (the default), public, none, vpn (every
+  # VPN user, and only the family group), one under an edge.domains entry
+  # (public by default), and native ones (lan, vpn).
   exposureApps =
     { nixlab, ... }:
     let
@@ -293,6 +294,11 @@ let
         (whoami "private" { })
         (whoami "open" { exposure = "public"; })
         (whoami "hidden" { exposure = "none"; })
+        (whoami "vault" { exposure = "vpn"; })
+        (whoami "fam" {
+          exposure = "vpn";
+          vpnGroups = [ "family" ];
+        })
         (whoami "site" { host = "blog.example.org"; })
         (nixlab.app {
           name = "nat";
@@ -300,6 +306,14 @@ let
           image = "docker.io/traefik/whoami:v1.11.0";
           runtime = "native";
           node = "tmaster";
+        })
+        (nixlab.app {
+          name = "natvpn";
+          port = 8082;
+          image = "docker.io/traefik/whoami:v1.11.0";
+          runtime = "native";
+          node = "tmaster";
+          exposure = "vpn";
         })
       ];
     };
@@ -959,11 +973,13 @@ let
         };
       };
     };
-    # The catalog's pilot apps, on one machine without Kubernetes.
+    # The catalog's pilot apps, on one machine without Kubernetes (with the
+    # VPN: Vaultwarden is VPN-only).
     catalog = {
       overrides = {
         profile = "single";
         kubernetes.enable = false;
+        vpn.enable = true;
         cloudflare.enable = false;
         domain = "home.arpa";
         statusPage.enable = true;

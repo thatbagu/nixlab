@@ -9,11 +9,34 @@ The VPN uses its own `/24`, `vpn.subnet` in `vars.nix` (default `10.0.100.0/24`)
 The WireGuard pod runs two containers (three with [SSO](./sso.md), which adds Dex):
 
 - **wireguard**: the VPN server on UDP port 51820 (`vars.wireguardIp`)
-- **caddy sidecar**: an HTTPS proxy on TCP port 443 (`10.0.100.1`), the only way into Nextcloud
+- **caddy sidecar**: an HTTPS proxy on TCP port 443 (`10.0.100.1`), the only way into Nextcloud and into your [VPN-only apps](#vpn-only-apps)
 
 Nextcloud is **VPN-only**. `nextcloud.<vars.domain>` resolves to `10.0.100.1` everywhere (Pi-hole and public DNS), an address that only exists inside the tunnel. The request hits Caddy, which identifies the user by their VPN IP, sets `X-Remote-User` to their Nextcloud username together with a shared secret, and proxies to Nextcloud, which logs the user in automatically.
 
 Without the VPN, Nextcloud is unreachable (public share links included).
+
+## VPN-only apps
+
+Any app can be VPN-only like Nextcloud: `exposure = "vpn"` (on `nixlab.webApp`, `nixlab.app`, `nixlab.composeApp`, `nixlab.chartApp`, or `apps.<name>.exposure` for a catalog app; the catalog's Vaultwarden is VPN-only by default). Such an app gets no route through the gateway and no public DNS record. Instead:
+
+- Caddy in the WireGuard pod serves its host on `10.0.100.1:443`, with a certificate of its own (a cert-manager `Certificate` named `vpn-<host with dashes>` in `wireguard-system`, picked by the TLS server name; Caddy restarts when any of its certificates is renewed), proxying to the app's Service inside the cluster. The app's Service stays, so your other apps still reach it.
+- Pi-hole resolves its host to `10.0.100.1`; ExternalDNS leaves it alone, and the [edge proxy](./remote-access.md) refuses it.
+- Caddy answers only VPN addresses (`vpn.subnet`); anyone else gets `403`. Reaching Caddy is not forwarding, so every peer can connect to it whatever its group: the address check is what decides.
+
+`vpnGroups` lets in only some groups' users, by their VPN addresses; every other peer gets `403`:
+
+```nix
+nixlab.webApp {
+  name = "photos";
+  # ...
+  exposure = "vpn";
+  vpnGroups = [ "family" ]; # alice (admin) and the friends get 403
+}
+# or, for a catalog app, in vars.nix:
+apps.vaultwarden.vpnGroups = [ "admin" "family" ];
+```
+
+An unknown group name is a configuration error, and so is `exposure = "vpn"` with the VPN off (`vpn.enable = false`). The device needs `10.0.100.1` in its `AllowedIPs` (the VPN's `/24` covers it) and must use the tunnel's DNS (Pi-hole). Without Kubernetes, the master's Caddy serves VPN-only apps the same way, only to the VPN, at the master's VPN address (see [Without Kubernetes](./without-kubernetes.md#the-vpn)).
 
 ## VPN subnet
 
@@ -174,7 +197,7 @@ Install [WireGuard for Windows](https://www.wireguard.com/install/). Use "Import
 The `group` field decides what a peer may reach through the tunnel, and the WireGuard server **enforces** it (a `WG-PEERS` iptables chain in the WireGuard pod; without Kubernetes, `NIXLAB-WG-PEERS` on the master, emptied and refilled whenever the VPN restarts, so a removed or demoted user loses their access at the deploy):
 
 - `admin` - unrestricted: LAN, cluster, internet egress through home. Its `allowedNetworks` isn't used: to restrict a peer, put it in another group.
-- every other group - only DNS (port 53, at the clients' DNS server), the Caddy proxy (the VPN server address, port 443, i.e. Nextcloud) and the group's `allowedNetworks`. Everything else, including other peers and internet egress, is dropped. The gateway too, unless the group's networks include its address (`nginxIp`; without Kubernetes, the master's address, where Caddy serves the apps): `family`'s LAN does, `friends` and `guests` reach no apps until you give them its address.
+- every other group - only DNS (port 53, at the clients' DNS server), the Caddy proxy (the VPN server address, port 443: Nextcloud and the VPN-only apps) and the group's `allowedNetworks`. Everything else, including other peers and internet egress, is dropped. The gateway too, unless the group's networks include its address (`nginxIp`; without Kubernetes, the master's address, where Caddy serves the apps): `family`'s LAN does, `friends` and `guests` reach no apps until you give them its address.
 
 A `group` that isn't one of these (or of `vpn.groups`) is a configuration error.
 

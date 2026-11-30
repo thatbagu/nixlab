@@ -1,5 +1,6 @@
 {
   lib,
+  config,
   charts,
   vars,
   nixlab,
@@ -69,7 +70,9 @@ let
       ++
         lib.optional vars.features.sso
           # Single sign-on, also only through the VPN proxy.
-          "address=/${vars.sso.host}/${vars.vpn.serverIp}";
+          "address=/${vars.sso.host}/${vars.vpn.serverIp}"
+      # Apps with exposure = "vpn": served by the VPN proxy too.
+      ++ map (host: "address=/${host}/${vars.vpn.serverIp}") config.nixlab.gateway.vpnHosts;
       additionalHostsEntries = [
         "${vars.ipPools.pihole} pihole.home"
         "${vars.ipPools.pihole} pihole.test"

@@ -23,9 +23,15 @@ let
       cloudflare.enable = false;
       inherit domain;
       pihole.enable = false;
-      apps = lib.genAttrs apps (_: {
-        enable = true;
-      });
+      # (A VPN-only app, Vaultwarden, as lan: here it's checked from the
+      # machine itself, without a VPN.)
+      apps = lib.genAttrs apps (
+        app:
+        {
+          enable = true;
+        }
+        // lib.optionalAttrs ((catalog.${app}.meta.exposure or "lan") == "vpn") { exposure = "lan"; }
+      );
     };
     replace.nodes.tmaster = {
       hostname = "tmaster";

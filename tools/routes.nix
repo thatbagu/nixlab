@@ -1,6 +1,7 @@
 # nix run .#routes [--json]: every app reachable over HTTPS, from your
-# repository's render: host, app, where it runs (Kubernetes or a node), its
-# volumes and whether they're backed up. Offline: it reads no cluster.
+# repository's render: host, who reaches it (exposure: public, lan, vpn), app,
+# where it runs (Kubernetes or a node), its volumes and whether they're backed
+# up. Offline: it reads no cluster.
 {
   pkgs,
   lib,
@@ -22,9 +23,9 @@ mkTool {
     [[ -n "$data" ]] || { echo "routes needs your lab's render (run it from your homelab repo)." >&2; exit 1; }
     if [[ "''${1:-}" == --json ]]; then jq '.routes' "$data"; exit; fi
     {
-      echo "HOST	APP	RUNS ON	DATA"
+      echo "HOST	REACH	APP	RUNS ON	DATA"
       jq -r '.routes | sort_by(.hosts[0] // "") | .[] |
-        (.hosts | join(",")) + "\t" + .app + "\t" +
+        (.hosts | join(",")) + "\t" + (.exposure // "-") + "\t" + .app + "\t" +
         (if .runtime == "native" then "node " + .node else "kubernetes" end) + "\t" +
         (if (.volumes | length) == 0 then "-"
          else "\(.volumes | length) volume(s), " + (if .backedUp then "backed up" else "NOT backed up" end) end)' "$data"
