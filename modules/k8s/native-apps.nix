@@ -64,7 +64,12 @@ let
         )
       ) apps
     )
-    ++ lib.concatLists (lib.mapAttrsToList (name: a: vars.exposure.errors name a.exposure) apps)
+    ++ lib.concatLists (
+      lib.mapAttrsToList (
+        name: a:
+        vars.exposure.errors name a.exposure ++ vars.exposure.vpnGroupErrors name a.exposure a.vpnGroups
+      ) apps
+    )
     ++ (
       let
         byNodePort = builtins.groupBy (a: "${a.node}:${toString a.port}") (lib.attrValues apps);
@@ -137,9 +142,16 @@ let
   exposed =
     a:
     nixlab.exposeRoute {
-      inherit (a) name namespace exposure;
+      inherit (a)
+        name
+        namespace
+        exposure
+        vpnGroups
+        ;
       route = routeOf a;
     };
+  # Routed by the gateway, or (vpn) served by the VPN, which needs no gateway.
+  registered = a: a.host != null && (vars.layers.ingress || a.exposure == "vpn");
   routeOf = a: {
     apiVersion = "gateway.networking.k8s.io/v1";
     kind = "HTTPRoute";
@@ -226,7 +238,12 @@ in
             exposure = lib.mkOption {
               type = lib.types.str;
               default = "lan";
-              description = "Who can reach it: \"public\", \"lan\" (the LAN and the VPN) or \"none\" (no route).";
+              description = "Who can reach it: \"public\", \"lan\" (the LAN and the VPN), \"vpn\" (only VPN users) or \"none\" (no route).";
+            };
+            vpnGroups = lib.mkOption {
+              type = lib.types.nullOr (lib.types.listOf lib.types.str);
+              default = null;
+              description = "exposure = \"vpn\": only these VPN groups' users (null: every VPN user).";
             };
             state = lib.mkOption {
               type = lib.types.listOf lib.types.str;
@@ -250,6 +267,11 @@ in
               type = lib.types.attrsOf lib.types.str;
               default = { };
               description = "Each state path's size, for its volume if it moves to Kubernetes.";
+            };
+            noBackup = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [ ];
+              description = "State paths kept but not backed up (e.g. a database's live files, backed up as its dumps).";
             };
             command = lib.mkOption {
               type = lib.types.nullOr (lib.types.listOf lib.types.str);
@@ -371,12 +393,12 @@ in
       inherit (a) host namespace;
       service = a.name;
       port = 80;
-    }) (lib.filterAttrs (_: a: a.host != null && vars.layers.ingress) apps);
+    }) (lib.filterAttrs (_: registered) apps);
     nixlab.gateway.hosts = lib.concatMap (
-      a: lib.optional (a.host != null && vars.layers.ingress && a.exposure != "none") a.host
+      a: lib.optional (a.host != null && vars.layers.ingress && vars.exposure.routed a.exposure) a.host
     ) (lib.attrValues apps);
     nixlab.gateway.exposures = lib.concatMapAttrs (_: a: (exposed a).gateway) (
-      lib.filterAttrs (_: a: a.host != null && vars.layers.ingress) apps
+      lib.filterAttrs (_: registered) apps
     );
   };
 }

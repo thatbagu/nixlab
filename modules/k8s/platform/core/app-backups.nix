@@ -17,8 +17,8 @@
 # It brings Kubernetes' volume snapshot API along (snapshot-controller),
 # which VolSync needs and k3s doesn't ship.
 #
-# Which volumes: every nixlab.webApp's (storage = ...), nixlab's own apps'
-# (Nextcloud's data and database dumps, Pi-hole, the VPN), and
+# Which volumes: every nixlab.webApp's (storage = ..., but not those in
+# storageNoBackup), nixlab's own apps' (Pi-hole, the VPN), and
 # backups.apps.volumes. Their Secrets (repository, password, S3 keys) come
 # from secrets.yaml through nixlab-secrets (core/secrets.nix).
 let
@@ -27,17 +27,7 @@ let
   inherit (lib) mkOption types;
 
   platform =
-    lib.optionals vars.features.nextcloud [
-      {
-        namespace = vars.namespaces.nextcloud;
-        claim = "nextcloud-nextcloud";
-      }
-      {
-        namespace = vars.namespaces.nextcloud;
-        claim = "nextcloud-db-dumps";
-      }
-    ]
-    ++ lib.optional vars.layers.pihole {
+    lib.optional vars.layers.pihole {
       namespace = vars.namespaces.pihole;
       claim = "pihole";
     }

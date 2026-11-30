@@ -55,6 +55,15 @@ rec {
     ];
   };
 
+  # Its state paths and their sizes (native.state, or a function of the
+  # app's settings: a size it lets you change).
+  stateOf =
+    name: app:
+    let
+      s = entries.${name}.native.state;
+    in
+    if lib.isFunction s then s app else s;
+
   # The image's name and tag, from what decides its contents: the app's
   # settings, its catalog entry, this translation and nixpkgs (not the
   # build's output path: the render and the nodes evaluate it with different
@@ -73,6 +82,7 @@ rec {
           settings = removeAttrs settings [
             "node"
             "exposure"
+            "vpnGroups"
           ];
           entry = builtins.hashFile "sha256" (../catalog + "/${name}.nix");
           translation = builtins.hashFile "sha256" ./oci.nix;

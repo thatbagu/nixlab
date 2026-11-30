@@ -9,6 +9,11 @@
   name,
   apps,
   memory ? 3072,
+  # An app's unit when it isn't named like the app (the one serving it,
+  # restarted to check it comes back).
+  units ? { },
+  # What an app's health path must answer with, beyond a 2xx or 3xx.
+  answersWith ? { },
 }:
 
 let
@@ -23,9 +28,15 @@ let
       cloudflare.enable = false;
       inherit domain;
       pihole.enable = false;
-      apps = lib.genAttrs apps (_: {
-        enable = true;
-      });
+      # (A VPN-only app, Vaultwarden, as lan: here it's checked from the
+      # machine itself, without a VPN.)
+      apps = lib.genAttrs apps (
+        app:
+        {
+          enable = true;
+        }
+        // lib.optionalAttrs ((catalog.${app}.meta.exposure or "lan") == "vpn") { exposure = "lan"; }
+      );
     };
     replace.nodes.tmaster = {
       hostname = "tmaster";
@@ -41,14 +52,19 @@ let
   rootCa = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";
   native = lab.nixidyEnv.config.nixlab.nativeApps;
   # An app's systemd unit, as its NixOS module names it.
-  unitOf = app: "${app}.service";
-  # 2xx or 3xx (a login page may redirect) at its health path, through Caddy.
+  unitOf = app: units.${app} or "${app}.service";
+  # 2xx or 3xx (a login page may redirect) at its health path, through Caddy,
+  # with what it must say.
   answers =
     app:
     let
       inherit (native.${app}) host;
+      curl = "curl -s --max-time 10 --cacert ${rootCa} --resolve ${host}:443:127.0.0.1 https://${host}${catalog.${app}.meta.health}";
     in
-    "[[ $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 --cacert ${rootCa} --resolve ${host}:443:127.0.0.1 https://${host}${catalog.${app}.meta.health}) =~ ^[23] ]]";
+    "[[ $(${curl} -o /dev/null -w '%{http_code}') =~ ^[23] ]]"
+    +
+      lib.optionalString (answersWith ? ${app})
+        " && ${curl} | grep -qF ${lib.escapeShellArg answersWith.${app}}";
 in
 testLib.mkVmTest {
   name = "nixlab-${name}";

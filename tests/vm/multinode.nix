@@ -6,8 +6,13 @@
 #   firewall), and a Service whose pod runs on the other node answers
 # - a pod on the worker resolves cluster names (CoreDNS runs on the master)
 # - the master reaches the worker's kubelet (logs, exec)
+# - the firewall reloads with k3s running, again and again, after an older
+#   nixlab's NodePort rule, and when the filter table is rewritten the way
+#   k3s' network policy controller does (save, a moment later restore all
+#   of it) at different moments of a reload
 {
   pkgs,
+  lib,
   mkTestLab,
   testLib,
   overrides,
@@ -49,6 +54,48 @@ let
     name: node: image: args:
     ''${k} run ${name} --image=${image} --restart=Never --overrides='{"spec":{"nodeName":"${node}"}}' ${args}'';
   ipOf = name: "$(${k} get pod ${name} -o jsonpath='{.status.podIP}')";
+  # The firewall is up and whole: its chains in place, not left dropping
+  # everything (a reload's guard), one NodePort jump per protocol.
+  jumps = proto: "$(iptables -w -t mangle -S FORWARD | grep -c -- '${proto}.*-j nixlab-nodeports$')";
+  firewallWhole = lib.concatStringsSep " && " [
+    "iptables -w -S nixos-fw-accept >/dev/null"
+    "iptables -w -C INPUT -j nixos-fw"
+    "! iptables -w -C INPUT -j nixos-drop 2>/dev/null"
+    "[ ${jumps "-p tcp "} = 1 ]"
+    "[ ${jumps "-p udp "} = 1 ]"
+    "[ ${jumps ""} = 2 ]"
+  ];
+  reloads = "for i in 1 2 3 4 5; do systemctl reload firewall && ${firewallWhole} || exit 1; done";
+  # A reload, and what kube-router's full sync does to the filter table
+  # (iptables-save, then iptables-restore of all of it) landing in it: the
+  # copy taken just before the reload (what failed on hardware: the restore
+  # brings back the old chains and their jump) or during it, restored at
+  # different moments. A reload takes a few seconds here.
+  collision = save: restore: ''
+    systemctl reload firewall & r=$!
+    sleep ${save}; iptables-save -t filter > /run/filter-copy
+    sleep ${restore}; iptables-restore -w -T filter < /run/filter-copy
+    wait $r && ${firewallWhole} || { echo "a rewrite after ${save}s, restored ${restore}s later, broke the firewall"; exit 1; }
+  '';
+  collisions = lib.concatStrings (
+    [
+      # The copy from just before the reload.
+      ''
+        iptables-save -t filter > /run/filter-copy
+        systemctl reload firewall & r=$!
+        sleep 1; iptables-restore -w -T filter < /run/filter-copy
+        wait $r && ${firewallWhole} || { echo "a copy from before the reload, restored during it, broke the firewall"; exit 1; }
+      ''
+    ]
+    ++ map (t: collision t "0.2") [
+      "0.1"
+      "0.8"
+      "1.6"
+      "2.4"
+      "3.2"
+      "4.5"
+    ]
+  );
 in
 testLib.mkVmTest {
   name = "nixlab-multinode";
@@ -114,6 +161,26 @@ testLib.mkVmTest {
         }
       ];
     }
+    {
+      name = "the firewall reloads with k3s running";
+      steps = [
+        {
+          on = "tworker";
+          desc = "an older nixlab's NodePort rule (without --ctdir) is replaced on reload";
+          succeed = "iptables -w -t mangle -I FORWARD -p tcp -m conntrack --ctstate DNAT --ctorigdstport 30000:32767 -j nixlab-nodeports && systemctl reload firewall && ${firewallWhole}";
+        }
+        {
+          on = "tworker";
+          desc = "five reloads in a row, each leaving the firewall whole";
+          succeed = reloads;
+        }
+        {
+          on = "tworker";
+          desc = "k3s' network policy controller's whole-table rewrites (save, restore a moment later) land during reloads: each still leaves the firewall whole";
+          succeed = collisions;
+        }
+      ];
+    }
   ];
 
   onFailure = [
@@ -123,6 +190,10 @@ testLib.mkVmTest {
       cmd = "journalctl -u k3s --no-pager | tail -30";
     }
     "iptables -S nixos-fw"
+    {
+      on = "tworker";
+      cmd = "journalctl -u firewall --no-pager | tail -30; iptables -S INPUT; iptables -t mangle -S FORWARD";
+    }
     "${k} get nodes -o custom-columns=N:.metadata.name,PUBLIC:.metadata.annotations.flannel\\.alpha\\.coreos\\.com/public-ip,BACKEND:.metadata.annotations.flannel\\.alpha\\.coreos\\.com/backend-data"
     {
       on = "tworker";

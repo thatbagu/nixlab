@@ -31,15 +31,6 @@ in
   grafana_admin_password = hex 24;
   backup_restic_password = hex 32;
   telegram_proxy_secret = hex 16;
-  nextcloud_admin_password = hex 24;
-  nextcloud_db_password = hex 24 // {
-    database = "kubectl -n nextcloud exec statefulset/nextcloud-db -- psql -U nextcloud -d nextcloud -c \"ALTER USER nextcloud PASSWORD '<new password>'\" (Nextcloud also keeps it in its config.php: kubectl -n nextcloud exec deploy/nextcloud -- php occ config:system:set dbpassword --value '<new password>')";
-  };
-  nextcloud_redis_password = hex 24;
-  nextcloud_sso_secret = hex 32;
-  sso_nextcloud_client_secret = hex 32;
-  nextcloud_admin_username.default = "admin";
-  nextcloud_db_username.default = "nextcloud";
 
   wireguard_server_private_key = wireguard "private";
   wireguard_server_public_key = wireguard "public";

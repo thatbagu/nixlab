@@ -1,5 +1,6 @@
 {
   lib,
+  config,
   charts,
   vars,
   nixlab,
@@ -63,13 +64,11 @@ let
         "address=/pihole.home/${vars.ipPools.pihole}"
       ]
       ++
-        lib.optional vars.features.nextcloud
-          # VPN-only: nextcloud resolves to WireGuard caddy proxy for header-based auto-login
-          "address=/nextcloud.${vars.domain}/${vars.vpn.serverIp}"
-      ++
         lib.optional vars.features.sso
           # Single sign-on, also only through the VPN proxy.
-          "address=/${vars.sso.host}/${vars.vpn.serverIp}";
+          "address=/${vars.sso.host}/${vars.vpn.serverIp}"
+      # Apps with exposure = "vpn": served by the VPN proxy too.
+      ++ map (host: "address=/${host}/${vars.vpn.serverIp}") config.nixlab.gateway.vpnHosts;
       additionalHostsEntries = [
         "${vars.ipPools.pihole} pihole.home"
         "${vars.ipPools.pihole} pihole.test"

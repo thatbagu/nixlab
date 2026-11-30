@@ -22,6 +22,7 @@ in
   namespace ? name,
   host ? "${name}.${vars.domain}", # null: no Ingress (cluster-internal)
   storage ? { }, # { "/data" = "1Gi"; }: persistent volumes (backed up by Longhorn's and per-app backups)
+  storageNoBackup ? [ ], # [ "/var/lib/postgresql" ]: those of storage left out of per-app backups
   env ? { }, # { TZ = "UTC"; }
   secretEnv ? { }, # { DB_PASSWORD = { secret = "myapp"; key = "db-password"; }; } (see docs: secrets)
   secrets ? { }, # Secrets this app needs, in its namespace: { myapp = { db-password = { generate = 32; }; api-key = "myapp_api_key"; }; }
@@ -57,12 +58,15 @@ in
   hostAliases ? [ ], # the pod's /etc/hosts entries ({ ip; hostnames; })
   extraVolumes ? [ ], # more pod volumes (Kubernetes volume attrsets), e.g. a ConfigMap
   extraMounts ? [ ], # more mounts in the app's container (volumeMount attrsets)
+  initContainers ? [ ], # containers run to completion before the app's (Kubernetes container attrsets)
   container ? { }, # more fields for the app's container (e.g. workingDir, securityContext), over nixlab's
   healthcheck ? null, # the path the status page checks ("/" by default)
   auth ? false, # only people in auth.allowedEmails get in, after logging in (vars.nix auth)
   exposure ? null,
-  # who can reach it: "public", "lan" (your LAN and the VPN) or "none"
-  # (no route); default "lan", or "public" for a host under edge.domains
+  # who can reach it: "public", "lan" (your LAN and the VPN), "vpn" (only
+  # VPN users, through the VPN) or "none" (no route); default "lan", or
+  # "public" for a host under edge.domains
+  vpnGroups ? null, # exposure = "vpn": only these VPN groups' users ([ "family" ]; default all)
   serviceAccountToken ? false, # mount the pod's Kubernetes API token (only for apps that talk to the API)
   vpnEgress ? null,
   # { provider; env ? { }; secretEnv ? { }; }: the app's outgoing
@@ -220,8 +224,8 @@ let
               }) deviceVolumes
               ++ extraVolumes;
           }
-          // lib.optionalAttrs (vpnSidecar != [ ]) {
-            initContainers = vpnSidecar;
+          // lib.optionalAttrs (vpnSidecar ++ initContainers != [ ]) {
+            initContainers = vpnSidecar ++ initContainers;
           }
           // lib.optionalAttrs (hostAliases != [ ]) {
             inherit hostAliases;
@@ -273,8 +277,15 @@ let
   };
   level = vars.exposure.of host exposure;
   routed = host != null && vars.layers.ingress;
+  # A vpn app needs no gateway: the VPN serves it.
+  registered = host != null && (vars.layers.ingress || level == "vpn");
   exposed = exposeRoute {
-    inherit name namespace route;
+    inherit
+      name
+      namespace
+      route
+      vpnGroups
+      ;
     exposure = level;
   };
   route = {
@@ -325,6 +336,9 @@ let
 in
 assert lib.assertMsg (ingressAnnotations == null)
   "nixlab.webApp ${name}: ingressAnnotations was removed in v1.7 (nginx is replaced by the Gateway API); use responseHeaders or routeRules";
+# The login is the gateway's, which a vpn app doesn't go through.
+assert lib.assertMsg (!(auth && level == "vpn"))
+  "nixlab.webApp ${name}: auth = true doesn't work with exposure = \"vpn\" (the login is in the gateway, which VPN-only apps don't go through): it's reached only by your VPN users already; remove auth, or use \"lan\"/\"public\"";
 {
   applications.${name} = {
     inherit namespace syncWave;
@@ -339,13 +353,13 @@ assert lib.assertMsg (ingressAnnotations == null)
       ++ extraResources
     );
   };
-  nixlab.gateway.hosts = lib.optional (routed && level != "none") host;
-  nixlab.gateway.exposures = lib.optionalAttrs routed exposed.gateway;
+  nixlab.gateway.hosts = lib.optional (routed && vars.exposure.routed level) host;
+  nixlab.gateway.exposures = lib.optionalAttrs registered exposed.gateway;
   # Its volumes, for per-app backups (core/app-backups.nix).
   nixlab.backupVolumes = map (v: {
     inherit namespace;
     inherit (v) claim;
-  }) volumes;
+  }) (lib.filter (v: !(lib.elem (v.path or null) storageNoBackup)) volumes);
   nixlab.healthchecks = lib.optionalAttrs (healthcheck != null) { ${name} = healthcheck; };
   nixlab.auth.apps = lib.optionalAttrs (auth && routed) {
     ${name} = {
@@ -353,7 +367,7 @@ assert lib.assertMsg (ingressAnnotations == null)
       exposure = level;
     };
   };
-  nixlab.routes = lib.optionalAttrs (host != null && vars.layers.ingress) {
+  nixlab.routes = lib.optionalAttrs registered {
     ${name} = {
       inherit host namespace;
       service = name;

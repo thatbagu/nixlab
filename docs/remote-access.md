@@ -6,7 +6,7 @@ There are two ways to reach your cluster from outside:
 |---|---|---|
 | Needs an open port on your router | yes (UDP 51820) and a reachable public IP | **no**: works behind any NAT, including carrier-grade NAT |
 | Needs an outside account | no | a Tailscale account, or your own [Headscale](https://headscale.net) server |
-| What you reach | what your VPN group allows, **plus Nextcloud and single sign-on** (they know you by your VPN address) | your LAN, as if you were at home: LAN apps, Pi-hole, SSH to the nodes |
+| What you reach | what your VPN group allows, **plus VPN-only apps and single sign-on** (they know you by your VPN address) | your LAN, as if you were at home: LAN apps, Pi-hole, SSH to the nodes |
 
 If your router can't forward a port (common with mobile and some fiber providers), use Tailscale. You can run both.
 
@@ -63,7 +63,7 @@ With Headscale, approve the route with `headscale nodes approve-routes`, or with
 
 ### What it doesn't do
 
-Traffic from Tailscale reaches your LAN from the router node's address. Nextcloud and single sign-on recognize you by your WireGuard address, so **they stay WireGuard-only**. Everything else that's reachable at home works.
+Traffic from Tailscale reaches your LAN from the router node's address. VPN-only apps and single sign-on recognize you by your WireGuard address, so **they stay WireGuard-only**. Everything else that's reachable at home works.
 
 ## A tunnel to a VPS (behind CGNAT)
 

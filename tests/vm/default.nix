@@ -52,7 +52,12 @@
   };
   # A master and a worker: cross-node pod traffic, Services, DNS, kubelet.
   vm-multinode = import ./multinode.nix {
-    inherit pkgs mkTestLab testLib;
+    inherit
+      pkgs
+      lib
+      mkTestLab
+      testLib
+      ;
     overrides = multinodeOverrides;
   };
   # NixOS VM test: a Longhorn backup to NFS, restored into a new volume
@@ -306,6 +311,16 @@
       "uptime-kuma"
       "forgejo"
     ];
+  };
+  # Nextcloud (its database, Redis, the web server, PHP and their setup) on
+  # its own: the heaviest.
+  vm-catalog-2 = import ./catalog.nix {
+    inherit pkgs mkTestLab testLib;
+    name = "catalog-2";
+    apps = [ "nextcloud" ];
+    memory = 4096;
+    units.nextcloud = "phpfpm-nextcloud.service";
+    answersWith.nextcloud = ''"installed":true'';
   };
   vm-compose-app = import ./compose-app.nix {
     inherit pkgs mkTestLab testLib;

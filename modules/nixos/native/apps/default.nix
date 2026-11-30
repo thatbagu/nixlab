@@ -252,13 +252,25 @@ in
           # Podman forwards a container's published port (DNAT) on every address,
           # so its traffic goes through FORWARD, not nixos-fw's INPUT rules: from
           # anywhere but the lab's own machines (the nodes, the pod network,
-          # localhost), connections to it are dropped there.
-          (lib.mkIf (containerApps != [ ]) (
-            lib.mkAfter ''
-              ${lib.concatMapStrings (a: ''
-                while iptables -D FORWARD -p tcp -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport ${toString a.port} -j nixlab-native 2>/dev/null; do :; done
-                while ip6tables -D FORWARD -p tcp -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport ${toString a.port} -j nixlab-native 2>/dev/null; do :; done
-              '') containerApps}
+          # localhost), connections to it are dropped there. Every jump to the
+          # chain goes first, whatever its port (an app moved or removed, the
+          # last container app included), so a run cleans up after an older one.
+          (lib.mkAfter (
+            lib.concatMapStrings
+              (t: ''
+                ${t} -w -S FORWARD \
+                  | sed -n 's/^-A \(.* -j nixlab-native\)$/-D \1/p' \
+                  | while read -r rule; do ${t} -w $rule || true; done
+              '')
+              [
+                "iptables"
+                "ip6tables"
+              ]
+            + lib.optionalString (containerApps == [ ]) ''
+              iptables -w -F nixlab-native 2>/dev/null && iptables -w -X nixlab-native 2>/dev/null || true
+              ip6tables -w -F nixlab-native 2>/dev/null && ip6tables -w -X nixlab-native 2>/dev/null || true
+            ''
+            + lib.optionalString (containerApps != [ ]) ''
               iptables -N nixlab-native 2>/dev/null || iptables -F nixlab-native
               ip6tables -N nixlab-native 2>/dev/null || ip6tables -F nixlab-native
               iptables -A nixlab-native -s 127.0.0.0/8 -j RETURN
@@ -388,7 +400,8 @@ in
                 repository = "${b.appsRepository.base}/${a.namespace}-${a.name}";
                 passwordFile = config.sops.secrets.native-restic-password.path;
                 environmentFile = config.sops.templates."native-restic-s3.env".path;
-                paths = statePaths a;
+                # (Not its noBackup paths: e.g. a database backed up as its dumps.)
+                paths = statePaths (a // { state = lib.subtractLists a.noBackup a.state; });
                 initialize = true;
                 timerConfig = {
                   OnCalendar = onCalendar;

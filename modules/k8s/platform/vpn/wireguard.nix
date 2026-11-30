@@ -1,4 +1,9 @@
-{ lib, vars, ... }:
+{
+  lib,
+  config,
+  vars,
+  ...
+}:
 
 let
   # Its fixed LAN address, the network stack's way (k8s/backends/network/).
@@ -23,38 +28,57 @@ let
   # Filter enabled users only
   enabledUsers = filterAttrs (_: user: user.enabled) usersConfig.wireguardUsers;
 
-  # Filter users that have a nextcloud account mapping
-  ncUsers = filterAttrs (_: u: u.enabled && u ? nextcloudUser) usersConfig.wireguardUsers;
+  # --- apps with exposure = "vpn" ----------------------------------------------
+  # No gateway route: Caddy here serves each one's host on the VPN server
+  # address, with its own certificate (picked by the TLS server name),
+  # proxying to the app's Service. Every VPN peer reaches this Caddy (it's
+  # INPUT, which WG-PEERS doesn't filter), so its remote_ip matcher is what
+  # lets in only VPN users (or, with vpnGroups, those groups' users).
+  vpnApps = lib.concatMap (e: map (host: e // { inherit host; }) e.hosts) (
+    lib.filter (e: e.exposure == "vpn") (lib.attrValues config.nixlab.gateway.exposures)
+  );
+  # The Caddy proxy runs for single sign-on, or vpn apps.
+  proxy = vars.vpnProxy || vpnApps != [ ];
+  # Its certificates, each a Secret mounted at /certs/<name>/: single
+  # sign-on's (sso-tls), and one per vpn app's host.
+  certSecrets =
+    lib.optional vars.vpnProxy "sso-tls" ++ map (a: vars.exposure.certName a.host) vpnApps;
+  tlsOf = secret: "tls /certs/${secret}/tls.crt /certs/${secret}/tls.key";
+  vpnSites = concatStringsSep "\n" (
+    map (
+      a:
+      let
+        sources = vars.exposure.vpnSources a.vpnGroups;
+      in
+      ''
 
-  # Caddyfile: terminates TLS on wg0 (the VPN server address, port 443), injects X-Remote-User based on real VPN client IP
-  generateCaddyfile = ''
+        ${a.host}:443 {
+          ${tlsOf (vars.exposure.certName a.host)}
+        ${lib.optionalString (sources != [ ]) ''
+          @vpn_users remote_ip ${concatStringsSep " " sources}
+          handle @vpn_users {
+            reverse_proxy ${a.upstream} {
+              header_up X-Real-IP {remote_host}
+            }
+          }
+        ''}
+          handle {
+            respond "Not for this VPN user" 403
+          }
+        }
+      ''
+    ) vpnApps
+  );
+  # Only vpn apps (no single sign-on): their sites alone.
+  generateCaddyfileApps = ''
     {
       admin off
       auto_https off
+      # A restart (certificate renewal) waits at most this long for open
+      # requests (one long download), not forever, with every site down.
+      grace_period 10s
     }
-
-    :443 {
-      tls /certs/tls.crt /certs/tls.key
-      header Strict-Transport-Security "max-age=15552000"
-
-    ${concatStringsSep "\n\n" (
-      mapAttrsToList (name: user: ''
-        @${builtins.replaceStrings [ "-" ] [ "_" ] name} remote_ip ${user.ip}
-        handle @${builtins.replaceStrings [ "-" ] [ "_" ] name} {
-          reverse_proxy http://nextcloud.nextcloud.svc.cluster.local:8080 {
-            header_up Host nextcloud.${vars.domain}
-            header_up X-Remote-User "${user.nextcloudUser}"
-            header_up X-Remote-Auth "{$NEXTCLOUD_SSO_SECRET}"
-            header_up X-Real-IP {remote_host}
-          }
-        }
-      '') ncUsers
-    )}
-
-      handle {
-        respond "VPN user not recognized" 403
-      }
-    }
+    ${vpnSites}
   '';
 
   # --- single sign-on (sso.enable) -------------------------------------------
@@ -65,27 +89,6 @@ let
   # calls (token exchange) reach Caddy through the wireguard-proxy Service and
   # get no identity.
   ssoUsers = filterAttrs (_: u: u.enabled) usersConfig.wireguardUsers;
-  ssoIdentity = name: u: u.nextcloudUser or name;
-  # A VPN user without nextcloudUser is known by their VPN name, which must
-  # not be a Nextcloud account they weren't given: Nextcloud's admin
-  # (nextcloud.nix: "admin") or another user's nextcloudUser. Only
-  # nextcloudUser maps onto an account, and only when it says so.
-  ssoErrors = lib.optionals vars.features.sso (
-    mapAttrsToList
-      (
-        name: _:
-        "wireguardUsers.${name}: with single sign-on, a VPN user named like a Nextcloud account (the admin, or another user's nextcloudUser) would sign in as it: rename them, or give them nextcloudUser"
-      )
-      (
-        filterAttrs (
-          name: u:
-          !(u ? nextcloudUser)
-          && lib.elem name (
-            lib.optional vars.features.nextcloud "admin" ++ mapAttrsToList (_: v: v.nextcloudUser) ncUsers
-          )
-        ) ssoUsers
-      )
-  );
   matcherName = name: builtins.replaceStrings [ "-" ] [ "_" ] name;
 
   dexConfig = builtins.toJSON {
@@ -105,32 +108,38 @@ let
         config.userHeader = "X-Remote-User";
       }
     ];
-    staticClients =
-      lib.optional vars.features.nextcloud {
-        id = "nextcloud";
-        name = "Nextcloud";
-        secretEnv = "NEXTCLOUD_OIDC_SECRET";
-        redirectURIs = [ "https://nextcloud.${vars.domain}/apps/user_oidc/code" ];
+    # Every client: a public one has no secret; any other reads its
+    # generated one from Dex's environment (dexEnv).
+    staticClients = mapAttrsToList (
+      id: c:
+      {
+        inherit id;
+        inherit (c) name redirectURIs;
       }
-      ++ map (
-        c:
-        {
-          inherit (c) id redirectURIs;
-          name = c.name or c.id;
-        }
-        // lib.optionalAttrs (c.public or false) { public = true; }
-        // lib.optionalAttrs (c ? secretEnv) { inherit (c) secretEnv; }
-      ) vars.sso.clients;
+      // (if c.public then { public = true; } else { secretEnv = vars.sso.secretEnv id; })
+    ) config.nixlab.sso.clients;
   };
+  # Each confidential client's secret, from wireguard-secrets (its copy for
+  # Dex: platform/core/secrets.nix).
+  dexEnv = mapAttrsToList (id: _: {
+    name = vars.sso.secretEnv id;
+    valueFrom.secretKeyRef = {
+      name = "wireguard-secrets";
+      key = vars.sso.secretKey id;
+    };
+  }) (filterAttrs (_: c: !c.public) config.nixlab.sso.clients);
 
   generateCaddyfileSso = ''
     {
       admin off
       auto_https off
+      # A restart (certificate renewal) waits at most this long for open
+      # requests (one long download), not forever, with every site down.
+      grace_period 10s
     }
 
     :443 {
-      tls /certs/tls.crt /certs/tls.key
+      ${tlsOf "sso-tls"}
       header Strict-Transport-Security "max-age=15552000"
       # Identity headers never come from a client, only from below: the one
       # Caddy sets, and every other one Dex's authproxy connector reads
@@ -150,7 +159,11 @@ let
         }
         handle @auth_${matcherName name} {
           reverse_proxy 127.0.0.1:5556 {
-            header_up X-Remote-User "${ssoIdentity name user}"
+            header_up X-Remote-User "${vars.sso.identityOf name user}"
+            # An address under auth.<domain>, never a mailbox: apps that
+            # make accounts from the email claim (Forgejo, Vaultwarden)
+            # need a valid one; Dex would send the bare name.
+            header_up X-Remote-User-Email "${vars.sso.identityOf name user}@${vars.sso.host}"
           }
         }
       '') ssoUsers
@@ -160,36 +173,16 @@ let
       handle @auth {
         reverse_proxy 127.0.0.1:5556
       }
-    ${lib.optionalString vars.features.nextcloud ''
-      # Nextcloud only for VPN users with a nextcloudUser: Dex vouches for
-      # every VPN user (for your own apps), and user_oidc would make anyone
-      # it vouches for an account.
-      ${lib.optionalString (ncUsers != { }) ''
-        @nextcloud {
-          host nextcloud.${vars.domain}
-          remote_ip ${concatStringsSep " " (mapAttrsToList (_: u: u.ip) ncUsers)}
-        }
-        handle @nextcloud {
-          reverse_proxy http://nextcloud.nextcloud.svc.cluster.local:8080 {
-            header_up Host nextcloud.${vars.domain}
-            header_up X-Real-IP {remote_host}
-          }
-        }
-      ''}
-      @nextcloud_others host nextcloud.${vars.domain}
-      handle @nextcloud_others {
-        respond "No Nextcloud account for this VPN user" 403
-      }
-    ''}
       handle {
         respond "Not found" 404
       }
     }
+    ${vpnSites}
   '';
 
   # Non-admin peers may only use Pi-hole DNS and their group's allowedNetworks
-  # through the tunnel. Caddy (Nextcloud SSO) runs inside this pod, so reaching
-  # it is INPUT, not FORWARD, and stays allowed. Everything else they send is
+  # through the tunnel. Caddy (SSO, vpn apps) runs inside this pod,
+  # so reaching it is INPUT, not FORWARD, and stays allowed. Everything else they send is
   # dropped, including traffic to other peers, the LAN and cluster services.
   restrictedUsers = filterAttrs (_: user: user.group != "admin") enabledUsers;
   peerFirewall = concatStringsSep "\n" (
@@ -208,7 +201,8 @@ let
     ) restrictedUsers
   );
 
-  # Generate WireGuard server configuration
+  # Generate WireGuard server configuration (its peers: setupScript adds
+  # them, each only with a valid key)
   generateServerConfig = ''
     [Interface]
     Address = ${vars.vpn.serverIp}/24
@@ -237,14 +231,124 @@ let
     PostDown = iptables -D FORWARD -i wg0 -j WG-PEERS
     PostDown = iptables -F WG-PEERS
     PostDown = iptables -X WG-PEERS
+  '';
 
-    ${concatStringsSep "\n\n" (
-      mapAttrsToList (name: user: ''
-        [Peer]
-        PublicKey = __${toUpper name}_PUBLIC_KEY__
-        AllowedIPs = ${user.ip}/32
-      '') enabledUsers
+  # The init container's script: wg0.conf from the template and the keys in
+  # wireguard-secrets. A peer whose key isn't there (yet: Argo CD syncs this
+  # app and nixlab-secrets independently) or isn't a WireGuard key is left
+  # out, loudly, and the others work: with an empty or broken PublicKey
+  # wg-quick refuses the whole file, and wg0 stays down for everyone while
+  # the pod shows Running. Without the server's own key there's no VPN:
+  # that fails the pod.
+  setupScript = ''
+    # Fail the pod on any error: a half-written config looks like a
+    # working VPN that never comes up.
+    set -e
+
+    # Copy template to the config directory (a fresh volume doesn't
+    # have wg_confs yet).
+    mkdir -p /config/wg_confs
+    conf=/config/wg_confs/wg0.conf
+    cp /config-template/wg0.conf.template "$conf"
+
+    # A key from wireguard-secrets, if it's there and a WireGuard key (44
+    # characters of base64). Read into a variable first: in
+    # sed "s|..|$(cat ..)|" a failing cat doesn't fail the line.
+    key() {
+      k=$(cat "/secrets/$1" 2>/dev/null) || return 1
+      printf '%s' "$k" | grep -Eqx '[A-Za-z0-9+/]{43}=' || return 1
+      printf '%s' "$k"
+    }
+
+    if ! server_key=$(key server-private-key); then
+      echo "ERROR: wireguard-secrets has no valid server-private-key: no VPN without it." >&2
+      exit 1
+    fi
+    sed -i "s|__SERVER_PRIVATE_KEY__|$server_key|" "$conf"
+
+    # Each user's peer: name, its key in wireguard-secrets, address.
+    peers=0 missing=0
+    peer() {
+      if k=$(key "$2"); then
+        printf '\n[Peer]\nPublicKey = %s\nAllowedIPs = %s/32\n' "$k" "$3" >> "$conf"
+        peers=$((peers + 1))
+      else
+        echo "WARNING: VPN user $1 left out: wireguard-secrets has no valid key $2 (yet?). The other users work; restart the pod once it's there." >&2
+        missing=$((missing + 1))
+      fi
+    }
+    ${concatStringsSep "\n" (
+      mapAttrsToList (
+        name: user:
+        "peer ${
+          lib.escapeShellArgs [
+            name
+            user.publicKeySecret
+            user.ip
+          ]
+        }"
+      ) enabledUsers
     )}
+
+    # For client configs, replace server public key and endpoint
+    SERVER_PUBLIC_KEY=$(cat /secrets/server-public-key)
+    WG_ENDPOINT=$(cat /secrets/wg-server-endpoint)
+
+    # Replace placeholders in all client config files
+    for file in /config-template/*; do
+      if [[ $file != *.template ]]; then
+        filename=$(basename "$file")
+        cp "$file" "/config/$filename"
+        sed -i "s|__SERVER_PUBLIC_KEY__|$SERVER_PUBLIC_KEY|g" "/config/$filename"
+        sed -i "s|__WG_SERVER_ENDPOINT__|$WG_ENDPOINT|g" "/config/$filename"
+      fi
+    done
+
+    # Set proper permissions
+    chmod 600 "$conf"
+
+    echo "WireGuard config ready with $peers users ($missing left out)"
+  '';
+
+  # The Caddy container's command (see it there).
+  caddyWrapper = ''
+    run() {
+      awk -v certs=/certs ${lib.escapeShellArg caddySites} /etc/caddy/Caddyfile > /tmp/Caddyfile
+      caddy run --config /tmp/Caddyfile --adapter caddyfile & pid=$!
+    }
+    certs() { cat /certs/*/tls.crt | sha256sum; } 2>/dev/null
+    trap 'kill -TERM $pid 2>/dev/null; wait $pid; exit 0' TERM INT
+    seen=$(certs); run
+    while :; do
+      sleep 60 & wait $!
+      kill -0 $pid 2>/dev/null || exit 1
+      now=$(certs)
+      [ "$now" = "$seen" ] && continue
+      echo "certificate renewed: restarting Caddy"
+      kill -TERM $pid; wait $pid; seen=$now; run
+    done
+  '';
+  # The Caddyfile without the sites whose certificate (tls /certs/<Secret>/)
+  # isn't there yet: each top-level block, kept if every file it names is.
+  caddySites = ''
+    function there(f, l) { if ((getline l < f) > 0) { close(f); return 1 } return 0 }
+    function keep(b, s) {
+      while (match(b, "tls /certs/[^/]+/")) {
+        s = substr(b, RSTART + 11, RLENGTH - 12)
+        if (!there(certs "/" s "/tls.crt") || !there(certs "/" s "/tls.key")) {
+          print "no certificate " s " yet: its site waits" > "/dev/stderr"
+          return 0
+        }
+        b = substr(b, RSTART + RLENGTH)
+      }
+      return 1
+    }
+    {
+      block = block $0 "\n"
+      depth += gsub(/[{]/, "{") - gsub(/[}]/, "}")
+      if (depth == 0) { if (keep(block)) printf "%s", block; block = "" }
+    }
+    END { printf "%s", block }
   '';
 
   # Generate client configs
@@ -272,8 +376,8 @@ let
     data = {
       "wg0.conf.template" = generateServerConfig;
     }
-    // lib.optionalAttrs vars.vpnProxy {
-      "Caddyfile" = if vars.features.sso then generateCaddyfileSso else generateCaddyfile;
+    // lib.optionalAttrs proxy {
+      "Caddyfile" = if vars.features.sso then generateCaddyfileSso else generateCaddyfileApps;
     }
     // lib.optionalAttrs vars.features.sso {
       "dex.yaml" = dexConfig;
@@ -286,18 +390,34 @@ let
     apiVersion = "cert-manager.io/v1";
     kind = "Certificate";
     metadata = {
-      name = "nextcloud-tls";
+      name = "sso-tls";
       namespace = vars.namespaces.wireguard;
     };
     spec = {
-      secretName = "nextcloud-tls";
+      secretName = "sso-tls";
       issuerRef = {
         name = vars.tls.defaultIssuer;
         kind = "ClusterIssuer";
       };
-      dnsNames =
-        lib.optional vars.features.nextcloud "nextcloud.${vars.domain}"
-        ++ lib.optional vars.features.sso vars.sso.host;
+      dnsNames = [ vars.sso.host ];
+    };
+  };
+
+  # A vpn app's certificate (the gateway doesn't serve it).
+  vpnCertResource = a: {
+    apiVersion = "cert-manager.io/v1";
+    kind = "Certificate";
+    metadata = {
+      name = vars.exposure.certName a.host;
+      namespace = vars.namespaces.wireguard;
+    };
+    spec = {
+      secretName = vars.exposure.certName a.host;
+      issuerRef = {
+        name = vars.tls.defaultIssuer;
+        kind = "ClusterIssuer";
+      };
+      dnsNames = [ a.host ];
     };
   };
 
@@ -357,47 +477,7 @@ let
                 "/bin/sh"
                 "-c"
               ];
-              args = [
-                ''
-                  # Fail the pod on any error: a half-written config looks like a
-                  # working VPN that never comes up.
-                  set -e
-
-                  # Copy template to the config directory (a fresh volume doesn't
-                  # have wg_confs yet).
-                  mkdir -p /config/wg_confs
-                  cp /config-template/wg0.conf.template /config/wg_confs/wg0.conf
-
-                  # Replace server private key
-                  sed -i "s|__SERVER_PRIVATE_KEY__|$(cat /secrets/server-private-key)|g" /config/wg_confs/wg0.conf
-
-                  # Replace user public keys from SOPS secrets
-                  ${concatStringsSep "\n" (
-                    mapAttrsToList (name: user: ''
-                      sed -i "s|__${toUpper name}_PUBLIC_KEY__|$(cat /secrets/${user.publicKeySecret})|g" /config/wg_confs/wg0.conf
-                    '') enabledUsers
-                  )}
-
-                  # For client configs, replace server public key and endpoint
-                  SERVER_PUBLIC_KEY=$(cat /secrets/server-public-key)
-                  WG_ENDPOINT=$(cat /secrets/wg-server-endpoint)
-
-                  # Replace placeholders in all client config files
-                  for file in /config-template/*; do
-                    if [[ $file != *.template ]]; then
-                      filename=$(basename "$file")
-                      cp "$file" "/config/$filename"
-                      sed -i "s|__SERVER_PUBLIC_KEY__|$SERVER_PUBLIC_KEY|g" "/config/$filename"
-                      sed -i "s|__WG_SERVER_ENDPOINT__|$WG_ENDPOINT|g" "/config/$filename"
-                    fi
-                  done
-
-                  # Set proper permissions
-                  chmod 600 /config/wg_confs/wg0.conf
-
-                  echo "WireGuard config ready with ${toString (builtins.length (builtins.attrNames enabledUsers))} users"
-                ''
-              ];
+              args = [ setupScript ];
               volumeMounts = [
                 {
                   name = "config-template";
@@ -418,8 +498,8 @@ let
             {
               name = "wireguard";
               # Pinned to a digest so the image can't change without a commit.
-              image = "lscr.io/linuxserver/wireguard@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90";
-              # Pinned by digest; also covers tagless references (offline tests).
+              image = "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90";
+              # Pinned by digest; also covers digest-stripped references (offline tests).
               imagePullPolicy = "IfNotPresent";
               env = [
                 {
@@ -499,37 +579,21 @@ let
               };
             }
           ]
-          ++ lib.optional vars.vpnProxy {
-            # The VPN-only HTTPS entrance (Nextcloud, single sign-on), which
+          ++ lib.optional proxy {
+            # The VPN-only HTTPS entrance (single sign-on, vpn apps), which
             # knows each VPN user by address.
             name = "caddy";
             image = "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0";
-            env = lib.optional (vars.features.nextcloud && !vars.features.sso) {
-              name = "NEXTCLOUD_SSO_SECRET";
-              valueFrom.secretKeyRef = {
-                name = "wireguard-secrets";
-                key = "nextcloud-sso-secret";
-              };
-            };
-            # Caddy reads its certificate once, at start, and its admin API
-            # (reload) is off: when cert-manager renews the certificate, the
-            # process restarts, or it would serve the old one until it expired.
+            # Caddy reads its certificates once, at start, and its admin API
+            # (reload) is off: when cert-manager renews one, the process
+            # restarts, or it would serve the old one until it expired. It
+            # serves only the sites whose certificate is there (cert-manager
+            # may not have issued one yet: Caddy refuses a config with a
+            # missing file), and restarts when one appears.
             command = [
               "sh"
               "-c"
-              ''
-                run() { caddy run --config /etc/caddy/Caddyfile --adapter caddyfile & pid=$!; }
-                trap 'kill -TERM $pid 2>/dev/null; wait $pid; exit 0' TERM INT
-                seen=$(sha256sum /certs/tls.crt); run
-                while :; do
-                  sleep 60 & wait $!
-                  kill -0 $pid 2>/dev/null || exit 1
-                  now=$(sha256sum /certs/tls.crt)
-                  [ "$now" = "$seen" ] && continue
-                  echo "certificate renewed: restarting Caddy"
-                  kill -TERM $pid; wait $pid; seen=$now; run
-                done
-              ''
+              caddyWrapper
             ];
             ports = [
               {
@@ -554,7 +618,7 @@ let
                 mountPath = "/etc/caddy";
               }
               {
-                name = "nextcloud-tls";
+                name = "certs";
                 mountPath = "/certs";
                 readOnly = true;
               }
@@ -573,13 +637,7 @@ let
               "serve"
               "/etc/dex/dex.yaml"
             ];
-            env = lib.optional vars.features.nextcloud {
-              name = "NEXTCLOUD_OIDC_SECRET";
-              valueFrom.secretKeyRef = {
-                name = "wireguard-secrets";
-                key = "sso-nextcloud-client-secret";
-              };
-            };
+            env = dexEnv;
             resources = {
               requests = {
                 cpu = "10m";
@@ -636,7 +694,7 @@ let
               ];
             };
           }
-          ++ lib.optionals vars.vpnProxy [
+          ++ lib.optionals proxy [
             {
               name = "caddy-config";
               configMap = {
@@ -650,10 +708,27 @@ let
               };
             }
             {
-              name = "nextcloud-tls";
-              secret = {
-                secretName = "nextcloud-tls";
-              };
+              # Every certificate, at /certs/<Secret>/tls.{crt,key}.
+              name = "certs";
+              # Optional: until cert-manager has issued one (Let's Encrypt
+              # down, a rate limit), the pod still starts, with WireGuard;
+              # Caddy serves the sites whose certificate is there.
+              projected.sources = map (secret: {
+                secret = {
+                  name = secret;
+                  optional = true;
+                  items =
+                    map
+                      (key: {
+                        inherit key;
+                        path = "${secret}/${key}";
+                      })
+                      [
+                        "tls.crt"
+                        "tls.key"
+                      ];
+                };
+              }) certSecrets;
             }
             {
               name = "caddy-data";
@@ -730,11 +805,58 @@ let
 
 in
 {
-  applications.wireguard = lib.mkIf vars.layers.vpn {
-    assertions = map (message: {
-      assertion = false;
-      message = "nixlab: ${message}";
-    }) ssoErrors;
+  # Single sign-on's clients (sso.enable): your own (vars.nix sso.clients)
+  # and the catalog apps' (each registers its own).
+  options.nixlab.sso.clients = lib.mkOption {
+    type = lib.types.attrsOf (
+      lib.types.submodule (
+        { name, ... }:
+        {
+          options = {
+            name = lib.mkOption {
+              type = lib.types.str;
+              default = name;
+              description = "The name Dex shows.";
+            };
+            redirectURIs = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              description = "Where Dex may send the browser back with a code.";
+            };
+            public = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+              description = "No client secret (an app that signs in with PKCE). Otherwise nixlab generates one: the Secret sso-<id>, key client-secret, in `namespace`.";
+            };
+            namespace = lib.mkOption {
+              type = lib.types.str;
+              default = name;
+              description = "Where the app reads its client secret (the Secret sso-<id>).";
+            };
+          };
+        }
+      )
+    );
+    default = { };
+    description = "OIDC clients registered with Dex, by client id.";
+  };
+
+  config.nixlab.sso.clients = lib.mkIf vars.features.sso (
+    lib.listToAttrs (
+      map (
+        c:
+        lib.nameValuePair c.id (
+          {
+            inherit (c) redirectURIs;
+            public = c.public or false;
+          }
+          // lib.optionalAttrs (c ? name) { inherit (c) name; }
+          // lib.optionalAttrs (c ? namespace) { inherit (c) namespace; }
+        )
+      ) vars.sso.clients
+    )
+  );
+
+  config.applications.wireguard = lib.mkIf vars.layers.vpn {
     namespace = vars.namespaces.wireguard;
     syncWave = 4;
     yamls =
@@ -747,6 +869,7 @@ in
           serviceResource
         ]
         ++ lib.optional vars.vpnProxy caddyCertResource
+        ++ map vpnCertResource vpnApps
         ++ lib.optionals vars.features.sso [
           proxyServiceResource
           corednsResource

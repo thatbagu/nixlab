@@ -33,7 +33,7 @@ The shape of your setup, so the bug can be reproduced as a test configuration:
 | Hardware | x86_64 mini PCs / Raspberry Pi / VMs / ... |
 | GitOps | Argo CD / Flux / off (`gitops.engine`, `gitops.enable`) |
 | Layers off | e.g. `longhorn`, `pihole` (anything you set `enable = false`) |
-| Built-in apps and features on | e.g. Nextcloud, monitoring, backups, SSO |
+| Built-in apps and features on | e.g. catalog apps, monitoring, backups, SSO |
 | Cloudflare | on / off |
 
 ## vars.nix (redacted)

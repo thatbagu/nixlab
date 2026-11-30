@@ -167,12 +167,23 @@ in
             exposure = mkOption {
               type = types.nullOr exposureType;
               default = null;
-              description = "Who can reach it: \"public\" (anyone; a public DNS record with Cloudflare), \"lan\" (your LAN and the VPN, by client address), \"none\" (no route). \"vpn\" comes in a later release. Default: the catalog entry's (most are \"lan\"), or \"public\" for a host under one of edge.domains.";
+              description = "Who can reach it: \"public\" (anyone; a public DNS record with Cloudflare), \"lan\" (your LAN and the VPN, by client address), \"vpn\" (only VPN users, through the VPN: needs vpn.enable), \"none\" (no route). Default: the catalog entry's (most are \"lan\"), or \"public\" for a host under one of edge.domains.";
+            };
+            vpnGroups = mkOption {
+              type = types.nullOr (types.listOf types.str);
+              default = null;
+              example = [ "family" ];
+              description = "With exposure = \"vpn\": only the users of these VPN groups (wireguardUsers.<name>.group) get in, everyone else gets 403. Default: every VPN user.";
             };
             auth = mkOption {
               type = types.bool;
               default = false;
               description = "A login page in front of the app (vars.nix auth: only people in auth.allowedEmails get in). Kubernetes only. For apps with a login of their own, and not for apps reached by other clients than a browser (e.g. Forgejo: git over HTTPS couldn't get through).";
+            };
+            sso = mkOption {
+              type = types.nullOr types.bool;
+              default = null;
+              description = "Single sign-on for the app, for those with an SSO column in the catalog (docs: SSO): its OIDC client registered with Dex and its login set up. Default: on with sso.enable, on Kubernetes. false: off.";
             };
           };
         }
@@ -267,7 +278,7 @@ in
     wireguardUsers = mkOption {
       type = types.attrsOf (types.attrsOf types.anything);
       default = { };
-      description = "VPN users: ip, group, publicKeySecret, allowedIPs, enabled (docs: WireGuard).";
+      description = "VPN users: ip, group, publicKeySecret, allowedIPs, enabled, and ssoUser (the identity single sign-on gives them, default their name: several devices of one person share it) (docs: WireGuard).";
     };
 
     lan = section "Your home network." {
@@ -286,9 +297,6 @@ in
     };
     renderedBranch = str "The branch the rendered manifests are committed to." "k8s-rendered";
 
-    nextcloud = section "Nextcloud (VPN-only): files, calendar and contacts." {
-      enable = withKube "Run Nextcloud.";
-    };
     auth =
       section "Logging in to apps with auth = true, at https://login.<domain> (docs: Adding Apps)."
         {
@@ -322,7 +330,7 @@ in
           exposure = mkOption {
             type = exposureType;
             default = "lan";
-            description = "Who can reach it: \"lan\" (your LAN and the VPN), \"public\" (anyone) or \"none\" (no route).";
+            description = "Who can reach it: \"lan\" (your LAN and the VPN), \"public\" (anyone), \"vpn\" (only VPN users) or \"none\" (no route).";
           };
         };
     sso = section "Single sign-on (OIDC) at https://auth.<domain>, VPN-only (docs: SSO)." {

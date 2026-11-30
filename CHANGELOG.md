@@ -6,6 +6,66 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### New
+
+#### Single sign-on for catalog apps; client secrets for every SSO client (#220)
+With `sso.enable`, catalog apps that support it sign VPN users in through Dex, set up by nixlab: Forgejo ("Sign in with VPN": a VPN user gets an account at their first sign-in, even with `signups = false`) and Vaultwarden (Vaultwarden 1.35's SSO; the master password is still asked for). nixlab registers the app's client (id: its name, redirect URIs at its host), generates its secret and gives the app the issuer, client id and secret (a file, read through a systemd credential). On Kubernetes only; `apps.<name>.sso = false` leaves an app out. The catalog page has an SSO column. See [Single Sign-On](https://thatbagu.github.io/nixlab/sso.html#catalog-apps).
+- **Client secrets work for every client** (the v0.32.0 known issue): a client in `sso.clients` is either `public = true` or gets a generated secret, in the Secret `sso-<id>` (key `client-secret`) in its `namespace` (default: its id), and in Dex's environment. Your app reads it like any Secret (e.g. `secretEnv` on `nixlab.webApp`). Nextcloud's goes the same way.
+- **Apps trust Dex with the internal CA:** a catalog app with SSO, without Cloudflare, gets its image's CA bundle plus nixlab's CA (`SSL_CERT_FILE`), as Nextcloud already did; inside the cluster `auth.<domain>` was already rewritten to the VPN pod.
+- **`nixlab.webApp` takes `initContainers`.**
+
+#### Nextcloud in the App Catalog (#222)
+`apps.nextcloud.enable = true`: files, calendar and contacts at `nextcloud.<domain>`, from nixpkgs' Nextcloud module (Nextcloud 33), with its PostgreSQL and Redis inside the app; on Kubernetes or natively. Only VPN users reach it by default (`exposure = "vpn"`). With `sso.enable`, "Log in with VPN" (user_oidc, set up at every start); accounts made at the first login are named by a hash of the provider and the user (`unique-uid`), so no VPN user takes over `admin` by name. The admin password is generated, in `/var/lib/nextcloud/admin-password`. Its database is dumped hourly and backed up as the dumps (not the live files), and restored from them by itself when it comes back empty or isn't the dumps' own (into a new cluster); on request too. See [Nextcloud](https://thatbagu.github.io/nixlab/nextcloud.html).
+- **Catalog entries** can size their state from the app's settings (`native.state = app: { ... }`), keep state out of backups (`native.noBackup`), and get `app.proxies` (the gateway's and VPN's addresses, for an app's trusted proxies) and `app.sso.caFile` (the internal CA's bundle, for apps that don't read `SSL_CERT_FILE`). `nixlab.app` takes `noBackup`, `nixlab.webApp` `storageNoBackup`.
+- **The translation runs `ExecCondition`** as systemd does: 1-254 skips the unit, 255 fails it (Nextcloud's cron checks that it's installed).
+- **`nixlab reinstall --new-cluster`** takes a fresh dump of every `nixlab.database` before the old cluster goes (it did only Nextcloud's).
+- New VM test `vm-catalog-2`: Nextcloud comes up natively behind Caddy, installed, and again after a restart.
+
+### Breaking
+
+#### The built-in Nextcloud is gone: Nextcloud is a catalog app (#222)
+nixlab's own Nextcloud (`nextcloud.enable`, on by default; the Helm chart with its own PostgreSQL and Valkey) is removed, with everything that was there only for it: the header login through the VPN's Caddy (`wireguardUsers.<name>.nextcloudUser`, `nextcloud_sso_secret`), its Pi-hole record and DDNS record at the VPN address, its ExternalDNS and edge exclusions, its database dump CronJob and `nixlab restore-nextcloud-db`, its Secrets (`nextcloud_admin_password`, `nextcloud_db_password`, `nextcloud_redis_password`, ...), and its alert (`BackupNotRecent` no longer watches `nextcloud-db-dump`). Nextcloud now comes from the [App Catalog](https://thatbagu.github.io/nixlab/catalog.html) (`apps.nextcloud.enable`, above), VPN-only through the generic `exposure = "vpn"`, with single sign-on through the catalog's.
+- **`nextcloud = { ... }` and `nextcloudUser` are refused**, saying what replaces them: `nextcloudUser` becomes **`wireguardUsers.<name>.ssoUser`**, the single sign-on identity for every SSO app (default the VPN user's name; several devices may share one; not `admin` or `nixlab`). A VPN user may now be named `admin`.
+- **The VPN pod's certificate** for single sign-on is `sso-tls` (was `nextcloud-tls`), only for `auth.<domain>`; without single sign-on or a VPN-only app, the VPN pod runs no Caddy.
+- **How to move:** the catalog's Nextcloud is a new install, with no migration tool. Back up your files (and calendars and contacts) with Nextcloud's own tools (the desktop client, WebDAV, `.ics`/`.vcf` exports), remove `nextcloud` from `vars.nix` and rename `nextcloudUser` to `ssoUser`, set `apps.nextcloud.enable = true`, push, then restore them into it. The old one's volumes stay in the namespace `nextcloud` until you delete them; delete `secrets/k8s/nextcloud/nextcloud-{admin,db,redis,sso}.yaml` and the old values (`nixlab secrets sync` no longer makes them).
+
+#### Single sign-on clients: generated secrets, no `secretEnv` (#220)
+- **`sso.clients.<id>.secretEnv` is removed** (it was never passed to Dex): a client that isn't `public = true` now gets a generated secret, in the Secret `sso-<id>` (key `client-secret`) in the client's `namespace` (default: its id). Remove `secretEnv`, run `nixlab secrets sync`, and point your app at that Secret. Client ids must be lowercase letters, digits and dashes, and can't be `nextcloud` or a catalog app with SSO.
+- **Dex's email claim** is now `<identity>@auth.<domain>`, a valid address (Forgejo and Vaultwarden need one), instead of the bare user name.
+- **Forgejo and Vaultwarden turn single sign-on on by themselves** in a lab with `sso.enable` (Kubernetes): run `nixlab secrets sync` for their client secrets, or set `apps.<name>.sso = false`.
+
+#### exposure = "vpn": apps only VPN users reach; Vaultwarden is VPN-only by default (#219)
+`exposure = "vpn"` (on `webApp`, `app`, `composeApp`, `chartApp`, `apps.<name>.exposure` and `statusPage.exposure`) serves an app only to your VPN users, as Nextcloud always was: no gateway route and no public DNS record; the VPN pod's Caddy serves its host at the VPN server address with its own certificate (one cert-manager Certificate per host in `wireguard-system`), proxying to the app's Service; Pi-hole resolves it there, ExternalDNS leaves it out and the edge proxy refuses it. `vpnGroups = [ "family" ]` (on the helpers and `apps.<name>`) lets in only those groups' users, 403 for the rest. Without Kubernetes, the master's Caddy serves it only to the VPN. `nix run .#routes` and `nixlab status` show each app's level. See [Who can reach an app](https://thatbagu.github.io/nixlab/adding-charts.html#who-can-reach-an-app-exposure).
+- **Vaultwarden is VPN-only by default** (`apps.vaultwarden.exposure` was `"lan"`). A lab with Vaultwarden and the VPN off (`vpn.enable = false`; natively it's off unless you turn it on) is now refused: turn the VPN on, or set `apps.vaultwarden.exposure = "lan"`. With `apps.vaultwarden.auth = true`, set an exposure other than `"vpn"` (the login is the gateway's).
+- **`exposure = "vpn"` needs the VPN** (and cert-manager on Kubernetes): it's an error naming the app, where it used to say "a later release".
+- **The VPN pod's certificates** are mounted at `/certs/<Secret>/`, and its Caddy restarts when any of them is renewed.
+- **Without Kubernetes, with VPN-only apps:** every VPN peer may reach the master's VPN address on ports 80 and 443 (Caddy decides who gets in), and lan apps then answer only admin peers at that address (others reach them where their group's networks allow, as before).
+- **`nix run .#routes`** has a new column, REACH (the level), before APP; `--json` entries have `exposure`.
+
+### Fixes
+- **Longhorn's metrics come back after an upgrade (#223):** v0.33.0 let Prometheus past Longhorn 1.13's NetworkPolicies through a value of the Longhorn chart, but Longhorn only changes when someone syncs it by hand (Argo CD) or resumes it (Flux), so on upgraded labs Longhorn's scrape stayed down (`TargetDown`, no Longhorn alerts). The permission is now a NetworkPolicy of nixlab's own in `longhorn-system`, in a small app that syncs by itself (`longhorn-monitoring`); the chart value is gone, so the policy has one source.
+- **A firewall reload no longer leaves a node unprotected (#223):** k3s' network policy controller rewrites the whole filter table (it saves it, then restores all of it a moment later), undoing whatever the firewall changed in between. A reload that ran then failed (`Chain 'nixos-fw-accept' does not exist`) and, as NixOS does on a failed reload, stopped the firewall; or it "succeeded" with rules missing, or twice over, and every later reload failed. With k3s running, the firewall's chains are now also built where nothing else writes, and a start or reload whose result differs, right away or a moment later, runs again (up to 3 times, each failure saying why; a broken configuration still fails); and nixlab's own firewall lines (the NodePort guard, native apps' container ports) can run again on what an older version or a failed run left.
+- **A VPN user's missing key no longer takes the VPN down for everyone (#227):** Argo CD syncs the WireGuard app and `nixlab-secrets` independently, so the VPN pod can start before the Secret has a new user's public key. The init container then wrote `PublicKey =` with nothing after it (a failing `cat` inside `sed` didn't fail the script), wg-quick refused the whole file, and wg0 was down for every user while the pod showed Running. Now each key is read and checked first (present, a WireGuard key): a user without one is left out, with a warning in the `setup-config` log, and everyone else connects; without the server's private key the pod fails, saying why.
+- **The VPN no longer waits for its HTTPS certificates (#227):** the VPN pod mounted the certificates of single sign-on and VPN-only apps unconditionally, so until cert-manager had issued every one (Let's Encrypt down, a rate limit) the whole pod sat at `FailedMount`, with no VPN at all. They're optional now: WireGuard comes up regardless, the pod's Caddy serves the sites whose certificate is there, and restarts by itself when one appears.
+- **A certificate renewal no longer stalls the VPN's HTTPS (#227):** the VPN pod's Caddy restarts to pick up a renewed certificate, and Caddy waits for open requests forever by default: one long download kept every VPN-only app, `auth.<domain>` and single sign-on down, listeners closed. It now waits 10 seconds at most (`grace_period`). (The native gateway reloads Caddy instead, which keeps its listeners: unaffected.)
+- **The WireGuard and DDNS images can be updated again (#227):** they were pinned by digest alone, which neither Renovate nor `nix run .#update` can update. They're `lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128` and `docker.io/badouralix/curl-jq:latest` now, with the same digests.
+- **`nixlab routes` (and `move-app`) work in a repo made from the template (#227):** the render mkFlake builds into the tools was dropped on the way to them, so `routes` always said it needed your lab's render. The tests had passed it by hand.
+- **Tests: a failing command in a multi-line step fails it (#227):** sandbox tests only checked a step's last command (the VM tests already ran steps with `set -e`). That hid five broken test steps, now fixed: `move-app --dry-run` tried a move to where the app already ran, so it never dry-ran anything; `nixlab doctor`'s two ignored that it exits 1 for the problems it reports; `nixlab wake`'s never checked its usage message (its exit code 2 failed the pipe); and `longhorn-prune-backups` declined exits 1, by design.
+
+### Known issues
+- **Cilium's LAN gateway** (`lanGatewayIp`) still isn't VM-tested; Traefik's allow-list and the VPN path are.
+- **Catalog single sign-on is Kubernetes-only:** natively (and for catalog apps run natively in a k3s lab) Nextcloud, Forgejo and Vaultwarden have their own logins only.
+- **Nextcloud on Kubernetes** runs nginx, PHP-FPM, PostgreSQL and Redis in one container (the catalog's translation of its NixOS module): verified in Docker and natively in a VM test, not yet on a real cluster.
+
+### Upgrading
+In this order:
+
+1. **Nextcloud** (if you ran nixlab's own): it's a new install. Back up your files, calendars and contacts with Nextcloud's own tools first. Then remove `nextcloud = { ... }` from your settings, rename every `wireguardUsers.<name>.nextcloudUser` to **`ssoUser`** (same values: devices sharing one stay one account), set `apps.nextcloud.enable = true`, push, and restore into it. Delete `secrets/k8s/nextcloud/` and the old volumes in the `nextcloud` namespace once you're done.
+2. **Vaultwarden** is VPN-only now: keep the VPN on, or set `apps.vaultwarden.exposure = "lan"`.
+3. **Your own SSO clients:** remove `secretEnv` from `sso.clients`; each confidential client gets a generated secret in the Secret `sso-<id>` (key `client-secret`). Point your app at it.
+4. **With `sso.enable`:** run `nix run .#secrets -- sync` for the new client secrets (Forgejo, Vaultwarden, Nextcloud and your own clients), or set `apps.<name>.sso = false` for an app that shouldn't use it.
+5. **Check before pushing:** `nix flake check` (or a render) stops with a message on anything this release refuses.
+
 ## v0.33.0: apps private by default, the cluster's own key, nixlab start, settings in TOML or YAML
 
 *Released 2026-11-30.*
@@ -120,6 +180,8 @@ The template's `renovate.yml` passed every day with only a warning when the `REN
 - **Cilium's LAN gateway** (`lanGatewayIp`, #209) isn't VM-tested yet; Traefik's allow-list is.
 - **Tailscale users counting as LAN** for `exposure = "lan"` is unverified.
 - **`nixlab start` is new:** tested in CI (the pairing, a scripted run, its macOS-side steps), not yet on many real machines, and not yet on a real Mac.
+- **Longhorn's alerts stay off on upgraded labs** until Longhorn is synced once by hand (Argo CD) or resumed once (Flux): the permission for Prometheus to scrape it is in Longhorn's own app. Fixed in the next release.
+- **A firewall reload can fail on a node** while k3s rewrites its rules, leaving the firewall stopped (`switch-to-configuration` exits 4): `systemctl restart firewall` on that node fixes it. Fixed in the next release.
 
 ### Upgrading
 In this order; the build stops with a message on anything it can't take, so `nix flake check` (or a render) after changing the version shows what's left:

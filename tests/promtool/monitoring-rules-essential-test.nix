@@ -36,7 +36,7 @@
           values = "0x30";
         }
         {
-          series = ''kube_job_failed{namespace="nextcloud",job_name="dump-1"}'';
+          series = ''kube_job_failed{namespace="myapp",job_name="dump-1"}'';
           values = "1x30";
         }
       ];
@@ -102,10 +102,10 @@
             {
               exp_labels = {
                 severity = "warning";
-                namespace = "nextcloud";
+                namespace = "myapp";
                 job_name = "dump-1";
               };
-              exp_annotations.summary = "Job nextcloud/dump-1 failed";
+              exp_annotations.summary = "Job myapp/dump-1 failed";
             }
           ];
         }

@@ -135,7 +135,7 @@
       steps = [
         {
           desc = "it lists the old backup of a deleted volume";
-          succeed = "echo n | nixlab-longhorn-prune-backups > out; grep -c 'pvc-gone-bbbb' out >/dev/null";
+          succeed = "echo n | nixlab-longhorn-prune-backups > out || [ $? = 1 ]; grep -c 'pvc-gone-bbbb' out >/dev/null";
         }
         {
           desc = "declined: nothing deleted";

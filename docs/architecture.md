@@ -31,7 +31,7 @@ graph TD
     Client -->|"DNS"| PiholeIP
     Client -->|"HTTP/S"| NginxIP
     VPNClient -->|"WireGuard UDP 51820"| WgIP
-    VPNClient -->|"Nextcloud HTTPS via caddy sidecar (VPN only)"| WgIP
+    VPNClient -->|"VPN-only apps' HTTPS via caddy sidecar"| WgIP
     Master -->|"DDNS + ExternalDNS"| Cloudflare
     Cloudflare -->|"DNS-01 challenge"| Master
 ```
@@ -261,14 +261,14 @@ The cluster's own secrets are one encrypted Kubernetes Secret manifest each, in 
 
 ## Security model
 
-- **Nextcloud is VPN-only.** It has no route through the gateway; `nextcloud.<domain>` resolves
-  to `10.0.100.1` (the VPN proxy, unreachable without the VPN) in Pi-hole and,
-  with Cloudflare, in public DNS; logins are limited to VPN addresses.
-- **VPN auto-login can't be forged.** Caddy maps the client's VPN address to a
-  Nextcloud user and sends `X-Remote-User` together with a shared secret
-  (`nextcloud_sso_secret`); Nextcloud's `.htaccess` only honours the header when
-  the secret matches. WireGuard ties every key to one VPN address, so a peer
-  can't pose as another.
+- **Apps with your data are VPN-only by default** (the catalog's Nextcloud and
+  Vaultwarden, `exposure = "vpn"`): no route through the gateway; their hosts
+  resolve to `10.0.100.1` (the VPN proxy, unreachable without the VPN) in
+  Pi-hole, with no public record.
+- **Single sign-on can't be forged.** Caddy maps the client's VPN address to a
+  VPN user and vouches for it to Dex (which only Caddy reaches), stripping any
+  identity header a client sends. WireGuard ties every key to one VPN address,
+  so a peer can't pose as another.
 - **VPN peers get only what their group allows.** Non-admin peers may use
   Pi-hole DNS, the VPN proxy and their group's `allowedNetworks`; everything else
   is dropped by the WireGuard server.

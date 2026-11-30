@@ -24,11 +24,15 @@
           builtins.toFile "Caddyfile" (object lab "wireguard" "ConfigMap" "wireguard-config").data.Caddyfile
         )
         [
-          labs.default
+          # single sign-on's (and the catalog's Nextcloud, a vpn app)
           labs.sso
+          # vpn apps' sites alone
+          labs.exposure
         ]
     }; do
-      caddy adapt --config "$f" --adapter caddyfile >/dev/null
+      # ... and a restart (certificate renewal) waits 10s at most for open
+      # requests (Caddy's default: forever).
+      caddy adapt --config "$f" --adapter caddyfile | grep -c '"grace_period":10000000000' >/dev/null
     done
     touch $out
   '';
@@ -262,14 +266,6 @@
         (lib.head (route labs.default "pihole" "HTTPRoute" "pihole").parentRefs).sectionName == "http"
       ) "Pi-hole's LAN names stay on plain HTTP")
       (is (lib.elem "https-grafana-yourdomain-example-com" (listeners labs.monitoring-full)) "Grafana (full monitoring) gets an HTTPS listener")
-      (is (
-        (lib.findFirst (e: e.name == "PGHOST") null
-          (lib.head
-            (object labs.backups-s3 "nextcloud-db-dump" "CronJob" "nextcloud-db-dump")
-            .spec.jobTemplate.spec.template.spec.containers
-          ).env
-        ).value == "nextcloud-db"
-      ) "the nightly dump reads the new database")
       (is (
         !(builtins.tryEval
           (mkTestLab {

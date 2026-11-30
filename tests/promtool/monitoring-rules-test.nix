@@ -251,7 +251,7 @@
       interval = "1m";
       input_series = [
         {
-          series = ''kube_cronjob_status_last_successful_time{namespace="nextcloud",cronjob="nextcloud-db-dump"}'';
+          series = ''kube_cronjob_status_last_successful_time{namespace="longhorn-system",cronjob="backup-offsite-copy"}'';
           values = "0x1700";
         }
         {
@@ -271,12 +271,12 @@
             {
               exp_labels = {
                 severity = "critical";
-                namespace = "nextcloud";
-                cronjob = "nextcloud-db-dump";
+                namespace = "longhorn-system";
+                cronjob = "backup-offsite-copy";
               };
               exp_annotations = {
-                summary = "nextcloud-db-dump hasn't succeeded for 1d 3h 0m 0s";
-                description = "The last successful run of nextcloud/nextcloud-db-dump is more than 26 hours old. Check: kubectl -n nextcloud get jobs";
+                summary = "backup-offsite-copy hasn't succeeded for 1d 3h 0m 0s";
+                description = "The last successful run of longhorn-system/backup-offsite-copy is more than 26 hours old. Check: kubectl -n longhorn-system get jobs";
               };
             }
           ];
@@ -292,11 +292,11 @@
           values = "0x1700";
         }
         {
-          series = ''kube_cronjob_created{namespace="nextcloud",cronjob="nextcloud-db-dump"}'';
+          series = ''kube_cronjob_created{namespace="longhorn-system",cronjob="backup-offsite-copy"}'';
           values = "0x1700";
         }
         {
-          series = ''kube_cronjob_status_last_successful_time{namespace="nextcloud",cronjob="nextcloud-db-dump"}'';
+          series = ''kube_cronjob_status_last_successful_time{namespace="longhorn-system",cronjob="backup-offsite-copy"}'';
           values = "0+60x1700";
         }
       ];
@@ -322,15 +322,15 @@
       interval = "1m";
       input_series = [
         {
-          series = ''longhorn_volume_robustness{volume="pvc-a",pvc="data",pvc_namespace="nextcloud"}'';
+          series = ''longhorn_volume_robustness{volume="pvc-a",pvc="data",pvc_namespace="myapp"}'';
           values = "2x30";
         }
         {
-          series = ''longhorn_volume_robustness{volume="pvc-b",pvc="db",pvc_namespace="nextcloud"}'';
+          series = ''longhorn_volume_robustness{volume="pvc-b",pvc="db",pvc_namespace="myapp"}'';
           values = "3x30";
         }
         {
-          series = ''longhorn_volume_robustness{volume="pvc-c",pvc="ok",pvc_namespace="nextcloud"}'';
+          series = ''longhorn_volume_robustness{volume="pvc-c",pvc="ok",pvc_namespace="myapp"}'';
           values = "1x30";
         }
       ];
@@ -344,10 +344,10 @@
                 severity = "warning";
                 volume = "pvc-a";
                 pvc = "data";
-                pvc_namespace = "nextcloud";
+                pvc_namespace = "myapp";
               };
               exp_annotations = {
-                summary = "Longhorn volume pvc-a (nextcloud/data) is degraded";
+                summary = "Longhorn volume pvc-a (myapp/data) is degraded";
                 description = "It has fewer healthy replicas than configured. Longhorn rebuilds them if a node has room; check the Longhorn UI.";
               };
             }
@@ -362,9 +362,9 @@
                 severity = "critical";
                 volume = "pvc-b";
                 pvc = "db";
-                pvc_namespace = "nextcloud";
+                pvc_namespace = "myapp";
               };
-              exp_annotations.summary = "Longhorn volume pvc-b (nextcloud/db) is faulted: no healthy replica";
+              exp_annotations.summary = "Longhorn volume pvc-b (myapp/db) is faulted: no healthy replica";
             }
           ];
         }
@@ -375,7 +375,7 @@
       interval = "1m";
       input_series = [
         {
-          series = ''certmanager_certificate_expiration_timestamp_seconds{namespace="wireguard-system",name="nextcloud-tls"}'';
+          series = ''certmanager_certificate_expiration_timestamp_seconds{namespace="wireguard-system",name="sso-tls"}'';
           values = "864000x200";
         }
         {
@@ -392,9 +392,9 @@
               exp_labels = {
                 severity = "warning";
                 namespace = "wireguard-system";
-                name = "nextcloud-tls";
+                name = "sso-tls";
               };
-              exp_annotations.summary = "Certificate wireguard-system/nextcloud-tls expires in 9d 22h 0m 0s";
+              exp_annotations.summary = "Certificate wireguard-system/sso-tls expires in 9d 22h 0m 0s";
             }
           ];
         }

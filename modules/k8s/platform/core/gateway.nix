@@ -12,7 +12,8 @@
 # for apps not moved to routes yet.
 #
 # Who can reach each route (exposure, lib/apps/common.nix exposeRoute): routes
-# register their level in nixlab.gateway.exposures. With Traefik, a lan
+# register their level in nixlab.gateway.exposures. vpn ones don't reach the
+# gateway at all (the VPN's Caddy serves them: platform/vpn/wireguard.nix). With Traefik, a lan
 # route goes through an ipAllowList middleware. Cilium's gateway has no
 # per-route filter, so lan routes attach to a second Gateway (nixlab-lan) at
 # its own address (lanGatewayIp), whose Service lets only the LAN, the pod
@@ -447,17 +448,33 @@ in
             hosts = lib.mkOption { type = lib.types.listOf lib.types.str; };
             exposure = lib.mkOption { type = lib.types.str; };
             setting = lib.mkOption { type = lib.types.nullOr lib.types.str; };
+            # exposure = "vpn": what the VPN's Caddy proxies to, and who it
+            # lets in (null: every VPN user).
+            upstream = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+            };
+            vpnGroups = lib.mkOption {
+              type = lib.types.nullOr (lib.types.listOf lib.types.str);
+              default = null;
+            };
           };
         }
       );
       default = { };
       internal = true;
-      description = "Every route's exposure (lib/apps/common.nix exposeRoute), by <namespace>/<name>: its hosts, its level and where that's set (null: fixed, a platform page).";
+      description = "Every route's exposure (lib/apps/common.nix exposeRoute), by <namespace>/<name>: its hosts, its level and where that's set (null: fixed, a platform page); for \"vpn\", the Service the VPN's Caddy proxies to and the VPN groups it lets in.";
     };
     hosts = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
       description = "Hostnames the gateway serves over HTTPS (each gets a listener and a certificate).";
+    };
+    vpnHosts = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      readOnly = true;
+      internal = true;
+      description = "The vpn apps' hostnames (exposure = \"vpn\"): served by the VPN, resolved to it by Pi-hole, refused by the edge proxy, kept out of ExternalDNS.";
     };
     passthroughHosts = lib.mkOption {
       type = lib.types.listOf lib.types.str;
@@ -465,6 +482,14 @@ in
       description = "Hostnames whose TLS the gateway passes through to a TLSRoute's backend.";
     };
   };
+
+  config.nixlab.gateway.vpnHosts = lib.unique (
+    lib.sort lib.lessThan (
+      lib.concatMap (e: e.hosts) (
+        lib.filter (e: e.exposure == "vpn") (lib.attrValues config.nixlab.gateway.exposures)
+      )
+    )
+  );
 
   # Cilium's gateway (ingress.implementation = "cilium", k8s/backends/ingress/): the
   # Gateway and its routes, plus the Gateway API CRDs.

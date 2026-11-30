@@ -18,7 +18,7 @@ Your domain and LAN, the services' addresses, the VPN and the edge proxy. All of
   <br>*null or string*, default `null`
 - **`lanGatewayIp`**: With Cilium's gateway (ingress.implementation = "cilium"): the address of the second gateway that serves the lan apps (exposure = "lan"), only to your LAN and the VPN. From the pool, and not forwarded by your router.
   <br>*null or string*, default `null`
-- **`wireguardUsers`**: VPN users: ip, group, publicKeySecret, allowedIPs, enabled (docs: WireGuard).
+- **`wireguardUsers`**: VPN users: ip, group, publicKeySecret, allowedIPs, enabled, and ssoUser (the identity single sign-on gives them, default their name: several devices of one person share it) (docs: WireGuard).
   <br>*attribute set of attribute set of anything*, default `{ }`
 
 ## `cloudflare`

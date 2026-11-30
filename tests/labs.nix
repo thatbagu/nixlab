@@ -69,7 +69,6 @@ let
         group = "admin";
         publicKeySecret = "alice_wg_public_key";
         allowedIPs = "0.0.0.0/0";
-        nextcloudUser = "alice";
         description = "test";
         enabled = true;
       };
@@ -236,7 +235,6 @@ let
     pihole.enable = false;
     vpn.enable = false;
     cloudflare.enable = false;
-    nextcloud.enable = false;
   };
 
   ssoVmOverrides = allLayersOff // {
@@ -248,6 +246,12 @@ let
         {
           id = "vm-test";
           public = true;
+          redirectURIs = [ "http://localhost/callback" ];
+        }
+        # A confidential one: its generated secret is in Dex's environment
+        # and in the Secret vm-secret/sso-vm-secret (tests/vm/secrets/k8s).
+        {
+          id = "vm-secret";
           redirectURIs = [ "http://localhost/callback" ];
         }
       ];
@@ -272,8 +276,9 @@ let
       port = 80;
     };
 
-  # Apps at each exposure level: lan (the default), public, none, one under
-  # an edge.domains entry (public by default) and a native one (lan).
+  # Apps at each exposure level: lan (the default), public, none, vpn (every
+  # VPN user, and only the family group), one under an edge.domains entry
+  # (public by default), and native ones (lan, vpn).
   exposureApps =
     { nixlab, ... }:
     let
@@ -293,6 +298,11 @@ let
         (whoami "private" { })
         (whoami "open" { exposure = "public"; })
         (whoami "hidden" { exposure = "none"; })
+        (whoami "vault" { exposure = "vpn"; })
+        (whoami "fam" {
+          exposure = "vpn";
+          vpnGroups = [ "family" ];
+        })
         (whoami "site" { host = "blog.example.org"; })
         (nixlab.app {
           name = "nat";
@@ -300,6 +310,14 @@ let
           image = "docker.io/traefik/whoami:v1.11.0";
           runtime = "native";
           node = "tmaster";
+        })
+        (nixlab.app {
+          name = "natvpn";
+          port = 8082;
+          image = "docker.io/traefik/whoami:v1.11.0";
+          runtime = "native";
+          node = "tmaster";
+          exposure = "vpn";
         })
       ];
     };
@@ -418,12 +436,11 @@ let
 
   # The single-node VM test: the platform on one machine (its address: the
   # test network numbers machines in name order, client .1, tmaster .2), with
-  # a web app; no internet, so the internal CA and no Nextcloud.
+  # a web app; no internet, so the internal CA.
   singleVm = {
     overrides = {
       profile = "single";
       cloudflare.enable = false;
-      nextcloud.enable = false;
     };
     replace.nodes.tmaster = {
       hostname = "tmaster";
@@ -484,8 +501,7 @@ let
 
   # The fresh-bootstrap VM test: Argo CD syncs every layer from a git
   # repository the machine serves itself (the rendered branch; the test
-  # network numbers its one machine .1). No internet: the internal CA, no
-  # Nextcloud.
+  # network numbers its one machine .1). No internet: the internal CA.
   bootstrapVm = {
     overrides = allLayersOff // {
       gitops.enable = true;
@@ -577,15 +593,16 @@ let
         };
       };
     };
-    # Single sign-on with Nextcloud, without Cloudflare (internal CA).
+    # Single sign-on, without Cloudflare (internal CA), with a catalog app
+    # that has it (Nextcloud).
     sso.overrides = {
+      apps.nextcloud.enable = true;
       sso = {
         enable = true;
         clients = [
           {
             id = "grafana";
             redirectURIs = [ "https://grafana.yourdomain.example.com/login/generic_oauth" ];
-            secretEnv = "GRAFANA_OIDC_SECRET";
           }
         ];
       };
@@ -675,10 +692,7 @@ let
     # k3s' local-path storage instead of Longhorn.
     local-storage.overrides.longhorn.enable = false;
     # Just the platform: no built-in apps.
-    core-only.overrides = {
-      nextcloud.enable = false;
-      backups.enable = true;
-    };
+    core-only.overrides.backups.enable = true;
     backups-s3.overrides.backups = {
       enable = true;
       s3Endpoint = "https://s3.example.com";
@@ -686,13 +700,18 @@ let
     # Per-app backups only (no Longhorn backups), with a webApp's volume and
     # one listed by hand; on Longhorn, and on local storage.
     app-backups = {
-      overrides.backups = {
-        target = "s3://homelab-backup@auto/longhorn";
-        s3Endpoint = "https://r2.example.com";
-        apps = {
-          enable = true;
-          volumes = [ "custom/my-data" ];
+      overrides = {
+        backups = {
+          target = "s3://homelab-backup@auto/longhorn";
+          s3Endpoint = "https://r2.example.com";
+          apps = {
+            enable = true;
+            volumes = [ "custom/my-data" ];
+          };
         };
+        # A catalog app with a volume left out (its database: its dumps
+        # are backed up).
+        apps.nextcloud.enable = true;
       };
       extraAppModules = [ ../template/apps/_example.nix ];
     };
@@ -959,11 +978,13 @@ let
         };
       };
     };
-    # The catalog's pilot apps, on one machine without Kubernetes.
+    # The catalog's pilot apps, on one machine without Kubernetes (with the
+    # VPN: Vaultwarden is VPN-only).
     catalog = {
       overrides = {
         profile = "single";
         kubernetes.enable = false;
+        vpn.enable = true;
         cloudflare.enable = false;
         domain = "home.arpa";
         statusPage.enable = true;

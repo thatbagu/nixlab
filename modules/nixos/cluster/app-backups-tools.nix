@@ -5,10 +5,8 @@
 #                                                restore it (the latest backup,
 #                                                or the last one before <time>)
 #   nixlab-restore-all --as-of <time> [--yes]    every backed-up volume as it
-#                                                was then, and Nextcloud's
-#                                                database from that time's dump
-#   nixlab-restore-nextcloud-db [<dump>] [--yes] Nextcloud's database from its
-#                                                newest (or a given) dump
+#                                                was then, and the databases
+#                                                from that time's dumps
 #   nixlab-restore-db <namespace>/<name> [<dump>] [--yes]
 #                                                a nixlab.database from its
 #                                                newest (or a given) dump
@@ -17,7 +15,6 @@
 # the backup's, then starts them.
 {
   pkgs,
-  nextcloud ? false,
   kubectl ? pkgs.kubectl, # (tests: a stand-in)
 }:
 
@@ -241,9 +238,7 @@ in
       [[ -n "$asOf" ]] || { echo "usage: nixlab-restore-all --as-of <time> [--yes]" >&2; exit 2; }
       mapfile -t volumes < <(kubectl get replicationsources -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}')
       [[ ''${#volumes[@]} -gt 0 ]] || { echo "No volumes with per-app backups (ReplicationSources) yet." >&2; exit 1; }
-      echo "Restoring, each as it was before $asOf: ''${volumes[*]}${
-        if nextcloud then ", then Nextcloud's database" else ""
-      }, then the databases (nixlab.database) from their dumps"
+      echo "Restoring, each as it was before $asOf: ''${volumes[*]}, then the databases (nixlab.database) from their dumps"
       if [[ $yes != 1 ]]; then
         read -r -p "Their current contents are replaced. Type yes to continue: " answer
         [[ "$answer" == yes ]] || { echo "Cancelled."; exit 1; }
@@ -251,12 +246,8 @@ in
       for v in "''${volumes[@]}"; do
         nixlab-restore "$v" --as-of "$asOf" --yes
       done
-      ${pkgs.lib.optionalString nextcloud ''
-        # Its database is backed up as dumps (a live database volume isn't
-        # safe to copy): the restored dumps volume now holds that time's.
-        nixlab-restore-nextcloud-db --yes
-      ''}
-      # So are nixlab.database's: each from its restored dumps volume.
+      # Databases are backed up as dumps (a live database volume isn't safe
+      # to copy): nixlab.database's, each from its restored dumps volume.
       mapfile -t dbs < <(kubectl get cronjobs -A -l nixlab/database -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.labels.nixlab/database}{"\n"}{end}')
       for db in "''${dbs[@]}"; do
         nixlab-restore-db "$db" --yes
@@ -369,107 +360,6 @@ in
       kubectl -n "$ns" logs "$pod" || true
       [[ $phase == Succeeded ]] || { echo "the database restore failed (pod: $phase)" >&2; exit 1; }
       echo "Restored $ns/$db; starting its apps again."
-    '';
-  };
-}
-// pkgs.lib.optionalAttrs nextcloud {
-  # Nextcloud's database from a dump. A dump holds the data but not the
-  # database user Nextcloud logs in as (config.php: dbuser, dbpassword, made
-  # at install), so that user is set up again, owning the tables.
-  restoreNextcloudDb = pkgs.writeShellApplication {
-    name = "nixlab-restore-nextcloud-db";
-    runtimeInputs = with pkgs; [
-      kubectl
-      jq
-      coreutils
-    ];
-    text = ''
-      export KUBECONFIG=''${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}
-      dump="" yes=0
-      while [[ $# -gt 0 ]]; do
-        case "$1" in
-          --yes) yes=1 ;;
-          -*) echo "usage: nixlab-restore-nextcloud-db [<dump file>] [--yes]" >&2; exit 2 ;;
-          *) dump=$1 ;;
-        esac
-        shift
-      done
-      ns=nextcloud
-      echo "Restoring Nextcloud's database from ''${dump:-its newest dump}. Its current contents are replaced."
-      if [[ $yes != 1 ]]; then
-        read -r -p "Type yes to continue: " answer
-        [[ "$answer" == yes ]] || { echo "Cancelled."; exit 1; }
-      fi
-
-      ${gitops}
-      # shellcheck disable=SC2046 # two words
-      pause $(kubectl -n "$ns" get deployment/nextcloud -o json | jq -r '${ownersJq}')
-      resume() {
-        kubectl -n "$ns" delete pod nixlab-restore-db --ignore-not-found >/dev/null 2>&1 || true
-        kubectl -n "$ns" scale deployment/nextcloud --replicas=1 >/dev/null || true
-        resume_gitops
-      }
-      trap resume EXIT
-      kubectl -n "$ns" scale deployment/nextcloud --replicas=0 >/dev/null
-      kubectl -n "$ns" wait --for=delete pod -l app.kubernetes.io/component=app --timeout=300s >/dev/null 2>&1 || true
-
-      kubectl apply -f - >/dev/null <<EOF
-      apiVersion: v1
-      kind: Pod
-      metadata: { name: nixlab-restore-db, namespace: $ns }
-      spec:
-        restartPolicy: Never
-        containers:
-        - name: restore
-          image: docker.io/library/postgres:17-alpine
-          env:
-          - { name: PGHOST, value: nextcloud-db }
-          - { name: PGUSER, valueFrom: { secretKeyRef: { name: nextcloud-db, key: db-username } } }
-          - { name: PGDATABASE, value: nextcloud }
-          - { name: PGPASSWORD, valueFrom: { secretKeyRef: { name: nextcloud-db, key: password } } }
-          - { name: DUMP, value: "$dump" }
-          command:
-          - sh
-          - -ec
-          - |
-            f=\''${DUMP:-\$(ls -t /dumps/*.dump | head -1)}
-            case "\$f" in /*) ;; *) f=/dumps/\$f ;; esac
-            echo "dump: \$f"
-            pg_restore --clean --if-exists --no-owner --dbname=nextcloud "\$f"
-            cfg=/nextcloud/config/config.php
-            user=\$(sed -n "s/.*'dbuser' => '\\([^']*\\)'.*/\\1/p" \$cfg)
-            pw=\$(sed -n "s/.*'dbpassword' => '\\([^']*\\)'.*/\\1/p" \$cfg)
-            psql -v ON_ERROR_STOP=1 -v u="\$user" -v pw="\$pw" -f /dev/stdin <<'SQL'
-            SELECT format('CREATE ROLE %I LOGIN', :'u') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'u') \\gexec
-            SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'u', :'pw') \\gexec
-            SELECT format('GRANT ALL ON SCHEMA public TO %I', :'u') \\gexec
-            SELECT format('ALTER TABLE public.%I OWNER TO %I', tablename, :'u') FROM pg_tables WHERE schemaname = 'public' \\gexec
-            SELECT format('ALTER SEQUENCE public.%I OWNER TO %I', sequence_name, :'u') FROM information_schema.sequences WHERE sequence_schema = 'public' \\gexec
-            SQL
-            PGUSER="\$user" PGPASSWORD="\$pw" psql -tAc "select count(*) from oc_users" | sed 's/^/restored; Nextcloud users: /'
-          volumeMounts:
-          - { name: dumps, mountPath: /dumps, readOnly: true }
-          - { name: nextcloud, mountPath: /nextcloud, readOnly: true }
-        volumes:
-        - { name: dumps, persistentVolumeClaim: { claimName: nextcloud-db-dumps } }
-        - { name: nextcloud, persistentVolumeClaim: { claimName: nextcloud-nextcloud } }
-      EOF
-      for ((i = 0; i < 120; i++)); do
-        phase=$(kubectl -n "$ns" get pod nixlab-restore-db -o jsonpath='{.status.phase}' 2>/dev/null)
-        [[ $phase == Succeeded || $phase == Failed ]] && break
-        sleep 5
-      done
-      kubectl -n "$ns" logs nixlab-restore-db | grep -vE '^(ALTER|GRANT|CREATE)' || true
-      [[ $phase == Succeeded ]] || { echo "the database restore failed (pod: $phase)" >&2; exit 1; }
-      echo "Starting Nextcloud again."
-      resume
-      trap - EXIT
-      kubectl -n "$ns" rollout status deployment/nextcloud --timeout=600s >/dev/null
-      # Tell the sync clients the server went back in time, so they re-check
-      # their files instead of deleting newer local copies.
-      kubectl -n "$ns" exec deployment/nextcloud -c nextcloud -- su -s /bin/sh www-data -c "php occ maintenance:data-fingerprint" >/dev/null \
-        && echo "Nextcloud is back; sync clients will re-check their files." \
-        || echo "Nextcloud is back, but couldn't update its data fingerprint: run occ maintenance:data-fingerprint" >&2
     '';
   };
 }

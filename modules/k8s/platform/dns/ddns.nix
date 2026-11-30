@@ -21,21 +21,6 @@ let
         ++ lib.optional vars.features.signalProxy "signal.${vars.domain}"
         ++ lib.optional vars.features.telegramProxy "telegram.${vars.domain}"
       );
-  # VPN-only names resolve everywhere to the VPN proxy, unreachable without
-  # the VPN (this also keeps browsers that use DNS over HTTPS on the VPN path).
-  vpnOnly =
-    map
-      (name: {
-        inherit name;
-        proxied = false;
-        zone = vars.domain;
-        ip = vars.vpn.serverIp;
-      })
-      (
-        lib.optionals vars.features.nextcloud (
-          [ "nextcloud.${vars.domain}" ] ++ lib.optional vars.features.sso vars.sso.host
-        )
-      );
   # Public apps (exposure = "public"): their hosts at the public IP. Lan
   # ones get no public record (Pi-hole resolves them on the LAN).
   publicApps = map vars.ddns.recordFor (
@@ -47,7 +32,7 @@ let
       )
     )
   );
-  records = vars.ddns.merge (own ++ vpnOnly ++ publicApps);
+  records = vars.ddns.merge (own ++ publicApps);
 
   cronJobResource = {
     apiVersion = "batch/v1";
@@ -67,7 +52,7 @@ let
           {
             name = "ddns";
             # Pinned to a digest so the image can't change without a commit.
-            image = "badouralix/curl-jq@sha256:7f3c18b2a7d72e8f6f89d5395f171d37a83d6015b6de718e5f4c5396305981b7";
+            image = "docker.io/badouralix/curl-jq:latest@sha256:7f3c18b2a7d72e8f6f89d5395f171d37a83d6015b6de718e5f4c5396305981b7";
             command = [
               "/bin/sh"
               "-c"

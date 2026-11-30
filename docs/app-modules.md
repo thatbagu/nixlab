@@ -33,7 +33,7 @@ What it renders:
 - a **DNS name** in Pi-hole, registered by ExternalDNS;
 - a **PersistentVolumeClaim** for every `storage` entry (Longhorn, or local-path on one machine), never pruned by the GitOps controller and covered by backups;
 - its **Secrets** (`secrets`), its **status page monitor**, and with `auth` the login in front of it;
-- who reaches it, `exposure`: your LAN and the VPN by default (an allow-list on the route), or anyone, or nobody (see [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure)).
+- who reaches it, `exposure`: your LAN and the VPN by default (an allow-list on the route), or anyone, only VPN users, or nobody (see [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure)).
 
 | Option | Default | |
 |---|---|---|
@@ -57,12 +57,14 @@ What it renders:
 | `routeRules` | `null` | the HTTPRoute's rules in full (Gateway API); each rule gets the app as its backend unless it names one |
 | `healthcheck` | `"/"` | the path the status page checks |
 | `auth` | `false` | a login in front of the app (`auth` in `vars.nix`; see [Adding Apps](./adding-charts.md#requiring-a-login)) |
-| `exposure` | `"lan"` (`"public"` under `edge.domains`) | who reaches it: `"lan"` (your LAN and the VPN), `"public"` or `"none"` (no route); see [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure) |
+| `exposure` | `"lan"` (`"public"` under `edge.domains`) | who reaches it: `"lan"` (your LAN and the VPN), `"public"`, `"vpn"` (only VPN users, through the VPN) or `"none"` (no route); see [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure) |
+| `vpnGroups` | every VPN user | with `exposure = "vpn"`: only these VPN groups' users (`[ "family" ]`), 403 for the rest |
 | `devices` | `[ ]` | host devices, e.g. `[ "/dev/serial/by-id/..." ]`: the container runs **privileged** on `node` |
 | `node` | `null` | pin the pod to this node (hostname); needed with `devices` |
 | `vpnEgress` | `null` | `{ provider; env ? { }; secretEnv ? { }; }`: outgoing traffic through a VPN provider (gluetun, with a kill switch) |
 | `sidecars` | `[ ]` | more containers in the pod (Kubernetes container attrsets); they mount volumes by claim name, `<name>-<path with / as ->` |
 | `extraVolumes`, `extraMounts` | `[ ]` | more pod volumes (e.g. a ConfigMap) and the container's mounts of them |
+| `initContainers` | `[ ]` | containers that run to completion before the app's (Kubernetes container attrsets) |
 | `container` | `{ }` | more fields for the app's container (e.g. `workingDir`, `securityContext.capabilities`), merged over nixlab's |
 | `hostAliases` | `[ ]` | the pod's `/etc/hosts` entries (`{ ip; hostnames; }`) |
 | `preferWorkers` | `true` | schedule on workers when there are any (the master keeps running pods if no worker can) |
@@ -95,7 +97,7 @@ Natively, the app's port stays closed to the LAN: only the gateway reaches it. W
 | `hostAliases` | `--add-host` entries |
 | `responseHeaders` | set by the gateway, Kubernetes' or Caddy |
 | `replicas = 1`, `serviceAccountToken = false`, `preferWorkers` | accepted (one copy, on `node`, no Kubernetes API) |
-| `vpnEgress`, `routeRules`, `sidecars`, `extraResources`, `extraVolumes`, `extraMounts`, `claims`, `mounts`, `container`, `auth`, other `replicas`, `serviceAccountToken = true` | refused, with what to do instead (`vpnEgress` especially: natively the traffic would go out directly, with no kill switch) |
+| `vpnEgress`, `routeRules`, `sidecars`, `extraResources`, `extraVolumes`, `extraMounts`, `initContainers`, `claims`, `mounts`, `container`, `auth`, other `replicas`, `serviceAccountToken = true` | refused, with what to do instead (`vpnEgress` especially: natively the traffic would go out directly, with no kill switch) |
 
 With `nixos`, the container options (`command`, `args`, `devices`, `resources`, `runAsUser`, `hostAliases`) are refused: set their equivalent in the module (e.g. `systemd.services.<name>.serviceConfig.MemoryMax`). A misspelt option is refused natively too, as on Kubernetes.
 
@@ -327,8 +329,8 @@ Under Argo CD, an app that's no longer rendered (its file removed from `apps/`, 
 | 1 | metallb-config, backups, monitoring, volsync, the gateway (traefik or cilium-gateway) |
 | 2 | pihole, cert-manager, haproxy |
 | 3 | externaldns-pihole, externaldns-cloudflare, cert-manager-issuers, cloudflare-ddns, `nixlab.database` (default) |
-| 4 | wireguard, nextcloud, signal-proxy, telegram-proxy, your apps (the helpers' default) |
-| 5 | nextcloud-db-dump |
+| 4 | wireguard, signal-proxy, telegram-proxy, the catalog's apps, your apps (the helpers' default) |
+| 5 | each `nixlab.database`'s dump |
 | 6 | app-backups |
 
 `nixlab-secrets-apps` (your apps' Secrets) takes the highest wave of all the other apps.
@@ -341,7 +343,7 @@ An application's namespace defaults to its name; set `namespace = "...";` to cha
 
 ### Built-in apps and the platform
 
-nixlab's own apps (the platform, Nextcloud, ...) live in nixlab, not in your repo. To change them, use `overrides.<app>.values` (or `overrides.<app>.releases.<release>`) in `vars.nix` for their Helm values, or a module of your own for anything else: see [Customizing nixlab](./customizing.md).
+nixlab's own apps (the platform, the status page, ...) live in nixlab, not in your repo. To change them, use `overrides.<app>.values` (or `overrides.<app>.releases.<release>`) in `vars.nix` for their Helm values, or a module of your own for anything else: see [Customizing nixlab](./customizing.md).
 
 ## The vars available to modules
 
@@ -355,7 +357,7 @@ nixlab's own apps (the platform, Nextcloud, ...) live in nixlab, not in your rep
 | `vars.ipPools.nginxExternal` | `vars.nginxIp` | `"192.168.1.193"` |
 | `vars.ipPools.pihole` / `vars.piholeIp` | `vars.piholeIp` | `"192.168.1.250"` |
 | `vars.ipPools.wireguard` | `vars.wireguardIp` | `"192.168.1.194"` |
-| `vars.namespaces.<name>` | `vars/derive.nix` | `"nextcloud"` |
+| `vars.namespaces.<name>` | `vars/derive.nix` | `"monitoring"` |
 | `vars.tls.defaultIssuer` | `vars/derive.nix` | `"letsencrypt-prod"` (`"homelab-ca"` without Cloudflare) |
 | `vars.tls.stagingIssuer` | `vars/derive.nix` | `"letsencrypt-staging"` |
 | `vars.versions.pihole` | `vars/derive.nix` | `"2025.11.1"` |
