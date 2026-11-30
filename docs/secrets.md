@@ -2,10 +2,10 @@
 
 > **Day to day,** [Passwords and Keys](./secrets-basics.md) is all you need. This page is how secrets work underneath.
 
-Secrets live in two places in your repo, both encrypted with your [age](https://github.com/FiloSottile/age) key via [SOPS](https://github.com/getsops/sops) and safe to commit:
+Secrets live in two places in your repo, both encrypted with [age](https://github.com/FiloSottile/age) keys via [SOPS](https://github.com/getsops/sops) and safe to commit. They're two trust levels, each with its own key:
 
-- **`secrets.yaml`**: what the **nodes** need (the k3s token, your login password, the cluster SSH key, and with those features the disk passphrase, NAS and UPS passwords, the Tailscale key). [sops-nix](https://github.com/Mic92/sops-nix) decrypts it on each node.
-- **`secrets/k8s/<namespace>/<name>.yaml`**: one encrypted Kubernetes Secret manifest per Secret the **cluster** needs (Pi-hole's password, the VPN's keys, Nextcloud's credentials, your apps' Secrets, ...). They're decrypted in the cluster.
+- **`secrets.yaml`**: what the **nodes** need (the k3s token, your login password, the cluster SSH key, the cluster's age key, and with those features the disk passphrase, NAS and UPS passwords, the Tailscale key, every VPN user's private key). Encrypted for your age key, which is also on every node: [sops-nix](https://github.com/Mic92/sops-nix) decrypts it there.
+- **`secrets/k8s/<namespace>/<name>.yaml`**: one encrypted Kubernetes Secret manifest per Secret the **cluster** needs (Pi-hole's password, the VPN server's keys, Nextcloud's credentials, your apps' Secrets, ...). Encrypted for your key and for **the cluster's key**, the only one the cluster ever gets: they're decrypted in the cluster.
 
 You don't edit `secrets/k8s/` by hand: `nixlab secrets` owns it.
 
@@ -110,13 +110,32 @@ Pass the *path* to services, never the value.
    - **Argo CD**: its repo server builds the `nixlab-secrets` directory with Kustomize, and [KSOPS](https://github.com/viaduct-ai/kustomize-sops) decrypts the files;
    - **Flux**: the `nixlab-secrets` Kustomization decrypts them itself (SOPS is built into Flux);
    - **without GitOps**: the master decrypts and applies them (`nixlab-k8s-secrets`).
-3. **The age key** reaches the cluster once, from the master: `nixlab-age-key` places it as the `sops-age` Secret where the controller reads it (`argocd`, or `flux-system`).
+3. **The cluster's age key** reaches the cluster from the master: `nixlab-age-key` places it as the `sops-age` Secret where the controller reads it (`argocd`, or `flux-system`). Without GitOps, `nixlab-k8s-secrets` decrypts with it too.
 
 Checked before anything is published: the render refuses a file that isn't encrypted, a missing file or key, or a file nixlab must add to that wasn't encrypted with the right rule. Decrypted values never go through git, CI or the render.
 
 Your own Secrets go in a second app, `nixlab-secrets-apps`, which syncs with your apps: their namespaces may be ones your apps create.
 
 Pods read their Secrets when they start, so a changed value would only reach them at their next restart. Every Deployment, StatefulSet and DaemonSet (nixlab's, charts', yours) whose pods use one of these Secrets (a volume, `env` or `envFrom`) carries a hash of its encrypted files in its pod template (`nixlab.dev/secrets-hash`): a changed file changes the hash, which rolls the pods. Re-encrypting a file (a new age key, `nixlab rekey`) rolls them too.
+
+## The cluster's key
+
+Whoever can read the Secret `sops-age` (anyone allowed to read Secrets in `argocd` or `flux-system`), or takes over Argo CD's repo server or Flux, has the key it holds. So that key is the cluster's own: `cluster_age_key` in `secrets.yaml`, decrypted on the master by sops-nix. It opens `secrets/k8s/` and nothing else. Your key (the nodes' one) opens both: the nodes are trusted with everything.
+
+In `.sops.yaml`, the rule for `secrets/k8s/` lists both keys; the rule for `secrets.yaml` lists only yours. Never add the cluster's key there.
+
+`nixlab init` sets this up. **Labs from before** gave the cluster the nodes' key, so anyone with that key could also decrypt `secrets.yaml` from your repo: the disk passphrase, the k3s token, the cluster SSH key, every VPN user's private key. Their nodes say so when they're built (a warning about `split-key`). To fix it:
+
+```sh
+nix run .#secrets -- split-key   # or: nixlab secrets split-key
+git add .sops.yaml secrets.yaml secrets/k8s && git commit -m "The cluster gets its own age key" && git push
+```
+
+`split-key` generates the key (`age-keygen`), stores it in `secrets.yaml` (`sops set`), adds its public key to the `secrets/k8s/` rule in `.sops.yaml`, and re-encrypts every file in `secrets/k8s/` for it (`sops updatekeys`), then checks that it opens them and doesn't open `secrets.yaml`. Running it again does nothing. If your `.sops.yaml` has a shape it doesn't know (no `key_groups` list, or another rule catching `secrets/k8s/` files first), it changes nothing and prints the steps to do by hand.
+
+Once the master is deployed, Argo CD or Flux gets the new key. The re-encrypted files change their pods' `nixlab.dev/secrets-hash`, so those pods restart once: expected. Until then the cluster keeps decrypting with the old key, which still opens `secrets/k8s/`.
+
+The old key was in the cluster, so treat what it opens as exposed if you have reason to think someone read it: [replace it](#replacing-the-age-key) with `nixlab rekey`, and rotate what `secrets.yaml` holds.
 
 ## Moving from a single secrets.yaml
 
@@ -145,4 +164,4 @@ git commit -a && git push
 nixlab rekey --finish # once pushed: the old key goes everywhere
 ```
 
-The first step adds the new key on your workstation, on every node, and in the cluster's copy, then re-encrypts every secret for the new key only. Nothing is ever left unable to decrypt.
+The first step adds the new key on your workstation and on every node (and, in labs from before [the cluster's key](#the-clusters-key), in the cluster's copy), then re-encrypts every secret for the new key only. The cluster's key stays as it is. Nothing is ever left unable to decrypt.

@@ -74,13 +74,18 @@ mkTool {
     on() { "$SSH" -o BatchMode=yes -o ConnectTimeout=10 "$user@$1" "sudo bash -c '$2'"; }
     refresh_cluster() {
       for m in "''${masters[@]}"; do
-        # (Only with GitOps; without it the master decrypts with its own copy.)
+        # (Only with GitOps; without it the master decrypts with its own copy.
+        # With the cluster's own key, the cluster has none of yours: this
+        # just puts that one back.)
         on "$m" "systemctl list-unit-files nixlab-age-key.service >/dev/null && systemctl restart nixlab-age-key || true" \
           && echo "    the cluster's copy (from $m)"
       done
     }
 
-    recipient=$(grep -oE 'age1[0-9a-z]+' .sops.yaml | head -1)
+    # Your key: .sops.yaml's first recipient but the cluster's own
+    # (cluster_age_key, nixlab secrets split-key), which this leaves alone.
+    cluster_pub=$(SOPS_AGE_KEY_FILE="$AGE_KEY" sops -d --extract '["cluster_age_key"]' "$SECRETS" 2>/dev/null | age-keygen -y 2>/dev/null || true)
+    recipient=$(grep -oE 'age1[0-9a-z]+' .sops.yaml | grep -vxF "''${cluster_pub:-none}" | head -1 || true)
     [[ -n $recipient ]] || { echo ".sops.yaml has no age recipient." >&2; exit 1; }
 
     if [[ $finish == 0 ]]; then

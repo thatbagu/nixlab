@@ -6,6 +6,7 @@
   pkgs,
   nixidyEnv,
   userVars,
+  secretsFile,
   ...
 }:
 
@@ -26,6 +27,18 @@ let
   # The Kubernetes Secrets (platform/core/secrets.nix), encrypted.
   hasSecrets = nixidyEnv.config.nixlab.secrets.declared != [ ];
   secretFiles = nixidyEnv.config.nixlab.secrets.files;
+  # The cluster's own age key (secrets.yaml: cluster_age_key), for
+  # secrets/k8s/ only: what the cluster gets (Argo CD's or Flux's sops-age)
+  # and what the master decrypts them with. Never the nodes' key, which also
+  # opens secrets.yaml (the disk passphrase, the k3s token, every WireGuard
+  # private key, ...). Labs from before it (no cluster_age_key) keep the
+  # nodes' key, with a warning. Its name is plaintext in the encrypted file:
+  # `nixlab secrets split-key` adds it, `nixlab init` too.
+  hasClusterKey =
+    builtins.pathExists secretsFile
+    && any (hasPrefix "cluster_age_key:") (splitString "\n" (builtins.readFile secretsFile));
+  sopsKeyFile =
+    if hasClusterKey then config.sops.secrets.cluster_age_key.path else config.sops.age.keyFile;
 
   # Without Argo CD: one manifest per app for k3s' auto-deploy directory, in
   # the order Argo CD would apply it (namespace, CRDs, the rest). k3s applies
@@ -189,10 +202,15 @@ in
         };
       };
 
-      # The age key into the cluster, for the GitOps controller to decrypt the
-      # Secrets with (platform/core/secrets.nix): Argo CD's KSOPS reads it as
-      # keys.txt, Flux as a *.agekey entry. Only the key: the Secrets
-      # themselves come through git. Runs at every boot; idempotent.
+      sops.secrets.cluster_age_key = mkIf (hasClusterKey && hasSecrets) { };
+      warnings =
+        optional (k8sVars.layers.gitops && hasSecrets && !hasClusterKey)
+          "nixlab: the cluster decrypts its Secrets with the nodes' age key (secrets.yaml has no cluster_age_key), so anyone who can read the Secret sops-age in ${engine.sopsKey.namespace}, or who takes over the GitOps controller, can also decrypt secrets.yaml: the disk passphrase, the k3s token, the cluster SSH key, every WireGuard private key. Give the cluster its own key: nix run .#secrets -- split-key, then commit and push (docs/secrets.md, \"The cluster's key\").";
+
+      # The cluster's age key into the cluster, for the GitOps controller to
+      # decrypt the Secrets with (platform/core/secrets.nix): Argo CD's KSOPS
+      # reads it as keys.txt, Flux as a *.agekey entry. Only the key: the
+      # Secrets themselves come through git. Runs at every boot; idempotent.
       systemd.services.nixlab-age-key = mkIf (k8sVars.layers.gitops && hasSecrets) {
         description = "Place the SOPS age key in the cluster (for decrypting Secrets)";
         after = [ "k3s.service" ];
@@ -219,13 +237,13 @@ in
             done
             kubectl get namespace ${ns} >/dev/null 2>&1 || kubectl create namespace ${ns}
             kubectl -n ${ns} create secret generic sops-age \
-              --from-file=${entry}=${config.sops.age.keyFile} --dry-run=client -o yaml \
+              --from-file=${entry}=${sopsKeyFile} --dry-run=client -o yaml \
               | kubectl apply --server-side --field-manager=nixlab-age-key --force-conflicts -f - >/dev/null
             echo "age key in place"
           '';
       };
 
-      # Without GitOps: the master decrypts the Secrets with its age key and
+      # Without GitOps: the master decrypts the Secrets with the cluster's key and
       # applies them (again whenever they change), once their namespaces exist
       # (k3s creates them from the auto-deploy directory).
       systemd.services.nixlab-k8s-secrets = mkIf (!k8sVars.layers.gitops && hasSecrets) {
@@ -241,7 +259,7 @@ in
         ];
         environment = {
           KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
-          SOPS_AGE_KEY_FILE = config.sops.age.keyFile;
+          SOPS_AGE_KEY_FILE = sopsKeyFile;
         };
         serviceConfig = {
           Type = "oneshot";

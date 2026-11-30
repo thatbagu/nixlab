@@ -176,6 +176,14 @@ testLib.mkSandboxTest {
       desc = "secrets.yaml is encrypted";
       succeed = "grep -q 'ENC\\[' secrets.yaml";
     }
+    {
+      desc = "init gave the cluster its own age key: it opens secrets/k8s/, not secrets.yaml";
+      succeed = lib.concatStringsSep " && " [
+        "SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt sops -d --extract '[\"cluster_age_key\"]' secrets.yaml > ../cluster.key"
+        "HOME=/nonexistent XDG_CONFIG_HOME=/nonexistent SOPS_AGE_KEY_FILE=../cluster.key sops -d secrets/k8s/pihole-system/pihole-admin.yaml >/dev/null"
+        "! HOME=/nonexistent XDG_CONFIG_HOME=/nonexistent SOPS_AGE_KEY_FILE=../cluster.key sops -d secrets.yaml >/dev/null 2>&1"
+      ];
+    }
   ]
   # One step per secret init is supposed to write (taken from init itself).
   ++ map (key: {

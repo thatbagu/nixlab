@@ -1,6 +1,7 @@
 # nixlab init [--format nix|toml|yaml]: first-time setup. Creates your age
 # key and cluster SSH key, wires them into .sops.yaml and vars.nix, generates
-# an encrypted secrets.yaml for the nodes, and the cluster's Secrets
+# an encrypted secrets.yaml for the nodes, the cluster's own age key
+# (nixlab secrets split-key), and the cluster's Secrets
 # (secrets/k8s/, with nixlab secrets sync: passwords and WireGuard keys
 # generated). --format toml|yaml (or NIXLAB_FORMAT) then moves the settings
 # from vars.nix to vars.toml or vars.yaml. Edits go into the settings file in
@@ -235,6 +236,13 @@ in
     fi
 
     # --- 4. the cluster's Secrets --------------------------------------------
+    # The cluster's own age key first (cluster_age_key in secrets.yaml, a
+    # recipient of secrets/k8s/ only): the cluster never gets yours, which
+    # also opens secrets.yaml (docs/secrets.md).
+    step "the cluster's age key (decrypts secrets/k8s/, not secrets.yaml)"
+    if ! SOPS_AGE_KEY_FILE="$AGE_KEY" ${secretsTool}/bin/nixlab-secrets split-key --quiet; then
+      ok "WARNING: the cluster has no key of its own yet (see above): fix that, then run nixlab secrets split-key"
+    fi
     step "the cluster's Secrets (secrets/k8s/)"
     ok "Passwords and keys are generated; you're asked only for values from elsewhere."
     SOPS_AGE_KEY_FILE="$AGE_KEY" ${secretsTool}/bin/nixlab-secrets sync
@@ -350,5 +358,6 @@ in
   secretNames = lib.attrNames random ++ [
     "user_password"
     "private_ssh_key"
+    "cluster_age_key"
   ];
 }
