@@ -41,7 +41,7 @@ let
   };
 in
 {
-  # Its nightly dump, with backups on (next to it, as Nextcloud's).
+  # Its nightly dump, with backups on (next to it).
   applications."${name}-dump" = lib.mkIf dumps {
     inherit namespace;
     syncWave = syncWave + 1;

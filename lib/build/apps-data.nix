@@ -37,7 +37,7 @@ let
         map (
           a:
           lib.nameValuePair a.name (
-            dirsOf (catalog.nixosOf a.name a.settings) (lib.attrNames catalog.catalog.${a.name}.native.state)
+            dirsOf (catalog.nixosOf a.name a.settings) (lib.attrNames (catalog.stateOf a.name a.settings))
           )
         ) catalog.kubernetesApps
       );

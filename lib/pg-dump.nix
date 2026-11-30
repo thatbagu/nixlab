@@ -1,10 +1,8 @@
 # A nightly pg_dump of a PostgreSQL database onto a volume of its own, which
 # is what gets backed up: a dump restores cleanly, while a copy of the live
 # database's files is only crash-consistent (and on storage that can't
-# clone, k3s' local-path, not even that). Nextcloud's database
-# (modules/k8s/platform/core/backups.nix) and nixlab.database
-# (lib/apps/database.nix) use it; nixlab-restore-nextcloud-db and
-# nixlab-restore-db restore from it.
+# clone, k3s' local-path, not even that). nixlab.database
+# (lib/apps/database.nix) uses it; nixlab-restore-db restores from it.
 # Returns { pvc; cronJob; }.
 {
   name, # the CronJob's

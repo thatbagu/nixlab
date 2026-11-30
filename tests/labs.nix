@@ -69,7 +69,6 @@ let
         group = "admin";
         publicKeySecret = "alice_wg_public_key";
         allowedIPs = "0.0.0.0/0";
-        nextcloudUser = "alice";
         description = "test";
         enabled = true;
       };
@@ -236,7 +235,6 @@ let
     pihole.enable = false;
     vpn.enable = false;
     cloudflare.enable = false;
-    nextcloud.enable = false;
   };
 
   ssoVmOverrides = allLayersOff // {
@@ -438,12 +436,11 @@ let
 
   # The single-node VM test: the platform on one machine (its address: the
   # test network numbers machines in name order, client .1, tmaster .2), with
-  # a web app; no internet, so the internal CA and no Nextcloud.
+  # a web app; no internet, so the internal CA.
   singleVm = {
     overrides = {
       profile = "single";
       cloudflare.enable = false;
-      nextcloud.enable = false;
     };
     replace.nodes.tmaster = {
       hostname = "tmaster";
@@ -504,8 +501,7 @@ let
 
   # The fresh-bootstrap VM test: Argo CD syncs every layer from a git
   # repository the machine serves itself (the rendered branch; the test
-  # network numbers its one machine .1). No internet: the internal CA, no
-  # Nextcloud.
+  # network numbers its one machine .1). No internet: the internal CA.
   bootstrapVm = {
     overrides = allLayersOff // {
       gitops.enable = true;
@@ -597,8 +593,10 @@ let
         };
       };
     };
-    # Single sign-on with Nextcloud, without Cloudflare (internal CA).
+    # Single sign-on, without Cloudflare (internal CA), with a catalog app
+    # that has it (Nextcloud).
     sso.overrides = {
+      apps.nextcloud.enable = true;
       sso = {
         enable = true;
         clients = [
@@ -694,10 +692,7 @@ let
     # k3s' local-path storage instead of Longhorn.
     local-storage.overrides.longhorn.enable = false;
     # Just the platform: no built-in apps.
-    core-only.overrides = {
-      nextcloud.enable = false;
-      backups.enable = true;
-    };
+    core-only.overrides.backups.enable = true;
     backups-s3.overrides.backups = {
       enable = true;
       s3Endpoint = "https://s3.example.com";
@@ -705,13 +700,18 @@ let
     # Per-app backups only (no Longhorn backups), with a webApp's volume and
     # one listed by hand; on Longhorn, and on local storage.
     app-backups = {
-      overrides.backups = {
-        target = "s3://homelab-backup@auto/longhorn";
-        s3Endpoint = "https://r2.example.com";
-        apps = {
-          enable = true;
-          volumes = [ "custom/my-data" ];
+      overrides = {
+        backups = {
+          target = "s3://homelab-backup@auto/longhorn";
+          s3Endpoint = "https://r2.example.com";
+          apps = {
+            enable = true;
+            volumes = [ "custom/my-data" ];
+          };
         };
+        # A catalog app with a volume left out (its database: its dumps
+        # are backed up).
+        apps.nextcloud.enable = true;
       };
       extraAppModules = [ ../template/apps/_example.nix ];
     };

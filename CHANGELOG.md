@@ -14,6 +14,13 @@ With `sso.enable`, catalog apps that support it sign VPN users in through Dex, s
 - **Apps trust Dex with the internal CA:** a catalog app with SSO, without Cloudflare, gets its image's CA bundle plus nixlab's CA (`SSL_CERT_FILE`), as Nextcloud already did; inside the cluster `auth.<domain>` was already rewritten to the VPN pod.
 - **`nixlab.webApp` takes `initContainers`.**
 
+#### Nextcloud in the App Catalog
+`apps.nextcloud.enable = true`: files, calendar and contacts at `nextcloud.<domain>`, from nixpkgs' Nextcloud module (Nextcloud 33), with its PostgreSQL and Redis inside the app; on Kubernetes or natively. Only VPN users reach it by default (`exposure = "vpn"`). With `sso.enable`, "Log in with VPN" (user_oidc, set up at every start); accounts made at the first login are named by a hash of the provider and the user (`unique-uid`), so no VPN user takes over `admin` by name. The admin password is generated, in `/var/lib/nextcloud/admin-password`. Its database is dumped hourly and backed up as the dumps (not the live files), and restored from them by itself when it comes back empty or isn't the dumps' own (into a new cluster); on request too. See [Nextcloud](https://thatbagu.github.io/nixlab/nextcloud.html).
+- **Catalog entries** can size their state from the app's settings (`native.state = app: { ... }`), keep state out of backups (`native.noBackup`), and get `app.proxies` (the gateway's and VPN's addresses, for an app's trusted proxies) and `app.sso.caFile` (the internal CA's bundle, for apps that don't read `SSL_CERT_FILE`). `nixlab.app` takes `noBackup`, `nixlab.webApp` `storageNoBackup`.
+- **The translation runs `ExecCondition`** as systemd does: 1-254 skips the unit, 255 fails it (Nextcloud's cron checks that it's installed).
+- **`nixlab reinstall --new-cluster`** takes a fresh dump of every `nixlab.database` before the old cluster goes (it did only Nextcloud's).
+- New VM test `vm-catalog-2`: Nextcloud comes up natively behind Caddy, installed, and again after a restart.
+
 #### Your first lab without the docs: nixlab start (new)
 One command on Linux or macOS, with or without Nix:
 
@@ -34,6 +41,12 @@ It creates your lab's repo, writes nixlab's installer to a USB stick (the disk y
 `apps.<name>.auth = true` puts the lab's login page (vars.nix `auth`) in front of a catalog app, as for your own apps. Kubernetes only.
 
 ### Breaking
+
+#### The built-in Nextcloud is gone: Nextcloud is a catalog app
+nixlab's own Nextcloud (`nextcloud.enable`, on by default; the Helm chart with its own PostgreSQL and Valkey) is removed, with everything that was there only for it: the header login through the VPN's Caddy (`wireguardUsers.<name>.nextcloudUser`, `nextcloud_sso_secret`), its Pi-hole record and DDNS record at the VPN address, its ExternalDNS and edge exclusions, its database dump CronJob and `nixlab restore-nextcloud-db`, its Secrets (`nextcloud_admin_password`, `nextcloud_db_password`, `nextcloud_redis_password`, ...), and its alert (`BackupNotRecent` no longer watches `nextcloud-db-dump`). Nextcloud now comes from the [App Catalog](https://thatbagu.github.io/nixlab/catalog.html) (`apps.nextcloud.enable`, above), VPN-only through the generic `exposure = "vpn"`, with single sign-on through the catalog's.
+- **`nextcloud = { ... }` and `nextcloudUser` are refused**, saying what replaces them. Single sign-on identities are now always the VPN user's name (`nextcloudUser` used to override it), and a VPN user may be named `admin`.
+- **The VPN pod's certificate** for single sign-on is `sso-tls` (was `nextcloud-tls`), only for `auth.<domain>`; without single sign-on or a VPN-only app, the VPN pod runs no Caddy.
+- **How to move:** the catalog's Nextcloud is a new install, with no migration tool. Back up your files (and calendars and contacts) with Nextcloud's own tools (the desktop client, WebDAV, `.ics`/`.vcf` exports), remove `nextcloud` and `nextcloudUser` from `vars.nix`, set `apps.nextcloud.enable = true`, push, then restore them into it. The old one's volumes stay in the namespace `nextcloud` until you delete them; delete `secrets/k8s/nextcloud/nextcloud-{admin,db,redis,sso}.yaml` and the old values (`nixlab secrets sync` no longer makes them).
 
 #### Single sign-on clients: generated secrets, no `secretEnv` (#220)
 - **`sso.clients.<id>.secretEnv` is removed** (it was never passed to Dex): a client that isn't `public = true` now gets a generated secret, in the Secret `sso-<id>` (key `client-secret`) in the client's `namespace` (default: its id). Remove `secretEnv`, run `nixlab secrets sync`, and point your app at that Secret. Client ids must be lowercase letters, digits and dashes, and can't be `nextcloud` or a catalog app with SSO.

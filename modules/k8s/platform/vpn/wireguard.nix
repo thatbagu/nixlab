@@ -28,9 +28,6 @@ let
   # Filter enabled users only
   enabledUsers = filterAttrs (_: user: user.enabled) usersConfig.wireguardUsers;
 
-  # Filter users that have a nextcloud account mapping
-  ncUsers = filterAttrs (_: u: u.enabled && u ? nextcloudUser) usersConfig.wireguardUsers;
-
   # --- apps with exposure = "vpn" ----------------------------------------------
   # No gateway route: Caddy here serves each one's host on the VPN server
   # address, with its own certificate (picked by the TLS server name),
@@ -40,12 +37,12 @@ let
   vpnApps = lib.concatMap (e: map (host: e // { inherit host; }) e.hosts) (
     lib.filter (e: e.exposure == "vpn") (lib.attrValues config.nixlab.gateway.exposures)
   );
-  # The Caddy proxy runs for Nextcloud, single sign-on, or vpn apps.
+  # The Caddy proxy runs for single sign-on, or vpn apps.
   proxy = vars.vpnProxy || vpnApps != [ ];
-  # Its certificates, each a Secret mounted at /certs/<name>/: Nextcloud's
-  # and single sign-on's (nextcloud-tls), and one per vpn app's host.
+  # Its certificates, each a Secret mounted at /certs/<name>/: single
+  # sign-on's (sso-tls), and one per vpn app's host.
   certSecrets =
-    lib.optional vars.vpnProxy "nextcloud-tls" ++ map (a: vars.exposure.certName a.host) vpnApps;
+    lib.optional vars.vpnProxy "sso-tls" ++ map (a: vars.exposure.certName a.host) vpnApps;
   tlsOf = secret: "tls /certs/${secret}/tls.crt /certs/${secret}/tls.key";
   vpnSites = concatStringsSep "\n" (
     map (
@@ -72,43 +69,11 @@ let
       ''
     ) vpnApps
   );
-  # Only vpn apps (no Nextcloud, no single sign-on): their sites alone.
+  # Only vpn apps (no single sign-on): their sites alone.
   generateCaddyfileApps = ''
     {
       admin off
       auto_https off
-    }
-    ${vpnSites}
-  '';
-
-  # Caddyfile: terminates TLS on wg0 (the VPN server address, port 443), injects X-Remote-User based on real VPN client IP
-  generateCaddyfile = ''
-    {
-      admin off
-      auto_https off
-    }
-
-    :443 {
-      ${tlsOf "nextcloud-tls"}
-      header Strict-Transport-Security "max-age=15552000"
-
-    ${concatStringsSep "\n\n" (
-      mapAttrsToList (name: user: ''
-        @${builtins.replaceStrings [ "-" ] [ "_" ] name} remote_ip ${user.ip}
-        handle @${builtins.replaceStrings [ "-" ] [ "_" ] name} {
-          reverse_proxy http://nextcloud.nextcloud.svc.cluster.local:8080 {
-            header_up Host nextcloud.${vars.domain}
-            header_up X-Remote-User "${user.nextcloudUser}"
-            header_up X-Remote-Auth "{$NEXTCLOUD_SSO_SECRET}"
-            header_up X-Real-IP {remote_host}
-          }
-        }
-      '') ncUsers
-    )}
-
-      handle {
-        respond "VPN user not recognized" 403
-      }
     }
     ${vpnSites}
   '';
@@ -121,27 +86,6 @@ let
   # calls (token exchange) reach Caddy through the wireguard-proxy Service and
   # get no identity.
   ssoUsers = filterAttrs (_: u: u.enabled) usersConfig.wireguardUsers;
-  ssoIdentity = name: u: u.nextcloudUser or name;
-  # A VPN user without nextcloudUser is known by their VPN name, which must
-  # not be a Nextcloud account they weren't given: Nextcloud's admin
-  # (nextcloud.nix: "admin") or another user's nextcloudUser. Only
-  # nextcloudUser maps onto an account, and only when it says so.
-  ssoErrors = lib.optionals vars.features.sso (
-    mapAttrsToList
-      (
-        name: _:
-        "wireguardUsers.${name}: with single sign-on, a VPN user named like a Nextcloud account (the admin, or another user's nextcloudUser) would sign in as it: rename them, or give them nextcloudUser"
-      )
-      (
-        filterAttrs (
-          name: u:
-          !(u ? nextcloudUser)
-          && lib.elem name (
-            lib.optional vars.features.nextcloud "admin" ++ mapAttrsToList (_: v: v.nextcloudUser) ncUsers
-          )
-        ) ssoUsers
-      )
-  );
   matcherName = name: builtins.replaceStrings [ "-" ] [ "_" ] name;
 
   dexConfig = builtins.toJSON {
@@ -189,7 +133,7 @@ let
     }
 
     :443 {
-      ${tlsOf "nextcloud-tls"}
+      ${tlsOf "sso-tls"}
       header Strict-Transport-Security "max-age=15552000"
       # Identity headers never come from a client, only from below: the one
       # Caddy sets, and every other one Dex's authproxy connector reads
@@ -209,11 +153,11 @@ let
         }
         handle @auth_${matcherName name} {
           reverse_proxy 127.0.0.1:5556 {
-            header_up X-Remote-User "${ssoIdentity name user}"
+            header_up X-Remote-User "${name}"
             # An address under auth.<domain>, never a mailbox: apps that
             # make accounts from the email claim (Forgejo, Vaultwarden)
             # need a valid one; Dex would send the bare name.
-            header_up X-Remote-User-Email "${ssoIdentity name user}@${vars.sso.host}"
+            header_up X-Remote-User-Email "${name}@${vars.sso.host}"
           }
         }
       '') ssoUsers
@@ -223,27 +167,6 @@ let
       handle @auth {
         reverse_proxy 127.0.0.1:5556
       }
-    ${lib.optionalString vars.features.nextcloud ''
-      # Nextcloud only for VPN users with a nextcloudUser: Dex vouches for
-      # every VPN user (for your own apps), and user_oidc would make anyone
-      # it vouches for an account.
-      ${lib.optionalString (ncUsers != { }) ''
-        @nextcloud {
-          host nextcloud.${vars.domain}
-          remote_ip ${concatStringsSep " " (mapAttrsToList (_: u: u.ip) ncUsers)}
-        }
-        handle @nextcloud {
-          reverse_proxy http://nextcloud.nextcloud.svc.cluster.local:8080 {
-            header_up Host nextcloud.${vars.domain}
-            header_up X-Real-IP {remote_host}
-          }
-        }
-      ''}
-      @nextcloud_others host nextcloud.${vars.domain}
-      handle @nextcloud_others {
-        respond "No Nextcloud account for this VPN user" 403
-      }
-    ''}
       handle {
         respond "Not found" 404
       }
@@ -252,7 +175,7 @@ let
   '';
 
   # Non-admin peers may only use Pi-hole DNS and their group's allowedNetworks
-  # through the tunnel. Caddy (Nextcloud, SSO, vpn apps) runs inside this pod,
+  # through the tunnel. Caddy (SSO, vpn apps) runs inside this pod,
   # so reaching it is INPUT, not FORWARD, and stays allowed. Everything else they send is
   # dropped, including traffic to other peers, the LAN and cluster services.
   restrictedUsers = filterAttrs (_: user: user.group != "admin") enabledUsers;
@@ -337,13 +260,7 @@ let
       "wg0.conf.template" = generateServerConfig;
     }
     // lib.optionalAttrs proxy {
-      "Caddyfile" =
-        if vars.features.sso then
-          generateCaddyfileSso
-        else if vars.features.nextcloud then
-          generateCaddyfile
-        else
-          generateCaddyfileApps;
+      "Caddyfile" = if vars.features.sso then generateCaddyfileSso else generateCaddyfileApps;
     }
     // lib.optionalAttrs vars.features.sso {
       "dex.yaml" = dexConfig;
@@ -356,18 +273,16 @@ let
     apiVersion = "cert-manager.io/v1";
     kind = "Certificate";
     metadata = {
-      name = "nextcloud-tls";
+      name = "sso-tls";
       namespace = vars.namespaces.wireguard;
     };
     spec = {
-      secretName = "nextcloud-tls";
+      secretName = "sso-tls";
       issuerRef = {
         name = vars.tls.defaultIssuer;
         kind = "ClusterIssuer";
       };
-      dnsNames =
-        lib.optional vars.features.nextcloud "nextcloud.${vars.domain}"
-        ++ lib.optional vars.features.sso vars.sso.host;
+      dnsNames = [ vars.sso.host ];
     };
   };
 
@@ -588,17 +503,10 @@ let
             }
           ]
           ++ lib.optional proxy {
-            # The VPN-only HTTPS entrance (Nextcloud, single sign-on, vpn
-            # apps), which knows each VPN user by address.
+            # The VPN-only HTTPS entrance (single sign-on, vpn apps), which
+            # knows each VPN user by address.
             name = "caddy";
             image = "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0";
-            env = lib.optional (vars.features.nextcloud && !vars.features.sso) {
-              name = "NEXTCLOUD_SSO_SECRET";
-              valueFrom.secretKeyRef = {
-                name = "wireguard-secrets";
-                key = "nextcloud-sso-secret";
-              };
-            };
             # Caddy reads its certificates once, at start, and its admin API
             # (reload) is off: when cert-manager renews one, the process
             # restarts, or it would serve the old one until it expired.
@@ -826,8 +734,8 @@ let
 
 in
 {
-  # Single sign-on's clients (sso.enable): your own (vars.nix sso.clients),
-  # Nextcloud's and the catalog apps' (each registers its own).
+  # Single sign-on's clients (sso.enable): your own (vars.nix sso.clients)
+  # and the catalog apps' (each registers its own).
   options.nixlab.sso.clients = lib.mkOption {
     type = lib.types.attrsOf (
       lib.types.submodule (
@@ -878,10 +786,6 @@ in
   );
 
   config.applications.wireguard = lib.mkIf vars.layers.vpn {
-    assertions = map (message: {
-      assertion = false;
-      message = "nixlab: ${message}";
-    }) ssoErrors;
     namespace = vars.namespaces.wireguard;
     syncWave = 4;
     yamls =

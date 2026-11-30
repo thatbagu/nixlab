@@ -5,7 +5,7 @@
 | You want to change | Use | Where |
 |---|---|---|
 | a catalog app's settings | `apps.<name>.nixos` | `vars.nix` |
-| a platform or built-in app's Helm values (Traefik, Nextcloud, monitoring, ...) | `overrides.<app>.values` / `.releases` | `vars.nix` |
+| a platform or built-in app's Helm values (Traefik, Pi-hole, monitoring, ...) | `overrides.<app>.values` / `.releases` | `vars.nix` |
 | a NixOS setting on every node | `overrides.nixos` | `vars.nix` |
 | anything else on the nodes (packages, services, users, `lib.mkForce`) | `extraNixosModules` | `flake.nix` |
 | anything else about an app (objects, transforms, a function of the config) | an app module in `apps/`, or `extraAppModules` | `apps/`, `flake.nix` |
@@ -34,17 +34,13 @@ The options are the app's NixOS module's ([search.nixos.org/options](https://sea
 
 ## `overrides`: nixlab's own apps and nodes
 
-nixlab's own apps (Nextcloud, Traefik, Pi-hole, monitoring, Argo CD, ...) are configured for you, and `overrides` changes anything about them from `vars.nix`. Your values win over nixlab's, value by value:
+nixlab's own apps (Traefik, Pi-hole, monitoring, Argo CD, ...) are configured for you, and `overrides` changes anything about them from `vars.nix`. Your values win over nixlab's, value by value:
 
 ```nix
 # vars.nix
 overrides = {
   # An app's Helm values: the release named like the app.
-  nextcloud.values.nextcloud.mail = {
-    enabled = true;
-    fromAddress = "cloud";
-    domain = "example.com";
-  };
+  pihole.values.resources.limits.memory = "512Mi";
   traefik.values.deployment.replicas = 2;
 
   # Any release of an app (the monitoring app's chart is kube-prometheus-stack,
@@ -83,10 +79,10 @@ outputs =
 ```
 
 ```nix
-# platform.nix: e.g. more storage for Nextcloud
+# platform.nix: e.g. more storage for Pi-hole
 { lib, ... }:
 {
-  applications.nextcloud.helm.releases.nextcloud.values.persistence.size = lib.mkForce "500Gi";
+  applications.pihole.helm.releases.pihole.values.persistentVolumeClaim.size = lib.mkForce "2Gi";
 }
 ```
 

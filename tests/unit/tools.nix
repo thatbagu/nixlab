@@ -5,6 +5,7 @@
   labs,
   lib,
   master,
+  mkNixlab,
   mkTestLab,
   mkTools,
   pkgs,
@@ -58,6 +59,32 @@
   # The `nix run` helpers, for real, in the build sandbox (tests/tools.nix).
   tools = import ../tools.nix {
     inherit pkgs tools testLib;
+    # The template's Secrets plus a database's (nixlab.database), whose
+    # password `nixlab secrets set` guards.
+    databaseTools = mkTools {
+      vars = templateVars;
+      secretsData = {
+        inherit
+          ((mkNixlab {
+            vars = templateVars;
+            secretsFile = ../../template/secrets.yaml.example;
+            hardwareConfig = _: ../../template/hosts/example/hardware-configuration.nix;
+            extraAppModules = [
+              (
+                { nixlab, ... }:
+                nixlab.database {
+                  name = "myapp-db";
+                  namespace = "myapp";
+                }
+              )
+            ];
+          }).nixidyEnv.config.nixlab.secrets
+          )
+          declared
+          values
+          ;
+      };
+    };
     formatTools = lib.genAttrs [ "toml" "yaml" ] (
       format:
       mkTools {
@@ -552,8 +579,8 @@
     setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
     steps = [
       {
-        desc = "every volume is backed up before the old cluster goes, Nextcloud's dump included";
-        succeed = "nixlab-reinstall tmaster --new-cluster --dry-run | grep -c 'back up every volume now (per-app backups, and Nextcloud' >/dev/null";
+        desc = "every volume is backed up before the old cluster goes, fresh database dumps included";
+        succeed = "nixlab-reinstall tmaster --new-cluster --dry-run | grep -c 'back up every volume now (per-app backups, and fresh dumps of the databases' >/dev/null";
       }
       {
         desc = "and restored into the new cluster as of that time (its first backups are of empty volumes)";

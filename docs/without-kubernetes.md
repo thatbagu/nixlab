@@ -69,7 +69,7 @@ With `statusPage.enable = true;`, Gatus runs on the master at `https://status.<d
 ## What's not there (yet)
 
 The platform's Kubernetes layers don't run, and have no native replacement yet:
-- single sign-on and Nextcloud;
+- single sign-on;
 - Grafana and the Kubernetes-specific alerts (backups, certificates, Longhorn);
 - ExternalDNS (public DNS records for apps; DDNS above covers the VPN's).
 

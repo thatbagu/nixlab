@@ -329,8 +329,8 @@ Under Argo CD, an app that's no longer rendered (its file removed from `apps/`, 
 | 1 | metallb-config, backups, monitoring, volsync, the gateway (traefik or cilium-gateway) |
 | 2 | pihole, cert-manager, haproxy |
 | 3 | externaldns-pihole, externaldns-cloudflare, cert-manager-issuers, cloudflare-ddns, `nixlab.database` (default) |
-| 4 | wireguard, nextcloud, signal-proxy, telegram-proxy, your apps (the helpers' default) |
-| 5 | nextcloud-db-dump |
+| 4 | wireguard, signal-proxy, telegram-proxy, the catalog's apps, your apps (the helpers' default) |
+| 5 | each `nixlab.database`'s dump |
 | 6 | app-backups |
 
 `nixlab-secrets-apps` (your apps' Secrets) takes the highest wave of all the other apps.
@@ -343,7 +343,7 @@ An application's namespace defaults to its name; set `namespace = "...";` to cha
 
 ### Built-in apps and the platform
 
-nixlab's own apps (the platform, Nextcloud, ...) live in nixlab, not in your repo. To change them, use `overrides.<app>.values` (or `overrides.<app>.releases.<release>`) in `vars.nix` for their Helm values, or a module of your own for anything else: see [Customizing nixlab](./customizing.md).
+nixlab's own apps (the platform, the status page, ...) live in nixlab, not in your repo. To change them, use `overrides.<app>.values` (or `overrides.<app>.releases.<release>`) in `vars.nix` for their Helm values, or a module of your own for anything else: see [Customizing nixlab](./customizing.md).
 
 ## The vars available to modules
 
@@ -357,7 +357,7 @@ nixlab's own apps (the platform, Nextcloud, ...) live in nixlab, not in your rep
 | `vars.ipPools.nginxExternal` | `vars.nginxIp` | `"192.168.1.193"` |
 | `vars.ipPools.pihole` / `vars.piholeIp` | `vars.piholeIp` | `"192.168.1.250"` |
 | `vars.ipPools.wireguard` | `vars.wireguardIp` | `"192.168.1.194"` |
-| `vars.namespaces.<name>` | `vars/derive.nix` | `"nextcloud"` |
+| `vars.namespaces.<name>` | `vars/derive.nix` | `"monitoring"` |
 | `vars.tls.defaultIssuer` | `vars/derive.nix` | `"letsencrypt-prod"` (`"homelab-ca"` without Cloudflare) |
 | `vars.tls.stagingIssuer` | `vars/derive.nix` | `"letsencrypt-staging"` |
 | `vars.versions.pihole` | `vars/derive.nix` | `"2025.11.1"` |

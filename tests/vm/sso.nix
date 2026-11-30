@@ -146,7 +146,7 @@ testLib.mkVmTest {
           timeout = 600;
         }
         {
-          waitUntil = "${k} -n wireguard-system wait --for=condition=Ready certificate/nextcloud-tls --timeout=10s";
+          waitUntil = "${k} -n wireguard-system wait --for=condition=Ready certificate/sso-tls --timeout=10s";
           timeout = 900;
         }
         {
@@ -158,7 +158,7 @@ testLib.mkVmTest {
     {
       name = "pods reach the provider at auth.<domain>";
       steps = [
-        # A separate pod, like an app (e.g. Nextcloud) exchanging a code.
+        # A separate pod, like an app exchanging a code.
         {
           succeed = "${k} -n default run probe --image=${
             import ./image-ref.nix "vm-sso" "alpine"
@@ -272,7 +272,7 @@ testLib.mkVmTest {
     "${k} -n default exec probe -- nslookup ${authHost}"
     "${k} -n default exec probe -- wget -O- --no-check-certificate https://${authHost}/.well-known/openid-configuration"
     "${k} -n wireguard-system describe pod | tail -30"
-    "${k} -n wireguard-system describe certificate nextcloud-tls | tail -20"
+    "${k} -n wireguard-system describe certificate sso-tls | tail -20"
     "${k} -n wireguard-system logs deploy/wireguard -c dex --tail=40"
     "${k} -n wireguard-system logs deploy/wireguard -c caddy --tail=40"
   ];

@@ -268,6 +268,11 @@ in
               default = { };
               description = "Each state path's size, for its volume if it moves to Kubernetes.";
             };
+            noBackup = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [ ];
+              description = "State paths kept but not backed up (e.g. a database's live files, backed up as its dumps).";
+            };
             command = lib.mkOption {
               type = lib.types.nullOr (lib.types.listOf lib.types.str);
               default = null;

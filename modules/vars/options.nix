@@ -297,9 +297,6 @@ in
     };
     renderedBranch = str "The branch the rendered manifests are committed to." "k8s-rendered";
 
-    nextcloud = section "Nextcloud (VPN-only): files, calendar and contacts." {
-      enable = withKube "Run Nextcloud.";
-    };
     auth =
       section "Logging in to apps with auth = true, at https://login.<domain> (docs: Adding Apps)."
         {

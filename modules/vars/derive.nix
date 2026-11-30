@@ -215,11 +215,6 @@ userVars: rec {
       else
         [ "gitops.engine must be \"argocd\" or \"flux\", got \"${toString gitopsEngine}\"" ]
     )
-    ++ need "nextcloud.enable" features.nextcloud [
-      "vpn"
-      "pihole"
-      "certManager"
-    ]
     ++ need "apps.signal-proxy" features.signalProxy [
       "ingress"
       "certManager"
@@ -252,6 +247,24 @@ userVars: rec {
           "signalProxy"
           "telegramProxy"
         ]
+    # The built-in Nextcloud is gone: the catalog's is a new install.
+    ++ (
+      if userVars ? nextcloud then
+        [
+          "nextcloud: removed. Nextcloud is a catalog app now (apps.nextcloud.enable = true), a new install: back up your files with Nextcloud's own tools first, then restore them into it (docs: App Catalog). Remove the nextcloud setting"
+        ]
+      else
+        [ ]
+    )
+    ++ builtins.concatMap (
+      name:
+      if userVars.wireguardUsers.${name} ? nextcloudUser then
+        [
+          "wireguardUsers.${name}.nextcloudUser: removed with the built-in Nextcloud (the catalog's signs VPN users in through single sign-on, as themselves): remove it"
+        ]
+      else
+        [ ]
+    ) (builtins.attrNames (userVars.wireguardUsers or { }))
     ++ need "backups.enable" backups.enable [ "longhorn" ]
     ++ need "sso.enable" features.sso [
       "vpn"
@@ -774,12 +787,6 @@ userVars: rec {
               k: "sso.clients.${id}.${k}: unknown setting (known: ${builtins.concatStringsSep ", " known})"
             ) (builtins.filter (k: !(builtins.elem k (known ++ [ "secretEnv" ]))) (builtins.attrNames c))
           ) clients
-          ++ (
-            if features.nextcloud && builtins.elem "nextcloud" ids then
-              [ "sso.clients: \"nextcloud\" is Nextcloud's own client: pick another id" ]
-            else
-              [ ]
-          )
           ++ map (id: "sso.clients: the id \"${id}\" is used more than once") (
             builtins.attrNames (
               builtins.removeAttrs (builtins.groupBy (id: id) ids) (
@@ -789,11 +796,10 @@ userVars: rec {
           );
     };
   # The VPN pod runs the HTTPS proxy (Caddy) when something needs it.
-  vpnProxy = features.nextcloud || features.sso;
+  vpnProxy = features.sso;
 
   # Built-in optional apps (vars.nix). The core platform works without them.
   features = builtins.mapAttrs (_: on: on && kube) {
-    nextcloud = userVars.nextcloud.enable or true;
     # Single sign-on (OIDC, Dex) with zero-click login over the VPN.
     sso = userVars.sso.enable or false;
     # The catalog's proxies (catalog/signal-proxy.nix, telegram-proxy.nix),
@@ -983,7 +989,6 @@ userVars: rec {
     signalProxy = "signal-proxy";
     telegramProxy = "telegram-proxy";
     statusPage = "status";
-    nextcloud = "nextcloud";
     monitoring = "monitoring";
   };
 

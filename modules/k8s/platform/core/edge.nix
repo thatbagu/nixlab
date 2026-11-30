@@ -2,7 +2,7 @@
 # (Traefik).
 # - :80 goes to the gateway;
 # - :443 is routed by the TLS server name: your domains (edge.domains) to
-#   the gateway, VPN-only names (Nextcloud's, single sign-on's, apps with
+#   the gateway, VPN-only names (single sign-on's, apps with
 #   exposure = "vpn") refused
 #   outright, and anything else to the Telegram proxy when it's on (its
 #   fake-TLS hides in there);
@@ -24,10 +24,7 @@ let
   tcpPorts = lib.attrNames vars.edge.tcp;
   # Names only served through the VPN (they resolve to its proxy): refused
   # here, so the public side never answers for them.
-  vpnOnlyHosts =
-    lib.optional vars.features.nextcloud "nextcloud.${vars.domain}"
-    ++ lib.optional vars.features.sso vars.sso.host
-    ++ args.config.nixlab.gateway.vpnHosts;
+  vpnOnlyHosts = lib.optional vars.features.sso vars.sso.host ++ args.config.nixlab.gateway.vpnHosts;
 
   config =
     lib.concatStringsSep "\n" (

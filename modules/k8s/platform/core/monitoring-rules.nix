@@ -104,11 +104,11 @@
       name = "nixlab.backups";
       rules = [
         {
-          # Longhorn's recurring backup job, the Nextcloud DB dump and the
-          # off-site copy all run as CronJobs (only those that exist match).
+          # Longhorn's recurring backup job and the off-site copy run as
+          # CronJobs (only those that exist match).
           alert = "BackupNotRecent";
           expr = ''
-            time() - kube_cronjob_status_last_successful_time{cronjob=~"backup-daily|nextcloud-db-dump|backup-offsite-copy"}
+            time() - kube_cronjob_status_last_successful_time{cronjob=~"backup-daily|backup-offsite-copy"}
               > 26 * 3600
           '';
           for = "30m";
@@ -122,7 +122,7 @@
           # A scheduled backup job that never succeeded at all.
           alert = "BackupNeverSucceeded";
           expr = ''
-            (time() - kube_cronjob_created{cronjob=~"backup-daily|nextcloud-db-dump|backup-offsite-copy"}) > 26 * 3600
+            (time() - kube_cronjob_created{cronjob=~"backup-daily|backup-offsite-copy"}) > 26 * 3600
               unless on (namespace, cronjob) kube_cronjob_status_last_successful_time
           '';
           for = "30m";

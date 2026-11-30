@@ -19,6 +19,7 @@ rec {
   # notEnforced, or ignored).
   applied = [
     "Type"
+    "ExecCondition"
     "ExecStart"
     "ExecStartPre"
     "ExecStartPost"
@@ -65,6 +66,7 @@ rec {
         "PrivateMounts"
         "MountAPIVFS"
         "TemporaryFileSystem"
+        "RuntimeDirectoryPreserve"
       ];
       instead = "The container has a filesystem of its own (the app's store paths and its volumes, nothing of the node's): a unit can write wherever its user's permissions allow there, and only its volumes are kept.";
     }
@@ -124,6 +126,7 @@ rec {
         "TasksMax"
         "OOMScoreAdjust"
         "IOSchedulingClass"
+        "Slice"
       ];
       instead = "The container's limits (its resources) apply to the app as a whole.";
     }
@@ -134,6 +137,15 @@ rec {
         "Condition*"
       ];
       instead = "A unit's exit is a success only with status 0; a unit that fails restarts the whole app (Kubernetes restarts the pod); every unit starts, whatever its Condition*/Assert* settings.";
+    }
+    {
+      keys = [
+        "ExecReload"
+        "KillMode"
+        "KillSignal"
+        "WatchdogSec"
+      ];
+      instead = "The units stop with the app, each sent SIGTERM (as the pod stops), and are never reloaded: a change makes a new image, and a new pod. No watchdog: Kubernetes' probes watch the app.";
     }
   ];
 
@@ -411,6 +423,7 @@ rec {
               (
                 map toString (
                   lib.toList (sc.ExecStart or [ ])
+                  ++ lib.toList (sc.ExecCondition or [ ])
                   ++ lib.toList (sc.ExecStartPre or [ ])
                   ++ lib.toList (sc.ExecStartPost or [ ])
                 )
@@ -777,6 +790,11 @@ rec {
             ) (map toString (toList (sc.${key} or null)));
           pre = if sc.PermissionsStartOnly or false then rootPre "ExecStartPre" else lines "ExecStartPre";
           step = l: if lib.elem "-" l.prefixes then "${l.run} || true" else "${l.run} || exit $?";
+          # ExecCondition, as systemd: exit 1-254 skips the unit (a success:
+          # nothing to do now), 255 or a signal fails it.
+          condition =
+            l:
+            "${l.run} || { rc=$?; [ $rc -lt 255 ] || exit $rc; echo ${sh "${u.name}: skipped (ExecCondition)"}; exit 0; }";
           env = lib.filterAttrs (_: v: v != null) u.svc.environment;
           envLines = lib.concatMap envWords (toList (sc.Environment or null));
         in
@@ -826,6 +844,7 @@ rec {
               chown -R ${sh "${user}:${group}"} "$CREDENTIALS_DIRECTORY"; chmod -R go-rwx "$CREDENTIALS_DIRECTORY"
             ''}
             ${lib.optionalString (workDir != "") "mkdir -p ${sh workDir}; cd ${sh workDir}"}
+            ${lib.concatMapStrings (l: condition l + "\n") (lines "ExecCondition")}
             ${lib.concatMapStrings (l: step l + "\n") pre}
             ${
               if u.kind == "oneshot" || u.kind == "timer" then

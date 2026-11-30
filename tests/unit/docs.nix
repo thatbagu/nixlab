@@ -8,7 +8,7 @@
 
 {
   # docs/cli.md, generated from the commands (tools/cli.nix): every node
-  # command shows with per-app backups, Longhorn backups and Nextcloud on.
+  # command shows with per-app backups and Longhorn backups on.
   cli-reference = cliReferencePage;
   # The page in docs/ is that one (regenerate: see its first lines).
   cli-docs = pkgs.runCommand "cli-docs" { } ''

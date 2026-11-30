@@ -7,6 +7,8 @@
   tools,
   # The same tools for a repo whose settings are vars.toml or vars.yaml.
   formatTools,
+  # The same, knowing a database's password too (nixlab.database).
+  databaseTools,
   testLib,
 }:
 
@@ -29,6 +31,7 @@ let
   isClusterKey =
     read:
     "[ \"$(nix-instantiate --eval --json -E '(${read}).clusterSshKey')\" = \"\\\"$(cat $HOME/.ssh/nixlab-cluster.pub)\\\"\" ]";
+  dbSecrets = lib.getExe databaseTools.secrets;
   recordingSsh = pkgs.writeShellScriptBin "fake-ssh" ''echo "$@" >> "$HOME/ssh.log"; cat >/dev/null'';
   fakeInstall = pkgs.writeShellScriptBin "fake-install" ''echo "install $*" > "$HOME/install.log"'';
 in
@@ -216,12 +219,16 @@ testLib.mkSandboxTest {
       succeed = "export SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt; echo cf-token | nixlab-secrets set cloudflare_token && [ \"$(sops -d secrets/k8s/dns-system/cloudflare-api-token.yaml | yq -r '.stringData[\"api-token\"] + \"x\"')\" = cf-tokenx ]";
     }
     {
+      desc = "a database's password is generated (with a database: nixlab.database)";
+      succeed = "export SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt; ${dbSecrets} sync >/dev/null && [ -n \"$(${dbSecrets} get myapp_myapp-db_password)\" ]";
+    }
+    {
       desc = "set refuses to replace a database's password without --force (the database keeps the old one), saying how to change it there";
-      succeed = "export SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt; before=$(nixlab-secrets get nextcloud_db_password); ! nixlab-secrets set nextcloud_db_password --generate </dev/null 2>err && grep -q 'ALTER USER nextcloud' err && [ \"$(nixlab-secrets get nextcloud_db_password)\" = \"$before\" ]";
+      succeed = "export SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt; before=$(${dbSecrets} get myapp_myapp-db_password); ! ${dbSecrets} set myapp_myapp-db_password --generate </dev/null 2>err && grep -q 'ALTER USER app' err && [ \"$(${dbSecrets} get myapp_myapp-db_password)\" = \"$before\" ]";
     }
     {
       desc = "and replaces it with --force";
-      succeed = "export SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt; before=$(nixlab-secrets get nextcloud_db_password); nixlab-secrets set nextcloud_db_password --generate --force </dev/null >/dev/null && [ \"$(nixlab-secrets get nextcloud_db_password)\" != \"$before\" ]";
+      succeed = "export SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt; before=$(${dbSecrets} get myapp_myapp-db_password); ${dbSecrets} set myapp_myapp-db_password --generate --force </dev/null >/dev/null && [ \"$(${dbSecrets} get myapp_myapp-db_password)\" != \"$before\" ]";
     }
     {
       desc = "nothing is missing any more";

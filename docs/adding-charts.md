@@ -90,7 +90,7 @@ nixlab.webApp {
 - **Cilium's gateway** (`ingress.implementation = "cilium"`): the Gateway API has no per-route source filter, so lan apps get a second gateway at its own address, `lanGatewayIp` (from your pool, and not the one your router forwards). Its Service takes only the ranges above (`loadBalancerSourceRanges`, enforced by Cilium's load balancer before the traffic reaches Envoy), and Pi-hole resolves lan apps' names to it. On one machine (`profile = "single"`) Cilium isn't supported at all (no address pool), so there it's Traefik.
 - **Without Kubernetes:** Caddy answers lan apps only from `lan.subnet`, `vpn.subnet` and the machine itself.
 
-**How "vpn" works.** The app gets no gateway route, listener or certificate there. Caddy in the WireGuard pod (the one Nextcloud has always been behind) serves its host on the VPN server address (`10.0.100.1`), with a certificate of its own from cert-manager, and proxies to the app's Service; the Service stays, so other apps still reach it. Pi-hole resolves the host to `10.0.100.1`, ExternalDNS leaves it out, and the edge proxy refuses its name. Caddy lets in only VPN addresses (`vpn.subnet`), whatever the peer's group: reaching Caddy isn't forwarding, so the group's `allowedNetworks` don't matter, and anyone else gets `403`. To limit it to some groups, by their users' VPN addresses:
+**How "vpn" works.** The app gets no gateway route, listener or certificate there. Caddy in the WireGuard pod (the one single sign-on is behind) serves its host on the VPN server address (`10.0.100.1`), with a certificate of its own from cert-manager, and proxies to the app's Service; the Service stays, so other apps still reach it. Pi-hole resolves the host to `10.0.100.1`, ExternalDNS leaves it out, and the edge proxy refuses its name. Caddy lets in only VPN addresses (`vpn.subnet`), whatever the peer's group: reaching Caddy isn't forwarding, so the group's `allowedNetworks` don't matter, and anyone else gets `403`. To limit it to some groups, by their users' VPN addresses:
 
 ```nix
 nixlab.webApp {
@@ -347,4 +347,4 @@ For an app that comes as a Helm chart, pin the chart in `charts/` and use `nixla
 
 ## Changing nixlab's own apps
 
-To change Nextcloud, Traefik, monitoring or any other app nixlab runs for you, use `overrides` in `vars.nix`: see [Customizing nixlab](./customizing.md).
+To change Traefik, Pi-hole, monitoring or any other app nixlab runs for you, use `overrides` in `vars.nix`: see [Customizing nixlab](./customizing.md).
