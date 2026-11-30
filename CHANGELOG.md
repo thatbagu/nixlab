@@ -8,7 +8,7 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### New
 
-#### Single sign-on for catalog apps; client secrets for every SSO client (#PR)
+#### Single sign-on for catalog apps; client secrets for every SSO client (#220)
 With `sso.enable`, catalog apps that support it sign VPN users in through Dex, set up by nixlab: Forgejo ("Sign in with VPN": a VPN user gets an account at their first sign-in, even with `signups = false`) and Vaultwarden (Vaultwarden 1.35's SSO; the master password is still asked for). nixlab registers the app's client (id: its name, redirect URIs at its host), generates its secret and gives the app the issuer, client id and secret (a file, read through a systemd credential). On Kubernetes only; `apps.<name>.sso = false` leaves an app out. The catalog page has an SSO column. See [Single Sign-On](https://thatbagu.github.io/nixlab/sso.html#catalog-apps).
 - **Client secrets work for every client** (the v0.32.0 known issue): a client in `sso.clients` is either `public = true` or gets a generated secret, in the Secret `sso-<id>` (key `client-secret`) in its `namespace` (default: its id), and in Dex's environment. Your app reads it like any Secret (e.g. `secretEnv` on `nixlab.webApp`). Nextcloud's goes the same way.
 - **Apps trust Dex with the internal CA:** a catalog app with SSO, without Cloudflare, gets its image's CA bundle plus nixlab's CA (`SSL_CERT_FILE`), as Nextcloud already did; inside the cluster `auth.<domain>` was already rewritten to the VPN pod.
@@ -35,7 +35,7 @@ It creates your lab's repo, writes nixlab's installer to a USB stick (the disk y
 
 ### Breaking
 
-#### Single sign-on clients: generated secrets, no `secretEnv` (#PR)
+#### Single sign-on clients: generated secrets, no `secretEnv` (#220)
 - **`sso.clients.<id>.secretEnv` is removed** (it was never passed to Dex): a client that isn't `public = true` now gets a generated secret, in the Secret `sso-<id>` (key `client-secret`) in the client's `namespace` (default: its id). Remove `secretEnv`, run `nixlab secrets sync`, and point your app at that Secret. Client ids must be lowercase letters, digits and dashes, and can't be `nextcloud` or a catalog app with SSO.
 - **Nextcloud's client secret moved** from the Secret `nextcloud-oidc` (key `secret`) to `sso-nextcloud` (key `client-secret`), with the same value (`sso_nextcloud_client_secret`): run `nixlab secrets sync`, then delete `secrets/k8s/nextcloud/nextcloud-oidc.yaml`.
 - **Dex's email claim** is now `<identity>@auth.<domain>`, a valid address (Forgejo and Vaultwarden need one), instead of the bare user name.
