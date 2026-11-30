@@ -542,10 +542,6 @@
       ) "webApp prefers workers")
     ];
 
-  # The DDNS script run against a fake Cloudflare (a curl that answers from
-  # the URL, and logs every change): a failed lookup creates nothing, a
-  # changed proxied setting is updated, an unchanged record left alone, a
-  # missing one created, and the run fails although the last record worked.
   # The NodePort guard's firewall lines run again on what an older nixlab or
   # a failed run left: a jump of another spec (before --ctdir), the chain
   # still there. A fake iptables keeps the mangle FORWARD rules in a file;
@@ -600,9 +596,10 @@
       touch $out
     '';
 
-  # The firewall's start and reload run NixOS' script again when it fails
-  # (another iptables writer undid its chains mid-run), up to 3 times, then
-  # fail: a script that fails once succeeds, one that always fails fails.
+  # With k3s running, the firewall's start and reload run NixOS' script
+  # again when it fails or leaves chains other than the reference (built
+  # where nothing else writes), up to 3 times, then fail; without k3s, the
+  # script runs once, as it is. A fake iptables keeps the chains in files.
   firewall-retry =
     let
       unit = labs.default.nixosConfigurations.tworker.config.systemd.services.firewall.serviceConfig;
@@ -610,34 +607,66 @@
       retry = lib.head (words unit.ExecReload);
       fakeIptables = pkgs.writeShellScript "iptables" ''
         case "$*" in
-          *"-C INPUT -j nixos-drop") exit 1 ;;
+          "-w -D INPUT -j "*) exit 1 ;;
+          "-w -S "*) cat "$ST/$3" 2>/dev/null || { echo "iptables: No chain/target/match by that name." >&2; exit 1; } ;;
         esac
       '';
+      # The reference's namespace: chains of its own.
+      fakeUnshare = pkgs.writeShellScript "unshare" ''
+        export ST=$ST.ref
+        mkdir -p "$ST"
+        shift
+        exec "$@"
+      '';
+      good = pkgs.writeShellScript "good" ''
+        echo "-A INPUT -j nixos-fw" > "$ST/INPUT"
+        for c in nixos-fw nixos-fw-accept nixos-fw-log-refuse nixos-fw-refuse; do echo "-N $c" > "$ST/$c"; done
+        echo "-A nixos-fw -p tcp -m tcp --dport 22 -j nixos-fw-accept" >> "$ST/nixos-fw"
+      '';
+      # Its first run loses a rule to another writer, then runs as built.
+      flaky = pkgs.writeShellScript "flaky" ''
+        echo x >> "$ST/calls"
+        ${good}
+        if [ "$(wc -l < "$ST/calls")" = 1 ]; then echo "-N nixos-fw" > "$ST/nixos-fw"; fi
+      '';
+      broken = pkgs.writeShellScript "broken" ''
+        echo x >> "$ST/calls"
+        exit 1
+      '';
     in
-    assert lib.hasSuffix "/bin/firewall-reload" (lib.last (words unit.ExecReload));
-    assert lib.hasSuffix "/bin/firewall-start" (lib.last (words unit.ExecStart));
+    assert lib.hasSuffix "/bin/firewall-reload" (lib.elemAt (words unit.ExecReload) 2);
+    assert lib.hasSuffix "/bin/firewall-start" (lib.last (words unit.ExecReload));
+    assert lib.hasSuffix "/bin/firewall-start" (lib.elemAt (words unit.ExecStart) 2);
     assert lib.hasInfix "nixlab-firewall-retry" retry && lib.head (words unit.ExecStart) == retry;
     pkgs.runCommand "firewall-retry" { } ''
       mkdir bin
       cp ${fakeIptables} bin/iptables
-      printf '#!${pkgs.runtimeShell}\nexit 3\n' > bin/systemctl
+      cp ${fakeUnshare} bin/unshare
+      printf '#!${pkgs.runtimeShell}\necho "$K3S"\n' > bin/systemctl
       chmod +x bin/systemctl
-      export PATH=$PWD/bin:$PATH
-      cat > flaky <<'EOF'
-      #!${pkgs.runtimeShell}
-      echo x >> calls
-      [ "$(wc -l < calls)" -ge 2 ]
-      EOF
-      printf '#!${pkgs.runtimeShell}\necho x >> calls\nexit 1\n' > broken
-      chmod +x flaky broken
-      ${retry} ./flaky
-      [ "$(wc -l < calls)" = 2 ]
-      rm calls
-      if ${retry} ./broken; then echo "a broken firewall passed"; exit 1; fi
-      [ "$(wc -l < calls)" = 3 ]
+      export PATH=$PWD/bin:$PATH ST=$PWD/state K3S=active
+      calls() { wc -l < state/calls; }
+      fresh() { rm -rf state state.ref; mkdir state; }
+
+      fresh
+      ${retry} ${flaky} ${good}
+      [ "$(calls)" = 2 ] || { echo "a lost rule wasn't run again"; exit 1; }
+      [ "$(cat state/nixos-fw | wc -l)" = 2 ]
+
+      fresh
+      if ${retry} ${broken} ${good}; then echo "a broken firewall passed"; exit 1; fi
+      [ "$(calls)" = 3 ]
+
+      fresh
+      K3S=inactive ${retry} ${flaky} ${good}
+      [ "$(calls)" = 1 ] || { echo "without k3s, the script should run once"; exit 1; }
       touch $out
     '';
 
+  # The DDNS script run against a fake Cloudflare (a curl that answers from
+  # the URL, and logs every change): a failed lookup creates nothing, a
+  # changed proxied setting is updated, an unchanged record left alone, a
+  # missing one created, and the run fails although the last record worked.
   ddns-script =
     let
       script = (import ../../lib/ddns.nix { inherit lib; }).script {

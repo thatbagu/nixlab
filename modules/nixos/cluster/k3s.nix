@@ -250,12 +250,18 @@ in
     # k3s' network policy controller (kube-router) rewrites the whole filter
     # table: it saves it, works out its own chains, then restores all of it
     # (iptables-restore without --noflush). Whatever the NixOS firewall
-    # changed in between is undone, and a reload that runs then fails
-    # ("Chain 'nixos-fw-accept' does not exist") and leaves the firewall
-    # stopped. No lock covers that window (the xtables lock is per command,
-    # and iptables-nft ignores it), so: run it again when it fails, or when
-    # its chains changed under it right after (k3s running), up to 3 times.
-    # A config that is broken fails all three, as visibly as before.
+    # changed in between is undone: a reload that runs then fails ("Chain
+    # 'nixos-fw-accept' does not exist", "Chain already exists") and leaves
+    # the firewall stopped, or "succeeds" with rules missing, or on top of
+    # the restored copy (two jumps to nixos-fw: every later reload fails, its
+    # script deletes only one). No lock covers that window (the xtables lock
+    # is per command, and iptables-nft ignores it). So the firewall's chains
+    # are also built in a network namespace of their own, where nothing
+    # else writes, as a reference; each run starts from what the script can
+    # handle (a restored copy's extra jumps gone), and runs again when it
+    # fails or its chains differ from the reference, right away or a moment
+    # later (k3s running), up to 3 times. A config that is broken fails all
+    # three, as visibly as before; each failed attempt says why.
     systemd.services.firewall.serviceConfig =
       let
         fw = config.networking.firewall;
@@ -267,34 +273,77 @@ in
             options.systemd.services.definitionsWithLocations
           ).value.firewall.serviceConfig;
         script = cmd: head (splitString " " (removePrefix "@" cmd));
+        # (The IPv4 chains only: k3s' controller restores the IPv6 table only
+        # on a dual-stack cluster, which nixlab doesn't set up.)
         retry = pkgs.writeShellScript "nixlab-firewall-retry" ''
-          # $1: the NixOS firewall script to run (start or reload). (iptables:
-          # on the service's PATH.)
-          intact() {
-            iptables -w -C INPUT -j nixos-fw 2>/dev/null \
-              && ! iptables -w -C INPUT -j nixos-drop 2>/dev/null \
-              && iptables -w -S nixos-fw-accept >/dev/null 2>&1
+          # $1: the NixOS firewall script to run (start or reload); $2: its
+          # start script. (iptables: on the service's PATH.)
+          run=$1
+          start=$2
+          # Without k3s (booting, or another network stack's node): no other
+          # writer, NixOS' script as it is.
+          case $(systemctl is-active k3s.service) in
+            active | activating | reloading) ;;
+            *) exec "$run" ;;
+          esac
+          PATH=$PATH:${
+            makeBinPath [
+              pkgs.util-linux
+              pkgs.diffutils
+            ]
           }
-          chains() { iptables -w -S nixos-fw; iptables -w -S nixos-fw-accept; }
+          chains() {
+            iptables -w -S INPUT | grep -x -- "-A INPUT -j nixos-\(fw\|drop\)"
+            for c in nixos-fw nixos-fw-accept nixos-fw-log-refuse nixos-fw-refuse; do
+              iptables -w -S "$c" 2>&1
+            done
+          }
+          export -f chains
+          # Built once, after the first run (no reload waits for it).
+          reference() {
+            [ -n "''${ref+set}" ] && return 0
+            ref=$(unshare --net ${pkgs.runtimeShell} -c '"$0" >/dev/null 2>&1 && chains' "$start") \
+              || { ref=""; echo "nixlab: the firewall's start script fails on its own too" >&2; }
+            return 0
+          }
+          # A restored copy's jumps the script can't undo: to nixos-drop (a
+          # reload's guard, dropping everything), and a second to nixos-fw.
+          normalize() {
+            while iptables -w -D INPUT -j nixos-drop 2>/dev/null; do :; done
+            while [ "$(iptables -w -S INPUT | grep -cx -- "-A INPUT -j nixos-fw")" -gt 1 ]; do
+              iptables -w -D INPUT -j nixos-fw || break
+            done
+          }
+          # Prints how the chains differ from the reference, if they do.
+          whole() {
+            [ -n "$ref" ] || { echo "no reference"; return 1; }
+            diff <(echo "$ref") <(chains) | grep "^[<>]" | head -n 5 | tr "\n" " " | grep . && return 1
+            return 0
+          }
           for attempt in 1 2 3; do
-            if "$1" && intact; then
+            normalize
+            if ! "$run"; then
+              why="$run failed (its error is above)"
+            elif reference && ! why=$(whole); then
+              why="not as built: $why"
+            else
               # A restore from a copy taken during the run lands a moment
               # later: look again once it would have.
-              systemctl is-active -q k3s.service || exit 0
-              before=$(chains 2>&1)
               sleep 2
-              if intact && [ "$(chains 2>&1)" = "$before" ]; then exit 0; fi
+              if why=$(whole); then exit 0; fi
+              why="changed right after: $why"
             fi
-            echo "nixlab: firewall attempt $attempt failed or was undone by another iptables writer (k3s' network policy controller)" >&2
+            echo "nixlab: firewall attempt $attempt: $why (another iptables writer, k3s' network policy controller, can undo it mid-run)" >&2
             sleep 1
           done
           echo "nixlab: the firewall failed 3 times" >&2
           exit 1
         '';
+        start = script upstream.ExecStart;
       in
       mkIf (fw.enable && fw.backend == "iptables") {
-        ExecStart = mkForce "@${retry} firewall-start ${script upstream.ExecStart}";
-        ExecReload = mkForce "@${retry} firewall-reload ${script upstream.ExecReload}";
+        ExecStart = mkForce "@${retry} firewall-start ${start} ${start}";
+        ExecReload = mkForce "@${retry} firewall-reload ${script upstream.ExecReload} ${start}";
       };
 
     services = {

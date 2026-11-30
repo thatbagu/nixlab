@@ -6,10 +6,10 @@
 #   firewall), and a Service whose pod runs on the other node answers
 # - a pod on the worker resolves cluster names (CoreDNS runs on the master)
 # - the master reaches the worker's kubelet (logs, exec)
-# - the firewall reloads with k3s running, again and again, while something
-#   rewrites the filter table the way k3s' network policy controller does
-#   (save, a moment later restore all of it), and after an older nixlab's
-#   NodePort rule
+# - the firewall reloads with k3s running, again and again, after an older
+#   nixlab's NodePort rule, and when the filter table is rewritten the way
+#   k3s' network policy controller does (save, a moment later restore all
+#   of it) at different moments of a reload
 {
   pkgs,
   lib,
@@ -66,6 +66,36 @@ let
     "[ ${jumps ""} = 2 ]"
   ];
   reloads = "for i in 1 2 3 4 5; do systemctl reload firewall && ${firewallWhole} || exit 1; done";
+  # A reload, and what kube-router's full sync does to the filter table
+  # (iptables-save, then iptables-restore of all of it) landing in it: the
+  # copy taken just before the reload (what failed on hardware: the restore
+  # brings back the old chains and their jump) or during it, restored at
+  # different moments. A reload takes a few seconds here.
+  collision = save: restore: ''
+    systemctl reload firewall & r=$!
+    sleep ${save}; iptables-save -t filter > /run/filter-copy
+    sleep ${restore}; iptables-restore -w -T filter < /run/filter-copy
+    wait $r && ${firewallWhole} || { echo "a rewrite after ${save}s, restored ${restore}s later, broke the firewall"; exit 1; }
+  '';
+  collisions = lib.concatStrings (
+    [
+      # The copy from just before the reload.
+      ''
+        iptables-save -t filter > /run/filter-copy
+        systemctl reload firewall & r=$!
+        sleep 1; iptables-restore -w -T filter < /run/filter-copy
+        wait $r && ${firewallWhole} || { echo "a copy from before the reload, restored during it, broke the firewall"; exit 1; }
+      ''
+    ]
+    ++ map (t: collision t "0.2") [
+      "0.1"
+      "0.8"
+      "1.6"
+      "2.4"
+      "3.2"
+      "4.5"
+    ]
+  );
 in
 testLib.mkVmTest {
   name = "nixlab-multinode";
@@ -146,17 +176,8 @@ testLib.mkVmTest {
         }
         {
           on = "tworker";
-          desc = "another writer restores stale copies of the filter table, like k3s' network policy controller";
-          succeed = "systemd-run --unit=filter-rewriter ${pkgs.bash}/bin/bash -c 'while :; do ${pkgs.iptables}/bin/iptables-save -t filter > /run/filter-copy; sleep 0.3; ${pkgs.iptables}/bin/iptables-restore -w -T filter < /run/filter-copy; sleep 5; done'";
-        }
-        {
-          on = "tworker";
-          desc = "five reloads meanwhile, each leaving the firewall whole (a failed run is run again)";
-          succeed = reloads;
-        }
-        {
-          on = "tworker";
-          succeed = "systemctl stop filter-rewriter && ${firewallWhole}";
+          desc = "k3s' network policy controller's whole-table rewrites (save, restore a moment later) land during reloads: each still leaves the firewall whole";
+          succeed = collisions;
         }
       ];
     }
