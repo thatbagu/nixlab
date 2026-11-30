@@ -2,6 +2,8 @@
 # tests have their own files in tests/ (tools.nix, lifecycle.nix, ...).
 {
   baseVars,
+  expect,
+  is,
   labs,
   lib,
   master,
@@ -642,4 +644,11 @@
     ];
   };
 
+  # Every tool is a command of the nixlab CLI.
+  tools-cli = expect "tools-cli" [
+    (is (
+      builtins.attrNames (removeAttrs tools ([ "nixlab" ] ++ map (c: c.name) tools.nixlab.commands))
+      == [ ]
+    ) "every tool is a nixlab command (tools/default.nix cliCommands)")
+  ];
 }
