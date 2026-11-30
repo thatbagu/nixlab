@@ -38,11 +38,11 @@ graph TD
 
 ## nixlab and your repo
 
-nixlab is a library flake. Your deployment is a separate, small repo (made with `nix flake init -t github:thatbagu/nixlab/v0.33.0`) whose `flake.nix` is one call:
+nixlab is a library flake. Your deployment is a separate, small repo (made with `nix flake init -t github:thatbagu/nixlab/v0.34.0`) whose `flake.nix` is one call:
 
 ```nix
 # flake.nix
-inputs.nixlab.url = "github:thatbagu/nixlab/v0.33.0";
+inputs.nixlab.url = "github:thatbagu/nixlab/v0.34.0";
 outputs = { nixlab, ... }: nixlab.lib.mkFlake { src = ./.; };
 ```
 
@@ -80,14 +80,14 @@ Inside nixlab (`lib.mkNixlab`, `lib/build/mk-nixlab.nix`), your vars reach every
 
 2. **`modules/nixos/base/node.nix`** looks up `vars.nodes.${hostname}` to set `diskConfig.device`, `diskConfig.espSize`, and the `master` flag for k3s.
 
-3. **`modules/vars/derive.nix`** derives the Kubernetes-side settings (namespaces, IP pools, TLS issuers, `gitRepository`, which built-in apps are on) from it. Every [nixidy](https://nixidy.dev) module reads those. CI renders the nixidy environment (`.#homelab`) into `renderedBranch`, which Argo CD (or Flux) syncs.
+3. **`modules/vars/derived.nix`** derives the Kubernetes-side settings (namespaces, IP pools, TLS issuers, `gitRepository`, which built-in apps are on) from it. Every [nixidy](https://nixidy.dev) module reads those. CI renders the nixidy environment (`.#homelab`) into `renderedBranch`, which Argo CD (or Flux) syncs.
 
 ```mermaid
 graph LR
     V["vars.nix"]
     F["mkFlake / mkNixlab\nnixosConfigurations\ncolmena"]
     N["base/node.nix\ndiskConfig\nk3s.master"]
-    K["vars/derive.nix\nnixidy modules"]
+    K["vars/derived.nix\nnixidy modules"]
     R["CI render\n→ renderedBranch"]
     A["Argo CD or Flux\nin the cluster"]
 

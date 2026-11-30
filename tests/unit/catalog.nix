@@ -10,6 +10,7 @@
   mkTools,
   object,
   pkgs,
+  typedVars,
   variants,
 }:
 
@@ -256,17 +257,21 @@
         (
           (import ../../modules/k8s/catalog.nix {
             inherit lib;
-            userVars.apps = {
-              signal-proxy = {
-                enable = true;
-                host = "proxy.example.org";
-              };
-              telegram-proxy = {
-                enable = true;
-                node = "tmaster";
-                auth = true;
-              };
-            };
+            userVars = typedVars (
+              lib.recursiveUpdate baseVars {
+                apps = {
+                  signal-proxy = {
+                    enable = true;
+                    host = "proxy.example.org";
+                  };
+                  telegram-proxy = {
+                    enable = true;
+                    node = "tmaster";
+                    auth = true;
+                  };
+                };
+              }
+            );
           }).formErrors == [
             "apps.signal-proxy.host: signal-proxy is placed and routed by the platform (the edge proxy, at its fixed name), not as an app: remove the setting"
             "apps.telegram-proxy.node: telegram-proxy is placed and routed by the platform (the edge proxy, at its fixed name), not as an app: remove the setting"
@@ -275,7 +280,7 @@
           &&
             (import ../../modules/k8s/catalog.nix {
               inherit lib;
-              userVars.apps.signal-proxy.enable = true;
+              userVars = typedVars (lib.recursiveUpdate baseVars { apps.signal-proxy.enable = true; });
             }).formErrors == [ ]
         )
         "the proxies' host, node and auth are refused, not silently ignored (the platform places and routes them)"
@@ -459,7 +464,7 @@
         (lib.findFirst (a: a.name == "nextcloud") null
           (import ../../modules/k8s/catalog.nix {
             inherit lib;
-            userVars = lib.recursiveUpdate baseVars ssoOverrides;
+            userVars = typedVars (lib.recursiveUpdate baseVars ssoOverrides);
           }).kubernetesApps
         )
         settings
@@ -757,6 +762,8 @@
     let
       extraCatalog = ../catalog;
       c = (import ../../lib { inherit lib extraCatalog; }).catalog;
+      # vars.nix as typed settings, with these entries (mkNixlab's view).
+      typedWith = vars: (import ../../modules/vars { inherit lib; } { inherit vars extraCatalog; }).vars;
       labWith =
         apps:
         mkTestLab {
@@ -790,21 +797,23 @@
         apps:
         import ../../modules/k8s/catalog.nix {
           inherit lib extraCatalog;
-          userVars = lib.recursiveUpdate baseVars { inherit apps; };
+          userVars = typedWith (lib.recursiveUpdate baseVars { inherit apps; });
         };
       refused = apps: !(builtins.tryEval (labWith apps).nixidyEnv.environmentPackage.drvPath).success;
       appsData = import ../../lib/build/apps-data.nix {
         inherit lib extraCatalog;
         config = env;
-        userVars = lib.recursiveUpdate baseVars {
-          apps = {
-            whoami.enable = true;
-            jellyfin = {
-              enable = true;
-              runtime = "native";
+        userVars = typedWith (
+          lib.recursiveUpdate baseVars {
+            apps = {
+              whoami.enable = true;
+              jellyfin = {
+                enable = true;
+                runtime = "native";
+              };
             };
-          };
-        };
+          }
+        );
       };
       chart = labWith {
         chartdemo = {
@@ -1066,13 +1075,15 @@
     let
       extraCatalog = ../catalog;
       c = (import ../../lib { inherit lib extraCatalog; }).catalog;
+      # vars.nix as typed settings, with these entries (mkNixlab's view).
+      typedWith = vars: (import ../../modules/vars { inherit lib; } { inherit vars extraCatalog; }).vars;
       both = lib.filterAttrs (_: e: e ? native && e ? kubernetes) c.entries;
       sides =
         name: e:
         let
           k8s = import ../../modules/k8s/catalog.nix {
             inherit lib extraCatalog;
-            userVars = lib.recursiveUpdate baseVars { apps.${name}.enable = true; };
+            userVars = typedWith (lib.recursiveUpdate baseVars { apps.${name}.enable = true; });
           };
           app = k8s.settingsOf name { enable = true; };
           k = k8s.kubernetesArgs name app;

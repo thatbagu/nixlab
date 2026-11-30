@@ -74,6 +74,9 @@ let
     {
       admin off
       auto_https off
+      # A restart (certificate renewal) waits at most this long for open
+      # requests (one long download), not forever, with every site down.
+      grace_period 10s
     }
     ${vpnSites}
   '';
@@ -130,6 +133,9 @@ let
     {
       admin off
       auto_https off
+      # A restart (certificate renewal) waits at most this long for open
+      # requests (one long download), not forever, with every site down.
+      grace_period 10s
     }
 
     :443 {
@@ -195,7 +201,8 @@ let
     ) restrictedUsers
   );
 
-  # Generate WireGuard server configuration
+  # Generate WireGuard server configuration (its peers: setupScript adds
+  # them, each only with a valid key)
   generateServerConfig = ''
     [Interface]
     Address = ${vars.vpn.serverIp}/24
@@ -224,14 +231,124 @@ let
     PostDown = iptables -D FORWARD -i wg0 -j WG-PEERS
     PostDown = iptables -F WG-PEERS
     PostDown = iptables -X WG-PEERS
+  '';
 
-    ${concatStringsSep "\n\n" (
-      mapAttrsToList (name: user: ''
-        [Peer]
-        PublicKey = __${toUpper name}_PUBLIC_KEY__
-        AllowedIPs = ${user.ip}/32
-      '') enabledUsers
+  # The init container's script: wg0.conf from the template and the keys in
+  # wireguard-secrets. A peer whose key isn't there (yet: Argo CD syncs this
+  # app and nixlab-secrets independently) or isn't a WireGuard key is left
+  # out, loudly, and the others work: with an empty or broken PublicKey
+  # wg-quick refuses the whole file, and wg0 stays down for everyone while
+  # the pod shows Running. Without the server's own key there's no VPN:
+  # that fails the pod.
+  setupScript = ''
+    # Fail the pod on any error: a half-written config looks like a
+    # working VPN that never comes up.
+    set -e
+
+    # Copy template to the config directory (a fresh volume doesn't
+    # have wg_confs yet).
+    mkdir -p /config/wg_confs
+    conf=/config/wg_confs/wg0.conf
+    cp /config-template/wg0.conf.template "$conf"
+
+    # A key from wireguard-secrets, if it's there and a WireGuard key (44
+    # characters of base64). Read into a variable first: in
+    # sed "s|..|$(cat ..)|" a failing cat doesn't fail the line.
+    key() {
+      k=$(cat "/secrets/$1" 2>/dev/null) || return 1
+      printf '%s' "$k" | grep -Eqx '[A-Za-z0-9+/]{43}=' || return 1
+      printf '%s' "$k"
+    }
+
+    if ! server_key=$(key server-private-key); then
+      echo "ERROR: wireguard-secrets has no valid server-private-key: no VPN without it." >&2
+      exit 1
+    fi
+    sed -i "s|__SERVER_PRIVATE_KEY__|$server_key|" "$conf"
+
+    # Each user's peer: name, its key in wireguard-secrets, address.
+    peers=0 missing=0
+    peer() {
+      if k=$(key "$2"); then
+        printf '\n[Peer]\nPublicKey = %s\nAllowedIPs = %s/32\n' "$k" "$3" >> "$conf"
+        peers=$((peers + 1))
+      else
+        echo "WARNING: VPN user $1 left out: wireguard-secrets has no valid key $2 (yet?). The other users work; restart the pod once it's there." >&2
+        missing=$((missing + 1))
+      fi
+    }
+    ${concatStringsSep "\n" (
+      mapAttrsToList (
+        name: user:
+        "peer ${
+          lib.escapeShellArgs [
+            name
+            user.publicKeySecret
+            user.ip
+          ]
+        }"
+      ) enabledUsers
     )}
+
+    # For client configs, replace server public key and endpoint
+    SERVER_PUBLIC_KEY=$(cat /secrets/server-public-key)
+    WG_ENDPOINT=$(cat /secrets/wg-server-endpoint)
+
+    # Replace placeholders in all client config files
+    for file in /config-template/*; do
+      if [[ $file != *.template ]]; then
+        filename=$(basename "$file")
+        cp "$file" "/config/$filename"
+        sed -i "s|__SERVER_PUBLIC_KEY__|$SERVER_PUBLIC_KEY|g" "/config/$filename"
+        sed -i "s|__WG_SERVER_ENDPOINT__|$WG_ENDPOINT|g" "/config/$filename"
+      fi
+    done
+
+    # Set proper permissions
+    chmod 600 "$conf"
+
+    echo "WireGuard config ready with $peers users ($missing left out)"
+  '';
+
+  # The Caddy container's command (see it there).
+  caddyWrapper = ''
+    run() {
+      awk -v certs=/certs ${lib.escapeShellArg caddySites} /etc/caddy/Caddyfile > /tmp/Caddyfile
+      caddy run --config /tmp/Caddyfile --adapter caddyfile & pid=$!
+    }
+    certs() { cat /certs/*/tls.crt | sha256sum; } 2>/dev/null
+    trap 'kill -TERM $pid 2>/dev/null; wait $pid; exit 0' TERM INT
+    seen=$(certs); run
+    while :; do
+      sleep 60 & wait $!
+      kill -0 $pid 2>/dev/null || exit 1
+      now=$(certs)
+      [ "$now" = "$seen" ] && continue
+      echo "certificate renewed: restarting Caddy"
+      kill -TERM $pid; wait $pid; seen=$now; run
+    done
+  '';
+  # The Caddyfile without the sites whose certificate (tls /certs/<Secret>/)
+  # isn't there yet: each top-level block, kept if every file it names is.
+  caddySites = ''
+    function there(f, l) { if ((getline l < f) > 0) { close(f); return 1 } return 0 }
+    function keep(b, s) {
+      while (match(b, "tls /certs/[^/]+/")) {
+        s = substr(b, RSTART + 11, RLENGTH - 12)
+        if (!there(certs "/" s "/tls.crt") || !there(certs "/" s "/tls.key")) {
+          print "no certificate " s " yet: its site waits" > "/dev/stderr"
+          return 0
+        }
+        b = substr(b, RSTART + RLENGTH)
+      }
+      return 1
+    }
+    {
+      block = block $0 "\n"
+      depth += gsub(/[{]/, "{") - gsub(/[}]/, "}")
+      if (depth == 0) { if (keep(block)) printf "%s", block; block = "" }
+    }
+    END { printf "%s", block }
   '';
 
   # Generate client configs
@@ -360,47 +477,7 @@ let
                 "/bin/sh"
                 "-c"
               ];
-              args = [
-                ''
-                  # Fail the pod on any error: a half-written config looks like a
-                  # working VPN that never comes up.
-                  set -e
-
-                  # Copy template to the config directory (a fresh volume doesn't
-                  # have wg_confs yet).
-                  mkdir -p /config/wg_confs
-                  cp /config-template/wg0.conf.template /config/wg_confs/wg0.conf
-
-                  # Replace server private key
-                  sed -i "s|__SERVER_PRIVATE_KEY__|$(cat /secrets/server-private-key)|g" /config/wg_confs/wg0.conf
-
-                  # Replace user public keys from SOPS secrets
-                  ${concatStringsSep "\n" (
-                    mapAttrsToList (name: user: ''
-                      sed -i "s|__${toUpper name}_PUBLIC_KEY__|$(cat /secrets/${user.publicKeySecret})|g" /config/wg_confs/wg0.conf
-                    '') enabledUsers
-                  )}
-
-                  # For client configs, replace server public key and endpoint
-                  SERVER_PUBLIC_KEY=$(cat /secrets/server-public-key)
-                  WG_ENDPOINT=$(cat /secrets/wg-server-endpoint)
-
-                  # Replace placeholders in all client config files
-                  for file in /config-template/*; do
-                    if [[ $file != *.template ]]; then
-                      filename=$(basename "$file")
-                      cp "$file" "/config/$filename"
-                      sed -i "s|__SERVER_PUBLIC_KEY__|$SERVER_PUBLIC_KEY|g" "/config/$filename"
-                      sed -i "s|__WG_SERVER_ENDPOINT__|$WG_ENDPOINT|g" "/config/$filename"
-                    fi
-                  done
-
-                  # Set proper permissions
-                  chmod 600 /config/wg_confs/wg0.conf
-
-                  echo "WireGuard config ready with ${toString (builtins.length (builtins.attrNames enabledUsers))} users"
-                ''
-              ];
+              args = [ setupScript ];
               volumeMounts = [
                 {
                   name = "config-template";
@@ -421,8 +498,8 @@ let
             {
               name = "wireguard";
               # Pinned to a digest so the image can't change without a commit.
-              image = "lscr.io/linuxserver/wireguard@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90";
-              # Pinned by digest; also covers tagless references (offline tests).
+              image = "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90";
+              # Pinned by digest; also covers digest-stripped references (offline tests).
               imagePullPolicy = "IfNotPresent";
               env = [
                 {
@@ -509,24 +586,14 @@ let
             image = "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0";
             # Caddy reads its certificates once, at start, and its admin API
             # (reload) is off: when cert-manager renews one, the process
-            # restarts, or it would serve the old one until it expired.
+            # restarts, or it would serve the old one until it expired. It
+            # serves only the sites whose certificate is there (cert-manager
+            # may not have issued one yet: Caddy refuses a config with a
+            # missing file), and restarts when one appears.
             command = [
               "sh"
               "-c"
-              ''
-                run() { caddy run --config /etc/caddy/Caddyfile --adapter caddyfile & pid=$!; }
-                certs() { cat /certs/*/tls.crt | sha256sum; }
-                trap 'kill -TERM $pid 2>/dev/null; wait $pid; exit 0' TERM INT
-                seen=$(certs); run
-                while :; do
-                  sleep 60 & wait $!
-                  kill -0 $pid 2>/dev/null || exit 1
-                  now=$(certs)
-                  [ "$now" = "$seen" ] && continue
-                  echo "certificate renewed: restarting Caddy"
-                  kill -TERM $pid; wait $pid; seen=$now; run
-                done
-              ''
+              caddyWrapper
             ];
             ports = [
               {
@@ -643,9 +710,13 @@ let
             {
               # Every certificate, at /certs/<Secret>/tls.{crt,key}.
               name = "certs";
+              # Optional: until cert-manager has issued one (Let's Encrypt
+              # down, a rate limit), the pod still starts, with WireGuard;
+              # Caddy serves the sites whose certificate is there.
               projected.sources = map (secret: {
                 secret = {
                   name = secret;
+                  optional = true;
                   items =
                     map
                       (key: {

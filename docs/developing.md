@@ -28,7 +28,7 @@ nixlab render                                    # in the lab's dev shell: the m
 | `lib/` | the shared library, given to every part as `nixlab`: `nodes`, `priorities`, `oci` (a NixOS app as a container), `catalog`, the app helpers (`apps/`: `web-app.nix`, `app.nix`, `compose-app.nix`, `chart-app.nix`, `database.nix`, and what they share). `build/` holds what assembles a lab rather than what's in it: `mk-nixlab.nix`, `mk-flake.nix` (with `vars-file.nix`, reading a repo's settings) and `apps-data.nix` (what the tools know about the apps) |
 | `modules/nixos/` | what runs on the nodes: `base/` on every node (`node.nix`, the entry point; packages, SOPS, impermanence, disks, encryption, upgrades), `cluster/` k3s and the master's side of the cluster (its bootstrap, the handover to GitOps, its node commands), `native/` the gateway, VPN, monitoring and apps without Kubernetes, `extras/` NAS, power, Tailscale and the tunnel |
 | `modules/k8s/` | the Kubernetes render, as nixidy modules: the platform (`platform/`), the built-in apps (`apps/`), the catalog's wiring, the GitOps engines, network stacks and gateways (`backends/`), the Secrets' declarations (`secrets/`), the pinned charts (`charts/`) |
-| `modules/vars/` | the typed `vars.nix` settings (`options.nix`), the settings derived from them for both sides (`derive.nix`) and the Settings Reference generator |
+| `modules/vars/` | the typed `vars.nix` settings (`options.nix`), the settings derived from them for both sides, and the checks across settings (`derived.nix`) and the Settings Reference generator |
 | `catalog/` | the app catalog: one data file per app, and the page generator |
 | `tools/` | the `nixlab` commands (one `writeShellApplication` each), `nixlab.sh`, the `nixlab` command itself (`cli.nix`) and the local VM (`local-vm.nix`) |
 | `template/` | the starter lab repo users get from `nix flake init` |
@@ -44,7 +44,7 @@ A lab is assembled in one place: `lib/build/mk-nixlab.nix` evaluates the user's 
 ## Adding a setting
 
 1. Declare it in `modules/vars/options.nix` with its type, default and a `description` written for someone who doesn't know Nix. Defaults that follow other settings use `defaultText`.
-2. Read it where it's used. Kubernetes modules get derived values from `modules/vars/derive.nix` (`vars.features.*` for what's on); NixOS modules get the typed settings.
+2. Read it where it's used. Kubernetes modules get derived values from `modules/vars/derived.nix` (`vars.features.*` for what's on); NixOS modules get the typed settings.
 3. If a combination can't work, add an assertion with a message that says what to do, and a case in the `validation` check.
 4. Add a test configuration to `variants` in `tests/labs.nix` that turns it on: it gets evaluation and render checks for free. Then a few assertions in `features` (`tests/unit/features.nix`). See [Testing & CI](./testing.md#where-tests-live) for where the other kinds of test go.
 5. Regenerate the Settings Reference (a check fails until you do):

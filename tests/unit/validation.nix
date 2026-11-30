@@ -19,6 +19,13 @@
       typedVars =
         changes:
         import ../../modules/vars { inherit lib; } { vars = lib.recursiveUpdate baseVars changes; };
+      # A setting its type refuses (the module system's message names it).
+      refused = changes: !(builtins.tryEval ((typedVars changes).check true)).success;
+      # The modules' view (derive.nix) of a whole vars.nix.
+      derivedOf =
+        vars:
+        import ../../modules/vars/derive.nix
+          (import ../../modules/vars { inherit lib; } { inherit vars; }).vars;
     in
     expect "validation" [
       (is (
@@ -29,10 +36,7 @@
           "statusPage: exposure = \"vpn\" serves it only through the VPN, which is off: turn the VPN on (vpn.enable = true), or use \"lan\""
         ]
         && (k8sVars { statusPage.exposure = "vpn"; }).errors == [ ]
-        &&
-          (k8sVars { statusPage.exposure = "everyone"; }).errors == [
-            "statusPage: exposure must be \"public\", \"lan\", \"vpn\" or \"none\", not \"everyone\""
-          ]
+        && refused { statusPage.exposure = "everyone"; }
         && (k8sVars { statusPage.exposure = "public"; }).errors == [ ]
       ) "exposure: \"vpn\" without the VPN and unknown levels are refused, with what to use")
       (is (lib.all (
@@ -65,20 +69,16 @@
           };
         }).backups.errors
       ) "per-app backups need an S3 target")
-      (is (lib.elem "backups.apps.volumes: \"nope\" must look like <namespace>/<claim>"
-        (k8sVars {
-          backups = {
-            target = "s3://b@r/p";
-            apps = {
-              enable = true;
-              volumes = [ "nope" ];
-            };
+      (is (refused {
+        backups = {
+          target = "s3://b@r/p";
+          apps = {
+            enable = true;
+            volumes = [ "nope" ];
           };
-        }).backups.errors
-      ) "a malformed per-app backup volume is refused")
-      (is (lib.elem "gitops.engine must be \"argocd\" or \"flux\", got \"fluxcd\""
-        (k8sVars { gitops.engine = "fluxcd"; }).errors
-      ) "an unknown GitOps engine is refused")
+        };
+      }) "a malformed per-app backup volume is refused")
+      (is (refused { gitops.engine = "fluxcd"; }) "an unknown GitOps engine is refused")
       (is (lib.elem
         "network.stack = \"cilium\" needs the first master's fixed address (nodes.<name>.address): Cilium replaces kube-proxy and reaches the API server there"
         (k8sVars { network.stack = "cilium"; }).errors
@@ -100,7 +100,7 @@
         }).errors
       ) "Cilium without metallbPool is refused (its address pool would be empty)")
       (is (lib.any (lib.hasPrefix "network.stack = \"cilium\" doesn't work with profile = \"single\"")
-        (import ../../modules/vars/derive.nix (
+        (derivedOf (
           lib.recursiveUpdate baseVars singleNode.overrides
           // {
             inherit (singleNode.replace) nodes;
@@ -176,20 +176,13 @@
         in
         !r.success
       ) "a wrong type is refused")
-      (is (lib.elem
-        "nodes.tmaster.disk must be a device path like \"/dev/sda\" or \"/dev/nvme0n1\" (lsblk lists them), got \"sda\""
-        (k8sVars { nodes.tmaster.disk = "sda"; }).errors
-      ) "a disk without /dev/ is refused")
-      (is (lib.any (lib.hasPrefix "timezone = \"Moscow\" isn't a time zone")
-        (k8sVars { timezone = "Moscow"; }).errors
-      ) "a city alone isn't a time zone")
-      (is (
-        !lib.any (lib.hasPrefix "timezone") (
-          (k8sVars { timezone = "America/Argentina/Buenos_Aires"; }).errors
-          ++ (k8sVars { timezone = "UTC"; }).errors
-          ++ (k8sVars { timezone = "Etc/GMT+5"; }).errors
-        )
-      ) "real time zones are accepted")
+      (is (refused { nodes.tmaster.disk = "sda"; }) "a disk without /dev/ is refused")
+      (is (refused { timezone = "Moscow"; }) "a city alone isn't a time zone")
+      (is (lib.all (timezone: !refused { inherit timezone; }) [
+        "America/Argentina/Buenos_Aires"
+        "UTC"
+        "Etc/GMT+5"
+      ]) "real time zones are accepted")
       (is (
         let
           t = import ../../modules/vars { inherit lib; } {
@@ -210,12 +203,164 @@
         && !lib.any (lib.hasInfix "isn't a nixlab setting") t.warnings
         && (t.check true)
       ) "extraVarsModules: settings of your own are typed and passed on")
+      (is (
+        let
+          t = import ../../modules/vars { inherit lib; } {
+            vars = baseVars // {
+              myapp.replicas = 0;
+            };
+            extraVarsModules = [
+              (
+                { config, ... }:
+                {
+                  options.myapp.replicas = lib.mkOption { type = lib.types.int; };
+                  config.assertions = [
+                    {
+                      assertion = config.myapp.replicas > 0;
+                      message = "myapp.replicas must be at least 1";
+                    }
+                  ];
+                }
+              )
+            ];
+          };
+        in
+        t.vars._nixlab.derived.errors == [ "myapp.replicas must be at least 1" ]
+      ) "extraVarsModules: checks of your own are reported with nixlab's")
+      (is (
+        let
+          once = (typedVars { }).vars;
+          twice = (import ../../modules/vars { inherit lib; } { vars = once; }).vars;
+        in
+        removeAttrs twice [ "_nixlab" ] == removeAttrs once [ "_nixlab" ]
+        && twice._nixlab.derived.errors == once._nixlab.derived.errors
+        && twice._nixlab.derived.layers == once._nixlab.derived.layers
+      ) "typed settings given again (mkTools with a lab's userVars) evaluate to themselves")
+      (is (
+        let
+          t = typedVars { derived.layers.metallb = false; };
+          t' = typedVars { _nixlab.derived.domain = "elsewhere.example.org"; };
+        in
+        lib.any (lib.hasInfix "\"derived\" isn't a nixlab setting") t.warnings
+        && t.vars._nixlab.derived.layers.metallb == (typedVars { }).vars._nixlab.derived.layers.metallb
+        && lib.any (lib.hasInfix "\"_nixlab\" isn't a nixlab setting") t'.warnings
+        && t'.vars._nixlab.derived.domain == baseVars.domain
+      ) "what's derived can't be set in vars.nix: derived and _nixlab are pointed out and ignored")
+      (is (
+        let
+          t = import ../../modules/vars { inherit lib; } {
+            vars = baseVars // {
+              derived = 2;
+            };
+            extraVarsModules = [
+              {
+                options.derived = lib.mkOption {
+                  type = lib.types.int;
+                  default = 1;
+                };
+              }
+            ];
+          };
+        in
+        t.check true && t.vars.derived == 2 && t.vars._nixlab.derived.errors == [ ]
+      ) "extraVarsModules: a setting of your own may be called derived (nixlab's are under _nixlab)")
+      (is (
+        let
+          about = setting: lib.any (lib.hasPrefix "${setting}: give ");
+          missing = setting: overrides: about setting (k8sVars (overrides // { ${setting} = null; })).errors;
+        in
+        # Several machines: MetalLB's, Cilium's or k3s' own load balancer.
+        lib.all
+          (
+            overrides:
+            missing "nginxIp" overrides && missing "piholeIp" overrides && missing "wireguardIp" overrides
+          )
+          [
+            { metallb.enable = true; }
+            { metallb.enable = false; }
+            {
+              network.stack = "cilium";
+              nodes.tmaster.address = "192.168.1.10";
+            }
+          ]
+        # Only what's on needs its address.
+        && !missing "nginxIp" { ingress.enable = false; }
+        && !missing "piholeIp" { pihole.enable = false; }
+        && !missing "wireguardIp" { vpn.enable = false; }
+        && !lib.any (s: missing s { kubernetes.enable = false; }) [
+          "nginxIp"
+          "piholeIp"
+          "wireguardIp"
+        ]
+        && missing "nginxIp" {
+          ingress.enable = false;
+          tunnel = {
+            enable = true;
+            server = "203.0.113.7:2333";
+          };
+        }
+        && (k8sVars { }).errors == [ ]
+      ) "nginxIp, piholeIp and wireguardIp are needed on several machines, by what's on")
+      (is (
+        let
+          single = lib.recursiveUpdate baseVars singleNode.overrides // {
+            inherit (singleNode.replace) nodes;
+            nginxIp = null;
+            piholeIp = null;
+            wireguardIp = null;
+          };
+          d = derivedOf single;
+        in
+        d.errors == [ ]
+        && d.ipPools.nginxExternal == d.singleNode.address
+        && d.ipPools.pihole == d.singleNode.address
+        && d.ipPools.wireguard == d.singleNode.address
+      ) "one machine: the services are on the node's address, no nginxIp, piholeIp or wireguardIp needed")
+      (is (
+        let
+          d = k8sVars {
+            nodes = {
+              # Keys sorted the other way round: the first master is by hostname.
+              a = {
+                hostname = "zmaster";
+                master = true;
+                disk = "/dev/vda";
+                address = "192.168.1.12";
+              };
+              b = {
+                hostname = "mmaster";
+                master = true;
+                disk = "/dev/vda";
+                address = "192.168.1.11";
+              };
+              c = {
+                hostname = "amaster";
+                master = true;
+                disk = "/dev/vda";
+                address = "192.168.1.10";
+              };
+            };
+          };
+        in
+        d.apiServer == "192.168.1.10"
+        && d.isNode "a"
+        && d.isNode "amaster"
+        && !d.isNode "zz"
+        && !d.isNode null
+        && (k8sVars { nodes.tmaster.master = false; }).apiServer == null
+      ) "the API server is the first master by hostname, and a node is named by its key or hostname")
+      (is (
+        let
+          d = k8sVars { };
+        in
+        !(d ? nodeErrors) && !(d.ddns ? errors) && !(d.sso ? errors)
+      ) "no unread error lists: every check is in errors")
       (is (lib.elem "profile = \"single\" is for one node: nodes has 2"
         (k8sVars { profile = "single"; }).errors
       ) "the single profile refuses two nodes")
       (is (lib.elem
         "profile = \"single\": give the node its fixed address (nodes.tmaster.address): every service is reached there"
-        (import ../../modules/vars/derive.nix (
+        (derivedOf (
           baseVars
           // {
             profile = "single";
@@ -228,7 +373,7 @@
         )).errors
       ) "the single profile needs the node's address")
       (is (lib.elem "edge.enable needs its own address: not with profile = \"single\""
-        (import ../../modules/vars/derive.nix (
+        (derivedOf (
           baseVars
           // {
             profile = "single";
@@ -285,14 +430,20 @@
           };
         }).errors
       ) "a UPS on an unknown node is refused")
-      (is (lib.elem "nodes.tworker.wakeOnLan.mac must look like \"aa:bb:cc:dd:ee:ff\""
-        (k8sVars {
+      (is (refused {
+        nodes.tworker.wakeOnLan = {
+          interface = "eth0";
+          mac = "nope";
+        };
+      }) "a malformed Wake-on-LAN MAC is refused")
+      (is (
+        !refused {
           nodes.tworker.wakeOnLan = {
             interface = "eth0";
-            mac = "nope";
+            mac = "aa:BB:cc:dd:ee:ff";
           };
-        }).errors
-      ) "a malformed Wake-on-LAN MAC is refused")
+        }
+      ) "a Wake-on-LAN MAC is fine in either case")
       (is (lib.elem "tailscale.routers: \"nope\" isn't one of your nodes"
         (k8sVars {
           tailscale = {
@@ -307,9 +458,7 @@
       (is (lib.elem "nodes: at least one node needs master = true"
         (k8sVars { nodes.tmaster.master = false; }).errors
       ) "no master is refused")
-      (is (lib.elem "nodes.tmaster.address must be an IPv4 address like \"192.168.1.10\", got \"tmaster\""
-        (k8sVars { nodes.tmaster.address = "tmaster"; }).errors
-      ) "a malformed address is refused")
+      (is (refused { nodes.tmaster.address = "tmaster"; }) "a malformed address is refused")
       (is (lib.elem "edge.enable needs ingress.enable = true"
         (k8sVars {
           edge.enable = true;
@@ -338,9 +487,8 @@
           ];
         }).errors
       ) "a DDNS record outside its zone")
-      (is (lib.elem "cloudflare.publicIp: home isn't an IPv4 address (like 203.0.113.7)"
-        (k8sVars { cloudflare.publicIp = "home"; }).errors
-      ) "a public IP that isn't one is reported")
+      (is (refused { cloudflare.publicIp = "home"; }) "a public IP that isn't one is refused")
+      (is (refused { lanGatewayIp = "192.168.1.300"; }) "a lan gateway address that isn't one is refused")
       (is
         (
           (k8sVars {
@@ -367,10 +515,7 @@
               bob.ssoUser = "ally";
             };
           }).errors == [ ]
-          &&
-            (k8sVars { wireguardUsers.alice.ssoUser = "Ally Smith"; }).errors == [
-              "wireguardUsers.alice.ssoUser = \"Ally Smith\": lowercase letters, digits, '.', '_' and '-', starting with a letter or digit"
-            ]
+          && refused { wireguardUsers.alice.ssoUser = "Ally Smith"; }
           &&
             (k8sVars { wireguardUsers.alice.ssoUser = "admin"; }).errors == [
               "wireguardUsers.alice.ssoUser = \"admin\": that's the name apps give their local admin (admin, nixlab): pick another"
@@ -398,19 +543,23 @@
       (is (
         (import ../../modules/k8s/catalog.nix {
           inherit lib;
-          userVars = {
-            kubernetes.enable = false;
-            apps.telegram-proxy.enable = true;
-          };
+          userVars =
+            (typedVars {
+              kubernetes.enable = false;
+              apps.telegram-proxy.enable = true;
+            }).vars;
         }).formErrors == [ "apps.telegram-proxy (Kubernetes only): needs kubernetes.enable = true" ]
       ) "a proxy without k3s is reported: it runs only on Kubernetes")
       (is (
         (import ../../modules/k8s/catalog.nix {
           inherit lib;
-          userVars.apps.signal-proxy = {
-            enable = true;
-            native.foo = 1;
-          };
+          userVars =
+            (typedVars {
+              apps.signal-proxy = {
+                enable = true;
+                native.foo = 1;
+              };
+            }).vars;
         }).formErrors == [
           "apps.signal-proxy.native: signal-proxy has no NixOS form to apply it to (it runs only on Kubernetes)"
         ]
@@ -448,10 +597,11 @@
           }).nixosConfigurations.tmaster.config.system.build.toplevel.drvPath
         ).success
       ) "the nodes refuse a broken combination")
-      (is (
-        (k8sVars { vpn.subnet = "10.8.0.0/16"; }).vpn.errors
-        == [ "vpn.subnet must be a /24 like \"10.0.100.0/24\", got \"10.8.0.0/16\"" ]
-      ) "a VPN subnet that isn't a /24 is reported")
+      (is (lib.all refused [
+        { vpn.subnet = "10.8.0.0/16"; }
+        { vpn.subnet = "10.8.0.1/24"; }
+        { vpn.subnet = "10.8.300.0/24"; }
+      ]) "a VPN subnet that isn't a /24 is refused")
       (is (
         (k8sVars { vpn.subnet = "10.8.0.0/24"; }).vpn.errors == [
           "wireguardUsers.alice.ip (10.0.100.2) isn't in vpn.subnet 10.8.0.0/24"

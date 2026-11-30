@@ -67,7 +67,7 @@ let
     appsData = import ./apps-data.nix {
       inherit lib pkgs extraCatalog;
       inherit (lab.nixidyEnv) config;
-      userVars = vars;
+      userVars = lab.vars;
       stateVersion =
         if lab.nixosConfigurations == { } then
           "24.05"

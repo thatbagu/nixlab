@@ -144,6 +144,24 @@ nixlab.webApp {
 }
 ```
 
+A check across your settings goes in `assertions`, as in NixOS: each one that fails is reported with nixlab's own, and nothing renders or builds until it's fixed:
+
+```nix
+(
+  { config, ... }:
+  {
+    config.assertions = [
+      {
+        assertion = config.myapp.replicas > 0;
+        message = "myapp.replicas must be at least 1";
+      }
+    ];
+  }
+)
+```
+
+Two names are taken: `assertions` (add to it; don't declare it) and `_nixlab` (what nixlab derives from your settings).
+
 ## `mkFlake` options
 
 Your `flake.nix` calls `nixlab.lib.mkFlake { src = ./.; }`. Everything else is optional:

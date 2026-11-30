@@ -75,6 +75,7 @@ let
       mkTool
       library
       secretsData
+      appsData
       nixlab
       extraCatalog
       ;

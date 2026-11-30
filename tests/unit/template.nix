@@ -3,6 +3,7 @@
   baseVars,
   mkFlake,
   pkgs,
+  testLib,
   testSecrets,
 }:
 
@@ -10,6 +11,23 @@
   # The starter repo (template/): its flake, made by mkFlake, renders as is;
   # and with nodes, users and secrets filled in, its nodes evaluate.
   template-render = (mkFlake { src = ../../template; }).checks.x86_64-linux.manifests;
+  # nixlab routes reads the render mkFlake builds into it (not
+  # NIXLAB_APPS_DATA, which the other routes tests set by hand).
+  template-routes = testLib.mkSandboxTest {
+    name = "template-routes";
+    runtimeInputs = [ pkgs.jq ];
+    setup = "mkdir repo && cd repo && touch flake.nix vars.nix && unset NIXLAB_APPS_DATA";
+    steps = [
+      {
+        desc = "it lists the template's routes";
+        succeed = ''
+          ${(mkFlake { src = ../../template; }).apps.x86_64-linux.routes.program} > out
+          grep -E '^HOST +REACH' out
+          [ "$(wc -l < out)" -gt 1 ]
+        '';
+      }
+    ];
+  };
   template-node =
     (mkFlake {
       src = ../../template;

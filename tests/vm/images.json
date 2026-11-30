@@ -257,8 +257,8 @@
       "imageName": "docker.io/traefik/whoami"
     },
     "wireguard": {
-      "finalImageTag": "latest",
-      "hash": "sha256-mBzayAz7RneKTuBVLOMCfKk7YTrgxCc5V2RjA18A4xM=",
+      "finalImageTag": "1.0.20260223-r0-ls128",
+      "hash": "sha256-5OqPrsyWSh5dYIukmuxM9At6r8OVcp1hoKBKCggZwxk=",
       "imageDigest": "sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90",
       "imageName": "lscr.io/linuxserver/wireguard"
     }
@@ -533,8 +533,8 @@
       "imageName": "docker.io/traefik/whoami"
     },
     "wireguard": {
-      "finalImageTag": "latest",
-      "hash": "sha256-mBzayAz7RneKTuBVLOMCfKk7YTrgxCc5V2RjA18A4xM=",
+      "finalImageTag": "1.0.20260223-r0-ls128",
+      "hash": "sha256-5OqPrsyWSh5dYIukmuxM9At6r8OVcp1hoKBKCggZwxk=",
       "imageDigest": "sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90",
       "imageName": "lscr.io/linuxserver/wireguard"
     }
@@ -929,8 +929,8 @@
       "imageName": "docker.io/traefik/whoami"
     },
     "wireguard": {
-      "finalImageTag": "latest",
-      "hash": "sha256-mBzayAz7RneKTuBVLOMCfKk7YTrgxCc5V2RjA18A4xM=",
+      "finalImageTag": "1.0.20260223-r0-ls128",
+      "hash": "sha256-5OqPrsyWSh5dYIukmuxM9At6r8OVcp1hoKBKCggZwxk=",
       "imageDigest": "sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90",
       "imageName": "lscr.io/linuxserver/wireguard"
     }
@@ -979,8 +979,8 @@
       "imageName": "ghcr.io/dexidp/dex"
     },
     "wireguard": {
-      "finalImageTag": "latest",
-      "hash": "sha256-mBzayAz7RneKTuBVLOMCfKk7YTrgxCc5V2RjA18A4xM=",
+      "finalImageTag": "1.0.20260223-r0-ls128",
+      "hash": "sha256-5OqPrsyWSh5dYIukmuxM9At6r8OVcp1hoKBKCggZwxk=",
       "imageDigest": "sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90",
       "imageName": "lscr.io/linuxserver/wireguard"
     }
