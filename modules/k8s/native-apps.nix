@@ -194,7 +194,7 @@ in
     type = lib.types.bool;
     internal = true;
     readOnly = true;
-    description = "Whether native apps' data on their node is backed up (per-app backups with an S3 target: modules/nixos/native-apps), for nix run .#routes.";
+    description = "Whether native apps' data on their node is backed up (per-app backups with an S3 target: modules/nixos/native/apps), for nix run .#routes.";
   };
 
   options.nixlab.nativeApps = lib.mkOption {
