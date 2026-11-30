@@ -23,6 +23,8 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
   <br>*null or string*, default `null`
 - **`apps.<name>.runtime`**: How it runs: "kubernetes" (a pod, with failover and replicated storage) or "native" (its NixOS module on a node). Default: kubernetes when the lab runs k3s (kubernetes.enable), else native.
   <br>*null or one of "native", "kubernetes"*, default `null`
+- **`apps.<name>.sso`**: Single sign-on for the app, for those with an SSO column in the catalog (docs: SSO): its OIDC client registered with Dex and its login set up. Default: on with sso.enable, on Kubernetes. false: off.
+  <br>*null or boolean*, default `null`
 - **`apps.<name>.vpnGroups`**: With exposure = "vpn": only the users of these VPN groups (wireguardUsers.&lt;name&gt;.group) get in, everyone else gets 403. Default: every VPN user.
   <br>*null or (list of string)*, default `null`
 

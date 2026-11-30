@@ -57,6 +57,7 @@ in
   hostAliases ? [ ], # the pod's /etc/hosts entries ({ ip; hostnames; })
   extraVolumes ? [ ], # more pod volumes (Kubernetes volume attrsets), e.g. a ConfigMap
   extraMounts ? [ ], # more mounts in the app's container (volumeMount attrsets)
+  initContainers ? [ ], # containers run to completion before the app's (Kubernetes container attrsets)
   container ? { }, # more fields for the app's container (e.g. workingDir, securityContext), over nixlab's
   healthcheck ? null, # the path the status page checks ("/" by default)
   auth ? false, # only people in auth.allowedEmails get in, after logging in (vars.nix auth)
@@ -222,8 +223,8 @@ let
               }) deviceVolumes
               ++ extraVolumes;
           }
-          // lib.optionalAttrs (vpnSidecar != [ ]) {
-            initContainers = vpnSidecar;
+          // lib.optionalAttrs (vpnSidecar ++ initContainers != [ ]) {
+            initContainers = vpnSidecar ++ initContainers;
           }
           // lib.optionalAttrs (hostAliases != [ ]) {
             inherit hostAliases;

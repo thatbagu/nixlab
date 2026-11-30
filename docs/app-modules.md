@@ -64,6 +64,7 @@ What it renders:
 | `vpnEgress` | `null` | `{ provider; env ? { }; secretEnv ? { }; }`: outgoing traffic through a VPN provider (gluetun, with a kill switch) |
 | `sidecars` | `[ ]` | more containers in the pod (Kubernetes container attrsets); they mount volumes by claim name, `<name>-<path with / as ->` |
 | `extraVolumes`, `extraMounts` | `[ ]` | more pod volumes (e.g. a ConfigMap) and the container's mounts of them |
+| `initContainers` | `[ ]` | containers that run to completion before the app's (Kubernetes container attrsets) |
 | `container` | `{ }` | more fields for the app's container (e.g. `workingDir`, `securityContext.capabilities`), merged over nixlab's |
 | `hostAliases` | `[ ]` | the pod's `/etc/hosts` entries (`{ ip; hostnames; }`) |
 | `preferWorkers` | `true` | schedule on workers when there are any (the master keeps running pods if no worker can) |
@@ -96,7 +97,7 @@ Natively, the app's port stays closed to the LAN: only the gateway reaches it. W
 | `hostAliases` | `--add-host` entries |
 | `responseHeaders` | set by the gateway, Kubernetes' or Caddy |
 | `replicas = 1`, `serviceAccountToken = false`, `preferWorkers` | accepted (one copy, on `node`, no Kubernetes API) |
-| `vpnEgress`, `routeRules`, `sidecars`, `extraResources`, `extraVolumes`, `extraMounts`, `claims`, `mounts`, `container`, `auth`, other `replicas`, `serviceAccountToken = true` | refused, with what to do instead (`vpnEgress` especially: natively the traffic would go out directly, with no kill switch) |
+| `vpnEgress`, `routeRules`, `sidecars`, `extraResources`, `extraVolumes`, `extraMounts`, `initContainers`, `claims`, `mounts`, `container`, `auth`, other `replicas`, `serviceAccountToken = true` | refused, with what to do instead (`vpnEgress` especially: natively the traffic would go out directly, with no kill switch) |
 
 With `nixos`, the container options (`command`, `args`, `devices`, `resources`, `runAsUser`, `hostAliases`) are refused: set their equivalent in the module (e.g. `systemd.services.<name>.serviceConfig.MemoryMax`). A misspelt option is refused natively too, as on Kubernetes.
 

@@ -1,6 +1,6 @@
 # Single Sign-On
 
-With `sso.enable = true`, nixlab runs an OpenID Connect (OIDC) provider, [Dex](https://dexidp.io), at `https://auth.<domain>`. Over the VPN you're **signed in automatically**, with no password and no prompt, in Nextcloud and in every app you register. It's standard OIDC, so anything that supports "Log in with OpenID Connect" (Grafana, Argo CD, Immich, Paperless, …) can use it.
+With `sso.enable = true`, nixlab runs an OpenID Connect (OIDC) provider, [Dex](https://dexidp.io), at `https://auth.<domain>`. Over the VPN you're **signed in automatically**, with no password and no prompt, in Nextcloud, in the catalog apps that support it (Forgejo, Vaultwarden) and in every app you register. It's standard OIDC, so anything that supports "Log in with OpenID Connect" (Grafana, Argo CD, Immich, Paperless, …) can use it.
 
 ## How you get signed in
 
@@ -26,7 +26,7 @@ sequenceDiagram
 - **Caddy knows who you are by your VPN address:** every VPN user has a fixed address in `vars.nix`, and WireGuard's keys guarantee nobody else can use it.
 - **Dex trusts only Caddy.** It listens on localhost inside the VPN pod, so nothing else in the cluster or on the network can reach it. Caddy strips `X-Remote-User` from every incoming request and sets it itself, and only for requests from a known VPN address.
 - **Requests from anywhere else get no identity:** apps exchanging codes, or a peer without an entry in `wireguardUsers`. Apps reach Dex for that exchange through the cluster: `auth.<domain>` resolves to the VPN pod inside the cluster.
-- **Your identity** is your `nextcloudUser`, or your VPN user name if you don't set one. Existing Nextcloud accounts keep working.
+- **Your identity** is your `nextcloudUser`, or your VPN user name if you don't set one. Existing Nextcloud accounts keep working. Your email, for apps that want one, is `<identity>@auth.<domain>`: a valid address, not a mailbox (apps such as Forgejo and Vaultwarden make accounts from it).
 - **Nextcloud is only for VPN users with `nextcloudUser`.** Caddy serves `nextcloud.<domain>` only to their addresses; everyone else (a guest, say) gets a 403, and so never gets a Nextcloud account. Your own apps take every VPN user. A VPN user without `nextcloudUser` can't be named like a Nextcloud account (`admin`, or someone else's `nextcloudUser`): the render refuses it, because their identity would be that account's name.
 
 Off the VPN, `auth.<domain>` isn't reachable at all, just like Nextcloud.
@@ -38,7 +38,7 @@ Off the VPN, `auth.<domain>` isn't reachable at all, just like Nextcloud.
 sso.enable = true;
 ```
 
-It needs the VPN (`vpn.enable`) and certificates (`certManager.enable`), which are on by default. After turning it on, generate the client secret Nextcloud and Dex share:
+It needs the VPN (`vpn.enable`) and certificates (`certManager.enable`), which are on by default. After turning it on, and whenever you add a client or a catalog app with single sign-on, generate the client secrets (each app's and Dex's copy of it):
 
 ```bash
 nixlab secrets sync
@@ -47,6 +47,23 @@ nixlab secrets sync
 Commit and push. Nextcloud switches from its older header-based VPN login to the official [user_oidc](https://github.com/nextcloud/user_oidc) app and redirects straight to Dex. For the admin account's password login, open `https://nextcloud.<domain>/login?direct=1`.
 
 Without Cloudflare (internal CA), Nextcloud is set up to trust the internal CA for talking to Dex. Your devices need to trust it too, as for every nixlab certificate (see [Services: cert-manager](./services.md#cert-manager)).
+
+## Catalog apps
+
+Catalog apps with "yes" in the SSO column of the [App Catalog](./catalog.md) are set up by nixlab: with `sso.enable` and the app on Kubernetes, nixlab registers the app with Dex (client id: the app's name; redirect URIs at the app's host), generates its client secret and configures the app with the issuer, its client id and the secret. Run `nixlab secrets sync` after turning one on. To leave an app out:
+
+```nix
+apps.forgejo.sso = false;
+```
+
+| App | What you get |
+|---|---|
+| Forgejo | "Sign in with VPN" on its login page. A VPN user signing in for the first time gets an account named after them. With `signups = false` (the default) that's the only way to get one besides the admin making it: Forgejo's own sign-up form stays off (`ALLOW_ONLY_EXTERNAL_REGISTRATION`). An existing account with the same name has to sign in with its password once to link it (so a VPN user named `nixlab` can't take over nixlab's admin account). |
+| Vaultwarden | "Use single sign-on" on its login page (Vaultwarden 1.35's SSO). Your master password is still asked for, since it encrypts your vault. New accounts still follow `signups` (or an invitation): SSO doesn't open sign-ups. |
+
+How it's set up, for adding one: the entry's `meta.sso.redirectPaths` are its callback paths, and its NixOS module gets `app.sso = { issuer; clientId; secretFile; }`, the secret as a file it reads through a systemd credential (`LoadCredential`), as it would natively. On Kubernetes, that file is the Secret `sso-<app>`, mounted into the app's pod.
+
+Catalog SSO is Kubernetes only: an app with `runtime = "native"` gets none (`apps.<name>.sso = true` there is refused), because Dex is only reachable from inside the cluster and over the VPN.
 
 ## Signing in to your own apps
 
@@ -61,15 +78,31 @@ sso = {
       id = "grafana";
       name = "Grafana";
       redirectURIs = [ "https://grafana.<domain>/login/generic_oauth" ];
-      public = true; # no client secret: see Limits
+      # namespace = "grafana"; # where its secret goes (default: the id)
     }
     {
       id = "cli";
-      public = true;
+      public = true; # no client secret (PKCE)
       redirectURIs = [ "http://localhost:8000" ];
     }
   ];
 };
+```
+
+A client is either `public = true` (no secret: an app that signs in with PKCE, or a CLI) or gets a **generated client secret**. nixlab puts it in the Secret `sso-<id>`, key `client-secret`, in the client's `namespace` (default: its `id`), and gives Dex its own copy. `nixlab secrets sync` generates it. Your app reads it like any Secret, e.g. with `nixlab.webApp`'s `secretEnv`:
+
+```nix
+# apps/grafana.nix
+{ nixlab, ... }:
+nixlab.webApp {
+  name = "grafana";
+  # ...
+  env.GF_AUTH_GENERIC_OAUTH_CLIENT_ID = "grafana";
+  secretEnv.GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET = {
+    secret = "sso-grafana";
+    key = "client-secret";
+  };
+}
 ```
 
 Then point the app at the provider:
@@ -78,15 +111,21 @@ Then point the app at the provider:
 |---|---|
 | Issuer / discovery | `https://auth.<domain>` (`/.well-known/openid-configuration`) |
 | Client ID | the `id` above |
-| Scopes | `openid profile` |
+| Client secret | the Secret `sso-<id>`, key `client-secret` (unless `public`) |
+| Scopes | `openid profile` (and `email` for an email) |
 | User name claim | `name` |
 
-The app must be reachable from your browser over the VPN, and it must reach `https://auth.<domain>` from inside the cluster. That works automatically for apps in the cluster.
+Client ids are lowercase letters, digits and dashes (they name the Secret). `nextcloud` and the names of catalog apps with single sign-on are taken by their own clients.
+
+## How apps reach the provider
+
+The browser reaches `https://auth.<domain>` over the VPN: Pi-hole answers with the VPN server's address. An app's server-side calls (discovery, exchanging the code) come from its pod, which uses the cluster's DNS: there, a CoreDNS rule rewrites `auth.<domain>` to the VPN pod's in-cluster Service (`wireguard-proxy`), so it reaches the same Caddy, with the same certificate for `auth.<domain>`, and gets no identity. That works for every app in the cluster, yours too.
+
+With Cloudflare, that certificate is Let's Encrypt's, which every app trusts. Without (internal CA), apps must trust nixlab's CA: Nextcloud and the catalog apps are set up for it (a catalog app's pod gets `SSL_CERT_FILE` pointing at its image's CA bundle plus the internal CA). Your own apps need the same: the CA is `ca.crt` of any certificate from the issuer (see [Services: cert-manager](./services.md#cert-manager)).
 
 ## Limits
 
 - **Only VPN users can sign in.** There's no password login at Dex. That's by design: nixlab's data is VPN-only.
 - **Sessions live in Dex's memory,** so when the VPN pod restarts, apps send you back to Dex once. That's invisible on the VPN, because you're signed in again automatically.
 - **No groups yet:** apps see your user name, not your VPN group.
-- **Your own clients can't have a secret yet.** A client's `secretEnv` names a variable Dex should read its secret from, but nixlab doesn't pass your clients' secrets to Dex (only Nextcloud's). For now, only apps that can sign in without a client secret (a public client, usually with PKCE) work with your own clients; an app that requires a secret has to wait for a later release.
-- **Kubernetes only.** Dex runs in the VPN pod, so there's no SSO without Kubernetes (`kubernetes.enable = false`) yet. Native apps can't use `auth = true` either: it's refused.
+- **Kubernetes only.** Dex runs in the VPN pod, so there's no SSO without Kubernetes (`kubernetes.enable = false`) yet, and none for catalog apps running natively next to k3s (`runtime = "native"`). Native apps can't use `auth = true` either: it's refused.

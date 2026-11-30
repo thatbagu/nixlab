@@ -180,6 +180,11 @@ in
               default = false;
               description = "A login page in front of the app (vars.nix auth: only people in auth.allowedEmails get in). Kubernetes only. For apps with a login of their own, and not for apps reached by other clients than a browser (e.g. Forgejo: git over HTTPS couldn't get through).";
             };
+            sso = mkOption {
+              type = types.nullOr types.bool;
+              default = null;
+              description = "Single sign-on for the app, for those with an SSO column in the catalog (docs: SSO): its OIDC client registered with Dex and its login set up. Default: on with sso.enable, on Kubernetes. false: off.";
+            };
           };
         }
       );

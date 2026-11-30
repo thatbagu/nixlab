@@ -250,6 +250,12 @@ let
           public = true;
           redirectURIs = [ "http://localhost/callback" ];
         }
+        # A confidential one: its generated secret is in Dex's environment
+        # and in the Secret vm-secret/sso-vm-secret (tests/vm/secrets/k8s).
+        {
+          id = "vm-secret";
+          redirectURIs = [ "http://localhost/callback" ];
+        }
       ];
     };
   };
@@ -599,7 +605,6 @@ let
           {
             id = "grafana";
             redirectURIs = [ "https://grafana.yourdomain.example.com/login/generic_oauth" ];
-            secretEnv = "GRAFANA_OIDC_SECRET";
           }
         ];
       };

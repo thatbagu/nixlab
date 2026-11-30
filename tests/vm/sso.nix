@@ -9,6 +9,8 @@
 # - nobody outside the VPN gets an identity: a request from the cluster (not
 #   a VPN address) with a forged X-Remote-User: alice gets no login
 # - pods reach the provider at auth.<domain> (the cluster DNS rewrite)
+# - a confidential client (sso.clients without public) signs in with its
+#   generated secret, delivered to Dex and to its namespace, and not without
 {
   pkgs,
   mkTestLab,
@@ -33,6 +35,7 @@ let
   # A minimal OIDC client: the authorization-code flow against Dex through
   # the given address, printing the ID token's "name" claim (fails without a
   # login). Extra arguments go to every curl call (e.g. a forged header).
+  # CLIENT (default vm-test, public) and SECRET: the client and its secret.
   oidcLogin = pkgs.writeShellApplication {
     name = "oidc-login";
     runtimeInputs = with pkgs; [
@@ -44,7 +47,8 @@ let
     text = ''
       ip=$1; shift
       c=(curl -sk --max-time 20 --resolve "${authHost}:443:$ip" "$@")
-      url="https://${authHost}/auth?client_id=vm-test&redirect_uri=http%3A%2F%2Flocalhost%2Fcallback&response_type=code&scope=openid+profile+email+groups&state=vmtest"
+      client=''${CLIENT:-vm-test}
+      url="https://${authHost}/auth?client_id=$client&redirect_uri=http%3A%2F%2Flocalhost%2Fcallback&response_type=code&scope=openid+profile+email+groups&state=vmtest"
       code=""
       for _ in 1 2 3 4 5 6 7 8; do
         next=$("''${c[@]}" -o /dev/null -w '%{redirect_url}' "$url")
@@ -55,9 +59,12 @@ let
         esac
       done
       [[ -n "$code" ]] || { echo "no authorization code" >&2; exit 1; }
+      auth=(-d "client_id=$client")
+      [[ -n "''${SECRET:-}" ]] && auth=(-u "$client:$SECRET")
       token=$("''${c[@]}" -X POST "https://${authHost}/token" \
         -d grant_type=authorization_code -d "code=$code" \
-        -d redirect_uri=http://localhost/callback -d client_id=vm-test | jq -r .id_token)
+        -d redirect_uri=http://localhost/callback "''${auth[@]}" | jq -r .id_token)
+      [[ -n "$token" && "$token" != null ]] || { echo "no ID token" >&2; exit 1; }
       payload=$(cut -d. -f2 <<<"$token" | tr '_-' '/+')
       while (( ''${#payload} % 4 )); do payload="$payload="; done
       # The claim to print: CLAIM (default name); not a string: as JSON.
@@ -221,6 +228,26 @@ testLib.mkVmTest {
         {
           desc = "a non-VPN address with a forged header gets no login";
           fail = "oidc-login \"$(${k} -n wireguard-system get svc wireguard-proxy -o jsonpath='{.spec.clusterIP}')\" -H 'X-Remote-User: alice'";
+        }
+      ];
+    }
+    {
+      name = "a confidential client signs in with its generated secret";
+      steps = [
+        {
+          desc = "its secret is delivered to its namespace";
+          waitUntil = "[ \"$(${k} -n vm-secret get secret sso-vm-secret -o jsonpath='{.data.client-secret}' | base64 -d)\" = vm-sso-client-secret-5f1e2d ]";
+          timeout = 300;
+        }
+        {
+          on = "client";
+          desc = "with the secret: an ID token for alice";
+          succeed = "[ \"$(CLIENT=vm-secret SECRET=vm-sso-client-secret-5f1e2d oidc-login 10.0.100.1)\" = alice ]";
+        }
+        {
+          on = "client";
+          desc = "with a wrong secret, or none: no token";
+          succeed = "! CLIENT=vm-secret SECRET=wrong oidc-login 10.0.100.1 && ! CLIENT=vm-secret oidc-login 10.0.100.1";
         }
       ];
     }

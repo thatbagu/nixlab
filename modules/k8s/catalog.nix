@@ -15,6 +15,7 @@
 
 let
   cat = (import ../../lib { inherit lib; }).catalog;
+  vars = import ../vars/derive.nix userVars;
   catalog = cat.entries;
   kube = userVars.kubernetes.enable or true;
   first = (import ../../lib { inherit lib; }).nodes.firstMaster userVars;
@@ -30,6 +31,22 @@ let
       asked = a.runtime or null;
       inherit kube;
     };
+  # Single sign-on for an app (its entry's meta.sso): with sso.enable, for
+  # the apps on Kubernetes (Dex is only reachable from the cluster), unless
+  # apps.<name>.sso = false.
+  ssoOn =
+    name: a:
+    vars.features.sso
+    && catalog.${name}.meta ? sso
+    && catalog.${name} ? native
+    && runtimeOf name a == "kubernetes"
+    && lib.defaultTo true (a.sso or null);
+  # Where the app's client secret is mounted (the Secret sso-<name>), and
+  # with the internal CA, the CA bundle that trusts Dex's certificate too.
+  ssoDir = "/nixlab/sso";
+  caDir = "/nixlab/ca";
+  internalCa = !vars.cloudflare;
+
   # (Settings left null mean the default.)
   settingsOf =
     name: a:
@@ -46,8 +63,18 @@ let
       removeAttrs a [
         "enable"
         "runtime"
+        "sso"
       ]
-    );
+    )
+    # What the entry's NixOS module configures its OIDC login with: the
+    # client secret is a file, for LoadCredential.
+    // lib.optionalAttrs (ssoOn name a) {
+      sso = {
+        inherit (vars.sso) issuer;
+        clientId = name;
+        secretFile = "${ssoDir}/client-secret";
+      };
+    };
 
   inherit (cat) nixosOf;
   tagOf =
@@ -62,6 +89,114 @@ let
   # that module's service as an image (lib/oci.nix, built on the nodes),
   # with its data at the same paths.
   appOf =
+    nixlab: name: app:
+    let
+      e = catalog.${name};
+      sso = app ? sso;
+    in
+    {
+      # Its OIDC client: Dex sends the browser back to the app's host.
+      nixlab.sso.clients = lib.optionalAttrs sso {
+        ${name} = {
+          name = e.meta.sso.name or name;
+          namespace = name;
+          redirectURIs = map (p: "https://${app.host}${p}") e.meta.sso.redirectPaths;
+        };
+      };
+      imports = [ (appModule nixlab name app) ];
+    };
+  # Single sign-on on Kubernetes: the client secret (sso-<name>) mounted
+  # where settings.sso.secretFile says; with the internal CA, Dex's
+  # certificate is trusted through SSL_CERT_FILE: the image's CA bundle
+  # plus the internal CA (from a certificate of the same issuer, as for
+  # Nextcloud), joined at start by an init container.
+  ssoPod =
+    name: app:
+    lib.optionalAttrs (app ? sso) (
+      {
+        extraVolumes = [
+          {
+            name = "sso";
+            secret.secretName = vars.sso.secretName name;
+          }
+        ]
+        ++ lib.optionals internalCa [
+          {
+            name = "sso-ca";
+            secret = {
+              secretName = "sso-ca";
+              items = [
+                {
+                  key = "ca.crt";
+                  path = "ca.crt";
+                }
+              ];
+            };
+          }
+          {
+            name = "ca-bundle";
+            emptyDir = { };
+          }
+        ];
+        extraMounts = [
+          {
+            name = "sso";
+            mountPath = ssoDir;
+            readOnly = true;
+          }
+        ]
+        ++ lib.optional internalCa {
+          name = "ca-bundle";
+          mountPath = caDir;
+          readOnly = true;
+        };
+      }
+      // lib.optionalAttrs internalCa {
+        env.SSL_CERT_FILE = "${caDir}/ca-bundle.crt";
+        initContainers = [
+          {
+            name = "ca-bundle";
+            image = "${cat.repository name}:${tagOf name app}";
+            command = [
+              "/bin/bash"
+              "-c"
+              "cat /etc/ssl/certs/ca-bundle.crt /sso-ca/ca.crt > ${caDir}/ca-bundle.crt"
+            ];
+            securityContext.allowPrivilegeEscalation = false;
+            volumeMounts = [
+              {
+                name = "sso-ca";
+                mountPath = "/sso-ca";
+                readOnly = true;
+              }
+              {
+                name = "ca-bundle";
+                mountPath = caDir;
+              }
+            ];
+          }
+        ];
+        extraResources = [
+          {
+            apiVersion = "cert-manager.io/v1";
+            kind = "Certificate";
+            metadata = {
+              name = "sso-ca";
+              namespace = name;
+            };
+            spec = {
+              secretName = "sso-ca";
+              dnsNames = [ app.host ];
+              issuerRef = {
+                name = vars.tls.defaultIssuer;
+                kind = "ClusterIssuer";
+              };
+            };
+          }
+        ];
+      }
+    );
+  appModule =
     nixlab: name: app:
     let
       e = catalog.${name};
@@ -84,9 +219,107 @@ let
         if app.runtime == "native" then
           { nixos = nixosOf name app; }
         else
-          { image = "${cat.repository name}:${tagOf name app}"; }
+          { image = "${cat.repository name}:${tagOf name app}"; } // ssoPod name app
       )
     );
+  # apps.<name>.sso = true where single sign-on can't be.
+  ssoErrorsOf =
+    name: a:
+    let
+      e = catalog.${name};
+      asked = lib.defaultTo false (a.sso or null);
+    in
+    lib.optional (asked && !(e.meta ? sso))
+      "apps.${name}.sso: ${name} has no single sign-on in the catalog (the SSO column): remove the setting"
+    ++ lib.optional (
+      asked && e.meta ? sso && !vars.features.sso
+    ) "apps.${name}.sso: needs sso.enable = true (and Kubernetes)"
+    ++
+      lib.optional (asked && e.meta ? sso && vars.features.sso && runtimeOf name a != "kubernetes")
+        "apps.${name}.sso: single sign-on is for apps on Kubernetes (Dex is only reachable from the cluster): remove runtime = \"native\", or the setting"
+    ++
+      lib.optional (ssoOn name a && lib.elem name (map (c: c.id or null) vars.sso.clients))
+        "sso.clients: \"${name}\" is the catalog app ${name}'s own client: pick another id (or set apps.${name}.sso = false)";
+  formErrorsOf =
+    name: a:
+    let
+      rt = runtimeOf name a;
+      can = cat.runtimesOf catalog.${name};
+      # An entry with a module: the platform places and routes it (the
+      # edge proxy, at its fixed name), so the settings appOf reads would
+      # be silently ignored.
+      fixed = lib.optionals (catalog.${name} ? module) (
+        lib.filter
+          (
+            k:
+            !(lib.elem (a.${k} or null) [
+              null
+              false
+            ])
+          )
+          [
+            "host"
+            "node"
+            "auth"
+          ]
+      );
+    in
+    if
+      !(lib.elem rt [
+        "native"
+        "kubernetes"
+      ])
+    then
+      [ "apps.${name}.runtime is \"native\" or \"kubernetes\", not \"${rt}\"" ]
+    else if !(lib.elem rt can) then
+      [
+        "apps.${name}: ${name} runs only ${lib.concatStringsSep " or " can}${
+          lib.optionalString (rt == "kubernetes") " (it can't be a pod)"
+        }: ${
+          if (a.runtime or null) != null then
+            "remove apps.${name}.runtime"
+          else
+            "it needs kubernetes.enable = true"
+        }"
+      ]
+    else if rt == "kubernetes" && !kube then
+      [
+        "apps.${name}${
+          lib.optionalString ((a.runtime or null) == null) " (Kubernetes only)"
+        }: needs kubernetes.enable = true"
+      ]
+    else if (a.nixos or { }) != { } && !(catalog.${name} ? native) then
+      [
+        "apps.${name}.nixos: ${name} has no NixOS form to apply it to (it runs only on Kubernetes)"
+      ]
+    else if fixed != [ ] then
+      map (
+        k:
+        "apps.${name}.${k}: ${name} is placed and routed by the platform (the edge proxy, at its fixed name), not as an app: remove the setting"
+      ) fixed
+    else if catalog.${name} ? module then
+      map
+        (
+          k:
+          "apps.${name}.${k}: ${name} is public by nature (the edge proxy routes it, not as an app): remove the setting"
+        )
+        (
+          lib.filter (k: (a.${k} or null) != null) [
+            "exposure"
+            "vpnGroups"
+          ]
+        )
+    else
+      let
+        level = vars.exposure.of (a.host or "${name}.${userVars.domain}") (
+          a.exposure or catalog.${name}.meta.exposure or null
+        );
+      in
+      # (The entry's own default too: Vaultwarden's "vpn" needs the VPN.)
+      vars.exposure.errors "apps.${name}${
+        lib.optionalString ((a.exposure or null) == null) " (the catalog's default exposure)"
+      }" level
+      ++ vars.exposure.vpnGroupErrors "apps.${name}" level (a.vpnGroups or null);
 in
 {
   inherit
@@ -130,88 +363,7 @@ in
     );
   # Apps turned on in a form their entry doesn't have, or that can't run here.
   formErrors = lib.concatLists (
-    lib.mapAttrsToList (
-      name: a:
-      let
-        rt = runtimeOf name a;
-        can = cat.runtimesOf catalog.${name};
-        # An entry with a module: the platform places and routes it (the
-        # edge proxy, at its fixed name), so the settings appOf reads would
-        # be silently ignored.
-        fixed = lib.optionals (catalog.${name} ? module) (
-          lib.filter
-            (
-              k:
-              !(lib.elem (a.${k} or null) [
-                null
-                false
-              ])
-            )
-            [
-              "host"
-              "node"
-              "auth"
-            ]
-        );
-      in
-      if
-        !(lib.elem rt [
-          "native"
-          "kubernetes"
-        ])
-      then
-        [ "apps.${name}.runtime is \"native\" or \"kubernetes\", not \"${rt}\"" ]
-      else if !(lib.elem rt can) then
-        [
-          "apps.${name}: ${name} runs only ${lib.concatStringsSep " or " can}${
-            lib.optionalString (rt == "kubernetes") " (it can't be a pod)"
-          }: ${
-            if (a.runtime or null) != null then
-              "remove apps.${name}.runtime"
-            else
-              "it needs kubernetes.enable = true"
-          }"
-        ]
-      else if rt == "kubernetes" && !kube then
-        [
-          "apps.${name}${
-            lib.optionalString ((a.runtime or null) == null) " (Kubernetes only)"
-          }: needs kubernetes.enable = true"
-        ]
-      else if (a.nixos or { }) != { } && !(catalog.${name} ? native) then
-        [
-          "apps.${name}.nixos: ${name} has no NixOS form to apply it to (it runs only on Kubernetes)"
-        ]
-      else if fixed != [ ] then
-        map (
-          k:
-          "apps.${name}.${k}: ${name} is placed and routed by the platform (the edge proxy, at its fixed name), not as an app: remove the setting"
-        ) fixed
-      else if catalog.${name} ? module then
-        map
-          (
-            k:
-            "apps.${name}.${k}: ${name} is public by nature (the edge proxy routes it, not as an app): remove the setting"
-          )
-          (
-            lib.filter (k: (a.${k} or null) != null) [
-              "exposure"
-              "vpnGroups"
-            ]
-          )
-      else
-        let
-          vars = import ../vars/derive.nix userVars;
-          level = vars.exposure.of (a.host or "${name}.${userVars.domain}") (
-            a.exposure or catalog.${name}.meta.exposure or null
-          );
-        in
-        # (The entry's own default too: Vaultwarden's "vpn" needs the VPN.)
-        vars.exposure.errors "apps.${name}${
-          lib.optionalString ((a.exposure or null) == null) " (the catalog's default exposure)"
-        }" level
-        ++ vars.exposure.vpnGroupErrors "apps.${name}" level (a.vpnGroups or null)
-    ) enabled
+    lib.mapAttrsToList (name: a: formErrorsOf name a ++ ssoErrorsOf name a) enabled
   );
   # Each enabled app and where it runs, for `nixlab status`: a native app in
   # a lab with k3s has no failover.
