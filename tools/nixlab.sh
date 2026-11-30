@@ -35,7 +35,7 @@ LIMA_VERSION=2.3.0
 CACHE="${NIXLAB_CACHE:-$HOME/.cache/nixlab}"
 # Where the template comes from (new): the newest release (the release
 # workflow keeps it current), another GitHub ref, or a local folder.
-REF="${NIXLAB_REF:-v0.32.0}"
+REF="${NIXLAB_REF:-v0.33.0}"
 # nixlab's public binary cache: Helm charts and the like without building.
 SUBSTITUTER="https://thatbagu0nixlab.cachix.org"
 SUBSTITUTER_KEY="thatbagu0nixlab.cachix.org-1:lDn7Sh/5cH1piYt62BAPMT4cdVrvxvGdS4fy5+z1u3Q="

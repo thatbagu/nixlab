@@ -6,6 +6,10 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+## v0.33.0: apps private by default, the cluster's own key, nixlab start, settings in TOML or YAML
+
+*Released 2026-11-30.*
+
 ### New
 
 #### Your first lab without the docs: nixlab start (new)
