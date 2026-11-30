@@ -2,19 +2,23 @@
 # app modules. Imported by nixidy.nix (a list known before the module system
 # runs: userVars is a special argument).
 #
-# An entry (catalog/<name>.nix) is data: meta, and the app as `native` (its
-# NixOS module: natively, or on Kubernetes as an image built from it,
-# lib/oci.nix), or as `module` (a nixidy module the platform routes, on
-# Kubernetes only). Where it runs: apps.<name>.runtime, by default
+# An entry (catalog/<name>.nix, or yours: extraCatalog) is data: meta, its
+# typed settings, and the app as `native` (its NixOS module), `kubernetes`
+# (its real Kubernetes deployment: an image through nixlab.webApp, or a Helm
+# chart through nixlab.chartApp, with the platform's part applied here), or
+# `module` (a nixidy module the platform routes, on Kubernetes only). On
+# Kubernetes an entry without a `kubernetes` side runs its NixOS module as an
+# image (lib/oci.nix). Where it runs: apps.<name>.runtime, by default
 # "kubernetes" when the lab runs k3s (kubernetes.enable), else "native".
 {
   lib,
   userVars,
   nixpkgs ? "",
+  extraCatalog ? null,
 }:
 
 let
-  cat = (import ../../lib { inherit lib; }).catalog;
+  cat = (import ../../lib { inherit lib extraCatalog; }).catalog;
   vars = import ../vars/derive.nix userVars;
   catalog = cat.entries;
   kube = userVars.kubernetes.enable or true;
@@ -37,8 +41,8 @@ let
   ssoOn =
     name: a:
     vars.features.sso
-    && catalog.${name}.meta ? sso
-    && catalog.${name} ? native
+    && (catalog.${name}.meta or { }) ? sso
+    && (catalog.${name} ? native || catalog.${name} ? kubernetes)
     && runtimeOf name a == "kubernetes"
     && lib.defaultTo true (a.sso or null);
   # Where the app's client secret is mounted (the Secret sso-<name>), and
@@ -50,51 +54,59 @@ let
     lib.filter (x: x != null) (map (n: n.address or null) (lib.attrValues (userVars.nodes or { })))
   );
 
-  # (Settings left null mean the default.)
+  # (Settings left null mean the default; the entry's own are typed, with
+  # their defaults: cat.withSettings.)
   settingsOf =
     name: a:
     let
       rt = runtimeOf name a;
     in
-    {
-      host = "${name}.${userVars.domain}";
-      # On Kubernetes the scheduler places it, unless you pin it.
-      node = if rt == "native" then defaultNode else null;
-      runtime = rt;
-      # Where its requests come from: the gateway or the VPN's Caddy (on
-      # Kubernetes, pods; natively, this node or another), for an app that
-      # takes the client's address from X-Forwarded-For from them only.
-      proxies =
-        if rt == "native" then
-          [
-            "127.0.0.1"
-            "::1"
-            vars.gateway.podCidr
-          ]
-          ++ nodeAddresses
-        else
-          [ vars.gateway.podCidr ];
-    }
-    // lib.filterAttrs (_: v: v != null) (
-      removeAttrs a [
-        "enable"
-        "runtime"
-        "sso"
-      ]
-    )
-    # What the entry's NixOS module configures its OIDC login with: the
-    # client secret is a file, for LoadCredential.
-    // lib.optionalAttrs (ssoOn name a) {
-      sso = {
-        inherit (vars.sso) issuer;
-        clientId = name;
-        secretFile = "${ssoDir}/client-secret";
-        # With the internal CA: a CA bundle that trusts Dex's certificate
-        # too, for an app that doesn't read SSL_CERT_FILE (null: the
-        # system's bundle does).
-        caFile = if internalCa then "${caDir}/ca-bundle.crt" else null;
-      };
-    };
+    cat.withSettings name (
+      {
+        host = "${name}.${userVars.domain}";
+        # On Kubernetes the scheduler places it, unless you pin it.
+        node = if rt == "native" then defaultNode else null;
+        runtime = rt;
+        # Where its requests come from: the gateway or the VPN's Caddy (on
+        # Kubernetes, pods; natively, this node or another), for an app that
+        # takes the client's address from X-Forwarded-For from them only.
+        proxies =
+          if rt == "native" then
+            [
+              "127.0.0.1"
+              "::1"
+              vars.gateway.podCidr
+            ]
+            ++ nodeAddresses
+          else
+            [ vars.gateway.podCidr ];
+      }
+      // lib.filterAttrs (_: v: v != null) (
+        removeAttrs a [
+          "enable"
+          "runtime"
+          "sso"
+        ]
+      )
+      # What the entry's NixOS module configures its OIDC login with: the
+      # client secret is a file, for LoadCredential.
+      // lib.optionalAttrs (ssoOn name a) {
+        sso = {
+          inherit (vars.sso) issuer;
+          clientId = name;
+          secretFile = "${ssoDir}/client-secret";
+          # With the internal CA: a CA bundle that trusts Dex's certificate
+          # too, for an app that doesn't read SSL_CERT_FILE (null: the
+          # system's bundle does).
+          caFile = if internalCa then "${caDir}/ca-bundle.crt" else null;
+        }
+        # A Kubernetes side (a chart's values) may need the Secret itself.
+        // lib.optionalAttrs (catalog.${name} ? kubernetes) {
+          secretName = vars.sso.secretName name;
+          secretKey = "client-secret";
+        };
+      }
+    );
 
   inherit (cat) nixosOf stateOf;
   tagOf =
@@ -105,11 +117,10 @@ let
       settings = removeAttrs app [ "auth" ];
     };
 
-  # The nixlab.app call for an app: natively its NixOS module; on Kubernetes
-  # that module's service as an image (lib/oci.nix, built on the nodes),
-  # with its data at the same paths.
+  # The app's module: natively its NixOS module (nixlab.app); on Kubernetes
+  # its entry's Kubernetes side (appModule), else fallbackImage.
   appOf =
-    nixlab: name: app:
+    helpers: name: app:
     let
       e = catalog.${name};
       sso = app ? sso;
@@ -123,15 +134,19 @@ let
           redirectURIs = map (p: "https://${app.host}${p}") e.meta.sso.redirectPaths;
         };
       };
-      imports = [ (appModule nixlab name app) ];
+      imports = [ (appModule helpers name app) ];
     };
   # Single sign-on on Kubernetes: the client secret (sso-<name>) mounted
   # where settings.sso.secretFile says; with the internal CA, Dex's
   # certificate is trusted through SSL_CERT_FILE: the image's CA bundle
   # plus the internal CA (from a certificate of the same issuer), joined at
-  # start by an init container.
+  # start by an init container (in the app's own image when it's translated,
+  # else in alpine's: its bundle and a shell).
   ssoPod =
     name: app:
+    let
+      translated = cat.kindOf name == "translated";
+    in
     lib.optionalAttrs (app ? sso) (
       {
         extraVolumes = [
@@ -176,12 +191,20 @@ let
         initContainers = [
           {
             name = "ca-bundle";
-            image = "${cat.repository name}:${tagOf name app}";
-            command = [
-              "/bin/bash"
-              "-c"
-              "cat /etc/ssl/certs/ca-bundle.crt /sso-ca/ca.crt > ${caDir}/ca-bundle.crt"
-            ];
+            image = if translated then "${cat.repository name}:${tagOf name app}" else bundleImage;
+            command =
+              if translated then
+                [
+                  "/bin/bash"
+                  "-c"
+                  "cat /etc/ssl/certs/ca-bundle.crt /sso-ca/ca.crt > ${caDir}/ca-bundle.crt"
+                ]
+              else
+                [
+                  "/bin/sh"
+                  "-c"
+                  "cat /etc/ssl/certs/ca-certificates.crt /sso-ca/ca.crt > ${caDir}/ca-bundle.crt"
+                ];
             securityContext.allowPrivilegeEscalation = false;
             volumeMounts = [
               {
@@ -196,54 +219,175 @@ let
             ];
           }
         ];
-        extraResources = [
-          {
-            apiVersion = "cert-manager.io/v1";
-            kind = "Certificate";
-            metadata = {
-              name = "sso-ca";
-              namespace = name;
-            };
-            spec = {
-              secretName = "sso-ca";
-              dnsNames = [ app.host ];
-              issuerRef = {
-                name = vars.tls.defaultIssuer;
-                kind = "ClusterIssuer";
-              };
-            };
-          }
-        ];
+        extraResources = ssoCa name app;
       }
     );
-  appModule =
-    nixlab: name: app:
+  # With the internal CA: a certificate of the same issuer as Dex's, for its
+  # CA (the Secret sso-ca, key ca.crt).
+  ssoCa =
+    name: app:
+    lib.optional (app ? sso && internalCa) {
+      apiVersion = "cert-manager.io/v1";
+      kind = "Certificate";
+      metadata = {
+        name = "sso-ca";
+        namespace = name;
+      };
+      spec = {
+        secretName = "sso-ca";
+        dnsNames = [ app.host ];
+        issuerRef = {
+          name = vars.tls.defaultIssuer;
+          kind = "ClusterIssuer";
+        };
+      };
+    };
+  # (The same pin as platform/vpn/wireguard.nix's.)
+  bundleImage = "docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf";
+
+  # The platform's part of an app on Kubernetes, which an entry's
+  # Kubernetes side doesn't repeat: where it's reached and by whom, its
+  # login, its health path.
+  contractOf =
+    name: app:
     let
       e = catalog.${name};
     in
-    nixlab.app (
-      {
-        inherit name;
-        inherit (app) host node runtime;
-        inherit (e.native) port;
-        state = stateOf name app;
-        noBackup = e.native.noBackup or [ ];
-        healthcheck = e.meta.health;
-        # Who can reach it: apps.<name>.exposure, else the entry's default
-        # (else nixlab.app's: lan, or public under edge.domains).
-        exposure = app.exposure or e.meta.exposure or null;
-        vpnGroups = app.vpnGroups or null;
-      }
-      # A login page in front (vars.nix auth; Kubernetes only: nixlab.app
-      # refuses it for native apps).
-      // lib.optionalAttrs (app.auth or false) { auth = true; }
-      // (
-        if app.runtime == "native" then
-          { nixos = nixosOf name app; }
+    {
+      inherit name;
+      inherit (app) host;
+      # Who can reach it: apps.<name>.exposure, else the entry's default
+      # (else the helper's: lan, or public under edge.domains).
+      exposure = app.exposure or e.meta.exposure or null;
+      vpnGroups = app.vpnGroups or null;
+    };
+  # webApp arguments merged: lists joined, attrsets merged, else the last.
+  mergeArgs = builtins.zipAttrsWith (
+    _: vs:
+    if lib.all builtins.isList vs then
+      lib.concatLists vs
+    else if lib.all builtins.isAttrs vs then
+      lib.foldl' lib.recursiveUpdate { } vs
+    else
+      lib.last vs
+  );
+  # An entry's Kubernetes side with the platform's part applied: the
+  # arguments of nixlab.webApp (an image) or nixlab.chartApp (a chart), and
+  # apps.<name>.kubernetes over the entry's (Helm values, or webApp
+  # arguments).
+  # An image's volumes are its native state at the paths stateMap gives
+  # (`state` in its side says them instead), backed up but for noBackup.
+  kubernetesArgs =
+    name: app:
+    let
+      e = catalog.${name};
+      k = e.kubernetes app;
+      values = app.kubernetes or { };
+      kind = cat.kindOf name;
+      stateMap = cat.stateMapOf name app;
+      state =
+        k.state or (lib.mapAttrs' (p: size: lib.nameValuePair stateMap.${p} size) (stateOf name app));
+    in
+    {
+      inherit kind;
+      args =
+        if kind == "chart" then
+          {
+            inherit (k) chart;
+            values = lib.recursiveUpdate (k.values or { }) values;
+            service = k.service or name;
+            port = k.port or 80;
+            backupClaims = k.backupClaims or [ ];
+            extraResources = (k.extraResources or [ ]) ++ ssoCa name app;
+          }
+          // contractOf name app
         else
-          { image = "${cat.repository name}:${tagOf name app}"; } // ssoPod name app
-      )
-    );
+          lib.recursiveUpdate (mergeArgs [
+            (
+              {
+                port = e.native.port or 80;
+              }
+              // removeAttrs k [
+                "state"
+                "noBackup"
+              ]
+            )
+            (ssoPod name app)
+          ]) values
+          // contractOf name app
+          // {
+            node = app.node or null;
+            storage = state;
+            storageNoBackup = k.noBackup or (map (p: stateMap.${p} or p) (e.native.noBackup or [ ]));
+            healthcheck = e.meta.health or null;
+            auth = app.auth or false;
+          };
+      secrets = k.secrets or { };
+    };
+  # A chart pinned in charts/ ("<repo>/<chart>": nixlab's or yours), or one
+  # given as its pin ({ repo; chart; version; chartHash; }).
+  chartOf =
+    helm: charts: c:
+    if builtins.isString c then
+      let
+        parts = lib.splitString "/" c;
+      in
+      charts.${lib.head parts}.${lib.last parts}
+      or (throw "catalog: no chart ${c} in charts/ (pin it: docs/adding-charts.md)")
+    else if c ? chartHash then
+      helm.downloadHelmChart c
+    else
+      c;
+  appModule =
+    {
+      nixlab,
+      charts,
+      helm,
+    }:
+    name: app:
+    let
+      e = catalog.${name};
+      kind = cat.kindOf name;
+      k = kubernetesArgs name app;
+    in
+    if app.runtime != "native" && kind == "image" then
+      nixlab.webApp k.args
+    else if app.runtime != "native" && kind == "chart" then
+      {
+        imports = [ (nixlab.chartApp (k.args // { chart = chartOf helm charts k.args.chart; })) ];
+        nixlab.healthchecks = lib.optionalAttrs (e.meta.health or null != null) {
+          ${name} = e.meta.health;
+        };
+        nixlab.appSecrets = lib.mapAttrs (_: keys: {
+          namespace = name;
+          inherit keys;
+        }) k.secrets;
+      }
+    else
+      nixlab.app (
+        {
+          inherit name;
+          inherit (app) host node runtime;
+          inherit (e.native) port;
+          state = stateOf name app;
+          noBackup = e.native.noBackup or [ ];
+          # Who can reach it: apps.<name>.exposure, else the entry's default
+          # (else nixlab.app's: lan, or public under edge.domains).
+          exposure = app.exposure or e.meta.exposure or null;
+          vpnGroups = app.vpnGroups or null;
+        }
+        // lib.optionalAttrs (e.meta.health or null != null) { healthcheck = e.meta.health; }
+        # A login page in front (vars.nix auth; Kubernetes only: nixlab.app
+        # refuses it for native apps).
+        // lib.optionalAttrs (app.auth or false) { auth = true; }
+        // (if app.runtime == "native" then { nixos = nixosOf name app; } else fallbackImage name app)
+      );
+  # An entry without a Kubernetes side of its own, on Kubernetes: its NixOS
+  # module translated into an image (lib/oci.nix, built on the nodes:
+  # mkNixlab), with its data at the same paths, as nixlab.app arguments.
+  # (The one place the fallback is chosen.)
+  fallbackImage =
+    name: app: { image = "${cat.repository name}:${tagOf name app}"; } // ssoPod name app;
   # apps.<name>.sso = true where single sign-on can't be.
   ssoErrorsOf =
     name: a:
@@ -251,13 +395,14 @@ let
       e = catalog.${name};
       asked = lib.defaultTo false (a.sso or null);
     in
-    lib.optional (asked && !(e.meta ? sso))
+    lib.optional (asked && !((e.meta or { }) ? sso))
       "apps.${name}.sso: ${name} has no single sign-on in the catalog (the SSO column): remove the setting"
     ++ lib.optional (
-      asked && e.meta ? sso && !vars.features.sso
+      asked && (e.meta or { }) ? sso && !vars.features.sso
     ) "apps.${name}.sso: needs sso.enable = true (and Kubernetes)"
     ++
-      lib.optional (asked && e.meta ? sso && vars.features.sso && runtimeOf name a != "kubernetes")
+      lib.optional
+        (asked && (e.meta or { }) ? sso && vars.features.sso && runtimeOf name a != "kubernetes")
         "apps.${name}.sso: single sign-on is for apps on Kubernetes (Dex is only reachable from the cluster): remove runtime = \"native\", or the setting"
     ++
       lib.optional (ssoOn name a && lib.elem name (map (c: c.id or null) vars.sso.clients))
@@ -285,6 +430,54 @@ let
             "auth"
           ]
       );
+      # Its Kubernetes side of its own (chart or image): the platform's part
+      # isn't its to set.
+      kind = cat.kindOf name;
+      side = rt == "kubernetes" && catalog.${name} ? kubernetes;
+      values = a.kubernetes or { };
+      contract = [
+        "name"
+        "namespace"
+        "host"
+        "exposure"
+        "vpnGroups"
+        "auth"
+        "node"
+        "healthcheck"
+        "storage"
+        "storageNoBackup"
+      ];
+      sideErrors =
+        lib.optionals (side && kind == "image") (
+          map (
+            k:
+            "apps.${name}.kubernetes.${k}: the platform sets it${
+              lib.optionalString (lib.elem k [
+                "storage"
+                "storageNoBackup"
+              ]) " (from the entry's native state and stateMap)"
+            }: ${
+              if
+                lib.elem k [
+                  "host"
+                  "exposure"
+                  "vpnGroups"
+                  "auth"
+                  "node"
+                ]
+              then
+                "use apps.${name}.${k}"
+              else
+                "remove it"
+            }"
+          ) (lib.filter (k: values ? ${k}) contract)
+        )
+        ++ lib.optional (
+          side && kind == "chart" && (a.auth or false)
+        ) "apps.${name}.auth: not for an app from a Helm chart yet (the login is nixlab.webApp's)"
+        ++
+          lib.optional (side && kind == "chart" && (a.node or null) != null)
+            "apps.${name}.node: an app from a Helm chart is pinned through its values (apps.${name}.kubernetes: the chart's nodeSelector)";
     in
     if
       !(lib.elem rt [
@@ -310,10 +503,12 @@ let
           lib.optionalString ((a.runtime or null) == null) " (Kubernetes only)"
         }: needs kubernetes.enable = true"
       ]
-    else if (a.nixos or { }) != { } && !(catalog.${name} ? native) then
+    else if (a.native or { }) != { } && !(catalog.${name} ? native) then
       [
-        "apps.${name}.nixos: ${name} has no NixOS form to apply it to (it runs only on Kubernetes)"
+        "apps.${name}.native: ${name} has no NixOS form to apply it to (it runs only on Kubernetes)"
       ]
+    else if sideErrors != [ ] then
+      sideErrors
     else if fixed != [ ] then
       map (
         k:
@@ -351,39 +546,62 @@ in
     stateOf
     tagOf
     ;
-  # The apps that run on Kubernetes: their images go on the nodes (mkNixlab).
+  # For the tests (the parity harness, tests/parity.nix): an app's settings
+  # as its entry's sides get them, and its Kubernetes side's arguments.
+  inherit settingsOf kubernetesArgs;
+  # The apps on Kubernetes that have a NixOS form, and what their Kubernetes
+  # side is: the translated ones' images go on the nodes (mkNixlab).
   kubernetesApps =
     lib.mapAttrsToList
       (name: a: {
         inherit name;
+        kind = cat.kindOf name;
         settings = settingsOf name a;
       })
       (lib.filterAttrs (name: a: runtimeOf name a == "kubernetes" && catalog.${name} ? native) enabled);
-  # Names in vars.nix apps that the catalog doesn't have.
-  unknown = lib.filter (n: !(catalog ? ${n})) (lib.attrNames (userVars.apps or { }));
-  # Settings neither apps.<name> (options.nix) nor the app's entry
-  # (meta.settings) has: most likely a typo, which would otherwise be
-  # silently ignored (apps.vaultwarden.singups).
-  unknownSettings =
+  # How each app's data goes between its runtimes: where each native state
+  # path is on Kubernetes (stateMap), its own steps for data that differs
+  # (migrate), or that it can't (move.enable = false, and why).
+  handover = lib.mapAttrs (
+    name: a:
     let
-      # (Not the module system's own: _module, _freeformOptions.)
-      typed = lib.filter (n: !lib.hasPrefix "_" n) (
-        lib.attrNames (
-          (lib.evalModules { modules = [ ../vars/options.nix ]; }).options.apps.type.getSubOptions [ ]
-        )
-      );
+      e = catalog.${name};
     in
-    lib.concatLists (
-      lib.mapAttrsToList (
-        name: a:
-        let
-          known = typed ++ lib.attrNames (catalog.${name}.meta.settings or { });
-        in
-        map (k: "apps.${name}.${k}: unknown setting (known: ${lib.concatStringsSep ", " known})") (
-          lib.subtractLists known (lib.attrNames a)
-        )
-      ) (lib.filterAttrs (n: _: catalog ? ${n}) (userVars.apps or { }))
-    );
+    {
+      kind = cat.kindOf name;
+      stateMap = cat.stateMapOf name (settingsOf name a);
+      migrate = e.migrate or null;
+      move = {
+        enable = e.move.enable or true;
+        reason = e.move.reason or null;
+      };
+    }
+  ) (lib.filterAttrs (name: _: !(catalog.${name} ? module)) enabled);
+  # Names in vars.nix apps that the catalog doesn't have. (A setting an
+  # entry doesn't have is refused by its typed options: modules/vars.)
+  unknown = lib.filter (n: !(catalog ? ${n})) (lib.attrNames (userVars.apps or { }));
+  # Overrides for the side an app doesn't run on: kept (a runtime switch
+  # takes them), but they don't apply.
+  warnings = lib.concatLists (
+    lib.mapAttrsToList (
+      name: a:
+      let
+        e = catalog.${name};
+        rt = runtimeOf name a;
+        side = rt == "kubernetes" && e ? kubernetes;
+      in
+      lib.optional ((a.native or { }) != { } && side)
+        "apps.${name}.native is set, but ${name} runs on Kubernetes (its ${cat.kindOf name}): it won't apply (apps.${name}.kubernetes does)"
+      ++
+        lib.optional ((a.kubernetes or { }) != { } && !side && !(e ? module))
+          "apps.${name}.kubernetes is set, but ${name} ${
+            if rt == "native" then
+              "runs natively: it won't apply (apps.${name}.native does)"
+            else
+              "has no Kubernetes side of its own (its NixOS module runs as an image): it won't apply (apps.${name}.native does)"
+          }"
+    ) enabled
+  );
   # Apps turned on in a form their entry doesn't have, or that can't run here.
   formErrors = lib.concatLists (
     lib.mapAttrsToList (name: a: formErrorsOf name a ++ ssoErrorsOf name a) enabled
@@ -397,6 +615,8 @@ in
     in
     {
       runtime = rt;
+      # On Kubernetes: its chart, its image, or its NixOS module translated.
+      kind = cat.kindOf name;
       fallback = kube && rt == "native" && !(lib.elem "kubernetes" (cat.runtimesOf catalog.${name}));
     }
   ) enabled;
@@ -412,6 +632,15 @@ in
         removeAttrs (lib.functionArgs e.module) [ "app" ]
       )
     else
-      { nixlab, ... }: appOf nixlab name (settingsOf name a)
+      {
+        nixlab,
+        charts,
+        lib,
+        ...
+      }:
+      appOf {
+        inherit nixlab charts;
+        inherit (lib) helm;
+      } name (settingsOf name a)
   ) enabled;
 }

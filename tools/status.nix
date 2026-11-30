@@ -10,6 +10,7 @@
   nixlab,
   vars,
   mkTool,
+  extraCatalog,
   ...
 }:
 
@@ -21,7 +22,7 @@ let
   # The catalog's apps and where each runs (from vars.nix: shown even when no
   # node answers).
   catalog = import ../modules/k8s/catalog.nix {
-    inherit lib;
+    inherit lib extraCatalog;
     userVars = vars;
   };
   # Who reaches each (exposure): its own setting, else the entry's default.
@@ -33,7 +34,10 @@ let
       host = toString (a.host or "${name}.${vars.domain}");
     in
     "${name}|${p.runtime}${
-      lib.optionalString (p.runtime == "native") " on ${toString (a.node or catalog.defaultNode)}"
+      if p.runtime == "native" then
+        " on ${toString (a.node or catalog.defaultNode)}"
+      else
+        lib.optionalString (p.kind != "module") " (${p.kind})"
     }|${host}|${
       exposureOf host (a.exposure or catalog.catalog.${name}.meta.exposure or null)
     }|${lib.optionalString p.fallback "native only: no failover"}"

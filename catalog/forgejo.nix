@@ -1,3 +1,5 @@
+{ lib, ... }:
+
 {
   meta = {
     category = "Development";
@@ -5,13 +7,17 @@
     homepage = "https://forgejo.org";
     health = "/api/healthz";
     exposure = "lan";
-    settings = {
-      mirrors = ''Repositories to keep mirrored, as clone URLs (default [ ]: none), e.g. [ "https://github.com/thatbagu/nixlab" ]. They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password.'';
-      signups = "Let new accounts sign up (default false: the nixlab account, an admin, makes them; with single sign-on, VPN users still get one when they sign in through it).";
-    };
     # Single sign-on (sso.enable): a login source "VPN" (forgejo-sso), and
     # VPN users get an account when they first sign in through it.
     sso.redirectPaths = [ "/user/oauth2/VPN/callback" ];
+  };
+  settings = {
+    mirrors = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "https://github.com/thatbagu/nixlab" ];
+      description = ''Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password.'';
+    };
   };
   native = {
     port = 3000;
@@ -38,11 +44,13 @@
               # Git over HTTPS only: SSH would need its own port and route.
               DISABLE_SSH = true;
             };
-            # With single sign-on, signups = false still lets VPN users get
-            # an account through it (only through it).
+            # No sign-ups (the nixlab account, an admin, makes accounts);
+            # with single sign-on, VPN users still get one through it (only
+            # through it). To open them: apps.forgejo.native.services.forgejo
+            # .settings.service, both false.
             service = {
-              DISABLE_REGISTRATION = !(app.signups or false) && sso == null;
-              ALLOW_ONLY_EXTERNAL_REGISTRATION = !(app.signups or false) && sso != null;
+              DISABLE_REGISTRATION = sso == null;
+              ALLOW_ONLY_EXTERNAL_REGISTRATION = sso != null;
             };
             session.COOKIE_SECURE = true;
           }
@@ -80,7 +88,7 @@
       }:
       let
         cfg = config.services.forgejo;
-        mirrors = app.mirrors or [ ];
+        inherit (app) mirrors;
         sso = app.sso or null;
         forgejo = lib.getExe cfg.package;
         api = "http://127.0.0.1:3000/api/v1";

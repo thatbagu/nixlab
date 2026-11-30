@@ -57,40 +57,12 @@ A lab is assembled in one place: `lib/build/mk-nixlab.nix` evaluates the user's 
 
 ## Adding an app to the catalog
 
-A catalog app is one data file, `catalog/<name>.nix`. Prefer an app with a good NixOS module in nixpkgs: it then runs natively, and on Kubernetes through an image nixlab builds from the same NixOS configuration (`lib/catalog.nix`: the service's command, environment and closure become the image; no registry).
+A catalog app is one data file, `catalog/<name>.nix`, in the format [Writing a catalog entry](./catalog-entries.md) describes (and `catalog/default.nix` sums up). Prefer an app with a good NixOS module in nixpkgs for its `native` side; give it a `kubernetes` side (its official image or upstream chart) with the same defaults, or leave that out and it runs on Kubernetes as its NixOS module translated into an image (`lib/oci.nix`).
 
-```nix
-# catalog/vaultwarden.nix
-{
-  meta = {
-    category = "Security";
-    description = "Password manager, compatible with the Bitwarden apps.";
-    homepage = "https://github.com/dani-garcia/vaultwarden";
-    health = "/alive"; # answers when it's up: status page and tests
-    settings.signups = "Let new accounts sign up (default false)."; # its own settings
-  };
-  native = {
-    port = 8222;
-    state."/var/lib/vaultwarden" = "1Gi"; # kept, backed up
-    # app: its settings (host, node, runtime, signups, ...)
-    nixos = app: {
-      services.vaultwarden = {
-        enable = true;
-        config = {
-          DOMAIN = "https://${app.host}";
-          ROCKET_ADDRESS = "0.0.0.0";
-          ROCKET_PORT = 8222;
-        };
-      };
-    };
-  };
-}
-```
-
-- **The forms:** `native` (a NixOS module; runs both ways), or `kubernetes` (an image: `{ image; port; state; env = app: { ... }; }`). What a container can't do (systemd specifiers in the command, `LoadCredential`, an environment file outside the store), the translation refuses, and the app stays native.
-- **Values are defaults:** the user's `apps.<name>.nixos` is merged over the entry's values, so write the entry's settings plainly.
-- **The wiring** (settings, runtimes, unknown names refused) is `modules/k8s/catalog.nix`; the settings' types are in `modules/vars/options.nix` (`apps`).
-- **Test it:** add it to a `vm-catalog-*` test's `apps` list in `tests/vm/default.nix` (it comes up, answers over HTTPS through the gateway, and again after a restart). The `catalog` check verifies every entry is complete.
+- **Values are defaults:** the user's `apps.<name>.native` and `apps.<name>.kubernetes` are merged over the entry's sides, so write them plainly, with the security-relevant defaults set on both (and listed in `parity`).
+- **Settings are nixlab's:** `settings` (typed options) only for what nixlab does for the app on both sides (Forgejo's mirrors, Nextcloud's `dataSize`); app knobs stay in the sides.
+- **The wiring** (settings, runtimes, the platform's part on Kubernetes, unknown names refused, overrides for the other side warned about) is `modules/k8s/catalog.nix`, the machinery `lib/catalog.nix`; the common settings' types are in `modules/vars/options.nix` (`apps`).
+- **Test it:** add it to a `vm-catalog-*` test's `apps` list in `tests/vm/default.nix` (it comes up, answers over HTTPS through the gateway, and again after a restart). The `catalog` check verifies every entry is complete, `catalog-parity` that both sides' defaults match.
 - **Regenerate the page:** `nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md`.
 
 ## Adding a platform service

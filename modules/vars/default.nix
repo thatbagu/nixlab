@@ -8,14 +8,19 @@
 {
   vars,
   extraVarsModules ? [ ],
+  # Your catalog entries (mkFlake's extraCatalog): their settings are typed
+  # like nixlab's (apps.<name>, options.nix).
+  extraCatalog ? null,
 }:
 
 let
+  nixlabCatalog = (import ../../lib { inherit lib extraCatalog; }).catalog.entries;
 
   # _file: a wrong type is reported as "In `vars.nix'", not an unknown file.
   evaluate =
     config:
     lib.evalModules {
+      specialArgs = { inherit nixlabCatalog; };
       modules = [
         ./options.nix
         {
@@ -35,7 +40,8 @@ let
   subOptions =
     o:
     if o ? type && o.type ? getSubOptions then
-      lib.attrNames (removeAttrs (o.type.getSubOptions [ ]) [ "_module" ])
+      # (Not the module system's own: _module, _freeformOptions.)
+      lib.filter (n: !lib.hasPrefix "_" n) (lib.attrNames (o.type.getSubOptions [ ]))
     else
       [ ];
   options' = (evaluate { }).options;

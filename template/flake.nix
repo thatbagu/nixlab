@@ -6,7 +6,9 @@
   #   nix flake update nixlab
   inputs.nixlab.url = "github:thatbagu/nixlab/v0.33.0";
 
-  # vars.nix, secrets.yaml, hosts/ and apps/ next to this file. mkFlake takes
-  # more options (extra NixOS modules, ...): see nixlab's docs/configuration.md.
+  # vars.nix, secrets.yaml, hosts/, apps/ and catalog/ (catalog entries of
+  # your own: catalog/_example.nix) next to this file. mkFlake takes more
+  # options (extra NixOS modules, extraCatalog, ...): see nixlab's
+  # docs/configuration.md.
   outputs = { nixlab, ... }: nixlab.lib.mkFlake { src = ./.; };
 }

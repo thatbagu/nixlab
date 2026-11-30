@@ -125,6 +125,7 @@ let
       extraNixosModules ? [ ],
       secretsFile ? testSecrets,
       extraSecrets ? [ ],
+      extraCatalog ? null,
     }:
     {
       vars = lib.recursiveUpdate baseVars overrides // replace;
@@ -133,7 +134,12 @@ let
       # The unit tests' secrets are fake and plaintext; the VM tests' are encrypted.
       allowUnencryptedSecrets = secretsFile == testSecrets;
       hardwareConfig = _: ../template/hosts/example/hardware-configuration.nix;
-      inherit extraAppModules extraNixosModules extraSecrets;
+      inherit
+        extraAppModules
+        extraNixosModules
+        extraSecrets
+        extraCatalog
+        ;
     };
   mkTestLab = args: mkNixlab (testLabArgs args);
 
@@ -969,8 +975,7 @@ let
         jellyfin.enable = true;
         vaultwarden = {
           enable = true;
-          signups = false;
-          nixos.services.vaultwarden.config.SMTP_HOST = "smtp.example.com";
+          native.services.vaultwarden.config.SMTP_HOST = "smtp.example.com";
         };
         uptime-kuma = {
           enable = true;
@@ -990,10 +995,7 @@ let
         statusPage.enable = true;
         apps = {
           jellyfin.enable = true;
-          vaultwarden = {
-            enable = true;
-            signups = false;
-          };
+          vaultwarden.enable = true;
           uptime-kuma = {
             enable = true;
             host = "kuma.home.arpa";

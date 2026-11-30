@@ -13,7 +13,7 @@ Each app is then at `https://<name>.<domain>` through the gateway (or the `host`
 - **With Kubernetes** (`kubernetes.enable`, the default): as a pod, with failover and replicated storage.
 - **Without Kubernetes:** natively, as a NixOS service on your first master (or the `node` you give it).
 
-Either way it's the same NixOS configuration: on Kubernetes, nixlab turns the app's NixOS service into a container image (built on your nodes, from the same package and settings; no registry), with its data at the same paths. So the same version runs both ways, your settings apply to both, and switching an app is moving its data (`nixlab move-app`). It updates with nixpkgs.
+An app with a Kubernetes side of its own (`chart` or `image` in the Runs column) runs its upstream Helm chart or official image there, with the same defaults as its NixOS form. Every other one is the same NixOS configuration either way: on Kubernetes, nixlab turns the app's NixOS service into a container image (`translated`: built on your nodes, from the same package and settings; no registry), with its data at the same paths. So the same version runs both ways, and switching an app is moving its data (`nixlab move-app`). It updates with nixpkgs.
 
 `apps.<name>.runtime` picks the other one for an app (e.g. a native Jellyfin on the node with the GPU, in a Kubernetes lab). An app that runs only natively runs natively next to k3s by itself (no failover: `nixlab status` notes it); one that runs only on Kubernetes needs `kubernetes.enable`.
 
@@ -25,7 +25,8 @@ Every app here is tested: it comes up, answers over HTTPS through the gateway, a
 | `apps.<name>.host` | Where it's reached (default `<name>.<domain>`). |
 | `apps.<name>.runtime` | `"kubernetes"` or `"native"` (default: kubernetes when the lab runs k3s). |
 | `apps.<name>.node` | The node it runs on, by hostname (natively: default the first master; on Kubernetes: pins it). |
-| `apps.<name>.nixos` | Any NixOS setting for its service, over the catalog's (below), either way it runs. |
+| `apps.<name>.native` | Your NixOS settings for it, over the entry's: natively, and in its image when it's translated (the Runs column). |
+| `apps.<name>.kubernetes` | For an app with a Kubernetes side of its own (`chart` or `image` in the Runs column): your Helm values, or `nixlab.webApp` arguments (`env`, `args`, ...), over the entry's. |
 | `apps.<name>.exposure` | Who can reach it: `"public"` (anyone), `"lan"` (your LAN and the VPN), `"vpn"` (only VPN users, through the VPN: needs `vpn.enable`) or `"none"` (no route). Default: the app's own (the "Reached by" column below), or `"public"` for a host under one of `edge.domains`. See [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure). |
 | `apps.<name>.vpnGroups` | With `exposure = "vpn"`: only these VPN groups' users (`[ "family" ]`); default every VPN user. |
 | `apps.<name>.auth` | `true`: a login page in front ([vars.nix `auth`](./adding-charts.md#requiring-a-login)), on Kubernetes. For apps without a login of their own, reached only from a browser. |
@@ -33,16 +34,23 @@ Every app here is tested: it comes up, answers over HTTPS through the gateway, a
 
 ### Changing anything else
 
-`apps.<name>.nixos` is merged into the app's NixOS service (natively on its node, or into its image on Kubernetes), and wins over the catalog's values (which are defaults), so you set only what you want different:
+Each runtime has its own overrides, in its own words, over the entry's values (which are defaults), so you set only what you want different:
+
+- `apps.<name>.native`: NixOS settings, merged into the app's NixOS service: natively on its node, or into its image on Kubernetes when the app is translated (the Runs column says `kubernetes (translated)`).
+- `apps.<name>.kubernetes`: for an app with a Kubernetes side of its own (`kubernetes (chart)` or `kubernetes (image)`): Helm values over the entry's for a chart, `nixlab.webApp` arguments (`env`, `args`, `resources`, ...) for an image.
 
 ```nix
 apps.vaultwarden = {
   enable = true;
-  nixos.services.vaultwarden.config = { SMTP_HOST = "smtp.example.com"; SMTP_FROM = "vault@example.com"; };
+  native.services.vaultwarden.config = { SMTP_HOST = "smtp.example.com"; SMTP_FROM = "vault@example.com"; };
 };
 ```
 
-The options are the app's NixOS module's (search them at [search.nixos.org/options](https://search.nixos.org/options)). For anything beyond settings: natively, a NixOS module of your own in `flake.nix` (`extraNixosModules`); for the Kubernetes objects, an app module of your own in `apps/` (it can set `applications.<name>`).
+An override for the side an app doesn't run on is kept (it applies once you switch) and warned about at build time. The NixOS options are the app's module's (search them at [search.nixos.org/options](https://search.nixos.org/options)). For anything beyond settings: natively, a NixOS module of your own in `flake.nix` (`extraNixosModules`); for the Kubernetes objects, an app module of your own in `apps/` (it can set `applications.<name>`).
+
+### Entries of your own
+
+An app nixlab doesn't have, or your own take on one it has: a file in your repo's `catalog/` (mkFlake picks the directory up: `extraCatalog`), in the same format as nixlab's, wins over nixlab's entry of the same name. See [Writing a catalog entry](./catalog-entries.md).
 
 ### What changes on Kubernetes
 
@@ -61,37 +69,37 @@ On Kubernetes, the app's systemd units run in one container, under a small super
 
 ## Development
 
-| App | What it is | Runs | Reached by | SSO | Its own settings |
+| App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [forgejo](https://forgejo.org) | Git hosting (Forgejo), with pull mirrors of other repositories if you list them. | native, kubernetes | lan | yes | `mirrors`: Repositories to keep mirrored, as clone URLs (default [ ]: none), e.g. [ "https://github.com/thatbagu/nixlab" ]. They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password., `signups`: Let new accounts sign up (default false: the nixlab account, an admin, makes them; with single sign-on, VPN users still get one when they sign in through it). |
+| [forgejo](https://forgejo.org) | Git hosting (Forgejo), with pull mirrors of other repositories if you list them. | native, kubernetes (translated) | lan | yes | `mirrors` (list of string, default `[]`): Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password. |
 
 ## Files
 
-| App | What it is | Runs | Reached by | SSO | Its own settings |
+| App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [nextcloud](https://nextcloud.com) | Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" has the password in /var/lib/nextcloud/admin-password. See [nextcloud](./nextcloud.md). | native, kubernetes | vpn | yes | `dataSize`: The size of its files' volume on Kubernetes (default "50Gi"). |
+| [nextcloud](https://nextcloud.com) | Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" has the password in /var/lib/nextcloud/admin-password. See [nextcloud](./nextcloud.md). | native, kubernetes (translated) | vpn | yes | `dataSize` (string, default `"50Gi"`): The size of its files' volume on Kubernetes. |
 
 ## Media
 
-| App | What it is | Runs | Reached by | SSO | Its own settings |
+| App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [jellyfin](https://jellyfin.org) | Stream your movies, shows and music to any device. | native, kubernetes | lan |  |  |
+| [jellyfin](https://jellyfin.org) | Stream your movies, shows and music to any device. | native, kubernetes (translated) | lan |  |  |
 
 ## Monitoring
 
-| App | What it is | Runs | Reached by | SSO | Its own settings |
+| App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [uptime-kuma](https://github.com/louislam/uptime-kuma) | Watch your sites and services, with notifications when one goes down. | native, kubernetes | lan |  |  |
+| [uptime-kuma](https://github.com/louislam/uptime-kuma) | Watch your sites and services, with notifications when one goes down. | native, kubernetes (translated) | lan |  |  |
 
 ## Privacy
 
-| App | What it is | Runs | Reached by | SSO | Its own settings |
+| App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
 | [signal-proxy](https://github.com/signalapp/Signal-TLS-Proxy) | A Signal TLS proxy at signal.&lt;domain&gt;, for people where Signal is blocked (needs Cloudflare). | kubernetes | public |  |  |
 | [telegram-proxy](https://github.com/9seconds/mtg) | A Telegram proxy on port 443, disguised as HTTPS, for people where Telegram is blocked. | kubernetes | public |  |  |
 
 ## Security
 
-| App | What it is | Runs | Reached by | SSO | Its own settings |
+| App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager, compatible with the Bitwarden apps. | native, kubernetes | vpn | yes | `signups`: Let new accounts sign up (default false: anyone who finds the page could otherwise make one). For your first account, set it true, push, sign up, then remove it. |
+| [vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager, compatible with the Bitwarden apps. | native, kubernetes (translated) | vpn | yes |  |

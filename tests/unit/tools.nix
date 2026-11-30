@@ -50,8 +50,8 @@
     setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
     steps = [
       {
-        desc = "each catalog app, how it runs, where, and who reaches it";
-        succeed = "NIXLAB_SSH=false nixlab-status > out 2>&1 || true; grep -qE '^jellyfin +kubernetes ' out && grep -qE '^uptime-kuma +native on tmaster ' out && grep -qE 'vaultwarden.yourdomain.example.com +vpn' out && grep -qE 'jellyfin.yourdomain.example.com +lan' out";
+        desc = "each catalog app, how it runs (on Kubernetes: chart, image or translated), where, and who reaches it";
+        succeed = "NIXLAB_SSH=false nixlab-status > out 2>&1 || true; grep -qE '^jellyfin +kubernetes \\(translated\\) ' out && grep -qE '^uptime-kuma +native on tmaster ' out && grep -qE 'vaultwarden.yourdomain.example.com +vpn' out && grep -qE 'jellyfin.yourdomain.example.com +lan' out";
       }
     ];
   };

@@ -4,7 +4,7 @@
 
 | You want to change | Use | Where |
 |---|---|---|
-| a catalog app's settings | `apps.<name>.nixos` | `vars.nix` |
+| a catalog app's settings | `apps.<name>.native`, `apps.<name>.kubernetes` | `vars.nix` |
 | a platform or built-in app's Helm values (Traefik, Pi-hole, monitoring, ...) | `overrides.<app>.values` / `.releases` | `vars.nix` |
 | a NixOS setting on every node | `overrides.nixos` | `vars.nix` |
 | anything else on the nodes (packages, services, users, `lib.mkForce`) | `extraNixosModules` | `flake.nix` |
@@ -15,15 +15,20 @@
 
 If you find yourself overriding a lot, that's probably a missing `vars.nix` setting: [open an issue](https://github.com/thatbagu/nixlab/issues).
 
-## Catalog apps: `apps.<name>.nixos`
+## Catalog apps: `apps.<name>.native` and `apps.<name>.kubernetes`
 
-A [catalog app](./catalog.md) is the app's NixOS module with nixlab's settings. `apps.<name>.nixos` is merged over them, value by value, so you set only what you want different. It applies whether the app runs natively or on Kubernetes (where its image is built from the same NixOS configuration):
+A [catalog app](./catalog.md) has a side per runtime, each with nixlab's defaults, and you override each in its own words, value by value, so you set only what you want different:
+
+- `apps.<name>.native`: NixOS settings, natively, and on Kubernetes when the app's NixOS module is translated into an image (the catalog's Runs column says `kubernetes (translated)`).
+- `apps.<name>.kubernetes`: for an app with a Kubernetes side of its own (`kubernetes (chart)` or `kubernetes (image)`): its Helm values, or `nixlab.webApp` arguments (`env`, `args`, ...).
+
+An override for the side an app doesn't run on is kept, and the build warns that it doesn't apply. Your own catalog entries: [Writing a catalog entry](./catalog-entries.md).
 
 ```nix
 # vars.nix
 apps.vaultwarden = {
   enable = true;
-  nixos.services.vaultwarden.config = {
+  native.services.vaultwarden.config = {
     SMTP_HOST = "smtp.example.com";
     SMTP_FROM = "vault@example.com";
   };
@@ -152,6 +157,7 @@ Your `flake.nix` calls `nixlab.lib.mkFlake { src = ./.; }`. Everything else is o
 | `secretsDir` | `src + "/secrets/k8s"` | the cluster's Secrets, one encrypted manifest each ([Managing Secrets](./secrets.md)) |
 | `appsDir` | `src + "/apps"` | your apps, picked up automatically |
 | `chartsDir` | `src + "/charts"`, when it exists | your Helm chart pins |
+| `extraCatalog` | `src + "/catalog"`, when it exists | catalog entries of your own, over nixlab's of the same name (a directory or an attrset: [Writing a catalog entry](./catalog-entries.md)) |
 | `hardwareConfig` | `hostname: src + "/hosts/${hostname}/hardware-configuration.nix"` | each node's hardware config |
 | `extraNixosModules` | `[ ]` | more NixOS modules for every node |
 | `extraAppModules` | `[ ]` | more nixidy modules: apps, or changes to nixlab's |
@@ -186,4 +192,4 @@ apps.x86_64-linux =
 
 ## TOML or YAML instead of Nix
 
-Put the same settings in `vars.toml` or `vars.yaml` instead of `vars.nix` (`mkFlake` reads whichever one the repo has; [vars.nix, vars.toml or vars.yaml](./configuration.md#varsnix-varstoml-or-varsyaml) compares them). `nixlab init --format toml` (or `yaml`) converts a `vars.nix`, and every tool that edits settings writes your file's format. `overrides` and `apps.<name>.nixos` work the same in TOML and YAML, as tables or mappings; your own apps (`apps/`) and modules stay Nix.
+Put the same settings in `vars.toml` or `vars.yaml` instead of `vars.nix` (`mkFlake` reads whichever one the repo has; [vars.nix, vars.toml or vars.yaml](./configuration.md#varsnix-varstoml-or-varsyaml) compares them). `nixlab init --format toml` (or `yaml`) converts a `vars.nix`, and every tool that edits settings writes your file's format. `overrides` and `apps.<name>.native` work the same in TOML and YAML, as tables or mappings; your own apps (`apps/`) and modules stay Nix.

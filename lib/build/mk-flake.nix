@@ -25,6 +25,9 @@ in
   appsDir ? src + "/apps",
   # Helm charts for your apps, one pinned file each (docs/adding-charts.md).
   chartsDir ? (if builtins.pathExists (src + "/charts") then src + "/charts" else null),
+  # Catalog entries of your own, one <name>.nix each (docs/catalog-entries.md),
+  # over nixlab's of the same name: a directory, or an attrset of entries.
+  extraCatalog ? (if builtins.pathExists (src + "/catalog") then src + "/catalog" else null),
   hardwareConfig ? hostname: src + "/hosts/${hostname}/hardware-configuration.nix",
   extraNixosModules ? [ ], # more NixOS modules for every node
   extraAppModules ? [ ], # more nixidy app modules (or override nixlab's)
@@ -53,15 +56,16 @@ let
       extraVarsModules
       extraSecrets
       allowUnencryptedSecrets
+      extraCatalog
       ;
   };
   tools = mkTools {
-    inherit vars;
+    inherit vars extraCatalog;
     mode = "consumer";
     paths.vars = varsFile;
     secretsData = { inherit (lab.nixidyEnv.config.nixlab.secrets) declared values; };
     appsData = import ./apps-data.nix {
-      inherit lib pkgs;
+      inherit lib pkgs extraCatalog;
       inherit (lab.nixidyEnv) config;
       userVars = vars;
       stateVersion =

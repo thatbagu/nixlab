@@ -46,18 +46,18 @@ With [`sso.enable`](./sso.md) (on Kubernetes), Nextcloud gets [user_oidc](https:
 | Setting | What it does |
 |---|---|
 | `apps.nextcloud.dataSize` | The size of its files' volume on Kubernetes (default `"50Gi"`). The database and its dumps get 10Gi each. |
-| `apps.nextcloud.nixos` | Any `services.nextcloud` setting, over the catalog's: apps, `maxUploadSize`, mail, `settings.*` (config.php), the package. |
+| `apps.nextcloud.native` | Any `services.nextcloud` setting, over the catalog's: apps, `maxUploadSize`, mail, `settings.*` (config.php), the package. |
 
 For example, more apps from nixpkgs:
 
 ```nix
-apps.nextcloud.nixos.services.nextcloud = {
+apps.nextcloud.native.services.nextcloud = {
   extraApps = { inherit (pkgs.nextcloud33Packages.apps) calendar contacts; };
   maxUploadSize = "16G";
 };
 ```
 
-(`apps.nextcloud.nixos` is data in `vars.nix`: for `pkgs`, set it from a NixOS module of your own, `extraNixosModules`, or an app module.)
+(`apps.nextcloud.native` is data in `vars.nix`: for `pkgs`, set it from a NixOS module of your own, `extraNixosModules`, or an app module.)
 
 What the catalog sets: `hostName`, HTTPS links (`overwriteprotocol`, `overwrite.cli.url`), the database (`database.createLocally`, PostgreSQL over its socket), Redis (`configureRedis`), the admin account, the proxies it trusts for the client's address (`trusted_proxies`: the pod network on Kubernetes; natively this node, the pod network and your nodes' addresses), its port (8380) and a maintenance window from 01:00 UTC.
 
