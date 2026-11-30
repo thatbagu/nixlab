@@ -1293,8 +1293,12 @@ let
       + lib.concatStrings (lib.mapAttrsToList (k: v: "  ${k}: ${builtins.toJSON v}\n") s.literals)
     ) env.config.nixlab.secrets.declared;
   secretsScript = lab: secretsScriptOf lab.nixidyEnv;
+  # vars.nix as typed settings (modules/vars), the way mkNixlab hands them
+  # to the modules (userVars).
+  typedVars = vars: (import ../modules/vars { inherit lib; } { inherit vars; }).vars;
   # vars.nix -> internal settings, the way the modules see them.
-  k8sVars = overrides: import ../modules/vars/derive.nix (lib.recursiveUpdate baseVars overrides);
+  k8sVars =
+    overrides: import ../modules/vars/derive.nix (typedVars (lib.recursiveUpdate baseVars overrides));
 in
 {
   inherit
@@ -1302,6 +1306,7 @@ in
     templateSecretsData
     tools
     baseVars
+    typedVars
     testSecrets
     testLabArgs
     mkTestLab

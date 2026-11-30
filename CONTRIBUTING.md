@@ -51,7 +51,7 @@ nixlab is a library flake; homelabs use it as an input (`nix flake init -t githu
 | `lib/` | the shared library: pure functions every part uses (`nodes`, `priorities`, `oci`, `catalog`, ...), the app helpers (`apps/`, one file per helper) and the builders (`build/`: `mk-nixlab.nix` / `mk-flake.nix`, which assemble a lab) |
 | `modules/nixos/` | what runs on the nodes: `base/` on every node (the entry point `node.nix`, packages, SOPS, impermanence, disks, encryption, upgrades), `cluster/` k3s and the master's side of the cluster (bootstrap, handover to GitOps, node commands), `native/` what runs without Kubernetes (gateway, VPN, monitoring, apps), `extras/` the optional rest (NAS, power, Tailscale, the tunnel) |
 | `modules/k8s/` | the render only, as nixidy modules: the platform (`platform/{core,dns,vpn}`), the swappable GitOps engines, network stacks and gateways (`backends/{gitops,network,ingress}`), the Secrets' declarations (`secrets/`), the built-in apps (`apps/`), the catalog's wiring and the pinned charts (`charts/`) |
-| `modules/vars/` | the typed `vars.nix` settings (`options.nix`) and the settings derived from them (`derive.nix`, used by both sides) |
+| `modules/vars/` | the typed `vars.nix` settings (`options.nix`) and the settings derived from them and the checks across settings (`derived.nix`, used by both sides); pure helpers are in `lib/` (`net.nix`, `names.nix`) |
 | `catalog/` | the app catalog: one data file per app |
 | `tools/` | the `nix run` helpers |
 | `template/` | the starter homelab repo (`vars.nix` with every option documented, workflows) |

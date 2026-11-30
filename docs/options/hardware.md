@@ -11,6 +11,8 @@ A UPS on one node: clean shutdown on a power cut (docs: Power). More in the [gui
 
 - **`ups.enable`**: Watch the UPS.
   <br>*boolean*, default `false`
+- **`ups.node`**: The node it's plugged into: its key in nodes, or its hostname.
+  <br>*null or string*, default `null`
 
 
 ## `nas`
@@ -19,6 +21,18 @@ File shares on one node's disks (docs: NAS). More in the [guide](../nas.md), inc
 
 - **`nas.enable`**: Run the NAS.
   <br>*boolean*, default `false`
+- **`nas.node`**: The node with the NAS disks: its key in nodes, or its hostname.
+  <br>*null or string*, default `null`
+- **`nas.pool.disks`**: Its disks (erased), by /dev/disk/by-id/.
+  <br>*list of string*, default `[ ]`
+- **`nas.pool.layout`**: single, mirror, raidz1 or raidz2.
+  <br>*string*, default `"mirror"`
+- **`nas.shares.<name>.readOnlyUsers`**: Of nas.users, who may only read it.
+  <br>*list of string*, default `[ ]`
+- **`nas.shares.<name>.users`**: Of nas.users, who may read and write it.
+  <br>*list of string*, default `[ ]`
+- **`nas.users`**: Who may use the shares: lowercase letters, digits and - (not root).
+  <br>*list of string*, default `[ ]`
 
 
 ## `tailscale`
@@ -27,6 +41,8 @@ Remote access through Tailscale (docs: Remote Access). More in the [guide](../re
 
 - **`tailscale.enable`**: Join the tailnet.
   <br>*boolean*, default `false`
+- **`tailscale.routers`**: The nodes that join it and route to your LAN: their keys in nodes, or hostnames.
+  <br>*list of string*, default `lib.attrNames (lib.filterAttrs (_: n: n.master) nodes)`
 
 
 ## `tunnel`

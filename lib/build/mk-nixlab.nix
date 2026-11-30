@@ -33,10 +33,10 @@ let
   varsEval = import ../../modules/vars { inherit lib; } { inherit vars extraVarsModules; };
   allVars = varsEval.vars;
 
-  # vars.nix mistakes (modules/vars/derive.nix `errors`): nothing renders or builds
-  # until they're fixed, and every one is listed at once.
+  # vars.nix mistakes (the failed checks across settings, modules/vars/derived.nix):
+  # nothing renders or builds until they're fixed, and every one is listed at once.
   errors =
-    (import ../../modules/vars/derive.nix allVars).errors
+    allVars._nixlab.derived.errors
     # The catalog (catalog/, vars.nix apps): names it has, and somewhere to run.
     ++ (
       let
@@ -229,6 +229,8 @@ let
 in
 {
   inherit nixidyEnvs nixidyEnv;
+  # The typed settings, as the modules get them (userVars).
+  vars = allVars;
   # The typed options, for docs/options/.
   varsOptions = varsEval.options;
   # A node's modules and special arguments, e.g. to boot it in a NixOS VM test.

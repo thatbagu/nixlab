@@ -10,6 +10,7 @@
   mkTestLab,
   object,
   pkgs,
+  typedVars,
   variants,
 }:
 
@@ -219,7 +220,7 @@
       inherit
         (import ../../lib/apps {
           inherit lib;
-          userVars = baseVars;
+          userVars = typedVars baseVars;
         })
         nativeSettings
         ;

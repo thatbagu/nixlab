@@ -17,9 +17,7 @@ Your domain and LAN, the services' addresses, the VPN and the edge proxy. All of
 - **`nginxIp`**: The gateway's address (from the MetalLB pool): every app's HTTPS.
   <br>*null or string*, default `null`
 - **`lanGatewayIp`**: With Cilium's gateway (ingress.implementation = "cilium"): the address of the second gateway that serves the lan apps (exposure = "lan"), only to your LAN and the VPN. From the pool, and not forwarded by your router.
-  <br>*null or string*, default `null`
-- **`wireguardUsers`**: VPN users: ip, group, publicKeySecret, allowedIPs, enabled, and ssoUser (the identity single sign-on gives them, default their name: several devices of one person share it) (docs: WireGuard).
-  <br>*attribute set of attribute set of anything*, default `{ }`
+  <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
 
 ## `cloudflare`
 
@@ -27,10 +25,18 @@ Cloudflare: Let's Encrypt certificates, public DNS records and DDNS. Off: an int
 
 - **`cloudflare.ddns.enable`**: Keep them (every 5 minutes, or hourly with publicIp). Off: you manage the records yourself.
   <br>*boolean*, default `true`
+- **`cloudflare.ddns.records.*.ip`**: Pinned to this address (e.g. a VPS's), never moved to your public IP.
+  <br>*null or string*, default `null`
+- **`cloudflare.ddns.records.*.name`**: The record's name, e.g. home.example.org.
+  <br>*string*
+- **`cloudflare.ddns.records.*.proxied`**: Through Cloudflare's proxy.
+  <br>*boolean*, default `false`
+- **`cloudflare.ddns.records.*.zone`**: Its Cloudflare zone. Default: domain for a name under it, else the name itself.
+  <br>*null or string*, default `null`
 - **`cloudflare.enable`**: Use Cloudflare (needs cloudflare_token in the secrets).
   <br>*boolean*, default `true`
 - **`cloudflare.publicIp`**: Your static public IP: the DNS records point there (no lookups). Null: DDNS follows your public IP.
-  <br>*null or string*, default `null`
+  <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
 
 
 ## `network`
@@ -55,15 +61,35 @@ The WireGuard VPN. More in the [guide](../wireguard.md), including settings not 
 
 - **`vpn.enable`**: Run the VPN.
   <br>*boolean*, default `kubernetes.enable`
+- **`vpn.groups`**: VPN groups of your own, and changes to nixlab's (admin, family, friends, guests): allowedNetworks, ... (docs: WireGuard).
+  <br>*attribute set of attribute set of anything*, default `{ }`
 - **`vpn.subnet`**: The VPN's own addresses, a /24: the server is .1, users get .2 to .254.
-  <br>*string*, default `"10.0.100.0/24"`
+  <br>*/24 subnet (like "10.0.100.0/24")*, default `"10.0.100.0/24"`
+
+
+## `wireguardUsers`
+
+VPN users: ip, group, publicKeySecret, allowedIPs, enabled, and ssoUser (docs: WireGuard). More in the [guide](../wireguard.md), including settings not listed here.
+
+- **`wireguardUsers.<name>.enabled`**: Let the user connect.
+  <br>*boolean*, default `false`
+- **`wireguardUsers.<name>.group`**: The user's VPN group: admin, family, friends, guests, or one of vpn.groups.
+  <br>*null or string*, default `null`
+- **`wireguardUsers.<name>.ip`**: The user's VPN address, in vpn.subnet.
+  <br>*string*
+- **`wireguardUsers.<name>.ssoUser`**: The identity single sign-on gives them (default: their name): several devices of one person share it.
+  <br>*null or login name (lowercase letters, digits, '.', '_' and '-', starting with a letter or digit)*, default `null`
 
 
 ## `edge`
 
 The edge proxy: HAProxy in front of the gateway, sharing port 443 by TLS server name and forwarding TCP ports. More in the [guide](../services.md), including settings not listed here.
 
+- **`edge.domains`**: More domains whose HTTPS goes to the gateway, with all their subdomains (besides domain). Apps under them are public by default.
+  <br>*list of string*, default `[ ]`
 - **`edge.enable`**: Run the edge proxy.
   <br>*boolean*, default `false`
+- **`edge.tcp`**: Ports forwarded as raw TCP, each to a service's address and port.
+  <br>*attribute set of string*, default `{ }`
 
 

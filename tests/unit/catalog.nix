@@ -9,6 +9,7 @@
   mkTestLab,
   object,
   pkgs,
+  typedVars,
   variants,
 }:
 
@@ -252,17 +253,21 @@
         (
           (import ../../modules/k8s/catalog.nix {
             inherit lib;
-            userVars.apps = {
-              signal-proxy = {
-                enable = true;
-                host = "proxy.example.org";
-              };
-              telegram-proxy = {
-                enable = true;
-                node = "tmaster";
-                auth = true;
-              };
-            };
+            userVars = typedVars (
+              lib.recursiveUpdate baseVars {
+                apps = {
+                  signal-proxy = {
+                    enable = true;
+                    host = "proxy.example.org";
+                  };
+                  telegram-proxy = {
+                    enable = true;
+                    node = "tmaster";
+                    auth = true;
+                  };
+                };
+              }
+            );
           }).formErrors == [
             "apps.signal-proxy.host: signal-proxy is placed and routed by the platform (the edge proxy, at its fixed name), not as an app: remove the setting"
             "apps.telegram-proxy.node: telegram-proxy is placed and routed by the platform (the edge proxy, at its fixed name), not as an app: remove the setting"
@@ -271,7 +276,7 @@
           &&
             (import ../../modules/k8s/catalog.nix {
               inherit lib;
-              userVars.apps.signal-proxy.enable = true;
+              userVars = typedVars (lib.recursiveUpdate baseVars { apps.signal-proxy.enable = true; });
             }).formErrors == [ ]
         )
         "the proxies' host, node and auth are refused, not silently ignored (the platform places and routes them)"
@@ -455,7 +460,7 @@
         (lib.findFirst (a: a.name == "nextcloud") null
           (import ../../modules/k8s/catalog.nix {
             inherit lib;
-            userVars = lib.recursiveUpdate baseVars ssoOverrides;
+            userVars = typedVars (lib.recursiveUpdate baseVars ssoOverrides);
           }).kubernetesApps
         )
         settings

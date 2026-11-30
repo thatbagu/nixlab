@@ -7,7 +7,7 @@ Who you are on the nodes, which machines make up the lab, and how they're kept u
 - **`username`**: Your Linux user on every node.
   <br>*string*
 - **`timezone`**: Every node's timezone (timedatectl list-timezones).
-  <br>*string*, default `"UTC"`
+  <br>*time zone (Region/City like "Europe/Berlin", or UTC: timedatectl list-timezones lists them)*, default `"UTC"`
 - **`clusterSshKey`**: The SSH public key that may log in to every node.
   <br>*string*
 - **`profile`**: "cluster" (several machines) or "single" (everything on one machine: no Longhorn, MetalLB or Argo CD by default).
@@ -18,9 +18,11 @@ Who you are on the nodes, which machines make up the lab, and how they're kept u
 The machines, each one a node: one machine with profile = "single", otherwise masters and workers. More in the [guide](../adding-nodes.md), including settings not listed here.
 
 - **`nodes.<name>.address`**: A fixed IP (DHCP reservation): deploys and joins without mDNS. Needed with profile = "single".
-  <br>*null or string*, default `null`
+  <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
+- **`nodes.<name>.clusterInit`**: On one master of several: the one that has the cluster, which the others join (default: the first master by hostname).
+  <br>*boolean*, default `false`
 - **`nodes.<name>.disk`**: The disk nixlab installs on (erased), e.g. /dev/nvme0n1.
-  <br>*string*
+  <br>*device path (like /dev/sda or /dev/nvme0n1: lsblk lists them)*
 - **`nodes.<name>.encrypt`**: Encrypt the disk, unlocked by the TPM (docs: Encryption at Rest). Only at install.
   <br>*boolean*, default `false`
 - **`nodes.<name>.hostname`**: The node's hostname: hosts/&lt;hostname&gt;/hardware-configuration.nix.
@@ -31,6 +33,8 @@ The machines, each one a node: one machine with profile = "single", otherwise ma
   <br>*one of "x86_64-linux", "aarch64-linux"*, default `"x86_64-linux"`
 - **`nodes.<name>.tags`**: Colmena tags, for deploying to a group of nodes.
   <br>*list of string*, default `[ ]`
+- **`nodes.<name>.wakeOnLan.mac`**: The network card's MAC address.
+  <br>*MAC address (like aa:bb:cc:dd:ee:ff)*
 
 
 ## `diskEncryption`
@@ -43,6 +47,10 @@ Disk encryption settings (docs: Encryption at Rest). More in the [guide](../encr
 
 k3s tuning (docs: Configuration, k3s). More in the [guide](../configuration.md#k3s), including settings not listed here.
 
+- **`k3s.deadNodeTolerationSeconds`**: How long pods stay on a node that stopped answering before they're started elsewhere (Kubernetes' default: 300).
+  <br>*unsigned integer, meaning >=0*, default `60`
+- **`k3s.leaderElection`**: Longer control-plane leader election, for masters on slow disks.
+  <br>*null or (attribute set of string)*, default `null`
 - **`k3s.stableNodePasswords`**: Reinstalled workers rejoin with the same node password (new clusters only).
   <br>*boolean*, default `false`
 

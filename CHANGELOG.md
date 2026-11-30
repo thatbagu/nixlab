@@ -6,6 +6,15 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### Breaking
+
+#### Settings: one default each, checked by their types (#226)
+Your settings are read once, typed, with their defaults in one place (`modules/vars/options.nix`); what nixlab works out from them is one module (`modules/vars/derived.nix`), and generic helpers live in `lib/` (`net.nix`, `names.nix`, `attrs.nix`). Nothing you render changes.
+- **A wrong value is refused by its type**, with the setting's name: `vpn.subnet` (a /24), node addresses, `lanGatewayIp`, `cloudflare.publicIp` (IPv4), MAC addresses, disk device paths, time zones, `ssoUser`, `backups.apps.volumes`.
+- **On a cluster (not `profile = "single"`), `nginxIp`, `piholeIp` and `wireguardIp` are required** when the gateway, Pi-hole or the VPN is on: one left out used to stop the render with a missing attribute, now it says which setting.
+- **`wireguardUsers.<name>.enabled` defaults to false** (a user without it used to break the VPN).
+- **Your own checks:** modules in `extraVarsModules` can add `assertions` (as in NixOS); `assertions` and `_nixlab` are reserved names there.
+
 ## v0.34.0: VPN-only apps, single sign-on for catalog apps, Nextcloud in the catalog
 
 *Released 2026-11-30.*

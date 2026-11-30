@@ -3,7 +3,9 @@
 # and passes `vars` on: the typed settings with their defaults, which is what
 # the rest of nixlab reads, plus the settings your own modules add
 # (mkFlake's extraVarsModules, e.g. options for your apps, read in apps/ as
-# nixlab.vars.<name>).
+# nixlab.vars.<name>). `vars._nixlab.derived` is what nixlab derives from
+# them (derived.nix), which the modules read as `vars` (derive.nix), and its
+# `errors`, the mistakes across settings.
 { lib }:
 {
   vars,
@@ -11,6 +13,12 @@
 }:
 
 let
+  # Typed settings given again (mkTools with a lab's userVars) evaluate to
+  # themselves: what they carry under _nixlab (what's derived from them,
+  # marked typed) is no setting. A _nixlab in vars.nix is pointed out like
+  # any setting nixlab doesn't have (and ignored).
+  typed = vars._nixlab.typed or false;
+  input = if typed then removeAttrs vars [ "_nixlab" ] else vars;
 
   # _file: a wrong type is reported as "In `vars.nix'", not an unknown file.
   evaluate =
@@ -18,6 +26,7 @@ let
     lib.evalModules {
       modules = [
         ./options.nix
+        ./derived.nix
         {
           _file = "vars.nix";
           inherit config;
@@ -25,10 +34,15 @@ let
       ]
       ++ extraVarsModules;
     };
-  # Every option, yours included.
-  known = lib.attrNames (removeAttrs (evaluate { }).options [ "_module" ]);
-  unknown = lib.subtractLists known (lib.attrNames vars);
-  evaluated = evaluate (removeAttrs vars unknown);
+  # Every setting, yours included (not what nixlab derives).
+  known = lib.attrNames (
+    removeAttrs (evaluate { }).options [
+      "_module"
+      "_nixlab"
+    ]
+  );
+  unknown = lib.subtractLists known (lib.attrNames input);
+  evaluated = evaluate (removeAttrs input unknown);
   # Inside a section (or a node), settings no option declares are accepted:
   # not every setting is typed yet. One a letter or two away from a declared
   # one is most likely a typo of it (monitoring.enabel).
@@ -65,21 +79,20 @@ let
           [ ]
         else
           nearMisses k (subOptions options'.${k}) v
-      ) vars
+      ) input
     )
     ++ lib.concatLists (
       lib.mapAttrsToList (
         n: node: if builtins.isAttrs node then nearMisses "nodes.${n}" nodeOptions node else [ ]
-      ) (vars.nodes or { })
+      ) (input.nodes or { })
     );
-  clean =
-    v:
-    if builtins.isAttrs v && !(lib.isDerivation v) then
-      lib.mapAttrs (_: clean) (lib.filterAttrs (_: x: x != null) v)
-    else if builtins.isList v then
-      map clean v
-    else
-      v;
+  inherit (import ../../lib/attrs.nix { inherit lib; }) withoutNulls;
+  # The settings alone: not what's derived from them, nor the checks.
+  settings = removeAttrs evaluated.config [
+    "_module"
+    "_nixlab"
+    "assertions"
+  ];
 in
 {
   inherit evaluated unknown;
@@ -96,22 +109,30 @@ in
       "vars.nix: \"${t.setting}\" isn't a nixlab setting: did you mean \"${t.suggestion}\"? (It's ignored as it is.)"
     ) typos
     # The template's placeholders, still there once there are nodes to install.
-    ++ lib.optionals ((vars.nodes or { }) != { }) (
-      lib.optional (lib.hasInfix "REPLACE_WITH_YOUR_PUBLIC_KEY" (vars.clusterSshKey or ""))
+    ++ lib.optionals ((input.nodes or { }) != { }) (
+      lib.optional (lib.hasInfix "REPLACE_WITH_YOUR_PUBLIC_KEY" (input.clusterSshKey or ""))
         "vars.nix: clusterSshKey is still the template's placeholder: put your SSH public key there (cat ~/.ssh/id_ed25519.pub), or you can't log in to the nodes (nixlab install refuses it)"
       ++
-        lib.optional ((vars.cloudflare.enable or true) && (vars.domain or "") == "yourdomain.example.com")
+        lib.optional ((input.cloudflare.enable or true) && (input.domain or "") == "yourdomain.example.com")
           "vars.nix: domain is still the template's example, with Cloudflare on: use your domain on Cloudflare, or turn Cloudflare off (domain = \"home.arpa\" works without it)"
     );
 
   # Forces every setting through its type.
-  check = x: builtins.deepSeq (removeAttrs evaluated.config [ "_module" ]) x;
+  check = x: builtins.deepSeq settings x;
 
   # What the rest of nixlab reads: every setting through its type, defaults
   # filled in (settings left null stay absent, so "is it set?" still means
   # what it did), plus settings no option declares, as you wrote them (apps
-  # may read them).
-  vars = clean (removeAttrs evaluated.config [ "_module" ]) // lib.getAttrs unknown vars;
+  # may read them). And what nixlab derives from them (derived.nix).
+  vars =
+    withoutNulls settings
+    // lib.getAttrs unknown input
+    // {
+      _nixlab = {
+        typed = true;
+        inherit (evaluated.config._nixlab) derived;
+      };
+    };
 
   options = removeAttrs evaluated.options [ "_module" ];
 }
