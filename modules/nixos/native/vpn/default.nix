@@ -38,7 +38,7 @@ let
 
   admins = lib.filterAttrs (_: u: u.group == "admin") users;
   restricted = lib.filterAttrs (_: u: u.group != "admin") users;
-  # (An unknown group is a vars.nix error: vars/derive.nix vpn.errors.)
+  # (An unknown group is a vars.nix error: vars/derived.nix vpn.errors.)
   netsOf = u: groups.${u.group}.allowedNetworks;
 
   # Forwarding through the tunnel: a chain of its own, emptied and refilled
