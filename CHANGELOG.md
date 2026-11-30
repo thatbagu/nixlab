@@ -6,6 +6,10 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+## v0.33.0: apps private by default, the cluster's own key, nixlab start, settings in TOML or YAML
+
+*Released 2026-11-30.*
+
 ### New
 
 #### Your first lab without the docs: nixlab start (new)
@@ -26,6 +30,12 @@ It creates your lab's repo, writes nixlab's installer to a USB stick (the disk y
 
 #### A login page for any catalog app (#204)
 `apps.<name>.auth = true` puts the lab's login page (vars.nix `auth`) in front of a catalog app, as for your own apps. Kubernetes only.
+
+#### Settings in TOML or YAML
+Your settings can be `vars.nix`, `vars.toml` or `vars.yaml`: the same settings, names and checks, so a lab built from the catalog needs no Nix. `nixlab init --format toml|yaml` (or `sh nixlab.sh new <dir> --format ...`) moves a `vars.nix` there, checking it reads back the same. `init`, `add-node` and `replace-node` edit the settings in their own format, and `add-wg-user` prints its entry in it. A repo with more than one settings file is refused (one with both `vars.nix` and `vars.toml` used to read `vars.nix`: remove the other). Why you might keep `vars.nix` anyway: [vars.nix, vars.toml or vars.yaml](https://thatbagu.github.io/nixlab/configuration.html#varsnix-varstoml-or-varsyaml).
+
+#### Switch the gateway on a running cluster (#199)
+Change `ingress.implementation` (Traefik ↔ Cilium's gateway) and deploy: the Gateway, with its certificates, moves to the new class, the old implementation's app goes, and the routes answer again at the same address. VM-tested both ways.
 
 ### Breaking
 
@@ -62,14 +72,6 @@ A native app with `nixos` ignored `env` and `secretEnv` (its sops secrets were m
 
 #### Renovate fails without its token (#212)
 The template's `renovate.yml` passed every day with only a warning when the `RENOVATE_TOKEN` secret was missing, while nothing updated the repository. It now fails with a message: add the token, or delete the workflow if you update another way ([Updates](https://thatbagu.github.io/nixlab/updates.html)).
-
-### New
-
-#### Settings in TOML or YAML
-Your settings can be `vars.nix`, `vars.toml` or `vars.yaml`: the same settings, names and checks, so a lab built from the catalog needs no Nix. `nixlab init --format toml|yaml` (or `sh nixlab.sh new <dir> --format ...`) moves a `vars.nix` there, checking it reads back the same. `init`, `add-node` and `replace-node` edit the settings in their own format, and `add-wg-user` prints its entry in it. A repo with more than one settings file is refused (one with both `vars.nix` and `vars.toml` used to read `vars.nix`: remove the other). Why you might keep `vars.nix` anyway: [vars.nix, vars.toml or vars.yaml](https://thatbagu.github.io/nixlab/configuration.html#varsnix-varstoml-or-varsyaml).
-
-#### Switch the gateway on a running cluster (#199)
-Change `ingress.implementation` (Traefik ↔ Cilium's gateway) and deploy: the Gateway, with its certificates, moves to the new class, the old implementation's app goes, and the routes answer again at the same address. VM-tested both ways.
 
 ### Fixes
 - **The cluster gets its own age key, not the nodes' (#213):** the master put the nodes' age key into the cluster (the Secret `sops-age` in `argocd` or `flux-system`) so Argo CD or Flux could decrypt `secrets/k8s/`. That key also opens `secrets.yaml`: the disk passphrase, the k3s token, the cluster SSH key, password hashes and every VPN user's private key. Anyone allowed to read Secrets there, or who took over the repo server, could decrypt it from the repo. The cluster now gets a key of its own, `cluster_age_key` in `secrets.yaml`, a recipient of `secrets/k8s/` only; without GitOps the master decrypts with it too. `nixlab init` creates it; existing labs keep the old behaviour, with a warning, until they run `nixlab secrets split-key` ([The cluster's key](https://thatbagu.github.io/nixlab/secrets.html#the-clusters-key)).
@@ -113,10 +115,24 @@ Change `ingress.implementation` (Traefik ↔ Cilium's gateway) and deploy: the G
 ### Under the hood
 - **Longhorn updates come one minor version at a time** (Renovate): each minor is its own pull request and none merges by itself. Longhorn only supports upgrading one minor at a time; v0.32.0 moved it from 1.11 to 1.13 in one step (fine for a fresh install; a lab on 1.11 should sync Longhorn through 1.12 when it can).
 
-### Upgrading
-**Decide which apps are public.** After this release every app is lan unless it says otherwise: check each app that people reach from the internet (or through the tunnel) and give it `exposure = "public"` (`apps.<name>.exposure = "public"` for catalog apps). With Cilium's gateway, set `lanGatewayIp` to a free address in your pool (not the one your router forwards). With the tunnel, lan apps are refused: set those apps to `"public"` or `"none"`. With `metallb.enable = false` on several nodes, lan apps are refused: turn MetalLB on.
+### Known issues
+- **node-exporter's systemd collector** reads the host's D-Bus for `NodeSystemdUnitFailed` (#205): VM-tested, not yet on real nodes.
+- **Cilium's LAN gateway** (`lanGatewayIp`, #209) isn't VM-tested yet; Traefik's allow-list is.
+- **Tailscale users counting as LAN** for `exposure = "lan"` is unverified.
+- **`nixlab start` is new:** tested in CI (the pairing, a scripted run, its macOS-side steps), not yet on many real machines, and not yet on a real Mac.
 
-**Give the cluster its own age key.** Run `nix run .#secrets -- split-key`, then commit and push `.sops.yaml`, `secrets.yaml` and `secrets/k8s/`. Once the master is deployed, Argo CD or Flux uses the new key; pods using nixlab's Secrets restart once (the files were re-encrypted). Until you do, the nodes warn when they're built.
+### Upgrading
+In this order; the build stops with a message on anything it can't take, so `nix flake check` (or a render) after changing the version shows what's left:
+
+1. **Decide which apps are public.** Every app is now `"lan"` unless it says otherwise: give each app people reach from the internet (or through the tunnel) `exposure = "public"` (`apps.<name>.exposure = "public"` for catalog apps). A host under `edge.domains` reached through the edge proxy counts: mark it too. With Cilium's gateway, set `lanGatewayIp` to a free address in your pool (not the one your router forwards). With the tunnel, lan apps are refused: make them `"public"` or `"none"`. With `metallb.enable = false` on several nodes, lan apps are refused: turn MetalLB on.
+2. **Move the proxies:** `signalProxy.enable` → `apps.signal-proxy.enable`, `telegramProxy.enable` → `apps.telegram-proxy.enable`. The Signal proxy is no longer on by default with Cloudflare. If the Telegram proxy was what turned the edge proxy on, set `edge.enable = true` yourself, or your edge domains and `edge.tcp` ports go with it.
+3. **Fix what's now refused:** misspelled or unknown `apps.<name>` settings, settings native apps can't apply, Compose keys nixlab can't carry over, `host`/`node`/`auth` on the proxies. Each error names the setting and what to do.
+4. **Vaultwarden:** sign-ups are off by default. If you relied on them, set `apps.vaultwarden.signups = true`.
+5. **Nextcloud with single sign-on:** only VPN users with `nextcloudUser` get in now; give it to everyone who should.
+6. **Give the cluster its own age key:** `nix run .#secrets -- split-key`, then commit and push `.sops.yaml`, `secrets.yaml` and `secrets/k8s/`. Once the master is deployed, Argo CD or Flux uses the new key, and pods using nixlab's Secrets restart once (the files were re-encrypted). Until you do, the nodes warn when they're built. The old key was in the cluster: if you have reason to think someone read it, `nixlab rekey` and rotate what `secrets.yaml` holds.
+7. **Cilium on one machine** (`profile = "single"`, or no `metallbPool`) is now an error: use flannel, the default.
+8. **Renovate:** the template's workflow fails without `RENOVATE_TOKEN` now. Add the token, or delete the workflow if you update another way.
+9. **Longhorn on 1.11** (if you skipped v0.32.0's sync): go through 1.12 first; Longhorn upgrades one minor at a time.
 
 ## v0.32.0: the App Catalog, switching GitOps engines live, several machines without Kubernetes
 

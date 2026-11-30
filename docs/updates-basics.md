@@ -24,7 +24,7 @@ Machines then never reboot by themselves (a new kernel waits for the next reboot
 
 ## Upgrading nixlab itself
 
-Your `flake.nix` pins a nixlab release, e.g. `github:thatbagu/nixlab/v0.32.0`. Renovate opens a pull request for each new release. Patch releases (0.31.1 → 0.31.2) are fixes and merge by themselves once CI passes. A new minor release (0.31 → 0.32) waits for you: read its release notes (the **Upgrading** section says if you need to do anything), then merge. By hand: change the tag in `flake.nix` and run `nix flake update nixlab`.
+Your `flake.nix` pins a nixlab release, e.g. `github:thatbagu/nixlab/v0.33.0`. Renovate opens a pull request for each new release. Patch releases (0.31.1 → 0.31.2) are fixes and merge by themselves once CI passes. A new minor release (0.31 → 0.32) waits for you: read its release notes (the **Upgrading** section says if you need to do anything), then merge. By hand: change the tag in `flake.nix` and run `nix flake update nixlab`.
 
 ## When an update breaks something
 
