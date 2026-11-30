@@ -98,7 +98,7 @@
             singups = true;
           };
         }).unknownSettings == [
-          "apps.vaultwarden.singups: unknown setting (known: auth, enable, exposure, host, nixos, node, runtime, vpnGroups, signups)"
+          "apps.vaultwarden.singups: unknown setting (known: auth, enable, exposure, host, nixos, node, runtime, sso, vpnGroups, signups)"
         ]
       ) "an unknown app setting is named, with the known ones")
       (is (

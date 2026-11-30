@@ -14,7 +14,7 @@ let
     in
     "| [${n}](${m.homepage}) | ${lib.replaceStrings [ "<" ">" ] [ "&lt;" "&gt;" ] m.description} | ${
       lib.concatStringsSep ", " (cat.runtimesOf catalog.${n})
-    } | ${m.exposure or "lan"} | ${
+    } | ${m.exposure or "lan"} | ${if m ? sso then "yes" else ""} | ${
       lib.concatStringsSep ", " (lib.mapAttrsToList (s: d: "`${s}`: ${d}") (m.settings or { }))
     } |";
 in
@@ -50,6 +50,7 @@ in
   | `apps.<name>.exposure` | Who can reach it: `"public"` (anyone), `"lan"` (your LAN and the VPN), `"vpn"` (only VPN users, through the VPN: needs `vpn.enable`) or `"none"` (no route). Default: the app's own (the "Reached by" column below), or `"public"` for a host under one of `edge.domains`. See [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure). |
   | `apps.<name>.vpnGroups` | With `exposure = "vpn"`: only these VPN groups' users (`[ "family" ]`); default every VPN user. |
   | `apps.<name>.auth` | `true`: a login page in front ([vars.nix `auth`](./adding-charts.md#requiring-a-login)), on Kubernetes. For apps without a login of their own, reached only from a browser. |
+  | `apps.<name>.sso` | For the apps with "yes" in the SSO column: with [single sign-on](./sso.md) (`sso.enable`), on Kubernetes, the app signs VPN users in through it, set up by nixlab (its client registered with Dex, its secret generated). On by default there; `false` turns it off. |
 
   ### Changing anything else
 
@@ -80,8 +81,8 @@ in
 
       ## ${cat}
 
-      | App | What it is | Runs | Reached by | Its own settings |
-      |---|---|---|---|---|
+      | App | What it is | Runs | Reached by | SSO | Its own settings |
+      |---|---|---|---|---|---|
       ${lib.concatMapStringsSep "\n" row names}
     '') byCategory
   )}''

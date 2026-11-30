@@ -29,6 +29,7 @@ Every app here is tested: it comes up, answers over HTTPS through the gateway, a
 | `apps.<name>.exposure` | Who can reach it: `"public"` (anyone), `"lan"` (your LAN and the VPN), `"vpn"` (only VPN users, through the VPN: needs `vpn.enable`) or `"none"` (no route). Default: the app's own (the "Reached by" column below), or `"public"` for a host under one of `edge.domains`. See [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure). |
 | `apps.<name>.vpnGroups` | With `exposure = "vpn"`: only these VPN groups' users (`[ "family" ]`); default every VPN user. |
 | `apps.<name>.auth` | `true`: a login page in front ([vars.nix `auth`](./adding-charts.md#requiring-a-login)), on Kubernetes. For apps without a login of their own, reached only from a browser. |
+| `apps.<name>.sso` | For the apps with "yes" in the SSO column: with [single sign-on](./sso.md) (`sso.enable`), on Kubernetes, the app signs VPN users in through it, set up by nixlab (its client registered with Dex, its secret generated). On by default there; `false` turns it off. |
 
 ### Changing anything else
 
@@ -59,31 +60,31 @@ On Kubernetes, the app's systemd units run in one container, under a small super
 
 ## Development
 
-| App | What it is | Runs | Reached by | Its own settings |
-|---|---|---|---|---|
-| [forgejo](https://forgejo.org) | Git hosting (Forgejo), with pull mirrors of other repositories if you list them. | native, kubernetes | lan | `mirrors`: Repositories to keep mirrored, as clone URLs (default [ ]: none), e.g. [ "https://github.com/thatbagu/nixlab" ]. They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password., `signups`: Let new accounts sign up (default false: the nixlab account, an admin, makes them). |
+| App | What it is | Runs | Reached by | SSO | Its own settings |
+|---|---|---|---|---|---|
+| [forgejo](https://forgejo.org) | Git hosting (Forgejo), with pull mirrors of other repositories if you list them. | native, kubernetes | lan | yes | `mirrors`: Repositories to keep mirrored, as clone URLs (default [ ]: none), e.g. [ "https://github.com/thatbagu/nixlab" ]. They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password., `signups`: Let new accounts sign up (default false: the nixlab account, an admin, makes them; with single sign-on, VPN users still get one when they sign in through it). |
 
 ## Media
 
-| App | What it is | Runs | Reached by | Its own settings |
-|---|---|---|---|---|
-| [jellyfin](https://jellyfin.org) | Stream your movies, shows and music to any device. | native, kubernetes | lan |  |
+| App | What it is | Runs | Reached by | SSO | Its own settings |
+|---|---|---|---|---|---|
+| [jellyfin](https://jellyfin.org) | Stream your movies, shows and music to any device. | native, kubernetes | lan |  |  |
 
 ## Monitoring
 
-| App | What it is | Runs | Reached by | Its own settings |
-|---|---|---|---|---|
-| [uptime-kuma](https://github.com/louislam/uptime-kuma) | Watch your sites and services, with notifications when one goes down. | native, kubernetes | lan |  |
+| App | What it is | Runs | Reached by | SSO | Its own settings |
+|---|---|---|---|---|---|
+| [uptime-kuma](https://github.com/louislam/uptime-kuma) | Watch your sites and services, with notifications when one goes down. | native, kubernetes | lan |  |  |
 
 ## Privacy
 
-| App | What it is | Runs | Reached by | Its own settings |
-|---|---|---|---|---|
-| [signal-proxy](https://github.com/signalapp/Signal-TLS-Proxy) | A Signal TLS proxy at signal.&lt;domain&gt;, for people where Signal is blocked (needs Cloudflare). | kubernetes | public |  |
-| [telegram-proxy](https://github.com/9seconds/mtg) | A Telegram proxy on port 443, disguised as HTTPS, for people where Telegram is blocked. | kubernetes | public |  |
+| App | What it is | Runs | Reached by | SSO | Its own settings |
+|---|---|---|---|---|---|
+| [signal-proxy](https://github.com/signalapp/Signal-TLS-Proxy) | A Signal TLS proxy at signal.&lt;domain&gt;, for people where Signal is blocked (needs Cloudflare). | kubernetes | public |  |  |
+| [telegram-proxy](https://github.com/9seconds/mtg) | A Telegram proxy on port 443, disguised as HTTPS, for people where Telegram is blocked. | kubernetes | public |  |  |
 
 ## Security
 
-| App | What it is | Runs | Reached by | Its own settings |
-|---|---|---|---|---|
-| [vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager, compatible with the Bitwarden apps. | native, kubernetes | vpn | `signups`: Let new accounts sign up (default false: anyone who finds the page could otherwise make one). For your first account, set it true, push, sign up, then remove it. |
+| App | What it is | Runs | Reached by | SSO | Its own settings |
+|---|---|---|---|---|---|
+| [vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager, compatible with the Bitwarden apps. | native, kubernetes | vpn | yes | `signups`: Let new accounts sign up (default false: anyone who finds the page could otherwise make one). For your first account, set it true, push, sign up, then remove it. |

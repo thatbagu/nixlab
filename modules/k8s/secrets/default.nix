@@ -116,21 +116,6 @@ lib.optionals vars.layers.pihole [
     sopsSecretName = user.publicKeySecret;
   }) enabledUsers
 )
-# Single sign-on: the OIDC client secret Nextcloud and Dex share.
-++ lib.optionals (vars.features.sso && vars.features.nextcloud) [
-  {
-    namespace = vars.namespaces.wireguard;
-    secretName = "wireguard-secrets";
-    secretKey = "sso-nextcloud-client-secret";
-    sopsSecretName = "sso_nextcloud_client_secret";
-  }
-  {
-    namespace = vars.namespaces.nextcloud;
-    secretName = "nextcloud-oidc";
-    secretKey = "secret";
-    sopsSecretName = "sso_nextcloud_client_secret";
-  }
-]
 # Cloudflare API token (cert-manager DNS-01, ExternalDNS, DDNS), only when the
 # Cloudflare integration is enabled.
 ++ lib.optional vars.cloudflare {

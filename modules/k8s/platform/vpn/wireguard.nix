@@ -161,23 +161,26 @@ let
         config.userHeader = "X-Remote-User";
       }
     ];
-    staticClients =
-      lib.optional vars.features.nextcloud {
-        id = "nextcloud";
-        name = "Nextcloud";
-        secretEnv = "NEXTCLOUD_OIDC_SECRET";
-        redirectURIs = [ "https://nextcloud.${vars.domain}/apps/user_oidc/code" ];
+    # Every client: a public one has no secret; any other reads its
+    # generated one from Dex's environment (dexEnv).
+    staticClients = mapAttrsToList (
+      id: c:
+      {
+        inherit id;
+        inherit (c) name redirectURIs;
       }
-      ++ map (
-        c:
-        {
-          inherit (c) id redirectURIs;
-          name = c.name or c.id;
-        }
-        // lib.optionalAttrs (c.public or false) { public = true; }
-        // lib.optionalAttrs (c ? secretEnv) { inherit (c) secretEnv; }
-      ) vars.sso.clients;
+      // (if c.public then { public = true; } else { secretEnv = vars.sso.secretEnv id; })
+    ) config.nixlab.sso.clients;
   };
+  # Each confidential client's secret, from wireguard-secrets (its copy for
+  # Dex: platform/core/secrets.nix).
+  dexEnv = mapAttrsToList (id: _: {
+    name = vars.sso.secretEnv id;
+    valueFrom.secretKeyRef = {
+      name = "wireguard-secrets";
+      key = vars.sso.secretKey id;
+    };
+  }) (filterAttrs (_: c: !c.public) config.nixlab.sso.clients);
 
   generateCaddyfileSso = ''
     {
@@ -207,6 +210,10 @@ let
         handle @auth_${matcherName name} {
           reverse_proxy 127.0.0.1:5556 {
             header_up X-Remote-User "${ssoIdentity name user}"
+            # An address under auth.<domain>, never a mailbox: apps that
+            # make accounts from the email claim (Forgejo, Vaultwarden)
+            # need a valid one; Dex would send the bare name.
+            header_up X-Remote-User-Email "${ssoIdentity name user}@${vars.sso.host}"
           }
         }
       '') ssoUsers
@@ -655,13 +662,7 @@ let
               "serve"
               "/etc/dex/dex.yaml"
             ];
-            env = lib.optional vars.features.nextcloud {
-              name = "NEXTCLOUD_OIDC_SECRET";
-              valueFrom.secretKeyRef = {
-                name = "wireguard-secrets";
-                key = "sso-nextcloud-client-secret";
-              };
-            };
+            env = dexEnv;
             resources = {
               requests = {
                 cpu = "10m";
@@ -825,7 +826,58 @@ let
 
 in
 {
-  applications.wireguard = lib.mkIf vars.layers.vpn {
+  # Single sign-on's clients (sso.enable): your own (vars.nix sso.clients),
+  # Nextcloud's and the catalog apps' (each registers its own).
+  options.nixlab.sso.clients = lib.mkOption {
+    type = lib.types.attrsOf (
+      lib.types.submodule (
+        { name, ... }:
+        {
+          options = {
+            name = lib.mkOption {
+              type = lib.types.str;
+              default = name;
+              description = "The name Dex shows.";
+            };
+            redirectURIs = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              description = "Where Dex may send the browser back with a code.";
+            };
+            public = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+              description = "No client secret (an app that signs in with PKCE). Otherwise nixlab generates one: the Secret sso-<id>, key client-secret, in `namespace`.";
+            };
+            namespace = lib.mkOption {
+              type = lib.types.str;
+              default = name;
+              description = "Where the app reads its client secret (the Secret sso-<id>).";
+            };
+          };
+        }
+      )
+    );
+    default = { };
+    description = "OIDC clients registered with Dex, by client id.";
+  };
+
+  config.nixlab.sso.clients = lib.mkIf vars.features.sso (
+    lib.listToAttrs (
+      map (
+        c:
+        lib.nameValuePair c.id (
+          {
+            inherit (c) redirectURIs;
+            public = c.public or false;
+          }
+          // lib.optionalAttrs (c ? name) { inherit (c) name; }
+          // lib.optionalAttrs (c ? namespace) { inherit (c) namespace; }
+        )
+      ) vars.sso.clients
+    )
+  );
+
+  config.applications.wireguard = lib.mkIf vars.layers.vpn {
     assertions = map (message: {
       assertion = false;
       message = "nixlab: ${message}";

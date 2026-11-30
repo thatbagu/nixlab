@@ -269,8 +269,8 @@ let
             {
               name = "OIDC_CLIENT_SECRET";
               valueFrom.secretKeyRef = {
-                name = "nextcloud-oidc";
-                key = "secret";
+                name = vars.sso.secretName "nextcloud";
+                key = "client-secret";
               };
             }
           else
@@ -485,6 +485,14 @@ let
   };
 in
 {
+  # Its OIDC client (sso.enable), with a generated secret like every
+  # client's: the Secret sso-nextcloud.
+  nixlab.sso.clients.nextcloud = lib.mkIf (vars.features.nextcloud && sso) {
+    name = "Nextcloud";
+    namespace = ns;
+    redirectURIs = [ "https://nextcloud.${vars.domain}/apps/user_oidc/code" ];
+  };
+
   # Built-in, optional (vars.nix: nextcloud.enable).
   applications.nextcloud = lib.mkIf vars.features.nextcloud {
     namespace = vars.namespaces.nextcloud;

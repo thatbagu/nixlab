@@ -8,24 +8,51 @@
     # to change it): a password vault isn't for every device on the LAN.
     exposure = "vpn";
     settings.signups = "Let new accounts sign up (default false: anyone who finds the page could otherwise make one). For your first account, set it true, push, sign up, then remove it.";
+    # Single sign-on (sso.enable): "Use single sign-on" on the login page.
+    # The vault's master password is still asked for (it encrypts it).
+    sso.redirectPaths = [ "/identity/connect/oidc-signin" ];
   };
   native = {
     port = 8222;
     state = {
       "/var/lib/vaultwarden" = "1Gi";
     };
-    nixos = app: {
-      services.vaultwarden = {
-        enable = true;
-        config = {
-          DOMAIN = "https://${app.host}";
-          # The gateway may be on another node (the firewall still keeps the
-          # port to it).
-          ROCKET_ADDRESS = "0.0.0.0";
-          ROCKET_PORT = 8222;
-          SIGNUPS_ALLOWED = app.signups or false;
+    nixos =
+      app:
+      let
+        sso = app.sso or null;
+      in
+      {
+        services.vaultwarden = {
+          enable = true;
+          config = {
+            DOMAIN = "https://${app.host}";
+            # The gateway may be on another node (the firewall still keeps the
+            # port to it).
+            ROCKET_ADDRESS = "0.0.0.0";
+            ROCKET_PORT = 8222;
+            SIGNUPS_ALLOWED = app.signups or false;
+          }
+          // (
+            if sso == null then
+              { }
+            else
+              {
+                # Signing in through SSO; new accounts still follow
+                # signups. Vaultwarden reads any setting from <NAME>_FILE.
+                SSO_ENABLED = true;
+                SSO_AUTHORITY = sso.issuer;
+                SSO_CLIENT_ID = sso.clientId;
+                SSO_CLIENT_SECRET_FILE = "/run/credentials/vaultwarden.service/client-secret";
+              }
+          );
         };
-      };
-    };
+      }
+      // (
+        if sso == null then
+          { }
+        else
+          { systemd.services.vaultwarden.serviceConfig.LoadCredential = "client-secret:${sso.secretFile}"; }
+      );
   };
 }

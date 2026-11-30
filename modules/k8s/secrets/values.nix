@@ -37,7 +37,6 @@ in
   };
   nextcloud_redis_password = hex 24;
   nextcloud_sso_secret = hex 32;
-  sso_nextcloud_client_secret = hex 32;
   nextcloud_admin_username.default = "admin";
   nextcloud_db_username.default = "nextcloud";
 

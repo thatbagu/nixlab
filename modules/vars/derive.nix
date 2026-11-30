@@ -257,6 +257,7 @@ userVars: rec {
       "vpn"
       "certManager"
     ]
+    ++ sso.errors
     ++ need "edge.enable" edge.enable [ "ingress" ]
     ++ need "apps.telegram-proxy" features.telegramProxy [ "ingress" ]
     ++ need "statusPage.enable" features.statusPage [ "ingress" ]
@@ -659,12 +660,134 @@ userVars: rec {
   # Single sign-on: Dex as the OIDC provider at https://auth.<domain>, inside
   # the VPN pod. VPN users are signed in by their VPN address (Caddy vouches
   # for them); apps register as clients.
-  sso = {
-    host = "auth.${domain}";
-    issuer = "https://auth.${domain}";
-    # Extra OIDC clients for your apps: [ { id; name; redirectURIs; public ? false; secretEnv ? null; } ]
-    clients = userVars.sso.clients or [ ];
-  };
+  sso =
+    let
+      lower = [
+        "-"
+        "a"
+        "b"
+        "c"
+        "d"
+        "e"
+        "f"
+        "g"
+        "h"
+        "i"
+        "j"
+        "k"
+        "l"
+        "m"
+        "n"
+        "o"
+        "p"
+        "q"
+        "r"
+        "s"
+        "t"
+        "u"
+        "v"
+        "w"
+        "x"
+        "y"
+        "z"
+      ];
+      upper = [
+        "_"
+        "A"
+        "B"
+        "C"
+        "D"
+        "E"
+        "F"
+        "G"
+        "H"
+        "I"
+        "J"
+        "K"
+        "L"
+        "M"
+        "N"
+        "O"
+        "P"
+        "Q"
+        "R"
+        "S"
+        "T"
+        "U"
+        "V"
+        "W"
+        "X"
+        "Y"
+        "Z"
+      ];
+      clients = userVars.sso.clients or [ ];
+      known = [
+        "id"
+        "name"
+        "redirectURIs"
+        "public"
+        "namespace"
+      ];
+      ids = map (c: c.id or "?") clients;
+    in
+    {
+      host = "auth.${domain}";
+      issuer = "https://auth.${domain}";
+      # Extra OIDC clients for your apps:
+      #   [ { id; name ? id; redirectURIs; public ? false; namespace ? id; } ]
+      # A client that isn't public gets a generated secret.
+      inherit clients;
+      # A confidential client's secret: one generated value (valueName), in
+      # the Secret sso-<id> (key client-secret) in the client's namespace,
+      # for the app, and in wireguard-secrets (secretKey) for Dex, which
+      # reads it from its environment (secretEnv).
+      valueName = id: "sso_${builtins.replaceStrings [ "-" ] [ "_" ] id}_client_secret";
+      secretName = id: "sso-${id}";
+      secretKey = id: "sso-${id}-client-secret";
+      secretEnv = id: "SSO_${builtins.replaceStrings lower upper id}_CLIENT_SECRET";
+      errors =
+        if !(userVars.sso.enable or false) then
+          [ ]
+        else
+          builtins.concatMap (
+            c:
+            let
+              id = c.id or "?";
+            in
+            (
+              if builtins.match "[a-z0-9]([-a-z0-9]*[a-z0-9])?" id == null then
+                [
+                  "sso.clients: id \"${id}\" must be lowercase letters, digits and dashes (it names the client's Secret, sso-<id>)"
+                ]
+              else
+                [ ]
+            )
+            ++ (
+              if c ? secretEnv then
+                [
+                  "sso.clients.${id}.secretEnv: removed: a client that isn't public gets a generated secret, in the Secret sso-${id} (key client-secret) in its namespace; remove secretEnv"
+                ]
+              else
+                [ ]
+            )
+            ++ map (
+              k: "sso.clients.${id}.${k}: unknown setting (known: ${builtins.concatStringsSep ", " known})"
+            ) (builtins.filter (k: !(builtins.elem k (known ++ [ "secretEnv" ]))) (builtins.attrNames c))
+          ) clients
+          ++ (
+            if features.nextcloud && builtins.elem "nextcloud" ids then
+              [ "sso.clients: \"nextcloud\" is Nextcloud's own client: pick another id" ]
+            else
+              [ ]
+          )
+          ++ map (id: "sso.clients: the id \"${id}\" is used more than once") (
+            builtins.attrNames (
+              builtins.removeAttrs (builtins.groupBy (id: id) ids) (
+                builtins.filter (id: builtins.length (builtins.filter (x: x == id) ids) < 2) ids
+              )
+            )
+          );
+    };
   # The VPN pod runs the HTTPS proxy (Caddy) when something needs it.
   vpnProxy = features.nextcloud || features.sso;
 
