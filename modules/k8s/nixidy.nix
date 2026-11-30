@@ -65,8 +65,7 @@ in
     ./platform/dns/cert-manager.nix
     ./platform/dns/ddns.nix
     ./platform/vpn/wireguard.nix
-    # Built-in optional apps (vars.nix: nextcloud.enable).
-    ./apps/nextcloud.nix
+    # Built-in optional apps.
     ./apps/status-page.nix
     ./apps/auth.nix
     # Your changes to them (vars.nix overrides).

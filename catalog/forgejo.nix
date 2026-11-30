@@ -7,34 +7,64 @@
     exposure = "lan";
     settings = {
       mirrors = ''Repositories to keep mirrored, as clone URLs (default [ ]: none), e.g. [ "https://github.com/thatbagu/nixlab" ]. They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password.'';
-      signups = "Let new accounts sign up (default false: the nixlab account, an admin, makes them).";
+      signups = "Let new accounts sign up (default false: the nixlab account, an admin, makes them; with single sign-on, VPN users still get one when they sign in through it).";
     };
+    # Single sign-on (sso.enable): a login source "VPN" (forgejo-sso), and
+    # VPN users get an account when they first sign in through it.
+    sso.redirectPaths = [ "/user/oauth2/VPN/callback" ];
   };
   native = {
     port = 3000;
     state = {
       "/var/lib/forgejo" = "10Gi";
     };
-    nixos = app: {
-      services.forgejo = {
-        enable = true;
-        lfs.enable = true;
-        settings = {
-          server = {
-            DOMAIN = app.host;
-            ROOT_URL = "https://${app.host}/";
-            # The gateway may be on another node (the firewall still keeps
-            # the port to it).
-            HTTP_ADDR = "0.0.0.0";
-            HTTP_PORT = 3000;
-            # Git over HTTPS only: SSH would need its own port and route.
-            DISABLE_SSH = true;
-          };
-          service.DISABLE_REGISTRATION = !(app.signups or false);
-          session.COOKIE_SECURE = true;
+    nixos =
+      app:
+      let
+        sso = app.sso or null;
+      in
+      {
+        services.forgejo = {
+          enable = true;
+          lfs.enable = true;
+          settings = {
+            server = {
+              DOMAIN = app.host;
+              ROOT_URL = "https://${app.host}/";
+              # The gateway may be on another node (the firewall still keeps
+              # the port to it).
+              HTTP_ADDR = "0.0.0.0";
+              HTTP_PORT = 3000;
+              # Git over HTTPS only: SSH would need its own port and route.
+              DISABLE_SSH = true;
+            };
+            # With single sign-on, signups = false still lets VPN users get
+            # an account through it (only through it).
+            service = {
+              DISABLE_REGISTRATION = !(app.signups or false) && sso == null;
+              ALLOW_ONLY_EXTERNAL_REGISTRATION = !(app.signups or false) && sso != null;
+            };
+            session.COOKIE_SECURE = true;
+          }
+          // (
+            if sso == null then
+              { }
+            else
+              {
+                # Accounts named after the VPN user (Dex's preferred_username);
+                # an existing account of that name has to sign in with its
+                # password once to link (Forgejo's default), so a VPN user can't
+                # take over the nixlab admin account by its name.
+                oauth2_client = {
+                  ENABLE_AUTO_REGISTRATION = true;
+                  USERNAME = "nickname";
+                  ACCOUNT_LINKING = "login";
+                  OPENID_CONNECT_SCOPES = "openid profile email";
+                };
+              }
+          );
         };
       };
-    };
     # The mirrors: each missing one created through Forgejo's API, owned by
     # the account "nixlab" (an admin, made here with a random password).
     # Forgejo keeps them in sync itself. Hourly, never failing: without the
@@ -51,6 +81,7 @@
       let
         cfg = config.services.forgejo;
         mirrors = app.mirrors or [ ];
+        sso = app.sso or null;
         forgejo = lib.getExe cfg.package;
         api = "http://127.0.0.1:3000/api/v1";
       in
@@ -112,6 +143,50 @@
               | while read -r old; do
                   [ "$old" = "$name" ] || curl -sf -X DELETE -u "nixlab:$pw" ${api}/users/nixlab/tokens/"$old" >/dev/null || true
                 done
+            exit 0
+          '';
+        };
+        # Single sign-on: the login source "VPN" against Dex, added or
+        # updated at every start (Forgejo has no setting for it), with the
+        # client secret from its credential file. Never failing, like the
+        # mirrors: Forgejo still works without it.
+        systemd.services.forgejo-sso = lib.mkIf (sso != null) {
+          description = "Set up Forgejo's single sign-on";
+          after = [ "forgejo.service" ];
+          wantedBy = [ "multi-user.target" ];
+          path = [
+            cfg.package
+            pkgs.curl
+            pkgs.gawk
+            pkgs.coreutils
+          ];
+          environment = {
+            USER = cfg.user;
+            HOME = cfg.stateDir;
+            FORGEJO_WORK_DIR = cfg.stateDir;
+            FORGEJO_CUSTOM = cfg.customDir;
+          };
+          serviceConfig = {
+            Type = "oneshot";
+            User = cfg.user;
+            Group = cfg.group;
+            LoadCredential = "client-secret:${sso.secretFile}";
+          };
+          script = ''
+            set -u
+            for _ in $(seq 60); do curl -sf ${api}/version >/dev/null && break; sleep 5; done
+            curl -sf ${api}/version >/dev/null || { echo "Forgejo isn't up: no single sign-on until its next start"; exit 0; }
+            secret=$(cat "$CREDENTIALS_DIRECTORY/client-secret")
+            set -- --name VPN --provider openidConnect --key ${lib.escapeShellArg sso.clientId} \
+              --secret "$secret" \
+              --auto-discover-url ${lib.escapeShellArg "${sso.issuer}/.well-known/openid-configuration"} \
+              --scopes openid --scopes profile --scopes email
+            id=$(${forgejo} admin auth list | awk '$2 == "VPN" { print $1 }')
+            if [ -n "$id" ]; then
+              ${forgejo} admin auth update-oauth --id "$id" "$@" || echo "Couldn't update the VPN login source"
+            else
+              ${forgejo} admin auth add-oauth "$@" || echo "Couldn't add the VPN login source"
+            fi
             exit 0
           '';
         };

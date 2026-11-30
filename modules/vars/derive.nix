@@ -37,6 +37,24 @@ userVars: rec {
       network = "${prefix}.0";
       serverIp = "${prefix}.1";
       address = i: "${prefix}.${toString i}";
+      # The VPN groups (vpn/users.nix): the defaults and vpn.groups' own.
+      groupNames =
+        let
+          defaults = [
+            "admin"
+            "family"
+            "friends"
+            "guests"
+          ];
+        in
+        defaults
+        ++ builtins.filter (g: !builtins.elem g defaults) (builtins.attrNames (userVars.vpn.groups or { }));
+      # The VPN addresses of the enabled users in `groups`.
+      addressesOf =
+        groups:
+        builtins.concatMap (
+          u: if (u.enabled or false) && builtins.elem (u.group or null) groups then [ u.ip ] else [ ]
+        ) (builtins.attrValues (userVars.wireguardUsers or { }));
       errors =
         (
           if m == null then [ "vpn.subnet must be a /24 like \"10.0.100.0/24\", got \"${subnet}\"" ] else [ ]
@@ -57,13 +75,7 @@ userVars: rec {
           name:
           let
             group = userVars.wireguardUsers.${name}.group or null;
-            known = [
-              "admin"
-              "family"
-              "friends"
-              "guests"
-            ]
-            ++ builtins.attrNames (userVars.vpn.groups or { });
+            known = vpn.groupNames;
           in
           if builtins.elem group known then
             [ ]
@@ -203,11 +215,6 @@ userVars: rec {
       else
         [ "gitops.engine must be \"argocd\" or \"flux\", got \"${toString gitopsEngine}\"" ]
     )
-    ++ need "nextcloud.enable" features.nextcloud [
-      "vpn"
-      "pihole"
-      "certManager"
-    ]
     ++ need "apps.signal-proxy" features.signalProxy [
       "ingress"
       "certManager"
@@ -240,11 +247,53 @@ userVars: rec {
           "signalProxy"
           "telegramProxy"
         ]
+    # The built-in Nextcloud is gone: the catalog's is a new install.
+    ++ (
+      if userVars ? nextcloud then
+        [
+          "nextcloud: removed. Nextcloud is a catalog app now (apps.nextcloud.enable = true), a new install: back up your files with Nextcloud's own tools first, then restore them into it (docs: App Catalog). Remove the nextcloud setting"
+        ]
+      else
+        [ ]
+    )
+    ++ builtins.concatMap (
+      name:
+      if userVars.wireguardUsers.${name} ? nextcloudUser then
+        [
+          "wireguardUsers.${name}.nextcloudUser: removed with the built-in Nextcloud (the catalog's signs VPN users in through single sign-on): use ssoUser = \"${
+            toString userVars.wireguardUsers.${name}.nextcloudUser
+          }\" (one identity for several devices)"
+        ]
+      else
+        [ ]
+    ) (builtins.attrNames (userVars.wireguardUsers or { }))
+    # The identity single sign-on gives a VPN user (default: their name);
+    # several devices may share one. Not an apps' local admin's name.
+    ++ builtins.concatMap (
+      name:
+      let
+        u = userVars.wireguardUsers.${name};
+        id = u.ssoUser or null;
+      in
+      if id == null then
+        [ ]
+      else if !(builtins.isString id) || builtins.match "[a-z0-9][a-z0-9._-]*" id == null then
+        [
+          "wireguardUsers.${name}.ssoUser = \"${toString id}\": lowercase letters, digits, '.', '_' and '-', starting with a letter or digit"
+        ]
+      else if builtins.elem id sso.reservedUsers then
+        [
+          "wireguardUsers.${name}.ssoUser = \"${id}\": that's the name apps give their local admin (${builtins.concatStringsSep ", " sso.reservedUsers}): pick another"
+        ]
+      else
+        [ ]
+    ) (builtins.attrNames (userVars.wireguardUsers or { }))
     ++ need "backups.enable" backups.enable [ "longhorn" ]
     ++ need "sso.enable" features.sso [
       "vpn"
       "certManager"
     ]
+    ++ sso.errors
     ++ need "edge.enable" edge.enable [ "ingress" ]
     ++ need "apps.telegram-proxy" features.telegramProxy [ "ingress" ]
     ++ need "statusPage.enable" features.statusPage [ "ingress" ]
@@ -464,16 +513,21 @@ userVars: rec {
   # Who can reach an app (docs/adding-charts.md, "Who can reach an app"):
   #   public  anyone: no allow-list, a public DNS record (DDNS) with Cloudflare
   #   lan     your LAN and the VPN: an allow-list by client address, no public record
+  #   vpn     only VPN users (vpnGroups: only those groups'): no gateway route,
+  #           served by the VPN's own Caddy at its address (platform/vpn/wireguard.nix;
+  #           natively the gateway's Caddy, only to the VPN), no public record
   #   none    no route at all
-  #   vpn     (later: served only through the VPN)
   # Every route says its level in an annotation; Pi-hole's ExternalDNS
   # publishes public and lan ones.
   exposure = {
     levels = [
       "public"
       "lan"
+      "vpn"
       "none"
     ];
+    # The levels the gateway routes.
+    routed = level: level == "public" || level == "lan";
     annotation = "nixlab.dev/exposure";
     # What "lan" lets in: the LAN, the pod network (VPN users reach the
     # gateway masqueraded to the WireGuard pod's address; in-cluster callers
@@ -484,6 +538,9 @@ userVars: rec {
       gateway.podCidr
       vpn.subnet
     ];
+    # What "vpn" lets in: every VPN user, or with vpnGroups only those
+    # groups' enabled users (by their VPN addresses).
+    vpnSources = groups: if groups == null then [ vpn.subnet ] else vpn.addressesOf groups;
     # An app's level when it doesn't say: public for a host under one of
     # edge.domains (other domains the gateway serves, e.g. a public website;
     # not `domain` itself), lan otherwise.
@@ -497,14 +554,47 @@ userVars: rec {
     # What's wrong with a level, as messages about `what` (an app's name).
     errors =
       what: level:
-      if level == "vpn" then
-        [ "${what}: exposure = \"vpn\" comes in a later release; use \"lan\" for now" ]
-      else if builtins.elem level exposure.levels then
-        [ ]
-      else
+      if !(builtins.elem level exposure.levels) then
         [
-          "${what}: exposure must be \"public\", \"lan\" or \"none\", not ${builtins.toJSON level}"
-        ];
+          "${what}: exposure must be \"public\", \"lan\", \"vpn\" or \"none\", not ${builtins.toJSON level}"
+        ]
+      else if level == "vpn" && !(layers.vpn || nativeVpn) then
+        [
+          "${what}: exposure = \"vpn\" serves it only through the VPN, which is off: turn the VPN on (vpn.enable = true), or use \"lan\""
+        ]
+      else if level == "vpn" && kube && !layers.certManager then
+        [
+          "${what}: exposure = \"vpn\" needs cert-manager (certManager.enable = true) for its certificate at the VPN"
+        ]
+      else
+        [ ];
+    # What's wrong with vpnGroups (null: every VPN user) at `level`.
+    vpnGroupErrors =
+      what: level: groups:
+      if groups == null then
+        [ ]
+      else if level != "vpn" then
+        [
+          "${what}: vpnGroups only applies with exposure = \"vpn\" (it's ${builtins.toJSON level}): remove it, or set exposure = \"vpn\""
+        ]
+      else if groups == [ ] then
+        [
+          "${what}: vpnGroups = [ ] would let nobody in: leave it out for every VPN user, or name groups"
+        ]
+      else
+        builtins.concatMap (
+          g:
+          if builtins.elem g vpn.groupNames then
+            [ ]
+          else
+            [
+              "${what}: vpnGroups: \"${toString g}\" isn't a VPN group: ${builtins.concatStringsSep ", " vpn.groupNames} (vpn.groups adds more)"
+            ]
+        ) groups;
+    # The Kubernetes Secret (and cert-manager Certificate) of a vpn host's
+    # certificate, in the VPN's namespace: "vault.example.org" ->
+    # "vpn-vault-example-org".
+    certName = host: "vpn-" + builtins.replaceStrings [ "." "*" ] [ "-" "all" ] host;
   };
 
   # Cloudflare DDNS (vars.nix cloudflare.ddns): nixlab's records (vpn.,
@@ -606,18 +696,142 @@ userVars: rec {
   # Single sign-on: Dex as the OIDC provider at https://auth.<domain>, inside
   # the VPN pod. VPN users are signed in by their VPN address (Caddy vouches
   # for them); apps register as clients.
-  sso = {
-    host = "auth.${domain}";
-    issuer = "https://auth.${domain}";
-    # Extra OIDC clients for your apps: [ { id; name; redirectURIs; public ? false; secretEnv ? null; } ]
-    clients = userVars.sso.clients or [ ];
-  };
+  sso =
+    let
+      lower = [
+        "-"
+        "a"
+        "b"
+        "c"
+        "d"
+        "e"
+        "f"
+        "g"
+        "h"
+        "i"
+        "j"
+        "k"
+        "l"
+        "m"
+        "n"
+        "o"
+        "p"
+        "q"
+        "r"
+        "s"
+        "t"
+        "u"
+        "v"
+        "w"
+        "x"
+        "y"
+        "z"
+      ];
+      upper = [
+        "_"
+        "A"
+        "B"
+        "C"
+        "D"
+        "E"
+        "F"
+        "G"
+        "H"
+        "I"
+        "J"
+        "K"
+        "L"
+        "M"
+        "N"
+        "O"
+        "P"
+        "Q"
+        "R"
+        "S"
+        "T"
+        "U"
+        "V"
+        "W"
+        "X"
+        "Y"
+        "Z"
+      ];
+      clients = userVars.sso.clients or [ ];
+      known = [
+        "id"
+        "name"
+        "redirectURIs"
+        "public"
+        "namespace"
+      ];
+      ids = map (c: c.id or "?") clients;
+    in
+    {
+      host = "auth.${domain}";
+      issuer = "https://auth.${domain}";
+      # Extra OIDC clients for your apps:
+      #   [ { id; name ? id; redirectURIs; public ? false; namespace ? id; } ]
+      # A client that isn't public gets a generated secret.
+      inherit clients;
+      # The identity a VPN user signs in as (wireguardUsers.<name>.ssoUser,
+      # default their name): what the VPN's Caddy vouches for to Dex.
+      identityOf = name: u: u.ssoUser or name;
+      # Local admin accounts apps make (Nextcloud's, Forgejo's): no VPN
+      # user's identity.
+      reservedUsers = [
+        "admin"
+        "nixlab"
+      ];
+      # A confidential client's secret: one generated value (valueName), in
+      # the Secret sso-<id> (key client-secret) in the client's namespace,
+      # for the app, and in wireguard-secrets (secretKey) for Dex, which
+      # reads it from its environment (secretEnv).
+      valueName = id: "sso_${builtins.replaceStrings [ "-" ] [ "_" ] id}_client_secret";
+      secretName = id: "sso-${id}";
+      secretKey = id: "sso-${id}-client-secret";
+      secretEnv = id: "SSO_${builtins.replaceStrings lower upper id}_CLIENT_SECRET";
+      errors =
+        if !(userVars.sso.enable or false) then
+          [ ]
+        else
+          builtins.concatMap (
+            c:
+            let
+              id = c.id or "?";
+            in
+            (
+              if builtins.match "[a-z0-9]([-a-z0-9]*[a-z0-9])?" id == null then
+                [
+                  "sso.clients: id \"${id}\" must be lowercase letters, digits and dashes (it names the client's Secret, sso-<id>)"
+                ]
+              else
+                [ ]
+            )
+            ++ (
+              if c ? secretEnv then
+                [
+                  "sso.clients.${id}.secretEnv: removed: a client that isn't public gets a generated secret, in the Secret sso-${id} (key client-secret) in its namespace; remove secretEnv"
+                ]
+              else
+                [ ]
+            )
+            ++ map (
+              k: "sso.clients.${id}.${k}: unknown setting (known: ${builtins.concatStringsSep ", " known})"
+            ) (builtins.filter (k: !(builtins.elem k (known ++ [ "secretEnv" ]))) (builtins.attrNames c))
+          ) clients
+          ++ map (id: "sso.clients: the id \"${id}\" is used more than once") (
+            builtins.attrNames (
+              builtins.removeAttrs (builtins.groupBy (id: id) ids) (
+                builtins.filter (id: builtins.length (builtins.filter (x: x == id) ids) < 2) ids
+              )
+            )
+          );
+    };
   # The VPN pod runs the HTTPS proxy (Caddy) when something needs it.
-  vpnProxy = features.nextcloud || features.sso;
+  vpnProxy = features.sso;
 
   # Built-in optional apps (vars.nix). The core platform works without them.
   features = builtins.mapAttrs (_: on: on && kube) {
-    nextcloud = userVars.nextcloud.enable or true;
     # Single sign-on (OIDC, Dex) with zero-click login over the VPN.
     sso = userVars.sso.enable or false;
     # The catalog's proxies (catalog/signal-proxy.nix, telegram-proxy.nix),
@@ -807,7 +1021,6 @@ userVars: rec {
     signalProxy = "signal-proxy";
     telegramProxy = "telegram-proxy";
     statusPage = "status";
-    nextcloud = "nextcloud";
     monitoring = "monitoring";
   };
 

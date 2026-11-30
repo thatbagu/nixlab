@@ -80,7 +80,7 @@ mkTool {
     # --- the lab's shape ---------------------------------------------------
     step "Your lab"
     say "This sets up one machine. Add more later with: nixlab add-node"
-    hint "Simple: lighter, apps run directly on the machine. Kubernetes: more ready-made apps (Nextcloud, single sign-on), more to run."
+    hint "Simple: lighter, apps run directly on the machine. Kubernetes: failover, single sign-on, more to run."
     ask NIXLAB_SHAPE "Simple (simple) or Kubernetes (single)?" simple
     case "$reply" in k*|single) shape=single ;; *) shape=simple ;; esac
 

@@ -101,11 +101,11 @@ testLib.mkVmTest {
         # Argo CD would sync this from git (unreachable here): build it as
         # its repo server does.
         { succeed = "${applySecrets}/bin/apply-secrets ${env}/nixlab-secrets"; }
-        { succeed = "${k} -n nextcloud get secret nextcloud-admin"; }
+        { succeed = "${k} -n pihole-system get secret pihole-admin"; }
         { succeed = "${k} -n wireguard-system get secret wireguard-secrets"; }
         {
           desc = "the value is the decrypted one from tests/vm/secrets/k8s";
-          succeed = "[ \"$(${k} -n nextcloud get secret nextcloud-admin -o jsonpath='{.data.password}' | base64 -d)\" = test-admin ]";
+          succeed = "[ \"$(${k} -n pihole-system get secret pihole-admin -o jsonpath='{.data.password}' | base64 -d)\" = test-pihole ]";
         }
       ];
     }
@@ -113,8 +113,7 @@ testLib.mkVmTest {
       name = "no decrypted value leaks";
       steps = [
         # Every value of the test Secrets (fake, test-only), decrypted, except
-        # ones that are also names in their readable parts (the test DB user
-        # is "nextcloud", like the namespace).
+        # ones that are also names in their readable parts.
         {
           succeed = "for f in $(find -L ${env}/nixlab-secrets/secrets -name '*.yaml'); do ${pkgs.yq-go}/bin/yq 'del(.stringData) | del(.data) | del(.sops)' $f; done > /tmp/names";
         }
@@ -128,7 +127,7 @@ testLib.mkVmTest {
         }
         {
           desc = "no copy of the data in a last-applied annotation";
-          succeed = "[ -z \"$(${k} -n nextcloud get secret nextcloud-admin -o jsonpath='{.metadata.annotations.kubectl\\.kubernetes\\.io/last-applied-configuration}')\" ]";
+          succeed = "[ -z \"$(${k} -n pihole-system get secret pihole-admin -o jsonpath='{.metadata.annotations.kubectl\\.kubernetes\\.io/last-applied-configuration}')\" ]";
         }
       ];
     }

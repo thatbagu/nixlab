@@ -82,9 +82,39 @@ let
       ) a.keys
     ) config.nixlab.appSecrets
   );
-  userSecrets = extraSecrets ++ appSecrets;
+  # Single sign-on: each confidential client's generated secret, once for
+  # the app (the Secret sso-<id> in its namespace, yours: its namespace may
+  # be your app's) and once for Dex (wireguard-secrets).
+  ssoClients = lib.optionalAttrs vars.features.sso (
+    lib.filterAttrs (_: c: !c.public) config.nixlab.sso.clients
+  );
+  ssoEntry =
+    id: x:
+    {
+      sopsSecretName = vars.sso.valueName id;
+      generate = 32;
+    }
+    // x;
+  ssoAppSecrets = lib.mapAttrsToList (
+    id: c:
+    ssoEntry id {
+      inherit (c) namespace;
+      secretName = vars.sso.secretName id;
+      secretKey = "client-secret";
+    }
+  ) ssoClients;
+  ssoDexSecrets = lib.mapAttrsToList (
+    id: _:
+    ssoEntry id {
+      namespace = vars.namespaces.wireguard;
+      secretName = "wireguard-secrets";
+      secretKey = vars.sso.secretKey id;
+    }
+  ) ssoClients;
+  userSecrets = extraSecrets ++ appSecrets ++ ssoAppSecrets;
 
-  declared = import ../../secrets { inherit lib userVars; } ++ userSecrets ++ backupSecrets;
+  declared =
+    import ../../secrets { inherit lib userVars; } ++ userSecrets ++ ssoDexSecrets ++ backupSecrets;
 
   # Where each value comes from (secrets/values.nix; an app's own say), and
   # every Secret key carrying it: what `nixlab secrets` works from.

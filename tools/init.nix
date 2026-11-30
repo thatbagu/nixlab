@@ -53,7 +53,6 @@ let
     }
     .${varsFormat};
 
-  nextcloud = vars.nextcloud.enable or true;
   encrypted = lib.any (n: n.encrypt or false) (lib.attrValues vars.nodes);
 
   # The nodes' generated secrets (secrets.yaml): name -> length of the random
@@ -134,7 +133,7 @@ in
           shape=cluster
         else
           ok "Simple: no Kubernetes. Lighter; your apps run natively, behind a gateway with HTTPS."
-          ok "Kubernetes: more apps ready-made (Nextcloud, single sign-on...), more to run."
+          ok "Kubernetes: failover, single sign-on, more to run."
           read -r -p "    Simple (s) or Kubernetes (k)? [s] " kind
           if [[ "''${kind:-s}" == [kK]* ]]; then shape=single; else shape=simple; fi
         fi
@@ -246,7 +245,6 @@ in
     step "the cluster's Secrets (secrets/k8s/)"
     ok "Passwords and keys are generated; you're asked only for values from elsewhere."
     SOPS_AGE_KEY_FILE="$AGE_KEY" ${secretsTool}/bin/nixlab-secrets sync
-    ${lib.optionalString nextcloud ''ok "Nextcloud admin password: nixlab secrets get nextcloud_admin_password"''}
     ok "(Grafana's, with monitoring on: nixlab secrets get grafana_admin_password)"
 
     # --- the leak guard -------------------------------------------------------

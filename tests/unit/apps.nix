@@ -224,7 +224,7 @@
         && lib.any (
           o: o.kind == "PersistentVolumeClaim" && o.metadata.name == "myapp-db-dumps"
         ) dumpApp.objects
-      ) "with backups: a nightly pg_dump (Nextcloud's job) onto its own volume, myapp-db-dumps")
+      ) "with backups: a nightly pg_dump onto its own volume, myapp-db-dumps")
       (is (lib.all (l: lib.elem "myapp-db-dumps" (sources l) && !(lib.elem "myapp-db-data" (sources l))) [
         withBackups
         localBackups

@@ -30,7 +30,7 @@ Services that get a static IP from the pool:
 **Namespace:** `longhorn-system`  
 **Chart:** `longhorn/longhorn`
 
-Longhorn provides distributed block storage across all cluster nodes. It creates replicated `PersistentVolume` objects for stateful services (Nextcloud, its PostgreSQL database, WireGuard data).
+Longhorn provides distributed block storage across all cluster nodes. It creates replicated `PersistentVolume` objects for stateful services (your apps' data, Pi-hole's, WireGuard's).
 
 Every node has the Longhorn node label set at k3s startup:
 ```
@@ -64,7 +64,7 @@ All HTTP/S traffic for apps comes in through one [Gateway API](https://gateway-a
 
 The Service gets `vars.nginxIp` (from MetalLB, or k3s' or Cilium's load balancer without it) with `externalTrafficPolicy: Local`, which keeps the client's source address. Traefik trusts forwarded headers from nobody, so clients can't spoof their address with `X-Forwarded-For`. external-dns publishes routes' hostnames, pointing at `vars.nginxIp` (the Gateway reports it as its address).
 
-Nextcloud has no route (it is VPN-only, see below).
+Apps with `exposure = "vpn"` (Vaultwarden and Nextcloud from the catalog, by default) have no route: the VPN's Caddy serves them (see WireGuard below).
 
 Cilium's own gateway (`ingress.implementation = "cilium"`, with `network.stack = "cilium"`) can take Traefik's place, and the two can be switched on a running cluster (VM-tested both ways). It doesn't take the edge proxy's PROXY protocol or per-app login (`auth = true`).
 
@@ -79,7 +79,7 @@ With the [edge proxy](#edge-proxy-haproxy) on, Traefik is a ClusterIP Service be
 **Namespace:** `gateway-system`  
 **IP:** `vars.nginxIp`
 
-HAProxy in TCP mode in front of the gateway, so one address and port 443 serve several things. Port 80 goes to the gateway. On 443 it reads the TLS server name: your domains (`domain`, `edge.domains`, and their subdomains) go to the gateway with the PROXY protocol, which carries the client's real address; `nextcloud.<domain>` is refused before TLS even starts; everything else goes to the Telegram proxy when it's on (its fake TLS names another site), otherwise to the gateway. Each `edge.tcp` port is forwarded as raw TCP, e.g. SSH to an app. The pod restarts when its configuration changes. See [Configuration: edge](./configuration.md#edge).
+HAProxy in TCP mode in front of the gateway, so one address and port 443 serve several things. Port 80 goes to the gateway. On 443 it reads the TLS server name: your domains (`domain`, `edge.domains`, and their subdomains) go to the gateway with the PROXY protocol, which carries the client's real address; VPN-only names (`auth.<domain>`, apps with `exposure = "vpn"`) are refused before TLS even starts; everything else goes to the Telegram proxy when it's on (its fake TLS names another site), otherwise to the gateway. Each `edge.tcp` port is forwarded as raw TCP, e.g. SSH to an app. The pod restarts when its configuration changes. See [Configuration: edge](./configuration.md#edge).
 
 ---
 
@@ -96,7 +96,7 @@ Upstream DNS: `vars.upstreamDns` (typically your router).
 
 Custom DNS entries are injected at deploy time:
 - `pihole.home` → `vars.piholeIp` (local admin UI access)
-- `nextcloud.<vars.domain>` → the VPN server address (`.1` of `vpn.subnet`, default `10.0.100.1`) - the VPN proxy (Caddy) for Nextcloud. Public DNS points there too (see DDNS), so Nextcloud is only reachable over the VPN.
+- each app with `exposure = "vpn"` → the VPN server address (`.1` of `vpn.subnet`, default `10.0.100.1`): the VPN proxy (Caddy).
 - with [SSO](./sso.md), `auth.<vars.domain>` → the same VPN server address.
 
 The gateway also serves the web UI at `http://pihole.home` and `http://pihole.test` (plain HTTP: LAN names have no public certificate).
@@ -112,7 +112,7 @@ The admin UI and API require the password from SOPS (`pihole_password`); Pi-hole
 
 Watches HTTPRoutes, Ingress and Service objects and registers DNS entries in Pi-hole, so any app with a route gets a local DNS name without manual Pi-hole configuration.
 
-It logs into the Pi-hole API with `pihole_password`. It runs with `--policy=upsert-only` and never deletes records. That's a limit of Pi-hole: it has no TXT records, so external-dns (0.24) can't keep a registry of which records are its own (`--registry=noop`), and with `--policy=sync` it would delete every Local DNS record it didn't make, yours included. So when you remove or rename an app, its old name stays in Pi-hole, pointing at the gateway: delete it in Pi-hole's web UI (Settings → Local DNS Records). `nextcloud.<vars.domain>` is excluded so it can't override the VPN-only entry.
+It logs into the Pi-hole API with `pihole_password`. It runs with `--policy=upsert-only` and never deletes records. That's a limit of Pi-hole: it has no TXT records, so external-dns (0.24) can't keep a registry of which records are its own (`--registry=noop`), and with `--policy=sync` it would delete every Local DNS record it didn't make, yours included. So when you remove or rename an app, its old name stays in Pi-hole, pointing at the gateway: delete it in Pi-hole's web UI (Settings → Local DNS Records). Apps with `exposure = "vpn"` are excluded so they can't override their VPN-only entries.
 
 ---
 
@@ -123,7 +123,7 @@ It logs into the Pi-hole API with `pihole_password`. It runs with `--policy=upse
 
 *Only with `cloudflare.enable = true`.*
 
-A second ExternalDNS instance that registers public DNS records in Cloudflare. It watches the same objects but only registers hostnames that match `vars.domain`, from objects you annotate `nixlab/public: "true"` yourself; nixlab's own routes never are (their records would point at the gateway's LAN address). Public apps (`exposure = "public"`) get their record from DDNS instead, at your public IP; lan apps get none. `signal.<domain>` and `nextcloud.<domain>` are left to DDNS. (Its records aren't proxied by Cloudflare: the chart has no such setting.)
+A second ExternalDNS instance that registers public DNS records in Cloudflare. It watches the same objects but only registers hostnames that match `vars.domain`, from objects you annotate `nixlab/public: "true"` yourself; nixlab's own routes never are (their records would point at the gateway's LAN address). Public apps (`exposure = "public"`) get their record from DDNS instead, at your public IP; lan apps get none. `signal.<domain>` is left to DDNS, and VPN-only apps' hosts (`exposure = "vpn"`) are left out of both ExternalDNS instances (Pi-hole resolves them to the VPN server address). (Its records aren't proxied by Cloudflare: the chart has no such setting.)
 
 Requires the Cloudflare API token (`cloudflare_token`, see [Managing Secrets](./secrets.md)), delivered as a Kubernetes Secret.
 
@@ -146,7 +146,7 @@ To use staging: change `tls.defaultIssuer` in `modules/vars/derive.nix` to `"let
 
 The Cloudflare API token is injected as a Kubernetes Secret from SOPS (`cloudflare_token`).
 
-**Without Cloudflare**: an internal CA. A self-signed bootstrap issuer creates a 10-year CA certificate (`homelab-ca` Secret in `dns-system`), and the `homelab-ca` ClusterIssuer signs every certificate with it (e.g. Nextcloud's, served by the VPN proxy). Devices must trust the CA once. Export it:
+**Without Cloudflare**: an internal CA. A self-signed bootstrap issuer creates a 10-year CA certificate (`homelab-ca` Secret in `dns-system`), and the `homelab-ca` ClusterIssuer signs every certificate with it (e.g. those the VPN proxy serves). Devices must trust the CA once. Export it:
 
 ```bash
 kubectl -n dns-system get secret homelab-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > homelab-ca.crt
@@ -165,8 +165,6 @@ and install `homelab-ca.crt` as a trusted root (Linux: e.g. `security.pki.certif
 
 A CronJob that runs every 5 minutes, resolves your public IP and updates Cloudflare A records (DNS-only, not proxied) for `vpn.<domain>`, `signal.<domain>` and `telegram.<domain>` (with their proxies on), so they keep pointing at your home IP even if it changes. With a static IP in `cloudflare.publicIp`, it writes that address instead of looking it up, and runs hourly. Your own records in `cloudflare.ddns.records` are kept up to date the same way, in any zone the token can edit; one with `ip = "..."` is pinned to that address. Every reply from Cloudflare is checked: a missing zone or a refused update fails the job, visibly in its logs. The script (`lib/ddns.nix`) is the same one the `nixlab-ddns` timer runs [without Kubernetes](./without-kubernetes.md#ddns).
 
-With Nextcloud on, it also pins `nextcloud.<domain>` (and, with SSO, `auth.<domain>`) to the VPN server address (`10.0.100.1`). That address is only reachable through the VPN, so Nextcloud is invisible from the internet, and VPN clients reach it no matter which DNS resolver they use (including browsers with DNS over HTTPS).
-
 The Cloudflare credentials are the same ones used by cert-manager.
 
 ---
@@ -183,40 +181,19 @@ The WireGuard pod runs two containers (three with [SSO](./sso.md): Dex, the OIDC
 
 The server enforces per-peer access: non-admin peers may only use Pi-hole DNS (port 53), the Caddy proxy and their group's `allowedNetworks` (see [WireGuard VPN](./wireguard.md#access-groups)).
 
-**[Caddy](https://caddyserver.com/) sidecar**: Caddy terminates HTTPS on port 443 of the WireGuard pod's IP (`10.0.100.1` inside the VPN). It matches requests by the client's VPN IP, sets `X-Remote-User: <nextcloudUser>` (overwriting anything the client sent) plus `X-Remote-Auth: <shared secret>` and `X-Real-IP`, and proxies to Nextcloud's Service. This gives VPN users automatic login to Nextcloud without a password. Unknown VPN addresses get a 403. It also sends `Strict-Transport-Security`.
+**[Caddy](https://caddyserver.com/) sidecar** (with [SSO](./sso.md) or an app with `exposure = "vpn"`): Caddy terminates HTTPS on port 443 of the WireGuard pod's IP (`10.0.100.1` inside the VPN). It serves each vpn app's host only to VPN users' addresses (or, with `vpnGroups`, those groups'), proxying to the app's Service, and with SSO it vouches for VPN users to Dex by their address. Everyone else gets a 403.
 
-The Caddy TLS certificate is issued by cert-manager for `nextcloud.<vars.domain>`. Because cert-manager issues secrets in a specific namespace and Caddy runs in `wireguard-system`, a dedicated `Certificate` resource is created in `wireguard-system` - it cannot mount the secret from the `nextcloud` namespace.
+Its certificates are issued by cert-manager in `wireguard-system` (one per vpn app's host, and `sso-tls` for `auth.<vars.domain>`): Caddy can't mount Secrets from the apps' namespaces.
 
-DNS resolves `nextcloud.<vars.domain>` to `10.0.100.1` (Pi-hole and public DNS), so VPN clients' HTTPS requests reach Caddy.
+Pi-hole resolves those hosts to `10.0.100.1`, so VPN clients' HTTPS requests reach Caddy.
 
 For managing VPN users, see [WireGuard VPN](./wireguard.md).
 
 ---
 
-## [Nextcloud](https://nextcloud.com/)
+## Nextcloud
 
-*Built-in, optional: `nextcloud.enable` (on by default). The core platform works without it.*
-
-**Namespace:** `nextcloud`  
-**Chart:** `nextcloud/nextcloud`  
-**URL:** `https://nextcloud.<vars.domain>`
-
-Nextcloud is deployed with:
-- **PostgreSQL** (the official image, `nextcloud-db`): `8Gi` Longhorn PVC
-- **Valkey** (`nextcloud-valkey`, the open-source Redis fork): cache and file locking, nothing persisted
-- **100Gi Longhorn PVC**: for file storage
-- **No route**: Nextcloud is **VPN-only**. The only way in is the Caddy proxy in the WireGuard pod, which talks to the Service directly.
-- **A pinned version** (`image.tag`). The container upgrades code and database itself on start; a startup probe gives it time.
-
-All credentials (admin password, DB password, cache password) are generated by `nixlab secrets sync` and delivered as Kubernetes Secrets (see [Managing Secrets](./secrets.md)).
-
-With [`sso.enable`](./sso.md), Nextcloud logs you in through the OIDC provider instead (the `user_oidc` app), still automatically over the VPN; the header mechanism below is the default without it.
-
-The chart's `before-starting` hook (runs after any upgrade step, before Apache starts) configures:
-- **VPN auto-login**: [user_saml](https://apps.nextcloud.com/apps/user_saml) in environment-variable mode reading `REMOTE_USER`. An `.htaccess` rule sets `REMOTE_USER` from `X-Remote-User` **only when `X-Remote-Auth` matches the shared secret** (`nextcloud_sso_secret`), so the header can't be forged. Accounts are created on first login. Without the secret the rule is removed (no auto-login at all).
-- **Login IP restriction**: [limit_login_to_ip](https://apps.nextcloud.com/apps/limit_login_to_ip) (a pinned, checksummed release from GitHub) allows logins only from `vpn.subnet` (default `10.0.100.0/24`).
-
-Nextcloud trusts the k3s pod CIDR (`10.42.0.0/16`) as a proxy, so it sees the VPN client's address. Heavy background jobs run in a maintenance window starting 01:00 UTC.
+Nextcloud is an app from the [App Catalog](./catalog.md) (`apps.nextcloud.enable = true`), no longer part of the platform: see [Nextcloud](./nextcloud.md).
 
 ---
 

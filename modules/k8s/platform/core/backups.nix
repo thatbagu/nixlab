@@ -2,20 +2,12 @@
 
 # Backups (see vars.nix "BACKUPS"):
 # - Longhorn backs up every volume to vars.backups.target on a schedule
-# - a nightly pg_dump of Nextcloud's database lands on its own volume, so it
-#   is part of those backups (a dump restores cleanly; a live volume copy of a
-#   database is only crash-consistent)
 # - optionally, an NFS backup store is copied to S3 every night (off-site)
 let
   b = vars.backups;
   longhornNs = vars.namespaces.longhorn;
-  nextcloudNs = vars.namespaces.nextcloud;
 
-  postgresImage = "docker.io/library/postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73";
   rcloneImage = "docker.io/rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466";
-
-  # Dumps kept on the dump volume (older ones still live in Longhorn backups).
-  dumpsKept = 7;
 
   # Restricted-profile security context for the job containers.
   restricted = {
@@ -57,25 +49,6 @@ let
       labels = { };
     };
   };
-
-  # (lib/pg-dump.nix, nixlab.database's too)
-  dump = import ../../../../lib/pg-dump.nix {
-    name = "nextcloud-db-dump";
-    namespace = nextcloudNs;
-    claim = "nextcloud-db-dumps";
-    inherit (vars) storageClass;
-    size = "8Gi";
-    schedule = b.dumpSchedule;
-    image = postgresImage;
-    host = "nextcloud-db";
-    user = "nextcloud";
-    database = "nextcloud";
-    passwordSecret = "nextcloud-db";
-    prefix = "nextcloud";
-    kept = dumpsKept;
-  };
-  dumpPvc = dump.pvc;
-  dumpCronJob = dump.cronJob;
 
   # Off-site copy of an NFS backup store to S3. rclone mirrors the store, so
   # deletions done by Longhorn's retention are mirrored too; enable bucket
@@ -212,21 +185,6 @@ in
             ]
             ++ lib.optional b.offsite.enable offsiteCronJob
           );
-      };
-
-    })
-
-    # The dump lives next to the database (it reads the nextcloud-db Secret).
-    # Longhorn's backups and the per-app ones both back up its volume, not the
-    # live database's.
-    (lib.mkIf ((b.enable || b.apps.enable) && vars.features.nextcloud) {
-      applications.nextcloud-db-dump = {
-        namespace = nextcloudNs;
-        syncWave = 5;
-        yamls = map builtins.toJSON [
-          dumpPvc
-          dumpCronJob
-        ];
       };
     })
   ];

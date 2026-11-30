@@ -32,7 +32,6 @@ let
           group           = "family";          # admin | family | friends | guests
           publicKeySecret = "''${name}_wg_public_key";
           allowedIPs      = "${allowedIPs}";
-          # nextcloudUser = "$name";        # optional: Nextcloud auto-login over the VPN
           description     = "";
           enabled         = true;
         };
@@ -45,7 +44,6 @@ let
         group = "family"          # admin | family | friends | guests
         publicKeySecret = "''${name}_wg_public_key"
         allowedIPs = "${allowedIPs}"
-        # nextcloudUser = "$name"   # optional: Nextcloud auto-login over the VPN
         description = ""
         enabled = true
       '';
@@ -57,7 +55,6 @@ let
             group: "family"          # admin | family | friends | guests
             publicKeySecret: "''${name}_wg_public_key"
             allowedIPs: "${allowedIPs}"
-            # nextcloudUser: "$name"   # optional: Nextcloud auto-login over the VPN
             description: ""
             enabled: true
       '';

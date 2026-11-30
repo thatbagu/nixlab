@@ -1,11 +1,11 @@
 # Backups & Restore
 
-Your cluster's *configuration* is already safe: it is all in git (NixOS, the Kubernetes manifests) and SOPS (secrets). What needs backing up is the *data* on Longhorn volumes: Nextcloud's files and database, WireGuard and Pi-hole state.
+Your cluster's *configuration* is already safe: it is all in git (NixOS, the Kubernetes manifests) and SOPS (secrets). What needs backing up is the *data* on Longhorn volumes: your apps' files and databases, WireGuard and Pi-hole state.
 
 Backups are off by default. With `backups.enable = true`, nixlab sets up:
 
 - **Volume backups.** Longhorn backs up every volume to your backup target on a schedule (`backups.schedule`, daily at 02:00 in the nodes' time zone by default, before the nightly upgrades' reboot window, 03:00–06:00) and keeps the last `backups.retain` backups of each. Backups are incremental: only changed blocks are uploaded. New volumes are covered automatically.
-- **Database dumps.** Every night (`backups.dumpSchedule`, 01:30 in the nodes' time zone) a job runs `pg_dump` of Nextcloud's database, and of each [`nixlab.database`](./app-modules.md), onto a volume of its own (`nextcloud-db-dumps`, `<name>-dumps`; the last 7 dumps kept), so the next volume backup includes it. A dump restores cleanly; a copy of a live database volume is only crash-consistent. Each dump is checked with `pg_restore --list` before it's kept, and a failed dump job alerts (`KubeJobFailed`, with monitoring on).
+- **Database dumps.** Every night (`backups.dumpSchedule`, 01:30 in the nodes' time zone) a job runs `pg_dump` of each [`nixlab.database`](./app-modules.md) onto a volume of its own (`<name>-dumps`; the last 7 dumps kept), so the next volume backup includes it. A dump restores cleanly; a copy of a live database volume is only crash-consistent. Each dump is checked with `pg_restore --list` before it's kept, and a failed dump job alerts (`KubeJobFailed`, with monitoring on).
 - **Off-site copy** (optional, with an NFS target): every night (`backups.offsite.schedule`) the whole backup store is mirrored to S3.
 
 **Per-app backups** (`backups.apps`, below) work alongside them, or alone: they back each app up on its own and restore one app at a time, on any storage, a single machine included.
@@ -66,12 +66,12 @@ Any S3-compatible service works: AWS S3, Backblaze B2, Cloudflare R2, Wasabi, Mi
    kubectl -n longhorn-system get backuptarget default   # AVAILABLE: true
    ```
 
-   Then either wait for the first scheduled run or take one now from the Longhorn UI (Volume → Create Backup). Check the dump job too:
+   Then either wait for the first scheduled run or take one now from the Longhorn UI (Volume → Create Backup). With a `nixlab.database`, check its dump job too:
 
    ```bash
-   kubectl -n nextcloud create job --from=cronjob/nextcloud-db-dump dump-now
-   kubectl -n nextcloud logs job/dump-now   # "wrote /dumps/nextcloud-....dump (…)"
-   kubectl -n nextcloud delete job dump-now
+   kubectl -n myapp create job --from=cronjob/myapp-db-dump dump-now
+   kubectl -n myapp logs job/dump-now   # "wrote /dumps/app-....dump (…)"
+   kubectl -n myapp delete job dump-now
    ```
 
 The Longhorn UI (`kubectl -n longhorn-system port-forward svc/longhorn-frontend 8000:80`) shows every volume's backups under **Backup**.
@@ -82,8 +82,8 @@ The Longhorn UI (`kubectl -n longhorn-system port-forward svc/longhorn-frontend 
 
 ### A volume (e.g. after a disk failure)
 
-1. Stop the workload that uses the volume, e.g. Nextcloud: in Argo CD disable auto-sync for the app, then `kubectl -n nextcloud scale deploy/nextcloud --replicas=0`.
-2. In the Longhorn UI: **Backup** → pick the volume → pick a backup → **Restore**. Name the new volume, e.g. `nextcloud-restored`, and wait until it's restored.
+1. Stop the workload that uses the volume, e.g. Jellyfin: in Argo CD disable auto-sync for the app, then `kubectl -n jellyfin scale deploy/jellyfin --replicas=0`.
+2. In the Longhorn UI: **Backup** → pick the volume → pick a backup → **Restore**. Name the new volume, e.g. `jellyfin-restored`, and wait until it's restored.
 3. Point the PVC at it: on the restored volume choose **Create PV/PVC** with the original PVC name and namespace (delete the old, broken PVC first).
 4. Scale the workload back up and re-enable auto-sync.
 
@@ -100,16 +100,9 @@ sudo nixlab restore-db myapp/myapp-db app-20261119T013000Z.dump   # a given one
 
 It stops the apps reading the database's Secret (pausing Argo CD or Flux for them), restores the dump with `pg_restore --clean` as the database's own user, and starts them again. The dumps on the volume go back 7 nights; for an older one, restore the dumps volume first (`sudo nixlab restore myapp/myapp-dumps --as-of <time>`). It needs [per-app backups](#per-app-backups). Without them (Longhorn's backups only), by hand: restore the `<name>-dumps` volume, stop the app, then run `pg_restore --clean --if-exists --no-owner -d <database>` on a dump from a pod that mounts it, with `PGHOST=<name>` and the user and password from the database's Secret.
 
-### Nextcloud's database from a dump
+### Nextcloud's database
 
-When the database is corrupted but the cluster is otherwise fine, or to go back to a known-good point, on a master:
-
-```bash
-sudo nixlab restore-nextcloud-db                                   # its newest dump
-sudo nixlab restore-nextcloud-db nextcloud-20261119T063249Z.dump   # a given one
-```
-
-It stops Nextcloud (pausing Argo CD or Flux for it), restores the dump, and sets up the database user Nextcloud logs in as again: a dump holds the data but not that user (it's in `config.php`, made at install). Then it starts Nextcloud and tells sync clients the server went back in time, so they re-check their files instead of deleting newer local copies. It needs [per-app backups](#per-app-backups), which install it.
+The catalog's Nextcloud keeps its database inside the app and dumps it hourly (its live files aren't backed up): it's restored from that dump by itself when it comes back without its database, or with one that isn't the dumps' (into a new cluster). To go back to a dump by hand, see [Nextcloud: backups](./nextcloud.md#backups-and-restoring).
 
 ## Knowing backups work
 
@@ -127,7 +120,7 @@ Worth doing once after setting up, and now and then afterwards. It proves the wh
    ```
 2. Back it up: create a Longhorn `Snapshot` of its volume, then a `Backup` of that snapshot (`kubectl -n longhorn-system get backups.longhorn.io` shows it reach `Completed`), or use the Longhorn UI.
 3. Restore it: a StorageClass with `provisioner: driver.longhorn.io` and `parameters.fromBackup` set to the backup's `status.url`, a PVC of that class, and a pod that runs `sha256sum -c` on it.
-4. Restore the newest Nextcloud dump into a scratch database (`CREATE DATABASE restore_test`, then `pg_restore --no-owner -d restore_test`), compare the table count with the live database, and drop it.
+4. Restore the newest dump of a database into a scratch database (`CREATE DATABASE restore_test`, then `pg_restore --no-owner -d restore_test`), compare the table count with the live database, and drop it.
 5. Clean up: delete the namespace, the StorageClass, the test `Backup`, and its `BackupVolume` (which deletes it from the target).
 
 **Backups you take by hand** (like step 2, or before a risky change) aren't part of the nightly job, so its `retain` rotation never deletes them. Delete them yourself once newer nightly backups exist.
@@ -144,9 +137,9 @@ It lists them and deletes them once you confirm. Ones whose last backup is newer
 
 ## Per-app backups
 
-Longhorn's backups restore a **volume**: fine after a disk failure, heavy-handed for "I deleted a file in Nextcloud yesterday". Per-app backups ([VolSync](https://volsync.readthedocs.io) with [restic](https://restic.net)) back up each app's volumes on their own, and restore **one app** to any backup, without touching the others. They need no Longhorn, so they're also how a [single node](./single-node.md) gets backups.
+Longhorn's backups restore a **volume**: fine after a disk failure, heavy-handed for "I deleted a file yesterday". Per-app backups ([VolSync](https://volsync.readthedocs.io) with [restic](https://restic.net)) back up each app's volumes on their own, and restore **one app** to any backup, without touching the others. They need no Longhorn, so they're also how a [single node](./single-node.md) gets backups.
 
-What's covered: every volume of a `nixlab.webApp` (`storage = ...`) or a `nixlab.chartApp` (`backupClaims`), each `nixlab.database`'s dumps (not its live files), nixlab's own apps' volumes (Nextcloud's files and its database dumps, Pi-hole, the VPN), and any you list. Each gets its own restic repository under `<target>/volsync/` on your S3 target (`<namespace>-<claim>`): encrypted, deduplicated, incremental.
+What's covered: every volume of a `nixlab.webApp` (`storage = ...`) or a `nixlab.chartApp` (`backupClaims`), each `nixlab.database`'s dumps (not its live files), the catalog apps' state but what they keep out (Nextcloud's live database: its dumps are covered), nixlab's own apps' volumes (Pi-hole, the VPN), and any you list. Each gets its own restic repository under `<target>/volsync/` on your S3 target (`<namespace>-<claim>`): encrypted, deduplicated, incremental.
 
 VolSync keeps a restic cache per volume (1Gi). On Longhorn the caches use their own class, `longhorn-nobackup`, so Longhorn's nightly backups skip them: a lost cache is rebuilt from the repository. Caches made before that class came stay in Longhorn's backups until you delete them (`kubectl get pvc -A | grep -- -cache` lists them; delete one between two backups and VolSync makes a new one at the next). Prometheus' volume (with monitoring on) is still in Longhorn's backups: its history is worth keeping.
 
@@ -175,15 +168,15 @@ They need the S3 keys (`backup_s3_access_key_id`, `backup_s3_secret_access_key`,
 
 **Keep a copy of your age key somewhere safe:** without it (or the password it protects), these backups can't be read.
 
-On Longhorn, VolSync backs up a clone of the volume (crash-consistent). On k3s' local storage it reads the volume itself while the app runs: fine for files, not for a live database, which is why databases (Nextcloud's, each `nixlab.database`) are backed up through their nightly dumps, on any storage.
+On Longhorn, VolSync backs up a clone of the volume (crash-consistent). On k3s' local storage it reads the volume itself while the app runs: fine for files, not for a live database, which is why databases (each `nixlab.database`, the catalog's Nextcloud's) are backed up through their dumps, on any storage.
 
 ### Restoring one app
 
 On a master:
 
 ```bash
-sudo nixlab restore nextcloud/nextcloud-nextcloud                         # its latest backup
-sudo nixlab restore nextcloud/nextcloud-nextcloud --as-of 2026-11-10T08:00:00Z   # the last before that time
+sudo nixlab restore jellyfin/jellyfin-var-lib-jellyfin                         # its latest backup
+sudo nixlab restore jellyfin/jellyfin-var-lib-jellyfin --as-of 2026-11-10T08:00:00Z   # the last before that time
 ```
 
 It asks you to confirm, then:
@@ -191,7 +184,7 @@ It asks you to confirm, then:
 2. replaces the volume's contents with the backup's: files written since are deleted;
 3. starts the apps again (and resumes Argo CD or Flux). They also restart if the restore fails.
 
-Databases come back from their dumps: restore the dumps volume, then `sudo nixlab restore-db <namespace>/<name>` ([above](#a-nixlabdatabase-from-a-dump)), or for Nextcloud `sudo nixlab restore-nextcloud-db` ([above](#nextclouds-database-from-a-dump)).
+Databases come back from their dumps: restore the dumps volume, then `sudo nixlab restore-db <namespace>/<name>` ([above](#a-nixlabdatabase-from-a-dump)); Nextcloud, see [above](#nextclouds-database).
 
 ### Everything, into a new cluster
 
@@ -201,18 +194,18 @@ After a new cluster (a rebuilt master, a new machine), every app starts empty, a
 sudo nixlab restore-all --as-of 2026-11-19T06:38:41Z
 ```
 
-It restores every volume with per-app backups as it was then, then Nextcloud's database and each `nixlab.database` from that time's dump. [`nixlab reinstall <master> --new-cluster`](./adding-nodes.md#reinstalling-a-node) does all of it for you: it backs everything up right before, and restores it as of then.
+It restores every volume with per-app backups as it was then, then each `nixlab.database` from that time's dump (Nextcloud restores its own database from its restored dumps when it starts again). [`nixlab reinstall <master> --new-cluster`](./adding-nodes.md#reinstalling-a-node) does all of it for you: it backs everything up right before, and restores it as of then.
 
 Back a volume up right away, e.g. before an upgrade you're unsure of:
 
 ```bash
-sudo nixlab backup-now nextcloud/nextcloud-nextcloud
+sudo nixlab backup-now jellyfin/jellyfin-var-lib-jellyfin
 ```
 
 `kubectl get replicationsources -A` lists every volume with its last backup time.
 
 ## What isn't backed up
 
-- **Valkey** (Nextcloud's cache): it holds nothing that can't be rebuilt, so it has no volume to back up.
+- **Caches** (the catalog's Nextcloud's Redis): they hold nothing that can't be rebuilt, so they have no volume to back up.
 - **etcd / cluster state**: rebuilt from git by Argo CD or Flux. Secrets come back from `secrets/k8s/` (decrypted in the cluster), given the age key.
 - **The age key** (`/persist/etc/sops-nix/keys.txt` and your workstation's copy): keep an offline copy. Without it the SOPS secrets, including the backup credentials, can't be decrypted.

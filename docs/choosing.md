@@ -22,7 +22,7 @@ You can skip Kubernetes entirely (`kubernetes.enable = false`), on one machine o
 | Memory for the platform | less | about 1.3 GB on one machine, more on a cluster |
 | Apps | [catalog apps](./catalog.md), containers under Podman, NixOS services | all of those, plus Helm charts, Compose files in a pod, `webApp` |
 | HTTPS, DNS, VPN, monitoring, status page, backups | yes (run directly on the machines) | yes |
-| Nextcloud, single sign-on, Grafana, logins in front of apps | no | yes |
+| single sign-on, Grafana, logins in front of apps | no | yes |
 | Deploying | the machines rebuild from your repo | Argo CD deploys apps from your repo, and reverts manual changes |
 
 Start without it if you just want a few apps on one box: it's simpler, with fewer moving parts. Switching later is one setting, and `nixlab move-app` moves an app with its data. Details: [Single Node](./single-node.md), [Without Kubernetes](./without-kubernetes.md).

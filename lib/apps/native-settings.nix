@@ -99,6 +99,7 @@ let
     extraResources = "these are Kubernetes objects";
     extraVolumes = "Kubernetes volumes: natively, data goes in state";
     extraMounts = "Kubernetes volume mounts: natively, data goes in state";
+    initContainers = "these are Kubernetes containers: natively, use a oneshot in the app's nixos module";
     claims = "volumes are state natively";
     mounts = "volumes are state natively";
     storage = "nixlab.app's volumes are state";

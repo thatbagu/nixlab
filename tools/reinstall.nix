@@ -113,7 +113,7 @@ mkTool {
       if [[ $newCluster == 1 ]]; then
         echo "  - back up every volume now (${
           if appBackups then
-            "per-app backups, and Nextcloud's database dump"
+            "per-app backups, and fresh dumps of the databases"
           else
             "none: backups.apps is off, the apps come back empty"
         })"
@@ -178,12 +178,14 @@ mkTool {
           "''${ssh_node[@]}" bash -s <<'EOF'
       set -euo pipefail
       K="sudo k3s kubectl"
-      # A fresh dump of Nextcloud's database first: its dumps are what's backed up.
-      if $K -n nextcloud get cronjob nextcloud-db-dump >/dev/null 2>&1; then
-        $K -n nextcloud delete job nixlab-reinstall-dump --ignore-not-found >/dev/null
-        $K -n nextcloud create job nixlab-reinstall-dump --from=cronjob/nextcloud-db-dump >/dev/null
-        $K -n nextcloud wait --for=condition=complete job/nixlab-reinstall-dump --timeout=600s >/dev/null
-      fi
+      # Fresh dumps of the databases (nixlab.database) first: their dumps
+      # are what's backed up.
+      for cj in $($K get cronjobs -A -l nixlab/database -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {end}'); do
+        ns=''${cj%%/*} name=''${cj#*/}
+        $K -n "$ns" delete job "nixlab-reinstall-$name" --ignore-not-found >/dev/null
+        $K -n "$ns" create job "nixlab-reinstall-$name" --from=cronjob/"$name" >/dev/null
+        $K -n "$ns" wait --for=condition=complete job/"nixlab-reinstall-$name" --timeout=600s >/dev/null
+      done
       for v in $($K get replicationsources -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {end}'); do
         sudo nixlab-backup-now "$v"
       done

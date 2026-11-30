@@ -21,21 +21,6 @@ let
         ++ lib.optional vars.features.signalProxy "signal.${vars.domain}"
         ++ lib.optional vars.features.telegramProxy "telegram.${vars.domain}"
       );
-  # VPN-only names resolve everywhere to the VPN proxy, unreachable without
-  # the VPN (this also keeps browsers that use DNS over HTTPS on the VPN path).
-  vpnOnly =
-    map
-      (name: {
-        inherit name;
-        proxied = false;
-        zone = vars.domain;
-        ip = vars.vpn.serverIp;
-      })
-      (
-        lib.optionals vars.features.nextcloud (
-          [ "nextcloud.${vars.domain}" ] ++ lib.optional vars.features.sso vars.sso.host
-        )
-      );
   # Public apps (exposure = "public"): their hosts at the public IP. Lan
   # ones get no public record (Pi-hole resolves them on the LAN).
   publicApps = map vars.ddns.recordFor (
@@ -47,7 +32,7 @@ let
       )
     )
   );
-  records = vars.ddns.merge (own ++ vpnOnly ++ publicApps);
+  records = vars.ddns.merge (own ++ publicApps);
 
   cronJobResource = {
     apiVersion = "batch/v1";

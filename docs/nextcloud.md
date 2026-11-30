@@ -1,0 +1,98 @@
+# Nextcloud
+
+Files, calendar and contacts, from the [App Catalog](./catalog.md):
+
+```nix
+# vars.nix
+apps.nextcloud.enable = true;
+```
+
+It's nixpkgs' Nextcloud module (`services.nextcloud`, Nextcloud 33), with its own PostgreSQL and Redis inside the app: on Kubernetes the whole of it runs in one pod (the catalog's translation of its systemd units), without Kubernetes natively on your first master. It's at `https://nextcloud.<domain>`.
+
+## Who reaches it
+
+Only your VPN users, through the VPN (`exposure = "vpn"`, the default): the VPN's Caddy serves `nextcloud.<domain>` on the VPN server's address, Pi-hole resolves it there, and nothing public answers for it. That needs the VPN (`vpn.enable`). To keep it to some VPN groups, or to open it to your LAN:
+
+```nix
+apps.nextcloud = {
+  enable = true;
+  vpnGroups = [ "family" ]; # only these groups' users
+  # exposure = "lan";       # or: your LAN and the VPN, through the gateway
+};
+```
+
+Without Kubernetes, VPN-only apps need nixlab's native VPN; otherwise use `exposure = "lan"`.
+
+## Signing in
+
+The admin account is `admin`; its password is generated at the first start, in `/var/lib/nextcloud/admin-password` inside the app:
+
+```bash
+kubectl -n nextcloud exec deploy/nextcloud -- cat /var/lib/nextcloud/admin-password   # on Kubernetes
+sudo cat /var/lib/nextcloud/admin-password                                             # natively
+```
+
+### Single sign-on
+
+With [`sso.enable`](./sso.md) (on Kubernetes), Nextcloud gets [user_oidc](https://github.com/nextcloud/user_oidc) and a provider named `VPN` against Dex, set up (or updated) at every start: its login page has "Log in with VPN", which signs VPN users in without a password. A VPN user's first login makes their account:
+
+- Its user id is a hash of the provider and their VPN user name (user_oidc's `unique-uid`), shown with their name. It's never an existing account's id, so no VPN user can sign in as `admin` (or any local account) by being named like it.
+- The admin account keeps its password login (Nextcloud's login page still has the form).
+
+`apps.nextcloud.sso = false` leaves it out.
+
+## Settings
+
+| Setting | What it does |
+|---|---|
+| `apps.nextcloud.dataSize` | The size of its files' volume on Kubernetes (default `"50Gi"`). The database and its dumps get 10Gi each. |
+| `apps.nextcloud.nixos` | Any `services.nextcloud` setting, over the catalog's: apps, `maxUploadSize`, mail, `settings.*` (config.php), the package. |
+
+For example, more apps from nixpkgs:
+
+```nix
+apps.nextcloud.nixos.services.nextcloud = {
+  extraApps = { inherit (pkgs.nextcloud33Packages.apps) calendar contacts; };
+  maxUploadSize = "16G";
+};
+```
+
+(`apps.nextcloud.nixos` is data in `vars.nix`: for `pkgs`, set it from a NixOS module of your own, `extraNixosModules`, or an app module.)
+
+What the catalog sets: `hostName`, HTTPS links (`overwriteprotocol`, `overwrite.cli.url`), the database (`database.createLocally`, PostgreSQL over its socket), Redis (`configureRedis`), the admin account, the proxies it trusts for the client's address (`trusted_proxies`: the pod network on Kubernetes; natively this node, the pod network and your nodes' addresses), its port (8380) and a maintenance window from 01:00 UTC.
+
+**Upgrades** follow nixpkgs, one major version at a time (Nextcloud can't skip one): the catalog pins the version, and moves it on with nixpkgs.
+
+## Backups and restoring
+
+Its state is three paths (on Kubernetes, three volumes): `/var/lib/nextcloud` (the files, config and the admin password), `/var/lib/postgresql` (the live database) and `/var/lib/nextcloud-dumps`. The database is dumped every hour (`pg_dump`, the latest kept, with the database's id next to it), and [per-app backups](./backups.md#per-app-backups) back up the files and the dumps, not the live database: a copy of it taken while it runs isn't consistent.
+
+**Restoring is by itself** in the common cases. At every start, before Nextcloud, the app checks its database: if it's empty (its volume lost), or isn't the one the dumps are of (a new cluster, the files and dumps restored into it: `nixlab restore-all`, or `nixlab reinstall --new-cluster`), it's replaced by the dump. So restore the files and the dumps, and Nextcloud comes back with them.
+
+**Going back to a dump on purpose** (e.g. after a bad app upgrade, the database still there):
+
+1. Restore the dumps to the time you want, if not the latest: `sudo nixlab restore nextcloud/nextcloud-var-lib-nextcloud-dumps --as-of <time>` on Kubernetes; natively, from the app's restic repository (`/var/lib/nextcloud-dumps`).
+2. Ask for the restore, and restart Nextcloud: at the start, the database is replaced by the dump (`pg_restore`, as at any restore), then the request is removed.
+   ```bash
+   # on Kubernetes
+   kubectl -n nextcloud exec deploy/nextcloud -- touch /var/lib/nextcloud-dumps/restore
+   kubectl -n nextcloud rollout restart deploy/nextcloud
+   # natively
+   sudo touch /var/lib/nextcloud-dumps/restore
+   sudo systemctl stop phpfpm-nextcloud nextcloud-cron.timer
+   sudo systemctl restart nextcloud-restore
+   sudo systemctl start nextcloud-setup phpfpm-nextcloud nextcloud-cron.timer
+   ```
+3. Repair, and tell sync clients the server went back in time (so they re-check their files instead of deleting newer local copies): `nextcloud-occ maintenance:repair`, then `nextcloud-occ maintenance:data-fingerprint` (inside the app on Kubernetes: `kubectl -n nextcloud exec -it deploy/nextcloud -- bash`, as the user `nextcloud`).
+
+Nextcloud's own [backup guide](https://docs.nextcloud.com/server/latest/admin_manual/maintenance/backup.html) applies too.
+
+## From the built-in Nextcloud
+
+nixlab's earlier built-in Nextcloud (`nextcloud.enable`, the Helm chart, header login with `nextcloudUser`) is gone. The catalog's is a new install, with no migration tool:
+
+1. On the old one, back up your files (and calendars and contacts) with Nextcloud's own tools: the desktop client's sync folder, or WebDAV for files; Calendar and Contacts export `.ics` and `.vcf`.
+2. Remove the built-in one's settings: `nextcloud = { ... }`, and replace your VPN users' `nextcloudUser` with `ssoUser` (the same value: one identity for a person's devices, now in every SSO app). The render refuses both old settings, saying so. Add `apps.nextcloud.enable = true` (and `sso.enable = true` for the login by VPN).
+3. Push; once it's up, sign in (single sign-on, or the admin password above) and restore: upload the files (or let the desktop client sync them back), import the `.ics` and `.vcf` files.
+
+The built-in one's volumes (`nextcloud-nextcloud`, `data-nextcloud-db-0` and `nextcloud-db-dumps`, in the namespace `nextcloud`, which the new one uses too) are kept when it goes: delete them once you've restored.

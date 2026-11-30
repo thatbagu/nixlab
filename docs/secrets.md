@@ -5,7 +5,7 @@
 Secrets live in two places in your repo, both encrypted with [age](https://github.com/FiloSottile/age) keys via [SOPS](https://github.com/getsops/sops) and safe to commit. They're two trust levels, each with its own key:
 
 - **`secrets.yaml`**: what the **nodes** need (the k3s token, your login password, the cluster SSH key, the cluster's age key, and with those features the disk passphrase, NAS and UPS passwords, the Tailscale key, every VPN user's private key). Encrypted for your age key, which is also on every node: [sops-nix](https://github.com/Mic92/sops-nix) decrypts it there.
-- **`secrets/k8s/<namespace>/<name>.yaml`**: one encrypted Kubernetes Secret manifest per Secret the **cluster** needs (Pi-hole's password, the VPN server's keys, Nextcloud's credentials, your apps' Secrets, ...). Encrypted for your key and for **the cluster's key**, the only one the cluster ever gets: they're decrypted in the cluster.
+- **`secrets/k8s/<namespace>/<name>.yaml`**: one encrypted Kubernetes Secret manifest per Secret the **cluster** needs (Pi-hole's password, the VPN server's keys, your apps' Secrets, ...). Encrypted for your key and for **the cluster's key**, the only one the cluster ever gets: they're decrypted in the cluster.
 
 You don't edit `secrets/k8s/` by hand: `nixlab secrets` owns it.
 
@@ -15,12 +15,12 @@ You don't edit `secrets/k8s/` by hand: `nixlab secrets` owns it.
 nixlab secrets list              # every value: generated or from elsewhere, set or missing
 nixlab secrets sync              # create what's missing
 nixlab secrets set cloudflare_token
-nixlab secrets get nextcloud_admin_password
+nixlab secrets get pihole_password
 ```
 
-- **`sync`** creates every Secret your config needs. Passwords and keys (Pi-hole's password, the WireGuard key pair, Nextcloud's credentials, ...) are generated. You're asked only for values that come from somewhere else, such as a Cloudflare token, S3 keys or a webhook URL. `nixlab init` runs it. **Run it again whenever you turn something on** (monitoring, backups, an app with Secrets). It also offers to delete the files of features you turned off (`--yes` deletes without asking).
+- **`sync`** creates every Secret your config needs. Passwords and keys (Pi-hole's password, the WireGuard key pair, single sign-on's client secrets, ...) are generated. You're asked only for values that come from somewhere else, such as a Cloudflare token, S3 keys or a webhook URL. `nixlab init` runs it. **Run it again whenever you turn something on** (monitoring, backups, an app with Secrets). It also offers to delete the files of features you turned off (`--yes` deletes without asking).
 - **`list`** shows one table: each value, where it comes from, whether it's set, and which Secrets carry it.
-- **`set <value>`** sets one value, asking for it hidden (or reading stdin in a script). A value several Secrets carry, like `pihole_password` (Pi-hole and ExternalDNS), is updated in all of them. `set <value> --generate` makes a new random one. A database's password (`nextcloud_db_password`, a `nixlab.database`'s) is different: the database keeps the password it was created with, so a new one would lock its apps out. `set` explains how to change it in the database (`ALTER USER ... PASSWORD`) and asks first; in a script it refuses unless you add `--force`.
+- **`set <value>`** sets one value, asking for it hidden (or reading stdin in a script). A value several Secrets carry, like `pihole_password` (Pi-hole and ExternalDNS), is updated in all of them. `set <value> --generate` makes a new random one. A database's password (a `nixlab.database`'s) is different: the database keeps the password it was created with, so a new one would lock its apps out. `set` explains how to change it in the database (`ALTER USER ... PASSWORD`) and asks first; in a script it refuses unless you add `--force`.
 - **`get <value>`** prints one value.
 - **`edit <namespace>/<name>`** opens one Secret in your editor, through SOPS.
 

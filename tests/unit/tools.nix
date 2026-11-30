@@ -5,6 +5,7 @@
   labs,
   lib,
   master,
+  mkNixlab,
   mkTestLab,
   mkTools,
   pkgs,
@@ -49,8 +50,8 @@
     setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
     steps = [
       {
-        desc = "each catalog app, how it runs, and where";
-        succeed = "NIXLAB_SSH=false nixlab-status > out 2>&1 || true; grep -qE '^jellyfin +kubernetes ' out && grep -qE '^uptime-kuma +native on tmaster ' out && grep -q 'vaultwarden.yourdomain.example.com' out";
+        desc = "each catalog app, how it runs, where, and who reaches it";
+        succeed = "NIXLAB_SSH=false nixlab-status > out 2>&1 || true; grep -qE '^jellyfin +kubernetes ' out && grep -qE '^uptime-kuma +native on tmaster ' out && grep -qE 'vaultwarden.yourdomain.example.com +vpn' out && grep -qE 'jellyfin.yourdomain.example.com +lan' out";
       }
     ];
   };
@@ -58,6 +59,32 @@
   # The `nix run` helpers, for real, in the build sandbox (tests/tools.nix).
   tools = import ../tools.nix {
     inherit pkgs tools testLib;
+    # The template's Secrets plus a database's (nixlab.database), whose
+    # password `nixlab secrets set` guards.
+    databaseTools = mkTools {
+      vars = templateVars;
+      secretsData = {
+        inherit
+          ((mkNixlab {
+            vars = templateVars;
+            secretsFile = ../../template/secrets.yaml.example;
+            hardwareConfig = _: ../../template/hosts/example/hardware-configuration.nix;
+            extraAppModules = [
+              (
+                { nixlab, ... }:
+                nixlab.database {
+                  name = "myapp-db";
+                  namespace = "myapp";
+                }
+              )
+            ];
+          }).nixidyEnv.config.nixlab.secrets
+          )
+          declared
+          values
+          ;
+      };
+    };
     formatTools = lib.genAttrs [ "toml" "yaml" ] (
       format:
       mkTools {
@@ -300,6 +327,13 @@
             port = 80;
             storage."/data" = "1Gi";
           })
+          # VPN-only: no HTTPRoute, still listed.
+          (nixlab.webApp {
+            name = "vlt";
+            image = "x";
+            port = 80;
+            exposure = "vpn";
+          })
           # A chart's StatefulSet: its volume comes from a claim template.
           (nixlab.chartApp {
             name = "sts";
@@ -346,11 +380,15 @@
       steps = [
         {
           desc = "a native app: its host, the node it runs on, its data backed up";
-          succeed = "nixlab-routes | grep -E '^whoami.yourdomain.example.com +whoami +node tmaster +1 volume[(]s[)], backed up' >/dev/null";
+          succeed = "nixlab-routes | grep -E '^whoami.yourdomain.example.com +lan +whoami +node tmaster +1 volume[(]s[)], backed up' >/dev/null";
         }
         {
           desc = "an app on Kubernetes";
-          succeed = "nixlab-routes | grep -E '^k8sapp.yourdomain.example.com +k8sapp +kubernetes +-' >/dev/null";
+          succeed = "nixlab-routes | grep -E '^k8sapp.yourdomain.example.com +lan +k8sapp +kubernetes +-' >/dev/null";
+        }
+        {
+          desc = "a VPN-only app (no route through the gateway) shows, as vpn";
+          succeed = "NIXLAB_APPS_DATA=${off} nixlab-routes | grep -E '^vlt.yourdomain.example.com +vpn +vlt +kubernetes +-' >/dev/null";
         }
         {
           desc = "--json for scripts";
@@ -541,8 +579,8 @@
     setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
     steps = [
       {
-        desc = "every volume is backed up before the old cluster goes, Nextcloud's dump included";
-        succeed = "nixlab-reinstall tmaster --new-cluster --dry-run | grep -c 'back up every volume now (per-app backups, and Nextcloud' >/dev/null";
+        desc = "every volume is backed up before the old cluster goes, fresh database dumps included";
+        succeed = "nixlab-reinstall tmaster --new-cluster --dry-run | grep -c 'back up every volume now (per-app backups, and fresh dumps of the databases' >/dev/null";
       }
       {
         desc = "and restored into the new cluster as of that time (its first backups are of empty volumes)";

@@ -29,7 +29,7 @@ in
         };
 
         # Everything pushed into the cluster (Pi-hole's password, WireGuard's
-        # keys, Nextcloud's secrets, ...; only for the layers that are on) is
+        # keys, Grafana's password, ...; only for the layers that are on) is
         # decrypted in the cluster by the nixlab-secrets app
         # (k8s/secrets/default.nix).
 

@@ -5,7 +5,11 @@
 # cluster would use); otherwise Caddy's own internal CA (devices trust it
 # once: /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt).
 # With pihole.enable, Pi-hole runs here too, natively: LAN DNS with ad
-# blocking, every app's name pointing at this node.
+# blocking, every app's name pointing at this node (a vpn app's at its VPN
+# address).
+# Apps with exposure = "vpn" (it needs the VPN here, vpn.enable): Caddy
+# answers them only to the VPN's subnet (or their vpnGroups' users), and
+# every VPN peer may reach this machine's VPN address on 80/443 for them.
 {
   lib,
   nixlab,
@@ -38,6 +42,13 @@ let
     "::1"
   ];
   statusExposure = userVars.statusPage.exposure or "lan";
+  # vpn apps: reached at this machine's VPN address, where every peer may
+  # connect (the firewall rule below), so lan apps refuse other peers than
+  # admins there: those reach lan apps only at addresses their group's
+  # allowedNetworks include, as before (the LAN address, normally).
+  vpnRoutes = lib.filter (r: r.exposure == "vpn") routes;
+  vpnIp = k8sVars.vpn.serverIp;
+  admins = k8sVars.vpn.addressesOf [ "admin" ];
   # LAN DNS without Kubernetes (pihole.enable = true): Pi-hole on this node,
   # every app's name pointing at it (the gateway).
   pihole = userVars.pihole.enable or false;
@@ -66,16 +77,54 @@ let
   # What Caddy serves: each app, and the status page.
   routes =
     map (a: {
-      inherit (a) host exposure responseHeaders;
+      inherit (a)
+        host
+        exposure
+        vpnGroups
+        responseHeaders
+        ;
       target = "${addressOf a}:${toString a.port}";
     }) apps
     ++ lib.optional statusPage {
       host = statusHost;
       exposure = statusExposure;
+      vpnGroups = null;
       responseHeaders = { };
       target = "127.0.0.1:${toString statusPort}";
     };
-  errors = lib.concatMap (a: k8sVars.exposure.errors a.name a.exposure) withHost;
+  errors = lib.concatMap (
+    a:
+    k8sVars.exposure.errors a.name a.exposure
+    ++ k8sVars.exposure.vpnGroupErrors a.name a.exposure a.vpnGroups
+  ) withHost;
+  # Who a route lets in: lan (with the machine itself), vpn, or anyone.
+  guard =
+    r:
+    if r.exposure == "lan" then
+      ''
+        @outside not remote_ip ${lib.concatStringsSep " " lanRanges}
+        respond @outside 403
+        ${lib.optionalString (vpnRoutes != [ ]) ''
+          @vpn_door {
+            vars {http.request.local.host} ${vpnIp}
+            ${lib.optionalString (admins != [ ]) "not remote_ip ${lib.concatStringsSep " " admins}"}
+          }
+          respond @vpn_door 403
+        ''}
+      ''
+    else if r.exposure == "vpn" then
+      let
+        sources = k8sVars.exposure.vpnSources r.vpnGroups;
+      in
+      if sources == [ ] then
+        "respond 403\n"
+      else
+        ''
+          @outside not remote_ip ${lib.concatStringsSep " " sources}
+          respond @outside 403
+        ''
+    else
+      "";
   addressOf =
     a:
     if a.node == hostname then
@@ -108,10 +157,7 @@ in
             {
               extraConfig = ''
                 ${lib.optionalString (!cloudflare) "tls internal"}
-                ${lib.optionalString (r.exposure == "lan") ''
-                  @outside not remote_ip ${lib.concatStringsSep " " lanRanges}
-                  respond @outside 403
-                ''}
+                ${guard r}
                 ${lib.optionalString (r.responseHeaders != { }) ''
                   header {
                     defer
@@ -209,8 +255,9 @@ in
         dns = {
           inherit upstreams;
           listeningMode = "LOCAL";
-          # https://<app>.<domain> -> the gateway, on the LAN.
-          hosts = map (r: "${gatewayIp} ${r.host}") routes;
+          # https://<app>.<domain> -> the gateway, on the LAN (a vpn app:
+          # at this machine's VPN address, through the tunnel).
+          hosts = map (r: "${if r.exposure == "vpn" then vpnIp else gatewayIp} ${r.host}") routes;
         };
       };
     };
@@ -269,6 +316,11 @@ in
       80
       443
     ];
+    # vpn apps: every VPN peer reaches them at this machine's VPN address
+    # (Caddy decides who gets in).
+    networking.firewall.extraCommands = lib.mkIf (vpnRoutes != [ ]) ''
+      iptables -A nixos-fw -i wg0 -d ${vpnIp} -p tcp -m multiport --dports 80,443 -j nixos-fw-accept
+    '';
     # Caddy's state (its internal CA, certificates) and ACME's, across reboots.
     environment.persistence."/persist".directories = [
       "/var/lib/caddy"

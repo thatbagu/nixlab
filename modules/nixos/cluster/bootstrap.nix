@@ -73,49 +73,37 @@ let
         ]
       );
   # The node's tools (nixlab <command>, or nixlab-<command>).
-  appBackupTools = import ./app-backups-tools.nix {
-    inherit pkgs;
-    inherit (k8sVars.features) nextcloud;
-  };
+  appBackupTools = import ./app-backups-tools.nix { inherit pkgs; };
   nodeCommands =
-    optionals k8sVars.backups.apps.enable (
-      [
-        {
-          name = "backup-now";
-          package = appBackupTools.backupNow;
-          usage = "nixlab backup-now <namespace>/<claim>";
-          about = "Back one volume up now (per-app backups)";
-        }
-        {
-          name = "restore";
-          package = appBackupTools.restore;
-          usage = "nixlab restore <namespace>/<claim> [--as-of <time>] [--yes]";
-          about = "Restore one volume from its backups";
-          details = "Replaces its contents (newer files go); stops its apps meanwhile, pausing Argo CD or Flux, and starts them again; --as-of: the last backup before that time.";
-        }
-        {
-          name = "restore-all";
-          package = appBackupTools.restoreAll;
-          usage = "nixlab restore-all --as-of <time> [--yes]";
-          about = "Restore every volume as it was at one moment";
-          details = "After a new cluster: its first backups are of empty volumes, so a time is needed.";
-        }
-        {
-          name = "restore-db";
-          package = appBackupTools.restoreDb;
-          usage = "nixlab restore-db <namespace>/<name> [<dump file>] [--yes]";
-          about = "Restore a nixlab.database from a dump";
-          details = "The newest dump by default; stops the apps reading its Secret meanwhile. Restore its <name>-dumps volume first for an older one.";
-        }
-      ]
-      ++ optional k8sVars.features.nextcloud {
-        name = "restore-nextcloud-db";
-        package = appBackupTools.restoreNextcloudDb;
-        usage = "nixlab restore-nextcloud-db [<dump file>] [--yes]";
-        about = "Restore Nextcloud's database from a dump";
-        details = "The newest dump by default; sets Nextcloud's database user up again and tells sync clients.";
+    optionals k8sVars.backups.apps.enable [
+      {
+        name = "backup-now";
+        package = appBackupTools.backupNow;
+        usage = "nixlab backup-now <namespace>/<claim>";
+        about = "Back one volume up now (per-app backups)";
       }
-    )
+      {
+        name = "restore";
+        package = appBackupTools.restore;
+        usage = "nixlab restore <namespace>/<claim> [--as-of <time>] [--yes]";
+        about = "Restore one volume from its backups";
+        details = "Replaces its contents (newer files go); stops its apps meanwhile, pausing Argo CD or Flux, and starts them again; --as-of: the last backup before that time.";
+      }
+      {
+        name = "restore-all";
+        package = appBackupTools.restoreAll;
+        usage = "nixlab restore-all --as-of <time> [--yes]";
+        about = "Restore every volume as it was at one moment";
+        details = "After a new cluster: its first backups are of empty volumes, so a time is needed.";
+      }
+      {
+        name = "restore-db";
+        package = appBackupTools.restoreDb;
+        usage = "nixlab restore-db <namespace>/<name> [<dump file>] [--yes]";
+        about = "Restore a nixlab.database from a dump";
+        details = "The newest dump by default; stops the apps reading its Secret meanwhile. Restore its <name>-dumps volume first for an older one.";
+      }
+    ]
     ++ optional k8sVars.layers.longhorn {
       name = "longhorn-reset-node";
       package = import ./longhorn-tools.nix { inherit pkgs; };

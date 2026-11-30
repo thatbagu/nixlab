@@ -40,9 +40,10 @@
           backupstorePollInterval = 300;
           replicaSoftAntiAffinity = true;
           replicaAutoBalance = "best-effort";
-          # Back up volumes that are detached at backup time too: Nextcloud's
-          # database dumps volume is attached only while the dump job runs,
-          # so without this its dumps never reach the backup target.
+          # Back up volumes that are detached at backup time too: a
+          # database's dumps volume (nixlab.database) is attached only while
+          # the dump job runs, so without this its dumps never reach the
+          # backup target.
           allowRecurringJobWhileVolumeDetached = true;
           # A node that dies (hangs, loses power) keeps its volumes attached,
           # so their apps can't start anywhere else until someone force-deletes
