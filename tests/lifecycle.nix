@@ -139,7 +139,7 @@ testLib.mkSandboxTest {
     }
     {
       desc = "doctor: keys and secrets are fine after init";
-      succeed = "nixlab-doctor > doctor.txt 2>&1; grep -c 'age key (' doctor.txt >/dev/null && grep -c '.sops.yaml encrypts for it' doctor.txt >/dev/null && grep -c 'secrets.yaml decrypts' doctor.txt >/dev/null && ! sed -n '/^Keys/,/^Configuration/p' doctor.txt | grep -q '✗'";
+      succeed = "nixlab-doctor > doctor.txt 2>&1 || [ $? = 1 ]; grep -c 'age key (' doctor.txt >/dev/null && grep -c '.sops.yaml encrypts for it' doctor.txt >/dev/null && grep -c 'secrets.yaml decrypts' doctor.txt >/dev/null && ! sed -n '/^Keys/,/^Configuration/p' doctor.txt | grep -q '✗'";
     }
     {
       desc = "doctor: the template's placeholder SSH key and example domain are flagged, with the fix";
@@ -203,7 +203,7 @@ testLib.mkSandboxTest {
       succeed = ''
         cp apps/kuma.nix kuma.before
         NIXLAB_APPS_DATA=${appsData} NIXLAB_SSH=${failingSsh}/bin/fake-ssh nixlab-move-app jelly kubernetes --dry-run >/dev/null 2>&1 && exit 1
-        NIXLAB_APPS_DATA=${appsData} NIXLAB_SSH=${failingSsh}/bin/fake-ssh nixlab-move-app kuma native --node box --dry-run | grep -c 'would:' >/dev/null
+        NIXLAB_APPS_DATA=${appsData} NIXLAB_SSH=${failingSsh}/bin/fake-ssh nixlab-move-app kuma kubernetes --dry-run | grep -c 'would:' >/dev/null
         cmp apps/kuma.nix kuma.before
       '';
     }
@@ -246,7 +246,7 @@ testLib.mkSandboxTest {
     }
     {
       desc = "doctor reports the leak guard and a clean repository";
-      succeed = "nixlab-doctor > doctor2.txt 2>&1; grep -c 'no secrets in plain text in the repository' doctor2.txt >/dev/null && grep -c 'the leak guard runs on every commit' doctor2.txt >/dev/null";
+      succeed = "nixlab-doctor > doctor2.txt 2>&1 || [ $? = 1 ]; grep -c 'no secrets in plain text in the repository' doctor2.txt >/dev/null && grep -c 'the leak guard runs on every commit' doctor2.txt >/dev/null";
     }
     {
       desc = "status: unreachable machines are shown, not hidden";

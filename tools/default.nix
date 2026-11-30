@@ -73,6 +73,7 @@ let
       mkTool
       library
       secretsData
+      appsData
       nixlab
       ;
     secretsPath = p.secrets;
