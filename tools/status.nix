@@ -63,6 +63,29 @@ let
       exposureOf host (a.exposure or catalog.catalog.${name}.meta.exposure or null)
     }|${lib.optionalString p.fallback "native only: no failover"}"
   ) catalog.placement;
+  # Without Kubernetes, which node runs each core service (gateway.node,
+  # pihole.node, vpn.node, monitoring.node): from vars.nix.
+  core = vars._nixlab.derived.core;
+  coreLines =
+    let
+      on = s: if core.${s}.node == null then "off" else core.${s}.node;
+    in
+    lib.optionals (!vars.kubernetes.enable) [
+      "gateway (Caddy)|${on "gateway"}"
+      "status page|${
+        if vars.statusPage.enable && vars.statusPage.exposure != "none" then on "gateway" else "off"
+      }"
+      "Pi-hole|${on "pihole"}"
+      "VPN (WireGuard)|${on "vpn"}"
+      "monitoring|${on "monitoring"}"
+    ];
+  coreSection = lib.optionalString (coreLines != [ ]) ''
+    section "Core services"
+    printf '%-18s %s\n' SERVICE NODE
+    while IFS='|' read -r service node; do printf '%-18s %s\n' "$service" "$node"; done <<'CORE'
+    ${lib.concatStringsSep "\n" coreLines}
+    CORE
+  '';
 in
 mkTool {
   name = "status";
@@ -83,7 +106,7 @@ mkTool {
 " catalogLines}
       APPS
     ''}
-    section "Nodes"
+    ${coreSection}section "Nodes"
     printf '%-14s %-16s %-11s %-30s %s\n' NODE ADDRESS REACHABLE "LAST UPGRADE" "FAILED UNITS"
     ${lib.concatMapStrings (n: ''
       if out=$(on ${lib.escapeShellArg (addressOf n)} 'systemctl show nixos-upgrade -p Result -p ExecMainExitTimestamp --value | paste -sd" "; systemctl --failed --no-legend --plain | wc -l; { readlink /nix/var/nix/profiles/system || echo "?"; readlink /run/current-system || echo "?"; nixos-version || echo "?"; } 2>/dev/null | paste -sd" "; cat /var/lib/nixlab/deployed 2>/dev/null || true; cat /run/nixlab/handover/* 2>/dev/null | sed "s/^/handover /" || true' 2>/dev/null); then

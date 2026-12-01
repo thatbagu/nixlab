@@ -1,13 +1,14 @@
 # The gateway without Kubernetes (vars.nix kubernetes.enable = false): Caddy
-# on the (first) master serves every native app at https://<host>, proxying
-# to the node it runs on. Certificates: with Cloudflare, Let's Encrypt over
+# on the gateway's node (gateway.node, default the first master) serves
+# every native app at https://<host>, proxying to the node it runs on. The
+# status page and DDNS run there too. Certificates: with Cloudflare, Let's Encrypt over
 # DNS-01 (security.acme, the token from the same secrets/k8s/ file the
 # cluster would use); otherwise Caddy's own internal CA (devices trust it
 # once: /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt).
-# With pihole.enable, Pi-hole runs here too, natively: LAN DNS with ad
-# blocking, every app's name pointing at this node (a vpn app's at its VPN
-# address).
-# Apps with exposure = "vpn" (it needs the VPN here, vpn.enable): Caddy
+# (Pi-hole, which points every app's name here, has its own node:
+# ../pihole.)
+# Apps with exposure = "vpn" (it needs the VPN on this node, vpn.enable and
+# vpn.node = gateway.node: vars/derived.nix exposure.errors): Caddy
 # answers them only to the VPN's subnet (or their vpnGroups' users), and
 # every VPN peer may reach this machine's VPN address on 80/443 for them.
 {
@@ -24,9 +25,7 @@
 }:
 
 let
-  kube = userVars.kubernetes.enable;
-  masters = nixlab.nodes.masters userVars;
-  here = !kube && masters != [ ] && (lib.head masters).hostname == hostname;
+  here = derived.core.gateway.node == hostname;
   inherit (derived) cloudflare;
 
   withHost = lib.filter (a: a.host != null) (lib.attrValues nixidyEnv.config.nixlab.nativeApps);
@@ -49,11 +48,6 @@ let
   vpnRoutes = lib.filter (r: r.exposure == "vpn") routes;
   vpnIp = derived.vpn.serverIp;
   admins = derived.vpn.addressesOf [ "admin" ];
-  # LAN DNS without Kubernetes (pihole.enable = true): Pi-hole on this node,
-  # every app's name pointing at it (the gateway).
-  pihole = userVars.pihole.enable;
-  gatewayIp = (lib.head masters).address or null;
-  upstreams = lib.toList userVars.upstreamDns;
   # The status page (statusPage.enable): Gatus here, at status.<domain>, a
   # monitor per native app, checked at its node and port.
   statusPage = userVars.statusPage.enable && statusExposure != "none";
@@ -246,70 +240,6 @@ in
       };
     };
 
-    services.pihole-ftl = lib.mkIf pihole {
-      enable = true;
-      openFirewallDNS = true;
-      settings = {
-        dns = {
-          inherit upstreams;
-          listeningMode = "LOCAL";
-          # https://<app>.<domain> -> the gateway, on the LAN (a vpn app:
-          # at this machine's VPN address, through the tunnel).
-          hosts = map (r: "${if r.exposure == "vpn" then vpnIp else gatewayIp} ${r.host}") routes;
-        };
-      };
-    };
-
-    # Ad blocking: Steven Black's list (from nixpkgs: updates with it, no
-    # download at boot), loaded into Pi-hole's gravity database here. The
-    # NixOS module's own list loading (services.pihole-ftl.lists) fails
-    # against Pi-hole 6's API, so it stays unused.
-    systemd.services.nixlab-pihole-blocklist = lib.mkIf pihole {
-      description = "Load nixlab's blocklist into Pi-hole";
-      wantedBy = [ "multi-user.target" ];
-      after = [
-        "pihole-ftl.service"
-        "network-online.target"
-      ];
-      wants = [ "network-online.target" ];
-      requires = [ "pihole-ftl.service" ];
-      path = [
-        pkgs.sqlite
-        pkgs.dig
-        pkgs.procps
-      ];
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        User = config.services.pihole-ftl.user;
-        Group = config.services.pihole-ftl.group;
-      };
-      script =
-        let
-          pihole = lib.getExe config.services.pihole-ftl.piholePackage;
-          inherit (config.services.pihole-ftl.settings.files) gravity;
-        in
-        ''
-          set -eo pipefail
-          [ -f ${gravity} ] || ${pihole} -g
-          sqlite3 ${gravity} "INSERT OR IGNORE INTO adlist (address, enabled, comment, type) VALUES ('file://${pkgs.stevenblack-blocklist}/hosts', 1, 'nixlab: Steven Black (from nixpkgs)', 0);"
-          ${pihole} -g
-          # pihole -g tells FTL to reload the lists (SIGRTMIN), but an FTL that's
-          # still starting up misses it and keeps serving without them. Until a
-          # listed domain is blocked, tell it again.
-          domain=$(sqlite3 ${gravity} "SELECT domain FROM gravity LIMIT 1;")
-          for ((i = 0; i < 60; i++)); do
-            [ "$(dig +short +time=1 +tries=1 -p ${
-              toString (config.services.pihole-ftl.settings.dns.port or 53)
-            } @127.0.0.1 "$domain" A)" = 0.0.0.0 ] && exit 0
-            pkill -RTMIN -x pihole-FTL || true
-            sleep 2
-          done
-          echo "Pi-hole isn't blocking the loaded lists ($domain still resolves); see: journalctl -u pihole-ftl" >&2
-          exit 1
-        '';
-    };
-
     networking.firewall.allowedTCPPorts = [
       80
       443
@@ -323,7 +253,6 @@ in
     environment.persistence."/persist".directories = [
       "/var/lib/caddy"
     ]
-    ++ lib.optional cloudflare "/var/lib/acme"
-    ++ lib.optional pihole "/var/lib/pihole";
+    ++ lib.optional cloudflare "/var/lib/acme";
   };
 }

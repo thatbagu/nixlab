@@ -326,6 +326,24 @@ in
       t:
       "vars.nix: \"${showPath t.path}\" isn't a nixlab setting: did you mean \"${showPath t.suggestion}\"? (It's ignored as it is.)"
     ) typos
+    # Where the core services run natively (gateway.node, ...): with
+    # Kubernetes, k3s schedules them, so the settings are ignored (kept for
+    # a lab that turns Kubernetes off).
+    ++ lib.optionals (input.kubernetes.enable or true) (
+      map
+        (
+          s:
+          "vars.nix: ${s}.node only applies without Kubernetes (kubernetes.enable = false): with it, k3s schedules ${s} (the setting is ignored)"
+        )
+        (
+          lib.filter (s: builtins.isAttrs (input.${s} or null) && (input.${s}.node or null) != null) [
+            "gateway"
+            "pihole"
+            "vpn"
+            "monitoring"
+          ]
+        )
+    )
     # The template's placeholders, still there once there are nodes to install.
     ++ lib.optionals ((input.nodes or { }) != { }) (
       lib.optional (lib.hasInfix "REPLACE_WITH_YOUR_PUBLIC_KEY" (input.clusterSshKey or ""))

@@ -1,29 +1,23 @@
 # The WireGuard VPN without Kubernetes (kubernetes.enable = false,
-# vpn.enable = true): wg0 on the (first) master, the same users, groups and
+# vpn.enable = true): wg0 on the VPN's node (vpn.node, default the first
+# master), the same users, groups and
 # keys as the cluster's VPN (wireguardUsers, vpn.groups, the Secret
 # wireguard-secrets in secrets/k8s/). The config is a sops template, so the
 # keys never reach the Nix store. As on Kubernetes, an admin peer may reach
 # everything; any other peer only DNS and its group's allowedNetworks (the
-# master's gateway too, when they include its address).
+# gateway too, when they include its address).
 {
   lib,
-  nixlab,
   config,
   pkgs,
   hostname,
-  userVars,
   derived,
   secretsDir ? null,
   ...
 }:
 
 let
-  masters = nixlab.nodes.masters userVars;
-  here =
-    derived.nativeVpn
-    && masters != [ ]
-    && (lib.head masters).hostname == hostname
-    && secretsDir != null;
+  here = derived.core.vpn.node == hostname && secretsDir != null;
 
   users = lib.filterAttrs (_: u: u.enabled) derived.wireguardUsers;
   file = secretsDir + "/${derived.namespaces.wireguard}/wireguard-secrets.yaml";
@@ -43,7 +37,8 @@ let
   # whenever wg0 comes up, so a removed or demoted peer loses what it had.
   # Replies first: an allowed peer's connection gets its answers back, even
   # from a peer that may not start one itself. Restricted peers reach DNS
-  # (vpn.dns: the router's, when it isn't on this machine) and their
+  # (vpn.dns: Pi-hole, on this machine or another; the router's without
+  # it) and their
   # group's networks; admins anything.
   chain = "NIXLAB-WG-PEERS";
   peerRules = lib.concatStrings (
@@ -133,8 +128,8 @@ in
     networking.wg-quick.interfaces.wg0.configFile = config.sops.templates."nixlab-wg0.conf".path;
     boot.kernel.sysctl."net.ipv4.ip_forward" = 1;
     networking.firewall.allowedUDPPorts = [ port ];
-    # The master's DNS (Pi-hole, when it's on: VPN clients' DNS then), for
-    # every peer; its gateway as gatewayRules say.
+    # This machine's DNS (Pi-hole, when it runs here: VPN clients' DNS
+    # then), for every peer; its gateway as gatewayRules say.
     networking.firewall.interfaces.wg0.allowedTCPPorts = [ 53 ];
     networking.firewall.interfaces.wg0.allowedUDPPorts = [ 53 ];
     # Pings from VPN clients (nodes don't answer them on the LAN): to check

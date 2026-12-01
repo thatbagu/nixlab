@@ -15,6 +15,7 @@ in
     ./configuration.nix
     ../native/apps
     ../native/gateway
+    ../native/pihole
     ../native/vpn
     ../native/monitoring
     ../extras/tunnel
