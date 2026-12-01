@@ -17,13 +17,10 @@
 
 let
   vars = import ../../../vars/derive.nix userVars;
-  cfg = userVars.tunnel or { };
+  cfg = userVars.tunnel;
   masters = nixlab.nodes.masters userVars;
   here =
-    (cfg.enable or false)
-    && masters != [ ]
-    && (lib.head masters).hostname == hostname
-    && secretsDir != null;
+    cfg.enable && masters != [ ] && (lib.head masters).hostname == hostname && secretsDir != null;
   gateway = if vars.kube then vars.ipPools.nginxExternal else "127.0.0.1";
   ports = {
     https = 443;

@@ -42,7 +42,7 @@ let
       lib.mapAttrsToList (
         name: a:
         lib.optionals (a.stateOn == "nas") (
-          if !(userVars.nas.enable or false) then
+          if !userVars.nas.enable then
             [ "nixlab.app ${name}: stateOn = \"nas\" needs the NAS (nas.enable)" ]
           else
             lib.optional (!(nixlab.nodes.byRef userVars userVars.nas.node ? address))
@@ -364,7 +364,7 @@ in
   };
 
   config = {
-    nixlab.nativeBackups = (vars.backups.apps.enable or false) && vars.backups.appsRepository != null;
+    nixlab.nativeBackups = vars.backups.apps.enable && vars.backups.appsRepository != null;
     applications = lib.mapAttrs (_: a: {
       inherit (a) namespace syncWave;
       assertions = [

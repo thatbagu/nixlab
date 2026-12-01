@@ -17,7 +17,7 @@
 
 let
   vars = userVars;
-  lan = vars.lan.subnet or "192.168.1.0/24";
+  lan = vars.lan.subnet;
   nas = lib.recursiveUpdate {
     enable = false;
     node = null;
@@ -33,7 +33,7 @@ let
       daily = 30;
       monthly = 6;
     };
-  } (vars.nas or { });
+  } vars.nas;
   # nas.node: the node's key in nodes, or its hostname.
   here = nas.enable && ((nixlab.nodes.byRef vars nas.node).hostname or null) == hostname;
   pool = nas.pool.name;

@@ -33,10 +33,10 @@ in
       # Without Kubernetes (kubernetes.enable = false), no k3s and no
       # cluster setup: apps run natively (native-apps, native-gateway).
       k3s = {
-        enable = vars.kubernetes.enable or true;
+        enable = vars.kubernetes.enable;
         inherit (node) master;
       };
-      k8s.enable = node.master && (vars.kubernetes.enable or true);
+      k8s.enable = node.master && vars.kubernetes.enable;
     };
   };
 }

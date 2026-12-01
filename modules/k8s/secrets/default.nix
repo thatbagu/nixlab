@@ -24,7 +24,7 @@ lib.optionals vars.layers.pihole [
   (entry ns.dns "externaldns-pihole" "password" "pihole_password")
 ]
 # The tunnel's token (tunnel.enable), read by the master's tunnel client.
-++ lib.optional (userVars.tunnel.enable or false) (entry "tunnel" "tunnel" "token" "tunnel_token")
+++ lib.optional userVars.tunnel.enable (entry "tunnel" "tunnel" "token" "tunnel_token")
 # The WireGuard server's keys and public endpoint (in the cluster, or
 # natively without Kubernetes), and the peers' public keys (private keys stay
 # on the clients).

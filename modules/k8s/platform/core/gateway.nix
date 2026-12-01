@@ -445,7 +445,7 @@ let
     {
       # (The platform's own lan pages, Pi-hole's and Grafana's, have their
       # own passwords; with the tunnel they're reached like public ones.)
-      assertion = adjustable == { } || !(userVars.tunnel.enable or false);
+      assertion = adjustable == { } || !userVars.tunnel.enable;
       message = "nixlab: exposure = \"lan\" (${listed}) can't be enforced with the tunnel (tunnel.enable): everything that comes through it reaches the gateway from the master's own address, so the internet looks like your LAN. Set those to \"public\" or \"none\", or turn the tunnel off.";
     }
   ];

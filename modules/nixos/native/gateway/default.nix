@@ -24,7 +24,7 @@
 
 let
   k8sVars = import ../../../vars/derive.nix userVars;
-  kube = userVars.kubernetes.enable or true;
+  kube = userVars.kubernetes.enable;
   masters = nixlab.nodes.masters userVars;
   here = !kube && masters != [ ] && (lib.head masters).hostname == hostname;
   inherit (k8sVars) cloudflare;
@@ -41,7 +41,7 @@ let
     "127.0.0.1/8"
     "::1"
   ];
-  statusExposure = userVars.statusPage.exposure or "lan";
+  statusExposure = userVars.statusPage.exposure;
   # vpn apps: reached at this machine's VPN address, where every peer may
   # connect (the firewall rule below), so lan apps refuse other peers than
   # admins there: those reach lan apps only at addresses their group's
@@ -51,17 +51,12 @@ let
   admins = k8sVars.vpn.addressesOf [ "admin" ];
   # LAN DNS without Kubernetes (pihole.enable = true): Pi-hole on this node,
   # every app's name pointing at it (the gateway).
-  pihole = userVars.pihole.enable or false;
+  pihole = userVars.pihole.enable;
   gatewayIp = (lib.head masters).address or null;
-  upstreams = lib.toList (
-    userVars.upstreamDns or [
-      "1.1.1.1"
-      "9.9.9.9"
-    ]
-  );
+  upstreams = lib.toList userVars.upstreamDns;
   # The status page (statusPage.enable): Gatus here, at status.<domain>, a
   # monitor per native app, checked at its node and port.
-  statusPage = (userVars.statusPage.enable or false) && statusExposure != "none";
+  statusPage = userVars.statusPage.enable && statusExposure != "none";
   statusHost = "status.${userVars.domain}";
   statusPort = 8099;
   healthchecks = nixidyEnv.config.nixlab.healthchecks or { };
@@ -142,7 +137,7 @@ in
       {
         # rathole hands everything from the tunnel to Caddy from this
         # machine's own address: Caddy can't tell the internet from your LAN.
-        assertion = !(userVars.tunnel.enable or false) || !(lib.any (r: r.exposure == "lan") routes);
+        assertion = !userVars.tunnel.enable || !(lib.any (r: r.exposure == "lan") routes);
         message = "nixlab: exposure = \"lan\" (${
           lib.concatMapStringsSep ", " (r: r.host) (lib.filter (r: r.exposure == "lan") routes)
         }) can't be enforced with the tunnel (tunnel.enable): everything that comes through it reaches the gateway from this machine's own address, so the internet looks like your LAN. Set those to \"public\" or \"none\" (statusPage.exposure for the status page), or turn the tunnel off.";

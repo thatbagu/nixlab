@@ -26,13 +26,11 @@ let
   inherit (nixlabLib) oci;
   vars = import ../vars/derive.nix userVars;
   catalog = cat.entries;
-  kube = userVars.kubernetes.enable or true;
+  kube = userVars.kubernetes.enable;
   first = (import ../../lib { inherit lib; }).nodes.firstMaster userVars;
   # Where a native app runs unless its settings say: the first master.
   defaultNode = if first == null then null else first.hostname;
-  enabled = lib.filterAttrs (name: a: (a.enable or false) && catalog ? ${name}) (
-    userVars.apps or { }
-  );
+  enabled = lib.filterAttrs (name: a: (a.enable or false) && catalog ? ${name}) (userVars.apps);
   runtimeOf =
     name: a:
     cat.runtimeFor {
@@ -55,7 +53,7 @@ let
   ssoDir = "/nixlab/sso";
   caDir = "/nixlab/ca";
   internalCa = !vars.cloudflare;
-  nodeAddresses = lib.unique (lib.catAttrs "address" (lib.attrValues (userVars.nodes or { })));
+  nodeAddresses = lib.unique (lib.catAttrs "address" (lib.attrValues userVars.nodes));
 
   # (Settings left null mean the default; the entry's own are typed, with
   # their defaults: cat.withSettings.)
@@ -664,7 +662,7 @@ in
   ) (lib.filterAttrs (name: _: !(catalog.${name} ? module)) enabled);
   # Names in vars.nix apps that the catalog doesn't have. (A setting an
   # entry doesn't have is refused by its typed options: modules/vars.)
-  unknown = lib.filter (n: !(catalog ? ${n})) (lib.attrNames (userVars.apps or { }));
+  unknown = lib.filter (n: !(catalog ? ${n})) (lib.attrNames (userVars.apps));
   # Overrides for the side an app doesn't run on: kept (a runtime switch
   # takes them), but they don't apply. nixosImage for an entry with a
   # Kubernetes side of its own: ignored (that side is used).

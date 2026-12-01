@@ -75,7 +75,7 @@ let
     userVars = allVars;
   };
   # Without Kubernetes, every app must run natively.
-  kube = allVars.kubernetes.enable or true;
+  kube = allVars.kubernetes.enable;
   needsKubernetes =
     env:
     lib.attrNames (
