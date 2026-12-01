@@ -60,13 +60,16 @@ let
   # The single node of profile = "single" (as set: its unset settings null).
   theSingleNode = if d.single && builtins.length nodes == 1 then builtins.head nodes else null;
 
-  # VPN groups: nixlab's (vpn/users.nix), then vpn.groups' own.
-  defaultGroups = [
-    "admin"
-    "family"
-    "friends"
-    "guests"
-  ];
+  # nixlab's VPN groups, which vpn.groups changes and adds to. A peer outside
+  # admin reaches only its group's allowedNetworks (plus Pi-hole and the VPN
+  # proxy): family the LAN, friends and guests apps through the VPN proxy.
+  # admin is never restricted (its allowedNetworks isn't used).
+  defaultGroups = {
+    admin.allowedNetworks = [ "0.0.0.0/0" ];
+    family.allowedNetworks = [ config.lan.subnet ];
+    friends.allowedNetworks = [ ];
+    guests.allowedNetworks = [ ];
+  };
 
   # A user's address: .2 to .254 of the subnet (.1 is the server, .0 and
   # .255 aren't hosts), and their own: the VPN's Caddy vouches for a user to
@@ -92,7 +95,7 @@ let
       check (builtins.length users == 1)
         "wireguardUsers: ${builtins.concatStringsSep ", " users} have the same ip (${ip}): give each user an address of their own (single sign-on tells users apart by it)"
     ) enabledByIp
-    # The same groups on Kubernetes and natively (vpn/users.nix): an unknown
+    # The same groups on Kubernetes and natively (vpn.groups): an unknown
     # one would mean no access natively, and fail on Kubernetes. A user who
     # connects needs one.
     ++ lib.mapAttrsToList (
@@ -209,12 +212,12 @@ in
 
       vpn = {
         subnet = str "The VPN's subnet, a /24: the server is .1, clients get .2 to .254.";
-        groups = raw "vpn.groups, merged over the defaults in vpn/users.nix.";
+        groups = raw "The VPN groups: vpn.groups, merged over nixlab's (admin, family, friends, guests).";
         dns = nullStr "The DNS server VPN clients use: Pi-hole, or your router without it. Without Kubernetes, Pi-hole runs on the master, reached through the tunnel at the VPN server's address.";
         network = str "The subnet's own address.";
         serverIp = str "The VPN server's address (.1).";
         address = function types.str "The subnet's nth address.";
-        groupNames = strs "The VPN groups (vpn/users.nix): the defaults and vpn.groups' own.";
+        groupNames = strs "The VPN groups' names: nixlab's and vpn.groups' own.";
         addressesOf = function (types.listOf types.str) "The VPN addresses of the enabled users in these groups.";
         errors = strs "The VPN's mistakes (users' addresses and groups).";
       };
@@ -538,7 +541,7 @@ in
 
       vpn = {
         inherit (config.vpn) subnet;
-        groups = withoutNulls config.vpn.groups;
+        groups = lib.recursiveUpdate defaultGroups (withoutNulls config.vpn.groups);
         dns =
           if !config.pihole.enable then
             config.upstreamDns
@@ -550,7 +553,8 @@ in
         serverIp = d.vpn.address 1;
         address = net.host d.vpn.subnet;
         groupNames =
-          defaultGroups ++ lib.filter (g: !builtins.elem g defaultGroups) (lib.attrNames config.vpn.groups);
+          lib.attrNames defaultGroups
+          ++ lib.attrNames (removeAttrs config.vpn.groups (lib.attrNames defaultGroups));
         addressesOf =
           groups:
           lib.concatMap (u: lib.optional (u.enabled && builtins.elem u.group groups) u.ip) (

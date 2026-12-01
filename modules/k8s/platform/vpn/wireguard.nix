@@ -19,14 +19,7 @@ let
     toUpper
     ;
 
-  # Import users configuration
-  usersConfig = import ./users.nix {
-    inherit lib vars;
-    config = null;
-  };
-
-  # Filter enabled users only
-  enabledUsers = filterAttrs (_: user: user.enabled) usersConfig.wireguardUsers;
+  enabledUsers = filterAttrs (_: user: user.enabled) vars.wireguardUsers;
 
   # --- apps with exposure = "vpn" ----------------------------------------------
   # No gateway route: Caddy here serves each one's host on the VPN server
@@ -88,7 +81,7 @@ let
   # Dex's authproxy connector turns that into an OIDC login. Apps' server-side
   # calls (token exchange) reach Caddy through the wireguard-proxy Service and
   # get no identity.
-  ssoUsers = filterAttrs (_: u: u.enabled) usersConfig.wireguardUsers;
+  ssoUsers = filterAttrs (_: u: u.enabled) vars.wireguardUsers;
   matcherName = name: builtins.replaceStrings [ "-" ] [ "_" ] name;
 
   dexConfig = builtins.toJSON {
@@ -195,7 +188,7 @@ let
         ]
         ++ map (
           net: "PostUp = iptables -A WG-PEERS -s ${user.ip} -d ${net} -j RETURN"
-        ) usersConfig.wireguardGroups.${user.group}.allowedNetworks
+        ) vars.vpn.groups.${user.group}.allowedNetworks
         ++ [ "PostUp = iptables -A WG-PEERS -s ${user.ip} -j DROP" ]
       )
     ) restrictedUsers

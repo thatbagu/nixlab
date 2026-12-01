@@ -22,12 +22,7 @@ let
   here =
     vars.nativeVpn && masters != [ ] && (lib.head masters).hostname == hostname && secretsDir != null;
 
-  usersCfg = import ../../../k8s/platform/vpn/users.nix {
-    inherit lib vars;
-    config = null;
-  };
-  users = lib.filterAttrs (_: u: u.enabled) usersCfg.wireguardUsers;
-  groups = usersCfg.wireguardGroups;
+  users = lib.filterAttrs (_: u: u.enabled) vars.wireguardUsers;
   file = secretsDir + "/${vars.namespaces.wireguard}/wireguard-secrets.yaml";
   secret = key: {
     sopsFile = file;
@@ -39,7 +34,7 @@ let
   admins = lib.filterAttrs (_: u: u.group == "admin") users;
   restricted = lib.filterAttrs (_: u: u.group != "admin") users;
   # (An unknown group is a vars.nix error: vars/derived.nix vpn.errors.)
-  netsOf = u: groups.${u.group}.allowedNetworks;
+  netsOf = u: vars.vpn.groups.${u.group}.allowedNetworks;
 
   # Forwarding through the tunnel: a chain of its own, emptied and refilled
   # whenever wg0 comes up, so a removed or demoted peer loses what it had.

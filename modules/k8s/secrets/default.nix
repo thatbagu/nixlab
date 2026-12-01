@@ -6,12 +6,7 @@
 # merged key by key.
 let
   vars = import ../../vars/derive.nix userVars;
-  users =
-    (import ../platform/vpn/users.nix {
-      inherit lib vars;
-      config = null;
-    }).wireguardUsers;
-  enabledUsers = lib.filterAttrs (_: user: user.enabled) users;
+  enabledUsers = lib.filterAttrs (_: user: user.enabled) vars.wireguardUsers;
 in
 # Pi-hole admin/API password: Pi-hole itself and external-dns' Pi-hole provider.
 lib.optionals vars.layers.pihole [
