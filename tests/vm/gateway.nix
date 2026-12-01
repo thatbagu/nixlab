@@ -7,6 +7,10 @@
 # - behind the edge proxy, the app sees the client's real address: MetalLB
 #   (externalTrafficPolicy Local) keeps it, HAProxy passes it to Traefik with
 #   the PROXY protocol
+# - apps are isolated from each other (NetworkPolicies, enforced by k3s'
+#   kube-router): a pod in another app's namespace can't reach the app,
+#   one in a namespace its allowFrom names can, the gateway still does
+#   (and the kubelet's readiness probes, from the node, still pass)
 # Everything goes through nginxIp (MetalLB, as on a real LAN).
 {
   pkgs,
@@ -17,6 +21,7 @@
 }:
 
 let
+  inherit (pkgs) lib;
   images = (import ./images.nix { inherit pkgs; }).vm-gateway;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
@@ -26,6 +31,8 @@ let
   listener = "https-whoami-yourdomain-example-com";
   k = "k3s kubectl";
   ip = "192.168.1.193"; # nginxIp: the edge proxy
+  # Pods with BusyBox's nc: the preloaded HAProxy image, whatever its version.
+  probeImage = import ./image-ref.nix "vm-gateway" "haproxy";
 in
 testLib.mkVmTest {
   name = "nixlab-gateway";
@@ -136,9 +143,7 @@ testLib.mkVmTest {
       steps = [
         {
           desc = "a pod (BusyBox, from the preloaded HAProxy image, whatever its version)";
-          succeed = "${k} -n default run probe --image=${
-            import ./image-ref.nix "vm-gateway" "haproxy"
-          } --restart=Never --command -- sleep 600 >/dev/null";
+          succeed = "${k} -n default run probe --image=${probeImage} --restart=Never --command -- sleep 600 >/dev/null";
         }
         {
           waitUntil = "${k} -n default wait --for=condition=Ready pod/probe --timeout=10s";
@@ -155,6 +160,56 @@ testLib.mkVmTest {
         }
       ];
     }
+    {
+      # Default-deny ingress in every app's namespace (lib/apps/isolation.nix).
+      name = "apps are isolated from each other";
+      steps = [
+        {
+          desc = "the other apps run (their readiness probes come from the node: not blocked)";
+          waitUntil = "${k} -n friend rollout status deploy/friend --timeout=10s && ${k} -n stranger rollout status deploy/stranger --timeout=10s";
+          timeout = 300;
+        }
+        {
+          desc = "a pod in each of their namespaces";
+          succeed =
+            lib.concatMapStringsSep "\n"
+              (
+                ns:
+                "${k} -n ${ns} run probe --image=${probeImage} --restart=Never --command -- sleep 600 >/dev/null"
+              )
+              [
+                "friend"
+                "stranger"
+              ];
+        }
+        {
+          waitUntil = "${k} -n friend wait --for=condition=Ready pod/probe --timeout=10s && ${k} -n stranger wait --for=condition=Ready pod/probe --timeout=10s";
+          timeout = 300;
+        }
+        {
+          desc = "allowFrom: friend's pods reach whoami";
+          waitUntil = "${k} -n friend exec probe -- nc -w 5 whoami.whoami.svc.cluster.local 80 </dev/null";
+          timeout = 120;
+        }
+        {
+          desc = "stranger's pod reaches the edge proxy (cluster DNS and nc work: the next failure is the policy)";
+          waitUntil = "${k} -n stranger exec probe -- nc -w 5 haproxy.gateway-system.svc.cluster.local 443 </dev/null";
+          timeout = 60;
+        }
+        {
+          desc = "stranger's pod can't connect to whoami (not in its allowFrom)";
+          fail = "${k} -n stranger exec probe -- nc -w 5 whoami.whoami.svc.cluster.local 80 </dev/null";
+        }
+        {
+          desc = "nor to friend (an app without allowFrom lets no other app in)";
+          fail = "${k} -n stranger exec probe -- nc -w 5 friend.friend.svc.cluster.local 80 </dev/null";
+        }
+        {
+          desc = "the gateway still reaches whoami";
+          succeed = "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${host}:443:${ip} https://${host}/ | grep -c '^Hostname: whoami' >/dev/null";
+        }
+      ];
+    }
   ];
 
   onFailure = [
@@ -168,6 +223,7 @@ testLib.mkVmTest {
     "${k} -n gateway-system logs deploy/haproxy --tail=30"
     "${k} -n dns-system logs deploy/cert-manager --tail=40"
     "${k} get svc -A -o wide"
+    "${k} get networkpolicy -A -o wide"
     {
       on = "client";
       cmd = "ip -4 -o addr; getent ahostsv4 tmaster; curl -sk -v --max-time 10 --resolve ${host}:443:${ip} https://${host}/";
