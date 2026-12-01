@@ -6,6 +6,7 @@
   baseVars,
   expect,
   is,
+  k8sVars,
   labs,
   lib,
   mkTestLab,
@@ -119,8 +120,99 @@ let
     nodes.tmaster.address = "192.168.1.10";
     lanGatewayIp = "192.168.1.195";
   };
+  # Every allow-from source on (the VPN, single sign-on, a vpn app, the
+  # status page, monitoring, the edge proxy with its proxies): the platform's
+  # namespaces still get no policy of nixlab's isolation. (The VPN's
+  # LoadBalancer has externalTrafficPolicy Cluster: peers' UDP arriving at a
+  # node without the pod is SNATed to that node's address, which any ingress
+  # policy in wireguard-system would drop.)
+  platformOverrides = {
+    nodes.tmaster.address = "192.168.1.10";
+    sso.enable = true;
+    statusPage.enable = true;
+    monitoring.enable = true;
+    apps.telegram-proxy.enable = true;
+    apps.signal-proxy.enable = true;
+  };
+  platformLab = mkTestLab {
+    overrides = platformOverrides;
+    extraAppModules = [
+      (
+        { nixlab, ... }:
+        nixlab.webApp {
+          name = "vault";
+          image = "docker.io/traefik/whoami:v1.11.0";
+          port = 80;
+          exposure = "vpn";
+        }
+      )
+    ];
+  };
+  platformVars = k8sVars platformOverrides;
+  # Every policy rendered, with its application's namespace when it names
+  # none.
+  allPolicies = lib.concatLists (
+    lib.mapAttrsToList (
+      _: a:
+      map (o: o // { ns = o.metadata.namespace or a.namespace; }) (
+        lib.filter (
+          o:
+          lib.elem o.kind [
+            "NetworkPolicy"
+            "CiliumNetworkPolicy"
+            "CiliumClusterwideNetworkPolicy"
+          ]
+        ) (a.objects or [ ])
+      )
+    ) platformLab.nixidyEnv.config.applications
+  );
+  policiesIn = ns: lib.filter (p: p.ns == ns) allPolicies;
+  isIsolation = p: lib.hasPrefix "nixlab-isolation-" p.metadata.name;
+  # nixlab's namespaces but the status page's (a webApp, isolated as any).
+  platformNamespaces = lib.remove platformVars.namespaces.statusPage (
+    lib.attrValues platformVars.namespaces
+  );
+  # The platform's own policies, older than isolation: Traefik only from
+  # the edge proxy (its pods only, with the edge proxy on), and Longhorn's
+  # (its chart's, with monitoring on, and nixlab's for its metrics).
+  ownPolicy =
+    p: p.metadata.name == "traefik-from-edge-only" || p.ns == platformVars.namespaces.longhorn;
 in
 {
+  platform-no-isolation = expect "platform-no-isolation" [
+    (is
+      (
+        platformVars.layers.vpn
+        && platformVars.features.sso
+        && platformVars.monitoring.enable
+        && platformVars.features.statusPage
+        && platformVars.edge.enable
+        && (policyIn platformLab "vault") != null
+      )
+      "the lab has every allow-from source on (VPN, SSO, a vpn app, the status page, monitoring, the edge proxy)"
+    )
+    (is (
+      policiesIn "wireguard-system" == [ ]
+    ) "no policy in wireguard-system (the VPN's SNATed peers, Dex for SSO)")
+    (is (policiesIn "pihole-system" == [ ]) "no policy in pihole-system")
+    (is (map (p: p.metadata.name) (policiesIn "gateway-system") == [ "traefik-from-edge-only" ])
+      "in gateway-system only the edge proxy's own policy for Traefik's pods (older than isolation), no isolation policy"
+    )
+    (is (lib.all (
+      p: p.kind == "NetworkPolicy" && p.spec.podSelector.matchLabels."app.kubernetes.io/name" == "traefik"
+    ) (policiesIn "gateway-system")) "that one selects Traefik's pods only")
+    (is (policiesIn "signal-proxy" == [ ] && policiesIn "telegram-proxy" == [ ])
+      "the catalog's module entries (signal-proxy, telegram-proxy) get no isolation policy: Traefik's passthrough and HAProxy still reach them"
+    )
+    (is (lib.all (
+      p: !(isIsolation p) || !(lib.elem p.ns platformNamespaces)
+    ) allPolicies) "no isolation policy in any platform namespace")
+    (is (lib.all (p: isIsolation p || ownPolicy p) allPolicies)
+      "every other policy is one of the platform's own, older ones (Traefik's from the edge proxy, Longhorn's in longhorn-system)"
+    )
+    (is (lib.all (p: p.kind != "CiliumClusterwideNetworkPolicy") allPolicies) "no cluster-wide policy")
+  ];
+
   network-policies = expect "network-policies" [
     # webApps
     (is (lets (policy "web") [
