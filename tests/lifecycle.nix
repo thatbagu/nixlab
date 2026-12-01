@@ -9,51 +9,8 @@
 
 let
   failingSsh = pkgs.writeShellScriptBin "fake-ssh" "exit 255";
-  # Records each command and succeeds with no output (move-app).
+  # Records each command and succeeds with no output (replace-node).
   recordingSsh = pkgs.writeShellScriptBin "fake-ssh" ''echo "$@" >> "$HOME/ssh.log"; cat >/dev/null'';
-  appsData = pkgs.writeText "apps.json" (
-    builtins.toJSON {
-      native.kuma = {
-        name = "kuma";
-        namespace = "kuma";
-        node = "box";
-        port = 3001;
-        module = true;
-        state = [ "/var/lib/uptime-kuma" ];
-      };
-      kubernetes.jelly = {
-        namespace = "media";
-        volumes = [
-          {
-            path = "/config";
-            claim = "jelly-config";
-          }
-        ];
-      };
-      # A NixOS-module app on Kubernetes whose service has DynamicUser: its
-      # node keeps the state under /var/lib/private (lib/build/apps-data.nix).
-      kubernetes.vw = {
-        namespace = "vw";
-        volumes = [
-          {
-            path = "/var/lib/vaultwarden";
-            claim = "vw-var-lib-vaultwarden";
-          }
-        ];
-        nativeDirs."/var/lib/vaultwarden" = "/var/lib/private/vaultwarden";
-      };
-      kubernetes.paper = {
-        namespace = "paper";
-        volumes = [
-          {
-            path = "/data";
-            claim = "paper-data";
-          }
-        ];
-      };
-      compose = [ "paper" ];
-    }
-  );
   install = pkgs.writeShellScriptBin "fake-install" ''echo "install $*" > "$HOME/install.log"'';
 in
 testLib.mkSandboxTest {
@@ -66,7 +23,6 @@ testLib.mkSandboxTest {
       upgrade
       status
       doctor
-      move-app
     ])
     ++ (with pkgs; [
       sops
@@ -148,64 +104,6 @@ testLib.mkSandboxTest {
     {
       desc = "doctor: what's wrong comes with how to fix it (offline: the repo can't be reached)";
       succeed = "grep -c 'gitRepository isn.t reachable' doctor.txt >/dev/null && grep -c 'fix: push this repo there' doctor.txt >/dev/null";
-    }
-    {
-      desc = "move-app: Kubernetes to native copies each volume to the node, then flips the app file";
-      succeed = ''
-        printf '{ nixlab, ... }: nixlab.app {\n  name = "jelly"; port = 8096; image = "x";\n}\n' > apps/jelly.nix
-        printf '{ nixlab, ... }: nixlab.app {\n  name = "kuma"; port = 3001; runtime = "native"; node = "box";\n}\n' > apps/kuma.nix
-        export NIXLAB_APPS_DATA=${appsData}
-        NIXLAB_SSH=${recordingSsh}/bin/fake-ssh nixlab-move-app jelly native --node box >/dev/null
-        grep -c 'name = "jelly"; runtime = "native"; node = "box";' apps/jelly.nix >/dev/null
-        grep -c 'persistentVolumeClaim.*jelly-config' $HOME/ssh.log >/dev/null
-        grep -cF '@box d=/var/lib/nixlab/jelly/config; [ -d /persist ] && d=/persist/var/lib/nixlab/jelly/config; sudo mkdir -p $d && sudo tar -C $d -xpf -' $HOME/ssh.log >/dev/null
-      '';
-    }
-    {
-      desc = "move-app: to native, the app stops on Kubernetes before its data is copied (nothing written after the copy is lost)";
-      succeed = ''
-        stop=$(grep -n 'kubectl -n media scale deployment,statefulset -l app.kubernetes.io/name=jelly --replicas=0' $HOME/ssh.log | head -1 | cut -d: -f1)
-        copy=$(grep -n 'tar -C /d -cf -' $HOME/ssh.log | head -1 | cut -d: -f1)
-        [ -n "$stop" ] && [ -n "$copy" ] && [ "$stop" -lt "$copy" ]
-      '';
-    }
-    {
-      desc = "move-app: a DynamicUser app's data goes where its node keeps it (/var/lib/private)";
-      succeed = ''
-        : > $HOME/ssh.log
-        printf '{ nixlab, ... }: nixlab.app {\n  name = "vw"; port = 8000; image = "x";\n}\n' > apps/vw.nix
-        NIXLAB_APPS_DATA=${appsData} NIXLAB_SSH=${recordingSsh}/bin/fake-ssh nixlab-move-app vw native --node box >/dev/null &&
-          grep -cF '@box d=/var/lib/private/vaultwarden; [ -d /persist ] && d=/persist/var/lib/private/vaultwarden;' $HOME/ssh.log >/dev/null
-      '';
-    }
-    {
-      desc = "move-app: a Compose app is refused, with why, before anything happens";
-      succeed = ''
-        : > $HOME/ssh.log
-        printf '{ nixlab, ... }: nixlab.composeApp {\n  name = "paper"; file = ./x.yml;\n}\n' > apps/paper.nix
-        ! NIXLAB_APPS_DATA=${appsData} NIXLAB_SSH=${recordingSsh}/bin/fake-ssh nixlab-move-app paper native --node box 2>err.txt >/dev/null &&
-          grep -c 'Compose app' err.txt >/dev/null &&
-          [ ! -s $HOME/ssh.log ]
-      '';
-    }
-    {
-      desc = "move-app: native to Kubernetes stops the service, fills a new volume, flips the app file";
-      succeed = ''
-        : > $HOME/ssh.log
-        NIXLAB_APPS_DATA=${appsData} NIXLAB_SSH=${recordingSsh}/bin/fake-ssh nixlab-move-app kuma kubernetes >/dev/null
-        grep -c 'runtime = "kubernetes";' apps/kuma.nix >/dev/null
-        grep -c '@box sudo systemctl stop kuma' $HOME/ssh.log >/dev/null
-        grep -c 'sudo tar -C /var/lib/uptime-kuma -cf -' $HOME/ssh.log >/dev/null
-      '';
-    }
-    {
-      desc = "move-app: --dry-run changes nothing; a move to where it already runs is refused";
-      succeed = ''
-        cp apps/kuma.nix kuma.before
-        NIXLAB_APPS_DATA=${appsData} NIXLAB_SSH=${failingSsh}/bin/fake-ssh nixlab-move-app jelly kubernetes --dry-run >/dev/null 2>&1 && exit 1
-        NIXLAB_APPS_DATA=${appsData} NIXLAB_SSH=${failingSsh}/bin/fake-ssh nixlab-move-app kuma kubernetes --dry-run | grep -c 'would:' >/dev/null
-        cmp apps/kuma.nix kuma.before
-      '';
     }
     {
       desc = "init turned the leak guard on";

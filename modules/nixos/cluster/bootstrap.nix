@@ -197,6 +197,35 @@ in
         };
       };
 
+      # A workload whose selector the render changed is deleted once, to be
+      # created anew (Kubernetes can't update a selector; the GitOps
+      # controller would retry forever). At boot and when the render changes.
+      systemd.services.nixlab-changed-selectors = {
+        description = "Recreate workloads whose selector the render changed";
+        after = [ "k3s.service" ];
+        wants = [ "k3s.service" ];
+        wantedBy = [ "multi-user.target" ];
+        restartTriggers = [ nixidyEnv.environmentPackage ];
+        environment.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
+        script = ''
+          until ${pkgs.kubectl}/bin/kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
+          exec ${
+            getExe (
+              import ./changed-selectors.nix {
+                inherit pkgs;
+                render = nixidyEnv.environmentPackage;
+              }
+            )
+          }
+        '';
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          # (A switch waits for it: not forever for an API that's down.)
+          TimeoutStartSec = "10min";
+        };
+      };
+
       sops.secrets.cluster_age_key = mkIf (hasClusterKey && hasSecrets) { };
       warnings =
         optional (k8sVars.layers.gitops && hasSecrets && !hasClusterKey)

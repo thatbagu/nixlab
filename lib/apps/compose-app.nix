@@ -61,7 +61,7 @@ assert lib.assertMsg
 # A module (it needs pkgs to read the file), returned inside imports:
 # app modules return attrsets.
 {
-  # (move-app refuses these: lib/build/apps-data.nix)
+  # (listed for the tools: lib/build/apps-data.nix)
   nixlab.composeApps = [ name ];
   imports = [
     (

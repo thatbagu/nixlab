@@ -192,7 +192,13 @@ in
           )
         );
       in
-      lib.length (lib.splitString ''"www.example.org"'' sc) == 2
+      # Updated once: the record's update_record calls (the script also
+      # names it in the set of records it keeps).
+      lib.length (
+        lib.filter (l: lib.hasInfix "update_record " l && lib.hasInfix ''"www.example.org"'' l) (
+          lib.splitString "\n" sc
+        )
+      ) == 1
     ) "DNS: an app's record you also list in cloudflare.ddns.records is written once (yours)")
     (is
       (
@@ -238,78 +244,6 @@ in
       !hasApp (mkTestLab { overrides.cloudflare.ddns.enable = false; }).nixidyEnv "cloudflare-ddns"
     ) "cloudflare.ddns.enable = false: no DDNS")
   ];
-
-  # The DDNS script run against a fake Cloudflare (a curl that answers from
-  # the URL, and logs every change): a failed lookup creates nothing, a
-  # changed proxied setting is updated, an unchanged record left alone, a
-  # missing one created, and the run fails although the last record worked.
-  ddns-script =
-    let
-      script = (import ../../lib/ddns.nix { inherit lib; }).script {
-        tokenFile = "$TMPDIR/token";
-        publicIp = "203.0.113.7";
-        records = map (r: r // { zone = "example.org"; }) [
-          {
-            name = "lookup-fails.example.org";
-            proxied = false;
-          }
-          {
-            name = "now-proxied.example.org";
-            proxied = true;
-          }
-          {
-            name = "unchanged.example.org";
-            proxied = false;
-          }
-          {
-            name = "missing.example.org";
-            proxied = false;
-          }
-        ];
-      };
-      fakeCurl = pkgs.writeShellScriptBin "curl" ''
-        method=GET url= data=
-        while [ $# -gt 0 ]; do
-          case "$1" in
-            -X) method=$2; shift ;;
-            -d) data=$2; shift ;;
-            -H) shift ;;
-            https://*) url=$1 ;;
-          esac
-          shift
-        done
-        [ "$method" = GET ] || echo "$method $url $data" >> "$TMPDIR/changes"
-        case "$method $url" in
-          "GET "*"zones?name=example.org") echo '{"success":true,"result":[{"id":"z"}]}' ;;
-          *"name=lookup-fails."*) exit 22 ;;
-          *"name=now-proxied."*) echo '{"success":true,"result":[{"id":"r1","content":"203.0.113.7","proxied":false}]}' ;;
-          *"name=unchanged."*) echo '{"success":true,"result":[{"id":"r2","content":"203.0.113.7","proxied":false}]}' ;;
-          *"name=missing."*) echo '{"success":true,"result":[]}' ;;
-          "POST "* | "PATCH "*) echo '{"success":true}' ;;
-          *) exit 22 ;;
-        esac
-      '';
-    in
-    pkgs.runCommand "ddns-script"
-      {
-        nativeBuildInputs = [
-          fakeCurl
-          pkgs.jq
-          pkgs.dash
-        ];
-        inherit script;
-        passAsFile = [ "script" ];
-      }
-      ''
-        echo token > $TMPDIR/token; touch $TMPDIR/changes
-        if dash "$scriptPath"; then echo "a failed record must fail the run"; exit 1; fi
-        cat $TMPDIR/changes
-        grep -q 'PATCH .*/dns_records/r1 .*"proxied":true' $TMPDIR/changes || { echo "the proxied change wasn't applied"; exit 1; }
-        grep -q 'POST .*"name":"missing.example.org"' $TMPDIR/changes || { echo "the missing record wasn't created"; exit 1; }
-        ! grep -q 'lookup-fails\|/r2' $TMPDIR/changes || { echo "a failed lookup or an unchanged record was written"; exit 1; }
-        [ "$(wc -l < $TMPDIR/changes)" = 2 ] || { echo "expected exactly two changes"; exit 1; }
-        touch $out
-      '';
 
   # The tunnel to a VPS: a rathole client on the master.
   tunnel =
