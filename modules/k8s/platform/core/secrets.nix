@@ -23,6 +23,7 @@
   pkgs,
   config,
   vars,
+  nixlab,
   userVars,
   secretsDir ? null,
   extraSecrets ? [ ],
@@ -60,6 +61,42 @@ let
       (entry "AWS_DEFAULT_REGION" { value = repo.region; })
     ]
   ) backupVolumes;
+  # The runtime switch (lib/apps/handover.nix): the bucket's keys and
+  # restic's password in each handed-over app's namespace, for its takeover
+  # (or, once it runs natively, its retire Job).
+  handoverSecrets = lib.concatMap (
+    e:
+    map
+      (
+        key:
+        {
+          inherit (e) namespace;
+          inherit (nixlab.appHandover) secretName;
+          secretKey = key;
+          source = "_shared/backup-credentials";
+        }
+        // (
+          if key == "AWS_DEFAULT_REGION" then
+            { value = repo.region; }
+          else
+            {
+              sopsSecretName =
+                {
+                  RESTIC_PASSWORD = "backup_restic_password";
+                  AWS_ACCESS_KEY_ID = "backup_s3_access_key_id";
+                  AWS_SECRET_ACCESS_KEY = "backup_s3_secret_access_key";
+                }
+                .${key};
+            }
+        )
+      )
+      [
+        "RESTIC_PASSWORD"
+        "AWS_ACCESS_KEY_ID"
+        "AWS_SECRET_ACCESS_KEY"
+        "AWS_DEFAULT_REGION"
+      ]
+  ) (lib.attrValues config.nixlab.handovers);
   # Native apps' backups (modules/nixos/native/apps): their nodes read the
   # shared credentials themselves, which a Kubernetes volume's backup may
   # not declare (none backed up on Kubernetes, or no Kubernetes at all).
@@ -136,7 +173,11 @@ let
   userSecrets = extraSecrets ++ appSecrets ++ ssoAppSecrets;
 
   declared =
-    import ../../secrets { inherit lib userVars; } ++ userSecrets ++ ssoDexSecrets ++ backupSecrets;
+    import ../../secrets { inherit lib userVars; }
+    ++ userSecrets
+    ++ ssoDexSecrets
+    ++ backupSecrets
+    ++ handoverSecrets;
 
   # Where each value comes from (secrets/values.nix; an app's own say), and
   # every Secret key carrying it: what `nixlab secrets` works from.

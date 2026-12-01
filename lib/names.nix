@@ -59,6 +59,11 @@ in
   # "*" -> "all" ("*.example.org" -> "all-example-org").
   slug = host: builtins.replaceStrings [ "." "*" ] [ "-" "all" ] host;
 
+  # A path as a name: "/app/data" -> "app-data" (webApp's volume claims are
+  # "<app>-<this>", and so are both runtimes' backup repositories of it).
+  pathName =
+    path: lib.concatStringsSep "-" (lib.filter (s: s != "") (lib.splitString "/" (lib.toLower path)));
+
   # "my-app" -> "my_app".
   snake = builtins.replaceStrings [ "-" ] [ "_" ];
 

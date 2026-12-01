@@ -88,6 +88,8 @@ let
           "runtime"
           "sso"
           "nixosImage"
+          "fresh"
+          "keepOldData"
         ]
       )
       # What the entry's NixOS module configures its OIDC login with: the
@@ -120,6 +122,46 @@ let
         settings = settings.${name};
       })
       (lib.filterAttrs (name: a: runtimeOf name a == "kubernetes" && catalog.${name} ? native) enabled);
+
+  # Its data between its runtimes (lib/apps/handover.nix): for an entry
+  # that can run either way here (its own image on Kubernetes, or its NixOS
+  # image when allowed) and can carry it (not move.enable = false), unless
+  # apps.<name>.fresh. nixlab.app's arguments for it.
+  bothSides =
+    name: a:
+    let
+      e = catalog.${name};
+      kind = cat.kinds.${name};
+      can = cat.runtimesOf e;
+    in
+    kube
+    && e ? native
+    && lib.elem "native" can
+    && lib.elem "kubernetes" can
+    && (kind == "image" || (kind == "nixos-image" && (a.nixosImage or false)))
+    && stateOf name (settings.${name} or (settingsOf name a)) != { };
+  handoverArgs =
+    name: app:
+    let
+      a = enabled.${name};
+      e = catalog.${name};
+      kind = cat.kinds.${name};
+    in
+    {
+      # (An image side with volumes of its own, not the native state's: no
+      # path to carry them to.)
+      fresh =
+        !(bothSides name a)
+        || lib.defaultTo false (a.fresh or null)
+        || !(e.move.enable or true)
+        || (kind == "image" && (e.kubernetes app) ? state);
+      keepOldData = lib.defaultTo true (a.keepOldData or null);
+      # (Its NixOS image has the same paths.)
+      stateMap = if kind == "image" then cat.stateMapOf name app else { };
+      handoverNode = if (app.node or null) != null then app.node else defaultNode;
+      twoSided = true;
+    };
+  transport = vars.backups.apps.enable && vars.backups.appsRepository != null;
 
   inherit (cat) nixosOf imageNixosOf stateOf;
   tagOf =
@@ -360,7 +402,36 @@ let
       k = kubernetesArgs name app;
     in
     if app.runtime != "native" && kind == "image" then
-      nixlab.webApp k.args
+      let
+        ho = handoverArgs name app;
+        entry = nixlab.appHandover.entryOf {
+          inherit name;
+          inherit (ho) fresh keepOldData stateMap;
+          runtime = "kubernetes";
+          node = ho.handoverNode;
+          state = stateOf name app;
+          noBackup = e.native.noBackup or [ ];
+          nixos = nixosOf name app;
+          kubeOwner =
+            if (k.args.runAsUser or null) != null then
+              "${toString k.args.runAsUser}:${toString k.args.runAsUser}"
+            else
+              "";
+        };
+        pod = nixlab.appHandover.podArgs entry;
+      in
+      {
+        imports = [
+          (nixlab.webApp (
+            k.args
+            // lib.optionalAttrs (pod != { }) {
+              initContainers = pod.initContainers ++ (k.args.initContainers or [ ]);
+              labels = (k.args.labels or { }) // pod.labels;
+            }
+          ))
+        ];
+        nixlab.handovers = lib.optionalAttrs (entry != null) { ${name} = entry; };
+      }
     else if app.runtime != "native" && kind == "chart" then
       {
         imports = [ (nixlab.chartApp (k.args // { chart = chartOf helm charts k.args.chart; })) ];
@@ -381,6 +452,7 @@ let
           state = stateOf name app;
           noBackup = e.native.noBackup or [ ];
         }
+        // handoverArgs name app
         // lib.optionalAttrs (e.meta.health or null != null) { healthcheck = e.meta.health; }
         # A login page in front (vars.nix auth; Kubernetes only: nixlab.app
         # refuses it for native apps).
@@ -490,6 +562,29 @@ let
     ++
       lib.optional (ssoOn name a && lib.elem name (map (c: c.id or null) vars.sso.clients))
         "sso.clients: \"${name}\" is the catalog app ${name}'s own client: pick another id (or set apps.${name}.sso = false)";
+  # An entry that can't carry its data between runtimes (move.enable =
+  # false) asked to run on the side it doesn't by default: the build can't
+  # know it ran elsewhere before, so it's refused unless you say it starts
+  # afresh there.
+  moveErrorsOf =
+    name: a:
+    let
+      e = catalog.${name};
+      default = cat.runtimeFor {
+        can = cat.runtimesOf e;
+        inherit kube;
+      };
+    in
+    lib.optional
+      (
+        !(e.move.enable or true)
+        && (a.runtime or null) != null
+        && a.runtime != default
+        && !(lib.defaultTo false (a.fresh or null))
+      )
+      "apps.${name}.runtime = \"${a.runtime}\": ${name}'s data can't be carried between its runtimes (${
+        e.move.reason or "its entry says so: move.enable = false"
+      }). If it starts afresh there, set apps.${name}.fresh = true (its data on the other side stays where it is)";
   formErrorsOf =
     name: a:
     let
@@ -697,6 +792,16 @@ in
               "has no Kubernetes side of its own (it runs as a NixOS image): it won't apply (apps.${name}.native does)"
           }"
       ++
+        # Switching its runtime wouldn't carry its data: nothing to carry it.
+        lib.optional
+          (
+            bothSides name a
+            && !transport
+            && (e.move.enable or true)
+            && !(lib.defaultTo false (a.fresh or null))
+          )
+          "apps.${name} can run on Kubernetes or natively, but switching its runtime won't carry its data: turn on per-app backups to S3 (backups.apps), or set apps.${name}.fresh = true to say each side starts with what it has"
+      ++
         lib.optional ((a.nixosImage or false) && !(e ? native && !(e ? kubernetes)))
           "apps.${name}.nixosImage is set, but ${name} ${
             if e ? kubernetes then
@@ -708,7 +813,9 @@ in
   );
   # Apps turned on in a form their entry doesn't have, or that can't run here.
   formErrors = lib.concatLists (
-    lib.mapAttrsToList (name: a: formErrorsOf name a ++ ssoErrorsOf name a) enabled
+    lib.mapAttrsToList (
+      name: a: formErrorsOf name a ++ ssoErrorsOf name a ++ moveErrorsOf name a
+    ) enabled
   );
   # Each enabled app and where it runs, for `nixlab status`: a native app in
   # a lab with k3s has no failover.
