@@ -64,6 +64,8 @@ Your settings are read once, typed, with their defaults in one place (`modules/v
   - **A disabled VPN user needs no `group`**; an enabled one without it is told to give one (it said `group = ""`).
   - **An `assertions` in `vars.nix`** is pointed out as a setting nixlab doesn't have, not added to nixlab's checks.
   - **The tunnel without the gateway** (`ingress.enable = false`) and no `nginxIp`: the message says to turn the tunnel off, not the gateway (off already).
+- **`tunnel.enable` without `tunnel.server`** is refused, naming the setting (rathole was started with nowhere to connect to).
+- **Without Kubernetes, `pihole.enable` needs the first master's `address`**, and says so: the build used to stop with "cannot coerce null to a string" (Pi-hole points every app's name at that address).
 - **The backup schedules' descriptions (#233)** said UTC: `backups.schedule`, `dumpSchedule` and `offsite.schedule` run in the nodes' time zone (as `docs/backups.md` and the template say); only `backups.apps.schedule` is UTC.
 - **Compose apps (`nixlab.composeApp`):**
   - **Names Kubernetes can't take** (a volume `postgres_data`, a service `db_backup`, a tmpfs of one) made a pod Kubernetes refused: they're now made into valid names, with a short hash (`shop-postgres-data-7be89fcf`). Names that were already valid stay exactly the same, so no existing volume is renamed. A service whose name can't be a host name isn't added to the pod's `/etc/hosts` (a warning says so).
