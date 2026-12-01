@@ -12,9 +12,23 @@ let
   addressOf = nixlab.nodes.sshAddress;
   nodes = lib.attrValues vars.nodes;
   masters = lib.filter (n: n.master or false) nodes;
+  # name|hostname) echo <address> ;;  for each node.
+  addressCases = lib.concatStrings (
+    lib.mapAttrsToList (
+      name: n:
+      "${
+        lib.concatMapStringsSep "|" lib.escapeShellArg (
+          lib.unique [
+            name
+            n.hostname
+          ]
+        )
+      }) echo ${lib.escapeShellArg (addressOf n)} ;;\n"
+    ) vars.nodes
+  );
 in
 {
-  inherit addressOf nodes masters;
+  inherit addressOf nodes;
   kubeconfig = "/etc/rancher/k3s/k3s.yaml";
   # Bash: $SSH and $ssh_opts; on <address> <command>; masters (their
   # addresses); first_master (the first that answers); node_address
@@ -34,12 +48,8 @@ in
     }
     node_address() {
       case "$1" in
-        ${lib.concatStrings (
-          lib.mapAttrsToList (
-            name: n:
-            "${lib.escapeShellArg name}|${lib.escapeShellArg n.hostname}) echo ${lib.escapeShellArg (addressOf n)} ;;\n"
-          ) vars.nodes
-        )}    *) echo "$1" ;;
+        ${addressCases}
+        *) echo "$1" ;;
       esac
     }
   '';

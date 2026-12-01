@@ -116,9 +116,7 @@ in
         labelled = lib.filter (o: o.metadata.labels."app.kubernetes.io/name" or null == name) all;
         w = first (named ++ labelled ++ all);
         containers = w.spec.template.spec.containers or [ ];
-        c = first (
-          lib.filter (c: c.name == name || c.name == w.metadata.name) containers ++ containers
-        );
+        c = first (lib.filter (c: c.name == name || c.name == w.metadata.name) containers ++ containers);
       in
       if w == null || config.nixlab.nativeApps ? ${name} then
         null

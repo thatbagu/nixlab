@@ -108,6 +108,7 @@ mkTool {
       if jq -e '.module' <<<"$native" >/dev/null; then
         # As root (nsenter needs it), with the unit, the app and the node as
         # $1..$3, then the command.
+        # shellcheck disable=SC2016 # it expands there
         enter=${lib.escapeShellArg enterService}
         run "$host" "sudo bash -c '$enter' bash $(printf '%q ' "$unit" "$app" "$node")$cmd"
       else
@@ -118,8 +119,8 @@ mkTool {
     # On Kubernetes, from the first master that answers.
     ns=$(jq -r '.namespace' <<<"$workload"); kind=$(jq -r '.kind' <<<"$workload")
     name=$(jq -r '.name' <<<"$workload"); container=$(jq -r '.container // empty' <<<"$workload")
-    k="KUBECONFIG=${cluster.kubeconfig} kubectl -n $ns"
-    remote="pods=\$($k get $kind/$name -o 'jsonpath={.status.replicas}') || exit 125; if [ \"\''${pods:-0}\" = 0 ]; then echo \"$app has no pods running ($ns, $kind/$name): $notRunning.\" >&2; exit 125; fi; exec $k exec $flags $kind/$name''${container:+ -c $container} -- $cmd"
+    k="kubectl -n $ns"
+    remote="export KUBECONFIG=${cluster.kubeconfig}; pods=\$($k get $kind/$name -o 'jsonpath={.status.replicas}') || exit 125; if [ \"\''${pods:-0}\" = 0 ]; then echo \"$app has no pods running ($ns, $kind/$name): $notRunning.\" >&2; exit 125; fi; exec $k exec $flags $kind/$name''${container:+ -c $container} -- $cmd"
     [[ ''${#masters[@]} -gt 0 ]] || { echo "$app runs on Kubernetes, and vars.nix has no master." >&2; exit 1; }
     if [[ $dry == 1 ]]; then
       master=''${masters[0]}
