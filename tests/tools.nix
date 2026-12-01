@@ -75,6 +75,17 @@ testLib.mkSandboxTest {
         "[ \"$(nix-instantiate --eval -E '(import ./vars.nix).kubernetes.enable' 2>/dev/null)\" = false ]"
       ];
     }
+    # A changed shape changes the cluster's Secrets: init syncs them with the
+    # repo's secrets tool evaluated anew; here (offline, the flake can't
+    # evaluate) it says so and syncs with what it knows.
+    {
+      desc = "a changed shape: init re-evaluates the repo for the sync (offline: says it couldn't)";
+      succeed = lib.concatStringsSep " && " [
+        "cp -r ${../template} ../simple2 && chmod -R u+w ../simple2 && cd ../simple2"
+        "printf 'pw-test-1\\npw-test-1\\n' | NIXLAB_SHAPE=simple nixlab-init > out 2>&1"
+        "grep -q \"couldn't evaluate your repo with the new settings\" out"
+      ];
+    }
     {
       desc = "NIXLAB_SHAPE=single: one machine, with Kubernetes";
       succeed = lib.concatStringsSep " && " [

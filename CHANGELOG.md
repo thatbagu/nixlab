@@ -66,6 +66,7 @@ Your settings are read once, typed, with their defaults in one place (`modules/v
 - **The template's render workflow works after its first run:** every later push failed at `git worktree add rendered origin/k8s-rendered` (the shallow checkout doesn't have that branch). It fetches the branch first. Copy `.github/workflows/k8s-render.yml` from the template into your repo.
 - **`nixlab upgrade` in a lab without Kubernetes** waited 20 minutes for `kubectl` to call each node Ready, then stopped. It now waits for the node to be back over SSH, booted and done upgrading.
 - **`nixlab rekey --finish` checks the cluster's Secrets with the new key alone:** your `~/.config/sops/age/keys.txt` (which still has the old key) made the check of `secrets/k8s/` pass even for a file not re-encrypted, so the old key could be removed while the cluster still needed it.
+- **`nixlab init` (and `nixlab start`) sync the cluster's Secrets for the settings they just wrote:** after choosing one machine without Kubernetes, or no Cloudflare, the sync still used the template's settings (Secrets for Kubernetes, a Cloudflare token asked for). It now runs your repo's secrets tool evaluated with the new settings (if the repo can't be evaluated yet, it says so and syncs as before: run `nixlab secrets sync` again later).
 
 ## v0.34.0: VPN-only apps, single sign-on for catalog apps, Nextcloud in the catalog
 
