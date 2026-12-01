@@ -190,6 +190,13 @@ rec {
     let
       sys = system { inherit pkgs nixos stateVersion; };
       bad = problems name sys.config;
+      # /run is the pod's (an emptyDir): a container restarted in the same
+      # pod (its liveness probe) finds the last boot's files there, which
+      # systemd expects gone. Then systemd, as PID 1.
+      boot = pkgs.writeShellScript "${name}-boot" ''
+        ${pkgs.findutils}/bin/find /run -mindepth 1 -xdev -delete 2>/dev/null || true
+        exec ${sys.config.system.build.toplevel}/init
+      '';
     in
     assert lib.assertMsg (bad == [ ]) (lib.concatStringsSep "\n" bad);
     pkgs.dockerTools.buildLayeredImage {
@@ -197,7 +204,7 @@ rec {
       inherit tag;
       extraCommands = "mkdir -p -m 1777 tmp; mkdir -p run etc var";
       config = {
-        Entrypoint = [ "${sys.config.system.build.toplevel}/init" ];
+        Entrypoint = [ boot ];
         Env = [ "container=docker" ];
         StopSignal = "SIGRTMIN+3";
       };

@@ -7,7 +7,7 @@ Files, calendar and contacts, from the [App Catalog](./catalog.md):
 apps.nextcloud.enable = true;
 ```
 
-It's nixpkgs' Nextcloud module (`services.nextcloud`, Nextcloud 33), with its own PostgreSQL and Redis inside the app: on Kubernetes the whole of it runs in one pod (the catalog's translation of its systemd units), without Kubernetes natively on your first master. It's at `https://nextcloud.<domain>`.
+It's nixpkgs' Nextcloud module (`services.nextcloud`, Nextcloud 33), with its own PostgreSQL and Redis inside the app: on Kubernetes the whole of it runs in one pod, booted under systemd (a NixOS image: allow it with `apps.nextcloud.nixosImage = true`, or set `runtime = "native"`), without Kubernetes natively on your first master. It's at `https://nextcloud.<domain>`.
 
 ## Who reaches it
 
@@ -16,6 +16,7 @@ Only your VPN users, through the VPN (`exposure = "vpn"`, the default): the VPN'
 ```nix
 apps.nextcloud = {
   enable = true;
+  nixosImage = true;
   vpnGroups = [ "family" ]; # only these groups' users
   # exposure = "lan";       # or: your LAN and the VPN, through the gateway
 };

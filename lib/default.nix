@@ -3,7 +3,7 @@
 # modules as the `nixlab` argument.
 #   nodes       your nodes: masters, finding one, its address (nodes.nix)
 #   priorities  settings layered on others (priorities.nix)
-#   oci         a NixOS service as a container image (oci.nix)
+#   oci         a NixOS configuration as a container image booting systemd (oci.nix)
 #   catalog     the app catalog's machinery (catalog.nix; the apps: catalog/)
 #   ddns        Cloudflare DDNS, the same in both runtimes (ddns.nix)
 #   cron        cron schedules as systemd calendars (cron.nix)

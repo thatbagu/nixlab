@@ -25,7 +25,7 @@ nixlab render                                    # in the lab's dev shell: the m
 | Path | What's there |
 |---|---|
 | `flake.nix` | `lib.mkFlake`, `lib.mkNixlab`, `lib.mkTools`, the template, the checks |
-| `lib/` | the shared library, given to every part as `nixlab`: `nodes`, `priorities`, `oci` (a NixOS app as a container), `catalog`, the app helpers (`apps/`: `web-app.nix`, `app.nix`, `compose-app.nix`, `chart-app.nix`, `database.nix`, and what they share). `build/` holds what assembles a lab rather than what's in it: `mk-nixlab.nix`, `mk-flake.nix` (with `vars-file.nix`, reading a repo's settings) and `apps-data.nix` (what the tools know about the apps) |
+| `lib/` | the shared library, given to every part as `nixlab`: `nodes`, `priorities`, `oci` (a NixOS app as a container image booting systemd), `catalog`, the app helpers (`apps/`: `web-app.nix`, `app.nix`, `compose-app.nix`, `chart-app.nix`, `database.nix`, and what they share). `build/` holds what assembles a lab rather than what's in it: `mk-nixlab.nix`, `mk-flake.nix` (with `vars-file.nix`, reading a repo's settings) and `apps-data.nix` (what the tools know about the apps) |
 | `modules/nixos/` | what runs on the nodes: `base/` on every node (`node.nix`, the entry point; packages, SOPS, impermanence, disks, encryption, upgrades), `cluster/` k3s and the master's side of the cluster (its bootstrap, the handover to GitOps, its node commands), `native/` the gateway, VPN, monitoring and apps without Kubernetes, `extras/` NAS, power, Tailscale and the tunnel |
 | `modules/k8s/` | the Kubernetes render, as nixidy modules: the platform (`platform/`), the built-in apps (`apps/`), the catalog's wiring, the GitOps engines, network stacks and gateways (`backends/`), the Secrets' declarations (`secrets/`), the pinned charts (`charts/`) |
 | `modules/vars/` | the typed `vars.nix` settings (`options.nix`), the settings derived from them for both sides, and the checks across settings (`derived.nix`) and the Settings Reference generator |
@@ -57,7 +57,7 @@ A lab is assembled in one place: `lib/build/mk-nixlab.nix` evaluates the user's 
 
 ## Adding an app to the catalog
 
-A catalog app is one data file, `catalog/<name>.nix`, in the format [Writing a catalog entry](./catalog-entries.md) describes (and `catalog/default.nix` sums up). Prefer an app with a good NixOS module in nixpkgs for its `native` side; give it a `kubernetes` side (its official image or upstream chart) with the same defaults, or leave that out and it runs on Kubernetes as its NixOS module translated into an image (`lib/oci.nix`).
+A catalog app is one data file, `catalog/<name>.nix`, in the format [Writing a catalog entry](./catalog-entries.md) describes (and `catalog/default.nix` sums up). Prefer an app with a good NixOS module in nixpkgs for its `native` side; give it a `kubernetes` side (its official image or upstream chart) with the same defaults, or leave that out and it runs on Kubernetes only as a NixOS image its users opt into (`apps.<name>.nixosImage`, `lib/oci.nix`).
 
 - **Values are defaults:** the user's `apps.<name>.native` and `apps.<name>.kubernetes` are merged over the entry's sides, so write them plainly, with the security-relevant defaults set on both (and listed in `parity`).
 - **Settings are nixlab's:** `settings` (typed options) only for what nixlab does for the app on both sides (Forgejo's mirrors, Nextcloud's `dataSize`); app knobs stay in the sides.

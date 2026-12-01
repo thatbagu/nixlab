@@ -174,7 +174,9 @@ testLib.mkVmTest {
     {
       name = "a deleted pod stops cleanly, and its replacement has the data";
       steps = [
-        { succeed = inPod "/run/current-system/sw/bin/sh -c 'echo kept > /var/lib/forgejo/nixlab-test-marker'"; }
+        {
+          succeed = inPod "/run/current-system/sw/bin/sh -c 'echo kept > /var/lib/forgejo/nixlab-test-marker'";
+        }
         {
           desc = "systemd stops it on its stop signal, well within its 60s grace period (else it's killed at 60s)";
           succeed = "start=$(date +%s); ${ns} delete pod -l app.kubernetes.io/name=forgejo --wait=true --timeout=120s; [ $(( $(date +%s) - start )) -lt 45 ]";
@@ -188,7 +190,9 @@ testLib.mkVmTest {
           waitUntil = "[ \"$(${inPod "${sysctl} is-system-running"})\" = running ]";
           timeout = 300;
         }
-        { succeed = "${inPod "/run/current-system/sw/bin/cat /var/lib/forgejo/nixlab-test-marker"} | grep -x kept"; }
+        {
+          succeed = "${inPod "/run/current-system/sw/bin/cat /var/lib/forgejo/nixlab-test-marker"} | grep -x kept";
+        }
         {
           desc = "and it answers again";
           waitUntil = "${https} | grep -c '\"status\": *\"pass\"' >/dev/null";
@@ -200,11 +204,16 @@ testLib.mkVmTest {
       name = "a dead service restarts the pod";
       steps = [
         { succeed = "${restarts} > /tmp/restarts-before"; }
-        # (Masked: systemd would start it again on its own otherwise.)
-        { succeed = inPod "${sysctl} mask --runtime --now forgejo.service"; }
+        # (Stopped, not killed: systemd would restart it.)
+        { succeed = inPod "${sysctl} stop forgejo.service"; }
         {
           desc = "the liveness probe restarts the container";
           waitUntil = "[ \"$(${restarts})\" -gt \"$(cat /tmp/restarts-before)\" ]";
+          timeout = 600;
+        }
+        {
+          desc = "the restarted container booted cleanly, though /run (the pod's) kept the last boot's files";
+          waitUntil = "[ \"$(${inPod "${sysctl} is-system-running"})\" = running ]";
           timeout = 600;
         }
         {

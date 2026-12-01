@@ -151,7 +151,7 @@ See [Updates](./updates.md).
 
 ## Apps: catalog, helpers, or your own module
 
-- **The [App Catalog](./catalog.md):** popular apps with one line (`apps.<name>.enable = true`), native or on Kubernetes from one definition.
+- **The [App Catalog](./catalog.md):** popular apps with one line (`apps.<name>.enable = true`), native or on Kubernetes. An app with no Kubernetes deployment of its own (no chart or image) runs natively, or, if you allow it (`nixosImage = true`), as a NixOS image: its NixOS configuration under systemd in an unprivileged pod. The fallback is never picked for you: in a lab with Kubernetes, such an app needs one of the two settings.
 - **`nixlab.webApp`, `app`, `composeApp`, `chartApp`:** your own apps, from an image, a Compose file or a Helm chart.
 - **A nixidy module:** anything else.
 

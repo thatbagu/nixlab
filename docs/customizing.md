@@ -19,7 +19,7 @@ If you find yourself overriding a lot, that's probably a missing `vars.nix` sett
 
 A [catalog app](./catalog.md) has a side per runtime, each with nixlab's defaults, and you override each in its own words, value by value, so you set only what you want different:
 
-- `apps.<name>.native`: NixOS settings, natively, and on Kubernetes when the app's NixOS module is translated into an image (the catalog's Runs column says `kubernetes (translated)`).
+- `apps.<name>.native`: NixOS settings, natively, and on Kubernetes in the app's NixOS image (the catalog's Runs column says `kubernetes (NixOS image)`; allowed with `apps.<name>.nixosImage = true`).
 - `apps.<name>.kubernetes`: for an app with a Kubernetes side of its own (`kubernetes (chart)` or `kubernetes (image)`): its Helm values, or `nixlab.webApp` arguments (`env`, `args`, ...).
 
 An override for the side an app doesn't run on is kept, and the build warns that it doesn't apply. Your own catalog entries: [Writing a catalog entry](./catalog-entries.md).
