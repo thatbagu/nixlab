@@ -247,7 +247,7 @@ let
     # vars.nix overrides.nixos: your NixOS settings for every node, over
     # nixlab's (each value).
     ++ lib.optional ((allVars.overrides.nixos or { }) != { }) (
-      nixlabLib.deepForce allVars.overrides.nixos
+      nixlabLib.priorities.deepForce allVars.overrides.nixos
     );
 in
 {

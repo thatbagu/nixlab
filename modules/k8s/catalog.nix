@@ -120,7 +120,7 @@ let
     lib.mapAttrsToList
       (name: _: {
         inherit name;
-        kind = cat.kindOf name;
+        kind = cat.kinds.${name};
         settings = settings.${name};
       })
       (lib.filterAttrs (name: a: runtimeOf name a == "kubernetes" && catalog.${name} ? native) enabled);
@@ -290,7 +290,7 @@ let
       e = catalog.${name};
       k = e.kubernetes app;
       values = app.kubernetes or { };
-      kind = cat.kindOf name;
+      kind = cat.kinds.${name};
       stateMap = cat.stateMapOf name app;
       state =
         k.state or (lib.mapAttrs' (p: size: lib.nameValuePair stateMap.${p} size) (stateOf name app));
@@ -357,7 +357,7 @@ let
     name: app:
     let
       e = catalog.${name};
-      kind = cat.kindOf name;
+      kind = cat.kinds.${name};
       k = kubernetesArgs name app;
     in
     if app.runtime != "native" && kind == "image" then
@@ -512,7 +512,7 @@ let
       );
       # Its Kubernetes side of its own (chart or image): the platform's part
       # isn't its to set.
-      kind = cat.kindOf name;
+      kind = cat.kinds.${name};
       side = rt == "kubernetes" && catalog.${name} ? kubernetes;
       values = a.kubernetes or { };
       contract = [
@@ -655,7 +655,7 @@ in
       e = catalog.${name};
     in
     {
-      kind = cat.kindOf name;
+      kind = cat.kinds.${name};
       stateMap = cat.stateMapOf name settings.${name};
       migrate = e.migrate or null;
       move = {
@@ -679,7 +679,7 @@ in
         side = rt == "kubernetes" && e ? kubernetes;
       in
       lib.optional ((a.native or { }) != { } && side)
-        "apps.${name}.native is set, but ${name} runs on Kubernetes (its ${cat.kindOf name}): it won't apply (apps.${name}.kubernetes does)"
+        "apps.${name}.native is set, but ${name} runs on Kubernetes (its ${cat.kinds.${name}}): it won't apply (apps.${name}.kubernetes does)"
       ++
         lib.optional ((a.kubernetes or { }) != { } && !side && !(e ? module))
           "apps.${name}.kubernetes is set, but ${name} ${
@@ -692,7 +692,7 @@ in
         lib.optional ((a.nixosImage or false) && !(e ? native && !(e ? kubernetes)))
           "apps.${name}.nixosImage is set, but ${name} ${
             if e ? kubernetes then
-              "has a Kubernetes deployment of its own (its ${cat.kindOf name}), which it uses"
+              "has a Kubernetes deployment of its own (its ${cat.kinds.${name}}), which it uses"
             else
               "has no NixOS form"
           }: it's ignored (remove it)"
@@ -712,8 +712,8 @@ in
     {
       runtime = rt;
       # On Kubernetes: its chart, its image, or its NixOS image; and as shown.
-      kind = cat.kindOf name;
-      label = cat.kindLabels.${cat.kindOf name};
+      kind = cat.kinds.${name};
+      label = cat.kindLabels.${cat.kinds.${name}};
       fallback = kube && rt == "native" && !(lib.elem "kubernetes" (cat.runtimesOf catalog.${name}));
     }
   ) enabled;

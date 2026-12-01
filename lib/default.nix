@@ -43,6 +43,5 @@ in
     nativeState
     catalog
     ;
-  inherit (priorities) deepDefault deepForce;
 }
 // lib.optionalAttrs (userVars != null) (import ./apps { inherit lib userVars; })

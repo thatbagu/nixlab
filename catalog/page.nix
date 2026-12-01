@@ -17,8 +17,8 @@ let
     } | ${
       lib.concatMapStringsSep ", " (
         r:
-        if r == "kubernetes" && cat.kindOf n != "module" then
-          "kubernetes (${cat.kindLabels.${cat.kindOf n}})"
+        if r == "kubernetes" && cat.kinds.${n} != "module" then
+          "kubernetes (${cat.kindLabels.${cat.kinds.${n}}})"
         else
           r
       ) (cat.runtimesOf catalog.${n})

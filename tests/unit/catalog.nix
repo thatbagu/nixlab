@@ -293,7 +293,7 @@
   catalog-nixos-images =
     let
       inherit (import ../../lib { inherit lib; }) catalog oci;
-      images = lib.filterAttrs (name: _: catalog.kindOf name == "nixos-image") catalog.entries;
+      images = lib.filterAttrs (name: _: catalog.kinds.${name} == "nixos-image") catalog.entries;
       app = name: {
         host = "${name}.example.org";
         node = null;
@@ -934,10 +934,10 @@
     in
     expect "catalog-entries" [
       (is (
-        c.kindOf "whoami" == "image"
-        && c.kindOf "chartdemo" == "chart"
-        && c.kindOf "vaultwarden" == "nixos-image"
-        && c.kindOf "telegram-proxy" == "module"
+        c.kinds.whoami == "image"
+        && c.kinds.chartdemo == "chart"
+        && c.kinds.vaultwarden == "nixos-image"
+        && c.kinds."telegram-proxy" == "module"
         && c.runtimesOf c.entries.chartdemo == [ "kubernetes" ]
       ) "an entry's Kubernetes side is its image, its chart, its NixOS image, or a platform module")
       (is (

@@ -99,8 +99,7 @@ rec {
   # "nixos-image" (none: its NixOS configuration as an image, oci.nix, when
   # you allow it: apps.<name>.nixosImage) or "module" (a nixidy module the
   # platform routes).
-  # (Once per entry: kinds.)
-  kindOf = name: kinds.${name};
+  # (Once per entry.)
   kinds = lib.mapAttrs (
     name: e:
     if e ? kubernetes then
@@ -206,12 +205,7 @@ rec {
 
   # Where each native state path is on Kubernetes (stateMap: the same path
   # when it doesn't say).
-  stateMapOf =
-    name: app:
-    let
-      e = entries.${name};
-    in
-    lib.genAttrs (lib.attrNames (stateOf name app)) (p: e.stateMap.${p} or p);
+  stateMapOf = name: app: lib.mapAttrs (p: _: entries.${name}.stateMap.${p} or p) (stateOf name app);
 
   # The image's name and tag, from what decides its contents: the app's
   # settings, its catalog entry, the image's builder and nixpkgs (not the
