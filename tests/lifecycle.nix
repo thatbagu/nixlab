@@ -68,7 +68,7 @@ testLib.mkSandboxTest {
         : > $HOME/ssh.log
         NIXLAB_SSH=${recordingSsh}/bin/fake-ssh nixlab-replace-node w1 w2 root@192.168.1.41 --yes --no-wait >/dev/null
         grep -c 'w2 = { hostname = "w2"; master = false; disk = "/dev/sda"; tags = \[ "homelab" "worker" \]; address = "192.168.1.41"; };' vars.nix >/dev/null
-        ! grep -q 'w1 = { hostname' vars.nix
+        if grep -q 'w1 = { hostname' vars.nix; then exit 1; fi
         grep -qx 'install w2 root@192.168.1.41 --yes' $HOME/install.log
         grep -c '@192.168.1.30 KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl drain w1 --ignore-daemonsets --delete-emptydir-data' $HOME/ssh.log >/dev/null
         grep -c '@192.168.1.30 KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl delete node w1' $HOME/ssh.log >/dev/null
@@ -88,14 +88,17 @@ testLib.mkSandboxTest {
     {
       desc = "replace-node refuses an unknown node, and a new name that's taken";
       succeed = ''
-        ! nixlab-replace-node nope w3 root@192.168.1.42 --dry-run >/dev/null 2>&1
-        ! nixlab-replace-node w2 box root@192.168.1.42 --dry-run >/dev/null 2>&1
-        ! nixlab-replace-node box w3 root@192.168.1.42 --dry-run >/dev/null 2>&1
+        if nixlab-replace-node nope w3 root@192.168.1.42 --dry-run >/dev/null 2>err.txt; then exit 1; fi
+        grep -c "nope isn't a node" err.txt >/dev/null
+        if nixlab-replace-node w2 box root@192.168.1.42 --dry-run >/dev/null 2>err.txt; then exit 1; fi
+        grep -c 'box is already in' err.txt >/dev/null
+        if nixlab-replace-node box w3 root@192.168.1.42 --dry-run >/dev/null 2>err.txt; then exit 1; fi
+        grep -c 'box is the only master' err.txt >/dev/null
       '';
     }
     {
       desc = "doctor: keys and secrets are fine after init";
-      succeed = "nixlab-doctor > doctor.txt 2>&1 || [ $? = 1 ]; grep -c 'age key (' doctor.txt >/dev/null && grep -c '.sops.yaml encrypts for it' doctor.txt >/dev/null && grep -c 'secrets.yaml decrypts' doctor.txt >/dev/null && ! sed -n '/^Keys/,/^Configuration/p' doctor.txt | grep -q '✗'";
+      succeed = "nixlab-doctor > doctor.txt 2>&1 || [ $? = 1 ]; grep -c 'age key (' doctor.txt >/dev/null && grep -c '.sops.yaml encrypts for it' doctor.txt >/dev/null && grep -c 'secrets.yaml decrypts' doctor.txt >/dev/null && ! sed -n '/^Keys/,/^Configuration/p' doctor.txt | grep -c '✗' >/dev/null";
     }
     {
       desc = "doctor: the template's placeholder SSH key and example domain are flagged, with the fix";
@@ -116,25 +119,31 @@ testLib.mkSandboxTest {
         # The sandbox has no /usr/bin/env (real systems do).
         sed -i "1s|.*|#!$(command -v bash)|" .githooks/pre-commit
         printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n' > key.pem; git add key.pem
-        ! git commit -qm leak 2>err.txt && grep -c 'a private key in plain text' err.txt >/dev/null
+        if git commit -qm leak 2>err.txt; then exit 1; fi
+        grep -c 'a private key in plain text' err.txt >/dev/null
         git reset -q key.pem
         echo 'AGE-SECRET-KEY-1ABC' > keys.txt; git add keys.txt
-        ! git commit -qm leak 2>err.txt && grep -c 'an age secret key' err.txt >/dev/null
+        if git commit -qm leak 2>err.txt; then exit 1; fi
+        grep -c 'an age secret key' err.txt >/dev/null
         git reset -q keys.txt
         echo 'PASSWORD=x' > .env; git add -f .env
-        ! git commit -qm leak 2>err.txt && grep -c 'an .env file' err.txt >/dev/null
+        if git commit -qm leak 2>err.txt; then exit 1; fi
+        grep -c 'an .env file' err.txt >/dev/null
         git reset -q .env
         printf 'apiVersion: v1\nkind: Secret\nstringData:\n  password: x\n' > apps/secret.yaml; git add apps/secret.yaml
-        ! git commit -qm leak 2>err.txt && grep -c 'a Kubernetes Secret in plain text' err.txt >/dev/null
+        if git commit -qm leak 2>err.txt; then exit 1; fi
+        grep -c 'a Kubernetes Secret in plain text' err.txt >/dev/null
         git reset -q apps/secret.yaml
         # Staged, then deleted from the working tree: what's staged is what
         # would be committed.
         printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n' > gone.pem; git add gone.pem; rm gone.pem
-        ! git commit -qm leak 2>err.txt && grep -c 'gone.pem: a private key in plain text' err.txt >/dev/null
+        if git commit -qm leak 2>err.txt; then exit 1; fi
+        grep -c 'gone.pem: a private key in plain text' err.txt >/dev/null
         git reset -q -- gone.pem
         # A non-ASCII name (git quotes it unless asked not to).
         printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n' > 'ключ.pem'; git add 'ключ.pem'
-        ! git commit -qm leak 2>err.txt && grep -c 'ключ.pem: a private key in plain text' err.txt >/dev/null
+        if git commit -qm leak 2>err.txt; then exit 1; fi
+        grep -c 'ключ.pem: a private key in plain text' err.txt >/dev/null
         git reset -q 'ключ.pem'; rm 'ключ.pem'
       '';
     }
@@ -148,7 +157,7 @@ testLib.mkSandboxTest {
     }
     {
       desc = "status: unreachable machines are shown, not hidden";
-      succeed = "! nixlab-status > status.txt 2>&1; grep -cE 'No master answered|No masters in vars.nix' status.txt >/dev/null";
+      succeed = "if nixlab-status > status.txt 2>&1; then exit 1; fi; grep -cE 'No master answered|No masters in vars.nix' status.txt >/dev/null";
     }
   ];
 }

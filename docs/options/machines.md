@@ -65,6 +65,8 @@ k3s tuning (docs: Configuration, k3s). More in the [guide](../configuration.md#k
 
 Upgrades of the nodes from gitRepository (docs: Updates). More in the [guide](../updates.md), including settings not listed here.
 
+- **`autoUpgrade.drainMinutes`**: nightly, with Kubernetes: how long a node may take to move its pods elsewhere before a reboot; if they haven't left by then, it doesn't reboot (the new system starts at its next boot).
+  <br>*positive integer, meaning &gt;0*, default `15`
 - **`autoUpgrade.enable`**: Upgrade the nodes from main of gitRepository.
   <br>*boolean*, default `true`
 - **`autoUpgrade.mode`**: nightly: every node upgrades at night, one after another. continuous: every node deploys each new commit to main within a minute (comin), and stays on its last good system if a deploy fails.
@@ -73,6 +75,8 @@ Upgrades of the nodes from gitRepository (docs: Updates). More in the [guide](..
   <br>*positive integer, meaning &gt;0*, default `60`
 - **`autoUpgrade.staggerSeconds`**: continuous: each node deploys a new commit this much after the one before it, masters first (the nightly upgrade's order). 0: all at once.
   <br>*unsigned integer, meaning &gt;=0*, default `60`
+- **`autoUpgrade.waitMinutes`**: nightly, with Kubernetes: how long a node waits for the nodes before it to finish upgrading and be Ready again; after that it skips the night.
+  <br>*positive integer, meaning &gt;0*, default `120`
 
 
 ## `binaryCache`

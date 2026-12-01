@@ -117,18 +117,10 @@ let
     if a.nixos == null then
       "podman-${a.name}.service"
     else
-      let
+      nixlab.nativeState.unitOf {
+        inherit (a) name state;
         services = moduleServices.${a.name};
-        withState = lib.attrNames (
-          lib.filterAttrs (
-            _: s:
-            lib.any (
-              p: lib.elem (lib.removePrefix "/var/lib/" p) (lib.toList (s.serviceConfig.StateDirectory or [ ]))
-            ) a.state
-          ) services
-        );
-      in
-      "${if services ? ${a.name} || withState == [ ] then a.name else lib.head withState}.service";
+      };
 
   # What a backup stops: the app's unit, and a Compose app's other services
   # (they stop with it, but don't start with it).

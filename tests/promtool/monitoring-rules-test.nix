@@ -614,6 +614,67 @@
       ];
     }
     {
+      # The gated rollout: node h is held (an earlier node failed), node s
+      # has skipped 3 runs in a row, node w skipped twice, node ok is fine.
+      interval = "1h";
+      input_series = [
+        {
+          series = ''nixlab_upgrade_held{instance="h"}'';
+          values = "1x10";
+        }
+        {
+          series = ''nixlab_upgrade_held{instance="ok"}'';
+          values = "0x10";
+        }
+        {
+          series = ''nixlab_upgrade_skipped_runs{instance="s"}'';
+          values = "3x10";
+        }
+        {
+          series = ''nixlab_upgrade_skipped_runs{instance="w"}'';
+          values = "2x10";
+        }
+        {
+          series = ''nixlab_upgrade_skipped_runs{instance="ok"}'';
+          values = "0x10";
+        }
+      ];
+      alert_rule_test = [
+        {
+          eval_time = "1h";
+          alertname = "NixlabUpgradeHeld";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                instance = "h";
+              };
+              exp_annotations = {
+                summary = "The nightly upgrade is held on h: a node before it failed its upgrade";
+                description = "Later nodes don't upgrade until it succeeds. Fix the failing node (NixlabUpgradeFailed, journalctl -u nixos-upgrade), or upgrade anyway: nixlab upgrade --force.";
+              };
+            }
+          ];
+        }
+        {
+          eval_time = "1h";
+          alertname = "NixlabUpgradeSkipped";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                instance = "s";
+              };
+              exp_annotations = {
+                summary = "s has skipped its nightly upgrade 3 times in a row";
+                description = "It waited too long for the nodes before it (not Ready, still upgrading), or its pods couldn't leave before a reboot. journalctl -u nixos-upgrade says which.";
+              };
+            }
+          ];
+        }
+      ];
+    }
+    {
       # Per-app backups: an out-of-sync volume fires after an hour; a synced
       # one, and one out of sync for only half an hour, don't.
       interval = "1m";
@@ -680,6 +741,135 @@
                 reason = "ErrImageNeverPull";
               };
               exp_annotations.summary = "nextcloud/nextcloud-1: its catalog image isn't on its node yet: run nix run .#upgrade (or wait for the nightly upgrade)";
+            }
+          ];
+        }
+      ];
+    }
+    {
+      # Longhorn: a backup in state Error (4) fires right away, a completed
+      # one (3) doesn't; a disk 90% full fires after 30 minutes, one half
+      # full doesn't. cert-manager: a certificate not ready for an hour
+      # fires, a ready one doesn't. A native app down for 5 minutes fires,
+      # a running one doesn't.
+      interval = "1m";
+      input_series = [
+        {
+          series = ''longhorn_backup_state{backup="backup-bad",volume="pvc-1"}'';
+          values = "4x90";
+        }
+        {
+          series = ''longhorn_backup_state{backup="backup-ok",volume="pvc-2"}'';
+          values = "3x90";
+        }
+        {
+          series = ''longhorn_disk_usage_bytes{node="n1",disk="default-disk"}'';
+          values = "90x90";
+        }
+        {
+          series = ''longhorn_disk_capacity_bytes{node="n1",disk="default-disk"}'';
+          values = "100x90";
+        }
+        {
+          series = ''longhorn_disk_usage_bytes{node="n2",disk="default-disk"}'';
+          values = "50x90";
+        }
+        {
+          series = ''longhorn_disk_capacity_bytes{node="n2",disk="default-disk"}'';
+          values = "100x90";
+        }
+        {
+          series = ''certmanager_certificate_ready_status{namespace="web",name="bad-tls",condition="False"}'';
+          values = "1x90";
+        }
+        {
+          series = ''certmanager_certificate_ready_status{namespace="web",name="ok-tls",condition="False"}'';
+          values = "0x90";
+        }
+        {
+          series = ''certmanager_certificate_ready_status{namespace="web",name="ok-tls",condition="True"}'';
+          values = "1x90";
+        }
+        {
+          series = ''nixlab_native_app_up{instance="box",app="kuma",unit="podman-kuma.service"}'';
+          values = "0x90";
+        }
+        {
+          series = ''nixlab_native_app_up{instance="box",app="jelly",unit="jelly.service"}'';
+          values = "1x90";
+        }
+      ];
+      alert_rule_test = [
+        {
+          eval_time = "1m";
+          alertname = "LonghornBackupFailed";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                backup = "backup-bad";
+                volume = "pvc-1";
+              };
+              exp_annotations.summary = "Longhorn backup backup-bad of volume pvc-1 is in state Error";
+            }
+          ];
+        }
+        {
+          eval_time = "20m";
+          alertname = "LonghornDiskAlmostFull";
+          exp_alerts = [ ];
+        }
+        {
+          eval_time = "40m";
+          alertname = "LonghornDiskAlmostFull";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                node = "n1";
+                disk = "default-disk";
+              };
+              exp_annotations.summary = "Longhorn disk on n1 is 90% full";
+            }
+          ];
+        }
+        {
+          eval_time = "50m";
+          alertname = "CertificateNotReady";
+          exp_alerts = [ ];
+        }
+        {
+          eval_time = "70m";
+          alertname = "CertificateNotReady";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                namespace = "web";
+                name = "bad-tls";
+                condition = "False";
+              };
+              exp_annotations.summary = "Certificate web/bad-tls isn't ready";
+            }
+          ];
+        }
+        {
+          eval_time = "3m";
+          alertname = "NixlabNativeAppDown";
+          exp_alerts = [ ];
+        }
+        {
+          eval_time = "10m";
+          alertname = "NixlabNativeAppDown";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "critical";
+                instance = "box";
+                app = "kuma";
+                unit = "podman-kuma.service";
+              };
+              exp_annotations.summary = "Native app kuma isn't running on box (systemctl status podman-kuma.service)";
             }
           ];
         }

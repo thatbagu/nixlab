@@ -46,6 +46,10 @@ let
     };
     # Prove nothing needs mDNS.
     services.avahi.enable = pkgs.lib.mkForce false;
+    # Nor the test framework's own /etc/hosts entries for the machines (its
+    # networking.extraHosts): names resolve only through nixlab's
+    # (networking.hosts, from nodes.<name>.address).
+    networking.extraHosts = pkgs.lib.mkForce "";
     services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
   };
   # A check that all three nodes are Ready control-plane + etcd members.
@@ -95,8 +99,8 @@ testLib.mkVmTest {
         }
         {
           on = "tmaster3";
-          desc = "names resolve to the configured addresses";
-          succeed = "[ \"$(getent ahostsv4 tmaster | head -1 | cut -d' ' -f1)\" = 192.168.1.1 ]";
+          desc = "names resolve to the configured addresses (through nixlab's host entries only)";
+          succeed = "[ \"$(getent ahostsv4 tmaster | awk 'NR == 1 { print $1 }')\" = 192.168.1.1 ]";
         }
         {
           desc = "every node registered with its configured address (--node-ip), not a guessed one";
