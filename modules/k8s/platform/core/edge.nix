@@ -20,9 +20,14 @@ let
     ip = vars.ipPools.nginxExternal;
   };
   tcpPorts = lib.attrNames vars.edge.tcp;
-  # Names only served through the VPN (they resolve to its proxy): refused
-  # here, so the public side never answers for them.
-  vpnOnlyHosts = lib.optional vars.features.sso vars.sso.host ++ args.config.nixlab.gateway.vpnHosts;
+  # Names only served through the VPN (the lab's DNS resolves them to its
+  # proxy: core/dns/): refused here, so the public side never answers for
+  # them.
+  vpnOnlyHosts =
+    ((import ../../../core/dns { inherit lib; }).for {
+      derived = vars;
+      nixidy = args.config;
+    }).vpnOnly;
 
   config =
     lib.concatStringsSep "\n" (

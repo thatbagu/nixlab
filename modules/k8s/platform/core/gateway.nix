@@ -498,13 +498,12 @@ in
     };
   };
 
-  config.nixlab.gateway.vpnHosts = lib.unique (
-    lib.sort lib.lessThan (
-      lib.concatMap (e: e.hosts) (
-        lib.filter (e: e.exposure == "vpn") (lib.attrValues config.nixlab.gateway.exposures)
-      )
-    )
-  );
+  # (The routes' vpn names, the way the lab's DNS reads them: core/dns/.)
+  config.nixlab.gateway.vpnHosts =
+    let
+      dns = import ../../../core/dns { inherit lib; };
+    in
+    dns.vpnHostsOf (dns.implementations.kubernetes.routes { nixidy = config; });
 
   # Cilium's gateway (ingress.implementation = "cilium"): the
   # Gateway and its routes, plus the Gateway API CRDs.

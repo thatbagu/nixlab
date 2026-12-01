@@ -177,6 +177,9 @@ What upgrading a real lab from v0.33.0 to v0.34.0 showed (the steps v0.34.0's no
 - **`nixlab pair` (and `nixlab start`) with a reinstalled or rebooted installer** failed as if the code were wrong: the installer's new host key clashed with the one remembered from its last boot, which turns password login off. The installer's host key is no longer checked or remembered (it's new every boot), and an address with nothing to pair with is said as it is (ssh's error), not as a wrong code followed by a wait.
 - **`nixlab install` of an encrypted node no longer takes an SSH failure for "no TPM"** (it then went on without enrolling it), and no longer says "Installed" when it couldn't reach the machine to enroll the TPM or reboot it: it lists what's left to do by hand and exits with an error.
 
+### Under the hood
+- **DNS behind one interface (core v2):** what the lab's DNS serves is computed once, in `modules/core/dns/`, and both runtimes read it: the routed names, the VPN-only names (Pi-hole's records, ExternalDNS' exclusions, the edge proxy's refusals, the gateway's `vpnHosts`: four copies before), the upstream, the ad list, VPN clients' DNS. The native gateway and native Pi-hole now share one route list instead of computing it twice. On Kubernetes, routed names still reach Pi-hole through ExternalDNS. A conformance test and parity tests (a lab rendered natively and on Kubernetes serves the same names, upstreams and list) guard it; nothing deployed changes. See [Core services behind one interface](https://thatbagu.github.io/nixlab/architecture.html#core-services-behind-one-interface).
+
 ## v0.34.0: VPN-only apps, single sign-on for catalog apps, Nextcloud in the catalog
 
 *Released 2026-11-30.*
