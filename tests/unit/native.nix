@@ -347,7 +347,13 @@
               port = 3001;
               state."/var/lib/uptime-kuma" = "1Gi";
               nixos.services.uptime-kuma.enable = true;
-              env.NIXLAB_TEST = "yes";
+              env = {
+                NIXLAB_TEST = "yes";
+                NIXLAB_ON = true;
+                NIXLAB_OFF = false;
+                NIXLAB_RATIO = 0.5;
+                NIXLAB_GONE = null;
+              };
               secretEnv.API_KEY = {
                 secret = "myapp-credentials";
                 key = "api-key";
@@ -363,6 +369,12 @@
     in
     expect "native-module-env" [
       (is (svc.environment.NIXLAB_TEST == "yes") "env: on the app's service (the one with its state)")
+      (is (
+        svc.environment.NIXLAB_ON == "true"
+        && svc.environment.NIXLAB_OFF == "false"
+        && svc.environment.NIXLAB_RATIO == "0.5"
+        && !(svc.environment ? NIXLAB_GONE)
+      ) "env values: booleans as true/false, floats as written, null left out")
       (is (
         lib.elem m.sops.templates."native-kuma.env".path (lib.toList svc.serviceConfig.EnvironmentFile)
         && lib.hasInfix "API_KEY=" m.sops.templates."native-kuma.env".content

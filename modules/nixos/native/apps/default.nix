@@ -40,6 +40,9 @@ let
   # A Compose app's named volumes, each a directory shared by the services
   # that mount it.
   volumeDir = a: source: "/var/lib/nixlab/${a.name}/${source}";
+  # Mounted where a service has it (read-only: mode = "ro").
+  volumeOf =
+    a: v: "${volumeDir a v.source}:${v.target}" + lib.optionalString ((v.mode or "") == "ro") ":ro";
   composeVolumes =
     a:
     lib.unique (
@@ -161,9 +164,7 @@ in
                   ports = [
                     "${toString a.port}:${toString (if a.containerPort != null then a.containerPort else a.port)}"
                   ];
-                  volumes =
-                    map (path: "${dataDir a path}:${path}") a.state
-                    ++ map (v: "${volumeDir a v.source}:${v.target}") a.volumes;
+                  volumes = map (path: "${dataDir a path}:${path}") a.state ++ map (volumeOf a) a.volumes;
                   environment = a.env;
                   inherit (a) devices;
                 }
@@ -199,7 +200,7 @@ in
                   {
                     inherit (c) image;
                     environment = c.env;
-                    volumes = map (v: "${volumeDir a v.source}:${v.target}") c.volumes;
+                    volumes = map (volumeOf a) c.volumes;
                     dependsOn = [ a.name ];
                     extraOptions = [ "--network=container:${a.name}" ] ++ c.podmanOptions;
                   }

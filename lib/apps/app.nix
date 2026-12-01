@@ -12,6 +12,7 @@
 {
   lib,
   vars,
+  common,
   nativeSettings,
   webApp,
 }:
@@ -122,7 +123,7 @@ else
       vpnGroups = args.vpnGroups or null;
       stateSizes = state;
       inherit stateOn devices noBackup;
-      env = lib.mapAttrs (_: toString) env;
+      env = common.envValues env;
       state = lib.attrNames state;
     };
     nixlab.appSecrets = lib.mapAttrs (_: keys: { inherit namespace keys; }) secrets;

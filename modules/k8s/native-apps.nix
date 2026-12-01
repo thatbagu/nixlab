@@ -297,7 +297,7 @@ in
             volumes = lib.mkOption {
               type = lib.types.listOf (lib.types.attrsOf lib.types.str);
               default = [ ];
-              description = "Named volumes ({ source; target; }): /var/lib/nixlab/<app>/<source>, kept and backed up.";
+              description = "Named volumes ({ source; target; mode = \"ro\" when read-only; }): /var/lib/nixlab/<app>/<source>, kept and backed up.";
             };
             sidecars = lib.mkOption {
               type = lib.types.attrsOf (
