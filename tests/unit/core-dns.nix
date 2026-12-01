@@ -97,17 +97,23 @@ let
       ) null lab.nixidyEnv.config.nixlab.secrets.declared;
     in
     [
-      (is (
-        lib.hasSuffix "/${a.namespace}/${a.name}.yaml" (toString secret.sopsFile)
-        && secret.key == "stringData/${a.key}"
-        && secret.format == "yaml"
-      ) "native Pi-hole: its admin password is read from the Secret's secrets/k8s/ file (core/dns adminSecret)")
-      (is (
-        template.content == "FTLCONF_webserver_api_password=${m.sops.placeholder.nixlab-pihole-password}\n"
-        && lib.hasPrefix "<SOPS:" m.sops.placeholder.nixlab-pihole-password
-        && lib.elem template.path (lib.toList svc.serviceConfig.EnvironmentFile)
-        && lib.elem "pihole-ftl.service" template.restartUnits
-      ) "native Pi-hole: Pi-hole FTL gets it as an environment file rendered on the node (the store has a placeholder)")
+      (is
+        (
+          lib.hasSuffix "/${a.namespace}/${a.name}.yaml" (toString secret.sopsFile)
+          && secret.key == "stringData/${a.key}"
+          && secret.format == "yaml"
+        )
+        "native Pi-hole: its admin password is read from the Secret's secrets/k8s/ file (core/dns adminSecret)"
+      )
+      (is
+        (
+          template.content == "FTLCONF_webserver_api_password=${m.sops.placeholder.nixlab-pihole-password}\n"
+          && lib.hasPrefix "<SOPS:" m.sops.placeholder.nixlab-pihole-password
+          && lib.elem template.path (lib.toList svc.serviceConfig.EnvironmentFile)
+          && lib.elem "pihole-ftl.service" template.restartUnits
+        )
+        "native Pi-hole: Pi-hole FTL gets it as an environment file rendered on the node (the store has a placeholder)"
+      )
       (is (
         !(lib.any (lib.hasPrefix "FTLCONF_") (lib.attrNames svc.environment))
         && !(m.services.pihole-ftl.settings.webserver.api or { } ? password)
@@ -249,11 +255,14 @@ in
       ) "the ad list: natively loaded from nixpkgs, on Kubernetes Pi-hole's own default (the same list)")
 
       # Pi-hole's admin password: the same generated Secret on both sides.
-      (is (
-        (chartValues catalogKube).admin.existingSecret == (dnsOf catalogKube).adminSecret.name
-        && (chartValues catalogKube).admin.passwordKey == (dnsOf catalogKube).adminSecret.key
-        && (dnsOf catalogKube).adminSecret == (dnsOf catalogNative).adminSecret
-      ) "Pi-hole's admin password: the chart and native Pi-hole read the same Secret (core/dns adminSecret)")
+      (is
+        (
+          (chartValues catalogKube).admin.existingSecret == (dnsOf catalogKube).adminSecret.name
+          && (chartValues catalogKube).admin.passwordKey == (dnsOf catalogKube).adminSecret.key
+          && (dnsOf catalogKube).adminSecret == (dnsOf catalogNative).adminSecret
+        )
+        "Pi-hole's admin password: the chart and native Pi-hole read the same Secret (core/dns adminSecret)"
+      )
     ]
     ++ lib.concatMap nativeAdmin [
       catalogNative

@@ -352,7 +352,8 @@
         name: u: is u.exists "${name}: its main unit (${u.unit}) is a running service of its NixOS module"
       ) nixlabs
       ++ lib.mapAttrsToList (
-        name: u: is u.exists "${name} (the tests' catalog): its main unit (${u.unit}) is a running service of its NixOS module"
+        name: u:
+        is u.exists "${name} (the tests' catalog): its main unit (${u.unit}) is a running service of its NixOS module"
       ) tests
     );
 }
