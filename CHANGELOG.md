@@ -60,6 +60,7 @@ Your settings are read once, typed, with their defaults in one place (`modules/v
   - **An `assertions` in `vars.nix`** is pointed out as a setting nixlab doesn't have, not added to nixlab's checks.
   - **The tunnel without the gateway** (`ingress.enable = false`) and no `nginxIp`: the message says to turn the tunnel off, not the gateway (off already).
 - **The backup schedules' descriptions (#233)** said UTC: `backups.schedule`, `dumpSchedule` and `offsite.schedule` run in the nodes' time zone (as `docs/backups.md` and the template say); only `backups.apps.schedule` is UTC.
+- **Native apps' backup schedule `backups.apps.schedule` with a weekday range from Sunday** (`0 3 * * 0-5`) became `Sun..Fri`, which systemd refuses (its weeks start on Monday): it's now `Sun,Mon..Fri`. A range backwards (`5-1`) is refused with the cron message.
 - **The Settings Reference (#233)** lists `cloudflare.ddns.records`, `nas.shares` and `nodes.<name>.wakeOnLan` (with `interface`) with their descriptions, the VPN users' settings, and shows `<namespace>/<claim>` (it read "list of /").
 
 ## v0.34.0: VPN-only apps, single sign-on for catalog apps, Nextcloud in the catalog
