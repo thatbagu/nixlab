@@ -62,6 +62,9 @@
   built ? "/nix/var/nix/profiles/system",
   nodeKubeconfig ? "/var/lib/rancher/k3s/agent/kubelet.kubeconfig",
   readKubeconfig ? "/var/lib/rancher/k3s/agent/k3scontroller.kubeconfig",
+  # Exists from the drain until the node is back and uncordoned (kept across
+  # the reboot): without it, rejoin has nothing to do at boot.
+  pendingFile ? "/var/lib/nixlab-upgrade/pending",
 }:
 
 let
@@ -143,6 +146,7 @@ let
       ${inWindow}
       run=${esc runDir}
       metrics_dir=${esc metricsDir}
+      ${lib.optionalString drain "pending=${esc pendingFile}"}
       mkdir -p "$run"
       forced=0
       if [[ -e $run/force ]]; then forced=1; rm -f "$run/force"; fi
@@ -233,6 +237,7 @@ let
               ${
                 if drain then
                   ''
+                    mkdir -p "$(dirname "$pending")" && touch "$pending"
                     note draining "$rev" "$started"
                     echo "A reboot is needed: draining this node first (up to ${toString drainSeconds}s)."
                     drained=0 pods=""
@@ -263,7 +268,7 @@ let
                     if [[ $drained != 1 ]]; then
                       echo "DRAIN BLOCKED: these pods didn't leave in time, not rebooting (the new system starts at the next boot):" >&2
                       echo "''${pods:-?}" >&2
-                      uncordon || echo "warning: couldn't uncordon $me" >&2
+                      if uncordon; then rm -f "$pending"; else echo "warning: couldn't uncordon $me" >&2; fi
                       echo staged > "$run/outcome"
                       gate_metrics 0 0 $((skipped_before + 1))
                       exit 0
@@ -316,6 +321,10 @@ let
     inherit runtimeInputs;
     text = ''
       ${common}
+      pending=${esc pendingFile}
+      # Nothing pending (every boot but the one after an upgrade's reboot):
+      # nothing to ask the cluster.
+      [[ -e $pending ]] || exit 0
       # k3s may take a while to answer after a boot.
       for _ in $(seq 120); do
         if node=$(as_node get node "$me" -o json 2>/dev/null); then break; fi
@@ -324,11 +333,12 @@ let
       done
       [[ -n $node ]] || { echo "The API server didn't answer: can't tell whether $me was drained for an upgrade." >&2; exit 1; }
       read -r state rev started <<<"$(jq -r '(.metadata.annotations // {})["nixlab.dev/upgrade"] // "none - 0"' <<<"$node")"
-      case $state in draining | rebooting) ;; *) exit 0 ;; esac
+      case $state in draining | rebooting) ;; *) rm -f "$pending"; exit 0 ;; esac
       ready() { [[ $(as_node get node "$me" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}') == True ]]; }
       for _ in $(seq 180); do ready && break; sleep 5; done
       ready || { echo "$me isn't Ready after 15 minutes: leaving it cordoned." >&2; exit 1; }
       uncordon
+      rm -f "$pending"
       if [[ $state == rebooting && $(readlink -f ${esc booted}) == "$(readlink -f ${esc built})" ]]; then
         echo "Back after the upgrade to $rev: uncordoned."
         note "done" "$rev" "$started"

@@ -79,6 +79,7 @@ let
         metricsDir = "metrics";
         booted = "booted";
         built = "built";
+        pendingFile = "state/pending";
       }
       // args
     );
@@ -128,7 +129,7 @@ let
       reboot ? false,
     }:
     ''
-      rm -rf "$HOME/k" run metrics booted built; mkdir -p "$HOME/k" metrics booted built
+      rm -rf "$HOME/k" run metrics booted built state; mkdir -p "$HOME/k" metrics booted built
       for f in initrd kernel kernel-modules; do
         ln -s /old/$f booted/$f
         ln -s /${if reboot then "new" else "old"}/$f built/$f
@@ -177,6 +178,52 @@ in
         (cfgOf labs.default "tworker").systemd.services ? nixlab-upgrade-rejoin
       ) "after a reboot, a unit uncordons the node")
       (is (!(gateOf labs.single "tmaster").args.drain) "one node alone doesn't drain (nowhere to go)")
+      (is
+        (lib.all
+          (
+            lab:
+            lib.all (
+              n:
+              let
+                c = lab.nixosConfigurations.${n}.config;
+                u = c.systemd.services.nixlab-upgrade-rejoin or null;
+              in
+              # Never a unit the boot waits on.
+              (
+                u == null
+                || (
+                  u.serviceConfig.Type == "simple"
+                  && u.unitConfig.ConditionPathExists == "/var/lib/nixlab-upgrade/pending"
+                  && (u.before or [ ]) == [ ]
+                  && (u.requiredBy or [ ]) == [ ]
+                  && lib.elem "/var/lib/nixlab-upgrade" (
+                    map (
+                      d: if builtins.isAttrs d then d.directory else d
+                    ) c.environment.persistence."/persist".directories
+                  )
+                )
+              )
+            ) (lib.attrNames lab.nixosConfigurations)
+          )
+          (
+            with labs;
+            [
+              default
+              single
+              single-vm
+              multinode-vm
+              minimal
+              nas
+              native-nas
+              no-kubernetes
+              no-kubernetes-multi
+              longhorn-vm
+              ha
+            ]
+          )
+        )
+        "the boot-time uncordon never holds up the boot (every lab shape): started, not awaited; skipped unless a drain is pending"
+      )
       (is (
         let
           c = cfgOf labs.no-kubernetes-multi "tworker";
@@ -490,6 +537,7 @@ in
             [ ${lineOf "^evict"} -lt ${lineOf "^annotate tworker rebooting r1"} ]
             [ ${lineOf "^annotate tworker rebooting r1"} -lt ${lineOf "^shutdown -r +1"} ]
             grep -cx rebooting run/outcome >/dev/null
+            [ -e state/pending ]
           '';
         }
         {
@@ -515,6 +563,7 @@ in
             nixlab-upgrade-rejoin
             [ ${lineOf "^patch .*unschedulable\":false"} -gt 0 ]
             grep -cx 'annotate tworker done r1 200' ${log} >/dev/null
+            [ ! -e state/pending ]
           '';
         }
         {
@@ -530,17 +579,27 @@ in
                 })
               )
             } > "$HOME/k/me.json"
+            mkdir -p state && touch state/pending
             nixlab-upgrade-rejoin 2> err
             grep -c 'unschedulable":false' ${log} >/dev/null
             grep -cx 'annotate tworker failed r1 200' ${log} >/dev/null
           '';
         }
         {
-          desc = "a node that wasn't drained for an upgrade is left alone at boot";
+          desc = "a node with no drain pending is left alone at boot, without asking the cluster";
           succeed = ''
             ${fresh { }}
+            printf '%s' ${
+              esc (
+                builtins.toJSON (node {
+                  name = "tworker";
+                  upgrade = "rebooting r1 200";
+                  cordoned = true;
+                })
+              )
+            } > "$HOME/k/me.json"
             nixlab-upgrade-rejoin
-            [ ! -e ${log} ]
+            [ ! -e ${log} ] && [ ! -e "$HOME/k/kubeconfigs" ]
           '';
         }
         {
@@ -557,6 +616,7 @@ in
             [ ${lineOf "unschedulable\":true"} -lt ${lineOf "unschedulable\":false"} ]
             grep -cx staged run/outcome >/dev/null
             grep -cx 'nixlab_upgrade_skipped_runs 1' metrics/upgrade-gate.prom >/dev/null
+            [ ! -e state/pending ]
           '';
         }
       ];
