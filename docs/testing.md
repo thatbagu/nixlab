@@ -61,7 +61,7 @@ The VM tests, by area:
 | The cluster | `vm-cluster` (k3s, secrets, Argo CD bootstrap, every object accepted), `vm-multinode`, `vm-ha` (three masters, one powered off), `vm-single`, `vm-minimal` (every layer off), `vm-flux-bootstrap`, `vm-cilium-bootstrap`, `vm-bootstrap`, `vm-gitops-switch` (Argo CD ↔ Flux on a running cluster) |
 | Installing and lifecycle | `vm-install`, `vm-install-encrypted` (TPM unlock), `vm-netboot`, `vm-upgrade` (from the previous release's deployed state) |
 | Network and access | `vm-gateway` (HTTPS, the edge proxy, the client's real address), `vm-sso`, `vm-auth`, `vm-tailscale`, `vm-tunnel` |
-| Data | `vm-longhorn` (a backup restored byte for byte), `vm-app-backups`, `vm-cold-restore`, `vm-nas`, `vm-nas-app`, `vm-move-app` |
+| Data | `vm-longhorn` (a backup restored byte for byte), `vm-app-backups`, `vm-cold-restore`, `vm-nas`, `vm-nas-app` |
 | Apps | `vm-catalog-*`, `vm-compose-app`, `vm-compose-native`, `vm-native-app`, `vm-devices`, `vm-status-page` |
 | Without Kubernetes | `vm-no-kubernetes`, `vm-no-kubernetes-multi` (two machines), `vm-native-vpn`, `vm-native-monitoring` |
 | Operations | `vm-monitoring`, `vm-monitoring-full` (an alert reaches a webhook), `vm-power` (a UPS power cut) |

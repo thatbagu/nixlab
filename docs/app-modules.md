@@ -71,6 +71,8 @@ What it renders:
 | `syncWave` | `4` | see [Sync waves](#sync-waves) |
 | `extraResources` | `[ ]` | more Kubernetes objects for the app, as attrsets |
 
+**Its selector stays the same:** the Deployment's and Service's selector is `app.kubernetes.io/name: <name>`, nothing else (`labels` go on the Deployment and its pods, not in it), in every nixlab release. Kubernetes can't change a Deployment's selector, so an app keeps updating in place across upgrades; a test holds nixlab to it (`web-app-selector`). Moving an app, at the same name, to something with another selector (a Helm chart's) replaces its Deployment: the masters delete the old one once, for the GitOps controller to create the new one ([When an update breaks something](./updates-basics.md#when-an-update-breaks-something)).
+
 ## `nixlab.app`
 
 One description, two places to run (`runtime`). On Kubernetes it is `webApp` (`state` becomes `storage`, and every `webApp` option above applies). Natively, it becomes a systemd service on `node`: the image under Podman, or a NixOS module (`nixos`), with Caddy (no Kubernetes) or the Kubernetes gateway (at the node's `address`) in front.

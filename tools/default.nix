@@ -188,12 +188,6 @@ let
         details = "Writes apps/<name>.nix with the image pinned by digest. Commit and push: Argo CD deploys it.";
       }
       {
-        name = "move-app";
-        usage = "nixlab move-app <app> native|kubernetes [--node <hostname>] [--dry-run]";
-        about = "Move an app between Kubernetes and running natively, with its data";
-        details = "The data is copied before the switch (an app on Kubernetes stops first, its GitOps paused); then it sets runtime (and node) in the app's file, or says what to set in vars.nix for a catalog app: commit and push. Not for Compose apps.";
-      }
-      {
         name = "routes";
         usage = "nixlab routes [--json]";
         about = "List every app's address, where it runs, and its backups";
@@ -262,7 +256,6 @@ else
       secrets = import ./secrets.nix args;
       status = import ./status.nix args;
       upgrade = import ./upgrade.nix args;
-      move-app = import ./move-app.nix args;
       routes = import ./routes.nix args;
       doctor = import ./doctor.nix args;
       add-node = import ./add-node.nix args;

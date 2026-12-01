@@ -290,6 +290,15 @@
             description = "It waited too long for the nodes before it (not Ready, still upgrading), or its pods couldn't leave before a reboot. journalctl -u nixos-upgrade says which.";
           };
         }
+        {
+          # A catalog app's NixOS image is built by the nodes, at their
+          # switch, and never pulled: the render may deploy it first.
+          alert = "NixlabCatalogImageMissing";
+          expr = ''max_over_time(kube_pod_container_status_waiting_reason{reason="ErrImageNeverPull"}[5m]) >= 1'';
+          for = "15m";
+          labels.severity = "warning";
+          annotations.summary = "{{ $labels.namespace }}/{{ $labels.pod }}: its catalog image isn't on its node yet: run nix run .#upgrade (or wait for the nightly upgrade)";
+        }
       ];
     }
     {
