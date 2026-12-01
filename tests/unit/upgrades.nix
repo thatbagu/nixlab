@@ -189,18 +189,16 @@ in
                 u = c.systemd.services.nixlab-upgrade-rejoin or null;
               in
               # Never a unit the boot waits on.
-              (
-                u == null
-                || (
-                  u.serviceConfig.Type == "simple"
-                  && u.unitConfig.ConditionPathExists == "/var/lib/nixlab-upgrade/pending"
-                  && (u.before or [ ]) == [ ]
-                  && (u.requiredBy or [ ]) == [ ]
-                  && lib.elem "/var/lib/nixlab-upgrade" (
-                    map (
-                      d: if builtins.isAttrs d then d.directory else d
-                    ) c.environment.persistence."/persist".directories
-                  )
+              u == null
+              || (
+                u.serviceConfig.Type == "simple"
+                && u.unitConfig.ConditionPathExists == "/var/lib/nixlab-upgrade/pending"
+                && (u.before or [ ]) == [ ]
+                && (u.requiredBy or [ ]) == [ ]
+                && lib.elem "/var/lib/nixlab-upgrade" (
+                  map (
+                    d: if builtins.isAttrs d then d.directory else d
+                  ) c.environment.persistence."/persist".directories
                 )
               )
             ) (lib.attrNames lab.nixosConfigurations)
