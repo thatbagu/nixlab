@@ -10,19 +10,18 @@
 # k3s isn't under test here (native apps don't need it).
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
 }:
 
 let
   inherit (pkgs) lib;
-  alpine = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json))
-    .vm-app-backups.alpine;
+  inherit ((import ./images.nix { inherit pkgs; }).vm-app-backups) alpine;
   # The same lab with the app on either node.
   labOn =
     node:
-    mkTestLab {
-      secretsFile = ./secrets.yaml;
+    mkVmLab {
       overrides = {
         nodes = {
           tmaster.address = "192.168.1.1";
@@ -46,7 +45,7 @@ let
           nixlab.app {
             name = "notes";
             port = 8080;
-            image = import ./image-ref.nix "vm-app-backups" "alpine";
+            image = alpine.ref;
             command = [
               "sh"
               "-c"
@@ -71,38 +70,22 @@ let
     name:
     { config, extendModules, ... }:
     {
-      imports = labs.tworker.modulesFor name;
+      imports = [
+        (vmNode labs.tworker name {
+          persist = 1024;
+          # The master's pool's two disks.
+          extraDisks = lib.optionals (name == "tmaster") [
+            2048
+            2048
+          ];
+        })
+      ];
       options.nixlabTest.appOn = lib.mkOption {
         type = lib.types.str;
         default = "tworker";
       };
       config = {
         _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.tworker.specialArgsFor name);
-        virtualisation = {
-          memorySize = 2048;
-          emptyDiskImages =
-            if name == "tmaster" then
-              [
-                1024
-                2048
-                2048
-              ]
-            else
-              [ 1024 ];
-          fileSystems."/persist" = {
-            device = "/dev/vdb";
-            fsType = "ext4";
-            autoFormat = true;
-            neededForBoot = true;
-          };
-        };
-        system.activationScripts = {
-          vmTestAgeKey.text = ''
-            install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-          '';
-          setupSecrets.deps = [ "vmTestAgeKey" ];
-          setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-        };
         # Not under test: k3s, and the master's setup units that wait for it
         # (they'd keep multi-user.target from being reached, and switching only
         # starts new units wanted by active targets).

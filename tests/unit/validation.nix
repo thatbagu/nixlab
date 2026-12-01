@@ -2,25 +2,23 @@
 {
   allLayersOff,
   baseVars,
+  derivedOf,
   expect,
   is,
   k8sVars,
   lib,
   mkTestLab,
+  renders,
   singleNode,
+  typeVars,
   variants,
 }:
 
 let
   # vars.nix against its typed options, with some settings changed.
-  typedVars =
-    changes:
-    import ../../modules/vars { inherit lib; } { vars = lib.recursiveUpdate baseVars changes; };
+  typedVars = changes: typeVars { vars = lib.recursiveUpdate baseVars changes; };
   # A setting its type refuses (the module system's message names it).
   refused = changes: !(builtins.tryEval ((typedVars changes).check true)).success;
-  # The modules' view (what's derived) of a whole vars.nix.
-  derivedOf =
-    vars: (import ../../modules/vars { inherit lib; } { inherit vars; }).vars._nixlab.derived;
 in
 {
   # The checking itself: settings against their types, typos, the template's
@@ -73,7 +71,7 @@ in
     ) "the example domain without Cloudflare is fine")
     (is (
       let
-        t = import ../../modules/vars { inherit lib; } {
+        t = typeVars {
           vars = baseVars // {
             myapp.replicas = 3;
           };
@@ -93,7 +91,7 @@ in
     ) "extraVarsModules: settings of your own are typed and passed on")
     (is (
       let
-        t = import ../../modules/vars { inherit lib; } {
+        t = typeVars {
           vars = baseVars // {
             myapp.replicas = 0;
           };
@@ -118,7 +116,7 @@ in
     (is (
       let
         once = (typedVars { }).vars;
-        twice = (import ../../modules/vars { inherit lib; } { vars = once; }).vars;
+        twice = (typeVars { vars = once; }).vars;
       in
       removeAttrs twice [ "_nixlab" ] == removeAttrs once [ "_nixlab" ]
       && twice._nixlab.derived.errors == once._nixlab.derived.errors
@@ -136,7 +134,7 @@ in
     ) "what's derived can't be set in vars.nix: derived and _nixlab are pointed out and ignored")
     (is (
       let
-        t = import ../../modules/vars { inherit lib; } {
+        t = typeVars {
           vars = baseVars // {
             derived = 2;
           };
@@ -167,14 +165,12 @@ in
     (is (refused { gitops.engine = "fluxcd"; }) "an unknown GitOps engine is refused")
     (is ((k8sVars allLayersOff).errors == [ ]) "everything off is a valid setup")
     (is (
-      !(builtins.tryEval
-        (mkTestLab {
-          overrides = {
-            vpn.enable = false;
-            sso.enable = true;
-          };
-        }).nixidyEnv.environmentPackage.drvPath
-      ).success
+      !(renders (mkTestLab {
+        overrides = {
+          vpn.enable = false;
+          sso.enable = true;
+        };
+      }))
     ) "the render refuses a broken combination")
     (is (
       !(builtins.tryEval
@@ -203,21 +199,19 @@ in
     ) "exposure: \"vpn\" without the VPN and unknown levels are refused, with what to use")
     (is (lib.all (
       exposure:
-      !(builtins.tryEval
-        (mkTestLab {
-          extraAppModules = [
-            (
-              { nixlab, ... }:
-              nixlab.webApp {
-                name = "x";
-                image = "x";
-                port = 80;
-                inherit exposure;
-              }
-            )
-          ];
-        }).nixidyEnv.environmentPackage.drvPath
-      ).success
+      !(renders (mkTestLab {
+        extraAppModules = [
+          (
+            { nixlab, ... }:
+            nixlab.webApp {
+              name = "x";
+              image = "x";
+              port = 80;
+              inherit exposure;
+            }
+          )
+        ];
+      }))
     ) [ "everyone" ]) "exposure: a webApp with an unknown level is refused")
     (is (
       !(builtins.tryEval ((typedVars { apps.jellyfin.exposure = "everyone"; }).check true)).success
@@ -446,9 +440,9 @@ in
       ]
     ) "VPN users outside the subnet are reported")
     (is (
-      !(builtins.tryEval
-        (mkTestLab { overrides.vpn.subnet = "10.8.0.0/24"; }).nixidyEnv.environmentPackage.drvPath
-      ).success
+      !(renders (mkTestLab {
+        overrides.vpn.subnet = "10.8.0.0/24";
+      }))
     ) "the render refuses VPN users outside the subnet")
     (is
       (
@@ -687,14 +681,12 @@ in
       (k8sVars variants.backups-nfs-offsite.overrides).backups.errors == [ ]
     ) "a valid NFS + off-site setup has no errors")
     (is (
-      !(builtins.tryEval
-        (mkTestLab {
-          overrides.backups = {
-            enable = true;
-            target = "ftp://nope";
-          };
-        }).nixidyEnv.environmentPackage.drvPath
-      ).success
+      !(renders (mkTestLab {
+        overrides.backups = {
+          enable = true;
+          target = "ftp://nope";
+        };
+      }))
     ) "the render refuses an invalid backup target")
   ];
 }

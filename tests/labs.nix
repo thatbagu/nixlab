@@ -143,21 +143,96 @@ let
         ;
     };
   mkTestLab = args: mkNixlab (testLabArgs args);
+  # Whether a lab renders (it isn't refused), and whether mkTestLab refuses
+  # these arguments.
+  renders = lab: (builtins.tryEval lab.nixidyEnv.environmentPackage.drvPath).success;
+  refused = args: !(renders (mkTestLab args));
+  # A VM test's lab, with the VM tests' encrypted secrets (vm/secrets.yaml).
+  mkVmLab = args: mkTestLab ({ secretsFile = ./vm/secrets.yaml; } // args);
 
+  # A lab's node as a VM test machine (a module; memory, cores and diskSize
+  # as virtualisation's). The VM replaces the disko layout: /persist gets its
+  # own disk like on a real node (/dev/vdb, persist MiB; extraDisks come
+  # after it), where k3s' datastore and images live (impermanence). The
+  # published test-only key (vm/secrets.yaml is encrypted to it) goes where
+  # real nodes keep theirs, before sops-nix decrypts anything (sops-nix
+  # refuses a key file in the Nix store). images: preloaded into k3s, with
+  # its own (the VMs have no internet).
+  vmNode =
+    lab: name:
+    {
+      memory ? 2048,
+      persist ? 2048,
+      cores ? null,
+      diskSize ? null,
+      extraDisks ? [ ],
+      images ? null,
+    }:
+    {
+      imports = lab.modulesFor name;
+      virtualisation = {
+        memorySize = memory;
+        emptyDiskImages = [ persist ] ++ extraDisks;
+        fileSystems."/persist" = {
+          device = "/dev/vdb";
+          fsType = "ext4";
+          autoFormat = true;
+          neededForBoot = true;
+        };
+      }
+      // lib.optionalAttrs (cores != null) { inherit cores; }
+      // lib.optionalAttrs (diskSize != null) { inherit diskSize; };
+      system.activationScripts = {
+        vmTestAgeKey.text = ''
+          install -D -m 0400 ${./vm/age-key.txt} /persist/etc/sops-nix/keys.txt
+        '';
+        setupSecrets.deps = [ "vmTestAgeKey" ];
+        setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
+      };
+    }
+    // lib.optionalAttrs (images != null) {
+      services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    };
+
+  # The master alone, at a fixed address (replace.nodes.tmaster).
+  soloMaster = address: {
+    hostname = "tmaster";
+    master = true;
+    disk = "/dev/vda";
+    tags = [
+      "homelab"
+      "master"
+    ];
+    inherit address;
+  };
   # One machine with the whole platform (profile = "single").
   singleNode = {
     overrides.profile = "single";
-    replace.nodes.tmaster = {
-      hostname = "tmaster";
-      master = true;
-      disk = "/dev/vda";
-      tags = [
-        "homelab"
-        "master"
-      ];
-      address = "192.168.1.50";
-    };
+    replace.nodes.tmaster = soloMaster "192.168.1.50";
   };
+  # One machine without Kubernetes (with soloMaster): no Cloudflare (the
+  # internal CA) and no Pi-hole.
+  nativeSingle = {
+    profile = "single";
+    kubernetes.enable = false;
+    cloudflare.enable = false;
+    pihole.enable = false;
+  };
+  # whoami as a native app on the master, on 8080; extra: more of its settings.
+  whoamiNative =
+    extra:
+    { nixlab, ... }:
+    nixlab.app (
+      {
+        name = "whoami";
+        port = 8080;
+        image = "docker.io/traefik/whoami:v1.11.0";
+        env.WHOAMI_PORT_NUMBER = 8080;
+        runtime = "native";
+        node = "tmaster";
+      }
+      // extra
+    );
 
   # Node names differ from hostnames, as in the template's example
   # (nodes.master.hostname = "mymaster").
@@ -379,34 +454,25 @@ let
       };
     };
     extraAppModules = [
+      (whoamiNative { })
       (
-        { lib, nixlab, ... }:
-        lib.mkMerge [
-          (nixlab.app {
-            name = "whoami";
-            port = 8080;
-            image = "docker.io/traefik/whoami:v1.11.0";
-            env.WHOAMI_PORT_NUMBER = 8080;
-            runtime = "native";
-            node = "tmaster";
-          })
-          (nixlab.app {
-            name = "kuma";
-            port = 3001;
-            state."/var/lib/uptime-kuma" = "1Gi";
-            nixos = {
-              services.uptime-kuma = {
-                enable = true;
-                settings = {
-                  PORT = "3001";
-                  HOST = "0.0.0.0";
-                };
+        { nixlab, ... }:
+        nixlab.app {
+          name = "kuma";
+          port = 3001;
+          state."/var/lib/uptime-kuma" = "1Gi";
+          nixos = {
+            services.uptime-kuma = {
+              enable = true;
+              settings = {
+                PORT = "3001";
+                HOST = "0.0.0.0";
               };
             };
-            runtime = "native";
-            node = "tmaster";
-          })
-        ]
+          };
+          runtime = "native";
+          node = "tmaster";
+        }
       )
     ];
   };
@@ -419,16 +485,7 @@ let
       profile = "single";
       cloudflare.enable = false;
     };
-    replace.nodes.tmaster = {
-      hostname = "tmaster";
-      master = true;
-      disk = "/dev/vda";
-      tags = [
-        "homelab"
-        "master"
-      ];
-      address = "192.168.1.2";
-    };
+    replace.nodes.tmaster = soloMaster "192.168.1.2";
     extraAppModules = [ gatewayVmApp ];
   };
 
@@ -527,12 +584,6 @@ let
         }
       )
     ];
-  };
-
-  # The install VM test's setup: just k3s, and the worker installs onto the
-  # target VM's empty second disk.
-  installVmOverrides = allLayersOff // {
-    nodes.tworker.disk = "/dev/vdb";
   };
 
   allChannels = {
@@ -737,27 +788,16 @@ let
         nodes.tworker.address = "192.168.1.11";
       };
       extraAppModules = [
+        (whoamiNative { })
         (
           { nixlab, ... }:
-          {
-            imports = [
-              (nixlab.app {
-                name = "whoami";
-                port = 8080;
-                image = "docker.io/traefik/whoami:v1.11.0";
-                runtime = "native";
-                node = "tmaster";
-                env.WHOAMI_PORT_NUMBER = 8080;
-              })
-              (nixlab.app {
-                name = "echo";
-                port = 8081;
-                image = "docker.io/traefik/whoami:v1.11.0";
-                runtime = "native";
-                node = "tworker";
-                env.WHOAMI_PORT_NUMBER = 8081;
-              })
-            ];
+          nixlab.app {
+            name = "echo";
+            port = 8081;
+            image = "docker.io/traefik/whoami:v1.11.0";
+            runtime = "native";
+            node = "tworker";
+            env.WHOAMI_PORT_NUMBER = 8081;
           }
         )
       ];
@@ -769,16 +809,7 @@ let
         kubernetes.enable = false;
         nodes.tmaster.address = "192.168.1.10";
       };
-      replace.nodes.tmaster = {
-        hostname = "tmaster";
-        master = true;
-        disk = "/dev/vda";
-        tags = [
-          "homelab"
-          "master"
-        ];
-        address = "192.168.1.10";
-      };
+      replace.nodes.tmaster = soloMaster "192.168.1.10";
       extraAppModules = [
         (
           { nixlab, ... }:
@@ -984,16 +1015,7 @@ let
           };
         };
       };
-      replace.nodes.tmaster = {
-        hostname = "tmaster";
-        master = true;
-        disk = "/dev/vda";
-        tags = [
-          "homelab"
-          "master"
-        ];
-        address = "192.168.1.10";
-      };
+      replace.nodes.tmaster = soloMaster "192.168.1.10";
     };
     # Native apps (nixlab.app runtime = "native"): a container and a NixOS
     # module on the master, backed up, next to a Kubernetes one.
@@ -1277,12 +1299,17 @@ let
       + lib.concatStrings (lib.mapAttrsToList (k: v: "  ${k}: ${builtins.toJSON v}\n") s.literals)
     ) env.config.nixlab.secrets.declared;
   secretsScript = lab: secretsScriptOf lab.nixidyEnv;
-  # vars.nix as typed settings (modules/vars), the way mkNixlab hands them
-  # to the modules (userVars).
-  typedVars = vars: (import ../modules/vars { inherit lib; } { inherit vars; }).vars;
-  # vars.nix -> internal settings, the way the modules see them.
-  k8sVars =
-    overrides: import ../modules/vars/derive.nix (typedVars (lib.recursiveUpdate baseVars overrides));
+  # vars.nix through its typed options (modules/vars: { vars, extraCatalog,
+  # extraVarsModules }): .vars, .check and .warnings.
+  typeVars = import ../modules/vars { inherit lib; };
+  # vars.nix as typed settings, the way mkNixlab hands them to the modules
+  # (userVars); typedVarsWith: with your catalog entries (extraCatalog).
+  typedVarsWith = extraCatalog: vars: (typeVars { inherit vars extraCatalog; }).vars;
+  typedVars = typedVarsWith null;
+  # A whole vars.nix -> internal settings, the way the modules see them;
+  # k8sVars: baseVars with these overrides.
+  derivedOf = vars: (typedVars vars)._nixlab.derived;
+  k8sVars = overrides: derivedOf (lib.recursiveUpdate baseVars overrides);
 in
 {
   inherit
@@ -1290,11 +1317,20 @@ in
     templateSecretsData
     tools
     baseVars
+    typeVars
+    typedVarsWith
     typedVars
     testSecrets
     testLabArgs
     mkTestLab
+    renders
+    refused
+    mkVmLab
+    vmNode
+    soloMaster
     singleNode
+    nativeSingle
+    whoamiNative
     renamedNodes
     allLayersOff
     ssoVmOverrides
@@ -1311,7 +1347,6 @@ in
     longhornVmOverrides
     bootstrapVm
     appBackupsVm
-    installVmOverrides
     allChannels
     variants
     labs
@@ -1325,6 +1360,7 @@ in
     foreignLab
     secretsScriptOf
     secretsScript
+    derivedOf
     k8sVars
     ;
 }

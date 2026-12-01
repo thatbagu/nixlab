@@ -19,17 +19,30 @@
 # The image path isn't run anywhere else: this is its end-to-end check.
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
-  overrides,
+  vmNode,
+  allLayersOff,
 }:
 
 let
   inherit (pkgs) lib;
   images = (import ./images.nix { inherit pkgs; }).vm-native-app;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
-    inherit overrides;
+  lab = mkVmLab {
+    overrides = allLayersOff // {
+      metallb.enable = true;
+      ingress.enable = true;
+      certManager.enable = true;
+      # (The test network's only machine: .1.)
+      nodes.tmaster.address = "192.168.1.1";
+      apps.forgejo = {
+        enable = true;
+        nixosImage = true;
+        # Its timer: checked 2 minutes after boot (no internet: it fails
+        # to mirror, and says so).
+        mirrors = [ "https://example.invalid/nixlab.git" ];
+      };
+    };
   };
   k = "k3s kubectl";
   ns = "${k} -n forgejo";
@@ -73,30 +86,19 @@ testLib.mkVmTest {
   specialArgs = lab.specialArgsFor "tmaster";
 
   node = {
-    imports = lab.modulesFor "tmaster" ++ [ upgradeStubs ];
-    virtualisation = {
-      memorySize = 5120;
-      cores = 4;
-      diskSize = 12288;
-      emptyDiskImages = [ 12288 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 5120;
+        cores = 4;
+        diskSize = 12288;
+        persist = 12288;
+        # The platform's images; Forgejo's is built here (mkNixlab adds it).
+        images = builtins.attrValues images;
+      })
+      upgradeStubs
+    ];
     networking.firewall.allowedTCPPorts = [ 7946 ];
     networking.firewall.allowedUDPPorts = [ 7946 ];
-    # The platform's images; Forgejo's is built here (mkNixlab adds it).
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
     modules.k8s.stripImageDigests = true;
     environment.systemPackages = [ pkgs.curl ];
   };

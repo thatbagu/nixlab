@@ -7,50 +7,38 @@
 #   scheduled and starts
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
-  overrides,
+  vmNode,
+  haOverrides,
 }:
 
 let
-  images = (import ./images.nix { inherit pkgs; }).vm-ha;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
-    inherit overrides;
+  images = import ./images.nix { inherit pkgs; };
+  lab = mkVmLab {
+    overrides = haOverrides;
   };
   k = "k3s kubectl";
   # Each machine is a real node configuration. nixlab passes the hostname as a
   # module argument, so each machine gets its own (instead of the test's
   # shared specialArgs).
   machine = name: {
-    imports = lab.modulesFor name;
+    imports = [
+      (vmNode lab name {
+        memory = 2560;
+        cores = 2;
+        diskSize = 4096;
+        persist = 6144;
+        images = builtins.attrValues images.vm-ha;
+      })
+    ];
     _module.args = lab.specialArgsFor name;
-    virtualisation = {
-      memorySize = 2560;
-      cores = 2;
-      diskSize = 4096;
-      emptyDiskImages = [ 6144 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
     # Prove nothing needs mDNS.
     services.avahi.enable = pkgs.lib.mkForce false;
     # Nor the test framework's own /etc/hosts entries for the machines (its
     # networking.extraHosts): names resolve only through nixlab's
     # (networking.hosts, from nodes.<name>.address).
     networking.extraHosts = pkgs.lib.mkForce "";
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
   };
   # A check that all three nodes are Ready control-plane + etcd members.
   readyMasters =

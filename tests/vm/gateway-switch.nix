@@ -9,25 +9,53 @@
 #   Envoy listeners), and the Gateway uses the new class
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
-  labArgs,
+  vmNode,
+  allLayersOff,
 }:
 
 let
   inherit (pkgs) lib;
+  labArgs = impl: {
+    overrides = allLayersOff // {
+      gitops.enable = true;
+      ingress = {
+        enable = true;
+        implementation = impl;
+      };
+      certManager.enable = true;
+      cloudflare.enable = false;
+      network.stack = "cilium";
+      nodes.tmaster.address = "192.168.1.1";
+      gitRepository = "http://192.168.1.1:8000/rendered.git";
+    };
+    # Public: on the main Gateway (nginxIp) with either implementation
+    # (with Cilium's, a lan app moves to the lan Gateway's address).
+    extraAppModules = [
+      (
+        { nixlab, ... }:
+        nixlab.webApp {
+          name = "whoami";
+          image = "docker.io/traefik/whoami:v1.11.0";
+          port = 80;
+          exposure = "public";
+        }
+      )
+    ];
+  };
   labs = {
-    traefik = mkTestLab (labArgs "traefik");
-    cilium = mkTestLab (labArgs "cilium");
+    traefik = mkVmLab (labArgs "traefik");
+    cilium = mkVmLab (labArgs "cilium");
   };
   envOf = impl: labs.${impl}.nixidyEnv.environmentPackage;
   # Only what this lab runs: k3s imports every preloaded image before it
   # starts the pod network (a whole group takes most of the test's time).
-  images =
+  preloaded =
     let
-      group = (builtins.fromJSON (builtins.readFile ./images.json)).vm-cilium-bootstrap;
+      group = (import ./images.nix { inherit pkgs; }).vm-cilium-bootstrap;
     in
-    map (n: pkgs.dockerTools.pullImage group.${n}) [
+    map (n: group.${n}) [
       "cilium"
       "cilium-envoy"
       "operator-generic"
@@ -107,33 +135,21 @@ testLib.mkVmTest {
   node =
     { config, extendModules, ... }:
     {
-      imports = labs.traefik.modulesFor "tmaster";
+      imports = [
+        (vmNode labs.traefik "tmaster" {
+          memory = 8192;
+          cores = 6;
+          diskSize = 8192;
+          persist = 8192;
+          images = preloaded;
+        })
+      ];
       options.nixlabTest.impl = lib.mkOption {
         type = lib.types.str;
         default = "traefik";
       };
       config = {
         _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.traefik.specialArgsFor "tmaster");
-        virtualisation = {
-          memorySize = 8192;
-          cores = 6;
-          diskSize = 8192;
-          emptyDiskImages = [ 8192 ];
-          fileSystems."/persist" = {
-            device = "/dev/vdb";
-            fsType = "ext4";
-            autoFormat = true;
-            neededForBoot = true;
-          };
-        };
-        system.activationScripts = {
-          vmTestAgeKey.text = ''
-            install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-          '';
-          setupSecrets.deps = [ "vmTestAgeKey" ];
-          setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-        };
-        services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
         modules.k8s.stripImageDigests = true;
         system.switch.enable = true;
         environment.systemPackages = [

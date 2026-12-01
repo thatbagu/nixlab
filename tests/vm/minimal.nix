@@ -4,15 +4,15 @@
 # directory, and must answer over HTTP.
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   allLayersOff,
 }:
 
 let
-  images = (import ./images.nix { inherit pkgs; }).vm-minimal;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  images = import ./images.nix { inherit pkgs; };
+  lab = mkVmLab {
     overrides = allLayersOff;
     extraAppModules = [
       (
@@ -34,27 +34,14 @@ testLib.mkVmTest {
   specialArgs = lab.specialArgsFor "tmaster";
 
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 2048;
-      cores = 2;
-      diskSize = 4096;
-      emptyDiskImages = [ 8192 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    imports = [
+      (vmNode lab "tmaster" {
+        cores = 2;
+        diskSize = 4096;
+        persist = 8192;
+        images = builtins.attrValues images.vm-minimal;
+      })
+    ];
     environment.systemPackages = [ pkgs.curl ];
   };
 

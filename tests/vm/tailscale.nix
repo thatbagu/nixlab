@@ -10,14 +10,14 @@
 # - the node's tailnet identity is kept on /persist
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
 }:
 
 let
   inherit (pkgs) lib;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     overrides.tailscale = {
       enable = true;
       loginServer = "https://headscale";
@@ -44,27 +44,12 @@ testLib.mkVmTest {
   specialArgs = lab.specialArgsFor "tmaster";
 
   node = {
-    imports = lab.modulesFor "tmaster";
+    imports = [ (vmNode lab "tmaster" { }) ];
     virtualisation = {
       vlans = [
         1
         2
       ];
-      memorySize = 2048;
-      emptyDiskImages = [ 2048 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
     };
     services.tailscale.authKeyFile = lib.mkForce keyFile;
     security.pki.certificateFiles = [ "${cert}/cert.pem" ];
@@ -132,102 +117,52 @@ testLib.mkVmTest {
     };
   };
 
-  subtests = [
-    {
-      name = "the master joins the tailnet and advertises the LAN";
-      steps = [
-        {
-          on = "headscale";
-          waitForUnit = "headscale.service";
-        }
-        {
-          on = "headscale";
-          waitUntil = "curl -fsk https://headscale/health";
-        }
-        {
-          on = "headscale";
-          succeed = "headscale users create home";
-        }
-        {
-          on = "headscale";
-          desc = "a reusable key, like the one in secrets.yaml";
-          succeed = "headscale preauthkeys create --user \"$(headscale users list -o json | jq -r '.[0].id')\" --reusable > /tmp/key";
-        }
-        {
-          copy = {
-            from = "headscale";
-            path = "/tmp/key";
-            to = "tmaster";
-            dest = keyFile;
-          };
-        }
-        { succeed = "systemctl restart tailscaled-autoconnect.service"; }
-        {
-          waitUntil = "tailscale status --json | jq -e '.BackendState == \"Running\"'";
-          timeout = 120;
-        }
-        {
-          desc = "it offers the LAN as a route";
-          waitUntil = "tailscale debug prefs | jq -e '.AdvertiseRoutes | index(\"192.168.2.0/24\")'";
-        }
-        {
-          desc = "its tailnet identity lives on /persist";
-          succeed = "test -n \"$(ls -A /persist/var/lib/tailscale)\"";
-        }
-      ];
-    }
-    {
-      name = "the client reaches the LAN through it";
-      steps = [
-        {
-          desc = "the master itself is on the LAN";
-          waitUntil = "ping -4 -c1 -W2 lanhost";
-        }
-        {
-          on = "client";
-          desc = "not directly: the client isn't on the LAN";
-          fail = "ping -4 -c1 -W2 lanhost";
-        }
-        {
-          copy = {
-            from = "headscale";
-            path = "/tmp/key";
-            to = "client";
-            dest = "/tmp/key";
-          };
-        }
-        {
-          on = "client";
-          succeed = "tailscale up --login-server https://headscale --auth-key \"$(cat /tmp/key)\" --accept-routes";
-        }
-        {
-          on = "headscale";
-          desc = "approve the route (Tailscale: autoApprovers in your ACL, see docs/remote-access.md)";
-          waitUntil = "id=$(headscale nodes list -o json | jq -r '.[] | select(.name == \"tmaster\" or .given_name == \"tmaster\") | .id') && [ -n \"$id\" ] && headscale nodes approve-routes --identifier \"$id\" --routes 192.168.2.0/24";
-          timeout = 60;
-        }
-        # (IPv4: the advertised LAN; the test network also gives lanhost an
-        # IPv6 address, which isn't routed.)
-        {
-          on = "client";
-          desc = "through the tailnet";
-          waitUntil = "ping -4 -c1 -W2 lanhost";
-          timeout = 120;
-        }
-      ];
-    }
-  ];
+  testScript = ''
+    # A file from one machine to another (root-only).
+    def copy(path, frm, to, dest):
+        content = frm.succeed(f"cat {path}").strip()
+        to.succeed(f"install -D -m 0400 /dev/stdin {dest} <<'NIXLAB_EOF'\n{content}\nNIXLAB_EOF")
 
-  onFailure = [
-    "tailscale status; tailscale debug prefs | head -40; journalctl -u tailscaled -u tailscaled-autoconnect --no-pager | tail -30"
-    "ip -br addr; ip route; sysctl net.ipv4.ip_forward net.ipv4.conf.all.rp_filter; iptables -S; iptables -t nat -S; iptables -S FORWARD -v"
-    {
-      on = "headscale";
-      cmd = "headscale nodes list; headscale nodes list -o json | head -60; journalctl -u headscale --no-pager | tail -30";
-    }
-    {
-      on = "client";
-      cmd = "tailscale status; ip route show table 52; ip route; tailscale ping -c 3 100.64.0.1; ping -c1 -W2 100.64.0.1; tailscale status --json | jq '.Peer[] | {HostName, PrimaryRoutes, AllowedIPs, CurAddr, Relay, Active}'; tailscale debug netmap 2>/dev/null | jq '.Peers[]? | {Name, AllowedIPs, PrimaryRoutes}' | head -40";
-    }
-  ];
+    start_all()
+    try:
+        with subtest("the master joins the tailnet and advertises the LAN"):
+            headscale.wait_for_unit("headscale.service", timeout=300)
+            headscale.wait_until_succeeds("curl -fsk https://headscale/health", timeout=300)
+            headscale.succeed("headscale users create home")
+            # a reusable key, like the one in secrets.yaml
+            headscale.succeed("headscale preauthkeys create --user \"$(headscale users list -o json | jq -r '.[0].id')\" --reusable > /tmp/key")
+            copy("/tmp/key", headscale, tmaster, "${keyFile}")
+            tmaster.succeed("systemctl restart tailscaled-autoconnect.service")
+            tmaster.wait_until_succeeds("tailscale status --json | jq -e '.BackendState == \"Running\"'", timeout=120)
+            # it offers the LAN as a route
+            tmaster.wait_until_succeeds("tailscale debug prefs | jq -e '.AdvertiseRoutes | index(\"192.168.2.0/24\")'", timeout=300)
+            # its tailnet identity lives on /persist
+            tmaster.succeed("test -n \"$(ls -A /persist/var/lib/tailscale)\"")
+
+        with subtest("the client reaches the LAN through it"):
+            # the master itself is on the LAN
+            tmaster.wait_until_succeeds("ping -4 -c1 -W2 lanhost", timeout=300)
+            # not directly: the client isn't on the LAN
+            client.fail("ping -4 -c1 -W2 lanhost")
+            copy("/tmp/key", headscale, client, "/tmp/key")
+            client.succeed("tailscale up --login-server https://headscale --auth-key \"$(cat /tmp/key)\" --accept-routes")
+            # approve the route (Tailscale: autoApprovers in your ACL, see docs/remote-access.md)
+            headscale.wait_until_succeeds("id=$(headscale nodes list -o json | jq -r '.[] | select(.name == \"tmaster\" or .given_name == \"tmaster\") | .id') && [ -n \"$id\" ] && headscale nodes approve-routes --identifier \"$id\" --routes 192.168.2.0/24", timeout=60)
+            # through the tailnet (IPv4: the advertised LAN; the test network
+            # also gives lanhost an IPv6 address, which isn't routed)
+            client.wait_until_succeeds("ping -4 -c1 -W2 lanhost", timeout=120)
+    except Exception:
+        # What went wrong, from the machines that are up (execute() would
+        # boot one that isn't).
+        for m, cmd in [
+            (tmaster, "tailscale status; tailscale debug prefs | head -40; journalctl -u tailscaled -u tailscaled-autoconnect --no-pager | tail -30"),
+            (tmaster, "ip -br addr; ip route; sysctl net.ipv4.ip_forward net.ipv4.conf.all.rp_filter; iptables -S; iptables -t nat -S; iptables -S FORWARD -v"),
+            (headscale, "headscale nodes list; headscale nodes list -o json | head -60; journalctl -u headscale --no-pager | tail -30"),
+            (client, "tailscale status; ip route show table 52; ip route; tailscale ping -c 3 100.64.0.1; ping -c1 -W2 100.64.0.1; tailscale status --json | jq '.Peer[] | {HostName, PrimaryRoutes, AllowedIPs, CurAddr, Relay, Active}'; tailscale debug netmap 2>/dev/null | jq '.Peers[]? | {Name, AllowedIPs, PrimaryRoutes}' | head -40"),
+        ]:
+            if m.booted:
+                print(f"--- {m.name}: {cmd}")
+                print(m.execute(cmd)[1])
+        raise
+  '';
 }

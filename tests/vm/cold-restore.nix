@@ -6,41 +6,30 @@
 # machine is what the app has on the new one.
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   appBackupsVm,
 }:
 
 let
   inherit (pkgs) lib;
-  images = (import ./images.nix { inherit pkgs; }).vm-app-backups;
-  lab = mkTestLab (appBackupsVm // { secretsFile = ./secrets.yaml; });
+  images = import ./images.nix { inherit pkgs; };
+  lab = mkVmLab appBackupsVm;
   k = "k3s kubectl";
   notes = "${k} -n notes exec deploy/notes --";
 
   # The lab's master; tnew is the same machine rebuilt from the repository.
   machine = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 3072;
-      cores = 2;
-      diskSize = 8192;
-      emptyDiskImages = [ 8192 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 3072;
+        cores = 2;
+        diskSize = 8192;
+        persist = 8192;
+        images = builtins.attrValues images.vm-app-backups;
+      })
+    ];
     modules.k8s.stripImageDigests = true;
   };
 in
@@ -74,106 +63,51 @@ testLib.mkVmTest {
       ];
     };
   };
-  startLater = [ "tnew" ];
 
-  subtests = [
-    {
-      name = "the old machine backs the app's data up to S3";
-      steps = [
-        {
-          on = "s3";
-          waitForUnit = "s3.service";
-        }
-        { waitForUnit = "k3s.service"; }
-        {
-          waitUntil = "${k} -n volsync-system rollout status deploy/volsync --timeout=10s";
-          timeout = 900;
-        }
-        {
-          waitUntil = "${k} -n notes rollout status deploy/notes --timeout=10s";
-          timeout = 600;
-        }
-        {
-          waitUntil = "${k} -n notes get replicationsource notes-data";
-          timeout = 300;
-        }
-        { succeed = "${notes} sh -c 'echo survives-a-rebuild > /data/hello'"; }
-        {
-          succeed = "nixlab-backup-now notes/notes-data && date -u +%Y-%m-%dT%H:%M:%SZ > /tmp/as-of";
-          timeout = 900;
-        }
-        {
-          on = "s3";
-          succeed = "test -n \"$(ls -A /srv/s3/homelab-backup/apps/volsync/notes-notes-data/snapshots)\"";
-        }
-        {
-          desc = "the backup's time, kept off the machine that's about to go";
-          copy = {
-            from = "tmaster";
-            path = "/tmp/as-of";
-            to = "s3";
-          };
-        }
-      ];
-    }
-    {
-      name = "the machine is gone; a new one from the repository restores it";
-      steps = [
-        { shutdown = true; }
-        {
-          start = true;
-          on = "tnew";
-        }
-        {
-          on = "tnew";
-          waitForUnit = "k3s.service";
-          timeout = 600;
-        }
-        {
-          on = "tnew";
-          desc = "a fresh cluster: the app starts with an empty volume";
-          waitUntil = "${k} -n notes rollout status deploy/notes --timeout=10s";
-          timeout = 900;
-        }
-        {
-          on = "tnew";
-          waitUntil = "${k} -n volsync-system rollout status deploy/volsync --timeout=10s";
-          timeout = 900;
-        }
-        {
-          copy = {
-            from = "s3";
-            path = "/tmp/as-of";
-            to = "tnew";
-          };
-        }
-        {
-          on = "tnew";
-          succeed = "nixlab-restore-all --as-of $(cat /tmp/as-of) --yes";
-          timeout = 1200;
-        }
-        {
-          on = "tnew";
-          waitUntil = "${k} -n notes rollout status deploy/notes --timeout=10s";
-          timeout = 600;
-        }
-        {
-          on = "tnew";
-          desc = "the data written on the old machine";
-          succeed = "c=$(${notes} cat /data/hello); echo \"got: $c\" >&2; [ \"$c\" = survives-a-rebuild ]";
-        }
-      ];
-    }
-  ];
+  testScript = ''
+    # A file from one machine to another (root-only).
+    def copy(path, frm, to):
+        content = frm.succeed(f"cat {path}").strip()
+        to.succeed(f"install -D -m 0400 /dev/stdin {path} <<'NIXLAB_EOF'\n{content}\nNIXLAB_EOF")
 
-  onFailure = [
-    {
-      on = "tmaster";
-      cmd = "${k} -n notes get replicationsource notes-data -o yaml | tail -40; ${k} -n notes get pods,jobs -o wide; ${k} -n notes logs -l app.kubernetes.io/created-by=volsync --tail=30 --prefix";
-    }
-    {
-      on = "tnew";
-      cmd = "${k} -n notes get replicationsource,replicationdestination,pods,pvc -o wide; ${k} -n notes describe replicationdestination | tail -30";
-    }
-  ];
+    # tnew boots only once tmaster is gone.
+    tmaster.start()
+    s3.start()
+    try:
+        with subtest("the old machine backs the app's data up to S3"):
+            s3.wait_for_unit("s3.service", timeout=300)
+            tmaster.wait_for_unit("k3s.service", timeout=300)
+            tmaster.wait_until_succeeds("${k} -n volsync-system rollout status deploy/volsync --timeout=10s", timeout=900)
+            tmaster.wait_until_succeeds("${k} -n notes rollout status deploy/notes --timeout=10s", timeout=600)
+            tmaster.wait_until_succeeds("${k} -n notes get replicationsource notes-data", timeout=300)
+            tmaster.succeed("${notes} sh -c 'echo survives-a-rebuild > /data/hello'")
+            tmaster.succeed("nixlab-backup-now notes/notes-data && date -u +%Y-%m-%dT%H:%M:%SZ > /tmp/as-of")
+            s3.succeed("test -n \"$(ls -A /srv/s3/homelab-backup/apps/volsync/notes-notes-data/snapshots)\"")
+            # the backup's time, kept off the machine that's about to go
+            copy("/tmp/as-of", tmaster, s3)
+
+        with subtest("the machine is gone; a new one from the repository restores it"):
+            tmaster.shutdown()
+            tnew.start()
+            tnew.wait_for_unit("k3s.service", timeout=600)
+            # a fresh cluster: the app starts with an empty volume
+            tnew.wait_until_succeeds("${k} -n notes rollout status deploy/notes --timeout=10s", timeout=900)
+            tnew.wait_until_succeeds("${k} -n volsync-system rollout status deploy/volsync --timeout=10s", timeout=900)
+            copy("/tmp/as-of", s3, tnew)
+            tnew.succeed("nixlab-restore-all --as-of $(cat /tmp/as-of) --yes")
+            tnew.wait_until_succeeds("${k} -n notes rollout status deploy/notes --timeout=10s", timeout=600)
+            # the data written on the old machine
+            tnew.succeed("c=$(${notes} cat /data/hello); echo \"got: $c\" >&2; [ \"$c\" = survives-a-rebuild ]")
+    except Exception:
+        # What went wrong, from the machines that are up (execute() would
+        # boot one that isn't).
+        for m, cmd in [
+            (tmaster, "${k} -n notes get replicationsource notes-data -o yaml | tail -40; ${k} -n notes get pods,jobs -o wide; ${k} -n notes logs -l app.kubernetes.io/created-by=volsync --tail=30 --prefix"),
+            (tnew, "${k} -n notes get replicationsource,replicationdestination,pods,pvc -o wide; ${k} -n notes describe replicationdestination | tail -30"),
+        ]:
+            if m.booted:
+                print(f"--- {m.name}: {cmd}")
+                print(m.execute(cmd)[1])
+        raise
+  '';
 }

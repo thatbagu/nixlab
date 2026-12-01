@@ -6,19 +6,29 @@
 # name: outside .1, tmaster .2, vps .3.
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
-  overrides,
-  replace,
-  extraAppModules,
+  vmNode,
+  nativeSingle,
+  soloMaster,
+  whoamiNative,
 }:
 
 let
-  whoamiImage = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json))
-    .vm-native-app.whoami;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
-    inherit overrides replace extraAppModules;
+  whoamiImage = (import ./images.nix { inherit pkgs; }).vm-native-app.whoami;
+  lab = mkVmLab {
+    overrides = nativeSingle // {
+      tunnel = {
+        enable = true;
+        server = "192.168.1.3:2333";
+      };
+    };
+    replace.nodes.tmaster = soloMaster "192.168.1.2";
+    extraAppModules = [
+      # For the internet, through the tunnel (which can't tell it from the
+      # LAN: lan apps are refused with it).
+      (whoamiNative { exposure = "public"; })
+    ];
   };
   host = "whoami.yourdomain.example.com";
   rootCa = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";
@@ -28,24 +38,7 @@ testLib.mkVmTest {
   nodeName = "tmaster";
   specialArgs = lab.specialArgsFor "tmaster";
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 2048;
-      emptyDiskImages = [ 2048 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [ (vmNode lab "tmaster" { }) ];
     virtualisation.oci-containers.containers.whoami.imageFile = whoamiImage;
   };
   extraNodes = {
@@ -60,54 +53,33 @@ testLib.mkVmTest {
     outside.environment.systemPackages = [ pkgs.curl ];
   };
 
-  subtests = [
-    {
-      name = "a device outside reaches the app through the VPS";
-      steps = [
-        {
-          on = "vps";
-          waitForUnit = "rathole.service";
-          timeout = 300;
-        }
-        {
-          waitForUnit = "rathole.service";
-          timeout = 300;
-        }
-        {
-          waitForUnit = "caddy.service";
-          timeout = 300;
-        }
-        {
-          waitForUnit = "podman-whoami.service";
-          timeout = 300;
-        }
-        {
-          waitUntil = "test -s ${rootCa}";
-          timeout = 120;
-        }
-        {
-          copy = {
-            from = "tmaster";
-            path = rootCa;
-            to = "outside";
-            dest = "/tmp/ca.crt";
-          };
-        }
-        {
-          on = "outside";
-          desc = "the app, at the VPS's address, with the lab's certificate";
-          waitUntil = "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${host}:443:192.168.1.3 https://${host}/ | grep -c '^Hostname:' >/dev/null";
-          timeout = 180;
-        }
-      ];
-    }
-  ];
+  testScript = ''
+    # A file from one machine to another (root-only).
+    def copy(path, frm, to, dest):
+        content = frm.succeed(f"cat {path}").strip()
+        to.succeed(f"install -D -m 0400 /dev/stdin {dest} <<'NIXLAB_EOF'\n{content}\nNIXLAB_EOF")
 
-  onFailure = [
-    "journalctl -u rathole --no-pager | tail -20"
-    {
-      on = "vps";
-      cmd = "journalctl -u rathole -u nixlab-tunnel-credentials --no-pager | tail -30";
-    }
-  ];
+    start_all()
+    try:
+        with subtest("a device outside reaches the app through the VPS"):
+            vps.wait_for_unit("rathole.service", timeout=300)
+            tmaster.wait_for_unit("rathole.service", timeout=300)
+            tmaster.wait_for_unit("caddy.service", timeout=300)
+            tmaster.wait_for_unit("podman-whoami.service", timeout=300)
+            tmaster.wait_until_succeeds("test -s ${rootCa}", timeout=120)
+            copy("${rootCa}", tmaster, outside, "/tmp/ca.crt")
+            # the app, at the VPS's address, with the lab's certificate
+            outside.wait_until_succeeds("curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${host}:443:192.168.1.3 https://${host}/ | grep -c '^Hostname:' >/dev/null", timeout=180)
+    except Exception:
+        # What went wrong, from the machines that are up (execute() would
+        # boot one that isn't).
+        for m, cmd in [
+            (tmaster, "journalctl -u rathole --no-pager | tail -20"),
+            (vps, "journalctl -u rathole -u nixlab-tunnel-credentials --no-pager | tail -30"),
+        ]:
+            if m.booted:
+                print(f"--- {m.name}: {cmd}")
+                print(m.execute(cmd)[1])
+        raise
+  '';
 }

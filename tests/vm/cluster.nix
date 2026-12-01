@@ -11,15 +11,15 @@
 # images.nix) and preloaded into k3s.
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
 }:
 
 let
   images = import ./images.nix { inherit pkgs; };
 
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     extraAppModules = [
       (
         { nixlab, ... }:
@@ -45,35 +45,16 @@ testLib.mkVmTest {
   specialArgs = lab.specialArgsFor "tmaster";
 
   node = {
-    imports = lab.modulesFor "tmaster";
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 4096;
+        cores = 4;
+        diskSize = 8192;
+        persist = 16384;
+        images = builtins.attrValues images.vm-cluster;
+      })
+    ];
 
-    virtualisation = {
-      memorySize = 4096;
-      cores = 4;
-      diskSize = 8192;
-      # The VM replaces the disko layout. /persist gets its own disk like on a
-      # real node: k3s' datastore and images live there (impermanence).
-      emptyDiskImages = [ 16384 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-
-    # Put the published test-only key (tests/vm/secrets.yaml is encrypted to
-    # it) where real nodes keep theirs, before sops-nix decrypts anything.
-    # (sops-nix refuses a key file in the Nix store.)
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
-
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images.vm-cluster;
     # argocd-bootstrap applies the render itself: by tag, like the images.
     modules.k8s.stripImageDigests = true;
     environment.systemPackages = [

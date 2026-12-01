@@ -5,6 +5,7 @@
   labs,
   lib,
   mkTestLab,
+  refused,
   variants,
 }:
 
@@ -21,22 +22,17 @@
         ) (lib.head (obj "oauth2-proxy" "Deployment").spec.template.spec.containers).env
       );
       traefik = env.applications.traefik.helm.releases.traefik.values;
-      renders =
-        changes:
-        (builtins.tryEval
-          (mkTestLab (lib.recursiveUpdate variants.auth { overrides = changes; }))
-          .nixidyEnv.environmentPackage.drvPath
-        ).success;
+      rendersWith = changes: !(refused (lib.recursiveUpdate variants.auth { overrides = changes; }));
     in
     expect "auth" [
       (is (
-        !(renders {
+        !(rendersWith {
           auth = {
             provider = "oidc";
             oidcIssuer = "";
           };
         })
-        && renders {
+        && rendersWith {
           auth = {
             provider = "oidc";
             oidcIssuer = "https://accounts.example.com";

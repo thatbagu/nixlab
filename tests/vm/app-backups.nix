@@ -12,20 +12,16 @@
 # - an etcd snapshot of the control plane lands in the bucket (<path>/etcd)
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   appBackupsVm,
 }:
 
 let
   inherit (pkgs) lib;
-  images = (import ./images.nix { inherit pkgs; }).vm-app-backups;
-  lab = mkTestLab (
-    lib.recursiveUpdate appBackupsVm { overrides.backups.appendOnly = true; }
-    // {
-      secretsFile = ./secrets.yaml;
-    }
-  );
+  images = import ./images.nix { inherit pkgs; };
+  lab = mkVmLab (lib.recursiveUpdate appBackupsVm { overrides.backups.appendOnly = true; });
   # MinIO's clients on the s3 machine: root (the prune key) and the cluster's.
   mc = "${pkgs.minio-client}/bin/mc --config-dir /root/.mc";
   # The cluster's key: everything but deleting, restic's lock files aside.
@@ -66,27 +62,15 @@ testLib.mkVmTest {
   specialArgs = lab.specialArgsFor "tmaster";
 
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 3072;
-      cores = 2;
-      diskSize = 8192;
-      emptyDiskImages = [ 8192 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 3072;
+        cores = 2;
+        diskSize = 8192;
+        persist = 8192;
+        images = builtins.attrValues images.vm-app-backups;
+      })
+    ];
     # Preloaded images keep only their tag (no internet to resolve digests).
     modules.k8s.stripImageDigests = true;
   };

@@ -10,6 +10,7 @@
   mkTestLab,
   object,
   pkgs,
+  soloMaster,
   testLib,
 }:
 
@@ -263,16 +264,7 @@ in
           kubernetes.enable = false;
           vpn.enable = true;
         };
-        replace.nodes.tmaster = {
-          hostname = "tmaster";
-          master = true;
-          disk = "/dev/vda";
-          tags = [
-            "homelab"
-            "master"
-          ];
-          address = "192.168.1.10";
-        };
+        replace.nodes.tmaster = soloMaster "192.168.1.10";
       };
       m = master lab;
       conf = m.sops.templates."nixlab-wg0.conf".content;

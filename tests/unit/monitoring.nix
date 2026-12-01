@@ -11,6 +11,7 @@
   object,
   pkgs,
   secretsScript,
+  soloMaster,
   variants,
 }:
 
@@ -70,16 +71,7 @@
             };
           };
         };
-        replace.nodes.tmaster = {
-          hostname = "tmaster";
-          master = true;
-          disk = "/dev/vda";
-          tags = [
-            "homelab"
-            "master"
-          ];
-          address = "192.168.1.10";
-        };
+        replace.nodes.tmaster = soloMaster "192.168.1.10";
       };
       m = master lab;
       rules = builtins.fromJSON (lib.head m.services.prometheus.rules);

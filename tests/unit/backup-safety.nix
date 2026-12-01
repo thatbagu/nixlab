@@ -4,8 +4,10 @@
 # Object Lock on the off-site copy, the master's backup maintenance (restic
 # check, what's off-site) and its alerts, and the secrets they take.
 {
+  baseVars,
   expect,
   is,
+  k8sVars,
   lib,
   master,
   mkTestLab,
@@ -13,10 +15,8 @@
   object,
   pkgs,
   secretsScript,
-  testLib,
-  typedVars,
-  baseVars,
   singleNode,
+  testLib,
 }:
 
 let
@@ -51,11 +51,7 @@ let
   worker = l: l.nixosConfigurations.tworker.config;
   etcdConfig = l: (master l).sops.templates."k3s-etcd-s3.yaml".content or null;
   hasUnit = c: name: c.systemd.services ? ${name};
-  derived =
-    backups:
-    (import ../../modules/vars/derive.nix (
-      typedVars (lib.recursiveUpdate baseVars { inherit backups; })
-    )).backups;
+  derived = backups: (k8sVars { inherit backups; }).backups;
   errorsOf = backups: (derived backups).errors;
 
   replicationSource =
