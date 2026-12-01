@@ -89,6 +89,7 @@ let
     sshHelpers = ''
       SSH=''${NIXLAB_SSH:-ssh}
       on() { $SSH -o BatchMode=yes -o ConnectTimeout="''${sshTimeout:-10}" ${lib.escapeShellArg vars.username}@"$1" "$2"; }
+      # shellcheck disable=SC2329 # not every tool runs kubectl
       kube() { on "$1" "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl $2"; }
     '';
   };
