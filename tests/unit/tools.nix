@@ -32,11 +32,15 @@
       }).update
       pkgs.gnugrep
     ];
-    setup = "cp -r ${lib.cleanSource ../../.} repo && chmod -R u+w repo && cd repo";
+    # It reads the charts with nix eval (offline here: it finds no updates).
+    setup = ''
+      cp -r ${lib.cleanSource ../../.} repo && chmod -R u+w repo && cd repo
+      export NIX_CONFIG='experimental-features = nix-command'
+    '';
     steps = [
       {
         desc = "update runs in nixlab's repository";
-        succeed = "out=$(nixlab-update list 2>&1 || true); [ \"$(grep -c 'Run this from the root' <<<\"$out\")\" = 0 ]";
+        succeed = "out=$(nixlab-update list 2>err); [[ $out == '['*']' ]]; [ \"$(grep -c 'Run this from the root' err)\" = 0 ]";
       }
     ];
   };
@@ -722,7 +726,7 @@
     steps = [
       {
         desc = "install refuses the placeholder key, and says how to fix it";
-        succeed = "! nixlab-install tmaster root@10.0.0.9 --dry-run 2> err; grep -q \"still the template's placeholder\" err && grep -q 'id_ed25519.pub' err";
+        succeed = "if nixlab-install tmaster root@10.0.0.9 --dry-run 2> err; then exit 1; fi; grep -c \"still the template's placeholder\" err >/dev/null && grep -c 'id_ed25519.pub' err >/dev/null";
       }
     ];
   };
@@ -784,7 +788,11 @@
         }
         {
           desc = "wake takes the hostname";
-          succeed = "nixlab-wake mymaster 2>&1 | grep -vc 'no wakeOnLan' >/dev/null";
+          succeed = "out=$(nixlab-wake mymaster 2>&1 || true); [ \"$(grep -c 'no wakeOnLan' <<<\"$out\")\" = 0 ]";
+        }
+        {
+          desc = "wake refuses a node without wakeOnLan, saying so";
+          succeed = "if nixlab-wake worker1 2>err; then exit 1; fi; grep -c 'worker1: no wakeOnLan in vars.nix' err >/dev/null";
         }
       ];
     };
@@ -795,21 +803,33 @@
       unlock
       ;
   };
-  # The remote reinstall (a stub installer image: the real one is big).
-  tool-reinstall = import ../reinstall.nix {
-    inherit pkgs testLib;
-    inherit
-      (
+  # The remote reinstall (a stub installer image: the real one is big), with
+  # tworker encrypted; and of a lab whose only node is encrypted.
+  tool-reinstall =
+    let
+      installerImage =
+        pkgs.runCommand "installer-stub" { }
+          "mkdir $out && touch $out/bzImage $out/initrd && echo init=/stub > $out/cmdline";
+    in
+    import ../reinstall.nix {
+      inherit pkgs testLib;
+      inherit
         (mkTools {
-          vars = baseVars;
-          installerImage =
-            pkgs.runCommand "installer-stub" { }
-              "mkdir $out && touch $out/bzImage $out/initrd && echo init=/stub > $out/cmdline";
+          vars = lib.recursiveUpdate baseVars { nodes.tworker.encrypt = true; };
+          inherit installerImage;
         })
-      )
-      reinstall
-      ;
-  };
+        reinstall
+        ;
+      reinstallAlone =
+        (mkTools {
+          vars = baseVars // {
+            nodes.tmaster = baseVars.nodes.tmaster // {
+              encrypt = true;
+            };
+          };
+          inherit installerImage;
+        }).reinstall;
+    };
   # --new-cluster with per-app backups: back everything up first, restore it
   # into the new cluster as of then.
   tool-reinstall-new-cluster = testLib.mkSandboxTest {
@@ -875,7 +895,7 @@
       }
       {
         desc = "an unencrypted node doesn't need a passphrase";
-        succeed = "nixlab-install tmaster root@10.0.0.9 --dry-run | grep -vc -- --disk-encryption-keys >/dev/null";
+        succeed = "out=$(nixlab-install tmaster root@10.0.0.9 --dry-run); grep -c -- '--target-host root@10.0.0.9' <<<\"$out\" >/dev/null; [ \"$(grep -c -- --disk-encryption-keys <<<\"$out\")\" = 0 ]";
       }
     ];
   };

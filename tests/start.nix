@@ -114,7 +114,7 @@ testLib.mkSandboxTest {
     }
     {
       desc = "a lab whose settings aren't the template's vars.nix is refused (it sets up new labs)";
-      succeed = "out2=$(${answers} nixlab-start </dev/null 2>&1) && false || echo \"$out2\" | grep -q 'sets up new labs'";
+      succeed = "if out2=$(${answers} nixlab-start </dev/null 2>&1); then exit 1; fi; grep -c 'sets up new labs' <<<\"$out2\" >/dev/null";
     }
     {
       desc = "GitHub isn't touched";
