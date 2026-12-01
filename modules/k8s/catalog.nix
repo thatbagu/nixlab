@@ -55,9 +55,7 @@ let
   ssoDir = "/nixlab/sso";
   caDir = "/nixlab/ca";
   internalCa = !vars.cloudflare;
-  nodeAddresses = lib.unique (
-    lib.filter (x: x != null) (map (n: n.address or null) (lib.attrValues (userVars.nodes or { })))
-  );
+  nodeAddresses = lib.unique (lib.catAttrs "address" (lib.attrValues (userVars.nodes or { })));
 
   # (Settings left null mean the default; the entry's own are typed, with
   # their defaults: cat.withSettings.)

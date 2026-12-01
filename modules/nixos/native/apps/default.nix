@@ -77,10 +77,7 @@ let
   onNas = a: a.stateOn == "nas";
   local = lib.filter (a: !(onNas a)) mine;
   nasCfg = userVars.nas or { };
-  nasAddress =
-    (userVars.nodes.${toString (nasCfg.node or "")}
-      or (lib.findFirst (n: n.hostname == (nasCfg.node or "")) { } (lib.attrValues userVars.nodes))
-    ).address or "";
+  nasAddress = (nixlab.nodes.byRef userVars (nasCfg.node or null)).address or "";
   nasPath =
     a: path:
     "/${nasCfg.pool.name or "tank"}/apps/${a.name}/${
@@ -89,9 +86,7 @@ let
   unitName = a: lib.removeSuffix ".service" (unitOf a);
 
   # Every node's fixed address (nodes without one can't be listed).
-  nodeAddresses = lib.unique (
-    lib.filter (x: x != null) (map (n: n.address or null) (lib.attrValues userVars.nodes))
-  );
+  nodeAddresses = lib.unique (lib.catAttrs "address" (lib.attrValues userVars.nodes));
 
   firstMaster = nixlab.nodes.firstMaster userVars;
   gatewayAddress = if firstMaster == null then null else firstMaster.address or null;

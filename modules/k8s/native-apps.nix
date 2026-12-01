@@ -19,18 +19,10 @@ let
   apps = config.nixlab.nativeApps;
   nodeOf = nixlab.nodes.byHostname userVars;
 
-  # The node's address (a readable error otherwise: the assertions below
-  # list every problem, but the endpoint needs the address first).
-  addressOf =
-    a:
-    let
-      n = nodeOf a.node;
-    in
-    if n == null then
-      throw "nixlab.app ${a.name}: node \"${a.node}\" isn't one of your nodes"
-    else
-      n.address
-        or (throw "nixlab.app ${a.name}: runs natively on ${a.node}, which needs a fixed address (nodes.<name>.address)");
+  # The node's address (the endpoint needs it before the assertions below
+  # are checked: without one, the same message).
+  addressOf = a: (nodeOf a.node).address or (throw message);
+  message = "nixlab: please fix your native apps:\n${lib.concatMapStrings (e: "  - ${e}\n") errors}";
 
   errors =
     lib.concatLists (
@@ -53,13 +45,7 @@ let
           if !(userVars.nas.enable or false) then
             [ "nixlab.app ${name}: stateOn = \"nas\" needs the NAS (nas.enable)" ]
           else
-            lib.optional
-              (
-                !(
-                  (userVars.nodes.${toString (userVars.nas.node or "")} or (nodeOf (userVars.nas.node or "")))
-                  ? address
-                )
-              )
+            lib.optional (!(nixlab.nodes.byRef userVars userVars.nas.node ? address))
               "nixlab.app ${name}: stateOn = \"nas\": the NAS node (nas.node) needs a fixed address (nodes.<name>.address)"
         )
       ) apps
@@ -384,7 +370,7 @@ in
       assertions = [
         {
           assertion = errors == [ ];
-          message = "nixlab: please fix your native apps:\n${lib.concatMapStrings (e: "  - ${e}\n") errors}";
+          inherit message;
         }
       ];
       yamls = map builtins.toJSON (objects a);
