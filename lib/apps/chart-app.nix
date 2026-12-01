@@ -13,9 +13,6 @@
   common,
 }:
 
-let
-  inherit (common) exposeRoute;
-in
 {
   name,
   chart,
@@ -31,41 +28,17 @@ in
   vpnGroups ? null, # as nixlab.webApp's
 }:
 let
-  routed = host != null && vars.layers.ingress;
-  level = vars.exposure.of host exposure;
-  # A vpn app needs no gateway: the VPN serves it.
-  registered = host != null && (vars.layers.ingress || level == "vpn");
-  exposed = exposeRoute {
+  routing = common.routeFor {
     inherit
       name
       namespace
-      route
+      host
+      exposure
       vpnGroups
       ;
-    exposure = level;
-  };
-  route = {
-    apiVersion = "gateway.networking.k8s.io/v1";
-    kind = "HTTPRoute";
-    metadata = { inherit name namespace; };
-    spec = {
-      parentRefs = [
-        {
-          inherit (vars.gateway) name namespace;
-          sectionName = if vars.layers.certManager then vars.gateway.listener host else "http";
-        }
-      ];
-      hostnames = [ host ];
-      rules = [
-        {
-          backendRefs = [
-            {
-              name = service;
-              inherit port;
-            }
-          ];
-        }
-      ];
+    backend = {
+      name = service;
+      inherit port;
     };
   };
 in
@@ -73,19 +46,9 @@ in
   applications.${name} = {
     inherit namespace syncWave;
     helm.releases.${name} = { inherit chart values; };
-    yamls = map builtins.toJSON (lib.optionals routed exposed.objects ++ extraResources);
+    yamls = map builtins.toJSON (routing.objects ++ extraResources);
   };
-  nixlab.gateway.hosts = lib.optional (routed && vars.exposure.routed level) host;
-  nixlab.gateway.exposures = lib.optionalAttrs registered exposed.gateway;
-  nixlab.routes = lib.optionalAttrs registered {
-    ${name} = {
-      inherit
-        host
-        service
-        namespace
-        port
-        ;
-    };
-  };
+  nixlab.gateway = routing.gateway;
+  nixlab.routes = routing.routes;
   nixlab.backupVolumes = map (claim: { inherit namespace claim; }) backupClaims;
 }

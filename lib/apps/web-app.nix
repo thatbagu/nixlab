@@ -9,7 +9,22 @@
 }:
 
 let
-  inherit (common) workerAffinity exposeRoute;
+  inherit (common) workerAffinity;
+
+  # A container's env: values, then { VAR = { secret; key; }; } from Secrets.
+  envList =
+    env: secretEnv:
+    lib.mapAttrsToList (n: v: {
+      name = n;
+      value = toString v;
+    }) env
+    ++ lib.mapAttrsToList (n: v: {
+      name = n;
+      valueFrom.secretKeyRef = {
+        name = v.secret;
+        inherit (v) key;
+      };
+    }) secretEnv;
 
   # "/app/data" -> "app-data"
   pathName =
@@ -94,28 +109,15 @@ let
     image = "docker.io/qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027";
     restartPolicy = "Always";
     securityContext.capabilities.add = [ "NET_ADMIN" ];
-    env =
-      lib.mapAttrsToList
-        (n: v: {
-          name = n;
-          value = toString v;
-        })
-        (
-          {
-            VPN_SERVICE_PROVIDER = vpnEgress.provider;
-            FIREWALL_INPUT_PORTS = toString port;
-            FIREWALL_OUTBOUND_SUBNETS = "10.42.0.0/16,10.43.0.0/16";
-            DNS_KEEP_NAMESERVER = "on";
-          }
-          // (vpnEgress.env or { })
-        )
-      ++ lib.mapAttrsToList (n: v: {
-        name = n;
-        valueFrom.secretKeyRef = {
-          name = v.secret;
-          inherit (v) key;
-        };
-      }) (vpnEgress.secretEnv or { });
+    env = envList (
+      {
+        VPN_SERVICE_PROVIDER = vpnEgress.provider;
+        FIREWALL_INPUT_PORTS = toString port;
+        FIREWALL_OUTBOUND_SUBNETS = "10.42.0.0/16,10.43.0.0/16";
+        DNS_KEEP_NAMESERVER = "on";
+      }
+      // (vpnEgress.env or { })
+    ) (vpnEgress.secretEnv or { });
     # Ready once the tunnel is up (gluetun's own health check).
     startupProbe = {
       exec.command = [
@@ -180,18 +182,7 @@ let
                       containerPort = port;
                     }
                   ];
-                  env =
-                    lib.mapAttrsToList (n: v: {
-                      name = n;
-                      value = toString v;
-                    }) env
-                    ++ lib.mapAttrsToList (n: v: {
-                      name = n;
-                      valueFrom.secretKeyRef = {
-                        name = v.secret;
-                        inherit (v) key;
-                      };
-                    }) secretEnv;
+                  env = envList env secretEnv;
                   securityContext =
                     if devices == [ ] then { allowPrivilegeEscalation = false; } else { privileged = true; };
                   readinessProbe = {
@@ -285,48 +276,29 @@ let
       value = v;
     }) responseHeaders;
   };
-  level = vars.exposure.of host exposure;
-  routed = host != null && vars.layers.ingress;
-  # A vpn app needs no gateway: the VPN serves it.
-  registered = host != null && (vars.layers.ingress || level == "vpn");
-  exposed = exposeRoute {
+  routing = common.routeFor {
     inherit
       name
       namespace
-      route
+      host
+      backend
+      exposure
       vpnGroups
       ;
-    exposure = level;
+    labels = selected;
+    rules = map withAuth (
+      if routeRules != null then
+        map (r: { backendRefs = [ backend ]; } // r) routeRules
+      else
+        [
+          {
+            filters = headerFilter;
+            backendRefs = [ backend ];
+          }
+        ]
+    );
   };
-  route = {
-    apiVersion = "gateway.networking.k8s.io/v1";
-    kind = "HTTPRoute";
-    metadata = {
-      inherit name namespace;
-      labels = selected;
-    };
-    spec = {
-      # Its host's HTTPS listener (HTTP without cert-manager).
-      parentRefs = [
-        {
-          inherit (vars.gateway) name namespace;
-          sectionName = if vars.layers.certManager then vars.gateway.listener host else "http";
-        }
-      ];
-      hostnames = [ host ];
-      rules = map withAuth (
-        if routeRules != null then
-          map (r: { backendRefs = [ backend ]; } // r) routeRules
-        else
-          [
-            {
-              filters = headerFilter;
-              backendRefs = [ backend ];
-            }
-          ]
-      );
-    };
-  };
+  inherit (routing) level routed;
   # auth = true: every rule goes through the login (apps/auth.nix).
   withAuth =
     r:
@@ -361,13 +333,11 @@ assert lib.assertMsg (!(auth && level == "vpn"))
         service
       ]
       ++ pvcs
-      # Without the gateway there's nothing to serve it.
-      ++ lib.optionals routed exposed.objects
+      ++ routing.objects
       ++ extraResources
     );
   };
-  nixlab.gateway.hosts = lib.optional (routed && vars.exposure.routed level) host;
-  nixlab.gateway.exposures = lib.optionalAttrs registered exposed.gateway;
+  nixlab.gateway = routing.gateway;
   # Its volumes, for per-app backups (core/app-backups.nix).
   nixlab.backupVolumes = map (v: {
     inherit namespace;
@@ -380,13 +350,7 @@ assert lib.assertMsg (!(auth && level == "vpn"))
       exposure = level;
     };
   };
-  nixlab.routes = lib.optionalAttrs registered {
-    ${name} = {
-      inherit host namespace;
-      service = name;
-      port = 80;
-    };
-  };
+  nixlab.routes = routing.routes;
   # Made and delivered with the platform's (platform/core/secrets.nix).
   nixlab.appSecrets = lib.mapAttrs (_: keys: { inherit namespace keys; }) secrets;
 }

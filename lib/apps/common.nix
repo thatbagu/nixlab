@@ -2,7 +2,7 @@
 # says, and what nixlab.app and nixlab.composeApp share natively.
 { lib, vars }:
 
-{
+rec {
   # Pod affinity that prefers worker nodes (labelled node-role=worker by
   # nixlab), keeping the master free for the control plane. Preferred, not
   # required: pods still run on the master when no worker can take them.
@@ -99,6 +99,74 @@
       // lib.optionalAttrs (exposure == "vpn") {
         inherit vpnGroups;
         upstream = "http://${backend.name}.${backend.namespace or namespace}.svc.cluster.local:${toString backend.port}";
+      };
+    };
+
+  # An app's HTTPRoute at `host` (null: none) to `backend`, a Service ({
+  # name; port; }), with `rules` (by default one, to it), through the
+  # gateway's listener for its host, as its exposure says (exposeRoute).
+  # nixlab.webApp's and nixlab.chartApp's. Returns its level (exposure),
+  # whether the gateway routes it, the objects to deploy, and nixlab.gateway
+  # and nixlab.routes.
+  routeFor =
+    {
+      name,
+      namespace,
+      host,
+      backend,
+      rules ? [ { backendRefs = [ backend ]; } ],
+      exposure,
+      vpnGroups,
+      labels ? { },
+    }:
+    let
+      level = vars.exposure.of host exposure;
+      routed = host != null && vars.layers.ingress;
+      # A vpn app needs no gateway: the VPN serves it.
+      registered = host != null && (vars.layers.ingress || level == "vpn");
+      exposed = exposeRoute {
+        inherit
+          name
+          namespace
+          route
+          vpnGroups
+          ;
+        exposure = level;
+      };
+      route = {
+        apiVersion = "gateway.networking.k8s.io/v1";
+        kind = "HTTPRoute";
+        metadata = {
+          inherit name namespace;
+        }
+        // lib.optionalAttrs (labels != { }) { inherit labels; };
+        spec = {
+          # Its host's HTTPS listener (HTTP without cert-manager).
+          parentRefs = [
+            {
+              inherit (vars.gateway) name namespace;
+              sectionName = if vars.layers.certManager then vars.gateway.listener host else "http";
+            }
+          ];
+          hostnames = [ host ];
+          inherit rules;
+        };
+      };
+    in
+    {
+      inherit level routed;
+      # Without the gateway there's nothing to serve it.
+      objects = lib.optionals routed exposed.objects;
+      gateway = {
+        hosts = lib.optional (routed && vars.exposure.routed level) host;
+        exposures = lib.optionalAttrs registered exposed.gateway;
+      };
+      routes = lib.optionalAttrs registered {
+        ${name} = {
+          inherit host namespace;
+          service = backend.name;
+          inherit (backend) port;
+        };
       };
     };
 
