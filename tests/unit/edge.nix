@@ -111,7 +111,14 @@ in
       (is
         (
           let
-            l = mkTestLab (lib.recursiveUpdate variants.edge { overrides.apps.nextcloud.enable = true; });
+            l = mkTestLab (
+              lib.recursiveUpdate variants.edge {
+                overrides.apps.nextcloud = {
+                  enable = true;
+                  nixosImage = true;
+                };
+              }
+            );
           in
           lib.hasInfix "reject if { req.ssl_sni -i nextcloud.yourdomain.example.com }"
             (object l "haproxy" "ConfigMap" "haproxy-config").data."haproxy.cfg"
