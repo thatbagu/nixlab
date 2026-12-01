@@ -362,6 +362,67 @@ in
       ];
     }
     {
+      # The gated rollout: node h is held (an earlier node failed), node s
+      # has skipped 3 runs in a row, node w skipped twice, node ok is fine.
+      interval = "1h";
+      input_series = [
+        {
+          series = ''nixlab_upgrade_held{instance="h"}'';
+          values = "1x10";
+        }
+        {
+          series = ''nixlab_upgrade_held{instance="ok"}'';
+          values = "0x10";
+        }
+        {
+          series = ''nixlab_upgrade_skipped_runs{instance="s"}'';
+          values = "3x10";
+        }
+        {
+          series = ''nixlab_upgrade_skipped_runs{instance="w"}'';
+          values = "2x10";
+        }
+        {
+          series = ''nixlab_upgrade_skipped_runs{instance="ok"}'';
+          values = "0x10";
+        }
+      ];
+      alert_rule_test = [
+        {
+          eval_time = "1h";
+          alertname = "NixlabUpgradeHeld";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                instance = "h";
+              };
+              exp_annotations = {
+                summary = "The nightly upgrade is held on h: a node before it failed its upgrade";
+                description = "Later nodes don't upgrade until it succeeds. Fix the failing node (NixlabUpgradeFailed, journalctl -u nixos-upgrade), or upgrade anyway: nixlab upgrade --force.";
+              };
+            }
+          ];
+        }
+        {
+          eval_time = "1h";
+          alertname = "NixlabUpgradeSkipped";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                instance = "s";
+              };
+              exp_annotations = {
+                summary = "s has skipped its nightly upgrade 3 times in a row";
+                description = "It waited too long for the nodes before it (not Ready, still upgrading), or its pods couldn't leave before a reboot. journalctl -u nixos-upgrade says which.";
+              };
+            }
+          ];
+        }
+      ];
+    }
+    {
       # Per-app backups: an out-of-sync volume fires after an hour; a synced
       # one, and one out of sync for only half an hour, don't.
       interval = "1m";

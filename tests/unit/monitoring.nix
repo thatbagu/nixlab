@@ -385,10 +385,9 @@
         && lib.any (lib.hasPrefix "--collector.filesystem.fs-types-exclude=") (args labs.monitoring-full)
         && labs.monitoring.nixosConfigurations.tworker.config.systemd.services.nixos-upgrade.serviceConfig
         ? ExecStopPost
-        && !(
-          labs.default.nixosConfigurations.tworker.config.systemd.services.nixos-upgrade.serviceConfig
-          ? ExecStopPost
-        )
+        # (Without monitoring, ExecStopPost only records the result on the
+        # Node object: no metrics.)
+        && !labs.default.nixosConfigurations.tworker.config.modules.autoUpgrade.gate.args.metrics
       )
       "monitoring: each node's nightly-upgrade result and failed units reach node-exporter (both flavors, chart's excludes kept)"
     )

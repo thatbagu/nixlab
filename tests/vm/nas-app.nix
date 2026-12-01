@@ -17,7 +17,7 @@
 
 let
   inherit (pkgs) lib;
-  alpine = (import ./images.nix { inherit pkgs; }).vm-app-backups.alpine;
+  inherit ((import ./images.nix { inherit pkgs; }).vm-app-backups) alpine;
   # The same lab with the app on either node.
   labOn =
     node:

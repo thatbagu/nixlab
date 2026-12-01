@@ -1,4 +1,5 @@
 {
+  config,
   lib,
   pkgs,
   hostname,
@@ -10,7 +11,10 @@
 # see vars.nix "UPDATES"):
 # - nightly (the default): every node builds main and switches to it, one
 #   node at a time with the master first. It reboots only when the kernel or
-#   initrd changed, and only inside the reboot window.
+#   initrd changed, and only inside the reboot window. With Kubernetes, each
+#   node also waits for the nodes before it to have upgraded and be Ready,
+#   follows the commit they upgraded to, stops when one of them failed, and
+#   drains itself before a reboot (gate.nix).
 # - continuous: comin on every node pulls main every pollSeconds and deploys
 #   each new commit; a commit that fails to build or switch leaves the node on
 #   its last good system, staggered (masters first, staggerSeconds apart).
@@ -24,6 +28,8 @@ let
     staggerSeconds = 60;
     time = "03:30";
     spacingMinutes = 15;
+    waitMinutes = 120;
+    drainMinutes = 15;
     allowReboot = true;
     rebootWindow = {
       lower = "03:00";
@@ -60,6 +66,11 @@ let
   nightly = cfg.enable && cfg.mode == "nightly";
   continuous = cfg.enable && cfg.mode == "continuous";
   metrics = vars.monitoring.enable;
+  kube = vars.kubernetes.enable;
+  # Without Kubernetes there's nothing cluster-wide to wait on or drain to:
+  # those nodes keep upgrading by the clock alone (docs/updates.md).
+  gated = nightly && kube;
+  isMaster = (lib.findFirst (n: n.hostname == hostname) { } order).master or false;
 
   # Each upgrade's result, for monitoring's NixlabUpgradeFailed alert
   # (node-exporter reads the directory). $1: 1 (worked) or 0.
@@ -71,9 +82,55 @@ let
       ${cfg.mode} "$1" ${cfg.mode} "$(${pkgs.coreutils}/bin/date +%s)" > $d/upgrade.prom.tmp
     mv $d/upgrade.prom.tmp $d/upgrade.prom
   '';
+
+  gateArgs = {
+    inherit
+      pkgs
+      lib
+      hostname
+      configName
+      metrics
+      writeMetrics
+      ;
+    inherit (cfg) allowReboot rebootWindow;
+    repo = "git+${vars.gitRepository}";
+    earlier = map (n: n.hostname) (lib.take position order);
+    drain = lib.length order > 1;
+    waitSeconds = cfg.waitMinutes * 60;
+    drainSeconds = cfg.drainMinutes * 60;
+    nix = config.nix.package;
+    inherit (config.system.build) nixos-rebuild;
+    shutdown = config.systemd.package;
+    pendingFile = "/var/lib/nixlab-upgrade/pending";
+    # A master reads the nodes with its admin kubeconfig, a worker with k3s'
+    # controller credentials (gate.nix).
+    readKubeconfig =
+      if isMaster then
+        "/etc/rancher/k3s/k3s.yaml"
+      else
+        "/var/lib/rancher/k3s/agent/k3scontroller.kubeconfig";
+  }
+  // config.modules.autoUpgrade.testOverrides;
+  gate = import ./gate.nix gateArgs // {
+    args = gateArgs;
+  };
 in
 {
-  system.autoUpgrade = lib.mkIf nightly {
+  options.modules.autoUpgrade.testOverrides = lib.mkOption {
+    type = lib.types.attrsOf lib.types.anything;
+    default = { };
+    internal = true;
+    description = "VM tests: arguments of gate.nix to replace (stand-in commands, paths).";
+  };
+  # (For the tests: the scripts, and what they were made from.)
+  options.modules.autoUpgrade.gate = lib.mkOption {
+    type = lib.types.raw;
+    readOnly = true;
+    internal = true;
+    default = gate;
+  };
+
+  config.system.autoUpgrade = lib.mkIf nightly {
     enable = true;
     inherit flake;
     dates = start;
@@ -88,7 +145,7 @@ in
     inherit (cfg) rebootWindow;
   };
 
-  services.comin = lib.mkIf continuous {
+  config.services.comin = lib.mkIf continuous {
     enable = true;
     # Staggered, masters first: the first node deploys at once, each next
     # one staggerSeconds later (comin confirms the deploy after the delay).
@@ -132,14 +189,43 @@ in
     );
   };
 
-  systemd.services.nixos-upgrade.serviceConfig.ExecStopPost = lib.mkIf (nightly && metrics) (
-    pkgs.writeShellScript "nixlab-upgrade-metrics" ''
-      set -- "$([ "$SERVICE_RESULT" = success ] && echo 1 || echo 0)"
-      ${writeMetrics}
-    ''
-  );
-  environment.persistence."/persist".directories = lib.mkIf cfg.enable (
+  config.systemd.services = lib.mkMerge [
+    {
+      nixos-upgrade.serviceConfig.ExecStopPost = lib.mkIf (nightly && metrics && !gated) (
+        pkgs.writeShellScript "nixlab-upgrade-metrics" ''
+          set -- "$([ "$SERVICE_RESULT" = success ] && echo 1 || echo 0)"
+          ${writeMetrics}
+        ''
+      );
+    }
+    (lib.mkIf gated {
+      # The gate, the upgrade (pinned to the commit the gate chose) and the
+      # drain before a reboot replace nixpkgs' script (gate.nix).
+      nixos-upgrade = {
+        script = lib.mkForce (lib.getExe gate.upgrade);
+        serviceConfig.ExecStopPost = lib.getExe gate.report;
+      };
+      # After a reboot for an upgrade: uncordon once Ready. Only when a
+      # drain is pending, and never holding up the boot: Type=simple is
+      # started (not finished) for multi-user.target, which a oneshot
+      # waiting for k3s would block.
+      nixlab-upgrade-rejoin = {
+        description = "Uncordon this node after its upgrade's reboot";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "k3s.service" ];
+        restartIfChanged = false;
+        unitConfig.ConditionPathExists = gate.args.pendingFile;
+        serviceConfig = {
+          Type = "simple";
+          ExecStart = lib.getExe gate.rejoin;
+        };
+      };
+    })
+  ];
+  config.environment.persistence."/persist".directories = lib.mkIf cfg.enable (
     lib.optional metrics "/var/lib/nixlab-metrics"
+    # A drain pending across the upgrade's reboot (gate.nix).
+    ++ lib.optional gated "/var/lib/nixlab-upgrade"
     # comin's state: what it deployed, so a reboot doesn't redeploy.
     ++ lib.optionals continuous [
       "/var/lib/comin"

@@ -13,7 +13,7 @@
 }:
 
 let
-  alpine = (import ./images.nix { inherit pkgs; }).vm-app-backups.alpine;
+  inherit ((import ./images.nix { inherit pkgs; }).vm-app-backups) alpine;
   lab = mkVmLab {
     overrides = nativeSingle;
     replace.nodes.tmaster = soloMaster "192.168.1.1";

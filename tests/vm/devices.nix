@@ -13,7 +13,7 @@
 let
   inherit (pkgs) lib;
   images = import ./images.nix { inherit pkgs; };
-  alpine = images.vm-app-backups.alpine;
+  inherit (images.vm-app-backups) alpine;
   lab = mkVmLab {
     overrides = allLayersOff // {
       nodes.tmaster.address = "192.168.1.1";
