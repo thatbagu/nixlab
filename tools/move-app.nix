@@ -22,6 +22,7 @@
   nixlab,
   vars,
   mkTool,
+  sshHelpers,
   varsPath,
   appsData ? null,
   extraCatalog ? null,
@@ -75,12 +76,10 @@ mkTool {
       case "$1" in --node) node=''${2:?}; shift ;; --dry-run) dry=1 ;; *) usage ;; esac
       shift
     done
-    SSH=''${NIXLAB_SSH:-ssh}
     helper=''${NIXLAB_HELPER_IMAGE:-${helperImage}}
-    user=${lib.escapeShellArg vars.username}
     master=${lib.escapeShellArg (if masters == [ ] then "" else addressOf (lib.head masters))}
-    on() { $SSH -o BatchMode=yes "$user@$1" "$2"; }
-    k() { on "$master" "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl $*"; }
+    ${sshHelpers}
+    k() { kube "$master" "$*"; }
     addr() { jq -r --arg n "$1" '.[$n] // $n' <<<${
       lib.escapeShellArg (
         builtins.toJSON (
@@ -190,7 +189,7 @@ mkTool {
         next_pod
         run "k \"-n $ns create namespace $ns\" >/dev/null 2>&1 || true"
         size=$(jq -r --arg p "$path" '.native.stateSizes[$p] // "5Gi"' <<<"$info")
-        run "k \"-n $ns get pvc $claim\" >/dev/null 2>&1 || printf '%s' '{\"apiVersion\":\"v1\",\"kind\":\"PersistentVolumeClaim\",\"metadata\":{\"name\":\"$claim\",\"namespace\":\"$ns\"},\"spec\":{\"accessModes\":[\"ReadWriteOnce\"],\"storageClassName\":\"${k8sVars.storageClass}\",\"resources\":{\"requests\":{\"storage\":\"$size\"}}}}' | on \"$master\" \"KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl apply -f -\" >/dev/null"
+        run "k \"-n $ns get pvc $claim\" >/dev/null 2>&1 || printf '%s' '{\"apiVersion\":\"v1\",\"kind\":\"PersistentVolumeClaim\",\"metadata\":{\"name\":\"$claim\",\"namespace\":\"$ns\"},\"spec\":{\"accessModes\":[\"ReadWriteOnce\"],\"storageClassName\":\"${k8sVars.storageClass}\",\"resources\":{\"requests\":{\"storage\":\"$size\"}}}}' | k \"apply -f -\" >/dev/null"
         run "k \"-n $ns run $pod --image=$helper --restart=Never --overrides='{\\\"spec\\\":{\\\"volumes\\\":[{\\\"name\\\":\\\"d\\\",\\\"persistentVolumeClaim\\\":{\\\"claimName\\\":\\\"$claim\\\"}}],\\\"containers\\\":[{\\\"name\\\":\\\"m\\\",\\\"image\\\":\\\"$helper\\\",\\\"command\\\":[\\\"sleep\\\",\\\"3600\\\"],\\\"stdin\\\":true,\\\"volumeMounts\\\":[{\\\"name\\\":\\\"d\\\",\\\"mountPath\\\":\\\"/d\\\"}]}]}}'\" >/dev/null"
         run "k \"-n $ns wait --for=condition=Ready pod/$pod --timeout=300s\" >/dev/null"
         run "on \"$nodeAddr\" \"sudo tar -C $dir -cf - .\" | k \"-n $ns exec -i $pod -- tar -C /d -xpf -\""

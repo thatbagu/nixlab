@@ -6,6 +6,7 @@
   nixlab,
   vars,
   mkTool,
+  sshHelpers,
   secretsPath,
   ...
 }:
@@ -27,8 +28,8 @@ mkTool {
   ];
   text = ''
     AGE_KEY=''${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
-    SSH=''${NIXLAB_SSH:-ssh}
-    export SSH
+    sshTimeout=5
+    ${sshHelpers}
     problems=0
     ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
     bad() { printf '  \033[31m✗\033[0m %s\n      fix: %s\n' "$1" "$2"; problems=$((problems + 1)); }
@@ -85,7 +86,7 @@ mkTool {
         ''bad "no nodes in vars.nix" "add them to nodes = { ... }; (docs/adding-nodes.md)"''
       else
         lib.concatMapStrings (n: ''
-          if $SSH -o BatchMode=yes -o ConnectTimeout=5 ${lib.escapeShellArg vars.username}@${lib.escapeShellArg (addressOf n)} true 2>/dev/null; then ok "${n.hostname}: reachable at ${addressOf n}"
+          if on ${lib.escapeShellArg (addressOf n)} true 2>/dev/null; then ok "${n.hostname}: reachable at ${addressOf n}"
           else echo "  · ${n.hostname}: not reachable at ${addressOf n} (fine before it's installed: nixlab install ${n.hostname} root@<its IP>)"; fi
         '') (lib.attrValues vars.nodes)
     }

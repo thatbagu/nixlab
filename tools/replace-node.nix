@@ -10,6 +10,7 @@
   nixlab,
   vars,
   mkTool,
+  sshHelpers,
   varsPath,
   ...
 }:
@@ -93,9 +94,7 @@ mkTool {
     done
     [[ "$new" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "Name: lowercase letters, digits and -." >&2; exit 1; }
 
-    SSH=''${NIXLAB_SSH:-ssh}
-    on() { $SSH -o BatchMode=yes -o ConnectTimeout=10 ${lib.escapeShellArg vars.username}@"$1" "$2"; }
-    kube() { on "$master" "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl $1"; }
+    ${sshHelpers}
 
     # The nodes, from vars.nix (nix run builds this tool from your checkout).
     file=${varsPath}
@@ -147,7 +146,7 @@ mkTool {
     fi
 
     echo "==> Draining $oldHost"
-    kube "drain $oldHost --ignore-daemonsets --delete-emptydir-data --timeout=300s" \
+    kube "$master" "drain $oldHost --ignore-daemonsets --delete-emptydir-data --timeout=300s" \
       || echo "    couldn't drain $oldHost (gone already?): going on" >&2
 
     echo "==> $file: $oldKey becomes $new"
@@ -168,13 +167,13 @@ mkTool {
     if [[ $wait == 1 ]]; then
       echo "==> Waiting for $new to be Ready"
       for _ in $(seq 90); do
-        [[ $(kube "get node $new -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}'" 2>/dev/null) == True ]] && break
+        [[ $(kube "$master" "get node $new -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}'" 2>/dev/null) == True ]] && break
         sleep 10
       done
     fi
 
     echo "==> Forgetting $oldHost"
-    kube "delete node $oldHost --ignore-not-found" >/dev/null || echo "    couldn't delete the node $oldHost: kubectl delete node $oldHost" >&2
+    kube "$master" "delete node $oldHost --ignore-not-found" >/dev/null || echo "    couldn't delete the node $oldHost: kubectl delete node $oldHost" >&2
     ${lib.optionalString k8s.layers.longhorn ''
       on "$master" "sudo nixlab-longhorn-reset-node $oldHost --yes" >/dev/null 2>&1 \
         || echo "    Longhorn: on a master, nixlab-longhorn-reset-node $oldHost" >&2

@@ -10,6 +10,7 @@
   nixlab,
   vars,
   mkTool,
+  sshHelpers,
   extraCatalog,
   ...
 }:
@@ -18,7 +19,6 @@ let
   addressOf = nixlab.nodes.sshAddress;
   nodes = lib.attrValues vars.nodes;
   masters = lib.filter (n: n.master or false) nodes;
-  user = vars.username;
   # The catalog's apps and where each runs (from vars.nix: shown even when no
   # node answers).
   catalog = import ../modules/k8s/catalog.nix {
@@ -50,8 +50,8 @@ mkTool {
     coreutils
   ];
   text = ''
-    SSH=''${NIXLAB_SSH:-ssh}
-    on() { $SSH -o BatchMode=yes -o ConnectTimeout=5 ${lib.escapeShellArg user}@"$1" "$2"; }
+    sshTimeout=5
+    ${sshHelpers}
     section() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
     masters=(${lib.concatMapStringsSep " " (n: lib.escapeShellArg (addressOf n)) masters})
     [[ ''${#masters[@]} -gt 0 ]] || { echo "No masters in vars.nix." >&2; exit 1; }

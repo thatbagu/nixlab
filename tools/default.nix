@@ -82,6 +82,15 @@ let
     secretsPath = p.secrets;
     hostsDir = p.hosts;
     varsPath = p.vars;
+    # For the tools that reach the nodes: on <address> <command> runs it
+    # there as you (NIXLAB_SSH: the tests' stand-in; $sshTimeout, if set,
+    # how long to wait for the connection), kube <master> <arguments> runs
+    # kubectl there.
+    sshHelpers = ''
+      SSH=''${NIXLAB_SSH:-ssh}
+      on() { $SSH -o BatchMode=yes -o ConnectTimeout="''${sshTimeout:-10}" ${lib.escapeShellArg vars.username}@"$1" "$2"; }
+      kube() { on "$1" "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl $2"; }
+    '';
   };
 
   # `nixlab help`, and the docs' CLI reference (docs/cli.md).

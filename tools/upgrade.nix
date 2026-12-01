@@ -10,6 +10,7 @@
   nixlab,
   vars,
   mkTool,
+  sshHelpers,
   ...
 }:
 
@@ -21,7 +22,6 @@ let
     if (a.master or false) != (b.master or false) then (a.master or false) else a.hostname < b.hostname
   ) (lib.attrValues vars.nodes);
   masters = lib.filter (n: n.master or false) ordered;
-  user = vars.username;
 in
 mkTool {
   name = "upgrade";
@@ -30,8 +30,7 @@ mkTool {
     coreutils
   ];
   text = ''
-    SSH=''${NIXLAB_SSH:-ssh}
-    on() { $SSH -o BatchMode=yes -o ConnectTimeout=10 ${lib.escapeShellArg user}@"$1" "$2"; }
+    ${sshHelpers}
     only="" dry=0
     for a in "$@"; do
       case "$a" in
@@ -44,7 +43,7 @@ mkTool {
     masters=(${lib.concatMapStringsSep " " (n: lib.escapeShellArg (addressOf n)) masters})
     ready() { # hostname: Ready, as any master sees it
       for m in "''${masters[@]}"; do
-        r=$(on "$m" "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl get node $1 -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}'" 2>/dev/null) && { [ "$r" = True ]; return; }
+        r=$(kube "$m" "get node $1 -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}'" 2>/dev/null) && { [ "$r" = True ]; return; }
       done
       return 1
     }
