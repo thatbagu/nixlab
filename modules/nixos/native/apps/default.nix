@@ -272,7 +272,8 @@ let
   # nixos/cluster/backup-safety.nix) its old backups pruned.
   backupScript = a: ''
     stopped=()
-    for u in ${lib.escapeShellArgs (unitsOf a)}; do
+    units=(${lib.escapeShellArgs (unitsOf a)})
+    for u in "''${units[@]}"; do
       if systemctl is-active --quiet "$u"; then
         stopped+=("$u")
         systemctl stop "$u"
@@ -290,8 +291,7 @@ let
         restic -r "$r" forget --prune ${lib.escapeShellArgs pruneArgs} </dev/null || ok=0
       ''}
     done <<'EOF'
-    ${lib.concatMapStrings (p: "${p.dir}|${p.repo}
-") (backupPaths a)}EOF
+    ${lib.concatMapStrings (p: "${p.dir}|${p.repo}\n") (backupPaths a)}EOF
     [[ $ok == 1 ]]
   '';
   # restic for one path's repository by hand (snapshots, restore, ...):
@@ -554,7 +554,6 @@ in
               OnUnitActiveSec = "1m";
             };
           };
-
         }
         {
           # Backed up like Kubernetes apps' volumes (backupScript), on the
@@ -567,9 +566,14 @@ in
                   description = "nixlab: back ${a.name} up";
                   after = [ "network-online.target" ];
                   wants = [ "network-online.target" ];
+                  path = [
+                    pkgs.restic
+                    pkgs.systemd
+                    pkgs.coreutils
+                  ];
+                  script = backupScript a;
                   serviceConfig = resticService // {
                     Type = "oneshot";
-                    ExecStart = lib.getExe (backupScript a);
                   };
                 }
               ) backedUp

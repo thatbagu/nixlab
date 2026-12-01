@@ -56,15 +56,20 @@ let
   nativeObjs = objectsOf onNative "whoami";
   takeover = initOf kubeObjs;
   job = find "Job" nativeObjs;
-  repo = "s3:s3.example/homelab-backup/apps/volsync/whoami-whoami-data";
+  repo = "s3:https://s3.example/homelab-backup/apps/volsync/whoami-whoami-data";
   # The Kubernetes volume's own backup repository (VolSync's Secret).
   volsyncRepo =
     (lib.findFirst (
-      e: e.secretName == "volsync-whoami-data" && e.secretKey == "RESTIC_REPOSITORY"
-    ) null onKube.nixidyEnv.config.nixlab.secrets.declared).value;
+      e: e.secretName == "volsync-whoami-data"
+    ) null onKube.nixidyEnv.config.nixlab.secrets.declared).literals.RESTIC_REPOSITORY;
+  secretOf =
+    lab:
+    lib.findFirst (
+      e: e.namespace == "whoami" && e.secretName == "nixlab-handover"
+    ) null lab.nixidyEnv.config.nixlab.secrets.declared;
   kubeNode = master onKube;
   nativeNode = master onNative;
-  unitScript = node: unit: builtins.readFile node.systemd.services.${unit}.serviceConfig.ExecStart;
+  unitScript = node: unit: node.systemd.services.${unit}.script;
 in
 {
   handover-render = expect "handover-render" [
@@ -95,9 +100,9 @@ in
           }
         ]
         && lib.hasInfix "/nixlab-handover/whoami-data|whoami-whoami-data" (script takeover)
-        && lib.hasInfix "role='takeover'" (script takeover)
-        && lib.hasInfix "side='kubernetes'" (script takeover)
-        && lib.hasInfix "/whoami.handover" (script takeover)
+        && lib.hasInfix "role=takeover" (script takeover)
+        && lib.hasInfix "side=kubernetes" (script takeover)
+        && lib.hasInfix "\"$base\"/whoami-whoami.handover" (script takeover)
         && lib.hasInfix "wait=1800" (script takeover)
       )
       "it mounts the app's volume and restores into it from the shared repository, waiting up to 30 minutes"
@@ -105,9 +110,14 @@ in
     (is (
       takeover.envFrom == [ { secretRef.name = "nixlab-handover"; } ]
     ) "with the bucket's keys from the namespace's Secret")
-    (is (lib.any (
-      e: e.namespace == "whoami" && e.secretName == "nixlab-handover" && e.secretKey == "RESTIC_PASSWORD"
-    ) onKube.nixidyEnv.config.nixlab.secrets.declared) "which nixlab's Secrets deliver")
+    (is (
+      lib.sort (a: b: a < b) (secretOf onKube).keys == [
+        "AWS_ACCESS_KEY_ID"
+        "AWS_SECRET_ACCESS_KEY"
+        "RESTIC_PASSWORD"
+      ]
+      && (secretOf onKube).file == "_shared/backup-credentials"
+    ) "which nixlab's Secrets deliver, from the shared backup credentials")
     (is (find "Job" kubeObjs == null) "no retire Job while it runs on Kubernetes")
     (is (
       job != null
@@ -119,7 +129,7 @@ in
       let
         c = lib.head job.spec.template.spec.containers;
       in
-      lib.hasInfix "role='retire'" (script c)
+      lib.hasInfix "role=retire" (script c)
       && lib.hasInfix "settle=120" (script c)
       &&
         job.spec.template.spec.volumes == [
@@ -131,7 +141,7 @@ in
     ) "it mounts the volume the app left, after its last pod has stopped")
     (is (
       (find "PersistentVolumeClaim" nativeObjs).metadata.name == "whoami-data"
-      && onNative.nixidyEnv.config.applications.whoami.syncPolicy.syncOptions.pruneLast == false
+      && onNative.nixidyEnv.config.applications.whoami.syncPolicy.syncOptions.pruneLast == null
     ) "the volume is kept in the render, and the app's pod goes before the Job runs")
     (is (
       nativeNode.systemd.services ? nixlab-handover-whoami
@@ -144,8 +154,9 @@ in
           t = unitScript nativeNode "nixlab-handover-whoami";
         in
         lib.hasInfix "/var/lib/private/whoami|whoami-whoami-data" t
-        && lib.hasInfix "owner='systemd'" t
-        && lib.hasInfix "old='s3:s3.example/homelab-backup/apps/volsync/whoami-whoami'" t
+        && lib.hasInfix "owner=systemd" t
+        && lib.hasInfix "old=s3:https://s3.example/homelab-backup/apps/volsync/whoami-whoami
+" t
       )
       "into its DynamicUser directory, which systemd gives the service; the old per-app repository counts as data elsewhere"
     )
@@ -259,7 +270,7 @@ in
       };
       ownNas = (
         mkTestLab {
-          overrides = lib.recursiveUpdate variants.nas-app.overrides s3;
+          overrides = lib.recursiveUpdate variants.native-nas.overrides s3;
           extraAppModules = [
             (
               { nixlab, ... }:
@@ -332,7 +343,7 @@ in
         && find "Job" (objectsOf ownNative "mine") != null
       ) "and natively")
       (is ((handovers (own { })) == { }) "without a node, its native side is unknown: not handed over")
-      (is (lib.hasInfix "/tank/apps/mine/data|mine-mine-data" (unitScript (ownNas.nixosConfigurations.tnas.config) "nixlab-handover-retire-mine")) "data on the NAS, the app on Kubernetes: the NAS node hands it over, from its pool")
+      (is (lib.hasInfix "/tank/apps/mine/data|mine-mine-data" (unitScript (ownNas.nixosConfigurations.tmaster.config) "nixlab-handover-retire-mine")) "data on the NAS, the app on Kubernetes: the NAS node hands it over, from its pool")
     ];
 
   # The scripts, against a stand-in restic over a directory (the bucket).
