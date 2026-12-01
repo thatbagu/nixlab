@@ -49,6 +49,11 @@ One NixOS option turns the GitOps engine's install on a fresh cluster off, which
 A lab's settings are `vars.nix` again: `vars.toml` and `vars.yaml` (`vars.yml`) aren't read any more. With them go `nixlab init --format` (and `NIXLAB_FORMAT`), `sh nixlab.sh new --format`, the format question in `nixlab start`, and the TOML and YAML editing in `init`, `add-node`, `replace-node`, `add-wg-user` and `move-app`. mkFlake's `varsFile` defaults to `"vars.nix"`.
 - **How to move:** before updating nixlab, write the same settings as `vars.nix`. From TOML: `nix eval --impure --expr 'builtins.fromTOML (builtins.readFile ./vars.toml)' | nixfmt > vars.nix`; from YAML: `yq -o json . vars.yaml > vars.json`, then the same with `builtins.fromJSON (builtins.readFile ./vars.json)`. Then `git rm vars.toml` (or `vars.yaml`), `git add vars.nix`, and take `vars.toml`, `vars.yaml` and `vars.yml` out of `.github/workflows/k8s-render.yml`'s paths.
 
+#### The tools drop what was only there for old layouts
+- **`nixlab secrets migrate` is gone**, with what it was for: moving the cluster's values out of a single `secrets.yaml` (v0.29.0's change to `secrets/k8s/`). A lab that hasn't made that move: run `nixlab secrets migrate` with v0.34.0 first.
+- **`nixlab secrets` no longer adds the `secrets/k8s/` rule to `.sops.yaml`** when it's missing (it's in the template since v0.29.0); it says to run `nixlab init` when there's no `.sops.yaml` at all.
+- **`sh nixlab.sh new` with `NIXLAB_REF` set to an old release** no longer points the new repo's `flake.nix` at that release (templates have pointed at their own release since): it keeps what the template says.
+
 #### Settings: one default each, checked by their types (#226)
 Your settings are read once, typed, with their defaults in one place (`modules/vars/options.nix`); what nixlab works out from them is one module (`modules/vars/derived.nix`), and generic helpers live in `lib/` (`net.nix`, `names.nix`, `attrs.nix`). Nothing you render changes.
 - **A wrong value is refused by its type**, with the setting's name: `vpn.subnet` (a /24), node addresses, `lanGatewayIp`, `cloudflare.publicIp` (IPv4), MAC addresses, disk device paths, time zones, `ssoUser`, `backups.apps.volumes`.

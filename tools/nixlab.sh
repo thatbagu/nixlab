@@ -74,11 +74,6 @@ new_repo() {
     curl -fsSL "https://github.com/thatbagu/nixlab/archive/$REF.tar.gz" \
       | tar -xz -C "$1" --strip-components=2 "nixlab-${REF#v}/template" 2>/dev/null \
       || { rm -rf "$1"; die "couldn't download nixlab's template ($REF)"; }
-    # From a release: the new repo uses that release (older templates
-    # pointed at main).
-    case "$REF" in
-      v[0-9]*) sed -i.orig "s|github:thatbagu/nixlab[^\"]*\"|github:thatbagu/nixlab/$REF\"|" "$1/flake.nix" && rm -f "$1/flake.nix.orig" ;;
-    esac
   fi
   # Nix only sees the files git knows about.
   if command -v git >/dev/null 2>&1; then
