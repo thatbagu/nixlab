@@ -95,7 +95,7 @@ An app module in `apps/` can do the same as `extraAppModules` (set `applications
 
 ## Holding back a platform chart
 
-nixlab pins every chart it uses in its `modules/k8s/charts/<repo>/<chart>/default.nix`. A file at the same path in your repo's `charts/` replaces nixlab's pin, e.g. to stay on a Traefik version while you check something:
+nixlab pins every chart it uses in its `pins/charts/<repo>/<chart>/default.nix`. A file at the same path in your repo's `charts/` replaces nixlab's pin, e.g. to stay on a Traefik version while you check something:
 
 ```nix
 # charts/traefik/traefik/default.nix
