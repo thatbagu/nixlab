@@ -335,9 +335,9 @@
           "/var/lib/nixlab/shop/uploads"
           "/var/lib/nixlab/shop/dbdata"
         ]
-        && lib.all (d: lib.elem d m.services.restic.backups.nixlab-shop.paths) [
-          "/var/lib/nixlab/shop/uploads"
-          "/var/lib/nixlab/shop/dbdata"
+        && lib.all (d: lib.hasInfix d m.systemd.services.nixlab-backup-shop.script) [
+          "/var/lib/nixlab/shop/uploads|shop-shop-uploads"
+          "/var/lib/nixlab/shop/dbdata|shop-shop-dbdata"
         ]
       ) "kept across reboots and backed up")
       (is (
