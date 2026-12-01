@@ -1,0 +1,6 @@
+# ${VAR:?message} without a value: refused.
+services:
+  web:
+    image: "docker.io/library/nginx:${NOPE:?set NOPE}"
+    ports:
+      - "8080:80"

@@ -1,0 +1,30 @@
+# What a Compose file can have that a Kubernetes name can't (underscores,
+# dots), read-only volumes, a user owning its volumes, and environment
+# values of every YAML type.
+services:
+  web:
+    image: docker.io/library/nginx:1.29
+    ports:
+      - "8080:80"
+    user: "1000:1001"
+    volumes:
+      - postgres_data:/var/lib/data
+      - shared:/srv/shared:ro
+    environment:
+      ENABLED: true
+      DISABLED: false
+      RATIO: 0.5
+      COUNT: 3
+      UNSET:
+  db_backup:
+    image: docker.io/library/postgres:17
+    environment:
+      - FROM_LIST=a=b
+      - PASSED_THROUGH
+    volumes:
+      - postgres_data:/data
+      - type: volume
+        source: shared
+        target: /shared
+        read_only: true
+    tmpfs: /tmp

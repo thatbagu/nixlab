@@ -6,6 +6,8 @@ Your domain and LAN, the services' addresses, the VPN and the edge proxy. All of
 
 - **`domain`**: Your domain: apps are at https://&lt;app&gt;.&lt;domain&gt;. With Cloudflare, a domain it manages.
   <br>*string*
+- **`acmeEmail`**: Without Kubernetes, with Cloudflare: the email of the gateway's Let's Encrypt account. Null: admin@&lt;domain&gt;.
+  <br>*null or string*, default `null`
 - **`upstreamDns`**: The DNS server behind Pi-hole, usually your router (without Pi-hole, the VPN's).
   <br>*DNS server's address (like 192.168.1.1)*, default `"192.168.1.1"`
 - **`metallbPool`**: MetalLB's address pool: in your LAN, outside your DHCP range.

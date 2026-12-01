@@ -103,7 +103,7 @@ else
       args = args.args or null;
       stateSizes = state;
       inherit stateOn devices noBackup;
-      env = lib.mapAttrs (_: toString) env;
+      env = common.envValues env;
       state = lib.attrNames state;
     };
   }

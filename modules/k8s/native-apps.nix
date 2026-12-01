@@ -18,6 +18,9 @@
 let
   apps = config.nixlab.nativeApps;
   nodeOf = nixlab.nodes.byHostname userVars;
+  kube = userVars.kubernetes.enable;
+  # Without Kubernetes, the gateway (Caddy) on the first master.
+  gateway = nixlab.nodes.firstMaster userVars;
 
   # The node's address (the endpoint needs it before the assertions below
   # are checked: without one, the same message).
@@ -49,6 +52,14 @@ let
               "nixlab.app ${name}: stateOn = \"nas\": the NAS node (nas.node) needs a fixed address (nodes.<name>.address)"
         )
       ) apps
+    )
+    # Without Kubernetes, an app on another node takes its port from the
+    # gateway's address only (modules/nixos/native/apps).
+    ++ lib.optionals (!kube && gateway != null && (gateway.address or null) == null) (
+      lib.mapAttrsToList (
+        name: a:
+        "nixlab.app ${name}: runs on ${a.node}, behind the gateway on the first master, which needs a fixed address (nodes.${gateway.hostname}.address): ${a.node} lets the app's port in from there only"
+      ) (lib.filterAttrs (_: a: a.host != null && a.node != gateway.hostname) apps)
     )
     ++ lib.concatLists (
       lib.mapAttrsToList (
@@ -188,6 +199,13 @@ in
     description = "The apps made by nixlab.composeApp (move-app refuses them).";
   };
 
+  options.nixlab.nativeAppErrors = lib.mkOption {
+    type = lib.types.listOf lib.types.str;
+    internal = true;
+    readOnly = true;
+    description = "What's wrong with the native apps: the render and every node refuse to build while there's one (modules/nixos/native/apps).";
+  };
+
   options.nixlab.nativeBackups = lib.mkOption {
     type = lib.types.bool;
     internal = true;
@@ -283,7 +301,7 @@ in
             volumes = lib.mkOption {
               type = lib.types.listOf (lib.types.attrsOf lib.types.str);
               default = [ ];
-              description = "Named volumes ({ source; target; }): /var/lib/nixlab/<app>/<source>, kept and backed up.";
+              description = "Named volumes ({ source; target; mode = \"ro\" when read-only; }): /var/lib/nixlab/<app>/<source>, kept and backed up.";
             };
             sidecars = lib.mkOption {
               type = lib.types.attrsOf (
@@ -364,6 +382,7 @@ in
   };
 
   config = {
+    nixlab.nativeAppErrors = errors;
     nixlab.nativeBackups = vars.backups.apps.enable && vars.backups.appsRepository != null;
     applications = lib.mapAttrs (_: a: {
       inherit (a) namespace syncWave;

@@ -35,13 +35,15 @@ in
       git
     ]);
     setup = ''
-      cp -r ${../../template} repo && chmod -R u+w repo && cd repo
-      printf 'pw-test-1\npw-test-1\n' | nixlab-init >/dev/null
-      export NIXLAB_SSH=fake-ssh NODES=$PWD/../nodes
-      for n in tmaster.local tworker.local; do install -D -m 400 ${K} $NODES/$n/persist/etc/sops-nix/keys.txt; done
-      cp ${K} ../old.key
-      git init -q && git config user.email t@t && git config user.name t && git add -A && git commit -qm init
-      git init -q --bare ../remote.git && git remote add origin ../remote.git && git push -q origin HEAD:main
+        cp -r ${../../template} repo && chmod -R u+w repo && cd repo
+        printf 'pw-test-1\npw-test-1\n' | nixlab-init >/dev/null
+        export NIXLAB_SSH=fake-ssh NODES=$PWD/../nodes
+        for n in tmaster.local tworker.local; do install -D -m 400 ${K} $NODES/$n/persist/etc/sops-nix/keys.txt; done
+        cp ${K} ../old.key
+      # A cluster Secret as it is before the rekey: for the old key only.
+      cp secrets/k8s/pihole-system/pihole-admin.yaml ../stale.yaml
+        git init -q && git config user.email t@t && git config user.name t && git add -A && git commit -qm init
+        git init -q --bare ../remote.git && git remote add origin ../remote.git && git push -q origin HEAD:main
     '';
     steps = [
       {
@@ -104,6 +106,12 @@ in
       {
         desc = "--finish refuses before the push";
         succeed = "git commit -qam rekey && ! nixlab-rekey --finish 2>err && grep -c 'Push first' err >/dev/null";
+      }
+      # Checked with the new key alone: your keys.txt (both keys until --finish)
+      # mustn't make it pass.
+      {
+        desc = "--finish refuses while a cluster Secret is still for the old key only";
+        succeed = "cp ../stale.yaml secrets/k8s/pihole-system/pihole-admin.yaml && ! nixlab-rekey --finish 2>err && grep -c \"pihole-admin.yaml doesn't open with the new key alone\" err >/dev/null && git checkout -- secrets/k8s";
       }
       {
         desc = "--finish, once pushed";

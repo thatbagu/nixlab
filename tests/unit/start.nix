@@ -14,7 +14,7 @@ let
   inherit (pkgs) lib;
   stub = name: text: pkgs.writeShellScriptBin "nixlab-${name}" text;
   tools = {
-    init = stub "init" ''echo "shape=$NIXLAB_SHAPE" >> "$HOME/calls"'';
+    init = stub "init" ''echo "shape=$NIXLAB_SHAPE changed=''${NIXLAB_SETTINGS_CHANGED:-}" >> "$HOME/calls"'';
     secrets = stub "secrets" ''cat > /dev/null; echo "secrets $*" >> "$HOME/calls"'';
     discover = stub "discover" "echo '[]'";
     pair = stub "pair" ''
@@ -83,8 +83,10 @@ in
         ];
       }
       {
-        desc = "init ran with the lab's shape";
-        succeed = "grep -qx 'shape=simple' $HOME/calls";
+        # (Told the settings changed: it syncs the cluster's Secrets for the
+        # new ones, not the template's its build knows.)
+        desc = "init ran with the lab's shape, told the settings changed";
+        succeed = "grep -qx 'shape=simple changed=1' $HOME/calls";
       }
       {
         desc = "it paired with the machine";
