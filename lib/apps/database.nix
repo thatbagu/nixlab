@@ -170,117 +170,117 @@ in
         scraped = false;
       }
       ++ [
-      {
-        apiVersion = "v1";
-        kind = "PersistentVolumeClaim";
-        metadata = {
-          name = claim;
-          inherit namespace labels;
-        };
-        spec = {
-          accessModes = [ "ReadWriteOnce" ];
-          storageClassName = vars.storageClass;
-          resources.requests.storage = storage;
-        };
-      }
-      {
-        apiVersion = "apps/v1";
-        kind = "StatefulSet";
-        metadata = { inherit name namespace labels; };
-        spec = {
-          serviceName = name;
-          replicas = 1;
-          selector.matchLabels = labels;
-          template = {
-            metadata = { inherit labels; };
-            spec = {
-              automountServiceAccountToken = false;
-              securityContext = {
-                runAsUser = 70;
-                runAsGroup = 70;
-                fsGroup = 70;
-                runAsNonRoot = true;
-              };
-              containers = [
-                {
-                  name = "postgres";
-                  inherit image;
-                  securityContext.allowPrivilegeEscalation = false;
-                  env = [
-                    {
-                      name = "POSTGRES_DB";
-                      value = database;
-                    }
-                    {
-                      name = "POSTGRES_USER";
-                      value = username;
-                    }
-                    {
-                      name = "POSTGRES_PASSWORD";
-                      valueFrom.secretKeyRef = {
-                        inherit name;
-                        key = "password";
+        {
+          apiVersion = "v1";
+          kind = "PersistentVolumeClaim";
+          metadata = {
+            name = claim;
+            inherit namespace labels;
+          };
+          spec = {
+            accessModes = [ "ReadWriteOnce" ];
+            storageClassName = vars.storageClass;
+            resources.requests.storage = storage;
+          };
+        }
+        {
+          apiVersion = "apps/v1";
+          kind = "StatefulSet";
+          metadata = { inherit name namespace labels; };
+          spec = {
+            serviceName = name;
+            replicas = 1;
+            selector.matchLabels = labels;
+            template = {
+              metadata = { inherit labels; };
+              spec = {
+                automountServiceAccountToken = false;
+                securityContext = {
+                  runAsUser = 70;
+                  runAsGroup = 70;
+                  fsGroup = 70;
+                  runAsNonRoot = true;
+                };
+                containers = [
+                  {
+                    name = "postgres";
+                    inherit image;
+                    securityContext.allowPrivilegeEscalation = false;
+                    env = [
+                      {
+                        name = "POSTGRES_DB";
+                        value = database;
+                      }
+                      {
+                        name = "POSTGRES_USER";
+                        value = username;
+                      }
+                      {
+                        name = "POSTGRES_PASSWORD";
+                        valueFrom.secretKeyRef = {
+                          inherit name;
+                          key = "password";
+                        };
+                      }
+                      {
+                        name = "PGDATA";
+                        value = "/var/lib/postgresql/data/pgdata";
+                      }
+                    ];
+                    ports = [
+                      {
+                        name = "postgres";
+                        containerPort = 5432;
+                      }
+                    ];
+                    readinessProbe.exec.command = [
+                      "pg_isready"
+                      "-U"
+                      username
+                      "-d"
+                      database
+                    ];
+                    volumeMounts = [
+                      {
+                        name = "data";
+                        mountPath = "/var/lib/postgresql/data";
+                      }
+                    ];
+                    resources = {
+                      requests = {
+                        cpu = "50m";
+                        memory = "128Mi";
                       };
-                    }
-                    {
-                      name = "PGDATA";
-                      value = "/var/lib/postgresql/data/pgdata";
-                    }
-                  ];
-                  ports = [
-                    {
-                      name = "postgres";
-                      containerPort = 5432;
-                    }
-                  ];
-                  readinessProbe.exec.command = [
-                    "pg_isready"
-                    "-U"
-                    username
-                    "-d"
-                    database
-                  ];
-                  volumeMounts = [
-                    {
-                      name = "data";
-                      mountPath = "/var/lib/postgresql/data";
-                    }
-                  ];
-                  resources = {
-                    requests = {
-                      cpu = "50m";
-                      memory = "128Mi";
+                      limits.memory = "512Mi";
                     };
-                    limits.memory = "512Mi";
-                  };
-                }
-              ];
-              volumes = [
-                {
-                  name = "data";
-                  persistentVolumeClaim.claimName = claim;
-                }
-              ];
+                  }
+                ];
+                volumes = [
+                  {
+                    name = "data";
+                    persistentVolumeClaim.claimName = claim;
+                  }
+                ];
+              };
             };
           };
-        };
-      }
-      {
-        apiVersion = "v1";
-        kind = "Service";
-        metadata = { inherit name namespace labels; };
-        spec = {
-          selector = labels;
-          ports = [
-            {
-              name = "postgres";
-              port = 5432;
-              targetPort = "postgres";
-            }
-          ];
-        };
-      }
-    ]
+        }
+        {
+          apiVersion = "v1";
+          kind = "Service";
+          metadata = { inherit name namespace labels; };
+          spec = {
+            selector = labels;
+            ports = [
+              {
+                name = "postgres";
+                port = 5432;
+                targetPort = "postgres";
+              }
+            ];
+          };
+        }
+      ]
     );
   };
   # Its password, generated; username and database, literal. (Postgres
