@@ -20,7 +20,18 @@
               name = "blog";
               image = "docker.io/library/nginx:1.29";
               port = 80;
-              storage."/usr/share/nginx/html" = "1Gi";
+              storage = {
+                "/usr/share/nginx/html" = "1Gi";
+                # Not a valid name as it is ("blog-app-.config").
+                "/app/.config" = "1Gi";
+              };
+              env = {
+                ON = true;
+                OFF = false;
+                RATIO = 0.5;
+                PORT = 8080;
+                GONE = null;
+              };
               sidecars = [
                 {
                   name = "sync";
@@ -83,6 +94,27 @@
         !pod.automountServiceAccountToken
         && !(lib.head pod.containers).securityContext.allowPrivilegeEscalation
       ) "no Kubernetes API token in the pod unless asked, and no privilege escalation")
+      (is (
+        let
+          names = import ../../lib/names.nix { inherit lib; };
+          claims = map (v: v.persistentVolumeClaim.claimName) (
+            lib.filter (v: v ? persistentVolumeClaim) pod.volumes
+          );
+        in
+        lib.length claims == 2
+        && lib.elem "blog-usr-share-nginx-html" claims
+        && lib.any (lib.hasPrefix "blog-app-config-") claims
+        && lib.all names.isDnsLabel claims
+        && lib.all (m: lib.elem m.name claims) (lib.head pod.containers).volumeMounts
+      ) "each storage path's volume has a valid name (a valid one as before)")
+      (is (
+        lib.listToAttrs (map (e: lib.nameValuePair e.name e.value) (lib.head pod.containers).env) == {
+          ON = "true";
+          OFF = "false";
+          RATIO = "0.5";
+          PORT = "8080";
+        }
+      ) "env values: booleans as true/false, floats as written, null left out")
       (is withToken.automountServiceAccountToken "an app that talks to the Kubernetes API can have the token (serviceAccountToken = true)")
     ];
 

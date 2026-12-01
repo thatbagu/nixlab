@@ -24,6 +24,9 @@
 let
   b = vars.backups;
   a = b.apps;
+  # Without Kubernetes, only native apps are backed up (their nodes' restic
+  # jobs: modules/nixos/native/apps), no VolSync.
+  on = a.enable && vars.kube;
   inherit (lib) mkOption types;
 
   platform =
@@ -124,9 +127,9 @@ in
   };
 
   config = lib.mkMerge [
-    { nixlab.backupVolumesResolved = if a.enable then volumes else [ ]; }
+    { nixlab.backupVolumesResolved = if on then volumes else [ ]; }
 
-    (lib.mkIf a.enable {
+    (lib.mkIf on {
       # Kubernetes' volume snapshot API (CRDs and controller), which k3s
       # doesn't ship and VolSync's controller requires.
       applications.snapshot-controller = {
