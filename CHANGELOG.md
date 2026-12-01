@@ -64,6 +64,7 @@ Your settings are read once, typed, with their defaults in one place (`modules/v
 - **The weekly update never lands an update untested:** when `nix run .#update -- apply` couldn't tell which checks to run (a flake that fails to evaluate gave an empty list), the unit passed with nothing tested and was merged; now apply fails (the unit is reported as not prepared), and `update test` with no checks fails.
 - **`nix run .#update` no longer writes half a pin:** a chart that failed to download (or an image whose digest couldn't be read) left a new `version` with an empty `chartHash` (or `name:tag@` with no digest) behind, with only a warning. Such a unit is now skipped and its pin left as it was.
 - **The template's render workflow works after its first run:** every later push failed at `git worktree add rendered origin/k8s-rendered` (the shallow checkout doesn't have that branch). It fetches the branch first. Copy `.github/workflows/k8s-render.yml` from the template into your repo.
+- **`nixlab upgrade` in a lab without Kubernetes** waited 20 minutes for `kubectl` to call each node Ready, then stopped. It now waits for the node to be back over SSH, booted and done upgrading.
 
 ## v0.34.0: VPN-only apps, single sign-on for catalog apps, Nextcloud in the catalog
 

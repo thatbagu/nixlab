@@ -58,6 +58,40 @@
     ];
   };
 
+  # nixlab upgrade without Kubernetes: no kubectl to ask whether a node is
+  # Ready, so it waits for the node to be back over SSH, booted and done
+  # upgrading (it waited 20 minutes for kubectl, then stopped).
+  tool-upgrade-no-kubernetes = testLib.mkSandboxTest {
+    name = "upgrade-no-kubernetes";
+    runtimeInputs = [
+      (mkTools { vars = lib.recursiveUpdate baseVars variants.no-kubernetes-multi.overrides; }).upgrade
+      pkgs.gnugrep
+    ];
+    setup = ''
+      mkdir repo && cd repo && touch flake.nix vars.nix
+      # Answers the readiness probe (the first time: still booting) and
+      # records every command.
+      cat > fake-ssh <<'EOF'
+      #!/bin/sh
+      for a; do last=$a; done
+      echo "$last" >> "$HOME/ssh.log"
+      case $last in
+        *is-system-running*)
+          if [ -e "$HOME/booted" ]; then echo "inactive running"; else touch "$HOME/booted"; echo "inactive starting"; fi ;;
+        *"-p Result"*) echo success ;;
+      esac
+      EOF
+      chmod +x fake-ssh
+    '';
+    steps = [
+      {
+        desc = "upgrade waits for each node to be back over SSH, never asks kubectl";
+        timeout = 120;
+        succeed = "NIXLAB_SSH=$PWD/fake-ssh nixlab-upgrade > out 2>&1 && [ \"$(grep -c 'success - back' out)\" = 2 ] && ! grep -q kubectl $HOME/ssh.log && grep -q 'sudo systemctl start nixos-upgrade.service' $HOME/ssh.log";
+      }
+    ];
+  };
+
   # The `nix run` helpers, for real, in the build sandbox (tests/tools.nix).
   tools = import ../tools.nix {
     inherit pkgs tools testLib;
