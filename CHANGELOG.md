@@ -52,7 +52,7 @@ A lab's settings are `vars.nix` again: `vars.toml` and `vars.yaml` (`vars.yml`) 
 #### The tools drop what was only there for old layouts
 - **`nixlab secrets migrate` is gone**, with what it was for: moving the cluster's values out of a single `secrets.yaml` (v0.29.0's change to `secrets/k8s/`). A lab that hasn't made that move: run `nixlab secrets migrate` with v0.34.0 first.
 - **`nixlab secrets` no longer adds the `secrets/k8s/` rule to `.sops.yaml`** when it's missing (it's in the template since v0.29.0); it says to run `nixlab init` when there's no `.sops.yaml` at all.
-- **`sh nixlab.sh new` with `NIXLAB_REF` set to an old release** no longer points the new repo's `flake.nix` at that release (templates have pointed at their own release since): it keeps what the template says.
+- **`sh nixlab.sh new` no longer rewrites the new repo's `flake.nix`** to point at the release it came from: a release's template already names its release. With `NIXLAB_REF` set to an older one whose template pointed at `main`, set the nixlab input in `flake.nix` yourself.
 
 #### Settings: one default each, checked by their types (#226)
 Your settings are read once, typed, with their defaults in one place (`modules/vars/options.nix`); what nixlab works out from them is one module (`modules/vars/derived.nix`), and generic helpers live in `lib/` (`net.nix`, `names.nix`, `attrs.nix`). Nothing you render changes.
