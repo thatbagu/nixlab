@@ -160,7 +160,7 @@ A check across your settings goes in `assertions`, as in NixOS: each one that fa
 )
 ```
 
-Two names are taken: `assertions` (add to it; don't declare it) and `_nixlab` (what nixlab derives from your settings).
+Some names are taken: `assertions` (add to it; don't declare it), `_nixlab` (what nixlab derives from your settings), and `signalProxy`, `telegramProxy` and `nextcloud` (removed settings, still recognized to say what replaced them).
 
 ## `mkFlake` options
 

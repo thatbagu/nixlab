@@ -78,16 +78,40 @@ let
     "guests"
   ];
 
+  # A user's address: .2 to .254 of the subnet (.1 is the server, .0 and
+  # .255 aren't hosts), and their own: the VPN's Caddy vouches for a user to
+  # single sign-on by their address, so two users on one would sign in as
+  # each other.
   vpnChecks =
+    let
+      hostPart = ip: net.ipv4ToInt ip - net.ipv4ToInt d.vpn.network;
+      enabledByIp = builtins.groupBy (name: config.wireguardUsers.${name}.ip) (
+        lib.attrNames (lib.filterAttrs (_: u: u.enabled) config.wireguardUsers)
+      );
+    in
     lib.mapAttrsToList (
       name: u:
-      check (net.contains d.vpn.subnet u.ip) "wireguardUsers.${name}.ip (${u.ip}) isn't in vpn.subnet ${d.vpn.subnet}"
+      if !net.contains d.vpn.subnet u.ip then
+        check false "wireguardUsers.${name}.ip (${u.ip}) isn't in vpn.subnet ${d.vpn.subnet}"
+      else
+        check (hostPart u.ip >= 2 && hostPart u.ip <= 254)
+          "wireguardUsers.${name}.ip (${u.ip}): use .2 to .254 of vpn.subnet ${d.vpn.subnet} (.1 is the VPN server)"
     ) config.wireguardUsers
+    ++ lib.mapAttrsToList (
+      ip: users:
+      check (builtins.length users == 1)
+        "wireguardUsers: ${builtins.concatStringsSep ", " users} have the same ip (${ip}): give each user an address of their own (single sign-on tells users apart by it)"
+    ) enabledByIp
     # The same groups on Kubernetes and natively (vpn/users.nix): an unknown
-    # one would mean no access natively, and fail on Kubernetes.
+    # one would mean no access natively, and fail on Kubernetes. A user who
+    # connects needs one.
     ++ lib.mapAttrsToList (
       name: u:
-      check (builtins.elem u.group d.vpn.groupNames) "wireguardUsers.${name}.group = \"${toString u.group}\" isn't a VPN group: ${builtins.concatStringsSep ", " d.vpn.groupNames} (vpn.groups adds more)"
+      if u.group == null then
+        check (!u.enabled)
+          "wireguardUsers.${name}.group: give the user a VPN group to connect: ${builtins.concatStringsSep ", " d.vpn.groupNames} (vpn.groups adds more)"
+      else
+        check (builtins.elem u.group d.vpn.groupNames) "wireguardUsers.${name}.group = \"${u.group}\" isn't a VPN group: ${builtins.concatStringsSep ", " d.vpn.groupNames} (vpn.groups adds more)"
     ) config.wireguardUsers;
 
   # The nodes: an odd number of masters (etcd needs a majority of them up, so
@@ -179,28 +203,17 @@ in
     telegramProxy = removed "Moved to the App Catalog: apps.telegram-proxy.enable.";
     nextcloud = removed "Removed: Nextcloud is a catalog app (apps.nextcloud.enable).";
 
+    # (Each one only read for its assertion and message: no submodule to
+    # evaluate per check.)
     assertions = mkOption {
-      type = types.listOf (
-        types.submodule {
-          options = {
-            assertion = mkOption {
-              type = types.bool;
-              description = "Whether the settings are right.";
-            };
-            message = mkOption {
-              type = types.str;
-              description = "What's wrong otherwise, naming the setting.";
-            };
-          };
-        }
-      );
+      type = types.listOf types.raw;
       default = [ ];
       internal = true;
-      description = "Checks across settings: each one that fails is a vars.nix mistake (_nixlab.derived.errors).";
+      description = "Checks across settings, each { assertion; message; }: when the assertion is false, the message (naming the setting) is a vars.nix mistake (_nixlab.derived.errors).";
     };
 
     _nixlab.derived = {
-      errors = strs "Every vars.nix mistake nixlab can detect: the failed assertions. Nothing renders or builds while there is one.";
+      errors = strs "Every vars.nix mistake nixlab can detect: the failed assertions (and, put first by modules/vars, the values of the wrong type). Nothing renders or builds while there is one.";
 
       # Settings, as the modules read them.
       domain = str "domain.";
@@ -214,7 +227,6 @@ in
 
       vpn = {
         subnet = str "The VPN's subnet, a /24: the server is .1, clients get .2 to .254.";
-        prefix = str "Its first three octets (\"10.0.100\").";
         groups = raw "vpn.groups, merged over the defaults in vpn/users.nix.";
         dns = nullStr "The DNS server VPN clients use: Pi-hole, or your router without it. Without Kubernetes, Pi-hole runs on the master, reached through the tunnel at the VPN server's address.";
         network = str "The subnet's own address.";
@@ -261,9 +273,6 @@ in
         domains = strs "Domains whose HTTPS goes to the gateway, with all their subdomains: domain and edge.domains.";
         tcp = value (types.attrsOf types.str) "Raw TCP: port -> service address and port.";
       };
-
-      hasSuffix = function (types.functionTo types.bool) "\"app.example.org\" ends with \".example.org\".";
-      under = function (types.functionTo types.bool) "A host is the domain or one of its subdomains.";
 
       # Who can reach an app (docs/adding-charts.md, "Who can reach an app"):
       #   public  anyone: no allow-list, a public DNS record (DDNS) with Cloudflare
@@ -313,7 +322,7 @@ in
       k3s = {
         stableNodePasswords = bool "Workers present the k3s token as their node password, so the server still accepts a reinstalled worker.";
         leaderElection = value (types.nullOr (types.attrsOf types.str)) "Longer control-plane leader election: { leaseDuration; renewDeadline; }.";
-        deadNodeTolerationSeconds = value types.int "How long pods stay on a node that stopped answering.";
+        deadNodeTolerationSeconds = value types.ints.unsigned "How long pods stay on a node that stopped answering.";
       };
 
       # Single sign-on: Dex as the OIDC provider at https://auth.<domain>,
@@ -453,9 +462,12 @@ in
       # The services' fixed addresses, on several machines (on one, they're
       # the node's own: the checks above).
       ++ lib.optionals (!d.single) [
-        (check (!((d.layers.ingress || (d.kube && config.tunnel.enable)) && config.nginxIp == null))
-          "nginxIp: give the gateway its address (from metallbPool): every app's HTTPS is reached there (and the tunnel forwards to it). Or turn the gateway off (ingress.enable = false)"
-        )
+        (check (!((d.layers.ingress || (d.kube && config.tunnel.enable)) && config.nginxIp == null)) (
+          if d.layers.ingress then
+            "nginxIp: give the gateway its address (from metallbPool): every app's HTTPS is reached there (and the tunnel forwards to it). Or turn the gateway off (ingress.enable = false)"
+          else
+            "nginxIp: give the gateway its address (from metallbPool): the tunnel forwards to it. Or turn the tunnel off (tunnel.enable = false)"
+        ))
         (check (!(d.layers.pihole && config.piholeIp == null))
           "piholeIp: give Pi-hole its address (from metallbPool): your LAN's and the VPN's DNS server. Or turn Pi-hole off (pihole.enable = false)"
         )
@@ -464,6 +476,15 @@ in
         )
       ]
       ++ ddnsChecks
+      ++ [
+        (check
+          (
+            !(config.monitoring.enable && config.monitoring.alerts.telegram.enable)
+            || config.monitoring.alerts.telegram.chatId != 0
+          )
+          "monitoring.alerts.telegram: give it the chat's ID (chatId): message your bot, then open https://api.telegram.org/bot<token>/getUpdates"
+        )
+      ]
       ++ map (m: check false m) (d.exposure.errors "statusPage" config.statusPage.exposure)
       ++ (
         let
@@ -552,7 +573,6 @@ in
 
       vpn = {
         inherit (config.vpn) subnet;
-        prefix = lib.concatStringsSep "." (lib.take 3 (lib.splitString "." d.vpn.network));
         groups = withoutNulls config.vpn.groups;
         dns =
           if !config.pihole.enable then
@@ -608,9 +628,6 @@ in
         domains = [ config.domain ] ++ config.edge.domains;
         inherit (config.edge) tcp;
       };
-
-      inherit (lib) hasSuffix;
-      under = net.inDomain;
 
       exposure = {
         levels = [

@@ -6,16 +6,16 @@ Your domain and LAN, the services' addresses, the VPN and the edge proxy. All of
 
 - **`domain`**: Your domain: apps are at https://&lt;app&gt;.&lt;domain&gt;. With Cloudflare, a domain it manages.
   <br>*string*
-- **`upstreamDns`**: The DNS server behind Pi-hole, usually your router.
-  <br>*string*, default `"192.168.1.1"`
+- **`upstreamDns`**: The DNS server behind Pi-hole, usually your router (without Pi-hole, the VPN's).
+  <br>*DNS server's address (like 192.168.1.1)*, default `"192.168.1.1"`
 - **`metallbPool`**: MetalLB's address pool: in your LAN, outside your DHCP range.
   <br>*string*, default `""`
 - **`piholeIp`**: Pi-hole's address (from the MetalLB pool).
-  <br>*null or string*, default `null`
+  <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
 - **`wireguardIp`**: The VPN's address (from the MetalLB pool).
-  <br>*null or string*, default `null`
+  <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
 - **`nginxIp`**: The gateway's address (from the MetalLB pool): every app's HTTPS.
-  <br>*null or string*, default `null`
+  <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
 - **`lanGatewayIp`**: With Cilium's gateway (ingress.implementation = "cilium"): the address of the second gateway that serves the lan apps (exposure = "lan"), only to your LAN and the VPN. From the pool, and not forwarded by your router.
   <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
 
@@ -25,6 +25,8 @@ Cloudflare: Let's Encrypt certificates, public DNS records and DDNS. Off: an int
 
 - **`cloudflare.ddns.enable`**: Keep them (every 5 minutes, or hourly with publicIp). Off: you manage the records yourself.
   <br>*boolean*, default `true`
+- **`cloudflare.ddns.records`**: Your own records, besides nixlab's (one per name: yours win).
+  <br>*list of (open submodule of attribute set of anything)*, default `[ ]`
 - **`cloudflare.ddns.records.*.ip`**: Pinned to this address (e.g. a VPS's), never moved to your public IP.
   <br>*null or string*, default `null`
 - **`cloudflare.ddns.records.*.name`**: The record's name, e.g. home.example.org.
@@ -69,14 +71,20 @@ The WireGuard VPN. More in the [guide](../wireguard.md), including settings not 
 
 ## `wireguardUsers`
 
-VPN users: ip, group, publicKeySecret, allowedIPs, enabled, and ssoUser (docs: WireGuard). More in the [guide](../wireguard.md), including settings not listed here.
+VPN users, by name (docs: WireGuard). More in the [guide](../wireguard.md), including settings not listed here.
 
+- **`wireguardUsers.<name>.allowedIPs`**: What the user's client routes through the VPN (its config's AllowedIPs; docs: WireGuard, Choosing AllowedIPs).
+  <br>*null or string*, default `null`
+- **`wireguardUsers.<name>.description`**: A note on who this is.
+  <br>*null or string*, default `null`
 - **`wireguardUsers.<name>.enabled`**: Let the user connect.
   <br>*boolean*, default `false`
-- **`wireguardUsers.<name>.group`**: The user's VPN group: admin, family, friends, guests, or one of vpn.groups.
+- **`wireguardUsers.<name>.group`**: The user's VPN group: admin, family, friends, guests, or one of vpn.groups. Needed to connect.
   <br>*null or string*, default `null`
-- **`wireguardUsers.<name>.ip`**: The user's VPN address, in vpn.subnet.
+- **`wireguardUsers.<name>.ip`**: The user's VPN address: .2 to .254 of vpn.subnet (the server is .1), one per user.
   <br>*string*
+- **`wireguardUsers.<name>.publicKeySecret`**: The SOPS secret with the user's WireGuard public key (nixlab add-wg-user makes it). Needed to connect.
+  <br>*null or string*, default `null`
 - **`wireguardUsers.<name>.ssoUser`**: The identity single sign-on gives them (default: their name): several devices of one person share it.
   <br>*null or login name (lowercase letters, digits, '.', '_' and '-', starting with a letter or digit)*, default `null`
 

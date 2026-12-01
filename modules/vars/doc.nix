@@ -137,12 +137,16 @@ let
       v.text
     else
       builtins.toJSON v;
-  # One line, and <placeholders> shown as text (not read as HTML tags).
   # Text on one line, its <placeholders> escaped (mdBook reads them as HTML
   # tags); in `code`, only joined (nothing is HTML there).
   oneLine = s: lib.replaceStrings [ "\n" "<" ">" ] [ " " "&lt;" "&gt;" ] s;
   oneLineCode = s: lib.replaceStrings [ "\n" ] [ " " ] s;
-  isSection = o: lib.hasInfix "submodule" o.type;
+  # A group of settings (a submodule itself, or a catalog app's, null until
+  # set: its settings are listed, not it), and a setting with settings of
+  # its own (a group, or a list or attribute set of them: a heading at the
+  # top of a page).
+  isSection = o: builtins.match "(open )?submodule.*|null or \\(submodule\\)" o.type != null;
+  hasSettings = o: lib.hasInfix "submodule" o.type;
 
   entry =
     o:
@@ -154,7 +158,9 @@ let
     else
       ''
         - **`${o.name}`**: ${oneLine o.description}
-          <br>*${o.type}*${lib.optionalString (default != null) ", default `${oneLineCode default}`"}
+          <br>*${oneLine o.type}*${
+            lib.optionalString (default != null) ", default `${oneLineCode default}`"
+          }
       '';
 
   # A group of settings (a submodule): its own heading.
@@ -173,13 +179,13 @@ let
         ) " More in the [guide](${guide}), including settings not listed here."
       }
 
-      ${lib.concatMapStrings entry os}
+      ${lib.concatMapStrings entry (lib.tail os)}
     '';
 
   page =
     p:
     let
-      sections = lib.filter (t: isSection (lib.head (under t))) p.settings;
+      sections = lib.filter (t: hasSettings (lib.head (under t))) p.settings;
       single = lib.subtractLists sections p.settings;
     in
     pkgs.writeText "${p.file}.md" ''

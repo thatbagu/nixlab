@@ -77,6 +77,13 @@ let
       inherit description;
     };
   ipv4 = checkedStr "IPv4 address (like 192.168.1.10)" net.isIPv4;
+  nullIPv4 =
+    description:
+    mkOption {
+      type = types.nullOr ipv4;
+      default = null;
+      inherit description;
+    };
 
   # Who can reach an app or page (docs: Adding Apps, "Who can reach an app").
   exposureType = types.enum [
@@ -115,14 +122,21 @@ let
         type = types.nullOr (
           types.submodule {
             freeformType = types.attrsOf types.anything;
-            options.mac = mkOption {
-              type = checkedStr "MAC address (like aa:bb:cc:dd:ee:ff)" net.isMac;
-              description = "The network card's MAC address.";
+            options = {
+              interface = mkOption {
+                type = types.str;
+                example = "enp1s0";
+                description = "The network card's interface on the node (ip link lists them), set up to wake on a packet.";
+              };
+              mac = mkOption {
+                type = checkedStr "MAC address (like aa:bb:cc:dd:ee:ff)" net.isMac;
+                description = "The network card's MAC address.";
+              };
             };
           }
         );
         default = null;
-        description = "Wake the node over the network after a power cut: { interface; mac; } (docs: Power).";
+        description = "Wake the node over the network after a power cut: its network card's interface and MAC address (docs: Power).";
       };
       system = mkOption {
         type = types.enum [
@@ -386,19 +400,37 @@ in
     };
     wireguardUsers = mkOption {
       type = types.attrsOf (
+        # Only these settings: a misspelled one (enable for enabled) is a
+        # mistake, not a user silently left out of the VPN.
         types.submodule {
-          freeformType = types.attrsOf types.anything;
           options = {
             ip = mkOption {
               type = types.str;
-              description = "The user's VPN address, in vpn.subnet.";
+              description = "The user's VPN address: .2 to .254 of vpn.subnet (the server is .1), one per user.";
             };
             group = mkOption {
               type = types.nullOr types.str;
               default = null;
-              description = "The user's VPN group: admin, family, friends, guests, or one of vpn.groups.";
+              description = "The user's VPN group: admin, family, friends, guests, or one of vpn.groups. Needed to connect.";
             };
             enabled = enable "Let the user connect." false;
+            publicKeySecret = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              example = "alice_wg_public_key";
+              description = "The SOPS secret with the user's WireGuard public key (nixlab add-wg-user makes it). Needed to connect.";
+            };
+            allowedIPs = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              example = "10.0.100.0/24, 192.168.1.250/32";
+              description = "What the user's client routes through the VPN (its config's AllowedIPs; docs: WireGuard, Choosing AllowedIPs).";
+            };
+            description = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              description = "A note on who this is.";
+            };
             ssoUser = mkOption {
               type = types.nullOr (
                 checkedStr "login name (lowercase letters, digits, '.', '_' and '-', starting with a letter or digit)" names.isLogin
@@ -409,24 +441,29 @@ in
             nextcloudUser = mkOption {
               type = types.nullOr types.anything;
               default = null;
-              visible = false;
+              internal = true;
               description = "Removed with the built-in Nextcloud: use ssoUser.";
             };
           };
         }
       );
       default = { };
-      description = "VPN users: ip, group, publicKeySecret, allowedIPs, enabled, and ssoUser (docs: WireGuard).";
+      description = "VPN users, by name (docs: WireGuard).";
     };
 
     lan = section "Your home network." {
       subnet = str "The LAN, e.g. for the VPN's \"family\" group." "192.168.1.0/24";
     };
-    upstreamDns = str "The DNS server behind Pi-hole, usually your router." "192.168.1.1";
+    upstreamDns = mkOption {
+      # (Empty, the VPN's clients would get no DNS server without Pi-hole.)
+      type = checkedStr "DNS server's address (like 192.168.1.1)" (s: s != "");
+      default = "192.168.1.1";
+      description = "The DNS server behind Pi-hole, usually your router (without Pi-hole, the VPN's).";
+    };
     metallbPool = str "MetalLB's address pool: in your LAN, outside your DHCP range." "";
-    piholeIp = nullStr "Pi-hole's address (from the MetalLB pool).";
-    wireguardIp = nullStr "The VPN's address (from the MetalLB pool).";
-    nginxIp = nullStr "The gateway's address (from the MetalLB pool): every app's HTTPS.";
+    piholeIp = nullIPv4 "Pi-hole's address (from the MetalLB pool).";
+    wireguardIp = nullIPv4 "The VPN's address (from the MetalLB pool).";
+    nginxIp = nullIPv4 "The gateway's address (from the MetalLB pool): every app's HTTPS.";
     lanGatewayIp = mkOption {
       type = types.nullOr ipv4;
       default = null;
@@ -514,21 +551,21 @@ in
       enable = enable "Back up every Longhorn volume." false;
       target = str "Where Longhorn backs up to: s3://<bucket>@<region>/<path> or nfs://<host>:/<path>." "";
       s3Endpoint = str "An S3-compatible service's endpoint for the target (empty: AWS)." "";
-      schedule = str "When Longhorn backs up (cron, UTC)." "0 2 * * *";
+      schedule = str "When Longhorn backs up (cron, in the nodes' time zone)." "0 2 * * *";
       retain = count "How many backups of each volume Longhorn keeps." 14;
-      dumpSchedule = str "When databases are dumped (pg_dump) for the backup (cron, UTC)." "30 1 * * *";
+      dumpSchedule = str "When databases are dumped (pg_dump) for the backup (cron, in the nodes' time zone)." "30 1 * * *";
       offsite = section "A copy of an nfs:// target's backups in S3." {
         enable = enable "Copy the backups off-site." false;
         target = str "Where to: s3://<bucket>@<region>/<path>." "";
         s3Endpoint = str "An S3-compatible service's endpoint for it (empty: AWS)." "";
-        schedule = str "When (cron, UTC)." "0 5 * * *";
+        schedule = str "When (cron, in the nodes' time zone)." "0 5 * * *";
       };
       apps =
         section
           "Per-app backups: each app's volumes on their own, with restic, to the S3 target (or the off-site one). Independent of Longhorn's (backups.enable), so they work on one machine too."
           {
             enable = enable "Back up each app's volumes." false;
-            schedule = str "When (cron, UTC)." "15 2 * * *";
+            schedule = str "When (cron, UTC: unlike the others, not the nodes' time zone)." "15 2 * * *";
             retain = section "Which backups are kept." {
               within = str "Every backup of this last stretch (a restore as of an earlier one the same day needs it)." "7d";
               daily = count "The newest of each of this many days." 7;
@@ -564,9 +601,12 @@ in
         telegram = section "A Telegram chat." {
           enable = enable "Send alerts there." false;
           chatId = mkOption {
-            type = types.either types.int types.str;
+            # (Alertmanager takes a number only: a string would make it
+            # refuse its whole configuration.)
+            type = types.int;
             default = 0;
-            description = "The chat's ID.";
+            example = 123456789;
+            description = "The chat's ID, a number (a group's is negative). Needed with enable.";
           };
         };
         discord = section "A Discord channel (its webhook in the secrets)." {
@@ -707,7 +747,10 @@ in
         description = "Longer control-plane leader election, for masters on slow disks.";
       };
       deadNodeTolerationSeconds = mkOption {
-        type = types.ints.unsigned;
+        # ("300" too: a number in quotes, as it used to be taken.)
+        type = types.coercedTo (types.strMatching "0|[1-9][0-9]*") lib.toInt types.ints.unsigned // {
+          description = "unsigned integer (like 300)";
+        };
         default = 60;
         description = "How long pods stay on a node that stopped answering before they're started elsewhere (Kubernetes' default: 300).";
       };
