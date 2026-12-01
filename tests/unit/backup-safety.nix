@@ -90,10 +90,8 @@ in
     (is (!lib.hasInfix "etcd-s3-insecure" (etcdConfig etcdLab)) "HTTPS")
     (is (lib.hasInfix ''etcd-snapshot-schedule-cron: "0 */6 * * *"'' (etcdConfig etcdLab)) "every 6 hours")
     (is (lib.hasInfix "etcd-s3-retention: 28" (etcdConfig etcdLab)) "keeping 28")
-    (is (
-      (master etcdLab).sops.templates."k3s-etcd-s3.yaml".path
-      == "/etc/rancher/k3s/config.yaml.d/60-nixlab-etcd-s3.yaml"
-    ) "in k3s' config.yaml.d (k3s etcd-snapshot and a restore read it too)")
+    (is (lib.hasInfix "ln -sfn ${(master etcdLab).sops.templates."k3s-etcd-s3.yaml".path} /etc/rancher/k3s/config.yaml.d/60-nixlab-etcd-s3.yaml" (master etcdLab).systemd.services.k3s.preStart) "linked into k3s' config.yaml.d when k3s starts (after /persist's /etc/rancher is mounted over it)")
+    (is (lib.hasInfix "rm -f /etc/rancher/k3s/config.yaml.d/60-nixlab-etcd-s3.yaml" (master noEtcdLab).systemd.services.k3s.preStart) "turned off: the link goes")
     (is (lib.elem "k3s.service"
       (master etcdLab).sops.templates."k3s-etcd-s3.yaml".restartUnits
     ) "k3s restarts when it changes")

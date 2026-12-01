@@ -1,6 +1,6 @@
 # The node side of backups (docs/backups.md):
 # - k3s' etcd snapshots to S3 (backups.etcd), on every master with etcd:
-#   their settings and keys in /etc/rancher/k3s/config.yaml.d/, which
+#   their settings and keys linked into /etc/rancher/k3s/config.yaml.d/, which
 #   `k3s etcd-snapshot` and a restore (nixlab restore-etcd) read too;
 # - the backup maintenance, on the primary master (else the first node):
 #   restic check of every repository, what's off-site counted, and with
@@ -48,6 +48,7 @@ let
       };
 
   etcdHere = etcd != null && master && haveKeys;
+  etcdConfigFile = "/etc/rancher/k3s/config.yaml.d/60-nixlab-etcd-s3.yaml";
   maintenanceHere = b.needsMaintenance && hostname == maintenanceNode && haveKeys && s3 != null;
   resticHere = maintenanceHere && b.apps.enable && b.appsRepository != null && secretsDir != null;
   etcdMetricsHere = etcdHere && hostname == maintenanceNode;
@@ -116,10 +117,26 @@ in
 
     # k3s reads every file in config.yaml.d: these settings come on top of its
     # flags (cluster/k3s.nix). Every master snapshots its own etcd (each
-    # under its node name), keeping its last `retain` in the bucket.
+    # under its node name), keeping its last `retain` in the bucket. The
+    # file is linked there when k3s starts, not by sops-nix: /etc/rancher is
+    # kept in /persist (impermanence), bind-mounted after the activation
+    # that renders secrets, so a link made then would be hidden. (The
+    # rendered file stays in /run, off the disk; the link goes when the
+    # snapshots are turned off.)
+    (lib.mkIf config.services.k3s.enable {
+      systemd.services.k3s.preStart =
+        if etcdHere then
+          ''
+            mkdir -p /etc/rancher/k3s/config.yaml.d
+            ln -sfn ${config.sops.templates."k3s-etcd-s3.yaml".path} ${etcdConfigFile}
+          ''
+        else
+          ''
+            rm -f ${etcdConfigFile}
+          '';
+    })
     (lib.mkIf etcdHere {
       sops.templates."k3s-etcd-s3.yaml" = {
-        path = "/etc/rancher/k3s/config.yaml.d/60-nixlab-etcd-s3.yaml";
         restartUnits = [ "k3s.service" ];
         content = ''
           etcd-snapshot-schedule-cron: ${builtins.toJSON etcd.schedule}
