@@ -61,6 +61,8 @@ let
               (nixlab.ddns.script {
                 inherit records;
                 inherit (vars.ddns) publicIp;
+                inherit (vars) domain;
+                writer = "cluster";
                 tokenFile = "/secrets/api-token";
               })
             ];

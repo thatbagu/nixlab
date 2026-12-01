@@ -1,8 +1,8 @@
 # Where a NixOS-module app (natively) keeps its state on its node: a service
 # with DynamicUser keeps /var/lib/<dir> in /var/lib/private/<dir> (/var/lib/
 # <dir> is systemd's symlink to it), and that's the directory to persist,
-# back up and copy into (modules/nixos/native/apps, nixlab move-app through
-# lib/build/apps-data.nix).
+# back up (modules/nixos/native/apps), and what the tools are told
+# (lib/build/apps-data.nix).
 { lib }:
 
 {
@@ -44,4 +44,26 @@
       "/var/lib/private/${dir}"
     else
       path;
+
+  # The systemd unit a NixOS-module app runs as (the one its backup stops,
+  # its env goes to, nixlab exec enters), given its services (servicesOf):
+  # the unit named like the app, else the first with its state directory,
+  # else (none) one named like the app.
+  unitOf =
+    {
+      name,
+      state,
+      services,
+    }:
+    let
+      withState = lib.attrNames (
+        lib.filterAttrs (
+          _: s:
+          lib.any (
+            p: lib.elem (lib.removePrefix "/var/lib/" p) (lib.toList (s.serviceConfig.StateDirectory or [ ]))
+          ) state
+        ) services
+      );
+    in
+    "${if services ? ${name} || withState == [ ] then name else lib.head withState}.service";
 }

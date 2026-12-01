@@ -2,7 +2,8 @@
 # natively on a node, as a NixOS service (`nixos`) or a Podman container
 # (`image`). Either way it gets a route at `host` with a certificate, a
 # DNS name, its Secrets, and its `state` kept and backed up. Switching is
-# `runtime`; `nix run .#move-app` moves the data along.
+# `runtime`; its data doesn't move along by itself yet (the declarative
+# runtime switch, in a coming release, will).
 #   { nixlab, ... }: nixlab.app {
 #     name = "jellyfin"; host = "jellyfin.${nixlab.vars.domain}"; port = 8096;
 #     image = "docker.io/jellyfin/jellyfin:10.11.0";

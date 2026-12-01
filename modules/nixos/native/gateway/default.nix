@@ -232,6 +232,8 @@ in
       script = nixlab.ddns.script {
         records = ddnsAll;
         inherit (k8sVars.ddns) publicIp;
+        inherit (userVars) domain;
+        writer = "native";
         tokenFile = "$CREDENTIALS_DIRECTORY/token";
       };
       # The token (root's) handed to the unit's own user.

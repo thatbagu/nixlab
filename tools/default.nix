@@ -182,16 +182,16 @@ let
         details = "Every node, the apps, certificates, backups and Longhorn's volumes, over SSH. Read-only.";
       }
       {
+        name = "exec";
+        usage = "nixlab exec [--dry-run] <app> [command...]";
+        about = "A shell in an app, or one command in it";
+        details = "Wherever it runs: on Kubernetes (its main container, from the first master that answers), in its Podman container on its node, or inside a NixOS module's running service (its user, mounts and environment). A command runs without a terminal unless yours is one, and exits with its status: it pipes. --dry-run: print what it would run.";
+      }
+      {
         name = "new-app";
         usage = "nixlab new-app <name> <image> <port>";
         about = "Add an app (apps/<name>.nix)";
         details = "Writes apps/<name>.nix with the image pinned by digest. Commit and push: Argo CD deploys it.";
-      }
-      {
-        name = "move-app";
-        usage = "nixlab move-app <app> native|kubernetes [--node <hostname>] [--dry-run]";
-        about = "Move an app between Kubernetes and running natively, with its data";
-        details = "The data is copied before the switch (an app on Kubernetes stops first, its GitOps paused); then it sets runtime (and node) in the app's file, or says what to set in vars.nix for a catalog app: commit and push. Not for Compose apps.";
       }
       {
         name = "routes";
@@ -261,8 +261,8 @@ else
       rekey = import ./rekey.nix args;
       secrets = import ./secrets.nix args;
       status = import ./status.nix args;
+      exec = import ./exec.nix args;
       upgrade = import ./upgrade.nix args;
-      move-app = import ./move-app.nix args;
       routes = import ./routes.nix args;
       doctor = import ./doctor.nix args;
       add-node = import ./add-node.nix args;
