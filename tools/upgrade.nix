@@ -1,10 +1,12 @@
-# nixlab upgrade [-- <node>] [--dry-run]: the nightly upgrade, now. Each
-# node builds main of gitRepository and switches to it
+# nixlab upgrade [-- <node>] [--force] [--dry-run]: the nightly upgrade,
+# now. Each node builds main of gitRepository and switches to it
 # (modules/nixos/base/auto-upgrade: the nixos-upgrade unit, rebooting only if
 # the kernel changed and reboots are allowed), one at a time, masters first;
 # the next waits until the node is back and Ready (without Kubernetes: back
 # over SSH, booted and done upgrading). Push your changes first: nodes build
-# from git.
+# from git. With Kubernetes, each node's own gate also applies (it follows the
+# nodes before it, and stops if one of them failed): --force skips it, and
+# so does upgrading one node alone (it then builds main as it is).
 {
   pkgs,
   lib,
@@ -36,15 +38,30 @@ mkTool {
   text = ''
     SSH=''${NIXLAB_SSH:-ssh}
     on() { $SSH -o BatchMode=yes -o ConnectTimeout=10 ${lib.escapeShellArg user}@"$1" "$2"; }
-    only="" dry=0
+    only="" dry=0 force=0
     for a in "$@"; do
       case "$a" in
         --dry-run) dry=1 ;;
-        -*) echo "usage: nixlab upgrade [-- <node>] [--dry-run]" >&2; exit 2 ;;
+        --force) force=1 ;;
+        -*) echo "usage: nixlab upgrade [-- <node>] [--force] [--dry-run]" >&2; exit 2 ;;
         *) only=$a ;;
       esac
     done
     [[ $dry == 0 ]] || echo "Dry run: nothing changes."
+    ${
+      if kube then
+        ''
+          # One node alone: it can't wait for the others (they aren't upgrading).
+          if [[ -n "$only" && $force == 0 ]]; then
+            force=1
+            echo "Upgrading $only alone: it builds main as it is, without waiting for the nodes before it."
+          fi
+        ''
+      else
+        ''
+          [[ $force == 0 ]] || echo "(--force: without Kubernetes there's no gate to skip.)"
+        ''
+    }
     ${
       if kube then
         ''
@@ -82,11 +99,22 @@ mkTool {
           echo "==> ${n.hostname} ($addr)"
           on "$addr" "systemctl cat nixos-upgrade.service >/dev/null 2>&1" \
             || { echo "${n.hostname} has no nightly upgrade (autoUpgrade.enable = false): deploy with colmena apply instead." >&2; exit 1; }
+          ${lib.optionalString kube ''
+            # Skips the node's gate (modules/nixos/base/auto-upgrade/gate.nix).
+            if [[ $force == 1 ]]; then on "$addr" "sudo mkdir -p /run/nixlab-upgrade && sudo touch /run/nixlab-upgrade/force"; fi
+          ''}
           # Waits for the build and switch; a reboot drops the connection.
           on "$addr" "sudo systemctl start nixos-upgrade.service" || echo "    (connection dropped: rebooting?)"
           for _ in $(seq 120); do ready ${lib.escapeShellArg n.hostname} "$addr" && break; sleep 10; done
           ready ${lib.escapeShellArg n.hostname} "$addr" || { echo "${n.hostname} isn't ${readyWord} after 20 minutes: stopping here (nixlab status)." >&2; exit 1; }
           echo "    $(on "$addr" 'systemctl show nixos-upgrade -p Result --value') - ${readyWord}"
+          ${lib.optionalString kube ''
+            # held or skipped: this node didn't upgrade (its journal says why).
+            outcome=$(on "$addr" "cat /run/nixlab-upgrade/outcome 2>/dev/null" || true)
+            case $outcome in
+              held | skipped) echo "    ${n.hostname} didn't upgrade ($outcome): journalctl -u nixos-upgrade on it says why; --force upgrades it anyway." >&2 ;;
+            esac
+          ''}
         fi
       fi
     '') ordered}

@@ -268,6 +268,29 @@
           annotations.summary = "{{ $labels.instance }} hasn't run its nightly upgrade for 3 days";
         }
         {
+          # The rollout stopped at this node: a node before it failed its
+          # upgrade (that one raises NixlabUpgradeFailed), so it didn't
+          # upgrade (modules/nixos/base/auto-upgrade/gate.nix).
+          alert = "NixlabUpgradeHeld";
+          expr = "nixlab_upgrade_held == 1";
+          labels.severity = "warning";
+          annotations = {
+            summary = "The nightly upgrade is held on {{ $labels.instance }}: a node before it failed its upgrade";
+            description = "Later nodes don't upgrade until it succeeds. Fix the failing node (NixlabUpgradeFailed, journalctl -u nixos-upgrade), or upgrade anyway: nixlab upgrade --force.";
+          };
+        }
+        {
+          # Runs that didn't upgrade: held, the nodes before it not done
+          # in time, or a reboot its drain couldn't make room for.
+          alert = "NixlabUpgradeSkipped";
+          expr = "nixlab_upgrade_skipped_runs >= 3";
+          labels.severity = "warning";
+          annotations = {
+            summary = "{{ $labels.instance }} has skipped its nightly upgrade {{ $value }} times in a row";
+            description = "It waited too long for the nodes before it (not Ready, still upgrading), or its pods couldn't leave before a reboot. journalctl -u nixos-upgrade says which.";
+          };
+        }
+        {
           # A catalog app's NixOS image is built by the nodes, at their
           # switch, and never pulled: the render may deploy it first.
           alert = "NixlabCatalogImageMissing";
