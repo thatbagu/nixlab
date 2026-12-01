@@ -243,7 +243,7 @@ testLib.mkSandboxTest {
     }
     {
       desc = "nothing is missing any more";
-      fail = "nixlab-secrets list | grep -q MISSING";
+      succeed = "out=$(nixlab-secrets list); grep -cE '^cloudflare_token +external +set' <<<\"$out\" >/dev/null; [ \"$(grep -c MISSING <<<\"$out\")\" = 0 ]";
     }
     {
       desc = "user_password is a sha512-crypt hash";
@@ -366,8 +366,8 @@ testLib.mkSandboxTest {
       succeed = "rc=0; nixlab-wake 2>err.txt || rc=$?; [ $rc = 2 ] && grep -c 'usage' err.txt >/dev/null";
     }
     {
-      desc = "wake: refuses a node without wakeOnLan";
-      fail = "nixlab-wake nosuchnode >/dev/null 2>&1";
+      desc = "wake: refuses an unknown node (a node without wakeOnLan: tests/unit/tools.nix, node-names)";
+      succeed = "if nixlab-wake nosuchnode 2>err.txt; then exit 1; fi; grep -c 'nosuchnode: no wakeOnLan' err.txt >/dev/null";
     }
   ];
 }

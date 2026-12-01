@@ -526,7 +526,7 @@
     steps = [
       {
         desc = "install refuses the placeholder key, and says how to fix it";
-        succeed = "! nixlab-install tmaster root@10.0.0.9 --dry-run 2> err; grep -q \"still the template's placeholder\" err && grep -q 'id_ed25519.pub' err";
+        succeed = "if nixlab-install tmaster root@10.0.0.9 --dry-run 2> err; then exit 1; fi; grep -c \"still the template's placeholder\" err >/dev/null && grep -c 'id_ed25519.pub' err >/dev/null";
       }
     ];
   };
@@ -588,7 +588,11 @@
         }
         {
           desc = "wake takes the hostname";
-          succeed = "nixlab-wake mymaster 2>&1 | grep -vc 'no wakeOnLan' >/dev/null";
+          succeed = "out=$(nixlab-wake mymaster 2>&1 || true); [ \"$(grep -c 'no wakeOnLan' <<<\"$out\")\" = 0 ]";
+        }
+        {
+          desc = "wake refuses a node without wakeOnLan, saying so";
+          succeed = "if nixlab-wake worker1 2>err; then exit 1; fi; grep -c 'worker1: no wakeOnLan in vars.nix' err >/dev/null";
         }
       ];
     };
@@ -679,7 +683,7 @@
       }
       {
         desc = "an unencrypted node doesn't need a passphrase";
-        succeed = "nixlab-install tmaster root@10.0.0.9 --dry-run | grep -vc -- --disk-encryption-keys >/dev/null";
+        succeed = "out=$(nixlab-install tmaster root@10.0.0.9 --dry-run); grep -c -- '--target-host root@10.0.0.9' <<<\"$out\" >/dev/null; [ \"$(grep -c -- --disk-encryption-keys <<<\"$out\")\" = 0 ]";
       }
     ];
   };
