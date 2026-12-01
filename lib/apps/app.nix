@@ -2,8 +2,9 @@
 # natively on a node, as a NixOS service (`nixos`) or a Podman container
 # (`image`). Either way it gets a route at `host` with a certificate, a
 # DNS name, its Secrets, and its `state` kept and backed up. Switching is
-# `runtime`; its data doesn't move along by itself yet (the declarative
-# runtime switch, in a coming release, will).
+# `runtime`: with per-app backups on and a `node`, its data goes along
+# (handover.nix: the side it leaves hands it over, the side it reaches
+# takes it before the app starts).
 #   { nixlab, ... }: nixlab.app {
 #     name = "jellyfin"; host = "jellyfin.${nixlab.vars.domain}"; port = 8096;
 #     image = "docker.io/jellyfin/jellyfin:10.11.0";
@@ -16,6 +17,7 @@
   common,
   nativeSettings,
   webApp,
+  handover,
 }:
 
 {
@@ -35,11 +37,22 @@
   noBackup ? [ ], # state paths kept but not backed up (a database's live files, dumped elsewhere)
   devices ? [ ], # [ "/dev/ttyUSB0" ]: host devices (on `node`)
   syncWave ? 4,
+  keepOldData ? true, # switching runtime: keep the side it left's data (false: deleted once handed over)
+  fresh ? false, # switching runtime: don't hand its data over (each side starts with what it has)
+  # (The catalog's: where each state path is on Kubernetes, for the
+  # repositories' names; the node its native side has, on Kubernetes.)
+  stateMap ? { },
+  handoverNode ? node,
+  # (Whether it can run either way: with an image, or as the catalog says.)
+  twoSided ? image != null,
   ...
 }@args:
 assert common.runtimeChecks {
   who = "nixlab.app ${name}";
-  inherit runtime args;
+  inherit runtime;
+  # (On Kubernetes, stateOn says where its native data was: handed over
+  # from the NAS.)
+  args = if runtime == "kubernetes" then removeAttrs args [ "stateOn" ] else args;
 };
 assert lib.assertMsg (
   runtime == "native" || image != null
@@ -47,39 +60,84 @@ assert lib.assertMsg (
 assert lib.assertMsg (
   runtime == "kubernetes" || image != null || nixos != null
 ) "nixlab.app ${name}: native apps need an image or a nixos module";
+let
+  # Its data between the runtimes (null: not handed over).
+  handed = handover.entryOf {
+    inherit
+      name
+      namespace
+      runtime
+      stateOn
+      state
+      stateMap
+      noBackup
+      keepOldData
+      nixos
+      image
+      ;
+    fresh = fresh || !twoSided;
+    node = handoverNode;
+    owner = args.runAsUser or null;
+    kubeOwner =
+      if (args.runAsUser or null) != null then
+        "${toString args.runAsUser}:${toString args.runAsUser}"
+      else if (args.labels or { })."nixlab.dev/kind" or null == "nixos-image" then
+        "systemd"
+      else
+        "";
+  };
+  pod = handover.podArgs handed;
+  handoverArgs = [
+    "keepOldData"
+    "fresh"
+    "stateMap"
+    "handoverNode"
+    "twoSided"
+  ];
+in
 if runtime == "kubernetes" then
   assert lib.assertMsg (
     !(args ? storage)
   ) "nixlab.app ${name}: its volumes are state (state = { \"/data\" = \"1Gi\"; }), not storage";
-  webApp (
-    removeAttrs args [
-      "runtime"
-      "nixos"
-      "state"
-      "stateOn"
-      "noBackup"
-    ]
+  lib.recursiveUpdate (webApp (
+    removeAttrs args (
+      [
+        "runtime"
+        "nixos"
+        "state"
+        "stateOn"
+        "noBackup"
+      ]
+      ++ handoverArgs
+    )
     // {
       inherit image node devices;
       storage = state;
       storageNoBackup = noBackup;
     }
-  )
+    // lib.optionalAttrs (pod != { }) {
+      initContainers = pod.initContainers ++ (args.initContainers or [ ]);
+      labels = (args.labels or { }) // pod.labels;
+    }
+  )) { nixlab.handovers = lib.optionalAttrs (handed != null) { ${name} = handed; }; }
 else
   let
     extra = nativeSettings {
       who = "nixlab.app ${name}";
       inherit args;
       container = nixos == null;
-      own = common.nativeOwn ++ [
-        "image"
-        "nixos"
-        "state"
-        "noBackup"
-      ];
+      own =
+        common.nativeOwn
+        ++ [
+          "image"
+          "nixos"
+          "state"
+          "noBackup"
+        ]
+        ++ handoverArgs;
     };
   in
-  common.nativeApp {
+  lib.recursiveUpdate (common.nativeApp {
     inherit
       name
       namespace
@@ -103,8 +161,13 @@ else
       command = args.command or null;
       args = args.args or null;
       stateSizes = state;
-      inherit stateOn devices noBackup;
+      inherit
+        stateOn
+        devices
+        noBackup
+        stateMap
+        ;
       env = common.envValues env;
       state = lib.attrNames state;
     };
-  }
+  }) { nixlab.handovers = lib.optionalAttrs (handed != null) { ${name} = handed; }; }

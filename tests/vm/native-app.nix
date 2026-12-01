@@ -126,17 +126,17 @@ testLib.mkVmTest {
         }
         { succeed = "echo backed-up > /var/lib/uptime-kuma/nixlab-backup-marker"; }
         {
-          succeed = "systemctl start restic-backups-nixlab-kuma.service";
+          succeed = "systemctl start nixlab-backup-kuma.service";
           timeout = 600;
         }
         {
           on = "s3";
-          desc = "a snapshot is in the app's repository (same layout as Kubernetes apps')";
-          succeed = "test -n \"$(ls -A /srv/s3/homelab-backup/apps/volsync/kuma-kuma/snapshots)\"";
+          desc = "a snapshot is in its path's repository (its volume's on Kubernetes)";
+          succeed = "test -n \"$(ls -A /srv/s3/homelab-backup/apps/volsync/kuma-kuma-var-lib-uptime-kuma/snapshots)\"";
         }
         {
           desc = "and it holds the data";
-          succeed = "restic-nixlab-kuma ls latest | grep -c nixlab-backup-marker >/dev/null";
+          succeed = "restic-nixlab-kuma-var-lib-uptime-kuma ls latest | grep -c /nixlab-backup-marker >/dev/null";
         }
       ];
     }

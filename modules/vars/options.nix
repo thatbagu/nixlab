@@ -223,6 +223,16 @@ in
             default = null;
             description = "How it runs: \"kubernetes\" (a pod, with failover and replicated storage) or \"native\" (its NixOS module on a node). Default: kubernetes when the lab runs k3s (kubernetes.enable), else native.";
           };
+          fresh = mkOption {
+            type = types.nullOr types.bool;
+            default = null;
+            description = "Switching its runtime doesn't carry its data: each side starts with what it has (its data on the other side stays). Needed to switch an entry whose data can't be carried (move.enable = false); quiets the warning for an app without per-app backups. Default: false (with per-app backups to S3, the side it leaves hands its data over and the side it reaches takes it before the app starts: docs, Switching an app between Kubernetes and native).";
+          };
+          keepOldData = mkOption {
+            type = types.nullOr types.bool;
+            default = null;
+            description = "When its runtime changes, keep the data on the side it left (and, when it comes back, set it aside in .nixlab-retired-<id>/ next to the data it gets). false: the side it left deletes it once the other side has taken it over. Default: true.";
+          };
           native = mkOption {
             type = types.attrsOf types.anything;
             default = { };

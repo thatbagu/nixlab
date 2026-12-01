@@ -15,6 +15,7 @@ let
   common = import ./common.nix { inherit lib vars; };
   nativeSettings = import ./native-settings.nix { inherit lib; };
   isolate = import ./isolation.nix { inherit lib vars; };
+  handover = import ./handover.nix { inherit lib vars; };
 
   webApp = import ./web-app.nix {
     inherit
@@ -40,6 +41,7 @@ let
       common
       nativeSettings
       webApp
+      handover
       ;
   };
   composeApp = import ./compose-app.nix {
@@ -56,6 +58,9 @@ in
   inherit vars;
   # (For the tests.)
   inherit nativeSettings;
+  # The runtime switch's platform side (handover.nix): the catalog's image
+  # entries use it directly.
+  appHandover = handover;
   inherit (common) exposeRoute;
   # Pod affinity that prefers worker nodes (common.nix).
   preferWorkers = common.workerAffinity;

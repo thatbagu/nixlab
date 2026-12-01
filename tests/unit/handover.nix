@@ -1,0 +1,659 @@
+# The declarative runtime switch (lib/handover.nix, lib/apps/handover.nix,
+# modules/k8s/handover.nix, the node's side in modules/nixos/native/apps):
+# both runtimes' repositories for the same data, the retire and takeover
+# steps each side gets, what refuses or warns, and the scripts themselves
+# against a stand-in restic and a fake bucket.
+{
+  baseVars,
+  expect,
+  is,
+  lib,
+  master,
+  mkTestLab,
+  mkTools,
+  pkgs,
+  testLib,
+  variants,
+}:
+
+let
+  h = (import ../../lib { inherit lib; }).handover;
+  extraCatalog = ../catalog;
+  s3 = {
+    backups = {
+      target = "s3://homelab-backup@auto/apps";
+      s3Endpoint = "https://s3.example";
+      apps.enable = true;
+    };
+    nodes.tmaster.address = "192.168.1.10";
+  };
+  labWith =
+    {
+      apps ? { },
+      overrides ? s3,
+      extraAppModules ? [ ],
+    }:
+    mkTestLab {
+      inherit extraCatalog extraAppModules;
+      overrides = lib.recursiveUpdate overrides { inherit apps; };
+    };
+  objectsOf = lab: app: lab.nixidyEnv.config.applications.${app}.objects;
+  find = kind: objs: lib.findFirst (o: o.kind == kind) null objs;
+  podOf = objs: (find "Deployment" objs).spec.template.spec;
+  initOf =
+    objs: lib.findFirst (c: c.name == "nixlab-handover") null ((podOf objs).initContainers or [ ]);
+  script = c: lib.elemAt c.command 2;
+
+  # whoami (tests/catalog/whoami.nix): /var/lib/whoami natively, /data on
+  # Kubernetes (stateMap), a DynamicUser natively.
+  onKube = labWith { apps.whoami.enable = true; };
+  onNative = labWith {
+    apps.whoami = {
+      enable = true;
+      runtime = "native";
+    };
+  };
+  kubeObjs = objectsOf onKube "whoami";
+  nativeObjs = objectsOf onNative "whoami";
+  takeover = initOf kubeObjs;
+  job = find "Job" nativeObjs;
+  repo = "s3:https://s3.example/homelab-backup/apps/volsync/whoami-whoami-data";
+  # The Kubernetes volume's own backup repository (VolSync's Secret).
+  volsyncRepo =
+    (lib.findFirst (
+      e: e.secretName == "volsync-whoami-data"
+    ) null onKube.nixidyEnv.config.nixlab.secrets.declared).literals.RESTIC_REPOSITORY;
+  secretOf =
+    lab:
+    lib.findFirst (
+      e: e.namespace == "whoami" && e.secretName == "nixlab-handover"
+    ) null lab.nixidyEnv.config.nixlab.secrets.declared;
+  kubeNode = master onKube;
+  nativeNode = master onNative;
+  unitScript = node: unit: node.systemd.services.${unit}.script;
+in
+{
+  handover-render = expect "handover-render" [
+    (is (
+      h.repoOf {
+        namespace = "whoami";
+        name = "whoami";
+        path = "/data";
+      } == "whoami-whoami-data"
+      && volsyncRepo == repo
+    ) "the same repository for the same data: VolSync's for the volume on Kubernetes")
+    (is (
+      onNative.nixidyEnv.config.nixlab.nativeApps.whoami.stateMap == { "/var/lib/whoami" = "/data"; }
+    ) "natively, the app knows its path's volume on Kubernetes (stateMap), for the repository's name")
+    (is (
+      takeover != null && takeover.image == (import ../../pins/images.nix).volsync
+    ) "on Kubernetes: the takeover is an init container in the app's pod, in VolSync's image (restic)")
+    (is (
+      lib.head (podOf kubeObjs).initContainers == takeover
+      && (find "Deployment" kubeObjs).spec.template.metadata.labels."nixlab.dev/handover" == "take-over"
+    ) "first, before the app, and labelled so")
+    (is
+      (
+        takeover.volumeMounts == [
+          {
+            name = "whoami-data";
+            mountPath = "/nixlab-handover/whoami-data";
+          }
+        ]
+        && lib.hasInfix "/nixlab-handover/whoami-data|whoami-whoami-data" (script takeover)
+        && lib.hasInfix "role=takeover" (script takeover)
+        && lib.hasInfix "side=kubernetes" (script takeover)
+        && lib.hasInfix "\"$base\"/whoami-whoami.handover" (script takeover)
+        && lib.hasInfix "wait=1800" (script takeover)
+      )
+      "it mounts the app's volume and restores into it from the shared repository, waiting up to 30 minutes"
+    )
+    (is (
+      takeover.envFrom == [ { secretRef.name = "nixlab-handover"; } ]
+    ) "with the bucket's keys from the namespace's Secret")
+    (is (
+      lib.sort (a: b: a < b) (secretOf onKube).keys == [
+        "AWS_ACCESS_KEY_ID"
+        "AWS_SECRET_ACCESS_KEY"
+        "RESTIC_PASSWORD"
+      ]
+      && (secretOf onKube).file == "_shared/backup-credentials"
+    ) "which nixlab's Secrets deliver, from the shared backup credentials")
+    (is (find "Job" kubeObjs == null) "no retire Job while it runs on Kubernetes")
+    (is (
+      job != null
+      && job.metadata.labels."nixlab.dev/handover" == "retire"
+      && lib.hasPrefix "whoami-handover-" job.metadata.name
+      && job.metadata.annotations."argocd.argoproj.io/sync-wave" == "1"
+    ) "natively: a retire Job in the app's namespace, after its objects")
+    (is (
+      let
+        c = lib.head job.spec.template.spec.containers;
+      in
+      lib.hasInfix "role=retire" (script c)
+      && lib.hasInfix "settle=120" (script c)
+      &&
+        job.spec.template.spec.volumes == [
+          {
+            name = "whoami-data";
+            persistentVolumeClaim.claimName = "whoami-data";
+          }
+        ]
+    ) "it mounts the volume the app left, after its last pod has stopped")
+    (is (
+      (find "PersistentVolumeClaim" nativeObjs).metadata.name == "whoami-data"
+      && onNative.nixidyEnv.config.applications.whoami.syncPolicy.syncOptions.pruneLast == null
+    ) "the volume is kept in the render, and the app's pod goes before the Job runs")
+    (is (
+      nativeNode.systemd.services ? nixlab-handover-whoami
+      && lib.elem "whoami.service" nativeNode.systemd.services.nixlab-handover-whoami.requiredBy
+      && lib.elem "whoami.service" nativeNode.systemd.services.nixlab-handover-whoami.before
+    ) "natively: the takeover runs before the app's unit, which needs it")
+    (is
+      (
+        let
+          t = unitScript nativeNode "nixlab-handover-whoami";
+        in
+        lib.hasInfix "/var/lib/private/whoami|whoami-whoami-data" t
+        && lib.hasInfix "owner=systemd" t
+        && lib.hasInfix "old=s3:https://s3.example/homelab-backup/apps/volsync/whoami-whoami
+" t
+      )
+      "into its DynamicUser directory, which systemd gives the service; the old per-app repository counts as data elsewhere"
+    )
+    (is (
+      kubeNode.systemd.services ? nixlab-handover-retire-whoami
+      && kubeNode.systemd.timers ? nixlab-handover-retire-whoami
+      && lib.hasInfix "/persist/var/lib/private/whoami|whoami-whoami-data" (
+        unitScript kubeNode "nixlab-handover-retire-whoami"
+      )
+    ) "on Kubernetes: its former node has a retire step, on its kept data in /persist")
+    (is (!(nativeNode.systemd.services ? nixlab-handover-retire-whoami)) "and none while it runs there")
+  ];
+
+  # Native backups: one repository per path, the Kubernetes volume's.
+  handover-native-backups =
+    let
+      backup = nativeNode.systemd.services.nixlab-backup-whoami.script;
+    in
+    expect "handover-native-backups" [
+      (is (lib.hasInfix "/var/lib/private/whoami|whoami-whoami-data" backup) "the path into the volume's repository")
+      (is (lib.hasInfix "backup --host volsync --tag nixlab-backup ." backup) "its contents at the snapshot's root, as VolSync's")
+      (is (!(nativeNode.services.restic.backups ? nixlab-whoami)) "no per-app repository any more")
+    ];
+
+  # The node's scripts pass shellcheck (writeShellApplication runs it): the
+  # backup, and the handover units' (the shared script, with a node's
+  # settings; the sandbox test runs it).
+  handover-shellcheck = pkgs.symlinkJoin {
+    name = "handover-shellcheck";
+    paths =
+      map
+        (
+          unit:
+          pkgs.writeShellApplication {
+            name = unit;
+            text =
+              (if unit == "nixlab-handover-retire-whoami" then kubeNode else nativeNode)
+              .systemd.services.${unit}.script;
+          }
+        )
+        [
+          "nixlab-backup-whoami"
+          "nixlab-handover-whoami"
+          "nixlab-handover-retire-whoami"
+        ];
+  };
+
+  # What decides whether an app is handed over.
+  handover-conditions =
+    let
+      handovers = lab: lab.nixidyEnv.config.nixlab.handovers;
+      noBackups = labWith {
+        overrides = { };
+        apps.whoami.enable = true;
+      };
+      fresh = labWith {
+        apps.whoami = {
+          enable = true;
+          fresh = true;
+        };
+      };
+      dropOld = labWith {
+        apps.whoami = {
+          enable = true;
+          runtime = "native";
+          keepOldData = false;
+        };
+      };
+      catalogOf =
+        apps: extra:
+        import ../../modules/k8s/catalog.nix {
+          extraCatalog = extra;
+          inherit lib;
+          userVars =
+            (import ../../modules/vars { inherit lib; } {
+              vars = lib.recursiveUpdate baseVars { inherit apps; };
+              extraCatalog = extra;
+            }).vars;
+        };
+      # An entry that can't carry its data.
+      unmovable = {
+        whoami = import ../catalog/whoami.nix { inherit lib; } // {
+          move = {
+            enable = false;
+            reason = "a test";
+          };
+        };
+      };
+      own =
+        args:
+        labWith {
+          extraAppModules = [
+            (
+              { nixlab, ... }:
+              nixlab.app (
+                {
+                  name = "mine";
+                  port = 80;
+                  image = "docker.io/traefik/whoami:v1.11.0";
+                  state."/data" = "1Gi";
+                }
+                // args
+              )
+            )
+          ];
+        };
+      ownKube = own { node = "tmaster"; };
+      ownNative = own {
+        runtime = "native";
+        node = "tmaster";
+      };
+      ownNas = mkTestLab {
+        overrides = lib.recursiveUpdate variants.native-nas.overrides s3;
+        extraAppModules = [
+          (
+            { nixlab, ... }:
+            nixlab.app {
+              name = "mine";
+              port = 80;
+              image = "docker.io/traefik/whoami:v1.11.0";
+              state."/data" = "1Gi";
+              stateOn = "nas";
+            }
+          )
+        ];
+      };
+    in
+    expect "handover-conditions" [
+      (is (
+        handovers noBackups == { } && initOf (objectsOf noBackups "whoami") == null
+      ) "no transport (per-app backups to S3): nothing handed over")
+      (is (lib.any
+        (lib.hasPrefix "apps.whoami can run on Kubernetes or natively, but switching its runtime won't carry its data")
+        (catalogOf { whoami.enable = true; } extraCatalog).warnings
+      ) "and a warning says so")
+      (is (
+        handovers fresh == { }
+        && !(lib.any (lib.hasPrefix "apps.whoami can run")
+          (catalogOf {
+            whoami = {
+              enable = true;
+              fresh = true;
+            };
+          } extraCatalog).warnings
+        )
+      ) "apps.<name>.fresh: nothing handed over, and no warning")
+      (is (lib.any (lib.hasInfix "apps.whoami.fresh = true")
+        (catalogOf {
+          whoami = {
+            enable = true;
+            runtime = "native";
+          };
+        } unmovable).formErrors
+      ) "move.enable = false: running it on the side it doesn't by default is refused")
+      (is (
+        (catalogOf {
+          whoami = {
+            enable = true;
+            runtime = "native";
+            fresh = true;
+          };
+        } unmovable).formErrors == [ ]
+        && (catalogOf { whoami.enable = true; } unmovable).formErrors == [ ]
+      ) "unless fresh = true; on its default side it's fine")
+      (is (
+        !(handovers dropOld).whoami.keepOldData
+        && lib.hasInfix "keep=0" (
+          script (lib.head (find "Job" (objectsOf dropOld "whoami")).spec.template.spec.containers)
+        )
+        && lib.hasInfix "delete_wait=7200" (
+          script (lib.head (find "Job" (objectsOf dropOld "whoami")).spec.template.spec.containers)
+        )
+      ) "keepOldData = false: the retire step deletes the data once taken over")
+      (is (handovers onKube).whoami.keepOldData "keepOldData is on by default")
+      (is (
+        (handovers ownKube).mine.runtime == "kubernetes"
+        && initOf (objectsOf ownKube "mine") != null
+        && (master ownKube).systemd.services ? nixlab-handover-retire-mine
+      ) "your nixlab.app with a node: the same on Kubernetes")
+      (is (
+        (master ownNative).systemd.services ? nixlab-handover-mine
+        && find "Job" (objectsOf ownNative "mine") != null
+      ) "and natively")
+      (is ((handovers (own { })) == { }) "without a node, its native side is unknown: not handed over")
+      (is (lib.hasInfix "/tank/apps/mine/data|mine-mine-data" (unitScript ownNas.nixosConfigurations.tmaster.config "nixlab-handover-retire-mine")) "data on the NAS, the app on Kubernetes: the NAS node hands it over, from its pool")
+    ];
+
+  # nixlab status shows handovers in progress: a node's takeover or retire
+  # step that isn't simply done, a takeover waiting in a pod, a retire Job
+  # not done.
+  handover-status =
+    let
+      inherit ((mkTools { vars = baseVars; })) status;
+      kubectl = pkgs.writeShellScriptBin "kubectl" ''
+        case "$*" in
+          *nixlab.dev/handover=take-over*)
+            echo "whoami whoami-1 2026-12-01T10:00:00Z <none>"
+            echo "notes notes-1 <none> CrashLoopBackOff"
+            echo "done done-1 <none> <none>"
+            ;;
+          *nixlab.dev/handover=retire*)
+            echo "kuma kuma-handover-0123abcd <none> 2"
+            echo "old old-handover-0123abcd 1 <none>"
+            ;;
+        esac
+      '';
+      ssh = pkgs.writeShellScriptBin "fake-ssh" ''
+        cmd="''${@: -1}"
+        case "$cmd" in
+          *nixos-upgrade*)
+            printf 'success Thu 2026-11-26 03:30:00 UTC\n0\n?\n'
+            printf 'handover whoami takeover waiting \nhandover kuma retire ok nothing here\n'
+            ;;
+          'bash -s') PATH=${kubectl}/bin:$PATH ${pkgs.bash}/bin/bash -s; exit $? ;;
+        esac
+        exit 0
+      '';
+    in
+    testLib.mkSandboxTest {
+      name = "handover-status";
+      runtimeInputs = [
+        status
+        pkgs.gnugrep
+      ];
+      setup = "mkdir repo && cd repo && touch flake.nix vars.nix && export NIXLAB_SSH=${ssh}/bin/fake-ssh";
+      steps = [
+        {
+          desc = "a node's takeover waiting, not one that's done";
+          succeed = "nixlab-status > out.txt 2>&1 || true; cat out.txt; grep -cE '^ +handover: whoami takeover waiting' out.txt >/dev/null && ! grep -q 'handover: kuma' out.txt";
+        }
+        {
+          desc = "and no handover line taken for the deployed commit";
+          succeed = "! grep -q deployed out.txt";
+        }
+        {
+          desc = "on Kubernetes: a takeover waiting, one failing, a retire Job failing (not the done ones)";
+          succeed = "grep -qx 'takeover whoami/whoami-1: waiting for its data since 2026-12-01T10:00:00Z' out.txt && grep -qx 'takeover notes/notes-1: CrashLoopBackOff' out.txt && grep -qx 'retire job kuma/kuma-handover-0123abcd: failed 2 times' out.txt && ! grep -q 'done/done-1\\|old/old-handover' out.txt";
+        }
+      ];
+    };
+
+  # The alerts (NixlabHandoverStuck, NixlabHandoverConflict), with promtool.
+  handover-rules =
+    pkgs.runCommand "handover-rules"
+      {
+        nativeBuildInputs = [ pkgs.prometheus.cli ];
+        rules = builtins.toJSON (import ../../modules/k8s/platform/core/monitoring-rules.nix);
+        tests = builtins.toJSON (import ../promtool/handover-rules-test.nix);
+        passAsFile = [
+          "rules"
+          "tests"
+        ];
+      }
+      ''
+        cp "$rulesPath" rules.yaml; cp "$testsPath" tests.yaml
+        promtool test rules tests.yaml
+        touch $out
+      '';
+
+  # The scripts, against a stand-in restic over a directory (the bucket).
+  handover-scripts =
+    let
+      restic = pkgs.writeShellScriptBin "restic" ''
+        echo "restic $*" >> "$HOME/calls"
+        repo="" args=()
+        while [ $# -gt 0 ]; do
+          case "$1" in
+            -r) repo=$FAKE_S3/''${2##*/}; shift 2 ;;
+            *) args+=("$1"); shift ;;
+          esac
+        done
+        set -- "''${args[@]}"
+        next() { n=$(( $(cat "$FAKE_S3/.n" 2>/dev/null || echo 0) + 1 )); echo $n > "$FAKE_S3/.n"; echo "snap$n"; }
+        case "$1" in
+          cat) [ -e "$repo/config" ] || { echo "Fatal: repository does not exist" >&2; exit 10; } ;;
+          init) mkdir -p "$repo/snaps"; touch "$repo/config" ;;
+          snapshots) if [ -n "$(ls "$repo/snaps" 2>/dev/null)" ]; then echo '[{"id":"x"}]'; else echo '[]'; fi ;;
+          backup)
+            [ -e "$repo/config" ] || exit 1
+            id=$(next)
+            mkdir -p "$repo/snaps/$id"
+            case " $* " in
+              *" --stdin "*) cat > "$repo/snaps/$id/marker" ;;
+              *) cp -a ./. "$repo/snaps/$id/"; echo '{"message_type":"summary","snapshot_id":"'"$id"'"}' ;;
+            esac
+            echo "$id" > "$repo/latest" ;;
+          dump) [ -e "$repo/latest" ] || exit 1; cat "$repo/snaps/$(cat "$repo/latest")/marker" ;;
+          restore) cp -a "$repo/snaps/$2/." "$4/" ;;
+        esac
+      '';
+      base = "s3:s3.example/bucket/volsync";
+      mk =
+        name: args:
+        pkgs.writeShellApplication {
+          inherit name;
+          runtimeInputs = [
+            restic
+            pkgs.coreutils
+          ];
+          text = h.script (
+            {
+              app = "app";
+              inherit base;
+              marker = "ns-app.handover";
+              oldRepo = "ns-app";
+              poll = 1;
+              wait = 3;
+              metricsDir = "metrics";
+            }
+            // args
+          );
+        };
+      kubeRetire = lib.getExe (
+        mk "kube-retire" {
+          role = "retire";
+          side = "kubernetes";
+          paths = [
+            {
+              dir = "kube/data";
+              repo = "ns-app-data";
+            }
+          ];
+        }
+      );
+      kubeTakeover = lib.getExe (
+        mk "kube-takeover" {
+          role = "takeover";
+          side = "kubernetes";
+          paths = [
+            {
+              dir = "kube/data";
+              repo = "ns-app-data";
+            }
+          ];
+        }
+      );
+      nativeTakeover = lib.getExe (
+        mk "native-takeover" {
+          role = "takeover";
+          side = "native";
+          paths = [
+            {
+              dir = "native/app";
+              repo = "ns-app-data";
+            }
+          ];
+        }
+      );
+      nativeRetire = lib.getExe (
+        mk "native-retire" {
+          role = "retire";
+          side = "native";
+          paths = [
+            {
+              dir = "native/app";
+              repo = "ns-app-data";
+            }
+          ];
+        }
+      );
+      dropRetire = lib.getExe (
+        mk "drop-retire" {
+          role = "retire";
+          side = "kubernetes";
+          keepOldData = false;
+          paths = [
+            {
+              dir = "kube/data";
+              repo = "ns-app-data";
+            }
+          ];
+        }
+      );
+      metric = "metrics/handover-app";
+      marker = "$FAKE_S3/ns-app.handover/snaps/$(cat $FAKE_S3/ns-app.handover/latest)/marker";
+      fresh = "rm -rf $FAKE_S3 kube native metrics calls; mkdir -p $FAKE_S3 kube/data native/app";
+    in
+    testLib.mkSandboxTest {
+      name = "handover-scripts";
+      runtimeInputs = [
+        pkgs.gnugrep
+        restic
+      ];
+      setup = ''
+        cd $HOME
+        export FAKE_S3=$HOME/s3
+      '';
+      steps = [
+        {
+          desc = "a new app: nothing anywhere, it starts at once";
+          succeed = "${fresh}; ${nativeTakeover} && grep -qx 'nixlab_handover_waiting{app=\"app\",side=\"native\",role=\"takeover\"} 0' ${metric}-takeover.prom && ! grep -q restore calls";
+        }
+        {
+          desc = "and the marker says its data lives there, for the other side";
+          succeed = "grep -qx side=native ${marker} && grep -qx taken=1 ${marker}";
+        }
+        {
+          desc = "nothing to hand over: the retire step does nothing";
+          succeed = "${fresh}; ${kubeRetire} && [ ! -e $FAKE_S3/ns-app.handover ]";
+        }
+        {
+          desc = "data on Kubernetes, the app now native: a final snapshot, the marker for native, the path stamped";
+          succeed = ''
+            echo hello > kube/data/file
+            ${kubeRetire}
+            grep -qx side=native ${marker} && grep -qx from=kubernetes ${marker} && grep -qx taken=0 ${marker}
+            grep -q '^snap=ns-app-data:snap' ${marker}
+            [ "$(cat kube/data/.nixlab-retired)" = "$(sed -n 's/^id=//p' ${marker})" ]
+          '';
+        }
+        {
+          desc = "and only once";
+          succeed = "n=$(grep -c 'backup' calls); ${kubeRetire}; [ \"$(grep -c 'backup' calls)\" = $n ]";
+        }
+        {
+          desc = "empty natively, a marker for native: restored, and the marker taken";
+          succeed = "${nativeTakeover} && [ \"$(cat native/app/file)\" = hello ] && grep -qx taken=1 ${marker} && grep -qx side=native ${marker}";
+        }
+        {
+          desc = "a taken marker: nothing again";
+          succeed = "n=$(grep -c restore calls); ${nativeTakeover}; [ \"$(grep -c restore calls)\" = $n ]";
+        }
+        {
+          desc = "data of its own and a marker waiting for it: a conflict, it refuses to start";
+          succeed = ''
+            rm -rf native/app; mkdir -p native/app kube/data; rm -f kube/data/.nixlab-retired
+            echo again > kube/data/file; ${kubeRetire}
+            echo mine > native/app/file
+            rc=0; ${nativeTakeover} 2>err || rc=$?
+            [ $rc = 3 ] && grep -q CONFLICT err && [ "$(cat native/app/file)" = mine ]
+            grep -qx 'nixlab_handover_conflict{app="app",side="native",role="takeover"} 1' ${metric}-takeover.prom
+            grep -qx taken=0 ${marker}
+          '';
+        }
+        {
+          desc = "data of its own, older than a handover the other side took: a conflict too";
+          succeed = ''
+            ${fresh}; echo new > kube/data/file; ${kubeRetire}; ${nativeTakeover}
+            rm kube/data/.nixlab-retired
+            rc=0; ${kubeTakeover} 2>err || rc=$?
+            [ $rc = 3 ] && grep -q 'older than that' err && [ "$(cat kube/data/file)" = new ]
+          '';
+        }
+        {
+          desc = "the data's side knowing nothing of a switch (an upgrade): it starts, and says where the data lives";
+          succeed = "${fresh}; echo old > kube/data/file; ${kubeTakeover} && grep -qx side=kubernetes ${marker}";
+        }
+        {
+          desc = "then a switch: the empty side waits for the data, which is handed over";
+          succeed = "( sleep 1; ${kubeRetire} ) & ${nativeTakeover}; wait; [ \"$(cat native/app/file)\" = old ]";
+        }
+        {
+          desc = "no marker, but backups elsewhere: it waits, then starts empty, loudly";
+          succeed = ''
+            ${fresh}; restic -r ${base}/ns-app-data init; echo x > kube/data/f; (cd kube/data && restic -r ${base}/ns-app-data backup --json . >/dev/null); rm kube/data/f
+            ${kubeTakeover} 2>err
+            grep -q 'TIMED OUT' err && [ -z "$(ls -A kube/data)" ]
+            grep -qx 'nixlab_handover_timeout{app="app",side="kubernetes",role="takeover"} 1' ${metric}-takeover.prom
+          '';
+        }
+        {
+          desc = "the old native layout's backups count too";
+          succeed = "${fresh}; restic -r ${base}/ns-app init; echo x > native/app/f; (cd native/app && restic -r ${base}/ns-app backup --json . >/dev/null); rm native/app/f; ${kubeTakeover} 2>err; grep -q 'TIMED OUT' err";
+        }
+        {
+          desc = "a handover arriving while it waits is restored";
+          succeed = ''
+            ${fresh}; echo late > native/app/file
+            ( sleep 1; ${nativeRetire} ) &
+            restic -r ${base}/ns-app.handover init
+            printf 'side=native\nfrom=native\nid=x\ntaken=1\n' | restic -r ${base}/ns-app.handover backup --stdin --stdin-filename marker
+            ${kubeTakeover}; wait
+            [ "$(cat kube/data/file)" = late ] && grep -qx side=kubernetes ${marker} && grep -qx taken=1 ${marker}
+          '';
+        }
+        {
+          desc = "back again: the old data on the side it returns to is set aside, not overwritten";
+          succeed = ''
+            ${fresh}; echo first > kube/data/file; ${kubeRetire}; ${nativeTakeover}
+            echo second > native/app/file; ${nativeRetire}; ${kubeTakeover}
+            [ "$(cat kube/data/file)" = second ] && ls -d kube/data/.nixlab-retired-* && [ "$(cat kube/data/.nixlab-retired-*/file)" = first ]
+          '';
+        }
+        {
+          desc = "a handover never taken: the side that made it keeps its data when it's selected again";
+          succeed = "${fresh}; echo mine > kube/data/file; ${kubeRetire}; ${kubeTakeover} && [ ! -e kube/data/.nixlab-retired ] && [ \"$(cat kube/data/file)\" = mine ] && grep -qx side=kubernetes ${marker}";
+        }
+        {
+          desc = "keepOldData = false: deleted once taken over, not before";
+          succeed = ''
+            ${fresh}; echo bye > kube/data/file; ${dropRetire}
+            [ -e kube/data/file ]
+            ${nativeTakeover}; ${dropRetire}
+            [ -z "$(ls -A kube/data)" ] && [ "$(cat native/app/file)" = bye ]
+          '';
+        }
+      ];
+    };
+}

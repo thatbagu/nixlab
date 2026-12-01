@@ -96,7 +96,33 @@ parity = {
 
 ### stateMap: the data on both sides
 
-`stateMap` says where each native state path is on Kubernetes, for an app whose files are the same either way: it's how the lab carries an app's data when you change its runtime (coming in the next release). A path it doesn't list is at the same path. For an app whose data differs between the two (a different database, a different layout), give `migrate = { toKubernetes = "<shell>"; toNative = "<shell>"; }`, or say it can't be carried: `move = { enable = false; reason = "..."; };`.
+`stateMap` says where each native state path is on Kubernetes, for an app whose files are the same either way: it's how the lab carries an app's data when you change its runtime ([below](#switching-an-app-between-kubernetes-and-native)), and what its backup repositories are named after. A path it doesn't list is at the same path. For an app whose data differs between the two (a different database, a different layout), say it can't be carried: `move = { enable = false; reason = "..."; };`. (`migrate = { toKubernetes = "<shell>"; toNative = "<shell>"; }`, for steps converting it, is accepted but not run yet: an entry with it isn't handed over, as if `fresh`.)
+
+## Switching an app between Kubernetes and native
+
+Change `apps.<name>.runtime` (or your `nixlab.app`'s `runtime`) and push: the lab converges, and the app's data follows. There's no command to run.
+
+**What's needed:** per-app backups to S3 (`backups.apps.enable`, with an S3 target or off-site target: [Backups](./backups.md#per-app-backups)), which is how the data goes across, and Kubernetes. For your own `nixlab.app`, a `node` too (where its native side is), and an `image` (so it can run on Kubernetes). A catalog app is handed over when it can run either way in your lab: an entry with a Kubernetes side of its own, or one allowed as a NixOS image (`nixosImage = true`). Without per-app backups, the build warns that switching such an app's runtime won't carry its data (`fresh = true` says that's fine).
+
+**What happens.** Both runtimes keep an app's data in the same restic repositories, one per state path, named after its volume on Kubernetes ([layout](./backups.md#the-repositories-layout)). The build can't know an app's history, so each side always has its step, which acts only when it has something to do:
+
+1. **The side it leaves hands its data over** while it still has it: on Kubernetes, a Job in the app's namespace (`<app>-handover-<hash>`) mounts the volumes the app left (they're kept), waits two minutes for the app's last pod to stop, and takes a final snapshot of each; natively, a unit on the app's former node (`nixlab-handover-retire-<app>`, at once and every 15 minutes) does the same with its data in `/persist` (with `stateOn = "nas"`: the NAS node, from its pool). Then it writes the app's marker, `<namespace>-<app>.handover` next to the repositories, naming the snapshots, and stamps each path `.nixlab-retired`, so it's handed over once.
+2. **The side it reaches takes it over** before the app starts: on Kubernetes, the init container `nixlab-handover` in the app's pod (VolSync's image: restic); natively, `nixlab-handover-<app>`, a unit the app's own unit requires. With the marker waiting for it, it restores each snapshot into the app's paths (natively at their native paths, `stateMap` mapping them: a `DynamicUser`'s under `/var/lib/private`, given back to the service), and marks the marker taken. When its paths are empty and the data is elsewhere (the marker points to the other side, or there are backups but no marker), it waits for step 1, up to 30 minutes; after that it starts the app **empty**, and says so (`NixlabHandoverStuck`).
+3. A side that starts with data of its own, or a new app, writes the marker once to say the data lives there, so the other side knows to wait for it.
+
+**Nothing is restored over data.** The takeover restores only into empty paths, or retired ones (their old data from before is set aside in `.nixlab-retired-<id>/` in the same path). If a path has data of its own while a handover waits for it, or its data is older than a handover the other side took, that's a **conflict**: the app doesn't start (natively its unit fails; on Kubernetes the pod's init container fails), nothing is overwritten, and `NixlabHandoverConflict` fires. Resolve it by choosing a side:
+- keep the data the app has on the side it now runs on: delete the other side's copy (its volume, or its directory in `/persist`), and delete the marker repository (`restic`'s `<target>/volsync/<namespace>-<app>.handover`, from the bucket); or set `fresh = true`;
+- keep the other side's: empty the app's paths on this side (stop it first), then restart it (`systemctl restart nixlab-handover-<app>`, or delete the pod): it takes the handover.
+
+**Old data stays.** The side the app left keeps its copy, stamped, unless `apps.<name>.keepOldData = false` (`keepOldData = false;` on a `nixlab.app`): then that side deletes it once the other has taken it over (the Job waits up to two hours; the node's unit checks every 15 minutes). Its volumes on Kubernetes are kept either way (as every volume is when its app goes).
+
+**Data on the NAS** (`stateOn = "nas"`, your `nixlab.app`s natively): moving between nodes needs nothing, as before (only the mount moves). Kubernetes keeps state on its own volumes, so a runtime switch copies it like any app's: keep `stateOn = "nas"` while the app runs on Kubernetes (it's ignored there but says where its native data is), and the NAS node hands it over from its pool.
+
+**Entries that can't be carried** (`move.enable = false`): running one on the side it doesn't run on by default is refused, naming the app, unless you set `apps.<name>.fresh = true`: it starts afresh there (its data on the other side stays). `fresh = true` turns the handover off for any app.
+
+**Watching it:** `nixlab status` lists handovers in progress (a node's takeover or retire step that isn't simply done, a takeover waiting in a pod, a retire Job not done). Natively, `/run/nixlab/handover/<app>.<step>` says what each step last did, and with monitoring on the nodes write `nixlab_handover_waiting`, `nixlab_handover_conflict` and `nixlab_handover_timeout`. On Kubernetes, `kubectl -n <app> logs <pod> -c nixlab-handover` and `kubectl -n <app> logs job/<app>-handover-<hash>`.
+
+**Not covered yet:** moving a native app between nodes without the NAS (its data stays on the old node), entries from a Helm chart (their volumes are the chart's), and `migrate` steps.
 
 ## Testing an entry
 

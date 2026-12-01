@@ -21,6 +21,10 @@
     let
       lab = labs.native-apps;
       m = master lab;
+      backupOf = lib.mapAttrs (n: _: m.systemd.services."nixlab-backup-${n}".script) {
+        whoami = null;
+        kuma = null;
+      };
       obj =
         app: kind: lib.findFirst (o: o.kind == kind) null lab.nixidyEnv.config.applications.${app}.objects;
       slice = obj "whoami" "EndpointSlice";
@@ -90,7 +94,7 @@
             o: o.metadata.name == "nixlab-shared"
           ) lab.nixidyEnv.config.applications.nixlab-secrets.objects
           && map (s: s.nodeOnly) (credsOf noKube) == [ true ]
-          && (master noKube).services.restic.backups ? nixlab-web
+          && (master noKube).systemd.services ? nixlab-backup-web
           && credsOf labs.default == [ ]
         )
         "native apps' backups: nixlab secrets sync makes the shared credentials the nodes read (no cluster Secret)"
@@ -160,23 +164,23 @@
           toString m.sops.secrets.native-whoami-API_KEY.sopsFile
         )
       ) "its Secret comes from the same secrets/k8s file")
+      (is
+        (
+          lib.hasInfix "/var/lib/nixlab/whoami/data|myapp-whoami-data" backupOf.whoami
+          && lib.hasInfix "r=s3:https://r2.example.com/homelab-backup/longhorn/volsync/$repo" backupOf.whoami
+          && lib.hasInfix "/var/lib/private/uptime-kuma|kuma-kuma-var-lib-uptime-kuma" backupOf.kuma
+        )
+        "backed up to the same S3 target as Kubernetes apps' volumes, one repository per path: its volume's on Kubernetes"
+      )
+      (is (lib.hasInfix "forget --prune --keep-within 7d --keep-daily 7" backupOf.whoami) "its backups are kept as retain says, within included")
       (is (
-        m.services.restic.backups.nixlab-whoami.repository
-        == "s3:https://r2.example.com/homelab-backup/longhorn/volsync/myapp-whoami"
-        && m.services.restic.backups.nixlab-kuma.paths == [ "/var/lib/private/uptime-kuma" ]
-      ) "backed up to the same S3 target as Kubernetes apps' volumes, one repository per app")
-      (is (
-        lib.elem "--keep-within 7d" m.services.restic.backups.nixlab-whoami.pruneOpts
-        && lib.elem "--keep-daily 7" m.services.restic.backups.nixlab-whoami.pruneOpts
-      ) "its backups are kept as retain says, within included")
-      (is (
-        m.services.restic.backups.nixlab-whoami.timerConfig.OnCalendar == "*-*-* 2:15:00 UTC"
+        m.systemd.timers.nixlab-backup-whoami.timerConfig.OnCalendar == "*-*-* 2:15:00 UTC"
       ) "on backups.apps.schedule, in UTC as on Kubernetes")
       (is (
-        lib.hasInfix "podman-whoami.service" m.services.restic.backups.nixlab-whoami.backupPrepareCommand
-        && lib.hasInfix "systemctl stop" m.services.restic.backups.nixlab-whoami.backupPrepareCommand
-        && lib.hasInfix "uptime-kuma.service" m.services.restic.backups.nixlab-kuma.backupPrepareCommand
-        && lib.hasInfix "systemctl start" m.services.restic.backups.nixlab-kuma.backupCleanupCommand
+        lib.hasInfix "units=(podman-whoami.service)" backupOf.whoami
+        && lib.hasInfix "systemctl stop" backupOf.whoami
+        && lib.hasInfix "units=(uptime-kuma.service)" backupOf.kuma
+        && lib.hasInfix "systemctl start --no-block" backupOf.kuma
       ) "the app stops while it's backed up (its files at rest), and starts again after")
       (is (
         let
@@ -472,7 +476,7 @@
         !(lib.elem "/var/lib/nixlab/notes/data" (
           map (d: d.directory or d) w.environment.persistence."/persist".directories
         ))
-        && !(w.services.restic.backups ? nixlab-notes)
+        && !(w.systemd.services ? nixlab-backup-notes)
       ) "no local copy or restic job: the NAS keeps it (with its snapshots)")
       (is (
         lib.hasInfix "/tank/apps/notes 192.168.1.10(rw,sync,no_subtree_check,no_root_squash) 192.168.1.11(rw" m.services.nfs.server.exports

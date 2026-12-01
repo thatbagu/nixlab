@@ -87,8 +87,14 @@ One description, two places to run (`runtime`). On Kubernetes it is `webApp` (`s
 | `nixos` | `null` | native only: a NixOS module that runs the app instead of an image, e.g. `{ services.uptime-kuma.enable = true; }` |
 | `state` | `{ }` | its data: `{ "/config" = "5Gi"; }`. Natively, kept across reboots in `/persist` and backed up with restic (the app stops for the backup's minutes, so its files are copied at rest; not with `stateOn = "nas"`, whose data the NAS's snapshots keep); the sizes apply on Kubernetes |
 | `node` | `null` | native: the node it runs on (required) |
-| `stateOn` | `"node"` | native: `"nas"` keeps `state` on the [NAS](./nas.md) (a dataset per app, mounted over NFS) |
+| `stateOn` | `"node"` | native: `"nas"` keeps `state` on the [NAS](./nas.md) (a dataset per app, mounted over NFS); on Kubernetes it says where its native data is, for a runtime switch |
 | `devices` | `[ ]` | host devices; natively Podman passes just the device, unprivileged |
+| `keepOldData` | `true` | when `runtime` changes, keep the data on the side it left (below); `false`: deleted there once handed over |
+| `fresh` | `false` | when `runtime` changes, don't hand its data over: each side starts with what it has |
+
+### Switching an app between Kubernetes and native
+
+Switching `runtime` takes the data along, with per-app backups to S3 on and a `node` (where its native side is, also while it runs on Kubernetes): the side it leaves takes a final snapshot of each `state` path and hands it over, the side it reaches restores it before the app starts, only into empty paths (data of its own there is a conflict: the app doesn't start, nothing is overwritten). Both runtimes use the same backup repositories, so its regular backups follow it too. With `stateOn = "nas"`, keep the setting while it runs on Kubernetes: the NAS node hands its data over from its pool. The whole story, conflicts included: [Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native).
 
 Natively, the app's port stays closed to the LAN: only the gateway reaches it. With monitoring on, `NixlabNativeAppDown` fires when a native app stops. Of the other `webApp` options, natively:
 

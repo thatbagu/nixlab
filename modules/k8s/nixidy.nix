@@ -56,6 +56,7 @@ in
     ./platform/core/longhorn.nix
     ./backends/network/cilium-app.nix
     ./native-apps.nix
+    ./handover.nix
     ./platform/core/metallb.nix
     ./platform/core/gateway.nix
     ./platform/core/secrets.nix

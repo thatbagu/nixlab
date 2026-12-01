@@ -389,5 +389,75 @@
         }
       ];
     }
+    {
+      # The runtime switch (lib/handover.nix): natively, the takeover's and
+      # retire step's textfile metrics; on Kubernetes, the takeover's init
+      # container (nixlab-handover) and the retire Jobs (<app>-handover-*),
+      # from kube-state-metrics.
+      name = "nixlab.handover";
+      rules =
+        let
+          docs = "docs: Switching an app between Kubernetes and native";
+        in
+        [
+          {
+            alert = "NixlabHandoverStuck";
+            expr = "nixlab_handover_waiting == 1";
+            "for" = "25m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "{{ $labels.app }} on {{ $labels.instance }} has waited 25 minutes for its data from Kubernetes";
+              description = "Its takeover (systemctl status nixlab-handover-{{ $labels.app }}) waits for the retire Job in its namespace to hand its data over; after 30 minutes the app starts empty. ${docs}.";
+            };
+          }
+          {
+            alert = "NixlabHandoverStuck";
+            expr = "nixlab_handover_timeout == 1";
+            labels.severity = "critical";
+            annotations = {
+              summary = "{{ $labels.app }} on {{ $labels.instance }} started EMPTY: its data never came from Kubernetes";
+              description = "Its data is still on the other side and in its backups. Stop the app, empty its state, fix the retire Job, and restart nixlab-handover-{{ $labels.app }}. ${docs}.";
+            };
+          }
+          {
+            alert = "NixlabHandoverStuck";
+            expr = ''kube_pod_init_container_status_running{container="nixlab-handover"} == 1'';
+            "for" = "25m";
+            labels.severity = "warning";
+            annotations = {
+              summary = "{{ $labels.namespace }}/{{ $labels.pod }} has waited 25 minutes for its data from its native node";
+              description = "Its takeover waits for the node's retire step (systemctl status nixlab-handover-retire-<app> on the app's node); after 30 minutes it starts empty (kubectl logs -c nixlab-handover says so). ${docs}.";
+            };
+          }
+          {
+            alert = "NixlabHandoverStuck";
+            expr = ''kube_job_status_failed{job_name=~".+-handover-[0-9a-f]{8}"} > 0'';
+            labels.severity = "warning";
+            annotations = {
+              summary = "The retire Job {{ $labels.namespace }}/{{ $labels.job_name }} failed: the app's data isn't handed over to its node";
+              description = "kubectl -n {{ $labels.namespace }} logs job/{{ $labels.job_name }}. ${docs}.";
+            };
+          }
+          {
+            alert = "NixlabHandoverConflict";
+            expr = "nixlab_handover_conflict == 1";
+            labels.severity = "critical";
+            annotations = {
+              summary = "{{ $labels.app }} doesn't start on {{ $labels.instance }}: data handed over from Kubernetes, but it has data of its own";
+              description = "Nothing was overwritten. Keep this side's data: delete the other side's (or set apps.<name>.fresh); keep the other side's: empty its state here. ${docs}.";
+            };
+          }
+          {
+            alert = "NixlabHandoverConflict";
+            expr = ''kube_pod_init_container_status_waiting_reason{container="nixlab-handover",reason="CrashLoopBackOff"} == 1'';
+            "for" = "5m";
+            labels.severity = "critical";
+            annotations = {
+              summary = "{{ $labels.namespace }}/{{ $labels.pod }} doesn't start: its takeover fails (a conflict, or the restore)";
+              description = "kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} -c nixlab-handover says which. Nothing was overwritten. ${docs}.";
+            };
+          }
+        ];
+    }
   ];
 }

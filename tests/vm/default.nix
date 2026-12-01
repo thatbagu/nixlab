@@ -97,6 +97,10 @@
   # can't delete; the master prunes), a restore, an etcd snapshot off-site
   # (tests/vm/app-backups.nix).
   vm-app-backups = callTest ./app-backups.nix { };
+  # NixOS VM test: an app's runtime switched both ways (Kubernetes, native,
+  # Kubernetes), its data handed over each time through S3 (MinIO)
+  # (tests/vm/runtime-switch.nix).
+  vm-runtime-switch = callTest ./runtime-switch.nix { };
   # The ready-made installer's pairing (tools/installer-pairing.nix), what
   # `nixlab start` relies on: found by mDNS, the code on screen, keys only after.
   vm-pairing = import ./pairing.nix { inherit pkgs; };
