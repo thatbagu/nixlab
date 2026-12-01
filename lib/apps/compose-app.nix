@@ -28,6 +28,9 @@
   runtime ? "kubernetes", # or "native": under Podman on `node`
   ...
 }@args:
+let
+  strings = import ../strings.nix { inherit lib; };
+in
 assert lib.assertMsg (lib.elem runtime [
   "kubernetes"
   "native"
@@ -149,15 +152,7 @@ assert lib.assertMsg
             e = services.${svc}.environment or { };
           in
           if lib.isList e then
-            lib.listToAttrs (
-              map (
-                kv:
-                let
-                  p = lib.splitString "=" kv;
-                in
-                lib.nameValuePair (lib.head p) (lib.concatStringsSep "=" (lib.tail p))
-              ) e
-            )
+            lib.listToAttrs (map (strings.splitFirst "=") e)
           else
             lib.mapAttrs (_: v: if v == null then "" else toString v) e;
         # A string command splits into words like a shell does: on spaces,
@@ -169,46 +164,7 @@ assert lib.assertMsg
           else if lib.isList c then
             map toString c
           else
-            let
-              step =
-                st: ch:
-                if st.quote != null then
-                  (if ch == st.quote then st // { quote = null; } else st // { cur = st.cur + ch; })
-                else if ch == "\"" || ch == "'" then
-                  st
-                  // {
-                    quote = ch;
-                    started = true;
-                  }
-                else if ch == " " || ch == "\t" then
-                  (
-                    if st.started then
-                      st
-                      // {
-                        words = st.words ++ [ st.cur ];
-                        cur = "";
-                        started = false;
-                      }
-                    else
-                      st
-                  )
-                else
-                  st
-                  // {
-                    cur = st.cur + ch;
-                    started = true;
-                  };
-              end = lib.foldl' step {
-                words = [ ];
-                cur = "";
-                quote = null;
-                started = false;
-              } (lib.stringToCharacters c);
-            in
-            if end.quote != null then
-              fail "unterminated quote in command: ${c}"
-            else
-              end.words ++ lib.optional end.started end.cur;
+            strings.words { onUnterminated = fail "unterminated quote in command: ${c}"; } c;
 
         # The Compose keys nixlab carries over, and those it ignores (what
         # they do happens anyway, or doesn't matter here): any other key
@@ -346,15 +302,9 @@ assert lib.assertMsg
           lib.imap0 (
             i: t:
             let
-              p = lib.splitString ":" t;
+              p = strings.splitFirst ":" t;
               opts = lib.listToAttrs (
-                map (
-                  o:
-                  let
-                    kv = lib.splitString "=" o;
-                  in
-                  lib.nameValuePair (lib.head kv) (lib.concatStringsSep "=" (lib.tail kv))
-                ) (lib.filter (o: o != "") (lib.splitString "," (lib.concatStringsSep ":" (lib.tail p))))
+                map (strings.splitFirst "=") (lib.filter (o: o != "") (lib.splitString "," p.value))
               );
               size = builtins.match "([0-9]+)([bkmg]?)" (opts.size or "");
             in
@@ -365,7 +315,7 @@ assert lib.assertMsg
             else
               {
                 raw = t;
-                path = lib.head p;
+                path = p.name;
                 volume = "tmp-${svc}-${toString i}";
                 # As a Kubernetes quantity.
                 sizeLimit =
