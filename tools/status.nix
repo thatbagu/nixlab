@@ -47,7 +47,7 @@ let
     else
       "run nix run .#upgrade (or wait for the nightly upgrade)";
   # Who reaches each (exposure): its own setting, else the entry's default.
-  exposureOf = (import ../modules/vars/derive.nix vars).exposure.of;
+  exposureOf = vars._nixlab.derived.exposure.of;
   catalogLines = lib.mapAttrsToList (
     name: p:
     let
