@@ -211,7 +211,12 @@ rec {
       extraCommands = "mkdir -p -m 1777 tmp; mkdir -p run etc var";
       config = {
         Entrypoint = [ boot ];
-        Env = [ "container=docker" ];
+        Env = [
+          "container=docker"
+          # For kubectl exec (systemd gives its units their own PATH): the
+          # system's commands, e.g. kubectl exec deploy/<app> -- systemctl status.
+          "PATH=/run/current-system/sw/bin:/usr/bin:/bin"
+        ];
         StopSignal = "SIGRTMIN+3";
       };
     };

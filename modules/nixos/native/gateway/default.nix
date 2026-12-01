@@ -196,7 +196,8 @@ in
 
     security.acme = lib.mkIf cloudflare {
       acceptTerms = true;
-      defaults.email = userVars.acmeEmail or "admin@${userVars.domain}";
+      defaults.email =
+        if (userVars.acmeEmail or null) != null then userVars.acmeEmail else "admin@${userVars.domain}";
       certs = lib.listToAttrs (
         map (
           r:
@@ -231,6 +232,8 @@ in
       script = nixlab.ddns.script {
         records = ddnsAll;
         inherit (k8sVars.ddns) publicIp;
+        inherit (userVars) domain;
+        writer = "native";
         tokenFile = "$CREDENTIALS_DIRECTORY/token";
       };
       # The token (root's) handed to the unit's own user.

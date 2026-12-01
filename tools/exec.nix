@@ -14,6 +14,7 @@
 #   app's secretEnv included), the node's commands on PATH after its own.
 #   systemd-run -p User= or sudo -u gets none of that: a DynamicUser's state
 #   is out of reach outside its namespace, and its secrets aren't loaded.
+#   (A module whose unit isn't known: as root on the node.)
 # No command: bash if the app has it (NixOS images and nodes do), else sh.
 # -t (a terminal) only when stdin is one; else stdin goes through (-i).
 {
@@ -31,10 +32,17 @@ let
   # Inside a NixOS-module app's running service, on its node (run as root:
   # $1 its unit, $2 the app, $3 the node, then the command): its main
   # process's namespaces, user and group, working directory and environment,
-  # with the node's commands on PATH after the service's own. (No single
+  # with the node's commands on PATH after the service's own. A module whose
+  # unit nixlab can't name (none named like the app or with its state, e.g.
+  # Nextcloud's: phpfpm-nextcloud and its oneshots): as root on the node,
+  # where its own admin commands (nextcloud-occ) expect to start. (No single
   # quotes: it's passed in them.)
   enterService = ''
     unit=$1 app=$2 node=$3; shift 3
+    if [ "$(systemctl show -p LoadState --value "$unit")" = not-found ]; then
+      echo "($app has no unit $unit on $node: as root there)" >&2
+      exec env "PATH=/run/wrappers/bin:/run/current-system/sw/bin:$PATH" "$@"
+    fi
     pid=$(systemctl show -p MainPID --value "$unit")
     if [ "''${pid:-0}" = 0 ]; then echo "$app is not running on $node ($unit): nixlab status shows how it is, or systemctl status $unit there." >&2; exit 125; fi
     mapfile -d "" env </proc/"$pid"/environ

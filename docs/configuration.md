@@ -189,7 +189,7 @@ Tuning for k3s itself; the defaults suit most labs.
 | Field | Default | |
 |---|---|---|
 | `k3s.deadNodeTolerationSeconds` | `60` | how long pods stay on a node that stopped answering before they start elsewhere (Kubernetes' default is 300); applies to pods created afterwards |
-| `k3s.leaderElection` | `null` | longer control-plane leader election on masters, e.g. `{ leaseDuration = "60s"; renewDeadline = "40s"; }`, for a master on a slow disk whose stalls otherwise restart the controllers |
+| `k3s.leaderElection` | `null` | longer control-plane leader election on masters, `{ }` for a 60s lease renewed within 40s (or set `leaseDuration` and `renewDeadline` yourself), for a master on a slow disk whose stalls otherwise restart the controllers |
 | `k3s.stableNodePasswords` | `false` | workers present the k3s token as their node password, so a reinstalled worker rejoins without deleting its old node password first |
 
 Every node is labelled `node-role=master` or `node-role=worker`; `nixlab.webApp` apps prefer workers.
@@ -239,6 +239,8 @@ cloudflare.publicIp = "203.0.113.7"; # the records point here: no lookups, check
 ```
 
 Or, to keep the records yourself (in Cloudflare's dashboard, Terraform, ...): `cloudflare.ddns.enable = false;`. Both work the same with or without Kubernetes.
+
+**Records it no longer keeps are removed.** Each record the job writes carries the comment `managed by nixlab: <domain> (cluster)` (natively, `(native)`), and a record of a name it keeps gets that comment. A record with that exact comment that's no longer in the set (an app made private or removed, a name taken out of `cloudflare.ddns.records`) is deleted at the next run. A record without it is never touched: yours, another lab's in the same zone, or one written by nixlab v0.34.0 or earlier (delete those by hand: [Upgrading from v0.33.0](./updates-basics.md#upgrading-from-v0330)). To keep a record nixlab wrote after it stops keeping it, change or remove its comment in Cloudflare. (Only in the zones it still keeps a record in; the token's DNS edit permission covers the deletes.)
 
 ### `cloudflare.ddns.records`
 

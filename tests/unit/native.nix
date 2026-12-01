@@ -48,6 +48,54 @@
         ).success;
     in
     expect "native-apps" [
+      (is
+        (
+          let
+            # The shared backup credentials, as `nixlab secrets` sees them.
+            credsOf =
+              l:
+              lib.filter (s: s.file == "_shared/backup-credentials") l.nixidyEnv.config.nixlab.secrets.declared;
+            noKube = mkTestLab {
+              overrides = variants.native-apps.overrides // {
+                kubernetes.enable = false;
+              };
+              extraAppModules = [
+                (
+                  { nixlab, ... }:
+                  nixlab.app {
+                    name = "web";
+                    port = 8080;
+                    image = "x";
+                    state."/data" = "1Gi";
+                    runtime = "native";
+                    node = "tmaster";
+                  }
+                )
+              ];
+            };
+            # (Next to the Kubernetes volumes' copies of it, here.)
+            creds = lib.filter (s: s.nodeOnly) (credsOf lab);
+          in
+          lib.length creds == 1
+          &&
+            lib.sort lib.lessThan (lib.head creds).keys == [
+              "AWS_ACCESS_KEY_ID"
+              "AWS_SECRET_ACCESS_KEY"
+              "RESTIC_PASSWORD"
+            ]
+          && lib.elem {
+            file = "_shared/backup-credentials";
+            key = "RESTIC_PASSWORD";
+          } lab.nixidyEnv.config.nixlab.secrets.values.backup_restic_password.uses
+          && !lib.any (
+            o: o.metadata.name == "nixlab-shared"
+          ) lab.nixidyEnv.config.applications.nixlab-secrets.objects
+          && map (s: s.nodeOnly) (credsOf noKube) == [ true ]
+          && (master noKube).services.restic.backups ? nixlab-web
+          && credsOf labs.default == [ ]
+        )
+        "native apps' backups: nixlab secrets sync makes the shared credentials the nodes read (no cluster Secret)"
+      )
       (is (
         !(obj "whoami" "Service").spec ? selector
         &&

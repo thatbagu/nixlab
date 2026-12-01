@@ -25,7 +25,7 @@ let
   network = (import ../../k8s/backends/network { inherit lib; }).selected k8sVars;
   ingress = (import ../../k8s/backends/ingress { inherit lib; }).selected k8sVars;
   # The Kubernetes Secrets (platform/core/secrets.nix), encrypted.
-  hasSecrets = nixidyEnv.config.nixlab.secrets.declared != [ ];
+  hasSecrets = lib.any (s: !s.nodeOnly) nixidyEnv.config.nixlab.secrets.declared;
   secretFiles = nixidyEnv.config.nixlab.secrets.files;
   # The cluster's own age key (secrets.yaml: cluster_age_key), for
   # secrets/k8s/ only: what the cluster gets (Argo CD's or Flux's sops-age)
@@ -187,6 +187,35 @@ in
         timerConfig = {
           OnBootSec = "15min";
           OnUnitActiveSec = "1h";
+        };
+      };
+
+      # A workload whose selector the render changed is deleted once, to be
+      # created anew (Kubernetes can't update a selector; the GitOps
+      # controller would retry forever). At boot and when the render changes.
+      systemd.services.nixlab-changed-selectors = {
+        description = "Recreate workloads whose selector the render changed";
+        after = [ "k3s.service" ];
+        wants = [ "k3s.service" ];
+        wantedBy = [ "multi-user.target" ];
+        restartTriggers = [ nixidyEnv.environmentPackage ];
+        environment.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
+        script = ''
+          until ${pkgs.kubectl}/bin/kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
+          exec ${
+            getExe (
+              import ./changed-selectors.nix {
+                inherit pkgs;
+                render = nixidyEnv.environmentPackage;
+              }
+            )
+          }
+        '';
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          # (A switch waits for it: not forever for an API that's down.)
+          TimeoutStartSec = "10min";
         };
       };
 

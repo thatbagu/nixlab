@@ -52,7 +52,7 @@ let
           {
             name = "ddns";
             # Pinned to a digest so the image can't change without a commit.
-            image = "docker.io/badouralix/curl-jq:latest@sha256:7f3c18b2a7d72e8f6f89d5395f171d37a83d6015b6de718e5f4c5396305981b7";
+            image = nixlab.images."curl-jq";
             command = [
               "/bin/sh"
               "-c"
@@ -61,6 +61,8 @@ let
               (nixlab.ddns.script {
                 inherit records;
                 inherit (vars.ddns) publicIp;
+                inherit (vars) domain;
+                writer = "cluster";
                 tokenFile = "/secrets/api-token";
               })
             ];

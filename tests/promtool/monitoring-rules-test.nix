@@ -653,5 +653,37 @@
         }
       ];
     }
+    # A NixOS image the node doesn't have yet (ErrImageNeverPull).
+    {
+      interval = "1m";
+      input_series = [
+        {
+          series = ''kube_pod_container_status_waiting_reason{namespace="nextcloud",pod="nextcloud-1",container="nextcloud",reason="ErrImageNeverPull"}'';
+          values = "1x30";
+        }
+        {
+          series = ''kube_pod_container_status_waiting_reason{namespace="web",pod="web-1",container="web",reason="ContainerCreating"}'';
+          values = "1x30";
+        }
+      ];
+      alert_rule_test = [
+        {
+          eval_time = "25m";
+          alertname = "NixlabCatalogImageMissing";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                namespace = "nextcloud";
+                pod = "nextcloud-1";
+                container = "nextcloud";
+                reason = "ErrImageNeverPull";
+              };
+              exp_annotations.summary = "nextcloud/nextcloud-1: its catalog image isn't on its node yet: run nix run .#upgrade (or wait for the nightly upgrade)";
+            }
+          ];
+        }
+      ];
+    }
   ];
 }

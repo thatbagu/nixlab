@@ -127,6 +127,10 @@ mkTool {
     fi
     section "Pods not running"
     rows '!/Running|Completed/' "none" get pods -A --no-headers
+    # A catalog app's NixOS image is built by the nodes, at their switch:
+    # the render can deploy it before (ErrImageNeverPull).
+    section "NixOS images not on their node yet"
+    rows '$3 == "ErrImageNeverPull" { img = $4; sub(/.*\//, "", img); print "catalog image " img " (" $1 "/" $2 ") is not on its node yet: run nix run .#upgrade (or wait for the nightly upgrade)" }' "none" get pods -A -l nixlab.dev/kind=nixos-image --no-headers -o custom-columns='NS:.metadata.namespace,POD:.metadata.name,REASON:.status.containerStatuses[0].state.waiting.reason,IMAGE:.spec.containers[0].image'
     exit $rc
     REMOTE
       exit $?
