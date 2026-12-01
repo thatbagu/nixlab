@@ -8,6 +8,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### New
 
+#### Every pin in one place: pins/
+Every version nixlab pins is now in `pins/`: the images it runs itself in `pins/images.nix` (each by tag and digest, read as `nixlab.images.<name>`), the Helm charts in `pins/charts/` (moved from `modules/k8s/charts/`), and the VM tests' own images in `pins/test-images.nix`. Before, images were written into a dozen modules, the catalog and the tools, and `nix run .#update` only refreshed the digests under `modules/` and `lib/`, so the catalog's and the tools' pins were never refreshed. A new check, `pins`, fails on an image reference or digest anywhere else. Nothing you render changes.
+
 #### NixOS images: real systemd in the pod, as an explicit fallback
 A catalog app without a Kubernetes deployment of its own (no chart or image: today every nixlab entry but the proxies) can run on Kubernetes as a **NixOS image**, if you allow it per app: `apps.<name>.nixosImage = true`. Its NixOS configuration (the entry's, with your `apps.<name>.native`) is built on your nodes into an image whose entrypoint is systemd, so every unit runs as natively: real timers, `Restart=`, ordering, conditions, socket activation, credentials, tmpfiles, and the units' own seccomp and capability settings. See [NixOS images](https://thatbagu.github.io/nixlab/catalog.html#nixos-images).
 - **No pod privileges:** the default capabilities, `allowPrivilegeEscalation: false`, the RuntimeDefault seccomp profile. What systemd needs is a writable cgroup of its own (a private cgroup namespace: it can't raise its limits): a containerd runtime `nixlab-systemd` with `cgroup_writable` (a k3s drop-in on every Kubernetes node) and the RuntimeClass of the same name.

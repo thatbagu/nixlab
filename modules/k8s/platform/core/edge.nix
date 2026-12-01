@@ -12,6 +12,7 @@
 { lib, vars, ... }@args:
 
 let
+  inherit (import ../../../../lib/images.nix { inherit lib; }) images;
   namespace = vars.namespaces.gateway;
   # The gateway (Traefik), which takes the PROXY protocol from us.
   gateway = "traefik.${namespace}.svc.cluster.local";
@@ -122,7 +123,7 @@ let
           containers = [
             {
               name = "haproxy";
-              image = "docker.io/library/haproxy:3.4-alpine@sha256:6dc6651f12e1b569d02c9070ddd943231f8e9a9fa0c7f2598f2dee23966fc92e";
+              image = images.haproxy;
               ports = map (p: {
                 inherit (p) name;
                 containerPort = p.port;
