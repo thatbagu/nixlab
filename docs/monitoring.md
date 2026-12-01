@@ -46,6 +46,7 @@ On top of the chart's standard alerts (node down, disk or memory filling up, pod
 | `ArgoAppProgressingTooLong` | an app has been Progressing for an hour (a rollout that never becomes ready, a volume that never binds) |
 | `FluxNotReady` | with Flux: an app's Kustomization (or the GitRepository) hasn't been Ready for 15 minutes (the suspended Longhorn is left out) |
 | `NixlabUpgradeFailed` / `NixlabUpgradeNotRunning` | a node's upgrade failed (`journalctl -u nixos-upgrade` on it; with continuous deploys, a commit that doesn't build counts too: `journalctl -u comin`) / its nightly upgrade hasn't run for 3 days |
+| `NixlabCatalogImageMissing` | a catalog app's NixOS image isn't on its node yet (the pod in `ErrImageNeverPull` for 15 minutes): the nodes build it when they switch, so run `nix run .#upgrade` (or wait for the nightly upgrade) |
 | `NixlabNativeAppDown` | a [native app](./without-kubernetes.md) stopped, for 5 minutes |
 
 The light flavor's essential standard alerts (the full flavor has the chart's equivalents) include:

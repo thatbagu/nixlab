@@ -93,7 +93,7 @@ Push to GitHub. CI checks everything and renders the Kubernetes manifests with [
 
 <img src=".github/assets/icons/circle-check.svg" width="16" height="16" alt="" align="top"> **Mistakes stop before your machines.** `vars.nix` is typed, so a typo is an error naming the setting. CI builds every node and renders every manifest before anything deploys.
 
-<img src=".github/assets/icons/layout-grid.svg" width="16" height="16" alt="" align="top"> **One app file, two places to run.** The same file runs an app on Kubernetes, or natively on a machine (Podman or its NixOS module), and `nixlab move-app` moves it between the two with its data. Popular apps are one line: `apps.jellyfin.enable = true;`.
+<img src=".github/assets/icons/layout-grid.svg" width="16" height="16" alt="" align="top"> **One app file, two places to run.** The same file runs an app on Kubernetes, or natively on a machine (Podman or its NixOS module), switched with one setting. Popular apps are one line: `apps.jellyfin.enable = true;`.
 
 <img src=".github/assets/icons/circle-arrow-up.svg" width="16" height="16" alt="" align="top"> **Updates you don't babysit.** Each update is tested alone; the safe ones merge themselves. Machines then upgrade one at a time, and the previous system stays in the boot menu.
 

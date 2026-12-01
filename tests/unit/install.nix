@@ -31,8 +31,12 @@ in
         fail = "SOPS_AGE_KEY_FILE=/nonexistent nixlab-install tmaster root@10.0.0.9 --dry-run >/dev/null 2>&1";
       }
       {
+        # Cancelled. is printed, and the tool exits, right after the answer is
+        # read: nothing after it ran. (Were nixos-anywhere run, the option it
+        # doesn't know stops it at once, with more output; the timeout is in
+        # case it doesn't.)
         desc = "a wrong confirmation cancels before anything runs";
-        fail = "echo nope | nixlab-install tmaster root@10.0.0.9 >/dev/null 2>&1";
+        succeed = "if echo nope | timeout 60 nixlab-install tmaster root@10.0.0.9 --not-a-nixos-anywhere-option >out 2>&1; then exit 1; fi; grep -c 'This ERASES /dev/vda on root@10.0.0.9' out >/dev/null; [ \"$(tail -n 1 out)\" = Cancelled. ]";
       }
       {
         desc = "the flake is the repo (path:, so new files count) and the node";

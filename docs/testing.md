@@ -61,7 +61,7 @@ The VM tests, by area:
 | The cluster | `vm-cluster` (k3s, secrets, Argo CD bootstrap, every object accepted), `vm-multinode`, `vm-ha` (three masters, one powered off), `vm-single`, `vm-minimal` (every layer off), `vm-flux-bootstrap`, `vm-cilium-bootstrap`, `vm-bootstrap`, `vm-gitops-switch` (Argo CD ↔ Flux on a running cluster) |
 | Installing and lifecycle | `vm-install`, `vm-install-encrypted` (TPM unlock), `vm-netboot`, `vm-upgrade` (from the previous release's deployed state) |
 | Network and access | `vm-gateway` (HTTPS, the edge proxy, the client's real address), `vm-sso`, `vm-auth`, `vm-tailscale`, `vm-tunnel` |
-| Data | `vm-longhorn` (a backup restored byte for byte), `vm-app-backups`, `vm-cold-restore`, `vm-nas`, `vm-nas-app`, `vm-move-app` |
+| Data | `vm-longhorn` (a backup restored byte for byte), `vm-app-backups`, `vm-cold-restore`, `vm-nas`, `vm-nas-app` |
 | Apps | `vm-catalog-*`, `vm-compose-app`, `vm-compose-native`, `vm-native-app`, `vm-devices`, `vm-status-page` |
 | Without Kubernetes | `vm-no-kubernetes`, `vm-no-kubernetes-multi` (two machines), `vm-native-vpn`, `vm-native-monitoring` |
 | Operations | `vm-monitoring`, `vm-monitoring-full` (an alert reaches a webhook), `vm-power` (a UPS power cut) |
@@ -103,7 +103,7 @@ cd myinfra && nix flake check --override-input nixlab path:/path/to/nixlab
 | `tests/labs.nix` | the fake cluster (`baseVars`, `mkTestLab`), its **variants** and the setups the VM tests start from, plus helpers for reading a lab (`master`, `object`, `apps`, ...) | a test configuration: an entry in `variants` gets its `render-<name>` and `eval-<name>` checks for free |
 | `tests/unit/<area>.nix` | every check that doesn't boot a VM, one file per area (`gateway.nix`, `edge.nix`, `monitoring.nix`, `backups.nix`, `nodes.nix`, `validation.nix`, `catalog.nix`, ...; `lib-<name>.nix` for each file of `lib/`), each check named after what it covers | assertions about a lab (`expect "name" [ (is condition "what it means") ]`), or a sandbox test; a new file in `tests/unit/` is picked up by itself |
 | `tests/snapshots/derived/` | every test lab's derived values (`modules/vars/derived.nix`), checked by `derived-snapshot` | regenerated, not written: the check's failure prints the command; commit the diff when the change is meant |
-| `tests/vm/default.nix` | the VM tests' registrations, each a `vm-<name>` check running `tests/vm/<name>.nix` | a VM test (and add its name to the `checks` job's `group` matrix in `.github/workflows/ci.yml`) |
+| `tests/vm/default.nix` | the VM tests' registrations, each a `vm-<name>` check running `tests/vm/<name>.nix` | a VM test (and add its name to `CHECK_GROUPS` in the `changes` job of `.github/workflows/ci.yml`) |
 | `tests/lib.nix` | tests as data (below), and `expect`/`is` | |
 
 A test file is a function of the names it needs (`{ lib, labs, expect, is, ... }:`), taken from `labs.nix`, `lib.nix` and the flake, and returns its checks by name; a name defined twice is an error.
