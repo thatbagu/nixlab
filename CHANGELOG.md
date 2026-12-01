@@ -11,7 +11,7 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 #### `nixlab exec`: a shell or a command in any app
 `nixlab exec <app>` opens a shell in an app (bash if it has one, as NixOS images do, else sh); `nixlab exec <app> <command...>` runs one command in it, without a terminal unless yours is one, exiting with its status, so it pipes (`nixlab exec nextcloud nextcloud-occ status`). No kubectl, no SSH by hand: where the app runs comes from your lab's render.
 - **On Kubernetes:** `kubectl exec` on the first master that answers (as `nixlab status` reaches it), into the app's Deployment or StatefulSet and its main container (named like the app, else the first: not a sidecar or an init container). Catalog apps, `webApp`, `chartApp` and `composeApp`.
-- **Natively:** a Podman app through `podman exec` on its node; a NixOS-module app inside its running service: `nsenter` into the unit's main process, as its user (a `DynamicUser` too), in its mounts and with its environment (its `secretEnv` included), the node's commands on PATH after its own.
+- **Natively:** a Podman app through `podman exec` on its node; a NixOS-module app inside its running service: `nsenter` into the unit's main process, as its user (a `DynamicUser` too), in its mounts and with its environment (its `secretEnv` included), the node's commands on PATH after its own. A module whose unit nixlab can't name (Nextcloud's): as root on its node, where `nextcloud-occ` expects to start.
 - An unknown app lists your apps; an app that isn't running says so; `--dry-run` prints what it would run. The render data (`lib/build/apps-data.nix`) now has each Kubernetes app's workload and each native app's unit.
 
 #### Every pin in one place: pins/
