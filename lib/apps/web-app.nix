@@ -6,6 +6,7 @@
   lib,
   vars,
   common,
+  isolate,
 }:
 
 let
@@ -91,6 +92,8 @@ in
   vpnEgress ? null,
   # { provider; env ? { }; secretEnv ? { }; }: the app's outgoing
   # traffic through a commercial VPN (gluetun), with a kill switch
+  allowFrom ? [ ], # [ "homepage" ]: namespaces (another app's: its name) whose pods may connect to it (isolation.nix)
+  isolation ? true, # false: every pod in the cluster may connect to its namespace
 }:
 assert lib.assertMsg (
   devices == [ ] || node != null
@@ -340,6 +343,15 @@ assert lib.assertMsg (!(auth && level == "vpn"))
       ]
       ++ pvcs
       ++ routing.objects
+      ++ isolate {
+        inherit
+          name
+          namespace
+          routing
+          isolation
+          allowFrom
+          ;
+      }
       ++ extraResources
     );
   };

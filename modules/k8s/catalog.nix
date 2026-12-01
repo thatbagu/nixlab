@@ -267,7 +267,10 @@ let
       # edge.domains).
       exposure = app.exposure or e.meta.exposure or null;
       vpnGroups = app.vpnGroups or null;
-    };
+    }
+    # Who else may connect to it (lib/apps/isolation.nix), when set.
+    // lib.optionalAttrs (app ? allowFrom) { inherit (app) allowFrom; }
+    // lib.optionalAttrs (app ? isolation) { inherit (app) isolation; };
   # webApp arguments merged: lists joined, attrsets merged, else the last.
   mergeArgs = builtins.zipAttrsWith (
     _: vs:
@@ -512,6 +515,7 @@ let
             "host"
             "node"
             "auth"
+            "allowFrom"
           ]
       );
       # Its Kubernetes side of its own (chart or image): the platform's part
@@ -530,6 +534,8 @@ let
         "healthcheck"
         "storage"
         "storageNoBackup"
+        "allowFrom"
+        "isolation"
       ];
       sideErrors =
         lib.optionals (side && kind == "image") (
@@ -548,6 +554,8 @@ let
                   "vpnGroups"
                   "auth"
                   "node"
+                  "allowFrom"
+                  "isolation"
                 ]
               then
                 "use apps.${name}.${k}"

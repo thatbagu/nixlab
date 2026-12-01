@@ -10,7 +10,11 @@
 # files: a dump restores cleanly, while a copy of the live files is only
 # crash-consistent (and on storage that can't clone, k3s' local-path, not
 # even that). nixlab restore-db restores from it.
-{ lib, vars }:
+{
+  lib,
+  vars,
+  isolate,
+}:
 
 let
   inherit (import ../images.nix { inherit lib; }) images;
@@ -23,6 +27,8 @@ in
   storage ? "5Gi",
   image ? images.postgres,
   syncWave ? 3, # before the apps using it (4)
+  allowFrom ? [ ], # namespaces whose pods may connect to it, besides its own (isolation.nix)
+  isolation ? true, # false: every pod in the cluster may connect to its namespace
 }:
 let
   labels = {
@@ -153,7 +159,17 @@ in
   };
   applications.${name} = {
     inherit namespace syncWave;
-    yamls = map builtins.toJSON [
+    yamls = map builtins.toJSON (
+      isolate {
+        inherit
+          name
+          namespace
+          isolation
+          allowFrom
+          ;
+        scraped = false;
+      }
+      ++ [
       {
         apiVersion = "v1";
         kind = "PersistentVolumeClaim";
@@ -264,7 +280,8 @@ in
           ];
         };
       }
-    ];
+    ]
+    );
   };
   # Its password, generated; username and database, literal. (Postgres
   # reads it only when it creates the database.)

@@ -11,6 +11,7 @@
   lib,
   vars,
   common,
+  isolate,
 }:
 
 {
@@ -26,6 +27,8 @@
   extraResources ? [ ], # more Kubernetes objects (attrsets) for this app
   exposure ? null, # as nixlab.webApp's
   vpnGroups ? null, # as nixlab.webApp's
+  allowFrom ? [ ], # as nixlab.webApp's
+  isolation ? true, # as nixlab.webApp's
 }:
 let
   routing = common.routeFor {
@@ -46,7 +49,19 @@ in
   applications.${name} = {
     inherit namespace syncWave;
     helm.releases.${name} = { inherit chart values; };
-    yamls = map builtins.toJSON (routing.objects ++ extraResources);
+    yamls = map builtins.toJSON (
+      routing.objects
+      ++ isolate {
+        inherit
+          name
+          namespace
+          routing
+          isolation
+          allowFrom
+          ;
+      }
+      ++ extraResources
+    );
   };
   nixlab.gateway = routing.gateway;
   nixlab.routes = routing.routes;
