@@ -410,7 +410,7 @@ let
       ${common}
       run=${esc runDir}
       state=${esc stateDir}/image-upgrade
-      metrics_dir=${esc metricsDir}
+      ${lib.optionalString metrics "metrics_dir=${esc metricsDir}"}
       active=$(systemctl show -P ActiveState nixos-upgrade.service)
       case $active in inactive | failed) ;; *) echo "nixos-upgrade is $active: not now."; exit 0 ;; esac
       # This node's pods (its kubelet credentials may read them), and each
