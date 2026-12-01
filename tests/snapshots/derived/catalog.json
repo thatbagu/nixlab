@@ -206,6 +206,7 @@
     "wireguard": "wireguard-system"
   },
   "nativeVpn": true,
+  "networkPolicies": false,
   "networkStack": "flannel",
   "piholeIp": "192.168.1.10",
   "renderedBranch": "k8s-rendered",
