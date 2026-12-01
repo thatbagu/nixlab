@@ -13,7 +13,7 @@ let
   tools = {
     # As the real init does with --format toml: vars.nix moves to vars.toml.
     init = stub "init" ''
-      echo "shape=$NIXLAB_SHAPE format=$NIXLAB_FORMAT" >> "$HOME/calls"
+      echo "shape=$NIXLAB_SHAPE format=$NIXLAB_FORMAT changed=''${NIXLAB_SETTINGS_CHANGED:-}" >> "$HOME/calls"
       if [ "$NIXLAB_FORMAT" = toml ]; then mv vars.nix vars.toml; fi
     '';
     secrets = stub "secrets" ''cat > /dev/null; echo "secrets $*" >> "$HOME/calls"'';
@@ -83,8 +83,10 @@ testLib.mkSandboxTest {
       ];
     }
     {
-      desc = "init ran with the lab's shape and the settings' format";
-      succeed = "grep -qx 'shape=simple format=toml' $HOME/calls";
+      # (Told the settings changed: it syncs the cluster's Secrets for the
+      # new ones, not the template's its build knows.)
+      desc = "init ran with the lab's shape and the settings' format, told they changed";
+      succeed = "grep -qx 'shape=simple format=toml changed=1' $HOME/calls";
     }
     {
       desc = "it paired with the machine";

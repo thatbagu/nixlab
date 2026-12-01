@@ -176,14 +176,23 @@ mkTool {
 
     # nixos-anywhere logs in as root after switching to its installer.
     root="root@''${target#*@}"
+    # What's left to do by hand, when a step after the install couldn't run:
+    # then this ends with that, not "Installed".
+    todo=()
     if [[ $encrypt = 1 ]]; then
       ${
         if enc.tpm then
           ''
-            if ssh "''${ssh[@]}" "$root" 'test -e /dev/tpmrm0 || test -e /dev/tpm0'; then
+            # (ssh's own failure, 255, isn't "no TPM": then nothing was tried.)
+            tpm=0
+            ssh "''${ssh[@]}" "$root" 'test -e /dev/tpmrm0 || test -e /dev/tpm0' || tpm=$?
+            if [[ $tpm = 0 ]]; then
               ssh "''${ssh[@]}" "$root" systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7 \
                 --unlock-key-file=/tmp/disk.key /dev/disk/by-partlabel/disk-main-root
               echo "The TPM unlocks the disk at boot."
+            elif [[ $tpm = 255 ]]; then
+              echo "ERROR: couldn't reach $root to enroll the TPM; the disk will ask for its passphrase at every boot until it's enrolled." >&2
+              todo+=("enroll the TPM, on the node once it's up: sudo systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7 /dev/disk/by-partlabel/disk-main-root (it asks for the passphrase)")
             else
               echo "WARNING: this machine has no TPM (or it's off in the firmware): it will ask for the passphrase at every boot${
                 if enc.remoteUnlock then " (ssh -p 2222 root@<node>)" else ""
@@ -199,10 +208,23 @@ mkTool {
       }
     fi
     if [[ $reboot = 1 ]]; then
-      ssh "''${ssh[@]}" "$root" reboot || true
+      # In the background, a moment later: the connection ends cleanly, so a
+      # failure here is ssh's own (the machine didn't get the reboot).
+      if ! ssh "''${ssh[@]}" "$root" 'nohup sh -c "sleep 2; reboot" </dev/null >/dev/null 2>&1 &'; then
+        echo "ERROR: couldn't reach $root to reboot it." >&2
+        todo+=("reboot it (it's still in the installer; it boots into the new system)")
+      fi
     fi
 
     echo
+    if [[ ''${#todo[@]} -gt 0 ]]; then
+      echo "$node is installed on the disk, but not done; still to do by hand:" >&2
+      printf '  - %s\n' "''${todo[@]}" >&2
+      if [[ ''${#gen[@]} -gt 0 ]]; then
+        echo "Then commit its hardware config: git add $hw && git commit -m \"hosts: $hostname\"" >&2
+      fi
+      exit 1
+    fi
     echo "Installed $node."
     if [[ ''${#gen[@]} -gt 0 ]]; then
       echo "Commit its hardware config: git add $hw && git commit -m \"hosts: $hostname\""

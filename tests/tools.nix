@@ -75,6 +75,17 @@ testLib.mkSandboxTest {
         "[ \"$(nix-instantiate --eval -E '(import ./vars.nix).kubernetes.enable' 2>/dev/null)\" = false ]"
       ];
     }
+    # A changed shape changes the cluster's Secrets: init syncs them with the
+    # repo's secrets tool evaluated anew; here (offline, the flake can't
+    # evaluate) it says so and syncs with what it knows.
+    {
+      desc = "a changed shape: init re-evaluates the repo for the sync (offline: says it couldn't)";
+      succeed = lib.concatStringsSep " && " [
+        "cp -r ${../template} ../simple2 && chmod -R u+w ../simple2 && cd ../simple2"
+        "printf 'pw-test-1\\npw-test-1\\n' | NIXLAB_SHAPE=simple nixlab-init > out 2>&1"
+        "grep -q \"couldn't evaluate your repo with the new settings\" out"
+      ];
+    }
     {
       desc = "NIXLAB_SHAPE=single: one machine, with Kubernetes";
       succeed = lib.concatStringsSep " && " [
@@ -309,6 +320,29 @@ testLib.mkSandboxTest {
     {
       desc = "update: a newer image tag of the same shape";
       succeed = "[ \"$(printf '17.11-alpine\\n17.12-alpine\\n18.6-alpine\\n18.6\\n18-alpine\\nlatest\\n' | nixlab-update _newer-tag 17.11-alpine)\" = 18.6-alpine ] && [ \"$(printf 'v3.14.0-alpine\\nv3.14.0\\n3.15.0-alpine\\n' | nixlab-update _newer-tag v3.13.3-alpine)\" = v3.14.0-alpine ]";
+    }
+    # Nothing to test never passes: an empty list means apply couldn't tell.
+    {
+      desc = "update: testing an empty list of checks fails";
+      fail = "nixlab-update test ' ' 2>/dev/null";
+    }
+    # A chart whose download fails (helm can't pull from a file:// repository,
+    # and the sandbox is offline) is skipped, its pin untouched: no new
+    # version with an empty chartHash.
+    {
+      desc = "update: a chart that can't be downloaded keeps its pin";
+      timeout = 300;
+      succeed = lib.concatStringsSep " && " [
+        "git init -q upd && cd upd && git config user.email t@t && git config user.name t"
+        "mkdir -p charts/r/c helmrepo && touch flake.nix vars.nix"
+        "echo '{\"nodes\":{\"root\":{\"inputs\":{}}},\"root\":\"root\"}' > flake.lock"
+        "printf 'entries:\\n  c:\\n    - version: 1.0.0\\n    - version: 1.1.0\\n' > helmrepo/index.yaml"
+        "printf '{\\n  repo = \"file://%s/helmrepo\";\\n  chart = \"c\";\\n  version = \"1.0.0\";\\n  chartHash = \"sha256-old\";\\n}\\n' \"$PWD\" > charts/r/c/default.nix"
+        "git add -A && git commit -qm base"
+        "NIX_CONFIG='experimental-features = nix-command' nixlab-update list > ../list.json 2>/dev/null && grep -q chart:r/c ../list.json"
+        "NIX_CONFIG='experimental-features = nix-command' nixlab-update all > ../all.log 2>&1 && grep -q \"couldn't download chart c 1.1.0\" ../all.log"
+        "git diff --quiet HEAD -- charts && grep -q 'chartHash = \"sha256-old\"' charts/r/c/default.nix"
+      ];
     }
     # Landing: each update is cherry-picked onto main; images.json conflicts
     # are fine (regenerated afterwards), any other conflict skips the update.
