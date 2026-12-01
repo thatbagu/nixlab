@@ -246,7 +246,6 @@ in
         cd $HOME
         export NIXLAB_METRICS_DIR=$HOME/metrics RESTIC_CACHE_DIR=$HOME/cache
       '';
-      runtimeInputs = [ pkgs.gnugrep ];
       steps = [
         {
           desc = "a failed restic check fails the run";
@@ -297,7 +296,6 @@ in
       runtimeInputs = with pkgs; [
         age
         sops
-        gnugrep
       ];
       setup = ''
         mkdir -p $HOME/repo && cd $HOME/repo && touch vars.nix flake.nix

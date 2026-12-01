@@ -249,6 +249,17 @@ in
             default = false;
             description = "A login page in front of the app (vars.nix auth: only people in auth.allowedEmails get in). Kubernetes only. For apps with a login of their own, and not for apps reached by other clients than a browser (e.g. Forgejo: git over HTTPS couldn't get through).";
           };
+          allowFrom = mkOption {
+            type = types.nullOr (types.listOf types.str);
+            default = null;
+            example = [ "homepage" ];
+            description = "On Kubernetes: the namespaces (another app's: its name) whose pods may connect to this app, besides the gateway, the VPN, the status page and monitoring (apps are isolated from each other: networkPolicies). Default: none.";
+          };
+          isolation = mkOption {
+            type = types.nullOr types.bool;
+            default = null;
+            description = "On Kubernetes: false lets every pod in the cluster connect to the app's namespace (no isolation), for an app that something unusual must reach. Default: isolated (networkPolicies.enable).";
+          };
           sso = mkOption {
             type = types.nullOr types.bool;
             default = null;
@@ -386,6 +397,12 @@ in
         description = "The network stack: flannel with MetalLB, or Cilium (eBPF: replaces kube-proxy, enforces network policy, gives services their addresses itself; needs the first master's address). See modules/k8s/backends/network/.";
       };
     };
+    networkPolicies =
+      section
+        "Apps are isolated from each other: each app's namespace lets in only the gateway, the VPN (vpn apps), the status page, monitoring, its own pods and the apps it names in allowFrom (docs: Adding Apps, Isolation)."
+        {
+          enable = enable "Render the apps' NetworkPolicies (off: any pod in the cluster reaches any app)." true;
+        };
     certManager = section "cert-manager: TLS certificates." {
       enable = withKube "Issue certificates (Let's Encrypt with Cloudflare, otherwise an internal CA).";
     };

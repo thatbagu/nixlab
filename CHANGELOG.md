@@ -8,6 +8,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### New
 
+#### Apps are isolated from each other: default-deny network policies
+Inside the cluster, any pod could reach any app's Service and database, so an app that was broken into could move on to the others; `exposure` only protects apps from the outside. Now every namespace an app helper renders an app in (`webApp`, `app` and `composeApp` on Kubernetes, `chartApp`, `database`, catalog apps on Kubernetes, the status page, the login) gets a NetworkPolicy, `nixlab-isolation-<app>`, that denies ingress to all its pods but from what reaches the app: its own namespace (its database, sidecars, a chart's components, backups), the gateway (`gateway-system`, when it routes the app or with `edge.tcp`; with Cilium's gateway a CiliumNetworkPolicy lets in Cilium's `ingress` identity), the VPN's Caddy (`exposure = "vpn"`), the status page, monitoring, and the namespaces in the new `allowFrom` (`apps.<name>.allowFrom` for catalog apps). The kubelet's probes come from the node and pass on both network stacks. Opt out per app with `isolation = false` (`apps.<name>.isolation`), or for the lab with `networkPolicies.enable = false`. Outgoing traffic isn't restricted yet. See [Apps are isolated from each other](https://thatbagu.github.io/nixlab/adding-charts.html#apps-are-isolated-from-each-other).
+
 #### Backups the cluster can't delete; the control plane off-site
 - **etcd snapshots to S3** (`backups.etcd`, on by default): with backups going to S3 and embedded etcd (every profile but `single`), every master snapshots the control plane into the backup bucket under `<path>/etcd`, every 6 hours, keeping 28 each. The settings and keys go in `/etc/rancher/k3s/config.yaml.d/` (root only), so `k3s etcd-snapshot` uses them too. **`nixlab restore-etcd [<snapshot>]`** on a master brings the cluster back from one (`k3s server --cluster-reset --cluster-reset-restore-path`). Before, only local snapshots existed: a lost master disk meant a new cluster.
 - **`backups.appendOnly`**: the cluster's S3 key (`backup_s3_*`) no longer needs delete rights. VolSync's restic only backs up (no forget, no prune), native apps' restic too, and the off-site copy only adds (`rclone copy`). Pruning, with `backups.apps.retain`, and mirroring the off-site copy's deletions move to the master, with a second key, `backup_prune_s3_*`, kept in `secrets.yaml` (the cluster never gets it). Refused with Longhorn on an S3 target (it prunes its own backups).
@@ -63,6 +66,9 @@ A catalog entry can now have a **Kubernetes side of its own**: its official imag
 
 ### Breaking
 
+#### Apps can't reach each other unless allowed
+With the new network policies (above), a pod reaches another app's namespace only if that app names the pod's namespace in `allowFrom`. An app that calls another app's Service (a dashboard querying APIs, an app using a `nixlab.database` in another namespace, a tool scraping an app) now times out: add the caller's namespace to the called app's `allowFrom` (`apps.<name>.allowFrom` for a catalog app), or set `isolation = false` on it. Things that reach apps from outside the pod network, other than the kubelet's probes and the gateway, are refused too: the API server calling a chart's admission webhook, host-network processes on another node, a LoadBalancer or NodePort Service of an app's own (`isolation = false`, or a NetworkPolicy of your own in `extraResources`). `networkPolicies.enable = false` keeps the old behaviour for the whole lab.
+
 #### Backups: etcd snapshots off-site
 - **Masters restart k3s once** when backups go to S3 (a new file in `config.yaml.d`), and start uploading etcd snapshots to the backup bucket under `<path>/etcd`: the S3 key needs write access there (and delete, for k3s' retention), and the bucket grows by `retain` snapshots per master. Turn it off with `backups.etcd.enable = false`.
 - **The master reads the backup S3 keys** (from `secrets/k8s/`, as native apps do) for its nightly check; with monitoring on, a repository that fails `restic check` now alerts.
@@ -87,7 +93,7 @@ One NixOS option turns the GitOps engine's install on a fresh cluster off, which
 - The NixOS options `diskConfig.*`, `modules.sys-packages.enable` and `modules.sops.enable` are gone: nixlab always set them (the disk from `nodes.<name>.disk`, `espSize` and `encrypt`). Remove them if a module of yours sets them.
 
 #### Settings: `vars.nix` only, no more TOML or YAML
-A lab's settings are `vars.nix` again: `vars.toml` and `vars.yaml` (`vars.yml`) aren't read any more. With them go `nixlab init --format` (and `NIXLAB_FORMAT`), `sh nixlab.sh new --format`, the format question in `nixlab start`, and the TOML and YAML editing in `init`, `add-node`, `replace-node`, `add-wg-user` and `move-app`. mkFlake's `varsFile` defaults to `"vars.nix"`.
+A lab's settings are `vars.nix` again: `vars.toml` and `vars.yaml` (`vars.yml`) aren't read any more. With them go `nixlab init --format` (and `NIXLAB_FORMAT`), `sh nixlab.sh new --format`, the format question in `nixlab start`, and the TOML and YAML editing in `init`, `add-node`, `replace-node` and `add-wg-user`. mkFlake's `varsFile` defaults to `"vars.nix"`.
 - **How to move:** before updating nixlab, write the same settings as `vars.nix`. From TOML: `nix eval --impure --expr 'builtins.fromTOML (builtins.readFile ./vars.toml)' | nixfmt > vars.nix`; from YAML: `yq -o json . vars.yaml > vars.json`, then the same with `builtins.fromJSON (builtins.readFile ./vars.json)`. Then `git rm vars.toml` (or `vars.yaml`), `git add vars.nix`, and take `vars.toml`, `vars.yaml` and `vars.yml` out of `.github/workflows/k8s-render.yml`'s paths.
 
 #### The tools drop what was only there for old layouts

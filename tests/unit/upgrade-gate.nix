@@ -148,7 +148,6 @@ let
   # The line number of the first log line matching $1.
   lineOf = re: "$(grep -n -m1 -- ${esc re} ${log} | cut -d: -f1)";
   inputs = [
-    pkgs.gnugrep
     pkgs.coreutils
   ];
 in
@@ -665,7 +664,6 @@ in
     name = "upgrades-tool";
     runtimeInputs = [
       (mkTools { vars = baseVars; }).upgrade
-      pkgs.gnugrep
     ];
     setup = ''
       mkdir repo && cd repo && touch flake.nix vars.nix

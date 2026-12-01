@@ -250,6 +250,7 @@ in
 
       networkStack = str "The pod network and load balancer (network/): network.stack.";
       ingressImplementation = str "What serves the Gateway API (ingress/): ingress.implementation.";
+      networkPolicies = bool "Apps are isolated from each other by NetworkPolicies (lib/apps/isolation.nix): networkPolicies.enable, with Kubernetes.";
       apiServer = nullStr "The first master's fixed address (Cilium reaches the API server there).";
       storageClass = str "The storage class persistent volumes use.";
       isNode = function types.bool "Whether a setting naming a node (nas.node, ups.node, tailscale.routers) names one: its key in nodes, or its hostname.";
@@ -600,6 +601,7 @@ in
 
       networkStack = config.network.stack;
       ingressImplementation = config.ingress.implementation;
+      networkPolicies = config.networkPolicies.enable && d.kube;
       apiServer =
         let
           first = nodesLib.firstMaster config;

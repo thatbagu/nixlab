@@ -59,6 +59,8 @@ What it renders:
 | `auth` | `false` | a login in front of the app (`auth` in `vars.nix`; see [Adding Apps](./adding-charts.md#requiring-a-login)) |
 | `exposure` | `"lan"` (`"public"` under `edge.domains`) | who reaches it: `"lan"` (your LAN and the VPN), `"public"`, `"vpn"` (only VPN users, through the VPN) or `"none"` (no route); see [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure) |
 | `vpnGroups` | every VPN user | with `exposure = "vpn"`: only these VPN groups' users (`[ "family" ]`), 403 for the rest |
+| `allowFrom` | `[ ]` | namespaces (another app's: its name) whose pods may connect to the app; apps are isolated from each other otherwise, see [Isolation](./adding-charts.md#apps-are-isolated-from-each-other) |
+| `isolation` | `true` | `false`: every pod in the cluster may connect to the app's namespace |
 | `devices` | `[ ]` | host devices, e.g. `[ "/dev/serial/by-id/..." ]`: the container runs **privileged** on `node` |
 | `node` | `null` | pin the pod to this node (hostname); needed with `devices` |
 | `vpnEgress` | `null` | `{ provider; env ? { }; secretEnv ? { }; }`: outgoing traffic through a VPN provider (gluetun, with a kill switch) |
@@ -79,7 +81,7 @@ One description, two places to run (`runtime`). On Kubernetes it is `webApp` (`s
 
 | Option | Default | |
 |---|---|---|
-| `name`, `port`, `host`, `namespace`, `env`, `secretEnv`, `secrets`, `healthcheck`, `syncWave`, `exposure` | | as `webApp` |
+| `name`, `port`, `host`, `namespace`, `env`, `secretEnv`, `secrets`, `healthcheck`, `syncWave`, `exposure`, `allowFrom`, `isolation` | | as `webApp` (`allowFrom` and `isolation` apply on Kubernetes only: natively, only the gateway reaches the app's port anyway) |
 | `runtime` | `"kubernetes"` | or `"native"` |
 | `image` | `null` | required on Kubernetes; natively, the image or `nixos` |
 | `nixos` | `null` | native only: a NixOS module that runs the app instead of an image, e.g. `{ services.uptime-kuma.enable = true; }` |
@@ -144,7 +146,7 @@ nixlab.chartApp {
 }
 ```
 
-`exposure` works as `webApp`'s (lan by default).
+`exposure`, `allowFrom` and `isolation` work as `webApp`'s (lan by default; the policy covers every pod of the chart, whose components reach each other in their namespace).
 
 ## `nixlab.database`
 
@@ -176,6 +178,8 @@ lib.mkMerge [
 ```
 
 `nix run .#secrets -- sync` generates the password.
+
+In the app's namespace, the app reaches it (pods of the same namespace always do). A database in a namespace of its own lets in no other pod: name the app's namespace in its `allowFrom` (`allowFrom = [ "myapp" ];`). `isolation = false` opens its namespace to every pod.
 
 ## Writing the module yourself
 

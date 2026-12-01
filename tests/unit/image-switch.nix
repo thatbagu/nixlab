@@ -178,7 +178,6 @@ let
   log = "$HOME/k/log";
   started = "[ \"$(grep -c '^start' ${log} 2>/dev/null)\" = ";
   inputs = [
-    pkgs.gnugrep
     pkgs.coreutils
     gate.imageUpgrade
     gate.upgrade
@@ -480,7 +479,6 @@ in
     testLib.mkSandboxTest {
       name = "image-switch-next-night";
       runtimeInputs = [
-        pkgs.gnugrep
         pkgs.coreutils
         next.upgrade
       ];

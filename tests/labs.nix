@@ -229,12 +229,28 @@ let
     cloudflare.enable = false;
     edge.enable = true;
   };
+  # (And two apps without a route, for isolation: friend may call whoami,
+  # stranger may not.)
   gatewayVmApp =
     { nixlab, ... }:
-    nixlab.webApp {
-      name = "whoami";
-      image = "docker.io/traefik/whoami:v1.11.0";
-      port = 80;
+    let
+      whoami =
+        name: extra:
+        nixlab.webApp (
+          {
+            inherit name;
+            image = "docker.io/traefik/whoami:v1.11.0";
+            port = 80;
+          }
+          // extra
+        );
+    in
+    {
+      imports = [
+        (whoami "whoami" { allowFrom = [ "friend" ]; })
+        (whoami "friend" { host = null; })
+        (whoami "stranger" { host = null; })
+      ];
     };
 
   # Apps at each exposure level: lan (the default), public, none, vpn (every

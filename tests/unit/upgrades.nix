@@ -100,7 +100,6 @@
       name = "changed-selectors";
       runtimeInputs = [
         (import ../../modules/nixos/cluster/changed-selectors.nix { inherit pkgs render kubectl; })
-        pkgs.gnugrep
         pkgs.coreutils
       ];
       setup = "touch deleted";
