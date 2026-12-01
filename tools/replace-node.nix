@@ -7,6 +7,7 @@
 {
   pkgs,
   lib,
+  nixlab,
   vars,
   mkTool,
   varsPath,
@@ -15,6 +16,52 @@
 
 let
   k8s = import ../modules/vars/derive.nix vars;
+  # Settings with their defaults (modules/vars/options.nix): not written into
+  # the new entry when they have them.
+  defaults = {
+    clusterInit = false;
+    system = "x86_64-linux";
+    encrypt = false;
+  };
+  plain = v: builtins.isString v || builtins.isInt v || builtins.isFloat v || builtins.isBool v;
+  # What the script needs to know about each node (by its key in nodes).
+  info =
+    key: n:
+    let
+      # Its other settings (encrypt, system, ...) carry over; Wake-on-LAN
+      # doesn't (the new machine has its own MAC). Only plain values:
+      # anything else, by hand.
+      others = lib.filterAttrs (k: v: (defaults.${k} or null) != v) (
+        removeAttrs n [
+          "hostname"
+          "master"
+          "disk"
+          "tags"
+          "address"
+          "wakeOnLan"
+        ]
+      );
+      otherMaster = lib.findFirst (k: k != key && vars.nodes.${k}.master) null (lib.attrNames vars.nodes);
+    in
+    {
+      inherit (n)
+        hostname
+        master
+        disk
+        tags
+        ;
+      # The others, as Nix: " name = value;" each.
+      extra = lib.concatStrings (
+        lib.mapAttrsToList (
+          k: v: " ${k} = ${if builtins.isString v then lib.strings.escapeNixString v else builtins.toJSON v};"
+        ) (lib.filterAttrs (_: plain) others)
+      );
+      manual = lib.attrNames (lib.filterAttrs (_: v: !plain v) others);
+      wakeOnLan = n ? wakeOnLan;
+      # The cluster side runs on another master (the old node may be gone).
+      masterAddress =
+        if otherMaster == null then "" else nixlab.nodes.sshAddress vars.nodes.${otherMaster};
+    };
 in
 mkTool {
   name = "replace-node";
@@ -50,27 +97,24 @@ mkTool {
     on() { $SSH -o BatchMode=yes -o ConnectTimeout=10 ${lib.escapeShellArg vars.username}@"$1" "$2"; }
     kube() { on "$master" "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl $1"; }
 
-    # The nodes as vars.nix has them now.
+    # The nodes, from vars.nix (nix run builds this tool from your checkout).
     file=${varsPath}
-    nodes=$(nix-instantiate --eval --json --strict -E "(import ./$file).nodes or { }")
+    nodes=${lib.escapeShellArg (builtins.toJSON (lib.mapAttrs info vars.nodes))}
 
     entry=$(jq -c --arg n "$old" 'to_entries | map(select(.key == $n or .value.hostname == $n)) | first // empty' <<<"$nodes")
     [[ -n "$entry" ]] || { echo "$old isn't a node in $file." >&2; exit 1; }
     oldKey=$(jq -r .key <<<"$entry")
-    oldHost=$(jq -r '.value.hostname // .key' <<<"$entry")
-    isMaster=$(jq -r '.value.master // false' <<<"$entry")
-    [[ -n "$disk" ]] || disk=$(jq -r '.value.disk // "/dev/sda"' <<<"$entry")
+    oldHost=$(jq -r .value.hostname <<<"$entry")
+    isMaster=$(jq -r .value.master <<<"$entry")
+    [[ -n "$disk" ]] || disk=$(jq -r .value.disk <<<"$entry")
     # The old node's tags, its own name (if tagged with it) renamed to the new one.
-    tags=$(jq -r '(.value.tags // ["homelab"]) | map(if . == $old then $new else . end) | map("\"" + . + "\"") | join(" ")' --arg old "$oldHost" --arg new "$new" <<<"$entry")
-    # Its other settings (encrypt, system, ...) carry over; Wake-on-LAN
-    # doesn't (the new machine has its own MAC). Only plain values: anything
-    # else, by hand.
-    others='.value | del(.hostname, .master, .disk, .tags, .address, .wakeOnLan)'
-    if jq -e "$others | to_entries | any(.value | type | IN(\"string\", \"number\", \"boolean\") | not)" <<<"$entry" >/dev/null; then
-      echo "$oldKey has settings this tool can't copy ($(jq -r "$others | to_entries | map(select(.value | type | IN(\"string\", \"number\", \"boolean\") | not) | .key) | join(\", \")" <<<"$entry")): replace it with $new in $file by hand, then: nixlab install $new $target" >&2
+    tags=$(jq -r '.value.tags | map(if . == $old then $new else . end | tojson) | join(" ")' --arg old "$oldHost" --arg new "$new" <<<"$entry")
+    manual=$(jq -r '.value.manual | join(", ")' <<<"$entry")
+    if [[ -n "$manual" ]]; then
+      echo "$oldKey has settings this tool can't copy ($manual): replace it with $new in $file by hand, then: nixlab install $new $target" >&2
       exit 1
     fi
-    extraNix=$(jq -r "$others | to_entries | map(\" \(.key) = \(.value | tojson | gsub(\"[$]\"; \"\\\\$\"));\") | join(\"\")" <<<"$entry")
+    extraNix=$(jq -r .value.extra <<<"$entry")
     noWol=$(jq -r 'if .value.wakeOnLan then "yes" else "" end' <<<"$entry")
     if jq -e --arg n "$new" 'to_entries | any(.key == $n or .value.hostname == $n)' <<<"$nodes" >/dev/null; then
       echo "$new is already in $file." >&2; exit 1
@@ -81,8 +125,7 @@ mkTool {
     [[ $(wc -w <<<"$lines") == 1 ]] || { echo "$oldKey's entry in $file spans several lines: replace it with $new by hand, then: nixlab install $new $target" >&2; exit 1; }
     grep -qE '^[[:space:]]*nodes[[:space:]]*=[[:space:]]*\{' "$file" || { echo "Can't find 'nodes = {' in $file: add $new by hand (docs/adding-nodes.md)." >&2; exit 1; }
 
-    # The cluster side runs on another master (the old node may be gone).
-    master=$(jq -r --arg k "$oldKey" 'to_entries | map(select(.key != $k and (.value.master // false))) | first | if . then (.value.address // ((.value.hostname // .key) + ".local")) else "" end' <<<"$nodes")
+    master=$(jq -r .value.masterAddress <<<"$entry")
     [[ -n "$master" ]] || { echo "$old is the only master: replacing it starts a new cluster. Use nixlab reinstall --new-cluster (and restore your apps)." >&2; exit 1; }
 
     echo "Replacing $old with $new ($target): $([[ $isMaster == true ]] && echo master || echo worker), $disk."

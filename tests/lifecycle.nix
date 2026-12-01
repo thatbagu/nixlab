@@ -5,6 +5,9 @@
   pkgs,
   testLib,
   tools,
+  # replace-node, built knowing the nodes add-node adds here (it reads them
+  # from the build, not from vars.nix).
+  replaceNode,
 }:
 
 let
@@ -62,12 +65,12 @@ testLib.mkSandboxTest {
     (with tools; [
       init
       add-node
-      replace-node
       upgrade
       status
       doctor
       move-app
     ])
+    ++ [ replaceNode ]
     ++ (with pkgs; [
       sops
       git

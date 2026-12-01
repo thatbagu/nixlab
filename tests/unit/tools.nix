@@ -171,7 +171,33 @@
       ];
     };
   # add-node, upgrade, status, doctor (tests/lifecycle.nix).
-  tool-lifecycle = import ../lifecycle.nix { inherit pkgs testLib tools; };
+  tool-lifecycle = import ../lifecycle.nix {
+    inherit pkgs testLib tools;
+    replaceNode =
+      (mkTools {
+        vars = baseVars // {
+          nodes =
+            let
+              node = name: master: address: {
+                hostname = name;
+                inherit master address;
+                disk = if master then "/dev/nvme0n1" else "/dev/sda";
+                tags = [
+                  "homelab"
+                  (if master then "master" else "worker")
+                ];
+              };
+            in
+            {
+              box = node "box" true "192.168.1.30";
+              w1 = node "w1" false "192.168.1.40";
+              e1 = node "e1" false "192.168.1.50" // {
+                encrypt = true;
+              };
+            };
+        };
+      }).replace-node;
+  };
   # nix run .#status with nodes (the test vars): a node with continuous
   # deploys shows its last deployed commit, one without shows nothing more.
   tool-status =
