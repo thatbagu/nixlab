@@ -165,7 +165,7 @@ let
     nixlab = nixlabLib;
     userVars = allVars;
     # What nixlab derives from them (modules/vars/derived.nix).
-    derived = allVars._nixlab.derived;
+    inherit (allVars._nixlab) derived;
     nodeVars = nodeByHostname hostname;
     inherit (allVars) username;
   };
