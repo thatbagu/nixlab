@@ -14,6 +14,7 @@
 }:
 
 let
+  inherit (import ../../../lib/images.nix { inherit lib; }) images;
   inherit (config.nixlab.auth) apps;
   on = apps != { } && vars.layers.ingress;
   cfg = {
@@ -24,7 +25,7 @@ let
   // userVars.auth;
   namespace = "auth";
   host = "login.${vars.domain}";
-  image = "quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048";
+  image = images."oauth2-proxy";
   lib' = import ../../../lib { inherit lib userVars; };
 
   # The login app's own definition, without its (empty) nixlab.auth.apps:

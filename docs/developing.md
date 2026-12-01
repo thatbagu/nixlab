@@ -27,7 +27,8 @@ nixlab render                                    # in the lab's dev shell: the m
 | `flake.nix` | `lib.mkFlake`, `lib.mkNixlab`, `lib.mkTools`, the template, the checks |
 | `lib/` | the shared library, given to every part as `nixlab`: `nodes`, `priorities`, `oci` (a NixOS app as a container image booting systemd), `catalog`, the app helpers (`apps/`: `web-app.nix`, `app.nix`, `compose-app.nix`, `chart-app.nix`, `database.nix`, and what they share). `build/` holds what assembles a lab rather than what's in it: `mk-nixlab.nix`, `mk-flake.nix` and `apps-data.nix` (what the tools know about the apps) |
 | `modules/nixos/` | what runs on the nodes: `base/` on every node (`node.nix`, the entry point; packages, SOPS, impermanence, disks, encryption, upgrades), `cluster/` k3s and the master's side of the cluster (its bootstrap, the handover to GitOps, its node commands), `native/` the gateway, VPN, monitoring and apps without Kubernetes, `extras/` NAS, power, Tailscale and the tunnel |
-| `modules/k8s/` | the Kubernetes render, as nixidy modules: the platform (`platform/`), the built-in apps (`apps/`), the catalog's wiring, the GitOps engines, network stacks and gateways (`backends/`), the Secrets' declarations (`secrets/`), the pinned charts (`charts/`) |
+| `modules/k8s/` | the Kubernetes render, as nixidy modules: the platform (`platform/`), the built-in apps (`apps/`), the catalog's wiring, the GitOps engines, network stacks and gateways (`backends/`), the Secrets' declarations (`secrets/`) |
+| `pins/` | every version nixlab pins, in one place: the images it runs (`images.nix`, read as `nixlab.images.<name>`), the Helm charts (`charts/<repo>/<chart>/default.nix`, read as `charts.<repo>.<chart>`) and the VM tests' own images (`test-images.nix`) |
 | `modules/vars/` | the typed `vars.nix` settings (`options.nix`), the settings derived from them for both sides, and the checks across settings (`derived.nix`) and the Settings Reference generator |
 | `catalog/` | the app catalog: one data file per app, and the page generator |
 | `tools/` | the `nixlab` commands (one `writeShellApplication` each), `nixlab.sh`, the `nixlab` command itself (`cli.nix`) and the local VM (`local-vm.nix`) |
@@ -75,11 +76,12 @@ A catalog app is one data file, `catalog/<name>.nix`, in the format [Writing a c
 
 Platform services are nixidy modules in `modules/k8s/platform/<area>/`, imported in `modules/k8s/nixidy.nix`:
 
-- Pin its chart in `modules/k8s/charts/<repo>/<chart>/default.nix` (the first build prints the `chartHash`).
+- Pin its chart in `pins/charts/<repo>/<chart>/default.nix` (the first build prints the `chartHash`).
 - Put it behind a switch (`vars.features.<name>`), so it can be turned off and its secrets aren't generated when it is.
 - Give it a `syncWave` that fits the [order](./app-modules.md#sync-waves).
 - Declare its Secrets in `modules/k8s/secrets/default.nix` and where each value comes from in `secrets/values.nix`; `nixlab secrets sync` then generates or asks for them.
 - If it needs state on the nodes, add the paths to `modules/nixos/base/impermanence/`.
+- An image nixlab runs goes in `pins/images.nix` (by tag and digest), read as `nixlab.images.<name>`: never a literal elsewhere (the `pins` check fails on one).
 - New images must be in `tests/vm/images.json` for the VM tests (they have no internet): `nix run .#update -- vm-images` regenerates it.
 
 Where nixlab offers alternatives (GitOps engine, network stack, gateway), each implements the same interface in its own directory, and a test checks every implementation provides all of it: see [Architecture: Choices behind one interface](./architecture.md#choices-behind-one-interface).

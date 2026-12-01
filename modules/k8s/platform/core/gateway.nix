@@ -30,6 +30,11 @@
 }:
 
 let
+  traefikImage =
+    let
+      i = import ../../../../lib/images.nix { inherit lib; };
+    in
+    i.imageParts i.images.traefik;
   # The network stack (fixed LB address, k8s/backends/network/).
   lb = ((import ../../backends/network { inherit lib; }).selected vars).lbService {
     ip = vars.ipPools.nginxExternal;
@@ -329,11 +334,10 @@ let
   };
 
   traefikValues = {
-    # Pinned to a digest so the image can't change without a commit.
+    # Pinned to a digest so the image can't change without a commit
+    # (pins/images.nix).
     image = {
-      registry = "docker.io";
-      repository = "library/traefik";
-      tag = "v3.7.0@sha256:eb328e2c806c53aafbbace6c451fa54d268961261a85452fcf0fb752a30c17be";
+      inherit (traefikImage) registry repository tag;
     };
     deployment.replicas = 1;
     # No version checks or usage reports.
