@@ -39,6 +39,8 @@ in
     user=${lib.escapeShellArg vars.username}
     on() { $SSH "''${ssh_opts[@]}" "$user@$1" "$2"; }
     masters=(${lib.concatMapStringsSep " " (n: lib.escapeShellArg (addressOf n)) masters})
+    # (Not every tool uses every helper.)
+    # shellcheck disable=SC2329
     first_master() {
       local m
       for m in "''${masters[@]}"; do
@@ -46,6 +48,7 @@ in
       done
       return 1
     }
+    # shellcheck disable=SC2329
     node_address() {
       case "$1" in
         ${addressCases}
