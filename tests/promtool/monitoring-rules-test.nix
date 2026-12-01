@@ -389,5 +389,92 @@ in
         )
       ];
     }
+    # A NixOS image the node doesn't have yet (ErrImageNeverPull).
+    {
+      interval = "1m";
+      input_series = series {
+        "kube_pod_container_status_waiting_reason{namespace=\"nextcloud\",pod=\"nextcloud-1\",container=\"nextcloud\",reason=\"ErrImageNeverPull\"}" =
+          "1x30";
+        "kube_pod_container_status_waiting_reason{namespace=\"web\",pod=\"web-1\",container=\"web\",reason=\"ContainerCreating\"}" =
+          "1x30";
+      };
+      alert_rule_test = [
+        (fires "25m" "NixlabCatalogImageMissing"
+          {
+            severity = "warning";
+            namespace = "nextcloud";
+            pod = "nextcloud-1";
+            container = "nextcloud";
+            reason = "ErrImageNeverPull";
+          }
+          {
+            summary = "nextcloud/nextcloud-1: its catalog image isn't on its node yet: run nix run .#upgrade (or wait for the nightly upgrade)";
+          }
+        )
+      ];
+    }
+    {
+      # Longhorn: a backup in state Error (4) fires right away, a completed
+      # one (3) doesn't; a disk 90% full fires after 30 minutes, one half
+      # full doesn't. cert-manager: a certificate not ready for an hour
+      # fires, a ready one doesn't. A native app down for 5 minutes fires,
+      # a running one doesn't.
+      interval = "1m";
+      input_series = series {
+        "longhorn_backup_state{backup=\"backup-bad\",volume=\"pvc-1\"}" = "4x90";
+        "longhorn_backup_state{backup=\"backup-ok\",volume=\"pvc-2\"}" = "3x90";
+        "longhorn_disk_usage_bytes{node=\"n1\",disk=\"default-disk\"}" = "90x90";
+        "longhorn_disk_capacity_bytes{node=\"n1\",disk=\"default-disk\"}" = "100x90";
+        "longhorn_disk_usage_bytes{node=\"n2\",disk=\"default-disk\"}" = "50x90";
+        "longhorn_disk_capacity_bytes{node=\"n2\",disk=\"default-disk\"}" = "100x90";
+        "certmanager_certificate_ready_status{namespace=\"web\",name=\"bad-tls\",condition=\"False\"}" =
+          "1x90";
+        "certmanager_certificate_ready_status{namespace=\"web\",name=\"ok-tls\",condition=\"False\"}" =
+          "0x90";
+        "certmanager_certificate_ready_status{namespace=\"web\",name=\"ok-tls\",condition=\"True\"}" =
+          "1x90";
+        "nixlab_native_app_up{instance=\"box\",app=\"kuma\",unit=\"podman-kuma.service\"}" = "0x90";
+        "nixlab_native_app_up{instance=\"box\",app=\"jelly\",unit=\"jelly.service\"}" = "1x90";
+      };
+      alert_rule_test = [
+        (fires "1m" "LonghornBackupFailed" {
+          severity = "warning";
+          backup = "backup-bad";
+          volume = "pvc-1";
+        } { summary = "Longhorn backup backup-bad of volume pvc-1 is in state Error"; })
+        {
+          eval_time = "20m";
+          alertname = "LonghornDiskAlmostFull";
+          exp_alerts = [ ];
+        }
+        (fires "40m" "LonghornDiskAlmostFull" {
+          severity = "warning";
+          node = "n1";
+          disk = "default-disk";
+        } { summary = "Longhorn disk on n1 is 90% full"; })
+        {
+          eval_time = "50m";
+          alertname = "CertificateNotReady";
+          exp_alerts = [ ];
+        }
+        (fires "70m" "CertificateNotReady" {
+          severity = "warning";
+          namespace = "web";
+          name = "bad-tls";
+          condition = "False";
+        } { summary = "Certificate web/bad-tls isn't ready"; })
+        {
+          eval_time = "3m";
+          alertname = "NixlabNativeAppDown";
+          exp_alerts = [ ];
+        }
+        (fires "10m" "NixlabNativeAppDown" {
+          severity = "critical";
+          instance = "box";
+          app = "kuma";
+          unit = "podman-kuma.service";
+        } { summary = "Native app kuma isn't running on box (systemctl status podman-kuma.service)"; })
+      ];
+    }
   ];
 }

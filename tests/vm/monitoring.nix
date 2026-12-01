@@ -279,7 +279,7 @@ testLib.mkVmTest {
         { waitForUnit = "prometheus-smartctl-exporter.service"; }
         {
           desc = "the firewall opens it to the LAN subnet only (Prometheus on another node), never to everyone";
-          succeed = "iptables -S nixos-fw | grep 9633 | grep -q -- '-s ' && ! iptables -S nixos-fw | grep 9633 | grep -qv -- '-s '";
+          succeed = "rules=$(iptables -S nixos-fw | grep 9633) && grep -c -- '-s ' <<<\"$rules\" >/dev/null && [ \"$(grep -vc -- '-s ' <<<\"$rules\")\" = 0 ]";
         }
         {
           desc = "Prometheus scrapes it over the pod network";

@@ -420,6 +420,10 @@ let
         };
         container = {
           tty = true;
+          # Built on the nodes, in no registry: until a node has switched to
+          # the configuration that builds it, the pod says so
+          # (ErrImageNeverPull), not "repository does not exist".
+          imagePullPolicy = "Never";
         }
         // lib.optionalAttrs (health != null) {
           # Its first start (a setup, a migration) may take minutes.

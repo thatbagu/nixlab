@@ -79,4 +79,4 @@ This is new and experimental. It's tested in VMs, but not yet on real labs: `vm-
 
 ## Switching back
 
-Turn `kubernetes.enable` back on and the nodes run k3s again on the next deploy. Native apps keep running natively, now routed by the Kubernetes gateway. To move one onto Kubernetes with its data: `nix run .#move-app -- <app> kubernetes`.
+Turn `kubernetes.enable` back on and the nodes run k3s again on the next deploy. Native apps keep running natively, now routed by the Kubernetes gateway. To run one on Kubernetes, set its `runtime = "kubernetes"` (its data doesn't move along yet: restore it from its backup).

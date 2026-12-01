@@ -5,6 +5,8 @@
 # A step is one of:
 #   { succeed = "cmd"; }                       command must exit 0
 #   { fail = "cmd"; }                          command must exit non-zero
+#                                              (VM tests: no time limit, unless
+#                                              the step gives a timeout)
 #   { waitUntil = "cmd"; timeout = 300; }      retry until it exits 0
 #   { waitForUnit = "k3s.service"; timeout = 300; }   (VM tests only)
 #   { shutdown = true; on = "tmaster"; }        power a machine off (VM tests only)
@@ -34,14 +36,26 @@ let
     let
       t = toString (step.timeout or 300);
       node = step.on or mainNode;
+      # succeed and fail have no time limit unless the step gives one.
+      limit = lib.optionalString (step ? timeout) ", timeout=${toString step.timeout}";
+      # The driver's own timeout runs the command in the background of the
+      # console, where a program touching the terminal (nixos-anywhere, ssh)
+      # stops and hangs until the limit; timeout --foreground keeps it in
+      # front. The driver's set -euo pipefail doesn't reach the inner bash.
+      bounded =
+        cmd:
+        if step ? timeout then
+          "timeout --foreground ${toString step.timeout} bash -euo pipefail -c ${lib.escapeShellArg cmd}"
+        else
+          cmd;
     in
     lib.optional (step ? desc) "# ${step.desc}"
     ++ [
       (
         if step ? succeed then
-          "${node}.succeed(${py step.succeed})"
+          "${node}.succeed(${py (bounded step.succeed)})"
         else if step ? fail then
-          "${node}.fail(${py step.fail})"
+          "${node}.fail(${py step.fail}${limit})"
         else if step ? waitUntil then
           "${node}.wait_until_succeeds(${py step.waitUntil}, timeout=${t})"
         else if step ? waitForUnit then

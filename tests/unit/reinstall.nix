@@ -1,6 +1,10 @@
 # nix run .#reinstall, without a node to reinstall: it must refuse what it
 # can't do (the only master), and plan the right steps. The installer image is
 # a stub here; the real one is tools/installer-image.nix.
+# tworker is encrypted; reinstallAlone is for a lab whose only node, tmaster,
+# is encrypted. A real run (not --dry-run) goes as far as it can with a
+# stand-in ssh that says the node's /persist is encrypted, and records what
+# it's asked to run.
 {
   lib,
   pkgs,
@@ -15,23 +19,45 @@ let
     pkgs.runCommand "installer-stub" { }
       "mkdir $out && touch $out/bzImage $out/initrd && echo init=/stub > $out/cmdline";
   inherit
-    (
-      (mkTools {
-        vars = baseVars;
-        installerImage = installerStub;
-      })
-    )
+    (mkTools {
+      vars = lib.recursiveUpdate baseVars { nodes.tworker.encrypt = true; };
+      installerImage = installerStub;
+    })
     reinstall
     ;
+  reinstallAlone =
+    (mkTools {
+      vars = baseVars // {
+        nodes.tmaster = baseVars.nodes.tmaster // {
+          encrypt = true;
+        };
+      };
+      installerImage = installerStub;
+    }).reinstall;
+  fakeSsh = pkgs.writeShellScript "fake-ssh" ''
+    echo "$*" >> "$HOME/ssh.log"
+    case "$*" in
+      *grub-probe*) echo cryptodisk ;;
+      *"ip -4 route get"*) echo "1.1.1.1 via 192.168.1.1 dev eth0 src 192.168.1.10 uid 0" ;;
+      # The installer onto the node's own disk (not for an encrypted one):
+      # fail, rather than wait 20 minutes for an installer that won't come.
+      *nixlab-installer/*) exit 9 ;;
+      *) cat >> "$HOME/ssh.log" ;;
+    esac
+  '';
+  # Where the run stops: building iPXE (no Nix in the sandbox).
+  fakeNix = pkgs.writeShellScriptBin "nix" ''echo "nix $*" >> "$HOME/ssh.log"; exit 3'';
 in
 {
   tool-reinstall = testLib.mkSandboxTest {
     name = "reinstall";
     runtimeInputs = [
       reinstall
+      fakeNix
     ];
     setup = ''
       mkdir repo && cd repo && touch flake.nix vars.nix
+      export NIXLAB_SSH=${fakeSsh}
     '';
     steps = [
       {
@@ -67,8 +93,31 @@ in
         succeed = "out=$(nixlab-reinstall tworker --dry-run) && grep -c '/persist/nixlab-installer' <<<\"$out\" >/dev/null && grep -c 'one-time GRUB entry' <<<\"$out\" >/dev/null && grep -c -- '--phases disko,install,reboot' <<<\"$out\" >/dev/null";
       }
       {
-        desc = "an encrypted node (GRUB can't read its /persist) gets its installer over the network from another node";
+        desc = "--dry-run: an encrypted node (GRUB can't read its /persist) would get its installer over the network from another node";
         succeed = "nixlab-reinstall tworker --dry-run | grep -c 'iPXE on its boot partition fetches the installer over HTTP from tmaster' >/dev/null";
+      }
+      {
+        desc = "an encrypted node gets its installer over the network from another node, not on its own disk";
+        succeed = ''
+          : > $HOME/ssh.log
+          rc=0; nixlab-reinstall tworker --yes </dev/null >out 2>&1 || rc=$?
+          [ $rc = 3 ]
+          grep -c 'tworker is encrypted: its installer comes over the network from tmaster' out >/dev/null
+          grep -c 'sudo tee /persist/nixlab-netboot/bzImage' $HOME/ssh.log >/dev/null
+          grep -c '^nix build' $HOME/ssh.log >/dev/null
+          [ "$(grep -c nixlab-installer/ $HOME/ssh.log)" = 0 ]
+          # The server stops serving it when the run ends.
+          grep -c 'systemctl stop nixlab-netboot' $HOME/ssh.log >/dev/null
+        '';
+      }
+      {
+        desc = "an encrypted node with no other node to serve its installer is refused, before anything is changed";
+        succeed = ''
+          : > $HOME/ssh.log
+          if ${reinstallAlone}/bin/nixlab-reinstall tmaster --new-cluster --yes </dev/null >out 2>err; then exit 1; fi
+          grep -c "tmaster is encrypted, and there's no other node to serve its installer from" err >/dev/null
+          [ "$(grep -cE 'tee|reboot|mkdir' $HOME/ssh.log)" = 0 ]
+        '';
       }
       {
         desc = "then its old Longhorn disk is forgotten, on the master";

@@ -83,12 +83,14 @@ let
     hostsDir = p.hosts;
     varsPath = p.vars;
     # For the tools that reach the nodes: on <address> <command> runs it
-    # there as you (NIXLAB_SSH: the tests' stand-in; $sshTimeout, if set,
-    # how long to wait for the connection), kube <master> <arguments> runs
-    # kubectl there.
+    # there as you ($user; NIXLAB_SSH: the tests' stand-in; $sshTimeout, if
+    # set, how long to wait for the connection; $SSH "''${ssh_opts[@]}" for
+    # ssh's own options), kube <master> <arguments> runs kubectl there.
     sshHelpers = ''
       SSH=''${NIXLAB_SSH:-ssh}
-      on() { $SSH -o BatchMode=yes -o ConnectTimeout="''${sshTimeout:-10}" ${lib.escapeShellArg vars.username}@"$1" "$2"; }
+      user=${lib.escapeShellArg vars.username}
+      ssh_opts=(-o BatchMode=yes -o ConnectTimeout="''${sshTimeout:-10}")
+      on() { $SSH "''${ssh_opts[@]}" "$user@$1" "$2"; }
       # shellcheck disable=SC2329 # not every tool runs kubectl
       kube() { on "$1" "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl $2"; }
     '';
@@ -183,16 +185,16 @@ let
         details = "Every node, the apps, certificates, backups and Longhorn's volumes, over SSH. Read-only.";
       }
       {
+        name = "exec";
+        usage = "nixlab exec [--dry-run] <app> [command...]";
+        about = "A shell in an app, or one command in it";
+        details = "Wherever it runs: on Kubernetes (its main container, from the first master that answers), in its Podman container on its node, or inside a NixOS module's running service (its user, mounts and environment). A command runs without a terminal unless yours is one, and exits with its status: it pipes. --dry-run: print what it would run.";
+      }
+      {
         name = "new-app";
         usage = "nixlab new-app <name> <image> <port>";
         about = "Add an app (apps/<name>.nix)";
         details = "Writes apps/<name>.nix with the image pinned by digest. Commit and push: Argo CD deploys it.";
-      }
-      {
-        name = "move-app";
-        usage = "nixlab move-app <app> native|kubernetes [--node <hostname>] [--dry-run]";
-        about = "Move an app between Kubernetes and running natively, with its data";
-        details = "The data is copied before the switch (an app on Kubernetes stops first, its GitOps paused); then it sets runtime (and node) in the app's file, or says what to set in vars.nix for a catalog app: commit and push. Not for Compose apps.";
       }
       {
         name = "routes";
@@ -264,8 +266,8 @@ else
       rekey = import ./rekey.nix args;
       secrets = import ./secrets.nix args;
       status = import ./status.nix args;
+      exec = import ./exec.nix args;
       upgrade = import ./upgrade.nix args;
-      move-app = import ./move-app.nix args;
       routes = import ./routes.nix args;
       doctor = import ./doctor.nix args;
       add-node = import ./add-node.nix args;

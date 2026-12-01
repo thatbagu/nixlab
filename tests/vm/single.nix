@@ -58,10 +58,6 @@ testLib.mkVmTest {
           desc = "k3s keeps its state in SQLite";
           succeed = "test -f /var/lib/rancher/k3s/server/db/state.db && ! test -d /var/lib/rancher/k3s/server/db/etcd";
         }
-        {
-          desc = "no Longhorn, MetalLB or Argo CD";
-          fail = "${k} get namespace longhorn-system metallb-system argocd 2>/dev/null | grep -c Active >/dev/null";
-        }
       ];
     }
     {
@@ -79,7 +75,20 @@ testLib.mkVmTest {
             "dns-system rollout status deploy/externaldns-pihole-external-dns"
             "wireguard-system rollout status deploy/wireguard"
             "whoami rollout status deploy/whoami"
-          ];
+          ]
+        # Once the platform is up: each namespace on its own, as kubectl
+        # fails if any one is missing.
+        ++ [
+          {
+            desc = "no Longhorn, MetalLB or Argo CD";
+            succeed = ''
+              for ns in longhorn-system metallb-system argocd; do
+                if out=$(${k} get namespace $ns 2>&1); then echo "$ns exists"; exit 1; fi
+                grep -c NotFound <<<"$out" >/dev/null || exit 1
+              done
+            '';
+          }
+        ];
     }
     {
       name = "everything is on the node's address";

@@ -145,5 +145,57 @@ in
         )
       ];
     }
+    {
+      # Node a's memory is 4% free for 20 minutes (b's half); a pod
+      # crash-loops; a volume is 5% free for 40 minutes (another half).
+      interval = "1m";
+      input_series = series {
+        "node_memory_MemAvailable_bytes{instance=\"a\"}" = "4x60";
+        "node_memory_MemTotal_bytes{instance=\"a\"}" = "100x60";
+        "node_memory_MemAvailable_bytes{instance=\"b\"}" = "50x60";
+        "node_memory_MemTotal_bytes{instance=\"b\"}" = "100x60";
+        "kube_pod_container_status_waiting_reason{namespace=\"web\",pod=\"api-1\",container=\"api\",reason=\"CrashLoopBackOff\"}" =
+          "1x60";
+        "kube_pod_container_status_waiting_reason{namespace=\"web\",pod=\"ok-1\",container=\"ok\",reason=\"CrashLoopBackOff\"}" =
+          "0x60";
+        "kubelet_volume_stats_available_bytes{namespace=\"web\",persistentvolumeclaim=\"full\"}" = "5x60";
+        "kubelet_volume_stats_capacity_bytes{namespace=\"web\",persistentvolumeclaim=\"full\"}" = "100x60";
+        "kubelet_volume_stats_available_bytes{namespace=\"web\",persistentvolumeclaim=\"roomy\"}" = "50x60";
+        "kubelet_volume_stats_capacity_bytes{namespace=\"web\",persistentvolumeclaim=\"roomy\"}" = "100x60";
+      };
+      alert_rule_test = [
+        {
+          eval_time = "10m";
+          alertname = "NodeMemoryAlmostFull";
+          exp_alerts = [ ];
+        }
+        (fires "20m" "NodeMemoryAlmostFull" {
+          severity = "warning";
+          instance = "a";
+        } { summary = "a has 4% of its memory left"; })
+        {
+          eval_time = "10m";
+          alertname = "KubePodCrashLooping";
+          exp_alerts = [ ];
+        }
+        (fires "20m" "KubePodCrashLooping" {
+          severity = "warning";
+          namespace = "web";
+          pod = "api-1";
+          container = "api";
+          reason = "CrashLoopBackOff";
+        } { summary = "web/api-1 (api) is crash-looping"; })
+        {
+          eval_time = "20m";
+          alertname = "KubePersistentVolumeAlmostFull";
+          exp_alerts = [ ];
+        }
+        (fires "40m" "KubePersistentVolumeAlmostFull" {
+          severity = "warning";
+          namespace = "web";
+          persistentvolumeclaim = "full";
+        } { summary = "Volume web/full has 5% left"; })
+      ];
+    }
   ];
 }

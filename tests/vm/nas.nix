@@ -172,7 +172,7 @@ testLib.mkVmTest {
         { succeed = "iptables -S nixos-fw | grep -- '-s 192.168.1.0/24' | grep -c 445 >/dev/null"; }
         {
           desc = "no rule opens SMB to everyone";
-          succeed = "! iptables -S nixos-fw | grep 445 | grep -v -- '-s 192.168.1.0/24' | grep -c . >/dev/null";
+          succeed = "rules=$(iptables -S nixos-fw | grep 445) && [ \"$(grep -vc -- '-s 192.168.1.0/24' <<<\"$rules\")\" = 0 ]";
         }
       ];
     }

@@ -37,7 +37,6 @@
   vm-bootstrap = callTest ./bootstrap.nix {
     inherit (variants.bootstrap-vm) overrides extraAppModules;
   };
-  vm-move-app = callTest ./move-app.nix { };
   vm-status-page = callTest ./status-page.nix { };
   vm-native-monitoring = callTest ./native-monitoring.nix { };
   vm-auth = callTest ./auth.nix { };

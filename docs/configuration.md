@@ -167,6 +167,8 @@ cloudflare.publicIp = "203.0.113.7"; # the records point here: no lookups, check
 
 Or, to keep the records yourself (in Cloudflare's dashboard, Terraform, ...): `cloudflare.ddns.enable = false;`. Both work the same with or without Kubernetes.
 
+**Records it no longer keeps are removed.** Each record the job writes carries the comment `managed by nixlab: <domain> (cluster)` (natively, `(native)`), and a record of a name it keeps gets that comment. A record with that exact comment that's no longer in the set (an app made private or removed, a name taken out of `cloudflare.ddns.records`) is deleted at the next run. A record without it is never touched: yours, another lab's in the same zone, or one written by nixlab v0.34.0 or earlier (delete those by hand: [Upgrading from v0.33.0](./updates-basics.md#upgrading-from-v0330)). To keep a record nixlab wrote after it stops keeping it, change or remove its comment in Cloudflare. (Only in the zones it still keeps a record in; the token's DNS edit permission covers the deletes.)
+
 ### `cloudflare.ddns.records`
 
 More records the DDNS job keeps pointed at your public IP every 5 minutes, next to nixlab's own (a name you list here wins over nixlab's record for it, e.g. to proxy a public app through Cloudflare). `proxied = true` puts a record behind Cloudflare's proxy. A name under `domain` is in that zone; any other name is taken as its zone's apex, so set `zone` for a subdomain of another zone. The token needs access to every zone used, and the job fails visibly if one is refused.

@@ -59,10 +59,6 @@ testLib.mkVmTest {
           desc = "the kubelet stops pods gracefully on shutdown (its live config)";
           succeed = "${k} get --raw /api/v1/nodes/tmaster/proxy/configz | grep -c '\"shutdownGracePeriod\":\"1m0s\"' >/dev/null";
         }
-        {
-          desc = "nothing of the platform is installed";
-          fail = "${k} get namespace argocd longhorn-system metallb-system pihole-system wireguard-system 2>/dev/null | grep -c Active >/dev/null";
-        }
       ];
     }
     {
@@ -76,6 +72,17 @@ testLib.mkVmTest {
         {
           waitUntil = "curl -sf http://$(${k} -n whoami get svc whoami -o jsonpath='{.spec.clusterIP}')/ | grep -c 'Hostname: whoami' >/dev/null";
           timeout = 120;
+        }
+        # Once k3s has applied its auto-deploy directory (the app runs): each
+        # namespace on its own, as kubectl fails if any one is missing.
+        {
+          desc = "nothing of the platform is installed";
+          succeed = ''
+            for ns in argocd longhorn-system metallb-system pihole-system wireguard-system; do
+              if out=$(${k} get namespace $ns 2>&1); then echo "$ns exists"; exit 1; fi
+              grep -c NotFound <<<"$out" >/dev/null || exit 1
+            done
+          '';
         }
       ];
     }
