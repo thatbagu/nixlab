@@ -52,14 +52,15 @@ rec {
         source = if builtins.isPath e || builtins.isString e then e else null;
       }) raw;
 
-  nixlabEntries = import ../catalog { inherit lib; };
-  loaded = load extraCatalog;
-  # The entries, by name: nixlab's (catalog/), yours over them.
-  entries = nixlabEntries // lib.mapAttrs (_: e: e.value) loaded;
-  # Each entry's source: nixlab's own file, or yours (a file, or a directory
-  # with everything in it); null for an entry given inline (an attrset).
-  sources =
-    lib.mapAttrs (n: _: ../catalog + "/${n}.nix") nixlabEntries // lib.mapAttrs (_: e: e.source) loaded;
+  # nixlab's entries (catalog/), then yours over them.
+  nixlab = load ../catalog;
+  loaded = nixlab // load extraCatalog;
+  nixlabEntries = lib.mapAttrs (_: e: e.value) nixlab;
+  # The entries, by name.
+  entries = lib.mapAttrs (_: e: e.value) loaded;
+  # Each entry's source: its file, or its directory with everything in it
+  # (yours); null for an entry given inline (an attrset).
+  sources = lib.mapAttrs (_: e: e.source) loaded;
 
   # An app's settings with its entry's own typed (its `settings`, module
   # options: nixlab's features for it, the same on both sides, e.g. Forgejo's
