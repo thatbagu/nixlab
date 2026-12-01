@@ -129,12 +129,19 @@ let
     ''
       ${k} -n whoami delete pod ${name} --ignore-not-found --wait >/dev/null
       ${k} -n whoami run ${name} --image=docker.io/library/alpine:3.22 --restart=Never --overrides=${lib.escapeShellArg overrides} >/dev/null
+      phase=""
       for _ in $(seq 150); do
-        case "$(${k} -n whoami get pod ${name} -o jsonpath='{.status.phase}')" in Succeeded | Failed) break ;; esac
+        phase=$(${k} -n whoami get pod ${name} -o jsonpath='{.status.phase}')
+        case "$phase" in Succeeded | Failed) break ;; esac
         sleep 2
       done
-      ${k} -n whoami logs ${name}
-    '';
+      # (Why, when it didn't run: on stderr, which the test's log shows.)
+      if [ "$phase" != Succeeded ]; then
+        echo "pod ${name}: $phase" >&2
+        ${k} -n whoami describe pod ${name} >&2 || true
+        ${k} -n whoami get events --sort-by=.lastTimestamp >&2 || true
+      fi
+      ${k} -n whoami logs ${name}'';
   marker = "root/homelab-backup/apps/volsync/whoami-whoami.handover";
 in
 testLib.mkVmTest {
@@ -286,7 +293,7 @@ testLib.mkVmTest {
         }
         {
           desc = "the volume is kept, stamped as handed over";
-          succeed = "${onVolume "reader-2" "cat /data/.nixlab-retired"} | grep -c kubernetes >/dev/null";
+          succeed = "s=$(${onVolume "reader-2" "cat /data/.nixlab-retired"}); echo \"stamp: $s\" >&2; case $s in *-kubernetes) ;; *) false ;; esac";
           timeout = 400;
         }
         { succeed = "echo from-native > /var/lib/private/whoami/hello"; }
