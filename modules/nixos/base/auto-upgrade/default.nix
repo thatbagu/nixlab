@@ -48,8 +48,14 @@ let
   fromMinutes = m: "${pad (lib.mod (m / 60) 24)}:${pad (lib.mod m 60)}";
   start = fromMinutes (toMinutes cfg.time + position * cfg.spacingMinutes);
 
+  # The flake names each node's configuration after its key in nodes, which
+  # can differ from its hostname.
+  configName = lib.findFirst (n: vars.nodes.${n}.hostname == hostname) hostname (
+    lib.attrNames vars.nodes
+  );
+
   # gitRepository is the https URL Argo CD uses; Nix fetches it as a git flake.
-  flake = "git+${vars.gitRepository}?ref=main#${hostname}";
+  flake = "git+${vars.gitRepository}?ref=main#${configName}";
 
   nightly = cfg.enable && cfg.mode == "nightly";
   continuous = cfg.enable && cfg.mode == "continuous";
@@ -94,7 +100,8 @@ in
           mode = "auto";
           autoconfirm_duration = position * cfg.staggerSeconds;
         };
-    inherit hostname;
+    # comin builds nixosConfigurations.<hostname>.
+    hostname = configName;
     remotes = [
       {
         name = "origin";

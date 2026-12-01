@@ -23,6 +23,11 @@ A catalog entry can now have a **Kubernetes side of its own**: its official imag
 - **`stateMap`** says where an app's data is on each side (and `migrate`, or `move.enable = false`, for data that differs), for the declarative runtime switch coming next; it's in the render's data for the tools.
 - **The catalog page and `nixlab status`** say what an app runs on Kubernetes: `chart`, `image` or `NixOS image`. A new check, `catalog-parity`, requires every entry with both sides to declare the defaults they share, and checks they match.
 
+### Fixed
+
+- **Nodes without Kubernetes accept SSH keys only.** The settings that turn off password and root login were part of the k3s module, so with `kubernetes.enable = false` every node accepted the admin user's password over SSH.
+- **Upgrades work for nodes whose name differs from their hostname** (the template's example, `nodes.master.hostname = "mymaster"`). The nightly upgrade and continuous deploys looked for the node's configuration by its hostname and failed every time; `nix run .#vm` did the same.
+
 ### Breaking
 
 #### NixOS images replace the catalog's translator; they're opt-in
