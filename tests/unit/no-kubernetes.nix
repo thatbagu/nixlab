@@ -135,6 +135,20 @@
         && mcf.security.acme.certs."whoami.yourdomain.example.com".dnsProvider == "cloudflare"
       ) "with Cloudflare: Let's Encrypt over DNS-01")
       (is (
+        mcf.security.acme.defaults.email == "admin@yourdomain.example.com"
+        &&
+          (master (
+            mkTestLab (
+              lib.recursiveUpdate variants.no-kubernetes {
+                overrides = {
+                  cloudflare.enable = true;
+                  acmeEmail = "me@example.org";
+                };
+              }
+            )
+          )).security.acme.defaults.email == "me@example.org"
+      ) "the Let's Encrypt account's email: acmeEmail, else admin@<domain>")
+      (is (
         m.virtualisation.oci-containers.containers.whoami.image == "docker.io/traefik/whoami:v1.11.0"
       ) "the app runs under Podman")
       (is (lib.elem 443 m.networking.firewall.allowedTCPPorts) "the gateway's ports are open")

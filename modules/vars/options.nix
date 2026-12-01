@@ -193,6 +193,13 @@ in
       description = "Your domain: apps are at https://<app>.<domain>. With Cloudflare, a domain it manages.";
     };
 
+    acmeEmail = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      example = "you@example.org";
+      description = "Without Kubernetes, with Cloudflare: the email of the gateway's Let's Encrypt account. Null: admin@<domain>.";
+    };
+
     overrides = mkOption {
       type = types.attrsOf types.anything;
       default = { };

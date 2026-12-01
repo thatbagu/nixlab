@@ -39,6 +39,7 @@ let
       settings = [
         "domain"
         "cloudflare"
+        "acmeEmail"
         "network"
         "lan"
         "upstreamDns"
