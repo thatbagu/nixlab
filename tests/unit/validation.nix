@@ -598,6 +598,19 @@ in
         };
       }).errors
     ) "an unknown Tailscale router is refused")
+    (is (
+      (k8sVars { k3s.leaderElection = { }; }).k3s.leaderElection == {
+        leaseDuration = "60s";
+        renewDeadline = "40s";
+      }
+      &&
+        (k8sVars { k3s.leaderElection.leaseDuration = "90s"; }).k3s.leaderElection == {
+          leaseDuration = "90s";
+          renewDeadline = "40s";
+        }
+      && (k8sVars { }).k3s.leaderElection == null
+      && refused { k3s.leaderElection.leaseDuraton = "90s"; }
+    ) "k3s.leaderElection: both durations have defaults, an unknown one is refused")
   ];
 
   # Apps that need something else on: the proxies, native forms.
