@@ -5,7 +5,7 @@
 # They never go through git/Argo CD. Entries targeting the same secretName are
 # merged key by key.
 let
-  vars = import ../../vars/derive.nix userVars;
+  vars = userVars._nixlab.derived;
   enabledUsers = lib.filterAttrs (_: user: user.enabled) vars.wireguardUsers;
   ns = vars.namespaces;
   # One key of a Secret, from a value in the secrets files.

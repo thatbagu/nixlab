@@ -11,7 +11,7 @@
 # are built on nixlab.webApp, and the natively runnable ones check their
 # settings with nativeSettings.
 let
-  vars = import ../../modules/vars/derive.nix userVars;
+  vars = userVars._nixlab.derived;
   common = import ./common.nix { inherit lib vars; };
   nativeSettings = import ./native-settings.nix { inherit lib; };
   isolate = import ./isolation.nix { inherit lib vars; };

@@ -1308,7 +1308,7 @@ let
   typedVars = typedVarsWith null;
   # A whole vars.nix -> internal settings, the way the modules see them;
   # k8sVars: baseVars with these overrides.
-  derivedOf = vars: import ../modules/vars/derive.nix (typedVars vars);
+  derivedOf = vars: (typedVars vars)._nixlab.derived;
   k8sVars = overrides: derivedOf (lib.recursiveUpdate baseVars overrides);
 in
 {
