@@ -8,6 +8,7 @@ Updates mostly take care of themselves. This page is what you need to know to ru
 2. **Safe updates merge themselves** when CI passes: security fixes (a new build of the same image tag), patch and minor versions.
 3. **Big ones wait for you:** a new major version, a new image tag, or a new nixlab minor release. Read the release notes, then merge the pull request.
 4. **Your machines follow `main`:** every night at 03:30 they rebuild themselves, one at a time. They reboot only when the kernel changed, and only between 03:00 and 06:00.
+5. **A new app that needs a node's switch doesn't wait for the night:** a catalog app running as a NixOS image, which each node builds when it switches, makes its node switch to `main` by itself within a few minutes (no reboot). That brings the rest of `main` to that node too: [details, and how to turn it off](./updates.md#a-missing-catalog-image-switches-the-node).
 
 Renovate needs a token, once: see [Updates: Renovate](./updates.md#renovate). Don't want to set it up? `nixlab update` applies the safe updates by hand, or switch to the built-in weekly update job.
 
