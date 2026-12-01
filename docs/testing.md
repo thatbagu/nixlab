@@ -151,7 +151,7 @@ testLib.mkVmTest {
 }
 ```
 
-`mkSandboxTest` takes the same steps and runs them in the build sandbox instead (see `tests/tools.nix`). Most new checks don't need either: an assertion in the check of its area (e.g. `monitoring` in `tests/unit/monitoring.nix`) or in `validation` (`tests/unit/validation.nix`), `is condition "what it means"`, is usually enough.
+`mkSandboxTest` takes the same steps and runs them in the build sandbox instead (see `tests/unit/tools-sandbox.nix`). Most new checks don't need either: an assertion in the check of its area (e.g. `monitoring` in `tests/unit/monitoring.nix`) or in `validation` (`tests/unit/validation.nix`), `is condition "what it means"`, is usually enough.
 
 Two things to know:
 

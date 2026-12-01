@@ -337,7 +337,7 @@ main() {
     fixup) fixup ;;
     test) run_tests "${2:-}" ;;
     land) land "${2:?usage: update land <results dir>}" ;;
-    # For the tests (tests/tools.nix).
+    # For the tests (tests/unit/tools-sandbox.nix).
     _pick-version) pick_version "$2" "$3" ;;
     _newer-tag) newer_tag "$2" ;;
     _cherry-pick) cherry_pick "$2" ;;

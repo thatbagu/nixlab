@@ -1,5 +1,6 @@
 # The command line (nixlab and its commands) in the build sandbox; the bigger
-# tests have their own files in tests/ (tools.nix, lifecycle.nix, ...).
+# tests have their own files in tests/unit/ (tools-sandbox.nix, lifecycle.nix,
+# reinstall.nix, ...).
 {
   baseVars,
   expect,
@@ -7,7 +8,6 @@
   labs,
   lib,
   master,
-  mkNixlab,
   mkTestLab,
   mkTools,
   pkgs,
@@ -56,38 +56,6 @@
     ];
   };
 
-  # The `nix run` helpers, for real, in the build sandbox (tests/tools.nix).
-  tools = import ../tools.nix {
-    inherit pkgs tools testLib;
-    # The template's Secrets plus a database's (nixlab.database), whose
-    # password `nixlab secrets set` guards.
-    databaseTools = mkTools {
-      vars = templateVars;
-      secretsData = {
-        inherit
-          ((mkNixlab {
-            vars = templateVars;
-            secretsFile = ../../template/secrets.yaml.example;
-            hardwareConfig = _: ../../template/hosts/example/hardware-configuration.nix;
-            extraAppModules = [
-              (
-                { nixlab, ... }:
-                nixlab.database {
-                  name = "myapp-db";
-                  namespace = "myapp";
-                }
-              )
-            ];
-          }).nixidyEnv.config.nixlab.secrets
-          )
-          declared
-          values
-          ;
-      };
-    };
-  };
-  # nixlab start, with scripted answers and stand-in tools (tests/start.nix).
-  start = import ../start.nix { inherit pkgs testLib; };
   # Finished pods: those a controller replaced go, Job pods stay.
   gc-failed-pods =
     let
@@ -167,34 +135,6 @@
         }
       ];
     };
-  # add-node, upgrade, status, doctor (tests/lifecycle.nix).
-  tool-lifecycle = import ../lifecycle.nix {
-    inherit pkgs testLib tools;
-    replaceNode =
-      (mkTools {
-        vars = baseVars // {
-          nodes =
-            let
-              node = name: master: address: {
-                hostname = name;
-                inherit master address;
-                disk = if master then "/dev/nvme0n1" else "/dev/sda";
-                tags = [
-                  "homelab"
-                  (if master then "master" else "worker")
-                ];
-              };
-            in
-            {
-              box = node "box" true "192.168.1.30";
-              w1 = node "w1" false "192.168.1.40";
-              e1 = node "e1" false "192.168.1.50" // {
-                encrypt = true;
-              };
-            };
-        };
-      }).replace-node;
-  };
   # nix run .#status with nodes (the test vars): a node with continuous
   # deploys shows its last deployed commit, one without shows nothing more.
   tool-status =
@@ -443,19 +383,6 @@
         }
       ];
     };
-  # Replacing the age key (two steps; the old one goes only once pushed).
-  tool-rekey = import ../rekey.nix {
-    inherit pkgs testLib;
-    tools = {
-      inherit (tools) init secrets;
-      inherit ((mkTools { vars = baseVars; })) rekey;
-    };
-  };
-  # An existing lab's migration to the cluster's own age key.
-  tool-split-key = import ../split-key.nix {
-    inherit pkgs testLib;
-    inherit (tools) secrets;
-  };
   # nixlab <command> runs nixlab-<command>; help lists them; old names stay.
   cli = testLib.mkSandboxTest {
     name = "cli";
@@ -486,11 +413,6 @@
         succeed = "set +e; nixlab wake >/dev/null 2>&1; a=$?; nixlab-wake >/dev/null 2>&1; b=$?; [ $a = 2 ] && [ $a = $b ]";
       }
     ];
-  };
-  # The install tool (with the test nodes: the template has none yet).
-  tool-install = import ../install.nix {
-    inherit pkgs testLib;
-    inherit ((mkTools { vars = baseVars; })) install;
   };
   # The template's placeholder SSH key: install refuses, before touching anything.
   tool-install-placeholder-key = testLib.mkSandboxTest {
@@ -571,58 +493,6 @@
         }
       ];
     };
-  # Remote unlock of an encrypted node (tmaster encrypted here).
-  tool-unlock = import ../unlock.nix {
-    inherit pkgs testLib;
-    inherit ((mkTools { vars = lib.recursiveUpdate baseVars { nodes.tmaster.encrypt = true; }; }))
-      unlock
-      ;
-  };
-  # The remote reinstall (a stub installer image: the real one is big).
-  tool-reinstall = import ../reinstall.nix {
-    inherit pkgs testLib;
-    inherit
-      (
-        (mkTools {
-          vars = baseVars;
-          installerImage =
-            pkgs.runCommand "installer-stub" { }
-              "mkdir $out && touch $out/bzImage $out/initrd && echo init=/stub > $out/cmdline";
-        })
-      )
-      reinstall
-      ;
-  };
-  # --new-cluster with per-app backups: back everything up first, restore it
-  # into the new cluster as of then.
-  tool-reinstall-new-cluster = testLib.mkSandboxTest {
-    name = "reinstall-new-cluster";
-    runtimeInputs = [
-      (mkTools {
-        vars = lib.recursiveUpdate baseVars {
-          backups = {
-            target = "s3://homelab-backup@auto/longhorn";
-            s3Endpoint = "https://r2.example.com";
-            apps.enable = true;
-          };
-        };
-        installerImage =
-          pkgs.runCommand "installer-stub" { }
-            "mkdir $out && touch $out/bzImage $out/initrd && echo init=/stub > $out/cmdline";
-      }).reinstall
-    ];
-    setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
-    steps = [
-      {
-        desc = "every volume is backed up before the old cluster goes, fresh database dumps included";
-        succeed = "nixlab-reinstall tmaster --new-cluster --dry-run | grep -c 'back up every volume now (per-app backups, and fresh dumps of the databases' >/dev/null";
-      }
-      {
-        desc = "and restored into the new cluster as of that time (its first backups are of empty volumes)";
-        succeed = "nixlab-reinstall tmaster --new-cluster --dry-run | grep -c 'nixlab-restore-all --as-of' >/dev/null";
-      }
-    ];
-  };
   # An encrypted node: the passphrase from secrets.yaml formats the disk.
   tool-install-encrypted = testLib.mkSandboxTest {
     name = "install-encrypted";

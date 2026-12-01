@@ -86,7 +86,7 @@ A command is a `writeShellApplication` in `tools/<name>.nix`, made with `mkTool`
 nix build .#checks.x86_64-linux.cli-reference -o result && cp result docs/cli.md
 ```
 
-Tools run for real in the build sandbox in `tests/tools.nix` (no network, a throwaway `$HOME`, a fresh copy of the template): add a case there.
+Tools run for real in the build sandbox in `tests/unit/tools-sandbox.nix` (no network, a throwaway `$HOME`, a fresh copy of the template): add a case there.
 
 ## The docs
 
