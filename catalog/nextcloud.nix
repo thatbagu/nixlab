@@ -110,6 +110,28 @@
           sso != null && sso.caFile or null != null
         ) (lib.mkOverride 90 sso.caFile);
 
+        # The module's update-db checks that Nextcloud is installed without
+        # the config directory (unlike its cron), so Nextcloud looked in its
+        # read-only package and logged "Cannot write into config directory!"
+        # at every start.
+        systemd.services.nextcloud-update-db.environment.NEXTCLOUD_CONFIG_DIR = "${cfg.datadir}/config";
+
+        # nextcloud-occ for root in a NixOS image (kubectl exec): the
+        # module's wrapper needs $USER (kubectl exec sets none) and then sudo
+        # or runuser, which the pod can't use (no setuid wrappers, PAM). As
+        # the user nextcloud, it runs occ directly.
+        environment.systemPackages = lib.mkIf config.boot.isContainer [
+          (lib.hiPrio (
+            pkgs.writeShellScriptBin "nextcloud-occ" ''
+              if [ "$(${pkgs.coreutils}/bin/id -u)" = 0 ]; then
+                exec ${pkgs.util-linux}/bin/setpriv --reuid=nextcloud --regid=nextcloud --init-groups \
+                  ${pkgs.coreutils}/bin/env USER=nextcloud HOME=${cfg.home} ${occ} "$@"
+              fi
+              USER=''${USER:-$(${pkgs.coreutils}/bin/id -un)} exec ${occ} "$@"
+            ''
+          ))
+        ];
+
         # The admin password: made once, kept with the files.
         systemd.services.nextcloud-admin-password = {
           description = "Make Nextcloud's admin password";

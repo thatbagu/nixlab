@@ -64,6 +64,18 @@ What the catalog sets: `hostName`, HTTPS links (`overwriteprotocol`, `overwrite.
 
 **Upgrades** follow nixpkgs, one major version at a time (Nextcloud can't skip one): the catalog pins the version, and moves it on with nixpkgs.
 
+## Running occ
+
+Nextcloud's command line, `occ`, is `nextcloud-occ`, run as root; it runs `occ` as the user `nextcloud` with Nextcloud's config directory:
+
+```sh
+# on Kubernetes (a NixOS image)
+kubectl -n nextcloud exec deploy/nextcloud -- nextcloud-occ status
+kubectl -n nextcloud exec -it deploy/nextcloud -- nextcloud-occ user:list
+# natively, on its node
+sudo nextcloud-occ status
+```
+
 ## Backups and restoring
 
 Its state is three paths (on Kubernetes, three volumes): `/var/lib/nextcloud` (the files, config and the admin password), `/var/lib/postgresql` (the live database) and `/var/lib/nextcloud-dumps`. The database is dumped every hour (`pg_dump`, the latest kept, with the database's id next to it), and [per-app backups](./backups.md#per-app-backups) back up the files and the dumps, not the live database: a copy of it taken while it runs isn't consistent.
@@ -84,7 +96,7 @@ Its state is three paths (on Kubernetes, three volumes): `/var/lib/nextcloud` (t
    sudo systemctl restart nextcloud-restore
    sudo systemctl start nextcloud-setup phpfpm-nextcloud nextcloud-cron.timer
    ```
-3. Repair, and tell sync clients the server went back in time (so they re-check their files instead of deleting newer local copies): `nextcloud-occ maintenance:repair`, then `nextcloud-occ maintenance:data-fingerprint` (inside the app on Kubernetes: `kubectl -n nextcloud exec -it deploy/nextcloud -- bash`, as the user `nextcloud`).
+3. Repair, and tell sync clients the server went back in time (so they re-check their files instead of deleting newer local copies): `nextcloud-occ maintenance:repair`, then `nextcloud-occ maintenance:data-fingerprint` (see [Running occ](#running-occ)).
 
 Nextcloud's own [backup guide](https://docs.nextcloud.com/server/latest/admin_manual/maintenance/backup.html) applies too.
 
@@ -96,4 +108,4 @@ nixlab's earlier built-in Nextcloud (`nextcloud.enable`, the Helm chart, header 
 2. Remove the built-in one's settings: `nextcloud = { ... }`, and replace your VPN users' `nextcloudUser` with `ssoUser` (the same value: one identity for a person's devices, now in every SSO app). The render refuses both old settings, saying so. Add `apps.nextcloud.enable = true` (and `sso.enable = true` for the login by VPN).
 3. Push; once it's up, sign in (single sign-on, or the admin password above) and restore: upload the files (or let the desktop client sync them back), import the `.ics` and `.vcf` files.
 
-The built-in one's volumes (`nextcloud-nextcloud`, `data-nextcloud-db-0` and `nextcloud-db-dumps`, in the namespace `nextcloud`, which the new one uses too) are kept when it goes: delete them once you've restored.
+The built-in one's volumes (`nextcloud-nextcloud`, `data-nextcloud-db-0` and `nextcloud-db-dumps`, in the namespace `nextcloud`, which the new one uses too) are kept when it goes: delete them once you've restored. Until then the app `nextcloud` shows OutOfSync in Argo CD (a volume it no longer renders, which it never deletes). What else upgrading from v0.33.0 needs on the cluster: [Upgrading from v0.33.0](./updates-basics.md#upgrading-from-v0330).
