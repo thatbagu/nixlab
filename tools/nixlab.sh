@@ -273,13 +273,9 @@ write_usb() {
   base="https://github.com/thatbagu/nixlab/releases/download/$REF"
   file="$CACHE/$REF-$iso"
   if [ ! -f "$file" ]; then
-    say "downloading $iso ($REF)"
-    mkdir -p "$CACHE"
-    curl -fL --progress-bar -o "$file.part" "$base/$iso" \
-      || die "couldn't download $base/$iso (does $REF have an installer image yet?)"
-    sum=$(curl -fsSL "$base/$iso.sha256" | cut -d' ' -f1) || die "couldn't download its checksum"
-    [ "$(sha256 "$file.part")" = "$sum" ] || { rm -f "$file.part"; die "the download doesn't match its checksum; try again"; }
-    mv "$file.part" "$file"
+    sum=$(curl -fsSL "$base/$iso.sha256" | cut -d' ' -f1)
+    [ -n "$sum" ] || die "couldn't download $base/$iso.sha256 (does $REF have an installer image yet?)"
+    fetch "$base/$iso" "$file" "$sum"
   fi
   disks=$(usb_disks)
   [ -n "$disks" ] || die "no USB stick found: plug one in and run this again"

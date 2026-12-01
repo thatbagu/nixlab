@@ -239,20 +239,22 @@ if library then
   }
 else
   let
+    install = import ./install.nix args;
+    installerImage' =
+      if installerImage != null then
+        installerImage
+      else
+        import ./installer-image.nix { inherit pkgs lib vars; };
     tools = {
-      init = import ./init.nix (args // { secretsTool = import ./secrets.nix args; });
+      init = import ./init.nix (args // { secretsTool = tools.secrets; });
       new-app = import ./new-app.nix args;
       add-wg-user = import ./add-wg-user.nix args;
-      install = import ./install.nix args;
+      inherit install;
       reinstall = import ./reinstall.nix (
         args
         // {
-          install = import ./install.nix args;
-          installerImage =
-            if installerImage != null then
-              installerImage
-            else
-              import ./installer-image.nix { inherit pkgs lib vars; };
+          inherit install;
+          installerImage = installerImage';
         }
       );
       update = import ./update.nix args;
@@ -284,16 +286,7 @@ else
           };
         }
       );
-      netboot = import ./netboot.nix (
-        args
-        // {
-          installerImage =
-            if installerImage != null then
-              installerImage
-            else
-              import ./installer-image.nix { inherit pkgs lib vars; };
-        }
-      );
+      netboot = import ./netboot.nix (args // { installerImage = installerImage'; });
       render = mkTool {
         name = "render";
         runtimeInputs = [ nixidyCli ];

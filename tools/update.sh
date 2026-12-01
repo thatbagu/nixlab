@@ -38,27 +38,35 @@ newer_tag() {
   return 0
 }
 chartVersions() { curl -fsSL "${1%/}/index.yaml" | yq -r ".entries[\"$2\"][].version"; }
+# pin_chart <file> <chart> <repo> <version>: the chart's file at that
+# version, with its hash (the chart pulled and unpacked, then nix hash path).
+pin_chart() {
+  local tmp hash
+  tmp=$(mktemp -d)
+  helm pull "$2" --repo "$3" --version "$4" --destination "$tmp" --untar >&2
+  hash=$(nix hash path --type sha256 --sri "$tmp/$2")
+  rm -rf "$tmp"
+  sed -i -E -e 's|^([[:space:]]*)version[[:space:]]*=[[:space:]]*"[^"]*"|\1version = "'"$4"'"|' \
+    -e 's|^([[:space:]]*)chartHash[[:space:]]*=[[:space:]]*"[^"]*"|\1chartHash = "'"$hash"'"|' "$1"
+}
 
 # --- list -------------------------------------------------------------------
 
 unit() { jq -nc --arg id "$1" --arg title "$2" --argjson automerge "$3" '{$id, $title, $automerge}'; }
 
 list_units() {
-  local name node type owner repo ref locked want
-  # Flake inputs (only the ones of this flake, not their own inputs).
-  while IFS=$'\t' read -r name node; do
-    type=$(jq -r --arg n "$node" '.nodes[$n].original.type' flake.lock)
-    locked=$(jq -r --arg n "$node" '.nodes[$n].locked.rev // ""' flake.lock)
+  local name type owner repo ref locked want
+  # Flake inputs (only the ones of this flake, not their own inputs). ("-":
+  # not there; tab-separated fields can't be empty.)
+  while IFS=$'\t' read -r name type locked owner repo ref; do
     if [[ $type == github ]]; then
-      owner=$(jq -r --arg n "$node" '.nodes[$n].original.owner' flake.lock)
-      repo=$(jq -r --arg n "$node" '.nodes[$n].original.repo' flake.lock)
-      ref=$(jq -r --arg n "$node" '.nodes[$n].original.ref // "HEAD"' flake.lock)
       # A tag resolves to its commit (the ^{} line) when it's annotated.
       want=$(git ls-remote "https://github.com/$owner/$repo" "$ref" "$ref^{}" 2>/dev/null | sort -k2 | awk 'END { print $1 }')
       [[ -n "$want" && "$want" != "$locked" ]] || continue
     fi
     unit "input:$name" "$name" true
-  done < <(jq -r '.nodes[.root].inputs | to_entries[] | select(.value | type == "string") | "\(.key)\t\(.value)"' flake.lock)
+  done < <(jq -r '.nodes as $nodes | $nodes[.root].inputs | to_entries[] | select(.value | type == "string")
+    | $nodes[.value] as $n | [.key, $n.original.type, $n.locked.rev // "-", $n.original.owner // "-", $n.original.repo // "-", $n.original.ref // "HEAD"] | @tsv' flake.lock)
 
   # Helm charts.
   local f json chart version versions next
@@ -111,17 +119,12 @@ apply_unit() {
       fi
       ;;
     chart | chart-major)
-      local f="$chartsDir/$what/default.nix" json chart repo version next tmp hash
+      local f="$chartsDir/$what/default.nix" json chart repo version next
       json=$(chartJson "$f")
       chart=$(jq -r .chart <<<"$json") repo=$(jq -r .repo <<<"$json") version=$(jq -r .version <<<"$json")
       next=$(chartVersions "$repo" "$chart" | pick_version "$version" "$([[ $kind == chart ]] && echo same || echo any)")
       [[ -n "$next" ]] || { echo "$what: already up to date" >&2; return 0; }
-      tmp=$(mktemp -d)
-      helm pull "$chart" --repo "$repo" --version "$next" --destination "$tmp" --untar >&2
-      hash=$(nix hash path --type sha256 --sri "$tmp/$chart")
-      rm -rf "$tmp"
-      sed -i -E -e 's|^([[:space:]]*)version[[:space:]]*=[[:space:]]*"[^"]*"|\1version = "'"$next"'"|' \
-        -e 's|^([[:space:]]*)chartHash[[:space:]]*=[[:space:]]*"[^"]*"|\1chartHash = "'"$hash"'"|' "$f"
+      pin_chart "$f" "$chart" "$repo" "$next"
       note "chart $what: $version → $next"
       title="$what chart: $version → $next"
       body="Helm chart \`$chart\` ($repo): \`$version\` → \`$next\`."
@@ -286,16 +289,12 @@ output() {
 # After Renovate (or a hand edit) changed pins: each changed chart's hash
 # (Renovate can't compute it), and in the nixlab repo the VM tests' images.
 fixup() {
-  local f json chart repo version tmp hash
+  local f json chart repo version
   while IFS= read -r f; do
     [[ $f == */default.nix && -f $f ]] || continue
     json=$(chartJson "$f")
     chart=$(jq -r .chart <<<"$json") repo=$(jq -r .repo <<<"$json") version=$(jq -r .version <<<"$json")
-    tmp=$(mktemp -d)
-    helm pull "$chart" --repo "$repo" --version "$version" --destination "$tmp" --untar >&2
-    hash=$(nix hash path --type sha256 --sri "$tmp/$chart")
-    rm -rf "$tmp"
-    sed -i -E 's|^([[:space:]]*)chartHash[[:space:]]*=[[:space:]]*"[^"]*"|\1chartHash = "'"$hash"'"|' "$f"
+    pin_chart "$f" "$chart" "$repo" "$version"
     note "chart $chart $version: hash updated"
   done < <([[ -d $chartsDir ]] && git diff --name-only HEAD -- "$chartsDir")
   # A new nixlab release in flake.nix (Renovate changes the tag): its entry
