@@ -18,11 +18,9 @@ let
     import ../../modules/vars { inherit lib; } { vars = lib.recursiveUpdate baseVars changes; };
   # A setting its type refuses (the module system's message names it).
   refused = changes: !(builtins.tryEval ((typedVars changes).check true)).success;
-  # The modules' view (derive.nix) of a whole vars.nix.
+  # The modules' view (what's derived) of a whole vars.nix.
   derivedOf =
-    vars:
-    import ../../modules/vars/derive.nix
-      (import ../../modules/vars { inherit lib; } { inherit vars; }).vars;
+    vars: (import ../../modules/vars { inherit lib; } { inherit vars; }).vars._nixlab.derived;
 in
 {
   # The checking itself: settings against their types, typos, the template's

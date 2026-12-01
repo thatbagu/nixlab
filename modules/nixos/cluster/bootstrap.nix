@@ -6,6 +6,7 @@
   pkgs,
   nixidyEnv,
   userVars,
+  derived,
   secretsFile,
   ...
 }:
@@ -19,10 +20,9 @@
 with lib;
 let
   cfg = config.modules.k8s;
-  k8sVars = import ../../vars/derive.nix userVars;
   gitops = import ../../k8s/backends/gitops { inherit lib; };
-  engine = gitops.selected k8sVars;
-  network = (import ../../k8s/backends/network { inherit lib; }).selected k8sVars;
+  engine = gitops.selected derived;
+  network = (import ../../k8s/backends/network { inherit lib; }).selected derived;
   # The Kubernetes Secrets (platform/core/secrets.nix), encrypted.
   hasSecrets = lib.any (s: !s.nodeOnly) nixidyEnv.config.nixlab.secrets.declared;
   secretFiles = nixidyEnv.config.nixlab.secrets.files;
@@ -74,7 +74,7 @@ let
   # The node's tools (nixlab <command>, or nixlab-<command>).
   appBackupTools = import ./app-backups-tools.nix { inherit pkgs; };
   nodeCommands =
-    optionals k8sVars.backups.apps.enable [
+    optionals derived.backups.apps.enable [
       {
         name = "backup-now";
         package = appBackupTools.backupNow;
@@ -103,7 +103,7 @@ let
         details = "The newest dump by default; stops the apps reading its Secret meanwhile. Restore its <name>-dumps volume first for an older one.";
       }
     ]
-    ++ optional k8sVars.layers.longhorn {
+    ++ optional derived.layers.longhorn {
       name = "longhorn-reset-node";
       package = import ./longhorn-tools.nix { inherit pkgs; };
       usage = "nixlab longhorn-reset-node <node> [--yes]";
@@ -117,7 +117,7 @@ let
       about = "Restore the control plane from an off-site etcd snapshot";
       details = "The newest by default; replaces every Kubernetes object (not the volumes' data). k3s stops meanwhile (docs/backups.md).";
     }
-    ++ optional (k8sVars.layers.longhorn && k8sVars.backups.enable) {
+    ++ optional (derived.layers.longhorn && derived.backups.enable) {
       name = "longhorn-prune-backups";
       package = import ./longhorn-prune.nix { inherit pkgs; };
       usage = "nixlab longhorn-prune-backups [--older-than <days>] [--yes]";
@@ -218,14 +218,14 @@ in
 
       sops.secrets.cluster_age_key = mkIf (hasClusterKey && hasSecrets) { };
       warnings =
-        optional (k8sVars.layers.gitops && hasSecrets && !hasClusterKey)
+        optional (derived.layers.gitops && hasSecrets && !hasClusterKey)
           "nixlab: the cluster decrypts its Secrets with the nodes' age key (secrets.yaml has no cluster_age_key), so anyone who can read the Secret sops-age in ${engine.sopsKey.namespace}, or who takes over the GitOps controller, can also decrypt secrets.yaml: the disk passphrase, the k3s token, the cluster SSH key, every WireGuard private key. Give the cluster its own key: nix run .#secrets -- split-key, then commit and push (docs/secrets.md, \"The cluster's key\").";
 
       # The cluster's age key into the cluster, for the GitOps controller to
       # decrypt the Secrets with (platform/core/secrets.nix): Argo CD's KSOPS
       # reads it as keys.txt, Flux as a *.agekey entry. Only the key: the
       # Secrets themselves come through git. Runs at every boot; idempotent.
-      systemd.services.nixlab-age-key = mkIf (k8sVars.layers.gitops && hasSecrets) {
+      systemd.services.nixlab-age-key = mkIf (derived.layers.gitops && hasSecrets) {
         description = "Place the SOPS age key in the cluster (for decrypting Secrets)";
         after = [ "k3s.service" ];
         wants = [ "k3s.service" ];
@@ -260,7 +260,7 @@ in
       # Without GitOps: the master decrypts the Secrets with the cluster's key and
       # applies them (again whenever they change), once their namespaces exist
       # (k3s creates them from the auto-deploy directory).
-      systemd.services.nixlab-k8s-secrets = mkIf (!k8sVars.layers.gitops && hasSecrets) {
+      systemd.services.nixlab-k8s-secrets = mkIf (!derived.layers.gitops && hasSecrets) {
         description = "Decrypt and apply the Kubernetes Secrets";
         after = [ "k3s.service" ];
         wants = [ "k3s.service" ];
@@ -299,7 +299,7 @@ in
       };
 
       # No GitOps: k3s deploys nixlab's manifests from its auto-deploy directory.
-      services.k3s.manifests = mkIf (!k8sVars.layers.gitops) appManifests;
+      services.k3s.manifests = mkIf (!derived.layers.gitops) appManifests;
     }
 
     # The pod network, if k3s doesn't bring its own (Cilium, k8s/backends/network/):
@@ -356,9 +356,9 @@ in
       systemd.services.nixlab-gateway-handover =
         mkIf
           (
-            k8sVars.layers.ingress
-            && k8sVars.networkStack == "cilium"
-            && k8sVars.ingressImplementation == "traefik"
+            derived.layers.ingress
+            && derived.networkStack == "cilium"
+            && derived.ingressImplementation == "traefik"
           )
           {
             description = "Free the gateway's address from Cilium's leftover Service";
@@ -369,12 +369,12 @@ in
             environment.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
             script = ''
               until kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
-              svc=cilium-gateway-${k8sVars.gateway.name}
-              ns=${k8sVars.gateway.namespace}
+              svc=cilium-gateway-${derived.gateway.name}
+              ns=${derived.gateway.namespace}
               kubectl -n "$ns" get service "$svc" >/dev/null 2>&1 || exit 0
               # Wait for the Gateway to be Traefik's (the new render applied).
               for _ in $(seq 360); do
-                class=$(kubectl -n "$ns" get gateway ${k8sVars.gateway.name} -o jsonpath='{.spec.gatewayClassName}' 2>/dev/null || true)
+                class=$(kubectl -n "$ns" get gateway ${derived.gateway.name} -o jsonpath='{.spec.gatewayClassName}' 2>/dev/null || true)
                 [ "$class" = traefik ] && break
                 sleep 10
               done
@@ -398,7 +398,7 @@ in
     {
       systemd.services.nixlab-gitops-handover =
         let
-          others = lib.filterAttrs (key: _: engine == null || key != k8sVars.gitopsEngine) gitops.engines;
+          others = lib.filterAttrs (key: _: engine == null || key != derived.gitopsEngine) gitops.engines;
           steps = lib.mapAttrsToList (_: e: e.uninstall { inherit pkgs; }) others;
         in
         mkIf (others != { }) {
@@ -407,7 +407,12 @@ in
           wants = [ "k3s.service" ];
           before =
             lib.optional (engine != null)
-              "${(engine.bootstrap { inherit pkgs k8sVars nixidyEnv; }).name}.service";
+              "${
+                (engine.bootstrap {
+                  inherit pkgs nixidyEnv;
+                  k8sVars = derived;
+                }).name
+              }.service";
           wantedBy = [ "multi-user.target" ];
           path = lib.unique (lib.concatMap (s: s.path) steps);
           environment.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
@@ -441,7 +446,8 @@ in
           else
             nixidyEnv;
         b = engine.bootstrap {
-          inherit pkgs k8sVars;
+          inherit pkgs;
+          k8sVars = derived;
           nixidyEnv = env;
         };
       in

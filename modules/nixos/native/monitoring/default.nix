@@ -12,13 +12,13 @@
   pkgs,
   hostname,
   userVars,
+  derived,
   secretsDir ? null,
   ...
 }:
 
 let
-  vars = import ../../../vars/derive.nix userVars;
-  on = !vars.kube && vars.monitoring.enable;
+  on = !derived.kube && derived.monitoring.enable;
   nodes = lib.attrValues userVars.nodes;
   master = nixlab.nodes.firstMaster userVars;
   here = on && master != null && master.hostname == hostname;
@@ -27,10 +27,10 @@ let
   credential = key: "/run/credentials/alertmanager.service/${key}";
   am = import ../../../k8s/platform/core/alertmanager-config.nix {
     inherit lib;
-    inherit (vars.monitoring) alerts;
+    inherit (derived.monitoring) alerts;
     secretFile = credential;
   };
-  secretsFile = secretsDir + "/${vars.namespaces.monitoring}/alertmanager-notifications.yaml";
+  secretsFile = secretsDir + "/${derived.namespaces.monitoring}/alertmanager-notifications.yaml";
 
   # nixlab's rules that don't need Kubernetes' metrics, plus node and
   # pipeline health.
@@ -104,7 +104,7 @@ in
       (lib.mkIf here {
         services.prometheus = {
           enable = true;
-          retentionTime = vars.monitoring.retention;
+          retentionTime = derived.monitoring.retention;
           globalConfig.scrape_interval = "30s";
           scrapeConfigs = [
             {

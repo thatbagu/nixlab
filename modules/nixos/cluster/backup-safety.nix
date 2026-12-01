@@ -16,13 +16,13 @@
   nixlab,
   hostname,
   userVars,
+  derived,
   secretsDir ? null,
   ...
 }:
 
 let
-  k8sVars = import ../../vars/derive.nix userVars;
-  b = k8sVars.backups;
+  b = derived.backups;
   s3 = b.s3Location;
   etcd = b.etcdSnapshots;
   master = (nixlab.nodes.byHostname userVars hostname).master or false;

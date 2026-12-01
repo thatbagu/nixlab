@@ -7,6 +7,7 @@
   username,
   hostname,
   userVars,
+  derived,
   nodeVars,
   ...
 }:
@@ -18,9 +19,8 @@ let
   # Opt-in (vars.nix lan.restrictClusterPorts): the template's lan.subnet is
   # only an example, and a wrong one would cut the nodes apart.
   lanOnly = vars.lan.restrictClusterPorts or false;
-  k8sVars = import ../../vars/derive.nix userVars;
   # The pod network and load balancer (k8s/backends/network/).
-  network = (import ../../k8s/backends/network { inherit lib; }).selected k8sVars;
+  network = (import ../../k8s/backends/network { inherit lib; }).selected derived;
 
   # The control plane: every master runs k3s' server and etcd. The first one
   # (the one with clusterInit = true, else the first by hostname) starts the
@@ -79,7 +79,7 @@ in
       # they're on (vars.nix); k3s' own Traefik is never used (nixlab deploys its own, or none).
       default =
         let
-          inherit (k8sVars) layers;
+          inherit (derived) layers;
         in
         network.k3sDisable layers ++ [ "traefik" ] ++ optional layers.longhorn "local-storage";
       description = "Bundled k3s components to turn off on the server.";
@@ -94,7 +94,7 @@ in
     ];
     # The VPN pod needs the WireGuard kernel module; NixOS has no /lib/modules
     # for the container to load it from, so the node loads it.
-    boot.kernelModules = optional k8sVars.layers.vpn "wireguard";
+    boot.kernelModules = optional derived.layers.vpn "wireguard";
 
     # Joining by name needs the LAN's DNS, which can be Pi-hole, inside the
     # cluster: a node whose k3s is down can't resolve it (seen on hardware).
@@ -164,7 +164,7 @@ in
 
     # k3s.stableNodePasswords: a worker presents the k3s token as its node
     # password, so the server still accepts it after a reinstall.
-    systemd.services.k3s-node-password = mkIf (!cfg.master && k8sVars.k3s.stableNodePasswords) {
+    systemd.services.k3s-node-password = mkIf (!cfg.master && derived.k3s.stableNodePasswords) {
       description = "Pre-seed the k3s node password from k3s_token";
       before = [ "k3s.service" ];
       wantedBy = [ "k3s.service" ];
@@ -240,7 +240,7 @@ in
         # policy chains accept pod traffic in filter's FORWARD first).
         iptables -w -t mangle -N nixlab-nodeports 2>/dev/null || iptables -w -t mangle -F nixlab-nodeports
         iptables -w -t mangle -A nixlab-nodeports -s ${vars.lan.subnet} -j RETURN
-        iptables -w -t mangle -A nixlab-nodeports -s ${k8sVars.gateway.podCidr} -j RETURN
+        iptables -w -t mangle -A nixlab-nodeports -s ${derived.gateway.podCidr} -j RETURN
         iptables -w -t mangle -A nixlab-nodeports -j DROP
         ${concatMapStrings
           (p: ''
@@ -373,7 +373,7 @@ in
           # One machine (profile = "single"): SQLite, much lighter than etcd.
           (
             if cfg.master then
-              optional (isFirstMaster && !k8sVars.single) "--cluster-init"
+              optional (isFirstMaster && !derived.single) "--cluster-init"
               ++ [
                 # Admin kubeconfig: root + wheel only (0644 would make it
                 # cluster-admin for any local user or process).
@@ -390,11 +390,11 @@ in
           # node-role=master|worker: apps can prefer workers (nixlab.webApp
           # does), keeping the master free for the control plane.
           ++ [ "--node-label=node-role=${if cfg.master then "master" else "worker"}" ]
-          ++ optionals (cfg.master && k8sVars.k3s.leaderElection != null) (
+          ++ optionals (cfg.master && derived.k3s.leaderElection != null) (
             concatMap
               (c: [
-                "--${c}-arg=leader-elect-lease-duration=${k8sVars.k3s.leaderElection.leaseDuration}"
-                "--${c}-arg=leader-elect-renew-deadline=${k8sVars.k3s.leaderElection.renewDeadline}"
+                "--${c}-arg=leader-elect-lease-duration=${derived.k3s.leaderElection.leaseDuration}"
+                "--${c}-arg=leader-elect-renew-deadline=${derived.k3s.leaderElection.renewDeadline}"
               ])
               [
                 "kube-controller-manager"
@@ -406,7 +406,7 @@ in
             map
               (
                 t:
-                "--kube-apiserver-arg=default-${t}-toleration-seconds=${toString k8sVars.k3s.deadNodeTolerationSeconds}"
+                "--kube-apiserver-arg=default-${t}-toleration-seconds=${toString derived.k3s.deadNodeTolerationSeconds}"
               )
               [
                 "not-ready"
