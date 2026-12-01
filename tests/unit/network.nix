@@ -9,6 +9,7 @@
   master,
   mkTestLab,
   pkgs,
+  testLib,
 }:
 
 {
@@ -470,4 +471,52 @@
       [ "$(calls)" = 1 ] || { echo "without k3s, the script should run once"; exit 1; }
       touch $out
     '';
+
+  # Finished pods: those a controller replaced go, Job pods stay.
+  gc-failed-pods =
+    let
+      kubectl = pkgs.writeShellScriptBin "kubectl" ''
+        case "$*" in
+          *"get pods"*) cat <<'J'
+        {"items": [
+          {"metadata": {"namespace": "longhorn-system", "name": "csi-attacher-1", "ownerReferences": [{"kind": "ReplicaSet"}]}},
+          {"metadata": {"namespace": "db", "name": "pg-0", "ownerReferences": [{"kind": "StatefulSet"}]}},
+          {"metadata": {"namespace": "nextcloud", "name": "dump-1", "ownerReferences": [{"kind": "Job"}]}},
+          {"metadata": {"namespace": "default", "name": "bare"}}
+        ]}
+        J
+          ;;
+          *delete*) echo "$*" >> deleted ;;
+        esac
+      '';
+    in
+    testLib.mkSandboxTest {
+      name = "gc-failed-pods";
+      runtimeInputs = [
+        (import ../../modules/nixos/cluster/failed-pods.nix { inherit pkgs kubectl; })
+        pkgs.gnugrep
+      ];
+      steps = [
+        {
+          desc = "it runs";
+          succeed = "nixlab-gc-failed-pods >/dev/null";
+        }
+        {
+          desc = "a ReplicaSet's failed pod is deleted";
+          succeed = "grep -c 'longhorn-system delete pod csi-attacher-1' deleted >/dev/null";
+        }
+        {
+          desc = "a StatefulSet's failed pod is deleted";
+          succeed = "grep -c 'db delete pod pg-0' deleted >/dev/null";
+        }
+        {
+          desc = "a Job's failed pod stays";
+          fail = "grep -q dump-1 deleted";
+        }
+        {
+          desc = "a pod without a controller stays";
+          fail = "grep -q bare deleted";
+        }
+      ];
+    };
 }

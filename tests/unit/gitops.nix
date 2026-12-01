@@ -9,6 +9,8 @@
   lib,
   master,
   mkTestLab,
+  pkgs,
+  testLib,
 }:
 
 {
@@ -298,4 +300,38 @@
     ) "autoUpgrade can be turned off")
     (is (lib.hasInfix "sync -f /boot/" labs.default.nixosConfigurations.tworker.config.boot.loader.grub.extraInstallCommands) "the boot menu is flushed to disk right after an upgrade writes it (a power cut then boots the new system)")
   ];
+
+  # The bootstrap's first Longhorn sync, its jq program run on the rendered
+  # Application: the operation must carry the app's sync options (the
+  # namespace gets created) and its retry (a failure isn't final).
+  bootstrap-longhorn-sync =
+    let
+      inherit ((master labs.default).systemd.services.argocd-bootstrap) script;
+      program = lib.head (lib.splitString "' \\" (lib.last (lib.splitString "jq -c '" script)));
+    in
+    testLib.mkSandboxTest {
+      name = "bootstrap-longhorn-sync";
+      runtimeInputs = with pkgs; [
+        jq
+        yq-go
+      ];
+      setup = ''
+        yq -o json ${labs.default.nixidyEnv.environmentPackage}/apps/Application-longhorn.yaml > app.json
+        jq -c ${lib.escapeShellArg program} app.json > op.json
+      '';
+      steps = [
+        {
+          desc = "it creates the namespace";
+          succeed = "jq -e '.operation.sync.syncOptions | index(\"CreateNamespace=true\")' op.json";
+        }
+        {
+          desc = "it retries without giving up";
+          succeed = "jq -e '.operation.retry.limit == -1' op.json";
+        }
+        {
+          desc = "it syncs the rendered branch";
+          succeed = "jq -e '.operation.sync.revision == \"k8s-rendered\"' op.json";
+        }
+      ];
+    };
 }
