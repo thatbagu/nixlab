@@ -6,6 +6,10 @@
 # failed login first (ssh-copy-id's trial of the new key, keys from your
 # agent) counts against you, and the installer makes a source that fails
 # wait 30 seconds and more (installer-pairing.nix).
+#
+# The installer is ephemeral, with a new host key each boot: its key is
+# neither checked nor remembered (a remembered one from an earlier boot would
+# turn off password login, failing as if the code were wrong).
 { pkgs, mkTool, ... }:
 
 mkTool {
@@ -29,7 +33,8 @@ mkTool {
     [[ -n $address ]] || usage
     [[ -f $key && -f $key.pub ]] || { echo "No cluster key at $key: run nixlab init first." >&2; exit 1; }
 
-    ssh_opts=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -o LogLevel=ERROR)
+    ssh_opts=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o GlobalKnownHostsFile=/dev/null
+      -o ConnectTimeout=10 -o LogLevel=ERROR)
     say() { $json || echo "$@"; }
 
     # Already paired (the key works): nothing to ask.
@@ -47,15 +52,31 @@ mkTool {
         fi
         code=''${code//[^0-9]/}
         if [[ ''${#code} != 6 ]]; then echo "The code is 6 digits." >&2; continue; fi
-        if NIXLAB_PAIRING_CODE=$code SSH_ASKPASS="$askpass" SSH_ASKPASS_REQUIRE=force \
+        if err=$(NIXLAB_PAIRING_CODE=$code SSH_ASKPASS="$askpass" SSH_ASKPASS_REQUIRE=force \
           ssh "''${ssh_opts[@]}" -o PubkeyAuthentication=no -o PreferredAuthentications=password \
             -o NumberOfPasswordPrompts=1 "root@$address" \
-            'umask 077; mkdir -p ~/.ssh; cat >> ~/.ssh/authorized_keys' < "$key.pub" 2>/dev/null; then
+            'umask 077; mkdir -p ~/.ssh; cat >> ~/.ssh/authorized_keys' < "$key.pub" 2>&1 >/dev/null); then
           break
         fi
+        # Nothing to pair with there: said as it is, not as a wrong code.
+        case $err in
+          *"Connection refused"* | *"timed out"* | *"No route to host"* | *"Network is unreachable"* | *"Could not resolve"* | *"not known"*)
+            echo "Couldn't reach $address:" >&2
+            printf '    %s\n' "$err" >&2
+            echo "Is the machine on, running nixlab's installer, at that address?" >&2
+            exit 1 ;;
+        esac
         [[ $attempt == 5 ]] && { echo "Pairing failed. Reboot the machine for a new code, then try again." >&2; exit 1; }
         wait=$(( 30 * attempt + 5 ))
-        echo "That didn't work (a wrong code, or the machine isn't reachable). The machine makes you wait after a wrong code:" >&2
+        # A refused login is a wrong code; a dropped connection, the machine
+        # still making this one wait; anything else, shown.
+        if [[ $err == *"Permission denied"* ]]; then
+          echo "That didn't work: a wrong code." >&2
+        else
+          echo "That didn't work:" >&2
+          printf '    %s\n' "''${err:-ssh failed}" >&2
+        fi
+        echo "The machine makes you wait after a failed try:" >&2
         for ((s = wait; s > 0; s--)); do printf '\r  try again in %3ds ' "$s" >&2; sleep 1; done
         printf '\r%30s\r' "" >&2
       done
