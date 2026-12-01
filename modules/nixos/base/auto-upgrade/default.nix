@@ -14,7 +14,10 @@
 #   initrd changed, and only inside the reboot window. With Kubernetes, each
 #   node also waits for the nodes before it to have upgraded and be Ready,
 #   follows the commit they upgraded to, stops when one of them failed, and
-#   drains itself before a reboot (gate.nix).
+#   drains itself before a reboot (gate.nix). And a node whose pod waits for
+#   a catalog app's NixOS image (built at its switch) switches to main by
+#   itself within minutes, without a reboot (imageSwitch; gate.nix
+#   imageUpgrade).
 # - continuous: comin on every node pulls main every pollSeconds and deploys
 #   each new commit; a commit that fails to build or switch leaves the node on
 #   its last good system, staggered (masters first, staggerSeconds apart).
@@ -30,6 +33,7 @@ let
     spacingMinutes = 15;
     waitMinutes = 120;
     drainMinutes = 15;
+    imageSwitch = true;
     allowReboot = true;
     rebootWindow = {
       lower = "03:00";
@@ -70,6 +74,9 @@ let
   # Without Kubernetes there's nothing cluster-wide to wait on or drain to:
   # those nodes keep upgrading by the clock alone (docs/updates.md).
   gated = nightly && kube;
+  # Switch by itself for a missing catalog image: with continuous deploys the
+  # node already switches to each commit.
+  imageSwitch = gated && cfg.imageSwitch;
   isMaster = (lib.findFirst (n: n.hostname == hostname) { } order).master or false;
 
   # Each upgrade's result, for monitoring's NixlabUpgradeFailed alert
@@ -101,6 +108,7 @@ let
     nix = config.nix.package;
     inherit (config.system.build) nixos-rebuild;
     shutdown = config.systemd.package;
+    systemctl = config.systemd.package;
     # A master reads the nodes with its admin kubeconfig, a worker with k3s'
     # controller credentials (gate.nix).
     readKubeconfig =
@@ -108,6 +116,7 @@ let
         "/etc/rancher/k3s/k3s.yaml"
       else
         "/var/lib/rancher/k3s/agent/k3scontroller.kubeconfig";
+    catalogRepository = (import ../../../../lib/oci.nix { inherit lib; }).repository "";
   }
   // config.modules.autoUpgrade.testOverrides;
   gate = import ./gate.nix gateArgs // {
@@ -217,13 +226,32 @@ in
         };
       };
     })
+    (lib.mkIf imageSwitch {
+      # A pod on this node waits for a catalog image: switch to main now.
+      nixlab-image-upgrade = {
+        description = "Upgrade this node when a catalog image it needs is missing";
+        after = [ "k3s.service" ];
+        # It waits for the upgrade it starts: the switch mustn't stop it.
+        restartIfChanged = false;
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = lib.getExe gate.imageUpgrade;
+        };
+      };
+    })
   ];
+  config.systemd.timers.nixlab-image-upgrade = lib.mkIf imageSwitch {
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnBootSec = "5min";
+      OnUnitInactiveSec = "3min";
+    };
+  };
   config.environment.persistence."/persist".directories = lib.mkIf cfg.enable (
     lib.optional metrics "/var/lib/nixlab-metrics"
     # comin's state: what it deployed, so a reboot doesn't redeploy.
-    ++ lib.optionals continuous [
-      "/var/lib/comin"
-      "/var/lib/nixlab"
-    ]
+    ++ lib.optional continuous "/var/lib/comin"
+    # comin's last deploy; the commit imageSwitch last upgraded for.
+    ++ lib.optional (continuous || imageSwitch) "/var/lib/nixlab"
   );
 }
