@@ -148,6 +148,22 @@ let
   secretFile = ns: secret: secretsDir + "/${ns}/${secret}.yaml";
 in
 {
+  # What's wrong with the native apps (modules/k8s/native-apps.nix), on
+  # every node: its build would otherwise go ahead with, say, no firewall
+  # rule for the gateway, or a NAS mount from nowhere.
+  imports = [
+    {
+      assertions = [
+        {
+          assertion = nixidyEnv.config.nixlab.nativeAppErrors == [ ];
+          message = "nixlab: please fix your native apps:\n${
+            lib.concatMapStrings (e: "  - ${e}\n") nixidyEnv.config.nixlab.nativeAppErrors
+          }";
+        }
+      ];
+    }
+  ];
+
   # (Native apps' own NixOS modules are added by mkNixlab: modulesFor.)
   config = lib.mkIf (mine != [ ]) (
     lib.mkMerge [

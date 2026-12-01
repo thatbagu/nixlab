@@ -53,8 +53,10 @@ k3s tuning (docs: Configuration, k3s). More in the [guide](../configuration.md#k
 
 - **`k3s.deadNodeTolerationSeconds`**: How long pods stay on a node that stopped answering before they're started elsewhere (Kubernetes' default: 300).
   <br>*unsigned integer (like 300)*, default `60`
-- **`k3s.leaderElection`**: Longer control-plane leader election, for masters on slow disks.
-  <br>*null or (attribute set of string)*, default `null`
+- **`k3s.leaderElection.leaseDuration`**: With k3s.leaderElection set (longer leader election for masters on slow disks; `{ }` takes these defaults): how long a leader's lease lasts (Kubernetes' default: 15s).
+  <br>*string*, default `"60s"`
+- **`k3s.leaderElection.renewDeadline`**: How long the leader keeps trying to renew it before it steps down (Kubernetes' default: 10s); shorter than leaseDuration.
+  <br>*string*, default `"40s"`
 - **`k3s.stableNodePasswords`**: Reinstalled workers rejoin with the same node password (new clusters only).
   <br>*boolean*, default `false`
 

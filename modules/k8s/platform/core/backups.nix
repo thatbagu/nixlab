@@ -4,10 +4,11 @@
 # - Longhorn backs up every volume to vars.backups.target on a schedule
 # - optionally, an NFS backup store is copied to S3 every night (off-site)
 let
+  inherit (import ../../../../lib/images.nix { inherit lib; }) images;
   b = vars.backups;
   longhornNs = vars.namespaces.longhorn;
 
-  rcloneImage = "docker.io/rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466";
+  rcloneImage = images.rclone;
 
   # Restricted-profile security context for the job containers.
   restricted = {

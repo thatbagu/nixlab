@@ -25,7 +25,7 @@ let
   network = (import ../../k8s/backends/network { inherit lib; }).selected k8sVars;
   ingress = (import ../../k8s/backends/ingress { inherit lib; }).selected k8sVars;
   # The Kubernetes Secrets (platform/core/secrets.nix), encrypted.
-  hasSecrets = nixidyEnv.config.nixlab.secrets.declared != [ ];
+  hasSecrets = lib.any (s: !s.nodeOnly) nixidyEnv.config.nixlab.secrets.declared;
   secretFiles = nixidyEnv.config.nixlab.secrets.files;
   # The cluster's own age key (secrets.yaml: cluster_age_key), for
   # secrets/k8s/ only: what the cluster gets (Argo CD's or Flux's sops-age)
