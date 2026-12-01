@@ -306,7 +306,7 @@ nixlab.app {
 Either way it gets:
 - **a route:** `https://<name>.<domain>` with a certificate and a DNS name. The gateway reaches a native app at the node's address, so the node needs `address` in `vars.nix`. The port stays closed to your LAN: it accepts the nodes' fixed addresses only (the gateway on another node comes from that node's address), so give every node its `address`: a gateway pod on a node without one can't reach the app.
 - **its data kept:** across reboots on a native app (the root is wiped at boot).
-- **backups:** with `backups.apps.enable`, to the same S3 target as Kubernetes apps (natively one restic repository per app, `<namespace>-<name>`, where Kubernetes has one per volume). A native app stops while it's backed up, so its files are copied at rest; one with `stateOn = "nas"` isn't backed up (the NAS's snapshots keep it).
+- **backups:** with `backups.apps.enable`, to the same S3 target and the same repositories as on Kubernetes (one per `state` path, its volume's: `<namespace>-<name>-<path as name>`), so switching `runtime` takes its data along ([how](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)). A native app stops while it's backed up, so its files are copied at rest; one with `stateOn = "nas"` isn't backed up (the NAS's snapshots keep it).
 - **its Secrets:** `secretEnv.API_KEY = { secret = "myapp-credentials"; key = "api-key"; }` reads the same `secrets/k8s/` files either way.
 - **an alert:** with monitoring on, `NixlabNativeAppDown` fires if a native app stops running.
 
@@ -318,7 +318,7 @@ Catalog apps choose the same way, with `apps.<name>.runtime` (by default Kuberne
 - **Native:** less memory, NixOS's own modules, and devices such as a Zigbee stick or a GPU without extra setup.
 - **Kubernetes:** moves to another node if its node fails. A native app is down while its node is.
 
-**Switching an app:** set its `runtime` (and `node`) and push. Its data doesn't move along by itself yet: restore it from its backup ([Backups](./backups.md)). The declarative runtime switch, coming in a later release, carries it over. With GitOps, a Kubernetes app's old volume stays until you delete it, because nixlab never prunes volumes.
+**Switching an app:** set its `runtime` (and `node`) and push. With per-app backups to S3, its data goes along: the side it leaves hands it over, the side it reaches takes it before the app starts ([Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)). Without them, restore it from a backup yourself. With GitOps, a Kubernetes app's old volume stays until you delete it, because nixlab never prunes volumes.
 
 ## Secrets
 

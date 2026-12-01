@@ -164,7 +164,7 @@ What's covered: every volume of a `nixlab.webApp` (`storage = ...`) or a `nixlab
 
 VolSync keeps a restic cache per volume (1Gi). On Longhorn the caches use their own class, `longhorn-nobackup`, so Longhorn's nightly backups skip them: a lost cache is rebuilt from the repository. Caches made before that class came stay in Longhorn's backups until you delete them (`kubectl get pvc -A | grep -- -cache` lists them; delete one between two backups and VolSync makes a new one at the next). Prometheus' volume (with monitoring on) is still in Longhorn's backups: its history is worth keeping.
 
-**Native apps** (`nixlab.app` with `runtime = "native"`) are backed up with restic on their node, on the same schedule (in UTC: a schedule other than `M H * * *`, `M H * * D` or steps like `*/30 * * * *` is refused, as a systemd timer can't express it) and retention, into one repository per app (`<namespace>-<name>`, all its `state`), where Kubernetes has one per volume. So a backup doesn't follow an app that switches runtime (the declarative runtime switch, coming in a later release, will carry it over). The app **stops while it's backed up** (and its old backups are pruned), usually a minute or less, so its files, a database's included, are copied at rest; it starts again afterwards, also when the backup fails. An app with `stateOn = "nas"` isn't backed up: the NAS's snapshots keep its data.
+**Native apps** (`nixlab.app` with `runtime = "native"`) are backed up with restic on their node, on the same schedule (in UTC: a schedule other than `M H * * *`, `M H * * D` or steps like `*/30 * * * *` is refused, as a systemd timer can't express it) and retention, into the **same repositories as on Kubernetes**: one per `state` path, named after its volume there (`<namespace>-<name>-<path as name>`: `/var/lib/whoami` natively, `/data` on Kubernetes through a catalog entry's `stateMap`, is `whoami-whoami-data` either way). Each snapshot holds the path's contents at its root, as VolSync's, so either runtime restores the other's backups, and an app that [switches runtime](./catalog-entries.md#switching-an-app-between-kubernetes-and-native) takes its data along through them. `systemctl status nixlab-backup-<app>` shows the last run; `restic-nixlab-<app>-<path as name> snapshots` (as root, on the node) lists a path's backups. The app **stops while it's backed up** (and its old backups are pruned), usually a minute or less, so its files, a database's included, are copied at rest; it starts again afterwards, also when the backup fails. An app with `stateOn = "nas"` isn't backed up: the NAS's snapshots keep its data.
 
 ```nix
 # vars.nix
@@ -224,6 +224,18 @@ sudo nixlab backup-now jellyfin/jellyfin-var-lib-jellyfin
 ```
 
 `kubectl get replicationsources -A` lists every volume with its last backup time.
+
+### The repositories' layout
+
+Under `<target>/volsync/`:
+
+| Name | What |
+|---|---|
+| `<namespace>-<claim>` | a volume on Kubernetes (VolSync), and natively the same `state` path (since the runtime switch: [above](#per-app-backups)) |
+| `<namespace>-<name>` | a native app's backups from before the runtime switch: every `state` path in one repository, at their absolute paths. Kept, never written again: restore from it with `restic -r <it> restore latest:<path> --target <path>` (stop the app first), or delete it once you no longer need it |
+| `<namespace>-<name>.handover` | the runtime switch's marker for the app: where its data is, and the snapshots it was handed over in ([how](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)) |
+
+The master's nightly maintenance checks (and with `appendOnly`, prunes) every one of them: it lists the directories there, so new names are covered by themselves.
 
 ## The control plane (etcd snapshots)
 

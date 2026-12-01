@@ -154,6 +154,8 @@ let
         !(bothSides name a)
         || lib.defaultTo false (a.fresh or null)
         || !(e.move.enable or true)
+        # (Its steps converting the data aren't run yet.)
+        || (e.migrate or null) != null
         || (kind == "image" && (e.kubernetes app) ? state);
       keepOldData = lib.defaultTo true (a.keepOldData or null);
       # (Its NixOS image has the same paths.)
@@ -792,12 +794,23 @@ in
               "has no Kubernetes side of its own (it runs as a NixOS image): it won't apply (apps.${name}.native does)"
           }"
       ++
-        # Switching its runtime wouldn't carry its data: nothing to carry it.
+        # Switching its runtime wouldn't carry its data: nothing to carry
+        # it, or steps to convert it nixlab doesn't run yet.
+        lib.optional
+          (
+            bothSides name a
+            && (e.migrate or null) != null
+            && (e.move.enable or true)
+            && !(lib.defaultTo false (a.fresh or null))
+          )
+          "apps.${name}: its entry's migrate steps aren't run yet, so switching its runtime won't carry its data (it starts afresh on the other side)"
+      ++
         lib.optional
           (
             bothSides name a
             && !transport
             && (e.move.enable or true)
+            && (e.migrate or null) == null
             && !(lib.defaultTo false (a.fresh or null))
           )
           "apps.${name} can run on Kubernetes or natively, but switching its runtime won't carry its data: turn on per-app backups to S3 (backups.apps), or set apps.${name}.fresh = true to say each side starts with what it has"
