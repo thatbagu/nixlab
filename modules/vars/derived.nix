@@ -3,8 +3,8 @@
 # extraVarsModules', can collide with it), computed from the evaluated
 # settings (options.nix: typed, defaults filled in), never from vars.nix as
 # written. The modules read them as `vars` (nixidy's, a special argument
-# from mkNixlab), `derived` (the NixOS modules') or userVars._nixlab.derived
-# (functions given the settings): vars.layers.metallb, vars.vpn.serverIp,
+# from mkNixlab), `derived` (the NixOS modules') or `_nixlab.derived` of the
+# settings they're given (lib/apps, the catalog's wiring, the tools): vars.layers.metallb, vars.vpn.serverIp,
 # vars.exposure.of.
 #
 # Also the checks across settings (`assertions`, which extraVarsModules add
