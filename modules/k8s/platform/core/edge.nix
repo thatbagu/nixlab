@@ -125,7 +125,7 @@ let
           containers = [
             {
               name = "haproxy";
-              image = "docker.io/library/haproxy:3.4-alpine@sha256:8aa6458a9d22a8364a2d2ee9ce93de0cc4a2789e3cf63f0b44adc972863724d7";
+              image = "docker.io/library/haproxy:3.4-alpine@sha256:6dc6651f12e1b569d02c9070ddd943231f8e9a9fa0c7f2598f2dee23966fc92e";
               ports = map (p: {
                 inherit (p) name;
                 containerPort = p.port;
