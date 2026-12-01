@@ -1,15 +1,12 @@
-# lib/names.nix and lib/attrs.nix: rules for names, names made from names,
-# and attribute sets.
+# lib/names.nix: rules for names, and names made from names.
 {
   expect,
   is,
   lib,
-  pkgs,
 }:
 
 let
   names = import ../../lib/names.nix { inherit lib; };
-  inherit (import ../../lib/attrs.nix { inherit lib; }) withoutNulls;
 in
 {
   lib-names = expect "lib-names" [
@@ -75,35 +72,4 @@ in
     (is (names.envName "my-app" == "MY_APP") "envName: an environment variable's name")
   ];
 
-  lib-attrs =
-    let
-      drv = pkgs.emptyFile;
-    in
-    expect "lib-attrs" [
-      (is (
-        withoutNulls {
-          a = null;
-          b = {
-            c = null;
-            d = 1;
-          };
-          e = [
-            {
-              f = null;
-              g = 2;
-            }
-            null
-          ];
-          h = false;
-        } == {
-          b.d = 1;
-          e = [
-            { g = 2; }
-            null
-          ];
-          h = false;
-        }
-      ) "withoutNulls: null attributes go, at every depth and in lists (not list elements); false stays")
-      (is ((withoutNulls { inherit drv; }).drv == drv) "withoutNulls: a derivation is kept as it is")
-    ];
 }

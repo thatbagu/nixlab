@@ -46,7 +46,7 @@ A lab is assembled in one place: `lib/build/mk-nixlab.nix` evaluates the user's 
 1. Declare it in `modules/vars/options.nix` with its type, default and a `description` written for someone who doesn't know Nix. Defaults that follow other settings use `defaultText`.
 2. Read it where it's used. Kubernetes modules get derived values from `modules/vars/derived.nix` (`vars.features.*` for what's on); NixOS modules get the typed settings.
 3. If a combination can't work, add an assertion with a message that says what to do, and a case in the `validation` check.
-4. Add a test configuration to `variants` in `tests/labs.nix` that turns it on: it gets evaluation and render checks for free. Then a few assertions in `features` (`tests/unit/features.nix`). See [Testing & CI](./testing.md#where-tests-live) for where the other kinds of test go.
+4. Add a test configuration to `variants` in `tests/labs.nix` that turns it on: it gets evaluation and render checks for free. Then a few assertions in its area's check (`tests/unit/<area>.nix`, e.g. `monitoring` in `monitoring.nix`; `features` in `features.nix` for a switch of no particular area). See [Testing & CI](./testing.md#where-tests-live) for where the other kinds of test go.
 5. Regenerate the Settings Reference (a check fails until you do):
 
    ```bash

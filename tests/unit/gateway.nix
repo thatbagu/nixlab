@@ -4,13 +4,11 @@
   expect,
   hasApp,
   is,
-  k8sVars,
   labs,
   lib,
   mkTestLab,
   object,
   pkgs,
-  variants,
 }:
 
 {
@@ -46,61 +44,33 @@
         lab: app: kind: name:
         (object lab app kind name).spec;
       example = route labs.example-app "uptime-kuma" "HTTPRoute" "uptime-kuma";
-      xroute = name: object labs.exposure name "HTTPRoute" name;
-      croute = name: object labs.cilium-gateway name "HTTPRoute" name;
-      allowList = name: {
-        type = "ExtensionRef";
-        extensionRef = {
-          group = "traefik.io";
-          kind = "Middleware";
-          name = "nixlab-lan-${name}";
-        };
-      };
     in
     expect "gateway" [
-      # Exposure, with Traefik: lan routes through an allow-list.
-      (is (
-        (xroute "private").metadata.annotations."nixlab.dev/exposure" == "lan"
-        && lib.elem (allowList "private") (lib.head (xroute "private").spec.rules).filters
-      ) "exposure: a webApp is lan by default: its route says so and goes through the allow-list")
-      (is (
-        (object labs.exposure "private" "Middleware" "nixlab-lan-private").spec.ipAllowList.sourceRange == [
-          "192.168.1.0/24"
-          "10.42.0.0/16"
-          "10.0.100.0/24"
-        ]
-        &&
-          (object labs.exposure "private" "Middleware" "nixlab-lan-private").metadata.namespace == "private"
-      ) "exposure: the allow-list (in the app's namespace) lets in the LAN, the pod network and the VPN")
-      (is (
-        (xroute "open").metadata.annotations."nixlab.dev/exposure" == "public"
-        && !(lib.any (f: f.type == "ExtensionRef") ((lib.head (xroute "open").spec.rules).filters or [ ]))
-        && object labs.exposure "open" "Middleware" "nixlab-lan-open" == null
-      ) "exposure: a public route has no allow-list")
-      (is (
-        xroute "hidden" == null
-        && !(lib.elem "https-hidden-yourdomain-example-com" (listeners labs.exposure))
-        && object labs.exposure "hidden" "Deployment" "hidden" != null
-      ) "exposure = \"none\": the app runs, without a route or a listener")
-      (is (
-        (xroute "site").metadata.annotations."nixlab.dev/exposure" == "public"
-      ) "exposure: a host under edge.domains is public by default")
-      (is (
-        let
-          r = object labs.exposure "nat" "HTTPRoute" "nat";
-        in
-        r.metadata.annotations."nixlab.dev/exposure" == "lan"
-        && lib.elem (allowList "nat") (lib.head r.spec.rules).filters
-      ) "exposure: a native app's route (with k3s) too")
-      (is (
-        (object labs.default "pihole" "HTTPRoute" "pihole").metadata.annotations."nixlab.dev/exposure"
-        == "lan"
-        &&
-          (object labs.monitoring-full "monitoring" "HTTPRoute" "grafana")
-          .metadata.annotations."nixlab.dev/exposure" == "lan"
-      ) "exposure: Pi-hole's and Grafana's pages are lan")
-      (is labs.default.nixidyEnv.config.applications.traefik.helm.releases.traefik.values.providers.kubernetesCRD.enabled "exposure: Traefik reads the allow-lists (its CRD provider is on with a lan route)")
-      # The client's own address reaches the gateway.
+      (is
+        (
+          let
+            crds =
+              lab: app:
+              map (o: o.metadata.name) (
+                lib.filter (
+                  o: o.kind == "CustomResourceDefinition"
+                ) lab.nixidyEnv.config.applications.${app}.objects
+              );
+            wanted = [
+              "gatewayclasses.gateway.networking.k8s.io"
+              "gateways.gateway.networking.k8s.io"
+              "httproutes.gateway.networking.k8s.io"
+              "tlsroutes.gateway.networking.k8s.io"
+              "referencegrants.gateway.networking.k8s.io"
+            ];
+          in
+          lib.all (
+            c:
+            lib.elem c (crds labs.default "traefik") && lib.elem c (crds labs.cilium-gateway "cilium-gateway")
+          ) wanted
+        )
+        "the Gateway API CRDs come with the gateway, Traefik's or Cilium's (Traefik's chart no longer has them)"
+      )
       (is
         (lib.all
           (
@@ -131,113 +101,6 @@
         )
         "one machine with k3s' servicelb (which masquerades): Traefik on the node's ports 80 and 443 instead"
       )
-      (is (
-        !(builtins.tryEval
-          (mkTestLab (
-            variants.exposure
-            // {
-              overrides = variants.exposure.overrides // {
-                metallb.enable = false;
-              };
-            }
-          )).nixidyEnv.environmentPackage.drvPath
-        ).success
-      ) "exposure = \"lan\" is refused with servicelb on several nodes (it hides the clients' addresses)")
-      (is (
-        !(builtins.tryEval
-          (mkTestLab (
-            variants.exposure
-            // {
-              overrides = variants.exposure.overrides // {
-                tunnel = {
-                  enable = true;
-                  server = "vps.example.com:2333";
-                };
-              };
-            }
-          )).nixidyEnv.environmentPackage.drvPath
-        ).success
-        && (builtins.tryEval
-          (mkTestLab {
-            overrides.tunnel = {
-              enable = true;
-              server = "vps.example.com:2333";
-            };
-          }).nixidyEnv.environmentPackage.drvPath
-        ).success
-      ) "the tunnel refuses lan apps (it hides the clients' addresses), not nixlab's own pages")
-      # Cilium's gateway: lan routes on the lan Gateway, at its own address.
-      (is
-        (
-          (lib.head (croute "private").spec.parentRefs).name == "nixlab-lan"
-          && (lib.head (croute "open").spec.parentRefs).name == "nixlab"
-          && !(lib.any (f: f.type == "ExtensionRef") (
-            (lib.head (croute "private").spec.rules).filters or [ ]
-          ))
-          && object labs.cilium-gateway "private" "Middleware" "nixlab-lan-private" == null
-        )
-        "Cilium's gateway: a lan route attaches to the lan Gateway (no Traefik middleware), a public one to the main one"
-      )
-      (is
-        (
-          let
-            lan = object labs.cilium-gateway "cilium-gateway" "Gateway" "nixlab-lan";
-            main = object labs.cilium-gateway "cilium-gateway" "Gateway" "nixlab";
-            names = g: map (l: l.name) g.spec.listeners;
-          in
-          lan.spec.gatewayClassName == "cilium-lan"
-          &&
-            lan.spec.addresses == [
-              {
-                type = "IPAddress";
-                value = "192.168.1.195";
-              }
-            ]
-          && lan.spec.infrastructure.annotations."lbipam.cilium.io/ips" == "192.168.1.195"
-          && lib.elem "https-private-yourdomain-example-com" (names lan)
-          && !(lib.elem "https-private-yourdomain-example-com" (names main))
-          && lib.elem "https-open-yourdomain-example-com" (names main)
-          && lib.elem "http" (names lan)
-          && !(lib.hasInfix "Delete=false" (
-            builtins.readFile "${labs.cilium-gateway.nixidyEnv.environmentPackage}/cilium-gateway/Gateway-nixlab-lan.yaml"
-          ))
-        )
-        "Cilium's gateway: the lan Gateway has its own class, address (lanGatewayIp) and the lan hosts' listeners (and goes with its app, unlike the main one)"
-      )
-      (is (
-        let
-          cfg = object labs.cilium-gateway "cilium-gateway" "CiliumGatewayClassConfig" "nixlab-lan";
-          cls = object labs.cilium-gateway "cilium-gateway" "GatewayClass" "cilium-lan";
-        in
-        cfg.spec.service.loadBalancerSourceRanges == [
-          "192.168.1.0/24"
-          "10.42.0.0/16"
-          "10.0.100.0/24"
-        ]
-        && cfg.spec.service.loadBalancerSourceRangesPolicy == "Allow"
-        && cls.spec.controllerName == "io.cilium/gateway-controller"
-        && cls.spec.parametersRef.name == "nixlab-lan"
-      ) "Cilium's gateway: the lan Gateway's Service takes only the LAN, the pod network and the VPN")
-      (is (
-        map (p: p.name)
-          (object labs.cilium-gateway "cilium-gateway" "HTTPRoute" "https-redirect").spec.parentRefs == [
-          "nixlab"
-          "nixlab-lan"
-        ]
-      ) "Cilium's gateway: both Gateways redirect HTTP to HTTPS")
-      (is (
-        !(builtins.tryEval
-          (mkTestLab (
-            variants.cilium-gateway
-            // {
-              overrides = removeAttrs variants.cilium-gateway.overrides [ "lanGatewayIp" ];
-            }
-          )).nixidyEnv.environmentPackage.drvPath
-        ).success
-        &&
-          lib.elem "lanGatewayIp (192.168.1.193) is also nginxIp: give the lan gateway an address of its own"
-            (k8sVars { lanGatewayIp = "192.168.1.193"; }).errors
-      ) "Cilium's gateway with lan routes needs lanGatewayIp, an address of its own")
       (is (
         !hasApp labs.default.nixidyEnv "ingress-nginx" && hasApp labs.default.nixidyEnv "traefik"
       ) "Traefik replaces ingress-nginx")
