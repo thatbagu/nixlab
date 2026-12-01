@@ -5,7 +5,6 @@
 #   module           the nixidy module for the controller (self-gated)
 #   protect          obj -> annotations keeping the controller from deleting
 #                    it (PVCs, CRDs, namespaces)
-#   bootstrapOption  modules.k8s option turning its bootstrap on
 #   bootstrap        { pkgs, nixidyEnv, k8sVars } -> { name; description; path; script; }:
 #                    the master's one-time install on a fresh cluster
 #   uninstall        { pkgs } -> { path; script; }: removing it from a running
@@ -31,7 +30,6 @@ rec {
     "name"
     "module"
     "protect"
-    "bootstrapOption"
     "bootstrap"
     "uninstall"
     "cli"

@@ -41,6 +41,9 @@ A catalog entry can now have a **Kubernetes side of its own**: its official imag
 #### Old settings no longer refused by name
 The messages that pointed settings removed in earlier releases to their replacements are gone: `signalProxy` and `telegramProxy` (v0.33: `apps.signal-proxy` and `apps.telegram-proxy`), `nextcloud` (v0.34: `apps.nextcloud`) are now only warned about as settings nixlab doesn't have, and `wireguardUsers.<name>.nextcloudUser` (v0.34: `ssoUser`) is ignored. `sso.clients.<id>.secretEnv` is refused as an unknown setting. `nixlab.webApp`'s `ingressAnnotations` (v0.7: `responseHeaders` or `routeRules`) is an unexpected argument. If you still have one of them, follow the v0.33 or v0.34 upgrade notes.
 
+#### `modules.k8s.bootstrap` replaces `bootstrapArgo` and `bootstrapFlux`
+One NixOS option turns the GitOps engine's install on a fresh cluster off, whichever engine it is: `modules.k8s.bootstrap = false` (default true). Rename `modules.k8s.bootstrapArgo` or `bootstrapFlux` if you set one.
+
 #### Settings: one default each, checked by their types (#226)
 Your settings are read once, typed, with their defaults in one place (`modules/vars/options.nix`); what nixlab works out from them is one module (`modules/vars/derived.nix`), and generic helpers live in `lib/` (`net.nix`, `names.nix`, `attrs.nix`). Nothing you render changes.
 - **A wrong value is refused by its type**, with the setting's name: `vpn.subnet` (a /24), node addresses, `lanGatewayIp`, `cloudflare.publicIp` (IPv4), MAC addresses, disk device paths, time zones, `ssoUser`, `backups.apps.volumes`.

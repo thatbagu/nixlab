@@ -133,23 +133,14 @@ in
         the digests.
       '';
     };
-    bootstrapArgo = mkOption {
+    bootstrap = mkOption {
       type = types.bool;
-      default = k8sVars.argocd;
+      default = true;
       description = ''
-        Install Argo CD and the parent "apps" Application on a fresh cluster.
-        Runs once: as soon as the "apps" Application exists, Argo CD manages
+        Install the GitOps engine (gitops.engine: Argo CD and its parent "apps"
+        Application, or Flux and its Kustomizations) on a fresh cluster. Runs
+        once: as soon as the root "apps" object exists, the engine manages
         everything (itself included) and this does nothing.
-      '';
-    };
-    bootstrapFlux = mkOption {
-      type = types.bool;
-      default = k8sVars.flux;
-      description = ''
-        Install Flux and its Kustomizations (flux-apps/ in the render) on a
-        fresh cluster. Runs once: as soon as the root "apps" Kustomization
-        exists, Flux manages everything (itself included) and this does
-        nothing.
       '';
     };
   };
@@ -399,7 +390,7 @@ in
 
     # Zero-touch bootstrap: the GitOps engine (gitops/<engine>) installs
     # itself from the same render CI produces, once, on a fresh cluster.
-    (mkIf (engine != null && cfg.${engine.bootstrapOption}) (
+    (mkIf (engine != null && cfg.bootstrap) (
       let
         # (Offline VM tests: the render without image digests, see stripImageDigests.)
         env =

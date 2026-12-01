@@ -184,7 +184,7 @@ testLib.mkVmTest {
     };
 
     # Argo CD isn't part of this test.
-    modules.k8s.bootstrapArgo = false;
+    modules.k8s.bootstrap = false;
     environment.systemPackages = [ pkgs.jq ];
 
     services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;

@@ -178,7 +178,7 @@ deployed by [Argo CD](https://argo-cd.readthedocs.io/) (or Flux):
    With `gitops.enable = false` there's no GitOps controller: the master hands every app's manifests to k3s' auto-deploy directory instead.)
 
 To install Argo CD yourself instead (or into an existing cluster), set
-`modules.k8s.bootstrapArgo = false` and apply `argocd/` from the rendered branch
+`modules.k8s.bootstrap = false` and apply `argocd/` from the rendered branch
 plus the output of `nix run github:arnarg/nixidy/v0.23.1 -- bootstrap .#homelab`.
 
 Defaults set in `modules/k8s/nixidy.nix`:
