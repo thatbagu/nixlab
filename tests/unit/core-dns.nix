@@ -81,6 +81,42 @@ let
     );
   records = lab: map (r: "${r.address} ${r.name}") (dnsOf lab).records;
 
+  # Native Pi-hole's admin password: the lab's generated Secret, from its
+  # secrets/k8s/ file by sops-nix, given to Pi-hole FTL as an environment
+  # file (a placeholder in the store, the value only on the node).
+  nativeAdmin =
+    lab:
+    let
+      m = master lab;
+      a = (dnsOf lab).adminSecret;
+      secret = m.sops.secrets.nixlab-pihole-password;
+      template = m.sops.templates."nixlab-pihole.env";
+      svc = m.systemd.services.pihole-ftl;
+      declared = lib.findFirst (
+        s: s.namespace == a.namespace && s.secretName == a.name
+      ) null lab.nixidyEnv.config.nixlab.secrets.declared;
+    in
+    [
+      (is (
+        lib.hasSuffix "/${a.namespace}/${a.name}.yaml" (toString secret.sopsFile)
+        && secret.key == "stringData/${a.key}"
+        && secret.format == "yaml"
+      ) "native Pi-hole: its admin password is read from the Secret's secrets/k8s/ file (core/dns adminSecret)")
+      (is (
+        template.content == "FTLCONF_webserver_api_password=${m.sops.placeholder.nixlab-pihole-password}\n"
+        && lib.hasPrefix "<SOPS:" m.sops.placeholder.nixlab-pihole-password
+        && lib.elem template.path (lib.toList svc.serviceConfig.EnvironmentFile)
+        && lib.elem "pihole-ftl.service" template.restartUnits
+      ) "native Pi-hole: Pi-hole FTL gets it as an environment file rendered on the node (the store has a placeholder)")
+      (is (
+        !(lib.any (lib.hasPrefix "FTLCONF_") (lib.attrNames svc.environment))
+        && !(m.services.pihole-ftl.settings.webserver.api or { } ? password)
+      ) "native Pi-hole: no password in its unit's environment or pihole.toml (both in the store)")
+      (is (
+        declared != null && declared.keys == [ a.key ] && declared.legacy.${a.key} == a.value
+      ) "native Pi-hole: its Secret is one the lab declares (nixlab secrets sync generates it)")
+    ];
+
   parity =
     name:
     { native, kube }:
@@ -158,8 +194,10 @@ in
             ]
           &&
             d.adminSecret == {
+              namespace = "pihole-system";
               name = "pihole-admin";
               key = "password";
+              value = "pihole_password";
             }
           && map (b: b.id) d.blocklists == [ "stevenblack" ]
         )
@@ -209,6 +247,17 @@ in
         .systemd.services.nixlab-pihole-blocklist.script
         && !((chartValues catalogKube) ? adlists)
       ) "the ad list: natively loaded from nixpkgs, on Kubernetes Pi-hole's own default (the same list)")
+
+      # Pi-hole's admin password: the same generated Secret on both sides.
+      (is (
+        (chartValues catalogKube).admin.existingSecret == (dnsOf catalogKube).adminSecret.name
+        && (chartValues catalogKube).admin.passwordKey == (dnsOf catalogKube).adminSecret.key
+        && (dnsOf catalogKube).adminSecret == (dnsOf catalogNative).adminSecret
+      ) "Pi-hole's admin password: the chart and native Pi-hole read the same Secret (core/dns adminSecret)")
+    ]
+    ++ lib.concatMap nativeAdmin [
+      catalogNative
+      multiNative
     ]
     ++ lib.concatLists (lib.mapAttrsToList parity pairs)
   );
