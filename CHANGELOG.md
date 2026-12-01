@@ -8,6 +8,12 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### New
 
+#### `nixlab exec`: a shell or a command in any app
+`nixlab exec <app>` opens a shell in an app (bash if it has one, as NixOS images do, else sh); `nixlab exec <app> <command...>` runs one command in it, without a terminal unless yours is one, exiting with its status, so it pipes (`nixlab exec nextcloud nextcloud-occ status`). No kubectl, no SSH by hand: where the app runs comes from your lab's render.
+- **On Kubernetes:** `kubectl exec` on the first master that answers (as `nixlab status` reaches it), into the app's Deployment or StatefulSet and its main container (named like the app, else the first: not a sidecar or an init container). Catalog apps, `webApp`, `chartApp` and `composeApp`.
+- **Natively:** a Podman app through `podman exec` on its node; a NixOS-module app inside its running service: `nsenter` into the unit's main process, as its user (a `DynamicUser` too), in its mounts and with its environment (its `secretEnv` included), the node's commands on PATH after its own.
+- An unknown app lists your apps; an app that isn't running says so; `--dry-run` prints what it would run. The render data (`lib/build/apps-data.nix`) now has each Kubernetes app's workload and each native app's unit.
+
 #### NixOS images: real systemd in the pod, as an explicit fallback
 A catalog app without a Kubernetes deployment of its own (no chart or image: today every nixlab entry but the proxies) can run on Kubernetes as a **NixOS image**, if you allow it per app: `apps.<name>.nixosImage = true`. Its NixOS configuration (the entry's, with your `apps.<name>.native`) is built on your nodes into an image whose entrypoint is systemd, so every unit runs as natively: real timers, `Restart=`, ordering, conditions, socket activation, credentials, tmpfiles, and the units' own seccomp and capability settings. See [NixOS images](https://thatbagu.github.io/nixlab/catalog.html#nixos-images).
 - **No pod privileges:** the default capabilities, `allowPrivilegeEscalation: false`, the RuntimeDefault seccomp profile. What systemd needs is a writable cgroup of its own (a private cgroup namespace: it can't raise its limits): a containerd runtime `nixlab-systemd` with `cgroup_writable` (a k3s drop-in on every Kubernetes node) and the RuntimeClass of the same name.
