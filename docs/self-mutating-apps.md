@@ -49,7 +49,7 @@ For an app that can be fully declared from files, keep them in your repository a
 
 ## Moving or rebuilding
 
-Because the state lives only in the volume, moving the app (`nix run .#move-app`), restoring it, or rebuilding the whole lab brings it back exactly as it was:
+Because the state lives only in the volume, restoring it or rebuilding the whole lab brings it back exactly as it was:
 - **on Kubernetes,** `nixlab-restore-all --as-of <time>` on a master restores every app's volumes from the per-app backups, as they were at that time. With monitoring on, `AppBackupOutOfSync` warns when a volume's backup falls behind;
 - **natively,** the node's restic job holds it: `restic-nixlab-<app> snapshots` lists the backups, and `restic-nixlab-<app> restore latest --target /` puts the latest one back (stop the app first). Check `systemctl status restic-backups-nixlab-<app>` after the first night.
 

@@ -40,7 +40,6 @@ To check what an app change will deploy before pushing: `nixlab render` (one dir
 | replace a dead machine | `nixlab replace-node <old> <new> root@<ip>` | [Adding Nodes](./adding-nodes.md#replacing-a-node-with-another-machine) |
 | see a password nixlab generated | `nixlab secrets get <name>` (`nixlab secrets list` shows them all) | [Passwords and Keys](./secrets-basics.md) |
 | change a password or token | `nixlab secrets set <name>` | [Passwords and Keys](./secrets-basics.md) |
-| move an app between Kubernetes and running directly on a machine | `nixlab move-app <app> native --node <machine>` | [Adding Apps](./adding-charts.md#on-kubernetes-or-natively-on-a-node) |
 | back one app up now | `sudo nixlab backup-now <namespace>/<claim>` on a master | [Backups](./backups.md) |
 | restore one app | `sudo nixlab restore <namespace>/<claim>` on a master | [Backups](./backups.md#restoring-one-app) |
 | wake a machine | `nixlab wake <machine>` | [Power](./power.md) |

@@ -286,14 +286,7 @@ Catalog apps choose the same way, with `apps.<name>.runtime` (by default Kuberne
 - **Native:** less memory, NixOS's own modules, and devices such as a Zigbee stick or a GPU without extra setup.
 - **Kubernetes:** moves to another node if its node fails. A native app is down while its node is.
 
-**Moving an app with its data:**
-
-```bash
-nixlab move-app jellyfin native --node mymaster   # or: jellyfin kubernetes
-git commit -am "jellyfin: run natively" && git push
-```
-
-`move-app` copies the app's data to where it will run, then sets `runtime` (and `node`) in its file. `--dry-run` shows the steps first. Moving to native with GitOps, the old Kubernetes volume stays until you delete it, because nixlab never prunes volumes. Without GitOps, it's removed with the app when you deploy.
+**Switching an app:** set its `runtime` (and `node`) and push. Its data doesn't move along by itself yet: restore it from its backup ([Backups](./backups.md)). The declarative runtime switch, coming in a later release, carries it over. With GitOps, a Kubernetes app's old volume stays until you delete it, because nixlab never prunes volumes.
 
 ## Secrets
 

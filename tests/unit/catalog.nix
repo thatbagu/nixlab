@@ -1125,7 +1125,6 @@
       (is
         (
           evaluates (toolsWith { inherit extraCatalog; }).status.drvPath
-          && evaluates (toolsWith { inherit extraCatalog; }).move-app.drvPath
           && !(evaluates (toolsWith { }).status.drvPath)
         )
         "lib.mkTools with extraCatalog takes an entry of yours' typed settings (without it, they're refused: the catalog doesn't have it)"
