@@ -12,9 +12,10 @@
 }:
 
 let
+  inherit (import ../../../lib/images.nix { inherit lib; }) images;
   name = "status";
   namespace = vars.namespaces.statusPage;
-  image = "ghcr.io/twin/gatus:v5.38.0@sha256:085ed63da963728965d00a3c78aa6167e3bf135218485b893201758e079e8415";
+  image = images.gatus;
 
   # The apps' routes (webApp, chartApp, native apps register theirs).
   routes = lib.mapAttrsToList (app: r: r // { inherit app; }) (

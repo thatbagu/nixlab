@@ -9,6 +9,7 @@
 }:
 
 let
+  inherit (import ../images.nix { inherit lib; }) images;
   inherit (common) workerAffinity dnsLabel envValues;
 
   # A container's env: values (envValues), then { VAR = { secret; key; }; }
@@ -108,7 +109,7 @@ let
   # port, and the app still uses cluster DNS and Services.
   vpnSidecar = lib.optional (vpnEgress != null) {
     name = "vpn";
-    image = "docker.io/qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027";
+    image = images.gluetun;
     restartPolicy = "Always";
     securityContext.capabilities.add = [ "NET_ADMIN" ];
     env = envList (

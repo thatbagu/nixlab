@@ -15,7 +15,7 @@ let
   };
   piholeDefaults = {
     image = {
-      repository = "pihole/pihole";
+      inherit (nixlab.imageParts nixlab.images.pihole) repository;
       tag = vars.versions.pihole;
     };
     DNS1 = vars.upstreamDns;

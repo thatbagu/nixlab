@@ -12,13 +12,16 @@
 # even that). nixlab restore-db restores from it.
 { lib, vars }:
 
+let
+  inherit (import ../images.nix { inherit lib; }) images;
+in
 {
   name,
   namespace ? name,
   database ? "app",
   username ? "app",
   storage ? "5Gi",
-  image ? "docker.io/library/postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
+  image ? images.postgres,
   syncWave ? 3, # before the apps using it (4)
 }:
 let

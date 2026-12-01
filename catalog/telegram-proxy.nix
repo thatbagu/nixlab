@@ -41,7 +41,7 @@
                 {
                   name = "telegram-proxy";
                   # mtg: no startup handshake probe, so it works behind k8s NAT.
-                  image = "ghcr.io/9seconds/mtg:2@sha256:9553495b5216cbe6b238e88ce8a3d43ef582e4dc45fcdd7a14d54497500f5d4f";
+                  image = (import ../lib/images.nix { inherit lib; }).images.mtg;
                   # A scratch image (no shell): Kubernetes expands $(MTP_SECRET).
                   # simple-run takes a fake-TLS secret: ee + secret + hex(server name).
                   securityContext.allowPrivilegeEscalation = false;
