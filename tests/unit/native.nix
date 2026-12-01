@@ -165,14 +165,15 @@
           toString m.sops.secrets.native-whoami-API_KEY.sopsFile
         )
       ) "its Secret comes from the same secrets/k8s file")
-      (is (
-        lib.hasInfix "/var/lib/nixlab/whoami/data|myapp-whoami-data" backupOf.whoami
-        && lib.hasInfix "r=s3:https://r2.example.com/homelab-backup/longhorn/volsync/$repo" backupOf.whoami
-        && lib.hasInfix "/var/lib/private/uptime-kuma|kuma-kuma-var-lib-uptime-kuma" backupOf.kuma
-      ) "backed up to the same S3 target as Kubernetes apps' volumes, one repository per path: its volume's on Kubernetes")
-      (is (
-        lib.hasInfix "forget --prune --keep-within 7d --keep-daily 7" backupOf.whoami
-      ) "its backups are kept as retain says, within included")
+      (is
+        (
+          lib.hasInfix "/var/lib/nixlab/whoami/data|myapp-whoami-data" backupOf.whoami
+          && lib.hasInfix "r=s3:https://r2.example.com/homelab-backup/longhorn/volsync/$repo" backupOf.whoami
+          && lib.hasInfix "/var/lib/private/uptime-kuma|kuma-kuma-var-lib-uptime-kuma" backupOf.kuma
+        )
+        "backed up to the same S3 target as Kubernetes apps' volumes, one repository per path: its volume's on Kubernetes"
+      )
+      (is (lib.hasInfix "forget --prune --keep-within 7d --keep-daily 7" backupOf.whoami) "its backups are kept as retain says, within included")
       (is (
         m.systemd.timers.nixlab-backup-whoami.timerConfig.OnCalendar == "*-*-* 2:15:00 UTC"
       ) "on backups.apps.schedule, in UTC as on Kubernetes")

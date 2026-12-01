@@ -17,9 +17,13 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
   <br>*boolean*, default `false`
 - **`apps.<name>.exposure`**: Who can reach it: "public" (anyone; a public DNS record with Cloudflare), "lan" (your LAN and the VPN, by client address), "vpn" (only VPN users, through the VPN: needs vpn.enable), "none" (no route). Default: the catalog entry's (most are "lan"), or "public" for a host under one of edge.domains.
   <br>*null or one of "public", "lan", "vpn", "none"*, default `null`
+- **`apps.<name>.fresh`**: Switching its runtime doesn't carry its data: each side starts with what it has (its data on the other side stays). Needed to switch an entry whose data can't be carried (move.enable = false); quiets the warning for an app without per-app backups. Default: false (with per-app backups to S3, the side it leaves hands its data over and the side it reaches takes it before the app starts: docs, Switching an app between Kubernetes and native).
+  <br>*null or boolean*, default `null`
 - **`apps.<name>.host`**: Where it's reached (default &lt;name&gt;.&lt;domain&gt;).
   <br>*null or string*, default `null`
 - **`apps.<name>.isolation`**: On Kubernetes: false lets every pod in the cluster connect to the app's namespace (no isolation), for an app that something unusual must reach. Default: isolated (networkPolicies.enable).
+  <br>*null or boolean*, default `null`
+- **`apps.<name>.keepOldData`**: When its runtime changes, keep the data on the side it left (and, when it comes back, set it aside in .nixlab-retired-&lt;id&gt;/ next to the data it gets). false: the side it left deletes it once the other side has taken it over. Default: true.
   <br>*null or boolean*, default `null`
 - **`apps.<name>.kubernetes`**: Your settings for the app's Kubernetes side of its own (the catalog's Runs column), over its entry's: Helm values for a chart; for an image, nixlab.webApp arguments (env, args, resources, ...). Merged, lists replaced. Warned about when it runs natively, or has no Kubernetes side of its own, where it doesn't apply.
   <br>*attribute set of anything*, default `{ }`

@@ -10,6 +10,7 @@
   lib,
   master,
   mkTestLab,
+  mkTools,
   pkgs,
   testLib,
   variants,
@@ -345,6 +346,78 @@ in
       (is ((handovers (own { })) == { }) "without a node, its native side is unknown: not handed over")
       (is (lib.hasInfix "/tank/apps/mine/data|mine-mine-data" (unitScript (ownNas.nixosConfigurations.tmaster.config) "nixlab-handover-retire-mine")) "data on the NAS, the app on Kubernetes: the NAS node hands it over, from its pool")
     ];
+
+  # nixlab status shows handovers in progress: a node's takeover or retire
+  # step that isn't simply done, a takeover waiting in a pod, a retire Job
+  # not done.
+  handover-status =
+    let
+      inherit ((mkTools { vars = baseVars; })) status;
+      kubectl = pkgs.writeShellScriptBin "kubectl" ''
+        case "$*" in
+          *nixlab.dev/handover=take-over*)
+            echo "whoami whoami-1 2026-12-01T10:00:00Z <none>"
+            echo "notes notes-1 <none> CrashLoopBackOff"
+            echo "done done-1 <none> <none>"
+            ;;
+          *nixlab.dev/handover=retire*)
+            echo "kuma kuma-handover-0123abcd <none> 2"
+            echo "old old-handover-0123abcd 1 <none>"
+            ;;
+        esac
+      '';
+      ssh = pkgs.writeShellScriptBin "fake-ssh" ''
+        cmd="''${@: -1}"
+        case "$cmd" in
+          *nixos-upgrade*)
+            printf 'success Thu 2026-11-26 03:30:00 UTC\n0\n?\n'
+            printf 'handover whoami takeover waiting \nhandover kuma retire ok nothing here\n'
+            ;;
+          'bash -s') PATH=${kubectl}/bin:$PATH ${pkgs.bash}/bin/bash -s; exit $? ;;
+        esac
+        exit 0
+      '';
+    in
+    testLib.mkSandboxTest {
+      name = "handover-status";
+      runtimeInputs = [
+        status
+        pkgs.gnugrep
+      ];
+      setup = "mkdir repo && cd repo && touch flake.nix vars.nix && export NIXLAB_SSH=${ssh}/bin/fake-ssh";
+      steps = [
+        {
+          desc = "a node's takeover waiting, not one that's done";
+          succeed = "nixlab-status > out.txt 2>&1 || true; cat out.txt; grep -cE '^ +handover: whoami takeover waiting' out.txt >/dev/null && ! grep -q 'handover: kuma' out.txt";
+        }
+        {
+          desc = "and no handover line taken for the deployed commit";
+          succeed = "! grep -q deployed out.txt";
+        }
+        {
+          desc = "on Kubernetes: a takeover waiting, one failing, a retire Job failing (not the done ones)";
+          succeed = "grep -qx 'takeover whoami/whoami-1: waiting for its data since 2026-12-01T10:00:00Z' out.txt && grep -qx 'takeover notes/notes-1: CrashLoopBackOff' out.txt && grep -qx 'retire job kuma/kuma-handover-0123abcd: failed 2 times' out.txt && ! grep -q 'done/done-1\\|old/old-handover' out.txt";
+        }
+      ];
+    };
+
+  # The alerts (NixlabHandoverStuck, NixlabHandoverConflict), with promtool.
+  handover-rules =
+    pkgs.runCommand "handover-rules"
+      {
+        nativeBuildInputs = [ pkgs.prometheus.cli ];
+        rules = builtins.toJSON (import ../../modules/k8s/platform/core/monitoring-rules.nix);
+        tests = builtins.toJSON (import ../promtool/handover-rules-test.nix);
+        passAsFile = [
+          "rules"
+          "tests"
+        ];
+      }
+      ''
+        cp "$rulesPath" rules.yaml; cp "$testsPath" tests.yaml
+        promtool test rules tests.yaml
+        touch $out
+      '';
 
   # The scripts, against a stand-in restic over a directory (the bucket).
   handover-scripts =

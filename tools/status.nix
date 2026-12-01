@@ -78,8 +78,8 @@ mkTool {
     section "Nodes"
     printf '%-14s %-16s %-11s %-30s %s\n' NODE ADDRESS REACHABLE "LAST UPGRADE" "FAILED UNITS"
     ${lib.concatMapStrings (n: ''
-      if out=$(on ${lib.escapeShellArg (addressOf n)} 'systemctl show nixos-upgrade -p Result -p ExecMainExitTimestamp --value | paste -sd" "; systemctl --failed --no-legend --plain | wc -l; { readlink /nix/var/nix/profiles/system || echo "?"; readlink /run/current-system || echo "?"; nixos-version || echo "?"; } 2>/dev/null | paste -sd" "; cat /var/lib/nixlab/deployed 2>/dev/null || true' 2>/dev/null); then
-        upgrade=$(sed -n 1p <<<"$out"); failed=$(sed -n 2p <<<"$out"); generation=$(sed -n 3p <<<"$out"); deployed=$(sed -n 4p <<<"$out")
+      if out=$(on ${lib.escapeShellArg (addressOf n)} 'systemctl show nixos-upgrade -p Result -p ExecMainExitTimestamp --value | paste -sd" "; systemctl --failed --no-legend --plain | wc -l; { readlink /nix/var/nix/profiles/system || echo "?"; readlink /run/current-system || echo "?"; nixos-version || echo "?"; } 2>/dev/null | paste -sd" "; cat /var/lib/nixlab/deployed 2>/dev/null || true; cat /run/nixlab/handover/* 2>/dev/null | sed "s/^/handover /" || true' 2>/dev/null); then
+        upgrade=$(sed -n 1p <<<"$out"); failed=$(sed -n 2p <<<"$out"); generation=$(sed -n 3p <<<"$out"); deployed=$(sed -n '4{/^handover /!p}' <<<"$out")
         printf '%-14s %-16s %-11s %-30s %s\n' ${lib.escapeShellArg n.hostname} ${lib.escapeShellArg (addressOf n)} yes "''${upgrade:--}" "$failed"
         # Its NixOS generation: the system profile's generation number, the
         # running system (/run/current-system) and its version.
@@ -93,6 +93,11 @@ mkTool {
           read -r sha result <<<"$deployed"
           printf '%-14s deployed %s (%s)\n' "" "''${sha:0:7}" "$result"
         fi
+        # The runtime switch's last word on this node, per app and step
+        # (lib/handover.nix): waiting, conflict, timeout, retired, ...
+        while read -r _ app role state detail; do
+          if [[ -n "$app" && "$state" != ok ]]; then printf '%-14s handover: %s %s %s %s\n' "" "$app" "$role" "$state" "$detail"; fi
+        done < <(grep '^handover ' <<<"$out" || true)
       else
         printf '%-14s %-16s %-11s\n' ${lib.escapeShellArg n.hostname} ${lib.escapeShellArg (addressOf n)} NO
       fi
@@ -139,6 +144,11 @@ mkTool {
       section "Longhorn volumes: not healthy"
       rows '!/healthy|detached +unknown/' "all healthy" -n longhorn-system get volumes.longhorn.io --no-headers -o custom-columns='NAME:.metadata.name,STATE:.status.state,ROBUSTNESS:.status.robustness'
     fi
+    # The runtime switch (lib/handover.nix): a takeover waiting or failing
+    # in an app's pod, a retire Job not done.
+    section "Handovers in progress"
+    rows '$3 != "<none>" || $4 != "<none>" { print "takeover " $1 "/" $2 ": " ($3 != "<none>" ? "waiting for its data since " $3 : $4) }' "no takeover waiting" get pods -A -l nixlab.dev/handover=take-over --no-headers -o custom-columns='NS:.metadata.namespace,POD:.metadata.name,RUNNING:.status.initContainerStatuses[?(@.name=="nixlab-handover")].state.running.startedAt,WAITING:.status.initContainerStatuses[?(@.name=="nixlab-handover")].state.waiting.reason'
+    rows '$3 != "1" { print "retire job " $1 "/" $2 ($4 != "<none>" ? ": failed " $4 " times" : ": running") }' "no retire job running" get jobs -A -l nixlab.dev/handover=retire --no-headers -o custom-columns='NS:.metadata.namespace,JOB:.metadata.name,DONE:.status.succeeded,FAILED:.status.failed'
     section "Pods not running"
     rows '!/Running|Completed/' "none" get pods -A --no-headers
     # A catalog app's NixOS image is built by the nodes, at their switch:

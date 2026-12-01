@@ -600,11 +600,10 @@
               "10.42.0.0/16"
               "192.168.1.10"
             ]
-          &&
-            lib.all (p: lib.hasInfix p native.systemd.services.nixlab-backup-nextcloud.script) [
-              "/var/lib/nextcloud|nextcloud-nextcloud-var-lib-nextcloud\n"
-              "/var/lib/nextcloud-dumps|nextcloud-nextcloud-var-lib-nextcloud-dumps\n"
-            ]
+          && lib.all (p: lib.hasInfix p native.systemd.services.nixlab-backup-nextcloud.script) [
+            "/var/lib/nextcloud|nextcloud-nextcloud-var-lib-nextcloud\n"
+            "/var/lib/nextcloud-dumps|nextcloud-nextcloud-var-lib-nextcloud-dumps\n"
+          ]
           && !(lib.hasInfix "postgresql" native.systemd.services.nixlab-backup-nextcloud.script)
         )
         "natively: the gateway's addresses trusted (this node, the pods, the nodes), backed up without the live database"
