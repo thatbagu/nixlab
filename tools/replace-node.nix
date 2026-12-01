@@ -16,7 +16,7 @@
 }:
 
 let
-  k8s = import ../modules/vars/derive.nix vars;
+  k8s = vars._nixlab.derived;
   # Settings with their defaults (modules/vars/options.nix): not written into
   # the new entry when they have them.
   defaults = {

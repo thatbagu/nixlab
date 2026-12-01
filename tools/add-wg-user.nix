@@ -15,7 +15,7 @@
 }:
 
 let
-  k8s = import ../modules/vars/derive.nix vars;
+  k8s = vars._nixlab.derived;
   usedIps = map (u: u.ip) (lib.attrValues vars.wireguardUsers);
   # Clients start at .2 (the server is .1).
   nextIp = lib.findFirst (ip: !lib.elem ip usedIps) null (map k8s.vpn.address (lib.range 2 254));

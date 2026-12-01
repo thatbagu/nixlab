@@ -5,7 +5,7 @@
 # the rest of nixlab reads, plus the settings your own modules add
 # (mkFlake's extraVarsModules, e.g. options for your apps, read in apps/ as
 # nixlab.vars.<name>). `vars._nixlab.derived` is what nixlab derives from
-# them (derived.nix), which the modules read as `vars` (derive.nix), and its
+# them (derived.nix), which the modules read as `vars` or `derived`, and its
 # `errors`: every mistake, wrong types and the checks across settings, at
 # once.
 { lib }:
