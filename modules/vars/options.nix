@@ -193,6 +193,13 @@ in
       description = "Your domain: apps are at https://<app>.<domain>. With Cloudflare, a domain it manages.";
     };
 
+    acmeEmail = mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      example = "you@example.org";
+      description = "Without Kubernetes, with Cloudflare: the email of the gateway's Let's Encrypt account. Null: admin@<domain>.";
+    };
+
     overrides = mkOption {
       type = types.attrsOf types.anything;
       default = { };
@@ -753,13 +760,25 @@ in
     k3s = section "k3s tuning (docs: Configuration, k3s)." {
       stableNodePasswords = enable "Reinstalled workers rejoin with the same node password (new clusters only)." false;
       leaderElection = mkOption {
-        type = types.nullOr (types.attrsOf types.str);
+        type = types.nullOr (
+          types.submodule {
+            options = {
+              leaseDuration = mkOption {
+                type = types.str;
+                default = "60s";
+                description = "With k3s.leaderElection set (longer leader election for masters on slow disks; `{ }` takes these defaults): how long a leader's lease lasts (Kubernetes' default: 15s).";
+              };
+              renewDeadline = mkOption {
+                type = types.str;
+                default = "40s";
+                description = "How long the leader keeps trying to renew it before it steps down (Kubernetes' default: 10s); shorter than leaseDuration.";
+              };
+            };
+          }
+        );
         default = null;
-        example = {
-          leaseDuration = "60s";
-          renewDeadline = "40s";
-        };
-        description = "Longer control-plane leader election, for masters on slow disks.";
+        example = { };
+        description = "Longer control-plane leader election, for masters on slow disks: { } for the longer defaults.";
       };
       deadNodeTolerationSeconds = mkOption {
         # ("300" too: a number in quotes, as it used to be taken.)

@@ -516,7 +516,20 @@ in
         (check (
           !config.ups.enable || d.isNode config.ups.node
         ) "ups.node must be the node the UPS is plugged into (one of your nodes)")
+        # (rathole needs somewhere to connect to.)
+        (check (!config.tunnel.enable || config.tunnel.server != "")
+          "tunnel.enable needs tunnel.server: the VPS's address and the tunnel's control port, like vps.example.com:2333"
+        )
       ]
+      # Without Kubernetes, Pi-hole runs on the first master and points every
+      # app's name at that machine's address.
+      ++ lib.optional (!d.kube && config.pihole.enable) (
+        let
+          first = nodesLib.firstMaster config;
+        in
+        check (first == null || first.address != null)
+          "pihole.enable without Kubernetes: give the first master its fixed address (nodes.${first.hostname}.address): Pi-hole points every app's name there"
+      )
       ++ map (
         r: check (d.isNode r) "tailscale.routers: \"${r}\" isn't one of your nodes"
       ) config.tailscale.routers

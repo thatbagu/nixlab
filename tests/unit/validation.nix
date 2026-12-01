@@ -410,6 +410,33 @@ in
     ) "a DDNS record outside its zone")
     (is (refused { cloudflare.publicIp = "home"; }) "a public IP that isn't one is refused")
     (is (refused { lanGatewayIp = "192.168.1.300"; }) "a lan gateway address that isn't one is refused")
+    (is (
+      lib.elem
+        "tunnel.enable needs tunnel.server: the VPS's address and the tunnel's control port, like vps.example.com:2333"
+        (k8sVars { tunnel.enable = true; }).errors
+      && !lib.any (lib.hasPrefix "tunnel.enable needs tunnel.server")
+        (k8sVars {
+          tunnel = {
+            enable = true;
+            server = "vps.example.com:2333";
+          };
+        }).errors
+    ) "the tunnel needs its server")
+    (is (
+      lib.elem
+        "pihole.enable without Kubernetes: give the first master its fixed address (nodes.tmaster.address): Pi-hole points every app's name there"
+        (k8sVars {
+          kubernetes.enable = false;
+          pihole.enable = true;
+        }).errors
+      && !lib.any (lib.hasPrefix "pihole.enable without Kubernetes")
+        (k8sVars {
+          kubernetes.enable = false;
+          pihole.enable = true;
+          nodes.tmaster.address = "192.168.1.10";
+        }).errors
+      && !lib.any (lib.hasPrefix "pihole.enable without Kubernetes") (k8sVars { }).errors
+    ) "Pi-hole without Kubernetes needs the first master's address")
   ];
 
   # The VPN and single sign-on: groups, the subnet, its users, ssoUser.
@@ -571,6 +598,19 @@ in
         };
       }).errors
     ) "an unknown Tailscale router is refused")
+    (is (
+      (k8sVars { k3s.leaderElection = { }; }).k3s.leaderElection == {
+        leaseDuration = "60s";
+        renewDeadline = "40s";
+      }
+      &&
+        (k8sVars { k3s.leaderElection.leaseDuration = "90s"; }).k3s.leaderElection == {
+          leaseDuration = "90s";
+          renewDeadline = "40s";
+        }
+      && (k8sVars { }).k3s.leaderElection == null
+      && refused { k3s.leaderElection.leaseDuraton = "90s"; }
+    ) "k3s.leaderElection: both durations have defaults, an unknown one is refused")
   ];
 
   # Apps that need something else on: the proxies, native forms.
