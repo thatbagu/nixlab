@@ -20,6 +20,7 @@ What goes wrong in practice, and what to run. Each entry is something that happe
 | A node is off | `nixlab wake <node>`, with `wakeOnLan` set for it. |
 | A node needs a clean reinstall | `nixlab reinstall <node>`. It works over SSH, encrypted or not, and Longhorn forgets the node's old disk afterwards. |
 | The nightly upgrade failed (the `NixlabUpgradeFailed` alert) | On that node: `journalctl -u nixos-upgrade` (with continuous deploys: `journalctl -u comin`). `nixlab status` shows each node's last deploy. The node keeps running its previous system until the next successful one. |
+| A node didn't upgrade (`NixlabUpgradeHeld`, `NixlabUpgradeSkipped`) | `journalctl -u nixos-upgrade` on it says which node it waited for. Held: a node before it failed; fix that one, or `nixlab upgrade --force`. See [Updates](./updates.md#one-node-at-a-time-for-real). |
 
 ## Apps
 
