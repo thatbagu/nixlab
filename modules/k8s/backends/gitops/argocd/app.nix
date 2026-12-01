@@ -10,6 +10,7 @@
 # struggles with etcd load, so no dex/notifications/applicationset, and every
 # component prefers worker nodes.
 let
+  inherit (import ../../../../../lib/images.nix { inherit lib; }) images;
   preferWorkers = {
     nodeAffinity = {
       type = "soft";
@@ -66,7 +67,7 @@ in
           extraContainers = [
             {
               name = "ksops";
-              image = "docker.io/viaductoss/ksops:v4.5.1@sha256:4def9fdd4e2f850265740ebe9592c5455d19b76891e88e602df8b52d74b95334";
+              image = images.ksops;
               command = [ "/var/run/argocd/argocd-cmp-server" ];
               securityContext = {
                 runAsNonRoot = true;

@@ -128,13 +128,13 @@ let
       envs.homelab.modules = [
         ../../modules/k8s/nixidy.nix
         # Helm charts, one pinned file each (nixidy's chartsDir layout):
-        # nixlab's in k8s/charts/, yours in chartsDir. Yours win on a clash, so
+        # nixlab's in pins/charts/, yours in chartsDir. Yours win on a clash, so
         # you can also hold back or move a platform chart. Modules get them as
         # charts.<repo>.<chart>.
         (
           { lib, ... }:
           {
-            nixidy.charts = lib.recursiveUpdate (lib.helm.mkChartAttrs ../../modules/k8s/charts) (
+            nixidy.charts = lib.recursiveUpdate (lib.helm.mkChartAttrs ../../pins/charts) (
               lib.optionalAttrs (chartsDir != null) (lib.helm.mkChartAttrs chartsDir)
             );
           }

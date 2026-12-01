@@ -6,6 +6,7 @@
 }:
 
 let
+  inherit (import ../../../../lib/images.nix { inherit lib; }) images;
   # Its fixed LAN address, the network stack's way (k8s/backends/network/).
   lb = ((import ../../backends/network { inherit lib; }).selected vars).lbService {
     ip = vars.ipPools.wireguard;
@@ -472,7 +473,7 @@ let
           initContainers = [
             {
               name = "setup-config";
-              image = "docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf";
+              image = images.alpine;
               command = [
                 "/bin/sh"
                 "-c"
@@ -498,7 +499,7 @@ let
             {
               name = "wireguard";
               # Pinned to a digest so the image can't change without a commit.
-              image = "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90";
+              image = images.wireguard;
               # Pinned by digest; also covers digest-stripped references (offline tests).
               imagePullPolicy = "IfNotPresent";
               env = [
@@ -583,7 +584,7 @@ let
             # The VPN-only HTTPS entrance (single sign-on, vpn apps), which
             # knows each VPN user by address.
             name = "caddy";
-            image = "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0";
+            image = images.caddy;
             # Caddy reads its certificates once, at start, and its admin API
             # (reload) is off: when cert-manager renews one, the process
             # restarts, or it would serve the old one until it expired. It
@@ -631,7 +632,7 @@ let
           ++ lib.optional vars.features.sso {
             # The OIDC provider, reachable only through Caddy (localhost).
             name = "dex";
-            image = "ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab";
+            image = images.dex;
             args = [
               "dex"
               "serve"

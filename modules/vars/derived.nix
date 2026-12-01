@@ -852,7 +852,12 @@ in
         lanGateway = config.lanGatewayIp;
       };
       piholeIp = d.ipPools.pihole;
-      versions.pihole = "2025.11.1";
+      # Its tag, from pins/images.nix.
+      versions.pihole =
+        let
+          i = import ../../lib/images.nix { inherit lib; };
+        in
+        (i.imageParts i.images.pihole).version;
       defaultReplicas = 1;
       tls = {
         defaultIssuer = if d.cloudflare then "letsencrypt-prod" else "homelab-ca";
