@@ -102,9 +102,11 @@ mkTool {
       exit 1
     fi
     user=${lib.escapeShellArg vars.username}
-    ssh_node=(ssh -o BatchMode=yes -o ConnectTimeout=8 "$user@$address")
-    ssh_root=(ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "root@$address")
-    ssh_master=(ssh -o BatchMode=yes -o ConnectTimeout=8 "$user@$otherAddress")
+    # NIXLAB_SSH: a stand-in for ssh (the tests).
+    SSH=''${NIXLAB_SSH:-ssh}
+    ssh_node=("$SSH" -o BatchMode=yes -o ConnectTimeout=8 "$user@$address")
+    ssh_root=("$SSH" -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "root@$address")
+    ssh_master=("$SSH" -o BatchMode=yes -o ConnectTimeout=8 "$user@$otherAddress")
     img=${installerImage}
     entry="nixlab-installer"
 
@@ -165,7 +167,7 @@ mkTool {
     if "''${ssh_node[@]}" sudo ${grub}/bin/grub-probe --target=abstraction /persist | grep -q cryptodisk; then
       netboot=1
       [[ -n $server ]] || { echo "$node is encrypted, and there's no other node to serve its installer from." >&2; exit 1; }
-      ssh_server=(ssh -o BatchMode=yes -o ConnectTimeout=8 "$user@$serverAddress")
+      ssh_server=("$SSH" -o BatchMode=yes -o ConnectTimeout=8 "$user@$serverAddress")
       "''${ssh_server[@]}" true || { echo "Can't reach $server ($serverAddress), which would serve the installer." >&2; exit 1; }
       echo "    $node is encrypted: its installer comes over the network from $server"
     else
@@ -310,7 +312,7 @@ mkTool {
       --ssh-option StrictHostKeyChecking=no --ssh-option UserKnownHostsFile=/dev/null
 
     echo "==> Waiting for $node to rejoin"
-    ssh_new=(ssh -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$user@$address")
+    ssh_new=("$SSH" -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$user@$address")
     for _ in $(seq 90); do "''${ssh_new[@]}" true 2>/dev/null && break; sleep 10; done
     "''${ssh_new[@]}" true 2>/dev/null || {
       echo "$node isn't reachable over SSH 15 minutes after installing: check its console (a disk or boot problem?). Nothing else was changed." >&2

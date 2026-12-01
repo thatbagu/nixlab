@@ -15,16 +15,29 @@
 }:
 
 let
-  addressOf = nixlab.nodes.sshAddress;
-  nodes = lib.attrValues vars.nodes;
-  masters = lib.filter (n: n.master or false) nodes;
-  user = vars.username;
+  # Reaching the nodes and the cluster (shared with nixlab exec).
+  cluster = import ./cluster.nix { inherit lib nixlab vars; };
+  inherit (cluster) addressOf nodes;
   # The catalog's apps and where each runs (from vars.nix: shown even when no
   # node answers).
   catalog = import ../modules/k8s/catalog.nix {
     inherit lib extraCatalog;
     userVars = vars;
   };
+  # What to do about a NixOS image not on its node yet: the nodes switch by
+  # themselves (continuous deploys, or nightly with autoUpgrade.imageSwitch:
+  # modules/nixos/base/auto-upgrade), else nix run .#upgrade.
+  au = {
+    enable = true;
+    mode = "nightly";
+    imageSwitch = true;
+  }
+  // (vars.autoUpgrade or { });
+  imageHint =
+    if au.enable && (au.mode == "continuous" || au.imageSwitch) then
+      "its node switches by itself within minutes (nix run .#upgrade does it at once)"
+    else
+      "run nix run .#upgrade (or wait for the nightly upgrade)";
   # Who reaches each (exposure): its own setting, else the entry's default.
   exposureOf = (import ../modules/vars/derive.nix vars).exposure.of;
   catalogLines = lib.mapAttrsToList (
@@ -50,10 +63,8 @@ mkTool {
     coreutils
   ];
   text = ''
-    SSH=''${NIXLAB_SSH:-ssh}
-    on() { $SSH -o BatchMode=yes -o ConnectTimeout=5 ${lib.escapeShellArg user}@"$1" "$2"; }
+    ${cluster.shell}
     section() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
-    masters=(${lib.concatMapStringsSep " " (n: lib.escapeShellArg (addressOf n)) masters})
     [[ ''${#masters[@]} -gt 0 ]] || { echo "No masters in vars.nix." >&2; exit 1; }
 
     ${lib.optionalString (catalogLines != [ ]) ''
@@ -92,7 +103,7 @@ mkTool {
     for m in "''${masters[@]}"; do
       on "$m" true 2>/dev/null || continue
       on "$m" 'bash -s' <<'REMOTE'
-    export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+    export KUBECONFIG=${cluster.kubeconfig}
     rc=0
     # kubectl's output, or its error (on stderr, marked as one).
     k() { local out; if out=$(kubectl "$@" 2>&1); then [ -z "$out" ] || printf '%s\n' "$out"; else printf 'ERROR: kubectl %s: %s\n' "$*" "$out" >&2; rc=1; return 1; fi; }
@@ -130,6 +141,10 @@ mkTool {
     fi
     section "Pods not running"
     rows '!/Running|Completed/' "none" get pods -A --no-headers
+    # A catalog app's NixOS image is built by the nodes, at their switch:
+    # the render can deploy it before (ErrImageNeverPull).
+    section "NixOS images not on their node yet"
+    rows '$3 == "ErrImageNeverPull" { img = $4; sub(/.*\//, "", img); print "catalog image " img " (" $1 "/" $2 ") is not on its node yet: ${imageHint}" }' "none" get pods -A -l nixlab.dev/kind=nixos-image --no-headers -o custom-columns='NS:.metadata.namespace,POD:.metadata.name,REASON:.status.containerStatuses[0].state.waiting.reason,IMAGE:.spec.containers[0].image'
     exit $rc
     REMOTE
       exit $?

@@ -109,6 +109,7 @@ let
     inherit (config.system.build) nixos-rebuild;
     shutdown = config.systemd.package;
     systemctl = config.systemd.package;
+    pendingFile = "/var/lib/nixlab-upgrade/pending";
     # A master reads the nodes with its admin kubeconfig, a worker with k3s'
     # controller credentials (gate.nix).
     readKubeconfig =
@@ -213,15 +214,18 @@ in
         script = lib.mkForce (lib.getExe gate.upgrade);
         serviceConfig.ExecStopPost = lib.getExe gate.report;
       };
-      # After a reboot for an upgrade: uncordon once Ready.
+      # After a reboot for an upgrade: uncordon once Ready. Only when a
+      # drain is pending, and never holding up the boot: Type=simple is
+      # started (not finished) for multi-user.target, which a oneshot
+      # waiting for k3s would block.
       nixlab-upgrade-rejoin = {
         description = "Uncordon this node after its upgrade's reboot";
         wantedBy = [ "multi-user.target" ];
         after = [ "k3s.service" ];
-        wants = [ "k3s.service" ];
         restartIfChanged = false;
+        unitConfig.ConditionPathExists = gate.args.pendingFile;
         serviceConfig = {
-          Type = "oneshot";
+          Type = "simple";
           ExecStart = lib.getExe gate.rejoin;
         };
       };
@@ -249,6 +253,8 @@ in
   };
   config.environment.persistence."/persist".directories = lib.mkIf cfg.enable (
     lib.optional metrics "/var/lib/nixlab-metrics"
+    # A drain pending across the upgrade's reboot (gate.nix).
+    ++ lib.optional gated "/var/lib/nixlab-upgrade"
     # comin's state: what it deployed, so a reboot doesn't redeploy.
     ++ lib.optional continuous "/var/lib/comin"
     # comin's last deploy; the commit imageSwitch last upgraded for.

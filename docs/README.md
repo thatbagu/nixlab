@@ -29,7 +29,7 @@ Many topics are in both, at different depths: [How It Works](./how-it-works.md) 
 **Apps**
 - An [App Catalog](./catalog.md): popular apps, each on with one line in `vars.nix`.
 - Any container image (`nixlab new-app`), Compose file or Helm chart, one file each; a PostgreSQL per app ([Adding Apps](./adding-charts.md)).
-- On Kubernetes, or natively on a machine (Podman or a NixOS module), and moved between the two with their data (`nixlab move-app`).
+- On Kubernetes, or natively on a machine (Podman or a NixOS module).
 - Every app at `https://<app>.<domain>` with a certificate and a DNS name; host devices (Zigbee sticks), outgoing traffic through a VPN provider, a login in front of any app.
 - Apps that edit their own config, like Home Assistant ([Apps That Change Their Own Config](./self-mutating-apps.md)).
 - Change anything about nixlab's own apps from `vars.nix` with `overrides` ([Customizing nixlab](./customizing.md)).

@@ -298,5 +298,112 @@
         }
       ];
     }
+    {
+      # Node a's memory is 4% free for 20 minutes (b's half); a pod
+      # crash-loops; a volume is 5% free for 40 minutes (another half).
+      interval = "1m";
+      input_series = [
+        {
+          series = ''node_memory_MemAvailable_bytes{instance="a"}'';
+          values = "4x60";
+        }
+        {
+          series = ''node_memory_MemTotal_bytes{instance="a"}'';
+          values = "100x60";
+        }
+        {
+          series = ''node_memory_MemAvailable_bytes{instance="b"}'';
+          values = "50x60";
+        }
+        {
+          series = ''node_memory_MemTotal_bytes{instance="b"}'';
+          values = "100x60";
+        }
+        {
+          series = ''kube_pod_container_status_waiting_reason{namespace="web",pod="api-1",container="api",reason="CrashLoopBackOff"}'';
+          values = "1x60";
+        }
+        {
+          series = ''kube_pod_container_status_waiting_reason{namespace="web",pod="ok-1",container="ok",reason="CrashLoopBackOff"}'';
+          values = "0x60";
+        }
+        {
+          series = ''kubelet_volume_stats_available_bytes{namespace="web",persistentvolumeclaim="full"}'';
+          values = "5x60";
+        }
+        {
+          series = ''kubelet_volume_stats_capacity_bytes{namespace="web",persistentvolumeclaim="full"}'';
+          values = "100x60";
+        }
+        {
+          series = ''kubelet_volume_stats_available_bytes{namespace="web",persistentvolumeclaim="roomy"}'';
+          values = "50x60";
+        }
+        {
+          series = ''kubelet_volume_stats_capacity_bytes{namespace="web",persistentvolumeclaim="roomy"}'';
+          values = "100x60";
+        }
+      ];
+      alert_rule_test = [
+        {
+          eval_time = "10m";
+          alertname = "NodeMemoryAlmostFull";
+          exp_alerts = [ ];
+        }
+        {
+          eval_time = "20m";
+          alertname = "NodeMemoryAlmostFull";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                instance = "a";
+              };
+              exp_annotations.summary = "a has 4% of its memory left";
+            }
+          ];
+        }
+        {
+          eval_time = "10m";
+          alertname = "KubePodCrashLooping";
+          exp_alerts = [ ];
+        }
+        {
+          eval_time = "20m";
+          alertname = "KubePodCrashLooping";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                namespace = "web";
+                pod = "api-1";
+                container = "api";
+                reason = "CrashLoopBackOff";
+              };
+              exp_annotations.summary = "web/api-1 (api) is crash-looping";
+            }
+          ];
+        }
+        {
+          eval_time = "20m";
+          alertname = "KubePersistentVolumeAlmostFull";
+          exp_alerts = [ ];
+        }
+        {
+          eval_time = "40m";
+          alertname = "KubePersistentVolumeAlmostFull";
+          exp_alerts = [
+            {
+              exp_labels = {
+                severity = "warning";
+                namespace = "web";
+                persistentvolumeclaim = "full";
+              };
+              exp_annotations.summary = "Volume web/full has 5% left";
+            }
+          ];
+        }
+      ];
+    }
   ];
 }
