@@ -30,7 +30,7 @@ let
   first = (import ../../lib { inherit lib; }).nodes.firstMaster userVars;
   # Where a native app runs unless its settings say: the first master.
   defaultNode = if first == null then null else first.hostname;
-  enabled = lib.filterAttrs (name: a: (a.enable or false) && catalog ? ${name}) (userVars.apps);
+  enabled = lib.filterAttrs (name: a: (a.enable or false) && catalog ? ${name}) userVars.apps;
   runtimeOf =
     name: a:
     cat.runtimeFor {
@@ -666,7 +666,7 @@ in
   ) (lib.filterAttrs (name: _: !(catalog.${name} ? module)) enabled);
   # Names in vars.nix apps that the catalog doesn't have. (A setting an
   # entry doesn't have is refused by its typed options: modules/vars.)
-  unknown = lib.filter (n: !(catalog ? ${n})) (lib.attrNames (userVars.apps));
+  unknown = lib.filter (n: !(catalog ? ${n})) (lib.attrNames userVars.apps);
   # Overrides for the side an app doesn't run on: kept (a runtime switch
   # takes them), but they don't apply. nixosImage for an entry with a
   # Kubernetes side of its own: ignored (that side is used).

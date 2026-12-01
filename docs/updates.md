@@ -67,9 +67,9 @@ To run the CI job now: Actions → **Weekly updates** → Run workflow.
 
 ## Nightly node upgrades
 
-Every node runs NixOS' `system.autoUpgrade` against `main` of `gitRepository`: it builds its own configuration from the repo and switches to it. It runs **one node at a time**, masters first (the first at `autoUpgrade.time`, default 03:30), then each next node `autoUpgrade.spacingMinutes` (15) later, so the cluster never loses several nodes at once.
+Every node runs NixOS' `system.autoUpgrade` against `main` of `gitRepository`: it builds its own configuration from the repo and switches to it. It runs **one node at a time**, masters first: the first at `autoUpgrade.time` (default 03:30), then each next node `autoUpgrade.spacingMinutes` (15) later, so the cluster never loses several nodes at once.
 
-A node **reboots only when its kernel or initrd changed**, and only inside `autoUpgrade.rebootWindow` (03:00–06:00, in the nodes' local time, `timezone`). [Backups](./backups.md) run before it by default, at 02:00 in the same time zone; if you move `backups.schedule`, keep it out of the window. Longhorn keeps every volume on 3 replicas, so one node rebooting doesn't take data offline; pods on it are restarted elsewhere or when it's back.
+A node **reboots only when its kernel or initrd changed**, and only inside `autoUpgrade.rebootWindow` (03:00–06:00, in the nodes' local time, `timezone`). [Backups](./backups.md) run before it by default, at 02:00 in the same time zone; if you move `backups.schedule`, keep it out of the window. Longhorn keeps every volume on 3 replicas, so one node rebooting doesn't take data offline.
 
 ```nix
 # vars.nix
@@ -77,6 +77,8 @@ autoUpgrade = {
   enable = true;
   time = "03:30";
   spacingMinutes = 15;
+  waitMinutes = 120; # with Kubernetes: how long a node waits for the ones before it
+  drainMinutes = 15; # with Kubernetes: how long its pods may take to leave before a reboot
   allowReboot = true;
   rebootWindow = {
     lower = "03:00";
@@ -85,9 +87,37 @@ autoUpgrade = {
 };
 ```
 
-Check a node: `systemctl status nixos-upgrade` and `journalctl -u nixos-upgrade`. A node that was off at its time catches up when it boots.
+Check a node: `systemctl status nixos-upgrade` and `journalctl -u nixos-upgrade`. A node that was off at its time catches up when it boots (with Kubernetes, once the nodes before it are done).
 
 **The nodes must be able to read your repository.** A public repository just works. For a private one, give the nodes a read-only token: add `access-tokens = github.com=<token>` to `nix.extraOptions` through a SOPS secret, or turn `autoUpgrade.enable` off and deploy with `colmena apply` yourself.
+
+### One node at a time, for real
+
+With Kubernetes, the start times are only when each node *starts*. Before upgrading, a node waits for the nodes before it:
+
+1. **It waits** until every node before it has upgraded since this node last tried, is Ready, and is schedulable again (back from its reboot). A slow build (no [binary cache](#faster-upgrades-a-binary-cache)) only makes the next nodes wait; they don't start on top of it.
+2. **It builds the same commit** as the node just before it (the first node builds `main` as it is). One commit goes down the order each night: a commit pushed during the rollout waits for the next night, and no node is ever ahead of the ones before it.
+3. **Before a reboot it drains itself:** it cordons itself and evicts its pods (not DaemonSets'), respecting PodDisruptionBudgets, and reboots once they're gone. When it's back and Ready, it uncordons itself. Longhorn refuses to let the node holding a volume's last healthy replica go (`node-drain-policy: block-if-contains-last-replica`); if the pods haven't left after `autoUpgrade.drainMinutes` (15), the node uncordons and doesn't reboot: the new system starts at its next boot, and the next night tries again.
+
+Each node keeps its state on its Node object, in the annotation `nixlab.dev/upgrade` (`<state> <commit> <started>`):
+
+```bash
+kubectl get nodes -o custom-columns='NODE:.metadata.name,UPGRADE:.metadata.annotations.nixlab\.dev/upgrade'
+```
+
+It writes that, cordons itself and evicts its own pods with its own kubelet credentials (Kubernetes lets a node change its own Node object and evict its own pods); it reads the other nodes with k3s' own controller credentials (a master with its admin kubeconfig). Nothing new to set up.
+
+**What stops a rollout:**
+
+| Situation | What the later nodes do | Shows as |
+|---|---|---|
+| A node before it **failed** its upgrade (or failed to boot the new system) | **Held:** they don't upgrade, until it succeeds | `NixlabUpgradeFailed` on that node, `NixlabUpgradeHeld` on the held ones, `ROLLOUT HELD` in their `journalctl -u nixos-upgrade` |
+| A node before it isn't done after `autoUpgrade.waitMinutes` (120): still building, not Ready, off | Skip the night (and the ones after them too) | `NixlabUpgradeSkipped` after 3 runs in a row |
+| A node's pods can't leave before its reboot | It doesn't reboot (its new system waits for its next boot); the rollout goes on | `DRAIN BLOCKED` in its journal; `NixlabUpgradeSkipped` after 3 runs in a row |
+
+**Unblocking:** a hold clears by itself once the failing node's next upgrade succeeds: fix the commit (push a new one), then `nixlab upgrade` runs the rollout now. To upgrade anyway, `nixlab upgrade --force` (every node, ignoring holds and waits) or `nixlab upgrade -- <node>` (that node alone, to `main` as it is). A node that's gone for good makes the nodes after it skip every night: remove it from `vars.nix`.
+
+The gate covers `nightly` mode with Kubernetes. **Without Kubernetes** (`kubernetes.enable = false`) there's no cluster to ask and no pods to drain: the nodes upgrade by the clock alone, as before, so give a slow node enough `spacingMinutes`. **Continuous deploys** (below) are staggered by time too.
 
 ### Continuous deploys
 
@@ -103,7 +133,7 @@ autoUpgrade = {
 
 - **A commit that fails to build or switch** leaves the node on its last good system, and `NixlabUpgradeFailed` fires (with monitoring on). Fix it in a new commit.
 - **No reboots:** a new kernel waits until the node next reboots.
-- **Staggered:** the first master deploys at once, and each next node `staggerSeconds` (60) after the one before, masters first. A commit that breaks the first nodes still reaches the others: for a cluster where that matters, keep `nightly`.
+- **Staggered:** the first master deploys at once, and each next node `staggerSeconds` (60) after the one before, masters first. That's by time only: nothing checks that the nodes before it succeeded, so a commit that breaks the first nodes still reaches the others. For a cluster where that matters, keep `nightly`, whose rollout stops at the first failure.
 - **What a node deployed:** `nix run .#status` shows each node's last deployed commit and whether it worked (from `/var/lib/nixlab/deployed`). `journalctl -u comin` shows each fetch and deploy, and `comin status` shows the current state.
 
 Kubernetes apps don't change: the GitOps controller deploys them from the rendered branch either way.
