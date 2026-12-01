@@ -7,6 +7,12 @@
 }:
 
 let
+  # The lab's DNS (core/dns/): its VPN-only names.
+  dns = (import ../../../core/dns { inherit lib; }).for {
+    derived = vars;
+    nixidy = config;
+  };
+
   commonServiceAccountConfig = {
     create = true;
   };
@@ -128,7 +134,7 @@ let
     # no route to read anyway).
     ++ vpnExcluded;
   };
-  vpnExcluded = map (host: "--exclude-domains=${host}") config.nixlab.gateway.vpnHosts;
+  vpnExcluded = map (host: "--exclude-domains=${host}") dns.vpnHosts;
 
   # Cloudflare specific configuration (unchanged)
   externalDnsCloudflareConfig = lib.recursiveUpdate externalDnsBase {

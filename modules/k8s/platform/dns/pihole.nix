@@ -8,9 +8,16 @@
 }:
 
 let
+  # What the lab's DNS serves, the same natively (core/dns/): here, the
+  # VPN-only names (routed ones come from ExternalDNS), the upstream, its
+  # admin password.
+  dns = (import ../../../core/dns { inherit lib; }).for {
+    derived = vars;
+    nixidy = config;
+  };
   # Its fixed LAN address, the network stack's way (k8s/backends/network/).
   lb = ((import ../../backends/network { inherit lib; }).selected vars).lbService {
-    ip = vars.ipPools.pihole;
+    ip = dns.server;
     sharingKey = "pihole-svc";
   };
   piholeDefaults = {
@@ -18,7 +25,8 @@ let
       inherit (nixlab.imageParts nixlab.images.pihole) repository;
       tag = vars.versions.pihole;
     };
-    DNS1 = vars.upstreamDns;
+    # (The chart takes one or two: DNS1, DNS2.)
+    DNS1 = lib.head dns.upstreams;
     persistentVolumeClaim = {
       enabled = true;
     };
@@ -54,27 +62,22 @@ let
     # one: anyone who can reach it could rewrite DNS for the LAN and VPN.
     admin = {
       enabled = true;
-      existingSecret = "pihole-admin";
-      passwordKey = "password";
+      existingSecret = dns.adminSecret.name;
+      passwordKey = dns.adminSecret.key;
     };
 
     dnsmasq = {
       customDnsEntries = [
         # Point local domain to Pi-hole IP
-        "address=/pihole.home/${vars.ipPools.pihole}"
+        "address=/pihole.home/${dns.server}"
       ]
-      ++
-        lib.optional vars.features.sso
-          # Single sign-on, also only through the VPN proxy.
-          "address=/${vars.sso.host}/${vars.vpn.serverIp}"
-      # Apps with exposure = "vpn": served by the VPN proxy too.
-      ++ map (host: "address=/${host}/${vars.vpn.serverIp}") config.nixlab.gateway.vpnHosts;
-      additionalHostsEntries = [
-        "${vars.ipPools.pihole} pihole.home"
-        "${vars.ipPools.pihole} pihole.test"
-        "${vars.ipPools.pihole} pihole.${vars.domain}"
-      ];
+      # The VPN-only names (single sign-on, apps with exposure = "vpn"):
+      # served by the VPN proxy.
+      ++ map (r: "address=/${r.name}/${r.address}") dns.records;
+      additionalHostsEntries = map (n: "${dns.server} ${n}") dns.selfNames;
     };
+    # (Its ad list is Pi-hole's own default, dns.blocklists' Steven Black,
+    # downloaded by Pi-hole.)
   };
 
   # Its web UI at http://pihole.home and http://pihole.test (LAN names,

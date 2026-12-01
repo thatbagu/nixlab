@@ -17,22 +17,14 @@
 
 let
   here = derived.core.pihole.node == hostname;
-  gatewayIp = derived.core.gateway.address;
-  vpnIp = derived.vpn.serverIp;
-  upstreams = lib.toList userVars.upstreamDns;
-  # What the gateway serves (modules/nixos/native/gateway): every routed
-  # native app, and the status page.
-  statusExposure = userVars.statusPage.exposure;
-  routes =
-    map (a: { inherit (a) host exposure; }) (
-      lib.filter (a: a.host != null && a.exposure != "none") (
-        lib.attrValues nixidyEnv.config.nixlab.nativeApps
-      )
-    )
-    ++ lib.optional (userVars.statusPage.enable && statusExposure != "none") {
-      host = "status.${userVars.domain}";
-      exposure = statusExposure;
-    };
+  # What the lab's DNS serves, the same on Kubernetes (core/dns/): here,
+  # every name the gateway serves as a record.
+  labDns = (import ../../../core/dns { inherit lib; }).for {
+    inherit derived userVars;
+    nixidy = nixidyEnv.config;
+  };
+  # nixpkgs' copy of each list (no download at boot: it updates with them).
+  blocklistFiles.stevenblack = "${pkgs.stevenblack-blocklist}/hosts";
 in
 {
   config = lib.mkIf here {
@@ -41,18 +33,18 @@ in
       openFirewallDNS = true;
       settings = {
         dns = {
-          inherit upstreams;
+          inherit (labDns) upstreams;
           listeningMode = "LOCAL";
           # https://<app>.<domain> -> the gateway's node, on the LAN (a vpn
           # app: at the VPN server's address, on the same node, through the
           # tunnel).
-          hosts = map (r: "${if r.exposure == "vpn" then vpnIp else gatewayIp} ${r.host}") routes;
+          hosts = map (r: "${r.address} ${r.name}") labDns.records;
         };
       };
     };
 
-    # Ad blocking: Steven Black's list (from nixpkgs: updates with it, no
-    # download at boot), loaded into Pi-hole's gravity database here. The
+    # Ad blocking: the lab's lists (labDns.blocklists: Steven Black's), from
+    # nixpkgs, loaded into Pi-hole's gravity database here. The
     # NixOS module's own list loading (services.pihole-ftl.lists) fails
     # against Pi-hole 6's API, so it stays unused.
     systemd.services.nixlab-pihole-blocklist = {
@@ -83,7 +75,10 @@ in
         ''
           set -eo pipefail
           [ -f ${gravity} ] || ${pihole} -g
-          sqlite3 ${gravity} "INSERT OR IGNORE INTO adlist (address, enabled, comment, type) VALUES ('file://${pkgs.stevenblack-blocklist}/hosts', 1, 'nixlab: Steven Black (from nixpkgs)', 0);"
+          ${lib.concatMapStringsSep "\n" (
+            l:
+            ''sqlite3 ${gravity} "INSERT OR IGNORE INTO adlist (address, enabled, comment, type) VALUES ('file://${blocklistFiles.${l.id}}', 1, 'nixlab: ${l.title} (from nixpkgs)', 0);"''
+          ) labDns.blocklists}
           ${pihole} -g
           # pihole -g tells FTL to reload the lists (SIGRTMIN), but an FTL that's
           # still starting up misses it and keeps serving without them. Until a
