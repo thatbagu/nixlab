@@ -3,10 +3,12 @@
 # the gate, the drain before a reboot and the uncordon after it, run in the
 # sandbox against a stand-in kubectl.
 {
+  baseVars,
   expect,
   is,
   labs,
   lib,
+  mkTools,
   object,
   pkgs,
   testLib,
@@ -594,6 +596,61 @@ in
           } > out 2>&1
           grep -cx staged run/outcome >/dev/null
           ! grep -q '^shutdown' ${log}
+        '';
+      }
+    ];
+  };
+
+  # nixlab upgrade: --force (and one node alone) skips the nodes' gate; a
+  # node that didn't upgrade (held) says so.
+  upgrades-tool = testLib.mkSandboxTest {
+    name = "upgrades-tool";
+    runtimeInputs = [
+      (mkTools { vars = baseVars; }).upgrade
+      pkgs.gnugrep
+    ];
+    setup = ''
+      mkdir repo && cd repo && touch flake.nix vars.nix
+      # Every node Ready, and held.
+      cat > fake-ssh <<'EOF'
+      #!/bin/sh
+      for a; do last=$a; done
+      echo "$last" >> "$HOME/ssh.log"
+      case $last in
+        *Ready*) echo True ;;
+        *"-p Result"*) echo success ;;
+        *outcome*) echo held ;;
+      esac
+      EOF
+      chmod +x fake-ssh
+      export NIXLAB_SSH=$PWD/fake-ssh
+    '';
+    steps = [
+      {
+        desc = "a plain run leaves the gate on, and says which node didn't upgrade";
+        succeed = ''
+          : > $HOME/ssh.log
+          nixlab-upgrade > out 2>&1
+          ! grep -q upgrade-force $HOME/ssh.log
+          grep -c "tworker didn't upgrade (held): journalctl -u nixos-upgrade on it says why; --force upgrades it anyway." out >/dev/null
+        '';
+      }
+      {
+        desc = "--force skips every node's gate, before starting it";
+        succeed = ''
+          : > $HOME/ssh.log
+          nixlab-upgrade --force > out 2>&1
+          [ "$(grep -c 'touch /run/nixlab-upgrade/force' $HOME/ssh.log)" = 2 ]
+          [ "$(grep -n -m1 'touch /run/nixlab-upgrade/force' $HOME/ssh.log | cut -d: -f1)" -lt "$(grep -n -m1 'systemctl start nixos-upgrade' $HOME/ssh.log | cut -d: -f1)" ]
+        '';
+      }
+      {
+        desc = "one node alone skips its gate too";
+        succeed = ''
+          : > $HOME/ssh.log
+          nixlab-upgrade tworker > out 2>&1
+          grep -c 'Upgrading tworker alone' out >/dev/null
+          [ "$(grep -c 'touch /run/nixlab-upgrade/force' $HOME/ssh.log)" = 1 ]
         '';
       }
     ];

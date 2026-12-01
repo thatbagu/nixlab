@@ -48,13 +48,20 @@ mkTool {
       esac
     done
     [[ $dry == 0 ]] || echo "Dry run: nothing changes."
-    ${lib.optionalString kube ''
-      # One node alone: it can't wait for the others (they aren't upgrading).
-      if [[ -n "$only" && $force == 0 ]]; then
-        force=1
-        echo "Upgrading $only alone: it builds main as it is, without waiting for the nodes before it."
-      fi
-    ''}
+    ${
+      if kube then
+        ''
+          # One node alone: it can't wait for the others (they aren't upgrading).
+          if [[ -n "$only" && $force == 0 ]]; then
+            force=1
+            echo "Upgrading $only alone: it builds main as it is, without waiting for the nodes before it."
+          fi
+        ''
+      else
+        ''
+          [[ $force == 0 ]] || echo "(--force: without Kubernetes there's no gate to skip.)"
+        ''
+    }
     ${
       if kube then
         ''

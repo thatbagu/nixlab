@@ -99,7 +99,7 @@ let
     waitSeconds = cfg.waitMinutes * 60;
     drainSeconds = cfg.drainMinutes * 60;
     nix = config.nix.package;
-    nixos-rebuild = config.system.build.nixos-rebuild;
+    inherit (config.system.build) nixos-rebuild;
     shutdown = config.systemd.package;
     # A master reads the nodes with its admin kubeconfig, a worker with k3s'
     # controller credentials (gate.nix).
