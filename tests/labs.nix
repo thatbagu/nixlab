@@ -141,6 +141,52 @@ let
         ;
     };
   mkTestLab = args: mkNixlab (testLabArgs args);
+  # A VM test's lab, with the VM tests' encrypted secrets (vm/secrets.yaml).
+  mkVmLab = args: mkTestLab ({ secretsFile = ./vm/secrets.yaml; } // args);
+
+  # A lab's node as a VM test machine (a module; memory, cores and diskSize
+  # as virtualisation's). The VM replaces the disko layout: /persist gets its
+  # own disk like on a real node (/dev/vdb, persist MiB; extraDisks come
+  # after it), where k3s' datastore and images live (impermanence). The
+  # published test-only key (vm/secrets.yaml is encrypted to it) goes where
+  # real nodes keep theirs, before sops-nix decrypts anything (sops-nix
+  # refuses a key file in the Nix store). images: preloaded into k3s, with
+  # its own (the VMs have no internet).
+  vmNode =
+    lab: name:
+    {
+      memory ? 2048,
+      persist ? 2048,
+      cores ? null,
+      diskSize ? null,
+      extraDisks ? [ ],
+      images ? null,
+    }:
+    {
+      imports = lab.modulesFor name;
+      virtualisation = {
+        memorySize = memory;
+        emptyDiskImages = [ persist ] ++ extraDisks;
+        fileSystems."/persist" = {
+          device = "/dev/vdb";
+          fsType = "ext4";
+          autoFormat = true;
+          neededForBoot = true;
+        };
+      }
+      // lib.optionalAttrs (cores != null) { inherit cores; }
+      // lib.optionalAttrs (diskSize != null) { inherit diskSize; };
+      system.activationScripts = {
+        vmTestAgeKey.text = ''
+          install -D -m 0400 ${./vm/age-key.txt} /persist/etc/sops-nix/keys.txt
+        '';
+        setupSecrets.deps = [ "vmTestAgeKey" ];
+        setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
+      };
+    }
+    // lib.optionalAttrs (images != null) {
+      services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    };
 
   # The master alone, at a fixed address (replace.nodes.tmaster).
   soloMaster = address: {
@@ -1248,6 +1294,8 @@ in
     testSecrets
     testLabArgs
     mkTestLab
+    mkVmLab
+    vmNode
     soloMaster
     singleNode
     nativeSingle

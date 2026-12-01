@@ -7,8 +7,9 @@
 # - from the master (inside lan.subnet), both answer
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   nativeSingle,
   soloMaster,
 }:
@@ -28,8 +29,7 @@ let
       }
       // extra
     );
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     overrides = nativeSingle // {
       # The LAN is the master's half of a /31 (.2 and .3): outside (.1) isn't
       # in it.
@@ -60,25 +60,12 @@ testLib.mkVmTest {
   nodeName = "tmaster";
   specialArgs = lab.specialArgsFor "tmaster";
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 2048;
-      cores = 2;
-      emptyDiskImages = [ 1024 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [
+      (vmNode lab "tmaster" {
+        cores = 2;
+        persist = 1024;
+      })
+    ];
     virtualisation.oci-containers.containers = lib.genAttrs [ "inside" "open" ] (_: {
       imageFile = whoamiImage;
     });

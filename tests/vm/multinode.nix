@@ -13,44 +13,28 @@
 {
   pkgs,
   lib,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   multinodeOverrides,
 }:
 
 let
   images = import ./images.nix { inherit pkgs; };
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     overrides = multinodeOverrides;
   };
   k = "k3s kubectl";
   machine = name: {
-    imports = lab.modulesFor name;
+    imports = [
+      (vmNode lab name {
+        cores = 2;
+        diskSize = 4096;
+        persist = 6144;
+        images = builtins.attrValues images.vm-multinode;
+      })
+    ];
     _module.args = lab.specialArgsFor name;
-    virtualisation = {
-      memorySize = 2048;
-      cores = 2;
-      diskSize = 4096;
-      emptyDiskImages = [ 6144 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
-    services.k3s.images = [
-      pkgs.k3s.passthru.airgap-images
-    ]
-    ++ builtins.attrValues images.vm-multinode;
   };
   # A pod pinned to a node (preloaded images keep only their tag).
   pod =

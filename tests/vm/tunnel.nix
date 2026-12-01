@@ -6,8 +6,9 @@
 # name: outside .1, tmaster .2, vps .3.
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   nativeSingle,
   soloMaster,
   whoamiNative,
@@ -15,8 +16,7 @@
 
 let
   whoamiImage = (import ./images.nix { inherit pkgs; }).vm-native-app.whoami;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     overrides = nativeSingle // {
       tunnel = {
         enable = true;
@@ -38,24 +38,7 @@ testLib.mkVmTest {
   nodeName = "tmaster";
   specialArgs = lab.specialArgsFor "tmaster";
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 2048;
-      emptyDiskImages = [ 2048 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [ (vmNode lab "tmaster" { }) ];
     virtualisation.oci-containers.containers.whoami.imageFile = whoamiImage;
   };
   extraNodes = {

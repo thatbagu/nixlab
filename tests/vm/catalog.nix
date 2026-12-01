@@ -4,8 +4,9 @@
 # CA), and answers again after a restart (its data where it's kept).
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   nativeSingle,
   soloMaster,
   name,
@@ -22,8 +23,7 @@ let
   inherit (pkgs) lib;
   catalog = import ../../catalog { inherit lib; };
   domain = "home.arpa";
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     overrides = nativeSingle // {
       inherit domain;
       # (A VPN-only app, Vaultwarden, as lan: here it's checked from the
@@ -60,26 +60,14 @@ testLib.mkVmTest {
   nodeName = "tmaster";
   specialArgs = lab.specialArgsFor "tmaster";
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = memory;
-      cores = 2;
-      diskSize = 8192;
-      emptyDiskImages = [ 4096 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [
+      (vmNode lab "tmaster" {
+        inherit memory;
+        cores = 2;
+        diskSize = 8192;
+        persist = 4096;
+      })
+    ];
     environment.systemPackages = [ pkgs.curl ];
   };
 

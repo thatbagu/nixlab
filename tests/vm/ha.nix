@@ -7,15 +7,15 @@
 #   scheduled and starts
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   haOverrides,
 }:
 
 let
   images = import ./images.nix { inherit pkgs; };
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     overrides = haOverrides;
   };
   k = "k3s kubectl";
@@ -23,30 +23,18 @@ let
   # module argument, so each machine gets its own (instead of the test's
   # shared specialArgs).
   machine = name: {
-    imports = lab.modulesFor name;
+    imports = [
+      (vmNode lab name {
+        memory = 2560;
+        cores = 2;
+        diskSize = 4096;
+        persist = 6144;
+        images = builtins.attrValues images.vm-ha;
+      })
+    ];
     _module.args = lab.specialArgsFor name;
-    virtualisation = {
-      memorySize = 2560;
-      cores = 2;
-      diskSize = 4096;
-      emptyDiskImages = [ 6144 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
     # Prove nothing needs mDNS.
     services.avahi.enable = pkgs.lib.mkForce false;
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ builtins.attrValues images.vm-ha;
   };
   # A check that all three nodes are Ready control-plane + etcd members.
   readyMasters =

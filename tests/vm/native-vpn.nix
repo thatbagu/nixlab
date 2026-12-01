@@ -11,8 +11,9 @@
 # Machines are numbered by name: alice .1, bob .2, tmaster .3.
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   nativeSingle,
   soloMaster,
 }:
@@ -42,8 +43,7 @@ let
       }
       // extra
     );
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     overrides = nativeSingle // {
       vpn.enable = true;
     };
@@ -79,24 +79,12 @@ testLib.mkVmTest {
   nodeName = "tmaster";
   specialArgs = lab.specialArgsFor "tmaster";
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 1536;
-      emptyDiskImages = [ 1024 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 1536;
+        persist = 1024;
+      })
+    ];
   };
   extraNodes = {
     alice = device;

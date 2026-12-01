@@ -8,9 +8,10 @@
 # move-app runs on the node itself: its SSH is a local shell.
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   mkTools,
   testLib,
+  vmNode,
   allLayersOff,
 }:
 
@@ -21,7 +22,6 @@ let
   # The same lab with the app on Kubernetes or native (the master: the
   # test network's only machine, .1).
   labArgs = runtime: {
-    secretsFile = ./secrets.yaml;
     overrides = allLayersOff // {
       nodes.tmaster.address = "192.168.1.1";
     };
@@ -48,7 +48,7 @@ let
       )
     ];
   };
-  runtimes = lib.genAttrs [ "kubernetes" "native" ] (runtime: mkTestLab (labArgs runtime));
+  runtimes = lib.genAttrs [ "kubernetes" "native" ] (runtime: mkVmLab (labArgs runtime));
   appsData = lib.mapAttrs (
     _: lab:
     pkgs.writeText "apps.json" (
@@ -86,35 +86,20 @@ let
   node =
     { config, extendModules, ... }:
     {
-      imports = runtimes.kubernetes.modulesFor "tmaster";
+      imports = [
+        (vmNode runtimes.kubernetes "tmaster" {
+          memory = 4096;
+          cores = 4;
+          diskSize = 8192;
+          persist = 8192;
+          images = builtins.attrValues images.vm-app-backups;
+        })
+      ];
       options.nixlabTest.nativeBuild = lib.mkOption {
         type = lib.types.bool;
         default = false;
       };
       config = {
-        virtualisation = {
-          memorySize = 4096;
-          cores = 4;
-          diskSize = 8192;
-          emptyDiskImages = [ 8192 ];
-          fileSystems."/persist" = {
-            device = "/dev/vdb";
-            fsType = "ext4";
-            autoFormat = true;
-            neededForBoot = true;
-          };
-        };
-        system.activationScripts = {
-          vmTestAgeKey.text = ''
-            install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-          '';
-          setupSecrets.deps = [ "vmTestAgeKey" ];
-          setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-        };
-        services.k3s.images = [
-          pkgs.k3s.passthru.airgap-images
-        ]
-        ++ builtins.attrValues images.vm-app-backups;
         modules.k8s.stripImageDigests = true;
         environment.systemPackages = [ pkgs.kubectl ];
         # Both builds can be switched to (VM tests leave this off).

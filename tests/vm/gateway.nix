@@ -10,16 +10,16 @@
 # Everything goes through nginxIp (MetalLB, as on a real LAN).
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   gatewayVmOverrides,
   gatewayVmApp,
 }:
 
 let
   images = import ./images.nix { inherit pkgs; };
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     overrides = gatewayVmOverrides;
     extraAppModules = [ gatewayVmApp ];
   };
@@ -34,30 +34,18 @@ testLib.mkVmTest {
   specialArgs = lab.specialArgsFor "tmaster";
 
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 4096;
-      cores = 4;
-      diskSize = 8192;
-      emptyDiskImages = [ 12288 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 4096;
+        cores = 4;
+        diskSize = 8192;
+        persist = 12288;
+        images = builtins.attrValues images.vm-gateway;
+      })
+    ];
     # MetalLB's speaker answers ARP for nginxIp and talks to its peers.
     networking.firewall.allowedTCPPorts = [ 7946 ];
     networking.firewall.allowedUDPPorts = [ 7946 ];
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ builtins.attrValues images.vm-gateway;
     # Preloaded images keep only their tag (no internet to resolve digests).
     modules.k8s.stripImageDigests = true;
     environment.systemPackages = [ pkgs.curl ];

@@ -15,16 +15,16 @@
 # The image path isn't run anywhere else: this is its end-to-end check.
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   allLayersOff,
 }:
 
 let
   inherit (pkgs) lib;
   images = (import ./images.nix { inherit pkgs; }).vm-native-app;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     overrides = allLayersOff // {
       metallb.enable = true;
       ingress.enable = true;
@@ -59,30 +59,18 @@ testLib.mkVmTest {
   specialArgs = lab.specialArgsFor "tmaster";
 
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 5120;
-      cores = 4;
-      diskSize = 12288;
-      emptyDiskImages = [ 12288 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 5120;
+        cores = 4;
+        diskSize = 12288;
+        persist = 12288;
+        # The platform's images; Forgejo's is built here (mkNixlab adds it).
+        images = builtins.attrValues images;
+      })
+    ];
     networking.firewall.allowedTCPPorts = [ 7946 ];
     networking.firewall.allowedUDPPorts = [ 7946 ];
-    # The platform's images; Forgejo's is built here (mkNixlab adds it).
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ builtins.attrValues images;
     modules.k8s.stripImageDigests = true;
     environment.systemPackages = [ pkgs.curl ];
   };

@@ -6,15 +6,15 @@
 # - restored into a brand-new volume, the data matches byte for byte
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   longhornVmOverrides,
 }:
 
 let
   images = import ./images.nix { inherit pkgs; };
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     overrides = longhornVmOverrides;
   };
   k = "k3s kubectl";
@@ -83,26 +83,15 @@ testLib.mkVmTest {
   specialArgs = lab.specialArgsFor "tmaster";
 
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 6144;
-      cores = 4;
-      diskSize = 12288;
-      emptyDiskImages = [ 16384 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 6144;
+        cores = 4;
+        diskSize = 12288;
+        persist = 16384;
+        images = builtins.attrValues images.vm-longhorn;
+      })
+    ];
     # The backup target: an NFS share on the machine itself (a NAS stand-in).
     services.nfs.server = {
       enable = true;
@@ -117,7 +106,6 @@ testLib.mkVmTest {
       2049
       111
     ];
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ builtins.attrValues images.vm-longhorn;
     # Preloaded images keep only their tag (no internet to resolve digests).
     modules.k8s.stripImageDigests = true;
   };

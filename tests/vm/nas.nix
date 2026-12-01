@@ -9,14 +9,14 @@
 # - after a reboot the pool is imported again, data intact
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
 }:
 
 let
   inherit (pkgs) lib;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     overrides.nas = {
       enable = true;
       node = "tmaster";
@@ -63,28 +63,16 @@ testLib.mkVmTest {
   specialArgs = lab.specialArgsFor "tmaster";
 
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 2048;
-      emptyDiskImages = [
-        1024
-        2048
-        2048
-      ]; # /persist, then the pool's two disks
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [
+      (vmNode lab "tmaster" {
+        persist = 1024;
+        # The pool's two disks.
+        extraDisks = [
+          2048
+          2048
+        ];
+      })
+    ];
     # Not under test here.
     services.k3s.enable = lib.mkForce false;
   };

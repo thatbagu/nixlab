@@ -10,14 +10,14 @@
 # - the node's tailnet identity is kept on /persist
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
 }:
 
 let
   inherit (pkgs) lib;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     overrides.tailscale = {
       enable = true;
       loginServer = "https://headscale";
@@ -44,27 +44,12 @@ testLib.mkVmTest {
   specialArgs = lab.specialArgsFor "tmaster";
 
   node = {
-    imports = lab.modulesFor "tmaster";
+    imports = [ (vmNode lab "tmaster" { }) ];
     virtualisation = {
       vlans = [
         1
         2
       ];
-      memorySize = 2048;
-      emptyDiskImages = [ 2048 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
     };
     services.tailscale.authKeyFile = lib.mkForce keyFile;
     security.pki.certificateFiles = [ "${cert}/cert.pem" ];

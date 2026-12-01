@@ -5,16 +5,16 @@
 # share is the same node directory, kept across reboots.
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   nativeSingle,
   soloMaster,
 }:
 
 let
   alpine = (import ./images.nix { inherit pkgs; }).vm-app-backups.alpine;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     overrides = nativeSingle;
     replace.nodes.tmaster = soloMaster "192.168.1.1";
     extraAppModules = [
@@ -35,24 +35,7 @@ testLib.mkVmTest {
   nodeName = "tmaster";
   specialArgs = lab.specialArgsFor "tmaster";
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 2048;
-      emptyDiskImages = [ 2048 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [ (vmNode lab "tmaster" { }) ];
     # Both services' image, offline.
     virtualisation.oci-containers.containers = {
       pair.imageFile = alpine;

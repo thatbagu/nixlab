@@ -4,8 +4,9 @@
 # container sees its device, and that the Kubernetes pod runs on the node.
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   allLayersOff,
 }:
 
@@ -13,8 +14,7 @@ let
   inherit (pkgs) lib;
   images = import ./images.nix { inherit pkgs; };
   alpine = images.vm-app-backups.alpine;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     overrides = allLayersOff // {
       nodes.tmaster.address = "192.168.1.1";
     };
@@ -61,30 +61,15 @@ testLib.mkVmTest {
   nodeName = "tmaster";
   specialArgs = lab.specialArgsFor "tmaster";
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 3072;
-      cores = 2;
-      diskSize = 8192;
-      emptyDiskImages = [ 4096 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
-    services.k3s.images = [
-      pkgs.k3s.passthru.airgap-images
-    ]
-    ++ builtins.attrValues images.vm-app-backups;
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 3072;
+        cores = 2;
+        diskSize = 8192;
+        persist = 4096;
+        images = builtins.attrValues images.vm-app-backups;
+      })
+    ];
     modules.k8s.stripImageDigests = true;
     virtualisation.oci-containers.containers.native.imageFile = alpine;
   };

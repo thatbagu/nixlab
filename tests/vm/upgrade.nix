@@ -9,7 +9,9 @@
 {
   pkgs,
   mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   inputs,
   allLayersOff,
   testLabArgs,
@@ -41,8 +43,7 @@ let
   after = (mkTestLab { }).nixidyEnv.environmentPackage;
 
   # The cluster itself: k3s and nothing else.
-  cluster = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  cluster = mkVmLab {
     overrides = allLayersOff;
   };
   k = "k3s kubectl";
@@ -95,27 +96,15 @@ testLib.mkVmTest {
   specialArgs = cluster.specialArgsFor "tmaster";
 
   node = {
-    imports = cluster.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 3072;
-      cores = 2;
-      diskSize = 4096;
-      emptyDiskImages = [ 8192 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ];
+    imports = [
+      (vmNode cluster "tmaster" {
+        memory = 3072;
+        cores = 2;
+        diskSize = 4096;
+        persist = 8192;
+        images = [ ];
+      })
+    ];
   };
 
   subtests = [

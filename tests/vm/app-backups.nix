@@ -7,14 +7,15 @@
 # - nixlab-restore brings back what was backed up, and starts the app again
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   appBackupsVm,
 }:
 
 let
   images = import ./images.nix { inherit pkgs; };
-  lab = mkTestLab (appBackupsVm // { secretsFile = ./secrets.yaml; });
+  lab = mkVmLab appBackupsVm;
   k = "k3s kubectl";
   notes = "${k} -n notes exec deploy/notes --";
 in
@@ -24,30 +25,15 @@ testLib.mkVmTest {
   specialArgs = lab.specialArgsFor "tmaster";
 
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 3072;
-      cores = 2;
-      diskSize = 8192;
-      emptyDiskImages = [ 8192 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
-    services.k3s.images = [
-      pkgs.k3s.passthru.airgap-images
-    ]
-    ++ builtins.attrValues images.vm-app-backups;
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 3072;
+        cores = 2;
+        diskSize = 8192;
+        persist = 8192;
+        images = builtins.attrValues images.vm-app-backups;
+      })
+    ];
     # Preloaded images keep only their tag (no internet to resolve digests).
     modules.k8s.stripImageDigests = true;
   };

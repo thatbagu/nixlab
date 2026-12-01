@@ -100,9 +100,9 @@ cd myinfra && nix flake check --override-input nixlab path:/path/to/nixlab
 
 | File | What's in it | Add here |
 |---|---|---|
-| `tests/labs.nix` | the fake cluster (`baseVars`, `mkTestLab`), its **variants** and the setups the VM tests start from, plus helpers for reading a lab (`master`, `object`, `apps`, ...) | a test configuration: an entry in `variants` gets its `render-<name>` and `eval-<name>` checks for free |
+| `tests/labs.nix` | the fake cluster (`baseVars`, `mkTestLab`), its **variants** and the setups the VM tests start from (`mkVmLab`, `vmNode`), plus helpers for reading a lab (`master`, `object`, `apps`, ...) | a test configuration: an entry in `variants` gets its `render-<name>` and `eval-<name>` checks for free |
 | `tests/unit/<area>.nix` | every check that doesn't boot a VM, one file per area (`gateway.nix`, `edge.nix`, `monitoring.nix`, `backups.nix`, `nodes.nix`, `validation.nix`, `catalog.nix`, ...; `lib-<name>.nix` for each file of `lib/`), each check named after what it covers | assertions about a lab (`expect "name" [ (is condition "what it means") ]`), or a sandbox test; a new file in `tests/unit/` is picked up by itself |
-| `tests/vm/default.nix` | the VM tests' registrations, each a `vm-<name>` check running `tests/vm/<name>.nix` | a VM test (and add its name to the `checks` job's `group` matrix in `.github/workflows/ci.yml`) |
+| `tests/vm/default.nix` | the VM tests' registrations, each a `vm-<name>` check running `tests/vm/<name>.nix` (`callTest ./<name>.nix { }`) | a VM test (and add its name to the `checks` job's `group` matrix in `.github/workflows/ci.yml`) |
 | `tests/lib.nix` | tests as data (below), and `expect`/`is` | |
 
 A test file is a function of the names it needs (`{ lib, labs, expect, is, ... }:`), taken from `labs.nix`, `lib.nix` and the flake, and returns its checks by name; a name defined twice is an error.
@@ -126,7 +126,8 @@ testLib.mkVmTest {
   name = "my-test";
   nodeName = "tmaster";
   specialArgs = lab.specialArgsFor "tmaster";
-  node.imports = lab.modulesFor "tmaster";
+  # The lab's node as a VM (labs.nix: memory, its /persist disk, preloaded images).
+  node.imports = [ (vmNode lab "tmaster" { memory = 4096; }) ];
   subtests = [
     {
       name = "the app runs";

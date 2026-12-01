@@ -6,44 +6,30 @@
 # machine is what the app has on the new one.
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   appBackupsVm,
 }:
 
 let
   inherit (pkgs) lib;
   images = import ./images.nix { inherit pkgs; };
-  lab = mkTestLab (appBackupsVm // { secretsFile = ./secrets.yaml; });
+  lab = mkVmLab appBackupsVm;
   k = "k3s kubectl";
   notes = "${k} -n notes exec deploy/notes --";
 
   # The lab's master; tnew is the same machine rebuilt from the repository.
   machine = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 3072;
-      cores = 2;
-      diskSize = 8192;
-      emptyDiskImages = [ 8192 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
-    services.k3s.images = [
-      pkgs.k3s.passthru.airgap-images
-    ]
-    ++ builtins.attrValues images.vm-app-backups;
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 3072;
+        cores = 2;
+        diskSize = 8192;
+        persist = 8192;
+        images = builtins.attrValues images.vm-app-backups;
+      })
+    ];
     modules.k8s.stripImageDigests = true;
   };
 in

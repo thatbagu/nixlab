@@ -9,15 +9,15 @@
 #   Envoy listeners), and the Gateway uses the new class
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   allLayersOff,
 }:
 
 let
   inherit (pkgs) lib;
   labArgs = impl: {
-    secretsFile = ./secrets.yaml;
     overrides = allLayersOff // {
       gitops.enable = true;
       ingress = {
@@ -45,8 +45,8 @@ let
     ];
   };
   labs = {
-    traefik = mkTestLab (labArgs "traefik");
-    cilium = mkTestLab (labArgs "cilium");
+    traefik = mkVmLab (labArgs "traefik");
+    cilium = mkVmLab (labArgs "cilium");
   };
   envOf = impl: labs.${impl}.nixidyEnv.environmentPackage;
   # Only what this lab runs: k3s imports every preloaded image before it
@@ -135,33 +135,21 @@ testLib.mkVmTest {
   node =
     { config, extendModules, ... }:
     {
-      imports = labs.traefik.modulesFor "tmaster";
+      imports = [
+        (vmNode labs.traefik "tmaster" {
+          memory = 8192;
+          cores = 6;
+          diskSize = 8192;
+          persist = 8192;
+          images = preloaded;
+        })
+      ];
       options.nixlabTest.impl = lib.mkOption {
         type = lib.types.str;
         default = "traefik";
       };
       config = {
         _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.traefik.specialArgsFor "tmaster");
-        virtualisation = {
-          memorySize = 8192;
-          cores = 6;
-          diskSize = 8192;
-          emptyDiskImages = [ 8192 ];
-          fileSystems."/persist" = {
-            device = "/dev/vdb";
-            fsType = "ext4";
-            autoFormat = true;
-            neededForBoot = true;
-          };
-        };
-        system.activationScripts = {
-          vmTestAgeKey.text = ''
-            install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-          '';
-          setupSecrets.deps = [ "vmTestAgeKey" ];
-          setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-        };
-        services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ preloaded;
         modules.k8s.stripImageDigests = true;
         system.switch.enable = true;
         environment.systemPackages = [
