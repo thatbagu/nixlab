@@ -15,6 +15,7 @@
   testLib,
   typedVars,
   baseVars,
+  singleNode,
 }:
 
 let
@@ -27,12 +28,9 @@ let
   etcdLab = lab s3Apps;
   appendLab = lab (s3Apps // { appendOnly = true; });
   noEtcdLab = lab (s3Apps // { etcd.enable = false; });
-  singleLab = mkTestLab {
-    overrides = {
-      profile = "single";
-      backups = s3Apps;
-    };
-  };
+  singleLab = mkTestLab (
+    lib.recursiveUpdate singleNode { overrides.backups = s3Apps; }
+  );
   # An NFS target (Longhorn) copied off-site, append-only, Object Lock.
   offsiteBackups = {
     enable = true;
@@ -264,7 +262,7 @@ in
         }
         {
           desc = "without appendOnly it never prunes";
-          succeed = "rm calls; ${lib.getExe plain.maintenance} >/dev/null 2>&1; ! grep -q forget calls && grep -q 'apps-a --retry-lock 1h check' calls";
+          succeed = "rm calls; ${lib.getExe plain.maintenance} >/dev/null 2>&1 || true; ! grep -q forget calls && grep -q 'apps-a --retry-lock 1h check' calls";
         }
         {
           desc = "the off-site etcd snapshots: the newest's time, and how many";

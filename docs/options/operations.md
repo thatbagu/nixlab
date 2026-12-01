@@ -9,6 +9,8 @@ Backups of your volumes, and alerts when something goes wrong. All of these go i
 
 Backups of the volumes (docs: Backups). More in the [guide](../backups.md), including settings not listed here.
 
+- **`backups.appendOnly`**: The cluster's S3 keys can't delete backups: create backup_s3_* without delete rights (docs: Backups), and old backups are pruned from the master, with a second key (backup_prune_s3_*) the cluster never gets. Needs an nfs:// target if Longhorn backs up (it prunes its own backups).
+  <br>*boolean*, default `false`
 - **`backups.apps.enable`**: Back up each app's volumes.
   <br>*boolean*, default `false`
 - **`backups.apps.retain.daily`**: The newest of each of this many days.
@@ -27,6 +29,16 @@ Backups of the volumes (docs: Backups). More in the [guide](../backups.md), incl
   <br>*string*, default `"30 1 * * *"`
 - **`backups.enable`**: Back up every Longhorn volume.
   <br>*boolean*, default `false`
+- **`backups.etcd.enable`**: Take them when backups (or per-app backups) go to S3.
+  <br>*boolean*, default `true`
+- **`backups.etcd.retain`**: How many snapshots of each master the bucket keeps.
+  <br>*unsigned integer, meaning &gt;=0*, default `28`
+- **`backups.etcd.schedule`**: When (cron, in the nodes' time zone).
+  <br>*string*, default `"0 */6 * * *"`
+- **`backups.immutable.days`**: How long each object version is locked (0: no Object Lock). The off-site copy sets it on what it uploads; for the rest it's the bucket's default retention.
+  <br>*unsigned integer, meaning &gt;=0*, default `0`
+- **`backups.maintenance.schedule`**: When (systemd calendar, in the nodes' time zone): after the nightly backups and upgrades.
+  <br>*string*, default `"*-*-* 07:00:00"`
 - **`backups.offsite.enable`**: Copy the backups off-site.
   <br>*boolean*, default `false`
 - **`backups.offsite.s3Endpoint`**: An S3-compatible service's endpoint for it (empty: AWS).

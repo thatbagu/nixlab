@@ -179,31 +179,31 @@ in
     {
       # Off-site etcd snapshots: one every 6 hours (ok), the last a day and
       # more ago (old), none at all (none), a bucket that can't be listed.
-      interval = "1h";
+      interval = "1m";
       input_series = [
         {
           series = ''nixlab_etcd_snapshot_offsite_last_timestamp_seconds{instance="ok"}'';
-          values = "0+3600x40";
+          values = "0+60x2000";
         }
         {
           series = ''nixlab_etcd_snapshot_offsite_last_timestamp_seconds{instance="old"}'';
-          values = "0x40";
+          values = "0x2000";
         }
         {
           series = ''nixlab_etcd_snapshot_offsite_count{instance="ok"}'';
-          values = "5x40";
+          values = "5x2000";
         }
         {
           series = ''nixlab_etcd_snapshot_offsite_count{instance="none"}'';
-          values = "0x40";
+          values = "0x2000";
         }
         {
           series = ''nixlab_etcd_snapshot_offsite_list_success{instance="ok"}'';
-          values = "1x40";
+          values = "1x2000";
         }
         {
           series = ''nixlab_etcd_snapshot_offsite_list_success{instance="denied"}'';
-          values = "0x40";
+          values = "0x2000";
         }
       ];
       alert_rule_test =
