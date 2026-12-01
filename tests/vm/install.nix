@@ -13,15 +13,25 @@
 # SSH host key (remote unlock).
 {
   pkgs,
+  allLayersOff,
+  baseVars,
   mkTestLab,
+  mkTools,
   testLib,
-  overrides,
-  install,
   encrypted ? false,
 }:
 
 let
   inherit (pkgs) lib;
+  # Just k3s, and the worker installs onto the target VM's empty second disk
+  # (encrypted: with nodes.tworker.encrypt).
+  overrides = lib.recursiveUpdate (
+    allLayersOff
+    // {
+      nodes.tworker.disk = "/dev/vdb";
+    }
+  ) (lib.optionalAttrs encrypted { nodes.tworker.encrypt = true; });
+  inherit (mkTools { vars = lib.recursiveUpdate baseVars overrides; }) install;
   lab = mkTestLab (
     { inherit overrides; } // lib.optionalAttrs encrypted { secretsFile = ./secrets.yaml; }
   );

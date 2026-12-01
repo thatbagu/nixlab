@@ -9,6 +9,8 @@
   pkgs,
   mkTestLab,
   testLib,
+  nativeSingle,
+  soloMaster,
 }:
 
 let
@@ -29,26 +31,12 @@ let
     );
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    overrides = {
-      profile = "single";
-      kubernetes.enable = false;
-      # Certificates from Caddy's internal CA (the VMs are offline).
-      cloudflare.enable = false;
-      pihole.enable = false;
+    overrides = nativeSingle // {
       # The LAN is the master's half of a /31 (.2 and .3): outside (.1) isn't
       # in it.
       lan.subnet = "192.168.1.2/31";
     };
-    replace.nodes.tmaster = {
-      hostname = "tmaster";
-      master = true;
-      disk = "/dev/vda";
-      tags = [
-        "homelab"
-        "master"
-      ];
-      address = "192.168.1.2";
-    };
+    replace.nodes.tmaster = soloMaster "192.168.1.2";
     extraAppModules = [
       (
         { nixlab, ... }:

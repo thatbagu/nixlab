@@ -17,7 +17,7 @@
   pkgs,
   mkTestLab,
   testLib,
-  overrides,
+  allLayersOff,
 }:
 
 let
@@ -25,7 +25,20 @@ let
   images = (import ./images.nix { inherit pkgs; }).vm-native-app;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    inherit overrides;
+    overrides = allLayersOff // {
+      metallb.enable = true;
+      ingress.enable = true;
+      certManager.enable = true;
+      # (The test network's only machine: .1.)
+      nodes.tmaster.address = "192.168.1.1";
+      apps.forgejo = {
+        enable = true;
+        nixosImage = true;
+        # Its timer: checked 2 minutes after boot (no internet: it fails
+        # to mirror, and says so).
+        mirrors = [ "https://example.invalid/nixlab.git" ];
+      };
+    };
   };
   k = "k3s kubectl";
   ns = "${k} -n forgejo";

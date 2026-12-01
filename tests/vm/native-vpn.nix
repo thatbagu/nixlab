@@ -13,8 +13,8 @@
   pkgs,
   mkTestLab,
   testLib,
-  overrides,
-  replace,
+  nativeSingle,
+  soloMaster,
 }:
 
 let
@@ -44,7 +44,10 @@ let
     );
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    inherit overrides replace;
+    overrides = nativeSingle // {
+      vpn.enable = true;
+    };
+    replace.nodes.tmaster = soloMaster "192.168.1.3";
     extraAppModules = [
       (vpnApp "vault" 8090 { })
       (vpnApp "fam" 8091 { vpnGroups = [ "family" ]; })

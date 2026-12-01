@@ -4,8 +4,8 @@
 #   unit/      every check that doesn't boot a VM, one file per area
 #   vm/        the NixOS VM tests (vm/default.nix registers them)
 # A test file is a function of the names it needs, from labs.nix, lib.nix and
-# the flake (pkgs, lib, mkTestLab, labs, expect, is, ...), and returns checks
-# by name. A file added to unit/ is picked up by itself.
+# the flake (pkgs, lib, mkTestLab, labs, expect, is, callTest, ...), and
+# returns checks by name. A file added to unit/ is picked up by itself.
 {
   inputs,
   pkgs,
@@ -40,9 +40,14 @@ let
       testLib
       ;
     inherit (testLib) expect is;
+    inherit callTest;
   };
-  callTests = file: import file (builtins.intersectAttrs (builtins.functionArgs (import file)) scope);
-  unitTests = lib.mapAttrsToList (file: _: callTests ./unit/${file}) (
+  # A test file, given the names it asks for from scope, and args (which
+  # take precedence: what differs between two tests from one file).
+  callTest =
+    file: args:
+    import file (builtins.intersectAttrs (builtins.functionArgs (import file)) scope // args);
+  unitTests = lib.mapAttrsToList (file: _: callTest ./unit/${file} { }) (
     lib.filterAttrs (file: type: type == "regular" && lib.hasSuffix ".nix" file) (
       builtins.readDir ./unit
     )
@@ -88,5 +93,5 @@ merge (
     hosts
   ]
   ++ unitTests
-  ++ [ (callTests ./vm) ]
+  ++ [ (callTest ./vm { }) ]
 )

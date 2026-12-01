@@ -6,14 +6,14 @@
   pkgs,
   mkTestLab,
   testLib,
-  overrides,
+  allLayersOff,
 }:
 
 let
   images = (import ./images.nix { inherit pkgs; }).vm-app-backups;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    inherit overrides;
+    overrides = allLayersOff;
     extraAppModules = [
       (
         { nixlab, ... }:

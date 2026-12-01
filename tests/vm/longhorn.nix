@@ -8,14 +8,14 @@
   pkgs,
   mkTestLab,
   testLib,
-  overrides,
+  longhornVmOverrides,
 }:
 
 let
   images = (import ./images.nix { inherit pkgs; }).vm-longhorn;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    inherit overrides;
+    overrides = longhornVmOverrides;
   };
   k = "k3s kubectl";
   lh = "${k} -n longhorn-system";

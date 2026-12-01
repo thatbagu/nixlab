@@ -7,8 +7,8 @@
   pkgs,
   mkTestLab,
   testLib,
-  overrides,
-  replace,
+  nativeSingle,
+  soloMaster,
 }:
 
 let
@@ -16,7 +16,8 @@ let
     .vm-app-backups.alpine;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    inherit overrides replace;
+    overrides = nativeSingle;
+    replace.nodes.tmaster = soloMaster "192.168.1.1";
     extraAppModules = [
       (
         { nixlab, ... }:

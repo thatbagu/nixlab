@@ -12,7 +12,7 @@
   testLib,
   inputs,
   allLayersOff,
-  labArgs,
+  testLabArgs,
 }:
 
 let
@@ -35,7 +35,7 @@ let
   # Only the arguments that release takes: newer ones (secretsDir,
   # extraCatalog, ...) it would refuse.
   before =
-    (previousMkNixlab (builtins.intersectAttrs (builtins.functionArgs previousMkNixlab) labArgs))
+    (previousMkNixlab (builtins.intersectAttrs (builtins.functionArgs previousMkNixlab) (testLabArgs { })))
     .nixidyEnv.environmentPackage;
   after = (mkTestLab { }).nixidyEnv.environmentPackage;
 

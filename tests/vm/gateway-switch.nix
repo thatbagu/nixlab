@@ -11,11 +11,39 @@
   pkgs,
   mkTestLab,
   testLib,
-  labArgs,
+  allLayersOff,
 }:
 
 let
   inherit (pkgs) lib;
+  labArgs = impl: {
+    secretsFile = ./secrets.yaml;
+    overrides = allLayersOff // {
+      gitops.enable = true;
+      ingress = {
+        enable = true;
+        implementation = impl;
+      };
+      certManager.enable = true;
+      cloudflare.enable = false;
+      network.stack = "cilium";
+      nodes.tmaster.address = "192.168.1.1";
+      gitRepository = "http://192.168.1.1:8000/rendered.git";
+    };
+    # Public: on the main Gateway (nginxIp) with either implementation
+    # (with Cilium's, a lan app moves to the lan Gateway's address).
+    extraAppModules = [
+      (
+        { nixlab, ... }:
+        nixlab.webApp {
+          name = "whoami";
+          image = "docker.io/traefik/whoami:v1.11.0";
+          port = 80;
+          exposure = "public";
+        }
+      )
+    ];
+  };
   labs = {
     traefik = mkTestLab (labArgs "traefik");
     cilium = mkTestLab (labArgs "cilium");

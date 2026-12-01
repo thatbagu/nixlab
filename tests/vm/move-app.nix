@@ -11,7 +11,7 @@
   mkTestLab,
   mkTools,
   testLib,
-  labArgs,
+  allLayersOff,
 }:
 
 let
@@ -19,6 +19,36 @@ let
   images = (import ./images.nix { inherit pkgs; }).vm-app-backups;
   alpine = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json))
     .vm-app-backups.alpine;
+  # The same lab with the app on Kubernetes or native (the master: the
+  # test network's only machine, .1).
+  labArgs = runtime: {
+    secretsFile = ./secrets.yaml;
+    overrides = allLayersOff // {
+      nodes.tmaster.address = "192.168.1.1";
+    };
+    extraAppModules = [
+      (
+        { nixlab, ... }:
+        nixlab.app (
+          {
+            name = "notes";
+            port = 8080;
+            image = "docker.io/library/alpine:3.22";
+            # Listens on its port (webApp's readiness check), and stays up if nc exits.
+            command = [
+              "sh"
+              "-c"
+              "nc -lk -p 8080 -e true; sleep infinity"
+            ];
+            host = null;
+            state."/data" = "1Gi";
+            inherit runtime;
+          }
+          // (if runtime == "native" then { node = "tmaster"; } else { })
+        )
+      )
+    ];
+  };
   runtimes = lib.genAttrs [ "kubernetes" "native" ] (runtime: mkTestLab (labArgs runtime));
   appsData = lib.mapAttrs (
     _: lab:

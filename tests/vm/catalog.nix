@@ -6,6 +6,8 @@
   pkgs,
   mkTestLab,
   testLib,
+  nativeSingle,
+  soloMaster,
   name,
   apps,
   memory ? 3072,
@@ -22,12 +24,8 @@ let
   domain = "home.arpa";
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    overrides = {
-      profile = "single";
-      kubernetes.enable = false;
-      cloudflare.enable = false;
+    overrides = nativeSingle // {
       inherit domain;
-      pihole.enable = false;
       # (A VPN-only app, Vaultwarden, as lan: here it's checked from the
       # machine itself, without a VPN.)
       apps = lib.genAttrs apps (
@@ -38,16 +36,7 @@ let
         // lib.optionalAttrs ((catalog.${app}.meta.exposure or "lan") == "vpn") { exposure = "lan"; }
       );
     };
-    replace.nodes.tmaster = {
-      hostname = "tmaster";
-      master = true;
-      disk = "/dev/vda";
-      tags = [
-        "homelab"
-        "master"
-      ];
-      address = "192.168.1.1";
-    };
+    replace.nodes.tmaster = soloMaster "192.168.1.1";
   };
   rootCa = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";
   native = lab.nixidyEnv.config.nixlab.nativeApps;

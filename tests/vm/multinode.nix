@@ -15,14 +15,14 @@
   lib,
   mkTestLab,
   testLib,
-  overrides,
+  multinodeOverrides,
 }:
 
 let
   images = (import ./images.nix { inherit pkgs; }).vm-multinode;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    inherit overrides;
+    overrides = multinodeOverrides;
   };
   k = "k3s kubectl";
   machine = name: {

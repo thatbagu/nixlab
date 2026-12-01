@@ -9,9 +9,9 @@
   pkgs,
   mkTestLab,
   testLib,
-  overrides,
-  replace ? { },
-  extraAppModules,
+  nativeSingle,
+  soloMaster,
+  whoamiNative,
 }:
 
 let
@@ -20,7 +20,13 @@ let
     .vm-native-app.whoami;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    inherit overrides replace extraAppModules;
+    overrides = nativeSingle // {
+      pihole.enable = true;
+      statusPage.enable = true;
+      upstreamDns = "127.0.0.2#5399";
+    };
+    replace.nodes.tmaster = soloMaster "192.168.1.1";
+    extraAppModules = [ (whoamiNative { }) ];
   };
   host = "whoami.yourdomain.example.com";
   rootCa = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";

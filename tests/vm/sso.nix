@@ -15,7 +15,7 @@
   pkgs,
   mkTestLab,
   testLib,
-  overrides,
+  ssoVmOverrides,
 }:
 
 let
@@ -23,7 +23,7 @@ let
   images = (import ./images.nix { inherit pkgs; }).vm-sso;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    inherit overrides;
+    overrides = ssoVmOverrides;
   };
   domain = "yourdomain.example.com";
   authHost = "auth.${domain}";

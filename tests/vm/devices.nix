@@ -6,7 +6,7 @@
   pkgs,
   mkTestLab,
   testLib,
-  overrides,
+  allLayersOff,
 }:
 
 let
@@ -16,7 +16,9 @@ let
     .vm-app-backups.alpine;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    inherit overrides;
+    overrides = allLayersOff // {
+      nodes.tmaster.address = "192.168.1.1";
+    };
     extraAppModules = [
       (
         { nixlab, ... }:

@@ -13,8 +13,7 @@
   pkgs,
   mkTestLab,
   testLib,
-  overrides,
-  extraAppModules,
+  nativeAppVm,
 }:
 
 let
@@ -24,7 +23,7 @@ let
     .vm-native-app.whoami;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    inherit overrides extraAppModules;
+    inherit (nativeAppVm) overrides extraAppModules;
   };
   k = "k3s kubectl";
   ip = "192.168.1.193"; # nginxIp: the gateway (MetalLB)

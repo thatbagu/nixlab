@@ -11,11 +11,43 @@
   pkgs,
   mkTestLab,
   testLib,
-  labArgs,
+  allLayersOff,
 }:
 
 let
   inherit (pkgs) lib;
+  labArgs = engine: {
+    secretsFile = ./secrets.yaml;
+    overrides = allLayersOff // {
+      gitops = {
+        enable = true;
+        inherit engine;
+      };
+      cloudflare.enable = false;
+      gitRepository = "http://192.168.1.1:8000/rendered.git";
+    };
+    extraAppModules = [
+      (
+        { nixlab, ... }:
+        nixlab.webApp {
+          name = "notes";
+          image = import ./image-ref.nix "vm-app-backups" "alpine";
+          # Keeps a port open (webApp's readiness check connects to it).
+          command = [
+            "nc"
+            "-lk"
+            "-p"
+            "80"
+            "-e"
+            "true"
+          ];
+          port = 80;
+          host = null;
+          storage."/data" = "1Gi";
+        }
+      )
+    ];
+  };
   labs = {
     argocd = mkTestLab (labArgs "argocd");
     flux = mkTestLab (labArgs "flux");
@@ -33,7 +65,7 @@ let
       "redis"
       "ksops"
     ]
-    # The app's image (it names the same entry: tests/vm/default.nix).
+    # The app's image (it names the same entry: labArgs).
     ++ pick "vm-app-backups" [ "alpine" ]
     ++ pick "vm-flux-bootstrap" [
       "source-controller"

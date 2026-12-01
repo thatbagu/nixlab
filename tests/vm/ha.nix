@@ -9,14 +9,14 @@
   pkgs,
   mkTestLab,
   testLib,
-  overrides,
+  haOverrides,
 }:
 
 let
   images = (import ./images.nix { inherit pkgs; }).vm-ha;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    inherit overrides;
+    overrides = haOverrides;
   };
   k = "k3s kubectl";
   # Each machine is a real node configuration. nixlab passes the hostname as a

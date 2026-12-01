@@ -8,9 +8,9 @@
   pkgs,
   mkTestLab,
   testLib,
-  overrides,
-  replace,
-  extraAppModules,
+  nativeSingle,
+  soloMaster,
+  whoamiNative,
 }:
 
 let
@@ -18,7 +18,18 @@ let
     .vm-native-app.whoami;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    inherit overrides replace extraAppModules;
+    overrides = nativeSingle // {
+      tunnel = {
+        enable = true;
+        server = "192.168.1.3:2333";
+      };
+    };
+    replace.nodes.tmaster = soloMaster "192.168.1.2";
+    extraAppModules = [
+      # For the internet, through the tunnel (which can't tell it from the
+      # LAN: lan apps are refused with it).
+      (whoamiNative { exposure = "public"; })
+    ];
   };
   host = "whoami.yourdomain.example.com";
   rootCa = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";

@@ -5,15 +5,14 @@
   pkgs,
   mkTestLab,
   testLib,
-  overrides,
-  extraAppModules,
+  statusPageVm,
 }:
 
 let
   images = (import ./images.nix { inherit pkgs; }).vm-status-page;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    inherit overrides extraAppModules;
+    inherit (statusPageVm) overrides extraAppModules;
   };
   k = "k3s kubectl";
   # The latest result for a monitor, from Gatus' API (through its Service).

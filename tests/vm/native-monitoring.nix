@@ -8,9 +8,9 @@
   pkgs,
   mkTestLab,
   testLib,
-  overrides,
-  replace,
-  extraAppModules,
+  nativeSingle,
+  soloMaster,
+  whoamiNative,
 }:
 
 let
@@ -18,7 +18,14 @@ let
     .vm-native-app.whoami;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    inherit overrides replace extraAppModules;
+    overrides = nativeSingle // {
+      monitoring = {
+        enable = true;
+        alerts.deadMansSwitch.enable = true;
+      };
+    };
+    replace.nodes.tmaster = soloMaster "192.168.1.1";
+    extraAppModules = [ (whoamiNative { }) ];
   };
   query =
     q:

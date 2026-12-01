@@ -8,8 +8,7 @@
   pkgs,
   mkTestLab,
   testLib,
-  overrides,
-  extraAppModules,
+  authVm,
 }:
 
 let
@@ -17,7 +16,7 @@ let
   images = (import ./images.nix { inherit pkgs; }).vm-auth;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    inherit overrides extraAppModules;
+    inherit (authVm) overrides extraAppModules;
   };
   k = "k3s kubectl";
   ip = "192.168.1.193";

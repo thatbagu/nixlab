@@ -142,20 +142,45 @@ let
     };
   mkTestLab = args: mkNixlab (testLabArgs args);
 
+  # The master alone, at a fixed address (replace.nodes.tmaster).
+  soloMaster = address: {
+    hostname = "tmaster";
+    master = true;
+    disk = "/dev/vda";
+    tags = [
+      "homelab"
+      "master"
+    ];
+    inherit address;
+  };
   # One machine with the whole platform (profile = "single").
   singleNode = {
     overrides.profile = "single";
-    replace.nodes.tmaster = {
-      hostname = "tmaster";
-      master = true;
-      disk = "/dev/vda";
-      tags = [
-        "homelab"
-        "master"
-      ];
-      address = "192.168.1.50";
-    };
+    replace.nodes.tmaster = soloMaster "192.168.1.50";
   };
+  # One machine without Kubernetes (with soloMaster): no Cloudflare (the
+  # internal CA) and no Pi-hole.
+  nativeSingle = {
+    profile = "single";
+    kubernetes.enable = false;
+    cloudflare.enable = false;
+    pihole.enable = false;
+  };
+  # whoami as a native app on the master, on 8080; extra: more of its settings.
+  whoamiNative =
+    extra:
+    { nixlab, ... }:
+    nixlab.app (
+      {
+        name = "whoami";
+        port = 8080;
+        image = "docker.io/traefik/whoami:v1.11.0";
+        env.WHOAMI_PORT_NUMBER = 8080;
+        runtime = "native";
+        node = "tmaster";
+      }
+      // extra
+    );
 
   # Node names differ from hostnames, as in the template's example
   # (nodes.master.hostname = "mymaster").
@@ -361,34 +386,25 @@ let
       };
     };
     extraAppModules = [
+      (whoamiNative { })
       (
-        { lib, nixlab, ... }:
-        lib.mkMerge [
-          (nixlab.app {
-            name = "whoami";
-            port = 8080;
-            image = "docker.io/traefik/whoami:v1.11.0";
-            env.WHOAMI_PORT_NUMBER = 8080;
-            runtime = "native";
-            node = "tmaster";
-          })
-          (nixlab.app {
-            name = "kuma";
-            port = 3001;
-            state."/var/lib/uptime-kuma" = "1Gi";
-            nixos = {
-              services.uptime-kuma = {
-                enable = true;
-                settings = {
-                  PORT = "3001";
-                  HOST = "0.0.0.0";
-                };
+        { nixlab, ... }:
+        nixlab.app {
+          name = "kuma";
+          port = 3001;
+          state."/var/lib/uptime-kuma" = "1Gi";
+          nixos = {
+            services.uptime-kuma = {
+              enable = true;
+              settings = {
+                PORT = "3001";
+                HOST = "0.0.0.0";
               };
             };
-            runtime = "native";
-            node = "tmaster";
-          })
-        ]
+          };
+          runtime = "native";
+          node = "tmaster";
+        }
       )
     ];
   };
@@ -401,16 +417,7 @@ let
       profile = "single";
       cloudflare.enable = false;
     };
-    replace.nodes.tmaster = {
-      hostname = "tmaster";
-      master = true;
-      disk = "/dev/vda";
-      tags = [
-        "homelab"
-        "master"
-      ];
-      address = "192.168.1.2";
-    };
+    replace.nodes.tmaster = soloMaster "192.168.1.2";
     extraAppModules = [ gatewayVmApp ];
   };
 
@@ -509,12 +516,6 @@ let
         }
       )
     ];
-  };
-
-  # The install VM test's setup: just k3s, and the worker installs onto the
-  # target VM's empty second disk.
-  installVmOverrides = allLayersOff // {
-    nodes.tworker.disk = "/dev/vdb";
   };
 
   allChannels = {
@@ -719,27 +720,16 @@ let
         nodes.tworker.address = "192.168.1.11";
       };
       extraAppModules = [
+        (whoamiNative { })
         (
           { nixlab, ... }:
-          {
-            imports = [
-              (nixlab.app {
-                name = "whoami";
-                port = 8080;
-                image = "docker.io/traefik/whoami:v1.11.0";
-                runtime = "native";
-                node = "tmaster";
-                env.WHOAMI_PORT_NUMBER = 8080;
-              })
-              (nixlab.app {
-                name = "echo";
-                port = 8081;
-                image = "docker.io/traefik/whoami:v1.11.0";
-                runtime = "native";
-                node = "tworker";
-                env.WHOAMI_PORT_NUMBER = 8081;
-              })
-            ];
+          nixlab.app {
+            name = "echo";
+            port = 8081;
+            image = "docker.io/traefik/whoami:v1.11.0";
+            runtime = "native";
+            node = "tworker";
+            env.WHOAMI_PORT_NUMBER = 8081;
           }
         )
       ];
@@ -751,16 +741,7 @@ let
         kubernetes.enable = false;
         nodes.tmaster.address = "192.168.1.10";
       };
-      replace.nodes.tmaster = {
-        hostname = "tmaster";
-        master = true;
-        disk = "/dev/vda";
-        tags = [
-          "homelab"
-          "master"
-        ];
-        address = "192.168.1.10";
-      };
+      replace.nodes.tmaster = soloMaster "192.168.1.10";
       extraAppModules = [
         (
           { nixlab, ... }:
@@ -966,16 +947,7 @@ let
           };
         };
       };
-      replace.nodes.tmaster = {
-        hostname = "tmaster";
-        master = true;
-        disk = "/dev/vda";
-        tags = [
-          "homelab"
-          "master"
-        ];
-        address = "192.168.1.10";
-      };
+      replace.nodes.tmaster = soloMaster "192.168.1.10";
     };
     # Native apps (nixlab.app runtime = "native"): a container and a NixOS
     # module on the master, backed up, next to a Kubernetes one.
@@ -1276,7 +1248,10 @@ in
     testSecrets
     testLabArgs
     mkTestLab
+    soloMaster
     singleNode
+    nativeSingle
+    whoamiNative
     renamedNodes
     allLayersOff
     ssoVmOverrides
@@ -1293,7 +1268,6 @@ in
     longhornVmOverrides
     bootstrapVm
     appBackupsVm
-    installVmOverrides
     allChannels
     variants
     labs

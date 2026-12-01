@@ -12,15 +12,16 @@
   pkgs,
   mkTestLab,
   testLib,
-  overrides,
-  extraAppModules,
+  gatewayVmOverrides,
+  gatewayVmApp,
 }:
 
 let
   images = (import ./images.nix { inherit pkgs; }).vm-gateway;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
-    inherit overrides extraAppModules;
+    overrides = gatewayVmOverrides;
+    extraAppModules = [ gatewayVmApp ];
   };
   host = "whoami.yourdomain.example.com";
   listener = "https-whoami-yourdomain-example-com";
