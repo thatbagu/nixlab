@@ -603,21 +603,33 @@
       unlock
       ;
   };
-  # The remote reinstall (a stub installer image: the real one is big).
-  tool-reinstall = import ../reinstall.nix {
-    inherit pkgs testLib;
-    inherit
-      (
+  # The remote reinstall (a stub installer image: the real one is big), with
+  # tworker encrypted; and of a lab whose only node is encrypted.
+  tool-reinstall =
+    let
+      installerImage =
+        pkgs.runCommand "installer-stub" { }
+          "mkdir $out && touch $out/bzImage $out/initrd && echo init=/stub > $out/cmdline";
+    in
+    import ../reinstall.nix {
+      inherit pkgs testLib;
+      inherit
         (mkTools {
-          vars = baseVars;
-          installerImage =
-            pkgs.runCommand "installer-stub" { }
-              "mkdir $out && touch $out/bzImage $out/initrd && echo init=/stub > $out/cmdline";
+          vars = lib.recursiveUpdate baseVars { nodes.tworker.encrypt = true; };
+          inherit installerImage;
         })
-      )
-      reinstall
-      ;
-  };
+        reinstall
+        ;
+      reinstallAlone =
+        (mkTools {
+          vars = baseVars // {
+            nodes.tmaster = baseVars.nodes.tmaster // {
+              encrypt = true;
+            };
+          };
+          inherit installerImage;
+        }).reinstall;
+    };
   # --new-cluster with per-app backups: back everything up first, restore it
   # into the new cluster as of then.
   tool-reinstall-new-cluster = testLib.mkSandboxTest {
