@@ -323,27 +323,27 @@
         )).success
       ) (lib.attrNames images);
       # A made-up app using what the pod can't apply, and what it can.
-      made = oci.problems "made" (
-        (oci.system {
-          inherit pkgs;
-          stateVersion = "26.05";
-          nixos = {
-            systemd.services = {
-              dyn.serviceConfig.DynamicUser = true;
-              moved.serviceConfig.BindPaths = [ "/var/lib/a:/srv/a" ];
-              same.serviceConfig = {
-                BindReadOnlyPaths = "-/etc/ssl /var/lib/b:/var/lib/b";
-                PrivateUsers = true;
-                ProtectSystem = "strict";
-              };
-              off = {
-                enable = false;
-                serviceConfig.RootDirectory = "/srv/root";
+      made =
+        oci.problems "made"
+          (oci.system {
+            inherit pkgs;
+            stateVersion = "26.05";
+            nixos = {
+              systemd.services = {
+                dyn.serviceConfig.DynamicUser = true;
+                moved.serviceConfig.BindPaths = [ "/var/lib/a:/srv/a" ];
+                same.serviceConfig = {
+                  BindReadOnlyPaths = "-/etc/ssl /var/lib/b:/var/lib/b";
+                  PrivateUsers = true;
+                  ProtectSystem = "strict";
+                };
+                off = {
+                  enable = false;
+                  serviceConfig.RootDirectory = "/srv/root";
+                };
               };
             };
-          };
-        }).config
-      );
+          }).config;
       sys = systemOf "forgejo";
     in
     expect "catalog-nixos-images" [
@@ -371,7 +371,7 @@
         (
           sys.boot.isContainer
           && sys.boot.nixStoreMountOpts == [ ]
-          && sys.systemd.services.forgejo.serviceConfig.PrivateUsers == false
+          && !sys.systemd.services.forgejo.serviceConfig.PrivateUsers
           && sys.environment.etc.machine-id.text != ""
           && !sys.systemd.oomd.enable
           && !sys.networking.resolvconf.enable
