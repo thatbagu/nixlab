@@ -32,11 +32,15 @@
       }).update
       pkgs.gnugrep
     ];
-    setup = "cp -r ${lib.cleanSource ../../.} repo && chmod -R u+w repo && cd repo";
+    # It reads the charts with nix eval (offline here: it finds no updates).
+    setup = ''
+      cp -r ${lib.cleanSource ../../.} repo && chmod -R u+w repo && cd repo
+      export NIX_CONFIG='experimental-features = nix-command'
+    '';
     steps = [
       {
         desc = "update runs in nixlab's repository";
-        succeed = "out=$(nixlab-update list 2>&1 || true); [ \"$(grep -c 'Run this from the root' <<<\"$out\")\" = 0 ]";
+        succeed = "out=$(nixlab-update list 2>err); [[ $out == '['*']' ]]; [ \"$(grep -c 'Run this from the root' err)\" = 0 ]";
       }
     ];
   };
