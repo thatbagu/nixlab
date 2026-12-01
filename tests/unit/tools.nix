@@ -58,6 +58,42 @@
     ];
   };
 
+  # nixlab status, against a master that's this sandbox (a stand-in ssh and
+  # kubectl): a NixOS image its node doesn't have yet is named, with what
+  # to do; one that's running isn't.
+  tool-status-nixos-image =
+    let
+      ssh = pkgs.writeShellScriptBin "ssh" ''exec bash -c "''${*: -1}"'';
+      kubectl = pkgs.writeShellScriptBin "kubectl" ''
+        case "$*" in
+          *nixlab.dev/kind=nixos-image*)
+            echo "nextcloud   nextcloud-5d8f   ErrImageNeverPull   docker.io/nixlab-catalog/nextcloud:0123456789abcdef"
+            echo "jellyfin    jellyfin-7c9a    <none>              docker.io/nixlab-catalog/jellyfin:fedcba9876543210"
+            ;;
+        esac
+      '';
+    in
+    testLib.mkSandboxTest {
+      name = "status-nixos-image";
+      runtimeInputs = [
+        (mkTools { vars = lib.recursiveUpdate baseVars variants.catalog-k8s.overrides; }).status
+        kubectl
+        pkgs.gnugrep
+        pkgs.gawk
+      ];
+      setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
+      steps = [
+        {
+          desc = "a NixOS image not on its node yet, by app and tag, with what to do";
+          succeed = "NIXLAB_SSH=${ssh}/bin/ssh nixlab-status > out 2>&1 || true; cat out; grep -qF 'catalog image nextcloud:0123456789abcdef (nextcloud/nextcloud-5d8f) is not on its node yet: run nix run .#upgrade (or wait for the nightly upgrade)' out";
+        }
+        {
+          desc = "a running one isn't listed";
+          fail = "grep -q 'catalog image jellyfin' out";
+        }
+      ];
+    };
+
   # The `nix run` helpers, for real, in the build sandbox (tests/tools.nix).
   tools = import ../tools.nix {
     inherit pkgs tools testLib;

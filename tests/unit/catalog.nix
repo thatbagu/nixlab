@@ -541,8 +541,8 @@
         "its units: the password before the setup, an hourly dump with its database's id, a restore from it before the setup into a database that's empty or not the dumps' own, Nextcloud's cron"
       )
       (is
-        (
-          lib.all (u: u.nextcloud-update-db.environment.NEXTCLOUD_CONFIG_DIR == "/var/lib/nextcloud/config") [
+        (lib.all (u: u.nextcloud-update-db.environment.NEXTCLOUD_CONFIG_DIR == "/var/lib/nextcloud/config")
+          [
             units
             native.systemd.services
           ]
@@ -552,12 +552,16 @@
       (is
         (
           let
-            occ = lib.filter (p: p.name == "nextcloud-occ" && (p.meta.priority or 5) < 5) image.environment.systemPackages;
+            occ = lib.filter (
+              p: p.name == "nextcloud-occ" && (p.meta.priority or 5) < 5
+            ) image.environment.systemPackages;
           in
           lib.length occ == 1
           && lib.hasInfix "setpriv --reuid=nextcloud --regid=nextcloud --init-groups" (lib.head occ).text
           && lib.hasInfix "USER=nextcloud" (lib.head occ).text
-          && !(lib.any (p: p.name == "nextcloud-occ" && (p.meta.priority or 5) < 5) native.environment.systemPackages)
+          && !(lib.any (
+            p: p.name == "nextcloud-occ" && (p.meta.priority or 5) < 5
+          ) native.environment.systemPackages)
         )
         "in its NixOS image, nextcloud-occ works for root (kubectl exec): it becomes nextcloud with setpriv, no sudo or PAM; natively the module's own"
       )

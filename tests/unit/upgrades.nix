@@ -41,11 +41,14 @@
       stable = app: { matchLabels."app.kubernetes.io/name" = app; };
     in
     expect "web-app-selector" [
-      (is (
-        selectorOf lab "blog" == stable "blog"
-        && serviceOf lab "blog" == { "app.kubernetes.io/name" = "blog"; }
-        && (object lab "blog" "Deployment" "blog").spec.template.metadata.labels.team == "web"
-      ) "a webApp's selector is app.kubernetes.io/name = <name> only (its own labels on the pods, not in it)")
+      (is
+        (
+          selectorOf lab "blog" == stable "blog"
+          && serviceOf lab "blog" == { "app.kubernetes.io/name" = "blog"; }
+          && (object lab "blog" "Deployment" "blog").spec.template.metadata.labels.team == "web"
+        )
+        "a webApp's selector is app.kubernetes.io/name = <name> only (its own labels on the pods, not in it)"
+      )
       (is (
         selectorOf labs.catalog-k8s "jellyfin" == stable "jellyfin"
       ) "so is a catalog app's in a NixOS image (its nixlab.dev/kind label isn't in it)")
