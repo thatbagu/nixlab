@@ -1,9 +1,10 @@
 # Tests for every pull request and push to main.
 #
 # nixlab's tests: `nix flake check` (tests/), split into parallel jobs.
-# Docs-only changes skip the tests, but ci-ok still reports, so main's
-# required check works for them too. (Homelab repos get their own CI from
-# template/.)
+# Docs-only changes run only the quick checks (among them those that compare
+# the generated docs with docs/, and grep it), but ci-ok still reports, so
+# main's required check works for them too. (Homelab repos get their own CI
+# from template/.)
 name: CI
 
 on:
@@ -21,11 +22,13 @@ permissions:
 
 jobs:
   # Whether anything but docs, Markdown or the license changed: the tests
-  # below only run then.
+  # below only run then, but for the quick group (docs/cli.md, docs/catalog.md
+  # and docs/options/ are compared with what they're generated from there).
   changes:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      groups: ${{ steps.diff.outputs.groups }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -37,6 +40,18 @@ jobs:
           # A pull request's own commits (not the test merge with main, which
           # also holds whatever main gained since); a push: what it brought.
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # The checks job's groups (see there).
+          CHECK_GROUPS: >-
+            ["quick", "quick-eval", "quick-render", "hosts", "vm-cluster", "vm-minimal", "vm-sso",
+            "vm-gateway", "vm-bootstrap", "vm-flux-bootstrap", "vm-cilium-bootstrap",
+            "vm-native-app", "vm-nas-app", "vm-compose-app", "vm-devices",
+            "vm-status-page", "vm-cold-restore", "vm-no-kubernetes", "vm-gitops-switch",
+            "vm-gateway-switch", "vm-no-kubernetes-multi", "vm-exposure", "vm-native-vpn",
+            "vm-native-monitoring", "vm-tunnel", "vm-auth", "vm-upgrade", "vm-ha", "vm-multinode",
+            "vm-longhorn", "vm-install", "vm-app-backups", "vm-single", "vm-install-encrypted",
+            "vm-nas", "vm-power", "vm-tailscale", "vm-monitoring", "vm-monitoring-full",
+            "vm-compose-native", "vm-netboot", "vm-catalog-1", "vm-catalog-2", "vm-nixos-images",
+            "vm-pairing", "installer-iso"]
         run: |
           code=true
           if [ "$EVENT" != workflow_dispatch ] && git cat-file -e "$BASE^{commit}" 2>/dev/null \
@@ -44,6 +59,11 @@ jobs:
             code=false
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          if [ "$code" = true ]; then
+            echo "groups=$CHECK_GROUPS" | tee -a "$GITHUB_OUTPUT"
+          else
+            echo 'groups=["quick"]' | tee -a "$GITHUB_OUTPUT"
+          fi
 
   # `nix flake check`'s checks (tests/: default.nix lists them), in the template and in
   # your copy, split into parallel jobs: the slow ones (host builds, VM tests)
@@ -56,9 +76,11 @@ jobs:
   # running again: a change only reruns the tests it can affect (e.g. a
   # change to tools/netboot.nix, only vm-netboot), without a hand-kept list
   # of which files matter to which test.
+  #
+  # The groups are listed in the changes job (CHECK_GROUPS); docs-only changes run
+  # just the quick one.
   checks:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # Purging superseded caches (cache-nix-action, below) deletes them
     # through the API: that takes actions: write.
@@ -71,7 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [quick, quick-eval, quick-render, hosts, vm-cluster, vm-minimal, vm-sso, vm-gateway, vm-bootstrap, vm-flux-bootstrap, vm-cilium-bootstrap, vm-native-app, vm-nas-app, vm-compose-app, vm-devices, vm-status-page, vm-cold-restore, vm-no-kubernetes, vm-gitops-switch, vm-gateway-switch, vm-no-kubernetes-multi, vm-exposure, vm-native-vpn, vm-native-monitoring, vm-tunnel, vm-auth, vm-upgrade, vm-ha, vm-multinode, vm-longhorn, vm-install, vm-app-backups, vm-single, vm-install-encrypted, vm-nas, vm-power, vm-tailscale, vm-monitoring, vm-monitoring-full, vm-compose-native, vm-netboot, vm-catalog-1, vm-catalog-2, vm-nixos-images, vm-pairing, installer-iso]
+        group: ${{ fromJSON(needs.changes.outputs.groups) }}
     name: checks (${{ matrix.group }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -113,6 +135,9 @@ jobs:
             else n == g'
           nix eval --impure --json .#checks.x86_64-linux --apply "c: builtins.filter ($filter) (builtins.attrNames c)" \
             | jq -r '.[] | ".#checks.x86_64-linux." + .' > checks.txt
+          # An empty group (a renamed or removed check) is an error, not a
+          # pass.
+          [ -s checks.txt ] || { echo "::error::No checks in the group $GROUP"; exit 1; }
           echo "Building: $(tr '\n' ' ' < checks.txt)"
       - name: Build checks
         # Helm charts download from GitHub release pages, which time out now
@@ -124,7 +149,9 @@ jobs:
             set +e
             # A few checks per nix process: evaluating a whole group at once
             # outgrows a runner's memory (it gets killed, without a log).
-            xargs -n 6 nix build --no-link --print-out-paths --print-build-logs --keep-going < checks.txt \
+            # -r: no input, no `nix build` (which would build the default
+            # package instead).
+            xargs -r -n 6 nix build --no-link --print-out-paths --print-build-logs --keep-going < checks.txt \
               > passed.txt 2> >(tee build.log >&2)
             status=$?
             wait $!  # until build.log is complete
