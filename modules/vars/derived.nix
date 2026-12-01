@@ -324,7 +324,6 @@ in
         secretKey = function types.str "Its key in wireguard-secrets.";
         secretEnv = function types.str "Dex's environment variable for it.";
       };
-      vpnProxy = bool "The VPN pod runs the HTTPS proxy (Caddy): something needs it.";
 
       # Built-in optional apps. The core platform works without them.
       features = {
@@ -351,8 +350,6 @@ in
       tls = {
         defaultIssuer = str "The issuer every Certificate uses: Let's Encrypt with Cloudflare, otherwise the internal homelab CA.";
         stagingIssuer = str "Let's Encrypt's staging issuer.";
-        acmeServerProduction = str "Let's Encrypt's ACME server.";
-        acmeServerStaging = str "Its staging server.";
       };
     };
   };
@@ -722,7 +719,6 @@ in
         secretKey = id: "sso-${id}-client-secret";
         secretEnv = id: "SSO_${names.envName id}_CLIENT_SECRET";
       };
-      vpnProxy = d.features.sso;
 
       features = lib.mapAttrs (_: on: on && d.kube) {
         sso = config.sso.enable;
@@ -813,8 +809,6 @@ in
       tls = {
         defaultIssuer = if d.cloudflare then "letsencrypt-prod" else "homelab-ca";
         stagingIssuer = "letsencrypt-staging";
-        acmeServerProduction = "https://acme-v02.api.letsencrypt.org/directory";
-        acmeServerStaging = "https://acme-staging-v02.api.letsencrypt.org/directory";
       };
     };
   };

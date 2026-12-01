@@ -31,11 +31,11 @@ let
     lib.filter (e: e.exposure == "vpn") (lib.attrValues config.nixlab.gateway.exposures)
   );
   # The Caddy proxy runs for single sign-on, or vpn apps.
-  proxy = vars.vpnProxy || vpnApps != [ ];
+  proxy = vars.features.sso || vpnApps != [ ];
   # Its certificates, each a Secret mounted at /certs/<name>/: single
   # sign-on's (sso-tls), and one per vpn app's host.
   certSecrets =
-    lib.optional vars.vpnProxy "sso-tls" ++ map (a: vars.exposure.certName a.host) vpnApps;
+    lib.optional vars.features.sso "sso-tls" ++ map (a: vars.exposure.certName a.host) vpnApps;
   tlsOf = secret: "tls /certs/${secret}/tls.crt /certs/${secret}/tls.key";
   vpnSites = concatStringsSep "\n" (
     map (
@@ -838,7 +838,7 @@ in
         deploymentResource
         serviceResource
       ]
-      ++ lib.optional vars.vpnProxy (cert "sso-tls" vars.sso.host)
+      ++ lib.optional vars.features.sso (cert "sso-tls" vars.sso.host)
       ++ map (a: cert (vars.exposure.certName a.host) a.host) vpnApps
       ++ lib.optionals vars.features.sso [
         proxyServiceResource
