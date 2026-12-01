@@ -657,6 +657,16 @@ in
         default = 60;
         description = "continuous: each node deploys a new commit this much after the one before it, masters first (the nightly upgrade's order). 0: all at once.";
       };
+      waitMinutes = mkOption {
+        type = types.ints.positive;
+        default = 120;
+        description = "nightly, with Kubernetes: how long a node waits for the nodes before it to finish upgrading and be Ready again; after that it skips the night.";
+      };
+      drainMinutes = mkOption {
+        type = types.ints.positive;
+        default = 15;
+        description = "nightly, with Kubernetes: how long a node may take to move its pods elsewhere before a reboot; if they haven't left by then, it doesn't reboot (the new system starts at its next boot).";
+      };
     };
     binaryCache =
       section

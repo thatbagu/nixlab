@@ -49,6 +49,12 @@
           # so their apps can't start anywhere else until someone force-deletes
           # the pods. Longhorn does that itself once the node is down.
           nodeDownPodDeletionPolicy = "delete-both-statefulset-and-deployment-pod";
+          # A node draining itself before an upgrade's reboot
+          # (modules/nixos/base/auto-upgrade/gate.nix) waits while it holds
+          # the last healthy replica of a volume; if that doesn't change
+          # within autoUpgrade.drainMinutes, it doesn't reboot. Longhorn's
+          # default, set here so it stays what the drain expects.
+          nodeDrainPolicy = "block-if-contains-last-replica";
         };
       };
     };
