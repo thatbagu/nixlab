@@ -1,7 +1,7 @@
 # The status page (vars.nix statusPage.enable): Gatus at status.<domain>,
-# with a monitor per app, made from the apps' routes (nixlab.routes): each
-# route's backend Service, checked from inside the cluster (so native apps too, and no
-# dependence on the cluster resolving your domain), at the app's
+# with a monitor per app. What it monitors and how is the lab's status page
+# (core/status/, the same natively): here each app's route (nixlab.routes)
+# at its backend Service, checked from inside the cluster at the app's
 # `healthcheck` path ("/" by default).
 {
   lib,
@@ -17,30 +17,12 @@ let
   namespace = vars.namespaces.statusPage;
   image = images.gatus;
 
-  # The apps' routes (webApp, chartApp, native apps register theirs).
-  routes = lib.mapAttrsToList (app: r: r // { inherit app; }) (
-    removeAttrs config.nixlab.routes [ name ]
-  );
-
-  gatusConfig = {
-    web.port = 8080;
-    ui = {
-      title = "${vars.domain}: status";
-      header = "Status";
-    };
-    endpoints = map (r: {
-      name = r.host;
-      group = r.namespace;
-      url = "http://${r.service}.${r.namespace}.svc:${toString r.port}${
-        config.nixlab.healthchecks.${r.app} or "/"
-      }";
-      interval = "1m";
-      # A refused or timed-out connection has status 0: check it connected.
-      conditions = [
-        "[CONNECTED] == true"
-        "[STATUS] < 400"
-      ];
-    }) (lib.sort (a: b: a.host < b.host) routes);
+  # What the page monitors and how, the same natively (core/status/): here,
+  # every app's route at its Service.
+  status = (import ../../core/status { inherit lib; }).for {
+    derived = vars;
+    nixidy = config;
+    inherit userVars;
   };
 
   lib' = import ../../../lib { inherit lib userVars; };
@@ -67,12 +49,15 @@ in
     description = "Per app: the path the status page checks (webApp/app healthcheck).";
   };
 
+  # (features.statusPage: statusPage.enable, on Kubernetes; then
+  # status.enable says the same.)
   config = lib.mkIf vars.features.statusPage (
     lib'.webApp {
       inherit name namespace image;
-      port = 8080;
+      inherit (status) host;
+      inherit (status.web) port;
       # statusPage.exposure: your LAN and the VPN by default.
-      inherit (userVars.statusPage) exposure;
+      inherit (status) exposure;
       env.GATUS_CONFIG_PATH = "/config/config.yaml";
       runAsUser = 65534;
       extraResources = [
@@ -83,7 +68,7 @@ in
             name = "gatus-config";
             inherit namespace;
           };
-          data."config.yaml" = builtins.toJSON gatusConfig;
+          data."config.yaml" = builtins.toJSON status.gatus;
         }
       ];
       extraVolumes = [

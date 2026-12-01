@@ -14,7 +14,9 @@
   routes =
     { nixidy, userVars, ... }:
     let
-      inherit (userVars.statusPage) exposure;
+      # The status page's route (core/status/).
+      status = import ../status { inherit lib; };
+      page = status.page userVars;
     in
     map
       (a: {
@@ -24,9 +26,9 @@
         app = a;
       })
       (lib.filter (a: a.host != null && a.exposure != "none") (lib.attrValues nixidy.nixlab.nativeApps))
-    ++ lib.optional (userVars.statusPage.enable && exposure != "none") {
-      hosts = [ "status.${userVars.domain}" ];
-      inherit exposure;
+    ++ lib.optional (status.implementations.native.enable { inherit userVars; }) {
+      hosts = [ page.host ];
+      inherit (page) exposure;
       platform = false;
       app = null;
     };
