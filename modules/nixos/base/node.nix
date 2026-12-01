@@ -21,12 +21,6 @@ in
   ];
 
   config = {
-    diskConfig = {
-      device = node.disk;
-      espSize = node.espSize or "500M";
-      encrypt = node.encrypt or false;
-    };
-
     # Every node finds the others by name without mDNS or router DNS, for the
     # nodes with a fixed address (nodes.<name>.address).
     networking.hosts = lib.listToAttrs (
@@ -36,15 +30,13 @@ in
     );
 
     modules = {
-      sys-packages.enable = true;
       # Without Kubernetes (kubernetes.enable = false), no k3s and no
       # cluster setup: apps run natively (native-apps, native-gateway).
       k3s = {
-        enable = vars.kubernetes.enable or true;
+        inherit (vars.kubernetes) enable;
         inherit (node) master;
       };
-      k8s.enable = node.master && (vars.kubernetes.enable or true);
-      sops.enable = true;
+      k8s.enable = node.master && vars.kubernetes.enable;
     };
   };
 }

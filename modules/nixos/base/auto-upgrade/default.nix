@@ -40,7 +40,7 @@ let
       upper = "06:00";
     };
   }
-  // (vars.autoUpgrade or { });
+  // vars.autoUpgrade;
 
   # Master first, then the workers by name; each starts spacingMinutes later.
   order = lib.sort (a: b: if a.master != b.master then a.master else a.hostname < b.hostname) (
@@ -69,8 +69,8 @@ let
 
   nightly = cfg.enable && cfg.mode == "nightly";
   continuous = cfg.enable && cfg.mode == "continuous";
-  metrics = vars.monitoring.enable or false;
-  kube = vars.kubernetes.enable or true;
+  metrics = vars.monitoring.enable;
+  kube = vars.kubernetes.enable;
   # Without Kubernetes there's nothing cluster-wide to wait on or drain to:
   # those nodes keep upgrading by the clock alone (docs/updates.md).
   gated = nightly && kube;

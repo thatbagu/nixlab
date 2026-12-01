@@ -18,9 +18,9 @@ let
     enable = false;
     routers = lib.attrNames (lib.filterAttrs (_: n: n.master or false) vars.nodes);
     loginServer = null;
-    advertiseRoutes = [ (vars.lan.subnet or "192.168.1.0/24") ];
+    advertiseRoutes = [ vars.lan.subnet ];
   }
-  // (vars.tailscale or { });
+  // vars.tailscale;
   # A router is named by its key in nodes (the default) or its hostname.
   isMe = r: ((nixlab.nodes.byRef vars r).hostname or null) == hostname;
   router = ts.enable && lib.any isMe ts.routers;

@@ -20,14 +20,7 @@ let
     toUpper
     ;
 
-  # Import users configuration
-  usersConfig = import ./users.nix {
-    inherit lib vars;
-    config = null;
-  };
-
-  # Filter enabled users only
-  enabledUsers = filterAttrs (_: user: user.enabled) usersConfig.wireguardUsers;
+  enabledUsers = filterAttrs (_: user: user.enabled) vars.wireguardUsers;
 
   # --- apps with exposure = "vpn" ----------------------------------------------
   # No gateway route: Caddy here serves each one's host on the VPN server
@@ -39,11 +32,11 @@ let
     lib.filter (e: e.exposure == "vpn") (lib.attrValues config.nixlab.gateway.exposures)
   );
   # The Caddy proxy runs for single sign-on, or vpn apps.
-  proxy = vars.vpnProxy || vpnApps != [ ];
+  proxy = vars.features.sso || vpnApps != [ ];
   # Its certificates, each a Secret mounted at /certs/<name>/: single
   # sign-on's (sso-tls), and one per vpn app's host.
   certSecrets =
-    lib.optional vars.vpnProxy "sso-tls" ++ map (a: vars.exposure.certName a.host) vpnApps;
+    lib.optional vars.features.sso "sso-tls" ++ map (a: vars.exposure.certName a.host) vpnApps;
   tlsOf = secret: "tls /certs/${secret}/tls.crt /certs/${secret}/tls.key";
   vpnSites = concatStringsSep "\n" (
     map (
@@ -70,8 +63,8 @@ let
       ''
     ) vpnApps
   );
-  # Only vpn apps (no single sign-on): their sites alone.
-  generateCaddyfileApps = ''
+  # Caddy's global options.
+  caddyGlobal = ''
     {
       admin off
       auto_https off
@@ -79,6 +72,10 @@ let
       # requests (one long download), not forever, with every site down.
       grace_period 10s
     }
+  '';
+  # Only vpn apps (no single sign-on): their sites alone.
+  generateCaddyfileApps = ''
+    ${caddyGlobal}
     ${vpnSites}
   '';
 
@@ -89,7 +86,6 @@ let
   # Dex's authproxy connector turns that into an OIDC login. Apps' server-side
   # calls (token exchange) reach Caddy through the wireguard-proxy Service and
   # get no identity.
-  ssoUsers = filterAttrs (_: u: u.enabled) usersConfig.wireguardUsers;
   matcherName = name: builtins.replaceStrings [ "-" ] [ "_" ] name;
 
   dexConfig = builtins.toJSON {
@@ -131,14 +127,7 @@ let
   }) (filterAttrs (_: c: !c.public) config.nixlab.sso.clients);
 
   generateCaddyfileSso = ''
-    {
-      admin off
-      auto_https off
-      # A restart (certificate renewal) waits at most this long for open
-      # requests (one long download), not forever, with every site down.
-      grace_period 10s
-    }
-
+    ${caddyGlobal}
     :443 {
       ${tlsOf "sso-tls"}
       header Strict-Transport-Security "max-age=15552000"
@@ -167,7 +156,7 @@ let
             header_up X-Remote-User-Email "${vars.sso.identityOf name user}@${vars.sso.host}"
           }
         }
-      '') ssoUsers
+      '') enabledUsers
     )}
       # Anyone else (apps exchanging codes, unknown peers): no identity.
       @auth host ${vars.sso.host}
@@ -196,7 +185,7 @@ let
         ]
         ++ map (
           net: "PostUp = iptables -A WG-PEERS -s ${user.ip} -d ${net} -j RETURN"
-        ) usersConfig.wireguardGroups.${user.group}.allowedNetworks
+        ) vars.vpn.groups.${user.group}.allowedNetworks
         ++ [ "PostUp = iptables -A WG-PEERS -s ${user.ip} -j DROP" ]
       )
     ) restrictedUsers
@@ -383,42 +372,25 @@ let
     // lib.optionalAttrs vars.features.sso {
       "dex.yaml" = dexConfig;
     }
-    // (mapAttrs (name: user: generateClientConfig name user) enabledUsers);
+    // mapAttrs generateClientConfig enabledUsers;
   };
 
-  # cert-manager Certificate for the caddy sidecar (can't cross-namespace mount)
-  caddyCertResource = {
+  # A certificate for Caddy, in this namespace (it can't mount another's):
+  # single sign-on's, and each vpn app's (the gateway doesn't serve them).
+  cert = name: host: {
     apiVersion = "cert-manager.io/v1";
     kind = "Certificate";
     metadata = {
-      name = "sso-tls";
+      inherit name;
       namespace = vars.namespaces.wireguard;
     };
     spec = {
-      secretName = "sso-tls";
+      secretName = name;
       issuerRef = {
         name = vars.tls.defaultIssuer;
         kind = "ClusterIssuer";
       };
-      dnsNames = [ vars.sso.host ];
-    };
-  };
-
-  # A vpn app's certificate (the gateway doesn't serve it).
-  vpnCertResource = a: {
-    apiVersion = "cert-manager.io/v1";
-    kind = "Certificate";
-    metadata = {
-      name = vars.exposure.certName a.host;
-      namespace = vars.namespaces.wireguard;
-    };
-    spec = {
-      secretName = vars.exposure.certName a.host;
-      issuerRef = {
-        name = vars.tls.defaultIssuer;
-        kind = "ClusterIssuer";
-      };
-      dnsNames = [ a.host ];
+      dnsNames = [ host ];
     };
   };
 
@@ -860,21 +832,19 @@ in
   config.applications.wireguard = lib.mkIf vars.layers.vpn {
     namespace = vars.namespaces.wireguard;
     syncWave = 4;
-    yamls =
-      assert lib.assertMsg (vars.vpn.errors == [ ]) (lib.concatStringsSep "\n" vars.vpn.errors);
-      map builtins.toJSON (
-        [
-          configMapResource
-          pvcResource
-          deploymentResource
-          serviceResource
-        ]
-        ++ lib.optional vars.vpnProxy caddyCertResource
-        ++ map vpnCertResource vpnApps
-        ++ lib.optionals vars.features.sso [
-          proxyServiceResource
-          corednsResource
-        ]
-      );
+    yamls = map builtins.toJSON (
+      [
+        configMapResource
+        pvcResource
+        deploymentResource
+        serviceResource
+      ]
+      ++ lib.optional vars.features.sso (cert "sso-tls" vars.sso.host)
+      ++ map (a: cert (vars.exposure.certName a.host) a.host) vpnApps
+      ++ lib.optionals vars.features.sso [
+        proxyServiceResource
+        corednsResource
+      ]
+    );
   };
 }

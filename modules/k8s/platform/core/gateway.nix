@@ -35,18 +35,19 @@ let
       i = import ../../../../lib/images.nix { inherit lib; };
     in
     i.imageParts i.images.traefik;
-  # The network stack (fixed LB address) and what serves the Gateway API
-  # (k8s/backends/network/, k8s/backends/ingress/).
+  # The network stack (fixed LB address, k8s/backends/network/).
   lb = ((import ../../backends/network { inherit lib; }).selected vars).lbService {
     ip = vars.ipPools.nginxExternal;
     sharingKey = "gateway-svc";
   };
-  ingress = (import ../../backends/ingress { inherit lib; }).selected vars;
   gw = vars.gateway;
   inherit (gw) namespace;
   tls = vars.layers.certManager;
   lanRoutes = lib.filterAttrs (_: e: e.exposure == "lan") config.nixlab.gateway.exposures;
-  cilium = ingress.app == "cilium-gateway";
+  # What serves the Gateway API (ingress.implementation): Traefik, or
+  # Cilium's own gateway (Envoy in the Cilium agent, behind a LoadBalancer
+  # Service Cilium makes for the Gateway).
+  cilium = vars.ingressImplementation == "cilium";
   # Cilium's gateway: the lan hosts' listeners (and certificates) are the
   # lan Gateway's, the rest the main one's.
   # (HTTPS hosts only: Pi-hole's LAN names stay on plain HTTP.)
@@ -67,9 +68,19 @@ let
   listed = if lanSettings == [ ] then "nixlab's own pages" else lib.concatStringsSep ", " lanSettings;
   passthroughHosts = lib.unique (lib.sort lib.lessThan config.nixlab.gateway.passthroughHosts);
 
-  # The listeners' ports: Traefik's entry points (container ports), or 80/443
-  # for Cilium's gateway.
-  ports = ingress.listenerPorts;
+  # The listeners' ports: Traefik's entry points (container ports; its
+  # Service maps 80/443 to them), or 80/443 for Cilium's gateway.
+  ports =
+    if cilium then
+      {
+        web = 80;
+        websecure = 443;
+      }
+    else
+      {
+        web = 8000;
+        websecure = 8443;
+      };
 
   allRoutes.namespaces.from = "All";
 
@@ -105,7 +116,7 @@ let
         };
       };
       spec =
-        lib.optionalAttrs (ingress.app != "traefik") {
+        lib.optionalAttrs cilium {
           # Cilium makes the Gateway's LoadBalancer Service itself: its LAN
           # address, the network stack's way.
           addresses = [
@@ -165,7 +176,7 @@ let
 
   gateway = mkGateway {
     inherit (gw) name;
-    className = ingress.gatewayClassName;
+    className = vars.ingressImplementation;
     ip = vars.ipPools.nginxExternal;
     inherit hosts passthroughHosts;
   };
@@ -438,7 +449,7 @@ let
     {
       # (The platform's own lan pages, Pi-hole's and Grafana's, have their
       # own passwords; with the tunnel they're reached like public ones.)
-      assertion = adjustable == { } || !(userVars.tunnel.enable or false);
+      assertion = adjustable == { } || !userVars.tunnel.enable;
       message = "nixlab: exposure = \"lan\" (${listed}) can't be enforced with the tunnel (tunnel.enable): everything that comes through it reaches the gateway from the master's own address, so the internet looks like your LAN. Set those to \"public\" or \"none\", or turn the tunnel off.";
     }
   ];
@@ -495,40 +506,38 @@ in
     )
   );
 
-  # Cilium's gateway (ingress.implementation = "cilium", k8s/backends/ingress/): the
+  # Cilium's gateway (ingress.implementation = "cilium"): the
   # Gateway and its routes, plus the Gateway API CRDs.
-  config.applications.cilium-gateway =
-    lib.mkIf (vars.layers.ingress && ingress.app == "cilium-gateway")
+  config.applications.cilium-gateway = lib.mkIf (vars.layers.ingress && cilium) {
+    inherit namespace;
+    syncWave = 1;
+    syncPolicy.syncOptions.serverSideApply = true;
+    assertions = lanAssertions ++ [
       {
-        inherit namespace;
-        syncWave = 1;
-        syncPolicy.syncOptions.serverSideApply = true;
-        assertions = lanAssertions ++ [
-          {
-            # One machine has no address pool: no second address to serve
-            # lan apps from, and Cilium's gateway has no per-route filter.
-            assertion = !lanGateway || !vars.single;
-            message = "nixlab: lan apps (${listed}) can't be served by Cilium's gateway on one machine (profile = \"single\"): it has no per-route allow-list, and one machine has no second address for a lan gateway. Use ingress.implementation = \"traefik\", or exposure = \"public\".";
-          }
-          {
-            assertion = !lanGateway || vars.single || vars.ipPools.lanGateway != null;
-            message = "nixlab: with Cilium's gateway, the lan apps (${listed}) are served from a second address, only to your LAN and the VPN: set lanGatewayIp (from the pool, not forwarded by your router).";
-          }
-        ];
-        yamls = [
-          gatewayApiCrds
-        ]
-        ++ map builtins.toJSON (
-          [
-            ciliumGatewayClass
-            gateway
-          ]
-          ++ lib.optionals lanGateway lanGatewayObjects
-          ++ lib.optional tls httpsRedirect
-        );
-      };
+        # One machine has no address pool: no second address to serve
+        # lan apps from, and Cilium's gateway has no per-route filter.
+        assertion = !lanGateway || !vars.single;
+        message = "nixlab: lan apps (${listed}) can't be served by Cilium's gateway on one machine (profile = \"single\"): it has no per-route allow-list, and one machine has no second address for a lan gateway. Use ingress.implementation = \"traefik\", or exposure = \"public\".";
+      }
+      {
+        assertion = !lanGateway || vars.single || vars.ipPools.lanGateway != null;
+        message = "nixlab: with Cilium's gateway, the lan apps (${listed}) are served from a second address, only to your LAN and the VPN: set lanGatewayIp (from the pool, not forwarded by your router).";
+      }
+    ];
+    yamls = [
+      gatewayApiCrds
+    ]
+    ++ map builtins.toJSON (
+      [
+        ciliumGatewayClass
+        gateway
+      ]
+      ++ lib.optionals lanGateway lanGatewayObjects
+      ++ lib.optional tls httpsRedirect
+    );
+  };
 
-  config.applications.traefik = lib.mkIf (vars.layers.ingress && ingress.app == "traefik") {
+  config.applications.traefik = lib.mkIf (vars.layers.ingress && !cilium) {
     inherit namespace;
     syncWave = 1;
     # The Gateway API CRDs are too big for client-side apply's annotation.

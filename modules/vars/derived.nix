@@ -46,16 +46,6 @@ let
   strs = value (types.listOf types.str);
   raw = value types.raw;
 
-  # A setting that's gone: refused with what to do instead.
-  removed =
-    description:
-    mkOption {
-      type = types.raw;
-      default = null;
-      internal = true;
-      inherit description;
-    };
-
   # A check: when `assertion` is false, `message` is reported.
   check = assertion: message: { inherit assertion message; };
   failed = checks: map (c: c.message) (lib.filter (c: !c.assertion) checks);
@@ -70,13 +60,16 @@ let
   # The single node of profile = "single" (as set: its unset settings null).
   theSingleNode = if d.single && builtins.length nodes == 1 then builtins.head nodes else null;
 
-  # VPN groups: nixlab's (vpn/users.nix), then vpn.groups' own.
-  defaultGroups = [
-    "admin"
-    "family"
-    "friends"
-    "guests"
-  ];
+  # nixlab's VPN groups, which vpn.groups changes and adds to. A peer outside
+  # admin reaches only its group's allowedNetworks (plus Pi-hole and the VPN
+  # proxy): family the LAN, friends and guests apps through the VPN proxy.
+  # admin is never restricted (its allowedNetworks isn't used).
+  defaultGroups = {
+    admin.allowedNetworks = [ "0.0.0.0/0" ];
+    family.allowedNetworks = [ config.lan.subnet ];
+    friends.allowedNetworks = [ ];
+    guests.allowedNetworks = [ ];
+  };
 
   # A user's address: .2 to .254 of the subnet (.1 is the server, .0 and
   # .255 aren't hosts), and their own: the VPN's Caddy vouches for a user to
@@ -102,7 +95,7 @@ let
       check (builtins.length users == 1)
         "wireguardUsers: ${builtins.concatStringsSep ", " users} have the same ip (${ip}): give each user an address of their own (single sign-on tells users apart by it)"
     ) enabledByIp
-    # The same groups on Kubernetes and natively (vpn/users.nix): an unknown
+    # The same groups on Kubernetes and natively (vpn.groups): an unknown
     # one would mean no access natively, and fail on Kubernetes. A user who
     # connects needs one.
     ++ lib.mapAttrsToList (
@@ -183,14 +176,11 @@ let
         in
         [
           (check (names.isDnsLabel id) "sso.clients: id \"${id}\" must be lowercase letters, digits and dashes (it names the client's Secret, sso-<id>)")
-          (check (!(c ? secretEnv))
-            "sso.clients.${id}.secretEnv: removed: a client that isn't public gets a generated secret, in the Secret sso-${id} (key client-secret) in its namespace; remove secretEnv"
-          )
         ]
         ++ map (
           k:
           check false "sso.clients.${id}.${k}: unknown setting (known: ${builtins.concatStringsSep ", " known})"
-        ) (lib.subtractLists (known ++ [ "secretEnv" ]) (builtins.attrNames c))
+        ) (lib.subtractLists known (builtins.attrNames c))
       ) d.sso.clients
       ++ map (id: check false "sso.clients: the id \"${id}\" is used more than once") (
         lib.attrNames (lib.filterAttrs (_: same: builtins.length same > 1) (builtins.groupBy (id: id) ids))
@@ -204,11 +194,6 @@ let
 in
 {
   options = {
-    # Settings that are gone, still recognized to say what replaced them.
-    signalProxy = removed "Moved to the App Catalog: apps.signal-proxy.enable.";
-    telegramProxy = removed "Moved to the App Catalog: apps.telegram-proxy.enable.";
-    nextcloud = removed "Removed: Nextcloud is a catalog app (apps.nextcloud.enable).";
-
     # (Each one only read for its assertion and message: no submodule to
     # evaluate per check.)
     assertions = mkOption {
@@ -233,12 +218,12 @@ in
 
       vpn = {
         subnet = str "The VPN's subnet, a /24: the server is .1, clients get .2 to .254.";
-        groups = raw "vpn.groups, merged over the defaults in vpn/users.nix.";
+        groups = raw "The VPN groups: vpn.groups, merged over nixlab's (admin, family, friends, guests).";
         dns = nullStr "The DNS server VPN clients use: Pi-hole, or your router without it. Without Kubernetes, Pi-hole runs on the master, reached through the tunnel at the VPN server's address.";
         network = str "The subnet's own address.";
         serverIp = str "The VPN server's address (.1).";
         address = function types.str "The subnet's nth address.";
-        groupNames = strs "The VPN groups (vpn/users.nix): the defaults and vpn.groups' own.";
+        groupNames = strs "The VPN groups' names: nixlab's and vpn.groups' own.";
         addressesOf = function (types.listOf types.str) "The VPN addresses of the enabled users in these groups.";
         errors = strs "The VPN's mistakes (users' addresses and groups).";
       };
@@ -345,7 +330,6 @@ in
         secretKey = function types.str "Its key in wireguard-secrets.";
         secretEnv = function types.str "Dex's environment variable for it.";
       };
-      vpnProxy = bool "The VPN pod runs the HTTPS proxy (Caddy): something needs it.";
 
       # Built-in optional apps. The core platform works without them.
       features = {
@@ -372,8 +356,6 @@ in
       tls = {
         defaultIssuer = str "The issuer every Certificate uses: Let's Encrypt with Cloudflare, otherwise the internal homelab CA.";
         stagingIssuer = str "Let's Encrypt's staging issuer.";
-        acmeServerProduction = str "Let's Encrypt's ACME server.";
-        acmeServerStaging = str "Its staging server.";
       };
     };
   };
@@ -419,31 +401,14 @@ in
         (check (
           !(appOn "signal-proxy") || d.cloudflare
         ) "apps.signal-proxy needs Cloudflare (cloudflare.enable): a public certificate and DNS name")
-        # Moved to the App Catalog (apps.<name>.enable).
-        (check (
-          config.signalProxy == null
-        ) "signalProxy moved to the App Catalog: apps.signal-proxy.enable = true")
-        (check (
-          config.telegramProxy == null
-        ) "telegramProxy moved to the App Catalog: apps.telegram-proxy.enable = true")
-        # The built-in Nextcloud is gone: the catalog's is a new install.
-        (check (config.nextcloud == null)
-          "nextcloud: removed. Nextcloud is a catalog app now (apps.nextcloud.enable = true), a new install: back up your files with Nextcloud's own tools first, then restore them into it (docs: App Catalog). Remove the nextcloud setting"
-        )
       ]
-      ++ lib.concatLists (
-        lib.mapAttrsToList (name: u: [
-          (check (u.nextcloudUser == null)
-            "wireguardUsers.${name}.nextcloudUser: removed with the built-in Nextcloud (the catalog's signs VPN users in through single sign-on): use ssoUser = \"${toString u.nextcloudUser}\" (one identity for several devices)"
-          )
-          # The identity single sign-on gives a VPN user (default: their
-          # name); several devices may share one. Not an apps' local admin's
-          # name.
-          (check (!(builtins.elem u.ssoUser d.sso.reservedUsers))
-            "wireguardUsers.${name}.ssoUser = \"${toString u.ssoUser}\": that's the name apps give their local admin (${builtins.concatStringsSep ", " d.sso.reservedUsers}): pick another"
-          )
-        ]) config.wireguardUsers
-      )
+      # The identity single sign-on gives a VPN user (default: their name);
+      # several devices may share one. Not an apps' local admin's name.
+      ++ lib.mapAttrsToList (
+        name: u:
+        check (!(builtins.elem u.ssoUser d.sso.reservedUsers))
+          "wireguardUsers.${name}.ssoUser = \"${toString u.ssoUser}\": that's the name apps give their local admin (${builtins.concatStringsSep ", " d.sso.reservedUsers}): pick another"
+      ) config.wireguardUsers
       ++ need "backups.enable" config.backups.enable [ "longhorn" ]
       ++ need "sso.enable" d.features.sso [
         "vpn"
@@ -592,7 +557,7 @@ in
 
       vpn = {
         inherit (config.vpn) subnet;
-        groups = withoutNulls config.vpn.groups;
+        groups = lib.recursiveUpdate defaultGroups (withoutNulls config.vpn.groups);
         dns =
           if !config.pihole.enable then
             config.upstreamDns
@@ -604,7 +569,8 @@ in
         serverIp = d.vpn.address 1;
         address = net.host d.vpn.subnet;
         groupNames =
-          defaultGroups ++ lib.filter (g: !builtins.elem g defaultGroups) (lib.attrNames config.vpn.groups);
+          lib.attrNames defaultGroups
+          ++ lib.attrNames (removeAttrs config.vpn.groups (lib.attrNames defaultGroups));
         addressesOf =
           groups:
           lib.concatMap (u: lib.optional (u.enabled && builtins.elem u.group groups) u.ip) (
@@ -772,7 +738,6 @@ in
         secretKey = id: "sso-${id}-client-secret";
         secretEnv = id: "SSO_${names.envName id}_CLIENT_SECRET";
       };
-      vpnProxy = d.features.sso;
 
       features = lib.mapAttrs (_: on: on && d.kube) {
         sso = config.sso.enable;
@@ -924,8 +889,6 @@ in
       tls = {
         defaultIssuer = if d.cloudflare then "letsencrypt-prod" else "homelab-ca";
         stagingIssuer = "letsencrypt-staging";
-        acmeServerProduction = "https://acme-v02.api.letsencrypt.org/directory";
-        acmeServerStaging = "https://acme-staging-v02.api.letsencrypt.org/directory";
       };
     };
   };

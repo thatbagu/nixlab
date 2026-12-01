@@ -160,27 +160,12 @@ in
       in
       !(d ? nodeErrors) && !(d.ddns ? errors) && !(d.sso ? errors)
     ) "no unread error lists: every check is in errors")
-    (is
-      (
-        (k8sVars {
-          vpn.enable = false;
-          pihole.enable = false;
-        }).errors == [ ]
-        &&
-          (k8sVars { nextcloud.enable = true; }).errors == [
-            "nextcloud: removed. Nextcloud is a catalog app now (apps.nextcloud.enable = true), a new install: back up your files with Nextcloud's own tools first, then restore them into it (docs: App Catalog). Remove the nextcloud setting"
-          ]
-        && (k8sVars { nextcloud.enable = false; }).errors != [ ]
-        &&
-          (k8sVars { wireguardUsers.alice.nextcloudUser = "alice"; }).errors == [
-            "wireguardUsers.alice.nextcloudUser: removed with the built-in Nextcloud (the catalog's signs VPN users in through single sign-on): use ssoUser = \"alice\" (one identity for several devices)"
-          ]
-      )
-      "the built-in Nextcloud is gone: its settings (nextcloud, wireguardUsers.<name>.nextcloudUser) are refused, saying what replaces them; nothing needs the VPN or Pi-hole for it"
-    )
-    (is (lib.elem "telegramProxy moved to the App Catalog: apps.telegram-proxy.enable = true"
-      (k8sVars { telegramProxy.enable = true; }).errors
-    ) "the old settings say where they went")
+    (is (
+      (k8sVars {
+        vpn.enable = false;
+        pihole.enable = false;
+      }).errors == [ ]
+    ) "nothing needs the VPN or Pi-hole")
     (is (refused { gitops.engine = "fluxcd"; }) "an unknown GitOps engine is refused")
     (is ((k8sVars allLayersOff).errors == [ ]) "everything off is a valid setup")
     (is (

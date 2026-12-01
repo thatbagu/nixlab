@@ -31,7 +31,7 @@ let
     # battery is low (often only a minute or two before it's empty).
     shutdownAtCharge = null;
   }
-  // (vars.ups or { });
+  // vars.ups;
   # ups.node: the node's key in nodes, or its hostname.
   upsNode =
     let
@@ -78,9 +78,7 @@ in
       };
       # The other nodes watch it from the LAN (NUT's port; it needs the password).
       networking.firewall.extraCommands = ''
-        iptables -A nixos-fw -p tcp -s ${
-          vars.lan.subnet or "192.168.1.0/24"
-        } --dport 3493 -j nixos-fw-accept
+        iptables -A nixos-fw -p tcp -s ${vars.lan.subnet} --dport 3493 -j nixos-fw-accept
       '';
     })
 
@@ -88,7 +86,7 @@ in
       networking.interfaces.${node.wakeOnLan.interface}.wakeOnLan.enable = true;
     })
 
-    (lib.mkIf ((node.master or false) && wakeable != [ ]) {
+    (lib.mkIf (node.master && wakeable != [ ]) {
       systemd.services.nixlab-wake-nodes = {
         description = "Wake the other nodes (Wake-on-LAN)";
         wants = [ "network-online.target" ];

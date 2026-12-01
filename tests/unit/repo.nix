@@ -16,14 +16,13 @@
   '';
 
   # The built-in Nextcloud is gone with its special cases (Nextcloud is a
-  # catalog app): nothing refers to them any more, but the message that
-  # refuses its old settings (modules/vars/options.nix, derived.nix) and the
-  # way from it (docs/nextcloud.md).
+  # catalog app): nothing refers to them any more, but the way from it
+  # (docs/nextcloud.md).
   nextcloud-removed = pkgs.runCommand "nextcloud-removed" { } ''
     cd ${lib.cleanSource ../../.}
     pattern='features\.nextcloud|namespaces\.nextcloud|nextcloudUser|restore-nextcloud-db|restoreNextcloudDb|NEXTCLOUD_SSO_SECRET|nextcloud-sso-secret|nextcloud_sso_secret|nextcloud_admin_password|nextcloud_db_password|nextcloud-db-dump|nextcloud-tls|charts\.nextcloud|apps/nextcloud\.nix|(^|[^.a-z])nextcloud\.enable'
     if grep -rnE "$pattern" modules lib tools template catalog docs README.md \
-      | grep -vE '^modules/vars/(options|derived)\.nix:.*(nextcloudUser|removed)|^docs/nextcloud\.md:.*built-in'; then
+      | grep -vE '^docs/nextcloud\.md:.*built-in'; then
       echo "the built-in Nextcloud is still referred to (above)"; exit 1
     fi
     [ ! -e modules/k8s/apps/nextcloud.nix ] && [ ! -e pins/charts/nextcloud ]

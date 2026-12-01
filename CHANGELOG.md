@@ -79,12 +79,19 @@ A catalog entry can now have a **Kubernetes side of its own**: its official imag
 - **Images are bigger** (a NixOS base system, about 400 MB more, shared between apps on a node) and need more memory: a NixOS image's pod defaults to 256Mi requested and a 2Gi limit.
 - **The SSO CA bundle's init container** uses the pinned alpine image for every app (it used the app's own image for translated ones).
 
+#### Old settings no longer refused by name
+The messages that pointed settings removed in earlier releases to their replacements are gone: `signalProxy` and `telegramProxy` (v0.33: `apps.signal-proxy` and `apps.telegram-proxy`), `nextcloud` (v0.34: `apps.nextcloud`) are now only warned about as settings nixlab doesn't have, and `wireguardUsers.<name>.nextcloudUser` (v0.34: `ssoUser`) is ignored. `sso.clients.<id>.secretEnv` is refused as an unknown setting. `nixlab.webApp`'s `ingressAnnotations` (v0.7: `responseHeaders` or `routeRules`) is an unexpected argument. If you still have one of them, follow the v0.33 or v0.34 upgrade notes.
+
+#### `modules.k8s.bootstrap` replaces `bootstrapArgo` and `bootstrapFlux`
+One NixOS option turns the GitOps engine's install on a fresh cluster off, whichever engine it is: `modules.k8s.bootstrap = false` (default true). Rename `modules.k8s.bootstrapArgo` or `bootstrapFlux` if you set one.
+- The NixOS options `diskConfig.*`, `modules.sys-packages.enable` and `modules.sops.enable` are gone: nixlab always set them (the disk from `nodes.<name>.disk`, `espSize` and `encrypt`). Remove them if a module of yours sets them.
+
 #### Settings: one default each, checked by their types (#226)
 Your settings are read once, typed, with their defaults in one place (`modules/vars/options.nix`); what nixlab works out from them is one module (`modules/vars/derived.nix`), and generic helpers live in `lib/` (`net.nix`, `names.nix`, `attrs.nix`). Nothing you render changes.
 - **A wrong value is refused by its type**, with the setting's name: `vpn.subnet` (a /24), node addresses, `lanGatewayIp`, `cloudflare.publicIp` (IPv4), MAC addresses, disk device paths, time zones, `ssoUser`, `backups.apps.volumes`.
 - **On a cluster (not `profile = "single"`), `nginxIp`, `piholeIp` and `wireguardIp` are required** when the gateway, Pi-hole or the VPN is on: one left out used to stop the render with a missing attribute, now it says which setting.
 - **`wireguardUsers.<name>.enabled` defaults to false** (a user without it used to break the VPN).
-- **Your own checks:** modules in `extraVarsModules` can add `assertions` (as in NixOS); `assertions`, `_nixlab`, `signalProxy`, `telegramProxy` and `nextcloud` are reserved names there (the last three are removed settings, still recognized to say what replaced them).
+- **Your own checks:** modules in `extraVarsModules` can add `assertions` (as in NixOS); `assertions` and `_nixlab` are reserved names there.
 
 #### Settings: stricter where a mistake passed silently (#233)
 - **A VPN user takes only its own settings** (`ip`, `group`, `enabled`, `publicKeySecret`, `allowedIPs`, `description`, `ssoUser`): any other one is refused, with a suggestion (`enable`: "did you mean `enabled`?"), where it used to be ignored and the user silently left out of the VPN. Each user's `ip` is `.2` to `.254` of `vpn.subnet` (`.1` is the server), and enabled users each have their own: single sign-on tells VPN users apart by their address, so two users on one would sign in as each other.

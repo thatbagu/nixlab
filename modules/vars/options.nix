@@ -373,7 +373,7 @@ in
           "cilium"
         ];
         default = "traefik";
-        description = "What serves the Gateway API: Traefik, or Cilium's own gateway (needs network.stack = \"cilium\"; not with the edge proxy). See modules/k8s/backends/ingress/.";
+        description = "What serves the Gateway API: Traefik, or Cilium's own gateway (needs network.stack = \"cilium\"; not with the edge proxy). See modules/k8s/platform/core/gateway.nix.";
       };
     };
     network = section "The pod network and how services get LAN addresses." {
@@ -449,12 +449,6 @@ in
               );
               default = null;
               description = "The identity single sign-on gives them (default: their name): several devices of one person share it.";
-            };
-            nextcloudUser = mkOption {
-              type = types.nullOr types.anything;
-              default = null;
-              internal = true;
-              description = "Removed with the built-in Nextcloud: use ssoUser.";
             };
           };
         }

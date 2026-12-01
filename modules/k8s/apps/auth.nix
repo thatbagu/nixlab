@@ -22,7 +22,7 @@ let
     oidcIssuer = "";
     allowedEmails = [ ];
   }
-  // (userVars.auth or { });
+  // userVars.auth;
   namespace = "auth";
   host = "login.${vars.domain}";
   image = images."oauth2-proxy";

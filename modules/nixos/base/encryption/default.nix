@@ -20,13 +20,13 @@ let
     tpm = true;
     remoteUnlock = true;
   }
-  // (vars.diskEncryption or { });
+  // vars.diskEncryption;
   # The boot stage's SSH host key, made by nixlab install (on /persist,
   # which is encrypted; the boot stage carries a copy).
   hostKey = "/persist/etc/secrets/initrd/ssh_host_ed25519_key";
 in
 {
-  config = lib.mkIf (node.encrypt or false) {
+  config = lib.mkIf node.encrypt {
     boot.initrd.luks.devices.crypted.crypttabExtraOpts = lib.optional enc.tpm "tpm2-device=auto";
     boot.initrd.availableKernelModules =
       lib.optionals enc.tpm [

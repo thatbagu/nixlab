@@ -143,11 +143,11 @@ in
         [
           (mkAcmeIssuer {
             name = vars.tls.stagingIssuer;
-            server = vars.tls.acmeServerStaging;
+            server = "https://acme-staging-v02.api.letsencrypt.org/directory";
           })
           (mkAcmeIssuer {
             name = vars.tls.defaultIssuer;
-            server = vars.tls.acmeServerProduction;
+            server = "https://acme-v02.api.letsencrypt.org/directory";
           })
         ]
       else

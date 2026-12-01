@@ -23,7 +23,6 @@ let
   gitops = import ../../k8s/backends/gitops { inherit lib; };
   engine = gitops.selected k8sVars;
   network = (import ../../k8s/backends/network { inherit lib; }).selected k8sVars;
-  ingress = (import ../../k8s/backends/ingress { inherit lib; }).selected k8sVars;
   # The Kubernetes Secrets (platform/core/secrets.nix), encrypted.
   hasSecrets = lib.any (s: !s.nodeOnly) nixidyEnv.config.nixlab.secrets.declared;
   secretFiles = nixidyEnv.config.nixlab.secrets.files;
@@ -141,23 +140,14 @@ in
         the digests.
       '';
     };
-    bootstrapArgo = mkOption {
+    bootstrap = mkOption {
       type = types.bool;
-      default = k8sVars.argocd;
+      default = true;
       description = ''
-        Install Argo CD and the parent "apps" Application on a fresh cluster.
-        Runs once: as soon as the "apps" Application exists, Argo CD manages
+        Install the GitOps engine (gitops.engine: Argo CD and its parent "apps"
+        Application, or Flux and its Kustomizations) on a fresh cluster. Runs
+        once: as soon as the root "apps" object exists, the engine manages
         everything (itself included) and this does nothing.
-      '';
-    };
-    bootstrapFlux = mkOption {
-      type = types.bool;
-      default = k8sVars.flux;
-      description = ''
-        Install Flux and its Kustomizations (flux-apps/ in the render) on a
-        fresh cluster. Runs once: as soon as the root "apps" Kustomization
-        exists, Flux manages everything (itself included) and this does
-        nothing.
       '';
     };
   };
@@ -366,7 +356,9 @@ in
       systemd.services.nixlab-gateway-handover =
         mkIf
           (
-            k8sVars.layers.ingress && k8sVars.networkStack == "cilium" && ingress.gatewayClassName == "traefik"
+            k8sVars.layers.ingress
+            && k8sVars.networkStack == "cilium"
+            && k8sVars.ingressImplementation == "traefik"
           )
           {
             description = "Free the gateway's address from Cilium's leftover Service";
@@ -434,7 +426,7 @@ in
 
     # Zero-touch bootstrap: the GitOps engine (gitops/<engine>) installs
     # itself from the same render CI produces, once, on a fresh cluster.
-    (mkIf (engine != null && cfg.${engine.bootstrapOption}) (
+    (mkIf (engine != null && cfg.bootstrap) (
       let
         # (Offline VM tests: the render without image digests, see stripImageDigests.)
         env =

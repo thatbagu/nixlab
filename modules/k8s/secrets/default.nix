@@ -6,134 +6,77 @@
 # merged key by key.
 let
   vars = import ../../vars/derive.nix userVars;
-  users =
-    (import ../platform/vpn/users.nix {
-      inherit lib vars;
-      config = null;
-    }).wireguardUsers;
-  enabledUsers = lib.filterAttrs (_: user: user.enabled) users;
+  enabledUsers = lib.filterAttrs (_: user: user.enabled) vars.wireguardUsers;
+  ns = vars.namespaces;
+  # One key of a Secret, from a value in the secrets files.
+  entry = namespace: secretName: secretKey: sopsSecretName: {
+    inherit
+      namespace
+      secretName
+      secretKey
+      sopsSecretName
+      ;
+  };
 in
 # Pi-hole admin/API password: Pi-hole itself and external-dns' Pi-hole provider.
 lib.optionals vars.layers.pihole [
-  {
-    namespace = vars.namespaces.pihole;
-    secretName = "pihole-admin";
-    secretKey = "password";
-    sopsSecretName = "pihole_password";
-  }
-  {
-    namespace = vars.namespaces.dns;
-    secretName = "externaldns-pihole";
-    secretKey = "password";
-    sopsSecretName = "pihole_password";
-  }
+  (entry ns.pihole "pihole-admin" "password" "pihole_password")
+  (entry ns.dns "externaldns-pihole" "password" "pihole_password")
 ]
 # The tunnel's token (tunnel.enable), read by the master's tunnel client.
-++ lib.optional (userVars.tunnel.enable or false) {
-  namespace = "tunnel";
-  secretName = "tunnel";
-  secretKey = "token";
-  sopsSecretName = "tunnel_token";
-}
+++ lib.optional userVars.tunnel.enable (entry "tunnel" "tunnel" "token" "tunnel_token")
 # The WireGuard server's keys and public endpoint (in the cluster, or
-# natively without Kubernetes).
-++ lib.optionals (vars.layers.vpn || vars.nativeVpn) [
-  {
-    namespace = vars.namespaces.wireguard;
-    secretName = "wireguard-secrets";
-    secretKey = "server-public-key";
-    sopsSecretName = "wireguard_server_public_key";
-  }
-  {
-    namespace = vars.namespaces.wireguard;
-    secretName = "wireguard-secrets";
-    secretKey = "wg-server-endpoint";
-    sopsSecretName = "wireguard_server_endpoint";
-  }
-  {
-    namespace = vars.namespaces.wireguard;
-    secretName = "wireguard-secrets";
-    secretKey = "server-private-key";
-    sopsSecretName = "wireguard_server_private_key";
-  }
-]
-# WireGuard peers' public keys (private keys stay on the clients).
+# natively without Kubernetes), and the peers' public keys (private keys stay
+# on the clients).
 ++ lib.optionals (vars.layers.vpn || vars.nativeVpn) (
-  lib.mapAttrsToList (_: user: {
-    namespace = vars.namespaces.wireguard;
-    secretName = "wireguard-secrets";
-    secretKey = user.publicKeySecret;
-    sopsSecretName = user.publicKeySecret;
-  }) enabledUsers
+  [
+    (entry ns.wireguard "wireguard-secrets" "server-public-key" "wireguard_server_public_key")
+    (entry ns.wireguard "wireguard-secrets" "wg-server-endpoint" "wireguard_server_endpoint")
+    (entry ns.wireguard "wireguard-secrets" "server-private-key" "wireguard_server_private_key")
+  ]
+  ++ lib.mapAttrsToList (
+    _: user: entry ns.wireguard "wireguard-secrets" user.publicKeySecret user.publicKeySecret
+  ) enabledUsers
 )
 # Cloudflare API token (cert-manager DNS-01, ExternalDNS, DDNS), only when the
 # Cloudflare integration is enabled.
-++ lib.optional vars.cloudflare {
-  namespace = vars.namespaces.dns;
-  secretName = "cloudflare-api-token";
-  secretKey = "api-token";
-  sopsSecretName = "cloudflare_token";
-}
+++ lib.optional vars.cloudflare (entry ns.dns "cloudflare-api-token" "api-token" "cloudflare_token")
 # S3 credentials for backups (Longhorn's backup target, or the off-site copy).
 # Longhorn reads these exact key names; AWS_ENDPOINTS isn't secret (`value`
 # entries are literals, not SOPS keys).
 ++ lib.optionals vars.backups.needsS3Keys (
   [
-    {
-      namespace = vars.namespaces.longhorn;
-      secretName = "backup-s3";
-      secretKey = "AWS_ACCESS_KEY_ID";
-      sopsSecretName = "backup_s3_access_key_id";
-    }
-    {
-      namespace = vars.namespaces.longhorn;
-      secretName = "backup-s3";
-      secretKey = "AWS_SECRET_ACCESS_KEY";
-      sopsSecretName = "backup_s3_secret_access_key";
-    }
+    (entry ns.longhorn "backup-s3" "AWS_ACCESS_KEY_ID" "backup_s3_access_key_id")
+    (entry ns.longhorn "backup-s3" "AWS_SECRET_ACCESS_KEY" "backup_s3_secret_access_key")
   ]
   ++ lib.optional (vars.backups.s3EndpointInUse != "") {
-    namespace = vars.namespaces.longhorn;
+    namespace = ns.longhorn;
     secretName = "backup-s3";
     secretKey = "AWS_ENDPOINTS";
     value = vars.backups.s3EndpointInUse;
   }
 )
+# The Telegram proxy's secret (32 hex characters).
+++ lib.optional vars.features.telegramProxy (
+  entry ns.telegramProxy "telegram-proxy-secrets" "secret" "telegram_proxy_secret"
+)
 # Monitoring: Grafana's admin login and the enabled notification channels'
 # secrets (mounted into Alertmanager as files).
-# The Telegram proxy's secret (32 hex characters).
-++ lib.optional vars.features.telegramProxy {
-  namespace = vars.namespaces.telegramProxy;
-  secretName = "telegram-proxy-secrets";
-  secretKey = "secret";
-  sopsSecretName = "telegram_proxy_secret";
-}
-
 ++ lib.optionals vars.monitoring.enable (
   let
     inherit (vars.monitoring) alerts;
     notify =
       enabled: key: sops:
-      lib.optional enabled {
-        namespace = vars.namespaces.monitoring;
-        secretName = "alertmanager-notifications";
-        secretKey = key;
-        sopsSecretName = sops;
-      };
+      lib.optional enabled (entry ns.monitoring "alertmanager-notifications" key sops);
   in
   [
     {
-      namespace = vars.namespaces.monitoring;
+      namespace = ns.monitoring;
       secretName = "grafana-admin";
       secretKey = "admin-user";
       value = "admin";
     }
-    {
-      namespace = vars.namespaces.monitoring;
-      secretName = "grafana-admin";
-      secretKey = "admin-password";
-      sopsSecretName = "grafana_admin_password";
-    }
+    (entry ns.monitoring "grafana-admin" "admin-password" "grafana_admin_password")
   ]
   ++ notify alerts.telegram.enable "telegram-bot-token" "monitoring_telegram_bot_token"
   ++ notify alerts.discord.enable "discord-webhook-url" "monitoring_discord_webhook_url"

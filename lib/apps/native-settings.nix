@@ -103,7 +103,6 @@ let
     claims = "volumes are state natively";
     mounts = "volumes are state natively";
     storage = "nixlab.app's volumes are state";
-    ingressAnnotations = "it was removed in v1.7: use responseHeaders";
     container = "it's a Kubernetes container's fields";
     auth = "the login runs in the Kubernetes gateway: keep the app on Kubernetes, or reach it over the VPN only";
   };

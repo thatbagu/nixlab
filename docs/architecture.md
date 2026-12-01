@@ -78,7 +78,7 @@ Inside nixlab (`lib.mkNixlab`, `lib/build/mk-nixlab.nix`), your vars reach every
 
 1. **`mkNixlab`** reads `vars.nodes` to build `nixosConfigurations` and the [Colmena](https://colmena.cli.rs/) hive. Each node becomes one configuration, using `node.hostname` as the NixOS hostname and `node.tags` as Colmena tags for targeted deploys.
 
-2. **`modules/nixos/base/node.nix`** looks up `vars.nodes.${hostname}` to set `diskConfig.device`, `diskConfig.espSize`, and the `master` flag for k3s.
+2. **`modules/nixos/base/node.nix`** looks up `vars.nodes.${hostname}` (the module argument `nodeVars`, which the disk layout also reads) to set the `master` flag for k3s.
 
 3. **`modules/vars/derived.nix`** derives the Kubernetes-side settings (namespaces, IP pools, TLS issuers, `gitRepository`, which built-in apps are on) from it. Every [nixidy](https://nixidy.dev) module reads those. CI renders the nixidy environment (`.#homelab`) into `renderedBranch`, which Argo CD (or Flux) syncs.
 
@@ -86,7 +86,7 @@ Inside nixlab (`lib.mkNixlab`, `lib/build/mk-nixlab.nix`), your vars reach every
 graph LR
     V["vars.nix"]
     F["mkFlake / mkNixlab\nnixosConfigurations\ncolmena"]
-    N["base/node.nix\ndiskConfig\nk3s.master"]
+    N["base/node.nix\nk3s.master"]
     K["vars/derived.nix\nnixidy modules"]
     R["CI render\n→ renderedBranch"]
     A["Argo CD or Flux\nin the cluster"]
@@ -178,7 +178,7 @@ deployed by [Argo CD](https://argo-cd.readthedocs.io/) (or Flux):
    With `gitops.enable = false` there's no GitOps controller: the master hands every app's manifests to k3s' auto-deploy directory instead.)
 
 To install Argo CD yourself instead (or into an existing cluster), set
-`modules.k8s.bootstrapArgo = false` and apply `argocd/` from the rendered branch
+`modules.k8s.bootstrap = false` and apply `argocd/` from the rendered branch
 plus the output of `nix run github:arnarg/nixidy/v0.23.1 -- bootstrap .#homelab`.
 
 Defaults set in `modules/k8s/nixidy.nix`:
@@ -247,7 +247,8 @@ Where nixlab offers alternatives, each one implements the same small interface i
 |---|---|---|---|
 | GitOps engine | `gitops.engine` | `modules/k8s/backends/gitops/<engine>/` | its controller app, what protects objects from deletion, the master's bootstrap, its removal (switching engines), its CLI, its metrics, its alerts' prefix, where it reads the age key |
 | Network stack | `network.stack` | `modules/k8s/backends/network/` | k3s components it replaces, extra k3s flags, the app the master installs first, firewall ports and interfaces, a LoadBalancer Service at a fixed address |
-| Gateway | `ingress.implementation` | `modules/k8s/backends/ingress/` | its app, its GatewayClass, its listeners' ports, its Service (for the edge proxy), whether it takes the PROXY protocol |
+
+The gateway (`ingress.implementation`: Traefik or Cilium's) is two cases in `modules/k8s/platform/core/gateway.nix` instead.
 
 `ingress.implementation` can be switched on a running cluster: the Gateway (protected) moves to the new class with its certificates, the old implementation's app goes, and the master frees the address Cilium's Service held (`nixlab-gateway-handover`). With Cilium, NixOS' reverse-path filter is off: it dropped the traffic of Cilium's proxy to the pods. VM-tested both ways (`vm-gateway-switch`).
 

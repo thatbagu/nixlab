@@ -17,19 +17,12 @@
 
 let
   vars = import ../../../vars/derive.nix userVars;
-  cfg = userVars.tunnel or { };
+  cfg = userVars.tunnel;
   masters = nixlab.nodes.masters userVars;
   here =
-    (cfg.enable or false)
-    && masters != [ ]
-    && (lib.head masters).hostname == hostname
-    && secretsDir != null;
+    cfg.enable && masters != [ ] && (lib.head masters).hostname == hostname && secretsDir != null;
   gateway = if vars.kube then vars.ipPools.nginxExternal else "127.0.0.1";
-  services = [
-    "https"
-    "http"
-  ];
-  portOf = {
+  ports = {
     https = 443;
     http = 80;
   };
@@ -41,9 +34,7 @@ in
       role = "client";
       settings.client = {
         remote_addr = cfg.server;
-        services = lib.genAttrs services (s: {
-          local_addr = "${gateway}:${toString portOf.${s}}";
-        });
+        services = lib.mapAttrs (_: port: { local_addr = "${gateway}:${toString port}"; }) ports;
       };
       # The token, merged in at start (never in the store).
       credentialsFile = config.sops.templates."nixlab-tunnel.toml".path;
@@ -56,6 +47,6 @@ in
     sops.templates."nixlab-tunnel.toml".content = lib.concatMapStrings (s: ''
       [client.services.${s}]
       token = "${config.sops.placeholder.nixlab-tunnel-token}"
-    '') services;
+    '') (lib.attrNames ports);
   };
 }

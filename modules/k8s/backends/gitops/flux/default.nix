@@ -12,7 +12,6 @@
 
   # The master's one-time install on a fresh cluster
   # (modules/nixos/cluster/bootstrap.nix).
-  bootstrapOption = "bootstrapFlux";
   bootstrap =
     {
       pkgs,

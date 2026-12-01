@@ -33,8 +33,8 @@ in
     settings.auto-optimise-store = true;
     settings.allowed-users = [ "${username}" ];
     # Upgrades from your binary cache (vars.nix binaryCache), where CI pushed them.
-    settings.substituters = lib.mkIf ((vars.binaryCache.url or "") != "") [ vars.binaryCache.url ];
-    settings.trusted-public-keys = lib.mkIf ((vars.binaryCache.url or "") != "") [
+    settings.substituters = lib.mkIf (vars.binaryCache.url != "") [ vars.binaryCache.url ];
+    settings.trusted-public-keys = lib.mkIf (vars.binaryCache.url != "") [
       vars.binaryCache.publicKey
     ];
     gc = {
@@ -87,7 +87,7 @@ in
 
   # Disk health (SMART) for monitoring. Alerts: nixlab.disks in
   # k8s/platform/core/monitoring-rules.nix.
-  services.prometheus.exporters.smartctl = lib.mkIf (vars.monitoring.enable or false) {
+  services.prometheus.exporters.smartctl = lib.mkIf vars.monitoring.enable {
     enable = true;
     openFirewall = false;
   };
@@ -104,9 +104,9 @@ in
         if lib.all (n: (n.address or null) != null) nodes then
           map (n: n.address) nodes
         else
-          [ (vars.lan.subnet or "192.168.1.0/24") ];
+          [ vars.lan.subnet ];
     in
-    lib.mkIf ((vars.monitoring.enable or false) && (vars.kubernetes.enable or true)) (
+    lib.mkIf (vars.monitoring.enable && vars.kubernetes.enable) (
       lib.concatMapStrings (source: ''
         iptables -A nixos-fw -p tcp -s ${source} -m multiport --dports 9100,9633 -j nixos-fw-accept
       '') sources

@@ -188,7 +188,7 @@ let
       engine.monitoring { inherit serviceMonitor scrapeService namespace; };
 
   # Per-app backups (VolSync): its metrics drive AppBackupOutOfSync.
-  appBackups = vars.backups.apps.enable or false;
+  appBackups = vars.backups.apps.enable;
 
   # cert-manager's metrics port: the name its chart gives the controller
   # Service's port (tests/unit/monitoring.nix checks it against the render).

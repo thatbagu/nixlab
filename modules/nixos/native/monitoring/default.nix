@@ -97,7 +97,7 @@ in
         # from its address, or the LAN when it has none (found by mDNS).
         networking.firewall.extraCommands = lib.mkIf (!here && master != null) ''
           iptables -A nixos-fw -p tcp -s ${
-            master.address or (userVars.lan.subnet or "192.168.1.0/24")
+            master.address or userVars.lan.subnet
           } -m multiport --dports 9100,9633 -j nixos-fw-accept
         '';
       }

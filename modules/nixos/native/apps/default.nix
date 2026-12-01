@@ -80,11 +80,8 @@ let
   # NFS mount of /<pool>/apps/<app>/<path as name> from the NAS node.
   onNas = a: a.stateOn == "nas";
   local = lib.filter (a: !(onNas a)) mine;
-  nasCfg = userVars.nas or { };
-  nasAddress =
-    (userVars.nodes.${toString (nasCfg.node or "")}
-      or (lib.findFirst (n: n.hostname == (nasCfg.node or "")) { } (lib.attrValues userVars.nodes))
-    ).address or "";
+  nasCfg = userVars.nas;
+  nasAddress = (nixlab.nodes.byRef userVars (nasCfg.node or null)).address or "";
   nasPath =
     a: path:
     "/${nasCfg.pool.name or "tank"}/apps/${a.name}/${
@@ -93,16 +90,14 @@ let
   unitName = a: lib.removeSuffix ".service" (unitOf a);
 
   # Every node's fixed address (nodes without one can't be listed).
-  nodeAddresses = lib.unique (
-    lib.filter (x: x != null) (map (n: n.address or null) (lib.attrValues userVars.nodes))
-  );
+  nodeAddresses = lib.unique (lib.catAttrs "address" (lib.attrValues userVars.nodes));
 
   firstMaster = nixlab.nodes.firstMaster userVars;
   gatewayAddress = if firstMaster == null then null else firstMaster.address or null;
   thisAddress = (nixlab.nodes.byHostname userVars hostname).address or null;
 
   b = k8sVars.backups;
-  backups = (b.apps.enable or false) && b.appsRepository != null && secretsDir != null;
+  backups = b.apps.enable && b.appsRepository != null && secretsDir != null;
   # The shared backup credentials (secrets/k8s/_shared/backup-credentials.yaml).
   creds = secretsDir + "/_shared/backup-credentials.yaml";
 
@@ -237,21 +232,18 @@ in
         # Without Kubernetes the gateway is Caddy on the first master: an app on
         # another node accepts its port from the master's address only.
         networking.firewall.extraCommands = lib.mkMerge [
-          (lib.mkIf
-            (!(userVars.kubernetes.enable or true) && gatewayAddress != null && gatewayAddress != thisAddress)
-            (
-              lib.concatMapStrings (a: ''
-                iptables -A nixos-fw -p tcp -s ${gatewayAddress} --dport ${toString a.port} -j nixos-fw-accept
-              '') (lib.filter (a: a.host != null) mine)
-            )
-          )
+          (lib.mkIf (!userVars.kubernetes.enable && gatewayAddress != null && gatewayAddress != thisAddress) (
+            lib.concatMapStrings (a: ''
+              iptables -A nixos-fw -p tcp -s ${gatewayAddress} --dport ${toString a.port} -j nixos-fw-accept
+            '') (lib.filter (a: a.host != null) mine)
+          ))
           # With Kubernetes, the gateway's pods reach a NixOS-module app's port:
           # from this node over the pod network (trusted), but from another
           # node masqueraded as that node's address, which the input rules
           # accept from the nodes' fixed addresses. (A node without one
           # can't be listed: give every node its address.) A container's
           # published port is FORWARD's (below).
-          (lib.mkIf (userVars.kubernetes.enable or true) (
+          (lib.mkIf userVars.kubernetes.enable (
             lib.concatMapStrings (
               a:
               lib.concatMapStrings (addr: ''
@@ -284,8 +276,7 @@ in
               iptables -N nixlab-native 2>/dev/null || iptables -F nixlab-native
               ip6tables -N nixlab-native 2>/dev/null || ip6tables -F nixlab-native
               iptables -A nixlab-native -s 127.0.0.0/8 -j RETURN
-              ${lib.optionalString (userVars.kubernetes.enable or true
-              ) "iptables -A nixlab-native -s ${k8sVars.gateway.podCidr} -j RETURN"}
+              ${lib.optionalString userVars.kubernetes.enable "iptables -A nixlab-native -s ${k8sVars.gateway.podCidr} -j RETURN"}
               ${lib.concatMapStrings (addr: "iptables -A nixlab-native -s ${addr} -j RETURN\n") nodeAddresses}
               iptables -A nixlab-native -j DROP
               ip6tables -A nixlab-native -s ::1 -j RETURN
@@ -368,7 +359,7 @@ in
           };
 
         # Each app's state for monitoring (NixlabNativeAppDown).
-        systemd.services.nixlab-native-apps-metrics = lib.mkIf (k8sVars.monitoring.enable or false) {
+        systemd.services.nixlab-native-apps-metrics = lib.mkIf k8sVars.monitoring.enable {
           description = "nixlab: native apps' state for node-exporter";
           serviceConfig.Type = "oneshot";
           path = [
@@ -393,7 +384,7 @@ in
             mv $d/native-apps.prom.tmp $d/native-apps.prom
           '';
         };
-        systemd.timers.nixlab-native-apps-metrics = lib.mkIf (k8sVars.monitoring.enable or false) {
+        systemd.timers.nixlab-native-apps-metrics = lib.mkIf k8sVars.monitoring.enable {
           wantedBy = [ "timers.target" ];
           timerConfig = {
             OnBootSec = "1m";
