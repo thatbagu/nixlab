@@ -127,7 +127,7 @@ let
     lab: e:
     let
       a = lab.nixidyEnv.config.nixlab.nativeApps.${e.app};
-      gateway = lab.vars._nixlab.derived.core.gateway;
+      inherit (lab.vars._nixlab.derived.core) gateway;
       parts = lib.splitString ":" e.target;
       addr = lib.head parts;
       port = lib.last parts;
