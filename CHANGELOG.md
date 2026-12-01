@@ -65,6 +65,7 @@ Your settings are read once, typed, with their defaults in one place (`modules/v
 - **`nix run .#update` no longer writes half a pin:** a chart that failed to download (or an image whose digest couldn't be read) left a new `version` with an empty `chartHash` (or `name:tag@` with no digest) behind, with only a warning. Such a unit is now skipped and its pin left as it was.
 - **The template's render workflow works after its first run:** every later push failed at `git worktree add rendered origin/k8s-rendered` (the shallow checkout doesn't have that branch). It fetches the branch first. Copy `.github/workflows/k8s-render.yml` from the template into your repo.
 - **`nixlab upgrade` in a lab without Kubernetes** waited 20 minutes for `kubectl` to call each node Ready, then stopped. It now waits for the node to be back over SSH, booted and done upgrading.
+- **`nixlab rekey --finish` checks the cluster's Secrets with the new key alone:** your `~/.config/sops/age/keys.txt` (which still has the old key) made the check of `secrets/k8s/` pass even for a file not re-encrypted, so the old key could be removed while the cluster still needed it.
 
 ## v0.34.0: VPN-only apps, single sign-on for catalog apps, Nextcloud in the catalog
 
