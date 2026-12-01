@@ -5,7 +5,7 @@
 { lib }:
 
 {
-  # "M H * * *" (daily), "M H * * D" (on those weekdays: 1-5, 0,6, 1), and
+  # "M H * * *" (daily), "M H * * D" (on those weekdays: 1-5, 0-6, 0,6, 1), and
   # steps (*/N) or lists (a,b) in the minute and hour fields. Anything else
   # (days of the month, months, ranges of hours, names, @daily) is refused
   # with a message rather than run at some other time.
@@ -44,6 +44,8 @@
         in
         if builtins.match "[0-7]" s != null then lib.elemAt days n else refuse;
       # The weekday field: *, a day, a list of days, or a range (1-5).
+      # systemd's weeks start on Monday, so a range from Sunday (0-5) is
+      # Sunday and the rest (Sun,Mon..Fri): Sun..Fri is refused.
       weekdays =
         s:
         if s == "*" then
@@ -51,9 +53,18 @@
         else
           let
             range = builtins.match "([0-7])-([0-7])" s;
+            from = lib.toInt (lib.head range);
+            to = lib.toInt (lib.last range);
           in
           if range != null then
-            "${day (lib.head range)}..${day (lib.last range)} "
+            (
+              if from > to then
+                refuse
+              else if from == 0 && to > 0 then
+                "Sun,Mon..${day (toString to)} "
+              else
+                "${day (lib.head range)}..${day (lib.last range)} "
+            )
           else if numbers s then
             "${lib.concatMapStringsSep "," day (lib.splitString "," s)} "
           else

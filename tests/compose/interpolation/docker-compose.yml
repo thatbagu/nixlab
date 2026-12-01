@@ -1,0 +1,12 @@
+# Compose's variable interpolation, from the app's env and .env.
+services:
+  web:
+    image: "docker.io/library/nginx:${NGINX_TAG}"
+    ports:
+      - "8080:80"
+    command: sh -c 'echo $$HOME ${GREETING:-hello} ${MISSING:-fallback} ${EMPTY-kept} ${EMPTY:-replaced}'
+    environment:
+      FROM_ENV: $FROM_APP
+      ALT: "${NGINX_TAG:+set}${MISSING:+unset}"
+      QUOTED: ${QUOTED}
+      COMMENTED: ${COMMENTED}

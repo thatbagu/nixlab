@@ -29,6 +29,32 @@ in
     ]
     || matches "[A-Z][A-Za-z_+-]*(/[A-Za-z0-9_+-]+)+" tz;
 
+  # Any string as a DNS label (a Kubernetes object, volume or container
+  # name): one that is already a label of at most 63 characters is kept as
+  # it is (so the names of existing volumes don't change); any other is
+  # lowercased, each run of characters outside [a-z0-9-] becomes one "-"
+  # (none at its ends), and it's cut to fit, with a hash of the original
+  # after it so that two strings don't get the same name
+  # ("shop-postgres_data" -> "shop-postgres-data-7be89fcf").
+  dnsLabel =
+    s:
+    let
+      valid = matches "[a-z0-9]([-a-z0-9]*[a-z0-9])?" s && builtins.stringLength s <= 63;
+      cleaned = lib.concatMapStrings (c: if builtins.match "[a-z0-9-]" c != null then c else "-") (
+        lib.stringToCharacters (lib.toLower s)
+      );
+      # Without dashes at its ends or two in a row.
+      trim = t: lib.concatStringsSep "-" (lib.filter (x: x != "") (lib.splitString "-" t));
+      hash = builtins.substring 0 8 (builtins.hashString "sha256" s);
+      stem = trim (builtins.substring 0 54 (trim cleaned));
+    in
+    if valid then
+      s
+    else if stem == "" then
+      hash
+    else
+      "${stem}-${hash}";
+
   # A host as a name: "app.example.org" -> "app-example-org", a wildcard's
   # "*" -> "all" ("*.example.org" -> "all-example-org").
   slug = host: builtins.replaceStrings [ "." "*" ] [ "-" "all" ] host;

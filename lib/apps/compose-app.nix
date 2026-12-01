@@ -13,6 +13,7 @@
 {
   lib,
   vars,
+  common,
   nativeSettings,
   webApp,
 }:
@@ -66,14 +67,108 @@ assert lib.assertMsg
     (
       { pkgs, ... }:
       let
-        compose = lib.importJSON (
+        raw = lib.importJSON (
           pkgs.runCommand "compose-${name}.json" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
             yq -o json . ${file} > $out
           ''
         );
+        fail = msg: throw "nixlab.composeApp ${name}: ${msg}";
+
+        # Variables, as Compose interpolates them in the file's values: from
+        # the app's env, else the .env file next to the Compose file (there's
+        # no shell environment at build time).
+        dotEnvFile = if builtins.isPath file then dirOf file + "/.env" else null;
+        dotEnv =
+          if dotEnvFile != null && builtins.pathExists dotEnvFile then
+            lib.listToAttrs (
+              lib.concatMap (
+                line:
+                let
+                  m = builtins.match "[ \t]*(export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*(.*)" line;
+                  v = lib.elemAt m 2;
+                  quoted = builtins.match "(\"(.*)\"|'(.*)')[ \t]*" v;
+                  # Unquoted: up to a " #" comment, without the spaces around.
+                  bare = builtins.match "(.*[^ \t])?[ \t]*" (lib.head (builtins.split "[ \t]+#" v));
+                in
+                lib.optional (m != null) (
+                  lib.nameValuePair (lib.elemAt m 1) (
+                    if quoted != null then
+                      (if lib.elemAt quoted 1 != null then lib.elemAt quoted 1 else lib.elemAt quoted 2)
+                    else if lib.head bare == null then
+                      ""
+                    else
+                      lib.head bare
+                  )
+                )
+              ) (lib.splitString "\n" (builtins.readFile dotEnvFile))
+            )
+          else
+            { };
+        known = dotEnv // common.envValues (args.env or { });
+        # "$$" is a "$"; $VAR and ${VAR} its value; ${VAR:-default} (unset or
+        # empty) and ${VAR-default} (unset) a default; ${VAR:?message} and
+        # ${VAR?message} refuse; ${VAR:+other} and ${VAR+other} the other
+        # value when it's set. A variable without a value or default is
+        # refused, not left empty.
+        interpolate =
+          s:
+          let
+            unset =
+              v:
+              "variable ${v} in \"${s}\" isn't set: nixlab reads the app's env and ${
+                if dotEnvFile == null then "a .env file next to the Compose file" else toString dotEnvFile
+              } (there's no shell environment): set it there, or give it a default (\${${v}:-value})";
+            braced =
+              e:
+              let
+                m = builtins.match "([A-Za-z_][A-Za-z0-9_]*)((:?)([-?+])(.*))?" e;
+                v = lib.head m;
+                colon = lib.elemAt m 2 == ":";
+                op = lib.elemAt m 3;
+                word = lib.elemAt m 4;
+                set = known ? ${v} && !(colon && known.${v} == "");
+              in
+              if m == null then
+                fail "\"${s}\": \${${e}} isn't a variable (write a literal $ as $$)"
+              else if lib.hasInfix "\${" e then
+                fail "\"${s}\": a variable inside another's default isn't supported"
+              else if op == null then
+                known.${v} or (fail (unset v))
+              else if op == "-" then
+                (if set then known.${v} else interpolate word)
+              else if op == "?" then
+                (if set then known.${v} else fail "\"${s}\": ${v} isn't set: ${word}")
+              else if set then
+                interpolate word
+              else
+                "";
+          in
+          lib.concatMapStrings (
+            p:
+            if lib.isString p then
+              p
+            else if lib.head p == null then
+              fail "\"${s}\": a $ that isn't a variable: write a literal $ as $$"
+            else if lib.head p == "$" then
+              "$"
+            else if lib.elemAt p 1 != null then
+              braced (lib.elemAt p 1)
+            else
+              known.${lib.elemAt p 2} or (fail (unset (lib.elemAt p 2)))
+          ) (builtins.split "\\$(\\$|\\{([^}]*)}|([A-Za-z_][A-Za-z0-9_]*))?" s);
+        interpolated =
+          v:
+          if lib.isString v then
+            interpolate v
+          else if lib.isList v then
+            map interpolated v
+          else if lib.isAttrs v then
+            lib.mapAttrs (_: interpolated) v
+          else
+            v;
+        compose = interpolated raw;
         services =
           compose.services or (throw "nixlab.composeApp ${name}: ${toString file} has no services");
-        fail = msg: throw "nixlab.composeApp ${name}: ${msg}";
 
         withPorts = lib.attrNames (lib.filterAttrs (_: s: (s.ports or [ ]) != [ ]) services);
         main =
@@ -102,7 +197,8 @@ assert lib.assertMsg
           else
             fail "service ${main} has no ports: set port";
 
-        # Volumes: "name:/path[:ro]" or { type = "volume"; source; target; }.
+        # Volumes: "name:/path[:ro]" or { type = "volume"; source; target;
+        # read_only; }.
         parseVolume =
           svc: v:
           let
@@ -136,30 +232,52 @@ assert lib.assertMsg
           else if isBind then
             fail "service ${svc}: bind mount ${source}:${target} isn't supported (data must live in a volume nixlab backs up): use a named volume"
           else
-            { inherit source target; };
+            {
+              inherit source target;
+              readOnly =
+                if long then
+                  v.read_only or false
+                else
+                  lib.length parts >= 3 && lib.elem "ro" (lib.splitString "," (lib.elemAt parts 2));
+            };
         volumesOf = svc: map (parseVolume svc) (services.${svc}.volumes or [ ]);
         named = lib.unique (
           lib.concatMap (svc: map (v: v.source) (volumesOf svc)) (lib.attrNames services)
         );
-        claimOf = vol: "${name}-${vol}";
+        # Its claim, as webApp names it (a valid name as it is, any other,
+        # e.g. "postgres_data", made into one: common.nix dnsLabel).
+        claimOf = vol: common.dnsLabel "${name}-${vol}";
+        # Natively, a volume as nixlab.nativeApps takes it.
+        nativeVolumes =
+          svc:
+          map (v: { inherit (v) source target; } // lib.optionalAttrs v.readOnly { mode = "ro"; }) (
+            volumesOf svc
+          );
 
+        # "FOO=bar", or "FOO" alone (and FOO: null), which Compose takes
+        # from the shell: here from what interpolation knows (known), else
+        # it's left unset (not set empty).
         envOf =
           svc:
           let
             e = services.${svc}.environment or { };
+            pairs =
+              if lib.isList e then
+                lib.listToAttrs (
+                  map (
+                    kv:
+                    let
+                      p = lib.splitString "=" kv;
+                    in
+                    lib.nameValuePair (lib.head p) (
+                      if lib.length p == 1 then null else lib.concatStringsSep "=" (lib.tail p)
+                    )
+                  ) e
+                )
+              else
+                e;
           in
-          if lib.isList e then
-            lib.listToAttrs (
-              map (
-                kv:
-                let
-                  p = lib.splitString "=" kv;
-                in
-                lib.nameValuePair (lib.head p) (lib.concatStringsSep "=" (lib.tail p))
-              ) e
-            )
-          else
-            lib.mapAttrs (_: v: if v == null then "" else toString v) e;
+          common.envValues (lib.mapAttrs (n: v: if v == null then known.${n} or null else v) pairs);
         # A string command splits into words like a shell does: on spaces,
         # except inside '...' or "..." (as Compose does).
         words =
@@ -366,7 +484,7 @@ assert lib.assertMsg
               {
                 raw = t;
                 path = lib.head p;
-                volume = "tmp-${svc}-${toString i}";
+                volume = common.dnsLabel "tmp-${svc}-${toString i}";
                 # As a Kubernetes quantity.
                 sizeLimit =
                   if size == null then
@@ -446,18 +564,13 @@ assert lib.assertMsg
           in
           assert check svc;
           {
-            name = svc;
+            name = common.dnsLabel svc;
             inherit (s) image;
             env = lib.mapAttrsToList (n: v: {
               name = n;
               value = v;
             }) (envOf svc);
-            volumeMounts =
-              map (v: {
-                name = claimOf v.source;
-                mountPath = v.target;
-              }) (volumesOf svc)
-              ++ tmpfsMounts svc;
+            volumeMounts = map volumeMount (volumesOf svc) ++ tmpfsMounts svc;
           }
           // lib.optionalAttrs (s ? entrypoint) { command = words s.entrypoint; }
           // lib.optionalAttrs (s ? command) { args = words s.command; }
@@ -465,8 +578,40 @@ assert lib.assertMsg
           # sidecar's own securityContext: kept here.)
           // lib.recursiveUpdate { securityContext.allowPrivilegeEscalation = false; } (k8sFields svc);
 
+        volumeMount =
+          v:
+          {
+            name = claimOf v.source;
+            mountPath = v.target;
+          }
+          // lib.optionalAttrs v.readOnly { readOnly = true; };
+
         others = lib.filter (svc: svc != main) (lib.attrNames services);
         mainVolumes = volumesOf main;
+
+        # A service's user owns nothing on a new volume (its root is root's):
+        # the pod's fsGroup gives the volumes to its group (every container
+        # in the pod is in it), the app's service's first, else another's
+        # that mounts one.
+        fsGroup =
+          let
+            users = lib.filter (svc: userOf svc != null && volumesOf svc != [ ]) ([ main ] ++ others);
+            u = userOf (lib.head users);
+          in
+          if users == [ ] then
+            null
+          else if u.gid != null then
+            u.gid
+          else
+            u.uid;
+        # The services' names in the pod's /etc/hosts: Kubernetes takes DNS
+        # names only (lowercase; "db_1" can't be one: it's reached by its
+        # address, 127.0.0.1, instead).
+        aliases = lib.filter (
+          n:
+          builtins.match "[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*" n != null
+          || lib.warn "nixlab.composeApp ${name}: service ${n} can't be reached by its name on Kubernetes (a host name has lowercase letters, digits, '-' and '.' only): rename it, or reach it at 127.0.0.1" false
+        ) (map lib.toLower (lib.attrNames services));
 
         # Natively: the entrypoint and arguments as one command, or the
         # arguments alone (the image's entrypoint stays).
@@ -534,9 +679,9 @@ assert lib.assertMsg
             inherit (mainService) image;
             command = nativeCommand main;
             args = nativeArgs main;
-            env = envOf main // lib.mapAttrs (_: toString) (args.env or { });
+            env = envOf main // common.envValues (args.env or { });
             secretEnv = args.secretEnv or { };
-            volumes = mainVolumes;
+            volumes = nativeVolumes main;
             sidecars = lib.genAttrs others (
               svc:
               assert check svc;
@@ -545,7 +690,7 @@ assert lib.assertMsg
                 env = envOf svc;
                 command = nativeCommand svc;
                 args = nativeArgs svc;
-                volumes = volumesOf svc;
+                volumes = nativeVolumes svc;
                 podmanOptions = podmanOptionsOf svc;
               }
             );
@@ -586,12 +731,15 @@ assert lib.assertMsg
             # service has it (services may share one).
             claims = lib.genAttrs named (vol: volumeSizes.${vol} or "1Gi") // args.claims or { };
             mounts =
-              lib.listToAttrs (map (v: lib.nameValuePair v.target v.source) mainVolumes) // args.mounts or { };
+              lib.listToAttrs (
+                map (v: lib.nameValuePair v.target v.source) (lib.filter (v: !v.readOnly) mainVolumes)
+              )
+              // args.mounts or { };
             sidecars = map sidecar others ++ args.sidecars or [ ];
             hostAliases = [
               {
                 ip = "127.0.0.1";
-                hostnames = lib.attrNames services;
+                hostnames = aliases;
               }
             ]
             ++ map (h: {
@@ -601,8 +749,20 @@ assert lib.assertMsg
             ++ args.hostAliases or [ ];
             devices = devicesOf main ++ args.devices or [ ];
             extraVolumes = tmpfsVolumes ++ args.extraVolumes or [ ];
-            extraMounts = tmpfsMounts main ++ args.extraMounts or [ ];
+            # (Read-only volumes: mounts has no read-only ones.)
+            extraMounts =
+              map volumeMount (lib.filter (v: v.readOnly) mainVolumes)
+              ++ tmpfsMounts main
+              ++ args.extraMounts or [ ];
             container = lib.recursiveUpdate (k8sFields main) (args.container or { });
+            pod = lib.recursiveUpdate (lib.optionalAttrs (fsGroup != null) {
+              securityContext = {
+                inherit fsGroup;
+                # (Not every file on every start: when the volume's root
+                # isn't the group's yet.)
+                fsGroupChangePolicy = "OnRootMismatch";
+              };
+            }) (args.pod or { });
           }
           // lib.optionalAttrs (mainService ? entrypoint) { command = words mainService.entrypoint; }
           // lib.optionalAttrs (mainService ? command) { args = words mainService.command; }

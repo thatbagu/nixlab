@@ -1,0 +1,6 @@
+# A variable with no value and no default: refused.
+services:
+  web:
+    image: "docker.io/library/nginx:${NOPE}"
+    ports:
+      - "8080:80"
