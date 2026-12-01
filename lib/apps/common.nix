@@ -1,5 +1,5 @@
-# What the app helpers share: pod scheduling, and routes as their exposure
-# says.
+# What the app helpers share: pod scheduling, routes as their exposure
+# says, and what nixlab.app and nixlab.composeApp share natively.
 { lib, vars }:
 
 {
@@ -100,5 +100,70 @@
         inherit vpnGroups;
         upstream = "http://${backend.name}.${backend.namespace or namespace}.svc.cluster.local:${toString backend.port}";
       };
+    };
+
+  # nixlab.app's and nixlab.composeApp's checks of where they run (`who`:
+  # "nixlab.app <name>"): runtime is one of the two; natively, on a node and
+  # without the login; stateOn = "nas" natively only.
+  runtimeChecks =
+    {
+      who,
+      runtime,
+      args,
+    }:
+    assert lib.assertMsg (lib.elem runtime [
+      "kubernetes"
+      "native"
+    ]) "${who}: runtime is \"kubernetes\" or \"native\", not \"${runtime}\"";
+    assert lib.assertMsg (
+      runtime == "kubernetes" || (args.node or null) != null
+    ) "${who}: native apps need a node";
+    assert lib.assertMsg (
+      runtime == "native" || (args.stateOn or "node") == "node"
+    ) "${who}: stateOn = \"nas\" is for native apps (runtime = \"native\")";
+    # The login sits in the Kubernetes gateway (Traefik): a native app would
+    # be published without it.
+    assert lib.assertMsg (runtime == "kubernetes" || !(args.auth or false))
+      "${who}: auth = true isn't available for native apps yet (the login runs in the Kubernetes gateway): keep the app on Kubernetes, or reach it over the VPN only";
+    true;
+
+  # The settings both handle themselves natively (nativeSettings' own).
+  nativeOwn = [
+    "name"
+    "port"
+    "host"
+    "namespace"
+    "runtime"
+    "node"
+    "stateOn"
+    "env"
+    "secretEnv"
+    "secrets"
+    "syncWave"
+    "exposure"
+    "vpnGroups"
+    "healthcheck"
+  ];
+
+  # A native app: `entry` in nixlab.nativeApps with its exposure and VPN
+  # groups, its Secrets and its healthcheck. Stops on the errors of its
+  # nativeSettings (`settings`).
+  nativeApp =
+    {
+      name,
+      namespace,
+      host,
+      args,
+      settings,
+      entry,
+    }:
+    assert lib.assertMsg (settings.errors == [ ]) (lib.concatStringsSep "\n" settings.errors);
+    {
+      nixlab.nativeApps.${name} = entry // {
+        exposure = vars.exposure.of host (args.exposure or null);
+        vpnGroups = args.vpnGroups or null;
+      };
+      nixlab.appSecrets = lib.mapAttrs (_: keys: { inherit namespace keys; }) (args.secrets or { });
+      nixlab.healthchecks = lib.optionalAttrs (args ? healthcheck) { ${name} = args.healthcheck; };
     };
 }

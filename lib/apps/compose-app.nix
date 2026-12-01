@@ -13,6 +13,7 @@
 {
   lib,
   vars,
+  common,
   nativeSettings,
   webApp,
 }:
@@ -30,36 +31,20 @@
 }@args:
 let
   strings = import ../strings.nix { inherit lib; };
-in
-assert lib.assertMsg (lib.elem runtime [
-  "kubernetes"
-  "native"
-]) "nixlab.composeApp ${name}: runtime is \"kubernetes\" or \"native\", not \"${runtime}\"";
-assert lib.assertMsg (
-  runtime == "kubernetes" || (args.node or null) != null
-) "nixlab.composeApp ${name}: native apps need a node";
-assert lib.assertMsg (
-  runtime == "native" || (args.stateOn or "node") == "node"
-) "nixlab.composeApp ${name}: stateOn = \"nas\" is for native apps (runtime = \"native\")";
-assert lib.assertMsg (runtime == "kubernetes" || !(args.auth or false))
-  "nixlab.composeApp ${name}: auth = true isn't available for native apps yet (the login runs in the Kubernetes gateway): keep the app on Kubernetes, or reach it over the VPN only";
-assert lib.assertMsg
-  (lib.all (k: !(args ? ${k})) [
+  # Settings the Compose file gives.
+  given = lib.filter (k: args ? ${k}) [
     "image"
     "command"
     "args"
     "storage"
-  ])
-  "nixlab.composeApp ${name}: image, command and args come from the Compose file, and its volumes are its named volumes (volumeSizes): remove ${
-    lib.concatStringsSep ", " (
-      lib.filter (k: args ? ${k}) [
-        "image"
-        "command"
-        "args"
-        "storage"
-      ]
-    )
-  }";
+  ];
+in
+assert common.runtimeChecks {
+  who = "nixlab.composeApp ${name}";
+  inherit runtime args;
+};
+assert lib.assertMsg (given == [ ])
+  "nixlab.composeApp ${name}: image, command and args come from the Compose file, and its volumes are its named volumes (volumeSizes): remove ${lib.concatStringsSep ", " given}";
 # A module (it needs pkgs to read the file), returned inside imports:
 # app modules return attrsets.
 {
@@ -450,29 +435,22 @@ assert lib.assertMsg
         extra = nativeSettings {
           who = "nixlab.composeApp ${name}";
           inherit args;
-          own = [
-            "name"
+          own = common.nativeOwn ++ [
             "file"
             "service"
-            "port"
-            "host"
-            "namespace"
             "volumeSizes"
-            "runtime"
-            "node"
-            "stateOn"
-            "env"
-            "secretEnv"
-            "secrets"
-            "syncWave"
-            "exposure"
-            "vpnGroups"
-            "healthcheck"
             "devices"
           ];
         };
-        native = {
-          nixlab.nativeApps.${name} = {
+        native = common.nativeApp {
+          inherit
+            name
+            namespace
+            host
+            args
+            ;
+          settings = extra;
+          entry = {
             inherit name namespace host;
             inherit (args) node;
             inherit (extra) responseHeaders;
@@ -500,24 +478,17 @@ assert lib.assertMsg
               }
             );
             hostAliases = lib.attrNames services;
-            exposure = vars.exposure.of host (args.exposure or null);
-            vpnGroups = args.vpnGroups or null;
             # Its data (the named volumes) on the node, or on the NAS.
             stateOn = args.stateOn or "node";
           }
           // lib.optionalAttrs (args ? syncWave) { inherit (args) syncWave; };
-          nixlab.appSecrets = lib.mapAttrs (_: keys: { inherit namespace keys; }) (args.secrets or { });
-          nixlab.healthchecks = lib.optionalAttrs (args ? healthcheck) { ${name} = args.healthcheck; };
         };
       in
       assert check main;
       # Natively, check every service's volumes now (the render itself only
       # needs the route), so a bind mount is refused as on Kubernetes.
       if runtime == "native" then
-        builtins.deepSeq (map volumesOf (lib.attrNames services)) (
-          assert lib.assertMsg (extra.errors == [ ]) (lib.concatStringsSep "\n" extra.errors);
-          native
-        )
+        builtins.deepSeq (map volumesOf (lib.attrNames services)) native
       else
         webApp (
           removeAttrs args [

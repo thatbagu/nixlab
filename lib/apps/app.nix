@@ -12,6 +12,7 @@
 {
   lib,
   vars,
+  common,
   nativeSettings,
   webApp,
 }:
@@ -35,27 +36,17 @@
   syncWave ? 4,
   ...
 }@args:
-assert lib.assertMsg (lib.elem runtime [
-  "kubernetes"
-  "native"
-]) "nixlab.app ${name}: runtime is \"kubernetes\" or \"native\", not \"${runtime}\"";
+assert common.runtimeChecks {
+  who = "nixlab.app ${name}";
+  inherit runtime args;
+};
 assert lib.assertMsg (
   runtime == "native" || image != null
 ) "nixlab.app ${name}: on Kubernetes it needs an image";
 assert lib.assertMsg (
-  runtime == "kubernetes" || node != null
-) "nixlab.app ${name}: native apps need a node";
-assert lib.assertMsg (
   runtime == "kubernetes" || image != null || nixos != null
 ) "nixlab.app ${name}: native apps need an image or a nixos module";
-# The login sits in the Kubernetes gateway (Traefik): a native app would
-# be published without it.
-assert lib.assertMsg (runtime == "kubernetes" || !(args.auth or false))
-  "nixlab.app ${name}: auth = true isn't available for native apps yet (the login runs in the Kubernetes gateway): keep the app on Kubernetes, or reach it over the VPN only";
 if runtime == "kubernetes" then
-  assert lib.assertMsg (
-    stateOn == "node"
-  ) "nixlab.app ${name}: stateOn = \"nas\" is for native apps (runtime = \"native\")";
   assert lib.assertMsg (
     !(args ? storage)
   ) "nixlab.app ${name}: its volumes are state (state = { \"/data\" = \"1Gi\"; }), not storage";
@@ -79,31 +70,23 @@ else
       who = "nixlab.app ${name}";
       inherit args;
       container = nixos == null;
-      own = [
-        "name"
-        "port"
-        "host"
-        "namespace"
+      own = common.nativeOwn ++ [
         "image"
         "nixos"
         "state"
-        "env"
-        "secretEnv"
-        "secrets"
-        "runtime"
-        "node"
-        "stateOn"
         "noBackup"
-        "syncWave"
-        "exposure"
-        "vpnGroups"
-        "healthcheck"
       ];
     };
   in
-  assert lib.assertMsg (extra.errors == [ ]) (lib.concatStringsSep "\n" extra.errors);
-  {
-    nixlab.nativeApps.${name} = {
+  common.nativeApp {
+    inherit
+      name
+      namespace
+      host
+      args
+      ;
+    settings = extra;
+    entry = {
       inherit
         name
         namespace
@@ -118,13 +101,9 @@ else
       inherit (extra) podmanOptions owner responseHeaders;
       command = args.command or null;
       args = args.args or null;
-      exposure = vars.exposure.of host (args.exposure or null);
-      vpnGroups = args.vpnGroups or null;
       stateSizes = state;
       inherit stateOn devices noBackup;
       env = lib.mapAttrs (_: toString) env;
       state = lib.attrNames state;
     };
-    nixlab.appSecrets = lib.mapAttrs (_: keys: { inherit namespace keys; }) secrets;
-    nixlab.healthchecks = lib.optionalAttrs (args ? healthcheck) { ${name} = args.healthcheck; };
   }
