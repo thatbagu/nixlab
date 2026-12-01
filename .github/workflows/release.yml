@@ -110,7 +110,7 @@ jobs:
           git tag -a "$TAG" -m "$TITLE" HEAD
           git push origin "$TAG"
           gh release create "$TAG" --verify-tag --latest --title "$TITLE" --notes-file notes.md
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
+      - uses: ./.github/actions/setup-nix
         if: inputs.step == 'publish'
       - name: "publish: point the upgrade test at the new release"
         if: inputs.step == 'publish'
@@ -147,11 +147,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: v${{ inputs.version }}
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
-      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
-        with:
-          name: thatbagu0nixlab
-          skipPush: true
+      - uses: ./.github/actions/setup-nix
       - name: Build and attach
         run: |
           nix build -L ".#packages.$SYSTEM.installer-iso"

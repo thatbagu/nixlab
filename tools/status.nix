@@ -10,13 +10,21 @@
   nixlab,
   vars,
   mkTool,
+  sshHelpers,
   extraCatalog,
   ...
 }:
 
 let
   # Reaching the nodes and the cluster (shared with nixlab exec).
-  cluster = import ./cluster.nix { inherit lib nixlab vars; };
+  cluster = import ./cluster.nix {
+    inherit
+      lib
+      nixlab
+      vars
+      sshHelpers
+      ;
+  };
   inherit (cluster) addressOf nodes;
   # The catalog's apps and where each runs (from vars.nix: shown even when no
   # node answers).

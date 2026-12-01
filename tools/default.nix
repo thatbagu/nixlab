@@ -82,15 +82,18 @@ let
     secretsPath = p.secrets;
     hostsDir = p.hosts;
     varsPath = p.vars;
-    # The settings file's format, by its extension: nix, toml or yaml (the
-    # tools that edit it write that format).
-    varsFormat =
-      if lib.hasSuffix ".toml" p.vars then
-        "toml"
-      else if lib.hasSuffix ".yaml" p.vars || lib.hasSuffix ".yml" p.vars then
-        "yaml"
-      else
-        "nix";
+    # For the tools that reach the nodes: on <address> <command> runs it
+    # there as you ($user; NIXLAB_SSH: the tests' stand-in; $sshTimeout, if
+    # set, how long to wait for the connection; $SSH "''${ssh_opts[@]}" for
+    # ssh's own options), kube <master> <arguments> runs kubectl there.
+    sshHelpers = ''
+      SSH=''${NIXLAB_SSH:-ssh}
+      user=${lib.escapeShellArg vars.username}
+      ssh_opts=(-o BatchMode=yes -o ConnectTimeout="''${sshTimeout:-10}")
+      on() { $SSH "''${ssh_opts[@]}" "$user@$1" "$2"; }
+      # shellcheck disable=SC2329 # not every tool runs kubectl
+      kube() { on "$1" "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl $2"; }
+    '';
   };
 
   # `nixlab help`, and the docs' CLI reference (docs/cli.md).
@@ -105,9 +108,9 @@ let
       }
       {
         name = "init";
-        usage = "nixlab init [--format nix|toml|yaml]";
+        usage = "nixlab init";
         about = "Create your keys and the encrypted secrets.yaml";
-        details = "Safe to run again: after a change to your settings it adds the secrets new settings need, and leaves the rest alone. --format toml or yaml: the settings move from vars.nix to vars.toml or vars.yaml (the same settings).";
+        details = "Safe to run again: after a change to your settings it adds the secrets new settings need, and leaves the rest alone.";
       }
       {
         name = "doctor";
@@ -124,14 +127,14 @@ let
       {
         name = "add-node";
         usage = "nixlab add-node <name> <root@IP> [--master] [--disk /dev/sda] [--address IP] [--yes] [--dry-run]";
-        about = "Add a machine: its entry in vars.nix (or .toml, .yaml), then the install";
+        about = "Add a machine: its entry in vars.nix, then the install";
         details = "It joins the cluster when it boots. The machine: any Linux with SSH.";
       }
       {
         name = "replace-node";
         usage = "nixlab replace-node <old> <new> <root@IP> [--disk /dev/sda] [--no-wait] [--yes] [--dry-run]";
         about = "Put a new machine in place of a node (e.g. a dead one)";
-        details = "Drains the old node, gives the new one its role in vars.nix (or .toml, .yaml), installs it, then forgets the old node and its Longhorn disk.";
+        details = "Drains the old node, gives the new one its role in vars.nix, installs it, then forgets the old node and its Longhorn disk.";
       }
       {
         name = "discover";
@@ -239,20 +242,22 @@ if library then
   }
 else
   let
+    install = import ./install.nix args;
+    installerImage' =
+      if installerImage != null then
+        installerImage
+      else
+        import ./installer-image.nix { inherit pkgs lib vars; };
     tools = {
-      init = import ./init.nix (args // { secretsTool = import ./secrets.nix args; });
+      init = import ./init.nix (args // { secretsTool = tools.secrets; });
       new-app = import ./new-app.nix args;
       add-wg-user = import ./add-wg-user.nix args;
-      install = import ./install.nix args;
+      inherit install;
       reinstall = import ./reinstall.nix (
         args
         // {
-          install = import ./install.nix args;
-          installerImage =
-            if installerImage != null then
-              installerImage
-            else
-              import ./installer-image.nix { inherit pkgs lib vars; };
+          inherit install;
+          installerImage = installerImage';
         }
       );
       update = import ./update.nix args;
@@ -284,16 +289,7 @@ else
           };
         }
       );
-      netboot = import ./netboot.nix (
-        args
-        // {
-          installerImage =
-            if installerImage != null then
-              installerImage
-            else
-              import ./installer-image.nix { inherit pkgs lib vars; };
-        }
-      );
+      netboot = import ./netboot.nix (args // { installerImage = installerImage'; });
       render = mkTool {
         name = "render";
         runtimeInputs = [ nixidyCli ];

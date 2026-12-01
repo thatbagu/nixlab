@@ -6,8 +6,7 @@
 # and what to set on your router.
 #
 # Every question can be answered ahead (tests, scripts): NIXLAB_USERNAME,
-# NIXLAB_TIMEZONE, NIXLAB_SHAPE (simple|single), NIXLAB_FORMAT (nix|toml|yaml),
-# NIXLAB_DOMAIN,
+# NIXLAB_TIMEZONE, NIXLAB_SHAPE (simple|single), NIXLAB_DOMAIN,
 # NIXLAB_CLOUDFLARE (yes|no), NIXLAB_CLOUDFLARE_TOKEN, NIXLAB_REPO (owner/name),
 # NIXLAB_CREATE_REPO (y|n), NIXLAB_GITHUB=no (don't touch GitHub at all),
 # NIXLAB_MACHINE (its address), NIXLAB_NODE_NAME, NIXLAB_DISK, NIXLAB_YES=1.
@@ -59,11 +58,6 @@ mkTool {
     }
 
     printf '%snixlab start%s: your first lab, step by step.\n' "$bold" "$off"
-    if [[ ! -f $vars ]]; then
-      say "This lab's settings are already in another format than vars.nix: nixlab start sets up new labs."
-      say "To add a machine to this one: nixlab add-node"
-      exit 1
-    fi
     hint "Enter accepts the answer in [brackets]. Ctrl-C stops; run it again to go on."
 
     # --- you ---------------------------------------------------------------
@@ -73,7 +67,6 @@ mkTool {
       tz=$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || echo UTC)
       ask NIXLAB_TIMEZONE "Time zone:" "$tz"; set_var timezone "\"$reply\""
     fi
-    # Kept here: init may move vars.nix to vars.toml or vars.yaml.
     user=$(grep -oP '^  username = "\K[^"]+' "$vars")
     say "OK: $user, $(grep -oP '^  timezone = "\K[^"]+' "$vars")"
 
@@ -137,14 +130,9 @@ mkTool {
     set_var gitRepository "\"https://github.com/$repo.git\""
 
     # --- keys and secrets --------------------------------------------------
-    step "Your settings file"
-    hint "Your lab's settings, in one file. Nix is the default; TOML or YAML if you'd rather not write Nix (the same settings)."
-    ask NIXLAB_FORMAT "Nix (nix), TOML (toml) or YAML (yaml)?" nix
-    case "$reply" in t*) format=toml ;; y*) format=yaml ;; *) format=nix ;; esac
-
     step "Keys and secrets"
     # (The settings changed above: init syncs the cluster's Secrets for them.)
-    NIXLAB_SETTINGS_CHANGED=1 NIXLAB_SHAPE=$shape NIXLAB_FORMAT=$format ${tools.init}/bin/nixlab-init
+    NIXLAB_SETTINGS_CHANGED=1 NIXLAB_SHAPE=$shape ${tools.init}/bin/nixlab-init
     if [[ -n $token ]]; then printf '%s' "$token" | ${tools.secrets}/bin/nixlab-secrets set cloudflare_token >/dev/null; say "OK: Cloudflare token stored, encrypted."; fi
 
     # --- the machine -------------------------------------------------------

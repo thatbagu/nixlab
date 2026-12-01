@@ -6,6 +6,7 @@
   lib,
   nixlab,
   vars,
+  sshHelpers,
 }:
 
 let
@@ -30,14 +31,13 @@ in
 {
   inherit addressOf nodes;
   kubeconfig = "/etc/rancher/k3s/k3s.yaml";
-  # Bash: $SSH and $ssh_opts; on <address> <command>; masters (their
-  # addresses); first_master (the first that answers); node_address
-  # <hostname> (a node's address, by its hostname or its name in vars.nix).
+  # Bash: the tools' SSH helpers (sshHelpers: $SSH, $user, $ssh_opts, on,
+  # kube), with a short timeout; masters (their addresses); first_master (the
+  # first that answers); node_address <hostname> (a node's address, by its
+  # hostname or its name in vars.nix).
   shell = ''
-    SSH=''${NIXLAB_SSH:-ssh}
-    ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5)
-    user=${lib.escapeShellArg vars.username}
-    on() { $SSH "''${ssh_opts[@]}" "$user@$1" "$2"; }
+    sshTimeout=5
+    ${sshHelpers}
     masters=(${lib.concatMapStringsSep " " (n: lib.escapeShellArg (addressOf n)) masters})
     # (Not every tool uses every helper.)
     # shellcheck disable=SC2329

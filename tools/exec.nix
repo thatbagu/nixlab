@@ -24,11 +24,19 @@
   vars,
   mkTool,
   appsData ? null,
+  sshHelpers,
   ...
 }:
 
 let
-  cluster = import ./cluster.nix { inherit lib nixlab vars; };
+  cluster = import ./cluster.nix {
+    inherit
+      lib
+      nixlab
+      vars
+      sshHelpers
+      ;
+  };
   # Inside a NixOS-module app's running service, on its node (run as root:
   # $1 its unit, $2 the app, $3 the node, then the command): its main
   # process's namespaces, user and group, working directory and environment,

@@ -140,15 +140,6 @@ Once the master is deployed, Argo CD or Flux gets the new key. The re-encrypted 
 
 The old key was in the cluster, so treat what it opens as exposed if you have reason to think someone read it: [replace it](#replacing-the-age-key) with `nixlab rekey`, and rotate what `secrets.yaml` holds.
 
-## Moving from a single secrets.yaml
-
-Repos from before this layout kept the cluster's values in `secrets.yaml` too:
-
-```sh
-nixlab secrets migrate   # writes secrets/k8s/ from secrets.yaml, then removes the moved values from it
-git add secrets/k8s .sops.yaml secrets.yaml && git commit -m "secrets: one file per Kubernetes Secret" && git push
-```
-
 ## The leak guard
 
 `nixlab init` turns on a git hook (`.githooks/pre-commit`) that refuses a commit putting a secret in the repository in plain text:

@@ -1,7 +1,7 @@
 # nixlab add-node <name> <target> [--master] [--disk /dev/...] [--address IP]
 #   [--yes] [--dry-run]: add a machine to the lab in one go: its entry in
-# vars.nix (or vars.toml, vars.yaml), then the install (nixlab install: hardware config,
-# disk, the node's configuration, its age key). It joins the cluster when it
+# vars.nix, then the install (nixlab install: hardware config, disk, the
+# node's configuration, its age key). It joins the cluster when it
 # boots. <target>: root@<its IP> (or a user with sudo) on any Linux with SSH.
 {
   pkgs,
@@ -9,7 +9,6 @@
   vars,
   mkTool,
   varsPath,
-  varsFormat,
   ...
 }:
 
@@ -21,7 +20,6 @@ mkTool {
     gnused
     git
     nix
-    yq-go
   ];
   text = ''
     usage() { echo "usage: nixlab add-node <name> <root@IP> [--master] [--disk /dev/sda] [--address IP] [--yes] [--dry-run]" >&2; exit 2; }
@@ -49,42 +47,15 @@ mkTool {
     role=worker; [[ $master == true ]] && role=master
 
     file=${varsPath}
-    ${
-      {
-        nix = ''
-          entry=$(printf '    %s = { hostname = "%s"; master = %s; disk = "%s"; tags = [ "homelab" "%s" ]; address = "%s"; };' "$name" "$name" "$master" "$disk" "$role" "$address")
-        '';
-        toml = ''
-          entry=$(printf '\n[nodes.%s]\nhostname = "%s"\nmaster = %s\ndisk = "%s"\ntags = ["homelab", "%s"]\naddress = "%s"\n' "$name" "$name" "$master" "$disk" "$role" "$address")
-        '';
-        yaml = ''
-          entry=$(printf 'nodes:\n  %s:\n    hostname: "%s"\n    master: %s\n    disk: "%s"\n    tags: ["homelab", "%s"]\n    address: "%s"\n' "$name" "$name" "$master" "$disk" "$role" "$address")
-        '';
-      }
-      .${varsFormat}
-    }
+    entry=$(printf '    %s = { hostname = "%s"; master = %s; disk = "%s"; tags = [ "homelab" "%s" ]; address = "%s"; };' "$name" "$name" "$master" "$disk" "$role" "$address")
     if [[ $dry == 1 ]]; then
       echo "Would add to $file:"; echo "$entry"
       echo "then run: nixlab install $name $target $yes"
       exit 0
     fi
-    ${
-      {
-        nix = ''
-              grep -qE '^  nodes = \{' "$file" || { echo "Can't find '  nodes = {' in $file: add the node by hand (docs/adding-nodes.md)." >&2; exit 1; }
-              sed -i "/^  nodes = {/a\\
-          $entry" "$file"
-        '';
-        toml = ''
-          printf '%s\n' "$entry" >> "$file"
-        '';
-        # Merged in by yq (comments stay).
-        yaml = ''
-          E="$entry" yq -i '. *= env(E)' "$file"
-        '';
-      }
-      .${varsFormat}
-    }
+    grep -qE '^  nodes = \{' "$file" || { echo "Can't find '  nodes = {' in $file: add the node by hand (docs/adding-nodes.md)." >&2; exit 1; }
+    sed -i "/^  nodes = {/a\\
+    $entry" "$file"
     git add "$file"
     echo "Added $name to $file ($role, $disk, $address)."
     # A fresh evaluation, which knows the new node. (NIXLAB_INSTALL: the

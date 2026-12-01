@@ -9,9 +9,7 @@
 # Commands:
 #   start              your first lab, step by step (a new repo, the USB stick,
 #                      your machine found on the network, installed)
-#   new <dir> [--format nix|toml|yaml]
-#                      a new homelab repo, from nixlab's template; init then
-#                      keeps its settings in vars.nix, vars.toml or vars.yaml
+#   new <dir>          a new homelab repo, from nixlab's template
 #   init, install, add-wg-user, new-app, render, update, wake ...
 #                      your repo's tools (nix run .#<tool>), from its folder
 #   sops <args>        edit secrets.yaml (sops secrets.yaml)
@@ -67,23 +65,7 @@ fetch() {
 # --- new: the template, without Nix ----------------------------------------
 
 new_repo() {
-  format=nix dir=""
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --format) [ $# -ge 2 ] || die "--format needs nix, toml or yaml"; format=$2; shift ;;
-      --format=*) format=${1#--format=} ;;
-      -*) die "usage: sh nixlab.sh new <dir> [--format nix|toml|yaml]" ;;
-      *) [ -z "$dir" ] || die "usage: sh nixlab.sh new <dir> [--format nix|toml|yaml]"; dir=$1 ;;
-    esac
-    shift
-  done
-  case "$format" in
-    nix|toml|yaml) ;;
-    yml) format=yaml ;;
-    *) die "the format is nix, toml or yaml, not \"$format\"" ;;
-  esac
-  [ -n "$dir" ] || die "usage: sh nixlab.sh new <dir> [--format nix|toml|yaml]"
-  set -- "$dir"
+  if [ $# != 1 ] || [ -z "$1" ] || [ "${1#-}" != "$1" ]; then die "usage: sh nixlab.sh new <dir>"; fi
   [ ! -e "$1" ] || die "$1 already exists"
   mkdir -p "$1"
   if [ -n "${NIXLAB_TEMPLATE_DIR:-}" ]; then
@@ -92,22 +74,12 @@ new_repo() {
     curl -fsSL "https://github.com/thatbagu/nixlab/archive/$REF.tar.gz" \
       | tar -xz -C "$1" --strip-components=2 "nixlab-${REF#v}/template" 2>/dev/null \
       || { rm -rf "$1"; die "couldn't download nixlab's template ($REF)"; }
-    # From a release: the new repo uses that release (older templates
-    # pointed at main).
-    case "$REF" in
-      v[0-9]*) sed -i.orig "s|github:thatbagu/nixlab[^\"]*\"|github:thatbagu/nixlab/$REF\"|" "$1/flake.nix" && rm -f "$1/flake.nix.orig" ;;
-    esac
   fi
   # Nix only sees the files git knows about.
   if command -v git >/dev/null 2>&1; then
     ( cd "$1" && git init -q && git add -A )
   else
     say "no git here: run git init && git add -A in $1 before the next step"
-  fi
-  # init turns vars.nix into vars.toml or vars.yaml (it needs Nix, which
-  # new doesn't): this note, outside git, tells sh nixlab.sh init which.
-  if [ "$format" != nix ]; then
-    echo "$format" > "$1/.nixlab-format"
   fi
   say "created $1: next, cd $1 and run: sh $0 init"
 }
@@ -217,16 +189,10 @@ run_linux() {
     nix) nix_do "$@" || status=$? ;;
     sops) nix_do run nixpkgs#sops -- "$@" || status=$? ;;
     *)
-      if [ ! -f flake.nix ] || { [ ! -f vars.nix ] && [ ! -f vars.toml ] && [ ! -f vars.yaml ] && [ ! -f vars.yml ]; }; then
+      if [ ! -f flake.nix ] || [ ! -f vars.nix ]; then
         die "run this from your homelab repo's folder (where vars.nix is), or: sh $0 new <dir>"
       fi
-      # The format new was asked for (init: unless told otherwise).
-      if [ "$cmd" = init ] && [ -f .nixlab-format ] && [ -z "${NIXLAB_FORMAT:-}" ]; then
-        NIXLAB_FORMAT=$(cat .nixlab-format)
-        export NIXLAB_FORMAT
-      fi
       nix_do run ".#$cmd" -- "$@" || status=$?
-      if [ "$cmd" = init ] && [ "$status" = 0 ]; then rm -f .nixlab-format; fi
       ;;
   esac
   fix_result
@@ -307,13 +273,9 @@ write_usb() {
   base="https://github.com/thatbagu/nixlab/releases/download/$REF"
   file="$CACHE/$REF-$iso"
   if [ ! -f "$file" ]; then
-    say "downloading $iso ($REF)"
-    mkdir -p "$CACHE"
-    curl -fL --progress-bar -o "$file.part" "$base/$iso" \
-      || die "couldn't download $base/$iso (does $REF have an installer image yet?)"
-    sum=$(curl -fsSL "$base/$iso.sha256" | cut -d' ' -f1) || die "couldn't download its checksum"
-    [ "$(sha256 "$file.part")" = "$sum" ] || { rm -f "$file.part"; die "the download doesn't match its checksum; try again"; }
-    mv "$file.part" "$file"
+    sum=$(curl -fsSL "$base/$iso.sha256" | cut -d' ' -f1)
+    [ -n "$sum" ] || die "couldn't download $base/$iso.sha256 (does $REF have an installer image yet?)"
+    fetch "$base/$iso" "$file" "$sum"
   fi
   disks=$(usb_disks)
   [ -n "$disks" ] || die "no USB stick found: plug one in and run this again"
@@ -340,7 +302,7 @@ write_usb() {
 # start_lab: the repo's folder, the stick, and (macOS) the network and mDNS,
 # then the wizard.
 start_lab() {
-  if [ ! -f vars.nix ] && [ ! -f vars.toml ] && [ ! -f vars.yaml ]; then
+  if [ ! -f vars.nix ]; then
     ask "A folder for your lab:" mylab
     [ -d "$reply" ] || new_repo "$reply"
     cd "$reply" || die "can't open $reply"

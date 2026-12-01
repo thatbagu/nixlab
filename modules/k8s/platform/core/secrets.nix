@@ -254,7 +254,7 @@ let
         literals = lib.listToAttrs (
           map (e: lib.nameValuePair e.secretKey e.value) (lib.filter (e: e ? value) entries)
         );
-        # Where each key was in the old, single secrets.yaml (nixlab secrets migrate).
+        # Each key's value, by name (for: nixlab secrets set <name>).
         legacy = lib.listToAttrs (
           map (e: lib.nameValuePair e.secretKey e.sopsSecretName) (
             lib.filter (e: e ? sopsSecretName) fromFile
@@ -319,7 +319,7 @@ let
       ) "${rel}: isn't SOPS-encrypted, and the render is published in git. Encrypt it: sops -e -i ${rel}"
       ++
         lib.optional (isEncrypted && edited && !(f.sops.mac_only_encrypted or false))
-          "${rel}: nixlab adds to this file, so it must be encrypted with mac_only_encrypted: true (the secrets/k8s/ rule nixlab secrets puts in .sops.yaml); re-encrypt it: sops -d -i ${rel} && sops -e -i ${rel}"
+          "${rel}: nixlab adds to this file, so it must be encrypted with mac_only_encrypted: true (the template's secrets/k8s/ rule in .sops.yaml); re-encrypt it: sops -d -i ${rel} && sops -e -i ${rel}"
       ++ map (
         k:
         "${rel}: nixlab adds ${k} (not a secret), so its .sops.yaml rule's unencrypted_regex must match ${k}"

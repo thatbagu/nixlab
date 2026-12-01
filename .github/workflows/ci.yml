@@ -97,14 +97,7 @@ jobs:
     name: checks (${{ matrix.group }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
-      # Helm charts from the public binary cache, not from GitHub release
-      # pages (which time out for hours at a time). Reading needs no token;
-      # pushing (below) only happens where the CACHIX_AUTH_TOKEN secret is set.
-      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
-        with:
-          name: thatbagu0nixlab
-          skipPush: true
+      - uses: ./.github/actions/setup-nix
       - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
         with:
           primary-key: nix-${{ matrix.group }}-${{ hashFiles('flake.lock', '**/*.nix', 'tests/**', 'apps/**') }}
@@ -123,12 +116,13 @@ jobs:
           # quick: everything but the host builds and VM tests, split in
           # three (eval-*, render-*, the rest) so no single job evaluates
           # everything at once: together they exhaust a runner's memory.
+          # (The VM tests and host builds each have a group of their own, by
+          # name: vm-*, host-*, installer-iso.)
           filter='n: let
               g = builtins.getEnv "GROUP";
-              vmsAndHosts = [ "host-master" "host-worker" "vm-cluster" "vm-minimal" "vm-sso" "vm-gateway" "vm-bootstrap" "vm-flux-bootstrap" "vm-cilium-bootstrap" "vm-native-app" "vm-nas-app" "vm-compose-app" "vm-devices" "vm-status-page" "vm-cold-restore" "vm-no-kubernetes" "vm-gitops-switch" "vm-gateway-switch" "vm-no-kubernetes-multi" "vm-exposure" "vm-native-vpn" "vm-native-monitoring" "vm-tunnel" "vm-auth" "vm-upgrade" "vm-ha" "vm-multinode" "vm-longhorn" "vm-install" "vm-app-backups" "vm-runtime-switch" "vm-single" "vm-install-encrypted" "vm-nas" "vm-power" "vm-tailscale" "vm-monitoring" "vm-monitoring-full" "vm-compose-native" "vm-netboot" "vm-catalog-1" "vm-catalog-2" "vm-nixos-images" "vm-pairing" "installer-iso"];
               prefix = p: builtins.substring 0 (builtins.stringLength p) n == p;
             in
-            if g == "quick" then !(builtins.elem n vmsAndHosts) && !(prefix "eval-") && !(prefix "render-")
+            if g == "quick" then !(prefix "vm-") && !(prefix "host-") && n != "installer-iso" && !(prefix "eval-") && !(prefix "render-")
             else if g == "quick-eval" then prefix "eval-"
             else if g == "quick-render" then prefix "render-"
             else if g == "hosts" then builtins.elem n [ "host-master" "host-worker" ]
@@ -140,28 +134,13 @@ jobs:
           [ -s checks.txt ] || { echo "::error::No checks in the group $GROUP"; exit 1; }
           echo "Building: $(tr '\n' ' ' < checks.txt)"
       - name: Build checks
-        # Helm charts download from GitHub release pages, which time out now
-        # and then (504), and the VM tests' images from registries, which
-        # do too. Retry only for those: what downloaded stays in the store,
-        # and real failures still fail on the first attempt.
+        # Retried when a chart or image download fails with a server error
+        # (tools/build-retry.sh, shared with the update tool). A few checks per
+        # nix process: evaluating a whole group at once outgrows a runner's
+        # memory (it gets killed, without a log).
         run: |
-          for attempt in 1 2 3; do
-            set +e
-            # A few checks per nix process: evaluating a whole group at once
-            # outgrows a runner's memory (it gets killed, without a log).
-            # -r: no input, no `nix build` (which would build the default
-            # package instead).
-            xargs -r -n 6 nix build --no-link --print-out-paths --print-build-logs --keep-going < checks.txt \
-              > passed.txt 2> >(tee build.log >&2)
-            status=$?
-            wait $!  # until build.log is complete
-            set -e
-            [ "$status" = 0 ] && exit 0
-            grep -qE 'failed to fetch https://github\.com/[^ ]+ : 5[0-9][0-9]|docker-image-[^ ]*> FATA' build.log || exit "$status"
-            echo "::warning::A chart or image download failed; retrying (attempt $attempt of 3)"
-            sleep 30
-          done
-          exit 1
+          # shellcheck disable=SC2016 # "$@": the inner bash's
+          xargs -r -n 6 bash -c '. tools/build-retry.sh && build_retry "$@"' build_retry < checks.txt > passed.txt
       # Remember passing checks (see the top of this job): their results are
       # small (a test's log), and the same inputs give the same result.
       - name: Push passing checks to the binary cache
@@ -171,21 +150,11 @@ jobs:
         run: |
           [ -n "$CACHIX_AUTH_TOKEN" ] || { echo "No CACHIX_AUTH_TOKEN; not pushing."; exit 0; }
           [ ! -s passed.txt ] || cachix push thatbagu0nixlab < passed.txt
-      # Cache new chart and image downloads (only those: everything else is
-      # rebuilt cheaply), even when the build failed further on.
       - name: Push chart and image downloads to the binary cache
         if: always()
-        env:
-          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-        run: |
-          # No token (e.g. a pull request from a fork): read-only.
-          [ -n "$CACHIX_AUTH_TOKEN" ] || { echo "No CACHIX_AUTH_TOKEN; not pushing."; exit 0; }
-          shopt -s nullglob
-          charts=()
-          for p in /nix/store/*-helm-chart-* /nix/store/*-docker-image-*.tar; do
-            [[ "$(basename "$p")" =~ ^[a-z0-9]{32}-(helm-chart|docker-image)- && "$p" != *.drv ]] && charts+=("$p")
-          done
-          [ ${#charts[@]} = 0 ] || cachix push thatbagu0nixlab "${charts[@]}"
+        uses: ./.github/actions/push-downloads
+        with:
+          token: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   # Linters that run on every change, docs included (a few minutes): the
   # workflows (actionlint, with shellcheck for their scripts), nixlab.sh
@@ -197,7 +166,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
+      - uses: ./.github/actions/setup-nix
       # Every Nix file in nixfmt's style (`nix fmt` fixes it): the flake's
       # own check, so it's the same here as in `nix flake check`.
       - name: Formatting

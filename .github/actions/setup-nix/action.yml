@@ -1,0 +1,15 @@
+# Nix, reading nixlab's public binary cache: Helm charts and the like come
+# from there, not from GitHub release pages (which time out for hours at a
+# time). Reading needs no token; pushing happens only where the
+# CACHIX_AUTH_TOKEN secret is set (push-downloads, and ci.yml's passing
+# checks). Check out the repository first.
+name: Set up Nix
+description: Nix, with nixlab's binary cache (read-only)
+runs:
+  using: composite
+  steps:
+    - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
+    - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+      with:
+        name: thatbagu0nixlab
+        skipPush: true

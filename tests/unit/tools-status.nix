@@ -54,7 +54,6 @@
       name = "status";
       runtimeInputs = [
         status
-        pkgs.gnugrep
       ];
       setup = "mkdir repo && cd repo && touch flake.nix vars.nix && export NIXLAB_SSH=${ssh}/bin/fake-ssh";
       steps = [
@@ -91,7 +90,6 @@
     name = "status-catalog";
     runtimeInputs = [
       (mkTools { vars = lib.recursiveUpdate baseVars variants.catalog-k8s.overrides; }).status
-      pkgs.gnugrep
     ];
     setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
     steps = [
@@ -122,7 +120,6 @@
       runtimeInputs = [
         (mkTools { vars = lib.recursiveUpdate baseVars variants.catalog-k8s.overrides; }).status
         kubectl
-        pkgs.gnugrep
         pkgs.gawk
       ];
       setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
@@ -397,7 +394,6 @@
       name = "exec";
       runtimeInputs = [
         exec
-        pkgs.gnugrep
         pkgs.util-linux
       ];
       setup = "mkdir repo && cd repo && touch flake.nix vars.nix && export NIXLAB_APPS_DATA=${native} NIXLAB_SSH=${ssh}/bin/fake-ssh";

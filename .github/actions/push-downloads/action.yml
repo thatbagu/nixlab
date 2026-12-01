@@ -1,0 +1,24 @@
+# The Helm charts and container images this job downloaded, into nixlab's
+# binary cache (only those: everything else is rebuilt cheaply). Use it with
+# if: always(), so downloads are kept even when the job failed further on.
+name: Push downloads to the binary cache
+description: Helm charts and images from this job's Nix store, to nixlab's binary cache
+inputs:
+  token:
+    description: "CACHIX_AUTH_TOKEN; empty (e.g. a pull request from a fork): nothing is pushed"
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CACHIX_AUTH_TOKEN: ${{ inputs.token }}
+      run: |
+        [ -n "$CACHIX_AUTH_TOKEN" ] || { echo "No CACHIX_AUTH_TOKEN; not pushing."; exit 0; }
+        shopt -s nullglob
+        paths=()
+        for p in /nix/store/*-helm-chart-* /nix/store/*-docker-image-*.tar; do
+          [[ "$(basename "$p")" =~ ^[a-z0-9]{32}-(helm-chart|docker-image)- && "$p" != *.drv ]] && paths+=("$p")
+        done
+        [ ${#paths[@]} = 0 ] || cachix push thatbagu0nixlab "${paths[@]}"
