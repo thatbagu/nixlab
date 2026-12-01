@@ -356,4 +356,13 @@ in
       (is (lib.hasInfix "-s 10.0.100.3/32 -d 10.0.100.1 -p udp --dport 53 -j ACCEPT" up) "restricted peers reach their DNS server (here the master's Pi-hole, at the VPN address)")
     ];
 
+  # The VPN server's address, and its pod without the Caddy proxy.
+  vpn = expect "vpn" [
+    (is (lib.hasInfix "10.8.0.1/24" (builtins.toJSON labs.custom-network.nixidyEnv.config.applications.wireguard.resources)) "the VPN server takes .1 of vpn.subnet")
+    (is (
+      !lib.hasInfix "caddy" (
+        builtins.toJSON labs.default.nixidyEnv.config.applications.wireguard.resources
+      )
+    ) "without single sign-on or vpn apps, the VPN pod runs without the Caddy proxy")
+  ];
 }

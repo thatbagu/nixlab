@@ -191,7 +191,7 @@ let
   appBackups = vars.backups.apps.enable or false;
 
   # cert-manager's metrics port: the name its chart gives the controller
-  # Service's port (tests/unit/features.nix checks it against the render).
+  # Service's port (tests/unit/monitoring.nix checks it against the render).
   certManagerPort = "http-metrics";
 
   serviceMonitors = [

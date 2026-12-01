@@ -1,4 +1,5 @@
-# GitOps and upgrades: Flux, continuous deploys (comin), a binary cache.
+# GitOps and upgrades: Argo CD's bootstrap, Flux, continuous deploys (comin),
+# a binary cache, and the nodes' nightly upgrades.
 {
   apps,
   baseVars,
@@ -236,4 +237,65 @@
       (is (!(lib.elem "https://mylab.cachix.org" d.nix.settings.substituters)) "unset: nothing changes")
     ];
 
+  # Argo CD (the default engine): the master's bootstrap, and syncs that retry.
+  argocd = expect "argocd" [
+    (is ((master labs.default).systemd.services ? argocd-bootstrap) "the master bootstraps Argo CD")
+    (is (
+      !(labs.default.nixosConfigurations.tworker.config.systemd.services ? argocd-bootstrap)
+    ) "workers don't")
+    (is (
+      let
+        inherit ((master labs.default).systemd.services.argocd-bootstrap) script;
+        after = lib.last (lib.splitString "Syncing Longhorn for the first time" script);
+      in
+      lib.hasInfix "Syncing Longhorn for the first time" script
+      && lib.hasInfix "appprojects.argoproj.io default" (lib.head (lib.splitString "operation" after))
+    ) "bootstrap: a fresh cluster syncs Longhorn once (manual-sync; the apps after it wait for it)")
+    (is
+      (
+        let
+          inherit ((master labs.default).systemd.services.argocd-bootstrap) script;
+          parts = lib.splitString "already bootstrapped" script;
+        in
+        lib.length parts == 2
+        && lib.hasInfix "Application-apps.yaml" (
+          lib.head (lib.reverseList (lib.splitString "get applications.argoproj.io apps" (lib.head parts)))
+        )
+      )
+      "bootstrap: on an existing cluster, the parent Application follows this nixlab version (nothing else manages it)"
+    )
+    (is
+      (
+        let
+          apps = labs.default.nixidyEnv.config.applications;
+        in
+        apps.apps.syncPolicy.retry.limit == -1
+        && apps.pihole.syncPolicy.retry.limit == -1
+        && apps.pihole.syncPolicy.retry.backoff.maxDuration == "1m"
+      )
+      "every app (and the app-of-apps) keeps retrying a failed sync instead of giving up after 5 attempts"
+    )
+    (is (
+      labs.default.nixidyEnv.config.applications.argocd.helm.releases.argocd.values.configs.cm
+      ? "resource.customizations.health.gateway.networking.k8s.io_Gateway"
+    ) "argocd: a Gateway is healthy once accepted, while its certificates are still being issued")
+  ];
+
+  # The nodes' nightly upgrades (autoUpgrade).
+  upgrades = expect "upgrades" [
+    (is (
+      (master labs.default).system.autoUpgrade.flake
+      == "git+https://github.com/youruser/nixlab.git?ref=main#tmaster"
+    ) "nodes self-upgrade from main of gitRepository")
+    (is (
+      (master labs.default).system.autoUpgrade.dates == "03:30"
+      && labs.default.nixosConfigurations.tworker.config.system.autoUpgrade.dates == "03:45"
+    ) "the master upgrades first, the worker spacingMinutes later")
+    (is (
+      !(master (mkTestLab {
+        overrides.autoUpgrade.enable = false;
+      })).system.autoUpgrade.enable
+    ) "autoUpgrade can be turned off")
+    (is (lib.hasInfix "sync -f /boot/" labs.default.nixosConfigurations.tworker.config.boot.loader.grub.extraInstallCommands) "the boot menu is flushed to disk right after an upgrade writes it (a power cut then boots the new system)")
+  ];
 }

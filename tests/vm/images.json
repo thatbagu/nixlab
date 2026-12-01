@@ -180,8 +180,8 @@
     },
     "haproxy": {
       "finalImageTag": "3.4-alpine",
-      "hash": "sha256-fjh/10hM0lymFh3bz3TB/SCQ6ky+ndiWTB1z+HWiu2Y=",
-      "imageDigest": "sha256:8aa6458a9d22a8364a2d2ee9ce93de0cc4a2789e3cf63f0b44adc972863724d7",
+      "hash": "sha256-TYz//8I86bfQPRMgI/04FzBRD7Us1PACSQDrRCD7Bso=",
+      "imageDigest": "sha256:6dc6651f12e1b569d02c9070ddd943231f8e9a9fa0c7f2598f2dee23966fc92e",
       "imageName": "docker.io/library/haproxy"
     },
     "ksops": {
@@ -308,8 +308,8 @@
     },
     "haproxy": {
       "finalImageTag": "3.4-alpine",
-      "hash": "sha256-fjh/10hM0lymFh3bz3TB/SCQ6ky+ndiWTB1z+HWiu2Y=",
-      "imageDigest": "sha256:8aa6458a9d22a8364a2d2ee9ce93de0cc4a2789e3cf63f0b44adc972863724d7",
+      "hash": "sha256-TYz//8I86bfQPRMgI/04FzBRD7Us1PACSQDrRCD7Bso=",
+      "imageDigest": "sha256:6dc6651f12e1b569d02c9070ddd943231f8e9a9fa0c7f2598f2dee23966fc92e",
       "imageName": "docker.io/library/haproxy"
     },
     "ksops": {
@@ -456,8 +456,8 @@
     },
     "haproxy": {
       "finalImageTag": "3.4-alpine",
-      "hash": "sha256-fjh/10hM0lymFh3bz3TB/SCQ6ky+ndiWTB1z+HWiu2Y=",
-      "imageDigest": "sha256:8aa6458a9d22a8364a2d2ee9ce93de0cc4a2789e3cf63f0b44adc972863724d7",
+      "hash": "sha256-TYz//8I86bfQPRMgI/04FzBRD7Us1PACSQDrRCD7Bso=",
+      "imageDigest": "sha256:6dc6651f12e1b569d02c9070ddd943231f8e9a9fa0c7f2598f2dee23966fc92e",
       "imageName": "docker.io/library/haproxy"
     },
     "kustomize-controller": {
@@ -584,8 +584,8 @@
     },
     "haproxy": {
       "finalImageTag": "3.4-alpine",
-      "hash": "sha256-fjh/10hM0lymFh3bz3TB/SCQ6ky+ndiWTB1z+HWiu2Y=",
-      "imageDigest": "sha256:8aa6458a9d22a8364a2d2ee9ce93de0cc4a2789e3cf63f0b44adc972863724d7",
+      "hash": "sha256-TYz//8I86bfQPRMgI/04FzBRD7Us1PACSQDrRCD7Bso=",
+      "imageDigest": "sha256:6dc6651f12e1b569d02c9070ddd943231f8e9a9fa0c7f2598f2dee23966fc92e",
       "imageName": "docker.io/library/haproxy"
     },
     "speaker": {
