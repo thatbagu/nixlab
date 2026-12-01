@@ -1,10 +1,11 @@
 # The gateway without Kubernetes (vars.nix kubernetes.enable = false): Caddy
 # on the gateway's node (gateway.node, default the first master) serves
 # every native app at https://<host>, proxying to the node it runs on. The
-# status page and DDNS run there too. Certificates: with Cloudflare, Let's Encrypt over
-# DNS-01 (security.acme, the token from the same secrets/k8s/ file the
-# cluster would use); otherwise Caddy's own internal CA (devices trust it
-# once: /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt).
+# status page and DDNS run there too. Certificates: with Cloudflare, Let's
+# Encrypt over DNS-01 (security.acme, the token from the same secrets/k8s/
+# file the cluster would use); otherwise Caddy's own internal CA (devices
+# trust it once:
+# /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt).
 # (Pi-hole, which points every app's name here, has its own node:
 # ../pihole.)
 # Apps with exposure = "vpn" (it needs the VPN on this node, vpn.enable and
