@@ -115,6 +115,9 @@ let
           extraCatalog
           ;
         userVars = allVars;
+        # What nixlab derives from them (modules/vars/derived.nix), as the
+        # nixidy modules read it: vars.layers.metallb, vars.exposure.of, ...
+        vars = allVars._nixlab.derived;
         # The shared library, with the helpers for apps/ (nixlab.webApp, ...):
         # lib/.
         nixlab = import ../. {
@@ -161,6 +164,8 @@ let
       ;
     nixlab = nixlabLib;
     userVars = allVars;
+    # What nixlab derives from them (modules/vars/derived.nix).
+    derived = allVars._nixlab.derived;
     nodeVars = nodeByHostname hostname;
     inherit (allVars) username;
   };

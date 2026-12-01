@@ -2,8 +2,10 @@
 # `_nixlab.derived` (nixlab's own namespace, so no setting of yours,
 # extraVarsModules', can collide with it), computed from the evaluated
 # settings (options.nix: typed, defaults filled in), never from vars.nix as
-# written. The modules read them as `vars` (vars/derive.nix):
-# vars.layers.metallb, vars.vpn.serverIp, vars.exposure.of.
+# written. The modules read them as `vars` (nixidy's, a special argument
+# from mkNixlab), `derived` (the NixOS modules') or userVars._nixlab.derived
+# (functions given the settings): vars.layers.metallb, vars.vpn.serverIp,
+# vars.exposure.of.
 #
 # Also the checks across settings (`assertions`, which extraVarsModules add
 # their own to, as in NixOS): every one that fails is a vars.nix mistake, and

@@ -12,18 +12,21 @@
   pkgs,
   hostname,
   userVars,
+  derived,
   secretsDir ? null,
   ...
 }:
 
 let
-  vars = import ../../../vars/derive.nix userVars;
   masters = nixlab.nodes.masters userVars;
   here =
-    vars.nativeVpn && masters != [ ] && (lib.head masters).hostname == hostname && secretsDir != null;
+    derived.nativeVpn
+    && masters != [ ]
+    && (lib.head masters).hostname == hostname
+    && secretsDir != null;
 
-  users = lib.filterAttrs (_: u: u.enabled) vars.wireguardUsers;
-  file = secretsDir + "/${vars.namespaces.wireguard}/wireguard-secrets.yaml";
+  users = lib.filterAttrs (_: u: u.enabled) derived.wireguardUsers;
+  file = secretsDir + "/${derived.namespaces.wireguard}/wireguard-secrets.yaml";
   secret = key: {
     sopsFile = file;
     format = "yaml";
@@ -34,7 +37,7 @@ let
   admins = lib.filterAttrs (_: u: u.group == "admin") users;
   restricted = lib.filterAttrs (_: u: u.group != "admin") users;
   # (An unknown group is a vars.nix error: vars/derived.nix vpn.errors.)
-  netsOf = u: vars.vpn.groups.${u.group}.allowedNetworks;
+  netsOf = u: derived.vpn.groups.${u.group}.allowedNetworks;
 
   # Forwarding through the tunnel: a chain of its own, emptied and refilled
   # whenever wg0 comes up, so a removed or demoted peer loses what it had.
@@ -51,7 +54,9 @@ let
     ++ lib.mapAttrsToList (
       _: u:
       lib.concatMapStrings
-        (proto: "iptables -A ${chain} -s ${u.ip}/32 -d ${vars.vpn.dns} -p ${proto} --dport 53 -j ACCEPT\n")
+        (
+          proto: "iptables -A ${chain} -s ${u.ip}/32 -d ${derived.vpn.dns} -p ${proto} --dport 53 -j ACCEPT\n"
+        )
         [
           "udp"
           "tcp"
@@ -95,7 +100,7 @@ in
       restartUnits = [ "wg-quick-wg0.service" ];
       content = ''
         [Interface]
-        Address = ${vars.vpn.serverIp}/24
+        Address = ${derived.vpn.serverIp}/24
         ListenPort = ${toString port}
         PrivateKey = ${config.sops.placeholder.nixlab-wg-server-key}
         PostUp = ${pkgs.writeShellScript "nixlab-wg-up" ''
@@ -103,15 +108,15 @@ in
           iptables -N ${chain} 2>/dev/null || iptables -F ${chain}
           ${peerRules}
           iptables -C FORWARD -i wg0 -j ${chain} 2>/dev/null || iptables -I FORWARD 1 -i wg0 -j ${chain}
-          iptables -t nat -C POSTROUTING -s ${vars.vpn.subnet} ! -o wg0 -j MASQUERADE 2>/dev/null \
-            || iptables -t nat -A POSTROUTING -s ${vars.vpn.subnet} ! -o wg0 -j MASQUERADE
+          iptables -t nat -C POSTROUTING -s ${derived.vpn.subnet} ! -o wg0 -j MASQUERADE 2>/dev/null \
+            || iptables -t nat -A POSTROUTING -s ${derived.vpn.subnet} ! -o wg0 -j MASQUERADE
         ''}
         PostDown = ${pkgs.writeShellScript "nixlab-wg-down" ''
           PATH=${lib.makeBinPath [ pkgs.iptables ]}:$PATH
           iptables -D FORWARD -i wg0 -j ${chain} || true
           iptables -F ${chain} || true
           iptables -X ${chain} || true
-          iptables -t nat -D POSTROUTING -s ${vars.vpn.subnet} ! -o wg0 -j MASQUERADE || true
+          iptables -t nat -D POSTROUTING -s ${derived.vpn.subnet} ! -o wg0 -j MASQUERADE || true
         ''}
         ${lib.concatStrings (
           lib.mapAttrsToList (name: u: ''
