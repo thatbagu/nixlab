@@ -9,6 +9,7 @@
   lib,
   master,
   mkTestLab,
+  mkTools,
   object,
   pkgs,
   secretsScript,
@@ -267,6 +268,58 @@ in
         {
           desc = "the off-site etcd snapshots: the newest's time, and how many";
           succeed = "${lib.getExe plain.etcdMetrics} && grep -qx 'nixlab_etcd_snapshot_offsite_last_timestamp_seconds 300' metrics/etcd-snapshots.prom && grep -qx 'nixlab_etcd_snapshot_offsite_count 3' metrics/etcd-snapshots.prom";
+        }
+      ];
+    };
+
+  # nixlab secrets with a value only the nodes get (the prune key): set, read
+  # and listed in secrets.yaml, never in secrets/k8s/.
+  backup-safety-secrets =
+    let
+      secrets = lib.getExe
+        (mkTools {
+          vars = baseVars;
+          secretsData = {
+            inherit (appendLab.nixidyEnv.config.nixlab.secrets) declared values;
+          };
+        }).secrets;
+    in
+    testLib.mkSandboxTest {
+      name = "backup-safety-secrets";
+      runtimeInputs = with pkgs; [
+        age
+        sops
+        gnugrep
+      ];
+      setup = ''
+        mkdir -p $HOME/repo && cd $HOME/repo && touch vars.nix flake.nix
+        age-keygen -o $HOME/key.txt 2>/dev/null
+        export SOPS_AGE_KEY_FILE=$HOME/key.txt
+        cat > .sops.yaml <<EOF
+        creation_rules:
+          - path_regex: secrets\.yaml$
+            key_groups:
+              - age:
+                  - $(age-keygen -y $HOME/key.txt)
+        EOF
+        echo 'user_password: "x"' | sops -e --filename-override secrets.yaml --input-type yaml --output-type yaml /dev/stdin > secrets.yaml
+      '';
+      steps = [
+        {
+          desc = "list: the prune key is missing, and goes to secrets.yaml";
+          succeed = "${secrets} list | grep -E '^backup_prune_s3_access_key_id +external +MISSING +\\(secrets.yaml: the nodes only\\)'";
+        }
+        {
+          desc = "set puts it in secrets.yaml";
+          succeed = "printf prune-id | ${secrets} set backup_prune_s3_access_key_id >/dev/null && sops -d secrets.yaml | grep -qx 'backup_prune_s3_access_key_id: prune-id'";
+        }
+        {
+          desc = "and nowhere in secrets/k8s/";
+          succeed = "! grep -rq backup_prune secrets/k8s 2>/dev/null";
+        }
+        {
+          desc = "get reads it back; list says it's set";
+          succeed = "[ \"$(${secrets} get backup_prune_s3_access_key_id)\" = prune-id ] && ${secrets} list | grep -E '^backup_prune_s3_access_key_id +external +set' >/dev/null";
         }
       ];
     };
