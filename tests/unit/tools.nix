@@ -342,72 +342,6 @@
         }
       ];
     };
-  # move-app with a catalog app (its runtime is in vars.nix, not apps/):
-  # the data moves, to where its node keeps a DynamicUser service's state,
-  # and it prints what to set.
-  tool-move-app-catalog =
-    let
-      data = pkgs.writeText "apps.json" (
-        builtins.toJSON {
-          native = { };
-          kubernetes.uptime-kuma = {
-            namespace = "uptime-kuma";
-            volumes = [
-              {
-                path = "/var/lib/uptime-kuma";
-                claim = "uptime-kuma-var-lib-uptime-kuma";
-              }
-            ];
-            nativeDirs."/var/lib/uptime-kuma" = "/var/lib/private/uptime-kuma";
-          };
-        }
-      );
-      recordingSsh = pkgs.writeShellScriptBin "fake-ssh" ''echo "$@" >> "$HOME/ssh.log"; cat >/dev/null'';
-    in
-    testLib.mkSandboxTest {
-      name = "move-app-catalog";
-      runtimeInputs = [
-        (mkTools {
-          vars = lib.recursiveUpdate templateVars {
-            apps = {
-              uptime-kuma = {
-                enable = true;
-                nixosImage = true;
-              };
-              # Entries with a Kubernetes side of their own (the tests'):
-              # refused, until the declarative runtime switch.
-              whoami.enable = true;
-              chartdemo.enable = true;
-            };
-          };
-          extraCatalog = ../catalog;
-        }).move-app
-        pkgs.gnugrep
-      ];
-      setup = "mkdir repo && cd repo && touch flake.nix vars.nix && export NIXLAB_APPS_DATA=${data} NIXLAB_SSH=${recordingSsh}/bin/fake-ssh";
-      steps = [
-        {
-          desc = "a catalog app moves without an app file";
-          succeed = "nixlab-move-app uptime-kuma native --node box > out.txt";
-        }
-        {
-          desc = "its data goes where its node keeps it";
-          succeed = "grep -cF 'd=/persist/var/lib/private/uptime-kuma;' $HOME/ssh.log >/dev/null";
-        }
-        {
-          desc = "it says what to set in vars.nix";
-          succeed = "grep -cF 'apps.uptime-kuma = { ...; runtime = \"native\"; node = \"box\"; };' out.txt >/dev/null";
-        }
-        {
-          desc = "a catalog app with a Kubernetes side of its own (an image, a chart) is refused, before anything moves";
-          succeed = "for a in whoami chartdemo; do ! nixlab-move-app $a native --node box 2>err.txt && grep -cF \"$a runs its own Kubernetes side; moving it between runtimes comes with the declarative runtime switch.\" err.txt >/dev/null || exit 1; done; ! grep -q whoami $HOME/ssh.log";
-        }
-        {
-          desc = "an app that's neither in apps/ nor the catalog is refused";
-          succeed = "! nixlab-move-app nope native --node box 2>err.txt && grep -c 'catalog app' err.txt >/dev/null";
-        }
-      ];
-    };
   # nix run .#routes, on the native-apps lab's render (a native app, a
   # NixOS-module one, and one on Kubernetes).
   tool-routes =
@@ -548,7 +482,7 @@
     steps = [
       {
         desc = "nixlab help lists every command";
-        succeed = "nixlab help > out && for c in init doctor install add-node netboot reinstall unlock wake upgrade status new-app move-app add-wg-user secrets rekey render update; do grep -qE \"^  $c \" out || exit 1; done";
+        succeed = "nixlab help > out && for c in init doctor install add-node netboot reinstall unlock wake upgrade status new-app add-wg-user secrets rekey render update; do grep -qE \"^  $c \" out || exit 1; done";
       }
       {
         desc = "no command: the list";

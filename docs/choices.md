@@ -22,7 +22,7 @@ The settings are in the [Settings Reference](./options/index.md).
 
 **Default:** Kubernetes, for failover and the full platform. **Pick no Kubernetes** for one small machine, or a few machines where you're fine placing apps yourself. Several machines without Kubernetes are VM-tested (`vm-no-kubernetes-multi`). See [Without Kubernetes](./without-kubernetes.md).
 
-**Switching:** turning Kubernetes on keeps native apps running natively; move one onto Kubernetes with its data using `nix run .#move-app -- <app> kubernetes`. Turning it off needs every app native first (`move-app <app> native`). Per app, `move-app` is VM-tested (`vm-move-app`).
+**Switching:** turning Kubernetes on keeps native apps running natively. Turning it off needs every app native first. An app's `runtime` setting moves it; its data doesn't move along by itself yet (restore it from its backup, or wait for the declarative runtime switch, coming in a later release).
 
 ## One machine or a cluster (`profile`)
 
@@ -104,7 +104,7 @@ The [NAS](./nas.md) adds a third place: native apps can keep their data on it (`
 ## Backups
 
 - **Longhorn's** (`backups.enable`, needs Longhorn): every volume, to S3 or NFS, nightly.
-- **Per-app** (`backups.apps.enable`): each app's volumes with restic (VolSync on Kubernetes, restic natively), to S3. Works with local-path too. The repositories differ between the runtimes (one per volume on Kubernetes, `<namespace>-<claim>`; one per app natively, `<namespace>-<name>`), so a backup doesn't follow an app that switches runtime: `nixlab move-app` copies its data directly.
+- **Per-app** (`backups.apps.enable`): each app's volumes with restic (VolSync on Kubernetes, restic natively), to S3. Works with local-path too. The repositories differ between the runtimes (one per volume on Kubernetes, `<namespace>-<claim>`; one per app natively, `<namespace>-<name>`), so a backup doesn't follow an app that switches runtime (the declarative runtime switch, coming in a later release, will carry it over).
 
 See [Backups](./backups.md).
 
@@ -155,4 +155,4 @@ See [Updates](./updates.md).
 - **`nixlab.webApp`, `app`, `composeApp`, `chartApp`:** your own apps, from an image, a Compose file or a Helm chart.
 - **A nixidy module:** anything else.
 
-Per app, `runtime = "native"` or `"kubernetes"`; switch with its data using `move-app`. See [Apps in Depth](./app-modules.md).
+Per app, `runtime = "native"` or `"kubernetes"` (its data doesn't move along yet: the declarative runtime switch, coming in a later release). See [Apps in Depth](./app-modules.md).

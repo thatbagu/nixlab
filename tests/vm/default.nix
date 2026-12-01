@@ -101,44 +101,6 @@
     inherit pkgs mkTestLab testLib;
     inherit (bootstrapVm) overrides extraAppModules;
   };
-  vm-move-app = import ./move-app.nix {
-    inherit
-      pkgs
-      mkTestLab
-      mkTools
-      testLib
-      ;
-    # The same lab with the app on Kubernetes or native (the master: the
-    # test network's only machine, .1).
-    labArgs = runtime: {
-      secretsFile = ./secrets.yaml;
-      overrides = allLayersOff // {
-        nodes.tmaster.address = "192.168.1.1";
-      };
-      extraAppModules = [
-        (
-          { nixlab, ... }:
-          nixlab.app (
-            {
-              name = "notes";
-              port = 8080;
-              image = "docker.io/library/alpine:3.22";
-              # Listens on its port (webApp's readiness check), and stays up if nc exits.
-              command = [
-                "sh"
-                "-c"
-                "nc -lk -p 8080 -e true; sleep infinity"
-              ];
-              host = null;
-              state."/data" = "1Gi";
-              inherit runtime;
-            }
-            // (if runtime == "native" then { node = "tmaster"; } else { })
-          )
-        )
-      ];
-    };
-  };
   vm-status-page = import ./status-page.nix {
     inherit pkgs mkTestLab testLib;
     inherit (statusPageVm) overrides extraAppModules;

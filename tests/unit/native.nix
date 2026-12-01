@@ -198,12 +198,15 @@
         && refused "@daily"
         && refused "0 2-4 * * *"
       ) "a backup cron becomes a systemd calendar, or is refused (not silently daily)")
-      (is (
-        (import ../../lib/build/apps-data.nix {
-          inherit lib pkgs;
-          inherit (lab.nixidyEnv) config;
-        }).native.kuma.nativeDirs."/var/lib/uptime-kuma" == "/var/lib/private/uptime-kuma"
-      ) "move-app knows where a DynamicUser app's state is kept on its node (as the node persists it)")
+      (is
+        (
+          (import ../../lib/build/apps-data.nix {
+            inherit lib pkgs;
+            inherit (lab.nixidyEnv) config;
+          }).native.kuma.nativeDirs."/var/lib/uptime-kuma" == "/var/lib/private/uptime-kuma"
+        )
+        "the render's app data knows where a DynamicUser app's state is kept on its node (as the node persists it)"
+      )
       (is (
         !((master labs.default).virtualisation.oci-containers.containers ? whoami)
       ) "nothing native without native apps")

@@ -33,6 +33,9 @@ A catalog entry can now have a **Kubernetes side of its own**: its official imag
 
 ### Breaking
 
+#### `nixlab move-app` is removed
+`nixlab move-app` (and `nix run .#move-app`) is gone. Switching an app between Kubernetes and running natively is still its `runtime` (and `node`) setting, but its data no longer moves along by itself: restore it from its per-app backup on the other side. The declarative runtime switch, coming in a later release, replaces it: an app's data is handed over when you change its `runtime`, with no command to run. The VM test `vm-move-app` is gone with it.
+
 #### NixOS images replace the catalog's translator; they're opt-in
 - **An app without a Kubernetes deployment of its own needs a choice on Kubernetes:** in a lab with k3s, `apps.<name>.enable = true` alone is now an error for Forgejo, Jellyfin, Nextcloud, Uptime Kuma and Vaultwarden: *"apps.foo has no Kubernetes deployment of its own (no chart or image). Run it natively (apps.foo.runtime = "native"), or allow a NixOS image on Kubernetes: apps.foo.nixosImage = true."* Add one of the two. (`nixosImage` is ignored, with a warning, for an app that has a chart or image.)
 - **The translator is gone** (`lib/oci.nix`'s supervisor, its `systemctl` shim, timers as loops, its users): `oci.translate`, `oci.graph`, `oci.applied`, `oci.notEnforced` and friends no longer exist, and the catalog page's "What changes on Kubernetes" section is replaced by "NixOS images".
