@@ -68,9 +68,24 @@ let
         cacheStorageClassName =
           if vars.layers.longhorn then noBackupClass.metadata.name else vars.storageClass;
         cacheCapacity = "1Gi";
-        pruneIntervalDays = 7;
-        inherit (a) retain;
-      };
+      }
+      // (
+        if b.appendOnly then
+          {
+            # backups.appendOnly: the master prunes, with its own key
+            # (nixos/cluster/backup-safety.nix); this key can't delete. VolSync
+            # always runs restic forget (--keep-last 1 without a retain), and
+            # prunes every pruneIntervalDays: a forget that keeps everything,
+            # and a prune that never comes (100 years).
+            retain.within = "100y";
+            pruneIntervalDays = 36500;
+          }
+        else
+          {
+            pruneIntervalDays = 7;
+            inherit (a) retain;
+          }
+      );
     };
   };
 

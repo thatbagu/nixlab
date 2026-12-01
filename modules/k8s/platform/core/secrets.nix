@@ -146,7 +146,23 @@ let
         key = e.secretKey;
       }) es
     );
-  }) (builtins.groupBy (e: e.sopsSecretName) (lib.filter (e: e ? sopsSecretName) declared));
+  }) (builtins.groupBy (e: e.sopsSecretName) (lib.filter (e: e ? sopsSecretName) declared))
+  # Values the nodes need and the cluster must never get: in secrets.yaml
+  # (file "@nodes"), not secrets/k8s/. backups.appendOnly's prune key, which
+  # only the master reads (nixos/cluster/backup-safety.nix).
+  // lib.genAttrs nodeValues (n: {
+    source = sources.${n};
+    uses = [
+      {
+        file = "@nodes";
+        key = n;
+      }
+    ];
+  });
+  nodeValues = lib.optionals vars.backups.appendOnly [
+    "backup_prune_s3_access_key_id"
+    "backup_prune_s3_secret_access_key"
+  ];
 
   # One entry per Secret: its file (relative to secretsDir, without .yaml),
   # the keys that file must have, and the literal values nixlab adds.
