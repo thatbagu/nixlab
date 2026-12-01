@@ -694,6 +694,11 @@ in
         default = 15;
         description = "nightly, with Kubernetes: how long a node may take to move its pods elsewhere before a reboot; if they haven't left by then, it doesn't reboot (the new system starts at its next boot).";
       };
+      imageSwitch = mkOption {
+        type = types.bool;
+        default = true;
+        description = "nightly, with Kubernetes: a node whose pod waits for a catalog app's NixOS image (built when the node switches: a newly enabled or changed app) switches to main by itself within a few minutes, without waiting for the night or for the nodes before it (but not while the rollout is held). It switches to all of main, not only the image: other pushed changes reach that node then too. It never reboots for it: a new kernel waits for the nightly reboot.";
+      };
     };
     binaryCache =
       section

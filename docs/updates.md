@@ -117,6 +117,26 @@ It writes that, cordons itself and evicts its own pods with its own kubelet cred
 
 **Unblocking:** a hold clears by itself once the failing node's next upgrade succeeds: fix the commit (push a new one), then `nixlab upgrade` runs the rollout now. To upgrade anyway, `nixlab upgrade --force` (every node, ignoring holds and waits) or `nixlab upgrade -- <node>` (that node alone, to `main` as it is). A node that's gone for good makes the nodes after it skip every night: remove it from `vars.nix`.
 
+### A missing catalog image switches the node
+
+A catalog app running as a [NixOS image](./catalog.md#nixos-images) uses an image each node builds when it switches. Your apps' render reaches the cluster within minutes of a push, so when you turn such an app on or change it, its pod first waits for an image its node doesn't have yet (`ErrImageNeverPull`). You don't have to do anything: every few minutes (`nixlab-image-upgrade.timer`), each node lists its own pods, and when one waits for an image of the catalog's (`docker.io/nixlab-catalog/...`), the node upgrades to `main` at once, which builds the image, and the pod starts.
+
+That run is **targeted**, unlike the nightly one:
+
+- **It doesn't wait** for the nodes before it (they have no reason to upgrade), and builds `main` as it is, not the commit the node before it built. **A held rollout still stops it:** if a node before it failed its upgrade, it doesn't build.
+- **It switches, never reboots:** a new kernel waits for the nightly run's reboot (in the window, drained, in order).
+- **The nightly rollout isn't affected:** the node's record (`nixlab.dev/upgrade`) keeps its last nightly start, so neither this node nor the ones after it count the run as a step of tonight's rollout. Only a failure shows: it's recorded as failed, which holds the next nodes as a failed nightly run would.
+- **At most once per commit of `main`** (the commit is in `/var/lib/nixlab/image-upgrade`), never while `nixos-upgrade` runs, and not again for a commit whose run failed: then `NixlabUpgradeFailed` fires (and the pod keeps waiting until the next commit, `nix run .#upgrade`, or the night).
+
+**The trade-off:** the node switches to *all* of `main`, not only the new image. Other changes you pushed since its last upgrade reach that node then (a switch, mid-day) rather than at night. To keep every node change for the night, turn it off; the new app's pod then waits for the nightly upgrade, or `nix run .#upgrade`:
+
+```nix
+# vars.nix
+autoUpgrade.imageSwitch = false;
+```
+
+With monitoring, `nixlab_image_upgrade_triggered_total`, `nixlab_image_upgrade_last_timestamp_seconds` and `nixlab_image_upgrade_last_commit{commit="..."}` (textfile metrics) say when a node did it, and for which commit; `journalctl -u nixlab-image-upgrade` says which pod it was for. Continuous deploys don't need it (the nodes switch to every commit), nor labs without Kubernetes (no images).
+
 The gate covers `nightly` mode with Kubernetes. **Without Kubernetes** (`kubernetes.enable = false`) there's no cluster to ask and no pods to drain: the nodes upgrade by the clock alone, as before, so give a slow node enough `spacingMinutes`. **Continuous deploys** (below) are staggered by time too.
 
 ### Continuous deploys
