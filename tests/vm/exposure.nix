@@ -7,48 +7,35 @@
 # - from the master (inside lan.subnet), both answer
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
+  nativeSingle,
+  soloMaster,
 }:
 
 let
   inherit (pkgs) lib;
-  whoamiImage = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json))
-    .vm-native-app.whoami;
+  whoamiImage = (import ./images.nix { inherit pkgs; }).vm-native-app.whoami;
   whoami =
     nixlab: name: port: extra:
     nixlab.app (
       {
         inherit name port;
-        image = import ./image-ref.nix "vm-native-app" "whoami";
+        image = whoamiImage.ref;
         runtime = "native";
         node = "tmaster";
         env.WHOAMI_PORT_NUMBER = port;
       }
       // extra
     );
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
-    overrides = {
-      profile = "single";
-      kubernetes.enable = false;
-      # Certificates from Caddy's internal CA (the VMs are offline).
-      cloudflare.enable = false;
-      pihole.enable = false;
+  lab = mkVmLab {
+    overrides = nativeSingle // {
       # The LAN is the master's half of a /31 (.2 and .3): outside (.1) isn't
       # in it.
       lan.subnet = "192.168.1.2/31";
     };
-    replace.nodes.tmaster = {
-      hostname = "tmaster";
-      master = true;
-      disk = "/dev/vda";
-      tags = [
-        "homelab"
-        "master"
-      ];
-      address = "192.168.1.2";
-    };
+    replace.nodes.tmaster = soloMaster "192.168.1.2";
     extraAppModules = [
       (
         { nixlab, ... }:
@@ -73,25 +60,12 @@ testLib.mkVmTest {
   nodeName = "tmaster";
   specialArgs = lab.specialArgsFor "tmaster";
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 2048;
-      cores = 2;
-      emptyDiskImages = [ 1024 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [
+      (vmNode lab "tmaster" {
+        cores = 2;
+        persist = 1024;
+      })
+    ];
     virtualisation.oci-containers.containers = lib.genAttrs [ "inside" "open" ] (_: {
       imageFile = whoamiImage;
     });

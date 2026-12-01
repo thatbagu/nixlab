@@ -10,7 +10,10 @@
   mkTestLab,
   mkTools,
   pkgs,
+  refused,
+  renders,
   typedVars,
+  typedVarsWith,
   variants,
 }:
 
@@ -219,14 +222,7 @@
           .image
       ) "exposure: apps.<name>.exposure reaches the route (and doesn't change the image)")
       (is
-        (lib.all
-          (
-            changes:
-            !(builtins.tryEval
-              (mkTestLab (lib.recursiveUpdate variants.catalog-k8s { overrides.apps = changes; }))
-              .nixidyEnv.environmentPackage.drvPath
-            ).success
-          )
+        (lib.all (changes: refused (lib.recursiveUpdate variants.catalog-k8s { overrides.apps = changes; }))
           [
             { jellyfin.vpnGroups = [ "family" ]; }
             {
@@ -255,8 +251,6 @@
     let
       extraCatalog = ../catalog;
       c = (import ../../lib { inherit lib extraCatalog; }).catalog;
-      # vars.nix as typed settings, with these entries (mkNixlab's view).
-      typedWith = vars: (import ../../modules/vars { inherit lib; } { inherit vars extraCatalog; }).vars;
       labWith =
         apps:
         mkTestLab {
@@ -290,13 +284,13 @@
         apps:
         import ../../modules/k8s/catalog.nix {
           inherit lib extraCatalog;
-          userVars = typedWith (lib.recursiveUpdate baseVars { inherit apps; });
+          userVars = typedVarsWith extraCatalog (lib.recursiveUpdate baseVars { inherit apps; });
         };
-      refused = apps: !(builtins.tryEval (labWith apps).nixidyEnv.environmentPackage.drvPath).success;
+      refusedWith = apps: !(renders (labWith apps));
       appsData = import ../../lib/build/apps-data.nix {
         inherit lib extraCatalog;
         config = env;
-        userVars = typedWith (
+        userVars = typedVarsWith extraCatalog (
           lib.recursiveUpdate baseVars {
             apps = {
               whoami.enable = true;
@@ -472,19 +466,19 @@
       )
       (is
         (
-          refused {
+          refusedWith {
             whoami = {
               enable = true;
               kubernetes.host = "x.example.org";
             };
           }
-          && refused {
+          && refusedWith {
             whoami = {
               enable = true;
               greeting = 1;
             };
           }
-          && refused {
+          && refusedWith {
             chartdemo = {
               enable = true;
               auth = true;

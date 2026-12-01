@@ -8,6 +8,8 @@
   mkTestLab,
   object,
   pkgs,
+  refused,
+  renders,
   typedVars,
   secretsScript,
   variants,
@@ -71,15 +73,15 @@
         "no Nextcloud special case in the VPN's Caddy: the catalog's is a vpn app like any (its own site and certificate)"
       )
       (is
-        (builtins.tryEval
-          (mkTestLab (
+        (
+          !(refused (
             lib.recursiveUpdate variants.sso {
               overrides.wireguardUsers.admin = baseVars.wireguardUsers.bob // {
                 ip = "10.0.100.4";
               };
             }
-          )).nixidyEnv.environmentPackage.drvPath
-        ).success
+          ))
+        )
         "a VPN user may be named admin: Nextcloud's accounts from single sign-on are named by a hash (user_oidc's unique-uid), never an existing account"
       )
       (is
@@ -104,7 +106,7 @@
                 lib.splitString "}\n" (lib.elemAt (lib.splitString "handle @auth_${name} {" caddyfile) 1)
               );
           in
-          (builtins.tryEval shared.nixidyEnv.environmentPackage.drvPath).success
+          renders shared
           && lib.hasInfix ''header_up X-Remote-User "ally"'' (block "alice")
           && lib.hasInfix ''header_up X-Remote-User-Email "ally@auth.yourdomain.example.com"'' (block "alice")
           && lib.hasInfix ''header_up X-Remote-User "ally"'' (block "alice_phone")
@@ -187,12 +189,7 @@
       forgejoSettings = (c.entries.forgejo.native.nixos (settings "forgejo")).services.forgejo.settings;
       vaultwarden =
         (c.entries.vaultwarden.native.nixos (settings "vaultwarden")).services.vaultwarden.config;
-      refused =
-        changes:
-        !(builtins.tryEval
-          (mkTestLab { overrides = lib.recursiveUpdate overrides changes; })
-          .nixidyEnv.environmentPackage.drvPath
-        ).success;
+      refusedWith = changes: refused { overrides = lib.recursiveUpdate overrides changes; };
       cloudflareOverrides = lib.recursiveUpdate overrides { cloudflare.enable = true; };
       cloudflareLab = mkTestLab { overrides = cloudflareOverrides; };
     in
@@ -324,7 +321,7 @@
       (is (lib.hasInfix ''header_up X-Remote-User-Email "alice@auth.yourdomain.example.com"''
         (object lab "wireguard" "ConfigMap" "wireguard-config").data.Caddyfile
       ) "the email claim is a valid address (Forgejo and Vaultwarden make accounts from it)")
-      (is (refused {
+      (is (refusedWith {
         sso.clients = [
           {
             id = "grafana";
@@ -333,7 +330,7 @@
           }
         ];
       }) "sso.clients.<id>.secretEnv is refused (nixlab generates the secret)")
-      (is (refused {
+      (is (refusedWith {
         sso.clients = [
           {
             id = "forgejo";
@@ -341,13 +338,13 @@
           }
         ];
       }) "a client named like a catalog app with SSO is refused")
-      (is (refused {
+      (is (refusedWith {
         apps.jellyfin = {
           enable = true;
           sso = true;
         };
       }) "apps.<name>.sso = true for an app without SSO is refused")
-      (is (refused {
+      (is (refusedWith {
         apps.forgejo.runtime = "native";
         apps.forgejo.sso = true;
       }) "apps.<name>.sso = true natively is refused (Kubernetes only)")

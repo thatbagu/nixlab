@@ -10,6 +10,7 @@
   mkTestLab,
   object,
   pkgs,
+  refused,
   typedVars,
   variants,
 }:
@@ -58,12 +59,7 @@
       m = master lab;
       native = lab.nixidyEnv.config.nixlab.nativeApps;
       entries = import ../../catalog { inherit lib; };
-      refused =
-        changes:
-        !(builtins.tryEval
-          (mkTestLab (lib.recursiveUpdate variants.catalog { overrides = changes; }))
-          .nixidyEnv.environmentPackage.drvPath
-        ).success;
+      refusedWith = changes: refused (lib.recursiveUpdate variants.catalog { overrides = changes; });
     in
     expect "catalog-vaultwarden" [
       (is (
@@ -83,8 +79,8 @@
         &&
           lib.hasInfix "@outside not remote_ip 10.0.100.0/24"
             m.services.caddy.virtualHosts."vaultwarden.home.arpa".extraConfig
-        && refused { vpn.enable = false; }
-        && !(refused {
+        && refusedWith { vpn.enable = false; }
+        && !(refusedWith {
           vpn.enable = false;
           apps.vaultwarden.exposure = "lan";
         })

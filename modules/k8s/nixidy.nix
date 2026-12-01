@@ -1,10 +1,12 @@
 # Special arguments (from mkNixlab, lib/build/mk-nixlab.nix): userVars
-# (vars.nix), appsDir (apps/), extraAppModules (more app modules, e.g. tests),
+# (vars.nix), vars (what nixlab derives from it: modules/vars/derived.nix),
+# appsDir (apps/), extraAppModules (more app modules, e.g. tests),
 # extraCatalog (your catalog entries).
 {
   lib,
   inputs,
   userVars,
+  vars,
   appsDir,
   extraAppModules ? [ ],
   extraCatalog,
@@ -12,7 +14,6 @@
 }:
 
 let
-  vars = import ../vars/derive.nix userVars;
   gitops = import ./backends/gitops { inherit lib; };
   engine = gitops.selected vars;
   network = (import ./backends/network { inherit lib; }).selected vars;
@@ -77,8 +78,6 @@ in
   ++ catalog.modules
   ++ appModules
   ++ extraAppModules;
-
-  _module.args.vars = vars;
 
   # Extend every application with a sync wave and homelab defaults.
   nixidy.applicationImports = [

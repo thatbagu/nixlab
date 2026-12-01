@@ -7,20 +7,25 @@
 # the status page (Gatus, at status.<domain> through Caddy) shows the app up.
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
-  overrides,
-  replace ? { },
-  extraAppModules,
+  vmNode,
+  nativeSingle,
+  soloMaster,
+  whoamiNative,
 }:
 
 let
   inherit (pkgs) lib;
-  whoamiImage = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json))
-    .vm-native-app.whoami;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
-    inherit overrides replace extraAppModules;
+  whoamiImage = (import ./images.nix { inherit pkgs; }).vm-native-app.whoami;
+  lab = mkVmLab {
+    overrides = nativeSingle // {
+      pihole.enable = true;
+      statusPage.enable = true;
+      upstreamDns = "127.0.0.2#5399";
+    };
+    replace.nodes.tmaster = soloMaster "192.168.1.1";
+    extraAppModules = [ (whoamiNative { }) ];
   };
   host = "whoami.yourdomain.example.com";
   rootCa = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";
@@ -30,25 +35,7 @@ testLib.mkVmTest {
   nodeName = "tmaster";
   specialArgs = lab.specialArgsFor "tmaster";
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 2048;
-      cores = 2;
-      emptyDiskImages = [ 2048 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [ (vmNode lab "tmaster" { cores = 2; }) ];
     virtualisation.oci-containers.containers.whoami.imageFile = whoamiImage;
     environment.systemPackages = [
       pkgs.curl

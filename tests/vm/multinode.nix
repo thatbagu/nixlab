@@ -18,16 +18,16 @@
 {
   pkgs,
   lib,
-  mkTestLab,
+  mkVmLab,
   testLib,
-  overrides,
+  vmNode,
+  multinodeOverrides,
 }:
 
 let
-  images = (import ./images.nix { inherit pkgs; }).vm-multinode;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
-    inherit overrides;
+  images = import ./images.nix { inherit pkgs; };
+  lab = mkVmLab {
+    overrides = multinodeOverrides;
   };
   k = "k3s kubectl";
   # Stand-ins for the upgrade's build and reboot (gate.nix's commands):
@@ -68,28 +68,15 @@ let
     node:
     "${k} get node ${node} -o jsonpath='{.metadata.annotations}' | grep -o '\"nixlab.dev/upgrade\":\"[^\"]*'";
   machine = name: {
-    imports = lab.modulesFor name;
+    imports = [
+      (vmNode lab name {
+        cores = 2;
+        diskSize = 4096;
+        persist = 6144;
+        images = builtins.attrValues images.vm-multinode;
+      })
+    ];
     _module.args = lab.specialArgsFor name;
-    virtualisation = {
-      memorySize = 2048;
-      cores = 2;
-      diskSize = 4096;
-      emptyDiskImages = [ 6144 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
     modules.autoUpgrade.testOverrides = stubs;
     systemd.tmpfiles.rules = [ "L+ /run/test-built - - - - /run/booted-system" ];
   };
@@ -183,7 +170,7 @@ testLib.mkVmTest {
         { succeed = pod "web" "tmaster" "docker.io/traefik/whoami:v1.11.0" "--port=80"; }
         { succeed = "${k} expose pod web --port=80"; }
         {
-          succeed = pod "client" "tworker" (import ./image-ref.nix "vm-multinode" "alpine") "-- sleep 3600";
+          succeed = pod "client" "tworker" images.vm-multinode.alpine.ref "-- sleep 3600";
         }
         {
           waitUntil = "${k} wait --for=condition=Ready pod/web pod/client --timeout=10s";

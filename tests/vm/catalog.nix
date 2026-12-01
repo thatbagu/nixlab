@@ -4,8 +4,11 @@
 # CA), and answers again after a restart (its data where it's kept).
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
+  nativeSingle,
+  soloMaster,
   name,
   apps,
   memory ? 3072,
@@ -20,14 +23,9 @@ let
   inherit (pkgs) lib;
   catalog = import ../../catalog { inherit lib; };
   domain = "home.arpa";
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
-    overrides = {
-      profile = "single";
-      kubernetes.enable = false;
-      cloudflare.enable = false;
+  lab = mkVmLab {
+    overrides = nativeSingle // {
       inherit domain;
-      pihole.enable = false;
       # (A VPN-only app, Vaultwarden, as lan: here it's checked from the
       # machine itself, without a VPN.)
       apps = lib.genAttrs apps (
@@ -38,16 +36,7 @@ let
         // lib.optionalAttrs ((catalog.${app}.meta.exposure or "lan") == "vpn") { exposure = "lan"; }
       );
     };
-    replace.nodes.tmaster = {
-      hostname = "tmaster";
-      master = true;
-      disk = "/dev/vda";
-      tags = [
-        "homelab"
-        "master"
-      ];
-      address = "192.168.1.1";
-    };
+    replace.nodes.tmaster = soloMaster "192.168.1.1";
   };
   rootCa = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";
   native = lab.nixidyEnv.config.nixlab.nativeApps;
@@ -71,26 +60,14 @@ testLib.mkVmTest {
   nodeName = "tmaster";
   specialArgs = lab.specialArgsFor "tmaster";
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = memory;
-      cores = 2;
-      diskSize = 8192;
-      emptyDiskImages = [ 4096 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [
+      (vmNode lab "tmaster" {
+        inherit memory;
+        cores = 2;
+        diskSize = 8192;
+        persist = 4096;
+      })
+    ];
     environment.systemPackages = [ pkgs.curl ];
   };
 

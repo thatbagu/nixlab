@@ -11,16 +11,15 @@
 #   monitoring sees the worker down
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
 }:
 
 let
   inherit (pkgs) lib;
-  whoamiImage = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json))
-    .vm-native-app.whoami;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  whoamiImage = (import ./images.nix { inherit pkgs; }).vm-native-app.whoami;
+  lab = mkVmLab {
     overrides = {
       kubernetes.enable = false;
       # Certificates from Caddy's internal CA (the VMs are offline).
@@ -43,7 +42,7 @@ let
             (nixlab.app {
               name = "whoami";
               port = 8080;
-              image = import ./image-ref.nix "vm-native-app" "whoami";
+              image = whoamiImage.ref;
               runtime = "native";
               node = "tmaster";
               env.WHOAMI_PORT_NUMBER = 8080;
@@ -51,7 +50,7 @@ let
             (nixlab.app {
               name = "echo";
               port = 8081;
-              image = import ./image-ref.nix "vm-native-app" "whoami";
+              image = whoamiImage.ref;
               runtime = "native";
               node = "tworker";
               env.WHOAMI_PORT_NUMBER = 8081;
@@ -64,26 +63,13 @@ let
   domain = "yourdomain.example.com";
   rootCa = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";
   machine = name: {
-    imports = lab.modulesFor name;
+    imports = [
+      (vmNode lab name {
+        cores = 2;
+        persist = 1024;
+      })
+    ];
     _module.args = lib.mapAttrs (_: lib.mkDefault) (lab.specialArgsFor name);
-    virtualisation = {
-      memorySize = 2048;
-      cores = 2;
-      emptyDiskImages = [ 1024 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
     virtualisation.oci-containers.containers =
       if name == "tmaster" then
         { whoami.imageFile = whoamiImage; }

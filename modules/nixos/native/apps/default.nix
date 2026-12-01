@@ -26,12 +26,12 @@
   hostname,
   nixidyEnv,
   userVars,
+  derived,
   secretsDir ? null,
   ...
 }:
 
 let
-  k8sVars = import ../../../vars/derive.nix userVars;
   mine = lib.filter (a: a.node == hostname) (lib.attrValues nixidyEnv.config.nixlab.nativeApps);
   containerApps = lib.filter (a: a.nixos == null) mine;
 
@@ -97,7 +97,7 @@ let
   gatewayAddress = if firstMaster == null then null else firstMaster.address or null;
   thisAddress = (nixlab.nodes.byHostname userVars hostname).address or null;
 
-  b = k8sVars.backups;
+  b = derived.backups;
   backups = b.apps.enable && b.appsRepository != null && secretsDir != null;
   # The shared backup credentials (secrets/k8s/_shared/backup-credentials.yaml).
   creds = secretsDir + "/_shared/backup-credentials.yaml";
@@ -214,7 +214,7 @@ let
       {
         side = "native";
         inherit (b.appsRepository) base;
-        metricsDir = lib.optionalString k8sVars.monitoring.enable "/var/lib/nixlab-metrics";
+        metricsDir = lib.optionalString derived.monitoring.enable "/var/lib/nixlab-metrics";
         statusDir = "/run/nixlab/handover";
       }
       // args
@@ -462,7 +462,7 @@ in
                 iptables -N nixlab-native 2>/dev/null || iptables -F nixlab-native
                 ip6tables -N nixlab-native 2>/dev/null || ip6tables -F nixlab-native
                 iptables -A nixlab-native -s 127.0.0.0/8 -j RETURN
-                ${lib.optionalString userVars.kubernetes.enable "iptables -A nixlab-native -s ${k8sVars.gateway.podCidr} -j RETURN"}
+                ${lib.optionalString userVars.kubernetes.enable "iptables -A nixlab-native -s ${derived.gateway.podCidr} -j RETURN"}
                 ${lib.concatMapStrings (addr: "iptables -A nixlab-native -s ${addr} -j RETURN\n") nodeAddresses}
                 iptables -A nixlab-native -j DROP
                 ip6tables -A nixlab-native -s ::1 -j RETURN
@@ -522,7 +522,7 @@ in
           );
 
           # Each app's state for monitoring (NixlabNativeAppDown).
-          systemd.services.nixlab-native-apps-metrics = lib.mkIf k8sVars.monitoring.enable {
+          systemd.services.nixlab-native-apps-metrics = lib.mkIf derived.monitoring.enable {
             description = "nixlab: native apps' state for node-exporter";
             serviceConfig.Type = "oneshot";
             path = [
@@ -547,7 +547,7 @@ in
               mv $d/native-apps.prom.tmp $d/native-apps.prom
             '';
           };
-          systemd.timers.nixlab-native-apps-metrics = lib.mkIf k8sVars.monitoring.enable {
+          systemd.timers.nixlab-native-apps-metrics = lib.mkIf derived.monitoring.enable {
             wantedBy = [ "timers.target" ];
             timerConfig = {
               OnBootSec = "1m";

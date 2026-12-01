@@ -13,15 +13,17 @@
 # flavor: "light" (the default) or "full".
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   flavor ? "light",
 }:
 
 let
   light = flavor == "light";
   images =
-    (import ./images.nix { inherit pkgs; }).${if light then "vm-monitoring" else "vm-monitoring-full"};
+    builtins.attrValues
+      (import ./images.nix { inherit pkgs; }).${if light then "vm-monitoring" else "vm-monitoring-full"};
   ns = "monitoring";
   k = "k3s kubectl -n ${ns}";
   # Where Prometheus and Alertmanager run in each flavor.
@@ -69,8 +71,7 @@ let
     )
     ++ [ "deploy/echo" ];
 
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     overrides.monitoring = {
       enable = true;
       inherit flavor;
@@ -154,20 +155,15 @@ testLib.mkVmTest {
   specialArgs = lab.specialArgsFor "tmaster";
 
   node = {
-    imports = lab.modulesFor "tmaster";
-
-    virtualisation = {
-      memorySize = 6144;
-      cores = 4;
-      diskSize = 8192;
-      emptyDiskImages = [ 24576 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 6144;
+        cores = 4;
+        diskSize = 8192;
+        persist = 24576;
+        inherit images;
+      })
+    ];
 
     # Keep k3s' local-path storage (Longhorn's stand-in here).
     modules.k3s.disable = [
@@ -175,19 +171,9 @@ testLib.mkVmTest {
       "traefik"
     ];
 
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
-
     # Argo CD isn't part of this test.
     modules.k8s.bootstrap = false;
     environment.systemPackages = [ pkgs.jq ];
-
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
   };
 
   onFailure = [

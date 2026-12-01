@@ -11,21 +11,17 @@
 # its own file.
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
-  overrides,
-  extraAppModules,
+  vmNode,
+  nativeAppVm,
 }:
 
 let
   inherit (pkgs) lib;
-  images = (import ./images.nix { inherit pkgs; }).vm-native-app;
-  whoamiImage = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json))
-    .vm-native-app.whoami;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
-    inherit overrides extraAppModules;
-  };
+  images = import ./images.nix { inherit pkgs; };
+  whoamiImage = images.vm-native-app.whoami;
+  lab = mkVmLab nativeAppVm;
   k = "k3s kubectl";
   ip = "192.168.1.193"; # nginxIp: the gateway (MetalLB)
   https =
@@ -40,29 +36,17 @@ testLib.mkVmTest {
   specialArgs = lab.specialArgsFor "tmaster";
 
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 4096;
-      cores = 4;
-      diskSize = 8192;
-      emptyDiskImages = [ 12288 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 4096;
+        cores = 4;
+        diskSize = 8192;
+        persist = 12288;
+        images = builtins.attrValues images.vm-native-app;
+      })
+    ];
     networking.firewall.allowedTCPPorts = [ 7946 ];
     networking.firewall.allowedUDPPorts = [ 7946 ];
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
     modules.k8s.stripImageDigests = true;
     # Podman's copy of whoami (offline).
     virtualisation.oci-containers.containers.whoami.imageFile = whoamiImage;

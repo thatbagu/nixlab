@@ -14,25 +14,26 @@
 # Everything goes through nginxIp (MetalLB, as on a real LAN).
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
-  overrides,
-  extraAppModules,
+  vmNode,
+  gatewayVmOverrides,
+  gatewayVmApp,
 }:
 
 let
   inherit (pkgs) lib;
-  images = (import ./images.nix { inherit pkgs; }).vm-gateway;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
-    inherit overrides extraAppModules;
+  images = import ./images.nix { inherit pkgs; };
+  lab = mkVmLab {
+    overrides = gatewayVmOverrides;
+    extraAppModules = [ gatewayVmApp ];
   };
   host = "whoami.yourdomain.example.com";
   listener = "https-whoami-yourdomain-example-com";
   k = "k3s kubectl";
   ip = "192.168.1.193"; # nginxIp: the edge proxy
   # Pods with BusyBox's nc: the preloaded HAProxy image, whatever its version.
-  probeImage = import ./image-ref.nix "vm-gateway" "haproxy";
+  probeImage = images.vm-gateway.haproxy.ref;
 in
 testLib.mkVmTest {
   name = "nixlab-gateway";
@@ -40,30 +41,18 @@ testLib.mkVmTest {
   specialArgs = lab.specialArgsFor "tmaster";
 
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 4096;
-      cores = 4;
-      diskSize = 8192;
-      emptyDiskImages = [ 12288 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 4096;
+        cores = 4;
+        diskSize = 8192;
+        persist = 12288;
+        images = builtins.attrValues images.vm-gateway;
+      })
+    ];
     # MetalLB's speaker answers ARP for nginxIp and talks to its peers.
     networking.firewall.allowedTCPPorts = [ 7946 ];
     networking.firewall.allowedUDPPorts = [ 7946 ];
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
     # Preloaded images keep only their tag (no internet to resolve digests).
     modules.k8s.stripImageDigests = true;
     environment.systemPackages = [ pkgs.curl ];

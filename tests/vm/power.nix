@@ -7,14 +7,14 @@
 #   the UPS to cut its output (ups-killpower)
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
 }:
 
 let
   inherit (pkgs) lib;
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
+  lab = mkVmLab {
     overrides = {
       nodes.tmaster.address = "192.168.1.1";
       nodes.tworker.address = "192.168.1.2";
@@ -27,25 +27,13 @@ let
     };
   };
   machine = name: {
-    imports = lab.modulesFor name;
+    imports = [
+      (vmNode lab name {
+        memory = 1536;
+        persist = 1024;
+      })
+    ];
     _module.args = lab.specialArgsFor name;
-    virtualisation = {
-      memorySize = 1536;
-      emptyDiskImages = [ 1024 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
     # Not under test here.
     services.k3s.enable = lib.mkForce false;
   };

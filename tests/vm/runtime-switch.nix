@@ -14,8 +14,9 @@
 #   set aside (keepOldData), not overwritten
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
+  vmNode,
   allLayersOff,
 }:
 
@@ -23,8 +24,7 @@ let
   inherit (pkgs) lib;
   labFor =
     runtime:
-    mkTestLab {
-      secretsFile = ./secrets.yaml;
+    mkVmLab {
       extraCatalog = ../catalog;
       overrides = allLayersOff // {
         nodes.tmaster.address = "192.168.1.2";
@@ -51,10 +51,10 @@ let
   );
   # Only what this lab runs: VolSync (its image is the handover's too) and
   # the snapshot controller, whoami, and alpine for reading the volume.
-  images =
+  images = import ./images.nix { inherit pkgs; };
+  preloaded =
     let
-      groups = builtins.fromJSON (builtins.readFile ./images.json);
-      pick = group: names: map (n: pkgs.dockerTools.pullImage groups.${group}.${n}) names;
+      pick = group: names: map (n: images.${group}.${n}) names;
     in
     pick "vm-app-backups" [
       "volsync"
@@ -103,7 +103,7 @@ let
           containers = [
             {
               inherit name;
-              image = "docker.io/library/alpine:3.22";
+              image = images.vm-app-backups.alpine.ref;
               command = [
                 "sh"
                 "-c"
@@ -128,7 +128,7 @@ let
     in
     ''
       ${k} -n whoami delete pod ${name} --ignore-not-found --wait >/dev/null
-      ${k} -n whoami run ${name} --image=docker.io/library/alpine:3.22 --restart=Never --overrides=${lib.escapeShellArg overrides} >/dev/null
+      ${k} -n whoami run ${name} --image=${images.vm-app-backups.alpine.ref} --restart=Never --overrides=${lib.escapeShellArg overrides} >/dev/null
       phase=""
       for _ in $(seq 150); do
         phase=$(${k} -n whoami get pod ${name} -o jsonpath='{.status.phase}')
@@ -150,33 +150,21 @@ testLib.mkVmTest {
   node =
     { config, extendModules, ... }:
     {
-      imports = labs.kubernetes.modulesFor "tmaster";
+      imports = [
+        (vmNode labs.kubernetes "tmaster" {
+          memory = 4096;
+          cores = 4;
+          diskSize = 8192;
+          persist = 8192;
+          images = preloaded;
+        })
+      ];
       options.nixlabTest.runtime = lib.mkOption {
         type = lib.types.str;
         default = "kubernetes";
       };
       config = {
         _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.kubernetes.specialArgsFor "tmaster");
-        virtualisation = {
-          memorySize = 4096;
-          cores = 4;
-          diskSize = 8192;
-          emptyDiskImages = [ 8192 ];
-          fileSystems."/persist" = {
-            device = "/dev/vdb";
-            fsType = "ext4";
-            autoFormat = true;
-            neededForBoot = true;
-          };
-        };
-        system.activationScripts = {
-          vmTestAgeKey.text = ''
-            install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-          '';
-          setupSecrets.deps = [ "vmTestAgeKey" ];
-          setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-        };
-        services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
         # Preloaded images keep only their tag (no internet to resolve digests).
         modules.k8s.stripImageDigests = true;
         system.switch.enable = true;

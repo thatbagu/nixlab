@@ -11,10 +11,11 @@
 # Machines are numbered by name: alice .1, bob .2, tmaster .3.
 {
   pkgs,
-  mkTestLab,
+  mkVmLab,
   testLib,
-  overrides,
-  replace,
+  vmNode,
+  nativeSingle,
+  soloMaster,
 }:
 
 let
@@ -42,9 +43,11 @@ let
       }
       // extra
     );
-  lab = mkTestLab {
-    secretsFile = ./secrets.yaml;
-    inherit overrides replace;
+  lab = mkVmLab {
+    overrides = nativeSingle // {
+      vpn.enable = true;
+    };
+    replace.nodes.tmaster = soloMaster "192.168.1.3";
     extraAppModules = [
       (vpnApp "vault" 8090 { })
       (vpnApp "fam" 8091 { vpnGroups = [ "family" ]; })
@@ -76,149 +79,75 @@ testLib.mkVmTest {
   nodeName = "tmaster";
   specialArgs = lab.specialArgsFor "tmaster";
   node = {
-    imports = lab.modulesFor "tmaster";
-    virtualisation = {
-      memorySize = 1536;
-      emptyDiskImages = [ 1024 ];
-      fileSystems."/persist" = {
-        device = "/dev/vdb";
-        fsType = "ext4";
-        autoFormat = true;
-        neededForBoot = true;
-      };
-    };
-    system.activationScripts = {
-      vmTestAgeKey.text = ''
-        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
-      '';
-      setupSecrets.deps = [ "vmTestAgeKey" ];
-      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
-    };
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 1536;
+        persist = 1024;
+      })
+    ];
   };
   extraNodes = {
     alice = device;
     bob = device;
   };
 
-  subtests = [
-    {
-      name = "alice and bob connect to the master's VPN";
-      steps = [
-        {
-          waitForUnit = "wg-quick-wg0.service";
-          timeout = 300;
-        }
-        { succeed = "wg show wg0 public-key > /tmp/server.pub"; }
-        {
-          copy = {
-            from = "tmaster";
-            path = "/tmp/server.pub";
-            to = "alice";
-          };
-        }
-        {
-          copy = {
-            from = "tmaster";
-            path = "/tmp/server.pub";
-            to = "bob";
-          };
-        }
-        {
-          on = "alice";
-          succeed = up ./alice-wg-private.key "10.0.100.2";
-        }
-        {
-          on = "bob";
-          succeed = up ./wg-client2-test.key "10.0.100.3";
-        }
-        {
-          on = "alice";
-          desc = "alice's tunnel answers";
-          waitUntil = "ping -c1 -W2 10.0.100.1";
-          timeout = 60;
-        }
-        {
-          on = "bob";
-          desc = "bob's tunnel answers";
-          waitUntil = "ping -c1 -W2 10.0.100.1";
-          timeout = 60;
-        }
-      ];
-    }
-    {
-      name = "each group reaches only what it may";
-      steps = [
-        {
-          on = "alice";
-          desc = "alice (admin) reaches bob, and gets his replies";
-          waitUntil = "ping -c1 -W2 10.0.100.3";
-          timeout = 60;
-        }
-        {
-          on = "bob";
-          desc = "bob (family: the LAN only) can't reach alice";
-          fail = "ping -c3 -W2 10.0.100.2";
-        }
-      ];
-    }
-    {
-      name = "a VPN-only app answers through the tunnel only";
-      steps = [
-        { waitForUnit = "caddy.service"; }
-        { waitForUnit = "vault.service"; }
-        {
-          on = "alice";
-          desc = "alice reaches the VPN-only app at the master's VPN address";
-          waitUntil = "[ \"$(${status "vault" "10.0.100.1"})\" = 200 ]";
-          timeout = 120;
-        }
-        {
-          on = "bob";
-          desc = "so does bob (family: any VPN user), though his group can't reach the master otherwise";
-          succeed = "[ \"$(${status "vault" "10.0.100.1"})\" = 200 ]";
-        }
-        {
-          on = "bob";
-          desc = "outside the tunnel (the master's LAN address), it's refused";
-          succeed = "[ \"$(${status "vault" "192.168.1.3"})\" = 403 ]";
-        }
-        {
-          on = "bob";
-          desc = "vpnGroups = [ \"family\" ]: bob gets in";
-          succeed = "[ \"$(${status "fam" "10.0.100.1"})\" = 200 ]";
-        }
-        {
-          on = "alice";
-          desc = "... and alice (admin) doesn't";
-          succeed = "[ \"$(${status "fam" "10.0.100.1"})\" = 403 ]";
-        }
-      ];
-    }
-    {
-      name = "the peers' rules are a chain of their own, refilled when wg0 restarts";
-      steps = [
-        {
-          desc = "one jump from FORWARD, bob's rules in the chain";
-          succeed = "[ \"$(iptables -S FORWARD | grep -c -- '-j NIXLAB-WG-PEERS')\" = 1 ] && iptables -S NIXLAB-WG-PEERS | grep -q 10.0.100.3/32";
-        }
-        { succeed = "systemctl restart wg-quick-wg0.service"; }
-        {
-          desc = "still one jump, and the chain's rules once each";
-          succeed = "[ \"$(iptables -S FORWARD | grep -c -- '-j NIXLAB-WG-PEERS')\" = 1 ] && [ \"$(iptables -S NIXLAB-WG-PEERS | grep -c -- '-s 10.0.100.2/32 -j ACCEPT')\" = 1 ]";
-        }
-      ];
-    }
-  ];
+  testScript = ''
+    # A file of the master's, to a device (root-only).
+    def copy(path, to):
+        content = tmaster.succeed(f"cat {path}").strip()
+        to.succeed(f"install -D -m 0400 /dev/stdin {path} <<'NIXLAB_EOF'\n{content}\nNIXLAB_EOF")
 
-  onFailure = [
-    "wg show; iptables -S FORWARD; iptables -S NIXLAB-WG-PEERS; iptables -S nixos-fw | grep wg0; journalctl -u caddy --no-pager | tail -20"
-    {
-      on = "alice";
-      cmd = "wg show";
-    }
-    {
-      on = "bob";
-      cmd = "wg show";
-    }
-  ];
+    start_all()
+    try:
+        with subtest("alice and bob connect to the master's VPN"):
+            tmaster.wait_for_unit("wg-quick-wg0.service", timeout=300)
+            tmaster.succeed("wg show wg0 public-key > /tmp/server.pub")
+            copy("/tmp/server.pub", alice)
+            copy("/tmp/server.pub", bob)
+            alice.succeed(${builtins.toJSON (up ./alice-wg-private.key "10.0.100.2")})
+            bob.succeed(${builtins.toJSON (up ./wg-client2-test.key "10.0.100.3")})
+            # alice's tunnel answers
+            alice.wait_until_succeeds("ping -c1 -W2 10.0.100.1", timeout=60)
+            # bob's tunnel answers
+            bob.wait_until_succeeds("ping -c1 -W2 10.0.100.1", timeout=60)
+
+        with subtest("each group reaches only what it may"):
+            # alice (admin) reaches bob, and gets his replies
+            alice.wait_until_succeeds("ping -c1 -W2 10.0.100.3", timeout=60)
+            # bob (family: the LAN only) can't reach alice
+            bob.fail("ping -c3 -W2 10.0.100.2")
+
+        with subtest("a VPN-only app answers through the tunnel only"):
+            tmaster.wait_for_unit("caddy.service", timeout=300)
+            tmaster.wait_for_unit("vault.service", timeout=300)
+            # alice reaches the VPN-only app at the master's VPN address
+            alice.wait_until_succeeds("[ \"$(${status "vault" "10.0.100.1"})\" = 200 ]", timeout=120)
+            # so does bob (family: any VPN user), though his group can't reach the master otherwise
+            bob.succeed("[ \"$(${status "vault" "10.0.100.1"})\" = 200 ]")
+            # outside the tunnel (the master's LAN address), it's refused
+            bob.succeed("[ \"$(${status "vault" "192.168.1.3"})\" = 403 ]")
+            # vpnGroups = [ "family" ]: bob gets in
+            bob.succeed("[ \"$(${status "fam" "10.0.100.1"})\" = 200 ]")
+            # ... and alice (admin) doesn't
+            alice.succeed("[ \"$(${status "fam" "10.0.100.1"})\" = 403 ]")
+
+        with subtest("the peers' rules are a chain of their own, refilled when wg0 restarts"):
+            # one jump from FORWARD, bob's rules in the chain
+            tmaster.succeed("[ \"$(iptables -S FORWARD | grep -c -- '-j NIXLAB-WG-PEERS')\" = 1 ] && iptables -S NIXLAB-WG-PEERS | grep -q 10.0.100.3/32")
+            tmaster.succeed("systemctl restart wg-quick-wg0.service")
+            # still one jump, and the chain's rules once each
+            tmaster.succeed("[ \"$(iptables -S FORWARD | grep -c -- '-j NIXLAB-WG-PEERS')\" = 1 ] && [ \"$(iptables -S NIXLAB-WG-PEERS | grep -c -- '-s 10.0.100.2/32 -j ACCEPT')\" = 1 ]")
+    except Exception:
+        # What went wrong, from the machines that are up (execute() would
+        # boot one that isn't).
+        for m, cmd in [
+            (tmaster, "wg show; iptables -S FORWARD; iptables -S NIXLAB-WG-PEERS; iptables -S nixos-fw | grep wg0; journalctl -u caddy --no-pager | tail -20"),
+            (alice, "wg show"),
+            (bob, "wg show"),
+        ]:
+            if m.booted:
+                print(f"--- {m.name}: {cmd}")
+                print(m.execute(cmd)[1])
+        raise
+  '';
 }

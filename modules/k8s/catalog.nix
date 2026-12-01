@@ -24,7 +24,7 @@ let
   nixlabLib = import ../../lib { inherit lib extraCatalog; };
   cat = nixlabLib.catalog;
   inherit (nixlabLib) oci;
-  vars = import ../vars/derive.nix userVars;
+  vars = userVars._nixlab.derived;
   catalog = cat.entries;
   kube = userVars.kubernetes.enable;
   first = (import ../../lib { inherit lib; }).nodes.firstMaster userVars;

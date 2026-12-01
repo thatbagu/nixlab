@@ -8,12 +8,11 @@
   is,
   k8sVars,
   lib,
+  typeVars,
 }:
 
 let
-  typedVars =
-    changes:
-    import ../../modules/vars { inherit lib; } { vars = lib.recursiveUpdate baseVars changes; };
+  typedVars = changes: typeVars { vars = lib.recursiveUpdate baseVars changes; };
   refused = changes: !(builtins.tryEval ((typedVars changes).check true)).success;
   errorsOf = changes: (k8sVars changes).errors;
   typos = changes: lib.filter (lib.hasInfix "did you mean") (typedVars changes).warnings;
