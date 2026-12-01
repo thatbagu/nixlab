@@ -5,6 +5,9 @@
 # - neither machine runs k3s
 # - from a device on the LAN, both apps answer through the master's gateway
 #   over HTTPS, and the worker's app is never reachable on its own port
+# - Pi-hole runs on the worker (pihole.node), not on the gateway's node: from
+#   the master and the LAN, names resolve there, to the gateway (the master),
+#   which serves the app found that way
 # - the master monitors both machines, and the status page shows both apps up
 # - when the worker goes down, the master's app keeps working, the worker's
 #   app fails at the gateway (no failover without Kubernetes), and
@@ -24,7 +27,11 @@ let
       kubernetes.enable = false;
       # Certificates from Caddy's internal CA (the VMs are offline).
       cloudflare.enable = false;
-      pihole.enable = false;
+      # Pi-hole on the worker, away from the gateway (pihole.node).
+      pihole = {
+        enable = true;
+        node = "tworker";
+      };
       monitoring.enable = true;
       statusPage.enable = true;
       # Machines are numbered by name: tmaster .1, tworker .2, visitor .3.
@@ -78,6 +85,7 @@ let
     environment.systemPackages = [
       pkgs.curl
       pkgs.jq
+      pkgs.dig
     ];
   };
   # Through the master's gateway, from wherever it runs.
@@ -94,7 +102,10 @@ testLib.mkVmTest {
   extraNodes = {
     tworker = machine "tworker";
     visitor = {
-      environment.systemPackages = [ pkgs.curl ];
+      environment.systemPackages = [
+        pkgs.curl
+        pkgs.dig
+      ];
     };
   };
 
@@ -177,6 +188,34 @@ testLib.mkVmTest {
       ];
     }
     {
+      name = "Pi-hole on the worker: names resolve there, to the gateway on the master";
+      steps = [
+        {
+          on = "tworker";
+          waitForUnit = "pihole-ftl.service";
+          timeout = 300;
+        }
+        {
+          desc = "the master asks the worker's Pi-hole: the app's name is the gateway's (the master's) address";
+          waitUntil = "[ \"$(dig +short +time=2 +tries=1 @192.168.1.2 echo.${domain})\" = 192.168.1.1 ]";
+          timeout = 300;
+        }
+        {
+          desc = "the master runs no Pi-hole";
+          fail = "systemctl is-active pihole-ftl";
+        }
+        {
+          desc = "nor answers DNS";
+          succeed = "[ \"$(dig +short +time=2 +tries=1 @192.168.1.1 echo.${domain} || true)\" != 192.168.1.1 ]";
+        }
+        {
+          on = "visitor";
+          desc = "from the LAN: the name from Pi-hole, the app through the gateway there";
+          succeed = "ip=$(dig +short +time=2 +tries=1 @192.168.1.2 echo.${domain}); [ \"$ip\" = 192.168.1.1 ]; curl -sSk --max-time 10 --resolve echo.${domain}:443:$ip https://echo.${domain}/ | grep -c '^Hostname:' >/dev/null";
+        }
+      ];
+    }
+    {
       name = "the master monitors both machines; the status page shows both apps";
       steps = [
         {
@@ -233,5 +272,9 @@ testLib.mkVmTest {
 
   onFailure = [
     "systemctl status caddy podman-whoami prometheus --no-pager | tail -30; journalctl -u caddy --no-pager | tail -20"
+    {
+      on = "tworker";
+      cmd = "systemctl status pihole-ftl --no-pager | tail -20; journalctl -u pihole-ftl --no-pager | tail -30";
+    }
   ];
 }

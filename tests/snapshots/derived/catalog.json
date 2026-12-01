@@ -66,6 +66,24 @@
     "target": "s3://nixlab-backups@us-east-1/"
   },
   "cloudflare": false,
+  "core": {
+    "gateway": {
+      "address": "192.168.1.10",
+      "node": "tmaster"
+    },
+    "monitoring": {
+      "address": null,
+      "node": null
+    },
+    "pihole": {
+      "address": "192.168.1.10",
+      "node": "tmaster"
+    },
+    "vpn": {
+      "address": "192.168.1.10",
+      "node": "tmaster"
+    }
+  },
   "ddns": {
     "enable": false,
     "merge": {

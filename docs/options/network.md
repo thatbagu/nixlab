@@ -75,6 +75,8 @@ The WireGuard VPN. More in the [guide](../wireguard.md), including settings not 
   <br>*boolean*, default `kubernetes.enable`
 - **`vpn.groups`**: VPN groups of your own, and changes to nixlab's (admin, family, friends, guests): allowedNetworks, ... (docs: WireGuard).
   <br>*attribute set of attribute set of anything*, default `{ }`
+- **`vpn.node`**: Without Kubernetes: the node that runs WireGuard, by its key in nodes or its hostname (default: the first master). Your router forwards UDP 51820 to it: a node set here needs its fixed address (nodes.&lt;name&gt;.address). VPN-only apps need it on the gateway's node. Ignored with Kubernetes (k3s schedules it), with a warning.
+  <br>*null or string*, default `the first master (by hostname)`
 - **`vpn.subnet`**: The VPN's own addresses, a /24: the server is .1, users get .2 to .254.
   <br>*/24 subnet (like "10.0.100.0/24")*, default `"10.0.100.0/24"`
 

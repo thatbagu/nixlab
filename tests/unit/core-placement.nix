@@ -29,7 +29,7 @@ let
     in
     {
       inherit lab;
-      core = lab.vars._nixlab.derived.core;
+      inherit (lab.vars._nixlab.derived) core;
       m = lab.nixosConfigurations.tmaster.config;
       w = lab.nixosConfigurations.tworker.config;
     };
@@ -114,7 +114,7 @@ in
     ) "pihole.node: clients' and VPN clients' DNS is the worker's address")
     (is (
       let
-        hosts = piholeOnWorker.w.services.pihole-ftl.settings.dns.hosts;
+        inherit (piholeOnWorker.w.services.pihole-ftl.settings.dns) hosts;
       in
       lib.elem "192.168.1.10 whoami.${domain}" hosts && lib.elem "192.168.1.10 echo.${domain}" hosts
     ) "pihole.node: Pi-hole's records still point every app at the gateway (the master)")
@@ -152,7 +152,7 @@ in
     ) "gateway.node: the master's app takes its port from the gateway (the worker) only")
     (is (
       let
-        hosts = gatewayOnWorker.m.services.pihole-ftl.settings.dns.hosts;
+        inherit (gatewayOnWorker.m.services.pihole-ftl.settings.dns) hosts;
       in
       pihole gatewayOnWorker.m && lib.elem "192.168.1.11 whoami.${domain}" hosts
     ) "gateway.node: Pi-hole (on the master) points every app at the gateway's node")

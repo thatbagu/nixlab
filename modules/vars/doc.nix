@@ -60,6 +60,7 @@ let
       intro = "The optional layers of the platform (all on by default) and how manifests reach the cluster.";
       settings = [
         "kubernetes"
+        "gateway"
         "gitops"
         "gitRepository"
         "renderedBranch"
@@ -120,6 +121,7 @@ let
     ups = "../power.md";
     nas = "../nas.md";
     tailscale = "../remote-access.md";
+    gateway = "../without-kubernetes.md#placing-the-core-services";
   };
 
   listed = lib.concatMap (p: p.settings) pages;

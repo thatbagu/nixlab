@@ -87,6 +87,8 @@ Prometheus, Alertmanager and (full flavor) Grafana (docs: Monitoring). More in t
   <br>*boolean*, default `false`
 - **`monitoring.flavor`**: "light" (Prometheus and Alertmanager, ~0.5 GB RAM) or "full" (adds the operator and Grafana, ~1.5 GB).
   <br>*one of "light", "full"*, default `"light"`
+- **`monitoring.node`**: Without Kubernetes: the node that runs Prometheus and Alertmanager, by its key in nodes or its hostname (default: the first master). It scrapes every node's exporters, which accept its address only. Ignored with Kubernetes (k3s schedules it), with a warning.
+  <br>*null or string*, default `the first master (by hostname)`
 - **`monitoring.retention`**: How long Prometheus keeps metrics.
   <br>*string*, default `"15d"`
 - **`monitoring.storage`**: Prometheus' volume size.

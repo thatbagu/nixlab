@@ -65,7 +65,7 @@ let
   ) catalog.placement;
   # Without Kubernetes, which node runs each core service (gateway.node,
   # pihole.node, vpn.node, monitoring.node): from vars.nix.
-  core = vars._nixlab.derived.core;
+  inherit (vars._nixlab.derived) core;
   coreLines =
     let
       on = s: if core.${s}.node == null then "off" else core.${s}.node;
