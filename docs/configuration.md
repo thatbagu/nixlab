@@ -189,7 +189,7 @@ Tuning for k3s itself; the defaults suit most labs.
 | Field | Default | |
 |---|---|---|
 | `k3s.deadNodeTolerationSeconds` | `60` | how long pods stay on a node that stopped answering before they start elsewhere (Kubernetes' default is 300); applies to pods created afterwards |
-| `k3s.leaderElection` | `null` | longer control-plane leader election on masters, e.g. `{ leaseDuration = "60s"; renewDeadline = "40s"; }`, for a master on a slow disk whose stalls otherwise restart the controllers |
+| `k3s.leaderElection` | `null` | longer control-plane leader election on masters, `{ }` for a 60s lease renewed within 40s (or set `leaseDuration` and `renewDeadline` yourself), for a master on a slow disk whose stalls otherwise restart the controllers |
 | `k3s.stableNodePasswords` | `false` | workers present the k3s token as their node password, so a reinstalled worker rejoins without deleting its old node password first |
 
 Every node is labelled `node-role=master` or `node-role=worker`; `nixlab.webApp` apps prefer workers.
