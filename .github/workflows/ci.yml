@@ -70,14 +70,7 @@ jobs:
     name: checks (${{ matrix.group }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
-      # Helm charts from the public binary cache, not from GitHub release
-      # pages (which time out for hours at a time). Reading needs no token;
-      # pushing (below) only happens where the CACHIX_AUTH_TOKEN secret is set.
-      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
-        with:
-          name: thatbagu0nixlab
-          skipPush: true
+      - uses: ./.github/actions/setup-nix
       - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
         with:
           primary-key: nix-${{ matrix.group }}-${{ hashFiles('flake.lock', '**/*.nix', 'tests/**', 'apps/**') }}
@@ -139,21 +132,11 @@ jobs:
         run: |
           [ -n "$CACHIX_AUTH_TOKEN" ] || { echo "No CACHIX_AUTH_TOKEN; not pushing."; exit 0; }
           [ ! -s passed.txt ] || cachix push thatbagu0nixlab < passed.txt
-      # Cache new chart and image downloads (only those: everything else is
-      # rebuilt cheaply), even when the build failed further on.
       - name: Push chart and image downloads to the binary cache
         if: always()
-        env:
-          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-        run: |
-          # No token (e.g. a pull request from a fork): read-only.
-          [ -n "$CACHIX_AUTH_TOKEN" ] || { echo "No CACHIX_AUTH_TOKEN; not pushing."; exit 0; }
-          shopt -s nullglob
-          charts=()
-          for p in /nix/store/*-helm-chart-* /nix/store/*-docker-image-*.tar; do
-            [[ "$(basename "$p")" =~ ^[a-z0-9]{32}-(helm-chart|docker-image)- && "$p" != *.drv ]] && charts+=("$p")
-          done
-          [ ${#charts[@]} = 0 ] || cachix push thatbagu0nixlab "${charts[@]}"
+        uses: ./.github/actions/push-downloads
+        with:
+          token: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   # Linters that run on every change, docs included (a few minutes): the
   # workflows (actionlint, with shellcheck for their scripts), nixlab.sh
@@ -165,7 +148,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
+      - uses: ./.github/actions/setup-nix
       # Every Nix file in nixfmt's style (`nix fmt` fixes it): the flake's
       # own check, so it's the same here as in `nix flake check`.
       - name: Formatting
