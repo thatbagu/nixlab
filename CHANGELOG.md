@@ -8,6 +8,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### New
 
+#### Apps are isolated from each other: default-deny network policies
+Inside the cluster, any pod could reach any app's Service and database, so an app that was broken into could move on to the others; `exposure` only protects apps from the outside. Now every namespace an app helper renders an app in (`webApp`, `app` and `composeApp` on Kubernetes, `chartApp`, `database`, catalog apps on Kubernetes, the status page, the login) gets a NetworkPolicy, `nixlab-isolation-<app>`, that denies ingress to all its pods but from what reaches the app: its own namespace (its database, sidecars, a chart's components, backups), the gateway (`gateway-system`, when it routes the app or with `edge.tcp`; with Cilium's gateway a CiliumNetworkPolicy lets in Cilium's `ingress` identity), the VPN's Caddy (`exposure = "vpn"`), the status page, monitoring, and the namespaces in the new `allowFrom` (`apps.<name>.allowFrom` for catalog apps). The kubelet's probes come from the node and pass on both network stacks. Opt out per app with `isolation = false` (`apps.<name>.isolation`), or for the lab with `networkPolicies.enable = false`. Outgoing traffic isn't restricted yet. See [Apps are isolated from each other](https://thatbagu.github.io/nixlab/adding-charts.html#apps-are-isolated-from-each-other).
+
 #### `nixlab exec`: a shell or a command in any app
 `nixlab exec <app>` opens a shell in an app (bash if it has one, as NixOS images do, else sh); `nixlab exec <app> <command...>` runs one command in it, without a terminal unless yours is one, exiting with its status, so it pipes (`nixlab exec nextcloud nextcloud-occ status`). No kubectl, no SSH by hand: where the app runs comes from your lab's render.
 - **On Kubernetes:** `kubectl exec` on the first master that answers (as `nixlab status` reaches it), into the app's Deployment or StatefulSet and its main container (named like the app, else the first: not a sidecar or an init container). Catalog apps, `webApp`, `chartApp` and `composeApp`.
@@ -38,6 +41,9 @@ A catalog entry can now have a **Kubernetes side of its own**: its official imag
 - **Upgrades work for nodes whose name differs from their hostname** (the template's example, `nodes.master.hostname = "mymaster"`). The nightly upgrade and continuous deploys looked for the node's configuration by its hostname and failed every time; `nix run .#vm` did the same.
 
 ### Breaking
+
+#### Apps can't reach each other unless allowed
+With the new network policies (above), a pod reaches another app's namespace only if that app names the pod's namespace in `allowFrom`. An app that calls another app's Service (a dashboard querying APIs, an app using a `nixlab.database` in another namespace, a tool scraping an app) now times out: add the caller's namespace to the called app's `allowFrom` (`apps.<name>.allowFrom` for a catalog app), or set `isolation = false` on it. Things that reach apps from outside the pod network, other than the kubelet's probes and the gateway, are refused too: the API server calling a chart's admission webhook, host-network processes on another node, a LoadBalancer or NodePort Service of an app's own (`isolation = false`, or a NetworkPolicy of your own in `extraResources`). `networkPolicies.enable = false` keeps the old behaviour for the whole lab.
 
 #### `nixlab move-app` is removed
 `nixlab move-app` (and `nix run .#move-app`) is gone. Switching an app between Kubernetes and running natively is still its `runtime` (and `node`) setting, but its data no longer moves along by itself: restore it from its per-app backup on the other side. The declarative runtime switch, coming in a later release, replaces it: an app's data is handed over when you change its `runtime`, with no command to run. The VM test `vm-move-app` is gone with it.

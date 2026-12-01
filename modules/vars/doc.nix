@@ -41,6 +41,7 @@ let
         "cloudflare"
         "acmeEmail"
         "network"
+        "networkPolicies"
         "lan"
         "upstreamDns"
         "metallbPool"

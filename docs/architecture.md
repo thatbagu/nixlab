@@ -279,4 +279,10 @@ The cluster's own secrets are one encrypted Kubernetes Secret manifest each, in 
   forwarded headers from nobody), so clients can't spoof their IP; behind the
   edge proxy it takes the address from the PROXY protocol, and a NetworkPolicy
   lets only HAProxy reach its listeners, so no other pod can claim an address.
+- **Apps are isolated from each other.** Each app's namespace lets in only its
+  own pods, the gateway, the VPN's Caddy (vpn apps), the status page,
+  monitoring and the namespaces its `allowFrom` names (NetworkPolicies:
+  [Isolation](./adding-charts.md#apps-are-isolated-from-each-other)), so a
+  compromised app can't reach your other apps or their databases. Outgoing
+  traffic isn't restricted yet.
 - **Secret files on the nodes are `0400 root`**, except the two the cluster user needs: the k3s token (`0400`) and its SSH key (`0600`).

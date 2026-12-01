@@ -109,6 +109,38 @@ nixlab.webApp {
 
 VPN peers in the `admin` group reach lan apps; for other groups, add `vars.nginxIp` (and `lanGatewayIp` with Cilium's gateway) to the group's `allowedNetworks` and to the peer's `AllowedIPs` (see [WireGuard VPN](./wireguard.md#access-groups)).
 
+### Apps are isolated from each other
+
+`exposure` decides who reaches an app from outside the cluster. Inside it, each app's namespace lets in only what needs it, so an app that's broken into can't move on to your other apps or their databases. Every namespace an app helper renders an app in (`webApp`, `app` and `composeApp` on Kubernetes, `chartApp`, `database`, catalog apps on Kubernetes, nixlab's own status page and login) gets a NetworkPolicy, `nixlab-isolation-<app>`, that selects all its pods and lets in only:
+
+| From | When |
+|---|---|
+| pods in the same namespace | always: the app, its database, sidecars, a chart's other components, its backup jobs |
+| the gateway's namespace (`gateway-system`: Traefik, and the edge proxy) | the gateway routes the app (`"lan"` or `"public"`), or you forward `edge.tcp` ports |
+| Cilium's gateway (`ingress.implementation = "cilium"`) | the same; its proxy (Envoy) isn't a pod, so a CiliumNetworkPolicy, `nixlab-isolation-<app>-gateway`, lets in Cilium's `ingress` identity |
+| the VPN's namespace (`wireguard-system`: its Caddy) | `exposure = "vpn"` |
+| the status page (`status`) | it's on (`statusPage.enable`) and the app has a route |
+| monitoring (`monitoring`) | it's on (`monitoring.enable`): Prometheus scrapes what a chart or you monitor (not databases) |
+| the namespaces in `allowFrom` | you name them |
+
+To let one app call another, name the caller's namespace (an app's namespace is its name unless it sets `namespace`) in the called app's `allowFrom`:
+
+```nix
+nixlab.webApp {
+  name = "paperless";
+  # ...
+  allowFrom = [ "homepage" ]; # the homepage widget queries paperless' API
+}
+```
+
+In `vars.nix`, for a catalog app: `apps.<name>.allowFrom = [ "homepage" ];`.
+
+- **The namespace is the unit.** Policies add up: apps sharing a namespace (an app and its `database`) reach each other, and what one of them lets in reaches all of them.
+- **Not affected.** The kubelet's health checks come from the node itself, which both network stacks let through whatever the policies say (k3s' kube-router with flannel: its "from local node" rule; Cilium: `allow-localhost`, on by default). Native apps have no pods to isolate (only the gateway reaches their ports). Single sign-on goes from the app to Dex (in the VPN's namespace, which isn't isolated).
+- **Not restricted yet: outgoing traffic.** Apps still reach anything (DNS, the internet, your S3, other apps' namespaces that let them in); default-deny egress is a coming step.
+- **Something unusual must reach the app** (the Kubernetes API server calling a chart's webhook, a node's host-network process on another node, a LoadBalancer Service of the app's own): `isolation = false` (`apps.<name>.isolation = false`) opens the app's namespace to every pod and node, or add a NetworkPolicy of your own in `extraResources`. `networkPolicies.enable = false` in `vars.nix` turns the policies off for the whole lab.
+- **Enforced by** k3s' network policy controller (kube-router) with flannel, by Cilium itself with Cilium (`network.stack`): both are on by default, nothing to set up.
+
 ## Requiring a login
 
 `auth = true;` puts an app behind a login: only the people you list get in, after logging in with GitHub, Google or another OIDC provider. Use it for an app you expose on the internet that has no login of its own, or a weak one.
