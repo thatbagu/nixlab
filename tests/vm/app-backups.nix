@@ -112,6 +112,10 @@ testLib.mkVmTest {
       wantedBy = [ "multi-user.target" ];
       after = [ "minio.service" ];
       requires = [ "minio.service" ];
+      # mc finds its config directory through the home directory (getent),
+      # which a unit's PATH doesn't have: give it one.
+      path = [ pkgs.getent ];
+      environment.MC_CONFIG_DIR = "/var/lib/minio-setup/mc";
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
