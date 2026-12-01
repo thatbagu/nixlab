@@ -1,0 +1,225 @@
+# NixOS VM test of NixOS images (lib/oci.nix): a catalog app without a
+# Kubernetes side of its own (Forgejo), allowed on Kubernetes
+# (apps.forgejo.nixosImage = true), on one k3s node with the gateway and
+# cert-manager. Its image is built on the node and imported by k3s. Checks:
+# - the node's containerd has the runtime (a k3s drop-in) and the cluster
+#   the RuntimeClass nixlab-systemd; the pod runs with it, labelled
+#   nixlab.dev/kind: nixos-image, without privileges
+# - systemd is PID 1 in the pod and the system is up (no failed unit), its
+#   journal on the pod's console (kubectl logs)
+# - the app answers over HTTPS through the gateway
+# - a timer fires (Forgejo's mirrors, 2 minutes after boot)
+# - a deleted pod stops cleanly (systemd on SIGRTMIN+3, well within its
+#   grace period) and its replacement has the data
+# - a dead service restarts the pod (its liveness probe)
+# The image path isn't run anywhere else: this is its end-to-end check.
+{
+  pkgs,
+  mkTestLab,
+  testLib,
+  overrides,
+}:
+
+let
+  inherit (pkgs) lib;
+  images = (import ./images.nix { inherit pkgs; }).vm-native-app;
+  lab = mkTestLab {
+    secretsFile = ./secrets.yaml;
+    inherit overrides;
+  };
+  k = "k3s kubectl";
+  ns = "${k} -n forgejo";
+  inPod = cmd: "${ns} exec deploy/forgejo -- ${cmd}";
+  sysctl = "/run/current-system/sw/bin/systemctl";
+  journal = "/run/current-system/sw/bin/journalctl";
+  ip = "192.168.1.193"; # nginxIp: the gateway (MetalLB)
+  host = "forgejo.yourdomain.example.com";
+  listener = "https-${lib.replaceStrings [ "." ] [ "-" ] host}";
+  https = "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${host}:443:${ip} https://${host}/api/healthz";
+  pod = "${ns} get pod -l app.kubernetes.io/name=forgejo";
+  # The pod's restarts (its liveness probe).
+  restarts = "${pod} -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}'";
+in
+testLib.mkVmTest {
+  name = "nixlab-nixos-images";
+  nodeName = "tmaster";
+  specialArgs = lab.specialArgsFor "tmaster";
+
+  node = {
+    imports = lab.modulesFor "tmaster";
+    virtualisation = {
+      memorySize = 5120;
+      cores = 4;
+      diskSize = 12288;
+      emptyDiskImages = [ 12288 ];
+      fileSystems."/persist" = {
+        device = "/dev/vdb";
+        fsType = "ext4";
+        autoFormat = true;
+        neededForBoot = true;
+      };
+    };
+    system.activationScripts = {
+      vmTestAgeKey.text = ''
+        install -D -m 0400 ${./age-key.txt} /persist/etc/sops-nix/keys.txt
+      '';
+      setupSecrets.deps = [ "vmTestAgeKey" ];
+      setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
+    };
+    networking.firewall.allowedTCPPorts = [ 7946 ];
+    networking.firewall.allowedUDPPorts = [ 7946 ];
+    # The platform's images; Forgejo's is built here (mkNixlab adds it).
+    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    modules.k8s.stripImageDigests = true;
+    environment.systemPackages = [ pkgs.curl ];
+  };
+
+  subtests = [
+    {
+      name = "the node has the runtime, the cluster its RuntimeClass, k3s the image";
+      steps = [
+        { waitForUnit = "k3s.service"; }
+        {
+          waitUntil = "${k} get nodes | grep -w Ready";
+          timeout = 900;
+        }
+        {
+          desc = "the containerd drop-in: runc with a writable cgroup";
+          succeed = "grep -c 'cgroup_writable = true' /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/50-nixlab-systemd.toml >/dev/null";
+        }
+        {
+          desc = "the RuntimeClass nixlab-systemd, with its handler";
+          waitUntil = "[ \"$(${k} get runtimeclass nixlab-systemd -o jsonpath='{.handler}')\" = nixlab-systemd ]";
+          timeout = 900;
+        }
+        {
+          desc = "k3s imported Forgejo's image";
+          waitUntil = "k3s ctr -n k8s.io images ls -q | grep -c nixlab-catalog/forgejo >/dev/null";
+          timeout = 600;
+        }
+      ];
+    }
+    {
+      name = "Forgejo boots under systemd in an unprivileged pod";
+      steps = [
+        {
+          waitUntil = "${ns} rollout status deploy/forgejo --timeout=10s";
+          timeout = 900;
+        }
+        {
+          desc = "the pod runs with the RuntimeClass, labelled as a NixOS image";
+          succeed = "[ \"$(${pod} -o jsonpath='{.items[0].spec.runtimeClassName}')\" = nixlab-systemd ] && [ \"$(${ns} get deploy forgejo -o jsonpath='{.metadata.labels.nixlab\\.dev/kind}')\" = nixos-image ]";
+        }
+        {
+          desc = "not privileged, no privilege escalation";
+          succeed = "${pod} -o jsonpath='{.items[0].spec.containers[0].securityContext}' | grep -c '\"allowPrivilegeEscalation\":false' >/dev/null && ! ${pod} -o yaml | grep -q 'privileged: true'";
+        }
+        {
+          desc = "systemd is PID 1";
+          succeed = "${inPod "/run/current-system/sw/bin/readlink /proc/1/exe"} | grep -c '/lib/systemd/systemd$' >/dev/null";
+        }
+        {
+          desc = "with the default capabilities and no new privileges";
+          succeed = "${inPod "/run/current-system/sw/bin/cat /proc/1/status"} > /tmp/status; grep -E '^NoNewPrivs:\\s+1' /tmp/status && grep -E '^CapEff:\\s+00000000a80425fb' /tmp/status";
+        }
+        {
+          desc = "the system is up: no failed unit";
+          waitUntil = "[ \"$(${inPod "${sysctl} is-system-running"})\" = running ]";
+          timeout = 300;
+        }
+        {
+          desc = "the journal is on the pod's console (kubectl logs)";
+          succeed = "${ns} logs deploy/forgejo | grep -c 'Started Forgejo' >/dev/null";
+        }
+      ];
+    }
+    {
+      name = "Forgejo answers over HTTPS through the gateway";
+      steps = [
+        {
+          waitUntil = "${k} -n gateway-system rollout status deploy/traefik --timeout=10s";
+          timeout = 600;
+        }
+        {
+          waitUntil = "${k} -n gateway-system wait --for=condition=Ready certificate/${listener} --timeout=10s";
+          timeout = 900;
+        }
+        {
+          waitUntil = "${k} -n gateway-system get svc traefik -o jsonpath='{.status.loadBalancer.ingress[0].ip}' | grep -x ${ip}";
+          timeout = 300;
+        }
+        {
+          succeed = "${k} -n gateway-system get secret ${listener} -o jsonpath='{.data.ca\\.crt}' | base64 -d > /tmp/ca.crt";
+        }
+        {
+          desc = "its health path answers";
+          waitUntil = "${https} | grep -c '\"status\": *\"pass\"' >/dev/null";
+          timeout = 300;
+        }
+      ];
+    }
+    {
+      name = "a timer fires";
+      steps = [
+        {
+          desc = "the mirrors' timer (2 minutes after boot) ran its service (no internet: it says so and succeeds)";
+          waitUntil = "${inPod "${journal} -u forgejo-mirrors.service --no-pager"} | grep -c 'Finished Create Forgejo' >/dev/null";
+          timeout = 600;
+        }
+        {
+          succeed = "[ \"$(${inPod "${sysctl} show -P Result forgejo-mirrors.service"})\" = success ]";
+        }
+      ];
+    }
+    {
+      name = "a deleted pod stops cleanly, and its replacement has the data";
+      steps = [
+        { succeed = inPod "/run/current-system/sw/bin/sh -c 'echo kept > /var/lib/forgejo/nixlab-test-marker'"; }
+        {
+          desc = "systemd stops it on its stop signal, well within its 60s grace period (else it's killed at 60s)";
+          succeed = "start=$(date +%s); ${ns} delete pod -l app.kubernetes.io/name=forgejo --wait=true --timeout=120s; [ $(( $(date +%s) - start )) -lt 45 ]";
+          timeout = 180;
+        }
+        {
+          waitUntil = "${ns} rollout status deploy/forgejo --timeout=10s";
+          timeout = 600;
+        }
+        {
+          waitUntil = "[ \"$(${inPod "${sysctl} is-system-running"})\" = running ]";
+          timeout = 300;
+        }
+        { succeed = "${inPod "/run/current-system/sw/bin/cat /var/lib/forgejo/nixlab-test-marker"} | grep -x kept"; }
+        {
+          desc = "and it answers again";
+          waitUntil = "${https} | grep -c '\"status\": *\"pass\"' >/dev/null";
+          timeout = 300;
+        }
+      ];
+    }
+    {
+      name = "a dead service restarts the pod";
+      steps = [
+        { succeed = "${restarts} > /tmp/restarts-before"; }
+        # (Masked: systemd would start it again on its own otherwise.)
+        { succeed = inPod "${sysctl} mask --runtime --now forgejo.service"; }
+        {
+          desc = "the liveness probe restarts the container";
+          waitUntil = "[ \"$(${restarts})\" -gt \"$(cat /tmp/restarts-before)\" ]";
+          timeout = 600;
+        }
+        {
+          desc = "and Forgejo is back";
+          waitUntil = "${https} | grep -c '\"status\": *\"pass\"' >/dev/null";
+          timeout = 600;
+        }
+      ];
+    }
+  ];
+
+  onFailure = [
+    "${k} get pods -A | grep -vE 'Running|Completed'"
+    "${ns} describe pod -l app.kubernetes.io/name=forgejo | tail -40"
+    "${ns} logs deploy/forgejo --tail=60"
+    (inPod "${sysctl} --failed --no-pager")
+  ];
+}
