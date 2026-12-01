@@ -1,6 +1,7 @@
-# The commands for the machines: install (plain, encrypted, refusing the
-# template's key), pairing, upgrades, unlocking, reinstalling, and nodes
-# named apart from their hostnames.
+# The commands for the machines: install (encrypted, refusing the template's
+# key), pairing, upgrades without Kubernetes, and nodes named apart from
+# their hostnames. Their bigger suites have files of their own: install.nix,
+# unlock.nix, reinstall.nix (tests/unit/).
 {
   baseVars,
   is,
@@ -17,12 +18,6 @@
 }:
 
 {
-  # The install tool (with the test nodes: the template has none yet).
-  tool-install = import ../install.nix {
-    inherit pkgs testLib;
-    inherit ((mkTools { vars = baseVars; })) install;
-  };
-
   # The template's placeholder SSH key: install refuses, before touching anything.
   tool-install-placeholder-key = testLib.mkSandboxTest {
     name = "install-placeholder-key";
@@ -32,7 +27,6 @@
           inherit (templateVars) clusterSshKey;
         };
       }).install
-      pkgs.gnugrep
     ];
     setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
     steps = [
@@ -52,7 +46,6 @@
     ++ (with pkgs; [
       age
       sops
-      gnugrep
     ]);
     setup = ''
       mkdir repo && cd repo && touch flake.nix vars.nix
@@ -90,7 +83,6 @@
     runtimeInputs = [
       (mkTools { vars = baseVars; }).pair
       pkgs.openssh
-      pkgs.gnugrep
       pkgs.coreutils
     ];
     setup = ''
@@ -113,7 +105,6 @@
     name = "upgrade-no-kubernetes";
     runtimeInputs = [
       (mkTools { vars = lib.recursiveUpdate baseVars variants.no-kubernetes-multi.overrides; }).upgrade
-      pkgs.gnugrep
     ];
     setup = ''
       mkdir repo && cd repo && touch flake.nix vars.nix
@@ -136,74 +127,6 @@
         desc = "upgrade waits for each node to be back over SSH, never asks kubectl";
         timeout = 120;
         succeed = "NIXLAB_SSH=$PWD/fake-ssh nixlab-upgrade > out 2>&1 && [ \"$(grep -c 'success - back' out)\" = 2 ] && ! grep -q kubectl $HOME/ssh.log && grep -q 'sudo systemctl start nixos-upgrade.service' $HOME/ssh.log";
-      }
-    ];
-  };
-
-  # Remote unlock of an encrypted node (tmaster encrypted here).
-  tool-unlock = import ../unlock.nix {
-    inherit pkgs testLib;
-    inherit ((mkTools { vars = lib.recursiveUpdate baseVars { nodes.tmaster.encrypt = true; }; }))
-      unlock
-      ;
-  };
-
-  # The remote reinstall (a stub installer image: the real one is big), with
-  # tworker encrypted; and of a lab whose only node is encrypted.
-  tool-reinstall =
-    let
-      installerImage =
-        pkgs.runCommand "installer-stub" { }
-          "mkdir $out && touch $out/bzImage $out/initrd && echo init=/stub > $out/cmdline";
-    in
-    import ../reinstall.nix {
-      inherit pkgs testLib;
-      inherit
-        (mkTools {
-          vars = lib.recursiveUpdate baseVars { nodes.tworker.encrypt = true; };
-          inherit installerImage;
-        })
-        reinstall
-        ;
-      reinstallAlone =
-        (mkTools {
-          vars = baseVars // {
-            nodes.tmaster = baseVars.nodes.tmaster // {
-              encrypt = true;
-            };
-          };
-          inherit installerImage;
-        }).reinstall;
-    };
-
-  # --new-cluster with per-app backups: back everything up first, restore it
-  # into the new cluster as of then.
-  tool-reinstall-new-cluster = testLib.mkSandboxTest {
-    name = "reinstall-new-cluster";
-    runtimeInputs = [
-      (mkTools {
-        vars = lib.recursiveUpdate baseVars {
-          backups = {
-            target = "s3://homelab-backup@auto/longhorn";
-            s3Endpoint = "https://r2.example.com";
-            apps.enable = true;
-          };
-        };
-        installerImage =
-          pkgs.runCommand "installer-stub" { }
-            "mkdir $out && touch $out/bzImage $out/initrd && echo init=/stub > $out/cmdline";
-      }).reinstall
-      pkgs.gnugrep
-    ];
-    setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
-    steps = [
-      {
-        desc = "every volume is backed up before the old cluster goes, fresh database dumps included";
-        succeed = "nixlab-reinstall tmaster --new-cluster --dry-run | grep -c 'back up every volume now (per-app backups, and fresh dumps of the databases' >/dev/null";
-      }
-      {
-        desc = "and restored into the new cluster as of that time (its first backups are of empty volumes)";
-        succeed = "nixlab-reinstall tmaster --new-cluster --dry-run | grep -c 'nixlab-restore-all --as-of' >/dev/null";
       }
     ];
   };
@@ -236,7 +159,6 @@
         renamed.reinstall
         renamed.wake
         pkgs.sops
-        pkgs.gnugrep
       ];
       setup = "cp -r ${../../template} repo && chmod -R u+w repo && cd repo";
       steps = [

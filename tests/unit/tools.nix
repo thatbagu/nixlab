@@ -1,16 +1,14 @@
 # The command line (nixlab and its commands) in the build sandbox: the CLI
-# itself, the library's own tools, and the bigger tests that have their own
-# files in tests/ (tools.nix, lifecycle.nix, start.nix). The commands by
-# area: tools-status.nix, tools-machines.nix, tools-secrets.nix.
+# itself and the library's own tools. The commands by area:
+# tools-status.nix, tools-machines.nix; the bigger tests have their own files
+# in tests/unit/ (tools-sandbox.nix, lifecycle.nix, start.nix, install.nix,
+# unlock.nix, reinstall.nix, rekey.nix, split-key.nix).
 {
   expect,
   is,
   lib,
-  mkNixlab,
   mkTools,
   pkgs,
-  templateSecretsData,
-  templateVars,
   testLib,
   tools,
 }:
@@ -22,7 +20,6 @@
     runtimeInputs = [
       tools.nixlab
       tools.wake
-      pkgs.gnugrep
     ];
     setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
     steps = [
@@ -67,7 +64,6 @@
         vars = import ../../template/vars.nix;
         mode = "library";
       }).update
-      pkgs.gnugrep
     ];
     # It reads the charts with nix eval (offline here: it finds no updates).
     setup = ''
@@ -81,49 +77,4 @@
       }
     ];
   };
-
-  # The `nix run` helpers, for real, in the build sandbox (tests/tools.nix).
-  tools = import ../tools.nix {
-    inherit pkgs tools testLib;
-    # The template's Secrets plus a database's (nixlab.database), whose
-    # password `nixlab secrets set` guards.
-    databaseTools = mkTools {
-      vars = templateVars;
-      secretsData = {
-        inherit
-          ((mkNixlab {
-            vars = templateVars;
-            secretsFile = ../../template/secrets.yaml.example;
-            hardwareConfig = _: ../../template/hosts/example/hardware-configuration.nix;
-            extraAppModules = [
-              (
-                { nixlab, ... }:
-                nixlab.database {
-                  name = "myapp-db";
-                  namespace = "myapp";
-                }
-              )
-            ];
-          }).nixidyEnv.config.nixlab.secrets
-          )
-          declared
-          values
-          ;
-      };
-    };
-    formatTools = lib.genAttrs [ "toml" "yaml" ] (
-      format:
-      mkTools {
-        vars = templateVars;
-        secretsData = templateSecretsData;
-        paths.vars = "vars.${format}";
-      }
-    );
-  };
-
-  # nixlab start, with scripted answers and stand-in tools (tests/start.nix).
-  start = import ../start.nix { inherit pkgs testLib; };
-
-  # add-node, upgrade, status, doctor (tests/lifecycle.nix).
-  tool-lifecycle = import ../lifecycle.nix { inherit pkgs testLib tools; };
 }

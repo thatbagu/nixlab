@@ -67,7 +67,6 @@
       runtimeInputs = [
         t.restore
         t.restoreDb
-        pkgs.gnugrep
       ];
       steps = [
         {
@@ -139,7 +138,6 @@
       name = "longhorn-prune-backups";
       runtimeInputs = [
         (import ../../modules/nixos/cluster/longhorn-prune.nix { inherit pkgs kubectl; })
-        pkgs.gnugrep
       ];
       steps = [
         {

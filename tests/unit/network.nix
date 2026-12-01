@@ -494,7 +494,6 @@
       name = "gc-failed-pods";
       runtimeInputs = [
         (import ../../modules/nixos/cluster/failed-pods.nix { inherit pkgs kubectl; })
-        pkgs.gnugrep
       ];
       steps = [
         {

@@ -8,7 +8,6 @@
   is,
   k8sVars,
   lib,
-  pkgs,
 }:
 
 let
@@ -18,20 +17,6 @@ let
   refused = changes: !(builtins.tryEval ((typedVars changes).check true)).success;
   errorsOf = changes: (k8sVars changes).errors;
   typos = changes: lib.filter (lib.hasInfix "did you mean") (typedVars changes).warnings;
-  # (vars.yaml: a list with every item commented out is null.)
-  yamlVars = (import ../../lib/build/vars-file.nix { inherit pkgs; }).read (
-    pkgs.writeText "vars.yaml" ''
-      tailscale:
-        enable: true
-        routers:
-          # - tmaster
-      edge:
-        domains:
-          # - example.net
-      backups:
-        s3Endpoint:
-    ''
-  );
 in
 {
   settings-followup = expect "settings-followup" [
@@ -74,7 +59,7 @@ in
       && lib.any (lib.hasPrefix "wireguardUsers.bob.enable isn't a setting: did you mean wireguardUsers.bob.enabled?") t.vars._nixlab.derived.errors
     ) "a VPN user's misspelled setting (enable) is a mistake, saying it's enabled")
 
-    # Explicit nulls: the default, in vars.nix and vars.yaml.
+    # Explicit nulls: the default.
     (is (
       let
         t = typedVars {
@@ -98,18 +83,6 @@ in
       && d.backups.s3Endpoint == ""
       && d.k3s.deadNodeTolerationSeconds == 60
     ) "an explicit null in vars.nix is the default")
-    (is (
-      let
-        t = import ../../modules/vars { inherit lib; } {
-          vars = lib.recursiveUpdate baseVars yamlVars;
-        };
-      in
-      t.check true
-      && t.vars._nixlab.derived.errors == [ ]
-      && t.vars.tailscale.routers == [ "tmaster" ]
-      && t.vars.edge.domains == [ ]
-      && t.vars.backups.s3Endpoint == ""
-    ) "vars.yaml's empty settings (a list with its items commented out) are the default")
     (is (
       (typedVars {
         apps.jellyfin = {

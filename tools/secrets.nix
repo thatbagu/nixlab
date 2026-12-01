@@ -16,8 +16,6 @@
 #                        the database keeps the old one
 #   get <value>          print one value
 #   edit <ns>/<name>     open one Secret in your editor (sops)
-#   migrate              move the cluster's values out of an old, single
-#                        secrets.yaml (then sync)
 #   split-key            give the cluster its own age key (cluster_age_key
 #                        in secrets.yaml, a recipient of secrets/k8s/ only),
 #                        so it no longer gets the nodes' key, which also
@@ -27,27 +25,12 @@
 # you turn on shows up here.
 {
   pkgs,
-  lib,
   mkTool,
   secretsPath,
   secretsData ? null,
   ...
 }:
 
-let
-  # The non-secret keys nixlab adds to some Secrets at render time
-  # (platform/core/secrets.nix): the files' rule leaves them unencrypted.
-  plaintextKeys = [
-    "apiVersion"
-    "kind"
-    "metadata"
-    "type"
-    "RESTIC_REPOSITORY"
-    "AWS_DEFAULT_REGION"
-    "AWS_ENDPOINTS"
-    "admin-user"
-  ];
-in
 mkTool {
   name = "secrets";
   runtimeInputs = with pkgs; [
@@ -87,20 +70,8 @@ mkTool {
     # Each Secret once (a shared one under its file's name).
     secrets_json() { load; jq -c '.declared | map(select(.keys != [])) | unique_by(.file) | .[]' <<<"$data"; }
 
-    # .sops.yaml: the rule for secrets/k8s/, first (rules match in order, and
-    # secrets\.yaml$ would also match e.g. wireguard-secrets.yaml), with the
-    # keys of the existing rule.
-    ensure_rule() {
-      [[ -f .sops.yaml ]] || { echo "No .sops.yaml here: run nixlab init first." >&2; exit 1; }
-      if yq -e '.creation_rules[] | select(.path_regex == "secrets/k8s/.*\\.yaml$")' .sops.yaml >/dev/null 2>&1; then return; fi
-      yq -i '.creation_rules = [{
-          "path_regex": "secrets/k8s/.*\\.yaml$",
-          "unencrypted_regex": "^(${lib.concatStringsSep "|" plaintextKeys})$",
-          "mac_only_encrypted": true,
-          "key_groups": .creation_rules[0].key_groups
-        }] + .creation_rules' .sops.yaml
-      echo "Added the secrets/k8s/ rule to .sops.yaml"
-    }
+    # .sops.yaml (from the template) has the rule for secrets/k8s/.
+    need_sops_yaml() { [[ -f .sops.yaml ]] || { echo "No .sops.yaml here: run nixlab init first." >&2; exit 1; }; }
 
     # A file's path; "@nodes" is secrets.yaml: values only the nodes get
     # (backups.appendOnly's prune key), top-level keys there.
@@ -161,19 +132,12 @@ mkTool {
       printf '%s' "$v"
     }
 
-    # The value a name should get, if none exists yet: from the old
-    # secrets.yaml (migrate), generated, its default, or asked for.
+    # The value a name should get, if none exists yet: generated, its
+    # default, or asked for.
     declare -A val=()
-    legacy=""
     fill() {
       local name=$1 src kind
       src=$(jq -c --arg n "$name" '.values[$n].source' <<<"$data")
-      if [[ -n "$legacy" ]] && yq -e ".[\"$name\"]" <<<"$legacy" >/dev/null 2>&1; then
-        # Every byte, its trailing newline included (see read_key_into).
-        v=$(yq -r "(.[\"$name\"] | tostring) + \"x\"" <<<"$legacy")
-        val[$name]=''${v%x}
-        return
-      fi
       kind=$(jq -r 'if .generate then "generate:" + .generate elif .default then "default" else "external" end' <<<"$src")
       case "$kind" in
         generate:hex) val[$name]=$(openssl rand -hex "$(jq -r .length <<<"$src")") ;;
@@ -196,7 +160,7 @@ mkTool {
     }
 
     sync() {
-      load; ensure_rule
+      load; need_sops_yaml
       local s file name missing=()
       # 1. Files that don't exist yet.
       while IFS= read -r s; do
@@ -263,7 +227,7 @@ mkTool {
     opens_with() { env -u SOPS_AGE_KEY -u SOPS_AGE_KEY_CMD -u SOPS_AGE_SSH_PRIVATE_KEY_FILE HOME="$tmp/nohome" XDG_CONFIG_HOME="$tmp/nohome" SOPS_AGE_KEY_FILE="$1" sops -d "$2" >/dev/null 2>&1; }
     split_key() {
       [[ -f "$SECRETS" ]] || { echo "No $SECRETS here: run nixlab init first." >&2; exit 1; }
-      ensure_rule
+      need_sops_yaml
       # What it knows: one rule with that path_regex, the first to match
       # secrets/k8s/ files, with one key group whose age recipients are a
       # list; keys (the anchors), if any, a list.
@@ -371,7 +335,7 @@ mkTool {
 
       set)
         name=''${2:?usage: nixlab secrets set <value> [--generate] [--force]}
-        load; ensure_rule
+        load; need_sops_yaml
         jq -e --arg n "$name" '.values | has($n)' <<<"$data" >/dev/null \
           || { echo "No Secret uses a value called $name (see: nixlab secrets list)." >&2; exit 1; }
         # A database's password, already set: the database keeps the one it
@@ -433,23 +397,10 @@ mkTool {
         exec sops edit "$(path_of "$file")"
         ;;
 
-      migrate)
-        [[ -f "$SECRETS" ]] || { echo "No $SECRETS: nothing to migrate." >&2; exit 1; }
-        legacy=$(sops -d "$SECRETS")
-        sync
-        # Out of secrets.yaml: what the cluster now gets from secrets/k8s/
-        # (the nodes never read those).
-        n=0
-        while IFS= read -r name; do
-          if yq -e ".[\"$name\"]" <<<"$legacy" >/dev/null 2>&1; then sops unset "$SECRETS" "[\"$name\"]"; n=$((n + 1)); fi
-        done < <(jq -r '.values | to_entries[] | select(all(.value.uses[]; .file != "@nodes")) | .key' <<<"$data")
-        echo "Moved $n values out of $SECRETS. Commit $DIR, .sops.yaml and $SECRETS."
-        ;;
-
       split-key) split_key ;;
 
       *)
-        echo "usage: nixlab secrets list | sync [--yes] | set <value> [--generate] [--force] | get <value> | edit <ns>/<name> | migrate | split-key" >&2
+        echo "usage: nixlab secrets list | sync [--yes] | set <value> [--generate] [--force] | get <value> | edit <ns>/<name> | split-key" >&2
         exit 2
         ;;
     esac

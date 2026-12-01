@@ -37,6 +37,9 @@ let
   # Where pinned images and charts live: the platform's, or your repo's.
   digestDirs = if library then "pins" else "apps";
   chartsDir = if library then "pins/charts" else "charts";
+  # Longhorn names most of its images in environment variables and arguments
+  # (it starts those components itself): also = what else to look for.
+  longhornImages = "(docker\\.io/)?longhornio/(longhorn-(manager|engine|instance-manager)|csi-[a-z-]+|livenessprobe):[A-Za-z0-9._-]+";
   # Each VM test's preloaded images: those of its rendered apps (apps; left
   # out: every app in its render), plus the test's own fixtures (not part of
   # the render). A chart or image update runs the VM tests whose apps it
@@ -94,13 +97,11 @@ let
         testImages.alpine
       ];
     };
-    # Longhorn names most of its images in environment variables and arguments
-    # (it starts those components itself): also = what else to look for.
     vm-longhorn = {
       render = "render-longhorn-vm";
       apps = [ "longhorn" ];
       extra = [ testImages.alpine ];
-      also = "(docker\\.io/)?longhornio/(longhorn-(manager|engine|instance-manager)|csi-[a-z-]+|livenessprobe):[A-Za-z0-9._-]+";
+      also = longhornImages;
     };
     vm-app-backups = {
       render = "render-app-backups-vm";
@@ -142,12 +143,12 @@ let
     vm-bootstrap = {
       render = "render-bootstrap-vm";
       extra = [ ];
-      also = "(docker\\.io/)?longhornio/(longhorn-(manager|engine|instance-manager)|csi-[a-z-]+|livenessprobe):[A-Za-z0-9._-]+";
+      also = longhornImages;
     };
     vm-cilium-bootstrap = {
       render = "render-cilium-bootstrap-vm";
       extra = [ ];
-      also = "(docker\\.io/)?longhornio/(longhorn-(manager|engine|instance-manager)|csi-[a-z-]+|livenessprobe):[A-Za-z0-9._-]+";
+      also = longhornImages;
     };
     vm-status-page = {
       render = "render-status-page-vm";
@@ -185,7 +186,7 @@ let
     vm-flux-bootstrap = {
       render = "render-flux-bootstrap-vm";
       extra = [ ];
-      also = "(docker\\.io/)?longhornio/(longhorn-(manager|engine|instance-manager)|csi-[a-z-]+|livenessprobe):[A-Za-z0-9._-]+";
+      also = longhornImages;
     };
   };
   build = check: "nix build --no-link --print-out-paths .#checks.x86_64-linux.${check}";
@@ -260,7 +261,8 @@ mkTool {
     nix-prefetch-docker
   ];
   text =
-    builtins.replaceStrings [ "@digestDirs@" "@chartsDir@" ] [ digestDirs chartsDir ] (
+    builtins.readFile ./build-retry.sh
+    + builtins.replaceStrings [ "@digestDirs@" "@chartsDir@" ] [ digestDirs chartsDir ] (
       builtins.readFile ./update.sh
     )
     + ''

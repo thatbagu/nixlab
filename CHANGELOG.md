@@ -92,6 +92,15 @@ The messages that pointed settings removed in earlier releases to their replacem
 One NixOS option turns the GitOps engine's install on a fresh cluster off, whichever engine it is: `modules.k8s.bootstrap = false` (default true). Rename `modules.k8s.bootstrapArgo` or `bootstrapFlux` if you set one.
 - The NixOS options `diskConfig.*`, `modules.sys-packages.enable` and `modules.sops.enable` are gone: nixlab always set them (the disk from `nodes.<name>.disk`, `espSize` and `encrypt`). Remove them if a module of yours sets them.
 
+#### Settings: `vars.nix` only, no more TOML or YAML
+A lab's settings are `vars.nix` again: `vars.toml` and `vars.yaml` (`vars.yml`) aren't read any more. With them go `nixlab init --format` (and `NIXLAB_FORMAT`), `sh nixlab.sh new --format`, the format question in `nixlab start`, and the TOML and YAML editing in `init`, `add-node`, `replace-node` and `add-wg-user`. mkFlake's `varsFile` defaults to `"vars.nix"`.
+- **How to move:** before updating nixlab, write the same settings as `vars.nix`. From TOML: `nix eval --impure --expr 'builtins.fromTOML (builtins.readFile ./vars.toml)' | nixfmt > vars.nix`; from YAML: `yq -o json . vars.yaml > vars.json`, then the same with `builtins.fromJSON (builtins.readFile ./vars.json)`. Then `git rm vars.toml` (or `vars.yaml`), `git add vars.nix`, and take `vars.toml`, `vars.yaml` and `vars.yml` out of `.github/workflows/k8s-render.yml`'s paths.
+
+#### The tools drop what was only there for old layouts
+- **`nixlab secrets migrate` is gone**, with what it was for: moving the cluster's values out of a single `secrets.yaml` (v0.29.0's change to `secrets/k8s/`). A lab that hasn't made that move: run `nixlab secrets migrate` with v0.34.0 first.
+- **`nixlab secrets` no longer adds the `secrets/k8s/` rule to `.sops.yaml`** when it's missing (it's in the template since v0.29.0); it says to run `nixlab init` when there's no `.sops.yaml` at all.
+- **`sh nixlab.sh new` no longer rewrites the new repo's `flake.nix`** to point at the release it came from: a release's template already names its release. With `NIXLAB_REF` set to an older one whose template pointed at `main`, set the nixlab input in `flake.nix` yourself.
+
 #### Settings: one default each, checked by their types (#226)
 Your settings are read once, typed, with their defaults in one place (`modules/vars/options.nix`); what nixlab works out from them is one module (`modules/vars/derived.nix`), and generic helpers live in `lib/` (`net.nix`, `names.nix`, `attrs.nix`). Nothing you render changes.
 - **A wrong value is refused by its type**, with the setting's name: `vpn.subnet` (a /24), node addresses, `lanGatewayIp`, `cloudflare.publicIp` (IPv4), MAC addresses, disk device paths, time zones, `ssoUser`, `backups.apps.volumes`.
@@ -119,7 +128,7 @@ What upgrading a real lab from v0.33.0 to v0.34.0 showed (the steps v0.34.0's no
 - **Images:** Nextcloud's gets a new tag (its entry changed), and every NixOS image too (their builder changed): their pods restart once.
 - **Settings, as vars.nix was read before #226's types (#233):**
   - **Every mistake is listed at once again**: the values of the wrong type (each by name) together with the checks across settings, where #226 stopped at the first wrong value. A refused value is left out (its default used), so `nixlab doctor`, `status` and `install` still work with, say, a misspelled `timezone`.
-  - **A setting set to null means its default again** (vars.yaml's empty `routers:` with its items commented out, `backups.s3Endpoint = null`), where #226 refused it for about 40 settings; `tailscale.routers = null` no longer breaks the checks. `apps.<name>.kubernetes` and `.native` keep their nulls (a Helm value set to null).
+  - **A setting set to null means its default again** (`backups.s3Endpoint = null`), where #226 refused it for about 40 settings; `tailscale.routers = null` no longer breaks the checks. `apps.<name>.kubernetes` and `.native` keep their nulls (a Helm value set to null).
   - **`k3s.deadNodeTolerationSeconds = "300"`** (a number in quotes) is taken again.
   - **No false "did you mean" for VPN users, NAS shares and DDNS records named like a setting** (a user `pi`, `tv` or `ip`): their settings are checked, not their names.
   - **A disabled VPN user needs no `group`**; an enabled one without it is told to give one (it said `group = ""`).

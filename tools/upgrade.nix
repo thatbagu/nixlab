@@ -13,6 +13,7 @@
   nixlab,
   vars,
   mkTool,
+  sshHelpers,
   ...
 }:
 
@@ -24,10 +25,10 @@ let
     if (a.master or false) != (b.master or false) then (a.master or false) else a.hostname < b.hostname
   ) (lib.attrValues vars.nodes);
   masters = lib.filter (n: n.master or false) ordered;
-  user = vars.username;
-  kube = vars.kubernetes.enable or true;
+  # (vars.nix as written: untyped.)
+  withKubernetes = vars.kubernetes.enable or true;
   # What the next node waits for.
-  readyWord = if kube then "Ready" else "back";
+  readyWord = if withKubernetes then "Ready" else "back";
 in
 mkTool {
   name = "upgrade";
@@ -36,8 +37,7 @@ mkTool {
     coreutils
   ];
   text = ''
-    SSH=''${NIXLAB_SSH:-ssh}
-    on() { $SSH -o BatchMode=yes -o ConnectTimeout=10 ${lib.escapeShellArg user}@"$1" "$2"; }
+    ${sshHelpers}
     only="" dry=0 force=0
     for a in "$@"; do
       case "$a" in
@@ -49,7 +49,7 @@ mkTool {
     done
     [[ $dry == 0 ]] || echo "Dry run: nothing changes."
     ${
-      if kube then
+      if withKubernetes then
         ''
           # One node alone: it can't wait for the others (they aren't upgrading).
           if [[ -n "$only" && $force == 0 ]]; then
@@ -63,12 +63,12 @@ mkTool {
         ''
     }
     ${
-      if kube then
+      if withKubernetes then
         ''
           masters=(${lib.concatMapStringsSep " " (n: lib.escapeShellArg (addressOf n)) masters})
           ready() { # hostname address: Ready, as any master sees it
             for m in "''${masters[@]}"; do
-              r=$(on "$m" "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl get node $1 -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}'" 2>/dev/null) && { [ "$r" = True ]; return; }
+              r=$(kube "$m" "get node $1 -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}'" 2>/dev/null) && { [ "$r" = True ]; return; }
             done
             return 1
           }
@@ -99,7 +99,7 @@ mkTool {
           echo "==> ${n.hostname} ($addr)"
           on "$addr" "systemctl cat nixos-upgrade.service >/dev/null 2>&1" \
             || { echo "${n.hostname} has no nightly upgrade (autoUpgrade.enable = false): deploy with colmena apply instead." >&2; exit 1; }
-          ${lib.optionalString kube ''
+          ${lib.optionalString withKubernetes ''
             # Skips the node's gate (modules/nixos/base/auto-upgrade/gate.nix).
             if [[ $force == 1 ]]; then on "$addr" "sudo mkdir -p /run/nixlab-upgrade && sudo touch /run/nixlab-upgrade/force"; fi
           ''}
@@ -108,7 +108,7 @@ mkTool {
           for _ in $(seq 120); do ready ${lib.escapeShellArg n.hostname} "$addr" && break; sleep 10; done
           ready ${lib.escapeShellArg n.hostname} "$addr" || { echo "${n.hostname} isn't ${readyWord} after 20 minutes: stopping here (nixlab status)." >&2; exit 1; }
           echo "    $(on "$addr" 'systemctl show nixos-upgrade -p Result --value') - ${readyWord}"
-          ${lib.optionalString kube ''
+          ${lib.optionalString withKubernetes ''
             # held or skipped: this node didn't upgrade (its journal says why).
             outcome=$(on "$addr" "cat /run/nixlab-upgrade/outcome 2>/dev/null" || true)
             case $outcome in

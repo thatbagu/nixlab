@@ -12,6 +12,7 @@
   nixlab,
   vars,
   mkTool,
+  sshHelpers,
   secretsPath,
   ...
 }:
@@ -43,8 +44,6 @@ mkTool {
     done
     SECRETS=${secretsPath}
     AGE_KEY=''${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
-    SSH=''${NIXLAB_SSH:-ssh}
-    user=${lib.escapeShellArg vars.username}
     addresses=(${lib.concatMapStringsSep " " (n: lib.escapeShellArg (addressOf n)) nodes})
     masters=(${
       lib.concatMapStringsSep " " (n: lib.escapeShellArg (addressOf n)) (
@@ -70,14 +69,15 @@ mkTool {
       done < "$1"
       echo "$n"
     }
-    # on <address> <command>: as root on a node; stdin passes through.
-    on() { "$SSH" -o BatchMode=yes -o ConnectTimeout=10 "$user@$1" "sudo bash -c '$2'"; }
+    ${sshHelpers}
+    # root <address> <command>: as root on a node; stdin passes through.
+    root() { on "$1" "sudo bash -c '$2'"; }
     refresh_cluster() {
       for m in "''${masters[@]}"; do
         # (Only with GitOps; without it the master decrypts with its own copy.
         # With the cluster's own key, the cluster has none of yours: this
         # just puts that one back.)
-        on "$m" "systemctl list-unit-files nixlab-age-key.service >/dev/null && systemctl restart nixlab-age-key || true" \
+        root "$m" "systemctl list-unit-files nixlab-age-key.service >/dev/null && systemctl restart nixlab-age-key || true" \
           && echo "    the cluster's copy (from $m)"
       done
     }
@@ -105,7 +105,7 @@ mkTool {
       for a in "''${addresses[@]}"; do
         # Into a new file, then swapped in (read-only, like install leaves it).
         # Twice-run safe: added only if missing.
-        on "$a" "grep -q $new_pub ${nodeKeyFile} || { umask 077; { cat ${nodeKeyFile}; echo; cat; } > ${nodeKeyFile}.new && chmod 400 ${nodeKeyFile}.new && mv ${nodeKeyFile}.new ${nodeKeyFile}; }" < "$tmp/new" \
+        root "$a" "grep -q $new_pub ${nodeKeyFile} || { umask 077; { cat ${nodeKeyFile}; echo; cat; } > ${nodeKeyFile}.new && chmod 400 ${nodeKeyFile}.new && mv ${nodeKeyFile}.new ${nodeKeyFile}; }" < "$tmp/new" \
           || { echo "Couldn't add it on $a; nothing is encrypted for it yet, and secrets.yaml is unchanged. Run rekey again once $a is reachable." >&2; exit 1; }
         echo "    $a"
       done
@@ -173,7 +173,7 @@ mkTool {
     fi
     echo "==> Removing the old key"
     for a in "''${addresses[@]}"; do
-      on "$a" "umask 077; cat > ${nodeKeyFile}.new && chmod 400 ${nodeKeyFile}.new && mv ${nodeKeyFile}.new ${nodeKeyFile}" < "$tmp/id.$keep" \
+      root "$a" "umask 077; cat > ${nodeKeyFile}.new && chmod 400 ${nodeKeyFile}.new && mv ${nodeKeyFile}.new ${nodeKeyFile}" < "$tmp/id.$keep" \
         || { echo "Couldn't on $a; run --finish again once it's reachable." >&2; exit 1; }
       echo "    $a"
     done
