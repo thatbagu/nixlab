@@ -1,10 +1,9 @@
 # What the tools need to know about the apps, from the render: each native
-# app (move-app, exec) with the systemd unit it runs as, each Kubernetes
-# app's volumes (move-app) and its workload (exec), and every route
-# (routes). With pkgs and userVars, NixOS-module apps (native ones, and the
-# catalog's on Kubernetes) also get nativeDirs: each state path as their node
-# keeps it (lib/native-state.nix: DynamicUser services under
-# /var/lib/private).
+# app (exec) with the systemd unit it runs as, each Kubernetes app's
+# volumes and its workload (exec), and every route (routes). With pkgs and
+# userVars, NixOS-module apps (native ones, and the catalog's on Kubernetes)
+# also get nativeDirs: each state path as their node keeps it
+# (lib/native-state.nix: DynamicUser services under /var/lib/private).
 {
   lib,
   config,
@@ -73,7 +72,7 @@ in
   # The catalog's apps (with userVars): how each one's data goes between
   # its runtimes (stateMap, migrate, move: modules/k8s/catalog.nix handover).
   catalog = if catalog == null then { } else catalog.handover;
-  # Apps from a Compose file (nixlab.composeApp): move-app doesn't move them.
+  # Apps from a Compose file (nixlab.composeApp).
   compose = config.nixlab.composeApps or [ ];
   kubernetes = lib.filterAttrs (_: v: v.volumes != [ ]) (
     lib.mapAttrs (

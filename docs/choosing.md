@@ -25,7 +25,7 @@ You can skip Kubernetes entirely (`kubernetes.enable = false`), on one machine o
 | single sign-on, Grafana, logins in front of apps | no | yes |
 | Deploying | the machines rebuild from your repo | Argo CD deploys apps from your repo, and reverts manual changes |
 
-Start without it if you just want a few apps on one box: it's simpler, with fewer moving parts. Switching later is one setting, and `nixlab move-app` moves an app with its data. Details: [Single Node](./single-node.md), [Without Kubernetes](./without-kubernetes.md).
+Start without it if you just want a few apps on one box: it's simpler, with fewer moving parts. Switching later is one setting. Details: [Single Node](./single-node.md), [Without Kubernetes](./without-kubernetes.md).
 
 ## 3. Cloudflare, or not?
 

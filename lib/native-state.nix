@@ -1,8 +1,8 @@
 # Where a NixOS-module app (natively) keeps its state on its node: a service
 # with DynamicUser keeps /var/lib/<dir> in /var/lib/private/<dir> (/var/lib/
 # <dir> is systemd's symlink to it), and that's the directory to persist,
-# back up and copy into (modules/nixos/native/apps, nixlab move-app through
-# lib/build/apps-data.nix).
+# back up (modules/nixos/native/apps), and what the tools are told
+# (lib/build/apps-data.nix).
 { lib }:
 
 {
