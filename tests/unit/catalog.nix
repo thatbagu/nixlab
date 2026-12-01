@@ -1037,23 +1037,26 @@
       ) "an entry of yours wins over nixlab's of the same name")
       (is
         (
-          (catalogOf {
-            whoami = {
-              enable = true;
-              nixosImage = true;
-              native.services.foo = 1;
-            };
-            jellyfin = {
-              enable = true;
-              nixosImage = true;
-              kubernetes.env.X = "1";
-            };
-            vaultwarden = {
-              enable = true;
-              runtime = "native";
-              kubernetes.env.X = "1";
-            };
-          }).warnings == [
+          # (Not the runtime switch's, tests/unit/handover.nix.)
+          (lib.filter (w: !lib.hasInfix "won't carry its data" w)
+            (catalogOf {
+              whoami = {
+                enable = true;
+                nixosImage = true;
+                native.services.foo = 1;
+              };
+              jellyfin = {
+                enable = true;
+                nixosImage = true;
+                kubernetes.env.X = "1";
+              };
+              vaultwarden = {
+                enable = true;
+                runtime = "native";
+                kubernetes.env.X = "1";
+              };
+            }).warnings
+          ) == [
             "apps.jellyfin.kubernetes is set, but jellyfin has no Kubernetes side of its own (it runs as a NixOS image): it won't apply (apps.jellyfin.native does)"
             "apps.vaultwarden.kubernetes is set, but vaultwarden runs natively: it won't apply (apps.vaultwarden.native does)"
             "apps.whoami.native is set, but whoami runs on Kubernetes (its image): it won't apply (apps.whoami.kubernetes does)"
