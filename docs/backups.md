@@ -7,6 +7,10 @@ Backups are off by default. With `backups.enable = true`, nixlab sets up:
 - **Volume backups.** Longhorn backs up every volume to your backup target on a schedule (`backups.schedule`, daily at 02:00 in the nodes' time zone by default, before the nightly upgrades' reboot window, 03:00–06:00) and keeps the last `backups.retain` backups of each. Backups are incremental: only changed blocks are uploaded. New volumes are covered automatically.
 - **Database dumps.** Every night (`backups.dumpSchedule`, 01:30 in the nodes' time zone) a job runs `pg_dump` of each [`nixlab.database`](./app-modules.md) onto a volume of its own (`<name>-dumps`; the last 7 dumps kept), so the next volume backup includes it. A dump restores cleanly; a copy of a live database volume is only crash-consistent. Each dump is checked with `pg_restore --list` before it's kept, and a failed dump job alerts (`KubeJobFailed`, with monitoring on).
 - **Off-site copy** (optional, with an NFS target): every night (`backups.offsite.schedule`) the whole backup store is mirrored to S3.
+- **The control plane** (with an S3 target and etcd, i.e. any profile but `single`): k3s' etcd snapshots go to the same bucket every 6 hours ([below](#the-control-plane-etcd-snapshots)), so a lost master disk is a restore, not a new cluster.
+- **A nightly check** on the master: `restic check` of every repository, and a count of what's off-site, with alerts ([Knowing backups work](#knowing-backups-work)).
+
+To make the backups something the cluster itself can't delete (ransomware, a compromised app, a mistake), see [Backups the cluster can't delete](#backups-the-cluster-cant-delete).
 
 **Per-app backups** (`backups.apps`, below) work alongside them, or alone: they back each app up on its own and restore one app at a time, on any storage, a single machine included.
 
@@ -25,7 +29,7 @@ Any S3-compatible service works: AWS S3, Backblaze B2, Cloudflare R2, Wasabi, Mi
 | Provider | `target` | `s3Endpoint` | Notes |
 |---|---|---|---|
 | Cloudflare R2 | `s3://<bucket>@auto/longhorn` | `https://<account-id>.r2.cloudflarestorage.com` | No download fees, 10 GB free. Use the Standard storage class: Infrequent Access has a 30-day minimum, and Longhorn deletes old backup blocks sooner. The keys come from an **R2 API token** (R2 → Manage R2 API tokens) scoped to the bucket, not from the DNS token cert-manager uses. |
-| Backblaze B2 | `s3://<bucket>@<region>/longhorn` | `https://s3.<region>.backblazeb2.com` | Cheapest storage, downloads free up to 3× what you store. Set the bucket's lifecycle to *keep only the last version*, or deleted blocks stay billed as hidden versions. Keep Object Lock off. |
+| Backblaze B2 | `s3://<bucket>@<region>/longhorn` | `https://s3.<region>.backblazeb2.com` | Cheapest storage, downloads free up to 3× what you store. A delete only hides a file (an old version): set the bucket's lifecycle to delete hidden versions after a few days (`daysFromHidingToDeleting`), or after `backups.immutable.days` with [Object Lock](#object-lock-per-provider). |
 | AWS S3 | `s3://<bucket>@<region>/longhorn` | (empty) | Downloads (restores) cost egress. |
 | Google Cloud Storage | `s3://<bucket>@<region>/longhorn` | `https://storage.googleapis.com` | Use an HMAC key for a service account. Restores cost egress; colder classes have minimum storage durations. |
 
@@ -34,7 +38,7 @@ Any S3-compatible service works: AWS S3, Backblaze B2, Cloudflare R2, Wasabi, Mi
 ## Setting it up
 
 1. **Create the destination.**
-   - S3: create a bucket and an access key limited to that bucket (read, write, list, delete). Turn on bucket versioning or object lock if the provider offers it: then even a compromised cluster can't destroy old backups.
+   - S3: create a bucket and an access key limited to that bucket (read, write, list, delete). Better: turn on Object Lock when you create the bucket, and give the cluster a key that can't delete ([Backups the cluster can't delete](#backups-the-cluster-cant-delete)).
    - NFS: export a share writable by the nodes (e.g. `/volume1/backups`). The nodes already have the NFS client.
 
 2. **Add the S3 keys** (S3 target or off-site copy only), once `backups` is on in `vars.nix`:
@@ -107,6 +111,23 @@ The catalog's Nextcloud keeps its database inside the app and dumps it hourly (i
 ## Knowing backups work
 
 With [monitoring](./monitoring.md) on, you're alerted when a backup job fails, hasn't succeeded for 26 hours, or a Longhorn backup ends in Error. Per-app backups alert too (`AppBackupOutOfSync`): a volume whose last scheduled backup failed or didn't finish in time. Without it, check `kubectl -n longhorn-system get backups.longhorn.io` now and then.
+
+Every night (`backups.maintenance.schedule`, 07:00 in the nodes' time zone, after the backups and the upgrades' reboot window) the primary master checks what's in the bucket, independently of what the cluster reports. `nixlab-backup-maintenance` (a systemd service; `sudo systemctl start nixlab-backup-maintenance` runs it now):
+
+1. lists every restic repository under `<target>/volsync/` (per-app backups, native apps' too), and for each: prunes it with `backups.apps.retain` (only with [`appendOnly`](#append-only-keys)), counts its snapshots, and runs `restic check` (the repository's structure and index: what a restore needs);
+2. with an off-site copy: mirrors the store's deletions (only with `appendOnly`), and counts the objects off-site;
+3. writes the results for node-exporter (`/var/lib/nixlab-metrics/backup-maintenance.prom`).
+
+| Alert | When |
+|---|---|
+| `BackupRepositoryCheckFailed` | `restic check` found a problem in a repository: its backups may not restore. |
+| `BackupSnapshotsDropped` | A repository has fewer than half the snapshots it had in the last 3 days. Retention keeps about as many every night, so this is something deleting backups. |
+| `BackupOffsiteShrunk` | The same for the off-site copy's objects. |
+| `BackupPruneFailed` | With `appendOnly`: the master couldn't prune (its key missing, or not allowed to delete). |
+| `BackupMaintenanceFailed`, `BackupMaintenanceNotRecent` | The run failed, or didn't run for two days. |
+| `EtcdSnapshotOffsiteNotRecent` | The newest etcd snapshot in the bucket is over 26 hours old, there's none, or the bucket can't be listed (checked hourly, `nixlab-etcd-snapshot-metrics`). |
+
+`restic check` reads the repository's metadata, not every data file: a damaged data file shows up at a restore, which is what [the drill](#a-restore-drill) is for. For a full read now and then: `sudo -E restic -r <repository> check --read-data-subset=10%` on the master, with the keys of `/run/secrets/rendered/nixlab-backup-s3.env`.
 
 ### A restore drill
 
@@ -204,8 +225,132 @@ sudo nixlab backup-now jellyfin/jellyfin-var-lib-jellyfin
 
 `kubectl get replicationsources -A` lists every volume with its last backup time.
 
+## The control plane (etcd snapshots)
+
+Everything the cluster runs is in git, but the cluster's own state isn't: Longhorn's volumes and their replicas, VolSync's backup history, the nodes, anything made by hand. Losing the only master's disk without a snapshot means a **new** cluster (`nixlab reinstall <master> --new-cluster`, then `nixlab restore-all`); with one, it's the same cluster again.
+
+With backups going to S3 (`backups.enable` with an S3 target, or `backups.apps`, or the off-site copy) and embedded etcd (every profile but `single`, which runs SQLite), every master snapshots etcd into the same bucket, under `<path>/etcd` (`backups.etcd`):
+
+```nix
+# vars.nix
+backups.etcd = {
+  enable = true; # the default
+  schedule = "0 */6 * * *"; # cron, the nodes' time zone
+  retain = 28; # per master: a week at 6 hours
+};
+```
+
+They're k3s' own snapshots ([etcd-snapshot](https://docs.k3s.io/cli/etcd-snapshot)): nixlab writes their settings, and the S3 keys, into `/etc/rancher/k3s/config.yaml.d/60-nixlab-etcd-s3.yaml` (root only; never on k3s' command line), so `sudo k3s etcd-snapshot ls` and `sudo k3s etcd-snapshot save` use them too. The local snapshots in `/var/lib/rancher/k3s/server/db/snapshots` stay (k3s keeps 5). The master's key is the prune key with [`appendOnly`](#append-only-keys), else the cluster's backup key. k3s deletes the snapshots past `retain` itself, so the key it uses must be able to delete.
+
+With profile `single` there's no etcd and no snapshot: back up the master's disk another way if the cluster state matters to you (its apps' data is covered by per-app backups either way).
+
+### Restoring the control plane
+
+On the master (a reinstalled one too: install it as usual, from the same repository and secrets, and let it start its empty cluster):
+
+```bash
+sudo nixlab restore-etcd                                    # the newest snapshot in the bucket
+sudo nixlab restore-etcd etcd-snapshot-mymaster-1796100000  # a given one (sudo k3s etcd-snapshot ls lists them)
+```
+
+It stops k3s, runs `k3s server --cluster-reset --cluster-reset-restore-path=<snapshot>` (k3s downloads it from the bucket, with the settings above) with the node's usual flags and the cluster's token (`k3s_token`: a snapshot only opens with the token of the cluster it came from), then starts k3s again. The volumes' data isn't touched: Longhorn finds its volumes on the nodes again.
+
+By hand, it's the same:
+
+```bash
+sudo systemctl stop k3s
+sudo k3s server --cluster-init --token-file /run/secrets/k3s_token \
+  --cluster-reset --cluster-reset-restore-path=<snapshot>   # the etcd-s3 settings come from config.yaml.d
+sudo systemctl start k3s
+```
+
+With several masters, restore on one, then on each of the others: `sudo systemctl stop k3s && sudo rm -rf /var/lib/rancher/k3s/server/db && sudo systemctl start k3s` (they join the restored cluster). Workers need nothing. Argo CD or Flux then syncs whatever changed in git since the snapshot.
+
+## Backups the cluster can't delete
+
+The keys that write backups can, by default, delete them too: Longhorn's backup target, VolSync's restic repositories and the off-site copy all use `backup_s3_*`, which is in the cluster. Whoever gets those keys (a compromised app reading its namespace's `volsync-*` Secret, ransomware on a node, a script gone wrong) can wipe every copy. Two layers fix that, best together:
+
+### What protects what
+
+| Threat | Default | `appendOnly` (keys) | Object Lock (bucket) |
+|---|---|---|---|
+| An app or namespace compromised: it reads its `volsync-<claim>` Secret | can delete every repository | can write, not delete (provider-enforced; not on R2) | locked versions can't go, whatever the key |
+| A mistake in the cluster (a bad restore, a script with the backup Secret) | can delete | can't delete | can't destroy |
+| Ransomware encrypting the NAS (an NFS target) | the off-site copy mirrors the damage | the copy only adds; the master refuses to mirror an empty store, but changed files are uploaded over the old ones | the old versions stay, for `days` |
+| Cluster admin / root on the master (it can read the prune key) | can delete | **can delete** | GOVERNANCE: can't, unless a key has `s3:BypassGovernanceRetention` (never give it to these); COMPLIANCE: nobody can |
+| Your cloud account itself taken over | lost | lost | COMPLIANCE only |
+| Losing the master's disk | the cluster rebuilt, apps restored | | etcd snapshots: [restored](#restoring-the-control-plane) |
+
+What nixlab enforces in code: the in-cluster writers never delete with `appendOnly` (VolSync's restic never forgets or prunes, the off-site copy uses `rclone copy`), pruning runs on the master with a key the cluster never gets, the off-site copy sets each upload's retention with `immutable.days`, and the nightly check alerts when backups shrink. What only the provider can enforce: that the cluster's key really can't delete (you create it so), and Object Lock.
+
+### Append-only keys
+
+```nix
+# vars.nix
+backups = {
+  appendOnly = true;
+  # ... as before
+};
+```
+
+Then the cluster's key, `backup_s3_*`, needs no delete rights (create it as below), and a second key, `backup_prune_s3_*`, with delete rights, does the pruning **on the master** (`nixlab-backup-maintenance`, nightly). That key is in `secrets.yaml`, the nodes' file, which the cluster never gets ([Managing Secrets](./secrets.md)): `nixlab secrets sync` asks for it and puts it there. Retention stays what `backups.apps.retain` says; it's just applied from the master.
+
+- **Per-app backups** (VolSync, native apps): the cluster's restic runs `backup` only (VolSync's forget keeps everything, `retain.within = "100y"`, and its prune never comes). restic still deletes its own **lock files**, so the key may delete under `*/locks/*` and nothing else.
+- **The off-site copy** (NFS target): uploads new and changed files (`rclone copy`); the master mirrors what Longhorn's retention deleted (`rclone sync` from the NAS, with the prune key), and refuses to when the store looks empty.
+- **Longhorn on an S3 target**: not possible. Longhorn deletes its old backups itself (and its lock files, and rewrites its `volume.cfg`), with the key it has. nixlab refuses `appendOnly` with it: back Longhorn up to NFS with the off-site copy, or keep its S3 target and protect the bucket with Object Lock alone.
+
+Remember what the master can do: anyone who is cluster admin can run a privileged pod on it and read the prune key. `appendOnly` protects from everything less than that; Object Lock protects from that too.
+
+#### Key scoping per provider
+
+| Provider | A key that can't delete |
+|---|---|
+| AWS S3 (and Wasabi, Ceph, SeaweedFS: IAM-style policies) | A policy: `s3:ListBucket` and `s3:GetBucketLocation` on the bucket, `s3:GetObject` and `s3:PutObject` on `<bucket>/*`, and `s3:DeleteObject` only on `<bucket>/*/locks/*` (restic's lock files). Example below. |
+| MinIO | The same policy: `mc admin policy create <alias> writer writer.json`, `mc admin user add <alias> <key> <secret>`, `mc admin policy attach <alias> writer --user <key>`. |
+| Backblaze B2 | An application key for the bucket with `listBuckets`, `listFiles`, `readFiles`, `writeFiles`, and **not** `deleteFiles`. An S3 delete without a version on B2 only hides the file (a new version, which `writeFiles` allows), so restic can still drop its lock files, and nothing it hides is gone until your lifecycle rule removes it: keep hidden versions for days (`daysFromHidingToDeleting`). Try it once: deleting a file's version with that key must fail. |
+| Cloudflare R2 | **Not possible.** R2 API tokens are Admin or Object Read & Write (which includes delete) or read-only. `appendOnly` still keeps pruning out of the cluster, but a stolen writer key can delete. Protect R2 with a second copy elsewhere, or use a provider above. |
+| Google Cloud Storage | IAM: `roles/storage.objectCreator` plus `storage.objects.get` and `storage.objects.list`, without `storage.objects.delete`; restic then can't remove its lock files. Not tested with nixlab. |
+
+The AWS/MinIO policy (`homelab-backups` is your bucket):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    { "Effect": "Allow", "Action": ["s3:ListBucket", "s3:GetBucketLocation"], "Resource": ["arn:aws:s3:::homelab-backups"] },
+    { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"], "Resource": ["arn:aws:s3:::homelab-backups/*"] },
+    { "Effect": "Allow", "Action": ["s3:DeleteObject"], "Resource": ["arn:aws:s3:::homelab-backups/*/locks/*"] }
+  ]
+}
+```
+
+The prune key: full rights on the bucket (list, read, write, delete). Never `s3:BypassGovernanceRetention`.
+
+### Object Lock per provider
+
+Object Lock keeps every version of every object for a time, whatever any key does: on a versioned bucket a delete only adds a delete marker, and an overwrite a new version; the old ones stay until their retention ends. Backups keep working as usual (restic's and Longhorn's deletes "succeed"), and what was deleted can be brought back for `days`. Say how long in `vars.nix`, so the off-site copy locks what it uploads and the docs' checks line up:
+
+```nix
+backups.immutable.days = 30;
+```
+
+nixlab can't turn it on for you (it's set when the bucket is made, with an account key the cluster never sees), and restic and Longhorn can't set retention per object: the bucket's **default retention** covers them. The off-site copy (rclone) sets it on each upload (GOVERNANCE mode, `days` from upload).
+
+| Provider | How |
+|---|---|
+| AWS S3 | Create the bucket with Object Lock (it turns on versioning; existing buckets can enable it too). Default retention: GOVERNANCE, `days`. A lifecycle rule to expire noncurrent versions after `days` + 1 (else they're kept forever). `aws s3api create-bucket --bucket B --object-lock-enabled-for-bucket`, then `aws s3api put-object-lock-configuration --bucket B --object-lock-configuration '{"ObjectLockEnabled":"Enabled","Rule":{"DefaultRetention":{"Mode":"GOVERNANCE","Days":30}}}'`. |
+| Backblaze B2 | Bucket settings → Object Lock: enable, default retention GOVERNANCE (B2 says "Governance"), `days`. Lifecycle: `daysFromHidingToDeleting` ≥ `days`. |
+| MinIO | `mc mb --with-lock <alias>/B`, `mc retention set --default GOVERNANCE 30d <alias>/B`, and an ILM rule for noncurrent versions: `mc ilm rule add --noncurrent-expire-days 31 <alias>/B`. |
+| Wasabi | Object Lock at bucket creation, default retention as on AWS. |
+| Cloudflare R2 | R2 has **no versioning and no S3 Object Lock**. Its *bucket locks* (Settings → Bucket lock rules, or `wrangler r2 bucket lock add`) refuse deletes **and overwrites** under a prefix for a time. Longhorn rewrites `volume.cfg` and deletes lock files, and restic deletes lock and index files when it prunes, so a lock over their prefixes breaks them. What works: a rule on `<path>/etcd/` (k3s never overwrites a snapshot) shorter than `backups.etcd.retain` × the schedule (a week by default: say 6 days), or else k3s can't delete its old ones. |
+| Google Cloud Storage | A bucket retention policy refuses deletes and overwrites, like R2's locks: not for Longhorn or restic. Object versioning with soft delete is the closest: deleted objects are kept (7 days by default). |
+
+**GOVERNANCE or COMPLIANCE:** GOVERNANCE lets a key with `s3:BypassGovernanceRetention` (an account admin) remove locked versions, which saves you from paying for a mistake for months; COMPLIANCE lets nobody, not even the account owner. nixlab's keys never need the bypass.
+
+**Getting deleted backups back:** the versions are still in the bucket. Copy the prefix as it was before into a new one, then restore from there: `rclone copy --s3-version-at "2026-11-30 00:00:00" s3:bucket/path s3:bucket/path-restored` (rclone's `--s3-version-at` reads every object as it was at that time).
+
 ## What isn't backed up
 
 - **Caches** (the catalog's Nextcloud's Redis): they hold nothing that can't be rebuilt, so they have no volume to back up.
-- **etcd / cluster state**: rebuilt from git by Argo CD or Flux. Secrets come back from `secrets/k8s/` (decrypted in the cluster), given the age key.
+- **etcd / cluster state with profile `single`** (SQLite): rebuilt from git by Argo CD or Flux. Secrets come back from `secrets/k8s/` (decrypted in the cluster), given the age key. Other profiles snapshot it off-site ([above](#the-control-plane-etcd-snapshots)).
 - **The age key** (`/persist/etc/sops-nix/keys.txt` and your workstation's copy): keep an offline copy. Without it the SOPS secrets, including the backup credentials, can't be decrypted.

@@ -68,7 +68,8 @@ let
       inherit (s3) root region endpoint;
     };
     envFile = config.sops.templates."nixlab-backup-s3.env".path;
-    resticPasswordFile = if resticHere then config.sops.secrets.nixlab-backup-restic-password.path else null;
+    resticPasswordFile =
+      if resticHere then config.sops.secrets.nixlab-backup-restic-password.path else null;
     reposBase = if resticHere then b.appsRepository.base else null;
     inherit (b) appendOnly;
     forgetArgs =
@@ -88,7 +89,7 @@ let
     lockDays = b.immutable.days;
     etcdFolder = if etcd != null then "${etcd.bucket}/${etcd.folder}" else null;
     k3sFlags = config.services.k3s.extraFlags;
-    tokenFile = config.services.k3s.tokenFile;
+    inherit (config.services.k3s) tokenFile;
   };
 in
 {

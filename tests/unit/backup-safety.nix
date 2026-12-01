@@ -29,9 +29,7 @@ let
   etcdLab = lab s3Apps;
   appendLab = lab (s3Apps // { appendOnly = true; });
   noEtcdLab = lab (s3Apps // { etcd.enable = false; });
-  singleLab = mkTestLab (
-    lib.recursiveUpdate singleNode { overrides.backups = s3Apps; }
-  );
+  singleLab = mkTestLab (lib.recursiveUpdate singleNode { overrides.backups = s3Apps; });
   # An NFS target (Longhorn) copied off-site, append-only, Object Lock.
   offsiteBackups = {
     enable = true;
@@ -66,11 +64,18 @@ let
       o: o.kind == "ReplicationSource"
     ) null l.nixidyEnv.config.applications.app-backups.objects;
   values = l: l.nixidyEnv.config.nixlab.secrets.values;
-  rcloneArgs = l: (lib.head (object l "backups" "CronJob" "backup-offsite-copy").spec.jobTemplate.spec.template.spec.containers).args;
+  rcloneArgs =
+    l:
+    (lib.head
+      (object l "backups" "CronJob" "backup-offsite-copy").spec.jobTemplate.spec.template.spec.containers
+    ).args;
   rcloneEnv =
     l:
     lib.listToAttrs (
-      map (e: lib.nameValuePair e.name (e.value or null)) (lib.head (object l "backups" "CronJob" "backup-offsite-copy").spec.jobTemplate.spec.template.spec.containers).env
+      map (e: lib.nameValuePair e.name (e.value or null))
+        (lib.head
+          (object l "backups" "CronJob" "backup-offsite-copy").spec.jobTemplate.spec.template.spec.containers
+        ).env
     );
 in
 {
@@ -81,9 +86,7 @@ in
     (is (lib.hasInfix "etcd-s3: true" (etcdConfig etcdLab)) "etcd-s3 on")
     (is (lib.hasInfix ''etcd-s3-bucket: "homelab-backup"'' (etcdConfig etcdLab)) "the target's bucket")
     (is (lib.hasInfix ''etcd-s3-folder: "longhorn/etcd"'' (etcdConfig etcdLab)) "under <path>/etcd")
-    (is (lib.hasInfix ''etcd-s3-endpoint: "acc.r2.cloudflarestorage.com"'' (etcdConfig etcdLab))
-      "the endpoint as k3s takes it (no scheme)"
-    )
+    (is (lib.hasInfix ''etcd-s3-endpoint: "acc.r2.cloudflarestorage.com"'' (etcdConfig etcdLab)) "the endpoint as k3s takes it (no scheme)")
     (is (!lib.hasInfix "etcd-s3-insecure" (etcdConfig etcdLab)) "HTTPS")
     (is (lib.hasInfix ''etcd-snapshot-schedule-cron: "0 */6 * * *"'' (etcdConfig etcdLab)) "every 6 hours")
     (is (lib.hasInfix "etcd-s3-retention: 28" (etcdConfig etcdLab)) "keeping 28")
@@ -91,26 +94,28 @@ in
       (master etcdLab).sops.templates."k3s-etcd-s3.yaml".path
       == "/etc/rancher/k3s/config.yaml.d/60-nixlab-etcd-s3.yaml"
     ) "in k3s' config.yaml.d (k3s etcd-snapshot and a restore read it too)")
-    (is (lib.elem "k3s.service" (master etcdLab).sops.templates."k3s-etcd-s3.yaml".restartUnits)
-      "k3s restarts when it changes"
-    )
+    (is (lib.elem "k3s.service"
+      (master etcdLab).sops.templates."k3s-etcd-s3.yaml".restartUnits
+    ) "k3s restarts when it changes")
     (is (
       !lib.hasInfix "etcd-s3" (master etcdLab).services.k3s.extraFlags
     ) "no keys on k3s' command line (they're in the root-only file)")
     (is (etcdConfig noEtcdLab == null) "backups.etcd.enable = false: none")
     (is (etcdConfig singleLab == null) "profile = \"single\" (SQLite): none")
     (is (etcdConfig (lab { }) == null) "no backups: none")
-    (is ((worker etcdLab).sops.templates ? "k3s-etcd-s3.yaml" == false) "not on workers")
-    (is (
-      (derived (s3Apps // { s3Endpoint = "http://192.168.1.1:9000"; })).etcdSnapshots.insecure
-    ) "a plain-HTTP endpoint: etcd-s3-insecure")
+    (is (!((worker etcdLab).sops.templates ? "k3s-etcd-s3.yaml")) "not on workers")
+    (is (derived (s3Apps // { s3Endpoint = "http://192.168.1.1:9000"; })).etcdSnapshots.insecure
+      "a plain-HTTP endpoint: etcd-s3-insecure"
+    )
     (is (
       (derived (s3Apps // { s3Endpoint = ""; })).etcdSnapshots.endpoint == ""
     ) "AWS: k3s' default endpoint")
+    (is (lib.elem "nixlab-restore-etcd" (
+      map (p: p.name or "") (master etcdLab).environment.systemPackages
+    )) "nixlab restore-etcd on the master")
     (is (
-      lib.elem "nixlab-restore-etcd" (map (p: p.name or "") (master etcdLab).environment.systemPackages)
-    ) "nixlab restore-etcd on the master")
-    (is ((master etcdLab).systemd.timers ? nixlab-etcd-snapshot-metrics) "the off-site snapshots' age, hourly")
+      (master etcdLab).systemd.timers ? nixlab-etcd-snapshot-metrics
+    ) "the off-site snapshots' age, hourly")
   ];
 
   # backups.appendOnly: the cluster's writers never delete; pruning moves to
@@ -124,65 +129,69 @@ in
         monthly = 6;
       }
     ) "without it VolSync prunes, with backups.apps.retain")
-    (is ((replicationSource appendLab).spec.restic.retain == { within = "100y"; })
-      "with it, VolSync's forget keeps everything"
-    )
+    (is (
+      (replicationSource appendLab).spec.restic.retain == { within = "100y"; }
+    ) "with it, VolSync's forget keeps everything")
     (is ((replicationSource appendLab).spec.restic.pruneIntervalDays == 36500) "and never prunes")
     (is (hasUnit (master appendLab) "nixlab-backup-maintenance") "the master prunes")
     (is (!hasUnit (worker appendLab) "nixlab-backup-maintenance") "only the master")
     (is (
       (master appendLab).sops.secrets.nixlab-backup-key-id.key == "backup_prune_s3_access_key_id"
-      && (master appendLab).sops.secrets.nixlab-backup-key-id.sopsFile
-        == (master appendLab).sops.defaultSopsFile
+      &&
+        (master appendLab).sops.secrets.nixlab-backup-key-id.sopsFile == (master appendLab)
+        .sops.defaultSopsFile
     ) "with the prune key, from secrets.yaml (the nodes' file)")
-    (is (
-      lib.hasSuffix "_shared/backup-credentials.yaml" (
-        toString (master etcdLab).sops.secrets.nixlab-backup-key-id.sopsFile
-      )
-    ) "without appendOnly, the master uses the cluster's keys")
+    (is (lib.hasSuffix "_shared/backup-credentials.yaml" (toString (master etcdLab).sops.secrets.nixlab-backup-key-id.sopsFile)) "without appendOnly, the master uses the cluster's keys")
     (is (
       !lib.hasInfix "backup_prune" (secretsScript appendLab)
     ) "no Kubernetes Secret carries the prune key")
-    (is ((values appendLab).backup_prune_s3_access_key_id.uses == [
-      {
-        file = "@nodes";
-        key = "backup_prune_s3_access_key_id";
-      }
-    ]) "nixlab secrets puts it in secrets.yaml")
-    (is ((values appendLab).backup_prune_s3_secret_access_key.source ? external)
-      "asked for (an external value), with a hint"
-    )
-    (is (!(values etcdLab) ? backup_prune_s3_access_key_id) "not without appendOnly")
-    (is (lib.hasInfix "can't delete" (values appendLab).backup_s3_access_key_id.source.external)
-      "the cluster's key's hint says it mustn't delete"
-    )
-    (is (lib.elem "copy" (rcloneArgs offsiteLab) && !lib.elem "sync" (rcloneArgs offsiteLab))
-      "the off-site copy only adds (rclone copy)"
-    )
     (is (
-      lib.elem "sync" (rcloneArgs (mkTestLab {
+      (values appendLab).backup_prune_s3_access_key_id.uses == [
+        {
+          file = "@nodes";
+          key = "backup_prune_s3_access_key_id";
+        }
+      ]
+    ) "nixlab secrets puts it in secrets.yaml")
+    (is (
+      (values appendLab).backup_prune_s3_secret_access_key.source ? external
+    ) "asked for (an external value), with a hint")
+    (is (!(values etcdLab) ? backup_prune_s3_access_key_id) "not without appendOnly")
+    (is (lib.hasInfix "can't delete" (values appendLab).backup_s3_access_key_id.source.external) "the cluster's key's hint says it mustn't delete")
+    (is (
+      lib.elem "copy" (rcloneArgs offsiteLab) && !lib.elem "sync" (rcloneArgs offsiteLab)
+    ) "the off-site copy only adds (rclone copy)")
+    (is (lib.elem "sync" (
+      rcloneArgs (mkTestLab {
         overrides = {
           longhorn.enable = true;
           backups = offsiteBackups // {
             appendOnly = false;
           };
         };
-      }))
-    ) "without appendOnly it mirrors (rclone sync)")
+      })
+    )) "without appendOnly it mirrors (rclone sync)")
     (is (
       (rcloneEnv offsiteLab).RCLONE_S3_OBJECT_LOCK_MODE == "GOVERNANCE"
       && (rcloneEnv offsiteLab).RCLONE_S3_OBJECT_LOCK_RETAIN_UNTIL_DATE == "30d"
     ) "immutable.days: each upload locked that long")
     (is (hasUnit (master offsiteLab) "nixlab-backup-maintenance") "(the master's maintenance, for the off-site copy)")
-    (is (errorsOf (s3Apps // {
-      appendOnly = true;
-      enable = true;
-    }) != [ ]) "refused with Longhorn on S3 (it deletes its own old backups)")
-    (is (errorsOf {
-      appendOnly = true;
-      enable = true;
-      target = "nfs://nas:/b";
-    } != [ ]) "refused with nothing it protects")
+    (is (
+      errorsOf (
+        s3Apps
+        // {
+          appendOnly = true;
+          enable = true;
+        }
+      ) != [ ]
+    ) "refused with Longhorn on S3 (it deletes its own old backups)")
+    (is (
+      errorsOf {
+        appendOnly = true;
+        enable = true;
+        target = "nfs://nas:/b";
+      } != [ ]
+    ) "refused with nothing it protects")
     (is (errorsOf (s3Apps // { appendOnly = true; }) == [ ]) "per-app backups: fine")
   ];
 
@@ -276,13 +285,14 @@ in
   # and listed in secrets.yaml, never in secrets/k8s/.
   backup-safety-secrets =
     let
-      secrets = lib.getExe
-        (mkTools {
-          vars = baseVars;
-          secretsData = {
-            inherit (appendLab.nixidyEnv.config.nixlab.secrets) declared values;
-          };
-        }).secrets;
+      secrets =
+        lib.getExe
+          (mkTools {
+            vars = baseVars;
+            secretsData = {
+              inherit (appendLab.nixidyEnv.config.nixlab.secrets) declared values;
+            };
+          }).secrets;
     in
     testLib.mkSandboxTest {
       name = "backup-safety-secrets";

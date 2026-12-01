@@ -840,9 +840,7 @@ in
               # k3s takes the endpoint as host[:port], and plain HTTP apart.
               m = builtins.match "(https?)://([^/]+)/?" t.endpoint;
             in
-            if
-              b.etcd.enable && (b.enable || b.apps.enable) && t != null && d.kube && !d.single
-            then
+            if b.etcd.enable && (b.enable || b.apps.enable) && t != null && d.kube && !d.single then
               {
                 inherit (t) bucket region;
                 folder = lib.concatStringsSep "/" (
@@ -851,7 +849,13 @@ in
                     "etcd"
                   ]
                 );
-                endpoint = if t.endpoint == "" then "" else if m == null then t.endpoint else builtins.elemAt m 1;
+                endpoint =
+                  if t.endpoint == "" then
+                    ""
+                  else if m == null then
+                    t.endpoint
+                  else
+                    builtins.elemAt m 1;
                 insecure = m != null && builtins.elemAt m 0 == "http";
                 inherit (b.etcd) schedule retain;
               }
@@ -859,7 +863,8 @@ in
               null;
           # The master's backup maintenance (nixos/cluster/backup-safety.nix):
           # restic check, what's off-site, pruning with appendOnly.
-          needsMaintenance = b.apps.enable || (b.enable && b.offsite.enable) || d.backups.etcdSnapshots != null;
+          needsMaintenance =
+            b.apps.enable || (b.enable && b.offsite.enable) || d.backups.etcdSnapshots != null;
           # The secrets/k8s/ file with the cluster's S3 keys, which the master
           # reads too (without appendOnly): per-app backups' shared one, or
           # Longhorn's.

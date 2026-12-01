@@ -138,27 +138,28 @@ let
           { external = "the value of ${e.namespace}/${e.secretName} ${e.secretKey}"; }
       );
   fileOfEntry = e: e.source or "${e.namespace}/${e.secretName}";
-  values = lib.mapAttrs (_: es: {
-    source = sourceOf (lib.head es);
-    uses = lib.unique (
-      map (e: {
-        file = fileOfEntry e;
-        key = e.secretKey;
-      }) es
-    );
-  }) (builtins.groupBy (e: e.sopsSecretName) (lib.filter (e: e ? sopsSecretName) declared))
-  # Values the nodes need and the cluster must never get: in secrets.yaml
-  # (file "@nodes"), not secrets/k8s/. backups.appendOnly's prune key, which
-  # only the master reads (nixos/cluster/backup-safety.nix).
-  // lib.genAttrs nodeValues (n: {
-    source = sources.${n};
-    uses = [
-      {
-        file = "@nodes";
-        key = n;
-      }
-    ];
-  });
+  values =
+    lib.mapAttrs (_: es: {
+      source = sourceOf (lib.head es);
+      uses = lib.unique (
+        map (e: {
+          file = fileOfEntry e;
+          key = e.secretKey;
+        }) es
+      );
+    }) (builtins.groupBy (e: e.sopsSecretName) (lib.filter (e: e ? sopsSecretName) declared))
+    # Values the nodes need and the cluster must never get: in secrets.yaml
+    # (file "@nodes"), not secrets/k8s/. backups.appendOnly's prune key, which
+    # only the master reads (nixos/cluster/backup-safety.nix).
+    // lib.genAttrs nodeValues (n: {
+      source = sources.${n};
+      uses = [
+        {
+          file = "@nodes";
+          key = n;
+        }
+      ];
+    });
   nodeValues = lib.optionals vars.backups.appendOnly [
     "backup_prune_s3_access_key_id"
     "backup_prune_s3_secret_access_key"
