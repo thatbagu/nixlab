@@ -213,7 +213,7 @@ let
     h.script (
       {
         side = "native";
-        base = b.appsRepository.base;
+        inherit (b.appsRepository) base;
         metricsDir = lib.optionalString k8sVars.monitoring.enable "/var/lib/nixlab-metrics";
         statusDir = "/run/nixlab/handover";
       }

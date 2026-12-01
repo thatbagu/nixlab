@@ -66,7 +66,7 @@ rec {
           kubeOwner
           noBackup
           ;
-        base = repo.base;
+        inherit (repo) base;
         marker = h.markerOf { inherit namespace name; };
         oldRepo = h.oldRepoOf { inherit namespace name; };
         paths = lib.mapAttrsToList (

@@ -269,23 +269,21 @@ in
         runtime = "native";
         node = "tmaster";
       };
-      ownNas = (
-        mkTestLab {
-          overrides = lib.recursiveUpdate variants.native-nas.overrides s3;
-          extraAppModules = [
-            (
-              { nixlab, ... }:
-              nixlab.app {
-                name = "mine";
-                port = 80;
-                image = "docker.io/traefik/whoami:v1.11.0";
-                state."/data" = "1Gi";
-                stateOn = "nas";
-              }
-            )
-          ];
-        }
-      );
+      ownNas = mkTestLab {
+        overrides = lib.recursiveUpdate variants.native-nas.overrides s3;
+        extraAppModules = [
+          (
+            { nixlab, ... }:
+            nixlab.app {
+              name = "mine";
+              port = 80;
+              image = "docker.io/traefik/whoami:v1.11.0";
+              state."/data" = "1Gi";
+              stateOn = "nas";
+            }
+          )
+        ];
+      };
     in
     expect "handover-conditions" [
       (is (
@@ -325,7 +323,7 @@ in
         && (catalogOf { whoami.enable = true; } unmovable).formErrors == [ ]
       ) "unless fresh = true; on its default side it's fine")
       (is (
-        (handovers dropOld).whoami.keepOldData == false
+        !(handovers dropOld).whoami.keepOldData
         && lib.hasInfix "keep=0" (
           script (lib.head (find "Job" (objectsOf dropOld "whoami")).spec.template.spec.containers)
         )
@@ -333,7 +331,7 @@ in
           script (lib.head (find "Job" (objectsOf dropOld "whoami")).spec.template.spec.containers)
         )
       ) "keepOldData = false: the retire step deletes the data once taken over")
-      (is ((handovers onKube).whoami.keepOldData) "keepOldData is on by default")
+      (is (handovers onKube).whoami.keepOldData "keepOldData is on by default")
       (is (
         (handovers ownKube).mine.runtime == "kubernetes"
         && initOf (objectsOf ownKube "mine") != null
@@ -344,7 +342,7 @@ in
         && find "Job" (objectsOf ownNative "mine") != null
       ) "and natively")
       (is ((handovers (own { })) == { }) "without a node, its native side is unknown: not handed over")
-      (is (lib.hasInfix "/tank/apps/mine/data|mine-mine-data" (unitScript (ownNas.nixosConfigurations.tmaster.config) "nixlab-handover-retire-mine")) "data on the NAS, the app on Kubernetes: the NAS node hands it over, from its pool")
+      (is (lib.hasInfix "/tank/apps/mine/data|mine-mine-data" (unitScript ownNas.nixosConfigurations.tmaster.config "nixlab-handover-retire-mine")) "data on the NAS, the app on Kubernetes: the NAS node hands it over, from its pool")
     ];
 
   # nixlab status shows handovers in progress: a node's takeover or retire
