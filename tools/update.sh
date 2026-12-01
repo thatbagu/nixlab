@@ -57,7 +57,8 @@ list_units() {
       repo=$(jq -r --arg n "$node" '.nodes[$n].original.repo' flake.lock)
       ref=$(jq -r --arg n "$node" '.nodes[$n].original.ref // "HEAD"' flake.lock)
       # A tag resolves to its commit (the ^{} line) when it's annotated.
-      want=$(git ls-remote "https://github.com/$owner/$repo" "$ref" "$ref^{}" 2>/dev/null | sort -k2 | awk 'END { print $1 }')
+      # GitHub out of reach: no update for it (not the end of the list).
+      want=$( { git ls-remote "https://github.com/$owner/$repo" "$ref" "$ref^{}" 2>/dev/null || true; } | sort -k2 | awk 'END { print $1 }')
       [[ -n "$want" && "$want" != "$locked" ]] || continue
     fi
     unit "input:$name" "$name" true

@@ -71,6 +71,8 @@ What it renders:
 | `syncWave` | `4` | see [Sync waves](#sync-waves) |
 | `extraResources` | `[ ]` | more Kubernetes objects for the app, as attrsets |
 
+**Its selector stays the same:** the Deployment's and Service's selector is `app.kubernetes.io/name: <name>`, nothing else (`labels` go on the Deployment and its pods, not in it), in every nixlab release. Kubernetes can't change a Deployment's selector, so an app keeps updating in place across upgrades; a test holds nixlab to it (`web-app-selector`). Moving an app, at the same name, to something with another selector (a Helm chart's) replaces its Deployment: the masters delete the old one once, for the GitOps controller to create the new one ([When an update breaks something](./updates-basics.md#when-an-update-breaks-something)).
+
 ## `nixlab.app`
 
 One description, two places to run (`runtime`). On Kubernetes it is `webApp` (`state` becomes `storage`, and every `webApp` option above applies). Natively, it becomes a systemd service on `node`: the image under Podman, or a NixOS module (`nixos`), with Caddy (no Kubernetes) or the Kubernetes gateway (at the node's `address`) in front.
@@ -368,4 +370,5 @@ nixlab's own apps (the platform, the status page, ...) live in nixlab, not in yo
 
 - **Render fails in CI or locally:** nixidy validates resources against the Kubernetes schema. An error like `The option ... spec.template.spec.foo does not exist` means a misspelled or misplaced field.
 - **App OutOfSync or Degraded:** `kubectl -n argocd get application myapp -o yaml` (see `status.conditions` and `status.operationState`), or the Argo CD UI (`kubectl -n argocd port-forward svc/argocd-server 8080:443`).
+- **Inside the app:** `nixlab exec myapp` opens a shell in it (bash if it has one, else sh), and `nixlab exec myapp <command...>` runs one command there, exiting with its status (`nixlab exec myapp cat /data/config.yml`, `... | nixlab exec myapp psql`). It works wherever the app runs: on Kubernetes (its main container, through a master), in its Podman container on its node, or inside a NixOS module's running service (its user, mounts and environment). `--dry-run` prints what it would run.
 - **Secret missing:** `nixlab secrets list` shows what's not set. In the cluster, `kubectl -n argocd get application nixlab-secrets-apps` (Argo CD) or `flux get kustomization nixlab-secrets-apps` (Flux) says why it didn't apply.

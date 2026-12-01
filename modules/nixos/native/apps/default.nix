@@ -7,7 +7,8 @@
 #   apps' volumes, but one repository per app (<repo>/<namespace>-<name>,
 #   all its state paths), where Kubernetes has one per volume
 #   (<repo>/<namespace>-<claim>): a backup doesn't carry over when an app
-#   switches runtime; nix run .#move-app copies its data directly. The app
+#   switches runtime (restore it, or wait for the declarative runtime
+#   switch, coming in a later release). The app
 #   stops while it's backed up. Data on the NAS (stateOn = "nas") isn't:
 #   the NAS's snapshots keep it;
 # - its Secrets: sops-nix reads the same secrets/k8s/ files the cluster gets.
@@ -56,7 +57,7 @@ let
       map (persisted a) a.state;
 
   # A service with DynamicUser keeps /var/lib/<dir> in /var/lib/private/<dir>:
-  # that's what to keep (lib/native-state.nix, which move-app uses too).
+  # that's what to keep (lib/native-state.nix).
   # Read from the app's NixOS module evaluated on its own (this node's
   # merged systemd.services would depend on the persistence below), once
   # per app, here.
@@ -111,18 +112,10 @@ let
     if a.nixos == null then
       "podman-${a.name}.service"
     else
-      let
+      nixlab.nativeState.unitOf {
+        inherit (a) name state;
         services = moduleServices.${a.name};
-        withState = lib.attrNames (
-          lib.filterAttrs (
-            _: s:
-            lib.any (
-              p: lib.elem (lib.removePrefix "/var/lib/" p) (lib.toList (s.serviceConfig.StateDirectory or [ ]))
-            ) a.state
-          ) services
-        );
-      in
-      "${if services ? ${a.name} || withState == [ ] then a.name else lib.head withState}.service";
+      };
 
   # What a backup stops: the app's unit, and a Compose app's other services
   # (they stop with it, but don't start with it).

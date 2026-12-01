@@ -196,7 +196,7 @@ in
     type = lib.types.listOf lib.types.str;
     default = [ ];
     internal = true;
-    description = "The apps made by nixlab.composeApp (move-app refuses them).";
+    description = "The apps made by nixlab.composeApp.";
   };
 
   options.nixlab.nativeAppErrors = lib.mkOption {
