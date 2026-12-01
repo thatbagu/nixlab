@@ -10,7 +10,11 @@
   mkTools,
   object,
   pkgs,
+  refused,
+  renders,
   typedVars,
+  typedVarsWith,
+  typeVars,
   variants,
 }:
 
@@ -43,12 +47,7 @@
         ];
       };
       forgejoNone = forgejo { mirrors = [ ]; };
-      refused =
-        changes:
-        !(builtins.tryEval
-          (mkTestLab (lib.recursiveUpdate variants.catalog { overrides = changes; }))
-          .nixidyEnv.environmentPackage.drvPath
-        ).success;
+      refusedWith = changes: refused (lib.recursiveUpdate variants.catalog { overrides = changes; });
     in
     expect "catalog" [
       (is (
@@ -83,7 +82,7 @@
       (is (
         lab.nixidyEnv.config.nixlab.healthchecks.vaultwarden == "/alive"
       ) "its health path goes to the status page")
-      (is (refused { apps.nope.enable = true; }) "an app the catalog doesn't have is refused")
+      (is (refusedWith { apps.nope.enable = true; }) "an app the catalog doesn't have is refused")
       (is (
         !(entries.vaultwarden.native.nixos { host = "v.example.com"; })
         .services.vaultwarden.config.SIGNUPS_ALLOWED
@@ -95,26 +94,24 @@
           )
         )).services.vaultwarden.config.SIGNUPS_ALLOWED
       ) "Vaultwarden: no sign-ups unless asked (apps.vaultwarden.native)")
-      (is (refused {
+      (is (refusedWith {
         apps.vaultwarden.singups = true;
       }) "a misspelled app setting is refused, not ignored")
       (is
         (
-          refused {
+          refusedWith {
             apps.forgejo = {
               enable = true;
               mirrors = "https://github.com/thatbagu/nixlab";
             };
           }
-          && refused { apps.vaultwarden.nixos.services.vaultwarden.config.SMTP_HOST = "x"; }
+          && refusedWith { apps.vaultwarden.nixos.services.vaultwarden.config.SMTP_HOST = "x"; }
         )
         "an entry's settings are typed (a wrong type is refused), and apps.<name>.nixos is gone (apps.<name>.native)"
       )
       (is (
         let
-          apps =
-            (import ../../modules/vars { inherit lib; } { vars = baseVars; }).options.apps.type.getSubOptions
-              [ ];
+          apps = (typeVars { vars = baseVars; }).options.apps.type.getSubOptions [ ];
           forgejo = apps.forgejo.type.getSubOptions [ ];
         in
         lib.all (n: apps ? ${n}) (lib.attrNames entries)
@@ -134,12 +131,12 @@
         && !(lib.hasInfix "remote_ip" c.services.caddy.virtualHosts."jellyfin.home.arpa".extraConfig)
       ) "natively: the entry's exposure (lan) and apps.<name>.exposure reach Caddy")
       (is (
-        refused {
+        refusedWith {
           vpn.enable = false;
           apps.vaultwarden.exposure = "lan";
           apps.jellyfin.exposure = "vpn";
         }
-        && !(refused { apps.jellyfin.exposure = "vpn"; })
+        && !(refusedWith { apps.jellyfin.exposure = "vpn"; })
       ) "exposure = \"vpn\" needs the VPN (here, natively)")
       (is (
         entries.vaultwarden.meta.exposure == "vpn"
@@ -147,8 +144,8 @@
         &&
           lib.hasInfix "@outside not remote_ip 10.0.100.0/24"
             m.services.caddy.virtualHosts."vaultwarden.home.arpa".extraConfig
-        && refused { vpn.enable = false; }
-        && !(refused {
+        && refusedWith { vpn.enable = false; }
+        && !(refusedWith {
           vpn.enable = false;
           apps.vaultwarden.exposure = "lan";
         })
@@ -207,7 +204,7 @@
       (is (lib.all (
         e: !(e ? native) || lib.elem "kubernetes" ((import ../../lib { inherit lib; }).catalog.runtimesOf e)
       ) (lib.attrValues entries)) "every app with a NixOS form runs both ways, from that one form")
-      (is (refused {
+      (is (refusedWith {
         apps.jellyfin.runtime = "kubernetes";
       }) "Kubernetes asked for in a lab without k3s is refused")
       # Where an app runs (lib/catalog.nix runtimeFor), for every kind of app.
@@ -764,14 +761,7 @@
           .image
       ) "exposure: apps.<name>.exposure reaches the route (and doesn't change the image)")
       (is
-        (lib.all
-          (
-            changes:
-            !(builtins.tryEval
-              (mkTestLab (lib.recursiveUpdate variants.catalog-k8s { overrides.apps = changes; }))
-              .nixidyEnv.environmentPackage.drvPath
-            ).success
-          )
+        (lib.all (changes: refused (lib.recursiveUpdate variants.catalog-k8s { overrides.apps = changes; }))
           [
             { jellyfin.vpnGroups = [ "family" ]; }
             {
@@ -800,8 +790,6 @@
     let
       extraCatalog = ../catalog;
       c = (import ../../lib { inherit lib extraCatalog; }).catalog;
-      # vars.nix as typed settings, with these entries (mkNixlab's view).
-      typedWith = vars: (import ../../modules/vars { inherit lib; } { inherit vars extraCatalog; }).vars;
       labWith =
         apps:
         mkTestLab {
@@ -835,13 +823,13 @@
         apps:
         import ../../modules/k8s/catalog.nix {
           inherit lib extraCatalog;
-          userVars = typedWith (lib.recursiveUpdate baseVars { inherit apps; });
+          userVars = typedVarsWith extraCatalog (lib.recursiveUpdate baseVars { inherit apps; });
         };
-      refused = apps: !(builtins.tryEval (labWith apps).nixidyEnv.environmentPackage.drvPath).success;
+      refusedWith = apps: !(renders (labWith apps));
       appsData = import ../../lib/build/apps-data.nix {
         inherit lib extraCatalog;
         config = env;
-        userVars = typedWith (
+        userVars = typedVarsWith extraCatalog (
           lib.recursiveUpdate baseVars {
             apps = {
               whoami.enable = true;
@@ -1014,19 +1002,19 @@
       )
       (is
         (
-          refused {
+          refusedWith {
             whoami = {
               enable = true;
               kubernetes.host = "x.example.org";
             };
           }
-          && refused {
+          && refusedWith {
             whoami = {
               enable = true;
               greeting = 1;
             };
           }
-          && refused {
+          && refusedWith {
             chartdemo = {
               enable = true;
               auth = true;
@@ -1116,15 +1104,15 @@
     let
       extraCatalog = ../catalog;
       c = (import ../../lib { inherit lib extraCatalog; }).catalog;
-      # vars.nix as typed settings, with these entries (mkNixlab's view).
-      typedWith = vars: (import ../../modules/vars { inherit lib; } { inherit vars extraCatalog; }).vars;
       both = lib.filterAttrs (_: e: e ? native && e ? kubernetes) c.entries;
       sides =
         name: e:
         let
           k8s = import ../../modules/k8s/catalog.nix {
             inherit lib extraCatalog;
-            userVars = typedWith (lib.recursiveUpdate baseVars { apps.${name}.enable = true; });
+            userVars = typedVarsWith extraCatalog (
+              lib.recursiveUpdate baseVars { apps.${name}.enable = true; }
+            );
           };
           app = k8s.settingsOf name { enable = true; };
           k = k8s.kubernetesArgs name app;

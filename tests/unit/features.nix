@@ -10,6 +10,7 @@
   mkTestLab,
   object,
   pkgs,
+  refused,
   secretsScript,
 }:
 
@@ -185,10 +186,7 @@
       values =
         lab: app: rel:
         lab.nixidyEnv.config.applications.${app}.helm.releases.${rel}.values;
-      refused =
-        o:
-        !(builtins.tryEval (mkTestLab { overrides.overrides = o; }).nixidyEnv.environmentPackage.drvPath)
-        .success;
+      refusedWith = o: refused { overrides.overrides = o; };
       messages =
         o:
         map (a: a.message) (
@@ -217,8 +215,8 @@
       (is (
         (master lab).time.timeZone == "Asia/Almaty"
       ) "overrides.nixos reaches the nodes, over nixlab's")
-      (is (refused { traefk.values.x = 1; }) "a misspelled app is refused, not made")
-      (is (refused { monitoring.values.x = 1; }) "a release the app doesn't have is refused")
+      (is (refusedWith { traefk.values.x = 1; }) "a misspelled app is refused, not made")
+      (is (refusedWith { monitoring.values.x = 1; }) "a release the app doesn't have is refused")
     ];
 
 }

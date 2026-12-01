@@ -10,6 +10,7 @@
   mkTestLab,
   object,
   pkgs,
+  refused,
   typedVars,
   variants,
 }:
@@ -23,29 +24,27 @@
       obj =
         app: kind: lib.findFirst (o: o.kind == kind) null lab.nixidyEnv.config.applications.${app}.objects;
       slice = obj "whoami" "EndpointSlice";
-      refused =
+      refusedWith =
         changes:
-        !(builtins.tryEval
-          (mkTestLab (
-            lib.recursiveUpdate { overrides.nodes.tmaster.address = "192.168.1.10"; } {
-              extraAppModules = [
-                (
-                  { nixlab, ... }:
-                  nixlab.app (
-                    {
-                      name = "x";
-                      port = 8080;
-                      image = "x";
-                      runtime = "native";
-                      node = "tmaster";
-                    }
-                    // changes
-                  )
+        refused (
+          lib.recursiveUpdate { overrides.nodes.tmaster.address = "192.168.1.10"; } {
+            extraAppModules = [
+              (
+                { nixlab, ... }:
+                nixlab.app (
+                  {
+                    name = "x";
+                    port = 8080;
+                    image = "x";
+                    runtime = "native";
+                    node = "tmaster";
+                  }
+                  // changes
                 )
-              ];
-            }
-          )).nixidyEnv.environmentPackage.drvPath
-        ).success;
+              )
+            ];
+          }
+        );
     in
     expect "native-apps" [
       (is (
@@ -64,7 +63,7 @@
       (is (
         obj "whoami" "Deployment" == null && obj "k8sapp" "Deployment" != null
       ) "native: no pods; Kubernetes: as webApp")
-      (is (refused { auth = true; }) "auth = true on a native app is refused, not silently dropped")
+      (is (refusedWith { auth = true; }) "auth = true on a native app is refused, not silently dropped")
       (is
         (
           lib.hasInfix "--ctdir ORIGINAL --ctorigdstport 8080 -j nixlab-native" m.networking.firewall.extraCommands
@@ -161,8 +160,8 @@
         && lib.hasInfix "podman-whoami.service" (master labs.native-apps-monitored)
         .systemd.services.nixlab-native-apps-metrics.script
       ) "monitored: its unit's state goes to node-exporter")
-      (is (refused { node = "nope"; }) "an unknown node is refused")
-      (is (refused { runtime = "nativ"; }) "an unknown runtime is refused")
+      (is (refusedWith { node = "nope"; }) "an unknown node is refused")
+      (is (refusedWith { runtime = "nativ"; }) "an unknown runtime is refused")
     ];
 
   # Natively, webApp's settings carry over or are refused by name, never
@@ -231,14 +230,12 @@
           inherit args container;
           own = [ "name" ];
         }).errors;
-      refused =
+      refusedWith =
         changes:
-        !(builtins.tryEval
-          (mkTestLab {
-            overrides.nodes.tmaster.address = "192.168.1.10";
-            extraAppModules = [ (app changes) ];
-          }).nixidyEnv.environmentPackage.drvPath
-        ).success;
+        refused {
+          overrides.nodes.tmaster.address = "192.168.1.10";
+          extraAppModules = [ (app changes) ];
+        };
     in
     expect "native-settings" [
       (is (lib.all (o: lib.elem o c.extraOptions) [
@@ -288,17 +285,17 @@
             responseHeaders.A = "b";
           } true == [ ]
       ) "the error names the app and the setting (and what to do instead)")
-      (is (refused {
+      (is (refusedWith {
         vpnEgress.provider = "mullvad";
       }) "vpnEgress is refused natively (its traffic would go out directly)")
-      (is (refused { sidecars = [ { name = "x"; } ]; }) "sidecars are refused natively")
-      (is (refused { replicas = 2; }) "replicas other than 1 are refused natively")
-      (is (refused { tpyo = 1; }) "a typo is refused natively, as on Kubernetes")
-      (is (refused {
+      (is (refusedWith { sidecars = [ { name = "x"; } ]; }) "sidecars are refused natively")
+      (is (refusedWith { replicas = 2; }) "replicas other than 1 are refused natively")
+      (is (refusedWith { tpyo = 1; }) "a typo is refused natively, as on Kubernetes")
+      (is (refusedWith {
         image = null;
         nixos.services.uptime-kuma.enable = true;
       }) "container settings with a NixOS module are refused (set them in the module)")
-      (is (refused { resources.limits.memory = "1.5Gi"; }) "a quantity Podman can't take is refused")
+      (is (refusedWith { resources.limits.memory = "1.5Gi"; }) "a quantity Podman can't take is refused")
     ];
   native-settings-caddy =
     pkgs.runCommand "native-settings-caddy" { nativeBuildInputs = [ pkgs.caddy ]; }
@@ -392,12 +389,7 @@
       lab = labs.native-nas;
       m = master lab;
       w = lab.nixosConfigurations.tworker.config;
-      refused =
-        changes:
-        !(builtins.tryEval
-          (mkTestLab (lib.recursiveUpdate variants.native-nas { overrides = changes; }))
-          .nixidyEnv.environmentPackage.drvPath
-        ).success;
+      refusedWith = changes: refused (lib.recursiveUpdate variants.native-nas { overrides = changes; });
     in
     expect "native-nas" [
       (is (lib.any (
@@ -429,8 +421,8 @@
         ) m.systemd.mounts
         && lib.hasInfix "/tank/apps/shop/dbdata" m.systemd.services.nixlab-nas-pool.script
       ) "a Compose app's named volumes are on the NAS too (mounted, and made there)")
-      (is (refused { nas.enable = false; }) "stateOn = nas without the NAS is refused")
-      (is (refused { nodes.tmaster.address = null; }) "stateOn = nas needs the NAS node's address")
+      (is (refusedWith { nas.enable = false; }) "stateOn = nas without the NAS is refused")
+      (is (refusedWith { nodes.tmaster.address = null; }) "stateOn = nas needs the NAS node's address")
     ];
 
 }

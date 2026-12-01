@@ -141,6 +141,10 @@ let
         ;
     };
   mkTestLab = args: mkNixlab (testLabArgs args);
+  # Whether a lab renders (it isn't refused), and whether mkTestLab refuses
+  # these arguments.
+  renders = lab: (builtins.tryEval lab.nixidyEnv.environmentPackage.drvPath).success;
+  refused = args: !(renders (mkTestLab args));
   # A VM test's lab, with the VM tests' encrypted secrets (vm/secrets.yaml).
   mkVmLab = args: mkTestLab ({ secretsFile = ./vm/secrets.yaml; } // args);
 
@@ -1277,12 +1281,17 @@ let
       + lib.concatStrings (lib.mapAttrsToList (k: v: "  ${k}: ${builtins.toJSON v}\n") s.literals)
     ) env.config.nixlab.secrets.declared;
   secretsScript = lab: secretsScriptOf lab.nixidyEnv;
-  # vars.nix as typed settings (modules/vars), the way mkNixlab hands them
-  # to the modules (userVars).
-  typedVars = vars: (import ../modules/vars { inherit lib; } { inherit vars; }).vars;
-  # vars.nix -> internal settings, the way the modules see them.
-  k8sVars =
-    overrides: import ../modules/vars/derive.nix (typedVars (lib.recursiveUpdate baseVars overrides));
+  # vars.nix through its typed options (modules/vars: { vars, extraCatalog,
+  # extraVarsModules }): .vars, .check and .warnings.
+  typeVars = import ../modules/vars { inherit lib; };
+  # vars.nix as typed settings, the way mkNixlab hands them to the modules
+  # (userVars); typedVarsWith: with your catalog entries (extraCatalog).
+  typedVarsWith = extraCatalog: vars: (typeVars { inherit vars extraCatalog; }).vars;
+  typedVars = typedVarsWith null;
+  # A whole vars.nix -> internal settings, the way the modules see them;
+  # k8sVars: baseVars with these overrides.
+  derivedOf = vars: import ../modules/vars/derive.nix (typedVars vars);
+  k8sVars = overrides: derivedOf (lib.recursiveUpdate baseVars overrides);
 in
 {
   inherit
@@ -1290,10 +1299,14 @@ in
     templateSecretsData
     tools
     baseVars
+    typeVars
+    typedVarsWith
     typedVars
     testSecrets
     testLabArgs
     mkTestLab
+    renders
+    refused
     mkVmLab
     vmNode
     soloMaster
@@ -1329,6 +1342,7 @@ in
     foreignLab
     secretsScriptOf
     secretsScript
+    derivedOf
     k8sVars
     ;
 }

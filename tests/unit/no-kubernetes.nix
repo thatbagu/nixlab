@@ -6,6 +6,7 @@
   lib,
   master,
   mkTestLab,
+  refused,
   variants,
 }:
 
@@ -98,24 +99,6 @@
         lib.recursiveUpdate variants.no-kubernetes { overrides.cloudflare.enable = false; }
       );
       mi = master internal;
-      refused =
-        !(builtins.tryEval
-          (mkTestLab (
-            variants.no-kubernetes
-            // {
-              extraAppModules = [
-                (
-                  { nixlab, ... }:
-                  nixlab.webApp {
-                    name = "kubeapp";
-                    image = "x";
-                    port = 80;
-                  }
-                )
-              ];
-            }
-          )).nixidyEnv.environmentPackage.drvPath
-        ).success;
     in
     expect "no-kubernetes" [
       (is (!m.services.k3s.enable) "no k3s")
@@ -209,7 +192,21 @@
           )).system.build.toplevel.drvPath
         ).success
       ) "exposure: the tunnel refuses lan apps (it hides the clients' addresses)")
-      (is refused "a Kubernetes app is refused without Kubernetes")
+      (is (refused (
+        variants.no-kubernetes
+        // {
+          extraAppModules = [
+            (
+              { nixlab, ... }:
+              nixlab.webApp {
+                name = "kubeapp";
+                image = "x";
+                port = 80;
+              }
+            )
+          ];
+        }
+      )) "a Kubernetes app is refused without Kubernetes")
       (is (
         let
           c = master (

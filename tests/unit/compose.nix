@@ -6,6 +6,7 @@
   lib,
   master,
   mkTestLab,
+  refused,
   variants,
 }:
 
@@ -18,21 +19,19 @@
       of = kind: lib.filter (o: o.kind == kind) objs;
       pod = (lib.head (of "Deployment")).spec.template.spec;
       c = n: lib.findFirst (x: x.name == n) null pod.containers;
-      refused =
+      refusedFile =
         f:
-        !(builtins.tryEval
-          (mkTestLab {
-            extraAppModules = [
-              (
-                { nixlab, ... }:
-                nixlab.composeApp {
-                  name = "x";
-                  file = f;
-                }
-              )
-            ];
-          }).nixidyEnv.environmentPackage.drvPath
-        ).success;
+        refused {
+          extraAppModules = [
+            (
+              { nixlab, ... }:
+              nixlab.composeApp {
+                name = "x";
+                file = f;
+              }
+            )
+          ];
+        };
     in
     expect "compose-app" [
       (is (
@@ -100,8 +99,8 @@
         lib.elem "shop.yourdomain.example.com" lab.nixidyEnv.config.nixlab.gateway.hosts
         && of "HTTPRoute" != [ ]
       ) "it gets a route")
-      (is (refused ../compose/bind-mount.yml) "a bind mount is refused")
-      (is (refused ../compose/privileged.yml) "a Compose key nixlab can't carry over (privileged) is refused, not dropped")
+      (is (refusedFile ../compose/bind-mount.yml) "a bind mount is refused")
+      (is (refusedFile ../compose/privileged.yml) "a Compose key nixlab can't carry over (privileged) is refused, not dropped")
       (is (
         let
           ex = mkTestLab {
@@ -166,24 +165,6 @@
       cs = m.virtualisation.oci-containers.containers;
       dirs = map (d: d.directory or d) m.environment.persistence."/persist".directories;
       objs = lab.nixidyEnv.config.applications.shop.objects;
-      refused =
-        !(builtins.tryEval
-          (mkTestLab (
-            lib.recursiveUpdate variants.compose-native {
-              extraAppModules = [
-                (
-                  { nixlab, ... }:
-                  nixlab.composeApp {
-                    name = "x";
-                    file = ../compose/bind-mount.yml;
-                    runtime = "native";
-                    node = "tmaster";
-                  }
-                )
-              ];
-            }
-          )).nixidyEnv.environmentPackage.drvPath
-        ).success;
     in
     expect "compose-native" [
       (is (
@@ -231,7 +212,21 @@
         && !(lib.any (o: o.kind == "Deployment") objs)
         && (lib.head (lib.findFirst (o: o.kind == "EndpointSlice") null objs).ports).port == 8080
       ) "routed to the node, no pods")
-      (is refused "a bind mount is refused natively too")
+      (is (refused (
+        lib.recursiveUpdate variants.compose-native {
+          extraAppModules = [
+            (
+              { nixlab, ... }:
+              nixlab.composeApp {
+                name = "x";
+                file = ../compose/bind-mount.yml;
+                runtime = "native";
+                node = "tmaster";
+              }
+            )
+          ];
+        }
+      )) "a bind mount is refused natively too")
       (is (
         let
           ex = master (
@@ -270,26 +265,22 @@
             "--tmpfs=/tmp"
           ]
       ) "natively the same keys become Podman options (devices: the app container's)")
-      (is (
-        !(builtins.tryEval
-          (mkTestLab (
-            lib.recursiveUpdate variants.compose-native {
-              extraAppModules = [
-                (
-                  { nixlab, ... }:
-                  nixlab.composeApp {
-                    name = "x";
-                    file = ../compose/docker-compose.yml;
-                    runtime = "native";
-                    node = "tmaster";
-                    vpnEgress.provider = "mullvad";
-                  }
-                )
-              ];
-            }
-          )).nixidyEnv.environmentPackage.drvPath
-        ).success
-      ) "webApp settings it can't carry natively (vpnEgress) are refused")
+      (is (refused (
+        lib.recursiveUpdate variants.compose-native {
+          extraAppModules = [
+            (
+              { nixlab, ... }:
+              nixlab.composeApp {
+                name = "x";
+                file = ../compose/docker-compose.yml;
+                runtime = "native";
+                node = "tmaster";
+                vpnEgress.provider = "mullvad";
+              }
+            )
+          ];
+        }
+      )) "webApp settings it can't carry natively (vpnEgress) are refused")
     ];
 
 }

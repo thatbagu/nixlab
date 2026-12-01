@@ -11,6 +11,8 @@
   mkTestLab,
   object,
   pkgs,
+  refused,
+  renders,
   variants,
 }:
 
@@ -40,8 +42,6 @@ let
   ssoVpn = mkTestLab (variants.sso // { extraAppModules = [ (vpnApp { }) ]; });
   appsOnly = mkTestLab { extraAppModules = [ (vpnApp { }) ]; };
   edgeVpn = mkTestLab (variants.edge // { extraAppModules = [ (vpnApp { }) ]; });
-  renders = lab: (builtins.tryEval lab.nixidyEnv.environmentPackage.drvPath).success;
-  refused = args: !(renders (mkTestLab args));
   deployment = lab: (object lab "wireguard" "Deployment" "wireguard").spec.template.spec;
   caddy = lab: lib.findFirst (c: c.name == "caddy") null (deployment lab).containers;
   certsVolume = lab: lib.findFirst (v: v.name == "certs") null (deployment lab).volumes;
@@ -363,40 +363,34 @@ in
       ) "exposure: Pi-hole's and Grafana's pages are lan")
       (is labs.default.nixidyEnv.config.applications.traefik.helm.releases.traefik.values.providers.kubernetesCRD.enabled "exposure: Traefik reads the allow-lists (its CRD provider is on with a lan route)")
       # The client's own address reaches the gateway.
-      (is (
-        !(builtins.tryEval
-          (mkTestLab (
-            variants.exposure
-            // {
-              overrides = variants.exposure.overrides // {
-                metallb.enable = false;
-              };
-            }
-          )).nixidyEnv.environmentPackage.drvPath
-        ).success
+      (is (refused
+        (
+          variants.exposure
+          // {
+            overrides = variants.exposure.overrides // {
+              metallb.enable = false;
+            };
+          }
+        )
       ) "exposure = \"lan\" is refused with servicelb on several nodes (it hides the clients' addresses)")
       (is (
-        !(builtins.tryEval
-          (mkTestLab (
-            variants.exposure
-            // {
-              overrides = variants.exposure.overrides // {
-                tunnel = {
-                  enable = true;
-                  server = "vps.example.com:2333";
-                };
+        refused (
+          variants.exposure
+          // {
+            overrides = variants.exposure.overrides // {
+              tunnel = {
+                enable = true;
+                server = "vps.example.com:2333";
               };
-            }
-          )).nixidyEnv.environmentPackage.drvPath
-        ).success
-        && (builtins.tryEval
-          (mkTestLab {
-            overrides.tunnel = {
-              enable = true;
-              server = "vps.example.com:2333";
             };
-          }).nixidyEnv.environmentPackage.drvPath
-        ).success
+          }
+        )
+        && renders (mkTestLab {
+          overrides.tunnel = {
+            enable = true;
+            server = "vps.example.com:2333";
+          };
+        })
       ) "the tunnel refuses lan apps (it hides the clients' addresses), not nixlab's own pages")
       # Cilium's gateway: lan routes on the lan Gateway, at its own address.
       (is
@@ -458,14 +452,12 @@ in
         ]
       ) "Cilium's gateway: both Gateways redirect HTTP to HTTPS")
       (is (
-        !(builtins.tryEval
-          (mkTestLab (
-            variants.cilium-gateway
-            // {
-              overrides = removeAttrs variants.cilium-gateway.overrides [ "lanGatewayIp" ];
-            }
-          )).nixidyEnv.environmentPackage.drvPath
-        ).success
+        refused (
+          variants.cilium-gateway
+          // {
+            overrides = removeAttrs variants.cilium-gateway.overrides [ "lanGatewayIp" ];
+          }
+        )
         &&
           lib.elem "lanGatewayIp (192.168.1.193) is also nginxIp: give the lan gateway an address of its own"
             (k8sVars { lanGatewayIp = "192.168.1.193"; }).errors

@@ -6,6 +6,7 @@
   lib,
   master,
   mkTestLab,
+  refused,
 }:
 
 {
@@ -246,22 +247,6 @@
         (lib.findFirst (o: o.kind == "Deployment") null lab.nixidyEnv.config.applications.zigbee.objects)
         .spec.template.spec;
       c = lib.head pod.containers;
-      refused =
-        !(builtins.tryEval
-          (mkTestLab {
-            extraAppModules = [
-              (
-                { nixlab, ... }:
-                nixlab.webApp {
-                  name = "x";
-                  image = "x";
-                  port = 1;
-                  devices = [ "/dev/ttyUSB0" ];
-                }
-              )
-            ];
-          }).nixidyEnv.environmentPackage.drvPath
-        ).success;
     in
     expect "devices" [
       (is (
@@ -281,7 +266,19 @@
       (is (
         (master lab).virtualisation.oci-containers.containers.serial.devices == [ "/dev/ttyACM0" ]
       ) "natively, Podman gets the device")
-      (is refused "devices without node are refused")
+      (is (refused {
+        extraAppModules = [
+          (
+            { nixlab, ... }:
+            nixlab.webApp {
+              name = "x";
+              image = "x";
+              port = 1;
+              devices = [ "/dev/ttyUSB0" ];
+            }
+          )
+        ];
+      }) "devices without node are refused")
     ];
 
 }
