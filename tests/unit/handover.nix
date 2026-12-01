@@ -553,8 +553,12 @@ in
           succeed = "${fresh}; ${nativeTakeover} && grep -qx 'nixlab_handover_waiting{app=\"app\",side=\"native\",role=\"takeover\"} 0' ${metric}-takeover.prom && ! grep -q restore calls";
         }
         {
+          desc = "and the marker says its data lives there, for the other side";
+          succeed = "grep -qx side=native ${marker} && grep -qx taken=1 ${marker}";
+        }
+        {
           desc = "nothing to hand over: the retire step does nothing";
-          succeed = "${kubeRetire} && [ ! -e $FAKE_S3/ns-app.handover ]";
+          succeed = "${fresh}; ${kubeRetire} && [ ! -e $FAKE_S3/ns-app.handover ]";
         }
         {
           desc = "data on Kubernetes, the app now native: a final snapshot, the marker for native, the path stamped";
@@ -589,6 +593,23 @@ in
             grep -qx 'nixlab_handover_conflict{app="app",side="native",role="takeover"} 1' ${metric}-takeover.prom
             grep -qx taken=0 ${marker}
           '';
+        }
+        {
+          desc = "data of its own, older than a handover the other side took: a conflict too";
+          succeed = ''
+            ${fresh}; echo new > kube/data/file; ${kubeRetire}; ${nativeTakeover}
+            rm kube/data/.nixlab-retired
+            rc=0; ${kubeTakeover} 2>err || rc=$?
+            [ $rc = 3 ] && grep -q 'older than that' err && [ "$(cat kube/data/file)" = new ]
+          '';
+        }
+        {
+          desc = "the data's side knowing nothing of a switch (an upgrade): it starts, and says where the data lives";
+          succeed = "${fresh}; echo old > kube/data/file; ${kubeTakeover} && grep -qx side=kubernetes ${marker}";
+        }
+        {
+          desc = "then a switch: the empty side waits for the data, which is handed over";
+          succeed = "( sleep 1; ${kubeRetire} ) & ${nativeTakeover}; wait; [ \"$(cat native/app/file)\" = old ]";
         }
         {
           desc = "no marker, but backups elsewhere: it waits, then starts empty, loudly";

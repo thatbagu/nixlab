@@ -328,6 +328,14 @@ rec {
         say "restored handover $m_id"
       }
 
+      # present: the marker says the data lives here (written once, so the
+      # other side, if the app goes there, knows to wait for it).
+      present() {
+        if ! write_marker "$side" "$side" "$(date -u +%Y%m%dT%H%M%SZ)-$side" 1 ""; then
+          say "can't write the handover marker (it says where the data lives)"
+        fi
+      }
+
       takeover() {
         mrc=0
         read_marker || mrc=$?
@@ -355,7 +363,14 @@ rec {
           return 0
         fi
         if [ "$live" = 1 ]; then
+          if [ "$mrc" = 0 ] && [ "$m_side" = "$other" ]; then
+            conflict=1
+            report conflict "$m_id"
+            say "CONFLICT: its data was handed over to $other ($m_id), but this side has data of its own, older than that: not starting on it. Keep the newer data: empty these paths (the other side hands it over). Keep these: delete the marker repository $marker. (docs: Switching an app between Kubernetes and native)"
+            exit 3
+          fi
           if [ "$mrc" = 2 ]; then say "can't read the handover marker: starting with the data here"; fi
+          if [ "$mrc" = 1 ]; then present; fi
           report ok
           return 0
         fi
@@ -376,6 +391,7 @@ rec {
           if [ -n "$old" ] && has_snapshots "$old"; then expect=1; fi
         fi
         if [ "$expect" = 0 ]; then
+          present
           report ok new
           return 0
         fi
