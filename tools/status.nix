@@ -15,10 +15,9 @@
 }:
 
 let
-  addressOf = nixlab.nodes.sshAddress;
-  nodes = lib.attrValues vars.nodes;
-  masters = lib.filter (n: n.master or false) nodes;
-  user = vars.username;
+  # Reaching the nodes and the cluster (shared with nixlab exec).
+  cluster = import ./cluster.nix { inherit lib nixlab vars; };
+  inherit (cluster) addressOf nodes;
   # The catalog's apps and where each runs (from vars.nix: shown even when no
   # node answers).
   catalog = import ../modules/k8s/catalog.nix {
@@ -50,10 +49,8 @@ mkTool {
     coreutils
   ];
   text = ''
-    SSH=''${NIXLAB_SSH:-ssh}
-    on() { $SSH -o BatchMode=yes -o ConnectTimeout=5 ${lib.escapeShellArg user}@"$1" "$2"; }
+    ${cluster.shell}
     section() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
-    masters=(${lib.concatMapStringsSep " " (n: lib.escapeShellArg (addressOf n)) masters})
     [[ ''${#masters[@]} -gt 0 ]] || { echo "No masters in vars.nix." >&2; exit 1; }
 
     ${lib.optionalString (catalogLines != [ ]) ''
@@ -92,7 +89,7 @@ mkTool {
     for m in "''${masters[@]}"; do
       on "$m" true 2>/dev/null || continue
       on "$m" 'bash -s' <<'REMOTE'
-    export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+    export KUBECONFIG=${cluster.kubeconfig}
     rc=0
     # kubectl's output, or its error (on stderr, marked as one).
     k() { local out; if out=$(kubectl "$@" 2>&1); then [ -z "$out" ] || printf '%s\n' "$out"; else printf 'ERROR: kubectl %s: %s\n' "$*" "$out" >&2; rc=1; return 1; fi; }

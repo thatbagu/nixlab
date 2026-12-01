@@ -1,8 +1,10 @@
 # What the tools need to know about the apps, from the render: each native
-# app and each Kubernetes app's volumes (move-app), and every route (routes).
-# With pkgs and userVars, NixOS-module apps (native ones, and the catalog's
-# on Kubernetes) also get nativeDirs: each state path as their node keeps it
-# (lib/native-state.nix: DynamicUser services under /var/lib/private).
+# app (move-app, exec) with the systemd unit it runs as, each Kubernetes
+# app's volumes (move-app) and its workload (exec), and every route
+# (routes). With pkgs and userVars, NixOS-module apps (native ones, and the
+# catalog's on Kubernetes) also get nativeDirs: each state path as their node
+# keeps it (lib/native-state.nix: DynamicUser services under
+# /var/lib/private).
 {
   lib,
   config,
@@ -14,14 +16,9 @@
 
 let
   nativeState = import ../native-state.nix { inherit lib; };
+  servicesOf = module: nativeState.servicesOf { inherit pkgs module stateVersion; };
   dirsOf =
-    module: state:
-    let
-      dynamic = nativeState.dynamicStateDirs (
-        nativeState.servicesOf { inherit pkgs module stateVersion; }
-      );
-    in
-    lib.genAttrs state (nativeState.persisted dynamic);
+    services: state: lib.genAttrs state (nativeState.persisted (nativeState.dynamicStateDirs services));
   catalog =
     if userVars == null then
       null
@@ -38,22 +35,40 @@ let
         map (
           a:
           lib.nameValuePair a.name (
-            dirsOf (catalog.nixosOf a.name a.settings) (lib.attrNames (catalog.stateOf a.name a.settings))
+            dirsOf (servicesOf (catalog.nixosOf a.name a.settings)) (
+              lib.attrNames (catalog.stateOf a.name a.settings)
+            )
           )
         ) catalog.kubernetesApps
       );
 in
 {
+  # unit: the systemd unit it runs as (Podman's, or its NixOS module's:
+  # lib/native-state.nix unitOf; without pkgs, the unit named like it).
   native = lib.mapAttrs (
     _: a:
+    let
+      services = servicesOf a.nixos;
+      withPkgs = pkgs != null && a.nixos != null;
+    in
     removeAttrs a [
       "nixos"
       "_module"
     ]
     // {
       module = a.nixos != null;
+      unit =
+        if a.nixos == null then
+          "podman-${a.name}.service"
+        else if withPkgs then
+          nativeState.unitOf {
+            inherit (a) name state;
+            inherit services;
+          }
+        else
+          "${a.name}.service";
     }
-    // lib.optionalAttrs (pkgs != null && a.nixos != null) { nativeDirs = dirsOf a.nixos a.state; }
+    // lib.optionalAttrs withPkgs { nativeDirs = dirsOf services a.state; }
   ) config.nixlab.nativeApps;
   # The catalog's apps (with userVars): how each one's data goes between
   # its runtimes (stateMap, migrate, move: modules/k8s/catalog.nix handover).
@@ -85,6 +100,35 @@ in
               }) ((lib.head pod.containers).volumeMounts or [ ])
             );
       }
+    ) config.applications
+  );
+  # The workload each app on Kubernetes runs as (exec): the Deployment or
+  # StatefulSet named like the app, else labelled with its name, else the
+  # first; kind as kubectl takes it (deploy, sts); its container named like
+  # it (webApp's), else the first (not a sidecar or an init container).
+  workloads = lib.filterAttrs (_: w: w != null) (
+    lib.mapAttrs (
+      name: app:
+      let
+        all = lib.filter (o: o.kind == "Deployment" || o.kind == "StatefulSet") app.objects;
+        first = list: if list == [ ] then null else lib.head list;
+        named = lib.filter (o: o.metadata.name == name) all;
+        labelled = lib.filter (o: o.metadata.labels."app.kubernetes.io/name" or null == name) all;
+        w = first (named ++ labelled ++ all);
+        containers = w.spec.template.spec.containers or [ ];
+        c = first (
+          lib.filter (c: c.name == name || c.name == w.metadata.name) containers ++ containers
+        );
+      in
+      if w == null || config.nixlab.nativeApps ? ${name} then
+        null
+      else
+        {
+          namespace = w.metadata.namespace or app.namespace or name;
+          kind = if w.kind == "Deployment" then "deploy" else "sts";
+          inherit (w.metadata) name;
+          container = if c == null then null else c.name;
+        }
     ) config.applications
   );
   # Every HTTPRoute, and every vpn app (served by the VPN, without one): its

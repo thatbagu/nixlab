@@ -182,6 +182,12 @@ let
         details = "Every node, the apps, certificates, backups and Longhorn's volumes, over SSH. Read-only.";
       }
       {
+        name = "exec";
+        usage = "nixlab exec [--dry-run] <app> [command...]";
+        about = "A shell in an app, or one command in it";
+        details = "Wherever it runs: on Kubernetes (its main container, from the first master that answers), in its Podman container on its node, or inside a NixOS module's running service (its user, mounts and environment). A command runs without a terminal unless yours is one, and exits with its status: it pipes. --dry-run: print what it would run.";
+      }
+      {
         name = "new-app";
         usage = "nixlab new-app <name> <image> <port>";
         about = "Add an app (apps/<name>.nix)";
@@ -261,6 +267,7 @@ else
       rekey = import ./rekey.nix args;
       secrets = import ./secrets.nix args;
       status = import ./status.nix args;
+      exec = import ./exec.nix args;
       upgrade = import ./upgrade.nix args;
       move-app = import ./move-app.nix args;
       routes = import ./routes.nix args;
