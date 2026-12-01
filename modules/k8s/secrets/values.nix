@@ -43,8 +43,15 @@ in
   auth_client_id.external = "the OAuth client ID from your login provider (auth.provider), with https://login.${vars.domain}/oauth2/callback as its callback URL";
   auth_client_secret.external = "that OAuth client's secret";
   cloudflare_token.external = "a Cloudflare API token with Zone:DNS:Edit for ${vars.domain} (https://dash.cloudflare.com/profile/api-tokens)";
-  backup_s3_access_key_id.external = "your S3 access key ID (backups)";
+  backup_s3_access_key_id.external =
+    if vars.backups.appendOnly then
+      "your S3 access key ID (backups), of a key that can't delete (backups.appendOnly; docs/backups.md: Key scoping)"
+    else
+      "your S3 access key ID (backups)";
   backup_s3_secret_access_key.external = "your S3 secret access key (backups)";
+  # backups.appendOnly: in secrets.yaml, for the master only.
+  backup_prune_s3_access_key_id.external = "the access key ID of a second S3 key, with delete rights, that only the master gets and prunes old backups with (backups.appendOnly; backup_s3_* then needs none: docs/backups.md)";
+  backup_prune_s3_secret_access_key.external = "that prune key's secret access key";
   monitoring_telegram_bot_token.external = "your Telegram bot's token (@BotFather)";
   monitoring_discord_webhook_url.external = "your Discord channel's webhook URL";
   monitoring_smtp_password.external = "the password of your SMTP account (email alerts)";

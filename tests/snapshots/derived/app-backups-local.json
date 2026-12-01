@@ -2,6 +2,7 @@
   "apiServer": null,
   "argocd": true,
   "backups": {
+    "appendOnly": false,
     "apps": {
       "enable": true,
       "retain": {
@@ -20,8 +21,30 @@
     "dumpSchedule": "30 1 * * *",
     "enable": false,
     "errors": [],
+    "etcd": {
+      "enable": true,
+      "retain": 28,
+      "schedule": "0 */6 * * *"
+    },
+    "etcdSnapshots": {
+      "bucket": "homelab-backup",
+      "endpoint": "r2.example.com",
+      "folder": "longhorn/etcd",
+      "insecure": false,
+      "region": "auto",
+      "retain": 28,
+      "schedule": "0 */6 * * *"
+    },
+    "immutable": {
+      "days": 0
+    },
     "isNfs": false,
     "isS3": true,
+    "keysFile": "_shared/backup-credentials",
+    "maintenance": {
+      "schedule": "*-*-* 07:00:00"
+    },
+    "needsMaintenance": true,
     "needsS3Keys": false,
     "nfsPath": null,
     "nfsServer": null,
@@ -39,6 +62,14 @@
     "retain": 14,
     "s3Endpoint": "https://r2.example.com",
     "s3EndpointInUse": "https://r2.example.com",
+    "s3Location": {
+      "bucket": "homelab-backup",
+      "endpoint": "https://r2.example.com",
+      "host": "https://r2.example.com",
+      "path": "longhorn",
+      "region": "auto",
+      "root": "homelab-backup/longhorn"
+    },
     "schedule": "0 2 * * *",
     "target": "s3://homelab-backup@auto/longhorn"
   },
@@ -206,6 +237,7 @@
     "wireguard": "wireguard-system"
   },
   "nativeVpn": false,
+  "networkPolicies": true,
   "networkStack": "flannel",
   "piholeIp": "192.168.1.250",
   "renderedBranch": "k8s-rendered",

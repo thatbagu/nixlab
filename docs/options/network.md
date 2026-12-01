@@ -51,6 +51,14 @@ The pod network and how services get LAN addresses.
   <br>*one of "flannel", "cilium"*, default `"flannel"`
 
 
+## `networkPolicies`
+
+Apps are isolated from each other: each app's namespace lets in only the gateway, the VPN (vpn apps), the status page, monitoring, its own pods and the apps it names in allowFrom (docs: Adding Apps, Isolation).
+
+- **`networkPolicies.enable`**: Render the apps' NetworkPolicies (off: any pod in the cluster reaches any app).
+  <br>*boolean*, default `true`
+
+
 ## `lan`
 
 Your home network.

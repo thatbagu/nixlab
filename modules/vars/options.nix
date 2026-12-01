@@ -249,6 +249,17 @@ in
             default = false;
             description = "A login page in front of the app (vars.nix auth: only people in auth.allowedEmails get in). Kubernetes only. For apps with a login of their own, and not for apps reached by other clients than a browser (e.g. Forgejo: git over HTTPS couldn't get through).";
           };
+          allowFrom = mkOption {
+            type = types.nullOr (types.listOf types.str);
+            default = null;
+            example = [ "homepage" ];
+            description = "On Kubernetes: the namespaces (another app's: its name) whose pods may connect to this app, besides the gateway, the VPN, the status page and monitoring (apps are isolated from each other: networkPolicies). Default: none.";
+          };
+          isolation = mkOption {
+            type = types.nullOr types.bool;
+            default = null;
+            description = "On Kubernetes: false lets every pod in the cluster connect to the app's namespace (no isolation), for an app that something unusual must reach. Default: isolated (networkPolicies.enable).";
+          };
           sso = mkOption {
             type = types.nullOr types.bool;
             default = null;
@@ -386,6 +397,12 @@ in
         description = "The network stack: flannel with MetalLB, or Cilium (eBPF: replaces kube-proxy, enforces network policy, gives services their addresses itself; needs the first master's address). See modules/k8s/backends/network/.";
       };
     };
+    networkPolicies =
+      section
+        "Apps are isolated from each other: each app's namespace lets in only the gateway, the VPN (vpn apps), the status page, monitoring, its own pods and the apps it names in allowFrom (docs: Adding Apps, Isolation)."
+        {
+          enable = enable "Render the apps' NetworkPolicies (off: any pod in the cluster reaches any app)." true;
+        };
     certManager = section "cert-manager: TLS certificates." {
       enable = withKube "Issue certificates (Let's Encrypt with Cloudflare, otherwise an internal CA).";
     };
@@ -566,6 +583,26 @@ in
         s3Endpoint = str "An S3-compatible service's endpoint for it (empty: AWS)." "";
         schedule = str "When (cron, in the nodes' time zone)." "0 5 * * *";
       };
+      appendOnly = enable "The cluster's S3 keys can't delete backups: create backup_s3_* without delete rights (docs: Backups), and old backups are pruned from the master, with a second key (backup_prune_s3_*) the cluster never gets. Needs an nfs:// target if Longhorn backs up (it prunes its own backups)." false;
+      immutable =
+        section "Object Lock on the bucket (docs: Backups): you turn it on when you create the bucket."
+          {
+            days = count "How long each object version is locked (0: no Object Lock). The off-site copy sets it on what it uploads; for the rest it's the bucket's default retention." 0;
+          };
+      etcd =
+        section
+          "The control plane's snapshots (k3s' etcd) to the S3 target (or the off-site one), under <path>/etcd. Masters with etcd only (not profile = \"single\": SQLite)."
+          {
+            enable = enable "Take them when backups (or per-app backups) go to S3." true;
+            schedule = str "When (cron, in the nodes' time zone)." "0 */6 * * *";
+            retain = count "How many snapshots of each master the bucket keeps." 28;
+          };
+      maintenance =
+        section
+          "The master's backup maintenance: checks the repositories (restic check), counts what's off-site, and with appendOnly prunes."
+          {
+            schedule = str "When (systemd calendar, in the nodes' time zone): after the nightly backups and upgrades." "*-*-* 07:00:00";
+          };
       apps =
         section
           "Per-app backups: each app's volumes on their own, with restic, to the S3 target (or the off-site one). Independent of Longhorn's (backups.enable), so they work on one machine too."
@@ -667,6 +704,11 @@ in
         type = types.ints.positive;
         default = 15;
         description = "nightly, with Kubernetes: how long a node may take to move its pods elsewhere before a reboot; if they haven't left by then, it doesn't reboot (the new system starts at its next boot).";
+      };
+      imageSwitch = mkOption {
+        type = types.bool;
+        default = true;
+        description = "nightly, with Kubernetes: a node whose pod waits for a catalog app's NixOS image (built when the node switches: a newly enabled or changed app) switches to main by itself within a few minutes, without waiting for the night or for the nodes before it (but not while the rollout is held). It switches to all of main, not only the image: other pushed changes reach that node then too. It never reboots for it: a new kernel waits for the nightly reboot.";
       };
     };
     binaryCache =

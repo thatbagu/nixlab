@@ -110,6 +110,13 @@ let
       about = "Forget a reinstalled node's old Longhorn disk";
       details = "Its degraded volumes then rebuild onto the new disk; nixlab reinstall runs it.";
     }
+    ++ optional (config.nixlab.backupTools ? restoreEtcd) {
+      name = "restore-etcd";
+      package = config.nixlab.backupTools.restoreEtcd;
+      usage = "nixlab restore-etcd [<snapshot>] [--yes]";
+      about = "Restore the control plane from an off-site etcd snapshot";
+      details = "The newest by default; replaces every Kubernetes object (not the volumes' data). k3s stops meanwhile (docs/backups.md).";
+    }
     ++ optional (k8sVars.layers.longhorn && k8sVars.backups.enable) {
       name = "longhorn-prune-backups";
       package = import ./longhorn-prune.nix { inherit pkgs; };

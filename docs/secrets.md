@@ -42,9 +42,12 @@ Everything else is generated, so these are the only values you ever type:
 | `wireguard_server_endpoint` | without Cloudflare: the public IP or DNS name VPN clients connect to (with Cloudflare it's `vpn.<domain>`) |
 | `<user>_wg_public_key` | one per VPN user (`nixlab add-wg-user` stores it) |
 | `auth_client_id`, `auth_client_secret` | apps with `auth = true`: the OAuth client at your login provider ([Adding Apps](./adding-charts.md#requiring-a-login)) |
-| `backup_s3_access_key_id`, `backup_s3_secret_access_key` | an S3 backup target or off-site copy ([backups](./backups.md)) |
+| `backup_s3_access_key_id`, `backup_s3_secret_access_key` | an S3 backup target or off-site copy ([backups](./backups.md)); with `backups.appendOnly`, a key that can't delete |
+| `backup_prune_s3_access_key_id`, `backup_prune_s3_secret_access_key` | `backups.appendOnly`: the key that prunes old backups, with delete rights. It goes in `secrets.yaml`, for the master only, never in `secrets/k8s/` ([Backups the cluster can't delete](./backups.md#append-only-keys)) |
 | `monitoring_telegram_bot_token`, `monitoring_discord_webhook_url`, `monitoring_smtp_password`, `monitoring_ntfy_url`, `monitoring_webhook_url`, `monitoring_deadmans_switch_url` | each [notification channel](./monitoring.md#notifications) you turn on |
 | your apps' own values | each key an app's `secrets` names, unless it says `generate` |
+
+A few values are for the nodes only and must never reach the cluster: the prune key of `backups.appendOnly`, which can delete backups. `nixlab secrets` keeps those in **`secrets.yaml`** (top-level keys, like the k3s token), not in `secrets/k8s/`: `list` shows them as `(secrets.yaml: the nodes only)`, and `sync`, `set` and `get` work on them as on the rest. The master reads them with sops-nix.
 
 ## Your apps' Secrets
 

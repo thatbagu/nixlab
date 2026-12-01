@@ -12,6 +12,10 @@
 # - a deleted pod stops cleanly (systemd on SIGRTMIN+3, well within its
 #   grace period) and its replacement has the data
 # - a dead service restarts the pod (its liveness probe)
+# - a missing image switches the node by itself: with the image gone, the
+#   node's timer (nixlab-image-upgrade) starts its upgrade to main's new
+#   commit, at once and switch only (stand-ins for the build: the switch
+#   imports the image again), and the pod runs again
 # The image path isn't run anywhere else: this is its end-to-end check.
 {
   pkgs,
@@ -52,6 +56,29 @@ let
   pod = "${ns} get pod -l app.kubernetes.io/name=forgejo";
   # The pod's restarts (its liveness probe).
   restarts = "${pod} -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}'";
+  # Stand-ins for the upgrade's build (gate.nix's commands): main is at the
+  # commit in /run/test-main (c0 until a step moves it on); a switch imports
+  # Forgejo's image again, as the real one makes k3s import it.
+  upgradeStubs =
+    { config, ... }:
+    {
+      modules.autoUpgrade.testOverrides = {
+        nix = pkgs.writeShellScriptBin "nix" ''
+          printf '{"revision": "%s"}\n' "$(cat /run/test-main 2>/dev/null || echo c0)"
+        '';
+        nixos-rebuild = pkgs.writeShellScriptBin "nixos-rebuild" ''
+          echo "$*" >> /run/test-rebuild.log
+          [ "$1" = switch ] || exit 0
+          for f in ${
+            lib.concatMapStringsSep " " toString (
+              lib.filter (i: lib.hasInfix "forgejo" (i.name or "")) config.services.k3s.images
+            )
+          }; do
+            /run/current-system/sw/bin/k3s ctr -n k8s.io images import "$f"
+          done
+        '';
+      };
+    };
 in
 testLib.mkVmTest {
   name = "nixlab-nixos-images";
@@ -68,6 +95,7 @@ testLib.mkVmTest {
         # The platform's images; Forgejo's is built here (mkNixlab adds it).
         images = builtins.attrValues images;
       })
+      upgradeStubs
     ];
     networking.firewall.allowedTCPPorts = [ 7946 ];
     networking.firewall.allowedUDPPorts = [ 7946 ];
@@ -224,6 +252,43 @@ testLib.mkVmTest {
         }
       ];
     }
+    {
+      name = "a missing catalog image: the node switches by itself";
+      steps = [
+        {
+          desc = "the node checks its pods every few minutes";
+          succeed = "systemctl is-active nixlab-image-upgrade.timer";
+        }
+        {
+          desc = "main moves on (a new commit)";
+          succeed = "echo c1 > /run/test-main";
+        }
+        {
+          desc = "Forgejo's image goes, then its pod: the new pod can't get the image";
+          succeed = "k3s ctr -n k8s.io images ls -q | grep nixlab-catalog/forgejo | xargs k3s ctr -n k8s.io images rm && ${ns} delete pod -l app.kubernetes.io/name=forgejo --wait=true --timeout=120s";
+          timeout = 180;
+        }
+        {
+          desc = "the pod waits for the image";
+          waitUntil = "${pod} -o jsonpath='{.items[*].status.containerStatuses[*].state.waiting.reason}' | grep -E 'ErrImageNeverPull|ErrImagePull|ImagePullBackOff'";
+          timeout = 300;
+        }
+        {
+          desc = "the node's timer upgrades it to main's new commit, a switch (no boot, no reboot)";
+          waitUntil = "grep -c '^switch .*rev=c1#tmaster' /run/test-rebuild.log >/dev/null";
+          timeout = 600;
+        }
+        {
+          desc = "it went straight to the switch, and remembers the commit (once per commit)";
+          succeed = "! grep -q '^boot' /run/test-rebuild.log && [ \"$(cat /var/lib/nixlab/image-upgrade)\" = c1 ] && journalctl -u nixos-upgrade | grep -c 'Targeted: a catalog image' >/dev/null";
+        }
+        {
+          desc = "the image is back, and the pod runs again";
+          waitUntil = "${ns} rollout status deploy/forgejo --timeout=10s";
+          timeout = 600;
+        }
+      ];
+    }
   ];
 
   onFailure = [
@@ -231,5 +296,6 @@ testLib.mkVmTest {
     "${ns} describe pod -l app.kubernetes.io/name=forgejo | tail -40"
     "${ns} logs deploy/forgejo --tail=60"
     (inPod "${sysctl} --failed --no-pager")
+    "journalctl -u nixlab-image-upgrade -u nixos-upgrade --no-pager | tail -40"
   ];
 }

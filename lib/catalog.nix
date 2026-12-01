@@ -231,6 +231,8 @@ rec {
               "node"
               "exposure"
               "vpnGroups"
+              "allowFrom"
+              "isolation"
               "kubernetes"
               "native"
             ]

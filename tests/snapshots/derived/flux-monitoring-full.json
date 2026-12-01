@@ -2,6 +2,7 @@
   "apiServer": null,
   "argocd": false,
   "backups": {
+    "appendOnly": false,
     "apps": {
       "enable": false,
       "retain": {
@@ -20,8 +21,22 @@
     "dumpSchedule": "30 1 * * *",
     "enable": false,
     "errors": [],
+    "etcd": {
+      "enable": true,
+      "retain": 28,
+      "schedule": "0 */6 * * *"
+    },
+    "etcdSnapshots": null,
+    "immutable": {
+      "days": 0
+    },
     "isNfs": false,
     "isS3": true,
+    "keysFile": null,
+    "maintenance": {
+      "schedule": "*-*-* 07:00:00"
+    },
+    "needsMaintenance": false,
     "needsS3Keys": false,
     "nfsPath": null,
     "nfsServer": null,
@@ -39,6 +54,14 @@
     "retain": 14,
     "s3Endpoint": "",
     "s3EndpointInUse": "",
+    "s3Location": {
+      "bucket": "nixlab-backups",
+      "endpoint": "",
+      "host": "s3.us-east-1.amazonaws.com",
+      "path": "",
+      "region": "us-east-1",
+      "root": "nixlab-backups"
+    },
     "schedule": "0 2 * * *",
     "target": "s3://nixlab-backups@us-east-1/"
   },
@@ -206,6 +229,7 @@
     "wireguard": "wireguard-system"
   },
   "nativeVpn": false,
+  "networkPolicies": true,
   "networkStack": "flannel",
   "piholeIp": "192.168.1.250",
   "renderedBranch": "k8s-rendered",

@@ -93,7 +93,8 @@
   vm-tailscale = callTest ./tailscale.nix { };
   # NixOS VM test: the NAS (ZFS mirror, SMB, NFS, snapshots) (tests/vm/nas.nix).
   vm-nas = callTest ./nas.nix { };
-  # NixOS VM test: a per-app backup to S3 (rclone serve s3), and a restore
+  # NixOS VM test: a per-app backup to S3 (MinIO), append-only (a key that
+  # can't delete; the master prunes), a restore, an etcd snapshot off-site
   # (tests/vm/app-backups.nix).
   vm-app-backups = callTest ./app-backups.nix { };
   # The ready-made installer's pairing (tools/installer-pairing.nix), what
