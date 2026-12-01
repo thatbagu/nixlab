@@ -233,10 +233,20 @@ let
           services.k3s.images = map (
             a:
             img.image {
-              inherit pkgs;
+              # nixpkgs as the tag has it (its narHash): this node's
+              # overlays would change the image under the same tag, and
+              # differently on each node. (Its stateVersion is the
+              # image's own: oci.nix.)
+              pkgs =
+                if config.nixpkgs.overlays == [ ] then
+                  pkgs
+                else
+                  import inputs.nixpkgs {
+                    inherit (pkgs.stdenv.hostPlatform) system;
+                    config.allowUnfree = true;
+                  };
               inherit (a) name;
               nixos = c.imageNixosOf a.name a.settings;
-              inherit (config.system) stateVersion;
               tag = c.tagOf a.name a.settings;
             }
           ) nixosImages;
