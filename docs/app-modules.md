@@ -354,9 +354,9 @@ nixlab's own apps (the platform, the status page, ...) live in nixlab, not in yo
 | `vars.wireguardUsers` | `vars.nix` | attrset of VPN users |
 | `vars.gitRepository`, `vars.renderedBranch` | `vars.nix` | Argo CD source |
 | `vars.ipPools.metallb` | `vars.metallbPool` | `"192.168.1.192/26"` |
-| `vars.ipPools.nginxExternal` | `vars.nginxIp` | `"192.168.1.193"` |
-| `vars.ipPools.pihole` / `vars.piholeIp` | `vars.piholeIp` | `"192.168.1.250"` |
-| `vars.ipPools.wireguard` | `vars.wireguardIp` | `"192.168.1.194"` |
+| `vars.ipPools.nginxExternal` | `vars.nginxIp` | `"192.168.1.193"` (`null` when not set: it's needed only with the gateway on) |
+| `vars.ipPools.pihole` / `vars.piholeIp` | `vars.piholeIp` | `"192.168.1.250"` (`null` when not set: it's needed only with Pi-hole on) |
+| `vars.ipPools.wireguard` | `vars.wireguardIp` | `"192.168.1.194"` (`null` when not set: it's needed only with the VPN on) |
 | `vars.namespaces.<name>` | `vars/derived.nix` | `"monitoring"` |
 | `vars.tls.defaultIssuer` | `vars/derived.nix` | `"letsencrypt-prod"` (`"homelab-ca"` without Cloudflare) |
 | `vars.tls.stagingIssuer` | `vars/derived.nix` | `"letsencrypt-staging"` |

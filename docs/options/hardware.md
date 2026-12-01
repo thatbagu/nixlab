@@ -27,6 +27,8 @@ File shares on one node's disks (docs: NAS). More in the [guide](../nas.md), inc
   <br>*list of string*, default `[ ]`
 - **`nas.pool.layout`**: single, mirror, raidz1 or raidz2.
   <br>*string*, default `"mirror"`
+- **`nas.shares`**: The shares, by name.
+  <br>*attribute set of (open submodule of attribute set of anything)*, default `{ }`
 - **`nas.shares.<name>.readOnlyUsers`**: Of nas.users, who may only read it.
   <br>*list of string*, default `[ ]`
 - **`nas.shares.<name>.users`**: Of nas.users, who may read and write it.

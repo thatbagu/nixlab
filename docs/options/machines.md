@@ -33,6 +33,10 @@ The machines, each one a node: one machine with profile = "single", otherwise ma
   <br>*one of "x86_64-linux", "aarch64-linux"*, default `"x86_64-linux"`
 - **`nodes.<name>.tags`**: Colmena tags, for deploying to a group of nodes.
   <br>*list of string*, default `[ ]`
+- **`nodes.<name>.wakeOnLan`**: Wake the node over the network after a power cut: its network card's interface and MAC address (docs: Power).
+  <br>*null or (open submodule of attribute set of anything)*, default `null`
+- **`nodes.<name>.wakeOnLan.interface`**: The network card's interface on the node (ip link lists them), set up to wake on a packet.
+  <br>*string*
 - **`nodes.<name>.wakeOnLan.mac`**: The network card's MAC address.
   <br>*MAC address (like aa:bb:cc:dd:ee:ff)*
 
@@ -48,7 +52,7 @@ Disk encryption settings (docs: Encryption at Rest). More in the [guide](../encr
 k3s tuning (docs: Configuration, k3s). More in the [guide](../configuration.md#k3s), including settings not listed here.
 
 - **`k3s.deadNodeTolerationSeconds`**: How long pods stay on a node that stopped answering before they're started elsewhere (Kubernetes' default: 300).
-  <br>*unsigned integer, meaning >=0*, default `60`
+  <br>*unsigned integer (like 300)*, default `60`
 - **`k3s.leaderElection`**: Longer control-plane leader election, for masters on slow disks.
   <br>*null or (attribute set of string)*, default `null`
 - **`k3s.stableNodePasswords`**: Reinstalled workers rejoin with the same node password (new clusters only).
@@ -64,9 +68,9 @@ Upgrades of the nodes from gitRepository (docs: Updates). More in the [guide](..
 - **`autoUpgrade.mode`**: nightly: every node upgrades at night, one after another. continuous: every node deploys each new commit to main within a minute (comin), and stays on its last good system if a deploy fails.
   <br>*one of "nightly", "continuous"*, default `"nightly"`
 - **`autoUpgrade.pollSeconds`**: continuous: how often each node checks main for a new commit.
-  <br>*positive integer, meaning >0*, default `60`
+  <br>*positive integer, meaning &gt;0*, default `60`
 - **`autoUpgrade.staggerSeconds`**: continuous: each node deploys a new commit this much after the one before it, masters first (the nightly upgrade's order). 0: all at once.
-  <br>*unsigned integer, meaning >=0*, default `60`
+  <br>*unsigned integer, meaning &gt;=0*, default `60`
 
 
 ## `binaryCache`

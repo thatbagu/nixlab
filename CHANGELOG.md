@@ -38,13 +38,29 @@ Your settings are read once, typed, with their defaults in one place (`modules/v
 - **A wrong value is refused by its type**, with the setting's name: `vpn.subnet` (a /24), node addresses, `lanGatewayIp`, `cloudflare.publicIp` (IPv4), MAC addresses, disk device paths, time zones, `ssoUser`, `backups.apps.volumes`.
 - **On a cluster (not `profile = "single"`), `nginxIp`, `piholeIp` and `wireguardIp` are required** when the gateway, Pi-hole or the VPN is on: one left out used to stop the render with a missing attribute, now it says which setting.
 - **`wireguardUsers.<name>.enabled` defaults to false** (a user without it used to break the VPN).
-- **Your own checks:** modules in `extraVarsModules` can add `assertions` (as in NixOS); `assertions` and `_nixlab` are reserved names there.
+- **Your own checks:** modules in `extraVarsModules` can add `assertions` (as in NixOS); `assertions`, `_nixlab`, `signalProxy`, `telegramProxy` and `nextcloud` are reserved names there (the last three are removed settings, still recognized to say what replaced them).
+
+#### Settings: stricter where a mistake passed silently (#233)
+- **A VPN user takes only its own settings** (`ip`, `group`, `enabled`, `publicKeySecret`, `allowedIPs`, `description`, `ssoUser`): any other one is refused, with a suggestion (`enable`: "did you mean `enabled`?"), where it used to be ignored and the user silently left out of the VPN. Each user's `ip` is `.2` to `.254` of `vpn.subnet` (`.1` is the server), and enabled users each have their own: single sign-on tells VPN users apart by their address, so two users on one would sign in as each other.
+- **Stricter types:** `nginxIp`, `piholeIp` and `wireguardIp` are IPv4 addresses (like `lanGatewayIp`); `upstreamDns` can't be empty (without Pi-hole, the VPN's clients would get no DNS server); `monitoring.alerts.telegram.chatId` is a number (Alertmanager refused its whole configuration for a string, so no alert went anywhere), needed when Telegram alerts are on; `nodes.<name>.wakeOnLan` needs its `interface` (the power module always did).
 
 #### Catalog apps: `apps.<name>.nixos` is `apps.<name>.native`; app knobs are overrides (#225)
 - **`apps.<name>.nixos` is renamed `apps.<name>.native`** (no alias: the old name is refused). Rename it in `vars.nix`.
 - **`apps.vaultwarden.signups` and `apps.forgejo.signups` are gone:** sign-ups are a default of the app's NixOS form (off), overridden there: `apps.vaultwarden.native.services.vaultwarden.config.SIGNUPS_ALLOWED = true;`, or for Forgejo `apps.forgejo.native.services.forgejo.settings.service = { DISABLE_REGISTRATION = false; ALLOW_ONLY_EXTERNAL_REGISTRATION = false; };`.
 - **An app's settings are typed:** a wrong type (e.g. `apps.forgejo.mirrors = "https://...";`, or `apps.nextcloud.dataSize = 50;`) is refused, where it used to pass.
 - Images of the catalog apps whose entry changed (Forgejo, Nextcloud, Vaultwarden) get a new tag, so their pods restart once; the others keep theirs.
+
+### Fixes
+- **Settings, as vars.nix was read before #226's types (#233):**
+  - **Every mistake is listed at once again**: the values of the wrong type (each by name) together with the checks across settings, where #226 stopped at the first wrong value. A refused value is left out (its default used), so `nixlab doctor`, `status` and `install` still work with, say, a misspelled `timezone`.
+  - **A setting set to null means its default again** (vars.yaml's empty `routers:` with its items commented out, `backups.s3Endpoint = null`), where #226 refused it for about 40 settings; `tailscale.routers = null` no longer breaks the checks. `apps.<name>.kubernetes` and `.native` keep their nulls (a Helm value set to null).
+  - **`k3s.deadNodeTolerationSeconds = "300"`** (a number in quotes) is taken again.
+  - **No false "did you mean" for VPN users, NAS shares and DDNS records named like a setting** (a user `pi`, `tv` or `ip`): their settings are checked, not their names.
+  - **A disabled VPN user needs no `group`**; an enabled one without it is told to give one (it said `group = ""`).
+  - **An `assertions` in `vars.nix`** is pointed out as a setting nixlab doesn't have, not added to nixlab's checks.
+  - **The tunnel without the gateway** (`ingress.enable = false`) and no `nginxIp`: the message says to turn the tunnel off, not the gateway (off already).
+- **The backup schedules' descriptions (#233)** said UTC: `backups.schedule`, `dumpSchedule` and `offsite.schedule` run in the nodes' time zone (as `docs/backups.md` and the template say); only `backups.apps.schedule` is UTC.
+- **The Settings Reference (#233)** lists `cloudflare.ddns.records`, `nas.shares` and `nodes.<name>.wakeOnLan` (with `interface`) with their descriptions, the VPN users' settings, and shows `<namespace>/<claim>` (it read "list of /").
 
 ## v0.34.0: VPN-only apps, single sign-on for catalog apps, Nextcloud in the catalog
 

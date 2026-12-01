@@ -109,6 +109,8 @@ After running the script:
    };
    ```
 
+   A user takes only these settings (the [Settings Reference](./options/network.md#wireguardusers) lists them): a misspelled one (`enable` for `enabled`) is refused, not ignored. Each user needs an address of their own, `.2` to `.254` of `vpn.subnet` (`.1` is the server).
+
 2. Commit and push (`vars.nix`, `secrets.yaml` and `secrets/k8s/`). CI re-renders, Argo CD (or Flux) delivers the user's public key (the `nixlab-secrets` app syncs first), updates the WireGuard ConfigMap, and the pod restarts automatically (its template carries a checksum of the config).
 
 3. Send the client config to the user (the block printed by the script) privately: the private key in it **is** the user's identity. Anyone with the file can connect as them.

@@ -36,26 +36,40 @@ let
   };
   allVars = varsEval.vars;
 
-  # vars.nix mistakes (the failed checks across settings, modules/vars/derived.nix):
-  # nothing renders or builds until they're fixed, and every one is listed at once.
+  # vars.nix mistakes (wrong types and the failed checks across settings,
+  # modules/vars): nothing renders or builds until they're fixed, and every
+  # one is listed at once.
   errors =
-    allVars._nixlab.derived.errors
-    # The catalog (catalog/, vars.nix apps): names it has, and somewhere to run.
+    let
+      settingsErrors = allVars._nixlab.derived.errors;
+      # With settings refused, the catalog's checks may not evaluate (a
+      # refused setting is left out): theirs are listed if they do.
+      catalogErrors' = builtins.tryEval (builtins.deepSeq catalogErrors catalogErrors);
+    in
+    settingsErrors
     ++ (
-      let
-        c = catalogChecks;
-      in
-      map (n: "apps.${n}: there's no ${n} in nixlab's catalog (docs: App Catalog lists them)") c.unknown
-      ++ c.formErrors
-      ++ lib.concatMap (
-        n:
-        lib.optional (
-          (allVars.apps.${n}.node or null) == null
-          && c.defaultNode == null
-          && !(allVars.kubernetes.enable or true)
-        ) "apps.${n}: no node to run it on (give it apps.${n}.node, or a node master = true)"
-      ) (lib.attrNames (lib.filterAttrs (_: a: a.enable or false) (allVars.apps or { })))
+      if settingsErrors == [ ] then
+        catalogErrors
+      else if catalogErrors'.success then
+        catalogErrors'.value
+      else
+        [ ]
     );
+  # The catalog (catalog/, vars.nix apps): names it has, and somewhere to run.
+  catalogErrors =
+    let
+      c = catalogChecks;
+    in
+    map (n: "apps.${n}: there's no ${n} in nixlab's catalog (docs: App Catalog lists them)") c.unknown
+    ++ c.formErrors
+    ++ lib.concatMap (
+      n:
+      lib.optional (
+        (allVars.apps.${n}.node or null) == null
+        && c.defaultNode == null
+        && !(allVars.kubernetes.enable or true)
+      ) "apps.${n}: no node to run it on (give it apps.${n}.node, or a node master = true)"
+    ) (lib.attrNames (lib.filterAttrs (_: a: a.enable or false) (allVars.apps or { })));
   # The catalog's apps as vars.nix turns them on: its mistakes (above) and
   # its warnings (overrides for the side an app doesn't run on).
   catalogChecks = import ../../modules/k8s/catalog.nix {
