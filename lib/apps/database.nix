@@ -159,17 +159,8 @@ in
   };
   applications.${name} = {
     inherit namespace syncWave;
-    yamls = map builtins.toJSON (
-      isolate {
-        inherit
-          name
-          namespace
-          isolation
-          allowFrom
-          ;
-        scraped = false;
-      }
-      ++ [
+    yamls =
+      map builtins.toJSON [
         {
           apiVersion = "v1";
           kind = "PersistentVolumeClaim";
@@ -281,7 +272,16 @@ in
           };
         }
       ]
-    );
+      # Who may connect to it: its namespace's pods, allowFrom (isolation.nix).
+      ++ map builtins.toJSON (isolate {
+        inherit
+          name
+          namespace
+          isolation
+          allowFrom
+          ;
+        scraped = false;
+      });
   };
   # Its password, generated; username and database, literal. (Postgres
   # reads it only when it creates the database.)
