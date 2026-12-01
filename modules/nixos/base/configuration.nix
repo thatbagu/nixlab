@@ -23,6 +23,7 @@ in
     ../extras/power
     ../extras/tailscale
     ../cluster/bootstrap.nix
+    ../cluster/backup-safety.nix
     ./auto-upgrade
   ];
 

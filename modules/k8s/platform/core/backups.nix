@@ -53,7 +53,11 @@ let
 
   # Off-site copy of an NFS backup store to S3. rclone mirrors the store, so
   # deletions done by Longhorn's retention are mirrored too; enable bucket
-  # versioning / object lock if you want protection from that.
+  # versioning / object lock if you want protection from that. With
+  # backups.appendOnly it only adds and updates (rclone copy): its key needs
+  # no delete rights, and the master mirrors the deletions with its own
+  # (nixos/cluster/backup-safety.nix). With backups.immutable.days, each
+  # object it uploads is locked that long (Object Lock, GOVERNANCE mode).
   offsite = b.offsiteParsed;
   offsiteCronJob = {
     apiVersion = "batch/v1";
@@ -118,9 +122,19 @@ let
                   name = "RCLONE_CACHE_DIR";
                   value = "/tmp/cache";
                 }
+              ]
+              ++ lib.optionals (b.immutable.days > 0) [
+                {
+                  name = "RCLONE_S3_OBJECT_LOCK_MODE";
+                  value = "GOVERNANCE";
+                }
+                {
+                  name = "RCLONE_S3_OBJECT_LOCK_RETAIN_UNTIL_DATE";
+                  value = "${toString b.immutable.days}d";
+                }
               ];
               args = [
-                "sync"
+                (if b.appendOnly then "copy" else "sync")
                 "/store"
                 "offsite:${builtins.elemAt offsite 0}/${builtins.elemAt offsite 2}"
                 "--fast-list"

@@ -44,4 +44,5 @@ On the masters, over SSH. Most need `sudo`. A node only has the commands for wha
 | `nixlab restore-all --as-of <time> [--yes]` | Restore every volume as it was at one moment. After a new cluster: its first backups are of empty volumes, so a time is needed. |
 | `nixlab restore-db <namespace>/<name> [<dump file>] [--yes]` | Restore a nixlab.database from a dump. The newest dump by default; stops the apps reading its Secret meanwhile. Restore its &lt;name&gt;-dumps volume first for an older one. |
 | `nixlab longhorn-reset-node <node> [--yes]` | Forget a reinstalled node's old Longhorn disk. Its degraded volumes then rebuild onto the new disk; nixlab reinstall runs it. |
+| `nixlab restore-etcd [<snapshot>] [--yes]` | Restore the control plane from an off-site etcd snapshot. The newest by default; replaces every Kubernetes object (not the volumes' data). k3s stops meanwhile (docs/backups.md). |
 | `nixlab longhorn-prune-backups [--older-than <days>] [--yes]` | Delete backups of volumes that no longer exist. Lists them and asks first; keeps ones newer than 7 days (--older-than). |
