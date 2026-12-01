@@ -84,16 +84,6 @@
       )
       (is
         (
-          !(builtins.tryEval
-            (mkTestLab (
-              lib.recursiveUpdate variants.sso { overrides.wireguardUsers.alice.nextcloudUser = "alice"; }
-            )).nixidyEnv.environmentPackage.drvPath
-          ).success
-        )
-        "nextcloudUser on a VPN user is refused (removed with the built-in Nextcloud: ssoUser replaces it)"
-      )
-      (is
-        (
           let
             # alice's two devices, one identity; bob as himself.
             shared = mkTestLab (

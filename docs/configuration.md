@@ -422,7 +422,7 @@ They're in the [App Catalog](./catalog.md) now, off by default (`apps.signal-pro
 - **Signal** (`signal.<domain>`): a [Signal TLS proxy](./services.md#signal-proxy) for people where Signal is blocked. Only with `cloudflare.enable`, for a publicly trusted certificate and public DNS.
 - **Telegram** (`telegram.<domain>:443`): a Telegram (MTProto) proxy with fake TLS: to anyone watching, its traffic looks like HTTPS to `www.google.com`. It shares port 443 with your websites through the [edge proxy](#edge) (turned on with it), which sends it every TLS connection that isn't for one of your domains. Needs the secret `telegram_proxy_secret`, 32 hex characters (`openssl rand -hex 16`). With Cloudflare, DDNS keeps `telegram.<domain>` pointed at your public IP; forward port 443 on your router to `nginxIp`. In Telegram, add a proxy with server `telegram.<domain>`, port `443` and secret `ee` + `telegram_proxy_secret` + `7777772e676f6f676c652e636f6d`.
 
-Before v0.33 they were `signalProxy.enable` (on by default with Cloudflare) and `telegramProxy.enable`; those settings now fail with a message saying where they went.
+Before v0.33 they were `signalProxy.enable` (on by default with Cloudflare) and `telegramProxy.enable`; those settings are now ignored (with a warning that they aren't nixlab settings).
 
 ---
 

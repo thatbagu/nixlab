@@ -489,24 +489,12 @@
       ) "a DDNS record outside its zone")
       (is (refused { cloudflare.publicIp = "home"; }) "a public IP that isn't one is refused")
       (is (refused { lanGatewayIp = "192.168.1.300"; }) "a lan gateway address that isn't one is refused")
-      (is
-        (
-          (k8sVars {
-            vpn.enable = false;
-            pihole.enable = false;
-          }).errors == [ ]
-          &&
-            (k8sVars { nextcloud.enable = true; }).errors == [
-              "nextcloud: removed. Nextcloud is a catalog app now (apps.nextcloud.enable = true), a new install: back up your files with Nextcloud's own tools first, then restore them into it (docs: App Catalog). Remove the nextcloud setting"
-            ]
-          && (k8sVars { nextcloud.enable = false; }).errors != [ ]
-          &&
-            (k8sVars { wireguardUsers.alice.nextcloudUser = "alice"; }).errors == [
-              "wireguardUsers.alice.nextcloudUser: removed with the built-in Nextcloud (the catalog's signs VPN users in through single sign-on): use ssoUser = \"alice\" (one identity for several devices)"
-            ]
-        )
-        "the built-in Nextcloud is gone: its settings (nextcloud, wireguardUsers.<name>.nextcloudUser) are refused, saying what replaces them; nothing needs the VPN or Pi-hole for it"
-      )
+      (is (
+        (k8sVars {
+          vpn.enable = false;
+          pihole.enable = false;
+        }).errors == [ ]
+      ) "nothing needs the VPN or Pi-hole")
       (is
         (
           (k8sVars {
@@ -537,9 +525,6 @@
           apps.signal-proxy.enable = true;
         }).errors
       ) "the Signal proxy without Cloudflare is reported, not skipped")
-      (is (lib.elem "telegramProxy moved to the App Catalog: apps.telegram-proxy.enable = true"
-        (k8sVars { telegramProxy.enable = true; }).errors
-      ) "the old settings say where they went")
       (is (
         (import ../../modules/k8s/catalog.nix {
           inherit lib;

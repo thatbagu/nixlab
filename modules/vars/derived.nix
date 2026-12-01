@@ -46,16 +46,6 @@ let
   strs = value (types.listOf types.str);
   raw = value types.raw;
 
-  # A setting that's gone: refused with what to do instead.
-  removed =
-    description:
-    mkOption {
-      type = types.raw;
-      default = null;
-      internal = true;
-      inherit description;
-    };
-
   # A check: when `assertion` is false, `message` is reported.
   check = assertion: message: { inherit assertion message; };
   failed = checks: map (c: c.message) (lib.filter (c: !c.assertion) checks);
@@ -177,14 +167,11 @@ let
         in
         [
           (check (names.isDnsLabel id) "sso.clients: id \"${id}\" must be lowercase letters, digits and dashes (it names the client's Secret, sso-<id>)")
-          (check (!(c ? secretEnv))
-            "sso.clients.${id}.secretEnv: removed: a client that isn't public gets a generated secret, in the Secret sso-${id} (key client-secret) in its namespace; remove secretEnv"
-          )
         ]
         ++ map (
           k:
           check false "sso.clients.${id}.${k}: unknown setting (known: ${builtins.concatStringsSep ", " known})"
-        ) (lib.subtractLists (known ++ [ "secretEnv" ]) (builtins.attrNames c))
+        ) (lib.subtractLists known (builtins.attrNames c))
       ) d.sso.clients
       ++ map (id: check false "sso.clients: the id \"${id}\" is used more than once") (
         lib.attrNames (lib.filterAttrs (_: same: builtins.length same > 1) (builtins.groupBy (id: id) ids))
@@ -198,11 +185,6 @@ let
 in
 {
   options = {
-    # Settings that are gone, still recognized to say what replaced them.
-    signalProxy = removed "Moved to the App Catalog: apps.signal-proxy.enable.";
-    telegramProxy = removed "Moved to the App Catalog: apps.telegram-proxy.enable.";
-    nextcloud = removed "Removed: Nextcloud is a catalog app (apps.nextcloud.enable).";
-
     # (Each one only read for its assertion and message: no submodule to
     # evaluate per check.)
     assertions = mkOption {
@@ -413,31 +395,14 @@ in
         (check (
           !(appOn "signal-proxy") || d.cloudflare
         ) "apps.signal-proxy needs Cloudflare (cloudflare.enable): a public certificate and DNS name")
-        # Moved to the App Catalog (apps.<name>.enable).
-        (check (
-          config.signalProxy == null
-        ) "signalProxy moved to the App Catalog: apps.signal-proxy.enable = true")
-        (check (
-          config.telegramProxy == null
-        ) "telegramProxy moved to the App Catalog: apps.telegram-proxy.enable = true")
-        # The built-in Nextcloud is gone: the catalog's is a new install.
-        (check (config.nextcloud == null)
-          "nextcloud: removed. Nextcloud is a catalog app now (apps.nextcloud.enable = true), a new install: back up your files with Nextcloud's own tools first, then restore them into it (docs: App Catalog). Remove the nextcloud setting"
-        )
       ]
-      ++ lib.concatLists (
-        lib.mapAttrsToList (name: u: [
-          (check (u.nextcloudUser == null)
-            "wireguardUsers.${name}.nextcloudUser: removed with the built-in Nextcloud (the catalog's signs VPN users in through single sign-on): use ssoUser = \"${toString u.nextcloudUser}\" (one identity for several devices)"
-          )
-          # The identity single sign-on gives a VPN user (default: their
-          # name); several devices may share one. Not an apps' local admin's
-          # name.
-          (check (!(builtins.elem u.ssoUser d.sso.reservedUsers))
-            "wireguardUsers.${name}.ssoUser = \"${toString u.ssoUser}\": that's the name apps give their local admin (${builtins.concatStringsSep ", " d.sso.reservedUsers}): pick another"
-          )
-        ]) config.wireguardUsers
-      )
+      # The identity single sign-on gives a VPN user (default: their name);
+      # several devices may share one. Not an apps' local admin's name.
+      ++ lib.mapAttrsToList (
+        name: u:
+        check (!(builtins.elem u.ssoUser d.sso.reservedUsers))
+          "wireguardUsers.${name}.ssoUser = \"${toString u.ssoUser}\": that's the name apps give their local admin (${builtins.concatStringsSep ", " d.sso.reservedUsers}): pick another"
+      ) config.wireguardUsers
       ++ need "backups.enable" config.backups.enable [ "longhorn" ]
       ++ need "sso.enable" d.features.sso [
         "vpn"

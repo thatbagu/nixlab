@@ -443,12 +443,6 @@ in
               default = null;
               description = "The identity single sign-on gives them (default: their name): several devices of one person share it.";
             };
-            nextcloudUser = mkOption {
-              type = types.nullOr types.anything;
-              default = null;
-              internal = true;
-              description = "Removed with the built-in Nextcloud: use ssoUser.";
-            };
           };
         }
       );
