@@ -21,12 +21,6 @@ in
   ];
 
   config = {
-    diskConfig = {
-      device = node.disk;
-      espSize = node.espSize or "500M";
-      encrypt = node.encrypt or false;
-    };
-
     # Every node finds the others by name without mDNS or router DNS, for the
     # nodes with a fixed address (nodes.<name>.address).
     networking.hosts = lib.listToAttrs (

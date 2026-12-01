@@ -1,33 +1,13 @@
-{ config, lib, ... }:
-let
-  inherit (lib) types mkOption;
-in
+# The node's disk (nodes.<name>.disk), with LUKS under the LVM volume when
+# nodes.<name>.encrypt (only at install: see encryption/).
+{ nodeVars, ... }:
 {
-  options.diskConfig = {
-    device = mkOption {
-      type = types.str;
-      description = "The disk device to use";
-    };
-
-    espSize = mkOption {
-      type = types.str;
-      default = "500M";
-      description = "Size of the EFI system partition";
-    };
-
-    encrypt = mkOption {
-      type = types.bool;
-      default = false;
-      description = "LUKS under the LVM volume (nodes.<name>.encrypt; only at install: see encryption/)";
-    };
-  };
-
   config = {
     disko.devices = {
       disk = {
         main = {
           type = "disk";
-          inherit (config.diskConfig) device;
+          device = nodeVars.disk;
           content = {
             type = "gpt";
             partitions = {
@@ -38,7 +18,7 @@ in
               };
               ESP = {
                 name = "ESP";
-                size = config.diskConfig.espSize;
+                size = nodeVars.espSize or "500M";
                 type = "EF00";
                 content = {
                   type = "filesystem";
@@ -65,7 +45,7 @@ in
                       vg = "root_vg";
                     };
                   in
-                  if config.diskConfig.encrypt then
+                  if nodeVars.encrypt then
                     {
                       type = "luks";
                       name = "crypted";
