@@ -20,7 +20,7 @@
 
 let
   inherit (pkgs) lib;
-  images = (import ./images.nix { inherit pkgs; }).vm-sso;
+  images = import ./images.nix { inherit pkgs; };
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
     overrides = ssoVmOverrides;
@@ -100,7 +100,7 @@ testLib.mkVmTest {
     };
     # The VPN's port (MetalLB is off: k3s' own load balancer uses the node).
     networking.firewall.allowedUDPPorts = [ 51820 ];
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ builtins.attrValues images.vm-sso;
     # Preloaded images keep only their tag (no internet to resolve digests).
     modules.k8s.stripImageDigests = true;
     environment.systemPackages = [ oidcLogin ];
@@ -160,9 +160,7 @@ testLib.mkVmTest {
       steps = [
         # A separate pod, like an app exchanging a code.
         {
-          succeed = "${k} -n default run probe --image=${
-            import ./image-ref.nix "vm-sso" "alpine"
-          } --image-pull-policy=IfNotPresent --restart=Never --command -- sleep 3600";
+          succeed = "${k} -n default run probe --image=${images.vm-sso.alpine.ref} --image-pull-policy=IfNotPresent --restart=Never --command -- sleep 3600";
         }
         { waitUntil = "${k} -n default wait --for=condition=Ready pod/probe --timeout=10s"; }
         {

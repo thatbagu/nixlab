@@ -12,8 +12,7 @@
 }:
 
 let
-  alpine = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json))
-    .vm-app-backups.alpine;
+  alpine = (import ./images.nix { inherit pkgs; }).vm-app-backups.alpine;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
     overrides = nativeSingle;

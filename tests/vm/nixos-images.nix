@@ -82,7 +82,7 @@ testLib.mkVmTest {
     networking.firewall.allowedTCPPorts = [ 7946 ];
     networking.firewall.allowedUDPPorts = [ 7946 ];
     # The platform's images; Forgejo's is built here (mkNixlab adds it).
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ builtins.attrValues images;
     modules.k8s.stripImageDigests = true;
     environment.systemPackages = [ pkgs.curl ];
   };

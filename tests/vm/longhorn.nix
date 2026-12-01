@@ -12,7 +12,7 @@
 }:
 
 let
-  images = (import ./images.nix { inherit pkgs; }).vm-longhorn;
+  images = import ./images.nix { inherit pkgs; };
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
     overrides = longhornVmOverrides;
@@ -44,7 +44,7 @@ let
       restartPolicy: Never
       containers:
       - name: w
-        image: ${import ./image-ref.nix "vm-longhorn" "alpine"}
+        image: ${images.vm-longhorn.alpine.ref}
         imagePullPolicy: IfNotPresent
         command: [sh, -c, "head -c 20000000 /dev/urandom > /data/random.bin && echo hello-backup > /data/note.txt && sync && sha256sum /data/random.bin /data/note.txt > /data/SHA256SUMS && touch /data/done && sleep 3600"]
         volumeMounts: [{ name: d, mountPath: /data }]
@@ -70,7 +70,7 @@ let
       restartPolicy: Never
       containers:
       - name: r
-        image: ${import ./image-ref.nix "vm-longhorn" "alpine"}
+        image: ${images.vm-longhorn.alpine.ref}
         imagePullPolicy: IfNotPresent
         command: [sh, -c, "cd /data && sha256sum -c SHA256SUMS && cat note.txt && sleep 3600"]
         volumeMounts: [{ name: d, mountPath: /data }]
@@ -117,7 +117,7 @@ testLib.mkVmTest {
       2049
       111
     ];
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ builtins.attrValues images.vm-longhorn;
     # Preloaded images keep only their tag (no internet to resolve digests).
     modules.k8s.stripImageDigests = true;
   };

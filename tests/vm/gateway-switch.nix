@@ -51,11 +51,11 @@ let
   envOf = impl: labs.${impl}.nixidyEnv.environmentPackage;
   # Only what this lab runs: k3s imports every preloaded image before it
   # starts the pod network (a whole group takes most of the test's time).
-  images =
+  preloaded =
     let
-      group = (builtins.fromJSON (builtins.readFile ./images.json)).vm-cilium-bootstrap;
+      group = (import ./images.nix { inherit pkgs; }).vm-cilium-bootstrap;
     in
-    map (n: pkgs.dockerTools.pullImage group.${n}) [
+    map (n: group.${n}) [
       "cilium"
       "cilium-envoy"
       "operator-generic"
@@ -161,7 +161,7 @@ testLib.mkVmTest {
           setupSecrets.deps = [ "vmTestAgeKey" ];
           setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
         };
-        services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+        services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ preloaded;
         modules.k8s.stripImageDigests = true;
         system.switch.enable = true;
         environment.systemPackages = [

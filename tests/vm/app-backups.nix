@@ -13,7 +13,7 @@
 }:
 
 let
-  images = (import ./images.nix { inherit pkgs; }).vm-app-backups;
+  images = import ./images.nix { inherit pkgs; };
   lab = mkTestLab (appBackupsVm // { secretsFile = ./secrets.yaml; });
   k = "k3s kubectl";
   notes = "${k} -n notes exec deploy/notes --";
@@ -44,7 +44,10 @@ testLib.mkVmTest {
       setupSecrets.deps = [ "vmTestAgeKey" ];
       setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
     };
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    services.k3s.images = [
+      pkgs.k3s.passthru.airgap-images
+    ]
+    ++ builtins.attrValues images.vm-app-backups;
     # Preloaded images keep only their tag (no internet to resolve digests).
     modules.k8s.stripImageDigests = true;
   };

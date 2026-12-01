@@ -13,7 +13,7 @@
 }:
 
 let
-  images = (import ./images.nix { inherit pkgs; }).vm-ha;
+  images = import ./images.nix { inherit pkgs; };
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
     overrides = haOverrides;
@@ -46,7 +46,7 @@ let
     };
     # Prove nothing needs mDNS.
     services.avahi.enable = pkgs.lib.mkForce false;
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ builtins.attrValues images.vm-ha;
   };
   # A check that all three nodes are Ready control-plane + etcd members.
   readyMasters =

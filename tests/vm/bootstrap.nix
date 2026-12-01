@@ -32,7 +32,7 @@ let
       "vm-flux-bootstrap"
     else
       "vm-bootstrap";
-  images = (import ./images.nix { inherit pkgs; }).${testName};
+  images = builtins.attrValues (import ./images.nix { inherit pkgs; }).${testName};
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
     inherit overrides extraAppModules;

@@ -21,7 +21,8 @@
 let
   light = flavor == "light";
   images =
-    (import ./images.nix { inherit pkgs; }).${if light then "vm-monitoring" else "vm-monitoring-full"};
+    builtins.attrValues
+      (import ./images.nix { inherit pkgs; }).${if light then "vm-monitoring" else "vm-monitoring-full"};
   ns = "monitoring";
   k = "k3s kubectl -n ${ns}";
   # Where Prometheus and Alertmanager run in each flavor.

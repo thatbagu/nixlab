@@ -15,14 +15,13 @@
 
 let
   inherit (pkgs) lib;
-  whoamiImage = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json))
-    .vm-native-app.whoami;
+  whoamiImage = (import ./images.nix { inherit pkgs; }).vm-native-app.whoami;
   whoami =
     nixlab: name: port: extra:
     nixlab.app (
       {
         inherit name port;
-        image = import ./image-ref.nix "vm-native-app" "whoami";
+        image = whoamiImage.ref;
         runtime = "native";
         node = "tmaster";
         env.WHOAMI_PORT_NUMBER = port;

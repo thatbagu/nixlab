@@ -35,8 +35,9 @@ let
   # Only the arguments that release takes: newer ones (secretsDir,
   # extraCatalog, ...) it would refuse.
   before =
-    (previousMkNixlab (builtins.intersectAttrs (builtins.functionArgs previousMkNixlab) (testLabArgs { })))
-    .nixidyEnv.environmentPackage;
+    (previousMkNixlab (
+      builtins.intersectAttrs (builtins.functionArgs previousMkNixlab) (testLabArgs { })
+    )).nixidyEnv.environmentPackage;
   after = (mkTestLab { }).nixidyEnv.environmentPackage;
 
   # The cluster itself: k3s and nothing else.

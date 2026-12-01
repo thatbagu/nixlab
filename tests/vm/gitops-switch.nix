@@ -16,6 +16,7 @@
 
 let
   inherit (pkgs) lib;
+  images = import ./images.nix { inherit pkgs; };
   labArgs = engine: {
     secretsFile = ./secrets.yaml;
     overrides = allLayersOff // {
@@ -31,7 +32,7 @@ let
         { nixlab, ... }:
         nixlab.webApp {
           name = "notes";
-          image = import ./image-ref.nix "vm-app-backups" "alpine";
+          image = images.vm-app-backups.alpine.ref;
           # Keeps a port open (webApp's readiness check connects to it).
           command = [
             "nc"
@@ -55,10 +56,9 @@ let
   envOf = engine: labs.${engine}.nixidyEnv.environmentPackage;
   # Only what this lab runs: k3s imports every preloaded image before it
   # starts the pod network (whole groups took 25 minutes in CI).
-  images =
+  preloaded =
     let
-      groups = builtins.fromJSON (builtins.readFile ./images.json);
-      pick = group: names: map (n: pkgs.dockerTools.pullImage groups.${group}.${n}) names;
+      pick = group: names: map (n: images.${group}.${n}) names;
     in
     pick "vm-bootstrap" [
       "argocd"
@@ -178,7 +178,7 @@ testLib.mkVmTest {
           setupSecrets.deps = [ "vmTestAgeKey" ];
           setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
         };
-        services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+        services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ preloaded;
         modules.k8s.stripImageDigests = true;
         system.switch.enable = true;
         environment.systemPackages = [

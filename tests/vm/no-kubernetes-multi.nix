@@ -17,8 +17,7 @@
 
 let
   inherit (pkgs) lib;
-  whoamiImage = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json))
-    .vm-native-app.whoami;
+  whoamiImage = (import ./images.nix { inherit pkgs; }).vm-native-app.whoami;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
     overrides = {
@@ -43,7 +42,7 @@ let
             (nixlab.app {
               name = "whoami";
               port = 8080;
-              image = import ./image-ref.nix "vm-native-app" "whoami";
+              image = whoamiImage.ref;
               runtime = "native";
               node = "tmaster";
               env.WHOAMI_PORT_NUMBER = 8080;
@@ -51,7 +50,7 @@ let
             (nixlab.app {
               name = "echo";
               port = 8081;
-              image = import ./image-ref.nix "vm-native-app" "whoami";
+              image = whoamiImage.ref;
               runtime = "native";
               node = "tworker";
               env.WHOAMI_PORT_NUMBER = 8081;

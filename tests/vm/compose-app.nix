@@ -10,7 +10,7 @@
 }:
 
 let
-  images = (import ./images.nix { inherit pkgs; }).vm-app-backups;
+  images = import ./images.nix { inherit pkgs; };
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
     overrides = allLayersOff;
@@ -52,7 +52,10 @@ testLib.mkVmTest {
       setupSecrets.deps = [ "vmTestAgeKey" ];
       setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
     };
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    services.k3s.images = [
+      pkgs.k3s.passthru.airgap-images
+    ]
+    ++ builtins.attrValues images.vm-app-backups;
     modules.k8s.stripImageDigests = true;
   };
 

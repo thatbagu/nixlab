@@ -17,7 +17,7 @@
 }:
 
 let
-  images = (import ./images.nix { inherit pkgs; }).vm-gateway;
+  images = import ./images.nix { inherit pkgs; };
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
     overrides = gatewayVmOverrides;
@@ -57,7 +57,7 @@ testLib.mkVmTest {
     # MetalLB's speaker answers ARP for nginxIp and talks to its peers.
     networking.firewall.allowedTCPPorts = [ 7946 ];
     networking.firewall.allowedUDPPorts = [ 7946 ];
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ builtins.attrValues images.vm-gateway;
     # Preloaded images keep only their tag (no internet to resolve digests).
     modules.k8s.stripImageDigests = true;
     environment.systemPackages = [ pkgs.curl ];
@@ -137,9 +137,7 @@ testLib.mkVmTest {
       steps = [
         {
           desc = "a pod (BusyBox, from the preloaded HAProxy image, whatever its version)";
-          succeed = "${k} -n default run probe --image=${
-            import ./image-ref.nix "vm-gateway" "haproxy"
-          } --restart=Never --command -- sleep 600 >/dev/null";
+          succeed = "${k} -n default run probe --image=${images.vm-gateway.haproxy.ref} --restart=Never --command -- sleep 600 >/dev/null";
         }
         {
           waitUntil = "${k} -n default wait --for=condition=Ready pod/probe --timeout=10s";

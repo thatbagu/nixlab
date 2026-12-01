@@ -15,7 +15,7 @@
 }:
 
 let
-  images = (import ./images.nix { inherit pkgs; }).vm-single;
+  images = import ./images.nix { inherit pkgs; };
   lab = mkTestLab (singleVm // { secretsFile = ./secrets.yaml; });
   k = "k3s kubectl";
   ip = "192.168.1.2"; # the node
@@ -47,7 +47,7 @@ testLib.mkVmTest {
       setupSecrets.deps = [ "vmTestAgeKey" ];
       setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
     };
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ builtins.attrValues images.vm-single;
     # Preloaded images keep only their tag (no internet to resolve digests).
     modules.k8s.stripImageDigests = true;
   };

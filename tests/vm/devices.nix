@@ -11,9 +11,8 @@
 
 let
   inherit (pkgs) lib;
-  images = (import ./images.nix { inherit pkgs; }).vm-app-backups;
-  alpine = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json))
-    .vm-app-backups.alpine;
+  images = import ./images.nix { inherit pkgs; };
+  alpine = images.vm-app-backups.alpine;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
     overrides = allLayersOff // {
@@ -25,7 +24,7 @@ let
         lib.mkMerge [
           (nixlab.webApp {
             name = "kube";
-            image = import ./image-ref.nix "vm-app-backups" "alpine";
+            image = images.vm-app-backups.alpine.ref;
             port = 80;
             host = null;
             command = [
@@ -41,7 +40,7 @@ let
           })
           (nixlab.app {
             name = "native";
-            image = import ./image-ref.nix "vm-app-backups" "alpine";
+            image = images.vm-app-backups.alpine.ref;
             port = 9000;
             command = [
               "sleep"
@@ -82,7 +81,10 @@ testLib.mkVmTest {
       setupSecrets.deps = [ "vmTestAgeKey" ];
       setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
     };
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    services.k3s.images = [
+      pkgs.k3s.passthru.airgap-images
+    ]
+    ++ builtins.attrValues images.vm-app-backups;
     modules.k8s.stripImageDigests = true;
     virtualisation.oci-containers.containers.native.imageFile = alpine;
   };

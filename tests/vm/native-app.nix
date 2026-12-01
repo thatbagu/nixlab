@@ -18,9 +18,8 @@
 
 let
   inherit (pkgs) lib;
-  images = (import ./images.nix { inherit pkgs; }).vm-native-app;
-  whoamiImage = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json))
-    .vm-native-app.whoami;
+  images = import ./images.nix { inherit pkgs; };
+  whoamiImage = images.vm-native-app.whoami;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
     inherit (nativeAppVm) overrides extraAppModules;
@@ -61,7 +60,10 @@ testLib.mkVmTest {
     };
     networking.firewall.allowedTCPPorts = [ 7946 ];
     networking.firewall.allowedUDPPorts = [ 7946 ];
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    services.k3s.images = [
+      pkgs.k3s.passthru.airgap-images
+    ]
+    ++ builtins.attrValues images.vm-native-app;
     modules.k8s.stripImageDigests = true;
     # Podman's copy of whoami (offline).
     virtualisation.oci-containers.containers.whoami.imageFile = whoamiImage;

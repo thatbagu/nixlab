@@ -16,8 +16,7 @@
 
 let
   inherit (pkgs) lib;
-  alpine = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json))
-    .vm-app-backups.alpine;
+  alpine = (import ./images.nix { inherit pkgs; }).vm-app-backups.alpine;
   # The same lab with the app on either node.
   labOn =
     node:
@@ -46,7 +45,7 @@ let
           nixlab.app {
             name = "notes";
             port = 8080;
-            image = import ./image-ref.nix "vm-app-backups" "alpine";
+            image = alpine.ref;
             command = [
               "sh"
               "-c"

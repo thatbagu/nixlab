@@ -19,7 +19,7 @@
 }:
 
 let
-  images = (import ./images.nix { inherit pkgs; }).vm-multinode;
+  images = import ./images.nix { inherit pkgs; };
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
     overrides = multinodeOverrides;
@@ -47,7 +47,10 @@ let
       setupSecrets.deps = [ "vmTestAgeKey" ];
       setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
     };
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    services.k3s.images = [
+      pkgs.k3s.passthru.airgap-images
+    ]
+    ++ builtins.attrValues images.vm-multinode;
   };
   # A pod pinned to a node (preloaded images keep only their tag).
   pod =
@@ -139,7 +142,7 @@ testLib.mkVmTest {
         { succeed = pod "web" "tmaster" "docker.io/traefik/whoami:v1.11.0" "--port=80"; }
         { succeed = "${k} expose pod web --port=80"; }
         {
-          succeed = pod "client" "tworker" (import ./image-ref.nix "vm-multinode" "alpine") "-- sleep 3600";
+          succeed = pod "client" "tworker" images.vm-multinode.alpine.ref "-- sleep 3600";
         }
         {
           waitUntil = "${k} wait --for=condition=Ready pod/web pod/client --timeout=10s";

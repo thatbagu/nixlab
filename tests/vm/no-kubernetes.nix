@@ -16,8 +16,7 @@
 
 let
   inherit (pkgs) lib;
-  whoamiImage = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json))
-    .vm-native-app.whoami;
+  whoamiImage = (import ./images.nix { inherit pkgs; }).vm-native-app.whoami;
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
     overrides = nativeSingle // {

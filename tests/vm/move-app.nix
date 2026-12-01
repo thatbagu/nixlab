@@ -16,9 +16,8 @@
 
 let
   inherit (pkgs) lib;
-  images = (import ./images.nix { inherit pkgs; }).vm-app-backups;
-  alpine = pkgs.dockerTools.pullImage (builtins.fromJSON (builtins.readFile ./images.json))
-    .vm-app-backups.alpine;
+  images = import ./images.nix { inherit pkgs; };
+  alpine = images.vm-app-backups.alpine;
   # The same lab with the app on Kubernetes or native (the master: the
   # test network's only machine, .1).
   labArgs = runtime: {
@@ -82,9 +81,7 @@ let
     to: extra:
     "cd /root/repo && NIXLAB_APPS_DATA=${
       appsData.${if to == "native" then "kubernetes" else "native"}
-    } NIXLAB_SSH=${localSsh}/bin/local-ssh NIXLAB_HELPER_IMAGE=${
-      import ./image-ref.nix "vm-app-backups" "alpine"
-    } PATH=${pkgs.kubectl}/bin:$PATH ${moveApp}/bin/nixlab-move-app notes ${to} ${extra}";
+    } NIXLAB_SSH=${localSsh}/bin/local-ssh NIXLAB_HELPER_IMAGE=${images.vm-app-backups.alpine.ref} PATH=${pkgs.kubectl}/bin:$PATH ${moveApp}/bin/nixlab-move-app notes ${to} ${extra}";
 
   node =
     { config, extendModules, ... }:
@@ -114,7 +111,10 @@ let
           setupSecrets.deps = [ "vmTestAgeKey" ];
           setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
         };
-        services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+        services.k3s.images = [
+          pkgs.k3s.passthru.airgap-images
+        ]
+        ++ builtins.attrValues images.vm-app-backups;
         modules.k8s.stripImageDigests = true;
         environment.systemPackages = [ pkgs.kubectl ];
         # Both builds can be switched to (VM tests leave this off).

@@ -13,7 +13,7 @@
 
 let
   inherit (pkgs) lib;
-  images = (import ./images.nix { inherit pkgs; }).vm-auth;
+  images = import ./images.nix { inherit pkgs; };
   lab = mkTestLab {
     secretsFile = ./secrets.yaml;
     inherit (authVm) overrides extraAppModules;
@@ -53,7 +53,7 @@ testLib.mkVmTest {
     };
     networking.firewall.allowedTCPPorts = [ 7946 ];
     networking.firewall.allowedUDPPorts = [ 7946 ];
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images;
+    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ builtins.attrValues images.vm-auth;
     modules.k8s.stripImageDigests = true;
     environment.systemPackages = [ pkgs.curl ];
   };

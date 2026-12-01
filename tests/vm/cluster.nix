@@ -73,7 +73,7 @@ testLib.mkVmTest {
       setupSecretsForUsers.deps = [ "vmTestAgeKey" ];
     };
 
-    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ images.vm-cluster;
+    services.k3s.images = [ pkgs.k3s.passthru.airgap-images ] ++ builtins.attrValues images.vm-cluster;
     # argocd-bootstrap applies the render itself: by tag, like the images.
     modules.k8s.stripImageDigests = true;
     environment.systemPackages = [
