@@ -92,6 +92,30 @@
     ];
   };
 
+  # nixlab pair against an address with no SSH: it says so at once, with
+  # ssh's error, instead of "a wrong code" and a wait; it never touches
+  # known_hosts (the installer's host key is new each boot).
+  tool-pair-unreachable = testLib.mkSandboxTest {
+    name = "pair-unreachable";
+    runtimeInputs = [
+      (mkTools { vars = baseVars; }).pair
+      pkgs.openssh
+      pkgs.gnugrep
+      pkgs.coreutils
+    ];
+    setup = ''
+      mkdir -p repo "$HOME/.ssh" && cd repo && touch flake.nix vars.nix
+      ssh-keygen -q -t ed25519 -N "" -f "$HOME/.ssh/nixlab-cluster"
+    '';
+    steps = [
+      {
+        desc = "pair: no SSH at the address is said as it is, not as a wrong code";
+        timeout = 30;
+        succeed = "! NIXLAB_PAIRING_CODE=123456 timeout 25 nixlab-pair 127.0.0.1 </dev/null 2>err && grep -q \"Couldn't reach 127.0.0.1\" err && grep -q 'Connection refused' err && ! grep -q 'wrong code' err && ! test -e $HOME/.ssh/known_hosts";
+      }
+    ];
+  };
+
   # The `nix run` helpers, for real, in the build sandbox (tests/tools.nix).
   tools = import ../tools.nix {
     inherit pkgs tools testLib;
