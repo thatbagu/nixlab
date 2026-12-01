@@ -16,6 +16,7 @@
   secretsPath,
   varsPath,
   secretsTool,
+  library,
   ...
 }:
 
@@ -43,9 +44,14 @@ in
     wireguard-tools
     mkpasswd
     gnused
+    nix
   ];
   text = ''
     [[ $# -eq 0 ]] || { echo "usage: nixlab init" >&2; exit 2; }
+    # Whether the settings changed since this tool was built (by the shape
+    # below, or by nixlab start before it ran init): then what the cluster's
+    # Secrets are is read again from them (sync, below).
+    settings_changed=''${NIXLAB_SETTINGS_CHANGED:-0}
 
     SECRETS=${secretsPath}
     AGE_KEY=''${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
@@ -76,9 +82,11 @@ in
       case "$shape" in
         simple)
           sed -i 's|^  profile = "cluster";|  profile = "single";\n  kubernetes.enable = false;  # apps run natively, no k3s (docs: Without Kubernetes)|' ${varsPath}
+          settings_changed=1
           ok "one machine, no Kubernetes (${varsPath}: profile, kubernetes.enable)" ;;
         single)
           sed -i 's|^  profile = "cluster";|  profile = "single";|' ${varsPath}
+          settings_changed=1
           ok "one machine, with Kubernetes (${varsPath}: profile)" ;;
         cluster|"") ;;
         *) echo "NIXLAB_SHAPE is simple, single or cluster, not \"$shape\"" >&2; exit 1 ;;
@@ -179,7 +187,27 @@ in
     fi
     step "the cluster's Secrets (secrets/k8s/)"
     ok "Passwords and keys are generated; you're asked only for values from elsewhere."
-    SOPS_AGE_KEY_FILE="$AGE_KEY" ${secretsTool}/bin/nixlab-secrets sync
+    # This tool knows the Secrets of the settings it was built from: after
+    # they changed, the repo's own secrets tool, evaluated now, knows the
+    # right ones (no Kubernetes: none; no Cloudflare: no token).
+    fresh=0
+    ${lib.optionalString (!library) ''
+      if [[ $settings_changed == 1 ]]; then
+        evallog=$(mktemp)
+        if nix eval --raw .#apps.${pkgs.stdenv.hostPlatform.system}.secrets.program >/dev/null 2>"$evallog"; then
+          fresh=1
+        else
+          ok "WARNING: couldn't evaluate your repo with the new settings ($(tail -1 "$evallog")):"
+          ok "syncing with the settings init started with; run nixlab secrets sync again once it evaluates."
+        fi
+        rm -f "$evallog"
+      fi
+    ''}
+    if [[ $fresh == 1 ]]; then
+      SOPS_AGE_KEY_FILE="$AGE_KEY" nix run .#secrets -- sync
+    else
+      SOPS_AGE_KEY_FILE="$AGE_KEY" ${secretsTool}/bin/nixlab-secrets sync
+    fi
     ok "(Grafana's, with monitoring on: nixlab secrets get grafana_admin_password)"
 
     # --- the leak guard -------------------------------------------------------

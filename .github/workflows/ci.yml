@@ -60,6 +60,11 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    # Purging superseded caches (cache-nix-action, below) deletes them
+    # through the API: that takes actions: write.
+    permissions:
+      contents: read
+      actions: write
     # The slowest healthy job (vm-cilium-bootstrap) takes about 35 minutes:
     # a hung one is stopped here, not at GitHub's 6-hour default.
     timeout-minutes: 60

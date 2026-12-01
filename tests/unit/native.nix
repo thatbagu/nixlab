@@ -47,6 +47,54 @@
         );
     in
     expect "native-apps" [
+      (is
+        (
+          let
+            # The shared backup credentials, as `nixlab secrets` sees them.
+            credsOf =
+              l:
+              lib.filter (s: s.file == "_shared/backup-credentials") l.nixidyEnv.config.nixlab.secrets.declared;
+            noKube = mkTestLab {
+              overrides = variants.native-apps.overrides // {
+                kubernetes.enable = false;
+              };
+              extraAppModules = [
+                (
+                  { nixlab, ... }:
+                  nixlab.app {
+                    name = "web";
+                    port = 8080;
+                    image = "x";
+                    state."/data" = "1Gi";
+                    runtime = "native";
+                    node = "tmaster";
+                  }
+                )
+              ];
+            };
+            # (Next to the Kubernetes volumes' copies of it, here.)
+            creds = lib.filter (s: s.nodeOnly) (credsOf lab);
+          in
+          lib.length creds == 1
+          &&
+            lib.sort lib.lessThan (lib.head creds).keys == [
+              "AWS_ACCESS_KEY_ID"
+              "AWS_SECRET_ACCESS_KEY"
+              "RESTIC_PASSWORD"
+            ]
+          && lib.elem {
+            file = "_shared/backup-credentials";
+            key = "RESTIC_PASSWORD";
+          } lab.nixidyEnv.config.nixlab.secrets.values.backup_restic_password.uses
+          && !lib.any (
+            o: o.metadata.name == "nixlab-shared"
+          ) lab.nixidyEnv.config.applications.nixlab-secrets.objects
+          && map (s: s.nodeOnly) (credsOf noKube) == [ true ]
+          && (master noKube).services.restic.backups ? nixlab-web
+          && credsOf labs.default == [ ]
+        )
+        "native apps' backups: nixlab secrets sync makes the shared credentials the nodes read (no cluster Secret)"
+      )
       (is (
         !(obj "whoami" "Service").spec ? selector
         &&
@@ -138,6 +186,10 @@
         c "15 2 * * *" == "*-*-* 2:15:00 UTC"
         && c "0 3 * * 0" == "Sun *-*-* 3:0:00 UTC"
         && c "30 1 * * 1-5" == "Mon..Fri *-*-* 1:30:00 UTC"
+        && c "0 4 * * 0-5" == "Sun,Mon..Fri *-*-* 4:0:00 UTC"
+        && c "0 4 * * 0-7" == "Sun,Mon..Sun *-*-* 4:0:00 UTC"
+        && c "0 4 * * 5-7" == "Fri..Sun *-*-* 4:0:00 UTC"
+        && refused "0 4 * * 5-1"
         && c "0 */6 * * *" == "*-*-* 0/6:0:00 UTC"
         && c "*/15 * * * *" == "*-*-* *:0/15:00 UTC"
         && c "0 1,13 * * *" == "*-*-* 1,13:0:00 UTC"
@@ -340,7 +392,13 @@
               port = 3001;
               state."/var/lib/uptime-kuma" = "1Gi";
               nixos.services.uptime-kuma.enable = true;
-              env.NIXLAB_TEST = "yes";
+              env = {
+                NIXLAB_TEST = "yes";
+                NIXLAB_ON = true;
+                NIXLAB_OFF = false;
+                NIXLAB_RATIO = 0.5;
+                NIXLAB_GONE = null;
+              };
               secretEnv.API_KEY = {
                 secret = "myapp-credentials";
                 key = "api-key";
@@ -356,6 +414,12 @@
     in
     expect "native-module-env" [
       (is (svc.environment.NIXLAB_TEST == "yes") "env: on the app's service (the one with its state)")
+      (is (
+        svc.environment.NIXLAB_ON == "true"
+        && svc.environment.NIXLAB_OFF == "false"
+        && svc.environment.NIXLAB_RATIO == "0.5"
+        && !(svc.environment ? NIXLAB_GONE)
+      ) "env values: booleans as true/false, floats as written, null left out")
       (is (
         lib.elem m.sops.templates."native-kuma.env".path (lib.toList svc.serviceConfig.EnvironmentFile)
         && lib.hasInfix "API_KEY=" m.sops.templates."native-kuma.env".content

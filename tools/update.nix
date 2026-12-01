@@ -275,7 +275,8 @@ mkTool {
         ${
           if library then
             ''
-              local all; all=$(nix eval --json .#checks.x86_64-linux --apply builtins.attrNames | jq -r '.[]')
+              local all
+              all=$(nix eval --json .#checks.x86_64-linux --apply builtins.attrNames | jq -r '.[]') || return 1
               if [[ "$kind" == input ]]; then echo "$all"; return; fi
               grep -vxE 'host-.*|vm-.*' <<<"$all"
               ${lib.concatStrings (
@@ -300,8 +301,8 @@ mkTool {
             ''
               # A homelab repo: its checks (the render, every node evaluates), and
               # every node built.
-              nix eval --json .#checks.x86_64-linux --apply builtins.attrNames | jq -r '.[]'
-              nix eval --json .#nixosConfigurations --apply builtins.attrNames | jq -r '.[] | "node:" + .'
+              nix eval --json .#checks.x86_64-linux --apply builtins.attrNames | jq -r '.[]' || return 1
+              nix eval --json .#nixosConfigurations --apply builtins.attrNames | jq -r '.[] | "node:" + .' || return 1
             ''
         }
       }

@@ -131,7 +131,8 @@ mkTool {
 
     # --- keys and secrets --------------------------------------------------
     step "Keys and secrets"
-    NIXLAB_SHAPE=$shape ${tools.init}/bin/nixlab-init
+    # (The settings changed above: init syncs the cluster's Secrets for them.)
+    NIXLAB_SETTINGS_CHANGED=1 NIXLAB_SHAPE=$shape ${tools.init}/bin/nixlab-init
     if [[ -n $token ]]; then printf '%s' "$token" | ${tools.secrets}/bin/nixlab-secrets set cloudflare_token >/dev/null; say "OK: Cloudflare token stored, encrypted."; fi
 
     # --- the machine -------------------------------------------------------

@@ -53,7 +53,13 @@ A lab is assembled in one place: `lib/build/mk-nixlab.nix` evaluates the user's 
    rm -r docs/options && cp -r "$(nix build --print-out-paths .#options-doc)" docs/options && chmod -R u+w docs/options
    ```
 
-6. Document it on the page for its topic (and in `template/vars.nix` if most users should see it).
+6. If it changes what nixlab derives (`modules/vars/derived.nix`), or you added a test lab, regenerate the derived-values snapshot (the `derived-snapshot` check fails until you do) and review its diff:
+
+   ```bash
+   rm -r tests/snapshots/derived && cp -r "$(nix build --print-out-paths .#checks.x86_64-linux.derived-snapshot.generated)" tests/snapshots/derived && chmod -R u+w tests/snapshots/derived
+   ```
+
+7. Document it on the page for its topic (and in `template/vars.nix` if most users should see it).
 
 ## Adding an app to the catalog
 

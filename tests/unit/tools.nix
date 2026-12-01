@@ -56,6 +56,62 @@
     ];
   };
 
+  # nixlab upgrade without Kubernetes: no kubectl to ask whether a node is
+  # Ready, so it waits for the node to be back over SSH, booted and done
+  # upgrading (it waited 20 minutes for kubectl, then stopped).
+  tool-upgrade-no-kubernetes = testLib.mkSandboxTest {
+    name = "upgrade-no-kubernetes";
+    runtimeInputs = [
+      (mkTools { vars = lib.recursiveUpdate baseVars variants.no-kubernetes-multi.overrides; }).upgrade
+    ];
+    setup = ''
+      mkdir repo && cd repo && touch flake.nix vars.nix
+      # Answers the readiness probe (the first time: still booting) and
+      # records every command.
+      cat > fake-ssh <<'EOF'
+      #!/bin/sh
+      for a; do last=$a; done
+      echo "$last" >> "$HOME/ssh.log"
+      case $last in
+        *is-system-running*)
+          if [ -e "$HOME/booted" ]; then echo "inactive running"; else touch "$HOME/booted"; echo "inactive starting"; fi ;;
+        *"-p Result"*) echo success ;;
+      esac
+      EOF
+      chmod +x fake-ssh
+    '';
+    steps = [
+      {
+        desc = "upgrade waits for each node to be back over SSH, never asks kubectl";
+        timeout = 120;
+        succeed = "NIXLAB_SSH=$PWD/fake-ssh nixlab-upgrade > out 2>&1 && [ \"$(grep -c 'success - back' out)\" = 2 ] && ! grep -q kubectl $HOME/ssh.log && grep -q 'sudo systemctl start nixos-upgrade.service' $HOME/ssh.log";
+      }
+    ];
+  };
+
+  # nixlab pair against an address with no SSH: it says so at once, with
+  # ssh's error, instead of "a wrong code" and a wait; it never touches
+  # known_hosts (the installer's host key is new each boot).
+  tool-pair-unreachable = testLib.mkSandboxTest {
+    name = "pair-unreachable";
+    runtimeInputs = [
+      (mkTools { vars = baseVars; }).pair
+      pkgs.openssh
+      pkgs.coreutils
+    ];
+    setup = ''
+      mkdir -p repo "$HOME/.ssh" && cd repo && touch flake.nix vars.nix
+      ssh-keygen -q -t ed25519 -N "" -f "$HOME/.ssh/nixlab-cluster"
+    '';
+    steps = [
+      {
+        desc = "pair: no SSH at the address is said as it is, not as a wrong code";
+        timeout = 30;
+        succeed = "! NIXLAB_PAIRING_CODE=123456 timeout 25 nixlab-pair 127.0.0.1 </dev/null 2>err && grep -q \"Couldn't reach 127.0.0.1\" err && grep -q 'Connection refused' err && ! grep -q 'wrong code' err && ! test -e $HOME/.ssh/known_hosts";
+      }
+    ];
+  };
+
   # Finished pods: those a controller replaced go, Job pods stay.
   gc-failed-pods =
     let

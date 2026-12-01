@@ -19,6 +19,22 @@
       of = kind: lib.filter (o: o.kind == kind) objs;
       pod = (lib.head (of "Deployment")).spec.template.spec;
       c = n: lib.findFirst (x: x.name == n) null pod.containers;
+      # Names, read-only volumes, a user's volumes, environment values.
+      edge = mkTestLab {
+        extraAppModules = [
+          (
+            { nixlab, ... }:
+            nixlab.composeApp {
+              name = "shop";
+              file = ../compose/edge-cases.yml;
+            }
+          )
+        ];
+      };
+      edgeObjs = edge.nixidyEnv.config.applications.shop.objects;
+      edgePod = (lib.findFirst (o: o.kind == "Deployment") null edgeObjs).spec.template.spec;
+      edgeClaims = map (o: o.metadata.name) (lib.filter (o: o.kind == "PersistentVolumeClaim") edgeObjs);
+      edgeSide = lib.findFirst (c: lib.hasPrefix "db-backup-" c.name) null edgePod.containers;
       refusedFile =
         f:
         refused {
@@ -155,6 +171,107 @@
         } (cx "cache").volumeMounts
         && lib.any (v: (v.hostPath.path or null) == "/dev/ttyUSB0") p.volumes
       ) "user, working_dir, cap_add/cap_drop, extra_hosts, tmpfs (in memory) and devices carry over")
+      (is
+        (
+          let
+            names = import ../../lib/names.nix { inherit lib; };
+            valid = n: names.isDnsLabel n && builtins.stringLength n <= 63;
+          in
+          lib.all valid (edgeClaims ++ map (v: v.name) edgePod.volumes ++ map (c: c.name) edgePod.containers)
+          && lib.elem "shop-shared" edgeClaims
+          && lib.any (lib.hasPrefix "shop-postgres-data-") edgeClaims
+          && lib.all (
+            c: lib.all (m: lib.any (v: v.name == m.name) edgePod.volumes) c.volumeMounts
+          ) edgePod.containers
+          && edgeSide != null
+          && !(lib.any (h: lib.elem "db_backup" h.hostnames) edgePod.hostAliases)
+        )
+        "Compose names Kubernetes can't take (postgres_data, db_backup) become valid ones, still matching; valid ones stay as they are"
+      )
+      (is
+        (
+          let
+            mount = c: path: lib.findFirst (m: m.mountPath == path) null c.volumeMounts;
+            web = lib.head edgePod.containers;
+          in
+          (mount web "/srv/shared").readOnly
+          && !((mount web "/var/lib/data") ? readOnly)
+          && (mount edgeSide "/shared").readOnly
+          && !((mount edgeSide "/data") ? readOnly)
+          && edgePod.securityContext.fsGroup == 1001
+          && edgePod.securityContext.fsGroupChangePolicy == "OnRootMismatch"
+          && edgePod.securityContext.seccompProfile.type == "RuntimeDefault"
+          &&
+            ((lib.findFirst (o: o.kind == "Deployment") null
+              (mkTestLab {
+                extraAppModules = [
+                  (
+                    { nixlab, ... }:
+                    nixlab.composeApp {
+                      name = "shop";
+                      file = ../compose/edge-cases.yml;
+                      pod.securityContext.fsGroup = null;
+                    }
+                  )
+                ];
+              }).nixidyEnv.config.applications.shop.objects
+            ).spec.template.spec.securityContext.fsGroup or null
+            ) == null
+        )
+        "read-only volumes are mounted read-only; a user's volumes are its group's (fsGroup, unless set to null)"
+      )
+      (is
+        (
+          let
+            envOf = c: lib.listToAttrs (map (e: lib.nameValuePair e.name e.value) c.env);
+          in
+          envOf (lib.head edgePod.containers) == {
+            ENABLED = "true";
+            DISABLED = "false";
+            RATIO = "0.5";
+            COUNT = "3";
+          }
+          && envOf edgeSide == { FROM_LIST = "a=b"; }
+        )
+        "environment values: booleans as true/false, floats as written; FOO alone or FOO: null left unset, not empty"
+      )
+      (is
+        (
+          let
+            ex = mkTestLab {
+              extraAppModules = [
+                (
+                  { nixlab, ... }:
+                  nixlab.composeApp {
+                    name = "shop";
+                    file = ../compose/interpolation/docker-compose.yml;
+                    env.FROM_APP = "app";
+                  }
+                )
+              ];
+            };
+            cx =
+              lib.head
+                (lib.findFirst (o: o.kind == "Deployment") null ex.nixidyEnv.config.applications.shop.objects)
+                .spec.template.spec.containers;
+            env = lib.listToAttrs (map (e: lib.nameValuePair e.name e.value) cx.env);
+          in
+          cx.image == "docker.io/library/nginx:1.29"
+          &&
+            cx.args == [
+              "sh"
+              "-c"
+              "echo $HOME hi fallback  replaced"
+            ]
+          && env.FROM_ENV == "app"
+          && env.ALT == "set"
+          && env.QUOTED == "a # b"
+          && env.COMMENTED == "value"
+          && refusedFile ../compose/interpolation/unset.yml
+          && refusedFile ../compose/interpolation/required.yml
+        )
+        "variables are interpolated as Compose does ($$, defaults, .env, the app's env), an unset one without a default refused"
+      )
     ];
 
   # The same Compose file natively: Podman containers sharing a network.
@@ -265,6 +382,33 @@
             "--tmpfs=/tmp"
           ]
       ) "natively the same keys become Podman options (devices: the app container's)")
+      (is (
+        let
+          xs =
+            (master (
+              mkTestLab (
+                lib.recursiveUpdate variants.compose-native {
+                  extraAppModules = [
+                    (
+                      { nixlab, ... }:
+                      nixlab.composeApp {
+                        name = "shop";
+                        file = ../compose/edge-cases.yml;
+                        runtime = "native";
+                        node = "tmaster";
+                      }
+                    )
+                  ];
+                }
+              )
+            )).virtualisation.oci-containers.containers;
+        in
+        lib.elem "/var/lib/nixlab/shop/shared:/srv/shared:ro" xs.shop.volumes
+        && lib.elem "/var/lib/nixlab/shop/postgres_data:/var/lib/data" xs.shop.volumes
+        && lib.elem "/var/lib/nixlab/shop/shared:/shared:ro" xs.shop-db_backup.volumes
+        && xs.shop.environment.ENABLED == "true"
+        && !(xs.shop.environment ? UNSET)
+      ) "natively too: read-only volumes, and environment values (names stay Podman's)")
       (is (refused (
         lib.recursiveUpdate variants.compose-native {
           extraAppModules = [
