@@ -29,35 +29,22 @@
   runtime ? "kubernetes", # or "native": under Podman on `node`
   ...
 }@args:
-assert lib.assertMsg (lib.elem runtime [
-  "kubernetes"
-  "native"
-]) "nixlab.composeApp ${name}: runtime is \"kubernetes\" or \"native\", not \"${runtime}\"";
-assert lib.assertMsg (
-  runtime == "kubernetes" || (args.node or null) != null
-) "nixlab.composeApp ${name}: native apps need a node";
-assert lib.assertMsg (
-  runtime == "native" || (args.stateOn or "node") == "node"
-) "nixlab.composeApp ${name}: stateOn = \"nas\" is for native apps (runtime = \"native\")";
-assert lib.assertMsg (runtime == "kubernetes" || !(args.auth or false))
-  "nixlab.composeApp ${name}: auth = true isn't available for native apps yet (the login runs in the Kubernetes gateway): keep the app on Kubernetes, or reach it over the VPN only";
-assert lib.assertMsg
-  (lib.all (k: !(args ? ${k})) [
+let
+  strings = import ../strings.nix { inherit lib; };
+  # Settings the Compose file gives.
+  given = lib.filter (k: args ? ${k}) [
     "image"
     "command"
     "args"
     "storage"
-  ])
-  "nixlab.composeApp ${name}: image, command and args come from the Compose file, and its volumes are its named volumes (volumeSizes): remove ${
-    lib.concatStringsSep ", " (
-      lib.filter (k: args ? ${k}) [
-        "image"
-        "command"
-        "args"
-        "storage"
-      ]
-    )
-  }";
+  ];
+in
+assert common.runtimeChecks {
+  who = "nixlab.composeApp ${name}";
+  inherit runtime args;
+};
+assert lib.assertMsg (given == [ ])
+  "nixlab.composeApp ${name}: image, command and args come from the Compose file, and its volumes are its named volumes (volumeSizes): remove ${lib.concatStringsSep ", " given}";
 # A module (it needs pkgs to read the file), returned inside imports:
 # app modules return attrsets.
 {
@@ -267,11 +254,10 @@ assert lib.assertMsg
                   map (
                     kv:
                     let
-                      p = lib.splitString "=" kv;
+                      p = strings.splitFirst "=" kv;
                     in
-                    lib.nameValuePair (lib.head p) (
-                      if lib.length p == 1 then null else lib.concatStringsSep "=" (lib.tail p)
-                    )
+                    # (A bare NAME: null, from known.)
+                    p // lib.optionalAttrs (!lib.hasInfix "=" kv) { value = null; }
                   ) e
                 )
               else
@@ -287,46 +273,7 @@ assert lib.assertMsg
           else if lib.isList c then
             map toString c
           else
-            let
-              step =
-                st: ch:
-                if st.quote != null then
-                  (if ch == st.quote then st // { quote = null; } else st // { cur = st.cur + ch; })
-                else if ch == "\"" || ch == "'" then
-                  st
-                  // {
-                    quote = ch;
-                    started = true;
-                  }
-                else if ch == " " || ch == "\t" then
-                  (
-                    if st.started then
-                      st
-                      // {
-                        words = st.words ++ [ st.cur ];
-                        cur = "";
-                        started = false;
-                      }
-                    else
-                      st
-                  )
-                else
-                  st
-                  // {
-                    cur = st.cur + ch;
-                    started = true;
-                  };
-              end = lib.foldl' step {
-                words = [ ];
-                cur = "";
-                quote = null;
-                started = false;
-              } (lib.stringToCharacters c);
-            in
-            if end.quote != null then
-              fail "unterminated quote in command: ${c}"
-            else
-              end.words ++ lib.optional end.started end.cur;
+            strings.words { onUnterminated = fail "unterminated quote in command: ${c}"; } c;
 
         # The Compose keys nixlab carries over, and those it ignores (what
         # they do happens anyway, or doesn't matter here): any other key
@@ -464,15 +411,9 @@ assert lib.assertMsg
           lib.imap0 (
             i: t:
             let
-              p = lib.splitString ":" t;
+              p = strings.splitFirst ":" t;
               opts = lib.listToAttrs (
-                map (
-                  o:
-                  let
-                    kv = lib.splitString "=" o;
-                  in
-                  lib.nameValuePair (lib.head kv) (lib.concatStringsSep "=" (lib.tail kv))
-                ) (lib.filter (o: o != "") (lib.splitString "," (lib.concatStringsSep ":" (lib.tail p))))
+                map (strings.splitFirst "=") (lib.filter (o: o != "") (lib.splitString "," p.value))
               );
               size = builtins.match "([0-9]+)([bkmg]?)" (opts.size or "");
             in
@@ -483,7 +424,7 @@ assert lib.assertMsg
             else
               {
                 raw = t;
-                path = lib.head p;
+                path = p.name;
                 volume = common.dnsLabel "tmp-${svc}-${toString i}";
                 # As a Kubernetes quantity.
                 sizeLimit =
@@ -645,29 +586,22 @@ assert lib.assertMsg
         extra = nativeSettings {
           who = "nixlab.composeApp ${name}";
           inherit args;
-          own = [
-            "name"
+          own = common.nativeOwn ++ [
             "file"
             "service"
-            "port"
-            "host"
-            "namespace"
             "volumeSizes"
-            "runtime"
-            "node"
-            "stateOn"
-            "env"
-            "secretEnv"
-            "secrets"
-            "syncWave"
-            "exposure"
-            "vpnGroups"
-            "healthcheck"
             "devices"
           ];
         };
-        native = {
-          nixlab.nativeApps.${name} = {
+        native = common.nativeApp {
+          inherit
+            name
+            namespace
+            host
+            args
+            ;
+          settings = extra;
+          entry = {
             inherit name namespace host;
             inherit (args) node;
             inherit (extra) responseHeaders;
@@ -695,24 +629,17 @@ assert lib.assertMsg
               }
             );
             hostAliases = lib.attrNames services;
-            exposure = vars.exposure.of host (args.exposure or null);
-            vpnGroups = args.vpnGroups or null;
             # Its data (the named volumes) on the node, or on the NAS.
             stateOn = args.stateOn or "node";
           }
           // lib.optionalAttrs (args ? syncWave) { inherit (args) syncWave; };
-          nixlab.appSecrets = lib.mapAttrs (_: keys: { inherit namespace keys; }) (args.secrets or { });
-          nixlab.healthchecks = lib.optionalAttrs (args ? healthcheck) { ${name} = args.healthcheck; };
         };
       in
       assert check main;
       # Natively, check every service's volumes now (the render itself only
       # needs the route), so a bind mount is refused as on Kubernetes.
       if runtime == "native" then
-        builtins.deepSeq (map volumesOf (lib.attrNames services)) (
-          assert lib.assertMsg (extra.errors == [ ]) (lib.concatStringsSep "\n" extra.errors);
-          native
-        )
+        builtins.deepSeq (map volumesOf (lib.attrNames services)) native
       else
         webApp (
           removeAttrs args [

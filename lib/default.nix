@@ -47,6 +47,5 @@ in
     images
     imageParts
     ;
-  inherit (priorities) deepDefault deepForce;
 }
 // lib.optionalAttrs (userVars != null) (import ./apps { inherit lib userVars; })

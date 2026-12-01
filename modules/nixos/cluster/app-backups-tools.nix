@@ -256,7 +256,7 @@ in
     '';
   };
 
-  # A nixlab.database from a dump (lib/pg-dump.nix): the apps using it
+  # A nixlab.database from a dump (lib/apps/database.nix): the apps using it
   # (those reading its Secret) stop meanwhile. The dump restores as the
   # database's own user, who then owns everything again.
   restoreDb = pkgs.writeShellApplication {

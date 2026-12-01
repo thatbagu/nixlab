@@ -15,7 +15,7 @@
 }:
 
 rec {
-  inherit (oci) image repository;
+  inherit (oci) repository;
 
   # Entries from a directory (each <name>.nix, or <name>/default.nix; names
   # starting with "_" are skipped, like apps/), or an attrset of entries
@@ -52,14 +52,15 @@ rec {
         source = if builtins.isPath e || builtins.isString e then e else null;
       }) raw;
 
-  nixlabEntries = import ../catalog { inherit lib; };
-  loaded = load extraCatalog;
-  # The entries, by name: nixlab's (catalog/), yours over them.
-  entries = nixlabEntries // lib.mapAttrs (_: e: e.value) loaded;
-  # Each entry's source: nixlab's own file, or yours (a file, or a directory
-  # with everything in it); null for an entry given inline (an attrset).
-  sources =
-    lib.mapAttrs (n: _: ../catalog + "/${n}.nix") nixlabEntries // lib.mapAttrs (_: e: e.source) loaded;
+  # nixlab's entries (catalog/), then yours over them.
+  nixlab = load ../catalog;
+  loaded = nixlab // load extraCatalog;
+  nixlabEntries = lib.mapAttrs (_: e: e.value) nixlab;
+  # The entries, by name.
+  entries = lib.mapAttrs (_: e: e.value) loaded;
+  # Each entry's source: its file, or its directory with everything in it
+  # (yours); null for an entry given inline (an attrset).
+  sources = lib.mapAttrs (_: e: e.source) loaded;
 
   # An app's settings with its entry's own typed (its `settings`, module
   # options: nixlab's features for it, the same on both sides, e.g. Forgejo's
@@ -99,8 +100,7 @@ rec {
   # "nixos-image" (none: its NixOS configuration as an image, oci.nix, when
   # you allow it: apps.<name>.nixosImage) or "module" (a nixidy module the
   # platform routes).
-  # (Once per entry: kinds.)
-  kindOf = name: kinds.${name};
+  # (Once per entry.)
   kinds = lib.mapAttrs (
     name: e:
     if e ? kubernetes then
@@ -206,12 +206,7 @@ rec {
 
   # Where each native state path is on Kubernetes (stateMap: the same path
   # when it doesn't say).
-  stateMapOf =
-    name: app:
-    let
-      e = entries.${name};
-    in
-    lib.genAttrs (lib.attrNames (stateOf name app)) (p: e.stateMap.${p} or p);
+  stateMapOf = name: app: lib.mapAttrs (p: _: entries.${name}.stateMap.${p} or p) (stateOf name app);
 
   # The image's name and tag, from what decides its contents: the app's
   # settings, its catalog entry, the image's builder and nixpkgs (not the

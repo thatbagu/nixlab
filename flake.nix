@@ -33,6 +33,20 @@
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
       nixidyCli = inputs.nixidy.packages.${system}.default;
+      # `nix develop`: everything the docs use (a homelab's shell adds nixlab:
+      # mkFlake).
+      devPackages =
+        (with pkgs; [
+          age
+          sops
+          colmena
+          kubectl
+          wireguard-tools
+          mkpasswd
+          openssl
+          crane
+        ])
+        ++ [ nixidyCli ];
 
       # Everything (render, nodes, Colmena) from a set of vars.
       mkNixlab = import ./lib/build/mk-nixlab.nix { inherit inputs; };
@@ -62,7 +76,14 @@
           inherit ((import ./modules/vars { inherit (pkgs) lib; } { inherit vars extraCatalog; })) vars;
         };
       # The whole flake of a homelab repo (template/flake.nix uses it).
-      mkFlake = import ./lib/build/mk-flake.nix { inherit inputs mkNixlab mkTools; };
+      mkFlake = import ./lib/build/mk-flake.nix {
+        inherit
+          inputs
+          mkNixlab
+          mkTools
+          devPackages
+          ;
+      };
     in
     {
       lib = { inherit mkFlake mkNixlab mkTools; };
@@ -128,19 +149,6 @@
       # (tests/unit/repo.nix: formatting).
       formatter.${system} = pkgs.nixfmt-tree;
 
-      devShells.${system}.default = pkgs.mkShell {
-        packages =
-          (with pkgs; [
-            age
-            sops
-            colmena
-            kubectl
-            wireguard-tools
-            mkpasswd
-            openssl
-            crane
-          ])
-          ++ [ nixidyCli ];
-      };
+      devShells.${system}.default = pkgs.mkShell { packages = devPackages; };
     };
 }

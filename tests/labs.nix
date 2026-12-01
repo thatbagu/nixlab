@@ -1237,8 +1237,8 @@ let
   apps = env: lib.subtractLists [ "apps" "__bootstrap" ] (lib.attrNames env.config.applications);
   hasApp = env: name: lib.elem name (apps env);
   master = lab: lab.nixosConfigurations.tmaster.config;
-  # docs/catalog.md, generated from catalog/ (catalog/page.nix).
-  catalogPage = pkgs.writeText "catalog.md" (import ../catalog/page.nix { inherit lib; });
+  # docs/catalog.md, generated from catalog/ (catalog/_page.nix).
+  catalogPage = pkgs.writeText "catalog.md" (import ../catalog/_page.nix { inherit lib; });
   cliReferencePage =
     let
       nodeLab = mkTestLab {
