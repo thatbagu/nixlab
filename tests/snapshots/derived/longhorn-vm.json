@@ -239,8 +239,6 @@
   },
   "storageClass": "longhorn",
   "tls": {
-    "acmeServerProduction": "https://acme-v02.api.letsencrypt.org/directory",
-    "acmeServerStaging": "https://acme-staging-v02.api.letsencrypt.org/directory",
     "defaultIssuer": "homelab-ca",
     "stagingIssuer": "letsencrypt-staging"
   },
@@ -265,12 +263,28 @@
       "friends",
       "guests"
     ],
-    "groups": {},
+    "groups": {
+      "admin": {
+        "allowedNetworks": [
+          "0.0.0.0/0"
+        ]
+      },
+      "family": {
+        "allowedNetworks": [
+          "192.168.1.0/24"
+        ]
+      },
+      "friends": {
+        "allowedNetworks": []
+      },
+      "guests": {
+        "allowedNetworks": []
+      }
+    },
     "network": "10.0.100.0",
     "serverIp": "10.0.100.1",
     "subnet": "10.0.100.0/24"
   },
-  "vpnProxy": false,
   "wireguardUsers": {
     "alice": {
       "allowedIPs": "0.0.0.0/0",
