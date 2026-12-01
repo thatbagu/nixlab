@@ -65,9 +65,7 @@ let
     ++ lib.concatMap (
       n:
       lib.optional (
-        (allVars.apps.${n}.node or null) == null
-        && c.defaultNode == null
-        && !(allVars.kubernetes.enable or true)
+        (allVars.apps.${n}.node or null) == null && c.defaultNode == null && !kube
       ) "apps.${n}: no node to run it on (give it apps.${n}.node, or a node master = true)"
     ) (lib.attrNames (lib.filterAttrs (_: a: a.enable or false) (allVars.apps or { })));
   # The catalog's apps as vars.nix turns them on: its mistakes (above) and
@@ -148,9 +146,10 @@ let
   # (master, worker1, ...) may differ from it.
   nodeByHostname =
     hostname:
-    lib.findFirst (
-      n: n.hostname == hostname
-    ) (throw "no node in allVars.nodes has hostname \"${hostname}\"") (lib.attrValues allVars.nodes);
+    let
+      n = nixlabLib.nodes.byHostname allVars hostname;
+    in
+    if n == null then throw "no node in allVars.nodes has hostname \"${hostname}\"" else n;
 
   specialArgsFor = hostname: {
     inherit
@@ -225,14 +224,13 @@ let
             userVars = allVars;
             nixpkgs = inputs.nixpkgs.narHash or "";
           };
-          img = (import ../. { inherit lib; }).catalog;
           # (An entry with a Kubernetes side of its own pulls its image.)
           nixosImages = builtins.filter (a: a.kind == "nixos-image") c.kubernetesApps;
         in
-        lib.mkIf ((allVars.kubernetes.enable or true) && nixosImages != [ ]) {
+        lib.mkIf (kube && nixosImages != [ ]) {
           services.k3s.images = map (
             a:
-            img.image {
+            nixlabLib.oci.image {
               inherit pkgs;
               inherit (a) name;
               nixos = c.imageNixosOf a.name a.settings;
@@ -279,7 +277,7 @@ in
     imports = modulesFor node.hostname;
     deployment = {
       # Its fixed address, else its mDNS name.
-      targetHost = node.address or "${node.hostname}.local";
+      targetHost = nixlabLib.nodes.sshAddress node;
       targetUser = allVars.username;
       privilegeEscalationCommand = [
         "sudo"

@@ -15,7 +15,7 @@
 }:
 
 rec {
-  inherit (oci) image repository;
+  inherit (oci) repository;
 
   # Entries from a directory (each <name>.nix, or <name>/default.nix; names
   # starting with "_" are skipped, like apps/), or an attrset of entries
