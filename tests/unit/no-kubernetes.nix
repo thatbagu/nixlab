@@ -25,6 +25,17 @@
     in
     expect "no-kubernetes-multi" [
       (is (!m.services.k3s.enable && !w.services.k3s.enable) "no k3s on either machine")
+      (is (lib.all
+        (
+          c:
+          with c.services.openssh.settings;
+          !PasswordAuthentication && !KbdInteractiveAuthentication && PermitRootLogin == "no"
+        )
+        [
+          m
+          w
+        ]
+      ) "SSH takes keys only without Kubernetes too")
       (is (
         lib.hasInfix "192.168.1.11:8081" caddy && lib.hasInfix "127.0.0.1:8080" caddy
       ) "the gateway (master) routes to the worker's app at its address, to its own on localhost")
