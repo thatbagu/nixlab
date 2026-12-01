@@ -231,6 +231,9 @@ rec {
     "exposure"
     "vpnGroups"
     "healthcheck"
+    # (Who may connect to it on Kubernetes: natively the node's firewall.)
+    "allowFrom"
+    "isolation"
   ];
 
   # A native app: `entry` in nixlab.nativeApps with its exposure and VPN

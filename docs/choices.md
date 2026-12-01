@@ -53,7 +53,7 @@ The settings are in the [Settings Reference](./options/index.md).
 | | flannel (default) | Cilium (`network.stack = "cilium"`) |
 |---|---|---|
 | What it is | k3s' built-in pod network | eBPF networking, replacing kube-proxy |
-| Network policy | k3s' policy controller | Cilium's |
+| Network policy (apps isolated from each other) | k3s' policy controller (kube-router) | Cilium's (the gateway's traffic: a CiliumNetworkPolicy) |
 | Service addresses | MetalLB | Cilium's own (LB IPAM, L2 announcements) |
 | Needs | nothing | the first master's fixed address (`nodes.<name>.address`) |
 | Tested | every cluster VM test | `vm-cilium-bootstrap` |

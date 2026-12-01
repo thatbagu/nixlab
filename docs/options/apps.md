@@ -9,6 +9,8 @@ The apps nixlab ships, and the App Catalog's (apps.&lt;name&gt;.enable). Your ow
 
 Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.enable = true.
 
+- **`apps.<name>.allowFrom`**: On Kubernetes: the namespaces (another app's: its name) whose pods may connect to this app, besides the gateway, the VPN, the status page and monitoring (apps are isolated from each other: networkPolicies). Default: none.
+  <br>*null or (list of string)*, default `null`
 - **`apps.<name>.auth`**: A login page in front of the app (vars.nix auth: only people in auth.allowedEmails get in). Kubernetes only. For apps with a login of their own, and not for apps reached by other clients than a browser (e.g. Forgejo: git over HTTPS couldn't get through).
   <br>*boolean*, default `false`
 - **`apps.<name>.enable`**: Run this catalog app.
@@ -17,6 +19,8 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
   <br>*null or one of "public", "lan", "vpn", "none"*, default `null`
 - **`apps.<name>.host`**: Where it's reached (default &lt;name&gt;.&lt;domain&gt;).
   <br>*null or string*, default `null`
+- **`apps.<name>.isolation`**: On Kubernetes: false lets every pod in the cluster connect to the app's namespace (no isolation), for an app that something unusual must reach. Default: isolated (networkPolicies.enable).
+  <br>*null or boolean*, default `null`
 - **`apps.<name>.kubernetes`**: Your settings for the app's Kubernetes side of its own (the catalog's Runs column), over its entry's: Helm values for a chart; for an image, nixlab.webApp arguments (env, args, resources, ...). Merged, lists replaced. Warned about when it runs natively, or has no Kubernetes side of its own, where it doesn't apply.
   <br>*attribute set of anything*, default `{ }`
 - **`apps.<name>.native`**: Your NixOS settings for the app, over its entry's native side (e.g. services.vaultwarden.config.SMTP_HOST): when it runs natively, and on Kubernetes in its NixOS image (apps.&lt;name&gt;.nixosImage). Warned about when it runs on a Kubernetes side of its own (a chart or an image), where it doesn't apply.

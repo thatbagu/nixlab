@@ -14,10 +14,25 @@ let
   vars = import ../../modules/vars/derive.nix userVars;
   common = import ./common.nix { inherit lib vars; };
   nativeSettings = import ./native-settings.nix { inherit lib; };
+  isolate = import ./isolation.nix { inherit lib vars; };
 
-  webApp = import ./web-app.nix { inherit lib vars common; };
-  chartApp = import ./chart-app.nix { inherit lib vars common; };
-  database = import ./database.nix { inherit lib vars; };
+  webApp = import ./web-app.nix {
+    inherit
+      lib
+      vars
+      common
+      isolate
+      ;
+  };
+  chartApp = import ./chart-app.nix {
+    inherit
+      lib
+      vars
+      common
+      isolate
+      ;
+  };
+  database = import ./database.nix { inherit lib vars isolate; };
   app = import ./app.nix {
     inherit
       lib
