@@ -31,7 +31,12 @@
 #              start (exit 3). With empty paths and the data elsewhere (the
 #              marker points away, or there are backups but no marker), it
 #              waits for the other side's retire, up to `wait` seconds,
-#              then starts empty, loudly.
+#              then starts empty, loudly. With data of its own (or a new
+#              app) and no marker, it writes one saying the data lives
+#              here (side = this runtime, taken), so the other side knows
+#              to wait for it if the app goes there; data of its own while
+#              the marker says it went to the other side is a conflict too
+#              (it's older than what the other side took).
 { lib }:
 
 let
