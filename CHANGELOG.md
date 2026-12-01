@@ -63,6 +63,7 @@ Your settings are read once, typed, with their defaults in one place (`modules/v
 - **The Settings Reference (#233)** lists `cloudflare.ddns.records`, `nas.shares` and `nodes.<name>.wakeOnLan` (with `interface`) with their descriptions, the VPN users' settings, and shows `<namespace>/<claim>` (it read "list of /").
 - **The weekly update never lands an update untested:** when `nix run .#update -- apply` couldn't tell which checks to run (a flake that fails to evaluate gave an empty list), the unit passed with nothing tested and was merged; now apply fails (the unit is reported as not prepared), and `update test` with no checks fails.
 - **`nix run .#update` no longer writes half a pin:** a chart that failed to download (or an image whose digest couldn't be read) left a new `version` with an empty `chartHash` (or `name:tag@` with no digest) behind, with only a warning. Such a unit is now skipped and its pin left as it was.
+- **The template's render workflow works after its first run:** every later push failed at `git worktree add rendered origin/k8s-rendered` (the shallow checkout doesn't have that branch). It fetches the branch first. Copy `.github/workflows/k8s-render.yml` from the template into your repo.
 
 ## v0.34.0: VPN-only apps, single sign-on for catalog apps, Nextcloud in the catalog
 
