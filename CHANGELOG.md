@@ -43,6 +43,7 @@ The messages that pointed settings removed in earlier releases to their replacem
 
 #### `modules.k8s.bootstrap` replaces `bootstrapArgo` and `bootstrapFlux`
 One NixOS option turns the GitOps engine's install on a fresh cluster off, whichever engine it is: `modules.k8s.bootstrap = false` (default true). Rename `modules.k8s.bootstrapArgo` or `bootstrapFlux` if you set one.
+- The NixOS options `diskConfig.*`, `modules.sys-packages.enable` and `modules.sops.enable` are gone: nixlab always set them (the disk from `nodes.<name>.disk`, `espSize` and `encrypt`). Remove them if a module of yours sets them.
 
 #### Settings: one default each, checked by their types (#226)
 Your settings are read once, typed, with their defaults in one place (`modules/vars/options.nix`); what nixlab works out from them is one module (`modules/vars/derived.nix`), and generic helpers live in `lib/` (`net.nix`, `names.nix`, `attrs.nix`). Nothing you render changes.
