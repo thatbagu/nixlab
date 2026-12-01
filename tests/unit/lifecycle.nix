@@ -118,7 +118,8 @@ in
         succeed = ''
           if nixlab-replace-node nope w3 root@192.168.1.42 --dry-run >/dev/null 2>err.txt; then exit 1; fi
           grep -c "nope isn't a node" err.txt >/dev/null
-          if nixlab-replace-node w2 box root@192.168.1.42 --dry-run >/dev/null 2>err.txt; then exit 1; fi
+          # (The nodes it was built with: box, w1, e1.)
+          if nixlab-replace-node w1 box root@192.168.1.42 --dry-run >/dev/null 2>err.txt; then exit 1; fi
           grep -c 'box is already in' err.txt >/dev/null
           if nixlab-replace-node box w3 root@192.168.1.42 --dry-run >/dev/null 2>err.txt; then exit 1; fi
           grep -c 'box is the only master' err.txt >/dev/null
