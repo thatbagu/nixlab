@@ -22,7 +22,9 @@ nixlab's own entries are in `catalog/` in nixlab. Yours go in your repo's `catal
 }
 ```
 
-Everything else is optional. Either side alone works too: an entry with only `native` runs natively, and on Kubernetes as its NixOS module turned into an image (the Runs column says `translated`); an entry with only `kubernetes` runs only there. An entry that runs as its NixOS module turned into an image gets a new image (a new tag) when its file changes, or any file in its directory.
+Everything else is optional. Either side alone works too: an entry with only `native` runs natively, and on Kubernetes only as a fallback its users opt into per app (`apps.<name>.nixosImage = true`: its NixOS configuration booted under systemd in a pod, a *NixOS image*; the Runs column says `NixOS image`); an entry with only `kubernetes` runs only there. A NixOS image gets a new tag when the entry's file changes, or any file in its directory.
+
+A NixOS image runs real systemd without privileges, so a unit can't use what needs a mount namespace (`DynamicUser`, `TemporaryFileSystem`, `BindPaths` onto another path, `RootDirectory`/`RootImage`, `MountImages`, extensions): the build refuses it, naming the unit and the setting, and `catalog-nixos-images` checks nixlab's entries. If the NixOS module uses one, give it a static user on Kubernetes in `native.extra` (as `catalog/uptime-kuma.nix` does: `app.runtime` says where it runs). Prefer a real `kubernetes` side when the app has an official image or chart: then the opt-in isn't needed (and is ignored, with a warning).
 
 ## The format
 
@@ -56,7 +58,7 @@ Both sides start from the same behaviour, set by the entry: the NixOS module's a
 
 Users change an app per runtime, in that side's own vocabulary, over the entry's values:
 
-- `apps.<name>.native`: NixOS settings (natively, and in the image when the app is translated), e.g. `apps.vaultwarden.native.services.vaultwarden.config.SIGNUPS_ALLOWED = true;`.
+- `apps.<name>.native`: NixOS settings (natively, and in its NixOS image on Kubernetes), e.g. `apps.vaultwarden.native.services.vaultwarden.config.SIGNUPS_ALLOWED = true;`.
 - `apps.<name>.kubernetes`: Helm values for a chart, `nixlab.webApp` arguments for an image, e.g. `apps.whoami.kubernetes.env.WHOAMI_NAME = "mine";`.
 
 So an app knob that is just a module option or a chart value isn't a setting of the entry: it's a default in `native` and in `kubernetes`, overridden there. An override for the side an app doesn't run on is kept (it applies after a switch), and the build warns that it won't apply.

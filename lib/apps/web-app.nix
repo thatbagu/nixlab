@@ -60,6 +60,8 @@ in
   extraMounts ? [ ], # more mounts in the app's container (volumeMount attrsets)
   initContainers ? [ ], # containers run to completion before the app's (Kubernetes container attrsets)
   container ? { }, # more fields for the app's container (e.g. workingDir, securityContext), over nixlab's
+  pod ? { }, # more fields for its pod (e.g. runtimeClassName), over nixlab's
+  labels ? { }, # more labels on the Deployment and its pods (not their selector)
   healthcheck ? null, # the path the status page checks ("/" by default)
   auth ? false, # only people in auth.allowedEmails get in, after logging in (vars.nix auth)
   exposure ? null,
@@ -76,7 +78,7 @@ assert lib.assertMsg (
   devices == [ ] || node != null
 ) "nixlab app ${name}: devices need node = \"<hostname>\" (the node the device is plugged into)";
 let
-  labels = {
+  selected = {
     "app.kubernetes.io/name" = name;
   };
   deviceVolumes = lib.imap0 (i: d: {
@@ -138,16 +140,19 @@ let
   deployment = {
     apiVersion = "apps/v1";
     kind = "Deployment";
-    metadata = { inherit name namespace labels; };
+    metadata = {
+      inherit name namespace;
+      labels = selected // labels;
+    };
     spec = {
       inherit replicas;
-      selector.matchLabels = labels;
+      selector.matchLabels = selected;
       # A ReadWriteOnce volume can't be attached to the old and new pod at
       # once, so replace instead of rolling.
       strategy.type = if volumes == [ ] then "RollingUpdate" else "Recreate";
       template = {
-        metadata.labels = labels;
-        spec =
+        metadata.labels = selected // labels;
+        spec = lib.recursiveUpdate (
           lib.optionalAttrs (preferWorkers && node == null) {
             affinity = workerAffinity;
           }
@@ -229,7 +234,8 @@ let
           }
           // lib.optionalAttrs (hostAliases != [ ]) {
             inherit hostAliases;
-          };
+          }
+        ) pod;
       };
     };
   };
@@ -237,9 +243,12 @@ let
   service = {
     apiVersion = "v1";
     kind = "Service";
-    metadata = { inherit name namespace labels; };
+    metadata = {
+      inherit name namespace;
+      labels = selected;
+    };
     spec = {
-      selector = labels;
+      selector = selected;
       ports = [
         {
           name = "http";
@@ -255,7 +264,8 @@ let
     kind = "PersistentVolumeClaim";
     metadata = {
       name = v.claim;
-      inherit namespace labels;
+      inherit namespace;
+      labels = selected;
     };
     spec = {
       accessModes = [ "ReadWriteOnce" ];
@@ -291,7 +301,10 @@ let
   route = {
     apiVersion = "gateway.networking.k8s.io/v1";
     kind = "HTTPRoute";
-    metadata = { inherit name namespace labels; };
+    metadata = {
+      inherit name namespace;
+      labels = selected;
+    };
     spec = {
       # Its host's HTTPS listener (HTTP without cert-manager).
       parentRefs = [

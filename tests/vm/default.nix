@@ -333,6 +333,25 @@
     inherit pkgs mkTestLab testLib;
     inherit (nativeAppVm) overrides extraAppModules;
   };
+  # A catalog app as a NixOS image on k3s: real systemd in an unprivileged
+  # pod (tests/vm/nixos-images.nix).
+  vm-nixos-images = import ./nixos-images.nix {
+    inherit pkgs mkTestLab testLib;
+    overrides = allLayersOff // {
+      metallb.enable = true;
+      ingress.enable = true;
+      certManager.enable = true;
+      # (The test network's only machine: .1.)
+      nodes.tmaster.address = "192.168.1.1";
+      apps.forgejo = {
+        enable = true;
+        nixosImage = true;
+        # Its timer: checked 2 minutes after boot (no internet: it fails
+        # to mirror, and says so).
+        mirrors = [ "https://example.invalid/nixlab.git" ];
+      };
+    };
+  };
   # Switching the gateway on a running cluster, both ways (tests/vm/gateway-switch.nix).
   vm-gateway-switch = import ./gateway-switch.nix {
     inherit pkgs mkTestLab testLib;

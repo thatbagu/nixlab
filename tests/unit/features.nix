@@ -91,7 +91,15 @@
       ) "the default timezone is UTC")
       (is (
         !hasApp labs.default.nixidyEnv "nextcloud"
-        && hasApp (mkTestLab { overrides.apps.nextcloud.enable = true; }).nixidyEnv "nextcloud"
+        &&
+          hasApp
+            (mkTestLab {
+              overrides.apps.nextcloud = {
+                enable = true;
+                nixosImage = true;
+              };
+            }).nixidyEnv
+            "nextcloud"
       ) "Nextcloud is a catalog app: off by default, on with apps.nextcloud.enable")
       (is (
         !hasApp labs.default.nixidyEnv "signal-proxy"

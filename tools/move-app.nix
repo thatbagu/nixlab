@@ -36,8 +36,8 @@ let
   # nixlab's pinned alpine (platform/vpn/wireguard.nix): tar in the helper pod.
   helperImage = "docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf";
   # The catalog's apps turned on (yours too: extraCatalog): their runtime
-  # is in vars.nix, not apps/. Only those whose NixOS module runs as an
-  # image on Kubernetes (translated) move here: one with a Kubernetes side
+  # is in vars.nix, not apps/. Only those whose NixOS module runs as a
+  # NixOS image on Kubernetes move here: one with a Kubernetes side
   # of its own keeps its data elsewhere there (stateMap, its claims), which
   # the declarative runtime switch will carry.
   inherit
@@ -47,8 +47,8 @@ let
     })
     placement
     ;
-  catalogApps = lib.attrNames (lib.filterAttrs (_: p: p.kind == "translated") placement);
-  ownSide = lib.attrNames (lib.filterAttrs (_: p: p.kind != "translated") placement);
+  catalogApps = lib.attrNames (lib.filterAttrs (_: p: p.kind == "nixos-image") placement);
+  ownSide = lib.attrNames (lib.filterAttrs (_: p: p.kind != "nixos-image") placement);
   # What resumes the GitOps engine for the app, once the move is pushed.
   resumeHint =
     if k8sVars.argocd then

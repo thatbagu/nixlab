@@ -31,7 +31,8 @@
 #     health, single sign-on, storage and its backups) is applied by
 #     modules/k8s/catalog.nix, not repeated here. An image's volumes are its
 #     native state at the paths stateMap gives (or `state` to say them).
-#     Without it, on Kubernetes the NixOS module runs as an image (lib/oci.nix).
+#     Without it, it runs on Kubernetes only if you allow its NixOS image
+#     (apps.<name>.nixosImage: its NixOS module under systemd, lib/oci.nix).
 #   stateMap ? { "<native path>" = "<Kubernetes path>"; }: where its data is
 #     on Kubernetes, for data that's the same files both ways (the same path
 #     when it doesn't say): how the lab carries it when the runtime changes.

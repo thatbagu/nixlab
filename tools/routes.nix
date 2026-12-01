@@ -1,7 +1,7 @@
 # nix run .#routes [--json]: every app reachable over HTTPS, from your
 # repository's render: host, who reaches it (exposure: public, lan, vpn), app,
-# where it runs (Kubernetes or a node), its volumes and whether they're backed
-# up. Offline: it reads no cluster.
+# where it runs (Kubernetes, a NixOS image there, or a node), its volumes and
+# whether they're backed up. Offline: it reads no cluster.
 {
   pkgs,
   lib,
@@ -26,7 +26,8 @@ mkTool {
       echo "HOST	REACH	APP	RUNS ON	DATA"
       jq -r '.routes | sort_by(.hosts[0] // "") | .[] |
         (.hosts | join(",")) + "\t" + (.exposure // "-") + "\t" + .app + "\t" +
-        (if .runtime == "native" then "node " + .node else "kubernetes" end) + "\t" +
+        (if .runtime == "native" then "node " + .node
+         elif .kind == "nixos-image" then "kubernetes (NixOS image)" else "kubernetes" end) + "\t" +
         (if (.volumes | length) == 0 then "-"
          else "\(.volumes | length) volume(s), " + (if .backedUp then "backed up" else "NOT backed up" end) end)' "$data"
     } | column -t -s $'\t'

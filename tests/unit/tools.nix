@@ -52,8 +52,8 @@
     setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
     steps = [
       {
-        desc = "each catalog app, how it runs (on Kubernetes: chart, image or translated), where, and who reaches it";
-        succeed = "NIXLAB_SSH=false nixlab-status > out 2>&1 || true; grep -qE '^jellyfin +kubernetes \\(translated\\) ' out && grep -qE '^uptime-kuma +native on tmaster ' out && grep -qE 'vaultwarden.yourdomain.example.com +vpn' out && grep -qE 'jellyfin.yourdomain.example.com +lan' out";
+        desc = "each catalog app, how it runs (on Kubernetes: chart, image or NixOS image), where, and who reaches it";
+        succeed = "NIXLAB_SSH=false nixlab-status > out 2>&1 || true; grep -qE '^jellyfin +kubernetes \\(NixOS image\\) ' out && grep -qE '^uptime-kuma +native on tmaster ' out && grep -qE 'vaultwarden.yourdomain.example.com +vpn' out && grep -qE 'jellyfin.yourdomain.example.com +lan' out";
       }
     ];
   };
@@ -277,7 +277,10 @@
         (mkTools {
           vars = lib.recursiveUpdate templateVars {
             apps = {
-              uptime-kuma.enable = true;
+              uptime-kuma = {
+                enable = true;
+                nixosImage = true;
+              };
               # Entries with a Kubernetes side of their own (the tests'):
               # refused, until the declarative runtime switch.
               whoami.enable = true;
@@ -327,6 +330,8 @@
           )
         );
       data = dataOf labs.native-apps;
+      # Catalog apps as NixOS images.
+      images = dataOf labs.catalog-k8s;
       apps =
         { nixlab, charts, ... }:
         lib.mkMerge [
@@ -402,6 +407,10 @@
         {
           desc = "an app on Kubernetes";
           succeed = "nixlab-routes | grep -E '^k8sapp.yourdomain.example.com +lan +k8sapp +kubernetes +-' >/dev/null";
+        }
+        {
+          desc = "a catalog app's NixOS image says so";
+          succeed = "NIXLAB_APPS_DATA=${images} nixlab-routes | grep -E '^jellyfin.yourdomain.example.com +lan +jellyfin +kubernetes [(]NixOS image[)] +1 volume' >/dev/null";
         }
         {
           desc = "a VPN-only app (no route through the gateway) shows, as vpn";

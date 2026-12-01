@@ -195,7 +195,7 @@ let
         builtins.attrValues nixidyEnv.config.nixlab.nativeApps
       )
     )
-    # The catalog's apps on Kubernetes: their images, built here from their
+    # The catalog's apps on Kubernetes as NixOS images: built here from their
     # NixOS modules (lib/catalog.nix, lib/oci.nix), for k3s to import at boot.
     ++ [
       (
@@ -213,19 +213,19 @@ let
           };
           img = (import ../. { inherit lib; }).catalog;
           # (An entry with a Kubernetes side of its own pulls its image.)
-          translated = builtins.filter (a: a.kind == "translated") c.kubernetesApps;
+          nixosImages = builtins.filter (a: a.kind == "nixos-image") c.kubernetesApps;
         in
-        lib.mkIf ((allVars.kubernetes.enable or true) && translated != [ ]) {
+        lib.mkIf ((allVars.kubernetes.enable or true) && nixosImages != [ ]) {
           services.k3s.images = map (
             a:
             img.image {
               inherit pkgs;
               inherit (a) name;
-              nixos = c.nixosOf a.name a.settings;
+              nixos = c.imageNixosOf a.name a.settings;
               inherit (config.system) stateVersion;
               tag = c.tagOf a.name a.settings;
             }
-          ) translated;
+          ) nixosImages;
         }
       )
     ]

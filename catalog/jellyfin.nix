@@ -6,7 +6,7 @@
     health = "/health";
     exposure = "lan";
   };
-  # Its NixOS module: natively, or translated into a pod on Kubernetes.
+  # Its NixOS module: natively, or as a NixOS image on Kubernetes (allowed).
   native = {
     port = 8096;
     state = {

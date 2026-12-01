@@ -2,9 +2,9 @@
 # yours: mkFlake's extraCatalog): where an app can and will run, its typed
 # settings, its NixOS module (the catalog's settings with yours over them),
 # and its image's name and tag on Kubernetes for an entry without a
-# Kubernetes side of its own (built from that module by oci.nix, on each
-# node; the render computes the same tag from the same inputs, so there's no
-# registry).
+# Kubernetes side of its own, when you allow it (a NixOS image: that module
+# booted under systemd, oci.nix, built on each node; the render computes the
+# same tag from the same inputs, so there's no registry).
 {
   lib,
   oci,
@@ -15,7 +15,7 @@
 }:
 
 rec {
-  inherit (oci) translate image repository;
+  inherit (oci) image repository;
 
   # Entries from a directory (each <name>.nix, or <name>/default.nix; names
   # starting with "_" are skipped, like apps/), or an attrset of entries
@@ -96,8 +96,9 @@ rec {
 
   # What an entry's Kubernetes side is: "chart" (its Helm chart, through
   # nixlab.chartApp), "image" (its image, through nixlab.webApp),
-  # "translated" (none: its NixOS module as an image, oci.nix) or "module"
-  # (a nixidy module the platform routes).
+  # "nixos-image" (none: its NixOS configuration as an image, oci.nix, when
+  # you allow it: apps.<name>.nixosImage) or "module" (a nixidy module the
+  # platform routes).
   # (Once per entry: kinds.)
   kindOf = name: kinds.${name};
   kinds = lib.mapAttrs (
@@ -117,14 +118,15 @@ rec {
       else
         "image"
     else if e ? native then
-      "translated"
+      "nixos-image"
     else
       "module"
   ) entries;
 
   # How an entry can run: meta.runtimes when it says, else from its form (a
-  # NixOS module: natively; on Kubernetes, its own side, else through the
-  # translation). The tests check every entry claiming "kubernetes" works.
+  # NixOS module: natively; on Kubernetes, its own side, else as a NixOS
+  # image, which you allow per app). The tests check every entry claiming
+  # "kubernetes" works.
   runtimesOf =
     e:
     e.meta.runtimes
@@ -149,7 +151,7 @@ rec {
       "kubernetes";
 
   # An app's NixOS module: the catalog's settings, yours (apps.<name>.native)
-  # over them: natively, and on Kubernetes when it's translated.
+  # over them: natively, and on Kubernetes in its NixOS image.
   # native.extra (optional): a NixOS module of the app's own (e.g. a helper
   # unit needing pkgs or config), imported as it is: only the settings in
   # native.nixos are the catalog's defaults under yours.
@@ -165,6 +167,32 @@ rec {
         (app.native or { })
       ];
     };
+
+  # Its NixOS image's configuration (oci.nix adds what booting in a pod
+  # needs): its NixOS module, and with single sign-on through the internal
+  # CA, the bundle trusting Dex's certificate for every unit (a unit doesn't
+  # get the container's environment, which has SSL_CERT_FILE too).
+  imageNixosOf =
+    name: app:
+    let
+      caFile = app.sso.caFile or null;
+    in
+    {
+      imports = [ (nixosOf name app) ];
+      systemd.globalEnvironment = lib.optionalAttrs (caFile != null) {
+        SSL_CERT_FILE = caFile;
+        NIX_SSL_CERT_FILE = caFile;
+      };
+    };
+
+  # What each kind is called where it's shown (the catalog page, nixlab
+  # status and routes).
+  kindLabels = {
+    chart = "chart";
+    image = "image";
+    nixos-image = "NixOS image";
+    module = "module";
+  };
 
   # Its state paths and their sizes (native.state, or a function of the
   # app's settings: a size it lets you change); none without a NixOS form
@@ -186,7 +214,7 @@ rec {
     lib.genAttrs (lib.attrNames (stateOf name app)) (p: e.stateMap.${p} or p);
 
   # The image's name and tag, from what decides its contents: the app's
-  # settings, its catalog entry, this translation and nixpkgs (not the
+  # settings, its catalog entry, the image's builder and nixpkgs (not the
   # build's output path: the render and the nodes evaluate it with different
   # pkgs instances).
   tagOf =
@@ -227,7 +255,7 @@ rec {
               ""
             else
               builtins.hashFile "sha256" pos.file;
-          translation = builtins.hashFile "sha256" ./oci.nix;
+          builder = builtins.hashFile "sha256" ./oci.nix;
         }
       )
     );
