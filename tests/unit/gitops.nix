@@ -160,12 +160,6 @@
       ) "every network stack provides the whole interface (network/default.nix)")
       (is (
         let
-          i = import ../../modules/k8s/backends/ingress { inherit lib; };
-        in
-        lib.all (g: lib.all (f: g ? ${f}) i.interface) (lib.attrValues i.gateways)
-      ) "every gateway provides the whole interface (ingress/default.nix)")
-      (is (
-        let
           light =
             labs.flux-monitoring.nixidyEnv.config.applications.monitoring.helm.releases.prometheus.values;
           full = labs.flux-monitoring-full.nixidyEnv.config.applications.monitoring;

@@ -23,7 +23,6 @@ let
   gitops = import ../../k8s/backends/gitops { inherit lib; };
   engine = gitops.selected k8sVars;
   network = (import ../../k8s/backends/network { inherit lib; }).selected k8sVars;
-  ingress = (import ../../k8s/backends/ingress { inherit lib; }).selected k8sVars;
   # The Kubernetes Secrets (platform/core/secrets.nix), encrypted.
   hasSecrets = nixidyEnv.config.nixlab.secrets.declared != [ ];
   secretFiles = nixidyEnv.config.nixlab.secrets.files;
@@ -330,7 +329,9 @@ in
       systemd.services.nixlab-gateway-handover =
         mkIf
           (
-            k8sVars.layers.ingress && k8sVars.networkStack == "cilium" && ingress.gatewayClassName == "traefik"
+            k8sVars.layers.ingress
+            && k8sVars.networkStack == "cilium"
+            && k8sVars.ingressImplementation == "traefik"
           )
           {
             description = "Free the gateway's address from Cilium's leftover Service";

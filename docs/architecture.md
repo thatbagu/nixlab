@@ -247,7 +247,8 @@ Where nixlab offers alternatives, each one implements the same small interface i
 |---|---|---|---|
 | GitOps engine | `gitops.engine` | `modules/k8s/backends/gitops/<engine>/` | its controller app, what protects objects from deletion, the master's bootstrap, its removal (switching engines), its CLI, its metrics, its alerts' prefix, where it reads the age key |
 | Network stack | `network.stack` | `modules/k8s/backends/network/` | k3s components it replaces, extra k3s flags, the app the master installs first, firewall ports and interfaces, a LoadBalancer Service at a fixed address |
-| Gateway | `ingress.implementation` | `modules/k8s/backends/ingress/` | its app, its GatewayClass, its listeners' ports, its Service (for the edge proxy), whether it takes the PROXY protocol |
+
+The gateway (`ingress.implementation`: Traefik or Cilium's) is two cases in `modules/k8s/platform/core/gateway.nix` instead.
 
 `ingress.implementation` can be switched on a running cluster: the Gateway (protected) moves to the new class with its certificates, the old implementation's app goes, and the master frees the address Cilium's Service held (`nixlab-gateway-handover`). With Cilium, NixOS' reverse-path filter is off: it dropped the traffic of Cilium's proxy to the pods. VM-tested both ways (`vm-gateway-switch`).
 
