@@ -29,8 +29,7 @@ Without Kubernetes, VPN-only apps need nixlab's native VPN; otherwise use `expos
 The admin account is `admin`; its password is generated at the first start, in `/var/lib/nextcloud/admin-password` inside the app:
 
 ```bash
-kubectl -n nextcloud exec deploy/nextcloud -- cat /var/lib/nextcloud/admin-password   # on Kubernetes
-sudo cat /var/lib/nextcloud/admin-password                                             # natively
+nixlab exec nextcloud cat /var/lib/nextcloud/admin-password
 ```
 
 ### Single sign-on
@@ -66,14 +65,12 @@ What the catalog sets: `hostName`, HTTPS links (`overwriteprotocol`, `overwrite.
 
 ## Running occ
 
-Nextcloud's command line, `occ`, is `nextcloud-occ`, run as root; it runs `occ` as the user `nextcloud` with Nextcloud's config directory:
+Nextcloud's command line, `occ`, is `nextcloud-occ`, run as root; it runs `occ` as the user `nextcloud` with Nextcloud's config directory. [`nixlab exec`](./cli.md) runs it from your machine, on Kubernetes (in its NixOS image) or natively (on its node) alike:
 
 ```sh
-# on Kubernetes (a NixOS image)
-kubectl -n nextcloud exec deploy/nextcloud -- nextcloud-occ status
-kubectl -n nextcloud exec -it deploy/nextcloud -- nextcloud-occ user:list
-# natively, on its node
-sudo nextcloud-occ status
+nixlab exec nextcloud nextcloud-occ status
+nixlab exec nextcloud nextcloud-occ user:list
+nixlab exec nextcloud          # a shell in it, to run several
 ```
 
 ## Backups and restoring
@@ -88,7 +85,7 @@ Its state is three paths (on Kubernetes, three volumes): `/var/lib/nextcloud` (t
 2. Ask for the restore, and restart Nextcloud: at the start, the database is replaced by the dump (`pg_restore`, as at any restore), then the request is removed.
    ```bash
    # on Kubernetes
-   kubectl -n nextcloud exec deploy/nextcloud -- touch /var/lib/nextcloud-dumps/restore
+   nixlab exec nextcloud touch /var/lib/nextcloud-dumps/restore
    kubectl -n nextcloud rollout restart deploy/nextcloud
    # natively
    sudo touch /var/lib/nextcloud-dumps/restore
@@ -96,7 +93,7 @@ Its state is three paths (on Kubernetes, three volumes): `/var/lib/nextcloud` (t
    sudo systemctl restart nextcloud-restore
    sudo systemctl start nextcloud-setup phpfpm-nextcloud nextcloud-cron.timer
    ```
-3. Repair, and tell sync clients the server went back in time (so they re-check their files instead of deleting newer local copies): `nextcloud-occ maintenance:repair`, then `nextcloud-occ maintenance:data-fingerprint` (see [Running occ](#running-occ)).
+3. Repair, and tell sync clients the server went back in time (so they re-check their files instead of deleting newer local copies): `nixlab exec nextcloud nextcloud-occ maintenance:repair`, then `nixlab exec nextcloud nextcloud-occ maintenance:data-fingerprint` (see [Running occ](#running-occ)).
 
 Nextcloud's own [backup guide](https://docs.nextcloud.com/server/latest/admin_manual/maintenance/backup.html) applies too.
 

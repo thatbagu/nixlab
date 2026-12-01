@@ -24,6 +24,7 @@ In your homelab repository. `nix develop` (or direnv with `use flake`) puts `nix
 | `nixlab wake <node>... \| --all` | Wake nodes with Wake-on-LAN. Needs nodes.&lt;name&gt;.wakeOnLan in vars.nix. |
 | `nixlab upgrade [<node>] [--dry-run]` | Run the nightly upgrade now. Each node builds main of your repository and switches, one at a time, masters first. Push your changes first. |
 | `nixlab status` | The whole lab on one screen. Every node, the apps, certificates, backups and Longhorn's volumes, over SSH. Read-only. |
+| `nixlab exec [--dry-run] <app> [command...]` | A shell in an app, or one command in it. Wherever it runs: on Kubernetes (its main container, from the first master that answers), in its Podman container on its node, or inside a NixOS module's running service (its user, mounts and environment). A command runs without a terminal unless yours is one, and exits with its status: it pipes. --dry-run: print what it would run. |
 | `nixlab new-app <name> <image> <port>` | Add an app (apps/&lt;name&gt;.nix). Writes apps/&lt;name&gt;.nix with the image pinned by digest. Commit and push: Argo CD deploys it. |
 | `nixlab routes [--json]` | List every app's address, where it runs, and its backups. From your repository, offline: host, app, Kubernetes or the node it runs on, its volumes and whether they're backed up. |
 | `nixlab add-wg-user <name>` | Add a VPN user and print their WireGuard config. Stores their keys in secrets.yaml and gives them the next free address. |
