@@ -93,8 +93,9 @@ let
   # Every node's fixed address (nodes without one can't be listed).
   nodeAddresses = lib.unique (lib.catAttrs "address" (lib.attrValues userVars.nodes));
 
-  firstMaster = nixlab.nodes.firstMaster userVars;
-  gatewayAddress = if firstMaster == null then null else firstMaster.address or null;
+  # Without Kubernetes, the gateway's node (gateway.node, default the first
+  # master): its address, or null.
+  gatewayAddress = derived.core.gateway.address;
   thisAddress = (nixlab.nodes.byHostname userVars hostname).address or null;
 
   b = derived.backups;
@@ -415,8 +416,8 @@ in
             ++ map (v: "d ${volumeDir a v} 0755 root root -") (composeVolumes a)
           ) containerApps;
 
-          # Without Kubernetes the gateway is Caddy on the first master: an app on
-          # another node accepts its port from the master's address only.
+          # Without Kubernetes the gateway is Caddy on its node (gateway.node):
+          # an app on another node accepts its port from that address only.
           networking.firewall.extraCommands = lib.mkMerge [
             (lib.mkIf (!userVars.kubernetes.enable && gatewayAddress != null && gatewayAddress != thisAddress) (
               lib.concatMapStrings (a: ''

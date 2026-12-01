@@ -1,8 +1,9 @@
 # Monitoring without Kubernetes (kubernetes.enable = false,
 # monitoring.enable = true): node-exporter on every node (with nixlab's
-# textfile metrics: upgrades, native apps), and on the (first) master
-# Prometheus with nixlab's alert rules that don't need Kubernetes, and
-# Alertmanager with the same routing and receivers as the cluster's
+# textfile metrics: upgrades, native apps), and on the monitoring node
+# (monitoring.node, default the first master) Prometheus with nixlab's
+# alert rules that don't need Kubernetes, and Alertmanager with the same
+# routing and receivers as the cluster's
 # (platform/core/alertmanager-config.nix). Its notification secrets come
 # from the same secrets/k8s/ file, handed to it as systemd credentials.
 {
@@ -20,8 +21,9 @@
 let
   on = !derived.kube && derived.monitoring.enable;
   nodes = lib.attrValues userVars.nodes;
-  master = nixlab.nodes.firstMaster userVars;
-  here = on && master != null && master.hostname == hostname;
+  # Where Prometheus runs (null: nowhere).
+  monitor = derived.core.monitoring;
+  here = monitor.node == hostname;
   addressOf = nixlab.nodes.addressFrom hostname;
 
   credential = key: "/run/credentials/alertmanager.service/${key}";
@@ -93,11 +95,12 @@ in
           extraFlags = [ "--collector.textfile.directory=/var/lib/nixlab-metrics" ];
         };
         systemd.tmpfiles.rules = [ "d /var/lib/nixlab-metrics 0755 root root -" ];
-        # node-exporter and the SMART exporter, scraped by the master only:
-        # from its address, or the LAN when it has none (found by mDNS).
-        networking.firewall.extraCommands = lib.mkIf (!here && master != null) ''
+        # node-exporter and the SMART exporter, scraped by the monitoring
+        # node only: from its address, or the LAN when it has none (found by
+        # mDNS).
+        networking.firewall.extraCommands = lib.mkIf (!here && monitor.node != null) ''
           iptables -A nixos-fw -p tcp -s ${
-            master.address or userVars.lan.subnet
+            if monitor.address != null then monitor.address else userVars.lan.subnet
           } -m multiport --dports 9100,9633 -j nixos-fw-accept
         '';
       }

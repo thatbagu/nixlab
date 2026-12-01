@@ -57,6 +57,27 @@ let
     map (l: check (!enabled || d.layers.${l}) "${what} needs ${l}.enable = true") layers;
 
   nodes = lib.attrValues config.nodes;
+
+  # Without Kubernetes, the core services and the node each runs on: its
+  # setting (<service>.node, by key or hostname), else the first master.
+  coreServices = [
+    "gateway"
+    "pihole"
+    "vpn"
+    "monitoring"
+  ];
+  coreOn = {
+    gateway = true;
+    pihole = config.pihole.enable;
+    vpn = config.vpn.enable;
+    monitoring = config.monitoring.enable;
+  };
+  coreNodeOf =
+    service:
+    let
+      ref = config.${service}.node;
+    in
+    if ref == null then nodesLib.firstMaster config else nodesLib.byRef config ref;
   # (A catalog entry's apps.<name> is null until it's set.)
   appOn = name: (config.apps.${name} or null) != null && config.apps.${name}.enable;
   # The single node of profile = "single" (as set: its unset settings null).
@@ -127,6 +148,37 @@ let
       ) "nodes: clusterInit = true on one master only (the one that has the cluster)")
     ]
     ++ map (n: check n.master "nodes.${n.hostname}: clusterInit = true needs master = true") inits;
+
+  # Where the core services run, natively (gateway.node, pihole.node,
+  # vpn.node, monitoring.node): one of your nodes, with the fixed address
+  # the LAN reaches it at where something points there.
+  coreChecks =
+    let
+      named = lib.filter (s: config.${s}.node != null) coreServices;
+      addressCheck =
+        service: why:
+        let
+          n = coreNodeOf service;
+        in
+        check (
+          n == null || n.address != null
+        ) "${service}.node: give ${n.hostname} its fixed address (nodes.${n.hostname}.address): ${why}";
+    in
+    map (
+      s: check (d.isNode config.${s}.node) "${s}.node = \"${config.${s}.node}\" isn't one of your nodes"
+    ) named
+    ++ lib.optionals (!d.kube) (
+      lib.optional (config.gateway.node != null) (
+        addressCheck "gateway" "your router forwards 80 and 443 there, and Pi-hole points every app's name there"
+      )
+      ++ lib.optional (config.vpn.enable && config.vpn.node != null) (
+        addressCheck "vpn" "your router forwards WireGuard's port (UDP 51820) there"
+      )
+      # Pi-hole on the first master with the gateway is the check above.
+      ++ lib.optional (
+        config.pihole.enable && (config.pihole.node != null || config.gateway.node != null)
+      ) (addressCheck "pihole" "your devices (and VPN clients) use it as their DNS server")
+    );
 
   # Backups: Longhorn's target, and where per-app backups go.
   s3 = url: builtins.match "s3://([^@/]+)@([^/]+)/?(.*)" url; # bucket, region, path
@@ -354,6 +406,15 @@ in
         lanGateway = nullStr "Cilium's gateway: the lan apps' Gateway.";
       };
       piholeIp = nullStr "Pi-hole's address.";
+
+      # Without Kubernetes, where each core service runs (gateway.node,
+      # pihole.node, vpn.node, monitoring.node; default the first master):
+      # its node's hostname and fixed address, both null when it doesn't run
+      # (with Kubernetes, k3s schedules them).
+      core = lib.genAttrs coreServices (service: {
+        node = nullStr "The hostname of the node ${service} runs on, natively (null: it doesn't).";
+        address = nullStr "That node's fixed address (nodes.<name>.address), if it has one.";
+      });
       versions.pihole = str "Pi-hole's version.";
       defaultReplicas = value types.int "Replicas of the platform's own services.";
       tls = {
@@ -495,15 +556,17 @@ in
           "tunnel.enable needs tunnel.server: the VPS's address and the tunnel's control port, like vps.example.com:2333"
         )
       ]
-      # Without Kubernetes, Pi-hole runs on the first master and points every
-      # app's name at that machine's address.
-      ++ lib.optional (!d.kube && config.pihole.enable) (
+      # Without Kubernetes, Pi-hole points every app's name at the gateway's
+      # node (the first master unless gateway.node says otherwise, which has
+      # its own check below).
+      ++ lib.optional (!d.kube && config.pihole.enable && config.gateway.node == null) (
         let
           first = nodesLib.firstMaster config;
         in
         check (first == null || first.address != null)
           "pihole.enable without Kubernetes: give the first master its fixed address (nodes.${first.hostname}.address): Pi-hole points every app's name there"
       )
+      ++ coreChecks
       ++ map (
         r: check (d.isNode r) "tailscale.routers: \"${r}\" isn't one of your nodes"
       ) config.tailscale.routers
@@ -566,6 +629,10 @@ in
             config.upstreamDns
           else if d.kube then
             d.ipPools.pihole
+          # Natively, Pi-hole on the VPN's node is reached through the
+          # tunnel, at the server's address; on another node, at its own.
+          else if d.core.vpn.node != null && d.core.pihole.node != d.core.vpn.node then
+            d.core.pihole.address
           else
             d.vpn.serverIp;
         network = net.network d.vpn.subnet;
@@ -649,6 +716,12 @@ in
           else if level == "vpn" && !(d.layers.vpn || d.nativeVpn) then
             [
               "${what}: exposure = \"vpn\" serves it only through the VPN, which is off: turn the VPN on (vpn.enable = true), or use \"lan\""
+            ]
+          # Natively, the gateway's Caddy serves vpn apps at the VPN server's
+          # address: one machine.
+          else if level == "vpn" && d.nativeVpn && d.core.vpn.node != d.core.gateway.node then
+            [
+              "${what}: exposure = \"vpn\" without Kubernetes is served by the gateway's Caddy at the VPN server's address, so the VPN and the gateway must run on one node: set vpn.node and gateway.node to the same node (the VPN is on ${toString d.core.vpn.node}, the gateway on ${toString d.core.gateway.node}), or use \"lan\""
             ]
           else if level == "vpn" && d.kube && !d.layers.certManager then
             [
@@ -883,6 +956,16 @@ in
         lanGateway = config.lanGatewayIp;
       };
       piholeIp = d.ipPools.pihole;
+      core = lib.genAttrs coreServices (
+        service:
+        let
+          n = if !d.kube && coreOn.${service} then coreNodeOf service else null;
+        in
+        {
+          node = n.hostname or null;
+          address = n.address or null;
+        }
+      );
       # Its tag, from pins/images.nix.
       versions.pihole =
         let

@@ -287,6 +287,8 @@ The gateway then only listens inside the cluster and gets each client's real add
 
 `kubernetes.enable = false` drops k3s altogether: apps run natively on their node, behind Caddy on the first master. It works on one machine or several, with no failover between them. See [Without Kubernetes](./without-kubernetes.md).
 
+Natively, each core service can run on a node of your choice (default: the first master), by its key in `nodes` or its hostname: `gateway.node` (Caddy, the status page, DDNS, the tunnel), `pihole.node`, `vpn.node` and `monitoring.node`. Everything that points at a service follows it (the DNS your devices and VPN clients use, Pi-hole's records, the firewalls), and a node set for the gateway, Pi-hole or the VPN needs its fixed address. VPN-only apps need the VPN and the gateway on one node. With Kubernetes these settings are ignored, with a warning. See [Placing the core services](./without-kubernetes.md#placing-the-core-services).
+
 ### Platform layers
 
 Every layer of the platform is optional and **on by default**. Turned off, nixlab leaves it out completely: its apps, its secrets (`nixlab init` doesn't generate them) and anything on the nodes for it.

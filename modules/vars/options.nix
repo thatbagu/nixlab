@@ -69,6 +69,19 @@ let
       inherit description;
     };
 
+  # Without Kubernetes, the node a core service runs on (docs: Without
+  # Kubernetes, Placing the core services). With Kubernetes, k3s schedules
+  # it: setting one is a warning (modules/vars/default.nix).
+  coreNode =
+    what: role:
+    mkOption {
+      type = types.nullOr types.str;
+      default = null;
+      defaultText = literalExpression "the first master (by hostname)";
+      example = "worker1";
+      description = "Without Kubernetes: the node that runs ${what}, by its key in nodes or its hostname (default: the first master). ${role} Ignored with Kubernetes (k3s schedules it), with a warning.";
+    };
+
   # A string the type checks, described by what it must look like.
   checkedStr =
     description: check:
@@ -386,6 +399,12 @@ in
         description = "Off: k3s' local-path storage (a volume lives on one node).";
       };
     };
+    gateway =
+      section
+        "Without Kubernetes: the gateway (Caddy), which serves every native app at https://<app>.<domain> (docs: Without Kubernetes)."
+        {
+          node = coreNode "the gateway (Caddy, with the status page, DDNS and the tunnel's client)" "Your router forwards 80 and 443 to it: a node set here needs its fixed address (nodes.<name>.address).";
+        };
     ingress = section "The gateway (Gateway API): https://<app>.<domain>." {
       enable = withKube "Route apps through the gateway.";
       implementation = mkOption {
@@ -418,9 +437,11 @@ in
     };
     pihole = section "Pi-hole: LAN DNS with ad blocking." {
       enable = withKube "Run Pi-hole (off: VPN clients use upstreamDns).";
+      node = coreNode "Pi-hole" "Your devices and VPN clients use it as their DNS server: it needs its fixed address (nodes.<name>.address).";
     };
     vpn = section "The WireGuard VPN." {
       enable = withKube "Run the VPN.";
+      node = coreNode "WireGuard" "Your router forwards UDP 51820 to it: a node set here needs its fixed address (nodes.<name>.address). VPN-only apps need it on the gateway's node.";
       subnet = mkOption {
         type = checkedStr "/24 subnet (like \"10.0.100.0/24\")" (
           s: net.isNetwork s && (net.parseCidr s).prefixLength == 24
@@ -640,6 +661,7 @@ in
     };
     monitoring = section "Prometheus, Alertmanager and (full flavor) Grafana (docs: Monitoring)." {
       enable = enable "Run monitoring." false;
+      node = coreNode "Prometheus and Alertmanager" "It scrapes every node's exporters, which accept its address only.";
       flavor = mkOption {
         type = types.enum [
           "light"
@@ -794,7 +816,7 @@ in
       section
         "A tunnel to a VPS you rent, for a lab behind CGNAT: the VPS's ports 443 and 80 reach your gateway (docs: Remote Access)."
         {
-          enable = enable "Run the tunnel's client on the master." false;
+          enable = enable "Run the tunnel's client on the master (without Kubernetes: on the gateway's node, gateway.node)." false;
           server = mkOption {
             type = types.str;
             default = "";

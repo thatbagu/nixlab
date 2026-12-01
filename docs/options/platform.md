@@ -19,6 +19,14 @@ Kubernetes (k3s) on the nodes. Off: every app runs natively, behind a gateway on
   <br>*boolean*, default `true`
 
 
+## `gateway`
+
+Without Kubernetes: the gateway (Caddy), which serves every native app at https://&lt;app&gt;.&lt;domain&gt; (docs: Without Kubernetes). More in the [guide](../without-kubernetes.md#placing-the-core-services), including settings not listed here.
+
+- **`gateway.node`**: Without Kubernetes: the node that runs the gateway (Caddy, with the status page, DDNS and the tunnel's client), by its key in nodes or its hostname (default: the first master). Your router forwards 80 and 443 to it: a node set here needs its fixed address (nodes.&lt;name&gt;.address). Ignored with Kubernetes (k3s schedules it), with a warning.
+  <br>*null or string*, default `the first master (by hostname)`
+
+
 ## `gitops`
 
 How the manifests reach the cluster. More in the [guide](../architecture.md#kubernetes-deployment-gitops), including settings not listed here.
@@ -69,5 +77,7 @@ Pi-hole: LAN DNS with ad blocking.
 
 - **`pihole.enable`**: Run Pi-hole (off: VPN clients use upstreamDns).
   <br>*boolean*, default `kubernetes.enable`
+- **`pihole.node`**: Without Kubernetes: the node that runs Pi-hole, by its key in nodes or its hostname (default: the first master). Your devices and VPN clients use it as their DNS server: it needs its fixed address (nodes.&lt;name&gt;.address). Ignored with Kubernetes (k3s schedules it), with a warning.
+  <br>*null or string*, default `the first master (by hostname)`
 
 

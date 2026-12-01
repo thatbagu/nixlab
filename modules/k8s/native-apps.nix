@@ -19,8 +19,9 @@ let
   apps = config.nixlab.nativeApps;
   nodeOf = nixlab.nodes.byHostname userVars;
   kube = userVars.kubernetes.enable;
-  # Without Kubernetes, the gateway (Caddy) on the first master.
-  gateway = nixlab.nodes.firstMaster userVars;
+  # Without Kubernetes, the gateway (Caddy) on its node: gateway.node, else
+  # the first master. (Set, its address is vars/derived.nix's check.)
+  gateway = nodeOf vars.core.gateway.node;
 
   # The node's address (the endpoint needs it before the assertions below
   # are checked: without one, the same message).
