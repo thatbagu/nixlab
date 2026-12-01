@@ -1,0 +1,321 @@
+# The catalog's apps, one check each where they do more than the generic
+# entry: Forgejo, Vaultwarden, Nextcloud.
+{
+  baseVars,
+  expect,
+  is,
+  labs,
+  lib,
+  master,
+  mkTestLab,
+  object,
+  pkgs,
+  typedVars,
+  variants,
+}:
+
+{
+  # Forgejo from the catalog: its mirrors, sign-ups and URL.
+  catalog-forgejo =
+    let
+      # Forgejo with its mirrors as given.
+      forgejo =
+        apps:
+        master (
+          mkTestLab (
+            lib.recursiveUpdate variants.catalog {
+              overrides.apps.forgejo = {
+                enable = true;
+              }
+              // apps;
+            }
+          )
+        );
+      forgejoDefault = forgejo { };
+      forgejoTwo = forgejo {
+        mirrors = [
+          "https://github.com/thatbagu/nixlab"
+          "https://codeberg.org/forgejo/forgejo.git"
+        ];
+      };
+      forgejoNone = forgejo { mirrors = [ ]; };
+    in
+    expect "catalog-forgejo" [
+      (is (!(forgejoDefault.systemd.services ? forgejo-mirrors)) "Forgejo: no mirrors by default")
+      (is (
+        forgejoTwo.systemd.timers.forgejo-mirrors.timerConfig.OnUnitActiveSec == "1h"
+      ) "Forgejo: the mirrors are checked hourly")
+      (is (lib.hasInfix "codeberg.org/forgejo/forgejo.git" forgejoTwo.systemd.services.forgejo-mirrors.script) "Forgejo: the mirrors you list")
+      (is (!(forgejoNone.systemd.services ? forgejo-mirrors)) "Forgejo: no mirrors with [ ]")
+      (is forgejoDefault.services.forgejo.settings.service.DISABLE_REGISTRATION "Forgejo: no sign-ups unless asked")
+      (is (lib.hasPrefix "https://forgejo." forgejoDefault.services.forgejo.settings.server.ROOT_URL) "Forgejo: its URL is https://forgejo.<domain>/")
+    ];
+
+  # Vaultwarden from the catalog: no sign-ups unless asked, VPN-only by default.
+  catalog-vaultwarden =
+    let
+      lab = labs.catalog;
+      m = master lab;
+      native = lab.nixidyEnv.config.nixlab.nativeApps;
+      entries = import ../../catalog { inherit lib; };
+      refused =
+        changes:
+        !(builtins.tryEval
+          (mkTestLab (lib.recursiveUpdate variants.catalog { overrides = changes; }))
+          .nixidyEnv.environmentPackage.drvPath
+        ).success;
+    in
+    expect "catalog-vaultwarden" [
+      (is (
+        !(entries.vaultwarden.native.nixos { host = "v.example.com"; })
+        .services.vaultwarden.config.SIGNUPS_ALLOWED
+        && (master (
+          mkTestLab (
+            lib.recursiveUpdate variants.catalog {
+              overrides.apps.vaultwarden.native.services.vaultwarden.config.SIGNUPS_ALLOWED = true;
+            }
+          )
+        )).services.vaultwarden.config.SIGNUPS_ALLOWED
+      ) "Vaultwarden: no sign-ups unless asked (apps.vaultwarden.native)")
+      (is (
+        entries.vaultwarden.meta.exposure == "vpn"
+        && native.vaultwarden.exposure == "vpn"
+        &&
+          lib.hasInfix "@outside not remote_ip 10.0.100.0/24"
+            m.services.caddy.virtualHosts."vaultwarden.home.arpa".extraConfig
+        && refused { vpn.enable = false; }
+        && !(refused {
+          vpn.enable = false;
+          apps.vaultwarden.exposure = "lan";
+        })
+      ) "Vaultwarden is VPN-only by default (so it needs the VPN, or another exposure)")
+    ];
+
+  # Nextcloud from the catalog: its entry, its NixOS configuration, its
+  # units in its NixOS image on Kubernetes, and natively with backups.
+  catalog-nextcloud =
+    let
+      inherit (import ../../lib { inherit lib; }) catalog oci;
+      c = catalog;
+      e = c.entries.nextcloud;
+      ssoOverrides = variants.sso.overrides;
+      # The settings the image is built with (catalog.nix), with SSO.
+      inherit
+        (lib.findFirst (a: a.name == "nextcloud") null
+          (import ../../modules/k8s/catalog.nix {
+            inherit lib;
+            userVars = typedVars (lib.recursiveUpdate baseVars ssoOverrides);
+          }).kubernetesApps
+        )
+        settings
+        ;
+      plain = {
+        host = "nextcloud.example.org";
+        node = null;
+        runtime = "kubernetes";
+        proxies = [ "10.42.0.0/16" ];
+      };
+      nixosOf =
+        app:
+        (pkgs.nixos {
+          imports = [ (c.nixosOf "nextcloud" app) ];
+          boot.isContainer = true;
+          system.stateVersion = "26.05";
+        }).config;
+      withSso = nixosOf settings;
+      without = nixosOf plain;
+      nc = withSso.services.nextcloud;
+      image =
+        (oci.system {
+          inherit pkgs;
+          stateVersion = "26.05";
+          nixos = c.imageNixosOf "nextcloud" settings;
+        }).config;
+      units = image.systemd.services;
+      inherit (image.systemd) timers;
+      sso = units.nextcloud-sso;
+      # a is ordered before b (by either's setting).
+      before =
+        a: b: lib.elem "${a}.service" units.${b}.after || lib.elem "${b}.service" units.${a}.before;
+      lab = mkTestLab { overrides = ssoOverrides; };
+      deployment = object lab "nextcloud" "Deployment" "nextcloud";
+      # Natively, next to k3s, with per-app backups.
+      native = master (
+        mkTestLab (
+          lib.recursiveUpdate variants.native-apps {
+            overrides.apps.nextcloud = {
+              enable = true;
+              runtime = "native";
+            };
+          }
+        )
+      );
+    in
+    expect "catalog-nextcloud" [
+      (is
+        (
+          e.meta.exposure == "vpn"
+          &&
+            e.meta.sso.redirectPaths == [
+              "/apps/user_oidc/code"
+              "/index.php/apps/user_oidc/code"
+            ]
+          && e.settings.dataSize.default == "50Gi"
+        )
+        "the entry: only VPN users by default, single sign-on through user_oidc, its files' size as a setting"
+      )
+      (is
+        (
+          c.stateOf "nextcloud" plain == {
+            "/var/lib/nextcloud" = "50Gi";
+            "/var/lib/postgresql" = "10Gi";
+            "/var/lib/nextcloud-dumps" = "10Gi";
+          }
+          && (c.stateOf "nextcloud" (plain // { dataSize = "1Ti"; }))."/var/lib/nextcloud" == "1Ti"
+          && e.native.noBackup == [ "/var/lib/postgresql" ]
+        )
+        "its state: files, database and dumps (dataSize sizes the files); the live database isn't backed up"
+      )
+      (is
+        (
+          nc.database.createLocally
+          && nc.config.dbtype == "pgsql"
+          && nc.configureRedis
+          && withSso.services.redis.servers.nextcloud.save == [ ]
+          && nc.config.adminuser == "admin"
+          && nc.config.adminpassFile == "/var/lib/nextcloud/admin-password"
+          && lib.versions.major nc.package.version == "33"
+          && nc.hostName == "nextcloud.yourdomain.example.com"
+          && nc.https
+          && nc.settings.overwriteprotocol == "https"
+          && nc.settings."overwrite.cli.url" == "https://nextcloud.yourdomain.example.com"
+          && nc.settings.trusted_proxies == [ "10.42.0.0/16" ]
+          &&
+            withSso.services.nginx.virtualHosts."nextcloud.yourdomain.example.com".listen == [
+              {
+                addr = "0.0.0.0";
+                port = 8380;
+                ssl = false;
+                extraParameters = [ ];
+                proxyProtocol = false;
+              }
+            ]
+        )
+        "its NixOS configuration: PostgreSQL and Redis inside, a generated admin password, HTTPS behind the gateway's pods, on its port"
+      )
+      (is
+        (
+          nc.extraApps ? user_oidc
+          && nc.settings.allow_local_remote_servers
+          && nc.settings.default_certificates_bundle_path == "/nixlab/ca/ca-bundle.crt"
+          && !(without.services.nextcloud.extraApps ? user_oidc)
+          && !(without.services.nextcloud.settings ? allow_local_remote_servers)
+          && !(without.systemd.services ? nextcloud-sso)
+        )
+        "with single sign-on: user_oidc, Dex's private address allowed, the internal CA trusted; without, none of it"
+      )
+      (is
+        (
+          sso.serviceConfig.LoadCredential == "client-secret:/nixlab/sso/client-secret"
+          && sso.serviceConfig.User == "nextcloud"
+          && lib.all (f: lib.hasInfix f sso.script) [
+            "user_oidc:provider VPN"
+            "--clientid=nextcloud"
+            "--clientsecret-file=\"$CREDENTIALS_DIRECTORY/client-secret\""
+            "--discoveryuri=https://auth.yourdomain.example.com/.well-known/openid-configuration"
+            "--unique-uid=1"
+            "--mapping-uid=preferred_username"
+          ]
+          && before "nextcloud-setup" "nextcloud-sso"
+        )
+        "single sign-on: a oneshot after the setup adds (or updates) the provider VPN, the secret from its credential, accounts by a hash (never an existing one: not admin)"
+      )
+      (is
+        (
+          before "nextcloud-admin-password" "nextcloud-setup"
+          && before "nextcloud-restore" "nextcloud-setup"
+          && before "postgresql-setup" "nextcloud-restore"
+          && timers.nextcloud-dump.timerConfig.OnUnitActiveSec == "1h"
+          && units.nextcloud-dump.serviceConfig.User == "postgres"
+          && lib.hasInfix "pg_dump --format=custom nextcloud" units.nextcloud-dump.script
+          && lib.hasInfix "mv \"$d/nextcloud.dump.tmp\" \"$d/nextcloud.dump\"" units.nextcloud-dump.script
+          && lib.hasInfix "pg_restore --no-owner --role=nextcloud --dbname=nextcloud" units.nextcloud-restore.script
+          && lib.hasInfix "table_schema = 'public'" units.nextcloud-restore.script
+          && lib.hasInfix "dropdb nextcloud" units.nextcloud-restore.script
+          && lib.hasInfix "\"$d/database-id\"" units.nextcloud-dump.script
+          && lib.hasInfix "\"$d/database-id\"" units.nextcloud-restore.script
+          && lib.hasInfix "rm -f \"$d/restore\"" units.nextcloud-restore.script
+          && timers ? nextcloud-cron
+        )
+        "its units: the password before the setup, an hourly dump with its database's id, a restore from it before the setup into a database that's empty or not the dumps' own, Nextcloud's cron"
+      )
+      (is
+        (lib.all (u: u.nextcloud-update-db.environment.NEXTCLOUD_CONFIG_DIR == "/var/lib/nextcloud/config")
+          [
+            units
+            native.systemd.services
+          ]
+        )
+        "update-db checks the install with the config directory (it said \"Cannot write into config directory!\" at every start)"
+      )
+      (is
+        (
+          let
+            occ = lib.filter (
+              p: p.name == "nextcloud-occ" && (p.meta.priority or 5) < 5
+            ) image.environment.systemPackages;
+          in
+          lib.length occ == 1
+          && lib.hasInfix "setpriv --reuid=nextcloud --regid=nextcloud --init-groups" (lib.head occ).text
+          && lib.hasInfix "USER=nextcloud" (lib.head occ).text
+          && !(lib.any (
+            p: p.name == "nextcloud-occ" && (p.meta.priority or 5) < 5
+          ) native.environment.systemPackages)
+        )
+        "in its NixOS image, nextcloud-occ works for root (kubectl exec): it becomes nextcloud with setpriv, no sudo or PAM; natively the module's own"
+      )
+      (is (
+        oci.problems "nextcloud" image == [ ]
+        && image.systemd.globalEnvironment.SSL_CERT_FILE == "/nixlab/ca/ca-bundle.crt"
+      ) "its NixOS image: nothing the pod can't apply, the internal CA trusted by every unit")
+      (is
+        (
+          (lib.head deployment.spec.template.spec.containers).ports == [
+            {
+              name = "http";
+              containerPort = 8380;
+            }
+          ]
+          &&
+            lib.length (
+              lib.filter (
+                o: o.kind == "PersistentVolumeClaim"
+              ) lab.nixidyEnv.config.applications.nextcloud.objects
+            ) == 3
+          && lib.any (
+            v: v.name == "sso" && v.secret.secretName == "sso-nextcloud"
+          ) deployment.spec.template.spec.volumes
+          && lib.elem "nextcloud.yourdomain.example.com" lab.nixidyEnv.config.nixlab.gateway.vpnHosts
+        )
+        "on Kubernetes: a pod on its port with its three volumes and its client secret, served only through the VPN"
+      )
+      (is
+        (
+          native.services.nextcloud.enable
+          &&
+            native.services.nextcloud.settings.trusted_proxies == [
+              "127.0.0.1"
+              "::1"
+              "10.42.0.0/16"
+              "192.168.1.10"
+            ]
+          &&
+            native.services.restic.backups.nixlab-nextcloud.paths == [
+              "/var/lib/nextcloud"
+              "/var/lib/nextcloud-dumps"
+            ]
+        )
+        "natively: the gateway's addresses trusted (this node, the pods, the nodes), backed up without the live database"
+      )
+    ];
+}
