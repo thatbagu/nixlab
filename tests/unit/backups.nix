@@ -1,6 +1,15 @@
-# Backup tools: restores, and pruning old Longhorn backups.
+# Backups: Longhorn's and per-app (VolSync), and their tools (restores,
+# pruning old Longhorn backups).
 {
+  expect,
+  hasApp,
+  is,
+  labs,
+  lib,
+  master,
+  object,
   pkgs,
+  secretsScript,
   testLib,
 }:
 
@@ -155,4 +164,131 @@
         }
       ];
     };
+
+  # What backups turn on: Longhorn's to S3, per-app backups (VolSync), and the
+  # masters' restore and prune tools.
+  backups = expect "backups" [
+    (is (!hasApp labs.default.nixidyEnv "backups") "backups are off by default")
+    (is (hasApp labs.backups-s3.nixidyEnv "backups") "backups on: the backups app")
+    (is (hasApp labs.core-only.nixidyEnv "backups") "core-only: volume backups work")
+    (is (lib.hasInfix "backup-s3" (secretsScript labs.backups-s3)) "S3 backups: the S3 keys are pushed")
+    (is (
+      lib.hasInfix "AWS_ENDPOINTS: \\\"https://s3.example.com\\\"" (secretsScript labs.backups-s3)
+      || lib.hasInfix "AWS_ENDPOINTS: \"https://s3.example.com\"" (secretsScript labs.backups-s3)
+    ) "S3 backups: the endpoint is pushed")
+    (is (lib.hasInfix "allow-recurring-job-while-volume-detached: true"
+      (object labs.backups-s3 "longhorn" "ConfigMap" "longhorn-default-setting")
+      .data."default-setting.yaml"
+    ) "backups: detached volumes (databases' dumps) are backed up too")
+    (is (
+      !hasApp labs.default.nixidyEnv "volsync" && !hasApp labs.backups-s3.nixidyEnv "volsync"
+    ) "per-app backups are opt-in")
+    (is
+      (
+        hasApp labs.app-backups.nixidyEnv "snapshot-controller"
+        &&
+          labs.app-backups.nixidyEnv.config.applications.snapshot-controller.syncWave
+          < labs.app-backups.nixidyEnv.config.applications.volsync.syncWave
+      )
+      "per-app backups: the volume snapshot API (VolSync needs it; k3s doesn't ship it), before VolSync"
+    )
+    (is (
+      let
+        sources = lib.filter (
+          o: o.kind == "ReplicationSource"
+        ) labs.app-backups.nixidyEnv.config.applications.app-backups.objects;
+        names = map (o: "${o.metadata.namespace}/${o.metadata.name}") sources;
+      in
+      hasApp labs.app-backups.nixidyEnv "volsync"
+      && lib.all (n: lib.elem n names) [
+        "nextcloud/nextcloud-var-lib-nextcloud"
+        "nextcloud/nextcloud-var-lib-nextcloud-dumps"
+        "pihole-system/pihole"
+        "wireguard-system/wireguard-data"
+        "uptime-kuma/uptime-kuma-app-data"
+        "custom/my-data"
+      ]
+      && lib.all (
+        o: o.spec.restic.copyMethod == "Clone" && o.spec.restic.repository == "volsync-${o.metadata.name}"
+      ) sources
+    ) "per-app backups: the platform's volumes, webApp's and listed ones; clones on Longhorn")
+    (is (lib.all (o: o.spec.restic.copyMethod == "Direct") (
+      lib.filter (
+        o: o.kind == "ReplicationSource"
+      ) labs.app-backups-local.nixidyEnv.config.applications.app-backups.objects
+    )) "per-app backups on local storage: the volume itself")
+    (is
+      (
+        let
+          objs = labs.app-backups.nixidyEnv.config.applications.app-backups.objects;
+          class = lib.findFirst (o: o.kind == "StorageClass") null objs;
+          localObjs = labs.app-backups-local.nixidyEnv.config.applications.app-backups.objects;
+        in
+        class.metadata.name == "longhorn-nobackup"
+        && class.provisioner == "driver.longhorn.io"
+        &&
+          builtins.fromJSON class.parameters.recurringJobSelector == [
+            {
+              name = "nobackup";
+              isGroup = true;
+            }
+          ]
+        && lib.all (o: o.spec.restic.cacheStorageClassName == "longhorn-nobackup") (
+          lib.filter (o: o.kind == "ReplicationSource") objs
+        )
+        && !(lib.any (o: o.kind == "StorageClass") localObjs)
+        && lib.all (o: o.spec.restic.cacheStorageClassName == "local-path") (
+          lib.filter (o: o.kind == "ReplicationSource") localObjs
+        )
+      )
+      "per-app backups: VolSync's restic caches are kept out of Longhorn's nightly backups (a class whose volumes join no backup group)"
+    )
+    (is
+      (
+        let
+          names = map (o: o.metadata.name) (
+            lib.filter (
+              o: o.kind == "ReplicationSource"
+            ) labs.app-backups.nixidyEnv.config.applications.app-backups.objects
+          );
+        in
+        !(lib.elem "nextcloud-var-lib-postgresql" names)
+        &&
+          (object labs.app-backups "nextcloud" "PersistentVolumeClaim" "nextcloud-var-lib-postgresql") != null
+      )
+      "per-app backups: a catalog app's noBackup volume (Nextcloud's live database) is kept, not backed up (its dumps are)"
+    )
+    (is (
+      let
+        s = secretsScript labs.app-backups;
+      in
+      lib.hasInfix "volsync-nextcloud-var-lib-nextcloud" s
+      && lib.hasInfix "backup_restic_password" s
+      && lib.hasInfix "s3:https://r2.example.com/homelab-backup/longhorn/volsync/nextcloud-nextcloud-var-lib-nextcloud" s
+    ) "per-app backups: each volume's repository, password and S3 keys")
+    (is (
+      (object labs.app-backups "nixlab-secrets" "Namespace" "nextcloud")
+      .metadata.annotations."volsync.backube/privileged-movers" == "true"
+    ) "per-app backups: VolSync may read the apps' files")
+    (is
+      (
+        let
+          names = lab: map (p: p.name or "") (master lab).environment.systemPackages;
+        in
+        lib.elem "nixlab-restore-all" (names labs.app-backups)
+        && lib.elem "nixlab-restore-db" (names labs.app-backups)
+        && !(lib.any (lib.hasInfix "nextcloud") (names labs.app-backups))
+        && !(lib.elem "nixlab-restore-all" (names labs.default))
+      )
+      "per-app backups: masters can restore everything as of a time, and nixlab.database ones from a dump (no Nextcloud tool: the catalog's restores its own)"
+    )
+    (is (
+      let
+        pkgsOf =
+          lab: map (p: p.name or "") lab.nixosConfigurations.tmaster.config.environment.systemPackages;
+      in
+      lib.elem "nixlab-longhorn-prune-backups" (pkgsOf labs.backups-s3)
+      && !(lib.elem "nixlab-longhorn-prune-backups" (pkgsOf labs.default))
+    ) "masters with Longhorn backups get nixlab-longhorn-prune-backups")
+  ];
 }
