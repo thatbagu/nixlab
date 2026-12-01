@@ -254,6 +254,30 @@ The gateway (`ingress.implementation`: Traefik or Cilium's) is two cases in `mod
 
 A test checks that every implementation provides its whole interface. `vars.nix` itself is typed: `modules/vars/options.nix` declares every setting with its type and default (some defaults follow other settings, like `metallb` off with `profile = "single"` or Cilium), the code reads the typed settings with those defaults filled in, and the same options generate the [Settings Reference](./options/index.md).
 
+## Core services behind one interface
+
+The core services (DNS, the status page, monitoring, the VPN, the gateway) run on Kubernetes or natively (`kubernetes.enable`), and both runtimes stay. So that a feature isn't written twice and the two can't drift, each core service is moving behind one interface in `modules/core/<service>/`: what the service must do is computed once there, from the evaluated settings and the render, and each runtime's implementation (`kubernetes.nix`, `native.nix` next to it) only says how it gets there. The modules that deploy it stay where they are (the chart in `modules/k8s/platform/`, the NixOS service in `modules/nixos/native/`) and read the shared values. Unlike `modules/k8s/backends/`, whose choices are alternatives within Kubernetes, these implementations span both runtimes, so they live with the service, not with the render. As with the backends, a test checks that every implementation provides the whole interface, and parity tests render the same lab both ways and compare what the service is given.
+
+DNS is the first (`modules/core/dns/`). Shared, the same on both sides:
+
+| Value | |
+|---|---|
+| `routes` | the names the gateway serves and their exposure (on Kubernetes the routes' exposures, plus nixlab's own pages; natively the native apps and the status page, the same list the native gateway's Caddy serves) |
+| `vpnHosts`, `vpnOnly` | the names served only through the VPN (apps with `exposure = "vpn"`, and single sign-on's on Kubernetes): Pi-hole's own records at the VPN server's address, kept out of ExternalDNS, refused by the edge proxy |
+| `records` | the records Pi-hole serves itself |
+| `upstreams`, `blocklists` | `upstreamDns`; Steven Black's list |
+| `vpnDns`, `server`, `adminSecret` | what VPN clients use (`vpn.dns`), Pi-hole's LAN address, its password's Secret |
+
+Per runtime:
+
+| | Kubernetes (`kubernetes.nix`) | Native (`native.nix`) |
+|---|---|---|
+| Routed names | ExternalDNS watches the HTTPRoutes and writes each name at the address Kubernetes gives the gateway (`nginxIp`, or `lanGatewayIp` for lan apps): dynamic, so `records` holds only the VPN-only names | every route is a static record (`records`) at the gateway's node, a vpn app's at the VPN server |
+| Pi-hole's own names | `pihole.home`, `pihole.test`, `pihole.<domain>` (its web UI) | none (no web UI route) |
+| Ad list | Pi-hole's own default (Steven Black's, downloaded) | nixpkgs' copy, loaded by `nixlab-pihole-blocklist` |
+
+The routed records stay with ExternalDNS on Kubernetes because their address is the gateway's, which Kubernetes assigns (and differs for lan apps with a LAN gateway); writing them as static records would change what's deployed. The parity test instead checks that the native records name exactly what ExternalDNS publishes plus Pi-hole's own VPN-only records. `tests/unit/core-dns.nix` holds the conformance and parity checks.
+
 ## SOPS secrets
 
 The nodes' secrets live in `secrets.yaml`, encrypted with [SOPS](https://github.com/getsops/sops) + age. The key file location on running nodes is `/persist/etc/sops-nix/keys.txt`. [sops-nix](https://github.com/Mic92/sops-nix) decrypts secrets at activation time.

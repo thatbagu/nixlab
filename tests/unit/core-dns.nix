@@ -17,7 +17,7 @@ let
   dnsOf =
     lab:
     coreDns.for {
-      derived = lab.vars._nixlab.derived;
+      inherit (lab.vars._nixlab) derived;
       nixidy = lab.nixidyEnv.config;
       userVars = lab.vars;
     };
@@ -165,18 +165,21 @@ in
         )
         "default lab (Kubernetes): Pi-hole at piholeIp, VPN clients use it, no own records (no VPN-only names)"
       )
-      (is (
-        (dnsOf labs.sso).records == [
-          {
-            name = "auth.yourdomain.example.com";
-            address = "10.0.100.1";
-          }
-          {
-            name = "nextcloud.yourdomain.example.com";
-            address = "10.0.100.1";
-          }
-        ]
-      ) "single sign-on (Kubernetes): its name and the VPN-only app's at the VPN server, Pi-hole's own records")
+      (is
+        (
+          (dnsOf labs.sso).records == [
+            {
+              name = "auth.yourdomain.example.com";
+              address = "10.0.100.1";
+            }
+            {
+              name = "nextcloud.yourdomain.example.com";
+              address = "10.0.100.1";
+            }
+          ]
+        )
+        "single sign-on (Kubernetes): its name and the VPN-only app's at the VPN server, Pi-hole's own records"
+      )
       (is
         (
           records labs.catalog == [

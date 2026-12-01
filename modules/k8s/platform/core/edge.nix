@@ -20,9 +20,9 @@ let
     ip = vars.ipPools.nginxExternal;
   };
   tcpPorts = lib.attrNames vars.edge.tcp;
-  # Names only served through the VPN (they resolve to its proxy): refused
-  # here, so the public side never answers for them.
-  # (The lab's DNS resolves them to the VPN proxy: core/dns/.)
+  # Names only served through the VPN (the lab's DNS resolves them to its
+  # proxy: core/dns/): refused here, so the public side never answers for
+  # them.
   vpnOnlyHosts =
     ((import ../../../core/dns { inherit lib; }).for {
       derived = vars;
