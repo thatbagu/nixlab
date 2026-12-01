@@ -22,5 +22,23 @@
         };
       };
     };
+    # On Kubernetes, its NixOS image can't give it a DynamicUser (that needs
+    # a mount namespace: lib/oci.nix): a user of its own there. (Natively it
+    # stays as nixpkgs has it, its state in /var/lib/private.)
+    extra =
+      app:
+      { lib, ... }:
+      lib.mkIf ((app.runtime or null) == "kubernetes") {
+        users.users.uptime-kuma = {
+          isSystemUser = true;
+          group = "uptime-kuma";
+        };
+        users.groups.uptime-kuma = { };
+        systemd.services.uptime-kuma.serviceConfig = {
+          DynamicUser = lib.mkForce false;
+          User = "uptime-kuma";
+          Group = "uptime-kuma";
+        };
+      };
   };
 }

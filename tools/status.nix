@@ -37,7 +37,7 @@ let
       if p.runtime == "native" then
         " on ${toString (a.node or catalog.defaultNode)}"
       else
-        lib.optionalString (p.kind != "module") " (${p.kind})"
+        lib.optionalString (p.kind != "module") " (${p.label})"
     }|${host}|${
       exposureOf host (a.exposure or catalog.catalog.${name}.meta.exposure or null)
     }|${lib.optionalString p.fallback "native only: no failover"}"

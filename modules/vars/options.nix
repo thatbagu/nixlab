@@ -205,7 +205,12 @@ in
           native = mkOption {
             type = types.attrsOf types.anything;
             default = { };
-            description = "Your NixOS settings for the app, over its entry's native side (e.g. services.vaultwarden.config.SMTP_HOST): when it runs natively, and on Kubernetes when its NixOS module is translated into an image (the catalog's Runs column). Warned about when it runs on a Kubernetes side of its own (a chart or an image), where it doesn't apply.";
+            description = "Your NixOS settings for the app, over its entry's native side (e.g. services.vaultwarden.config.SMTP_HOST): when it runs natively, and on Kubernetes in its NixOS image (apps.<name>.nixosImage). Warned about when it runs on a Kubernetes side of its own (a chart or an image), where it doesn't apply.";
+          };
+          nixosImage = mkOption {
+            type = types.bool;
+            default = false;
+            description = "For an app without a Kubernetes deployment of its own (no chart or image: the catalog's Runs column says \"NixOS image\"): allow it on Kubernetes as a NixOS image, its NixOS configuration booted under systemd in a pod (built on your nodes, its data at the same paths as natively). Without it such an app can't run on Kubernetes: set runtime = \"native\", or this. Ignored (warned about) for an app with a Kubernetes side of its own.";
           };
           exposure = mkOption {
             type = types.nullOr exposureType;

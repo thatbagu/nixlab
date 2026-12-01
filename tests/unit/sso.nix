@@ -144,8 +144,14 @@
     let
       overrides = lib.recursiveUpdate variants.sso.overrides {
         apps = {
-          forgejo.enable = true;
-          vaultwarden.enable = true;
+          forgejo = {
+            enable = true;
+            nixosImage = true;
+          };
+          vaultwarden = {
+            enable = true;
+            nixosImage = true;
+          };
         };
       };
       lab = mkTestLab { inherit overrides; };
@@ -175,15 +181,17 @@
           }).kubernetesApps
         ).settings;
       settings = settingsIn overrides;
-      c = (import ../../lib { inherit lib; }).catalog;
-      translated =
+      inherit (import ../../lib { inherit lib; }) catalog oci;
+      c = catalog;
+      # An app's NixOS image's system, as the nodes build it.
+      system =
         name:
-        c.translate {
-          inherit pkgs name;
+        (oci.system {
+          inherit pkgs;
           stateVersion = "26.05";
-          nixos = c.nixosOf name (settings name);
-        };
-      unit = name: u: (lib.findFirst (x: x.name == u) null (translated name).graph.units).svc;
+          nixos = c.imageNixosOf name (settings name);
+        }).config;
+      unit = name: u: (system name).systemd.services.${u};
       oneshot = unit "forgejo" "forgejo-sso";
       # (The entries' own settings, before the module system.)
       forgejoSettings = (c.entries.forgejo.native.nixos (settings "forgejo")).services.forgejo.settings;
@@ -273,7 +281,7 @@
           "--scopes openid --scopes profile --scopes email"
           "$CREDENTIALS_DIRECTORY/client-secret"
         ]
-        && (translated "forgejo").problems == [ ]
+        && oci.problems "forgejo" (system "forgejo") == [ ]
       ) "Forgejo: a oneshot adds (or updates) the VPN login source, the secret from its credential")
       (is
         (
@@ -291,7 +299,7 @@
         &&
           (unit "vaultwarden" "vaultwarden").serviceConfig.LoadCredential
           == "client-secret:/nixlab/sso/client-secret"
-        && (translated "vaultwarden").problems == [ ]
+        && oci.problems "vaultwarden" (system "vaultwarden") == [ ]
       ) "Vaultwarden: its SSO settings, the secret from its credential")
       (is (
         (dexOf withoutForgejo).staticClients != [ ]
@@ -319,8 +327,9 @@
           )
           && object lab "forgejo" "Certificate" "sso-ca" != null
           && !((pod cloudflareLab) ? initContainers)
+          && (system "forgejo").systemd.globalEnvironment.SSL_CERT_FILE == "/nixlab/ca/ca-bundle.crt"
         )
-        "with the internal CA, the app trusts Dex's certificate (its CA joined to the image's bundle); with Let's Encrypt, nothing to add"
+        "with the internal CA, the app trusts Dex's certificate (its CA joined to a CA bundle, for every unit of its NixOS image); with Let's Encrypt, nothing to add"
       )
       (is (lib.hasInfix ''header_up X-Remote-User-Email "alice@auth.yourdomain.example.com"''
         (object lab "wireguard" "ConfigMap" "wireguard-config").data.Caddyfile

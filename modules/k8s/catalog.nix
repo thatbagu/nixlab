@@ -6,10 +6,13 @@
 # typed settings, and the app as `native` (its NixOS module), `kubernetes`
 # (its real Kubernetes deployment: an image through nixlab.webApp, or a Helm
 # chart through nixlab.chartApp, with the platform's part applied here), or
-# `module` (a nixidy module the platform routes, on Kubernetes only). On
-# Kubernetes an entry without a `kubernetes` side runs its NixOS module as an
-# image (lib/oci.nix). Where it runs: apps.<name>.runtime, by default
-# "kubernetes" when the lab runs k3s (kubernetes.enable), else "native".
+# `module` (a nixidy module the platform routes, on Kubernetes only). An
+# entry without a `kubernetes` side runs on Kubernetes only if you allow its
+# NixOS image (apps.<name>.nixosImage: its NixOS configuration booted under
+# systemd in a pod, lib/oci.nix); otherwise asking for Kubernetes is an
+# error. Where it runs: apps.<name>.runtime, by default "kubernetes" when the
+# lab runs k3s (kubernetes.enable), else "native" (so in a lab with k3s, such
+# an entry needs one of the two settings).
 {
   lib,
   userVars,
@@ -18,7 +21,9 @@
 }:
 
 let
-  cat = (import ../../lib { inherit lib extraCatalog; }).catalog;
+  nixlabLib = import ../../lib { inherit lib extraCatalog; };
+  cat = nixlabLib.catalog;
+  inherit (nixlabLib) oci;
   vars = import ../vars/derive.nix userVars;
   catalog = cat.entries;
   kube = userVars.kubernetes.enable or true;
@@ -86,6 +91,7 @@ let
           "enable"
           "runtime"
           "sso"
+          "nixosImage"
         ]
       )
       # What the entry's NixOS module configures its OIDC login with: the
@@ -110,8 +116,16 @@ let
 
   # Each app turned on, its settings (once per app: settingsOf types them).
   settings = lib.mapAttrs settingsOf enabled;
+  kubernetesApps =
+    lib.mapAttrsToList
+      (name: _: {
+        inherit name;
+        kind = cat.kindOf name;
+        settings = settings.${name};
+      })
+      (lib.filterAttrs (name: a: runtimeOf name a == "kubernetes" && catalog.${name} ? native) enabled);
 
-  inherit (cat) nixosOf stateOf;
+  inherit (cat) nixosOf imageNixosOf stateOf;
   tagOf =
     name: app:
     cat.tagOf {
@@ -143,13 +157,10 @@ let
   # where settings.sso.secretFile says; with the internal CA, Dex's
   # certificate is trusted through SSL_CERT_FILE: the image's CA bundle
   # plus the internal CA (from a certificate of the same issuer), joined at
-  # start by an init container (in the app's own image when it's translated,
-  # else in alpine's: its bundle and a shell).
+  # start by an init container (in alpine's image: its bundle and a shell).
+  # (A NixOS image's units get it from its configuration: imageNixosOf.)
   ssoPod =
     name: app:
-    let
-      translated = cat.kindOf name == "translated";
-    in
     lib.optionalAttrs (app ? sso) (
       {
         extraVolumes = [
@@ -194,20 +205,12 @@ let
         initContainers = [
           {
             name = "ca-bundle";
-            image = if translated then "${cat.repository name}:${tagOf name app}" else bundleImage;
-            command =
-              if translated then
-                [
-                  "/bin/bash"
-                  "-c"
-                  "cat /etc/ssl/certs/ca-bundle.crt /sso-ca/ca.crt > ${caDir}/ca-bundle.crt"
-                ]
-              else
-                [
-                  "/bin/sh"
-                  "-c"
-                  "cat /etc/ssl/certs/ca-certificates.crt /sso-ca/ca.crt > ${caDir}/ca-bundle.crt"
-                ];
+            image = bundleImage;
+            command = [
+              "/bin/sh"
+              "-c"
+              "cat /etc/ssl/certs/ca-certificates.crt /sso-ca/ca.crt > ${caDir}/ca-bundle.crt"
+            ];
             securityContext.allowPrivilegeEscalation = false;
             volumeMounts = [
               {
@@ -385,12 +388,86 @@ let
         // lib.optionalAttrs (app.auth or false) { auth = true; }
         // (if app.runtime == "native" then { nixos = nixosOf name app; } else fallbackImage name app)
       );
-  # An entry without a Kubernetes side of its own, on Kubernetes: its NixOS
-  # module translated into an image (lib/oci.nix, built on the nodes:
-  # mkNixlab), with its data at the same paths, as nixlab.app arguments.
-  # (The one place the fallback is chosen.)
+  # An entry without a Kubernetes side of its own, on Kubernetes (allowed:
+  # apps.<name>.nixosImage): its NixOS image (lib/oci.nix, built on the
+  # nodes: mkNixlab), with its data at the same paths, as nixlab.app
+  # arguments. systemd is PID 1: the runtime that gives it a writable
+  # cgroup, a terminal for its console (the journal: kubectl logs), /run
+  # and /tmp of its own, time to stop its units, and the app's health path
+  # checked, so the pod restarts when the app is down (systemd itself would
+  # keep running). (The one place the fallback is chosen.)
   fallbackImage =
-    name: app: { image = "${cat.repository name}:${tagOf name app}"; } // ssoPod name app;
+    name: app:
+    let
+      health = catalog.${name}.meta.health or null;
+      probe = {
+        httpGet = {
+          path = health;
+          port = "http";
+          httpHeaders = [
+            {
+              name = "Host";
+              value = app.host;
+            }
+          ];
+        };
+        timeoutSeconds = 5;
+      };
+    in
+    mergeArgs [
+      {
+        image = "${cat.repository name}:${tagOf name app}";
+        labels."nixlab.dev/kind" = "nixos-image";
+        pod = {
+          runtimeClassName = oci.runtimeClass;
+          terminationGracePeriodSeconds = 60;
+        };
+        container = {
+          tty = true;
+        }
+        // lib.optionalAttrs (health != null) {
+          # Its first start (a setup, a migration) may take minutes.
+          startupProbe = probe // {
+            periodSeconds = 10;
+            failureThreshold = 60;
+          };
+          livenessProbe = probe // {
+            periodSeconds = 30;
+            failureThreshold = 3;
+          };
+        };
+        # A whole system: the app and what it brings (a database, a web
+        # server) under systemd.
+        resources = {
+          requests = {
+            cpu = "100m";
+            memory = "256Mi";
+          };
+          limits.memory = "2Gi";
+        };
+        extraVolumes = [
+          {
+            name = "run";
+            emptyDir.medium = "Memory";
+          }
+          {
+            name = "tmp";
+            emptyDir = { };
+          }
+        ];
+        extraMounts = [
+          {
+            name = "run";
+            mountPath = "/run";
+          }
+          {
+            name = "tmp";
+            mountPath = "/tmp";
+          }
+        ];
+      }
+      (ssoPod name app)
+    ];
   # apps.<name>.sso = true where single sign-on can't be.
   ssoErrorsOf =
     name: a:
@@ -506,6 +583,11 @@ let
           lib.optionalString ((a.runtime or null) == null) " (Kubernetes only)"
         }: needs kubernetes.enable = true"
       ]
+    # (Explicit: a NixOS image is the fallback, never chosen for you.)
+    else if rt == "kubernetes" && kind == "nixos-image" && !(a.nixosImage or false) then
+      [
+        "apps.${name} has no Kubernetes deployment of its own (no chart or image). Run it natively (apps.${name}.runtime = \"native\"), or allow a NixOS image on Kubernetes: apps.${name}.nixosImage = true."
+      ]
     else if (a.native or { }) != { } && !(catalog.${name} ? native) then
       [
         "apps.${name}.native: ${name} has no NixOS form to apply it to (it runs only on Kubernetes)"
@@ -554,6 +636,7 @@ in
     catalog
     defaultNode
     nixosOf
+    imageNixosOf
     stateOf
     tagOf
     ;
@@ -561,15 +644,8 @@ in
   # as its entry's sides get them, and its Kubernetes side's arguments.
   inherit settingsOf kubernetesArgs;
   # The apps on Kubernetes that have a NixOS form, and what their Kubernetes
-  # side is: the translated ones' images go on the nodes (mkNixlab).
-  kubernetesApps =
-    lib.mapAttrsToList
-      (name: _: {
-        inherit name;
-        kind = cat.kindOf name;
-        settings = settings.${name};
-      })
-      (lib.filterAttrs (name: a: runtimeOf name a == "kubernetes" && catalog.${name} ? native) enabled);
+  # side is: the NixOS images go on the nodes (mkNixlab).
+  inherit kubernetesApps;
   # How each app's data goes between its runtimes: where each native state
   # path is on Kubernetes (stateMap), its own steps for data that differs
   # (migrate), or that it can't (move.enable = false, and why).
@@ -592,7 +668,8 @@ in
   # entry doesn't have is refused by its typed options: modules/vars.)
   unknown = lib.filter (n: !(catalog ? ${n})) (lib.attrNames (userVars.apps or { }));
   # Overrides for the side an app doesn't run on: kept (a runtime switch
-  # takes them), but they don't apply.
+  # takes them), but they don't apply. nixosImage for an entry with a
+  # Kubernetes side of its own: ignored (that side is used).
   warnings = lib.concatLists (
     lib.mapAttrsToList (
       name: a:
@@ -609,8 +686,16 @@ in
             if rt == "native" then
               "runs natively: it won't apply (apps.${name}.native does)"
             else
-              "has no Kubernetes side of its own (its NixOS module runs as an image): it won't apply (apps.${name}.native does)"
+              "has no Kubernetes side of its own (it runs as a NixOS image): it won't apply (apps.${name}.native does)"
           }"
+      ++
+        lib.optional ((a.nixosImage or false) && !(e ? native && !(e ? kubernetes)))
+          "apps.${name}.nixosImage is set, but ${name} ${
+            if e ? kubernetes then
+              "has a Kubernetes deployment of its own (its ${cat.kindOf name}), which it uses"
+            else
+              "has no NixOS form"
+          }: it's ignored (remove it)"
     ) enabled
   );
   # Apps turned on in a form their entry doesn't have, or that can't run here.
@@ -626,32 +711,43 @@ in
     in
     {
       runtime = rt;
-      # On Kubernetes: its chart, its image, or its NixOS module translated.
+      # On Kubernetes: its chart, its image, or its NixOS image; and as shown.
       kind = cat.kindOf name;
+      label = cat.kindLabels.${cat.kindOf name};
       fallback = kube && rt == "native" && !(lib.elem "kubernetes" (cat.runtimesOf catalog.${name}));
     }
   ) enabled;
   # An entry with a module (Kubernetes-only apps the platform routes) is that
   # module, given the app's settings as `app`; the rest go through appOf.
-  modules = lib.mapAttrsToList (
-    name: _:
-    let
-      e = catalog.${name};
-    in
-    if e ? module then
-      lib.setFunctionArgs (args: e.module (args // { app = settings.${name}; })) (
-        removeAttrs (lib.functionArgs e.module) [ "app" ]
-      )
-    else
-      {
-        nixlab,
-        charts,
-        lib,
-        ...
-      }:
-      appOf {
-        inherit nixlab charts;
-        inherit (lib) helm;
-      } name settings.${name}
-  ) enabled;
+  # With a NixOS image, the RuntimeClass its pods run with (the runtime is
+  # on every Kubernetes node: modules/nixos/cluster/k3s.nix).
+  modules =
+    lib.optional (lib.any (a: a.kind == "nixos-image") kubernetesApps) {
+      applications.nixos-images = {
+        namespace = "kube-system";
+        syncWave = 1;
+        yamls = [ (builtins.toJSON oci.runtimeClassObject) ];
+      };
+    }
+    ++ lib.mapAttrsToList (
+      name: _:
+      let
+        e = catalog.${name};
+      in
+      if e ? module then
+        lib.setFunctionArgs (args: e.module (args // { app = settings.${name}; })) (
+          removeAttrs (lib.functionArgs e.module) [ "app" ]
+        )
+      else
+        {
+          nixlab,
+          charts,
+          lib,
+          ...
+        }:
+        appOf {
+          inherit nixlab charts;
+          inherit (lib) helm;
+        } name settings.${name}
+    ) enabled;
 }

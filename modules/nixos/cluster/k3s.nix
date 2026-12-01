@@ -60,6 +60,11 @@ let
       shutdownGracePeriodCriticalPods = "20s";
     }
   );
+  # The containerd runtime NixOS images run with (lib/oci.nix: a writable
+  # cgroup of the container's own, for systemd), on every node: a runtime
+  # nothing uses until a pod asks for it (its RuntimeClass), so it's there
+  # before an app is first allowed one, without a k3s restart then.
+  containerdRuntime = pkgs.writeText "nixlab-systemd.toml" nixlab.oci.containerdRuntime;
 in
 {
   options.modules.k3s = {
@@ -102,6 +107,9 @@ in
     # Each one by every name it may have: the LAN's DNS can be Pi-hole, in
     # the very cluster this node isn't part of yet (mDNS's .local isn't).
     systemd.services.k3s = {
+      # containerd reads its config when k3s starts: a new runtime takes a
+      # restart (once; the pods keep running: KillMode=process).
+      restartTriggers = [ containerdRuntime ];
       # Skipped (ExecCondition), not failed: a failed start would loop
       # through k3s' restarts and hang the deploy instead of ending it.
       serviceConfig.ExecCondition = mkIf (cfg.master && isFirstMaster && multiMaster) (
@@ -175,6 +183,9 @@ in
       # kubelet config setting: a file in k3s' kubelet drop-in directory.
       "d /var/lib/rancher/k3s/agent/etc/kubelet.conf.d 0755 root root -"
       "L+ /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/50-nixlab-graceful-shutdown.conf - - - - ${kubeletShutdown}"
+      # k3s' containerd imports these (config-v3.toml.d/*.toml).
+      "d /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d 0755 root root -"
+      "L+ /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/50-nixlab-systemd.toml - - - - ${containerdRuntime}"
     ];
     # Firewall: only what the cluster needs from the LAN. etcd (2379/2380)
     # opens only between several masters. With lan.restrictClusterPorts, the

@@ -85,7 +85,10 @@
   # Apps like Nextcloud (files, calendar and contacts, only over the VPN),
   # Vaultwarden or the Signal and Telegram proxies come from the App
   # Catalog: apps.<name>.enable = true (docs/catalog.md), e.g.
-  #   apps.nextcloud.enable = true;
+  #   apps.nextcloud = { enable = true; runtime = "native"; };
+  # (An app without a Kubernetes deployment of its own, like Nextcloud, runs
+  # natively, or on Kubernetes as a NixOS image if you allow it:
+  # nixosImage = true instead of the runtime.)
   # Your own apps go in apps/ (see docs/adding-charts.md).
   # ============================================================
 

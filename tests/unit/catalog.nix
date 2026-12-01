@@ -1,4 +1,4 @@
-# The app catalog (catalog/) and its translation into containers (lib/oci.nix).
+# The app catalog (catalog/) and its NixOS images on Kubernetes (lib/oci.nix).
 {
   baseVars,
   expect,
@@ -287,178 +287,109 @@
       )
     ];
 
-  # Every catalog app that claims Kubernetes translates into a container
-  # (lib/oci.nix): checked here, so the render never has to evaluate it.
-  catalog-translates =
+  # Every catalog entry without a Kubernetes side of its own builds a NixOS
+  # image (lib/oci.nix): its system evaluates, with no unit setting the pod
+  # can't apply. Checked here, so the render never has to evaluate it.
+  catalog-nixos-images =
     let
-      nixlabLib = import ../../lib { inherit lib; };
-      c = nixlabLib.catalog;
-      claims = lib.filterAttrs (_: e: lib.elem "kubernetes" (c.runtimesOf e) && e ? native) c.entries;
-      translated = lib.mapAttrs (
-        name: _:
-        c.translate {
-          inherit pkgs name;
+      inherit (import ../../lib { inherit lib; }) catalog oci;
+      images = lib.filterAttrs (name: _: catalog.kindOf name == "nixos-image") catalog.entries;
+      app = name: {
+        host = "${name}.example.org";
+        node = null;
+        runtime = "kubernetes";
+        proxies = [ "10.42.0.0/16" ];
+      };
+      systemOf =
+        name:
+        (oci.system {
+          inherit pkgs;
           stateVersion = "26.05";
-          nixos = c.nixosOf name {
-            host = "${name}.example.org";
-            node = null;
-            runtime = "kubernetes";
-          };
-        }
-      ) claims;
-      bad = lib.filterAttrs (_: p: p != [ ]) (lib.mapAttrs (_: t: t.problems) translated);
-      # Settings of the apps' units that the container doesn't apply and the
-      # catalog page doesn't list (what changes on Kubernetes).
-      documented = lib.concatMap (g: g.keys) nixlabLib.oci.notEnforced;
-      undocumented = lib.filterAttrs (_: v: v != { }) (
-        lib.mapAttrs (
-          _: t:
-          lib.filterAttrs (_: ks: ks != [ ]) (
-            lib.mapAttrs (_: lib.subtractLists documented) t.graph.unenforced
-          )
-        ) translated
+          nixos = catalog.imageNixosOf name (app name);
+        }).config;
+      bad = lib.filterAttrs (_: p: p != [ ]) (
+        lib.mapAttrs (name: _: oci.problems name (systemOf name)) images
       );
+      builds = lib.all (
+        name:
+        (builtins.tryEval (
+          builtins.unsafeDiscardStringContext
+            (oci.image {
+              inherit pkgs name;
+              stateVersion = "26.05";
+              nixos = catalog.imageNixosOf name (app name);
+              tag = "test";
+            }).drvPath
+        )).success
+      ) (lib.attrNames images);
+      # A made-up app using what the pod can't apply, and what it can.
+      made = oci.problems "made" (
+        (oci.system {
+          inherit pkgs;
+          stateVersion = "26.05";
+          nixos = {
+            systemd.services = {
+              dyn.serviceConfig.DynamicUser = true;
+              moved.serviceConfig.BindPaths = [ "/var/lib/a:/srv/a" ];
+              same.serviceConfig = {
+                BindReadOnlyPaths = "-/etc/ssl /var/lib/b:/var/lib/b";
+                PrivateUsers = true;
+                ProtectSystem = "strict";
+              };
+              off = {
+                enable = false;
+                serviceConfig.RootDirectory = "/srv/root";
+              };
+            };
+          };
+        }).config
+      );
+      sys = systemOf "forgejo";
     in
-    expect "catalog-translates" [
+    expect "catalog-nixos-images" [
       (is (
-        bad == { }
-      ) "every app that claims Kubernetes translates (or it says native only): ${builtins.toJSON bad}")
-      (is (undocumented == { })
-        "every unit setting the container doesn't apply is on the catalog page: ${builtins.toJSON undocumented}"
+        lib.attrNames images == [
+          "forgejo"
+          "jellyfin"
+          "nextcloud"
+          "uptime-kuma"
+          "vaultwarden"
+        ]
+      ) "nixlab's entries without a Kubernetes side of their own")
+      (is (bad == { }) "none uses a unit setting the pod can't apply: ${builtins.toJSON bad}")
+      (is builds "each one's image evaluates")
+      (is
+        (
+          made == [
+            "apps.made can't run as a NixOS image: dyn.service sets DynamicUser, which needs privileges the pod doesn't have (a mount namespace). Run it natively (apps.made.runtime = \"native\"), or override the setting (apps.made.native.systemd.services.dyn.serviceConfig.DynamicUser)"
+            "apps.made can't run as a NixOS image: moved.service sets BindPaths, which needs privileges the pod doesn't have (a mount namespace). Run it natively (apps.made.runtime = \"native\"), or override the setting (apps.made.native.systemd.services.moved.serviceConfig.BindPaths)"
+          ]
+        )
+        "a unit using a refused setting is reported, by unit and setting (a path bound onto itself, a disabled unit: not)"
+      )
+      (is
+        (
+          sys.boot.isContainer
+          && sys.boot.nixStoreMountOpts == [ ]
+          && sys.systemd.services.forgejo.serviceConfig.PrivateUsers == false
+          && sys.environment.etc.machine-id.text != ""
+          && !sys.systemd.oomd.enable
+          && !sys.networking.resolvconf.enable
+          && lib.hasInfix "ForwardToConsole=yes" sys.services.journald.extraConfig
+          && sys.services.forgejo.enable
+        )
+        "the image's system: a container, PrivateUsers off for every unit, a machine id, the pod's DNS, the journal on the console, and the app"
       )
     ];
 
-  # A catalog image's unit takes its state directory over, contents
-  # included, when another owner left it (data move-app copied from a
-  # node), and leaves it alone when it's already its own.
-  oci-state-owner =
-    let
-      t = (import ../../lib { inherit lib; }).oci.translate {
-        inherit pkgs;
-        name = "hello";
-        stateVersion = "26.05";
-        nixos = {
-          systemd.services.hello = {
-            wantedBy = [ "multi-user.target" ];
-            serviceConfig = {
-              DynamicUser = true;
-              StateDirectory = "hello";
-              ExecStart = "${pkgs.coreutils}/bin/sleep infinity";
-            };
-          };
-        };
-      };
-    in
-    pkgs.runCommand "oci-state-owner" { } ''
-      scripts=$(grep -oE '/nix/store/[a-z0-9]{32}-hello-[^ "'"'"']*' ${t.entrypoint} | sort -u)
-      grep -lE 'stat -c %U:%G .?/var/lib/hello' $scripts | xargs grep -c 'chown -R' >/dev/null \
-        || { echo "no recursive chown of /var/lib/hello when its owner differs in: $scripts"; exit 1; }
-      touch $out
-    '';
-
-  # The translator: Environment= values with quoted spaces, systemctl show
-  # answering the properties asked, and each unit's settings the container
-  # doesn't apply.
-  oci-translator =
-    let
-      inherit (import ../../lib { inherit lib; }) oci;
-      t = oci.translate {
-        inherit pkgs;
-        name = "envy";
-        stateVersion = "26.05";
-        nixos = {
-          systemd.services.envy = {
-            wantedBy = [ "multi-user.target" ];
-            unitConfig.ConditionPathExists = "/etc/envy";
-            serviceConfig = {
-              ExecStart = "${pkgs.coreutils}/bin/sleep infinity";
-              Environment = [
-                "\"A=b c\" D=e"
-                "F='g h' I=j\\ k"
-              ];
-              ProtectSystem = "strict";
-              NoNewPrivileges = true;
-            };
-          };
-        };
-      };
-    in
-    assert lib.assertMsg (
-      oci.envWords "\"A=b c\" D=e 'F=g \"h\"'" == [
-        "A=b c"
-        "D=e"
-        "F=g \"h\""
-      ]
-    ) "envWords splits as systemd does";
-    assert lib.assertMsg (
-      lib.sort (a: b: a < b) t.graph.unenforced.envy == [
-        "Condition*"
-        "NoNewPrivileges"
-        "ProtectSystem"
-      ]
-    ) "the unit's unapplied settings are listed: ${builtins.toJSON t.graph.unenforced}";
-    pkgs.runCommand "oci-translator" { } ''
-      script=$(grep -oE '/nix/store/[a-z0-9]{32}-envy-envy' ${t.entrypoint} | head -1)
-      for e in "export 'A=b c'" "export 'D=e'" "export 'F=g h'" "export 'I=j k'"; do
-        grep -qF "$e" $script || { echo "missing: $e in $script"; cat $script; exit 1; }
-      done
-      export NIXLAB_RUN=$PWD/run; mkdir run
-      sc=${t.systemctl}/bin/systemctl
-      sleep 100 & pid=$!
-      echo $pid > run/app.active; echo done > run/setup.active; touch run/broken.failed
-      check() { [ "$1" = "$2" ] || { echo "expected '$2', got '$1'"; exit 1; }; }
-      check "$($sc show -p MainPID --value app.service)" "$pid"
-      check "$($sc show app --property=ActiveState)" "ActiveState=active"
-      check "$($sc show -p SubState,MainPID setup)" "$(printf 'SubState=exited\nMainPID=0')"
-      check "$($sc show -P Result broken)" "exit-code"
-      check "$($sc show -p ActiveState --value broken)" "failed"
-      check "$($sc show -p ActiveState --value gone)" "inactive"
-      $sc is-active -q app || { echo "app should be active"; exit 1; }
-      kill $pid
-      touch $out
-    '';
-
-  # ExecCondition, as systemd: 1-254 skips the unit (a success), 255 fails it.
-  oci-condition =
-    let
-      t = (import ../../lib { inherit lib; }).oci.translate {
-        inherit pkgs;
-        name = "cond";
-        stateVersion = "26.05";
-        nixos.systemd.services =
-          lib.mapAttrs
-            (n: condition: {
-              wantedBy = [ "multi-user.target" ];
-              serviceConfig = {
-                Type = "oneshot";
-                ExecCondition = condition;
-                ExecStart = "${pkgs.coreutils}/bin/touch ${n}-ran";
-              };
-            })
-            {
-              skip = "${pkgs.coreutils}/bin/false";
-              run = "${pkgs.coreutils}/bin/true";
-              fail = "${pkgs.bash}/bin/bash -c 'exit 255'";
-            };
-      };
-    in
-    pkgs.runCommand "oci-condition" { } ''
-      script() { grep -oE "/nix/store/[a-z0-9]{32}-cond-$1" ${t.entrypoint} | head -1; }
-      $(script skip) start | grep -q 'skipped (ExecCondition)' || { echo "skip: not skipped"; exit 1; }
-      [ ! -e skip-ran ] || { echo "skip: ran anyway"; exit 1; }
-      $(script run) start && [ -e run-ran ] || { echo "run: didn't run"; exit 1; }
-      rc=0; $(script fail) start || rc=$?
-      [ $rc = 255 ] && [ ! -e fail-ran ] || { echo "fail: rc $rc"; exit 1; }
-      touch $out
-    '';
-
   # Nextcloud from the catalog: its entry, its NixOS configuration, its
-  # units on Kubernetes (the translation), and natively with backups.
+  # units in its NixOS image on Kubernetes, and natively with backups.
   catalog-nextcloud =
     let
-      c = (import ../../lib { inherit lib; }).catalog;
+      inherit (import ../../lib { inherit lib; }) catalog oci;
+      c = catalog;
       e = c.entries.nextcloud;
-      ssoOverrides = lib.recursiveUpdate variants.sso.overrides { apps.nextcloud.enable = true; };
+      ssoOverrides = variants.sso.overrides;
       # The settings the image is built with (catalog.nix), with SSO.
       inherit
         (lib.findFirst (a: a.name == "nextcloud") null
@@ -485,15 +416,18 @@
       withSso = nixosOf settings;
       without = nixosOf plain;
       nc = withSso.services.nextcloud;
-      t = c.translate {
-        inherit pkgs;
-        name = "nextcloud";
-        stateVersion = "26.05";
-        nixos = c.nixosOf "nextcloud" settings;
-      };
-      units = lib.listToAttrs (map (u: lib.nameValuePair u.name u) t.graph.units);
-      sso = units.nextcloud-sso.svc;
-      before = a: b: lib.elem a units.${b}.after;
+      image =
+        (oci.system {
+          inherit pkgs;
+          stateVersion = "26.05";
+          nixos = c.imageNixosOf "nextcloud" settings;
+        }).config;
+      units = image.systemd.services;
+      inherit (image.systemd) timers;
+      sso = units.nextcloud-sso;
+      # a is ordered before b (by either's setting).
+      before =
+        a: b: lib.elem "${a}.service" units.${b}.after || lib.elem "${b}.service" units.${a}.before;
       lab = mkTestLab { overrides = ssoOverrides; };
       deployment = object lab "nextcloud" "Deployment" "nextcloud";
       # Natively, next to k3s, with per-app backups.
@@ -592,22 +526,24 @@
           before "nextcloud-admin-password" "nextcloud-setup"
           && before "nextcloud-restore" "nextcloud-setup"
           && before "postgresql-setup" "nextcloud-restore"
-          && units.nextcloud-dump.kind == "timer"
-          && units.nextcloud-dump.timer.every == 3600
-          && units.nextcloud-dump.svc.serviceConfig.User == "postgres"
-          && lib.hasInfix "pg_dump --format=custom nextcloud" units.nextcloud-dump.svc.script
-          && lib.hasInfix "mv \"$d/nextcloud.dump.tmp\" \"$d/nextcloud.dump\"" units.nextcloud-dump.svc.script
-          && lib.hasInfix "pg_restore --no-owner --role=nextcloud --dbname=nextcloud" units.nextcloud-restore.svc.script
-          && lib.hasInfix "table_schema = 'public'" units.nextcloud-restore.svc.script
-          && lib.hasInfix "dropdb nextcloud" units.nextcloud-restore.svc.script
-          && lib.hasInfix "\"$d/database-id\"" units.nextcloud-dump.svc.script
-          && lib.hasInfix "\"$d/database-id\"" units.nextcloud-restore.svc.script
-          && lib.hasInfix "rm -f \"$d/restore\"" units.nextcloud-restore.svc.script
-          && units.nextcloud-cron.kind == "timer"
+          && timers.nextcloud-dump.timerConfig.OnUnitActiveSec == "1h"
+          && units.nextcloud-dump.serviceConfig.User == "postgres"
+          && lib.hasInfix "pg_dump --format=custom nextcloud" units.nextcloud-dump.script
+          && lib.hasInfix "mv \"$d/nextcloud.dump.tmp\" \"$d/nextcloud.dump\"" units.nextcloud-dump.script
+          && lib.hasInfix "pg_restore --no-owner --role=nextcloud --dbname=nextcloud" units.nextcloud-restore.script
+          && lib.hasInfix "table_schema = 'public'" units.nextcloud-restore.script
+          && lib.hasInfix "dropdb nextcloud" units.nextcloud-restore.script
+          && lib.hasInfix "\"$d/database-id\"" units.nextcloud-dump.script
+          && lib.hasInfix "\"$d/database-id\"" units.nextcloud-restore.script
+          && lib.hasInfix "rm -f \"$d/restore\"" units.nextcloud-restore.script
+          && timers ? nextcloud-cron
         )
         "its units: the password before the setup, an hourly dump with its database's id, a restore from it before the setup into a database that's empty or not the dumps' own, Nextcloud's cron"
       )
-      (is (t.problems == [ ]) "it translates: ${builtins.toJSON t.problems}")
+      (is (
+        oci.problems "nextcloud" image == [ ]
+        && image.systemd.globalEnvironment.SSL_CERT_FILE == "/nixlab/ca/ca-bundle.crt"
+      ) "its NixOS image: nothing the pod can't apply, the internal CA trusted by every unit")
       (is
         (
           (lib.head deployment.spec.template.spec.containers).ports == [
@@ -649,7 +585,8 @@
       )
     ];
 
-  # The catalog in a lab with k3s: on Kubernetes by default.
+  # The catalog in a lab with k3s: on Kubernetes by default, an entry
+  # without a Kubernetes side of its own as a NixOS image when allowed.
   catalog-k8s =
     let
       lab = labs.catalog-k8s;
@@ -657,7 +594,27 @@
         app: kind:
         lib.findFirst (o: o.kind == kind) null (lab.nixidyEnv.config.applications.${app}.objects or [ ]);
       container = app: lib.head (obj app "Deployment").spec.template.spec.containers;
+      pod = (obj "jellyfin" "Deployment").spec.template.spec;
       native = lab.nixidyEnv.config.nixlab.nativeApps;
+      inherit (import ../../lib { inherit lib; }) oci;
+      catalogOf =
+        apps:
+        import ../../modules/k8s/catalog.nix {
+          inherit lib;
+          userVars = typedVars (
+            lib.recursiveUpdate baseVars {
+              nodes.tmaster.address = "192.168.1.10";
+              inherit apps;
+            }
+          );
+        };
+      m = master lab;
+      # The k3s drop-in, linked from the runtime's file.
+      dropIn = lib.any (
+        r:
+        lib.hasPrefix "L+ /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/50-nixlab-systemd.toml - - - - /nix/store/" r
+        && lib.hasSuffix "-nixlab-systemd.toml" r
+      );
     in
     expect "catalog-k8s" [
       (is
@@ -666,7 +623,88 @@
           && !(native ? jellyfin)
           && lib.any (m: m.mountPath == "/var/lib/jellyfin") (container "jellyfin").volumeMounts
         )
-        "with k3s, an app runs on Kubernetes by default: its NixOS service as an image, its data at the same path as natively"
+        "with k3s and nixosImage, an entry without a Kubernetes side of its own runs as its NixOS image, its data at the same path as natively"
+      )
+      (is
+        (
+          (catalogOf { jellyfin.enable = true; }).formErrors == [
+            "apps.jellyfin has no Kubernetes deployment of its own (no chart or image). Run it natively (apps.jellyfin.runtime = \"native\"), or allow a NixOS image on Kubernetes: apps.jellyfin.nixosImage = true."
+          ]
+          &&
+            (catalogOf {
+              jellyfin = {
+                enable = true;
+                runtime = "kubernetes";
+              };
+            }).formErrors == (catalogOf { jellyfin.enable = true; }).formErrors
+          &&
+            (catalogOf {
+              jellyfin = {
+                enable = true;
+                runtime = "native";
+              };
+            }).formErrors == [ ]
+        )
+        "without nixosImage, such an entry on Kubernetes (by default with k3s, or asked) is an error offering both choices; natively it's fine"
+      )
+      (is
+        (
+          pod.runtimeClassName == "nixlab-systemd"
+          && pod.terminationGracePeriodSeconds == 60
+          && pod.securityContext.seccompProfile.type == "RuntimeDefault"
+          && (container "jellyfin").tty
+          && (container "jellyfin").securityContext == { allowPrivilegeEscalation = false; }
+          && (container "jellyfin").livenessProbe.httpGet.path == "/health"
+          && (container "jellyfin").startupProbe.httpGet.path == "/health"
+          && (obj "jellyfin" "Deployment").metadata.labels."nixlab.dev/kind" == "nixos-image"
+          && (obj "jellyfin" "Deployment").spec.template.metadata.labels."nixlab.dev/kind" == "nixos-image"
+          &&
+            (obj "jellyfin" "Deployment").spec.selector.matchLabels == {
+              "app.kubernetes.io/name" = "jellyfin";
+            }
+        )
+        "its pod: the RuntimeClass, a terminal, time to stop, no privilege escalation, RuntimeDefault seccomp, its health path restarting it, the label nixlab.dev/kind: nixos-image"
+      )
+      (is (
+        lib.elem {
+          name = "run";
+          emptyDir.medium = "Memory";
+        } pod.volumes
+        && lib.elem {
+          name = "tmp";
+          emptyDir = { };
+        } pod.volumes
+        && lib.elem {
+          name = "run";
+          mountPath = "/run";
+        } (container "jellyfin").volumeMounts
+        && lib.elem {
+          name = "tmp";
+          mountPath = "/tmp";
+        } (container "jellyfin").volumeMounts
+      ) "its /run (in memory) and /tmp: emptyDirs")
+      (is (
+        obj "nixos-images" "RuntimeClass" == {
+          apiVersion = "node.k8s.io/v1";
+          kind = "RuntimeClass";
+          metadata.name = "nixlab-systemd";
+          handler = "nixlab-systemd";
+        }
+        && !(labs.default.nixidyEnv.config.applications ? nixos-images)
+      ) "the RuntimeClass nixlab-systemd, with a NixOS image (none without)")
+      (is
+        (
+          lib.all (x: dropIn x.systemd.tmpfiles.rules) [
+            m
+            (master labs.default)
+          ]
+          && lib.hasInfix "[plugins.'io.containerd.cri.v1.runtime'.containerd.runtimes.nixlab-systemd]" oci.containerdRuntime
+          && lib.hasInfix ''runtime_type = "io.containerd.runc.v2"'' oci.containerdRuntime
+          && lib.hasInfix "cgroup_writable = true" oci.containerdRuntime
+          && lib.hasInfix "SystemdCgroup = true" oci.containerdRuntime
+          && m.systemd.services.k3s.restartTriggers != [ ]
+        )
+        "every Kubernetes node has the containerd runtime (a writable cgroup, systemd's cgroup driver) as a k3s drop-in, and k3s restarts for it"
       )
       (is (lib.any (i: (i.name or "") == "jellyfin.tar.gz")
         (master lab).services.k3s.images
@@ -689,7 +727,7 @@
           );
         in
         tag lab != tag other
-      ) "apps.<name>.native changes a translated app's image (its tag), as it changes the native service")
+      ) "apps.<name>.native changes a NixOS image (its tag), as it changes the native service")
       (is (
         native ? uptime-kuma
         && native.uptime-kuma.node == "tmaster"
@@ -860,7 +898,7 @@
           kubernetes.runAsUser = null;
         };
       } { };
-      # The image's tag of a translated entry, with the catalog as given.
+      # The NixOS image's tag of an entry, with the catalog as given.
       tagWith =
         extra:
         (import ../../lib {
@@ -895,16 +933,13 @@
       evaluates = x: (builtins.tryEval (builtins.unsafeDiscardStringContext x)).success;
     in
     expect "catalog-entries" [
-      (is
-        (
-          c.kindOf "whoami" == "image"
-          && c.kindOf "chartdemo" == "chart"
-          && c.kindOf "vaultwarden" == "translated"
-          && c.kindOf "telegram-proxy" == "module"
-          && c.runtimesOf c.entries.chartdemo == [ "kubernetes" ]
-        )
-        "an entry's Kubernetes side is its image, its chart, its NixOS module translated, or a platform module"
-      )
+      (is (
+        c.kindOf "whoami" == "image"
+        && c.kindOf "chartdemo" == "chart"
+        && c.kindOf "vaultwarden" == "nixos-image"
+        && c.kindOf "telegram-proxy" == "module"
+        && c.runtimesOf c.entries.chartdemo == [ "kubernetes" ]
+      ) "an entry's Kubernetes side is its image, its chart, its NixOS image, or a platform module")
       (is (
         container.image == "docker.io/traefik/whoami:v1.11.0"
         && !(lib.any (i: lib.hasPrefix "whoami" (i.name or "")) (master lab).services.k3s.images)
@@ -950,27 +985,33 @@
         env.nixlab.nativeApps.jellyfin.port == 8097
         && c.entries.jellyfin.meta.description == "Jellyfin, from your own catalog."
       ) "an entry of yours wins over nixlab's of the same name")
-      (is (
-        (catalogOf {
-          whoami = {
-            enable = true;
-            native.services.foo = 1;
-          };
-          jellyfin = {
-            enable = true;
-            kubernetes.env.X = "1";
-          };
-          vaultwarden = {
-            enable = true;
-            runtime = "native";
-            kubernetes.env.X = "1";
-          };
-        }).warnings == [
-          "apps.jellyfin.kubernetes is set, but jellyfin has no Kubernetes side of its own (its NixOS module runs as an image): it won't apply (apps.jellyfin.native does)"
-          "apps.vaultwarden.kubernetes is set, but vaultwarden runs natively: it won't apply (apps.vaultwarden.native does)"
-          "apps.whoami.native is set, but whoami runs on Kubernetes (its image): it won't apply (apps.whoami.kubernetes does)"
-        ]
-      ) "overrides for the side an app doesn't run on are warned about (kept for a switch, not applied)")
+      (is
+        (
+          (catalogOf {
+            whoami = {
+              enable = true;
+              nixosImage = true;
+              native.services.foo = 1;
+            };
+            jellyfin = {
+              enable = true;
+              nixosImage = true;
+              kubernetes.env.X = "1";
+            };
+            vaultwarden = {
+              enable = true;
+              runtime = "native";
+              kubernetes.env.X = "1";
+            };
+          }).warnings == [
+            "apps.jellyfin.kubernetes is set, but jellyfin has no Kubernetes side of its own (it runs as a NixOS image): it won't apply (apps.jellyfin.native does)"
+            "apps.vaultwarden.kubernetes is set, but vaultwarden runs natively: it won't apply (apps.vaultwarden.native does)"
+            "apps.whoami.native is set, but whoami runs on Kubernetes (its image): it won't apply (apps.whoami.kubernetes does)"
+            "apps.whoami.nixosImage is set, but whoami has a Kubernetes deployment of its own (its image), which it uses: it's ignored (remove it)"
+          ]
+        )
+        "overrides for the side an app doesn't run on are warned about (kept for a switch, not applied), and so is nixosImage for an entry with a Kubernetes side of its own"
+      )
       (is
         (
           refused {
@@ -1045,7 +1086,7 @@
           tagWith extraCatalog != tagWith { helped = ../catalog/_helped-changed; }
           && tagWith extraCatalog == tagWith { helped = ../catalog/helped; }
         )
-        "a translated entry in a directory: its image's tag follows the helper files next to it, not the files around it"
+        "an entry in a directory: its NixOS image's tag follows the helper files next to it, not the files around it"
       )
       (is (
         (catalogOf {

@@ -88,13 +88,17 @@ in
     ) config.applications
   );
   # Every HTTPRoute, and every vpn app (served by the VPN, without one): its
-  # hosts, who reaches it (exposure), the app, where it runs, its volumes
+  # hosts, who reaches it (exposure), the app, where it runs (and how: a
+  # NixOS image is kind "nixos-image"), its volumes
   # and whether each is backed up (per-app backups).
   routes = lib.concatLists (
     lib.mapAttrsToList (
       app: a:
       let
         native = config.nixlab.nativeApps.${app} or null;
+        # A catalog app's NixOS image says so (its Deployment's label).
+        deployment = lib.findFirst (o: o.kind == "Deployment") null a.objects;
+        kind = if deployment == null then null else deployment.metadata.labels."nixlab.dev/kind" or null;
         # Its volumes: claims, and a StatefulSet's from its templates
         # (<template>-<set>-<ordinal>, e.g. a chart's data-gitea-0).
         claims = lib.unique (
@@ -137,6 +141,7 @@ in
         inherit app;
         inherit (r) hosts namespace exposure;
         runtime = if native != null then "native" else "kubernetes";
+        inherit kind;
         node = if native != null then native.node else null;
         volumes = if native != null then native.state else claims;
         backedUp =

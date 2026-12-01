@@ -600,9 +600,12 @@ let
       };
     };
     # Single sign-on, without Cloudflare (internal CA), with a catalog app
-    # that has it (Nextcloud).
+    # that has it (Nextcloud, as a NixOS image).
     sso.overrides = {
-      apps.nextcloud.enable = true;
+      apps.nextcloud = {
+        enable = true;
+        nixosImage = true;
+      };
       sso = {
         enable = true;
         clients = [
@@ -717,7 +720,10 @@ let
         };
         # A catalog app with a volume left out (its database: its dumps
         # are backed up).
-        apps.nextcloud.enable = true;
+        apps.nextcloud = {
+          enable = true;
+          nixosImage = true;
+        };
       };
       extraAppModules = [ ../template/apps/_example.nix ];
     };
@@ -967,14 +973,19 @@ let
     native-apps-monitored = lib.recursiveUpdate variants.native-apps {
       overrides.monitoring.enable = true;
     };
-    # The catalog's apps in a lab with k3s: on Kubernetes by default, one
-    # native by choice.
+    # The catalog's apps in a lab with k3s: on Kubernetes as NixOS images
+    # (allowed: they have no Kubernetes side of their own), one native by
+    # choice.
     catalog-k8s.overrides = {
       nodes.tmaster.address = "192.168.1.10";
       apps = {
-        jellyfin.enable = true;
+        jellyfin = {
+          enable = true;
+          nixosImage = true;
+        };
         vaultwarden = {
           enable = true;
+          nixosImage = true;
           native.services.vaultwarden.config.SMTP_HOST = "smtp.example.com";
         };
         uptime-kuma = {
