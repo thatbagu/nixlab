@@ -74,7 +74,6 @@ testLib.mkSandboxTest {
     ++ (with pkgs; [
       sops
       git
-      gnugrep
       nix
     ]);
   setup = ''

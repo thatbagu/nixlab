@@ -11,7 +11,6 @@ testLib.mkSandboxTest {
   name = "install";
   runtimeInputs = [
     install
-    pkgs.gnugrep
   ];
   setup = ''
     mkdir repo && cd repo && touch flake.nix vars.nix

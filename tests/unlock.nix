@@ -10,7 +10,6 @@ testLib.mkSandboxTest {
   name = "unlock";
   runtimeInputs = [
     unlock
-    pkgs.gnugrep
   ];
   setup = ''
     mkdir repo && cd repo && touch flake.nix vars.nix

@@ -84,7 +84,6 @@ testLib.mkSandboxTest {
     age
     sops
     yq-go
-    gnugrep
   ]);
   setup = ''
     mkdir -p $HOME/.config/sops/age && age-keygen -o ${K} 2>/dev/null

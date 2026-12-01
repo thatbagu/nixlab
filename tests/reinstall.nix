@@ -11,7 +11,6 @@ testLib.mkSandboxTest {
   name = "reinstall";
   runtimeInputs = [
     reinstall
-    pkgs.gnugrep
   ];
   setup = ''
     mkdir repo && cd repo && touch flake.nix vars.nix

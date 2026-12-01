@@ -28,7 +28,6 @@ testLib.mkSandboxTest {
   ++ (with pkgs; [
     sops
     git
-    gnugrep
   ]);
   setup = ''
     cp -r ${../template} repo && chmod -R u+w repo && cd repo

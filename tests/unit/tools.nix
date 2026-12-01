@@ -30,7 +30,6 @@
         vars = import ../../template/vars.nix;
         mode = "library";
       }).update
-      pkgs.gnugrep
     ];
     setup = "cp -r ${lib.cleanSource ../../.} repo && chmod -R u+w repo && cd repo";
     steps = [
@@ -47,7 +46,6 @@
     name = "status-catalog";
     runtimeInputs = [
       (mkTools { vars = lib.recursiveUpdate baseVars variants.catalog-k8s.overrides; }).status
-      pkgs.gnugrep
     ];
     setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
     steps = [
@@ -112,7 +110,6 @@
       name = "gc-failed-pods";
       runtimeInputs = [
         (import ../../modules/nixos/cluster/failed-pods.nix { inherit pkgs kubectl; })
-        pkgs.gnugrep
       ];
       steps = [
         {
@@ -237,7 +234,6 @@
       name = "status";
       runtimeInputs = [
         status
-        pkgs.gnugrep
       ];
       setup = "mkdir repo && cd repo && touch flake.nix vars.nix && export NIXLAB_SSH=${ssh}/bin/fake-ssh";
       steps = [
@@ -307,7 +303,6 @@
           };
           extraCatalog = ../catalog;
         }).move-app
-        pkgs.gnugrep
       ];
       setup = "mkdir repo && cd repo && touch flake.nix vars.nix && export NIXLAB_APPS_DATA=${data} NIXLAB_SSH=${recordingSsh}/bin/fake-ssh";
       steps = [
@@ -467,7 +462,6 @@
     runtimeInputs = [
       tools.nixlab
       tools.wake
-      pkgs.gnugrep
     ];
     setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
     steps = [
@@ -507,7 +501,6 @@
           inherit (templateVars) clusterSshKey;
         };
       }).install
-      pkgs.gnugrep
     ];
     setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
     steps = [
@@ -545,7 +538,6 @@
         renamed.reinstall
         renamed.wake
         pkgs.sops
-        pkgs.gnugrep
       ];
       setup = "cp -r ${../../template} repo && chmod -R u+w repo && cd repo";
       steps = [
@@ -618,7 +610,6 @@
           pkgs.runCommand "installer-stub" { }
             "mkdir $out && touch $out/bzImage $out/initrd && echo init=/stub > $out/cmdline";
       }).reinstall
-      pkgs.gnugrep
     ];
     setup = "mkdir repo && cd repo && touch flake.nix vars.nix";
     steps = [
@@ -641,7 +632,6 @@
     ++ (with pkgs; [
       age
       sops
-      gnugrep
     ]);
     setup = ''
       mkdir repo && cd repo && touch flake.nix vars.nix
