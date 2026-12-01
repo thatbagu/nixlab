@@ -259,7 +259,8 @@ mkTool {
     nix-prefetch-docker
   ];
   text =
-    builtins.replaceStrings [ "@digestDirs@" "@chartsDir@" ] [ digestDirs chartsDir ] (
+    builtins.readFile ./build-retry.sh
+    + builtins.replaceStrings [ "@digestDirs@" "@chartsDir@" ] [ digestDirs chartsDir ] (
       builtins.readFile ./update.sh
     )
     + ''

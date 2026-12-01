@@ -1,5 +1,6 @@
 # The update tool's logic (see update.nix). update.nix sets digestDirs and
-# chartsDir and defines vm_images, affected_tests and snapshot.
+# chartsDir, defines vm_images, affected_tests and snapshot, and puts
+# build_retry (build-retry.sh) in front.
 digestDirs=(@digestDirs@)
 chartsDir=@chartsDir@
 
@@ -164,23 +165,6 @@ apply_unit() {
 
 # --- test (CI) --------------------------------------------------------------
 
-# nix build, retried only when a chart download got a server error (chart
-# repositories on GitHub Pages and release downloads time out now and then).
-build_retry() {
-  local log status attempt
-  log=$(mktemp)
-  for attempt in 1 2 3; do
-    set +e
-    nix build --no-link --print-build-logs --keep-going "$@" 2>&1 | tee "$log"
-    status=${PIPESTATUS[0]}
-    set -e
-    [[ $status == 0 ]] && return 0
-    grep -qE 'failed to fetch https://[^ ]+ : 5[0-9][0-9]|HTTP error 5[0-9][0-9]' "$log" || return "$status"
-    echo "::warning::A download failed with a server error; retrying (attempt $attempt of 3)"
-    sleep 30
-  done
-  return 1
-}
 # The checks `apply` named: the quick ones together, then each VM test and
 # node build on its own (several at once starve a runner).
 run_tests() {
