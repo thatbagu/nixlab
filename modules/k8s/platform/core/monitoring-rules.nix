@@ -147,6 +147,81 @@
             description = "Its last scheduled backup failed or didn't finish in time. Check: kubectl -n {{ $labels.obj_namespace }} describe replicationsource {{ $labels.obj_name }}";
           };
         }
+        # The master's backup maintenance (modules/nixos/cluster/backup-safety.nix):
+        # textfile metrics, written once a night.
+        {
+          alert = "BackupRepositoryCheckFailed";
+          expr = "nixlab_backup_repository_check_success == 0";
+          labels.severity = "critical";
+          annotations = {
+            summary = "restic check found a problem in the backup repository {{ $labels.repository }}";
+            description = "Its backups may not restore. On {{ $labels.instance }}: journalctl -u nixlab-backup-maintenance (docs/backups.md, \"Knowing backups work\").";
+          };
+        }
+        {
+          alert = "BackupPruneFailed";
+          expr = "nixlab_backup_repository_prune_success == 0";
+          labels.severity = "warning";
+          annotations = {
+            summary = "Old backups of {{ $labels.repository }} couldn't be pruned";
+            description = "backups.appendOnly prunes from the master, with the prune key: is it set and allowed to delete? journalctl -u nixlab-backup-maintenance on {{ $labels.instance }}.";
+          };
+        }
+        {
+          # Retention keeps about as many snapshots each night: half of them
+          # gone at once is someone (or something) deleting backups.
+          alert = "BackupSnapshotsDropped";
+          expr = ''
+            nixlab_backup_repository_snapshots
+              < 0.5 * max_over_time(nixlab_backup_repository_snapshots[3d])
+          '';
+          labels.severity = "critical";
+          annotations = {
+            summary = "The backup repository {{ $labels.repository }} lost over half its snapshots ({{ $value }} left)";
+            description = "Retention doesn't do that: check who can delete from the bucket, and restore lost versions from Object Lock (docs/backups.md).";
+          };
+        }
+        {
+          alert = "BackupOffsiteShrunk";
+          expr = ''
+            nixlab_backup_offsite_objects
+              < 0.5 * max_over_time(nixlab_backup_offsite_objects[3d])
+          '';
+          labels.severity = "critical";
+          annotations = {
+            summary = "The off-site backup copy lost over half its objects ({{ $value }} left)";
+            description = "Retention doesn't do that: check who can delete from the bucket, and restore lost versions from Object Lock (docs/backups.md).";
+          };
+        }
+        {
+          alert = "BackupMaintenanceFailed";
+          expr = "nixlab_backup_maintenance_success == 0";
+          labels.severity = "warning";
+          annotations.summary = "The backup maintenance on {{ $labels.instance }} failed (journalctl -u nixlab-backup-maintenance)";
+        }
+        {
+          alert = "BackupMaintenanceNotRecent";
+          expr = "time() - nixlab_backup_maintenance_last_run_timestamp_seconds > 2 * 86400 + 3600";
+          labels.severity = "warning";
+          annotations.summary = "The backup maintenance on {{ $labels.instance }} hasn't run for {{ $value | humanizeDuration }} (systemctl list-timers nixlab-backup-maintenance)";
+        }
+        {
+          # k3s' etcd snapshots in S3 (backups.etcd: every 6 hours by
+          # default). Without one, losing the master's disk means a new
+          # cluster, not a restored one.
+          alert = "EtcdSnapshotOffsiteNotRecent";
+          expr = ''
+            time() - nixlab_etcd_snapshot_offsite_last_timestamp_seconds > 26 * 3600
+              or nixlab_etcd_snapshot_offsite_count == 0
+              or nixlab_etcd_snapshot_offsite_list_success == 0
+          '';
+          "for" = "2h";
+          labels.severity = "critical";
+          annotations = {
+            summary = "No recent etcd snapshot off-site ({{ $labels.instance }})";
+            description = "The newest snapshot of the control plane in S3 is over 26 hours old, there's none, or the bucket can't be listed. Check: journalctl -u k3s | grep -i s3; sudo k3s etcd-snapshot ls.";
+          };
+        }
       ];
     }
     {

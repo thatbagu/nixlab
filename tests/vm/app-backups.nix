@@ -1,10 +1,15 @@
 # NixOS VM test of per-app backups: an app with a volume on k3s' local
-# storage, and an S3 server on another machine (rclone serve s3) as the
-# target. Checks that:
+# storage, and an S3 server on another machine (MinIO) as the target, with
+# backups.appendOnly: the cluster's key (volsync-test) may write, read and
+# list, and delete only restic's lock files; the master prunes with MinIO's
+# root key (secrets.yaml's backup_prune_s3_*). Checks that:
 # - VolSync runs, with a backup scheduled for the app's volume, and its
 #   restic repository's Secret delivered from secrets.yaml
 # - nixlab-backup-now backs the volume up into the bucket
+# - the cluster's key can't delete a backup (MinIO refuses it)
 # - nixlab-restore brings back what was backed up, and starts the app again
+# - the master's maintenance prunes and checks the repository (restic check)
+# - an etcd snapshot of the control plane lands in the bucket (<path>/etcd)
 {
   pkgs,
   mkTestLab,
@@ -13,8 +18,45 @@
 }:
 
 let
+  inherit (pkgs) lib;
   images = (import ./images.nix { inherit pkgs; }).vm-app-backups;
-  lab = mkTestLab (appBackupsVm // { secretsFile = ./secrets.yaml; });
+  lab = mkTestLab (
+    lib.recursiveUpdate appBackupsVm { overrides.backups.appendOnly = true; }
+    // {
+      secretsFile = ./secrets.yaml;
+    }
+  );
+  # MinIO's clients on the s3 machine: root (the prune key) and the cluster's.
+  mc = "${pkgs.minio-client}/bin/mc --config-dir /root/.mc";
+  # The cluster's key: everything but deleting, restic's lock files aside.
+  writerPolicy = pkgs.writeText "writer.json" (
+    builtins.toJSON {
+      Version = "2012-10-17";
+      Statement = [
+        {
+          Effect = "Allow";
+          Action = [
+            "s3:ListBucket"
+            "s3:GetBucketLocation"
+          ];
+          Resource = [ "arn:aws:s3:::homelab-backup" ];
+        }
+        {
+          Effect = "Allow";
+          Action = [
+            "s3:GetObject"
+            "s3:PutObject"
+          ];
+          Resource = [ "arn:aws:s3:::homelab-backup/*" ];
+        }
+        {
+          Effect = "Allow";
+          Action = [ "s3:DeleteObject" ];
+          Resource = [ "arn:aws:s3:::homelab-backup/*/locks/*" ];
+        }
+      ];
+    }
+  );
   k = "k3s kubectl";
   notes = "${k} -n notes exec deploy/notes --";
 in
@@ -49,14 +91,47 @@ testLib.mkVmTest {
     modules.k8s.stripImageDigests = true;
   };
 
-  # The S3 target: rclone serving a folder over S3, with the keys from
-  # secrets.yaml (test values). Each top-level folder is a bucket.
+  # The S3 target: MinIO, with root's keys the prune key and a user with the
+  # writer policy the cluster's key (secrets.yaml's test values).
   extraNodes.s3 = {
-    systemd.tmpfiles.rules = [ "d /srv/s3/homelab-backup 0755 root root -" ];
-    systemd.services.s3 = {
+    services.minio = {
+      enable = true;
+      # Marked insecure (known vulnerabilities, upstream gone source-only):
+      # fine for a throwaway test machine on the test network.
+      package = pkgs.minio.overrideAttrs (o: {
+        meta = o.meta // {
+          knownVulnerabilities = [ ];
+        };
+      });
+      rootCredentialsFile = pkgs.writeText "minio-root" ''
+        MINIO_ROOT_USER=minio-admin
+        MINIO_ROOT_PASSWORD=minio-admin-secret
+      '';
+    };
+    systemd.services.minio-setup = {
       wantedBy = [ "multi-user.target" ];
-      after = [ "network.target" ];
-      serviceConfig.ExecStart = "${pkgs.rclone}/bin/rclone serve s3 --addr :9000 --auth-key volsync-test,volsync-test-secret /srv/s3";
+      after = [ "minio.service" ];
+      requires = [ "minio.service" ];
+      # mc finds its config directory through the home directory (getent),
+      # which a unit's PATH doesn't have: give it one.
+      path = [ pkgs.getent ];
+      environment.MC_CONFIG_DIR = "/var/lib/minio-setup/mc";
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        for _ in $(seq 60); do
+          ${mc} alias set root http://localhost:9000 minio-admin minio-admin-secret && break
+          sleep 1
+        done
+        ${mc} mb --ignore-existing root/homelab-backup
+        ${mc} admin policy create root writer ${writerPolicy}
+        ${mc} admin user add root volsync-test volsync-test-secret
+        # (Attached already: after a reboot.)
+        ${mc} admin policy attach root writer --user volsync-test || ${mc} admin user info root volsync-test | grep -q writer
+        ${mc} alias set writer http://localhost:9000 volsync-test volsync-test-secret
+      '';
     };
     networking.firewall.allowedTCPPorts = [ 9000 ];
   };
@@ -67,11 +142,7 @@ testLib.mkVmTest {
       steps = [
         {
           on = "s3";
-          waitForUnit = "s3.service";
-        }
-        {
-          on = "s3";
-          waitUntil = "${pkgs.curl}/bin/curl -s -o /dev/null http://localhost:9000/";
+          waitForUnit = "minio-setup.service";
         }
         { waitForUnit = "k3s.service"; }
         {
@@ -108,7 +179,26 @@ testLib.mkVmTest {
         {
           on = "s3";
           desc = "restic's repository is in the bucket";
-          succeed = "test -n \"$(ls -A /srv/s3/homelab-backup/apps/volsync/notes-notes-data/snapshots)\"";
+          succeed = "${mc} ls root/homelab-backup/apps/volsync/notes-notes-data/snapshots/ | grep -q .";
+        }
+      ];
+    }
+    {
+      name = "the cluster's key can't delete a backup";
+      steps = [
+        {
+          on = "s3";
+          desc = "MinIO refuses its delete";
+          fail = "${mc} rm writer/homelab-backup/apps/volsync/notes-notes-data/config";
+        }
+        {
+          on = "s3";
+          desc = "and the repository is whole";
+          succeed = "${mc} stat root/homelab-backup/apps/volsync/notes-notes-data/config";
+        }
+        {
+          desc = "the cluster's Secrets don't carry the prune key";
+          succeed = "s=$(${k} get secrets -A -o yaml); ! grep -q bWluaW8tYWRtaW4 <<<\"$s\"";
         }
       ];
     }
@@ -172,9 +262,52 @@ testLib.mkVmTest {
         }
       ];
     }
+    {
+      name = "the master prunes and checks the repositories";
+      steps = [
+        {
+          succeed = "systemctl start nixlab-backup-maintenance";
+          timeout = 600;
+        }
+        {
+          desc = "restic check passed, pruning too, and the snapshots are counted";
+          succeed = ''
+            m=/var/lib/nixlab-metrics/backup-maintenance.prom; cat $m >&2
+            grep -qx 'nixlab_backup_repository_check_success{repository="notes-notes-data"} 1' $m
+            grep -qx 'nixlab_backup_repository_prune_success{repository="notes-notes-data"} 1' $m
+            grep -q '^nixlab_backup_repository_snapshots{repository="notes-notes-data"} [1-9]' $m
+            grep -qx 'nixlab_backup_maintenance_success 1' $m
+          '';
+        }
+      ];
+    }
+    {
+      name = "an etcd snapshot lands in the bucket";
+      steps = [
+        {
+          desc = "k3s has the bucket from config.yaml.d";
+          succeed = "grep -q 'etcd-s3-folder: \"apps/etcd\"' /etc/rancher/k3s/config.yaml.d/60-nixlab-etcd-s3.yaml";
+        }
+        {
+          succeed = "k3s etcd-snapshot save --name nixlab-test";
+          timeout = 300;
+        }
+        {
+          on = "s3";
+          desc = "under <path>/etcd";
+          waitUntil = "${mc} ls root/homelab-backup/apps/etcd/ | grep -q nixlab-test";
+          timeout = 300;
+        }
+        {
+          desc = "and the master counts it";
+          succeed = "systemctl start nixlab-etcd-snapshot-metrics && grep -q '^nixlab_etcd_snapshot_offsite_count [1-9]' /var/lib/nixlab-metrics/etcd-snapshots.prom";
+        }
+      ];
+    }
   ];
 
   onFailure = [
+    "journalctl -u nixlab-backup-maintenance -u nixlab-etcd-snapshot-metrics --no-pager | tail -40; journalctl -u k3s --no-pager | grep -i -e s3 -e snapshot | tail -20"
     "${k} -n notes get replicationsource,replicationdestination,pods -o wide; ${k} -n notes describe replicationsource notes-data | tail -30"
     "${k} -n volsync-system logs deploy/volsync --tail=40; ${k} -n notes logs -l app.kubernetes.io/created-by=volsync --tail=40 --all-containers"
   ];

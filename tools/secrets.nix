@@ -102,8 +102,15 @@ mkTool {
       echo "Added the secrets/k8s/ rule to .sops.yaml"
     }
 
-    path_of() { echo "$DIR/$1.yaml"; }
-    has_key() { [[ -f "$(path_of "$1")" ]] && yq -e "(.stringData // {}) * (.data // {}) | has(\"$2\")" "$(path_of "$1")" >/dev/null 2>&1; }
+    # A file's path; "@nodes" is secrets.yaml: values only the nodes get
+    # (backups.appendOnly's prune key), top-level keys there.
+    path_of() { if [[ $1 == @nodes ]]; then echo "$SECRETS"; else echo "$DIR/$1.yaml"; fi; }
+    # Where a key's value is in a file (yq), and whether it's there.
+    value_of() { if [[ $1 == @nodes ]]; then echo ".[\"$2\"]"; else echo "(.stringData.\"$2\") // (.data.\"$2\" | @base64d)"; fi; }
+    has_key() {
+      if [[ $1 == @nodes ]]; then [[ -f "$SECRETS" ]] && yq -e "has(\"$2\")" "$SECRETS" >/dev/null 2>&1; return; fi
+      [[ -f "$(path_of "$1")" ]] && yq -e "(.stringData // {}) * (.data // {}) | has(\"$2\")" "$(path_of "$1")" >/dev/null 2>&1
+    }
 
     # Decrypted files, in memory only.
     declare -A plain=()
@@ -111,12 +118,12 @@ mkTool {
       [[ -n "''${plain[$1]:-}" ]] || plain[$1]=$(sops -d "$(path_of "$1")")
       printf '%s' "''${plain[$1]}"
     }
-    read_key() { decrypted "$1" | yq -r "(.stringData.\"$2\") // (.data.\"$2\" | @base64d)"; }
+    read_key() { decrypted "$1" | yq -r "$(value_of "$1" "$2")"; }
     # read_key into a variable, every byte kept: $(...) would drop a value's
     # trailing newline, which an SSH or TLS private key needs.
     read_key_into() { # var file key
       local v
-      v=$(decrypted "$2" | yq -r "((.stringData.\"$3\") // (.data.\"$3\" | @base64d) | tostring) + \"x\"")
+      v=$(decrypted "$2" | yq -r "(($(value_of "$2" "$3")) | tostring) + \"x\"")
       printf -v "$1" '%s' "''${v%x}"
     }
 
@@ -137,7 +144,11 @@ mkTool {
       mv "$(path_of "$file").tmp" "$(path_of "$file")"
     }
     write_key() { # file key value
-      sops set "$(path_of "$1")" "[\"stringData\"][\"$2\"]" "$(jq -Rn --arg v "$3" '$v')"
+      if [[ $1 == @nodes ]]; then
+        sops set "$SECRETS" "[\"$2\"]" "$(jq -Rn --arg v "$3" '$v')"
+      else
+        sops set "$(path_of "$1")" "[\"stringData\"][\"$2\"]" "$(jq -Rn --arg v "$3" '$v')"
+      fi
       unset 'plain[$1]'
     }
 
@@ -350,7 +361,7 @@ mkTool {
           state=set files=""
           while IFS=$'\t' read -r file key; do
             has_key "$file" "$key" || state=MISSING
-            files="$files $file"
+            if [[ $file == @nodes ]]; then files="$files ($SECRETS: the nodes only)"; else files="$files $file"; fi
           done < <(jq -r --arg n "$name" '.values[$n].uses[] | [.file, .key] | @tsv' <<<"$data")
           printf '%-32s %-12s %-8s%s\n' "$name" "$src" "$state" "$files"
         done < <(jq -r '.values | keys[]' <<<"$data")
@@ -401,7 +412,7 @@ mkTool {
         fi
         [[ -n "''${val[$name]+x}" ]] || { echo "Nothing set." >&2; exit 1; }
         while IFS=$'\t' read -r file key; do
-          [[ -f "$(path_of "$file")" ]] || create "$(secrets_json | jq -c --arg f "$file" 'select(.file == $f)')"
+          [[ -f "$(path_of "$file")" || $file == @nodes ]] || create "$(secrets_json | jq -c --arg f "$file" 'select(.file == $f)')"
           write_key "$file" "$key" "''${val[$name]}"; echo "  set $name in $(path_of "$file")"
         done < <(jq -r --arg n "$name" '.values[$n].uses[] | [.file, .key] | @tsv' <<<"$data")
         ;;
@@ -431,7 +442,7 @@ mkTool {
         n=0
         while IFS= read -r name; do
           if yq -e ".[\"$name\"]" <<<"$legacy" >/dev/null 2>&1; then sops unset "$SECRETS" "[\"$name\"]"; n=$((n + 1)); fi
-        done < <(jq -r '.values | keys[]' <<<"$data")
+        done < <(jq -r '.values | to_entries[] | select(all(.value.uses[]; .file != "@nodes")) | .key' <<<"$data")
         echo "Moved $n values out of $SECRETS. Commit $DIR, .sops.yaml and $SECRETS."
         ;;
 

@@ -8,6 +8,14 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### New
 
+#### Backups the cluster can't delete; the control plane off-site
+- **etcd snapshots to S3** (`backups.etcd`, on by default): with backups going to S3 and embedded etcd (every profile but `single`), every master snapshots the control plane into the backup bucket under `<path>/etcd`, every 6 hours, keeping 28 each. The settings and keys go in `/etc/rancher/k3s/config.yaml.d/` (root only), so `k3s etcd-snapshot` uses them too. **`nixlab restore-etcd [<snapshot>]`** on a master brings the cluster back from one (`k3s server --cluster-reset --cluster-reset-restore-path`). Before, only local snapshots existed: a lost master disk meant a new cluster.
+- **`backups.appendOnly`**: the cluster's S3 key (`backup_s3_*`) no longer needs delete rights. VolSync's restic only backs up (no forget, no prune), native apps' restic too, and the off-site copy only adds (`rclone copy`). Pruning, with `backups.apps.retain`, and mirroring the off-site copy's deletions move to the master, with a second key, `backup_prune_s3_*`, kept in `secrets.yaml` (the cluster never gets it). Refused with Longhorn on an S3 target (it prunes its own backups).
+- **`backups.immutable.days`**: Object Lock on the bucket, documented per provider (AWS, B2, MinIO, Wasabi; R2's bucket locks and why they don't fit restic and Longhorn); the off-site copy sets each upload's retention.
+- **A nightly backup check on the master** (`nixlab-backup-maintenance`, `backups.maintenance.schedule`): `restic check` and a snapshot count for every repository, the off-site copy's object count, with alerts: `BackupRepositoryCheckFailed`, `BackupSnapshotsDropped`, `BackupOffsiteShrunk`, `BackupPruneFailed`, `BackupMaintenanceFailed`, `BackupMaintenanceNotRecent`, and `EtcdSnapshotOffsiteNotRecent` (hourly).
+- **`nixlab secrets` handles values for the nodes only**, in `secrets.yaml` (the prune key): `list`, `sync`, `set` and `get`.
+- docs/backups.md: what protects backups from what, key scoping and Object Lock per provider, restoring the control plane.
+
 #### `nixlab exec`: a shell or a command in any app
 `nixlab exec <app>` opens a shell in an app (bash if it has one, as NixOS images do, else sh); `nixlab exec <app> <command...>` runs one command in it, without a terminal unless yours is one, exiting with its status, so it pipes (`nixlab exec nextcloud nextcloud-occ status`). No kubectl, no SSH by hand: where the app runs comes from your lab's render.
 - **On Kubernetes:** `kubectl exec` on the first master that answers (as `nixlab status` reaches it), into the app's Deployment or StatefulSet and its main container (named like the app, else the first: not a sidecar or an init container). Catalog apps, `webApp`, `chartApp` and `composeApp`.
@@ -47,8 +55,13 @@ A catalog entry can now have a **Kubernetes side of its own**: its official imag
 
 ### Breaking
 
+#### Backups: etcd snapshots off-site
+- **Masters restart k3s once** when backups go to S3 (a new file in `config.yaml.d`), and start uploading etcd snapshots to the backup bucket under `<path>/etcd`: the S3 key needs write access there (and delete, for k3s' retention), and the bucket grows by `retain` snapshots per master. Turn it off with `backups.etcd.enable = false`.
+- **The master reads the backup S3 keys** (from `secrets/k8s/`, as native apps do) for its nightly check; with monitoring on, a repository that fails `restic check` now alerts.
+
 #### `nixlab move-app` is removed
 `nixlab move-app` (and `nix run .#move-app`) is gone. Switching an app between Kubernetes and running natively is still its `runtime` (and `node`) setting, but its data no longer moves along by itself: restore it from its per-app backup on the other side. The declarative runtime switch, coming in a later release, replaces it: an app's data is handed over when you change its `runtime`, with no command to run. The VM test `vm-move-app` is gone with it.
+
 
 #### NixOS images replace the catalog's translator; they're opt-in
 - **An app without a Kubernetes deployment of its own needs a choice on Kubernetes:** in a lab with k3s, `apps.<name>.enable = true` alone is now an error for Forgejo, Jellyfin, Nextcloud, Uptime Kuma and Vaultwarden: *"apps.foo has no Kubernetes deployment of its own (no chart or image). Run it natively (apps.foo.runtime = "native"), or allow a NixOS image on Kubernetes: apps.foo.nixosImage = true."* Add one of the two. (`nixosImage` is ignored, with a warning, for an app that has a chart or image.)

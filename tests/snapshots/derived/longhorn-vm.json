@@ -2,6 +2,7 @@
   "apiServer": null,
   "argocd": false,
   "backups": {
+    "appendOnly": false,
     "apps": {
       "enable": false,
       "retain": {
@@ -17,8 +18,22 @@
     "dumpSchedule": "30 1 * * *",
     "enable": true,
     "errors": [],
+    "etcd": {
+      "enable": true,
+      "retain": 28,
+      "schedule": "0 */6 * * *"
+    },
+    "etcdSnapshots": null,
+    "immutable": {
+      "days": 0
+    },
     "isNfs": true,
     "isS3": false,
+    "keysFile": null,
+    "maintenance": {
+      "schedule": "*-*-* 07:00:00"
+    },
+    "needsMaintenance": false,
     "needsS3Keys": false,
     "nfsPath": "/export/backups",
     "nfsServer": "192.168.1.1",
@@ -36,6 +51,7 @@
     "retain": 14,
     "s3Endpoint": "",
     "s3EndpointInUse": "",
+    "s3Location": null,
     "schedule": "0 2 * * *",
     "target": "nfs://192.168.1.1:/export/backups"
   },
