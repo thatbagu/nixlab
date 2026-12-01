@@ -540,6 +540,27 @@
         )
         "its units: the password before the setup, an hourly dump with its database's id, a restore from it before the setup into a database that's empty or not the dumps' own, Nextcloud's cron"
       )
+      (is
+        (
+          lib.all (u: u.nextcloud-update-db.environment.NEXTCLOUD_CONFIG_DIR == "/var/lib/nextcloud/config") [
+            units
+            native.systemd.services
+          ]
+        )
+        "update-db checks the install with the config directory (it said \"Cannot write into config directory!\" at every start)"
+      )
+      (is
+        (
+          let
+            occ = lib.filter (p: p.name == "nextcloud-occ" && (p.meta.priority or 5) < 5) image.environment.systemPackages;
+          in
+          lib.length occ == 1
+          && lib.hasInfix "setpriv --reuid=nextcloud --regid=nextcloud --init-groups" (lib.head occ).text
+          && lib.hasInfix "USER=nextcloud" (lib.head occ).text
+          && !(lib.any (p: p.name == "nextcloud-occ" && (p.meta.priority or 5) < 5) native.environment.systemPackages)
+        )
+        "in its NixOS image, nextcloud-occ works for root (kubectl exec): it becomes nextcloud with setpriv, no sudo or PAM; natively the module's own"
+      )
       (is (
         oci.problems "nextcloud" image == [ ]
         && image.systemd.globalEnvironment.SSL_CERT_FILE == "/nixlab/ca/ca-bundle.crt"
@@ -653,6 +674,7 @@
           && pod.terminationGracePeriodSeconds == 60
           && pod.securityContext.seccompProfile.type == "RuntimeDefault"
           && (container "jellyfin").tty
+          && (container "jellyfin").imagePullPolicy == "Never"
           && (container "jellyfin").securityContext == { allowPrivilegeEscalation = false; }
           && (container "jellyfin").livenessProbe.httpGet.path == "/health"
           && (container "jellyfin").startupProbe.httpGet.path == "/health"
@@ -663,7 +685,7 @@
               "app.kubernetes.io/name" = "jellyfin";
             }
         )
-        "its pod: the RuntimeClass, a terminal, time to stop, no privilege escalation, RuntimeDefault seccomp, its health path restarting it, the label nixlab.dev/kind: nixos-image"
+        "its pod: the RuntimeClass, a terminal, never pulled (built on the nodes), time to stop, no privilege escalation, RuntimeDefault seccomp, its health path restarting it, the label nixlab.dev/kind: nixos-image"
       )
       (is (
         lib.elem {
