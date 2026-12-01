@@ -1,11 +1,9 @@
-# nixlab init [--format nix|toml|yaml]: first-time setup. Creates your age
-# key and cluster SSH key, wires them into .sops.yaml and vars.nix, generates
-# an encrypted secrets.yaml for the nodes, the cluster's own age key
+# nixlab init: first-time setup. Creates your age key and cluster SSH key,
+# wires them into .sops.yaml and vars.nix, generates an encrypted
+# secrets.yaml for the nodes, the cluster's own age key
 # (nixlab secrets split-key), and the cluster's Secrets
 # (secrets/k8s/, with nixlab secrets sync: passwords and WireGuard keys
-# generated). --format toml|yaml (or NIXLAB_FORMAT) then moves the settings
-# from vars.nix to vars.toml or vars.yaml. Edits go into the settings file in
-# its own format (vars.nix, vars.toml or vars.yaml).
+# generated).
 # Safe to re-run: nothing that already exists is overwritten.
 #
 # What gets generated is decided here from vars.nix; the script only asks the
@@ -17,42 +15,11 @@
   mkTool,
   secretsPath,
   varsPath,
-  varsFormat,
   secretsTool,
   ...
 }:
 
 let
-  # Where the settings go with --format toml|yaml: next to vars.nix.
-  base = lib.removeSuffix ".nix" varsPath;
-  # The lab's shape and clusterSshKey, written into the settings file in its
-  # format: is it still the template's shape; one machine (with or without
-  # Kubernetes); the cluster SSH key ($SSH_PUB).
-  edits =
-    {
-      nix = {
-        templateShape = ''grep -q '^  profile = "cluster";' ${varsPath} && ! grep -q 'kubernetes.enable' ${varsPath}'';
-        simple = ''sed -i 's|^  profile = "cluster";|  profile = "single";\n  kubernetes.enable = false;  # apps run natively, no k3s (docs: Without Kubernetes)|' ${varsPath}'';
-        single = ''sed -i 's|^  profile = "cluster";|  profile = "single";|' ${varsPath}'';
-        sshKey = ''sed -i "s|clusterSshKey = \".*\";|clusterSshKey = \"$SSH_PUB\";|" ${varsPath}'';
-      };
-      # TOML: line edits in the top-level table, so comments stay (yq's TOML
-      # output drops empty arrays and misplaces keys).
-      toml = {
-        templateShape = ''grep -qE '^profile[[:space:]]*=[[:space:]]*"cluster"' ${varsPath} && ! grep -qE '^[[:space:]]*(\[+kubernetes[].]|kubernetes[[:space:]]*[.=])' ${varsPath}'';
-        simple = ''toml_set profile '"single"' && toml_set kubernetes.enable false'';
-        single = ''toml_set profile '"single"' '';
-        sshKey = ''toml_set clusterSshKey "\"$SSH_PUB\""'';
-      };
-      yaml = {
-        templateShape = ''[[ "$(yq '.profile' ${varsPath})" == cluster && "$(yq '.kubernetes' ${varsPath})" == null ]]'';
-        simple = ''yq -i '.profile = "single" | .kubernetes.enable = false' ${varsPath}'';
-        single = ''yq -i '.profile = "single"' ${varsPath}'';
-        sshKey = ''K="$SSH_PUB" yq -i '.clusterSshKey = strenv(K)' ${varsPath}'';
-      };
-    }
-    .${varsFormat};
-
   encrypted = lib.any (n: n.encrypt or false) (lib.attrValues vars.nodes);
 
   # The nodes' generated secrets (secrets.yaml): name -> length of the random
@@ -76,41 +43,9 @@ in
     wireguard-tools
     mkpasswd
     gnused
-    gawk
-    yq-go
-    remarshal
-    nix
   ];
   text = ''
-    usage() { echo "usage: nixlab init [--format nix|toml|yaml]" >&2; exit 2; }
-    # The settings' format: nix (vars.nix), toml or yaml; empty: as they are.
-    FORMAT=''${NIXLAB_FORMAT:-}
-    while [[ $# -gt 0 ]]; do
-      case "$1" in
-        --format) FORMAT=''${2:?--format needs nix, toml or yaml}; shift ;;
-        --format=*) FORMAT=''${1#--format=} ;;
-        *) usage ;;
-      esac
-      shift
-    done
-    case "$FORMAT" in
-      ""|nix|toml|yaml) ;;
-      yml) FORMAT=yaml ;;
-      *) echo "The format is nix, toml or yaml, not \"$FORMAT\"" >&2; exit 2 ;;
-    esac
-    SETTINGS=${varsPath}
-
-    # toml_set <key> <TOML value>: sets a key of the top-level table (before
-    # the first [table]) in ${varsPath}, comments and all.
-    toml_set() {
-      K="$1" V="$2" awk '
-        BEGIN { k = ENVIRON["K"]; v = ENVIRON["V"]; re = k; gsub(/[.]/, "[.]", re) }
-        !done && /^[[:space:]]*\[/ { print k " = " v; done = 1 }
-        !done && $0 ~ ("^[[:space:]]*" re "[[:space:]]*=") { print k " = " v; done = 1; next }
-        { print }
-        END { if (!done) print k " = " v }
-      ' ${varsPath} > ${varsPath}.tmp && mv ${varsPath}.tmp ${varsPath}
-    }
+    [[ $# -eq 0 ]] || { echo "usage: nixlab init" >&2; exit 2; }
 
     SECRETS=${secretsPath}
     AGE_KEY=''${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
@@ -124,7 +59,7 @@ in
     # "cluster", no kubernetes.enable): one machine, simple (no Kubernetes) or
     # with it, or a cluster. NIXLAB_SHAPE=simple|single|cluster answers
     # without a terminal; without either, the settings stay as they are.
-    if ${edits.templateShape}; then
+    if grep -q '^  profile = "cluster";' ${varsPath} && ! grep -q 'kubernetes.enable' ${varsPath}; then
       shape=''${NIXLAB_SHAPE:-}
       if [[ -z "$shape" && -t 0 ]]; then
         step "your lab"
@@ -140,10 +75,10 @@ in
       fi
       case "$shape" in
         simple)
-          ${edits.simple}
+          sed -i 's|^  profile = "cluster";|  profile = "single";\n  kubernetes.enable = false;  # apps run natively, no k3s (docs: Without Kubernetes)|' ${varsPath}
           ok "one machine, no Kubernetes (${varsPath}: profile, kubernetes.enable)" ;;
         single)
-          ${edits.single}
+          sed -i 's|^  profile = "cluster";|  profile = "single";|' ${varsPath}
           ok "one machine, with Kubernetes (${varsPath}: profile)" ;;
         cluster|"") ;;
         *) echo "NIXLAB_SHAPE is simple, single or cluster, not \"$shape\"" >&2; exit 1 ;;
@@ -185,7 +120,7 @@ in
     fi
     SSH_PUB=$(cat "$SSH_KEY.pub")
     if grep -q 'REPLACE_WITH_YOUR_PUBLIC_KEY' ${varsPath}; then
-      ${edits.sshKey}
+      sed -i "s|clusterSshKey = \".*\";|clusterSshKey = \"$SSH_PUB\";|" ${varsPath}
       ok "wrote the public key into ${varsPath} (clusterSshKey)"
     else
       ok "${varsPath} already has a clusterSshKey"
@@ -273,68 +208,10 @@ in
       fi
     fi
 
-    # --- the settings' format ------------------------------------------------
-    # --format toml|yaml: vars.nix becomes vars.toml or vars.yaml, the same
-    # settings (checked before vars.nix goes). Its comments don't carry over:
-    # every setting is in the Settings Reference.
-    ${
-      if varsFormat == "nix" then
-        ''
-          if [[ "$FORMAT" == toml || "$FORMAT" == yaml ]]; then
-            target=${base}.$FORMAT
-            step "settings: ${varsPath} becomes $target"
-            json=$(nix-instantiate --eval --strict --json ${varsPath})
-            if [[ "$FORMAT" == toml ]] && yq -p json -e '[.. | select(tag == "!!null")] | length > 0' <<<"$json" >/dev/null 2>&1; then
-              echo "${varsPath} has null values, and TOML has no null: leave those settings out (or use --format yaml), then run nixlab init --format toml again." >&2
-              exit 1
-            fi
-            {
-              printf '# nixlab settings, in %s. Every setting is described in the Settings Reference:\n' "''${FORMAT^^}"
-              printf '# https://thatbagu.github.io/nixlab/options/index.html\n\n'
-              if [[ "$FORMAT" == toml ]]; then
-                json2toml <<<"$json"
-              else
-                yq -p json -o yaml '(.. | select(tag == "!!str")) style="double"' <<<"$json"
-              fi
-            } > "$target.tmp"
-            # The same settings, read back as nixlab reads them.
-            if [[ "$FORMAT" == toml ]]; then
-              same=$(nix-instantiate --eval --expr "import ./${varsPath} == builtins.fromTOML (builtins.readFile ./$target.tmp)")
-            else
-              yq -o json . "$target.tmp" > "$target.json"
-              same=$(nix-instantiate --eval --expr "import ./${varsPath} == builtins.fromJSON (builtins.readFile ./$target.json)")
-              rm -f "$target.json"
-            fi
-            if [[ "$same" != true ]]; then
-              rm -f "$target.tmp"
-              echo "Couldn't write ${varsPath} as $FORMAT without changing a setting: it stays as it is." >&2
-              exit 1
-            fi
-            mv "$target.tmp" "$target"
-            rm ${varsPath}
-            if command -v git >/dev/null && git rev-parse --git-dir >/dev/null 2>&1; then
-              git rm -q --cached --ignore-unmatch -- ${varsPath}
-              git add -- "$target"
-            fi
-            SETTINGS=$target
-            ok "wrote $target: the same settings as ${varsPath}, which is gone"
-            ok "(the template's comments aren't in it: every setting is in the Settings Reference,"
-            ok " https://thatbagu.github.io/nixlab/options/index.html)"
-          fi
-        ''
-      else
-        ''
-          if [[ -n "$FORMAT" && "$FORMAT" != ${varsFormat} ]]; then
-            step "settings"
-            ok "they stay in ${varsPath}: init only moves them out of vars.nix"
-          fi
-        ''
-    }
-
     # --- next steps -----------------------------------------------------------
     step "Next"
     cat <<EOF
-        1. Fill in the rest of $SETTINGS: username, timezone, nodes, domain, IPs,
+        1. Fill in the rest of ${varsPath}: username, timezone, nodes, domain, IPs,
            gitRepository (your copy of this repo).
         2. Commit and push (CI renders the Kubernetes manifests).
         3. For each node, master first: boot it from any Linux USB with SSH

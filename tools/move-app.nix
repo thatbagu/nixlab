@@ -23,7 +23,6 @@
   vars,
   mkTool,
   varsPath,
-  varsFormat,
   appsData ? null,
   extraCatalog ? null,
   ...
@@ -199,18 +198,11 @@ mkTool {
       done
     fi
 
-    # The switch: a catalog app's in vars.nix, by you (a nested setting in
-    # one of three formats: printed rather than edited blindly).
+    # The switch: a catalog app's in vars.nix, by you (a nested setting:
+    # printed rather than edited blindly).
     if [[ $catalog == 1 ]]; then
       echo "Done: $app's data is in place for $to. Now set, in ${varsPath}:"
-      ${
-        {
-          nix = ''echo "  apps.$app = { ...; runtime = \"$to\";$([[ $to == native ]] && echo " node = \"$node\";") };"'';
-          toml = ''printf '  [apps.%s]\n  runtime = "%s"\n' "$app" "$to"; [[ $to == native ]] && printf '  node = "%s"\n' "$node"'';
-          yaml = ''printf '  apps:\n    %s:\n      runtime: %s\n' "$app" "$to"; [[ $to == native ]] && printf '      node: %s\n' "$node"'';
-        }
-        .${varsFormat}
-      }
+      echo "  apps.$app = { ...; runtime = \"$to\";$([[ $to == native ]] && echo " node = \"$node\";") };"
       echo "then commit and push; the app starts there with its data.${
         if k8sVars.layers.gitops then "" else " (Without GitOps: colmena apply.)"
       }"

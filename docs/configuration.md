@@ -2,7 +2,7 @@
 
 > **Getting started?** [Choose Your Setup](./choosing.md) and [Getting Started](./getting-started.md#step-3-fill-in-varsnix) cover the settings you need first.
 
-`vars.nix` in your repo configures your lab (or `vars.toml`, or `vars.yaml`: [the same settings](#varsnix-varstoml-or-varsyaml)): a plain set of settings that nixlab checks against its typed settings (a typo or a wrong type is an error that names the setting). This page explains how the settings fit together and what to weigh when choosing them. It follows the same six topics as the **[Settings Reference](./options/index.md)**, which lists every setting with its type and default, generated from the code:
+`vars.nix` in your repo configures your lab: a plain set of settings that nixlab checks against its typed settings (a typo or a wrong type is an error that names the setting). This page explains how the settings fit together and what to weigh when choosing them. It follows the same six topics as the **[Settings Reference](./options/index.md)**, which lists every setting with its type and default, generated from the code:
 
 | Topic | Explained here | Every setting |
 |---|---|---|
@@ -14,79 +14,6 @@
 | Power, NAS and remote access | [UPS, NAS, Tailscale, the tunnel](#power-nas-and-remote-access) | [Reference](./options/hardware.md) |
 
 What `vars.nix` doesn't cover (changing nixlab's own apps, modules of your own) is in [Customizing nixlab](./customizing.md).
-
-## vars.nix, vars.toml or vars.yaml
-
-Your settings can be in one of three files, whichever you prefer: `vars.nix`, `vars.toml` or `vars.yaml` (or `vars.yml`). They hold the same settings, with the same names as in the [Settings Reference](./options/index.md), and get the same checks: a typo or a wrong type gives the same message in every format. Keep one; a repo with two is refused.
-
-New repos start with `vars.nix`. For TOML or YAML, run `nixlab init --format toml` (or `yaml`), or create the repo with `sh nixlab.sh new <dir> --format yaml`: init writes the settings as `vars.toml` or `vars.yaml` and removes `vars.nix`. From then on nixlab's tools edit that file in its own format (`init`, `add-node`, `replace-node`), and `add-wg-user` prints its entry in that format.
-
-The same lab in each:
-
-```nix
-# vars.nix
-{
-  domain = "home.example.com";
-  cloudflare.enable = false;
-  nodes.box = {
-    hostname = "box";
-    master = true;
-    address = "192.168.1.10";
-    disk = "/dev/sda";
-    tags = [
-      "homelab"
-      "master"
-    ];
-  };
-}
-```
-
-```toml
-# vars.toml
-domain = "home.example.com"
-
-[cloudflare]
-enable = false
-
-[nodes.box]
-hostname = "box"
-master = true
-address = "192.168.1.10"
-disk = "/dev/sda"
-tags = ["homelab", "master"]
-```
-
-```yaml
-# vars.yaml
-domain: home.example.com
-cloudflare:
-  enable: false
-nodes:
-  box:
-    hostname: box
-    master: true
-    address: 192.168.1.10
-    disk: /dev/sda
-    tags: [homelab, master]
-```
-
-What each gives you, and what it costs:
-
-| | `vars.nix` | `vars.toml`, `vars.yaml` |
-|---|---|---|
-| What it is | a small program that returns the settings | the settings as plain values |
-| Reuse a value | name it once (`let`) and use it everywhere | repeat it where it's needed |
-| Compute settings | yes: e.g. `nodes` or `wireguardUsers` made from a list, conditionals | no |
-| Split into files | `import ./nodes.nix` | no: one file |
-| Read by other tools | Nix only | any TOML or YAML tool |
-| Mistakes | a syntax error comes from Nix | a syntax error comes from the TOML or YAML reader |
-
-- **`vars.nix`** is worth it when the same value appears in many places, or when part of the settings follows a pattern (ten nodes, twenty VPN users). You read and write a little Nix syntax for it.
-- **`vars.toml`** has no null: leave a setting out to keep its default. `init --format toml` refuses a `vars.nix` with null values, and says so.
-- **`vars.yaml`** is read with yq (YAML 1.2): `yes`, `no`, `on` and `off` are strings, not booleans; booleans are `true` and `false`. A value that looks like a number is a number (`1.10` is 1.1, `0755` is 755): quote it when the setting wants a string, or the check says it's the wrong type. Indentation is structure: a setting indented wrongly lands in another section.
-- **In every format:** the [App Catalog](./catalog.md) (`apps.<name>.enable`), `overrides` and `apps.<name>.nixos` take plain values. Your own apps beyond the catalog (`apps/*.nix`, a few lines each) are always Nix, as are [settings of your own](./customizing.md#settings-of-your-own-extravarsmodules) (declared in `flake.nix`, their values then go in any format) and NixOS settings that need Nix itself (a package, `lib.mkForce`: `extraNixosModules`).
-
-**Switching later:** from `vars.nix`, run `nixlab init --format toml` (or `yaml`) any time; it changes nothing else that's already set up. It writes what `vars.nix` evaluates to: a `let` or an `import` becomes the plain values, and `vars.nix`'s comments don't carry over (every setting is in the Settings Reference). init checks that the new file reads back as exactly the same settings before it removes `vars.nix`. There's no tool for the way back, or between TOML and YAML.
 
 ---
 

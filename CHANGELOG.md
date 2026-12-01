@@ -45,6 +45,10 @@ The messages that pointed settings removed in earlier releases to their replacem
 One NixOS option turns the GitOps engine's install on a fresh cluster off, whichever engine it is: `modules.k8s.bootstrap = false` (default true). Rename `modules.k8s.bootstrapArgo` or `bootstrapFlux` if you set one.
 - The NixOS options `diskConfig.*`, `modules.sys-packages.enable` and `modules.sops.enable` are gone: nixlab always set them (the disk from `nodes.<name>.disk`, `espSize` and `encrypt`). Remove them if a module of yours sets them.
 
+#### Settings: `vars.nix` only, no more TOML or YAML
+A lab's settings are `vars.nix` again: `vars.toml` and `vars.yaml` (`vars.yml`) aren't read any more. With them go `nixlab init --format` (and `NIXLAB_FORMAT`), `sh nixlab.sh new --format`, the format question in `nixlab start`, and the TOML and YAML editing in `init`, `add-node`, `replace-node`, `add-wg-user` and `move-app`. mkFlake's `varsFile` defaults to `"vars.nix"`.
+- **How to move:** before updating nixlab, write the same settings as `vars.nix`. From TOML: `nix eval --impure --expr 'builtins.fromTOML (builtins.readFile ./vars.toml)' | nixfmt > vars.nix`; from YAML: `yq -o json . vars.yaml > vars.json`, then the same with `builtins.fromJSON (builtins.readFile ./vars.json)`. Then `git rm vars.toml` (or `vars.yaml`), `git add vars.nix`, and take `vars.toml`, `vars.yaml` and `vars.yml` out of `.github/workflows/k8s-render.yml`'s paths.
+
 #### Settings: one default each, checked by their types (#226)
 Your settings are read once, typed, with their defaults in one place (`modules/vars/options.nix`); what nixlab works out from them is one module (`modules/vars/derived.nix`), and generic helpers live in `lib/` (`net.nix`, `names.nix`, `attrs.nix`). Nothing you render changes.
 - **A wrong value is refused by its type**, with the setting's name: `vpn.subnet` (a /24), node addresses, `lanGatewayIp`, `cloudflare.publicIp` (IPv4), MAC addresses, disk device paths, time zones, `ssoUser`, `backups.apps.volumes`.
@@ -65,7 +69,7 @@ Your settings are read once, typed, with their defaults in one place (`modules/v
 ### Fixes
 - **Settings, as vars.nix was read before #226's types (#233):**
   - **Every mistake is listed at once again**: the values of the wrong type (each by name) together with the checks across settings, where #226 stopped at the first wrong value. A refused value is left out (its default used), so `nixlab doctor`, `status` and `install` still work with, say, a misspelled `timezone`.
-  - **A setting set to null means its default again** (vars.yaml's empty `routers:` with its items commented out, `backups.s3Endpoint = null`), where #226 refused it for about 40 settings; `tailscale.routers = null` no longer breaks the checks. `apps.<name>.kubernetes` and `.native` keep their nulls (a Helm value set to null).
+  - **A setting set to null means its default again** (`backups.s3Endpoint = null`), where #226 refused it for about 40 settings; `tailscale.routers = null` no longer breaks the checks. `apps.<name>.kubernetes` and `.native` keep their nulls (a Helm value set to null).
   - **`k3s.deadNodeTolerationSeconds = "300"`** (a number in quotes) is taken again.
   - **No false "did you mean" for VPN users, NAS shares and DDNS records named like a setting** (a user `pi`, `tv` or `ip`): their settings are checked, not their names.
   - **A disabled VPN user needs no `group`**; an enabled one without it is told to give one (it said `group = ""`).

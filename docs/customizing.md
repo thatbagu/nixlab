@@ -169,7 +169,7 @@ Your `flake.nix` calls `nixlab.lib.mkFlake { src = ./.; }`. Everything else is o
 | Option | Default | |
 |---|---|---|
 | `src` | (required) | your repo: where the files below are read from |
-| `varsFile` | the one of `vars.nix`, `vars.toml`, `vars.yaml` (`vars.yml`) in `src` | where the settings are; the tools edit it |
+| `varsFile` | `"vars.nix"` | where the settings are, in `src`; the tools edit it |
 | `vars` | read from `varsFile` | the settings ([Configuration](./configuration.md)) |
 | `secretsFile` | `src + "/secrets.yaml"` | the SOPS file the nodes decrypt |
 | `secretsDir` | `src + "/secrets/k8s"` | the cluster's Secrets, one encrypted manifest each ([Managing Secrets](./secrets.md)) |
@@ -209,7 +209,3 @@ apps.x86_64-linux =
 ```
 
 [thatbagu/dotfiles](https://github.com/thatbagu/dotfiles/tree/main/homelab) is a lab set up this way.
-
-## TOML or YAML instead of Nix
-
-Put the same settings in `vars.toml` or `vars.yaml` instead of `vars.nix` (`mkFlake` reads whichever one the repo has; [vars.nix, vars.toml or vars.yaml](./configuration.md#varsnix-varstoml-or-varsyaml) compares them). `nixlab init --format toml` (or `yaml`) converts a `vars.nix`, and every tool that edits settings writes your file's format. `overrides` and `apps.<name>.native` work the same in TOML and YAML, as tables or mappings; your own apps (`apps/`) and modules stay Nix.

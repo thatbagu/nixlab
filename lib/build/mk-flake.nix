@@ -5,21 +5,15 @@
   devPackages, # what nixlab's own `nix develop` has (flake.nix)
 }:
 
-let
-  varsFiles = import ./vars-file.nix { pkgs = inputs.nixpkgs.legacyPackages.x86_64-linux; };
-in
-
 # The whole flake of a homelab repo (see template/flake.nix):
 #   outputs = { nixlab, ... }: nixlab.lib.mkFlake { src = ./.; };
-# Reads vars.nix (or vars.toml, vars.yaml), secrets.yaml, secrets/k8s/,
+# Reads vars.nix, secrets.yaml, secrets/k8s/,
 # hosts/<hostname>/hardware-configuration.nix, apps/ and charts/ from `src`;
 # each can be overridden.
 {
   src,
-  # vars.nix, vars.toml or vars.yaml (vars.yml): the same settings in three
-  # formats, one file per repo (docs/configuration.md; lib/build/vars-file.nix).
-  varsFile ? varsFiles.find src,
-  vars ? varsFiles.read (src + "/${varsFile}"),
+  varsFile ? "vars.nix",
+  vars ? import (src + "/${varsFile}"),
   secretsFile ? src + "/secrets.yaml",
   # Kubernetes Secrets, SOPS-encrypted manifests: <dir>/<namespace>/<name>.yaml
   secretsDir ? src + "/secrets/k8s",

@@ -1,7 +1,7 @@
 # nixlab add-wg-user <name>: create a VPN user's keys, store them (the
 # public key in the VPN server's Secret, secrets/k8s/; the private one in
-# secrets.yaml) and print the client config plus the entry to add to your
-# settings (vars.nix, vars.toml or vars.yaml: in that file's format).
+# secrets.yaml) and print the client config plus the entry to add to
+# vars.nix.
 # Everything that comes from vars.nix (the next free VPN address, Pi-hole's
 # IP) is worked out here, in Nix; the script only makes keys and calls sops.
 {
@@ -11,7 +11,6 @@
   mkTool,
   secretsPath,
   varsPath,
-  varsFormat,
   ...
 }:
 
@@ -21,45 +20,19 @@ let
   # Clients start at .2 (the server is .1).
   nextIp = lib.findFirst (ip: !lib.elem ip usedIps) null (map k8s.vpn.address (lib.range 2 254));
   allowedIPs = "${k8s.vpn.subnet}, ${k8s.vpn.dns}/32";
-  # The user's entry, in the settings file's format ($name: the user).
-  entry =
-    {
-      nix = ''
-        Add to ${varsPath} wireguardUsers
-        ============================
-        "$name" = {
-          ip              = "${nextIp}";
-          group           = "family";          # admin | family | friends | guests
-          publicKeySecret = "''${name}_wg_public_key";
-          allowedIPs      = "${allowedIPs}";
-          description     = "";
-          enabled         = true;
-        };
-      '';
-      toml = ''
-        Add to ${varsPath}
-        ============================
-        [wireguardUsers.$name]
-        ip = "${nextIp}"
-        group = "family"          # admin | family | friends | guests
-        publicKeySecret = "''${name}_wg_public_key"
-        allowedIPs = "${allowedIPs}"
-        description = ""
-        enabled = true
-      '';
-      yaml = ''
-        Add to ${varsPath}, under wireguardUsers:
-        ============================
-          $name:
-            ip: "${nextIp}"
-            group: "family"          # admin | family | friends | guests
-            publicKeySecret: "''${name}_wg_public_key"
-            allowedIPs: "${allowedIPs}"
-            description: ""
-            enabled: true
-      '';
-    }
-    .${varsFormat};
+  # The user's entry in vars.nix ($name: the user).
+  entry = ''
+    Add to ${varsPath} wireguardUsers
+    ============================
+    "$name" = {
+      ip              = "${nextIp}";
+      group           = "family";          # admin | family | friends | guests
+      publicKeySecret = "''${name}_wg_public_key";
+      allowedIPs      = "${allowedIPs}";
+      description     = "";
+      enabled         = true;
+    };
+  '';
 in
 mkTool {
   name = "add-wg-user";

@@ -82,15 +82,6 @@ let
     secretsPath = p.secrets;
     hostsDir = p.hosts;
     varsPath = p.vars;
-    # The settings file's format, by its extension: nix, toml or yaml (the
-    # tools that edit it write that format).
-    varsFormat =
-      if lib.hasSuffix ".toml" p.vars then
-        "toml"
-      else if lib.hasSuffix ".yaml" p.vars || lib.hasSuffix ".yml" p.vars then
-        "yaml"
-      else
-        "nix";
   };
 
   # `nixlab help`, and the docs' CLI reference (docs/cli.md).
@@ -105,9 +96,9 @@ let
       }
       {
         name = "init";
-        usage = "nixlab init [--format nix|toml|yaml]";
+        usage = "nixlab init";
         about = "Create your keys and the encrypted secrets.yaml";
-        details = "Safe to run again: after a change to your settings it adds the secrets new settings need, and leaves the rest alone. --format toml or yaml: the settings move from vars.nix to vars.toml or vars.yaml (the same settings).";
+        details = "Safe to run again: after a change to your settings it adds the secrets new settings need, and leaves the rest alone.";
       }
       {
         name = "doctor";
@@ -124,14 +115,14 @@ let
       {
         name = "add-node";
         usage = "nixlab add-node <name> <root@IP> [--master] [--disk /dev/sda] [--address IP] [--yes] [--dry-run]";
-        about = "Add a machine: its entry in vars.nix (or .toml, .yaml), then the install";
+        about = "Add a machine: its entry in vars.nix, then the install";
         details = "It joins the cluster when it boots. The machine: any Linux with SSH.";
       }
       {
         name = "replace-node";
         usage = "nixlab replace-node <old> <new> <root@IP> [--disk /dev/sda] [--no-wait] [--yes] [--dry-run]";
         about = "Put a new machine in place of a node (e.g. a dead one)";
-        details = "Drains the old node, gives the new one its role in vars.nix (or .toml, .yaml), installs it, then forgets the old node and its Longhorn disk.";
+        details = "Drains the old node, gives the new one its role in vars.nix, installs it, then forgets the old node and its Longhorn disk.";
       }
       {
         name = "discover";

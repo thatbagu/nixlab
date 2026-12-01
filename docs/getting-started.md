@@ -46,10 +46,6 @@ It walks you through, one step at a time, and asks only what it can't find out. 
 8. **The install:** 10 to 30 minutes.
 9. **Done:** how to log in, your apps' addresses, and two things to set on your router (its admin page, usually your router's address in a browser): keep the machine's address (a DHCP reservation, with the values filled in), and hand out the machine as your network's DNS server. Without Cloudflare, it also says how to trust your lab's certificates on your devices.
 
-### Your settings file
-
-Your lab's settings live in one file: `vars.nix` (the default), `vars.toml` or `vars.yaml`, if you'd rather not write Nix. The wizard asks which; each setting is the same in all three: [which format](./configuration.md#varsnix-varstoml-or-varsyaml).
-
 ### After the wizard
 
 - **Add apps:** the [App Catalog](./catalog.md) has ready-made ones, on with a line in your settings, then commit and push:

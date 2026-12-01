@@ -26,12 +26,11 @@ let
   # any setting nixlab doesn't have (and ignored).
   typed = vars._nixlab.typed or false;
   given = if typed then removeAttrs vars [ "_nixlab" ] else vars;
-  # A setting set to null is left out: its default (vars.yaml's commented-out
-  # list leaves `routers:` null). Except in apps.<name>.kubernetes and
-  # .native, override trees in another tool's words (Helm values, webApp
-  # arguments, NixOS settings), where null means something (a Helm value set
-  # to null removes the chart's default; runAsUser = null drops the
-  # entry's): kept as you wrote them.
+  # A setting set to null is left out: its default. Except in
+  # apps.<name>.kubernetes and .native, override trees in another tool's
+  # words (Helm values, webApp arguments, NixOS settings), where null means
+  # something (a Helm value set to null removes the chart's default;
+  # runAsUser = null drops the entry's): kept as you wrote them.
   overrideTrees =
     a:
     lib.filter (k: (a.${k} or null) != null) [

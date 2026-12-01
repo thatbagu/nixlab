@@ -13,7 +13,6 @@
 
 let
   inherit (pkgs) lib;
-  inherit (testLib) expect is;
 
   templateVars = import ../template/vars.nix;
   # The helpers as a homelab repo made from template/ gets them.
@@ -142,52 +141,6 @@ let
         ;
     };
   mkTestLab = args: mkNixlab (testLabArgs args);
-
-  # A repo with baseVars in another format (convert: writes $out/vars.<format>
-  # from baseVarsJson) against the same settings in vars.nix.
-  baseVarsJson = builtins.toFile "vars.json" (builtins.toJSON baseVars);
-  varsFormatTest =
-    format: convert:
-    let
-      src =
-        pkgs.runCommand "${format}-lab"
-          {
-            nativeBuildInputs = [
-              pkgs.remarshal
-              pkgs.yq-go
-            ];
-          }
-          ''
-            mkdir -p $out/hosts/example
-            cp ${../template/hosts/example/hardware-configuration.nix} $out/hosts/example/hardware-configuration.nix
-            ${convert}
-          '';
-      flakeArgs = {
-        secretsFile = testSecrets;
-        allowUnencryptedSecrets = true;
-        hardwareConfig = _: ../template/hosts/example/hardware-configuration.nix;
-      };
-      lab = mkFlake (flakeArgs // { inherit src; });
-      nixLab = mkFlake (
-        flakeArgs
-        // {
-          src = ../template;
-          vars = baseVars;
-        }
-      );
-    in
-    expect "vars-${format}" [
-      (is (
-        (import ../lib/build/vars-file.nix { inherit pkgs; }).read "${src}/vars.${format}" == baseVars
-      ) "vars.${format} reads as the same settings")
-      (is (
-        lab.nixidyEnvs.x86_64-linux.homelab.environmentPackage.drvPath
-        == nixLab.nixidyEnvs.x86_64-linux.homelab.environmentPackage.drvPath
-      ) "a repo with vars.${format} renders exactly like the same settings in vars.nix")
-      (is (
-        lib.attrNames lab.nixosConfigurations == lib.attrNames nixLab.nixosConfigurations
-      ) "and has the same nodes")
-    ];
 
   # One machine with the whole platform (profile = "single").
   singleNode = {
@@ -1323,8 +1276,6 @@ in
     testSecrets
     testLabArgs
     mkTestLab
-    baseVarsJson
-    varsFormatTest
     singleNode
     renamedNodes
     allLayersOff

@@ -87,14 +87,6 @@
           ;
       };
     };
-    formatTools = lib.genAttrs [ "toml" "yaml" ] (
-      format:
-      mkTools {
-        vars = templateVars;
-        secretsData = templateSecretsData;
-        paths.vars = "vars.${format}";
-      }
-    );
   };
   # nixlab start, with scripted answers and stand-in tools (tests/start.nix).
   start = import ../start.nix { inherit pkgs testLib; };

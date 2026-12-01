@@ -1,8 +1,8 @@
 # nixlab replace-node <old> <new> <target> [--disk /dev/...] [--no-wait]
 #   [--yes] [--dry-run]: put a new machine in place of a node, e.g. a dead
 # one. The old node is drained (from another master), its entry in vars.nix
-# (or vars.toml) becomes the new one's (same role, tags, disk), the new
-# machine is installed (nixlab install), and once it's Ready the old node
+# becomes the new one's (same role, tags, disk), the new machine is
+# installed (nixlab install), and once it's Ready the old node
 # object and its Longhorn disk are forgotten. <target>: root@<its IP>.
 {
   pkgs,
@@ -10,7 +10,6 @@
   vars,
   mkTool,
   varsPath,
-  varsFormat,
   ...
 }:
 
@@ -28,7 +27,6 @@ mkTool {
     jq
     nix
     openssh
-    yq-go
   ];
   text = ''
     usage() { echo "usage: nixlab replace-node <old> <new> <root@IP> [--disk /dev/sda] [--no-wait] [--yes] [--dry-run]" >&2; exit 2; }
@@ -52,14 +50,9 @@ mkTool {
     on() { $SSH -o BatchMode=yes -o ConnectTimeout=10 ${lib.escapeShellArg vars.username}@"$1" "$2"; }
     kube() { on "$master" "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl $1"; }
 
-    # The nodes as vars.nix (or vars.toml, vars.yaml) has them now.
+    # The nodes as vars.nix has them now.
     file=${varsPath}
-    fmt=${varsFormat}
-    case $fmt in
-      toml) nodes=$(nix-instantiate --eval --json --strict -E "(builtins.fromTOML (builtins.readFile ./$file)).nodes or { }") ;;
-      yaml) nodes=$(yq -o json '.nodes // {}' "$file") ;;
-      *) nodes=$(nix-instantiate --eval --json --strict -E "(import ./$file).nodes or { }") ;;
-    esac
+    nodes=$(nix-instantiate --eval --json --strict -E "(import ./$file).nodes or { }")
 
     entry=$(jq -c --arg n "$old" 'to_entries | map(select(.key == $n or .value.hostname == $n)) | first // empty' <<<"$nodes")
     [[ -n "$entry" ]] || { echo "$old isn't a node in $file." >&2; exit 1; }
@@ -69,7 +62,6 @@ mkTool {
     [[ -n "$disk" ]] || disk=$(jq -r '.value.disk // "/dev/sda"' <<<"$entry")
     # The old node's tags, its own name (if tagged with it) renamed to the new one.
     tags=$(jq -r '(.value.tags // ["homelab"]) | map(if . == $old then $new else . end) | map("\"" + . + "\"") | join(" ")' --arg old "$oldHost" --arg new "$new" <<<"$entry")
-    tomlTags=$(jq -r '(.value.tags // ["homelab"]) | map(if . == $old then $new else . end) | map("\"" + . + "\"") | join(", ")' --arg old "$oldHost" --arg new "$new" <<<"$entry")
     # Its other settings (encrypt, system, ...) carry over; Wake-on-LAN
     # doesn't (the new machine has its own MAC). Only plain values: anything
     # else, by hand.
@@ -79,18 +71,15 @@ mkTool {
       exit 1
     fi
     extraNix=$(jq -r "$others | to_entries | map(\" \(.key) = \(.value | tojson | gsub(\"[$]\"; \"\\\\$\"));\") | join(\"\")" <<<"$entry")
-    extraToml=$(jq -r "$others | to_entries | map(\"\(.key) = \(.value | tojson)\n\") | join(\"\")" <<<"$entry")
     noWol=$(jq -r 'if .value.wakeOnLan then "yes" else "" end' <<<"$entry")
     if jq -e --arg n "$new" 'to_entries | any(.key == $n or .value.hostname == $n)' <<<"$nodes" >/dev/null; then
       echo "$new is already in $file." >&2; exit 1
     fi
     address=''${target#*@}
     # Everything that could stop the edit, checked before anything changes.
-    if [[ $fmt == nix ]]; then
-      lines=$(grep -nE "^[[:space:]]*''${oldKey}[[:space:]]*=[[:space:]]*\{.*\};[[:space:]]*$" "$file" | cut -d: -f1)
-      [[ $(wc -w <<<"$lines") == 1 ]] || { echo "$oldKey's entry in $file spans several lines: replace it with $new by hand, then: nixlab install $new $target" >&2; exit 1; }
-      grep -qE '^[[:space:]]*nodes[[:space:]]*=[[:space:]]*\{' "$file" || { echo "Can't find 'nodes = {' in $file: add $new by hand (docs/adding-nodes.md)." >&2; exit 1; }
-    fi
+    lines=$(grep -nE "^[[:space:]]*''${oldKey}[[:space:]]*=[[:space:]]*\{.*\};[[:space:]]*$" "$file" | cut -d: -f1)
+    [[ $(wc -w <<<"$lines") == 1 ]] || { echo "$oldKey's entry in $file spans several lines: replace it with $new by hand, then: nixlab install $new $target" >&2; exit 1; }
+    grep -qE '^[[:space:]]*nodes[[:space:]]*=[[:space:]]*\{' "$file" || { echo "Can't find 'nodes = {' in $file: add $new by hand (docs/adding-nodes.md)." >&2; exit 1; }
 
     # The cluster side runs on another master (the old node may be gone).
     master=$(jq -r --arg k "$oldKey" 'to_entries | map(select(.key != $k and (.value.master // false))) | first | if . then (.value.address // ((.value.hostname // .key) + ".local")) else "" end' <<<"$nodes")
@@ -119,21 +108,11 @@ mkTool {
       || echo "    couldn't drain $oldHost (gone already?): going on" >&2
 
     echo "==> $file: $oldKey becomes $new"
-    if [[ $fmt == toml ]]; then
-      awk -v s="[nodes.$oldKey]" '$0 == s { skip = 1; next } skip && /^\[/ { skip = 0 } !skip' "$file" > "$file.tmp" && mv "$file.tmp" "$file"
-      printf '\n[nodes.%s]\nhostname = "%s"\nmaster = %s\ndisk = "%s"\ntags = [%s]\naddress = "%s"\n%s' "$new" "$new" "$isMaster" "$disk" "$tomlTags" "$address" "$extraToml" >> "$file"
-    elif [[ $fmt == yaml ]]; then
-      # The same entry, the old node's other settings included (comments stay).
-      E=$(jq -c --arg new "$new" --arg old "$oldHost" --arg disk "$disk" --arg address "$address" \
-        '{ hostname: $new, master: (.value.master // false), disk: $disk, tags: ((.value.tags // ["homelab"]) | map(if . == $old then $new else . end)), address: $address } + (.value | del(.hostname, .master, .disk, .tags, .address, .wakeOnLan))' <<<"$entry")
-      OLD="$oldKey" NEW="$new" E="$E" yq -i 'del(.nodes[strenv(OLD)]) | .nodes[strenv(NEW)] = env(E) | (.nodes[strenv(NEW)] | .. | select(tag == "!!str")) style="double" | .nodes[strenv(NEW)].tags style="flow"' "$file"
-    else
-      sed -i "''${lines}d" "$file"
-      newEntry=$(printf '    %s = { hostname = "%s"; master = %s; disk = "%s"; tags = [ %s ]; address = "%s";%s };' "$new" "$new" "$isMaster" "$disk" "$tags" "$address" "$extraNix")
-      # After the first "nodes = {", whatever its indentation (awk: the entry
-      # has slashes).
-      E="$newEntry" awk '!done && /^[[:space:]]*nodes[[:space:]]*=[[:space:]]*[{]/ { print; print ENVIRON["E"]; done = 1; next } 1' "$file" > "$file.tmp" && mv "$file.tmp" "$file"
-    fi
+    sed -i "''${lines}d" "$file"
+    newEntry=$(printf '    %s = { hostname = "%s"; master = %s; disk = "%s"; tags = [ %s ]; address = "%s";%s };' "$new" "$new" "$isMaster" "$disk" "$tags" "$address" "$extraNix")
+    # After the first "nodes = {", whatever its indentation (awk: the entry
+    # has slashes).
+    E="$newEntry" awk '!done && /^[[:space:]]*nodes[[:space:]]*=[[:space:]]*[{]/ { print; print ENVIRON["E"]; done = 1; next } 1' "$file" > "$file.tmp" && mv "$file.tmp" "$file"
     git add "$file"
     [[ -z "$noWol" ]] || echo "    $oldKey's wakeOnLan isn't copied (the new machine has its own MAC): add nodes.$new.wakeOnLan if you use it"
 
