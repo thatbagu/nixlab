@@ -94,7 +94,7 @@ in
 
   **Switch the nodes when you turn on or change an app with a NixOS image.** The image is built by each node when it switches to your new configuration (and is never pulled: it's in no registry), but your apps' render reaches the cluster within minutes of a push, before the nodes' nightly upgrade. Until a node has it, the pod waits in `ErrImageNeverPull`, `nixlab status` says `catalog image <app>:<tag> ... is not on its node yet`, and after 15 minutes the alert `NixlabCatalogImageMissing` fires. Run `nix run .#upgrade` after pushing (or wait for the nightly upgrade); a change that rebuilds the image (the entry's, your `apps.<name>.native`, a new nixlab or nixpkgs) needs it too. With `autoUpgrade.mode = "continuous"` the nodes switch within minutes by themselves.
 
-  To run a command inside the app: `kubectl -n <app> exec -it deploy/<app> -- bash` (a NixOS system: `systemctl status`, `journalctl -u <unit>`).
+  To run a command inside the app: `nixlab exec <app>` for a shell, or `nixlab exec <app> systemctl status` (a NixOS system: `systemctl status`, `journalctl -u <unit>`).
 
   The pod gets no privileges: the default capabilities, no privilege escalation, the RuntimeDefault seccomp profile. What systemd needs beyond a plain container is a writable cgroup of its own (only its own: a private cgroup namespace, which can't raise its limits): a containerd runtime on every Kubernetes node gives it, `nixlab-systemd`, picked by the RuntimeClass of the same name. The pod has a terminal (the journal: `kubectl logs`), `/run` and `/tmp` of its own, and a minute to stop its units; its health path restarts it when the app stops answering.
 
