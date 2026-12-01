@@ -32,7 +32,7 @@ A NixOS image runs real systemd without privileges, so a unit can't use what nee
 |---|---|
 | `meta` | `category`, `description`, `homepage`, `health` (a path that answers when the app is up: the status page and tests use it), `exposure` (who reaches it by default: `"lan"`, `"vpn"`, ...), `sso.redirectPaths` (it can sign in through [single sign-on](./sso.md)), `guide` (its page in the docs). |
 | `settings` | nixlab's own settings for the app, as module options (below). |
-| `native` | `port`, `state` (paths and sizes, or a function of `app`), `noBackup` (state paths kept but not backed up), `nixos = app: { ... }` (its NixOS settings), `extra = app: { pkgs, ... }: { ... }` (a module of its own, for what needs `pkgs` or `config`). |
+| `native` | `port`, `state` (paths and sizes, or a function of `app`), `noBackup` (state paths kept but not backed up), `nixos = app: { ... }` (its NixOS settings), `unit` (its main systemd service, without `.service`, when its module has none named like the app or with its state: what its backup stops, its env goes to and `nixlab exec` enters; a test checks each entry's exists), `extra = app: { pkgs, ... }: { ... }` (a module of its own, for what needs `pkgs` or `config`). |
 | `kubernetes` | `app: { image = ...; ... }` or `app: { chart = ...; values = ...; ... }` (below). |
 | `stateMap` | Where each native state path is on Kubernetes (the same path when it doesn't say). |
 | `migrate` / `move` | For data that isn't the same files on both sides (below). |

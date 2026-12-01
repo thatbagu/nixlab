@@ -47,13 +47,16 @@
 
   # The systemd unit a NixOS-module app runs as (the one its backup stops,
   # its env goes to, nixlab exec enters), given its services (servicesOf):
-  # the unit named like the app, else the first with its state directory,
-  # else (none) one named like the app.
+  # the one it declares (a catalog entry's native.unit: e.g. Nextcloud's
+  # phpfpm-nextcloud, its module having no nextcloud.service), else the
+  # unit named like the app, else the first with its state directory, else
+  # (none) one named like the app.
   unitOf =
     {
       name,
       state,
       services,
+      unit ? null,
     }:
     let
       withState = lib.attrNames (
@@ -65,5 +68,12 @@
         ) services
       );
     in
-    "${if services ? ${name} || withState == [ ] then name else lib.head withState}.service";
+    "${
+      if unit != null then
+        unit
+      else if services ? ${name} || withState == [ ] then
+        name
+      else
+        lib.head withState
+    }.service";
 }
