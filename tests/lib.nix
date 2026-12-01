@@ -11,9 +11,6 @@
 #   { start = true; on = "tmaster"; }           boot it again (VM tests only)
 #   { waitForShutdown = true; on = "tworker"; }
 #                                              wait until it powers itself off
-#   { copy = { from = "a"; path = "/x"; to = "b"; dest = "/y"; }; }
-#                                              a file from one machine to
-#                                              another, root-only (VM tests only)
 # In VM tests with several machines, `on = "client";` runs a step on another
 # one (default: the main node).
 # Commands run in bash; add `desc` to any step for a readable log line. A
@@ -55,11 +52,6 @@ let
           "${node}.start()"
         else if step ? waitForShutdown then
           "${node}.wait_for_shutdown()"
-        else if step ? copy then
-          let
-            c = step.copy;
-          in
-          "${c.to}.succeed(\"install -D -m 0400 /dev/stdin ${c.dest or c.path} <<'NIXLAB_EOF'\\n\" + ${c.from}.succeed(${py "cat ${c.path}"}).strip() + \"\\nNIXLAB_EOF\")"
         else
           throw "unknown test step: ${builtins.toJSON step}"
       )
@@ -109,8 +101,8 @@ in
   # whose output is printed when a step fails (logs, state), to see why; a
   # string runs on the main node, { on = "client"; cmd = "..."; } elsewhere.
   # extraNodes: more machines (e.g. a VPN client), { name = module; }.
-  # startLater: machines that boot only when a { start = true; } step starts
-  # them (e.g. a replacement for one that's shut down first).
+  # testScript: the test in plain Python (the test driver's), instead of
+  # subtests and onFailure.
   mkVmTest =
     {
       name,
@@ -118,9 +110,9 @@ in
       specialArgs ? { },
       nodeName ? "machine",
       extraNodes ? { },
-      startLater ? [ ],
-      subtests,
+      subtests ? [ ],
       onFailure ? [ ],
+      testScript ? null,
     }:
     pkgs.testers.runNixOSTest {
       inherit name;
@@ -131,39 +123,38 @@ in
         ${nodeName} = node;
       }
       // extraNodes;
-      testScript = lines (
-        (
-          if startLater == [ ] then
-            [ "start_all()" ]
-          else
-            map (n: "${n}.start()") (
-              lib.filter (n: !(lib.elem n startLater)) ([ nodeName ] ++ lib.attrNames extraNodes)
-            )
-        )
-        ++ [ "try:" ]
-        ++ indent 4 (
-          lib.concatMap (
-            st: [ "with subtest(${py st.name}):" ] ++ indent 4 (lib.concatMap (vmStep nodeName) st.steps)
-          ) subtests
-        )
-        ++ [ "except Exception:" ]
-        ++ indent 4 (
-          lib.concatMap (
-            f:
-            let
-              node = if builtins.isString f then nodeName else f.on or nodeName;
-              cmd = if builtins.isString f then f else f.cmd;
-              # Only machines that are up: execute() would boot one that isn't.
-            in
+      testScript =
+        if testScript != null then
+          testScript
+        else
+          lines (
             [
-              "if ${node}.booted:"
-              "    print(${py "--- ${node}: ${cmd}"})"
-              "    print(${node}.execute(${py cmd})[1])"
+              "start_all()"
+              "try:"
             ]
-          ) onFailure
-          ++ [ "raise" ]
-        )
-      );
+            ++ indent 4 (
+              lib.concatMap (
+                st: [ "with subtest(${py st.name}):" ] ++ indent 4 (lib.concatMap (vmStep nodeName) st.steps)
+              ) subtests
+            )
+            ++ [ "except Exception:" ]
+            ++ indent 4 (
+              lib.concatMap (
+                f:
+                let
+                  node = if builtins.isString f then nodeName else f.on or nodeName;
+                  cmd = if builtins.isString f then f else f.cmd;
+                  # Only machines that are up: execute() would boot one that isn't.
+                in
+                [
+                  "if ${node}.booted:"
+                  "    print(${py "--- ${node}: ${cmd}"})"
+                  "    print(${node}.execute(${py cmd})[1])"
+                ]
+              ) onFailure
+              ++ [ "raise" ]
+            )
+          );
     };
 
   # A test that runs commands in the build sandbox (no network, a throwaway
