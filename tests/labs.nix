@@ -94,6 +94,8 @@ let
       backup_s3_access_key_id: "test"
       backup_s3_secret_access_key: "test"
       backup_restic_password: "test"
+      backup_prune_s3_access_key_id: "test"
+      backup_prune_s3_secret_access_key: "test"
       grafana_admin_password: "test"
       monitoring_telegram_bot_token: "test"
       telegram_proxy_secret: "test"

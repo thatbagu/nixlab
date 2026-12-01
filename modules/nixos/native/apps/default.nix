@@ -434,13 +434,16 @@ in
                     rm -f /run/nixlab-backup-${a.name}.stopped
                   fi
                 '';
-                pruneOpts =
+                # (backups.appendOnly: none here, the master prunes with its
+                # own key: nixos/cluster/backup-safety.nix.)
+                pruneOpts = lib.optionals (!b.appendOnly) (
                   lib.optional ((b.apps.retain.within or null) != null) "--keep-within ${b.apps.retain.within}"
                   ++ [
                     "--keep-daily ${toString b.apps.retain.daily}"
                     "--keep-weekly ${toString b.apps.retain.weekly}"
                     "--keep-monthly ${toString b.apps.retain.monthly}"
-                  ];
+                  ]
+                );
               }
             ) (lib.filter (a: statePaths a != [ ]) local)
           )

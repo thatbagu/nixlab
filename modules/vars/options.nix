@@ -589,6 +589,26 @@ in
         s3Endpoint = str "An S3-compatible service's endpoint for it (empty: AWS)." "";
         schedule = str "When (cron, in the nodes' time zone)." "0 5 * * *";
       };
+      appendOnly = enable "The cluster's S3 keys can't delete backups: create backup_s3_* without delete rights (docs: Backups), and old backups are pruned from the master, with a second key (backup_prune_s3_*) the cluster never gets. Needs an nfs:// target if Longhorn backs up (it prunes its own backups)." false;
+      immutable =
+        section "Object Lock on the bucket (docs: Backups): you turn it on when you create the bucket."
+          {
+            days = count "How long each object version is locked (0: no Object Lock). The off-site copy sets it on what it uploads; for the rest it's the bucket's default retention." 0;
+          };
+      etcd =
+        section
+          "The control plane's snapshots (k3s' etcd) to the S3 target (or the off-site one), under <path>/etcd. Masters with etcd only (not profile = \"single\": SQLite)."
+          {
+            enable = enable "Take them when backups (or per-app backups) go to S3." true;
+            schedule = str "When (cron, in the nodes' time zone)." "0 */6 * * *";
+            retain = count "How many snapshots of each master the bucket keeps." 28;
+          };
+      maintenance =
+        section
+          "The master's backup maintenance: checks the repositories (restic check), counts what's off-site, and with appendOnly prunes."
+          {
+            schedule = str "When (systemd calendar, in the nodes' time zone): after the nightly backups and upgrades." "*-*-* 07:00:00";
+          };
       apps =
         section
           "Per-app backups: each app's volumes on their own, with restic, to the S3 target (or the off-site one). Independent of Longhorn's (backups.enable), so they work on one machine too."
