@@ -47,7 +47,7 @@ On top of the chart's standard alerts (node down, disk or memory filling up, pod
 | `FluxNotReady` | with Flux: an app's Kustomization (or the GitRepository) hasn't been Ready for 15 minutes (the suspended Longhorn is left out) |
 | `NixlabUpgradeFailed` / `NixlabUpgradeNotRunning` | a node's upgrade failed (`journalctl -u nixos-upgrade` on it; with continuous deploys, a commit that doesn't build counts too: `journalctl -u comin`) / its nightly upgrade hasn't run for 3 days |
 | `NixlabUpgradeHeld` / `NixlabUpgradeSkipped` | a node didn't upgrade because a node before it failed (the rollout stops there) / a node skipped its nightly upgrade 3 times in a row: the nodes before it weren't done in time, or its pods couldn't leave before a reboot ([Updates](./updates.md#one-node-at-a-time-for-real)) |
-| `NixlabCatalogImageMissing` | a catalog app's NixOS image isn't on its node yet (the pod in `ErrImageNeverPull` for 15 minutes): the nodes build it when they switch, so run `nix run .#upgrade` (or wait for the nightly upgrade) |
+| `NixlabCatalogImageMissing` | a catalog app's NixOS image isn't on its node yet (the pod in `ErrImageNeverPull` for 15 minutes): the nodes build it when they switch, and the node switches by itself within minutes ([autoUpgrade.imageSwitch](./updates.md#a-missing-catalog-image-switches-the-node)), so this means that switch failed (`journalctl -u nixlab-image-upgrade -u nixos-upgrade` on the node) or is off: run `nix run .#upgrade` |
 | `NixlabNativeAppDown` | a [native app](./without-kubernetes.md) stopped, for 5 minutes |
 
 The light flavor's essential standard alerts (the full flavor has the chart's equivalents) include:

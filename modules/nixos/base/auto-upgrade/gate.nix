@@ -28,6 +28,24 @@
 # - rejoin (at boot): after the reboot, once the node is Ready again,
 #   uncordons it and records the upgrade as done (or failed, if it booted
 #   something else than the system the upgrade installed).
+# - imageUpgrade (a timer, every few minutes): a catalog app's NixOS image
+#   is built by the node at its switch, but the render reaches the cluster
+#   first, so a newly enabled or changed app waits (ErrImageNeverPull) for
+#   the node. When a pod on this node waits for an image under
+#   catalogRepository, it starts this node's upgrade at once, "targeted":
+#   - it skips the wait for the nodes before it (they have no reason to
+#     upgrade), but not a held rollout (an earlier node failed: no build);
+#   - it builds main's newest commit (what the cluster's render came from, or
+#     newer), not the commit the node before it built;
+#   - it switches and never reboots: a new kernel waits for the nightly
+#     upgrade's reboot (in the window, drained, in order);
+#   - its record keeps the started time of the node's last nightly run, so
+#     to the nightly gate (this node's and the next ones') it isn't a step of
+#     the rollout: the next night goes in order as before. Only a failure
+#     shows (failed holds the next nodes, as the nightly run's would).
+#   At most once per commit of main (stateDir/image-upgrade), not while an
+#   upgrade runs; a failed one isn't retried for that commit (the alert
+#   NixlabUpgradeFailed says so, and the pod keeps waiting).
 #
 # A node reads the other nodes with k3s' own controller credentials (agent/
 # k3scontroller.kubeconfig, which may list nodes: kubelet credentials may
@@ -56,6 +74,11 @@
   nixos-rebuild,
   # Provides shutdown.
   shutdown ? pkgs.systemd,
+  # Provides systemctl (imageUpgrade).
+  systemctl ? pkgs.systemd,
+  # The catalog's NixOS images are named <catalogRepository><app> (lib/oci.nix).
+  catalogRepository ? "docker.io/nixlab-catalog/",
+  stateDir ? "/var/lib/nixlab",
   runDir ? "/run/nixlab-upgrade",
   metricsDir ? "/var/lib/nixlab-metrics",
   booted ? "/run/booted-system",
@@ -150,6 +173,9 @@ let
       mkdir -p "$run"
       forced=0
       if [[ -e $run/force ]]; then forced=1; rm -f "$run/force"; fi
+      # Targeted (imageUpgrade): the commit of main to build.
+      targeted=""
+      if [[ -e $run/targeted ]]; then targeted=$(cat "$run/targeted"); rm -f "$run/targeted"; fi
       rm -f "$run/outcome" "$run/rev"
       started=$(date +%s)
       echo "$started" > "$run/started"
@@ -182,6 +208,28 @@ let
       earlier=(${lib.concatMapStringsSep " " esc earlier})
       if [[ $forced == 1 ]]; then
         echo "Forced (nixlab upgrade --force): not waiting for the nodes before this one."
+      elif [[ -n $targeted ]]; then
+        echo "Targeted: a catalog image this node needs is missing; upgrading to main ($targeted) now, without waiting for the nodes before it."
+        if [[ ''${#earlier[@]} -gt 0 ]]; then
+          # Only a held rollout stops it (the verdict puts held first).
+          if nodes=$(kubectl --kubeconfig ${esc readKubeconfig} get nodes -o json); then
+            v=$(jq -r --argjson earlier "$(printf '%s\n' "''${earlier[@]}" | jq -R . | jq -s .)" \
+              --argjson last 0 -f ${verdict} <<<"$nodes")
+          else
+            v="unknown"
+          fi
+          case $v in
+            held\ *) echo "ROLLOUT HELD: ''${v#held } - not upgrading this node (fix it, or: nixlab upgrade --force)." >&2; echo held > "$run/outcome"; exit 0 ;;
+            unknown) echo "The cluster's nodes can't be read (is the rollout held?): not upgrading now." >&2; echo skipped > "$run/outcome"; exit 0 ;;
+          esac
+        fi
+        # The record keeps the last nightly run's start: to the nightly gate
+        # this run isn't a step of the rollout.
+        started=$(as_node get node "$me" -o json 2>/dev/null \
+          | jq -r '((.metadata.annotations // {})["nixlab.dev/upgrade"] // "" | split(" "))[2] // "0" | tonumber? // 0' \
+          || echo 0)
+        echo "$started" > "$run/started"
+        rev=$targeted
       elif [[ ''${#earlier[@]} -gt 0 ]]; then
         # When this node last tried, before "waiting" replaces it.
         last=$(as_node get node "$me" -o json 2>/dev/null \
@@ -217,10 +265,17 @@ let
       fi
       echo "$rev" > "$run/rev"
       note upgrading "$rev" "$started"
-      gate_metrics 0 0 0
+      # (A targeted run leaves the nightly gate's metrics as they are.)
+      [[ -n $targeted ]] || gate_metrics 0 0 0
       flake=${esc "${repo}?ref=main&rev="}"$rev"${esc "#${configName}"}
       flags=(--refresh --print-build-logs --flake "$flake")
 
+      if [[ -n $targeted ]]; then
+        # Never a reboot: a new kernel waits for the nightly upgrade's.
+        nixos-rebuild switch "''${flags[@]}"
+        echo upgraded > "$run/outcome"
+        exit 0
+      fi
       ${
         if allowReboot then
           ''
@@ -348,7 +403,74 @@ let
       fi
     '';
   };
+  imageUpgrade = pkgs.writeShellApplication {
+    name = "nixlab-image-upgrade";
+    runtimeInputs = runtimeInputs ++ [ systemctl ];
+    text = ''
+      ${common}
+      run=${esc runDir}
+      state=${esc stateDir}/image-upgrade
+      ${lib.optionalString metrics "metrics_dir=${esc metricsDir}"}
+      active=$(systemctl show -P ActiveState nixos-upgrade.service)
+      case $active in inactive | failed) ;; *) echo "nixos-upgrade is $active: not now."; exit 0 ;; esac
+      # This node's pods (its kubelet credentials may read them), and each
+      # container waiting for a catalog image ("<pod> <image>"). The render
+      # never pulls them (imagePullPolicy Never: ErrImageNeverPull); a pull
+      # error on one (a pod from an older render, a policy overridden) means
+      # the same, as the catalog's repository is in no registry.
+      pods=$(as_node get pods -A --field-selector "spec.nodeName=$me" -o json) \
+        || { echo "This node's pods can't be read: not now." >&2; exit 0; }
+      missing=$(jq -r --arg repo ${esc catalogRepository} '
+        def bare: sub("^docker\\.io/"; "");
+        .items[]
+        | "\(.metadata.namespace)/\(.metadata.name)" as $pod
+        | ((.status.initContainerStatuses // []) + (.status.containerStatuses // []))[]
+        | select(.state.waiting.reason // "" | IN("ErrImageNeverPull", "ErrImagePull", "ImagePullBackOff"))
+        | select(.image | bare | startswith($repo | bare))
+        | "\($pod) \(.image)"' <<<"$pods")
+      [[ -n $missing ]] || exit 0
+      echo "Waiting for a catalog image this node builds at its switch:"
+      echo "$missing"
+      rev=$(nix flake metadata --refresh --json ${esc "${repo}?ref=main"} | jq -r .revision) \
+        || { echo "main can't be fetched: not now." >&2; exit 0; }
+      if [[ $(cat "$state" 2>/dev/null) == "$rev" ]]; then
+        echo "Already upgraded for main's $rev: not again (journalctl -u nixos-upgrade says how it went)."
+        exit 0
+      fi
+      # Recorded first: once per commit, whatever happens next.
+      mkdir -p "$(dirname "$state")"
+      echo "$rev" > "$state"
+      ${lib.optionalString metrics ''
+        mkdir -p "$metrics_dir"
+        count=$(sed -n 's/^nixlab_image_upgrade_triggered_total //p' "$metrics_dir/image-upgrade.prom" 2>/dev/null || true)
+        printf 'nixlab_image_upgrade_triggered_total %s\nnixlab_image_upgrade_last_timestamp_seconds %s\nnixlab_image_upgrade_last_commit{commit="%s"} 1\n' \
+          $((''${count:-0} + 1)) "$(date +%s)" "$rev" > "$metrics_dir/image-upgrade.prom.tmp"
+        mv "$metrics_dir/image-upgrade.prom.tmp" "$metrics_dir/image-upgrade.prom"
+      ''}
+      echo "Upgrading this node to main ($rev) now: it switches (no reboot), which builds the image."
+      mkdir -p "$run"
+      echo "$rev" > "$run/targeted"
+      rm -f "$run/outcome"
+      # Waits for the run: if the clock started one first, it joined that
+      # one, which didn't read the flag, so it mustn't stay for the next.
+      result=0
+      systemctl start nixos-upgrade.service || result=$?
+      rm -f "$run/targeted"
+      outcome=$(cat "$run/outcome" 2>/dev/null || true)
+      if [[ $result != 0 ]]; then
+        echo "The upgrade failed: not trying again for $rev (journalctl -u nixos-upgrade)." >&2
+      elif [[ $outcome == skipped ]]; then
+        # It couldn't tell whether the rollout is held: next time.
+        rm -f "$state"
+      fi
+    '';
+  };
 in
 {
-  inherit upgrade report rejoin;
+  inherit
+    upgrade
+    report
+    rejoin
+    imageUpgrade
+    ;
 }

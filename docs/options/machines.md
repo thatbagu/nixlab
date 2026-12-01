@@ -69,6 +69,8 @@ Upgrades of the nodes from gitRepository (docs: Updates). More in the [guide](..
   <br>*positive integer, meaning &gt;0*, default `15`
 - **`autoUpgrade.enable`**: Upgrade the nodes from main of gitRepository.
   <br>*boolean*, default `true`
+- **`autoUpgrade.imageSwitch`**: nightly, with Kubernetes: a node whose pod waits for a catalog app's NixOS image (built when the node switches: a newly enabled or changed app) switches to main by itself within a few minutes, without waiting for the night or for the nodes before it (but not while the rollout is held). It switches to all of main, not only the image: other pushed changes reach that node then too. It never reboots for it: a new kernel waits for the nightly reboot.
+  <br>*boolean*, default `true`
 - **`autoUpgrade.mode`**: nightly: every node upgrades at night, one after another. continuous: every node deploys each new commit to main within a minute (comin), and stays on its last good system if a deploy fails.
   <br>*one of "nightly", "continuous"*, default `"nightly"`
 - **`autoUpgrade.pollSeconds`**: continuous: how often each node checks main for a new commit.
