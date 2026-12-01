@@ -128,13 +128,13 @@ let
       envs.homelab.modules = [
         ../../modules/k8s/nixidy.nix
         # Helm charts, one pinned file each (nixidy's chartsDir layout):
-        # nixlab's in k8s/charts/, yours in chartsDir. Yours win on a clash, so
+        # nixlab's in pins/charts/, yours in chartsDir. Yours win on a clash, so
         # you can also hold back or move a platform chart. Modules get them as
         # charts.<repo>.<chart>.
         (
           { lib, ... }:
           {
-            nixidy.charts = lib.recursiveUpdate (lib.helm.mkChartAttrs ../../modules/k8s/charts) (
+            nixidy.charts = lib.recursiveUpdate (lib.helm.mkChartAttrs ../../pins/charts) (
               lib.optionalAttrs (chartsDir != null) (lib.helm.mkChartAttrs chartsDir)
             );
           }
@@ -233,10 +233,20 @@ let
           services.k3s.images = map (
             a:
             img.image {
-              inherit pkgs;
+              # nixpkgs as the tag has it (its narHash): this node's
+              # overlays would change the image under the same tag, and
+              # differently on each node. (Its stateVersion is the
+              # image's own: oci.nix.)
+              pkgs =
+                if config.nixpkgs.overlays == [ ] then
+                  pkgs
+                else
+                  import inputs.nixpkgs {
+                    inherit (pkgs.stdenv.hostPlatform) system;
+                    config.allowUnfree = true;
+                  };
               inherit (a) name;
               nixos = c.imageNixosOf a.name a.settings;
-              inherit (config.system) stateVersion;
               tag = c.tagOf a.name a.settings;
             }
           ) nixosImages;

@@ -17,8 +17,9 @@
 }:
 
 let
-  master = lib.findFirst (n: n.master or false) null (lib.attrValues vars.nodes);
-  node = lab.nixosConfigurations.${master.hostname};
+  masterName = lib.findFirst (n: vars.nodes.${n}.master or false) null (lib.attrNames vars.nodes);
+  master = vars.nodes.${masterName};
+  node = lab.nixosConfigurations.${masterName};
   inherit
     ((node.extendModules {
       modules = [
@@ -80,7 +81,7 @@ let
     vm
     ;
 in
-assert lib.assertMsg (master != null) "nix run .#vm: no master in vars.nix nodes";
+assert lib.assertMsg (masterName != null) "nix run .#vm: no master in vars.nix nodes";
 pkgs.writeShellApplication {
   name = "nixlab-vm";
   text = ''

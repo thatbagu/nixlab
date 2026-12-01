@@ -60,6 +60,28 @@ let
       (entry "AWS_DEFAULT_REGION" { value = repo.region; })
     ]
   ) backupVolumes;
+  # Native apps' backups (modules/nixos/native/apps): their nodes read the
+  # shared credentials themselves, which a Kubernetes volume's backup may
+  # not declare (none backed up on Kubernetes, or no Kubernetes at all).
+  # Only for `nixlab secrets`: the cluster gets no Secret of them.
+  nativeBackupEntries =
+    lib.optionals (config.nixlab.nativeBackups && config.nixlab.nativeApps != { })
+      (
+        lib.mapAttrsToList
+          (key: name: {
+            namespace = "nixlab-shared";
+            secretName = "backup-credentials";
+            secretKey = key;
+            source = "_shared/backup-credentials";
+            sopsSecretName = name;
+            nodeOnly = true;
+          })
+          {
+            RESTIC_PASSWORD = "backup_restic_password";
+            AWS_ACCESS_KEY_ID = "backup_s3_access_key_id";
+            AWS_SECRET_ACCESS_KEY = "backup_s3_secret_access_key";
+          }
+      );
   # Your apps' Secrets (nixlab.appSecrets, e.g. from nixlab.webApp's
   # `secrets`): each key names its value, or asks for one generated.
   appSecrets = lib.concatLists (
@@ -138,40 +160,52 @@ let
           { external = "the value of ${e.namespace}/${e.secretName} ${e.secretKey}"; }
       );
   fileOfEntry = e: e.source or "${e.namespace}/${e.secretName}";
-  values = lib.mapAttrs (_: es: {
-    source = sourceOf (lib.head es);
-    uses = lib.unique (
-      map (e: {
-        file = fileOfEntry e;
-        key = e.secretKey;
-      }) es
-    );
-  }) (builtins.groupBy (e: e.sopsSecretName) (lib.filter (e: e ? sopsSecretName) declared));
+  values =
+    lib.mapAttrs
+      (_: es: {
+        source = sourceOf (lib.head es);
+        uses = lib.unique (
+          map (e: {
+            file = fileOfEntry e;
+            key = e.secretKey;
+          }) es
+        );
+      })
+      (
+        builtins.groupBy (e: e.sopsSecretName) (
+          lib.filter (e: e ? sopsSecretName) (declared ++ nativeBackupEntries)
+        )
+      );
 
   # One entry per Secret: its file (relative to secretsDir, without .yaml),
   # the keys that file must have, and the literal values nixlab adds.
-  secrets = lib.mapAttrsToList (
-    _: entries:
-    let
-      first = lib.head entries;
-      fromFile = lib.filter (e: !(e ? value)) entries;
-    in
-    {
-      inherit (first) namespace secretName;
-      file = first.source or "${first.namespace}/${first.secretName}";
-      shared = first ? source;
-      keys = map (e: e.secretKey) fromFile;
-      literals = lib.listToAttrs (
-        map (e: lib.nameValuePair e.secretKey e.value) (lib.filter (e: e ? value) entries)
-      );
-      # Where each key was in the old, single secrets.yaml (nixlab secrets migrate).
-      legacy = lib.listToAttrs (
-        map (e: lib.nameValuePair e.secretKey e.sopsSecretName) (
-          lib.filter (e: e ? sopsSecretName) fromFile
-        )
-      );
-    }
-  ) (builtins.groupBy (s: "${s.namespace}/${s.secretName}") declared);
+  toSecrets =
+    list:
+    lib.mapAttrsToList (
+      _: entries:
+      let
+        first = lib.head entries;
+        fromFile = lib.filter (e: !(e ? value)) entries;
+      in
+      {
+        inherit (first) namespace secretName;
+        file = first.source or "${first.namespace}/${first.secretName}";
+        shared = first ? source;
+        # Read by the nodes only (native apps' backups), not a cluster Secret.
+        nodeOnly = first.nodeOnly or false;
+        keys = map (e: e.secretKey) fromFile;
+        literals = lib.listToAttrs (
+          map (e: lib.nameValuePair e.secretKey e.value) (lib.filter (e: e ? value) entries)
+        );
+        # Where each key was in the old, single secrets.yaml (nixlab secrets migrate).
+        legacy = lib.listToAttrs (
+          map (e: lib.nameValuePair e.secretKey e.sopsSecretName) (
+            lib.filter (e: e ? sopsSecretName) fromFile
+          )
+        );
+      }
+    ) (builtins.groupBy (s: "${s.namespace}/${s.secretName}") list);
+  secrets = toSecrets declared;
 
   # A Secret made of literal values only needs no file: it's a plain object.
   plain = lib.filter (s: s.keys == [ ]) secrets;
@@ -428,7 +462,7 @@ in
     declared = lib.mkOption {
       type = lib.types.listOf lib.types.attrs;
       internal = true;
-      description = "Every Secret nixlab delivers: namespace, secretName, file, keys, literals.";
+      description = "Every Secret nixlab delivers (and the files only the nodes read, nodeOnly): namespace, secretName, file, keys, literals.";
     };
     values = lib.mkOption {
       type = lib.types.attrsOf lib.types.attrs;
@@ -489,7 +523,7 @@ in
   config = {
     nixlab.secrets = {
       inherit files values;
-      declared = secrets;
+      declared = secrets ++ toSecrets nativeBackupEntries;
     };
 
     applications.nixlab-secrets = lib.mkIf (lib.any (s: !(yours s)) secrets) (

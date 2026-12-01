@@ -2,6 +2,9 @@
 # chartsDir and defines vm_images, affected_tests and snapshot.
 digestDirs=(@digestDirs@)
 chartsDir=@chartsDir@
+# A failure inside $(...) fails it (affected_tests, the version lookups):
+# otherwise a broken evaluation would just print nothing.
+shopt -s inherit_errexit
 
 summary=$(mktemp)
 note() { echo "$*" | tee -a "$summary" >&2; }
@@ -92,7 +95,9 @@ list_units() {
 
 # --- apply ------------------------------------------------------------------
 
-# Sets title, body (markdown) and kind for the outputs.
+# Sets title, body (markdown) and kind for the outputs. Every step checks its
+# own failure (the caller may run it where errexit doesn't apply), and a pin is
+# written only once everything it needs is known.
 apply_unit() {
   local id=$1 what=${1#*:}
   kind=${1%%:*}
@@ -101,7 +106,9 @@ apply_unit() {
       local node old new url
       node=$(jq -r --arg n "$what" '.nodes[.root].inputs[$n]' flake.lock)
       old=$(jq -r --arg n "$node" '.nodes[$n].locked.rev // .nodes[$n].locked.narHash' flake.lock)
-      nix flake update "$what" 2>&1 | grep -E "Updated input|•" >&2 || true
+      local out
+      out=$(nix flake update "$what" 2>&1) || { echo "$out" >&2; echo "$what: couldn't update the input" >&2; return 1; }
+      grep -E "Updated input|•" <<<"$out" >&2 || true
       new=$(jq -r --arg n "$node" '.nodes[$n].locked.rev // .nodes[$n].locked.narHash' flake.lock)
       title="$what: update"
       body="Flake input \`$what\`: \`${old:0:12}\` → \`${new:0:12}\`."
@@ -112,13 +119,18 @@ apply_unit() {
       ;;
     chart | chart-major)
       local f="$chartsDir/$what/default.nix" json chart repo version next tmp hash
-      json=$(chartJson "$f")
+      json=$(chartJson "$f") || { echo "$what: couldn't read $f" >&2; return 1; }
       chart=$(jq -r .chart <<<"$json") repo=$(jq -r .repo <<<"$json") version=$(jq -r .version <<<"$json")
-      next=$(chartVersions "$repo" "$chart" | pick_version "$version" "$([[ $kind == chart ]] && echo same || echo any)")
+      next=$(chartVersions "$repo" "$chart" | pick_version "$version" "$([[ $kind == chart ]] && echo same || echo any)") \
+        || { echo "$what: couldn't read the chart repository $repo" >&2; return 1; }
       [[ -n "$next" ]] || { echo "$what: already up to date" >&2; return 0; }
       tmp=$(mktemp -d)
-      helm pull "$chart" --repo "$repo" --version "$next" --destination "$tmp" --untar >&2
-      hash=$(nix hash path --type sha256 --sri "$tmp/$chart")
+      if ! helm pull "$chart" --repo "$repo" --version "$next" --destination "$tmp" --untar >&2 \
+        || ! hash=$(nix hash path --type sha256 --sri "$tmp/$chart") || [[ $hash != sha256-* ]]; then
+        rm -rf "$tmp"
+        echo "$what: couldn't download chart $chart $next" >&2
+        return 1
+      fi
       rm -rf "$tmp"
       sed -i -E -e 's|^([[:space:]]*)version[[:space:]]*=[[:space:]]*"[^"]*"|\1version = "'"$next"'"|' \
         -e 's|^([[:space:]]*)chartHash[[:space:]]*=[[:space:]]*"[^"]*"|\1chartHash = "'"$hash"'"|' "$f"
@@ -132,20 +144,22 @@ apply_unit() {
       ;;
     image | image-tag)
       local image=$what ref pinned current name tag next
-      ref=$(pinnedImages | grep -F "$image@" | head -1)
+      ref=$(pinnedImages | grep -F "$image@" | head -1) || true
       [[ -n "$ref" ]] || { echo "$image isn't pinned anywhere" >&2; return 1; }
       pinned=${ref#*@} name=${image%:*} tag=${image##*:}
       if [[ $kind == image ]]; then
-        current=$(crane digest "$image")
+        current=$(crane digest "$image") && [[ $current == sha256:* ]] \
+          || { echo "$image: couldn't read its digest" >&2; return 1; }
         [[ "$current" != "$pinned" ]] || { echo "$image: already up to date" >&2; return 0; }
         mapfile -t dirs < <(digestPaths); grep -rlF "$ref" "${dirs[@]}" | xargs sed -i "s|$ref|$image@$current|g"
         note "image $image: new digest"
         title="$image: new digest"
         body="Image \`$image\`: the tag now points to a new build (usually security fixes)."
       else
-        next=$(crane ls "$name" | newer_tag "$tag")
+        next=$(crane ls "$name" | newer_tag "$tag") || { echo "$name: couldn't list its tags" >&2; return 1; }
         [[ -n "$next" ]] || { echo "$image: no newer tag" >&2; return 0; }
-        current=$(crane digest "$name:$next")
+        current=$(crane digest "$name:$next") && [[ $current == sha256:* ]] \
+          || { echo "$name:$next: couldn't read its digest" >&2; return 1; }
         mapfile -t dirs < <(digestPaths); grep -rlF "$ref" "${dirs[@]}" | xargs sed -i "s|$ref|$name:$next@$current|g"
         note "image $name: $tag → $next"
         title="$name: $tag → $next"
@@ -183,6 +197,9 @@ build_retry() {
 run_tests() {
   local t
   local -a quick=() vms=()
+  # Nothing to test is an error, never a pass: the list comes from apply, and
+  # an empty one means it couldn't tell.
+  [[ -n "${1// /}" ]] || { echo "update test: no checks given (apply couldn't tell which to run)" >&2; return 1; }
   for t in $1; do
     case $t in
       vm-*) vms+=(".#checks.x86_64-linux.$t") ;;
@@ -314,7 +331,7 @@ main() {
       ;;
     apply)
       [[ -n "${2:-}" ]] || { echo "usage: update apply <unit id>  (see: update list)" >&2; exit 2; }
-      local kind="" title="" body="" r path
+      local kind="" title="" body="" r path tests
       declare -gA before=() after=()
       # shellcheck disable=SC2034 # read by affected_tests (in the nixlab repo)
       while read -r r path; do before[$r]=$path; done < <(snapshot)
@@ -332,7 +349,11 @@ main() {
       output changed true
       output title "$title"
       output body "$body"
-      output tests "$(affected_tests "$kind" | sort -u | tr '\n' ' ')"
+      # Its own step: a failure here fails apply (and so the unit), rather than
+      # an empty list that tests nothing.
+      tests=$(affected_tests "$kind" | sort -u | tr '\n' ' ')
+      [[ -n "${tests// /}" ]] || { echo "Couldn't tell which checks to run for $2." >&2; exit 1; }
+      output tests "$tests"
       echo "$title" >&2
       ;;
     all)

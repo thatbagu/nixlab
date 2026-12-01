@@ -9,9 +9,16 @@
 }:
 
 let
-  inherit (common) workerAffinity exposeRoute;
+  inherit (import ../images.nix { inherit lib; }) images;
+  inherit (common)
+    workerAffinity
+    exposeRoute
+    dnsLabel
+    envValues
+    ;
 
-  # "/app/data" -> "app-data"
+  # "/app/data" -> "app-data" (its claim's name: dnsLabel makes one of any
+  # other, e.g. "/app/.config")
   pathName =
     path: lib.concatStringsSep "-" (lib.filter (s: s != "") (lib.splitString "/" (lib.toLower path)));
 in
@@ -91,23 +98,25 @@ let
   # port, and the app still uses cluster DNS and Services.
   vpnSidecar = lib.optional (vpnEgress != null) {
     name = "vpn";
-    image = "docker.io/qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027";
+    image = images.gluetun;
     restartPolicy = "Always";
     securityContext.capabilities.add = [ "NET_ADMIN" ];
     env =
       lib.mapAttrsToList
         (n: v: {
           name = n;
-          value = toString v;
+          value = v;
         })
         (
-          {
-            VPN_SERVICE_PROVIDER = vpnEgress.provider;
-            FIREWALL_INPUT_PORTS = toString port;
-            FIREWALL_OUTBOUND_SUBNETS = "10.42.0.0/16,10.43.0.0/16";
-            DNS_KEEP_NAMESERVER = "on";
-          }
-          // (vpnEgress.env or { })
+          envValues (
+            {
+              VPN_SERVICE_PROVIDER = vpnEgress.provider;
+              FIREWALL_INPUT_PORTS = toString port;
+              FIREWALL_OUTBOUND_SUBNETS = "10.42.0.0/16,10.43.0.0/16";
+              DNS_KEEP_NAMESERVER = "on";
+            }
+            // (vpnEgress.env or { })
+          )
         )
       ++ lib.mapAttrsToList (n: v: {
         name = n;
@@ -126,15 +135,18 @@ let
       failureThreshold = 60;
     };
   };
+  # A volume's claim, also its name in the pod: "<name>-<n>", as a DNS
+  # label (one that is already one stays as it is).
+  claimOf = n: dnsLabel "${name}-${n}";
   mounted = lib.mapAttrsToList (path: size: {
     inherit path size;
-    claim = "${name}-${pathName path}";
+    claim = claimOf (pathName path);
   }) storage;
   volumes =
     mounted
     ++ lib.mapAttrsToList (n: size: {
       inherit size;
-      claim = "${name}-${n}";
+      claim = claimOf n;
     }) claims;
 
   deployment = {
@@ -183,8 +195,8 @@ let
                   env =
                     lib.mapAttrsToList (n: v: {
                       name = n;
-                      value = toString v;
-                    }) env
+                      value = v;
+                    }) (envValues env)
                     ++ lib.mapAttrsToList (n: v: {
                       name = n;
                       valueFrom.secretKeyRef = {
@@ -204,7 +216,7 @@ let
                       mountPath = v.path;
                     }) mounted
                     ++ lib.mapAttrsToList (path: c: {
-                      name = "${name}-${c}";
+                      name = claimOf c;
                       mountPath = path;
                     }) mounts
                     ++ map (d: {

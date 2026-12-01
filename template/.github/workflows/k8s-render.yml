@@ -94,6 +94,9 @@ jobs:
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898273+github-actions[bot]@users.noreply.github.com"
           if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            # The checkout is shallow and of main only: fetch the branch (its
+            # last commit is enough to build on).
+            git fetch --depth=1 origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
             git worktree add rendered "origin/$BRANCH"
             cd rendered && git checkout -B "$BRANCH"
           else

@@ -186,5 +186,19 @@
       )
       "nodes whose names differ from their hostnames (the template's example) build, encryption included"
     )
+    (is (
+      let
+        nightly = (mkTestLab renamedNodes).nixosConfigurations.master.config;
+        continuous =
+          (mkTestLab (
+            renamedNodes
+            // {
+              overrides.autoUpgrade.mode = "continuous";
+            }
+          )).nixosConfigurations.master.config;
+      in
+      lib.hasSuffix "#master" nightly.system.autoUpgrade.flake
+      && continuous.services.comin.hostname == "master"
+    ) "upgrades build the node's configuration by its name (master), not its hostname (mymaster)")
   ];
 }

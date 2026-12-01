@@ -68,6 +68,30 @@ in
     (is (
       names.slug "app.example.org" == "app-example-org" && names.slug "*.example.org" == "all-example-org"
     ) "slug: dots become dashes, a wildcard \"all\"")
+    (is (
+      let
+        l = names.dnsLabel;
+        long = lib.concatStrings (lib.replicate 70 "a");
+      in
+      l "shop-dbdata" == "shop-dbdata"
+      && l (lib.concatStrings (lib.replicate 63 "a")) == lib.concatStrings (lib.replicate 63 "a")
+      && lib.hasPrefix "shop-postgres-data-" (l "shop-postgres_data")
+      && lib.hasPrefix "app-config-" (l "App/.config_")
+      && l "shop-a_b" != l "shop-a.b"
+      && lib.all names.isDnsLabel (
+        map l [
+          "shop-postgres_data"
+          "App/.config_"
+          "___"
+          long
+          "x-${long}-_"
+        ]
+      )
+      && lib.all (s: builtins.stringLength (l s) <= 63) [
+        long
+        "x-${long}-_"
+      ]
+    ) "dnsLabel: a valid label stays as it is, any other becomes one (with a hash: still unique)")
     (is (names.snake "my-app-2" == "my_app_2") "snake: dashes become underscores")
     (is (names.envName "my-app" == "MY_APP") "envName: an environment variable's name")
   ];

@@ -358,16 +358,8 @@ in
       };
 
     services = {
-      openssh = {
-        enable = mkForce true;
-        # Keys only: the admin user has passwordless sudo, so a guessed or
-        # phished password would mean root on the cluster.
-        settings = {
-          PasswordAuthentication = false;
-          KbdInteractiveAuthentication = false;
-          PermitRootLogin = "no";
-        };
-      };
+      # Keys only: set for every node in base/configuration.nix.
+      openssh.enable = mkForce true;
       openiscsi = {
         enable = true;
         name = "iqn.2016-04.com.open-iscsi:${hostname}";

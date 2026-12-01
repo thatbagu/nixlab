@@ -18,6 +18,12 @@ rec {
   # The name of an app's image (its tag: catalog.nix tagOf).
   repository = name: "docker.io/nixlab-catalog/${name}";
 
+  # The images' own stateVersion, not their node's: the render tags an
+  # image without knowing which node builds it, and its pod moves between
+  # nodes (each builds it), so what's in it can't depend on the node's
+  # settings. (Changing it changes oci.nix, so every image's tag.)
+  imageStateVersion = "24.05";
+
   # The RuntimeClass and containerd runtime the pods run with.
   runtimeClass = "nixlab-systemd";
 
@@ -164,7 +170,7 @@ rec {
     {
       pkgs,
       nixos,
-      stateVersion,
+      stateVersion ? imageStateVersion,
     }:
     import (pkgs.path + "/nixos/lib/eval-config.nix") {
       inherit pkgs;
@@ -184,7 +190,7 @@ rec {
       pkgs,
       name,
       nixos,
-      stateVersion,
+      stateVersion ? imageStateVersion,
       tag,
     }:
     let

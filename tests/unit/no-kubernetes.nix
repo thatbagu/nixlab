@@ -25,6 +25,17 @@
     in
     expect "no-kubernetes-multi" [
       (is (!m.services.k3s.enable && !w.services.k3s.enable) "no k3s on either machine")
+      (is (lib.all
+        (
+          c:
+          with c.services.openssh.settings;
+          !PasswordAuthentication && !KbdInteractiveAuthentication && PermitRootLogin == "no"
+        )
+        [
+          m
+          w
+        ]
+      ) "SSH takes keys only without Kubernetes too")
       (is (
         lib.hasInfix "192.168.1.11:8081" caddy && lib.hasInfix "127.0.0.1:8080" caddy
       ) "the gateway (master) routes to the worker's app at its address, to its own on localhost")
@@ -33,6 +44,46 @@
         && !(m.virtualisation.oci-containers.containers ? echo)
       ) "each app runs on its node")
       (is (lib.hasInfix "-s 192.168.1.10 --dport 8081 -j nixos-fw-accept" w.networking.firewall.extraCommands) "the worker takes its app's port from the master only")
+      (is
+        (
+          let
+            # The worker's app alone, the master without its address.
+            noAddress = mkTestLab {
+              overrides = {
+                kubernetes.enable = false;
+                pihole.enable = false;
+                nodes.tworker.address = "192.168.1.11";
+              };
+              extraAppModules = [
+                (
+                  { nixlab, ... }:
+                  nixlab.app {
+                    name = "echo";
+                    port = 8081;
+                    image = "x";
+                    runtime = "native";
+                    node = "tworker";
+                  }
+                )
+              ];
+            };
+            message = "nixlab.app echo: runs on tworker, behind the gateway on the first master, which needs a fixed address (nodes.tmaster.address): tworker lets the app's port in from there only";
+            refusedOn =
+              host:
+              lib.any (
+                a: !a.assertion && lib.hasInfix message a.message
+              ) noAddress.nixosConfigurations.${host}.config.assertions;
+          in
+          noAddress.nixidyEnv.config.nixlab.nativeAppErrors == [ message ]
+          && refusedOn "tworker"
+          && refusedOn "tmaster"
+          && lab.nixidyEnv.config.nixlab.nativeAppErrors == [ ]
+          && lib.all (
+            a: a.assertion || !lib.hasPrefix "nixlab: please fix your native apps" a.message
+          ) w.assertions
+        )
+        "without Kubernetes, an app on another node needs the master's address: every node's build refuses"
+      )
       (is (
         lib.hasInfix "-s 192.168.1.10 -m multiport --dports 9100,9633 -j nixos-fw-accept" w.networking.firewall.extraCommands
         && w.services.prometheus.exporters.node.enable
@@ -50,6 +101,7 @@
         (mkTestLab {
           overrides = {
             kubernetes.enable = false;
+            pihole.enable = false;
             monitoring.enable = true;
           };
         }).nixosConfigurations.tworker.config.networking.firewall.extraCommands
@@ -123,6 +175,20 @@
         == "whoami.yourdomain.example.com"
         && mcf.security.acme.certs."whoami.yourdomain.example.com".dnsProvider == "cloudflare"
       ) "with Cloudflare: Let's Encrypt over DNS-01")
+      (is (
+        mcf.security.acme.defaults.email == "admin@yourdomain.example.com"
+        &&
+          (master (
+            mkTestLab (
+              lib.recursiveUpdate variants.no-kubernetes {
+                overrides = {
+                  cloudflare.enable = true;
+                  acmeEmail = "me@example.org";
+                };
+              }
+            )
+          )).security.acme.defaults.email == "me@example.org"
+      ) "the Let's Encrypt account's email: acmeEmail, else admin@<domain>")
       (is (
         m.virtualisation.oci-containers.containers.whoami.image == "docker.io/traefik/whoami:v1.11.0"
       ) "the app runs under Podman")

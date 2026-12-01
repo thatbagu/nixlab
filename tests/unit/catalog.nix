@@ -735,6 +735,30 @@
       (is (lib.any (i: (i.name or "") == "jellyfin.tar.gz")
         (master lab).services.k3s.images
       ) "the nodes carry its image, for k3s to import")
+      (is
+        (
+          let
+            imageOf =
+              l:
+              builtins.unsafeDiscardStringContext
+                (lib.findFirst (i: (i.name or "") == "jellyfin.tar.gz") null (master l).services.k3s.images)
+                .drvPath;
+            other = mkTestLab (
+              variants.catalog-k8s
+              // {
+                extraNixosModules = [
+                  {
+                    system.stateVersion = lib.mkForce "25.05";
+                    nixpkgs.overlays = [ (_: prev: { nixlab-test-overlay = prev.hello; }) ];
+                  }
+                ];
+              }
+            );
+          in
+          imageOf lab == imageOf other
+        )
+        "a node's stateVersion and overlays don't change the image under its tag (the render can't see them)"
+      )
       (is (
         let
           tag =

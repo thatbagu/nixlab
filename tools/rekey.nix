@@ -55,10 +55,10 @@ mkTool {
     [[ -f .sops.yaml && -f "$SECRETS" ]] || { echo "Run this in your nixlab repository (.sops.yaml, $SECRETS)." >&2; exit 1; }
 
     tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; chmod 700 "$tmp"
-    # decrypts_with <keyfile>: secrets.yaml opens with just that key (sops
-    # also tries ~/.config/sops/age/keys.txt: hidden here).
+    # decrypts_with <keyfile> [<file>]: the file (secrets.yaml) opens with
+    # just that key (sops also tries ~/.config/sops/age/keys.txt: hidden here).
     mkdir "$tmp/nohome"
-    decrypts_with() { env -u SOPS_AGE_KEY HOME="$tmp/nohome" XDG_CONFIG_HOME="$tmp/nohome" SOPS_AGE_KEY_FILE="$1" sops -d "$SECRETS" >/dev/null 2>&1; }
+    decrypts_with() { env -u SOPS_AGE_KEY HOME="$tmp/nohome" XDG_CONFIG_HOME="$tmp/nohome" SOPS_AGE_KEY_FILE="$1" sops -d "''${2:-$SECRETS}" >/dev/null 2>&1; }
     # One identity per file in $tmp/id.N, with its public key in $tmp/pub.N.
     split_keys() {
       local n=0
@@ -156,7 +156,7 @@ mkTool {
     # Every Kubernetes Secret too: the cluster decrypts them with this key alone.
     if [[ -d secrets/k8s ]]; then
       while IFS= read -r -d "" f; do
-        SOPS_AGE_KEY_FILE="$tmp/id.$keep" sops -d "$f" >/dev/null 2>&1 \
+        decrypts_with "$tmp/id.$keep" "$f" \
           || { echo "$f doesn't open with the new key alone; not removing anything (re-encrypt it: SOPS_AGE_KEY_FILE=$AGE_KEY sops updatekeys -y $f)." >&2; exit 1; }
       done < <(find secrets/k8s -name '*.yaml' -print0)
     fi

@@ -3,6 +3,26 @@
 { lib, vars }:
 
 {
+  # Kubernetes object, volume and container names (names.nix dnsLabel):
+  # a valid one as it is, any other made into one.
+  inherit (import ../names.nix { inherit lib; }) dnsLabel;
+
+  # Settings as environment variables' values: true/false as "true" and
+  # "false" (not toString's "1" and ""), a float as JSON writes it (0.5, not
+  # "0.500000"), anything else as toString has it; a null one is left out
+  # (unset, not empty).
+  envValues =
+    env:
+    lib.mapAttrs (
+      _: v:
+      if builtins.isBool v then
+        lib.boolToString v
+      else if builtins.isFloat v then
+        builtins.toJSON v
+      else
+        toString v
+    ) (lib.filterAttrs (_: v: v != null) env);
+
   # Pod affinity that prefers worker nodes (labelled node-role=worker by
   # nixlab), keeping the master free for the control plane. Preferred, not
   # required: pods still run on the master when no worker can take them.

@@ -22,6 +22,7 @@ let
     inherit
       lib
       vars
+      common
       nativeSettings
       webApp
       ;
@@ -30,6 +31,7 @@ let
     inherit
       lib
       vars
+      common
       nativeSettings
       webApp
       ;
