@@ -192,7 +192,13 @@ in
           )
         );
       in
-      lib.length (lib.splitString ''"www.example.org"'' sc) == 2
+      # Updated once: the record's update_record calls (the script also
+      # names it in the set of records it keeps).
+      lib.length (
+        lib.filter (l: lib.hasInfix "update_record " l && lib.hasInfix ''"www.example.org"'' l) (
+          lib.splitString "\n" sc
+        )
+      ) == 1
     ) "DNS: an app's record you also list in cloudflare.ddns.records is written once (yours)")
     (is
       (
