@@ -29,84 +29,8 @@
       fluxFiles = labs.flux.nixidyEnv.config.nixidy.extraFiles;
       fluxApp = builtins.fromJSON fluxFiles."flux-apps/Kustomization-nixlab-secrets.yaml".text;
       ksops = builtins.fromJSON files."nixlab-secrets/ksops.yaml".text;
-      withSecretsDir =
-        dir:
-        builtins.tryEval
-          (mkNixlab {
-            vars = baseVars;
-            secretsFile = testSecrets;
-            secretsDir = dir;
-            hardwareConfig = _: ../../template/hosts/example/hardware-configuration.nix;
-          }).nixidyEnv.environmentPackage.drvPath;
-      # A secrets dir with one change from the test one.
-      changed =
-        f:
-        pkgs.runCommand "secrets-k8s" {
-          nativeBuildInputs = [ pkgs.yq-go ];
-        } "cp -r ${../secrets/k8s} $out; chmod -R u+w $out; cd $out; ${f}";
-      # Workloads' pods roll when a Secret they use changes: its file's hash
-      # on the pod template.
-      secretsHash =
-        lab: app: kind: name:
-        let
-          o = lib.findFirst (
-            o: o.kind == kind && o.metadata.name == name
-          ) null lab.nixidyEnv.config.build._transformedObjects.${app};
-        in
-        o.spec.template.metadata.annotations."nixlab.dev/secrets-hash" or null;
-      # The cluster's own age key (secrets.yaml: cluster_age_key).
-      withClusterKey =
-        overrides:
-        mkNixlab (
-          testLabArgs { inherit overrides; }
-          // {
-            secretsFile = builtins.toFile "secrets.yaml" (
-              builtins.readFile testSecrets + "cluster_age_key: test\n"
-            );
-          }
-        );
-      keyed = master (withClusterKey { });
-      keyedFlux = master (withClusterKey {
-        gitops.engine = "flux";
-      });
-      keyedNoGitops = master (withClusterKey {
-        gitops.enable = false;
-      });
-      clusterKeyPath = keyed.sops.secrets.cluster_age_key.path;
-      warnsOfNodesKey = m: lib.any (lib.hasInfix "split-key") m.warnings;
-      rekeyedLab = mkNixlab (
-        testLabArgs { }
-        // {
-          secretsDir = changed "yq -i '.stringData.server-private-key = \"other\"' wireguard-system/wireguard-secrets.yaml";
-        }
-      );
     in
     expect "gitops-secrets" [
-      (is (
-        secretsHash labs.default "wireguard" "Deployment" "wireguard" != null
-        &&
-          secretsHash labs.default "wireguard" "Deployment" "wireguard"
-          != secretsHash rekeyedLab "wireguard" "Deployment" "wireguard"
-      ) "a changed Secret changes the pod-template hash of the workloads using it (they roll)")
-      (is (
-        secretsHash labs.default "pihole" "Deployment" "pihole" != null
-        &&
-          secretsHash labs.default "pihole" "Deployment" "pihole"
-          == secretsHash rekeyedLab "pihole" "Deployment" "pihole"
-      ) "and not of the others")
-      (is (
-        secretsHash labs.default "traefik" "Deployment" "traefik" == null
-      ) "a workload using none of nixlab's Secrets has no hash")
-      (is (
-        !(withSecretsDir ../secrets/k8s).success
-      ) "plaintext Secrets are refused (the render is published)")
-      (is (
-        !(withSecretsDir (changed "rm pihole-system/pihole-admin.yaml")).success
-      ) "a missing Secret file is refused")
-      (is (
-        !(withSecretsDir (changed "yq -i 'del(.stringData.password)' pihole-system/pihole-admin.yaml"))
-        .success
-      ) "a Secret missing a key is refused")
       (is (lib.all (f: files ? "nixlab-secrets/secrets/${f}") [
         "pihole-system/pihole-admin.yaml"
         "wireguard-system/wireguard-secrets.yaml"
@@ -150,6 +74,112 @@
         (master labs.no-gitops).systemd.services ? nixlab-k8s-secrets
         && !((master labs.no-gitops).systemd.services ? nixlab-age-key)
       ) "without GitOps: the master decrypts and applies them itself")
+    ];
+
+  # A changed Secret rolls the workloads that use it (their pod template's
+  # hash), and only those.
+  secrets-rollout =
+    let
+      # A secrets dir with one change from the test one.
+      changed =
+        f:
+        pkgs.runCommand "secrets-k8s" {
+          nativeBuildInputs = [ pkgs.yq-go ];
+        } "cp -r ${../secrets/k8s} $out; chmod -R u+w $out; cd $out; ${f}";
+      # Workloads' pods roll when a Secret they use changes: its file's hash
+      # on the pod template.
+      secretsHash =
+        lab: app: kind: name:
+        let
+          o = lib.findFirst (
+            o: o.kind == kind && o.metadata.name == name
+          ) null lab.nixidyEnv.config.build._transformedObjects.${app};
+        in
+        o.spec.template.metadata.annotations."nixlab.dev/secrets-hash" or null;
+      rekeyedLab = mkNixlab (
+        testLabArgs { }
+        // {
+          secretsDir = changed "yq -i '.stringData.server-private-key = \"other\"' wireguard-system/wireguard-secrets.yaml";
+        }
+      );
+    in
+    expect "secrets-rollout" [
+      (is (
+        secretsHash labs.default "wireguard" "Deployment" "wireguard" != null
+        &&
+          secretsHash labs.default "wireguard" "Deployment" "wireguard"
+          != secretsHash rekeyedLab "wireguard" "Deployment" "wireguard"
+      ) "a changed Secret changes the pod-template hash of the workloads using it (they roll)")
+      (is (
+        secretsHash labs.default "pihole" "Deployment" "pihole" != null
+        &&
+          secretsHash labs.default "pihole" "Deployment" "pihole"
+          == secretsHash rekeyedLab "pihole" "Deployment" "pihole"
+      ) "and not of the others")
+      (is (
+        secretsHash labs.default "traefik" "Deployment" "traefik" == null
+      ) "a workload using none of nixlab's Secrets has no hash")
+    ];
+
+  # Secrets that would leak or break the render are refused: plaintext, a
+  # missing file, a missing key.
+  secrets-refused =
+    let
+      withSecretsDir =
+        dir:
+        builtins.tryEval
+          (mkNixlab {
+            vars = baseVars;
+            secretsFile = testSecrets;
+            secretsDir = dir;
+            hardwareConfig = _: ../../template/hosts/example/hardware-configuration.nix;
+          }).nixidyEnv.environmentPackage.drvPath;
+      # A secrets dir with one change from the test one.
+      changed =
+        f:
+        pkgs.runCommand "secrets-k8s" {
+          nativeBuildInputs = [ pkgs.yq-go ];
+        } "cp -r ${../secrets/k8s} $out; chmod -R u+w $out; cd $out; ${f}";
+    in
+    expect "secrets-refused" [
+      (is (
+        !(withSecretsDir ../secrets/k8s).success
+      ) "plaintext Secrets are refused (the render is published)")
+      (is (
+        !(withSecretsDir (changed "rm pihole-system/pihole-admin.yaml")).success
+      ) "a missing Secret file is refused")
+      (is (
+        !(withSecretsDir (changed "yq -i 'del(.stringData.password)' pihole-system/pihole-admin.yaml"))
+        .success
+      ) "a Secret missing a key is refused")
+    ];
+
+  # The cluster's own age key (cluster_age_key): what decrypts the Secrets
+  # with it, and without it (labs from before split-key).
+  secrets-cluster-key =
+    let
+      # The cluster's own age key (secrets.yaml: cluster_age_key).
+      withClusterKey =
+        overrides:
+        mkNixlab (
+          testLabArgs { inherit overrides; }
+          // {
+            secretsFile = builtins.toFile "secrets.yaml" (
+              builtins.readFile testSecrets + "cluster_age_key: test\n"
+            );
+          }
+        );
+      keyed = master (withClusterKey { });
+      keyedFlux = master (withClusterKey {
+        gitops.engine = "flux";
+      });
+      keyedNoGitops = master (withClusterKey {
+        gitops.enable = false;
+      });
+      clusterKeyPath = keyed.sops.secrets.cluster_age_key.path;
+      warnsOfNodesKey = m: lib.any (lib.hasInfix "split-key") m.warnings;
+    in
+    expect "secrets-cluster-key" [
       (is (
         lib.hasInfix "=${clusterKeyPath} " keyed.systemd.services.nixlab-age-key.script
         && !(lib.hasInfix keyed.sops.age.keyFile keyed.systemd.services.nixlab-age-key.script)
@@ -180,6 +210,15 @@
       (is (
         !((master labs.default).sops.secrets ? cloudflare_token)
       ) "nodes no longer decrypt the cluster's secrets")
+    ];
+
+  # Where each value comes from: one value shared by several Secrets,
+  # generated values told apart.
+  secrets-values =
+    let
+      env = labs.default.nixidyEnv;
+    in
+    expect "secrets-values" [
       (is (
         env.config.nixlab.secrets.values.pihole_password.uses == [
           {

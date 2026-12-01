@@ -189,7 +189,6 @@
       forgejoSettings = (c.entries.forgejo.native.nixos (settings "forgejo")).services.forgejo.settings;
       vaultwarden =
         (c.entries.vaultwarden.native.nixos (settings "vaultwarden")).services.vaultwarden.config;
-      refusedWith = changes: refused { overrides = lib.recursiveUpdate overrides changes; };
       cloudflareOverrides = lib.recursiveUpdate overrides { cloudflare.enable = true; };
       cloudflareLab = mkTestLab { overrides = cloudflareOverrides; };
     in
@@ -321,6 +320,27 @@
       (is (lib.hasInfix ''header_up X-Remote-User-Email "alice@auth.yourdomain.example.com"''
         (object lab "wireguard" "ConfigMap" "wireguard-config").data.Caddyfile
       ) "the email claim is a valid address (Forgejo and Vaultwarden make accounts from it)")
+    ];
+
+  # Catalog single sign-on refused where it can't work: secretEnv, a client
+  # named like a catalog app, apps without SSO, natively.
+  sso-apps-refused =
+    let
+      overrides = lib.recursiveUpdate variants.sso.overrides {
+        apps = {
+          forgejo = {
+            enable = true;
+            nixosImage = true;
+          };
+          vaultwarden = {
+            enable = true;
+            nixosImage = true;
+          };
+        };
+      };
+      refusedWith = changes: refused { overrides = lib.recursiveUpdate overrides changes; };
+    in
+    expect "sso-apps-refused" [
       (is (refusedWith {
         sso.clients = [
           {
