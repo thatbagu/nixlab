@@ -14,7 +14,7 @@
 }:
 
 let
-  inherit (import ../../lib { inherit lib; }) deepForce;
+  inherit (import ../../lib/priorities.nix { inherit lib; }) deepForce;
   apps = removeAttrs (userVars.overrides or { }) [ "nixos" ];
   releasesOf = app: o: (o.releases or { }) // lib.optionalAttrs (o ? values) { ${app} = o.values; };
 in

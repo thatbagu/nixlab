@@ -55,26 +55,7 @@
 # has `module` instead: a nixidy module, with meta.runtimes = [ "kubernetes" ].
 # The platform's apps (Pi-hole, the VPN, ...) aren't here: they have their
 # own settings.
+# (The entries are loaded by lib/catalog.nix, as yours are: catalog.load.)
 { lib }:
 
-let
-  files = lib.filterAttrs (
-    n: t:
-    t == "regular"
-    && lib.hasSuffix ".nix" n
-    && !(lib.elem n [
-      "default.nix"
-      "page.nix"
-      "lib.nix"
-    ])
-  ) (builtins.readDir ./.);
-in
-lib.mapAttrs' (
-  file: _:
-  let
-    e = import (./. + "/${file}");
-  in
-  lib.nameValuePair (lib.removeSuffix ".nix" file) (
-    if lib.isFunction e then e { inherit lib; } else e
-  )
-) files
+(import ../lib { inherit lib; }).catalog.nixlabEntries

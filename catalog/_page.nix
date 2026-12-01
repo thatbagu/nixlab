@@ -17,8 +17,8 @@ let
     } | ${
       lib.concatMapStringsSep ", " (
         r:
-        if r == "kubernetes" && cat.kindOf n != "module" then
-          "kubernetes (${cat.kindLabels.${cat.kindOf n}})"
+        if r == "kubernetes" && cat.kinds.${n} != "module" then
+          "kubernetes (${cat.kindLabels.${cat.kinds.${n}}})"
         else
           r
       ) (cat.runtimesOf catalog.${n})
@@ -33,7 +33,7 @@ let
   escape = lib.replaceStrings [ "<" ">" "|" ] [ "&lt;" "&gt;" "\\|" ];
 in
 ''
-  <!-- Generated from catalog/ by catalog/page.nix: don't edit by hand.
+  <!-- Generated from catalog/ by catalog/_page.nix: don't edit by hand.
        Regenerate: nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md -->
   # App Catalog
 

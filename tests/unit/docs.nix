@@ -15,7 +15,7 @@
     diff -u ${../../docs/cli.md} ${cliReferencePage} || { echo "docs/cli.md is out of date: nix build .#checks.x86_64-linux.cli-reference -o result && cp result docs/cli.md"; exit 1; }
     touch $out
   '';
-  # docs/catalog.md, generated from catalog/ (catalog/page.nix).
+  # docs/catalog.md, generated from catalog/ (catalog/_page.nix).
   catalog-reference = catalogPage;
   catalog-docs = pkgs.runCommand "catalog-docs" { } ''
     diff -u ${../../docs/catalog.md} ${catalogPage} || { echo "docs/catalog.md is out of date: nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md"; exit 1; }

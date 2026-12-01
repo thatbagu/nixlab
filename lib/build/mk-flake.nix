@@ -2,6 +2,7 @@
   inputs,
   mkNixlab,
   mkTools,
+  devPackages, # what nixlab's own `nix develop` has (flake.nix)
 }:
 
 let
@@ -132,20 +133,6 @@ in
 
   # `nix develop`: nixlab, and everything the docs use.
   devShells.${system}.default = pkgs.mkShell {
-    packages =
-      (with pkgs; [
-        age
-        sops
-        colmena
-        kubectl
-        wireguard-tools
-        mkpasswd
-        openssl
-        crane
-      ])
-      ++ [
-        inputs.nixidy.packages.${system}.default
-        tools.nixlab
-      ];
+    packages = devPackages ++ [ tools.nixlab ];
   };
 }

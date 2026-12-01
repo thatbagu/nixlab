@@ -1,4 +1,4 @@
-<!-- Generated from catalog/ by catalog/page.nix: don't edit by hand.
+<!-- Generated from catalog/ by catalog/_page.nix: don't edit by hand.
      Regenerate: nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md -->
 # App Catalog
 
