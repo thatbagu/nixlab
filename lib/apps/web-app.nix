@@ -54,7 +54,6 @@ in
   runAsUser ? null, # set if the image supports running as non-root
   responseHeaders ? { }, # set on every response: { "Cache-Control" = "no-store"; }
   routeRules ? null, # full HTTPRoute rules (each gets the app as backend unless it has one)
-  ingressAnnotations ? null, # removed in v1.7 (nginx-specific); see responseHeaders / routeRules
   syncWave ? 4,
   extraResources ? [ ], # more Kubernetes objects (attrsets) for this app
   preferWorkers ? true, # schedule on worker nodes when there are any
@@ -319,8 +318,6 @@ let
         ];
       };
 in
-assert lib.assertMsg (ingressAnnotations == null)
-  "nixlab.webApp ${name}: ingressAnnotations was removed in v1.7 (nginx is replaced by the Gateway API); use responseHeaders or routeRules";
 # The login is the gateway's, which a vpn app doesn't go through.
 assert lib.assertMsg (!(auth && level == "vpn"))
   "nixlab.webApp ${name}: auth = true doesn't work with exposure = \"vpn\" (the login is in the gateway, which VPN-only apps don't go through): it's reached only by your VPN users already; remove auth, or use \"lan\"/\"public\"";

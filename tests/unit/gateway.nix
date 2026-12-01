@@ -129,23 +129,6 @@
         (lib.head (route labs.default "pihole" "HTTPRoute" "pihole").parentRefs).sectionName == "http"
       ) "Pi-hole's LAN names stay on plain HTTP")
       (is (lib.elem "https-grafana-yourdomain-example-com" (listeners labs.monitoring-full)) "Grafana (full monitoring) gets an HTTPS listener")
-      (is (
-        !(builtins.tryEval
-          (mkTestLab {
-            extraAppModules = [
-              (
-                { nixlab, ... }:
-                nixlab.webApp {
-                  name = "x";
-                  image = "x";
-                  port = 80;
-                  ingressAnnotations = { };
-                }
-              )
-            ];
-          }).nixidyEnv.config.applications.x.objects
-        ).success
-      ) "ingressAnnotations is refused with a pointer to its replacement")
     ];
 
   # The Gateway health check, run by Lua as Argo CD would: accepted (even with
