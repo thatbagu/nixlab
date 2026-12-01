@@ -208,6 +208,11 @@ in
       && labs.exposure.nixidyEnv.config.nixlab.routes ? natvpn
     ) "the status page checks it at its Service (it has no route through the gateway)")
     # Errors.
+  ];
+
+  # exposure = "vpn" refused where it can't work: without the VPN or
+  # cert-manager, unknown or empty vpnGroups, with the gateway's login.
+  exposure-vpn-refused = expect "exposure-vpn-refused" [
     (is (
       let
         v = k8sVars { vpn.enable = false; };
@@ -263,6 +268,11 @@ in
     }) "statusPage.exposure = \"vpn\" without the VPN is refused")
 
     # Without Kubernetes: the gateway's Caddy, only to the VPN.
+  ];
+
+  # exposure = "vpn" without Kubernetes: the master's Caddy, only to the
+  # VPN, and its firewall.
+  exposure-vpn-native = expect "exposure-vpn-native" [
     (is
       (
         lib.hasInfix "@outside not remote_ip 10.0.100.0/24\nrespond @outside 403" (

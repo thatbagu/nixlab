@@ -282,99 +282,104 @@
           lib.hasInfix "reverse_proxy 127.0.0.1:8099"
             c.services.caddy.virtualHosts."status.yourdomain.example.com".extraConfig
       ) "with statusPage.enable: Gatus at status.<domain>, a monitor per native app")
-      (is
-        (
-          let
-            c = master (
-              mkTestLab (
-                lib.recursiveUpdate variants.no-kubernetes {
-                  overrides = {
-                    cloudflare.enable = true;
-                    vpn.enable = true;
-                    cloudflare.ddns.records = [
-                      {
-                        name = "pinned.yourdomain.example.com";
-                        ip = "198.51.100.4";
-                      }
-                    ];
-                  };
-                }
-              )
-            );
-            s = c.systemd.services.nixlab-ddns;
-          in
-          lib.hasInfix ''update_record "$ZONE_ID_0" "vpn.yourdomain.example.com" false'' s.script
-          && lib.hasInfix ''"pinned.yourdomain.example.com" false 198.51.100.4'' s.script
-          && lib.hasInfix "curl -sf https://api.ipify.org" s.script
-          && s.serviceConfig.LoadCredential == "token:${c.sops.secrets.nixlab-cloudflare-token.path}"
-          && c.systemd.timers.nixlab-ddns.timerConfig.OnUnitActiveSec == "5min"
-        )
-        "with Cloudflare: DDNS keeps the VPN's endpoint on your public IP, and a pinned record at its own address"
-      )
-      (is (
-        let
-          c = master (
-            mkTestLab (
-              lib.recursiveUpdate variants.no-kubernetes {
-                overrides = {
-                  cloudflare = {
-                    enable = true;
-                    publicIp = "203.0.113.7";
-                  };
-                  vpn.enable = true;
-                };
-              }
-            )
-          );
-          s = c.systemd.services.nixlab-ddns.script;
-        in
-        lib.hasInfix "CURRENT_IP=203.0.113.7" s
-        && !(lib.hasInfix "ipify" s)
-        && c.systemd.timers.nixlab-ddns.timerConfig.OnUnitActiveSec == "60min"
-      ) "cloudflare.publicIp: the records at the static IP, no lookups, checked hourly")
-      (is (
-        !(
-          (master (
-            mkTestLab (
-              lib.recursiveUpdate variants.no-kubernetes {
-                overrides = {
-                  cloudflare = {
-                    enable = true;
-                    ddns.enable = false;
-                  };
-                  vpn.enable = true;
-                };
-              }
-            )
-          )).systemd.services ? nixlab-ddns
-        )
-      ) "cloudflare.ddns.enable = false: no DDNS (natively)")
-      (is (
-        let
-          p = mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.pihole.enable = true; });
-          c = master p;
-        in
-        c.services.pihole-ftl.enable
-        && lib.elem "192.168.1.10 whoami.yourdomain.example.com" c.services.pihole-ftl.settings.dns.hosts
-      ) "with pihole.enable: Pi-hole natively, the app's name pointing at the gateway")
-      (is (
-        let
-          c = master (
-            mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.pihole.enable = true; })
-          );
-        in
-        lib.hasInfix "stevenblack-blocklist" c.systemd.services.nixlab-pihole-blocklist.script
-        && c.services.pihole-ftl.lists == [ ]
-      ) "...with Steven Black's blocklist, loaded by nixlab (not the module's broken list loading)")
-      (is (
-        !((master (
-          mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.pihole.enable = false; })
-        )).services.pihole-ftl.enable or false
-        )
-      ) "pihole.enable = false: no Pi-hole")
       (is (
         (master labs.default).services.k3s.enable && !((master labs.default).services.caddy.enable or false)
       ) "with Kubernetes (the default), nothing changes")
     ];
+
+  # Without Kubernetes, DNS: DDNS for the VPN endpoint and pinned records,
+  # and Pi-hole natively.
+  no-kubernetes-dns = expect "no-kubernetes-dns" [
+    (is
+      (
+        let
+          c = master (
+            mkTestLab (
+              lib.recursiveUpdate variants.no-kubernetes {
+                overrides = {
+                  cloudflare.enable = true;
+                  vpn.enable = true;
+                  cloudflare.ddns.records = [
+                    {
+                      name = "pinned.yourdomain.example.com";
+                      ip = "198.51.100.4";
+                    }
+                  ];
+                };
+              }
+            )
+          );
+          s = c.systemd.services.nixlab-ddns;
+        in
+        lib.hasInfix ''update_record "$ZONE_ID_0" "vpn.yourdomain.example.com" false'' s.script
+        && lib.hasInfix ''"pinned.yourdomain.example.com" false 198.51.100.4'' s.script
+        && lib.hasInfix "curl -sf https://api.ipify.org" s.script
+        && s.serviceConfig.LoadCredential == "token:${c.sops.secrets.nixlab-cloudflare-token.path}"
+        && c.systemd.timers.nixlab-ddns.timerConfig.OnUnitActiveSec == "5min"
+      )
+      "with Cloudflare: DDNS keeps the VPN's endpoint on your public IP, and a pinned record at its own address"
+    )
+    (is (
+      let
+        c = master (
+          mkTestLab (
+            lib.recursiveUpdate variants.no-kubernetes {
+              overrides = {
+                cloudflare = {
+                  enable = true;
+                  publicIp = "203.0.113.7";
+                };
+                vpn.enable = true;
+              };
+            }
+          )
+        );
+        s = c.systemd.services.nixlab-ddns.script;
+      in
+      lib.hasInfix "CURRENT_IP=203.0.113.7" s
+      && !(lib.hasInfix "ipify" s)
+      && c.systemd.timers.nixlab-ddns.timerConfig.OnUnitActiveSec == "60min"
+    ) "cloudflare.publicIp: the records at the static IP, no lookups, checked hourly")
+    (is (
+      !(
+        (master (
+          mkTestLab (
+            lib.recursiveUpdate variants.no-kubernetes {
+              overrides = {
+                cloudflare = {
+                  enable = true;
+                  ddns.enable = false;
+                };
+                vpn.enable = true;
+              };
+            }
+          )
+        )).systemd.services ? nixlab-ddns
+      )
+    ) "cloudflare.ddns.enable = false: no DDNS (natively)")
+    (is (
+      let
+        p = mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.pihole.enable = true; });
+        c = master p;
+      in
+      c.services.pihole-ftl.enable
+      && lib.elem "192.168.1.10 whoami.yourdomain.example.com" c.services.pihole-ftl.settings.dns.hosts
+    ) "with pihole.enable: Pi-hole natively, the app's name pointing at the gateway")
+    (is (
+      let
+        c = master (
+          mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.pihole.enable = true; })
+        );
+      in
+      lib.hasInfix "stevenblack-blocklist" c.systemd.services.nixlab-pihole-blocklist.script
+      && c.services.pihole-ftl.lists == [ ]
+    ) "...with Steven Black's blocklist, loaded by nixlab (not the module's broken list loading)")
+    (is (
+      !((master (
+        mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.pihole.enable = false; })
+      )).services.pihole-ftl.enable or false
+      )
+    ) "pihole.enable = false: no Pi-hole")
+  ];
 
 }
