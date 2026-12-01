@@ -32,9 +32,11 @@
 }:
 
 let
+  # The VM tests' own images (not part of a render), pins/test-images.nix.
+  testImages = import ../pins/test-images.nix;
   # Where pinned images and charts live: the platform's, or your repo's.
-  digestDirs = if library then "modules lib" else "apps";
-  chartsDir = if library then "modules/k8s/charts" else "charts";
+  digestDirs = if library then "pins" else "apps";
+  chartsDir = if library then "pins/charts" else "charts";
   # Longhorn names most of its images in environment variables and arguments
   # (it starts those components itself): also = what else to look for.
   longhornImages = "(docker\\.io/)?longhornio/(longhorn-(manager|engine|instance-manager)|csi-[a-z-]+|livenessprobe):[A-Za-z0-9._-]+";
@@ -49,7 +51,7 @@ let
         "argocd"
         "nixlab-secrets"
       ];
-      extra = [ "docker.io/traefik/whoami:v1.11.0" ];
+      extra = [ testImages.whoami ];
     };
     vm-monitoring = {
       render = "render-monitoring";
@@ -57,7 +59,7 @@ let
         "monitoring"
         "nixlab-secrets"
       ];
-      extra = [ "docker.io/mendhak/http-https-echo:43" ];
+      extra = [ testImages.http-https-echo ];
     };
     vm-monitoring-full = {
       render = "render-monitoring-full";
@@ -65,12 +67,12 @@ let
         "monitoring"
         "nixlab-secrets"
       ];
-      extra = [ "docker.io/mendhak/http-https-echo:43" ];
+      extra = [ testImages.http-https-echo ];
     };
     vm-minimal = {
       render = "render-minimal";
       apps = [ ];
-      extra = [ "docker.io/traefik/whoami:v1.11.0" ];
+      extra = [ testImages.whoami ];
     };
     vm-sso = {
       render = "render-sso-vm";
@@ -85,20 +87,20 @@ let
     vm-ha = {
       render = "render-ha";
       apps = [ ];
-      extra = [ "docker.io/traefik/whoami:v1.11.0" ];
+      extra = [ testImages.whoami ];
     };
     vm-multinode = {
       render = "render-multinode-vm";
       apps = [ ];
       extra = [
-        "docker.io/traefik/whoami:v1.11.0"
-        "docker.io/library/alpine:3.22"
+        testImages.whoami
+        testImages.alpine
       ];
     };
     vm-longhorn = {
       render = "render-longhorn-vm";
       apps = [ "longhorn" ];
-      extra = [ "docker.io/library/alpine:3.22" ];
+      extra = [ testImages.alpine ];
       also = longhornImages;
     };
     vm-app-backups = {
@@ -156,7 +158,7 @@ let
         "traefik"
         "status"
       ];
-      extra = [ "docker.io/traefik/whoami:v1.11.0" ];
+      extra = [ testImages.whoami ];
     };
     vm-auth = {
       render = "render-auth-vm";
@@ -168,7 +170,7 @@ let
         "cert-manager-issuers"
         "oauth2-proxy"
       ];
-      extra = [ "docker.io/traefik/whoami:v1.11.0" ];
+      extra = [ testImages.whoami ];
     };
     vm-native-app = {
       render = "render-native-app-vm";
@@ -179,7 +181,7 @@ let
         "cert-manager"
         "cert-manager-issuers"
       ];
-      extra = [ "docker.io/traefik/whoami:v1.11.0" ];
+      extra = [ testImages.whoami ];
     };
     vm-flux-bootstrap = {
       render = "render-flux-bootstrap-vm";

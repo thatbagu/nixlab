@@ -123,7 +123,7 @@
               containers = [
                 {
                   name = "signal-proxy";
-                  image = "docker.io/library/nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3";
+                  image = (import ../lib/images.nix { inherit lib; }).images.nginx;
                   securityContext.allowPrivilegeEscalation = false;
                   ports = [
                     {
