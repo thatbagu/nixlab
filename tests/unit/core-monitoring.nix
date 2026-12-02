@@ -223,9 +223,14 @@ let
           c.services.prometheus.exporters.node.enable
           && c.services.prometheus.exporters.smartctl.enable
           && ck.services.prometheus.exporters.smartctl.enable
+          # (In the cluster node-exporter is a DaemonSet, and nothing of
+          # native monitoring runs.)
+          && !ck.services.prometheus.exporters.node.enable
+          && !ck.services.prometheus.enable
+          && !(lib.elem "d /var/lib/nixlab-metrics 0755 root root -" ck.systemd.tmpfiles.rules)
         )
         (nodesOf native)
-      ) "${name}: every node runs its exporters (node-exporter in the cluster: a DaemonSet)")
+      ) "${name}: every node runs its exporters, natively or (node-exporter) in the cluster")
       (is (
         lib.sort lib.lessThan (nativeTargets "node")
         == lib.sort lib.lessThan (map (n': "${addressFromMaster n'}:9100") (nodesOf native))

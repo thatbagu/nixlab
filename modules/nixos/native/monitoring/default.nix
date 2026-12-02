@@ -20,10 +20,13 @@
 }:
 
 let
-  mon = (import ../../../core/monitoring { inherit lib; }).for {
+  coreMonitoring = import ../../../core/monitoring { inherit lib; };
+  mon = coreMonitoring.for {
     inherit derived userVars;
   };
-  inherit (mon) enable exporters;
+  # (With Kubernetes, the cluster runs it.)
+  enable = coreMonitoring.implementations.native.enable derived;
+  inherit (mon) exporters;
   nodes = lib.attrValues userVars.nodes;
   byHostname = lib.listToAttrs (map (n: lib.nameValuePair n.hostname n) nodes);
   # Where Prometheus runs (null: nowhere).
