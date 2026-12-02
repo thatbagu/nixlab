@@ -33,15 +33,12 @@ let
   # exposeRoute's HTTPRoutes (they carry their level).
   httpRoutes =
     lab:
-    lib.filter (
-      o: o.kind == "HTTPRoute" && (o.metadata.annotations or { }) ? "nixlab.dev/exposure"
-    ) (objects lab);
+    lib.filter (o: o.kind == "HTTPRoute" && (o.metadata.annotations or { }) ? "nixlab.dev/exposure") (
+      objects lab
+    );
   middlewares = lab: lib.filter (o: o.kind == "Middleware") (objects lab);
   listeners =
-    lab:
-    lib.concatMap (o: o.spec.listeners) (
-      lib.filter (o: o.kind == "Gateway") (objects lab)
-    );
+    lab: lib.concatMap (o: o.spec.listeners) (lib.filter (o: o.kind == "Gateway") (objects lab));
   vhosts = lab: (master lab).services.caddy.virtualHosts;
   ddnsScripts = {
     kube =
@@ -162,9 +159,9 @@ let
       gateway = object lab "traefik" "Gateway" "nixlab";
     in
     [
-      (is (rendered == g.hosts && g.hosts != [ ])
-        "${name}: Kubernetes renders an HTTPRoute for exactly the gateway's hosts (lan and public)"
-      )
+      (is (
+        rendered == g.hosts && g.hosts != [ ]
+      ) "${name}: Kubernetes renders an HTTPRoute for exactly the gateway's hosts (lan and public)")
       (is (lib.all (
         o:
         let
@@ -176,7 +173,10 @@ let
         && backend.port == r.upstream.port
       ) routes) "${name}: each HTTPRoute at its route's exposure, to its upstream")
       (is (lib.all (
-        r: !(lib.any (o: lib.elem r (o.spec.hostnames or [ ])) (lib.filter (o: o.kind == "HTTPRoute") (objects lab)))
+        r:
+        !(lib.any (o: lib.elem r (o.spec.hostnames or [ ])) (
+          lib.filter (o: o.kind == "HTTPRoute") (objects lab)
+        ))
       ) g.vpnHosts) "${name}: no gateway route for a VPN-only host")
       (is (lib.all (
         o:
@@ -332,17 +332,14 @@ in
         )
         "who each route lets in: lan the LAN, the pod network and the VPN; public anyone; vpn its groups' users (every VPN user without); none has no route"
       )
-      (is
-        (
-          sourcesOf gwPair "whoami" == [
-            "192.168.1.0/24"
-            "10.0.100.0/24"
-            "127.0.0.1/8"
-            "::1"
-          ]
-        )
-        "natively lan lets in the LAN, the VPN and the gateway's machine"
-      )
+      (is (
+        sourcesOf gwPair "whoami" == [
+          "192.168.1.0/24"
+          "10.0.100.0/24"
+          "127.0.0.1/8"
+          "::1"
+        ]
+      ) "natively lan lets in the LAN, the VPN and the gateway's machine")
       (is (
         (routeOf exposure "blog.example.org").exposure == "public"
         && (routeOf gwPair "blog.example.org").exposure == "public"
@@ -354,39 +351,44 @@ in
           zone = "example.org";
         } gwPair.ddns.records
       ) "a host under edge.domains is public by default, with its record in that zone (both sides)")
-      (is
-        (
-          map (r: r.name) gwPair.ddns.records == [
-            "vpn.yourdomain.example.com"
-            "blog.example.org"
-            "open.yourdomain.example.com"
-          ]
-        )
-        "DDNS: the VPN's endpoint, then the public hosts, sorted"
-      )
       (is (
-        (routeOf gwPair "blog.example.org").responseHeaders == { "Cache-Control" = "no-store"; }
-        && (routeOf (gwOf gwKube) "blog.example.org").responseHeaders == {
+        map (r: r.name) gwPair.ddns.records == [
+          "vpn.yourdomain.example.com"
+          "blog.example.org"
+          "open.yourdomain.example.com"
+        ]
+      ) "DDNS: the VPN's endpoint, then the public hosts, sorted")
+      (is (
+        (routeOf gwPair "blog.example.org").responseHeaders == {
           "Cache-Control" = "no-store";
         }
+        &&
+          (routeOf (gwOf gwKube) "blog.example.org").responseHeaders == {
+            "Cache-Control" = "no-store";
+          }
       ) "response headers: the app's, on both sides")
       (is (
-        (routeOf (gwOf labs.auth) (host "private")).auth
-        && !(routeOf (gwOf labs.auth) (host "public")).auth
+        (routeOf (gwOf labs.auth) (host "private")).auth && !(routeOf (gwOf labs.auth) (host "public")).auth
       ) "a route behind the login says so (Kubernetes only)")
-      (is (
-        (routeOf exposure (host "vault")).target == "http://vault.vault.svc.cluster.local:80"
-        && (routeOf gwPair (host "vault")).target == "127.0.0.1:8093"
-        && (routeOf gwPair (host "echo")).target == "192.168.1.11:8081"
-      ) "where each runtime proxies to: the Service; the app's node and port (localhost on the gateway's own)")
-      (is (
-        (gwOf labs.default).tls.mode == "letsencrypt"
-        && (gwOf labs.no-cloudflare).tls.mode == "internal"
-        && (gwOf labs.catalog).tls.mode == "internal"
-        && (gwOf noTls).tls.mode == null
-        && !(gwOf noTls).redirect
-        && object noTls "traefik" "HTTPRoute" "https-redirect" == null
-      ) "TLS: Let's Encrypt with Cloudflare, the internal CA without, none without cert-manager (and no redirect)")
+      (is
+        (
+          (routeOf exposure (host "vault")).target == "http://vault.vault.svc.cluster.local:80"
+          && (routeOf gwPair (host "vault")).target == "127.0.0.1:8093"
+          && (routeOf gwPair (host "echo")).target == "192.168.1.11:8081"
+        )
+        "where each runtime proxies to: the Service; the app's node and port (localhost on the gateway's own)"
+      )
+      (is
+        (
+          (gwOf labs.default).tls.mode == "letsencrypt"
+          && (gwOf labs.no-cloudflare).tls.mode == "internal"
+          && (gwOf labs.catalog).tls.mode == "internal"
+          && (gwOf noTls).tls.mode == null
+          && !(gwOf noTls).redirect
+          && object noTls "traefik" "HTTPRoute" "https-redirect" == null
+        )
+        "TLS: Let's Encrypt with Cloudflare, the internal CA without, none without cert-manager (and no redirect)"
+      )
       (is (
         (gwOf labs.edge).edge.enable
         && !gwPair.edge.enable
@@ -404,11 +406,12 @@ in
       ) "Cilium's lan Gateway lets in the lan sources")
       (is (
         labs.exposure.nixidyEnv.config.nixlab.gateway.vpnHosts == exposure.vpnHosts
-        && exposure.vpnHosts == [
-          (host "fam")
-          (host "natvpn")
-          (host "vault")
-        ]
+        &&
+          exposure.vpnHosts == [
+            (host "fam")
+            (host "natvpn")
+            (host "vault")
+          ]
       ) "the VPN-only hosts the platform keeps out of the gateway (ExternalDNS, the edge proxy)")
     ]
     ++ kubeRendered "exposure" labs.exposure

@@ -73,8 +73,7 @@ rec {
     vpn = derived.vpn.subnet;
   };
   # ...and on `runtime` ("kubernetes" or "native"), with its own callers.
-  lanSources =
-    runtime: derived: implementations.${runtime}.lanSources derived (sharedRanges derived);
+  lanSources = runtime: derived: implementations.${runtime}.lanSources derived (sharedRanges derived);
 
   # Who a route lets in: null for anyone.
   sourcesOf =
@@ -90,7 +89,9 @@ rec {
   # The names of the routes at `level`, sorted, once each.
   hostsAt =
     levels: routes:
-    lib.unique (lib.sort lib.lessThan (map (r: r.host) (lib.filter (r: lib.elem r.exposure levels) routes)));
+    lib.unique (
+      lib.sort lib.lessThan (map (r: r.host) (lib.filter (r: lib.elem r.exposure levels) routes))
+    );
 
   # The public names that aren't routes: the VPN's endpoint (with the VPN
   # on), the catalog's Signal and Telegram proxies (Kubernetes only).

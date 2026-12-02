@@ -256,7 +256,7 @@ A test checks that every implementation provides its whole interface. `vars.nix`
 
 ## Core services behind one interface
 
-The core services (DNS, the status page, monitoring, the VPN, the gateway) run on Kubernetes or natively (`kubernetes.enable`), and both runtimes stay. So that a feature isn't written twice and the two can't drift, each core service is moving behind one interface in `modules/core/<service>/`: what the service must do is computed once there, from the evaluated settings and the render, and each runtime's implementation (`kubernetes.nix`, `native.nix` next to it) only says how it gets there. The modules that deploy it stay where they are (the chart in `modules/k8s/platform/`, the NixOS service in `modules/nixos/native/`) and read the shared values. Unlike `modules/k8s/backends/`, whose choices are alternatives within Kubernetes, these implementations span both runtimes, so they live with the service, not with the render. As with the backends, a test checks that every implementation provides the whole interface, and parity tests render the same lab both ways and compare what the service is given.
+The core services (DNS, the status page, monitoring, the VPN, the gateway) run on Kubernetes or natively (`kubernetes.enable`), and both runtimes stay. So that a feature isn't written twice and the two can't drift, each core service sits behind one interface in `modules/core/<service>/`: what the service must do is computed once there, from the evaluated settings and the render, and each runtime's implementation (`kubernetes.nix`, `native.nix` next to it) only says how it gets there. The modules that deploy it stay where they are (the chart in `modules/k8s/platform/`, the NixOS service in `modules/nixos/native/`) and read the shared values. Unlike `modules/k8s/backends/`, whose choices are alternatives within Kubernetes, these implementations span both runtimes, so they live with the service, not with the render. As with the backends, a test checks that every implementation provides the whole interface, and parity tests render the same lab both ways and compare what the service is given.
 
 DNS is the first (`modules/core/dns/`). Shared, the same on both sides:
 
@@ -337,6 +337,31 @@ Per runtime:
 | Single sign-on | Dex in the pod, behind its Caddy, which vouches for each user by address | none |
 
 The pod's module is split by concern: `default.nix` (the ConfigMap, the Deployment, the Services, single sign-on's clients), `wireguard.nix` (the server config, the init container, the client configs), `firewall.nix` (the server's iptables: forwarding, NAT, `WG-PEERS`), `caddy.nix` (the VPN-only sites, the certificates, the watcher that restarts Caddy on a renewal, the filter that leaves out a site whose certificate isn't there yet) and `sso.nix` (Dex, Caddy's `auth.<domain>` site, the in-cluster route to it). The parity test (`tests/unit/core-vpn.nix`: a lab with users in every kind of group and a VPN-only app for one group, and the catalog lab, each natively and on Kubernetes) checks that both sides have the same peers, the same rules (as data, and as iptables lines in either style), the same client configs and VPN-only sites, and that each side's config runs exactly the shared rules. VPN clients' DNS server is Pi-hole's address, which differs by runtime. The two chains keep their styles, as before: making them the same would change what's deployed.
+
+The gateway is the fifth and last (`modules/core/gateway/`). Shared, the same on both sides:
+
+| Value | |
+|---|---|
+| `routes` | the routes as data, one per host: the app, its logical upstream (a Service's or a native app's name and port), the exposure level, `vpnGroups`, response headers, whether it's behind the login (Kubernetes only), whether it's one of nixlab's own pages (Kubernetes only), and `sources`: who it lets in. The lab's DNS and the VPN's sites read their routes from here |
+| `lanSources` | what `exposure = "lan"` lets in: your LAN and the VPN's subnet on both sides (`sharedRanges`), plus where the runtime's own callers come from |
+| `hosts`, `vpnHosts`, `publicHosts` | the names the gateway serves (lan and public), the VPN-only ones (refused by the edge proxy, kept out of ExternalDNS), the public ones |
+| `tls`, `redirect` | the TLS mode: Let's Encrypt over Cloudflare's DNS (`cloudflare.enable`), the lab's internal CA, or none (Kubernetes without cert-manager); plain HTTP redirects to HTTPS with TLS |
+| `ddns` | the records DDNS keeps at your public IP (`lib/ddns.nix`): the VPN's endpoint, the catalog's Signal and Telegram proxies, every public host in the zone it's under, your `cloudflare.ddns.records` |
+| `edge` | the edge domains (`domain` and `edge.domains`: an app under one is public by default, and its record goes in that zone), the edge proxy and its TCP ports |
+
+Per runtime:
+
+| | Kubernetes (`kubernetes.nix`) | Native (`native.nix`) |
+|---|---|---|
+| Runs | Traefik or Cilium's gateway (`modules/k8s/platform/core/gateway.nix`): one Gateway, an HTTPS listener and a cert-manager certificate per host, an HTTPRoute per app (`lib/apps/common.nix` `exposeRoute`, which registers each route's entry), the `https-redirect` route | Caddy on `gateway.node` (`modules/nixos/native/gateway`): a site per route, `security.acme` or Caddy's internal CA, Caddy's own redirect |
+| Routes | every exposure entry but `none`, nixlab's own pages included; a vpn one is served by the VPN pod's Caddy instead | every native app with a host and a route, then the status page; a vpn one is a site at the VPN server's address on the same node |
+| lan | `lanSources` plus the pod network (VPN users arrive masqueraded to the WireGuard pod, in-cluster callers from it), through an ipAllowList middleware (Traefik) or on the lan Gateway's Service (Cilium) | `lanSources` plus the machine itself, in each site's matcher; lan sites refuse the VPN's other peers at the VPN address |
+| Upstream | the route's Service (`http://<service>.<namespace>.svc.cluster.local:<port>`) | the app's node and port (localhost on the gateway's own) |
+| Edge proxy | HAProxy (`edge.nix`): SNI routing of the edge domains, `edge.tcp` | none |
+
+The parity test (`tests/unit/core-gateway.nix`: a lab with lan apps on two machines, a public one, one under an edge domain with a response header, a VPN-only one for one group and the status page, and the catalog lab without Cloudflare, each natively and on Kubernetes) checks that both sides serve the same hosts at the same exposure levels to the same sources, with the same public records, edge domains and TLS mode, and that each side's rendered config holds exactly the shared routes: Kubernetes' HTTPRoutes (each to its upstream, a lan one through an allow-list of the lan sources, on its host's listener with the TLS mode's issuer) and Caddy's sites (each proxying to its target, letting in its sources, with its headers and certificate). Some differences stay, as before, since making them the same would change what's deployed: the login is Kubernetes only (native apps refuse `auth = true`), as are full route rules (`routeRules`; natively only `responseHeaders`) and the edge proxy; Kubernetes serves nixlab's own pages (Pi-hole's, Grafana's) and Pi-hole's LAN names over plain HTTP; each runtime lists the lan sources in its own order.
+
+With the gateway, every core service follows the same pattern: `modules/core/<service>/default.nix` declares the interface (the names each implementation provides), picks the implementation by `kubernetes.enable` (`selected`) and puts the shared values together in `for { derived, nixidy, userVars }`; `kubernetes.nix` and `native.nix` say only what differs; the deploying modules in `modules/k8s/` and `modules/nixos/native/` read `for`; and `tests/unit/core-<service>.nix` checks conformance and renders lab pairs both ways for parity. A new feature of a core service goes into `for` once, and both runtimes get it.
 
 ## SOPS secrets
 

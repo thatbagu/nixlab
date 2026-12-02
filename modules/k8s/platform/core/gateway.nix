@@ -59,9 +59,7 @@ let
   # lan Gateway's, the rest the main one's.
   # (HTTPS hosts only: Pi-hole's LAN names stay on plain HTTP.)
   allHosts = lib.unique (lib.sort lib.lessThan config.nixlab.gateway.hosts);
-  lanHosts = lib.optionals cilium (
-    lib.intersectLists (map (r: r.host) lanRoutes) allHosts
-  );
+  lanHosts = lib.optionals cilium (lib.intersectLists (map (r: r.host) lanRoutes) allHosts);
   lanGateway = cilium && lanRoutes != [ ];
   hosts = lib.subtractLists lanHosts allHosts;
   # k3s' servicelb masquerades clients to its own pod's address: on one

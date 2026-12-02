@@ -28,23 +28,25 @@ in
       inherit (status.implementations.native) web;
       page = status.page userVars;
     in
-    map (a: {
-      inherit (a)
-        host
-        exposure
-        vpnGroups
-        responseHeaders
-        ;
-      app = a.name;
-      auth = false;
-      setting = "${a.name}: exposure";
-      platform = false;
-      upstream = {
+    map
+      (a: {
+        inherit (a)
+          host
+          exposure
+          vpnGroups
+          responseHeaders
+          ;
         app = a.name;
-        inherit (a) port;
-      };
-      target = "${addressOf a}:${toString a.port}";
-    }) (lib.filter (a: a.host != null && a.exposure != "none") (lib.attrValues nixidy.nixlab.nativeApps))
+        auth = false;
+        setting = "${a.name}: exposure";
+        platform = false;
+        upstream = {
+          app = a.name;
+          inherit (a) port;
+        };
+        target = "${addressOf a}:${toString a.port}";
+      })
+      (lib.filter (a: a.host != null && a.exposure != "none") (lib.attrValues nixidy.nixlab.nativeApps))
     ++ lib.optional (status.implementations.native.enable { inherit userVars; }) {
       inherit (page) host exposure;
       app = "status";

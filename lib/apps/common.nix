@@ -127,9 +127,9 @@ rec {
           namespace = backend.namespace or namespace;
         };
         responseHeaders = lib.listToAttrs (
-          lib.concatMap (
-            f: map (h: lib.nameValuePair h.name h.value) (f.responseHeaderModifier.set or [ ])
-          ) (lib.filter (f: f.type == "ResponseHeaderModifier") (firstRule.filters or [ ]))
+          lib.concatMap (f: map (h: lib.nameValuePair h.name h.value) (f.responseHeaderModifier.set or [ ])) (
+            lib.filter (f: f.type == "ResponseHeaderModifier") (firstRule.filters or [ ])
+          )
         );
         auth = lib.any (f: f.type == "ExtensionRef" && f.extensionRef.name == "nixlab-auth") filters;
       }
