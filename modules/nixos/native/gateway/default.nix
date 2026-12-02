@@ -51,6 +51,15 @@ let
   # admins there: those reach lan apps only at addresses their group's
   # allowedNetworks include, as before (the LAN address, normally).
   vpnRoutes = lib.filter (r: r.exposure == "vpn") routes;
+  # Who each one lets in (its vpnGroups' users, or every VPN user): the
+  # VPN's sites (core/vpn/), the same on Kubernetes.
+  vpnSites = lib.listToAttrs (
+    map (s: lib.nameValuePair s.host s)
+      ((import ../../../core/vpn { inherit lib; }).for {
+        inherit derived userVars;
+        nixidy = nixidyEnv.config;
+      }).sites
+  );
   vpnIp = derived.vpn.serverIp;
   admins = derived.vpn.addressesOf [ "admin" ];
   # The status page (statusPage.enable): Gatus here, at status.<domain>, a
@@ -113,7 +122,7 @@ let
       ''
     else if r.exposure == "vpn" then
       let
-        sources = derived.exposure.vpnSources r.vpnGroups;
+        inherit (vpnSites.${r.host}) sources;
       in
       if sources == [ ] then
         "respond 403\n"

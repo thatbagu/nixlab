@@ -5,13 +5,16 @@
 # wireguard-secrets in secrets/k8s/). The config is a sops template, so the
 # keys never reach the Nix store. As on Kubernetes, an admin peer may reach
 # everything; any other peer only DNS and its group's allowedNetworks (the
-# gateway too, when they include its address).
+# gateway too, when they include its address): the peers and their rules are
+# the VPN's (core/vpn/), the same on Kubernetes; here, how wg0 runs.
 {
   lib,
   config,
   pkgs,
   hostname,
   derived,
+  userVars,
+  nixidyEnv,
   secretsDir ? null,
   ...
 }:
@@ -19,19 +22,18 @@
 let
   here = derived.core.vpn.node == hostname && secretsDir != null;
 
-  users = lib.filterAttrs (_: u: u.enabled) derived.wireguardUsers;
-  file = secretsDir + "/${derived.namespaces.wireguard}/wireguard-secrets.yaml";
+  # The VPN's shared values (core/vpn/).
+  vpn = (import ../../../core/vpn { inherit lib; }).for {
+    inherit derived userVars;
+    nixidy = nixidyEnv.config;
+  };
+  inherit (vpn) port;
+  file = secretsDir + "/${derived.namespaces.wireguard}/${vpn.keySecret}.yaml";
   secret = key: {
     sopsFile = file;
     format = "yaml";
     key = "stringData/${key}";
   };
-  port = 51820;
-
-  admins = lib.filterAttrs (_: u: u.group == "admin") users;
-  restricted = lib.filterAttrs (_: u: u.group != "admin") users;
-  # (An unknown group is a vars.nix error: vars/derived.nix vpn.errors.)
-  netsOf = u: derived.vpn.groups.${u.group}.allowedNetworks;
 
   # Forwarding through the tunnel: a chain of its own, emptied and refilled
   # whenever wg0 comes up, so a removed or demoted peer loses what it had.
@@ -40,43 +42,25 @@ let
   # (vpn.dns: Pi-hole, on this machine or another; the router's without
   # it) and their
   # group's networks; admins anything.
-  chain = "NIXLAB-WG-PEERS";
-  peerRules = lib.concatStrings (
-    [
-      "iptables -A ${chain} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT\n"
-    ]
-    ++ lib.mapAttrsToList (_: u: "iptables -A ${chain} -s ${u.ip}/32 -j ACCEPT\n") admins
-    ++ lib.mapAttrsToList (
-      _: u:
-      lib.concatMapStrings
-        (
-          proto: "iptables -A ${chain} -s ${u.ip}/32 -d ${derived.vpn.dns} -p ${proto} --dport 53 -j ACCEPT\n"
-        )
-        [
-          "udp"
-          "tcp"
-        ]
-      + lib.concatMapStrings (net: "iptables -A ${chain} -s ${u.ip}/32 -d ${net} -j ACCEPT\n") (netsOf u)
-    ) restricted
-    ++ [ "iptables -A ${chain} -j DROP\n" ]
-  );
+  inherit (vpn) chain;
+  peerRules = lib.concatMapStrings (rule: rule + "\n") vpn.rules;
 
   # This machine's gateway (80/443, on any of its addresses): admins, and
   # restricted peers whose networks include the address they ask for, as
   # on Kubernetes (where the gateway is elsewhere, behind FORWARD). Kept in
   # the NixOS firewall's own chain, which it rebuilds on every change.
   gatewayRules = lib.concatStrings (
-    lib.mapAttrsToList (
-      _: u:
-      "iptables -A nixos-fw -i wg0 -s ${u.ip}/32 -p tcp -m multiport --dports 80,443 -j nixos-fw-accept\n"
-    ) admins
-    ++ lib.mapAttrsToList (
-      _: u:
+    map (
+      u:
+      "iptables -A nixos-fw -i wg0 -s ${u.address}/32 -p tcp -m multiport --dports 80,443 -j nixos-fw-accept\n"
+    ) vpn.firewall.admins
+    ++ map (
+      u:
       lib.concatMapStrings (
         net:
-        "iptables -A nixos-fw -i wg0 -s ${u.ip}/32 -d ${net} -p tcp -m multiport --dports 80,443 -j nixos-fw-accept\n"
-      ) (netsOf u)
-    ) restricted
+        "iptables -A nixos-fw -i wg0 -s ${u.address}/32 -d ${net} -p tcp -m multiport --dports 80,443 -j nixos-fw-accept\n"
+      ) u.networks
+    ) vpn.firewall.restricted
   );
 in
 {
@@ -84,9 +68,9 @@ in
     sops.secrets = {
       nixlab-wg-server-key = secret "server-private-key";
     }
-    // lib.mapAttrs' (
-      name: u: lib.nameValuePair "nixlab-wg-peer-${name}" (secret u.publicKeySecret)
-    ) users;
+    // lib.listToAttrs (
+      map (p: lib.nameValuePair "nixlab-wg-peer-${p.name}" (secret p.key.key)) vpn.peers
+    );
 
     sops.templates."nixlab-wg0.conf" = {
       # wg-quick reads this file at a fixed path, so its unit doesn't change
@@ -95,7 +79,7 @@ in
       restartUnits = [ "wg-quick-wg0.service" ];
       content = ''
         [Interface]
-        Address = ${derived.vpn.serverIp}/24
+        Address = ${vpn.serverIp}/24
         ListenPort = ${toString port}
         PrivateKey = ${config.sops.placeholder.nixlab-wg-server-key}
         PostUp = ${pkgs.writeShellScript "nixlab-wg-up" ''
@@ -114,13 +98,13 @@ in
           iptables -t nat -D POSTROUTING -s ${derived.vpn.subnet} ! -o wg0 -j MASQUERADE || true
         ''}
         ${lib.concatStrings (
-          lib.mapAttrsToList (name: u: ''
+          map (p: ''
 
-            # ${name} (${u.group})
+            # ${p.name} (${p.group})
             [Peer]
-            PublicKey = ${config.sops.placeholder."nixlab-wg-peer-${name}"}
-            AllowedIPs = ${u.ip}/32
-          '') users
+            PublicKey = ${config.sops.placeholder."nixlab-wg-peer-${p.name}"}
+            AllowedIPs = ${p.allowedIPs}
+          '') vpn.peers
         )}
       '';
     };
