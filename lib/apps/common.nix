@@ -48,7 +48,7 @@ rec {
   # per-route filter), by attaching it to the lan Gateway, whose address
   # only those ranges reach (modules/k8s/platform/core/gateway.nix).
   # "vpn": the VPN's Caddy serves its hosts instead, proxying to the route's
-  # (first) backend Service (modules/k8s/platform/vpn/wireguard.nix), to
+  # (first) backend Service (modules/k8s/platform/vpn/caddy.nix), to
   # the VPN users of `vpnGroups` (null: all of them).
   # Returns the objects to deploy (the route, its middleware) and the
   # route's entry for the gateway (and the VPN).

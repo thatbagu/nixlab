@@ -317,6 +317,27 @@ Per runtime:
 
 The parity test (`tests/unit/core-monitoring.nix`, the same lab pairs as DNS, with every channel on) checks that both sides give Alertmanager the same routes, receivers and inhibitions (only the secret files' directory differs), load the shared groups identically and the Kubernetes-only ones only on Kubernetes, and scrape every node's node-exporter and smartctl exporter, with the textfile metrics. The runtimes' own rules still differ, as before (natively, `NodeFilesystemAlmostFull` and the `Watchdog`'s summary are its own): making them the same would change what's deployed.
 
+The VPN is the fourth (`modules/core/vpn/`). Shared, the same on both sides:
+
+| Value | |
+|---|---|
+| `users`, `peers` | the enabled users (`wireguardUsers`), by name: address, group and its `allowedNetworks`, their public key's reference (`wireguard-secrets`, natively the same SOPS file), the identity single sign-on vouches for (`ssoUser`, default their name); the server's peers (each at its address, `/32`) |
+| `firewall` | the per-peer rules as data: admins reach everything; every other peer only DNS (`vpn.dns`, UDP and TCP) and its group's networks |
+| `rules` | those rules as iptables commands, rendered by one function (`iptables`) in the runtime's style |
+| `clients` | each user's client config: address, DNS, AllowedIPs, the endpoint (`clientConfig` writes it; `nixlab add-wg-user` too) |
+| `sites` | the VPN-only sites (`exposure = "vpn"`): host, upstream, `vpnGroups`, and the addresses that lets in |
+
+Per runtime:
+
+| | Kubernetes (`kubernetes.nix`) | Native (`native.nix`) |
+|---|---|---|
+| Runs | a pod in `wireguard-system` (`modules/k8s/platform/vpn/`): `wg0.conf` from a template its init container fills in with the keys present | `wg0` on `vpn.node` (`modules/nixos/native/vpn`), from a sops template |
+| Per-peer chain | `WG-PEERS`, a filter in front of `FORWARD`'s accept: a restricted peer's allowed traffic returns, the rest of its traffic is dropped; admins pass | `NIXLAB-WG-PEERS` decides: replies, admins and each peer's allowed traffic accepted, everything else dropped; plus the gateway's ports on the same node, per peer |
+| VPN-only sites | the pod's Caddy, each site with its own certificate, proxying to the app's Service | the gateway's Caddy on the same node, proxying to the app's node |
+| Single sign-on | Dex in the pod, behind its Caddy, which vouches for each user by address | none |
+
+The pod's module is split by concern: `default.nix` (the ConfigMap, the Deployment, the Services, single sign-on's clients), `wireguard.nix` (the server config, the init container, the client configs), `firewall.nix` (the server's iptables: forwarding, NAT, `WG-PEERS`), `caddy.nix` (the VPN-only sites, the certificates, the watcher that restarts Caddy on a renewal, the filter that leaves out a site whose certificate isn't there yet) and `sso.nix` (Dex, Caddy's `auth.<domain>` site, the in-cluster route to it). The parity test (`tests/unit/core-vpn.nix`: a lab with users in every kind of group and a VPN-only app for one group, and the catalog lab, each natively and on Kubernetes) checks that both sides have the same peers, the same rules (as data, and as iptables lines in either style), the same client configs and VPN-only sites, and that each side's config runs exactly the shared rules. VPN clients' DNS server is Pi-hole's address, which differs by runtime. The two chains keep their styles, as before: making them the same would change what's deployed.
+
 ## SOPS secrets
 
 The nodes' secrets live in `secrets.yaml`, encrypted with [SOPS](https://github.com/getsops/sops) + age. The key file location on running nodes is `/persist/etc/sops-nix/keys.txt`. [sops-nix](https://github.com/Mic92/sops-nix) decrypts secrets at activation time.

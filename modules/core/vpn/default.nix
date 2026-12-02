@@ -1,0 +1,208 @@
+# The VPN (vpn.*, wireguardUsers), one interface for both runtimes: the core
+# services' pattern (docs/architecture.md, "Core services behind one
+# interface"). Who the VPN's peers are, what each may reach, what their
+# client configs say and which sites only VPN users get is decided here,
+# once, from the evaluated settings and the render; each runtime only says
+# how its WireGuard and its firewall run:
+#   kubernetes.nix  the wireguard namespace's pod (modules/k8s/platform/vpn/):
+#                   wg0.conf from a template its init container fills in,
+#                   the per-peer chain WG-PEERS, Caddy for the VPN-only sites
+#                   and single sign-on (Dex)
+#   native.nix      wg0 on vpn.node (modules/nixos/native/vpn), the chain
+#                   NIXLAB-WG-PEERS; the VPN-only sites served by the
+#                   gateway's Caddy on the same node (modules/nixos/native/
+#                   gateway)
+#
+# Every implementation provides (a test checks each does):
+#   name      what it's called in messages
+#   enable    derived -> whether this runtime runs the VPN
+#   firewall  how this runtime's chain takes the per-peer rules (rendered by
+#             `iptables` below): { chain; style; sourceSuffix; }, style
+#             "filter" (in front of FORWARD's accept: a restricted peer's
+#             allowed traffic returns, the rest of its traffic is dropped;
+#             admins pass through) or "verdict" (the chain decides:
+#             replies and allowed traffic accepted, everything else dropped)
+#   sites     { derived, nixidy, userVars } -> the VPN-only sites (apps with
+#             exposure = "vpn"): [{ host; upstream; vpnGroups; }] (upstream:
+#             where this runtime's Caddy proxies to)
+#   sso       derived -> whether single sign-on rides on the VPN (Kubernetes
+#             only)
+#
+# `for` puts the shared values together (the interface's other side: what
+# both runtimes' VPN is given):
+#   users     the enabled users, by name: [{ name; address; group; admin;
+#             networks; key; allowedIPs; ssoUser; }] (networks: their
+#             group's allowedNetworks; key: their public key's reference,
+#             { secret; key; } in wireguard-secrets; ssoUser: the identity
+#             single sign-on vouches for)
+#   peers     the server's peers: [{ name; group; key; allowedIPs; }]
+#   firewall  the per-peer rules as data: { dns; admins; restricted; }:
+#             admins reach everything; every other peer only DNS (dns, both
+#             protocols) and its group's networks
+#             ([{ name; address; networks; allowed; }], allowed: the rules,
+#             [{ destination; protocol; port; }])
+#   rules     the firewall as this runtime's iptables commands (`iptables`)
+#   chain     their chain's name
+#   clients   each user's client config, by name: { privateKey; address;
+#             dns; serverKey; endpoint; allowedIPs; } (the keys and the
+#             endpoint as the placeholders the server fills in), as text
+#             with `clientConfig`
+#   sites     the VPN-only sites, each with `sources`: the addresses its
+#             vpnGroups let in (every VPN user without vpnGroups)
+#   sso       { enable; host; }
+#   serverIp, subnet, port, dns
+#             the server's address (.1 of vpn.subnet), the subnet,
+#             WireGuard's port, the DNS server clients use (vpn.dns)
+{ lib }:
+
+rec {
+  implementations = {
+    kubernetes = import ./kubernetes.nix { inherit lib; };
+    native = import ./native.nix { inherit lib; };
+  };
+  interface = [
+    "name"
+    "enable"
+    "firewall"
+    "sites"
+    "sso"
+  ];
+  selected = derived: implementations.${if derived.kube then "kubernetes" else "native"};
+
+  port = 51820;
+  # The Secret with the server's and the users' keys (natively, the same
+  # SOPS file).
+  keySecret = "wireguard-secrets";
+
+  # A new user's AllowedIPs (nixlab add-wg-user): home services only, the VPN
+  # and its DNS server.
+  defaultAllowedIPs = derived: "${derived.vpn.subnet}, ${derived.vpn.dns}/32";
+
+  # A client config's text, from `clients`' values (or the real ones:
+  # nixlab add-wg-user).
+  clientConfig = c: ''
+    [Interface]
+    PrivateKey = ${c.privateKey}
+    Address = ${c.address}
+    DNS = ${c.dns}
+
+    [Peer]
+    PublicKey = ${c.serverKey}
+    Endpoint = ${c.endpoint}
+    AllowedIPs = ${c.allowedIPs}
+    PersistentKeepalive = 25
+  '';
+
+  # The per-peer rules as iptables commands (`-A` to the chain), in the
+  # runtime's style (see `firewall` above).
+  iptables =
+    {
+      chain,
+      style,
+      sourceSuffix,
+    }:
+    fw:
+    let
+      verdict = style == "verdict";
+      allow = if verdict then "ACCEPT" else "RETURN";
+      from = address: "iptables -A ${chain} -s ${address}${sourceSuffix}";
+      rule =
+        address: r:
+        "${from address} -d ${r.destination}"
+        + lib.optionalString (r.protocol != null) " -p ${r.protocol} --dport ${toString r.port}"
+        + " -j ${allow}";
+    in
+    lib.optionals verdict (
+      [ "iptables -A ${chain} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT" ]
+      ++ map (a: "${from a.address} -j ACCEPT") fw.admins
+    )
+    ++ lib.concatMap (
+      p: map (rule p.address) p.allowed ++ lib.optional (!verdict) "${from p.address} -j DROP"
+    ) fw.restricted
+    ++ lib.optional verdict "iptables -A ${chain} -j DROP";
+
+  # The shared values, for the settings (derived: the evaluated settings'
+  # _nixlab.derived; userVars: the typed settings) and the render (nixidy:
+  # its evaluated config).
+  for =
+    {
+      derived,
+      nixidy,
+      userVars ? null,
+    }:
+    let
+      impl = selected derived;
+      inherit (derived) vpn;
+      users = lib.mapAttrsToList (name: u: {
+        inherit name;
+        address = u.ip;
+        inherit (u) group allowedIPs;
+        admin = u.group == "admin";
+        # (An unknown group is a vars.nix error: vars/derived.nix vpn.errors.)
+        networks = vpn.groups.${u.group}.allowedNetworks;
+        key = {
+          secret = keySecret;
+          key = u.publicKeySecret;
+        };
+        ssoUser = derived.sso.identityOf name u;
+      }) (lib.filterAttrs (_: u: u.enabled) derived.wireguardUsers);
+      dnsRule = protocol: {
+        destination = vpn.dns;
+        inherit protocol;
+        port = 53;
+      };
+      firewall = {
+        inherit (vpn) dns;
+        admins = map (u: { inherit (u) name address; }) (lib.filter (u: u.admin) users);
+        restricted = map (u: {
+          inherit (u) name address networks;
+          allowed = [
+            (dnsRule "udp")
+            (dnsRule "tcp")
+          ]
+          ++ map (net: {
+            destination = net;
+            protocol = null;
+            port = null;
+          }) u.networks;
+        }) (lib.filter (u: !u.admin) users);
+      };
+    in
+    {
+      inherit (impl) name;
+      inherit (impl.firewall) chain;
+      inherit (vpn) serverIp subnet dns;
+      inherit
+        port
+        users
+        firewall
+        keySecret
+        ;
+      enable = impl.enable derived;
+      peers = map (u: {
+        inherit (u) name group key;
+        allowedIPs = "${u.address}/32";
+      }) users;
+      rules = iptables impl.firewall firewall;
+      clients = lib.listToAttrs (
+        map (
+          u:
+          lib.nameValuePair u.name {
+            privateKey = "__PASTE_${lib.toUpper u.name}_PRIVATE_KEY_HERE__";
+            address = "${u.address}/32";
+            inherit (vpn) dns;
+            serverKey = "__SERVER_PUBLIC_KEY__";
+            endpoint = "__WG_SERVER_ENDPOINT__:${toString port}";
+            inherit (u) allowedIPs;
+          }
+        ) users
+      );
+      sites = map (s: s // { sources = derived.exposure.vpnSources s.vpnGroups; }) (
+        impl.sites { inherit derived nixidy userVars; }
+      );
+      sso = {
+        enable = impl.sso derived;
+        inherit (derived.sso) host;
+      };
+    };
+}

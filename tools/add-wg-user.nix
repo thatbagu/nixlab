@@ -19,7 +19,10 @@ let
   usedIps = map (u: u.ip) (lib.attrValues vars.wireguardUsers);
   # Clients start at .2 (the server is .1).
   nextIp = lib.findFirst (ip: !lib.elem ip usedIps) null (map k8s.vpn.address (lib.range 2 254));
-  allowedIPs = "${k8s.vpn.subnet}, ${k8s.vpn.dns}/32";
+  # The VPN's (modules/core/vpn): a new user's AllowedIPs, the client
+  # config's text.
+  coreVpn = import ../modules/core/vpn { inherit lib; };
+  allowedIPs = coreVpn.defaultAllowedIPs k8s;
   # The user's entry in vars.nix ($name: the user).
   entry = ''
     Add to ${varsPath} wireguardUsers
@@ -73,17 +76,14 @@ mkTool {
 
     Client config for $name
     ============================
-    [Interface]
-    PrivateKey = $private
-    Address = ${nextIp}/32
-    DNS = ${k8s.vpn.dns}
-
-    [Peer]
-    PublicKey = $server_public
-    Endpoint = $endpoint:51820
-    AllowedIPs = ${allowedIPs}
-    PersistentKeepalive = 25
-
+    ${coreVpn.clientConfig {
+      privateKey = "$private";
+      address = "${nextIp}/32";
+      inherit (k8s.vpn) dns;
+      serverKey = "$server_public";
+      endpoint = "$endpoint:${toString coreVpn.port}";
+      inherit allowedIPs;
+    }}
     (Home services only. Non-admin peers may only reach Pi-hole DNS, the VPN
     proxy and their group's allowedNetworks; add those networks to AllowedIPs if
     the group has any. Admin peers can use "AllowedIPs = 0.0.0.0/0, ::/0" to send

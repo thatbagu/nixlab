@@ -68,7 +68,7 @@ in
     ./platform/dns/externaldns.nix
     ./platform/dns/cert-manager.nix
     ./platform/dns/ddns.nix
-    ./platform/vpn/wireguard.nix
+    ./platform/vpn
     # Built-in optional apps.
     ./apps/status-page.nix
     ./apps/auth.nix
