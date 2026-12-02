@@ -404,7 +404,7 @@ in
     pkgs.runCommand "handover-rules"
       {
         nativeBuildInputs = [ pkgs.prometheus.cli ];
-        rules = builtins.toJSON (import ../../modules/k8s/platform/core/monitoring-rules.nix);
+        rules = builtins.toJSON (import ../../modules/core/monitoring/rules.nix);
         tests = builtins.toJSON (import ../promtool/handover-rules-test.nix);
         passAsFile = [
           "rules"

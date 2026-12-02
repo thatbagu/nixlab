@@ -1,4 +1,4 @@
-# promtool unit tests for modules/k8s/platform/core/monitoring-rules-essential.nix
+# promtool unit tests for modules/core/monitoring/rules-essential.nix
 # (given the scrape jobs "longhorn" and "cert-manager": tests/unit/monitoring.nix).
 let
   # input_series from { "<series>" = "<values>"; } (promtool loads them all

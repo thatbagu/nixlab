@@ -1,11 +1,12 @@
 # Monitoring without Kubernetes (kubernetes.enable = false,
 # monitoring.enable = true): node-exporter on every node (with nixlab's
 # textfile metrics: upgrades, native apps), and on the monitoring node
-# (monitoring.node, default the first master) Prometheus with nixlab's
-# alert rules that don't need Kubernetes, and Alertmanager with the same
-# routing and receivers as the cluster's
-# (platform/core/alertmanager-config.nix). Its notification secrets come
-# from the same secrets/k8s/ file, handed to it as systemd credentials.
+# (monitoring.node, default the first master) Prometheus and Alertmanager.
+# What they alert on, whom they tell and what they scrape is monitoring's,
+# the same on Kubernetes (core/monitoring/): here, nixlab's rules that don't
+# need Kubernetes plus the nodes' health, the cluster's routes and
+# receivers. Alertmanager's notification secrets come from the same
+# secrets/k8s/ file, handed to it as systemd credentials.
 {
   lib,
   nixlab,
@@ -19,109 +20,65 @@
 }:
 
 let
-  on = !derived.kube && derived.monitoring.enable;
+  mon = (import ../../../core/monitoring { inherit lib; }).for {
+    inherit derived userVars;
+  };
+  inherit (mon) enable exporters;
   nodes = lib.attrValues userVars.nodes;
+  byHostname = lib.listToAttrs (map (n: lib.nameValuePair n.hostname n) nodes);
   # Where Prometheus runs (null: nowhere).
   monitor = derived.core.monitoring;
   here = monitor.node == hostname;
   addressOf = nixlab.nodes.addressFrom hostname;
 
-  credential = key: "/run/credentials/alertmanager.service/${key}";
-  am = import ../../../k8s/platform/core/alertmanager-config.nix {
-    inherit lib;
-    inherit (derived.monitoring) alerts;
-    secretFile = credential;
-  };
-  secretsFile = secretsDir + "/${derived.namespaces.monitoring}/alertmanager-notifications.yaml";
+  am = mon.alertmanager;
+  secretsFile = secretsDir + "/${derived.namespaces.monitoring}/${mon.secretName}.yaml";
 
-  # nixlab's rules that don't need Kubernetes' metrics, plus node and
-  # pipeline health.
-  rules = import ../../../k8s/platform/core/monitoring-rules.nix;
-  groups =
-    lib.filter (
-      g:
-      lib.elem g.name [
-        "nixlab.disks"
-        "nixlab.upgrades"
-        "nixlab.native-apps"
-      ]
-    ) rules.groups
-    ++ [
+  # An exporter's job: every node's, at its address (localhost here).
+  scrapeConfig = exporter: {
+    job_name = exporters.${exporter}.job;
+    static_configs = [
       {
-        name = "nixlab.nodes";
-        rules = [
-          {
-            alert = "NodeDown";
-            expr = ''up{job="node"} == 0'';
-            "for" = "5m";
-            labels.severity = "critical";
-            annotations.summary = "{{ $labels.instance }} isn't answering (is it on?)";
-          }
-          {
-            alert = "NodeFilesystemAlmostFull";
-            expr = ''node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs"} / node_filesystem_size_bytes < 0.1'';
-            "for" = "15m";
-            labels.severity = "warning";
-            annotations.summary = "{{ $labels.instance }}: {{ $labels.mountpoint }} is over 90% full";
-          }
-        ]
-        # Failed units (restic backups and DDNS included): the light flavor's.
-        ++ lib.filter (r: (r.alert or "") == "NodeSystemdUnitFailed") (
-          lib.concatMap (g: g.rules)
-            (import ../../../k8s/platform/core/monitoring-rules-essential.nix { scrapeJobs = [ ]; }).groups
-        )
-        ++ [
-          # Always firing while the pipeline works (the dead man's switch).
-          {
-            alert = "Watchdog";
-            expr = "vector(1)";
-            labels.severity = "none";
-            annotations.summary = "The alerting pipeline works";
-          }
-        ];
+        targets = map (t: "${addressOf byHostname.${t.node}}:${toString t.port}") (
+          lib.filter (t: t.exporter == exporter) mon.targets
+        );
       }
     ];
+  };
 in
 {
-  config = lib.mkIf on (
+  config = lib.mkIf enable (
     lib.mkMerge [
       {
         services.prometheus.exporters.node = {
           enable = true;
-          enabledCollectors = [
-            "systemd"
-            "textfile"
-          ];
-          extraFlags = [ "--collector.textfile.directory=/var/lib/nixlab-metrics" ];
+          enabledCollectors = exporters.node.collectors;
+          extraFlags = [ mon.textfileFlag ];
         };
-        systemd.tmpfiles.rules = [ "d /var/lib/nixlab-metrics 0755 root root -" ];
+        systemd.tmpfiles.rules = [ "d ${exporters.node.textfileDirectory} 0755 root root -" ];
         # node-exporter and the SMART exporter, scraped by the monitoring
         # node only: from its address, or the LAN when it has none (found by
         # mDNS).
         networking.firewall.extraCommands = lib.mkIf (!here && monitor.node != null) ''
           iptables -A nixos-fw -p tcp -s ${
             if monitor.address != null then monitor.address else userVars.lan.subnet
-          } -m multiport --dports 9100,9633 -j nixos-fw-accept
+          } -m multiport --dports ${
+            lib.concatMapStringsSep "," (e: toString e.port) (lib.attrValues exporters)
+          } -j nixos-fw-accept
         '';
       }
       (lib.mkIf here {
         services.prometheus = {
           enable = true;
-          retentionTime = derived.monitoring.retention;
+          retentionTime = mon.retention;
           globalConfig.scrape_interval = "30s";
-          scrapeConfigs = [
-            {
-              job_name = "node";
-              static_configs = [ { targets = map (n: "${addressOf n}:9100") nodes; } ];
-            }
-            # Disk health (every node's smartctl exporter, base/configuration.nix):
-            # what nixlab.disks' alerts read.
-            {
-              job_name = "smartctl";
-              static_configs = [ { targets = map (n: "${addressOf n}:9633") nodes; } ];
-            }
+          # node-exporter, and disk health (every node's smartctl exporter,
+          # base/configuration.nix): what nixlab.disks' alerts read.
+          scrapeConfigs = map scrapeConfig [
+            "node"
+            "smartctl"
           ];
-          rules = [ (builtins.toJSON { inherit groups; }) ];
+          rules = [ (builtins.toJSON { groups = mon.ruleGroups; }) ];
           alertmanagers = [ { static_configs = [ { targets = [ "127.0.0.1:9093" ]; } ]; } ];
           alertmanager = {
             enable = true;

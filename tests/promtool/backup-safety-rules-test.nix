@@ -1,5 +1,5 @@
 # promtool unit tests for the backup-safety alerts in
-# modules/k8s/platform/core/monitoring-rules.nix (the master's backup
+# modules/core/monitoring/rules.nix (the master's backup
 # maintenance and the off-site etcd snapshots, modules/nixos/cluster/
 # backup-safety.nix), run by tests/unit/backup-safety.nix.
 let

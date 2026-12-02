@@ -249,6 +249,6 @@
   # apps with sopsDecrypt).
   secretsFiles = _: { };
 
-  # Its alerts in monitoring-rules.nix start with this.
+  # Its alerts in core/monitoring/rules.nix start with this.
   alertPrefix = "Flux";
 }

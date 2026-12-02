@@ -1,5 +1,5 @@
 # promtool unit tests for the runtime switch's alerts (nixlab.handover in
-# modules/k8s/platform/core/monitoring-rules.nix), run by
+# modules/core/monitoring/rules.nix), run by
 # tests/unit/handover.nix.
 let
   docs = "docs: Switching an app between Kubernetes and native";

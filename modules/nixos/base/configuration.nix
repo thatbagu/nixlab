@@ -86,7 +86,7 @@ in
   '';
 
   # Disk health (SMART) for monitoring. Alerts: nixlab.disks in
-  # k8s/platform/core/monitoring-rules.nix.
+  # core/monitoring/rules.nix.
   services.prometheus.exporters.smartctl = lib.mkIf vars.monitoring.enable {
     enable = true;
     openFirewall = false;
