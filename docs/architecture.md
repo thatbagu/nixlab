@@ -278,6 +278,24 @@ Per runtime:
 
 The routed records stay with ExternalDNS on Kubernetes because their address is the gateway's, which Kubernetes assigns (and differs for lan apps with a LAN gateway); writing them as static records would change what's deployed. The parity test instead checks that the native records name exactly what ExternalDNS publishes plus Pi-hole's own VPN-only records. `tests/unit/core-dns.nix` holds the conformance and parity checks.
 
+The status page is the second (`modules/core/status/`). Shared, the same on both sides:
+
+| Value | |
+|---|---|
+| `host`, `exposure`, `title` | `status.<domain>` (the lab's DNS names it from here natively), `statusPage.exposure`, `<domain>: status` |
+| `endpoints` | the apps it monitors: each one's name, host, health path (its `healthcheck`, `/` by default) and URL, from the implementation's target |
+| `gatus` | Gatus' settings, as both runtimes give them to it: an endpoint per app, checked every minute for a connection and a status below 400 (a refused or timed-out connection has status 0) |
+
+Per runtime:
+
+| | Kubernetes (`kubernetes.nix`) | Native (`native.nix`) |
+|---|---|---|
+| Runs | a webApp in the `status` namespace (`modules/k8s/apps/status-page.nix`), also with `exposure = "none"` (no route) | on the gateway's node (`gateway.node`), on localhost behind its Caddy (`modules/nixos/native/gateway`); only with a route |
+| Monitors | every app's route (`nixlab.routes`: webApps, charts, native apps) at its backend Service, from inside the cluster, by host, grouped by namespace | every native app with a host at its node and port (localhost on the gateway's node: the same address its Caddy proxies to), by app name |
+| Page | header `Status` | Gatus' own header |
+
+The targets differ by runtime (a Service, or a node and port), so the parity test (`tests/unit/core-status.nix`, the same lab pairs as DNS) compares what they lead to: the same apps at the same hosts and health paths with the same checks, every Kubernetes target a Service of the app's at one of its ports, and a native app's Service leading to the node and port the native page checks. The grouping, order and header still differ between the runtimes, as before: making them the same would change what's deployed. There is no alerting on the page: alerts are monitoring's.
+
 ## SOPS secrets
 
 The nodes' secrets live in `secrets.yaml`, encrypted with [SOPS](https://github.com/getsops/sops) + age. The key file location on running nodes is `/persist/etc/sops-nix/keys.txt`. [sops-nix](https://github.com/Mic92/sops-nix) decrypts secrets at activation time.

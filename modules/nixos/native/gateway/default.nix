@@ -54,10 +54,13 @@ let
   vpnIp = derived.vpn.serverIp;
   admins = derived.vpn.addressesOf [ "admin" ];
   # The status page (statusPage.enable): Gatus here, at status.<domain>, a
-  # monitor per native app, checked at its node and port.
-  statusPage = lib.any (r: r.app == null) served;
-  statusPort = 8099;
-  healthchecks = nixidyEnv.config.nixlab.healthchecks or { };
+  # monitor per native app, checked at its node and port; what it monitors
+  # and how is the lab's status page, the same on Kubernetes (core/status/).
+  coreStatus = import ../../../core/status { inherit lib; };
+  status = coreStatus.for {
+    inherit derived userVars;
+    nixidy = nixidyEnv.config;
+  };
   ddnsRecords =
     lib.optional derived.nativeVpn {
       name = "vpn.${userVars.domain}";
@@ -75,7 +78,7 @@ let
         inherit (r) exposure;
         vpnGroups = null;
         responseHeaders = { };
-        target = "127.0.0.1:${toString statusPort}";
+        target = "${status.web.address}:${toString status.web.port}";
       }
     else
       {
@@ -121,12 +124,9 @@ let
         ''
     else
       "";
-  addressOf =
-    a:
-    if a.node == hostname then
-      "127.0.0.1"
-    else
-      (nixlab.nodes.byHostname userVars a.node).address or a.node;
+  # Where a native app is reached from here (the status page's monitors
+  # too).
+  addressOf = coreStatus.implementations.native.addressOf { inherit derived userVars; };
 in
 {
   config = lib.mkIf here {
@@ -169,25 +169,9 @@ in
       );
     };
 
-    services.gatus = lib.mkIf statusPage {
+    services.gatus = lib.mkIf status.enable {
       enable = true;
-      settings = {
-        web = {
-          address = "127.0.0.1";
-          port = statusPort;
-        };
-        ui.title = "${userVars.domain}: status";
-        endpoints = map (a: {
-          name = a.host;
-          url = "http://${addressOf a}:${toString a.port}${healthchecks.${a.name} or "/"}";
-          interval = "1m";
-          # A refused connection has status 0: check it connected.
-          conditions = [
-            "[CONNECTED] == true"
-            "[STATUS] < 400"
-          ];
-        }) withHost;
-      };
+      settings = status.gatus;
     };
 
     security.acme = lib.mkIf cloudflare {

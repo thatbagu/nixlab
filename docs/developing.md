@@ -84,7 +84,7 @@ Platform services are nixidy modules in `modules/k8s/platform/<area>/`, imported
 - An image nixlab runs goes in `pins/images.nix` (by tag and digest), read as `nixlab.images.<name>`: never a literal elsewhere (the `pins` check fails on one).
 - New images must be in `tests/vm/images.json` for the VM tests (they have no internet): `nix run .#update -- vm-images` regenerates it.
 
-Where nixlab offers alternatives (GitOps engine, network stack, gateway), each implements the same interface in its own directory, and a test checks every implementation provides all of it: see [Architecture: Choices behind one interface](./architecture.md#choices-behind-one-interface). The core services, which run on Kubernetes or natively, follow the same pattern across the two runtimes in `modules/core/<service>/` (DNS first): see [Core services behind one interface](./architecture.md#core-services-behind-one-interface).
+Where nixlab offers alternatives (GitOps engine, network stack, gateway), each implements the same interface in its own directory, and a test checks every implementation provides all of it: see [Architecture: Choices behind one interface](./architecture.md#choices-behind-one-interface). The core services, which run on Kubernetes or natively, follow the same pattern across the two runtimes in `modules/core/<service>/` (DNS and the status page so far): see [Core services behind one interface](./architecture.md#core-services-behind-one-interface).
 
 ## Adding a command
 
