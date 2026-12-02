@@ -136,7 +136,10 @@ let
       kubeAm = (kubeValues kube).alertmanager.config;
       # Natively: every node's exporter, at its address from the master.
       nativeTargets =
-        job: (lib.head (lib.findFirst (c: c.job_name == job) null (nativeProm native).scrapeConfigs).static_configs).targets;
+        job:
+        (lib.head
+          (lib.findFirst (c: c.job_name == job) null (nativeProm native).scrapeConfigs).static_configs
+        ).targets;
       addressFromMaster = n': if n'.hostname == "tmaster" then "127.0.0.1" else n'.address;
       ds = nodeExporterSet (kubeObjects kube);
       dsArgs = lib.concatMap (c: c.args or [ ]) ds.spec.template.spec.containers;
@@ -149,7 +152,9 @@ let
 
       # Alertmanager: the same routes (the Watchdog to the dead man's
       # switch) and receivers, the secrets each side's way.
-      (is (n.alertmanager.secretKeys == k.alertmanager.secretKeys) "${name}: the same notification secrets")
+      (is (
+        n.alertmanager.secretKeys == k.alertmanager.secretKeys
+      ) "${name}: the same notification secrets")
       (is (
         unfile nativeSecrets nativeAm == unfile kubeSecrets kubeAm
         && nativeAm == n.alertmanager.config
@@ -161,7 +166,8 @@ let
           "notify"
           "deadmans-switch"
         ]
-        && (lib.findFirst (r: r.matchers == [ "alertname = Watchdog" ]) null nativeAm.route.routes).receiver
+        &&
+          (lib.findFirst (r: r.matchers == [ "alertname = Watchdog" ]) null nativeAm.route.routes).receiver
           == "deadmans-switch"
         &&
           lib.attrNames (lib.findFirst (r: r.name == "notify") null nativeAm.receivers) == [
@@ -172,12 +178,17 @@ let
             "webhook_configs"
           ]
       ) "${name}: every channel's receiver, and the Watchdog feeds the dead man's switch")
-      (is (
-        lib.all (
-          key: lib.hasInfix "${nativeSecrets}${key}" (builtins.toJSON nativeAm)
-        ) n.alertmanager.secretKeys
-        && lib.all (key: lib.hasInfix "${kubeSecrets}${key}" (builtins.toJSON kubeAm)) k.alertmanager.secretKeys
-      ) "${name}: each side reads every secret where it keeps them (systemd credentials, the mounted Secret)")
+      (is
+        (
+          lib.all (
+            key: lib.hasInfix "${nativeSecrets}${key}" (builtins.toJSON nativeAm)
+          ) n.alertmanager.secretKeys
+          && lib.all (
+            key: lib.hasInfix "${kubeSecrets}${key}" (builtins.toJSON kubeAm)
+          ) k.alertmanager.secretKeys
+        )
+        "${name}: each side reads every secret where it keeps them (systemd credentials, the mounted Secret)"
+      )
 
       # The rules.
       (is (
@@ -194,26 +205,32 @@ let
       ) "${name}: each Prometheus loads exactly its runtime's groups")
       (is (
         let
-          failed = g: lib.findFirst (r: (r.alert or "") == "NodeSystemdUnitFailed") null (lib.concatMap (x: x.rules) g);
+          failed =
+            g:
+            lib.findFirst (r: (r.alert or "") == "NodeSystemdUnitFailed") null (lib.concatMap (x: x.rules) g);
         in
         failed (nativeGroups native) != null && failed (nativeGroups native) == failed (kubeGroups kube)
       ) "${name}: the essentials' failed-unit alert, the same natively")
 
       # Every node's exporters, scraped on both sides.
-      (is (lib.all (
-        n':
-        let
-          c = nodeConfig native n';
-          ck = nodeConfig kube n';
-        in
-        c.services.prometheus.exporters.node.enable
-        && c.services.prometheus.exporters.smartctl.enable
-        && ck.services.prometheus.exporters.smartctl.enable
-      ) (nodesOf native)) "${name}: every node runs its exporters (node-exporter in the cluster: a DaemonSet)")
+      (is (lib.all
+        (
+          n':
+          let
+            c = nodeConfig native n';
+            ck = nodeConfig kube n';
+          in
+          c.services.prometheus.exporters.node.enable
+          && c.services.prometheus.exporters.smartctl.enable
+          && ck.services.prometheus.exporters.smartctl.enable
+        )
+        (nodesOf native)
+      ) "${name}: every node runs its exporters (node-exporter in the cluster: a DaemonSet)")
       (is (
         lib.sort lib.lessThan (nativeTargets "node")
         == lib.sort lib.lessThan (map (n': "${addressFromMaster n'}:9100") (nodesOf native))
-        && lib.sort lib.lessThan (nativeTargets "smartctl")
+        &&
+          lib.sort lib.lessThan (nativeTargets "smartctl")
           == lib.sort lib.lessThan (map (n': "${addressFromMaster n'}:9633") (nodesOf native))
         &&
           map (t: t.node) (lib.filter (t: t.exporter == "node") n.targets)
@@ -223,14 +240,17 @@ let
         ds != null
         && lib.any (p: p.containerPort == 9100) dsPorts
         && ds.spec.template.spec.hostNetwork
-        && lib.any (t: (t.operator or "") == "Exists" && !(t ? key)) (ds.spec.template.spec.tolerations or [ ])
+        && lib.any (t: (t.operator or "") == "Exists" && !(t ? key)) (
+          ds.spec.template.spec.tolerations or [ ]
+        )
         && smartJob != null
         && smartJob.kubernetes_sd_configs == [ { role = "node"; } ]
         && (lib.head smartJob.relabel_configs).replacement == "$1:9633"
         && k.targets == n.targets
       ) "${name}: on Kubernetes, node-exporter on every node and every node's smartctl exporter")
       (is (
-        lib.elem n.textfileFlag (nodeConfig native (lib.head (nodesOf native))).services.prometheus.exporters.node.extraFlags
+        lib.elem n.textfileFlag (nodeConfig native (lib.head (nodesOf native)))
+        .services.prometheus.exporters.node.extraFlags
         && lib.elem k.textfileFlag dsArgs
         && lib.hasSuffix coreMonitoring.exporters.node.textfileDirectory n.textfileFlag
         && lib.hasSuffix coreMonitoring.exporters.node.textfileDirectory k.textfileFlag
@@ -269,16 +289,13 @@ in
         lib.sort lib.lessThan (map (g: g.name) coreMonitoring.rules.groups)
         == lib.sort lib.lessThan (lib.attrNames coreMonitoring.runtimesOf)
       ) "every group of rules.nix says which runtimes load it")
-      (is
-        (
-          map (g: g.name) coreMonitoring.sharedGroups == [
-            "nixlab.disks"
-            "nixlab.upgrades"
-            "nixlab.native-apps"
-          ]
-        )
-        "the disks', upgrades' and native apps' alerts on both runtimes"
-      )
+      (is (
+        map (g: g.name) coreMonitoring.sharedGroups == [
+          "nixlab.disks"
+          "nixlab.upgrades"
+          "nixlab.native-apps"
+        ]
+      ) "the disks', upgrades' and native apps' alerts on both runtimes")
       (is
         (
           let
