@@ -135,11 +135,6 @@
       "__functionArgs": {},
       "__functor": "<function>"
     },
-    "sourceRanges": [
-      "192.168.50.0/24",
-      "10.42.0.0/16",
-      "10.8.0.0/24"
-    ],
     "vpnGroupErrors": {
       "__functionArgs": {},
       "__functor": "<function>"
