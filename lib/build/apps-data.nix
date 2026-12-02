@@ -43,7 +43,8 @@ let
 in
 {
   # unit: the systemd unit it runs as (Podman's, or its NixOS module's:
-  # lib/native-state.nix unitOf; without pkgs, the unit named like it).
+  # lib/native-state.nix unitOf; without pkgs, the one it declares, else
+  # the unit named like it).
   native = lib.mapAttrs (
     _: a:
     let
@@ -61,11 +62,11 @@ in
           "podman-${a.name}.service"
         else if withPkgs then
           nativeState.unitOf {
-            inherit (a) name state;
+            inherit (a) name state unit;
             inherit services;
           }
         else
-          "${a.name}.service";
+          "${if a.unit != null then a.unit else a.name}.service";
     }
     // lib.optionalAttrs withPkgs { nativeDirs = dirsOf services a.state; }
   ) config.nixlab.nativeApps;

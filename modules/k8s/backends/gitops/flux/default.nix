@@ -28,6 +28,7 @@
         in
         ''
           set -o pipefail
+          ${import ../wait-crds.nix}
 
           until kubectl get --raw /readyz >/dev/null 2>&1; do
             echo "Waiting for the Kubernetes API..."
@@ -47,7 +48,7 @@
               crds=(CustomResourceDefinition-*.yaml)
               if [ ''${#crds[@]} -gt 0 ]; then
                 kubectl apply --server-side --force-conflicts $(printf -- '-f %s ' "''${crds[@]}")
-                kubectl wait --for=condition=Established --timeout=120s $(printf -- '-f %s ' "''${crds[@]}")
+                wait_established 120 $(printf -- '-f %s ' "''${crds[@]}")
               fi
               kubectl apply --server-side --force-conflicts -f .
             )

@@ -8,6 +8,9 @@ let
   vars = userVars._nixlab.derived;
   enabledUsers = lib.filterAttrs (_: user: user.enabled) vars.wireguardUsers;
   ns = vars.namespaces;
+  # Pi-hole's admin password: which Secret is the lab's DNS' decision
+  # (modules/core/dns adminSecret), the same for both runtimes.
+  piholeAdmin = (import ../../core/dns { inherit lib; }).adminSecret vars;
   # One key of a Secret, from a value in the secrets files.
   entry = namespace: secretName: secretKey: sopsSecretName: {
     inherit
@@ -18,11 +21,12 @@ let
       ;
   };
 in
-# Pi-hole admin/API password: Pi-hole itself and external-dns' Pi-hole provider.
-lib.optionals vars.layers.pihole [
-  (entry ns.pihole "pihole-admin" "password" "pihole_password")
-  (entry ns.dns "externaldns-pihole" "password" "pihole_password")
-]
+# Pi-hole admin/API password: Pi-hole itself (in the cluster, or natively
+# on its node: core.pihole) and external-dns' Pi-hole provider.
+lib.optional (vars.layers.pihole || vars.core.pihole.node != null) (
+  entry piholeAdmin.namespace piholeAdmin.name piholeAdmin.key piholeAdmin.value
+)
+++ lib.optional vars.layers.pihole (entry ns.dns "externaldns-pihole" "password" "pihole_password")
 # The tunnel's token (tunnel.enable), read by the master's tunnel client.
 ++ lib.optional userVars.tunnel.enable (entry "tunnel" "tunnel" "token" "tunnel_token")
 # The WireGuard server's keys and public endpoint (in the cluster, or

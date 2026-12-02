@@ -40,10 +40,10 @@ let
   # Inside a NixOS-module app's running service, on its node (run as root:
   # $1 its unit, $2 the app, $3 the node, then the command): its main
   # process's namespaces, user and group, working directory and environment,
-  # with the node's commands on PATH after the service's own. A module whose
-  # unit nixlab can't name (none named like the app or with its state, e.g.
-  # Nextcloud's: phpfpm-nextcloud and its oneshots): as root on the node,
-  # where its own admin commands (nextcloud-occ) expect to start. (No single
+  # with the node's commands on PATH after the service's own (Nextcloud's:
+  # PHP-FPM's, as root, where nextcloud-occ becomes its user). A module whose
+  # unit nixlab can't name (none named like the app, declared by its catalog
+  # entry, native.unit, or with its state): as root on the node. (No single
   # quotes: it's passed in them.)
   enterService = ''
     unit=$1 app=$2 node=$3; shift 3

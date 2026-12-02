@@ -3,7 +3,12 @@
 # first master), your LAN's DNS with ad blocking, every name the gateway
 # serves pointing at the gateway's node (gateway.node; a vpn app's at the
 # VPN server's address, on the same node). Your devices (the router's DHCP)
-# and the VPN's clients (vars.vpn.dns) use it.
+# and the VPN's clients (vars.vpn.dns) use it. Its admin password is the
+# cluster's (core/dns adminSecret: the generated pihole-admin Secret), read
+# from the same secrets/k8s/ file by sops-nix and handed to Pi-hole FTL as
+# FTLCONF_webserver_api_password, which it hashes at start (nothing in the
+# Nix store; its web server stays off, nixpkgs' default, but the API needs
+# the password the moment it's turned on).
 {
   lib,
   config,
@@ -12,6 +17,7 @@
   nixidyEnv,
   userVars,
   derived,
+  secretsDir ? null,
   ...
 }:
 
@@ -25,9 +31,26 @@ let
   };
   # nixpkgs' copy of each list (no download at boot: it updates with them).
   blocklistFiles.stevenblack = "${pkgs.stevenblack-blocklist}/hosts";
+  admin = labDns.adminSecret;
 in
 {
   config = lib.mkIf here {
+    # The admin password (no secrets/k8s/ yet, before nixlab init: none).
+    sops.secrets.nixlab-pihole-password = lib.mkIf (secretsDir != null) {
+      sopsFile = secretsDir + "/${admin.namespace}/${admin.name}.yaml";
+      format = "yaml";
+      key = "stringData/${admin.key}";
+    };
+    sops.templates."nixlab-pihole.env" = lib.mkIf (secretsDir != null) {
+      content = ''
+        FTLCONF_webserver_api_password=${config.sops.placeholder.nixlab-pihole-password}
+      '';
+      restartUnits = [ "pihole-ftl.service" ];
+    };
+    systemd.services.pihole-ftl.serviceConfig.EnvironmentFile = lib.mkIf (secretsDir != null) [
+      config.sops.templates."nixlab-pihole.env".path
+    ];
+
     services.pihole-ftl = {
       enable = true;
       openFirewallDNS = true;
