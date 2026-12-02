@@ -333,7 +333,6 @@ in
         levels = strs "The levels.";
         routed = function types.bool "The levels the gateway routes.";
         annotation = str "The annotation every route says its level in.";
-        sourceRanges = strs "What \"lan\" lets in: the LAN, the pod network (VPN users reach the gateway masqueraded to the WireGuard pod's address; in-cluster callers come from it too) and the VPN's own subnet (natively, VPN users arrive with their own addresses).";
         vpnSources = function (types.listOf types.str) "What \"vpn\" lets in: every VPN user, or with vpnGroups only those groups' enabled users (by their VPN addresses).";
         default = function types.str "An app's level when it doesn't say: public for a host under one of edge.domains (other domains the gateway serves, e.g. a public website; not domain itself), lan otherwise.";
         of = function (types.functionTo types.raw) "An app's level: its own, else the default for its host.";
@@ -361,7 +360,7 @@ in
         listener = function types.str "A host's HTTPS listener: \"app.example.org\" -> \"https-app-example-org\".";
         passthroughListener = function types.str "A host's TLS passthrough listener.";
         podCidr = str "The pod network: the edge proxy's PROXY protocol is trusted from it.";
-        lanName = str "With Cilium's gateway, lan apps' routes attach to a second Gateway at its own address (lanGatewayIp), which only exposure.sourceRanges reach.";
+        lanName = str "With Cilium's gateway, lan apps' routes attach to a second Gateway at its own address (lanGatewayIp), which only the lan sources reach (core/gateway lanSources).";
         serviceLb = bool "k3s' own service load balancer (servicelb) gives services their addresses: flannel without MetalLB. It masquerades every connection to its pod's address, so the gateway can't see who's connecting through it.";
       };
 
@@ -694,11 +693,6 @@ in
         ];
         routed = level: level == "public" || level == "lan";
         annotation = "nixlab.dev/exposure";
-        sourceRanges = [
-          d.lan.subnet
-          d.gateway.podCidr
-          d.vpn.subnet
-        ];
         vpnSources = groups: if groups == null then [ d.vpn.subnet ] else d.vpn.addressesOf groups;
         default =
           host:

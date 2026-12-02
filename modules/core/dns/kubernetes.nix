@@ -9,15 +9,15 @@
 {
   name = "Pi-hole on Kubernetes (names from ExternalDNS)";
 
-  # Every route's exposure (lib/apps/common.nix exposeRoute), as the gateway
-  # registers them; nixlab's own pages (Pi-hole's, Grafana's, ...) have no
-  # setting.
+  # The gateway's routes (core/gateway/: every route's exposure, as
+  # lib/apps/common.nix exposeRoute registers them); nixlab's own pages
+  # (Pi-hole's, Grafana's, ...) are platform ones.
   routes =
-    { nixidy, ... }:
-    map (e: {
-      inherit (e) hosts exposure;
-      platform = e.setting == null;
-    }) (lib.attrValues nixidy.nixlab.gateway.exposures);
+    args:
+    map (r: {
+      hosts = [ r.host ];
+      inherit (r) exposure platform;
+    }) ((import ../gateway { inherit lib; }).implementations.kubernetes.routes args);
 
   recordsFromRoutes = true;
   gatewayAddress = _: null;

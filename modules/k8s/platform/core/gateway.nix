@@ -12,7 +12,9 @@
 # for apps not moved to routes yet.
 #
 # Who can reach each route (exposure, lib/apps/common.nix exposeRoute): routes
-# register their level in nixlab.gateway.exposures. vpn ones don't reach the
+# register their level in nixlab.gateway.exposures, which the gateway's
+# shared logic reads (modules/core/gateway: the routes, who each lets in,
+# TLS, the redirect, the public names). vpn ones don't reach the
 # gateway at all (the VPN's Caddy serves them: platform/vpn/caddy.nix). With Traefik, a lan
 # route goes through an ipAllowList middleware. Cilium's gateway has no
 # per-route filter, so lan routes attach to a second Gateway (nixlab-lan) at
@@ -42,8 +44,13 @@ let
   };
   gw = vars.gateway;
   inherit (gw) namespace;
-  tls = vars.layers.certManager;
-  lanRoutes = lib.filterAttrs (_: e: e.exposure == "lan") config.nixlab.gateway.exposures;
+  # The gateway's shared values (core/gateway/), its Kubernetes side.
+  shared = (import ../../../core/gateway { inherit lib; }).for {
+    derived = vars;
+    nixidy = config;
+  };
+  tls = shared.tls.enable;
+  lanRoutes = lib.filter (r: r.exposure == "lan") shared.routes;
   # What serves the Gateway API (ingress.implementation): Traefik, or
   # Cilium's own gateway (Envoy in the Cilium agent, behind a LoadBalancer
   # Service Cilium makes for the Gateway).
@@ -53,9 +60,9 @@ let
   # (HTTPS hosts only: Pi-hole's LAN names stay on plain HTTP.)
   allHosts = lib.unique (lib.sort lib.lessThan config.nixlab.gateway.hosts);
   lanHosts = lib.optionals cilium (
-    lib.intersectLists (lib.concatMap (e: e.hosts) (lib.attrValues lanRoutes)) allHosts
+    lib.intersectLists (map (r: r.host) lanRoutes) allHosts
   );
-  lanGateway = cilium && lanRoutes != { };
+  lanGateway = cilium && lanRoutes != [ ];
   hosts = lib.subtractLists lanHosts allHosts;
   # k3s' servicelb masquerades clients to its own pod's address: on one
   # machine Traefik takes ports 80 and 443 on the node itself (host ports,
@@ -63,8 +70,8 @@ let
   hostPorts = vars.gateway.serviceLb && vars.single && !vars.edge.enable;
   # Where lan routes' levels are set, for messages (the platform's own
   # pages, fixed at lan, have none).
-  adjustable = lib.filterAttrs (_: e: e.setting != null) lanRoutes;
-  lanSettings = lib.unique (map (e: e.setting) (lib.attrValues adjustable));
+  adjustable = lib.filter (r: r.setting != null) lanRoutes;
+  lanSettings = lib.unique (map (r: r.setting) adjustable);
   listed = if lanSettings == [ ] then "nixlab's own pages" else lib.concatStringsSep ", " lanSettings;
   passthroughHosts = lib.unique (lib.sort lib.lessThan config.nixlab.gateway.passthroughHosts);
 
@@ -197,7 +204,7 @@ let
         description = "nixlab: lan apps, only from the LAN, the pod network and the VPN";
         service = {
           type = "LoadBalancer";
-          loadBalancerSourceRanges = vars.exposure.sourceRanges;
+          loadBalancerSourceRanges = shared.lanSources;
           loadBalancerSourceRangesPolicy = "Allow";
         };
       };
@@ -374,7 +381,7 @@ let
     # Only for nixlab's middlewares: the login's (apps with auth = true) and
     # the lan apps' allow-lists.
     providers.kubernetesCRD = {
-      enabled = config.nixlab.auth.apps != { } || lanRoutes != { };
+      enabled = config.nixlab.auth.apps != { } || lanRoutes != [ ];
       allowCrossNamespace = false;
     };
 
@@ -443,13 +450,13 @@ let
   # Where "lan" can't be told from the internet by address, refuse it.
   lanAssertions = [
     {
-      assertion = lanRoutes == { } || !(vars.gateway.serviceLb && !vars.single);
+      assertion = lanRoutes == [ ] || !(vars.gateway.serviceLb && !vars.single);
       message = "nixlab: exposure = \"lan\" (${listed}) can't be enforced with k3s' own load balancer on several nodes (metallb.enable = false with flannel): it hides the clients' addresses from the gateway. Turn MetalLB on, or use network.stack = \"cilium\".";
     }
     {
       # (The platform's own lan pages, Pi-hole's and Grafana's, have their
       # own passwords; with the tunnel they're reached like public ones.)
-      assertion = adjustable == { } || !userVars.tunnel.enable;
+      assertion = adjustable == [ ] || !userVars.tunnel.enable;
       message = "nixlab: exposure = \"lan\" (${listed}) can't be enforced with the tunnel (tunnel.enable): everything that comes through it reaches the gateway from the master's own address, so the internet looks like your LAN. Set those to \"public\" or \"none\", or turn the tunnel off.";
     }
   ];
@@ -463,12 +470,20 @@ in
             hosts = lib.mkOption { type = lib.types.listOf lib.types.str; };
             exposure = lib.mkOption { type = lib.types.str; };
             setting = lib.mkOption { type = lib.types.nullOr lib.types.str; };
-            # exposure = "vpn": what the VPN's Caddy proxies to, and who it
-            # lets in (null: every VPN user).
-            upstream = lib.mkOption {
-              type = lib.types.nullOr lib.types.str;
-              default = null;
+            # Its (first) backend Service: { name; namespace; port; }.
+            backend = lib.mkOption { type = lib.types.attrsOf lib.types.raw; };
+            # Its first rule's response headers, and whether it's behind
+            # the login (auth = true).
+            responseHeaders = lib.mkOption {
+              type = lib.types.attrsOf lib.types.raw;
+              default = { };
             };
+            auth = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+            };
+            # exposure = "vpn": who the VPN's Caddy lets in (null: every VPN
+            # user).
             vpnGroups = lib.mkOption {
               type = lib.types.nullOr (lib.types.listOf lib.types.str);
               default = null;
@@ -478,7 +493,7 @@ in
       );
       default = { };
       internal = true;
-      description = "Every route's exposure (lib/apps/common.nix exposeRoute), by <namespace>/<name>: its hosts, its level and where that's set (null: fixed, a platform page); for \"vpn\", the Service the VPN's Caddy proxies to and the VPN groups it lets in.";
+      description = "Every route's exposure (lib/apps/common.nix exposeRoute), by <namespace>/<name>: its hosts, its level and where that's set (null: fixed, a platform page), its backend Service, response headers and login; for \"vpn\", the VPN groups it lets in.";
     };
     hosts = lib.mkOption {
       type = lib.types.listOf lib.types.str;
@@ -498,12 +513,8 @@ in
     };
   };
 
-  # (The routes' vpn names, the way the lab's DNS reads them: core/dns/.)
-  config.nixlab.gateway.vpnHosts =
-    let
-      dns = import ../../../core/dns { inherit lib; };
-    in
-    dns.vpnHostsOf (dns.implementations.kubernetes.routes { nixidy = config; });
+  # (The routes' vpn names: core/gateway/.)
+  config.nixlab.gateway.vpnHosts = shared.vpnHosts;
 
   # Cilium's gateway (ingress.implementation = "cilium"): the
   # Gateway and its routes, plus the Gateway API CRDs.
@@ -532,7 +543,7 @@ in
         gateway
       ]
       ++ lib.optionals lanGateway lanGatewayObjects
-      ++ lib.optional tls httpsRedirect
+      ++ lib.optional shared.redirect httpsRedirect
     );
   };
 
@@ -550,7 +561,7 @@ in
       gatewayApiCrds
     ]
     ++ map builtins.toJSON (
-      [ gateway ] ++ lib.optional tls httpsRedirect ++ lib.optional vars.edge.enable edgeOnly
+      [ gateway ] ++ lib.optional shared.redirect httpsRedirect ++ lib.optional vars.edge.enable edgeOnly
     );
   };
 }
