@@ -12,11 +12,11 @@ let
   # the public apps' hosts (exposure = "public"; lan ones get no public
   # record: Pi-hole resolves them on the LAN), your own; the same on both
   # runtimes (core/gateway/ ddns).
-  records =
-    ((import ../../../core/gateway { inherit lib; }).for {
-      derived = vars;
-      nixidy = config;
-    }).ddns.records;
+  gateway = (import ../../../core/gateway { inherit lib; }).for {
+    derived = vars;
+    nixidy = config;
+  };
+  inherit (gateway.ddns) records;
 
   cronJobResource = {
     apiVersion = "batch/v1";
