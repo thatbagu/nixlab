@@ -183,7 +183,7 @@ let
       ports = [
         {
           name = "wireguard";
-          port = vpn.port;
+          inherit (vpn) port;
           targetPort = vpn.port;
           protocol = "UDP";
         }

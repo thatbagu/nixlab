@@ -324,7 +324,7 @@ in
       #   public  anyone: no allow-list, a public DNS record (DDNS) with Cloudflare
       #   lan     your LAN and the VPN: an allow-list by client address, no public record
       #   vpn     only VPN users (vpnGroups: only those groups'): no gateway route,
-      #           served by the VPN's own Caddy at its address (platform/vpn/wireguard.nix;
+      #           served by the VPN's own Caddy at its address (platform/vpn/caddy.nix;
       #           natively the gateway's Caddy, only to the VPN), no public record
       #   none    no route at all
       # Every route says its level in an annotation; Pi-hole's ExternalDNS

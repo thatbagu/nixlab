@@ -13,7 +13,7 @@
 #
 # Who can reach each route (exposure, lib/apps/common.nix exposeRoute): routes
 # register their level in nixlab.gateway.exposures. vpn ones don't reach the
-# gateway at all (the VPN's Caddy serves them: platform/vpn/wireguard.nix). With Traefik, a lan
+# gateway at all (the VPN's Caddy serves them: platform/vpn/caddy.nix). With Traefik, a lan
 # route goes through an ipAllowList middleware. Cilium's gateway has no
 # per-route filter, so lan routes attach to a second Gateway (nixlab-lan) at
 # its own address (lanGatewayIp), whose Service lets only the LAN, the pod
