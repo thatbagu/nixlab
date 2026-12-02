@@ -12,6 +12,9 @@
 # vpn.node = gateway.node: vars/derived.nix exposure.errors): Caddy
 # answers them only to the VPN's subnet (or their vpnGroups' users), and
 # every VPN peer may reach this machine's VPN address on 80/443 for them.
+# What it serves, to whom, with which certificates, and the public names:
+# the gateway's shared values (modules/core/gateway), the same on
+# Kubernetes.
 {
   lib,
   nixlab,
@@ -30,87 +33,46 @@ let
   inherit (derived) cloudflare;
 
   withHost = lib.filter (a: a.host != null) (lib.attrValues nixidyEnv.config.nixlab.nativeApps);
-  # What Caddy serves: every routed app (exposure = "none": no route, no
-  # name, no certificate), then the status page; the same list the lab's
-  # DNS names (core/dns/native.nix).
-  served = (import ../../../core/dns { inherit lib; }).implementations.native.routes {
-    inherit userVars;
+  # The gateway's shared values (core/gateway/), its native side: what
+  # Caddy serves (every routed native app, then the status page; the same
+  # list the lab's DNS names), who each route lets in (lan: your LAN, the
+  # VPN and this machine; vpn: its vpnGroups' users, or every VPN user),
+  # the certificates, the public names.
+  gw = (import ../../../core/gateway { inherit lib; }).for {
+    inherit derived userVars;
     nixidy = nixidyEnv.config;
   };
-  # What "lan" lets in: your LAN, the VPN (natively, VPN users arrive with
-  # their own addresses) and this machine. Caddy sees each client's own
-  # address (no proxy in front of it).
-  lanRanges = [
-    derived.lan.subnet
-    derived.vpn.subnet
-    "127.0.0.1/8"
-    "::1"
-  ];
+  inherit (gw) routes;
+  letsencrypt = gw.tls.mode == "letsencrypt";
   # vpn apps: reached at this machine's VPN address, where every peer may
   # connect (the firewall rule below), so lan apps refuse other peers than
   # admins there: those reach lan apps only at addresses their group's
   # allowedNetworks include, as before (the LAN address, normally).
   vpnRoutes = lib.filter (r: r.exposure == "vpn") routes;
-  # Who each one lets in (its vpnGroups' users, or every VPN user): the
-  # VPN's sites (core/vpn/), the same on Kubernetes.
-  vpnSites = lib.listToAttrs (
-    map (s: lib.nameValuePair s.host s)
-      ((import ../../../core/vpn { inherit lib; }).for {
-        inherit derived userVars;
-        nixidy = nixidyEnv.config;
-      }).sites
-  );
   vpnIp = derived.vpn.serverIp;
   admins = derived.vpn.addressesOf [ "admin" ];
   # The status page (statusPage.enable): Gatus here, at status.<domain>, a
   # monitor per native app, checked at its node and port; what it monitors
   # and how is the lab's status page, the same on Kubernetes (core/status/).
-  coreStatus = import ../../../core/status { inherit lib; };
-  status = coreStatus.for {
+  status = (import ../../../core/status { inherit lib; }).for {
     inherit derived userVars;
     nixidy = nixidyEnv.config;
   };
-  ddnsRecords =
-    lib.optional derived.nativeVpn {
-      name = "vpn.${userVars.domain}";
-      zone = userVars.domain;
-      proxied = false;
-    }
-    # Public apps: their hosts at your public IP (lan ones get no record).
-    ++ map (r: derived.ddns.recordFor r.host) (lib.filter (r: r.exposure == "public") routes);
-  ddnsAll = derived.ddns.merge ddnsRecords;
-  routes = map (
-    r:
-    if r.app == null then
-      {
-        host = lib.head r.hosts;
-        inherit (r) exposure;
-        vpnGroups = null;
-        responseHeaders = { };
-        target = "${status.web.address}:${toString status.web.port}";
-      }
-    else
-      {
-        inherit (r.app)
-          host
-          exposure
-          vpnGroups
-          responseHeaders
-          ;
-        target = "${addressOf r.app}:${toString r.app.port}";
-      }
-  ) served;
+  # DDNS: the VPN's endpoint (with the VPN on), the public apps' hosts at
+  # your public IP (lan ones get no record), your own (core/gateway/).
+  ddnsAll = gw.ddns.records;
   errors = lib.concatMap (
     a:
     derived.exposure.errors a.name a.exposure
     ++ derived.exposure.vpnGroupErrors a.name a.exposure a.vpnGroups
   ) withHost;
-  # Who a route lets in: lan (with the machine itself), vpn, or anyone.
+  # Who a route lets in (its shared sources: null for anyone); lan routes
+  # also refuse the VPN's other peers at this machine's VPN address.
   guard =
     r:
     if r.exposure == "lan" then
       ''
-        @outside not remote_ip ${lib.concatStringsSep " " lanRanges}
+        @outside not remote_ip ${lib.concatStringsSep " " r.sources}
         respond @outside 403
         ${lib.optionalString (vpnRoutes != [ ]) ''
           @vpn_door {
@@ -121,21 +83,15 @@ let
         ''}
       ''
     else if r.exposure == "vpn" then
-      let
-        inherit (vpnSites.${r.host}) sources;
-      in
-      if sources == [ ] then
+      if r.sources == [ ] then
         "respond 403\n"
       else
         ''
-          @outside not remote_ip ${lib.concatStringsSep " " sources}
+          @outside not remote_ip ${lib.concatStringsSep " " r.sources}
           respond @outside 403
         ''
     else
       "";
-  # Where a native app is reached from here (the status page's monitors
-  # too).
-  addressOf = coreStatus.implementations.native.addressOf { inherit derived userVars; };
 in
 {
   config = lib.mkIf here {
@@ -161,7 +117,7 @@ in
           lib.nameValuePair r.host (
             {
               extraConfig = ''
-                ${lib.optionalString (!cloudflare) "tls internal"}
+                ${lib.optionalString (!letsencrypt) "tls internal"}
                 ${guard r}
                 ${lib.optionalString (r.responseHeaders != { }) ''
                   header {
@@ -172,7 +128,7 @@ in
                 reverse_proxy ${r.target}
               '';
             }
-            // lib.optionalAttrs cloudflare { useACMEHost = r.host; }
+            // lib.optionalAttrs letsencrypt { useACMEHost = r.host; }
           )
         ) routes
       );
@@ -183,7 +139,7 @@ in
       settings = status.gatus;
     };
 
-    security.acme = lib.mkIf cloudflare {
+    security.acme = lib.mkIf letsencrypt {
       acceptTerms = true;
       defaults.email =
         if (userVars.acmeEmail or null) != null then userVars.acmeEmail else "admin@${userVars.domain}";
@@ -203,7 +159,7 @@ in
       format = "yaml";
       key = "stringData/api-token";
     };
-    sops.templates."nixlab-acme-cloudflare.env" = lib.mkIf cloudflare {
+    sops.templates."nixlab-acme-cloudflare.env" = lib.mkIf letsencrypt {
       content = "CF_DNS_API_TOKEN=${config.sops.placeholder.nixlab-cloudflare-token}\n";
     };
 
@@ -253,6 +209,6 @@ in
     environment.persistence."/persist".directories = [
       "/var/lib/caddy"
     ]
-    ++ lib.optional cloudflare "/var/lib/acme";
+    ++ lib.optional letsencrypt "/var/lib/acme";
   };
 }

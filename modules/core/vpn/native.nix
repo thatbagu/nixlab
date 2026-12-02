@@ -7,8 +7,7 @@
 { lib }:
 
 let
-  dns = import ../dns { inherit lib; };
-  status = import ../status { inherit lib; };
+  gateway = import ../gateway { inherit lib; };
 in
 {
   name = "WireGuard natively (the gateway's Caddy for the VPN-only sites)";
@@ -21,36 +20,15 @@ in
     sourceSuffix = "/32";
   };
 
-  # The gateway's routes with exposure = "vpn" (the native apps', the status
-  # page's), proxied to where the gateway's node reaches them.
+  # The gateway's routes with exposure = "vpn" (core/gateway/: the native
+  # apps', the status page's), proxied to where the gateway's node reaches
+  # them.
   sites =
-    {
-      derived,
-      nixidy,
-      userVars,
-    }:
-    let
-      addressOf = status.implementations.native.addressOf { inherit derived userVars; };
-      inherit (status.implementations.native) web;
-    in
-    map
-      (
-        r:
-        if r.app == null then
-          {
-            host = lib.head r.hosts;
-            vpnGroups = null;
-            upstream = "${web.address}:${toString web.port}";
-          }
-        else
-          {
-            inherit (r.app) host vpnGroups;
-            upstream = "${addressOf r.app}:${toString r.app.port}";
-          }
-      )
-      (
-        lib.filter (r: r.exposure == "vpn") (dns.implementations.native.routes { inherit nixidy userVars; })
-      );
+    args:
+    map (r: {
+      inherit (r) host vpnGroups;
+      upstream = r.target;
+    }) (lib.filter (r: r.exposure == "vpn") (gateway.implementations.native.routes args));
 
   # (Single sign-on is Kubernetes only.)
   sso = _: false;

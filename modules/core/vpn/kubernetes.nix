@@ -6,6 +6,9 @@
 # the apps' Services, and single sign-on (Dex, in the same pod).
 { lib }:
 
+let
+  gateway = import ../gateway { inherit lib; };
+in
 {
   name = "WireGuard on Kubernetes (its pod's Caddy for the VPN-only sites)";
 
@@ -17,17 +20,14 @@
     sourceSuffix = "";
   };
 
-  # Each host of a route with exposure = "vpn" (lib/apps/common.nix
-  # exposeRoute): no gateway route, its Service as the upstream.
+  # The gateway's routes with exposure = "vpn" (core/gateway/): no gateway
+  # route, its Service as the upstream.
   sites =
-    { nixidy, ... }:
-    lib.concatMap (
-      e:
-      map (host: {
-        inherit host;
-        inherit (e) upstream vpnGroups;
-      }) e.hosts
-    ) (lib.filter (e: e.exposure == "vpn") (lib.attrValues nixidy.nixlab.gateway.exposures));
+    args:
+    map (r: {
+      inherit (r) host vpnGroups;
+      upstream = r.target;
+    }) (lib.filter (r: r.exposure == "vpn") (gateway.implementations.kubernetes.routes args));
 
   sso = derived: derived.features.sso;
 }

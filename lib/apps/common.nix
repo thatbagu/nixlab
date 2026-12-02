@@ -2,6 +2,9 @@
 # says, and what nixlab.app and nixlab.composeApp share natively.
 { lib, vars }:
 
+let
+  coreGateway = import ../../modules/core/gateway { inherit lib; };
+in
 rec {
   # Kubernetes object, volume and container names (names.nix dnsLabel):
   # a valid one as it is, any other made into one.
@@ -42,8 +45,8 @@ rec {
   };
 
   # A route as its exposure says (vars.nix exposure): annotated with its
-  # level; "none" and "vpn" drop it; "lan" lets only exposure.sourceRanges
-  # in: with Traefik, through an ipAllowList middleware in the route's
+  # level; "none" and "vpn" drop it; "lan" lets only the gateway's lan
+  # sources in (core/gateway lanSources): with Traefik, through an ipAllowList middleware in the route's
   # namespace (first, before a login); with Cilium's gateway (which has no
   # per-route filter), by attaching it to the lan Gateway, whose address
   # only those ranges reach (modules/k8s/platform/core/gateway.nix).
@@ -51,7 +54,9 @@ rec {
   # (first) backend Service (modules/k8s/platform/vpn/caddy.nix), to
   # the VPN users of `vpnGroups` (null: all of them).
   # Returns the objects to deploy (the route, its middleware) and the
-  # route's entry for the gateway (and the VPN).
+  # route's entry for the gateway (and the VPN): what core/gateway's
+  # Kubernetes side reads, its upstream (the first backend), response
+  # headers (the first rule's) and whether it's behind the login.
   # `setting` says where its level is changed, for error messages.
   exposeRoute =
     {
@@ -64,7 +69,9 @@ rec {
     }:
     let
       errors = vars.exposure.errors name exposure ++ vars.exposure.vpnGroupErrors name exposure vpnGroups;
-      backend = lib.head (lib.head route.spec.rules).backendRefs;
+      firstRule = lib.head route.spec.rules;
+      backend = lib.head firstRule.backendRefs;
+      filters = lib.concatMap (r: r.filters or [ ]) route.spec.rules;
       lan = exposure == "lan";
       cilium = vars.ingressImplementation == "cilium";
       middlewareName = "nixlab-lan-${name}";
@@ -81,7 +88,7 @@ rec {
         # it (externalTrafficPolicy Local, or host ports with k3s'
         # servicelb). The address only: not X-Forwarded-For, which anyone
         # can write.
-        spec.ipAllowList.sourceRange = vars.exposure.sourceRanges;
+        spec.ipAllowList.sourceRange = coreGateway.lanSources "kubernetes" vars;
       };
       allowList = {
         type = "ExtensionRef";
@@ -115,11 +122,18 @@ rec {
       gateway.${namespace + "/" + name} = {
         hosts = route.spec.hostnames or [ ];
         inherit exposure setting;
+        backend = {
+          inherit (backend) name port;
+          namespace = backend.namespace or namespace;
+        };
+        responseHeaders = lib.listToAttrs (
+          lib.concatMap (f: map (h: lib.nameValuePair h.name h.value) (f.responseHeaderModifier.set or [ ])) (
+            lib.filter (f: f.type == "ResponseHeaderModifier") (firstRule.filters or [ ])
+          )
+        );
+        auth = lib.any (f: f.type == "ExtensionRef" && f.extensionRef.name == "nixlab-auth") filters;
       }
-      // lib.optionalAttrs (exposure == "vpn") {
-        inherit vpnGroups;
-        upstream = "http://${backend.name}.${backend.namespace or namespace}.svc.cluster.local:${toString backend.port}";
-      };
+      // lib.optionalAttrs (exposure == "vpn") { inherit vpnGroups; };
     };
 
   # An app's HTTPRoute at `host` (null: none) to `backend`, a Service ({
