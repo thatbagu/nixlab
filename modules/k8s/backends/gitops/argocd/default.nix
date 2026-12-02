@@ -40,6 +40,7 @@
       ];
       script = ''
         set -o pipefail
+        ${import ../wait-crds.nix}
 
         until kubectl get --raw /readyz >/dev/null 2>&1; do
           echo "Waiting for the Kubernetes API..."
@@ -59,8 +60,7 @@
         echo "Installing Argo CD..."
         kubectl apply --server-side --force-conflicts \
           -f Namespace-argocd.yaml $(printf -- '-f %s ' CustomResourceDefinition-*.yaml)
-        kubectl wait --for=condition=Established --timeout=120s \
-          $(printf -- '-f %s ' CustomResourceDefinition-*.yaml)
+        wait_established 120 $(printf -- '-f %s ' CustomResourceDefinition-*.yaml)
         kubectl apply --server-side --force-conflicts -f .
 
         echo "Creating the parent Application..."

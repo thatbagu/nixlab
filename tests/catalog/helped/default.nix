@@ -11,5 +11,7 @@
   native = {
     port = 8080;
     nixos = import ./helper.nix;
+    # (Its helper sets up whoami's service: its main unit.)
+    unit = "whoami";
   };
 }

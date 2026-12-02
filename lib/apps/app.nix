@@ -27,6 +27,7 @@
   namespace ? name,
   image ? null, # the container: Kubernetes, or Podman natively
   nixos ? null, # native only: a NixOS module running it instead of `image`
+  unit ? null, # with nixos: its main systemd service, when not named like the app (lib/native-state.nix unitOf)
   state ? { }, # { "/config" = "5Gi"; }: its data (Kubernetes: volume sizes)
   env ? { },
   secretEnv ? { }, # { VAR = { secret; key; }; }
@@ -104,6 +105,7 @@ if runtime == "kubernetes" then
       [
         "runtime"
         "nixos"
+        "unit"
         "state"
         "stateOn"
         "noBackup"
@@ -131,6 +133,7 @@ else
         ++ [
           "image"
           "nixos"
+          "unit"
           "state"
           "noBackup"
         ]
@@ -154,6 +157,7 @@ else
         host
         image
         nixos
+        unit
         syncWave
         secretEnv
         ;

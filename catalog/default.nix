@@ -19,8 +19,11 @@
 #     in vars.nix (checked, and listed in the Settings Reference). Both
 #     sides below get them, with their defaults, in `app`.
 #   native = { port, state (or app: state), noBackup ? [ <state path> ],
-#              nixos = app: <NixOS settings>, extra ? app: <module> };
-#     its NixOS module, as it runs natively.
+#              nixos = app: <NixOS settings>, extra ? app: <module>,
+#              unit ? "<its main systemd service>" };
+#     its NixOS module, as it runs natively. unit: when its module has no
+#     service named like the app nor one with its state (what its backup
+#     stops, its env goes to, nixlab exec enters: lib/native-state.nix).
 #   kubernetes ? app: { image = "<image>"; <nixlab.webApp arguments> }
 #              or app: { chart = "<repo>/<chart>" (a pin in charts/) or
 #                          { repo; chart; version; chartHash; };

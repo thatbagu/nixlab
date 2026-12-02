@@ -47,48 +47,8 @@ let
     overrides = allLayersOff;
   };
   k = "k3s kubectl";
-  apply = pkgs.writeShellApplication {
-    name = "apply-render";
-    runtimeInputs = with pkgs; [
-      kubectl
-      findutils
-      gnugrep
-      gawk
-    ];
-    text = ''
-      # apply-render <env> <for real: yes|no>
-      ENV=$1 real=$2
-      mapfile -t crds < <(find -L "$ENV" -name 'CustomResourceDefinition-*.yaml' | sort)
-      # CRDs for real either way (Argo CD applies them first).
-      for f in "''${crds[@]}"; do kubectl apply --server-side --force-conflicts -f "$f" >/dev/null || { echo "CRD ''${f#"$ENV"/} rejected" >&2; exit 1; }; done
-      kubectl wait --for=condition=Established --timeout=120s "''${crds[@]/#/-f}" >/dev/null
-      mapfile -t namespaces < <(grep -RhoE '^  namespace: [a-z0-9-]+' "$ENV" | awk '{print $2}' | sort -u)
-      for ns in "''${namespaces[@]}"; do
-        kubectl create namespace "$ns" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-      done
-      dry=(); [[ $real == yes ]] || dry=(--dry-run=server)
-      errors=0 count=0
-      while IFS= read -r f; do
-        count=$((count + 1))
-        if ! out=$(kubectl apply "''${dry[@]}" --server-side --force-conflicts -f "$f" 2>&1); then
-          # A Job's template can't change in place; Argo CD runs charts' Jobs
-          # as hooks, deleting and recreating them. So a changed Job is checked
-          # the way it'll be applied: as a new object (a renamed copy).
-          if [[ $(basename "$f") == Job-* && $out == *"field is immutable"* ]] \
-            && sed -E '0,/^  name: /s/^  name: (.*)$/  name: \1-upgrade-check/' "$f" | kubectl create --dry-run=server -f - >/dev/null 2>&1; then
-            continue
-          fi
-          echo "''${f#"$ENV"/}: $out" >&2
-          errors=$((errors + 1))
-        fi
-      # (Not KSOPS' Kustomize files or encrypted Secrets: they aren't
-      # objects as they are, see validate.nix.)
-      done < <(find -L "$ENV" -name '*.yaml' ! -name 'CustomResourceDefinition-*' ! -name '*WebhookConfiguration-*' ! -name kustomization.yaml ! -name ksops.yaml | sort \
-        | while IFS= read -r f; do grep -q '^sops:' "$f" || echo "$f"; done)
-      echo "''${#crds[@]} CRDs, $count objects, $errors rejected"
-      [[ $errors -eq 0 ]]
-    '';
-  };
+  # The render applied to the cluster (apply-render.nix).
+  apply = import ./apply-render.nix { inherit pkgs; };
 in
 testLib.mkVmTest {
   name = "nixlab-upgrade";

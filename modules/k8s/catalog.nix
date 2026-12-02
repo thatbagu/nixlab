@@ -459,7 +459,17 @@ let
         # A login page in front (vars.nix auth; Kubernetes only: nixlab.app
         # refuses it for native apps).
         // lib.optionalAttrs (app.auth or false) { auth = true; }
-        // (if app.runtime == "native" then { nixos = nixosOf name app; } else fallbackImage name app)
+        // (
+          if app.runtime == "native" then
+            {
+              nixos = nixosOf name app;
+              # Its main unit, when its module has none named like it
+              # (native.unit: lib/native-state.nix unitOf).
+              unit = e.native.unit or null;
+            }
+          else
+            fallbackImage name app
+        )
       );
   # An entry without a Kubernetes side of its own, on Kubernetes (allowed:
   # apps.<name>.nixosImage): its NixOS image (lib/oci.nix, built on the

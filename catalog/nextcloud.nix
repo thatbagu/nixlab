@@ -34,6 +34,10 @@
     # Backed up as the dumps (nextcloud-dump), not as the live database
     # files, which a backup copies while they change.
     noBackup = [ "/var/lib/postgresql" ];
+    # Its module has no nextcloud.service: PHP-FPM runs Nextcloud (nginx in
+    # front, oneshots for setup and cron). What its backup stops and
+    # nixlab exec enters.
+    unit = "phpfpm-nextcloud";
     nixos =
       app:
       let

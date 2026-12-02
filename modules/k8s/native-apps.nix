@@ -365,6 +365,11 @@ in
               default = null;
               description = "A NixOS module that runs it (services.<name>, ...).";
             };
+            unit = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              description = "With `nixos`: its main systemd service (without .service), when it isn't the one named like the app or the one with its state (lib/native-state.nix unitOf): what its backup stops, its env goes to and nixlab exec enters.";
+            };
             env = lib.mkOption {
               type = lib.types.attrsOf lib.types.str;
               default = { };

@@ -115,7 +115,7 @@ let
       "podman-${a.name}.service"
     else
       nixlab.nativeState.unitOf {
-        inherit (a) name state;
+        inherit (a) name state unit;
         services = moduleServices.${a.name};
       };
 

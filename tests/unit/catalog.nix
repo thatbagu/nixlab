@@ -290,4 +290,70 @@
           "${name}: both sides' defaults match (native ${builtins.toJSON s.native}, kubernetes ${builtins.toJSON s.kubernetes})"
       ) checked
     );
+
+  # Every catalog entry's main unit (lib/native-state.nix unitOf: what its
+  # native backup stops, its env goes to, nixlab exec enters) is a service
+  # its NixOS module really has, and one that keeps running: Nextcloud's is
+  # phpfpm-nextcloud (native.unit), its module having no nextcloud.service.
+  catalog-units =
+    let
+      inherit (import ../../lib { inherit lib; }) nativeState;
+      unitsOf =
+        extraCatalog:
+        let
+          c = (import ../../lib { inherit lib extraCatalog; }).catalog;
+          native = lib.filterAttrs (_: e: e ? native) c.entries;
+        in
+        lib.mapAttrs (
+          name: e:
+          let
+            k8s = import ../../modules/k8s/catalog.nix {
+              inherit lib extraCatalog;
+              userVars = typedVarsWith extraCatalog (
+                lib.recursiveUpdate baseVars { apps.${name}.enable = true; }
+              );
+            };
+            app = k8s.settingsOf name { enable = true; } // {
+              runtime = "native";
+            };
+            services = nativeState.servicesOf {
+              inherit pkgs;
+              module = c.nixosOf name app;
+              stateVersion = "26.05";
+            };
+            unit = nativeState.unitOf {
+              inherit name services;
+              state = lib.attrNames (c.stateOf name app);
+              unit = e.native.unit or null;
+            };
+          in
+          {
+            inherit unit;
+            # A service that runs (not a oneshot: without native.unit,
+            # Nextcloud's was nextcloud-dump, the first with its state).
+            exists =
+              let
+                svc = services.${lib.removeSuffix ".service" unit} or null;
+              in
+              svc != null && (svc.serviceConfig.Type or "simple") != "oneshot";
+          }
+        ) native;
+      nixlabs = unitsOf null;
+      tests = unitsOf ../catalog;
+    in
+    expect "catalog-units" (
+      [
+        (is (nixlabs.nextcloud.unit == "phpfpm-nextcloud.service")
+          "Nextcloud's main unit is the one it declares (native.unit: phpfpm-nextcloud), not nextcloud-dump (the first service with its state, a oneshot)"
+        )
+        (is (lib.length (lib.attrNames nixlabs) >= 5) "every native entry of nixlab's catalog is checked")
+      ]
+      ++ lib.mapAttrsToList (
+        name: u: is u.exists "${name}: its main unit (${u.unit}) is a running service of its NixOS module"
+      ) nixlabs
+      ++ lib.mapAttrsToList (
+        name: u:
+        is u.exists "${name} (the tests' catalog): its main unit (${u.unit}) is a running service of its NixOS module"
+      ) tests
+    );
 }

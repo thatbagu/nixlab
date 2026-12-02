@@ -34,7 +34,8 @@
 #   upstreams          where Pi-hole forwards the rest (upstreamDns)
 #   blocklists         its ad lists: [{ id; title; }]
 #   vpnDns             the DNS server VPN clients get (vars/derived.nix vpn.dns)
-#   adminSecret        the Secret with Pi-hole's admin password
+#   adminSecret        the Secret with Pi-hole's admin password (adminSecret
+#                      below)
 { lib }:
 
 rec {
@@ -68,6 +69,18 @@ rec {
       title = "Steven Black";
     }
   ];
+
+  # The Secret with Pi-hole's admin password, the same on both runtimes:
+  # generated (`value`: pihole_password, modules/k8s/secrets/values.nix) into
+  # secrets/k8s/<namespace>/<name>.yaml, read by the chart in the cluster
+  # (modules/k8s/platform/dns/pihole.nix) and natively by sops-nix on
+  # Pi-hole's node (modules/nixos/native/pihole).
+  adminSecret = derived: {
+    namespace = derived.namespaces.pihole;
+    name = "pihole-admin";
+    key = "password";
+    value = "pihole_password";
+  };
 
   # The shared values, for the settings (derived: the evaluated settings'
   # _nixlab.derived; userVars: the typed settings) and the render (nixidy:
@@ -108,9 +121,6 @@ rec {
           ) routes;
       upstreams = [ derived.upstreamDns ];
       vpnDns = derived.vpn.dns;
-      adminSecret = {
-        name = "pihole-admin";
-        key = "password";
-      };
+      adminSecret = adminSecret derived;
     };
 }
