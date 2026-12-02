@@ -1,7 +1,7 @@
 # Essential alerts for the light monitoring flavor. The full flavor gets these
 # (and many more) from kube-prometheus-stack's default rules. Plain data like
-# monitoring-rules.nix, given the scrape jobs nixlab configures (job names,
-# for ScrapeJobMissing); `nix flake check` runs their unit tests too.
+# rules.nix, given the scrape jobs nixlab configures (job names, for
+# ScrapeJobMissing); `nix flake check` runs their unit tests too.
 { scrapeJobs }:
 {
   groups = [
@@ -100,7 +100,7 @@
         {
           # Any failed unit: services, and the timers' jobs (restic backups
           # natively, DDNS, ...). Also used without Kubernetes
-          # (modules/nixos/native/monitoring).
+          # (core/monitoring/native.nix).
           alert = "NodeSystemdUnitFailed";
           expr = ''node_systemd_unit_state{state="failed"} == 1'';
           for = "15m";

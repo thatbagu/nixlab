@@ -13,7 +13,7 @@
 #   cli              pkgs -> packages for the master
 #   monitoring       { serviceMonitor, scrapeService, namespace } ->
 #                    { objects; scrapeConfigs; kubeStateMetrics; }
-#   alertPrefix      its alerts' names start with it (monitoring-rules.nix)
+#   alertPrefix      its alerts' names start with it (core/monitoring/rules.nix)
 #   sopsKey          { namespace; entry; }: where the master puts the age key
 #                    (Secret sops-age) for it to decrypt Secrets with
 #   secretsFiles     { app, objectFiles, encryptedFiles } -> extra files the

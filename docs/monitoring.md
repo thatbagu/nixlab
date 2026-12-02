@@ -60,7 +60,7 @@ The light flavor's essential standard alerts (the full flavor has the chart's eq
 | `PrometheusRuleFailures` / `PrometheusConfigReloadFailed` / `AlertmanagerConfigReloadFailed` | rules fail to evaluate / a new configuration doesn't load |
 | `NodeSystemdUnitFailed` | a systemd unit on a node failed for 15 minutes (the full flavor's `NodeSystemdServiceFailed`; without Kubernetes too) |
 
-The rules are in `modules/k8s/platform/core/monitoring-rules.nix` (the light flavor's essentials in `monitoring-rules-essential.nix`); `nix flake check` validates them and runs their unit tests (`tests/promtool/monitoring-rules-test.nix`: synthetic metrics in, expected alerts out). Add your own there, with a test.
+The rules are in `modules/core/monitoring/rules.nix` (the light flavor's essentials in `rules-essential.nix` next to it), the same on Kubernetes and natively: which groups each runtime loads is the table `runtimesOf` in `modules/core/monitoring/default.nix` (the disks', the upgrades' and the native apps' on both; the rest need Kubernetes), and without Kubernetes the nodes' own (`NodeDown`, ...) are in `native.nix` there. `nix flake check` validates them and runs their unit tests (`tests/promtool/monitoring-rules-test.nix`: synthetic metrics in, expected alerts out). Add your own there, with a test.
 
 Disk health comes from the disks themselves (SMART): with monitoring on, every node runs [smartctl_exporter](https://github.com/prometheus-community/smartctl_exporter) and Prometheus reads it at each node's address. The node firewall lets node-exporter (9100) and the SMART exporter (9633) answer only the nodes' own addresses (or `lan.subnet` when a node has no fixed address). Check a disk by hand with `sudo smartctl -a /dev/sda` on its node.
 

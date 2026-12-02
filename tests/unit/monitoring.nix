@@ -121,10 +121,10 @@
     pkgs.runCommand "monitoring-rules"
       {
         nativeBuildInputs = [ pkgs.prometheus.cli ];
-        rules = builtins.toJSON (import ../../modules/k8s/platform/core/monitoring-rules.nix);
+        rules = builtins.toJSON (import ../../modules/core/monitoring/rules.nix);
         tests = builtins.toJSON (import ../promtool/monitoring-rules-test.nix);
         essentialRules = builtins.toJSON (
-          import ../../modules/k8s/platform/core/monitoring-rules-essential.nix {
+          import ../../modules/core/monitoring/rules-essential.nix {
             scrapeJobs = [
               "longhorn"
               "cert-manager"

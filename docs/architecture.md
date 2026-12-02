@@ -296,6 +296,27 @@ Per runtime:
 
 The targets differ by runtime (a Service, or a node and port), so the parity test (`tests/unit/core-status.nix`, the same lab pairs as DNS) compares what they lead to: the same apps at the same hosts and health paths with the same checks, every Kubernetes target a Service of the app's at one of its ports, and a native app's Service leading to the node and port the native page checks. The grouping, order and header still differ between the runtimes, as before: making them the same would change what's deployed. There is no alerting on the page: alerts are monitoring's.
 
+Monitoring is the third (`modules/core/monitoring/`). The rules and Alertmanager's configuration are plain data next to it (`rules.nix`, `rules-essential.nix`, `alertmanager.nix`, which `tests/promtool/` tests as they are). Shared, the same on both sides:
+
+| Value | |
+|---|---|
+| `alertmanager` | the routes (the `Watchdog` to the dead man's switch, or nowhere), the receivers (`monitoring.alerts`: Telegram, Discord, email, webhook, ntfy), the inhibitions, and the notification Secret's keys they read |
+| `sharedGroups` | the alert groups both runtimes load: `runtimesOf` says, for every group of `rules.nix`, which runtimes load it (the disks', the nightly upgrades' and the native apps' on both; backups, Longhorn, certificates, GitOps and the runtime switch need Kubernetes) |
+| `exporters`, `targets` | what runs on every node (node-exporter with the systemd and textfile collectors, nixlab's textfile metrics in `/var/lib/nixlab-metrics`; smartctl_exporter) and their ports; every node's exporters as logical targets |
+| `apps` | the native apps whose health (`nixlab_native_app_up`) reaches their node's node-exporter |
+| `retention`, `secretName` | how long Prometheus keeps samples; the notification Secret (natively, the same SOPS file) |
+
+Per runtime:
+
+| | Kubernetes (`kubernetes.nix`) | Native (`native.nix`) |
+|---|---|---|
+| Runs | the monitoring namespace's charts (`modules/k8s/platform/core/monitoring.nix`): the light flavor's prometheus chart, or kube-prometheus-stack | Prometheus and Alertmanager on `monitoring.node` (`modules/nixos/native/monitoring`), the exporters on every node |
+| Its own rules | the light flavor: the essentials (with `ScrapeJobMissing` over its scrape jobs); the full flavor: the chart's rules but nixlab's `KubeJobFailed`. Only the GitOps controller in use's alerts | `nixlab.nodes`: `NodeDown`, `NodeFilesystemAlmostFull`, the essentials' `NodeSystemdUnitFailed`, its `Watchdog` |
+| Secrets | the Secret, mounted at `/etc/alertmanager/secrets/alertmanager-notifications/` | systemd credentials |
+| Scrapes a node | node-exporter as a DaemonSet (the host's root at `/host/root`), smartctl at each Kubernetes node's address | each node's address (localhost on its own) |
+
+The parity test (`tests/unit/core-monitoring.nix`, the same lab pairs as DNS, with every channel on) checks that both sides give Alertmanager the same routes, receivers and inhibitions (only the secret files' directory differs), load the shared groups identically and the Kubernetes-only ones only on Kubernetes, and scrape every node's node-exporter and smartctl exporter, with the textfile metrics. The runtimes' own rules still differ, as before (natively, `NodeFilesystemAlmostFull` and the `Watchdog`'s summary are its own): making them the same would change what's deployed.
+
 ## SOPS secrets
 
 The nodes' secrets live in `secrets.yaml`, encrypted with [SOPS](https://github.com/getsops/sops) + age. The key file location on running nodes is `/persist/etc/sops-nix/keys.txt`. [sops-nix](https://github.com/Mic92/sops-nix) decrypts secrets at activation time.

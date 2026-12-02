@@ -31,8 +31,7 @@
 #   gatus          Gatus' settings: web, ui, an endpoint per app, each
 #                  checked every minute for a connection and a status < 400
 # (No alerting: the page only shows. Alerts are monitoring's:
-# modules/k8s/platform/core/monitoring-rules.nix, modules/nixos/native/
-# monitoring.)
+# modules/core/monitoring.)
 { lib }:
 
 rec {

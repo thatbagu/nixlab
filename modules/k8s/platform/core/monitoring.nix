@@ -2,6 +2,7 @@
   lib,
   charts,
   vars,
+  userVars,
   nixlab,
   ...
 }:
@@ -10,42 +11,40 @@
 # Alertmanager, Grafana, node-exporter, kube-state-metrics) tuned for k3s, plus
 # nixlab's own alerts (disk flush stalls, backups, Longhorn, certificates,
 # Argo CD or Flux) and notification channels whose secrets come from SOPS.
+# What it alerts on, whom it tells and what it scrapes on every node is
+# monitoring's, the same natively (core/monitoring/); here, how the charts
+# run it.
 let
   m = vars.monitoring;
-  a = m.alerts;
   namespace = vars.namespaces.monitoring;
+
+  # The rules, Alertmanager's routes and receivers, the nodes' exporters
+  # (core/monitoring/), given the light flavor's own scrape jobs
+  # (ScrapeJobMissing).
+  mon = (import ../../../core/monitoring { inherit lib; }).for {
+    derived = vars;
+    inherit userVars;
+    scrapeJobs = map (j: j.job_name) lightScrapeConfigs;
+  };
 
   # Alertmanager reads notification secrets from files: the Secret is mounted
   # at /etc/alertmanager/secrets/<name>/<key>, so values never sit in its
   # config (or in git).
-  secretName = "alertmanager-notifications";
-  secretFile = key: "/etc/alertmanager/secrets/${secretName}/${key}";
-  anyNotifySecret =
-    a.telegram.enable
-    || a.discord.enable
-    || a.email.enable
-    || a.webhook.enable
-    || a.ntfy.enable
-    || a.deadMansSwitch.enable;
-
-  alertmanagerConfig =
-    (import ./alertmanager-config.nix {
-      inherit lib secretFile;
-      alerts = a;
-    }).config;
+  inherit (mon) secretName;
+  anyNotifySecret = mon.alertmanager.secretKeys != [ ];
+  alertmanagerConfig = mon.alertmanager.config;
 
   # Each node's last nightly upgrade (modules/nixos/base/auto-upgrade writes
-  # it there), for the NixlabUpgradeFailed alert.
-  textfileArg = "--collector.textfile.directory=/host/root/var/lib/nixlab-metrics";
-  # And the nodes' failed systemd units (NodeSystemdUnitFailed, the full
-  # flavor's NodeSystemdServiceFailed): the systemd collector asks systemd
-  # over the host's D-Bus socket, through the host's root mounted read-only
-  # at /host/root (hostRootFsMount, on by default).
+  # it there), for the NixlabUpgradeFailed alert; and the nodes' failed
+  # systemd units (NodeSystemdUnitFailed, the full flavor's
+  # NodeSystemdServiceFailed): the systemd collector asks systemd over the
+  # host's D-Bus socket, through the host's root mounted read-only at
+  # /host/root (hostRootFsMount, on by default). (textfile is on by default.)
   nodeExporter = {
     extraArgs = [
-      textfileArg
-      "--collector.systemd"
-    ];
+      mon.textfileFlag
+    ]
+    ++ map (c: "--collector.${c}") (lib.remove "textfile" mon.exporters.node.collectors);
     env.DBUS_SYSTEM_BUS_ADDRESS = "unix:path=/host/root/run/dbus/system_bus_socket";
   };
 
@@ -67,13 +66,13 @@ let
       kubeProxy = false;
       windows = false;
     };
-    # Replaced by nixlab's (monitoring-rules-essential.nix), which forgets a
+    # Replaced by nixlab's (core/monitoring/kubernetes.nix), which forgets a
     # scheduled job's failed run once a later run succeeded.
     defaultRules.disabled.KubeJobFailed = true;
     windowsMonitoring.enabled = false;
 
     prometheus.prometheusSpec = {
-      inherit (m) retention;
+      inherit (mon) retention;
       # Pick up every ServiceMonitor/PodMonitor/PrometheusRule, not only the
       # chart's own.
       serviceMonitorSelectorNilUsesHelmValues = false;
@@ -220,27 +219,13 @@ let
     https = true;
   });
 
-  # nixlab's alerts, on top of the chart's standard Kubernetes/node ones.
-  # The GitOps alerts of the controller in use (Argo CD's or Flux's) only.
-  rules =
-    let
-      all = import ./monitoring-rules.nix;
-      others = lib.filter (e: engine == null || e.alertPrefix != engine.alertPrefix) (
-        lib.attrValues (import ../../backends/gitops { inherit lib; }).engines
-      );
-      gitops = r: !(lib.any (e: lib.hasPrefix e.alertPrefix r.alert) others);
-    in
-    all // { groups = map (g: g // { rules = lib.filter gitops g.rules; }) all.groups; };
-
   # --- light flavor -----------------------------------------------------------
   # prometheus-community/prometheus: a plain Prometheus server (no operator, no
   # Grafana, no sidecars), Alertmanager, node-exporter and kube-state-metrics.
   # Same nixlab alerts and notification channels; the essential standard
-  # alerts (and the Watchdog) come from monitoring-rules-essential.nix, which
-  # also alerts when one of nixlab's scrape jobs finds nothing to scrape.
-  essentialRules = import ./monitoring-rules-essential.nix {
-    scrapeJobs = map (j: j.job_name) lightScrapeConfigs;
-  };
+  # alerts (and the Watchdog) come from core/monitoring/rules-essential.nix,
+  # which also alerts when one of nixlab's scrape jobs finds nothing to
+  # scrape.
 
   # Scrape the platform's metrics endpoints (no ServiceMonitors without the
   # operator): keep the endpoints of one Service port in one namespace.
@@ -283,16 +268,16 @@ let
   # Disk health (SMART) from every node: smartctl_exporter runs on the nodes
   # themselves (it needs raw disk access; modules/nixos/base/configuration.nix),
   # reached at each node's address (modules/nixos/base/configuration.nix opens
-  # 9633 to the LAN).
+  # its port to the LAN).
   smartScrape = {
-    job_name = "smartctl";
+    job_name = mon.exporters.smartctl.job;
     scrape_interval = "60s";
     kubernetes_sd_configs = [ { role = "node"; } ];
     relabel_configs = [
       {
         source_labels = [ "__address__" ];
         regex = "([^:]+)(:[0-9]+)?";
-        replacement = "$1:9633";
+        replacement = "$1:${toString mon.exporters.smartctl.port}";
         target_label = "__address__";
       }
       {
@@ -339,7 +324,7 @@ let
 
   lightValues = {
     server = {
-      inherit (m) retention;
+      inherit (mon) retention;
       persistentVolume = {
         enabled = true;
         inherit (vars) storageClass;
@@ -360,7 +345,8 @@ let
         evaluation_interval = "60s";
       };
     };
-    serverFiles."alerting_rules.yml".groups = rules.groups ++ essentialRules.groups;
+    # nixlab's rules (the GitOps controller in use's) and the essentials.
+    serverFiles."alerting_rules.yml".groups = mon.ruleGroups;
     # The chart pastes this under scrape_configs: one YAML list item per job
     # (a JSON object is valid YAML).
     extraScrapeConfigs = lib.concatMapStrings (job: "- ${builtins.toJSON job}\n") lightScrapeConfigs;
@@ -413,19 +399,8 @@ let
       inherit namespace;
     };
     # The full flavor gets kube-prometheus-stack's rules, except KubeJobFailed:
-    # nixlab's own replaces it.
-    spec =
-      rules
-      // lib.optionalAttrs (m.flavor != "light") {
-        groups = rules.groups ++ [
-          {
-            name = "nixlab.jobs";
-            rules = lib.filter (r: (r.alert or "") == "KubeJobFailed") (
-              lib.concatMap (g: g.rules) essentialRules.groups
-            );
-          }
-        ];
-      };
+    # nixlab's own replaces it (core/monitoring/kubernetes.nix).
+    spec.groups = mon.ruleGroups;
   };
   # https://grafana.<domain> through the gateway (full flavor only).
   grafanaHost = "grafana.${vars.domain}";

@@ -1,6 +1,7 @@
 # nixlab's own Prometheus alerts (on top of kube-prometheus-stack's standard
-# Kubernetes and node alerts). Plain data: the monitoring module wraps it in a
-# PrometheusRule, and `nix flake check` validates it with promtool.
+# Kubernetes and node alerts). Plain data: which runtime loads which group is
+# core/monitoring/default.nix's `runtimesOf`; `nix flake check` validates them
+# with promtool (tests/promtool/).
 {
   groups = [
     {
