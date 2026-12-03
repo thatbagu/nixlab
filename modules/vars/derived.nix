@@ -379,9 +379,9 @@ in
         clients = value (types.listOf types.raw) "Extra OIDC clients for your apps: [ { id; name ? id; redirectURIs; public ? false; namespace ? id; } ]. A client that isn't public gets a generated secret.";
         identityOf = function (types.functionTo types.str) "The identity a VPN user signs in as (wireguardUsers.<name>.ssoUser, default their name): what the VPN's Caddy vouches for to Dex.";
         reservedUsers = strs "Local admin accounts apps make (Nextcloud's, Forgejo's): no VPN user's identity.";
-        valueName = function types.str "A confidential client's secret: one generated value, in the Secret sso-<id> (key client-secret) in the client's namespace, for the app, and in wireguard-secrets (secretKey) for Dex, which reads it from its environment (secretEnv).";
+        valueName = function types.str "A confidential client's secret: one generated value, in the Secret sso-<id> (key client-secret) in the client's namespace, for the app, and in dex-client-<id> (key client-secret; in wireguard-secrets, key secretKey, in labs from before) for Dex, which reads it from its environment (secretEnv).";
         secretName = function types.str "The client's Secret.";
-        secretKey = function types.str "Its key in wireguard-secrets.";
+        secretKey = function types.str "Its key in wireguard-secrets (labs from before: new clients get dex-client-<id>).";
         secretEnv = function types.str "Dex's environment variable for it.";
       };
 
