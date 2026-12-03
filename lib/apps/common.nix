@@ -247,6 +247,7 @@ rec {
     "healthcheck"
     # (Who may connect to it on Kubernetes: natively the node's firewall.)
     "allowFrom"
+    "calls"
     "isolation"
   ];
 

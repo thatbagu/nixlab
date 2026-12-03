@@ -310,6 +310,7 @@ let
     }
     # Who else may connect to it (lib/apps/isolation.nix), when set.
     // lib.optionalAttrs (app ? allowFrom) { inherit (app) allowFrom; }
+    // lib.optionalAttrs (app ? calls) { inherit (app) calls; }
     // lib.optionalAttrs (app ? isolation) { inherit (app) isolation; };
   # webApp arguments merged: lists joined, attrsets merged, else the last.
   mergeArgs = builtins.zipAttrsWith (
@@ -619,6 +620,7 @@ let
             "node"
             "auth"
             "allowFrom"
+            "calls"
           ]
       );
       # Its Kubernetes side of its own (chart or image): the platform's part
@@ -638,6 +640,7 @@ let
         "storage"
         "storageNoBackup"
         "allowFrom"
+        "calls"
         "isolation"
       ];
       sideErrors =
@@ -658,6 +661,7 @@ let
                   "auth"
                   "node"
                   "allowFrom"
+                  "calls"
                   "isolation"
                 ]
               then

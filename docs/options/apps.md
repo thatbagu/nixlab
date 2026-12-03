@@ -9,10 +9,12 @@ The apps nixlab ships, and the App Catalog's (apps.&lt;name&gt;.enable). Your ow
 
 Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.enable = true.
 
-- **`apps.<name>.allowFrom`**: On Kubernetes: the namespaces (another app's: its name) whose pods may connect to this app, besides the gateway, the VPN, the status page and monitoring (apps are isolated from each other: networkPolicies). Default: none.
+- **`apps.<name>.allowFrom`**: On Kubernetes: the apps (or namespaces) whose pods may connect to this app, besides the gateway, the VPN, the status page and monitoring (apps are isolated from each other: networkPolicies). An unknown name is an error. Default: none.
   <br>*null or (list of string)*, default `null`
 - **`apps.<name>.auth`**: A login page in front of the app (vars.nix auth: only people in auth.allowedEmails get in). Kubernetes only. For apps with a login of their own, and not for apps reached by other clients than a browser (e.g. Forgejo: git over HTTPS couldn't get through).
   <br>*boolean*, default `false`
+- **`apps.<name>.calls`**: On Kubernetes: the apps this app connects to; each of them lets it in (as if it named this app in its allowFrom), so the dependency is written once, here. An unknown name is an error. Default: none.
+  <br>*null or (list of string)*, default `null`
 - **`apps.<name>.enable`**: Run this catalog app.
   <br>*boolean*, default `false`
 - **`apps.<name>.exposure`**: Who can reach it: "public" (anyone; a public DNS record with Cloudflare), "lan" (your LAN and the VPN, by client address), "vpn" (only VPN users, through the VPN: needs vpn.enable), "none" (no route). Default: the catalog entry's (most are "lan"), or "public" for a host under one of edge.domains.
