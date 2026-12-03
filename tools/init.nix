@@ -245,13 +245,13 @@ in
         3. For each node, master first: boot it from any Linux USB with SSH
            (e.g. the NixOS installer, then passwd), and from here run
              nixlab install <node> root@<its IP>
-           It reads the hardware config, installs, and reboots the node; commit
-           hosts/<hostname>/ afterwards. Argo CD installs itself on the master's
-           first boot and deploys everything.
+           It reads the hardware config, installs, reboots the node, and
+           commits and pushes hosts/<hostname>/. Argo CD installs itself on the
+           master's first boot and deploys everything.
 
         Add apps:      nixlab new-app <name> <image> <port>
         Add VPN users: nixlab add-wg-user <name>
-        Add a node:    nixlab install <node> root@<IP>
+        Add a node:    nixlab add-node <name> root@<IP>
         Preview:       nixlab render
     EOF
   '';
