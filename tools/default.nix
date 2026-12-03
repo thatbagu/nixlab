@@ -228,9 +228,9 @@ let
       }
       {
         name = "secrets";
-        usage = "nixlab secrets list | sync [--yes] | set <value> [--generate] [--force] | get <value>";
+        usage = "nixlab secrets list | sync [--yes | --generated-only] | set <value> [--generate] [--force] | get <value>";
         about = "The cluster's Kubernetes Secrets (secrets/k8s/)";
-        details = "list: every value and where it comes from. sync: create what's missing (run it after turning something on). set/get: one value, in every Secret that carries it.";
+        details = "list: every value and where it comes from. sync: create what's missing, asking only for values from elsewhere (--generated-only: only generated values, no key needed, as the render workflow does on every push). set/get: one value, in every Secret that carries it.";
       }
       {
         name = "rekey";

@@ -23,7 +23,9 @@ Commit and push after a change; the lab picks it up.
 
 ## When you turn something on
 
-Some features need a password or token: monitoring alerts (a Telegram bot token, a webhook), backups to S3 (access keys), an app that declares secrets. After turning one on in `vars.nix`:
+Passwords and keys nixlab can generate appear by themselves: push the change, and the render workflow generates them, encrypted, and commits them ([how](./secrets.md#generated-secrets-appear-by-themselves)).
+
+Some features need a value from somewhere else: monitoring alerts (a Telegram bot token, a webhook), backups to S3 (access keys), a login provider's OAuth client. After turning one on in `vars.nix`:
 
 ```bash
 nixlab secrets sync     # generates what it can, asks for the rest
