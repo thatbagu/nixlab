@@ -87,6 +87,13 @@ in
   };
 
   config = mkIf cfg.enable {
+    # sshd is on for every node (base/configuration.nix, keys only).
+    assertions = [
+      {
+        assertion = config.services.openssh.enable;
+        message = "nixlab: ${hostname} runs k3s, so it needs sshd (services.openssh.enable): the tools reach the nodes over SSH (nix run .#upgrade, reinstall, rekey, status). Don't turn it off in overrides.nixos.";
+      }
+    ];
     environment.systemPackages = with pkgs; [
       k3s
       cifs-utils
@@ -256,7 +263,6 @@ in
       # Strict reverse-path filtering drops asymmetric overlay/LB traffic.
       checkReversePath = network.firewall.checkReversePath or "loose";
     };
-    systemd.services.sshd.stopIfChanged = mkForce false;
 
     # k3s' network policy controller (kube-router) rewrites the whole filter
     # table: it saves it, works out its own chains, then restores all of it
@@ -358,8 +364,6 @@ in
       };
 
     services = {
-      # Keys only: set for every node in base/configuration.nix.
-      openssh.enable = mkForce true;
       openiscsi = {
         enable = true;
         name = "iqn.2016-04.com.open-iscsi:${hostname}";
