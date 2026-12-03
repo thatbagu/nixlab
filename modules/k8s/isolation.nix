@@ -111,6 +111,18 @@ let
       lib.concatMap resolve entries.${app}.allowFrom
       ++ map (c: c.from) (lib.filter (c: c.owner == app) calls)
     );
+  # Its rule's sources, completed: the allowFrom names the app rendered as
+  # namespaces that aren't one (an app's name, or unknown) give way to
+  # what they resolve to.
+  completed =
+    app: rule:
+    let
+      stale = lib.filter (n: !(lib.elem n (resolve n))) entries.${app}.allowFrom;
+      kept = lib.filter (f: !(f ? namespaceSelector && lib.elem (nsOfSource f) stale)) (rule.from or [ ]);
+      have = lib.concatMap (f: lib.optional (f ? namespaceSelector) (nsOfSource f)) kept;
+    in
+    kept ++ map fromNamespace (lib.filter (n: !(lib.elem n have)) (extraFrom app));
+  nsOfSource = f: f.namespaceSelector.matchLabels."kubernetes.io/metadata.name";
 
   # The app whose isolation policy this object is (null: none).
   ownerOf =
@@ -128,11 +140,6 @@ let
       app
     else
       null;
-  namespacesIn =
-    rule:
-    map (f: f.namespaceSelector.matchLabels."kubernetes.io/metadata.name") (
-      lib.filter (f: f ? namespaceSelector) (rule.from or [ ])
-    );
 
   # Namespaces nixlab isolates: an isolated app's, unless an app there has
   # isolation = false (then everyone gets in anyway).
@@ -317,7 +324,9 @@ let
           let
             p = policyOfApp a "" "NetworkPolicy";
           in
-          lib.optionals (p != null) (lib.concatMap namespacesIn p.spec.ingress) ++ extraFrom a
+          lib.optionals (p != null) (
+            map nsOfSource (lib.filter (f: f ? namespaceSelector) (completed a (lib.head p.spec.ingress)))
+          )
         ) own
       );
       ciliumGateway = lib.any (a: policyOfApp a "-gateway" "CiliumNetworkPolicy" != null) own;
@@ -390,14 +399,10 @@ in
         o:
         let
           rule = lib.head o.spec.ingress;
-          have = namespacesIn rule;
-          add = lib.filter (n: !(lib.elem n have)) (extraFrom (ownerOf o));
+          from = completed (ownerOf o) rule;
         in
-        lib.optionalAttrs (add != [ ]) {
-          spec.ingress = [
-            (rule // { from = rule.from ++ map fromNamespace add; })
-          ]
-          ++ lib.tail o.spec.ingress;
+        lib.optionalAttrs (from != rule.from) {
+          spec.ingress = [ (rule // { inherit from; }) ] ++ lib.tail o.spec.ingress;
         };
     };
 

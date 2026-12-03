@@ -149,11 +149,12 @@ let
     ];
   };
   platformVars = k8sVars platformOverrides;
-  # Every policy rendered, with its application's namespace when it names
-  # none.
+  # Every policy rendered (after nixlab's transforms: the automatic allows
+  # too), with its application's namespace when it names none.
+  transformed = platformLab.nixidyEnv.config.build._transformedObjects;
   allPolicies = lib.concatLists (
     lib.mapAttrsToList (
-      _: a:
+      name: a:
       map (o: o // { ns = o.metadata.namespace or a.namespace; }) (
         lib.filter (
           o:
@@ -162,7 +163,7 @@ let
             "CiliumNetworkPolicy"
             "CiliumClusterwideNetworkPolicy"
           ]
-        ) (a.objects or [ ])
+        ) (transformed.${name} or [ ])
       )
     ) platformLab.nixidyEnv.config.applications
   );
@@ -177,6 +178,188 @@ let
   # (its chart's, with monitoring on, and nixlab's for its metrics).
   ownPolicy =
     p: p.metadata.name == "traefik-from-edge-only" || p.ns == platformVars.namespaces.longhorn;
+
+  # The render after nixlab's transforms (modules/k8s/isolation.nix).
+  rendered = l: app: l.nixidyEnv.config.build._transformedObjects.${app};
+  renderedIn =
+    l: app: kind: name:
+    lib.findFirst (o: o.kind == kind && o.metadata.name == name) null (rendered l app);
+
+  # Automatic allows: a chart with webhooks (MetalLB's: its controller's
+  # and frr-k8s' status cleaner's), Services of every kind next to an app
+  # (a LoadBalancer with Local, a NodePort with Cluster, and from an
+  # application of their own placed in its namespace, a LoadBalancer
+  # without a policy: Cluster), and a chart with a webhook in a namespace
+  # that isn't isolated.
+  autoModules = [
+    (
+      { nixlab, charts, ... }:
+      {
+        imports = [
+          (nixlab.chartApp {
+            name = "hooked";
+            chart = charts.metallb.metallb;
+          })
+          (nixlab.chartApp {
+            name = "hooked-open";
+            chart = charts.metallb.metallb;
+            isolation = false;
+          })
+          (nixlab.webApp {
+            name = "lbapp";
+            image = "docker.io/traefik/whoami:v1.11.0";
+            port = 80;
+            host = null;
+            extraResources = [
+              (svc "local" {
+                type = "LoadBalancer";
+                externalTrafficPolicy = "Local";
+                ports = [ { port = 25; } ];
+              })
+              (svc "nodeport" {
+                type = "NodePort";
+                externalTrafficPolicy = "Cluster";
+                ports = [
+                  {
+                    port = 80;
+                    targetPort = "http";
+                  }
+                ];
+              })
+              (svc "internal" { ports = [ { port = 8080; } ]; })
+            ];
+          })
+        ];
+        applications.lbextra = {
+          namespace = "lbapp";
+          yamls = [
+            (builtins.toJSON (
+              svc "cluster" {
+                type = "LoadBalancer";
+                ports = [
+                  {
+                    port = 53;
+                    targetPort = 5353;
+                    protocol = "UDP";
+                  }
+                ];
+              }
+            ))
+          ];
+        };
+      }
+    )
+  ];
+  svc = name: spec: {
+    apiVersion = "v1";
+    kind = "Service";
+    metadata = {
+      inherit name;
+      namespace = "lbapp";
+    };
+    spec = {
+      selector."app.kubernetes.io/name" = "lbapp";
+    }
+    // spec;
+  };
+  autoLab = mkTestLab {
+    overrides.nodes.tmaster.address = "192.168.1.10";
+    extraAppModules = autoModules;
+  };
+  autoCilium = mkTestLab {
+    overrides = {
+      nodes.tmaster.address = "192.168.1.10";
+      network.stack = "cilium";
+    };
+    extraAppModules = autoModules;
+  };
+  metallbController = {
+    "app.kubernetes.io/component" = "controller";
+    "app.kubernetes.io/instance" = "hooked";
+    "app.kubernetes.io/name" = "metallb";
+  };
+  autoPolicies =
+    l:
+    lib.filter (
+      o:
+      lib.hasPrefix "nixlab-isolation-webhook-" o.metadata.name
+      || lib.hasPrefix "nixlab-isolation-lb-" o.metadata.name
+    ) (lib.concatLists (lib.attrValues l.nixidyEnv.config.build._transformedObjects));
+
+  # Who may connect, by app: allowFrom with apps' names and namespaces,
+  # calls, and names that are neither.
+  namesLab = mkTestLab {
+    extraCatalog = ../catalog;
+    overrides = {
+      nodes.tmaster.address = "192.168.1.10";
+      apps.whoami = {
+        enable = true;
+        # An app's name (its namespace: whoami's own), and a namespace.
+        allowFrom = [ "client" ];
+        calls = [ "pg" ];
+      };
+    };
+    extraAppModules = [
+      (
+        { nixlab, ... }:
+        let
+          app =
+            name: extra:
+            nixlab.webApp (
+              {
+                inherit name;
+                image = "docker.io/traefik/whoami:v1.11.0";
+                port = 80;
+                host = null;
+              }
+              // extra
+            );
+        in
+        {
+          imports = [
+            # An app in a namespace not named like it.
+            (app "client" {
+              namespace = "clients";
+              calls = [
+                "api"
+                "pg"
+                "neighbour"
+              ];
+            })
+            (app "api" {
+              # By app, by namespace.
+              allowFrom = [
+                "client"
+                "monitoring"
+              ];
+            })
+            # Calls into its own namespace: nothing to add.
+            (app "neighbour" { namespace = "clients"; })
+            (nixlab.database { name = "pg"; })
+          ];
+        }
+      )
+    ];
+  };
+  failedAssertions =
+    l: map (a: a.message) (lib.filter (a: !a.assertion) l.nixidyEnv.config.nixidy.assertions);
+  unknownLab = mkTestLab {
+    overrides.nodes.tmaster.address = "192.168.1.10";
+    extraAppModules = [
+      (
+        { nixlab, ... }:
+        nixlab.webApp {
+          name = "lost";
+          image = "docker.io/traefik/whoami:v1.11.0";
+          port = 80;
+          allowFrom = [ "nosuchapp" ];
+          calls = [ "nosuchcallee" ];
+        }
+      )
+    ];
+  };
+  reportOf =
+    l: ns: lib.findFirst (r: r.namespace == ns) null l.nixidyEnv.config.nixlab.isolationReport;
 in
 {
   platform-no-isolation = expect "platform-no-isolation" [
@@ -321,5 +504,236 @@ in
         builtins.deepSeq (objectsOf (webWith { } { allowFrom = "friend"; }) "web") true
       )).success
     ) "allowFrom must be a list")
+  ];
+
+  # What the render says must get in, allowed automatically, next to the
+  # Service it's for (modules/k8s/isolation.nix).
+  network-policies-auto = expect "network-policies-auto" [
+    (is
+      (
+        let
+          p = renderedIn autoLab "hooked" "NetworkPolicy" "nixlab-isolation-webhook-metallb-webhook-service";
+        in
+        p != null
+        && p.metadata.namespace == "hooked"
+        && p.spec.podSelector == { matchLabels = metallbController; }
+        && p.spec.policyTypes == [ "Ingress" ]
+        &&
+          p.spec.ingress == [
+            {
+              from = [
+                { ipBlock.cidr = "192.168.1.0/24"; }
+                { ipBlock.cidr = "10.42.0.0/16"; }
+              ];
+              ports = [
+                {
+                  port = 9443;
+                  protocol = "TCP";
+                }
+              ];
+            }
+          ]
+      )
+      "flannel: a chart's webhook Service lets the nodes (the LAN, and the pod network for their flannel addresses) reach its pods, on its target port only"
+    )
+    (is (
+      (renderedIn autoLab "hooked" "NetworkPolicy" "nixlab-isolation-webhook-frr-k8s-webhook-service")
+      .spec.ingress == [
+        {
+          from = [
+            { ipBlock.cidr = "192.168.1.0/24"; }
+            { ipBlock.cidr = "10.42.0.0/16"; }
+          ];
+          ports = [
+            {
+              port = "webhook";
+              protocol = "TCP";
+            }
+          ];
+        }
+      ]
+    ) "every webhook of the chart, a named target port as named")
+    (is
+      (
+        let
+          p =
+            renderedIn autoCilium "hooked" "CiliumNetworkPolicy"
+              "nixlab-isolation-webhook-metallb-webhook-service";
+        in
+        p != null
+        && p.spec.endpointSelector == { matchLabels = metallbController; }
+        &&
+          p.spec.ingress == [
+            {
+              fromEntities = [
+                "kube-apiserver"
+                "remote-node"
+                "host"
+              ];
+              toPorts = [
+                {
+                  ports = [
+                    {
+                      port = "9443";
+                      protocol = "TCP";
+                    }
+                  ];
+                }
+              ];
+            }
+          ]
+        &&
+          renderedIn autoCilium "hooked" "NetworkPolicy" "nixlab-isolation-webhook-metallb-webhook-service"
+          == null
+      )
+      "Cilium: the same as a CiliumNetworkPolicy from the kube-apiserver, remote-node and host entities (an ipBlock doesn't select nodes there)"
+    )
+    (is
+      (
+        let
+          p = renderedIn autoLab "lbextra" "NetworkPolicy" "nixlab-isolation-lb-cluster";
+        in
+        p != null
+        && p.metadata.namespace == "lbapp"
+        && p.spec.podSelector == { matchLabels."app.kubernetes.io/name" = "lbapp"; }
+        &&
+          p.spec.ingress == [
+            {
+              from = [ { ipBlock.cidr = "0.0.0.0/0"; } ];
+              ports = [
+                {
+                  port = 5353;
+                  protocol = "UDP";
+                }
+              ];
+            }
+          ]
+      )
+      "a LoadBalancer Service (externalTrafficPolicy unset: Cluster), from an application of its own placed in an app's namespace: anyone, on its target ports"
+    )
+    (is (
+      (renderedIn autoLab "lbapp" "NetworkPolicy" "nixlab-isolation-lb-nodeport").spec.ingress == [
+        {
+          from = [ { ipBlock.cidr = "0.0.0.0/0"; } ];
+          ports = [
+            {
+              port = "http";
+              protocol = "TCP";
+            }
+          ];
+        }
+      ]
+    ) "a NodePort Service with Cluster: the same")
+    (is (
+      renderedIn autoLab "lbapp" "NetworkPolicy" "nixlab-isolation-lb-local" == null
+      && renderedIn autoLab "lbapp" "NetworkPolicy" "nixlab-isolation-lb-internal" == null
+    ) "a LoadBalancer with Local (its clients' addresses kept) and a ClusterIP Service get nothing")
+    (is (
+      (renderedIn autoCilium "lbextra" "CiliumNetworkPolicy" "nixlab-isolation-lb-cluster").spec.ingress
+      == [
+        {
+          fromEntities = [ "all" ];
+          toPorts = [
+            {
+              ports = [
+                {
+                  port = "5353";
+                  protocol = "UDP";
+                }
+              ];
+            }
+          ];
+        }
+      ]
+    ) "Cilium: the LoadBalancer's as the all entity")
+    (is (lib.all (p: p.metadata.namespace != "hooked-open") (
+      autoPolicies autoLab
+    )) "nothing in a namespace that isn't isolated (isolation = false)")
+    (is
+      (
+        lib.sort (a: b: a < b) (map (p: p.metadata.name) (autoPolicies autoLab)) == [
+          "nixlab-isolation-lb-cluster"
+          "nixlab-isolation-lb-nodeport"
+          "nixlab-isolation-webhook-frr-k8s-webhook-service"
+          "nixlab-isolation-webhook-metallb-webhook-service"
+        ]
+      )
+      "only those (the platform's own webhooks and LoadBalancers, in namespaces nixlab doesn't isolate, get none)"
+    )
+    (is (
+      (reportOf autoLab "hooked").letsIn == [
+        "its own pods"
+        "the nodes on frr-k8s-webhook-service:webhook (webhook)"
+        "the nodes on metallb-webhook-service:9443 (webhook)"
+      ]
+      &&
+        (reportOf autoLab "lbapp").letsIn == [
+          "its own pods"
+          "anyone on nodeport:http (LoadBalancer/NodePort, Cluster)"
+          "anyone on cluster:5353 (LoadBalancer/NodePort, Cluster)"
+        ]
+      && (reportOf autoLab "hooked-open").letsIn == [ "everyone (isolation = false)" ]
+      && !(reportOf autoLab "hooked-open").isolated
+    ) "the report (nixlab routes) names them")
+  ];
+
+  # allowFrom by app or namespace, calls, and names that are neither.
+  network-policies-names = expect "network-policies-names" [
+    (is
+      (lets (renderedIn namesLab "api" "NetworkPolicy" "nixlab-isolation-api") [
+        "clients"
+        "monitoring"
+      ])
+      "allowFrom: an app's name lets its namespace in (client's: clients), a namespace's name still works"
+    )
+    (is (lets (renderedIn namesLab "whoami" "NetworkPolicy" "nixlab-isolation-whoami") [
+      "gateway-system"
+      "clients"
+    ]) "a catalog app's apps.<name>.allowFrom, by app")
+    (is (lets (renderedIn namesLab "pg" "NetworkPolicy" "nixlab-isolation-pg") [
+      "clients"
+      "whoami"
+    ]) "calls: each app that calls it gets in (an own app's, and a catalog app's apps.<name>.calls)")
+    (is (lets (renderedIn namesLab "neighbour" "NetworkPolicy" "nixlab-isolation-neighbour") [
+    ]) "calling an app in its own namespace adds nothing")
+    (is
+      (
+        renderedIn namesLab "neighbour" "NetworkPolicy" "nixlab-isolation-neighbour"
+        == policyIn namesLab "neighbour"
+        && renderedIn lab "web" "NetworkPolicy" "nixlab-isolation-web" == policyIn lab "web"
+      )
+      "with nothing to resolve (no allowFrom, or one naming a namespace that's an app's too), the policy stays as the app rendered it"
+    )
+    (is (failedAssertions namesLab == [ ]) "known names: no error")
+    (is (
+      let
+        errors = failedAssertions unknownLab;
+      in
+      lib.length errors == 2
+      && lib.hasPrefix "nixlab: lost: allowFrom \"nosuchapp\": neither an app nor a namespace of your lab (apps: " (
+        lib.elemAt errors 0
+      )
+      && lib.hasPrefix "nixlab: lost: calls \"nosuchcallee\": not an app of your lab (apps: " (
+        lib.elemAt errors 1
+      )
+    ) "an unknown name in allowFrom or calls is an error, naming the apps there are")
+    (is (
+      (reportOf namesLab "clients").apps == [
+        "client"
+        "neighbour"
+      ]
+      &&
+        (reportOf namesLab "pg").letsIn == [
+          "its own pods"
+          "app client,neighbour"
+          "app whoami"
+        ]
+      &&
+        (reportOf namesLab "api").letsIn == [
+          "its own pods"
+          "monitoring"
+          "app client,neighbour"
+        ]
+    ) "the report names who gets in, by app")
   ];
 }
