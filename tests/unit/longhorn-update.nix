@@ -26,12 +26,10 @@ let
     };
   };
   annotations = lab: lab.nixidyEnv.config.applications.longhorn.annotations;
-  fluxKustomization = builtins.fromJSON (
-    labs.flux.nixidyEnv.config.nixidy.extraFiles."flux-apps/Kustomization-longhorn.yaml".text
-  );
-  fluxOther = builtins.fromJSON (
-    labs.flux.nixidyEnv.config.nixidy.extraFiles."flux-apps/Kustomization-metallb.yaml".text
-  );
+  fluxFile =
+    name: labs.flux.nixidyEnv.config.nixidy.extraFiles."flux-apps/Kustomization-${name}.yaml";
+  fluxKustomization = builtins.fromJSON (fluxFile "longhorn").text;
+  fluxOther = builtins.fromJSON (fluxFile "metallb").text;
 
   # A stand-in kubectl. Its answers come from $HOME/k: longhorn.json and
   # apps.json (Argo CD's Applications), ks.json, ks-apps.json and repo.json
