@@ -3,6 +3,7 @@
 {
   expect,
   hasApp,
+  hostRefused,
   is,
   labs,
   lib,
@@ -134,15 +135,14 @@
             clusterInit = true;
           };
         in
-        !(builtins.tryEval
+        hostRefused
           (mkTestLab {
             replace.nodes = {
               a = node "a";
               b = node "b";
               c = node "c";
             };
-          }).nixosConfigurations.a.config.system.build.toplevel.drvPath
-        ).success
+          }).nixosConfigurations.a.config
       ) "masters: clusterInit on more than one is refused")
     ];
 

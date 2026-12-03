@@ -3,6 +3,7 @@
 # VPN), never through the gateway or in public DNS.
 {
   expect,
+  hostRefused,
   is,
   k8sVars,
   labs,
@@ -62,9 +63,7 @@ let
         }
       )
     );
-  nativeRefused =
-    overrides: extra:
-    !(builtins.tryEval (nativeVpn overrides extra).system.build.toplevel.drvPath).success;
+  nativeRefused = overrides: extra: hostRefused (nativeVpn overrides extra);
 in
 {
   # The VPN's Caddyfiles with vpn apps parse (Caddy's own adapter), and so

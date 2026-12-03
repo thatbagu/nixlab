@@ -146,6 +146,8 @@ let
   # these arguments.
   renders = lab: (builtins.tryEval lab.nixidyEnv.environmentPackage.drvPath).success;
   refused = args: !(renders (mkTestLab args));
+  # Whether a node's configuration (a NixOS config) is refused.
+  hostRefused = config: !(builtins.tryEval config.system.build.toplevel.drvPath).success;
   # A VM test's lab, with the VM tests' encrypted secrets (vm/secrets.yaml).
   mkVmLab = args: mkTestLab ({ secretsFile = ./vm/secrets.yaml; } // args);
 
@@ -1257,6 +1259,7 @@ in
     mkTestLab
     renders
     refused
+    hostRefused
     mkVmLab
     kubeTwin
     twins

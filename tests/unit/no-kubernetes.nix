@@ -1,6 +1,7 @@
 # No Kubernetes: native apps behind Caddy, on one machine or two.
 {
   expect,
+  hostRefused,
   is,
   labs,
   lib,
@@ -220,20 +221,18 @@
         )
         "exposure: lan apps answer only the LAN, the VPN and the machine (403 otherwise; no global IPv6), public ones anyone; DDNS only for public ones; none: no route"
       )
-      (is (
-        !(builtins.tryEval
-          (master (
-            mkTestLab (
-              lib.recursiveUpdate variants.no-kubernetes {
-                overrides.tunnel = {
-                  enable = true;
-                  server = "vps.example.com:2333";
-                };
-              }
-            )
-          )).system.build.toplevel.drvPath
-        ).success
-      ) "exposure: the tunnel refuses lan apps (it hides the clients' addresses)")
+      (is (hostRefused (
+        master (
+          mkTestLab (
+            lib.recursiveUpdate variants.no-kubernetes {
+              overrides.tunnel = {
+                enable = true;
+                server = "vps.example.com:2333";
+              };
+            }
+          )
+        )
+      )) "exposure: the tunnel refuses lan apps (it hides the clients' addresses)")
       (is (refused (
         variants.no-kubernetes
         // {
