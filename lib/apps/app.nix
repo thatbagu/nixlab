@@ -164,7 +164,6 @@ else
       inherit (extra) podmanOptions owner responseHeaders;
       command = args.command or null;
       args = args.args or null;
-      stateSizes = state;
       inherit
         stateOn
         devices

@@ -268,11 +268,6 @@ in
               default = "node";
               description = "Where its data lives: on its node (kept across reboots, backed up), or on the NAS (NFS; the app can move to another node with its data).";
             };
-            stateSizes = lib.mkOption {
-              type = lib.types.attrsOf lib.types.str;
-              default = { };
-              description = "Each state path's size, for its volume if it moves to Kubernetes.";
-            };
             noBackup = lib.mkOption {
               type = lib.types.listOf lib.types.str;
               default = [ ];
