@@ -61,7 +61,7 @@ in
   # The runtime switch's platform side (handover.nix): the catalog's image
   # entries use it directly.
   appHandover = handover;
-  inherit (common) exposeRoute;
+  inherit (common) exposeRoute routeFor;
   # Pod affinity that prefers worker nodes (common.nix).
   preferWorkers = common.workerAffinity;
   inherit
