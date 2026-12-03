@@ -166,7 +166,8 @@ let
     id: _:
     ssoEntry id {
       namespace = vars.namespaces.wireguard;
-      secretName = "wireguard-secrets";
+      # (The VPN's Secret: core/vpn keySecret.)
+      secretName = (import ../../../core/vpn { inherit lib; }).keySecret;
       secretKey = vars.sso.secretKey id;
     }
   ) ssoClients;

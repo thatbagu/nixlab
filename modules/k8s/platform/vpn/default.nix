@@ -144,7 +144,7 @@ let
             {
               name = "wireguard-secrets";
               secret = {
-                secretName = "wireguard-secrets";
+                secretName = vpn.keySecret;
               };
             }
             {

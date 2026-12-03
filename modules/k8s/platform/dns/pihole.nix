@@ -68,8 +68,8 @@ let
 
     dnsmasq = {
       customDnsEntries = [
-        # Point local domain to Pi-hole IP
-        "address=/pihole.home/${dns.server}"
+        # Point its first name (pihole.home) at Pi-hole
+        "address=/${lib.head dns.selfNames}/${dns.server}"
       ]
       # The VPN-only names (single sign-on, apps with exposure = "vpn"):
       # served by the VPN proxy.
@@ -101,10 +101,9 @@ let
             sectionName = "http";
           }
         ];
-        hostnames = [
-          "pihole.home"
-          "pihole.test"
-        ];
+        # Its LAN names: the first two of core/dns selfNames (pihole.home,
+        # pihole.test; the third, pihole.<domain>, is only in its hosts file).
+        hostnames = lib.take 2 dns.selfNames;
         rules = [
           {
             backendRefs = [

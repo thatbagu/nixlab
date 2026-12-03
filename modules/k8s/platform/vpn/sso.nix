@@ -120,7 +120,7 @@ in
     env = mapAttrsToList (id: _: {
       name = vars.sso.secretEnv id;
       valueFrom.secretKeyRef = {
-        name = "wireguard-secrets";
+        name = vpn.keySecret;
         key = vars.sso.secretKey id;
       };
     }) (filterAttrs (_: c: !c.public) clients);
