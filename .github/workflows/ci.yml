@@ -33,6 +33,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+      - uses: ./.github/actions/setup-nix
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
@@ -40,18 +41,6 @@ jobs:
           # A pull request's own commits (not the test merge with main, which
           # also holds whatever main gained since); a push: what it brought.
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          # The checks job's groups (see there).
-          CHECK_GROUPS: >-
-            ["quick", "quick-eval", "quick-render", "hosts", "vm-cluster", "vm-minimal", "vm-sso",
-            "vm-gateway", "vm-bootstrap", "vm-flux-bootstrap", "vm-cilium-bootstrap",
-            "vm-native-app", "vm-nas-app", "vm-compose-app", "vm-devices",
-            "vm-status-page", "vm-cold-restore", "vm-no-kubernetes", "vm-gitops-switch",
-            "vm-gateway-switch", "vm-no-kubernetes-multi", "vm-exposure", "vm-native-vpn",
-            "vm-native-monitoring", "vm-tunnel", "vm-auth", "vm-upgrade", "vm-ha", "vm-multinode",
-            "vm-longhorn", "vm-install", "vm-app-backups", "vm-runtime-switch", "vm-single", "vm-install-encrypted",
-            "vm-nas", "vm-power", "vm-tailscale", "vm-monitoring", "vm-monitoring-full",
-            "vm-compose-native", "vm-netboot", "vm-catalog-1", "vm-catalog-2", "vm-nixos-images",
-            "vm-pairing", "installer-iso"]
         run: |
           code=true
           if [ "$EVENT" != workflow_dispatch ] && git cat-file -e "$BASE^{commit}" 2>/dev/null \
@@ -59,11 +48,27 @@ jobs:
             code=false
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+          # The checks job's groups, from the flake's own list of checks (a
+          # new check is picked up without listing it here): quick, split in
+          # three (eval-*, render-*, the rest) so no single job evaluates
+          # everything at once (together they exhaust a runner's memory),
+          # hosts (host-*), and one per VM test (vm-*) and installer-iso.
+          nix eval --json .#checks.x86_64-linux --apply builtins.attrNames > names.json
+          jq -c '[
+              {group: "quick", checks: map(select(test("^(vm-|host-|eval-|render-)|^installer-iso$") | not))},
+              {group: "quick-eval", checks: map(select(startswith("eval-")))},
+              {group: "quick-render", checks: map(select(startswith("render-")))},
+              {group: "hosts", checks: map(select(startswith("host-")))}
+            ] + map(select(test("^vm-|^installer-iso$")) | {group: ., checks: [.]})' names.json > groups.json
+          # Every check in exactly one group, and no group empty.
+          jq -e --slurpfile g groups.json 'sort == ([$g[0][].checks[]] | sort) and all($g[0][]; .checks != [])' names.json >/dev/null \
+            || { echo "::error::Checks not in exactly one group"; exit 1; }
           if [ "$code" = true ]; then
-            echo "groups=$CHECK_GROUPS" | tee -a "$GITHUB_OUTPUT"
+            echo "groups=$(cat groups.json)" >> "$GITHUB_OUTPUT"
           else
-            echo 'groups=["quick"]' | tee -a "$GITHUB_OUTPUT"
+            echo "groups=$(jq -c 'map(select(.group == "quick"))' groups.json)" >> "$GITHUB_OUTPUT"
           fi
+          jq -r '.[] | .group + ": " + (.checks | join(" "))' groups.json
 
   # `nix flake check`'s checks (tests/: default.nix lists them), in the template and in
   # your copy, split into parallel jobs: the slow ones (host builds, VM tests)
@@ -77,8 +82,8 @@ jobs:
   # change to tools/netboot.nix, only vm-netboot), without a hand-kept list
   # of which files matter to which test.
   #
-  # The groups are listed in the changes job (CHECK_GROUPS); docs-only changes run
-  # just the quick one.
+  # The groups and their checks come from the changes job; docs-only changes
+  # run just the quick one.
   checks:
     needs: changes
     runs-on: ubuntu-latest
@@ -93,7 +98,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(needs.changes.outputs.groups) }}
+        include: ${{ fromJSON(needs.changes.outputs.groups) }}
     name: checks (${{ matrix.group }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -111,27 +116,9 @@ jobs:
           purge-primary-key: never
       - name: Select checks
         env:
-          GROUP: ${{ matrix.group }}
+          CHECKS: ${{ toJSON(matrix.checks) }}
         run: |
-          # quick: everything but the host builds and VM tests, split in
-          # three (eval-*, render-*, the rest) so no single job evaluates
-          # everything at once: together they exhaust a runner's memory.
-          # (The VM tests and host builds each have a group of their own, by
-          # name: vm-*, host-*, installer-iso.)
-          filter='n: let
-              g = builtins.getEnv "GROUP";
-              prefix = p: builtins.substring 0 (builtins.stringLength p) n == p;
-            in
-            if g == "quick" then !(prefix "vm-") && !(prefix "host-") && n != "installer-iso" && !(prefix "eval-") && !(prefix "render-")
-            else if g == "quick-eval" then prefix "eval-"
-            else if g == "quick-render" then prefix "render-"
-            else if g == "hosts" then builtins.elem n [ "host-master" "host-worker" ]
-            else n == g'
-          nix eval --impure --json .#checks.x86_64-linux --apply "c: builtins.filter ($filter) (builtins.attrNames c)" \
-            | jq -r '.[] | ".#checks.x86_64-linux." + .' > checks.txt
-          # An empty group (a renamed or removed check) is an error, not a
-          # pass.
-          [ -s checks.txt ] || { echo "::error::No checks in the group $GROUP"; exit 1; }
+          jq -r '.[] | ".#checks.x86_64-linux." + .' <<< "$CHECKS" > checks.txt
           echo "Building: $(tr '\n' ' ' < checks.txt)"
       - name: Build checks
         # Retried when a chart or image download fails with a server error

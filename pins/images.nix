@@ -14,8 +14,8 @@
   # The gateway (Traefik, over its chart's default) and the edge proxy.
   traefik = "docker.io/library/traefik:v3.7.0@sha256:eb328e2c806c53aafbbace6c451fa54d268961261a85452fcf0fb752a30c17be";
   haproxy = "docker.io/library/haproxy:3.4-alpine@sha256:ffa84b4c5b27c1d120340a90d2c1f4aa67c0fe4751903863d7253ef6249d4947";
-  # Pi-hole (over its chart's default). Its tag only, for now.
-  pihole = "docker.io/pihole/pihole:2025.11.1";
+  # Pi-hole (over its chart's default).
+  pihole = "docker.io/pihole/pihole:2025.11.1@sha256:91dc91ddd413bf461c283204558f8f21839851e9824799075a7ceff7c77eea40";
   # Argo CD's plugin that decrypts the Secrets (SOPS).
   ksops = "docker.io/viaductoss/ksops:v4.5.1@sha256:4def9fdd4e2f850265740ebe9592c5455d19b76891e88e602df8b52d74b95334";
   # DDNS (Cloudflare), off-site backup copies, the status page, the login

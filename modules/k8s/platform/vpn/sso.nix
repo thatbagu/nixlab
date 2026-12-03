@@ -12,6 +12,7 @@
   vars,
   vpn,
   clients,
+  dexSecrets,
 }:
 
 let
@@ -115,13 +116,12 @@ in
       "serve"
       "/etc/dex/dex.yaml"
     ];
-    # Each confidential client's secret, from wireguard-secrets (its copy for
-    # Dex: platform/core/secrets.nix).
+    # Each confidential client's secret, from its copy for Dex (dex-client-<id>,
+    # or wireguard-secrets in labs from before: platform/core/secrets.nix).
     env = mapAttrsToList (id: _: {
       name = vars.sso.secretEnv id;
       valueFrom.secretKeyRef = {
-        name = vpn.keySecret;
-        key = vars.sso.secretKey id;
+        inherit (dexSecrets.${id}) name key;
       };
     }) (filterAttrs (_: c: !c.public) clients);
     resources = {

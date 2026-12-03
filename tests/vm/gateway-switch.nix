@@ -138,7 +138,7 @@ testLib.mkVmTest {
       imports = [
         (vmNode labs.traefik "tmaster" {
           memory = 8192;
-          cores = 6;
+          cores = 3;
           diskSize = 8192;
           persist = 8192;
           images = preloaded;

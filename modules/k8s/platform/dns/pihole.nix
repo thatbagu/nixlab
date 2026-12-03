@@ -22,8 +22,8 @@ let
   };
   piholeDefaults = {
     image = {
-      inherit (nixlab.imageParts nixlab.images.pihole) repository;
-      tag = vars.versions.pihole;
+      # By tag and digest (pins/images.nix), as Helm takes them.
+      inherit (nixlab.imageParts nixlab.images.pihole) repository tag;
     };
     # (The chart takes one or two: DNS1, DNS2.)
     DNS1 = lib.head dns.upstreams;
