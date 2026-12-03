@@ -35,12 +35,7 @@ let
   # What to do about a NixOS image not on its node yet: the nodes switch by
   # themselves (continuous deploys, or nightly with autoUpgrade.imageSwitch:
   # modules/nixos/base/auto-upgrade), else nix run .#upgrade.
-  au = {
-    enable = true;
-    mode = "nightly";
-    imageSwitch = true;
-  }
-  // (vars.autoUpgrade or { });
+  au = vars.autoUpgrade;
   imageHint =
     if au.enable && (au.mode == "continuous" || au.imageSwitch) then
       "its node switches by itself within minutes (nix run .#upgrade does it at once)"

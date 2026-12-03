@@ -24,23 +24,8 @@
 #   No reboots: a new kernel waits for the next one.
 let
   vars = userVars;
-  cfg = {
-    enable = true;
-    mode = "nightly";
-    pollSeconds = 60;
-    staggerSeconds = 60;
-    time = "03:30";
-    spacingMinutes = 15;
-    waitMinutes = 120;
-    drainMinutes = 15;
-    imageSwitch = true;
-    allowReboot = true;
-    rebootWindow = {
-      lower = "03:00";
-      upper = "06:00";
-    };
-  }
-  // vars.autoUpgrade;
+  # Typed, with their defaults (modules/vars/options.nix).
+  cfg = vars.autoUpgrade;
 
   # Master first, then the workers by name; each starts spacingMinutes later.
   order = lib.sort (a: b: if a.master != b.master then a.master else a.hostname < b.hostname) (

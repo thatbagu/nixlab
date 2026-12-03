@@ -510,6 +510,18 @@ in
         )
       ]
       ++ ddnsChecks
+      # Both scripts that read the window (nixpkgs' and the gate's) take
+      # lower == upper for a window across midnight: every minute but that one.
+      ++ (
+        let
+          w = config.autoUpgrade.rebootWindow;
+        in
+        [
+          (check (w.lower != w.upper)
+            "autoUpgrade.rebootWindow: lower and upper are both \"${w.lower}\": give the window a length (it may cross midnight: lower = \"23:00\", upper = \"02:00\")"
+          )
+        ]
+      )
       ++ [
         (check
           (

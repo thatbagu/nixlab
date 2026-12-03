@@ -49,6 +49,24 @@ let
       default = { };
       inherit description;
     };
+  # A group that takes only the settings listed: any other one is a mistake
+  # (with a "did you mean"), not silently ignored.
+  closedSection =
+    description: options:
+    mkOption {
+      type = types.submodule { inherit options; };
+      default = { };
+      inherit description;
+    };
+  # A time of day in the nodes' time zone (timezone), HH:MM.
+  timeOfDay =
+    description: default:
+    mkOption {
+      type = types.strMatching "([01][0-9]|2[0-3]):[0-5][0-9]" // {
+        description = "time of day, HH:MM (00:00 to 23:59)";
+      };
+      inherit default description;
+    };
   str =
     description: default:
     mkOption {
@@ -707,7 +725,7 @@ in
             };
       };
     };
-    autoUpgrade = section "Upgrades of the nodes from gitRepository (docs: Updates)." {
+    autoUpgrade = closedSection "Upgrades of the nodes from gitRepository (docs: Updates)." {
       enable = enable "Upgrade the nodes from main of gitRepository." true;
       mode = mkOption {
         type = types.enum [
@@ -716,6 +734,21 @@ in
         ];
         default = "nightly";
         description = "nightly: every node upgrades at night, one after another. continuous: every node deploys each new commit to main within a minute (comin), and stays on its last good system if a deploy fails.";
+      };
+      time = timeOfDay "nightly: when the first node (a master) starts its upgrade, in the nodes' time zone (timezone)." "03:30";
+      spacingMinutes = mkOption {
+        type = types.ints.unsigned;
+        default = 15;
+        description = "nightly: each next node starts this much after the one before it (masters first, then by hostname): the n-th node at time + (n-1) × spacingMinutes. With Kubernetes, a node also waits for the ones before it to be done (waitMinutes).";
+      };
+      allowReboot = mkOption {
+        type = types.bool;
+        default = true;
+        description = "nightly: a node whose upgrade changed its kernel or initrd reboots into it, inside rebootWindow. false: never; the node switches to the new system, and the new kernel runs from the next boot (yours).";
+      };
+      rebootWindow = closedSection "nightly, with allowReboot: when a node whose upgrade needs a reboot (a new kernel or initrd) may reboot, in the nodes' time zone (timezone); with Kubernetes it drains itself first, only then. Outside the window the node neither switches nor reboots: the new system is installed for its next boot. An upgrade that needs no reboot switches whenever it runs. Strictly between lower and upper (a run at exactly lower is outside); across midnight when lower is later than upper (23:00 to 02:00). Set one of them and the other keeps its default." {
+        lower = timeOfDay "The window's start (a reboot comes after it)." "03:00";
+        upper = timeOfDay "The window's end (a reboot comes before it). Not the same as lower." "06:00";
       };
       pollSeconds = mkOption {
         type = types.ints.positive;
