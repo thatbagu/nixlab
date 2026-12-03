@@ -588,6 +588,12 @@ in
       internal = true;
       description = "Every value, by name: where it comes from, and the Secret keys carrying it.";
     };
+    errors = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      internal = true;
+      readOnly = true;
+      description = "What's wrong with the Secret files (the render refuses them): missing files and keys, each with what it takes.";
+    };
   };
 
   options.nixlab.sso.dexSecrets = lib.mkOption {
@@ -649,7 +655,7 @@ in
     nixlab.sso = { inherit dexSecrets; };
 
     nixlab.secrets = {
-      inherit files values;
+      inherit files values errors;
       declared = secrets ++ toSecrets nativeBackupEntries;
     };
 
