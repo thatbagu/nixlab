@@ -205,13 +205,13 @@ run_tests() {
 
 # --- land (CI) --------------------------------------------------------------
 
-# Onto the current branch; images.json conflicts don't count (it's
+# Onto the current branch; vm-images.json conflicts don't count (it's
 # regenerated after landing everything).
 cherry_pick() {
   local sha=$1
   if ! git cherry-pick --no-commit "$sha" >/dev/null 2>&1; then
-    if [[ "$(git diff --name-only --diff-filter=U)" == tests/vm/images.json ]]; then
-      git checkout --ours -- tests/vm/images.json && git add tests/vm/images.json
+    if [[ "$(git diff --name-only --diff-filter=U)" == pins/vm-images.json ]]; then
+      git checkout --ours -- pins/vm-images.json && git add pins/vm-images.json
     else
       git reset -q --hard HEAD
       return 1

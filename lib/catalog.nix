@@ -232,6 +232,7 @@ rec {
               "exposure"
               "vpnGroups"
               "allowFrom"
+              "calls"
               "isolation"
               "kubernetes"
               "native"

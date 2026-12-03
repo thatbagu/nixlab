@@ -658,6 +658,52 @@ in
     ];
   };
 
+  # The reboot window (autoUpgrade.rebootWindow), at a given time of day:
+  # strictly between lower and upper, across midnight when lower > upper
+  # (as nixpkgs' script does it).
+  upgrades-window =
+    let
+      at =
+        window:
+        pkgs.writeText "in-window" ''
+          ${(gate { rebootWindow = window; }).inWindow}
+          date() { echo "$NOW"; }
+          inside() { NOW=$1 in_window; }
+          outside() { ! inside "$1"; }
+        '';
+    in
+    testLib.mkSandboxTest {
+      name = "upgrades-window";
+      steps = [
+        {
+          desc = "03:00 to 06:00: inside between them, not at either end nor outside";
+          succeed = ''
+            . ${
+              at {
+                lower = "03:00";
+                upper = "06:00";
+              }
+            }
+            inside 03:01; inside 04:30; inside 05:59
+            outside 03:00; outside 06:00; outside 02:59; outside 06:01; outside 23:30; outside 00:00
+          '';
+        }
+        {
+          desc = "23:00 to 02:00 (across midnight): inside before and after midnight, not during the day";
+          succeed = ''
+            . ${
+              at {
+                lower = "23:00";
+                upper = "02:00";
+              }
+            }
+            inside 23:01; inside 23:59; inside 00:00; inside 01:59
+            outside 23:00; outside 02:00; outside 02:01; outside 12:00; outside 22:59
+          '';
+        }
+      ];
+    };
+
   # nixlab upgrade: --force (and one node alone) skips the nodes' gate; a
   # node that didn't upgrade (held) says so.
   upgrades-tool = testLib.mkSandboxTest {

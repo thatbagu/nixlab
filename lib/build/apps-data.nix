@@ -129,6 +129,9 @@ in
         }
     ) config.applications
   );
+  # Per namespace with an app of nixlab's: whether it's isolated and who
+  # gets in (modules/k8s/isolation.nix; routes).
+  isolation = config.nixlab.isolationReport or [ ];
   # Every HTTPRoute, and every vpn app (served by the VPN, without one): its
   # hosts, who reaches it (exposure), the app, where it runs (and how: a
   # NixOS image is kind "nixos-image"), its volumes

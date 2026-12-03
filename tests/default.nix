@@ -53,9 +53,18 @@ let
     )
   );
 
-  # Every variant renders.
+  # Every variant renders, with no Ingress (nginx is gone) and no Bitnami
+  # image (no longer maintained). One check per variant, so no process holds
+  # every render at once.
   renders = lib.mapAttrs' (
-    name: lab: lib.nameValuePair "render-${name}" lab.nixidyEnv.environmentPackage
+    name: lab:
+    lib.nameValuePair "render-${name}" (
+      pkgs.runCommand "render-${name}" { r = lab.nixidyEnv.environmentPackage; } ''
+        if grep -RlE '^kind: Ingress$' "$r"; then echo "Ingress in the files above"; exit 1; fi
+        if grep -Rl bitnami "$r"; then echo "Bitnami in the files above"; exit 1; fi
+        ln -s "$r" $out
+      ''
+    )
   ) labs;
 
   # Every variant's master evaluates (forcing the whole configuration without

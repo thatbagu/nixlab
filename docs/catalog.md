@@ -76,7 +76,7 @@ Without the privilege to make mount namespaces, systemd can't apply these unit s
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [nextcloud](https://nextcloud.com) | Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" has the password in /var/lib/nextcloud/admin-password. See [nextcloud](./nextcloud.md). | native, kubernetes (NixOS image) | vpn | yes | `dataSize` (string, default `"50Gi"`): The size of its files' volume on Kubernetes. |
+| [nextcloud](https://nextcloud.com) | Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" is for emergencies (single sign-on signs VPN users in). See [nextcloud](./nextcloud.md). | native, kubernetes (NixOS image) | vpn | yes | `dataSize` (string, default `"50Gi"`): The size of its files' volume on Kubernetes. |
 
 ## Media
 

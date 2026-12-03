@@ -8,6 +8,12 @@
 #                        Cloudflare token, ...); offers to delete the files of
 #                        features you turned off. `init` runs it; run it again
 #                        whenever you turn something on.
+#   sync --generated-only
+#                        only what needs nobody (generated values, defaults),
+#                        into Secret files that don't exist yet, encrypted for
+#                        .sops.yaml's recipients: no private key needed, no
+#                        questions. The render workflow runs it before each
+#                        render and commits what it makes
 #   set <value> [--generate] [--force]
 #                        set one value (asked for, hidden; or read from
 #                        stdin when it isn't a terminal), in every Secret
@@ -100,17 +106,19 @@ mkTool {
 
     # A new file: the manifest a declared Secret starts from (a shared file,
     # used under other names, says so in its metadata), encrypted from a pipe.
+    # $2: the name of a variable holding its stringData (JSON), if any: the
+    # values go through pipes only, never a command line.
     create() {
-      local s=$1 file manifest
+      local s=$1 file manifest data='{}'
+      [[ -z "''${2:-}" ]] || data=''${!2}
       file=$(jq -r .file <<<"$s")
       manifest=$(jq -c '{
         apiVersion: "v1", kind: "Secret", type: "Opaque",
         metadata: (if .shared then { name: (.file | split("/") | last), namespace: "nixlab-shared" }
-                   else { name: .secretName, namespace: .namespace } end),
-        stringData: {}
+                   else { name: .secretName, namespace: .namespace } end)
       }' <<<"$s")
       mkdir -p "$(dirname "$(path_of "$file")")"
-      yq -P -o yaml <<<"$manifest" \
+      printf '%s' "$data" | jq -c --argjson m "$manifest" '$m + { stringData: . }' | yq -P -o yaml \
         | sops -e --filename-override "$(path_of "$file")" --input-type yaml --output-type yaml /dev/stdin > "$(path_of "$file").tmp"
       mv "$(path_of "$file").tmp" "$(path_of "$file")"
     }
@@ -199,6 +207,71 @@ mkTool {
           printf '  %-32s %s\n      nixlab secrets set %s\n' "$name" "$(jq -r --arg n "$name" '.values[$n].source.external' <<<"$data")" "$name"
         done
       fi
+    }
+
+    # sync --generated-only: what needs nobody (generated values, defaults),
+    # with no private key and no questions, so CI can run it (the render
+    # workflow, before each render). Only into files that don't exist yet,
+    # each made whole and encrypted for .sops.yaml's recipients (public
+    # keys): adding to a file that exists, or copying a value already set in
+    # another Secret, needs a key that opens it. Those, and the values from
+    # elsewhere, are listed for `sync` and `set` on your workstation. It never
+    # prints a value; they go through pipes only.
+    sync_generated() {
+      load; need_sops_yaml
+      if [[ ! -d "$DIR" ]]; then echo "No $DIR yet (run nixlab init first): nothing generated."; return; fi
+      umask 077
+      local name kind file key cur pairs present m
+      local -A new=() made=()
+      local needs_key=() external=()
+      while IFS= read -r name; do
+        local missing=()
+        while IFS=$'\t' read -r file key; do
+          has_key "$file" "$key" || missing+=("$file"$'\t'"$key")
+        done < <(jq -r --arg n "$name" '.values[$n].uses[] | select(.file != "@nodes") | [.file, .key] | @tsv' <<<"$data")
+        [[ ''${#missing[@]} -gt 0 ]] || continue
+        kind=$(jq -r --arg n "$name" '.values[$n].source | if .generate or .default then "auto" else "external" end' <<<"$data")
+        if [[ $kind == external ]]; then external+=("$name"); continue; fi
+        # Set anywhere already (or the other half of its key pair): only a
+        # key that opens it can copy it.
+        pairs=$(jq -r --arg n "$name" '.values as $v | ($v[$n].source.pair // null) as $p
+          | [$n] + (if $p then [$v | to_entries[] | select(.value.source.pair == $p) | .key] else [] end)
+          | unique[] as $m | $v[$m].uses[] | select(.file != "@nodes") | [.file, .key] | @tsv' <<<"$data")
+        present=0
+        while IFS=$'\t' read -r file key; do
+          [[ -n "$file" ]] && has_key "$file" "$key" && present=1
+        done <<<"$pairs"
+        if [[ $present == 1 ]]; then needs_key+=("$name"); continue; fi
+        [[ -n "''${val[$name]+x}" ]] || fill "$name"
+        for m in "''${missing[@]}"; do
+          file=''${m%%$'\t'*}; key=''${m#*$'\t'}
+          if [[ -f "$(path_of "$file")" ]]; then
+            [[ " ''${needs_key[*]} " == *" $name "* ]] || needs_key+=("$name")
+            continue
+          fi
+          cur=''${new[$file]:-}; [[ -n "$cur" ]] || cur='{}'
+          new[$file]=$({ printf '%s' "$cur"; printf '%s' "''${val[$name]}" | jq -Rs --arg k "$key" '{ ($k): . }'; } | jq -cs add)
+          made[$file]="''${made[$file]:-}''${made[$file]:+, }$name"
+        done
+      done < <(jq -r '.values | keys[]' <<<"$data")
+      for file in "''${!new[@]}"; do
+        create "$(secrets_json | jq -c --arg f "$file" 'select(.file == $f)')" "new[$file]"
+        echo "  generated  $(path_of "$file"): ''${made[$file]}"
+      done
+      [[ ''${#new[@]} -gt 0 ]] || echo "  nothing to generate"
+      if [[ ''${#needs_key[@]} -gt 0 ]]; then
+        echo; echo "Generated values only your key can add (run nixlab secrets sync on your workstation):"
+        for name in "''${needs_key[@]}"; do
+          printf '  %-32s in%s\n' "$name" "$(jq -r --arg n "$name" '.values[$n].uses[] | select(.file != "@nodes") | " " + .file' <<<"$data" | tr -d '\n')"
+        done
+      fi
+      if [[ ''${#external[@]} -gt 0 ]]; then
+        echo; echo "Values from elsewhere, still missing (the cluster can't use these Secrets until they're set):"
+        for name in "''${external[@]}"; do
+          printf '  %-32s %s\n      nixlab secrets set %s\n' "$name" "$(jq -r --arg n "$name" '.values[$n].source.external' <<<"$data")" "$name"
+        done
+      fi
+      return 0
     }
 
     # The cluster's own age key (docs/secrets.md, "The cluster's key"): in
@@ -306,10 +379,11 @@ mkTool {
     EOF
     }
 
-    FORCE=0 GENERATE=0 QUIET=0
+    FORCE=0 GENERATE=0 QUIET=0 GENERATED_ONLY=0
     for a in "$@"; do
       case "$a" in
         --yes) YES=1 ;;
+        --generated-only) GENERATED_ONLY=1 ;;
         --quiet) QUIET=1 ;;
         --force) FORCE=1 ;;
         --generate) GENERATE=1 ;;
@@ -331,7 +405,7 @@ mkTool {
         done < <(jq -r '.values | keys[]' <<<"$data")
         ;;
 
-      sync) sync ;;
+      sync) if [[ $GENERATED_ONLY == 1 ]]; then sync_generated; else sync; fi ;;
 
       set)
         name=''${2:?usage: nixlab secrets set <value> [--generate] [--force]}
@@ -400,7 +474,7 @@ mkTool {
       split-key) split_key ;;
 
       *)
-        echo "usage: nixlab secrets list | sync [--yes] | set <value> [--generate] [--force] | get <value> | edit <ns>/<name> | split-key" >&2
+        echo "usage: nixlab secrets list | sync [--yes | --generated-only] | set <value> [--generate] [--force] | get <value> | edit <ns>/<name> | split-key" >&2
         exit 2
         ;;
     esac

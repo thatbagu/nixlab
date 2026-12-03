@@ -19,6 +19,7 @@ in
     ./disko
     ./encryption
     ../cluster/k3s.nix
+    ../cluster/isolation-drops.nix
     ../extras/nas
     ../extras/power
     ../extras/tailscale

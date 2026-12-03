@@ -394,7 +394,9 @@ The cluster's own secrets are one encrypted Kubernetes Secret manifest each, in 
   lets only HAProxy reach its listeners, so no other pod can claim an address.
 - **Apps are isolated from each other.** Each app's namespace lets in only its
   own pods, the gateway, the VPN's Caddy (vpn apps), the status page,
-  monitoring and the namespaces its `allowFrom` names (NetworkPolicies:
+  monitoring, the apps its `allowFrom` names and those whose `calls` name it,
+  and what the render shows must get in (webhooks, LoadBalancer Services
+  with externalTrafficPolicy Cluster, edge.tcp targets) (NetworkPolicies:
   [Isolation](./adding-charts.md#apps-are-isolated-from-each-other)), so a
   compromised app can't reach your other apps or their databases. Outgoing
   traffic isn't restricted yet.

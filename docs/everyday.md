@@ -25,7 +25,7 @@ git commit -am "turn on monitoring" && git push
 - **Machines** pick up the change at their nightly upgrade, or within a minute with continuous deploys ([Staying Up to Date](./updates-basics.md)). Not willing to wait? `nixlab upgrade` runs it now, one machine at a time.
 - **CI checks the change first.** If it fails, nothing deploys: the Actions tab on GitHub says why.
 
-Turned on something that needs a password or a token (monitoring alerts, backups to S3, an app with secrets)? Run `nixlab secrets sync` before you commit: it creates what's missing and asks you only for what it can't generate.
+Turned on something that needs a token or credentials from elsewhere (monitoring alerts, backups to S3)? Run `nixlab secrets sync` before you commit: it asks you only for what it can't generate. Generated passwords and keys need nothing: the render workflow makes them when you push.
 
 To check what an app change will deploy before pushing: `nixlab render` (one directory per app in `./result`). To check a machine change boots: `nix run .#vm` starts your master as a VM on your laptop.
 
@@ -40,8 +40,9 @@ To check what an app change will deploy before pushing: `nixlab render` (one dir
 | replace a dead machine | `nixlab replace-node <old> <new> root@<ip>` | [Adding Nodes](./adding-nodes.md#replacing-a-node-with-another-machine) |
 | see a password nixlab generated | `nixlab secrets get <name>` (`nixlab secrets list` shows them all) | [Passwords and Keys](./secrets-basics.md) |
 | change a password or token | `nixlab secrets set <name>` | [Passwords and Keys](./secrets-basics.md) |
-| back one app up now | `sudo nixlab backup-now <namespace>/<claim>` on a master | [Backups](./backups.md) |
-| restore one app | `sudo nixlab restore <namespace>/<claim>` on a master | [Backups](./backups.md#restoring-one-app) |
+| back one app up now | `nixlab backup <app>` | [Backups](./backups.md) |
+| restore one app | `nixlab restore <app>` | [Backups](./backups.md#restoring-one-app) |
+| an app's or a machine's logs | `nixlab logs <app>` (or `nixlab logs <machine>`) | [Command line](./cli.md) |
 | wake a machine | `nixlab wake <machine>` | [Power](./power.md) |
 | unlock an encrypted machine after a firmware update | `nixlab unlock <machine>` | [Encryption at Rest](./encryption.md) |
 
