@@ -40,62 +40,50 @@ let
   # (secrets/k8s/_shared/backup-credentials.yaml) with the repository added.
   backupVolumes = config.nixlab.backupVolumesResolved;
   repo = vars.backups.appsRepository;
+  # The shared credentials' keys, as each copy of them takes them: a value's
+  # name, or the literal nixlab adds.
+  sharedCredentials = {
+    RESTIC_PASSWORD.sopsSecretName = "backup_restic_password";
+    AWS_ACCESS_KEY_ID.sopsSecretName = "backup_s3_access_key_id";
+    AWS_SECRET_ACCESS_KEY.sopsSecretName = "backup_s3_secret_access_key";
+    AWS_DEFAULT_REGION.value = repo.region;
+  };
+  # A copy of them: the Secret, and the keys it takes.
+  credential =
+    secret: key: x:
+    secret
+    // {
+      secretKey = key;
+      source = "_shared/backup-credentials";
+    }
+    // x;
+  credentialsIn = secret: map (key: credential secret key sharedCredentials.${key});
+  credentialKeys = [
+    "RESTIC_PASSWORD"
+    "AWS_ACCESS_KEY_ID"
+    "AWS_SECRET_ACCESS_KEY"
+    "AWS_DEFAULT_REGION"
+  ];
   backupSecrets = lib.concatMap (
     v:
     let
-      entry =
-        key: x:
-        {
-          inherit (v) namespace;
-          secretName = "volsync-${v.claim}";
-          secretKey = key;
-          source = "_shared/backup-credentials";
-        }
-        // x;
+      secret = {
+        inherit (v) namespace;
+        secretName = "volsync-${v.claim}";
+      };
     in
-    [
-      (entry "RESTIC_REPOSITORY" { value = "${repo.base}/${v.namespace}-${v.claim}"; })
-      (entry "RESTIC_PASSWORD" { sopsSecretName = "backup_restic_password"; })
-      (entry "AWS_ACCESS_KEY_ID" { sopsSecretName = "backup_s3_access_key_id"; })
-      (entry "AWS_SECRET_ACCESS_KEY" { sopsSecretName = "backup_s3_secret_access_key"; })
-      (entry "AWS_DEFAULT_REGION" { value = repo.region; })
-    ]
+    [ (credential secret "RESTIC_REPOSITORY" { value = "${repo.base}/${v.namespace}-${v.claim}"; }) ]
+    ++ credentialsIn secret credentialKeys
   ) backupVolumes;
   # The runtime switch (lib/apps/handover.nix): the bucket's keys and
   # restic's password in each handed-over app's namespace, for its takeover
   # (or, once it runs natively, its retire Job).
   handoverSecrets = lib.concatMap (
     e:
-    map
-      (
-        key:
-        {
-          inherit (e) namespace;
-          inherit (nixlab.appHandover) secretName;
-          secretKey = key;
-          source = "_shared/backup-credentials";
-        }
-        // (
-          if key == "AWS_DEFAULT_REGION" then
-            { value = repo.region; }
-          else
-            {
-              sopsSecretName =
-                {
-                  RESTIC_PASSWORD = "backup_restic_password";
-                  AWS_ACCESS_KEY_ID = "backup_s3_access_key_id";
-                  AWS_SECRET_ACCESS_KEY = "backup_s3_secret_access_key";
-                }
-                .${key};
-            }
-        )
-      )
-      [
-        "RESTIC_PASSWORD"
-        "AWS_ACCESS_KEY_ID"
-        "AWS_SECRET_ACCESS_KEY"
-        "AWS_DEFAULT_REGION"
-      ]
+    credentialsIn {
+      inherit (e) namespace;
+      inherit (nixlab.appHandover) secretName;
+    } credentialKeys
   ) (lib.attrValues config.nixlab.handovers);
   # Native apps' backups (modules/nixos/native/apps): their nodes read the
   # shared credentials themselves, which a Kubernetes volume's backup may
@@ -104,20 +92,11 @@ let
   nativeBackupEntries =
     lib.optionals (config.nixlab.nativeBackups && config.nixlab.nativeApps != { })
       (
-        lib.mapAttrsToList
-          (key: name: {
-            namespace = "nixlab-shared";
-            secretName = "backup-credentials";
-            secretKey = key;
-            source = "_shared/backup-credentials";
-            sopsSecretName = name;
-            nodeOnly = true;
-          })
-          {
-            RESTIC_PASSWORD = "backup_restic_password";
-            AWS_ACCESS_KEY_ID = "backup_s3_access_key_id";
-            AWS_SECRET_ACCESS_KEY = "backup_s3_secret_access_key";
-          }
+        credentialsIn {
+          namespace = "nixlab-shared";
+          secretName = "backup-credentials";
+          nodeOnly = true;
+        } (lib.filter (k: sharedCredentials.${k} ? sopsSecretName) (lib.attrNames sharedCredentials)) # the file's keys
       );
   # Your apps' Secrets (nixlab.appSecrets, e.g. from nixlab.webApp's
   # `secrets`): each key names its value, or asks for one generated.
