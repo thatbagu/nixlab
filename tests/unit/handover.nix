@@ -12,6 +12,7 @@
   mkTestLab,
   mkTools,
   pkgs,
+  promtoolRules,
   testLib,
   variants,
 }:
@@ -400,22 +401,14 @@ in
     };
 
   # The alerts (NixlabHandoverStuck, NixlabHandoverConflict), with promtool.
-  handover-rules =
-    pkgs.runCommand "handover-rules"
+  handover-rules = promtoolRules "handover-rules" {
+    suites = [
       {
-        nativeBuildInputs = [ pkgs.prometheus.cli ];
-        rules = builtins.toJSON (import ../../modules/core/monitoring/rules.nix);
-        tests = builtins.toJSON (import ../promtool/handover-rules-test.nix);
-        passAsFile = [
-          "rules"
-          "tests"
-        ];
+        rules = import ../../modules/core/monitoring/rules.nix;
+        tests = import ../promtool/handover-rules-test.nix;
       }
-      ''
-        cp "$rulesPath" rules.yaml; cp "$testsPath" tests.yaml
-        promtool test rules tests.yaml
-        touch $out
-      '';
+    ];
+  };
 
   # The scripts, against a stand-in restic over a directory (the bucket).
   handover-scripts =

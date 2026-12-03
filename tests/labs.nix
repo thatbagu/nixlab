@@ -1306,6 +1306,8 @@ let
         node = nodeCli.commands;
       }
     );
+  # A check running promtool's unit tests (promtool/lib.nix).
+  promtoolRules = (import ./promtool/lib.nix).check pkgs;
   # A rendered object of an app, by kind and name (null if there's none).
   object =
     lab: app: kind: name:
@@ -1417,6 +1419,7 @@ in
     catalogPage
     cliReferencePage
     object
+    promtoolRules
     foreignLabArgs
     foreignLab
     secretsScriptOf
