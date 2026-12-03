@@ -16,7 +16,7 @@
 }:
 
 let
-  # Reaching the nodes and the cluster (shared with nixlab exec).
+  # Reaching the nodes and the cluster (shared with nixlab logs).
   cluster = import ./cluster.nix {
     inherit
       lib

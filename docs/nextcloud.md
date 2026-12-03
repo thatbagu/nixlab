@@ -81,19 +81,12 @@ Its state is three paths (on Kubernetes, three volumes): `/var/lib/nextcloud` (t
 
 **Going back to a dump on purpose** (e.g. after a bad app upgrade, the database still there):
 
-1. Restore the dumps to the time you want, if not the latest: `sudo nixlab restore nextcloud/nextcloud-var-lib-nextcloud-dumps --as-of <time>` on Kubernetes; natively, from the app's restic repository (`/var/lib/nextcloud-dumps`).
-2. Ask for the restore, and restart Nextcloud: at the start, the database is replaced by the dump (`pg_restore`, as at any restore), then the request is removed.
-   ```bash
-   # on Kubernetes
-   nixlab exec nextcloud touch /var/lib/nextcloud-dumps/restore
-   kubectl -n nextcloud rollout restart deploy/nextcloud
-   # natively
-   sudo touch /var/lib/nextcloud-dumps/restore
-   sudo systemctl stop phpfpm-nextcloud nextcloud-cron.timer
-   sudo systemctl restart nextcloud-restore
-   sudo systemctl start nextcloud-setup phpfpm-nextcloud nextcloud-cron.timer
-   ```
-3. Repair, and tell sync clients the server went back in time (so they re-check their files instead of deleting newer local copies): `nixlab exec nextcloud nextcloud-occ maintenance:repair`, then `nixlab exec nextcloud nextcloud-occ maintenance:data-fingerprint` (see [Running occ](#running-occ)).
+```bash
+nixlab restore --db nextcloud                                   # its latest dump
+nixlab restore --db --as-of 2026-12-01T03:00:00Z nextcloud      # the dump as it was then
+```
+
+With `--as-of`, the dumps are restored to that time first. At its next start (it restarts right away), the database is replaced by the dump, then Nextcloud runs its repair and gives its data a new fingerprint, so sync clients re-check their files instead of deleting newer local copies. On Kubernetes or natively alike.
 
 Nextcloud's own [backup guide](https://docs.nextcloud.com/server/latest/admin_manual/maintenance/backup.html) applies too.
 

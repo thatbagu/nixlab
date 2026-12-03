@@ -8,6 +8,12 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### New
 
+#### `nixlab logs`, `nixlab backup` and `nixlab restore`, from your machine
+- **`nixlab logs <app|node> [unit]`**: an app's logs wherever it runs (on Kubernetes all its containers, natively its service's journal on its node), or a machine's errors since boot or one unit's journal. `-f` follows, `--since 1h` starts there.
+- **`nixlab backup <app>`** (or `--all`) and **`nixlab restore <app>`** (`--as-of <time>`, or `--all --as-of <time>`): per-app backups and restores without SSH or sudo on a master, on Kubernetes or natively alike. A native app is restored on its node by the new `nixlab-restore-app`, from the same repositories its backups and the runtime switch use.
+- **`nixlab restore --db`** goes back to a database dump: `--db nextcloud` (its dumps restored first with `--as-of`), or `--db <namespace>/<name>` for a `nixlab.database`. Nextcloud now runs `maintenance:repair` and `maintenance:data-fingerprint` by itself after any restore of its database, so sync clients re-check their files.
+- The node commands (`sudo nixlab backup-now`, `restore`, `restore-all`, `restore-db` on a master) stay, but the docs now use these.
+
 #### Without Kubernetes: choose which machine runs each core service
 In a lab without Kubernetes the core services were fixed to the first master. Now each can run on a node of your choice, by its key in `nodes` or its hostname (default: the first master, so existing labs don't change): `gateway.node` (Caddy with every app's route, the status page, DDNS and the tunnel's client), `pihole.node`, `vpn.node` and `monitoring.node` (Prometheus and Alertmanager). What points at a service follows it: VPN clients' DNS is Pi-hole at its node's address (the VPN server's address when both share a node), Pi-hole's records and the apps' firewalls point at the gateway's node, the exporters accept the monitoring node only. A node that isn't one of yours is refused with the setting's name; one set for the gateway, Pi-hole or the VPN needs its fixed address; VPN-only apps need the VPN and the gateway on one node. With Kubernetes the settings are ignored, with a warning. `nixlab status` lists which node runs each, and `vm-no-kubernetes-multi` runs Pi-hole on the worker. See [Placing the core services](https://thatbagu.github.io/nixlab/without-kubernetes.html#placing-the-core-services).
 
