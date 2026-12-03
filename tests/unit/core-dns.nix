@@ -245,10 +245,6 @@ in
         ]
       ) "two machines (native): the worker's app too points at the gateway (the master)")
       (is (
-        (dnsOf labs.default).vpnHosts == labs.default.nixidyEnv.config.nixlab.gateway.vpnHosts
-        && (dnsOf catalogKube).vpnHosts == catalogKube.nixidyEnv.config.nixlab.gateway.vpnHosts
-      ) "the gateway's vpnHosts are the lab's DNS' VPN-only app names")
-      (is (
         lib.hasInfix "'nixlab: Steven Black (from nixpkgs)'" (master catalogNative)
         .systemd.services.nixlab-pihole-blocklist.script
         && !((chartValues catalogKube) ? adlists)

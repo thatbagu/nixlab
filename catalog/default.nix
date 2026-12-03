@@ -43,10 +43,10 @@
 #     that isn't the same files both ways; or
 #   move = { enable = false; reason = "<why>"; }: its data can't be carried
 #     between runtimes.
-#   parity ? { <setting> = { values ? [ ... ]; native = v: config: <bool>;
-#                            kubernetes = v: k: <bool>; }; }:
-#     how each setting shows on both sides (tests/parity.nix checks it, for
-#     every setting of an entry with a Kubernetes side).
+#   parity ? { native = config: { ... }; kubernetes = k: { ... }; }: the
+#     defaults both sides set, by the same names, from the NixOS config and
+#     the Kubernetes arguments (the catalog-parity check compares them; an
+#     entry with both a NixOS form and a Kubernetes side must have it).
 # where `app` is its settings (vars.nix apps.<name>) with the defaults filled
 # in: host, node, runtime, proxies (where its requests come from: the
 # gateway's and the VPN's addresses), sso (with single sign-on: issuer,

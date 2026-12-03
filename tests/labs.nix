@@ -301,7 +301,6 @@ let
     metallb.enable = true;
     ingress.enable = true;
     certManager.enable = true;
-    cloudflare.enable = false;
     edge.enable = true;
   };
   # (And two apps without a route, for isolation: friend may call whoami,
@@ -413,7 +412,6 @@ let
       metallb.enable = true;
       ingress.enable = true;
       certManager.enable = true;
-      cloudflare.enable = false;
       nodes.tmaster.address = "192.168.1.1";
       auth = {
         provider = "github";
@@ -445,7 +443,6 @@ let
       metallb.enable = true;
       ingress.enable = true;
       certManager.enable = true;
-      cloudflare.enable = false;
       nodes.tmaster.address = "192.168.1.2";
       backups = {
         target = "s3://homelab-backup@us-east-1/apps";
@@ -543,7 +540,6 @@ let
       ingress.enable = true;
       edge.enable = true;
       certManager.enable = true;
-      cloudflare.enable = false;
       longhorn.enable = true;
       pihole.enable = true;
       vpn.enable = true;
@@ -807,7 +803,6 @@ let
       overrides = {
         profile = "single";
         kubernetes.enable = false;
-        nodes.tmaster.address = "192.168.1.10";
       };
       replace.nodes.tmaster = soloMaster "192.168.1.10";
       extraAppModules = [
