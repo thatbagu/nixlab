@@ -161,8 +161,9 @@ let
   workflow =
     name:
     lib.importJSON (
-      pkgs.runCommand "${name}.json" { nativeBuildInputs = [ pkgs.yq-go ]; }
-        "yq -o json ${../../template/.github/workflows}/${name}.yml > $out"
+      pkgs.runCommand "${name}.json" {
+        nativeBuildInputs = [ pkgs.yq-go ];
+      } "yq -o json ${../../template/.github/workflows}/${name}.yml > $out"
     );
   stepIndex =
     steps: pred:
@@ -179,33 +180,41 @@ in
 {
   # What the render says about a missing key: what it takes.
   secrets-generate-missing = expect "secrets-generate-missing" [
-    (is (
-      says noPihole "pihole-system/pihole-admin.yaml: missing (the Secret pihole-system/pihole-admin); password: generated on your next push to main (the render workflow), or now: nixlab secrets sync"
-      && says noPihole "dns-system/externaldns-pihole.yaml: missing (the Secret dns-system/externaldns-pihole); password: generated on your next push"
-      && lib.length (errorsOf noPihole) == 2
-    ) "a generated value nobody has yet, for files that don't exist: generated on the next push (or sync), one line each")
+    (is
+      (
+        says noPihole "pihole-system/pihole-admin.yaml: missing (the Secret pihole-system/pihole-admin); password: generated on your next push to main (the render workflow), or now: nixlab secrets sync"
+        && says noPihole "dns-system/externaldns-pihole.yaml: missing (the Secret dns-system/externaldns-pihole); password: generated on your next push"
+        && lib.length (errorsOf noPihole) == 2
+      )
+      "a generated value nobody has yet, for files that don't exist: generated on the next push (or sync), one line each"
+    )
     (is (says onePihole "pihole-system/pihole-admin.yaml: missing key password, generated (pihole_password), which only your age key can add (the value is in another Secret already): run nixlab secrets sync") "a generated value set in another Secret already: only sync can copy it")
     (is (says keyGone "pihole-system/pihole-admin.yaml: missing key password, generated (pihole_password), which only your age key can add (the file exists already): run nixlab secrets sync") "a generated value for a file that exists: only sync can add it")
     (is (
       says noCloudflare "dns-system/cloudflare-api-token.yaml: missing key api-token: a Cloudflare API token with Zone:DNS:Edit"
       && says noCloudflare "Set it: nixlab secrets set cloudflare_token"
     ) "a value from elsewhere stays an error, with its hint and the command")
-    (is (!(builtins.tryEval noPihole.nixidyEnv.environmentPackage.drvPath).success) "a missing generated key still stops the render (the workflow generates it first)")
+    (is (
+      !(builtins.tryEval noPihole.nixidyEnv.environmentPackage.drvPath).success
+    ) "a missing generated key still stops the render (the workflow generates it first)")
   ];
 
   # Dex's copy of a client's secret: its own Secret for a new client, where
   # it is for one from before.
   secrets-generate-dex = expect "secrets-generate-dex" [
-    (is (
-      dexEnv ssoNew "SSO_GRAFANA_CLIENT_SECRET" == {
-        name = "SSO_GRAFANA_CLIENT_SECRET";
-        valueFrom.secretKeyRef = {
-          name = "dex-client-grafana";
-          key = "client-secret";
-        };
-      }
-      && errorsOf ssoNew == [ ]
-    ) "a new client: Dex reads its secret from dex-client-<id> (key client-secret), in the VPN's namespace")
+    (is
+      (
+        dexEnv ssoNew "SSO_GRAFANA_CLIENT_SECRET" == {
+          name = "SSO_GRAFANA_CLIENT_SECRET";
+          valueFrom.secretKeyRef = {
+            name = "dex-client-grafana";
+            key = "client-secret";
+          };
+        }
+        && errorsOf ssoNew == [ ]
+      )
+      "a new client: Dex reads its secret from dex-client-<id> (key client-secret), in the VPN's namespace"
+    )
     (is (
       (dexEnv ssoLegacy "SSO_GRAFANA_CLIENT_SECRET").valueFrom.secretKeyRef == {
         name = "wireguard-secrets";
@@ -232,7 +241,10 @@ in
   # The generator, for real (age, sops) in the sandbox, with no private key.
   tool-secrets-generate = testLib.mkSandboxTest {
     name = "secrets-generate";
-    runtimeInputs = [ tools.secrets ] ++ (with pkgs; [
+    runtimeInputs = [
+      tools.secrets
+    ]
+    ++ (with pkgs; [
       age
       sops
       yq-go
@@ -316,7 +328,8 @@ in
     (is (
       stepIndex renderSteps (s: (s.id or null) == "generate")
       < stepIndex renderSteps (s: (s.id or null) == "build")
-      && stepIndex renderSteps (s: (s.id or null) == "generate")
+      &&
+        stepIndex renderSteps (s: (s.id or null) == "generate")
         < stepIndex renderSteps (s: (s.name or "") == "Commit rendered manifests")
     ) "the render workflow generates the Secrets before it renders")
     (is (
@@ -330,12 +343,17 @@ in
       lib.hasInfix "set +x" generateStep.run && lib.hasInfix "pipefail" generateStep.run
     ) "no tracing; a failed generation fails the step")
     (is (render.permissions.contents == "write") "the render workflow may push (contents: write)")
-    (is (
-      lib.all (n: lib.hasInfix "steps.generate.outputs.skip != 'true'" ((lib.findFirst (s: (s.name or "") == n) { } renderSteps)."if" or ""))
-        [
-          "Build nixidy environment"
-          "Commit rendered manifests"
-        ]
+    (is (lib.all
+      (
+        n:
+        lib.hasInfix "steps.generate.outputs.skip != 'true'" (
+          (lib.findFirst (s: (s.name or "") == n) { } renderSteps)."if" or ""
+        )
+      )
+      [
+        "Build nixidy environment"
+        "Commit rendered manifests"
+      ]
     ) "when main moved on, the newer push's run renders (nothing rendered with values main never gets)")
     (is (
       let

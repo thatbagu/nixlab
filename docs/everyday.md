@@ -25,7 +25,7 @@ git commit -am "turn on monitoring" && git push
 - **Machines** pick up the change at their nightly upgrade, or within a minute with continuous deploys ([Staying Up to Date](./updates-basics.md)). Not willing to wait? `nixlab upgrade` runs it now, one machine at a time.
 - **CI checks the change first.** If it fails, nothing deploys: the Actions tab on GitHub says why.
 
-Turned on something that needs a password or a token (monitoring alerts, backups to S3, an app with secrets)? Run `nixlab secrets sync` before you commit: it creates what's missing and asks you only for what it can't generate.
+Turned on something that needs a token or credentials from elsewhere (monitoring alerts, backups to S3)? Run `nixlab secrets sync` before you commit: it asks you only for what it can't generate. Generated passwords and keys need nothing: the render workflow makes them when you push.
 
 To check what an app change will deploy before pushing: `nixlab render` (one directory per app in `./result`). To check a machine change boots: `nix run .#vm` starts your master as a VM on your laptop.
 

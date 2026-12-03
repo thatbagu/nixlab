@@ -317,7 +317,8 @@ let
   # Whether a value is set: its key is in a file that exists (key names are
   # plaintext).
   byFile = lib.listToAttrs (map (s: lib.nameValuePair s.file s) encrypted);
-  isSet = u: byFile ? ${u.file} && exists byFile.${u.file} && lib.elem u.key (parsed byFile.${u.file}).keys;
+  isSet =
+    u: byFile ? ${u.file} && exists byFile.${u.file} && lib.elem u.key (parsed byFile.${u.file}).keys;
   # A missing key: what it takes. null: a generated value (or a default) for
   # a file that doesn't exist yet and set nowhere else, which the render
   # workflow generates before rendering (nixlab secrets sync
@@ -339,7 +340,9 @@ let
     if v == null then
       "${rel}: missing key ${k} (set it: nixlab secrets sync)"
     else if !(src ? generate || src ? default) then
-      "${rel}: missing key ${k}: ${src.external or "a value from elsewhere"}. Set it: nixlab secrets set ${name}"
+      "${rel}: missing key ${k}: ${
+        src.external or "a value from elsewhere"
+      }. Set it: nixlab secrets set ${name}"
     else if !(exists s) && !setElsewhere then
       null
     else
@@ -363,9 +366,7 @@ let
     if !(exists s) then
       [
         "${rel}: missing (the Secret ${s.namespace}/${s.secretName})${
-          lib.optionalString (
-            generated != [ ]
-          ) "; ${lib.concatStringsSep ", " generated}: ${generatedNote}"
+          lib.optionalString (generated != [ ]) "; ${lib.concatStringsSep ", " generated}: ${generatedNote}"
         }"
       ]
       ++ needs
