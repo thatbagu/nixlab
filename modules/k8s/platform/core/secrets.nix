@@ -282,16 +282,22 @@ let
   path = s: secretsDir + "/${s.file}.yaml";
   exists = s: secretsDir != null && builtins.pathExists (path s);
 
-  # What a file says about itself, read without decrypting (names and the
-  # SOPS settings are plaintext).
-  parsed =
-    s:
-    lib.importJSON (
-      pkgs.runCommand "secret-${s.namespace}-${s.secretName}.json" { nativeBuildInputs = [ pkgs.yq-go ]; }
-        ''
-          yq -o json '{"kind": .kind, "metadata": .metadata, "keys": ((.data // {}) * (.stringData // {}) | keys), "sops": .sops}' ${path s} > $out
-        ''
-    );
+  # What each file says about itself, read without decrypting (names and the
+  # SOPS settings are plaintext): one derivation for all the files, by file,
+  # as evaluation waits on it (import from derivation).
+  metadata = lib.importJSON (
+    pkgs.runCommand "nixlab-secrets-metadata.json" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
+      {
+        echo '{'
+        ${lib.concatMapStringsSep "\necho ,\n" (s: ''
+          echo ${lib.escapeShellArg (builtins.toJSON s.file)}:
+          yq -o json '{"kind": .kind, "metadata": .metadata, "keys": ((.data // {}) * (.stringData // {}) | keys), "sops": .sops}' ${path s}
+        '') (lib.filter exists (lib.attrValues byFile))}
+        echo '}'
+      } > $out
+    ''
+  );
+  parsed = s: metadata.${s.file};
 
   # Whether a value is set: its key is in a file that exists (key names are
   # plaintext).
