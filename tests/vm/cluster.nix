@@ -11,13 +11,14 @@
 # images.nix) and preloaded into k3s.
 {
   pkgs,
+  images,
+  k,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
 }:
 
 let
-  images = import ./images.nix { inherit pkgs; };
 
   lab = mkVmLab {
     extraAppModules = [
@@ -37,12 +38,10 @@ let
   applySecrets = import ./apply-secrets.nix { inherit pkgs; };
 
   validate = import ./validate.nix { inherit pkgs; };
-  k = "k3s kubectl";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-cluster";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
 
   node = {
     imports = [

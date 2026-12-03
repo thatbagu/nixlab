@@ -14,8 +14,11 @@
 #   set aside (keepOldData), not overwritten
 {
   pkgs,
+  images,
+  k,
+  alsoSystem,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   allLayersOff,
 }:
@@ -51,7 +54,6 @@ let
   );
   # Only what this lab runs: VolSync (its image is the handover's too) and
   # the snapshot controller, whoami, and alpine for reading the volume.
-  images = import ./images.nix { inherit pkgs; };
   preloaded =
     let
       pick = group: names: map (n: images.${group}.${n}) names;
@@ -93,7 +95,6 @@ let
       ];
     }
   );
-  k = "k3s kubectl";
   # A command in a pod with the app's volume at /data, its output.
   onVolume =
     name: cmd:
@@ -144,11 +145,10 @@ let
       ${k} -n whoami logs ${name}'';
   marker = "root/homelab-backup/apps/volsync/whoami-whoami.handover";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-runtime-switch";
-  nodeName = "tmaster";
   node =
-    { config, extendModules, ... }:
+    { ... }:
     {
       imports = [
         (vmNode labs.kubernetes "tmaster" {
@@ -158,32 +158,23 @@ testLib.mkVmTest {
           persist = 8192;
           images = preloaded;
         })
-      ];
-      options.nixlabTest.runtime = lib.mkOption {
-        type = lib.types.str;
-        default = "kubernetes";
-      };
-      config = {
-        _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.kubernetes.specialArgsFor "tmaster");
-        # Preloaded images keep only their tag (no internet to resolve digests).
-        modules.k8s.stripImageDigests = true;
-        system.switch.enable = true;
-
         # The same machine with apps.whoami.runtime = "native" (the second
         # build): that lab's render and settings, and the app's NixOS module.
-        environment.etc."nixlab-test-native" = lib.mkIf (config.nixlabTest.runtime == "kubernetes") {
-          source =
-            (extendModules {
-              modules = [
-                {
-                  nixlabTest.runtime = "native";
-                  _module.args = lib.mapAttrs (_: lib.mkForce) (labs.native.specialArgsFor "tmaster");
-                }
-              ]
-              ++ nativeModules;
-            }).config.system.build.toplevel;
-        };
-      };
+        (alsoSystem {
+          option = "runtime";
+          value = "kubernetes";
+          lab = labs.kubernetes;
+          to = {
+            value = "native";
+            lab = labs.native;
+          };
+          etc = "native";
+          extraModules = nativeModules;
+        })
+      ];
+      # Preloaded images keep only their tag (no internet to resolve digests).
+      modules.k8s.stripImageDigests = true;
+      system.switch.enable = true;
     };
 
   extraNodes.s3 = {

@@ -6,17 +6,17 @@
 # that the login itself answers.
 {
   pkgs,
+  images,
+  k,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   authVm,
 }:
 
 let
   inherit (pkgs) lib;
-  images = import ./images.nix { inherit pkgs; };
   lab = mkVmLab authVm;
-  k = "k3s kubectl";
   ip = "192.168.1.193";
   domain = "yourdomain.example.com";
   listener = host: "https-${lib.replaceStrings [ "." ] [ "-" ] host}";
@@ -24,10 +24,9 @@ let
     host: extra:
     "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${host}:443:${ip} ${extra} https://${host}";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-auth";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
   node = {
     imports = [
       (vmNode lab "tmaster" {
