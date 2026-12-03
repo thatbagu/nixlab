@@ -46,7 +46,7 @@ in
 #
 # On every push to main, .github/workflows/k8s-render.yml renders this env and
 # commits the YAML to the rendered branch (vars.renderedBranch), which Argo CD
-# (or Flux, flux.nix) syncs from.
+# (or Flux: backends/gitops/flux/) syncs from.
 # Preview locally with: nixlab render
 {
   imports = [

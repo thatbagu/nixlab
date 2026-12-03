@@ -1,4 +1,4 @@
-# Single sign-on (Authelia, LLDAP and the apps that log in through them).
+# Single sign-on (Dex and the apps that log in through it).
 {
   baseVars,
   expect,
