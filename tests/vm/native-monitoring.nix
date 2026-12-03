@@ -6,8 +6,9 @@
 # (what NixlabNativeAppDown fires on after 5 minutes).
 {
   pkgs,
+  images,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   nativeSingle,
   soloMaster,
@@ -15,7 +16,7 @@
 }:
 
 let
-  whoamiImage = (import ./images.nix { inherit pkgs; }).vm-native-app.whoami;
+  whoamiImage = images.vm-native-app.whoami;
   lab = mkVmLab {
     overrides = nativeSingle // {
       monitoring = {
@@ -30,10 +31,9 @@ let
     q:
     "curl -sf 'http://127.0.0.1:9090/api/v1/query' --data-urlencode 'query=${q}' | jq -r '.data.result[0].value[1]'";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-native-monitoring";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
   node = {
     imports = [ (vmNode lab "tmaster" { }) ];
     virtualisation.oci-containers.containers.whoami.imageFile = whoamiImage;

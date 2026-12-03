@@ -4,15 +4,16 @@
 # container sees its device, and that the Kubernetes pod runs on the node.
 {
   pkgs,
+  images,
+  k,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   allLayersOff,
 }:
 
 let
   inherit (pkgs) lib;
-  images = import ./images.nix { inherit pkgs; };
   inherit (images.vm-app-backups) alpine;
   lab = mkVmLab {
     overrides = allLayersOff // {
@@ -54,12 +55,10 @@ let
       )
     ];
   };
-  k = "k3s kubectl";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-devices";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
   node = {
     imports = [
       (vmNode lab "tmaster" {

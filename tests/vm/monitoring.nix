@@ -13,17 +13,16 @@
 # flavor: "light" (the default) or "full".
 {
   pkgs,
+  images,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   flavor ? "light",
 }:
 
 let
   light = flavor == "light";
-  images =
-    builtins.attrValues
-      (import ./images.nix { inherit pkgs; }).${if light then "vm-monitoring" else "vm-monitoring-full"};
+  preloaded = builtins.attrValues images.${if light then "vm-monitoring" else "vm-monitoring-full"};
   ns = "monitoring";
   k = "k3s kubectl -n ${ns}";
   # Where Prometheus and Alertmanager run in each flavor.
@@ -149,10 +148,9 @@ let
     }
   );
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-monitoring-${flavor}";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
 
   node = {
     imports = [
@@ -161,7 +159,7 @@ testLib.mkVmTest {
         cores = 4;
         diskSize = 8192;
         persist = 24576;
-        inherit images;
+        images = preloaded;
       })
     ];
 

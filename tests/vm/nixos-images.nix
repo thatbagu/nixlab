@@ -19,15 +19,16 @@
 # The image path isn't run anywhere else: this is its end-to-end check.
 {
   pkgs,
+  images,
+  k,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   allLayersOff,
 }:
 
 let
   inherit (pkgs) lib;
-  images = (import ./images.nix { inherit pkgs; }).vm-native-app;
   lab = mkVmLab {
     overrides = allLayersOff // {
       metallb.enable = true;
@@ -44,7 +45,6 @@ let
       };
     };
   };
-  k = "k3s kubectl";
   ns = "${k} -n forgejo";
   inPod = cmd: "${ns} exec deploy/forgejo -- ${cmd}";
   sysctl = "/run/current-system/sw/bin/systemctl";
@@ -80,10 +80,9 @@ let
       };
     };
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-nixos-images";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
 
   node = {
     imports = [
@@ -93,7 +92,7 @@ testLib.mkVmTest {
         diskSize = 12288;
         persist = 12288;
         # The platform's images; Forgejo's is built here (mkNixlab adds it).
-        images = builtins.attrValues images;
+        images = builtins.attrValues images.vm-native-app;
       })
       upgradeStubs
     ];

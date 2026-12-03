@@ -13,21 +13,21 @@
 #   generated secret, delivered to Dex and to its namespace, and not without
 {
   pkgs,
+  images,
+  k,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   ssoVmOverrides,
 }:
 
 let
   inherit (pkgs) lib;
-  images = import ./images.nix { inherit pkgs; };
   lab = mkVmLab {
     overrides = ssoVmOverrides;
   };
   domain = "yourdomain.example.com";
   authHost = "auth.${domain}";
-  k = "k3s kubectl";
 
   # The server's WireGuard public key (tests/vm/secrets.yaml).
   serverPublicKey = "xHj/P5VNjPgwh/3dk0M+PV8O8TFV+5JSQIxKIpw2m3g=";
@@ -72,10 +72,9 @@ let
     '';
   };
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-sso";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
 
   node = {
     imports = [

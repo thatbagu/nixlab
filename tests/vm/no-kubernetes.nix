@@ -7,8 +7,9 @@
 # the status page (Gatus, at status.<domain> through Caddy) shows the app up.
 {
   pkgs,
+  images,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   nativeSingle,
   soloMaster,
@@ -17,7 +18,7 @@
 
 let
   inherit (pkgs) lib;
-  whoamiImage = (import ./images.nix { inherit pkgs; }).vm-native-app.whoami;
+  whoamiImage = images.vm-native-app.whoami;
   lab = mkVmLab {
     overrides = nativeSingle // {
       pihole.enable = true;
@@ -30,10 +31,9 @@ let
   host = "whoami.yourdomain.example.com";
   rootCa = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-no-kubernetes";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
   node = {
     imports = [ (vmNode lab "tmaster" { cores = 2; }) ];
     virtualisation.oci-containers.containers.whoami.imageFile = whoamiImage;

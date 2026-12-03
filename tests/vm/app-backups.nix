@@ -12,15 +12,16 @@
 # - an etcd snapshot of the control plane lands in the bucket (<path>/etcd)
 {
   pkgs,
+  images,
+  k,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   appBackupsVm,
 }:
 
 let
   inherit (pkgs) lib;
-  images = import ./images.nix { inherit pkgs; };
   lab = mkVmLab (lib.recursiveUpdate appBackupsVm { overrides.backups.appendOnly = true; });
   # MinIO's clients on the s3 machine: root (the prune key) and the cluster's.
   mc = "${pkgs.minio-client}/bin/mc --config-dir /root/.mc";
@@ -53,13 +54,11 @@ let
       ];
     }
   );
-  k = "k3s kubectl";
   notes = "${k} -n notes exec deploy/notes --";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-app-backups";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
 
   node = {
     imports = [
