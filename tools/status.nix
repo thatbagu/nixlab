@@ -85,7 +85,7 @@ let
   dropsCommand =
     lib.optionalString
       (vars._nixlab.derived.networkPolicies && vars._nixlab.derived.networkStack == "flannel")
-      "; echo \"blocked $(journalctl -t ulogd --since -1h -o cat 2>/dev/null | grep -vc \"^DROP by policy\")\"";
+      "; printf \"blocked \"; journalctl -t ulogd --since -1h -o cat 2>/dev/null | grep -vc \"^DROP by policy\" || true";
   coreSection = lib.optionalString (coreLines != [ ]) ''
     section "Core services"
     printf '%-18s %s\n' SERVICE NODE

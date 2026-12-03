@@ -358,6 +358,46 @@ let
       )
     ];
   };
+  # The edge proxy's raw TCP ports: one to an app's Service, one to a
+  # Service the render doesn't have (in another app's namespace).
+  edgeLab = mkTestLab {
+    overrides = {
+      nodes.tmaster.address = "192.168.1.10";
+      edge = {
+        enable = true;
+        tcp = {
+          "2222" = "tcpapp.tcpapp.svc.cluster.local:80";
+          "9000" = "missing.ghost.svc:9000";
+        };
+      };
+    };
+    extraAppModules = [
+      (
+        { nixlab, ... }:
+        let
+          app =
+            name: extra:
+            nixlab.webApp (
+              {
+                inherit name;
+                image = "docker.io/traefik/whoami:v1.11.0";
+                port = 80;
+                host = null;
+              }
+              // extra
+            );
+        in
+        {
+          imports = [
+            (app "tcpapp" { })
+            (app "other" { })
+            (app "ghost" { })
+            (app "routed" { host = "routed.yourdomain.example.com"; })
+          ];
+        }
+      )
+    ];
+  };
   reportOf =
     l: ns: lib.findFirst (r: r.namespace == ns) null l.nixidyEnv.config.nixlab.isolationReport;
 in
@@ -491,8 +531,8 @@ in
           enable = true;
           tcp."2222" = "web.web.svc.cluster.local:22";
         };
-      } { host = null; }) "web") [ "gateway-system" ])
-      "with edge.tcp ports, the edge proxy (in the gateway's namespace) reaches apps without a route too"
+      } { host = null; }) "web") [ ])
+      "edge.tcp alone doesn't put the gateway's namespace into an app's policy (the edge proxy's allow is scoped: network-policies-edge)"
     )
     (is (
       policyOf (webWith { networkPolicies.enable = false; } { }) "web" == null
@@ -735,5 +775,67 @@ in
           "app client,neighbour"
         ]
     ) "the report names who gets in, by app")
+  ];
+
+  # edge.tcp: the edge proxy (HAProxy, in the gateway's namespace) gets
+  # into the Service it forwards to, on that Service's port only, not into
+  # every isolated app.
+  network-policies-edge = expect "network-policies-edge" [
+    (is
+      (
+        let
+          p = renderedIn edgeLab "tcpapp" "NetworkPolicy" "nixlab-isolation-edge-tcpapp";
+          svc = renderedIn edgeLab "tcpapp" "Service" "tcpapp";
+        in
+        p != null
+        && p.spec.podSelector == { matchLabels = svc.spec.selector; }
+        &&
+          p.spec.ingress == [
+            {
+              from = [ { namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "gateway-system"; } ];
+              ports = [
+                {
+                  port = (lib.head svc.spec.ports).targetPort or 80;
+                  protocol = "TCP";
+                }
+              ];
+            }
+          ]
+      )
+      "the app an edge.tcp port forwards to lets the gateway's namespace in, to its Service's pods, on that Service's target port"
+    )
+    (is (lets (renderedIn edgeLab "tcpapp" "NetworkPolicy"
+      "nixlab-isolation-tcpapp"
+    ) [ ]) "its own policy doesn't (no route through Traefik)")
+    (is
+      (
+        lets (renderedIn edgeLab "other" "NetworkPolicy" "nixlab-isolation-other") [ ]
+        && lib.all (o: !(lib.hasPrefix "nixlab-isolation-edge-" o.metadata.name)) (rendered edgeLab "other")
+      )
+      "another app without a route: no gateway, edge.tcp or not (before: every isolated app's policy let it in)"
+    )
+    (is (lets (renderedIn edgeLab "routed" "NetworkPolicy" "nixlab-isolation-routed") [
+      "gateway-system"
+    ]) "an app Traefik routes: the gateway's namespace, as before")
+    (is
+      (
+        let
+          p = renderedIn edgeLab "ghost" "NetworkPolicy" "nixlab-isolation-ghost";
+        in
+        lib.length p.spec.ingress == 2
+        &&
+          lib.elemAt p.spec.ingress 1 == {
+            from = [ { namespaceSelector.matchLabels."kubernetes.io/metadata.name" = "gateway-system"; } ];
+          }
+      )
+      "a target whose Service isn't in the render: the edge proxy gets into that namespace only (its pods and port unknown)"
+    )
+    (is (
+      lib.elem "the edge proxy on tcpapp:${toString ((lib.head (renderedIn edgeLab "tcpapp" "Service" "tcpapp").spec.ports).targetPort or 80)} (edge.tcp)" (reportOf edgeLab "tcpapp")
+      .letsIn
+      && lib.elem "the edge proxy (edge.tcp, its Service not in the render)" (reportOf edgeLab "ghost")
+      .letsIn
+      && (reportOf edgeLab "other").letsIn == [ "its own pods" ]
+    ) "the report names the edge proxy where it gets in, only there")
   ];
 }

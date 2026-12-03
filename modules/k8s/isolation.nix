@@ -123,6 +123,11 @@ let
     in
     kept ++ map fromNamespace (lib.filter (n: !(lib.elem n have)) (extraFrom app));
   nsOfSource = f: f.namespaceSelector.matchLabels."kubernetes.io/metadata.name";
+  edgeRule =
+    o:
+    lib.optional (edgeUnresolved o.metadata.namespace != [ ]) {
+      from = [ (fromNamespace vars.namespaces.gateway) ];
+    };
 
   # The app whose isolation policy this object is (null: none).
   ownerOf =
@@ -180,6 +185,39 @@ let
     ) allObjects
   );
 
+  # The edge proxy's raw TCP ports (edge.tcp), by the Service they forward
+  # to: "<service>.<namespace>[.svc[.cluster.local]]:<port>". (An address
+  # or a bare name isn't an app's Service: nothing to let in.)
+  edgeTargets = lib.filter (t: t != null) (
+    lib.mapAttrsToList (
+      edgePort: target:
+      let
+        m = builtins.match "([^:]+):([0-9]+)" target;
+        labels = lib.splitString "." (lib.head m);
+      in
+      if m == null || builtins.match "[0-9.]+" (lib.head m) != null || lib.length labels < 2 then
+        null
+      else
+        {
+          inherit edgePort;
+          name = lib.head labels;
+          namespace = lib.elemAt labels 1;
+          port = lib.toInt (lib.elemAt m 1);
+        }
+    ) (lib.optionalAttrs vars.edge.enable vars.edge.tcp)
+  );
+  # Those whose Service isn't in the render: the edge proxy gets into its
+  # whole namespace (it can't know the pods or their port).
+  edgeUnresolved =
+    ns:
+    lib.filter (
+      t:
+      t.namespace == ns
+      && !(lib.any (
+        o: o.kind == "Service" && o.metadata.name == t.name && (o.metadata.namespace or "") == ns
+      ) allObjects)
+    ) edgeTargets;
+
   # A Service's automatic allows: [ { kind; ports; why; policy; } ].
   autoOf =
     svc:
@@ -192,6 +230,8 @@ let
       });
       hooks = lib.filter (c: c.namespace == namespace && c.name == name) callbacks;
       hookPorts = lib.unique (targetsOf (lib.filter (p: lib.elem p.port (map (c: c.port) hooks)) ports));
+      edged = lib.filter (t: t.namespace == namespace && t.name == name) edgeTargets;
+      edgePorts = lib.unique (targetsOf (lib.filter (p: lib.elem p.port (map (t: t.port) edged)) ports));
       type = svc.spec.type or "ClusterIP";
       exposed =
         lib.elem type [
@@ -206,8 +246,10 @@ let
         {
           kind,
           ports,
-          sources,
-          entities,
+          from,
+          # Cilium's form, for sources a NetworkPolicy can't name there
+          # (null: the NetworkPolicy on both stacks).
+          entities ? null,
           why,
         }:
         let
@@ -218,7 +260,7 @@ let
           inherit kind ports why;
           service = name;
           policy =
-            if cilium then
+            if cilium && entities != null then
               {
                 apiVersion = "cilium.io/v2";
                 kind = "CiliumNetworkPolicy";
@@ -259,7 +301,7 @@ let
                   policyTypes = [ "Ingress" ];
                   ingress = [
                     {
-                      from = map (cidr: { ipBlock = { inherit cidr; }; }) sources;
+                      inherit from;
                       inherit ports;
                     }
                   ];
@@ -270,10 +312,12 @@ let
     lib.optional (hookPorts != [ ]) (mk {
       kind = "webhook";
       ports = hookPorts;
-      sources = lib.unique [
-        vars.lan.subnet
-        vars.gateway.podCidr
-      ];
+      from = map (cidr: { ipBlock = { inherit cidr; }; }) (
+        lib.unique [
+          vars.lan.subnet
+          vars.gateway.podCidr
+        ]
+      );
       entities = [
         "kube-apiserver"
         "remote-node"
@@ -286,9 +330,19 @@ let
     ++ lib.optional exposed (mk {
       kind = "lb";
       ports = targetsOf ports;
-      sources = [ "0.0.0.0/0" ];
+      from = [ { ipBlock.cidr = "0.0.0.0/0"; } ];
       entities = [ "all" ];
       why = "anyone, to ${name} on ${portList (targetsOf ports)}: a ${type} Service with externalTrafficPolicy Cluster (reachable at its address, its clients' addresses replaced by a node's)";
+    })
+    # (HAProxy is a pod in the gateway's namespace: a NetworkPolicy names it
+    # on both stacks.)
+    ++ lib.optional (edgePorts != [ ]) (mk {
+      kind = "edge";
+      ports = edgePorts;
+      from = [ (fromNamespace vars.namespaces.gateway) ];
+      why = "the edge proxy (${vars.namespaces.gateway}), to ${name} on ${portList edgePorts}: edge.tcp ${
+        lib.concatMapStringsSep ", " (t: t.edgePort) edged
+      } forwards to it";
     });
   autoFor = o: if o.kind == "Service" && isolated (o.metadata.namespace or "") then autoOf o else [ ];
 
@@ -344,11 +398,18 @@ let
         else
           [ "its own pods" ]
           ++ lib.optional ciliumGateway "gateway"
+          ++ lib.optional (
+            edgeUnresolved ns != [ ]
+          ) "the edge proxy (edge.tcp, its Service not in the render)"
           ++ lib.unique (map label fromPolicies)
           ++ map (
             a:
             if a.kind == "webhook" then
               "the nodes on ${a.service}:${lib.concatMapStringsSep "," (p: toString p.port) a.ports} (webhook)"
+            else if a.kind == "edge" then
+              "the edge proxy on ${a.service}:${
+                lib.concatMapStringsSep "," (p: toString p.port) a.ports
+              } (edge.tcp)"
             else
               "anyone on ${a.service}:${
                 lib.concatMapStringsSep "," (p: toString p.port) a.ports
@@ -401,8 +462,8 @@ in
           rule = lib.head o.spec.ingress;
           from = completed (ownerOf o) rule;
         in
-        lib.optionalAttrs (from != rule.from) {
-          spec.ingress = [ (rule // { inherit from; }) ] ++ lib.tail o.spec.ingress;
+        lib.optionalAttrs (from != rule.from || edgeRule o != [ ]) {
+          spec.ingress = [ (rule // { inherit from; }) ] ++ lib.tail o.spec.ingress ++ edgeRule o;
         };
     };
 

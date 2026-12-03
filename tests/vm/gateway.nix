@@ -9,8 +9,11 @@
 #   the PROXY protocol
 # - apps are isolated from each other (NetworkPolicies, enforced by k3s'
 #   kube-router): a pod in another app's namespace can't reach the app,
-#   one in a namespace its allowFrom names can, the gateway still does
-#   (and the kubelet's readiness probes, from the node, still pass)
+#   one in a namespace its allowFrom names can, and one whose app `calls`
+#   it can (calls: the callee lets the caller in), the gateway still does
+#   (and the kubelet's readiness probes, from the node, still pass); a
+#   refused connection is in the node's journal (ulogd reads kube-router's
+#   log: cluster/isolation-drops.nix)
 # Everything goes through nginxIp (MetalLB, as on a real LAN).
 {
   pkgs,
@@ -26,7 +29,20 @@ let
   images = import ./images.nix { inherit pkgs; };
   lab = mkVmLab {
     overrides = gatewayVmOverrides;
-    extraAppModules = [ gatewayVmApp ];
+    extraAppModules = [
+      gatewayVmApp
+      # An app that calls friend (which has no allowFrom): friend lets it in.
+      (
+        { nixlab, ... }:
+        nixlab.webApp {
+          name = "caller";
+          image = "docker.io/traefik/whoami:v1.11.0";
+          port = 80;
+          host = null;
+          calls = [ "friend" ];
+        }
+      )
+    ];
   };
   host = "whoami.yourdomain.example.com";
   listener = "https-whoami-yourdomain-example-com";
@@ -155,7 +171,7 @@ testLib.mkVmTest {
       steps = [
         {
           desc = "the other apps run (their readiness probes come from the node: not blocked)";
-          waitUntil = "${k} -n friend rollout status deploy/friend --timeout=10s && ${k} -n stranger rollout status deploy/stranger --timeout=10s";
+          waitUntil = "${k} -n friend rollout status deploy/friend --timeout=10s && ${k} -n stranger rollout status deploy/stranger --timeout=10s && ${k} -n caller rollout status deploy/caller --timeout=10s";
           timeout = 300;
         }
         {
@@ -169,10 +185,11 @@ testLib.mkVmTest {
               [
                 "friend"
                 "stranger"
+                "caller"
               ];
         }
         {
-          waitUntil = "${k} -n friend wait --for=condition=Ready pod/probe --timeout=10s && ${k} -n stranger wait --for=condition=Ready pod/probe --timeout=10s";
+          waitUntil = "${k} -n friend wait --for=condition=Ready pod/probe --timeout=10s && ${k} -n stranger wait --for=condition=Ready pod/probe --timeout=10s && ${k} -n caller wait --for=condition=Ready pod/probe --timeout=10s";
           timeout = 300;
         }
         {
@@ -194,6 +211,20 @@ testLib.mkVmTest {
           fail = "${k} -n stranger exec probe -- nc -w 5 friend.friend.svc.cluster.local 80 </dev/null";
         }
         {
+          desc = "calls: caller's pods reach friend (its app calls friend)";
+          waitUntil = "${k} -n caller exec probe -- nc -w 5 friend.friend.svc.cluster.local 80 </dev/null";
+          timeout = 120;
+        }
+        {
+          desc = "and only friend: not whoami";
+          fail = "${k} -n caller exec probe -- nc -w 5 whoami.whoami.svc.cluster.local 80 </dev/null";
+        }
+        {
+          desc = "the refused connections are in the node's journal (kube-router's log, read by ulogd), not kube-router's per-policy notes";
+          waitUntil = "journalctl -t ulogd -o cat | grep -v '^DROP by policy' | grep -E 'DPT=80( |$)' | grep -c . >/dev/null";
+          timeout = 60;
+        }
+        {
           desc = "the gateway still reaches whoami";
           succeed = "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${host}:443:${ip} https://${host}/ | grep -c '^Hostname: whoami' >/dev/null";
         }
@@ -213,6 +244,7 @@ testLib.mkVmTest {
     "${k} -n dns-system logs deploy/cert-manager --tail=40"
     "${k} get svc -A -o wide"
     "${k} get networkpolicy -A -o wide"
+    "systemctl status ulogd --no-pager | tail -20"
     {
       on = "client";
       cmd = "ip -4 -o addr; getent ahostsv4 tmaster; curl -sk -v --max-time 10 --resolve ${host}:443:${ip} https://${host}/";

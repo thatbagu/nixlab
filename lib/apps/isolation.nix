@@ -2,8 +2,9 @@
 # namespace gets a NetworkPolicy that selects all its pods and lets in only
 # - its own namespace's pods (the app, its database, sidecars, a chart's
 #   other components, its backup movers),
-# - the gateway's namespace, for an app the gateway routes (Traefik) or
-#   with edge.tcp ports (the edge proxy forwards those to services),
+# - the gateway's namespace, for an app the gateway routes (Traefik),
+# - the edge proxy (HAProxy, in the gateway's namespace), into an edge.tcp
+#   target, on its Service's port only,
 # - Cilium's gateway: its Envoy isn't a pod; its traffic carries Cilium's
 #   reserved `ingress` identity, which a NetworkPolicy can't name, so a
 #   CiliumNetworkPolicy lets that entity in (fromEntities: ingress),
@@ -15,7 +16,7 @@
 # - automatically, what the render says must reach it: the nodes, for a
 #   webhook the API server calls, and anyone, for a LoadBalancer or
 #   NodePort Service with externalTrafficPolicy Cluster.
-# The last three need the whole render (other apps' namespaces, every
+# The edge proxy's and the last three need the whole render (other apps' namespaces, every
 # object): modules/k8s/isolation.nix completes the policies there. Here:
 # the policy with what one app knows, and the app's entry for that module.
 # Policies add up: each app in a namespace renders its own, so the namespace
@@ -71,9 +72,9 @@ in
       viaGateway = routing != null && routing.gateway.hosts != [ ];
       cilium = vars.ingressImplementation == "cilium";
       namespaces = lib.unique (
-        lib.optional (
-          (viaGateway && !cilium) || (vars.edge.enable && vars.edge.tcp != { })
-        ) vars.namespaces.gateway
+        # (The edge proxy, there too, gets into an edge.tcp target on its
+        # Service's port only: modules/k8s/isolation.nix.)
+        lib.optional (viaGateway && !cilium) vars.namespaces.gateway
         ++ lib.optional (routes && routing.level == "vpn") vars.namespaces.wireguard
         ++ lib.optional (routes && vars.features.statusPage) vars.namespaces.statusPage
         ++ lib.optional (scraped && vars.monitoring.enable) vars.namespaces.monitoring
