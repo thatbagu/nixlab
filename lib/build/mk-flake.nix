@@ -65,7 +65,7 @@ let
         userVars = lab.vars;
       }
       // lib.optionalAttrs (lab.nixosConfigurations != { }) {
-        stateVersion = (lib.head (lib.attrValues lab.nixosConfigurations)).config.system.stateVersion;
+        inherit ((lib.head (lib.attrValues lab.nixosConfigurations)).config.system) stateVersion;
       }
     );
   };
