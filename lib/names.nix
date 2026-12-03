@@ -67,6 +67,10 @@ in
   # "my-app" -> "my_app".
   snake = builtins.replaceStrings [ "-" ] [ "_" ];
 
+  # A uid as a user and group of that number, as chown and podman --user
+  # take them: 1000 -> "1000:1000".
+  uidOwner = uid: "${toString uid}:${toString uid}";
+
   # A name as an environment variable's: "my-app" -> "MY_APP".
   envName = s: lib.toUpper (builtins.replaceStrings [ "-" ] [ "_" ] s);
 }
