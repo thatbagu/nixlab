@@ -1,4 +1,4 @@
-# nixlab upgrade [-- <node>] [--force] [--dry-run]: the nightly upgrade,
+# nixlab upgrade [<node>] [--force] [--dry-run]: the nightly upgrade,
 # now. Each node builds main of gitRepository and switches to it
 # (modules/nixos/base/auto-upgrade: the nixos-upgrade unit, rebooting only if
 # the kernel changed and reboots are allowed), one at a time, masters first;
@@ -43,7 +43,7 @@ mkTool {
       case "$a" in
         --dry-run) dry=1 ;;
         --force) force=1 ;;
-        -*) echo "usage: nixlab upgrade [-- <node>] [--force] [--dry-run]" >&2; exit 2 ;;
+        -*) echo "usage: nixlab upgrade [<node>] [--force] [--dry-run]" >&2; exit 2 ;;
         *) only=$a ;;
       esac
     done
@@ -98,7 +98,7 @@ mkTool {
         else
           echo "==> ${n.hostname} ($addr)"
           on "$addr" "systemctl cat nixos-upgrade.service >/dev/null 2>&1" \
-            || { echo "${n.hostname} has no nightly upgrade (autoUpgrade.enable = false): deploy with colmena apply instead." >&2; exit 1; }
+            || { echo "${n.hostname} has no nightly upgrade (autoUpgrade.enable = false): deploy it with colmena apply --on ${n.hostname} instead (nix develop has colmena)." >&2; exit 1; }
           ${lib.optionalString withKubernetes ''
             # Skips the node's gate (modules/nixos/base/auto-upgrade/gate.nix).
             if [[ $force == 1 ]]; then on "$addr" "sudo mkdir -p /run/nixlab-upgrade && sudo touch /run/nixlab-upgrade/force"; fi

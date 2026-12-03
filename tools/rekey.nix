@@ -1,9 +1,9 @@
-# nixlab rekey [--dry-run]: replace the age key that encrypts secrets.yaml
-# and secrets/k8s/,
-# in two steps so nothing is ever unable to decrypt:
+# nixlab rekey [--finish] [--dry-run] [--no-commit]: replace the age key
+# that encrypts secrets.yaml and secrets/k8s/, in two steps so nothing is
+# ever unable to decrypt:
 #   1. rekey: a new key joins the old one on your workstation and every node
 #      (and the cluster's copy), and secrets.yaml is encrypted for the new
-#      key. You commit and push.
+#      key, committed and pushed (--no-commit: not).
 #   2. rekey --finish: once that's pushed, the old key goes everywhere. Your
 #      workstation's copy is set aside in <keyfile>.retired-<date>.
 {
@@ -13,6 +13,7 @@
   vars,
   mkTool,
   sshHelpers,
+  saveHelpers,
   secretsPath,
   ...
 }:
@@ -34,15 +35,17 @@ mkTool {
     git
   ];
   text = ''
-    finish=0 dry=0
+    finish=0 dry=0 no_commit=0
     for a in "$@"; do
       case "$a" in
         --finish) finish=1 ;;
         --dry-run) dry=1 ;;
-        *) echo "usage: nixlab rekey [-- --finish] [--dry-run]" >&2; exit 2 ;;
+        --no-commit) no_commit=1 ;;
+        *) echo "usage: nixlab rekey [--finish] [--dry-run] [--no-commit]" >&2; exit 2 ;;
       esac
     done
     SECRETS=${secretsPath}
+    ${saveHelpers}
     AGE_KEY=''${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
     addresses=(${lib.concatMapStringsSep " " (n: lib.escapeShellArg (addressOf n)) nodes})
     masters=(${
@@ -135,15 +138,19 @@ mkTool {
       fi
       decrypts_with "$tmp/new" || { echo "The new key doesn't decrypt $SECRETS; .sops.yaml and $SECRETS left as they are now, old key still everywhere." >&2; exit 1; }
       ! decrypts_with "$tmp/id.0" || { echo "$SECRETS still opens with the old key." >&2; exit 1; }
+      echo
+      echo "Done; both keys work for now."
+      # The nodes and the cluster read what's pushed: --finish waits for it.
+      saved=0
+      save "rekey: secrets encrypted for the new age key" .sops.yaml "$SECRETS" secrets/k8s || saved=$?
       cat <<EOF
 
-    Done; both keys work for now. Next:
+    Next:
       1. BACK UP the new key (in $AGE_KEY, the one ending in the line after
          "# public key: $new_pub") somewhere offline.
-      2. git add .sops.yaml $SECRETS$([[ -d secrets/k8s ]] && echo " secrets/k8s") && git commit -m "Rekey" && git push
-      3. Then: nixlab rekey --finish   (removes the old key everywhere)
+      2. Once it's pushed: nixlab rekey --finish   (removes the old key everywhere)
     EOF
-      exit 0
+      exit "$saved"
     fi
 
     # --finish

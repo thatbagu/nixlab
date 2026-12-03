@@ -36,7 +36,10 @@ let
   }
   // paths;
 
-  # A tool that must run from the repository root (shellchecked at build time).
+  # A tool, run from anywhere in the repository: it starts at the root (the
+  # first directory up with flake.nix and vars.nix). Shellchecked at build
+  # time. NIXLAB_CALLER_DIR: where you ran it (a file a tool saves for you
+  # lands there).
   mkTool =
     {
       name,
@@ -46,25 +49,81 @@ let
     pkgs.writeShellApplication {
       name = "nixlab-${name}";
       inherit runtimeInputs;
-      text =
-        (
-          if library then
-            ''
-              if [[ ! -f flake.nix || ! -d template || ! -d modules ]]; then
-                echo "Run this from the root of the nixlab repository." >&2
-                exit 1
-              fi
-            ''
-          else
-            ''
-              if [[ ! -f flake.nix || ! -f ${p.vars} ]]; then
-                echo "Run this from the root of your homelab repository (where ${p.vars} is)." >&2
-                exit 1
-              fi
-            ''
-        )
-        + text;
+      text = ''
+        export NIXLAB_CALLER_DIR=''${NIXLAB_CALLER_DIR:-$PWD}
+      ''
+      + (
+        if library then
+          ''
+            until [[ -f flake.nix && -d template && -d modules ]]; do
+              [[ $PWD != / ]] || { echo "Run this inside the nixlab repository." >&2; exit 1; }
+              cd ..
+            done
+          ''
+        else
+          ''
+            until [[ -f flake.nix && -f ${p.vars} ]]; do
+              [[ $PWD != / ]] || { echo "Run this inside your homelab repository (where ${p.vars} is)." >&2; exit 1; }
+              cd ..
+            done
+          ''
+      )
+      + text;
     };
+  # save "<message>" <path>...: what a command changed, committed and pushed
+  # for you. Exactly these paths (nothing else you staged), as you (your git
+  # identity, or nixlab's if git has none yet), pushed to the branch's
+  # upstream (or the remote's branch of the same name). No remote, or the
+  # push fails: it says so and how to push, and the commit stays.
+  # no_commit=1 (a command's --no-commit): neither; it says what to commit.
+  # Returns non-zero only when the commit itself fails (a hook refused it).
+  saveHelpers = ''
+    no_commit=''${no_commit:-0}
+    save() {
+      local msg=$1 p up remote branch err
+      shift
+      local paths=() id=()
+      for p in "$@"; do
+        if [[ -e $p ]] || git ls-files --error-unmatch -- "$p" >/dev/null 2>&1; then paths+=("$p"); fi
+      done
+      [[ ''${#paths[@]} -gt 0 ]] || return 0
+      if [[ $no_commit == 1 ]]; then
+        echo "Not committed (--no-commit): review, then commit and push ''${paths[*]}."
+        return 0
+      fi
+      if ! git rev-parse --git-dir >/dev/null 2>&1; then
+        echo "Not committed: this isn't a git repository (git init, then commit ''${paths[*]})."
+        return 0
+      fi
+      git add -A -- "''${paths[@]}"
+      git diff --cached --quiet -- "''${paths[@]}" && return 0
+      git config user.email >/dev/null || id=(-c user.name=nixlab -c user.email=nixlab@localhost)
+      if ! err=$(git "''${id[@]}" commit -q -m "$msg" -- "''${paths[@]}" 2>&1); then
+        echo "Couldn't commit ''${paths[*]}:" >&2
+        printf '  %s\n' "$err" >&2
+        echo "The changes are staged: fix that, then git commit && git push." >&2
+        return 1
+      fi
+      echo "Committed: $msg (''${paths[*]})."
+      if up=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null); then
+        if err=$(git push -q 2>&1); then echo "Pushed to $up."
+        else
+          echo "Couldn't push to $up: ''${err##*$'\n'}"
+          echo "The commit is kept: push it yourself later (git push)."
+        fi
+      elif remote=$(git remote | grep -x origin || git remote | head -n 1) && [[ -n $remote ]] \
+        && branch=$(git symbolic-ref --short -q HEAD); then
+        if err=$(git push -q -u "$remote" "$branch" 2>&1); then echo "Pushed to $remote/$branch."
+        else
+          echo "Couldn't push to $remote/$branch: ''${err##*$'\n'}"
+          echo "The commit is kept: push it yourself later (git push -u $remote $branch)."
+        fi
+      else
+        echo "Not pushed: this repository has no remote yet. The commit is kept; to put it on GitHub:"
+        echo "  gh repo create <owner>/<name> --source . --push   (or: git remote add origin <url> && git push -u origin HEAD)"
+      fi
+    }
+  '';
   # The shared library (lib/): nixlab.nodes, ... for every tool.
   nixlab = import ../lib { inherit lib; };
   args = {
@@ -73,6 +132,7 @@ let
       lib
       vars
       mkTool
+      saveHelpers
       library
       secretsData
       appsData
@@ -120,21 +180,21 @@ let
       }
       {
         name = "install";
-        usage = "nixlab install <node> <target> [--yes] [--dry-run]";
+        usage = "nixlab install <node> <target> [--yes] [--dry-run] [--no-commit]";
         about = "Install a node over SSH, erasing its disk";
-        details = "target: how to reach it, e.g. root@192.168.1.20. Other options go to nixos-anywhere.";
+        details = "target: how to reach it, e.g. root@192.168.1.20. Other options go to nixos-anywhere. A hardware config it reads off the machine (hosts/<hostname>/) is committed and pushed; --no-commit: not.";
       }
       {
         name = "add-node";
-        usage = "nixlab add-node <name> <root@IP> [--master] [--disk /dev/sda] [--address IP] [--yes] [--dry-run]";
+        usage = "nixlab add-node <name> <root@IP> [--master] [--disk /dev/sda] [--address IP] [--yes] [--dry-run] [--no-commit]";
         about = "Add a machine: its entry in vars.nix, then the install";
-        details = "It joins the cluster when it boots. The machine: any Linux with SSH.";
+        details = "It joins the cluster when it boots. The machine: any Linux with SSH. Once installed, its entry and hardware config are committed and pushed; --no-commit: not.";
       }
       {
         name = "replace-node";
-        usage = "nixlab replace-node <old> <new> <root@IP> [--disk /dev/sda] [--no-wait] [--yes] [--dry-run]";
+        usage = "nixlab replace-node <old> <new> <root@IP> [--disk /dev/sda] [--no-wait] [--yes] [--dry-run] [--no-commit]";
         about = "Put a new machine in place of a node (e.g. a dead one)";
-        details = "Drains the old node, gives the new one its role in vars.nix, installs it, then forgets the old node and its Longhorn disk.";
+        details = "Drains the old node, gives the new one its role in vars.nix, installs it, commits and pushes the change (--no-commit: not), then forgets the old node and its Longhorn disk.";
       }
       {
         name = "discover";
@@ -210,9 +270,9 @@ let
       }
       {
         name = "new-app";
-        usage = "nixlab new-app <name> <image> <port>";
+        usage = "nixlab new-app <name> <image> <port> [--no-commit]";
         about = "Add an app (apps/<name>.nix)";
-        details = "Writes apps/<name>.nix with the image pinned by digest. Commit and push: Argo CD deploys it.";
+        details = "Writes apps/<name>.nix with the image pinned by digest, then commits and pushes it (in a terminal it asks first; --no-commit: not): Argo CD deploys it.";
       }
       {
         name = "routes";
@@ -222,9 +282,9 @@ let
       }
       {
         name = "add-wg-user";
-        usage = "nixlab add-wg-user <name>";
+        usage = "nixlab add-wg-user <name> [--group <group>] [--ip <address>] [--no-commit] | --show <name> | --remove <name> [--no-commit]";
         about = "Add a VPN user and print their WireGuard config";
-        details = "Stores their keys in secrets.yaml and gives them the next free address.";
+        details = "Adds them to vars.nix (group: family unless you say; the next free address), stores their keys, commits and pushes, and prints their WireGuard config with a QR code to scan, saving it as ./<name>.conf. --show: the config and QR code again. --remove: takes them out of vars.nix and their keys out of the secrets.";
       }
       {
         name = "secrets";
@@ -234,9 +294,9 @@ let
       }
       {
         name = "rekey";
-        usage = "nixlab rekey [--finish] [--dry-run]";
+        usage = "nixlab rekey [--finish] [--dry-run] [--no-commit]";
         about = "Replace the age key that encrypts secrets.yaml";
-        details = "First a new key joins the old one everywhere and secrets.yaml is encrypted for it; commit and push; then --finish removes the old key.";
+        details = "First a new key joins the old one everywhere, secrets.yaml is encrypted for it, and that is committed and pushed (--no-commit: not); then --finish removes the old key.";
       }
       {
         name = "render";
@@ -269,7 +329,13 @@ else
     tools = {
       init = import ./init.nix (args // { secretsTool = tools.secrets; });
       new-app = import ./new-app.nix args;
-      add-wg-user = import ./add-wg-user.nix args;
+      add-wg-user = import ./add-wg-user.nix (
+        args
+        // {
+          secretsTool = tools.secrets;
+          initTool = tools.init;
+        }
+      );
       inherit install;
       reinstall = import ./reinstall.nix (
         args
