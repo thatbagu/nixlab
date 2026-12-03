@@ -83,7 +83,7 @@ The WireGuard VPN. More in the [guide](../wireguard.md), including settings not 
 
 ## `wireguardUsers`
 
-VPN users, by name (docs: WireGuard). More in the [guide](../wireguard.md), including settings not listed here.
+VPN users, by name (docs: WireGuard). More in the [guide](../wireguard.md).
 
 - **`wireguardUsers.<name>.allowedIPs`**: What the user's client routes through the VPN (its config's AllowedIPs; docs: WireGuard, Choosing AllowedIPs).
   <br>*null or string*, default `null`
