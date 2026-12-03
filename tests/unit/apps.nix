@@ -7,6 +7,8 @@
   master,
   mkTestLab,
   refused,
+  s3AppBackups,
+  whoamiApp,
 }:
 
 {
@@ -61,15 +63,7 @@
         (lib.findFirst (o: o.kind == "Deployment") null
           (mkTestLab {
             extraAppModules = [
-              (
-                { nixlab, ... }:
-                nixlab.webApp {
-                  name = "operator";
-                  image = "docker.io/traefik/whoami:v1.11.0";
-                  port = 80;
-                  serviceAccountToken = true;
-                }
-              )
+              ({ nixlab, ... }: whoamiApp nixlab "operator" { serviceAccountToken = true; })
             ];
           }).nixidyEnv.config.applications.operator.objects
         ).spec.template.spec;
@@ -171,10 +165,7 @@
                 name = "myapp-db";
                 namespace = "myapp";
               })
-              (nixlab.webApp {
-                name = "myapp";
-                image = "docker.io/traefik/whoami:v1.11.0";
-                port = 80;
+              (whoamiApp nixlab "myapp" {
                 secretEnv.DB_PASSWORD = {
                   secret = "myapp-db";
                   key = "password";
@@ -192,11 +183,7 @@
           dbApp
           // {
             overrides = lib.recursiveUpdate {
-              backups = {
-                target = "s3://homelab-backup@auto/longhorn";
-                s3Endpoint = "https://r2.example.com";
-                apps.enable = true;
-              };
+              backups = s3AppBackups;
             } overrides;
           }
         );

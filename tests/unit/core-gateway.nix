@@ -16,6 +16,7 @@
   lib,
   master,
   mkTestLab,
+  nativeApp,
   object,
   twins,
   variants,
@@ -54,19 +55,7 @@ let
   # with a response header), a VPN-only one for the family group, and the
   # status page; Cloudflare on (Let's Encrypt, DDNS). Natively and with
   # kubernetes.enable flipped (Kubernetes' gateway routes native apps too).
-  native =
-    name: extra:
-    { nixlab, ... }:
-    nixlab.app (
-      {
-        inherit name;
-        port = 8090;
-        image = "docker.io/traefik/whoami:v1.11.0";
-        runtime = "native";
-        node = "tmaster";
-      }
-      // extra
-    );
+  native = name: extra: { nixlab, ... }: nativeApp nixlab name 8090 extra;
   gwLab = lib.recursiveUpdate variants.no-kubernetes-multi {
     overrides = {
       pihole.enable = true;

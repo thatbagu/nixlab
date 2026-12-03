@@ -11,6 +11,7 @@
   object,
   pkgs,
   promtoolRules,
+  s3AppBackups,
   secretsScript,
   soloMaster,
   variants,
@@ -153,11 +154,7 @@
         lab = mkTestLab {
           overrides = {
             monitoring.enable = true;
-            backups = {
-              target = "s3://homelab-backup@auto/longhorn";
-              s3Endpoint = "https://r2.example.com";
-              apps.enable = true;
-            };
+            backups = s3AppBackups;
           };
         };
         scrape =

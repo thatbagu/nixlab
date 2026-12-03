@@ -7,6 +7,7 @@
   mkTestLab,
   refused,
   variants,
+  whoamiApp,
 }:
 
 {
@@ -121,10 +122,7 @@
             extraAppModules = variants.auth.extraAppModules ++ [
               (
                 { nixlab, ... }:
-                nixlab.webApp {
-                  name = "shared";
-                  image = "docker.io/traefik/whoami:v1.11.0";
-                  port = 80;
+                whoamiApp nixlab "shared" {
                   auth = true;
                   exposure = "public";
                 }

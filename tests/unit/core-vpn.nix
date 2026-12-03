@@ -13,6 +13,7 @@
   labs,
   lib,
   master,
+  nativeApp,
   object,
   twins,
   variants,
@@ -76,12 +77,7 @@ let
     extraAppModules = variants.no-kubernetes-multi.extraAppModules ++ [
       (
         { nixlab, ... }:
-        nixlab.app {
-          name = "vault";
-          port = 8090;
-          image = "docker.io/traefik/whoami:v1.11.0";
-          runtime = "native";
-          node = "tmaster";
+        nativeApp nixlab "vault" 8090 {
           exposure = "vpn";
           vpnGroups = [ "family" ];
         }

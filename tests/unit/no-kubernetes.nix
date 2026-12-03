@@ -6,6 +6,7 @@
   lib,
   master,
   mkTestLab,
+  nativeApp,
   refused,
   variants,
 }:
@@ -186,32 +187,18 @@
                   (
                     { nixlab, ... }:
                     {
-                      imports =
-                        map
-                          (
-                            a:
-                            nixlab.app (
-                              {
-                                port = 8090;
-                                image = "docker.io/traefik/whoami:v1.11.0";
-                                runtime = "native";
-                                node = "tmaster";
-                              }
-                              // a
-                            )
-                          )
-                          [
-                            {
-                              name = "open";
-                              exposure = "public";
-                              port = 8091;
-                            }
-                            {
-                              name = "hidden";
-                              exposure = "none";
-                              port = 8092;
-                            }
-                          ];
+                      imports = map (a: nativeApp nixlab a.name 8090 a) [
+                        {
+                          name = "open";
+                          exposure = "public";
+                          port = 8091;
+                        }
+                        {
+                          name = "hidden";
+                          exposure = "none";
+                          port = 8092;
+                        }
+                      ];
                     }
                   )
                 ];
