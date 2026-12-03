@@ -75,9 +75,9 @@
               # them the namespace isn't created ("namespaces
               # \"longhorn-system\" not found") and a failure is final.
               if jq -e '(.operation | not) and .status.operationState.phase != "Running"' <<<"$app" >/dev/null; then
-                jq -c '{operation: {initiatedBy: {username: "nixlab-bootstrap"},
+                printf '%s' "$app" | jq -c '{operation: {initiatedBy: {username: "nixlab-bootstrap"},
                     sync: {revision: "${k8sVars.renderedBranch}", syncOptions: (.spec.syncPolicy.syncOptions // [])},
-                    retry: (.spec.syncPolicy.retry // {})}}' <<<"$app" \
+                    retry: (.spec.syncPolicy.retry // {})}}' \
                   | kubectl -n argocd patch applications.argoproj.io longhorn --type merge --patch-file /dev/stdin
               fi
               if (($(date +%s) > deadline)); then
