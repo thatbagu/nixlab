@@ -89,7 +89,8 @@ in
   vpnEgress ? null,
   # { provider; env ? { }; secretEnv ? { }; }: the app's outgoing
   # traffic through a commercial VPN (gluetun), with a kill switch
-  allowFrom ? [ ], # [ "homepage" ]: namespaces (another app's: its name) whose pods may connect to it (isolation.nix)
+  allowFrom ? [ ], # [ "homepage" ]: apps (or namespaces) whose pods may connect to it (isolation.nix)
+  calls ? [ ], # [ "postgres" ]: apps it connects to (each lets it in: isolation.nix)
   isolation ? true, # false: every pod in the cluster may connect to its namespace
 }:
 assert lib.assertMsg (
@@ -338,7 +339,7 @@ assert lib.assertMsg (!(auth && level == "vpn"))
       ]
       ++ pvcs
       ++ routing.objects
-      ++ isolate {
+      ++ isolate.policies {
         inherit
           name
           namespace
@@ -351,6 +352,15 @@ assert lib.assertMsg (!(auth && level == "vpn"))
     );
   };
   nixlab.gateway = routing.gateway;
+  nixlab.isolation = isolate.entry {
+    inherit
+      name
+      namespace
+      isolation
+      allowFrom
+      calls
+      ;
+  };
   # Its volumes, for per-app backups (core/app-backups.nix).
   nixlab.backupVolumes = map (v: {
     inherit namespace;

@@ -1,5 +1,5 @@
 # How the tools reach the lab from your machine (nixlab status, nixlab
-# exec): over SSH, as vars.username, at each node's address (else
+# logs): over SSH, as vars.username, at each node's address (else
 # <hostname>.local); NIXLAB_SSH replaces ssh (the tests' fake one). The
 # cluster's view is a master's kubectl, with k3s's kubeconfig.
 {
