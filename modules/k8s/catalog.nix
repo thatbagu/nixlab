@@ -773,6 +773,8 @@ in
       kind = cat.kinds.${name};
       stateMap = cat.stateMapOf name settings.${name};
       migrate = e.migrate or null;
+      # Going back to its database dump (nixlab restore <app> --db).
+      dbRestore = e.meta.dbRestore or null;
       move = {
         enable = e.move.enable or true;
         reason = e.move.reason or null;
