@@ -1,5 +1,5 @@
 # Container images for the VM tests (they have no internet): one group per
-# test, pinned by digest and hash in images.json. `nix run .#update`
+# test, pinned by digest and hash in pins/vm-images.json. `nix run .#update`
 # regenerates each group from the images that test's render uses, so tests
 # never name image versions: they preload their whole group
 # (builtins.attrValues images.<group>).
@@ -14,4 +14,4 @@ builtins.mapAttrs (
   builtins.mapAttrs (
     _: i: pkgs.dockerTools.pullImage i // { ref = "${i.imageName}:${i.finalImageTag}"; }
   )
-) (builtins.fromJSON (builtins.readFile ./images.json))
+) (builtins.fromJSON (builtins.readFile ../../pins/vm-images.json))
