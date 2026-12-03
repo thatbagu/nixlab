@@ -57,6 +57,9 @@ in
     ./backends/network/cilium-app.nix
     ./native-apps.nix
     ./handover.nix
+    # Isolation completed with the whole render (allowFrom by app, calls,
+    # the automatic allows) and its report.
+    ./isolation.nix
     ./platform/core/metallb.nix
     ./platform/core/gateway.nix
     ./platform/core/secrets.nix

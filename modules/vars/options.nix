@@ -276,7 +276,13 @@ in
             type = types.nullOr (types.listOf types.str);
             default = null;
             example = [ "homepage" ];
-            description = "On Kubernetes: the namespaces (another app's: its name) whose pods may connect to this app, besides the gateway, the VPN, the status page and monitoring (apps are isolated from each other: networkPolicies). Default: none.";
+            description = "On Kubernetes: the apps (or namespaces) whose pods may connect to this app, besides the gateway, the VPN, the status page and monitoring (apps are isolated from each other: networkPolicies). An unknown name is an error. Default: none.";
+          };
+          calls = mkOption {
+            type = types.nullOr (types.listOf types.str);
+            default = null;
+            example = [ "postgres" ];
+            description = "On Kubernetes: the apps this app connects to; each of them lets it in (as if it named this app in its allowFrom), so the dependency is written once, here. An unknown name is an error. Default: none.";
           };
           isolation = mkOption {
             type = types.nullOr types.bool;

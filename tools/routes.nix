@@ -1,7 +1,8 @@
 # nix run .#routes [--json]: every app reachable over HTTPS, from your
 # repository's render: host, who reaches it (exposure: public, lan, vpn), app,
 # where it runs (Kubernetes, a NixOS image there, or a node), its volumes and
-# whether they're backed up. Offline: it reads no cluster.
+# whether they're backed up; then each app namespace's isolation: on or off,
+# and who gets in (modules/k8s/isolation.nix). Offline: it reads no cluster.
 {
   pkgs,
   lib,
@@ -31,5 +32,14 @@ mkTool {
         (if (.volumes | length) == 0 then "-"
          else "\(.volumes | length) volume(s), " + (if .backedUp then "backed up" else "NOT backed up" end) end)' "$data"
     } | column -t -s $'\t'
+    # Isolation (networkPolicies), per namespace with an app of nixlab's.
+    if [[ "$(jq '.isolation // [] | length' "$data")" -gt 0 ]]; then
+      echo
+      {
+        echo "NAMESPACE	APPS	ISOLATION	LETS IN"
+        jq -r '.isolation[] | .namespace + "\t" + (.apps | join(",")) + "\t" +
+          (if .isolated then "on" else "off" end) + "\t" + (.letsIn | join("; "))' "$data"
+      } | column -t -s $'\t'
+    fi
   '';
 }
