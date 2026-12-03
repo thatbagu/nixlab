@@ -9,6 +9,7 @@
   k8sVars,
   labs,
   lib,
+  master,
   mkTestLab,
   object,
   typedVars,
@@ -837,5 +838,29 @@ in
       .letsIn
       && (reportOf edgeLab "other").letsIn == [ "its own pods" ]
     ) "the report names the edge proxy where it gets in, only there")
+  ];
+
+  # Refused connections in the node's journal (modules/nixos/cluster/
+  # isolation-drops.nix): ulogd reads kube-router's NFLOG group 100, with
+  # flannel and the policies on; not with Cilium (no NFLOG), nor without
+  # policies.
+  isolation-drops = expect "isolation-drops" [
+    (is (
+      let
+        u = (master labs.default).services.ulogd;
+      in
+      u.enable
+      && u.settings.log1.group == 100
+      &&
+        u.settings.global.stack == [
+          "log1:NFLOG,base1:BASE,ifi1:IFINDEX,ip2str1:IP2STR,print1:PRINTPKT,sys1:SYSLOG"
+        ]
+    ) "flannel with network policies: ulogd logs kube-router's refused packets to the journal")
+    (is (!(master labs.cilium).services.ulogd.enable) "Cilium: no ulogd (its agent shows drops)")
+    (is (
+      !(master (mkTestLab {
+        overrides.networkPolicies.enable = false;
+      })).services.ulogd.enable
+    ) "networkPolicies.enable = false: no ulogd")
   ];
 }
