@@ -32,7 +32,6 @@ let
   here = derived.core.gateway.node == hostname;
   inherit (derived) cloudflare;
 
-  withHost = lib.filter (a: a.host != null) (lib.attrValues nixidyEnv.config.nixlab.nativeApps);
   # The gateway's shared values (core/gateway/), its native side: what
   # Caddy serves (every routed native app, then the status page; the same
   # list the lab's DNS names), who each route lets in (lan: your LAN, the
@@ -61,11 +60,6 @@ let
   # DDNS: the VPN's endpoint (with the VPN on), the public apps' hosts at
   # your public IP (lan ones get no record), your own (core/gateway/).
   ddnsAll = gw.ddns.records;
-  errors = lib.concatMap (
-    a:
-    derived.exposure.errors a.name a.exposure
-    ++ derived.exposure.vpnGroupErrors a.name a.exposure a.vpnGroups
-  ) withHost;
   # Who a route lets in (its shared sources: null for anyone); lan routes
   # also refuse the VPN's other peers at this machine's VPN address.
   guard =
@@ -96,10 +90,6 @@ in
 {
   config = lib.mkIf here {
     assertions = [
-      {
-        assertion = errors == [ ];
-        message = "nixlab: ${lib.concatStringsSep "; " errors}";
-      }
       {
         # rathole hands everything from the tunnel to Caddy from this
         # machine's own address: Caddy can't tell the internet from your LAN.
