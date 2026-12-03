@@ -26,13 +26,13 @@ let
   # (the one with clusterInit = true, else the first by hostname) starts the
   # cluster; every other node, master or worker, joins through it: by its
   # address when set (no mDNS or router DNS needed), else its hostname. After
-  # joining, k3s knows every server, so the first master being down later
+  # joining, k3s knows every server, so the primary master being down later
   # doesn't stop the others. Turning workers into masters: clusterInit on the
   # existing master, or a worker sorted before it would found a new cluster.
   masters = nixlab.nodes.masters vars;
-  firstMaster = nixlab.nodes.primaryMaster vars;
-  isFirstMaster = hostname == firstMaster.hostname;
-  joinAddress = firstMaster.address or firstMaster.hostname;
+  primaryMaster = nixlab.nodes.primaryMaster vars;
+  isPrimaryMaster = hostname == primaryMaster.hostname;
+  joinAddress = primaryMaster.address or primaryMaster.hostname;
   multiMaster = length masters > 1;
   # The ports the cluster's own nodes (and kubectl) use.
   clusterTcp =
@@ -112,7 +112,7 @@ in
       restartTriggers = [ containerdRuntime ];
       # Skipped (ExecCondition), not failed: a failed start would loop
       # through k3s' restarts and hang the deploy instead of ending it.
-      serviceConfig.ExecCondition = mkIf (cfg.master && isFirstMaster && multiMaster) (
+      serviceConfig.ExecCondition = mkIf (cfg.master && isPrimaryMaster && multiMaster) (
         pkgs.writeShellScript "k3s-founder-guard" ''
           if [ ! -d /var/lib/rancher/k3s/server/db/etcd ]; then
             for _ in 1 2 3; do
@@ -373,7 +373,7 @@ in
           # One machine (profile = "single"): SQLite, much lighter than etcd.
           (
             if cfg.master then
-              optional (isFirstMaster && !derived.single) "--cluster-init"
+              optional (isPrimaryMaster && !derived.single) "--cluster-init"
               ++ [
                 # Admin kubeconfig: root + wheel only (0644 would make it
                 # cluster-admin for any local user or process).
@@ -417,7 +417,7 @@ in
           ++ optional (nodeAddress != null) "--node-ip=${nodeAddress}"
         );
       }
-      // (optionalAttrs (!isFirstMaster) {
+      // (optionalAttrs (!isPrimaryMaster) {
         serverAddr = "https://${joinAddress}:6443";
       });
     };
