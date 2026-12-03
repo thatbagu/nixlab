@@ -37,10 +37,60 @@
       path = [
         pkgs.kubectl
         pkgs.jq
+        pkgs.coreutils
       ];
       script = ''
-        set -o pipefail
+        set -eo pipefail
         ${import ../wait-crds.nix}
+        ${lib.optionalString k8sVars.layers.longhorn ''
+          # Longhorn is never synced by Argo CD on its own (the master syncs
+          # it when that's safe, longhorn.autoUpdate, or you do), but on a
+          # fresh cluster nothing has synced it, and the apps after it (sync
+          # waves) wait for it: sync it this once, and check it worked.
+          # Argo CD records every successful sync in the app's history.
+          longhorn_synced_once() {
+            kubectl -n argocd get applications.argoproj.io longhorn -o json 2>/dev/null \
+              | jq -e '(.status.history // []) | length > 0' >/dev/null
+          }
+          sync_longhorn() {
+            echo "Syncing Longhorn for the first time..."
+            # Its Application comes from the render (the app-of-apps adopts
+            # it), so this doesn't wait for Argo CD to read git.
+            kubectl apply -f ${nixidyEnv.environmentPackage}/apps/Application-longhorn.yaml
+            # A sync started before Argo CD made its "default" project fails
+            # ("app project default not found") and isn't retried.
+            for _ in $(seq 60); do
+              kubectl -n argocd get appprojects.argoproj.io default >/dev/null 2>&1 && break
+              sleep 5
+            done
+            # Until it's synced and its objects exist, starting the sync
+            # again when it failed; the unit retries after 30 minutes.
+            deadline=$(($(date +%s) + 1800))
+            while :; do
+              app=$(kubectl -n argocd get applications.argoproj.io longhorn -o json)
+              if jq -e '.status.sync.status == "Synced"
+                  and (.status.health.status // "Unknown" | IN("Missing", "Unknown") | not)' <<<"$app" >/dev/null; then
+                echo "Longhorn is synced."
+                return 0
+              fi
+              # No operation pending or running: start one. An operation
+              # doesn't inherit the app's sync options or retry: without
+              # them the namespace isn't created ("namespaces
+              # \"longhorn-system\" not found") and a failure is final.
+              if jq -e '(.operation | not) and .status.operationState.phase != "Running"' <<<"$app" >/dev/null; then
+                jq -c '{operation: {initiatedBy: {username: "nixlab-bootstrap"},
+                    sync: {revision: "${k8sVars.renderedBranch}", syncOptions: (.spec.syncPolicy.syncOptions // [])},
+                    retry: (.spec.syncPolicy.retry // {})}}' <<<"$app" \
+                  | kubectl -n argocd patch applications.argoproj.io longhorn --type merge --patch-file /dev/stdin
+              fi
+              if (($(date +%s) > deadline)); then
+                echo "Longhorn isn't synced after 30 minutes: kubectl -n argocd get application longhorn -o yaml" >&2
+                exit 1
+              fi
+              sleep 10
+            done
+          }
+        ''}
 
         until kubectl get --raw /readyz >/dev/null 2>&1; do
           echo "Waiting for the Kubernetes API..."
@@ -52,6 +102,10 @@
           # parent Application itself: keep it as this nixlab version renders
           # it (e.g. its sync retries).
           kubectl apply -f ${nixidyEnv.bootstrapPackage}/Application-apps.yaml
+          ${lib.optionalString k8sVars.layers.longhorn ''
+            # A bootstrap that stopped before Longhorn synced finishes that.
+            if ! longhorn_synced_once; then sync_longhorn; fi
+          ''}
           echo "Argo CD is already bootstrapped; it manages itself from here."
           exit 0
         fi
@@ -65,29 +119,7 @@
 
         echo "Creating the parent Application..."
         kubectl apply -f ${nixidyEnv.bootstrapPackage}/Application-apps.yaml
-        ${lib.optionalString k8sVars.layers.longhorn ''
-          # Longhorn is manual-sync (no push reaches storage unattended), but
-          # on a fresh cluster nothing has synced it, and the apps after it
-          # (sync waves) wait for it: sync it this once.
-          # Its Application comes from the render (the app-of-apps adopts it),
-          # so this doesn't wait for Argo CD to read git.
-          echo "Syncing Longhorn for the first time..."
-          kubectl apply -f ${nixidyEnv.environmentPackage}/apps/Application-longhorn.yaml
-          # A sync started before Argo CD made its "default" project fails
-          # ("app project default not found") and isn't retried.
-          for _ in $(seq 60); do
-            kubectl -n argocd get appprojects.argoproj.io default >/dev/null 2>&1 && break
-            sleep 5
-          done
-          # An operation doesn't inherit the app's sync options or retry:
-          # without them the namespace isn't created ("namespaces
-          # \"longhorn-system\" not found") and a failure is final.
-          kubectl -n argocd get applications.argoproj.io longhorn -o json \
-            | jq -c '{operation: {initiatedBy: {username: "nixlab-bootstrap"},
-                sync: {revision: "${k8sVars.renderedBranch}", syncOptions: (.spec.syncPolicy.syncOptions // [])},
-                retry: (.spec.syncPolicy.retry // {})}}' \
-            | kubectl -n argocd patch applications.argoproj.io longhorn --type merge --patch-file /dev/stdin
-        ''}
+        ${lib.optionalString k8sVars.layers.longhorn "sync_longhorn"}
         echo "Done. Watch it converge: kubectl -n argocd get applications"
       '';
     };

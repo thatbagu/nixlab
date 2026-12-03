@@ -252,6 +252,31 @@
           labels.severity = "warning";
           annotations.summary = "Longhorn disk on {{ $labels.node }} is {{ $value | humanizePercentage }} full";
         }
+        {
+          # The master's gated Longhorn sync (longhorn.autoUpdate,
+          # modules/nixos/cluster/longhorn-update-tool.nix) has held a new
+          # Longhorn render back for a day: why is in reason.
+          alert = "LonghornUpdateHeld";
+          expr = ''
+            nixlab_longhorn_update{state="held"} == 1
+              and ignoring(state, reason)
+            time() - nixlab_longhorn_update_since_timestamp_seconds > 86400
+          '';
+          labels.severity = "warning";
+          annotations = {
+            summary = "A Longhorn update has waited for a day on {{ $labels.instance }} ({{ $labels.reason }})";
+            description = ''{{ if eq $labels.reason "minor-skip" }}The render is more than one minor version ahead of the running Longhorn, which upgrades one minor version at a time: bump the Longhorn chart one minor version at a time (pins/charts/longhorn, or hold it in your chartsDir).{{ else if eq $labels.reason "major" }}The render changes Longhorn's major version: read Longhorn's upgrade notes, then sync it by hand.{{ else if eq $labels.reason "downgrade" }}The render has an older Longhorn than the one running, and Longhorn can't be downgraded: put the chart back to the running version or newer.{{ else if eq $labels.reason "volumes-degraded" }}Not every volume is healthy: Longhorn updates wait for them (LonghornVolumeDegraded, the Longhorn UI).{{ else if eq $labels.reason "rebuilding" }}Replicas are rebuilding: Longhorn updates wait for them to finish.{{ else if eq $labels.reason "engine-upgrade" }}An engine upgrade is running: Longhorn updates wait for it to finish.{{ else }}cat /var/lib/nixlab-longhorn-update/status on the master says why.{{ end }} It applies by itself once that's resolved (journalctl -u nixlab-longhorn-update).'';
+          };
+        }
+        {
+          alert = "LonghornUpdateFailed";
+          expr = ''nixlab_longhorn_update{state="failed"} == 1'';
+          labels.severity = "warning";
+          annotations = {
+            summary = "Applying a Longhorn update failed on {{ $labels.instance }} ({{ $labels.reason }})";
+            description = "It isn't tried again for the same render. Look at the Longhorn app (kubectl -n argocd get application longhorn, or flux get kustomization longhorn) and journalctl -u nixlab-longhorn-update; once fixed, sync it by hand, or push a new render.";
+          };
+        }
       ];
     }
     {

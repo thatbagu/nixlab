@@ -24,6 +24,7 @@ in
     ../extras/tailscale
     ../cluster/bootstrap.nix
     ../cluster/backup-safety.nix
+    ../cluster/longhorn-update.nix
     ./auto-upgrade
   ];
 
