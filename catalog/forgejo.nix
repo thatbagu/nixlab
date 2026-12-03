@@ -75,9 +75,10 @@
       };
     # The mirrors: each missing one created through Forgejo's API, owned by
     # the account "nixlab" (an admin, made here with a random password).
-    # Forgejo keeps them in sync itself. Hourly, never failing: without the
-    # internet it tries again next time (on Kubernetes, a failing unit would
-    # restart the app).
+    # Forgejo keeps them in sync itself. Hourly. Both units start once
+    # Forgejo is ready (it's Type=notify: systemd starts them when it says
+    # it's serving), and fail when their own work does; only a mirror that
+    # can't be cloned (no internet) is left for the next run.
     extra =
       app:
       {
@@ -97,6 +98,7 @@
         systemd.services.forgejo-mirrors = lib.mkIf (mirrors != [ ]) {
           description = "Create Forgejo's pull mirrors";
           after = [ "forgejo.service" ];
+          requires = [ "forgejo.service" ];
           path = [
             cfg.package
             pkgs.curl
@@ -115,21 +117,20 @@
             Group = cfg.group;
           };
           script = ''
-            set -u
-            for _ in $(seq 60); do curl -sf ${api}/version >/dev/null && break; sleep 5; done
-            curl -sf ${api}/version >/dev/null || { echo "Forgejo isn't up yet"; exit 0; }
+            set -euo pipefail
 
             pwfile=${cfg.stateDir}/nixlab-admin-password
             if [ ! -s "$pwfile" ]; then
               (umask 077; head -c 24 /dev/urandom | base64 | tr -d '/+=' > "$pwfile")
             fi
-            if ! ${forgejo} admin user list --admin | grep -qw nixlab; then
+            admins=$(${forgejo} admin user list --admin)
+            if ! grep -qw nixlab <<<"$admins"; then
               ${forgejo} admin user create --admin --username nixlab --email nixlab@localhost \
-                --password "$(cat "$pwfile")" --must-change-password=false || { echo "Couldn't create the nixlab account"; exit 0; }
+                --password "$(cat "$pwfile")" --must-change-password=false
             fi
             name="mirrors-$(date +%s)"
             token=$(${forgejo} admin user generate-access-token --username nixlab \
-              --token-name "$name" --scopes write:repository,read:user --raw) || { echo "No token"; exit 0; }
+              --token-name "$name" --scopes write:repository,read:user --raw)
 
             for url in ${lib.escapeShellArgs mirrors}; do
               repo=$(basename "$url" .git)
@@ -149,18 +150,19 @@
             curl -sf -u "nixlab:$pw" ${api}/users/nixlab/tokens \
               | jq -r '.[] | select(.name | startswith("mirrors-")) | .name' \
               | while read -r old; do
-                  [ "$old" = "$name" ] || curl -sf -X DELETE -u "nixlab:$pw" ${api}/users/nixlab/tokens/"$old" >/dev/null || true
+                  [ "$old" = "$name" ] || curl -sf -X DELETE -u "nixlab:$pw" ${api}/users/nixlab/tokens/"$old" >/dev/null
                 done
-            exit 0
           '';
         };
         # Single sign-on: the login source "VPN" against Dex, added or
         # updated at every start (Forgejo has no setting for it), with the
-        # client secret from its credential file. Never failing, like the
-        # mirrors: Forgejo still works without it.
+        # client secret from its credential file. A failure fails this unit,
+        # which retries (Forgejo itself keeps running, without the login
+        # source).
         systemd.services.forgejo-sso = lib.mkIf (sso != null) {
           description = "Set up Forgejo's single sign-on";
           after = [ "forgejo.service" ];
+          requires = [ "forgejo.service" ];
           wantedBy = [ "multi-user.target" ];
           path = [
             cfg.package
@@ -179,11 +181,13 @@
             User = cfg.user;
             Group = cfg.group;
             LoadCredential = "client-secret:${sso.secretFile}";
+            # Adding the login source fetches Dex's discovery document: until
+            # Dex answers, it fails, and tries again.
+            Restart = "on-failure";
+            RestartSec = "30s";
           };
           script = ''
-            set -u
-            for _ in $(seq 60); do curl -sf ${api}/version >/dev/null && break; sleep 5; done
-            curl -sf ${api}/version >/dev/null || { echo "Forgejo isn't up: no single sign-on until its next start"; exit 0; }
+            set -euo pipefail
             secret=$(cat "$CREDENTIALS_DIRECTORY/client-secret")
             set -- --name VPN --provider openidConnect --key ${lib.escapeShellArg sso.clientId} \
               --secret "$secret" \
@@ -191,11 +195,10 @@
               --scopes openid --scopes profile --scopes email
             id=$(${forgejo} admin auth list | awk '$2 == "VPN" { print $1 }')
             if [ -n "$id" ]; then
-              ${forgejo} admin auth update-oauth --id "$id" "$@" || echo "Couldn't update the VPN login source"
+              ${forgejo} admin auth update-oauth --id "$id" "$@"
             else
-              ${forgejo} admin auth add-oauth "$@" || echo "Couldn't add the VPN login source"
+              ${forgejo} admin auth add-oauth "$@"
             fi
-            exit 0
           '';
         };
         systemd.timers.forgejo-mirrors = lib.mkIf (mirrors != [ ]) {
