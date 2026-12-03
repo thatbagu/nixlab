@@ -5,6 +5,15 @@
 # (lib/build/apps-data.nix).
 { lib }:
 
+let
+  # A service's StateDirectory= as a list of directories: NixOS takes a
+  # string or a list, and systemd splits each value on spaces ("a b" is two).
+  stateDirsOf =
+    svc:
+    lib.concatMap (v: lib.filter (d: d != "") (lib.splitString " " v)) (
+      lib.toList (svc.serviceConfig.StateDirectory or [ ])
+    );
+in
 {
   # The module's systemd services, from the module evaluated on its own. (A
   # NixOS evaluation is costly, and Nix doesn't remember function calls:
@@ -24,14 +33,9 @@
   # The StateDirectory= entries of its DynamicUser services.
   dynamicStateDirs =
     services:
-    lib.concatMap (
-      svc:
-      let
-        c = svc.serviceConfig or { };
-        d = c.StateDirectory or [ ];
-      in
-      lib.optionals (c.DynamicUser or false) (if lib.isList d then d else lib.splitString " " d)
-    ) (lib.attrValues services);
+    lib.concatMap (svc: lib.optionals (svc.serviceConfig.DynamicUser or false) (stateDirsOf svc)) (
+      lib.attrValues services
+    );
 
   # A state path (/var/lib/<dir>) as it's kept on the node, given those
   # (dynamicStateDirs).
@@ -61,10 +65,7 @@
     let
       withState = lib.attrNames (
         lib.filterAttrs (
-          _: s:
-          lib.any (
-            p: lib.elem (lib.removePrefix "/var/lib/" p) (lib.toList (s.serviceConfig.StateDirectory or [ ]))
-          ) state
+          _: s: lib.any (p: lib.elem (lib.removePrefix "/var/lib/" p) (stateDirsOf s)) state
         ) services
       );
     in

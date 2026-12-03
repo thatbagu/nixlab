@@ -7,8 +7,10 @@ rec {
   all = vars: lib.attrValues (vars.nodes or { });
 
   # The masters, by hostname.
-  masters =
-    vars: lib.sort (a: b: a.hostname < b.hostname) (lib.filter (n: n.master or false) (all vars));
+  masters = vars: lib.sortOn (n: n.hostname) (lib.filter (n: n.master or false) (all vars));
+
+  # The masters' keys in nodes.
+  masterKeys = vars: lib.attrNames (lib.filterAttrs (_: n: n.master or false) (vars.nodes or { }));
 
   # The first master by hostname: where the services of a lab without
   # Kubernetes live (the gateway, the VPN, monitoring) and where native

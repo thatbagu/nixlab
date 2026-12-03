@@ -16,7 +16,7 @@ let
   vars = userVars;
   ts = {
     enable = false;
-    routers = lib.attrNames (lib.filterAttrs (_: n: n.master or false) vars.nodes);
+    routers = nixlab.nodes.masterKeys vars;
     loginServer = null;
     advertiseRoutes = [ vars.lan.subnet ];
   }
