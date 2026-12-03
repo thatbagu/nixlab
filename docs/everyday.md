@@ -21,6 +21,8 @@ $EDITOR vars.nix                # or a file in apps/
 git commit -am "turn on monitoring" && git push
 ```
 
+The commands that change your repository for you (`new-app`, `add-wg-user`, `add-node`, `replace-node`, `install`, `rekey`) commit what they changed and push it themselves, from any folder of the repository. Add `--no-commit` to review the change and commit it yourself.
+
 - **Apps** update within a few minutes of the push.
 - **Machines** pick up the change at their nightly upgrade, or within a minute with continuous deploys ([Staying Up to Date](./updates-basics.md)). Not willing to wait? `nixlab upgrade` runs it now, one machine at a time.
 - **CI checks the change first.** If it fails, nothing deploys: the Actions tab on GitHub says why.

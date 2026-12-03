@@ -74,4 +74,4 @@ Then `nixlab secrets sync`, commit, push. See [Adding Apps](./adding-charts.md#s
 
 `nixlab init` installs a check that refuses a commit with a private key, your age key, an `.env` file, or a secrets file or Kubernetes Secret in plain text. If a secret was ever pushed unencrypted, deleting it isn't enough: change it (`nixlab secrets set`), since git history still has the old one.
 
-If your age key leaks, or you want a new one: `nixlab rekey`, commit and push, then `nixlab rekey --finish`.
+If your age key leaks, or you want a new one: `nixlab rekey` (it commits and pushes the re-encrypted secrets), then `nixlab rekey --finish`.
