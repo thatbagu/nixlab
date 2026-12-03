@@ -6,7 +6,7 @@
 let
   matches = re: s: builtins.isString s && builtins.match re s != null;
 in
-{
+rec {
   # A DNS label (RFC 1123, as Kubernetes names its objects): lowercase
   # letters, digits and dashes, starting and ending with a letter or digit.
   isDnsLabel = matches "[a-z0-9]([-a-z0-9]*[a-z0-9])?";
@@ -39,7 +39,7 @@ in
   dnsLabel =
     s:
     let
-      valid = matches "[a-z0-9]([-a-z0-9]*[a-z0-9])?" s && builtins.stringLength s <= 63;
+      valid = isDnsLabel s && builtins.stringLength s <= 63;
       cleaned = lib.concatMapStrings (c: if builtins.match "[a-z0-9-]" c != null then c else "-") (
         lib.stringToCharacters (lib.toLower s)
       );
@@ -72,5 +72,5 @@ in
   uidOwner = uid: "${toString uid}:${toString uid}";
 
   # A name as an environment variable's: "my-app" -> "MY_APP".
-  envName = s: lib.toUpper (builtins.replaceStrings [ "-" ] [ "_" ] s);
+  envName = s: lib.toUpper (snake s);
 }
