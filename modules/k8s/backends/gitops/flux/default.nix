@@ -64,28 +64,23 @@
                 sleep 10
               done
               # Until its manager runs; the unit retries after 30 minutes.
-              for _ in $(seq 180); do
-                if longhorn_installed; then
-                  echo "Longhorn is running."
-                  # The master's gated sync (longhorn.autoUpdate) needn't
-                  # apply this render again: it was applied here.
-                  { mkdir -p /var/lib/nixlab-longhorn-update \
-                    && echo "${
-                      nixidyEnv.config.applications.longhorn.annotations."nixlab.dev/longhorn-render"
-                    } applied bootstrap" >/var/lib/nixlab-longhorn-update/last; } 2>/dev/null || true
-                  return 0
-                fi
-                sleep 10
-              done
+              if kubectl -n longhorn-system wait --for=create \
+                settings.longhorn.io/current-longhorn-version --timeout=1800s >/dev/null; then
+                echo "Longhorn is running."
+                # The master's gated sync (longhorn.autoUpdate) needn't
+                # apply this render again: it was applied here.
+                { mkdir -p /var/lib/nixlab-longhorn-update \
+                  && echo "${
+                    nixidyEnv.config.applications.longhorn.annotations."nixlab.dev/longhorn-render"
+                  } applied bootstrap" >/var/lib/nixlab-longhorn-update/last; } 2>/dev/null || true
+                return 0
+              fi
               echo "Longhorn's manager hasn't started after 30 minutes: kubectl -n longhorn-system get pods" >&2
               exit 1
             }
           ''}
 
-          until kubectl get --raw /readyz >/dev/null 2>&1; do
-            echo "Waiting for the Kubernetes API..."
-            sleep 5
-          done
+          wait_api
 
           if kubectl -n flux-system get kustomizations.kustomize.toolkit.fluxcd.io apps >/dev/null 2>&1; then
             ${lib.optionalString k8sVars.layers.longhorn ''

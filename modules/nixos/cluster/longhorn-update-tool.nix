@@ -36,6 +36,8 @@
   # Between two looks while a sync runs, and how long to wait for it.
   poll ? 10,
   timeout ? 1800,
+  # (Tests: a stand-in.)
+  kubectl ? pkgs.kubectl,
 }:
 
 assert builtins.elem engine [
@@ -44,10 +46,10 @@ assert builtins.elem engine [
 ];
 pkgs.writeShellApplication {
   name = "nixlab-longhorn-update";
-  runtimeInputs = with pkgs; [
+  runtimeInputs = [
     kubectl
-    jq
-    coreutils
+    pkgs.jq
+    pkgs.coreutils
   ];
   text = ''
     export KUBECONFIG=''${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}

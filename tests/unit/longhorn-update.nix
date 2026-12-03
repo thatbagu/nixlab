@@ -4,6 +4,7 @@
 # checked first Longhorn sync.
 {
   expect,
+  haOverrides,
   is,
   labs,
   lib,
@@ -17,6 +18,13 @@ let
   cfgOf = lab: name: lab.nixosConfigurations.${name}.config;
   hasTimer = cfg: cfg.systemd.timers ? nixlab-longhorn-update;
   off = mkTestLab { overrides.longhorn.autoUpdate = false; };
+  # Three masters, with Argo CD and Longhorn.
+  ha = mkTestLab {
+    overrides = haOverrides // {
+      gitops.enable = true;
+      longhorn.enable = true;
+    };
+  };
   annotations = lab: lab.nixidyEnv.config.applications.longhorn.annotations;
   fluxKustomization = builtins.fromJSON (
     labs.flux.nixidyEnv.config.nixidy.extraFiles."flux-apps/Kustomization-longhorn.yaml".text
@@ -66,7 +74,7 @@ let
   tool =
     engine:
     import ../../modules/nixos/cluster/longhorn-update-tool.nix {
-      inherit pkgs engine;
+      inherit pkgs engine kubectl;
       stateDir = "state";
       metricsDir = "metrics";
       poll = 0;
@@ -102,8 +110,10 @@ let
       done
       echo "{\"items\": [$items]}" >k/volumes.json
     }
-    argocd() { ${lib.getExe (tool "argocd")} >out 2>&1; }
-    flux() { ${lib.getExe (tool "flux")} >out 2>&1; }
+    argocd() { timeout 60 ${lib.getExe (tool "argocd")} >out 2>&1; }
+    flux() { timeout 60 ${lib.getExe (tool "flux")} >out 2>&1; }
+    # (Each step runs in a subshell: a follow-up step goes back to it.)
+    again() { cd "$TMPDIR/run"; export HOME=$PWD; }
     status() { cat state/status; }
     synced() { grep -q '^patch .*"revision":"abc123"' k/log; }
     metric() { grep -qF "nixlab_longhorn_update{state=\"$1\",reason=\"$2\"} 1" metrics/longhorn-update.prom; }
@@ -122,18 +132,20 @@ in
     (is (!(hasTimer (master off))) "longhorn.autoUpdate = false: none")
     (is (!(hasTimer (master labs.local-storage))) "without Longhorn: none")
     (is (
-      lib.length (lib.filter (n: hasTimer (cfgOf labs.ha n)) (lib.attrNames labs.ha.nixosConfigurations))
-      == 1
+      lib.length (lib.filter (n: hasTimer (cfgOf ha n)) (lib.attrNames ha.nixosConfigurations)) == 1
     ) "three masters: only one runs it (the primary)")
     (is (lib.elem "/var/lib/nixlab-longhorn-update" (
       map (d: d.directory or d) (master labs.default).environment.persistence."/persist".directories
     )) "its state survives reboots (impermanence)")
-    (is ((annotations labs.default)."nixlab.dev/longhorn-version" == "v1.13.0"
+    (is (
+      (annotations labs.default)."nixlab.dev/longhorn-version" == "v1.13.0"
     ) "the render says Longhorn's version (the manager's chart label)")
     (is (
       builtins.stringLength (annotations labs.default)."nixlab.dev/longhorn-render" == 16
     ) "and a digest of its objects")
-    (is (annotations off == annotations labs.default) "the same with autoUpdate off (the render doesn't change)")
+    (is (
+      annotations off == annotations labs.default
+    ) "the same with autoUpdate off (the render doesn't change)")
     (is (
       fluxKustomization.metadata.annotations."nixlab.dev/longhorn-version" == "v1.13.0"
       && fluxKustomization.spec.suspend
@@ -160,12 +172,12 @@ in
       }
       {
         desc = "...with the app's sync options, a few retries (not its endless ones)";
-        succeed = ''grep -q '"syncOptions":\["CreateNamespace=true"\]' k/log && grep -q '"limit":3' k/log'';
+        succeed = ''again; grep -q '"syncOptions":\["CreateNamespace=true"\]' k/log && grep -q '"limit":3' k/log'';
       }
       {
         desc = "...and not again for the same render";
         succeed = ''
-          rm k/log k/patched; argocd; [ ! -e k/log ] && status | grep -q '^applied synced'
+          again; rm k/log k/patched; argocd; [ ! -e k/log ] && status | grep -q '^applied synced'
         '';
       }
       {
@@ -268,12 +280,12 @@ in
       }
       {
         desc = "...not retried for the same render";
-        succeed = "rm k/log k/patched; argocd; [ ! -e k/log ] && metric failed sync-failed";
+        succeed = "again; rm k/log k/patched; argocd; [ ! -e k/log ] && metric failed sync-failed";
       }
       {
         desc = "...but for a new one";
         succeed = ''
-          rm k/after.json
+          again; rm k/after.json
           jq '.metadata.annotations["nixlab.dev/longhorn-render"] = "digest-2"' k/longhorn.json >k/l && mv k/l k/longhorn.json
           jq '.status.sync.status = "Synced" | .status.operationState = {phase: "Succeeded", operation: {initiatedBy: {username: "nixlab-longhorn-update"}}}' \
             k/longhorn.json >k/after.json
@@ -304,7 +316,7 @@ in
       }
       {
         desc = "...and not again for the same render (applied)";
-        succeed = "rm k/log; flux; [ ! -e k/log ] && metric applied in-sync";
+        succeed = "again; rm k/log; flux; [ ! -e k/log ] && metric applied in-sync";
       }
       {
         desc = "Flux: the bootstrap's record of the render it applied counts as applied";
@@ -363,7 +375,8 @@ in
   # later run when an earlier one stopped before it. A stand-in kubectl:
   # $HOME/k/apps-exists (the root object is there), app-<n>.json (Argo CD's
   # Longhorn Application at its n-th read; the last one keeps answering),
-  # setting (Longhorn's manager has run).
+  # running-before (Longhorn's manager ran before this run), starts (it
+  # starts once applied).
   longhorn-first-sync =
     let
       kube = pkgs.writeShellScriptBin "kubectl" ''
@@ -378,14 +391,13 @@ in
             n=$(( $(cat "$k/reads" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$k/reads"
             nth app "$n" ;;
           *"patch applications.argoproj.io longhorn"*) cat >/dev/null; echo patched >>"$k/patches" ;;
-          *"get settings.longhorn.io current-longhorn-version"*)
-            n=$(( $(cat "$k/setting-reads" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$k/setting-reads"
-            [ -e "$k/setting" ] && [ "$n" -ge "$(cat "$k/setting")" ] ;;
+          *"get settings.longhorn.io current-longhorn-version"*) [ -e "$k/running-before" ] ;;
+          *"wait --for=create settings.longhorn.io/current-longhorn-version"*) [ -e "$k/starts" ] ;;
           wait*) exit 0 ;;
           *"create namespace"*) echo "apiVersion: v1" ;;
           *" -f -"* | *"/dev/stdin"*) cat >/dev/null ;;
         esac
-        exit 0
+        # (Exits with the answer's status: 0 for what isn't listed.)
       '';
       scriptOf =
         lab: service:
@@ -409,7 +421,7 @@ in
       ];
       setup = ''
         fresh() { cd "$TMPDIR"; rm -rf b; mkdir -p b/k; cd b; export HOME=$PWD; }
-        boot() { bash -e "$1" >out 2>&1; }
+        boot() { timeout 120 bash -e "$1" >out 2>&1; }
       '';
       steps = [
         {
@@ -451,16 +463,24 @@ in
         {
           desc = "Flux: a fresh cluster: applies Longhorn, and waits for its manager";
           succeed = ''
-            fresh; echo 3 >k/setting
+            fresh; touch k/starts
             boot ${flux} || { cat out; false; }
             grep -q 'Longhorn is running' out && grep -q '^Done' out
-            [ "$(grep -c 'get settings.longhorn.io' k/log)" = 3 ]
+            grep -q 'wait --for=create settings.longhorn.io/current-longhorn-version' k/log
+          '';
+        }
+        {
+          desc = "Flux: a manager that never starts: the bootstrap fails (the unit tries again)";
+          succeed = ''
+            fresh
+            if boot ${flux}; then false; fi
+            grep -q "manager hasn't started" out && ! grep -q '^Done' out
           '';
         }
         {
           desc = "Flux: \"apps\" there but Longhorn never ran: applies it now";
           succeed = ''
-            fresh; touch k/apps-exists; echo 2 >k/setting
+            fresh; touch k/apps-exists k/starts
             boot ${flux} || { cat out; false; }
             grep -q 'Installing Longhorn for the first time' out && grep -q 'Longhorn is running' out
             ! grep -q 'Installing Flux' out
@@ -469,7 +489,7 @@ in
         {
           desc = "Flux: \"apps\" there and Longhorn running: nothing to do";
           succeed = ''
-            fresh; touch k/apps-exists; echo 1 >k/setting
+            fresh; touch k/apps-exists k/running-before
             boot ${flux} || { cat out; false; }
             ! grep -q 'Installing Longhorn' out && grep -q 'already bootstrapped' out
           '';
