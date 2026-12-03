@@ -40,8 +40,9 @@ To check what an app change will deploy before pushing: `nixlab render` (one dir
 | replace a dead machine | `nixlab replace-node <old> <new> root@<ip>` | [Adding Nodes](./adding-nodes.md#replacing-a-node-with-another-machine) |
 | see a password nixlab generated | `nixlab secrets get <name>` (`nixlab secrets list` shows them all) | [Passwords and Keys](./secrets-basics.md) |
 | change a password or token | `nixlab secrets set <name>` | [Passwords and Keys](./secrets-basics.md) |
-| back one app up now | `sudo nixlab backup-now <namespace>/<claim>` on a master | [Backups](./backups.md) |
-| restore one app | `sudo nixlab restore <namespace>/<claim>` on a master | [Backups](./backups.md#restoring-one-app) |
+| back one app up now | `nixlab backup <app>` | [Backups](./backups.md) |
+| restore one app | `nixlab restore <app>` | [Backups](./backups.md#restoring-one-app) |
+| an app's or a machine's logs | `nixlab logs <app>` (or `nixlab logs <machine>`) | [Command line](./cli.md) |
 | wake a machine | `nixlab wake <machine>` | [Power](./power.md) |
 | unlock an encrypted machine after a firmware update | `nixlab unlock <machine>` | [Encryption at Rest](./encryption.md) |
 

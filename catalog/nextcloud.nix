@@ -3,7 +3,7 @@
 {
   meta = {
     category = "Files";
-    description = "Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account \"admin\" has the password in /var/lib/nextcloud/admin-password.";
+    description = "Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account \"admin\" is for emergencies (single sign-on signs VPN users in).";
     homepage = "https://nextcloud.com";
     # Its page in docs/: signing in, backups, moving from the built-in one.
     guide = "./nextcloud.md";
@@ -14,6 +14,27 @@
     # Single sign-on (sso.enable): "Log in with VPN" on the login page
     # (user_oidc, set up by nextcloud-sso). With and without index.php:
     # Nextcloud links either way.
+    # Going back to its database dump (nixlab restore nextcloud --db): the
+    # path its dumps are in (restored first, with --as-of), and the request
+    # its restore unit acts on at the next start.
+    dbRestore = {
+      dumps = "/var/lib/nextcloud-dumps";
+      request = "/var/lib/nextcloud-dumps/restore";
+      # Natively, the units stopped then started for it (on Kubernetes the
+      # pod restarts): the restore runs before Nextcloud's setup.
+      native = {
+        stop = [
+          "phpfpm-nextcloud.service"
+          "nextcloud-cron.timer"
+        ];
+        start = [
+          "nextcloud-setup.service"
+          "nextcloud-restored.service"
+          "phpfpm-nextcloud.service"
+          "nextcloud-cron.timer"
+        ];
+      };
+    };
     sso.redirectPaths = [
       "/apps/user_oidc/code"
       "/index.php/apps/user_oidc/code"
@@ -231,6 +252,28 @@
             fi
             pg_restore --no-owner --role=${cfg.config.dbuser} --dbname=${db} "$d/nextcloud.dump"
             rm -f "$d/restore"
+            # Nextcloud's own steps after a restore follow its setup
+            # (nextcloud-restored).
+            : > "$d/restored"
+          '';
+        };
+        # After a restore, once Nextcloud is set up again: its repair, and a
+        # new data fingerprint, so sync clients re-check their files rather
+        # than delete newer local copies (Nextcloud's backup guide). Only
+        # after a restore; never failing the start.
+        systemd.services.nextcloud-restored = {
+          description = "Nextcloud's steps after its database was restored";
+          after = [ "nextcloud-setup.service" ];
+          wants = [ "nextcloud-setup.service" ];
+          before = [ "phpfpm-nextcloud.service" ];
+          wantedBy = [ "multi-user.target" ];
+          serviceConfig.Type = "oneshot";
+          script = ''
+            f=/var/lib/nextcloud-dumps/restored
+            [ -e "$f" ] || exit 0
+            ${lib.getExe cfg.occ} maintenance:repair || echo "maintenance:repair failed" >&2
+            ${lib.getExe cfg.occ} maintenance:data-fingerprint || echo "maintenance:data-fingerprint failed" >&2
+            rm -f "$f"
           '';
         };
 

@@ -460,4 +460,143 @@
         }
       ];
     };
+
+  # nixlab logs: an app's logs wherever it runs, or a node's, from the
+  # render. The fake ssh runs the remote command here, with stand-ins for
+  # the node's commands that print how they were called.
+  tool-logs =
+    let
+      dataOf =
+        lab:
+        pkgs.writeText "apps.json" (
+          builtins.toJSON (
+            import ../../lib/build/apps-data.nix {
+              inherit lib pkgs;
+              inherit (lab.nixidyEnv) config;
+            }
+          )
+        );
+      # A Podman app (whoami), a NixOS-module one (kuma, as the unit
+      # uptime-kuma.service, with DynamicUser) and one on Kubernetes.
+      native = dataOf labs.native-apps;
+      # A webApp with a sidecar and an init container, and a chart's
+      # StatefulSet whose app container isn't the first.
+      k8s = dataOf (mkTestLab {
+        extraAppModules = [
+          (
+            { nixlab, charts, ... }:
+            lib.mkMerge [
+              (nixlab.webApp {
+                name = "web";
+                image = "x";
+                port = 80;
+                sidecars = [
+                  {
+                    name = "proxy";
+                    image = "y";
+                  }
+                ];
+                initContainers = [
+                  {
+                    name = "setup";
+                    image = "z";
+                  }
+                ];
+              })
+              (nixlab.chartApp {
+                name = "db";
+                chart = charts.metallb.metallb;
+                extraResources = [
+                  {
+                    apiVersion = "apps/v1";
+                    kind = "StatefulSet";
+                    metadata = {
+                      name = "db";
+                      namespace = "db";
+                    };
+                    spec.template.spec.containers = [
+                      {
+                        name = "metrics";
+                        image = "m";
+                      }
+                      {
+                        name = "db";
+                        image = "d";
+                      }
+                    ];
+                  }
+                ];
+              })
+            ]
+          )
+        ];
+      });
+      node = pkgs.runCommand "fake-node" { } ''
+        mkdir -p $out/bin
+        for c in kubectl journalctl; do
+          printf '#!${pkgs.runtimeShell}\necho "%s $*"\n' "$c" > $out/bin/$c
+        done
+        printf '#!${pkgs.runtimeShell}\nexec "$@"\n' > $out/bin/sudo
+        chmod +x $out/bin/*
+      '';
+      ssh = pkgs.writeShellScriptBin "fake-ssh" ''
+        echo "$*" >> "$HOME/ssh.log"
+        for a; do last=$a; done
+        [ -z "''${NO_SSH:-}" ] || exit 255
+        [ "$last" != true ] || exit 0
+        exec env -i HOME="$HOME" PATH="${node}/bin:$PATH" ${pkgs.bash}/bin/bash -c "$last"
+      '';
+      inherit
+        (
+          (mkTools {
+            vars = lib.recursiveUpdate baseVars { nodes.tmaster.address = "192.168.1.10"; };
+          })
+        )
+        logs
+        ;
+    in
+    testLib.mkSandboxTest {
+      name = "logs";
+      runtimeInputs = [ logs ];
+      setup = "mkdir repo && cd repo && touch flake.nix vars.nix && export NIXLAB_APPS_DATA=${native} NIXLAB_SSH=${ssh}/bin/fake-ssh";
+      steps = [
+        {
+          desc = "an app on Kubernetes: all its containers, from a master over SSH (--dry-run says so)";
+          succeed = "nixlab-logs --dry-run k8sapp > out && grep -F 'over SSH as ci@192.168.1.10:' out && grep -F 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml; exec kubectl -n k8sapp logs deploy/k8sapp --all-containers --prefix' out && grep -F -- '--tail 200' out";
+        }
+        {
+          desc = "a webApp with a sidecar and an init container: every container, its Deployment";
+          succeed = "NIXLAB_APPS_DATA=${k8s} nixlab-logs web | grep -F 'kubectl -n web logs deploy/web --all-containers --prefix'";
+        }
+        {
+          desc = "a StatefulSet; one container by name";
+          succeed = "NIXLAB_APPS_DATA=${k8s} nixlab-logs db | grep -F 'kubectl -n db logs sts/db' && NIXLAB_APPS_DATA=${k8s} nixlab-logs web proxy | grep -F 'logs deploy/web -c proxy --prefix'";
+        }
+        {
+          desc = "-f follows, --since starts there";
+          succeed = "nixlab-logs -f --since 1h k8sapp | grep -F -- '--prefix --max-log-requests 20 -f --tail 50 --since 1h'";
+        }
+        {
+          desc = "a native Podman app: its unit's journal on its node";
+          succeed = "nixlab-logs whoami | grep -F 'journalctl --no-pager -n 200 -u podman-whoami.service'";
+        }
+        {
+          desc = "a native NixOS-module app: its service's journal (DynamicUser's unit name)";
+          succeed = "nixlab-logs kuma | grep -F 'journalctl --no-pager -n 200 -u uptime-kuma.service'";
+        }
+        {
+          desc = "a node: its errors since boot, or one unit (by hostname or its name in vars.nix)";
+          succeed = "nixlab-logs tmaster | grep -F 'journalctl --no-pager -n 200 -b -p err' && nixlab-logs tmaster nixos-upgrade | grep -F 'journalctl --no-pager -n 200 -u nixos-upgrade'";
+        }
+        {
+          desc = "an unknown name lists the apps and nodes";
+          succeed = "if nixlab-logs nope 2>err; then exit 1; fi; grep -F 'No app or node named \"nope\"' err && grep -x '  kuma' err && grep -F 'Its nodes:' err";
+        }
+        {
+          desc = "no master answering is said so";
+          succeed = "if NO_SSH=1 nixlab-logs k8sapp 2>err; then exit 1; fi; grep -F 'No master answered over SSH (192.168.1.10)' err";
+        }
+      ];
+    };
+
 }

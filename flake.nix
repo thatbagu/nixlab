@@ -14,13 +14,19 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    impermanence.url = "github:nix-community/impermanence";
+    impermanence = {
+      url = "github:nix-community/impermanence";
+      inputs.nixpkgs.follows = "nixpkgs";
+      # Only for impermanence's home-manager module, which nixlab doesn't use.
+      inputs.home-manager.follows = "";
+    };
     # Continuous deploys of the nodes (autoUpgrade.mode = "continuous").
     comin = {
       url = "github:nlewo/comin";
       inputs.nixpkgs.follows = "nixpkgs";
+      # comin's formatter setup, not needed to use its NixOS module.
+      inputs.treefmt-nix.follows = "";
     };
-    colmena.url = "github:zhaofengli/colmena";
     nixidy = {
       url = "github:arnarg/nixidy/v0.23.1";
       inputs.nixpkgs.follows = "nixpkgs";

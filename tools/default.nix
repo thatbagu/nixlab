@@ -191,6 +191,24 @@ let
         details = "Wherever it runs: on Kubernetes (its main container, from the first master that answers), in its Podman container on its node, or inside a NixOS module's running service (its user, mounts and environment). A command runs without a terminal unless yours is one, and exits with its status: it pipes. --dry-run: print what it would run.";
       }
       {
+        name = "backup";
+        usage = "nixlab backup <app> | --all";
+        about = "Back an app up now";
+        details = "Wherever it runs (per-app backups): on Kubernetes each of its volumes, natively its backup on its node (the app stops while it's copied). Waits until done.";
+      }
+      {
+        name = "restore";
+        usage = "nixlab restore [--as-of <time>] [--db] <app> | --db <namespace>/<db> | --all --as-of <time>";
+        about = "Restore an app from its backups";
+        details = "Its current data is replaced; it's stopped meanwhile and started again. --as-of: the last backup before then (e.g. 2026-12-01T03:00:00Z). --db: back to its database dump (apps that keep one, e.g. Nextcloud, with the app's own repair after it; or a nixlab.database: --db <namespace>/<name>). --all --as-of: every app, after a new cluster. Asks first; --yes doesn't.";
+      }
+      {
+        name = "logs";
+        usage = "nixlab logs [-f] [--since <time>] <app|node> [unit]";
+        about = "An app's or a node's logs";
+        details = "An app wherever it runs: on Kubernetes, all its containers (from the first master that answers); natively, its service's journal on its node. A node: its errors since boot, or one unit's journal (e.g. nixos-upgrade). -f follows, --since 1h starts there; otherwise the last 200 lines.";
+      }
+      {
         name = "new-app";
         usage = "nixlab new-app <name> <image> <port>";
         about = "Add an app (apps/<name>.nix)";
@@ -267,6 +285,9 @@ else
       secrets = import ./secrets.nix args;
       status = import ./status.nix args;
       exec = import ./exec.nix args;
+      logs = import ./logs.nix args;
+      backup = import ./backup.nix args;
+      restore = import ./restore.nix args;
       upgrade = import ./upgrade.nix args;
       routes = import ./routes.nix args;
       doctor = import ./doctor.nix args;
