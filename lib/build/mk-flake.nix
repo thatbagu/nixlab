@@ -56,19 +56,18 @@ let
   };
   tools = mkTools {
     inherit vars extraCatalog;
-    mode = "consumer";
     paths.vars = varsFile;
     secretsData = { inherit (lab.nixidyEnv.config.nixlab.secrets) declared values; };
-    appsData = import ./apps-data.nix {
-      inherit lib pkgs extraCatalog;
-      inherit (lab.nixidyEnv) config;
-      userVars = lab.vars;
-      stateVersion =
-        if lab.nixosConfigurations == { } then
-          "24.05"
-        else
-          (lib.head (lib.attrValues lab.nixosConfigurations)).config.system.stateVersion;
-    };
+    appsData = import ./apps-data.nix (
+      {
+        inherit lib pkgs extraCatalog;
+        inherit (lab.nixidyEnv) config;
+        userVars = lab.vars;
+      }
+      // lib.optionalAttrs (lab.nixosConfigurations != { }) {
+        stateVersion = (lib.head (lib.attrValues lab.nixosConfigurations)).config.system.stateVersion;
+      }
+    );
   };
 in
 {
