@@ -63,8 +63,10 @@ k3s tuning (docs: Configuration, k3s). More in the [guide](../configuration.md#k
 
 ## `autoUpgrade`
 
-Upgrades of the nodes from gitRepository (docs: Updates). More in the [guide](../updates.md), including settings not listed here.
+Upgrades of the nodes from gitRepository (docs: Updates). More in the [guide](../updates.md).
 
+- **`autoUpgrade.allowReboot`**: nightly: a node whose upgrade changed its kernel or initrd reboots into it, inside rebootWindow. false: never; the node switches to the new system, and the new kernel runs from the next boot (yours).
+  <br>*boolean*, default `true`
 - **`autoUpgrade.drainMinutes`**: nightly, with Kubernetes: how long a node may take to move its pods elsewhere before a reboot; if they haven't left by then, it doesn't reboot (the new system starts at its next boot).
   <br>*positive integer, meaning &gt;0*, default `15`
 - **`autoUpgrade.enable`**: Upgrade the nodes from main of gitRepository.
@@ -75,8 +77,17 @@ Upgrades of the nodes from gitRepository (docs: Updates). More in the [guide](..
   <br>*one of "nightly", "continuous"*, default `"nightly"`
 - **`autoUpgrade.pollSeconds`**: continuous: how often each node checks main for a new commit.
   <br>*positive integer, meaning &gt;0*, default `60`
+- **`autoUpgrade.rebootWindow`**: nightly, with allowReboot: when a node whose upgrade needs a reboot (a new kernel or initrd) may reboot, in the nodes' time zone (timezone); with Kubernetes it drains itself first, only then. Outside the window the node neither switches nor reboots: the new system is installed for its next boot. An upgrade that needs no reboot switches whenever it runs. Strictly between lower and upper (a run at exactly lower is outside); across midnight when lower is later than upper (23:00 to 02:00). Set one of them and the other keeps its default.
+- **`autoUpgrade.rebootWindow.lower`**: The window's start (a reboot comes after it).
+  <br>*time of day, HH:MM (00:00 to 23:59)*, default `"03:00"`
+- **`autoUpgrade.rebootWindow.upper`**: The window's end (a reboot comes before it). Not the same as lower.
+  <br>*time of day, HH:MM (00:00 to 23:59)*, default `"06:00"`
+- **`autoUpgrade.spacingMinutes`**: nightly: each next node starts this much after the one before it (masters first, then by hostname): the n-th node at time + (n-1) × spacingMinutes. With Kubernetes, a node also waits for the ones before it to be done (waitMinutes).
+  <br>*unsigned integer, meaning &gt;=0*, default `15`
 - **`autoUpgrade.staggerSeconds`**: continuous: each node deploys a new commit this much after the one before it, masters first (the nightly upgrade's order). 0: all at once.
   <br>*unsigned integer, meaning &gt;=0*, default `60`
+- **`autoUpgrade.time`**: nightly: when the first node (a master) starts its upgrade, in the nodes' time zone (timezone).
+  <br>*time of day, HH:MM (00:00 to 23:59)*, default `"03:30"`
 - **`autoUpgrade.waitMinutes`**: nightly, with Kubernetes: how long a node waits for the nodes before it to finish upgrading and be Ready again; after that it skips the night.
   <br>*positive integer, meaning &gt;0*, default `120`
 

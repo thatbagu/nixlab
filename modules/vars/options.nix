@@ -746,10 +746,13 @@ in
         default = true;
         description = "nightly: a node whose upgrade changed its kernel or initrd reboots into it, inside rebootWindow. false: never; the node switches to the new system, and the new kernel runs from the next boot (yours).";
       };
-      rebootWindow = closedSection "nightly, with allowReboot: when a node whose upgrade needs a reboot (a new kernel or initrd) may reboot, in the nodes' time zone (timezone); with Kubernetes it drains itself first, only then. Outside the window the node neither switches nor reboots: the new system is installed for its next boot. An upgrade that needs no reboot switches whenever it runs. Strictly between lower and upper (a run at exactly lower is outside); across midnight when lower is later than upper (23:00 to 02:00). Set one of them and the other keeps its default." {
-        lower = timeOfDay "The window's start (a reboot comes after it)." "03:00";
-        upper = timeOfDay "The window's end (a reboot comes before it). Not the same as lower." "06:00";
-      };
+      rebootWindow =
+        closedSection
+          "nightly, with allowReboot: when a node whose upgrade needs a reboot (a new kernel or initrd) may reboot, in the nodes' time zone (timezone); with Kubernetes it drains itself first, only then. Outside the window the node neither switches nor reboots: the new system is installed for its next boot. An upgrade that needs no reboot switches whenever it runs. Strictly between lower and upper (a run at exactly lower is outside); across midnight when lower is later than upper (23:00 to 02:00). Set one of them and the other keeps its default."
+          {
+            lower = timeOfDay "The window's start (a reboot comes after it)." "03:00";
+            upper = timeOfDay "The window's end (a reboot comes before it). Not the same as lower." "06:00";
+          };
       pollSeconds = mkOption {
         type = types.ints.positive;
         default = 60;
