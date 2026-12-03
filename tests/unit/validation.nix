@@ -4,6 +4,7 @@
   baseVars,
   derivedOf,
   expect,
+  hostRefused,
   is,
   k8sVars,
   lib,
@@ -172,15 +173,13 @@ in
         };
       }))
     ) "the render refuses a broken combination")
-    (is (
-      !(builtins.tryEval
-        (mkTestLab {
-          overrides = {
-            vpn.enable = false;
-            sso.enable = true;
-          };
-        }).nixosConfigurations.tmaster.config.system.build.toplevel.drvPath
-      ).success
+    (is (hostRefused
+      (mkTestLab {
+        overrides = {
+          vpn.enable = false;
+          sso.enable = true;
+        };
+      }).nixosConfigurations.tmaster.config
     ) "the nodes refuse a broken combination")
   ];
 

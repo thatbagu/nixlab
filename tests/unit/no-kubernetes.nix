@@ -1,11 +1,13 @@
 # No Kubernetes: native apps behind Caddy, on one machine or two.
 {
   expect,
+  hostRefused,
   is,
   labs,
   lib,
   master,
   mkTestLab,
+  nativeApp,
   refused,
   variants,
 }:
@@ -186,32 +188,18 @@
                   (
                     { nixlab, ... }:
                     {
-                      imports =
-                        map
-                          (
-                            a:
-                            nixlab.app (
-                              {
-                                port = 8090;
-                                image = "docker.io/traefik/whoami:v1.11.0";
-                                runtime = "native";
-                                node = "tmaster";
-                              }
-                              // a
-                            )
-                          )
-                          [
-                            {
-                              name = "open";
-                              exposure = "public";
-                              port = 8091;
-                            }
-                            {
-                              name = "hidden";
-                              exposure = "none";
-                              port = 8092;
-                            }
-                          ];
+                      imports = map (a: nativeApp nixlab a.name 8090 a) [
+                        {
+                          name = "open";
+                          exposure = "public";
+                          port = 8091;
+                        }
+                        {
+                          name = "hidden";
+                          exposure = "none";
+                          port = 8092;
+                        }
+                      ];
                     }
                   )
                 ];
@@ -233,20 +221,18 @@
         )
         "exposure: lan apps answer only the LAN, the VPN and the machine (403 otherwise; no global IPv6), public ones anyone; DDNS only for public ones; none: no route"
       )
-      (is (
-        !(builtins.tryEval
-          (master (
-            mkTestLab (
-              lib.recursiveUpdate variants.no-kubernetes {
-                overrides.tunnel = {
-                  enable = true;
-                  server = "vps.example.com:2333";
-                };
-              }
-            )
-          )).system.build.toplevel.drvPath
-        ).success
-      ) "exposure: the tunnel refuses lan apps (it hides the clients' addresses)")
+      (is (hostRefused (
+        master (
+          mkTestLab (
+            lib.recursiveUpdate variants.no-kubernetes {
+              overrides.tunnel = {
+                enable = true;
+                server = "vps.example.com:2333";
+              };
+            }
+          )
+        )
+      )) "exposure: the tunnel refuses lan apps (it hides the clients' addresses)")
       (is (refused (
         variants.no-kubernetes
         // {

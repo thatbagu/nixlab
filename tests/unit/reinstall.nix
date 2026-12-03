@@ -6,10 +6,11 @@
 # stand-in ssh that says the node's /persist is encrypted, and records what
 # it's asked to run.
 {
-  lib,
-  pkgs,
-  mkTools,
   baseVars,
+  lib,
+  mkTools,
+  pkgs,
+  s3AppBackups,
   testLib,
 }:
 
@@ -136,11 +137,7 @@ in
     runtimeInputs = [
       (mkTools {
         vars = lib.recursiveUpdate baseVars {
-          backups = {
-            target = "s3://homelab-backup@auto/longhorn";
-            s3Endpoint = "https://r2.example.com";
-            apps.enable = true;
-          };
+          backups = s3AppBackups;
         };
         installerImage = installerStub;
       }).reinstall

@@ -3,6 +3,7 @@
 {
   baseVars,
   expect,
+  hostRefused,
   is,
   labs,
   lib,
@@ -450,7 +451,7 @@
             ];
           };
         in
-        !(builtins.tryEval (master bad).system.build.toplevel.drvPath).success
+        hostRefused (master bad)
       ) "when its service can't be told (no service named like the app, no state), env is refused")
     ];
 

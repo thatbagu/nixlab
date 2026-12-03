@@ -12,6 +12,7 @@
   pkgs,
   secretsScript,
   variants,
+  whoamiApp,
 }:
 
 let
@@ -178,15 +179,7 @@ in
             variants.edge
             // {
               extraAppModules = [
-                (
-                  { nixlab, ... }:
-                  nixlab.webApp {
-                    name = "www";
-                    image = "docker.io/traefik/whoami:v1.11.0";
-                    port = 80;
-                    host = "www.example.org";
-                  }
-                )
+                ({ nixlab, ... }: whoamiApp nixlab "www" { host = "www.example.org"; })
               ];
             }
           )
