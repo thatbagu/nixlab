@@ -58,12 +58,13 @@ mkTool {
       exit 0
     fi
     grep -qE '^  nodes = \{' "$file" || { echo "Can't find '  nodes = {' in $file: add the node by hand (docs/adding-nodes.md)." >&2; exit 1; }
+    ${saveHelpers}
+    save_check "$file" "${hostsDir}/$name"
     sed -i "/^  nodes = {/a\\
     $entry" "$file"
     # (Nix only sees files git knows.)
     git add "$file"
     echo "Added $name to $file ($role, $disk, $address)."
-    ${saveHelpers}
     # A fresh evaluation, which knows the new node; it leaves the commit to
     # this. (NIXLAB_INSTALL: the tests' stand-in.)
     rc=0

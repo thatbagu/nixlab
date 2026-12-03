@@ -77,13 +77,33 @@ let
   # push fails: it says so and how to push, and the commit stays.
   # no_commit=1 (a command's --no-commit): neither; it says what to commit.
   # Returns non-zero only when the commit itself fails (a hook refused it).
+  # save_check <path>...: before a command changes them; a path that already
+  # has changes of yours (uncommitted, staged or not) is left out of the
+  # commit, with a word on it: your changes are yours to commit.
   saveHelpers = ''
     no_commit=''${no_commit:-0}
+    save_dirty=()
+    save_check() {
+      local p
+      git rev-parse --git-dir >/dev/null 2>&1 || return 0
+      for p in "$@"; do
+        if ! git diff --quiet -- "$p" 2>/dev/null \
+          || { git rev-parse -q --verify HEAD >/dev/null && ! git diff --cached --quiet -- "$p" 2>/dev/null; }; then
+          save_dirty+=("$p")
+        fi
+      done
+    }
     save() {
-      local msg=$1 p up remote branch err
+      local msg=$1 p d up remote branch err mine
       shift
       local paths=() id=()
       for p in "$@"; do
+        mine=0
+        for d in "''${save_dirty[@]}"; do [[ $d != "$p" ]] || mine=1; done
+        if [[ $mine == 1 ]]; then
+          echo "$p had changes of yours before this, so it isn't committed: review and commit it yourself (git diff HEAD $p)."
+          continue
+        fi
         if [[ -e $p ]] || git ls-files --error-unmatch -- "$p" >/dev/null 2>&1; then paths+=("$p"); fi
       done
       [[ ''${#paths[@]} -gt 0 ]] || return 0

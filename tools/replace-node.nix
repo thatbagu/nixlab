@@ -155,6 +155,8 @@ mkTool {
       || echo "    couldn't drain $oldHost (gone already?): going on" >&2
 
     echo "==> $file: $oldKey becomes $new"
+    ${saveHelpers}
+    save_check "$file" "${hostsDir}/$new"
     sed -i "''${lines}d" "$file"
     newEntry=$(printf '    %s = { hostname = "%s"; master = %s; disk = "%s"; tags = [ %s ]; address = "%s";%s };' "$new" "$new" "$isMaster" "$disk" "$tags" "$address" "$extraNix")
     # After the first "nodes = {", whatever its indentation (awk: the entry
@@ -168,7 +170,6 @@ mkTool {
     # tests' stand-in.)
     if [[ -n "''${NIXLAB_INSTALL:-}" ]]; then "$NIXLAB_INSTALL" "$new" "$target" --yes --no-commit
     else nix run .#install -- "$new" "$target" --yes --no-commit; fi
-    ${saveHelpers}
     saved=0
     save "nodes: replace $old with $new" "$file" "${hostsDir}/$new" || saved=$?
 

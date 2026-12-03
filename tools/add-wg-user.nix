@@ -199,6 +199,7 @@ mkTool {
     remove)
       [[ -n "$bstart" ]] || { echo "$layout_refusal" >&2; exit 1; }
       read -r f l < <(entry_lines "$bstart" "$bend") || { echo "$name isn't in $vars wireguardUsers." >&2; exit 1; }
+      save_check "$vars" "$secrets" "$wgsecret"
       awk -v f="$f" -v l="$l" 'NR < f || NR > l' "$vars" > "$vars.new"
       check_vars ""
       put_vars
@@ -240,6 +241,7 @@ mkTool {
         exit 1
       fi
 
+      save_check "$vars" "$secrets" "$wgsecret"
       # What the keys need first: secrets.yaml (nixlab init), the VPN
       # server's Secret (nixlab secrets sync). (Before the edit: init
       # changes vars.nix too.)

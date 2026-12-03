@@ -180,6 +180,8 @@ mkTool {
       [[ "$answer" = "$node" ]] || { echo "Cancelled."; exit 1; }
     fi
 
+    ${saveHelpers}
+    save_check "${hostsDir}/$hostname"
     "''${cmd[@]}"
 
     # nixos-anywhere logs in as root after switching to its installer.
@@ -227,12 +229,17 @@ mkTool {
     # The node's files, committed and pushed: its hardware config, and its
     # entry in vars.nix if that isn't committed yet (an add-node whose
     # install failed the first time).
-    ${saveHelpers}
+    # vars.nix goes along only when the node's one-line entry is all that
+    # changed in it (add-node's); with other changes of yours, it's yours.
     commit_node() {
-      local paths=("${hostsDir}/$hostname") msg="hosts: $hostname" added
-      if git rev-parse -q --verify HEAD >/dev/null 2>&1; then added=$(git diff HEAD -- ${varsPath} 2>/dev/null | grep '^+' || true)
-      else added=$(cat ${varsPath}); fi
-      if grep -qF "hostname = \"$hostname\"" <<<"$added"; then paths+=(${varsPath}); msg="nodes: add $node"; fi
+      local paths=("${hostsDir}/$hostname") msg="hosts: $hostname" changed=""
+      if git rev-parse -q --verify HEAD >/dev/null 2>&1; then
+        changed=$(git diff HEAD -- ${varsPath} 2>/dev/null | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' || true)
+      fi
+      if [[ -n $changed ]] && grep -qF "hostname = \"$hostname\"" <<<"$changed"; then
+        if [[ $(wc -l <<<"$changed") == 1 && $changed == +* ]]; then paths+=(${varsPath}); msg="nodes: add $node"
+        else echo "${varsPath} had changes of yours before this, so it isn't committed: review and commit it yourself (git diff HEAD ${varsPath})."; fi
+      fi
       save "$msg" "''${paths[@]}"
     }
 

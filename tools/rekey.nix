@@ -101,6 +101,7 @@ mkTool {
         echo "then refresh the cluster's copy, encrypt $SECRETS for the new key only, and check the new key alone decrypts it."
         exit 0
       fi
+      save_check .sops.yaml "$SECRETS" secrets/k8s
       age-keygen -o "$tmp/new" 2>/dev/null
       new_pub=$(age-keygen -y "$tmp/new")
       echo "==> New key: $new_pub"

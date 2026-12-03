@@ -69,6 +69,10 @@ in
       printf 'pw-test-1\npw-test-1\n' | nixlab-init >/dev/null
       # (The sandbox has no /usr/bin/env, for the leak guard nixlab-init turned on.)
       sed -i "1s|.*|#!$(command -v bash)|" .githooks/pre-commit
+      # Committed (the tools leave files with changes of yours alone), with
+      # something staged since (they leave that alone too).
+      git add -A && git -c user.name=t -c user.email=t@t commit -qm init
+      echo "# staged" >> flake.nix && git add flake.nix
       export NIXLAB_SSH=${failingSsh}/bin/fake-ssh NIXLAB_INSTALL=${install}/bin/fake-install
     '';
     steps = [
