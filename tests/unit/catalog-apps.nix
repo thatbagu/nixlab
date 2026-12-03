@@ -124,7 +124,6 @@
       image =
         (oci.system {
           inherit pkgs;
-          stateVersion = "26.05";
           nixos = c.imageNixosOf "nextcloud" settings;
         }).config;
       units = image.systemd.services;

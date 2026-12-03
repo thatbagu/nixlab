@@ -180,7 +180,6 @@
         name:
         (oci.system {
           inherit pkgs;
-          stateVersion = "26.05";
           nixos = c.imageNixosOf name (settings name);
         }).config;
       unit = name: u: (system name).systemd.services.${u};
