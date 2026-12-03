@@ -271,6 +271,17 @@
       ) "Forgejo: a oneshot adds (or updates) the VPN login source, the secret from its credential")
       (is
         (
+          (unit "forgejo" "forgejo").serviceConfig.Type == "notify"
+          && lib.elem "forgejo.service" oneshot.after
+          && lib.elem "forgejo.service" oneshot.requires
+          && !(lib.hasInfix "/version" oneshot.script)
+          && !(lib.hasInfix "exit 0" oneshot.script)
+          && oneshot.serviceConfig.Restart == "on-failure"
+        )
+        "Forgejo: the login source's oneshot starts once Forgejo says it's ready (Type=notify), no polling, and fails (and retries) when it fails"
+      )
+      (is
+        (
           forgejoSettings.oauth2_client.ENABLE_AUTO_REGISTRATION
           && forgejoSettings.service.ALLOW_ONLY_EXTERNAL_REGISTRATION
           && !forgejoSettings.service.DISABLE_REGISTRATION

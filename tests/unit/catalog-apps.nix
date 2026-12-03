@@ -48,6 +48,21 @@
       ) "Forgejo: the mirrors are checked hourly")
       (is (lib.hasInfix "codeberg.org/forgejo/forgejo.git" forgejoTwo.systemd.services.forgejo-mirrors.script) "Forgejo: the mirrors you list")
       (is (!(forgejoNone.systemd.services ? forgejo-mirrors)) "Forgejo: no mirrors with [ ]")
+      (
+        let
+          m = forgejoTwo.systemd.services.forgejo-mirrors;
+        in
+        is
+          (
+            forgejoTwo.systemd.services.forgejo.serviceConfig.Type == "notify"
+            && lib.elem "forgejo.service" m.after
+            && lib.elem "forgejo.service" m.requires
+            && !(lib.hasInfix "/version" m.script)
+            && !(lib.hasInfix "exit 0" m.script)
+            && lib.hasInfix "set -euo pipefail" m.script
+          )
+          "Forgejo: the mirrors start once Forgejo says it's ready (Type=notify), no polling, and fail when they fail"
+      )
       (is forgejoDefault.services.forgejo.settings.service.DISABLE_REGISTRATION "Forgejo: no sign-ups unless asked")
       (is (lib.hasPrefix "https://forgejo." forgejoDefault.services.forgejo.settings.server.ROOT_URL) "Forgejo: its URL is https://forgejo.<domain>/")
     ];
