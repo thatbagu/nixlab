@@ -150,6 +150,61 @@ let
   # A VM test's lab, with the VM tests' encrypted secrets (vm/secrets.yaml).
   mkVmLab = args: mkTestLab ({ secretsFile = ./vm/secrets.yaml; } // args);
 
+  # For the core-*.nix parity checks: one lab natively and the same lab on
+  # Kubernetes (kubernetes.enable flipped). kubeTwin: a variant's twin;
+  # twins: both as labs; catalogTwin: the catalog's, its apps as NixOS
+  # images there (fresh: no native data to hand over); catalogKube: the
+  # catalog lab's.
+  kubeTwin = variant: lib.recursiveUpdate variant { overrides.kubernetes.enable = true; };
+  twins = variant: {
+    native = mkTestLab variant;
+    kube = mkTestLab (kubeTwin variant);
+  };
+  catalogTwin =
+    variant:
+    lib.recursiveUpdate (kubeTwin variant) {
+      overrides.apps =
+        lib.genAttrs
+          [
+            "jellyfin"
+            "uptime-kuma"
+            "vaultwarden"
+          ]
+          (_: {
+            nixosImage = true;
+            fresh = true;
+          });
+    };
+  catalogKube = mkTestLab (catalogTwin variants.catalog);
+  # What a core module (modules/core/<name>) computes its interface from.
+  coreInputs = lab: {
+    inherit (lab.vars._nixlab) derived;
+    nixidy = lab.nixidyEnv.config;
+    userVars = lab.vars;
+  };
+  # Every implementation of core module `core` (modules/core/<dir>, `what`
+  # in the messages) provides its whole interface, and the runtime picks
+  # one: of (its values for a lab) is Kubernetes' for kube, native's for
+  # native.
+  coreParity =
+    {
+      core,
+      what,
+      dir,
+      of,
+      kube,
+      native,
+    }:
+    [
+      (testLib.is (lib.all (impl: lib.all (f: impl ? ${f}) core.interface) (
+        lib.attrValues core.implementations
+      )) "every ${what} implementation provides the whole interface (core/${dir}/default.nix)")
+      (testLib.is (
+        (of kube).name == core.implementations.kubernetes.name
+        && (of native).name == core.implementations.native.name
+      ) "the runtime picks the implementation: Kubernetes, or natively")
+    ];
+
   # A lab's node as a VM test machine (a module; memory, cores and diskSize
   # as virtualisation's). The VM replaces the disko layout: /persist gets its
   # own disk like on a real node (/dev/vdb, persist MiB; extraDisks come
@@ -1326,6 +1381,12 @@ in
     renders
     refused
     mkVmLab
+    kubeTwin
+    twins
+    catalogTwin
+    catalogKube
+    coreInputs
+    coreParity
     vmNode
     soloMaster
     singleNode

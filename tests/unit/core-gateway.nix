@@ -7,6 +7,9 @@
 # (HTTPRoutes and their middlewares, or Caddy's sites) holds exactly the
 # routes the shared list says.
 {
+  catalogKube,
+  coreInputs,
+  coreParity,
   expect,
   is,
   labs,
@@ -14,18 +17,13 @@
   master,
   mkTestLab,
   object,
+  twins,
   variants,
 }:
 
 let
   coreGateway = import ../../modules/core/gateway { inherit lib; };
-  gwOf =
-    lab:
-    coreGateway.for {
-      inherit (lab.vars._nixlab) derived;
-      nixidy = lab.nixidyEnv.config;
-      userVars = lab.vars;
-    };
+  gwOf = lab: coreGateway.for (coreInputs lab);
   derivedOf = lab: lab.vars._nixlab.derived;
 
   # What each runtime renders.
@@ -91,32 +89,11 @@ let
       })
     ];
   };
-  gwNative = mkTestLab gwLab;
-  gwKube = mkTestLab (lib.recursiveUpdate gwLab { overrides.kubernetes.enable = true; });
+  gw = twins gwLab;
   # ...and the catalog's apps on one machine (Vaultwarden VPN-only), without
   # Cloudflare: the internal CA on both sides.
-  catalogKube = mkTestLab (
-    lib.recursiveUpdate variants.catalog {
-      overrides = {
-        kubernetes.enable = true;
-        apps =
-          lib.genAttrs
-            [
-              "jellyfin"
-              "uptime-kuma"
-              "vaultwarden"
-            ]
-            (_: {
-              nixosImage = true;
-              fresh = true;
-            });
-      };
-    }
-  );
   pairs = {
-    exposures = {
-      native = gwNative;
-      kube = gwKube;
+    exposures = gw // {
       ddns = true;
     };
     catalog = {
@@ -303,19 +280,20 @@ let
   exposure = gwOf labs.exposure;
   host = name: "${name}.yourdomain.example.com";
   sourcesOf = gw: name: (routeOf gw (host name)).sources;
-  gwPair = gwOf gwNative;
+  gwPair = gwOf gw.native;
   noTls = mkTestLab { overrides.certManager.enable = false; };
 in
 {
   core-gateway = expect "core-gateway" (
-    [
-      (is (lib.all (impl: lib.all (f: impl ? ${f}) coreGateway.interface) (
-        lib.attrValues coreGateway.implementations
-      )) "every gateway implementation provides the whole interface (core/gateway/default.nix)")
-      (is (
-        (gwOf labs.default).name == coreGateway.implementations.kubernetes.name
-        && (gwOf labs.catalog).name == coreGateway.implementations.native.name
-      ) "the runtime picks the implementation: Kubernetes, or natively")
+    coreParity {
+      core = coreGateway;
+      what = "gateway";
+      dir = "gateway";
+      of = gwOf;
+      kube = labs.default;
+      native = labs.catalog;
+    }
+    ++ [
 
       # The shared values.
       (is
@@ -363,7 +341,7 @@ in
           "Cache-Control" = "no-store";
         }
         &&
-          (routeOf (gwOf gwKube) "blog.example.org").responseHeaders == {
+          (routeOf (gwOf gw.kube) "blog.example.org").responseHeaders == {
             "Cache-Control" = "no-store";
           }
       ) "response headers: the app's, on both sides")
