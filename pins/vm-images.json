@@ -179,9 +179,9 @@
       "imageName": "quay.io/metallb/frr-k8s"
     },
     "haproxy": {
-      "finalImageTag": "3.4-alpine",
-      "hash": "sha256-TYz//8I86bfQPRMgI/04FzBRD7Us1PACSQDrRCD7Bso=",
-      "imageDigest": "sha256:ffa84b4c5b27c1d120340a90d2c1f4aa67c0fe4751903863d7253ef6249d4947",
+      "finalImageTag": "3.5-alpine",
+      "hash": "sha256-vFV34hPDMhqBLyhVsCDj8mdrjp7GPH48KHnyPzbGWGQ=",
+      "imageDigest": "sha256:3d582482834d79c27172e8fcfb4ca8d1e5b083bb13ad0381a4015d4e4ec05ad9",
       "imageName": "docker.io/library/haproxy"
     },
     "ksops": {
@@ -307,9 +307,9 @@
       "imageName": "quay.io/cilium/cilium-envoy"
     },
     "haproxy": {
-      "finalImageTag": "3.4-alpine",
-      "hash": "sha256-TYz//8I86bfQPRMgI/04FzBRD7Us1PACSQDrRCD7Bso=",
-      "imageDigest": "sha256:ffa84b4c5b27c1d120340a90d2c1f4aa67c0fe4751903863d7253ef6249d4947",
+      "finalImageTag": "3.5-alpine",
+      "hash": "sha256-vFV34hPDMhqBLyhVsCDj8mdrjp7GPH48KHnyPzbGWGQ=",
+      "imageDigest": "sha256:3d582482834d79c27172e8fcfb4ca8d1e5b083bb13ad0381a4015d4e4ec05ad9",
       "imageName": "docker.io/library/haproxy"
     },
     "ksops": {
@@ -455,9 +455,9 @@
       "imageName": "quay.io/metallb/frr-k8s"
     },
     "haproxy": {
-      "finalImageTag": "3.4-alpine",
-      "hash": "sha256-TYz//8I86bfQPRMgI/04FzBRD7Us1PACSQDrRCD7Bso=",
-      "imageDigest": "sha256:ffa84b4c5b27c1d120340a90d2c1f4aa67c0fe4751903863d7253ef6249d4947",
+      "finalImageTag": "3.5-alpine",
+      "hash": "sha256-vFV34hPDMhqBLyhVsCDj8mdrjp7GPH48KHnyPzbGWGQ=",
+      "imageDigest": "sha256:3d582482834d79c27172e8fcfb4ca8d1e5b083bb13ad0381a4015d4e4ec05ad9",
       "imageName": "docker.io/library/haproxy"
     },
     "kustomize-controller": {
@@ -583,9 +583,9 @@
       "imageName": "quay.io/metallb/frr-k8s"
     },
     "haproxy": {
-      "finalImageTag": "3.4-alpine",
-      "hash": "sha256-TYz//8I86bfQPRMgI/04FzBRD7Us1PACSQDrRCD7Bso=",
-      "imageDigest": "sha256:ffa84b4c5b27c1d120340a90d2c1f4aa67c0fe4751903863d7253ef6249d4947",
+      "finalImageTag": "3.5-alpine",
+      "hash": "sha256-vFV34hPDMhqBLyhVsCDj8mdrjp7GPH48KHnyPzbGWGQ=",
+      "imageDigest": "sha256:3d582482834d79c27172e8fcfb4ca8d1e5b083bb13ad0381a4015d4e4ec05ad9",
       "imageName": "docker.io/library/haproxy"
     },
     "speaker": {
