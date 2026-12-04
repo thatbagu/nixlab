@@ -3,7 +3,9 @@
 # upgrade, failed units, and with continuous deploys the commit it last
 # deployed), the GitOps controller's apps, certificates, backups (Longhorn's
 # nightly one, database dumps, the off-site copy, per-app backups) and
-# Longhorn's volumes. Read-only.
+# Longhorn's volumes. Read-only. A node with wakeOnLan that doesn't answer
+# is woken first (and waited for). --offline (or --routes): the routes
+# table instead (tools/routes-table.nix), from the render, without SSH.
 {
   pkgs,
   lib,
@@ -11,7 +13,9 @@
   vars,
   mkTool,
   sshHelpers,
+  wakeHelpers,
   extraCatalog,
+  appsData ? null,
   ...
 }:
 
@@ -26,6 +30,7 @@ let
       ;
   };
   inherit (cluster) addressOf nodes;
+  routes = import ./routes-table.nix { inherit pkgs appsData; };
   # The catalog's apps and where each runs (from vars.nix: shown even when no
   # node answers).
   catalog = import ../modules/k8s/catalog.nix {
@@ -91,12 +96,29 @@ let
 in
 mkTool {
   name = "status";
-  runtimeInputs = with pkgs; [
-    openssh
-    coreutils
-  ];
+  runtimeInputs =
+    with pkgs;
+    [
+      openssh
+      coreutils
+    ]
+    ++ routes.runtimeInputs;
   text = ''
+    ${routes.shell}
+    usage() { echo "usage: nixlab status [--offline [--json]]" >&2; exit 2; }
+    offline=0 json=""
+    for a in "$@"; do
+      case "$a" in
+        --offline|--routes) offline=1 ;;
+        --json) json=--json ;;
+        *) usage ;;
+      esac
+    done
+    # From the render, without SSH.
+    if [[ $offline == 1 ]]; then routes_table ''${json:+"$json"}; exit; fi
+    [[ -z $json ]] || { echo "--json goes with --offline." >&2; exit 2; }
     ${cluster.shell}
+    ${wakeHelpers}
     section() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
     [[ ''${#masters[@]} -gt 0 ]] || { echo "No masters in vars.nix." >&2; exit 1; }
 
@@ -109,7 +131,12 @@ mkTool {
       APPS
     ''}
     ${coreSection}section "Nodes"
-    printf '%-14s %-16s %-11s %-30s %s\n' NODE ADDRESS REACHABLE "LAST UPGRADE" "FAILED UNITS"
+    # Sleeping nodes first (Wake-on-LAN), together.
+    ${
+      lib.optionalString (nodes != [ ]) ''
+        awake ${lib.concatMapStringsSep " " (n: lib.escapeShellArg (addressOf n)) nodes} || true
+      ''
+    }    printf '%-14s %-16s %-11s %-30s %s\n' NODE ADDRESS REACHABLE "LAST UPGRADE" "FAILED UNITS"
     ${lib.concatMapStrings (n: ''
       if out=$(on ${lib.escapeShellArg (addressOf n)} 'systemctl show nixos-upgrade -p Result -p ExecMainExitTimestamp --value | paste -sd" "; systemctl --failed --no-legend --plain | wc -l; { readlink /nix/var/nix/profiles/system || echo "?"; readlink /run/current-system || echo "?"; nixos-version || echo "?"; } 2>/dev/null | paste -sd" "; cat /var/lib/nixlab/deployed 2>/dev/null || true; cat /run/nixlab/handover/* 2>/dev/null | sed "s/^/handover /" || true${dropsCommand}' 2>/dev/null); then
         upgrade=$(sed -n 1p <<<"$out"); failed=$(sed -n 2p <<<"$out"); generation=$(sed -n 3p <<<"$out"); deployed=$(sed -n '4{/^\(handover\|blocked\) /!p}' <<<"$out"); blocked=$(sed -n 's/^blocked //p' <<<"$out")
