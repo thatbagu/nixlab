@@ -19,7 +19,7 @@ nixlab secrets set cloudflare_token
 nixlab secrets get pihole_password
 ```
 
-- **`sync`** creates every Secret your config needs. Passwords and keys (Pi-hole's password, the WireGuard key pair, single sign-on's client secrets, ...) are generated. You're asked only for values that come from somewhere else, such as a Cloudflare token, S3 keys or a webhook URL. `nixlab init` runs it. Turning something on doesn't need it any more when every new value is generated: [the render workflow generates them](#generated-secrets-appear-by-themselves). Run it when you're asked for a value, or when the render says only your key can add one. It also offers to delete the files of features you turned off (`--yes` deletes without asking).
+- **`sync`** creates every Secret your config needs. Passwords and keys (Pi-hole's password, the WireGuard key pair, single sign-on's client secrets, ...) are generated. You're asked only for values that come from somewhere else, such as a Cloudflare token, S3 keys or a webhook URL. `nixlab start` runs it. Turning something on doesn't need it any more when every new value is generated: [the render workflow generates them](#generated-secrets-appear-by-themselves). Run it when you're asked for a value, or when the render says only your key can add one. It also offers to delete the files of features you turned off (`--yes` deletes without asking).
 - **`sync --generated-only`** does only what needs nobody: generated values and fixed defaults, for Secret files that don't exist yet, encrypted for the recipients in `.sops.yaml`. It needs no private key and asks nothing, and lists what it left: values from elsewhere, and generated values only your key can add. The render workflow runs it.
 - **`list`** shows one table: each value, where it comes from, whether it's set, and which Secrets carry it.
 - **`set <value>`** sets one value, asking for it hidden (or reading stdin in a script). A value several Secrets carry, like `pihole_password` (Pi-hole and ExternalDNS), is updated in all of them. `set <value> --generate` makes a new random one. A `nixlab.database`'s password applies itself: the database sets it at its next start, which the new value causes ([nixlab.database](./app-modules.md#nixlabdatabase)). A password a database of your own keeps (a Secret key with a `database` hint) is different: a new one would lock its apps out, so `set` explains how to change it in the database (`ALTER USER ... PASSWORD`) and asks first; in a script it refuses unless you add `--force`.
@@ -160,7 +160,7 @@ Whoever can read the Secret `sops-age` (anyone allowed to read Secrets in `argoc
 
 In `.sops.yaml`, the rule for `secrets/k8s/` lists both keys; the rule for `secrets.yaml` lists only yours. Never add the cluster's key there.
 
-`nixlab init` sets this up. **Labs from before** gave the cluster the nodes' key, so anyone with that key could also decrypt `secrets.yaml` from your repo: the disk passphrase, the k3s token, the cluster SSH key, every VPN user's private key. Their nodes say so when they're built (a warning about `split-key`). To fix it:
+`nixlab start` sets this up (and `nixlab doctor --fix` in a repo that lacks it). **Labs from before** gave the cluster the nodes' key, so anyone with that key could also decrypt `secrets.yaml` from your repo: the disk passphrase, the k3s token, the cluster SSH key, every VPN user's private key. Their nodes say so when they're built (a warning about `split-key`). To fix it:
 
 ```sh
 nix run .#secrets -- split-key   # or: nixlab secrets split-key
@@ -175,7 +175,7 @@ The old key was in the cluster, so treat what it opens as exposed if you have re
 
 ## The leak guard
 
-`nixlab init` turns on a git hook (`.githooks/pre-commit`) that refuses a commit putting a secret in the repository in plain text:
+`nixlab start` turns on a git hook (`.githooks/pre-commit`) that refuses a commit putting a secret in the repository in plain text:
 - a private key, or your age key;
 - an `.env` file;
 - an unencrypted file in `secrets/k8s/`, or an unencrypted `secrets.yaml`;

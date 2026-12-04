@@ -53,7 +53,7 @@ nixlab add-wg-user alice --ip 10.0.100.9  # an address of your choosing
 It does the whole job (`tools/add-wg-user.nix`):
 
 1. Adds `alice` to `wireguardUsers` in `vars.nix`, with the next free address of `vpn.subnet` (or `--ip`) and her group (`--group`, `family` by default).
-2. Makes her key pair and stores it: the public key in the VPN server's Secret (`secrets/k8s/wireguard-system/wireguard-secrets.yaml`), the private key in `secrets.yaml`. If those files don't exist yet, it runs `nixlab init` or `nixlab secrets sync` first.
+2. Makes her key pair and stores it: the public key in the VPN server's Secret (`secrets/k8s/wireguard-system/wireguard-secrets.yaml`), the private key in `secrets.yaml`. If those files don't exist yet, it creates them first (`nixlab secrets sync`, or your keys and secrets as `nixlab doctor --fix` would).
 3. Commits those three files and pushes them. CI re-renders, Argo CD (or Flux) delivers her public key (the `nixlab-secrets` app syncs first), updates the WireGuard ConfigMap, and the pod restarts on its own (its template carries a checksum of the config). Add `--no-commit` to review the change first and commit it yourself.
 4. Prints her client config and a QR code, and saves the config as `./alice.conf`, readable only by you. Inside the repository, git ignores the file.
 

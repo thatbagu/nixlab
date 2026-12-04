@@ -42,7 +42,7 @@ Many topics are in both, at different depths: [How It Works](./how-it-works.md) 
 **Running it**
 - Backups of every volume, or per app, to S3 or NFS, with one-command restores ([Backups & Restore](./backups.md)).
 - Alerts for failing disks, late backups, expiring certificates and failed upgrades, to Telegram, Discord, ntfy, email or a webhook ([Monitoring & Alerts](./monitoring.md)); a status page for your apps.
-- `nixlab status`, `doctor` and `routes`: the whole lab on one screen ([Day to Day](./everyday.md)).
+- `nixlab status` (`--offline`: every app's address, from your repo) and `doctor` (`--fix`): the whole lab on one screen ([Day to Day](./everyday.md)).
 - Updates tested one at a time and merged when they pass.
 
 ## The platform
