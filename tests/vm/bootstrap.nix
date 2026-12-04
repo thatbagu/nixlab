@@ -13,8 +13,10 @@
 # branch drops their registry digests (preloaded images keep only the tag).
 {
   pkgs,
+  images,
+  k,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   overrides,
   extraAppModules,
@@ -33,19 +35,23 @@ let
       "vm-flux-bootstrap"
     else
       "vm-bootstrap";
-  images = builtins.attrValues (import ./images.nix { inherit pkgs; }).${testName};
   lab = mkVmLab {
     inherit overrides extraAppModules;
   };
-  env = lab.nixidyEnv.environmentPackage;
-  k = "k3s kubectl";
   bootstrap = if flux then "flux-bootstrap" else "argocd-bootstrap";
+  # The rendered branch, served to the engine (gitRepository in the lab).
+  repo = import ./rendered-repo.nix {
+    inherit pkgs;
+    env = lab.nixidyEnv.environmentPackage;
+    before = [ "${bootstrap}.service" ];
+    restartIfChanged = true;
+  };
   # One line per app: name, then its state.
   apps =
     if flux then
       "${k} -n flux-system get kustomizations -o custom-columns='A:.metadata.name,R:.status.conditions[?(@.type==\"Ready\")].status,S:.spec.suspend' --no-headers"
     else
-      "${k} -n argocd get applications -o custom-columns=A:.metadata.name,S:.status.sync.status,H:.status.health.status --no-headers";
+      repo.argoApps;
   # The apps that aren't there yet (Longhorn stays suspended with Flux).
   notDone =
     if flux then
@@ -53,10 +59,9 @@ let
     else
       "${apps} | grep -v 'Synced *Healthy'";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-" + lib.removePrefix "vm-" testName;
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
 
   node = {
     imports = [
@@ -65,8 +70,9 @@ testLib.mkVmTest {
         cores = 6;
         diskSize = 8192;
         persist = 24576;
-        inherit images;
+        images = builtins.attrValues images.${testName};
       })
+      repo.module
     ];
     networking.firewall.allowedTCPPorts = [ 7946 ];
     networking.firewall.allowedUDPPorts = [ 7946 ];
@@ -74,29 +80,6 @@ testLib.mkVmTest {
     # the controller's bootstraps): by tag, like the served branch.
     modules.k8s.stripImageDigests = true;
     environment.systemPackages = [ pkgs.curl ];
-
-    # The rendered branch, as CI pushes it, over git's smart HTTP protocol
-    # (Argo CD's go-git doesn't speak the plain one; gitRepository in the lab
-    # points here).
-    systemd.services.rendered-repo = {
-      wantedBy = [ "multi-user.target" ];
-      before = [ "${bootstrap}.service" ];
-      path = with pkgs; [
-        git
-        gnused
-        python3
-      ];
-      script = ''
-        rm -rf /run/rendered /srv/git; mkdir -p /run/rendered /srv/git
-        cp -rL ${env}/. /run/rendered/ && chmod -R u+w /run/rendered
-        find /run/rendered -name '*.yaml' -exec sed -i -E 's/@sha256:[0-9a-f]{64}//' {} +
-        cd /run/rendered
-        git init -q -b k8s-rendered && git add -A
-        git -c user.email=ci@test -c user.name=ci commit -qm render
-        git clone -q --bare /run/rendered /srv/git/rendered.git
-        exec python3 ${./git-http.py} /srv/git 8000
-      '';
-    };
   };
 
   subtests = [
