@@ -174,6 +174,67 @@ let
       # shellcheck disable=SC2329 # not every tool runs kubectl
       kube() { on "$1" "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl $2"; }
     '';
+    # After sshHelpers, for the tools that reach the nodes: awake <node>...
+    # (by its name in vars.nix, hostname or address) wakes each node with
+    # wakeOnLan that doesn't answer over SSH, and waits until it does
+    # (NIXLAB_WAKE_TIMEOUT seconds, 300 by default), saying so; non-zero if
+    # one didn't come up. A node without wakeOnLan: nothing, not even SSH.
+    # wake_send <mac>: one magic packet (NIXLAB_WAKEONLAN: the tests'
+    # stand-in for wakeonlan).
+    wakeHelpers =
+      let
+        wakeable = lib.filterAttrs (_: n: n ? wakeOnLan) vars.nodes;
+        addressOf = nixlab.nodes.sshAddress;
+        # [<name|hostname|address>]=<value>, for each wakeable node.
+        cases =
+          f:
+          lib.concatStrings (
+            lib.mapAttrsToList (
+              name: n:
+              lib.concatMapStrings (k: " [${lib.escapeShellArg k}]=${lib.escapeShellArg (f n)}") (
+                lib.unique [
+                  name
+                  n.hostname
+                  (addressOf n)
+                ]
+              )
+            ) wakeable
+          );
+      in
+      ''
+        WAKEONLAN=''${NIXLAB_WAKEONLAN:-${pkgs.wakeonlan}/bin/wakeonlan}
+        declare -A wol_mac=(${cases (n: n.wakeOnLan.mac)} )
+        declare -A wol_addr=(${cases addressOf} )
+        declare -A wol_name=(${cases (n: n.hostname)} )
+        # (Not every tool uses both.)
+        # shellcheck disable=SC2329
+        wake_send() { "$WAKEONLAN" "$1" >/dev/null; }
+        # shellcheck disable=SC2329,SC2120
+        awake() {
+          local a addr waiting=() deadline rc=0
+          for a in "$@"; do
+            [[ -n "''${wol_mac[$a]:-}" ]] || continue
+            addr=''${wol_addr[$a]}
+            if on "$addr" true 2>/dev/null; then continue; fi
+            echo "waking ''${wol_name[$a]}: it doesn't answer over SSH at $addr (Wake-on-LAN to ''${wol_mac[$a]})..." >&2
+            wake_send "''${wol_mac[$a]}" || { echo "couldn't send the wake-up to ''${wol_name[$a]}" >&2; rc=1; continue; }
+            waiting+=("$addr")
+          done
+          deadline=$((SECONDS + ''${NIXLAB_WAKE_TIMEOUT:-300}))
+          for addr in "''${waiting[@]}"; do
+            until on "$addr" true 2>/dev/null; do
+              if ((SECONDS >= deadline)); then
+                echo "''${wol_name[$addr]} didn't wake up within ''${NIXLAB_WAKE_TIMEOUT:-300}s (its BIOS's Wake-on-LAN setting, its power?)." >&2
+                rc=1
+                continue 2
+              fi
+              sleep "''${NIXLAB_WAKE_INTERVAL:-5}"
+            done
+            echo "''${wol_name[$addr]} is awake." >&2
+          done
+          return "$rc"
+        }
+      '';
   };
 
   # `nixlab help`, and the docs' CLI reference (docs/cli.md).
@@ -189,14 +250,15 @@ let
       {
         name = "init";
         usage = "nixlab init";
-        about = "Create your keys and the encrypted secrets.yaml";
-        details = "Safe to run again: after a change to your settings it adds the secrets new settings need, and leaves the rest alone.";
+        about = "Repair a repository's keys and secrets";
+        details = "Creates what's missing (your age key, the cluster SSH key, secrets.yaml, the cluster's Secrets) and leaves the rest alone. nixlab start runs it for you, and nixlab doctor --fix when something is missing.";
+        hidden = true;
       }
       {
         name = "doctor";
-        usage = "nixlab doctor";
+        usage = "nixlab doctor [--fix] [--no-commit]";
         about = "Check your repository and the machines";
-        details = "Before or after installing; says how to fix each problem. Changes nothing.";
+        details = "Before or after installing; says how to fix each problem, and changes nothing. --fix: makes the fixes it knows itself (the leak guard, missing keys and secrets, generated Secrets, settings a release renamed), says what it changed, and commits and pushes it (--no-commit: not).";
       }
       {
         name = "install";
@@ -215,6 +277,18 @@ let
         usage = "nixlab replace-node <old> <new> <root@IP> [--disk /dev/sda] [--no-wait] [--yes] [--dry-run] [--no-commit]";
         about = "Put a new machine in place of a node (e.g. a dead one)";
         details = "Drains the old node, gives the new one its role in vars.nix, installs it, commits and pushes the change (--no-commit: not), then forgets the old node and its Longhorn disk.";
+      }
+      {
+        name = "remove-node";
+        usage = "nixlab remove-node <node>... [--poweroff] [--yes] [--dry-run] [--no-commit]";
+        about = "Take a machine out of the lab";
+        details = "Cordons and drains it (with Longhorn, its replicas move to the other nodes first and the volumes are healthy before it goes), deletes it from the cluster, removes its entry from vars.nix and hosts/<hostname>/, and commits and pushes that (--no-commit: not). Refuses the last master, and a master when an even number would be left. Asks you to type its name; --yes doesn't. --poweroff: powers it off over SSH.";
+      }
+      {
+        name = "promote";
+        usage = "nixlab promote <worker>... [--yes] [--dry-run]";
+        about = "Turn workers into masters";
+        details = "Sets master = true in vars.nix (and clusterInit on the master the cluster grew from), commits and pushes it, upgrades the masters, then each worker in turn: drained, deleted from the cluster, upgraded (nixlab upgrade) and waited for until it's a Ready control-plane node, its Longhorn volumes healthy again. Masters come in odd numbers: from one master, promote two workers at once.";
       }
       {
         name = "discover";
@@ -250,7 +324,7 @@ let
         name = "wake";
         usage = "nixlab wake <node>... | --all";
         about = "Wake nodes with Wake-on-LAN";
-        details = "Needs nodes.<name>.wakeOnLan in vars.nix.";
+        details = "Needs nodes.<name>.wakeOnLan in vars.nix. status, upgrade, logs, remove-node and promote wake such a node themselves when it doesn't answer.";
       }
       {
         name = "upgrade";
@@ -260,9 +334,9 @@ let
       }
       {
         name = "status";
-        usage = "nixlab status";
+        usage = "nixlab status [--offline [--json]]";
         about = "The whole lab on one screen";
-        details = "Every node, the apps, certificates, backups and Longhorn's volumes, over SSH. Read-only.";
+        details = "Every node, the apps, certificates, backups and Longhorn's volumes, over SSH (a node with wakeOnLan that sleeps is woken first). Read-only. --offline (or --routes): from your repository, without SSH, every app's address, who reaches it, where it runs, its volumes and whether they're backed up, and each app namespace's isolation; --json for scripts.";
       }
       {
         name = "backup";
@@ -297,8 +371,9 @@ let
       {
         name = "routes";
         usage = "nixlab routes [--json]";
-        about = "List every app's address, where it runs, and its backups";
-        details = "From your repository, offline: host, app, Kubernetes or the node it runs on, its volumes and whether they're backed up.";
+        about = "The same as nixlab status --offline";
+        details = "Kept so scripts keep working.";
+        hidden = true;
       }
       {
         name = "add-wg-user";
@@ -376,9 +451,17 @@ else
       restore = import ./restore.nix args;
       upgrade = import ./upgrade.nix args;
       routes = import ./routes.nix args;
-      doctor = import ./doctor.nix args;
+      doctor = import ./doctor.nix (
+        args
+        // {
+          initTool = tools.init;
+          secretsTool = tools.secrets;
+        }
+      );
       add-node = import ./add-node.nix args;
       replace-node = import ./replace-node.nix args;
+      remove-node = import ./remove-node.nix args;
+      promote = import ./promote.nix (args // { upgradeTool = tools.upgrade; });
       # The first lab, step by step (nixlab start), and what it's made of.
       discover = import ./discover.nix args;
       pair = import ./pair.nix args;

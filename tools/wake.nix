@@ -1,10 +1,12 @@
 # nixlab wake <node>... | --all: wake nodes with Wake-on-LAN
-# (vars.nix nodes.<name>.wakeOnLan), from any machine on the same LAN.
+# (vars.nix nodes.<name>.wakeOnLan), from any machine on the same LAN. The
+# same packet the other tools send when a node doesn't answer (wakeHelpers
+# in tools/default.nix).
 {
-  pkgs,
   lib,
   vars,
   mkTool,
+  wakeHelpers,
   ...
 }:
 
@@ -13,25 +15,19 @@ let
 in
 mkTool {
   name = "wake";
-  runtimeInputs = [ pkgs.wakeonlan ];
   text = ''
-    declare -A macs=(${
-      lib.concatStrings (lib.mapAttrsToList (name: n: " [${name}]=${n.wakeOnLan.mac}") wakeable)
-    } )
-    # A node's hostname works too.
-    declare -A byHostname=(${
-      lib.concatStrings (lib.mapAttrsToList (name: n: " [${n.hostname}]=${n.wakeOnLan.mac}") wakeable)
-    } )
+    ${wakeHelpers}
+    names=(${lib.concatMapStringsSep " " lib.escapeShellArg (lib.attrNames wakeable)})
     if [[ $# == 0 ]]; then
       echo "usage: nixlab wake <node>... | --all" >&2
-      echo "nodes with Wake-on-LAN: ''${!macs[*]}" >&2
+      echo "nodes with Wake-on-LAN: ''${names[*]}" >&2
       exit 2
     fi
-    if [[ $1 == --all ]]; then set -- "''${!macs[@]}"; fi
+    if [[ $1 == --all ]]; then set -- "''${names[@]}"; fi
     for node in "$@"; do
-      mac=''${macs[$node]:-''${byHostname[$node]:-}}
+      mac=''${wol_mac[$node]:-}
       if [[ -z $mac ]]; then echo "$node: no wakeOnLan in vars.nix" >&2; exit 1; fi
-      wakeonlan "$mac" >/dev/null
+      wake_send "$mac"
       echo "sent a wake-up to $node ($mac)"
     done
   '';
