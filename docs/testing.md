@@ -13,7 +13,7 @@ There are two sets of checks: the ones that test **nixlab itself** (in the nixla
 | `renovate.yml` | daily, or by hand | Renovate: one pull request per update, the safe ones merged when CI passes (see [Updates](./updates.md#renovate)) |
 | `update.yml` | Mondays 01:00 UTC, or by hand | the built-in alternative to Renovate: each update tested alone, merged or opened as a pull request (see [Updates](./updates.md#the-weekly-update)) |
 
-`nixlab init` asks which of the last two you want, and removes the other.
+`nixlab start` asks which of the last two you want, and removes the other.
 
 ### Binary cache
 
