@@ -280,6 +280,29 @@ in
           "127.0.0.1:8080"
         ]
       ) "two machines (native): the worker's app at the worker's address")
+      (
+        let
+          lab = mkTestLab (
+            lib.recursiveUpdate variants.status-page {
+              overrides.monitoring = {
+                enable = true;
+                flavor = "full";
+              };
+            }
+          );
+          hosts = map (e: e.host) (statusOf lab).endpoints;
+          gw = lab.nixidyEnv.config.nixlab.gateway;
+        in
+        is
+          (
+            lib.elem "whoami.yourdomain.example.com" hosts
+            && !(lib.elem "grafana.yourdomain.example.com" hosts)
+            && !(lib.elem "pihole.home" hosts)
+            && lib.elem "grafana.yourdomain.example.com" gw.hosts
+            && !(lib.elem "pihole.home" gw.hosts)
+          )
+          "Kubernetes: the gateway's routes are the one list: the status page monitors the apps' (not Grafana's or Pi-hole's), the Gateway gets a listener for every HTTPS one (Grafana's, not Pi-hole's LAN names)"
+      )
       (is
         (
           !(statusOf (

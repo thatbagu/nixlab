@@ -1,6 +1,6 @@
 # The status page (vars.nix statusPage.enable): Gatus at status.<domain>,
 # with a monitor per app. What it monitors and how is the lab's status page
-# (core/status/, the same natively): here each app's route (nixlab.routes)
+# (core/status/, the same natively): here each app's route (the gateway's)
 # at its backend Service, checked from inside the cluster at the app's
 # `healthcheck` path ("/" by default).
 {
@@ -28,27 +28,6 @@ let
   lib' = import ../../../lib { inherit lib userVars; };
 in
 {
-  options.nixlab.routes = lib.mkOption {
-    type = lib.types.attrsOf (
-      lib.types.submodule {
-        options = {
-          host = lib.mkOption { type = lib.types.str; };
-          service = lib.mkOption { type = lib.types.str; };
-          namespace = lib.mkOption { type = lib.types.str; };
-          port = lib.mkOption { type = lib.types.port; };
-        };
-      }
-    );
-    default = { };
-    description = "Per app: its route's host and backend Service (for the status page).";
-  };
-
-  options.nixlab.healthchecks = lib.mkOption {
-    type = lib.types.attrsOf lib.types.str;
-    default = { };
-    description = "Per app: the path the status page checks (webApp/app healthcheck).";
-  };
-
   # (features.statusPage: statusPage.enable, on Kubernetes; then
   # status.enable says the same.)
   config = lib.mkIf vars.features.statusPage (

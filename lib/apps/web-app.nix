@@ -373,7 +373,6 @@ assert lib.assertMsg (!(auth && level == "vpn"))
       exposure = level;
     };
   };
-  nixlab.routes = routing.routes;
   # Made and delivered with the platform's (platform/core/secrets.nix).
   nixlab.appSecrets = lib.mapAttrs (_: keys: { inherit namespace keys; }) secrets;
 }
