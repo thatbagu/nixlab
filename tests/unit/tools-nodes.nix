@@ -49,9 +49,26 @@ let
           m1 = node "m1" true "192.168.1.10";
           m2 = node "m2" true "192.168.1.20";
           m3 = node "m3" true "192.168.1.30";
+          w1 = node "w1" false "192.168.1.11";
         };
       };
     }).remove-node;
+  mastersFile = pkgs.writeText "vars.nix" ''
+    {
+      nodes = {
+        m1 = { hostname = "m1"; master = true; disk = "/dev/sda"; tags = [ "homelab" "master" ]; address = "192.168.1.10"; };
+        m2 = { hostname = "m2"; master = true; disk = "/dev/sda"; tags = [ "homelab" "master" ]; address = "192.168.1.20"; };
+        m3 = { hostname = "m3"; master = true; disk = "/dev/sda"; tags = [ "homelab" "master" ]; address = "192.168.1.30"; };
+        w1 = { hostname = "w1"; master = false; disk = "/dev/sda"; tags = [ "homelab" "worker" ]; address = "192.168.1.11"; };
+      };
+    }
+  '';
+  # etcd's three members, as etcdctl lists them (k3s' member names).
+  members = pkgs.writeText "members" ''
+    aaa1,started,m1-0a1b2c3d,https://192.168.1.10:2380,https://192.168.1.10:2379,false
+    bbb2,started,m2-4e5f6a7b,https://192.168.1.20:2380,https://192.168.1.20:2379,false
+    ccc3,started,m3-8c9d0e1f,https://192.168.1.30:2380,https://192.168.1.30:2379,false
+  '';
 
   # The repository's vars.nix: w1 over several lines, w3 still named by a
   # setting.
@@ -78,7 +95,10 @@ let
 
   # The nodes. $HOME/asleep: addresses that don't answer until the fake
   # wakeonlan ran ($HOME/woken); $HOME/pdb: drains fail; $HOME/cp-<node>:
-  # it's a control-plane node.
+  # it's a control-plane node. etcd (etcdctl on a master): $HOME/members,
+  # "<id>,started,<name>,..." per line; $HOME/k3s-removes: deleting a
+  # master's node removes its member (else only etcdctl member remove does);
+  # $HOME/stuck: member remove fails.
   ssh = pkgs.writeShellScriptBin "fake-ssh" ''
     cmd="''${@: -1}"; host="''${@: -2:1}"; host=''${host#*@}
     echo "$host $cmd" >> "$HOME/ssh.log"
@@ -89,6 +109,15 @@ let
         if [ -e "$HOME/cp-$n" ]; then echo true; fi ;;
       *"get node "*Ready*) echo True ;;
       *"get replicas.longhorn.io"*|*"get volumes.longhorn.io"*) echo '{"items":[]}' ;;
+      *etcdctl*"member list"*) sed 's/,/, /g' "$HOME/members" ;;
+      *etcdctl*"member remove "*)
+        [ ! -e "$HOME/stuck" ] || exit 1
+        id=''${cmd##*member remove }
+        grep -v "^$id," "$HOME/members" > "$HOME/m" || true; mv "$HOME/m" "$HOME/members" ;;
+      *"get --raw /readyz"*) echo ok ;;
+      *"delete node "*)
+        n=''${cmd#*delete node }; n=''${n%% *}
+        if [ -e "$HOME/k3s-removes" ] && [ -e "$HOME/members" ]; then grep -v ",$n-" "$HOME/members" > "$HOME/m" || true; mv "$HOME/m" "$HOME/members"; fi ;;
       *" drain "*) if [ -e "$HOME/pdb" ]; then echo "Cannot evict pod as it would violate the pod's disruption budget." >&2; exit 1; fi ;;
     esac
     exit 0
@@ -104,11 +133,12 @@ let
 
   # A repository with that vars.nix and the workers' hardware configs,
   # committed and pushed to its remote's main.
-  repo = ''
+  repo = repoWith varsFile;
+  repoWith = file: ''
     git init -q --bare -b main remote.git
     mkdir repo && cd repo && git init -q -b main
-    touch flake.nix && cp ${varsFile} vars.nix && chmod u+w vars.nix
-    for n in w1 w2 w3 w4; do mkdir -p hosts/$n && echo '{ }' > hosts/$n/hardware-configuration.nix; done
+    touch flake.nix && cp ${file} vars.nix && chmod u+w vars.nix
+    for n in m2 m3 w1 w2 w3 w4; do mkdir -p hosts/$n && echo '{ }' > hosts/$n/hardware-configuration.nix; done
     git add -A && git -c user.name=t -c user.email=t@t commit -qm lab
     git remote add origin ../remote.git && git push -q -u origin main 2>/dev/null
     export NIXLAB_SSH=${ssh}/bin/fake-ssh NIXLAB_UPGRADE=${upgrade}/bin/fake-upgrade \
@@ -160,7 +190,7 @@ in
           no ${threeMasters}/bin/nixlab-remove-node m2 --dry-run 2>err
           grep -F 'That leaves 2 masters' err
           grep -F 'etcd' err
-          grep -F 'Remove two masters at once' err
+          grep -F 'Remove two masters (nixlab remove-node <a> <b>: one after the other' err
           ${threeMasters}/bin/nixlab-remove-node m2 m3 --dry-run 2>err || true
           no grep -F 'masters' err
         '';
@@ -221,6 +251,87 @@ in
           nixlab-remove-node w2 --yes --poweroff > out 2>&1 || { cat out; exit 1; }
           grep -F '192.168.1.12 sudo systemctl poweroff' $HOME/ssh.log
           [ "$(git log -1 --format=%s)" = "nodes: remove w2" ]
+        '';
+      }
+    ];
+  };
+
+  # Masters leave one at a time, each out of etcd (checked; etcdctl member
+  # remove when deleting the node didn't do it) and the API healthy before
+  # the next. Only the end state needs an odd number of masters.
+  tool-remove-masters = testLib.mkSandboxTest {
+    name = "remove-masters";
+    runtimeInputs = [ threeMasters ] ++ inputs;
+    setup = ''
+      ${no}
+      ${repoWith mastersFile}
+      git tag lab
+      export NIXLAB_ETCD_TIMEOUT=0
+      # The lab as it was, with etcd's three members.
+      reset() {
+        git reset -q --hard lab && git push -q -f origin HEAD:main 2>/dev/null
+        cp ${members} $HOME/members && chmod u+w $HOME/members
+        rm -f $HOME/k3s-removes $HOME/stuck; : > $HOME/ssh.log
+      }
+      line() { grep -nF "$1" $HOME/ssh.log | head -1 | cut -d: -f1; }
+    '';
+    steps = [
+      {
+        desc = "one master of three: refused (two left); two: the end state, one, is fine";
+        succeed = ''
+          reset
+          no nixlab-remove-node m2 --dry-run 2>err
+          grep -F 'That leaves 2 masters' err
+          nixlab-remove-node m2 m3 --dry-run
+        '';
+      }
+      {
+        desc = "k3s didn't remove the member: etcdctl member remove does, said so; membership 3 -> 2 -> 1";
+        succeed = ''
+          reset
+          nixlab-remove-node m2 m3 --yes > out 2>&1 || { cat out; exit 1; }
+          grep -F "etcd: kubectl delete node didn't remove m2's member (bbb2): removing it with etcdctl member remove" out
+          grep -F "etcd: m2's member is gone (3 -> 2 members)" out
+          grep -F "etcd: m3's member is gone (2 -> 1 members)" out
+          [ "$(cut -d, -f1 $HOME/members)" = aaa1 ]
+          grep -F 'server-client.crt' $HOME/ssh.log
+        '';
+      }
+      {
+        desc = "...one at a time: m2 out of etcd, stopped and the API healthy before m3 is drained";
+        succeed = ''
+          [ "$(line 'kubectl delete node m2')" -lt "$(line 'member remove bbb2')" ]
+          [ "$(line 'member remove bbb2')" -lt "$(line '192.168.1.20 sudo systemctl mask')" ]
+          [ "$(line '192.168.1.20 sudo systemctl mask')" -lt "$(line 'get --raw /readyz')" ]
+          [ "$(line 'get --raw /readyz')" -lt "$(line 'kubectl drain m3')" ]
+          [ "$(line 'kubectl drain m3')" -lt "$(line 'member remove ccc3')" ]
+          [ "$(nix-instantiate --eval --strict -E 'builtins.attrNames (import ./vars.nix).nodes' 2>/dev/null)" = '[ "m1" "w1" ]' ]
+          [ "$(git log -1 --format=%s)" = "nodes: remove m2 m3" ]
+        '';
+      }
+      {
+        desc = "k3s removed the member itself: checked, no etcdctl member remove";
+        succeed = ''
+          reset
+          touch $HOME/k3s-removes
+          nixlab-remove-node m2 m3 --yes > out 2>&1 || { cat out; exit 1; }
+          grep -F "etcd: m2's member is gone (3 -> 2 members)" out
+          no grep -F "didn't remove" out
+          no grep -F 'member remove' $HOME/ssh.log
+          [ "$(cut -d, -f1 $HOME/members)" = aaa1 ]
+        '';
+      }
+      {
+        desc = "the member can't be removed: it stops there, m3 untouched, vars.nix unchanged";
+        succeed = ''
+          reset
+          touch $HOME/stuck
+          no nixlab-remove-node m2 m3 --yes > out 2>&1
+          grep -F "Couldn't remove m2's etcd member (bbb2)" out
+          no grep -F 'drain m3' $HOME/ssh.log
+          no grep -F '192.168.1.20 sudo systemctl mask' $HOME/ssh.log
+          git diff --quiet HEAD
+          [ "$(git rev-parse HEAD)" = "$(git rev-parse lab)" ]
         '';
       }
     ];
