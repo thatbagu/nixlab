@@ -53,7 +53,7 @@ nixlab is a library flake; homelabs use it as an input (`nix flake init -t githu
 | `modules/core/` | the core services behind one interface (`dns/`, `status/`, `monitoring/`, `vpn/`, `gateway/`): what each must do, computed once, and its two implementations (`kubernetes.nix`, `native.nix`) that the deploying modules in `k8s/` and `nixos/native/` read |
 | `modules/k8s/` | the render only, as nixidy modules: the platform (`platform/{core,dns,vpn}`), the swappable GitOps engines and network stacks (`backends/{gitops,network}`), the Secrets' declarations (`secrets/`), the built-in apps (`apps/`), the catalog's wiring |
 | `modules/vars/` | the typed `vars.nix` settings (`options.nix`) and the settings derived from them and the checks across settings (`derived.nix`, carried in the typed settings as `_nixlab.derived`: nixidy modules get it as `vars`, NixOS modules as `derived`); pure helpers are in `lib/` (`net.nix`, `names.nix`) |
-| `pins/` | every version nixlab pins, in one place: the images it runs (`images.nix`), the Helm charts (`charts/<repo>/<chart>/default.nix`) and the VM tests' own images (`test-images.nix`) |
+| `pins/` | every version nixlab pins, in one place: the images it runs (`images.nix`), the Helm charts (`charts/<repo>/<chart>/default.nix`) and the VM tests' own images (`test-images.nix`) and preloaded images (`vm-images.json`, by digest and hash) |
 | `catalog/` | the app catalog: one data file per app |
 | `tools/` | the `nix run` helpers |
 | `template/` | the starter homelab repo (`vars.nix` with every option documented, workflows) |

@@ -27,7 +27,7 @@ in
   storage ? "5Gi",
   image ? images.postgres,
   syncWave ? 3, # before the apps using it (4)
-  allowFrom ? [ ], # namespaces whose pods may connect to it, besides its own (isolation.nix)
+  allowFrom ? [ ], # apps (or namespaces) whose pods may connect to it, besides its own (isolation.nix)
   isolation ? true, # false: every pod in the cluster may connect to its namespace
 }:
 let
@@ -273,15 +273,25 @@ in
         }
       ]
       # Who may connect to it: its namespace's pods, allowFrom (isolation.nix).
-      ++ map builtins.toJSON (isolate {
-        inherit
-          name
-          namespace
-          isolation
-          allowFrom
-          ;
-        scraped = false;
-      });
+      ++ map builtins.toJSON (
+        isolate.policies {
+          inherit
+            name
+            namespace
+            isolation
+            allowFrom
+            ;
+          scraped = false;
+        }
+      );
+  };
+  nixlab.isolation = isolate.entry {
+    inherit
+      name
+      namespace
+      isolation
+      allowFrom
+      ;
   };
   # Its password, generated; username and database, literal. (Postgres
   # reads it only when it creates the database.)

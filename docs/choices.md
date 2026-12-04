@@ -41,7 +41,7 @@ The settings are in the [Settings Reference](./options/index.md).
 | UI | a web UI | none (`flux get kustomizations` on the master) | none |
 | Resources | heavier (several components) | two controllers | nothing extra |
 | How it syncs | Applications, sync waves | Kustomizations, `dependsOn` | k3s' auto-deploy, at each node deploy |
-| Longhorn | manual sync (nothing reaches storage unattended) | suspended (the same) | applied with everything else |
+| Longhorn | synced by the master when safe (one minor at a time, healthy volumes) | suspended, reconciled by the master the same way | applied with everything else |
 | Removing an app | its objects go with it; volumes, CRDs, namespaces stay | the same (pruning) | its manifest stops being applied |
 
 **Default:** Argo CD, for its UI. **Pick Flux** to save memory if you don't use the UI. **Pick none** for a single machine where your commits deploy with the node anyway.

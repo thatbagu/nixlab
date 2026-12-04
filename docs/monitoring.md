@@ -40,8 +40,9 @@ On top of the chart's standard alerts (node down, disk or memory filling up, pod
 | `AppBackupOutOfSync` | a [per-app backup](./backups.md#per-app-backups) failed or didn't finish before the next one was due, for an hour |
 | `LonghornVolumeDegraded` / `LonghornVolumeFaulted` | a volume lost replicas / has no healthy replica left |
 | `LonghornDiskAlmostFull` | a node's Longhorn disk is over 85% full |
+| `LonghornUpdateHeld` / `LonghornUpdateFailed` | a new Longhorn render has waited a day for a safe moment (the label `reason`: `minor-skip`, more than one minor version up, bump the chart one minor at a time; `major`; `downgrade`; `volumes-degraded`, `rebuilding` or `engine-upgrade`, it applies once they're done) / applying one failed, and isn't retried for the same render ([Longhorn upgrades](./services.md#longhorn-upgrades)) |
 | `CertificateExpiringSoon` / `CertificateNotReady` | a certificate expires within 14 days (cert-manager renews at 30, so renewal is failing) / isn't issued |
-| `ArgoAppDegraded` / `ArgoAppOutOfSync` | a deployed app is unhealthy for 15 minutes / a push hasn't been applied for 30 minutes (Longhorn, manual-sync on purpose, is left out) |
+| `ArgoAppDegraded` / `ArgoAppOutOfSync` | a deployed app is unhealthy for 15 minutes / a push hasn't been applied for 30 minutes (Longhorn, which waits for a safe moment, is left out: `LonghornUpdateHeld`) |
 | `ArgoAppSyncUnknown` | Argo CD can't compare an app with git for 30 minutes (a comparison error: a manifest that doesn't render, a repo it can't read) |
 | `ArgoAppProgressingTooLong` | an app has been Progressing for an hour (a rollout that never becomes ready, a volume that never binds) |
 | `FluxNotReady` | with Flux: an app's Kustomization (or the GitRepository) hasn't been Ready for 15 minutes (the suspended Longhorn is left out) |
