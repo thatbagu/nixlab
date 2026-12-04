@@ -22,13 +22,10 @@
 let
   vars = userVars;
   node = nodeVars;
+  # Typed, with their defaults (modules/vars/options.nix); a setting left
+  # null is absent.
   ups = {
-    enable = false;
     node = null;
-    driver = "usbhid-ups";
-    port = "auto";
-    # Shut down at this battery charge (%) instead of when the UPS says the
-    # battery is low (often only a minute or two before it's empty).
     shutdownAtCharge = null;
   }
   // vars.ups;

@@ -26,11 +26,8 @@ let
     inherit (n) hostname disk;
     encrypt = n.encrypt or false;
   }) vars.nodes;
-  enc = {
-    tpm = true;
-    remoteUnlock = true;
-  }
-  // (vars.diskEncryption or { });
+  # Typed, with their defaults (modules/vars/options.nix).
+  enc = vars.diskEncryption;
 in
 mkTool {
   name = "install";

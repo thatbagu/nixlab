@@ -14,11 +14,10 @@
 
 let
   vars = userVars;
+  # Typed, with their defaults (modules/vars/options.nix); loginServer left
+  # null is absent.
   ts = {
-    enable = false;
-    routers = lib.attrNames (lib.filterAttrs (_: n: n.master or false) vars.nodes);
     loginServer = null;
-    advertiseRoutes = [ vars.lan.subnet ];
   }
   // vars.tailscale;
   # A router is named by its key in nodes (the default) or its hostname.

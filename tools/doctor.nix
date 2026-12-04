@@ -72,7 +72,7 @@ mkTool {
       else
         ''ok "clusterSshKey is set"''
     }
-    ${lib.optionalString ((vars.cloudflare.enable or true) && vars.domain == "yourdomain.example.com")
+    ${lib.optionalString (vars.cloudflare.enable && vars.domain == "yourdomain.example.com")
       ''bad "domain is still the template's example (yourdomain.example.com), with Cloudflare on" "your domain on Cloudflare in vars.nix, or cloudflare.enable = false with domain = \"home.arpa\""''
     }
     if out=$(nix eval --raw .#nixidyEnvs.x86_64-linux.homelab.environmentPackage.drvPath 2>&1 >/dev/null); then ok "vars.nix evaluates and renders"

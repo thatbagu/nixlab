@@ -85,7 +85,7 @@ let
   nasAddress = (nixlab.nodes.byRef userVars (nasCfg.node or null)).address or "";
   nasPath =
     a: path:
-    "/${nasCfg.pool.name or "tank"}/apps/${a.name}/${
+    "/${nasCfg.pool.name}/apps/${a.name}/${
       lib.replaceStrings [ "/" ] [ "-" ] (lib.removePrefix "/" path)
     }";
   unitName = a: lib.removeSuffix ".service" (unitOf a);
@@ -183,7 +183,7 @@ let
   retireDir =
     e: path:
     if e.stateOn == "nas" then
-      "/${nasCfg.pool.name or "tank"}/apps/${e.name}/${pathAsName path}"
+      "/${nasCfg.pool.name}/apps/${e.name}/${pathAsName path}"
     else if e.nixos != null then
       "/persist${
         nixlab.nativeState.persisted (nixlab.nativeState.dynamicStateDirs retireeServices.${e.name}) path
