@@ -173,8 +173,7 @@ The old key was in the cluster, so treat what it opens as exposed if you have re
 ## Replacing the age key
 
 ```sh
-nixlab rekey             # a new key joins the old one everywhere; secrets.yaml and secrets/k8s/ are encrypted for it
-git commit -a && git push
+nixlab rekey          # a new key joins the old one everywhere; secrets.yaml and secrets/k8s/ are encrypted for it, committed and pushed
 nixlab rekey --finish # once pushed: the old key goes everywhere
 ```
 

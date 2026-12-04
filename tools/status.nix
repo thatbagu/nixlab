@@ -34,13 +34,13 @@ let
   };
   # What to do about a NixOS image not on its node yet: the nodes switch by
   # themselves (continuous deploys, or nightly with autoUpgrade.imageSwitch:
-  # modules/nixos/base/auto-upgrade), else nix run .#upgrade.
+  # modules/nixos/base/auto-upgrade), else nixlab upgrade.
   au = vars.autoUpgrade;
   imageHint =
     if au.enable && (au.mode == "continuous" || au.imageSwitch) then
-      "its node switches by itself within minutes (nix run .#upgrade does it at once)"
+      "its node switches by itself within minutes (nixlab upgrade does it at once)"
     else
-      "run nix run .#upgrade (or wait for the nightly upgrade)";
+      "run nixlab upgrade (or wait for the nightly upgrade)";
   # Who reaches each (exposure): its own setting, else the entry's default.
   exposureOf = vars._nixlab.derived.exposure.of;
   catalogLines = lib.mapAttrsToList (

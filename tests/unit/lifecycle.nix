@@ -39,7 +39,12 @@ let
   failingSsh = pkgs.writeShellScriptBin "fake-ssh" "exit 255";
   # Records each command and succeeds with no output (replace-node).
   recordingSsh = pkgs.writeShellScriptBin "fake-ssh" ''echo "$@" >> "$HOME/ssh.log"; cat >/dev/null'';
-  install = pkgs.writeShellScriptBin "fake-install" ''echo "install $*" > "$HOME/install.log"'';
+  # Records its call, and writes the hardware config the real one reads off
+  # the machine.
+  install = pkgs.writeShellScriptBin "fake-install" ''
+    echo "install $*" > "$HOME/install.log"
+    mkdir -p "hosts/$1" && echo "{ }" > "hosts/$1/hardware-configuration.nix"
+  '';
 in
 {
   tool-lifecycle = testLib.mkSandboxTest {
@@ -62,6 +67,12 @@ in
       cp -r ${../../template} repo && chmod -R u+w repo && cd repo
       git init -q && git add -A
       printf 'pw-test-1\npw-test-1\n' | nixlab-init >/dev/null
+      # (The sandbox has no /usr/bin/env, for the leak guard nixlab-init turned on.)
+      sed -i "1s|.*|#!$(command -v bash)|" .githooks/pre-commit
+      # Committed (the tools leave files with changes of yours alone), with
+      # something staged since (they leave that alone too).
+      git add -A && git -c user.name=t -c user.email=t@t commit -qm init
+      echo "# staged" >> flake.nix && git add flake.nix
       export NIXLAB_SSH=${failingSsh}/bin/fake-ssh NIXLAB_INSTALL=${install}/bin/fake-install
     '';
     steps = [
@@ -71,11 +82,34 @@ in
       }
       {
         desc = "add-node adds it to vars.nix, then installs it";
-        succeed = "nixlab-add-node box root@192.168.1.30 --master --disk /dev/nvme0n1 --yes && grep -c 'box = { hostname = \"box\"; master = true; disk = \"/dev/nvme0n1\"; tags = \\[ \"homelab\" \"master\" \\]; address = \"192.168.1.30\"; };' vars.nix >/dev/null && grep -qx 'install box root@192.168.1.30 --yes' $HOME/install.log";
+        succeed = "nixlab-add-node box root@192.168.1.30 --master --disk /dev/nvme0n1 --yes > add.out && grep -c 'box = { hostname = \"box\"; master = true; disk = \"/dev/nvme0n1\"; tags = \\[ \"homelab\" \"master\" \\]; address = \"192.168.1.30\"; };' vars.nix >/dev/null && grep -qx 'install box root@192.168.1.30 --yes --no-commit' $HOME/install.log";
       }
       {
         desc = "vars.nix still evaluates, with the new node";
         succeed = "[ \"$(nix-instantiate --eval -E '(import ./vars.nix).nodes.box.address' 2>/dev/null)\" = '\"192.168.1.30\"' ]";
+      }
+      {
+        desc = "add-node committed the entry and the hardware config, nothing else you staged (as nixlab: git has no identity here)";
+        succeed = ''
+          [ "$(git log -1 --format='%s %an')" = "nodes: add box nixlab" ]
+          [ "$(git show --format= --name-only HEAD | sort | tr '\n' ' ')" = "hosts/box/hardware-configuration.nix vars.nix " ]
+          git diff --cached --name-only | grep -cx flake.nix >/dev/null
+        '';
+      }
+      {
+        desc = "without a remote it says so and how to push, and keeps the commit";
+        succeed = "grep -c 'Not pushed: this repository has no remote yet' add.out >/dev/null && grep -c 'gh repo create' add.out >/dev/null";
+      }
+      {
+        desc = "add-node --no-commit leaves its changes uncommitted";
+        succeed = ''
+          nixlab-add-node pi root@192.168.1.31 --yes --no-commit > out.txt
+          [ "$(git log -1 --format=%s)" = "nodes: add box" ]
+          grep -c 'Not committed (--no-commit)' out.txt >/dev/null
+          git diff --cached --name-only | grep -cx vars.nix >/dev/null
+          sed -i '/hostname = "pi"/d' vars.nix && rm -r hosts/pi && git add vars.nix
+          git diff --quiet HEAD -- vars.nix
+        '';
       }
       {
         desc = "add-node refuses a bad name";
@@ -97,10 +131,12 @@ in
             NIXLAB_SSH=${recordingSsh}/bin/fake-ssh nixlab-replace-node w1 w2 root@192.168.1.41 --yes --no-wait >/dev/null
             grep -c 'w2 = { hostname = "w2"; master = false; disk = "/dev/sda"; tags = \[ "homelab" "worker" \]; address = "192.168.1.41"; };' vars.nix >/dev/null
           if grep -q 'w1 = { hostname' vars.nix; then exit 1; fi
-            grep -qx 'install w2 root@192.168.1.41 --yes' $HOME/install.log
+            grep -qx 'install w2 root@192.168.1.41 --yes --no-commit' $HOME/install.log
             grep -c '@192.168.1.30 KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl drain w1 --ignore-daemonsets --delete-emptydir-data' $HOME/ssh.log >/dev/null
             grep -c '@192.168.1.30 KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl delete node w1' $HOME/ssh.log >/dev/null
             [ "$(nix-instantiate --eval -E '(import ./vars.nix).nodes.w2.address' 2>/dev/null)" = '"192.168.1.41"' ]
+            [ "$(git log -1 --format=%s)" = "nodes: replace w1 with w2" ]
+            git diff --quiet HEAD -- vars.nix hosts/w2
         '';
       }
       {

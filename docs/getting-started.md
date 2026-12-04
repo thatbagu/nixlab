@@ -170,11 +170,7 @@ Any Linux with SSH works too (a NixOS or Ubuntu live USB with a root password, o
 nixlab install mymaster root@192.168.1.10
 ```
 
-After you type the node's name to confirm (its disk is erased), [nixos-anywhere](https://github.com/nix-community/nixos-anywhere) reads its hardware config into `hosts/mymaster/`, partitions the disk, installs the node with your age key, and reboots it into nixlab. From a Mac, the system is built on the node itself. Then:
-
-```sh
-git add hosts/mymaster && git commit -m "hosts: mymaster" && git push
-```
+After you type the node's name to confirm (its disk is erased), [nixos-anywhere](https://github.com/nix-community/nixos-anywhere) reads its hardware config into `hosts/mymaster/`, partitions the disk, installs the node with your age key, and reboots it into nixlab. From a Mac, the system is built on the node itself. Then it commits `hosts/mymaster/` and pushes it, as `add-node`, `add-wg-user` and `new-app` do with what they change (`--no-commit` leaves that to you).
 
 Nodes accept only the cluster SSH key: `ssh -i ~/.ssh/nixlab-cluster youruser@192.168.1.10`.
 

@@ -9,7 +9,7 @@ nixlab add-node box root@192.168.1.30            # a worker
 nixlab add-node box root@192.168.1.30 --master --disk /dev/nvme0n1
 ```
 
-`add-node` adds the node to `vars.nix` (with the address you reach it at as its fixed `address`), then installs it like Step 3 below: boot the machine into any Linux with SSH first (Step 2). `--dry-run` shows the entry without changing anything. Commit `vars.nix` and `hosts/<name>/` afterwards. The steps below are the same, by hand.
+`add-node` adds the node to `vars.nix` (with the address you reach it at as its fixed `address`), then installs it like Step 3 below: boot the machine into any Linux with SSH first (Step 2). `--dry-run` shows the entry without changing anything. Once it's installed, it commits `vars.nix` and `hosts/<name>/` and pushes them (`--no-commit`: you do). The steps below are the same, by hand.
 
 ## Step 1: Add the node to vars.nix
 
@@ -69,15 +69,10 @@ It asks you to type the node's name (the disk is erased), then, with [nixos-anyw
 3. partitions the disk with disko (GPT, LVM, btrfs) and installs the node's configuration;
 4. copies your age key to `/persist/etc/sops-nix/keys.txt`, so the node decrypts its secrets from the first boot;
 5. for a node with `encrypt = true`: encrypts the disk and enrolls the machine's TPM to unlock it ([Encryption at Rest](./encryption.md));
-6. reboots it into nixlab.
+6. reboots it into nixlab;
+7. commits the new hardware config (with the node's entry in `vars.nix`, if that isn't committed yet) and pushes it.
 
-Then commit the new hardware config and push:
-
-```bash
-git add hosts/worker1 && git commit -m "hosts: worker1" && git push
-```
-
-Options: `-i ~/.ssh/key` (another SSH key), `--build-on remote` (build on the machine itself; automatic when your workstation can't build Linux systems, e.g. macOS), `--dry-run` (show what would run). Anything else goes to nixos-anywhere.
+Options: `-i ~/.ssh/key` (another SSH key), `--build-on remote` (build on the machine itself; automatic when your workstation can't build Linux systems, e.g. macOS), `--dry-run` (show what would run), `--no-commit` (leave the commit to you, to review it first). Anything else goes to nixos-anywhere.
 
 ## Step 4: Verify
 
@@ -141,10 +136,10 @@ nixlab replace-node worker1 worker2 root@192.168.1.41
 
 1. It drains the old node (from another master), so its pods move elsewhere.
 2. It turns its entry in `vars.nix` into the new machine's: same role, tags and disk (or `--disk`), with the new address.
-3. It installs the new machine like `add-node`, and waits for it to be Ready (`--no-wait` skips that).
+3. It installs the new machine like `add-node`, commits `vars.nix` and `hosts/<new>/` and pushes them, and waits for it to be Ready (`--no-wait` skips that).
 4. It removes the old node from the cluster, and has Longhorn forget its disk.
 
-`--dry-run` lists the steps without changing anything. Commit `vars.nix` and `hosts/<new>/` afterwards. The lab's only master can't be replaced this way, because there'd be no cluster left to move the work to: use `nixlab reinstall --new-cluster`, and restore your apps from backups.
+`--dry-run` lists the steps without changing anything. The lab's only master can't be replaced this way, because there'd be no cluster left to move the work to: use `nixlab reinstall --new-cluster`, and restore your apps from backups.
 
 ## Subsequent deploys
 

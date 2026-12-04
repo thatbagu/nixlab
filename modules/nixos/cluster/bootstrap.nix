@@ -219,7 +219,7 @@ in
       sops.secrets.cluster_age_key = mkIf (hasClusterKey && hasSecrets) { };
       warnings =
         optional (derived.layers.gitops && hasSecrets && !hasClusterKey)
-          "nixlab: the cluster decrypts its Secrets with the nodes' age key (secrets.yaml has no cluster_age_key), so anyone who can read the Secret sops-age in ${engine.sopsKey.namespace}, or who takes over the GitOps controller, can also decrypt secrets.yaml: the disk passphrase, the k3s token, the cluster SSH key, every WireGuard private key. Give the cluster its own key: nix run .#secrets -- split-key, then commit and push (docs/secrets.md, \"The cluster's key\").";
+          "nixlab: the cluster decrypts its Secrets with the nodes' age key (secrets.yaml has no cluster_age_key), so anyone who can read the Secret sops-age in ${engine.sopsKey.namespace}, or who takes over the GitOps controller, can also decrypt secrets.yaml: the disk passphrase, the k3s token, the cluster SSH key, every WireGuard private key. Give the cluster its own key: nixlab secrets split-key, then commit and push (docs/secrets.md, \"The cluster's key\").";
 
       # The cluster's age key into the cluster, for the GitOps controller to
       # decrypt the Secrets with (platform/core/secrets.nix): Argo CD's KSOPS
