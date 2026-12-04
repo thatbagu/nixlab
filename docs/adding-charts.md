@@ -40,7 +40,7 @@ nixlab.webApp {
 }
 ```
 
-Preview with `nixlab render` (output in `./result/uptime-kuma`), then commit and push. A few minutes later it's at `https://uptime-kuma.<your domain>`.
+Preview it with `nixlab render` (output in `./result/uptime-kuma`). `new-app` commits the file and pushes it: in a terminal it asks first, so you can say no, adjust the file and commit it yourself (`--no-commit` does the same). A few minutes after the push it's at `https://uptime-kuma.<your domain>`.
 
 ### What you get
 

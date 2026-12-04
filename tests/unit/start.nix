@@ -94,7 +94,7 @@ in
       }
       {
         desc = "add-node installs on the proposed disk (the internal NVMe, not the stick)";
-        succeed = "grep -qx 'add-node box root@192.168.7.20 --master --disk /dev/nvme0n1 --address 192.168.7.20 --yes' $HOME/calls";
+        succeed = "grep -qx 'add-node box root@192.168.7.20 --master --disk /dev/nvme0n1 --address 192.168.7.20 --yes --no-commit' $HOME/calls";
       }
       {
         desc = "it committed the lab and the machine's hardware config";

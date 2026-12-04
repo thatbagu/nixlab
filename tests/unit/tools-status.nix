@@ -141,7 +141,7 @@
       steps = [
         {
           desc = "a NixOS image not on its node yet, by app and tag, with what to do";
-          succeed = "NIXLAB_SSH=${ssh}/bin/ssh nixlab-status > out 2>&1 || true; cat out; grep -qF 'catalog image nextcloud:0123456789abcdef (nextcloud/nextcloud-5d8f) is not on its node yet: its node switches by itself within minutes (nix run .#upgrade does it at once)' out";
+          succeed = "NIXLAB_SSH=${ssh}/bin/ssh nixlab-status > out 2>&1 || true; cat out; grep -qF 'catalog image nextcloud:0123456789abcdef (nextcloud/nextcloud-5d8f) is not on its node yet: its node switches by itself within minutes (nixlab upgrade does it at once)' out";
         }
         {
           desc = "with autoUpgrade.imageSwitch = false: switch the nodes yourself";
@@ -151,7 +151,7 @@
                 autoUpgrade.imageSwitch = false;
               };
             }).status
-          }/bin/nixlab-status > out2 2>&1 || true; grep -qF 'is not on its node yet: run nix run .#upgrade (or wait for the nightly upgrade)' out2";
+          }/bin/nixlab-status > out2 2>&1 || true; grep -qF 'is not on its node yet: run nixlab upgrade (or wait for the nightly upgrade)' out2";
         }
         {
           desc = "a running one isn't listed";

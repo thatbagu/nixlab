@@ -1,4 +1,4 @@
-# nix run .#routes [--json]: every app reachable over HTTPS, from your
+# nixlab routes [--json]: every app reachable over HTTPS, from your
 # repository's render: host, who reaches it (exposure: public, lan, vpn), app,
 # where it runs (Kubernetes, a NixOS image there, or a node), its volumes and
 # whether they're backed up; then each app namespace's isolation: on or off,

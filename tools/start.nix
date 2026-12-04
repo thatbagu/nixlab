@@ -200,7 +200,8 @@ mkTool {
     fi
 
     step "Installing (10 to 30 minutes)"
-    NIXLAB_INSTALL=''${NIXLAB_INSTALL:-} ${tools.addNode}/bin/nixlab-add-node "$name" "root@$address" --master --disk "$disk" --address "$address" --yes
+    # (Committed and pushed below, as the rest is, unless NIXLAB_GITHUB=no.)
+    NIXLAB_INSTALL=''${NIXLAB_INSTALL:-} ${tools.addNode}/bin/nixlab-add-node "$name" "root@$address" --master --disk "$disk" --address "$address" --yes --no-commit
     git add -A
     git diff --cached --quiet || commit "hosts: $name"
     if [[ ''${NIXLAB_GITHUB:-yes} != no ]] && git remote get-url origin >/dev/null 2>&1; then
