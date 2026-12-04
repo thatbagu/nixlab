@@ -6,17 +6,17 @@
 # machine is what the app has on the new one.
 {
   pkgs,
+  images,
+  k,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   appBackupsVm,
 }:
 
 let
   inherit (pkgs) lib;
-  images = import ./images.nix { inherit pkgs; };
   lab = mkVmLab appBackupsVm;
-  k = "k3s kubectl";
   notes = "${k} -n notes exec deploy/notes --";
 
   # The lab's master; tnew is the same machine rebuilt from the repository.
@@ -33,10 +33,9 @@ let
     modules.k8s.stripImageDigests = true;
   };
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-cold-restore";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
   node = machine;
 
   extraNodes = {

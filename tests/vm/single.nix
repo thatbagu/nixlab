@@ -9,23 +9,22 @@
 # - and reports how much memory it all takes
 {
   pkgs,
+  images,
+  k,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   singleVm,
 }:
 
 let
-  images = import ./images.nix { inherit pkgs; };
   lab = mkVmLab singleVm;
-  k = "k3s kubectl";
   ip = "192.168.1.2"; # the node
   host = "whoami.yourdomain.example.com";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-single";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
 
   node = {
     imports = [
