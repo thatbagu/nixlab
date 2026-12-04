@@ -107,7 +107,9 @@ in
           [ "$(git log -1 --format=%s)" = "nodes: add box" ]
           grep -c 'Not committed (--no-commit)' out.txt >/dev/null
           git diff --cached --name-only | grep -cx vars.nix >/dev/null
-          sed -i '/hostname = "pi"/d' vars.nix && rm -r hosts/pi && git add vars.nix
+          sed -i '/hostname = "pi"/d' vars.nix
+          rm -r hosts/pi
+          git add vars.nix
           git diff --quiet HEAD -- vars.nix
         '';
       }
@@ -120,7 +122,8 @@ in
         succeed = ''
           nixlab-add-node w1 root@192.168.1.40 --yes >/dev/null
           nixlab-replace-node w1 w2 root@192.168.1.41 --dry-run > out.txt
-          grep -c 'drain w1 (on 192.168.1.30)' out.txt >/dev/null && grep -c 'install w2 root@192.168.1.41' out.txt >/dev/null
+          grep -c 'drain w1 (on 192.168.1.30)' out.txt >/dev/null
+          grep -c 'install w2 root@192.168.1.41' out.txt >/dev/null
           grep -q 'w1 = { hostname' vars.nix && ! grep -q 'w2 = { hostname' vars.nix
         '';
       }
@@ -180,7 +183,8 @@ in
       {
         desc = "the leak guard refuses a private key, an age key, an .env file and a plain Secret";
         succeed = ''
-            git config user.email t@t && git config user.name t
+            git config user.email t@t
+            git config user.name t
             # The sandbox has no /usr/bin/env (real systems do).
             sed -i "1s|.*|#!$(command -v bash)|" .githooks/pre-commit
             printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n' > key.pem; git add key.pem
