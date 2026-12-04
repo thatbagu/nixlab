@@ -16,11 +16,8 @@
 let
   vars = userVars;
   node = nodeVars;
-  enc = {
-    tpm = true;
-    remoteUnlock = true;
-  }
-  // vars.diskEncryption;
+  # Typed, with their defaults (modules/vars/options.nix).
+  enc = vars.diskEncryption;
   # The boot stage's SSH host key, made by nixlab install (on /persist,
   # which is encrypted; the boot stage carries a copy).
   hostKey = "/persist/etc/secrets/initrd/ssh_host_ed25519_key";

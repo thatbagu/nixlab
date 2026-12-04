@@ -25,10 +25,11 @@ Your domain and LAN, the services' addresses, the VPN and the edge proxy. All of
 
 Cloudflare: Let's Encrypt certificates, public DNS records and DDNS. Off: an internal certificate authority.
 
+- **`cloudflare.ddns`**: Keeping the public DNS records (vpn.&lt;domain&gt;, the proxies', your ddns.records) at your public IP.
 - **`cloudflare.ddns.enable`**: Keep them (every 5 minutes, or hourly with publicIp). Off: you manage the records yourself.
   <br>*boolean*, default `true`
 - **`cloudflare.ddns.records`**: Your own records, besides nixlab's (one per name: yours win).
-  <br>*list of (open submodule of attribute set of anything)*, default `[ ]`
+  <br>*list of (submodule)*, default `[ ]`
 - **`cloudflare.ddns.records.*.ip`**: Pinned to this address (e.g. a VPS's), never moved to your public IP.
   <br>*null or string*, default `null`
 - **`cloudflare.ddns.records.*.name`**: The record's name, e.g. home.example.org.
@@ -63,13 +64,15 @@ Apps are isolated from each other: each app's namespace lets in only the gateway
 
 Your home network.
 
+- **`lan.restrictClusterPorts`**: The ports the nodes use among themselves (the Kubernetes API, kubelet, flannel's VXLAN, MetalLB, NodePorts) answer only lan.subnet; SSH stays open. Recommended once lan.subnet is right (a wrong one cuts the nodes apart).
+  <br>*boolean*, default `false`
 - **`lan.subnet`**: The LAN, e.g. for the VPN's "family" group.
   <br>*string*, default `"192.168.1.0/24"`
 
 
 ## `vpn`
 
-The WireGuard VPN. More in the [guide](../wireguard.md), including settings not listed here.
+The WireGuard VPN. More in the [guide](../wireguard.md).
 
 - **`vpn.enable`**: Run the VPN.
   <br>*boolean*, default `kubernetes.enable`
@@ -103,7 +106,7 @@ VPN users, by name (docs: WireGuard). More in the [guide](../wireguard.md).
 
 ## `edge`
 
-The edge proxy: HAProxy in front of the gateway, sharing port 443 by TLS server name and forwarding TCP ports. More in the [guide](../services.md), including settings not listed here.
+The edge proxy: HAProxy in front of the gateway, sharing port 443 by TLS server name and forwarding TCP ports. More in the [guide](../services.md).
 
 - **`edge.domains`**: More domains whose HTTPS goes to the gateway, with all their subdomains (besides domain). Apps under them are public by default.
   <br>*list of string*, default `[ ]`
