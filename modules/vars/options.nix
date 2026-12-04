@@ -3,9 +3,12 @@
 # these options, so a wrong type is reported with the option's name, unknown
 # settings are pointed out, and docs/options/ is generated from here.
 #
-# The defaults are the ones the code falls back to (`userVars.x or default`).
-# Sections accept settings not listed here (freeformType): they're documented
-# in docs/configuration.md and typed here as they're migrated.
+# Every setting the code reads is declared here, with its one default (the
+# code reads the typed value, never a default of its own). Sections take only
+# the settings listed: any other one is a mistake (with a "did you mean"), not
+# silently ignored. What's open on purpose: overrides and apps.<name>.kubernetes
+# / .native (Helm values, webApp arguments, NixOS settings: another tool's
+# words), vpn.groups.<name> and sso.clients (checked in derived.nix).
 {
   lib,
   config,
@@ -38,20 +41,9 @@ let
       type = types.bool;
       inherit default description;
     };
-  # A group of settings: typed where listed, open to the rest.
-  section =
-    description: options:
-    mkOption {
-      type = types.submodule {
-        freeformType = types.attrsOf types.anything;
-        inherit options;
-      };
-      default = { };
-      inherit description;
-    };
   # A group that takes only the settings listed: any other one is a mistake
   # (with a "did you mean"), not silently ignored.
-  closedSection =
+  section =
     description: options:
     mkOption {
       type = types.submodule { inherit options; };
@@ -125,7 +117,6 @@ let
   ];
 
   node = types.submodule {
-    freeformType = types.attrsOf types.anything;
     options = {
       hostname = mkOption {
         type = types.str;
@@ -152,7 +143,6 @@ let
       wakeOnLan = mkOption {
         type = types.nullOr (
           types.submodule {
-            freeformType = types.attrsOf types.anything;
             options = {
               interface = mkOption {
                 type = types.str;
@@ -363,7 +353,6 @@ in
                 records = mkOption {
                   type = types.listOf (
                     types.submodule {
-                      freeformType = types.attrsOf types.anything;
                       options = {
                         name = mkOption {
                           type = types.str;
@@ -536,6 +525,7 @@ in
 
     lan = section "Your home network." {
       subnet = str "The LAN, e.g. for the VPN's \"family\" group." "192.168.1.0/24";
+      restrictClusterPorts = enable "The ports the nodes use among themselves (the Kubernetes API, kubelet, flannel's VXLAN, MetalLB, NodePorts) answer only lan.subnet; SSH stays open. Recommended once lan.subnet is right (a wrong one cuts the nodes apart)." false;
     };
     upstreamDns = mkOption {
       # (Empty, the VPN's clients would get no DNS server without Pi-hole.)
@@ -736,7 +726,7 @@ in
             };
       };
     };
-    autoUpgrade = closedSection "Upgrades of the nodes from gitRepository (docs: Updates)." {
+    autoUpgrade = section "Upgrades of the nodes from gitRepository (docs: Updates)." {
       enable = enable "Upgrade the nodes from main of gitRepository." true;
       mode = mkOption {
         type = types.enum [
@@ -758,7 +748,7 @@ in
         description = "nightly: a node whose upgrade changed its kernel or initrd reboots into it, inside rebootWindow. false: never; the node switches to the new system, and the new kernel runs from the next boot (yours).";
       };
       rebootWindow =
-        closedSection
+        section
           "nightly, with allowReboot: when a node whose upgrade needs a reboot (a new kernel or initrd) may reboot, in the nodes' time zone (timezone); with Kubernetes it drains itself first, only then. Outside the window the node neither switches nor reboots: the new system is installed for its next boot. An upgrade that needs no reboot switches whenever it runs. Strictly between lower and upper (a run at exactly lower is outside); across midnight when lower is later than upper (23:00 to 02:00). Set one of them and the other keeps its default."
           {
             lower = timeOfDay "The window's start (a reboot comes after it)." "03:00";
@@ -812,6 +802,7 @@ in
       enable = enable "Run the NAS." false;
       node = nullStr "The node with the NAS disks: its key in nodes, or its hostname.";
       pool = section "The ZFS pool on its disks." {
+        name = str "The pool's name: mounted at /<name>, a folder per share." "tank";
         layout = str "single, mirror, raidz1 or raidz2." "mirror";
         disks = mkOption {
           type = types.listOf types.str;
@@ -827,7 +818,6 @@ in
       shares = mkOption {
         type = types.attrsOf (
           types.submodule {
-            freeformType = types.attrsOf types.anything;
             options = {
               users = mkOption {
                 type = types.listOf types.str;
@@ -839,16 +829,30 @@ in
                 default = [ ];
                 description = "Of nas.users, who may only read it.";
               };
+              nfs = enable "Also export it over NFS: every machine on your LAN gets read and write access, without a password." false;
             };
           }
         );
         default = { };
         description = "The shares, by name.";
       };
+      snapshots = section "How many automatic snapshots of the shares are kept." {
+        hourly = count "Hourly ones." 24;
+        daily = count "Daily ones." 30;
+        monthly = count "Monthly ones." 6;
+      };
     };
     ups = section "A UPS on one node: clean shutdown on a power cut (docs: Power)." {
       enable = enable "Watch the UPS." false;
       node = nullStr "The node it's plugged into: its key in nodes, or its hostname.";
+      driver = str "NUT's driver for the UPS (NUT's hardware list names it): usbhid-ups covers most USB UPSes." "usbhid-ups";
+      port = str "NUT's port for the driver (auto: find the USB UPS)." "auto";
+      shutdownAtCharge = mkOption {
+        type = types.nullOr (types.ints.between 1 100);
+        default = null;
+        example = 50;
+        description = "Shut down at this battery charge (%), instead of when the UPS says the battery is low (often only a minute or two before it's empty).";
+      };
     };
     tailscale = section "Remote access through Tailscale (docs: Remote Access)." {
       enable = enable "Join the tailnet." false;
@@ -857,6 +861,18 @@ in
         default = lib.attrNames (lib.filterAttrs (_: n: n.master) config.nodes);
         defaultText = literalExpression "lib.attrNames (lib.filterAttrs (_: n: n.master) nodes)";
         description = "The nodes that join it and route to your LAN: their keys in nodes, or hostnames.";
+      };
+      advertiseRoutes = mkOption {
+        type = types.listOf types.str;
+        default = [ config.lan.subnet ];
+        defaultText = literalExpression "[ lan.subnet ]";
+        description = "The networks the routers advertise to the tailnet.";
+      };
+      loginServer = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "https://headscale.example.org";
+        description = "Your own Headscale's URL, instead of Tailscale's service.";
       };
     };
     tunnel =
@@ -871,7 +887,12 @@ in
             description = "The VPS's address and the tunnel's control port (its NixOS config: nixlab.nixosModules.tunnel-server).";
           };
         };
-    diskEncryption = section "Disk encryption settings (docs: Encryption at Rest)." { };
+    diskEncryption =
+      section "How encrypted disks (nodes.<name>.encrypt) are unlocked (docs: Encryption at Rest)."
+        {
+          tpm = enable "The TPM unlocks the disk at boot (when the machine boots as it did at install). false: always unlock by hand." true;
+          remoteUnlock = enable "SSH on port 2222 in the boot stage, to unlock by hand (nixlab unlock). false: at the console only." true;
+        };
     k3s = section "k3s tuning (docs: Configuration, k3s)." {
       stableNodePasswords = enable "Reinstalled workers rejoin with the same node password (new clusters only)." false;
       leaderElection = mkOption {

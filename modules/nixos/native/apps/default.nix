@@ -85,7 +85,7 @@ let
   nasAddress = (nixlab.nodes.byRef userVars (nasCfg.node or null)).address or "";
   nasPath =
     a: path:
-    "/${nasCfg.pool.name or "tank"}/apps/${a.name}/${
+    "/${nasCfg.pool.name}/apps/${a.name}/${
       lib.replaceStrings [ "/" ] [ "-" ] (lib.removePrefix "/" path)
     }";
   unitName = a: lib.removeSuffix ".service" (unitOf a);
@@ -183,7 +183,7 @@ let
   retireDir =
     e: path:
     if e.stateOn == "nas" then
-      "/${nasCfg.pool.name or "tank"}/apps/${e.name}/${pathAsName path}"
+      "/${nasCfg.pool.name}/apps/${e.name}/${pathAsName path}"
     else if e.nixos != null then
       "/persist${
         nixlab.nativeState.persisted (nixlab.nativeState.dynamicStateDirs retireeServices.${e.name}) path
@@ -605,6 +605,19 @@ in
                   key = "stringData/${ref.key}";
                 }
               ) a.secretEnv
+              # Keys as files (a catalog entry's secrets): root's, at
+              # /run/secrets/<name>, where its app.secretFiles points. A
+              # new value restarts its main unit (on Kubernetes its pod
+              # rolls).
+              ++ lib.mapAttrsToList (
+                n: ref:
+                lib.nameValuePair n {
+                  sopsFile = secretFile a.namespace ref.secret;
+                  format = "yaml";
+                  key = "stringData/${ref.key}";
+                  restartUnits = [ (unitOf a) ];
+                }
+              ) a.secretFiles
             ) mine
           );
           sops.templates = lib.listToAttrs (

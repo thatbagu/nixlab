@@ -17,12 +17,8 @@ let
   inherit (import ../../../lib/images.nix { inherit lib; }) images;
   inherit (config.nixlab.auth) apps;
   on = apps != { } && vars.layers.ingress;
-  cfg = {
-    provider = "github";
-    oidcIssuer = "";
-    allowedEmails = [ ];
-  }
-  // userVars.auth;
+  # Typed, with their defaults (modules/vars/options.nix).
+  cfg = userVars.auth;
   namespace = "auth";
   host = "login.${vars.domain}";
   image = images."oauth2-proxy";
