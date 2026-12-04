@@ -1,5 +1,6 @@
-# Waiting for CRDs to be established, as a bash function for scripts that
-# apply them (the engines' bootstraps, the VM tests' apply-render):
+# Waiting, as bash functions for scripts that apply things (the engines'
+# bootstraps, the VM tests' apply-render):
+#   wait_api: until the Kubernetes API answers (ready).
 #   wait_established <seconds> <kubectl wait arguments: -f <file> ...>
 # `kubectl wait --for=condition=Established` fails at once, without
 # waiting (".status.conditions accessor error: <nil> is of the type
@@ -7,6 +8,12 @@
 # it's applied: try again until every one is established, for about
 # <seconds> in all, then fail with kubectl's last error.
 ''
+  wait_api() {
+    until kubectl get --raw /readyz >/dev/null 2>&1; do
+      echo "Waiting for the Kubernetes API..."
+      sleep 5
+    done
+  }
   wait_established() {
     local timeout=$1 out
     shift

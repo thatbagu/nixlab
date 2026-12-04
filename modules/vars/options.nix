@@ -422,6 +422,11 @@ in
         defaultText = literalExpression ''profile != "single" && kubernetes.enable'';
         description = "Off: k3s' local-path storage (a volume lives on one node).";
       };
+      autoUpdate = mkOption {
+        type = types.bool;
+        default = true;
+        description = "With GitOps: the master applies a new Longhorn render (a chart bump, changed settings) by itself, every 10 minutes, but only when it's a safe step: a patch release or exactly one minor version up (never a major change or a downgrade), with every volume healthy or detached and no rebuild or engine upgrade running. Otherwise it holds and says why (the LonghornUpdateHeld alert after a day). Off: Longhorn changes wait for you to sync them (Argo CD's Sync, `flux resume kustomization longhorn`), as before.";
+      };
     };
     gateway =
       section
