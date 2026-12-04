@@ -282,7 +282,7 @@ let
         name = "remove-node";
         usage = "nixlab remove-node <node>... [--poweroff] [--yes] [--dry-run] [--no-commit]";
         about = "Take a machine out of the lab";
-        details = "Cordons and drains it (with Longhorn, its replicas move to the other nodes first and the volumes are healthy before it goes), deletes it from the cluster, removes its entry from vars.nix and hosts/<hostname>/, and commits and pushes that (--no-commit: not). Refuses the last master, and a master when an even number would be left. Asks you to type its name; --yes doesn't. --poweroff: powers it off over SSH.";
+        details = "Cordons and drains it (with Longhorn, its replicas move to the other nodes first and the volumes are healthy before it goes), deletes it from the cluster (masters one at a time, each checked out of etcd, etcdctl member remove if need be, the API healthy before the next), removes its entry from vars.nix and hosts/<hostname>/, and commits and pushes that (--no-commit: not). Refuses the last master, and an even number of masters left at the end. Asks you to type its name; --yes doesn't. --poweroff: powers it off over SSH.";
       }
       {
         name = "promote";

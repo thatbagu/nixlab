@@ -5,7 +5,11 @@
 # when every volume keeps a healthy replica elsewhere); it's drained
 # (evictions, which respect PodDisruptionBudgets), Longhorn's volumes are
 # healthy again, and it's deleted from the cluster (its k3s stopped, so it
-# doesn't register again). Then its entry leaves vars.nix and its hardware
+# doesn't register again). Masters go one at a time, each while the
+# others are up (etcd needs a majority of its current members): it must
+# have left etcd (its member list one shorter; etcdctl member remove when
+# deleting the node didn't do it) and the API be healthy before the next;
+# only the end state needs an odd number of masters. Then its entry leaves vars.nix and its hardware
 # config hosts/<hostname>/, committed and pushed (--no-commit: not), and
 # --poweroff powers it off. Refused before anything changes: the last
 # master, a master that would leave an even number of them (etcd), a node
@@ -107,7 +111,7 @@ mkTool {
           die "That removes the last master: the cluster (its control plane and database) lives on the masters. To start it again on a fresh install: nixlab reinstall <node> --new-cluster; to move it to another machine: nixlab replace-node <old> <new> root@<IP>."
         fi
         if [[ $gone_masters -gt 0 && $((left % 2)) == 0 ]]; then
-          die "That leaves $left masters. The cluster's database (etcd, on every master) needs a majority of its masters up, so $left masters survive no more failures than $((left - 1)): nixlab refuses an even number. Remove two masters at once (nixlab remove-node <a> <b>), or put another machine in this one's place (nixlab replace-node <old> <new> root@<IP>)."
+          die "That leaves $left masters. The cluster's database (etcd, on every master) needs a majority of its masters up, so $left masters survive no more failures than $((left - 1)): nixlab refuses an even number. Remove two masters (nixlab remove-node <a> <b>: one after the other, each checked out of etcd before the next), or put another machine in this one's place (nixlab replace-node <old> <new> root@<IP>)."
         fi
 
         # Each entry's lines in vars.nix, and the settings that still name it.
@@ -217,18 +221,52 @@ mkTool {
                 longhorn_wait_healthy "$master" || die "It stays cordoned and drained; run this again once they are (nixlab status)."
               ''}
             fi
-            # A worker stops first, or its kubelet registers it again; a master
-            # leaves etcd when deleted (k3s), then stops (the others keep quorum).
+            # A worker stops first, or its kubelet registers it again. A master
+            # leaves etcd while every other member is still up (etcd needs a
+            # majority of its current members), checked, then stops; the API
+            # is healthy again before the next one.
             stop() {
               if [[ $reachable == 1 ]]; then
                 on "$addr" "sudo systemctl mask --runtime --now k3s.service" >/dev/null 2>&1 \
                   || echo "    couldn't stop k3s on $h: it may register again until it's off" >&2
               fi
             }
-            [[ ''${roles[$i]} == master ]] || stop
+            member="" before=0
+            if [[ ''${roles[$i]} == master ]]; then
+              members=$(etcd_members "$master") || die "Couldn't list etcd's members on $master (etcdctl): stopping before $h leaves the cluster. It stays cordoned."
+              before=$(grep -c . <<<"$members" || true)
+              member=$(etcd_member_of "$h" <<<"$members")
+              [[ -n "$member" ]] || echo "    etcd has no member for $h (gone already)"
+            else
+              stop
+            fi
             echo "==> Deleting $h from the cluster"
             kube "$master" "delete node $h --ignore-not-found" >/dev/null || die "Couldn't delete the node $h (kubectl delete node $h on a master). Nothing more changed."
-            [[ ''${roles[$i]} != master ]] || stop
+            if [[ -n "$member" ]]; then
+              # k3s removes a deleted server's member by itself, usually:
+              # checked, and done here when it didn't.
+              deadline=$((SECONDS + ''${NIXLAB_ETCD_TIMEOUT:-60}))
+              while members=$(etcd_members "$master") && grep -q "^$member," <<<"$members" && ((SECONDS < deadline)); do sleep "$poll"; done
+              if grep -q "^$member," <<<"$members"; then
+                echo "    etcd: kubectl delete node didn't remove $h's member ($member): removing it with etcdctl member remove"
+                etcd_on "$master" "member remove $member" >/dev/null || die "Couldn't remove $h's etcd member ($member) on $master: etcdctl member remove $member there, with k3s' certificates (docs: Adding Nodes). Stopping."
+                members=$(etcd_members "$master") || die "Couldn't list etcd's members on $master after removing $h's. Stopping."
+              fi
+              after=$(grep -c . <<<"$members" || true)
+              if grep -q "^$member," <<<"$members" || [[ $after != $((before - 1)) ]]; then
+                die "etcd still has $after member(s) (it had $before) after removing $h's: stopping here, before anything else changes (etcdctl member list on $master)."
+              fi
+              echo "    etcd: $h's member is gone ($before -> $after members)"
+            fi
+            if [[ ''${roles[$i]} == master ]]; then
+              stop
+              echo "==> Waiting for the cluster's API to be healthy"
+              deadline=$((SECONDS + ''${NIXLAB_API_TIMEOUT:-300}))
+              until [[ "$(kube "$master" "get --raw /readyz" 2>/dev/null)" == ok ]]; do
+                ((SECONDS < deadline)) || die "The API on $master isn't healthy after $h left (kubectl get --raw /readyz): stopping here."
+                sleep "$poll"
+              done
+            fi
             ${lib.optionalString longhorn ''
               kube "$master" "-n longhorn-system delete nodes.longhorn.io $h --ignore-not-found" >/dev/null 2>&1 \
                 || echo "    Longhorn still lists $h: kubectl -n longhorn-system delete nodes.longhorn.io $h" >&2

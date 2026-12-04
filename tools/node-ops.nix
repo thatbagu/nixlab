@@ -32,6 +32,20 @@
       kube "$1" "get node $2 --ignore-not-found -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}'"
     }
 
+    # etcd_on <master> <arguments>: etcdctl on a master, as k3s' etcd client
+    # (its certificates), at the local member. The nodes have it with
+    # several masters (modules/nixos/cluster/k3s.nix); a master deployed
+    # before that runs it from nixpkgs.
+    # shellcheck disable=SC2016 # expanded on the master
+    etcd_on() {
+      on "$1" 'd=/var/lib/rancher/k3s/server/tls/etcd; e=etcdctl; command -v etcdctl >/dev/null || e="nix --extra-experimental-features nix-command --extra-experimental-features flakes shell nixpkgs#etcd -c etcdctl"; sudo ETCDCTL_API=3 $e --endpoints=https://127.0.0.1:2379 --cacert=$d/server-ca.crt --cert=$d/server-client.crt --key=$d/server-client.key '"$2"
+    }
+    # etcd_members <master>: one member per line, "<id>,<status>,<name>,...".
+    etcd_members() { etcd_on "$1" "member list -w simple" | tr -d ' '; }
+    # etcd_member_of <hostname> < members: its member's id (k3s names a
+    # member <hostname>-<suffix>).
+    etcd_member_of() { awk -F, -v h="$1" '$3 == h || index($3, h "-") == 1 && substr($3, length(h) + 2) ~ /^[0-9a-f]+$/ { print $1; exit }'; }
+
     # longhorn_on <master> <hostname>: how many Longhorn replicas are on it.
     longhorn_on() {
       kube "$1" "-n longhorn-system get replicas.longhorn.io -o json" \

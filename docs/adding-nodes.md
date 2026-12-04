@@ -164,14 +164,14 @@ It shows what it will do and asks you to type the node's name (`--yes` doesn't a
 
 1. It cordons the node. With Longhorn, the node's replicas move to the other nodes first, so every volume keeps its copies.
 2. It drains the node: its pods move elsewhere. Evictions respect PodDisruptionBudgets. With Longhorn, it waits until every volume is healthy again.
-3. It stops k3s on the node and deletes it from the cluster (and from Longhorn).
+3. It deletes the node from the cluster (and from Longhorn) and stops k3s on it. For a master, it first checks that the node has left etcd: etcd's member list on another master must be one shorter. If deleting the node didn't remove its member, it removes it with `etcdctl member remove` and says so. Then it waits until the API is healthy.
 4. It removes the node's entry from `vars.nix` and its `hosts/<hostname>/`, then commits and pushes that (`--no-commit`: you do). The other nodes drop it from their `/etc/hosts` at their next upgrade (`nixlab upgrade` does it now).
 
 If a step fails (a drain blocked by a PodDisruptionBudget, Longhorn taking longer than an hour), it stops there. The node stays cordoned, and running the command again goes on from where it stopped. A node that's already down is deleted only if every Longhorn volume still has a healthy replica on another node; otherwise it tells you which volumes would be lost.
 
 It refuses, before changing anything:
 - **the last master**: the cluster lives on its masters. To start over use `nixlab reinstall --new-cluster`; to move it to new hardware, `nixlab replace-node`;
-- **a master that would leave an even number of masters**: etcd needs a majority of masters up, so 2 masters survive no more failures than 1. Remove two at once (`nixlab remove-node master2 master3`), or use `replace-node`;
+- **a master that would leave an even number of masters**: etcd needs a majority of masters up, so 2 masters survive no more failures than 1. Remove two (`nixlab remove-node master2 master3`), or use `replace-node`. Only the end result has to be an odd number. Several masters always leave one at a time, each while all the others are still up: etcd needs a majority of its current members to remove one;
 - **a node your settings still name** (`apps.<name>.node`, `gateway.node`, ...), with the lines to change, and a node still running apps natively or (without Kubernetes) a core service. Their data is on it: move them first.
 
 ## Turning workers into masters
