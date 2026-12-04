@@ -69,7 +69,7 @@ mkTool {
     for _ in $(seq 60); do
       if ssh -o BatchMode=yes -o ConnectTimeout=5 "$user@$address" true 2>/dev/null; then
         echo "$node unlocked and booted."
-        ${lib.optionalString ((vars.diskEncryption or { }).tpm or true) ''
+        ${lib.optionalString vars.diskEncryption.tpm ''
           # The TPM's view changed (that's why it didn't unlock): enroll it
           # again with the current state. The passphrase goes over stdin into
           # a root-only file in RAM, removed right after.

@@ -8,6 +8,7 @@ What goes wrong in practice, and what to run. Each entry is something that happe
 |---|---|
 | `nix flake check` or CI fails with a message about `vars.nix` | nixlab checks your settings before anything deploys, and the message names the setting and what to do. `nixlab doctor` checks the rest (keys, secrets, the machines). |
 | A warning: `"x" isn't a nixlab setting` | A typo, or a setting that moved: the [Settings Reference](./options/index.md) lists every one. Settings of your own go in `extraVarsModules` ([Customizing](./customizing.md#settings-of-your-own-extravarsmodules)). |
+| An error: `ups.drivr isn't a setting: did you mean ups.driver?` | Inside a section (`ups`, `nas`, a node, ...) only its own settings are taken: fix the name it suggests, or remove the setting (the error lists the section's settings). |
 | `apps.<name>`: no such catalog app, or a misspelled app in `overrides` | The error lists the names that exist. Catalog apps are on the [App Catalog](./catalog.md) page; `nixlab render` shows nixlab's apps, one directory each. |
 | CI says a secret is missing | A value from elsewhere: run the `nixlab secrets set` it prints, commit and push. A generated one: it's made on your next push to `main`, unless the message says only your key can add it: then `nixlab secrets sync`, commit and push. |
 

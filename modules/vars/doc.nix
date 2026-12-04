@@ -153,7 +153,8 @@ let
   hasSettings = o: lib.hasInfix "submodule" o.type;
   # One that takes only its own settings (no freeformType), inside a
   # section (a top-level one is the section's heading).
-  isGroup = o: lib.hasInfix "." o.name && builtins.match "submodule.*" o.type != null;
+  isGroup =
+    o: lib.hasInfix "." o.name && builtins.match "submodule.*|null or \\(submodule\\)" o.type != null;
 
   entry =
     o:
