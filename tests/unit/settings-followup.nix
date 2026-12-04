@@ -8,6 +8,7 @@
   is,
   k8sVars,
   lib,
+  mkTestLab,
   typeVars,
 }:
 
@@ -16,6 +17,28 @@ let
   refused = changes: !(builtins.tryEval ((typedVars changes).check true)).success;
   errorsOf = changes: (k8sVars changes).errors;
   typos = changes: lib.filter (lib.hasInfix "did you mean") (typedVars changes).warnings;
+
+  # autoUpgrade's nightly timing reaching the nodes: a k3s lab (the gate)
+  # and a native one (nixpkgs' script), with a window across midnight.
+  nightly = {
+    time = "23:50";
+    spacingMinutes = 20;
+    rebootWindow = {
+      lower = "23:00";
+      upper = "02:00";
+    };
+  };
+  k3sNightly = mkTestLab { overrides.autoUpgrade = nightly; };
+  nativeNightly = mkTestLab {
+    overrides = {
+      kubernetes.enable = false;
+      nodes.tmaster.address = "192.168.1.10";
+      nodes.tworker.address = "192.168.1.11";
+      autoUpgrade = nightly;
+    };
+  };
+  cfgOf = lab: name: lab.nixosConfigurations.${name}.config;
+  onCalendar = cfg: cfg.systemd.timers.nixos-upgrade.timerConfig.OnCalendar;
 in
 {
   settings-followup = expect "settings-followup" [
@@ -245,5 +268,152 @@ in
       ]
       && lib.hasInfix "UTC" (sub o.apps).schedule.description
     ) "the backup schedules say their time zone: the nodes', per-app backups' UTC")
+
+    # autoUpgrade: time, spacingMinutes, allowReboot and rebootWindow typed,
+    # and nothing else taken.
+    (is
+      (
+        let
+          errors = changes: (typedVars { autoUpgrade = changes; }).vars._nixlab.derived.errors;
+        in
+        refused { autoUpgrade.rebootwindow.lower = "01:00"; }
+        &&
+          errors { rebootwindow.lower = "01:00"; } == [
+            "autoUpgrade.rebootwindow isn't a setting: did you mean autoUpgrade.rebootWindow? (autoUpgrade has allowReboot, drainMinutes, enable, imageSwitch, mode, pollSeconds, rebootWindow, spacingMinutes, staggerSeconds, time, waitMinutes)"
+          ]
+        &&
+          lib.hasPrefix "autoUpgrade.reboot_window isn't a setting: did you mean autoUpgrade.rebootWindow?"
+            (
+              lib.head (errors {
+                reboot_window = {
+                  lower = "01:00";
+                  upper = "04:00";
+                };
+              })
+            )
+        && lib.hasPrefix "autoUpgrade.spacing isn't a setting (autoUpgrade has " (
+          lib.head (errors {
+            spacing = 10;
+          })
+        )
+        &&
+          errors { rebootWindow.lowr = "01:00"; } == [
+            "autoUpgrade.rebootWindow.lowr isn't a setting: did you mean autoUpgrade.rebootWindow.lower? (autoUpgrade.rebootWindow has lower, upper)"
+          ]
+      )
+      "autoUpgrade takes only its settings: a misspelled one (rebootwindow, reboot_window, spacing, rebootWindow.lowr) is a mistake, with a suggestion"
+    )
+    (is (
+      let
+        errors = changes: (typedVars { autoUpgrade = changes; }).vars._nixlab.derived.errors;
+      in
+      errors { time = "3:30"; } == [
+        "autoUpgrade.time = \"3:30\": expected time of day, HH:MM (00:00 to 23:59)"
+      ]
+      &&
+        errors { rebootWindow.lower = "3am"; } == [
+          "autoUpgrade.rebootWindow.lower = \"3am\": expected time of day, HH:MM (00:00 to 23:59)"
+        ]
+      && lib.all (t: refused { autoUpgrade.time = t; }) [
+        "25:00"
+        "24:00"
+        "12:60"
+        "03:30:00"
+        " 03:30"
+        ""
+      ]
+      && refused { autoUpgrade.rebootWindow.upper = "6"; }
+      && refused { autoUpgrade.spacingMinutes = -5; }
+      && refused { autoUpgrade.spacingMinutes = "15"; }
+      && refused { autoUpgrade.allowReboot = "yes"; }
+      && refused { autoUpgrade.rebootWindow = "03:00-06:00"; }
+      && !refused {
+        autoUpgrade = {
+          time = "00:00";
+          spacingMinutes = 0;
+          rebootWindow.upper = "23:59";
+        };
+      }
+    ) "autoUpgrade's times are HH:MM (00:00 to 23:59), spacingMinutes a number, allowReboot a boolean")
+    (is (
+      errorsOf {
+        autoUpgrade.rebootWindow = {
+          lower = "04:00";
+          upper = "04:00";
+        };
+      } == [
+        "autoUpgrade.rebootWindow: lower and upper are both \"04:00\": give the window a length (it may cross midnight: lower = \"23:00\", upper = \"02:00\")"
+      ]
+      && errorsOf { autoUpgrade.rebootWindow.upper = "03:00"; } != [ ]
+      && errorsOf { autoUpgrade.rebootWindow = nightly.rebootWindow; } == [ ]
+    ) "a reboot window without a length (lower = upper) is refused; one across midnight is taken")
+    (is (
+      let
+        au = changes: (typedVars { autoUpgrade = changes; }).vars.autoUpgrade;
+      in
+      (au { rebootWindow.lower = "01:00"; }).rebootWindow == {
+        lower = "01:00";
+        upper = "06:00";
+      }
+      &&
+        (au { rebootWindow.upper = "05:00"; }).rebootWindow == {
+          lower = "03:00";
+          upper = "05:00";
+        }
+      &&
+        (au { rebootWindow = null; }).rebootWindow == {
+          lower = "03:00";
+          upper = "06:00";
+        }
+      &&
+        lib.getAttrs [ "time" "spacingMinutes" "allowReboot" ] (au { }) == {
+          time = "03:30";
+          spacingMinutes = 15;
+          allowReboot = true;
+        }
+    ) "a partial rebootWindow keeps the other end's default (it used to replace the whole window)")
+    (is
+      (
+        let
+          master = cfgOf k3sNightly "tmaster";
+          worker = cfgOf k3sNightly "tworker";
+        in
+        onCalendar master == [ "23:50" ]
+        && onCalendar worker == [ "00:10" ]
+        && master.modules.autoUpgrade.gate.args.rebootWindow == nightly.rebootWindow
+        && master.modules.autoUpgrade.gate.args.allowReboot
+        && lib.hasInfix "lower=23:00 upper=02:00" worker.modules.autoUpgrade.gate.inWindow
+        && master.systemd.services.nixos-upgrade.script != ""
+        && lib.hasInfix "nixlab-upgrade" master.systemd.services.nixos-upgrade.script
+      )
+      "with Kubernetes: the nightly timer starts at time + position × spacingMinutes (past midnight too), and the gate gets the window"
+    )
+    (is (
+      let
+        master = cfgOf nativeNightly "tmaster";
+        worker = cfgOf nativeNightly "tworker";
+      in
+      onCalendar master == [ "23:50" ]
+      && onCalendar worker == [ "00:10" ]
+      && master.system.autoUpgrade.rebootWindow == nightly.rebootWindow
+      && master.system.autoUpgrade.allowReboot
+      && lib.hasInfix ''lower="23:00"'' worker.systemd.services.nixos-upgrade.script
+      && lib.hasInfix ''upper="02:00"'' worker.systemd.services.nixos-upgrade.script
+    ) "without Kubernetes: the same timer, and nixpkgs' upgrade gets the window")
+    (is (
+      let
+        noReboot = mkTestLab { overrides.autoUpgrade.allowReboot = false; };
+        noRebootNative = mkTestLab {
+          overrides = {
+            kubernetes.enable = false;
+            nodes.tmaster.address = "192.168.1.10";
+            nodes.tworker.address = "192.168.1.11";
+            autoUpgrade.allowReboot = false;
+          };
+        };
+      in
+      !(cfgOf noReboot "tworker").modules.autoUpgrade.gate.args.allowReboot
+      && !(cfgOf noRebootNative "tworker").system.autoUpgrade.allowReboot
+    ) "allowReboot = false reaches the gate and nixpkgs' upgrade")
   ];
 }

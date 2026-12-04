@@ -11,10 +11,10 @@
 #                      your machine found on the network, installed)
 #   new <dir>          a new homelab repo, from nixlab's template
 #   init, install, add-wg-user, new-app, render, update, wake ...
-#                      your repo's tools (nix run .#<tool>), from its folder
+#                      your repo's tools (nix run .#<tool>), from anywhere in it
 #   sops <args>        edit secrets.yaml (sops secrets.yaml)
 #   nix <args>         Nix itself, e.g. nix flake update nixlab
-#   doctor             fetch what's needed and say how it would run
+#   doctor             fetch what's needed, say how it runs, then nixlab doctor
 #
 # How, without Nix installed (nothing system-wide, no root):
 #   - Linux: Nix's official static build, one file in ~/.cache/nixlab, with
@@ -179,9 +179,10 @@ run_linux() {
     start) [ -n "${NIXLAB_IN_VM:-}" ] || start_lab ;;
   esac
   find_nix
+  # doctor: how this runs, then your repo's own doctor (nixlab doctor).
   if [ "$cmd" = doctor ]; then
     say "using $nix${store:+ (its store: $CACHE/store)}: $(nix_do --version)"
-    return
+    repo_root >/dev/null || { say "(in your homelab repo's folder, this also runs nixlab doctor)"; return; }
   fi
   start_daemon
   status=0
@@ -189,14 +190,26 @@ run_linux() {
     nix) nix_do "$@" || status=$? ;;
     sops) nix_do run nixpkgs#sops -- "$@" || status=$? ;;
     *)
-      if [ ! -f flake.nix ] || [ ! -f vars.nix ]; then
-        die "run this from your homelab repo's folder (where vars.nix is), or: sh $0 new <dir>"
-      fi
-      nix_do run ".#$cmd" -- "$@" || status=$?
+      root=$(repo_root) || die "run this in your homelab repo's folder (where vars.nix is), or: sh $0 new <dir>"
+      # (From where you are: the tools find the repo's root themselves.)
+      flake=$root; [ "$root" != "$PWD" ] || flake=.
+      nix_do run "$flake#$cmd" -- "$@" || status=$?
+      cd "$root"
       ;;
   esac
   fix_result
   exit "$status"
+}
+
+# repo_root: your homelab repo's folder, this one or the first one up with
+# flake.nix and vars.nix.
+repo_root() {
+  d=$PWD
+  while [ ! -f "$d/flake.nix" ] || [ ! -f "$d/vars.nix" ]; do
+    [ "$d" != / ] || return 1
+    d=$(dirname "$d")
+  done
+  printf '%s\n' "$d"
 }
 
 # --- start: your first lab ----------------------------------------------------
@@ -341,8 +354,9 @@ run_macos() {
   export LIMA_HOME
 
   if [ "$1" = doctor ]; then
-    say "would run the commands in a Lima VM ($("$limactl" --version)), its data in $LIMA_HOME"
-    exit 0
+    say "runs the commands in a Lima VM ($("$limactl" --version)), its data in $LIMA_HOME"
+    # In your repo: on to nixlab doctor, in the VM.
+    repo_root >/dev/null || { say "(in your homelab repo's folder, this also runs nixlab doctor)"; exit 0; }
   fi
   case "$PWD/" in "$HOME"/*) ;; *) die "run this from inside your home folder (what the VM can see): $PWD isn't" ;; esac
   # This script, where the VM can read it.

@@ -44,6 +44,13 @@
             printf 'success Thu 2026-11-26 03:30:00 UTC\n0\n'
             printf 'system-42-link /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos-system-x-26.05 26.05.20261120.abcdef (Yarara)\n'
             if [[ "$host" == *tmaster* ]]; then printf 'abcdef1234567890 done\n'; fi
+            # Connections isolation refused in the last hour (ulogd's log).
+            if [[ "$cmd" == *ulogd* ]]; then
+              if [[ "$host" == *tmaster* ]]; then echo "blocked 0"; else echo "blocked 3"; fi
+              # (grep -c's exit status when it counts none: the command
+              # still succeeds, the node isn't taken as unreachable.)
+              [[ "$cmd" == *"grep -vc"*"|| true" ]] || exit 1
+            fi
             ;;
           'bash -s') PATH=${kubectl}/bin:$PATH ${pkgs.bash}/bin/bash -s; exit $? ;;
         esac
@@ -68,6 +75,14 @@
         {
           desc = "each node's NixOS generation";
           succeed = "grep -cE '^ +NixOS 26.05.20261120.abcdef [(]Yarara[)], generation 42, running aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos-system-x-26.05$' out.txt >/dev/null";
+        }
+        {
+          desc = "a node whose apps' isolation refused connections in the last hour says how many, and where to see them";
+          succeed = "[ \"$(grep -c 'isolation refused 3 connection(s) in the last hour: journalctl -t ulogd on it shows them' out.txt)\" = 1 ] && ! grep -q 'isolation refused 0' out.txt";
+        }
+        {
+          desc = "its count isn't taken for a deployed commit (a node without continuous deploys)";
+          succeed = "! grep -q 'deployed blocked' out.txt";
         }
         {
           desc = "the backup CronJobs' last success: Longhorn's, the off-site copy, the dumps (not other CronJobs)";
@@ -126,7 +141,7 @@
       steps = [
         {
           desc = "a NixOS image not on its node yet, by app and tag, with what to do";
-          succeed = "NIXLAB_SSH=${ssh}/bin/ssh nixlab-status > out 2>&1 || true; cat out; grep -qF 'catalog image nextcloud:0123456789abcdef (nextcloud/nextcloud-5d8f) is not on its node yet: its node switches by itself within minutes (nix run .#upgrade does it at once)' out";
+          succeed = "NIXLAB_SSH=${ssh}/bin/ssh nixlab-status > out 2>&1 || true; cat out; grep -qF 'catalog image nextcloud:0123456789abcdef (nextcloud/nextcloud-5d8f) is not on its node yet: its node switches by itself within minutes (nixlab upgrade does it at once)' out";
         }
         {
           desc = "with autoUpgrade.imageSwitch = false: switch the nodes yourself";
@@ -136,7 +151,7 @@
                 autoUpgrade.imageSwitch = false;
               };
             }).status
-          }/bin/nixlab-status > out2 2>&1 || true; grep -qF 'is not on its node yet: run nix run .#upgrade (or wait for the nightly upgrade)' out2";
+          }/bin/nixlab-status > out2 2>&1 || true; grep -qF 'is not on its node yet: run nixlab upgrade (or wait for the nightly upgrade)' out2";
         }
         {
           desc = "a running one isn't listed";
@@ -178,6 +193,13 @@
             image = "x";
             port = 80;
             storage."/data" = "1Gi";
+          })
+          # Not isolated.
+          (nixlab.webApp {
+            name = "opn";
+            image = "x";
+            port = 80;
+            isolation = false;
           })
           # VPN-only: no HTTPRoute, still listed.
           (nixlab.webApp {
@@ -245,6 +267,18 @@
         {
           desc = "a VPN-only app (no route through the gateway) shows, as vpn";
           succeed = "NIXLAB_APPS_DATA=${off} nixlab-routes | grep -E '^vlt.yourdomain.example.com +vpn +vlt +kubernetes +-' >/dev/null";
+        }
+        {
+          desc = "each app namespace's isolation and who gets in: the gateway, the VPN, automatic allows (a chart's webhook)";
+          succeed = "NIXLAB_APPS_DATA=${off} nixlab-routes > out; cat out; grep -E '^vol +vol +on +its own pods; gateway$' out && grep -E '^vlt +vlt +on +its own pods; VPN$' out && grep -E '^sts +sts +on +its own pods; gateway; .*the nodes on metallb-webhook-service:9443 [(]webhook[)]' out";
+        }
+        {
+          desc = "an app with isolation = false: off, everyone gets in";
+          succeed = "NIXLAB_APPS_DATA=${off} nixlab-routes | grep -E '^opn +opn +off +everyone [(]isolation = false[)]$' >/dev/null";
+        }
+        {
+          desc = "without isolation (networkPolicies.enable = false): no isolation table";
+          succeed = "jq 'del(.isolation)' ${off} > noiso.json; NIXLAB_APPS_DATA=noiso.json nixlab-routes > out; ! grep -q '^NAMESPACE' out && grep -q '^vol' out";
         }
         {
           desc = "--json for scripts";
