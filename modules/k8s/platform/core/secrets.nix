@@ -151,8 +151,10 @@ let
   # namespace, so a new client only means new files, which the render
   # workflow generates without anyone's key (nixlab secrets sync
   # --generated-only can't add to a file that exists). Labs from before
-  # keep it where it is, in wireguard-secrets (its key names are plaintext).
-  wireguardFile = secretsDir + "/${vars.namespaces.wireguard}/wireguard-secrets.yaml";
+  # keep it where it is, in wireguard-secrets (its key names are plaintext;
+  # the Secret's name is the VPN's: core/vpn keySecret).
+  wireguardSecret = (import ../../../core/vpn { inherit lib; }).keySecret;
+  wireguardFile = secretsDir + "/${vars.namespaces.wireguard}/${wireguardSecret}.yaml";
   inWireguardSecrets =
     id:
     secretsDir != null
@@ -162,7 +164,7 @@ let
     id: _:
     if inWireguardSecrets id then
       {
-        name = "wireguard-secrets";
+        name = wireguardSecret;
         key = vars.sso.secretKey id;
       }
     else
