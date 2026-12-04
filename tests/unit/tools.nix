@@ -25,7 +25,11 @@
     steps = [
       {
         desc = "nixlab help lists every command";
-        succeed = "nixlab help > out && for c in init doctor install add-node netboot reinstall unlock wake upgrade status exec logs new-app add-wg-user secrets rekey render update; do grep -qE \"^  $c \" out || exit 1; done";
+        succeed = "nixlab help > out && for c in start doctor install add-node replace-node remove-node promote netboot reinstall unlock wake upgrade status logs new-app add-wg-user secrets rekey render update; do grep -qE \"^  $c \" out || exit 1; done";
+      }
+      {
+        desc = "init and routes are hidden from the list, and still commands (with their --help)";
+        succeed = "! grep -qE '^  (init|routes) ' out && nixlab init --help | grep -c '^Usage: nixlab init' >/dev/null && nixlab routes --help | grep -c 'nixlab status --offline' >/dev/null";
       }
       {
         desc = "no command: the list";

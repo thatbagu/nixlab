@@ -1,0 +1,67 @@
+# What nixlab remove-node and nixlab promote share: finding a node's entry in
+# vars.nix, and asking the cluster (from a master, over SSH: sshHelpers'
+# kube) about a node and Longhorn. Bash, after sshHelpers. NIXLAB_POLL: how
+# long to wait between two looks (10 s; the tests: 0), NIXLAB_LONGHORN_TIMEOUT:
+# how long Longhorn gets to move or rebuild replicas (3600 s).
+{
+  shell = ''
+    poll=''${NIXLAB_POLL:-10}
+    longhorn_timeout=''${NIXLAB_LONGHORN_TIMEOUT:-3600}
+
+    # entry_range <file> <key>: "<first line> <last line>" of nodes.<key>'s
+    # entry in vars.nix (on one line or several), nothing when it can't
+    # tell (no `nodes = {` of its own line, no such entry).
+    entry_range() {
+      awk -v key="$2" '
+        function count(s,  o, c) { o = gsub(/[{]/, "{", s); c = gsub(/[}]/, "}", s); return o - c }
+        !inside && /^[[:space:]]*nodes[[:space:]]*=[[:space:]]*[{][[:space:]]*(#.*)?$/ { inside = 1; depth = 1; next }
+        inside {
+          line = $0; sub(/#.*/, "", line)
+          if (!start && depth == 1 && line ~ ("^[[:space:]]*\"?" key "\"?[[:space:]]*=")) start = NR
+          depth += count(line)
+          if (start && depth == 1) { print start, NR; exit }
+          if (depth <= 0) exit
+        }
+      ' "$1"
+    }
+
+    # node_ready <master> <hostname>: True or False (its Ready condition),
+    # nothing when the cluster has no such node; non-zero when the cluster
+    # can't be asked.
+    node_ready() {
+      kube "$1" "get node $2 --ignore-not-found -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}'"
+    }
+
+    # longhorn_on <master> <hostname>: how many Longhorn replicas are on it.
+    longhorn_on() {
+      kube "$1" "-n longhorn-system get replicas.longhorn.io -o json" \
+        | jq --arg n "$2" '[.items[] | select(.spec.nodeID == $n)] | length'
+    }
+
+    # longhorn_unsafe <master> <hostname>: the volumes with a replica on it
+    # and no healthy one anywhere else (their data would go with it).
+    longhorn_unsafe() {
+      kube "$1" "-n longhorn-system get replicas.longhorn.io -o json" | jq -r --arg n "$2" '
+        [.items[] | {v: .spec.volumeName, node: .spec.nodeID, ok: ((.spec.failedAt // "") == "")}]
+        | group_by(.v)[]
+        | select(any(.node == $n) and (map(select(.node != $n and .ok)) | length) == 0)
+        | .[0].v'
+    }
+
+    # longhorn_wait_healthy <master>: until every attached Longhorn volume is
+    # healthy (its replicas rebuilt), or the timeout: non-zero then.
+    longhorn_wait_healthy() {
+      local deadline=$((SECONDS + longhorn_timeout)) bad
+      while :; do
+        bad=$(kube "$1" "-n longhorn-system get volumes.longhorn.io -o json" \
+          | jq -r '.items[] | select(.status.state == "attached" and .status.robustness != "healthy") | .metadata.name') || bad="(Longhorn didn't answer)"
+        [[ -n $bad ]] || return 0
+        if ((SECONDS >= deadline)); then
+          echo "Longhorn volumes still not healthy after ''${longhorn_timeout}s: $(tr '\n' ' ' <<<"$bad")" >&2
+          return 1
+        fi
+        sleep "$poll"
+      done
+    }
+  '';
+}
