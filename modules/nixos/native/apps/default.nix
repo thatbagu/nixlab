@@ -605,6 +605,19 @@ in
                   key = "stringData/${ref.key}";
                 }
               ) a.secretEnv
+              # Keys as files (a catalog entry's secrets): root's, at
+              # /run/secrets/<name>, where its app.secretFiles points. A
+              # new value restarts its main unit (on Kubernetes its pod
+              # rolls).
+              ++ lib.mapAttrsToList (
+                n: ref:
+                lib.nameValuePair n {
+                  sopsFile = secretFile a.namespace ref.secret;
+                  format = "yaml";
+                  key = "stringData/${ref.key}";
+                  restartUnits = [ (unitOf a) ];
+                }
+              ) a.secretFiles
             ) mine
           );
           sops.templates = lib.listToAttrs (
