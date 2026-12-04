@@ -268,10 +268,11 @@ mkTool {
   ];
   text =
     builtins.readFile ./build-retry.sh
-    + builtins.replaceStrings
-      [ "@digestDirs@" "@chartsDir@" "@gatewayPin@" ]
-      [ digestDirs chartsDir gatewayPin ]
-      (builtins.readFile ./update.sh)
+    +
+      builtins.replaceStrings
+        [ "@digestDirs@" "@chartsDir@" "@gatewayPin@" ]
+        [ digestDirs chartsDir gatewayPin ]
+        (builtins.readFile ./update.sh)
     + ''
 
       vm_images() {
