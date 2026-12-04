@@ -29,7 +29,7 @@
 
 let
   images = import ./images.nix { inherit pkgs; };
-  whoami = images.vm-multinode.whoami;
+  inherit (images.vm-multinode) whoami;
   k = "k3s kubectl";
 
   # The test network numbers the machines in name order: tmaster .1,
