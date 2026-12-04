@@ -262,9 +262,9 @@ in
     };
 
     # SMB, Windows discovery and NFS, from the LAN only.
-    networking.firewall.extraCommands = ''
-      iptables -A nixos-fw -p tcp -s ${lan} -m multiport --dports 139,445,2049,5357 -j nixos-fw-accept
-      iptables -A nixos-fw -p udp -s ${lan} -m multiport --dports 137,138,3702 -j nixos-fw-accept
+    networking.firewall.extraInputRules = ''
+      ip saddr ${lan} tcp dport { 139, 445, 2049, 5357 } accept
+      ip saddr ${lan} udp dport { 137, 138, 3702 } accept
     '';
   };
 }
