@@ -75,9 +75,9 @@
       "imageName": "quay.io/metallb/speaker"
     },
     "traefik": {
-      "finalImageTag": "v3.7.0",
-      "hash": "sha256-vrr2L/QJYNZOzAcrIBHFGbIDHC0j4wkqUXw8XQkF5/8=",
-      "imageDigest": "sha256:eb328e2c806c53aafbbace6c451fa54d268961261a85452fcf0fb752a30c17be",
+      "finalImageTag": "v3.8.0",
+      "hash": "sha256-g9furql/wDePBD5Gnh8dcC5Uj0O6IKA0Lp6pK9bi2EI=",
+      "imageDigest": "sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17",
       "imageName": "docker.io/library/traefik"
     },
     "whoami": {
@@ -245,9 +245,9 @@
       "imageName": "quay.io/metallb/speaker"
     },
     "traefik": {
-      "finalImageTag": "v3.7.0",
-      "hash": "sha256-vrr2L/QJYNZOzAcrIBHFGbIDHC0j4wkqUXw8XQkF5/8=",
-      "imageDigest": "sha256:eb328e2c806c53aafbbace6c451fa54d268961261a85452fcf0fb752a30c17be",
+      "finalImageTag": "v3.8.0",
+      "hash": "sha256-g9furql/wDePBD5Gnh8dcC5Uj0O6IKA0Lp6pK9bi2EI=",
+      "imageDigest": "sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17",
       "imageName": "docker.io/library/traefik"
     },
     "whoami": {
@@ -331,9 +331,9 @@
       "imageName": "ecr-public.aws.com/docker/library/redis"
     },
     "traefik": {
-      "finalImageTag": "v3.7.0",
-      "hash": "sha256-vrr2L/QJYNZOzAcrIBHFGbIDHC0j4wkqUXw8XQkF5/8=",
-      "imageDigest": "sha256:eb328e2c806c53aafbbace6c451fa54d268961261a85452fcf0fb752a30c17be",
+      "finalImageTag": "v3.8.0",
+      "hash": "sha256-g9furql/wDePBD5Gnh8dcC5Uj0O6IKA0Lp6pK9bi2EI=",
+      "imageDigest": "sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17",
       "imageName": "docker.io/library/traefik"
     },
     "whoami": {
@@ -521,9 +521,9 @@
       "imageName": "quay.io/metallb/speaker"
     },
     "traefik": {
-      "finalImageTag": "v3.7.0",
-      "hash": "sha256-vrr2L/QJYNZOzAcrIBHFGbIDHC0j4wkqUXw8XQkF5/8=",
-      "imageDigest": "sha256:eb328e2c806c53aafbbace6c451fa54d268961261a85452fcf0fb752a30c17be",
+      "finalImageTag": "v3.8.0",
+      "hash": "sha256-g9furql/wDePBD5Gnh8dcC5Uj0O6IKA0Lp6pK9bi2EI=",
+      "imageDigest": "sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17",
       "imageName": "docker.io/library/traefik"
     },
     "whoami": {
@@ -595,9 +595,9 @@
       "imageName": "quay.io/metallb/speaker"
     },
     "traefik": {
-      "finalImageTag": "v3.7.0",
-      "hash": "sha256-vrr2L/QJYNZOzAcrIBHFGbIDHC0j4wkqUXw8XQkF5/8=",
-      "imageDigest": "sha256:eb328e2c806c53aafbbace6c451fa54d268961261a85452fcf0fb752a30c17be",
+      "finalImageTag": "v3.8.0",
+      "hash": "sha256-g9furql/wDePBD5Gnh8dcC5Uj0O6IKA0Lp6pK9bi2EI=",
+      "imageDigest": "sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17",
       "imageName": "docker.io/library/traefik"
     },
     "whoami": {
@@ -861,9 +861,9 @@
       "imageName": "quay.io/metallb/speaker"
     },
     "traefik": {
-      "finalImageTag": "v3.7.0",
-      "hash": "sha256-vrr2L/QJYNZOzAcrIBHFGbIDHC0j4wkqUXw8XQkF5/8=",
-      "imageDigest": "sha256:eb328e2c806c53aafbbace6c451fa54d268961261a85452fcf0fb752a30c17be",
+      "finalImageTag": "v3.8.0",
+      "hash": "sha256-g9furql/wDePBD5Gnh8dcC5Uj0O6IKA0Lp6pK9bi2EI=",
+      "imageDigest": "sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17",
       "imageName": "docker.io/library/traefik"
     },
     "whoami": {
@@ -917,9 +917,9 @@
       "imageName": "docker.io/pihole/pihole"
     },
     "traefik": {
-      "finalImageTag": "v3.7.0",
-      "hash": "sha256-vrr2L/QJYNZOzAcrIBHFGbIDHC0j4wkqUXw8XQkF5/8=",
-      "imageDigest": "sha256:eb328e2c806c53aafbbace6c451fa54d268961261a85452fcf0fb752a30c17be",
+      "finalImageTag": "v3.8.0",
+      "hash": "sha256-g9furql/wDePBD5Gnh8dcC5Uj0O6IKA0Lp6pK9bi2EI=",
+      "imageDigest": "sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17",
       "imageName": "docker.io/library/traefik"
     },
     "whoami": {
@@ -1017,9 +1017,9 @@
       "imageName": "quay.io/metallb/speaker"
     },
     "traefik": {
-      "finalImageTag": "v3.7.0",
-      "hash": "sha256-vrr2L/QJYNZOzAcrIBHFGbIDHC0j4wkqUXw8XQkF5/8=",
-      "imageDigest": "sha256:eb328e2c806c53aafbbace6c451fa54d268961261a85452fcf0fb752a30c17be",
+      "finalImageTag": "v3.8.0",
+      "hash": "sha256-g9furql/wDePBD5Gnh8dcC5Uj0O6IKA0Lp6pK9bi2EI=",
+      "imageDigest": "sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17",
       "imageName": "docker.io/library/traefik"
     },
     "whoami": {
