@@ -6,7 +6,7 @@
 # nixlab.imageParts for Helm values that want registry, repository and tag.
 {
   # The init containers' shell (the VPN pod, NixOS images' CA).
-  alpine = "docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf";
+  alpine = "docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc";
   # The VPN pod: Caddy (VPN-only apps, single sign-on), Dex, WireGuard.
   caddy = "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0";
   dex = "ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab";
