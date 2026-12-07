@@ -253,6 +253,20 @@
           annotations.summary = "Longhorn disk on {{ $labels.node }} is {{ $value | humanizePercentage }} full";
         }
         {
+          # A volume claim the render gives another storage class: it can't
+          # sync (Kubernetes can't change a claim's class), its app stays
+          # OutOfSync. From the masters' nixlab-changed-storage-classes
+          # (modules/nixos/cluster/changed-storage-classes.nix).
+          alert = "VolumeStorageClassChanged";
+          expr = "max by (pvc_namespace, pvc, have, want, backed_up) (nixlab_volume_storage_class_changed) == 1";
+          for = "15m";
+          labels.severity = "warning";
+          annotations = {
+            summary = "Volume {{ $labels.pvc_namespace }}/{{ $labels.pvc }} is on {{ $labels.have }}, the render says {{ $labels.want }}: its app can't sync";
+            description = ''Kubernetes can't change a volume's storage class (longhorn.enable changed?), so the GitOps controller retries forever. {{ if eq $labels.backed_up "true" }}Move it, on a master: sudo nixlab restore {{ $labels.pvc_namespace }}/{{ $labels.pvc }} --storage-class {{ $labels.want }} (it backs it up with its apps stopped, recreates it on {{ $labels.want }} and restores it).{{ else }}It has no per-app backups to move it with: turn them on for it (backups.apps), wait for its first backup, then on a master: sudo nixlab restore {{ $labels.pvc_namespace }}/{{ $labels.pvc }} --storage-class {{ $labels.want }}. If its data doesn't matter, delete it instead, to be created anew.{{ end }} See docs/backups.md, "Changing a volume's storage class".'';
+          };
+        }
+        {
           # The master's gated Longhorn sync (longhorn.autoUpdate,
           # modules/nixos/cluster/longhorn-update-tool.nix) has held a new
           # Longhorn render back for a day: why is in reason.
