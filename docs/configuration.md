@@ -299,7 +299,7 @@ Every layer of the platform is optional and **on by default**. Turned off, nixla
 | `metallb.enable` | fixed LAN addresses for services | k3s' own load balancer: services get the nodes' addresses |
 | `ingress.enable` | the gateway: `https://<app>.<domain>` | no routes for apps |
 | `certManager.enable` | TLS certificates | no certificates |
-| `longhorn.enable` | volumes replicated across nodes | k3s' local-path storage: a volume lives on one node |
+| `longhorn.enable` | volumes replicated across nodes | k3s' local-path storage: a volume lives on one node (changing it on a running cluster: [move each volume](./backups.md#changing-a-volumes-storage-class)) |
 | `pihole.enable` | LAN DNS with ad blocking, DNS names for apps | no LAN DNS; VPN clients use `upstreamDns` |
 | `vpn.enable` | the WireGuard VPN | no VPN |
 

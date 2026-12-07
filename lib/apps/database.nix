@@ -1,7 +1,10 @@
 # A PostgreSQL database for an app: one pod with its volume, a Service at
 # <name>.<namespace>.svc:5432, and a generated
 # password in the Secret <name>, key password (`nix run .#secrets -- sync`
-# makes it); the user and database are `username` and `database`. Use it
+# makes it); the user and database are `username` and `database`. The
+# password is the Secret's at every start (an init container sets it in the
+# database), and its pod and its apps' restart when the Secret changes
+# (platform/core/secrets.nix): `nixlab secrets set` changes it. Use it
 # from your app with
 #   secretEnv.DB_PASSWORD = { secret = "<name>"; key = "password"; };
 # e.g. { nixlab, ... }: nixlab.database { name = "myapp-db"; namespace = "myapp"; }
@@ -18,6 +21,35 @@
 
 let
   inherit (import ../images.nix { inherit lib; }) images;
+
+  # The role's password, set to the Secret's at every start (the pod's init
+  # container): Postgres reads POSTGRES_PASSWORD only when it creates the
+  # database, so a new one (`nixlab secrets set`, a regenerated file) would
+  # otherwise lock its apps out. On a server of its own, before the real
+  # one: on a socket in a private directory that it trusts (no network, no
+  # password to log in with), logging no statements. The password goes from
+  # its file ($PASSWORD_FILE) into psql's variable, on stdin: never on a
+  # command line, in the environment or in a log. A new database (no
+  # PG_VERSION yet) is left to the image, which creates it with the password.
+  passwordScript = ''
+    set -eu
+    if [ ! -s "$PGDATA/PG_VERSION" ]; then
+      echo "a new database: the image creates it with the Secret's password"
+      exit 0
+    fi
+    [ -s "$PASSWORD_FILE" ] || { echo "no password in $PASSWORD_FILE" >&2; exit 1; }
+    run=$(mktemp -d)
+    printf 'local all all trust\n' > "$run/hba.conf"
+    pg_ctl -D "$PGDATA" -w -t 600 -l "$run/log" \
+      -o "-c listen_addresses= -c unix_socket_directories=$run -c hba_file=$run/hba.conf -c log_statement=none -c log_min_error_statement=panic" \
+      start >/dev/null || { cat "$run/log" >&2; rm -rf "$run"; exit 1; }
+    trap 'pg_ctl -D "$PGDATA" -m fast -w stop >/dev/null || cat "$run/log" >&2; rm -rf "$run"' EXIT
+    psql -X -q -v ON_ERROR_STOP=1 -h "$run" -d postgres -v role="$PGUSER" <<'SQL'
+    \set password `cat "$PASSWORD_FILE"`
+    ALTER ROLE :"role" PASSWORD :'password';
+    SQL
+    echo "the role $PGUSER has the Secret's password"
+  '';
 in
 {
   name,
@@ -35,6 +67,8 @@ let
     "app.kubernetes.io/name" = name;
   };
   claim = "${name}-data";
+  pgdata = "/var/lib/postgresql/data/pgdata";
+  passwordDir = "/run/nixlab-database";
   dumps = vars.backups.enable || vars.backups.apps.enable;
 in
 {
@@ -196,6 +230,53 @@ in
                   fsGroup = 70;
                   runAsNonRoot = true;
                 };
+                # The password, the Secret's (passwordScript): Postgres only
+                # reads POSTGRES_PASSWORD when it creates the database.
+                initContainers = [
+                  {
+                    name = "password";
+                    inherit image;
+                    securityContext.allowPrivilegeEscalation = false;
+                    env = [
+                      {
+                        name = "PGDATA";
+                        value = pgdata;
+                      }
+                      {
+                        name = "PGUSER";
+                        value = username;
+                      }
+                      {
+                        # Where it is, not what it is.
+                        name = "PASSWORD_FILE";
+                        value = "${passwordDir}/password";
+                      }
+                    ];
+                    command = [
+                      "/bin/sh"
+                      "-c"
+                      passwordScript
+                    ];
+                    volumeMounts = [
+                      {
+                        name = "data";
+                        mountPath = "/var/lib/postgresql/data";
+                      }
+                      {
+                        name = "password";
+                        mountPath = passwordDir;
+                        readOnly = true;
+                      }
+                    ];
+                    resources = {
+                      requests = {
+                        cpu = "50m";
+                        memory = "128Mi";
+                      };
+                      limits.memory = "512Mi";
+                    };
+                  }
+                ];
                 containers = [
                   {
                     name = "postgres";
@@ -219,7 +300,7 @@ in
                       }
                       {
                         name = "PGDATA";
-                        value = "/var/lib/postgresql/data/pgdata";
+                        value = pgdata;
                       }
                     ];
                     ports = [
@@ -254,6 +335,20 @@ in
                   {
                     name = "data";
                     persistentVolumeClaim.claimName = claim;
+                  }
+                  {
+                    name = "password";
+                    secret = {
+                      secretName = name;
+                      items = [
+                        {
+                          key = "password";
+                          path = "password";
+                        }
+                      ];
+                      # Readable by postgres (fsGroup 70), no one else.
+                      defaultMode = 288; # 0440
+                    };
                   }
                 ];
               };
@@ -297,14 +392,11 @@ in
       allowFrom
       ;
   };
-  # Its password, generated; username and database, literal. (Postgres
-  # reads it only when it creates the database.)
+  # Its password, generated; username and database, literal. A new one
+  # applies itself (the init container, at the restart it causes).
   nixlab.appSecrets.${name} = {
     inherit namespace;
-    keys.password = {
-      generate = 32;
-      database = "kubectl -n ${namespace} exec statefulset/${name} -- psql -U ${username} -d ${database} -c \"ALTER USER ${username} PASSWORD '<new password>'\"";
-    };
+    keys.password.generate = 32;
   };
   # Its dumps, not its live files.
   nixlab.backupVolumes = lib.optional dumps {

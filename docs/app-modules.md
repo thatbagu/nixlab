@@ -186,6 +186,8 @@ lib.mkMerge [
 
 `nix run .#secrets -- sync` generates the password.
 
+The database always has the Secret's password. Postgres itself only reads it when it creates the database, so at every start an init container sets the role's password to the Secret's (`ALTER ROLE`, on a private socket of a server that logs no statements; the password goes from the mounted Secret file into psql, never onto a command line or into a log). A new password (`nixlab secrets set myapp_myapp-db_password --generate`, or a Secret file generated anew) changes the encrypted file, which restarts the database and the apps that read its Secret (their `nixlab.dev/secrets-hash`): they all come back with the new one, nothing to do in the database.
+
 In the app's namespace, the app reaches it (pods of the same namespace always do). A database in a namespace of its own lets in no other pod: name it in the app's `calls` (`calls = [ "myapp-db" ];`), or the app in its `allowFrom` (`allowFrom = [ "myapp" ];`). `isolation = false` opens its namespace to every pod.
 
 ## Writing the module yourself
