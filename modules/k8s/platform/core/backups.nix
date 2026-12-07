@@ -73,6 +73,10 @@ let
       failedJobsHistoryLimit = 3;
       jobTemplate.spec = {
         backoffLimit = 2;
+        # Kept 3 days after it finished (a failed run's logs, over a
+        # weekend), then deleted, if the history limits above haven't
+        # already.
+        ttlSecondsAfterFinished = 3 * 86400;
         template.spec = {
           restartPolicy = "OnFailure";
           securityContext.seccompProfile.type = "RuntimeDefault";

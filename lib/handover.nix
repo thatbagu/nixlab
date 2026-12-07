@@ -165,21 +165,19 @@ rec {
         fi
       }
 
-      # A run that fails (not a conflict, exit 3, nor a hold, exit 4) says
-      # so: nixlab_handover_failed (natively, systemd tries again); a
-      # failed or held run leaves a .retry file for the unit's
-      # ExecStartPost (natively: start the app once a later run works).
+      # A run that fails (not a conflict, exit 3, nor a hold, exit 4, nor
+      # one stopped by a signal: a shutdown, a pod deleted) says so:
+      # nixlab_handover_failed (natively, systemd tries again); a failed or
+      # held run leaves a .retry file for the unit's ExecStartPost
+      # (natively: start the app once a later run works).
       on_exit() {
         rc=$?
         trap - EXIT
-        case $rc in
-          0 | 3 | 4) ;;
-          *)
-            failed=1 waiting=0
-            report failed "exit $rc" || true
-            say "FAILED (exit $rc): tried again later"
-            ;;
-        esac
+        if [ "$rc" != 0 ] && [ "$rc" != 3 ] && [ "$rc" != 4 ] && [ "$rc" -lt 128 ]; then
+          failed=1 waiting=0
+          report failed "exit $rc" || true
+          say "FAILED (exit $rc): tried again later"
+        fi
         if [ "$rc" != 0 ] && [ -n "$status_dir" ]; then
           { mkdir -p "$status_dir" && touch "$status_dir/$app.$role.retry"; } 2>/dev/null || true
         fi

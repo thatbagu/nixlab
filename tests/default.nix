@@ -53,17 +53,31 @@ let
     )
   );
 
-  # Every variant renders, with no Ingress (nginx is gone) and no Bitnami
-  # image (no longer maintained). One check per variant, so no process holds
-  # every render at once.
+  # Every variant renders, with no Ingress (nginx is gone), no Bitnami
+  # image (no longer maintained), and no Job that stays forever: each Job
+  # (a CronJob's too) has ttlSecondsAfterFinished, but a chart's Helm hooks
+  # (their GitOps engine deletes or keeps them on purpose:
+  # gitops/flux/app.nix). One check per variant, so no process holds every
+  # render at once.
   renders = lib.mapAttrs' (
     name: lab:
     lib.nameValuePair "render-${name}" (
-      pkgs.runCommand "render-${name}" { r = lab.nixidyEnv.environmentPackage; } ''
-        if grep -RlE '^kind: Ingress$' "$r"; then echo "Ingress in the files above"; exit 1; fi
-        if grep -Rl bitnami "$r"; then echo "Bitnami in the files above"; exit 1; fi
-        ln -s "$r" $out
-      ''
+      pkgs.runCommand "render-${name}"
+        {
+          r = lab.nixidyEnv.environmentPackage;
+          nativeBuildInputs = [ pkgs.yq-go ];
+        }
+        ''
+          if grep -RlE '^kind: Ingress$' "$r"; then echo "Ingress in the files above"; exit 1; fi
+          if grep -Rl bitnami "$r"; then echo "Bitnami in the files above"; exit 1; fi
+          forever=$(find -L "$r" -name '*.yaml' -exec yq ea --no-doc '
+            select(
+              (.kind == "Job" and .metadata.annotations["helm.sh/hook"] == null and .spec.ttlSecondsAfterFinished == null)
+              or (.kind == "CronJob" and .spec.jobTemplate.spec.ttlSecondsAfterFinished == null)
+            ) | .kind + " " + .metadata.namespace + "/" + .metadata.name' {} +)
+          if [ -n "$forever" ]; then printf '%s\n' "$forever" "Jobs without ttlSecondsAfterFinished (above)"; exit 1; fi
+          ln -s "$r" $out
+        ''
     )
   ) labs;
 
