@@ -81,6 +81,15 @@ let
     </body>
     </html>
   '';
+  ownPage =
+    w:
+    w
+    // {
+      nixlab = removeAttrs w.nixlab [
+        "routes"
+        "healthchecks"
+      ];
+    };
 in
 {
   config = lib.mkIf ui.enable (
@@ -90,122 +99,127 @@ in
       (lib.mkIf (vars.layers.ingress || ui.exposure == "vpn") {
         nixlab.gateway.exposures."${name}/${name}".platform = true;
       })
-      (nixlab.webApp {
-        inherit name;
-        inherit (ui) host exposure;
-        image = nixlab.images.caddy;
-        port = 8080;
-        command = [
-          "caddy"
-          "run"
-          "--config"
-          "/etc/caddy/Caddyfile"
-          "--adapter"
-          "caddyfile"
-        ];
-        # As the VPN pod's Caddy (the same image) runs: the image's caddy
-        # carries a file capability (to bind :80), which a non-root user
-        # without privilege escalation can't exec. It writes only its
-        # scratch (XDG paths in /tmp) and serves two read-only mounts.
-        env = {
-          XDG_CONFIG_HOME = "/tmp";
-          XDG_DATA_HOME = "/tmp";
-        };
-        resources = {
-          requests = {
-            cpu = "5m";
-            memory = "16Mi";
+      # nixlab's own page, like Grafana's and Pi-hole's: no monitor of its
+      # own on the status page (nixlab.routes, nixlab.healthchecks are your
+      # apps').
+      (ownPage (
+        nixlab.webApp {
+          inherit name;
+          inherit (ui) host exposure;
+          image = nixlab.images.caddy;
+          port = 8080;
+          command = [
+            "caddy"
+            "run"
+            "--config"
+            "/etc/caddy/Caddyfile"
+            "--adapter"
+            "caddyfile"
+          ];
+          # As the VPN pod's Caddy (the same image) runs: the image's caddy
+          # carries a file capability (to bind :80), which a non-root user
+          # without privilege escalation can't exec. It writes only its
+          # scratch (XDG paths in /tmp) and serves two read-only mounts.
+          env = {
+            XDG_CONFIG_HOME = "/tmp";
+            XDG_DATA_HOME = "/tmp";
           };
-          limits.memory = "64Mi";
-        };
-        extraResources = [
-          {
-            apiVersion = "v1";
-            kind = "ConfigMap";
-            metadata = {
-              name = "ca-page";
-              namespace = name;
+          resources = {
+            requests = {
+              cpu = "5m";
+              memory = "16Mi";
             };
-            data = {
-              Caddyfile = caddyfile;
-              "index.html" = page;
-            };
-          }
-          # A certificate of the internal CA, for its ca.crt: the CA's own.
-          {
-            apiVersion = "cert-manager.io/v1";
-            kind = "Certificate";
-            metadata = {
-              name = certSecret;
-              namespace = name;
-            };
-            spec = {
-              secretName = certSecret;
-              dnsNames = [ ui.host ];
-              issuerRef = {
-                name = vars.tls.defaultIssuer;
-                kind = "ClusterIssuer";
+            limits.memory = "64Mi";
+          };
+          extraResources = [
+            {
+              apiVersion = "v1";
+              kind = "ConfigMap";
+              metadata = {
+                name = "ca-page";
+                namespace = name;
               };
-            };
-          }
-        ];
-        extraVolumes = [
-          {
-            name = "caddyfile";
-            configMap = {
-              name = "ca-page";
-              items = [
-                {
-                  key = "Caddyfile";
-                  path = "Caddyfile";
-                }
-              ];
-            };
-          }
-          {
-            name = "page";
-            configMap = {
-              name = "ca-page";
-              items = [
-                {
-                  key = "index.html";
-                  path = "index.html";
-                }
-              ];
-            };
-          }
-          # The CA's certificate alone: ca.crt, not the Secret's tls.key.
-          {
-            name = "certificate";
-            secret = {
-              secretName = certSecret;
-              items = [
-                {
-                  key = "ca.crt";
-                  path = file;
-                }
-              ];
-            };
-          }
-        ];
-        extraMounts = [
-          {
-            name = "caddyfile";
-            mountPath = "/etc/caddy";
-            readOnly = true;
-          }
-          {
-            name = "page";
-            mountPath = "/page";
-            readOnly = true;
-          }
-          {
-            name = "certificate";
-            mountPath = "/cert";
-            readOnly = true;
-          }
-        ];
-      })
+              data = {
+                Caddyfile = caddyfile;
+                "index.html" = page;
+              };
+            }
+            # A certificate of the internal CA, for its ca.crt: the CA's own.
+            {
+              apiVersion = "cert-manager.io/v1";
+              kind = "Certificate";
+              metadata = {
+                name = certSecret;
+                namespace = name;
+              };
+              spec = {
+                secretName = certSecret;
+                dnsNames = [ ui.host ];
+                issuerRef = {
+                  name = vars.tls.defaultIssuer;
+                  kind = "ClusterIssuer";
+                };
+              };
+            }
+          ];
+          extraVolumes = [
+            {
+              name = "caddyfile";
+              configMap = {
+                name = "ca-page";
+                items = [
+                  {
+                    key = "Caddyfile";
+                    path = "Caddyfile";
+                  }
+                ];
+              };
+            }
+            {
+              name = "page";
+              configMap = {
+                name = "ca-page";
+                items = [
+                  {
+                    key = "index.html";
+                    path = "index.html";
+                  }
+                ];
+              };
+            }
+            # The CA's certificate alone: ca.crt, not the Secret's tls.key.
+            {
+              name = "certificate";
+              secret = {
+                secretName = certSecret;
+                items = [
+                  {
+                    key = "ca.crt";
+                    path = file;
+                  }
+                ];
+              };
+            }
+          ];
+          extraMounts = [
+            {
+              name = "caddyfile";
+              mountPath = "/etc/caddy";
+              readOnly = true;
+            }
+            {
+              name = "page";
+              mountPath = "/page";
+              readOnly = true;
+            }
+            {
+              name = "certificate";
+              mountPath = "/cert";
+              readOnly = true;
+            }
+          ];
+        }
+      ))
     ]
   );
 }

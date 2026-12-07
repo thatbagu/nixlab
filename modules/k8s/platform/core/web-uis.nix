@@ -168,109 +168,121 @@ let
   # route's middleware. Its session cookie is for .<domain> (every UI's
   # host sends it back), named apart from the apps' login's (apps/auth.nix).
   internalCa = !vars.cloudflare;
-  loginApp = nixlab.webApp {
-    inherit (login) name host exposure;
-    image = images."oauth2-proxy";
-    port = 4180;
-    env = {
-      OAUTH2_PROXY_PROVIDER = "oidc";
-      OAUTH2_PROXY_PROVIDER_DISPLAY_NAME = "nixlab";
-      OAUTH2_PROXY_OIDC_ISSUER_URL = vars.sso.issuer;
-      OAUTH2_PROXY_CLIENT_ID = login.clientId;
-      OAUTH2_PROXY_REDIRECT_URL = "https://${login.host}/oauth2/callback";
-      OAUTH2_PROXY_COOKIE_NAME = "_nixlab_admin_login";
-      OAUTH2_PROXY_COOKIE_DOMAINS = ".${vars.domain}";
-      OAUTH2_PROXY_WHITELIST_DOMAINS = ".${vars.domain}";
-      OAUTH2_PROXY_COOKIE_SECURE = "true";
-      # Only the admin group's VPN users (by the email single sign-on gives
-      # them): no email domain, which would let everyone Dex knows in.
-      OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE = "/etc/oauth2-proxy/emails";
-      OAUTH2_PROXY_HTTP_ADDRESS = "0.0.0.0:4180";
-      # Forward-auth: 202 when logged in, to Dex when not.
-      OAUTH2_PROXY_UPSTREAMS = "static://202";
-      OAUTH2_PROXY_REVERSE_PROXY = "true";
-      OAUTH2_PROXY_SET_XAUTHREQUEST = "true";
-      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON = "true";
-    }
-    // lib.optionalAttrs internalCa {
-      # Dex's certificate is the internal CA's.
-      OAUTH2_PROXY_PROVIDER_CA_FILES = "/sso-ca/ca.crt";
-    };
-    secretEnv = {
-      OAUTH2_PROXY_CLIENT_SECRET = {
-        secret = vars.sso.secretName login.clientId;
-        key = "client-secret";
+  # nixlab's own page, like Grafana's and Pi-hole's: no monitor of its own
+  # on the status page (nixlab.routes, nixlab.healthchecks are your apps').
+  loginApp = ownPage (
+    nixlab.webApp {
+      inherit (login) name host exposure;
+      image = images."oauth2-proxy";
+      port = 4180;
+      env = {
+        OAUTH2_PROXY_PROVIDER = "oidc";
+        OAUTH2_PROXY_PROVIDER_DISPLAY_NAME = "nixlab";
+        OAUTH2_PROXY_OIDC_ISSUER_URL = vars.sso.issuer;
+        OAUTH2_PROXY_CLIENT_ID = login.clientId;
+        OAUTH2_PROXY_REDIRECT_URL = "https://${login.host}/oauth2/callback";
+        OAUTH2_PROXY_COOKIE_NAME = "_nixlab_admin_login";
+        OAUTH2_PROXY_COOKIE_DOMAINS = ".${vars.domain}";
+        OAUTH2_PROXY_WHITELIST_DOMAINS = ".${vars.domain}";
+        OAUTH2_PROXY_COOKIE_SECURE = "true";
+        # Only the admin group's VPN users (by the email single sign-on gives
+        # them): no email domain, which would let everyone Dex knows in.
+        OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE = "/etc/oauth2-proxy/emails";
+        OAUTH2_PROXY_HTTP_ADDRESS = "0.0.0.0:4180";
+        # Forward-auth: 202 when logged in, to Dex when not.
+        OAUTH2_PROXY_UPSTREAMS = "static://202";
+        OAUTH2_PROXY_REVERSE_PROXY = "true";
+        OAUTH2_PROXY_SET_XAUTHREQUEST = "true";
+        OAUTH2_PROXY_SKIP_PROVIDER_BUTTON = "true";
+      }
+      // lib.optionalAttrs internalCa {
+        # Dex's certificate is the internal CA's.
+        OAUTH2_PROXY_PROVIDER_CA_FILES = "/sso-ca/ca.crt";
       };
-      OAUTH2_PROXY_COOKIE_SECRET = {
-        secret = login.name;
-        key = "cookie-secret";
+      secretEnv = {
+        OAUTH2_PROXY_CLIENT_SECRET = {
+          secret = vars.sso.secretName login.clientId;
+          key = "client-secret";
+        };
+        OAUTH2_PROXY_COOKIE_SECRET = {
+          secret = login.name;
+          key = "cookie-secret";
+        };
       };
-    };
-    secrets.${login.name}.cookie-secret = {
-      name = "admin_login_cookie_secret";
-      generate = 16;
-    };
-    extraResources = [
-      {
-        apiVersion = "v1";
-        kind = "ConfigMap";
+      secrets.${login.name}.cookie-secret = {
+        name = "admin_login_cookie_secret";
+        generate = 16;
+      };
+      extraResources = [
+        {
+          apiVersion = "v1";
+          kind = "ConfigMap";
+          metadata = {
+            name = "${login.name}-emails";
+            namespace = login.name;
+          };
+          data.emails = lib.concatMapStrings (e: "${e}\n") login.emails;
+        }
+      ]
+      # With the internal CA, its certificate (of the same issuer as Dex's,
+      # ca.crt only mounted).
+      ++ lib.optional internalCa {
+        apiVersion = "cert-manager.io/v1";
+        kind = "Certificate";
         metadata = {
-          name = "${login.name}-emails";
+          name = "sso-ca";
           namespace = login.name;
         };
-        data.emails = lib.concatMapStrings (e: "${e}\n") login.emails;
-      }
-    ]
-    # With the internal CA, its certificate (of the same issuer as Dex's,
-    # ca.crt only mounted).
-    ++ lib.optional internalCa {
-      apiVersion = "cert-manager.io/v1";
-      kind = "Certificate";
-      metadata = {
-        name = "sso-ca";
-        namespace = login.name;
-      };
-      spec = {
-        secretName = "sso-ca";
-        dnsNames = [ login.host ];
-        issuerRef = {
-          name = vars.tls.defaultIssuer;
-          kind = "ClusterIssuer";
+        spec = {
+          secretName = "sso-ca";
+          dnsNames = [ login.host ];
+          issuerRef = {
+            name = vars.tls.defaultIssuer;
+            kind = "ClusterIssuer";
+          };
         };
       };
-    };
-    extraVolumes = [
-      {
-        name = "emails";
-        configMap.name = "${login.name}-emails";
-      }
-    ]
-    ++ lib.optional internalCa {
-      name = "sso-ca";
-      secret = {
-        secretName = "sso-ca";
-        items = [
-          {
-            key = "ca.crt";
-            path = "ca.crt";
-          }
-        ];
+      extraVolumes = [
+        {
+          name = "emails";
+          configMap.name = "${login.name}-emails";
+        }
+      ]
+      ++ lib.optional internalCa {
+        name = "sso-ca";
+        secret = {
+          secretName = "sso-ca";
+          items = [
+            {
+              key = "ca.crt";
+              path = "ca.crt";
+            }
+          ];
+        };
       };
-    };
-    extraMounts = [
-      {
-        name = "emails";
-        mountPath = "/etc/oauth2-proxy";
+      extraMounts = [
+        {
+          name = "emails";
+          mountPath = "/etc/oauth2-proxy";
+          readOnly = true;
+        }
+      ]
+      ++ lib.optional internalCa {
+        name = "sso-ca";
+        mountPath = "/sso-ca";
         readOnly = true;
-      }
-    ]
-    ++ lib.optional internalCa {
-      name = "sso-ca";
-      mountPath = "/sso-ca";
-      readOnly = true;
+      };
+    }
+  );
+  ownPage =
+    w:
+    w
+    // {
+      nixlab = removeAttrs w.nixlab [
+        "routes"
+        "healthchecks"
+      ];
     };
-    healthcheck = "/ping";
-  };
 in
 {
   config = lib.mkMerge [

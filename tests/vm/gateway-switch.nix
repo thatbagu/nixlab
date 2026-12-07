@@ -26,6 +26,9 @@ let
       };
       certManager.enable = true;
       cloudflare.enable = false;
+      # Not what it tests, and its image isn't among the few it preloads
+      # (preloaded, below).
+      certManager.caPage.enable = false;
       network.stack = "cilium";
       nodes.tmaster.address = "192.168.1.1";
       gitRepository = "http://192.168.1.1:8000/rendered.git";

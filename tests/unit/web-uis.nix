@@ -461,6 +461,16 @@ in
         && (exposureOf ssoLab "ca/ca").platform
         && !(exposureOf ssoLab "nextcloud/nextcloud").platform
       ) "the UIs, the login and the CA's page are nixlab's own pages (an app isn't)")
+      (is (
+        let
+          c = ssoLab.nixidyEnv.config.nixlab;
+        in
+        !(c.routes ? ca)
+        && !(c.routes ? admin-login)
+        && !(c.healthchecks ? ca)
+        && !(c.healthchecks ? admin-login)
+        && c.routes ? nextcloud
+      ) "like Grafana's and Pi-hole's, they get no status-page monitor (your apps do)")
     ]
     # The CA's page: the certificate only.
     ++ [
