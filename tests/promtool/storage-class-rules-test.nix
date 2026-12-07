@@ -44,7 +44,7 @@ in
               }
               {
                 summary = "Volume myapp/myapp-data is on local-path, the render says longhorn: its app can't sync";
-                description = "${why} Move it, on a master: sudo nixlab restore myapp/myapp-data --storage-class longhorn (it backs it up with its apps stopped, recreates it on longhorn and restores it). ${docs}";
+                description = "${why} Move it: nixlab restore --storage-class longhorn myapp/myapp-data (it backs it up with its apps stopped, recreates it on longhorn and restores it). ${docs}";
               }
             )
             (alert
@@ -58,7 +58,7 @@ in
               }
               {
                 summary = "Volume myapp/myapp-db-dumps is on local-path, the render says longhorn: its app can't sync";
-                description = "${why} It has no per-app backups to move it with: turn them on for it (backups.apps), wait for its first backup, then on a master: sudo nixlab restore myapp/myapp-db-dumps --storage-class longhorn. If its data doesn't matter, delete it instead, to be created anew. ${docs}";
+                description = "${why} It has no per-app backups to move it with: turn them on for it (backups.apps), wait for its first backup, then: nixlab restore --storage-class longhorn myapp/myapp-db-dumps. If its data doesn't matter, delete it instead, to be created anew. ${docs}";
               }
             )
           ];
