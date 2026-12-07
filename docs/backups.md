@@ -214,10 +214,11 @@ Databases come back from their dumps: restore the app, then `nixlab restore --db
 
 Volumes are on Longhorn with `longhorn.enable`, on k3s' local-path storage without it. Kubernetes can't change the storage class of a volume that exists, so turning Longhorn on or off on a running cluster (or a `profile` change that flips its default) leaves each existing volume on its old class: its app can't sync (Argo CD or Flux says `spec: Forbidden: spec is immutable after creation`, or `field is immutable`) and retries forever. nixlab doesn't leave that unexplained: every 15 minutes the masters compare the volumes with the render, and for each one on another class `journalctl -u nixlab-changed-storage-classes` says so, with the command that moves it, and, with [monitoring](./monitoring.md), the `VolumeStorageClassChanged` alert does too.
 
-Moving a volume needs its per-app backups (they carry the data across). On a master:
+Moving a volume needs its per-app backups (they carry the data across). From your machine:
 
 ```bash
-sudo nixlab restore myapp/myapp-data --storage-class longhorn
+nixlab restore --storage-class longhorn myapp              # every volume of the app
+nixlab restore --storage-class longhorn myapp/myapp-data   # one volume (as the alert names it)
 ```
 
 It asks you to confirm, stops the apps using the volume (pausing Argo CD or Flux for them), backs it up then (nothing writes to it any more), deletes it, creates it anew on the new class (the same claim otherwise), restores that backup into it, and starts the apps again, which then sync. If the backup fails, it stops there, the volume untouched.

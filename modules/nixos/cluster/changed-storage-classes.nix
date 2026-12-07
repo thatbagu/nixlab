@@ -7,8 +7,8 @@
 # (changed-selectors.nix) this can't be fixed by deleting the object: the
 # claim holds the app's data. So it explains, once per run, each claim of
 # the render whose class in the cluster differs from the render's, and how
-# to move it (with per-app backups: `nixlab restore <namespace>/<claim> --storage-class
-# <class>`, which backs it up with its apps stopped, recreates it on the new
+# to move it (with per-app backups: `nixlab restore --storage-class <class>
+# <namespace>/<claim>` from your machine, which backs it up with its apps stopped, recreates it on the new
 # class and restores it into it; without them, turn them on first), in the
 # journal and, with monitoring, as the textfile metric
 # nixlab_volume_storage_class_changed (VolumeStorageClassChanged).
@@ -44,10 +44,10 @@ pkgs.writeShellApplication {
       [ -n "$have" ] && [ "$have" != "$want" ] || continue
       if kubectl -n "$ns" get replicationsource "$name" >/dev/null 2>&1; then
         backed=true
-        how="on a master: sudo nixlab restore $ns/$name --storage-class $want (it backs the volume up with its apps stopped, recreates it on $want and restores it)"
+        how="from your machine: nixlab restore --storage-class $want $ns/$name (it backs the volume up with its apps stopped, recreates it on $want and restores it)"
       else
         backed=false
-        how="it has no per-app backups to move it with: turn them on for it (backups.apps), wait for its first backup, then on a master: sudo nixlab restore $ns/$name --storage-class $want; or, if its data doesn't matter, delete it (kubectl -n $ns delete persistentvolumeclaim $name) to be created anew, empty"
+        how="it has no per-app backups to move it with: turn them on for it (backups.apps), wait for its first backup, then: nixlab restore --storage-class $want $ns/$name; or, if its data doesn't matter, delete it (kubectl -n $ns delete persistentvolumeclaim $name) to be created anew, empty"
       fi
       echo "PersistentVolumeClaim $ns/$name is on $have, the render says $want: Kubernetes can't change a volume's storage class, so its app can't sync until it's moved. To move it, $how. (docs/backups.md, \"Changing a volume's storage class\")"
       lines+=("nixlab_volume_storage_class_changed{pvc_namespace=\"$ns\",pvc=\"$name\",have=\"$have\",want=\"$want\",backed_up=\"$backed\"} 1")
