@@ -2,7 +2,7 @@
 
 > **What you need to know as a user** is in [How It Works](./how-it-works.md). This page is how each platform service is set up.
 
-All services run as Kubernetes workloads, deployed by [Argo CD](https://argo-cd.readthedocs.io/) (or Flux, `gitops.engine`) from the manifests CI renders into `renderedBranch`. Each one is an Argo CD application that auto-syncs, self-heals and prunes (Longhorn is manual-sync). Without Kubernetes (`kubernetes.enable = false`), see [Without Kubernetes](./without-kubernetes.md).
+All services run as Kubernetes workloads, deployed by [Argo CD](https://argo-cd.readthedocs.io/) (or Flux, `gitops.engine`) from the manifests CI renders into `renderedBranch`. Each one is an Argo CD application that auto-syncs, self-heals and prunes (Longhorn waits for a safe moment: [Longhorn upgrades](#longhorn-upgrades)). Without Kubernetes (`kubernetes.enable = false`), see [Without Kubernetes](./without-kubernetes.md).
 
 Service configuration lives in `modules/k8s/platform/` as [nixidy](https://nixidy.dev) modules. Most values are driven by `vars.nix`. Each Helm chart is pinned in `pins/charts/<repo>/<chart>/default.nix`, and every image nixlab runs itself in `pins/images.nix`, and updated on its own (see [Updates](./updates.md)). See [Adding Apps](./adding-charts.md).
 
@@ -43,9 +43,36 @@ Storage class name: `longhorn` (used by all PVC definitions in the cluster).
 
 **When a node dies** (hangs or loses power, rather than shutting down), its volumes stay attached to it, so apps using them couldn't start anywhere else. nixlab sets Longhorn's [pod deletion policy when a node is down](https://longhorn.io/docs/latest/references/settings/#pod-deletion-policy-when-node-is-down) to `delete-both-statefulset-and-deployment-pod`: once Kubernetes marks the node down, Longhorn deletes those pods so they start on another node with their volume.
 
-Backups (scheduled volume backups to S3 or NFS) are configured in `vars.nix`; see [Backups & Restore](./backups.md). They live in their own auto-synced `backups` app, so changing them doesn't need a manual Longhorn sync.
+Backups (scheduled volume backups to S3 or NFS) are configured in `vars.nix`; see [Backups & Restore](./backups.md). They live in their own auto-synced `backups` app, so changing them doesn't wait for a Longhorn update.
 
-The `longhorn` app is **manual-sync**: changes to it are rendered and shown as OutOfSync in Argo CD, but only applied when you press Sync (with Flux, its Kustomization is suspended). The chart's uninstall Job is filtered out of the render, and PVCs/CRDs are never pruned. Turning Longhorn off leaves it in place: unlike other apps, it isn't removed with what it deployed.
+Argo CD never syncs the `longhorn` app on its own (with Flux, its Kustomization is suspended): changes to it are applied by the master when that's safe, or by you (see below). The chart's uninstall Job is filtered out of the render, and PVCs/CRDs are never pruned. Turning Longhorn off leaves it in place: unlike other apps, it isn't removed with what it deployed.
+
+### Longhorn upgrades
+
+Longhorn upgrades go one minor version at a time (1.12 to 1.13, never 1.12 to 1.14), can't be undone, and shouldn't start while volumes are degraded or rebuilding. So a new Longhorn render (Renovate's chart bump, changed settings) isn't applied the moment it's pushed: with `longhorn.autoUpdate` (on by default), the primary master looks every 10 minutes (`nixlab-longhorn-update.timer`) and applies it only when:
+
+- it's a patch release, the same version, or **exactly one minor version** up from the version running (Longhorn's own record of it); never a major version change or a downgrade;
+- **every volume is healthy** (or detached), and no replica is rebuilding and no engine upgrade is running.
+
+Otherwise it holds, and says why: `cat /var/lib/nixlab-longhorn-update/status` on the master, `journalctl -u nixlab-longhorn-update`, and after a day the `LonghornUpdateHeld` alert, whose `reason` tells you what to do:
+
+| reason | what to do |
+|---|---|
+| `minor-skip` | the render is two or more minor versions ahead: bump the chart one minor version at a time (hold it in your `chartsDir` meanwhile), letting each one apply |
+| `major` | read Longhorn's upgrade notes, then sync by hand |
+| `downgrade` | put the chart back to the running version (or newer) |
+| `volumes-degraded`, `rebuilding`, `engine-upgrade` | nothing: it applies once the volumes are healthy again |
+
+It applies the render in git, at the revision the root `apps` object was synced to (the one it read the version from): with Argo CD a sync of the Application, as you'd press Sync; with Flux, the Kustomization resumed for one reconcile, then suspended again. It waits for the result: a failed sync raises `LonghornUpdateFailed` and isn't retried for the same render (sync it by hand once fixed, or push a new one).
+
+With `longhorn.autoUpdate = false`, nothing applies Longhorn changes but you: the app shows OutOfSync until you press **Sync** in Argo CD (with Flux: `flux resume kustomization longhorn`, then `flux suspend kustomization longhorn`). The same rules hold: one minor version at a time, with healthy volumes.
+
+```nix
+# vars.nix
+longhorn.autoUpdate = false;
+```
+
+On a fresh cluster, the master's bootstrap syncs Longhorn the first time itself, and checks it worked (synced, its objects there; with Flux, its manager running), retrying until it did.
 
 ---
 

@@ -256,6 +256,12 @@ in
       internal = true;
       description = "Checks across settings, each { assertion; message; }: when the assertion is false, the message (naming the setting) is a vars.nix mistake (_nixlab.derived.errors).";
     };
+    warnings = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      internal = true;
+      description = "Settings that work but likely don't do what you want: mkNixlab warns about each (modules/vars).";
+    };
 
     _nixlab.derived = {
       errors = strs "Every vars.nix mistake nixlab can detect: the failed assertions (and, put first by modules/vars, the values of the wrong type). Nothing renders or builds while there is one.";
@@ -424,6 +430,37 @@ in
   };
 
   config = {
+    # The nightly upgrade reboots a node (a new kernel or initrd) only inside
+    # rebootWindow: a node whose turn starts outside it won't reboot by
+    # itself.
+    warnings =
+      let
+        au = config.autoUpgrade;
+        lower = nodesLib.minutesOf au.rebootWindow.lower;
+        upper = nodesLib.minutesOf au.rebootWindow.upper;
+        inside =
+          m:
+          if lower < upper then
+            lower < m && m < upper
+          # Across midnight.
+          else
+            m > lower || m < upper;
+        pad = n: lib.fixedWidthString 2 "0" (toString n);
+        clock = m: "${pad (m / 60)}:${pad (lib.mod m 60)}";
+        outside = lib.filter (s: !inside s.minute) (
+          lib.imap0 (i: n: {
+            inherit (n) hostname;
+            minute = nodesLib.upgradeStart config i;
+          }) (nodesLib.upgradeOrder config)
+        );
+      in
+      lib.optional (au.enable && au.mode == "nightly" && au.allowReboot && outside != [ ])
+        "autoUpgrade: the nightly upgrade of ${
+          lib.concatMapStringsSep ", " (s: "${s.hostname} (at ${clock s.minute})") outside
+        } starts outside rebootWindow (${au.rebootWindow.lower} to ${au.rebootWindow.upper}): a node reboots for a new kernel only inside it, so ${
+          if lib.length outside == 1 then "it doesn't reboot by itself" else "they don't reboot by themselves"
+        }. A smaller spacingMinutes (now ${toString au.spacingMinutes}) or a wider rebootWindow fixes it.";
+
     assertions =
       backupChecks
       ++ vpnChecks

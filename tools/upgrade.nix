@@ -26,7 +26,7 @@ let
   ) (lib.attrValues vars.nodes);
   masters = lib.filter (n: n.master or false) ordered;
   # (vars.nix as written: untyped.)
-  withKubernetes = vars.kubernetes.enable or true;
+  withKubernetes = vars.kubernetes.enable;
   # What the next node waits for.
   readyWord = if withKubernetes then "Ready" else "back";
 in

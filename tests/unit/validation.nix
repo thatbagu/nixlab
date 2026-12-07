@@ -50,13 +50,18 @@ in
     (is (lib.any (lib.hasInfix "\"montoring\" isn't a nixlab setting")
       (typedVars { montoring.enable = true; }).warnings
     ) "a misspelled setting is pointed out")
-    (is (lib.elem
-      "vars.nix: \"monitoring.enabel\" isn't a nixlab setting: did you mean \"monitoring.enable\"? (It's ignored as it is.)"
-      (typedVars { monitoring.enabel = true; }).warnings
-    ) "a misspelled setting inside a section gets a suggestion")
-    (is (lib.any (lib.hasInfix "did you mean \"nodes.tmaster.hostname\"")
-      (typedVars { nodes.tmaster.hostnmae = "x"; }).warnings
-    ) "a misspelled node setting gets a suggestion")
+    (is (
+      refused { monitoring.enabel = true; }
+      &&
+        lib.hasPrefix "monitoring.enabel isn't a setting: did you mean monitoring.enable? (monitoring has "
+          (lib.head (typedVars { monitoring.enabel = true; }).vars._nixlab.derived.errors)
+    ) "a misspelled setting inside a section is a mistake, with a suggestion")
+    (is (
+      refused { nodes.tmaster.hostnmae = "x"; }
+      && lib.hasPrefix "nodes.tmaster.hostnmae isn't a setting: did you mean nodes.tmaster.hostname?" (
+        lib.head (typedVars { nodes.tmaster.hostnmae = "x"; }).vars._nixlab.derived.errors
+      )
+    ) "a misspelled node setting is a mistake, with a suggestion")
     (is (
       !lib.any (lib.hasInfix "did you mean") (typedVars { }).warnings
     ) "the template's section settings aren't taken for typos")
