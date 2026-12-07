@@ -34,17 +34,14 @@
       ) "wg0's rules survive a container restart in the same pod (added only if missing)")
       (is (dex.web.http == "127.0.0.1:5556") "Dex only listens on localhost")
       (is (dex.issuer == "https://auth.yourdomain.example.com") "the issuer is auth.<domain>")
-      (is
-        (
-          let
-            caddy =
-              lib.findFirst (c: c.name == "caddy") null
-                (object labs.sso "wireguard" "Deployment" "wireguard").spec.template.spec.containers;
-          in
-          lib.hasInfix "certificate renewed: restarting Caddy" (lib.concatStringsSep " " caddy.command)
-        )
-        "the VPN proxy picks up a renewed certificate (Caddy reads it only at start, and its admin API is off)"
-      )
+      (is (
+        let
+          caddy =
+            lib.findFirst (c: c.name == "caddy") null
+              (object labs.sso "wireguard" "Deployment" "wireguard").spec.template.spec.containers;
+        in
+        lib.hasInfix "certificate renewed: reloading Caddy" (lib.concatStringsSep " " caddy.command)
+      ) "the VPN proxy picks up a renewed certificate (a graceful reload through its admin socket)")
       (is (
         map (c: c.id) dex.staticClients == [
           "grafana"
