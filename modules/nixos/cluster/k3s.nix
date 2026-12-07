@@ -228,6 +228,8 @@ in
       # Strict reverse-path filtering drops asymmetric overlay/LB traffic.
       checkReversePath = network.firewall.checkReversePath or "loose";
     };
+    systemd.services.sshd.stopIfChanged = mkForce false;
+
     # NodePorts: from lan.subnet (nodes masquerade pods' traffic to other
     # nodes as their own) and the pod network (k3s' servicelb forwards to
     # them from its pods); from anywhere else, dropped. A drop in any
@@ -242,7 +244,6 @@ in
         }
       '';
     };
-    systemd.services.sshd.stopIfChanged = mkForce false;
 
     services = {
       # Keys only: set for every node in base/configuration.nix.
