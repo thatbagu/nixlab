@@ -21,7 +21,7 @@ Kubernetes (k3s) on the nodes. Off: every app runs natively, behind a gateway on
 
 ## `gateway`
 
-Without Kubernetes: the gateway (Caddy), which serves every native app at https://&lt;app&gt;.&lt;domain&gt; (docs: Without Kubernetes). More in the [guide](../without-kubernetes.md#placing-the-core-services), including settings not listed here.
+Without Kubernetes: the gateway (Caddy), which serves every native app at https://&lt;app&gt;.&lt;domain&gt; (docs: Without Kubernetes). More in the [guide](../without-kubernetes.md#placing-the-core-services).
 
 - **`gateway.node`**: Without Kubernetes: the node that runs the gateway (Caddy, with the status page, DDNS and the tunnel's client), by its key in nodes or its hostname (default: the first master). Your router forwards 80 and 443 to it: a node set here needs its fixed address (nodes.&lt;name&gt;.address). Ignored with Kubernetes (k3s schedules it), with a warning.
   <br>*null or string*, default `the first master (by hostname)`
@@ -29,7 +29,7 @@ Without Kubernetes: the gateway (Caddy), which serves every native app at https:
 
 ## `gitops`
 
-How the manifests reach the cluster. More in the [guide](../architecture.md#kubernetes-deployment-gitops), including settings not listed here.
+How the manifests reach the cluster. More in the [guide](../architecture.md#kubernetes-deployment-gitops).
 
 - **`gitops.enable`**: A GitOps controller deploys from the rendered branch. Off: k3s applies nixlab's manifests itself.
   <br>*boolean*, default `profile != "single"`
@@ -49,6 +49,8 @@ MetalLB: fixed LAN addresses for services.
 
 Longhorn: volumes replicated across nodes.
 
+- **`longhorn.autoUpdate`**: With GitOps: the master applies a new Longhorn render (a chart bump, changed settings) by itself, every 10 minutes, but only when it's a safe step: a patch release or exactly one minor version up (never a major change or a downgrade), with every volume healthy or detached and no rebuild or engine upgrade running. Otherwise it holds and says why (the LonghornUpdateHeld alert after a day). Off: Longhorn changes wait for you to sync them (Argo CD's Sync, `flux resume kustomization longhorn`), as before.
+  <br>*boolean*, default `true`
 - **`longhorn.enable`**: Off: k3s' local-path storage (a volume lives on one node).
   <br>*boolean*, default `profile != "single" && kubernetes.enable`
 

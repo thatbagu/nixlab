@@ -151,13 +151,22 @@ let
   # top of a page).
   isSection = o: builtins.match "(open )?submodule.*|null or \\(submodule\\)" o.type != null;
   hasSettings = o: lib.hasInfix "submodule" o.type;
+  # One that takes only its own settings (no freeformType), inside a
+  # section (a top-level one is the section's heading).
+  isGroup =
+    o: lib.hasInfix "." o.name && builtins.match "submodule.*|null or \\(submodule\\)" o.type != null;
 
   entry =
     o:
     let
       default = value (o.default or null);
     in
-    if isSection o then
+    # A group inside a section: what it is, its settings follow.
+    if isGroup o then
+      ''
+        - **`${o.name}`**: ${oneLine o.description}
+      ''
+    else if isSection o then
       ""
     else
       ''
@@ -178,9 +187,12 @@ let
       ## `${top}`
 
       ${oneLine (lib.head os).description}${
-        lib.optionalString (
-          guide != null
-        ) " More in the [guide](${guide}), including settings not listed here."
+        lib.optionalString (guide != null)
+          " More in the [guide](${guide})${
+             # Open to settings no option declares (freeformType).
+             lib.optionalString (lib.hasInfix "open submodule" (lib.head os)
+             .type) ", including settings not listed here"
+           }."
       }
 
       ${lib.concatMapStrings entry (lib.tail os)}

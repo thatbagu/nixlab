@@ -472,5 +472,7 @@ in
     report
     rejoin
     imageUpgrade
+    # (For the tests: the window's shell function.)
+    inWindow
     ;
 }

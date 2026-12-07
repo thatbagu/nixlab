@@ -87,6 +87,10 @@ autoUpgrade = {
 };
 ```
 
+Times are `HH:MM` (`00:00` to `23:59`): `"3:30"` or `"25:00"` is refused, and so is a setting `autoUpgrade` doesn't have (`rebootwindow`: "did you mean `rebootWindow`?"). Set only one end of the window and the other keeps its default (`rebootWindow.lower = "01:00"` is 01:00–06:00). A reboot comes strictly between `lower` and `upper` (a node whose upgrade finishes at exactly `lower` waits for its next boot); the window may cross midnight (`lower = "23:00"; upper = "02:00";`), and `lower` can't equal `upper`. Each node's start time is `time` plus `spacingMinutes` for each node before it, past midnight too; keep the last one's inside the window, or that node never reboots by itself. Every setting: [Settings Reference](./options/machines.md#autoupgrade).
+
+Each node's turn starts at `time` + its position × `spacingMinutes` (masters first, then by hostname; past midnight wraps around). One whose turn starts outside `rebootWindow` (with `allowReboot`) may never reboot by itself: nixlab warns about it, naming the nodes and their times. Make `spacingMinutes` smaller or the window wider.
+
 Check a node: `systemctl status nixos-upgrade` and `journalctl -u nixos-upgrade`. A node that was off at its time catches up when it boots (with Kubernetes, once the nodes before it are done).
 
 **The nodes must be able to read your repository.** A public repository just works. For a private one, give the nodes a read-only token: add `access-tokens = github.com=<token>` to `nix.extraOptions` through a SOPS secret, or turn `autoUpgrade.enable` off and deploy with `colmena apply` yourself.

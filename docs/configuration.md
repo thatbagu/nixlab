@@ -158,7 +158,7 @@ Pi-hole, local DNS, the VPN and VPN-only apps work the same either way. Set it *
 
 ### A static public IP: `cloudflare.publicIp`, `cloudflare.ddns.enable`
 
-With Cloudflare, a DDNS job keeps nixlab's public records (`vpn.<domain>`, the proxies', public apps', your `cloudflare.ddns.records`) at your public IP, checking every 5 minutes. Only apps with `exposure = "public"` get one ([Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure)); before, nixlab published no app at all. Cloudflare's ExternalDNS publishes only objects you annotate `nixlab/public: "true"` yourself (it writes their records unproxied, whatever `cloudflare.proxied` says: that value is ignored by its chart). If your IP doesn't change:
+With Cloudflare, a DDNS job keeps nixlab's public records (`vpn.<domain>`, the proxies', public apps', your `cloudflare.ddns.records`) at your public IP, checking every 5 minutes. Only apps with `exposure = "public"` get one ([Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure)); before, nixlab published no app at all. Cloudflare's ExternalDNS publishes only objects you annotate `nixlab/public: "true"` yourself (it writes their records unproxied). If your IP doesn't change:
 
 ```nix
 # vars.nix

@@ -256,6 +256,12 @@ in
       internal = true;
       description = "Checks across settings, each { assertion; message; }: when the assertion is false, the message (naming the setting) is a vars.nix mistake (_nixlab.derived.errors).";
     };
+    warnings = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      internal = true;
+      description = "Settings that work but likely don't do what you want: mkNixlab warns about each (modules/vars).";
+    };
 
     _nixlab.derived = {
       errors = strs "Every vars.nix mistake nixlab can detect: the failed assertions (and, put first by modules/vars, the values of the wrong type). Nothing renders or builds while there is one.";
@@ -379,9 +385,9 @@ in
         clients = value (types.listOf types.raw) "Extra OIDC clients for your apps: [ { id; name ? id; redirectURIs; public ? false; namespace ? id; } ]. A client that isn't public gets a generated secret.";
         identityOf = function (types.functionTo types.str) "The identity a VPN user signs in as (wireguardUsers.<name>.ssoUser, default their name): what the VPN's Caddy vouches for to Dex.";
         reservedUsers = strs "Local admin accounts apps make (Nextcloud's, Forgejo's): no VPN user's identity.";
-        valueName = function types.str "A confidential client's secret: one generated value, in the Secret sso-<id> (key client-secret) in the client's namespace, for the app, and in wireguard-secrets (secretKey) for Dex, which reads it from its environment (secretEnv).";
+        valueName = function types.str "A confidential client's secret: one generated value, in the Secret sso-<id> (key client-secret) in the client's namespace, for the app, and in dex-client-<id> (key client-secret; in wireguard-secrets, key secretKey, in labs from before) for Dex, which reads it from its environment (secretEnv).";
         secretName = function types.str "The client's Secret.";
-        secretKey = function types.str "Its key in wireguard-secrets.";
+        secretKey = function types.str "Its key in wireguard-secrets (labs from before: new clients get dex-client-<id>).";
         secretEnv = function types.str "Dex's environment variable for it.";
       };
 
@@ -424,6 +430,37 @@ in
   };
 
   config = {
+    # The nightly upgrade reboots a node (a new kernel or initrd) only inside
+    # rebootWindow: a node whose turn starts outside it won't reboot by
+    # itself.
+    warnings =
+      let
+        au = config.autoUpgrade;
+        lower = nodesLib.minutesOf au.rebootWindow.lower;
+        upper = nodesLib.minutesOf au.rebootWindow.upper;
+        inside =
+          m:
+          if lower < upper then
+            lower < m && m < upper
+          # Across midnight.
+          else
+            m > lower || m < upper;
+        pad = n: lib.fixedWidthString 2 "0" (toString n);
+        clock = m: "${pad (m / 60)}:${pad (lib.mod m 60)}";
+        outside = lib.filter (s: !inside s.minute) (
+          lib.imap0 (i: n: {
+            inherit (n) hostname;
+            minute = nodesLib.upgradeStart config i;
+          }) (nodesLib.upgradeOrder config)
+        );
+      in
+      lib.optional (au.enable && au.mode == "nightly" && au.allowReboot && outside != [ ])
+        "autoUpgrade: the nightly upgrade of ${
+          lib.concatMapStringsSep ", " (s: "${s.hostname} (at ${clock s.minute})") outside
+        } starts outside rebootWindow (${au.rebootWindow.lower} to ${au.rebootWindow.upper}): a node reboots for a new kernel only inside it, so ${
+          if lib.length outside == 1 then "it doesn't reboot by itself" else "they don't reboot by themselves"
+        }. A smaller spacingMinutes (now ${toString au.spacingMinutes}) or a wider rebootWindow fixes it.";
+
     assertions =
       backupChecks
       ++ vpnChecks
@@ -510,6 +547,18 @@ in
         )
       ]
       ++ ddnsChecks
+      # Both scripts that read the window (nixpkgs' and the gate's) take
+      # lower == upper for a window across midnight: every minute but that one.
+      ++ (
+        let
+          w = config.autoUpgrade.rebootWindow;
+        in
+        [
+          (check (w.lower != w.upper)
+            "autoUpgrade.rebootWindow: lower and upper are both \"${w.lower}\": give the window a length (it may cross midnight: lower = \"23:00\", upper = \"02:00\")"
+          )
+        ]
+      )
       ++ [
         (check
           (

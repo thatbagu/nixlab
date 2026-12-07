@@ -43,7 +43,7 @@ let
   };
   sso = import ./sso.nix {
     inherit lib vars vpn;
-    inherit (config.nixlab.sso) clients;
+    inherit (config.nixlab.sso) clients dexSecrets;
   };
   caddy = import ./caddy.nix {
     inherit

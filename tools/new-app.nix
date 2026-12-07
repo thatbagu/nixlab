@@ -1,11 +1,13 @@
-# nixlab new-app <name> <image> <port>: scaffold apps/<name>.nix.
+# nixlab new-app <name> <image> <port> [--no-commit]: scaffold apps/<name>.nix.
 # The template and the reserved names are Nix; the script fills them in,
-# pins the image digest (crane) and writes the file.
+# pins the image digest (crane), writes the file and commits and pushes it
+# (in a terminal it asks first; --no-commit: not).
 {
   pkgs,
   lib,
   vars,
   mkTool,
+  saveHelpers,
   ...
 }:
 
@@ -50,12 +52,20 @@ in
     gnused
   ];
   text = ''
-    if [[ $# -ne 3 ]]; then
-      echo "Usage: nixlab new-app <name> <image> <port>" >&2
+    no_commit=0 positional=()
+    for a in "$@"; do
+      case "$a" in
+        --no-commit) no_commit=1 ;;
+        *) positional+=("$a") ;;
+      esac
+    done
+    if [[ ''${#positional[@]} -ne 3 ]]; then
+      echo "Usage: nixlab new-app <name> <image> <port> [--no-commit]" >&2
       echo "Example: nixlab new-app uptime-kuma docker.io/louislam/uptime-kuma:1.23.16 3001" >&2
       exit 1
     fi
-    name=$1 image=$2 port=$3
+    name=''${positional[0]} image=''${positional[1]} port=''${positional[2]}
+    ${saveHelpers}
 
     [[ "$name" =~ ^[a-z]([-a-z0-9]{0,40}[a-z0-9])?$ ]] \
       || { echo "Name must be lowercase letters, digits and dashes (it becomes a namespace and hostname)." >&2; exit 1; }
@@ -82,15 +92,19 @@ in
     # Flakes only see files git knows about, so register it right away.
     git add --intent-to-add "$file" 2>/dev/null || true
 
-    cat <<EOF
-    Created $file.
-
-    Next:
-      1. Adjust it (storage, env, ...).
-      2. Preview: nixlab render   (output in ./result/$name)
-      3. git add $file && git commit -m "add $name" && git push
-         CI renders it, Argo CD deploys it within a few minutes.
-    EOF
+    echo "Created $file."
+    echo "Preview it: nixlab render   (output in ./result/$name)"
+    # In a terminal you may want to adjust it first (storage, env, ...).
+    if [[ $no_commit == 0 && -t 0 ]]; then
+      read -r -p "Commit and push now? [Y/n] " answer
+      [[ ''${answer:-y} == [yY]* ]] || no_commit=1
+    fi
+    if [[ $no_commit == 1 ]]; then
+      echo "Adjust it (storage, env, ...), then commit and push it: CI renders it, Argo CD deploys it."
+      exit 0
+    fi
+    save "apps: add $name" "$file"
+    echo "CI renders it, Argo CD deploys it within a few minutes."
   '';
 })
 // {

@@ -59,7 +59,7 @@ An app without a Kubernetes side of its own can still run on Kubernetes, if you 
 
 **The nodes switch by themselves when you turn on or change an app with a NixOS image.** Each node builds the image when it switches to your configuration (it's never pulled: it's in no registry), but your apps' render reaches the cluster within minutes of a push, before the nodes' nightly upgrade, so the new pod first waits in `ErrImageNeverPull`. Within a few minutes the node it's on notices, switches to `main` by itself, and the pod starts (nightly mode with Kubernetes: `autoUpgrade.imageSwitch`, on by default; no reboot, and not while the rollout is held). That switch brings all of `main` to that node, not only the image: other changes you pushed reach it then rather than at night. `nix run .#upgrade` does it at once, on every node. A change that rebuilds the image (the entry's, your `apps.<name>.native`, a new nixlab or nixpkgs) goes the same way; with `autoUpgrade.mode = "continuous"` the nodes switch to every commit anyway. Until the node has it, `nixlab status` says `catalog image <app>:<tag> ... is not on its node yet`; if it still hasn't after 15 minutes (the switch failed, or `imageSwitch = false`), the alert `NixlabCatalogImageMissing` fires. See [Updates](./updates.md#a-missing-catalog-image-switches-the-node).
 
-To run a command inside the app: `nixlab exec <app>` for a shell, or `nixlab exec <app> systemctl status` (a NixOS system: `systemctl status`, `journalctl -u <unit>`).
+To see what its units do: `nixlab logs <app>` (`-f` to follow): its pod's console, the journal of the whole system.
 
 The pod gets no privileges: the default capabilities, no privilege escalation, the RuntimeDefault seccomp profile. What systemd needs beyond a plain container is a writable cgroup of its own (only its own: a private cgroup namespace, which can't raise its limits): a containerd runtime on every Kubernetes node gives it, `nixlab-systemd`, picked by the RuntimeClass of the same name. The pod has a terminal (the journal: `kubectl logs`), `/run` and `/tmp` of its own, and a minute to stop its units; its health path restarts it when the app stops answering.
 
@@ -76,7 +76,7 @@ Without the privilege to make mount namespaces, systemd can't apply these unit s
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [nextcloud](https://nextcloud.com) | Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" has the password in /var/lib/nextcloud/admin-password. See [nextcloud](./nextcloud.md). | native, kubernetes (NixOS image) | vpn | yes | `dataSize` (string, default `"50Gi"`): The size of its files' volume on Kubernetes. |
+| [nextcloud](https://nextcloud.com) | Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" is for emergencies (single sign-on signs VPN users in): its password is `nixlab secrets get nextcloud_admin_account_password`. See [nextcloud](./nextcloud.md). | native, kubernetes (NixOS image) | vpn | yes | `dataSize` (string, default `"50Gi"`): The size of its files' volume on Kubernetes. |
 
 ## Media
 

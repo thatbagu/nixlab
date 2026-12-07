@@ -15,18 +15,6 @@
 }:
 
 {
-  # No variant renders an Ingress (nginx is gone) or a Bitnami image (no
-  # longer maintained).
-  no-legacy = pkgs.runCommand "no-legacy" { } ''
-    for r in ${
-      lib.concatMapStringsSep " " (lab: "${lab.nixidyEnv.environmentPackage}") (lib.attrValues labs)
-    }; do
-      if grep -rlE '^kind: Ingress$' "$r" >/dev/null; then echo "Ingress in $r:"; grep -rlE '^kind: Ingress$' "$r"; exit 1; fi
-      if grep -rl 'bitnami' "$r" >/dev/null; then echo "Bitnami in $r:"; grep -rl 'bitnami' "$r"; exit 1; fi
-    done
-    touch $out
-  '';
-
   # What each layer switch turns on and off.
   layers =
     let

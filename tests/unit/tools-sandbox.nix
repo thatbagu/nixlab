@@ -265,15 +265,15 @@ in
           "git diff --quiet HEAD -- charts && grep -q 'chartHash = \"sha256-old\"' charts/r/c/default.nix"
         ];
       }
-      # Landing: each update is cherry-picked onto main; images.json conflicts
+      # Landing: each update is cherry-picked onto main; vm-images.json conflicts
       # are fine (regenerated afterwards), any other conflict skips the update.
       {
         desc = "update: landing cherry-picks updates, a conflicting one is skipped cleanly";
         succeed = lib.concatStringsSep " && " [
           "git init -q land && cd land && git config user.email t@t && git config user.name t"
-          "mkdir -p tests/vm && echo 1 > tests/vm/images.json && echo 1 > a && echo 1 > b && touch flake.nix vars.nix && git add -A && git commit -qm base"
-          "git checkout -qb one && echo 2 > tests/vm/images.json && echo 2 > a && git commit -qam one"
-          "base=$(git rev-list --max-parents=0 HEAD) && git checkout -qb two $base && echo 3 > tests/vm/images.json && echo 2 > b && git commit -qam two"
+          "mkdir -p pins && echo 1 > pins/vm-images.json && echo 1 > a && echo 1 > b && touch flake.nix vars.nix && git add -A && git commit -qm base"
+          "git checkout -qb one && echo 2 > pins/vm-images.json && echo 2 > a && git commit -qam one"
+          "base=$(git rev-list --max-parents=0 HEAD) && git checkout -qb two $base && echo 3 > pins/vm-images.json && echo 2 > b && git commit -qam two"
           "git checkout -qb three $base && echo 9 > a && git commit -qam three"
           "git checkout -qb landing $base && nixlab-update _cherry-pick one && nixlab-update _cherry-pick two"
           "[ \"$(cat a b)\" = \"$(printf '2\\n2')\" ]"

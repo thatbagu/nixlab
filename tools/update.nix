@@ -194,7 +194,7 @@ let
   # The nixlab repo only: regenerate the VM tests' preloaded images.
   vmImages = ''
     echo "==> Updating the VM tests' images" >&2
-    images=tests/vm/images.json
+    images=pins/vm-images.json
     next=$(mktemp); echo '{}' > "$next"
     ${lib.concatStrings (
       lib.mapAttrsToList (test: t: ''

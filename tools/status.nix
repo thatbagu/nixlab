@@ -16,7 +16,7 @@
 }:
 
 let
-  # Reaching the nodes and the cluster (shared with nixlab exec).
+  # Reaching the nodes and the cluster (shared with nixlab logs).
   cluster = import ./cluster.nix {
     inherit
       lib
@@ -34,18 +34,13 @@ let
   };
   # What to do about a NixOS image not on its node yet: the nodes switch by
   # themselves (continuous deploys, or nightly with autoUpgrade.imageSwitch:
-  # modules/nixos/base/auto-upgrade), else nix run .#upgrade.
-  au = {
-    enable = true;
-    mode = "nightly";
-    imageSwitch = true;
-  }
-  // (vars.autoUpgrade or { });
+  # modules/nixos/base/auto-upgrade), else nixlab upgrade.
+  au = vars.autoUpgrade;
   imageHint =
     if au.enable && (au.mode == "continuous" || au.imageSwitch) then
-      "its node switches by itself within minutes (nix run .#upgrade does it at once)"
+      "its node switches by itself within minutes (nixlab upgrade does it at once)"
     else
-      "run nix run .#upgrade (or wait for the nightly upgrade)";
+      "run nixlab upgrade (or wait for the nightly upgrade)";
   # Who reaches each (exposure): its own setting, else the entry's default.
   exposureOf = vars._nixlab.derived.exposure.of;
   catalogLines = lib.mapAttrsToList (
@@ -79,6 +74,13 @@ let
       "VPN (WireGuard)|${on "vpn"}"
       "monitoring|${on "monitoring"}"
     ];
+  # The connections apps' isolation refused in the last hour, per node
+  # (flannel: kube-router's log, read by ulogd: modules/nixos/cluster/
+  # isolation-drops.nix). Not refusals: kube-router's per-policy notes.
+  dropsCommand =
+    lib.optionalString
+      (vars._nixlab.derived.networkPolicies && vars._nixlab.derived.networkStack == "flannel")
+      "; printf \"blocked \"; journalctl -t ulogd --since -1h -o cat 2>/dev/null | grep -vc \"^DROP by policy\" || true";
   coreSection = lib.optionalString (coreLines != [ ]) ''
     section "Core services"
     printf '%-18s %s\n' SERVICE NODE
@@ -109,8 +111,8 @@ mkTool {
     ${coreSection}section "Nodes"
     printf '%-14s %-16s %-11s %-30s %s\n' NODE ADDRESS REACHABLE "LAST UPGRADE" "FAILED UNITS"
     ${lib.concatMapStrings (n: ''
-      if out=$(on ${lib.escapeShellArg (addressOf n)} 'systemctl show nixos-upgrade -p Result -p ExecMainExitTimestamp --value | paste -sd" "; systemctl --failed --no-legend --plain | wc -l; { readlink /nix/var/nix/profiles/system || echo "?"; readlink /run/current-system || echo "?"; nixos-version || echo "?"; } 2>/dev/null | paste -sd" "; cat /var/lib/nixlab/deployed 2>/dev/null || true; cat /run/nixlab/handover/* 2>/dev/null | sed "s/^/handover /" || true' 2>/dev/null); then
-        upgrade=$(sed -n 1p <<<"$out"); failed=$(sed -n 2p <<<"$out"); generation=$(sed -n 3p <<<"$out"); deployed=$(sed -n '4{/^handover /!p}' <<<"$out")
+      if out=$(on ${lib.escapeShellArg (addressOf n)} 'systemctl show nixos-upgrade -p Result -p ExecMainExitTimestamp --value | paste -sd" "; systemctl --failed --no-legend --plain | wc -l; { readlink /nix/var/nix/profiles/system || echo "?"; readlink /run/current-system || echo "?"; nixos-version || echo "?"; } 2>/dev/null | paste -sd" "; cat /var/lib/nixlab/deployed 2>/dev/null || true; cat /run/nixlab/handover/* 2>/dev/null | sed "s/^/handover /" || true${dropsCommand}' 2>/dev/null); then
+        upgrade=$(sed -n 1p <<<"$out"); failed=$(sed -n 2p <<<"$out"); generation=$(sed -n 3p <<<"$out"); deployed=$(sed -n '4{/^\(handover\|blocked\) /!p}' <<<"$out"); blocked=$(sed -n 's/^blocked //p' <<<"$out")
         printf '%-14s %-16s %-11s %-30s %s\n' ${lib.escapeShellArg n.hostname} ${lib.escapeShellArg (addressOf n)} yes "''${upgrade:--}" "$failed"
         # Its NixOS generation: the system profile's generation number, the
         # running system (/run/current-system) and its version.
@@ -123,6 +125,11 @@ mkTool {
         if [[ -n "$deployed" ]]; then
           read -r sha result <<<"$deployed"
           printf '%-14s deployed %s (%s)\n' "" "''${sha:0:7}" "$result"
+        fi
+        # Connections apps' isolation refused on it in the last hour
+        # (cluster/isolation-drops.nix).
+        if [[ -n "$blocked" && "$blocked" != 0 ]]; then
+          printf '%-14s isolation refused %s connection(s) in the last hour: journalctl -t ulogd on it shows them\n' "" "$blocked"
         fi
         # The runtime switch's last word on this node, per app and step
         # (lib/handover.nix): waiting, conflict, timeout, retired, ...

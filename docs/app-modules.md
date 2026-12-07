@@ -59,7 +59,8 @@ What it renders:
 | `auth` | `false` | a login in front of the app (`auth` in `vars.nix`; see [Adding Apps](./adding-charts.md#requiring-a-login)) |
 | `exposure` | `"lan"` (`"public"` under `edge.domains`) | who reaches it: `"lan"` (your LAN and the VPN), `"public"`, `"vpn"` (only VPN users, through the VPN) or `"none"` (no route); see [Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure) |
 | `vpnGroups` | every VPN user | with `exposure = "vpn"`: only these VPN groups' users (`[ "family" ]`), 403 for the rest |
-| `allowFrom` | `[ ]` | namespaces (another app's: its name) whose pods may connect to the app; apps are isolated from each other otherwise, see [Isolation](./adding-charts.md#apps-are-isolated-from-each-other) |
+| `allowFrom` | `[ ]` | apps (their namespace) or namespaces whose pods may connect to the app; apps are isolated from each other otherwise, see [Isolation](./adding-charts.md#apps-are-isolated-from-each-other) |
+| `calls` | `[ ]` | apps this app connects to: each lets it in (the dependency written once, on the caller) |
 | `isolation` | `true` | `false`: every pod in the cluster may connect to the app's namespace |
 | `devices` | `[ ]` | host devices, e.g. `[ "/dev/serial/by-id/..." ]`: the container runs **privileged** on `node` |
 | `node` | `null` | pin the pod to this node (hostname); needed with `devices` |
@@ -81,7 +82,7 @@ One description, two places to run (`runtime`). On Kubernetes it is `webApp` (`s
 
 | Option | Default | |
 |---|---|---|
-| `name`, `port`, `host`, `namespace`, `env`, `secretEnv`, `secrets`, `healthcheck`, `syncWave`, `exposure`, `allowFrom`, `isolation` | | as `webApp` (`allowFrom` and `isolation` apply on Kubernetes only: natively, only the gateway reaches the app's port anyway) |
+| `name`, `port`, `host`, `namespace`, `env`, `secretEnv`, `secrets`, `healthcheck`, `syncWave`, `exposure`, `allowFrom`, `calls`, `isolation` | | as `webApp` (`allowFrom`, `calls` and `isolation` apply on Kubernetes only: natively, only the gateway reaches the app's port anyway) |
 | `runtime` | `"kubernetes"` | or `"native"` |
 | `image` | `null` | required on Kubernetes; natively, the image or `nixos` |
 | `nixos` | `null` | native only: a NixOS module that runs the app instead of an image, e.g. `{ services.uptime-kuma.enable = true; }` |
@@ -152,7 +153,7 @@ nixlab.chartApp {
 }
 ```
 
-`exposure`, `allowFrom` and `isolation` work as `webApp`'s (lan by default; the policy covers every pod of the chart, whose components reach each other in their namespace).
+`exposure`, `allowFrom`, `calls` and `isolation` work as `webApp`'s (lan by default; the policy covers every pod of the chart, whose components reach each other in their namespace; the chart's webhooks and LoadBalancer Services with `externalTrafficPolicy` Cluster are let in automatically).
 
 ## `nixlab.database`
 
@@ -185,7 +186,7 @@ lib.mkMerge [
 
 `nix run .#secrets -- sync` generates the password.
 
-In the app's namespace, the app reaches it (pods of the same namespace always do). A database in a namespace of its own lets in no other pod: name the app's namespace in its `allowFrom` (`allowFrom = [ "myapp" ];`). `isolation = false` opens its namespace to every pod.
+In the app's namespace, the app reaches it (pods of the same namespace always do). A database in a namespace of its own lets in no other pod: name it in the app's `calls` (`calls = [ "myapp-db" ];`), or the app in its `allowFrom` (`allowFrom = [ "myapp" ];`). `isolation = false` opens its namespace to every pod.
 
 ## Writing the module yourself
 
@@ -380,5 +381,5 @@ nixlab's own apps (the platform, the status page, ...) live in nixlab, not in yo
 
 - **Render fails in CI or locally:** nixidy validates resources against the Kubernetes schema. An error like `The option ... spec.template.spec.foo does not exist` means a misspelled or misplaced field.
 - **App OutOfSync or Degraded:** `kubectl -n argocd get application myapp -o yaml` (see `status.conditions` and `status.operationState`), or the Argo CD UI (`kubectl -n argocd port-forward svc/argocd-server 8080:443`).
-- **Inside the app:** `nixlab exec myapp` opens a shell in it (bash if it has one, else sh), and `nixlab exec myapp <command...>` runs one command there, exiting with its status (`nixlab exec myapp cat /data/config.yml`, `... | nixlab exec myapp psql`). It works wherever the app runs: on Kubernetes (its main container, through a master), in its Podman container on its node, or inside a NixOS module's running service (its user, mounts and environment). `--dry-run` prints what it would run.
+- **What the app says:** `nixlab logs myapp` (`-f` to follow, `--since 1h`): its containers' logs on Kubernetes (a NixOS image's journal too), its unit's journal natively (`nixlab logs myapp <unit>` for another of its units).
 - **Secret missing:** `nixlab secrets list` shows what's not set. In the cluster, `kubectl -n argocd get application nixlab-secrets-apps` (Argo CD) or `flux get kustomization nixlab-secrets-apps` (Flux) says why it didn't apply.
