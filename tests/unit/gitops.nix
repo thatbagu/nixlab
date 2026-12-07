@@ -265,11 +265,11 @@
         let
           apps = labs.default.nixidyEnv.config.applications;
         in
-        apps.apps.syncPolicy.retry.limit == -1
-        && apps.pihole.syncPolicy.retry.limit == -1
+        apps.apps.syncPolicy.retry.limit == 60
+        && apps.pihole.syncPolicy.retry.limit == 60
         && apps.pihole.syncPolicy.retry.backoff.maxDuration == "1m"
       )
-      "every app (and the app-of-apps) keeps retrying a failed sync instead of giving up after 5 attempts"
+      "every app (and the app-of-apps) retries a failed sync every minute, for an hour (60 attempts), not Argo CD's 5"
     )
     (is (
       labs.default.nixidyEnv.config.applications.argocd.helm.releases.argocd.values.configs.cm
@@ -319,8 +319,8 @@
           succeed = "jq -e '.operation.sync.syncOptions | index(\"CreateNamespace=true\")' op.json";
         }
         {
-          desc = "it retries without giving up";
-          succeed = "jq -e '.operation.retry.limit == -1' op.json";
+          desc = "it retries as the app does (60 times; the loop starts it again after that)";
+          succeed = "jq -e '.operation.retry.limit == 60' op.json";
         }
         {
           desc = "it syncs the rendered branch";
