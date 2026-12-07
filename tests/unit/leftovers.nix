@@ -349,6 +349,36 @@ in
       ) "nothing a removed app left is deleted unless you ask: volumes after 14 days, backups after 30")
     ];
 
+  # The master's scripts as each kind of lab builds them (shellcheck runs
+  # at build time, on what each lab's settings leave in).
+  leftovers-scripts = pkgs.writeText "leftovers-scripts" (
+    lib.concatStringsSep "\n" (
+      lib.concatMap
+        (
+          lab:
+          let
+            s = (master lab).systemd.services;
+          in
+          map (u: s.${u}.serviceConfig.ExecStart) (
+            lib.filter (u: s ? ${u}) [
+              "nixlab-leftovers"
+              "nixlab-dns-records"
+              "nixlab-backup-maintenance"
+            ]
+          )
+        )
+        [
+          labs.default
+          labs.flux
+          labs.no-gitops
+          labs.minimal
+          labs.app-backups
+          labs.backups-nfs-offsite
+          labs.backups-s3
+        ]
+    )
+  );
+
   # Without GitOps, k3s' manifest of an app starts with its namespace, as
   # nixlab's.
   leftovers-no-gitops-namespace =

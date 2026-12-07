@@ -22,7 +22,7 @@
 
 let
   b = derived.backups;
-  cleanup = userVars.cleanup;
+  inherit (userVars) cleanup;
   apps = removeAttrs nixidyEnv.config.applications [ "__bootstrap" ];
   primary = nixlab.nodes.primaryMaster userVars;
   here = config.modules.k8s.enable && primary != null && primary.hostname == hostname;
