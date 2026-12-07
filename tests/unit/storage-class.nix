@@ -107,11 +107,13 @@ let
     esac
     exit 0
   '';
-  restore =
+  inherit
     (import ../../modules/nixos/cluster/app-backups-tools.nix {
       inherit pkgs;
       kubectl = restoreKubectl;
-    }).restore;
+    })
+    restore
+    ;
 
   unitOf = lab: (master lab).systemd.services.nixlab-changed-storage-classes or null;
   timerOf = lab: (master lab).systemd.timers.nixlab-changed-storage-classes or null;
