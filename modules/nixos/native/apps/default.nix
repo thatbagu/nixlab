@@ -682,8 +682,12 @@ in
                     pkgs.coreutils
                   ];
                   script = backupScript a;
+                  # Only what changed is uploaded (minutes); the app is
+                  # stopped meanwhile, so a run still going after 6 hours
+                  # is stopped, and the app started again (its trap).
                   serviceConfig = resticService // {
                     Type = "oneshot";
+                    TimeoutStartSec = "6h";
                   };
                 }
               ) backedUp

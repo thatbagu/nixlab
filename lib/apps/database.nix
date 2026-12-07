@@ -106,6 +106,9 @@ in
           failedJobsHistoryLimit = 3;
           jobTemplate.spec = {
             backoffLimit = 2;
+            # A homelab database dumps in minutes, over the cluster's
+            # network; a run still going after an hour is stopped (the
+            # next night's run tries again).
             activeDeadlineSeconds = 3600;
             # Kept 3 days after it finished (a failed run's logs, over a
             # weekend), then deleted, if the history limits above haven't
@@ -133,6 +136,11 @@ in
                     {
                       name = "PGHOST";
                       value = name;
+                    }
+                    {
+                      # Connecting gives up after 30 s (libpq waits forever).
+                      name = "PGCONNECT_TIMEOUT";
+                      value = "30";
                     }
                     {
                       name = "PGUSER";
