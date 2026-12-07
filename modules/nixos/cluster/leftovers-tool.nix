@@ -94,10 +94,17 @@ in
       ${
         {
           argocd = ''
+            # (A fresh cluster, Argo CD not there yet: nothing can be told.)
+            if ! kubectl get crd applications.argoproj.io >/dev/null 2>&1; then
+              echo "Argo CD isn't running yet: nothing to tidy up"; exit 0
+            fi
             live=$(kubectl -n argocd get applications.argoproj.io -o json \
               | jq -c '[.items[] | {name: .metadata.name, namespace: (.spec.destination.namespace // "")}]')
           '';
           flux = ''
+            if ! kubectl get crd kustomizations.kustomize.toolkit.fluxcd.io >/dev/null 2>&1; then
+              echo "Flux isn't running yet: nothing to tidy up"; exit 0
+            fi
             live=$(kubectl -n flux-system get kustomizations.kustomize.toolkit.fluxcd.io -o json \
               | jq -c '[.items[] | {name: .metadata.name, namespace: (.spec.targetNamespace // "")}]')
           '';
@@ -301,6 +308,10 @@ in
       # (Each read on its own: a failed one stops the run.)
       routes=""
       ${lib.optionalString dns.routes ''
+        # (A fresh cluster, the Gateway API not there yet: wait for it.)
+        if ! kubectl get crd httproutes.gateway.networking.k8s.io >/dev/null 2>&1; then
+          echo "the gateway's routes can't be read yet: nothing removed"; exit 0
+        fi
         routes=$(kubectl get httproutes.gateway.networking.k8s.io -A -o json | jq -r '.items[].spec.hostnames[]?')
       ''}
       services=$(kubectl get services -A -o json | jq -r '.items[]

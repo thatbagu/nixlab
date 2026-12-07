@@ -157,6 +157,7 @@ let
       (ns "kube-system" ours (since (now - 2 * day)))
       (ns "foreign-ns" { } (since (now - 2 * day)))
     ];
+    crd.items = [ { metadata.name = "applications.argoproj.io"; } ];
     applications.items = [
       {
         metadata = {
@@ -470,6 +471,10 @@ in
         succeed = "${withRs (finalRs "Successful" "final")} && ${run deleting} && ${called "-n pvc-ns delete persistentvolumeclaim data"} && ${called "delete replicationsources.volsync.backube,secrets -l nixlab.dev/final-backup=data"} && ${notCalled "delete persistentvolumeclaim fresh"}";
       }
       {
+        desc = "Argo CD not there yet (a fresh cluster): nothing is touched, and that's no failure";
+        succeed = "mv cluster/crd.json crd.json; ${run deleting}; mv crd.json cluster/crd.json; ${notCalled "delete"} && ${notCalled "annotate"} && grep -q \"Argo CD isn't running yet\" out";
+      }
+      {
         desc = "a GitOps controller that can't be asked: nothing is touched";
         succeed = "touch fail-applications; ! (${run deleting}); rm fail-applications; ${notCalled "delete"} && ${notCalled "annotate"} && grep -qx 'nixlab_leftovers_success 0' ${prom}";
       }
@@ -508,6 +513,7 @@ in
           ];
         }
       }' > cluster/httproutes.json
+      echo '{"items": [{"metadata": {"name": "httproutes.gateway.networking.k8s.io"}}]}' > cluster/crd.json
       echo '{"items": [{"metadata": {"namespace": "pihole-system", "name": "pihole-0", "labels": {"app": "pihole"}}}]}' > cluster/pods.json
       echo '${
         builtins.toJSON {
@@ -557,8 +563,12 @@ in
           succeed = "grep -qx 'app.example.org ${toString now}' state/dns-records && grep -q '^recent.example.org ' state/dns-records && ! grep -q forgotten state/dns-records";
         }
         {
+          desc = "no Gateway API yet (a fresh cluster): nothing removed, and that's no failure";
+          succeed = "rm pihole-calls; mv cluster/crd.json crd.json; ${lib.getExe dns} > out 2>&1; mv crd.json cluster/crd.json; [ ! -e pihole-calls ] && grep -q \"can't be read yet\" out";
+        }
+        {
           desc = "the routes can't be read: nothing is removed";
-          succeed = "rm pihole-calls; touch fail-httproutes; ! ${lib.getExe dns} >/dev/null 2>&1; [ ! -e pihole-calls ]";
+          succeed = "rm -f pihole-calls; touch fail-httproutes; ! ${lib.getExe dns} >/dev/null 2>&1; [ ! -e pihole-calls ]";
         }
       ];
   };
