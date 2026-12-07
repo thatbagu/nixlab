@@ -21,7 +21,7 @@ Kubernetes (k3s) on the nodes. Off: every app runs natively, behind a gateway on
 
 ## `gateway`
 
-Without Kubernetes: the gateway (Caddy), which serves every native app at https://&lt;app&gt;.&lt;domain&gt; (docs: Without Kubernetes). More in the [guide](../without-kubernetes.md#placing-the-core-services), including settings not listed here.
+Without Kubernetes: the gateway (Caddy), which serves every native app at https://&lt;app&gt;.&lt;domain&gt; (docs: Without Kubernetes). More in the [guide](../without-kubernetes.md#placing-the-core-services).
 
 - **`gateway.node`**: Without Kubernetes: the node that runs the gateway (Caddy, with the status page, DDNS and the tunnel's client), by its key in nodes or its hostname (default: the first master). Your router forwards 80 and 443 to it: a node set here needs its fixed address (nodes.&lt;name&gt;.address). Ignored with Kubernetes (k3s schedules it), with a warning.
   <br>*null or string*, default `the first master (by hostname)`
@@ -29,7 +29,7 @@ Without Kubernetes: the gateway (Caddy), which serves every native app at https:
 
 ## `gitops`
 
-How the manifests reach the cluster. More in the [guide](../architecture.md#kubernetes-deployment-gitops), including settings not listed here.
+How the manifests reach the cluster. More in the [guide](../architecture.md#kubernetes-deployment-gitops).
 
 - **`gitops.enable`**: A GitOps controller deploys from the rendered branch. Off: k3s applies nixlab's manifests itself.
   <br>*boolean*, default `profile != "single"`

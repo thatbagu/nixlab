@@ -32,7 +32,8 @@ A NixOS image runs real systemd without privileges, so a unit can't use what nee
 |---|---|
 | `meta` | `category`, `description`, `homepage`, `health` (a path that answers when the app is up: the status page and tests use it), `exposure` (who reaches it by default: `"lan"`, `"vpn"`, ...), `sso.redirectPaths` (it can sign in through [single sign-on](./sso.md)), `guide` (its page in the docs). |
 | `settings` | nixlab's own settings for the app, as module options (below). |
-| `native` | `port`, `state` (paths and sizes, or a function of `app`), `noBackup` (state paths kept but not backed up), `nixos = app: { ... }` (its NixOS settings), `unit` (its main systemd service, without `.service`, when its module has none named like the app or with its state: what its backup stops, its env goes to and `nixlab exec` enters; a test checks each entry's exists), `extra = app: { pkgs, ... }: { ... }` (a module of its own, for what needs `pkgs` or `config`). |
+| `secrets` | The app's own secrets, generated like the platform's: `{ <secret>.<key> = { generate = 24; }; }` (below). |
+| `native` | `port`, `state` (paths and sizes, or a function of `app`), `noBackup` (state paths kept but not backed up), `nixos = app: { ... }` (its NixOS settings), `unit` (its main systemd service, without `.service`, when its module has none named like the app or with its state: what its backup stops, its env goes to and `nixlab logs` shows; a test checks each entry's exists), `extra = app: { pkgs, ... }: { ... }` (a module of its own, for what needs `pkgs` or `config`). |
 | `kubernetes` | `app: { image = ...; ... }` or `app: { chart = ...; values = ...; ... }` (below). |
 | `stateMap` | Where each native state path is on Kubernetes (the same path when it doesn't say). |
 | `migrate` / `move` | For data that isn't the same files on both sides (below). |
@@ -40,7 +41,7 @@ A NixOS image runs real systemd without privileges, so a unit can't use what nee
 
 An entry can also be a function `{ lib, ... }: { ... }`, for `lib.mkOption` and the like.
 
-`app` is the app's settings with their defaults filled in: `host`, `node`, `runtime`, `proxies` (where its requests come from: the gateway's addresses, for an app that trusts `X-Forwarded-For` from them), `sso` (with single sign-on: `issuer`, `clientId`, `secretFile`, `caFile`, and on a Kubernetes side also `secretName` and `secretKey`, the client secret's Secret), and the entry's own `settings`.
+`app` is the app's settings with their defaults filled in: `host`, `node`, `runtime`, `proxies` (where its requests come from: the gateway's addresses, for an app that trusts `X-Forwarded-For` from them), `sso` (with single sign-on: `issuer`, `clientId`, `secretFile`, `caFile`, and on a Kubernetes side also `secretName` and `secretKey`, the client secret's Secret), `secretFiles` (with `secrets`: each key's file, `app.secretFiles.<secret>.<key>`), and the entry's own `settings`.
 
 ### The Kubernetes side
 
@@ -49,6 +50,21 @@ An entry can also be a function `{ lib, ... }: { ... }`, for `lib.mkOption` and 
 **A chart** maps onto `nixlab.chartApp`: `chart` is a pin in `charts/` (`"<repo>/<chart>"`, nixlab's or yours: see [Adding Helm charts](./adding-charts.md)) or the pin itself (`{ repo; chart; version; chartHash; }`), with `values`, `service` and `port` (the chart's Service the route goes to, default `<name>` and 80), `backupClaims` (the claims it makes, for per-app backups), `secrets` and `extraResources`.
 
 What the platform owns isn't the entry's to say: `host`, `exposure`, `vpnGroups`, `auth`, `node`, the health path, the volumes and backups. nixlab applies them from the app's settings and `meta`, the same for every entry (setting one of them in `apps.<name>.kubernetes` is refused, with the setting to use instead). With single sign-on, an image gets its client secret mounted at `app.sso.secretFile` (and, with the internal CA, a CA bundle that trusts Dex at `app.sso.caFile`); a chart reads it from the Secret `app.sso.secretName`.
+
+### Secrets
+
+A password or key the app needs is declared, not made by a unit at its first start, so its users read it with `nixlab secrets get` and it's kept in your repository, encrypted, with the lab's other secrets:
+
+```nix
+secrets.admin-account.password.generate = 24; # 24 random bytes, as hex
+native.nixos = app: {
+  services.nextcloud.config.adminpassFile = app.secretFiles.admin-account.password;
+};
+```
+
+Each `<secret>` is the Kubernetes Secret `<app>-<secret>` in the app's namespace, in a file of its own (`secrets/k8s/<app>/<app>-<secret>.yaml`), so the render workflow generates it on the next push to `main` (or `nixlab secrets sync` now). Each key is a value named `<app>_<secret>_<key>` (`-` as `_`: `nextcloud_admin_account_password`), for `nixlab secrets get`, `set` and `list`. Instead of `{ generate = <bytes>; }` a key can name a value you set yourself (`"myapp_api_token"`: `nixlab secrets sync` asks for it).
+
+The NixOS form reads each key from a file, `app.secretFiles.<secret>.<key>`, wherever it runs: on Kubernetes the Secret is mounted in its pod at `/nixlab/secrets/<secret>/` (a NixOS image's, or an image's), natively it's sops-nix's copy on its node, `/run/secrets/nixlab-<app>-<secret>-<key>`. Either way the file is root's only: read it with systemd's `LoadCredential` (as nixpkgs' modules do for their `*File` options), or as root. A new value restarts the pod, or natively the app's main unit (`native.unit`). A chart reads the Secret `<app>-<secret>` itself.
 
 ### Equivalent defaults
 

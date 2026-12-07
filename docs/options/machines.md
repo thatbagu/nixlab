@@ -15,7 +15,7 @@ Who you are on the nodes, which machines make up the lab, and how they're kept u
 
 ## `nodes`
 
-The machines, each one a node: one machine with profile = "single", otherwise masters and workers. More in the [guide](../adding-nodes.md), including settings not listed here.
+The machines, each one a node: one machine with profile = "single", otherwise masters and workers. More in the [guide](../adding-nodes.md).
 
 - **`nodes.<name>.address`**: A fixed IP (DHCP reservation): deploys and joins without mDNS. Needed with profile = "single".
   <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
@@ -34,7 +34,6 @@ The machines, each one a node: one machine with profile = "single", otherwise ma
 - **`nodes.<name>.tags`**: Colmena tags, for deploying to a group of nodes.
   <br>*list of string*, default `[ ]`
 - **`nodes.<name>.wakeOnLan`**: Wake the node over the network after a power cut: its network card's interface and MAC address (docs: Power).
-  <br>*null or (open submodule of attribute set of anything)*, default `null`
 - **`nodes.<name>.wakeOnLan.interface`**: The network card's interface on the node (ip link lists them), set up to wake on a packet.
   <br>*string*
 - **`nodes.<name>.wakeOnLan.mac`**: The network card's MAC address.
@@ -43,16 +42,21 @@ The machines, each one a node: one machine with profile = "single", otherwise ma
 
 ## `diskEncryption`
 
-Disk encryption settings (docs: Encryption at Rest). More in the [guide](../encryption.md), including settings not listed here.
+How encrypted disks (nodes.&lt;name&gt;.encrypt) are unlocked (docs: Encryption at Rest). More in the [guide](../encryption.md).
 
+- **`diskEncryption.remoteUnlock`**: SSH on port 2222 in the boot stage, to unlock by hand (nixlab unlock). false: at the console only.
+  <br>*boolean*, default `true`
+- **`diskEncryption.tpm`**: The TPM unlocks the disk at boot (when the machine boots as it did at install). false: always unlock by hand.
+  <br>*boolean*, default `true`
 
 
 ## `k3s`
 
-k3s tuning (docs: Configuration, k3s). More in the [guide](../configuration.md#k3s), including settings not listed here.
+k3s tuning (docs: Configuration, k3s). More in the [guide](../configuration.md#k3s).
 
 - **`k3s.deadNodeTolerationSeconds`**: How long pods stay on a node that stopped answering before they're started elsewhere (Kubernetes' default: 300).
   <br>*unsigned integer (like 300)*, default `60`
+- **`k3s.leaderElection`**: Longer control-plane leader election, for masters on slow disks: { } for the longer defaults.
 - **`k3s.leaderElection.leaseDuration`**: With k3s.leaderElection set (longer leader election for masters on slow disks; `{ }` takes these defaults): how long a leader's lease lasts (Kubernetes' default: 15s).
   <br>*string*, default `"60s"`
 - **`k3s.leaderElection.renewDeadline`**: How long the leader keeps trying to renew it before it steps down (Kubernetes' default: 10s); shorter than leaseDuration.
