@@ -46,7 +46,7 @@
         c = master labs.nas;
       in
       c.services.samba.settings.global."hosts allow" == "192.168.1.0/24 127.0.0.1"
-      && lib.hasInfix "-s 192.168.1.0/24 -m multiport --dports 139,445,2049,5357" c.networking.firewall.extraCommands
+      && lib.hasInfix "ip saddr 192.168.1.0/24 tcp dport { 139, 445, 2049, 5357 } accept" c.networking.firewall.extraInputRules
       && !c.services.samba.openFirewall
     ) "NAS: shares answer the LAN only")
     (is (
@@ -124,8 +124,8 @@
         }
     ) "UPS: the other nodes watch it as secondaries, at its address")
     (is (
-      lib.hasInfix "-s 192.168.1.0/24 --dport 3493" (master labs.power).networking.firewall.extraCommands
-      && !lib.hasInfix "3493" labs.power.nixosConfigurations.tworker.config.networking.firewall.extraCommands
+      lib.hasInfix "ip saddr 192.168.1.0/24 tcp dport 3493 accept" (master labs.power).networking.firewall.extraInputRules
+      && !lib.hasInfix "3493" labs.power.nixosConfigurations.tworker.config.networking.firewall.extraInputRules
     ) "UPS: only its node opens NUT's port, to the LAN")
     (is (
       labs.power.nixosConfigurations.tworker.config.networking.interfaces.enp1s0.wakeOnLan.enable

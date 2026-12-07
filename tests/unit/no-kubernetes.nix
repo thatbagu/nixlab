@@ -44,7 +44,7 @@
         w.virtualisation.oci-containers.containers ? echo
         && !(m.virtualisation.oci-containers.containers ? echo)
       ) "each app runs on its node")
-      (is (lib.hasInfix "-s 192.168.1.10 --dport 8081 -j nixos-fw-accept" w.networking.firewall.extraCommands) "the worker takes its app's port from the master only")
+      (is (lib.hasInfix "ip saddr 192.168.1.10 tcp dport 8081 accept" w.networking.firewall.extraInputRules) "the worker takes its app's port from the master only")
       (is
         (
           let
@@ -86,7 +86,7 @@
         "without Kubernetes, an app on another node needs the master's address: every node's build refuses"
       )
       (is (
-        lib.hasInfix "-s 192.168.1.10 -m multiport --dports 9100,9633 -j nixos-fw-accept" w.networking.firewall.extraCommands
+        lib.hasInfix "ip saddr 192.168.1.10 tcp dport { 9100, 9633 } accept" w.networking.firewall.extraInputRules
         && w.services.prometheus.exporters.node.enable
       ) "the worker's exporters (node, SMART), scraped by the master only")
       (is (
@@ -96,16 +96,16 @@
         m.services.prometheus.enable && !w.services.prometheus.enable && !(w.services.caddy.enable or false)
       ) "the platform runs on the master, not the worker")
       (is (
-        !(lib.hasInfix "192.168.1.0/24 -m multiport --dports 9100,9633" w.networking.firewall.extraCommands)
+        !(lib.hasInfix "192.168.1.0/24" w.networking.firewall.extraInputRules)
       ) "the worker's exporters aren't open to the LAN (only the master scrapes them)")
-      (is (lib.hasInfix "-s 192.168.1.0/24 -m multiport --dports 9100,9633"
+      (is (lib.hasInfix "ip saddr 192.168.1.0/24 tcp dport { 9100, 9633 } accept"
         (mkTestLab {
           overrides = {
             kubernetes.enable = false;
             pihole.enable = false;
             monitoring.enable = true;
           };
-        }).nixosConfigurations.tworker.config.networking.firewall.extraCommands
+        }).nixosConfigurations.tworker.config.networking.firewall.extraInputRules
       ) "without Kubernetes, a master without a fixed address still scrapes the others (from the LAN)")
       # With Kubernetes, Prometheus' scrapes arrive from any node's address:
       # those only, or the LAN when a node has none (mDNS).
@@ -118,15 +118,14 @@
                 nodes.tmaster.address = "192.168.1.10";
                 nodes.tworker.address = "192.168.1.11";
               };
-            }).nixosConfigurations.tworker.config.networking.firewall.extraCommands;
+            }).nixosConfigurations.tworker.config.networking.firewall.extraInputRules;
         in
-        lib.hasInfix "-s 192.168.1.10 -m multiport --dports 9100,9633" c
-        && lib.hasInfix "-s 192.168.1.11 -m multiport --dports 9100,9633" c
-        && !(lib.hasInfix "192.168.1.0/24 -m multiport" c)
+        lib.hasInfix "ip saddr { 192.168.1.10, 192.168.1.11 } tcp dport { 9100, 9633 } accept" c
+        && !(lib.hasInfix "192.168.1.0/24" c)
       ) "Kubernetes: the exporters take the nodes' addresses only")
-      (is (lib.hasInfix "-s 192.168.1.0/24 -m multiport --dports 9100,9633"
+      (is (lib.hasInfix "ip saddr { 192.168.1.0/24 } tcp dport { 9100, 9633 } accept"
         (mkTestLab { overrides.monitoring.enable = true; })
-        .nixosConfigurations.tworker.config.networking.firewall.extraCommands
+        .nixosConfigurations.tworker.config.networking.firewall.extraInputRules
       ) "Kubernetes, nodes without fixed addresses: the LAN, as before")
     ];
 

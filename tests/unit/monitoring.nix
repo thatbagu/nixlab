@@ -334,8 +334,8 @@
     ) "monitoring on: nodes run the SMART exporter, not open to the LAN")
     (is
       (
-        lib.hasInfix "--dports 9100,9633" labs.monitoring.nixosConfigurations.tworker.config.networking.firewall.extraCommands
-        && !(lib.hasInfix "9100" labs.default.nixosConfigurations.tworker.config.networking.firewall.extraCommands)
+        lib.hasInfix "dport { 9100, 9633 }" labs.monitoring.nixosConfigurations.tworker.config.networking.firewall.extraInputRules
+        && !(lib.hasInfix "9100" labs.default.nixosConfigurations.tworker.config.networking.firewall.extraInputRules)
       )
       "monitoring: every node's exporters are reachable from the other nodes (here the LAN: no fixed addresses), only with monitoring"
     )

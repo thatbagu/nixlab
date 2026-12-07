@@ -282,7 +282,7 @@ in
         );
       up = hook "PostUp";
       down = hook "PostDown";
-      fw = m.networking.firewall.extraCommands;
+      fw = m.networking.firewall.extraInputRules;
     in
     expect "native-vpn" [
       (is (
@@ -328,8 +328,8 @@ in
       (is
         (
           m.networking.firewall.interfaces.wg0.allowedTCPPorts == [ 53 ]
-          && lib.hasInfix "-i wg0 -s 10.0.100.2/32 -p tcp -m multiport --dports 80,443 -j nixos-fw-accept" fw
-          && lib.hasInfix "-i wg0 -s 10.0.100.3/32 -d 192.168.1.0/24 -p tcp -m multiport --dports 80,443 -j nixos-fw-accept" fw
+          && lib.hasInfix "iifname \"wg0\" ip saddr 10.0.100.2 tcp dport { 80, 443 } accept" fw
+          && lib.hasInfix "iifname \"wg0\" ip saddr 10.0.100.3 ip daddr 192.168.1.0/24 tcp dport { 80, 443 } accept" fw
         )
         "the master's gateway: admins, and others only at an address in their networks (not 80/443 for every peer)"
       )
