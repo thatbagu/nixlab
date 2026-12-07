@@ -15,7 +15,9 @@
 }:
 
 let
-  jobOf = lab: ns: name: (object lab ns "CronJob" name).spec.jobTemplate.spec;
+  jobOf =
+    lab: ns: name:
+    (object lab ns "CronJob" name).spec.jobTemplate.spec;
   ddns = jobOf labs.default "cloudflare-ddns" "cloudflare-ddns";
   ddnsScript = lib.concatStrings (lib.head ddns.template.spec.containers).args;
   # The script's curl calls, one per line.
@@ -43,11 +45,11 @@ let
         };
       };
     in
-    lib.findFirst (
-      o: o.kind == "CronJob"
-    ) null lab.nixidyEnv.config.applications.myapp-db-dump.objects;
+    lib.findFirst (o: o.kind == "CronJob") null lab.nixidyEnv.config.applications.myapp-db-dump.objects;
   dumpEnv = lib.listToAttrs (
-    map (e: lib.nameValuePair e.name (e.value or null)) (lib.head dump.spec.jobTemplate.spec.template.spec.containers).env
+    map (
+      e: lib.nameValuePair e.name (e.value or null)
+    ) (lib.head dump.spec.jobTemplate.spec.template.spec.containers).env
   );
   # Natively: the DDNS unit; Nextcloud with per-app backups (its backup, its
   # database's dump).
@@ -72,9 +74,9 @@ in
     (is (
       curls != [ ] && lib.all timed curls
     ) "each of its calls gives up: 10 s to connect, 30 s in all")
-    (is (
-      lib.all (l: lib.hasInfix "--retry 2" l != lib.hasInfix "-X POST" l) curls
-    ) "each but the POST (which would create a record twice) is tried 3 times")
+    (is (lib.all (
+      l: lib.hasInfix "--retry 2" l != lib.hasInfix "-X POST" l
+    ) curls) "each but the POST (which would create a record twice) is tried 3 times")
     (is (
       offsite.activeDeadlineSeconds == 12 * 3600
     ) "the off-site copy: stopped after 12 hours (the next run carries on)")
