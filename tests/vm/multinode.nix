@@ -97,17 +97,20 @@ let
   # What kube-router's full sync does to the filter table (iptables-save,
   # then iptables-restore of all of it), during firewall reloads and right
   # after: the firewall's tables aren't in it, so they stay whole.
-  collisions = lib.concatMapStrings (t: ''
-    systemctl reload nftables & r=$!
-    sleep ${t}; iptables-save -t filter > /run/filter-copy
-    sleep 0.2; iptables-restore -w -T filter < /run/filter-copy
-    wait $r && ${firewallWhole} || { echo "a filter rewrite ${t}s into a reload broke the firewall"; exit 1; }
-  '') [
-    "0"
-    "0.1"
-    "0.5"
-    "1"
-  ];
+  collisions =
+    lib.concatMapStrings
+      (t: ''
+        systemctl reload nftables & r=$!
+        sleep ${t}; iptables-save -t filter > /run/filter-copy
+        sleep 0.2; iptables-restore -w -T filter < /run/filter-copy
+        wait $r && ${firewallWhole} || { echo "a filter rewrite ${t}s into a reload broke the firewall"; exit 1; }
+      '')
+      [
+        "0"
+        "0.1"
+        "0.5"
+        "1"
+      ];
 in
 testLib.mkVmTest {
   name = "nixlab-multinode";

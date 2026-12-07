@@ -169,7 +169,9 @@ testLib.mkVmTest {
     {
       name = "the shares are open to the LAN only";
       steps = [
-        { succeed = "nft list chain inet nixos-fw input-allow | grep 'ip saddr 192.168.1.0/24' | grep -c 445 >/dev/null"; }
+        {
+          succeed = "nft list chain inet nixos-fw input-allow | grep 'ip saddr 192.168.1.0/24' | grep -c 445 >/dev/null";
+        }
         {
           desc = "no rule opens SMB to everyone";
           succeed = "rules=$(nft list chain inet nixos-fw input-allow | grep 445) && [ \"$(grep -vc 'ip saddr 192.168.1.0/24' <<<\"$rules\")\" = 0 ]";

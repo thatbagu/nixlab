@@ -124,7 +124,8 @@
         }
     ) "UPS: the other nodes watch it as secondaries, at its address")
     (is (
-      lib.hasInfix "ip saddr 192.168.1.0/24 tcp dport 3493 accept" (master labs.power).networking.firewall.extraInputRules
+      lib.hasInfix "ip saddr 192.168.1.0/24 tcp dport 3493 accept" (master labs.power)
+      .networking.firewall.extraInputRules
       && !lib.hasInfix "3493" labs.power.nixosConfigurations.tworker.config.networking.firewall.extraInputRules
     ) "UPS: only its node opens NUT's port, to the LAN")
     (is (
