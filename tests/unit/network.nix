@@ -429,7 +429,7 @@
   # table's rules in a file.
   iptables-leftovers =
     let
-      preStart = labs.default.nixosConfigurations.tworker.config.systemd.services.nftables.preStart;
+      inherit (labs.default.nixosConfigurations.tworker.config.systemd.services.nftables) preStart;
       fakeIptables = pkgs.writeShellScript "iptables" ''
         [ "$1 $2" = "-w -t" ] || exit 2
         f=$ST/$(basename "$0")-$3
