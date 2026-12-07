@@ -42,7 +42,7 @@ On the masters, over SSH. Most need `sudo`. A node only has the commands for wha
 | Command | What it does |
 |---|---|
 | `nixlab backup-now <namespace>/<claim>` | Back one volume up now (per-app backups). |
-| `nixlab restore <namespace>/<claim> [--as-of <time>] [--yes]` | Restore one volume from its backups. Replaces its contents (newer files go); stops its apps meanwhile, pausing Argo CD or Flux, and starts them again; --as-of: the last backup before that time. |
+| `nixlab restore <namespace>/<claim> [--as-of <time> \| --storage-class <class>] [--yes]` | Restore one volume from its backups. Replaces its contents (newer files go); stops its apps meanwhile, pausing Argo CD or Flux, and starts them again; --as-of: the last backup before that time; --storage-class: moves it to that class (backed up now, recreated there, restored), for a volume whose class the render changed. |
 | `nixlab restore-all --as-of <time> [--yes]` | Restore every volume as it was at one moment. After a new cluster: its first backups are of empty volumes, so a time is needed. |
 | `nixlab restore-db <namespace>/<name> [<dump file>] [--yes]` | Restore a nixlab.database from a dump. The newest dump by default; stops the apps reading its Secret meanwhile. Restore its &lt;name&gt;-dumps volume first for an older one. |
 | `nixlab longhorn-reset-node <node> [--yes]` | Forget a reinstalled node's old Longhorn disk. Its degraded volumes then rebuild onto the new disk; nixlab reinstall runs it. |

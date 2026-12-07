@@ -14,7 +14,8 @@
 let
   inherit (pkgs) lib;
   # The template's Secrets plus a database's (nixlab.database), whose
-  # password `nixlab secrets set` guards.
+  # password applies itself, and one of your own whose password
+  # `nixlab secrets set` guards (`database`).
   databaseTools = mkTools {
     vars = templateVars;
     secretsData = {
@@ -31,6 +32,17 @@ let
                 namespace = "myapp";
               }
             )
+            # A database of your own whose password doesn't follow its
+            # Secret: `database` says how to change it there.
+            {
+              nixlab.appSecrets.legacy-db = {
+                namespace = "myapp";
+                keys.password = {
+                  generate = 32;
+                  database = "kubectl -n myapp exec legacy-db -- psql -c \"ALTER USER app PASSWORD '<new password>'\"";
+                };
+              };
+            }
           ];
         }).nixidyEnv.config.nixlab.secrets
         )
@@ -167,12 +179,16 @@ in
         succeed = "export SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt; ${dbSecrets} sync >/dev/null && [ -n \"$(${dbSecrets} get myapp_myapp-db_password)\" ]";
       }
       {
-        desc = "set refuses to replace a database's password without --force (the database keeps the old one), saying how to change it there";
-        succeed = "export SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt; before=$(${dbSecrets} get myapp_myapp-db_password); ! ${dbSecrets} set myapp_myapp-db_password --generate </dev/null 2>err && grep -q 'ALTER USER app' err && [ \"$(${dbSecrets} get myapp_myapp-db_password)\" = \"$before\" ]";
+        desc = "set replaces a nixlab.database's password straight away: the database takes it at its restart";
+        succeed = "export SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt; before=$(${dbSecrets} get myapp_myapp-db_password); ${dbSecrets} set myapp_myapp-db_password --generate </dev/null >/dev/null 2>err && ! grep -q 'ALTER USER' err && [ \"$(${dbSecrets} get myapp_myapp-db_password)\" != \"$before\" ]";
+      }
+      {
+        desc = "set refuses to replace the password of a database that keeps its own (database) without --force, saying how to change it there";
+        succeed = "export SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt; before=$(${dbSecrets} get myapp_legacy-db_password); ! ${dbSecrets} set myapp_legacy-db_password --generate </dev/null 2>err && grep -q 'ALTER USER app' err && [ \"$(${dbSecrets} get myapp_legacy-db_password)\" = \"$before\" ]";
       }
       {
         desc = "and replaces it with --force";
-        succeed = "export SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt; before=$(${dbSecrets} get myapp_myapp-db_password); ${dbSecrets} set myapp_myapp-db_password --generate --force </dev/null >/dev/null && [ \"$(${dbSecrets} get myapp_myapp-db_password)\" != \"$before\" ]";
+        succeed = "export SOPS_AGE_KEY_FILE=$HOME/.config/sops/age/keys.txt; before=$(${dbSecrets} get myapp_legacy-db_password); ${dbSecrets} set myapp_legacy-db_password --generate --force </dev/null >/dev/null && [ \"$(${dbSecrets} get myapp_legacy-db_password)\" != \"$before\" ]";
       }
       {
         desc = "nothing is missing any more";

@@ -90,9 +90,9 @@ let
       {
         name = "restore";
         package = appBackupTools.restore;
-        usage = "nixlab restore <namespace>/<claim> [--as-of <time>] [--yes]";
+        usage = "nixlab restore <namespace>/<claim> [--as-of <time> | --storage-class <class>] [--yes]";
         about = "Restore one volume from its backups";
-        details = "Replaces its contents (newer files go); stops its apps meanwhile, pausing Argo CD or Flux, and starts them again; --as-of: the last backup before that time.";
+        details = "Replaces its contents (newer files go); stops its apps meanwhile, pausing Argo CD or Flux, and starts them again; --as-of: the last backup before that time; --storage-class: moves it to that class (backed up now, recreated there, restored), for a volume whose class the render changed.";
       }
       {
         name = "restore-all";
@@ -219,6 +219,36 @@ in
           RemainAfterExit = true;
           # (A switch waits for it: not forever for an API that's down.)
           TimeoutStartSec = "10min";
+        };
+      };
+
+      # A volume claim whose storage class the render changed can't sync
+      # (Kubernetes can't change it, and deleting it would delete its
+      # data): said, with how to move it, in the journal and as a metric
+      # (VolumeStorageClassChanged). At boot and every 15 minutes, so a
+      # moved one clears.
+      systemd.services.nixlab-changed-storage-classes = {
+        description = "Explain volumes whose storage class the render changed";
+        after = [ "k3s.service" ];
+        wants = [ "k3s.service" ];
+        environment.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = getExe (
+            import ./changed-storage-classes.nix {
+              inherit pkgs;
+              render = nixidyEnv.environmentPackage;
+              metricsDir = lib.optionalString derived.monitoring.enable "/var/lib/nixlab-metrics";
+            }
+          );
+          TimeoutStartSec = "10min";
+        };
+      };
+      systemd.timers.nixlab-changed-storage-classes = {
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnBootSec = "5min";
+          OnUnitInactiveSec = "15min";
         };
       };
 
