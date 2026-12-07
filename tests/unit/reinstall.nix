@@ -106,8 +106,13 @@ in
           grep -c 'sudo tee /persist/nixlab-netboot/bzImage' $HOME/ssh.log >/dev/null
           grep -c '^nix build' $HOME/ssh.log >/dev/null
           [ "$(grep -c nixlab-installer/ $HOME/ssh.log)" = 0 ]
+          # Its port opens in the server's firewall (either NixOS backend: no
+          # iptables chain names), and closes with the rest when the run ends.
+          grep -c 'sudo nixos-firewall-tool open tcp [0-9]' $HOME/ssh.log >/dev/null
+          [ "$(grep -c iptables $HOME/ssh.log)" = 0 ]
           # The server stops serving it when the run ends.
           grep -c 'systemctl stop nixlab-netboot' $HOME/ssh.log >/dev/null
+          grep -c 'sudo nixos-firewall-tool reset' $HOME/ssh.log >/dev/null
         '';
       }
       {
