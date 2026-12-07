@@ -118,7 +118,7 @@ Longhorn, Prometheus and Alertmanager have no login of their own, and Longhorn's
 - **Without it**, they're only for the `admin` group, over the VPN (`exposure = "vpn"`, `vpnGroups = [ "admin" ]`); without the VPN, they have no route.
 - **Never public without the login**: `exposure = "public"` for one of them is refused unless it's behind the login (`login = true`, which needs `sso.enable`).
 
-Argo CD's UI has its own login (user `admin`; its first password is in the `argocd-initial-admin-secret` Secret: change it under User Info). Through the tunnel (`tunnel.enable`), where `lan` can't be told apart from the internet, every UI defaults to `vpn` instead.
+Argo CD's UI has its own login (user `admin`; its first password is in the `argocd-initial-admin-secret` Secret: change it under User Info). Through the tunnel (`tunnel.enable`), where `lan` can't be told apart from the internet, and with Cilium's gateway without its lan address (`lanGatewayIp`), every UI defaults to `vpn` instead.
 
 Each setting takes `enable`, `exposure` and `vpnGroups` (and `login`, for the three without a login):
 

@@ -141,7 +141,7 @@ let
                 if unauthenticated then
                   "\"lan\" behind the login with single sign-on (sso.enable, with Traefik), otherwise \"vpn\" for the admin group (\"none\" without the VPN). Never \"public\" without the login: it has no login of its own."
                 else
-                  "\"lan\" (it has its own login); with the tunnel, \"vpn\" for the admin group (\"none\" without the VPN)."
+                  "\"lan\" (it has its own login); with the tunnel or Cilium's gateway without lanGatewayIp, \"vpn\" for the admin group (\"none\" without the VPN)."
               );
           };
           vpnGroups = mkOption {
@@ -514,7 +514,7 @@ in
             exposure = mkOption {
               type = types.nullOr exposureType;
               default = null;
-              description = "Who can reach it: \"lan\", \"vpn\", \"public\" or \"none\". Default: \"lan\" (with the tunnel, \"vpn\"; \"none\" without the VPN).";
+              description = "Who can reach it: \"lan\", \"vpn\", \"public\" or \"none\". Default: \"lan\" (with the tunnel or Cilium's gateway without lanGatewayIp, \"vpn\"; \"none\" without the VPN).";
             };
           };
     };

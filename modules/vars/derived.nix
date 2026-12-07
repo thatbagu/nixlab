@@ -313,8 +313,13 @@ let
       asked = cfg.login or null;
       wantsLogin = s.unauthenticated && (if asked == null then loginAvailable else asked);
       # "lan" can't be enforced through the tunnel (the internet comes in
-      # from the master's own address): the VPN instead, or nothing.
-      lanOk = d.layers.ingress && !config.tunnel.enable;
+      # from the master's own address), nor by Cilium's gateway without its
+      # second address (lanGatewayIp, or on one machine): the VPN instead,
+      # or nothing. (Only a "lan" you set meets their checks.)
+      lanOk =
+        d.layers.ingress
+        && !config.tunnel.enable
+        && !(d.ingressImplementation == "cilium" && (d.single || d.ipPools.lanGateway == null));
       fallback = if d.layers.vpn && d.layers.certManager then "vpn" else "none";
       exposure =
         if !(s.on && cfg.enable) then

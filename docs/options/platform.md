@@ -38,7 +38,7 @@ How the manifests reach the cluster. More in the [guide](../architecture.md#kube
 - **`gitops.ui`**: Argo CD's web UI at https://argocd.&lt;domain&gt; (on Kubernetes; docs: Services, "The platform's web UIs").
 - **`gitops.ui.enable`**: Route it.
   <br>*boolean*, default `true`
-- **`gitops.ui.exposure`**: Who can reach it: "lan" (your LAN and the VPN), "vpn" (only VPN users), "public" (anyone) or "none" (no route). Default: "lan" (it has its own login); with the tunnel, "vpn" for the admin group ("none" without the VPN).
+- **`gitops.ui.exposure`**: Who can reach it: "lan" (your LAN and the VPN), "vpn" (only VPN users), "public" (anyone) or "none" (no route). Default: "lan" (it has its own login); with the tunnel or Cilium's gateway without lanGatewayIp, "vpn" for the admin group ("none" without the VPN).
   <br>*null or one of "public", "lan", "vpn", "none"*, default `null`
 - **`gitops.ui.vpnGroups`**: With exposure = "vpn": only these VPN groups' users get in. Default: [ "admin" ].
   <br>*null or (list of string)*, default `null`
@@ -88,7 +88,7 @@ cert-manager: TLS certificates.
 - **`certManager.caPage`**: With the internal CA (no Cloudflare), on Kubernetes: https://ca.&lt;domain&gt;, the CA's certificate to download (the certificate only, never a key) and how to trust it on your devices. `nixlab ca` fetches it too.
 - **`certManager.caPage.enable`**: Serve the page.
   <br>*boolean*, default `true`
-- **`certManager.caPage.exposure`**: Who can reach it: "lan", "vpn", "public" or "none". Default: "lan" (with the tunnel, "vpn"; "none" without the VPN).
+- **`certManager.caPage.exposure`**: Who can reach it: "lan", "vpn", "public" or "none". Default: "lan" (with the tunnel or Cilium's gateway without lanGatewayIp, "vpn"; "none" without the VPN).
   <br>*null or one of "public", "lan", "vpn", "none"*, default `null`
 - **`certManager.enable`**: Issue certificates (Let's Encrypt with Cloudflare, otherwise an internal CA).
   <br>*boolean*, default `kubernetes.enable`

@@ -103,8 +103,10 @@ in
           "--adapter"
           "caddyfile"
         ];
-        # Nobody, writing nothing but its own scratch (XDG paths in /tmp).
-        runAsUser = 65534;
+        # As the VPN pod's Caddy (the same image) runs: the image's caddy
+        # carries a file capability (to bind :80), which a non-root user
+        # without privilege escalation can't exec. It writes only its
+        # scratch (XDG paths in /tmp) and serves two read-only mounts.
         env = {
           XDG_CONFIG_HOME = "/tmp";
           XDG_DATA_HOME = "/tmp";

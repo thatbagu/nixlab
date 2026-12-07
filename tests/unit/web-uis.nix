@@ -29,6 +29,17 @@ let
   ];
   monitoring.monitoring.enable = true;
   ssoOverrides = variants.sso.overrides;
+  # Cilium's gateway without its lan Gateway's address (lanGatewayIp), and
+  # the internal CA.
+  ciliumNoLan = {
+    network.stack = "cilium";
+    ingress.implementation = "cilium";
+    nodes.tmaster.address = "192.168.1.10";
+    metallb.enable = false;
+    cloudflare.enable = false;
+    # (Pi-hole's page is lan, fixed: it would need the lan gateway.)
+    pihole.enable = false;
+  };
   uisOf = overrides: (k8sVars overrides).webUis;
   errorsOf = overrides: (k8sVars overrides).errors;
   hasError = overrides: infix: lib.any (lib.hasInfix infix) (errorsOf overrides);
@@ -231,6 +242,21 @@ in
         (uisOf { tunnel.enable = true; }).argocd.exposure == "vpn"
         && (uisOf { tunnel.enable = true; }).argocd.vpnGroups == [ "admin" ]
       ) "with the tunnel (lan can't be enforced), Argo CD's falls back to vpn, for the admin group")
+      (is
+        (
+          let
+            uis = uisOf ciliumNoLan;
+          in
+          uis.argocd.exposure == "vpn" && uis.ca.exposure == "vpn" && errorsOf ciliumNoLan == [ ]
+        )
+        "with Cilium's gateway and no lanGatewayIp (no lan gateway), Argo CD's and the CA's page fall back to vpn"
+      )
+      (is (
+        let
+          uis = uisOf (lib.recursiveUpdate ciliumNoLan { lanGatewayIp = "192.168.1.195"; });
+        in
+        uis.argocd.exposure == "lan" && uis.ca.exposure == "lan"
+      ) "with its lanGatewayIp, they're lan")
     ]
     ++ lib.concatMap (name: [
       (is (
@@ -331,6 +357,13 @@ in
         longhorn.ui.vpnGroups = [ "nosuch" ];
       } "longhorn.ui: vpnGroups: \"nosuch\" isn't a VPN group") "an unknown VPN group is an error")
       (is (errorsOf { gitops.ui.exposure = "public"; } == [ ]) "Argo CD's public is fine")
+      (is
+        (
+          !(refused { overrides = ciliumNoLan; })
+          && refused { overrides = lib.recursiveUpdate ciliumNoLan { gitops.ui.exposure = "lan"; }; }
+        )
+        "with Cilium's gateway and no lanGatewayIp, the lab renders; only a lan you set needs the lan gateway"
+      )
     ]
   );
 
