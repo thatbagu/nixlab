@@ -218,6 +218,13 @@ in
             # Fewer concurrent operations = gentler on etcd.
             "controller.status.processors" = 10;
             "controller.operation.processors" = 5;
+            # A sync operation that never ends (a hook or a wave that never
+            # becomes healthy) holds the app: Argo CD runs one operation at a
+            # time, so no later commit syncs. After 2 hours it's ended as
+            # Failed (ArgoAppSyncFailed; ArgoAppSyncRunningTooLong fires
+            # after 30 minutes), and the next commit syncs again. Longer than
+            # the slowest fresh cluster's first sync of the app-of-apps.
+            "controller.sync.timeout.seconds" = 7200;
           };
         };
       };

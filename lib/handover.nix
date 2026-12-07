@@ -28,10 +28,14 @@
 #              EMPTY paths (or retired ones: their old data is set aside in
 #              .nixlab-retired-<id>/, or deleted with keepOldData = false);
 #              live data with a pending marker is a conflict: it refuses to
-#              start (exit 3). With empty paths and the data elsewhere (the
-#              marker points away, or there are backups but no marker), it
-#              waits for the other side's retire, up to `wait` seconds,
-#              then starts empty, loudly. With data of its own (or a new
+#              start (exit 3). With empty paths and the data maybe elsewhere
+#              (the marker points away, there are backups but no marker, or
+#              the marker or the backups can't be read: S3 down), it waits
+#              for the other side's retire, looking again and again. It
+#              never starts the app empty then: after `wait` seconds it
+#              holds (NixlabHandoverWaiting, with the reason), either
+#              exiting 4 (holdExit: natively, systemd tries again) or
+#              waiting on, less often. With data of its own (or a new
 #              app) and no marker, it writes one saying the data lives
 #              here (side = this runtime, taken), so the other side knows
 #              to wait for it if the app goes there; data of its own while
@@ -87,8 +91,14 @@ rec {
       oldRepo ? null,
       keepOldData ? true,
       wait ? waitSeconds,
-      # Between two looks at the marker.
+      # Between two looks at the marker (doubling once held, up to 5
+      # minutes).
       poll ? 15,
+      # takeover: after `wait` seconds without the data, exit 4 (natively:
+      # systemd starts it again later, and a boot or switch doesn't wait
+      # forever) instead of waiting on (on Kubernetes: the pod's init
+      # container).
+      holdExit ? false,
       # retire: seconds to wait first (on Kubernetes the app's pod may
       # still be stopping), and with keepOldData = false how long to wait
       # for the takeover before leaving the data (a later run deletes it).
@@ -119,6 +129,7 @@ rec {
       marker="$base"/${e marker}
       old=${e (if oldRepo == null then "" else "${base}/${oldRepo}")}
       keep=${if keepOldData then "1" else "0"} wait=${toString wait} poll=${toString poll}
+      hold_exit=${if holdExit then "1" else "0"}
       settle=${toString settle} delete_wait=${toString deleteWait}
       owner=${e owner} metrics=${e metricsDir} status_dir=${e statusDir}
       stampfile=${e stamp}
@@ -129,8 +140,9 @@ rec {
       say() { printf 'nixlab handover %s %s (%s): %s\n' "$role" "$app" "$side" "$*" >&2; }
       now() { date +%s; }
 
-      waiting=0 conflict=0 timedout=0
-      # report <state> [<detail>]: the status line and the metrics.
+      waiting=0 conflict=0 failed=0 reason=""
+      # report <state> [<detail>]: the status line and the metrics. While
+      # it waits, $reason says for what (the alert shows it).
       report() {
         if [ -n "$status_dir" ]; then
           mkdir -p "$status_dir"
@@ -140,14 +152,40 @@ rec {
           mkdir -p "$metrics"
           l="app=\"$app\",side=\"$side\",role=\"$role\""
           {
-            echo "nixlab_handover_waiting{$l} $waiting"
+            if [ "$waiting" = 1 ]; then
+              echo "nixlab_handover_waiting{$l,reason=\"$reason\"} 1"
+            else
+              echo "nixlab_handover_waiting{$l} 0"
+            fi
             echo "nixlab_handover_conflict{$l} $conflict"
-            echo "nixlab_handover_timeout{$l} $timedout"
+            echo "nixlab_handover_failed{$l} $failed"
             echo "nixlab_handover_last_run_timestamp_seconds{$l} $(now)"
           } > "$metrics/handover-$app-$role.prom.tmp"
           mv "$metrics/handover-$app-$role.prom.tmp" "$metrics/handover-$app-$role.prom"
         fi
       }
+
+      # A run that fails (not a conflict, exit 3, nor a hold, exit 4) says
+      # so: nixlab_handover_failed (natively, systemd tries again); a
+      # failed or held run leaves a .retry file for the unit's
+      # ExecStartPost (natively: start the app once a later run works).
+      on_exit() {
+        rc=$?
+        trap - EXIT
+        case $rc in
+          0 | 3 | 4) ;;
+          *)
+            failed=1 waiting=0
+            report failed "exit $rc" || true
+            say "FAILED (exit $rc): tried again later"
+            ;;
+        esac
+        if [ "$rc" != 0 ] && [ -n "$status_dir" ]; then
+          { mkdir -p "$status_dir" && touch "$status_dir/$app.$role.retry"; } 2>/dev/null || true
+        fi
+        exit "$rc"
+      }
+      trap on_exit EXIT
 
       # entries <dir>: what's in it, but lost+found and data set aside.
       entries() {
@@ -183,8 +221,14 @@ rec {
         if [ "$rc" = 1 ]; then restic -r "$1" init </dev/null >/dev/null; rc=0; fi
         [ "$rc" = 0 ]
       }
+      # has_snapshots <repo>: 0 it has, 1 it hasn't (or doesn't exist), 2
+      # can't tell (S3 down: never "none" then, or an app would start
+      # empty while its data is there).
       has_snapshots() {
-        out=$(restic -r "$1" snapshots --json </dev/null 2>/dev/null) || return 1
+        hrc=0
+        repo_exists "$1" || hrc=$?
+        [ "$hrc" = 0 ] || return "$hrc"
+        out=$(restic -r "$1" snapshots --json </dev/null 2>/dev/null) || return 2
         case $out in *'"id"'*) return 0 ;; esac
         return 1
       }
@@ -197,8 +241,10 @@ rec {
         repo_exists "$marker" || rc=$?
         [ "$rc" = 0 ] || return "$rc"
         if ! out=$(restic -r "$marker" dump latest /marker </dev/null 2>/dev/null); then
-          if has_snapshots "$marker"; then return 2; fi
-          return 1
+          src=0
+          has_snapshots "$marker" || src=$?
+          if [ "$src" = 1 ]; then return 1; fi
+          return 2
         fi
         while IFS='=' read -r k v; do
           case $k in
@@ -341,82 +387,130 @@ rec {
         fi
       }
 
-      takeover() {
+      # look: what the takeover does now ($act), from the marker and the
+      # paths; for "wait", why ($why).
+      look() {
         mrc=0
         read_marker || mrc=$?
         classify
+        act="" why=""
         if [ "$mrc" = 0 ] && [ "$m_side" = "$side" ] && [ "$m_taken" != 1 ]; then
-          if [ "$live" = 1 ]; then
-            conflict=1
-            report conflict "$m_id"
-            say "CONFLICT: handover $m_id from $m_from is waiting for this side, but its paths already have data of their own: not restoring over it, and not starting. Keep this side's data: delete the other side's (or set fresh). Keep the other side's: empty these paths. (docs: Switching an app between Kubernetes and native)"
-            exit 3
-          fi
-          restore
-          return 0
-        fi
+          if [ "$live" = 1 ]; then act=conflict; else act=restore; fi
         # This side handed it over and it was never taken: keep it here.
-        if [ "$mrc" = 0 ] && [ "$m_side" = "$other" ] && [ "$m_taken" != 1 ] && [ "$stamped" = 1 ] && [ "$stamp_id" = "$m_id" ]; then
-          while IFS='|' read -r dir repo; do
-            if [ -n "$dir" ]; then rm -f "$dir/$stampfile"; fi
-          done <<EOF
-      $paths
-      EOF
-          write_marker "$side" "$side" "$m_id" 1 ""
-          report reclaimed "$m_id"
-          say "handover $m_id to $other was never taken: keeping the data here"
-          return 0
-        fi
-        if [ "$live" = 1 ]; then
-          if [ "$mrc" = 0 ] && [ "$m_side" = "$other" ]; then
-            conflict=1
-            report conflict "$m_id"
-            say "CONFLICT: its data was handed over to $other ($m_id), but this side has data of its own, older than that: not starting on it. Keep the newer data: empty these paths (the other side hands it over). Keep these: delete the marker repository $marker. (docs: Switching an app between Kubernetes and native)"
-            exit 3
-          fi
-          if [ "$mrc" = 2 ]; then say "can't read the handover marker: starting with the data here"; fi
-          if [ "$mrc" = 1 ]; then present; fi
-          report ok
-          return 0
-        fi
-        if [ "$mrc" = 0 ] && [ "$m_side" = "$side" ]; then
-          report ok "taken $m_id"
-          return 0
-        fi
+        elif [ "$mrc" = 0 ] && [ "$m_side" = "$other" ] && [ "$m_taken" != 1 ] && [ "$stamped" = 1 ] && [ "$stamp_id" = "$m_id" ]; then
+          act=reclaim
+        elif [ "$live" = 1 ]; then
+          if [ "$mrc" = 0 ] && [ "$m_side" = "$other" ]; then act=older; else act=here; fi
+        elif [ "$mrc" = 0 ] && [ "$m_side" = "$side" ]; then
+          act=taken
         # Empty here: is the app's data somewhere else?
-        expect=0
-        if [ "$mrc" != 1 ]; then
-          expect=1
+        elif [ "$mrc" = 0 ]; then
+          act=wait why=retire-pending
+        elif [ "$mrc" = 2 ]; then
+          act=wait why=marker-unreadable
         else
-          while IFS='|' read -r dir repo; do
-            if [ -n "$repo" ] && has_snapshots "$base/$repo"; then expect=1; fi
+          # No marker: its backups (or the old native layout's) mean its
+          # data lives elsewhere.
+          brc=1
+          repos=$(printf '%s' "$paths" | while IFS='|' read -r dir repo; do
+            if [ -n "$repo" ]; then printf '%s\n' "$base/$repo"; fi
+          done)
+          while IFS= read -r r; do
+            [ -n "$r" ] || continue
+            src=0
+            has_snapshots "$r" || src=$?
+            if [ "$src" = 0 ]; then brc=0; elif [ "$src" = 2 ] && [ "$brc" = 1 ]; then brc=2; fi
           done <<EOF
+      $repos
+      $old
+      EOF
+          case $brc in
+            0) act=wait why=backups-without-marker ;;
+            2) act=wait why=backups-unreadable ;;
+            *) act=new ;;
+          esac
+        fi
+      }
+
+      explain() {
+        case $1 in
+          retire-pending) echo "the marker says its data is on $other, which hasn't handed it over yet" ;;
+          marker-unreadable) echo "the handover marker can't be read (S3 unreachable, or wrong keys?)" ;;
+          backups-without-marker) echo "it has backups but no marker: its data is likely on $other" ;;
+          backups-unreadable) echo "its backups can't be read (S3 unreachable, or wrong keys?)" ;;
+          *) echo "$1" ;;
+        esac
+      }
+
+      takeover() {
+        start=$(now) held=0 delay=$poll said=""
+        while :; do
+          look
+          case $act in
+            restore)
+              waiting=0
+              restore
+              return 0
+              ;;
+            conflict)
+              conflict=1 waiting=0
+              report conflict "$m_id"
+              say "CONFLICT: handover $m_id from $m_from is waiting for this side, but its paths already have data of their own: not restoring over it, and not starting. Keep this side's data: delete the other side's (or set fresh). Keep the other side's: empty these paths. (docs: Switching an app between Kubernetes and native)"
+              exit 3
+              ;;
+            reclaim)
+              while IFS='|' read -r dir repo; do
+                if [ -n "$dir" ]; then rm -f "$dir/$stampfile"; fi
+              done <<EOF
       $paths
       EOF
-          if [ -n "$old" ] && has_snapshots "$old"; then expect=1; fi
-        fi
-        if [ "$expect" = 0 ]; then
-          present
-          report ok new
-          return 0
-        fi
-        waiting=1
-        report waiting
-        say "no data here, and the app's data is elsewhere: waiting up to $wait seconds for the other side to hand it over"
-        deadline=$(($(now) + wait))
-        while [ "$(now)" -lt "$deadline" ]; do
-          sleep "$poll"
-          mrc=0
-          read_marker || mrc=$?
-          if [ "$mrc" = 0 ] && [ "$m_side" = "$side" ] && [ "$m_taken" != 1 ]; then
-            waiting=0
-            restore
-            return 0
+              write_marker "$side" "$side" "$m_id" 1 ""
+              report reclaimed "$m_id"
+              say "handover $m_id to $other was never taken: keeping the data here"
+              return 0
+              ;;
+            older)
+              conflict=1 waiting=0
+              report conflict "$m_id"
+              say "CONFLICT: its data was handed over to $other ($m_id), but this side has data of its own, older than that: not starting on it. Keep the newer data: empty these paths (the other side hands it over). Keep these: delete the marker repository $marker. (docs: Switching an app between Kubernetes and native)"
+              exit 3
+              ;;
+            here)
+              if [ "$mrc" = 2 ]; then say "can't read the handover marker: starting with the data here"; fi
+              if [ "$mrc" = 1 ]; then present; fi
+              report ok
+              return 0
+              ;;
+            taken)
+              report ok "taken $m_id"
+              return 0
+              ;;
+            new)
+              waiting=0
+              present
+              report ok new
+              return 0
+              ;;
+          esac
+          # Wait: never start empty while the data may be elsewhere.
+          waiting=1 reason=$why
+          if [ "$why" != "$said" ]; then
+            if [ "$held" = 1 ]; then report held "$why"; else report waiting "$why"; fi
+            say "no data here, and not starting empty: $(explain "$why"). Waiting for it."
+            said=$why
+          fi
+          if [ "$held" = 0 ] && [ $(($(now) - start)) -ge "$wait" ]; then
+            held=1
+            report held "$why"
+            say "HELD after $wait seconds: $(explain "$why"). Not starting the app EMPTY: it starts once its data comes (or with data you restore into these paths, or with apps.<name>.fresh = true). docs: Switching an app between Kubernetes and native"
+            if [ "$hold_exit" = 1 ]; then exit 4; fi
+          fi
+          sleep "$delay"
+          if [ "$held" = 1 ] && [ "$delay" -lt 300 ]; then
+            delay=$((delay * 2))
+            if [ "$delay" -gt 300 ]; then delay=300; fi
           fi
         done
-        waiting=0 timedout=1
-        report timeout
-        say "TIMED OUT: no handover came within $wait seconds: starting EMPTY (the data stays on the other side and in its backups; docs: Switching an app between Kubernetes and native)"
       }
 
       # keepOldData = false: the retired data goes once the other side has

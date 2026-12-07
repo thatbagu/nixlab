@@ -797,13 +797,34 @@ in
                 pkgs.restic
                 pkgs.coreutils
               ];
+              # Never given up on: a run that fails (S3 down) or holds (its
+              # data not here yet after 30 minutes: exit 4) is tried again,
+              # 1 minute later, then less often (up to 15 minutes); not a
+              # conflict (exit 3: yours to resolve). The one that works
+              # starts the app, whose own start failed with it.
+              unitConfig.StartLimitIntervalSec = 0;
               serviceConfig = resticService // {
                 Type = "oneshot";
                 RemainAfterExit = true;
                 TimeoutStartSec = "${toString (h.waitSeconds / 60 + 10)}min";
+                Restart = "on-failure";
+                RestartSec = "1min";
+                RestartSteps = 4;
+                RestartMaxDelaySec = "15min";
+                RestartPreventExitStatus = 3;
+                ExecStartPost = toString (
+                  pkgs.writeShellScript "nixlab-handover-${a.name}-start" ''
+                    retry=/run/nixlab/handover/${a.name}.takeover.retry
+                    if [ -e "$retry" ]; then
+                      rm -f "$retry"
+                      ${pkgs.systemd}/bin/systemctl start --no-block ${lib.escapeShellArg (unitOf a)}
+                    fi
+                  ''
+                );
               };
               script = handoverScript {
                 role = "takeover";
+                holdExit = true;
                 app = a.name;
                 inherit (e) marker oldRepo keepOldData;
                 # (One owner for the app: its first path's.)
@@ -832,8 +853,20 @@ in
                 pkgs.restic
                 pkgs.coreutils
               ];
+              # A failed run is tried again, 30 seconds later, then less
+              # often (up to 10 minutes), 5 times an hour at most; the timer
+              # starts it again after that (nixlab_handover_failed meanwhile:
+              # NixlabHandoverStuck).
+              unitConfig = {
+                StartLimitIntervalSec = "1h";
+                StartLimitBurst = 5;
+              };
               serviceConfig = resticService // {
                 Type = "oneshot";
+                Restart = "on-failure";
+                RestartSec = "30s";
+                RestartSteps = 5;
+                RestartMaxDelaySec = "10min";
               };
               script = handoverScript {
                 role = "retire";

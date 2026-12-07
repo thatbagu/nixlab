@@ -339,6 +339,33 @@
           annotations.summary = "Argo CD app {{ $labels.name }} has been Progressing for an hour";
         }
         {
+          # Its sync ran out of retries (an hour of attempts) or of time (2
+          # hours: controller.sync.timeout.seconds), from kube-state-metrics
+          # (gitops/argocd). It stays so until the next commit (or a sync by
+          # hand) starts a new one.
+          alert = "ArgoAppSyncFailed";
+          expr = ''nixlab_argocd_app_operation{phase=~"Failed|Error"} == 1'';
+          for = "5m";
+          labels.severity = "warning";
+          annotations = {
+            summary = "Argo CD gave up syncing app {{ $labels.name }} ({{ $labels.phase }})";
+            description = "Its last sync failed after its retries, or ran too long and was stopped. Why: kubectl -n argocd get application {{ $labels.name }} -o jsonpath='{.status.operationState.message}'. Fix it and push (a new commit syncs again), or sync it by hand (docs/troubleshooting.md).";
+          };
+        }
+        {
+          # A sync still going after 30 minutes: retrying something that
+          # keeps failing, or waiting for a hook or a resource that never
+          # becomes healthy. Nothing else syncs this app meanwhile.
+          alert = "ArgoAppSyncRunningTooLong";
+          expr = ''nixlab_argocd_app_operation{phase="Running"} == 1'';
+          for = "30m";
+          labels.severity = "warning";
+          annotations = {
+            summary = "Argo CD has been syncing app {{ $labels.name }} for 30 minutes";
+            description = "Later commits wait for it. Argo CD stops it after 2 hours (then ArgoAppSyncFailed). What it waits for: kubectl -n argocd get application {{ $labels.name }} -o jsonpath='{.status.operationState.message}' (docs/troubleshooting.md).";
+          };
+        }
+        {
           # Flux (gitops.engine = "flux"): an app that doesn't apply or come
           # up healthy, or git that can't be read. Suspended ones (Longhorn,
           # on purpose) are left out. From kube-state-metrics.

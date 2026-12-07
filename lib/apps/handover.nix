@@ -172,7 +172,15 @@ rec {
         "nixlab.dev/handover" = "retire";
       };
       spec = {
+        # A failed run is tried again (Kubernetes' backoff: 10 seconds,
+        # doubling, up to 6 minutes), 6 times; and none runs past 6 hours
+        # (its settle, its snapshots, with keepOldData = false its 2 hours
+        # waiting for the takeover, with room for slow uploads). Then the
+        # Job fails: NixlabHandoverStuck. No ttlSecondsAfterFinished: the
+        # GitOps controller would create it again once deleted, and run it
+        # again (docs/troubleshooting.md).
         backoffLimit = 6;
+        activeDeadlineSeconds = 6 * 3600;
         template = {
           metadata.labels = labels;
           spec = {
