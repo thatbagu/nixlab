@@ -134,7 +134,7 @@ in
       }
       {
         desc = "a backed-up one: move it with nixlab restore --storage-class";
-        succeed = "grep 'myapp/myapp-data is' out | grep -q 'sudo nixlab restore myapp/myapp-data --storage-class longhorn'";
+        succeed = "grep 'myapp/myapp-data is' out | grep -q 'from your machine: nixlab restore --storage-class longhorn myapp/myapp-data'";
       }
       {
         desc = "one without backups: turn them on first, or delete it if its data doesn't matter";

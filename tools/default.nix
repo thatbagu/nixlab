@@ -272,9 +272,9 @@ let
       }
       {
         name = "restore";
-        usage = "nixlab restore [--as-of <time>] [--db] <app> | --db <namespace>/<db> | --all --as-of <time>";
+        usage = "nixlab restore [--as-of <time>] [--db] <app> | --db <namespace>/<db> | --storage-class <class> <app|namespace/claim> | --all --as-of <time>";
         about = "Restore an app from its backups";
-        details = "Its current data is replaced; it's stopped meanwhile and started again. --as-of: the last backup before then (e.g. 2026-12-01T03:00:00Z). --db: back to its database dump (apps that keep one, e.g. Nextcloud, with the app's own repair after it; or a nixlab.database: --db <namespace>/<name>). --all --as-of: every app, after a new cluster. Asks first; --yes doesn't.";
+        details = "Its current data is replaced; it's stopped meanwhile and started again. --as-of: the last backup before then (e.g. 2026-12-01T03:00:00Z). --db: back to its database dump (apps that keep one, e.g. Nextcloud, with the app's own repair after it; or a nixlab.database: --db <namespace>/<name>). --storage-class: move an app's volumes to another storage class (after longhorn.enable changed; the VolumeStorageClassChanged alert says which), as they are now. --all --as-of: every app, after a new cluster. Asks first; --yes doesn't.";
       }
       {
         name = "logs";
