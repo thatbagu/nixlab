@@ -7,6 +7,7 @@
 {
   expect,
   is,
+  baseVars,
   k8sVars,
   labs,
   lib,
@@ -14,6 +15,7 @@
   object,
   pkgs,
   refused,
+  typeVars,
   variants,
 }:
 
@@ -39,8 +41,78 @@ let
     else
       lib.recursiveUpdate monitoring { monitoring.${name}.ui.exposure = "public"; };
 
-  # Single sign-on with monitoring: every UI, behind the login.
-  ssoLab = mkTestLab (lib.recursiveUpdate variants.sso { overrides = monitoring; });
+  # Single sign-on with monitoring: every UI, behind the login. VPN users:
+  # alice (admin), bob (family), carol (admin, disabled), dave (friends,
+  # signing in as "dave-sso").
+  extraUsers = {
+    carol = {
+      ip = "10.0.100.4";
+      group = "admin";
+      publicKeySecret = "alice_wg_public_key";
+      allowedIPs = "10.0.100.0/24";
+      description = "test";
+      enabled = false;
+    };
+    dave = {
+      ip = "10.0.100.5";
+      group = "friends";
+      publicKeySecret = "bob_wg_public_key";
+      allowedIPs = "10.0.100.0/24";
+      description = "test";
+      ssoUser = "dave-sso";
+      enabled = true;
+    };
+  };
+  ssoMonitoring = lib.recursiveUpdate (lib.recursiveUpdate ssoOverrides monitoring) {
+    wireguardUsers = extraUsers;
+  };
+  ssoLab = mkTestLab (lib.recursiveUpdate variants.sso { overrides = ssoMonitoring; });
+  warningsOf =
+    overrides:
+    (typeVars {
+      vars = lib.recursiveUpdate baseVars overrides;
+      extraCatalog = null;
+    }).warnings;
+  # Every object of the render.
+  allObjects = lab: lib.concatMap (a: a.objects) (lib.attrValues lab.nixidyEnv.config.applications);
+  protectedHosts = map host unauthenticated;
+  # A rule that only redirects (HTTP to HTTPS): it serves nothing.
+  redirectOnly =
+    r:
+    (r.backendRefs or [ ]) == [ ]
+    && (r.filters or [ ]) != [ ]
+    && lib.all (f: f.type == "RequestRedirect") r.filters;
+  hasLogin =
+    r:
+    lib.any (f: f.type == "ExtensionRef" && f.extensionRef.name == "nixlab-admin-login") (
+      r.filters or [ ]
+    );
+  emailsOf = lab: (object lab "admin-login" "ConfigMap" "admin-login-emails").data.emails;
+  loginEmails = emailsOf ssoLab;
+  # A family device signing in as alice (sharing her ssoUser), and frank,
+  # an admin with an identity of his own.
+  sharedOverrides = lib.recursiveUpdate ssoMonitoring {
+    wireguardUsers = {
+      eve = {
+        ip = "10.0.100.6";
+        group = "family";
+        publicKeySecret = "bob_wg_public_key";
+        allowedIPs = "10.0.100.0/24";
+        description = "test";
+        ssoUser = "alice";
+        enabled = true;
+      };
+      frank = {
+        ip = "10.0.100.7";
+        group = "admin";
+        publicKeySecret = "alice_wg_public_key";
+        allowedIPs = "10.0.100.0/24";
+        description = "test";
+        enabled = true;
+      };
+    };
+  };
+  sharedLab = mkTestLab (lib.recursiveUpdate variants.sso { overrides = sharedOverrides; });
   objectsOf = lab: app: lab.nixidyEnv.config.applications.${app}.objects or [ ];
   routeIn =
     lab: app: name:
@@ -469,4 +541,167 @@ in
         kill $pid
         touch $out
       '';
+
+  # Being signed in isn't enough: only the admin group gets past the login,
+  # and nothing serves the protected hosts around it.
+  web-uis-admin-only = expect "web-uis-admin-only" (
+    [
+      # (1) Who the rendered login lets in.
+      (is
+        (
+          loginEnv.OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE == "/etc/oauth2-proxy/emails"
+          && !(loginEnv ? OAUTH2_PROXY_EMAIL_DOMAINS)
+          && !(loginEnv ? OAUTH2_PROXY_ALLOWED_GROUPS)
+          &&
+            lib.any (m: m.mountPath == "/etc/oauth2-proxy")
+              (lib.head loginDeployment.containers).volumeMounts
+        )
+        "the login admits by its emails file alone (no email domain, which would let in anyone Dex knows)"
+      )
+      (is (lib.hasInfix "alice@auth.${domain}\n" loginEmails) "the admin group's user (alice) is in it, as single sign-on names her")
+      (is (!(lib.hasInfix "bob@" loginEmails)) "the family group's user (bob) isn't")
+      (is (
+        !(lib.hasInfix "dave" loginEmails)
+      ) "the friends group's user (dave, signing in as dave-sso) isn't")
+      (is (!(lib.hasInfix "carol@" loginEmails)) "a disabled admin user (carol) isn't")
+      (is (loginEmails == "alice@auth.${domain}\n") "nobody else is")
+      (is (
+        !(lib.any (lib.hasInfix "admin group") (warningsOf ssoMonitoring))
+        && lib.any (lib.hasInfix "let in the admin group's VPN users, and it has none") (
+          warningsOf (
+            lib.recursiveUpdate ssoMonitoring {
+              wireguardUsers.alice.enabled = false;
+            }
+          )
+        )
+        &&
+          (k8sVars (lib.recursiveUpdate ssoMonitoring { wireguardUsers.alice.enabled = false; }))
+          .adminLogin.emails == [ ]
+      ) "with no enabled admin user, the login lets nobody in, and a warning says so")
+      # An identity an admin shares with a device outside the admin group
+      # fails closed.
+      (is
+        (!(lib.hasInfix "alice@" (emailsOf sharedLab)) && emailsOf sharedLab == "frank@auth.${domain}\n")
+        "a family device sharing alice's ssoUser: that identity isn't admitted (frank, an admin of his own, still is)"
+      )
+      (is (
+        (k8sVars sharedOverrides).adminLogin.sharedAdminIdentities == {
+          alice = [
+            "alice"
+            "eve"
+          ];
+        }
+        && lib.any (
+          w: lib.hasInfix "leaves out the single sign-on identity \"alice\"" w && lib.hasInfix "alice, eve" w
+        ) (warningsOf sharedOverrides)
+      ) "and a warning names the identity and the users sharing it")
+      (is (
+        (k8sVars (lib.recursiveUpdate sharedOverrides { wireguardUsers.eve.enabled = false; }))
+        .adminLogin.emails == [
+          "alice@auth.${domain}"
+          "frank@auth.${domain}"
+        ]
+      ) "a disabled device sharing it doesn't count")
+    ]
+    # (2) Every route for the protected hosts goes through the login, on
+    # every rule; nothing else serves them.
+    ++ map (
+      h:
+      let
+        routes = lib.filter (
+          o:
+          lib.elem o.kind [
+            "HTTPRoute"
+            "TLSRoute"
+            "GRPCRoute"
+            "TCPRoute"
+          ]
+          && lib.elem h (o.spec.hostnames or [ ])
+        ) (allObjects ssoLab);
+      in
+      is (
+        routes != [ ] && lib.all (r: r.kind == "HTTPRoute" && lib.all hasLogin r.spec.rules) routes
+      ) "${h}: every route serving it is an HTTPRoute with the login on every rule"
+    ) protectedHosts
+    ++ [
+      (is
+        (lib.all (
+          o:
+          !(lib.elem o.kind [
+            "HTTPRoute"
+            "TLSRoute"
+            "GRPCRoute"
+            "TCPRoute"
+          ])
+          || (o.spec.hostnames or [ ]) != [ ]
+          || lib.all redirectOnly o.spec.rules
+        ) (allObjects ssoLab))
+        "no route without hostnames (one that would match every host) serves anything but the HTTPS redirect"
+      )
+      (is (lib.all (
+        o:
+        !(lib.elem o.kind [
+          "HTTPRoute"
+          "TLSRoute"
+          "GRPCRoute"
+          "TCPRoute"
+        ])
+        || lib.all (n: !(lib.hasPrefix "*" n)) (o.spec.hostnames or [ ])
+      ) (allObjects ssoLab)) "no wildcard route that would cover them")
+      (is
+        (
+          let
+            inherit ((object ssoLab "traefik" "Gateway" "nixlab").spec) listeners;
+          in
+          lib.all (
+            h:
+            lib.all (l: l.protocol == "HTTPS") (lib.filter (l: (l.hostname or null) == h) listeners)
+            && !(lib.elem h ssoLab.nixidyEnv.config.nixlab.gateway.passthroughHosts)
+            && !(lib.elem h ssoLab.nixidyEnv.config.nixlab.gateway.vpnHosts)
+          ) protectedHosts
+        )
+        "their listeners are HTTPS ones (no TLS passthrough around the gateway), and the VPN doesn't serve them either"
+      )
+    ]
+    # (3) login = true with exposure = "public": only with the login.
+    ++ lib.concatMap (
+      name:
+      let
+        asked =
+          if name == "longhorn" then
+            {
+              longhorn.ui = {
+                login = true;
+                exposure = "public";
+              };
+            }
+          else
+            lib.recursiveUpdate monitoring {
+              monitoring.${name}.ui = {
+                login = true;
+                exposure = "public";
+              };
+            };
+        withSso = lib.recursiveUpdate ssoMonitoring asked;
+        ui = (k8sVars withSso).webUis.${name};
+      in
+      [
+        (is
+          (
+            errorsOf withSso == [ ]
+            && ui.exposure == "public"
+            && ui.login
+            && (k8sVars withSso).adminLogin.exposure == "public"
+            && (k8sVars withSso).adminLogin.emails == [ "alice@auth.${domain}" ]
+          )
+          "${name}: login = true with exposure = \"public\" is allowed, behind the admin-only login (which is public too)"
+        )
+        (is (
+          hasError asked "${settingOf name}.login needs single sign-on"
+          && hasError asked "never public without nixlab's login"
+          && refused { overrides = asked; }
+        ) "${name}: the same without single sign-on is refused (no login to be behind)")
+      ]
+    ) unauthenticated
+  );
 }

@@ -7,7 +7,8 @@
     "enable": false,
     "exposure": "lan",
     "host": "admin-login.yourdomain.example.com",
-    "name": "admin-login"
+    "name": "admin-login",
+    "sharedAdminIdentities": {}
   },
   "apiServer": "192.168.1.1",
   "argocd": true,

@@ -291,6 +291,17 @@ let
       groups = null;
     };
   };
+  # The enabled VPN users by the identity single sign-on gives them
+  # (several devices may share one): [{ name; admin; }] each (adminLogin).
+  adminLoginIdentities = lib.mapAttrs (_: map (u: removeAttrs u [ "id" ])) (
+    builtins.groupBy (u: u.id) (
+      lib.mapAttrsToList (name: u: {
+        inherit name;
+        id = d.sso.identityOf name u;
+        admin = (u.group or null) == "admin";
+      }) (lib.filterAttrs (_: u: u.enabled or false) d.wireguardUsers)
+    )
+  );
   # The login works with single sign-on (Dex), behind Traefik (a forward-auth
   # middleware) with HTTPS (its cookie is Secure).
   loginAvailable =
@@ -327,7 +338,9 @@ let
           s.groups
         else
           null;
-      login = wantsLogin && d.exposure.routed exposure;
+      # Only where the login can be: asked for without it, it isn't (and
+      # webUiChecks refuse the setting, and public without it).
+      login = wantsLogin && loginAvailable && d.exposure.routed exposure;
     };
   webUiChecks = lib.concatLists (
     lib.mapAttrsToList (
@@ -532,7 +545,7 @@ in
       # own: behind nixlab's (adminLogin) on "lan" with single sign-on,
       # otherwise "vpn" for the admin group, never "public" without it.
       webUis = raw "By UI (argocd, longhorn, prometheus, alertmanager, ca): { enable; host; exposure; vpnGroups; login; setting; }: whether it's routed, at which host, its level, the VPN groups it lets in (exposure = \"vpn\"), whether it's behind the login, and where it's set.";
-      adminLogin = raw "The login in front of the web UIs without their own (sso.enable): { enable; name; host; exposure; clientId; emails; }: oauth2-proxy at https://admin-login.<domain>, a client of Dex, letting in the admin group's VPN users (by the email single sign-on gives them).";
+      adminLogin = raw "The login in front of the web UIs without their own (sso.enable): { enable; name; host; exposure; clientId; emails; sharedAdminIdentities; }: oauth2-proxy at https://admin-login.<domain>, a client of Dex, letting in the admin group's VPN users (by the email single sign-on gives them), never an identity a user outside the admin group shares (sharedAdminIdentities: those, by identity, with the users sharing them).";
 
       backups = raw "backups, with the target parsed: isS3, isNfs, nfsServer, nfsPath, offsiteParsed, needsS3Keys, s3EndpointInUse, appsRepository, s3Location, etcdSnapshots, needsMaintenance, keysFile, errors.";
       monitoring = raw "monitoring (unset settings left out).";
@@ -596,6 +609,14 @@ in
             lib.mapAttrsToList (_: ui: ui.setting) (lib.filterAttrs (_: ui: ui.enable && ui.login) d.webUis)
           )
         }) let in the admin group's VPN users, and it has none: give yourself a VPN user in it (nixlab add-wg-user <name> --group admin)"
+      # An admin's identity shared with a device outside the admin group:
+      # left out of the login (it fails closed), so say why.
+      ++ lib.optionals d.adminLogin.enable (
+        lib.mapAttrsToList (
+          id: users:
+          "the login in front of the web UIs leaves out the single sign-on identity \"${id}\": it's shared by ${lib.concatStringsSep ", " users} (wireguardUsers.<name>.ssoUser, or the user's name), not all of them in the admin group, so none of them gets in. Give the admin devices an ssoUser of their own"
+        ) d.adminLogin.sharedAdminIdentities
+      )
       ++
         lib.optional (au.enable && au.mode == "nightly" && au.allowReboot && outside != [ ])
           "autoUpgrade: the nightly upgrade of ${
@@ -1017,11 +1038,19 @@ in
           exposure = if lib.any (ui: ui.exposure == "public") behind then "public" else "lan";
           clientId = "admin-login";
           # The admin group's enabled VPN users, as single sign-on names them
-          # (the VPN's Caddy vouches for <ssoUser>@auth.<domain>).
-          emails = lib.sort lib.lessThan (
-            lib.mapAttrsToList (name: u: "${d.sso.identityOf name u}@${d.sso.host}") (
-              lib.filterAttrs (_: u: (u.enabled or false) && (u.group or null) == "admin") d.wireguardUsers
-            )
+          # (the VPN's Caddy vouches for <ssoUser>@auth.<domain>). Fails
+          # closed: an identity any enabled user outside the admin group
+          # shares (several devices may sign in as one ssoUser) is left out,
+          # or that device would get in as the admin (sharedAdminIdentities
+          # warns).
+          emails = map (id: "${id}@${d.sso.host}") (
+            lib.attrNames (lib.filterAttrs (_: users: lib.all (u: u.admin) users) adminLoginIdentities)
+          );
+          # Such identities: { <ssoUser> = [ the users sharing it ]; }.
+          sharedAdminIdentities = lib.mapAttrs (_: users: map (u: u.name) users) (
+            lib.filterAttrs (
+              _: users: lib.any (u: u.admin) users && !(lib.all (u: u.admin) users)
+            ) adminLoginIdentities
           );
         };
 
