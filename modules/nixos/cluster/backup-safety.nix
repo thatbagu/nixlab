@@ -88,6 +88,13 @@ let
       ];
     inherit offsite;
     lockDays = b.immutable.days;
+    # A removed app's repositories (cleanup.backups); the apps' namespaces,
+    # the render's and those of backups.apps.volumes, are never a removed
+    # app's, nor (with Kubernetes) the cluster's.
+    removed = { inherit (userVars.cleanup.backups) delete afterDays; };
+    inUseNamespaces =
+      config.nixlab.renderedNamespaces ++ map (v: lib.head (lib.splitString "/" v)) b.apps.volumes;
+    liveNamespaces = derived.kube;
     etcdFolder = if etcd != null then "${etcd.bucket}/${etcd.folder}" else null;
     k3sFlags = config.services.k3s.extraFlags;
     inherit (config.services.k3s) tokenFile;

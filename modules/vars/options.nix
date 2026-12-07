@@ -71,6 +71,12 @@ let
       type = types.ints.unsigned;
       inherit default description;
     };
+  days =
+    description: default:
+    mkOption {
+      type = types.ints.positive;
+      inherit default description;
+    };
   nullStr =
     description:
     mkOption {
@@ -678,6 +684,25 @@ in
             };
           };
     };
+    cleanup =
+      section
+        "What a removed app leaves behind: its volumes and backups. Unused namespaces nixlab made, and Pi-hole records of names no route has, go by themselves."
+        {
+          volumes =
+            section
+              "A removed app's volumes (Kubernetes): the OrphanedVolume alert names each one a day after its app went."
+              {
+                delete = enable "Delete them afterDays after their app went, each once a final per-app backup of it succeeded (backups.apps; without per-app backups, never). Off: you delete them (or keep one: kubectl annotate pvc <name> nixlab.dev/keep=true)." false;
+                afterDays = days "How long a removed app's volume stays before it may be deleted." 14;
+              };
+          backups =
+            section
+              "A removed app's backups: its per-app restic repositories (backups.apps), Longhorn's backups of its deleted volumes (backups.enable). The RemovedAppBackups alert lists them."
+              {
+                delete = enable "Delete them once their newest backup is afterDays old (never with backups.immutable: Object Lock forbids it). Off: you delete them." false;
+                afterDays = days "How old a removed app's newest backup is before its backups may be deleted." 30;
+              };
+        };
     monitoring = section "Prometheus, Alertmanager and (full flavor) Grafana (docs: Monitoring)." {
       enable = enable "Run monitoring." false;
       node = coreNode "Prometheus and Alertmanager" "It scrapes every node's exporters, which accept its address only.";

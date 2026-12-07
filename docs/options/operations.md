@@ -1,6 +1,6 @@
 # Backups and monitoring
 
-Backups of your volumes, and alerts when something goes wrong. All of these go in `vars.nix`.
+Backups of your volumes, alerts when something goes wrong, and what a removed app leaves behind. All of these go in `vars.nix`.
 
 <!-- Generated from modules/vars/options.nix (nix build .#options-doc): don't edit by hand. -->
 
@@ -106,5 +106,21 @@ Prometheus, Alertmanager and (full flavor) Grafana (docs: Monitoring). More in t
   <br>*string*, default `"15d"`
 - **`monitoring.storage`**: Prometheus' volume size.
   <br>*string*, default `"20Gi"`
+
+
+## `cleanup`
+
+What a removed app leaves behind: its volumes and backups. Unused namespaces nixlab made, and Pi-hole records of names no route has, go by themselves (docs: Troubleshooting, "After removing an app"). More in the [guide](../troubleshooting.md#after-removing-an-app).
+
+- **`cleanup.backups`**: A removed app's backups: its per-app restic repositories (backups.apps), Longhorn's backups of its deleted volumes (backups.enable). The RemovedAppBackups alert lists them.
+- **`cleanup.backups.afterDays`**: How old a removed app's newest backup is before its backups may be deleted.
+  <br>*positive integer, meaning &gt;0*, default `30`
+- **`cleanup.backups.delete`**: Delete them once their newest backup is afterDays old (never with backups.immutable: Object Lock forbids it). Off: you delete them (docs: Troubleshooting).
+  <br>*boolean*, default `false`
+- **`cleanup.volumes`**: A removed app's volumes (Kubernetes): the OrphanedVolume alert names each one a day after its app went.
+- **`cleanup.volumes.afterDays`**: How long a removed app's volume stays before it may be deleted.
+  <br>*positive integer, meaning &gt;0*, default `14`
+- **`cleanup.volumes.delete`**: Delete them afterDays after their app went, each once a final per-app backup of it succeeded (backups.apps; without per-app backups, never). Off: you delete them (or keep one: kubectl annotate pvc &lt;name&gt; nixlab.dev/keep=true).
+  <br>*boolean*, default `false`
 
 
