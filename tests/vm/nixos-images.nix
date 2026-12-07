@@ -280,7 +280,7 @@ testLib.mkVmTest {
         }
         {
           desc = "it went straight to the switch, and remembers the commit (once per commit)";
-          succeed = "! grep -q '^boot' /run/test-rebuild.log && [ \"$(cat /var/lib/nixlab/image-upgrade)\" = c1 ] && journalctl -u nixos-upgrade | grep -c 'Targeted: a catalog image' >/dev/null";
+          succeed = "! grep -q '^boot' /run/test-rebuild.log && [ \"$(cat /var/lib/nixlab/image-upgrade)\" = \"c1 0 0\" ] && journalctl -u nixos-upgrade | grep -c 'Targeted: a catalog image' >/dev/null";
         }
         {
           desc = "the image is back, and the pod runs again";
