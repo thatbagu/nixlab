@@ -54,7 +54,8 @@ in
         global.affinity = preferWorkers;
         # Chart 10 creates Argo CD's NetworkPolicies by default. Under Cilium
         # they held bootstrap up (27 minutes, against 7): off, as before
-        # chart 10. Argo CD is reached only inside the cluster.
+        # chart 10. Argo CD is reached inside the cluster, and through the
+        # gateway when web UIs are on (modules/k8s/platform/core/web-uis.nix).
         global.networkPolicy.create = false;
 
         # KSOPS (platform/core/secrets.nix), as Argo CD's sidecar plugin: a
