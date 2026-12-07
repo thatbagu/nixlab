@@ -102,18 +102,21 @@ in
 
   # Extend every application with a sync wave and homelab defaults.
   nixidy.applicationImports = [
-    # Every app (the app-of-apps too) keeps retrying a failed sync, every
-    # minute at most, instead of giving up after Argo CD's 5 attempts: on a
-    # fresh cluster the waves wait for images, certificates and each other
-    # for a while. The app-of-apps creates the next wave's Applications only
-    # once the previous wave is healthy, so its wait between attempts adds
-    # straight to how long a new cluster takes (with 5 minutes, often half
-    # an hour; the bootstrap VM tests timed out on it).
+    # Every app (the app-of-apps too) retries a failed sync every minute at
+    # most, not after Argo CD's 5 minutes: on a fresh cluster the waves wait
+    # for images, certificates and each other for a while. The app-of-apps
+    # creates the next wave's Applications only once the previous wave is
+    # healthy, so its wait between attempts adds straight to how long a new
+    # cluster takes (with 5 minutes, often half an hour; the bootstrap VM
+    # tests timed out on it). But not forever: after an hour of attempts
+    # (60) the sync ends as Failed (ArgoAppSyncFailed), so a sync that can't
+    # work doesn't hold the app; the next commit starts a fresh one (Argo
+    # CD's automated sync tries each new revision once more).
     (
       { lib, ... }:
       {
         syncPolicy.retry = lib.mkDefault {
-          limit = -1;
+          limit = 60;
           backoff = {
             duration = "15s";
             factor = 2;

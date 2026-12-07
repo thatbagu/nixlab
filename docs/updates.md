@@ -130,7 +130,7 @@ That run is **targeted**, unlike the nightly one:
 - **It doesn't wait** for the nodes before it (they have no reason to upgrade), and builds `main` as it is, not the commit the node before it built. **A held rollout still stops it:** if a node before it failed its upgrade, it doesn't build.
 - **It switches, never reboots:** a new kernel waits for the nightly run's reboot (in the window, drained, in order).
 - **The nightly rollout isn't affected:** the node's record (`nixlab.dev/upgrade`) keeps its last nightly start, so neither this node nor the ones after it count the run as a step of tonight's rollout. Only a failure shows: it's recorded as failed, which holds the next nodes as a failed nightly run would.
-- **At most once per commit of `main`** (the commit is in `/var/lib/nixlab/image-upgrade`), never while `nixos-upgrade` runs, and not again for a commit whose run failed: then `NixlabUpgradeFailed` fires (and the pod keeps waiting until the next commit, `nix run .#upgrade`, or the night).
+- **At most once per commit of `main`** (the commit is in `/var/lib/nixlab/image-upgrade`), never while `nixos-upgrade` runs. A failed run fires `NixlabUpgradeFailed` and is tried again 5 minutes later, then 10, 20, 40, and every hour after that (`main`'s commit by then), until one works; after 3 failures in a row, `NixlabImageSwitchFailing` names the node and the image. The pod waits meanwhile (or `nix run .#upgrade`).
 
 **The trade-off:** the node switches to *all* of `main`, not only the new image. Other changes you pushed since its last upgrade reach that node then (a switch, mid-day) rather than at night. To keep every node change for the night, turn it off; the new app's pod then waits for the nightly upgrade, or `nix run .#upgrade`:
 

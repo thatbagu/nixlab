@@ -45,13 +45,16 @@ On top of the chart's standard alerts (node down, disk or memory filling up, pod
 | `ArgoAppDegraded` / `ArgoAppOutOfSync` | a deployed app is unhealthy for 15 minutes / a push hasn't been applied for 30 minutes (Longhorn, which waits for a safe moment, is left out: `LonghornUpdateHeld`) |
 | `ArgoAppSyncUnknown` | Argo CD can't compare an app with git for 30 minutes (a comparison error: a manifest that doesn't render, a repo it can't read) |
 | `ArgoAppProgressingTooLong` | an app has been Progressing for an hour (a rollout that never becomes ready, a volume that never binds) |
+| `ArgoAppSyncFailed` / `ArgoAppSyncRunningTooLong` | Argo CD gave up syncing an app (an hour of retries, or a sync stopped after 2 hours: the next commit syncs again) / a sync has been running for 30 minutes ([Troubleshooting](./troubleshooting.md#apps)) |
 | `FluxNotReady` | with Flux: an app's Kustomization (or the GitRepository) hasn't been Ready for 15 minutes (the suspended Longhorn is left out) |
 | `NixlabUpgradeFailed` / `NixlabUpgradeNotRunning` | a node's upgrade failed (`journalctl -u nixos-upgrade` on it; with continuous deploys, a commit that doesn't build counts too: `journalctl -u comin`) / its nightly upgrade hasn't run for 3 days |
 | `NixlabUpgradeHeld` / `NixlabUpgradeSkipped` | a node didn't upgrade because a node before it failed (the rollout stops there) / a node skipped its nightly upgrade 3 times in a row: the nodes before it weren't done in time, or its pods couldn't leave before a reboot ([Updates](./updates.md#one-node-at-a-time-for-real)) |
+| `NixlabImageSwitchFailing` | a node's switch for a missing catalog image failed 3 times in a row (it names the node and the image; it goes on trying, every hour at most: [Troubleshooting](./troubleshooting.md#a-node)) |
 | `NixlabCatalogImageMissing` | a catalog app's NixOS image isn't on its node yet (the pod in `ErrImageNeverPull` for 15 minutes): the nodes build it when they switch, and the node switches by itself within minutes ([autoUpgrade.imageSwitch](./updates.md#a-missing-catalog-image-switches-the-node)), so this means that switch failed (`journalctl -u nixlab-image-upgrade -u nixos-upgrade` on the node) or is off: run `nix run .#upgrade` |
 | `NixlabNativeAppDown` | a [native app](./without-kubernetes.md) stopped, for 5 minutes |
 | `OrphanedVolume` / `OrphanedVolumeFinalBackupFailed` | a removed app's volume has been left for a day (it names the namespace, volume and size) / its final backup before the master deletes it (`cleanup.volumes.delete`) failed ([After removing an app](./troubleshooting.md#after-removing-an-app)) |
 | `RemovedAppBackups` / `RemovedAppLonghornBackups` | info: a removed app's per-app repository / Longhorn's backups of a deleted volume, newest backup `cleanup.backups.afterDays` old, kept (`cleanup.backups.delete` is off, Object Lock forbids deleting, or deleting failed) |
+| `NixlabHandoverWaiting` / `NixlabHandoverStuck` / `NixlabHandoverConflict` | an app switched between Kubernetes and native has waited 30 minutes for its data and doesn't start (with the reason) / a handover step keeps failing / it has data of its own where a handover waits ([Troubleshooting](./troubleshooting.md#apps)) |
 
 The light flavor's essential standard alerts (the full flavor has the chart's equivalents) include:
 
