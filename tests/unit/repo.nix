@@ -25,7 +25,9 @@
       | grep -vE '^docs/nextcloud\.md:.*built-in'; then
       echo "the built-in Nextcloud is still referred to (above)"; exit 1
     fi
-    [ ! -e modules/k8s/apps/nextcloud.nix ] && [ ! -e pins/charts/nextcloud ]
+    if [ -e modules/k8s/apps/nextcloud.nix ] || [ -e pins/charts/nextcloud ]; then
+      echo "the built-in Nextcloud's module or chart is still there"; exit 1
+    fi
     touch $out
   '';
 
