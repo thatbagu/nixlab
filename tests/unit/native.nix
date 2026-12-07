@@ -120,7 +120,7 @@
         (
           lib.hasInfix "meta l4proto tcp ct status dnat ct direction original ct original proto-dst { 8080 } jump restrict" m.networking.nftables.tables.nixlab-native.content
           && lib.hasInfix "ip saddr 192.168.1.10 return" m.networking.nftables.tables.nixlab-native.content
-          && lib.hasInfix "ip6 saddr ::1 return\ndrop" m.networking.nftables.tables.nixlab-native.content
+          && lib.hasInfix "ip6 saddr ::1 return\n  drop\n" m.networking.nftables.tables.nixlab-native.content
         )
         "a container app's published port is kept to the lab's own machines (Podman forwards it past the input rules)"
       )
