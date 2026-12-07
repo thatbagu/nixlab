@@ -78,7 +78,7 @@ Any S3-compatible service works: AWS S3, Backblaze B2, Cloudflare R2, Wasabi, Mi
    kubectl -n myapp delete job dump-now
    ```
 
-The Longhorn UI (`kubectl -n longhorn-system port-forward svc/longhorn-frontend 8000:80`) shows every volume's backups under **Backup**.
+The Longhorn UI (`https://longhorn.<domain>`: [who reaches it](./services.md#the-platforms-web-uis)) shows every volume's backups under **Backup**.
 
 ## Restoring
 

@@ -182,7 +182,7 @@ Nothing to run: on its first boot the master installs Argo CD (from the same ren
 nixlab status   # every node, the apps, certificates, backups, volumes
 ```
 
-Every app should end up `Synced` and `Healthy` within a few minutes; Longhorn syncs by hand on purpose (sync it once from the Argo CD UI, `kubectl -n argocd port-forward svc/argocd-server 8080:443`; the initial password is in the `argocd-initial-admin-secret` Secret). If an app shows a repository error, check `gitRepository` and that the render workflow ran. Without Cloudflare, trust nixlab's certificate authority on your devices once ([Services: cert-manager](./services.md#cert-manager)).
+Every app should end up `Synced` and `Healthy` within a few minutes; Longhorn syncs by hand on purpose (sync it once from the Argo CD UI at `https://argocd.<domain>`, user `admin`, its first password in the `argocd-initial-admin-secret` Secret). If an app shows a repository error, check `gitRepository` and that the render workflow ran. Without Cloudflare, trust nixlab's certificate authority on your devices once: open `https://ca.<domain>` on each, or `nixlab ca --out nixlab-ca.crt` ([Services: cert-manager](./services.md#cert-manager)).
 
 Then: more nodes ([Adding Nodes](./adding-nodes.md)), VPN users (`nixlab add-wg-user alice`), and apps ([after the wizard](#after-the-wizard) lists them).
 

@@ -67,9 +67,13 @@ in
     ./platform/core/backups.nix
     ./platform/core/app-backups.nix
     ./platform/core/monitoring.nix
+    # Argo CD's, Longhorn's, Prometheus' and Alertmanager's UIs on routes.
+    ./platform/core/web-uis.nix
     ./platform/dns/pihole.nix
     ./platform/dns/externaldns.nix
     ./platform/dns/cert-manager.nix
+    # The internal CA's certificate to download (https://ca.<domain>).
+    ./platform/dns/ca-page.nix
     ./platform/dns/ddns.nix
     ./platform/vpn
     # Built-in optional apps.

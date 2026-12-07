@@ -35,6 +35,13 @@ How the manifests reach the cluster. More in the [guide](../architecture.md#kube
   <br>*boolean*, default `profile != "single"`
 - **`gitops.engine`**: The GitOps controller: Argo CD (with its web UI) or Flux (lighter, no UI).
   <br>*one of "argocd", "flux"*, default `"argocd"`
+- **`gitops.ui`**: Argo CD's web UI at https://argocd.&lt;domain&gt; (on Kubernetes; docs: Services, "The platform's web UIs").
+- **`gitops.ui.enable`**: Route it.
+  <br>*boolean*, default `true`
+- **`gitops.ui.exposure`**: Who can reach it: "lan" (your LAN and the VPN), "vpn" (only VPN users), "public" (anyone) or "none" (no route). Default: "lan" (it has its own login); with the tunnel, "vpn" for the admin group ("none" without the VPN).
+  <br>*null or one of "public", "lan", "vpn", "none"*, default `null`
+- **`gitops.ui.vpnGroups`**: With exposure = "vpn": only these VPN groups' users get in. Default: [ "admin" ].
+  <br>*null or (list of string)*, default `null`
 
 
 ## `metallb`
@@ -53,6 +60,15 @@ Longhorn: volumes replicated across nodes.
   <br>*boolean*, default `true`
 - **`longhorn.enable`**: Off: k3s' local-path storage (a volume lives on one node).
   <br>*boolean*, default `profile != "single" && kubernetes.enable`
+- **`longhorn.ui`**: Longhorn's web UI (volumes and backups: it can delete them) at https://longhorn.&lt;domain&gt; (on Kubernetes; docs: Services, "The platform's web UIs").
+- **`longhorn.ui.enable`**: Route it.
+  <br>*boolean*, default `true`
+- **`longhorn.ui.exposure`**: Who can reach it: "lan" (your LAN and the VPN), "vpn" (only VPN users), "public" (anyone) or "none" (no route). Default: "lan" behind the login with single sign-on (sso.enable, with Traefik), otherwise "vpn" for the admin group ("none" without the VPN). Never "public" without the login: it has no login of its own.
+  <br>*null or one of "public", "lan", "vpn", "none"*, default `null`
+- **`longhorn.ui.login`**: Behind nixlab's login (with exposure "lan" or "public"): single sign-on through Dex, letting in the admin group's VPN users (they log in over the VPN once; the session then works on your LAN too). Needs sso.enable and Traefik. Default: on when those are.
+  <br>*null or boolean*, default `null`
+- **`longhorn.ui.vpnGroups`**: With exposure = "vpn": only these VPN groups' users get in. Default: [ "admin" ].
+  <br>*null or (list of string)*, default `null`
 
 
 ## `ingress`
@@ -69,6 +85,11 @@ The gateway (Gateway API): https://&lt;app&gt;.&lt;domain&gt;.
 
 cert-manager: TLS certificates.
 
+- **`certManager.caPage`**: With the internal CA (no Cloudflare), on Kubernetes: https://ca.&lt;domain&gt;, the CA's certificate to download (the certificate only, never a key) and how to trust it on your devices. `nixlab ca` fetches it too.
+- **`certManager.caPage.enable`**: Serve the page.
+  <br>*boolean*, default `true`
+- **`certManager.caPage.exposure`**: Who can reach it: "lan", "vpn", "public" or "none". Default: "lan" (with the tunnel, "vpn"; "none" without the VPN).
+  <br>*null or one of "public", "lan", "vpn", "none"*, default `null`
 - **`certManager.enable`**: Issue certificates (Let's Encrypt with Cloudflare, otherwise an internal CA).
   <br>*boolean*, default `kubernetes.enable`
 

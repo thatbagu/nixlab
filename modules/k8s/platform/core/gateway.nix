@@ -480,6 +480,13 @@ in
               type = lib.types.bool;
               default = false;
             };
+            # One of nixlab's own pages with a setting of its own (the web
+            # UIs, the CA's page, their login: web-uis.nix, ca-page.nix);
+            # one without (setting = null) is too.
+            platform = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+            };
             # exposure = "vpn": who the VPN's Caddy lets in (null: every VPN
             # user).
             vpnGroups = lib.mkOption {

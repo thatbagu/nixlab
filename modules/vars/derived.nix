@@ -239,7 +239,134 @@ let
       ++ map (id: check false "sso.clients: the id \"${id}\" is used more than once") (
         lib.attrNames (lib.filterAttrs (_: same: builtins.length same > 1) (builtins.groupBy (id: id) ids))
       )
+      ++ [
+        (check (!(builtins.elem d.adminLogin.clientId ids))
+          "sso.clients: \"${d.adminLogin.clientId}\" is the client of nixlab's login in front of the web UIs (adminLogin): pick another id"
+        )
+      ]
     );
+
+  # The platform's web UIs (webUis): each one's level and login, from its
+  # settings (gitops.ui, longhorn.ui, ...; certManager.caPage).
+  #   on               whether what it shows runs
+  #   unauthenticated  it has no login of its own: nixlab's login with
+  #                    single sign-on, otherwise only the admin group over
+  #                    the VPN, never public without the login
+  #   groups           its VPN groups when it falls back to "vpn"
+  webUiSpecs = {
+    argocd = {
+      on = d.argocd;
+      setting = "gitops.ui";
+      cfg = config.gitops.ui;
+      unauthenticated = false;
+      groups = [ "admin" ];
+    };
+    longhorn = {
+      on = d.layers.longhorn;
+      setting = "longhorn.ui";
+      cfg = config.longhorn.ui;
+      unauthenticated = true;
+      groups = [ "admin" ];
+    };
+    prometheus = {
+      on = config.monitoring.enable && d.kube;
+      setting = "monitoring.prometheus.ui";
+      cfg = config.monitoring.prometheus.ui;
+      unauthenticated = true;
+      groups = [ "admin" ];
+    };
+    alertmanager = {
+      on = config.monitoring.enable && d.kube;
+      setting = "monitoring.alertmanager.ui";
+      cfg = config.monitoring.alertmanager.ui;
+      unauthenticated = true;
+      groups = [ "admin" ];
+    };
+    # Only a public certificate: every VPN user may fetch it.
+    ca = {
+      on = d.layers.certManager && !d.cloudflare;
+      setting = "certManager.caPage";
+      cfg = config.certManager.caPage;
+      unauthenticated = false;
+      groups = null;
+    };
+  };
+  # The login works with single sign-on (Dex), behind Traefik (a forward-auth
+  # middleware) with HTTPS (its cookie is Secure).
+  loginAvailable =
+    d.features.sso && d.layers.ingress && d.layers.certManager && d.ingressImplementation == "traefik";
+  webUiOf =
+    name: s:
+    let
+      inherit (s) cfg;
+      asked = cfg.login or null;
+      wantsLogin = s.unauthenticated && (if asked == null then loginAvailable else asked);
+      # "lan" can't be enforced through the tunnel (the internet comes in
+      # from the master's own address): the VPN instead, or nothing.
+      lanOk = d.layers.ingress && !config.tunnel.enable;
+      fallback = if d.layers.vpn && d.layers.certManager then "vpn" else "none";
+      exposure =
+        if !(s.on && cfg.enable) then
+          "none"
+        else if cfg.exposure != null then
+          cfg.exposure
+        else if lanOk && (!s.unauthenticated || wantsLogin) then
+          "lan"
+        else
+          fallback;
+    in
+    {
+      enable = exposure != "none";
+      host = "${name}.${config.domain}";
+      inherit exposure;
+      inherit (s) setting;
+      vpnGroups =
+        if (cfg.vpnGroups or null) != null then
+          cfg.vpnGroups
+        else if exposure == "vpn" then
+          s.groups
+        else
+          null;
+      login = wantsLogin && d.exposure.routed exposure;
+    };
+  webUiChecks = lib.concatLists (
+    lib.mapAttrsToList (
+      name: s:
+      let
+        ui = d.webUis.${name};
+        asked = lib.defaultTo false (s.cfg.login or null);
+        what = "${s.setting}.exposure = ${builtins.toJSON ui.exposure}";
+      in
+      lib.optionals ui.enable (
+        map (m: check false m) (
+          d.exposure.errors "${s.setting}.exposure" ui.exposure
+          ++ d.exposure.vpnGroupErrors s.setting ui.exposure ui.vpnGroups
+        )
+        ++ [
+          # No login of its own: anyone who reaches it can use it.
+          (check (!(s.unauthenticated && ui.exposure == "public" && !ui.login))
+            "${what}: ${name} has no login of its own (${
+              if name == "longhorn" then
+                "anyone could delete your volumes and backups"
+              else if name == "alertmanager" then
+                "anyone could silence your alerts"
+              else
+                "anyone could read your metrics"
+            }), so it's never public without nixlab's login: put it behind the login (sso.enable, with Traefik), or use \"lan\" or \"vpn\""
+          )
+          (check (
+            !asked || d.features.sso
+          ) "${s.setting}.login needs single sign-on (sso.enable = true): the login is Dex's")
+          (check (!asked || d.ingressImplementation == "traefik")
+            "${s.setting}.login needs ingress.implementation = \"traefik\" (the login is a Traefik middleware): with Cilium's gateway, use exposure = \"vpn\""
+          )
+          (check (!asked || d.exposure.routed ui.exposure)
+            "${s.setting}.login is for exposure \"lan\" or \"public\" (it's ${builtins.toJSON ui.exposure}): the VPN already lets in only its users"
+          )
+        ]
+      )
+    ) webUiSpecs
+  );
 
   # The services' addresses. One machine: all on the node's own address
   # (k3s' load balancer); otherwise MetalLB's, from vars.nix.
@@ -399,6 +526,14 @@ in
         statusPage = bool "A status page with a monitor per app (Gatus), at status.<domain>.";
       };
 
+      # The platform's web UIs and the internal CA's page, on Kubernetes
+      # (modules/k8s/platform/core/web-uis.nix, platform/dns/ca-page.nix).
+      # Longhorn's, Prometheus' and Alertmanager's have no login of their
+      # own: behind nixlab's (adminLogin) on "lan" with single sign-on,
+      # otherwise "vpn" for the admin group, never "public" without it.
+      webUis = raw "By UI (argocd, longhorn, prometheus, alertmanager, ca): { enable; host; exposure; vpnGroups; login; setting; }: whether it's routed, at which host, its level, the VPN groups it lets in (exposure = \"vpn\"), whether it's behind the login, and where it's set.";
+      adminLogin = raw "The login in front of the web UIs without their own (sso.enable): { enable; name; host; exposure; clientId; emails; }: oauth2-proxy at https://admin-login.<domain>, a client of Dex, letting in the admin group's VPN users (by the email single sign-on gives them).";
+
       backups = raw "backups, with the target parsed: isS3, isNfs, nfsServer, nfsPath, offsiteParsed, needsS3Keys, s3EndpointInUse, appsRepository, s3Location, etcdSnapshots, needsMaintenance, keysFile, errors.";
       monitoring = raw "monitoring (unset settings left out).";
 
@@ -454,12 +589,20 @@ in
           }) (nodesLib.upgradeOrder config)
         );
       in
-      lib.optional (au.enable && au.mode == "nightly" && au.allowReboot && outside != [ ])
-        "autoUpgrade: the nightly upgrade of ${
-          lib.concatMapStringsSep ", " (s: "${s.hostname} (at ${clock s.minute})") outside
-        } starts outside rebootWindow (${au.rebootWindow.lower} to ${au.rebootWindow.upper}): a node reboots for a new kernel only inside it, so ${
-          if lib.length outside == 1 then "it doesn't reboot by itself" else "they don't reboot by themselves"
-        }. A smaller spacingMinutes (now ${toString au.spacingMinutes}) or a wider rebootWindow fixes it.";
+      # The login in front of the web UIs lets in the admin group's VPN users.
+      lib.optional (d.adminLogin.enable && d.adminLogin.emails == [ ])
+        "the web UIs behind the login (${
+          lib.concatStringsSep ", " (
+            lib.mapAttrsToList (_: ui: ui.setting) (lib.filterAttrs (_: ui: ui.enable && ui.login) d.webUis)
+          )
+        }) let in the admin group's VPN users, and it has none: give yourself a VPN user in it (nixlab add-wg-user <name> --group admin)"
+      ++
+        lib.optional (au.enable && au.mode == "nightly" && au.allowReboot && outside != [ ])
+          "autoUpgrade: the nightly upgrade of ${
+            lib.concatMapStringsSep ", " (s: "${s.hostname} (at ${clock s.minute})") outside
+          } starts outside rebootWindow (${au.rebootWindow.lower} to ${au.rebootWindow.upper}): a node reboots for a new kernel only inside it, so ${
+            if lib.length outside == 1 then "it doesn't reboot by itself" else "they don't reboot by themselves"
+          }. A smaller spacingMinutes (now ${toString au.spacingMinutes}) or a wider rebootWindow fixes it.";
 
     assertions =
       backupChecks
@@ -515,6 +658,7 @@ in
         "certManager"
       ]
       ++ ssoChecks
+      ++ webUiChecks
       ++ need "edge.enable" d.edge.enable [ "ingress" ]
       ++ need "apps.telegram-proxy" d.features.telegramProxy [ "ingress" ]
       ++ need "statusPage.enable" d.features.statusPage [ "ingress" ]
@@ -858,6 +1002,28 @@ in
         secretKey = id: "sso-${id}-client-secret";
         secretEnv = id: "SSO_${names.envName id}_CLIENT_SECRET";
       };
+
+      webUis = lib.mapAttrs webUiOf webUiSpecs;
+      adminLogin =
+        let
+          behind = lib.filter (ui: ui.enable && ui.login) (lib.attrValues d.webUis);
+        in
+        {
+          enable = behind != [ ];
+          name = "admin-login";
+          host = "admin-login.${config.domain}";
+          # Whoever reaches a UI behind it must reach it: public as soon as
+          # one of them is.
+          exposure = if lib.any (ui: ui.exposure == "public") behind then "public" else "lan";
+          clientId = "admin-login";
+          # The admin group's enabled VPN users, as single sign-on names them
+          # (the VPN's Caddy vouches for <ssoUser>@auth.<domain>).
+          emails = lib.sort lib.lessThan (
+            lib.mapAttrsToList (name: u: "${d.sso.identityOf name u}@${d.sso.host}") (
+              lib.filterAttrs (_: u: (u.enabled or false) && (u.group or null) == "admin") d.wireguardUsers
+            )
+          );
+        };
 
       features = lib.mapAttrs (_: on: on && d.kube) {
         sso = config.sso.enable;
