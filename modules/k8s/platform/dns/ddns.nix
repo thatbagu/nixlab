@@ -30,6 +30,9 @@ let
       concurrencyPolicy = "Forbid";
       successfulJobsHistoryLimit = 1;
       failedJobsHistoryLimit = 1;
+      # Kept 3 days after it finished (a failed run's logs, over a
+      # weekend), then deleted, if the history limits above haven't already.
+      jobTemplate.spec.ttlSecondsAfterFinished = 3 * 86400;
       jobTemplate.spec.template.spec = {
         restartPolicy = "OnFailure";
         containers = [
