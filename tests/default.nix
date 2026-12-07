@@ -57,8 +57,10 @@ let
   # image (no longer maintained), and no Job that stays forever: each Job
   # (a CronJob's too) has ttlSecondsAfterFinished, but a chart's Helm hooks
   # (their GitOps engine deletes or keeps them on purpose:
-  # gitops/flux/app.nix). One check per variant, so no process holds every
-  # render at once.
+  # gitops/flux/app.nix). Nor a CronJob whose run can stall forever: each
+  # has activeDeadlineSeconds (with concurrencyPolicy Forbid, one hung run
+  # would hold every later one). One check per variant, so no process
+  # holds every render at once.
   renders = lib.mapAttrs' (
     name: lab:
     lib.nameValuePair "render-${name}" (
@@ -76,6 +78,10 @@ let
               or (.kind == "CronJob" and .spec.jobTemplate.spec.ttlSecondsAfterFinished == null)
             ) | .kind + " " + .metadata.namespace + "/" + .metadata.name' {} +)
           if [ -n "$forever" ]; then printf '%s\n' "$forever" "Jobs without ttlSecondsAfterFinished (above)"; exit 1; fi
+          stalling=$(find -L "$r" -name '*.yaml' -exec yq ea --no-doc '
+            select(.kind == "CronJob" and .metadata.annotations["helm.sh/hook"] == null and .spec.jobTemplate.spec.activeDeadlineSeconds == null)
+            | .kind + " " + .metadata.namespace + "/" + .metadata.name' {} +)
+          if [ -n "$stalling" ]; then printf '%s\n' "$stalling" "CronJobs without activeDeadlineSeconds (above)"; exit 1; fi
           ln -s "$r" $out
         ''
     )

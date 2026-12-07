@@ -33,6 +33,10 @@ let
       # Kept 3 days after it finished (a failed run's logs, over a
       # weekend), then deleted, if the history limits above haven't already.
       jobTemplate.spec.ttlSecondsAfterFinished = 3 * 86400;
+      # A run takes seconds (each call gives up after 30 s: lib/ddns.nix);
+      # one still running after 4 minutes is stopped, before the next is
+      # due (at most every 5 minutes: none skipped for it).
+      jobTemplate.spec.activeDeadlineSeconds = 240;
       jobTemplate.spec.template.spec = {
         restartPolicy = "OnFailure";
         containers = [

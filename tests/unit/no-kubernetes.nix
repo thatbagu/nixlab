@@ -313,7 +313,7 @@
         in
         lib.hasInfix ''update_record "$ZONE_ID_0" "vpn.yourdomain.example.com" false'' s.script
         && lib.hasInfix ''"pinned.yourdomain.example.com" false 198.51.100.4'' s.script
-        && lib.hasInfix "curl -sf https://api.ipify.org" s.script
+        && lib.hasInfix "curl -sf --connect-timeout 10 --max-time 30 --retry 2 https://api.ipify.org" s.script
         && s.serviceConfig.LoadCredential == "token:${c.sops.secrets.nixlab-cloudflare-token.path}"
         && c.systemd.timers.nixlab-ddns.timerConfig.OnUnitActiveSec == "5min"
       )
