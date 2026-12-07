@@ -50,6 +50,8 @@ On top of the chart's standard alerts (node down, disk or memory filling up, pod
 | `NixlabUpgradeHeld` / `NixlabUpgradeSkipped` | a node didn't upgrade because a node before it failed (the rollout stops there) / a node skipped its nightly upgrade 3 times in a row: the nodes before it weren't done in time, or its pods couldn't leave before a reboot ([Updates](./updates.md#one-node-at-a-time-for-real)) |
 | `NixlabCatalogImageMissing` | a catalog app's NixOS image isn't on its node yet (the pod in `ErrImageNeverPull` for 15 minutes): the nodes build it when they switch, and the node switches by itself within minutes ([autoUpgrade.imageSwitch](./updates.md#a-missing-catalog-image-switches-the-node)), so this means that switch failed (`journalctl -u nixlab-image-upgrade -u nixos-upgrade` on the node) or is off: run `nix run .#upgrade` |
 | `NixlabNativeAppDown` | a [native app](./without-kubernetes.md) stopped, for 5 minutes |
+| `OrphanedVolume` / `OrphanedVolumeFinalBackupFailed` | a removed app's volume has been left for a day (it names the namespace, volume and size) / its final backup before the master deletes it (`cleanup.volumes.delete`) failed ([After removing an app](./troubleshooting.md#after-removing-an-app)) |
+| `RemovedAppBackups` / `RemovedAppLonghornBackups` | info: a removed app's per-app repository / Longhorn's backups of a deleted volume, newest backup `cleanup.backups.afterDays` old, kept (`cleanup.backups.delete` is off, Object Lock forbids deleting, or deleting failed) |
 
 The light flavor's essential standard alerts (the full flavor has the chart's equivalents) include:
 

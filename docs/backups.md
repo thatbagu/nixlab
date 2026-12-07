@@ -157,6 +157,8 @@ sudo nixlab longhorn-prune-backups
 
 It lists them and deletes them once you confirm. Ones whose last backup is newer than 7 days stay (`--older-than <days>`), so a rebuild's old backups are kept while you check the new cluster.
 
+A removed app's backups (Longhorn's and its per-app repositories) are listed by the `RemovedAppBackups` and `RemovedAppLonghornBackups` alerts once their newest backup is 30 days old, and `cleanup.backups.delete = true` has the master delete them: see [After removing an app](./troubleshooting.md#after-removing-an-app).
+
 ## Per-app backups
 
 Longhorn's backups restore a **volume**: fine after a disk failure, heavy-handed for "I deleted a file yesterday". Per-app backups ([VolSync](https://volsync.readthedocs.io) with [restic](https://restic.net)) back up each app's volumes on their own, and restore **one app** to any backup, without touching the others. They need no Longhorn, so they're also how a [single node](./single-node.md) gets backups.
