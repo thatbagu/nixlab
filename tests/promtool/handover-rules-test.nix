@@ -3,8 +3,7 @@
 # tests/unit/handover.nix.
 let
   docs = "docs: Switching an app between Kubernetes and native";
-  # input_series from { "<series>" = "<values>"; }.
-  series = s: builtins.attrValues (builtins.mapAttrs (series: values: { inherit series values; }) s);
+  inherit (import ./lib.nix) series;
   # One alert: its labels and annotations.
   alert = exp_labels: exp_annotations: { inherit exp_labels exp_annotations; };
 in

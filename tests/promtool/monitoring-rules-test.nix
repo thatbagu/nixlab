@@ -1,16 +1,8 @@
 # promtool unit tests for modules/core/monitoring/rules.nix
-# (run by `nix flake check`): synthetic series in, expected alerts out.
-# `values` use promtool's expanding notation: "0+60x30" = 0, 60, 120, ...
-# (31 samples, one per interval).
+# (run by tests/unit/monitoring.nix): synthetic series in, expected alerts
+# out.
 let
-  # input_series from { "<series>" = "<values>"; } (promtool loads them all
-  # before evaluating: their order doesn't matter).
-  series = s: builtins.attrValues (builtins.mapAttrs (series: values: { inherit series values; }) s);
-  # A rule test expecting one alert, with these labels and annotations.
-  fires = eval_time: alertname: exp_labels: exp_annotations: {
-    inherit eval_time alertname;
-    exp_alerts = [ { inherit exp_labels exp_annotations; } ];
-  };
+  inherit (import ./lib.nix) series fires;
 in
 {
   rule_files = [ "rules.yaml" ];

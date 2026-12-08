@@ -3,67 +3,38 @@
 # a lab rendered on Kubernetes and the same lab natively serve the same
 # names, upstreams and lists.
 {
+  catalogKube,
+  coreInputs,
+  coreParity,
   expect,
   is,
   labs,
   lib,
   master,
-  mkTestLab,
+  twins,
   variants,
 }:
 
 let
   coreDns = import ../../modules/core/dns { inherit lib; };
-  dnsOf =
-    lab:
-    coreDns.for {
-      inherit (lab.vars._nixlab) derived;
-      nixidy = lab.nixidyEnv.config;
-      userVars = lab.vars;
-    };
+  dnsOf = lab: coreDns.for (coreInputs lab);
   # The pairs: one lab natively and on Kubernetes (kubernetes.enable flipped).
   # The catalog's apps (Jellyfin, Uptime Kuma at its own host, Vaultwarden
-  # VPN-only) and the status page, on one machine...
-  catalogApps = [
-    "jellyfin"
-    "uptime-kuma"
-    "vaultwarden"
-  ];
+  # VPN-only) and the status page, on one machine; and two machines' native
+  # apps behind the gateway, with the VPN and the status page (native apps
+  # are routed by Kubernetes' gateway too).
   catalogNative = labs.catalog;
-  catalogKube = mkTestLab (
-    lib.recursiveUpdate variants.catalog {
-      overrides = {
-        kubernetes.enable = true;
-        apps = lib.genAttrs catalogApps (_: {
-          nixosImage = true;
-          fresh = true;
-        });
-      };
-    }
-  );
-  # ...and two machines' native apps behind the gateway, with the VPN and
-  # the status page (native apps are routed by Kubernetes' gateway too).
-  multiNative = mkTestLab (
+  multi = twins (
     lib.recursiveUpdate variants.no-kubernetes-multi { overrides.pihole.enable = true; }
   );
-  multiKube = mkTestLab (
-    lib.recursiveUpdate variants.no-kubernetes-multi {
-      overrides = {
-        kubernetes.enable = true;
-        pihole.enable = true;
-      };
-    }
-  );
+  multiNative = multi.native;
 
   pairs = {
     catalog = {
       native = catalogNative;
       kube = catalogKube;
     };
-    multi = {
-      native = multiNative;
-      kube = multiKube;
-    };
+    inherit multi;
   };
 
   # What each runtime's Pi-hole is configured with, read from the render.
@@ -182,15 +153,15 @@ let
 in
 {
   core-dns = expect "core-dns" (
-    [
-      (is (lib.all (impl: lib.all (f: impl ? ${f}) coreDns.interface) (
-        lib.attrValues coreDns.implementations
-      )) "every DNS implementation provides the whole interface (core/dns/default.nix)")
-      (is (
-        (dnsOf labs.default).name == coreDns.implementations.kubernetes.name
-        && (dnsOf labs.catalog).name == coreDns.implementations.native.name
-      ) "the runtime picks the implementation: Kubernetes, or natively")
-
+    coreParity {
+      core = coreDns;
+      what = "DNS";
+      dir = "dns";
+      of = dnsOf;
+      kube = labs.default;
+      native = labs.catalog;
+    }
+    ++ [
       # The interface's values for a few labs.
       (is
         (
