@@ -1,11 +1,11 @@
 # Every pin lives in pins/: no image reference or digest anywhere else in
 # what nixlab runs (modules/, lib/, catalog/, tools/). Comments may show
-# examples. And what's generated in pins/ matches its pin:
-# gateway-api-crds.yaml is exactly the CRDs of the Gateway API release
-# gateway-api.nix names (`nix run .#update` writes both). Checked when built,
-# so rendering never downloads it (no import-from-derivation). And every
-# image the charts render runs by digest, from chart-images.nix, but those
-# chart-images-unpinned.nix names (Longhorn's manager), which run by tag.
+# examples. pins/lock.json follows pins/default.nix (pins-lock), which is in
+# its one layout (pins-layout); pins/gateway-api-crds.yaml is exactly the
+# CRDs of the Gateway API release pinned (checked when built, so rendering
+# never downloads it: no import-from-derivation). And every image the
+# charts render runs by digest, but those with byDigest = false (Longhorn's
+# manager), which run by tag. Each failure names the fix.
 {
   pkgs,
   lib,
@@ -16,18 +16,134 @@
 }:
 
 let
-  gatewayApi = import ../../pins/gateway-api.nix;
-  gatewayInstall = pkgs.fetchurl {
-    url = "https://github.com/kubernetes-sigs/gateway-api/releases/download/v${gatewayApi.version}/standard-install.yaml";
-    inherit (gatewayApi) hash;
-  };
+  pinsLib = import ../../lib/pins.nix { inherit lib; };
+  decisions = import ../../pins/default.nix;
+  lock = builtins.fromJSON (builtins.readFile ../../pins/lock.json);
+  gatewayApi = pinsLib.nixlab.releases.gateway-api;
+  gatewayInstall = pkgs.fetchurl { inherit (gatewayApi) url hash; };
+  fix = "run `nix run .#fix`";
+  # A check that fails listing the problems, or passes without any.
+  report =
+    name: what: problems:
+    pkgs.runCommand name { } (
+      if problems == [ ] then
+        "touch $out"
+      else
+        ''
+          cat <<'EOF'
+          ${what}:
+          ${lib.concatMapStringsSep "\n" (p: "  " + p) problems}
+          EOF
+          exit 1
+        ''
+    );
+
+  # pins/lock.json against pins/default.nix: an entry for each chart and
+  # release, of its version (a hash itself can't be checked without
+  # downloading: the build does that), and none left over; a hash for each
+  # VM test image, and none left over; and a VM test image pinned in
+  # pins/default.nix by that same digest.
+  lockProblemsOf =
+    decisions: lock:
+    let
+      chartsOf = decisions.charts or { };
+      releasesOf = decisions.releases or { };
+      lockCharts = lock.charts or { };
+      lockReleases = lock.releases or { };
+      lockImages = lock.images or { };
+      vmRefs = lib.unique (lib.concatMap lib.attrValues (lib.attrValues (lock.vmTests or { })));
+      parse = builtins.match "(.+):([^:/@]+)@(sha256:[0-9a-f]{64})";
+      # name:tag as the VM tests spell it (Docker Hub's in full, "latest"
+      # for no tag).
+      normalize =
+        image:
+        let
+          full =
+            if builtins.match "[^/]+\\.[a-z]+/.*" image != null then
+              image
+            else if lib.hasInfix "/" image then
+              "docker.io/${image}"
+            else
+              "docker.io/library/${image}";
+        in
+        if builtins.match ".*:[^/]*" full != null then full else "${full}:latest";
+      pinnedDigests = lib.listToAttrs (
+        lib.concatMap (
+          i:
+          let
+            m = builtins.match "([^@]+)@(sha256:[0-9a-f]{64})" (if builtins.isString i then i else i.ref);
+          in
+          lib.optional (m != null) (lib.nameValuePair (normalize (lib.head m)) (lib.last m))
+        ) (lib.attrValues (decisions.images or { }))
+      );
+      parsed = lib.filter (r: parse r != null) vmRefs;
+      missing =
+        what: have: want:
+        map (n: "${n}: ${what}") (lib.subtractLists have want);
+    in
+    lib.concatLists [
+      (missing "a chart without its hash in pins/lock.json" (lib.attrNames lockCharts) (
+        lib.attrNames chartsOf
+      ))
+      (missing "in pins/lock.json, not a chart in pins/default.nix" (lib.attrNames chartsOf) (
+        lib.attrNames lockCharts
+      ))
+      (lib.concatLists (
+        lib.mapAttrsToList (
+          n: c:
+          let
+            l = lockCharts.${n} or null;
+            chart = c.chart or (lib.last (lib.splitString "/" n));
+          in
+          lib.optional (l != null && (l.version != c.version || l.repo != c.repo || l.chart != chart))
+            "${n}: pins/lock.json has the chart ${l.chart} ${l.version} (${l.repo}), not ${chart} ${c.version} (${c.repo})"
+        ) chartsOf
+      ))
+      (missing "a release without its hash in pins/lock.json" (lib.attrNames lockReleases) (
+        lib.attrNames releasesOf
+      ))
+      (missing "in pins/lock.json, not a release in pins/default.nix" (lib.attrNames releasesOf) (
+        lib.attrNames lockReleases
+      ))
+      (lib.concatLists (
+        lib.mapAttrsToList (
+          n: r:
+          let
+            l = lockReleases.${n} or null;
+          in
+          lib.optional (
+            l != null && (l.version != r.version || l.url != r.url r.version)
+          ) "${n}: pins/lock.json has the release ${l.version} (${l.url}), not ${r.version}"
+        ) releasesOf
+      ))
+      (map (r: "${r}: a VM test image not as name:tag@sha256:...") (
+        lib.filter (r: parse r == null) vmRefs
+      ))
+      (lib.concatMap (
+        r:
+        let
+          m = parse r;
+          image = "${lib.elemAt m 0}:${lib.elemAt m 1}";
+          digest = lib.elemAt m 2;
+        in
+        lib.optional (
+          (lockImages.${digest}.image or null) != image
+        ) "${r}: a VM test image without its hash in pins/lock.json"
+        ++ lib.optional (
+          (pinnedDigests.${image} or digest) != digest
+        ) "${r}: a VM test image, but pins/default.nix pins ${image} by ${pinnedDigests.${image} or ""}"
+      ) parsed)
+      (missing "in pins/lock.json, an image no VM test preloads" (map (
+        r: lib.elemAt (parse r) 2
+      ) parsed) (lib.attrNames lockImages))
+    ];
 in
 {
   pins = pkgs.runCommand "pins" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
     found=$(cd ${../..} && grep -rnE '@sha256:[0-9a-f]{64}|"[a-z0-9.-]+\.[a-z]+/[a-z0-9._/-]+:[A-Za-z0-9._-]+' \
       modules lib catalog tools --include='*.nix' --include='*.sh' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
     if [ -n "$found" ]; then
-      echo "Pins belong in pins/ (images: pins/images.nix, read as nixlab.images.<name>):"
+      echo "Pins belong in pins/default.nix (images.<name>, read as nixlab.images.<name>):"
       echo "$found"
       exit 1
     fi
@@ -38,23 +154,91 @@ in
     others=$(yq '.metadata.annotations["gateway.networking.k8s.io/bundle-version"]' "$crds" \
       | grep -vxF -- v${gatewayApi.version} | grep -vxF -- --- || true)
     if [ -n "$others" ] || ! grep -q '^kind: CustomResourceDefinition$' "$crds"; then
-      echo "pins/gateway-api-crds.yaml isn't the Gateway API ${gatewayApi.version}'s CRDs (pins/gateway-api.nix): nix run .#update -- fixup regenerates it"
+      echo "pins/gateway-api-crds.yaml isn't the Gateway API ${gatewayApi.version}'s CRDs (pins/default.nix): ${fix}"
       exit 1
     fi
     yq 'select(.kind == "CustomResourceDefinition")' ${gatewayInstall} > expected.yaml
     if ! cmp -s expected.yaml "$crds"; then
-      echo "pins/gateway-api-crds.yaml differs from the Gateway API ${gatewayApi.version}'s CRDs (pins/gateway-api.nix): nix run .#update -- fixup regenerates it"
+      echo "pins/gateway-api-crds.yaml differs from the Gateway API ${gatewayApi.version}'s CRDs (pins/default.nix): ${fix}"
       diff expected.yaml "$crds" | head -20
       exit 1
     fi
     touch $out
   '';
 
-  # Every image the platform's charts render runs by digest: each one is in
-  # pins/chart-images.nix, which the renders pin (pin-chart-images in
-  # modules/k8s/nixidy.nix). These labs have every chart in pins/charts/
-  # between them (the update tool reads all the VM tests' renders), and are
-  # only evaluated.
+  # pins/lock.json has what pins/default.nix pins, and nothing else.
+  pins-lock = report "pins-lock" "pins/lock.json doesn't follow pins/default.nix (${fix})" (
+    lockProblemsOf decisions lock
+  );
+  # ... and finds what doesn't: a chart bumped without its hash, a chart or
+  # image left over, a VM test image whose digest Renovate moved.
+  pins-lock-finds =
+    let
+      d = "sha256:${lib.fixedWidthString 64 "1" ""}";
+      e = "sha256:${lib.fixedWidthString 64 "2" ""}";
+      decisions' = {
+        charts."r/c" = {
+          repo = "https://r";
+          version = "2.0.0";
+        };
+        images.a = "docker.io/library/alpine:3@${e}";
+      };
+      lock' = {
+        charts = {
+          "r/c" = {
+            chart = "c";
+            hash = "sha256-x";
+            repo = "https://r";
+            version = "1.0.0";
+          };
+          "r/gone" = {
+            chart = "gone";
+            hash = "sha256-x";
+            repo = "https://r";
+            version = "1.0.0";
+          };
+        };
+        images = {
+          ${d} = {
+            hash = "sha256-x";
+            image = "docker.io/library/alpine:3";
+          };
+          ${e} = {
+            hash = "sha256-x";
+            image = "docker.io/library/alpine:9";
+          };
+        };
+        vmTests.vm-x.alpine = "docker.io/library/alpine:3@${d}";
+      };
+      problems = lockProblemsOf decisions' lock';
+      has = s: lib.any (lib.hasInfix s) problems;
+    in
+    expect "pins-lock-finds" [
+      (is (lockProblemsOf decisions lock == [ ]) "nixlab's own lock follows its pins")
+      (is (has "r/c: pins/lock.json has the chart c 1.0.0") "a chart's new version without its hash")
+      (is (has "r/gone: in pins/lock.json, not a chart") "a chart left over")
+      (is (has "pins/default.nix pins docker.io/library/alpine:3 by ${e}") "a VM test image's moved digest")
+      (is (has "${e}: in pins/lock.json, an image no VM test preloads") "an image hash left over")
+      (is (lib.length problems == 4) "nothing else: ${toString problems}")
+    ];
+
+  # pins/default.nix is in its one layout (lib/pins.nix format), the one
+  # the update tool writes: sorted, one setting a line.
+  pins-layout = pkgs.runCommand "pins-layout" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
+    nixfmt < ${pkgs.writeText "default.nix" (pinsLib.format decisions)} > canonical.nix
+    if ! cmp -s canonical.nix ${../../pins/default.nix}; then
+      echo "pins/default.nix isn't in its layout (sorted, one setting a line): ${fix}"
+      diff -u ${../../pins/default.nix} canonical.nix | head -40
+      exit 1
+    fi
+    touch $out
+  '';
+
+  # Every image the platform's charts render runs by digest: each one is
+  # pinned in pins/default.nix (the renders pin it: pin-chart-images in
+  # modules/k8s/nixidy.nix). These labs have every chart nixlab pins
+  # between them, and are only evaluated. `nix run .#fix` reads the same
+  # (passthru.chartImages: each image with its chart) to pin what's new.
   chart-images =
     let
       checked = [
@@ -65,6 +249,11 @@ in
         "cilium-bootstrap-vm" # Cilium
       ];
       inherit (import ../../lib/images.nix { inherit lib; }) objectImages;
+      # Each image with the first chart (by name) that renders it.
+      chartImages = lib.foldl' (
+        acc: name:
+        acc // lib.filterAttrs (i: chart: !(acc ? ${i}) || chart < acc.${i}) (chartImagesOf labs.${name})
+      ) { } checked;
       unpinned =
         name:
         let
@@ -73,26 +262,20 @@ in
             lib.attrValues lab.nixidyEnv.config.build._transformedObjects
           );
         in
-        map (i: "  ${i} (${name})") (
-          lib.intersectLists (chartImagesOf lab) (lib.filter (i: !lib.hasInfix "@sha256:" i) rendered)
+        map (i: "${i} (${name})") (
+          lib.intersectLists (lib.attrNames (chartImagesOf lab)) (
+            lib.filter (i: !lib.hasInfix "@sha256:" i) rendered
+          )
         );
-      missing = lib.unique (lib.concatMap unpinned checked);
     in
-    pkgs.runCommand "chart-images" { } (
-      if missing == [ ] then
-        "touch $out"
-      else
-        ''
-          cat <<'EOF'
-          These charts' images render without a digest (pins/chart-images.nix doesn't have them):
-          ${lib.concatStringsSep "\n" missing}
-          Pin them: nix run .#update -- chart-images
-          EOF
-          exit 1
-        ''
-    );
+    report "chart-images" "These charts' images render without a digest (${fix})" (
+      lib.unique (lib.concatMap unpinned checked)
+    )
+    // {
+      inherit chartImages;
+    };
 
-  # What runs by tag (pins/chart-images-unpinned.nix) renders by tag, as its
+  # What runs by tag (byDigest = false in pins/default.nix) renders by tag, as its
   # own arguments name it: longhorn-manager compares its pods' images with
   # --manager-image as strings, and with a digest on the image alone it
   # took every manager, itself included, for an old one and crash-looped

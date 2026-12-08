@@ -27,7 +27,7 @@
 let
   inherit (pkgs) lib;
   flux = engine == "flux";
-  # The test's name (and its group of preloaded images, pins/vm-images.json).
+  # The test's name (and its group of preloaded images, pins/lock.json vmTests).
   testName =
     if name != null then
       name

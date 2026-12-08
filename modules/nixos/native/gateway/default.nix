@@ -195,8 +195,8 @@ in
     ];
     # vpn apps: every VPN peer reaches them at this machine's VPN address
     # (Caddy decides who gets in).
-    networking.firewall.extraCommands = lib.mkIf (vpnRoutes != [ ]) ''
-      iptables -A nixos-fw -i wg0 -d ${vpnIp} -p tcp -m multiport --dports 80,443 -j nixos-fw-accept
+    networking.firewall.extraInputRules = lib.mkIf (vpnRoutes != [ ]) ''
+      iifname "wg0" ip daddr ${vpnIp} tcp dport { 80, 443 } accept
     '';
     # Caddy's state (its internal CA, certificates) and ACME's, across reboots.
     environment.persistence."/persist".directories = [

@@ -74,8 +74,8 @@ in
         };
       };
       # The other nodes watch it from the LAN (NUT's port; it needs the password).
-      networking.firewall.extraCommands = ''
-        iptables -A nixos-fw -p tcp -s ${vars.lan.subnet} --dport 3493 -j nixos-fw-accept
+      networking.firewall.extraInputRules = ''
+        ip saddr ${vars.lan.subnet} tcp dport 3493 accept
       '';
     })
 

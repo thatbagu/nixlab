@@ -6,7 +6,7 @@ nixlab keeps itself up to date in two steps: **the repository** gets updates as 
 
 ## Renovate
 
-[Renovate](https://docs.renovatebot.com/) opens **one pull request per update**: nixlab itself (and with it NixOS, k3s and the platform's charts), the Helm charts in `charts/` and the images pinned in `apps/`. Any other flake inputs come together, in one weekly `flake.lock` refresh. CI tests each one.
+[Renovate](https://docs.renovatebot.com/) opens **one pull request per update**: nixlab itself (and with it NixOS, k3s and the platform's charts), and your own Helm charts and images, pinned in `pins/default.nix`. Any other flake inputs come together, in one weekly `flake.lock` refresh. CI tests each one.
 
 | Update | Merged by itself when CI passes? |
 |---|---|
@@ -14,7 +14,7 @@ nixlab keeps itself up to date in two steps: **the repository** gets updates as 
 | a chart's patch or minor version, a nixlab patch release | yes |
 | a new image tag, a nixlab minor release, the weekly `flake.lock` refresh, or any new major version | no: it waits for you (read the release notes) |
 
-How, is nixlab's preset (`renovate/default.json5`), which your `renovate.json5` extends; add your own rules there. A Helm chart's new version also needs its hash in `charts/.../default.nix`: Renovate runs `nix run .#update -- fixup` on its branch for that, which is why it runs self-hosted, in your repo's `.github/workflows/renovate.yml` (daily), rather than as the Renovate app.
+How, is nixlab's preset (`renovate/default.json5`), which your `renovate.json5` extends; add your own rules there. A Helm chart's new version also needs its hash in `pins/lock.json`: Renovate runs `nix run .#fix` on its branch for that (as `nix run .#update -- fixup`, its old name), which is why it runs self-hosted, in your repo's `.github/workflows/renovate.yml` (daily), rather than as the Renovate app.
 
 **It needs** a token that may open pull requests and whose pull requests run CI (the workflow's own token can't): create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) for your repo with *Contents*, *Pull requests*, *Workflows* and *Issues* read and write, and add it as the `RENOVATE_TOKEN` secret (Settings → Secrets and variables → Actions). Without it the workflow fails (daily) instead of passing with nothing updated; if you don't use Renovate, delete the workflow. The *Dependency Dashboard* issue lists every pending update.
 
@@ -39,16 +39,18 @@ flowchart LR
 |---|---|
 | **nixlab** (and with it NixOS, the kernel, k3s and the platform's Helm charts; nixlab tests each of those on its own before releasing) | yes |
 | each other **flake input** | yes |
-| each **Helm chart** in your `charts/`, to its newest release in the same major version | yes |
+| each **Helm chart** in your `pins/default.nix`, to its newest release in the same major version | yes |
 | a chart's **new major version** | no: a pull request, read the release notes |
-| each **image pinned in your `apps/`**, at its current tag (a new build: usually security fixes) | yes |
+| each **image pinned in your `pins/default.nix`**, at its current tag (a new build: usually security fixes) | yes |
 | an image's **newer tag** (`postgres:17.11` → `18.6`) | no: a pull request, a new version is your decision |
 
 Each job applies only its update, then your manifests render and **every node builds**. What passes is committed to `main`, one commit per update, and Argo CD rolls the apps out. Everything else gets **its own pull request**, saying why: the checks failed, or it's a new version for you to review. The pull request is rebuilt on the current `main` every week until you merge or close it.
 
 One broken update holds up only itself: the rest still land.
 
-The platform's charts come with nixlab, and so do their own images, pinned by digest (`pins/chart-images.nix`): in nixlab's repository the same tool regenerates that file whenever a chart changes (a chart's update, Renovate's `fixup`) and as its own update, `chart-images`, when one of those tags points to a new build. The charts' workloads (and Prometheus and Alertmanager) never run an image by its tag alone; images a component starts by itself from its arguments (Longhorn's engine and instance manager, cert-manager's ACME solver) keep their tag, and so does Longhorn's manager, which compares its pods' images with its own tag (`pins/chart-images-unpinned.nix`).
+The platform's charts come with nixlab, and so do their own images, pinned by digest (in nixlab's `pins/default.nix`, `from = "chart:<chart>"`): in nixlab's repository `nix run .#fix` pins them whenever a chart changes (a chart's update, Renovate's run) and as its own update, `chart-images`, when one of those tags points to a new build. The charts' workloads (and Prometheus and Alertmanager) never run an image by its tag alone; images a component starts by itself from its arguments (Longhorn's engine and instance manager, cert-manager's ACME solver) keep their tag, and so does Longhorn's manager, which compares its pods' images with its own tag (`byDigest = false`).
+
+Your pins are `pins/default.nix` (what to run: edit it, or let Renovate) and `pins/lock.json` (what follows: the hashes). After changing `pins/default.nix` by hand, `nixlab fix` (`nix run .#fix`) writes `pins/lock.json` again; a check that's out of date says so. Images pinned inline in `apps/` (from before `pins/`) still work and the weekly update still updates them, with a warning; Renovate doesn't: move each into `pins/default.nix` (`images.<name> = "<ref>";`) and read it as `nixlab.images.<name>`.
 
 You can run it yourself any time, e.g. before a manual deploy:
 
@@ -190,9 +192,9 @@ Nodes then fetch from it, trusting only what its key signed, and build only what
 
 ## nixlab's own versions
 
-Your `flake.nix` pins nixlab to a release tag (`github:thatbagu/nixlab/v0.35.0`). Renovate opens a pull request for each new release: patch releases merge by themselves once CI passes, minor releases wait for you (labelled `nixlab-release`); its branch updates `flake.lock` to match. The weekly update keeps the tag; there, moving to a newer release is changing the tag, then `nix flake update nixlab`.
+Your `flake.nix` pins nixlab to a release tag (`github:thatbagu/nixlab/v0.36.0`). Renovate opens a pull request for each new release: patch releases merge by themselves once CI passes, minor releases wait for you (labelled `nixlab-release`); its branch updates `flake.lock` to match. The weekly update keeps the tag; there, moving to a newer release is changing the tag, then `nix flake update nixlab`.
 
-A repo made before v0.32 may have no tag in its nixlab URL (just `thatbagu/nixlab`), which follows nixlab's `main` between releases. Pin it to a release (`github:thatbagu/nixlab/v0.35.0`, then `nix flake update nixlab`) to get tested releases and their pull requests instead.
+A repo made before v0.32 may have no tag in its nixlab URL (just `thatbagu/nixlab`), which follows nixlab's `main` between releases. Pin it to a release (`github:thatbagu/nixlab/v0.36.0`, then `nix flake update nixlab`) to get tested releases and their pull requests instead.
 
 nixlab is before 1.0: it's still finding its shape, so a minor release may ask something of you. The numbers say what to expect:
 
