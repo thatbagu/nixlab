@@ -147,7 +147,7 @@ in
       && lib.hasInfix "cat /certs/*/tls.crt | sha256sum" (
         lib.concatStringsSep " " (caddy labs.exposure).command
       )
-    ) "every certificate mounted in Caddy at /certs/<name>/, and a renewal of any restarts it")
+    ) "every certificate mounted in Caddy at /certs/<name>/, and a renewal of any reloads it")
     (is (
       lib.hasInfix "tls /certs/sso-tls/tls.crt" (caddyfile ssoVpn)
       && lib.hasInfix "X-Remote-User \"alice\"" (caddyfile ssoVpn)

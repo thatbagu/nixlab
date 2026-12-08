@@ -1,7 +1,7 @@
 # The VPN pod's Caddy: the VPN-only HTTPS entrance at the VPN server's
 # address, for apps with exposure = "vpn" and single sign-on (sso.nix). The
 # sites (hosts, upstreams, who each lets in) are the VPN's (core/vpn/);
-# here, its Caddyfile, its certificates, the watcher that restarts it on a
+# here, its Caddyfile, its certificates, the watcher that reloads it on a
 # renewal and the filter that leaves out a site whose certificate isn't
 # there yet.
 {
@@ -42,13 +42,16 @@ let
       }
     '') vpnApps
   );
+  # Caddy's admin API, for the watcher's reload only: a socket in the
+  # container's own /tmp, which no other container or VPN peer reaches.
+  adminSocket = "unix//tmp/caddy-admin.sock";
   # Caddy's global options.
   caddyGlobal = ''
     {
-      admin off
+      admin ${adminSocket}
       auto_https off
-      # A restart (certificate renewal) waits at most this long for open
-      # requests (one long download), not forever, with every site down.
+      # A reload (certificate renewal) waits at most this long for open
+      # requests (one long download) on the old config, not forever.
       grace_period 10s
     }
   '';
@@ -60,10 +63,8 @@ let
 
   # The Caddy container's command (see it there).
   caddyWrapper = ''
-    run() {
-      awk -v certs=/certs ${lib.escapeShellArg caddySites} /etc/caddy/Caddyfile > /tmp/Caddyfile
-      caddy run --config /tmp/Caddyfile --adapter caddyfile & pid=$!
-    }
+    render() { awk -v certs=/certs ${lib.escapeShellArg caddySites} /etc/caddy/Caddyfile > /tmp/Caddyfile; }
+    run() { render; caddy run --config /tmp/Caddyfile --adapter caddyfile & pid=$!; }
     certs() { cat /certs/*/tls.crt | sha256sum; } 2>/dev/null
     trap 'kill -TERM $pid 2>/dev/null; wait $pid; exit 0' TERM INT
     seen=$(certs); run
@@ -72,8 +73,11 @@ let
       kill -0 $pid 2>/dev/null || exit 1
       now=$(certs)
       [ "$now" = "$seen" ] && continue
-      echo "certificate renewed: restarting Caddy"
-      kill -TERM $pid; wait $pid; seen=$now; run
+      echo "certificate renewed: reloading Caddy"
+      seen=$now; render
+      caddy reload --config /tmp/Caddyfile --adapter caddyfile --address ${adminSocket} --force && continue
+      echo "reload failed: restarting Caddy"
+      kill -TERM $pid; wait $pid; run
     done
   '';
   # The Caddyfile without the sites whose certificate (tls /certs/<Secret>/)
@@ -142,12 +146,14 @@ in
     # knows each VPN user by address.
     name = "caddy";
     image = images.caddy;
-    # Caddy reads its certificates once, at start, and its admin API
-    # (reload) is off: when cert-manager renews one, the process
-    # restarts, or it would serve the old one until it expired. It
-    # serves only the sites whose certificate is there (cert-manager
-    # may not have issued one yet: Caddy refuses a config with a
-    # missing file), and restarts when one appears.
+    # Caddy reads its certificates when it loads its config: when
+    # cert-manager renews one, the watcher reloads it gracefully
+    # (through the admin socket, --force: the config's text is the
+    # same), or it would serve the old one until it expired; a failed
+    # reload falls back to a restart. It serves only the sites whose
+    # certificate is there (cert-manager may not have issued one yet:
+    # Caddy refuses a config with a missing file), and reloads when
+    # one appears.
     command = [
       "sh"
       "-c"
