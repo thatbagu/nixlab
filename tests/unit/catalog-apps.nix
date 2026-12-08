@@ -233,15 +233,18 @@
         )
         "on Kubernetes Uptime Kuma runs its official image, pinned (pins/images.nix), not a NixOS image built on the nodes"
       )
-      (is (
-        env == {
-          HOST = "0.0.0.0";
-          PORT = "3001";
-          UPTIME_KUMA_DB_TYPE = "sqlite";
-          DATA_DIR = "/app/data/";
-        }
-        && envOf init == env
-      ) "its environment (and its init container's): its address and port, SQLite (no database setup page), its data in /app/data")
+      (is
+        (
+          env == {
+            HOST = "0.0.0.0";
+            PORT = "3001";
+            UPTIME_KUMA_DB_TYPE = "sqlite";
+            DATA_DIR = "/app/data/";
+          }
+          && envOf init == env
+        )
+        "its environment (and its init container's): its address and port, SQLite (no database setup page), its data in /app/data"
+      )
       (is
         (
           pod.securityContext.runAsUser == 1000
@@ -267,25 +270,23 @@
         )
         "as its unprivileged user (uid 1000, no capabilities, no privilege escalation), pinging through ICMP sockets, on 3001, reached through its Service only"
       )
-      (is
-        (
-          lib.elem {
-            name = "uptime-kuma-app-data";
-            mountPath = "/app/data";
-          } container.volumeMounts
-          &&
-            (object kube "uptime-kuma" "PersistentVolumeClaim" "uptime-kuma-app-data")
-            .spec.resources.requests.storage == "2Gi"
-        )
-        "its data: /var/lib/uptime-kuma natively is /app/data in its image (stateMap), 2Gi"
-      )
+      (is (
+        lib.elem {
+          name = "uptime-kuma-app-data";
+          mountPath = "/app/data";
+        } container.volumeMounts
+        &&
+          (object kube "uptime-kuma" "PersistentVolumeClaim" "uptime-kuma-app-data")
+          .spec.resources.requests.storage == "2Gi"
+      ) "its data: /var/lib/uptime-kuma natively is /app/data in its image (stateMap), 2Gi")
       (is
         (
           init.image == container.image
-          && lib.sort (a: b: a < b) (map (v: v.name) init.volumeMounts) == [
-            "secret-admin-account"
-            "uptime-kuma-app-data"
-          ]
+          &&
+            lib.sort (a: b: a < b) (map (v: v.name) init.volumeMounts) == [
+              "secret-admin-account"
+              "uptime-kuma-app-data"
+            ]
           && lib.all (v: lib.any (p: p.name == v.name) pod.volumes) init.volumeMounts
           && lib.elem {
             name = "secret-admin-account";
@@ -313,15 +314,12 @@
         )
         "natively the same step runs before its unit starts, the password read with LoadCredential from sops-nix's copy; it keeps nixpkgs' DynamicUser (no static user)"
       )
-      (is
-        (
-          kube.nixidyEnv.config.nixlab.secrets.values.uptime_kuma_admin_account_password.source == {
-            generate = "hex";
-            length = 24;
-          }
-        )
-        "its admin password is a generated value: nixlab secrets get uptime_kuma_admin_account_password"
-      )
+      (is (
+        kube.nixidyEnv.config.nixlab.secrets.values.uptime_kuma_admin_account_password.source == {
+          generate = "hex";
+          length = 24;
+        }
+      ) "its admin password is a generated value: nixlab secrets get uptime_kuma_admin_account_password")
     ];
 
   # Nextcloud from the catalog: its entry, its NixOS configuration, its

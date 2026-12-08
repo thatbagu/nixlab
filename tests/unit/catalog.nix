@@ -304,15 +304,16 @@
         (is
           (
             checked ? uptime-kuma
-            && checked.uptime-kuma.native == {
-              HOST = "0.0.0.0";
-              PORT = "3001";
-              UPTIME_KUMA_DB_TYPE = "sqlite";
-              listen = "0.0.0.0";
-              dataDir = "/app/data";
-              adminSetup = "closed";
-              reachedBy = "gateway";
-            }
+            &&
+              checked.uptime-kuma.native == {
+                HOST = "0.0.0.0";
+                PORT = "3001";
+                UPTIME_KUMA_DB_TYPE = "sqlite";
+                listen = "0.0.0.0";
+                dataDir = "/app/data";
+                adminSetup = "closed";
+                reachedBy = "gateway";
+              }
           )
           "nixlab's Uptime Kuma is checked: its address, port and database, its data, its admin account made at its first start (its setup page closed), reached through the gateway only"
         )

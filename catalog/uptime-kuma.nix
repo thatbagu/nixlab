@@ -235,9 +235,7 @@ in
         dataDir = noSlash (env.DATA_DIR or "/app/data");
         adminSetup =
           if
-            lib.any (c: lib.any (lib.hasInfix ".nixlab-admin") (c.command or [ ])) (
-              args.initContainers or [ ]
-            )
+            lib.any (c: lib.any (lib.hasInfix ".nixlab-admin") (c.command or [ ])) (args.initContainers or [ ])
           then
             "closed"
           else
