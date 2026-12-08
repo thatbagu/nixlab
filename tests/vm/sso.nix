@@ -12,6 +12,7 @@
 # - a confidential client (sso.clients without public) signs in with its
 #   generated secret, delivered to Dex and to its namespace, and not without
 {
+  allPodsReady,
   pkgs,
   images,
   k,
@@ -142,6 +143,7 @@ mkVmTest {
         }
       ];
     }
+    (allPodsReady { })
     {
       name = "pods reach the provider at auth.<domain>";
       steps = [

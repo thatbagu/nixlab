@@ -10,6 +10,7 @@
 # The VM has no internet: images are preloaded (images.nix), Podman's from
 # its own file.
 {
+  allPodsReady,
   pkgs,
   images,
   k,
@@ -97,6 +98,7 @@ mkVmTest {
         }
       ];
     }
+    (allPodsReady { })
     {
       name = "both answer over HTTPS through the gateway, from the node";
       steps = [
