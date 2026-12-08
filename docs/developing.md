@@ -112,6 +112,6 @@ nix shell nixpkgs#mdbook nixpkgs#mdbook-mermaid --command mdbook serve docs
 
 - **Two levels:** the Guide is for running a lab (what to type, what you get); Advanced is for changing nixlab or understanding it (how it works, every option). A topic often has a page in each, at its own depth: link across rather than mixing the two on one page.
 - **Links are checked:** CI builds the site and checks every internal link and anchor (`lint`). Link to a folder's `README.md` page as `index.md` (mdBook publishes it as `index.html`).
-- **Generated pages** (`cli.md`, `catalog.md`, `options/`) say so in their first lines, with the command that regenerates them. A check fails when they're out of date.
+- **Generated pages** (`cli.md`, `catalog.md`, `alerts.md`, `options/`) say so in their first lines, with the command that regenerates them. A check fails when they're out of date.
 - **Procedures go into tools.** If a page needs several manual steps, that's a missing command or option: write the tool, and keep the page short.
 - Keep page file names stable: code, error messages and other sites link to them.
