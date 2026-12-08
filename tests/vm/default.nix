@@ -18,6 +18,9 @@ let
     # The VM tests' images by group (images.nix).
     images = import ./images.nix { inherit pkgs; };
     k = "k3s kubectl";
+    # The S3 target machine (MinIO), set up before the other machines boot
+    # (s3.nix).
+    s3 = import ./s3.nix { inherit pkgs; };
     # testLib.mkVmTest with tmaster as the main machine and, given lab, its
     # specialArgs for tmaster.
     mkVmTest =
