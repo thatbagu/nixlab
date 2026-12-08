@@ -6,6 +6,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### Fixes
+- **The master's maintenance jobs can't hang:** the backup maintenance (`nixlab-backup-maintenance`: restic check and prune of every repository, the off-site mirror) and the etcd snapshots' metrics (`nixlab-etcd-snapshot-metrics`) had no time limit, so one stuck on a hung S3 connection held its timer forever (a job still running is never started again), silently. Now the maintenance stops after 12 hours (the next day's run carries on; runs stopped day after day show as `BackupMaintenanceNotRecent`), the metrics after 10 minutes, and their rclone calls state their connection and idle timeouts (1 and 5 minutes; restic retries a stuck request after 5). The masters' hourly jobs that call the Kubernetes API get limits too: tidying up after removed apps and Pi-hole's records (`nixlab-leftovers`, `nixlab-dns-records`) 30 minutes, deleting replaced pods (`nixlab-gc-failed-pods`) 10.
+
 ## v0.35.0: no more workarounds: web UIs on routes, node commands, every secret and restore from your machine
 
 *Released 2026-12-08.*

@@ -136,6 +136,8 @@ let
     serviceConfig = {
       Type = "oneshot";
       ExecStart = lib.getExe script;
+      # Hourly: an API that hangs mustn't hold the timer.
+      TimeoutStartSec = "30min";
     };
   };
   hourly = {
