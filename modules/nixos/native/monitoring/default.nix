@@ -62,12 +62,10 @@ in
         # node-exporter and the SMART exporter, scraped by the monitoring
         # node only: from its address, or the LAN when it has none (found by
         # mDNS).
-        networking.firewall.extraCommands = lib.mkIf (!here && monitor.node != null) ''
-          iptables -A nixos-fw -p tcp -s ${
-            if monitor.address != null then monitor.address else userVars.lan.subnet
-          } -m multiport --dports ${
-            lib.concatMapStringsSep "," (e: toString e.port) (lib.attrValues exporters)
-          } -j nixos-fw-accept
+        networking.firewall.extraInputRules = lib.mkIf (!here && monitor.node != null) ''
+          ip saddr ${if monitor.address != null then monitor.address else userVars.lan.subnet} tcp dport { ${
+            lib.concatMapStringsSep ", " (e: toString e.port) (lib.attrValues exporters)
+          } } accept
         '';
       }
       (lib.mkIf here {

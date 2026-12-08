@@ -69,6 +69,7 @@
         mode = "library";
       }).update
       pkgs.nixfmt
+      pkgs.nix
     ];
     # It reads the charts with nix eval (offline here: it finds no updates).
     setup = ''
@@ -80,17 +81,32 @@
         desc = "update runs in nixlab's repository";
         succeed = "out=$(nixlab-update list 2>err); [[ $out == '['*']' ]]; [ \"$(grep -c 'Run this from the root' err)\" = 0 ]";
       }
-      # A Gateway API release that can't be downloaded (offline here) leaves
-      # its pin and CRDs as they were.
+      # A release that can't be downloaded (offline here) leaves its CRDs
+      # as they were.
       {
-        desc = "update: a Gateway API release that can't be downloaded keeps its pin";
-        succeed = "cp pins/gateway-api.nix pins/gateway-api-crds.yaml .. && ! nixlab-update _pin-gateway-api 9.9.9 2>/dev/null && cmp pins/gateway-api.nix ../gateway-api.nix && cmp pins/gateway-api-crds.yaml ../gateway-api-crds.yaml";
+        desc = "update: a Gateway API release that can't be downloaded keeps its CRDs";
+        succeed = "cp pins/gateway-api-crds.yaml .. && ! nixlab-update _release-hash https://github.com/kubernetes-sigs/gateway-api/releases/download/v9.9.9/standard-install.yaml pins/gateway-api-crds.yaml >/dev/null 2>&1 && cmp pins/gateway-api-crds.yaml ../gateway-api-crds.yaml";
       }
-      # pins/chart-images.nix as the update tool writes it: sorted, in nix
-      # fmt's style, each image with its digest.
+      # pins/default.nix as the update tool writes it: evaluated and written
+      # back whole, sorted, one setting a line, in nixfmt's style (what the
+      # pins-layout check compares); nixlab's own is already so.
       {
-        desc = "update: writes pins/chart-images.nix sorted and formatted";
-        succeed = "d=sha256:$(printf '%064d' 1); printf 'quay.io/b/c:v1 %s\\nlonghornio/a:v2 %s\\n' $d $d | nixlab-update _write-chart-images && nixfmt --check pins/chart-images.nix && [ \"$(grep -oE '\"[^\"]+\" = \"[^\"]+\"' pins/chart-images.nix | tr '\\n' ,)\" = \"\\\"longhornio/a:v2\\\" = \\\"$d\\\",\\\"quay.io/b/c:v1\\\" = \\\"$d\\\",\" ]";
+        desc = "update: pins/default.nix read and written back is unchanged";
+        succeed = "cp pins/default.nix .. && nixlab-update _pins-json | nixlab-update _write-pins && cmp pins/default.nix ../default.nix";
+      }
+      {
+        desc = "update: writes pins/default.nix sorted and formatted, a release's url as a function";
+        succeed = lib.concatStringsSep " && " [
+          "d=sha256:$(printf '%064d' 1)"
+          "printf '{\"releases\":{\"r\":{\"version\":\"1.0\",\"url\":\"https://e/v@version@/f.yaml\",\"tags\":\"https://e\"}},\"images\":{\"z\":\"quay.io/z/z:1@%s\",\"a\":{\"ref\":\"docker.io/a/a:2\",\"from\":\"test\"}}}' $d | nixlab-update _write-pins"
+          "nixfmt --check pins/default.nix"
+          "[ \"$(grep -oE '^  [a-z]+ =' pins/default.nix | tr -d ' \\n')\" = images=releases= ]"
+          "[ \"$(grep -oE '^    [a-z]+ =' pins/default.nix | tr -d ' \\n')\" = a=z=r= ]"
+          "grep -qF 'url = v: \"https://e/v\${v}/f.yaml\";' pins/default.nix"
+          "[ \"$(nix eval --raw -f pins/default.nix --apply 'p: p.releases.r.url \"2.0\"')\" = https://e/v2.0/f.yaml ]"
+          "[ \"$(nixlab-update _image-name quay.io/prometheus/node-exporter:v1.13.1@$d)\" = prometheus-node-exporter ]"
+          "[ \"$(nixlab-update _image-name docker.io/library/redis:8)\" = redis ]"
+        ];
       }
     ];
   };

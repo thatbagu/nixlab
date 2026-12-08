@@ -8,10 +8,12 @@
 }:
 
 {
-  # Every Nix file is in nixfmt's style (`nix fmt` formats them).
+  # Every Nix file is in nixfmt's style (`nix run .#fix` or `nix fmt`
+  # formats them).
   formatting = pkgs.runCommand "formatting" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
     cd ${lib.cleanSource ../../.}
-    find . -name '*.nix' -print0 | xargs -0 nixfmt --check
+    find . -name '*.nix' -print0 | xargs -0 nixfmt --check \
+      || { echo "Not in nixfmt's style (above): run \`nix run .#fix\`"; exit 1; }
     touch $out
   '';
 
@@ -26,7 +28,7 @@
       | grep -vE '^docs/nextcloud\.md:.*built-in|^tools/migrations\.nix:'; then
       echo "the built-in Nextcloud is still referred to (above)"; exit 1
     fi
-    if [ -e modules/k8s/apps/nextcloud.nix ] || [ -e pins/charts/nextcloud ]; then
+    if [ -e modules/k8s/apps/nextcloud.nix ] || grep -q "/nextcloud\"" pins/default.nix; then
       echo "the built-in Nextcloud's module or chart is still there"; exit 1
     fi
     touch $out
