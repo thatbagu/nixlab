@@ -1,8 +1,9 @@
 # Container images for the VM tests (they have no internet): one group per
 # test, in pins/lock.json (vmTests.<group>.<name>: "name:tag@sha256:...",
 # each digest's hash in images). `nix run .#fix` regenerates each group from
-# the images that test's render uses, so tests never name image versions:
-# they preload their whole group (builtins.attrValues images.<group>).
+# the images that test's render uses and its own (preloads.nix), so tests
+# never name image versions: they preload their whole group
+# (builtins.attrValues images.<group>).
 # images.<group>.<name> is one of them, pulled. Its .ref is its name:tag as
 # pinned, for a test that names one (a pod, an app): the same version the
 # test preloads, so `nix run .#fix` moving it can't leave the test naming

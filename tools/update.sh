@@ -475,6 +475,25 @@ apply_unit() {
   esac
 }
 
+# --- the VM tests an update affects ------------------------------------------
+
+# The VM test groups (pins/lock.json vmTests) whose preloaded images an
+# update changed since commit $1: every digest in the lock then or now but
+# not both (an image's new digest, its new tag, an image added or gone)
+# marks each group that has it, before or after. A bump marks them wherever
+# it is: a pin, a chart's image, a test's fixture.
+# shellcheck disable=SC2016 # a jq program
+image_tests() {
+  local base=$1 old
+  old=$(git show "$base:$lockFile" 2>/dev/null) || old='{}'
+  lock_json | jq -r --argjson o "$old" '
+    def pairs: [.vmTests // {} | to_entries[] | .key as $g | .value[] | {g: $g, d: (split("@")[1] // .)}];
+    ($o | pairs) as $a | pairs as $b
+    | ([$a[].d] | unique) as $da | ([$b[].d] | unique) as $db
+    | (($da - $db) + ($db - $da)) as $changed
+    | ($a + $b)[] | select(.d as $d | any($changed[]; . == $d)) | .g' | sort -u
+}
+
 # --- test (CI) --------------------------------------------------------------
 
 # The checks `apply` named: the quick ones together, then each VM test and
@@ -700,6 +719,7 @@ main() {
     _lock) lock_pins ;;
     _chart-images-new) chart_images new ;;
     _migrate) migrate ;;
+    _image-tests) image_tests "${2:-HEAD}" ;;
     *) echo "usage: update [list | apply <unit id> | test <checks> | land <results dir> | vm-images | chart-images | fix]" >&2; exit 2 ;;
   esac
 }
