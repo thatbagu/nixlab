@@ -94,6 +94,7 @@ in
     ) "dnsLabel: a valid label stays as it is, any other becomes one (with a hash: still unique)")
     (is (names.snake "my-app-2" == "my_app_2") "snake: dashes become underscores")
     (is (names.envName "my-app" == "MY_APP") "envName: an environment variable's name")
+    (is (names.uidOwner 1000 == "1000:1000") "uidOwner: a uid as its user and group")
   ];
 
 }

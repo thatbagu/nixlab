@@ -137,6 +137,7 @@ Every app's render changes once (the annotation and labels), and its objects are
 
 - **Nodes without Kubernetes accept SSH keys only.** The settings that turn off password and root login were part of the k3s module, so with `kubernetes.enable = false` every node accepted the admin user's password over SSH.
 - **Upgrades work for nodes whose name differs from their hostname** (the template's example, `nodes.master.hostname = "mymaster"`). The nightly upgrade and continuous deploys looked for the node's configuration by its hostname and failed every time; `nix run .#vm` did the same.
+- **A NixOS-module app whose service lists several state directories in one `StateDirectory=` string** (`"app app-cache"`) gets the right main unit: finding the unit with the app's state compared each path with the whole string, so it fell back to the unit named like the app (what its backup stops, its env goes to, `nixlab exec` enters).
 
 ### Breaking
 
