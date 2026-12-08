@@ -7,7 +7,8 @@
 # - Longhorn's backups of deleted volumes are reported (RemovedAppBackups)
 #   and, with cleanup.backups.delete, deleted (per-app restic repositories:
 #   the backup maintenance, backup-safety.nix);
-# - Pi-hole's records of names no route has any more go.
+# - Pi-hole's records of names no route has any more go (those nixlab
+#   published, and older ones at an address only nixlab serves).
 {
   config,
   lib,
@@ -44,6 +45,48 @@ let
     ++ map (a: a.namespace) (lib.attrValues nixidyEnv.config.nixlab.nativeApps)
   );
 
+  # Records from before nixlab remembered the names it publishes: one of a
+  # name no route has is nixlab's too when it points at an address only
+  # nixlab serves, the targets ExternalDNS writes (a name there that the
+  # gateway doesn't serve gets a 404 or no certificate: no use to anyone).
+  # Never a node's own address (one machine: the gateway's is the node's,
+  # which may serve your SSH too), nor the edge proxy's while it forwards
+  # raw TCP ports (edge.tcp: a name of yours may be for one of them).
+  dnsAdoption =
+    let
+      lab = (import ../../core/dns { inherit lib; }).for {
+        inherit derived userVars;
+        nixidy = nixidyEnv.config;
+      };
+      nodeAddresses = lib.catAttrs "address" (lib.attrValues userVars.nodes);
+      candidates =
+        lib.optional (derived.layers.ingress && derived.edge.tcp == { }) {
+          ip = derived.ipPools.nginxExternal;
+          what = if derived.edge.enable then "the edge proxy" else "the gateway";
+        }
+        ++ lib.optional derived.layers.ingress {
+          ip = derived.ipPools.lanGateway;
+          what = "the lan apps' gateway";
+        }
+        ++ lib.optional derived.layers.vpn {
+          ip = lab.vpnAddress;
+          what = "the VPN's proxy";
+        };
+    in
+    {
+      addresses = lib.listToAttrs (
+        map (c: lib.nameValuePair c.ip c.what) (
+          lib.filter (c: c.ip != null && !lib.elem c.ip nodeAddresses) candidates
+        )
+      );
+      # Names served without a route: TLS passed through, the VPN-only ones,
+      # the VPN's endpoint and the Signal and Telegram proxies'.
+      keep =
+        nixidyEnv.config.nixlab.gateway.passthroughHosts
+        ++ lab.vpnOnly
+        ++ (import ../../core/gateway { inherit lib; }).ownPublicNames derived;
+    };
+
   stateDir = "/var/lib/nixlab-leftovers";
   tools = import ./leftovers-tool.nix {
     inherit pkgs lib stateDir;
@@ -79,6 +122,7 @@ let
       ]
       ++ userVars.edge.domains;
       routes = derived.layers.ingress;
+      inherit (dnsAdoption) addresses keep;
     };
     metricsDir = lib.optionalString derived.monitoring.enable "/var/lib/nixlab-metrics";
   };
@@ -109,6 +153,13 @@ in
     readOnly = true;
     default = renderedNamespaces;
     description = "Every namespace the render has (an app's backups are named after its namespace: backup-safety.nix).";
+  };
+  options.nixlab.dnsAdoption = lib.mkOption {
+    type = lib.types.raw;
+    internal = true;
+    readOnly = true;
+    default = dnsAdoption;
+    description = "The addresses only nixlab serves (Pi-hole's records there of names no route has are nixlab's), and the names served without a route.";
   };
 
   config = lib.mkMerge [

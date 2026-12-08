@@ -303,6 +303,14 @@ let
       '';
 
   appOf = lab: name: lab.nixidyEnv.config.applications.${name};
+  adoption = lib.mapAttrs (_: lab: (master lab).nixlab.dnsAdoption) {
+    inherit (labs)
+      default
+      cilium-gateway
+      single
+      edge
+      ;
+  };
 in
 {
   leftovers-render-default = renderCheck "default" labs.default;
@@ -330,6 +338,26 @@ in
       (is (
         !((master labs.minimal).systemd.services ? nixlab-dns-records)
       ) "no Pi-hole, no records to tidy")
+      (is (
+        lib.sort lib.lessThan (lib.attrValues adoption.default.addresses) == [
+          "the VPN's proxy"
+          "the gateway"
+        ]
+      ) "Pi-hole's older records at the gateway's or the VPN proxy's address are nixlab's")
+      (is (
+        adoption.cilium-gateway.addresses."192.168.1.195" or null == "the lan apps' gateway"
+      ) "and at the lan apps' gateway's")
+      (is (
+        lib.attrValues adoption.single.addresses == [ "the VPN's proxy" ]
+      ) "never at a node's own address (one machine: the gateway's)")
+      (is (
+        lib.attrValues adoption.edge.addresses == [ "the VPN's proxy" ]
+        && lib.all (n: lib.elem "${n}.yourdomain.example.com" adoption.edge.keep) [
+          "signal"
+          "telegram"
+          "vpn"
+        ]
+      ) "nor the edge proxy's while it forwards TCP ports; a name served without a route is never taken")
       (is (
         !(labs.default.nixosConfigurations.tworker.config.systemd.services ? nixlab-leftovers)
       ) "only on the primary master")
@@ -569,6 +597,94 @@ in
         {
           desc = "the routes can't be read: nothing is removed";
           succeed = "rm -f pihole-calls; touch fail-httproutes; ! ${lib.getExe dns} >/dev/null 2>&1; [ ! -e pihole-calls ]";
+        }
+      ];
+  };
+
+  # Records from before nixlab remembered its names (none in the state):
+  # one of a name no route has that points at an address only nixlab
+  # serves, or an alias of a nixlab host, goes an hour after it was first
+  # seen; one elsewhere, a route's, one served without a route, one outside
+  # the lab's domains, never.
+  leftovers-dns-adopt = testLib.mkSandboxTest {
+    name = "leftovers-dns-adopt";
+    setup = ''
+      cd $HOME
+      mkdir cluster state
+      echo '${
+        builtins.toJSON {
+          items = [
+            {
+              metadata = {
+                namespace = "apps";
+                name = "app";
+              };
+              spec.hostnames = [ "app.example.org" ];
+            }
+          ];
+        }
+      }' > cluster/httproutes.json
+      echo '{"items": [{"metadata": {"name": "httproutes.gateway.networking.k8s.io"}}]}' > cluster/crd.json
+      echo '{"items": [{"metadata": {"namespace": "pihole-system", "name": "pihole-0", "labels": {"app": "pihole"}}}]}' > cluster/pods.json
+      echo '${
+        builtins.toJSON {
+          config.dns = {
+            hosts = [
+              "10.0.0.1 app.example.org"
+              "10.0.0.1 old.example.org"
+              "10.0.0.2 oldvpn.example.org"
+              "10.0.0.1 moved.example.org"
+              "10.0.0.9 nas.example.org"
+              "10.0.0.1 vault.example.org"
+              "10.0.0.1 old.other.net"
+            ];
+            cnameRecords = [
+              "alias.example.org,old.example.org"
+              "nasalias.example.org,nas.example.org"
+            ];
+          };
+        }
+      }' > pihole.json
+    '';
+    steps =
+      let
+        dns =
+          lib.getExe
+            (toolsWith {
+              dns = {
+                namespace = "pihole-system";
+                domains = [ "example.org" ];
+                routes = true;
+                addresses = {
+                  "10.0.0.1" = "the gateway";
+                  "10.0.0.2" = "the VPN's proxy";
+                };
+                keep = [ "Vault.example.org" ];
+              };
+            }).dnsRecords;
+        at = t: "NIXLAB_NOW=${toString t} NIXLAB_STATE_DIR=$HOME/state ${dns} > out 2>&1";
+        removed = lib.concatMapStringsSep " " (c: "'DELETE /config/dns/${c}'") [
+          "cnameRecords/alias.example.org%2Cold.example.org"
+          "hosts/10.0.0.1%20old.example.org"
+          "hosts/10.0.0.2%20oldvpn.example.org"
+        ];
+      in
+      [
+        {
+          desc = "first seen: nothing removed yet, each noted since now";
+          succeed = "${at now} && [ ! -e pihole-calls ] && [ \"$(sort state/dns-records-adopted)\" = \"$(printf 'alias.example.org ${toString now}\nmoved.example.org ${toString now}\nold.example.org ${toString now}\noldvpn.example.org ${toString now}')\" ]";
+        }
+        {
+          desc = "within the hour: still nothing, and the time first seen is kept";
+          succeed = "${at (now + 1800)} && [ ! -e pihole-calls ] && grep -qx 'old.example.org ${toString now}' state/dns-records-adopted";
+        }
+        {
+          desc = "an hour on: those at nixlab's addresses, and the alias of one, go, each with why";
+          succeed = "sed -i 's/10.0.0.1 moved/10.0.0.9 moved/' pihole.json && ${at (now + 3600)} && [ \"$(sort pihole-calls)\" = \"$(printf '%s\\n' ${removed})\" ] && grep -q 'old.example.org: adopted: points at the gateway' out && grep -q 'oldvpn.example.org: adopted: points at the VPN.s proxy' out && grep -q 'alias.example.org: adopted: an alias of old.example.org, a nixlab host' out";
+        }
+        {
+          desc = "not one moved elsewhere within the hour, a route's, one served without a route, one elsewhere or an alias of it, or one outside the lab's domains; and the removed are forgotten";
+          succeed = "! grep -Eq 'moved|app.example|vault|nas|other.net' pihole-calls && [ ! -s state/dns-records-adopted ]";
         }
       ];
   };

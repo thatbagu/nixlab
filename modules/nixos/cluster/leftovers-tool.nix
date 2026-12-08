@@ -9,7 +9,10 @@
 #               and, with cleanup.backups.delete, deleted.
 #   dnsRecords  hourly: Pi-hole's records of names nixlab's routes had and no
 #               longer have go (ExternalDNS can't: Pi-hole keeps no owner
-#               records, so it only adds); records you added stay.
+#               records, so it only adds); so do those of names no route
+#               has that point at an address only nixlab serves (records
+#               from before nixlab remembered its names); records you added
+#               elsewhere stay.
 # Only what carries nixlab's marks (lib/leftovers.nix) is ever touched; what
 # an app still has, in this node's render or in the GitOps controller (a
 # render newer or older than this node's), never is.
@@ -28,13 +31,12 @@
   # Longhorn's backups (backups.enable): { delete; afterDays; immutable; },
   # or null: none.
   longhornBackups ? null,
-  # The DNS reconciler: { namespace; domains; routes; } (routes: whether
-  # HTTPRoutes exist to read).
-  dns ? {
-    namespace = "";
-    domains = [ ];
-    routes = false;
-  },
+  # The DNS reconciler: { namespace; domains; routes; addresses; keep; }
+  # (routes: whether HTTPRoutes exist to read; addresses: the addresses only
+  # nixlab serves, each with what serves it ({ "10.0.0.1" = "the gateway"; }),
+  # whose records of names no route has are nixlab's too; keep: names nixlab
+  # serves without a route, whose records are never taken for nixlab's).
+  dns ? { },
   stateDir ? "/var/lib/nixlab-leftovers",
   # Where node-exporter reads textfile metrics ("": nowhere).
   metricsDir ? "",
@@ -48,6 +50,14 @@
 
 let
   marks = import ../../../lib/leftovers.nix;
+  dnsArgs = {
+    namespace = "";
+    domains = [ ];
+    routes = false;
+    addresses = { };
+    keep = [ ];
+  }
+  // dns;
   e = lib.escapeShellArg;
   json = v: e (builtins.toJSON v);
   nsLabel = lib.head (lib.attrNames marks.namespaceLabels);
@@ -300,14 +310,18 @@ in
       now=''${NIXLAB_NOW:-$(date +%s)}
       state=''${NIXLAB_STATE_DIR:-${stateDir}}/dns-records
       mkdir -p "$(dirname "$state")"; touch "$state"
-      ns=${e dns.namespace}
-      domains=${json dns.domains}
+      ns=${e dnsArgs.namespace}
+      domains=${json dnsArgs.domains}
+      addresses=${json dnsArgs.addresses}
+      keep=${json (map lib.toLower dnsArgs.keep)}
+      adoptedState=$state-adopted
+      touch "$adoptedState"
 
       # The names ExternalDNS publishes now: the routes', LoadBalancer
       # Services' (their external-dns hostname), Ingress hosts.
       # (Each read on its own: a failed one stops the run.)
       routes=""
-      ${lib.optionalString dns.routes ''
+      ${lib.optionalString dnsArgs.routes ''
         # (A fresh cluster, the Gateway API not there yet: wait for it.)
         if ! kubectl get crd httproutes.gateway.networking.k8s.io >/dev/null 2>&1; then
           echo "the gateway's routes can't be read yet: nothing removed"; exit 0
@@ -340,30 +354,58 @@ in
           exit $rc' sh "$@"
       }
 
+      # Records of names nixlab never published (here: from before it
+      # remembered them) that point at an address only nixlab serves, and
+      # since when ("<name> <time>" a line): they go once no route has had
+      # the name for an hour either.
+      adopted=$(jq -Rnc '[inputs | split(" ") | select(length == 2) | {(.[0]): (.[1] | tonumber)}] | add // {}' <"$adoptedState")
+
       pods=$(kubectl -n "$ns" get pods -l app=pihole --field-selector=status.phase=Running -o jsonpath='{.items[*].metadata.name}')
       remaining='[]'
+      waiting='[]'
       for pod in $pods; do
         config=$(api "$pod" GET /config/dns)
         # Each record ExternalDNS writes: "<address> <name>" (A, AAAA),
-        # "<name>,<target>[,<ttl>]" (CNAME).
-        stale=$(jq -r --argjson seen "$seen" --argjson d "$desired" --argjson now "$now" --argjson domains "$domains" '
+        # "<name>,<target>[,<ttl>]" (CNAME). Out: "<remove|wait>\t<path>\t<name>\t<why>".
+        stale=$(jq -r --argjson seen "$seen" --argjson d "$desired" --argjson now "$now" --argjson domains "$domains" \
+          --argjson addrs "$addresses" --argjson keep "$keep" --argjson adopted "$adopted" '
           def ours($n): any($domains[]; . as $x | $n == $x or ($n | endswith("." + $x)));
-          def gone($n): ours($n) and ($seen[$n] != null) and (any($d[]; . == $n) | not) and ($now - $seen[$n] >= ${toString recordGrace});
-          (.config.dns.hosts // [] | .[] | . as $r | (split(" ") | map(select(. != "")) | .[1] // "" | ascii_downcase) as $n
-            | select(gone($n)) | "/config/dns/hosts/\($r | @uri)\t\($n)"),
-          (.config.dns.cnameRecords // [] | .[] | . as $r | (split(",")[0] | ascii_downcase) as $n
-            | select(gone($n)) | "/config/dns/cnameRecords/\($r | @uri)\t\($n)")' <<<"$config")
+          def elem($l; $n): any($l[]; . == $n);
+          def gone($n): ours($n) and ($seen[$n] != null) and (elem($d; $n) | not) and ($now - $seen[$n] >= ${toString recordGrace});
+          # Not one nixlab remembers, publishes or serves without a route.
+          def unknown($n): ours($n) and ($seen[$n] == null) and (elem($d; $n) | not) and (elem($keep; $n) | not);
+          def adopt($why): if $now - ($adopted[.n] // $now) >= ${toString recordGrace} then "remove\t\(.p)\t\(.n)\tadopted: \($why)" else "wait\t\(.p)\t\(.n)\t" end;
+          [.config.dns.hosts // [] | .[] | . as $r | split(" ") | map(select(. != ""))
+            | {p: "/config/dns/hosts/\($r | @uri)", a: (.[0] // ""), n: (.[1] // "" | ascii_downcase)}] as $hosts
+          | [.config.dns.cnameRecords // [] | .[] | . as $r | split(",")
+            | {p: "/config/dns/cnameRecords/\($r | @uri)", n: (.[0] | ascii_downcase), t: (.[1] // "" | ascii_downcase | rtrimstr("."))}] as $cnames
+          # nixlab hosts: the names it publishes or published, and those at its addresses.
+          | ($d + ($seen | keys) + [$hosts[] | select($addrs[.a] != null) | .n]) as $nix
+          | (($hosts[], $cnames[]) | select(gone(.n)) | "remove\t\(.p)\t\(.n)\tno route has it any more"),
+            ($hosts[] | select(unknown(.n) and $addrs[.a] != null) | adopt("points at \($addrs[.a])")),
+            ($cnames[] | select(unknown(.n) and ours(.t) and elem($nix; .t)) | adopt("an alias of \(.t), a nixlab host"))' <<<"$config")
         remaining=$(jq -c --argjson r "$remaining" '$r + [(.config.dns.hosts // [] | .[] | split(" ") | map(select(. != "")) | .[1] // "" | ascii_downcase),
           (.config.dns.cnameRecords // [] | .[] | split(",")[0] | ascii_downcase)] | unique' <<<"$config")
-        while IFS=$'\t' read -r path name; do
+        while IFS=$'\t' read -r kind path name why; do
           [[ -n "$path" ]] || continue
-          if api "$pod" DELETE "$path" >/dev/null; then
-            echo "Pi-hole ($pod): removed the record of $name: no route has it any more"
+          if [[ "$kind" == wait ]]; then
+            waiting=$(jq -c --arg n "$name" '. + [$n] | unique' <<<"$waiting")
+          elif api "$pod" DELETE "$path" >/dev/null; then
+            echo "Pi-hole ($pod): removed the record of $name: $why"
           else
             echo "Pi-hole ($pod): couldn't remove the record of $name" >&2
+            # (Tried again next time.)
+            [[ "$why" != adopted:* ]] || waiting=$(jq -c --arg n "$name" '. + [$n] | unique' <<<"$waiting")
           fi
         done <<<"$stale"
       done
+
+      # The adopted names still waiting, since when (not while Pi-hole isn't
+      # running: unknown then).
+      if [[ -n "$pods" ]]; then
+        jq -r --argjson w "$waiting" --argjson now "$now" '$w[] as $n | "\($n) \(.[$n] // $now)"' <<<"$adopted" > "$adoptedState.tmp"
+        mv "$adoptedState.tmp" "$adoptedState"
+      fi
 
       # Names no route has and no record has any more are forgotten: a record
       # you add for one later is yours. (Not while Pi-hole isn't running:
