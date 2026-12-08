@@ -2,7 +2,8 @@
 # deadline sized to its work (with concurrencyPolicy Forbid, one hung run
 # would hold every later one; the render checks refuse a CronJob without
 # one), their network calls give up, and their native counterparts
-# (systemd oneshots) time out too.
+# (systemd oneshots) time out too, as do the nodes' own timer jobs (a
+# oneshot still running is never started again by its timer).
 {
   expect,
   is,
@@ -11,6 +12,7 @@
   master,
   mkTestLab,
   object,
+  pkgs,
   variants,
 }:
 
@@ -65,6 +67,31 @@ let
         }
       )
     )).systemd.services;
+  # The master's backup jobs: S3 per-app backups, append-only (it prunes),
+  # etcd snapshots off-site.
+  backupMaster =
+    (master (mkTestLab {
+      overrides.backups = {
+        target = "s3://homelab-backup@auto/longhorn";
+        s3Endpoint = "https://r2.example.com";
+        apps.enable = true;
+        appendOnly = true;
+      };
+    })).systemd.services;
+  backupTools = import ../../modules/nixos/cluster/backup-safety-tools.nix {
+    inherit pkgs lib;
+    s3 = {
+      root = "bucket/path";
+      region = "auto";
+      endpoint = "https://s3.example";
+    };
+    envFile = "/env";
+    reposBase = "s3:s3.example/bucket/path/volsync";
+    etcdFolder = "bucket/path/etcd";
+  };
+  rcloneTimeouts = lib.hasInfix "export RCLONE_CONTIMEOUT=1m RCLONE_TIMEOUT=5m\n";
+  # Hourly on the primary master: the default lab has them all.
+  defaultMaster = (master labs.default).systemd.services;
 in
 {
   job-deadlines = expect "job-deadlines" [
@@ -96,5 +123,21 @@ in
     (is (
       native.nextcloud-dump.serviceConfig.TimeoutStartSec == "1h"
     ) "Nextcloud's database dump: after an hour")
+    (is (
+      backupMaster.nixlab-backup-maintenance.serviceConfig.TimeoutStartSec == "12h"
+    ) "the backup maintenance (restic check and prune of every repository): after 12 hours")
+    (is (
+      backupMaster.nixlab-etcd-snapshot-metrics.serviceConfig.TimeoutStartSec == "10min"
+    ) "the etcd snapshots' metrics (one listing): after 10 minutes")
+    (is (
+      rcloneTimeouts backupTools.maintenance.text && rcloneTimeouts backupTools.etcdMetrics.text
+    ) "their rclone calls: 1 minute to connect, 5 idle")
+    (is (lib.all (u: defaultMaster.${u}.serviceConfig.TimeoutStartSec == "30min") [
+      "nixlab-leftovers"
+      "nixlab-dns-records"
+    ]) "tidying up after removed apps and Pi-hole's records: after 30 minutes")
+    (is (
+      defaultMaster.nixlab-gc-failed-pods.serviceConfig.TimeoutStartSec == "10min"
+    ) "deleting replaced pods: after 10 minutes")
   ];
 }
