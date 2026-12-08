@@ -253,6 +253,20 @@
           annotations.summary = "Longhorn disk on {{ $labels.node }} is {{ $value | humanizePercentage }} full";
         }
         {
+          # A volume claim the render gives another storage class: it can't
+          # sync (Kubernetes can't change a claim's class), its app stays
+          # OutOfSync. From the masters' nixlab-changed-storage-classes
+          # (modules/nixos/cluster/changed-storage-classes.nix).
+          alert = "VolumeStorageClassChanged";
+          expr = "max by (pvc_namespace, pvc, have, want, backed_up) (nixlab_volume_storage_class_changed) == 1";
+          for = "15m";
+          labels.severity = "warning";
+          annotations = {
+            summary = "Volume {{ $labels.pvc_namespace }}/{{ $labels.pvc }} is on {{ $labels.have }}, the render says {{ $labels.want }}: its app can't sync";
+            description = ''Kubernetes can't change a volume's storage class (longhorn.enable changed?), so the GitOps controller retries forever. {{ if eq $labels.backed_up "true" }}Move it: nixlab restore --storage-class {{ $labels.want }} {{ $labels.pvc_namespace }}/{{ $labels.pvc }} (it backs it up with its apps stopped, recreates it on {{ $labels.want }} and restores it).{{ else }}It has no per-app backups to move it with: turn them on for it (backups.apps), wait for its first backup, then: nixlab restore --storage-class {{ $labels.want }} {{ $labels.pvc_namespace }}/{{ $labels.pvc }}. If its data doesn't matter, delete it instead, to be created anew.{{ end }} See docs/backups.md, "Changing a volume's storage class".'';
+          };
+        }
+        {
           # The master's gated Longhorn sync (longhorn.autoUpdate,
           # modules/nixos/cluster/longhorn-update-tool.nix) has held a new
           # Longhorn render back for a day: why is in reason.
@@ -339,6 +353,33 @@
           annotations.summary = "Argo CD app {{ $labels.name }} has been Progressing for an hour";
         }
         {
+          # Its sync ran out of retries (an hour of attempts) or of time (2
+          # hours: controller.sync.timeout.seconds), from kube-state-metrics
+          # (gitops/argocd). It stays so until the next commit (or a sync by
+          # hand) starts a new one.
+          alert = "ArgoAppSyncFailed";
+          expr = ''nixlab_argocd_app_operation{phase=~"Failed|Error"} == 1'';
+          for = "5m";
+          labels.severity = "warning";
+          annotations = {
+            summary = "Argo CD gave up syncing app {{ $labels.name }} ({{ $labels.phase }})";
+            description = "Its last sync failed after its retries, or ran too long and was stopped. Why: kubectl -n argocd get application {{ $labels.name }} -o jsonpath='{.status.operationState.message}'. Fix it and push (a new commit syncs again), or sync it by hand (docs/troubleshooting.md).";
+          };
+        }
+        {
+          # A sync still going after 30 minutes: retrying something that
+          # keeps failing, or waiting for a hook or a resource that never
+          # becomes healthy. Nothing else syncs this app meanwhile.
+          alert = "ArgoAppSyncRunningTooLong";
+          expr = ''nixlab_argocd_app_operation{phase="Running"} == 1'';
+          for = "30m";
+          labels.severity = "warning";
+          annotations = {
+            summary = "Argo CD has been syncing app {{ $labels.name }} for 30 minutes";
+            description = "Later commits wait for it. Argo CD stops it after 2 hours (then ArgoAppSyncFailed). What it waits for: kubectl -n argocd get application {{ $labels.name }} -o jsonpath='{.status.operationState.message}' (docs/troubleshooting.md).";
+          };
+        }
+        {
           # Flux (gitops.engine = "flux"): an app that doesn't apply or come
           # up healthy, or git that can't be read. Suspended ones (Longhorn,
           # on purpose) are left out. From kube-state-metrics.
@@ -392,6 +433,18 @@
           };
         }
         {
+          # The image switch (autoUpgrade.imageSwitch, gate.nix
+          # imageUpgrade) failed 3 times in a row for an image a pod on the
+          # node waits for; it goes on trying, every hour at most.
+          alert = "NixlabImageSwitchFailing";
+          expr = "nixlab_image_upgrade_failures >= 3";
+          labels.severity = "warning";
+          annotations = {
+            summary = "{{ $labels.instance }} failed {{ $value }} times in a row to switch for the catalog image {{ $labels.image }}";
+            description = "A pod on it waits for that image, which the node builds when it switches to main, and its switch fails (journalctl -u nixos-upgrade -u nixlab-image-upgrade). It tries again every hour; fix main (or the node) and it picks it up, or run nix run .#upgrade.";
+          };
+        }
+        {
           # A catalog app's NixOS image is built by the nodes, at their
           # switch, and never pulled: the render may deploy it first.
           alert = "NixlabCatalogImageMissing";
@@ -419,7 +472,9 @@
       # The runtime switch (lib/handover.nix): natively, the takeover's and
       # retire step's textfile metrics; on Kubernetes, the takeover's init
       # container (nixlab-handover) and the retire Jobs (<app>-handover-*),
-      # from kube-state-metrics.
+      # from kube-state-metrics. Each alert has a rule per side, told apart
+      # by its side label (the native metrics carry it too): one alert, one
+      # name and labels, defined once.
       name = "nixlab.handover";
       rules =
         let
@@ -427,38 +482,58 @@
         in
         [
           {
-            alert = "NixlabHandoverStuck";
+            # Natively: a takeover that can't find the app's data, and so
+            # doesn't start it (it never starts empty while the data may be
+            # elsewhere); reason says why (lib/handover.nix explain).
+            alert = "NixlabHandoverWaiting";
             expr = "nixlab_handover_waiting == 1";
-            "for" = "25m";
-            labels.severity = "warning";
+            "for" = "30m";
+            labels = {
+              severity = "warning";
+              side = "native";
+            };
             annotations = {
-              summary = "{{ $labels.app }} on {{ $labels.instance }} has waited 25 minutes for its data from Kubernetes";
-              description = "Its takeover (systemctl status nixlab-handover-{{ $labels.app }}) waits for the retire Job in its namespace to hand its data over; after 30 minutes the app starts empty. ${docs}.";
+              summary = "{{ $labels.app }} on {{ $labels.instance }} has waited 30 minutes for its data, and doesn't start ({{ $labels.reason }})";
+              description = "retire-pending: the other side hasn't handed it over (its retire Job: kubectl -n <namespace> get jobs -l nixlab.dev/handover=retire). marker-unreadable or backups-unreadable: S3 can't be read (reachable? the keys?). backups-without-marker: it has backups but nobody says where its data is: restore them (nixlab-restore), or start it empty with apps.{{ $labels.app }}.fresh = true. journalctl -u nixlab-handover-{{ $labels.app }} says more. ${docs}.";
             };
           }
           {
-            alert = "NixlabHandoverStuck";
-            expr = "nixlab_handover_timeout == 1";
-            labels.severity = "critical";
-            annotations = {
-              summary = "{{ $labels.app }} on {{ $labels.instance }} started EMPTY: its data never came from Kubernetes";
-              description = "Its data is still on the other side and in its backups. Stop the app, empty its state, fix the retire Job, and restart nixlab-handover-{{ $labels.app }}. ${docs}.";
-            };
-          }
-          {
-            alert = "NixlabHandoverStuck";
+            # On Kubernetes: the same, in the app's pod (its init container
+            # waits on); its log says why.
+            alert = "NixlabHandoverWaiting";
             expr = ''kube_pod_init_container_status_running{container="nixlab-handover"} == 1'';
-            "for" = "25m";
-            labels.severity = "warning";
+            "for" = "30m";
+            labels = {
+              severity = "warning";
+              side = "kubernetes";
+            };
             annotations = {
-              summary = "{{ $labels.namespace }}/{{ $labels.pod }} has waited 25 minutes for its data from its native node";
-              description = "Its takeover waits for the node's retire step (systemctl status nixlab-handover-retire-<app> on the app's node); after 30 minutes it starts empty (kubectl logs -c nixlab-handover says so). ${docs}.";
+              summary = "{{ $labels.namespace }}/{{ $labels.pod }} has waited 30 minutes for its data, and doesn't start";
+              description = "Why: kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} -c nixlab-handover (its native node's retire step not done: systemctl status nixlab-handover-retire-<app> there; S3 unreadable; backups but no marker). ${docs}.";
+            };
+          }
+          {
+            # Natively: a takeover or retire run that fails (S3 down, a
+            # restore error); systemd tries again, less and less often.
+            alert = "NixlabHandoverStuck";
+            expr = "nixlab_handover_failed == 1";
+            "for" = "15m";
+            labels = {
+              severity = "warning";
+              side = "native";
+            };
+            annotations = {
+              summary = "The handover {{ $labels.role }} of {{ $labels.app }} on {{ $labels.instance }} keeps failing";
+              description = "It's tried again, less and less often, but fails: journalctl -u nixlab-handover-{{ $labels.app }} (the takeover: the app doesn't start meanwhile) or -u nixlab-handover-retire-{{ $labels.app }} (the retire step). ${docs}.";
             };
           }
           {
             alert = "NixlabHandoverStuck";
             expr = ''kube_job_status_failed{job_name=~".+-handover-[0-9a-f]{8}"} > 0'';
-            labels.severity = "warning";
+            labels = {
+              severity = "warning";
+              side = "kubernetes";
+            };
             annotations = {
               summary = "The retire Job {{ $labels.namespace }}/{{ $labels.job_name }} failed: the app's data isn't handed over to its node";
               description = "kubectl -n {{ $labels.namespace }} logs job/{{ $labels.job_name }}. ${docs}.";
@@ -467,7 +542,10 @@
           {
             alert = "NixlabHandoverConflict";
             expr = "nixlab_handover_conflict == 1";
-            labels.severity = "critical";
+            labels = {
+              severity = "critical";
+              side = "native";
+            };
             annotations = {
               summary = "{{ $labels.app }} doesn't start on {{ $labels.instance }}: data handed over from Kubernetes, but it has data of its own";
               description = "Nothing was overwritten. Keep this side's data: delete the other side's (or set apps.<name>.fresh); keep the other side's: empty its state here. ${docs}.";
@@ -477,7 +555,10 @@
             alert = "NixlabHandoverConflict";
             expr = ''kube_pod_init_container_status_waiting_reason{container="nixlab-handover",reason="CrashLoopBackOff"} == 1'';
             "for" = "5m";
-            labels.severity = "critical";
+            labels = {
+              severity = "critical";
+              side = "kubernetes";
+            };
             annotations = {
               summary = "{{ $labels.namespace }}/{{ $labels.pod }} doesn't start: its takeover fails (a conflict, or the restore)";
               description = "kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} -c nixlab-handover says which. Nothing was overwritten. ${docs}.";

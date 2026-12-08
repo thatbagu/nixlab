@@ -72,8 +72,8 @@ jobs:
 
   # `nix flake check`'s checks (tests/: default.nix lists them), in the template and in
   # your copy, split into parallel jobs: the slow ones (host builds, VM tests)
-  # each get their own. Every job caches its Nix store between runs, so things
-  # like the VM tests' container images aren't fetched again.
+  # each get their own. The VM tests' jobs cache their Nix store between
+  # runs, so what they're built from isn't rebuilt or fetched again.
   #
   # A check that passes goes into the binary cache. A check is a Nix build
   # whose hash covers everything it depends on, so the next run of a check
@@ -93,8 +93,11 @@ jobs:
       contents: read
       actions: write
     # The slowest healthy job (vm-cilium-bootstrap) takes about 35 minutes:
-    # a hung one is stopped here, not at GitHub's 6-hour default.
-    timeout-minutes: 60
+    # a hung one is stopped here, not at GitHub's 6-hour default. The
+    # bootstrap tests converge every app under nested virtualisation, and on
+    # a busy runner (slow etcd, k3s re-electing its leader) a healthy run has
+    # gone past 60: they get 120.
+    timeout-minutes: ${{ endsWith(matrix.group, '-bootstrap') && 120 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -103,7 +106,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: ./.github/actions/setup-nix
+      # Only the VM tests cache their store: the other groups' results are
+      # pushed to the binary cache with their whole closure (below), and
+      # downloads by push-downloads, but a VM test's result is just its log,
+      # so what it was built from isn't. (Fewer caches also compete for
+      # GitHub's 10 GB per repo.)
       - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
+        if: startsWith(matrix.group, 'vm-')
         with:
           primary-key: nix-${{ matrix.group }}-${{ hashFiles('flake.lock', '**/*.nix', 'tests/**', 'apps/**') }}
           restore-prefixes-first-match: nix-${{ matrix.group }}-
@@ -124,10 +133,15 @@ jobs:
         # Retried when a chart or image download fails with a server error
         # (tools/build-retry.sh, shared with the update tool). A few checks per
         # nix process: evaluating a whole group at once outgrows a runner's
-        # memory (it gets killed, without a log).
+        # memory (it gets killed, without a log). Most quick checks are
+        # evaluation only (tests/lib.nix's expect), so the quick groups run
+        # three nix processes at a time (a runner has 4 CPUs and 16 GB);
+        # hosts and VM tests, one. A failing batch names its checks.
+        env:
+          JOBS: ${{ startsWith(matrix.group, 'quick') && 3 || 1 }}
         run: |
-          # shellcheck disable=SC2016 # "$@": the inner bash's
-          xargs -r -n 6 bash -c '. tools/build-retry.sh && build_retry "$@"' build_retry < checks.txt > passed.txt
+          # shellcheck disable=SC2016 # "$@"/"$*": the inner bash's
+          xargs -r -n 6 -P "$JOBS" bash -c '. tools/build-retry.sh && build_retry "$@" || { echo "::error::Failed among: $*" >&2; exit 1; }' build_retry < checks.txt > passed.txt
       # Remember passing checks (see the top of this job): their results are
       # small (a test's log), and the same inputs give the same result.
       - name: Push passing checks to the binary cache

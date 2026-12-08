@@ -8,9 +8,10 @@
 # Webhook configurations are left out: their services don't run here.
 {
   pkgs,
+  k,
   mkTestLab,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   inputs,
   allLayersOff,
@@ -18,10 +19,10 @@
 }:
 
 let
-  previousVersion = "v0.34.0";
+  previousVersion = "v0.35.0";
   previous = builtins.fetchTarball {
     url = "https://github.com/thatbagu/nixlab/archive/refs/tags/${previousVersion}.tar.gz";
-    sha256 = "1hbdhvy4a3rg2yhq11va5bp42mvx71pxvs19bb6rsnf1rhf4ipwc";
+    sha256 = "123sm96x9scnzqlgrrq8yiahy34fg3ldi91g29x6i7asnh2912cr";
   };
   # The previous release's code, with today's inputs (what changes between
   # releases is nixlab's own render; inputs have their own update checks).
@@ -46,14 +47,12 @@ let
   cluster = mkVmLab {
     overrides = allLayersOff;
   };
-  k = "k3s kubectl";
   # The render applied to the cluster (apply-render.nix).
   apply = import ./apply-render.nix { inherit pkgs; };
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-upgrade";
-  nodeName = "tmaster";
-  specialArgs = cluster.specialArgsFor "tmaster";
+  lab = cluster;
 
   node = {
     imports = [

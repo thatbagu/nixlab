@@ -13,17 +13,16 @@
 # flavor: "light" (the default) or "full".
 {
   pkgs,
+  images,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   flavor ? "light",
 }:
 
 let
   light = flavor == "light";
-  images =
-    builtins.attrValues
-      (import ./images.nix { inherit pkgs; }).${if light then "vm-monitoring" else "vm-monitoring-full"};
+  preloaded = builtins.attrValues images.${if light then "vm-monitoring" else "vm-monitoring-full"};
   ns = "monitoring";
   k = "k3s kubectl -n ${ns}";
   # Where Prometheus and Alertmanager run in each flavor.
@@ -84,7 +83,12 @@ let
       };
     };
   };
-  env = lab.nixidyEnv.environmentPackage;
+  # The render without image digests: preloaded images keep only their tag
+  # (no internet to resolve digests), as stripImageDigests does elsewhere.
+  env = pkgs.runCommand "render-by-tag" { } ''
+    cp -rL ${lab.nixidyEnv.environmentPackage} $out; chmod -R u+w $out
+    find $out -name '*.yaml' -exec sed -i -E 's/@sha256:[0-9a-f]{64}//' {} +
+  '';
   applySecrets = import ./apply-secrets.nix { inherit pkgs; };
 
   # No Longhorn in the VM: its "longhorn" storage class is k3s' local-path.
@@ -149,10 +153,9 @@ let
     }
   );
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-monitoring-${flavor}";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
 
   node = {
     imports = [
@@ -161,7 +164,7 @@ testLib.mkVmTest {
         cores = 4;
         diskSize = 8192;
         persist = 24576;
-        inherit images;
+        images = preloaded;
       })
     ];
 

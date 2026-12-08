@@ -1,4 +1,4 @@
-# What the commands report about a lab: nixlab status, routes and logs.
+# What the commands report about a lab: nixlab status, routes, logs and ca.
 {
   baseVars,
   is,
@@ -432,4 +432,67 @@
       ];
     };
 
+  # nixlab ca: the internal CA's public certificate, over SSH from a master
+  # (a fake ssh running the remote command here, with a stand-in kubectl
+  # that answers only for homelab-ca's ca.crt, and logs what it was asked).
+  tool-ca =
+    let
+      cert = pkgs.runCommand "test-ca.crt" { nativeBuildInputs = [ pkgs.openssl ]; } ''
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+          -keyout key.pem -subj /CN=test-ca -days 1 -out $out 2>/dev/null
+      '';
+      key = pkgs.runCommand "test-key.pem" { nativeBuildInputs = [ pkgs.openssl ]; } ''
+        openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out $out
+      '';
+      kubectl = pkgs.writeShellScriptBin "kubectl" ''
+        echo "$*" >> "$KUBECTL_LOG"
+        [ "$*" = "-n dns-system get secret homelab-ca -o jsonpath={.data.ca\.crt}" ] || exit 1
+        if [ -n "''${WITH_KEY:-}" ]; then cat ${cert} ${key} | base64 -w0; else base64 -w0 < ${cert}; fi
+      '';
+      ssh = pkgs.writeShellScriptBin "fake-ssh" ''
+        [ -z "''${NO_SSH:-}" ] || exit 255
+        PATH=${kubectl}/bin:$PATH exec ${pkgs.bash}/bin/bash -c "''${*: -1}"
+      '';
+      toolsFor = overrides: mkTools { vars = lib.recursiveUpdate baseVars overrides; };
+      internal = (toolsFor { cloudflare.enable = false; }).ca;
+      letsencrypt = (toolsFor { }).ca;
+    in
+    testLib.mkSandboxTest {
+      name = "ca";
+      runtimeInputs = [
+        internal
+        pkgs.openssl
+      ];
+      setup = "mkdir -p repo/sub && cd repo && touch flake.nix vars.nix && export NIXLAB_SSH=${ssh}/bin/fake-ssh KUBECTL_LOG=$PWD/kubectl.log";
+      steps = [
+        {
+          desc = "prints the CA's certificate, its SHA-256 fingerprint on stderr";
+          succeed = "nixlab-ca > out 2> err && cmp out ${cert} && grep -F \"SHA-256 fingerprint: $(openssl x509 -in ${cert} -noout -fingerprint -sha256 | cut -d= -f2)\" err && grep -F 'https://ca.yourdomain.example.com' err";
+        }
+        {
+          desc = "asks for homelab-ca's ca.crt only, never its key";
+          succeed = "grep -F 'get secret homelab-ca -o jsonpath={.data.ca\\.crt}' kubectl.log && ! grep -q 'tls.key' kubectl.log";
+        }
+        {
+          desc = "--out saves it where you ran it";
+          succeed = "(cd sub && nixlab-ca --out my.crt 2> ../err) && cmp sub/my.crt ${cert} && grep -F \"Saved the CA's certificate to $PWD/sub/my.crt.\" err";
+        }
+        {
+          desc = "an answer with a private key in it is refused, and not printed";
+          succeed = "if WITH_KEY=1 nixlab-ca > out 2> err; then exit 1; fi; [ ! -s out ] && grep -F \"Couldn't read the CA's certificate\" err";
+        }
+        {
+          desc = "no master answering is said so";
+          succeed = "if NO_SSH=1 nixlab-ca 2> err; then exit 1; fi; grep -F 'No master answered over SSH' err";
+        }
+        {
+          desc = "an unknown argument is a usage error";
+          succeed = "set +e; nixlab-ca --nope 2> err; s=$?; [ $s = 2 ] && grep -F 'usage: nixlab ca [--out <file>]' err";
+        }
+        {
+          desc = "with Let's Encrypt (Cloudflare) there's no CA to fetch: it says so, without SSH";
+          succeed = "NIXLAB_SSH=false ${letsencrypt}/bin/nixlab-ca > out 2> err && [ ! -s out ] && grep -F \"Let's Encrypt\" err";
+        }
+      ];
+    };
 }

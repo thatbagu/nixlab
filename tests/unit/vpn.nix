@@ -390,10 +390,16 @@ in
   # The VPN server's address, and its pod without the Caddy proxy.
   vpn = expect "vpn" [
     (is (lib.hasInfix "10.8.0.1/24" (builtins.toJSON labs.custom-network.nixidyEnv.config.applications.wireguard.resources)) "the VPN server takes .1 of vpn.subnet")
-    (is (
-      !lib.hasInfix "caddy" (
-        builtins.toJSON labs.default.nixidyEnv.config.applications.wireguard.resources
+    # (The local-storage lab: without Longhorn, whose UI is VPN-only
+    # without single sign-on, platform/core/web-uis.nix.)
+    (is
+      (
+        !lib.hasInfix "caddy" (
+          builtins.toJSON labs.local-storage.nixidyEnv.config.applications.wireguard.resources
+        )
       )
-    ) "without single sign-on or vpn apps, the VPN pod runs without the Caddy proxy")
+      "without single sign-on or vpn apps (nor VPN-only web UIs), the VPN pod runs without the Caddy proxy"
+    )
+    (is (lib.hasInfix "caddy" (builtins.toJSON labs.default.nixidyEnv.config.applications.wireguard.resources)) "with Longhorn's UI VPN-only (no single sign-on), it runs the Caddy proxy")
   ];
 }

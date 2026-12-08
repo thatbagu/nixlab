@@ -5,12 +5,16 @@
 # same shared rule groups, and scrape every node's exporters.
 {
   allChannels,
+  catalogTwin,
+  coreInputs,
+  coreParity,
   expect,
   is,
   labs,
   lib,
   master,
   mkTestLab,
+  twins,
   variants,
 }:
 
@@ -19,11 +23,7 @@ let
   monitoringOf =
     lab:
     coreMonitoring.for (
-      {
-        inherit (lab.vars._nixlab) derived;
-        nixidy = lab.nixidyEnv.config;
-        userVars = lab.vars;
-      }
+      coreInputs lab
       # On Kubernetes, given the light flavor's scrape jobs, as the chart is.
       // lib.optionalAttrs (lab.nixidyEnv.config.applications ? monitoring) {
         scrapeJobs = map (j: j.job_name) (kubeScrapes lab);
@@ -40,42 +40,15 @@ let
       alerts = allChannels;
     };
   };
-  catalogApps = [
-    "jellyfin"
-    "uptime-kuma"
-    "vaultwarden"
-  ];
-  catalogNative = mkTestLab (withMonitoring variants.catalog);
-  catalogKube = mkTestLab (
-    withMonitoring (
-      lib.recursiveUpdate variants.catalog {
-        overrides = {
-          kubernetes.enable = true;
-          apps = lib.genAttrs catalogApps (_: {
-            nixosImage = true;
-            fresh = true;
-          });
-        };
-      }
-    )
-  );
   # ...and two machines' native apps (one on the worker): native on both
   # sides, so their health is reported the same way.
-  multiNative = mkTestLab (withMonitoring variants.no-kubernetes-multi);
-  multiKube = mkTestLab (
-    withMonitoring (
-      lib.recursiveUpdate variants.no-kubernetes-multi { overrides.kubernetes.enable = true; }
-    )
-  );
   pairs = {
     catalog = {
-      native = catalogNative;
-      kube = catalogKube;
+      native = mkTestLab (withMonitoring variants.catalog);
+      kube = mkTestLab (catalogTwin (withMonitoring variants.catalog));
       sameApps = false;
     };
-    multi = {
-      native = multiNative;
-      kube = multiKube;
+    multi = twins (withMonitoring variants.no-kubernetes-multi) // {
       sameApps = true;
     };
   };
@@ -279,14 +252,15 @@ let
 in
 {
   core-monitoring = expect "core-monitoring" (
-    [
-      (is (lib.all (impl: lib.all (f: impl ? ${f}) coreMonitoring.interface) (
-        lib.attrValues coreMonitoring.implementations
-      )) "every monitoring implementation provides the whole interface (core/monitoring/default.nix)")
-      (is (
-        (monitoringOf labs.monitoring).name == coreMonitoring.implementations.kubernetes.name
-        && (monitoringOf labs.no-kubernetes-multi).name == coreMonitoring.implementations.native.name
-      ) "the runtime picks the implementation: Kubernetes, or natively")
+    coreParity {
+      core = coreMonitoring;
+      what = "monitoring";
+      dir = "monitoring";
+      of = monitoringOf;
+      kube = labs.monitoring;
+      native = labs.no-kubernetes-multi;
+    }
+    ++ [
       (is (
         !(monitoringOf labs.default).enable && !(monitoringOf labs.no-kubernetes).enable
       ) "off by default, on both runtimes")
@@ -299,8 +273,9 @@ in
           "nixlab.disks"
           "nixlab.upgrades"
           "nixlab.native-apps"
+          "nixlab.leftovers"
         ]
-      ) "the disks', upgrades' and native apps' alerts on both runtimes")
+      ) "the disks', upgrades', native apps' and removed apps' alerts on both runtimes")
       (is
         (
           let

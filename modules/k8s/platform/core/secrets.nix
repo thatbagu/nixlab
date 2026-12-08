@@ -3,7 +3,7 @@
 # (`nixlab secrets` makes and edits them). nixlab copies them into the
 # render as they are, and the GitOps controller decrypts them in the cluster:
 # - Flux: its own SOPS support (the Kustomization's `decryption`);
-# - Argo CD: KSOPS, a Kustomize plugin in its repo server (argocd.nix);
+# - Argo CD: KSOPS, a Kustomize plugin in its repo server (backends/gitops/argocd/);
 # - without GitOps: the master decrypts and applies them
 #   (modules/nixos/cluster/bootstrap.nix).
 # The age key reaches the cluster once, from the master. Decrypted values never
@@ -40,62 +40,50 @@ let
   # (secrets/k8s/_shared/backup-credentials.yaml) with the repository added.
   backupVolumes = config.nixlab.backupVolumesResolved;
   repo = vars.backups.appsRepository;
+  # The shared credentials' keys, as each copy of them takes them: a value's
+  # name, or the literal nixlab adds.
+  sharedCredentials = {
+    RESTIC_PASSWORD.sopsSecretName = "backup_restic_password";
+    AWS_ACCESS_KEY_ID.sopsSecretName = "backup_s3_access_key_id";
+    AWS_SECRET_ACCESS_KEY.sopsSecretName = "backup_s3_secret_access_key";
+    AWS_DEFAULT_REGION.value = repo.region;
+  };
+  # A copy of them: the Secret, and the keys it takes.
+  credential =
+    secret: key: x:
+    secret
+    // {
+      secretKey = key;
+      source = "_shared/backup-credentials";
+    }
+    // x;
+  credentialsIn = secret: map (key: credential secret key sharedCredentials.${key});
+  credentialKeys = [
+    "RESTIC_PASSWORD"
+    "AWS_ACCESS_KEY_ID"
+    "AWS_SECRET_ACCESS_KEY"
+    "AWS_DEFAULT_REGION"
+  ];
   backupSecrets = lib.concatMap (
     v:
     let
-      entry =
-        key: x:
-        {
-          inherit (v) namespace;
-          secretName = "volsync-${v.claim}";
-          secretKey = key;
-          source = "_shared/backup-credentials";
-        }
-        // x;
+      secret = {
+        inherit (v) namespace;
+        secretName = "volsync-${v.claim}";
+      };
     in
-    [
-      (entry "RESTIC_REPOSITORY" { value = "${repo.base}/${v.namespace}-${v.claim}"; })
-      (entry "RESTIC_PASSWORD" { sopsSecretName = "backup_restic_password"; })
-      (entry "AWS_ACCESS_KEY_ID" { sopsSecretName = "backup_s3_access_key_id"; })
-      (entry "AWS_SECRET_ACCESS_KEY" { sopsSecretName = "backup_s3_secret_access_key"; })
-      (entry "AWS_DEFAULT_REGION" { value = repo.region; })
-    ]
+    [ (credential secret "RESTIC_REPOSITORY" { value = "${repo.base}/${v.namespace}-${v.claim}"; }) ]
+    ++ credentialsIn secret credentialKeys
   ) backupVolumes;
   # The runtime switch (lib/apps/handover.nix): the bucket's keys and
   # restic's password in each handed-over app's namespace, for its takeover
   # (or, once it runs natively, its retire Job).
   handoverSecrets = lib.concatMap (
     e:
-    map
-      (
-        key:
-        {
-          inherit (e) namespace;
-          inherit (nixlab.appHandover) secretName;
-          secretKey = key;
-          source = "_shared/backup-credentials";
-        }
-        // (
-          if key == "AWS_DEFAULT_REGION" then
-            { value = repo.region; }
-          else
-            {
-              sopsSecretName =
-                {
-                  RESTIC_PASSWORD = "backup_restic_password";
-                  AWS_ACCESS_KEY_ID = "backup_s3_access_key_id";
-                  AWS_SECRET_ACCESS_KEY = "backup_s3_secret_access_key";
-                }
-                .${key};
-            }
-        )
-      )
-      [
-        "RESTIC_PASSWORD"
-        "AWS_ACCESS_KEY_ID"
-        "AWS_SECRET_ACCESS_KEY"
-        "AWS_DEFAULT_REGION"
-      ]
+    credentialsIn {
+      inherit (e) namespace;
+      inherit (nixlab.appHandover) secretName;
+    } credentialKeys
   ) (lib.attrValues config.nixlab.handovers);
   # Native apps' backups (modules/nixos/native/apps): their nodes read the
   # shared credentials themselves, which a Kubernetes volume's backup may
@@ -104,20 +92,11 @@ let
   nativeBackupEntries =
     lib.optionals (config.nixlab.nativeBackups && config.nixlab.nativeApps != { })
       (
-        lib.mapAttrsToList
-          (key: name: {
-            namespace = "nixlab-shared";
-            secretName = "backup-credentials";
-            secretKey = key;
-            source = "_shared/backup-credentials";
-            sopsSecretName = name;
-            nodeOnly = true;
-          })
-          {
-            RESTIC_PASSWORD = "backup_restic_password";
-            AWS_ACCESS_KEY_ID = "backup_s3_access_key_id";
-            AWS_SECRET_ACCESS_KEY = "backup_s3_secret_access_key";
-          }
+        credentialsIn {
+          namespace = "nixlab-shared";
+          secretName = "backup-credentials";
+          nodeOnly = true;
+        } (lib.filter (k: sharedCredentials.${k} ? sopsSecretName) (lib.attrNames sharedCredentials)) # the file's keys
       );
   # Your apps' Secrets (nixlab.appSecrets, e.g. from nixlab.webApp's
   # `secrets`): each key names its value, or asks for one generated.
@@ -151,8 +130,10 @@ let
   # namespace, so a new client only means new files, which the render
   # workflow generates without anyone's key (nixlab secrets sync
   # --generated-only can't add to a file that exists). Labs from before
-  # keep it where it is, in wireguard-secrets (its key names are plaintext).
-  wireguardFile = secretsDir + "/${vars.namespaces.wireguard}/wireguard-secrets.yaml";
+  # keep it where it is, in wireguard-secrets (its key names are plaintext;
+  # the Secret's name is the VPN's: core/vpn keySecret).
+  wireguardSecret = (import ../../../core/vpn { inherit lib; }).keySecret;
+  wireguardFile = secretsDir + "/${vars.namespaces.wireguard}/${wireguardSecret}.yaml";
   inWireguardSecrets =
     id:
     secretsDir != null
@@ -162,7 +143,7 @@ let
     id: _:
     if inWireguardSecrets id then
       {
-        name = "wireguard-secrets";
+        name = wireguardSecret;
         key = vars.sso.secretKey id;
       }
     else
@@ -297,22 +278,28 @@ let
     lib.optionals initialized (lib.filter (s: s.keys != [ ]) secrets)
     ++
       lib.warnIf (!initialized && lib.any (s: s.keys != [ ]) secrets)
-        "nixlab: no secrets/k8s/ yet, so no Kubernetes Secrets are delivered: run nixlab init (or nixlab secrets sync)"
+        "nixlab: no secrets/k8s/ yet, so no Kubernetes Secrets are delivered: run nixlab doctor --fix (or nixlab secrets sync)"
         [ ];
 
   path = s: secretsDir + "/${s.file}.yaml";
   exists = s: secretsDir != null && builtins.pathExists (path s);
 
-  # What a file says about itself, read without decrypting (names and the
-  # SOPS settings are plaintext).
-  parsed =
-    s:
-    lib.importJSON (
-      pkgs.runCommand "secret-${s.namespace}-${s.secretName}.json" { nativeBuildInputs = [ pkgs.yq-go ]; }
-        ''
-          yq -o json '{"kind": .kind, "metadata": .metadata, "keys": ((.data // {}) * (.stringData // {}) | keys), "sops": .sops}' ${path s} > $out
-        ''
-    );
+  # What each file says about itself, read without decrypting (names and the
+  # SOPS settings are plaintext): one derivation for all the files, by file,
+  # as evaluation waits on it (import from derivation).
+  metadata = lib.importJSON (
+    pkgs.runCommand "nixlab-secrets-metadata.json" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
+      {
+        echo '{'
+        ${lib.concatMapStringsSep "\necho ,\n" (s: ''
+          echo ${lib.escapeShellArg (builtins.toJSON s.file)}:
+          yq -o json '{"kind": .kind, "metadata": .metadata, "keys": ((.data // {}) * (.stringData // {}) | keys), "sops": .sops}' ${path s}
+        '') (lib.filter exists (lib.attrValues byFile))}
+        echo '}'
+      } > $out
+    ''
+  );
+  parsed = s: metadata.${s.file};
 
   # Whether a value is set: its key is in a file that exists (key names are
   # plaintext).

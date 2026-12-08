@@ -1,4 +1,4 @@
-# Single sign-on (Authelia, LLDAP and the apps that log in through them).
+# Single sign-on (Dex and the apps that log in through it).
 {
   baseVars,
   expect,
@@ -44,10 +44,12 @@
       ) "the VPN proxy picks up a renewed certificate (a graceful reload through its admin socket)")
       (is (
         map (c: c.id) dex.staticClients == [
+          # The login in front of Longhorn's UI (platform/core/web-uis.nix).
+          "admin-login"
           "grafana"
           "nextcloud"
         ]
-      ) "the catalog's Nextcloud and sso.clients are registered")
+      ) "the catalog's Nextcloud, sso.clients and the web UIs' login are registered")
       (is (lib.all (h: lib.hasInfix "request_header -${h}\n" configMap.Caddyfile) [
         "X-Remote-User"
         "X-Remote-User-Id"
@@ -177,7 +179,6 @@
         name:
         (oci.system {
           inherit pkgs;
-          stateVersion = "26.05";
           nixos = c.imageNixosOf name (settings name);
         }).config;
       unit = name: u: (system name).systemd.services.${u};
@@ -266,6 +267,17 @@
         ]
         && oci.problems "forgejo" (system "forgejo") == [ ]
       ) "Forgejo: a oneshot adds (or updates) the VPN login source, the secret from its credential")
+      (is
+        (
+          (unit "forgejo" "forgejo").serviceConfig.Type == "notify"
+          && lib.elem "forgejo.service" oneshot.after
+          && lib.elem "forgejo.service" oneshot.requires
+          && !(lib.hasInfix "/version" oneshot.script)
+          && !(lib.hasInfix "exit 0" oneshot.script)
+          && oneshot.serviceConfig.Restart == "on-failure"
+        )
+        "Forgejo: the login source's oneshot starts once Forgejo says it's ready (Type=notify), no polling, and fails (and retries) when it fails"
+      )
       (is
         (
           forgejoSettings.oauth2_client.ENABLE_AUTO_REGISTRATION

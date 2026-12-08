@@ -31,7 +31,7 @@ mkTool {
       esac
     done
     [[ -n $address ]] || usage
-    [[ -f $key && -f $key.pub ]] || { echo "No cluster key at $key: run nixlab init first." >&2; exit 1; }
+    [[ -f $key && -f $key.pub ]] || { echo "No cluster key at $key: run nixlab doctor --fix first." >&2; exit 1; }
 
     ssh_opts=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o GlobalKnownHostsFile=/dev/null
       -o ConnectTimeout=10 -o LogLevel=ERROR)

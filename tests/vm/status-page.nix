@@ -3,25 +3,24 @@
 # its healthcheck path), and one that never answers as down.
 {
   pkgs,
+  images,
+  k,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   statusPageVm,
 }:
 
 let
-  images = import ./images.nix { inherit pkgs; };
   lab = mkVmLab statusPageVm;
-  k = "k3s kubectl";
   # The latest result for a monitor, from Gatus' API (through its Service).
   latest =
     host:
     "curl -sf http://$(${k} -n status get svc status -o jsonpath='{.spec.clusterIP}')/api/v1/endpoints/statuses | jq '.[] | select(.name == \"${host}\") | .results[-1].success'";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-status-page";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
   node = {
     imports = [
       (vmNode lab "tmaster" {

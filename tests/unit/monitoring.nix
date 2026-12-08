@@ -10,6 +10,8 @@
   mkTestLab,
   object,
   pkgs,
+  promtoolRules,
+  s3AppBackups,
   secretsScript,
   soloMaster,
   variants,
@@ -117,38 +119,24 @@
 
   # The monitoring alerts (nixlab's, and the light flavor's essentials): valid
   # PromQL, and promtool unit tests (synthetic metrics in, expected alerts out).
-  monitoring-rules =
-    pkgs.runCommand "monitoring-rules"
+  monitoring-rules = promtoolRules "monitoring-rules" {
+    check = true;
+    suites = [
       {
-        nativeBuildInputs = [ pkgs.prometheus.cli ];
-        rules = builtins.toJSON (import ../../modules/core/monitoring/rules.nix);
-        tests = builtins.toJSON (import ../promtool/monitoring-rules-test.nix);
-        essentialRules = builtins.toJSON (
-          import ../../modules/core/monitoring/rules-essential.nix {
-            scrapeJobs = [
-              "longhorn"
-              "cert-manager"
-            ];
-          }
-        );
-        essentialTests = builtins.toJSON (import ../promtool/monitoring-rules-essential-test.nix);
-        passAsFile = [
-          "rules"
-          "tests"
-          "essentialRules"
-          "essentialTests"
-        ];
+        rules = import ../../modules/core/monitoring/rules.nix;
+        tests = import ../promtool/monitoring-rules-test.nix;
       }
-      ''
-        mkdir nixlab essential
-        cp "$rulesPath" nixlab/rules.yaml; cp "$testsPath" nixlab/tests.yaml
-        cp "$essentialRulesPath" essential/rules.yaml; cp "$essentialTestsPath" essential/tests.yaml
-        for d in nixlab essential; do
-          promtool check rules $d/rules.yaml
-          (cd $d && promtool test rules tests.yaml)
-        done
-        touch $out
-      '';
+      {
+        rules = import ../../modules/core/monitoring/rules-essential.nix {
+          scrapeJobs = [
+            "longhorn"
+            "cert-manager"
+          ];
+        };
+        tests = import ../promtool/monitoring-rules-essential-test.nix;
+      }
+    ];
+  };
 
   # Monitoring on the cluster: both flavors, what they scrape, their alerts and
   # secrets, and what the nodes run for them.
@@ -166,11 +154,7 @@
         lab = mkTestLab {
           overrides = {
             monitoring.enable = true;
-            backups = {
-              target = "s3://homelab-backup@auto/longhorn";
-              s3Endpoint = "https://r2.example.com";
-              apps.enable = true;
-            };
+            backups = s3AppBackups;
           };
         };
         scrape =

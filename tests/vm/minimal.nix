@@ -4,14 +4,15 @@
 # directory, and must answer over HTTP.
 {
   pkgs,
+  images,
+  k,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   allLayersOff,
 }:
 
 let
-  images = import ./images.nix { inherit pkgs; };
   lab = mkVmLab {
     overrides = allLayersOff;
     extraAppModules = [
@@ -26,12 +27,10 @@ let
       )
     ];
   };
-  k = "k3s kubectl";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-minimal";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
 
   node = {
     imports = [

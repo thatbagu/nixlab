@@ -17,6 +17,25 @@ let
   gitops = import ./backends/gitops { inherit lib; };
   engine = gitops.selected vars;
   network = (import ./backends/network { inherit lib; }).selected vars;
+  leftovers = import ../../lib/leftovers.nix;
+  images = import ../../lib/images.nix { inherit lib; };
+
+  # What Argo CD keeps (Prune=false) stays out of its app's sync status
+  # once the render no longer has it: else the app shows OutOfSync, and
+  # ArgoAppOutOfSync fires, for as long as the object lives. (Only while
+  # it's extraneous: a kept object that differs from the render still
+  # counts.) Appends to existing compare-options.
+  ignoreExtraneous =
+    obj:
+    let
+      key = "argocd.argoproj.io/compare-options";
+      existing = obj.metadata.annotations.${key} or "";
+    in
+    {
+      ${key} = lib.concatStringsSep "," (
+        lib.unique (lib.filter (o: o != "") (lib.splitString "," existing) ++ [ "IgnoreExtraneous" ])
+      );
+    };
 
   # Every app in apps/ is picked up automatically: apps/<name>.nix or
   # apps/<name>/default.nix. Names starting with "_" are skipped (examples,
@@ -46,10 +65,12 @@ in
 #
 # On every push to main, .github/workflows/k8s-render.yml renders this env and
 # commits the YAML to the rendered branch (vars.renderedBranch), which Argo CD
-# (or Flux, flux.nix) syncs from.
+# (or Flux: backends/gitops/flux/) syncs from.
 # Preview locally with: nixlab render
 {
   imports = [
+    # The shared nixlab.* options (healthchecks).
+    ./interface.nix
     # The GitOps engines' controllers (each self-gated: backends/gitops/default.nix).
     ./backends/gitops/argocd/app.nix
     ./backends/gitops/flux/app.nix
@@ -67,9 +88,13 @@ in
     ./platform/core/backups.nix
     ./platform/core/app-backups.nix
     ./platform/core/monitoring.nix
+    # Argo CD's, Longhorn's, Prometheus' and Alertmanager's UIs on routes.
+    ./platform/core/web-uis.nix
     ./platform/dns/pihole.nix
     ./platform/dns/externaldns.nix
     ./platform/dns/cert-manager.nix
+    # The internal CA's certificate to download (https://ca.<domain>).
+    ./platform/dns/ca-page.nix
     ./platform/dns/ddns.nix
     ./platform/vpn
     # Built-in optional apps.
@@ -84,18 +109,21 @@ in
 
   # Extend every application with a sync wave and homelab defaults.
   nixidy.applicationImports = [
-    # Every app (the app-of-apps too) keeps retrying a failed sync, every
-    # minute at most, instead of giving up after Argo CD's 5 attempts: on a
-    # fresh cluster the waves wait for images, certificates and each other
-    # for a while. The app-of-apps creates the next wave's Applications only
-    # once the previous wave is healthy, so its wait between attempts adds
-    # straight to how long a new cluster takes (with 5 minutes, often half
-    # an hour; the bootstrap VM tests timed out on it).
+    # Every app (the app-of-apps too) retries a failed sync every minute at
+    # most, not after Argo CD's 5 minutes: on a fresh cluster the waves wait
+    # for images, certificates and each other for a while. The app-of-apps
+    # creates the next wave's Applications only once the previous wave is
+    # healthy, so its wait between attempts adds straight to how long a new
+    # cluster takes (with 5 minutes, often half an hour; the bootstrap VM
+    # tests timed out on it). But not forever: after an hour of attempts
+    # (60) the sync ends as Failed (ArgoAppSyncFailed), so a sync that can't
+    # work doesn't hold the app; the next commit starts a fresh one (Argo
+    # CD's automated sync tries each new revision once more).
     (
       { lib, ... }:
       {
         syncPolicy.retry = lib.mkDefault {
-          limit = -1;
+          limit = 60;
           backoff = {
             duration = "15s";
             factor = 2;
@@ -143,6 +171,34 @@ in
         };
       }
     )
+    # What nixlab made carries its mark, for the master to tidy up after a
+    # removed app (modules/nixos/cluster/leftovers.nix): the namespaces
+    # (those Argo CD creates for an app too; never Kubernetes' own) and each
+    # volume, with its app.
+    (
+      { name, config, ... }:
+      {
+        syncPolicy.managedNamespaceMetadata =
+          lib.mkIf (!lib.elem config.namespace leftovers.systemNamespaces)
+            {
+              labels = leftovers.namespaceLabels;
+            };
+        objectTransforms.nixlab-owner = {
+          match.kind = [
+            "PersistentVolumeClaim"
+            "Namespace"
+          ];
+          update =
+            obj:
+            if obj.kind == "Namespace" then
+              lib.optionalAttrs (!lib.elem obj.metadata.name leftovers.systemNamespaces) {
+                metadata.labels = leftovers.namespaceLabels;
+              }
+            else
+              { metadata.labels.${leftovers.appLabel} = name; };
+        };
+      }
+    )
   ];
 
   nixidy.target = {
@@ -186,8 +242,19 @@ in
       lib.optionalAttrs (obj.kind != "Gateway" || obj.metadata.name == vars.gateway.name) {
         metadata.annotations =
           gitops.engines.argocd.protect obj
+          // ignoreExtraneous obj
           // lib.optionalAttrs (engine != null && vars.gitopsEngine != "argocd") (engine.protect obj);
       };
+  };
+
+  # The Helm charts' own images by digest, not only by tag: each one
+  # pins/chart-images.nix has gets its digest (lib/images.nix
+  # pinChartImages), so a moved tag can't change what runs. Every app's
+  # objects, after their charts' own transformers: nixlab's charts and yours
+  # (an image that file doesn't have stays as it is).
+  nixidy.objectTransforms.pin-chart-images = {
+    match = images.hasImages;
+    replace = images.pinChartImages;
   };
 
   # nixlab's LoadBalancer Services (at nginxIp, piholeIp, wireguardIp, Helm

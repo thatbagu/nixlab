@@ -13,6 +13,7 @@
   mkTestLab,
   object,
   typedVars,
+  whoamiApp,
 }:
 
 let
@@ -40,16 +41,7 @@ let
       (
         { nixlab, ... }:
         let
-          app =
-            name: extra:
-            nixlab.webApp (
-              {
-                inherit name;
-                image = "docker.io/traefik/whoami:v1.11.0";
-                port = 80;
-              }
-              // extra
-            );
+          app = whoamiApp nixlab;
         in
         {
           imports = [
@@ -103,16 +95,7 @@ let
   objectsOf = m: name: map builtins.fromJSON m.applications.${name}.yamls;
   policyOf = m: name: lib.findFirst (o: o.kind == "NetworkPolicy") null (objectsOf m name);
   ciliumOf = m: name: lib.findFirst (o: o.kind == "CiliumNetworkPolicy") null (objectsOf m name);
-  webWith =
-    overrides: args:
-    (helpers overrides).webApp (
-      {
-        name = "web";
-        image = "docker.io/traefik/whoami:v1.11.0";
-        port = 80;
-      }
-      // args
-    );
+  webWith = overrides: args: whoamiApp (helpers overrides) "web" args;
   dbWith = overrides: (helpers overrides).database { name = "db"; };
   monitored.monitoring.enable = true;
   ciliumGateway = {
@@ -138,15 +121,7 @@ let
   platformLab = mkTestLab {
     overrides = platformOverrides;
     extraAppModules = [
-      (
-        { nixlab, ... }:
-        nixlab.webApp {
-          name = "vault";
-          image = "docker.io/traefik/whoami:v1.11.0";
-          port = 80;
-          exposure = "vpn";
-        }
-      )
+      ({ nixlab, ... }: whoamiApp nixlab "vault" { exposure = "vpn"; })
     ];
   };
   platformVars = k8sVars platformOverrides;

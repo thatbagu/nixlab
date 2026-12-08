@@ -33,7 +33,15 @@
   # restore-etcd: k3s' server flags, and its token file.
   k3sFlags ? "",
   tokenFile ? "",
+  # A removed app's repositories (cleanup.backups: { delete; afterDays; }),
+  # or null: not looked for. Those of a namespace in inUseNamespaces (the
+  # render's), or the cluster's (liveNamespaces: Kubernetes runs here), are
+  # never a removed app's.
+  removed ? null,
+  inUseNamespaces ? [ ],
+  liveNamespaces ? false,
   # (tests: stand-ins)
+  kubectl ? pkgs.kubectl,
   rclone ? pkgs.rclone,
   restic ? pkgs.restic,
   k3s ? pkgs.k3s,
@@ -50,6 +58,9 @@ let
     export RCLONE_CONFIG_BACKUP_ENV_AUTH=true
     export RCLONE_CONFIG_BACKUP_REGION=${lib.escapeShellArg s3.region}
     export RCLONE_CONFIG_BACKUP_ENDPOINT=${lib.escapeShellArg s3.endpoint}
+    # A connection that won't open, or stalls: given up on (restic's own
+    # requests: retried after --stuck-request-timeout, 5 minutes).
+    export RCLONE_CONTIMEOUT=1m RCLONE_TIMEOUT=5m
     export AWS_DEFAULT_REGION=${lib.escapeShellArg s3.region}
     ${lib.optionalString (lockDays > 0) ''
       export RCLONE_S3_OBJECT_LOCK_MODE=GOVERNANCE
@@ -67,6 +78,7 @@ in
     runtimeInputs = [
       rclone
       restic
+      kubectl
       pkgs.jq
       pkgs.coreutils
       pkgs.findutils
@@ -76,15 +88,58 @@ in
     text = ''
       ${setup}
       ok=1
-      snapshots=() checked=() pruned=() offsite=()
+      snapshots=() checked=() pruned=() offsite=() removed=()
       ${lib.optionalString (reposBase != null) ''
         export RESTIC_PASSWORD_FILE=${lib.escapeShellArg resticPasswordFile}
         export RESTIC_CACHE_DIR=''${RESTIC_CACHE_DIR:-/var/cache/nixlab-backup-maintenance}
+        ${lib.optionalString (removed != null) ''
+          # A removed app's repository (<namespace>-<claim>): no namespace
+          # the render or the cluster has is its; a marker (a dot) never is.
+          inuse=${lib.escapeShellArg (builtins.toJSON inUseNamespaces)}
+          ${lib.optionalString liveNamespaces ''
+            export KUBECONFIG=''${KUBECONFIG:-/etc/rancher/k3s/k3s.yaml}
+            if live=$(kubectl get namespaces -o jsonpath='{.items[*].metadata.name}'); then
+              inuse=$(jq -nc --argjson a "$inuse" --arg l "$live" '$a + ($l | split(" "))')
+            else
+              echo "can't list the cluster's namespaces: no repository counts as a removed app's this time" >&2
+              inuse=null
+            fi
+          ''}
+          gone() {
+            [[ "$inuse" != null && "$1" != *.* ]] \
+              && jq -e --arg r "$1" 'all(.[]; . as $n | $r | startswith($n + "-") | not)' <<<"$inuse" >/dev/null
+          }
+          now=$(date +%s)
+        ''}
         if repos=$(rclone lsf --dirs-only ${lib.escapeShellArg "backup:${s3.root}/volsync/"}); then
           for r in $repos; do
             r=''${r%/}
             repo=${lib.escapeShellArg reposBase}/$r
             echo "== $r"
+            ${lib.optionalString (removed != null) ''
+              if gone "$r" && snaps=$(restic -r "$repo" --no-lock snapshots --json); then
+                newest=$(jq -r 'map(.time) | max // empty' <<<"$snaps")
+                # (A time it can't read: as if it were now.)
+                newest=$(if [[ -n "$newest" ]]; then date -d "$newest" +%s 2>/dev/null || echo "$now"; else echo 0; fi)
+                if ((now - newest >= ${toString (removed.afterDays * 86400)})); then
+                  ${
+                    if !removed.delete then
+                      ":"
+                    else if lockDays > 0 then
+                      ''echo "$r: a removed app's backups, kept: backups.immutable (Object Lock) forbids deleting them"''
+                    else
+                      ''
+                        if rclone purge ${lib.escapeShellArg "backup:${s3.root}/volsync/"}"$r"; then
+                          echo "$r: deleted: a removed app's backups, the newest from $(date -ud "@$newest" +%FT%TZ)"
+                          continue
+                        fi
+                        echo "$r: a removed app's backups couldn't be deleted (a key that can't delete, or Object Lock?): kept" >&2
+                      ''
+                  }
+                  removed+=("nixlab_removed_app_repository_seconds{repository=\"$r\"} $newest")
+                fi
+              fi
+            ''}
             ${lib.optionalString appendOnly ''
               # The cluster's key can't delete: old backups go from here.
               if restic -r "$repo" --retry-lock 1h forget --prune ${lib.escapeShellArgs forgetArgs}; then
@@ -136,7 +191,7 @@ in
         fi
       ''}
       {
-        for line in "''${snapshots[@]}" "''${checked[@]}" "''${pruned[@]}" "''${offsite[@]}"; do
+        for line in "''${snapshots[@]}" "''${checked[@]}" "''${pruned[@]}" "''${removed[@]}" "''${offsite[@]}"; do
           echo "$line"
         done
         echo "nixlab_backup_maintenance_success $ok"

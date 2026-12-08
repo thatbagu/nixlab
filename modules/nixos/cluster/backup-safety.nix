@@ -32,7 +32,7 @@ let
     if primary != null then
       primary.hostname
     else
-      (lib.head (lib.sort (x: y: x.hostname < y.hostname) (nixlab.nodes.all userVars))).hostname;
+      (lib.head (lib.sortOn (n: n.hostname) (nixlab.nodes.all userVars))).hostname;
 
   # The keys: the prune key (appendOnly, secrets.yaml), else the cluster's.
   haveKeys = b.appendOnly || (secretsDir != null && b.keysFile != null);
@@ -88,6 +88,13 @@ let
       ];
     inherit offsite;
     lockDays = b.immutable.days;
+    # A removed app's repositories (cleanup.backups); the apps' namespaces,
+    # the render's and those of backups.apps.volumes, are never a removed
+    # app's, nor (with Kubernetes) the cluster's.
+    removed = { inherit (userVars.cleanup.backups) delete afterDays; };
+    inUseNamespaces =
+      config.nixlab.renderedNamespaces ++ map (v: lib.head (lib.splitString "/" v)) b.apps.volumes;
+    liveNamespaces = derived.kube;
     etcdFolder = if etcd != null then "${etcd.bucket}/${etcd.folder}" else null;
     k3sFlags = config.services.k3s.extraFlags;
     inherit (config.services.k3s) tokenFile;
@@ -167,6 +174,8 @@ in
         serviceConfig = {
           Type = "oneshot";
           ExecStart = lib.getExe tools.etcdMetrics;
+          # One listing: a hung connection mustn't hold the timer.
+          TimeoutStartSec = "10min";
         };
       };
       systemd.timers.nixlab-etcd-snapshot-metrics = {
@@ -192,6 +201,10 @@ in
         serviceConfig = {
           Type = "oneshot";
           ExecStart = lib.getExe tools.maintenance;
+          # restic check (and prune) of every repository, the off-site
+          # mirror: hours, but never a hung connection's forever (the next
+          # day's run carries on).
+          TimeoutStartSec = "12h";
           CacheDirectory = "nixlab-backup-maintenance";
           PrivateTmp = true;
           Nice = 10;

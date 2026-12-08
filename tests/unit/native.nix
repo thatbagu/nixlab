@@ -1,8 +1,8 @@
 # Native apps (Podman or a NixOS module on a node): the platform's side and the
 # node's, their settings and their data on the NAS.
 {
-  baseVars,
   expect,
+  hostRefused,
   is,
   labs,
   lib,
@@ -11,7 +11,6 @@
   object,
   pkgs,
   refused,
-  typedVars,
   variants,
 }:
 
@@ -275,13 +274,7 @@
         extraAppModules = [ (app { }) ];
       };
       vhost = (master noKube).services.caddy.virtualHosts."web.yourdomain.example.com".extraConfig;
-      inherit
-        (import ../../lib/apps {
-          inherit lib;
-          userVars = typedVars baseVars;
-        })
-        nativeSettings
-        ;
+      nativeSettings = import ../../lib/apps/native-settings.nix { inherit lib; };
       errorsOf =
         args: container:
         (nativeSettings {
@@ -450,7 +443,7 @@
             ];
           };
         in
-        !(builtins.tryEval (master bad).system.build.toplevel.drvPath).success
+        hostRefused (master bad)
       ) "when its service can't be told (no service named like the app, no state), env is refused")
     ];
 
