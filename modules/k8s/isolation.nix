@@ -31,7 +31,7 @@
 #     addresses and gets nothing automatically: let its clients in yourself.
 #   Each is a policy of its own next to the Service (in the same app),
 #   selecting the Service's pods only, on those ports only.
-# nixlab.isolationReport sums it up per namespace (nixlab routes shows it).
+# nixlab.isolationReport sums it up per namespace (nixlab status --offline shows it).
 {
   lib,
   config,
@@ -438,7 +438,7 @@ in
     type = lib.types.listOf lib.types.attrs;
     readOnly = true;
     default = report;
-    description = "Per namespace with an app of nixlab's: its apps, whether it's isolated and who gets in (nixlab routes).";
+    description = "Per namespace with an app of nixlab's: its apps, whether it's isolated and who gets in (nixlab status --offline).";
   };
 
   config = lib.mkIf on {

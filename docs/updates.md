@@ -93,7 +93,7 @@ Each node's turn starts at `time` + its position × `spacingMinutes` (masters fi
 
 Check a node: `systemctl status nixos-upgrade` and `journalctl -u nixos-upgrade`. A node that was off at its time catches up when it boots (with Kubernetes, once the nodes before it are done).
 
-**The nodes must be able to read your repository.** A public repository just works. For a private one, give the nodes a read-only token: add `access-tokens = github.com=<token>` to `nix.extraOptions` through a SOPS secret, or turn `autoUpgrade.enable` off and deploy with `colmena apply` yourself.
+**The nodes must be able to read your repository.** A public repository just works. For a private one, give the nodes a read-only token: add `access-tokens = github.com=<token>` to `nix.extraOptions` through a SOPS secret, or turn `autoUpgrade.enable` off and deploy from your machine with `colmena apply` (in `nix develop`): it builds on your machine and copies the result to the nodes, so they never fetch the repository (`nixlab upgrade` has each node build `main` itself).
 
 ### One node at a time, for real
 
@@ -119,7 +119,7 @@ It writes that, cordons itself and evicts its own pods with its own kubelet cred
 | A node before it isn't done after `autoUpgrade.waitMinutes` (120): still building, not Ready, off | Skip the night (and the ones after them too) | `NixlabUpgradeSkipped` after 3 runs in a row |
 | A node's pods can't leave before its reboot | It doesn't reboot (its new system waits for its next boot); the rollout goes on | `DRAIN BLOCKED` in its journal; `NixlabUpgradeSkipped` after 3 runs in a row |
 
-**Unblocking:** a hold clears by itself once the failing node's next upgrade succeeds: fix the commit (push a new one), then `nixlab upgrade` runs the rollout now. To upgrade anyway, `nixlab upgrade --force` (every node, ignoring holds and waits) or `nixlab upgrade -- <node>` (that node alone, to `main` as it is). A node that's gone for good makes the nodes after it skip every night: remove it from `vars.nix`.
+**Unblocking:** a hold clears by itself once the failing node's next upgrade succeeds: fix the commit (push a new one), then `nixlab upgrade` runs the rollout now. To upgrade anyway, `nixlab upgrade --force` (every node, ignoring holds and waits) or `nixlab upgrade <node>` (that node alone, to `main` as it is). A node that's gone for good makes the nodes after it skip every night: remove it from `vars.nix`.
 
 ### A missing catalog image switches the node
 
@@ -207,6 +207,6 @@ Every release's notes end with **Upgrading**, which says what to do, if anything
 
 - **An app:** revert the update commit on `main` (`git revert <sha>` and push); Argo CD rolls back. Or roll back one app in the Argo CD UI (History and rollback).
 - **A node:** the previous NixOS generation is still there. Reboot and pick it in the boot menu, or run `sudo nixos-rebuild switch --rollback`. Then revert the commit so the next nightly run doesn't upgrade it again.
-- **Pause updates:** turn off the workflow (Actions → Renovate, or Weekly updates → Disable workflow) and/or set `autoUpgrade.enable = false` (deploy once with `colmena apply` for that to take effect).
+- **Pause updates:** turn off the workflow (Actions → Renovate, or Weekly updates → Disable workflow) and/or set `autoUpgrade.enable = false` (push it, then `nixlab upgrade` once for that to take effect; later, `nixlab upgrade` still deploys `main` when you ask).
 
 With [monitoring](./monitoring.md) on, failing apps after an update show up as `ArgoAppDegraded`, and the standard alerts cover nodes that don't come back.

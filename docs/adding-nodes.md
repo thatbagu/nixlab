@@ -143,15 +143,14 @@ nixlab replace-node worker1 worker2 root@192.168.1.41
 
 ## Subsequent deploys
 
-After the initial install, subsequent config changes are applied with:
+After the initial install, a node picks up your pushed changes at its nightly upgrade. To deploy them now:
 
 ```bash
-# Deploy only to the new node
-colmena apply --on <hostname>
-
-# Or deploy to all workers at once
-colmena apply --on @worker
+nixlab upgrade              # every node, one at a time, masters first
+nixlab upgrade <hostname>   # only that node
 ```
+
+Each node builds `main` of your repository, so push first. A node without the nightly upgrade (`autoUpgrade.enable = false`, or continuous deploys) is switched to `main` the same way, without a reboot. To try a change on a node before pushing it, `colmena apply --on <hostname>` (in `nix develop`) builds your working tree on your machine and deploys that; the next upgrade puts the node back on `main`.
 
 ## Removing a node
 

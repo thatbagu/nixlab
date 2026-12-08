@@ -20,7 +20,7 @@ It turns off, by default, the parts that only make sense across several machines
 |---|---|---|
 | Storage | Longhorn, 3 copies of every volume on different nodes | k3s' local storage, on the node's disk |
 | Service addresses | MetalLB: the gateway, Pi-hole and the VPN each get a LAN address (`nginxIp`, `piholeIp`, `wireguardIp`) | k3s' built-in load balancer: **all on the node's address** |
-| Deploying the apps | Argo CD syncs from your repo | k3s applies the manifests itself; the nightly upgrade (or `colmena apply`) updates them |
+| Deploying the apps | Argo CD syncs from your repo | k3s applies the manifests itself; the nightly upgrade (or `nixlab upgrade`) updates them |
 | k3s' state | etcd | SQLite |
 
 Everything else is the same: the gateway with HTTPS, Pi-hole, the VPN and single sign-on, the catalog's apps, monitoring, backups, the NAS, the UPS.

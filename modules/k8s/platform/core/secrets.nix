@@ -297,7 +297,7 @@ let
     lib.optionals initialized (lib.filter (s: s.keys != [ ]) secrets)
     ++
       lib.warnIf (!initialized && lib.any (s: s.keys != [ ]) secrets)
-        "nixlab: no secrets/k8s/ yet, so no Kubernetes Secrets are delivered: run nixlab init (or nixlab secrets sync)"
+        "nixlab: no secrets/k8s/ yet, so no Kubernetes Secrets are delivered: run nixlab doctor --fix (or nixlab secrets sync)"
         [ ];
 
   path = s: secretsDir + "/${s.file}.yaml";
