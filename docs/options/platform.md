@@ -21,7 +21,7 @@ Kubernetes (k3s) on the nodes. Off: every app runs natively, behind a gateway on
 
 ## `gateway`
 
-Without Kubernetes: the gateway (Caddy), which serves every native app at https://&lt;app&gt;.&lt;domain&gt; (docs: Without Kubernetes). More in the [guide](../without-kubernetes.md#placing-the-core-services), including settings not listed here.
+Without Kubernetes: the gateway (Caddy), which serves every native app at https://&lt;app&gt;.&lt;domain&gt; (docs: Without Kubernetes). More in the [guide](../without-kubernetes.md#placing-the-core-services).
 
 - **`gateway.node`**: Without Kubernetes: the node that runs the gateway (Caddy, with the status page, DDNS and the tunnel's client), by its key in nodes or its hostname (default: the first master). Your router forwards 80 and 443 to it: a node set here needs its fixed address (nodes.&lt;name&gt;.address). Ignored with Kubernetes (k3s schedules it), with a warning.
   <br>*null or string*, default `the first master (by hostname)`
@@ -29,12 +29,19 @@ Without Kubernetes: the gateway (Caddy), which serves every native app at https:
 
 ## `gitops`
 
-How the manifests reach the cluster. More in the [guide](../architecture.md#kubernetes-deployment-gitops), including settings not listed here.
+How the manifests reach the cluster. More in the [guide](../architecture.md#kubernetes-deployment-gitops).
 
 - **`gitops.enable`**: A GitOps controller deploys from the rendered branch. Off: k3s applies nixlab's manifests itself.
   <br>*boolean*, default `profile != "single"`
 - **`gitops.engine`**: The GitOps controller: Argo CD (with its web UI) or Flux (lighter, no UI).
   <br>*one of "argocd", "flux"*, default `"argocd"`
+- **`gitops.ui`**: Argo CD's web UI at https://argocd.&lt;domain&gt; (on Kubernetes; docs: Services, "The platform's web UIs").
+- **`gitops.ui.enable`**: Route it.
+  <br>*boolean*, default `true`
+- **`gitops.ui.exposure`**: Who can reach it: "lan" (your LAN and the VPN), "vpn" (only VPN users), "public" (anyone) or "none" (no route). Default: "lan" (it has its own login); with the tunnel or Cilium's gateway without lanGatewayIp, "vpn" for the admin group ("none" without the VPN).
+  <br>*null or one of "public", "lan", "vpn", "none"*, default `null`
+- **`gitops.ui.vpnGroups`**: With exposure = "vpn": only these VPN groups' users get in. Default: [ "admin" ].
+  <br>*null or (list of string)*, default `null`
 
 
 ## `metallb`
@@ -53,6 +60,15 @@ Longhorn: volumes replicated across nodes.
   <br>*boolean*, default `true`
 - **`longhorn.enable`**: Off: k3s' local-path storage (a volume lives on one node).
   <br>*boolean*, default `profile != "single" && kubernetes.enable`
+- **`longhorn.ui`**: Longhorn's web UI (volumes and backups: it can delete them) at https://longhorn.&lt;domain&gt; (on Kubernetes; docs: Services, "The platform's web UIs").
+- **`longhorn.ui.enable`**: Route it.
+  <br>*boolean*, default `true`
+- **`longhorn.ui.exposure`**: Who can reach it: "lan" (your LAN and the VPN), "vpn" (only VPN users), "public" (anyone) or "none" (no route). Default: "lan" behind the login with single sign-on (sso.enable, with Traefik), otherwise "vpn" for the admin group ("none" without the VPN). Never "public" without the login: it has no login of its own.
+  <br>*null or one of "public", "lan", "vpn", "none"*, default `null`
+- **`longhorn.ui.login`**: Behind nixlab's login (with exposure "lan" or "public"): single sign-on through Dex, letting in the admin group's VPN users (they log in over the VPN once; the session then works on your LAN too). Needs sso.enable and Traefik. Default: on when those are.
+  <br>*null or boolean*, default `null`
+- **`longhorn.ui.vpnGroups`**: With exposure = "vpn": only these VPN groups' users get in. Default: [ "admin" ].
+  <br>*null or (list of string)*, default `null`
 
 
 ## `ingress`
@@ -69,6 +85,11 @@ The gateway (Gateway API): https://&lt;app&gt;.&lt;domain&gt;.
 
 cert-manager: TLS certificates.
 
+- **`certManager.caPage`**: With the internal CA (no Cloudflare), on Kubernetes: https://ca.&lt;domain&gt;, the CA's certificate to download (the certificate only, never a key) and how to trust it on your devices. `nixlab ca` fetches it too.
+- **`certManager.caPage.enable`**: Serve the page.
+  <br>*boolean*, default `true`
+- **`certManager.caPage.exposure`**: Who can reach it: "lan", "vpn", "public" or "none". Default: "lan" (with the tunnel or Cilium's gateway without lanGatewayIp, "vpn"; "none" without the VPN).
+  <br>*null or one of "public", "lan", "vpn", "none"*, default `null`
 - **`certManager.enable`**: Issue certificates (Let's Encrypt with Cloudflare, otherwise an internal CA).
   <br>*boolean*, default `kubernetes.enable`
 

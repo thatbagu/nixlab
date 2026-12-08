@@ -402,49 +402,25 @@ let
     # nixlab's own replaces it (core/monitoring/kubernetes.nix).
     spec.groups = mon.ruleGroups;
   };
-  # https://grafana.<domain> through the gateway (full flavor only).
-  grafanaHost = "grafana.${vars.domain}";
-  grafanaRoute = {
-    apiVersion = "gateway.networking.k8s.io/v1";
-    kind = "HTTPRoute";
-    metadata = {
-      name = "grafana";
-      inherit namespace;
-    };
-    spec = {
-      parentRefs = [
-        {
-          inherit (vars.gateway) name namespace;
-          sectionName = if vars.layers.certManager then vars.gateway.listener grafanaHost else "http";
-        }
-      ];
-      hostnames = [ grafanaHost ];
-      rules = [
-        {
-          backendRefs = [
-            {
-              name = "kube-prometheus-stack-grafana";
-              port = 80;
-            }
-          ];
-        }
-      ];
-    };
-  };
+  # https://grafana.<domain> through the gateway (full flavor only), your
+  # LAN and the VPN only (lib/apps/common.nix routeFor).
   grafanaRouted = m.flavor != "light" && vars.layers.ingress;
-  # Your LAN and the VPN only (lib/apps/common.nix exposeRoute).
-  grafanaExposed = nixlab.exposeRoute {
+  grafanaRoute = nixlab.routeFor {
     name = "grafana";
     inherit namespace;
+    host = "grafana.${vars.domain}";
+    backend = {
+      name = "kube-prometheus-stack-grafana";
+      port = 80;
+    };
     exposure = "lan";
-    route = grafanaRoute;
+    vpnGroups = null;
     setting = null;
   };
 in
 {
   config = lib.mkIf (m.enable && vars.kube) {
-    nixlab.gateway.hosts = lib.optional grafanaRouted grafanaHost;
-    nixlab.gateway.exposures = lib.optionalAttrs grafanaRouted grafanaExposed.gateway;
+    nixlab.gateway.exposures = lib.optionalAttrs grafanaRouted grafanaRoute.gateway.exposures;
     applications.monitoring = {
       inherit namespace;
       # After Longhorn (Prometheus' volume), before the apps whose metrics it
@@ -486,7 +462,7 @@ in
             inherit values;
           };
           yamls = map builtins.toJSON (
-            serviceMonitors ++ [ prometheusRule ] ++ lib.optionals grafanaRouted grafanaExposed.objects
+            serviceMonitors ++ [ prometheusRule ] ++ lib.optionals grafanaRouted grafanaRoute.objects
           );
         }
     );

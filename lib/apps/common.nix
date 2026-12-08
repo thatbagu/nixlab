@@ -131,7 +131,16 @@ rec {
             lib.filter (f: f.type == "ResponseHeaderModifier") (firstRule.filters or [ ])
           )
         );
-        auth = lib.any (f: f.type == "ExtensionRef" && f.extensionRef.name == "nixlab-auth") filters;
+        # (nixlab-auth: an app's auth = true; nixlab-admin-login: a platform
+        # web UI behind single sign-on, platform/core/web-uis.nix.)
+        auth = lib.any (
+          f:
+          f.type == "ExtensionRef"
+          && lib.elem f.extensionRef.name [
+            "nixlab-auth"
+            "nixlab-admin-login"
+          ]
+        ) filters;
       }
       // lib.optionalAttrs (exposure == "vpn") { inherit vpnGroups; };
     };
@@ -139,9 +148,10 @@ rec {
   # An app's HTTPRoute at `host` (null: none) to `backend`, a Service ({
   # name; port; }), with `rules` (by default one, to it), through the
   # gateway's listener for its host, as its exposure says (exposeRoute).
-  # nixlab.webApp's and nixlab.chartApp's. Returns its level (exposure),
-  # whether the gateway routes it, the objects to deploy, and nixlab.gateway
-  # and nixlab.routes.
+  # nixlab.webApp's, nixlab.chartApp's, native apps' and Grafana's.
+  # Returns its level (exposure), whether the gateway routes it (routed),
+  # gives it a listener (viaGateway) or the gateway or VPN serves it at all
+  # (registered), the objects to deploy, and its nixlab.gateway entry.
   routeFor =
     {
       name,
@@ -152,6 +162,7 @@ rec {
       exposure,
       vpnGroups,
       labels ? { },
+      setting ? "${name}: exposure",
     }:
     let
       level = vars.exposure.of host exposure;
@@ -164,6 +175,7 @@ rec {
           namespace
           route
           vpnGroups
+          setting
           ;
         exposure = level;
       };
@@ -188,20 +200,11 @@ rec {
       };
     in
     {
-      inherit level routed;
+      inherit level routed registered;
+      viaGateway = routed && vars.exposure.routed level;
       # Without the gateway there's nothing to serve it.
       objects = lib.optionals routed exposed.objects;
-      gateway = {
-        hosts = lib.optional (routed && vars.exposure.routed level) host;
-        exposures = lib.optionalAttrs registered exposed.gateway;
-      };
-      routes = lib.optionalAttrs registered {
-        ${name} = {
-          inherit host namespace;
-          service = backend.name;
-          inherit (backend) port;
-        };
-      };
+      gateway.exposures = lib.optionalAttrs registered exposed.gateway;
     };
 
   # nixlab.app's and nixlab.composeApp's checks of where they run (`who`:

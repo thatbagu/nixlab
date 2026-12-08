@@ -68,8 +68,8 @@ in
       scraped ? true,
     }:
     let
-      routes = routing != null && routing.routes != { };
-      viaGateway = routing != null && routing.gateway.hosts != [ ];
+      routes = routing != null && routing.registered;
+      viaGateway = routing != null && routing.viaGateway;
       cilium = vars.ingressImplementation == "cilium";
       namespaces = lib.unique (
         # (The edge proxy, there too, gets into an edge.tcp target on its

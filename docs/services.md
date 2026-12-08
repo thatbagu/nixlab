@@ -99,6 +99,38 @@ With the [edge proxy](#edge-proxy-haproxy) on, Traefik is a ClusterIP Service be
 
 ---
 
+## The platform's web UIs
+
+Each one has a route of its own, no `kubectl port-forward` needed:
+
+| UI | Address | Default | Setting |
+|---|---|---|---|
+| Argo CD | `https://argocd.<domain>` | `lan` (its own login) | `gitops.ui` |
+| Longhorn | `https://longhorn.<domain>` | behind the login, or VPN admins | `longhorn.ui` |
+| Prometheus | `https://prometheus.<domain>` | behind the login, or VPN admins | `monitoring.prometheus.ui` |
+| Alertmanager | `https://alertmanager.<domain>` | behind the login, or VPN admins | `monitoring.alertmanager.ui` |
+| Grafana (full flavor) | `https://grafana.<domain>` | `lan` (its own login) | - |
+| The internal CA | `https://ca.<domain>` | `lan` | `certManager.caPage` |
+
+Longhorn, Prometheus and Alertmanager have no login of their own, and Longhorn's UI can delete volumes and backups, Alertmanager's silence alerts. So:
+
+- **With single sign-on** (`sso.enable`, with Traefik), they're on `lan` behind nixlab's login: the first visit sends you to Dex, which signs in the `admin` group's VPN users (connect to the VPN for that; the session then works from your LAN too, for a week). Anyone else gets no further than the login, signed in or not. An identity (`ssoUser`) an admin shares with a device outside the admin group is left out, with a warning naming them: give admin devices an `ssoUser` of their own.
+- **Without it**, they're only for the `admin` group, over the VPN (`exposure = "vpn"`, `vpnGroups = [ "admin" ]`); without the VPN, they have no route.
+- **Never public without the login**: `exposure = "public"` for one of them is refused unless it's behind the login (`login = true`, which needs `sso.enable`).
+
+Argo CD's UI has its own login (user `admin`; its first password is in the `argocd-initial-admin-secret` Secret: change it under User Info). Through the tunnel (`tunnel.enable`), where `lan` can't be told apart from the internet, and with Cilium's gateway without its lan address (`lanGatewayIp`), every UI defaults to `vpn` instead.
+
+Each setting takes `enable`, `exposure` and `vpnGroups` (and `login`, for the three without a login):
+
+```nix
+# vars.nix
+longhorn.ui.exposure = "lan";            # your LAN and the VPN, no login (your choice)
+monitoring.alertmanager.ui.vpnGroups = [ "admin" "family" ];
+gitops.ui.enable = false;                # no route for Argo CD
+```
+
+---
+
 ## Edge proxy (HAProxy)
 
 *Optional: `edge.enable`, or `apps.telegram-proxy.enable`.*
@@ -173,13 +205,12 @@ To use staging: change `tls.defaultIssuer` in `modules/vars/derived.nix` to `"le
 
 The Cloudflare API token is injected as a Kubernetes Secret from SOPS (`cloudflare_token`).
 
-**Without Cloudflare**: an internal CA. A self-signed bootstrap issuer creates a 10-year CA certificate (`homelab-ca` Secret in `dns-system`), and the `homelab-ca` ClusterIssuer signs every certificate with it (e.g. those the VPN proxy serves). Devices must trust the CA once. Export it:
+**Without Cloudflare**: an internal CA. A self-signed bootstrap issuer creates a 10-year CA certificate (`homelab-ca` Secret in `dns-system`), and the `homelab-ca` ClusterIssuer signs every certificate with it (e.g. those the VPN proxy serves). Devices must trust the CA once. Get its certificate either way:
 
-```bash
-kubectl -n dns-system get secret homelab-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > homelab-ca.crt
-```
+- open `https://ca.<domain>` on the device (from your LAN or the VPN; `certManager.caPage`): it downloads the certificate and says how to trust it on macOS, Windows, iOS, Android, Linux and Firefox. Your browser warns about this one page, once.
+- or on your computer: `nixlab ca --out nixlab-ca.crt` (or `nixlab ca` to print it), over SSH from a master.
 
-and install `homelab-ca.crt` as a trusted root (Linux: e.g. `security.pki.certificateFiles` on NixOS or `update-ca-certificates`; macOS: Keychain Access, "Always Trust"; Windows: `certmgr.msc`, Trusted Root Certification Authorities; iOS/Android: install the profile/certificate and enable full trust). Keep the CA's private key private: anyone with the `homelab-ca` Secret could mint certificates your devices trust.
+Both serve only the public certificate, never a key; `nixlab ca` prints its SHA-256 fingerprint to compare with what a device shows. Then install it as a trusted root (NixOS: `security.pki.certificateFiles = [ ./nixlab-ca.crt ];`). Keep the CA's private key private: anyone with the `homelab-ca` Secret could mint certificates your devices trust.
 
 ---
 

@@ -26,11 +26,8 @@ let
     inherit (n) hostname disk;
     encrypt = n.encrypt or false;
   }) vars.nodes;
-  enc = {
-    tpm = true;
-    remoteUnlock = true;
-  }
-  // (vars.diskEncryption or { });
+  # Typed, with their defaults (modules/vars/options.nix).
+  enc = vars.diskEncryption;
 in
 mkTool {
   name = "install";
@@ -64,7 +61,7 @@ mkTool {
     clusterSshKey=${lib.escapeShellArg vars.clusterSshKey}
     if [[ $clusterSshKey == *REPLACE_WITH_YOUR_PUBLIC_KEY* ]]; then
       echo "nixlab install: clusterSshKey in vars.nix is still the template's placeholder: you couldn't log in to the node after installing." >&2
-      echo "  Put your SSH public key there (cat ~/.ssh/id_ed25519.pub), or run nixlab init, which does it." >&2
+      echo "  Put your SSH public key there (cat ~/.ssh/id_ed25519.pub), or run nixlab doctor --fix, which does it." >&2
       exit 1
     fi
     node=$1; target=$2; shift 2
@@ -112,7 +109,7 @@ mkTool {
 
     # Your age key goes onto the node, so it can decrypt secrets.yaml.
     AGE_KEY=''${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
-    [[ -r "$AGE_KEY" ]] || { echo "Can't read your age key at $AGE_KEY (run nixlab init, or set SOPS_AGE_KEY_FILE)." >&2; exit 1; }
+    [[ -r "$AGE_KEY" ]] || { echo "Can't read your age key at $AGE_KEY (run nixlab doctor --fix, or set SOPS_AGE_KEY_FILE)." >&2; exit 1; }
     extra=$(mktemp -d)
     trap 'rm -rf "$extra"' EXIT
     install -D -m 0400 "$AGE_KEY" "$extra/persist/etc/sops-nix/keys.txt"

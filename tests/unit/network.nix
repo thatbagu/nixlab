@@ -3,6 +3,7 @@
 {
   expect,
   hasApp,
+  hostRefused,
   is,
   labs,
   lib,
@@ -42,6 +43,14 @@
         2380
       ]) "etcd's ports open between masters")
       (is (!lib.elem 2379 (tcp labs.default "tmaster")) "a single master keeps etcd closed")
+      (is (
+        let
+          has =
+            lab: node:
+            lib.any (p: lib.hasPrefix "etcd-" (p.name or "")) (cfg lab node).environment.systemPackages;
+        in
+        has labs.ha "tmaster2" && !has labs.ha "tworker" && !has labs.default "tmaster"
+      ) "with several masters, the masters have etcdctl (nixlab remove-node checks etcd's members)")
       (is (
         (cfg labs.ha "tworker").networking.hosts."192.168.1.2" == [ "tmaster2" ]
       ) "every node knows every node's address")
@@ -134,15 +143,14 @@
             clusterInit = true;
           };
         in
-        !(builtins.tryEval
+        hostRefused
           (mkTestLab {
             replace.nodes = {
               a = node "a";
               b = node "b";
               c = node "c";
             };
-          }).nixosConfigurations.a.config.system.build.toplevel.drvPath
-        ).success
+          }).nixosConfigurations.a.config
       ) "masters: clusterInit on more than one is refused")
     ];
 

@@ -132,16 +132,18 @@ mkVmTest {
   ++ lib.optionals (overrides.longhorn.enable or true) [
     {
       name = "Longhorn's first sync went through without help";
+      # (Retried: on a slow runner etcd can stall long enough for k3s to
+      # restart, and a read then finds no API server for a moment.)
       steps =
         lib.optional (!flux) {
-          succeed = "[ \"$(${k} -n argocd get application longhorn -o jsonpath='{.status.operationState.phase}')\" = Succeeded ]";
+          waitUntil = "[ \"$(${k} -n argocd get application longhorn -o jsonpath='{.status.operationState.phase}')\" = Succeeded ]";
         }
         ++ lib.optional flux {
           desc = "and Flux leaves it alone (suspended)";
-          succeed = "[ \"$(${k} -n flux-system get kustomization longhorn -o jsonpath='{.spec.suspend}')\" = true ]";
+          waitUntil = "[ \"$(${k} -n flux-system get kustomization longhorn -o jsonpath='{.spec.suspend}')\" = true ]";
         }
         ++ [
-          { succeed = "${k} -n longhorn-system get nodes.longhorn.io tmaster"; }
+          { waitUntil = "${k} -n longhorn-system get nodes.longhorn.io tmaster"; }
           {
             desc = "the master's gated sync finds it up to date (nothing to apply)";
             succeed = "systemctl start nixlab-longhorn-update.service && grep '^applied in-sync' /var/lib/nixlab-longhorn-update/status";

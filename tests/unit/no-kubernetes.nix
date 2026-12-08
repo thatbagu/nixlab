@@ -1,11 +1,13 @@
 # No Kubernetes: native apps behind Caddy, on one machine or two.
 {
   expect,
+  hostRefused,
   is,
   labs,
   lib,
   master,
   mkTestLab,
+  nativeApp,
   refused,
   variants,
 }:
@@ -186,32 +188,18 @@
                   (
                     { nixlab, ... }:
                     {
-                      imports =
-                        map
-                          (
-                            a:
-                            nixlab.app (
-                              {
-                                port = 8090;
-                                image = "docker.io/traefik/whoami:v1.11.0";
-                                runtime = "native";
-                                node = "tmaster";
-                              }
-                              // a
-                            )
-                          )
-                          [
-                            {
-                              name = "open";
-                              exposure = "public";
-                              port = 8091;
-                            }
-                            {
-                              name = "hidden";
-                              exposure = "none";
-                              port = 8092;
-                            }
-                          ];
+                      imports = map (a: nativeApp nixlab a.name 8090 a) [
+                        {
+                          name = "open";
+                          exposure = "public";
+                          port = 8091;
+                        }
+                        {
+                          name = "hidden";
+                          exposure = "none";
+                          port = 8092;
+                        }
+                      ];
                     }
                   )
                 ];
@@ -233,20 +221,18 @@
         )
         "exposure: lan apps answer only the LAN, the VPN and the machine (403 otherwise; no global IPv6), public ones anyone; DDNS only for public ones; none: no route"
       )
-      (is (
-        !(builtins.tryEval
-          (master (
-            mkTestLab (
-              lib.recursiveUpdate variants.no-kubernetes {
-                overrides.tunnel = {
-                  enable = true;
-                  server = "vps.example.com:2333";
-                };
-              }
-            )
-          )).system.build.toplevel.drvPath
-        ).success
-      ) "exposure: the tunnel refuses lan apps (it hides the clients' addresses)")
+      (is (hostRefused (
+        master (
+          mkTestLab (
+            lib.recursiveUpdate variants.no-kubernetes {
+              overrides.tunnel = {
+                enable = true;
+                server = "vps.example.com:2333";
+              };
+            }
+          )
+        )
+      )) "exposure: the tunnel refuses lan apps (it hides the clients' addresses)")
       (is (refused (
         variants.no-kubernetes
         // {
@@ -313,7 +299,7 @@
         in
         lib.hasInfix ''update_record "$ZONE_ID_0" "vpn.yourdomain.example.com" false'' s.script
         && lib.hasInfix ''"pinned.yourdomain.example.com" false 198.51.100.4'' s.script
-        && lib.hasInfix "curl -sf https://api.ipify.org" s.script
+        && lib.hasInfix "curl -sf --connect-timeout 10 --max-time 30 --retry 2 https://api.ipify.org" s.script
         && s.serviceConfig.LoadCredential == "token:${c.sops.secrets.nixlab-cloudflare-token.path}"
         && c.systemd.timers.nixlab-ddns.timerConfig.OnUnitActiveSec == "5min"
       )
@@ -374,6 +360,22 @@
       lib.hasInfix "stevenblack-blocklist" c.systemd.services.nixlab-pihole-blocklist.script
       && c.services.pihole-ftl.lists == [ ]
     ) "...with Steven Black's blocklist, loaded by nixlab (not the module's broken list loading)")
+    (is
+      (
+        let
+          c = master (
+            mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.pihole.enable = true; })
+          );
+          inherit (c.systemd.services.nixlab-pihole-blocklist) script;
+          ready = lib.head (lib.splitString "pi.hole" script);
+        in
+        c.systemd.services.pihole-ftl.serviceConfig.Type == "simple"
+        && lib.hasInfix "pi.hole" script
+        && !(lib.hasInfix " -g" ready)
+        && !(lib.hasInfix "RTMIN" script)
+      )
+      "...loaded once FTL answers DNS (it has no readiness signal), without re-sending FTL's reload signal"
+    )
     (is (
       !((master (
         mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.pihole.enable = false; })

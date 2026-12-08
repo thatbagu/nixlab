@@ -212,7 +212,7 @@ mkTool {
     step "Your lab is up"
     mac=$(jq -r .mac <<<"$hw")
     say "Log in: ssh -i ~/.ssh/nixlab-cluster $user@$address"
-    say "Your apps: nixlab routes    The whole lab: nixlab status"
+    say "Your apps: nixlab status --offline    The whole lab: nixlab status"
     printf '\n   %sOn your router%s (its admin page, usually http://%s):\n' "$bold" "$off" "$gateway"
     say "  - reserve $address for $mac (DHCP reservation), so the machine keeps its address;"
     say "  - set the DNS server it hands out to $address, so every device finds your apps by name."

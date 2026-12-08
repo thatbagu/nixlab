@@ -87,6 +87,9 @@ in
   vm-ha = callTest ./ha.nix { };
   # A master and a worker: cross-node pod traffic, Services, DNS, kubelet.
   vm-multinode = callTest ./multinode.nix { };
+  # nixlab promote two workers, then nixlab remove-node them again, etcd's
+  # members checked each way (tests/vm/node-lifecycle.nix).
+  vm-node-lifecycle = callTest ./node-lifecycle.nix { };
   # NixOS VM test: a Longhorn backup to NFS, restored into a new volume
   # (tests/vm/longhorn.nix).
   vm-longhorn = callTest ./longhorn.nix { };
