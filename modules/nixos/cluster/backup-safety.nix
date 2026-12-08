@@ -174,6 +174,8 @@ in
         serviceConfig = {
           Type = "oneshot";
           ExecStart = lib.getExe tools.etcdMetrics;
+          # One listing: a hung connection mustn't hold the timer.
+          TimeoutStartSec = "10min";
         };
       };
       systemd.timers.nixlab-etcd-snapshot-metrics = {
@@ -199,6 +201,10 @@ in
         serviceConfig = {
           Type = "oneshot";
           ExecStart = lib.getExe tools.maintenance;
+          # restic check (and prune) of every repository, the off-site
+          # mirror: hours, but never a hung connection's forever (the next
+          # day's run carries on).
+          TimeoutStartSec = "12h";
           CacheDirectory = "nixlab-backup-maintenance";
           PrivateTmp = true;
           Nice = 10;

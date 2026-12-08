@@ -170,6 +170,17 @@
           apps.vaultwarden.exposure = "lan";
         })
       ) "Vaultwarden is VPN-only by default (so it needs the VPN, or another exposure)")
+      (is
+        (
+          m.system.stateVersion == "24.05"
+          && m.services.vaultwarden.config.DATA_FOLDER == "/var/lib/vaultwarden"
+          && m.systemd.services.vaultwarden.serviceConfig.StateDirectory == "vaultwarden"
+          && lib.any (lib.hasInfix "vaultwarden-from-bitwarden-rs") (
+            lib.toList m.systemd.services.vaultwarden.serviceConfig.ExecStartPre
+          )
+        )
+        "natively its data is in its state, /var/lib/vaultwarden (kept and backed up), whatever the node's stateVersion (the module's default before 24.11: /var/lib/bitwarden_rs), and what was left there is brought over once"
+      )
     ];
 
   # Nextcloud from the catalog: its entry, its NixOS configuration, its

@@ -296,6 +296,7 @@
             && checked.vaultwarden.native.SIGNUPS_ALLOWED == "false"
             && checked.vaultwarden.native.adminPage == "closed"
             && checked.vaultwarden.native.reachedBy == "gateway"
+            && checked.vaultwarden.native.dataFolder == "/data"
             && checked."vaultwarden (single sign-on)".native.SSO_ENABLED == "true"
           )
           "nixlab's Vaultwarden is checked, with and without single sign-on: sign-ups off, the admin page closed, reached through the gateway only"

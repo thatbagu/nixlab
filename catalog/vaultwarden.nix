@@ -3,6 +3,8 @@
 let
   inherit (import ../lib/images.nix { inherit lib; }) images;
   port = 8222;
+  # Its data: /var/lib/vaultwarden natively is /data in its image.
+  stateMap."/var/lib/vaultwarden" = "/data";
   # What both sides start from, as Vaultwarden's settings (natively its
   # NixOS module's config, on Kubernetes the container's environment).
   # Not set on either side: ADMIN_TOKEN, so the admin page (/admin) is
@@ -81,6 +83,12 @@ in
           enable = true;
           config =
             settingsOf app
+            // {
+              # Its state (above), kept and backed up: the module's own
+              # default depends on the node's stateVersion
+              # (/var/lib/bitwarden_rs before 24.11).
+              DATA_FOLDER = "/var/lib/vaultwarden";
+            }
             // lib.optionalAttrs (sso != null) {
               SSO_CLIENT_SECRET_FILE = "/run/credentials/vaultwarden.service/client-secret";
             };
@@ -88,6 +96,28 @@ in
       }
       // lib.optionalAttrs (sso != null) {
         systemd.services.vaultwarden.serviceConfig.LoadCredential = "client-secret:${sso.secretFile}";
+      };
+    # Its unit's own directory to match, whatever the stateVersion (the
+    # module sets it, so it's forced here, not a default in nixos), and
+    # what an earlier nixlab left in /var/lib/bitwarden_rs (not kept across
+    # reboots, nor backed up) brought over once, never over data of its own.
+    extra =
+      _:
+      { pkgs, ... }:
+      {
+        systemd.services.vaultwarden.serviceConfig = {
+          StateDirectory = lib.mkForce "vaultwarden";
+          ExecStartPre = [
+            "+${pkgs.writeShellScript "vaultwarden-from-bitwarden-rs" ''
+              old=/var/lib/bitwarden_rs new=/var/lib/vaultwarden
+              if [ -e "$old/db.sqlite3" ] && [ ! -e "$new/db.sqlite3" ]; then
+                echo "bringing Vaultwarden's data over from $old"
+                cp -a "$old/." "$new/"
+                mv "$old" "$old.moved-to-vaultwarden"
+              fi
+            ''}"
+          ];
+        };
       };
   };
   # Its official image, as an unprivileged user (it runs as any user when
@@ -109,7 +139,7 @@ in
         # (The Secret sso-vaultwarden, mounted there by the platform.)
         // lib.optionalAttrs (sso != null) { SSO_CLIENT_SECRET_FILE = sso.secretFile; };
     };
-  stateMap."/var/lib/vaultwarden" = "/data";
+  inherit stateMap;
   # Both sides: the same URL, port and sign-in settings, sign-ups off, the
   # admin page closed (no admin token, here or in a file of settings), and
   # the port reached only through the gateway (natively the module doesn't
@@ -125,6 +155,8 @@ in
       in
       sharedOf cfg.config
       // {
+        # Where its data is, on Kubernetes' terms (stateMap).
+        dataFolder = stateMap.${cfg.config.DATA_FOLDER} or cfg.config.DATA_FOLDER;
         adminPage =
           if lib.any (n: (cfg.config.${n} or null) != null) adminKeys || cfg.environmentFile != [ ] then
             "open"
@@ -148,6 +180,7 @@ in
       in
       sharedOf env
       // {
+        dataFolder = env.DATA_FOLDER or "data";
         adminPage =
           if lib.any (n: (env.${n} or null) != null || (args.secretEnv or { }) ? ${n}) adminKeys then
             "open"

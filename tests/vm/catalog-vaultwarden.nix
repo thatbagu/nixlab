@@ -254,8 +254,14 @@ testLib.mkVmTest {
           timeout = 300;
         }
         {
-          desc = "a file next to its own data (its key, made at its first start)";
-          succeed = "test -s ${dir}/rsa_key.pem && sha256sum < ${dir}/rsa_key.pem > /tmp/key && echo from-native > ${dir}/hello";
+          desc = "its own data in its state (its key, made at its first start), not elsewhere";
+          waitUntil = "test -s ${dir}/rsa_key.pem";
+          timeout = 120;
+        }
+        { fail = "test -e /var/lib/bitwarden_rs/rsa_key.pem"; }
+        {
+          desc = "a file next to it";
+          succeed = "sha256sum < ${dir}/rsa_key.pem > /tmp/key && echo from-native > ${dir}/hello";
         }
       ];
     }
