@@ -31,6 +31,19 @@ let
       enabled = true;
     };
     replicaCount = vars.defaultReplicas;
+    # Ready once its API answers that DNS is up. The chart's own check
+    # (curl --silent ... | jq ...) passed when nothing answered: a pipe's
+    # status is jq's, and jq takes empty input. On a fresh volume Pi-hole
+    # builds its blocklist before starting its web server (minutes), so it
+    # looked Ready early and ExternalDNS, the next sync wave, crash-looped
+    # on connection refused. Here curl fails on an error status, and jq -e
+    # on no input (or dns not true). (Liveness keeps the chart's lenient
+    # check: a strict one would restart it during that first build.)
+    probes.readiness.command = [
+      "/bin/sh"
+      "-c"
+      "curl -fsS http://localhost/api/info/login | jq -e .dns"
+    ];
     # Remove monitoring settings
     monitoring = {
       enabled = false;
