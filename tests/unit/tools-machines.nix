@@ -17,7 +17,7 @@
   variants,
 }:
 
-{
+testLib.withFishLogin [ "tool-upgrade-no-kubernetes" ] {
   # The template's placeholder SSH key: install refuses, before touching anything.
   tool-install-placeholder-key = testLib.mkSandboxTest {
     name = "install-placeholder-key";
@@ -127,6 +127,7 @@
       cat > fake-ssh <<'EOF'
       #!/bin/sh
       for a; do last=$a; done
+      last=$(${testLib.sshCommand} "$last")
       echo "$last" >> "$HOME/ssh.log"
       case $last in
         *"systemctl cat nixos-upgrade.service"*) cat "$HOME/mode" 2>/dev/null || echo nightly ;;
