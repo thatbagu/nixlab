@@ -127,7 +127,7 @@ let
       })
       (lib.filterAttrs (name: a: runtimeOf name a == "kubernetes" && catalog.${name} ? native) enabled);
 
-  # Its data between its runtimes (lib/apps/handover.nix): for an entry
+  # Its data between its runtimes (modules/apps/handover/app.nix): for an entry
   # that can run either way here (its own image on Kubernetes, or its NixOS
   # image when allowed) and can carry it (not move.enable = false), unless
   # apps.<name>.fresh. nixlab.app's arguments for it.

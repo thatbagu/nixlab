@@ -70,7 +70,7 @@ let
     ) (lib.attrNames (lib.filterAttrs (_: a: a.enable or false) (allVars.apps or { })));
   # The catalog's apps as vars.nix turns them on: its mistakes (above) and
   # its warnings (overrides for the side an app doesn't run on).
-  catalogChecks = import ../../modules/k8s/catalog.nix {
+  catalogChecks = import ../../modules/apps/catalog.nix {
     inherit lib extraCatalog;
     userVars = allVars;
   };
@@ -224,7 +224,7 @@ let
           ...
         }:
         let
-          c = import ../../modules/k8s/catalog.nix {
+          c = import ../../modules/apps/catalog.nix {
             inherit lib extraCatalog;
             userVars = allVars;
             nixpkgs = inputs.nixpkgs.narHash or "";

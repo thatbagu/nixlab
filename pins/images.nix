@@ -24,7 +24,7 @@
   rclone = "docker.io/rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466";
   gatus = "ghcr.io/twin/gatus:v5.38.0@sha256:085ed63da963728965d00a3c78aa6167e3bf135218485b893201758e079e8415";
   oauth2-proxy = "quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048";
-  # The runtime switch's restic (lib/apps/handover.nix): VolSync's image, the
+  # The runtime switch's restic (modules/apps/handover/app.nix): VolSync's image, the
   # same as its chart's (pins/charts/backube/volsync: keep them together).
   volsync = "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd";
   # The app helpers: nixlab.database's PostgreSQL, webApp's VPN sidecar.

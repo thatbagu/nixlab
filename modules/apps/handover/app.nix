@@ -1,4 +1,4 @@
-# The declarative runtime switch on the platform's side (lib/handover.nix
+# The declarative runtime switch on the platform's side (modules/apps/handover
 # has the names and the scripts): which apps get it, and its Kubernetes
 # objects: the takeover as an init container in the app's pod, and the
 # retire step as a Job next to the app's kept volumes once it runs natively.
@@ -6,9 +6,9 @@
 { lib, vars }:
 
 let
-  h = import ../handover.nix { inherit lib; };
-  inherit (import ../images.nix { inherit lib; }) images;
-  inherit (import ../names.nix { inherit lib; }) dnsLabel;
+  h = import ./default.nix { inherit lib; };
+  inherit (import ../../../lib/images.nix { inherit lib; }) images;
+  inherit (import ../../../lib/names.nix { inherit lib; }) dnsLabel;
   repo = vars.backups.appsRepository;
 in
 rec {

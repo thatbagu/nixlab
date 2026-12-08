@@ -1,4 +1,4 @@
-# The declarative runtime switch (lib/handover.nix, lib/apps/handover.nix,
+# The declarative runtime switch (modules/apps/handover, modules/apps/handover/app.nix,
 # modules/k8s/handover.nix, the node's side in modules/nixos/native/apps):
 # both runtimes' repositories for the same data, the retire and takeover
 # steps each side gets, what refuses or warns, and the scripts themselves
@@ -229,7 +229,7 @@ in
       };
       catalogOf =
         apps: extra:
-        import ../../modules/k8s/catalog.nix {
+        import ../../modules/apps/catalog.nix {
           extraCatalog = extra;
           inherit lib;
           userVars =

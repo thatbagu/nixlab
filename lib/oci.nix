@@ -2,7 +2,7 @@
 # under real systemd: a NixOS system (boot.isContainer) whose entrypoint is
 # its init, in a pod without privileges. Used on Kubernetes for an entry
 # without a Kubernetes side of its own, when you allow it
-# (apps.<name>.nixosImage: modules/k8s/catalog.nix).
+# (apps.<name>.nixosImage: modules/apps/catalog.nix).
 #
 # What it takes from the node: a containerd runtime whose containers get a
 # writable cgroup (theirs only: cgroup namespace and nsdelegate), so systemd
@@ -38,7 +38,7 @@ rec {
       SystemdCgroup = true
   '';
 
-  # The RuntimeClass object (platform: modules/k8s/catalog.nix).
+  # The RuntimeClass object (platform: modules/apps/catalog.nix).
   runtimeClassObject = {
     apiVersion = "node.k8s.io/v1";
     kind = "RuntimeClass";

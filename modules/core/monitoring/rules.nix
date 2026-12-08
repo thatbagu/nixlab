@@ -469,7 +469,7 @@
       ];
     }
     {
-      # The runtime switch (lib/handover.nix): natively, the takeover's and
+      # The runtime switch (modules/apps/handover): natively, the takeover's and
       # retire step's textfile metrics; on Kubernetes, the takeover's init
       # container (nixlab-handover) and the retire Jobs (<app>-handover-*),
       # from kube-state-metrics. Each alert has a rule per side, told apart
@@ -484,7 +484,7 @@
           {
             # Natively: a takeover that can't find the app's data, and so
             # doesn't start it (it never starts empty while the data may be
-            # elsewhere); reason says why (lib/handover.nix explain).
+            # elsewhere); reason says why (modules/apps/handover explain).
             alert = "NixlabHandoverWaiting";
             expr = "nixlab_handover_waiting == 1";
             "for" = "30m";

@@ -1,4 +1,4 @@
-# NixOS VM test of the declarative runtime switch (lib/handover.nix): a
+# NixOS VM test of the declarative runtime switch (modules/apps/handover): a
 # catalog app with both sides (tests/catalog/whoami.nix, through
 # extraCatalog: its image on Kubernetes with /data, its NixOS module natively
 # with /var/lib/whoami, a DynamicUser) on a one-node lab with per-app backups

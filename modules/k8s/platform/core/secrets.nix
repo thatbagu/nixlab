@@ -75,7 +75,7 @@ let
     [ (credential secret "RESTIC_REPOSITORY" { value = "${repo.base}/${v.namespace}-${v.claim}"; }) ]
     ++ credentialsIn secret credentialKeys
   ) backupVolumes;
-  # The runtime switch (lib/apps/handover.nix): the bucket's keys and
+  # The runtime switch (modules/apps/handover/app.nix): the bucket's keys and
   # restic's password in each handed-over app's namespace, for its takeover
   # (or, once it runs natively, its retire Job).
   handoverSecrets = lib.concatMap (
