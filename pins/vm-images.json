@@ -89,9 +89,9 @@
   },
   "vm-bootstrap": {
     "alpine": {
-      "finalImageTag": "3.24",
-      "hash": "sha256-XLpIV3xAmdny3N20YvVQT/gG+dI+Y3XgDfoA9cQaouM=",
-      "imageDigest": "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
+      "finalImageTag": "3.25",
+      "hash": "sha256-d+jhLzccWPW2pT+IELzQ3dNhi33OeOh5KM8RZ4HMwKg=",
+      "imageDigest": "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc",
       "imageName": "docker.io/library/alpine"
     },
     "argocd": {
@@ -383,9 +383,9 @@
   },
   "vm-flux-bootstrap": {
     "alpine": {
-      "finalImageTag": "3.24",
-      "hash": "sha256-XLpIV3xAmdny3N20YvVQT/gG+dI+Y3XgDfoA9cQaouM=",
-      "imageDigest": "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
+      "finalImageTag": "3.25",
+      "hash": "sha256-d+jhLzccWPW2pT+IELzQ3dNhi33OeOh5KM8RZ4HMwKg=",
+      "imageDigest": "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc",
       "imageName": "docker.io/library/alpine"
     },
     "caddy": {
@@ -893,9 +893,9 @@
   },
   "vm-single": {
     "alpine": {
-      "finalImageTag": "3.24",
-      "hash": "sha256-XLpIV3xAmdny3N20YvVQT/gG+dI+Y3XgDfoA9cQaouM=",
-      "imageDigest": "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
+      "finalImageTag": "3.25",
+      "hash": "sha256-d+jhLzccWPW2pT+IELzQ3dNhi33OeOh5KM8RZ4HMwKg=",
+      "imageDigest": "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc",
       "imageName": "docker.io/library/alpine"
     },
     "cert-manager-cainjector": {
@@ -955,9 +955,9 @@
   },
   "vm-sso": {
     "alpine": {
-      "finalImageTag": "3.24",
-      "hash": "sha256-XLpIV3xAmdny3N20YvVQT/gG+dI+Y3XgDfoA9cQaouM=",
-      "imageDigest": "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
+      "finalImageTag": "3.25",
+      "hash": "sha256-d+jhLzccWPW2pT+IELzQ3dNhi33OeOh5KM8RZ4HMwKg=",
+      "imageDigest": "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc",
       "imageName": "docker.io/library/alpine"
     },
     "caddy": {
