@@ -65,6 +65,6 @@ Turning an app off (or deleting its file) removes what it runs, but not its data
 
 | Symptom | What to do |
 |---|---|
-| `nixlab install` says `secrets.yaml` has no `disk_encryption_passphrase` | You turned on `encrypt` after `init`. Run `nixlab init` again: it adds what's missing. |
+| `nixlab install` says `secrets.yaml` has no `disk_encryption_passphrase` | You turned on `encrypt` after `init`. Run `nixlab secrets sync`: it generates what's missing. |
 | The age key leaked, or you want a new one | `nixlab rekey`, then commit and push, then `nixlab rekey --finish`. See [Managing secrets](./secrets.md#replacing-the-age-key). |
 | The age key is lost | Without it `secrets.yaml` can't be decrypted, and neither can the backups whose passwords are in it. That's why `init` asks you to keep an offline copy. |
