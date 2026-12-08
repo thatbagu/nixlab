@@ -106,8 +106,12 @@ let
     name:
     let
       app = apps.${name};
+      # nixlab's own annotations on the app (Longhorn's version and render
+      # digest, for the master's gated sync) go on its Kustomization, as
+      # Argo CD's Application carries them.
+      own = lib.filterAttrs (key: _: lib.hasPrefix "nixlab.dev/" key) app.annotations;
     in
-    kustomization name (
+    lib.recursiveUpdate (kustomization name (
       {
         path = "./${if app.deployPath != null then app.deployPath else app.output.path}";
         inherit (app.syncPolicy.autoSync) prune;
@@ -124,7 +128,7 @@ let
           secretRef.name = "sops-age";
         };
       }
-    )
+    )) (lib.optionalAttrs (own != { }) { metadata.annotations = own; })
   ) (lib.attrNames apps)
   ++ map (name: {
     apiVersion = "v1";
@@ -133,6 +137,9 @@ let
       inherit name;
       # Never deleted by Flux: a namespace takes everything in it along.
       annotations."kustomize.toolkit.fluxcd.io/prune" = "disabled";
+      # nixlab's: the master deletes it once no app has it and it's empty
+      # (modules/nixos/cluster/leftovers.nix).
+      labels = (import ../../../../../lib/leftovers.nix).namespaceLabels;
     };
   }) namespaces;
 

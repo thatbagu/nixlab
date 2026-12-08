@@ -12,7 +12,7 @@
 #   new <dir>          a new homelab repo, from nixlab's template
 #   init, install, add-wg-user, new-app, render, update, wake ...
 #                      your repo's tools (nix run .#<tool>), from anywhere in it
-#   sops <args>        edit secrets.yaml (sops secrets.yaml)
+#   sops <args>        SOPS itself (values: nixlab secrets list | set | get)
 #   nix <args>         Nix itself, e.g. nix flake update nixlab
 #   doctor             fetch what's needed, say how it runs, then nixlab doctor
 #

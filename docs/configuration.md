@@ -23,7 +23,7 @@ What `vars.nix` doesn't cover (changing nixlab's own apps, modules of your own) 
 
 ### You on the nodes
 
-`username` is your Linux user on every node: passwordless sudo, SSH with `clusterSshKey` only (no passwords, no root login), and a home directory kept across reboots (`/persist/home/<username>/`). `nixlab init` creates the key (`~/.ssh/nixlab-cluster`) and fills in `clusterSshKey`. `timezone` applies to every node (`timedatectl list-timezones` lists them); schedules like the nightly upgrade and backups follow it.
+`username` is your Linux user on every node: passwordless sudo, SSH with `clusterSshKey` only (no passwords, no root login), and a home directory kept across reboots (`/persist/home/<username>/`). `nixlab start` creates the key (`~/.ssh/nixlab-cluster`) and fills in `clusterSshKey`. `timezone` applies to every node (`timedatectl list-timezones` lists them); schedules like the nightly upgrade and backups follow it.
 
 `profile = "single"` puts the whole platform on one machine and turns off what only makes sense across several (Longhorn, MetalLB, etcd, Argo CD by default): see [Single Node](./single-node.md).
 
@@ -103,11 +103,7 @@ nodes = {
 };
 ```
 
-**Turning existing workers into masters:** a node can't switch from agent to server in place, and the master you already have must stay the one the cluster grew from:
-1. in `vars.nix`, set `clusterInit = true` on your current master and `master = true` on the two workers; deploy the current master first;
-2. then each worker in turn: drain and delete it (`kubectl drain <node> --ignore-daemonsets --delete-emptydir-data`, `kubectl delete node <node>`), deploy it, restart Longhorn on it once it's `Ready` (`kubectl -n longhorn-system delete pod --field-selector spec.nodeName=<node>`: its driver otherwise stays registered to the deleted node), and wait for Longhorn's volumes to be healthy before the next.
-
-Its Longhorn replicas rebuild from the other nodes. Without `clusterInit`, a worker whose hostname sorts before your master's would start a second, empty cluster; a master refuses to do that when another one already answers, and says so.
+**Turning existing workers into masters:** `nixlab promote <worker> <worker>` (two at a time, so the number of masters stays odd). A node can't switch from agent to server in place, so it does the whole dance: `master = true` on the workers and `clusterInit = true` on the master the cluster grew from (without it, a worker whose hostname sorts first would start a second, empty cluster), committed and pushed; the masters upgraded first; then each worker drained, deleted from the cluster, upgraded, and waited for until it's a Ready control-plane node with Longhorn's volumes healthy again. See [Adding Nodes](./adding-nodes.md#turning-workers-into-masters). To take a node out: `nixlab remove-node` ([Removing a node](./adding-nodes.md#removing-a-node)).
 
 ### `k3s`
 
@@ -154,11 +150,11 @@ Your domain. Every app is at `https://<app>.<domain>`. With [`cloudflare.enable`
 | Signal proxy | yes | no (it needs a publicly trusted certificate) |
 | Secrets | `cloudflare_token` (`Zone:DNS:Edit` on the zone) | none |
 
-Pi-hole, local DNS, the VPN and VPN-only apps work the same either way. Set it **before** `nixlab init`, so it asks for the right secrets.
+Pi-hole, local DNS, the VPN and VPN-only apps work the same either way. Set it **before** `nixlab start`, so it asks for the right secrets (changed later: `nixlab doctor --fix` adds what's missing).
 
 ### A static public IP: `cloudflare.publicIp`, `cloudflare.ddns.enable`
 
-With Cloudflare, a DDNS job keeps nixlab's public records (`vpn.<domain>`, the proxies', public apps', your `cloudflare.ddns.records`) at your public IP, checking every 5 minutes. Only apps with `exposure = "public"` get one ([Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure)); before, nixlab published no app at all. Cloudflare's ExternalDNS publishes only objects you annotate `nixlab/public: "true"` yourself (it writes their records unproxied, whatever `cloudflare.proxied` says: that value is ignored by its chart). If your IP doesn't change:
+With Cloudflare, a DDNS job keeps nixlab's public records (`vpn.<domain>`, the proxies', public apps', your `cloudflare.ddns.records`) at your public IP, checking every 5 minutes. Only apps with `exposure = "public"` get one ([Who can reach an app](./adding-charts.md#who-can-reach-an-app-exposure)); before, nixlab published no app at all. Cloudflare's ExternalDNS publishes only objects you annotate `nixlab/public: "true"` yourself (it writes their records unproxied). If your IP doesn't change:
 
 ```nix
 # vars.nix
@@ -291,7 +287,7 @@ Natively, each core service can run on a node of your choice (default: the first
 
 ### Platform layers
 
-Every layer of the platform is optional and **on by default**. Turned off, nixlab leaves it out completely: its apps, its secrets (`nixlab init` doesn't generate them) and anything on the nodes for it.
+Every layer of the platform is optional and **on by default**. Turned off, nixlab leaves it out completely: its apps, its secrets (none are generated for it) and anything on the nodes for it.
 
 | Switch | What it is | Off |
 |---|---|---|
@@ -299,7 +295,7 @@ Every layer of the platform is optional and **on by default**. Turned off, nixla
 | `metallb.enable` | fixed LAN addresses for services | k3s' own load balancer: services get the nodes' addresses |
 | `ingress.enable` | the gateway: `https://<app>.<domain>` | no routes for apps |
 | `certManager.enable` | TLS certificates | no certificates |
-| `longhorn.enable` | volumes replicated across nodes | k3s' local-path storage: a volume lives on one node |
+| `longhorn.enable` | volumes replicated across nodes | k3s' local-path storage: a volume lives on one node (changing it on a running cluster: [move each volume](./backups.md#changing-a-volumes-storage-class)) |
 | `pihole.enable` | LAN DNS with ad blocking, DNS names for apps | no LAN DNS; VPN clients use `upstreamDns` |
 | `vpn.enable` | the WireGuard VPN | no VPN |
 

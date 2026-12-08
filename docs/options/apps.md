@@ -41,15 +41,22 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
   <br>*null or boolean*, default `null`
 - **`apps.<name>.vpnGroups`**: With exposure = "vpn": only the users of these VPN groups (wireguardUsers.&lt;name&gt;.group) get in, everyone else gets 403. Default: every VPN user.
   <br>*null or (list of string)*, default `null`
+- **`apps.forgejo`**: forgejo from the catalog: its own settings.
 - **`apps.forgejo.mirrors`**: Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password.
   <br>*list of string*, default `[ ]`
+- **`apps.jellyfin`**: jellyfin from the catalog: its own settings.
+- **`apps.nextcloud`**: nextcloud from the catalog: its own settings.
 - **`apps.nextcloud.dataSize`**: The size of its files' volume on Kubernetes.
   <br>*string*, default `"50Gi"`
+- **`apps.signal-proxy`**: signal-proxy from the catalog: its own settings.
+- **`apps.telegram-proxy`**: telegram-proxy from the catalog: its own settings.
+- **`apps.uptime-kuma`**: uptime-kuma from the catalog: its own settings.
+- **`apps.vaultwarden`**: vaultwarden from the catalog: its own settings.
 
 
 ## `sso`
 
-Single sign-on (OIDC) at https://auth.&lt;domain&gt;, VPN-only (docs: SSO). More in the [guide](../sso.md), including settings not listed here.
+Single sign-on (OIDC) at https://auth.&lt;domain&gt;, VPN-only (docs: SSO). More in the [guide](../sso.md).
 
 - **`sso.clients`**: OIDC clients of your own apps: { id; name ? id; redirectURIs; public ? false; namespace ? id; }. One that isn't public gets a generated secret, in the Secret sso-&lt;id&gt; (key client-secret) in its namespace.
   <br>*list of attribute set of anything*, default `[ ]`
