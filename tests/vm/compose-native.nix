@@ -4,16 +4,16 @@
 # name (they share the app container's network), and that the volume they
 # share is the same node directory, kept across reboots.
 {
-  pkgs,
+  images,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   nativeSingle,
   soloMaster,
 }:
 
 let
-  inherit ((import ./images.nix { inherit pkgs; }).vm-app-backups) alpine;
+  inherit (images.vm-app-backups) alpine;
   lab = mkVmLab {
     overrides = nativeSingle;
     replace.nodes.tmaster = soloMaster "192.168.1.1";
@@ -30,10 +30,9 @@ let
     ];
   };
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-compose-native";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
   node = {
     imports = [ (vmNode lab "tmaster" { }) ];
     # Both services' image, offline.

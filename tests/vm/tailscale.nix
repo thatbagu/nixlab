@@ -11,7 +11,7 @@
 {
   pkgs,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
 }:
 
@@ -38,10 +38,9 @@ let
   # (the SOPS secret in a real setup).
   keyFile = "/run/tailscale-test-auth-key";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-tailscale";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
 
   node = {
     imports = [ (vmNode lab "tmaster" { }) ];

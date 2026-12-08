@@ -794,7 +794,7 @@ in
       }
       ''
         cp "$rulesPath" rules.yaml; cp "$testsPath" tests.yaml
-        promtool check rules rules.yaml
+        promtool check rules --lint=duplicate-rules --lint-fatal rules.yaml
         promtool test rules tests.yaml
         touch $out
       '';

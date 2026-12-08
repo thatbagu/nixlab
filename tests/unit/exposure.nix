@@ -175,15 +175,25 @@ in
     (is (lib.hasInfix "tcp-request content reject if { req.ssl_sni -i ${host "vault"} }"
       (object edgeVpn "haproxy" "ConfigMap" "haproxy-config").data."haproxy.cfg"
     ) "the edge proxy refuses a vpn host by its server name")
-    (is (
-      labs.exposure.nixidyEnv.config.nixlab.routes.vault == {
-        host = host "vault";
-        namespace = "vault";
-        service = "vault";
-        port = 80;
-      }
-      && labs.exposure.nixidyEnv.config.nixlab.routes ? natvpn
-    ) "the status page checks it at its Service (it has no route through the gateway)")
+    (
+      let
+        monitored =
+          (import ../../modules/core/status { inherit lib; }).implementations.kubernetes.monitored
+            {
+              nixidy = labs.exposure.nixidyEnv.config;
+            };
+        byApp = lib.listToAttrs (map (m: lib.nameValuePair m.app m) monitored);
+      in
+      is (
+        byApp.vault == {
+          app = "vault";
+          host = host "vault";
+          group = "vault";
+          target = "vault.vault.svc:80";
+        }
+        && byApp ? natvpn
+      ) "the status page checks it at its Service (it has no route through the gateway)"
+    )
     # Errors.
   ];
 

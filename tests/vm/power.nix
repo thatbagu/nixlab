@@ -8,7 +8,7 @@
 {
   pkgs,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
 }:
 
@@ -44,9 +44,8 @@ let
     battery.charge: 100
   '';
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-power";
-  nodeName = "tmaster";
   node = lib.recursiveUpdate (machine "tmaster") {
     systemd.tmpfiles.rules = [
       "d /var/lib/nut-test 0755 root root -"

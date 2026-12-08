@@ -6,8 +6,9 @@
 # name: outside .1, tmaster .2, vps .3.
 {
   pkgs,
+  images,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   nativeSingle,
   soloMaster,
@@ -15,7 +16,7 @@
 }:
 
 let
-  whoamiImage = (import ./images.nix { inherit pkgs; }).vm-native-app.whoami;
+  whoamiImage = images.vm-native-app.whoami;
   lab = mkVmLab {
     overrides = nativeSingle // {
       tunnel = {
@@ -33,10 +34,9 @@ let
   host = "whoami.yourdomain.example.com";
   rootCa = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-tunnel";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
   node = {
     imports = [ (vmNode lab "tmaster" { }) ];
     virtualisation.oci-containers.containers.whoami.imageFile = whoamiImage;

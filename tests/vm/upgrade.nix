@@ -8,9 +8,10 @@
 # Webhook configurations are left out: their services don't run here.
 {
   pkgs,
+  k,
   mkTestLab,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   inputs,
   allLayersOff,
@@ -46,14 +47,12 @@ let
   cluster = mkVmLab {
     overrides = allLayersOff;
   };
-  k = "k3s kubectl";
   # The render applied to the cluster (apply-render.nix).
   apply = import ./apply-render.nix { inherit pkgs; };
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-upgrade";
-  nodeName = "tmaster";
-  specialArgs = cluster.specialArgsFor "tmaster";
+  lab = cluster;
 
   node = {
     imports = [

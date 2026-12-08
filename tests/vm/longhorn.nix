@@ -6,18 +6,18 @@
 # - restored into a brand-new volume, the data matches byte for byte
 {
   pkgs,
+  images,
+  k,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   longhornVmOverrides,
 }:
 
 let
-  images = import ./images.nix { inherit pkgs; };
   lab = mkVmLab {
     overrides = longhornVmOverrides;
   };
-  k = "k3s kubectl";
   lh = "${k} -n longhorn-system";
 
   # One replica: a single test node can't hold three.
@@ -77,10 +77,9 @@ let
       volumes: [{ name: d, persistentVolumeClaim: { claimName: restored } }]
   '';
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-longhorn";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
 
   node = {
     imports = [

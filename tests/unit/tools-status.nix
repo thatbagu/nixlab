@@ -109,7 +109,7 @@
     steps = [
       {
         desc = "each catalog app, how it runs (on Kubernetes: chart, image or NixOS image), where, and who reaches it";
-        succeed = "NIXLAB_SSH=false nixlab-status > out 2>&1 || true; grep -qE '^jellyfin +kubernetes \\(NixOS image\\) ' out && grep -qE '^uptime-kuma +native on tmaster ' out && grep -qE 'vaultwarden.yourdomain.example.com +vpn' out && grep -qE 'jellyfin.yourdomain.example.com +lan' out";
+        succeed = "NIXLAB_SSH=false nixlab-status > out 2>&1 || true; grep -qE '^jellyfin +kubernetes \\(NixOS image\\) ' out && grep -qE '^vaultwarden +kubernetes \\(image\\) ' out && grep -qE '^uptime-kuma +native on tmaster ' out && grep -qE 'vaultwarden.yourdomain.example.com +vpn' out && grep -qE 'jellyfin.yourdomain.example.com +lan' out";
       }
     ];
   };

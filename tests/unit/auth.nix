@@ -58,7 +58,6 @@
               lib.recursiveUpdate variants.auth {
                 overrides.apps.vaultwarden = {
                   enable = true;
-                  nixosImage = true;
                   auth = true;
                   # (VPN-only by default, which the login can't be in front of.)
                   exposure = "lan";

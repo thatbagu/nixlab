@@ -17,8 +17,10 @@
 # Everything goes through nginxIp (MetalLB, as on a real LAN).
 {
   pkgs,
+  images,
+  k,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   gatewayVmOverrides,
   gatewayVmApp,
@@ -26,7 +28,6 @@
 
 let
   inherit (pkgs) lib;
-  images = import ./images.nix { inherit pkgs; };
   lab = mkVmLab {
     overrides = gatewayVmOverrides;
     extraAppModules = [
@@ -46,15 +47,13 @@ let
   };
   host = "whoami.yourdomain.example.com";
   listener = "https-whoami-yourdomain-example-com";
-  k = "k3s kubectl";
   ip = "192.168.1.193"; # nginxIp: the edge proxy
   # Pods with BusyBox's nc: the preloaded HAProxy image, whatever its version.
   probeImage = images.vm-gateway.haproxy.ref;
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-gateway";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
 
   node = {
     imports = [

@@ -45,7 +45,7 @@ An entry can also be a function `{ lib, ... }: { ... }`, for `lib.mkOption` and 
 
 ### The Kubernetes side
 
-**An image** maps onto `nixlab.webApp`: `image` plus any of its arguments (`port`, default the native one; `env`, `secretEnv`, `secrets`, `args`, `command`, `resources`, `runAsUser`, `container`, ...). Its volumes are its native `state`, at the paths `stateMap` gives (or say them with `state = { "/data" = "1Gi"; }`), backed up except `noBackup`.
+**An image** maps onto `nixlab.webApp`: `image` plus any of its arguments (`port`, default the native one; `env`, `secretEnv`, `secrets`, `args`, `command`, `resources`, `runAsUser`, `container`, ...). Its volumes are its native `state`, at the paths `stateMap` gives (or say them with `state = { "/data" = "1Gi"; }`), backed up except `noBackup`. nixlab's `catalog/vaultwarden.nix` is one: its official image (pinned in `pins/images.nix`) as an unprivileged user, with the settings its NixOS form has, and its parity.
 
 **A chart** maps onto `nixlab.chartApp`: `chart` is a pin in `charts/` (`"<repo>/<chart>"`, nixlab's or yours: see [Adding Helm charts](./adding-charts.md)) or the pin itself (`{ repo; chart; version; chartHash; }`), with `values`, `service` and `port` (the chart's Service the route goes to, default `<name>` and 80), `backupClaims` (the claims it makes, for per-app backups), `secrets` and `extraResources`.
 

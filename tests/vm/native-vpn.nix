@@ -12,7 +12,7 @@
 {
   pkgs,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   nativeSingle,
   soloMaster,
@@ -74,10 +74,9 @@ let
     chmod 600 /tmp/wg0.conf && wg-quick up /tmp/wg0.conf
   '';
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-native-vpn";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
   node = {
     imports = [
       (vmNode lab "tmaster" {

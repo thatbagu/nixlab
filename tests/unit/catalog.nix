@@ -243,19 +243,20 @@
   # The defaults an entry's two sides agree on (its `parity`: what each side
   # sets, by the same names), for every entry with both a NixOS form and a
   # Kubernetes side of its own, each required to say them. Here nixlab's
-  # (none yet) and the tests' (tests/catalog/).
+  # (Vaultwarden) and the tests' (tests/catalog/); an entry with single
+  # sign-on also with it on.
   catalog-parity =
     let
       extraCatalog = ../catalog;
       c = (import ../../lib { inherit lib extraCatalog; }).catalog;
       both = lib.filterAttrs (_: e: e ? native && e ? kubernetes) c.entries;
-      sides =
-        name: e:
+      sidesWith =
+        overrides: name: e:
         let
           k8s = import ../../modules/k8s/catalog.nix {
             inherit lib extraCatalog;
             userVars = typedVarsWith extraCatalog (
-              lib.recursiveUpdate baseVars { apps.${name}.enable = true; }
+              lib.recursiveUpdate (lib.recursiveUpdate baseVars overrides) { apps.${name}.enable = true; }
             );
           };
           app = k8s.settingsOf name { enable = true; };
@@ -273,7 +274,12 @@
           native = e.parity.native config;
           kubernetes = e.parity.kubernetes k;
         };
-      checked = lib.mapAttrs sides (lib.filterAttrs (_: e: e ? parity) both);
+      withParity = lib.filterAttrs (_: e: e ? parity) both;
+      checked =
+        lib.mapAttrs (sidesWith { }) withParity
+        // lib.mapAttrs' (
+          name: e: lib.nameValuePair "${name} (single sign-on)" (sidesWith variants.sso.overrides name e)
+        ) (lib.filterAttrs (_: e: (e.meta or { }) ? sso) withParity);
     in
     expect "catalog-parity" (
       [
@@ -283,6 +289,18 @@
           }"
         )
         (is (checked ? whoami) "the tests' image entry is checked")
+        (is
+          (
+            checked ? vaultwarden
+            && checked ? "vaultwarden (single sign-on)"
+            && checked.vaultwarden.native.SIGNUPS_ALLOWED == "false"
+            && checked.vaultwarden.native.adminPage == "closed"
+            && checked.vaultwarden.native.reachedBy == "gateway"
+            && checked.vaultwarden.native.dataFolder == "/data"
+            && checked."vaultwarden (single sign-on)".native.SSO_ENABLED == "true"
+          )
+          "nixlab's Vaultwarden is checked, with and without single sign-on: sign-ups off, the admin page closed, reached through the gateway only"
+        )
       ]
       ++ lib.mapAttrsToList (
         name: s:
