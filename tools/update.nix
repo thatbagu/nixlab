@@ -212,6 +212,18 @@ let
         testImages.alpine
       ];
     };
+    # The same for Uptime Kuma's image.
+    vm-catalog-uptime-kuma = {
+      render = "render-app-backups-vm";
+      apps = [
+        "snapshot-controller"
+        "volsync"
+      ];
+      extra = [
+        (import ../lib/images.nix { inherit lib; }).images.uptime-kuma
+        testImages.alpine
+      ];
+    };
   };
   build = check: "nix build --no-link --print-out-paths .#checks.x86_64-linux.${check}";
   renders = lib.unique (map (t: t.render) (lib.attrValues vmTests));
