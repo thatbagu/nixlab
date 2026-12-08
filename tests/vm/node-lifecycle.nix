@@ -143,8 +143,16 @@ let
     } ]";
 
   # Every second: whether the app answers through its Service, whether the
-  # API does, and how many members etcd has, into /run/probe.log.
+  # API does, and how many members etcd has, into /run/probe.log. (It runs
+  # under systemd-run, whose PATH has no coreutils: its own PATH.)
   probe = pkgs.writeShellScript "nixlab-test-probe" ''
+    export PATH=${
+      lib.makeBinPath [
+        pkgs.coreutils
+        pkgs.curl
+        pkgs.gawk
+      ]
+    }:$PATH
     k() { timeout 4 /run/current-system/sw/bin/k3s kubectl "$@"; }
     ip=$(k get svc web -o jsonpath='{.spec.clusterIP}')
     while :; do
@@ -156,15 +164,21 @@ let
     done
   '';
   # probe-since <file with an epoch>: the longest runs of the app and the
-  # API down since then, and etcd's member counts as they changed.
+  # API down since then, and etcd's member counts as they changed. Fails on
+  # a line that isn't the probe's, or on none since then (a broken probe).
   probeSince = pkgs.writeShellScriptBin "probe-since" ''
     ${pkgs.gawk}/bin/awk -v since="$(cat "$1")" '
+      !/^[0-9]+ web=(up|down) api=(up|down) etcd=/ { bad++; next }
       $1 < since { next }
+      { n++ }
       { split($2, w, "="); split($3, a, "="); split($4, e, "=")
         wd = w[2] == "down" ? wd + 1 : 0; if (wd > wmax) wmax = wd
         ad = a[2] == "down" ? ad + 1 : 0; if (ad > amax) amax = ad
         if (e[2] ~ /^[1-9][0-9]*$/ && e[2] != last) { seq = seq (seq == "" ? "" : " ") e[2]; last = e[2] } }
-      END { printf "web-down=%d api-down=%d etcd=%s\n", wmax, amax, seq }
+      END {
+        if (bad || !n) { printf "probe.log: %d malformed lines, %d since the mark\n", bad, n; exit 1 }
+        printf "web-down=%d api-down=%d etcd=%s\n", wmax, amax, seq
+      }
     ' /run/probe.log
   '';
   # The probe's verdict since <mark>: etcd's counts went <seq> (unless
