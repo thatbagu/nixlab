@@ -326,9 +326,10 @@ in
           (appOf labs.app-backups "app-backups").objects;
     in
     expect "leftovers-settings" [
-      (is (
-        (appOf labs.default "pihole").syncPolicy.managedNamespaceMetadata.labels == marks.namespaceLabels
-      ) "Argo CD labels the namespaces it creates for an app as nixlab's")
+      (is
+        ((appOf labs.default "metallb").syncPolicy.managedNamespaceMetadata.labels == marks.namespaceLabels)
+        "Argo CD labels the namespaces it creates for an app as nixlab's (one no app declares: tests/unit/namespaces.nix)"
+      )
       (is (lib.all (
         a: a.syncPolicy.managedNamespaceMetadata == null || !lib.elem a.namespace marks.systemNamespaces
       ) (lib.attrValues labs.default.nixidyEnv.config.applications)) "never Kubernetes' own")
