@@ -87,7 +87,7 @@ in
       onNative.nixidyEnv.config.nixlab.nativeApps.whoami.stateMap == { "/var/lib/whoami" = "/data"; }
     ) "natively, the app knows its path's volume on Kubernetes (stateMap), for the repository's name")
     (is (
-      takeover != null && takeover.image == (import ../../pins/images.nix).volsync
+      takeover != null && takeover.image == (import ../../lib/images.nix { inherit lib; }).images.volsync
     ) "on Kubernetes: the takeover is an init container in the app's pod, in VolSync's image (restic)")
     (is (
       lib.head (podOf kubeObjs).initContainers == takeover

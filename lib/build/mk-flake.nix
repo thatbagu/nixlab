@@ -8,7 +8,7 @@
 # The whole flake of a homelab repo (see template/flake.nix):
 #   outputs = { nixlab, ... }: nixlab.lib.mkFlake { src = ./.; };
 # Reads vars.nix, secrets.yaml, secrets/k8s/,
-# hosts/<hostname>/hardware-configuration.nix, apps/ and charts/ from `src`;
+# hosts/<hostname>/hardware-configuration.nix, apps/ and pins/ from `src`;
 # each can be overridden.
 {
   src,
@@ -18,7 +18,11 @@
   # Kubernetes Secrets, SOPS-encrypted manifests: <dir>/<namespace>/<name>.yaml
   secretsDir ? src + "/secrets/k8s",
   appsDir ? src + "/apps",
-  # Helm charts for your apps, one pinned file each (docs/adding-charts.md).
+  # Your pins (docs/adding-charts.md): images, Helm charts and releases in
+  # pins/default.nix, their hashes in pins/lock.json (`nix run .#fix`).
+  pinsDir ? (if builtins.pathExists (src + "/pins/default.nix") then src + "/pins" else null),
+  # Before pins/: Helm charts, one pinned file each (`nix run .#fix` moves
+  # them into pins/default.nix).
   chartsDir ? (if builtins.pathExists (src + "/charts") then src + "/charts" else null),
   # Catalog entries of your own, one <name>.nix each (docs/catalog-entries.md),
   # over nixlab's of the same name: a directory, or an attrset of entries.
@@ -44,6 +48,7 @@ let
       secretsFile
       secretsDir
       appsDir
+      pinsDir
       chartsDir
       hardwareConfig
       extraNixosModules

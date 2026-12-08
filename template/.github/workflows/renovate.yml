@@ -1,7 +1,8 @@
 # Renovate (renovate.json5, nixlab's preset renovate/default.json5): one pull
 # request per update, tested by CI, compatible ones merged by themselves once
-# CI passes. Self-hosted here because a chart's update needs Nix (its hash:
-# nix run .#update -- fixup). Needs a token that may open pull requests and
+# CI passes. Self-hosted here because a chart's update needs Nix (its hash in
+# pins/lock.json: nix run .#fix, run by its old name, nix run .#update --
+# fixup). Needs a token that may open pull requests and
 # whose pull requests run CI (the workflow's own token can't): a fine-grained
 # personal access token for this repo (Contents, Pull requests, Workflows,
 # Issues: read and write) as the RENOVATE_TOKEN secret.
@@ -42,7 +43,7 @@ jobs:
           RENOVATE_ONBOARDING: "false"
           # Tools from this runner (Nix for flake.lock and the fixup).
           RENOVATE_BINARY_SOURCE: global
-          RENOVATE_ALLOWED_COMMANDS: '["^nix run \\.#update -- fixup$"]'
+          RENOVATE_ALLOWED_COMMANDS: '["^nix run \\.#update -- fixup$", "^nix run \\.#fix$"]'
           LOG_LEVEL: info
         run: |
           # Without the token nothing would update the repository: fail (daily,

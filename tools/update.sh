@@ -1,34 +1,90 @@
-# The update tool's logic (see update.nix). update.nix sets digestDirs and
-# chartsDir, defines vm_images, affected_tests and snapshot, and puts
-# build_retry (build-retry.sh) in front.
-digestDirs=(@digestDirs@)
-chartsDir=@chartsDir@
-# The Gateway API release (version, hash; the nixlab repo only, else empty)
-# and the CRDs file generated from it.
-gatewayPin=@gatewayPin@
-gatewayCrds=${gatewayPin%.nix}-crds.yaml
-gatewayRepo=https://github.com/kubernetes-sigs/gateway-api
-# The renders whose charts' images pins/chart-images.nix pins (the nixlab repo
-# only, else none), and that file.
-chartImageRenders=(@chartImageRenders@)
-chartImagesFile=pins/chart-images.nix
+# The update tool's logic (see update.nix). update.nix sets library,
+# pinsFormat and chartImagesCheck, defines vm_images, regenerate_docs,
+# affected_tests and snapshot, and puts build_retry (build-retry.sh) in
+# front.
+#
+# What's pinned lives in pins/default.nix (the decisions: Renovate and this
+# tool change them) and pins/lock.json (what follows: hashes, the VM tests'
+# images; written here only). pins/default.nix is read by evaluating it and
+# written back whole in its one layout (lib/pins.nix format), never edited
+# in place.
+library="@library@"
+pinsFile=pins/default.nix
+lockFile=pins/lock.json
+# A Nix file that formats pins (JSON, a release's url with "@version@" for
+# its version) as pins/default.nix: lib/pins.nix format.
+pinsFormat="@pinsFormat@"
+# The check whose passthru.chartImages has every image nixlab's charts
+# render without a digest, each with its chart (the nixlab repo only).
+chartImagesCheck="@chartImagesCheck@"
+# The Gateway API: its CRDs, generated from its release (the nixlab repo).
+gatewayCrds=pins/gateway-api-crds.yaml
+# Before pins/: a homelab repo's charts, one file each, and the images its
+# apps pin inline (both still read; `fix` moves the charts into pins/).
+legacyCharts=charts
+legacyImageDirs=(apps)
 # A failure inside $(...) fails it (affected_tests, the version lookups):
 # otherwise a broken evaluation would just print nothing.
 shopt -s inherit_errexit
 
 summary=$(mktemp)
 note() { echo "$*" | tee -a "$summary" >&2; }
-# A pinned image: registry/name:tag@sha256:<digest>
-# The directories of digestDirs that exist.
-digestPaths() { local d; for d in "${digestDirs[@]}"; do [[ -d $d ]] && printf '%s\n' "$d"; done; return 0; }
-pinnedImages() {
-  local dirs; mapfile -t dirs < <(digestPaths)
-  ((${#dirs[@]})) || return 0
-  grep -rhoE '[a-z0-9.-]+\.[a-z]+/[a-z0-9./_-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}' "${dirs[@]}" | sort -u
-}
-chartFiles() { [[ -d $chartsDir ]] && find "$chartsDir" -mindepth 3 -maxdepth 3 -name default.nix | sort; }
-chartJson() { nix eval --json -f "$1"; }
 major() { local v=${1#v}; echo "${v%%.*}"; }
+
+# --- pins/default.nix and pins/lock.json -------------------------------------
+
+# pins/default.nix as JSON (a release's url for the version "@version@"),
+# {} when there's none yet.
+pins_json() {
+  [[ -f $pinsFile ]] || { echo '{}'; return 0; }
+  nix eval --json -f "$pinsFile" --apply \
+    'p: p // { releases = builtins.mapAttrs (_: r: r // { url = r.url "@version@"; }) (p.releases or { }); }'
+}
+# JSON on stdin: pins/default.nix in its one layout.
+write_pins() {
+  local json text
+  json=$(mktemp)
+  cat >"$json"
+  mkdir -p "$(dirname "$pinsFile")"
+  text=$(nix eval --raw --impure --expr "import $pinsFormat { json = builtins.readFile $json; }") \
+    && [[ -n $text ]] || { rm -f "$json"; echo "couldn't write $pinsFile" >&2; return 1; }
+  rm -f "$json"
+  nixfmt <<<"$text" >"$pinsFile"
+}
+# jq on pins/default.nix: pins_edit <jq args...>
+pins_edit() {
+  local json
+  json=$(pins_json) || { echo "couldn't read $pinsFile" >&2; return 1; }
+  jq "$@" <<<"$json" | write_pins
+}
+lock_json() { if [[ -f $lockFile ]]; then cat "$lockFile"; else echo '{}'; fi; }
+# jq on pins/lock.json: lock_edit <jq args...>
+lock_edit() {
+  local next
+  next=$(lock_json | jq -S "$@") || { echo "couldn't write $lockFile" >&2; return 1; }
+  mkdir -p "$(dirname "$lockFile")"
+  printf '%s\n' "$next" >"$lockFile"
+}
+
+# The pinned images that updates follow: pins/default.nix's own (not the
+# charts' images, which follow their chart, nor the VM tests' fixtures),
+# "name ref" lines; and, from before pins/, the ones a homelab repo's apps
+# pin inline ("- ref").
+pinnedImages() {
+  pins_json | jq -r '.images // {} | to_entries[]
+    | select((.value | type) == "string") | "\(.key) \(.value)"
+    | select(test("@sha256:[0-9a-f]{64}$"))'
+  local d dirs=()
+  for d in "${legacyImageDirs[@]}"; do [[ -d $d ]] && dirs+=("$d"); done
+  ((${#dirs[@]})) || return 0
+  { grep -rhoE '[a-z0-9.-]+\.[a-z]+/[a-z0-9./_-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}' "${dirs[@]}" || true; } \
+    | sort -u | sed 's/^/- /'
+}
+warn_inline_images() {
+  local inline
+  inline=$(pinnedImages | awk '$1 == "-" { print $2 }')
+  [[ -z $inline ]] || echo "warning: images pinned in apps/ (they still update, but belong in pins/default.nix: images.<name> = \"<ref>\", read as nixlab.images.<name>):"$'\n'"$inline" >&2
+}
 
 # Newest version in the same major version (mode same) or overall (any), from
 # a list on stdin; pre-releases never count. Prints nothing if none is newer.
@@ -51,75 +107,138 @@ newer_tag() {
   return 0
 }
 chartVersions() { curl -fsSL "${1%/}/index.yaml" | yq -r ".entries[\"$2\"][].version"; }
-# pin_chart <file> <chart> <repo> <version>: the chart's file at that
-# version, with its hash (the chart pulled and unpacked, then nix hash path).
-# A chart that can't be downloaded fails it, its file untouched.
-pin_chart() {
+# chart_hash <chart> <repo> <version>: the chart's hash (pulled and
+# unpacked, then nix hash path). A chart that can't be downloaded fails it.
+chart_hash() {
   local tmp hash
   tmp=$(mktemp -d)
-  if ! helm pull "$2" --repo "$3" --version "$4" --destination "$tmp" --untar >&2 \
-    || ! hash=$(nix hash path --type sha256 --sri "$tmp/$2") || [[ $hash != sha256-* ]]; then
+  if ! helm pull "$1" --repo "$2" --version "$3" --destination "$tmp" --untar >&2 \
+    || ! hash=$(nix hash path --type sha256 --sri "$tmp/$1") || [[ $hash != sha256-* ]]; then
     rm -rf "$tmp"
-    echo "couldn't download chart $2 $4" >&2
+    echo "couldn't download chart $1 $3" >&2
     return 1
   fi
   rm -rf "$tmp"
-  sed -i -E -e 's|^([[:space:]]*)version[[:space:]]*=[[:space:]]*"[^"]*"|\1version = "'"$4"'"|' \
-    -e 's|^([[:space:]]*)chartHash[[:space:]]*=[[:space:]]*"[^"]*"|\1chartHash = "'"$hash"'"|' "$1"
+  echo "$hash"
 }
-gatewayVersion() { nix eval --raw -f "$gatewayPin" version; }
-# The Gateway API's releases (x.y.z, from its tags).
-gatewayVersions() { git ls-remote --tags --refs "$gatewayRepo" | sed -nE 's|.*refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$|\1|p'; }
-# pin_gateway_api <version>: that release in gatewayPin (its hash) and its
-# CRDs (only those, not the admission policy) in gatewayCrds. A release that
-# can't be downloaded fails it, both files untouched.
-pin_gateway_api() {
+# The pinned charts: "name chart repo version" lines (no freeze = true).
+chartPins() {
+  pins_json | jq -r '.charts // {} | to_entries[] | select(.value.freeze != true)
+    | [.key, (.value.chart // (.key | split("/") | last)), .value.repo, .value.version] | @tsv'
+}
+# A release's versions (x.y.z, from the v<x.y.z> tags of its repository).
+releaseVersions() { git ls-remote --tags --refs "$1" | sed -nE 's|.*refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$|\1|p'; }
+# release_hash <url> [crds file]: the release file's hash; for the Gateway
+# API, its CRDs (only those, not the admission policy) written to the CRDs
+# file too. A release that can't be downloaded fails it, nothing written.
+release_hash() {
   local tmp hash
   tmp=$(mktemp -d)
-  if ! curl -fsSL "$gatewayRepo/releases/download/v$1/standard-install.yaml" -o "$tmp/install.yaml" \
-    || ! hash=$(nix hash file --type sha256 --sri "$tmp/install.yaml") || [[ $hash != sha256-* ]] \
-    || ! yq 'select(.kind == "CustomResourceDefinition")' "$tmp/install.yaml" > "$tmp/crds.yaml"; then
+  if ! curl -fsSL "$1" -o "$tmp/file" \
+    || ! hash=$(nix hash file --type sha256 --sri "$tmp/file") || [[ $hash != sha256-* ]] \
+    || { [[ -n ${2:-} ]] && ! yq 'select(.kind == "CustomResourceDefinition")' "$tmp/file" >"$tmp/crds.yaml"; }; then
     rm -rf "$tmp"
-    echo "couldn't download the Gateway API $1" >&2
+    echo "couldn't download $1" >&2
     return 1
   fi
-  cat "$tmp/crds.yaml" > "$gatewayCrds"
+  [[ -z ${2:-} ]] || cat "$tmp/crds.yaml" >"$2"
   rm -rf "$tmp"
-  sed -i -E -e 's|^([[:space:]]*)version[[:space:]]*=[[:space:]]*"[^"]*"|\1version = "'"$1"'"|' \
-    -e 's|^([[:space:]]*)hash[[:space:]]*=[[:space:]]*"[^"]*"|\1hash = "'"$hash"'"|' "$gatewayPin"
+  echo "$hash"
+}
+# The CRDs file of a release, if it has one (the Gateway API's, in nixlab).
+crdsOf() { [[ $1 == gateway-api && $library == true ]] && echo "$gatewayCrds"; return 0; }
+
+# pins/lock.json's charts and releases for pins/default.nix: an entry kept
+# while its chart or release is the same, a new hash for one that changed,
+# and none for one that's gone. Each hash is known before anything's
+# written; one that can't be downloaded fails it, its entry as it was (the
+# others written).
+# shellcheck disable=SC2016 # jq programs (pins_edit, lock_edit)
+lock_pins() {
+  local pins lock name chart repo version url hash failed=0 next
+  pins=$(pins_json) || { echo "couldn't read $pinsFile" >&2; return 1; }
+  lock=$(lock_json)
+  next='{"charts":{},"releases":{}}'
+  # keep <charts|releases> <name>: next with the lock's entry, if any.
+  keep() { jq -c --arg k "$1" --arg n "$2" --argjson l "$lock" 'if $l[$k][$n] then .[$k][$n] = $l[$k][$n] else . end' <<<"$next"; }
+  while IFS=$'\t' read -r name chart repo version; do
+    [[ -n $name ]] || continue
+    hash=$(jq -r --arg n "$name" --arg c "$chart" --arg r "$repo" --arg v "$version" \
+      '.charts[$n] // {} | select(.chart == $c and .repo == $r and .version == $v) | .hash' <<<"$lock")
+    if [[ -z $hash ]]; then
+      if hash=$(chart_hash "$chart" "$repo" "$version"); then note "chart $name $version: hash"; else failed=1; next=$(keep charts "$name"); continue; fi
+    fi
+    next=$(jq -c --arg n "$name" --arg c "$chart" --arg r "$repo" --arg v "$version" --arg h "$hash" \
+      '.charts[$n] = { chart: $c, hash: $h, repo: $r, version: $v }' <<<"$next")
+  done < <(jq -r '.charts // {} | to_entries[]
+    | [.key, (.value.chart // (.key | split("/") | last)), .value.repo, .value.version] | @tsv' <<<"$pins")
+  while IFS=$'\t' read -r name version url; do
+    [[ -n $name ]] || continue
+    hash=$(jq -r --arg n "$name" --arg v "$version" --arg u "$url" \
+      '.releases[$n] // {} | select(.version == $v and .url == $u) | .hash' <<<"$lock")
+    if [[ -z $hash ]]; then
+      if hash=$(release_hash "$url" "$(crdsOf "$name")"); then note "release $name $version: hash"; else failed=1; next=$(keep releases "$name"); continue; fi
+    fi
+    next=$(jq -c --arg n "$name" --arg v "$version" --arg u "$url" --arg h "$hash" \
+      '.releases[$n] = { hash: $h, url: $u, version: $v }' <<<"$next")
+  done < <(jq -r '.releases // {} | to_entries[] | .value.version as $v
+    | [.key, $v, (.value.url | gsub("@version@"; $v))] | @tsv' <<<"$pins")
+  lock_edit --argjson n "$next" '.charts = $n.charts | .releases = $n.releases
+    | if .charts == {} then del(.charts) else . end | if .releases == {} then del(.releases) else . end'
+  return "$failed"
 }
 
-# --- the charts' images -----------------------------------------------------
+# --- the charts' images (the nixlab repo) ------------------------------------
 
-# pins/chart-images.nix (the nixlab repo only): every image the platform's
-# charts render without a digest, as they render it, and its digest. The
-# images come from the renders in chartImageRenders (each render check's
-# chartImages: tests/labs.nix chartImagesOf), the digests from the registries
-# (crane; an image without a registry is Docker Hub's). Mode new (a chart
-# changed): only the images not pinned yet are looked up, the others keep
-# theirs. Mode all: every digest again (a tag may point to a new build).
-# Images no render has any more are dropped, and those that run by tag
-# (pins/chart-images-unpinned.nix) are never there.
+# A pinned image's name: its repository's path (the registry and "library"
+# left out, repeated parts once: "metallb-speaker", "grafana"), and its tag
+# too when that name is taken.
+image_name() {
+  local ref=$1 path
+  path=${ref%@*}
+  [[ ${path%%/*} == *[.:]* || ${path%%/*} == localhost ]] && path=${path#*/}
+  [[ ${path##*/} == *:* ]] && path=${path%:*}
+  awk -F/ '{ out = ""; prev = ""; for (i = 1; i <= NF; i++) { if ($i == "library" || $i == prev) continue; out = out (out == "" ? "" : "-") $i; prev = $i } print out }' <<<"$path"
+}
+image_tag() { local base=${1%@*}; if [[ ${base##*/} == *:* ]]; then echo "${base##*:}"; else echo latest; fi; }
+
+# The charts' own images in pins/default.nix (from = "chart:<chart>"):
+# every image nixlab's charts render without a digest and no other pin
+# covers, with its digest. The images and their charts come from the
+# chart-images check (passthru.chartImages), the digests from the
+# registries (crane; an image without a registry is Docker Hub's). Mode new
+# (a chart changed): only the images not pinned yet are looked up, the
+# others keep theirs. Mode all: every digest again (a tag may point to a new
+# build). Images no chart renders any more are dropped; those that run by
+# tag (byDigest = false) stay as they are.
 chart_images() {
-  local mode=${1:-new} r image digest old wanted next pinned
-  ((${#chartImageRenders[@]})) || return 0
-  echo "==> Pinning the charts' images ($chartImagesFile)" >&2
-  wanted=$(mktemp) next=$(mktemp)
-  for r in "${chartImageRenders[@]}"; do
-    nix eval --json ".#checks.x86_64-linux.$r.chartImages" | jq -r '.[]' >>"$wanted" \
-      || { echo "couldn't read the chart images of $r" >&2; return 1; }
-  done
-  pinned=$(nix eval --json -f "$chartImagesFile") || { echo "couldn't read $chartImagesFile" >&2; return 1; }
-  while IFS= read -r image; do
-    old=$(jq -r --arg i "$image" '.[$i] // empty' <<<"$pinned")
+  local mode=${1:-new} wanted pins image chart digest old name next
+  [[ $library == true ]] || return 0
+  echo "==> Pinning the charts' images ($pinsFile)" >&2
+  wanted=$(nix eval --json ".#checks.x86_64-linux.$chartImagesCheck.chartImages") \
+    || { echo "couldn't read the charts' images" >&2; return 1; }
+  pins=$(pins_json) || { echo "couldn't read $pinsFile" >&2; return 1; }
+  # The pins without the charts' images (but those by tag), and what the
+  # charts' images had: "image digest name".
+  next=$(jq -c '.images |= with_entries(select((.value | type) == "string" or (.value.from // "" | startswith("chart:") | not) or .value.byDigest == false))' <<<"$pins")
+  local -A had=() hadName=() taken=()
+  while IFS=$'\t' read -r name image digest; do
+    had[$image]=$digest hadName[$image]=$name
+  done < <(jq -r '.images // {} | to_entries[] | select((.value | type) == "object" and (.value.from // "" | startswith("chart:")) and .value.byDigest != false)
+    | (.value.ref | split("@")) as $r | [.key, $r[0], ($r[1] // "")] | @tsv' <<<"$pins")
+  while IFS= read -r name; do taken[$name]=1; done < <(jq -r '.images // {} | keys[]' <<<"$next")
+  # Covered already: an image another pin has with its digest.
+  local -A covered=()
+  while IFS= read -r image; do covered[$image]=1; done < <(jq -r '.images // {} | to_entries[]
+    | (if (.value | type) == "string" then .value else .value.ref end) | select(test("@sha256:")) | split("@")[0]' <<<"$next")
+  local -a todo=()
+  while IFS=$'\t' read -r image chart; do
+    [[ -z ${covered[$image]:-} ]] || continue
+    old=${had[$image]:-}
     digest=$old
     if [[ $mode == all || -z $old ]]; then
       if digest=$(crane digest "$image" 2>/dev/null) && [[ $digest == sha256:* ]]; then
-        if [[ -z $old ]]; then
-          note "chart image $image: pinned"
-        elif [[ $digest != "$old" ]]; then
-          note "chart image $image: new digest"
-        fi
+        if [[ -z $old ]]; then note "chart image $image: pinned"; elif [[ $digest != "$old" ]]; then note "chart image $image: new digest"; fi
       else
         # Out of reach: the digest it had, if any (the chart-images check
         # names an image left without one).
@@ -127,36 +246,66 @@ chart_images() {
         echo "warning: couldn't read the digest of $image${old:+ (kept its pin)}" >&2
       fi
     fi
-    if [[ -n $digest ]]; then printf '%s %s\n' "$image" "$digest" >>"$next"; fi
-  done < <(LC_ALL=C sort -u "$wanted")
-  write_chart_images <"$next"
-  rm -f "$wanted" "$next"
+    [[ -n $digest ]] || continue
+    # Its name: the one it had, else a free one.
+    name=${hadName[$image]:-}
+    if [[ -n $name && -z ${taken[$name]:-} ]]; then taken[$name]=1; else todo+=("$image"$'\t'"$chart"$'\t'"$digest"); continue; fi
+    next=$(jq -c --arg n "$name" --arg r "$image@$digest" --arg c "chart:$chart" '.images[$n] = { from: $c, ref: $r }' <<<"$next")
+  done < <(jq -r 'to_entries[] | [.key, .value] | @tsv' <<<"$wanted" | LC_ALL=C sort)
+  # The new ones' names: free ones (an image's tag after a name that's taken,
+  # or that two new images would share).
+  local entry base count
+  local -A wantedBase=()
+  for entry in "${todo[@]}"; do
+    IFS=$'\t' read -r image chart digest <<<"$entry"
+    base=$(image_name "$image"); wantedBase[$base]=$(( ${wantedBase[$base]:-0} + 1 ))
+  done
+  for entry in "${todo[@]}"; do
+    IFS=$'\t' read -r image chart digest <<<"$entry"
+    base=$(image_name "$image") count=${wantedBase[$base]}
+    name=$base
+    if [[ -n ${taken[$name]:-} || $count -gt 1 ]]; then
+      name="$base-$(image_tag "$image" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-//; s/-$//')"
+    fi
+    [[ -z ${taken[$name]:-} ]] || { echo "chart image $image: its name $name is taken" >&2; return 1; }
+    taken[$name]=1
+    next=$(jq -c --arg n "$name" --arg r "$image@$digest" --arg c "chart:$chart" '.images[$n] = { from: $c, ref: $r }' <<<"$next")
+  done
+  write_pins <<<"$next"
 }
-# "image digest" lines on stdin: pins/chart-images.nix, sorted.
-write_chart_images() {
-  {
-    echo "# Generated by \`nix run .#update -- chart-images\`: don't edit by hand."
-    echo "# The Helm charts' own images (pins/charts/), as the charts render them, and"
-    echo "# each one's digest: every render runs them by digest (lib/images.nix"
-    echo "# pinChartImages), not by tag alone. The update tool rewrites this file when"
-    echo "# a chart changes (fixup, a chart's update) and when a tag points to a new"
-    echo "# build (the chart-images update)."
-    echo "{"
-    LC_ALL=C sort -u | awk 'NF == 2 { printf "  \"%s\" = \"%s\";\n", $1, $2 }'
-    echo "}"
-  } >"$chartImagesFile"
-  nixfmt "$chartImagesFile"
-}
-# Whether a pinned chart image's tag now points to another build.
+# Whether a chart's image's tag now points to another build.
 chart_images_moved() {
-  [[ -f $chartImagesFile ]] && ((${#chartImageRenders[@]})) || return 1
+  [[ $library == true ]] || return 1
   local image pinned current
   while IFS=$'\t' read -r image pinned; do
     if current=$(crane digest "$image" 2>/dev/null) && [[ $current == sha256:* && $current != "$pinned" ]]; then
       return 0
     fi
-  done < <(nix eval --json -f "$chartImagesFile" | jq -r 'to_entries[] | [.key, .value] | @tsv')
+  done < <(pins_json | jq -r '.images // {} | to_entries[] | select((.value | type) == "object" and (.value.from // "" | startswith("chart:")) and .value.byDigest != false)
+    | .value.ref | split("@") | select(length == 2) | @tsv')
   return 1
+}
+
+# --- before pins/ ------------------------------------------------------------
+
+# A homelab repo's charts/<repo>/<chart>/default.nix (one file each, before
+# pins/): into pins/default.nix (charts."<repo>/<chart>") and their hashes
+# into pins/lock.json, then charts/ goes.
+# shellcheck disable=SC2016 # jq programs (pins_edit, lock_edit)
+migrate() {
+  local f rel json pins
+  [[ -d $legacyCharts ]] || return 0
+  pins=$(pins_json) || { echo "couldn't read $pinsFile" >&2; return 1; }
+  while IFS= read -r f; do
+    rel=${f#"$legacyCharts"/}; rel=${rel%/default.nix}
+    json=$(nix eval --json -f "$f") || { echo "couldn't read $f" >&2; return 1; }
+    pins=$(jq -c --arg n "$rel" --argjson c "$json" '.charts[$n] = ($c | del(.chartHash)
+      | if .chart == ($n | split("/") | last) then del(.chart) else . end)' <<<"$pins")
+    lock_edit --arg n "$rel" --argjson c "$json" '.charts[$n] = { chart: $c.chart, hash: $c.chartHash, repo: $c.repo, version: $c.version }'
+    note "chart $rel: moved from $f to $pinsFile"
+  done < <(find "$legacyCharts" -mindepth 3 -maxdepth 3 -name default.nix | sort)
+  write_pins <<<"$pins"
+  rm -rf "$legacyCharts"
 }
 
 # --- list -------------------------------------------------------------------
@@ -179,24 +328,20 @@ list_units() {
     | $nodes[.value] as $n | [.key, $n.original.type, $n.locked.rev // "-", $n.original.owner // "-", $n.original.repo // "-", $n.original.ref // "HEAD"] | @tsv' flake.lock)
 
   # Helm charts.
-  local f json chart version versions next
-  while IFS= read -r f; do
-    json=$(chartJson "$f")
-    [[ "$(jq -r '.freeze // false' <<<"$json")" == true ]] && continue
-    chart=$(jq -r .chart <<<"$json") version=$(jq -r .version <<<"$json")
-    rel=${f#"$chartsDir"/}; rel=${rel%/default.nix}
-    if ! versions=$(chartVersions "$(jq -r .repo <<<"$json")" "$chart"); then
-      echo "warning: couldn't read $rel's chart repository" >&2; continue
+  local chart version versions next
+  while IFS=$'\t' read -r name chart repo version; do
+    if ! versions=$(chartVersions "$repo" "$chart"); then
+      echo "warning: couldn't read $name's chart repository" >&2; continue
     fi
     next=$(pick_version "$version" same <<<"$versions")
-    if [[ -n "$next" ]]; then unit "chart:$rel" "chart $rel $version → $next" true; fi
+    if [[ -n "$next" ]]; then unit "chart:$name" "chart $name $version → $next" true; fi
     next=$(pick_version "$version" any <<<"$versions")
-    if [[ -n "$next" ]]; then unit "chart-major:$rel" "chart $rel $version → $next (major)" false; fi
-  done < <(chartFiles)
+    if [[ -n "$next" ]]; then unit "chart-major:$name" "chart $name $version → $next (major)" false; fi
+  done < <(chartPins)
 
   # Pinned images.
-  local ref image pinned current tag tags
-  while IFS= read -r ref; do
+  local image pinned current tag tags
+  while read -r name ref; do
     image=${ref%@*} pinned=${ref#*@} tag=${image##*:}
     if current=$(crane digest "$image" 2>/dev/null) && [[ "$current" != "$pinned" ]]; then
       unit "image:$image" "image $image (new digest)" true
@@ -206,18 +351,18 @@ list_units() {
       if [[ -n "$next" ]]; then unit "image-tag:$image" "image ${image%:*} $tag → $next" false; fi
     fi
   done < <(pinnedImages)
+  warn_inline_images
 
-  # The Gateway API (its CRDs): a newer release in the same major version.
-  if [[ -n $gatewayPin ]]; then
-    version=$(gatewayVersion)
-    if versions=$(gatewayVersions 2>/dev/null); then
+  # Releases (the Gateway API's CRDs): a newer one in the same major version.
+  local url
+  while IFS=$'\t' read -r name version url; do
+    if versions=$(releaseVersions "$url" 2>/dev/null); then
       next=$(pick_version "$version" same <<<"$versions")
-      if [[ -n "$next" ]]; then unit gateway-api:crds "Gateway API CRDs $version → $next" false; fi
+      if [[ -n "$next" ]]; then unit "release:$name" "$name $version → $next" false; fi
     fi
-  fi
+  done < <(pins_json | jq -r '.releases // {} | to_entries[] | [.key, .value.version, .value.tags] | @tsv')
 
-  # The charts' images (pins/chart-images.nix): a tag that points to a new
-  # build.
+  # The charts' images: a tag that points to a new build.
   if chart_images_moved; then unit chart-images "the charts' images (new digests)" true; fi
 }
 
@@ -226,6 +371,7 @@ list_units() {
 # Sets title, body (markdown) and kind for the outputs. Every step checks its
 # own failure (the caller may run it where errexit doesn't apply), and a pin is
 # written only once everything it needs is known.
+# shellcheck disable=SC2016 # jq programs (pins_edit, lock_edit)
 apply_unit() {
   local id=$1 what=${1#*:}
   kind=${1%%:*}
@@ -246,13 +392,17 @@ apply_unit() {
       fi
       ;;
     chart | chart-major)
-      local f="$chartsDir/$what/default.nix" json chart repo version next
-      json=$(chartJson "$f") || { echo "$what: couldn't read $f" >&2; return 1; }
-      chart=$(jq -r .chart <<<"$json") repo=$(jq -r .repo <<<"$json") version=$(jq -r .version <<<"$json")
+      local line chart repo version next hash
+      line=$(chartPins | awk -F'\t' -v n="$what" '$1 == n') || true
+      [[ -n $line ]] || { echo "$what: no such chart in $pinsFile" >&2; return 1; }
+      IFS=$'\t' read -r _ chart repo version <<<"$line"
       next=$(chartVersions "$repo" "$chart" | pick_version "$version" "$([[ $kind == chart ]] && echo same || echo any)") \
         || { echo "$what: couldn't read the chart repository $repo" >&2; return 1; }
       [[ -n "$next" ]] || { echo "$what: already up to date" >&2; return 0; }
-      pin_chart "$f" "$chart" "$repo" "$next" || { echo "$what: not updated" >&2; return 1; }
+      hash=$(chart_hash "$chart" "$repo" "$next") || { echo "$what: not updated" >&2; return 1; }
+      pins_edit --arg n "$what" --arg v "$next" '.charts[$n].version = $v' || return 1
+      lock_edit --arg n "$what" --arg c "$chart" --arg r "$repo" --arg v "$next" --arg h "$hash" \
+        '.charts[$n] = { chart: $c, hash: $h, repo: $r, version: $v }' || return 1
       note "chart $what: $version → $next"
       title="$what chart: $version → $next"
       body="Helm chart \`$chart\` ($repo): \`$version\` → \`$next\`."
@@ -262,49 +412,64 @@ apply_unit() {
       fi
       ;;
     image | image-tag)
-      local image=$what ref pinned current name tag next
-      ref=$(pinnedImages | grep -F "$image@" | head -1) || true
-      [[ -n "$ref" ]] || { echo "$image isn't pinned anywhere" >&2; return 1; }
-      pinned=${ref#*@} name=${image%:*} tag=${image##*:}
+      local image=$what line name ref pinned current tag next new dirs=()
+      line=$(pinnedImages | awk -v i="$image@" 'index($2, i) == 1' | head -1) || true
+      [[ -n "$line" ]] || { echo "$image isn't pinned anywhere" >&2; return 1; }
+      read -r name ref <<<"$line"
+      pinned=${ref#*@} tag=${image##*:}
       if [[ $kind == image ]]; then
         current=$(crane digest "$image") && [[ $current == sha256:* ]] \
           || { echo "$image: couldn't read its digest" >&2; return 1; }
         [[ "$current" != "$pinned" ]] || { echo "$image: already up to date" >&2; return 0; }
-        mapfile -t dirs < <(digestPaths); grep -rlF "$ref" "${dirs[@]}" | xargs sed -i "s|$ref|$image@$current|g"
+        new="$image@$current"
         note "image $image: new digest"
         title="$image: new digest"
         body="Image \`$image\`: the tag now points to a new build (usually security fixes)."
       else
-        next=$(crane ls "$name" | newer_tag "$tag") || { echo "$name: couldn't list its tags" >&2; return 1; }
+        next=$(crane ls "${image%:*}" | newer_tag "$tag") || { echo "${image%:*}: couldn't list its tags" >&2; return 1; }
         [[ -n "$next" ]] || { echo "$image: no newer tag" >&2; return 0; }
-        current=$(crane digest "$name:$next") && [[ $current == sha256:* ]] \
-          || { echo "$name:$next: couldn't read its digest" >&2; return 1; }
-        mapfile -t dirs < <(digestPaths); grep -rlF "$ref" "${dirs[@]}" | xargs sed -i "s|$ref|$name:$next@$current|g"
-        note "image $name: $tag → $next"
-        title="$name: $tag → $next"
-        body="Image \`$name\`: \`$tag\` → \`$next\`. A new version: check its release notes."
+        current=$(crane digest "${image%:*}:$next") && [[ $current == sha256:* ]] \
+          || { echo "${image%:*}:$next: couldn't read its digest" >&2; return 1; }
+        new="${image%:*}:$next@$current"
+        note "image ${image%:*}: $tag → $next"
+        title="${image%:*}: $tag → $next"
+        body="Image \`${image%:*}\`: \`$tag\` → \`$next\`. A new version: check its release notes."
         if [[ "$(major "$tag")" != "$(major "$next")" ]]; then
           body+=$'\n\n'"**A new major version** (for a database, that can mean a data migration)."
         fi
       fi
+      if [[ $name != - ]]; then
+        pins_edit --arg n "$name" --arg r "$new" '.images[$n] = $r' || return 1
+      else
+        # Pinned inline in apps/ (before pins/).
+        local d; for d in "${legacyImageDirs[@]}"; do [[ -d $d ]] && dirs+=("$d"); done
+        grep -rlF "$ref" "${dirs[@]}" | xargs sed -i "s|$ref|$new|g"
+      fi
       ;;
-    gateway-api)
-      local version next
-      [[ -n $gatewayPin ]] || { echo "the Gateway API isn't pinned here" >&2; return 1; }
-      version=$(gatewayVersion) || { echo "couldn't read $gatewayPin" >&2; return 1; }
-      next=$(gatewayVersions | pick_version "$version" same) || { echo "couldn't list the Gateway API's releases" >&2; return 1; }
-      [[ -n "$next" ]] || { echo "Gateway API: already up to date" >&2; return 0; }
-      pin_gateway_api "$next" || { echo "Gateway API: not updated" >&2; return 1; }
-      note "Gateway API CRDs: $version → $next"
-      title="Gateway API CRDs: $version → $next"
-      body="Gateway API CRDs (standard channel): \`$version\` → \`$next\`. The gateway (Traefik or Cilium) must support it: check its release notes."
-      body+=$'\n\n'"Release notes: $gatewayRepo/releases/tag/v$next"
+    release)
+      local version tags url next hash crds
+      IFS=$'\t' read -r version tags < <(pins_json | jq -r --arg n "$what" '.releases[$n] // empty | [.version, .tags] | @tsv') || true
+      [[ -n ${version:-} ]] || { echo "$what: no such release in $pinsFile" >&2; return 1; }
+      next=$(releaseVersions "$tags" | pick_version "$version" same) || { echo "$what: couldn't list its releases" >&2; return 1; }
+      [[ -n "$next" ]] || { echo "$what: already up to date" >&2; return 0; }
+      url=$(pins_json | jq -r --arg n "$what" --arg v "$next" '.releases[$n].url | gsub("@version@"; $v)')
+      crds=$(crdsOf "$what")
+      hash=$(release_hash "$url" "$crds") || { echo "$what: not updated" >&2; return 1; }
+      pins_edit --arg n "$what" --arg v "$next" '.releases[$n].version = $v' || return 1
+      lock_edit --arg n "$what" --arg v "$next" --arg u "$url" --arg h "$hash" '.releases[$n] = { hash: $h, url: $u, version: $v }' || return 1
+      note "$what: $version → $next"
+      title="$what: $version → $next"
+      body="Release \`$what\`: \`$version\` → \`$next\` ($url)."
+      if [[ $what == gateway-api ]]; then
+        body+=$'\n\n'"The Gateway API's CRDs (standard channel). The gateway (Traefik or Cilium) must support it: check its release notes."
+      fi
+      body+=$'\n\n'"Release notes: $tags/releases/tag/v$next"
       ;;
     chart-images)
-      ((${#chartImageRenders[@]})) || { echo "the charts' images aren't pinned here" >&2; return 1; }
+      [[ $library == true ]] || { echo "the charts' images aren't pinned here" >&2; return 1; }
       chart_images all || { echo "the charts' images: not updated" >&2; return 1; }
       title="the charts' images: new digests"
-      body="The Helm charts' own images (\`$chartImagesFile\`): their tags now point to new builds (usually security fixes)."
+      body="The Helm charts' own images (\`$pinsFile\`, from = \"chart:...\"): their tags now point to new builds (usually security fixes)."
       ;;
     *) echo "unknown unit: $id" >&2; return 1 ;;
   esac
@@ -336,13 +501,13 @@ run_tests() {
 
 # --- land (CI) --------------------------------------------------------------
 
-# Onto the current branch; conflicts in vm-images.json and chart-images.nix
-# don't count (both are regenerated after landing everything).
+# Onto the current branch; conflicts in pins/lock.json don't count (it's
+# regenerated after landing everything).
 cherry_pick() {
   local sha=$1 conflicts
   if ! git cherry-pick --no-commit "$sha" >/dev/null 2>&1; then
     conflicts=$(git diff --name-only --diff-filter=U)
-    if [[ -n $conflicts ]] && ! grep -vxE 'pins/(vm-images\.json|chart-images\.nix)' <<<"$conflicts" >/dev/null; then
+    if [[ -n $conflicts ]] && ! grep -vxE 'pins/lock\.json' <<<"$conflicts" >/dev/null; then
       # shellcheck disable=SC2086 # file names without spaces
       git checkout --ours -- $conflicts && git add $conflicts
     else
@@ -351,6 +516,14 @@ cherry_pick() {
     fi
   fi
   git diff --cached --quiet || git commit -q -C "$sha"
+}
+
+# What follows from the pins once they changed: pins/lock.json's hashes, and
+# in the nixlab repo the charts' images and the VM tests' images.
+regenerate() {
+  lock_pins
+  if [[ ${1:-} == charts ]]; then chart_images new; fi
+  vm_images
 }
 
 # Every unit's result (results/*.json from the CI jobs): the ones that passed
@@ -389,10 +562,9 @@ land() {
   done < <(jq -sc 'sort_by(.id)[]' "${files[@]}")
 
   if [[ ${#landed[@]} -gt 0 ]]; then
-    chart_images new
-    vm_images
+    regenerate charts
     git add -A
-    git diff --cached --quiet || git commit -q -m "chore: the charts' and the VM tests' images"
+    git diff --cached --quiet || git commit -q -m "chore: the pins' lock, the charts' and the VM tests' images"
     git push -q origin HEAD:main
     for branch in "${branches[@]}"; do
       gh pr close "$branch" --delete-branch >/dev/null 2>&1 || git push -q origin --delete "$branch" || true
@@ -423,33 +595,40 @@ output() {
   { echo "$1<<$d"; echo "$2"; echo "$d"; } >> "$GITHUB_OUTPUT"
 }
 
-# After Renovate (or a hand edit) changed pins: each changed chart's hash
-# (Renovate can't compute it), and in the nixlab repo the changed charts'
-# images (pins/chart-images.nix) and the VM tests' images.
-fixup() {
-  local f json chart repo version charts=0
-  while IFS= read -r f; do
-    [[ $f == */default.nix && -f $f ]] || continue
-    json=$(chartJson "$f")
-    chart=$(jq -r .chart <<<"$json") repo=$(jq -r .repo <<<"$json") version=$(jq -r .version <<<"$json")
-    pin_chart "$f" "$chart" "$repo" "$version"
-    note "chart $chart $version: hash updated"
-    charts=1
-  done < <([[ -d $chartsDir ]] && git diff --name-only HEAD -- "$chartsDir")
+# nix run .#fix: everything that follows from what's written by hand (or by
+# Renovate), written again. Charts moved from charts/ into pins/ (before
+# pins/), pins/default.nix in its layout, pins/lock.json's hashes; flake.lock
+# following the nixlab release in flake.nix; in the nixlab repo, the charts'
+# images, the VM tests' images and the generated docs; then nixfmt over every
+# Nix file. Running it twice changes nothing the second time.
+fix() {
+  local failed=0
+  migrate || failed=1
+  if [[ -f $pinsFile ]]; then
+    echo "==> $pinsFile in its layout, $lockFile" >&2
+    pins_json | write_pins || failed=1
+    lock_pins || failed=1
+  fi
   # A new nixlab release in flake.nix (Renovate changes the tag): its entry
   # in flake.lock follows.
-  if [[ -f flake.nix ]] && ! git diff --quiet HEAD -- flake.nix && grep -qE 'nixlab\.url[[:space:]]*=[[:space:]]*"github:thatbagu/nixlab/v' flake.nix; then
-    nix flake update nixlab >&2
-    note "nixlab: flake.lock follows the release in flake.nix"
+  if [[ -f flake.nix && -f flake.lock ]] && grep -qE 'nixlab\.url[[:space:]]*=[[:space:]]*"github:thatbagu/nixlab/v' flake.nix; then
+    local want locked
+    want=$(grep -oE 'github:thatbagu/nixlab/v[0-9.]+' flake.nix | head -1); want=${want##*/}
+    locked=$(jq -r '.nodes.nixlab.original.ref // ""' flake.lock)
+    if [[ -n $want && $want != "$locked" ]]; then
+      nix flake update nixlab >&2 || failed=1
+      note "nixlab: flake.lock follows the release in flake.nix ($want)"
+    fi
   fi
-  # The Gateway API's release (or its CRDs) changed by hand: its hash and
-  # CRDs follow the version.
-  if [[ -n $gatewayPin ]] && ! git diff --quiet HEAD -- "$gatewayPin" "$gatewayCrds"; then
-    pin_gateway_api "$(gatewayVersion)"
-    note "Gateway API $(gatewayVersion): hash and CRDs updated"
+  if [[ $library == true ]]; then
+    chart_images new || failed=1
+    vm_images || failed=1
+    regenerate_docs || failed=1
   fi
-  if ((charts)); then chart_images new; fi
-  vm_images
+  echo "==> nixfmt" >&2
+  find . -name '*.nix' -not -path './.git/*' -not -path './result*' -print0 | xargs -0 nixfmt || failed=1
+  if ((failed)); then echo "fix: some of it failed (above)" >&2; return 1; fi
+  if [[ -s $summary ]]; then echo; echo "Changed:"; sed 's/^/  /' "$summary"; fi
 }
 
 main() {
@@ -471,8 +650,7 @@ main() {
         exit 0
       fi
       # A chart's new version: its images, by digest.
-      if [[ $kind == chart || $kind == chart-major ]]; then chart_images new; fi
-      vm_images
+      regenerate "$([[ $kind == chart || $kind == chart-major ]] && echo charts)"
       git add -A
       # shellcheck disable=SC2034 # read by affected_tests (in the nixlab repo)
       while read -r r path; do after[$r]=$path; done < <(snapshot)
@@ -487,14 +665,14 @@ main() {
       echo "$title" >&2
       ;;
     all)
-      local id kind title body
+      local id kind title body before_pins
+      before_pins=$(pins_json | jq -c .charts)
       while IFS= read -r id; do
         apply_unit "$id" || echo "warning: $id failed, skipped" >&2
       done < <(list_units | jq -r 'select(.automerge) | .id')
       git add -A
       if git diff --cached --quiet; then echo "Everything is up to date." >&2; exit 0; fi
-      if ! git diff --cached --quiet HEAD -- "$chartsDir"; then chart_images new; fi
-      vm_images
+      regenerate "$([[ "$(pins_json | jq -c .charts)" != "$before_pins" ]] && echo charts)"
       git add -A
       echo; echo "Changed:"; sed 's/^/  /' "$summary"
       echo; echo "Not applied (your decision; see: update list):"
@@ -504,18 +682,24 @@ main() {
       vm_images
       ;;
     chart-images)
-      ((${#chartImageRenders[@]})) || { echo "chart-images: only in nixlab's repository (its charts' images)" >&2; exit 2; }
+      [[ $library == true ]] || { echo "chart-images: only in nixlab's repository (its charts' images)" >&2; exit 2; }
       chart_images all
       ;;
-    fixup) fixup ;;
+    # fixup: the old name (Renovate's post-upgrade task in homelab repos).
+    fix | fixup) fix ;;
     test) run_tests "${2:-}" ;;
     land) land "${2:?usage: update land <results dir>}" ;;
-    # For the tests (tests/unit/tools-sandbox.nix).
+    # For the tests (tests/unit/tools.nix, tools-sandbox.nix).
     _pick-version) pick_version "$2" "$3" ;;
     _newer-tag) newer_tag "$2" ;;
     _cherry-pick) cherry_pick "$2" ;;
-    _pin-gateway-api) pin_gateway_api "$2" ;;
-    _write-chart-images) write_chart_images ;;
-    *) echo "usage: update [list | apply <unit id> | test <checks> | land <results dir> | vm-images | chart-images | fixup]" >&2; exit 2 ;;
+    _release-hash) release_hash "$2" "${3:-}" ;;
+    _write-pins) write_pins ;;
+    _pins-json) pins_json ;;
+    _image-name) image_name "$2" ;;
+    _lock) lock_pins ;;
+    _chart-images-new) chart_images new ;;
+    _migrate) migrate ;;
+    *) echo "usage: update [list | apply <unit id> | test <checks> | land <results dir> | vm-images | chart-images | fix]" >&2; exit 2 ;;
   esac
 }

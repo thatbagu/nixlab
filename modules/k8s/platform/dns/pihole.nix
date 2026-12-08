@@ -22,7 +22,7 @@ let
   };
   piholeDefaults = {
     image = {
-      # By tag and digest (pins/images.nix), as Helm takes them.
+      # By tag and digest (pins/default.nix), as Helm takes them.
       inherit (nixlab.imageParts nixlab.images.pihole) repository tag;
     };
     # (The chart takes one or two: DNS1, DNS2.)
