@@ -203,21 +203,34 @@ rec {
         done
       }
 
-      # repo_exists <repo>: 0 it does, 1 it doesn't, 2 can't tell (S3 down,
-      # wrong keys).
+      # repo_exists <repo>: 0 it does, 1 it doesn't, 2 can't tell. Only
+      # restic's exit 10 ("repository does not exist", since restic 0.17:
+      # its config is positively missing, S3's NoSuchKey) is "doesn't": any
+      # other failure (Access Denied, wrong keys, S3 unreachable, a timeout,
+      # an error it doesn't know) can't tell, though restic adds "Is there
+      # a repository at the following location?" to them too. Taking one
+      # for "none" would start an app empty while its data is elsewhere.
       repo_exists() {
         rc=0
         err=$(restic -r "$1" cat config 2>&1 >/dev/null </dev/null) || rc=$?
-        if [ "$rc" = 0 ]; then return 0; fi
-        case "$rc:$err" in 10:* | *"does not exist"* | *"Is there a repository"*) return 1 ;; esac
+        case $rc in
+          0) return 0 ;;
+          10) return 1 ;;
+        esac
         printf '%s\n' "$err" >&2
         return 2
       }
+      # ensure_repo <repo>: it exists, or is created; 1 it can't be (said).
       ensure_repo() {
-        rc=0
-        repo_exists "$1" || rc=$?
-        if [ "$rc" = 1 ]; then restic -r "$1" init </dev/null >/dev/null; rc=0; fi
-        [ "$rc" = 0 ]
+        erc=0
+        repo_exists "$1" || erc=$?
+        [ "$erc" != 2 ] || return 1
+        if [ "$erc" = 1 ] && ! ierr=$(restic -r "$1" init 2>&1 >/dev/null </dev/null); then
+          # Created meanwhile (by the other side): fine.
+          if repo_exists "$1" 2>/dev/null; then return 0; fi
+          say "can't create the repository $1: $ierr"
+          return 1
+        fi
       }
       # has_snapshots <repo>: 0 it has, 1 it hasn't (or doesn't exist), 2
       # can't tell (S3 down: never "none" then, or an app would start
@@ -367,22 +380,41 @@ rec {
         done <<EOF
       $m_snaps
       EOF
-        while IFS='|' read -r dir repo; do
-          if [ -n "$dir" ]; then rm -f "$dir/.nixlab-restoring"; fi
-        done <<EOF
-      $paths
-      EOF
+        # The marker first: if it can't be written, the run fails, and the
+        # next one restores again (the paths are still being restored, not
+        # data of their own: no conflict).
         write_marker "$side" "$m_from" "$m_id" 1 "$m_snaps"
+        finish
         report restored "$m_id"
         say "restored handover $m_id"
       }
 
       # present: the marker says the data lives here (written once, so the
-      # other side, if the app goes there, knows to wait for it).
+      # other side, if the app goes there, knows to wait for it). The app
+      # starts anyway (its data is here), but a marker that can't be
+      # written is a failed run (nixlab_handover_failed, a retry file): the
+      # next run writes it.
       present() {
-        if ! write_marker "$side" "$side" "$(date -u +%Y%m%dT%H%M%SZ)-$side" 1 ""; then
-          say "can't write the handover marker (it says where the data lives)"
+        if write_marker "$side" "$side" "$(date -u +%Y%m%dT%H%M%SZ)-$side" 1 ""; then return 0; fi
+        say "FAILED: can't write the handover marker (it says where the data lives): starting with the data here, the next run writes it"
+        failed=1
+        if [ -n "$status_dir" ]; then
+          { mkdir -p "$status_dir" && touch "$status_dir/$app.$role.retry"; } 2>/dev/null || true
         fi
+        report failed marker-write
+        return 1
+      }
+
+      # finish: what a restore or a reclaim leaves once its marker is
+      # written (if it stopped right after it: the next run, "taken").
+      finish() {
+        while IFS='|' read -r dir repo; do
+          [ -n "$dir" ] || continue
+          rm -f "$dir/.nixlab-restoring"
+          if [ -n "$m_id" ] && [ -e "$dir/$stampfile" ] && [ "$(cat "$dir/$stampfile")" = "$m_id" ]; then rm -f "$dir/$stampfile"; fi
+        done <<EOF
+      $paths
+      EOF
       }
 
       # look: what the takeover does now ($act), from the marker and the
@@ -457,12 +489,10 @@ rec {
               exit 3
               ;;
             reclaim)
-              while IFS='|' read -r dir repo; do
-                if [ -n "$dir" ]; then rm -f "$dir/$stampfile"; fi
-              done <<EOF
-      $paths
-      EOF
+              # The marker first, then the stamps go: if it can't be
+              # written, the next run reclaims again.
               write_marker "$side" "$side" "$m_id" 1 ""
+              finish
               report reclaimed "$m_id"
               say "handover $m_id to $other was never taken: keeping the data here"
               return 0
@@ -475,18 +505,18 @@ rec {
               ;;
             here)
               if [ "$mrc" = 2 ]; then say "can't read the handover marker: starting with the data here"; fi
-              if [ "$mrc" = 1 ]; then present; fi
+              if [ "$mrc" = 1 ] && ! present; then return 0; fi
               report ok
               return 0
               ;;
             taken)
+              finish
               report ok "taken $m_id"
               return 0
               ;;
             new)
               waiting=0
-              present
-              report ok new
+              if present; then report ok new; fi
               return 0
               ;;
           esac
