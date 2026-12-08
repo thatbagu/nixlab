@@ -194,11 +194,14 @@
       (is (
         !hasApp lab.nixidyEnv "metallb" && hasApp lab.nixidyEnv "cilium-config"
       ) "no MetalLB: Cilium's own address pool instead")
-      (is (
-        lib.elem 4240 m.networking.firewall.allowedTCPPorts
-        && lib.elem "lxc+" m.networking.firewall.trustedInterfaces
-        && !(lib.elem 7946 m.networking.firewall.allowedTCPPorts)
-      ) "the firewall opens Cilium's ports, not MetalLB's")
+      (is
+        (
+          lib.elem 4240 m.networking.firewall.allowedTCPPorts
+          && lib.elem "lxc*" m.networking.firewall.trustedInterfaces
+          && !(lib.elem 7946 m.networking.firewall.allowedTCPPorts)
+        )
+        "the firewall opens Cilium's ports, not MetalLB's, and trusts pods' lxc* interfaces (nftables' wildcard)"
+      )
       (is (
         m.systemd.services ? nixlab-network-bootstrap
         && lib.elem "nixlab-network-bootstrap.service" m.systemd.services.argocd-bootstrap.after
@@ -387,7 +390,6 @@
       )
       "firewall: every node's is nftables, in its own table (inet nixos-fw) that k3s' iptables rules (kube-router rewrites the whole filter table) never touch; the rest of the ruleset is never flushed; trusted interfaces use nftables' wildcard; the iptables command stays"
     )
-    (is (lib.elem "lxc*" labs.cilium.nixosConfigurations.tmaster.config.networking.firewall.trustedInterfaces) "firewall: with Cilium, pods' traffic to the host (from their lxc* interfaces) is trusted")
   ];
 
   # Every firewall table nixlab writes passes `nft --check` (the ruleset's
