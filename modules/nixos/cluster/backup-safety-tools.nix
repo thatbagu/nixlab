@@ -58,6 +58,9 @@ let
     export RCLONE_CONFIG_BACKUP_ENV_AUTH=true
     export RCLONE_CONFIG_BACKUP_REGION=${lib.escapeShellArg s3.region}
     export RCLONE_CONFIG_BACKUP_ENDPOINT=${lib.escapeShellArg s3.endpoint}
+    # A connection that won't open, or stalls: given up on (restic's own
+    # requests: retried after --stuck-request-timeout, 5 minutes).
+    export RCLONE_CONTIMEOUT=1m RCLONE_TIMEOUT=5m
     export AWS_DEFAULT_REGION=${lib.escapeShellArg s3.region}
     ${lib.optionalString (lockDays > 0) ''
       export RCLONE_S3_OBJECT_LOCK_MODE=GOVERNANCE

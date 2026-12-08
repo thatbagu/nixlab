@@ -184,6 +184,7 @@ in
         after = [ "k3s.service" ];
         serviceConfig.Type = "oneshot";
         serviceConfig.ExecStart = getExe (import ./failed-pods.nix { inherit pkgs; });
+        serviceConfig.TimeoutStartSec = "10min";
       };
       systemd.timers.nixlab-gc-failed-pods = {
         wantedBy = [ "timers.target" ];
