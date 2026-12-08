@@ -407,9 +407,6 @@
       # Not data, so not kept: Nextcloud's Redis is its cache and file
       # locks, saving nothing to disk (checked below).
       notData.nextcloud = [ "/var/lib/redis-nextcloud" ];
-      # Fixed by #319 (its data folder pinned to its state); checked once
-      # that's merged.
-      pending = [ "vaultwarden" ];
       checkOf =
         a:
         let
@@ -458,7 +455,7 @@
           unkept = lib.filter (d: !(lib.elem d kept)) declared;
           inherit used;
         };
-      checked = lib.mapAttrs (_: checkOf) (removeAttrs lab.nixidyEnv.config.nixlab.nativeApps pending);
+      checked = lib.mapAttrs (_: checkOf) (lab.nixidyEnv.config.nixlab.nativeApps);
     in
     expect "catalog-state" (
       [
