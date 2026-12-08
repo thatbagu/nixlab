@@ -247,6 +247,23 @@ in
       };
   };
 
+  # CRDs first, in every app: Argo CD syncs an app's objects wave by wave
+  # and waits for a CRD to be Established before the next wave, so the
+  # objects of its kinds (a GatewayClass, an HTTPRoute) never meet a CRD
+  # that isn't served yet. In one wave, on a slow cluster, some of them
+  # fail with "no matches for kind", and when another object of the wave
+  # applied, Argo CD waits for that one's health instead of failing and
+  # retrying: the app, and every wave after it, stalls for good. (Flux
+  # applies CRDs before the rest by itself.) A CRD with a wave of its own
+  # keeps it.
+  nixidy.objectTransforms.crds-first = {
+    match =
+      obj:
+      obj.kind == "CustomResourceDefinition"
+      && !(obj.metadata.annotations or { } ? "argocd.argoproj.io/sync-wave");
+    update = _: { metadata.annotations."argocd.argoproj.io/sync-wave" = "-1"; };
+  };
+
   # The Helm charts' own images by digest, not only by tag: each one
   # pins/chart-images.nix has gets its digest (lib/images.nix
   # pinChartImages), so a moved tag can't change what runs. Every app's
