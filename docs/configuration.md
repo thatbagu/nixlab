@@ -60,7 +60,7 @@ nodes = {
 - **`master`:** masters run the control plane (the k3s server and etcd) and give the cluster the age key; the others are k3s agents. Use **one master, or three (or five)** for [high availability](#high-availability): etcd needs a majority up, so two are refused. The first master by hostname starts the cluster; every other node joins through it.
 - **`address`:** set it on every node. With it, deploys go to the address, nodes join through the first master's address, and every node knows every other's in `/etc/hosts`, so nothing depends on mDNS or your router's DNS, which can fail after a reboot. Without it, nodes are found as `<hostname>.local` (deploys) and by bare hostname (joining). It's required with `profile = "single"`, and on the first master with Cilium.
 - **`disk`:** completely wiped at install. Check it with `lsblk -d -o NAME,SIZE,MODEL` on the machine first.
-- **`tags`:** Colmena's groups: `colmena apply --on @master` deploys to every node tagged `master`.
+- **`tags`:** Colmena's groups, for deploying your working tree to a group of nodes without pushing it: `colmena apply --on @master` (in `nix develop`) deploys to every node tagged `master`. To deploy what you pushed, use `nixlab upgrade`.
 - **`system`:** `"aarch64-linux"` for ARM boards (Raspberry Pi 4/5); both kinds can be mixed. Building an ARM node on an x86 workstation needs `boot.binfmt.emulatedSystems = [ "aarch64-linux" ];` there, or a remote ARM builder.
 - **`encrypt`:** encrypt the disk, unlocked by the TPM: only at install. See [Encryption at Rest](./encryption.md).
 - **`espSize`** (`"500M"`) sizes the EFI partition; **`wakeOnLan`** lets `nixlab wake` start the node ([Power](./power.md#wake-on-lan)).
@@ -291,7 +291,7 @@ Every layer of the platform is optional and **on by default**. Turned off, nixla
 
 | Switch | What it is | Off |
 |---|---|---|
-| `gitops.enable` | Argo CD (or Flux) deploys everything from the rendered branch, self-heals and prunes | k3s applies nixlab's manifests itself, from its auto-deploy directory, when you `colmena apply` the master |
+| `gitops.enable` | Argo CD (or Flux) deploys everything from the rendered branch, self-heals and prunes | k3s applies nixlab's manifests itself, from its auto-deploy directory, when the master upgrades (nightly, or `nixlab upgrade`) |
 | `metallb.enable` | fixed LAN addresses for services | k3s' own load balancer: services get the nodes' addresses |
 | `ingress.enable` | the gateway: `https://<app>.<domain>` | no routes for apps |
 | `certManager.enable` | TLS certificates | no certificates |

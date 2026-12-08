@@ -59,7 +59,7 @@ Machines accept only your cluster SSH key (no passwords, no root login):
 ssh -i ~/.ssh/nixlab-cluster <username>@<machine address>
 ```
 
-On a master, `kubectl` works without sudo, and `sudo nixlab` has the backup and restore commands. Changes made by hand on a machine are gone at the next boot (every boot starts clean), and changes made by hand in the cluster are put back by Argo CD: change your repo instead.
+On a master, `kubectl` works without sudo, and `sudo nixlab` has the node-side backup and restore commands (from your machine, `nixlab backup`, `nixlab restore` and `nixlab logs` cover the usual cases without SSH). Changes made by hand on a machine are gone at the next boot (every boot starts clean), and changes made by hand in the cluster are put back by Argo CD: change your repo instead.
 
 ## Updates
 

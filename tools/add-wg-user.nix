@@ -246,7 +246,7 @@ mkTool {
       # server's Secret (nixlab secrets sync). (Before the edit: init
       # changes vars.nix too.)
       if [[ ! -f "$secrets" ]]; then
-        echo "No $secrets yet: running nixlab init first."
+        echo "No $secrets yet: creating the keys and secrets first."
         ${initTool}/bin/nixlab-init
       fi
       if [[ ! -f "$wgsecret" ]]; then

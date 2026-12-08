@@ -4,7 +4,7 @@
 # and says what it changed:
 # - missing keys or secrets (no age key, .sops.yaml without it, no
 #   secrets.yaml or a generated secret it lacks, the template's SSH key):
-#   nixlab init, which creates only what's missing;
+#   nixlab init (internal), which creates only what's missing;
 # - the leak guard off: git config core.hooksPath .githooks;
 # - Secret files your settings need that don't exist yet: nixlab secrets
 #   sync --generated-only;
@@ -88,14 +88,14 @@ mkTool {
       pub=$(age-keygen -y "$AGE_KEY" 2>/dev/null | tail -1)
       ok "age key ($AGE_KEY)"
       if grep -qF "$pub" .sops.yaml 2>/dev/null; then ok ".sops.yaml encrypts for it"
-      elif grep -q 'age1REPLACE_WITH_YOUR_AGE_PUBLIC_KEY' .sops.yaml 2>/dev/null; then bad ".sops.yaml doesn't list your age key yet ($pub)" "nixlab init" init
+      elif grep -q 'age1REPLACE_WITH_YOUR_AGE_PUBLIC_KEY' .sops.yaml 2>/dev/null; then bad ".sops.yaml doesn't list your age key yet ($pub)" "add it to .sops.yaml" init
       else bad ".sops.yaml doesn't list your age key ($pub)" "nixlab rekey after a key change, or the right key in SOPS_AGE_KEY_FILE"; fi
     else
-      bad "no age key at $AGE_KEY" "nixlab init creates one; or point SOPS_AGE_KEY_FILE at yours" init
+      bad "no age key at $AGE_KEY" "create one, or point SOPS_AGE_KEY_FILE at yours" init
     fi
 
     step "Secrets"
-    if [[ ! -f ${secretsPath} ]]; then bad "no ${secretsPath}" "nixlab init" init
+    if [[ ! -f ${secretsPath} ]]; then bad "no ${secretsPath}" "create it" init
     elif ! grep -q 'ENC\[' ${secretsPath}; then bad "${secretsPath} isn't encrypted" "sops -e -i ${secretsPath}"
     elif SOPS_AGE_KEY_FILE="$AGE_KEY" sops -d ${secretsPath} >/dev/null 2>&1; then
       ok "${secretsPath} decrypts"
@@ -103,7 +103,7 @@ mkTool {
       generated=(${lib.concatStringsSep " " initTool.generatedNames})
       for s in "''${generated[@]}"; do
         SOPS_AGE_KEY_FILE="$AGE_KEY" sops -d --extract "[\"$s\"]" ${secretsPath} >/dev/null 2>&1 \
-          || bad "${secretsPath} has no $s (a setting that needs it was turned on since)" "nixlab init adds it" init
+          || bad "${secretsPath} has no $s (a setting that needs it was turned on since)" "add it" init
       done
     else bad "${secretsPath} doesn't decrypt with your key" "the right key in SOPS_AGE_KEY_FILE, or nixlab rekey"; fi
     if [[ -d secrets/k8s ]]; then
@@ -135,7 +135,7 @@ mkTool {
     step "Configuration"
     ${
       if lib.hasInfix "REPLACE_WITH_YOUR_PUBLIC_KEY" vars.clusterSshKey then
-        ''bad "clusterSshKey is still the template's placeholder: you couldn't log in to the nodes" "put your SSH public key in vars.nix (cat ~/.ssh/id_ed25519.pub), or run nixlab init" init''
+        ''bad "clusterSshKey is still the template's placeholder: you couldn't log in to the nodes" "put your SSH public key in vars.nix (cat ~/.ssh/id_ed25519.pub)" init''
       else
         ''ok "clusterSshKey is set"''
     }
@@ -179,11 +179,11 @@ mkTool {
         case $f in
           init)
             if [[ ! -f ${secretsPath} && ! -t 0 ]]; then
-              echo "  · keys and secrets: nixlab init asks for your nodes' password, so it needs a terminal: run nixlab doctor --fix in one"
+              echo "  · keys and secrets: creating them asks for your nodes' password, so it needs a terminal: run nixlab doctor --fix in one"
             elif SOPS_AGE_KEY_FILE="$AGE_KEY" ${initTool}/bin/nixlab-init; then
-              fixed "created the missing keys and secrets (nixlab init)" "keys and secrets" init
+              fixed "created the missing keys and secrets" "keys and secrets" init
             else
-              echo "  · nixlab init stopped (see above)"
+              echo "  · creating the keys and secrets stopped (see above)"
             fi ;;
           hooks)
             chmod +x .githooks/pre-commit

@@ -67,7 +67,7 @@ The shares answer your LAN (`lan.subnet`) only. From outside, use the [VPN or Ta
 
    Then commit and push `vars.nix`.
 
-4. **Deploy the node** (`colmena apply --on mymaster`, or wait for tonight's automatic upgrade). The pool is created at `/tank`, a folder per share (`/tank/family`, ...).
+4. **Deploy the node** (`nixlab upgrade mymaster`, or wait for tonight's automatic upgrade). The pool is created at `/tank`, a folder per share (`/tank/family`, ...).
 
 5. **Connect:** `\\mymaster\family` in Windows' file explorer, `smb://mymaster.local/family` in macOS' Finder (Go → Connect to Server), with the person's name and password.
 

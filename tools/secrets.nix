@@ -109,7 +109,7 @@ mkTool {
     secrets_json() { load; jq -c '.declared | map(select(.keys != [])) | unique_by(.file) | .[]' <<<"$data"; }
 
     # .sops.yaml (from the template) has the rule for secrets/k8s/.
-    need_sops_yaml() { [[ -f .sops.yaml ]] || { echo "No .sops.yaml here: run nixlab init first." >&2; exit 1; }; }
+    need_sops_yaml() { [[ -f .sops.yaml ]] || { echo "No .sops.yaml here: run nixlab doctor --fix first." >&2; exit 1; }; }
 
     # A file's path; "@nodes" is secrets.yaml: values only the nodes get
     # (backups.appendOnly's prune key), top-level keys there.
@@ -251,7 +251,7 @@ mkTool {
     # prints a value; they go through pipes only.
     sync_generated() {
       load; need_sops_yaml
-      if [[ ! -d "$DIR" ]]; then echo "No $DIR yet (run nixlab init first): nothing generated."; return; fi
+      if [[ ! -d "$DIR" ]]; then echo "No $DIR yet (run nixlab doctor --fix first): nothing generated."; return; fi
       umask 077
       local name kind file key cur pairs present m
       local -A new=() made=()
@@ -331,7 +331,7 @@ mkTool {
     # would also try ~/.config/sops/age/keys.txt and SSH keys: hidden here).
     opens_with() { env -u SOPS_AGE_KEY -u SOPS_AGE_KEY_CMD -u SOPS_AGE_SSH_PRIVATE_KEY_FILE HOME="$tmp/nohome" XDG_CONFIG_HOME="$tmp/nohome" SOPS_AGE_KEY_FILE="$1" sops -d "$2" >/dev/null 2>&1; }
     split_key() {
-      [[ -f "$SECRETS" ]] || { echo "No $SECRETS here: run nixlab init first." >&2; exit 1; }
+      [[ -f "$SECRETS" ]] || { echo "No $SECRETS here: run nixlab doctor --fix first." >&2; exit 1; }
       need_sops_yaml
       # What it knows: one rule with that path_regex, the first to match
       # secrets/k8s/ files, with one key group whose age recipients are a
@@ -402,7 +402,7 @@ mkTool {
     Done: the cluster has its own age key, which opens $DIR and not $SECRETS.
     Next:
       git add .sops.yaml $SECRETS $DIR && git commit -m "The cluster gets its own age key" && git push
-    Then deploy the master(s) (nixlab deploy, or wait for comin): the master
+    Then deploy the master(s) (nixlab upgrade, or wait for the next upgrade): the master
     puts the new key into the cluster (the Secret sops-age of Argo CD or Flux)
     instead of the nodes' key. $n Secret file(s) were re-encrypted, so the
     apps that use them may restart once (their secrets-hash annotation
@@ -505,7 +505,7 @@ mkTool {
         echo; echo "The nodes' secrets: couldn't read your nodes' config ($nodes_err), so they're left as they are."
         return 0
       fi
-      [[ -f "$SECRETS" ]] || { echo; echo "No $SECRETS yet (nixlab init makes it): the nodes' secrets are left for it."; return 0; }
+      [[ -f "$SECRETS" ]] || { echo; echo "No $SECRETS yet (nixlab doctor --fix makes it): the nodes' secrets are left for it."; return 0; }
       local name gen v generated=() missing=()
       while IFS= read -r name; do
         node_has "$name" && continue
@@ -532,7 +532,7 @@ mkTool {
 
     node_set() {
       local name=$1 kind refuse guard gen v v2 raw one want pub
-      [[ -f "$SECRETS" ]] || { echo "No $SECRETS here: run nixlab init first." >&2; exit 1; }
+      [[ -f "$SECRETS" ]] || { echo "No $SECRETS here: run nixlab doctor --fix first." >&2; exit 1; }
       kind=$(node_kind "$name")
       refuse=$(jq -r '.refuse // empty' <<<"$kind")
       [[ -z "$refuse" ]] || { echo "$refuse" >&2; exit 1; }
