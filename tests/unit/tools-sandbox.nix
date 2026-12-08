@@ -309,6 +309,30 @@ in
           "git diff --quiet HEAD -- pins/lock.json && git checkout -q -- pins"
         ];
       }
+      # An update marks the VM tests whose preloaded images it changes
+      # (pins/lock.json vmTests, as `nix run .#fix` writes them after the
+      # bump), by digest, and no others: an image's new digest or tag in
+      # pins/default.nix, a chart's image (one group, or two that share it),
+      # a test's fixture. Nothing changed marks nothing.
+      {
+        desc = "update: an image bump marks the VM tests that preload it, and no others";
+        succeed = lib.concatStringsSep " && " [
+          "git init -q imgs && cd imgs && git config user.email t@t && git config user.name t && mkdir pins && touch flake.nix vars.nix"
+          "d() { printf 'sha256:%064d' $1; }"
+          "server=docker.io/vaultwarden/server alpine=docker.io/library/alpine volsync=quay.io/backube/volsync curl=docker.io/curlimages/curl traefik=docker.io/library/traefik"
+          "jq -n --arg a \"$server:1.35.0@$(d 1)\" --arg b \"$alpine:3.22@$(d 2)\" --arg c \"$volsync:0.17.0@$(d 3)\" --arg d \"$curl:latest@$(d 4)\" --arg e \"$traefik:v3.8.1@$(d 5)\" '{vmTests: {\"vm-catalog-vaultwarden\": {server: $a, alpine: $b, volsync: $c}, \"vm-app-backups\": {alpine: $b, volsync: $c}, \"vm-single\": {curl: $d, traefik: $e}, \"vm-gateway\": {traefik: $e}}}' > pins/lock.json"
+          "git add -A && git commit -qm base"
+          "[ -z \"$(nixlab-update _image-tests HEAD)\" ]"
+          # pins/default.nix: an image's new digest, then its new tag.
+          "sed -i \"s/$(d 1)/$(d 6)/\" pins/lock.json && [ \"$(nixlab-update _image-tests HEAD)\" = vm-catalog-vaultwarden ] && git checkout -q ."
+          "sed -i \"s/1.35.0@$(d 1)/1.36.0@$(d 6)/\" pins/lock.json && [ \"$(nixlab-update _image-tests HEAD)\" = vm-catalog-vaultwarden ] && git checkout -q ."
+          # A chart's image: in one group, in two.
+          "sed -i \"s/$(d 4)/$(d 7)/\" pins/lock.json && [ \"$(nixlab-update _image-tests HEAD)\" = vm-single ] && git checkout -q ."
+          "sed -i \"s/$(d 5)/$(d 8)/\" pins/lock.json && [ \"$(nixlab-update _image-tests HEAD | tr '\\n' ' ')\" = 'vm-gateway vm-single ' ] && git checkout -q ."
+          # A test's fixture, in two groups.
+          "sed -i \"s/3.22@$(d 2)/3.23@$(d 9)/\" pins/lock.json && [ \"$(nixlab-update _image-tests HEAD | tr '\\n' ' ')\" = 'vm-app-backups vm-catalog-vaultwarden ' ] && git checkout -q ."
+        ];
+      }
       # Landing: each update is cherry-picked onto main; pins/lock.json
       # conflicts are fine (regenerated afterwards), any other conflict skips
       # the update.
