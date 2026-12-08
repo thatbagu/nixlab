@@ -12,7 +12,8 @@
   hardwareConfig, # hostname -> hardware-configuration.nix
   extraAppModules ? [ ], # more nixidy app modules
   extraNixosModules ? [ ], # more NixOS modules for every node
-  chartsDir ? null, # your Helm charts: <dir>/<repo>/<chart>/default.nix (docs/adding-charts.md)
+  pinsDir ? null, # your pins: <dir>/default.nix and <dir>/lock.json, over nixlab's (docs/adding-charts.md)
+  chartsDir ? null, # before pinsDir: your Helm charts, <dir>/<repo>/<chart>/default.nix (`nix run .#fix` moves them to pins/)
   extraSecrets ? [ ], # more Kubernetes Secrets (format: modules/k8s/secrets/default.nix)
   allowUnencryptedSecrets ? false, # tests only: plaintext Kubernetes Secrets may be rendered
   extraCatalog ? null, # your catalog entries (a directory or an attrset), over nixlab's: catalog/default.nix
@@ -30,7 +31,10 @@ let
   # reported by option name, unknown settings pointed out. allVars is yours
   # plus your extraVarsModules' settings.
   # The shared library (lib/), for the NixOS modules and mkNixlab itself.
-  nixlabLib = import ../. { inherit lib; };
+  nixlabLib = import ../. {
+    inherit lib;
+    userPinsDir = pinsDir;
+  };
   varsEval = import ../../modules/vars { inherit lib; } {
     inherit vars extraVarsModules extraCatalog;
   };
@@ -124,19 +128,28 @@ let
           inherit (nixpkgs) lib;
           inherit extraCatalog;
           userVars = allVars;
+          userPinsDir = pinsDir;
         };
       };
       envs.homelab.modules = [
         ../../modules/k8s/nixidy.nix
-        # Helm charts, one pinned file each (nixidy's chartsDir layout):
-        # nixlab's in pins/charts/, yours in chartsDir. Yours win on a clash, so
-        # you can also hold back or move a platform chart. Modules get them as
+        # Helm charts, pinned in pins/default.nix (their hashes in
+        # pins/lock.json): nixlab's, and yours (pinsDir; before it, chartsDir:
+        # one file each) over them. Yours win on a clash, so you can also hold
+        # back or move a platform chart. Modules get them as
         # charts.<repo>.<chart>.
         (
           { lib, ... }:
+          let
+            pins = import ../pins.nix { inherit lib; };
+          in
           {
-            nixidy.charts = lib.recursiveUpdate (lib.helm.mkChartAttrs ../../pins/charts) (
-              lib.optionalAttrs (chartsDir != null) (lib.helm.mkChartAttrs chartsDir)
+            nixidy.charts = lib.recursiveUpdate (pins.chartTree lib.helm (pins.merged pinsDir).charts) (
+              lib.optionalAttrs (chartsDir != null) (
+                lib.warn "charts/ is the old place for your Helm charts: `nix run .#fix` moves them into pins/default.nix" (
+                  lib.helm.mkChartAttrs chartsDir
+                )
+              )
             );
           }
         )

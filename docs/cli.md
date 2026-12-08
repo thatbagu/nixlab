@@ -35,6 +35,7 @@ In your homelab repository. `nix develop` (or direnv with `use flake`) puts `nix
 | `nixlab rekey [--finish] [--dry-run] [--no-commit]` | Replace the age key that encrypts secrets.yaml. First a new key joins the old one everywhere, secrets.yaml is encrypted for it, and that is committed and pushed (--no-commit: not); then --finish removes the old key. |
 | `nixlab render` | Render the Kubernetes manifests into ./result. The same render CI pushes for Argo CD. |
 | `nixlab update [list \| apply <id>]` | Update inputs, charts and images. One change at a time, each checked; what the weekly CI job runs. |
+| `nixlab fix` | Write again what follows from your pins, and format. After you (or Renovate) changed pins/default.nix: pins/lock.json's hashes, flake.lock following the nixlab release in flake.nix, charts/ moved into pins/ (from before pins/), then nixfmt over every Nix file. The same as nix run .#fix; a check that's out of date says to run it. |
 
 ## On the nodes
 

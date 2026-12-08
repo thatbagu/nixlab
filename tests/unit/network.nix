@@ -194,11 +194,14 @@
       (is (
         !hasApp lab.nixidyEnv "metallb" && hasApp lab.nixidyEnv "cilium-config"
       ) "no MetalLB: Cilium's own address pool instead")
-      (is (
-        lib.elem 4240 m.networking.firewall.allowedTCPPorts
-        && lib.elem "lxc+" m.networking.firewall.trustedInterfaces
-        && !(lib.elem 7946 m.networking.firewall.allowedTCPPorts)
-      ) "the firewall opens Cilium's ports, not MetalLB's")
+      (is
+        (
+          lib.elem 4240 m.networking.firewall.allowedTCPPorts
+          && lib.elem "lxc*" m.networking.firewall.trustedInterfaces
+          && !(lib.elem 7946 m.networking.firewall.allowedTCPPorts)
+        )
+        "the firewall opens Cilium's ports, not MetalLB's, and trusts pods' lxc* interfaces (nftables' wildcard)"
+      )
       (is (
         m.systemd.services ? nixlab-network-bootstrap
         && lib.elem "nixlab-network-bootstrap.service" m.systemd.services.argocd-bootstrap.after
@@ -299,32 +302,29 @@
         !(lib.elem 10250 fw.allowedTCPPorts)
         && !(lib.elem 8472 fw.allowedUDPPorts)
         && lib.elem 22 fw.allowedTCPPorts
-        && lib.hasInfix "-s 192.168.50.0/24 -p udp -m multiport --dports 8472,7946,30000:32767" fw.extraCommands
-        && lib.hasInfix "-s 192.168.50.0/24 -p tcp -m multiport --dports 6443,10250,7946,30000:32767" fw.extraCommands
+        && lib.hasInfix "ip saddr 192.168.50.0/24 udp dport { 8472, 7946, 30000-32767 } accept" fw.extraInputRules
+        && lib.hasInfix "ip saddr 192.168.50.0/24 tcp dport { 6443, 10250, 7946, 30000-32767 } accept" fw.extraInputRules
       )
       "firewall: with lan.restrictClusterPorts, the cluster's ports (VXLAN, kubelet, API, NodePorts) answer only lan.subnet"
     )
     (is
       (
         let
-          fw =
-            (mkTestLab {
+          tables = lab: lab.nixosConfigurations.tworker.config.networking.nftables.tables;
+          guard =
+            (tables (mkTestLab {
               overrides.lan = {
                 subnet = "192.168.50.0/24";
                 restrictClusterPorts = true;
               };
-            }).nixosConfigurations.tworker.config.networking.firewall;
-          jump =
-            p:
-            "iptables -w -t mangle -I FORWARD -p ${p} -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport 30000:32767 -j nixlab-nodeports";
+            })).nixlab-nodeports;
         in
-        lib.hasInfix (jump "tcp") fw.extraCommands
-        && lib.hasInfix (jump "udp") fw.extraCommands
-        && lib.hasInfix "iptables -w -t mangle -A nixlab-nodeports -s 192.168.50.0/24 -j RETURN\niptables -w -t mangle -A nixlab-nodeports -s 10.42.0.0/16 -j RETURN\niptables -w -t mangle -A nixlab-nodeports -j DROP" fw.extraCommands
-        && !lib.hasInfix "-I FORWARD" labs.default.nixosConfigurations.tworker.config.networking.firewall.extraCommands
-        && lib.hasInfix "-X nixlab-nodeports" labs.default.nixosConfigurations.tworker.config.networking.firewall.extraCommands
+        guard.family == "ip"
+        && lib.hasInfix "type filter hook forward priority filter; policy accept;" guard.content
+        && lib.hasInfix "meta l4proto { tcp, udp } ct status dnat ct direction original ct original proto-dst 30000-32767 ip saddr != { 192.168.50.0/24, 10.42.0.0/16 } drop" guard.content
+        && !(tables labs.default ? nixlab-nodeports)
       )
-      "firewall: NodePorts (DNATed: FORWARD, not input) too, from lan.subnet and the pod network only; without the setting, a left-over rule is removed"
+      "firewall: NodePorts (DNATed: forward, not input) too, from lan.subnet and the pod network only, in a table of nixlab's own; without the setting, no table"
     )
     (is
       (
@@ -357,126 +357,153 @@
       in
       lib.elem 8472 fw.allowedUDPPorts && lib.elem 10250 fw.allowedTCPPorts
     ) "firewall: by default they stay open (the template's lan.subnet is only an example)")
+    (is
+      (lib.all
+        (
+          lab:
+          lib.all (
+            n:
+            let
+              c = n.config;
+            in
+            c.networking.nftables.enable
+            && c.networking.firewall.package == pkgs.nftables
+            && !(c.systemd.services ? firewall)
+            && c.networking.nftables.tables ? nixos-fw
+            && !c.networking.nftables.flushRuleset
+            # nftables' interface wildcard is `*`; iptables' `+` would be a
+            # literal name, trusting no interface (Cilium's lxc*).
+            && lib.all (i: !lib.hasSuffix "+" i) c.networking.firewall.trustedInterfaces
+            # iptables (k3s', kube-router's, the native VPN's rules) stays
+            # readable on the node.
+            && lib.elem pkgs.iptables c.environment.systemPackages
+          ) (lib.attrValues lab.nixosConfigurations)
+        )
+        (
+          with labs;
+          [
+            default
+            cilium
+            no-kubernetes
+          ]
+        )
+      )
+      "firewall: every node's is nftables, in its own table (inet nixos-fw) that k3s' iptables rules (kube-router rewrites the whole filter table) never touch; the rest of the ruleset is never flushed; trusted interfaces use nftables' wildcard; the iptables command stays"
+    )
   ];
 
-  # The NodePort guard's firewall lines run again on what an older nixlab or
-  # a failed run left: a jump of another spec (before --ctdir), the chain
-  # still there. A fake iptables keeps the mangle FORWARD rules in a file;
-  # each run must leave exactly one jump per protocol and others' rules alone.
-  nodeport-guard-rerun =
+  # Every firewall table nixlab writes passes `nft --check` (the ruleset's
+  # build runs it): the cluster's (lan.restrictClusterPorts, Cilium), native
+  # apps' (containers' forward guard), the NAS', the UPS', the monitoring
+  # node's, the native VPN's and gateway's. Building them is the test.
+  nftables-rulesets =
     let
-      fw =
-        (mkTestLab {
-          overrides.lan = {
-            subnet = "192.168.50.0/24";
-            restrictClusterPorts = true;
-          };
-        }).nixosConfigurations.tworker.config.networking.firewall;
+      labsWith = with labs; [
+        default
+        multinode-vm
+        cilium
+        native-app-vm
+        native-apps
+        no-kubernetes
+        no-kubernetes-multi
+        nas
+        power
+        monitoring
+        tailscale
+      ];
+      rulesets = lib.concatMap (
+        lab:
+        map (n: lib.elemAt n.config.systemd.services.nftables.serviceConfig.ExecStart 1) (
+          lib.attrValues lab.nixosConfigurations
+        )
+      ) labsWith;
+      # Their nixlab parts, as written (no build needed to look).
+      text = lib.concatMapStrings (
+        lab:
+        lib.concatMapStrings (
+          n:
+          n.config.networking.firewall.extraInputRules
+          + lib.concatMapStrings (t: "table ${t.family} ${t.name} {\n${t.content}}\n") (
+            lib.attrValues n.config.networking.nftables.tables
+          )
+        ) (lib.attrValues lab.nixosConfigurations)
+      ) labsWith;
+    in
+    # What they cover (so a lab change can't quietly drop a case).
+    assert lib.all (t: lib.hasInfix t text) [
+      "table ip nixlab-nodeports"
+      "table inet nixlab-native"
+      "dport { 139, 445, 2049, 5357 }"
+      "dport 3493"
+      "dport { 9100, 9633 }"
+      "iifname \"wg0\""
+    ];
+    pkgs.runCommand "nftables-rulesets" { inherit rulesets; } "touch $out";
+
+  # Moving to the nftables firewall, a node's older iptables chains (NixOS'
+  # nixos-fw*, nixlab's NodePort and container-port guards) go: every jump
+  # to them, then the chain; k3s' own rules stay. A fake iptables keeps each
+  # table's rules in a file.
+  iptables-leftovers =
+    let
+      inherit (labs.default.nixosConfigurations.tworker.config.systemd.services.nftables) preStart;
       fakeIptables = pkgs.writeShellScript "iptables" ''
-        args="$*"
-        case "$args" in
-          "-w -t mangle -S FORWARD") echo "-P FORWARD ACCEPT"; cat "$RULES" ;;
-          "-w -t mangle -D FORWARD "*)
-            rule="-A ''${args#-w -t mangle -D }"
-            grep -qxF -- "$rule" "$RULES" || exit 1
-            grep -vxF -- "$rule" "$RULES" > "$RULES.new" || true
-            mv "$RULES.new" "$RULES" ;;
-          "-w -t mangle -I FORWARD "*) echo "-A ''${args#-w -t mangle -I }" >> "$RULES" ;;
-          "-w -t mangle -X nixlab-nodeports")
-            ! grep -q -- "-j nixlab-nodeports$" "$RULES" || exit 1
-            rm -f "$CHAIN" ;;
-          "-w -t mangle -N nixlab-nodeports") [ ! -e "$CHAIN" ] || exit 1; touch "$CHAIN" ;;
+        [ "$1 $2" = "-w -t" ] || exit 2
+        f=$ST/$(basename "$0")-$3
+        touch "$f"
+        op=$4
+        shift 4
+        case "$op" in
+          -S) cat "$f" ;;
+          -D)
+            grep -qxF -- "-A $*" "$f" || exit 1
+            grep -vxF -- "-A $*" "$f" > "$f.new" || true
+            mv "$f.new" "$f" ;;
+          -F) grep -v -- "^-A $1 " "$f" > "$f.new" || true; mv "$f.new" "$f" ;;
+          -X)
+            grep -qx -- "-N $1" "$f" || exit 1
+            ! grep -q -- "-j $1\$" "$f" || exit 1
+            grep -vx -- "-N $1" "$f" > "$f.new" || true
+            mv "$f.new" "$f" ;;
         esac
       '';
     in
-    pkgs.runCommand "nodeport-guard-rerun" { } ''
-      mkdir bin
+    pkgs.runCommand "iptables-leftovers" { } ''
+      mkdir bin state
       cp ${fakeIptables} bin/iptables
       cp ${fakeIptables} bin/ip6tables
-      export PATH=$PWD/bin:$PATH RULES=$PWD/rules CHAIN=$PWD/chain
-      touch "$CHAIN"
-      cat > "$RULES" <<'EOF'
-      -A FORWARD -p tcp -m conntrack --ctstate DNAT --ctorigdstport 30000:32767 -j nixlab-nodeports
-      -A FORWARD -m comment --comment "kube-proxy" -j KUBE-FORWARD
-      -A FORWARD -p udp -m conntrack --ctstate DNAT --ctorigdstport 30000:32767 --ctdir ORIGINAL -j nixlab-nodeports
+      export PATH=$PWD/bin:${pkgs.gnused}/bin:$PATH ST=$PWD/state
+      cat > state/iptables-filter <<'EOF'
+      -N nixos-fw
+      -N nixos-fw-accept
+      -N nixos-fw-log-refuse
+      -N nixos-fw-refuse
+      -N nixlab-native
+      -N KUBE-ROUTER-INPUT
+      -A INPUT -j KUBE-ROUTER-INPUT
+      -A INPUT -j nixos-fw
+      -A FORWARD -p tcp -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport 8080 -j nixlab-native
+      -A nixos-fw -i lo -j nixos-fw-accept
+      -A nixos-fw -j nixos-fw-log-refuse
+      -A nixos-fw-accept -j ACCEPT
+      -A nixos-fw-log-refuse -j nixos-fw-refuse
+      -A nixos-fw-refuse -j DROP
+      -A nixlab-native -j DROP
       EOF
-      sed -i 's/^ *//' "$RULES"
-      for run in 1 2 3; do
-        ${pkgs.runtimeShell} -e ${pkgs.writeText "extra-commands" fw.extraCommands}
-        for p in tcp udp; do
-          n=$(grep -c -- "-p $p .*-j nixlab-nodeports$" "$RULES" || true)
-          [ "$n" = 1 ] || { echo "run $run: $n $p jumps"; cat "$RULES"; exit 1; }
-        done
-        grep -q -- "-j KUBE-FORWARD$" "$RULES" || { echo "run $run: removed another rule"; exit 1; }
-        grep -q -- "--ctdir ORIGINAL" <(grep -- "-p tcp" "$RULES") || { echo "run $run: the old spec stayed"; exit 1; }
+      cat > state/iptables-mangle <<'EOF'
+      -N nixos-fw-rpfilter
+      -N nixlab-nodeports
+      -A PREROUTING -j nixos-fw-rpfilter
+      -A FORWARD -p udp -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport 30000:32767 -j nixlab-nodeports
+      -A nixlab-nodeports -j DROP
+      EOF
+      sed -i 's/^ *//' state/*
+      for run in 1 2; do
+        ${pkgs.runtimeShell} -e ${pkgs.writeText "pre-start" preStart}
+        if grep -h -- "nixos-\|nixlab-" state/*; then echo "run $run: left over (above)"; exit 1; fi
+        [ "$(cat state/iptables-filter)" = "$(printf '%s\n' '-N KUBE-ROUTER-INPUT' '-A INPUT -j KUBE-ROUTER-INPUT')" ] \
+          || { echo "run $run: k3s' rules changed"; cat state/iptables-filter; exit 1; }
       done
-      touch $out
-    '';
-
-  # With k3s running, the firewall's start and reload run NixOS' script
-  # again when it fails or leaves chains other than the reference (built
-  # where nothing else writes), up to 3 times, then fail; without k3s, the
-  # script runs once, as it is. A fake iptables keeps the chains in files.
-  firewall-retry =
-    let
-      unit = labs.default.nixosConfigurations.tworker.config.systemd.services.firewall.serviceConfig;
-      words = cmd: lib.splitString " " (lib.removePrefix "@" cmd);
-      retry = lib.head (words unit.ExecReload);
-      fakeIptables = pkgs.writeShellScript "iptables" ''
-        case "$*" in
-          "-w -D INPUT -j "*) exit 1 ;;
-          "-w -S "*) cat "$ST/$3" 2>/dev/null || { echo "iptables: No chain/target/match by that name." >&2; exit 1; } ;;
-        esac
-      '';
-      # The reference's namespace: chains of its own.
-      fakeUnshare = pkgs.writeShellScript "unshare" ''
-        export ST=$ST.ref
-        mkdir -p "$ST"
-        shift
-        exec "$@"
-      '';
-      good = pkgs.writeShellScript "good" ''
-        echo "-A INPUT -j nixos-fw" > "$ST/INPUT"
-        for c in nixos-fw nixos-fw-accept nixos-fw-log-refuse nixos-fw-refuse; do echo "-N $c" > "$ST/$c"; done
-        echo "-A nixos-fw -p tcp -m tcp --dport 22 -j nixos-fw-accept" >> "$ST/nixos-fw"
-      '';
-      # Its first run loses a rule to another writer, then runs as built.
-      flaky = pkgs.writeShellScript "flaky" ''
-        echo x >> "$ST/calls"
-        ${good}
-        if [ "$(wc -l < "$ST/calls")" = 1 ]; then echo "-N nixos-fw" > "$ST/nixos-fw"; fi
-      '';
-      broken = pkgs.writeShellScript "broken" ''
-        echo x >> "$ST/calls"
-        exit 1
-      '';
-    in
-    assert lib.hasSuffix "/bin/firewall-reload" (lib.elemAt (words unit.ExecReload) 2);
-    assert lib.hasSuffix "/bin/firewall-start" (lib.last (words unit.ExecReload));
-    assert lib.hasSuffix "/bin/firewall-start" (lib.elemAt (words unit.ExecStart) 2);
-    assert lib.hasInfix "nixlab-firewall-retry" retry && lib.head (words unit.ExecStart) == retry;
-    pkgs.runCommand "firewall-retry" { } ''
-      mkdir bin
-      cp ${fakeIptables} bin/iptables
-      cp ${fakeUnshare} bin/unshare
-      printf '#!${pkgs.runtimeShell}\necho "$K3S"\n' > bin/systemctl
-      chmod +x bin/systemctl
-      export PATH=$PWD/bin:$PATH ST=$PWD/state K3S=active
-      calls() { wc -l < state/calls; }
-      fresh() { rm -rf state state.ref; mkdir state; }
-
-      fresh
-      ${retry} ${flaky} ${good}
-      [ "$(calls)" = 2 ] || { echo "a lost rule wasn't run again"; exit 1; }
-      [ "$(cat state/nixos-fw | wc -l)" = 2 ]
-
-      fresh
-      if ${retry} ${broken} ${good}; then echo "a broken firewall passed"; exit 1; fi
-      [ "$(calls)" = 3 ]
-
-      fresh
-      K3S=inactive ${retry} ${flaky} ${good}
-      [ "$(calls)" = 1 ] || { echo "without k3s, the script should run once"; exit 1; }
       touch $out
     '';
 

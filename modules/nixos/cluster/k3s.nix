@@ -3,7 +3,6 @@
   lib,
   nixlab,
   config,
-  options,
   username,
   hostname,
   userVars,
@@ -203,10 +202,12 @@ in
     # cluster's own ports answer only lan.subnet: flannel's VXLAN is
     # unauthenticated (anyone reaching it could inject packets into the pod
     # network), and nothing else needs the others. NodePorts are DNATed to
-    # pods in PREROUTING, so they go through FORWARD, not the input rules:
-    # a FORWARD rule (below) keeps those to lan.subnet and the pod network.
-    # (Cilium handles them in eBPF, before iptables: there nixlab's own
-    # LoadBalancer Services have no NodePorts instead, nixidy.nix.)
+    # pods in PREROUTING, so they go through forward, not the input rules:
+    # a forward chain of nixlab's own (below) keeps those to lan.subnet and
+    # the pod network. (Cilium handles them in eBPF, before netfilter: there
+    # nixlab's own LoadBalancer Services have no NodePorts instead,
+    # nixidy.nix.) The firewall is nftables (base/configuration.nix), in
+    # tables k3s' iptables rules never rewrite.
     networking.firewall = {
       allowedTCPPorts = [
         22
@@ -225,147 +226,34 @@ in
           to = 32767;
         }
       ];
-      # The NodePort rules are removed first on every firewall start (they
-      # aren't in the NixOS firewall's chains), so turning the setting off
-      # takes them away. Every jump to the chain goes, whatever its exact
-      # spec (an older nixlab's included), and every line can run again on
-      # what a failed run left behind.
-      extraCommands = ''
-        iptables -w -t mangle -S FORWARD \
-          | sed -n 's/^-A \(.* -j nixlab-nodeports\)$/-D \1/p' \
-          | while read -r rule; do iptables -w -t mangle $rule || true; done
-        iptables -w -t mangle -F nixlab-nodeports 2>/dev/null || true
-        iptables -w -t mangle -X nixlab-nodeports 2>/dev/null || true
-      ''
-      + optionalString lanOnly ''
-        iptables -w -A nixos-fw -s ${vars.lan.subnet} -p tcp -m multiport --dports ${
-          concatMapStringsSep "," toString clusterTcp
-        },30000:32767 -j nixos-fw-accept
-        iptables -w -A nixos-fw -s ${vars.lan.subnet} -p udp -m multiport --dports ${
-          concatMapStringsSep "," toString clusterUdp
-        },30000:32767 -j nixos-fw-accept
-        # NodePorts: from lan.subnet (nodes masquerade pods' traffic to other
-        # nodes as their own) and the pod network (k3s' servicelb forwards
-        # to them from its pods); from anywhere else, dropped. In the mangle
-        # table, which comes before every filter rule (kube-router's network
-        # policy chains accept pod traffic in filter's FORWARD first).
-        iptables -w -t mangle -N nixlab-nodeports 2>/dev/null || iptables -w -t mangle -F nixlab-nodeports
-        iptables -w -t mangle -A nixlab-nodeports -s ${vars.lan.subnet} -j RETURN
-        iptables -w -t mangle -A nixlab-nodeports -s ${derived.gateway.podCidr} -j RETURN
-        iptables -w -t mangle -A nixlab-nodeports -j DROP
-        ${concatMapStrings
-          (p: ''
-            iptables -w -t mangle -I FORWARD -p ${p} -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport 30000:32767 -j nixlab-nodeports
-          '')
-          [
-            "tcp"
-            "udp"
-          ]
-        }
-      '';
+      extraInputRules =
+        let
+          from = proto: ports: ''
+            ip saddr ${vars.lan.subnet} ${proto} dport { ${
+              concatStringsSep ", " (map toString ports ++ [ "30000-32767" ])
+            } } accept
+          '';
+        in
+        mkIf lanOnly (from "tcp" clusterTcp + from "udp" clusterUdp);
       inherit (network.firewall) trustedInterfaces;
       # Strict reverse-path filtering drops asymmetric overlay/LB traffic.
       checkReversePath = network.firewall.checkReversePath or "loose";
     };
 
-    # k3s' network policy controller (kube-router) rewrites the whole filter
-    # table: it saves it, works out its own chains, then restores all of it
-    # (iptables-restore without --noflush). Whatever the NixOS firewall
-    # changed in between is undone: a reload that runs then fails ("Chain
-    # 'nixos-fw-accept' does not exist", "Chain already exists") and leaves
-    # the firewall stopped, or "succeeds" with rules missing, or on top of
-    # the restored copy (two jumps to nixos-fw: every later reload fails, its
-    # script deletes only one). No lock covers that window (the xtables lock
-    # is per command, and iptables-nft ignores it). So the firewall's chains
-    # are also built in a network namespace of their own, where nothing
-    # else writes, as a reference; each run starts from what the script can
-    # handle (a restored copy's extra jumps gone), and runs again when it
-    # fails or its chains differ from the reference, right away or a moment
-    # later (k3s running), up to 3 times. A config that is broken fails all
-    # three, as visibly as before; each failed attempt says why.
-    systemd.services.firewall.serviceConfig =
-      let
-        fw = config.networking.firewall;
-        # The NixOS firewall's own scripts, from its definition (they aren't
-        # exposed otherwise).
-        upstream =
-          (findFirst (d: hasSuffix "/firewall-iptables.nix" d.file)
-            (throw "modules/nixos/cluster/k3s.nix: NixOS' firewall service definition not found")
-            options.systemd.services.definitionsWithLocations
-          ).value.firewall.serviceConfig;
-        script = cmd: head (splitString " " (removePrefix "@" cmd));
-        # (The IPv4 chains only: k3s' controller restores the IPv6 table only
-        # on a dual-stack cluster, which nixlab doesn't set up.)
-        retry = pkgs.writeShellScript "nixlab-firewall-retry" ''
-          # $1: the NixOS firewall script to run (start or reload); $2: its
-          # start script. (iptables: on the service's PATH.)
-          run=$1
-          start=$2
-          # Without k3s (booting, or another network stack's node): no other
-          # writer, NixOS' script as it is.
-          case $(systemctl is-active k3s.service) in
-            active | activating | reloading) ;;
-            *) exec "$run" ;;
-          esac
-          PATH=$PATH:${
-            makeBinPath [
-              pkgs.util-linux
-              pkgs.diffutils
-            ]
-          }
-          chains() {
-            iptables -w -S INPUT | grep -x -- "-A INPUT -j nixos-\(fw\|drop\)"
-            for c in nixos-fw nixos-fw-accept nixos-fw-log-refuse nixos-fw-refuse; do
-              iptables -w -S "$c" 2>&1
-            done
-          }
-          export -f chains
-          # Built once, after the first run (no reload waits for it).
-          reference() {
-            [ -n "''${ref+set}" ] && return 0
-            ref=$(unshare --net ${pkgs.runtimeShell} -c '"$0" >/dev/null 2>&1 && chains' "$start") \
-              || { ref=""; echo "nixlab: the firewall's start script fails on its own too" >&2; }
-            return 0
-          }
-          # A restored copy's jumps the script can't undo: to nixos-drop (a
-          # reload's guard, dropping everything), and a second to nixos-fw.
-          normalize() {
-            while iptables -w -D INPUT -j nixos-drop 2>/dev/null; do :; done
-            while [ "$(iptables -w -S INPUT | grep -cx -- "-A INPUT -j nixos-fw")" -gt 1 ]; do
-              iptables -w -D INPUT -j nixos-fw || break
-            done
-          }
-          # Prints how the chains differ from the reference, if they do.
-          whole() {
-            [ -n "$ref" ] || { echo "no reference"; return 1; }
-            diff <(echo "$ref") <(chains) | grep "^[<>]" | head -n 5 | tr "\n" " " | grep . && return 1
-            return 0
-          }
-          for attempt in 1 2 3; do
-            normalize
-            if ! "$run"; then
-              why="$run failed (its error is above)"
-            elif reference && ! why=$(whole); then
-              why="not as built: $why"
-            else
-              # A restore from a copy taken during the run lands a moment
-              # later: look again once it would have.
-              sleep 2
-              if why=$(whole); then exit 0; fi
-              why="changed right after: $why"
-            fi
-            echo "nixlab: firewall attempt $attempt: $why (another iptables writer, k3s' network policy controller, can undo it mid-run)" >&2
-            sleep 1
-          done
-          echo "nixlab: the firewall failed 3 times" >&2
-          exit 1
-        '';
-        start = script upstream.ExecStart;
-      in
-      mkIf (fw.enable && fw.backend == "iptables") {
-        ExecStart = mkForce "@${retry} firewall-start ${start} ${start}";
-        ExecReload = mkForce "@${retry} firewall-reload ${script upstream.ExecReload} ${start}";
-      };
+    # NodePorts: from lan.subnet (nodes masquerade pods' traffic to other
+    # nodes as their own) and the pod network (k3s' servicelb forwards to
+    # them from its pods); from anywhere else, dropped. A drop in any
+    # nftables chain is final, whatever k3s' own chains accept. Turning the
+    # setting off removes the table (nftables deletes the tables it made).
+    networking.nftables.tables.nixlab-nodeports = mkIf lanOnly {
+      family = "ip";
+      content = ''
+        chain forward {
+          type filter hook forward priority filter; policy accept;
+          meta l4proto { tcp, udp } ct status dnat ct direction original ct original proto-dst 30000-32767 ip saddr != { ${vars.lan.subnet}, ${derived.gateway.podCidr} } drop
+        }
+      '';
+    };
 
     services = {
       openiscsi = {

@@ -36,6 +36,7 @@ let
       installerImage = installerStub;
     }).reinstall;
   fakeSsh = pkgs.writeShellScript "fake-ssh" ''
+    set -- "''${@:1:$#-1}" "$(${testLib.sshCommand} "''${@: -1}")"
     echo "$*" >> "$HOME/ssh.log"
     case "$*" in
       *grub-probe*) echo cryptodisk ;;
@@ -46,10 +47,62 @@ let
       *) cat >> "$HOME/ssh.log" ;;
     esac
   '';
+  # A whole run, for an unencrypted tworker: a stand-in ssh that answers
+  # the installer's hostname, runs the readiness question with a real bash
+  # (k3s answers True only to the jsonpath as one word), and records and
+  # accepts everything else; install is a stand-in too.
+  reinstallPlain =
+    (mkTools {
+      vars = baseVars;
+      installerImage = installerStub;
+    }).reinstall;
+  readyNode = pkgs.symlinkJoin {
+    name = "ready-node";
+    paths = [
+      (pkgs.writeShellScriptBin "sudo" ''exec "$@"'')
+      (pkgs.writeShellScriptBin "k3s" ''
+        if [ "$#" = 6 ] && [ "$6" = 'jsonpath={.status.conditions[?(@.type=="Ready")].status}' ]; then echo True; fi
+      '')
+    ];
+  };
+  runSsh = pkgs.writeShellScript "fake-ssh" ''
+    cmd=$(${testLib.sshCommand} "''${@: -1}")
+    echo "$cmd" >> "$HOME/ssh.log"
+    case $cmd in
+      hostname) echo nixlab-installer ;;
+      *"kubectl get node "*) PATH=${readyNode}/bin:$PATH exec ${pkgs.bash}/bin/bash -c "$cmd" ;;
+      *) cat > /dev/null ;;
+    esac
+  '';
+  fakeInstall = pkgs.writeShellScript "fake-install" ''echo "install $*" >> "$HOME/ssh.log"'';
   # Where the run stops: building iPXE (no Nix in the sandbox).
   fakeNix = pkgs.writeShellScriptBin "nix" ''echo "nix $*" >> "$HOME/ssh.log"; exit 3'';
 in
-{
+testLib.withFishLogin [ "tool-reinstall" "tool-reinstall-run" ] {
+  tool-reinstall-run = testLib.mkSandboxTest {
+    name = "reinstall-run";
+    runtimeInputs = [ reinstallPlain ];
+    setup = ''
+      mkdir repo && cd repo && touch flake.nix vars.nix
+      export NIXLAB_SSH=${runSsh} NIXLAB_INSTALL=${fakeInstall}
+    '';
+    steps = [
+      {
+        desc = "a whole run: installed, then Ready as the master's kubectl sees it (the jsonpath one word for the node's bash), then its old Longhorn disk forgotten";
+        succeed = ''
+          nixlab-reinstall tworker --yes </dev/null >out 2>&1 || { cat out; exit 1; }
+          grep -F 'Reinstalled tworker' out
+          grep -n . $HOME/ssh.log > log
+          line() { grep -F "$1" log | head -1 | cut -d: -f1; }
+          [ "$(line 'install tworker root@')" -lt "$(line 'kubectl get node tworker')" ]
+          [ "$(line 'kubectl get node tworker')" -lt "$(line 'nixlab-longhorn-reset-node tworker --yes')" ]
+          # (Ready at once: asked once in the wait, once to confirm.)
+          [ "$(grep -c 'kubectl get node tworker' log)" = 2 ]
+        '';
+      }
+    ];
+  };
+
   tool-reinstall = testLib.mkSandboxTest {
     name = "reinstall";
     runtimeInputs = [
@@ -107,8 +160,13 @@ in
           grep -c 'sudo tee /persist/nixlab-netboot/bzImage' $HOME/ssh.log >/dev/null
           grep -c '^nix build' $HOME/ssh.log >/dev/null
           [ "$(grep -c nixlab-installer/ $HOME/ssh.log)" = 0 ]
+          # Its port opens in the server's firewall (either NixOS backend: no
+          # iptables chain names), and closes with the rest when the run ends.
+          grep -c 'sudo nixos-firewall-tool open tcp [0-9]' $HOME/ssh.log >/dev/null
+          [ "$(grep -c iptables $HOME/ssh.log)" = 0 ]
           # The server stops serving it when the run ends.
           grep -c 'systemctl stop nixlab-netboot' $HOME/ssh.log >/dev/null
+          grep -c 'sudo nixos-firewall-tool reset' $HOME/ssh.log >/dev/null
         '';
       }
       {

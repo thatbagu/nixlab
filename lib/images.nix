@@ -1,14 +1,37 @@
-# The images nixlab runs (pins/images.nix), and their parts for Helm values;
-# the Helm charts' own images by digest (pins/chart-images.nix), but those
-# pins/chart-images-unpinned.nix names.
-{ lib }:
+# The images nixlab runs (pins/default.nix images, lib/pins.nix), and their
+# parts for Helm values; the Helm charts' own images by digest (the entries
+# with from = "chart:...", and any other pinned image a chart renders as is),
+# but those with byDigest = false. A homelab repo's pins (userPinsDir) lay
+# over nixlab's.
+{
+  lib,
+  userPinsDir ? null,
+}:
 
 let
-  chartImages = import ../pins/chart-images.nix;
-  chartImagesUnpinned = import ../pins/chart-images-unpinned.nix;
+  pins = (import ./pins.nix { inherit lib; }).merged userPinsDir;
+  noDigest = ref: lib.head (lib.splitString "@" ref);
+  entries = lib.filterAttrs (_: i: i.from != "test") pins.images;
+  # What a chart renders (its image without a digest) -> the digest pinned
+  # for it.
+  chartImages = lib.listToAttrs (
+    lib.concatMap (
+      i:
+      let
+        m = builtins.match "([^@]+)@(sha256:[0-9a-f]{64})" i.ref;
+      in
+      lib.optional (i.byDigest && m != null) (lib.nameValuePair (lib.head m) (lib.last m))
+    ) (lib.attrValues entries)
+  );
+  # The repositories whose images run by tag (byDigest = false), each with why.
+  chartImagesUnpinned = lib.listToAttrs (
+    map (i: lib.nameValuePair (noDigest i.ref) i.why) (
+      lib.filter (i: !i.byDigest) (lib.attrValues entries)
+    )
+  );
 
   # Whether an image runs by tag, never by digest: its repository (without
-  # the tag) is in pins/chart-images-unpinned.nix.
+  # the tag) is one with byDigest = false.
   runsByTag =
     image:
     let
@@ -57,7 +80,7 @@ let
     in
     if path == null then null else lib.attrByPath path null obj;
 
-  # "image" as the chart renders it, with its digest (pins/chart-images.nix)
+  # "image" as the chart renders it, with its digest (chartImages)
   # when it has none yet and isn't one that runs by tag.
   pinImage =
     image:
@@ -65,6 +88,80 @@ let
       image
     else
       "${image}@${chartImages.${image}}";
+  # Every container of a pod spec found anywhere in an object (a workload's
+  # template, a Pod, a custom resource that carries one): containers, init
+  # containers and ephemeral containers.
+  containersIn =
+    v:
+    if builtins.isAttrs v then
+      lib.concatMap (
+        k:
+        let
+          x = v.${k};
+        in
+        if
+          lib.elem k [
+            "containers"
+            "initContainers"
+            "ephemeralContainers"
+          ]
+          && builtins.isList x
+        then
+          lib.filter builtins.isAttrs x
+        else
+          containersIn x
+      ) (lib.attrNames v)
+    else if builtins.isList v then
+      lib.concatMap containersIn v
+    else
+      [ ];
+  # An image reference among a container's words (its environment's values,
+  # args and command split at spaces, "=" and ","): a repository path with a
+  # "/" and a tag or a digest. A component that starts other images itself
+  # names them so (Longhorn's --engine-image, the Prometheus operator's
+  # --prometheus-config-reloader, CSI sidecars in environment variables).
+  isImageRef =
+    w:
+    builtins.match "([a-z0-9.-]+(:[0-9]+)?/)?[a-z0-9]+([._-]+[a-z0-9]+)*(/[a-z0-9]+([._-]+[a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9._-]*)?(@sha256:[0-9a-f]{64})?" w
+    != null
+    && builtins.match ".*/[^/]*[:@][^/]*" w != null;
+  wordsOf =
+    c:
+    lib.concatMap
+      (s: lib.filter (w: builtins.isString w && w != "") (builtins.split "[[:space:]=,]+" s))
+      (
+        lib.filter builtins.isString (
+          map (e: e.value or null) (c.env or [ ]) ++ (c.args or [ ]) ++ (c.command or [ ])
+        )
+      );
+  # A Helm chart's test (helm test): it never runs in the cluster.
+  isHelmTest = obj: lib.hasPrefix "test" (obj.metadata.annotations."helm.sh/hook" or "");
+  # "registry/repository:tag[@sha256:...]" in full, as k3s names an image it
+  # has: Docker Hub's with docker.io/ (its official images under library/),
+  # the tag "latest" when there's none.
+  normalizeImage =
+    ref:
+    let
+      m = builtins.match "([^@]+)(@sha256:[0-9a-f]{64})?" ref;
+      base = lib.head m;
+      digest = if lib.last m == null then "" else lib.last m;
+      parts = lib.splitString "/" base;
+      first = lib.head parts;
+      hasRegistry =
+        lib.length parts > 1 && (lib.hasInfix "." first || lib.hasInfix ":" first || first == "localhost");
+      full =
+        if first == "docker.io" && lib.length parts == 2 then
+          "docker.io/library/${lib.last parts}"
+        else if hasRegistry then
+          base
+        else if lib.length parts == 1 then
+          "docker.io/library/${base}"
+        else
+          "docker.io/${base}";
+      tagged = if builtins.match ".*/[^/]*:[^/]*" full != null then full else "${full}:latest";
+    in
+    tagged + digest;
+
   pinContainers = map (c: if c ? image then c // { image = pinImage c.image; } else c);
   pinPodSpec =
     spec:
@@ -77,7 +174,12 @@ let
     );
 in
 {
-  images = import ../pins/images.nix;
+  # images.<name>: each pinned image's "registry/repository:tag@sha256:..."
+  # (the VM tests' own fixtures aside: testImages).
+  images = lib.mapAttrs (_: i: i.ref) entries;
+  testImages = lib.mapAttrs' (n: i: lib.nameValuePair (lib.removePrefix "test-" n) i.ref) (
+    lib.filterAttrs (_: i: i.from == "test") pins.images
+  );
   inherit chartImages chartImagesUnpinned runsByTag;
 
   # registry, repository, version (the tag) and tag (with its digest, as
@@ -116,12 +218,32 @@ in
       ]
     );
 
+  inherit normalizeImage;
+
+  # Every image an object makes the cluster pull, in full (normalizeImage):
+  # its containers' (init and ephemeral ones too, in any pod spec it has),
+  # the Prometheus operator's resources' spec.image, and the images its
+  # containers name in their environment, args or command (isImageRef), for
+  # a component that starts them itself. None for a Helm chart's test.
+  pulledImages =
+    obj:
+    if isHelmTest obj || (obj.kind or "") == "CustomResourceDefinition" then
+      [ ]
+    else
+      let
+        containers = containersIn (obj.spec or { });
+      in
+      map normalizeImage (
+        lib.optional (isOperatorResource obj) obj.spec.image
+        ++ lib.filter builtins.isString (map (c: c.image or null) containers)
+        ++ lib.filter isImageRef (lib.concatMap wordsOf containers)
+      );
+
   # An object with its images pinned by digest: each one without a digest
-  # that pins/chart-images.nix has (the charts' own images, as rendered)
-  # gets "@sha256:..." (`nix run .#update -- chart-images` keeps that file
-  # current). Any other image is left as it is, and so are those that run
-  # by tag (pins/chart-images-unpinned.nix: their component compares them
-  # with a tag as strings).
+  # that pins/default.nix pins (the charts' own images, as rendered: `nix
+  # run .#fix` keeps them) gets "@sha256:...". Any other image is left as
+  # it is, and so are those that run by tag (byDigest = false: their
+  # component compares them with a tag as strings).
   pinChartImages =
     obj:
     let

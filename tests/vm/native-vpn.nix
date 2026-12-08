@@ -140,7 +140,7 @@ mkVmTest {
         # What went wrong, from the machines that are up (execute() would
         # boot one that isn't).
         for m, cmd in [
-            (tmaster, "wg show; iptables -S FORWARD; iptables -S NIXLAB-WG-PEERS; iptables -S nixos-fw | grep wg0; journalctl -u caddy --no-pager | tail -20"),
+            (tmaster, "wg show; iptables -S FORWARD; iptables -S NIXLAB-WG-PEERS; nft list chain inet nixos-fw input-allow | grep wg0; journalctl -u caddy --no-pager | tail -20"),
             (alice, "wg show"),
             (bob, "wg show"),
         ]:

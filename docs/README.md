@@ -83,7 +83,7 @@ Without Kubernetes, Caddy, Pi-hole, WireGuard, Prometheus and Gatus run directly
 
 **Checked before it ships.** Mistakes in `vars.nix` fail `nix flake check` with a message (a malformed address, single sign-on without the VPN), and CI builds every node and renders every manifest before anything reaches a machine.
 
-**Pinned all the way down.** NixOS, k3s and every input in `flake.lock`, Helm charts by hash, images by digest: nixlab's own and the charts' (each chart image the renders use gets its digest from `pins/chart-images.nix`, which the update tool keeps current). The same commit builds the same system.
+**Pinned all the way down.** NixOS, k3s and every input in `flake.lock`, Helm charts by hash, images by digest: nixlab's own and the charts' (each chart image the renders use gets its digest from `pins/default.nix`, which `nix run .#fix` keeps current). The same commit builds the same system.
 
 **Hermetic end-to-end tests.** The NixOS test driver boots real multi-node clusters in QEMU, offline, with images preloaded by digest: a master powered off under HA, installs onto blank disks through the real `install` tool, encrypted installs unlocked by a software TPM, backup restores, a UPS power cut. See [Testing & CI](./testing.md).
 
