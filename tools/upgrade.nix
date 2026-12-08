@@ -108,7 +108,11 @@ mkTool {
           }
         ''
     }
+    # main (read once) and poll: only for nodes that deploy continuously
+    # (comin); a lab without one never reads them.
+    # shellcheck disable=SC2034
     done_any=0 main=""
+    # shellcheck disable=SC2034
     poll=''${NIXLAB_POLL:-10}
     ${lib.concatStrings (
       lib.imap0 (i: n: ''
