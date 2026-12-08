@@ -1,14 +1,7 @@
 # promtool unit tests for modules/core/monitoring/rules-essential.nix
 # (given the scrape jobs "longhorn" and "cert-manager": tests/unit/monitoring.nix).
 let
-  # input_series from { "<series>" = "<values>"; } (promtool loads them all
-  # before evaluating: their order doesn't matter).
-  series = s: builtins.attrValues (builtins.mapAttrs (series: values: { inherit series values; }) s);
-  # A rule test expecting one alert, with these labels and annotations.
-  fires = eval_time: alertname: exp_labels: exp_annotations: {
-    inherit eval_time alertname;
-    exp_alerts = [ { inherit exp_labels exp_annotations; } ];
-  };
+  inherit (import ./lib.nix) series fires;
 in
 {
   rule_files = [ "rules.yaml" ];
