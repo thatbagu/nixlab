@@ -1,9 +1,10 @@
 # nixlab replace-node <old> <new> <target> [--disk /dev/...] [--no-wait]
-#   [--yes] [--dry-run]: put a new machine in place of a node, e.g. a dead
-# one. The old node is drained (from another master), its entry in vars.nix
-# becomes the new one's (same role, tags, disk), the new machine is
-# installed (nixlab install), and once it's Ready the old node
-# object and its Longhorn disk are forgotten. <target>: root@<its IP>.
+#   [--yes] [--dry-run] [--no-commit]: put a new machine in place of a node,
+# e.g. a dead one. The old node is drained (from another master), its entry
+# in vars.nix becomes the new one's (same role, tags, disk), the new machine
+# is installed (nixlab install), the change committed and pushed
+# (--no-commit: not), and once it's Ready the old node object and its
+# Longhorn disk are forgotten. <target>: root@<its IP>.
 {
   pkgs,
   lib,
@@ -12,6 +13,8 @@
   mkTool,
   sshHelpers,
   varsPath,
+  hostsDir,
+  saveHelpers,
   ...
 }:
 
@@ -77,17 +80,18 @@ mkTool {
     openssh
   ];
   text = ''
-    usage() { echo "usage: nixlab replace-node <old> <new> <root@IP> [--disk /dev/sda] [--no-wait] [--yes] [--dry-run]" >&2; exit 2; }
+    usage() { echo "usage: nixlab replace-node <old> <new> <root@IP> [--disk /dev/sda] [--no-wait] [--yes] [--dry-run] [--no-commit]" >&2; exit 2; }
     old=''${1:-}; new=''${2:-}; target=''${3:-}
     [[ -n "$old" && -n "$new" && -n "$target" ]] || usage
     shift 3
-    disk="" wait=1 yes=0 dry=0
+    disk="" wait=1 yes=0 dry=0 no_commit=0
     while [[ $# -gt 0 ]]; do
       case "$1" in
         --disk) disk=''${2:?--disk needs a device}; shift ;;
         --no-wait) wait=0 ;;
         --yes) yes=1 ;;
         --dry-run) dry=1 ;;
+        --no-commit) no_commit=1 ;;
         *) usage ;;
       esac
       shift
@@ -133,6 +137,7 @@ mkTool {
       echo "  - drain $oldHost (on $master)"
       echo "  - in $file: replace $oldKey's entry with $new ($address)"
       echo "  - install $new: nixlab install $new $target --yes"
+      [[ $no_commit == 1 ]] || echo "  - commit and push $file and ${hostsDir}/$new/"
       [[ $wait == 1 ]] && echo "  - wait for $new to be Ready"
       echo "  - delete the node $oldHost from the cluster${
         if k8s.layers.longhorn then ", and forget its Longhorn disk" else ""
@@ -150,6 +155,8 @@ mkTool {
       || echo "    couldn't drain $oldHost (gone already?): going on" >&2
 
     echo "==> $file: $oldKey becomes $new"
+    ${saveHelpers}
+    save_check "$file" "${hostsDir}/$new"
     sed -i "''${lines}d" "$file"
     newEntry=$(printf '    %s = { hostname = "%s"; master = %s; disk = "%s"; tags = [ %s ]; address = "%s";%s };' "$new" "$new" "$isMaster" "$disk" "$tags" "$address" "$extraNix")
     # After the first "nodes = {", whatever its indentation (awk: the entry
@@ -161,8 +168,10 @@ mkTool {
     echo "==> Installing $new"
     # A fresh evaluation, which knows the new node. (NIXLAB_INSTALL: the
     # tests' stand-in.)
-    if [[ -n "''${NIXLAB_INSTALL:-}" ]]; then "$NIXLAB_INSTALL" "$new" "$target" --yes
-    else nix run .#install -- "$new" "$target" --yes; fi
+    if [[ -n "''${NIXLAB_INSTALL:-}" ]]; then "$NIXLAB_INSTALL" "$new" "$target" --yes --no-commit
+    else nix run .#install -- "$new" "$target" --yes --no-commit; fi
+    saved=0
+    save "nodes: replace $old with $new" "$file" "${hostsDir}/$new" || saved=$?
 
     if [[ $wait == 1 ]]; then
       echo "==> Waiting for $new to be Ready"
@@ -178,6 +187,7 @@ mkTool {
       on "$master" "sudo nixlab-longhorn-reset-node $oldHost --yes" >/dev/null 2>&1 \
         || echo "    Longhorn: on a master, nixlab-longhorn-reset-node $oldHost" >&2
     ''}
-    echo "Done: $new replaced $old. Commit $file."
+    echo "Done: $new replaced $old."
+    exit "$saved"
   '';
 }

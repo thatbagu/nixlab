@@ -1,6 +1,6 @@
 # What the tools need to know about the apps, from the render: each native
-# app (exec) with the systemd unit it runs as, each Kubernetes app's
-# volumes and its workload (exec), and every route (routes). With pkgs and
+# app (logs, backup) with the systemd unit it runs as, each Kubernetes app's
+# volumes and its workload (logs), and every route (routes). With pkgs and
 # userVars, NixOS-module apps (native ones, and the catalog's on Kubernetes)
 # also get nativeDirs: each state path as their node keeps it
 # (lib/native-state.nix: DynamicUser services under /var/lib/private).
@@ -102,7 +102,7 @@ in
       }
     ) config.applications
   );
-  # The workload each app on Kubernetes runs as (exec): the Deployment or
+  # The workload each app on Kubernetes runs as (logs): the Deployment or
   # StatefulSet named like the app, else labelled with its name, else the
   # first; kind as kubectl takes it (deploy, sts); its container named like
   # it (webApp's), else the first (not a sidecar or an init container).
@@ -129,6 +129,9 @@ in
         }
     ) config.applications
   );
+  # Per namespace with an app of nixlab's: whether it's isolated and who
+  # gets in (modules/k8s/isolation.nix; routes).
+  isolation = config.nixlab.isolationReport or [ ];
   # Every HTTPRoute, and every vpn app (served by the VPN, without one): its
   # hosts, who reaches it (exposure), the app, where it runs (and how: a
   # NixOS image is kind "nixos-image"), its volumes

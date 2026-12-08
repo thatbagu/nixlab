@@ -24,39 +24,17 @@
 #   No reboots: a new kernel waits for the next one.
 let
   vars = userVars;
-  cfg = {
-    enable = true;
-    mode = "nightly";
-    pollSeconds = 60;
-    staggerSeconds = 60;
-    time = "03:30";
-    spacingMinutes = 15;
-    waitMinutes = 120;
-    drainMinutes = 15;
-    imageSwitch = true;
-    allowReboot = true;
-    rebootWindow = {
-      lower = "03:00";
-      upper = "06:00";
-    };
-  }
-  // vars.autoUpgrade;
+  # Typed, with their defaults (modules/vars/options.nix).
+  cfg = vars.autoUpgrade;
 
+  nodesLib = import ../../../../lib/nodes.nix { inherit lib; };
   # Master first, then the workers by name; each starts spacingMinutes later.
-  order = lib.sort (a: b: if a.master != b.master then a.master else a.hostname < b.hostname) (
-    lib.attrValues vars.nodes
-  );
+  order = nodesLib.upgradeOrder vars;
   position = lib.lists.findFirstIndex (n: n.hostname == hostname) 0 order;
 
-  toMinutes =
-    t:
-    let
-      p = map lib.toIntBase10 (lib.splitString ":" t);
-    in
-    builtins.elemAt p 0 * 60 + builtins.elemAt p 1;
   pad = n: lib.fixedWidthString 2 "0" (toString n);
-  fromMinutes = m: "${pad (lib.mod (m / 60) 24)}:${pad (lib.mod m 60)}";
-  start = fromMinutes (toMinutes cfg.time + position * cfg.spacingMinutes);
+  startMinute = nodesLib.upgradeStart vars position;
+  start = "${pad (startMinute / 60)}:${pad (lib.mod startMinute 60)}";
 
   # The flake names each node's configuration after its key in nodes, which
   # can differ from its hostname.

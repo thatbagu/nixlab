@@ -85,7 +85,7 @@ let
   nasAddress = (nixlab.nodes.byRef userVars (nasCfg.node or null)).address or "";
   nasPath =
     a: path:
-    "/${nasCfg.pool.name or "tank"}/apps/${a.name}/${
+    "/${nasCfg.pool.name}/apps/${a.name}/${
       lib.replaceStrings [ "/" ] [ "-" ] (lib.removePrefix "/" path)
     }";
   unitName = a: lib.removeSuffix ".service" (unitOf a);
@@ -183,7 +183,7 @@ let
   retireDir =
     e: path:
     if e.stateOn == "nas" then
-      "/${nasCfg.pool.name or "tank"}/apps/${e.name}/${pathAsName path}"
+      "/${nasCfg.pool.name}/apps/${e.name}/${pathAsName path}"
     else if e.nixos != null then
       "/persist${
         nixlab.nativeState.persisted (nixlab.nativeState.dynamicStateDirs retireeServices.${e.name}) path
@@ -315,6 +315,102 @@ let
       }
     ) (backupPaths a)
   ) backedUp;
+  # One app's restore (nixlab restore <app> from your machine runs it here):
+  # the app stopped, each backed-up path emptied and filled from its latest
+  # snapshot (or the last one before --as-of), owned as its takeover would
+  # be, the app started again.
+  restorePaths =
+    a:
+    let
+      kept = lib.subtractLists a.noBackup a.state;
+    in
+    map (p: {
+      inherit p;
+      dir = if a.nixos == null then dataDir a p else persisted a p;
+      repo = repoOf a p;
+      owner = takeoverOwner a p;
+    }) kept
+    ++ lib.optionals (a.nixos == null) (
+      map (v: {
+        p = v;
+        dir = volumeDir a v;
+        repo = volumeRepoOf a v;
+        owner = "";
+      }) (composeVolumes a)
+    );
+  restoreApp = pkgs.writeShellApplication {
+    name = "nixlab-restore-app";
+    runtimeInputs = with pkgs; [
+      restic
+      jq
+      coreutils
+      findutils
+      systemd
+    ];
+    text = ''
+      usage() { echo "usage: nixlab-restore-app <app> [--as-of <time>] [--path <state path>]" >&2; exit 2; }
+      app=''${1:-}; [[ -n "$app" ]] || usage; shift
+      asOf="" only=""
+      while [[ $# -gt 0 ]]; do
+        case "$1" in
+          --as-of) asOf=''${2:-}; [[ -n "$asOf" ]] || usage; shift 2 ;;
+          --path) only=''${2:-}; [[ -n "$only" ]] || usage; shift 2 ;;
+          *) usage ;;
+        esac
+      done
+      cutoff=""; [[ -z "$asOf" ]] || cutoff=$(date -d "$asOf" +%s)
+      set -a
+      # shellcheck disable=SC1091
+      . ${config.sops.templates."native-restic-s3.env".path}
+      set +a
+      export RESTIC_PASSWORD_FILE=${config.sops.secrets.native-restic-password.path} RESTIC_CACHE_DIR=/var/cache/nixlab-restic
+      case "$app" in
+        ${lib.concatMapStrings (a: ''
+          ${lib.escapeShellArg a.name})
+            units=(${lib.escapeShellArgs (unitsOf a)})
+            paths=${
+              lib.escapeShellArg (
+                lib.concatMapStrings (p: "${p.p}|${p.dir}|${p.repo}|${p.owner}\n") (restorePaths a)
+              )
+            } ;;
+        '') backedUp}
+        *) echo "$app isn't a native app backed up on this node." >&2; exit 2 ;;
+      esac
+      # Each path's snapshot first: nothing is touched if one is missing.
+      plan=()
+      while IFS='|' read -r path dir repo owner; do
+        [[ -n "$dir" ]] || continue
+        [[ -z "$only" || "$only" == "$path" ]] || continue
+        r=${lib.escapeShellArg b.appsRepository.base}/$repo
+        id=""
+        while read -r sid time; do
+          if [[ -z "$cutoff" ]] || (( $(date -d "$time" +%s) <= cutoff )); then id=$sid; fi
+        done < <(restic -r "$r" snapshots --json --tag nixlab-backup </dev/null | jq -r 'sort_by(.time)[] | "\(.short_id) \(.time)"')
+        [[ -n "$id" ]] || { echo "$app: no backup of $dir''${asOf:+ before $asOf} ($r)" >&2; exit 1; }
+        plan+=("$dir|$r|$owner|$id")
+      done <<<"$(printf "%b" "$paths")"
+      [[ ''${#plan[@]} -gt 0 ]] || { echo "$app has no backed-up path ''${only:-at all}." >&2; exit 2; }
+      stopped=()
+      for u in "''${units[@]}"; do
+        if systemctl is-active --quiet "$u"; then stopped+=("$u"); systemctl stop "$u"; fi
+      done
+      restart() { if [[ ''${#stopped[@]} -gt 0 ]]; then systemctl start --no-block "''${stopped[@]}" || true; fi; }
+      trap restart EXIT
+      for p in "''${plan[@]}"; do
+        IFS='|' read -r dir r owner id <<<"$p"
+        echo "restoring $dir from snapshot $id ..."
+        mkdir -p "$dir"
+        find "$dir" -mindepth 1 -delete
+        restic -r "$r" restore "$id" --target "$dir" </dev/null
+        case $owner in
+          "") ;;
+          systemd) chown 0:0 "$dir" ;;
+          *) chown -R "$owner" "$dir" ;;
+        esac
+      done
+      echo "restored $app; starting it again"
+    '';
+  };
   needsCreds = backups && (backedUp != [ ] || takeovers != [ ] || retirees != [ ]);
 
   # sops-nix secret names for an app's Secret keys, and backup keys.
@@ -509,6 +605,19 @@ in
                   key = "stringData/${ref.key}";
                 }
               ) a.secretEnv
+              # Keys as files (a catalog entry's secrets): root's, at
+              # /run/secrets/<name>, where its app.secretFiles points. A
+              # new value restarts its main unit (on Kubernetes its pod
+              # rolls).
+              ++ lib.mapAttrsToList (
+                n: ref:
+                lib.nameValuePair n {
+                  sopsFile = secretFile a.namespace ref.secret;
+                  format = "yaml";
+                  key = "stringData/${ref.key}";
+                  restartUnits = [ (unitOf a) ];
+                }
+              ) a.secretFiles
             ) mine
           );
           sops.templates = lib.listToAttrs (
@@ -573,8 +682,12 @@ in
                     pkgs.coreutils
                   ];
                   script = backupScript a;
+                  # Only what changed is uploaded (minutes); the app is
+                  # stopped meanwhile, so a run still going after 6 hours
+                  # is stopped, and the app started again (its trap).
                   serviceConfig = resticService // {
                     Type = "oneshot";
+                    TimeoutStartSec = "6h";
                   };
                 }
               ) backedUp
@@ -594,7 +707,9 @@ in
               ) backedUp
             )
           );
-          environment.systemPackages = lib.mkIf backups resticWrappers;
+          environment.systemPackages = lib.mkIf backups (
+            resticWrappers ++ lib.optional (backedUp != [ ]) restoreApp
+          );
         }
         {
           assertions = map (a: {
@@ -686,13 +801,34 @@ in
                 pkgs.restic
                 pkgs.coreutils
               ];
+              # Never given up on: a run that fails (S3 down) or holds (its
+              # data not here yet after 30 minutes: exit 4) is tried again,
+              # 1 minute later, then less often (up to 15 minutes); not a
+              # conflict (exit 3: yours to resolve). The one that works
+              # starts the app, whose own start failed with it.
+              unitConfig.StartLimitIntervalSec = 0;
               serviceConfig = resticService // {
                 Type = "oneshot";
                 RemainAfterExit = true;
                 TimeoutStartSec = "${toString (h.waitSeconds / 60 + 10)}min";
+                Restart = "on-failure";
+                RestartSec = "1min";
+                RestartSteps = 4;
+                RestartMaxDelaySec = "15min";
+                RestartPreventExitStatus = 3;
+                ExecStartPost = toString (
+                  pkgs.writeShellScript "nixlab-handover-${a.name}-start" ''
+                    retry=/run/nixlab/handover/${a.name}.takeover.retry
+                    if [ -e "$retry" ]; then
+                      rm -f "$retry"
+                      ${pkgs.systemd}/bin/systemctl start --no-block ${lib.escapeShellArg (unitOf a)}
+                    fi
+                  ''
+                );
               };
               script = handoverScript {
                 role = "takeover";
+                holdExit = true;
                 app = a.name;
                 inherit (e) marker oldRepo keepOldData;
                 # (One owner for the app: its first path's.)
@@ -721,8 +857,20 @@ in
                 pkgs.restic
                 pkgs.coreutils
               ];
+              # A failed run is tried again, 30 seconds later, then less
+              # often (up to 10 minutes), 5 times an hour at most; the timer
+              # starts it again after that (nixlab_handover_failed meanwhile:
+              # NixlabHandoverStuck).
+              unitConfig = {
+                StartLimitIntervalSec = "1h";
+                StartLimitBurst = 5;
+              };
               serviceConfig = resticService // {
                 Type = "oneshot";
+                Restart = "on-failure";
+                RestartSec = "30s";
+                RestartSteps = 5;
+                RestartMaxDelaySec = "10min";
               };
               script = handoverScript {
                 role = "retire";

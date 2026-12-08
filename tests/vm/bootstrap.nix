@@ -4,7 +4,7 @@
 # branch, which the machine serves itself as a git repository. Checks that,
 # with nobody touching anything:
 # - every Application ends up Synced and Healthy (sync waves, Longhorn's
-#   one-time manual sync, a gateway whose certificates come later, Secrets
+#   one-time first sync, a gateway whose certificates come later, Secrets
 #   for namespaces another app creates); with Flux, every Kustomization but
 #   the suspended Longhorn Ready
 # - the web app answers HTTPS through the edge proxy and the gateway
@@ -25,7 +25,7 @@
 let
   inherit (pkgs) lib;
   flux = engine == "flux";
-  # The test's name (and its group of preloaded images, images.json).
+  # The test's name (and its group of preloaded images, pins/vm-images.json).
   testName =
     if name != null then
       name
@@ -111,9 +111,11 @@ testLib.mkVmTest {
         }
         { waitForUnit = "rendered-repo.service"; }
         { waitUntil = "curl -sf http://192.168.1.1:8000/rendered.git/info/refs | grep -c k8s-rendered"; }
+        # (It finishes once Longhorn's first sync is checked: synced, or
+        # with Flux its manager running.)
         {
           waitForUnit = "${bootstrap}.service";
-          timeout = 600;
+          timeout = 1800;
         }
       ];
     }
@@ -147,16 +149,22 @@ testLib.mkVmTest {
   ++ lib.optionals (overrides.longhorn.enable or true) [
     {
       name = "Longhorn's first sync went through without help";
+      # (Retried: on a slow runner etcd can stall long enough for k3s to
+      # restart, and a read then finds no API server for a moment.)
       steps =
         lib.optional (!flux) {
-          succeed = "[ \"$(${k} -n argocd get application longhorn -o jsonpath='{.status.operationState.phase}')\" = Succeeded ]";
+          waitUntil = "[ \"$(${k} -n argocd get application longhorn -o jsonpath='{.status.operationState.phase}')\" = Succeeded ]";
         }
         ++ lib.optional flux {
           desc = "and Flux leaves it alone (suspended)";
-          succeed = "[ \"$(${k} -n flux-system get kustomization longhorn -o jsonpath='{.spec.suspend}')\" = true ]";
+          waitUntil = "[ \"$(${k} -n flux-system get kustomization longhorn -o jsonpath='{.spec.suspend}')\" = true ]";
         }
         ++ [
-          { succeed = "${k} -n longhorn-system get nodes.longhorn.io tmaster"; }
+          { waitUntil = "${k} -n longhorn-system get nodes.longhorn.io tmaster"; }
+          {
+            desc = "the master's gated sync finds it up to date (nothing to apply)";
+            succeed = "systemctl start nixlab-longhorn-update.service && grep '^applied in-sync' /var/lib/nixlab-longhorn-update/status";
+          }
         ];
     }
   ];

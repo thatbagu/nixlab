@@ -131,7 +131,16 @@ rec {
             lib.filter (f: f.type == "ResponseHeaderModifier") (firstRule.filters or [ ])
           )
         );
-        auth = lib.any (f: f.type == "ExtensionRef" && f.extensionRef.name == "nixlab-auth") filters;
+        # (nixlab-auth: an app's auth = true; nixlab-admin-login: a platform
+        # web UI behind single sign-on, platform/core/web-uis.nix.)
+        auth = lib.any (
+          f:
+          f.type == "ExtensionRef"
+          && lib.elem f.extensionRef.name [
+            "nixlab-auth"
+            "nixlab-admin-login"
+          ]
+        ) filters;
       }
       // lib.optionalAttrs (exposure == "vpn") { inherit vpnGroups; };
     };
@@ -247,6 +256,7 @@ rec {
     "healthcheck"
     # (Who may connect to it on Kubernetes: natively the node's firewall.)
     "allowFrom"
+    "calls"
     "isolation"
   ];
 

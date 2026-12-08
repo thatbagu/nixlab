@@ -23,11 +23,7 @@ With `tailscale.enable`, the masters join your tailnet as **subnet routers**: th
    "autoApprovers": { "routes": { "192.168.1.0/24": ["tag:nixlab"] } }
    ```
 
-2. **Settings → Keys → Generate auth key**: reusable, with the tag `tag:nixlab`. Tagged nodes don't expire, so a node never drops off the tailnet half a year later. Store the key:
-
-   ```bash
-   printf '"%s"' 'tskey-auth-...' | sops set --value-stdin secrets.yaml '["tailscale_auth_key"]'
-   ```
+2. **Settings → Keys → Generate auth key**: reusable, with the tag `tag:nixlab`. Tagged nodes don't expire, so a node never drops off the tailnet half a year later.
 
 3. **In `vars.nix`:**
 
@@ -36,13 +32,19 @@ With `tailscale.enable`, the masters join your tailnet as **subnet routers**: th
    tailscale.enable = true;
    ```
 
+   Then store the key (it asks for it, hidden; encrypted in `secrets.yaml`, committed and pushed), and commit and push `vars.nix`:
+
+   ```bash
+   nixlab secrets set tailscale_auth_key
+   ```
+
 4. **Deploy the masters:** `colmena apply --on @master`, or wait for tonight's automatic upgrade. They show up in the admin console with your LAN as an approved route.
 
 5. **On your phone or laptop**, install Tailscale and log in. On Linux, accept the route: `tailscale up --accept-routes`.
 
 6. **So app names work from outside**, point your domain at Pi-hole: admin console, **DNS → Add nameserver → Custom**, enter `piholeIp` and turn on **Restrict to domain** with your `domain`. Everything else keeps using your normal DNS.
 
-The auth key is only used the first time a node joins. Its tailnet identity is kept on `/persist`, so reboots and upgrades don't touch it. A new or reinstalled node needs the key to still be valid: make a new one when it expires (at most 90 days).
+The auth key is only used the first time a node joins. Its tailnet identity is kept on `/persist`, so reboots and upgrades don't touch it. A new or reinstalled node needs the key to still be valid: make a new one when it expires (at most 90 days), and store it again with `nixlab secrets set tailscale_auth_key`.
 
 ### Options
 

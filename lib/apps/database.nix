@@ -1,7 +1,10 @@
 # A PostgreSQL database for an app: one pod with its volume, a Service at
 # <name>.<namespace>.svc:5432, and a generated
 # password in the Secret <name>, key password (`nix run .#secrets -- sync`
-# makes it); the user and database are `username` and `database`. Use it
+# makes it); the user and database are `username` and `database`. The
+# password is the Secret's at every start (an init container sets it in the
+# database), and its pod and its apps' restart when the Secret changes
+# (platform/core/secrets.nix): `nixlab secrets set` changes it. Use it
 # from your app with
 #   secretEnv.DB_PASSWORD = { secret = "<name>"; key = "password"; };
 # e.g. { nixlab, ... }: nixlab.database { name = "myapp-db"; namespace = "myapp"; }
@@ -18,6 +21,35 @@
 
 let
   inherit (import ../images.nix { inherit lib; }) images;
+
+  # The role's password, set to the Secret's at every start (the pod's init
+  # container): Postgres reads POSTGRES_PASSWORD only when it creates the
+  # database, so a new one (`nixlab secrets set`, a regenerated file) would
+  # otherwise lock its apps out. On a server of its own, before the real
+  # one: on a socket in a private directory that it trusts (no network, no
+  # password to log in with), logging no statements. The password goes from
+  # its file ($PASSWORD_FILE) into psql's variable, on stdin: never on a
+  # command line, in the environment or in a log. A new database (no
+  # PG_VERSION yet) is left to the image, which creates it with the password.
+  passwordScript = ''
+    set -eu
+    if [ ! -s "$PGDATA/PG_VERSION" ]; then
+      echo "a new database: the image creates it with the Secret's password"
+      exit 0
+    fi
+    [ -s "$PASSWORD_FILE" ] || { echo "no password in $PASSWORD_FILE" >&2; exit 1; }
+    run=$(mktemp -d)
+    printf 'local all all trust\n' > "$run/hba.conf"
+    pg_ctl -D "$PGDATA" -w -t 600 -l "$run/log" \
+      -o "-c listen_addresses= -c unix_socket_directories=$run -c hba_file=$run/hba.conf -c log_statement=none -c log_min_error_statement=panic" \
+      start >/dev/null || { cat "$run/log" >&2; rm -rf "$run"; exit 1; }
+    trap 'pg_ctl -D "$PGDATA" -m fast -w stop >/dev/null || cat "$run/log" >&2; rm -rf "$run"' EXIT
+    psql -X -q -v ON_ERROR_STOP=1 -h "$run" -d postgres -v role="$PGUSER" <<'SQL'
+    \set password `cat "$PASSWORD_FILE"`
+    ALTER ROLE :"role" PASSWORD :'password';
+    SQL
+    echo "the role $PGUSER has the Secret's password"
+  '';
 in
 {
   name,
@@ -27,7 +59,7 @@ in
   storage ? "5Gi",
   image ? images.postgres,
   syncWave ? 3, # before the apps using it (4)
-  allowFrom ? [ ], # namespaces whose pods may connect to it, besides its own (isolation.nix)
+  allowFrom ? [ ], # apps (or namespaces) whose pods may connect to it, besides its own (isolation.nix)
   isolation ? true, # false: every pod in the cluster may connect to its namespace
 }:
 let
@@ -35,6 +67,8 @@ let
     "app.kubernetes.io/name" = name;
   };
   claim = "${name}-data";
+  pgdata = "/var/lib/postgresql/data/pgdata";
+  passwordDir = "/run/nixlab-database";
   dumps = vars.backups.enable || vars.backups.apps.enable;
 in
 {
@@ -72,7 +106,14 @@ in
           failedJobsHistoryLimit = 3;
           jobTemplate.spec = {
             backoffLimit = 2;
+            # A homelab database dumps in minutes, over the cluster's
+            # network; a run still going after an hour is stopped (the
+            # next night's run tries again).
             activeDeadlineSeconds = 3600;
+            # Kept 3 days after it finished (a failed run's logs, over a
+            # weekend), then deleted, if the history limits above haven't
+            # already.
+            ttlSecondsAfterFinished = 3 * 86400;
             template.spec = {
               restartPolicy = "OnFailure";
               securityContext = {
@@ -95,6 +136,11 @@ in
                     {
                       name = "PGHOST";
                       value = name;
+                    }
+                    {
+                      # Connecting gives up after 30 s (libpq waits forever).
+                      name = "PGCONNECT_TIMEOUT";
+                      value = "30";
                     }
                     {
                       name = "PGUSER";
@@ -192,6 +238,53 @@ in
                   fsGroup = 70;
                   runAsNonRoot = true;
                 };
+                # The password, the Secret's (passwordScript): Postgres only
+                # reads POSTGRES_PASSWORD when it creates the database.
+                initContainers = [
+                  {
+                    name = "password";
+                    inherit image;
+                    securityContext.allowPrivilegeEscalation = false;
+                    env = [
+                      {
+                        name = "PGDATA";
+                        value = pgdata;
+                      }
+                      {
+                        name = "PGUSER";
+                        value = username;
+                      }
+                      {
+                        # Where it is, not what it is.
+                        name = "PASSWORD_FILE";
+                        value = "${passwordDir}/password";
+                      }
+                    ];
+                    command = [
+                      "/bin/sh"
+                      "-c"
+                      passwordScript
+                    ];
+                    volumeMounts = [
+                      {
+                        name = "data";
+                        mountPath = "/var/lib/postgresql/data";
+                      }
+                      {
+                        name = "password";
+                        mountPath = passwordDir;
+                        readOnly = true;
+                      }
+                    ];
+                    resources = {
+                      requests = {
+                        cpu = "50m";
+                        memory = "128Mi";
+                      };
+                      limits.memory = "512Mi";
+                    };
+                  }
+                ];
                 containers = [
                   {
                     name = "postgres";
@@ -215,7 +308,7 @@ in
                       }
                       {
                         name = "PGDATA";
-                        value = "/var/lib/postgresql/data/pgdata";
+                        value = pgdata;
                       }
                     ];
                     ports = [
@@ -251,6 +344,20 @@ in
                     name = "data";
                     persistentVolumeClaim.claimName = claim;
                   }
+                  {
+                    name = "password";
+                    secret = {
+                      secretName = name;
+                      items = [
+                        {
+                          key = "password";
+                          path = "password";
+                        }
+                      ];
+                      # Readable by postgres (fsGroup 70), no one else.
+                      defaultMode = 288; # 0440
+                    };
+                  }
                 ];
               };
             };
@@ -273,24 +380,31 @@ in
         }
       ]
       # Who may connect to it: its namespace's pods, allowFrom (isolation.nix).
-      ++ map builtins.toJSON (isolate {
-        inherit
-          name
-          namespace
-          isolation
-          allowFrom
-          ;
-        scraped = false;
-      });
+      ++ map builtins.toJSON (
+        isolate.policies {
+          inherit
+            name
+            namespace
+            isolation
+            allowFrom
+            ;
+          scraped = false;
+        }
+      );
   };
-  # Its password, generated; username and database, literal. (Postgres
-  # reads it only when it creates the database.)
+  nixlab.isolation = isolate.entry {
+    inherit
+      name
+      namespace
+      isolation
+      allowFrom
+      ;
+  };
+  # Its password, generated; username and database, literal. A new one
+  # applies itself (the init container, at the restart it causes).
   nixlab.appSecrets.${name} = {
     inherit namespace;
-    keys.password = {
-      generate = 32;
-      database = "kubectl -n ${namespace} exec statefulset/${name} -- psql -U ${username} -d ${database} -c \"ALTER USER ${username} PASSWORD '<new password>'\"";
-    };
+    keys.password.generate = 32;
   };
   # Its dumps, not its live files.
   nixlab.backupVolumes = lib.optional dumps {

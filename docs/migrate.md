@@ -8,7 +8,7 @@ until the end, so you can go back.
 
 - **Backups are on and recent**: [per-app backups](./backups.md#per-app-backups)
   (restorable one app at a time) and/or Longhorn's to S3 or NFS. Run one now:
-  on the master, `nixlab backup-now <namespace>/<claim>` for each volume, and check
+  `nixlab backup --all`, and check
   `nixlab status` shows them all succeeded.
 - **Your age key** is on your workstation (and backed up offline): it decrypts
   `secrets.yaml`, `secrets/k8s/` and the backups' passwords.
@@ -39,10 +39,10 @@ fixed IPs are now free for the new cluster's load balancer.
 On the new master:
 
 ```bash
-nixlab restore-all --as-of 2026-11-24T18:00:00Z --yes   # every volume (and the databases) as of your last backup
+nixlab restore --all --as-of 2026-11-24T18:00:00Z --yes   # every app (and the databases) as of your last backup
 ```
 
-(Longhorn's own backups restore from its UI instead: `kubectl -n longhorn-system port-forward svc/longhorn-frontend 8080:80`.)
+(Longhorn's own backups restore from its UI instead: `https://longhorn.<domain>`, see [Services: the platform's web UIs](./services.md#the-platforms-web-uis).)
 
 ## 5. Push and check
 

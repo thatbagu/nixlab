@@ -3,9 +3,12 @@
 # these options, so a wrong type is reported with the option's name, unknown
 # settings are pointed out, and docs/options/ is generated from here.
 #
-# The defaults are the ones the code falls back to (`userVars.x or default`).
-# Sections accept settings not listed here (freeformType): they're documented
-# in docs/configuration.md and typed here as they're migrated.
+# Every setting the code reads is declared here, with its one default (the
+# code reads the typed value, never a default of its own). Sections take only
+# the settings listed: any other one is a mistake (with a "did you mean"), not
+# silently ignored. What's open on purpose: overrides and apps.<name>.kubernetes
+# / .native (Helm values, webApp arguments, NixOS settings: another tool's
+# words), vpn.groups.<name> and sso.clients (checked in derived.nix).
 {
   lib,
   config,
@@ -38,16 +41,23 @@ let
       type = types.bool;
       inherit default description;
     };
-  # A group of settings: typed where listed, open to the rest.
+  # A group that takes only the settings listed: any other one is a mistake
+  # (with a "did you mean"), not silently ignored.
   section =
     description: options:
     mkOption {
-      type = types.submodule {
-        freeformType = types.attrsOf types.anything;
-        inherit options;
-      };
+      type = types.submodule { inherit options; };
       default = { };
       inherit description;
+    };
+  # A time of day in the nodes' time zone (timezone), HH:MM.
+  timeOfDay =
+    description: default:
+    mkOption {
+      type = types.strMatching "([01][0-9]|2[0-3]):[0-5][0-9]" // {
+        description = "time of day, HH:MM (00:00 to 23:59)";
+      };
+      inherit default description;
     };
   str =
     description: default:
@@ -59,6 +69,12 @@ let
     description: default:
     mkOption {
       type = types.ints.unsigned;
+      inherit default description;
+    };
+  days =
+    description: default:
+    mkOption {
+      type = types.ints.positive;
       inherit default description;
     };
   nullStr =
@@ -106,8 +122,51 @@ let
     "none"
   ];
 
+  # A platform web UI's route (docs: Services, "The platform's web UIs"):
+  # `what` at https://<host>.<domain>, on Kubernetes. `unauthenticated`: it
+  # has no login of its own (Longhorn, Prometheus, Alertmanager), so it gets
+  # nixlab's login (sso.enable) and is never public without it
+  # (modules/vars/derived.nix webUis).
+  webUi =
+    {
+      what,
+      host,
+      unauthenticated,
+    }:
+    section
+      "${what} at https://${host}.<domain> (on Kubernetes; docs: Services, \"The platform's web UIs\")."
+      (
+        {
+          enable = enable "Route it." true;
+          exposure = mkOption {
+            type = types.nullOr exposureType;
+            default = null;
+            description =
+              "Who can reach it: \"lan\" (your LAN and the VPN), \"vpn\" (only VPN users), \"public\" (anyone) or \"none\" (no route). Default: "
+              + (
+                if unauthenticated then
+                  "\"lan\" behind the login with single sign-on (sso.enable, with Traefik), otherwise \"vpn\" for the admin group (\"none\" without the VPN). Never \"public\" without the login: it has no login of its own."
+                else
+                  "\"lan\" (it has its own login); with the tunnel or Cilium's gateway without lanGatewayIp, \"vpn\" for the admin group (\"none\" without the VPN)."
+              );
+          };
+          vpnGroups = mkOption {
+            type = types.nullOr (types.listOf types.str);
+            default = null;
+            example = [ "admin" ];
+            description = "With exposure = \"vpn\": only these VPN groups' users get in. Default: [ \"admin\" ].";
+          };
+        }
+        // lib.optionalAttrs unauthenticated {
+          login = mkOption {
+            type = types.nullOr types.bool;
+            default = null;
+            description = "Behind nixlab's login (with exposure \"lan\" or \"public\"): single sign-on through Dex, letting in the admin group's VPN users (they log in over the VPN once; the session then works on your LAN too). Needs sso.enable and Traefik. Default: on when those are.";
+          };
+        }
+      );
+
   node = types.submodule {
-    freeformType = types.attrsOf types.anything;
     options = {
       hostname = mkOption {
         type = types.str;
@@ -134,7 +193,6 @@ let
       wakeOnLan = mkOption {
         type = types.nullOr (
           types.submodule {
-            freeformType = types.attrsOf types.anything;
             options = {
               interface = mkOption {
                 type = types.str;
@@ -276,7 +334,13 @@ in
             type = types.nullOr (types.listOf types.str);
             default = null;
             example = [ "homepage" ];
-            description = "On Kubernetes: the namespaces (another app's: its name) whose pods may connect to this app, besides the gateway, the VPN, the status page and monitoring (apps are isolated from each other: networkPolicies). Default: none.";
+            description = "On Kubernetes: the apps (or namespaces) whose pods may connect to this app, besides the gateway, the VPN, the status page and monitoring (apps are isolated from each other: networkPolicies). An unknown name is an error. Default: none.";
+          };
+          calls = mkOption {
+            type = types.nullOr (types.listOf types.str);
+            default = null;
+            example = [ "postgres" ];
+            description = "On Kubernetes: the apps this app connects to; each of them lets it in (as if it named this app in its allowFrom), so the dependency is written once, here. An unknown name is an error. Default: none.";
           };
           isolation = mkOption {
             type = types.nullOr types.bool;
@@ -339,7 +403,6 @@ in
                 records = mkOption {
                   type = types.listOf (
                     types.submodule {
-                      freeformType = types.attrsOf types.anything;
                       options = {
                         name = mkOption {
                           type = types.str;
@@ -381,6 +444,11 @@ in
         default = "argocd";
         description = "The GitOps controller: Argo CD (with its web UI) or Flux (lighter, no UI).";
       };
+      ui = webUi {
+        what = "Argo CD's web UI";
+        host = "argocd";
+        unauthenticated = false;
+      };
     };
 
     metallb = section "MetalLB: fixed LAN addresses for services." {
@@ -397,6 +465,16 @@ in
         default = !single && kube;
         defaultText = literalExpression ''profile != "single" && kubernetes.enable'';
         description = "Off: k3s' local-path storage (a volume lives on one node).";
+      };
+      autoUpdate = mkOption {
+        type = types.bool;
+        default = true;
+        description = "With GitOps: the master applies a new Longhorn render (a chart bump, changed settings) by itself, every 10 minutes, but only when it's a safe step: a patch release or exactly one minor version up (never a major change or a downgrade), with every volume healthy or detached and no rebuild or engine upgrade running. Otherwise it holds and says why (the LonghornUpdateHeld alert after a day). Off: Longhorn changes wait for you to sync them (Argo CD's Sync, `flux resume kustomization longhorn`), as before.";
+      };
+      ui = webUi {
+        what = "Longhorn's web UI (volumes and backups: it can delete them)";
+        host = "longhorn";
+        unauthenticated = true;
       };
     };
     gateway =
@@ -434,6 +512,17 @@ in
         };
     certManager = section "cert-manager: TLS certificates." {
       enable = withKube "Issue certificates (Let's Encrypt with Cloudflare, otherwise an internal CA).";
+      caPage =
+        section
+          "With the internal CA (no Cloudflare), on Kubernetes: https://ca.<domain>, the CA's certificate to download (the certificate only, never a key) and how to trust it on your devices. `nixlab ca` fetches it too."
+          {
+            enable = enable "Serve the page." true;
+            exposure = mkOption {
+              type = types.nullOr exposureType;
+              default = null;
+              description = "Who can reach it: \"lan\", \"vpn\", \"public\" or \"none\". Default: \"lan\" (with the tunnel or Cilium's gateway without lanGatewayIp, \"vpn\"; \"none\" without the VPN).";
+            };
+          };
     };
     pihole = section "Pi-hole: LAN DNS with ad blocking." {
       enable = withKube "Run Pi-hole (off: VPN clients use upstreamDns).";
@@ -507,6 +596,7 @@ in
 
     lan = section "Your home network." {
       subnet = str "The LAN, e.g. for the VPN's \"family\" group." "192.168.1.0/24";
+      restrictClusterPorts = enable "The ports the nodes use among themselves (the Kubernetes API, kubelet, flannel's VXLAN, MetalLB, NodePorts) answer only lan.subnet; SSH stays open. Recommended once lan.subnet is right (a wrong one cuts the nodes apart)." false;
     };
     upstreamDns = mkOption {
       # (Empty, the VPN's clients would get no DNS server without Pi-hole.)
@@ -659,6 +749,25 @@ in
             };
           };
     };
+    cleanup =
+      section
+        "What a removed app leaves behind: its volumes and backups. Unused namespaces nixlab made, and Pi-hole records of names no route has, go by themselves."
+        {
+          volumes =
+            section
+              "A removed app's volumes (Kubernetes): the OrphanedVolume alert names each one a day after its app went."
+              {
+                delete = enable "Delete them afterDays after their app went, each once a final per-app backup of it succeeded (backups.apps; without per-app backups, never). Off: you delete them (or keep one: kubectl annotate pvc <name> nixlab.dev/keep=true)." false;
+                afterDays = days "How long a removed app's volume stays before it may be deleted." 14;
+              };
+          backups =
+            section
+              "A removed app's backups: its per-app restic repositories (backups.apps), Longhorn's backups of its deleted volumes (backups.enable). The RemovedAppBackups alert lists them."
+              {
+                delete = enable "Delete them once their newest backup is afterDays old (never with backups.immutable: Object Lock forbids it). Off: you delete them." false;
+                afterDays = days "How old a removed app's newest backup is before its backups may be deleted." 30;
+              };
+        };
     monitoring = section "Prometheus, Alertmanager and (full flavor) Grafana (docs: Monitoring)." {
       enable = enable "Run monitoring." false;
       node = coreNode "Prometheus and Alertmanager" "It scrapes every node's exporters, which accept its address only.";
@@ -669,6 +778,16 @@ in
         ];
         default = "light";
         description = "\"light\" (Prometheus and Alertmanager, ~0.5 GB RAM) or \"full\" (adds the operator and Grafana, ~1.5 GB).";
+      };
+      prometheus.ui = webUi {
+        what = "Prometheus' web UI (queries, targets, rules)";
+        host = "prometheus";
+        unauthenticated = true;
+      };
+      alertmanager.ui = webUi {
+        what = "Alertmanager's web UI (alerts and silences: it can silence them)";
+        host = "alertmanager";
+        unauthenticated = true;
       };
       retention = str "How long Prometheus keeps metrics." "15d";
       storage = str "Prometheus' volume size." "20Gi";
@@ -717,6 +836,24 @@ in
         default = "nightly";
         description = "nightly: every node upgrades at night, one after another. continuous: every node deploys each new commit to main within a minute (comin), and stays on its last good system if a deploy fails.";
       };
+      time = timeOfDay "nightly: when the first node (a master) starts its upgrade, in the nodes' time zone (timezone)." "03:30";
+      spacingMinutes = mkOption {
+        type = types.ints.unsigned;
+        default = 15;
+        description = "nightly: each next node starts this much after the one before it (masters first, then by hostname): the n-th node at time + (n-1) × spacingMinutes. With Kubernetes, a node also waits for the ones before it to be done (waitMinutes).";
+      };
+      allowReboot = mkOption {
+        type = types.bool;
+        default = true;
+        description = "nightly: a node whose upgrade changed its kernel or initrd reboots into it, inside rebootWindow. false: never; the node switches to the new system, and the new kernel runs from the next boot (yours).";
+      };
+      rebootWindow =
+        section
+          "nightly, with allowReboot: when a node whose upgrade needs a reboot (a new kernel or initrd) may reboot, in the nodes' time zone (timezone); with Kubernetes it drains itself first, only then. Outside the window the node neither switches nor reboots: the new system is installed for its next boot. An upgrade that needs no reboot switches whenever it runs. Strictly between lower and upper (a run at exactly lower is outside); across midnight when lower is later than upper (23:00 to 02:00). Set one of them and the other keeps its default."
+          {
+            lower = timeOfDay "The window's start (a reboot comes after it)." "03:00";
+            upper = timeOfDay "The window's end (a reboot comes before it). Not the same as lower." "06:00";
+          };
       pollSeconds = mkOption {
         type = types.ints.positive;
         default = 60;
@@ -765,6 +902,7 @@ in
       enable = enable "Run the NAS." false;
       node = nullStr "The node with the NAS disks: its key in nodes, or its hostname.";
       pool = section "The ZFS pool on its disks." {
+        name = str "The pool's name: mounted at /<name>, a folder per share." "tank";
         layout = str "single, mirror, raidz1 or raidz2." "mirror";
         disks = mkOption {
           type = types.listOf types.str;
@@ -780,7 +918,6 @@ in
       shares = mkOption {
         type = types.attrsOf (
           types.submodule {
-            freeformType = types.attrsOf types.anything;
             options = {
               users = mkOption {
                 type = types.listOf types.str;
@@ -792,16 +929,30 @@ in
                 default = [ ];
                 description = "Of nas.users, who may only read it.";
               };
+              nfs = enable "Also export it over NFS: every machine on your LAN gets read and write access, without a password." false;
             };
           }
         );
         default = { };
         description = "The shares, by name.";
       };
+      snapshots = section "How many automatic snapshots of the shares are kept." {
+        hourly = count "Hourly ones." 24;
+        daily = count "Daily ones." 30;
+        monthly = count "Monthly ones." 6;
+      };
     };
     ups = section "A UPS on one node: clean shutdown on a power cut (docs: Power)." {
       enable = enable "Watch the UPS." false;
       node = nullStr "The node it's plugged into: its key in nodes, or its hostname.";
+      driver = str "NUT's driver for the UPS (NUT's hardware list names it): usbhid-ups covers most USB UPSes." "usbhid-ups";
+      port = str "NUT's port for the driver (auto: find the USB UPS)." "auto";
+      shutdownAtCharge = mkOption {
+        type = types.nullOr (types.ints.between 1 100);
+        default = null;
+        example = 50;
+        description = "Shut down at this battery charge (%), instead of when the UPS says the battery is low (often only a minute or two before it's empty).";
+      };
     };
     tailscale = section "Remote access through Tailscale (docs: Remote Access)." {
       enable = enable "Join the tailnet." false;
@@ -810,6 +961,18 @@ in
         default = lib.attrNames (lib.filterAttrs (_: n: n.master) config.nodes);
         defaultText = literalExpression "lib.attrNames (lib.filterAttrs (_: n: n.master) nodes)";
         description = "The nodes that join it and route to your LAN: their keys in nodes, or hostnames.";
+      };
+      advertiseRoutes = mkOption {
+        type = types.listOf types.str;
+        default = [ config.lan.subnet ];
+        defaultText = literalExpression "[ lan.subnet ]";
+        description = "The networks the routers advertise to the tailnet.";
+      };
+      loginServer = mkOption {
+        type = types.nullOr types.str;
+        default = null;
+        example = "https://headscale.example.org";
+        description = "Your own Headscale's URL, instead of Tailscale's service.";
       };
     };
     tunnel =
@@ -824,7 +987,12 @@ in
             description = "The VPS's address and the tunnel's control port (its NixOS config: nixlab.nixosModules.tunnel-server).";
           };
         };
-    diskEncryption = section "Disk encryption settings (docs: Encryption at Rest)." { };
+    diskEncryption =
+      section "How encrypted disks (nodes.<name>.encrypt) are unlocked (docs: Encryption at Rest)."
+        {
+          tpm = enable "The TPM unlocks the disk at boot (when the machine boots as it did at install). false: always unlock by hand." true;
+          remoteUnlock = enable "SSH on port 2222 in the boot stage, to unlock by hand (nixlab unlock). false: at the console only." true;
+        };
     k3s = section "k3s tuning (docs: Configuration, k3s)." {
       stableNodePasswords = enable "Reinstalled workers rejoin with the same node password (new clusters only)." false;
       leaderElection = mkOption {

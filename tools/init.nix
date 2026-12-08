@@ -1,4 +1,5 @@
-# nixlab init: first-time setup. Creates your age key and cluster SSH key,
+# nixlab init: repairs a repository's keys and secrets (nixlab start runs
+# it for a new lab, nixlab doctor --fix when something is missing). Creates your age key and cluster SSH key,
 # wires them into .sops.yaml and vars.nix, generates an encrypted
 # secrets.yaml for the nodes, the cluster's own age key
 # (nixlab secrets split-key), and the cluster's Secrets
@@ -137,7 +138,7 @@ in
     # --- 3. secrets.yaml ------------------------------------------------------
     step "secrets ($SECRETS)"
     if [[ -f "$SECRETS" ]]; then
-      ok "already exists (edit with: sops $SECRETS)"
+      ok "already exists (see and change it with: nixlab secrets list, nixlab secrets set <name>)"
       # Settings changed since (say, a node now encrypted): add the generated
       # secrets it lacks; existing values stay.
       ${lib.concatStrings (
@@ -204,9 +205,9 @@ in
       fi
     ''}
     if [[ $fresh == 1 ]]; then
-      SOPS_AGE_KEY_FILE="$AGE_KEY" nix run .#secrets -- sync
+      SOPS_AGE_KEY_FILE="$AGE_KEY" nix run .#secrets -- sync --no-nodes
     else
-      SOPS_AGE_KEY_FILE="$AGE_KEY" ${secretsTool}/bin/nixlab-secrets sync
+      SOPS_AGE_KEY_FILE="$AGE_KEY" ${secretsTool}/bin/nixlab-secrets sync --no-nodes
     fi
     ok "(Grafana's, with monitoring on: nixlab secrets get grafana_admin_password)"
 
@@ -239,25 +240,17 @@ in
     # --- next steps -----------------------------------------------------------
     step "Next"
     cat <<EOF
-        1. Fill in the rest of ${varsPath}: username, timezone, nodes, domain, IPs,
-           gitRepository (your copy of this repo).
-        2. Commit and push (CI renders the Kubernetes manifests).
-        3. For each node, master first: boot it from any Linux USB with SSH
-           (e.g. the NixOS installer, then passwd), and from here run
-             nixlab install <node> root@<its IP>
-           It reads the hardware config, installs, and reboots the node; commit
-           hosts/<hostname>/ afterwards. Argo CD installs itself on the master's
-           first boot and deploys everything.
-
-        Add apps:      nixlab new-app <name> <image> <port>
-        Add VPN users: nixlab add-wg-user <name>
-        Add a node:    nixlab install <node> root@<IP>
-        Preview:       nixlab render
+        Your keys and secrets are in place.
+        A new lab:      nixlab start (asks the rest and installs your first machine)
+        A machine more: nixlab add-node <name> root@<IP>
+        Check it all:   nixlab doctor
     EOF
   '';
 })
 // {
   # For the tests: every secret init writes.
+  # The nodes' generated secrets (nixlab doctor checks secrets.yaml has them).
+  generatedNames = lib.attrNames random;
   secretNames = lib.attrNames random ++ [
     "user_password"
     "private_ssh_key"

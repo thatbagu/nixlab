@@ -21,6 +21,8 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  # Commits the rendered manifests to renderedBranch, and generated Secrets
+  # to main (below).
   contents: write
   issues: write # a failed render opens an issue (below)
 
@@ -45,13 +47,51 @@ jobs:
           authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
           skipPush: true
 
+      # Secrets whose values nobody has to type (passwords, keys, defaults)
+      # appear by themselves: a Secret file that doesn't exist yet gets them
+      # generated here and encrypted for the recipients in .sops.yaml (public
+      # keys: this job can't decrypt anything, and the values never leave the
+      # runner's memory or reach the log), committed to main before the
+      # render. Values from elsewhere (tokens, credentials) are listed in the
+      # run's summary: set them with nixlab secrets set. Adding to a file that
+      # exists needs your key: the summary says to run nixlab secrets sync.
+      # The commit, by the workflow's token, starts no workflow ([skip ci]
+      # too, for a token that would). With main protected, let
+      # github-actions[bot] push to it, or generate them yourself (nixlab
+      # secrets sync) and push.
+      - name: Generate missing Secrets
+        id: generate
+        run: |
+          set +x -o pipefail
+          nix run .#secrets -- sync --generated-only | tee "$RUNNER_TEMP/generate.log"
+          { echo "### Secrets"; echo; echo '```'; cat "$RUNNER_TEMP/generate.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          git add -A secrets/k8s
+          if git diff --cached --quiet; then exit 0; fi
+          names=$(git diff --cached --name-only --diff-filter=A | sed 's|^secrets/k8s/||; s|\.yaml$||' | paste -sd ' ' -)
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898273+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "chore(secrets): generate $names [skip ci]"
+          if git push -q origin HEAD:main; then exit 0; fi
+          git fetch -q --depth=1 origin main
+          if [ "$(git rev-parse origin/main)" != "$GITHUB_SHA" ]; then
+            # A newer push: its own run (queued behind this one) generates
+            # them, so nothing here is rendered with values main never gets.
+            echo "::notice::main moved on: the run for the newer push generates these Secrets and renders."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::error::Couldn't push the generated Secrets to main. Is main protected? Let github-actions[bot] push to it, or run nixlab secrets sync and push."
+          exit 1
+
       - name: Read target branch from vars.nix
+        if: steps.generate.outputs.skip != 'true'
         id: target
         run: echo "branch=$(nix eval --raw --impure --expr '(import ./vars.nix).renderedBranch or "k8s-rendered"')" >> "$GITHUB_OUTPUT"
 
       # A chart missing from the caches downloads from GitHub, which times out
       # now and then (504): retry only for that.
       - name: Build nixidy environment
+        if: steps.generate.outputs.skip != 'true'
         id: build
         run: |
           for attempt in 1 2 3; do
@@ -70,7 +110,7 @@ jobs:
       # With your own cache: push new chart downloads to it (only those, so a
       # public cache never gets builds of your private config).
       - name: Push chart downloads to your binary cache
-        if: always() && vars.CACHIX_CACHE != ''
+        if: always() && vars.CACHIX_CACHE != '' && steps.generate.outputs.skip != 'true'
         env:
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
           CACHE: ${{ vars.CACHIX_CACHE }}
@@ -84,12 +124,15 @@ jobs:
           [ ${#charts[@]} = 0 ] || cachix push "$CACHE" "${charts[@]}"
 
       - name: Commit rendered manifests
+        if: steps.generate.outputs.skip != 'true'
         env:
           OUT: ${{ steps.build.outputs.out-path }}
           BRANCH: ${{ steps.target.outputs.branch }}
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898273+github-actions[bot]@users.noreply.github.com"
+          # main as rendered: with the generated Secrets' commit, if any.
+          src=$(git rev-parse --short HEAD)
           if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
             # The checkout is shallow and of main only: fetch the branch (its
             # last commit is enough to build on).
@@ -109,7 +152,7 @@ jobs:
             echo "Rendered manifests unchanged."
             exit 0
           fi
-          git commit -m "render: main@${GITHUB_SHA::7}"
+          git commit -m "render: main@$src"
           git push origin "HEAD:$BRANCH"
 
       # A failed render leaves the cluster on the previous manifests without a

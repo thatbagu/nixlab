@@ -1,4 +1,4 @@
-# Single sign-on (Authelia, LLDAP and the apps that log in through them).
+# Single sign-on (Dex and the apps that log in through it).
 {
   baseVars,
   expect,
@@ -47,10 +47,12 @@
       )
       (is (
         map (c: c.id) dex.staticClients == [
+          # The login in front of Longhorn's UI (platform/core/web-uis.nix).
+          "admin-login"
           "grafana"
           "nextcloud"
         ]
-      ) "the catalog's Nextcloud and sso.clients are registered")
+      ) "the catalog's Nextcloud, sso.clients and the web UIs' login are registered")
       (is (lib.all (h: lib.hasInfix "request_header -${h}\n" configMap.Caddyfile) [
         "X-Remote-User"
         "X-Remote-User-Id"
@@ -180,7 +182,6 @@
         name:
         (oci.system {
           inherit pkgs;
-          stateVersion = "26.05";
           nixos = c.imageNixosOf name (settings name);
         }).config;
       unit = name: u: (system name).systemd.services.${u};

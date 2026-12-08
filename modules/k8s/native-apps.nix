@@ -268,11 +268,6 @@ in
               default = "node";
               description = "Where its data lives: on its node (kept across reboots, backed up), or on the NAS (NFS; the app can move to another node with its data).";
             };
-            stateSizes = lib.mkOption {
-              type = lib.types.attrsOf lib.types.str;
-              default = { };
-              description = "Each state path's size, for its volume if it moves to Kubernetes.";
-            };
             noBackup = lib.mkOption {
               type = lib.types.listOf lib.types.str;
               default = [ ];
@@ -368,7 +363,7 @@ in
             unit = lib.mkOption {
               type = lib.types.nullOr lib.types.str;
               default = null;
-              description = "With `nixos`: its main systemd service (without .service), when it isn't the one named like the app or the one with its state (lib/native-state.nix unitOf): what its backup stops, its env goes to and nixlab exec enters.";
+              description = "With `nixos`: its main systemd service (without .service), when it isn't the one named like the app or the one with its state (lib/native-state.nix unitOf): what its backup stops, its env goes to and nixlab logs shows.";
             };
             env = lib.mkOption {
               type = lib.types.attrsOf lib.types.str;
@@ -378,6 +373,11 @@ in
               type = lib.types.attrsOf (lib.types.attrsOf lib.types.str);
               default = { };
               description = "{ VAR = { secret; key; }; }, from secrets/k8s/<namespace>/<secret>.yaml.";
+            };
+            secretFiles = lib.mkOption {
+              type = lib.types.attrsOf (lib.types.attrsOf lib.types.str);
+              default = { };
+              description = "{ <sops-nix name> = { secret; key; }; }: a key of secrets/k8s/<namespace>/<secret>.yaml as a file on its node, /run/secrets/<name>, root's (a catalog entry's secrets: app.secretFiles).";
             };
             syncWave = lib.mkOption {
               type = lib.types.int;
