@@ -389,6 +389,12 @@ in
     # leaves it once the Gateway isn't its class anymore; the Gateway stays (it's
     # protected), so nothing else removes it. Once the Gateway is on Traefik's
     # class, the master deletes it, freeing the address for Traefik's Service.
+    # Cilium also leaves its status on routes: one created while its operator
+    # still ran with the Gateway API (Argo CD's UI route, back with Traefik)
+    # keeps Cilium's "Accepted=False NoMatchingParent" for good, which Argo CD
+    # reads as Degraded: the app-of-apps then never prunes the old app. Once
+    # the operator runs without the Gateway API, the master removes Cilium's
+    # entries from the routes' status.
     {
       systemd.services.nixlab-gateway-handover =
         mkIf
@@ -398,17 +404,26 @@ in
             && derived.ingressImplementation == "traefik"
           )
           {
-            description = "Free the gateway's address from Cilium's leftover Service";
+            description = "Free the gateway's address and routes from what Cilium left";
             after = [ "k3s.service" ];
             wants = [ "k3s.service" ];
             wantedBy = [ "multi-user.target" ];
-            path = [ pkgs.kubectl ];
+            path = [
+              pkgs.kubectl
+              pkgs.jq
+            ];
             environment.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
             script = ''
               until kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
               svc=cilium-gateway-${derived.gateway.name}
               ns=${derived.gateway.namespace}
-              kubectl -n "$ns" get service "$svc" >/dev/null 2>&1 || exit 0
+              cilium=io.cilium/gateway-controller
+              # The routes with a status entry of Cilium's, one JSON per line.
+              stale() {
+                kubectl get httproutes.gateway.networking.k8s.io -A -o json 2>/dev/null \
+                  | jq -c --arg c "$cilium" '.items[]? | select(any(.status.parents[]?; .controllerName == $c))'
+              }
+              if ! kubectl -n "$ns" get service "$svc" >/dev/null 2>&1 && [ -z "$(stale)" ]; then exit 0; fi
               # Wait for the Gateway to be Traefik's (the new render applied).
               for _ in $(seq 360); do
                 class=$(kubectl -n "$ns" get gateway ${derived.gateway.name} -o jsonpath='{.spec.gatewayClassName}' 2>/dev/null || true)
@@ -418,6 +433,29 @@ in
               [ "$class" = traefik ] || { echo "The Gateway isn't Traefik's yet"; exit 1; }
               kubectl -n "$ns" delete service "$svc" --ignore-not-found
               echo "Removed Cilium's leftover Service $svc."
+              # Cilium's operator without the Gateway API: its settings changed
+              # and it restarted on them (backends/network/cilium-app.nix).
+              for _ in $(seq 180); do
+                api=$(kubectl -n kube-system get configmap cilium-config -o json 2>/dev/null | jq -r '.data["enable-gateway-api"] // "false"')
+                [ "$api" != true ] && break
+                sleep 10
+              done
+              [ "$api" != true ] || { echo "Cilium's Gateway API is still on"; exit 1; }
+              kubectl -n kube-system rollout status deployment/cilium-operator --timeout=15m
+              # Its entries, removed until none comes back (an operator on its
+              # way out may still write one).
+              for _ in $(seq 10); do
+                routes=$(stale)
+                [ -z "$routes" ] && break
+                while read -r r; do
+                  parents=$(jq -c --arg c "$cilium" '[.status.parents[] | select(.controllerName != $c)]' <<<"$r")
+                  kubectl -n "$(jq -r .metadata.namespace <<<"$r")" patch httproute "$(jq -r .metadata.name <<<"$r")" \
+                    --subresource=status --type=merge -p "{\"status\":{\"parents\":$parents}}"
+                  echo "Removed Cilium's status from route $(jq -r '.metadata.namespace + "/" + .metadata.name' <<<"$r")."
+                done <<<"$routes"
+                sleep 30
+              done
+              [ -z "$(stale)" ] || { echo "Cilium's status keeps coming back on routes"; exit 1; }
             '';
             serviceConfig = {
               Type = "oneshot";
