@@ -78,7 +78,7 @@ Any S3-compatible service works: AWS S3, Backblaze B2, Cloudflare R2, Wasabi, Mi
    kubectl -n myapp delete job dump-now
    ```
 
-The Longhorn UI (`kubectl -n longhorn-system port-forward svc/longhorn-frontend 8000:80`) shows every volume's backups under **Backup**.
+The Longhorn UI (`https://longhorn.<domain>`: [who reaches it](./services.md#the-platforms-web-uis)) shows every volume's backups under **Backup**.
 
 ## Restoring
 
@@ -157,6 +157,8 @@ sudo nixlab longhorn-prune-backups
 
 It lists them and deletes them once you confirm. Ones whose last backup is newer than 7 days stay (`--older-than <days>`), so a rebuild's old backups are kept while you check the new cluster.
 
+A removed app's backups (Longhorn's and its per-app repositories) are listed by the `RemovedAppBackups` and `RemovedAppLonghornBackups` alerts once their newest backup is 30 days old, and `cleanup.backups.delete = true` has the master delete them: see [After removing an app](./troubleshooting.md#after-removing-an-app).
+
 ## Per-app backups
 
 Longhorn's backups restore a **volume**: fine after a disk failure, heavy-handed for "I deleted a file yesterday". Per-app backups ([VolSync](https://volsync.readthedocs.io) with [restic](https://restic.net)) back up each app's volumes on their own, and restore **one app** to any backup, without touching the others. They need no Longhorn, so they're also how a [single node](./single-node.md) gets backups.
@@ -207,6 +209,21 @@ It asks you to confirm, then, for each of its volumes (natively: each of its bac
 3. starts the apps again (and resumes Argo CD or Flux). They also restart if the restore fails.
 
 Databases come back from their dumps: restore the app, then `nixlab restore --db <namespace>/<name>` ([above](#a-nixlabdatabase-from-a-dump)); Nextcloud, see [above](#nextclouds-database).
+
+### Changing a volume's storage class
+
+Volumes are on Longhorn with `longhorn.enable`, on k3s' local-path storage without it. Kubernetes can't change the storage class of a volume that exists, so turning Longhorn on or off on a running cluster (or a `profile` change that flips its default) leaves each existing volume on its old class: its app can't sync (Argo CD or Flux says `spec: Forbidden: spec is immutable after creation`, or `field is immutable`) and retries forever. nixlab doesn't leave that unexplained: every 15 minutes the masters compare the volumes with the render, and for each one on another class `journalctl -u nixlab-changed-storage-classes` says so, with the command that moves it, and, with [monitoring](./monitoring.md), the `VolumeStorageClassChanged` alert does too.
+
+Moving a volume needs its per-app backups (they carry the data across). From your machine:
+
+```bash
+nixlab restore --storage-class longhorn myapp              # every volume of the app
+nixlab restore --storage-class longhorn myapp/myapp-data   # one volume (as the alert names it)
+```
+
+It asks you to confirm, stops the apps using the volume (pausing Argo CD or Flux for them), backs it up then (nothing writes to it any more), deletes it, creates it anew on the new class (the same claim otherwise), restores that backup into it, and starts the apps again, which then sync. If the backup fails, it stops there, the volume untouched.
+
+A volume without per-app backups (`noBackup` paths, a `nixlab.database`'s dumps, the VPN's, Prometheus's): turn backups on for its app, wait for its first backup, then move it as above; or, if its data doesn't matter (dumps are made again, metrics start over), delete it (`kubectl -n <namespace> delete persistentvolumeclaim <name>`, and its pods) to be created anew, empty. Before turning Longhorn off on a cluster with data you care about, make sure every app you keep has backups.
 
 ### Everything, into a new cluster
 

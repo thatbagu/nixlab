@@ -130,9 +130,9 @@ sh nixlab.sh start
 For several machines at once, or to see each step:
 
 ```sh
-nix flake init -t github:thatbagu/nixlab/v0.34.0
+nix flake init -t github:thatbagu/nixlab/v0.35.0
 nix develop                                   # puts the nixlab command on your PATH
-nixlab init                                   # keys and secrets
+nixlab doctor --fix                           # keys and secrets (and whatever else doctor can fix)
 $EDITOR vars.nix                              # your domain, nodes, network
 nixlab install mynode root@192.168.1.20       # the machine booted from nixlab's installer, or any Linux with SSH
 ```

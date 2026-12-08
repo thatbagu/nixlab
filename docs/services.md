@@ -2,7 +2,7 @@
 
 > **What you need to know as a user** is in [How It Works](./how-it-works.md). This page is how each platform service is set up.
 
-All services run as Kubernetes workloads, deployed by [Argo CD](https://argo-cd.readthedocs.io/) (or Flux, `gitops.engine`) from the manifests CI renders into `renderedBranch`. Each one is an Argo CD application that auto-syncs, self-heals and prunes (Longhorn is manual-sync). Without Kubernetes (`kubernetes.enable = false`), see [Without Kubernetes](./without-kubernetes.md).
+All services run as Kubernetes workloads, deployed by [Argo CD](https://argo-cd.readthedocs.io/) (or Flux, `gitops.engine`) from the manifests CI renders into `renderedBranch`. Each one is an Argo CD application that auto-syncs, self-heals and prunes (Longhorn waits for a safe moment: [Longhorn upgrades](#longhorn-upgrades)). Without Kubernetes (`kubernetes.enable = false`), see [Without Kubernetes](./without-kubernetes.md).
 
 Service configuration lives in `modules/k8s/platform/` as [nixidy](https://nixidy.dev) modules. Most values are driven by `vars.nix`. Each Helm chart is pinned in `pins/charts/<repo>/<chart>/default.nix`, and every image nixlab runs itself in `pins/images.nix`, and updated on its own (see [Updates](./updates.md)). See [Adding Apps](./adding-charts.md).
 
@@ -43,9 +43,36 @@ Storage class name: `longhorn` (used by all PVC definitions in the cluster).
 
 **When a node dies** (hangs or loses power, rather than shutting down), its volumes stay attached to it, so apps using them couldn't start anywhere else. nixlab sets Longhorn's [pod deletion policy when a node is down](https://longhorn.io/docs/latest/references/settings/#pod-deletion-policy-when-node-is-down) to `delete-both-statefulset-and-deployment-pod`: once Kubernetes marks the node down, Longhorn deletes those pods so they start on another node with their volume.
 
-Backups (scheduled volume backups to S3 or NFS) are configured in `vars.nix`; see [Backups & Restore](./backups.md). They live in their own auto-synced `backups` app, so changing them doesn't need a manual Longhorn sync.
+Backups (scheduled volume backups to S3 or NFS) are configured in `vars.nix`; see [Backups & Restore](./backups.md). They live in their own auto-synced `backups` app, so changing them doesn't wait for a Longhorn update.
 
-The `longhorn` app is **manual-sync**: changes to it are rendered and shown as OutOfSync in Argo CD, but only applied when you press Sync (with Flux, its Kustomization is suspended). The chart's uninstall Job is filtered out of the render, and PVCs/CRDs are never pruned. Turning Longhorn off leaves it in place: unlike other apps, it isn't removed with what it deployed.
+Argo CD never syncs the `longhorn` app on its own (with Flux, its Kustomization is suspended): changes to it are applied by the master when that's safe, or by you (see below). The chart's uninstall Job is filtered out of the render, and PVCs/CRDs are never pruned. Turning Longhorn off leaves it in place: unlike other apps, it isn't removed with what it deployed.
+
+### Longhorn upgrades
+
+Longhorn upgrades go one minor version at a time (1.12 to 1.13, never 1.12 to 1.14), can't be undone, and shouldn't start while volumes are degraded or rebuilding. So a new Longhorn render (Renovate's chart bump, changed settings) isn't applied the moment it's pushed: with `longhorn.autoUpdate` (on by default), the primary master looks every 10 minutes (`nixlab-longhorn-update.timer`) and applies it only when:
+
+- it's a patch release, the same version, or **exactly one minor version** up from the version running (Longhorn's own record of it); never a major version change or a downgrade;
+- **every volume is healthy** (or detached), and no replica is rebuilding and no engine upgrade is running.
+
+Otherwise it holds, and says why: `cat /var/lib/nixlab-longhorn-update/status` on the master, `journalctl -u nixlab-longhorn-update`, and after a day the `LonghornUpdateHeld` alert, whose `reason` tells you what to do:
+
+| reason | what to do |
+|---|---|
+| `minor-skip` | the render is two or more minor versions ahead: bump the chart one minor version at a time (hold it in your `chartsDir` meanwhile), letting each one apply |
+| `major` | read Longhorn's upgrade notes, then sync by hand |
+| `downgrade` | put the chart back to the running version (or newer) |
+| `volumes-degraded`, `rebuilding`, `engine-upgrade` | nothing: it applies once the volumes are healthy again |
+
+It applies the render in git, at the revision the root `apps` object was synced to (the one it read the version from): with Argo CD a sync of the Application, as you'd press Sync; with Flux, the Kustomization resumed for one reconcile, then suspended again. It waits for the result: a failed sync raises `LonghornUpdateFailed` and isn't retried for the same render (sync it by hand once fixed, or push a new one).
+
+With `longhorn.autoUpdate = false`, nothing applies Longhorn changes but you: the app shows OutOfSync until you press **Sync** in Argo CD (with Flux: `flux resume kustomization longhorn`, then `flux suspend kustomization longhorn`). The same rules hold: one minor version at a time, with healthy volumes.
+
+```nix
+# vars.nix
+longhorn.autoUpdate = false;
+```
+
+On a fresh cluster, the master's bootstrap syncs Longhorn the first time itself, and checks it worked (synced, its objects there; with Flux, its manager running), retrying until it did.
 
 ---
 
@@ -69,6 +96,38 @@ Apps with `exposure = "vpn"` (Vaultwarden and Nextcloud from the catalog, by def
 Cilium's own gateway (`ingress.implementation = "cilium"`, with `network.stack = "cilium"`) can take Traefik's place, and the two can be switched on a running cluster (VM-tested both ways). It doesn't take the edge proxy's PROXY protocol or per-app login (`auth = true`).
 
 With the [edge proxy](#edge-proxy-haproxy) on, Traefik is a ClusterIP Service behind it instead, and takes each client's address from the PROXY protocol. A NetworkPolicy lets only HAProxy reach its listeners, so no other pod can claim someone else's address.
+
+---
+
+## The platform's web UIs
+
+Each one has a route of its own, no `kubectl port-forward` needed:
+
+| UI | Address | Default | Setting |
+|---|---|---|---|
+| Argo CD | `https://argocd.<domain>` | `lan` (its own login) | `gitops.ui` |
+| Longhorn | `https://longhorn.<domain>` | behind the login, or VPN admins | `longhorn.ui` |
+| Prometheus | `https://prometheus.<domain>` | behind the login, or VPN admins | `monitoring.prometheus.ui` |
+| Alertmanager | `https://alertmanager.<domain>` | behind the login, or VPN admins | `monitoring.alertmanager.ui` |
+| Grafana (full flavor) | `https://grafana.<domain>` | `lan` (its own login) | - |
+| The internal CA | `https://ca.<domain>` | `lan` | `certManager.caPage` |
+
+Longhorn, Prometheus and Alertmanager have no login of their own, and Longhorn's UI can delete volumes and backups, Alertmanager's silence alerts. So:
+
+- **With single sign-on** (`sso.enable`, with Traefik), they're on `lan` behind nixlab's login: the first visit sends you to Dex, which signs in the `admin` group's VPN users (connect to the VPN for that; the session then works from your LAN too, for a week). Anyone else gets no further than the login, signed in or not. An identity (`ssoUser`) an admin shares with a device outside the admin group is left out, with a warning naming them: give admin devices an `ssoUser` of their own.
+- **Without it**, they're only for the `admin` group, over the VPN (`exposure = "vpn"`, `vpnGroups = [ "admin" ]`); without the VPN, they have no route.
+- **Never public without the login**: `exposure = "public"` for one of them is refused unless it's behind the login (`login = true`, which needs `sso.enable`).
+
+Argo CD's UI has its own login (user `admin`; its first password is in the `argocd-initial-admin-secret` Secret: change it under User Info). Through the tunnel (`tunnel.enable`), where `lan` can't be told apart from the internet, and with Cilium's gateway without its lan address (`lanGatewayIp`), every UI defaults to `vpn` instead.
+
+Each setting takes `enable`, `exposure` and `vpnGroups` (and `login`, for the three without a login):
+
+```nix
+# vars.nix
+longhorn.ui.exposure = "lan";            # your LAN and the VPN, no login (your choice)
+monitoring.alertmanager.ui.vpnGroups = [ "admin" "family" ];
+gitops.ui.enable = false;                # no route for Argo CD
+```
 
 ---
 
@@ -146,13 +205,12 @@ To use staging: change `tls.defaultIssuer` in `modules/vars/derived.nix` to `"le
 
 The Cloudflare API token is injected as a Kubernetes Secret from SOPS (`cloudflare_token`).
 
-**Without Cloudflare**: an internal CA. A self-signed bootstrap issuer creates a 10-year CA certificate (`homelab-ca` Secret in `dns-system`), and the `homelab-ca` ClusterIssuer signs every certificate with it (e.g. those the VPN proxy serves). Devices must trust the CA once. Export it:
+**Without Cloudflare**: an internal CA. A self-signed bootstrap issuer creates a 10-year CA certificate (`homelab-ca` Secret in `dns-system`), and the `homelab-ca` ClusterIssuer signs every certificate with it (e.g. those the VPN proxy serves). Devices must trust the CA once. Get its certificate either way:
 
-```bash
-kubectl -n dns-system get secret homelab-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > homelab-ca.crt
-```
+- open `https://ca.<domain>` on the device (from your LAN or the VPN; `certManager.caPage`): it downloads the certificate and says how to trust it on macOS, Windows, iOS, Android, Linux and Firefox. Your browser warns about this one page, once.
+- or on your computer: `nixlab ca --out nixlab-ca.crt` (or `nixlab ca` to print it), over SSH from a master.
 
-and install `homelab-ca.crt` as a trusted root (Linux: e.g. `security.pki.certificateFiles` on NixOS or `update-ca-certificates`; macOS: Keychain Access, "Always Trust"; Windows: `certmgr.msc`, Trusted Root Certification Authorities; iOS/Android: install the profile/certificate and enable full trust). Keep the CA's private key private: anyone with the `homelab-ca` Secret could mint certificates your devices trust.
+Both serve only the public certificate, never a key; `nixlab ca` prints its SHA-256 fingerprint to compare with what a device shows. Then install it as a trusted root (NixOS: `security.pki.certificateFiles = [ ./nixlab-ca.crt ];`). Keep the CA's private key private: anyone with the `homelab-ca` Secret could mint certificates your devices trust.
 
 ---
 

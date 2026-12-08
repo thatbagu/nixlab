@@ -12,7 +12,7 @@
 #   new <dir>          a new homelab repo, from nixlab's template
 #   init, install, add-wg-user, new-app, render, update, wake ...
 #                      your repo's tools (nix run .#<tool>), from anywhere in it
-#   sops <args>        edit secrets.yaml (sops secrets.yaml)
+#   sops <args>        SOPS itself (values: nixlab secrets list | set | get)
 #   nix <args>         Nix itself, e.g. nix flake update nixlab
 #   doctor             fetch what's needed, say how it runs, then nixlab doctor
 #
@@ -33,7 +33,7 @@ LIMA_VERSION=2.3.0
 CACHE="${NIXLAB_CACHE:-$HOME/.cache/nixlab}"
 # Where the template comes from (new): the newest release (the release
 # workflow keeps it current), another GitHub ref, or a local folder.
-REF="${NIXLAB_REF:-v0.34.0}"
+REF="${NIXLAB_REF:-v0.35.0}"
 # nixlab's public binary cache: Helm charts and the like without building.
 SUBSTITUTER="https://thatbagu0nixlab.cachix.org"
 SUBSTITUTER_KEY="thatbagu0nixlab.cachix.org-1:lDn7Sh/5cH1piYt62BAPMT4cdVrvxvGdS4fy5+z1u3Q="

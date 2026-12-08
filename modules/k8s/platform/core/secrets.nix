@@ -3,7 +3,7 @@
 # (`nixlab secrets` makes and edits them). nixlab copies them into the
 # render as they are, and the GitOps controller decrypts them in the cluster:
 # - Flux: its own SOPS support (the Kustomization's `decryption`);
-# - Argo CD: KSOPS, a Kustomize plugin in its repo server (argocd.nix);
+# - Argo CD: KSOPS, a Kustomize plugin in its repo server (backends/gitops/argocd/);
 # - without GitOps: the master decrypts and applies them
 #   (modules/nixos/cluster/bootstrap.nix).
 # The age key reaches the cluster once, from the master. Decrypted values never
@@ -297,7 +297,7 @@ let
     lib.optionals initialized (lib.filter (s: s.keys != [ ]) secrets)
     ++
       lib.warnIf (!initialized && lib.any (s: s.keys != [ ]) secrets)
-        "nixlab: no secrets/k8s/ yet, so no Kubernetes Secrets are delivered: run nixlab init (or nixlab secrets sync)"
+        "nixlab: no secrets/k8s/ yet, so no Kubernetes Secrets are delivered: run nixlab doctor --fix (or nixlab secrets sync)"
         [ ];
 
   path = s: secretsDir + "/${s.file}.yaml";

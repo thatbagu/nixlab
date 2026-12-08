@@ -18,12 +18,18 @@
 #     its own settings, typed, with explicit defaults: apps.<name>.<setting>
 #     in vars.nix (checked, and listed in the Settings Reference). Both
 #     sides below get them, with their defaults, in `app`.
+#   secrets ? { <secret>.<key> = { generate = <bytes>; } or "<value name>"; }:
+#     its own secrets (lib/catalog.nix secrets): the Secret <app>-<secret> in
+#     its namespace, a file of its own, each key a value named
+#     <app>_<secret>_<key> (nixlab secrets get), generated like the
+#     platform's (or one you set, by its name). Its NixOS form reads each
+#     key's file at app.secretFiles.<secret>.<key> (root's: LoadCredential).
 #   native = { port, state (or app: state), noBackup ? [ <state path> ],
 #              nixos = app: <NixOS settings>, extra ? app: <module>,
 #              unit ? "<its main systemd service>" };
 #     its NixOS module, as it runs natively. unit: when its module has no
 #     service named like the app nor one with its state (what its backup
-#     stops, its env goes to, nixlab exec enters: lib/native-state.nix).
+#     stops, its env goes to, nixlab logs shows: lib/native-state.nix).
 #   kubernetes ? app: { image = "<image>"; <nixlab.webApp arguments> }
 #              or app: { chart = "<repo>/<chart>" (a pin in charts/) or
 #                          { repo; chart; version; chartHash; };
@@ -43,15 +49,16 @@
 #     that isn't the same files both ways; or
 #   move = { enable = false; reason = "<why>"; }: its data can't be carried
 #     between runtimes.
-#   parity ? { <setting> = { values ? [ ... ]; native = v: config: <bool>;
-#                            kubernetes = v: k: <bool>; }; }:
-#     how each setting shows on both sides (tests/parity.nix checks it, for
-#     every setting of an entry with a Kubernetes side).
+#   parity ? { native = config: { ... }; kubernetes = k: { ... }; }: the
+#     defaults both sides set, by the same names, from the NixOS config and
+#     the Kubernetes arguments (the catalog-parity check compares them; an
+#     entry with both a NixOS form and a Kubernetes side must have it).
 # where `app` is its settings (vars.nix apps.<name>) with the defaults filled
 # in: host, node, runtime, proxies (where its requests come from: the
 # gateway's and the VPN's addresses), sso (with single sign-on: issuer,
 # clientId, secretFile, caFile; with a Kubernetes side also secretName and
-# secretKey, the client secret's Secret), plus its own. noBackup: state kept
+# secretKey, the client secret's Secret), secretFiles (with secrets), plus
+# its own. noBackup: state kept
 # but left out of backups (a database's live files, backed up as its dumps).
 # It runs as apps.<name>.runtime says: by default "kubernetes" when the lab
 # runs k3s, else "native". An entry the platform routes itself (the proxies)

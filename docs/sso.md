@@ -70,6 +70,10 @@ How it's set up, for adding one: the entry's `meta.sso.redirectPaths` are its ca
 
 Catalog SSO is Kubernetes only: an app with `runtime = "native"` gets none (`apps.<name>.sso = true` there is refused), because Dex is only reachable from inside the cluster and over the VPN.
 
+## The platform's web UIs
+
+Longhorn's, Prometheus' and Alertmanager's UIs have no login of their own. With single sign-on they're on your LAN behind nixlab's login (`https://admin-login.<domain>`, oauth2-proxy as a client of Dex), which lets in the `admin` group's VPN users only. Open one over the VPN once and you're signed in; the session cookie then works from the LAN too. See [Services: the platform's web UIs](./services.md#the-platforms-web-uis).
+
 ## Signing in to your own apps
 
 Register an app as a client:

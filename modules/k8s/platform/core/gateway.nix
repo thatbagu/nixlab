@@ -24,7 +24,6 @@
 # its load balancer, on the client's own address, before Envoy).
 {
   lib,
-  pkgs,
   config,
   charts,
   vars,
@@ -323,19 +322,11 @@ let
 
   # The Gateway API's CRDs (standard channel), for whichever gateway runs:
   # Traefik's chart stopped bundling them in 40.1. Only the CRDs, as the
-  # chart had them (not the release's admission policy). Traefik 3.8
-  # (chart 43) needs 1.7.
-  gatewayApiVersion = "1.7.0";
-  gatewayApiCrds = builtins.readFile (
-    pkgs.runCommand "gateway-api-${gatewayApiVersion}-crds" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
-      yq 'select(.kind == "CustomResourceDefinition")' ${
-        pkgs.fetchurl {
-          url = "https://github.com/kubernetes-sigs/gateway-api/releases/download/v${gatewayApiVersion}/standard-install.yaml";
-          hash = "sha256-TiYCxMvhr7w5TYb0rGUi4aUmOwETO7oeQKbRpUnnU6E=";
-        }
-      } > $out
-    ''
-  );
+  # chart had them (not the release's admission policy). The release is
+  # pinned in pins/gateway-api.nix; `nix run .#update` writes its CRDs to
+  # pins/gateway-api-crds.yaml, read here as is (no download or filtering at
+  # render time).
+  gatewayApiCrds = builtins.readFile ../../../../pins/gateway-api-crds.yaml;
 
   # Cilium's GatewayClass: its chart creates one only when it sees the
   # Gateway API's CRDs at install ("auto"), which a render can't, so without
@@ -495,6 +486,13 @@ in
               type = lib.types.bool;
               default = true;
             };
+            # One of nixlab's own pages with a setting of its own (the web
+            # UIs, the CA's page, their login: web-uis.nix, ca-page.nix);
+            # one without (setting = null) is too.
+            platform = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+            };
             # exposure = "vpn": who the VPN's Caddy lets in (null: every VPN
             # user).
             vpnGroups = lib.mkOption {
@@ -514,12 +512,6 @@ in
       internal = true;
       description = "Hostnames the gateway serves over HTTPS (each gets a listener and a certificate): the lan and public routes' (exposures).";
     };
-    vpnHosts = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      readOnly = true;
-      internal = true;
-      description = "The vpn apps' hostnames (exposure = \"vpn\"): served by the VPN, resolved to it by Pi-hole, refused by the edge proxy, kept out of ExternalDNS.";
-    };
     passthroughHosts = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
@@ -527,8 +519,6 @@ in
     };
   };
 
-  # (The routes' vpn names: core/gateway/.)
-  config.nixlab.gateway.vpnHosts = shared.vpnHosts;
   config.nixlab.gateway.hosts = allHosts;
 
   # Cilium's gateway (ingress.implementation = "cilium"): the

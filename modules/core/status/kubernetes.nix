@@ -13,7 +13,7 @@
   enable = { derived, ... }: derived.features.statusPage;
 
   # By host, grouped by namespace; the page's own route and nixlab's own
-  # pages (no setting: Pi-hole's, Grafana's) left out.
+  # pages (platform, or no setting: the web UIs, Pi-hole's, Grafana's) left out.
   monitored =
     { nixidy, ... }:
     let
@@ -24,7 +24,7 @@
           namespace = lib.head (lib.splitString "/" key);
           app = lib.last (lib.splitString "/" key);
         in
-        lib.optionals (e.setting != null && app != "status") (
+        lib.optionals (!e.platform && e.setting != null && app != "status") (
           map (host: {
             inherit host app;
             group = namespace;
