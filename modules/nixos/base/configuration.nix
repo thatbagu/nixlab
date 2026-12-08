@@ -220,6 +220,11 @@ in
         443
       ];
       allowPing = false;
+      # The iptables command (iptables-nft) stays on the nodes, as with the
+      # iptables firewall: k3s, flannel, kube-router and the native VPN's
+      # peer chain (NIXLAB-WG-PEERS) keep their rules in iptables, and it
+      # reads them (`iptables -S`). The nftables firewall only brings nft.
+      extraPackages = [ pkgs.iptables ];
     };
   };
 

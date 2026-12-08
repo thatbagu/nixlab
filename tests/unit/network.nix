@@ -368,6 +368,12 @@
             && !(c.systemd.services ? firewall)
             && c.networking.nftables.tables ? nixos-fw
             && !c.networking.nftables.flushRuleset
+            # nftables' interface wildcard is `*`; iptables' `+` would be a
+            # literal name, trusting no interface (Cilium's lxc*).
+            && lib.all (i: !lib.hasSuffix "+" i) c.networking.firewall.trustedInterfaces
+            # iptables (k3s', kube-router's, the native VPN's rules) stays
+            # readable on the node.
+            && lib.elem pkgs.iptables c.environment.systemPackages
           ) (lib.attrValues lab.nixosConfigurations)
         )
         (
@@ -379,8 +385,9 @@
           ]
         )
       )
-      "firewall: every node's is nftables, in its own table (inet nixos-fw) that k3s' iptables rules (kube-router rewrites the whole filter table) never touch; the rest of the ruleset is never flushed"
+      "firewall: every node's is nftables, in its own table (inet nixos-fw) that k3s' iptables rules (kube-router rewrites the whole filter table) never touch; the rest of the ruleset is never flushed; trusted interfaces use nftables' wildcard; the iptables command stays"
     )
+    (is (lib.elem "lxc*" labs.cilium.nixosConfigurations.tmaster.config.networking.firewall.trustedInterfaces) "firewall: with Cilium, pods' traffic to the host (from their lxc* interfaces) is trusted")
   ];
 
   # Every firewall table nixlab writes passes `nft --check` (the ruleset's
