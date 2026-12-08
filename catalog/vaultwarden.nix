@@ -1,3 +1,58 @@
+{ lib, ... }:
+
+let
+  inherit (import ../lib/images.nix { inherit lib; }) images;
+  port = 8222;
+  # What both sides start from, as Vaultwarden's settings (natively its
+  # NixOS module's config, on Kubernetes the container's environment).
+  # Not set on either side: ADMIN_TOKEN, so the admin page (/admin) is
+  # disabled; to open it, give it on the side the app runs on.
+  settingsOf =
+    app:
+    let
+      sso = app.sso or null;
+    in
+    {
+      DOMAIN = "https://${app.host}";
+      # The gateway may be on another node, or a pod: natively the firewall
+      # keeps the port to it, on Kubernetes the Service and the namespace's
+      # isolation do.
+      ROCKET_ADDRESS = "0.0.0.0";
+      ROCKET_PORT = port;
+      # No sign-ups: anyone who finds the page could otherwise make an
+      # account. For your first one: SIGNUPS_ALLOWED = true on the side it
+      # runs on (apps.vaultwarden.native.services.vaultwarden.config, or
+      # apps.vaultwarden.kubernetes.env), push, sign up, then remove it.
+      SIGNUPS_ALLOWED = false;
+    }
+    // lib.optionalAttrs (sso != null) {
+      # Signing in through SSO; new accounts still follow sign-ups.
+      # Vaultwarden reads any setting from <NAME>_FILE: the client secret
+      # is a file on both sides, never a value.
+      SSO_ENABLED = true;
+      SSO_AUTHORITY = sso.issuer;
+      SSO_CLIENT_ID = sso.clientId;
+    };
+  # A setting as the environment has it.
+  str = v: if builtins.isBool v then lib.boolToString v else toString v;
+  # The defaults the two sides share (parity): the settings above, the
+  # admin page, and who reaches the port.
+  shared = [
+    "DOMAIN"
+    "ROCKET_ADDRESS"
+    "ROCKET_PORT"
+    "SIGNUPS_ALLOWED"
+    "SSO_ENABLED"
+    "SSO_AUTHORITY"
+    "SSO_CLIENT_ID"
+  ];
+  adminKeys = [
+    "ADMIN_TOKEN"
+    "ADMIN_TOKEN_FILE"
+    "DISABLE_ADMIN_TOKEN"
+  ];
+  sharedOf = c: lib.mapAttrs (_: str) (lib.filterAttrs (n: v: lib.elem n shared && v != null) c);
+in
 {
   meta = {
     category = "Security";
@@ -12,7 +67,7 @@
     sso.redirectPaths = [ "/identity/connect/oidc-signin" ];
   };
   native = {
-    port = 8222;
+    inherit port;
     state = {
       "/var/lib/vaultwarden" = "1Gi";
     };
@@ -24,38 +79,89 @@
       {
         services.vaultwarden = {
           enable = true;
-          config = {
-            DOMAIN = "https://${app.host}";
-            # The gateway may be on another node (the firewall still keeps the
-            # port to it).
-            ROCKET_ADDRESS = "0.0.0.0";
-            ROCKET_PORT = 8222;
-            # No sign-ups: anyone who finds the page could otherwise make
-            # an account. For your first one: apps.vaultwarden.native
-            # .services.vaultwarden.config.SIGNUPS_ALLOWED = true, push, sign
-            # up, then remove it.
-            SIGNUPS_ALLOWED = false;
-          }
-          // (
-            if sso == null then
-              { }
-            else
-              {
-                # Signing in through SSO; new accounts still follow
-                # signups. Vaultwarden reads any setting from <NAME>_FILE.
-                SSO_ENABLED = true;
-                SSO_AUTHORITY = sso.issuer;
-                SSO_CLIENT_ID = sso.clientId;
-                SSO_CLIENT_SECRET_FILE = "/run/credentials/vaultwarden.service/client-secret";
-              }
-          );
+          config =
+            settingsOf app
+            // lib.optionalAttrs (sso != null) {
+              SSO_CLIENT_SECRET_FILE = "/run/credentials/vaultwarden.service/client-secret";
+            };
         };
       }
-      // (
-        if sso == null then
-          { }
-        else
-          { systemd.services.vaultwarden.serviceConfig.LoadCredential = "client-secret:${sso.secretFile}"; }
-      );
+      // lib.optionalAttrs (sso != null) {
+        systemd.services.vaultwarden.serviceConfig.LoadCredential = "client-secret:${sso.secretFile}";
+      };
+  };
+  # Its official image, as an unprivileged user (it runs as any user when
+  # its port is above 1024), with its data in /data.
+  kubernetes =
+    app:
+    let
+      sso = app.sso or null;
+    in
+    {
+      image = images.vaultwarden;
+      runAsUser = 1000;
+      container.securityContext.capabilities.drop = [ "ALL" ];
+      env =
+        settingsOf app
+        // {
+          DATA_FOLDER = "/data";
+        }
+        # (The Secret sso-vaultwarden, mounted there by the platform.)
+        // lib.optionalAttrs (sso != null) { SSO_CLIENT_SECRET_FILE = sso.secretFile; };
+    };
+  stateMap."/var/lib/vaultwarden" = "/data";
+  # Both sides: the same URL, port and sign-in settings, sign-ups off, the
+  # admin page closed (no admin token, here or in a file of settings), and
+  # the port reached only through the gateway (natively the module doesn't
+  # open it in the firewall, nor serve it with its own nginx: the platform
+  # opens it to the gateway; on
+  # Kubernetes no host port or host network, behind the namespace's
+  # isolation).
+  parity = {
+    native =
+      config:
+      let
+        cfg = config.services.vaultwarden;
+      in
+      sharedOf cfg.config
+      // {
+        adminPage =
+          if lib.any (n: (cfg.config.${n} or null) != null) adminKeys || cfg.environmentFile != [ ] then
+            "open"
+          else
+            "closed";
+        reachedBy =
+          if
+            !config.networking.firewall.enable
+            || cfg.configureNginx
+            || lib.elem cfg.config.ROCKET_PORT config.networking.firewall.allowedTCPPorts
+          then
+            "anyone"
+          else
+            "gateway";
+      };
+    kubernetes =
+      k:
+      let
+        inherit (k) args;
+        env = args.env or { };
+      in
+      sharedOf env
+      // {
+        adminPage =
+          if lib.any (n: (env.${n} or null) != null || (args.secretEnv or { }) ? ${n}) adminKeys then
+            "open"
+          else
+            "closed";
+        reachedBy =
+          if
+            !(args.isolation or true)
+            || (args.pod.hostNetwork or false)
+            || lib.any (p: p ? hostPort) (args.container.ports or [ ])
+          then
+            "anyone"
+          else
+            "gateway";
+      };
   };
 }

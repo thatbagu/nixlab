@@ -6,6 +6,12 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### New
+- **Vaultwarden runs on Kubernetes from its official image** (`vaultwarden/server`, pinned by tag and digest in `pins/images.nix`, so Renovate and `nix run .#update` keep it current): in a lab with k3s, `apps.vaultwarden.enable = true` is enough, no `nixosImage` or `runtime` needed. It starts from the same settings as natively: sign-ups off, the admin page disabled (no admin token), its URL and port (8222), and with single sign-on the client secret read from its Secret as a file. It runs as an unprivileged user (uid 1000, no capabilities), reached only through its Service, behind its namespace's isolation, with its data in `/data` (`/var/lib/vaultwarden` natively). Override it in its own words: `apps.vaultwarden.kubernetes.env.SMTP_HOST = "...";`. `runtime = "native"` still runs it from its NixOS module, and switching between the two carries its data (with per-app backups to S3), checked both ways by a new VM test (`vm-catalog-vaultwarden`).
+
+### Breaking
+- **Vaultwarden as a NixOS image (`apps.vaultwarden.nixosImage = true`) now runs from its image instead,** on a new volume (`vaultwarden-data`): its data doesn't follow by itself (`nixosImage` is ignored, with a warning). Before updating nixlab, set `apps.vaultwarden.runtime = "native"` and push, so its data goes to its node (with per-app backups to S3); after the update remove `runtime` and `nixosImage`, and push: it goes on to the image. Without per-app backups, export your vault first (Tools → Export vault) and import it after.
+
 ## v0.35.0: no more workarounds: web UIs on routes, node commands, every secret and restore from your machine
 
 *Released 2026-12-08.*

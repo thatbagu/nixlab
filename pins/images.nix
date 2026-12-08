@@ -33,4 +33,6 @@
   # Catalog apps: the Signal proxy (nginx) and the Telegram proxy (mtg).
   nginx = "docker.io/library/nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3";
   mtg = "ghcr.io/9seconds/mtg:2@sha256:9553495b5216cbe6b238e88ce8a3d43ef582e4dc45fcdd7a14d54497500f5d4f";
+  # Catalog apps' Kubernetes sides: Vaultwarden's official image.
+  vaultwarden = "docker.io/vaultwarden/server:1.37.5@sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f";
 }

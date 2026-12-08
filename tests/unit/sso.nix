@@ -142,10 +142,7 @@
             enable = true;
             nixosImage = true;
           };
-          vaultwarden = {
-            enable = true;
-            nixosImage = true;
-          };
+          vaultwarden.enable = true;
         };
       };
       lab = mkTestLab { inherit overrides; };
@@ -161,8 +158,13 @@
           (object l "wireguard" "Deployment" "wireguard").spec.template.spec.containers
         ).env;
       envFrom = l: name: lib.findFirst (e: e.name == name) null (dexEnv l);
-      pod = l: (object l "forgejo" "Deployment" "forgejo").spec.template.spec;
+      podOf = l: app: (object l app "Deployment" app).spec.template.spec;
+      pod = l: podOf l "forgejo";
       forgejoPod = pod lab;
+      vaultwardenContainer = lib.head (podOf lab "vaultwarden").containers;
+      vaultwardenEnv = lib.listToAttrs (
+        map (e: lib.nameValuePair e.name (e.value or null)) vaultwardenContainer.env
+      );
       container = lib.head forgejoPod.containers;
       inherit (lab.nixidyEnv.config.nixlab.secrets) values;
       # The settings the catalog's images are built with (catalog.nix).
@@ -295,10 +297,29 @@
         && vaultwarden.SSO_CLIENT_ID == "vaultwarden"
         && vaultwarden.SSO_CLIENT_SECRET_FILE == "/run/credentials/vaultwarden.service/client-secret"
         &&
-          (unit "vaultwarden" "vaultwarden").serviceConfig.LoadCredential
+          (c.entries.vaultwarden.native.nixos (settings "vaultwarden"))
+          .systemd.services.vaultwarden.serviceConfig.LoadCredential
           == "client-secret:/nixlab/sso/client-secret"
-        && oci.problems "vaultwarden" (system "vaultwarden") == [ ]
-      ) "Vaultwarden: its SSO settings, the secret from its credential")
+      ) "Vaultwarden's NixOS form: its SSO settings, the secret from its credential")
+      (is
+        (
+          vaultwardenEnv.SSO_ENABLED or null == "true"
+          && vaultwardenEnv.SSO_AUTHORITY or null == "https://auth.yourdomain.example.com"
+          && vaultwardenEnv.SSO_CLIENT_ID or null == "vaultwarden"
+          && vaultwardenEnv.SSO_CLIENT_SECRET_FILE or null == "/nixlab/sso/client-secret"
+          && !(vaultwardenEnv ? SSO_CLIENT_SECRET)
+          && vaultwardenEnv.SSL_CERT_FILE or null == "/nixlab/ca/ca-bundle.crt"
+          && lib.elem {
+            name = "sso";
+            mountPath = "/nixlab/sso";
+            readOnly = true;
+          } vaultwardenContainer.volumeMounts
+          && lib.any (
+            v: v.name == "sso" && v.secret.secretName == "sso-vaultwarden"
+          ) (podOf lab "vaultwarden").volumes
+        )
+        "Vaultwarden on Kubernetes (its image): the same SSO settings, the client secret read from the Secret mounted as a file (never a value), Dex's CA trusted"
+      )
       (is (
         (dexOf withoutForgejo).staticClients != [ ]
         && !(lib.any (c: c.id == "forgejo") (dexOf withoutForgejo).staticClients)
@@ -344,10 +365,7 @@
             enable = true;
             nixosImage = true;
           };
-          vaultwarden = {
-            enable = true;
-            nixosImage = true;
-          };
+          vaultwarden.enable = true;
         };
       };
       refusedWith = changes: refused { overrides = lib.recursiveUpdate overrides changes; };

@@ -67,7 +67,8 @@
       (is (lib.hasPrefix "https://forgejo." forgejoDefault.services.forgejo.settings.server.ROOT_URL) "Forgejo: its URL is https://forgejo.<domain>/")
     ];
 
-  # Vaultwarden from the catalog: no sign-ups unless asked, VPN-only by default.
+  # Vaultwarden from the catalog: no sign-ups unless asked, VPN-only by
+  # default; on Kubernetes from its official image, the same way.
   catalog-vaultwarden =
     let
       lab = labs.catalog;
@@ -75,8 +76,77 @@
       native = lab.nixidyEnv.config.nixlab.nativeApps;
       entries = import ../../catalog { inherit lib; };
       refusedWith = changes: refused (lib.recursiveUpdate variants.catalog { overrides = changes; });
+      # On Kubernetes (by default with k3s), with an override of its own.
+      kube = labs.catalog-k8s;
+      deployment = object kube "vaultwarden" "Deployment" "vaultwarden";
+      pod = deployment.spec.template.spec;
+      container = lib.head pod.containers;
+      env = lib.listToAttrs (map (e: lib.nameValuePair e.name (e.value or null)) container.env);
     in
     expect "catalog-vaultwarden" [
+      (is
+        (
+          container.image == (import ../../lib/images.nix { inherit lib; }).images.vaultwarden
+          && lib.hasPrefix "docker.io/vaultwarden/server:" container.image
+          && !(kube.nixidyEnv.config.nixlab.nativeApps ? vaultwarden)
+          && !(lib.any (i: lib.hasPrefix "vaultwarden" (i.name or "")) (master kube).services.k3s.images)
+        )
+        "on Kubernetes, by default, Vaultwarden runs its official image, pinned (pins/images.nix), not a NixOS image built on the nodes"
+      )
+      (is
+        (
+          env.SIGNUPS_ALLOWED == "false"
+          && env.DOMAIN == "https://vaultwarden.yourdomain.example.com"
+          && env.ROCKET_PORT == "8222"
+          && env.DATA_FOLDER == "/data"
+          && env.SMTP_HOST == "smtp.example.com"
+          && !(lib.any (n: env ? ${n}) [
+            "ADMIN_TOKEN"
+            "ADMIN_TOKEN_FILE"
+            "DISABLE_ADMIN_TOKEN"
+          ])
+          && !(env ? SSO_ENABLED)
+        )
+        "its environment: no sign-ups, no admin token (the admin page is disabled), its URL and port, its data in /data, apps.vaultwarden.kubernetes over the entry's"
+      )
+      (is
+        (
+          pod.securityContext.runAsUser == 1000
+          && pod.securityContext.runAsNonRoot
+          && pod.securityContext.fsGroup == 1000
+          &&
+            container.securityContext == {
+              allowPrivilegeEscalation = false;
+              capabilities.drop = [ "ALL" ];
+            }
+          &&
+            container.ports == [
+              {
+                name = "http";
+                containerPort = 8222;
+              }
+            ]
+          &&
+            (object kube "vaultwarden" "Service" "vaultwarden").spec.ports == [
+              {
+                name = "http";
+                port = 80;
+                targetPort = "http";
+              }
+            ]
+          && !(pod.hostNetwork or false)
+        )
+        "as an unprivileged user (no capabilities), on 8222 (above 1024), reached through its Service only"
+      )
+      (is (
+        lib.elem {
+          name = "vaultwarden-data";
+          mountPath = "/data";
+        } container.volumeMounts
+        &&
+          (object kube "vaultwarden" "PersistentVolumeClaim" "vaultwarden-data")
+          .spec.resources.requests.storage == "1Gi"
+      ) "its data: /var/lib/vaultwarden natively is /data in its image (stateMap), 1Gi")
       (is (
         !(entries.vaultwarden.native.nixos { host = "v.example.com"; })
         .services.vaultwarden.config.SIGNUPS_ALLOWED
