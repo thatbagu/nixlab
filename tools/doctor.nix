@@ -139,7 +139,7 @@ mkTool {
       else
         ''ok "clusterSshKey is set"''
     }
-    ${lib.optionalString ((vars.cloudflare.enable or true) && vars.domain == "yourdomain.example.com")
+    ${lib.optionalString (vars.cloudflare.enable && vars.domain == "yourdomain.example.com")
       ''bad "domain is still the template's example (yourdomain.example.com), with Cloudflare on" "your domain on Cloudflare in vars.nix, or cloudflare.enable = false with domain = \"home.arpa\""''
     }
     # Settings a release renamed or removed (tools/migrations.nix).

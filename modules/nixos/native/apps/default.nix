@@ -85,7 +85,7 @@ let
   nasAddress = (nixlab.nodes.byRef userVars (nasCfg.node or null)).address or "";
   nasPath =
     a: path:
-    "/${nasCfg.pool.name or "tank"}/apps/${a.name}/${
+    "/${nasCfg.pool.name}/apps/${a.name}/${
       lib.replaceStrings [ "/" ] [ "-" ] (lib.removePrefix "/" path)
     }";
   unitName = a: lib.removeSuffix ".service" (unitOf a);
@@ -183,7 +183,7 @@ let
   retireDir =
     e: path:
     if e.stateOn == "nas" then
-      "/${nasCfg.pool.name or "tank"}/apps/${e.name}/${pathAsName path}"
+      "/${nasCfg.pool.name}/apps/${e.name}/${pathAsName path}"
     else if e.nixos != null then
       "/persist${
         nixlab.nativeState.persisted (nixlab.nativeState.dynamicStateDirs retireeServices.${e.name}) path
@@ -605,6 +605,19 @@ in
                   key = "stringData/${ref.key}";
                 }
               ) a.secretEnv
+              # Keys as files (a catalog entry's secrets): root's, at
+              # /run/secrets/<name>, where its app.secretFiles points. A
+              # new value restarts its main unit (on Kubernetes its pod
+              # rolls).
+              ++ lib.mapAttrsToList (
+                n: ref:
+                lib.nameValuePair n {
+                  sopsFile = secretFile a.namespace ref.secret;
+                  format = "yaml";
+                  key = "stringData/${ref.key}";
+                  restartUnits = [ (unitOf a) ];
+                }
+              ) a.secretFiles
             ) mine
           );
           sops.templates = lib.listToAttrs (
@@ -669,8 +682,12 @@ in
                     pkgs.coreutils
                   ];
                   script = backupScript a;
+                  # Only what changed is uploaded (minutes); the app is
+                  # stopped meanwhile, so a run still going after 6 hours
+                  # is stopped, and the app started again (its trap).
                   serviceConfig = resticService // {
                     Type = "oneshot";
+                    TimeoutStartSec = "6h";
                   };
                 }
               ) backedUp
@@ -784,13 +801,34 @@ in
                 pkgs.restic
                 pkgs.coreutils
               ];
+              # Never given up on: a run that fails (S3 down) or holds (its
+              # data not here yet after 30 minutes: exit 4) is tried again,
+              # 1 minute later, then less often (up to 15 minutes); not a
+              # conflict (exit 3: yours to resolve). The one that works
+              # starts the app, whose own start failed with it.
+              unitConfig.StartLimitIntervalSec = 0;
               serviceConfig = resticService // {
                 Type = "oneshot";
                 RemainAfterExit = true;
                 TimeoutStartSec = "${toString (h.waitSeconds / 60 + 10)}min";
+                Restart = "on-failure";
+                RestartSec = "1min";
+                RestartSteps = 4;
+                RestartMaxDelaySec = "15min";
+                RestartPreventExitStatus = 3;
+                ExecStartPost = toString (
+                  pkgs.writeShellScript "nixlab-handover-${a.name}-start" ''
+                    retry=/run/nixlab/handover/${a.name}.takeover.retry
+                    if [ -e "$retry" ]; then
+                      rm -f "$retry"
+                      ${pkgs.systemd}/bin/systemctl start --no-block ${lib.escapeShellArg (unitOf a)}
+                    fi
+                  ''
+                );
               };
               script = handoverScript {
                 role = "takeover";
+                holdExit = true;
                 app = a.name;
                 inherit (e) marker oldRepo keepOldData;
                 # (One owner for the app: its first path's.)
@@ -819,8 +857,20 @@ in
                 pkgs.restic
                 pkgs.coreutils
               ];
+              # A failed run is tried again, 30 seconds later, then less
+              # often (up to 10 minutes), 5 times an hour at most; the timer
+              # starts it again after that (nixlab_handover_failed meanwhile:
+              # NixlabHandoverStuck).
+              unitConfig = {
+                StartLimitIntervalSec = "1h";
+                StartLimitBurst = 5;
+              };
               serviceConfig = resticService // {
                 Type = "oneshot";
+                Restart = "on-failure";
+                RestartSec = "30s";
+                RestartSteps = 5;
+                RestartMaxDelaySec = "10min";
               };
               script = handoverScript {
                 role = "retire";

@@ -110,6 +110,10 @@ let
           secretKey = "client-secret";
         };
       }
+      # Its own Secrets' files, where it runs (lib/catalog.nix secrets).
+      // lib.optionalAttrs (cat.secrets.of name != { }) {
+        secretFiles = cat.secrets.filesOf name rt;
+      }
     );
 
   # Each app turned on, its settings (once per app: settingsOf types them).
@@ -183,6 +187,15 @@ let
       sso = app ? sso;
     in
     {
+      # Its own Secrets (its entry's `secrets`), on either runtime: made
+      # and delivered with the platform's (platform/core/secrets.nix).
+      nixlab.appSecrets = lib.mapAttrs' (
+        secret: keys:
+        lib.nameValuePair (cat.secrets.secretName name secret) {
+          namespace = name;
+          keys = cat.secrets.keysOf name secret keys;
+        }
+      ) (cat.secrets.of name);
       # Its OIDC client: Dex sends the browser back to the app's host.
       nixlab.sso.clients = lib.optionalAttrs sso {
         ${name} = {
@@ -268,6 +281,28 @@ let
         extraResources = ssoCa name app;
       }
     );
+  # Its own Secrets in its pod (an image's, or its NixOS image's): each
+  # mounted at secrets.dir <secret>, where app.secretFiles says, root's
+  # only (systemd's LoadCredential reads them).
+  secretsPod =
+    name:
+    let
+      own = lib.attrNames (cat.secrets.of name);
+    in
+    lib.optionalAttrs (own != [ ]) {
+      extraVolumes = map (secret: {
+        name = "secret-${secret}";
+        secret = {
+          secretName = cat.secrets.secretName name secret;
+          defaultMode = 256; # 0400
+        };
+      }) own;
+      extraMounts = map (secret: {
+        name = "secret-${secret}";
+        mountPath = cat.secrets.dir secret;
+        readOnly = true;
+      }) own;
+    };
   # With the internal CA: a certificate of the same issuer as Dex's, for its
   # CA (the Secret sso-ca, key ca.crt).
   ssoCa =
@@ -367,6 +402,7 @@ let
               ]
             ) values)
             (ssoPod name app)
+            (secretsPod name)
           ]
           // contractOf name app
           // {
@@ -467,6 +503,17 @@ let
               # Its main unit, when its module has none named like it
               # (native.unit: lib/native-state.nix unitOf).
               unit = e.native.unit or null;
+              # Its own Secrets' keys, for its node's sops-nix.
+              secretFiles = lib.concatMapAttrs (
+                secret: keys:
+                lib.mapAttrs' (
+                  key: _:
+                  lib.nameValuePair (cat.secrets.sopsName name secret key) {
+                    secret = cat.secrets.secretName name secret;
+                    inherit key;
+                  }
+                ) keys
+              ) (cat.secrets.of name);
             }
           else
             fallbackImage name app
@@ -555,6 +602,7 @@ let
         ];
       }
       (ssoPod name app)
+      (secretsPod name)
     ];
   # apps.<name>.sso = true where single sign-on can't be.
   ssoErrorsOf =

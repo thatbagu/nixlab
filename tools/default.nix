@@ -339,12 +339,6 @@ let
         details = "Every node, the apps, certificates, backups and Longhorn's volumes, over SSH (a node with wakeOnLan that sleeps is woken first). Read-only. --offline (or --routes): from your repository, without SSH, every app's address, who reaches it, where it runs, its volumes and whether they're backed up, and each app namespace's isolation; --json for scripts.";
       }
       {
-        name = "exec";
-        usage = "nixlab exec [--dry-run] <app> [command...]";
-        about = "A shell in an app, or one command in it";
-        details = "Wherever it runs: on Kubernetes (its main container, from the first master that answers), in its Podman container on its node, or inside a NixOS module's running service (its user, mounts and environment). A command runs without a terminal unless yours is one, and exits with its status: it pipes. --dry-run: print what it would run.";
-      }
-      {
         name = "backup";
         usage = "nixlab backup <app> | --all";
         about = "Back an app up now";
@@ -352,15 +346,21 @@ let
       }
       {
         name = "restore";
-        usage = "nixlab restore [--as-of <time>] [--db] <app> | --db <namespace>/<db> | --all --as-of <time>";
+        usage = "nixlab restore [--as-of <time>] [--db] <app> | --db <namespace>/<db> | --storage-class <class> <app|namespace/claim> | --all --as-of <time>";
         about = "Restore an app from its backups";
-        details = "Its current data is replaced; it's stopped meanwhile and started again. --as-of: the last backup before then (e.g. 2026-12-01T03:00:00Z). --db: back to its database dump (apps that keep one, e.g. Nextcloud, with the app's own repair after it; or a nixlab.database: --db <namespace>/<name>). --all --as-of: every app, after a new cluster. Asks first; --yes doesn't.";
+        details = "Its current data is replaced; it's stopped meanwhile and started again. --as-of: the last backup before then (e.g. 2026-12-01T03:00:00Z). --db: back to its database dump (apps that keep one, e.g. Nextcloud, with the app's own repair after it; or a nixlab.database: --db <namespace>/<name>). --storage-class: move an app's volumes to another storage class (after longhorn.enable changed; the VolumeStorageClassChanged alert says which), as they are now. --all --as-of: every app, after a new cluster. Asks first; --yes doesn't.";
       }
       {
         name = "logs";
         usage = "nixlab logs [-f] [--since <time>] <app|node> [unit]";
         about = "An app's or a node's logs";
         details = "An app wherever it runs: on Kubernetes, all its containers (from the first master that answers); natively, its service's journal on its node. A node: its errors since boot, or one unit's journal (e.g. nixos-upgrade). -f follows, --since 1h starts there; otherwise the last 200 lines.";
+      }
+      {
+        name = "ca";
+        usage = "nixlab ca [--out <file>]";
+        about = "Your lab's CA certificate, to trust on your devices";
+        details = "Without Cloudflare the lab's HTTPS certificates come from its own CA: this fetches its public certificate over SSH (never a key) and prints it, or saves it with --out, with its SHA-256 fingerprint. https://ca.<domain> serves the same, with how to trust it.";
       }
       {
         name = "new-app";
@@ -383,9 +383,9 @@ let
       }
       {
         name = "secrets";
-        usage = "nixlab secrets list | sync [--yes | --generated-only] | set <value> [--generate] [--force] | get <value>";
-        about = "The cluster's Kubernetes Secrets (secrets/k8s/)";
-        details = "list: every value and where it comes from. sync: create what's missing, asking only for values from elsewhere (--generated-only: only generated values, no key needed, as the render workflow does on every push). set/get: one value, in every Secret that carries it.";
+        usage = "nixlab secrets list | sync [--yes | --generated-only] [--no-commit] [--apply] | set <value> [--generate] [--force] [--no-commit] [--apply] | get <value>";
+        about = "Every password and key: the cluster's Secrets (secrets/k8s/) and the nodes' (secrets.yaml)";
+        details = "list: every value, where it comes from, set or missing (never a value). sync: create what's missing, asking only for values from elsewhere (--generated-only: only the cluster's generated values, no key needed, as the render workflow does on every push). set/get: one value, in every Secret that carries it, or one of the nodes' (the ones your nodes' config declares). A change to the nodes' secrets is committed and pushed (--no-commit: not); they get it at their next upgrade, or now with --apply.";
       }
       {
         name = "rekey";
@@ -443,10 +443,10 @@ else
       wake = import ./wake.nix args;
       unlock = import ./unlock.nix args;
       rekey = import ./rekey.nix args;
-      secrets = import ./secrets.nix args;
+      secrets = import ./secrets.nix (args // { upgradeTool = tools.upgrade; });
       status = import ./status.nix args;
-      exec = import ./exec.nix args;
       logs = import ./logs.nix args;
+      ca = import ./ca.nix args;
       backup = import ./backup.nix args;
       restore = import ./restore.nix args;
       upgrade = import ./upgrade.nix args;

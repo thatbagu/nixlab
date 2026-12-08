@@ -251,7 +251,7 @@ mkTool {
       fi
       if [[ ! -f "$wgsecret" ]]; then
         echo "No $wgsecret yet: running nixlab secrets sync first."
-        ${secretsTool}/bin/nixlab-secrets sync
+        ${secretsTool}/bin/nixlab-secrets sync --no-nodes
       fi
       [[ -f "$wgsecret" ]] || { echo "$wgsecret still doesn't exist after nixlab secrets sync: is the VPN on in $vars?" >&2; exit 1; }
       read -r bstart bend < <(block) || true

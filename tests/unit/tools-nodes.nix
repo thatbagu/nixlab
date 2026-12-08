@@ -41,6 +41,8 @@ let
     };
   };
   t = mkTools { inherit vars; };
+  # The same lab with Kubernetes but without Longhorn (k3s' local-path).
+  noLonghorn = mkTools { vars = lib.recursiveUpdate vars { longhorn.enable = false; }; };
   # Three masters: removing one would leave two.
   threeMasters =
     (mkTools {
@@ -567,6 +569,40 @@ in
           git log -1 --format=%s | grep -E '^doctor --fix: .*leak guard.*renamed settings'
           git show --format= --name-only HEAD | grep -x vars.nix
           [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]
+        '';
+      }
+    ];
+  };
+
+  # Without Longhorn, remove-node and promote build (shellcheck: the
+  # Longhorn helpers aren't called) and never ask Longhorn.
+  tool-nodes-no-longhorn = testLib.mkSandboxTest {
+    name = "nodes-no-longhorn";
+    runtimeInputs = [
+      noLonghorn.remove-node
+      noLonghorn.promote
+    ]
+    ++ inputs;
+    setup = no + "\n" + repo;
+    steps = [
+      {
+        desc = "--dry-run: the steps, no Longhorn in them";
+        succeed = ''
+          nixlab-remove-node w1 --dry-run > out
+          grep -F 'cordon w1, drain it' out
+          no grep -i longhorn out
+          nixlab-promote w1 w2 --dry-run > out
+          grep -F 'master = true on w1 w2' out
+          no grep -i longhorn out
+        '';
+      }
+      {
+        desc = "a worker removed without asking Longhorn";
+        succeed = ''
+          nixlab-remove-node w2 --yes > out 2>&1 || { cat out; exit 1; }
+          grep -F 'kubectl delete node w2' $HOME/ssh.log
+          no grep -i longhorn $HOME/ssh.log
+          [ "$(git log -1 --format=%s)" = "nodes: remove w2" ]
         '';
       }
     ];

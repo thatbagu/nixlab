@@ -275,7 +275,9 @@ let
       )
       (is (
         ownHosts [ "lan" "public" ] n.routes == ownHosts [ "lan" "public" ] k.routes
-        && n.vpnHosts == k.vpnHosts
+        # (nixlab's own vpn pages, Longhorn's UI without single sign-on, are
+        # Kubernetes' only.)
+        && ownHosts [ "vpn" ] n.routes == ownHosts [ "vpn" ] k.routes
         && n.publicHosts == k.publicHosts
       ) "${name}: the same routed, VPN-only and public hosts")
       (is (
@@ -409,6 +411,8 @@ in
         &&
           exposure.vpnHosts == [
             (host "fam")
+            # Longhorn's UI, without single sign-on (web-uis.nix).
+            (host "longhorn")
             (host "natvpn")
             (host "vault")
           ]

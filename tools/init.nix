@@ -138,7 +138,7 @@ in
     # --- 3. secrets.yaml ------------------------------------------------------
     step "secrets ($SECRETS)"
     if [[ -f "$SECRETS" ]]; then
-      ok "already exists (edit with: sops $SECRETS)"
+      ok "already exists (see and change it with: nixlab secrets list, nixlab secrets set <name>)"
       # Settings changed since (say, a node now encrypted): add the generated
       # secrets it lacks; existing values stay.
       ${lib.concatStrings (
@@ -205,9 +205,9 @@ in
       fi
     ''}
     if [[ $fresh == 1 ]]; then
-      SOPS_AGE_KEY_FILE="$AGE_KEY" nix run .#secrets -- sync
+      SOPS_AGE_KEY_FILE="$AGE_KEY" nix run .#secrets -- sync --no-nodes
     else
-      SOPS_AGE_KEY_FILE="$AGE_KEY" ${secretsTool}/bin/nixlab-secrets sync
+      SOPS_AGE_KEY_FILE="$AGE_KEY" ${secretsTool}/bin/nixlab-secrets sync --no-nodes
     fi
     ok "(Grafana's, with monitoring on: nixlab secrets get grafana_admin_password)"
 

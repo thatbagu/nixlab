@@ -3,6 +3,11 @@
 # build_retry (build-retry.sh) in front.
 digestDirs=(@digestDirs@)
 chartsDir=@chartsDir@
+# The Gateway API release (version, hash; the nixlab repo only, else empty)
+# and the CRDs file generated from it.
+gatewayPin=@gatewayPin@
+gatewayCrds=${gatewayPin%.nix}-crds.yaml
+gatewayRepo=https://github.com/kubernetes-sigs/gateway-api
 # A failure inside $(...) fails it (affected_tests, the version lookups):
 # otherwise a broken evaluation would just print nothing.
 shopt -s inherit_errexit
@@ -58,6 +63,27 @@ pin_chart() {
   sed -i -E -e 's|^([[:space:]]*)version[[:space:]]*=[[:space:]]*"[^"]*"|\1version = "'"$4"'"|' \
     -e 's|^([[:space:]]*)chartHash[[:space:]]*=[[:space:]]*"[^"]*"|\1chartHash = "'"$hash"'"|' "$1"
 }
+gatewayVersion() { nix eval --raw -f "$gatewayPin" version; }
+# The Gateway API's releases (x.y.z, from its tags).
+gatewayVersions() { git ls-remote --tags --refs "$gatewayRepo" | sed -nE 's|.*refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$|\1|p'; }
+# pin_gateway_api <version>: that release in gatewayPin (its hash) and its
+# CRDs (only those, not the admission policy) in gatewayCrds. A release that
+# can't be downloaded fails it, both files untouched.
+pin_gateway_api() {
+  local tmp hash
+  tmp=$(mktemp -d)
+  if ! curl -fsSL "$gatewayRepo/releases/download/v$1/standard-install.yaml" -o "$tmp/install.yaml" \
+    || ! hash=$(nix hash file --type sha256 --sri "$tmp/install.yaml") || [[ $hash != sha256-* ]] \
+    || ! yq 'select(.kind == "CustomResourceDefinition")' "$tmp/install.yaml" > "$tmp/crds.yaml"; then
+    rm -rf "$tmp"
+    echo "couldn't download the Gateway API $1" >&2
+    return 1
+  fi
+  cat "$tmp/crds.yaml" > "$gatewayCrds"
+  rm -rf "$tmp"
+  sed -i -E -e 's|^([[:space:]]*)version[[:space:]]*=[[:space:]]*"[^"]*"|\1version = "'"$1"'"|' \
+    -e 's|^([[:space:]]*)hash[[:space:]]*=[[:space:]]*"[^"]*"|\1hash = "'"$hash"'"|' "$gatewayPin"
+}
 
 # --- list -------------------------------------------------------------------
 
@@ -106,6 +132,15 @@ list_units() {
       if [[ -n "$next" ]]; then unit "image-tag:$image" "image ${image%:*} $tag → $next" false; fi
     fi
   done < <(pinnedImages)
+
+  # The Gateway API (its CRDs): a newer release in the same major version.
+  if [[ -n $gatewayPin ]]; then
+    version=$(gatewayVersion)
+    if versions=$(gatewayVersions 2>/dev/null); then
+      next=$(pick_version "$version" same <<<"$versions")
+      if [[ -n "$next" ]]; then unit gateway-api:crds "Gateway API CRDs $version → $next" false; fi
+    fi
+  fi
 }
 
 # --- apply ------------------------------------------------------------------
@@ -174,6 +209,18 @@ apply_unit() {
           body+=$'\n\n'"**A new major version** (for a database, that can mean a data migration)."
         fi
       fi
+      ;;
+    gateway-api)
+      local version next
+      [[ -n $gatewayPin ]] || { echo "the Gateway API isn't pinned here" >&2; return 1; }
+      version=$(gatewayVersion) || { echo "couldn't read $gatewayPin" >&2; return 1; }
+      next=$(gatewayVersions | pick_version "$version" same) || { echo "couldn't list the Gateway API's releases" >&2; return 1; }
+      [[ -n "$next" ]] || { echo "Gateway API: already up to date" >&2; return 0; }
+      pin_gateway_api "$next" || { echo "Gateway API: not updated" >&2; return 1; }
+      note "Gateway API CRDs: $version → $next"
+      title="Gateway API CRDs: $version → $next"
+      body="Gateway API CRDs (standard channel): \`$version\` → \`$next\`. The gateway (Traefik or Cilium) must support it: check its release notes."
+      body+=$'\n\n'"Release notes: $gatewayRepo/releases/tag/v$next"
       ;;
     *) echo "unknown unit: $id" >&2; return 1 ;;
   esac
@@ -306,6 +353,12 @@ fixup() {
     nix flake update nixlab >&2
     note "nixlab: flake.lock follows the release in flake.nix"
   fi
+  # The Gateway API's release (or its CRDs) changed by hand: its hash and
+  # CRDs follow the version.
+  if [[ -n $gatewayPin ]] && ! git diff --quiet HEAD -- "$gatewayPin" "$gatewayCrds"; then
+    pin_gateway_api "$(gatewayVersion)"
+    note "Gateway API $(gatewayVersion): hash and CRDs updated"
+  fi
   vm_images
 }
 
@@ -364,6 +417,7 @@ main() {
     _pick-version) pick_version "$2" "$3" ;;
     _newer-tag) newer_tag "$2" ;;
     _cherry-pick) cherry_pick "$2" ;;
+    _pin-gateway-api) pin_gateway_api "$2" ;;
     *) echo "usage: update [list | apply <unit id> | test <checks> | land <results dir> | vm-images | fixup]" >&2; exit 2 ;;
   esac
 }

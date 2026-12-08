@@ -15,6 +15,7 @@
 # tests/promtool/):
 #   rules.nix            nixlab's own alert groups; which runtime loads
 #                        which is `runtimesOf` below
+#   rules-leftovers.nix  more of them: what removed apps left behind
 #   rules-essential.nix  the light flavor's essentials ({ scrapeJobs }), the
 #                        native nodes' failed-unit alert among them
 #   alertmanager.nix     Alertmanager's routing and receivers
@@ -74,8 +75,11 @@ rec {
   ];
   selected = derived: implementations.${if derived.kube then "kubernetes" else "native"};
 
-  # nixlab's alert groups (rules.nix), by the runtimes that load them.
-  rules = import ./rules.nix;
+  # nixlab's alert groups (rules.nix, rules-leftovers.nix), by the runtimes
+  # that load them.
+  rules = {
+    groups = (import ./rules.nix).groups ++ (import ./rules-leftovers.nix).groups;
+  };
   runtimesOf =
     let
       both = [
@@ -100,6 +104,9 @@ rec {
       "nixlab.native-apps" = both;
       # Switching an app between Kubernetes and native needs Kubernetes.
       "nixlab.handover" = kubernetes;
+      # What removed apps left behind: volumes (Kubernetes), backups (per-app
+      # ones natively too).
+      "nixlab.leftovers" = both;
     };
   groupsOn = runtime: lib.filter (g: lib.elem runtime runtimesOf.${g.name}) rules.groups;
   sharedGroups = lib.filter (g: lib.length runtimesOf.${g.name} == 2) rules.groups;

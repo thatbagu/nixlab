@@ -89,6 +89,8 @@ autoUpgrade = {
 
 Times are `HH:MM` (`00:00` to `23:59`): `"3:30"` or `"25:00"` is refused, and so is a setting `autoUpgrade` doesn't have (`rebootwindow`: "did you mean `rebootWindow`?"). Set only one end of the window and the other keeps its default (`rebootWindow.lower = "01:00"` is 01:00–06:00). A reboot comes strictly between `lower` and `upper` (a node whose upgrade finishes at exactly `lower` waits for its next boot); the window may cross midnight (`lower = "23:00"; upper = "02:00";`), and `lower` can't equal `upper`. Each node's start time is `time` plus `spacingMinutes` for each node before it, past midnight too; keep the last one's inside the window, or that node never reboots by itself. Every setting: [Settings Reference](./options/machines.md#autoupgrade).
 
+Each node's turn starts at `time` + its position × `spacingMinutes` (masters first, then by hostname; past midnight wraps around). One whose turn starts outside `rebootWindow` (with `allowReboot`) may never reboot by itself: nixlab warns about it, naming the nodes and their times. Make `spacingMinutes` smaller or the window wider.
+
 Check a node: `systemctl status nixos-upgrade` and `journalctl -u nixos-upgrade`. A node that was off at its time catches up when it boots (with Kubernetes, once the nodes before it are done).
 
 **The nodes must be able to read your repository.** A public repository just works. For a private one, give the nodes a read-only token: add `access-tokens = github.com=<token>` to `nix.extraOptions` through a SOPS secret, or turn `autoUpgrade.enable` off and deploy with `colmena apply` yourself.
@@ -128,7 +130,7 @@ That run is **targeted**, unlike the nightly one:
 - **It doesn't wait** for the nodes before it (they have no reason to upgrade), and builds `main` as it is, not the commit the node before it built. **A held rollout still stops it:** if a node before it failed its upgrade, it doesn't build.
 - **It switches, never reboots:** a new kernel waits for the nightly run's reboot (in the window, drained, in order).
 - **The nightly rollout isn't affected:** the node's record (`nixlab.dev/upgrade`) keeps its last nightly start, so neither this node nor the ones after it count the run as a step of tonight's rollout. Only a failure shows: it's recorded as failed, which holds the next nodes as a failed nightly run would.
-- **At most once per commit of `main`** (the commit is in `/var/lib/nixlab/image-upgrade`), never while `nixos-upgrade` runs, and not again for a commit whose run failed: then `NixlabUpgradeFailed` fires (and the pod keeps waiting until the next commit, `nix run .#upgrade`, or the night).
+- **At most once per commit of `main`** (the commit is in `/var/lib/nixlab/image-upgrade`), never while `nixos-upgrade` runs. A failed run fires `NixlabUpgradeFailed` and is tried again 5 minutes later, then 10, 20, 40, and every hour after that (`main`'s commit by then), until one works; after 3 failures in a row, `NixlabImageSwitchFailing` names the node and the image. The pod waits meanwhile (or `nix run .#upgrade`).
 
 **The trade-off:** the node switches to *all* of `main`, not only the new image. Other changes you pushed since its last upgrade reach that node then (a switch, mid-day) rather than at night. To keep every node change for the night, turn it off; the new app's pod then waits for the nightly upgrade, or `nix run .#upgrade`:
 

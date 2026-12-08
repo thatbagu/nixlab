@@ -13,13 +13,14 @@ nixlab generates almost every password your lab needs and keeps them encrypted i
 ## Seeing and changing passwords
 
 ```bash
-nixlab secrets list                          # every value: where it comes from, whether it's set
-nixlab secrets get pihole_password  # print one
+nixlab secrets list                          # every value, the machines' too: where it comes from, whether it's set
+nixlab secrets get pihole_password           # print one
 nixlab secrets set cloudflare_token          # change one (asks for it, hidden)
 nixlab secrets set pihole_password --generate   # a new random one
+nixlab secrets set user_password             # your password on the machines (stored hashed)
 ```
 
-Commit and push after a change; the lab picks it up.
+Commit and push after a change to the cluster's (`secrets/`); a change to the machines' own (`secrets.yaml`) is committed and pushed for you (`--no-commit`: not). The lab picks it up.
 
 ## When you turn something on
 
@@ -44,7 +45,7 @@ The only values you ever type are ones from somewhere else:
 | `auth_client_id`, `auth_client_secret` | apps with `auth = true` (a login in front of them) |
 | `monitoring_*` | each alert channel you turn on |
 
-Turned on something for the machines themselves, like disk encryption? Run `nixlab doctor --fix`: it adds what's missing and leaves the rest alone.
+Turned on something for the machines themselves, like disk encryption, a UPS or NAS users? `nixlab secrets sync` generates their passwords too (so does `nixlab doctor --fix`), and `nixlab secrets set` stores the ones from elsewhere (a Tailscale key). The machines' secrets (in `secrets.yaml`) are committed and pushed for you; the machines get them at their next upgrade (`nixlab upgrade`: now).
 
 ## Your app's secrets
 

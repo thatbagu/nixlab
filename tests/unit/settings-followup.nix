@@ -9,6 +9,7 @@
   k8sVars,
   lib,
   mkTestLab,
+  mkTools,
   typeVars,
 }:
 
@@ -39,6 +40,58 @@ let
   };
   cfgOf = lab: name: lab.nixosConfigurations.${name}.config;
   onCalendar = cfg: cfg.systemd.timers.nixos-upgrade.timerConfig.OnCalendar;
+
+  errorsOfTyped = changes: (typedVars changes).vars._nixlab.derived.errors;
+  # The nightly upgrade starting outside the reboot window (derived.nix).
+  windowWarnings =
+    changes:
+    lib.filter (lib.hasInfix "starts outside rebootWindow")
+      (typedVars { autoUpgrade = changes; }).warnings;
+  # Every section, with a setting it doesn't have: refused (none of them
+  # passes settings it doesn't declare on).
+  sections = [
+    "auth"
+    "autoUpgrade"
+    "backups"
+    "backups.apps"
+    "backups.apps.retain"
+    "backups.etcd"
+    "backups.immutable"
+    "backups.maintenance"
+    "backups.offsite"
+    "binaryCache"
+    "certManager"
+    "cloudflare"
+    "cloudflare.ddns"
+    "diskEncryption"
+    "edge"
+    "gateway"
+    "gitops"
+    "ingress"
+    "k3s"
+    "kubernetes"
+    "lan"
+    "longhorn"
+    "metallb"
+    "monitoring"
+    "monitoring.alerts"
+    "monitoring.alerts.email"
+    "monitoring.alerts.telegram"
+    "nas"
+    "nas.pool"
+    "nas.snapshots"
+    "network"
+    "networkPolicies"
+    "nodes.tmaster"
+    "pihole"
+    "sso"
+    "statusPage"
+    "tailscale"
+    "tunnel"
+    "ups"
+    "vpn"
+  ];
+  withStray = path: lib.setAttrByPath (lib.splitString "." path ++ [ "notASetting" ]) true;
 in
 {
   settings-followup = expect "settings-followup" [
@@ -57,17 +110,22 @@ in
       } == [ ]
     ) "VPN users and shares named like a setting (pi, tv, users) aren't taken for typos")
     (is (
-      typos {
-        cloudflare.ddns.records = [
-          {
-            name = "home.example.org";
-            zonee = "example.org";
-          }
-        ];
-      } == [
-        "vars.nix: \"cloudflare.ddns.records[0].zonee\" isn't a nixlab setting: did you mean \"cloudflare.ddns.records[0].zone\"? (It's ignored as it is.)"
-      ]
-    ) "a typo in a list's entry gets a suggestion")
+      let
+        changes = {
+          cloudflare.ddns.records = [
+            {
+              name = "home.example.org";
+              zonee = "example.org";
+            }
+          ];
+        };
+      in
+      refused changes
+      &&
+        (typedVars changes).vars._nixlab.derived.errors == [
+          "cloudflare.ddns.records[0].zonee isn't a setting: did you mean cloudflare.ddns.records[0].zone? (cloudflare.ddns.records[0] has ip, name, proxied, zone)"
+        ]
+    ) "a typo in a list's entry is a mistake, with a suggestion")
     (is (
       let
         t = typedVars {
@@ -415,5 +473,243 @@ in
       !(cfgOf noReboot "tworker").modules.autoUpgrade.gate.args.allowReboot
       && !(cfgOf noRebootNative "tworker").system.autoUpgrade.allowReboot
     ) "allowReboot = false reaches the gate and nixpkgs' upgrade")
+
+    # Every section takes only its own settings.
+    (is (lib.all (path: refused (withStray path))
+      sections
+    ) "every section (and a node, a NAS share, a DDNS record) refuses a setting it doesn't have")
+    (is (
+      errorsOfTyped (withStray "ups") == [
+        "ups.notASetting isn't a setting (ups has driver, enable, node, port, shutdownAtCharge)"
+      ]
+      &&
+        errorsOfTyped { ups.drivr = "x"; } == [
+          "ups.drivr isn't a setting: did you mean ups.driver? (ups has driver, enable, node, port, shutdownAtCharge)"
+        ]
+      && lib.hasPrefix "nas.shares.media.nsf isn't a setting: did you mean nas.shares.media.nfs?" (
+        lib.head (errorsOfTyped {
+          nas.shares.media.nsf = true;
+        })
+      )
+      &&
+        lib.hasPrefix
+          "nodes.tworker.wakeOnLan.macc isn't a setting: did you mean nodes.tworker.wakeOnLan.mac?"
+          (
+            lib.head (errorsOfTyped {
+              nodes.tworker.wakeOnLan = {
+                interface = "enp1s0";
+                mac = "aa:bb:cc:dd:ee:ff";
+                macc = "x";
+              };
+            })
+          )
+      && lib.hasPrefix "lan.restrictClusterPort isn't a setting: did you mean lan.restrictClusterPorts?" (
+        lib.head (errorsOfTyped {
+          lan.restrictClusterPort = true;
+        })
+      )
+    ) "a setting a section doesn't have is a mistake, with a suggestion when one is close")
+    (is
+      (
+        let
+          v = (typedVars { }).vars;
+        in
+        v.ups.driver == "usbhid-ups"
+        && v.ups.port == "auto"
+        && !(v.ups ? shutdownAtCharge)
+        && v.tailscale.advertiseRoutes == [ v.lan.subnet ]
+        && !(v.tailscale ? loginServer)
+        &&
+          v.diskEncryption == {
+            tpm = true;
+            remoteUnlock = true;
+          }
+        && !v.lan.restrictClusterPorts
+        && v.nas.pool.name == "tank"
+        &&
+          v.nas.snapshots == {
+            hourly = 24;
+            daily = 30;
+            monthly = 6;
+          }
+        &&
+          v.auth == {
+            provider = "github";
+            oidcIssuer = "";
+            allowedEmails = [ ];
+          }
+        && (typedVars { lan.subnet = "10.1.0.0/16"; }).vars.tailscale.advertiseRoutes == [ "10.1.0.0/16" ]
+        && !(typedVars { nas.shares.media.users = [ ]; }).vars.nas.shares.media.nfs
+      )
+      "the settings the code read with defaults of its own are declared, with those defaults (advertiseRoutes follows lan.subnet)"
+    )
+    (is (
+      refused { ups.shutdownAtCharge = 0; }
+      && refused { ups.shutdownAtCharge = 101; }
+      && refused { ups.shutdownAtCharge = "50"; }
+      && !refused { ups.shutdownAtCharge = 50; }
+      && refused { ups.driver = 1; }
+      && refused { tailscale.advertiseRoutes = "192.168.1.0/24"; }
+      && refused { tailscale.loginServer = true; }
+      && refused { diskEncryption.tpm = "no"; }
+      && refused { diskEncryption.remoteUnlock = 0; }
+      && refused { lan.restrictClusterPorts = "yes"; }
+      && refused { nas.pool.name = 1; }
+      && refused { nas.snapshots.hourly = -1; }
+      && refused { nas.shares.media.nfs = "yes"; }
+    ) "they're typed: a battery charge from 1 to 100, routes a list, the switches booleans")
+    (is
+      (
+        let
+          power = cfgOf (mkTestLab {
+            overrides = {
+              ups = {
+                enable = true;
+                node = "tmaster";
+                driver = "snmp-ups";
+                port = "192.168.1.50";
+                shutdownAtCharge = 40;
+              };
+              nodes.tmaster.address = "192.168.1.10";
+            };
+          }) "tmaster";
+          defaults = cfgOf (mkTestLab {
+            overrides = {
+              ups = {
+                enable = true;
+                node = "tmaster";
+              };
+              nodes.tmaster.address = "192.168.1.10";
+            };
+          }) "tmaster";
+          ts = cfgOf (mkTestLab {
+            overrides.tailscale = {
+              enable = true;
+              loginServer = "https://hs.example.org";
+              advertiseRoutes = [ "10.9.0.0/16" ];
+            };
+          }) "tmaster";
+          tsDefault = cfgOf (mkTestLab { overrides.tailscale.enable = true; }) "tmaster";
+        in
+        power.power.ups.ups.ups.driver == "snmp-ups"
+        && power.power.ups.ups.ups.port == "192.168.1.50"
+        && lib.elem "override.battery.charge.low = 40" power.power.ups.ups.ups.directives
+        && defaults.power.ups.ups.ups.driver == "usbhid-ups"
+        && defaults.power.ups.ups.ups.port == "auto"
+        && !lib.elem "ignorelb" defaults.power.ups.ups.ups.directives
+        && lib.elem "--login-server=https://hs.example.org" ts.services.tailscale.extraUpFlags
+        && lib.elem "--advertise-routes=10.9.0.0/16" ts.services.tailscale.extraUpFlags
+        && lib.elem "--advertise-routes=192.168.1.0/24" tsDefault.services.tailscale.extraUpFlags
+        && !lib.any (lib.hasPrefix "--login-server") tsDefault.services.tailscale.extraUpFlags
+      )
+      "ups' driver, port and shutdownAtCharge and tailscale's loginServer and advertiseRoutes reach the nodes"
+    )
+    (is
+      (
+        let
+          enc =
+            changes:
+            cfgOf (mkTestLab {
+              overrides = {
+                nodes.tmaster.encrypt = true;
+              }
+              // changes;
+            }) "tmaster";
+          on = enc { };
+          off = enc {
+            diskEncryption = {
+              tpm = false;
+              remoteUnlock = false;
+            };
+          };
+          # The tools read the typed value too (one default).
+          tool =
+            name: diskEncryption:
+            (mkTools {
+              vars = baseVars // {
+                inherit diskEncryption;
+              };
+            }).${name}.drvPath;
+          same =
+            name:
+            tool name { } == tool name {
+              tpm = true;
+              remoteUnlock = true;
+            };
+          differs = name: changes: tool name { } != tool name changes;
+        in
+        on.boot.initrd.network.enable
+        && lib.elem "tpm2-device=auto" on.boot.initrd.luks.devices.crypted.crypttabExtraOpts
+        && !off.boot.initrd.network.enable
+        && off.boot.initrd.luks.devices.crypted.crypttabExtraOpts == [ ]
+        && same "install"
+        && same "unlock"
+        && differs "install" { tpm = false; }
+        && differs "install" { remoteUnlock = false; }
+        && differs "unlock" { tpm = false; }
+      )
+      "diskEncryption's tpm and remoteUnlock reach the encrypted node, nixlab install and unlock (both on by default)"
+    )
+    (is
+      (
+        let
+          fw = changes: (cfgOf (mkTestLab { overrides = changes; }) "tmaster").networking.firewall;
+        in
+        lib.elem 6443 (fw { }).allowedTCPPorts
+        && !lib.elem 6443 (fw { lan.restrictClusterPorts = true; }).allowedTCPPorts
+      )
+      "lan.restrictClusterPorts closes the cluster's ports to everything but lan.subnet (off by default)"
+    )
+
+    # The nightly upgrade's start outside the reboot window: a warning.
+    (is (windowWarnings { } == [ ]) "the defaults start every node inside the reboot window")
+    (is
+      (
+        windowWarnings { spacingMinutes = 180; } == [
+          "vars.nix: autoUpgrade: the nightly upgrade of tworker (at 06:30) starts outside rebootWindow (03:00 to 06:00): a node reboots for a new kernel only inside it, so it doesn't reboot by itself. A smaller spacingMinutes (now 180) or a wider rebootWindow fixes it."
+        ]
+        && !refused { autoUpgrade.spacingMinutes = 180; }
+      )
+      "a node whose turn starts after the window is named, with what to change (a warning, not an error)"
+    )
+    (is (
+      lib.hasInfix "tmaster (at 02:00), tworker (at 02:15)" (
+        lib.head (windowWarnings {
+          time = "02:00";
+        })
+      )
+      && lib.hasInfix "they don't reboot by themselves" (
+        lib.head (windowWarnings {
+          time = "02:00";
+        })
+      )
+      # Past midnight, wrapped: 23:50 + 20 minutes is 00:10, inside 23:00 to 02:00.
+      && windowWarnings nightly == [ ]
+      && lib.hasInfix "tworker (at 02:10)" (
+        lib.head (windowWarnings (nightly // { spacingMinutes = 140; }))
+      )
+      # Exactly at an end is outside (the window is strictly between).
+      && lib.hasInfix "tmaster (at 03:00)" (
+        lib.head (windowWarnings {
+          time = "03:00";
+        })
+      )
+    ) "the start wraps past midnight, the window may cross it, and its ends are outside")
+    (is (
+      windowWarnings {
+        spacingMinutes = 180;
+        allowReboot = false;
+      } == [ ]
+      &&
+        windowWarnings {
+          spacingMinutes = 180;
+          mode = "continuous";
+        } == [ ]
+      &&
+        windowWarnings {
+          spacingMinutes = 180;
+          enable = false;
+        } == [ ]
+    ) "no warning without reboots, nightly upgrades or upgrades at all")
   ];
 }

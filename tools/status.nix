@@ -159,7 +159,7 @@ mkTool {
           printf '%-14s isolation refused %s connection(s) in the last hour: journalctl -t ulogd on it shows them\n' "" "$blocked"
         fi
         # The runtime switch's last word on this node, per app and step
-        # (lib/handover.nix): waiting, conflict, timeout, retired, ...
+        # (lib/handover.nix): waiting, held, failed, conflict, retired, ...
         while read -r _ app role state detail; do
           if [[ -n "$app" && "$state" != ok ]]; then printf '%-14s handover: %s %s %s %s\n' "" "$app" "$role" "$state" "$detail"; fi
         done < <(grep '^handover ' <<<"$out" || true)
