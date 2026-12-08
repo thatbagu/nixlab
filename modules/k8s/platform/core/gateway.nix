@@ -1,9 +1,10 @@
 # The gateway (vars.nix ingress.enable): Traefik (or Cilium's gateway,
 # ingress.implementation), configured through the Kubernetes Gateway API.
 #
-# One Gateway serves everything. Every module that routes a hostname adds it
-# to nixlab.gateway.hosts (nixlab.webApp does), and the Gateway gets an HTTPS
-# listener for it, with a certificate cert-manager issues for that listener.
+# One Gateway serves everything. Every lan or public route's hostname (its
+# entry in nixlab.gateway.exposures, below) gets an HTTPS listener
+# (nixlab.gateway.hosts), with a certificate cert-manager issues for that
+# listener.
 # Routes (HTTPRoute) attach to their host's listener. Port 80 redirects to
 # HTTPS. Hosts in nixlab.gateway.passthroughHosts get a TLS listener instead,
 # which hands the encrypted stream to a TLSRoute's backend (the Signal proxy).
@@ -57,7 +58,15 @@ let
   # Cilium's gateway: the lan hosts' listeners (and certificates) are the
   # lan Gateway's, the rest the main one's.
   # (HTTPS hosts only: Pi-hole's LAN names stay on plain HTTP.)
-  allHosts = lib.unique (lib.sort lib.lessThan config.nixlab.gateway.hosts);
+  allHosts = lib.unique (
+    lib.sort lib.lessThan (
+      lib.concatMap (e: e.hosts) (
+        lib.filter (e: e.https && vars.exposure.routed e.exposure) (
+          lib.attrValues config.nixlab.gateway.exposures
+        )
+      )
+    )
+  );
   lanHosts = lib.optionals cilium (lib.intersectLists (map (r: r.host) lanRoutes) allHosts);
   lanGateway = cilium && lanRoutes != [ ];
   hosts = lib.subtractLists lanHosts allHosts;
@@ -471,6 +480,12 @@ in
               type = lib.types.bool;
               default = false;
             };
+            # Whether its hosts get an HTTPS listener (Pi-hole's LAN names
+            # don't).
+            https = lib.mkOption {
+              type = lib.types.bool;
+              default = true;
+            };
             # One of nixlab's own pages with a setting of its own (the web
             # UIs, the CA's page, their login: web-uis.nix, ca-page.nix);
             # one without (setting = null) is too.
@@ -493,8 +508,9 @@ in
     };
     hosts = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ ];
-      description = "Hostnames the gateway serves over HTTPS (each gets a listener and a certificate).";
+      readOnly = true;
+      internal = true;
+      description = "Hostnames the gateway serves over HTTPS (each gets a listener and a certificate): the lan and public routes' (exposures).";
     };
     passthroughHosts = lib.mkOption {
       type = lib.types.listOf lib.types.str;
@@ -502,6 +518,8 @@ in
       description = "Hostnames whose TLS the gateway passes through to a TLSRoute's backend.";
     };
   };
+
+  config.nixlab.gateway.hosts = allHosts;
 
   # Cilium's gateway (ingress.implementation = "cilium"): the
   # Gateway and its routes, plus the Gateway API CRDs.

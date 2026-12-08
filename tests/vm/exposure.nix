@@ -7,8 +7,9 @@
 # - from the master (inside lan.subnet), both answer
 {
   pkgs,
+  images,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   nativeSingle,
   soloMaster,
@@ -16,7 +17,7 @@
 
 let
   inherit (pkgs) lib;
-  whoamiImage = (import ./images.nix { inherit pkgs; }).vm-native-app.whoami;
+  whoamiImage = images.vm-native-app.whoami;
   whoami =
     nixlab: name: port: extra:
     nixlab.app (
@@ -55,10 +56,9 @@ let
     "curl -sk -o /dev/null -w '%{http_code}' --max-time 10 --resolve ${app}.${domain}:443:192.168.1.2 https://${app}.${domain}/";
   answers = app: "[ \"$(${status app})\" = 200 ]";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-exposure";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
   node = {
     imports = [
       (vmNode lab "tmaster" {
