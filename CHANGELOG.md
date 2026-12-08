@@ -6,6 +6,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### Fixes
+- **The status page looks the same natively as on Kubernetes:** natively, Gatus listed the apps ungrouped, under Gatus' own header; on Kubernetes, grouped by namespace under "Status". Both now group the apps by namespace (an app's name, unless it sets `namespace`: apps you put in one namespace are shown together), sort them by host (each monitor's name on the page) and show the header "Status" (the browser tab's title already names your lab). This is decided once, in `modules/core/status/`, for both runtimes, and a test compares what each one's Gatus is given. On Kubernetes nothing changes; natively the page gains its groups and header.
+
 ## v0.36.0: Longhorn fixed, Vaultwarden on Kubernetes, a fresh cluster that doesn't stall
 
 *Released 2026-12-08.*
