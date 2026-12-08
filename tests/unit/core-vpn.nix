@@ -2,8 +2,8 @@
 # each may reach, their client configs and the VPN-only sites are computed
 # once, and each runtime provides the interface. Parity: a lab rendered on
 # Kubernetes and the same lab natively have the same peers, the same
-# per-peer rules (as data, and as iptables lines in either runtime's style),
-# the same client configs and the same VPN-only sites.
+# per-peer rules (as data, and as the same iptables lines in the same
+# chain), the same client configs and the same VPN-only sites.
 {
   catalogKube,
   coreInputs,
@@ -24,7 +24,6 @@ let
   coreDns = import ../../modules/core/dns { inherit lib; };
   vpnOf = lab: coreVpn.for (coreInputs lab);
   dnsOf = lab: coreDns.for (coreInputs lab);
-  styleOf = runtime: coreVpn.implementations.${runtime}.firewall;
   # nixlab's own VPN-only pages (Longhorn's UI without single sign-on):
   # Kubernetes only.
   platformVpnHosts =
@@ -156,18 +155,29 @@ let
         lib.all (h: lib.elem h (map (s: s.host) k.sites)) (platformVpnHosts kube)
         && lib.sort lib.lessThan (map (s: s.host) k.sites) == (dnsOf kube).vpnHosts
       ) "${name}: on Kubernetes, nixlab's own VPN-only pages are VPN sites too, as its DNS says")
-      # Each side renders the shared rules with the one function, in its
-      # runtime's style.
+      # Each side renders the shared rules with the one function, the same
+      # way: the same lines in the same chain.
+      (is
+        (
+          n.rules == coreVpn.iptables n.firewall
+          && k.rules == coreVpn.iptables k.firewall
+          && n.chain == k.chain
+        )
+        "${name}: each side's rules are the shared rules, rendered by core/vpn's iptables, in the same chain"
+      )
       (is (
-        n.rules == coreVpn.iptables (styleOf "native") n.firewall
-        && k.rules == coreVpn.iptables (styleOf "kubernetes") k.firewall
-      ) "${name}: each side's rules are the shared rules, rendered by core/vpn's iptables")
+        coreVpn.iptables (withoutDns n.firewall) == coreVpn.iptables (withoutDns k.firewall)
+      ) "${name}: both sides render the same iptables lines (but the DNS server's address)")
       (is (
         lib.hasInfix (lib.concatMapStrings (r: r + "\n") n.rules) (nativeUp native)
         &&
           lib.hasInfix (lib.concatMapStrings (r: "PostUp = ${r}\n") k.rules)
             (configMap kube)."wg0.conf.template"
       ) "${name}: wg0's PostUp (natively) and the pod's wg0.conf (Kubernetes) run those rules")
+      (is (
+        lib.hasInfix "iptables -I FORWARD 1 -i wg0 -j ${n.chain}" (nativeUp native)
+        && lib.hasInfix "iptables -I FORWARD 1 -i wg0 -j ${k.chain}" (configMap kube)."wg0.conf.template"
+      ) "${name}: on both sides FORWARD jumps to the chain first, for everything in from wg0")
       (is (
         lib.all (p: lib.hasInfix "AllowedIPs = ${p.allowedIPs}\n" (nativeConf native)) n.peers
         && lib.all (
@@ -192,12 +202,7 @@ let
       (is (
         n.firewall == k.firewall && n.clients == k.clients
       ) "${name}: with the same DNS server, rules and client configs are entirely the same")
-      (is (lib.all (style: coreVpn.iptables style n.firewall == coreVpn.iptables style k.firewall) (
-        map styleOf [
-          "native"
-          "kubernetes"
-        ]
-      )) "${name}: and so are their iptables lines, in either runtime's style")
+      (is (n.rules == k.rules) "${name}: and so are their iptables lines, line for line")
     ];
 
   users = vpnOf usersNative;
@@ -275,42 +280,24 @@ in
         )
         "the rules: admins unrestricted; every other peer DNS (both protocols), then its group's networks (friends: none)"
       )
-      (is
-        (
-          users.rules == [
-            "iptables -A NIXLAB-WG-PEERS -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
-            "iptables -A NIXLAB-WG-PEERS -s 10.0.100.2/32 -j ACCEPT"
-            "iptables -A NIXLAB-WG-PEERS -s 10.0.100.3/32 -d 192.168.1.1 -p udp --dport 53 -j ACCEPT"
-            "iptables -A NIXLAB-WG-PEERS -s 10.0.100.3/32 -d 192.168.1.1 -p tcp --dport 53 -j ACCEPT"
-            "iptables -A NIXLAB-WG-PEERS -s 10.0.100.3/32 -d 192.168.1.0/24 -j ACCEPT"
-            "iptables -A NIXLAB-WG-PEERS -s 10.0.100.4/32 -d 192.168.1.1 -p udp --dport 53 -j ACCEPT"
-            "iptables -A NIXLAB-WG-PEERS -s 10.0.100.4/32 -d 192.168.1.1 -p tcp --dport 53 -j ACCEPT"
-            "iptables -A NIXLAB-WG-PEERS -s 10.0.100.5/32 -d 192.168.1.1 -p udp --dport 53 -j ACCEPT"
-            "iptables -A NIXLAB-WG-PEERS -s 10.0.100.5/32 -d 192.168.1.1 -p tcp --dport 53 -j ACCEPT"
-            "iptables -A NIXLAB-WG-PEERS -s 10.0.100.5/32 -d 192.168.1.20/32 -j ACCEPT"
-            "iptables -A NIXLAB-WG-PEERS -j DROP"
-          ]
-        )
-        "natively the chain decides: replies, admins, each peer's DNS and networks accepted; the rest dropped"
-      )
-      (is
-        (
-          (vpnOf usersKube).rules == [
-            "iptables -A WG-PEERS -s 10.0.100.3 -d 192.168.1.1 -p udp --dport 53 -j RETURN"
-            "iptables -A WG-PEERS -s 10.0.100.3 -d 192.168.1.1 -p tcp --dport 53 -j RETURN"
-            "iptables -A WG-PEERS -s 10.0.100.3 -d 192.168.1.0/24 -j RETURN"
-            "iptables -A WG-PEERS -s 10.0.100.3 -j DROP"
-            "iptables -A WG-PEERS -s 10.0.100.4 -d 192.168.1.1 -p udp --dport 53 -j RETURN"
-            "iptables -A WG-PEERS -s 10.0.100.4 -d 192.168.1.1 -p tcp --dport 53 -j RETURN"
-            "iptables -A WG-PEERS -s 10.0.100.4 -j DROP"
-            "iptables -A WG-PEERS -s 10.0.100.5 -d 192.168.1.1 -p udp --dport 53 -j RETURN"
-            "iptables -A WG-PEERS -s 10.0.100.5 -d 192.168.1.1 -p tcp --dport 53 -j RETURN"
-            "iptables -A WG-PEERS -s 10.0.100.5 -d 192.168.1.20/32 -j RETURN"
-            "iptables -A WG-PEERS -s 10.0.100.5 -j DROP"
-          ]
-        )
-        "on Kubernetes the chain filters in front of FORWARD's accept: a restricted peer's allowed traffic returns, the rest of its traffic is dropped; admins pass"
-      )
+      (is (
+        users.rules == [
+          "iptables -A NIXLAB-WG-PEERS -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+          "iptables -A NIXLAB-WG-PEERS -s 10.0.100.2/32 -j ACCEPT"
+          "iptables -A NIXLAB-WG-PEERS -s 10.0.100.3/32 -d 192.168.1.1 -p udp --dport 53 -j ACCEPT"
+          "iptables -A NIXLAB-WG-PEERS -s 10.0.100.3/32 -d 192.168.1.1 -p tcp --dport 53 -j ACCEPT"
+          "iptables -A NIXLAB-WG-PEERS -s 10.0.100.3/32 -d 192.168.1.0/24 -j ACCEPT"
+          "iptables -A NIXLAB-WG-PEERS -s 10.0.100.4/32 -d 192.168.1.1 -p udp --dport 53 -j ACCEPT"
+          "iptables -A NIXLAB-WG-PEERS -s 10.0.100.4/32 -d 192.168.1.1 -p tcp --dport 53 -j ACCEPT"
+          "iptables -A NIXLAB-WG-PEERS -s 10.0.100.5/32 -d 192.168.1.1 -p udp --dport 53 -j ACCEPT"
+          "iptables -A NIXLAB-WG-PEERS -s 10.0.100.5/32 -d 192.168.1.1 -p tcp --dport 53 -j ACCEPT"
+          "iptables -A NIXLAB-WG-PEERS -s 10.0.100.5/32 -d 192.168.1.20/32 -j ACCEPT"
+          "iptables -A NIXLAB-WG-PEERS -j DROP"
+        ]
+      ) "the chain decides: replies, admins, each peer's DNS and networks accepted; the rest dropped")
+      (is (
+        (vpnOf usersKube).rules == users.rules
+      ) "on Kubernetes the same lines, in the same chain (the pod's FORWARD, natively the node's)")
       (is
         (
           users.clients.bob == {
