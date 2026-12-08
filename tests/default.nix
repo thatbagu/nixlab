@@ -68,6 +68,9 @@ let
         {
           r = lab.nixidyEnv.environmentPackage;
           nativeBuildInputs = [ pkgs.yq-go ];
+          # Its charts' images without a digest (labs.nix chartImagesOf), for
+          # `nix run .#update -- chart-images`. (passthru: not part of the build.)
+          passthru.chartImages = testLabs.chartImagesOf lab;
         }
         ''
           if grep -RlE '^kind: Ingress$' "$r"; then echo "Ingress in the files above"; exit 1; fi

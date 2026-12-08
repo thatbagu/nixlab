@@ -14,6 +14,8 @@
 #   image-tag:<ref>     a pinned image's newer tag (never merged by itself)
 #   gateway-api:crds    the Gateway API's newer release (pins/gateway-api.nix)
 #                       and its CRDs (never merged by itself; nixlab repo only)
+#   chart-images        the charts' own images (pins/chart-images.nix): a tag
+#                       that points to a new build (nixlab repo only)
 #
 #   nix run .#update              everything but the majors and new tags
 #   nix run .#update -- list      the units with an update (JSON)
@@ -21,7 +23,10 @@
 #                                 to run for it
 #   nix run .#update -- fixup     after Renovate changed pins: the changed
 #                                 charts' hashes (and the VM tests' images,
-#                                 and the Gateway API's CRDs)
+#                                 and the Gateway API's CRDs; a changed
+#                                 chart's images by digest)
+#   nix run .#update -- chart-images  pins/chart-images.nix again: every
+#                                 chart image the renders use, by digest
 #
 # Renovate (renovate/default.json5) is the default way updates arrive; this
 # tool is for updating by hand, or instead of Renovate (the weekly workflow).
@@ -197,6 +202,10 @@ let
   };
   build = check: "nix build --no-link --print-out-paths .#checks.x86_64-linux.${check}";
   renders = lib.unique (map (t: t.render) (lib.attrValues vmTests));
+  # Where the charts' images (pins/chart-images.nix) come from: the VM tests'
+  # renders, which between them have every chart in pins/charts/ (and every
+  # image any other test lab's charts render). The nixlab repo only.
+  chartImageRenders = if library then lib.concatStringsSep " " renders else "";
   # The nixlab repo only: regenerate the VM tests' preloaded images.
   vmImages = ''
     echo "==> Updating the VM tests' images" >&2
@@ -265,13 +274,14 @@ mkTool {
     coreutils
     findutils
     nix-prefetch-docker
+    nixfmt
   ];
   text =
     builtins.readFile ./build-retry.sh
     +
       builtins.replaceStrings
-        [ "@digestDirs@" "@chartsDir@" "@gatewayPin@" ]
-        [ digestDirs chartsDir gatewayPin ]
+        [ "@digestDirs@" "@chartsDir@" "@gatewayPin@" "@chartImageRenders@" ]
+        [ digestDirs chartsDir gatewayPin chartImageRenders ]
         (builtins.readFile ./update.sh)
     + ''
 

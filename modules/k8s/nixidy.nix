@@ -18,6 +18,7 @@ let
   engine = gitops.selected vars;
   network = (import ./backends/network { inherit lib; }).selected vars;
   leftovers = import ../../lib/leftovers.nix;
+  images = import ../../lib/images.nix { inherit lib; };
 
   # What Argo CD keeps (Prune=false) stays out of its app's sync status
   # once the render no longer has it: else the app shows OutOfSync, and
@@ -242,6 +243,16 @@ in
           // ignoreExtraneous obj
           // lib.optionalAttrs (engine != null && vars.gitopsEngine != "argocd") (engine.protect obj);
       };
+  };
+
+  # The Helm charts' own images by digest, not only by tag: each one
+  # pins/chart-images.nix has gets its digest (lib/images.nix
+  # pinChartImages), so a moved tag can't change what runs. Every app's
+  # objects, after their charts' own transformers: nixlab's charts and yours
+  # (an image that file doesn't have stays as it is).
+  nixidy.objectTransforms.pin-chart-images = {
+    match = images.hasImages;
+    replace = images.pinChartImages;
   };
 
   # nixlab's LoadBalancer Services (at nginxIp, piholeIp, wireguardIp, Helm
