@@ -6,6 +6,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### Fixes
+- **Each alert is defined once:** `NixlabHandoverWaiting`, `NixlabHandoverStuck` and `NixlabHandoverConflict` each had two rules (one for a native node's handover, one for Kubernetes') with the same name and labels, which promtool flags as duplicates (two alerts with one identity). The rules now carry a `side` label, `native` or `kubernetes`, which the native metrics already had, so each alert's two rules are told apart and each alert is defined once. Notifications are unchanged, apart from the new label on the Kubernetes side's. The rules checks now fail on a duplicate rule (`promtool check rules --lint-fatal`) where they only printed it.
+
 ## v0.35.0: no more workarounds: web UIs on routes, node commands, every secret and restore from your machine
 
 *Released 2026-12-08.*

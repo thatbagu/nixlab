@@ -144,7 +144,7 @@
         cp "$rulesPath" nixlab/rules.yaml; cp "$testsPath" nixlab/tests.yaml
         cp "$essentialRulesPath" essential/rules.yaml; cp "$essentialTestsPath" essential/tests.yaml
         for d in nixlab essential; do
-          promtool check rules $d/rules.yaml
+          promtool check rules --lint=duplicate-rules --lint-fatal $d/rules.yaml
           (cd $d && promtool test rules tests.yaml)
         done
         touch $out
