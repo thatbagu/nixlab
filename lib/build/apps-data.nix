@@ -22,7 +22,7 @@ let
     if userVars == null then
       null
     else
-      import ../../modules/k8s/catalog.nix {
+      import ../../modules/apps/catalog.nix {
         inherit lib userVars extraCatalog;
       };
   # The catalog's apps on Kubernetes: their native form's directories.
@@ -71,7 +71,7 @@ in
     // lib.optionalAttrs withPkgs { nativeDirs = dirsOf services a.state; }
   ) config.nixlab.nativeApps;
   # The catalog's apps (with userVars): how each one's data goes between
-  # its runtimes (stateMap, migrate, move: modules/k8s/catalog.nix handover).
+  # its runtimes (stateMap, migrate, move: modules/apps/catalog.nix handover).
   catalog = if catalog == null then { } else catalog.handover;
   # Apps from a Compose file (nixlab.composeApp).
   compose = config.nixlab.composeApps or [ ];

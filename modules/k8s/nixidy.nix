@@ -71,7 +71,7 @@ let
     )
   );
   # The catalog's apps turned on in vars.nix (apps.<name>.enable).
-  catalog = import ./catalog.nix {
+  catalog = import ../apps/catalog.nix {
     inherit lib userVars extraCatalog;
     nixpkgs = inputs.nixpkgs.narHash or "";
   };

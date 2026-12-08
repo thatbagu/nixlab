@@ -195,7 +195,7 @@ rec {
     name: app:
     let
       # (Its secrets' files where it runs, when the settings don't say
-      # already: modules/k8s/catalog.nix's do.)
+      # already: modules/apps/catalog.nix's do.)
       a =
         withSettings name app
         // lib.optionalAttrs (!(app ? secretFiles) && secrets.of name != { }) {

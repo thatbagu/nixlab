@@ -8,7 +8,7 @@
 #   volume on Kubernetes (<repo>/<namespace>-<app>-<path as name>, the
 #   catalog's stateMap giving that path). The app stops while it's backed
 #   up. Data on the NAS (stateOn = "nas") isn't: the NAS's snapshots keep it;
-# - the runtime switch's node side (lib/handover.nix): for an app running
+# - the runtime switch's node side (modules/apps/handover): for an app running
 #   here, its takeover before it starts; for an app now on Kubernetes whose
 #   native side is here (its node, or the NAS node), its retire step, while
 #   its data is still here;
@@ -133,7 +133,7 @@ let
   withEnv = lib.filter (a: a.nixos != null && (a.env != { } || a.secretEnv != { })) mine;
   unitKnown = a: moduleServices.${a.name} ? ${unitName a};
 
-  # The runtime switch (lib/handover.nix, lib/apps/handover.nix).
+  # The runtime switch (modules/apps/handover, modules/apps/handover/app.nix).
   h = nixlab.handover;
   handovers = nixidyEnv.config.nixlab.handovers or { };
   pathAsName = p: lib.replaceStrings [ "/" ] [ "-" ] (lib.removePrefix "/" p);
@@ -762,7 +762,7 @@ in
       '';
     })
 
-    # The runtime switch, this node's side (lib/handover.nix).
+    # The runtime switch, this node's side (modules/apps/handover).
     {
       # An app handed over to this node: its takeover before it starts
       # (and, on a conflict, instead of it). It may wait up to 30 minutes
