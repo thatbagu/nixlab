@@ -73,7 +73,6 @@ mkVmTest {
           diskSize = 8192;
           persist = 24576;
           images = builtins.attrValues images.${testName};
-          unsafeCache = true;
         })
         repo.module
       ];
