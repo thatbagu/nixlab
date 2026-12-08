@@ -63,24 +63,60 @@ mkVmTest {
   name = "nixlab-" + lib.removePrefix "vm-" testName;
   inherit lab;
 
-  node = {
-    imports = [
-      (vmNode lab "tmaster" {
-        memory = 8192;
-        cores = 6;
-        diskSize = 8192;
-        persist = 24576;
-        images = builtins.attrValues images.${testName};
-      })
-      repo.module
-    ];
-    networking.firewall.allowedTCPPorts = [ 7946 ];
-    networking.firewall.allowedUDPPorts = [ 7946 ];
-    # What the master applies from the render itself (the pod network's and
-    # the controller's bootstraps): by tag, like the served branch.
-    modules.k8s.stripImageDigests = true;
-    environment.systemPackages = [ pkgs.curl ];
-  };
+  node =
+    { config, ... }:
+    {
+      imports = [
+        (vmNode lab "tmaster" {
+          memory = 8192;
+          cores = 6;
+          diskSize = 8192;
+          persist = 24576;
+          images = builtins.attrValues images.${testName};
+          unsafeCache = true;
+        })
+        repo.module
+      ];
+      networking.firewall.allowedTCPPorts = [ 7946 ];
+      networking.firewall.allowedUDPPorts = [ 7946 ];
+      # What the master applies from the render itself (the pod network's and
+      # the controller's bootstraps): by tag, like the served branch.
+      modules.k8s.stripImageDigests = true;
+      environment.systemPackages = [ pkgs.curl ];
+      # The log's timeline of the convergence: each app's state when it
+      # changes, and the end of a container's last run each time it restarts
+      # (a crash loop holds up the apps after it).
+      systemd.services.nixlab-test-progress = {
+        wantedBy = [ "multi-user.target" ];
+        after = [ "k3s.service" ];
+        path = [
+          config.services.k3s.package
+          pkgs.jq
+          pkgs.diffutils
+          pkgs.gnused
+        ];
+        script = ''
+          prev=
+          mkdir -p /run/nixlab-test-progress && cd /run/nixlab-test-progress
+          while sleep 5; do
+            cur=$(${apps} 2>/dev/null | sort) || continue
+            if [ "$cur" != "$prev" ]; then
+              diff <(echo "$prev") <(echo "$cur") | sed -n 's/^> /app: /p'
+              prev=$cur
+            fi
+            ${k} get pods -A -o json 2>/dev/null \
+              | jq -r '.items[] | .metadata as $m | .status.containerStatuses[]?
+                  | select(.restartCount > 0) | "\($m.namespace) \($m.name) \(.name) \(.restartCount)"' \
+              | while read -r ns pod c n; do
+                  [ -e "$ns.$pod.$c.$n" ] && continue
+                  touch "$ns.$pod.$c.$n"
+                  echo "restart $n of $ns/$pod/$c; its last run ended with:"
+                  ${k} -n "$ns" logs "$pod" -c "$c" --previous --tail=5 2>&1 | sed 's/^/  /'
+                done
+          done
+        '';
+      };
+    };
 
   subtests = [
     {
@@ -114,7 +150,7 @@ mkVmTest {
         }
         {
           desc = "and all of them are ${if flux then "Ready" else "Synced and Healthy"}";
-          waitUntil = "${apps} >&2; [ -z \"$(${notDone})\" ]";
+          waitUntil = "[ -z \"$(${notDone})\" ]";
           timeout = 2400;
         }
       ];

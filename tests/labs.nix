@@ -213,7 +213,9 @@ let
   # published test-only key (vm/secrets.yaml is encrypted to it) goes where
   # real nodes keep theirs, before sops-nix decrypts anything (sops-nix
   # refuses a key file in the Nix store). images: preloaded into k3s, with
-  # its own (the VMs have no internet).
+  # its own (the VMs have no internet). unsafeCache: QEMU ignores the
+  # guest's flushes to /persist (cache=unsafe; nothing outlives the test),
+  # so etcd's fsyncs and k3s' image imports don't wait for the runner's disk.
   vmNode =
     lab: name:
     {
@@ -223,12 +225,19 @@ let
       diskSize ? null,
       extraDisks ? [ ],
       images ? null,
+      unsafeCache ? false,
     }:
     {
       imports = lab.modulesFor name;
       virtualisation = {
         memorySize = memory;
-        emptyDiskImages = [ persist ] ++ extraDisks;
+        emptyDiskImages = [
+          {
+            size = persist;
+            driveConfig.driveExtraOpts = lib.optionalAttrs unsafeCache { cache = "unsafe"; };
+          }
+        ]
+        ++ extraDisks;
         fileSystems."/persist" = {
           device = "/dev/vdb";
           fsType = "ext4";
