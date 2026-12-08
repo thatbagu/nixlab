@@ -269,6 +269,32 @@
       "imageName": "lscr.io/linuxserver/wireguard"
     }
   },
+  "vm-catalog-vaultwarden": {
+    "alpine": {
+      "finalImageTag": "3.22",
+      "hash": "sha256-tH8dnuPM5eClAzXUtr1sxf2trSLsFsuyYh97O2qLNAc=",
+      "imageDigest": "sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f",
+      "imageName": "docker.io/library/alpine"
+    },
+    "server": {
+      "finalImageTag": "1.37.5",
+      "hash": "sha256-dBh6VRIA2QVo8thC/g52Lh33Hl4VhZqrw4uG6RHYTno=",
+      "imageDigest": "sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f",
+      "imageName": "docker.io/vaultwarden/server"
+    },
+    "snapshot-controller": {
+      "finalImageTag": "v8.7.1",
+      "hash": "sha256-uhunkl3fvEpNn6If4vvCxXQnNZfcYqjdWxX7NkD/pIs=",
+      "imageDigest": "sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
+      "imageName": "registry.k8s.io/sig-storage/snapshot-controller"
+    },
+    "volsync": {
+      "finalImageTag": "0.17.0",
+      "hash": "sha256-QUZLh6hCyEWQ+kZJy5UMRvppzAnLLFDD2AAR+B1DikA=",
+      "imageDigest": "sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd",
+      "imageName": "quay.io/backube/volsync"
+    }
+  },
   "vm-cilium-bootstrap": {
     "argocd": {
       "finalImageTag": "v3.6.4",

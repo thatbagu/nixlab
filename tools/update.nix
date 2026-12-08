@@ -199,6 +199,19 @@ let
       extra = [ ];
       also = longhornImages;
     };
+    # The runtime switch's restic (VolSync's image), and Vaultwarden's
+    # image (pinned in pins/images.nix: its render isn't a test lab's).
+    vm-catalog-vaultwarden = {
+      render = "render-app-backups-vm";
+      apps = [
+        "snapshot-controller"
+        "volsync"
+      ];
+      extra = [
+        (import ../lib/images.nix { inherit lib; }).images.vaultwarden
+        testImages.alpine
+      ];
+    };
   };
   build = check: "nix build --no-link --print-out-paths .#checks.x86_64-linux.${check}";
   renders = lib.unique (map (t: t.render) (lib.attrValues vmTests));

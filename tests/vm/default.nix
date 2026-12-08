@@ -169,6 +169,9 @@ in
   # Kubernetes), its data handed over each time through S3 (MinIO)
   # (tests/vm/runtime-switch.nix).
   vm-runtime-switch = callTest ./runtime-switch.nix { };
+  # The catalog's Vaultwarden natively and from its image on Kubernetes,
+  # switched between the two with its data (tests/vm/catalog-vaultwarden.nix).
+  vm-catalog-vaultwarden = callTest ./catalog-vaultwarden.nix { };
   # The ready-made installer's pairing (tools/installer-pairing.nix), what
   # `nixlab start` relies on: found by mDNS, the code on screen, keys only after.
   vm-pairing = import ./pairing.nix { inherit pkgs; };
