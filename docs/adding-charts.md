@@ -187,7 +187,7 @@ Logging in once covers every app behind the login: the session cookie is for the
 
 ## A status page for your apps
 
-`statusPage.enable = true;` in `vars.nix` runs [Gatus](https://github.com/TwiN/gatus) at `https://status.<domain>`, with a monitor per app. You don't list them: each app with a route (`webApp`, `app`, `chartApp`, `composeApp`, native apps) gets one, checked every minute from inside the cluster, through its Service.
+`statusPage.enable = true;` in `vars.nix` runs [Gatus](https://github.com/TwiN/gatus) at `https://status.<domain>`, with a monitor per app. You don't list them: each app with a route (`webApp`, `app`, `chartApp`, `composeApp`, native apps) gets one, checked every minute from inside the cluster, through its Service. The page groups them by namespace (apps sharing a namespace are shown together) and lists them by host, the same with or without Kubernetes.
 
 An app is up when its address answers below 400 at `/`. If that's a redirect to a login page or too slow, give the app a better path:
 
