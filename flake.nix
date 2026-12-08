@@ -113,7 +113,8 @@
       # For nixlab itself: the weekly update (platform digests, VM test
       # images), and `nix run .#fix`: everything that follows from pins/,
       # the generated docs, nixfmt (a check that's out of date says to run
-      # it).
+      # it); `nix run .#new`: a catalog app or a platform service from a
+      # skeleton (tools/new.nix).
       apps.${system} =
         pkgs.lib.mapAttrs
           (_: tool: {
@@ -128,6 +129,7 @@
               })
               update
               fix
+              new
               ;
           };
 

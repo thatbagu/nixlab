@@ -75,6 +75,17 @@ let
     inherit lib userVars extraCatalog;
     nixpkgs = inputs.nixpkgs.narHash or "";
   };
+  # A platform service `nix run .#new` wrote, and its switch, are refused
+  # until they're filled in, naming what's left (lib/todo.nix).
+  unfinished = (import ../../lib/todo.nix { inherit lib; }).unfinished {
+    root = ../..;
+    paths = [
+      ./platform
+      ../vars/options.nix
+      ../vars/derived.nix
+    ];
+    doc = "docs/developing.md, Adding a platform service";
+  };
 in
 
 # nixidy environment for the homelab cluster. Each module defines its own
@@ -87,6 +98,7 @@ in
 # Preview locally with: nixlab render
 {
   imports = [
+    (lib.throwIf (unfinished != [ ]) (lib.concatStringsSep "\n" unfinished) { })
     # The shared nixlab.* options (healthchecks).
     ./interface.nix
     # The GitOps engines' controllers (each self-gated: backends/gitops/default.nix).
