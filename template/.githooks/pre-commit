@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # nixlab's leak guard: refuses a commit that would put a secret in the repo
 # in plain text. `nixlab doctor` runs it on every tracked file (--all).
-# Turned on by `nixlab init` (git config core.hooksPath .githooks).
+# Turned on by `nixlab start` and `nixlab doctor --fix` (git config core.hooksPath .githooks).
 # Skip it once, if you're sure: git commit --no-verify
 set -uo pipefail
 

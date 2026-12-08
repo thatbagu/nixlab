@@ -134,7 +134,7 @@ let
   # 2 masters survive no more failures than 1), one clusterInit.
   nodeChecks =
     let
-      masterCount = builtins.length (lib.filter (n: n.master) nodes);
+      masterCount = builtins.length (nodesLib.masters config);
       inits = lib.filter (n: n.clusterInit) nodes;
     in
     # (No nodes at all is fine: the template before you add yours.)
