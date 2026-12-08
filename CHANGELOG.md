@@ -6,6 +6,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### Upgrading
+- **Your own modules that set `nixlab.routes` or `nixlab.gateway.hosts`:** `nixlab.routes` is gone and `nixlab.gateway.hosts` is now worked out from the routes (read-only), so a module that sets either fails the build, naming its file. Register its route with `nixlab.exposeRoute`, or build it with `nixlab.routeFor` (as `nixlab.webApp` does), instead; the gateway's listener and the status page's monitor follow from that.
+
 ### New
 - **Vaultwarden runs on Kubernetes from its official image** (`vaultwarden/server`, pinned by tag and digest in `pins/images.nix`, so Renovate and `nix run .#update` keep it current): in a lab with k3s, `apps.vaultwarden.enable = true` is enough, no `nixosImage` or `runtime` needed. It starts from the same settings as natively: sign-ups off, the admin page disabled (no admin token), its URL and port (8222), and with single sign-on the client secret read from its Secret as a file. It runs as an unprivileged user (uid 1000, no capabilities), reached only through its Service, behind its namespace's isolation, with its data in `/data` (`/var/lib/vaultwarden` natively). Override it in its own words: `apps.vaultwarden.kubernetes.env.SMTP_HOST = "...";`. `runtime = "native"` still runs it from its NixOS module, and switching between the two carries its data (with per-app backups to S3), checked both ways by a new VM test (`vm-catalog-vaultwarden`).
 
