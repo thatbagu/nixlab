@@ -181,6 +181,22 @@
         )
         "natively its data is in its state, /var/lib/vaultwarden (kept and backed up), whatever the node's stateVersion (the module's default before 24.11: /var/lib/bitwarden_rs), and what was left there is brought over once"
       )
+      (is
+        (
+          !(pkgs.nixos {
+            imports = [
+              ((import ../../lib { inherit lib; }).catalog.nixosOf "vaultwarden" {
+                host = "v.example.com";
+                runtime = "native";
+              })
+            ];
+            services.vaultwarden.enable = lib.mkForce false;
+            boot.isContainer = true;
+            system.stateVersion = "24.05";
+          }).config.systemd.services ? vaultwarden
+        )
+        "with its service turned off, no vaultwarden unit is left behind (its directory and data move are the service's)"
+      )
     ];
 
   # Nextcloud from the catalog: its entry, its NixOS configuration, its

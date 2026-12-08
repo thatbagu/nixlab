@@ -101,10 +101,11 @@ in
     # module sets it, so it's forced here, not a default in nixos), and
     # what an earlier nixlab left in /var/lib/bitwarden_rs (not kept across
     # reboots, nor backed up) brought over once, never over data of its own.
+    # (Only with the service on: apps.vaultwarden.native can turn it off.)
     extra =
       _:
-      { pkgs, ... }:
-      {
+      { config, pkgs, ... }:
+      lib.mkIf config.services.vaultwarden.enable {
         systemd.services.vaultwarden.serviceConfig = {
           StateDirectory = lib.mkForce "vaultwarden";
           ExecStartPre = [
