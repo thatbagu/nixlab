@@ -28,7 +28,10 @@ let
   createAdmin = ''
     const { io } = require("socket.io-client");
     const password = require("fs").readFileSync(process.env.ADMIN_PASSWORD_FILE, "utf8").trim();
-    const port = process.env.UPTIME_KUMA_PORT || process.env.PORT || "3001";
+    // Its port as Uptime Kuma reads it (a value that isn't a number skipped).
+    const port = [process.env.UPTIME_KUMA_PORT, process.env.PORT, 3001]
+      .map((p) => parseInt(p))
+      .find((p) => !isNaN(p));
     const done = (code, msg) => {
       console.log("uptime-kuma admin: " + msg);
       process.exit(code);
@@ -178,6 +181,9 @@ in
           add = [ "NET_RAW" ];
         };
       };
+      # No variables for the namespace's Services: the Service uptime-kuma
+      # would give it UPTIME_KUMA_PORT=tcp://..., one of its own settings.
+      pod.enableServiceLinks = false;
       pod.securityContext.sysctls = [
         {
           name = "net.ipv4.ping_group_range";

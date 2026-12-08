@@ -248,6 +248,7 @@
       (is
         (
           pod.securityContext.runAsUser == 1000
+          && !pod.enableServiceLinks
           && pod.securityContext.runAsNonRoot
           && pod.securityContext.fsGroup == 1000
           &&
