@@ -28,7 +28,7 @@
     expect "sso" [
       (is (lib.elem "dex" containers && lib.elem "caddy" containers) "Dex and Caddy run in the VPN pod")
       (is (
-        lib.hasInfix "PostUp = iptables -N WG-PEERS 2>/dev/null || iptables -F WG-PEERS"
+        lib.hasInfix "PostUp = iptables -N NIXLAB-WG-PEERS 2>/dev/null || iptables -F NIXLAB-WG-PEERS"
           configMap."wg0.conf.template"
         && !lib.hasInfix "PostUp = iptables -A FORWARD" configMap."wg0.conf.template"
       ) "wg0's rules survive a container restart in the same pod (added only if missing)")
