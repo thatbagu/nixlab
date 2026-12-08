@@ -12,6 +12,8 @@
   before,
   # More setup of the bare repository, before it's served.
   extraSetup ? "",
+  # Whether a switch restarts the unit (and serves the new env from scratch).
+  restartIfChanged ? false,
 }:
 
 let
@@ -28,7 +30,7 @@ rec {
         gnused
         python3
       ];
-      restartIfChanged = false;
+      inherit restartIfChanged;
       script = ''
         rm -rf /run/rendered /srv/git; mkdir -p /run/rendered /srv/git
         cp -rL ${env}/. /run/rendered/ && chmod -R u+w /run/rendered
