@@ -124,8 +124,7 @@ let
         # nixidy modules read it: vars.layers.metallb, vars.exposure.of, ...
         vars = allVars._nixlab.derived;
         # The shared library, with the helpers for apps/ (nixlab.webApp, ...):
-        # lib/.
-        # With the catalog's apps (catalogApps).
+        # lib/; and the catalog's apps (catalogApps).
         nixlab =
           import ../. {
             inherit (nixpkgs) lib;
@@ -172,8 +171,8 @@ let
       secretsFile
       secretsDir
       ;
-    # (Only for the modules' config: VM tests set these as _module.args,
-    # which a module's imports can't use.)
+    # With the catalog's apps (catalogApps), for the modules' config only:
+    # VM tests set these as _module.args, which imports can't use.
     nixlab = nixlabLib // {
       inherit catalogApps;
     };
