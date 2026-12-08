@@ -156,7 +156,7 @@ let
   absent = args: "if grep -q ${args}; then echo ${esc "FAIL: found: grep ${args}"} >&2; exit 1; fi";
   fails = cmd: "if ${cmd}; then echo ${esc "FAIL: succeeded: ${cmd}"} >&2; exit 1; fi";
 in
-{
+testLib.withFishLogin [ "upgrades-tool" ] {
   # Which nodes get the gate.
   upgrades-gate-wiring =
     let
@@ -723,6 +723,7 @@ in
       cat > fake-ssh <<'EOF'
       #!/bin/sh
       for a; do last=$a; done
+      last=$(${testLib.sshCommand} "$last")
       echo "$last" >> "$HOME/ssh.log"
       case $last in
         *"systemctl cat nixos-upgrade.service"*) echo nightly ;;

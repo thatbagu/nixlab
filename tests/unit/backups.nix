@@ -265,7 +265,9 @@
       && lib.hasInfix "s3:https://r2.example.com/homelab-backup/longhorn/volsync/nextcloud-nextcloud-var-lib-nextcloud" s
     ) "per-app backups: each volume's repository, password and S3 keys")
     (is (
-      (object labs.app-backups "nixlab-secrets" "Namespace" "nextcloud")
+      (lib.findFirst (
+        o: o.kind == "Namespace" && o.metadata.name == "nextcloud"
+      ) null labs.app-backups.nixidyEnv.config.build._transformedObjects.nixlab-secrets)
       .metadata.annotations."volsync.backube/privileged-movers" == "true"
     ) "per-app backups: VolSync may read the apps' files")
     (is

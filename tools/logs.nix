@@ -79,7 +79,7 @@ mkTool {
       fi
       # Asleep, with Wake-on-LAN: woken first.
       awake "$host" || true
-      $SSH "''${ssh_opts[@]}" "$user@$host" "$remote" || status=$?
+      on "$host" "$remote" || status=$?
       [[ $status != 255 ]] || echo "Couldn't reach $host over SSH." >&2
       exit "$status"
     }

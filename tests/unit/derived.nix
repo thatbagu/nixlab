@@ -32,16 +32,13 @@ let
       } > $out/${name}.json
     '') (lib.attrNames labs)
   );
-  regenerate = "rm -r tests/snapshots/derived && cp -r \"$(nix build --print-out-paths .#checks.x86_64-linux.derived-snapshot.generated)\" tests/snapshots/derived && chmod -R u+w tests/snapshots/derived";
 in
 {
   # Every test lab's derived values match the snapshot. After a change you
-  # meant, regenerate it (the failure prints the command) and commit the diff.
+  # meant, regenerate it (`nix run .#fix`) and commit the diff.
   derived-snapshot = pkgs.runCommand "test-derived-snapshot" { passthru = { inherit generated; }; } ''
     diff -ru ${../snapshots/derived} ${generated} \
-      || { echo "tests/snapshots/derived/ is out of date. If the change is meant: ${
-        lib.escape [ "\"" "$" ] regenerate
-      }"; exit 1; }
+      || { echo "tests/snapshots/derived/ is out of date. If the change is meant: run \`nix run .#fix\`"; exit 1; }
     touch $out
   '';
 }

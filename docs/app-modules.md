@@ -6,7 +6,7 @@ An app file in `apps/` is a [nixidy](https://nixidy.dev) module. It receives:
 
 - `nixlab`: the helpers below, and `nixlab.vars` (your settings, as the platform's modules see them; see [the table](#the-vars-available-to-modules))
 - `vars`: the same settings
-- `charts`: the Helm charts pinned in nixlab and in your `charts/`, as `charts.<repo>.<chart>`
+- `charts`: the Helm charts pinned in nixlab and in your `pins/default.nix`, as `charts.<repo>.<chart>`
 - `lib`: nixpkgs' lib
 
 A helper returns a module, so an app file can be just the helper call, or several merged with `lib.mkMerge [ ... ]`. The helpers live in nixlab's `lib/apps/`, one file each (`web-app.nix`, `app.nix`, ...): read them to see exactly what each one renders. `nixlab render` puts the result in `./result/<app>/`.
@@ -134,7 +134,7 @@ How a Compose file maps:
 
 ## `nixlab.chartApp`
 
-For an app that comes as a Helm chart, `nixlab.chartApp` gives it the same wiring as `webApp`: a route at its host (with a certificate), and per-app backups of the volumes you name. Pin the chart in `charts/` first (see [Helm chart](#helm-chart)):
+For an app that comes as a Helm chart, `nixlab.chartApp` gives it the same wiring as `webApp`: a route at its host (with a certificate), and per-app backups of the volumes you name. Pin the chart in `pins/default.nix` first (see [Helm chart](#helm-chart)):
 
 ```nix
 # apps/gitea.nix
@@ -195,25 +195,27 @@ In the app's namespace, the app reaches it (pods of the same namespace always do
 When no helper fits, write the nixidy module directly. A module defines one or more Argo CD applications under `applications.<name>`; each becomes its own app (and directory in the rendered branch). Modules receive:
 
 - `vars`: the settings nixlab derives from your `vars.nix` (its `modules/vars/derived.nix`) (see the table below)
-- `charts`: the Helm charts pinned in nixlab and in your `charts/`, as `charts.<repo>.<chart>` (see [Helm chart](#helm-chart))
+- `charts`: the Helm charts pinned in nixlab and in your `pins/default.nix`, as `charts.<repo>.<chart>` (see [Helm chart](#helm-chart))
 - `lib`: nixpkgs' lib
 - `nixlab`: the helpers above
 
 ### Helm chart
 
-First pin the chart: one file per chart in your repo's `charts/<repo>/<chart>/default.nix` (the layout [nixidy](https://nixidy.dev) reads):
+First pin the chart in your repo's `pins/default.nix`, named `"<repo>/<chart>"` (`chart = "...";` only when the chart's name isn't the part after the slash):
 
 ```nix
-# charts/someorg/myapp/default.nix
+# pins/default.nix
 {
-  repo = "https://charts.someorg.example/";
-  chart = "myapp";
-  version = "1.4.2";
-  chartHash = ""; # first build prints the right one: paste it here
+  charts = {
+    "someorg/myapp" = {
+      repo = "https://charts.someorg.example/";
+      version = "1.4.2";
+    };
+  };
 }
 ```
 
-The weekly update keeps it current: a newer release in the same major version is tested and merged by itself, a new major version comes as a pull request. `freeze = true;` holds a chart where it is. A file with the same path as one of nixlab's (`charts/traefik/traefik/default.nix`, ...) replaces nixlab's pin, e.g. to hold a platform chart back.
+Then `nix run .#fix` (`nixlab fix`) downloads it once and writes its hash into `pins/lock.json` (never edited by hand), and lays `pins/default.nix` out its one way (sorted, one setting a line; comments don't stay). The weekly update keeps it current: a newer release in the same major version is tested and merged by itself, a new major version comes as a pull request. `freeze = true;` holds a chart where it is. An entry with the same name as one of nixlab's (`"traefik/traefik"`, ...) replaces nixlab's pin, e.g. to hold a platform chart back.
 
 Then use it in `apps/myapp.nix`:
 
@@ -227,7 +229,7 @@ Then use it in `apps/myapp.nix`:
     syncWave = 4; # see "Sync waves" below
 
     helm.releases.myapp = {
-      chart = charts.someorg.myapp; # charts/someorg/myapp/default.nix
+      chart = charts.someorg.myapp; # pins/default.nix: charts."someorg/myapp"
       values = {
         replicaCount = 1;
         service.type = "ClusterIP";

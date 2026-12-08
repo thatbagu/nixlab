@@ -102,7 +102,7 @@ let
   # master's node removes its member (else only etcdctl member remove does);
   # $HOME/stuck: member remove fails.
   ssh = pkgs.writeShellScriptBin "fake-ssh" ''
-    cmd="''${@: -1}"; host="''${@: -2:1}"; host=''${host#*@}
+    cmd="$(${testLib.sshCommand} "''${@: -1}")"; host="''${@: -2:1}"; host=''${host#*@}
     echo "$host $cmd" >> "$HOME/ssh.log"
     if grep -qx "$host" "$HOME/asleep" 2>/dev/null && [ ! -e "$HOME/woken" ]; then exit 255; fi
     case "$cmd" in
@@ -159,7 +159,7 @@ let
   # `no <command>` for one that must fail.)
   no = ''no() { if "$@"; then return 1; fi; }'';
 in
-{
+testLib.withFishLogin [ "tool-remove-node" "tool-remove-masters" "tool-auto-wake" ] {
   tool-remove-node = testLib.mkSandboxTest {
     name = "remove-node";
     runtimeInputs = [ t.remove-node ] ++ inputs;

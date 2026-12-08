@@ -7,6 +7,7 @@
   inputs,
   userVars,
   vars,
+  config,
   appsDir,
   extraAppModules ? [ ],
   extraCatalog,
@@ -19,6 +20,23 @@ let
   network = (import ./backends/network { inherit lib; }).selected vars;
   leftovers = import ../../lib/leftovers.nix;
   images = import ../../lib/images.nix { inherit lib; };
+
+  # Every Namespace an app declares as an object (nixlab-secrets those its
+  # Secrets go in, a chart its own, ...). Each namespace has one writer:
+  # Argo CD's managed namespace metadata (below) is a second one, applied
+  # with server-side apply over the object's labels and annotations at
+  # every sync of the app (replacing its argocd.argoproj.io/sync-options,
+  # Prune=false), so the declaring app went OutOfSync for good.
+  declaredNamespaces = lib.unique (
+    lib.concatMap (app: map (o: o.metadata.name) (lib.filter (o: o.kind == "Namespace") app.objects)) (
+      lib.attrValues (
+        removeAttrs config.applications [
+          "apps"
+          "__bootstrap"
+        ]
+      )
+    )
+  );
 
   # What Argo CD keeps (Prune=false) stays out of its app's sync status
   # once the render no longer has it: else the app shows OutOfSync, and
@@ -57,6 +75,17 @@ let
     inherit lib userVars extraCatalog;
     nixpkgs = inputs.nixpkgs.narHash or "";
   };
+  # A platform service `nix run .#new` wrote, and its switch, are refused
+  # until they're filled in, naming what's left (lib/todo.nix).
+  unfinished = (import ../../lib/todo.nix { inherit lib; }).unfinished {
+    root = ../..;
+    paths = [
+      ./platform
+      ../vars/options.nix
+      ../vars/derived.nix
+    ];
+    doc = "docs/developing.md, Adding a platform service";
+  };
 in
 
 # nixidy environment for the homelab cluster. Each module defines its own
@@ -69,6 +98,7 @@ in
 # Preview locally with: nixlab render
 {
   imports = [
+    (lib.throwIf (unfinished != [ ]) (lib.concatStringsSep "\n" unfinished) { })
     # The shared nixlab.* options (healthchecks).
     ./interface.nix
     # The GitOps engines' controllers (each self-gated: backends/gitops/default.nix).
@@ -174,12 +204,14 @@ in
     # What nixlab made carries its mark, for the master to tidy up after a
     # removed app (modules/nixos/cluster/leftovers.nix): the namespaces
     # (those Argo CD creates for an app too; never Kubernetes' own) and each
-    # volume, with its app.
+    # volume, with its app. A namespace an app declares as an object gets it
+    # on the object only (one writer: declaredNamespaces); Argo CD then only
+    # creates it if it's missing, unlabelled, until its owner syncs.
     (
       { name, config, ... }:
       {
         syncPolicy.managedNamespaceMetadata =
-          lib.mkIf (!lib.elem config.namespace leftovers.systemNamespaces)
+          lib.mkIf (!lib.elem config.namespace (leftovers.systemNamespaces ++ declaredNamespaces))
             {
               labels = leftovers.namespaceLabels;
             };
@@ -265,7 +297,7 @@ in
   };
 
   # The Helm charts' own images by digest, not only by tag: each one
-  # pins/chart-images.nix has gets its digest (lib/images.nix
+  # pins/default.nix pins gets its digest (lib/images.nix
   # pinChartImages), so a moved tag can't change what runs. Every app's
   # objects, after their charts' own transformers: nixlab's charts and yours
   # (an image that file doesn't have stays as it is).
