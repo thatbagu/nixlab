@@ -356,4 +356,113 @@
         is u.exists "${name} (the tests' catalog): its main unit (${u.unit}) is a running service of its NixOS module"
       ) tests
     );
+
+  # Every native entry keeps its data where nixlab keeps it across reboots
+  # and backs it up: its declared state (native.state). On a real node of
+  # a lab with all of them on, with the node's stateVersion (a module's
+  # defaults can depend on it: Vaultwarden's was /var/lib/bitwarden_rs
+  # before 24.11), every directory its module's services use under /var/lib
+  # (StateDirectory=, WorkingDirectory=, a path in their environment) is
+  # inside a state path, as the node keeps it (a DynamicUser's under
+  # /var/lib/private), and each state path is kept. A new entry is checked
+  # by itself.
+  catalog-state =
+    let
+      inherit (import ../../lib { inherit lib; }) catalog nativeState;
+      withNative = lib.attrNames (lib.filterAttrs (_: e: e ? native) catalog.entries);
+      lab = mkTestLab (
+        lib.recursiveUpdate variants.catalog {
+          overrides.apps = lib.genAttrs withNative (_: {
+            enable = true;
+          });
+        }
+      );
+      m = master lab;
+      inherit (m.system) stateVersion;
+      baseServices = lib.attrNames (
+        nativeState.servicesOf {
+          inherit pkgs stateVersion;
+          module = { };
+        }
+      );
+      kept = map (d: d.directory or d) m.environment.persistence."/persist".directories;
+      # Not data, so not kept: Nextcloud's Redis is its cache and file
+      # locks, saving nothing to disk (checked below).
+      notData.nextcloud = [ "/var/lib/redis-nextcloud" ];
+      # Fixed by #319 (its data folder pinned to its state); checked once
+      # that's merged.
+      pending = [ "vaultwarden" ];
+      checkOf =
+        a:
+        let
+          # Its module's services (not those of any NixOS system), as this
+          # node has them.
+          names = lib.attrNames (
+            removeAttrs (nativeState.servicesOf {
+              inherit pkgs stateVersion;
+              module = a.nixos;
+            }) baseServices
+          );
+          services = lib.getAttrs (lib.filter (n: m.systemd.services ? ${n}) names) m.systemd.services;
+          dynamic = nativeState.dynamicStateDirs services;
+          # A path as the node keeps it: under /var/lib/private for a
+          # DynamicUser's directory.
+          real =
+            p:
+            let
+              rel = lib.removePrefix "/var/lib/" (lib.removeSuffix "/" p);
+              top = lib.head (lib.splitString "/" rel);
+            in
+            if lib.elem top dynamic then "/var/lib/private/${rel}" else "/var/lib/${rel}";
+          underVarLib = v: lib.isString v && lib.hasPrefix "/var/lib/" v;
+          used = lib.unique (
+            map real (
+              lib.concatMap (
+                s:
+                let
+                  c = s.serviceConfig;
+                in
+                map (d: "/var/lib/${d}") (
+                  lib.concatMap (v: lib.filter (d: d != "") (lib.splitString " " v)) (
+                    lib.toList (c.StateDirectory or [ ])
+                  )
+                )
+                ++ lib.filter underVarLib [ (lib.removePrefix "-" (c.WorkingDirectory or "")) ]
+                ++ lib.filter underVarLib (map toString (lib.attrValues s.environment))
+              ) (lib.attrValues services)
+            )
+          );
+          declared = map (nativeState.persisted dynamic) a.state;
+          inside = p: lib.any (d: p == d || lib.hasPrefix "${d}/" p) declared;
+        in
+        {
+          outside = lib.filter (p: !(inside p) && !(lib.elem p (notData.${a.name} or [ ]))) used;
+          unkept = lib.filter (d: !(lib.elem d kept)) declared;
+          inherit used;
+        };
+      checked = lib.mapAttrs (_: checkOf) (removeAttrs lab.nixidyEnv.config.nixlab.nativeApps pending);
+    in
+    expect "catalog-state" (
+      [
+        (is (
+          lib.attrNames lab.nixidyEnv.config.nixlab.nativeApps == withNative
+        ) "every entry with a native side runs natively in the lab: ${toString withNative}")
+        (is (stateVersion == "24.05") "with the nodes' stateVersion (${stateVersion})")
+        (is (
+          checked.uptime-kuma.used == [ "/var/lib/private/uptime-kuma" ]
+        ) "a DynamicUser's directory is where the node has it (/var/lib/private)")
+        (is (
+          m.services.redis.servers.nextcloud.save == [ ]
+        ) "Nextcloud's Redis, left out as not data, saves nothing")
+      ]
+      ++ lib.concatLists (
+        lib.mapAttrsToList (name: c: [
+          (is (c.used != [ ]) "${name}: its module's data directories are found")
+          (is (
+            c.outside == [ ]
+          ) "${name}: its data is inside its state (${toString c.used}; outside: ${toString c.outside})")
+          (is (c.unkept == [ ]) "${name}: its state is kept across reboots (not: ${toString c.unkept})")
+        ]) checked
+      )
+    );
 }
