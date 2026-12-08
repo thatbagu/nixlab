@@ -8,8 +8,6 @@
   "curlimages/curl" = "sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93";
   "docker.io/grafana/grafana:13.3.2-distroless" =
     "sha256:d9425e704fa9dff189966b827fbc9b63befc5b443999c7b82193f1b1a73c74f7";
-  "docker.io/longhornio/longhorn-manager:v1.13.0" =
-    "sha256:7372f3c59239e9a67c0017b3af32fabdf08c4dcc0631140161da9a47e3b142f0";
   "docker.io/longhornio/longhorn-share-manager:v1.13.0" =
     "sha256:53950f78b7af38b8a943c298cd3020622191a4661a13036f69d83c154cc8690d";
   "docker.io/longhornio/longhorn-ui:v1.13.0" =

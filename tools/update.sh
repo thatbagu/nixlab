@@ -98,7 +98,8 @@ pin_gateway_api() {
 # (crane; an image without a registry is Docker Hub's). Mode new (a chart
 # changed): only the images not pinned yet are looked up, the others keep
 # theirs. Mode all: every digest again (a tag may point to a new build).
-# Images no render has any more are dropped.
+# Images no render has any more are dropped, and those that run by tag
+# (pins/chart-images-unpinned.nix) are never there.
 chart_images() {
   local mode=${1:-new} r image digest old wanted next pinned
   ((${#chartImageRenders[@]})) || return 0
