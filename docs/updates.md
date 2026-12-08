@@ -48,7 +48,7 @@ Each job applies only its update, then your manifests render and **every node bu
 
 One broken update holds up only itself: the rest still land.
 
-The platform's charts come with nixlab, and so do their own images, pinned by digest (`pins/chart-images.nix`): in nixlab's repository the same tool regenerates that file whenever a chart changes (a chart's update, Renovate's `fixup`) and as its own update, `chart-images`, when one of those tags points to a new build. The charts' workloads (and Prometheus and Alertmanager) never run an image by its tag alone; images a component starts by itself from its arguments (Longhorn's engine and instance manager, cert-manager's ACME solver) keep their tag.
+The platform's charts come with nixlab, and so do their own images, pinned by digest (`pins/chart-images.nix`): in nixlab's repository the same tool regenerates that file whenever a chart changes (a chart's update, Renovate's `fixup`) and as its own update, `chart-images`, when one of those tags points to a new build. The charts' workloads (and Prometheus and Alertmanager) never run an image by its tag alone; images a component starts by itself from its arguments (Longhorn's engine and instance manager, cert-manager's ACME solver) keep their tag, and so does Longhorn's manager, which compares its pods' images with its own tag (`pins/chart-images-unpinned.nix`).
 
 You can run it yourself any time, e.g. before a manual deploy:
 
@@ -190,9 +190,9 @@ Nodes then fetch from it, trusting only what its key signed, and build only what
 
 ## nixlab's own versions
 
-Your `flake.nix` pins nixlab to a release tag (`github:thatbagu/nixlab/v0.35.0`). Renovate opens a pull request for each new release: patch releases merge by themselves once CI passes, minor releases wait for you (labelled `nixlab-release`); its branch updates `flake.lock` to match. The weekly update keeps the tag; there, moving to a newer release is changing the tag, then `nix flake update nixlab`.
+Your `flake.nix` pins nixlab to a release tag (`github:thatbagu/nixlab/v0.36.0`). Renovate opens a pull request for each new release: patch releases merge by themselves once CI passes, minor releases wait for you (labelled `nixlab-release`); its branch updates `flake.lock` to match. The weekly update keeps the tag; there, moving to a newer release is changing the tag, then `nix flake update nixlab`.
 
-A repo made before v0.32 may have no tag in its nixlab URL (just `thatbagu/nixlab`), which follows nixlab's `main` between releases. Pin it to a release (`github:thatbagu/nixlab/v0.35.0`, then `nix flake update nixlab`) to get tested releases and their pull requests instead.
+A repo made before v0.32 may have no tag in its nixlab URL (just `thatbagu/nixlab`), which follows nixlab's `main` between releases. Pin it to a release (`github:thatbagu/nixlab/v0.36.0`, then `nix flake update nixlab`) to get tested releases and their pull requests instead.
 
 nixlab is before 1.0: it's still finding its shape, so a minor release may ask something of you. The numbers say what to expect:
 

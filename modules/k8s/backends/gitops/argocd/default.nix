@@ -59,7 +59,12 @@
             kubectl apply -f ${nixidyEnv.environmentPackage}/apps/Application-longhorn.yaml
             # A sync started before Argo CD made its "default" project fails
             # ("app project default not found") and isn't retried.
-            kubectl -n argocd wait --for=create appprojects.argoproj.io default --timeout=300s >/dev/null || true
+            # (Polled: `kubectl wait --for=create` with the type and the name
+            # apart waited its whole timeout even when the project was there.)
+            for _ in $(seq 150); do
+              kubectl -n argocd get appprojects.argoproj.io default >/dev/null 2>&1 && break
+              sleep 2
+            done
             # Until it's synced and its objects exist, starting the sync
             # again when it failed; the unit retries after 30 minutes.
             deadline=$(($(date +%s) + 1800))

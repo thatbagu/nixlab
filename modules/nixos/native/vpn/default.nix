@@ -50,15 +50,11 @@ let
   # on Kubernetes (where the gateway is elsewhere, behind FORWARD). Kept in
   # the NixOS firewall's own chain, which it rebuilds on every change.
   gatewayRules = lib.concatStrings (
-    map (
-      u:
-      "iptables -A nixos-fw -i wg0 -s ${u.address}/32 -p tcp -m multiport --dports 80,443 -j nixos-fw-accept\n"
-    ) vpn.firewall.admins
+    map (u: "iifname \"wg0\" ip saddr ${u.address} tcp dport { 80, 443 } accept\n") vpn.firewall.admins
     ++ map (
       u:
       lib.concatMapStrings (
-        net:
-        "iptables -A nixos-fw -i wg0 -s ${u.address}/32 -d ${net} -p tcp -m multiport --dports 80,443 -j nixos-fw-accept\n"
+        net: "iifname \"wg0\" ip saddr ${u.address} ip daddr ${net} tcp dport { 80, 443 } accept\n"
       ) u.networks
     ) vpn.firewall.restricted
   );
@@ -118,8 +114,8 @@ in
     networking.firewall.interfaces.wg0.allowedUDPPorts = [ 53 ];
     # Pings from VPN clients (nodes don't answer them on the LAN): to check
     # a tunnel is up.
-    networking.firewall.extraCommands = ''
-      iptables -A nixos-fw -i wg0 -p icmp --icmp-type echo-request -j nixos-fw-accept
+    networking.firewall.extraInputRules = ''
+      iifname "wg0" icmp type echo-request accept
       ${gatewayRules}
     '';
   };

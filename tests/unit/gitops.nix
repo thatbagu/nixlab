@@ -235,6 +235,29 @@
 
   # Argo CD (the default engine): the master's bootstrap, and syncs that retry.
   argocd = expect "argocd" [
+    (is
+      (lib.all
+        (
+          lab:
+          lib.all (
+            objects:
+            let
+              waveOf = o: lib.toInt (o.metadata.annotations."argocd.argoproj.io/sync-wave" or "0");
+              crds = lib.filter (o: o.kind == "CustomResourceDefinition") objects;
+              rest = lib.filter (o: o.kind != "CustomResourceDefinition") objects;
+            in
+            crds == [ ]
+            || rest == [ ]
+            || lib.foldl' lib.max (-1000) (map waveOf crds) < lib.foldl' lib.min 1000 (map waveOf rest)
+          ) (lib.attrValues lab.nixidyEnv.config.build._transformedObjects)
+        )
+        [
+          labs.default
+          labs.cilium-gateway
+        ]
+      )
+      "every app syncs its CRDs in a wave before its other objects (the Gateway API's in traefik and cilium-gateway: a GatewayClass never meets an unserved CRD)"
+    )
     (is ((master labs.default).systemd.services ? argocd-bootstrap) "the master bootstraps Argo CD")
     (is (
       !(labs.default.nixosConfigurations.tworker.config.systemd.services ? argocd-bootstrap)

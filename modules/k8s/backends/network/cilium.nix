@@ -27,16 +27,17 @@
     udp = [
       8472 # Cilium's VXLAN tunnel (pod network between nodes)
     ];
-    # Off: NixOS' reverse-path filter (iptables) drops the traffic of
+    # Off: NixOS' reverse-path filter (nftables) drops the traffic of
     # Cilium's L7 proxy (Envoy, the gateway's) to the pods: the gateway
     # answered 503 (connection timeout) with the app reachable from the host.
     # Cilium does its own source checks.
     checkReversePath = false;
-    # Pod traffic to the host.
+    # Pod traffic to the host. The firewall is nftables: its wildcard is
+    # `*` (iptables' `+` would be a literal name, matching no interface).
     trustedInterfaces = [
       "cilium_host"
       "cilium_net"
-      "lxc+"
+      "lxc*"
     ];
   };
 
