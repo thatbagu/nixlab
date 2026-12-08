@@ -140,7 +140,7 @@ let
   # Its admin step's pod on an empty volume: the init container alone, as
   # the Deployment has it, with an emptyDir for its data.
   freshPod = lib.escapeShellArg ''
-    {apiVersion: "v1", kind: "Pod", metadata: {name: "fresh"},
+    {apiVersion: "v1", kind: "Pod", metadata: {name: "fresh", namespace: "uptime-kuma"},
      spec: (.spec.template.spec
        | .restartPolicy = "Never"
        | .containers = [.initContainers[] | select(.name == "admin")]
@@ -368,7 +368,7 @@ testLib.mkVmTest {
         }
         {
           desc = "on an empty volume its init container makes the account, from its image, as uid 1000";
-          succeed = "${ns} get deploy uptime-kuma -o json | jq ${freshPod} | ${k} apply -f -";
+          succeed = "${ns} get deploy uptime-kuma -o json | jq ${freshPod} | ${ns} apply -f -";
         }
         {
           waitUntil = "[ \"$(${ns} get pod fresh -o jsonpath='{.status.phase}')\" = Succeeded ]";
