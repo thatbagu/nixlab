@@ -1,4 +1,15 @@
 {
+  "adminLogin": {
+    "clientId": "admin-login",
+    "emails": [
+      "alice@auth.home.arpa"
+    ],
+    "enable": false,
+    "exposure": "lan",
+    "host": "admin-login.home.arpa",
+    "name": "admin-login",
+    "sharedAdminIdentities": {}
+  },
   "apiServer": null,
   "argocd": true,
   "backups": {
@@ -199,6 +210,11 @@
     "vpn": true
   },
   "monitoring": {
+    "alertmanager": {
+      "ui": {
+        "enable": true
+      }
+    },
     "alerts": {
       "deadMansSwitch": {
         "enable": false
@@ -226,6 +242,11 @@
     },
     "enable": false,
     "flavor": "light",
+    "prometheus": {
+      "ui": {
+        "enable": true
+      }
+    },
     "retention": "15d",
     "storage": "20Gi"
   },
@@ -324,6 +345,50 @@
     "network": "10.0.100.0",
     "serverIp": "10.0.100.1",
     "subnet": "10.0.100.0/24"
+  },
+  "webUis": {
+    "alertmanager": {
+      "enable": false,
+      "exposure": "none",
+      "host": "alertmanager.home.arpa",
+      "login": false,
+      "setting": "monitoring.alertmanager.ui",
+      "vpnGroups": null
+    },
+    "argocd": {
+      "enable": true,
+      "exposure": "lan",
+      "host": "argocd.home.arpa",
+      "login": false,
+      "setting": "gitops.ui",
+      "vpnGroups": null
+    },
+    "ca": {
+      "enable": true,
+      "exposure": "lan",
+      "host": "ca.home.arpa",
+      "login": false,
+      "setting": "certManager.caPage",
+      "vpnGroups": null
+    },
+    "longhorn": {
+      "enable": true,
+      "exposure": "vpn",
+      "host": "longhorn.home.arpa",
+      "login": false,
+      "setting": "longhorn.ui",
+      "vpnGroups": [
+        "admin"
+      ]
+    },
+    "prometheus": {
+      "enable": false,
+      "exposure": "none",
+      "host": "prometheus.home.arpa",
+      "login": false,
+      "setting": "monitoring.prometheus.ui",
+      "vpnGroups": null
+    }
   },
   "wireguardUsers": {
     "alice": {

@@ -42,7 +42,7 @@ Many topics are in both, at different depths: [How It Works](./how-it-works.md) 
 **Running it**
 - Backups of every volume, or per app, to S3 or NFS, with one-command restores ([Backups & Restore](./backups.md)).
 - Alerts for failing disks, late backups, expiring certificates and failed upgrades, to Telegram, Discord, ntfy, email or a webhook ([Monitoring & Alerts](./monitoring.md)); a status page for your apps.
-- `nixlab status`, `doctor` and `routes`: the whole lab on one screen ([Day to Day](./everyday.md)).
+- `nixlab status` (`--offline`: every app's address, from your repo) and `doctor` (`--fix`): the whole lab on one screen ([Day to Day](./everyday.md)).
 - Updates tested one at a time and merged when they pass.
 
 ## The platform
@@ -51,9 +51,9 @@ What runs in a Kubernetes lab, by default:
 
 | Service | Purpose | Exposure |
 |---|---|---|
-| Argo CD (or Flux) | GitOps: syncs the cluster from your repo | internal (port-forward) |
+| Argo CD (or Flux) | GitOps: syncs the cluster from your repo | `argocd.<vars.domain>` (LAN, its own login) |
 | MetalLB (or Cilium) | LoadBalancer IPs from your LAN | pool from `vars.metallbPool` |
-| Longhorn | Distributed block storage (on one machine, k3s' local storage instead) | internal |
+| Longhorn | Distributed block storage (on one machine, k3s' local storage instead) | `longhorn.<vars.domain>` (behind the login, or VPN admins) |
 | Traefik (Gateway API) | HTTP/S gateway: every app's route, certificates per host | `vars.nginxIp` |
 | Pi-hole | LAN DNS + ad blocking | `vars.piholeIp` (LAN, password) |
 | ExternalDNS (Pi-hole) | Auto-registers local DNS from routes | LAN |
@@ -63,7 +63,7 @@ What runs in a Kubernetes lab, by default:
 | WireGuard | VPN with per-group access, VPN-only apps and single sign-on by VPN address | `vars.wireguardIp` |
 | Signal proxy* | Signal messenger proxy (App Catalog: `apps.signal-proxy`) | `signal.<vars.domain>` |
 | Backups | Longhorn volume backups (S3/NFS, optional off-site copy), per-app backups, database dumps; opt-in | - |
-| Monitoring | Prometheus, Alertmanager, optionally Grafana; opt-in | `grafana.<vars.domain>` |
+| Monitoring | Prometheus, Alertmanager, optionally Grafana; opt-in | `prometheus.`, `alertmanager.` (behind the login, or VPN admins), `grafana.<vars.domain>` |
 
 \* Only with the optional Cloudflare integration (`cloudflare.enable`, on by default). Without it nixlab needs no Cloudflare account or public domain: certificates come from an internal CA.
 
@@ -83,7 +83,7 @@ Without Kubernetes, Caddy, Pi-hole, WireGuard, Prometheus and Gatus run directly
 
 **Checked before it ships.** Mistakes in `vars.nix` fail `nix flake check` with a message (a malformed address, single sign-on without the VPN), and CI builds every node and renders every manifest before anything reaches a machine.
 
-**Pinned all the way down.** NixOS, k3s and every input in `flake.lock`, Helm charts by hash, images by digest. The same commit builds the same system.
+**Pinned all the way down.** NixOS, k3s and every input in `flake.lock`, Helm charts by hash, images by digest: nixlab's own and the charts' (each chart image the renders use gets its digest from `pins/chart-images.nix`, which the update tool keeps current). The same commit builds the same system.
 
 **Hermetic end-to-end tests.** The NixOS test driver boots real multi-node clusters in QEMU, offline, with images preloaded by digest: a master powered off under HA, installs onto blank disks through the real `install` tool, encrypted installs unlocked by a software TPM, backup restores, a UPS power cut. See [Testing & CI](./testing.md).
 

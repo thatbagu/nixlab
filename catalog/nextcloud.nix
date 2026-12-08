@@ -229,6 +229,9 @@
           path = [ pg ];
           serviceConfig = {
             Type = "oneshot";
+            # A local dump takes minutes; one still going after an hour
+            # (when the next is due) is stopped.
+            TimeoutStartSec = "1h";
             User = "postgres";
             Group = "postgres";
             StateDirectory = "nextcloud-dumps";

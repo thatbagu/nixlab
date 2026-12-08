@@ -170,7 +170,53 @@
           port = "http-metrics";
         })
       ];
-      kubeStateMetrics = { };
+      # Each Application's current (or last) sync operation, for
+      # ArgoAppSyncFailed and ArgoAppSyncRunningTooLong: Argo CD's own
+      # metrics count finished syncs but don't show one that never ends.
+      # kube-state-metrics reads it, as it reads Flux's readiness.
+      kubeStateMetrics = {
+        rbac.extraRules = [
+          {
+            apiGroups = [ "argoproj.io" ];
+            resources = [ "applications" ];
+            verbs = [
+              "list"
+              "watch"
+            ];
+          }
+        ];
+        customResourceState = {
+          enabled = true;
+          config.spec.resources = [
+            {
+              groupVersionKind = {
+                group = "argoproj.io";
+                version = "v1alpha1";
+                kind = "Application";
+              };
+              metricNamePrefix = "nixlab_argocd_app";
+              metrics = [
+                {
+                  name = "operation";
+                  help = "An Argo CD Application's current or last sync operation, by phase.";
+                  each = {
+                    type = "Info";
+                    info.labelsFromPath.name = [
+                      "metadata"
+                      "name"
+                    ];
+                  };
+                  labelsFromPath.phase = [
+                    "status"
+                    "operationState"
+                    "phase"
+                  ];
+                }
+              ];
+            }
+          ];
+        };
+      };
     };
   # Where the master puts the SOPS age key for decrypting Secrets
   # (platform/core/secrets.nix): the Secret sops-age, this namespace and

@@ -50,6 +50,37 @@ let
   ) a.volumes;
   volumes = lib.unique (platform ++ config.nixlab.backupVolumes ++ listed);
 
+  # restic's settings, the same for every volume (and for the final backup
+  # of a removed app's volume: nixos/cluster/leftovers.nix).
+  mover = {
+    # A crash-consistent clone where the storage can make one (Longhorn);
+    # the volume itself otherwise.
+    copyMethod = if vars.layers.longhorn then "Clone" else "Direct";
+    storageClassName = vars.storageClass;
+    # restic's cache: rebuilt from the repository when lost, so kept out
+    # of Longhorn's nightly backups (below).
+    cacheStorageClassName =
+      if vars.layers.longhorn then noBackupClass.metadata.name else vars.storageClass;
+    cacheCapacity = "1Gi";
+  }
+  // (
+    if b.appendOnly then
+      {
+        # backups.appendOnly: the master prunes, with its own key
+        # (nixos/cluster/backup-safety.nix); this key can't delete. VolSync
+        # always runs restic forget (--keep-last 1 without a retain), and
+        # prunes every pruneIntervalDays: a forget that keeps everything,
+        # and a prune that never comes (100 years).
+        retain.within = "100y";
+        pruneIntervalDays = 36500;
+      }
+    else
+      {
+        pruneIntervalDays = 7;
+        inherit (a) retain;
+      }
+  );
+
   replicationSource = v: {
     apiVersion = "volsync.backube/v1alpha1";
     kind = "ReplicationSource";
@@ -62,33 +93,8 @@ let
       trigger.schedule = a.schedule;
       restic = {
         repository = "volsync-${v.claim}";
-        # A crash-consistent clone where the storage can make one (Longhorn);
-        # the volume itself otherwise.
-        copyMethod = if vars.layers.longhorn then "Clone" else "Direct";
-        storageClassName = vars.storageClass;
-        # restic's cache: rebuilt from the repository when lost, so kept out
-        # of Longhorn's nightly backups (below).
-        cacheStorageClassName =
-          if vars.layers.longhorn then noBackupClass.metadata.name else vars.storageClass;
-        cacheCapacity = "1Gi";
       }
-      // (
-        if b.appendOnly then
-          {
-            # backups.appendOnly: the master prunes, with its own key
-            # (nixos/cluster/backup-safety.nix); this key can't delete. VolSync
-            # always runs restic forget (--keep-last 1 without a retain), and
-            # prunes every pruneIntervalDays: a forget that keeps everything,
-            # and a prune that never comes (100 years).
-            retain.within = "100y";
-            pruneIntervalDays = 36500;
-          }
-        else
-          {
-            pruneIntervalDays = 7;
-            inherit (a) retain;
-          }
-      );
+      // mover;
     };
   };
 
@@ -134,6 +140,13 @@ in
     description = "Volumes per-app backups cover (nixlab.webApp adds its own).";
   };
 
+  options.nixlab.backupMover = mkOption {
+    type = types.attrs;
+    internal = true;
+    readOnly = true;
+    description = "restic's settings of every ReplicationSource (for nixos/cluster/leftovers.nix).";
+  };
+
   options.nixlab.backupVolumesResolved = mkOption {
     type = types.listOf types.attrs;
     internal = true;
@@ -142,7 +155,10 @@ in
   };
 
   config = lib.mkMerge [
-    { nixlab.backupVolumesResolved = if on then volumes else [ ]; }
+    {
+      nixlab.backupVolumesResolved = if on then volumes else [ ];
+      nixlab.backupMover = mover;
+    }
 
     (lib.mkIf on {
       # Kubernetes' volume snapshot API (CRDs and controller), which k3s

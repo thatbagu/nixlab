@@ -29,13 +29,42 @@
 # Values have the names they had in secrets.yaml (pihole_password, ...). What
 # exists comes from your config (the render's nixlab.secrets), so a feature
 # you turn on shows up here.
+#
+# The nodes' secrets too (secrets.yaml's top-level keys: the k3s token, your
+# login password, the UPS and NAS passwords, the Tailscale key, ...), with
+# the same commands: which exist comes from your nodes' config, each
+# sops.secrets entry for secrets.yaml (tools/node-secrets.nix). list shows
+# them (set or missing, never a value), set/get work on one, sync generates
+# the missing ones that can be (random tokens and passwords). A change to
+# secrets.yaml is committed and pushed (--no-commit: not); the nodes get it
+# at their next upgrade (--apply: nixlab upgrade, now).
 {
   pkgs,
+  lib,
+  vars,
   mkTool,
+  saveHelpers,
+  library,
   secretsPath,
   secretsData ? null,
+  # nixlab upgrade, for --apply (none in nixlab's own repository).
+  upgradeTool ? null,
   ...
 }:
+
+let
+  nodeSecrets = import ./node-secrets.nix { inherit lib vars; };
+  nodeInfo = pkgs.writeText "nixlab-node-secrets.json" (
+    builtins.toJSON {
+      inherit (nodeSecrets)
+        extra
+        kinds
+        prefixes
+        clusterSshKey
+        ;
+    }
+  );
+in
 
 mkTool {
   name = "secrets";
@@ -49,6 +78,9 @@ mkTool {
     wireguard-tools
     coreutils
     findutils
+    git
+    mkpasswd
+    openssh
   ];
   text = ''
     SECRETS=${secretsPath}
@@ -77,7 +109,7 @@ mkTool {
     secrets_json() { load; jq -c '.declared | map(select(.keys != [])) | unique_by(.file) | .[]' <<<"$data"; }
 
     # .sops.yaml (from the template) has the rule for secrets/k8s/.
-    need_sops_yaml() { [[ -f .sops.yaml ]] || { echo "No .sops.yaml here: run nixlab init first." >&2; exit 1; }; }
+    need_sops_yaml() { [[ -f .sops.yaml ]] || { echo "No .sops.yaml here: run nixlab doctor --fix first." >&2; exit 1; }; }
 
     # A file's path; "@nodes" is secrets.yaml: values only the nodes get
     # (backups.appendOnly's prune key), top-level keys there.
@@ -219,7 +251,7 @@ mkTool {
     # prints a value; they go through pipes only.
     sync_generated() {
       load; need_sops_yaml
-      if [[ ! -d "$DIR" ]]; then echo "No $DIR yet (run nixlab init first): nothing generated."; return; fi
+      if [[ ! -d "$DIR" ]]; then echo "No $DIR yet (run nixlab doctor --fix first): nothing generated."; return; fi
       umask 077
       local name kind file key cur pairs present m
       local -A new=() made=()
@@ -299,7 +331,7 @@ mkTool {
     # would also try ~/.config/sops/age/keys.txt and SSH keys: hidden here).
     opens_with() { env -u SOPS_AGE_KEY -u SOPS_AGE_KEY_CMD -u SOPS_AGE_SSH_PRIVATE_KEY_FILE HOME="$tmp/nohome" XDG_CONFIG_HOME="$tmp/nohome" SOPS_AGE_KEY_FILE="$1" sops -d "$2" >/dev/null 2>&1; }
     split_key() {
-      [[ -f "$SECRETS" ]] || { echo "No $SECRETS here: run nixlab init first." >&2; exit 1; }
+      [[ -f "$SECRETS" ]] || { echo "No $SECRETS here: run nixlab doctor --fix first." >&2; exit 1; }
       need_sops_yaml
       # What it knows: one rule with that path_regex, the first to match
       # secrets/k8s/ files, with one key group whose age recipients are a
@@ -370,7 +402,7 @@ mkTool {
     Done: the cluster has its own age key, which opens $DIR and not $SECRETS.
     Next:
       git add .sops.yaml $SECRETS $DIR && git commit -m "The cluster gets its own age key" && git push
-    Then deploy the master(s) (nixlab deploy, or wait for comin): the master
+    Then deploy the master(s) (nixlab upgrade, or wait for the next upgrade): the master
     puts the new key into the cluster (the Secret sops-age of Argo CD or Flux)
     instead of the nodes' key. $n Secret file(s) were re-encrypted, so the
     apps that use them may restart once (their secrets-hash annotation
@@ -379,7 +411,192 @@ mkTool {
     EOF
     }
 
-    FORCE=0 GENERATE=0 QUIET=0 GENERATED_ONLY=0
+    # --- the nodes' secrets: secrets.yaml's top-level keys -------------------
+    # Which exist: what the nodes' config declares for secrets.yaml (sops-nix),
+    # read with nix eval when a command needs it (a few seconds a node), and
+    # what the tools read there (the disk passphrase); minus the values the
+    # cluster's side keeps there (@nodes above). NIXLAB_NODE_SECRETS_JSON: a
+    # file with what that eval returns (the tests').
+    ${saveHelpers}
+    NODE_INFO=${nodeInfo}
+    NODES_FROM=''${NIXLAB_NODES_FROM:-.#nixosConfigurations}
+    NODE_APPLY=${lib.escapeShellArg nodeSecrets.apply}
+    UPGRADE=''${NIXLAB_UPGRADE:-${
+      lib.optionalString (upgradeTool != null) "${upgradeTool}/bin/nixlab-upgrade"
+    }}
+    nodes="" nodes_err=""
+    load_nodes() {
+      [[ -n "$nodes" ]] && return 0
+      local raw err
+      if [[ -n "''${NIXLAB_NODE_SECRETS_JSON:-}" ]]; then raw=$(cat "$NIXLAB_NODE_SECRETS_JSON")
+      else
+        echo "(reading your nodes' config for the secrets they use...)" >&2
+        err=$(mktemp)
+        if ! raw=$(nix eval --json "$NODES_FROM" --apply "$NODE_APPLY" 2>"$err"); then
+          nodes_err=$(grep -v '^warning:' "$err" | tail -n 1 || true); rm -f "$err"
+          return 1
+        fi
+        rm -f "$err"
+      fi
+      load
+      nodes=$(jq -c --slurpfile info "$NODE_INFO" \
+        --argjson k8s "$(jq -c '[.values[].uses[] | select(.file == "@nodes") | .key]' <<<"$data")" '
+        [ to_entries[] | .key as $n | .value.default as $d
+          | .value.secrets | to_entries[] | select($d != "" and .value.file == $d) | { key: .value.key, node: $n } ]
+        | group_by(.key) | map({ key: .[0].key, value: (map(.node) | unique) }) | from_entries
+        | reduce ($info[0].extra | to_entries[]) as $e (.; .[$e.key] = ((.[$e.key] // []) + $e.value))
+        | with_entries(select(.key as $k | any($k8s[]; . == $k) | not))' <<<"$raw")
+    }
+    is_node_secret() { load_nodes && jq -e --arg k "$1" 'has($k)' <<<"$nodes" >/dev/null; }
+    # How one is made (tools/node-secrets.nix): by its name, else its prefix.
+    node_kind() {
+      jq -c --arg k "$1" '.kinds[$k] // ([.prefixes | to_entries[] | select(.key as $p | $k | startswith($p)) | .value][0])
+        // { about: "declared by your config (sops.secrets): nixlab secrets set \($k)" }' "$NODE_INFO"
+    }
+    # (Keys are in the clear in a SOPS file: no key needed to see which are set.)
+    node_has() { [[ -f "$SECRETS" ]] && yq -e "has(\"$1\")" "$SECRETS" >/dev/null 2>&1; }
+    # node_write <name> <variable>: the value through pipes, never a command line.
+    node_write() { printf '%s' "''${!2}" | jq -Rs . | sops set --value-stdin "$SECRETS" "[\"$1\"]"; }
+
+    # After a change: what the nodes do with it, or nixlab upgrade (--apply).
+    node_next() {
+      local who
+      who=$(jq -r '[$ARGS.positional[] as $k | .[$k][]? | select(startswith("(") | not)] | unique | join(", ")' --args "$@" <<<"$nodes")
+      if [[ -z "$who" ]]; then
+        echo "Nothing to deploy: the tools read it from $SECRETS when they need it."
+      elif [[ $no_commit == 1 ]] || ! { git rev-parse -q --verify '@{u}' >/dev/null 2>&1 && [[ "$(git rev-parse HEAD)" == "$(git rev-parse '@{u}')" ]]; }; then
+        echo "Once it's pushed, the nodes that use it ($who) get it at their next upgrade (nightly), or now: nixlab upgrade"
+      elif [[ $APPLY == 1 && -n "$UPGRADE" ]]; then
+        echo "The nodes that use it ($who) get it now: nixlab upgrade"
+        "$UPGRADE"
+      else
+        echo "The nodes that use it ($who) get it at their next upgrade (nightly), or now: nixlab upgrade (or this again with --apply)"
+      fi
+    }
+
+    list_nodes() {
+      echo
+      if ! load_nodes; then
+        echo "The nodes' secrets ($SECRETS): couldn't read your nodes' config ($nodes_err)."
+        return 0
+      fi
+      local name kind src state
+      printf '%-32s %-12s %-8s %s\n' "NODE SECRET ($SECRETS)" SOURCE STATE NODES
+      while IFS= read -r name; do
+        kind=$(node_kind "$name")
+        src=$(jq -r 'if .generate then "generated" elif .hash then "hashed" elif .refuse then "split-key" else "external" end' <<<"$kind")
+        if node_has "$name"; then state="set"; else state="MISSING"; fi
+        printf '%-32s %-12s %-8s %s\n' "$name" "$src" "$state" "$(jq -r --arg k "$name" '.[$k] | join(" ")' <<<"$nodes")"
+      done < <(jq -r 'keys[]' <<<"$nodes")
+      # What's there that nothing declares (a feature turned off): kept, as
+      # a value can't come back. (VPN users' private keys: add-wg-user's.)
+      if [[ -f "$SECRETS" ]]; then
+        local others
+        others=$(yq -o json 'keys' "$SECRETS" | jq -r --argjson n "$nodes" \
+          --argjson k8s "$(jq -c '[.values[].uses[] | select(.file == "@nodes") | .key]' <<<"$data")" \
+          '[.[] | . as $k | select($k != "sops" and ($n | has($k) | not) and (any($k8s[]; . == $k) | not) and ($k | endswith("_wg_private_key") | not))] | join(", ")')
+        [[ -z "$others" ]] || echo "Also in $SECRETS, used by nothing your config declares: $others"
+      fi
+    }
+
+    sync_nodes() {
+      [[ $NO_NODES == 0 ]] || return 0
+      if ! load_nodes; then
+        echo; echo "The nodes' secrets: couldn't read your nodes' config ($nodes_err), so they're left as they are."
+        return 0
+      fi
+      [[ -f "$SECRETS" ]] || { echo; echo "No $SECRETS yet (nixlab doctor --fix makes it): the nodes' secrets are left for it."; return 0; }
+      local name gen v generated=() missing=()
+      while IFS= read -r name; do
+        node_has "$name" && continue
+        gen=$(node_kind "$name" | jq -r '.generate // empty')
+        if [[ -n "$gen" ]]; then
+          v=$(openssl rand -hex "$gen")
+          node_write "$name" v
+          echo "  set      $name in $SECRETS (generated)"
+          generated+=("$name")
+        else missing+=("$name"); fi
+      done < <(jq -r 'keys[]' <<<"$nodes")
+      if [[ ''${#generated[@]} -gt 0 ]]; then
+        save "Node secrets: generate ''${generated[*]}" "$SECRETS" || return 1
+        node_next "''${generated[@]}"
+      fi
+      if [[ ''${#missing[@]} -gt 0 ]]; then
+        echo; echo "The nodes' secrets still missing (the nodes that use them can't until they're set):"
+        for name in "''${missing[@]}"; do
+          printf '  %-32s %s\n      nixlab secrets set %s\n' "$name" "$(node_kind "$name" | jq -r .about)" "$name"
+        done
+      fi
+      return 0
+    }
+
+    node_set() {
+      local name=$1 kind refuse guard gen v v2 raw one want pub
+      [[ -f "$SECRETS" ]] || { echo "No $SECRETS here: run nixlab doctor --fix first." >&2; exit 1; }
+      kind=$(node_kind "$name")
+      refuse=$(jq -r '.refuse // empty' <<<"$kind")
+      [[ -z "$refuse" ]] || { echo "$refuse" >&2; exit 1; }
+      # Already set, and something holds on to the old one: ask first.
+      guard=$(jq -r '.guard // empty' <<<"$kind")
+      if [[ -n "$guard" && $FORCE == 0 ]] && node_has "$name"; then
+        echo "$name is already set. $guard" >&2
+        if [[ -t 0 ]]; then
+          read -r -p "Replace it anyway? [y/N] " a </dev/tty
+          [[ "$a" == [yY]* ]] || { echo "Nothing set." >&2; exit 1; }
+        else
+          echo "Nothing set: run it again with --force to replace it." >&2
+          exit 1
+        fi
+      fi
+      if [[ $GENERATE == 1 ]]; then
+        gen=$(jq -r '.generate // empty' <<<"$kind")
+        [[ -n "$gen" ]] || { echo "$name can't be generated ($(jq -r .about <<<"$kind")). Set it: nixlab secrets set $name" >&2; exit 1; }
+        v=$(openssl rand -hex "$gen")
+      elif [[ ! -t 0 ]]; then
+        # As for the cluster's values: several lines byte for byte (a key
+        # keeps its final newline), one line without it.
+        raw=$(cat; printf x); raw=''${raw%x}; one=''${raw%$'\n'}
+        if [[ $one == *$'\n'* ]]; then v=$raw; else v=$one; fi
+        [[ -n "$v" ]] || { echo "Nothing set: stdin was empty." >&2; exit 1; }
+      else
+        v=$(ask "$name" "$(jq -r .about <<<"$kind")") || { echo "Nothing set." >&2; exit 1; }
+        if jq -e .hash <<<"$kind" >/dev/null; then
+          v2=$(ask "$name" "again") || { echo "Nothing set." >&2; exit 1; }
+          [[ "$v" == "$v2" ]] || { echo "Not the same: nothing set." >&2; exit 1; }
+        fi
+      fi
+      # A password the nodes keep hashed (one that's a crypt hash already
+      # stays as it is).
+      if jq -e .hash <<<"$kind" >/dev/null && [[ ! "$v" =~ ^\$[0-9a-z]+\$ ]]; then
+        v=$(printf '%s' "$v" | mkpasswd -m sha-512 --stdin)
+      fi
+      # The cluster SSH key: the private half of vars.nix's clusterSshKey.
+      if jq -e .sshKey <<<"$kind" >/dev/null && [[ $FORCE == 0 ]]; then
+        want=$(jq -r .clusterSshKey "$NODE_INFO" | cut -d' ' -f1-2)
+        pub=$(ssh-keygen -y -f /dev/stdin < <(printf '%s' "$v") 2>/dev/null | cut -d' ' -f1-2 || true)
+        if [[ -z "$pub" || "$pub" != "$want" ]]; then
+          echo "That isn't the private half of clusterSshKey in vars.nix (you and Colmena log into the nodes with that pair): nothing set. --force sets it anyway." >&2
+          exit 1
+        fi
+      fi
+      save_check "$SECRETS"
+      node_write "$name" v
+      echo "  set $name in $SECRETS"
+      save "Node secrets: set $name" "$SECRETS" || exit 1
+      node_next "$name"
+    }
+
+    node_get() {
+      local name=$1 v
+      node_has "$name" || { echo "$name isn't set (nixlab secrets set $name)." >&2; exit 1; }
+      v=$(sops -d --extract "[\"$name\"]" "$SECRETS" && printf x) || exit 1
+      v=''${v%x}
+      printf '%s' "$v"
+      [[ "$v" == *$'\n' ]] || echo
+    }
+
+    FORCE=0 GENERATE=0 QUIET=0 GENERATED_ONLY=0 APPLY=0
+    NO_NODES=${if library then "1" else "0"}
     for a in "$@"; do
       case "$a" in
         --yes) YES=1 ;;
@@ -387,6 +604,10 @@ mkTool {
         --quiet) QUIET=1 ;;
         --force) FORCE=1 ;;
         --generate) GENERATE=1 ;;
+        --no-commit) no_commit=1 ;;
+        --apply) APPLY=1 ;;
+        # (init and add-wg-user: the cluster's Secrets only.)
+        --no-nodes) NO_NODES=1 ;;
       esac
     done
     cmd=''${1:-}
@@ -403,15 +624,31 @@ mkTool {
           done < <(jq -r --arg n "$name" '.values[$n].uses[] | [.file, .key] | @tsv' <<<"$data")
           printf '%-32s %-12s %-8s%s\n' "$name" "$src" "$state" "$files"
         done < <(jq -r '.values | keys[]' <<<"$data")
+        list_nodes
         ;;
 
-      sync) if [[ $GENERATED_ONLY == 1 ]]; then sync_generated; else sync; fi ;;
+      sync)
+        if [[ $GENERATED_ONLY == 1 ]]; then sync_generated
+        else
+          # (Before sync: it may add the cluster's values for the nodes there.)
+          [[ $NO_NODES == 1 ]] || save_check "$SECRETS"
+          sync; sync_nodes
+        fi
+        ;;
 
       set)
-        name=''${2:?usage: nixlab secrets set <value> [--generate] [--force]}
+        name=''${2:?usage: nixlab secrets set <value> [--generate] [--force] [--no-commit] [--apply]}
         load; need_sops_yaml
-        jq -e --arg n "$name" '.values | has($n)' <<<"$data" >/dev/null \
-          || { echo "No Secret uses a value called $name (see: nixlab secrets list)." >&2; exit 1; }
+        if ! jq -e --arg n "$name" '.values | has($n)' <<<"$data" >/dev/null; then
+          # Not the cluster's: one of the nodes'?
+          if is_node_secret "$name"; then node_set "$name"; exit 0; fi
+          if [[ -n "$nodes_err" ]]; then
+            echo "No Secret uses a value called $name, and your nodes' config couldn't be read to look for it there ($nodes_err)." >&2
+          else
+            echo "No Secret and no node uses a value called $name: your config doesn't declare it (see: nixlab secrets list)." >&2
+          fi
+          exit 1
+        fi
         # A database's password, already set: the database keeps the one it
         # was created with, so a new one here locks its clients out until
         # it's changed there too.
@@ -458,6 +695,15 @@ mkTool {
       get)
         name=''${2:?usage: nixlab secrets get <value>}
         load
+        if ! jq -e --arg n "$name" '.values | has($n)' <<<"$data" >/dev/null; then
+          if is_node_secret "$name"; then node_get "$name"; exit 0; fi
+          if [[ -n "$nodes_err" ]]; then
+            echo "No Secret uses a value called $name, and your nodes' config couldn't be read to look for it there ($nodes_err)." >&2
+          else
+            echo "No Secret and no node uses a value called $name: your config doesn't declare it (see: nixlab secrets list)." >&2
+          fi
+          exit 1
+        fi
         while IFS=$'\t' read -r file key; do
           if has_key "$file" "$key"; then read_key "$file" "$key"; echo; exit 0; fi
         done < <(jq -r --arg n "$name" '.values[$n].uses[]? | [.file, .key] | @tsv' <<<"$data")
@@ -474,7 +720,7 @@ mkTool {
       split-key) split_key ;;
 
       *)
-        echo "usage: nixlab secrets list | sync [--yes | --generated-only] | set <value> [--generate] [--force] | get <value> | edit <ns>/<name> | split-key" >&2
+        echo "usage: nixlab secrets list | sync [--yes | --generated-only] [--no-commit] [--apply] | set <value> [--generate] [--force] [--no-commit] [--apply] | get <value> | edit <ns>/<name> | split-key" >&2
         exit 2
         ;;
     esac

@@ -63,6 +63,7 @@ assert lib.assertMsg (
   runtime == "kubernetes" || image != null || nixos != null
 ) "nixlab.app ${name}: native apps need an image or a nixos module";
 let
+  inherit (import ../names.nix { inherit lib; }) uidOwner;
   # Its data between the runtimes (null: not handed over).
   handed = handover.entryOf {
     inherit
@@ -82,7 +83,7 @@ let
     owner = args.runAsUser or null;
     kubeOwner =
       if (args.runAsUser or null) != null then
-        "${toString args.runAsUser}:${toString args.runAsUser}"
+        uidOwner args.runAsUser
       else if (args.labels or { })."nixlab.dev/kind" or null == "nixos-image" then
         "systemd"
       else
@@ -168,7 +169,6 @@ else
       inherit (extra) podmanOptions owner responseHeaders;
       command = args.command or null;
       args = args.args or null;
-      stateSizes = state;
       inherit
         stateOn
         devices

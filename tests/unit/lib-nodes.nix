@@ -41,6 +41,13 @@ in
       ]
     ) "nodes.masters: the masters, by hostname")
     (is (
+      n.masterKeys vars == [
+        "a"
+        "b"
+        "c"
+      ]
+    ) "nodes.masterKeys: the masters' keys in nodes")
+    (is (
       (n.firstMaster vars).hostname == "alpha" && n.firstMaster { nodes = { }; } == null
     ) "nodes.firstMaster: the first by hostname, or null")
     (is (

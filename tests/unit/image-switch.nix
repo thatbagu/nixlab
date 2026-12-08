@@ -176,6 +176,8 @@ let
       ]}
     '';
   log = "$HOME/k/log";
+  # The wait after the last failure is over (it failed long ago).
+  waitOver = "sed -i 's/ [0-9]*$/ 0/' state/image-upgrade";
   started = "[ \"$(grep -c '^start' ${log} 2>/dev/null)\" = ";
   inputs = [
     pkgs.coreutils
@@ -260,7 +262,8 @@ in
       {
         desc = "the commit, the metrics; the nightly gate's metrics untouched; no flag left behind";
         succeed = ''
-          grep -cx c1 state/image-upgrade >/dev/null
+          grep -cx 'c1 0 0' state/image-upgrade >/dev/null
+          grep -cx 'nixlab_image_upgrade_failures 0' metrics/image-upgrade.prom >/dev/null
           grep -cx 'nixlab_image_upgrade_triggered_total 1' metrics/image-upgrade.prom >/dev/null
           grep -cx 'nixlab_image_upgrade_last_commit{commit="c1"} 1' metrics/image-upgrade.prom >/dev/null
           grep -c '^nixlab_image_upgrade_last_timestamp_seconds [0-9]' metrics/image-upgrade.prom >/dev/null
@@ -428,16 +431,73 @@ in
         '';
       }
       {
-        desc = "a failed build: recorded as failed (the alert), not tried again for that commit";
+        desc = "a failed build: recorded as failed (the alert), tried again 5 minutes later, not at once";
         succeed = ''
           ${fresh { }}
           touch "$HOME/k/rebuild-fails"
           nixlab-image-upgrade > out 2>&1
           grep -cx 'annotate tworker failed c1 100' ${log} >/dev/null
           grep -cx 'nixlab_upgrade_success 0' metrics/upgrade.prom >/dev/null
-          grep -c 'The upgrade failed: not trying again for c1' out >/dev/null
+          grep -c 'The upgrade failed (1 in a row): trying again in 5 minutes' out >/dev/null
+          grep -cx 'nixlab_image_upgrade_failures{image="docker.io/nixlab-catalog/forgejo:abc123"} 1' metrics/image-upgrade.prom >/dev/null
           nixlab-image-upgrade > out 2>&1
           ${started}1 ]
+          grep -c 'The last 1 tries failed: trying again' out >/dev/null
+        '';
+      }
+      {
+        desc = "a new commit doesn't skip the wait; once it's over, tried again, the wait doubling";
+        succeed = ''
+          echo c2 > "$HOME/k/main"
+          nixlab-image-upgrade > out 2>&1
+          ${started}1 ]
+          ${waitOver}
+          nixlab-image-upgrade > out 2>&1
+          ${started}2 ]
+          grep -c 'rebuild switch .*rev=c2#worker1' ${log} >/dev/null
+          grep -c 'The upgrade failed (2 in a row): trying again in 10 minutes' out >/dev/null
+          ${waitOver}
+          nixlab-image-upgrade > out 2>&1
+          ${started}3 ]
+          grep -c 'The upgrade failed (3 in a row): trying again in 20 minutes' out >/dev/null
+          grep -cx 'nixlab_image_upgrade_failures{image="docker.io/nixlab-catalog/forgejo:abc123"} 3' metrics/image-upgrade.prom >/dev/null
+        '';
+      }
+      {
+        desc = "an hour at most between two tries";
+        succeed = ''
+          echo "c2 7 $(($(date +%s) - 3000))" > state/image-upgrade
+          nixlab-image-upgrade > out 2>&1
+          ${started}3 ]
+          grep -c 'The last 7 tries failed' out >/dev/null
+          echo "c2 7 $(($(date +%s) - 3700))" > state/image-upgrade
+          nixlab-image-upgrade > out 2>&1
+          ${started}4 ]
+          grep -c 'The upgrade failed (8 in a row): trying again in 60 minutes' out >/dev/null
+        '';
+      }
+      {
+        desc = "then it works: no failures any more, and not again for that commit";
+        succeed = ''
+          rm "$HOME/k/rebuild-fails"
+          ${waitOver}
+          nixlab-image-upgrade > out 2>&1
+          ${started}5 ]
+          grep -cx 'c2 0 0' state/image-upgrade >/dev/null
+          grep -cx 'nixlab_image_upgrade_failures 0' metrics/image-upgrade.prom >/dev/null
+          nixlab-image-upgrade > out 2>&1
+          ${started}5 ]
+          grep -c 'Already upgraded for main' out >/dev/null
+        '';
+      }
+      {
+        desc = "the commit alone in its file (written before the retries): done for that commit";
+        succeed = ''
+          ${fresh { }}
+          mkdir -p state; echo c1 > state/image-upgrade
+          nixlab-image-upgrade > out 2>&1
+          [ ! -e ${log} ]
+          grep -c 'Already upgraded for main' out >/dev/null
         '';
       }
       {

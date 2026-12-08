@@ -170,7 +170,6 @@ rec {
     {
       pkgs,
       nixos,
-      stateVersion ? imageStateVersion,
     }:
     import (pkgs.path + "/nixos/lib/eval-config.nix") {
       inherit pkgs;
@@ -179,7 +178,7 @@ rec {
       modules = [
         base
         nixos
-        { system.stateVersion = stateVersion; }
+        { system.stateVersion = imageStateVersion; }
       ];
     };
 
@@ -190,11 +189,10 @@ rec {
       pkgs,
       name,
       nixos,
-      stateVersion ? imageStateVersion,
       tag,
     }:
     let
-      sys = system { inherit pkgs nixos stateVersion; };
+      sys = system { inherit pkgs nixos; };
       bad = problems name sys.config;
       # /run is the pod's (an emptyDir): a container restarted in the same
       # pod (its liveness probe) finds the last boot's files there, which

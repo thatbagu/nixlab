@@ -48,6 +48,8 @@ Each job applies only its update, then your manifests render and **every node bu
 
 One broken update holds up only itself: the rest still land.
 
+The platform's charts come with nixlab, and so do their own images, pinned by digest (`pins/chart-images.nix`): in nixlab's repository the same tool regenerates that file whenever a chart changes (a chart's update, Renovate's `fixup`) and as its own update, `chart-images`, when one of those tags points to a new build. The charts' workloads (and Prometheus and Alertmanager) never run an image by its tag alone; images a component starts by itself from its arguments (Longhorn's engine and instance manager, cert-manager's ACME solver) keep their tag.
+
 You can run it yourself any time, e.g. before a manual deploy:
 
 ```bash
@@ -93,7 +95,7 @@ Each node's turn starts at `time` + its position × `spacingMinutes` (masters fi
 
 Check a node: `systemctl status nixos-upgrade` and `journalctl -u nixos-upgrade`. A node that was off at its time catches up when it boots (with Kubernetes, once the nodes before it are done).
 
-**The nodes must be able to read your repository.** A public repository just works. For a private one, give the nodes a read-only token: add `access-tokens = github.com=<token>` to `nix.extraOptions` through a SOPS secret, or turn `autoUpgrade.enable` off and deploy with `colmena apply` yourself.
+**The nodes must be able to read your repository.** A public repository just works. For a private one, give the nodes a read-only token: add `access-tokens = github.com=<token>` to `nix.extraOptions` through a SOPS secret, or turn `autoUpgrade.enable` off and deploy from your machine with `colmena apply` (in `nix develop`): it builds on your machine and copies the result to the nodes, so they never fetch the repository (`nixlab upgrade` has each node build `main` itself).
 
 ### One node at a time, for real
 
@@ -119,7 +121,7 @@ It writes that, cordons itself and evicts its own pods with its own kubelet cred
 | A node before it isn't done after `autoUpgrade.waitMinutes` (120): still building, not Ready, off | Skip the night (and the ones after them too) | `NixlabUpgradeSkipped` after 3 runs in a row |
 | A node's pods can't leave before its reboot | It doesn't reboot (its new system waits for its next boot); the rollout goes on | `DRAIN BLOCKED` in its journal; `NixlabUpgradeSkipped` after 3 runs in a row |
 
-**Unblocking:** a hold clears by itself once the failing node's next upgrade succeeds: fix the commit (push a new one), then `nixlab upgrade` runs the rollout now. To upgrade anyway, `nixlab upgrade --force` (every node, ignoring holds and waits) or `nixlab upgrade -- <node>` (that node alone, to `main` as it is). A node that's gone for good makes the nodes after it skip every night: remove it from `vars.nix`.
+**Unblocking:** a hold clears by itself once the failing node's next upgrade succeeds: fix the commit (push a new one), then `nixlab upgrade` runs the rollout now. To upgrade anyway, `nixlab upgrade --force` (every node, ignoring holds and waits) or `nixlab upgrade <node>` (that node alone, to `main` as it is). A node that's gone for good makes the nodes after it skip every night: remove it from `vars.nix`.
 
 ### A missing catalog image switches the node
 
@@ -130,7 +132,7 @@ That run is **targeted**, unlike the nightly one:
 - **It doesn't wait** for the nodes before it (they have no reason to upgrade), and builds `main` as it is, not the commit the node before it built. **A held rollout still stops it:** if a node before it failed its upgrade, it doesn't build.
 - **It switches, never reboots:** a new kernel waits for the nightly run's reboot (in the window, drained, in order).
 - **The nightly rollout isn't affected:** the node's record (`nixlab.dev/upgrade`) keeps its last nightly start, so neither this node nor the ones after it count the run as a step of tonight's rollout. Only a failure shows: it's recorded as failed, which holds the next nodes as a failed nightly run would.
-- **At most once per commit of `main`** (the commit is in `/var/lib/nixlab/image-upgrade`), never while `nixos-upgrade` runs, and not again for a commit whose run failed: then `NixlabUpgradeFailed` fires (and the pod keeps waiting until the next commit, `nix run .#upgrade`, or the night).
+- **At most once per commit of `main`** (the commit is in `/var/lib/nixlab/image-upgrade`), never while `nixos-upgrade` runs. A failed run fires `NixlabUpgradeFailed` and is tried again 5 minutes later, then 10, 20, 40, and every hour after that (`main`'s commit by then), until one works; after 3 failures in a row, `NixlabImageSwitchFailing` names the node and the image. The pod waits meanwhile (or `nix run .#upgrade`).
 
 **The trade-off:** the node switches to *all* of `main`, not only the new image. Other changes you pushed since its last upgrade reach that node then (a switch, mid-day) rather than at night. To keep every node change for the night, turn it off; the new app's pod then waits for the nightly upgrade, or `nix run .#upgrade`:
 
@@ -188,9 +190,9 @@ Nodes then fetch from it, trusting only what its key signed, and build only what
 
 ## nixlab's own versions
 
-Your `flake.nix` pins nixlab to a release tag (`github:thatbagu/nixlab/v0.34.0`). Renovate opens a pull request for each new release: patch releases merge by themselves once CI passes, minor releases wait for you (labelled `nixlab-release`); its branch updates `flake.lock` to match. The weekly update keeps the tag; there, moving to a newer release is changing the tag, then `nix flake update nixlab`.
+Your `flake.nix` pins nixlab to a release tag (`github:thatbagu/nixlab/v0.35.0`). Renovate opens a pull request for each new release: patch releases merge by themselves once CI passes, minor releases wait for you (labelled `nixlab-release`); its branch updates `flake.lock` to match. The weekly update keeps the tag; there, moving to a newer release is changing the tag, then `nix flake update nixlab`.
 
-A repo made before v0.32 may have no tag in its nixlab URL (just `thatbagu/nixlab`), which follows nixlab's `main` between releases. Pin it to a release (`github:thatbagu/nixlab/v0.34.0`, then `nix flake update nixlab`) to get tested releases and their pull requests instead.
+A repo made before v0.32 may have no tag in its nixlab URL (just `thatbagu/nixlab`), which follows nixlab's `main` between releases. Pin it to a release (`github:thatbagu/nixlab/v0.35.0`, then `nix flake update nixlab`) to get tested releases and their pull requests instead.
 
 nixlab is before 1.0: it's still finding its shape, so a minor release may ask something of you. The numbers say what to expect:
 
@@ -207,6 +209,6 @@ Every release's notes end with **Upgrading**, which says what to do, if anything
 
 - **An app:** revert the update commit on `main` (`git revert <sha>` and push); Argo CD rolls back. Or roll back one app in the Argo CD UI (History and rollback).
 - **A node:** the previous NixOS generation is still there. Reboot and pick it in the boot menu, or run `sudo nixos-rebuild switch --rollback`. Then revert the commit so the next nightly run doesn't upgrade it again.
-- **Pause updates:** turn off the workflow (Actions → Renovate, or Weekly updates → Disable workflow) and/or set `autoUpgrade.enable = false` (deploy once with `colmena apply` for that to take effect).
+- **Pause updates:** turn off the workflow (Actions → Renovate, or Weekly updates → Disable workflow) and/or set `autoUpgrade.enable = false` (push it, then `nixlab upgrade` once for that to take effect; later, `nixlab upgrade` still deploys `main` when you ask).
 
 With [monitoring](./monitoring.md) on, failing apps after an update show up as `ArgoAppDegraded`, and the standard alerts cover nodes that don't come back.

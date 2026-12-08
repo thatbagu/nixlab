@@ -42,7 +42,7 @@ On the new master:
 nixlab restore --all --as-of 2026-11-24T18:00:00Z --yes   # every app (and the databases) as of your last backup
 ```
 
-(Longhorn's own backups restore from its UI instead: `kubectl -n longhorn-system port-forward svc/longhorn-frontend 8080:80`.)
+(Longhorn's own backups restore from its UI instead: `https://longhorn.<domain>`, see [Services: the platform's web UIs](./services.md#the-platforms-web-uis).)
 
 ## 5. Push and check
 

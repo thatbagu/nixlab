@@ -21,6 +21,7 @@
 let
   net = import ../../lib/net.nix { inherit lib; };
   names = import ../../lib/names.nix { inherit lib; };
+  nodesLib = import ../../lib/nodes.nix { inherit lib; };
 
   single = config.profile == "single";
   kube = config.kubernetes.enable;
@@ -71,6 +72,12 @@ let
       type = types.ints.unsigned;
       inherit default description;
     };
+  days =
+    description: default:
+    mkOption {
+      type = types.ints.positive;
+      inherit default description;
+    };
   nullStr =
     description:
     mkOption {
@@ -115,6 +122,50 @@ let
     "vpn"
     "none"
   ];
+
+  # A platform web UI's route (docs: Services, "The platform's web UIs"):
+  # `what` at https://<host>.<domain>, on Kubernetes. `unauthenticated`: it
+  # has no login of its own (Longhorn, Prometheus, Alertmanager), so it gets
+  # nixlab's login (sso.enable) and is never public without it
+  # (modules/vars/derived.nix webUis).
+  webUi =
+    {
+      what,
+      host,
+      unauthenticated,
+    }:
+    section
+      "${what} at https://${host}.<domain> (on Kubernetes; docs: Services, \"The platform's web UIs\")."
+      (
+        {
+          enable = enable "Route it." true;
+          exposure = mkOption {
+            type = types.nullOr exposureType;
+            default = null;
+            description =
+              "Who can reach it: \"lan\" (your LAN and the VPN), \"vpn\" (only VPN users), \"public\" (anyone) or \"none\" (no route). Default: "
+              + (
+                if unauthenticated then
+                  "\"lan\" behind the login with single sign-on (sso.enable, with Traefik), otherwise \"vpn\" for the admin group (\"none\" without the VPN). Never \"public\" without the login: it has no login of its own."
+                else
+                  "\"lan\" (it has its own login); with the tunnel or Cilium's gateway without lanGatewayIp, \"vpn\" for the admin group (\"none\" without the VPN)."
+              );
+          };
+          vpnGroups = mkOption {
+            type = types.nullOr (types.listOf types.str);
+            default = null;
+            example = [ "admin" ];
+            description = "With exposure = \"vpn\": only these VPN groups' users get in. Default: [ \"admin\" ].";
+          };
+        }
+        // lib.optionalAttrs unauthenticated {
+          login = mkOption {
+            type = types.nullOr types.bool;
+            default = null;
+            description = "Behind nixlab's login (with exposure \"lan\" or \"public\"): single sign-on through Dex, letting in the admin group's VPN users (they log in over the VPN once; the session then works on your LAN too). Needs sso.enable and Traefik. Default: on when those are.";
+          };
+        }
+      );
 
   node = types.submodule {
     options = {
@@ -394,6 +445,11 @@ in
         default = "argocd";
         description = "The GitOps controller: Argo CD (with its web UI) or Flux (lighter, no UI).";
       };
+      ui = webUi {
+        what = "Argo CD's web UI";
+        host = "argocd";
+        unauthenticated = false;
+      };
     };
 
     metallb = section "MetalLB: fixed LAN addresses for services." {
@@ -415,6 +471,11 @@ in
         type = types.bool;
         default = true;
         description = "With GitOps: the master applies a new Longhorn render (a chart bump, changed settings) by itself, every 10 minutes, but only when it's a safe step: a patch release or exactly one minor version up (never a major change or a downgrade), with every volume healthy or detached and no rebuild or engine upgrade running. Otherwise it holds and says why (the LonghornUpdateHeld alert after a day). Off: Longhorn changes wait for you to sync them (Argo CD's Sync, `flux resume kustomization longhorn`), as before.";
+      };
+      ui = webUi {
+        what = "Longhorn's web UI (volumes and backups: it can delete them)";
+        host = "longhorn";
+        unauthenticated = true;
       };
     };
     gateway =
@@ -452,6 +513,17 @@ in
         };
     certManager = section "cert-manager: TLS certificates." {
       enable = withKube "Issue certificates (Let's Encrypt with Cloudflare, otherwise an internal CA).";
+      caPage =
+        section
+          "With the internal CA (no Cloudflare), on Kubernetes: https://ca.<domain>, the CA's certificate to download (the certificate only, never a key) and how to trust it on your devices. `nixlab ca` fetches it too."
+          {
+            enable = enable "Serve the page." true;
+            exposure = mkOption {
+              type = types.nullOr exposureType;
+              default = null;
+              description = "Who can reach it: \"lan\", \"vpn\", \"public\" or \"none\". Default: \"lan\" (with the tunnel or Cilium's gateway without lanGatewayIp, \"vpn\"; \"none\" without the VPN).";
+            };
+          };
     };
     pihole = section "Pi-hole: LAN DNS with ad blocking." {
       enable = withKube "Run Pi-hole (off: VPN clients use upstreamDns).";
@@ -678,6 +750,25 @@ in
             };
           };
     };
+    cleanup =
+      section
+        "What a removed app leaves behind: its volumes and backups. Unused namespaces nixlab made, and Pi-hole records of names no route has, go by themselves."
+        {
+          volumes =
+            section
+              "A removed app's volumes (Kubernetes): the OrphanedVolume alert names each one a day after its app went."
+              {
+                delete = enable "Delete them afterDays after their app went, each once a final per-app backup of it succeeded (backups.apps; without per-app backups, never). Off: you delete them (or keep one: kubectl annotate pvc <name> nixlab.dev/keep=true)." false;
+                afterDays = days "How long a removed app's volume stays before it may be deleted." 14;
+              };
+          backups =
+            section
+              "A removed app's backups: its per-app restic repositories (backups.apps), Longhorn's backups of its deleted volumes (backups.enable). The RemovedAppBackups alert lists them."
+              {
+                delete = enable "Delete them once their newest backup is afterDays old (never with backups.immutable: Object Lock forbids it). Off: you delete them." false;
+                afterDays = days "How old a removed app's newest backup is before its backups may be deleted." 30;
+              };
+        };
     monitoring = section "Prometheus, Alertmanager and (full flavor) Grafana (docs: Monitoring)." {
       enable = enable "Run monitoring." false;
       node = coreNode "Prometheus and Alertmanager" "It scrapes every node's exporters, which accept its address only.";
@@ -688,6 +779,16 @@ in
         ];
         default = "light";
         description = "\"light\" (Prometheus and Alertmanager, ~0.5 GB RAM) or \"full\" (adds the operator and Grafana, ~1.5 GB).";
+      };
+      prometheus.ui = webUi {
+        what = "Prometheus' web UI (queries, targets, rules)";
+        host = "prometheus";
+        unauthenticated = true;
+      };
+      alertmanager.ui = webUi {
+        what = "Alertmanager's web UI (alerts and silences: it can silence them)";
+        host = "alertmanager";
+        unauthenticated = true;
       };
       retention = str "How long Prometheus keeps metrics." "15d";
       storage = str "Prometheus' volume size." "20Gi";
@@ -858,7 +959,7 @@ in
       enable = enable "Join the tailnet." false;
       routers = mkOption {
         type = types.listOf types.str;
-        default = lib.attrNames (lib.filterAttrs (_: n: n.master) config.nodes);
+        default = nodesLib.masterKeys config;
         defaultText = literalExpression "lib.attrNames (lib.filterAttrs (_: n: n.master) nodes)";
         description = "The nodes that join it and route to your LAN: their keys in nodes, or hostnames.";
       };

@@ -7,7 +7,7 @@ Secrets live in two places in your repo, both encrypted with [age](https://githu
 - **`secrets.yaml`**: what the **nodes** need (the k3s token, your login password, the cluster SSH key, the cluster's age key, and with those features the disk passphrase, NAS and UPS passwords, the Tailscale key, every VPN user's private key). Encrypted for your age key, which is also on every node: [sops-nix](https://github.com/Mic92/sops-nix) decrypts it there.
 - **`secrets/k8s/<namespace>/<name>.yaml`**: one encrypted Kubernetes Secret manifest per Secret the **cluster** needs (Pi-hole's password, the VPN server's keys, your apps' Secrets, ...). Encrypted for your key and for **the cluster's key**, the only one the cluster ever gets: they're decrypted in the cluster.
 
-You don't edit `secrets/k8s/` by hand: `nixlab secrets` owns it.
+You don't edit either by hand: `nixlab secrets` owns `secrets/k8s/` and the values in `secrets.yaml`.
 
 ## The secrets tool
 
@@ -19,14 +19,31 @@ nixlab secrets set cloudflare_token
 nixlab secrets get pihole_password
 ```
 
-- **`sync`** creates every Secret your config needs. Passwords and keys (Pi-hole's password, the WireGuard key pair, single sign-on's client secrets, ...) are generated. You're asked only for values that come from somewhere else, such as a Cloudflare token, S3 keys or a webhook URL. `nixlab init` runs it. Turning something on doesn't need it any more when every new value is generated: [the render workflow generates them](#generated-secrets-appear-by-themselves). Run it when you're asked for a value, or when the render says only your key can add one. It also offers to delete the files of features you turned off (`--yes` deletes without asking).
+- **`sync`** creates every Secret your config needs. Passwords and keys (Pi-hole's password, the WireGuard key pair, single sign-on's client secrets, ...) are generated. You're asked only for values that come from somewhere else, such as a Cloudflare token, S3 keys or a webhook URL. `nixlab start` runs it. Turning something on doesn't need it any more when every new value is generated: [the render workflow generates them](#generated-secrets-appear-by-themselves). Run it when you're asked for a value, or when the render says only your key can add one. It also offers to delete the files of features you turned off (`--yes` deletes without asking).
 - **`sync --generated-only`** does only what needs nobody: generated values and fixed defaults, for Secret files that don't exist yet, encrypted for the recipients in `.sops.yaml`. It needs no private key and asks nothing, and lists what it left: values from elsewhere, and generated values only your key can add. The render workflow runs it.
 - **`list`** shows one table: each value, where it comes from, whether it's set, and which Secrets carry it.
-- **`set <value>`** sets one value, asking for it hidden (or reading stdin in a script). A value several Secrets carry, like `pihole_password` (Pi-hole and ExternalDNS), is updated in all of them. `set <value> --generate` makes a new random one. A database's password (a `nixlab.database`'s) is different: the database keeps the password it was created with, so a new one would lock its apps out. `set` explains how to change it in the database (`ALTER USER ... PASSWORD`) and asks first; in a script it refuses unless you add `--force`.
+- **`set <value>`** sets one value, asking for it hidden (or reading stdin in a script). A value several Secrets carry, like `pihole_password` (Pi-hole and ExternalDNS), is updated in all of them. `set <value> --generate` makes a new random one. A `nixlab.database`'s password applies itself: the database sets it at its next start, which the new value causes ([nixlab.database](./app-modules.md#nixlabdatabase)). A password a database of your own keeps (a Secret key with a `database` hint) is different: a new one would lock its apps out, so `set` explains how to change it in the database (`ALTER USER ... PASSWORD`) and asks first; in a script it refuses unless you add `--force`.
 - **`get <value>`** prints one value.
 - **`edit <namespace>/<name>`** opens one Secret in your editor, through SOPS.
 
-Values keep the names they had in `secrets.yaml` before (`pihole_password`, `cloudflare_token`, ...), so older guides still apply: `nixlab secrets set <name>` replaces `sops set secrets.yaml '["<name>"]'`.
+### The nodes' secrets
+
+The same commands cover `secrets.yaml`. Which values the nodes need comes from your config: every `sops.secrets` entry a node declares for `secrets.yaml` (nixlab's, for the features you turned on, and your own in `extraNixosModules`), read from your nodes' configuration when the command runs, plus `disk_encryption_passphrase` while a node has `encrypt` (`nixlab install` and `unlock` read it).
+
+```sh
+nixlab secrets list                        # a second table: each node secret, set or MISSING, and the nodes that use it
+nixlab secrets sync                        # also generates the missing ones that can be
+nixlab secrets set tailscale_auth_key      # asks for it, hidden; or from stdin: ... | nixlab secrets set <name>
+nixlab secrets set private_ssh_key < ~/.ssh/nixlab-cluster
+nixlab secrets get disk_encryption_passphrase
+```
+
+- **Generated** when missing (`sync`, or `set <name> --generate`): `k3s_token`, `disk_encryption_passphrase`, `ups_password`, `nas_password_<user>` (random hex). The rest you set: `tailscale_auth_key`, `user_password` (what you type is stored as a sha-512 crypt hash), `private_ssh_key` (it must be the private half of `clusterSshKey`, or `set` refuses), and your own. `cluster_age_key` is `split-key`'s.
+- **Replacing one something else remembers** asks first, and in a script refuses without `--force`: the k3s token (the cluster keeps the token it was created with: rotate it there too, `sudo k3s token rotate --new-token <new>` on a master) and the disk passphrase (each encrypted disk needs it added first, `cryptsetup luksAddKey`).
+- **A change is committed and pushed** (just `secrets.yaml`; `--no-commit`: not), and the command says which nodes use it: they get it at their next upgrade, or now with `nixlab upgrade` (`--apply` runs it once the change is pushed).
+- A name your config doesn't declare is refused: declare it first (below). `list` also names keys in `secrets.yaml` that nothing declares any more.
+
+Values keep the names they had in `secrets.yaml` before (`pihole_password`, `cloudflare_token`, ...), so older guides still apply: `nixlab secrets set <name>` replaces `sops set secrets.yaml '["<name>"]'`, for the cluster's values and the nodes' alike.
 
 If something is missing, the render tells you which file and key, and what it takes:
 
@@ -98,11 +115,7 @@ Any app module can do the same with `nixlab.appSecrets.<name> = { namespace = "m
 
 ## Secrets for the nodes themselves
 
-For something running on the nodes, add the value to `secrets.yaml` and declare it with sops-nix in a module you pass as `extraNixosModules`:
-
-```sh
-printf '"%s"' 'the-value' | sops set --value-stdin secrets.yaml '["myapp_api_key"]'
-```
+For something running on the nodes, declare the value with sops-nix in a module you pass as `extraNixosModules`, then store it with `nixlab secrets set myapp_api_key` (asked for, hidden; it's one of the nodes' secrets as soon as the module declares it):
 
 ```nix
 # flake.nix
@@ -147,7 +160,7 @@ Whoever can read the Secret `sops-age` (anyone allowed to read Secrets in `argoc
 
 In `.sops.yaml`, the rule for `secrets/k8s/` lists both keys; the rule for `secrets.yaml` lists only yours. Never add the cluster's key there.
 
-`nixlab init` sets this up. **Labs from before** gave the cluster the nodes' key, so anyone with that key could also decrypt `secrets.yaml` from your repo: the disk passphrase, the k3s token, the cluster SSH key, every VPN user's private key. Their nodes say so when they're built (a warning about `split-key`). To fix it:
+`nixlab start` sets this up (and `nixlab doctor --fix` in a repo that lacks it). **Labs from before** gave the cluster the nodes' key, so anyone with that key could also decrypt `secrets.yaml` from your repo: the disk passphrase, the k3s token, the cluster SSH key, every VPN user's private key. Their nodes say so when they're built (a warning about `split-key`). To fix it:
 
 ```sh
 nix run .#secrets -- split-key   # or: nixlab secrets split-key
@@ -162,7 +175,7 @@ The old key was in the cluster, so treat what it opens as exposed if you have re
 
 ## The leak guard
 
-`nixlab init` turns on a git hook (`.githooks/pre-commit`) that refuses a commit putting a secret in the repository in plain text:
+`nixlab start` turns on a git hook (`.githooks/pre-commit`) that refuses a commit putting a secret in the repository in plain text:
 - a private key, or your age key;
 - an `.env` file;
 - an unencrypted file in `secrets/k8s/`, or an unencrypted `secrets.yaml`;
