@@ -324,7 +324,8 @@ mkTool {
     ''}
 
     echo "==> Installing"
-    ${install}/bin/nixlab-install "$node" "root@$address" --phases disko,install,reboot --yes \
+    # (NIXLAB_INSTALL: the tests' stand-in.)
+    "''${NIXLAB_INSTALL:-${install}/bin/nixlab-install}" "$node" "root@$address" --phases disko,install,reboot --yes \
       --ssh-option StrictHostKeyChecking=no --ssh-option UserKnownHostsFile=/dev/null
 
     echo "==> Waiting for $node to rejoin"
@@ -334,7 +335,8 @@ mkTool {
       exit 1
     }
     if [[ -n $other ]]; then
-      ready() { [[ $(ssh_master sudo k3s kubectl get node "$hostname" -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null) == True ]]; }
+      # (The jsonpath quoted for the node's bash too: ssh_to joins the words.)
+      ready() { [[ $(ssh_master sudo k3s kubectl get node "$hostname" -o "'jsonpath={.status.conditions[?(@.type==\"Ready\")].status}'" 2>/dev/null) == True ]]; }
       for _ in $(seq 60); do ready && break; sleep 10; done
       ready || {
         echo "$node didn't get Ready within 10 minutes (on it: journalctl -u k3s). Its old Longhorn disk is left as it was; once it's Ready, on $other: sudo nixlab-longhorn-reset-node $hostname --yes" >&2
