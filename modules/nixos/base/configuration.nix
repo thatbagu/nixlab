@@ -100,7 +100,7 @@ in
   # LAN address: so from the nodes' addresses, or the LAN when a node has none
   # (found by mDNS). Without Kubernetes, the master scrapes them
   # (native-monitoring allows its address only).
-  networking.firewall.extraCommands =
+  networking.firewall.extraInputRules =
     let
       nodes = lib.attrValues vars.nodes;
       sources =
@@ -109,11 +109,35 @@ in
         else
           [ vars.lan.subnet ];
     in
-    lib.mkIf (vars.monitoring.enable && vars.kubernetes.enable) (
-      lib.concatMapStrings (source: ''
-        iptables -A nixos-fw -p tcp -s ${source} -m multiport --dports 9100,9633 -j nixos-fw-accept
-      '') sources
-    );
+    lib.mkIf (vars.monitoring.enable && vars.kubernetes.enable) ''
+      ip saddr { ${lib.concatStringsSep ", " sources} } tcp dport { 9100, 9633 } accept
+    '';
+  # Once, when a node moves from an older nixlab's iptables firewall: its
+  # chains and nixlab's own (the NodePort and container-port guards), which
+  # stopping the old firewall leaves behind (until a reboot). Every jump to
+  # them goes, then the chain; nothing else is touched. (A no-op since.)
+  systemd.services.nftables = {
+    path = [
+      pkgs.iptables
+      pkgs.gnused
+    ];
+    preStart = ''
+      gone() {
+        for t in iptables ip6tables; do
+          $t -w -t "$1" -S 2>/dev/null \
+            | sed -n "s/^-A \(.* -j $2\)$/-D \1/p" \
+            | while read -r rule; do $t -w -t "$1" $rule || true; done
+          $t -w -t "$1" -F "$2" 2>/dev/null || true
+          $t -w -t "$1" -X "$2" 2>/dev/null || true
+        done
+      }
+      for c in nixos-drop nixos-fw nixos-fw-accept nixos-fw-log-refuse nixos-fw-refuse nixlab-native; do
+        gone filter "$c"
+      done
+      gone mangle nixos-fw-rpfilter
+      gone mangle nixlab-nodeports
+    '';
+  };
   i18n.defaultLocale = "en_US.UTF-8";
   console = {
     font = "Lat2-Terminus16";
@@ -177,6 +201,14 @@ in
 
   networking = {
     networkmanager.enable = true;
+    # The firewall in nftables, in a table of its own (inet nixos-fw), which
+    # nothing else writes: k3s' network policy controller (kube-router)
+    # rewrites the whole iptables filter table, which undid an iptables
+    # firewall's changes mid-reload. (iptables here is iptables-nft, so k3s,
+    # flannel and Podman's rules sit beside it in the same nf_tables.)
+    # Modules add rules with firewall.extraInputRules or a table of their
+    # own (nftables.tables), never iptables commands.
+    nftables.enable = true;
     firewall = {
       enable = true;
       allowedTCPPorts = [
@@ -188,6 +220,11 @@ in
         443
       ];
       allowPing = false;
+      # The iptables command (iptables-nft) stays on the nodes, as with the
+      # iptables firewall: k3s, flannel, kube-router and the native VPN's
+      # peer chain (NIXLAB-WG-PEERS) keep their rules in iptables, and it
+      # reads them (`iptables -S`). The nftables firewall only brings nft.
+      extraPackages = [ pkgs.iptables ];
     };
   };
 

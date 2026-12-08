@@ -68,6 +68,7 @@ in
         sops
         git
         yq-go
+        jq
         wireguard-tools
         nix
       ]);
@@ -263,33 +264,85 @@ in
         desc = "update: testing an empty list of checks fails";
         fail = "nixlab-update test ' ' 2>/dev/null";
       }
-      # A chart whose download fails (helm can't pull from a file:// repository,
-      # and the sandbox is offline) is skipped, its pin untouched: no new
-      # version with an empty chartHash.
+      # A homelab repo's charts/ (one file each, from before pins/): fix
+      # moves them into pins/default.nix and their hashes into
+      # pins/lock.json, nothing downloaded (the hash comes along).
       {
-        desc = "update: a chart that can't be downloaded keeps its pin";
+        desc = "fix: moves charts/ into pins/default.nix and pins/lock.json";
         timeout = 300;
         succeed = lib.concatStringsSep " && " [
           "git init -q upd && cd upd && git config user.email t@t && git config user.name t"
-          "mkdir -p charts/r/c helmrepo && touch flake.nix vars.nix"
+          "mkdir -p charts/r/c helmrepo && echo '{ }' > flake.nix && echo '{ }' > vars.nix"
           "echo '{\"nodes\":{\"root\":{\"inputs\":{}}},\"root\":\"root\"}' > flake.lock"
           "printf 'entries:\\n  c:\\n    - version: 1.0.0\\n    - version: 1.1.0\\n' > helmrepo/index.yaml"
           "printf '{\\n  repo = \"file://%s/helmrepo\";\\n  chart = \"c\";\\n  version = \"1.0.0\";\\n  chartHash = \"sha256-old\";\\n}\\n' \"$PWD\" > charts/r/c/default.nix"
           "git add -A && git commit -qm base"
-          "NIX_CONFIG='experimental-features = nix-command' nixlab-update list > ../list.json 2>/dev/null && grep -q chart:r/c ../list.json"
-          "NIX_CONFIG='experimental-features = nix-command' nixlab-update all > ../all.log 2>&1 && grep -q \"couldn't download chart c 1.1.0\" ../all.log"
-          "git diff --quiet HEAD -- charts && grep -q 'chartHash = \"sha256-old\"' charts/r/c/default.nix"
+          "NIX_CONFIG='experimental-features = nix-command' nixlab-fix > ../fix.log 2>&1"
+          "! test -e charts && grep -qF '\"r/c\" = {' pins/default.nix && ! grep -q chartHash pins/default.nix && ! grep -q 'chart = ' pins/default.nix"
+          "[ \"$(jq -r '.charts[\"r/c\"] | [.chart, .hash, .version] | join(\" \")' pins/lock.json)\" = 'c sha256-old 1.0.0' ]"
+          # Again: nothing changes.
+          "git add -A && git commit -qm fix && NIX_CONFIG='experimental-features = nix-command' nixlab-fix > ../fix2.log 2>&1 && git diff --quiet"
         ];
       }
-      # Landing: each update is cherry-picked onto main; vm-images.json conflicts
-      # are fine (regenerated afterwards), any other conflict skips the update.
+      # A chart whose download fails (helm can't pull from a file:// repository,
+      # and the sandbox is offline) is skipped, its pin untouched: no new
+      # version without its hash.
+      {
+        desc = "update: a chart that can't be downloaded keeps its pin";
+        timeout = 300;
+        succeed = lib.concatStringsSep " && " [
+          "cd upd"
+          "NIX_CONFIG='experimental-features = nix-command' nixlab-update list > ../list.json 2>/dev/null && grep -q chart:r/c ../list.json"
+          "NIX_CONFIG='experimental-features = nix-command' nixlab-update all > ../all.log 2>&1 && grep -q \"couldn't download chart c 1.1.0\" ../all.log"
+          "git diff --quiet HEAD -- pins && grep -q 'version = \"1.0.0\"' pins/default.nix"
+        ];
+      }
+      # A chart's new version without its hash (Renovate's change): fix
+      # downloads it, and one it can't leaves pins/lock.json as it was and
+      # fails.
+      {
+        desc = "fix: a chart it can't download fails it, its lock untouched";
+        timeout = 300;
+        succeed = lib.concatStringsSep " && " [
+          "cd upd && sed -i 's/1\\.0\\.0/1.1.0/' pins/default.nix"
+          "! NIX_CONFIG='experimental-features = nix-command' nixlab-fix > ../fix3.log 2>&1 && grep -q \"couldn't download chart c 1.1.0\" ../fix3.log"
+          "git diff --quiet HEAD -- pins/lock.json && git checkout -q -- pins"
+        ];
+      }
+      # An update marks the VM tests whose preloaded images it changes
+      # (pins/lock.json vmTests, as `nix run .#fix` writes them after the
+      # bump), by digest, and no others: an image's new digest or tag in
+      # pins/default.nix, a chart's image (one group, or two that share it),
+      # a test's fixture. Nothing changed marks nothing.
+      {
+        desc = "update: an image bump marks the VM tests that preload it, and no others";
+        succeed = lib.concatStringsSep " && " [
+          "git init -q imgs && cd imgs && git config user.email t@t && git config user.name t && mkdir pins && touch flake.nix vars.nix"
+          "d() { printf 'sha256:%064d' $1; }"
+          "server=docker.io/vaultwarden/server alpine=docker.io/library/alpine volsync=quay.io/backube/volsync curl=docker.io/curlimages/curl traefik=docker.io/library/traefik"
+          "jq -n --arg a \"$server:1.35.0@$(d 1)\" --arg b \"$alpine:3.22@$(d 2)\" --arg c \"$volsync:0.17.0@$(d 3)\" --arg d \"$curl:latest@$(d 4)\" --arg e \"$traefik:v3.8.1@$(d 5)\" '{vmTests: {\"vm-catalog-vaultwarden\": {server: $a, alpine: $b, volsync: $c}, \"vm-app-backups\": {alpine: $b, volsync: $c}, \"vm-single\": {curl: $d, traefik: $e}, \"vm-gateway\": {traefik: $e}}}' > pins/lock.json"
+          "git add -A && git commit -qm base"
+          "[ -z \"$(nixlab-update _image-tests HEAD)\" ]"
+          # pins/default.nix: an image's new digest, then its new tag.
+          "sed -i \"s/$(d 1)/$(d 6)/\" pins/lock.json && [ \"$(nixlab-update _image-tests HEAD)\" = vm-catalog-vaultwarden ] && git checkout -q ."
+          "sed -i \"s/1.35.0@$(d 1)/1.36.0@$(d 6)/\" pins/lock.json && [ \"$(nixlab-update _image-tests HEAD)\" = vm-catalog-vaultwarden ] && git checkout -q ."
+          # A chart's image: in one group, in two.
+          "sed -i \"s/$(d 4)/$(d 7)/\" pins/lock.json && [ \"$(nixlab-update _image-tests HEAD)\" = vm-single ] && git checkout -q ."
+          "sed -i \"s/$(d 5)/$(d 8)/\" pins/lock.json && [ \"$(nixlab-update _image-tests HEAD | tr '\\n' ' ')\" = 'vm-gateway vm-single ' ] && git checkout -q ."
+          # A test's fixture, in two groups.
+          "sed -i \"s/3.22@$(d 2)/3.23@$(d 9)/\" pins/lock.json && [ \"$(nixlab-update _image-tests HEAD | tr '\\n' ' ')\" = 'vm-app-backups vm-catalog-vaultwarden ' ] && git checkout -q ."
+        ];
+      }
+      # Landing: each update is cherry-picked onto main; pins/lock.json
+      # conflicts are fine (regenerated afterwards), any other conflict skips
+      # the update.
       {
         desc = "update: landing cherry-picks updates, a conflicting one is skipped cleanly";
         succeed = lib.concatStringsSep " && " [
           "git init -q land && cd land && git config user.email t@t && git config user.name t"
-          "mkdir -p pins && echo 1 > pins/vm-images.json && echo 1 > a && echo 1 > b && touch flake.nix vars.nix && git add -A && git commit -qm base"
-          "git checkout -qb one && echo 2 > pins/vm-images.json && echo 2 > a && git commit -qam one"
-          "base=$(git rev-list --max-parents=0 HEAD) && git checkout -qb two $base && echo 3 > pins/vm-images.json && echo 2 > b && git commit -qam two"
+          "mkdir -p pins && echo 1 > pins/lock.json && echo 1 > a && echo 1 > b && touch flake.nix vars.nix && git add -A && git commit -qm base"
+          "git checkout -qb one && echo 2 > pins/lock.json && echo 2 > a && git commit -qam one"
+          "base=$(git rev-list --max-parents=0 HEAD) && git checkout -qb two $base && echo 3 > pins/lock.json && echo 2 > b && git commit -qam two"
           "git checkout -qb three $base && echo 9 > a && git commit -qam three"
           "git checkout -qb landing $base && nixlab-update _cherry-pick one && nixlab-update _cherry-pick two"
           "[ \"$(cat a b)\" = \"$(printf '2\\n2')\" ]"

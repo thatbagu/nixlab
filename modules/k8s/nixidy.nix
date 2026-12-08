@@ -282,7 +282,7 @@ in
   };
 
   # The Helm charts' own images by digest, not only by tag: each one
-  # pins/chart-images.nix has gets its digest (lib/images.nix
+  # pins/default.nix pins gets its digest (lib/images.nix
   # pinChartImages), so a moved tag can't change what runs. Every app's
   # objects, after their charts' own transformers: nixlab's charts and yours
   # (an image that file doesn't have stays as it is).

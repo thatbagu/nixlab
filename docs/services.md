@@ -4,7 +4,7 @@
 
 All services run as Kubernetes workloads, deployed by [Argo CD](https://argo-cd.readthedocs.io/) (or Flux, `gitops.engine`) from the manifests CI renders into `renderedBranch`. Each one is an Argo CD application that auto-syncs, self-heals and prunes (Longhorn waits for a safe moment: [Longhorn upgrades](#longhorn-upgrades)). Without Kubernetes (`kubernetes.enable = false`), see [Without Kubernetes](./without-kubernetes.md).
 
-Service configuration lives in `modules/k8s/platform/` as [nixidy](https://nixidy.dev) modules. Most values are driven by `vars.nix`. Each Helm chart is pinned in `pins/charts/<repo>/<chart>/default.nix`, and every image nixlab runs itself in `pins/images.nix`, and updated on its own (see [Updates](./updates.md)). See [Adding Apps](./adding-charts.md).
+Service configuration lives in `modules/k8s/platform/` as [nixidy](https://nixidy.dev) modules. Most values are driven by `vars.nix`. Each Helm chart and every image nixlab runs itself is pinned in `pins/default.nix` (their hashes in `pins/lock.json`), and updated on its own (see [Updates](./updates.md)). See [Adding Apps](./adding-charts.md).
 
 ---
 

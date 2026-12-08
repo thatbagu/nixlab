@@ -10,6 +10,7 @@ on:
       - "secrets/**"
       - ".sops.yaml"
       - "vars.nix"
+      - "pins/**"
       - "charts/**"
       - "flake.nix"
       - "flake.lock"
