@@ -34,21 +34,44 @@ let
       process.exit(code);
     };
     setTimeout(() => done(1, "no answer from Uptime Kuma in 10 minutes"), 600000);
-    const socket = io("http://127.0.0.1:" + port, { transports: ["websocket"], reconnectionDelayMax: 2000 });
-    // (A call made before its handlers are there gets no answer: asked again.)
-    let answered = false;
-    const ask = () =>
-      socket.timeout(5000).emit("needSetup", (err, need) => {
-        if (answered) return;
-        if (err) return ask();
-        answered = true;
-        if (!need) return done(0, "an admin account is there already");
-        socket.timeout(60000).emit("setup", "admin", password, (err, res) => {
-          if (err) return done(1, "no answer to its setup");
-          res.ok ? done(0, "made the account \"admin\"") : done(1, "the account wasn't made: " + res.msg);
-        });
+    // Each try a connection of its own, given up after 15 seconds: while it
+    // starts, a connection may land on its migration page (also on its
+    // port), which never answers. A call made before its handlers are there
+    // gets no answer either: asked again.
+    let setupSent = false;
+    const attempt = () => {
+      const socket = io("http://127.0.0.1:" + port, {
+        transports: ["websocket"],
+        forceNew: true,
+        reconnection: false,
+        timeout: 5000,
       });
-    socket.once("connect", ask);
+      let over = false;
+      const retry = () => {
+        if (over) return;
+        over = true;
+        socket.close();
+        setTimeout(attempt, 1000);
+      };
+      const hung = setTimeout(retry, 15000);
+      socket.on("connect_error", retry);
+      socket.on("disconnect", retry);
+      const ask = () =>
+        socket.timeout(5000).emit("needSetup", (err, need) => {
+          if (over) return;
+          if (err) return ask();
+          clearTimeout(hung);
+          if (!need) return done(0, "an admin account is there already");
+          if (setupSent) return done(1, "the account wasn't made");
+          setupSent = true;
+          socket.timeout(60000).emit("setup", "admin", password, (err, res) => {
+            if (err) return done(1, "no answer to its setup");
+            res.ok ? done(0, "made the account \"admin\"") : done(1, "the account wasn't made: " + res.msg);
+          });
+        });
+      socket.once("connect", ask);
+    };
+    attempt();
   '';
   adminStep =
     {
