@@ -317,6 +317,17 @@ in
       adoptedState=$state-adopted
       touch "$adoptedState"
 
+      # Pi-hole's records are read from a Ready pod only (Ready: it answers;
+      # a fresh one building its blocklists for long isn't). None Ready: no
+      # decision at all, the state untouched (its records are unknown then,
+      # never "none").
+      pods=$(kubectl -n "$ns" get pods -l app=pihole -o json | jq -r '[.items[]
+        | select(.status.phase == "Running" and any(.status.conditions[]?; .type == "Ready" and .status == "True"))
+        | .metadata.name] | join(" ")')
+      if [[ -z "$pods" ]]; then
+        echo "Pi-hole isn't ready yet; next run"; exit 0
+      fi
+
       # The names ExternalDNS publishes now: the routes', LoadBalancer
       # Services' (their external-dns hostname), Ingress hosts.
       # (Each read on its own: a failed one stops the run.)
@@ -360,7 +371,6 @@ in
       # the name for an hour either.
       adopted=$(jq -Rnc '[inputs | split(" ") | select(length == 2) | {(.[0]): (.[1] | tonumber)}] | add // {}' <"$adoptedState")
 
-      pods=$(kubectl -n "$ns" get pods -l app=pihole --field-selector=status.phase=Running -o jsonpath='{.items[*].metadata.name}')
       remaining='[]'
       waiting='[]'
       for pod in $pods; do
@@ -400,17 +410,12 @@ in
         done <<<"$stale"
       done
 
-      # The adopted names still waiting, since when (not while Pi-hole isn't
-      # running: unknown then).
-      if [[ -n "$pods" ]]; then
-        jq -r --argjson w "$waiting" --argjson now "$now" '$w[] as $n | "\($n) \(.[$n] // $now)"' <<<"$adopted" > "$adoptedState.tmp"
-        mv "$adoptedState.tmp" "$adoptedState"
-      fi
+      # The adopted names still waiting, since when.
+      jq -r --argjson w "$waiting" --argjson now "$now" '$w[] as $n | "\($n) \(.[$n] // $now)"' <<<"$adopted" > "$adoptedState.tmp"
+      mv "$adoptedState.tmp" "$adoptedState"
 
       # Names no route has and no record has any more are forgotten: a record
-      # you add for one later is yours. (Not while Pi-hole isn't running:
-      # its records are unknown then.)
-      [[ -n "$pods" ]] || remaining=$(jq -c keys <<<"$seen")
+      # you add for one later is yours.
       jq -r --argjson d "$desired" --argjson r "$remaining" --argjson now "$now" '
         to_entries[] | .key as $k
         | select(any($d[]; . == $k) or ($now - .value < ${toString recordGrace}) or any($r[]; . == $k))
