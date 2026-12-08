@@ -308,9 +308,9 @@ let
       }
       {
         name = "secrets";
-        usage = "nixlab secrets list | sync [--yes | --generated-only] | set <value> [--generate] [--force] | get <value>";
-        about = "The cluster's Kubernetes Secrets (secrets/k8s/)";
-        details = "list: every value and where it comes from. sync: create what's missing, asking only for values from elsewhere (--generated-only: only generated values, no key needed, as the render workflow does on every push). set/get: one value, in every Secret that carries it.";
+        usage = "nixlab secrets list | sync [--yes | --generated-only] [--no-commit] [--apply] | set <value> [--generate] [--force] [--no-commit] [--apply] | get <value>";
+        about = "Every password and key: the cluster's Secrets (secrets/k8s/) and the nodes' (secrets.yaml)";
+        details = "list: every value, where it comes from, set or missing (never a value). sync: create what's missing, asking only for values from elsewhere (--generated-only: only the cluster's generated values, no key needed, as the render workflow does on every push). set/get: one value, in every Secret that carries it, or one of the nodes' (the ones your nodes' config declares). A change to the nodes' secrets is committed and pushed (--no-commit: not); they get it at their next upgrade, or now with --apply.";
       }
       {
         name = "rekey";
@@ -368,7 +368,7 @@ else
       wake = import ./wake.nix args;
       unlock = import ./unlock.nix args;
       rekey = import ./rekey.nix args;
-      secrets = import ./secrets.nix args;
+      secrets = import ./secrets.nix (args // { upgradeTool = tools.upgrade; });
       status = import ./status.nix args;
       logs = import ./logs.nix args;
       ca = import ./ca.nix args;

@@ -16,13 +16,7 @@ With Kubernetes, every node stops its pods gracefully before it goes down (up to
 ### Setting it up
 
 1. Plug the UPS's USB cable into one node.
-2. Store a password the nodes use to talk to each other about the UPS:
-
-   ```bash
-   printf '"%s"' "$(openssl rand -hex 16)" | sops set --value-stdin secrets.yaml '["ups_password"]'
-   ```
-
-3. In `vars.nix`:
+2. In `vars.nix`:
 
    ```nix
    # vars.nix
@@ -31,6 +25,12 @@ With Kubernetes, every node stops its pods gracefully before it goes down (up to
      node = "mymaster"; # the node with the USB cable
      shutdownAtCharge = 50; # optional: shut down at 50% (default: when the UPS says the battery is low)
    };
+   ```
+
+3. Generate the password the nodes use to talk to each other about the UPS (`ups_password`, encrypted in `secrets.yaml`, committed and pushed), then commit and push `vars.nix`:
+
+   ```bash
+   nixlab secrets sync
    ```
 
 4. Deploy every node (`colmena apply`, or wait for tonight's automatic upgrade).
