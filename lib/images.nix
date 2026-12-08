@@ -88,6 +88,80 @@ let
       image
     else
       "${image}@${chartImages.${image}}";
+  # Every container of a pod spec found anywhere in an object (a workload's
+  # template, a Pod, a custom resource that carries one): containers, init
+  # containers and ephemeral containers.
+  containersIn =
+    v:
+    if builtins.isAttrs v then
+      lib.concatMap (
+        k:
+        let
+          x = v.${k};
+        in
+        if
+          lib.elem k [
+            "containers"
+            "initContainers"
+            "ephemeralContainers"
+          ]
+          && builtins.isList x
+        then
+          lib.filter builtins.isAttrs x
+        else
+          containersIn x
+      ) (lib.attrNames v)
+    else if builtins.isList v then
+      lib.concatMap containersIn v
+    else
+      [ ];
+  # An image reference among a container's words (its environment's values,
+  # args and command split at spaces, "=" and ","): a repository path with a
+  # "/" and a tag or a digest. A component that starts other images itself
+  # names them so (Longhorn's --engine-image, the Prometheus operator's
+  # --prometheus-config-reloader, CSI sidecars in environment variables).
+  isImageRef =
+    w:
+    builtins.match "([a-z0-9.-]+(:[0-9]+)?/)?[a-z0-9]+([._-]+[a-z0-9]+)*(/[a-z0-9]+([._-]+[a-z0-9]+)*)+(:[A-Za-z0-9_][A-Za-z0-9._-]*)?(@sha256:[0-9a-f]{64})?" w
+    != null
+    && builtins.match ".*/[^/]*[:@][^/]*" w != null;
+  wordsOf =
+    c:
+    lib.concatMap
+      (s: lib.filter (w: builtins.isString w && w != "") (builtins.split "[[:space:]=,]+" s))
+      (
+        lib.filter builtins.isString (
+          map (e: e.value or null) (c.env or [ ]) ++ (c.args or [ ]) ++ (c.command or [ ])
+        )
+      );
+  # A Helm chart's test (helm test): it never runs in the cluster.
+  isHelmTest = obj: lib.hasPrefix "test" (obj.metadata.annotations."helm.sh/hook" or "");
+  # "registry/repository:tag[@sha256:...]" in full, as k3s names an image it
+  # has: Docker Hub's with docker.io/ (its official images under library/),
+  # the tag "latest" when there's none.
+  normalizeImage =
+    ref:
+    let
+      m = builtins.match "([^@]+)(@sha256:[0-9a-f]{64})?" ref;
+      base = lib.head m;
+      digest = if lib.last m == null then "" else lib.last m;
+      parts = lib.splitString "/" base;
+      first = lib.head parts;
+      hasRegistry =
+        lib.length parts > 1 && (lib.hasInfix "." first || lib.hasInfix ":" first || first == "localhost");
+      full =
+        if first == "docker.io" && lib.length parts == 2 then
+          "docker.io/library/${lib.last parts}"
+        else if hasRegistry then
+          base
+        else if lib.length parts == 1 then
+          "docker.io/library/${base}"
+        else
+          "docker.io/${base}";
+      tagged = if builtins.match ".*/[^/]*:[^/]*" full != null then full else "${full}:latest";
+    in
+    tagged + digest;
+
   pinContainers = map (c: if c ? image then c // { image = pinImage c.image; } else c);
   pinPodSpec =
     spec:
@@ -143,6 +217,27 @@ in
         "initContainers"
       ]
     );
+
+  inherit normalizeImage;
+
+  # Every image an object makes the cluster pull, in full (normalizeImage):
+  # its containers' (init and ephemeral ones too, in any pod spec it has),
+  # the Prometheus operator's resources' spec.image, and the images its
+  # containers name in their environment, args or command (isImageRef), for
+  # a component that starts them itself. None for a Helm chart's test.
+  pulledImages =
+    obj:
+    if isHelmTest obj || (obj.kind or "") == "CustomResourceDefinition" then
+      [ ]
+    else
+      let
+        containers = containersIn (obj.spec or { });
+      in
+      map normalizeImage (
+        lib.optional (isOperatorResource obj) obj.spec.image
+        ++ lib.filter builtins.isString (map (c: c.image or null) containers)
+        ++ lib.filter isImageRef (lib.concatMap wordsOf containers)
+      );
 
   # An object with its images pinned by digest: each one without a digest
   # that pins/default.nix pins (the charts' own images, as rendered: `nix
