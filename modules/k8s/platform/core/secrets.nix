@@ -460,10 +460,11 @@ let
     '') encrypted
   );
 
-  # Each Secret's namespace, made by whichever app delivers it unless another
-  # app declares it (e.g. with Pod Security labels): Argo CD would then report
-  # the namespace as shared and keep both apps OutOfSync. VolSync's annotation
-  # has to be on the namespace, so those nixlab-secrets declares regardless.
+  # Each Secret's namespace, declared by one app only: whichever delivers
+  # its Secrets, unless another app declares it itself (e.g. with Pod
+  # Security labels). Two declarations of one Namespace make Argo CD report
+  # it as shared and keep one of the apps OutOfSync. (Argo CD's managed
+  # namespace metadata stays off a namespace declared here: nixidy.nix.)
   others = removeAttrs config.applications [
     "nixlab-secrets"
     "nixlab-secrets-apps"
@@ -477,13 +478,17 @@ let
       ) others
     )
   );
+  # VolSync's annotation goes on the namespace, whichever app declares it
+  # (nixidy.objectTransforms, below).
   needsAnnotation = ns: lib.any (v: v.namespace == ns) backupVolumes;
 
   # Your Secrets (extraSecrets) go in their own app, nixlab-secrets-apps, at
   # your apps' sync wave: their namespaces may be ones your apps create.
   # (Whether it exists can't depend on the other apps, or the module system
-  # would loop.)
+  # would loop.) So do nixlab's in a namespace another app declares, when
+  # that app exists: nixlab-secrets syncs first, before that namespace does.
   yours = s: lib.any (e: e.namespace == s.namespace && e.secretName == s.secretName) userSecrets;
+  late = s: yours s || (userSecrets != [ ] && lib.elem s.namespace ownedElsewhere);
   appsWave = lib.foldl' lib.max 0 (lib.mapAttrsToList (_: app: app.syncWave) others);
 
   namespaceObject = ns: {
@@ -491,15 +496,9 @@ let
     kind = "Namespace";
     metadata = {
       name = ns;
-      annotations = {
-        # Never deleted with the app: the namespace belongs to the apps; the
-        # Secrets only need it to exist.
-        "argocd.argoproj.io/sync-options" = "Prune=false,Delete=false";
-      }
-      // lib.optionalAttrs (needsAnnotation ns) {
-        # VolSync's backup pods may read every file of the apps' volumes.
-        "volsync.backube/privileged-movers" = "true";
-      };
+      # Never deleted with the app: the namespace belongs to the apps; the
+      # Secrets only need it to exist.
+      annotations."argocd.argoproj.io/sync-options" = "Prune=false,Delete=false";
     };
   };
 
@@ -524,9 +523,7 @@ let
     app: skip: list:
     let
       namespaces = lib.unique (map (s: s.namespace) list);
-      own = lib.filter (
-        ns: !(lib.elem ns skip) && (!(lib.elem ns ownedElsewhere) || needsAnnotation ns)
-      ) namespaces;
+      own = lib.filter (ns: !(lib.elem ns skip) && !(lib.elem ns ownedElsewhere)) namespaces;
       objects = map namespaceObject own ++ map plainObject (lib.filter (s: lib.elem s plain) list);
       enc = lib.filter (s: lib.elem s encrypted) list;
       fileOf = s: "secrets/${s.namespace}/${s.secretName}.yaml";
@@ -551,12 +548,11 @@ let
       );
     };
 
-  # A namespace with Secrets of both goes to nixlab-secrets (it syncs first,
-  # and declares the namespaces VolSync's annotation must be on).
-  platformSecrets = lib.filter (s: !(yours s)) secrets;
+  # A namespace with Secrets of both goes to nixlab-secrets (it syncs first).
+  platformSecrets = lib.filter (s: !(late s)) secrets;
   platform = delivery "nixlab-secrets" [ ] platformSecrets;
   user = delivery "nixlab-secrets-apps" (lib.unique (map (s: s.namespace) platformSecrets)) (
-    lib.filter yours secrets
+    lib.filter late secrets
   );
 in
 {
@@ -693,6 +689,13 @@ in
     );
 
     nixidy.extraFiles = platform.extraFiles // user.extraFiles;
+
+    # VolSync's backup pods may read every file of the apps' volumes: on
+    # each namespace with a backed-up volume, on the one app declaring it.
+    nixidy.objectTransforms.nixlab-volsync-movers = {
+      match = obj: obj.kind == "Namespace" && needsAnnotation obj.metadata.name;
+      update = _: { metadata.annotations."volsync.backube/privileged-movers" = "true"; };
+    };
 
     # Every app's workloads (nixlab's, charts', yours) using nixlab's Secrets.
     nixidy.applicationImports = [
