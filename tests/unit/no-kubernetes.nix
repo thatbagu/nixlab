@@ -374,6 +374,22 @@
       lib.hasInfix "stevenblack-blocklist" c.systemd.services.nixlab-pihole-blocklist.script
       && c.services.pihole-ftl.lists == [ ]
     ) "...with Steven Black's blocklist, loaded by nixlab (not the module's broken list loading)")
+    (is
+      (
+        let
+          c = master (
+            mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.pihole.enable = true; })
+          );
+          inherit (c.systemd.services.nixlab-pihole-blocklist) script;
+          ready = lib.head (lib.splitString "pi.hole" script);
+        in
+        c.systemd.services.pihole-ftl.serviceConfig.Type == "simple"
+        && lib.hasInfix "pi.hole" script
+        && !(lib.hasInfix " -g" ready)
+        && !(lib.hasInfix "RTMIN" script)
+      )
+      "...loaded once FTL answers DNS (it has no readiness signal), without re-sending FTL's reload signal"
+    )
     (is (
       !((master (
         mkTestLab (lib.recursiveUpdate variants.no-kubernetes { overrides.pihole.enable = false; })

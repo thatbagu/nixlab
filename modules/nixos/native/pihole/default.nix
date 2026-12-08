@@ -82,7 +82,6 @@ in
       path = [
         pkgs.sqlite
         pkgs.dig
-        pkgs.procps
       ];
       serviceConfig = {
         Type = "oneshot";
@@ -94,25 +93,36 @@ in
         let
           pihole = lib.getExe config.services.pihole-ftl.piholePackage;
           inherit (config.services.pihole-ftl.settings.files) gravity;
+          dig = "dig +time=1 +tries=1 -p ${
+            toString (config.services.pihole-ftl.settings.dns.port or 53)
+          } @127.0.0.1";
         in
         ''
           set -eo pipefail
+          # FTL is Type=simple (it has no readiness signal: no sd_notify), so
+          # After= only means started. Ready is answering DNS: by then its
+          # startup is done, and its database thread, which reloads the lists
+          # by itself within a second of gravity changing (gravity_updated()),
+          # is running. A list loaded earlier would be missed.
+          ready=
+          for ((i = 0; i < 60; i++)); do
+            ${dig} pi.hole >/dev/null && { ready=1; break; }
+            sleep 1
+          done
+          [ -n "$ready" ] || { echo "Pi-hole FTL isn't answering DNS; see: journalctl -u pihole-ftl" >&2; exit 1; }
+
           [ -f ${gravity} ] || ${pihole} -g
           ${lib.concatMapStringsSep "\n" (
             l:
             ''sqlite3 ${gravity} "INSERT OR IGNORE INTO adlist (address, enabled, comment, type) VALUES ('file://${blocklistFiles.${l.id}}', 1, 'nixlab: ${l.title} (from nixpkgs)', 0);"''
           ) labDns.blocklists}
           ${pihole} -g
-          # pihole -g tells FTL to reload the lists (SIGRTMIN), but an FTL that's
-          # still starting up misses it and keeps serving without them. Until a
-          # listed domain is blocked, tell it again.
+          # The reload is asynchronous: give it a moment to block a listed
+          # domain (no signals resent: a ready FTL doesn't miss the change).
           domain=$(sqlite3 ${gravity} "SELECT domain FROM gravity LIMIT 1;")
-          for ((i = 0; i < 60; i++)); do
-            [ "$(dig +short +time=1 +tries=1 -p ${
-              toString (config.services.pihole-ftl.settings.dns.port or 53)
-            } @127.0.0.1 "$domain" A)" = 0.0.0.0 ] && exit 0
-            pkill -RTMIN -x pihole-FTL || true
-            sleep 2
+          for ((i = 0; i < 30; i++)); do
+            [ "$(${dig} +short "$domain" A)" = 0.0.0.0 ] && exit 0
+            sleep 1
           done
           echo "Pi-hole isn't blocking the loaded lists ($domain still resolves); see: journalctl -u pihole-ftl" >&2
           exit 1
