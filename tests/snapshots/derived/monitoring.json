@@ -1,4 +1,15 @@
 {
+  "adminLogin": {
+    "clientId": "admin-login",
+    "emails": [
+      "alice@auth.yourdomain.example.com"
+    ],
+    "enable": false,
+    "exposure": "lan",
+    "host": "admin-login.yourdomain.example.com",
+    "name": "admin-login",
+    "sharedAdminIdentities": {}
+  },
   "apiServer": null,
   "argocd": true,
   "backups": {
@@ -199,6 +210,11 @@
     "vpn": true
   },
   "monitoring": {
+    "alertmanager": {
+      "ui": {
+        "enable": true
+      }
+    },
     "alerts": {
       "deadMansSwitch": {
         "enable": true
@@ -226,6 +242,11 @@
     },
     "enable": true,
     "flavor": "light",
+    "prometheus": {
+      "ui": {
+        "enable": true
+      }
+    },
     "retention": "15d",
     "storage": "20Gi"
   },
@@ -324,6 +345,54 @@
     "network": "10.0.100.0",
     "serverIp": "10.0.100.1",
     "subnet": "10.0.100.0/24"
+  },
+  "webUis": {
+    "alertmanager": {
+      "enable": true,
+      "exposure": "vpn",
+      "host": "alertmanager.yourdomain.example.com",
+      "login": false,
+      "setting": "monitoring.alertmanager.ui",
+      "vpnGroups": [
+        "admin"
+      ]
+    },
+    "argocd": {
+      "enable": true,
+      "exposure": "lan",
+      "host": "argocd.yourdomain.example.com",
+      "login": false,
+      "setting": "gitops.ui",
+      "vpnGroups": null
+    },
+    "ca": {
+      "enable": false,
+      "exposure": "none",
+      "host": "ca.yourdomain.example.com",
+      "login": false,
+      "setting": "certManager.caPage",
+      "vpnGroups": null
+    },
+    "longhorn": {
+      "enable": true,
+      "exposure": "vpn",
+      "host": "longhorn.yourdomain.example.com",
+      "login": false,
+      "setting": "longhorn.ui",
+      "vpnGroups": [
+        "admin"
+      ]
+    },
+    "prometheus": {
+      "enable": true,
+      "exposure": "vpn",
+      "host": "prometheus.yourdomain.example.com",
+      "login": false,
+      "setting": "monitoring.prometheus.ui",
+      "vpnGroups": [
+        "admin"
+      ]
+    }
   },
   "wireguardUsers": {
     "alice": {

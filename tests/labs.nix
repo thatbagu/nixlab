@@ -353,7 +353,6 @@ let
     metallb.enable = true;
     ingress.enable = true;
     certManager.enable = true;
-    cloudflare.enable = false;
     edge.enable = true;
   };
   # (And two apps without a route, for isolation: friend may call whoami,
@@ -422,7 +421,6 @@ let
       metallb.enable = true;
       ingress.enable = true;
       certManager.enable = true;
-      cloudflare.enable = false;
       nodes.tmaster.address = "192.168.1.1";
       auth = {
         provider = "github";
@@ -437,7 +435,6 @@ let
       metallb.enable = true;
       ingress.enable = true;
       certManager.enable = true;
-      cloudflare.enable = false;
       nodes.tmaster.address = "192.168.1.2";
       backups = {
         target = "s3://homelab-backup@us-east-1/apps";
@@ -526,7 +523,6 @@ let
       ingress.enable = true;
       edge.enable = true;
       certManager.enable = true;
-      cloudflare.enable = false;
       longhorn.enable = true;
       pihole.enable = true;
       vpn.enable = true;
@@ -776,7 +772,6 @@ let
       overrides = {
         profile = "single";
         kubernetes.enable = false;
-        nodes.tmaster.address = "192.168.1.10";
       };
       replace.nodes.tmaster = soloMaster "192.168.1.10";
       extraAppModules = [ ({ nixlab, ... }: nativeApp nixlab "whoami" 8080 { }) ];
@@ -1180,6 +1175,25 @@ let
     );
   # A check running promtool's unit tests (promtool/lib.nix).
   promtoolRules = (import ./promtool/lib.nix).check pkgs;
+  # The images a lab's Helm charts render without a digest, as they render
+  # them (before pin-chart-images: modules/k8s/nixidy.nix), sorted: what
+  # pins/chart-images.nix pins (`nix run .#update -- chart-images` reads it
+  # from the renders' checks, as chartImages).
+  chartImagesOf =
+    lab:
+    let
+      inherit (import ../lib/images.nix { inherit lib; }) objectImages;
+      releases = lib.concatMap (app: lib.attrValues app.helm.releases) (
+        lib.attrValues lab.nixidyEnv.config.applications
+      );
+    in
+    lib.sort lib.lessThan (
+      lib.unique (
+        lib.filter (i: !lib.hasInfix "@sha256:" i) (
+          lib.concatMap (r: lib.concatMap objectImages r.objects) releases
+        )
+      )
+    );
   # A rendered object of an app, by kind and name (null if there's none).
   object =
     lab: app: kind: name:
@@ -1297,6 +1311,7 @@ in
     master
     catalogPage
     cliReferencePage
+    chartImagesOf
     object
     promtoolRules
     foreignLabArgs

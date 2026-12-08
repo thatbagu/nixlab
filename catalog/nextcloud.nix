@@ -3,7 +3,7 @@
 {
   meta = {
     category = "Files";
-    description = "Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account \"admin\" is for emergencies (single sign-on signs VPN users in).";
+    description = "Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account \"admin\" is for emergencies (single sign-on signs VPN users in): its password is `nixlab secrets get nextcloud_admin_account_password`.";
     homepage = "https://nextcloud.com";
     # Its page in docs/: signing in, backups, moving from the built-in one.
     guide = "./nextcloud.md";
@@ -30,6 +30,8 @@
         start = [
           "nextcloud-setup.service"
           "nextcloud-restored.service"
+          # (The dump's admin password may not be the secret's.)
+          "nextcloud-admin-password.service"
           "phpfpm-nextcloud.service"
           "nextcloud-cron.timer"
         ];
@@ -40,6 +42,9 @@
       "/index.php/apps/user_oidc/code"
     ];
   };
+  # The admin account's password: generated (the Secret nextcloud-admin-account,
+  # the value nextcloud_admin_account_password), its file app.secretFiles.admin-account.password.
+  secrets.admin-account.password.generate = 24;
   settings.dataSize = lib.mkOption {
     type = lib.types.str;
     default = "50Gi";
@@ -57,7 +62,7 @@
     noBackup = [ "/var/lib/postgresql" ];
     # Its module has no nextcloud.service: PHP-FPM runs Nextcloud (nginx in
     # front, oneshots for setup and cron). What its backup stops and
-    # nixlab exec enters.
+    # nixlab logs shows.
     unit = "phpfpm-nextcloud";
     nixos =
       app:
@@ -74,7 +79,8 @@
           config = {
             dbtype = "pgsql";
             adminuser = "admin";
-            adminpassFile = "/var/lib/nextcloud/admin-password";
+            # The generated secret (secrets.admin-account.password), where it runs.
+            adminpassFile = app.secretFiles.admin-account.password;
           };
           settings = {
             overwriteprotocol = "https";
@@ -157,21 +163,59 @@
           ))
         ];
 
-        # The admin password: made once, kept with the files.
+        # The admin password is the secret's (adminpassFile), which setup
+        # only reads when it installs Nextcloud: at every start after it,
+        # an admin password that isn't the secret's (an install from
+        # before, which made its own; a restored dump; a new value) is set
+        # to it, so `nixlab secrets get nextcloud_admin_account_password` is always
+        # the one. Checked with Nextcloud's own user manager (no login
+        # attempt logged); a check that can't run sets it anyway. The
+        # password is never on a command line or in the journal. Again
+        # when PHP-FPM restarts (natively, a new value restarts it).
         systemd.services.nextcloud-admin-password = {
-          description = "Make Nextcloud's admin password";
-          before = [ "nextcloud-setup.service" ];
-          requiredBy = [ "nextcloud-setup.service" ];
+          description = "Keep Nextcloud's admin password the secret's";
+          after = [ "nextcloud-setup.service" ];
+          requires = [ "nextcloud-setup.service" ];
+          before = [ "phpfpm-nextcloud.service" ];
+          partOf = [ "phpfpm-nextcloud.service" ];
           wantedBy = [ "multi-user.target" ];
-          path = [ pkgs.coreutils ];
-          serviceConfig.Type = "oneshot";
-          script = ''
-            f=${cfg.config.adminpassFile}
-            if [ ! -s "$f" ]; then
-              mkdir -p "$(dirname "$f")"
-              (umask 077; head -c 24 /dev/urandom | base64 | tr -d '/+=' > "$f")
-            fi
-          '';
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            User = "nextcloud";
+            Group = "nextcloud";
+            LoadCredential = "admin-password:${cfg.config.adminpassFile}";
+          };
+          script =
+            let
+              user = cfg.config.adminuser;
+              php = lib.getExe config.services.phpfpm.pools.nextcloud.phpPackage;
+              webroot = config.services.nginx.virtualHosts.${cfg.hostName}.root;
+              # Exits 0 when it's the password, 1 when it isn't.
+              check = pkgs.writeText "nextcloud-admin-password-check.php" ''
+                <?php
+                require_once getcwd() . '/lib/base.php';
+                $pass = rtrim(file_get_contents(getenv('CREDENTIALS_DIRECTORY') . '/admin-password'), "\n");
+                $users = \OCP\Server::get(\OCP\IUserManager::class);
+                $ok = method_exists($users, 'checkPasswordNoLogging')
+                  ? $users->checkPasswordNoLogging(${builtins.toJSON user}, $pass)
+                  : $users->checkPassword(${builtins.toJSON user}, $pass);
+                exit($ok === false ? 1 : 0);
+              '';
+            in
+            ''
+              set -u
+              if (cd ${webroot} && NEXTCLOUD_CONFIG_DIR=${cfg.datadir}/config ${php} -f ${check}) >/dev/null 2>&1; then
+                echo "The admin password is the secret's"
+              else
+                echo "Setting the admin password to the secret's (nextcloud_admin_account_password)"
+                OC_PASS="$(<"$CREDENTIALS_DIRECTORY/admin-password")" USER=nextcloud \
+                  ${occ} user:resetpassword --password-from-env ${lib.escapeShellArg user}
+              fi
+              # The password installs from before made themselves: no
+              # longer the one.
+              rm -f /var/lib/nextcloud/admin-password || true
+            '';
         };
 
         # The database's dump, for backups: the live files change while
@@ -185,6 +229,9 @@
           path = [ pg ];
           serviceConfig = {
             Type = "oneshot";
+            # A local dump takes minutes; one still going after an hour
+            # (when the next is due) is stopped.
+            TimeoutStartSec = "1h";
             User = "postgres";
             Group = "postgres";
             StateDirectory = "nextcloud-dumps";

@@ -25,7 +25,11 @@
     steps = [
       {
         desc = "nixlab help lists every command";
-        succeed = "nixlab help > out && for c in init doctor install add-node netboot reinstall unlock wake upgrade status exec logs new-app add-wg-user secrets rekey render update; do grep -qE \"^  $c \" out || exit 1; done";
+        succeed = "nixlab help > out && for c in start doctor install add-node replace-node remove-node promote netboot reinstall unlock wake upgrade status logs new-app add-wg-user secrets rekey render update; do grep -qE \"^  $c \" out || exit 1; done";
+      }
+      {
+        desc = "init and routes are hidden from the list, and still commands (with their --help)";
+        succeed = "! grep -qE '^  (init|routes) ' out && nixlab init --help | grep -c '^Usage: nixlab init' >/dev/null && nixlab routes --help | grep -c 'nixlab status --offline' >/dev/null";
       }
       {
         desc = "no command: the list";
@@ -64,6 +68,7 @@
         vars = import ../../template/vars.nix;
         mode = "library";
       }).update
+      pkgs.nixfmt
     ];
     # It reads the charts with nix eval (offline here: it finds no updates).
     setup = ''
@@ -74,6 +79,18 @@
       {
         desc = "update runs in nixlab's repository";
         succeed = "out=$(nixlab-update list 2>err); [[ $out == '['*']' ]]; [ \"$(grep -c 'Run this from the root' err)\" = 0 ]";
+      }
+      # A Gateway API release that can't be downloaded (offline here) leaves
+      # its pin and CRDs as they were.
+      {
+        desc = "update: a Gateway API release that can't be downloaded keeps its pin";
+        succeed = "cp pins/gateway-api.nix pins/gateway-api-crds.yaml .. && ! nixlab-update _pin-gateway-api 9.9.9 2>/dev/null && cmp pins/gateway-api.nix ../gateway-api.nix && cmp pins/gateway-api-crds.yaml ../gateway-api-crds.yaml";
+      }
+      # pins/chart-images.nix as the update tool writes it: sorted, in nix
+      # fmt's style, each image with its digest.
+      {
+        desc = "update: writes pins/chart-images.nix sorted and formatted";
+        succeed = "d=sha256:$(printf '%064d' 1); printf 'quay.io/b/c:v1 %s\\nlonghornio/a:v2 %s\\n' $d $d | nixlab-update _write-chart-images && nixfmt --check pins/chart-images.nix && [ \"$(grep -oE '\"[^\"]+\" = \"[^\"]+\"' pins/chart-images.nix | tr '\\n' ,)\" = \"\\\"longhornio/a:v2\\\" = \\\"$d\\\",\\\"quay.io/b/c:v1\\\" = \\\"$d\\\",\" ]";
       }
     ];
   };

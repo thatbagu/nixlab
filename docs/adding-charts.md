@@ -40,7 +40,7 @@ nixlab.webApp {
 }
 ```
 
-Preview with `nixlab render` (output in `./result/uptime-kuma`), then commit and push. A few minutes later it's at `https://uptime-kuma.<your domain>`.
+Preview it with `nixlab render` (output in `./result/uptime-kuma`). `new-app` commits the file and pushes it: in a terminal it asks first, so you can say no, adjust the file and commit it yourself (`--no-commit` does the same). A few minutes after the push it's at `https://uptime-kuma.<your domain>`.
 
 ### What you get
 
@@ -111,7 +111,7 @@ VPN peers in the `admin` group reach lan apps; for other groups, add `vars.nginx
 
 ### Apps are isolated from each other
 
-**In short.** Each app's namespace lets in its own pods, the gateway (if it has a route), the VPN (vpn apps), the status page and monitoring, and nothing else. What the render shows must get in is let in **automatically**: the Kubernetes API server, for a chart's webhook, and anyone, for a LoadBalancer or NodePort Service with `externalTrafficPolicy` Cluster. For one app to call another, say so on the caller, once: `calls = [ "postgres" ];` (`apps.<name>.calls` in `vars.nix`), or on the callee: `allowFrom = [ "homepage" ];`, both by app name. `isolation = false` turns it off for one app. `nixlab routes` shows each namespace's isolation and who gets in, and `nixlab status` how many connections it refused in the last hour.
+**In short.** Each app's namespace lets in its own pods, the gateway (if it has a route), the VPN (vpn apps), the status page and monitoring, and nothing else. What the render shows must get in is let in **automatically**: the Kubernetes API server, for a chart's webhook, and anyone, for a LoadBalancer or NodePort Service with `externalTrafficPolicy` Cluster. For one app to call another, say so on the caller, once: `calls = [ "postgres" ];` (`apps.<name>.calls` in `vars.nix`), or on the callee: `allowFrom = [ "homepage" ];`, both by app name. `isolation = false` turns it off for one app. `nixlab status --offline` shows each namespace's isolation and who gets in, and `nixlab status` how many connections it refused in the last hour.
 
 `exposure` decides who reaches an app from outside the cluster. Inside it, each app's namespace lets in only what needs it, so an app that's broken into can't move on to your other apps or their databases. Every namespace an app helper renders an app in (`webApp`, `app` and `composeApp` on Kubernetes, `chartApp`, `database`, catalog apps on Kubernetes, nixlab's own status page and login) gets a NetworkPolicy, `nixlab-isolation-<app>`, that selects all its pods and lets in only:
 
@@ -152,7 +152,7 @@ or on the called app, for callers you don't write yourself: `allowFrom = [ "home
 - **Something else must reach the app** (a node's host-network process on another node, a LoadBalancer with `Local`): add a NetworkPolicy of your own in `extraResources`, or `isolation = false` (`apps.<name>.isolation = false`) opens the app's namespace to every pod and node. `networkPolicies.enable = false` in `vars.nix` turns the policies off for the whole lab.
 - **Enforced by** k3s' network policy controller (kube-router) with flannel, by Cilium itself with Cilium (`network.stack`): both are on by default, nothing to set up.
 
-**Seeing what's allowed, and what's refused.** `nixlab routes` ends with a table of every app namespace: its apps, isolation on or off, and who gets in (the gateway, the VPN, the status page, monitoring, apps by name, the automatic allows). A connection the policies refuse times out (the packet is dropped, not answered). With flannel, every refused connection is in the journal of the node running the pod that refused it: `journalctl -t ulogd` (one line per packet, `SRC=` the caller's address, `DST=` and `DPT=` the pod and port; at most 10 a minute per pod; lines starting `DROP by policy` are kube-router's notes per policy, written also for packets another policy then lets in, not refusals), and `nixlab status` counts the last hour's per node. With Cilium, its agent on that node shows them: `kubectl -n kube-system exec <the cilium pod on that node> -- hubble observe --verdict DROPPED` (or `cilium-dbg monitor --type drop`).
+**Seeing what's allowed, and what's refused.** `nixlab status --offline` ends with a table of every app namespace: its apps, isolation on or off, and who gets in (the gateway, the VPN, the status page, monitoring, apps by name, the automatic allows). A connection the policies refuse times out (the packet is dropped, not answered). With flannel, every refused connection is in the journal of the node running the pod that refused it: `journalctl -t ulogd` (one line per packet, `SRC=` the caller's address, `DST=` and `DPT=` the pod and port; at most 10 a minute per pod; lines starting `DROP by policy` are kube-router's notes per policy, written also for packets another policy then lets in, not refusals), and `nixlab status` counts the last hour's per node. With Cilium, its agent on that node shows them: `kubectl -n kube-system exec <the cilium pod on that node> -- hubble observe --verdict DROPPED` (or `cilium-dbg monitor --type drop`).
 
 ## Requiring a login
 
@@ -202,7 +202,7 @@ nixlab.webApp {
 }
 ```
 
-To list every app's address, where it runs and whether it's backed up from your repository, without the cluster: `nix run .#routes`.
+To list every app's address, where it runs and whether it's backed up from your repository, without the cluster: `nixlab status --offline`.
 
 ## Devices (Zigbee sticks, serial adapters)
 

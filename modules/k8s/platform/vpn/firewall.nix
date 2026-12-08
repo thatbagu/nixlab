@@ -23,7 +23,7 @@ in
     PostUp = iptables -C FORWARD -i wg0 -j ACCEPT 2>/dev/null || iptables -A FORWARD -i wg0 -j ACCEPT
     PostUp = iptables -C FORWARD -o wg0 -j ACCEPT 2>/dev/null || iptables -A FORWARD -o wg0 -j ACCEPT
     PostUp = iptables -t nat -C POSTROUTING -s ${vars.vpn.subnet} ! -d ${vars.vpn.subnet} -j MASQUERADE 2>/dev/null || iptables -t nat -A POSTROUTING -s ${vars.vpn.subnet} ! -d ${vars.vpn.subnet} -j MASQUERADE
-    PostUp = iptables -C INPUT -p udp --dport 51820 -j ACCEPT 2>/dev/null || iptables -A INPUT -p udp --dport 51820 -j ACCEPT
+    PostUp = iptables -C INPUT -p udp --dport ${toString vpn.port} -j ACCEPT 2>/dev/null || iptables -A INPUT -p udp --dport ${toString vpn.port} -j ACCEPT
 
     # Per-peer restrictions (see peerFirewall): the chain, emptied if it's
     # left from a run before.
@@ -34,7 +34,7 @@ in
     PostDown = iptables -D FORWARD -i wg0 -j ACCEPT
     PostDown = iptables -D FORWARD -o wg0 -j ACCEPT
     PostDown = iptables -t nat -D POSTROUTING -s ${vars.vpn.subnet} ! -d ${vars.vpn.subnet} -j MASQUERADE
-    PostDown = iptables -D INPUT -p udp --dport 51820 -j ACCEPT
+    PostDown = iptables -D INPUT -p udp --dport ${toString vpn.port} -j ACCEPT
     PostDown = iptables -D FORWARD -i wg0 -j ${chain}
     PostDown = iptables -F ${chain}
     PostDown = iptables -X ${chain}

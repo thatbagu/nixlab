@@ -1,9 +1,8 @@
 { lib, userVars }:
 
-# Kubernetes Secrets made from secrets.yaml by the nixlab-secrets app
-# (modules/k8s/platform/core/secrets.nix), in the cluster.
-# They never go through git/Argo CD. Entries targeting the same secretName are
-# merged key by key.
+# Which Kubernetes Secrets the lab needs, and their keys: each one is
+# SOPS-encrypted in git (modules/k8s/platform/core/secrets.nix). Entries
+# targeting the same secretName are merged key by key.
 let
   vars = userVars._nixlab.derived;
   enabledUsers = lib.filterAttrs (_: user: user.enabled) vars.wireguardUsers;
@@ -11,6 +10,10 @@ let
   # Pi-hole's admin password: which Secret is the lab's DNS' decision
   # (modules/core/dns adminSecret), the same for both runtimes.
   piholeAdmin = (import ../../core/dns { inherit lib; }).adminSecret vars;
+  # The VPN's keys' Secret and Alertmanager's notification Secret: theirs to
+  # name (modules/core/vpn keySecret, modules/core/monitoring secretName).
+  wgSecret = (import ../../core/vpn { inherit lib; }).keySecret;
+  notificationsSecret = (import ../../core/monitoring { inherit lib; }).secretName;
   # One key of a Secret, from a value in the secrets files.
   entry = namespace: secretName: secretKey: sopsSecretName: {
     inherit
@@ -34,12 +37,12 @@ lib.optional (vars.layers.pihole || vars.core.pihole.node != null) (
 # on the clients).
 ++ lib.optionals (vars.layers.vpn || vars.nativeVpn) (
   [
-    (entry ns.wireguard "wireguard-secrets" "server-public-key" "wireguard_server_public_key")
-    (entry ns.wireguard "wireguard-secrets" "wg-server-endpoint" "wireguard_server_endpoint")
-    (entry ns.wireguard "wireguard-secrets" "server-private-key" "wireguard_server_private_key")
+    (entry ns.wireguard wgSecret "server-public-key" "wireguard_server_public_key")
+    (entry ns.wireguard wgSecret "wg-server-endpoint" "wireguard_server_endpoint")
+    (entry ns.wireguard wgSecret "server-private-key" "wireguard_server_private_key")
   ]
   ++ lib.mapAttrsToList (
-    _: user: entry ns.wireguard "wireguard-secrets" user.publicKeySecret user.publicKeySecret
+    _: user: entry ns.wireguard wgSecret user.publicKeySecret user.publicKeySecret
   ) enabledUsers
 )
 # Cloudflare API token (cert-manager DNS-01, ExternalDNS, DDNS), only when the
@@ -71,7 +74,7 @@ lib.optional (vars.layers.pihole || vars.core.pihole.node != null) (
     inherit (vars.monitoring) alerts;
     notify =
       enabled: key: sops:
-      lib.optional enabled (entry ns.monitoring "alertmanager-notifications" key sops);
+      lib.optional enabled (entry ns.monitoring notificationsSecret key sops);
   in
   [
     {

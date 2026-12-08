@@ -186,6 +186,8 @@ lib.mkMerge [
 
 `nix run .#secrets -- sync` generates the password.
 
+The database always has the Secret's password. Postgres itself only reads it when it creates the database, so at every start an init container sets the role's password to the Secret's (`ALTER ROLE`, on a private socket of a server that logs no statements; the password goes from the mounted Secret file into psql, never onto a command line or into a log). A new password (`nixlab secrets set myapp_myapp-db_password --generate`, or a Secret file generated anew) changes the encrypted file, which restarts the database and the apps that read its Secret (their `nixlab.dev/secrets-hash`): they all come back with the new one, nothing to do in the database.
+
 In the app's namespace, the app reaches it (pods of the same namespace always do). A database in a namespace of its own lets in no other pod: name it in the app's `calls` (`calls = [ "myapp-db" ];`), or the app in its `allowFrom` (`allowFrom = [ "myapp" ];`). `isolation = false` opens its namespace to every pod.
 
 ## Writing the module yourself
@@ -380,6 +382,6 @@ nixlab's own apps (the platform, the status page, ...) live in nixlab, not in yo
 ## Debugging
 
 - **Render fails in CI or locally:** nixidy validates resources against the Kubernetes schema. An error like `The option ... spec.template.spec.foo does not exist` means a misspelled or misplaced field.
-- **App OutOfSync or Degraded:** `kubectl -n argocd get application myapp -o yaml` (see `status.conditions` and `status.operationState`), or the Argo CD UI (`kubectl -n argocd port-forward svc/argocd-server 8080:443`).
-- **Inside the app:** `nixlab exec myapp` opens a shell in it (bash if it has one, else sh), and `nixlab exec myapp <command...>` runs one command there, exiting with its status (`nixlab exec myapp cat /data/config.yml`, `... | nixlab exec myapp psql`). It works wherever the app runs: on Kubernetes (its main container, through a master), in its Podman container on its node, or inside a NixOS module's running service (its user, mounts and environment). `--dry-run` prints what it would run.
+- **App OutOfSync or Degraded:** `kubectl -n argocd get application myapp -o yaml` (see `status.conditions` and `status.operationState`), or the Argo CD UI (`https://argocd.<domain>`).
+- **What the app says:** `nixlab logs myapp` (`-f` to follow, `--since 1h`): its containers' logs on Kubernetes (a NixOS image's journal too), its unit's journal natively (`nixlab logs myapp <unit>` for another of its units).
 - **Secret missing:** `nixlab secrets list` shows what's not set. In the cluster, `kubectl -n argocd get application nixlab-secrets-apps` (Argo CD) or `flux get kustomization nixlab-secrets-apps` (Flux) says why it didn't apply.

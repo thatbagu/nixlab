@@ -25,6 +25,12 @@ let
   vpnOf = lab: coreVpn.for (coreInputs lab);
   dnsOf = lab: coreDns.for (coreInputs lab);
   styleOf = runtime: coreVpn.implementations.${runtime}.firewall;
+  # nixlab's own VPN-only pages (Longhorn's UI without single sign-on):
+  # Kubernetes only.
+  platformVpnHosts =
+    lab:
+    lib.concatMap (r: r.hosts) (lib.filter (r: r.platform && r.exposure == "vpn") (dnsOf lab).routes);
+  ownSites = lab: v: lib.filter (s: !(lib.elem s.host (platformVpnHosts lab))) v.sites;
 
   # What each runtime renders.
   configMap = lab: (object lab "wireguard" "ConfigMap" "wireguard-config").data;
@@ -140,9 +146,16 @@ let
         lib.mapAttrs (_: c: removeAttrs c [ "dns" ]) n.clients
         == lib.mapAttrs (_: c: removeAttrs c [ "dns" ]) k.clients
       ) "${name}: the same client configs (address, AllowedIPs, endpoint)")
+      (is
+        (
+          sites n == sites { sites = ownSites kube k; } && map (s: s.host) n.sites == (dnsOf native).vpnHosts
+        )
+        "${name}: the same VPN-only sites (but nixlab's own pages, Kubernetes only), who each lets in, the names the lab's DNS keeps VPN-only"
+      )
       (is (
-        sites n == sites k && map (s: s.host) n.sites == (dnsOf native).vpnHosts
-      ) "${name}: the same VPN-only sites, who each lets in, the names the lab's DNS keeps VPN-only")
+        lib.all (h: lib.elem h (map (s: s.host) k.sites)) (platformVpnHosts kube)
+        && lib.sort lib.lessThan (map (s: s.host) k.sites) == (dnsOf kube).vpnHosts
+      ) "${name}: on Kubernetes, nixlab's own VPN-only pages are VPN sites too, as its DNS says")
       # Each side renders the shared rules with the one function, in its
       # runtime's style.
       (is (
@@ -321,7 +334,9 @@ in
             }
           ]
           && (lib.head users.sites).upstream == "127.0.0.1:8090"
-          && (lib.head (vpnOf usersKube).sites).upstream == "http://vault.vault.svc.cluster.local:80"
+          &&
+            (lib.head (ownSites usersKube (vpnOf usersKube))).upstream
+            == "http://vault.vault.svc.cluster.local:80"
         )
         "a VPN-only site: its host, who it lets in (the family group's bob), where each runtime proxies to"
       )
@@ -346,9 +361,17 @@ in
       (is (lib.hasInfix "@outside not remote_ip 10.0.100.3\n"
         (master usersNative).services.caddy.virtualHosts."vault.yourdomain.example.com".extraConfig
       ) "natively, the gateway's Caddy lets in whom the site does")
-      (is (
-        (vpnOf labs.default).sites == [ ] && !((configMap labs.default) ? Caddyfile)
-      ) "no VPN-only site and no single sign-on: no Caddy")
+      (is ((vpnOf labs.local-storage).sites == [ ] && !((configMap labs.local-storage) ? Caddyfile))
+        "no VPN-only site and no single sign-on: no Caddy (the lab without Longhorn, whose UI is VPN-only)"
+      )
+      (is
+        (
+          map (s: s.host) (vpnOf labs.default).sites == [ "longhorn.yourdomain.example.com" ]
+          && (lib.head (vpnOf labs.default).sites).sources == [ "10.0.100.2" ]
+          && (configMap labs.default) ? Caddyfile
+        )
+        "Longhorn's UI without single sign-on: a VPN-only site for the admin group (alice), so the VPN's Caddy runs"
+      )
     ]
     ++ lib.concatLists (lib.mapAttrsToList parity pairs)
   );

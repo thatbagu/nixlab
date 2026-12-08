@@ -273,8 +273,9 @@ in
           "nixlab.disks"
           "nixlab.upgrades"
           "nixlab.native-apps"
+          "nixlab.leftovers"
         ]
-      ) "the disks', upgrades' and native apps' alerts on both runtimes")
+      ) "the disks', upgrades', native apps' and removed apps' alerts on both runtimes")
       (is
         (
           let

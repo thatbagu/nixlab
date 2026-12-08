@@ -12,16 +12,19 @@ in
   evaluation_interval = "1m";
   tests = [
     {
-      # Natively: one takeover waiting 40 minutes, one briefly, one that
-      # gave up, one conflict. On Kubernetes: a takeover waiting, a
+      # Natively: one takeover waiting 40 minutes (S3 unreadable), one
+      # briefly, a retire step that keeps failing, a takeover that failed
+      # once, one conflict. On Kubernetes: a takeover waiting, a
       # crash-looping one, a failed retire Job (not another Job).
       interval = "1m";
       input_series = series {
-        "nixlab_handover_waiting{instance=\"n\",app=\"slow\",side=\"native\",role=\"takeover\"}" = "1x40";
+        "nixlab_handover_waiting{instance=\"n\",app=\"slow\",side=\"native\",role=\"takeover\",reason=\"marker-unreadable\"}" =
+          "1x40";
         "nixlab_handover_waiting{instance=\"n\",app=\"quick\",side=\"native\",role=\"takeover\"}" =
           "1x5 0x35";
-        "nixlab_handover_timeout{instance=\"n\",app=\"gave-up\",side=\"native\",role=\"takeover\"}" =
-          "1x40";
+        "nixlab_handover_failed{instance=\"n\",app=\"broken\",side=\"native\",role=\"retire\"}" = "1x40";
+        "nixlab_handover_failed{instance=\"n\",app=\"blip\",side=\"native\",role=\"takeover\"}" =
+          "1x3 0x37";
         "nixlab_handover_conflict{instance=\"n\",app=\"both\",side=\"native\",role=\"takeover\"}" = "1x40";
         "kube_pod_init_container_status_running{namespace=\"w\",pod=\"w-1\",container=\"nixlab-handover\"}" =
           "1x40";
@@ -64,8 +67,14 @@ in
           ];
         }
         {
-          eval_time = "30m";
-          alertname = "NixlabHandoverStuck";
+          # Not yet at 25 minutes.
+          eval_time = "25m";
+          alertname = "NixlabHandoverWaiting";
+          exp_alerts = [ ];
+        }
+        {
+          eval_time = "35m";
+          alertname = "NixlabHandoverWaiting";
           exp_alerts = [
             (alert
               {
@@ -74,23 +83,11 @@ in
                 app = "slow";
                 side = "native";
                 role = "takeover";
+                reason = "marker-unreadable";
               }
               {
-                summary = "slow on n has waited 25 minutes for its data from Kubernetes";
-                description = "Its takeover (systemctl status nixlab-handover-slow) waits for the retire Job in its namespace to hand its data over; after 30 minutes the app starts empty. ${docs}.";
-              }
-            )
-            (alert
-              {
-                severity = "critical";
-                instance = "n";
-                app = "gave-up";
-                side = "native";
-                role = "takeover";
-              }
-              {
-                summary = "gave-up on n started EMPTY: its data never came from Kubernetes";
-                description = "Its data is still on the other side and in its backups. Stop the app, empty its state, fix the retire Job, and restart nixlab-handover-gave-up. ${docs}.";
+                summary = "slow on n has waited 30 minutes for its data, and doesn't start (marker-unreadable)";
+                description = "retire-pending: the other side hasn't handed it over (its retire Job: kubectl -n <namespace> get jobs -l nixlab.dev/handover=retire). marker-unreadable or backups-unreadable: S3 can't be read (reachable? the keys?). backups-without-marker: it has backups but nobody says where its data is: restore them (nixlab-restore), or start it empty with apps.slow.fresh = true. journalctl -u nixlab-handover-slow says more. ${docs}.";
               }
             )
             (alert
@@ -101,8 +98,27 @@ in
                 container = "nixlab-handover";
               }
               {
-                summary = "w/w-1 has waited 25 minutes for its data from its native node";
-                description = "Its takeover waits for the node's retire step (systemctl status nixlab-handover-retire-<app> on the app's node); after 30 minutes it starts empty (kubectl logs -c nixlab-handover says so). ${docs}.";
+                summary = "w/w-1 has waited 30 minutes for its data, and doesn't start";
+                description = "Why: kubectl -n w logs w-1 -c nixlab-handover (its native node's retire step not done: systemctl status nixlab-handover-retire-<app> there; S3 unreadable; backups but no marker). ${docs}.";
+              }
+            )
+          ];
+        }
+        {
+          eval_time = "30m";
+          alertname = "NixlabHandoverStuck";
+          exp_alerts = [
+            (alert
+              {
+                severity = "warning";
+                instance = "n";
+                app = "broken";
+                side = "native";
+                role = "retire";
+              }
+              {
+                summary = "The handover retire of broken on n keeps failing";
+                description = "It's tried again, less and less often, but fails: journalctl -u nixlab-handover-broken (the takeover: the app doesn't start meanwhile) or -u nixlab-handover-retire-broken (the retire step). ${docs}.";
               }
             )
             (alert

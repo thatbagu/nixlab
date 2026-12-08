@@ -423,6 +423,11 @@ in
           esac
         done
         set -- "''${args[@]}"
+        # Repositories named in $FAKE_S3/.down can't be reached (S3 down).
+        if grep -qx "''${repo##*/}" "$FAKE_S3/.down" 2>/dev/null; then
+          echo "Fatal: unable to open config file: Get \"https://s3.example/\": connection refused" >&2
+          exit 1
+        fi
         next() { n=$(( $(cat "$FAKE_S3/.n" 2>/dev/null || echo 0) + 1 )); echo $n > "$FAKE_S3/.n"; echo "snap$n"; }
         case "$1" in
           cat) [ -e "$repo/config" ] || { echo "Fatal: repository does not exist" >&2; exit 10; } ;;
@@ -487,18 +492,30 @@ in
           ];
         }
       );
-      nativeTakeover = lib.getExe (
-        mk "native-takeover" {
-          role = "takeover";
-          side = "native";
-          paths = [
+      # As on the node: it holds by exiting 4, and leaves a status line and
+      # a retry file.
+      nativeTakeoverWith =
+        args:
+        lib.getExe (
+          mk "native-takeover" (
             {
-              dir = "native/app";
-              repo = "ns-app-data";
+              role = "takeover";
+              side = "native";
+              holdExit = true;
+              statusDir = "status";
+              paths = [
+                {
+                  dir = "native/app";
+                  repo = "ns-app-data";
+                }
+              ];
             }
-          ];
-        }
-      );
+            // args
+          )
+        );
+      nativeTakeover = nativeTakeoverWith { };
+      # Waiting longer before it holds: for S3 coming back meanwhile.
+      patientTakeover = nativeTakeoverWith { wait = 15; };
       nativeRetire = lib.getExe (
         mk "native-retire" {
           role = "retire";
@@ -526,7 +543,18 @@ in
       );
       metric = "metrics/handover-app";
       marker = "$FAKE_S3/ns-app.handover/snaps/$(cat $FAKE_S3/ns-app.handover/latest)/marker";
-      fresh = "rm -rf $FAKE_S3 kube native metrics calls; mkdir -p $FAKE_S3 kube/data native/app";
+      fresh = "rm -rf $FAKE_S3 kube native metrics status calls; mkdir -p $FAKE_S3 kube/data native/app";
+      # The app's backups (no marker), in the repository of its path.
+      backups =
+        repo: dir:
+        "restic -r ${base}/${repo} init; echo x > ${dir}/f; (cd ${dir} && restic -r ${base}/${repo} backup --json . >/dev/null); rm ${dir}/f";
+      # The marker, written as the other side would.
+      markerSays =
+        m:
+        "restic -r ${base}/ns-app.handover init; printf '${m}' | restic -r ${base}/ns-app.handover backup --stdin --stdin-filename marker >/dev/null";
+      waitingFor =
+        side: reason:
+        "grep -qx 'nixlab_handover_waiting{app=\"app\",side=\"${side}\",role=\"takeover\",reason=\"${reason}\"} 1' ${metric}-takeover.prom";
     in
     testLib.mkSandboxTest {
       name = "handover-scripts";
@@ -556,7 +584,9 @@ in
           succeed = ''
             echo hello > kube/data/file
             ${kubeRetire}
-            grep -qx side=native ${marker} && grep -qx from=kubernetes ${marker} && grep -qx taken=0 ${marker}
+            grep -qx side=native ${marker}
+            grep -qx from=kubernetes ${marker}
+            grep -qx taken=0 ${marker}
             grep -q '^snap=ns-app-data:snap' ${marker}
             [ "$(cat kube/data/.nixlab-retired)" = "$(sed -n 's/^id=//p' ${marker})" ]
           '';
@@ -580,7 +610,10 @@ in
             echo again > kube/data/file; ${kubeRetire}
             echo mine > native/app/file
             rc=0; ${nativeTakeover} 2>err || rc=$?
-            [ $rc = 3 ] && grep -q CONFLICT err && [ "$(cat native/app/file)" = mine ]
+            [ $rc = 3 ]
+            grep -q CONFLICT err
+            [ "$(cat native/app/file)" = mine ]
+            grep -q '^app takeover conflict ' status/app.takeover
             grep -qx 'nixlab_handover_conflict{app="app",side="native",role="takeover"} 1' ${metric}-takeover.prom
             grep -qx taken=0 ${marker}
           '';
@@ -591,7 +624,9 @@ in
             ${fresh}; echo new > kube/data/file; ${kubeRetire}; ${nativeTakeover}
             rm kube/data/.nixlab-retired
             rc=0; ${kubeTakeover} 2>err || rc=$?
-            [ $rc = 3 ] && grep -q 'older than that' err && [ "$(cat kube/data/file)" = new ]
+            [ $rc = 3 ]
+            grep -q 'older than that' err
+            [ "$(cat kube/data/file)" = new ]
           '';
         }
         {
@@ -603,17 +638,128 @@ in
           succeed = "( sleep 1; ${kubeRetire} ) & ${nativeTakeover}; wait; [ \"$(cat native/app/file)\" = old ]";
         }
         {
-          desc = "no marker, but backups elsewhere: it waits, then starts empty, loudly";
+          desc = "no marker, but backups elsewhere: it waits, then holds, and never starts empty (on Kubernetes it waits on)";
           succeed = ''
-            ${fresh}; restic -r ${base}/ns-app-data init; echo x > kube/data/f; (cd kube/data && restic -r ${base}/ns-app-data backup --json . >/dev/null); rm kube/data/f
-            ${kubeTakeover} 2>err
-            grep -q 'TIMED OUT' err && [ -z "$(ls -A kube/data)" ]
-            grep -qx 'nixlab_handover_timeout{app="app",side="kubernetes",role="takeover"} 1' ${metric}-takeover.prom
+            ${fresh}; ${backups "ns-app-data" "kube/data"}
+            rc=0; timeout 8 ${kubeTakeover} 2>err || rc=$?
+            [ $rc = 124 ]
+            grep -q 'HELD after 3 seconds: it has backups but no marker' err
+            [ -z "$(ls -A kube/data)" ]
+            ${waitingFor "kubernetes" "backups-without-marker"}
+            [ ! -e $FAKE_S3/ns-app.handover ]
+          '';
+        }
+        {
+          desc = "natively it holds by exiting 4 (systemd tries again), with a status line and a retry file for the unit";
+          succeed = ''
+            ${fresh}; ${backups "ns-app-data" "native/app"}
+            rc=0; ${nativeTakeover} 2>err || rc=$?
+            [ $rc = 4 ]
+            [ -z "$(ls -A native/app)" ]
+            ${waitingFor "native" "backups-without-marker"}
+            grep -qx 'nixlab_handover_failed{app="app",side="native",role="takeover"} 0' ${metric}-takeover.prom
+            [ "$(cat status/app.takeover)" = "app takeover held backups-without-marker" ]
+            [ -e status/app.takeover.retry ]
           '';
         }
         {
           desc = "the old native layout's backups count too";
-          succeed = "${fresh}; restic -r ${base}/ns-app init; echo x > native/app/f; (cd native/app && restic -r ${base}/ns-app backup --json . >/dev/null); rm native/app/f; ${kubeTakeover} 2>err; grep -q 'TIMED OUT' err";
+          succeed = "${fresh}; ${backups "ns-app" "native/app"}; rc=0; ${nativeTakeover} 2>err || rc=$?; [ $rc = 4 ] && ${waitingFor "native" "backups-without-marker"}";
+        }
+        {
+          desc = "the marker can't be read (S3 down), nothing here: it holds, saying so, and writes no marker";
+          succeed = ''
+            ${fresh}; echo ns-app.handover > $FAKE_S3/.down
+            rc=0; ${nativeTakeover} 2>err || rc=$?
+            [ $rc = 4 ]
+            grep -q "the handover marker can't be read" err
+            ${waitingFor "native" "marker-unreadable"}
+            [ -z "$(ls -A native/app)" ]
+            [ ! -e $FAKE_S3/ns-app.handover ]
+          '';
+        }
+        {
+          desc = "the marker can't be read while a handover waits for this side: restored once S3 is back";
+          succeed = ''
+            ${fresh}; echo data > kube/data/file; ${kubeRetire}
+            echo ns-app.handover > $FAKE_S3/.down
+            ( sleep 3; rm $FAKE_S3/.down ) &
+            ${patientTakeover} 2>err; wait
+            grep -q "the handover marker can't be read" err
+            [ "$(cat native/app/file)" = data ]
+            grep -qx taken=1 ${marker}
+            grep -qx 'nixlab_handover_waiting{app="app",side="native",role="takeover"} 0' ${metric}-takeover.prom
+          '';
+        }
+        {
+          desc = "no marker and the backups can't be read: it holds (it can't tell they're empty)";
+          succeed = ''
+            ${fresh}; ${backups "ns-app-data" "native/app"}; echo ns-app-data > $FAKE_S3/.down
+            rc=0; ${nativeTakeover} 2>err || rc=$?
+            [ $rc = 4 ]
+            grep -q "its backups can't be read" err
+            ${waitingFor "native" "backups-unreadable"}
+            [ -z "$(ls -A native/app)" ]
+          '';
+        }
+        {
+          desc = "the marker says the data is on the other side, whose retire never comes: it holds";
+          succeed = ''
+            ${fresh}; ${markerSays "side=kubernetes\nfrom=kubernetes\nid=x\ntaken=1\n"}
+            rc=0; ${nativeTakeover} 2>err || rc=$?
+            [ $rc = 4 ]
+            grep -q "hasn't handed it over yet" err
+            ${waitingFor "native" "retire-pending"}
+            [ -z "$(ls -A native/app)" ]
+          '';
+        }
+        {
+          desc = "on Kubernetes, held, it goes on looking (less often), and restores when the handover comes";
+          succeed = ''
+            ${fresh}; echo late > native/app/file
+            ${markerSays "side=native\nfrom=native\nid=x\ntaken=1\n"}
+            ( sleep 5; ${nativeRetire} ) &
+            timeout 30 ${kubeTakeover} 2>err; wait
+            grep -q 'HELD after 3 seconds' err
+            [ "$(cat kube/data/file)" = late ]
+            grep -qx taken=1 ${marker}
+          '';
+        }
+        {
+          desc = "a restore that fails: the run fails (the app doesn't start), and the next one restores";
+          succeed = ''
+            ${fresh}; echo data > kube/data/file; ${kubeRetire}
+            echo ns-app-data > $FAKE_S3/.down
+            rc=0; ${nativeTakeover} 2>err || rc=$?
+            [ $rc = 1 ]
+            grep -q 'FAILED (exit 1)' err
+            grep -qx 'nixlab_handover_failed{app="app",side="native",role="takeover"} 1' ${metric}-takeover.prom
+            [ "$(cat status/app.takeover)" = "app takeover failed exit 1" ]
+            [ -e status/app.takeover.retry ]
+            [ ! -e native/app/file ]
+            grep -qx taken=0 ${marker}
+            rm $FAKE_S3/.down
+            ${nativeTakeover}
+            [ "$(cat native/app/file)" = data ]
+            grep -qx taken=1 ${marker}
+            grep -qx 'nixlab_handover_failed{app="app",side="native",role="takeover"} 0' ${metric}-takeover.prom
+          '';
+        }
+        {
+          desc = "a retire that fails (S3 down): no marker, no stamp, it says so; the next run hands over";
+          succeed = ''
+            ${fresh}; echo d > kube/data/file; echo ns-app-data > $FAKE_S3/.down
+            rc=0; ${kubeRetire} 2>err || rc=$?
+            [ $rc = 1 ]
+            grep -qx 'nixlab_handover_failed{app="app",side="kubernetes",role="retire"} 1' ${metric}-retire.prom
+            [ ! -e kube/data/.nixlab-retired ]
+            [ ! -e $FAKE_S3/ns-app.handover/latest ]
+            rm $FAKE_S3/.down
+            ${kubeRetire}
+            grep -qx side=native ${marker}
+            [ -e kube/data/.nixlab-retired ]
+            grep -qx 'nixlab_handover_failed{app="app",side="kubernetes",role="retire"} 0' ${metric}-retire.prom
+          '';
         }
         {
           desc = "a handover arriving while it waits is restored";

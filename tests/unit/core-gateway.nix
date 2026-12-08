@@ -241,7 +241,9 @@ let
       )
       (is (
         ownHosts [ "lan" "public" ] n.routes == ownHosts [ "lan" "public" ] k.routes
-        && n.vpnHosts == k.vpnHosts
+        # (nixlab's own vpn pages, Longhorn's UI without single sign-on, are
+        # Kubernetes' only.)
+        && ownHosts [ "vpn" ] n.routes == ownHosts [ "vpn" ] k.routes
         && n.publicHosts == k.publicHosts
       ) "${name}: the same routed, VPN-only and public hosts")
       (is (
@@ -372,13 +374,13 @@ in
         .spec.service.loadBalancerSourceRanges == (gwOf labs.cilium-gateway).lanSources
       ) "Cilium's lan Gateway lets in the lan sources")
       (is (
-        labs.exposure.nixidyEnv.config.nixlab.gateway.vpnHosts == exposure.vpnHosts
-        &&
-          exposure.vpnHosts == [
-            (host "fam")
-            (host "natvpn")
-            (host "vault")
-          ]
+        exposure.vpnHosts == [
+          (host "fam")
+          # Longhorn's UI, without single sign-on (web-uis.nix).
+          (host "longhorn")
+          (host "natvpn")
+          (host "vault")
+        ]
       ) "the VPN-only hosts the platform keeps out of the gateway (ExternalDNS, the edge proxy)")
     ]
     ++ kubeRendered "exposure" labs.exposure

@@ -30,6 +30,9 @@ let
         fi
         ;;
       *"create namespace"*) echo "apiVersion: v1" ;;
+      # Longhorn's first sync went through.
+      *"applications.argoproj.io longhorn -o json"*)
+        echo '{"status": {"sync": {"status": "Synced"}, "health": {"status": "Healthy"}}}' ;;
       *"-o json"*) echo '{}' ;;
       *" -f -"* | *"/dev/stdin"*) cat >/dev/null ;;
     esac

@@ -218,14 +218,13 @@
             let
               src = lab.nixidyEnv.config.nixlab.secrets.values.myapp_myapp-db_password.source;
             in
-            removeAttrs src [ "database" ] == {
+            src == {
               generate = "hex";
               length = 32;
             }
-            && lib.hasInfix "ALTER USER app PASSWORD" src.database
           )
         )
-        "its password is a generated Secret (nix run .#secrets -- sync), which says how to change it in the database"
+        "its password is a generated Secret (nix run .#secrets -- sync); no `database` hint: a new one applies itself"
       )
       (is (
         !(lab.nixidyEnv.config.applications ? myapp-db-dump)
