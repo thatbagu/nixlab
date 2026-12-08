@@ -9,7 +9,7 @@
 | a NixOS setting on every node | `overrides.nixos` | `vars.nix` |
 | anything else on the nodes (packages, services, users, `lib.mkForce`) | `extraNixosModules` | `flake.nix` |
 | anything else about an app (objects, transforms, a function of the config) | an app module in `apps/`, or `extraAppModules` | `apps/`, `flake.nix` |
-| a platform chart's version | a pin in `charts/` with the same path | `charts/` |
+| a platform chart's version | a pin in `pins/default.nix` with the same name | `pins/default.nix` |
 | settings of your own, typed like nixlab's | `extraVarsModules` | `flake.nix` |
 | where your files live | `mkFlake`'s paths, or `lib.mkNixlab` | `flake.nix` |
 
@@ -101,20 +101,22 @@ An app module in `apps/` can do the same as `extraAppModules` (set `applications
 
 ## Holding back a platform chart
 
-nixlab pins every chart it uses in its `pins/charts/<repo>/<chart>/default.nix`. A file at the same path in your repo's `charts/` replaces nixlab's pin, e.g. to stay on a Traefik version while you check something:
+nixlab pins every chart it uses in its `pins/default.nix`, as `charts."<repo>/<chart>"`. An entry with the same name in your repo's `pins/default.nix` replaces nixlab's pin, e.g. to stay on a Traefik version while you check something:
 
 ```nix
-# charts/traefik/traefik/default.nix
+# pins/default.nix
 {
-  repo = "https://traefik.github.io/charts/";
-  chart = "traefik";
-  version = "40.3.0";
-  chartHash = "sha256-...";
-  freeze = true;
+  charts = {
+    "traefik/traefik" = {
+      freeze = true;
+      repo = "https://traefik.github.io/charts/";
+      version = "40.3.0";
+    };
+  };
 }
 ```
 
-`freeze = true` keeps `nixlab update` (and the weekly update) from moving it; with Renovate, also add a rule to your `renovate.json5` that disables updates for it. The first build prints the right `chartHash`. Remove the file to go back to nixlab's version.
+Then `nix run .#fix` writes its hash into `pins/lock.json`. `freeze = true` keeps `nixlab update`, the weekly update and Renovate from moving it. Remove the entry (and run `nix run .#fix`) to go back to nixlab's version.
 
 ## Settings of your own: `extraVarsModules`
 

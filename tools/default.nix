@@ -237,6 +237,16 @@ let
       '';
   };
 
+  # nix run .#fix (nixlab fix): the update tool's fix (tools/update.sh), on
+  # its own: everything that follows from the pins, written again.
+  mkFix =
+    update:
+    mkTool {
+      name = "fix";
+      runtimeInputs = [ update ];
+      text = ''exec nixlab-update fix "$@"'';
+    };
+
   # `nixlab help`, and the docs' CLI reference (docs/cli.md).
   cliCommands =
     tools:
@@ -405,11 +415,21 @@ let
         about = "Update inputs, charts and images";
         details = "One change at a time, each checked; what the weekly CI job runs.";
       }
+      {
+        name = "fix";
+        usage = "nixlab fix";
+        about = "Write again what follows from your pins, and format";
+        details = "After you (or Renovate) changed pins/default.nix: pins/lock.json's hashes, flake.lock following the nixlab release in flake.nix, charts/ moved into pins/ (from before pins/), then nixfmt over every Nix file. The same as nix run .#fix; a check that's out of date says to run it.";
+      }
     ];
 in
 if library then
-  {
+  let
     update = import ./update.nix args;
+  in
+  {
+    inherit update;
+    fix = mkFix update;
     # The tests' Secrets (tests/vm/secrets/k8s/) are made with it too.
     secrets = import ./secrets.nix args;
   }
@@ -440,6 +460,7 @@ else
         }
       );
       update = import ./update.nix args;
+      fix = mkFix tools.update;
       wake = import ./wake.nix args;
       unlock = import ./unlock.nix args;
       rekey = import ./rekey.nix args;

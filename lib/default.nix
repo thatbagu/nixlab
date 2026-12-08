@@ -9,7 +9,7 @@
 #   cron        cron schedules as systemd calendars (cron.nix)
 #   nativeState where a native NixOS-module app keeps its state (native-state.nix)
 #   handover    an app's data between its runtimes: names, scripts (handover.nix)
-#   images      the images nixlab runs (pins/images.nix), imageParts (images.nix)
+#   images      the images nixlab runs, and yours (pins/default.nix), imageParts (images.nix)
 #   webApp, app, composeApp, chartApp, database, ...: apps on the platform
 #               (apps/), given the settings (userVars)
 {
@@ -17,6 +17,8 @@
   userVars ? null,
   # Your catalog entries (mkFlake's extraCatalog), over nixlab's.
   extraCatalog ? null,
+  # Your pins/ (pins/default.nix, pins/lock.json), over nixlab's.
+  userPinsDir ? null,
 }:
 
 let
@@ -27,7 +29,7 @@ let
   cron = import ./cron.nix { inherit lib; };
   nativeState = import ./native-state.nix { inherit lib; };
   handover = import ./handover.nix { inherit lib; };
-  inherit (import ./images.nix { inherit lib; }) images imageParts;
+  inherit (import ./images.nix { inherit lib userPinsDir; }) images imageParts;
   catalog = import ./catalog.nix {
     inherit
       lib

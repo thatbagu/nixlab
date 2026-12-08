@@ -7,6 +7,7 @@
   inputs,
   userVars,
   vars,
+  config,
   appsDir,
   extraAppModules ? [ ],
   extraCatalog,
@@ -19,6 +20,23 @@ let
   network = (import ./backends/network { inherit lib; }).selected vars;
   leftovers = import ../../lib/leftovers.nix;
   images = import ../../lib/images.nix { inherit lib; };
+
+  # Every Namespace an app declares as an object (nixlab-secrets those its
+  # Secrets go in, a chart its own, ...). Each namespace has one writer:
+  # Argo CD's managed namespace metadata (below) is a second one, applied
+  # with server-side apply over the object's labels and annotations at
+  # every sync of the app (replacing its argocd.argoproj.io/sync-options,
+  # Prune=false), so the declaring app went OutOfSync for good.
+  declaredNamespaces = lib.unique (
+    lib.concatMap (app: map (o: o.metadata.name) (lib.filter (o: o.kind == "Namespace") app.objects)) (
+      lib.attrValues (
+        removeAttrs config.applications [
+          "apps"
+          "__bootstrap"
+        ]
+      )
+    )
+  );
 
   # What Argo CD keeps (Prune=false) stays out of its app's sync status
   # once the render no longer has it: else the app shows OutOfSync, and
@@ -174,12 +192,14 @@ in
     # What nixlab made carries its mark, for the master to tidy up after a
     # removed app (modules/nixos/cluster/leftovers.nix): the namespaces
     # (those Argo CD creates for an app too; never Kubernetes' own) and each
-    # volume, with its app.
+    # volume, with its app. A namespace an app declares as an object gets it
+    # on the object only (one writer: declaredNamespaces); Argo CD then only
+    # creates it if it's missing, unlabelled, until its owner syncs.
     (
       { name, config, ... }:
       {
         syncPolicy.managedNamespaceMetadata =
-          lib.mkIf (!lib.elem config.namespace leftovers.systemNamespaces)
+          lib.mkIf (!lib.elem config.namespace (leftovers.systemNamespaces ++ declaredNamespaces))
             {
               labels = leftovers.namespaceLabels;
             };
@@ -247,8 +267,25 @@ in
       };
   };
 
+  # CRDs first, in every app: Argo CD syncs an app's objects wave by wave
+  # and waits for a CRD to be Established before the next wave, so the
+  # objects of its kinds (a GatewayClass, an HTTPRoute) never meet a CRD
+  # that isn't served yet. In one wave, on a slow cluster, some of them
+  # fail with "no matches for kind", and when another object of the wave
+  # applied, Argo CD waits for that one's health instead of failing and
+  # retrying: the app, and every wave after it, stalls for good. (Flux
+  # applies CRDs before the rest by itself.) A CRD with a wave of its own
+  # keeps it.
+  nixidy.objectTransforms.crds-first = {
+    match =
+      obj:
+      obj.kind == "CustomResourceDefinition"
+      && !(obj.metadata.annotations or { } ? "argocd.argoproj.io/sync-wave");
+    update = _: { metadata.annotations."argocd.argoproj.io/sync-wave" = "-1"; };
+  };
+
   # The Helm charts' own images by digest, not only by tag: each one
-  # pins/chart-images.nix has gets its digest (lib/images.nix
+  # pins/default.nix pins gets its digest (lib/images.nix
   # pinChartImages), so a moved tag can't change what runs. Every app's
   # objects, after their charts' own transformers: nixlab's charts and yours
   # (an image that file doesn't have stays as it is).

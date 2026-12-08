@@ -2,31 +2,34 @@
 # a time. The weekly CI job (.github/workflows/update.yml) tests each one on
 # its own, merges the ones that pass and opens a pull request for the rest.
 #
+# What's pinned: flake.lock (the flake inputs), pins/default.nix (images,
+# Helm charts, releases: the decisions) and pins/lock.json (what follows from
+# them: hashes, the VM tests' images). The same in nixlab and in a homelab
+# repo, whose pins lay over nixlab's (lib/pins.nix).
+#
 # What gets updated, each its own unit:
 #   input:<name>        a flake input (nixpkgs: NixOS, k3s, kernel; nixlab in
 #                       your homelab repo; ...)
 #   chart:<repo>/<c>    a Helm chart, to its newest release in the same major
-#                       version (charts/<repo>/<chart>/default.nix)
+#                       version
 #   chart-major:...     a Helm chart's new major version (never merged by
 #                       itself: read its release notes)
 #   image:<ref>         a pinned image's digest at its current tag (security
 #                       fixes within a version)
 #   image-tag:<ref>     a pinned image's newer tag (never merged by itself)
-#   gateway-api:crds    the Gateway API's newer release (pins/gateway-api.nix)
-#                       and its CRDs (never merged by itself; nixlab repo only)
-#   chart-images        the charts' own images (pins/chart-images.nix): a tag
-#                       that points to a new build (nixlab repo only)
+#   release:<name>      a release's newer version in the same major (the
+#                       Gateway API's CRDs; never merged by itself)
+#   chart-images        the charts' own images: a tag that points to a new
+#                       build (nixlab repo only)
 #
 #   nix run .#update              everything but the majors and new tags
 #   nix run .#update -- list      the units with an update (JSON)
 #   nix run .#update -- apply ID  one unit; in CI it also says which tests
 #                                 to run for it
-#   nix run .#update -- fixup     after Renovate changed pins: the changed
-#                                 charts' hashes (and the VM tests' images,
-#                                 and the Gateway API's CRDs; a changed
-#                                 chart's images by digest)
-#   nix run .#update -- chart-images  pins/chart-images.nix again: every
-#                                 chart image the renders use, by digest
+#   nix run .#update -- fix       nix run .#fix: everything that follows
+#                                 from the pins, written again (fixup: the
+#                                 same, its old name)
+#   nix run .#update -- chart-images  every chart image's digest again
 #
 # Renovate (renovate/default.json5) is the default way updates arrive; this
 # tool is for updating by hand, or instead of Renovate (the weekly workflow).
@@ -40,14 +43,14 @@
 }:
 
 let
-  # The VM tests' own images (not part of a render), pins/test-images.nix.
-  testImages = import ../pins/test-images.nix;
-  # Where pinned images and charts live: the platform's, or your repo's.
-  digestDirs = if library then "pins" else "apps";
-  chartsDir = if library then "pins/charts" else "charts";
-  # The Gateway API release (the nixlab repo only): its CRDs file is
-  # generated from it.
-  gatewayPin = if library then "pins/gateway-api.nix" else "";
+  # The VM tests' own images (not part of a render): pins/default.nix's
+  # images with from = "test".
+  inherit (import ../lib/images.nix { inherit lib; }) testImages;
+  # pins/default.nix's layout (lib/pins.nix format), for JSON pins.
+  pinsFormat = pkgs.writeText "pins-format.nix" ''
+    { json }:
+    (import ${../lib/pins.nix} { lib = import ${pkgs.path}/lib; }).format (builtins.fromJSON json)
+  '';
   # Longhorn names most of its images in environment variables and arguments
   # (it starts those components itself): also = what else to look for.
   longhornImages = "(docker\\.io/)?longhornio/(longhorn-(manager|engine|instance-manager)|csi-[a-z-]+|livenessprobe):[A-Za-z0-9._-]+";
@@ -200,7 +203,7 @@ let
       also = longhornImages;
     };
     # The runtime switch's restic (VolSync's image), and Vaultwarden's
-    # image (pinned in pins/images.nix: its render isn't a test lab's).
+    # image (pinned in pins/default.nix: its render isn't a test lab's).
     vm-catalog-vaultwarden = {
       render = "render-app-backups-vm";
       apps = [
@@ -227,15 +230,17 @@ let
   };
   build = check: "nix build --no-link --print-out-paths .#checks.x86_64-linux.${check}";
   renders = lib.unique (map (t: t.render) (lib.attrValues vmTests));
-  # Where the charts' images (pins/chart-images.nix) come from: the VM tests'
-  # renders, which between them have every chart in pins/charts/ (and every
-  # image any other test lab's charts render). The nixlab repo only.
-  chartImageRenders = if library then lib.concatStringsSep " " renders else "";
-  # The nixlab repo only: regenerate the VM tests' preloaded images.
+  # The nixlab repo only: the VM tests' preloaded images, regenerated into
+  # pins/lock.json (vmTests.<test>.<name>: "name:tag@sha256:...", and each
+  # digest's hash in images). An image already there keeps its hash; a new
+  # one is fetched once for it.
   vmImages = ''
     echo "==> Updating the VM tests' images" >&2
-    images=pins/vm-images.json
-    next=$(mktemp); echo '{}' > "$next"
+    # What's there: "name tag digest hash" lines.
+    known=$(lock_json | jq -r '.images as $h | [.vmTests // {} | .[][]] | unique[]
+      | capture("^(?<n>.+):(?<t>[^:/@]+)@(?<d>sha256:[0-9a-f]{64})$")
+      | select($h[.d].hash) | [.n, .t, .d, $h[.d].hash] | @tsv')
+    tests='{}' hashes='{}'
     ${lib.concatStrings (
       lib.mapAttrsToList (test: t: ''
         env=$(${build t.render})
@@ -267,19 +272,35 @@ let
           [[ "$ref" == *@sha256:* ]] && digest=''${ref#*@}
           if [[ "''${base##*/}" == *:* ]]; then name=''${base%:*} tag=''${base##*:}; else name=$base tag=latest; fi
           key=''${name##*/}
-          kept=$(jq -c --arg n "$name" --arg t "$tag" --arg d "$digest" \
-            '[.[][] | select(.imageName == $n and .finalImageTag == $t and ($d == "" or .imageDigest == $d))] | first // empty' "$images")
+          kept=$(awk -F'\t' -v n="$name" -v t="$tag" -v d="$digest" '$1 == n && $2 == t && (d == "" || $3 == d) { print $3 "\t" $4; exit }' <<<"$known")
           if [[ -z "$kept" ]]; then
             if [[ -n "$digest" ]]; then by=(--image-digest "$digest" --final-image-tag "$tag"); else by=(--image-tag "$tag"); fi
             kept=$(nix-prefetch-docker --image-name "$name" "''${by[@]}" --os linux --arch amd64 --json --quiet \
-              | jq -c '{imageName, imageDigest, hash: (.hash // .sha256), finalImageTag}')
+              | jq -r '[.imageDigest, (.hash // .sha256)] | @tsv')
+            [[ $kept == sha256:*$'\t'sha256-* ]] || { echo "couldn't fetch the VM test image $name:$tag" >&2; return 1; }
+            known+=$'\n'"$name"$'\t'"$tag"$'\t'"$kept"
             note "VM test image $name:$tag"
           fi
-          jq --arg g ${test} --arg k "$key" --argjson v "$kept" '.[$g][$k] = $v' "$next" > "$next.tmp" && mv "$next.tmp" "$next"
+          IFS=$'\t' read -r digest hash <<<"$kept"
+          tests=$(jq -c --arg g ${test} --arg k "$key" --arg r "$name:$tag@$digest" '.[$g][$k] = $r' <<<"$tests")
+          hashes=$(jq -c --arg d "$digest" --arg h "$hash" --arg i "$name:$tag" '.[$d] = { hash: $h, image: $i }' <<<"$hashes")
         done
       '') vmTests
     )}
-    jq -S . "$next" > "$images"
+    lock_edit --argjson t "$tests" --argjson h "$hashes" '.vmTests = $t | .images = $h'
+  '';
+  # The nixlab repo only: the generated docs (docs/cli.md, docs/catalog.md,
+  # docs/options/) and the derived values' snapshot, each from the check
+  # that compares it.
+  regenerateDocs = ''
+    echo "==> Regenerating the docs and the derived values' snapshot" >&2
+    local out
+    out=$(${build "cli-reference"}) && cp "$out" docs/cli.md && chmod u+w docs/cli.md || return 1
+    out=$(${build "catalog-reference"}) && cp "$out" docs/catalog.md && chmod u+w docs/catalog.md || return 1
+    out=$(nix build --no-link --print-out-paths .#options-doc) || return 1
+    rm -rf docs/options && cp -r "$out" docs/options && chmod -R u+w docs/options
+    out=$(${build "derived-snapshot.generated"}) || return 1
+    rm -rf tests/snapshots/derived && cp -r "$out" tests/snapshots/derived && chmod -R u+w tests/snapshots/derived
   '';
 in
 mkTool {
@@ -305,13 +326,17 @@ mkTool {
     builtins.readFile ./build-retry.sh
     +
       builtins.replaceStrings
-        [ "@digestDirs@" "@chartsDir@" "@gatewayPin@" "@chartImageRenders@" ]
-        [ digestDirs chartsDir gatewayPin chartImageRenders ]
+        [ "@library@" "@pinsFormat@" "@chartImagesCheck@" ]
+        [ (lib.boolToString library) "${pinsFormat}" "chart-images" ]
         (builtins.readFile ./update.sh)
     + ''
 
+      # shellcheck disable=SC2016 # jq programs (lock_edit)
       vm_images() {
         ${if library then vmImages else ":"}
+      }
+      regenerate_docs() {
+        ${if library then regenerateDocs else ":"}
       }
       # Checks to run for a unit: all of them for a flake input; for a chart or
       # image, the quick ones plus the VM tests whose apps changed.

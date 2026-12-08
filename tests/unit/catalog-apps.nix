@@ -91,7 +91,7 @@
           && !(kube.nixidyEnv.config.nixlab.nativeApps ? vaultwarden)
           && !(lib.any (i: lib.hasPrefix "vaultwarden" (i.name or "")) (master kube).services.k3s.images)
         )
-        "on Kubernetes, by default, Vaultwarden runs its official image, pinned (pins/images.nix), not a NixOS image built on the nodes"
+        "on Kubernetes, by default, Vaultwarden runs its official image, pinned (pins/default.nix), not a NixOS image built on the nodes"
       )
       (is
         (
@@ -231,7 +231,7 @@
           && !(kube.nixidyEnv.config.nixlab.nativeApps ? uptime-kuma)
           && !(lib.any (i: lib.hasPrefix "uptime-kuma" (i.name or "")) (master kube).services.k3s.images)
         )
-        "on Kubernetes Uptime Kuma runs its official image, pinned (pins/images.nix), not a NixOS image built on the nodes"
+        "on Kubernetes Uptime Kuma runs its official image, pinned (pins/default.nix), not a NixOS image built on the nodes"
       )
       (is
         (

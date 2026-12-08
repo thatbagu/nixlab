@@ -323,9 +323,9 @@ let
   # The Gateway API's CRDs (standard channel), for whichever gateway runs:
   # Traefik's chart stopped bundling them in 40.1. Only the CRDs, as the
   # chart had them (not the release's admission policy). The release is
-  # pinned in pins/gateway-api.nix; `nix run .#update` writes its CRDs to
-  # pins/gateway-api-crds.yaml, read here as is (no download or filtering at
-  # render time).
+  # pinned in pins/default.nix (releases.gateway-api); `nix run .#fix`
+  # writes its CRDs to pins/gateway-api-crds.yaml, read here as is (no
+  # download or filtering at render time).
   gatewayApiCrds = builtins.readFile ../../../../pins/gateway-api-crds.yaml;
 
   # Cilium's GatewayClass: its chart creates one only when it sees the
@@ -340,7 +340,7 @@ let
 
   traefikValues = {
     # Pinned to a digest so the image can't change without a commit
-    # (pins/images.nix).
+    # (pins/default.nix).
     image = {
       inherit (traefikImage) registry repository tag;
     };

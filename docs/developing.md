@@ -28,7 +28,7 @@ nixlab render                                    # in the lab's dev shell: the m
 | `lib/` | the shared library, given to every part as `nixlab`: `nodes`, `priorities`, `oci` (a NixOS app as a container image booting systemd), `catalog`, the app helpers (`apps/`: `web-app.nix`, `app.nix`, `compose-app.nix`, `chart-app.nix`, `database.nix`, and what they share). `build/` holds what assembles a lab rather than what's in it: `mk-nixlab.nix`, `mk-flake.nix` and `apps-data.nix` (what the tools know about the apps) |
 | `modules/nixos/` | what runs on the nodes: `base/` on every node (`node.nix`, the entry point; packages, SOPS, impermanence, disks, encryption, upgrades), `cluster/` k3s and the master's side of the cluster (its bootstrap, the handover to GitOps, its node commands), `native/` the gateway, VPN, monitoring and apps without Kubernetes, `extras/` NAS, power, Tailscale and the tunnel |
 | `modules/k8s/` | the Kubernetes render, as nixidy modules: the platform (`platform/`), the built-in apps (`apps/`), the catalog's wiring, the GitOps engines, network stacks and gateways (`backends/`), the Secrets' declarations (`secrets/`) |
-| `pins/` | every version nixlab pins, in one place: the images it runs (`images.nix`, read as `nixlab.images.<name>`), the Helm charts (`charts/<repo>/<chart>/default.nix`, read as `charts.<repo>.<chart>`), the charts' own images by digest (`chart-images.nix`, generated) and the VM tests' own images (`test-images.nix`) and preloaded images (`vm-images.json`, by digest and hash) |
+| `pins/` | every version nixlab pins, in two files like `flake.nix` and `flake.lock`: `default.nix`, what to run (images by tag and digest, read as `nixlab.images.<name>`; Helm charts by version, named `"<repo>/<chart>"`, read as `charts.<repo>.<chart>`; the charts' own images; the VM tests' fixtures; the Gateway API release), and `lock.json`, what follows from it (chart and release hashes, the VM tests' preloaded images by digest), written by `nix run .#fix` |
 | `modules/vars/` | the typed `vars.nix` settings (`options.nix`), the settings derived from them for both sides, and the checks across settings (`derived.nix`) and the Settings Reference generator |
 | `catalog/` | the app catalog: one data file per app, and the page generator |
 | `tools/` | the `nixlab` commands (one `writeShellApplication` each), `nixlab.sh`, the `nixlab` command itself (`cli.nix`) and the local VM (`local-vm.nix`) |
@@ -76,14 +76,14 @@ A catalog app is one data file, `catalog/<name>.nix`, in the format [Writing a c
 
 Platform services are nixidy modules in `modules/k8s/platform/<area>/`, imported in `modules/k8s/nixidy.nix`:
 
-- Pin its chart in `pins/charts/<repo>/<chart>/default.nix` (the first build prints the `chartHash`).
+- Pin its chart in `pins/default.nix` (`charts."<repo>/<chart>" = { repo; version; };`), then `nix run .#fix` writes its hash into `pins/lock.json`.
 - Put it behind a switch (`vars.features.<name>`), so it can be turned off and its secrets aren't generated when it is.
 - Give it a `syncWave` that fits the [order](./app-modules.md#sync-waves).
 - Declare its Secrets in `modules/k8s/secrets/default.nix` and where each value comes from in `secrets/values.nix`; `nixlab secrets sync` then generates or asks for them.
 - If it needs state on the nodes, add the paths to `modules/nixos/base/impermanence/`.
-- An image nixlab runs goes in `pins/images.nix` (by tag and digest), read as `nixlab.images.<name>`: never a literal elsewhere (the `pins` check fails on one).
-- A chart's own images are pinned by digest from `pins/chart-images.nix`, which `nix run .#update -- chart-images` generates from the VM tests' renders (they cover every chart in `pins/charts/`): every render gets each image there with its digest (`pinChartImages` in `lib/images.nix`). After adding or changing a chart, regenerate it; the `chart-images` check fails, naming the images, until you do.
-- New images must be in `pins/vm-images.json` for the VM tests (they have no internet): `nix run .#update -- vm-images` regenerates it.
+- An image nixlab runs goes in `pins/default.nix` (`images.<name>`, by tag and digest), read as `nixlab.images.<name>`: never a literal elsewhere (the `pins` check fails on one).
+- A chart's own images run by digest too: `nix run .#fix` pins each image the renders have without one in `pins/default.nix` (`images.<name> = { ref; from = "chart:<chart>"; }`), and every render gets it with its digest (`pinChartImages` in `lib/images.nix`). After adding or changing a chart, run it; the `chart-images` check fails, naming the images, until you do. An image whose component compares its pods' images with its own tag as strings (Longhorn's manager) can't take a digest: it runs by tag (`byDigest = false`, with `why`).
+- The VM tests have no internet: `nix run .#fix` also writes each test's preloaded images into `pins/lock.json` (`vmTests`, each digest's hash in `images`).
 
 Where nixlab offers alternatives (GitOps engine, network stack, gateway), each implements the same interface in its own directory, and a test checks every implementation provides all of it: see [Architecture: Choices behind one interface](./architecture.md#choices-behind-one-interface). The core services, which run on Kubernetes or natively, follow the same pattern across the two runtimes in `modules/core/<service>/` (DNS and the status page so far): see [Core services behind one interface](./architecture.md#core-services-behind-one-interface).
 

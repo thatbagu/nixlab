@@ -4,12 +4,12 @@ There are two sets of checks: the ones that test **nixlab itself** (in the nixla
 
 ## Your repo
 
-`nix flake init -t github:thatbagu/nixlab/v0.35.0` gives your repo these workflows in `.github/workflows/`:
+`nix flake init -t github:thatbagu/nixlab/v0.36.0` gives your repo these workflows in `.github/workflows/`:
 
 | Workflow | Runs | Does |
 |---|---|---|
 | `ci.yml` | every push and pull request | `nix flake check` (your manifests render, every node's configuration evaluates, the tools build), then a **full build of every node** in `vars.nix` (pushed to your binary cache, if you set one up) |
-| `k8s-render.yml` | pushes to `main` that touch `vars.nix`, `apps/`, `charts/`, `secrets/`, `.sops.yaml`, `flake.nix` or `flake.lock` | renders the Kubernetes manifests and commits them to `renderedBranch`, which Argo CD syncs; a failed render opens an issue labelled `render-failure` (later failures comment on it) |
+| `k8s-render.yml` | pushes to `main` that touch `vars.nix`, `apps/`, `pins/`, `charts/`, `secrets/`, `.sops.yaml`, `flake.nix` or `flake.lock` | renders the Kubernetes manifests and commits them to `renderedBranch`, which Argo CD syncs; a failed render opens an issue labelled `render-failure` (later failures comment on it) |
 | `renovate.yml` | daily, or by hand | Renovate: one pull request per update, the safe ones merged when CI passes (see [Updates](./updates.md#renovate)) |
 | `update.yml` | Mondays 01:00 UTC, or by hand | the built-in alternative to Renovate: each update tested alone, merged or opened as a pull request (see [Updates](./updates.md#the-weekly-update)) |
 
@@ -158,7 +158,7 @@ testLib.mkVmTest {
 Two things to know:
 
 - **Never end a pipe in `grep -q` in a step.** The VM test driver uses `pipefail`; `grep -q` exits at the first match, the command writing into the pipe dies of SIGPIPE, and a successful match counts as a failure. Use `grep -c PATTERN >/dev/null`.
-- **VM tests have no internet.** A new container image must be added to `pins/vm-images.json` (pinned by digest and hash). `nix run .#update -- vm-images` regenerates that file from what the tests' renders use (Renovate's `nix run .#update -- fixup` does it on every update, after pinning a changed chart's images in `pins/chart-images.nix`). The tests preload images by tag and apply the renders without their digests.
+- **VM tests have no internet.** Each test preloads its images from `pins/lock.json` (`vmTests`: by digest, each digest's hash in `images`). `nix run .#fix` regenerates them from what the tests' renders use (Renovate runs it on every update, after pinning a changed chart's images in `pins/default.nix`). The tests preload images by tag and apply the renders without their digests.
 
 ### When a check fails
 
