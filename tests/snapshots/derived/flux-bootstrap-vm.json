@@ -206,7 +206,7 @@
     "ingress": true,
     "longhorn": true,
     "metallb": true,
-    "pihole": true,
+    "pihole": false,
     "vpn": true
   },
   "monitoring": {
@@ -316,7 +316,7 @@
       "__functionArgs": {},
       "__functor": "<function>"
     },
-    "dns": "192.168.1.250",
+    "dns": "192.168.1.1",
     "errors": [],
     "groupNames": [
       "admin",

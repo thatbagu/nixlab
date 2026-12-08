@@ -1,6 +1,6 @@
 # NixOS VM test of a fresh cluster bootstrapping by itself, the way a real
 # one does: Argo CD (or Flux, engine = "flux") syncs every layer (MetalLB, the gateway, cert-manager with
-# the internal CA, Longhorn, Pi-hole, the VPN, a web app) from the rendered
+# the internal CA, Longhorn, the VPN, a web app) from the rendered
 # branch, which the machine serves itself as a git repository. Checks that,
 # with nobody touching anything:
 # - every Application ends up Synced and Healthy (sync waves, Longhorn's
@@ -99,7 +99,7 @@ mkVmTest {
           prev=
           mkdir -p /run/nixlab-test-progress && cd /run/nixlab-test-progress
           while sleep 5; do
-            cur=$(${apps} 2>/dev/null | sort) || continue
+            cur=$(${apps} 2>/dev/null | tr -s ' ' | sort) || continue
             if [ "$cur" != "$prev" ]; then
               diff <(echo "$prev") <(echo "$cur") | sed -n 's/^> /app: /p'
               prev=$cur

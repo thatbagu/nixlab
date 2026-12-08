@@ -68,6 +68,14 @@ in
         succeed = "grep -q 'Creating the parent Application' argocd.out && grep -q '^Done' argocd.out";
       }
       {
+        desc = "...once its repo server answers (the parent's first comparison would fail, and wait minutes for the next)";
+        succeed = ''
+          repo=$(grep -n 'rollout status deployment/argocd-repo-server' argocd.log | cut -d: -f1)
+          apps=$(grep -n 'apply -f .*Application-apps.yaml' argocd.log | cut -d: -f1)
+          [ -n "$repo" ] && [ -n "$apps" ] && [ "$repo" -lt "$apps" ]
+        '';
+      }
+      {
         desc = "Flux's bootstrap waits them out too";
         succeed = "boot flux ${flux} >flux.out 2>&1 || { cat flux.out; false; }";
       }

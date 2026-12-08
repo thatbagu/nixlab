@@ -111,6 +111,13 @@
         wait_established 120 $(printf -- '-f %s ' CustomResourceDefinition-*.yaml)
         kubectl apply --server-side --force-conflicts -f .
 
+        # The parent Application's first comparison fails (sync status
+        # Unknown) while the repo server doesn't answer yet, and Argo CD
+        # compares again only at its next reconciliation, minutes later: on
+        # a fresh cluster, everything waited for that.
+        echo "Waiting for Argo CD's repo server..."
+        kubectl -n argocd rollout status deployment/argocd-repo-server --timeout=600s || true
+
         echo "Creating the parent Application..."
         kubectl apply -f ${nixidyEnv.bootstrapPackage}/Application-apps.yaml
         ${lib.optionalString k8sVars.layers.longhorn "sync_longhorn"}

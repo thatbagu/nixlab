@@ -525,6 +525,11 @@ let
   # The fresh-bootstrap VM test: Argo CD syncs every layer from a git
   # repository the machine serves itself (the rendered branch; the test
   # network numbers its one machine .1). No internet: the internal CA.
+  # Not Pi-hole: on a fresh volume it builds its blocklist before it
+  # answers, and without internet that waits out DNS for over ten minutes
+  # (ExternalDNS crash-looping behind it), which held up every app after
+  # them. vm-single deploys both; the VPN's Secrets are the ones for a
+  # namespace another app creates.
   bootstrapVm = {
     overrides = allLayersOff // {
       gitops.enable = true;
@@ -533,7 +538,6 @@ let
       edge.enable = true;
       certManager.enable = true;
       longhorn.enable = true;
-      pihole.enable = true;
       vpn.enable = true;
       gitRepository = "http://192.168.1.1:8000/rendered.git";
     };
@@ -659,7 +663,7 @@ let
     };
     # The same with Cilium as the pod network (the VM is the master, .1).
     # Only what Cilium changes (the pod network, LB addresses, the gateway
-    # through it): Longhorn, Pi-hole and the VPN are vm-bootstrap's, and their
+    # through it): Longhorn and the VPN are vm-bootstrap's, and their
     # images made this test the slowest, at its time limits.
     cilium-bootstrap-vm = bootstrapVm // {
       overrides = bootstrapVm.overrides // {
@@ -667,7 +671,6 @@ let
         metallb.enable = false;
         nodes.tmaster.address = "192.168.1.1";
         longhorn.enable = false;
-        pihole.enable = false;
         vpn.enable = false;
       };
     };
