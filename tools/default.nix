@@ -6,7 +6,7 @@
 #   secrets/k8s/, apps/ at its root): init, add-wg-user, new-app, install,
 #   render, update, secrets.
 # mode "library": the nixlab repository itself: update (platform image
-#   digests and the VM tests' images too).
+#   digests and the VM tests' images too), fix, new (skeletons).
 # paths: where a homelab repo keeps vars.nix, secrets.yaml and hosts/, relative
 #   to its root (a repo that uses mkNixlab directly can lay them out its own way).
 # installerImage: what `reinstall` boots (tests pass a stub; the real one is
@@ -162,15 +162,28 @@ let
     secretsPath = p.secrets;
     hostsDir = p.hosts;
     varsPath = p.vars;
+    # Bash, for every command a tool runs on a node over SSH: remote_line
+    # <command> is the line to hand ssh for it. ssh gives that line to the
+    # node user's login shell, which needn't be bash (fish parses neither
+    # if/then/fi nor VAR=x cmd): the line is the command as base64 (nothing
+    # any shell interprets), in single quotes, decoded and run by bash
+    # itself. stdin, stdout, stderr and the exit status are the command's.
+    # (sshHelpers has it; a tool with its own ssh calls takes it alone.)
+    remoteShell = ''
+      # shellcheck disable=SC2329 # not every tool reaches a node
+      remote_line() { printf "bash -c 'eval \"\$(printf %%s %s | base64 -d)\"'" "$(printf %s "$1" | base64 | tr -d '\n')"; }
+    '';
     # For the tools that reach the nodes: on <address> <command> runs it
-    # there as you ($user; NIXLAB_SSH: the tests' stand-in; $sshTimeout, if
-    # set, how long to wait for the connection; $SSH "''${ssh_opts[@]}" for
-    # ssh's own options), kube <master> <arguments> runs kubectl there.
+    # there as you, under bash (remote_line; $user; NIXLAB_SSH: the tests'
+    # stand-in; $sshTimeout, if set, how long to wait for the connection;
+    # $SSH "''${ssh_opts[@]}" for ssh's own options), kube <master>
+    # <arguments> runs kubectl there.
     sshHelpers = ''
+      ${args.remoteShell}
       SSH=''${NIXLAB_SSH:-ssh}
       user=${lib.escapeShellArg vars.username}
       ssh_opts=(-o BatchMode=yes -o ConnectTimeout="''${sshTimeout:-10}")
-      on() { $SSH "''${ssh_opts[@]}" "$user@$1" "$2"; }
+      on() { $SSH "''${ssh_opts[@]}" "$user@$1" "$(remote_line "$2")"; }
       # shellcheck disable=SC2329 # not every tool runs kubectl
       kube() { on "$1" "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl $2"; }
     '';
@@ -236,6 +249,16 @@ let
         }
       '';
   };
+
+  # nix run .#fix (nixlab fix): the update tool's fix (tools/update.sh), on
+  # its own: everything that follows from the pins, written again.
+  mkFix =
+    update:
+    mkTool {
+      name = "fix";
+      runtimeInputs = [ update ];
+      text = ''exec nixlab-update fix "$@"'';
+    };
 
   # `nixlab help`, and the docs' CLI reference (docs/cli.md).
   cliCommands =
@@ -369,6 +392,13 @@ let
         details = "Writes apps/<name>.nix with the image pinned by digest, then commits and pushes it (in a terminal it asks first; --no-commit: not): Argo CD deploys it.";
       }
       {
+        name = "new";
+        usage = "nixlab new app <name> <image> <port> [--no-commit]";
+        about = "Start something from a skeleton";
+        details = "app: the same as nixlab new-app. In nixlab's own repository, nix run .#new -- catalog-app <name> and platform-service <name> start a catalog app and a platform service.";
+        hidden = true;
+      }
+      {
         name = "routes";
         usage = "nixlab routes [--json]";
         about = "The same as nixlab status --offline";
@@ -405,11 +435,23 @@ let
         about = "Update inputs, charts and images";
         details = "One change at a time, each checked; what the weekly CI job runs.";
       }
+      {
+        name = "fix";
+        usage = "nixlab fix";
+        about = "Write again what follows from your pins, and format";
+        details = "After you (or Renovate) changed pins/default.nix: pins/lock.json's hashes, flake.lock following the nixlab release in flake.nix, charts/ moved into pins/ (from before pins/), then nixfmt over every Nix file. The same as nix run .#fix; a check that's out of date says to run it.";
+      }
     ];
 in
 if library then
-  {
+  let
     update = import ./update.nix args;
+  in
+  {
+    inherit update;
+    fix = mkFix update;
+    # A catalog app or a platform service from a skeleton (tools/new.nix).
+    new = import ./new.nix (args // { updateTool = update; });
     # The tests' Secrets (tests/vm/secrets/k8s/) are made with it too.
     secrets = import ./secrets.nix args;
   }
@@ -424,6 +466,13 @@ else
     tools = {
       init = import ./init.nix (args // { secretsTool = tools.secrets; });
       new-app = import ./new-app.nix args;
+      new = import ./new.nix (
+        args
+        // {
+          updateTool = tools.update;
+          newAppTool = tools.new-app;
+        }
+      );
       add-wg-user = import ./add-wg-user.nix (
         args
         // {
@@ -440,6 +489,7 @@ else
         }
       );
       update = import ./update.nix args;
+      fix = mkFix tools.update;
       wake = import ./wake.nix args;
       unlock = import ./unlock.nix args;
       rekey = import ./rekey.nix args;

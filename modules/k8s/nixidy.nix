@@ -71,9 +71,20 @@ let
     )
   );
   # The catalog's apps turned on in vars.nix (apps.<name>.enable).
-  catalog = import ./catalog.nix {
+  catalog = import ../apps/catalog.nix {
     inherit lib userVars extraCatalog;
     nixpkgs = inputs.nixpkgs.narHash or "";
+  };
+  # A platform service `nix run .#new` wrote, and its switch, are refused
+  # until they're filled in, naming what's left (lib/todo.nix).
+  unfinished = (import ../../lib/todo.nix { inherit lib; }).unfinished {
+    root = ../..;
+    paths = [
+      ./platform
+      ../vars/options.nix
+      ../vars/derived.nix
+    ];
+    doc = "docs/developing.md, Adding a platform service";
   };
 in
 
@@ -87,6 +98,7 @@ in
 # Preview locally with: nixlab render
 {
   imports = [
+    (lib.throwIf (unfinished != [ ]) (lib.concatStringsSep "\n" unfinished) { })
     # The shared nixlab.* options (healthchecks).
     ./interface.nix
     # The GitOps engines' controllers (each self-gated: backends/gitops/default.nix).
@@ -285,7 +297,7 @@ in
   };
 
   # The Helm charts' own images by digest, not only by tag: each one
-  # pins/chart-images.nix has gets its digest (lib/images.nix
+  # pins/default.nix pins gets its digest (lib/images.nix
   # pinChartImages), so a moved tag can't change what runs. Every app's
   # objects, after their charts' own transformers: nixlab's charts and yours
   # (an image that file doesn't have stays as it is).

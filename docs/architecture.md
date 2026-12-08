@@ -165,7 +165,7 @@ deployed by [Argo CD](https://argo-cd.readthedocs.io/) (or Flux):
 1. Each file under `modules/k8s/platform/` (the platform) and `apps/`
    (your apps, picked up automatically) is a nixidy module that
    defines one or more `applications.<name>`: Helm charts via
-   `helm.releases` (charts pinned in `pins/charts/` and your `charts/`),
+   `helm.releases` (charts pinned in nixlab's `pins/default.nix` and yours),
    plain resources via `yamls = map builtins.toJSON [ ... ]`. Both are checked
    against the Kubernetes schemas at render time.
 2. On every push to `main` that touches them, the **Render k8s manifests**

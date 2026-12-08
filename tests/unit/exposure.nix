@@ -188,7 +188,7 @@ in
         byApp.vault == {
           app = "vault";
           host = host "vault";
-          group = "vault";
+          namespace = "vault";
           target = "vault.vault.svc:80";
         }
         && byApp ? natvpn
