@@ -3,17 +3,20 @@
 # VPN), never through the gateway or in public DNS.
 {
   expect,
+  hostRefused,
   is,
   k8sVars,
   labs,
   lib,
   master,
   mkTestLab,
+  nativeApp,
   object,
   pkgs,
   refused,
   renders,
   variants,
+  whoamiApp,
 }:
 
 let
@@ -25,18 +28,7 @@ let
     lib.head (
       lib.splitString "\n\n\n" (lib.elemAt (lib.splitString "${host name}:443 {" (caddyfile lab)) 1)
     );
-  vpnApp =
-    extra:
-    { nixlab, ... }:
-    nixlab.webApp (
-      {
-        name = "vault";
-        image = "docker.io/traefik/whoami:v1.11.0";
-        port = 80;
-        exposure = "vpn";
-      }
-      // extra
-    );
+  vpnApp = extra: { nixlab, ... }: whoamiApp nixlab "vault" ({ exposure = "vpn"; } // extra);
   # Single sign-on (the other Caddyfile), and the VPN's Caddy for vpn apps
   # alone (no single sign-on).
   ssoVpn = mkTestLab (variants.sso // { extraAppModules = [ (vpnApp { }) ]; });
@@ -66,27 +58,12 @@ let
         lib.recursiveUpdate variants.catalog { inherit overrides; }
         // {
           extraAppModules = [
-            (
-              { nixlab, ... }:
-              nixlab.app (
-                {
-                  name = "vault";
-                  port = 8090;
-                  image = "docker.io/traefik/whoami:v1.11.0";
-                  runtime = "native";
-                  node = "tmaster";
-                  exposure = "vpn";
-                }
-                // extra
-              )
-            )
+            ({ nixlab, ... }: nativeApp nixlab "vault" 8090 ({ exposure = "vpn"; } // extra))
           ];
         }
       )
     );
-  nativeRefused =
-    overrides: extra:
-    !(builtins.tryEval (nativeVpn overrides extra).system.build.toplevel.drvPath).success;
+  nativeRefused = overrides: extra: hostRefused (nativeVpn overrides extra);
 in
 {
   # The VPN's Caddyfiles with vpn apps parse (Caddy's own adapter), and so
