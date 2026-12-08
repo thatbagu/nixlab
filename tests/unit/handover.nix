@@ -87,7 +87,7 @@ in
       onNative.nixidyEnv.config.nixlab.nativeApps.whoami.stateMap == { "/var/lib/whoami" = "/data"; }
     ) "natively, the app knows its path's volume on Kubernetes (stateMap), for the repository's name")
     (is (
-      takeover != null && takeover.image == (import ../../pins/images.nix).volsync
+      takeover != null && takeover.image == (import ../../lib/images.nix { inherit lib; }).images.volsync
     ) "on Kubernetes: the takeover is an init container in the app's pod, in VolSync's image (restic)")
     (is (
       lib.head (podOf kubeObjs).initContainers == takeover
@@ -423,14 +423,40 @@ in
           esac
         done
         set -- "''${args[@]}"
-        # Repositories named in $FAKE_S3/.down can't be reached (S3 down).
-        if grep -qx "''${repo##*/}" "$FAKE_S3/.down" 2>/dev/null; then
+        # Repositories named in $FAKE_S3/.down can't be reached (S3 down);
+        # in .denied, S3 refuses the keys; in .broken, restic fails with an
+        # error nobody knows (each as restic 0.18 says it: "Is there a
+        # repository" with any failure to open the config); in .readonly,
+        # they can be read but not written.
+        listed() { grep -qx "''${repo##*/}" "$FAKE_S3/$1" 2>/dev/null; }
+        if listed .down; then
           echo "Fatal: unable to open config file: Get \"https://s3.example/\": connection refused" >&2
           exit 1
         fi
+        if listed .denied; then
+          printf 'Fatal: unable to open config file: Stat: Access Denied.\nIs there a repository at the following location?\n%s\n' "$repo" >&2
+          exit 1
+        fi
+        if listed .broken; then
+          printf 'Fatal: unable to open config file: something unexpected\nIs there a repository at the following location?\n%s\n' "$repo" >&2
+          exit 1
+        fi
+        case "$1" in
+          init | backup)
+            if listed .readonly; then
+              echo "Fatal: client.PutObject: Access Denied." >&2
+              exit 1
+            fi
+            ;;
+        esac
         next() { n=$(( $(cat "$FAKE_S3/.n" 2>/dev/null || echo 0) + 1 )); echo $n > "$FAKE_S3/.n"; echo "snap$n"; }
         case "$1" in
-          cat) [ -e "$repo/config" ] || { echo "Fatal: repository does not exist" >&2; exit 10; } ;;
+          cat)
+            if [ ! -e "$repo/config" ]; then
+              printf 'Fatal: repository does not exist: unable to open config file: Stat: The specified key does not exist.\nIs there a repository at the following location?\n%s\n' "$repo" >&2
+              exit 10
+            fi
+            ;;
           init) mkdir -p "$repo/snaps"; touch "$repo/config" ;;
           snapshots) if [ -n "$(ls "$repo/snaps" 2>/dev/null)" ]; then echo '[{"id":"x"}]'; else echo '[]'; fi ;;
           backup)
@@ -700,6 +726,157 @@ in
             grep -q "its backups can't be read" err
             ${waitingFor "native" "backups-unreadable"}
             [ -z "$(ls -A native/app)" ]
+          '';
+        }
+        {
+          desc = "S3 refuses the keys for the marker (Access Denied; restic asks \"Is there a repository?\" with it): it holds, never a new app";
+          succeed = ''
+            ${fresh}
+            echo ns-app.handover > $FAKE_S3/.denied
+            rc=0; ${nativeTakeover} 2>err || rc=$?
+            [ $rc = 4 ]
+            grep -q 'Access Denied' err
+            ${waitingFor "native" "marker-unreadable"}
+            [ "$(cat status/app.takeover)" = "app takeover held marker-unreadable" ]
+            [ -z "$(ls -A native/app)" ]
+          '';
+        }
+        {
+          desc = "no marker, and S3 refuses the keys for the backups: it holds, never a new app";
+          succeed = ''
+            ${fresh}
+            ${backups "ns-app-data" "kube/data"}
+            echo ns-app-data > $FAKE_S3/.denied
+            rc=0; ${nativeTakeover} 2>err || rc=$?
+            [ $rc = 4 ]
+            ${waitingFor "native" "backups-unreadable"}
+            [ -z "$(ls -A native/app)" ]
+            [ ! -e $FAKE_S3/ns-app.handover ]
+          '';
+        }
+        {
+          desc = "an error restic doesn't explain, reading the marker or the backups: it holds, never a new app";
+          succeed = ''
+            ${fresh}
+            echo ns-app.handover > $FAKE_S3/.broken
+            rc=0; ${nativeTakeover} 2>err || rc=$?
+            [ $rc = 4 ]
+            grep -q 'something unexpected' err
+            ${waitingFor "native" "marker-unreadable"}
+            [ -z "$(ls -A native/app)" ]
+            rm $FAKE_S3/.broken
+            ${backups "ns-app-data" "kube/data"}
+            echo ns-app-data > $FAKE_S3/.broken
+            rc=0; ${nativeTakeover} 2>err || rc=$?
+            [ $rc = 4 ]
+            ${waitingFor "native" "backups-unreadable"}
+            [ -z "$(ls -A native/app)" ]
+            [ ! -e $FAKE_S3/ns-app.handover ]
+          '';
+        }
+        {
+          desc = "repositories restic says positively don't exist (exit 10): a new app, which starts";
+          succeed = ''
+            ${fresh}
+            ${nativeTakeover}
+            [ "$(cat status/app.takeover)" = "app takeover ok new" ]
+            grep -qx side=native ${marker}
+          '';
+        }
+        {
+          desc = "a new app whose marker can't be written: it starts, but the run failed (a retry file); the next run writes it";
+          succeed = ''
+            ${fresh}
+            echo ns-app.handover > $FAKE_S3/.readonly
+            rc=0; ${nativeTakeover} 2>err || rc=$?
+            [ $rc = 0 ]
+            grep -q "can't create the repository .*/ns-app.handover: Fatal: client.PutObject: Access Denied." err
+            grep -q "can't write the handover marker" err
+            grep -qx 'nixlab_handover_failed{app="app",side="native",role="takeover"} 1' ${metric}-takeover.prom
+            [ "$(cat status/app.takeover)" = "app takeover failed marker-write" ]
+            [ -e status/app.takeover.retry ]
+            [ ! -e $FAKE_S3/ns-app.handover/latest ]
+            rm $FAKE_S3/.readonly status/app.takeover.retry
+            echo started > native/app/file
+            ${nativeTakeover}
+            grep -qx side=native ${marker}
+            grep -qx 'nixlab_handover_failed{app="app",side="native",role="takeover"} 0' ${metric}-takeover.prom
+            grep -q '^app takeover ok' status/app.takeover
+          '';
+        }
+        {
+          desc = "data of its own and a marker that can't be written: it starts, but the run failed; the next run writes it";
+          succeed = ''
+            ${fresh}
+            echo old > native/app/file
+            restic -r ${base}/ns-app.handover init
+            echo ns-app.handover > $FAKE_S3/.readonly
+            rc=0; ${nativeTakeover} 2>err || rc=$?
+            [ $rc = 0 ]
+            grep -q "can't write the handover marker" err
+            grep -qx 'nixlab_handover_failed{app="app",side="native",role="takeover"} 1' ${metric}-takeover.prom
+            [ "$(cat status/app.takeover)" = "app takeover failed marker-write" ]
+            [ -e status/app.takeover.retry ]
+            rm $FAKE_S3/.readonly
+            ${nativeTakeover}
+            grep -qx side=native ${marker}
+            grep -qx 'nixlab_handover_failed{app="app",side="native",role="takeover"} 0' ${metric}-takeover.prom
+          '';
+        }
+        {
+          desc = "a repository that can't be created: the retire step says so, and fails";
+          succeed = ''
+            ${fresh}
+            echo d > kube/data/file
+            echo ns-app-data > $FAKE_S3/.readonly
+            rc=0; ${kubeRetire} 2>err || rc=$?
+            [ $rc = 1 ]
+            grep -q "can't create the repository .*/ns-app-data: Fatal: client.PutObject: Access Denied." err
+            grep -qx 'nixlab_handover_failed{app="app",side="kubernetes",role="retire"} 1' ${metric}-retire.prom
+            [ ! -e kube/data/.nixlab-retired ]
+          '';
+        }
+        {
+          desc = "a restore whose marker can't be written: the run fails, and the next one restores again (not a conflict)";
+          succeed = ''
+            ${fresh}
+            echo data > kube/data/file
+            ${kubeRetire}
+            echo ns-app.handover > $FAKE_S3/.readonly
+            rc=0; ${nativeTakeover} 2>err || rc=$?
+            [ $rc = 1 ]
+            [ -e status/app.takeover.retry ]
+            grep -qx taken=0 ${marker}
+            rm $FAKE_S3/.readonly
+            ${nativeTakeover}
+            [ "$(cat native/app/file)" = data ]
+            grep -qx taken=1 ${marker}
+            [ ! -e native/app/.nixlab-restoring ]
+          '';
+        }
+        {
+          desc = "a restore that stopped right after its marker: the next run finishes it";
+          succeed = ''
+            touch native/app/.nixlab-restoring
+            ${nativeTakeover}
+            [ ! -e native/app/.nixlab-restoring ]
+            [ "$(cat native/app/file)" = data ]
+          '';
+        }
+        {
+          desc = "a reclaim whose marker can't be written: the run fails, and the next one reclaims again (not a conflict)";
+          succeed = ''
+            ${fresh}
+            echo mine > kube/data/file
+            ${kubeRetire}
+            echo ns-app.handover > $FAKE_S3/.readonly
+            rc=0; ${kubeTakeover} 2>err || rc=$?
+            [ $rc = 1 ]
+            rm $FAKE_S3/.readonly
+            ${kubeTakeover}
+            [ ! -e kube/data/.nixlab-retired ]
+            [ "$(cat kube/data/file)" = mine ]
+            grep -qx side=kubernetes ${marker}
           '';
         }
         {

@@ -36,7 +36,7 @@ let
   };
 
   # The VM tests' own images by name (whoami: an app to route to).
-  testImages = import ../pins/test-images.nix;
+  inherit (import ../lib/images.nix { inherit lib; }) testImages;
   # A node of vars.nix (its tags by its role); extra: more of its settings.
   mkNode =
     hostname: master: extra:
@@ -1187,25 +1187,44 @@ let
   # A check running promtool's unit tests (promtool/lib.nix).
   promtoolRules = (import ./promtool/lib.nix).check pkgs;
   # The images a lab's Helm charts render without a digest, as they render
-  # them (before pin-chart-images: modules/k8s/nixidy.nix), sorted: what
-  # pins/chart-images.nix pins (`nix run .#update -- chart-images` reads it
-  # from the renders' checks, as chartImages). Not those that run by tag
-  # (pins/chart-images-unpinned.nix).
+  # them (before pin-chart-images: modules/k8s/nixidy.nix), each with the
+  # chart that renders it ("<repo>/<chart>"; the first by name when several
+  # do): what pins/default.nix pins as the charts' images (`nix run .#fix`
+  # reads it from the renders' checks, as chartImages). Not those that run
+  # by tag (byDigest = false).
   chartImagesOf =
     lab:
     let
       inherit (import ../lib/images.nix { inherit lib; }) objectImages runsByTag;
-      releases = lib.concatMap (app: lib.attrValues app.helm.releases) (
-        lib.attrValues lab.nixidyEnv.config.applications
-      );
-    in
-    lib.sort lib.lessThan (
-      lib.unique (
-        lib.filter (i: !lib.hasInfix "@sha256:" i && !runsByTag i) (
-          lib.concatMap (r: lib.concatMap objectImages r.objects) releases
+      inherit (lab.nixidyEnv) config;
+      # Each chart by its derivation name: its name in charts.<repo>.<chart>.
+      chartNames = lib.listToAttrs (
+        lib.concatLists (
+          lib.mapAttrsToList (
+            repo:
+            lib.mapAttrsToList (
+              chart: drv: {
+                inherit (drv) name;
+                value = "${repo}/${chart}";
+              }
+            )
+          ) config.nixidy.charts
         )
-      )
-    );
+      );
+      pairs = lib.concatMap (
+        r:
+        map
+          (image: {
+            inherit image;
+            chart = chartNames.${r.chart.name} or r.chart.name;
+          })
+          (lib.filter (i: !lib.hasInfix "@sha256:" i && !runsByTag i) (lib.concatMap objectImages r.objects))
+      ) (lib.concatMap (app: lib.attrValues app.helm.releases) (lib.attrValues config.applications));
+    in
+    lib.foldl' (
+      acc: p:
+      if acc ? ${p.image} && acc.${p.image} <= p.chart then acc else acc // { ${p.image} = p.chart; }
+    ) { } pairs;
   # A rendered object of an app, by kind and name (null if there's none).
   object =
     lab: app: kind: name:

@@ -514,10 +514,10 @@ in
 
           # Without Kubernetes the gateway is Caddy on its node (gateway.node):
           # an app on another node accepts its port from that address only.
-          networking.firewall.extraCommands = lib.mkMerge [
+          networking.firewall.extraInputRules = lib.mkMerge [
             (lib.mkIf (!userVars.kubernetes.enable && gatewayAddress != null && gatewayAddress != thisAddress) (
               lib.concatMapStrings (a: ''
-                iptables -A nixos-fw -p tcp -s ${gatewayAddress} --dport ${toString a.port} -j nixos-fw-accept
+                ip saddr ${gatewayAddress} tcp dport ${toString a.port} accept
               '') (lib.filter (a: a.host != null) mine)
             ))
             # With Kubernetes, the gateway's pods reach a NixOS-module app's port:
@@ -525,52 +525,36 @@ in
             # node masqueraded as that node's address, which the input rules
             # accept from the nodes' fixed addresses. (A node without one
             # can't be listed: give every node its address.) A container's
-            # published port is FORWARD's (below).
-            (lib.mkIf userVars.kubernetes.enable (
-              lib.concatMapStrings (
-                a:
-                lib.concatMapStrings (addr: ''
-                  iptables -A nixos-fw -p tcp -s ${addr} --dport ${toString a.port} -j nixos-fw-accept
-                '') nodeAddresses
-              ) (lib.filter (a: a.nixos != null) mine)
-            ))
-            # Podman forwards a container's published port (DNAT) on every address,
-            # so its traffic goes through FORWARD, not nixos-fw's INPUT rules: from
-            # anywhere but the lab's own machines (the nodes, the pod network,
-            # localhost), connections to it are dropped there. Every jump to the
-            # chain goes first, whatever its port (an app moved or removed, the
-            # last container app included), so a run cleans up after an older one.
-            (lib.mkAfter (
-              lib.concatMapStrings
-                (t: ''
-                  ${t} -w -S FORWARD \
-                    | sed -n 's/^-A \(.* -j nixlab-native\)$/-D \1/p' \
-                    | while read -r rule; do ${t} -w $rule || true; done
-                '')
-                [
-                  "iptables"
-                  "ip6tables"
-                ]
-              + lib.optionalString (containerApps == [ ]) ''
-                iptables -w -F nixlab-native 2>/dev/null && iptables -w -X nixlab-native 2>/dev/null || true
-                ip6tables -w -F nixlab-native 2>/dev/null && ip6tables -w -X nixlab-native 2>/dev/null || true
-              ''
-              + lib.optionalString (containerApps != [ ]) ''
-                iptables -N nixlab-native 2>/dev/null || iptables -F nixlab-native
-                ip6tables -N nixlab-native 2>/dev/null || ip6tables -F nixlab-native
-                iptables -A nixlab-native -s 127.0.0.0/8 -j RETURN
-                ${lib.optionalString userVars.kubernetes.enable "iptables -A nixlab-native -s ${derived.gateway.podCidr} -j RETURN"}
-                ${lib.concatMapStrings (addr: "iptables -A nixlab-native -s ${addr} -j RETURN\n") nodeAddresses}
-                iptables -A nixlab-native -j DROP
-                ip6tables -A nixlab-native -s ::1 -j RETURN
-                ip6tables -A nixlab-native -j DROP
-                ${lib.concatMapStrings (a: ''
-                  iptables -I FORWARD -p tcp -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport ${toString a.port} -j nixlab-native
-                  ip6tables -I FORWARD -p tcp -m conntrack --ctstate DNAT --ctdir ORIGINAL --ctorigdstport ${toString a.port} -j nixlab-native
-                '') containerApps}
-              ''
+            # published port is forward's (below).
+            (lib.mkIf (userVars.kubernetes.enable && nodeAddresses != [ ]) (
+              lib.concatMapStrings (a: ''
+                ip saddr { ${lib.concatStringsSep ", " nodeAddresses} } tcp dport ${toString a.port} accept
+              '') (lib.filter (a: a.nixos != null) mine)
             ))
           ];
+          # Podman forwards a container's published port (DNAT) on every
+          # address, so its traffic goes through forward, not the input rules:
+          # from anywhere but the lab's own machines (the nodes, the pod
+          # network, localhost), connections to it are dropped there. A table
+          # of nixlab's own: nftables removes it with the last container app.
+          networking.nftables.tables.nixlab-native = lib.mkIf (containerApps != [ ]) {
+            family = "inet";
+            content = ''
+              chain forward {
+                type filter hook forward priority filter; policy accept;
+                meta l4proto tcp ct status dnat ct direction original ct original proto-dst { ${
+                  lib.concatMapStringsSep ", " (a: toString a.port) containerApps
+                } } jump restrict
+              }
+              chain restrict {
+                ip saddr 127.0.0.0/8 return
+                ${lib.optionalString userVars.kubernetes.enable "ip saddr ${derived.gateway.podCidr} return"}
+                ${lib.concatMapStrings (addr: "ip saddr ${addr} return\n") nodeAddresses}
+                ip6 saddr ::1 return
+                drop
+              }
+            '';
+          };
 
           # Kept across reboots.
           environment.persistence."/persist".directories = lib.concatMap statePaths local;

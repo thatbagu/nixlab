@@ -110,19 +110,26 @@
         '';
       };
 
-      # For nixlab itself: the weekly update (platform digests, VM test images).
-      apps.${system}.update =
-        let
-          tool =
-            (mkTools {
-              vars = import ./template/vars.nix;
-              mode = "library";
-            }).update;
-        in
-        {
-          type = "app";
-          program = "${tool}/bin/${tool.name}";
-        };
+      # For nixlab itself: the weekly update (platform digests, VM test
+      # images), and `nix run .#fix`: everything that follows from pins/,
+      # the generated docs, nixfmt (a check that's out of date says to run
+      # it).
+      apps.${system} =
+        pkgs.lib.mapAttrs
+          (_: tool: {
+            type = "app";
+            program = "${tool}/bin/${tool.name}";
+          })
+          {
+            inherit
+              (mkTools {
+                vars = import ./template/vars.nix;
+                mode = "library";
+              })
+              update
+              fix
+              ;
+          };
 
       # docs/options/: every vars.nix setting by topic, from modules/vars/options.nix.
       # Regenerate: rm -r docs/options && cp -r "$(nix build --print-out-paths .#options-doc)" docs/options && chmod -R u+w docs/options

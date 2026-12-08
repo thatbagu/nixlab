@@ -147,8 +147,8 @@ in
       lib.hasInfix "reverse_proxy 192.168.1.10:8080" c && lib.hasInfix "reverse_proxy 127.0.0.1:8081" c
     ) "gateway.node: the gateway reaches each app at its node (its own on localhost)")
     (is (
-      lib.hasInfix "-s 192.168.1.11 --dport 8080 -j nixos-fw-accept" gatewayOnWorker.m.networking.firewall.extraCommands
-      && !(lib.hasInfix "--dport 8081" gatewayOnWorker.w.networking.firewall.extraCommands)
+      lib.hasInfix "ip saddr 192.168.1.11 tcp dport 8080 accept" gatewayOnWorker.m.networking.firewall.extraInputRules
+      && !(lib.hasInfix "dport 8081" gatewayOnWorker.w.networking.firewall.extraInputRules)
     ) "gateway.node: the master's app takes its port from the gateway (the worker) only")
     (is (
       let
@@ -177,8 +177,8 @@ in
       lib.elem "192.168.1.10:9100" t && lib.elem "127.0.0.1:9100" t && lib.elem "192.168.1.10:9633" t
     ) "monitoring.node: it scrapes every node's exporters")
     (is (
-      lib.hasInfix "-s 192.168.1.11 -m multiport --dports 9100,9633" monitoringOnWorker.m.networking.firewall.extraCommands
-      && !(lib.hasInfix "--dports 9100,9633" monitoringOnWorker.w.networking.firewall.extraCommands)
+      lib.hasInfix "ip saddr 192.168.1.11 tcp dport { 9100, 9633 } accept" monitoringOnWorker.m.networking.firewall.extraInputRules
+      && !(lib.hasInfix "dport { 9100, 9633 }" monitoringOnWorker.w.networking.firewall.extraInputRules)
     ) "monitoring.node: the master's exporters take the monitoring node's address only")
 
     # Mistakes.
