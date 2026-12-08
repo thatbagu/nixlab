@@ -47,10 +47,12 @@
       )
       (is (
         map (c: c.id) dex.staticClients == [
+          # The login in front of Longhorn's UI (platform/core/web-uis.nix).
+          "admin-login"
           "grafana"
           "nextcloud"
         ]
-      ) "the catalog's Nextcloud and sso.clients are registered")
+      ) "the catalog's Nextcloud, sso.clients and the web UIs' login are registered")
       (is (lib.all (h: lib.hasInfix "request_header -${h}\n" configMap.Caddyfile) [
         "X-Remote-User"
         "X-Remote-User-Id"

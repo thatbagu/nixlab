@@ -122,6 +122,50 @@ let
     "none"
   ];
 
+  # A platform web UI's route (docs: Services, "The platform's web UIs"):
+  # `what` at https://<host>.<domain>, on Kubernetes. `unauthenticated`: it
+  # has no login of its own (Longhorn, Prometheus, Alertmanager), so it gets
+  # nixlab's login (sso.enable) and is never public without it
+  # (modules/vars/derived.nix webUis).
+  webUi =
+    {
+      what,
+      host,
+      unauthenticated,
+    }:
+    section
+      "${what} at https://${host}.<domain> (on Kubernetes; docs: Services, \"The platform's web UIs\")."
+      (
+        {
+          enable = enable "Route it." true;
+          exposure = mkOption {
+            type = types.nullOr exposureType;
+            default = null;
+            description =
+              "Who can reach it: \"lan\" (your LAN and the VPN), \"vpn\" (only VPN users), \"public\" (anyone) or \"none\" (no route). Default: "
+              + (
+                if unauthenticated then
+                  "\"lan\" behind the login with single sign-on (sso.enable, with Traefik), otherwise \"vpn\" for the admin group (\"none\" without the VPN). Never \"public\" without the login: it has no login of its own."
+                else
+                  "\"lan\" (it has its own login); with the tunnel or Cilium's gateway without lanGatewayIp, \"vpn\" for the admin group (\"none\" without the VPN)."
+              );
+          };
+          vpnGroups = mkOption {
+            type = types.nullOr (types.listOf types.str);
+            default = null;
+            example = [ "admin" ];
+            description = "With exposure = \"vpn\": only these VPN groups' users get in. Default: [ \"admin\" ].";
+          };
+        }
+        // lib.optionalAttrs unauthenticated {
+          login = mkOption {
+            type = types.nullOr types.bool;
+            default = null;
+            description = "Behind nixlab's login (with exposure \"lan\" or \"public\"): single sign-on through Dex, letting in the admin group's VPN users (they log in over the VPN once; the session then works on your LAN too). Needs sso.enable and Traefik. Default: on when those are.";
+          };
+        }
+      );
+
   node = types.submodule {
     options = {
       hostname = mkOption {
@@ -400,6 +444,11 @@ in
         default = "argocd";
         description = "The GitOps controller: Argo CD (with its web UI) or Flux (lighter, no UI).";
       };
+      ui = webUi {
+        what = "Argo CD's web UI";
+        host = "argocd";
+        unauthenticated = false;
+      };
     };
 
     metallb = section "MetalLB: fixed LAN addresses for services." {
@@ -421,6 +470,11 @@ in
         type = types.bool;
         default = true;
         description = "With GitOps: the master applies a new Longhorn render (a chart bump, changed settings) by itself, every 10 minutes, but only when it's a safe step: a patch release or exactly one minor version up (never a major change or a downgrade), with every volume healthy or detached and no rebuild or engine upgrade running. Otherwise it holds and says why (the LonghornUpdateHeld alert after a day). Off: Longhorn changes wait for you to sync them (Argo CD's Sync, `flux resume kustomization longhorn`), as before.";
+      };
+      ui = webUi {
+        what = "Longhorn's web UI (volumes and backups: it can delete them)";
+        host = "longhorn";
+        unauthenticated = true;
       };
     };
     gateway =
@@ -458,6 +512,17 @@ in
         };
     certManager = section "cert-manager: TLS certificates." {
       enable = withKube "Issue certificates (Let's Encrypt with Cloudflare, otherwise an internal CA).";
+      caPage =
+        section
+          "With the internal CA (no Cloudflare), on Kubernetes: https://ca.<domain>, the CA's certificate to download (the certificate only, never a key) and how to trust it on your devices. `nixlab ca` fetches it too."
+          {
+            enable = enable "Serve the page." true;
+            exposure = mkOption {
+              type = types.nullOr exposureType;
+              default = null;
+              description = "Who can reach it: \"lan\", \"vpn\", \"public\" or \"none\". Default: \"lan\" (with the tunnel or Cilium's gateway without lanGatewayIp, \"vpn\"; \"none\" without the VPN).";
+            };
+          };
     };
     pihole = section "Pi-hole: LAN DNS with ad blocking." {
       enable = withKube "Run Pi-hole (off: VPN clients use upstreamDns).";
@@ -713,6 +778,16 @@ in
         ];
         default = "light";
         description = "\"light\" (Prometheus and Alertmanager, ~0.5 GB RAM) or \"full\" (adds the operator and Grafana, ~1.5 GB).";
+      };
+      prometheus.ui = webUi {
+        what = "Prometheus' web UI (queries, targets, rules)";
+        host = "prometheus";
+        unauthenticated = true;
+      };
+      alertmanager.ui = webUi {
+        what = "Alertmanager's web UI (alerts and silences: it can silence them)";
+        host = "alertmanager";
+        unauthenticated = true;
       };
       retention = str "How long Prometheus keeps metrics." "15d";
       storage = str "Prometheus' volume size." "20Gi";

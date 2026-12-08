@@ -51,9 +51,9 @@ What runs in a Kubernetes lab, by default:
 
 | Service | Purpose | Exposure |
 |---|---|---|
-| Argo CD (or Flux) | GitOps: syncs the cluster from your repo | internal (port-forward) |
+| Argo CD (or Flux) | GitOps: syncs the cluster from your repo | `argocd.<vars.domain>` (LAN, its own login) |
 | MetalLB (or Cilium) | LoadBalancer IPs from your LAN | pool from `vars.metallbPool` |
-| Longhorn | Distributed block storage (on one machine, k3s' local storage instead) | internal |
+| Longhorn | Distributed block storage (on one machine, k3s' local storage instead) | `longhorn.<vars.domain>` (behind the login, or VPN admins) |
 | Traefik (Gateway API) | HTTP/S gateway: every app's route, certificates per host | `vars.nginxIp` |
 | Pi-hole | LAN DNS + ad blocking | `vars.piholeIp` (LAN, password) |
 | ExternalDNS (Pi-hole) | Auto-registers local DNS from routes | LAN |
@@ -63,7 +63,7 @@ What runs in a Kubernetes lab, by default:
 | WireGuard | VPN with per-group access, VPN-only apps and single sign-on by VPN address | `vars.wireguardIp` |
 | Signal proxy* | Signal messenger proxy (App Catalog: `apps.signal-proxy`) | `signal.<vars.domain>` |
 | Backups | Longhorn volume backups (S3/NFS, optional off-site copy), per-app backups, database dumps; opt-in | - |
-| Monitoring | Prometheus, Alertmanager, optionally Grafana; opt-in | `grafana.<vars.domain>` |
+| Monitoring | Prometheus, Alertmanager, optionally Grafana; opt-in | `prometheus.`, `alertmanager.` (behind the login, or VPN admins), `grafana.<vars.domain>` |
 
 \* Only with the optional Cloudflare integration (`cloudflare.enable`, on by default). Without it nixlab needs no Cloudflare account or public domain: certificates come from an internal CA.
 

@@ -382,6 +382,6 @@ nixlab's own apps (the platform, the status page, ...) live in nixlab, not in yo
 ## Debugging
 
 - **Render fails in CI or locally:** nixidy validates resources against the Kubernetes schema. An error like `The option ... spec.template.spec.foo does not exist` means a misspelled or misplaced field.
-- **App OutOfSync or Degraded:** `kubectl -n argocd get application myapp -o yaml` (see `status.conditions` and `status.operationState`), or the Argo CD UI (`kubectl -n argocd port-forward svc/argocd-server 8080:443`).
+- **App OutOfSync or Degraded:** `kubectl -n argocd get application myapp -o yaml` (see `status.conditions` and `status.operationState`), or the Argo CD UI (`https://argocd.<domain>`).
 - **What the app says:** `nixlab logs myapp` (`-f` to follow, `--since 1h`): its containers' logs on Kubernetes (a NixOS image's journal too), its unit's journal natively (`nixlab logs myapp <unit>` for another of its units).
 - **Secret missing:** `nixlab secrets list` shows what's not set. In the cluster, `kubectl -n argocd get application nixlab-secrets-apps` (Argo CD) or `flux get kustomization nixlab-secrets-apps` (Flux) says why it didn't apply.

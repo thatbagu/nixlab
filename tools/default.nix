@@ -283,6 +283,12 @@ let
         details = "An app wherever it runs: on Kubernetes, all its containers (from the first master that answers); natively, its service's journal on its node. A node: its errors since boot, or one unit's journal (e.g. nixos-upgrade). -f follows, --since 1h starts there; otherwise the last 200 lines.";
       }
       {
+        name = "ca";
+        usage = "nixlab ca [--out <file>]";
+        about = "Your lab's CA certificate, to trust on your devices";
+        details = "Without Cloudflare the lab's HTTPS certificates come from its own CA: this fetches its public certificate over SSH (never a key) and prints it, or saves it with --out, with its SHA-256 fingerprint. https://ca.<domain> serves the same, with how to trust it.";
+      }
+      {
         name = "new-app";
         usage = "nixlab new-app <name> <image> <port> [--no-commit]";
         about = "Add an app (apps/<name>.nix)";
@@ -365,6 +371,7 @@ else
       secrets = import ./secrets.nix args;
       status = import ./status.nix args;
       logs = import ./logs.nix args;
+      ca = import ./ca.nix args;
       backup = import ./backup.nix args;
       restore = import ./restore.nix args;
       upgrade = import ./upgrade.nix args;
