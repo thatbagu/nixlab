@@ -12,7 +12,7 @@
 # - runtime = "kubernetes" (the default with k3s): the node's retire step
 #   hands the data over, the pod's takeover restores it before the app
 #   starts, and the image runs as uid 1000 with the same data (the file, the
-#   account, the monitor), pinging without a capability; its init container
+#   account, the monitor), pinging without holding a capability; its init container
 #   makes the account on an empty volume too
 # - back to runtime = "native": the retire Job hands it back (changed on
 #   Kubernetes), the node's takeover restores it, and Uptime Kuma starts
@@ -359,8 +359,8 @@ testLib.mkVmTest {
           succeed = "[ \"$(${inPod "cat /app/data/hello"})\" = from-native ] && ${inPod "echo from-kubernetes > /app/data/hello"}";
         }
         {
-          desc = "it pings without a capability (ICMP sockets for its group)";
-          succeed = inPod "ping -c 1 -W 5 127.0.0.1";
+          desc = "it pings without holding a capability (ICMP sockets for its group)";
+          succeed = "${inPod "grep -qE '^CapEff:[[:space:]]+0+$' /proc/1/status"} && ${inPod "ping -c 1 -W 5 127.0.0.1"}";
         }
         {
           succeed = podKuma "KUMA_ADD=from-kubernetes";

@@ -144,9 +144,17 @@ in
     {
       image = images.uptime-kuma;
       runAsUser = 1000;
-      container.securityContext = noPrivileges;
-      # Its ping monitors without a capability: ICMP sockets for its group,
-      # as NixOS allows every user's natively.
+      # Its ping monitors: the image's ping carries a file capability
+      # (NET_RAW), which can't even start without it in the bounding set.
+      # Left there only: as uid 1000 without privilege escalation it's never
+      # held (ping gets nothing from its file), and ping uses an ICMP socket,
+      # allowed for its group below.
+      container.securityContext = noPrivileges // {
+        capabilities = {
+          drop = [ "ALL" ];
+          add = [ "NET_RAW" ];
+        };
+      };
       pod.securityContext.sysctls = [
         {
           name = "net.ipv4.ping_group_range";

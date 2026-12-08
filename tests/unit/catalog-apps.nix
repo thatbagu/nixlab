@@ -257,7 +257,14 @@
                 value = "1000 1000";
               }
             ]
-          && container.securityContext == noPrivileges
+          &&
+            container.securityContext == {
+              allowPrivilegeEscalation = false;
+              capabilities = {
+                drop = [ "ALL" ];
+                add = [ "NET_RAW" ];
+              };
+            }
           && init.securityContext == noPrivileges
           &&
             container.ports == [
@@ -268,7 +275,7 @@
             ]
           && !(pod.hostNetwork or false)
         )
-        "as its unprivileged user (uid 1000, no capabilities, no privilege escalation), pinging through ICMP sockets, on 3001, reached through its Service only"
+        "as its unprivileged user (uid 1000, no privilege escalation, no capability held: NET_RAW only left in the bounding set, for the image's ping to start), pinging through ICMP sockets, on 3001, reached through its Service only"
       )
       (is (
         lib.elem {
