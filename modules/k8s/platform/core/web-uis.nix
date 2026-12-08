@@ -287,7 +287,6 @@ in
 {
   config = lib.mkMerge [
     {
-      nixlab.gateway.hosts = lib.concatMap (r: r.hosts) registered;
       nixlab.gateway.exposures = lib.mergeAttrsList (
         map (r: lib.mapAttrs (_: e: e // { platform = true; }) r.gateway) registered
       );
