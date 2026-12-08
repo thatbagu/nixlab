@@ -274,7 +274,7 @@ in
       (nativeVpn { } { vpnGroups = [ "family" ]; })
       .services.caddy.virtualHosts."vault.home.arpa".extraConfig
     ) "natively: vpnGroups lets in only those groups' users")
-    (is (lib.hasInfix "-i wg0 -d 10.0.100.1 -p tcp -m multiport --dports 80,443 -j nixos-fw-accept" native.networking.firewall.extraCommands) "natively: every VPN peer may reach the gateway at the VPN address (Caddy decides)")
+    (is (lib.hasInfix "iifname \"wg0\" ip daddr 10.0.100.1 tcp dport { 80, 443 } accept" native.networking.firewall.extraInputRules) "natively: every VPN peer may reach the gateway at the VPN address (Caddy decides)")
     (is (
       lib.hasInfix "vars {http.request.local.host} 10.0.100.1\n  not remote_ip 10.0.100.2" (
         vhost "jellyfin.home.arpa"
