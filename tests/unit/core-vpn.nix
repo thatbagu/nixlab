@@ -5,26 +5,25 @@
 # per-peer rules (as data, and as iptables lines in either runtime's style),
 # the same client configs and the same VPN-only sites.
 {
+  catalogKube,
+  coreInputs,
+  coreParity,
   expect,
   is,
   labs,
   lib,
   master,
-  mkTestLab,
+  nativeApp,
   object,
+  twins,
   variants,
 }:
 
 let
   coreVpn = import ../../modules/core/vpn { inherit lib; };
   coreDns = import ../../modules/core/dns { inherit lib; };
-  inputsOf = lab: {
-    inherit (lab.vars._nixlab) derived;
-    nixidy = lab.nixidyEnv.config;
-    userVars = lab.vars;
-  };
-  vpnOf = lab: coreVpn.for (inputsOf lab);
-  dnsOf = lab: coreDns.for (inputsOf lab);
+  vpnOf = lab: coreVpn.for (coreInputs lab);
+  dnsOf = lab: coreDns.for (coreInputs lab);
   styleOf = runtime: coreVpn.implementations.${runtime}.firewall;
   # nixlab's own VPN-only pages (Longhorn's UI without single sign-on):
   # Kubernetes only.
@@ -84,42 +83,20 @@ let
     extraAppModules = variants.no-kubernetes-multi.extraAppModules ++ [
       (
         { nixlab, ... }:
-        nixlab.app {
-          name = "vault";
-          port = 8090;
-          image = "docker.io/traefik/whoami:v1.11.0";
-          runtime = "native";
-          node = "tmaster";
+        nativeApp nixlab "vault" 8090 {
           exposure = "vpn";
           vpnGroups = [ "family" ];
         }
       )
     ];
   };
-  usersNative = mkTestLab vpnLab;
-  usersKube = mkTestLab (lib.recursiveUpdate vpnLab { overrides.kubernetes.enable = true; });
+  usersPair = twins vpnLab;
+  usersNative = usersPair.native;
+  usersKube = usersPair.kube;
   # ...and the catalog's apps on one machine (Vaultwarden VPN-only), with
   # Pi-hole: VPN clients use it, at the address each runtime gives it.
-  catalogApps = [
-    "jellyfin"
-    "uptime-kuma"
-    "vaultwarden"
-  ];
-  catalogKube = mkTestLab (
-    lib.recursiveUpdate variants.catalog {
-      overrides = {
-        kubernetes.enable = true;
-        apps = lib.genAttrs catalogApps (_: {
-          nixosImage = true;
-          fresh = true;
-        });
-      };
-    }
-  );
   pairs = {
-    users = {
-      native = usersNative;
-      kube = usersKube;
+    users = usersPair // {
       sameDns = true;
     };
     catalog = {
@@ -228,14 +205,15 @@ let
 in
 {
   core-vpn = expect "core-vpn" (
-    [
-      (is (lib.all (impl: lib.all (f: impl ? ${f}) coreVpn.interface) (
-        lib.attrValues coreVpn.implementations
-      )) "every VPN implementation provides the whole interface (core/vpn/default.nix)")
-      (is (
-        (vpnOf labs.default).name == coreVpn.implementations.kubernetes.name
-        && users.name == coreVpn.implementations.native.name
-      ) "the runtime picks the implementation: Kubernetes, or natively")
+    coreParity {
+      core = coreVpn;
+      what = "VPN";
+      dir = "vpn";
+      of = vpnOf;
+      kube = labs.default;
+      native = usersNative;
+    }
+    ++ [
 
       # The shared values.
       (is (

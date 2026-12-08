@@ -14,6 +14,7 @@
   mkTools,
   object,
   pkgs,
+  promtoolRules,
   secretsScript,
   singleNode,
   testLib,
@@ -327,20 +328,12 @@ in
     };
 
   # The alerts on what the maintenance reports, with promtool.
-  backup-safety-rules =
-    pkgs.runCommand "backup-safety-rules"
+  backup-safety-rules = promtoolRules "backup-safety-rules" {
+    suites = [
       {
-        nativeBuildInputs = [ pkgs.prometheus.cli ];
-        rules = builtins.toJSON (import ../../modules/core/monitoring/rules.nix);
-        tests = builtins.toJSON (import ../promtool/backup-safety-rules-test.nix);
-        passAsFile = [
-          "rules"
-          "tests"
-        ];
+        rules = import ../../modules/core/monitoring/rules.nix;
+        tests = import ../promtool/backup-safety-rules-test.nix;
       }
-      ''
-        cp "$rulesPath" rules.yaml; cp "$testsPath" tests.yaml
-        promtool test rules tests.yaml
-        touch $out
-      '';
+    ];
+  };
 }

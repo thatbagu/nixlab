@@ -35,6 +35,21 @@ let
     secretsData = templateSecretsData;
   };
 
+  # The VM tests' own images by name (whoami: an app to route to).
+  testImages = import ../pins/test-images.nix;
+  # A node of vars.nix (its tags by its role); extra: more of its settings.
+  mkNode =
+    hostname: master: extra:
+    {
+      inherit hostname master;
+      disk = "/dev/vda";
+      tags = [
+        "homelab"
+        (if master then "master" else "worker")
+      ];
+    }
+    // extra;
+
   # The fake homelab every variant starts from: your vars.nix (placeholders in
   # the template) with test nodes and VPN users in place of yours.
   baseVars = templateVars // {
@@ -43,24 +58,8 @@ let
     # test logs in with it.
     clusterSshKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl ci-test";
     nodes = {
-      tmaster = {
-        hostname = "tmaster";
-        master = true;
-        disk = "/dev/vda";
-        tags = [
-          "homelab"
-          "master"
-        ];
-      };
-      tworker = {
-        hostname = "tworker";
-        master = false;
-        disk = "/dev/vda";
-        tags = [
-          "homelab"
-          "worker"
-        ];
-      };
+      tmaster = mkNode "tmaster" true { };
+      tworker = mkNode "tworker" false { };
     };
     wireguardUsers = {
       alice = {
@@ -147,8 +146,65 @@ let
   # these arguments.
   renders = lab: (builtins.tryEval lab.nixidyEnv.environmentPackage.drvPath).success;
   refused = args: !(renders (mkTestLab args));
+  # Whether a node's configuration (a NixOS config) is refused.
+  hostRefused = config: !(builtins.tryEval config.system.build.toplevel.drvPath).success;
   # A VM test's lab, with the VM tests' encrypted secrets (vm/secrets.yaml).
   mkVmLab = args: mkTestLab ({ secretsFile = ./vm/secrets.yaml; } // args);
+
+  # For the core-*.nix parity checks: one lab natively and the same lab on
+  # Kubernetes (kubernetes.enable flipped). kubeTwin: a variant's twin;
+  # twins: both as labs; catalogTwin: the catalog's, its apps as NixOS
+  # images there (fresh: no native data to hand over); catalogKube: the
+  # catalog lab's.
+  kubeTwin = variant: lib.recursiveUpdate variant { overrides.kubernetes.enable = true; };
+  twins = variant: {
+    native = mkTestLab variant;
+    kube = mkTestLab (kubeTwin variant);
+  };
+  catalogTwin =
+    variant:
+    lib.recursiveUpdate (kubeTwin variant) {
+      overrides.apps =
+        lib.genAttrs
+          [
+            "jellyfin"
+            "uptime-kuma"
+            "vaultwarden"
+          ]
+          (_: {
+            nixosImage = true;
+            fresh = true;
+          });
+    };
+  catalogKube = mkTestLab (catalogTwin variants.catalog);
+  # What a core module (modules/core/<name>) computes its interface from.
+  coreInputs = lab: {
+    inherit (lab.vars._nixlab) derived;
+    nixidy = lab.nixidyEnv.config;
+    userVars = lab.vars;
+  };
+  # Every implementation of core module `core` (modules/core/<dir>, `what`
+  # in the messages) provides its whole interface, and the runtime picks
+  # one: of (its values for a lab) is Kubernetes' for kube, native's for
+  # native.
+  coreParity =
+    {
+      core,
+      what,
+      dir,
+      of,
+      kube,
+      native,
+    }:
+    [
+      (testLib.is (lib.all (impl: lib.all (f: impl ? ${f}) core.interface) (
+        lib.attrValues core.implementations
+      )) "every ${what} implementation provides the whole interface (core/${dir}/default.nix)")
+      (testLib.is (
+        (of kube).name == core.implementations.kubernetes.name
+        && (of native).name == core.implementations.native.name
+      ) "the runtime picks the implementation: Kubernetes, or natively")
+    ];
 
   # A lab's node as a VM test machine (a module; memory, cores and diskSize
   # as virtualisation's). The VM replaces the disko layout: /persist gets its
@@ -195,16 +251,7 @@ let
     };
 
   # The master alone, at a fixed address (replace.nodes.tmaster).
-  soloMaster = address: {
-    hostname = "tmaster";
-    master = true;
-    disk = "/dev/vda";
-    tags = [
-      "homelab"
-      "master"
-    ];
-    inherit address;
-  };
+  soloMaster = address: mkNode "tmaster" true { inherit address; };
   # One machine with the whole platform (profile = "single").
   singleNode = {
     overrides.profile = "single";
@@ -218,47 +265,52 @@ let
     cloudflare.enable = false;
     pihole.enable = false;
   };
-  # whoami as a native app on the master, on 8080; extra: more of its settings.
-  whoamiNative =
-    extra:
-    { nixlab, ... }:
+  # whoami as a web app (on port 80); extra: more of its settings.
+  whoamiApp =
+    nixlab: name: extra:
+    nixlab.webApp (
+      {
+        inherit name;
+        image = testImages.whoami;
+        port = 80;
+      }
+      // extra
+    );
+  # An app behind the login and one without.
+  authApps =
+    { lib, nixlab, ... }:
+    lib.mkMerge [
+      (whoamiApp nixlab "private" { auth = true; })
+      (whoamiApp nixlab "public" { })
+    ];
+  # whoami as a native app on the master, at port; extra: more of its
+  # settings.
+  nativeApp =
+    nixlab: name: port: extra:
     nixlab.app (
       {
-        name = "whoami";
-        port = 8080;
-        image = "docker.io/traefik/whoami:v1.11.0";
-        env.WHOAMI_PORT_NUMBER = 8080;
+        inherit name port;
+        image = testImages.whoami;
         runtime = "native";
         node = "tmaster";
       }
       // extra
     );
+  # The native whoami, on 8080 (and listening there).
+  whoamiNative =
+    extra:
+    { nixlab, ... }:
+    nativeApp nixlab "whoami" 8080 ({ env.WHOAMI_PORT_NUMBER = 8080; } // extra);
 
   # Node names differ from hostnames, as in the template's example
   # (nodes.master.hostname = "mymaster").
   renamedNodes = {
     replace.nodes = {
-      master = {
-        hostname = "mymaster";
-        master = true;
-        disk = "/dev/vda";
-        tags = [
-          "homelab"
-          "master"
-        ];
+      master = mkNode "mymaster" true {
         address = "192.168.1.10";
         encrypt = true;
       };
-      worker1 = {
-        hostname = "worker1";
-        master = false;
-        disk = "/dev/vda";
-        tags = [
-          "homelab"
-          "worker"
-        ];
-        address = "192.168.1.11";
-      };
+      worker1 = mkNode "worker1" false { address = "192.168.1.11"; };
     };
   };
 
@@ -307,23 +359,11 @@ let
   # stranger may not.)
   gatewayVmApp =
     { nixlab, ... }:
-    let
-      whoami =
-        name: extra:
-        nixlab.webApp (
-          {
-            inherit name;
-            image = "docker.io/traefik/whoami:v1.11.0";
-            port = 80;
-          }
-          // extra
-        );
-    in
     {
       imports = [
-        (whoami "whoami" { allowFrom = [ "friend" ]; })
-        (whoami "friend" { host = null; })
-        (whoami "stranger" { host = null; })
+        (whoamiApp nixlab "whoami" { allowFrom = [ "friend" ]; })
+        (whoamiApp nixlab "friend" { host = null; })
+        (whoamiApp nixlab "stranger" { host = null; })
       ];
     };
 
@@ -333,16 +373,7 @@ let
   exposureApps =
     { nixlab, ... }:
     let
-      whoami =
-        name: extra:
-        nixlab.webApp (
-          {
-            inherit name;
-            image = "docker.io/traefik/whoami:v1.11.0";
-            port = 80;
-          }
-          // extra
-        );
+      whoami = whoamiApp nixlab;
     in
     {
       imports = [
@@ -355,21 +386,8 @@ let
           vpnGroups = [ "family" ];
         })
         (whoami "site" { host = "blog.example.org"; })
-        (nixlab.app {
-          name = "nat";
-          port = 8080;
-          image = "docker.io/traefik/whoami:v1.11.0";
-          runtime = "native";
-          node = "tmaster";
-        })
-        (nixlab.app {
-          name = "natvpn";
-          port = 8082;
-          image = "docker.io/traefik/whoami:v1.11.0";
-          runtime = "native";
-          node = "tmaster";
-          exposure = "vpn";
-        })
+        (nativeApp nixlab "nat" 8080 { })
+        (nativeApp nixlab "natvpn" 8082 { exposure = "vpn"; })
       ];
     };
 
@@ -389,17 +407,8 @@ let
       (
         { lib, nixlab, ... }:
         lib.mkMerge [
-          (nixlab.webApp {
-            name = "works";
-            image = "docker.io/traefik/whoami:v1.11.0";
-            port = 80;
-            healthcheck = "/health";
-          })
-          (nixlab.webApp {
-            name = "broken";
-            image = "docker.io/traefik/whoami:v1.11.0";
-            port = 81;
-          })
+          (whoamiApp nixlab "works" { healthcheck = "/health"; })
+          (whoamiApp nixlab "broken" { port = 81; })
         ]
       )
     ];
@@ -418,24 +427,7 @@ let
         allowedEmails = [ "alice@example.com" ];
       };
     };
-    extraAppModules = [
-      (
-        { lib, nixlab, ... }:
-        lib.mkMerge [
-          (nixlab.webApp {
-            name = "private";
-            image = "docker.io/traefik/whoami:v1.11.0";
-            port = 80;
-            auth = true;
-          })
-          (nixlab.webApp {
-            name = "public";
-            image = "docker.io/traefik/whoami:v1.11.0";
-            port = 80;
-          })
-        ]
-      )
-    ];
+    extraAppModules = [ authApps ];
   };
 
   nativeAppVm = {
@@ -488,16 +480,7 @@ let
 
   # Three masters with fixed addresses (the VM test network numbers machines
   # in name order: tmaster .1, tmaster2 .2, tmaster3 .3), and just k3s.
-  haNode = name: n: {
-    hostname = name;
-    master = true;
-    disk = "/dev/vda";
-    tags = [
-      "homelab"
-      "master"
-    ];
-    address = "192.168.1.${toString n}";
-  };
+  haNode = name: n: mkNode name true { address = "192.168.1.${toString n}"; };
   haOverrides = allLayersOff // {
     nodes = {
       tmaster = haNode "tmaster" 1;
@@ -564,7 +547,7 @@ let
         { nixlab, ... }:
         nixlab.webApp {
           name = "notes";
-          image = "docker.io/library/alpine:3.22";
+          image = testImages.alpine;
           # Keeps a port open (webApp's readiness check connects to it).
           command = [
             "nc"
@@ -580,6 +563,13 @@ let
         }
       )
     ];
+  };
+
+  # Per-app backups to S3 (Cloudflare R2).
+  s3AppBackups = {
+    target = "s3://homelab-backup@auto/longhorn";
+    s3Endpoint = "https://r2.example.com";
+    apps.enable = true;
   };
 
   allChannels = {
@@ -753,24 +743,7 @@ let
         provider = "github";
         allowedEmails = [ "alice@example.com" ];
       };
-      extraAppModules = [
-        (
-          { lib, nixlab, ... }:
-          lib.mkMerge [
-            (nixlab.webApp {
-              name = "private";
-              image = "docker.io/traefik/whoami:v1.11.0";
-              port = 80;
-              auth = true;
-            })
-            (nixlab.webApp {
-              name = "public";
-              image = "docker.io/traefik/whoami:v1.11.0";
-              port = 80;
-            })
-          ]
-        )
-      ];
+      extraAppModules = [ authApps ];
     };
     # No Kubernetes, two machines: an app on each, behind the master's gateway,
     # with the VPN, monitoring and the status page.
@@ -787,11 +760,7 @@ let
         (whoamiNative { })
         (
           { nixlab, ... }:
-          nixlab.app {
-            name = "echo";
-            port = 8081;
-            image = "docker.io/traefik/whoami:v1.11.0";
-            runtime = "native";
+          nativeApp nixlab "echo" 8081 {
             node = "tworker";
             env.WHOAMI_PORT_NUMBER = 8081;
           }
@@ -805,18 +774,7 @@ let
         kubernetes.enable = false;
       };
       replace.nodes.tmaster = soloMaster "192.168.1.10";
-      extraAppModules = [
-        (
-          { nixlab, ... }:
-          nixlab.app {
-            name = "whoami";
-            port = 8080;
-            image = "docker.io/traefik/whoami:v1.11.0";
-            runtime = "native";
-            node = "tmaster";
-          }
-        )
-      ];
+      extraAppModules = [ ({ nixlab, ... }: nativeApp nixlab "whoami" 8080 { }) ];
     };
     continuous = {
       overrides = {
@@ -832,7 +790,7 @@ let
         { nixlab, ... }:
         nixlab.webApp {
           name = "dl";
-          image = "docker.io/library/alpine:3.22";
+          image = testImages.alpine;
           port = 8080;
           vpnEgress = {
             provider = "mullvad";
@@ -855,15 +813,7 @@ let
       }
       // {
         extraAppModules = variants.native-apps.extraAppModules ++ [
-          (
-            { nixlab, ... }:
-            nixlab.webApp {
-              name = "checked";
-              image = "docker.io/traefik/whoami:v1.11.0";
-              port = 80;
-              healthcheck = "/health";
-            }
-          )
+          ({ nixlab, ... }: whoamiApp nixlab "checked" { healthcheck = "/health"; })
         ];
       };
     devices = {
@@ -882,7 +832,7 @@ let
             (nixlab.app {
               name = "serial";
               port = 9000;
-              image = "docker.io/library/alpine:3.22";
+              image = testImages.alpine;
               devices = [ "/dev/ttyACM0" ];
               runtime = "native";
               node = "tmaster";
@@ -905,11 +855,7 @@ let
     compose-native = {
       overrides = {
         nodes.tmaster.address = "192.168.1.10";
-        backups = {
-          target = "s3://homelab-backup@auto/longhorn";
-          s3Endpoint = "https://r2.example.com";
-          apps.enable = true;
-        };
+        backups = s3AppBackups;
       };
       extraAppModules = [
         (
@@ -948,7 +894,7 @@ let
           nixlab.app {
             name = "notes";
             port = 8080;
-            image = "docker.io/library/alpine:3.22";
+            image = testImages.alpine;
             state."/data" = "1Gi";
             runtime = "native";
             node = "tworker";
@@ -1017,11 +963,7 @@ let
     native-apps = {
       overrides = {
         nodes.tmaster.address = "192.168.1.10";
-        backups = {
-          target = "s3://homelab-backup@auto/longhorn";
-          s3Endpoint = "https://r2.example.com";
-          apps.enable = true;
-        };
+        backups = s3AppBackups;
       };
       extraAppModules = [
         (
@@ -1031,7 +973,7 @@ let
               name = "whoami";
               namespace = "myapp";
               port = 8080;
-              image = "docker.io/traefik/whoami:v1.11.0";
+              image = testImages.whoami;
               state."/data" = "1Gi";
               env.WHOAMI_PORT_NUMBER = 8080;
               command = [
@@ -1062,7 +1004,7 @@ let
             (nixlab.app {
               name = "k8sapp";
               port = 80;
-              image = "docker.io/traefik/whoami:v1.11.0";
+              image = testImages.whoami;
             })
           ]
         )
@@ -1071,11 +1013,7 @@ let
     app-backups-local = {
       overrides = {
         longhorn.enable = false;
-        backups = {
-          target = "s3://homelab-backup@auto/longhorn";
-          s3Endpoint = "https://r2.example.com";
-          apps.enable = true;
-        };
+        backups = s3AppBackups;
       };
     };
     backups-nfs-offsite.overrides.backups = {
@@ -1152,16 +1090,7 @@ let
           node = "tmaster";
         };
       };
-      replace.nodes.tmaster = {
-        hostname = "mybox";
-        master = true;
-        disk = "/dev/vda";
-        tags = [
-          "homelab"
-          "master"
-        ];
-        address = "192.168.1.10";
-      };
+      replace.nodes.tmaster = mkNode "mybox" true { address = "192.168.1.10"; };
     };
     monitoring-full.overrides.monitoring = {
       enable = true;
@@ -1212,9 +1141,7 @@ let
     # What `nix run .#new-app` writes must render.
     scaffolded-app.extraAppModules = [
       (builtins.toFile "scaffolded.nix" (
-        builtins.replaceStrings
-          [ "@NAME@" "@IMAGE@" "@PORT@" ]
-          [ "scaffolded" "docker.io/traefik/whoami:v1.11.0" "80" ]
+        builtins.replaceStrings [ "@NAME@" "@IMAGE@" "@PORT@" ] [ "scaffolded" testImages.whoami "80" ]
           tools.new-app.templateText
       ))
     ];
@@ -1246,6 +1173,8 @@ let
         node = nodeCli.commands;
       }
     );
+  # A check running promtool's unit tests (promtool/lib.nix).
+  promtoolRules = (import ./promtool/lib.nix).check pkgs;
   # The images a lab's Helm charts render without a digest, as they render
   # them (before pin-chart-images: modules/k8s/nixidy.nix), sorted: what
   # pins/chart-images.nix pins (`nix run .#update -- chart-images` reads it
@@ -1331,6 +1260,11 @@ in
     templateSecretsData
     tools
     baseVars
+    testImages
+    mkNode
+    whoamiApp
+    authApps
+    s3AppBackups
     typeVars
     typedVarsWith
     typedVars
@@ -1339,11 +1273,19 @@ in
     mkTestLab
     renders
     refused
+    hostRefused
     mkVmLab
+    kubeTwin
+    twins
+    catalogTwin
+    catalogKube
+    coreInputs
+    coreParity
     vmNode
     soloMaster
     singleNode
     nativeSingle
+    nativeApp
     whoamiNative
     renamedNodes
     allLayersOff
@@ -1371,6 +1313,7 @@ in
     cliReferencePage
     chartImagesOf
     object
+    promtoolRules
     foreignLabArgs
     foreignLab
     secretsScriptOf
