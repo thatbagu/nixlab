@@ -47,6 +47,7 @@
     etcd_member_of() { awk -F, -v h="$1" '$3 == h || index($3, h "-") == 1 && substr($3, length(h) + 2) ~ /^[0-9a-f]+$/ { print $1; exit }'; }
 
     # longhorn_on <master> <hostname>: how many Longhorn replicas are on it.
+    # shellcheck disable=SC2329 # called only when Longhorn is on
     longhorn_on() {
       kube "$1" "-n longhorn-system get replicas.longhorn.io -o json" \
         | jq --arg n "$2" '[.items[] | select(.spec.nodeID == $n)] | length'
@@ -54,6 +55,7 @@
 
     # longhorn_unsafe <master> <hostname>: the volumes with a replica on it
     # and no healthy one anywhere else (their data would go with it).
+    # shellcheck disable=SC2329 # called only when Longhorn is on
     longhorn_unsafe() {
       kube "$1" "-n longhorn-system get replicas.longhorn.io -o json" | jq -r --arg n "$2" '
         [.items[] | {v: .spec.volumeName, node: .spec.nodeID, ok: ((.spec.failedAt // "") == "")}]
@@ -64,6 +66,7 @@
 
     # longhorn_wait_healthy <master>: until every attached Longhorn volume is
     # healthy (its replicas rebuilt), or the timeout: non-zero then.
+    # shellcheck disable=SC2329 # called only when Longhorn is on
     longhorn_wait_healthy() {
       local deadline=$((SECONDS + longhorn_timeout)) bad
       while :; do
