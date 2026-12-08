@@ -112,7 +112,7 @@ let
         r=$("''${c[@]}" "$url")
         code=''${r%% *} next=''${r#* }
         echo "$code $url -> ''${next:--}" >&2
-        if [[ -n $follow && $code == 30[1278] && -n $next ]]; then url=$next; continue; fi
+        if [[ -n $follow && $code == 30[12378] && -n $next ]]; then url=$next; continue; fi
         echo "$code $url $next"
         exit 0
       done
