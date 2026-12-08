@@ -434,16 +434,23 @@ in
               kubectl -n "$ns" delete service "$svc" --ignore-not-found
               echo "Removed Cilium's leftover Service $svc."
               # Cilium's operator without the Gateway API: its settings changed
-              # and it restarted on them (backends/network/cilium-app.nix).
+              # and it restarted on them (backends/network/cilium-app.nix). Its
+              # settings unreadable: unknown, so waited for, never taken as off.
+              # (Without the key, the chart leaves the Gateway API off.)
               for _ in $(seq 180); do
-                api=$(kubectl -n kube-system get configmap cilium-config -o json 2>/dev/null | jq -r '.data["enable-gateway-api"] // "false"')
-                [ "$api" != true ] && break
+                api=$(
+                  set -o pipefail
+                  kubectl -n kube-system get configmap cilium-config -o json 2>/dev/null | jq -r '.data["enable-gateway-api"] // "false"'
+                ) || api=unknown
+                [ "$api" = false ] && break
                 sleep 10
               done
-              [ "$api" != true ] || { echo "Cilium's Gateway API is still on"; exit 1; }
+              [ "$api" = false ] || { echo "Cilium's Gateway API isn't off (enable-gateway-api: $api)"; exit 1; }
               kubectl -n kube-system rollout status deployment/cilium-operator --timeout=15m
               # Its entries, removed until none comes back (an operator on its
-              # way out may still write one).
+              # way out may still write one). Once per activation is enough:
+              # from here on the operator runs without the Gateway API, so
+              # nothing writes Cilium's status on a route again.
               for _ in $(seq 10); do
                 routes=$(stale)
                 [ -z "$routes" ] && break

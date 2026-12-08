@@ -14,7 +14,8 @@
 
 let
   # A fake kubectl over $HOME: the API is up, the Gateway is Traefik's,
-  # Cilium's Gateway API is off; $HOME/svc while Cilium's Service exists,
+  # Cilium's Gateway API is off (its configmap unreadable the next
+  # $HOME/cm-fails times); $HOME/svc while Cilium's Service exists,
   # $HOME/routes.json the routes (patches of their status apply to it).
   # Every call is logged in $HOME/calls.
   kubectl = pkgs.writeShellScriptBin "kubectl" ''
@@ -24,7 +25,15 @@ let
       *"get service cilium-gateway-nixlab"*) [ -e "$HOME/svc" ] ;;
       *"delete service cilium-gateway-nixlab"*) rm -f "$HOME/svc" ;;
       *"get gateway nixlab"*) printf traefik ;;
-      *"get configmap cilium-config"*) echo '{"data": {"enable-gateway-api": "false"}}' ;;
+      *"get configmap cilium-config"*)
+        n=$(cat "$HOME/cm-fails" 2>/dev/null || echo 0)
+        if [ "$n" -gt 0 ]; then
+          echo $((n - 1)) >"$HOME/cm-fails"
+          echo 'error: the server is currently unable to handle the request' >&2
+          exit 1
+        fi
+        echo '{"data": {"enable-gateway-api": "false"}}'
+        ;;
       *"rollout status"*) exit 0 ;;
       *"get httproutes.gateway.networking.k8s.io -A -o json"*) cat "$HOME/routes.json" ;;
       *"patch httproute"*)
@@ -110,6 +119,28 @@ in
           : >"$HOME/calls"
           ${run}
           ! grep -qE 'get gateway|configmap|rollout|patch' "$HOME/calls"
+        '';
+      }
+      {
+        desc = "Cilium's settings unreadable for a while: it waits, never taking them as off";
+        succeed = ''
+          cp ${routes} "$HOME/routes.json"; chmod u+w "$HOME/routes.json"; touch "$HOME/svc"
+          : >"$HOME/calls"; echo 2 >"$HOME/cm-fails"
+          ${run}
+          [ "$(grep -c 'get configmap cilium-config' "$HOME/calls")" = 3 ]
+          conf=$(grep -n 'get configmap cilium-config' "$HOME/calls" | tail -1 | cut -d: -f1)
+          rollout=$(grep -n 'rollout status' "$HOME/calls" | cut -d: -f1)
+          [ "$conf" -lt "$rollout" ]
+        '';
+      }
+      {
+        desc = "...and unreadable for good: it fails (systemd retries), touching no route";
+        succeed = ''
+          cp ${routes} "$HOME/routes.json"; chmod u+w "$HOME/routes.json"; touch "$HOME/svc"
+          : >"$HOME/calls"; echo 1000 >"$HOME/cm-fails"
+          ! bash -e ${script} >out 2>&1
+          grep -q "Cilium's Gateway API isn't off (enable-gateway-api: unknown)" out
+          ! grep -qE 'rollout|patch' "$HOME/calls"
         '';
       }
     ];
