@@ -377,7 +377,7 @@ kubectl -n argocd get applications
 
 ## A Helm chart
 
-For an app that comes as a Helm chart, pin the chart in `charts/` and use `nixlab.chartApp`: it gets the same route, certificate and backups as any app. See [`nixlab.chartApp`](./app-modules.md#nixlabchartapp).
+For an app that comes as a Helm chart, pin the chart in `pins/default.nix` and use `nixlab.chartApp`: it gets the same route, certificate and backups as any app. See [`nixlab.chartApp`](./app-modules.md#nixlabchartapp).
 
 ## A database
 

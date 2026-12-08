@@ -24,24 +24,27 @@
   },
   customManagers: [
     {
-      // Helm charts, one pinned file each: <charts>/<repo>/<chart>/default.nix.
+      // Everything pinned, in pins/default.nix (lib/pins.nix; the same file
+      // in nixlab and in a homelab repo), laid out as `nix run .#fix` writes
+      // it: images by tag and digest, a chart's own image by digest only
+      // (depType "chart": its tag is the chart's), Helm charts by version
+      // (not one with freeze = true). The hashes (pins/lock.json) follow in
+      // the post-upgrade task below.
       customType: "regex",
-      description: "nixlab Helm chart pins",
-      managerFilePatterns: ["/(^|/)charts/[^/]+/[^/]+/default\\.nix$/"],
+      description: "nixlab pins (pins/default.nix)",
+      managerFilePatterns: ["/(^|/)pins/default\\.nix$/"],
+      matchStringsStrategy: "any",
       matchStrings: [
-        'repo = "(?<registryUrl>[^"]+)";\\s*chart = "(?<depName>[^"]+)";\\s*version = "(?<currentValue>[^"]+)";',
+        // images.<name> = "registry/repository:tag@sha256:...";
+        '\\n    "?[A-Za-z0-9_-]+"? =\\s*"(?<depName>[a-z0-9.-]+\\.[a-z]+/[a-z0-9./_-]+):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[0-9a-f]{64})";',
+        // images.<name> = { from = "chart:<chart>"; ref = "..."; };
+        '\\n      from = "(?<depType>chart):[^"]*";\\s*ref =\\s*"(?<depName>[a-z0-9.-]+\\.[a-z]+/[a-z0-9./_-]+):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[0-9a-f]{64})";',
+        // charts."<repo>/<chart>" = { repo; version; };
+        '\\n    "[^"/]+/(?<depName>[^"]+)" = \\{\\s*(freeze = false;\\s*)?repo = "(?<registryUrl>[^"]+)";\\s*version = "(?<currentValue>[^"]+)";',
+        // charts."<repo>/<name>" = { chart; repo; version; };
+        '\\n    "[^"]+" = \\{\\s*chart = "(?<depName>[^"]+)";\\s*(freeze = false;\\s*)?repo = "(?<registryUrl>[^"]+)";\\s*version = "(?<currentValue>[^"]+)";',
       ],
-      datasourceTemplate: "helm",
-    },
-    {
-      // Container images pinned by tag and digest in Nix files.
-      customType: "regex",
-      description: "nixlab pinned images",
-      managerFilePatterns: ["/\\.nix$/"],
-      matchStrings: [
-        '"(?<depName>[a-z0-9.-]+\\.[a-z]+/[a-z0-9./_-]+):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[0-9a-f]{64})"',
-      ],
-      datasourceTemplate: "docker",
+      datasourceTemplate: "{{#if registryUrl}}helm{{else}}docker{{/if}}",
     },
     {
       // The nixlab release a homelab repo pins (flake.nix's
@@ -55,7 +58,9 @@
     },
   ],
   // A chart's version changes its hash, and the nixlab repo's VM tests
-  // preload their images: `nix run .#update -- fixup` redoes both.
+  // preload their images: `nix run .#fix` writes them again (pins/lock.json),
+  // here by its old name, `nix run .#update -- fixup` (the same thing): a
+  // homelab repo's renovate.yml allows that command, on any nixlab release.
   postUpgradeTasks: {
     commands: ["nix run .#update -- fixup"],
     executionMode: "branch",
@@ -86,6 +91,13 @@
       separateMultipleMinor: true,
       automerge: false,
       labels: ["storage"],
+    },
+    {
+      // A chart's own image follows its chart: a new digest for its tag,
+      // never another tag (the chart renders that one).
+      matchDepTypes: ["chart"],
+      matchUpdateTypes: ["major", "minor", "patch"],
+      enabled: false,
     },
     {
       // New major versions (charts, images) wait for you: read their
