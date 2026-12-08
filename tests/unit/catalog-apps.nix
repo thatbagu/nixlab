@@ -297,7 +297,7 @@
           && lib.hasInfix "HOST=127.0.0.1 UPTIME_KUMA_HOST=127.0.0.1 node server/server.js &" (
             lib.last init.command
           )
-          && lib.hasInfix ''socket.emit("setup", "admin", password'' (lib.last init.command)
+          && lib.hasInfix ''.emit("setup", "admin", password'' (lib.last init.command)
           && lib.last (map (c: c.name) pod.initContainers) == "admin"
         )
         "on Kubernetes its admin account is made by an init container (after the handover's): Uptime Kuma on localhost only, the account \"admin\" with the generated password from its Secret"
