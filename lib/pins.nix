@@ -48,13 +48,24 @@ let
     { decisions, lock, ... }:
     {
       images = lib.mapAttrs (
-        _: i:
-        {
-          byDigest = true;
-          from = null;
-          why = "";
+        name: i:
+        let
+          image = {
+            byDigest = true;
+            from = null;
+            why = "";
+          }
+          // (if builtins.isString i then { ref = i; } else i);
+        in
+        image
+        // {
+          # `nix run .#new`'s stub (tools/new.nix), until it's an image.
+          ref =
+            if lib.hasInfix "TODO" image.ref then
+              throw "pins/default.nix: images.${name}: fill in its image, as \"registry/repository:tag@sha256:<digest>\" (crane digest registry/repository:tag gives the digest), then run `nix run .#fix`"
+            else
+              image.ref;
         }
-        // (if builtins.isString i then { ref = i; } else i)
       ) (decisions.images or { });
       charts = lib.mapAttrs (
         name: c:
