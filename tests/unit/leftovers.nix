@@ -352,7 +352,11 @@ in
       ) "never at a node's own address (one machine: the gateway's)")
       (is (
         lib.attrValues adoption.edge.addresses == [ "the VPN's proxy" ]
-        && lib.any (lib.hasPrefix "telegram.") adoption.edge.keep
+        && lib.all (n: lib.elem "${n}.yourdomain.example.com" adoption.edge.keep) [
+          "signal"
+          "telegram"
+          "vpn"
+        ]
       ) "nor the edge proxy's while it forwards TCP ports; a name served without a route is never taken")
       (is (
         !(labs.default.nixosConfigurations.tworker.config.systemd.services ? nixlab-leftovers)

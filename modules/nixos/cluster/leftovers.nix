@@ -58,7 +58,7 @@ let
         inherit derived userVars;
         nixidy = nixidyEnv.config;
       };
-      nodeAddresses = lib.filter (a: a != null) (map (n: n.address) (lib.attrValues userVars.nodes));
+      nodeAddresses = lib.catAttrs "address" (lib.attrValues userVars.nodes);
       candidates =
         lib.optional (derived.layers.ingress && derived.edge.tcp == { }) {
           ip = derived.ipPools.nginxExternal;
@@ -79,8 +79,12 @@ let
           lib.filter (c: c.ip != null && !lib.elem c.ip nodeAddresses) candidates
         )
       );
-      # Names served without a route: TLS passed through, the VPN-only ones.
-      keep = nixidyEnv.config.nixlab.gateway.passthroughHosts ++ lab.vpnOnly;
+      # Names served without a route: TLS passed through, the VPN-only ones,
+      # the VPN's endpoint and the Signal and Telegram proxies'.
+      keep =
+        nixidyEnv.config.nixlab.gateway.passthroughHosts
+        ++ lab.vpnOnly
+        ++ (import ../../core/gateway { inherit lib; }).ownPublicNames derived;
     };
 
   stateDir = "/var/lib/nixlab-leftovers";
