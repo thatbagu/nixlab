@@ -144,6 +144,18 @@ in
     (is (
       annotations off == annotations labs.default
     ) "the same with autoUpdate off (the render doesn't change)")
+    (is
+      (
+        let
+          images = import ../../lib/images.nix { inherit lib; };
+          inherit (labs.default.nixidyEnv.config.applications.longhorn) objects;
+          digestOf = os: builtins.substring 0 16 (builtins.hashString "sha256" (builtins.toJSON os));
+          pinned = map (o: if images.hasImages o then images.pinChartImages o else o) objects;
+        in
+        (annotations labs.default)."nixlab.dev/longhorn-render" == digestOf pinned && pinned != objects
+      )
+      "the digest is of the objects with their images as deployed (pinned by digest): a change to the pinning alone is a new render"
+    )
     (is (
       fluxKustomization.metadata.annotations."nixlab.dev/longhorn-version" == "v1.13.0"
       && fluxKustomization.spec.suspend

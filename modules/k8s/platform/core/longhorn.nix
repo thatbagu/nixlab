@@ -10,8 +10,16 @@ let
   # What this render deploys, for the master's gated sync
   # (modules/nixos/cluster/longhorn-update.nix): Longhorn's version (its
   # manager's chart label, the chart held back in chartsDir too) and a
-  # digest of its objects (a new one is a change to apply).
-  objects = config.applications.longhorn.objects or [ ];
+  # digest of its objects (a new one is a change to apply). Their images
+  # as deployed: pinned by digest the way nixidy.nix's pin-chart-images
+  # transform pins them, so a change to that pinning alone (a digest, or
+  # an image no longer pinned) is a new render too, not "tried already".
+  # (Not every transform's output: some read all the applications, this
+  # annotation included.)
+  images = import ../../../../lib/images.nix { inherit lib; };
+  objects = map (o: if images.hasImages o then images.pinChartImages o else o) (
+    config.applications.longhorn.objects or [ ]
+  );
   manager = lib.findFirst (
     o: o.kind == "DaemonSet" && o.metadata.name == "longhorn-manager"
   ) null objects;
