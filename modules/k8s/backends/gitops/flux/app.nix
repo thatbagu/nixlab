@@ -137,6 +137,9 @@ let
       inherit name;
       # Never deleted by Flux: a namespace takes everything in it along.
       annotations."kustomize.toolkit.fluxcd.io/prune" = "disabled";
+      # nixlab's: the master deletes it once no app has it and it's empty
+      # (modules/nixos/cluster/leftovers.nix).
+      labels = (import ../../../../../lib/leftovers.nix).namespaceLabels;
     };
   }) namespaces;
 

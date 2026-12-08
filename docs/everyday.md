@@ -5,12 +5,12 @@ What running a nixlab lab looks like once it's installed. Every command here run
 ## Is everything OK?
 
 ```bash
-nixlab status     # every machine, the apps, certificates, backups and volumes, on one screen
-nixlab doctor     # checks your repo, keys, secrets and the machines, and says how to fix each problem
-nixlab routes     # every app's address, where it runs, and whether it's backed up (offline, from your repo)
+nixlab status             # every machine, the apps, certificates, backups and volumes, on one screen
+nixlab status --offline   # every app's address, where it runs, and whether it's backed up (from your repo, no SSH)
+nixlab doctor             # checks your repo, keys, secrets and the machines, and says how to fix each problem
 ```
 
-None of them change anything. With [monitoring](./monitoring.md) on, you don't have to ask: alerts come to your phone. With the [status page](./adding-charts.md#a-status-page-for-your-apps) on, `https://status.<domain>` shows every app.
+None of them change anything. `nixlab doctor --fix` makes the fixes doctor knows itself (the leak guard, missing keys and secrets, settings a release renamed), says what it changed, and commits and pushes it. A machine with `wakeOnLan` that's asleep is woken by `status` (and by `upgrade`, `logs`, `remove-node` and `promote`), which say so and wait for it. With [monitoring](./monitoring.md) on, you don't have to ask: alerts come to your phone. With the [status page](./adding-charts.md#a-status-page-for-your-apps) on, `https://status.<domain>` shows every app.
 
 ## Changing something
 
@@ -21,7 +21,7 @@ $EDITOR vars.nix                # or a file in apps/
 git commit -am "turn on monitoring" && git push
 ```
 
-The commands that change your repository for you (`new-app`, `add-wg-user`, `add-node`, `replace-node`, `install`, `rekey`) commit what they changed and push it themselves, from any folder of the repository. A file that already had changes of yours is left out of that commit (they say so), for you to review and commit. Add `--no-commit` to review the whole change and commit it yourself.
+The commands that change your repository for you (`new-app`, `add-wg-user`, `add-node`, `replace-node`, `remove-node`, `promote`, `install`, `rekey`, `doctor --fix`) commit what they changed and push it themselves, from any folder of the repository. A file that already had changes of yours is left out of that commit (they say so), for you to review and commit. Add `--no-commit` to review the whole change and commit it yourself.
 
 - **Apps** update within a few minutes of the push.
 - **Machines** pick up the change at their nightly upgrade, or within a minute with continuous deploys ([Staying Up to Date](./updates-basics.md)). Not willing to wait? `nixlab upgrade` runs it now, one machine at a time.
@@ -40,6 +40,9 @@ To check what an app change will deploy before pushing: `nixlab render` (one dir
 | add a VPN user | `nixlab add-wg-user <name>` | [VPN Users](./wireguard.md) |
 | add a machine | `nixlab add-node <name> root@<ip>` | [Adding Nodes](./adding-nodes.md) |
 | replace a dead machine | `nixlab replace-node <old> <new> root@<ip>` | [Adding Nodes](./adding-nodes.md#replacing-a-node-with-another-machine) |
+| take a machine out | `nixlab remove-node <machine>` | [Adding Nodes](./adding-nodes.md#removing-a-node) |
+| turn workers into masters | `nixlab promote <worker> <worker>` | [Adding Nodes](./adding-nodes.md#turning-workers-into-masters) |
+| fix what doctor finds | `nixlab doctor --fix` | [Troubleshooting](./troubleshooting.md) |
 | see a password nixlab generated | `nixlab secrets get <name>` (`nixlab secrets list` shows them all) | [Passwords and Keys](./secrets-basics.md) |
 | change a password or token | `nixlab secrets set <name>` | [Passwords and Keys](./secrets-basics.md) |
 | back one app up now | `nixlab backup <app>` | [Backups](./backups.md) |
@@ -56,7 +59,7 @@ Machines accept only your cluster SSH key (no passwords, no root login):
 ssh -i ~/.ssh/nixlab-cluster <username>@<machine address>
 ```
 
-On a master, `kubectl` works without sudo, and `sudo nixlab` has the backup and restore commands. Changes made by hand on a machine are gone at the next boot (every boot starts clean), and changes made by hand in the cluster are put back by Argo CD: change your repo instead.
+On a master, `kubectl` works without sudo, and `sudo nixlab` has the node-side backup and restore commands (from your machine, `nixlab backup`, `nixlab restore` and `nixlab logs` cover the usual cases without SSH). Changes made by hand on a machine are gone at the next boot (every boot starts clean), and changes made by hand in the cluster are put back by Argo CD: change your repo instead.
 
 ## Updates
 

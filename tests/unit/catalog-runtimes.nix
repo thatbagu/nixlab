@@ -576,7 +576,6 @@
         name:
         (oci.system {
           inherit pkgs;
-          stateVersion = "26.05";
           nixos = catalog.imageNixosOf name (app name);
         }).config;
       bad = lib.filterAttrs (_: p: p != [ ]) (
@@ -588,7 +587,6 @@
           builtins.unsafeDiscardStringContext
             (oci.image {
               inherit pkgs name;
-              stateVersion = "26.05";
               nixos = catalog.imageNixosOf name (app name);
               tag = "test";
             }).drvPath
@@ -599,7 +597,6 @@
         oci.problems "made"
           (oci.system {
             inherit pkgs;
-            stateVersion = "26.05";
             nixos = {
               systemd.services = {
                 dyn.serviceConfig.DynamicUser = true;
