@@ -43,7 +43,10 @@ Each runtime has its own overrides, in its own words, over the entry's values (w
 ```nix
 apps.vaultwarden = {
   enable = true;
+  # Natively (its NixOS module):
   native.services.vaultwarden.config = { SMTP_HOST = "smtp.example.com"; SMTP_FROM = "vault@example.com"; };
+  # On Kubernetes (its image's environment):
+  kubernetes.env = { SMTP_HOST = "smtp.example.com"; SMTP_FROM = "vault@example.com"; };
 };
 ```
 
@@ -101,4 +104,4 @@ Without the privilege to make mount namespaces, systemd can't apply these unit s
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager, compatible with the Bitwarden apps. | native, kubernetes (NixOS image) | vpn | yes |  |
+| [vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager, compatible with the Bitwarden apps. | native, kubernetes (image) | vpn | yes |  |

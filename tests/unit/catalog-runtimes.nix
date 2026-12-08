@@ -174,13 +174,13 @@
             lib.last (
               lib.splitString ":"
                 (lib.head
-                  (lib.findFirst (o: o.kind == "Deployment") null l.nixidyEnv.config.applications.vaultwarden.objects)
+                  (lib.findFirst (o: o.kind == "Deployment") null l.nixidyEnv.config.applications.jellyfin.objects)
                   .spec.template.spec.containers
                 ).image
             );
           other = mkTestLab (
             lib.recursiveUpdate variants.catalog-k8s {
-              overrides.apps.vaultwarden.native.services.vaultwarden.config.SMTP_HOST = "other.example.com";
+              overrides.apps.jellyfin.native.services.jellyfin.openFirewall = true;
             }
           );
         in
@@ -385,7 +385,8 @@
       (is (
         c.kinds.whoami == "image"
         && c.kinds.chartdemo == "chart"
-        && c.kinds.vaultwarden == "nixos-image"
+        && c.kinds.vaultwarden == "image"
+        && c.kinds.jellyfin == "nixos-image"
         && c.kinds."telegram-proxy" == "module"
         && c.runtimesOf c.entries.chartdemo == [ "kubernetes" ]
       ) "an entry's Kubernetes side is its image, its chart, its NixOS image, or a platform module")
@@ -622,7 +623,6 @@
           "jellyfin"
           "nextcloud"
           "uptime-kuma"
-          "vaultwarden"
         ]
       ) "nixlab's entries without a Kubernetes side of their own")
       (is (bad == { }) "none uses a unit setting the pod can't apply: ${builtins.toJSON bad}")

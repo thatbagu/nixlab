@@ -5,7 +5,7 @@
 {
   pkgs,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   nativeSingle,
   soloMaster,
@@ -55,10 +55,9 @@ let
       lib.optionalString (answersWith ? ${app})
         " && ${curl} | grep -qF ${lib.escapeShellArg answersWith.${app}}";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-${name}";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
   node = {
     imports = [
       (vmNode lab "tmaster" {

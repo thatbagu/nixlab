@@ -89,9 +89,9 @@
   },
   "vm-bootstrap": {
     "alpine": {
-      "finalImageTag": "3.24",
-      "hash": "sha256-XLpIV3xAmdny3N20YvVQT/gG+dI+Y3XgDfoA9cQaouM=",
-      "imageDigest": "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
+      "finalImageTag": "3.25",
+      "hash": "sha256-d+jhLzccWPW2pT+IELzQ3dNhi33OeOh5KM8RZ4HMwKg=",
+      "imageDigest": "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc",
       "imageName": "docker.io/library/alpine"
     },
     "argocd": {
@@ -185,9 +185,9 @@
       "imageName": "quay.io/metallb/frr-k8s"
     },
     "haproxy": {
-      "finalImageTag": "3.4-alpine",
-      "hash": "sha256-TYz//8I86bfQPRMgI/04FzBRD7Us1PACSQDrRCD7Bso=",
-      "imageDigest": "sha256:ffa84b4c5b27c1d120340a90d2c1f4aa67c0fe4751903863d7253ef6249d4947",
+      "finalImageTag": "3.5-alpine",
+      "hash": "sha256-spLLbMH42ZrvtE0/beITIn68x7CSBbV4gXFT0ut/fAk=",
+      "imageDigest": "sha256:c49207cb4cfd729de86c94eeca864d1fcf3982ad3ca4eebd31dff6f81443b800",
       "imageName": "docker.io/library/haproxy"
     },
     "ksops": {
@@ -269,6 +269,32 @@
       "imageName": "lscr.io/linuxserver/wireguard"
     }
   },
+  "vm-catalog-vaultwarden": {
+    "alpine": {
+      "finalImageTag": "3.22",
+      "hash": "sha256-tH8dnuPM5eClAzXUtr1sxf2trSLsFsuyYh97O2qLNAc=",
+      "imageDigest": "sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f",
+      "imageName": "docker.io/library/alpine"
+    },
+    "server": {
+      "finalImageTag": "1.37.5",
+      "hash": "sha256-dBh6VRIA2QVo8thC/g52Lh33Hl4VhZqrw4uG6RHYTno=",
+      "imageDigest": "sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f",
+      "imageName": "docker.io/vaultwarden/server"
+    },
+    "snapshot-controller": {
+      "finalImageTag": "v8.7.1",
+      "hash": "sha256-uhunkl3fvEpNn6If4vvCxXQnNZfcYqjdWxX7NkD/pIs=",
+      "imageDigest": "sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
+      "imageName": "registry.k8s.io/sig-storage/snapshot-controller"
+    },
+    "volsync": {
+      "finalImageTag": "0.17.0",
+      "hash": "sha256-QUZLh6hCyEWQ+kZJy5UMRvppzAnLLFDD2AAR+B1DikA=",
+      "imageDigest": "sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd",
+      "imageName": "quay.io/backube/volsync"
+    }
+  },
   "vm-cilium-bootstrap": {
     "argocd": {
       "finalImageTag": "v3.6.4",
@@ -319,9 +345,9 @@
       "imageName": "quay.io/cilium/cilium-envoy"
     },
     "haproxy": {
-      "finalImageTag": "3.4-alpine",
-      "hash": "sha256-TYz//8I86bfQPRMgI/04FzBRD7Us1PACSQDrRCD7Bso=",
-      "imageDigest": "sha256:ffa84b4c5b27c1d120340a90d2c1f4aa67c0fe4751903863d7253ef6249d4947",
+      "finalImageTag": "3.5-alpine",
+      "hash": "sha256-spLLbMH42ZrvtE0/beITIn68x7CSBbV4gXFT0ut/fAk=",
+      "imageDigest": "sha256:c49207cb4cfd729de86c94eeca864d1fcf3982ad3ca4eebd31dff6f81443b800",
       "imageName": "docker.io/library/haproxy"
     },
     "ksops": {
@@ -383,9 +409,9 @@
   },
   "vm-flux-bootstrap": {
     "alpine": {
-      "finalImageTag": "3.24",
-      "hash": "sha256-XLpIV3xAmdny3N20YvVQT/gG+dI+Y3XgDfoA9cQaouM=",
-      "imageDigest": "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
+      "finalImageTag": "3.25",
+      "hash": "sha256-d+jhLzccWPW2pT+IELzQ3dNhi33OeOh5KM8RZ4HMwKg=",
+      "imageDigest": "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc",
       "imageName": "docker.io/library/alpine"
     },
     "caddy": {
@@ -473,9 +499,9 @@
       "imageName": "quay.io/metallb/frr-k8s"
     },
     "haproxy": {
-      "finalImageTag": "3.4-alpine",
-      "hash": "sha256-TYz//8I86bfQPRMgI/04FzBRD7Us1PACSQDrRCD7Bso=",
-      "imageDigest": "sha256:ffa84b4c5b27c1d120340a90d2c1f4aa67c0fe4751903863d7253ef6249d4947",
+      "finalImageTag": "3.5-alpine",
+      "hash": "sha256-spLLbMH42ZrvtE0/beITIn68x7CSBbV4gXFT0ut/fAk=",
+      "imageDigest": "sha256:c49207cb4cfd729de86c94eeca864d1fcf3982ad3ca4eebd31dff6f81443b800",
       "imageName": "docker.io/library/haproxy"
     },
     "kustomize-controller": {
@@ -601,9 +627,9 @@
       "imageName": "quay.io/metallb/frr-k8s"
     },
     "haproxy": {
-      "finalImageTag": "3.4-alpine",
-      "hash": "sha256-TYz//8I86bfQPRMgI/04FzBRD7Us1PACSQDrRCD7Bso=",
-      "imageDigest": "sha256:ffa84b4c5b27c1d120340a90d2c1f4aa67c0fe4751903863d7253ef6249d4947",
+      "finalImageTag": "3.5-alpine",
+      "hash": "sha256-spLLbMH42ZrvtE0/beITIn68x7CSBbV4gXFT0ut/fAk=",
+      "imageDigest": "sha256:c49207cb4cfd729de86c94eeca864d1fcf3982ad3ca4eebd31dff6f81443b800",
       "imageName": "docker.io/library/haproxy"
     },
     "speaker": {
@@ -893,9 +919,9 @@
   },
   "vm-single": {
     "alpine": {
-      "finalImageTag": "3.24",
-      "hash": "sha256-XLpIV3xAmdny3N20YvVQT/gG+dI+Y3XgDfoA9cQaouM=",
-      "imageDigest": "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
+      "finalImageTag": "3.25",
+      "hash": "sha256-d+jhLzccWPW2pT+IELzQ3dNhi33OeOh5KM8RZ4HMwKg=",
+      "imageDigest": "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc",
       "imageName": "docker.io/library/alpine"
     },
     "cert-manager-cainjector": {
@@ -955,9 +981,9 @@
   },
   "vm-sso": {
     "alpine": {
-      "finalImageTag": "3.24",
-      "hash": "sha256-XLpIV3xAmdny3N20YvVQT/gG+dI+Y3XgDfoA9cQaouM=",
-      "imageDigest": "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
+      "finalImageTag": "3.25",
+      "hash": "sha256-d+jhLzccWPW2pT+IELzQ3dNhi33OeOh5KM8RZ4HMwKg=",
+      "imageDigest": "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc",
       "imageName": "docker.io/library/alpine"
     },
     "caddy": {

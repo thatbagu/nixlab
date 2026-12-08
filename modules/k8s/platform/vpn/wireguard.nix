@@ -57,7 +57,7 @@ rec {
     }
 
     if ! server_key=$(key server-private-key); then
-      echo "ERROR: wireguard-secrets has no valid server-private-key: no VPN without it." >&2
+      echo "ERROR: ${vpn.keySecret} has no valid server-private-key: no VPN without it." >&2
       exit 1
     fi
     sed -i "s|__SERVER_PRIVATE_KEY__|$server_key|" "$conf"
@@ -69,7 +69,7 @@ rec {
         printf '\n[Peer]\nPublicKey = %s\nAllowedIPs = %s/32\n' "$k" "$3" >> "$conf"
         peers=$((peers + 1))
       else
-        echo "WARNING: VPN user $1 left out: wireguard-secrets has no valid key $2 (yet?). The other users work; restart the pod once it's there." >&2
+        echo "WARNING: VPN user $1 left out: ${vpn.keySecret} has no valid key $2 (yet?). The other users work; restart the pod once it's there." >&2
         missing=$((missing + 1))
       fi
     }

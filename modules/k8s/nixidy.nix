@@ -69,6 +69,8 @@ in
 # Preview locally with: nixlab render
 {
   imports = [
+    # The shared nixlab.* options (healthchecks).
+    ./interface.nix
     # The GitOps engines' controllers (each self-gated: backends/gitops/default.nix).
     ./backends/gitops/argocd/app.nix
     ./backends/gitops/flux/app.nix

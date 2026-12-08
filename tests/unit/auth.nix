@@ -7,6 +7,7 @@
   mkTestLab,
   refused,
   variants,
+  whoamiApp,
 }:
 
 {
@@ -57,7 +58,6 @@
               lib.recursiveUpdate variants.auth {
                 overrides.apps.vaultwarden = {
                   enable = true;
-                  nixosImage = true;
                   auth = true;
                   # (VPN-only by default, which the login can't be in front of.)
                   exposure = "lan";
@@ -121,10 +121,7 @@
             extraAppModules = variants.auth.extraAppModules ++ [
               (
                 { nixlab, ... }:
-                nixlab.webApp {
-                  name = "shared";
-                  image = "docker.io/traefik/whoami:v1.11.0";
-                  port = 80;
+                whoamiApp nixlab "shared" {
                   auth = true;
                   exposure = "public";
                 }

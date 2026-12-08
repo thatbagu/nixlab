@@ -10,7 +10,7 @@
 {
   pkgs,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
 }:
 
@@ -57,10 +57,9 @@ let
   alice = smb "alice" "alice-test-password";
   bob = smb "bob" "bob-test-password";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-nas";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
 
   node = {
     imports = [

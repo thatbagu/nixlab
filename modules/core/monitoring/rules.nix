@@ -472,7 +472,9 @@
       # The runtime switch (lib/handover.nix): natively, the takeover's and
       # retire step's textfile metrics; on Kubernetes, the takeover's init
       # container (nixlab-handover) and the retire Jobs (<app>-handover-*),
-      # from kube-state-metrics.
+      # from kube-state-metrics. Each alert has a rule per side, told apart
+      # by its side label (the native metrics carry it too): one alert, one
+      # name and labels, defined once.
       name = "nixlab.handover";
       rules =
         let
@@ -486,7 +488,10 @@
             alert = "NixlabHandoverWaiting";
             expr = "nixlab_handover_waiting == 1";
             "for" = "30m";
-            labels.severity = "warning";
+            labels = {
+              severity = "warning";
+              side = "native";
+            };
             annotations = {
               summary = "{{ $labels.app }} on {{ $labels.instance }} has waited 30 minutes for its data, and doesn't start ({{ $labels.reason }})";
               description = "retire-pending: the other side hasn't handed it over (its retire Job: kubectl -n <namespace> get jobs -l nixlab.dev/handover=retire). marker-unreadable or backups-unreadable: S3 can't be read (reachable? the keys?). backups-without-marker: it has backups but nobody says where its data is: restore them (nixlab-restore), or start it empty with apps.{{ $labels.app }}.fresh = true. journalctl -u nixlab-handover-{{ $labels.app }} says more. ${docs}.";
@@ -498,7 +503,10 @@
             alert = "NixlabHandoverWaiting";
             expr = ''kube_pod_init_container_status_running{container="nixlab-handover"} == 1'';
             "for" = "30m";
-            labels.severity = "warning";
+            labels = {
+              severity = "warning";
+              side = "kubernetes";
+            };
             annotations = {
               summary = "{{ $labels.namespace }}/{{ $labels.pod }} has waited 30 minutes for its data, and doesn't start";
               description = "Why: kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} -c nixlab-handover (its native node's retire step not done: systemctl status nixlab-handover-retire-<app> there; S3 unreadable; backups but no marker). ${docs}.";
@@ -510,7 +518,10 @@
             alert = "NixlabHandoverStuck";
             expr = "nixlab_handover_failed == 1";
             "for" = "15m";
-            labels.severity = "warning";
+            labels = {
+              severity = "warning";
+              side = "native";
+            };
             annotations = {
               summary = "The handover {{ $labels.role }} of {{ $labels.app }} on {{ $labels.instance }} keeps failing";
               description = "It's tried again, less and less often, but fails: journalctl -u nixlab-handover-{{ $labels.app }} (the takeover: the app doesn't start meanwhile) or -u nixlab-handover-retire-{{ $labels.app }} (the retire step). ${docs}.";
@@ -519,7 +530,10 @@
           {
             alert = "NixlabHandoverStuck";
             expr = ''kube_job_status_failed{job_name=~".+-handover-[0-9a-f]{8}"} > 0'';
-            labels.severity = "warning";
+            labels = {
+              severity = "warning";
+              side = "kubernetes";
+            };
             annotations = {
               summary = "The retire Job {{ $labels.namespace }}/{{ $labels.job_name }} failed: the app's data isn't handed over to its node";
               description = "kubectl -n {{ $labels.namespace }} logs job/{{ $labels.job_name }}. ${docs}.";
@@ -528,7 +542,10 @@
           {
             alert = "NixlabHandoverConflict";
             expr = "nixlab_handover_conflict == 1";
-            labels.severity = "critical";
+            labels = {
+              severity = "critical";
+              side = "native";
+            };
             annotations = {
               summary = "{{ $labels.app }} doesn't start on {{ $labels.instance }}: data handed over from Kubernetes, but it has data of its own";
               description = "Nothing was overwritten. Keep this side's data: delete the other side's (or set apps.<name>.fresh); keep the other side's: empty its state here. ${docs}.";
@@ -538,7 +555,10 @@
             alert = "NixlabHandoverConflict";
             expr = ''kube_pod_init_container_status_waiting_reason{container="nixlab-handover",reason="CrashLoopBackOff"} == 1'';
             "for" = "5m";
-            labels.severity = "critical";
+            labels = {
+              severity = "critical";
+              side = "kubernetes";
+            };
             annotations = {
               summary = "{{ $labels.namespace }}/{{ $labels.pod }} doesn't start: its takeover fails (a conflict, or the restore)";
               description = "kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} -c nixlab-handover says which. Nothing was overwritten. ${docs}.";
