@@ -1,9 +1,8 @@
 { lib, userVars }:
 
-# Kubernetes Secrets made from secrets.yaml by the nixlab-secrets app
-# (modules/k8s/platform/core/secrets.nix), in the cluster.
-# They never go through git/Argo CD. Entries targeting the same secretName are
-# merged key by key.
+# Which Kubernetes Secrets the lab needs, and their keys: each one is
+# SOPS-encrypted in git (modules/k8s/platform/core/secrets.nix). Entries
+# targeting the same secretName are merged key by key.
 let
   vars = userVars._nixlab.derived;
   enabledUsers = lib.filterAttrs (_: user: user.enabled) vars.wireguardUsers;

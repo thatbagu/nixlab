@@ -10,6 +10,8 @@
 #   e.g. Nextcloud): with --as-of, its dumps restored to then first; its
 #   restore runs at the next start, with the app's own steps after it.
 #   --db <namespace>/<name>: a nixlab.database, from its newest dump.
+# --storage-class <class> <app> | <namespace>/<claim>: move its volumes to
+#   another storage class (after longhorn.enable changed), as they are now.
 # --all --as-of: every app with per-app backups, as of one moment (after a
 #   new cluster: its first backups are of empty volumes).
 {
@@ -41,8 +43,8 @@ mkTool {
     coreutils
   ];
   text = ''
-    usage() { echo "usage: nixlab restore [--as-of <time>] [--db] [--yes] [--dry-run] <app> | --all --as-of <time> [--yes]" >&2; exit 2; }
-    dry=0 all=0 db=0 yes=0 asOf="" app=""
+    usage() { echo "usage: nixlab restore [--as-of <time>] [--db] [--yes] [--dry-run] <app> | --storage-class <class> <app|namespace/claim> | --all --as-of <time> [--yes]" >&2; exit 2; }
+    dry=0 all=0 db=0 yes=0 asOf="" class="" app=""
     while [[ $# -gt 0 ]]; do
       case "$1" in
         -n|--dry-run) dry=1; shift ;;
@@ -50,6 +52,7 @@ mkTool {
         --db) db=1; shift ;;
         --yes) yes=1; shift ;;
         --as-of) asOf=''${2:-}; [[ -n "$asOf" ]] || usage; shift 2 ;;
+        --storage-class) class=''${2:-}; [[ -n "$class" ]] || usage; shift 2 ;;
         -*) usage ;;
         *) [[ -z "$app" ]] || usage; app=$1; shift ;;
       esac
@@ -123,6 +126,29 @@ mkTool {
       exit 0
     fi
 
+    # --storage-class <class>: move an app's volumes (or one volume,
+    # <namespace>/<claim>) to another storage class, as they are now: on a
+    # master, nixlab-restore backs each up with its apps stopped, recreates
+    # it on the class and restores it. Never automatic: it recreates them.
+    if [[ -n "$class" ]]; then
+      [[ $db == 0 && $all == 0 && -z "$asOf" ]] || { echo "--storage-class moves the volumes as they are now: not with --as-of, --db or --all" >&2; exit 2; }
+      if [[ "$app" == */* ]]; then
+        targets=$app
+      else
+        if [[ -n "$(jq -r --arg a "$app" '.native[$a] // empty | "x"' "$data")" ]]; then
+          echo "$app runs natively: its data isn't in a Kubernetes volume, so it has no storage class to change." >&2; exit 2
+        fi
+        k8s=$(jq -c --arg a "$app" '.kubernetes[$a] // empty' "$data")
+        [[ -n "$k8s" ]] || { echo "No app with volumes named \"$app\" in your lab (or give the volume: <namespace>/<claim>)." >&2; exit 2; }
+        ns=$(jq -r '.namespace' <<<"$k8s")
+        targets=$(jq -r --arg n "$ns" '[.volumes[] | "\($n)/\(.claim)"] | join(" ")' <<<"$k8s")
+      fi
+      echo "Moving $targets to the storage class $class: each is backed up with its apps stopped, recreated on $class and restored."
+      confirm "$app"
+      the_master
+      remote "$master" "for v in $targets; do sudo nixlab-restore \$v --storage-class $(q "$class") --yes || exit; done"
+      exit
+    fi
     # --db <namespace>/<name>: a nixlab.database, from its newest dump
     # (nixlab-restore-db on a master: the apps reading its Secret stopped
     # meanwhile).

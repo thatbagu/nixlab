@@ -172,7 +172,21 @@ rec {
         "nixlab.dev/handover" = "retire";
       };
       spec = {
+        # A failed run is tried again (Kubernetes' backoff: 10 seconds,
+        # doubling, up to 6 minutes), 6 times; and none runs past 6 hours
+        # (its settle, its snapshots, with keepOldData = false its 2 hours
+        # waiting for the takeover, with room for slow uploads). Then the
+        # Job fails: NixlabHandoverStuck.
         backoffLimit = 6;
+        activeDeadlineSeconds = 6 * 3600;
+        # A day after it finished, Kubernetes deletes it, and the GitOps
+        # controller (self-heal; Flux's interval) creates it again: it runs
+        # once a day. That's safe (it hands over only data that's here and
+        # not handed over yet, so a done one does nothing), and it's the
+        # retry after a failed one (kept a day for its logs and the alert)
+        # and, with keepOldData = false, the later run that deletes the data
+        # once taken.
+        ttlSecondsAfterFinished = 86400;
         template = {
           metadata.labels = labels;
           spec = {

@@ -86,10 +86,11 @@ let
     {
       file = "operations";
       title = "Backups and monitoring";
-      intro = "Backups of your volumes, and alerts when something goes wrong.";
+      intro = "Backups of your volumes, alerts when something goes wrong, and what a removed app leaves behind.";
       settings = [
         "backups"
         "monitoring"
+        "cleanup"
       ];
     }
     {
@@ -118,6 +119,7 @@ let
     sso = "../sso.md";
     backups = "../backups.md";
     monitoring = "../monitoring.md";
+    cleanup = "../troubleshooting.md#after-removing-an-app";
     ups = "../power.md";
     nas = "../nas.md";
     tailscale = "../remote-access.md";
@@ -153,7 +155,8 @@ let
   hasSettings = o: lib.hasInfix "submodule" o.type;
   # One that takes only its own settings (no freeformType), inside a
   # section (a top-level one is the section's heading).
-  isGroup = o: lib.hasInfix "." o.name && builtins.match "submodule.*" o.type != null;
+  isGroup =
+    o: lib.hasInfix "." o.name && builtins.match "submodule.*|null or \\(submodule\\)" o.type != null;
 
   entry =
     o:

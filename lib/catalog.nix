@@ -158,7 +158,13 @@ rec {
   nixosOf =
     name: app:
     let
-      a = withSettings name app;
+      # (Its secrets' files where it runs, when the settings don't say
+      # already: modules/k8s/catalog.nix's do.)
+      a =
+        withSettings name app
+        // lib.optionalAttrs (!(app ? secretFiles) && secrets.of name != { }) {
+          secretFiles = secrets.filesOf name (app.runtime or "native");
+        };
     in
     {
       imports = [
@@ -203,6 +209,64 @@ rec {
       s = entries.${name}.native.state or { };
     in
     if lib.isFunction s then s (withSettings name app) else s;
+
+  # An entry's own Secrets (its `secrets`: { <secret>.<key> = { generate =
+  # 24; }; }, a key's value made like the platform's generated ones; or the
+  # name of a value you set). Each <secret> is the Secret <app>-<secret> in
+  # the app's namespace (secrets/k8s/<app>/<app>-<secret>.yaml: a file of
+  # its own, which CI can generate), each key a value named
+  # <app>_<secret>_<key> (`nixlab secrets get`), unless it names one. The
+  # NixOS form reads each key from a file, app.secretFiles.<secret>.<key>:
+  # on Kubernetes the Secret mounted in its pod, natively sops-nix's copy on
+  # its node; root's, read with LoadCredential (or as root).
+  secrets = rec {
+    of = app: entries.${app}.secrets or { };
+    secretName = app: secret: "${app}-${secret}";
+    valueName =
+      app: secret: key:
+      lib.replaceStrings [ "-" ] [ "_" ] "${app}_${secret}_${key}";
+    # nixlab.appSecrets keys: generated, or a value of yours, by name.
+    keysOf =
+      app: secret: keys:
+      lib.mapAttrs (
+        key: v:
+        let
+          value = if builtins.isString v then { name = v; } else v;
+        in
+        value // { name = value.name or (valueName app secret key); }
+      ) keys;
+    # Where its NixOS image mounts each Secret (a directory of its keys).
+    dir = secret: "/nixlab/secrets/${secret}";
+    # Natively, sops-nix's name for a key (its file is /run/secrets/<it>).
+    sopsName =
+      app: secret: key:
+      "nixlab-${app}-${secret}-${key}";
+    pathOf =
+      {
+        app,
+        runtime,
+        secret,
+        key,
+      }:
+      if runtime == "native" then "/run/secrets/${sopsName app secret key}" else "${dir secret}/${key}";
+    # app.secretFiles: each key's file, where the app runs.
+    filesOf =
+      app: runtime:
+      lib.mapAttrs (
+        secret: keys:
+        lib.mapAttrs (
+          key: _:
+          pathOf {
+            inherit
+              app
+              runtime
+              secret
+              key
+              ;
+          }
+        ) keys
+      ) (of app);
+  };
 
   # Where each native state path is on Kubernetes (stateMap: the same path
   # when it doesn't say).

@@ -150,6 +150,11 @@ let
   inputs = [
     pkgs.coreutils
   ];
+  # A step fails when grep finds the line, or the command succeeds. (Not
+  # `! grep ...`: set -e ignores a negated command, so one that isn't the
+  # step's last line never failed it.)
+  absent = args: "if grep -q ${args}; then echo ${esc "FAIL: found: grep ${args}"} >&2; exit 1; fi";
+  fails = cmd: "if ${cmd}; then echo ${esc "FAIL: succeeded: ${cmd}"} >&2; exit 1; fi";
 in
 {
   # Which nodes get the gate.
@@ -251,7 +256,7 @@ in
           nixlab-upgrade
           grep -c 'rebuild boot --refresh --print-build-logs --flake git+https://git.example.com/lab?ref=main&rev=mainrev#worker1' ${log} >/dev/null
           grep -c 'rebuild switch .*rev=mainrev#worker1' ${log} >/dev/null
-          ! grep -q 'get nodes' "$HOME/k/kubeconfigs" 2>/dev/null
+          ${absent "'get nodes' \"$HOME/k/kubeconfigs\" 2>/dev/null"}
           grep -c '^annotate tworker upgrading mainrev [0-9]' ${log} >/dev/null
         '';
       }
@@ -268,7 +273,7 @@ in
         succeed = ''
           ${fresh { }}
           touch "$HOME/k/rebuild-fails"
-          ! nixlab-upgrade
+          ${fails "nixlab-upgrade"}
           SERVICE_RESULT=exit-code nixlab-upgrade-report
           grep -c '^annotate tworker failed mainrev [0-9]' ${log} >/dev/null
           grep -cx 'nixlab_upgrade_success 0' metrics/upgrade.prom >/dev/null
@@ -323,7 +328,7 @@ in
             grep -c 'Waiting: tmaster is cordoned' out >/dev/null
             [ "$(cat "$HOME/k/nodes-n")" = 4 ]
             grep -c 'rebuild boot .*rev=r1#worker1' ${log} >/dev/null
-            ! grep -q mainrev ${log}
+            ${absent "mainrev ${log}"}
             [ ${lineOf "^annotate tworker waiting"} -lt ${lineOf "^rebuild"} ]
             grep -cx 'upgraded' run/outcome >/dev/null
             grep -cx 'nixlab_upgrade_waiting 0' metrics/upgrade-gate.prom >/dev/null
@@ -378,7 +383,7 @@ in
             ]}
             nixlab-upgrade > out 2>&1
             grep -c "ROLLOUT HELD: tmaster's upgrade to r1 failed" out >/dev/null
-            ! grep -q '^rebuild' ${log}
+            ${absent "'^rebuild' ${log}"}
             grep -c '^annotate tworker held' ${log} >/dev/null
             grep -cx 'held' run/outcome >/dev/null
             grep -cx 'nixlab_upgrade_held 1' metrics/upgrade-gate.prom >/dev/null
@@ -389,7 +394,7 @@ in
           desc = "the report leaves a held run alone (not done, not failed; the last upgrade's metrics stay)";
           succeed = ''
             SERVICE_RESULT=success nixlab-upgrade-report
-            ! grep -q '^annotate tworker done' ${log}
+            ${absent "'^annotate tworker done' ${log}"}
             grep -cx 'nixlab_upgrade_success 1' metrics/upgrade.prom >/dev/null
           '';
         }
@@ -405,7 +410,7 @@ in
             ]}
             nixlab-upgrade > out 2>&1
             grep -c 'ROLLOUT HELD: tmaster is held too' out >/dev/null
-            ! grep -q '^rebuild' ${log}
+            ${absent "'^rebuild' ${log}"}
           '';
         }
         {
@@ -450,7 +455,7 @@ in
             ]}
             nixlab-upgrade > out 2>&1
             grep -c "Skipping tonight: still waiting after 4s (tmaster isn't Ready)" out >/dev/null
-            ! grep -q '^rebuild' ${log}
+            ${absent "'^rebuild' ${log}"}
             grep -c '^annotate tworker skipped' ${log} >/dev/null
             grep -cx 'nixlab_upgrade_skipped_runs 3' metrics/upgrade-gate.prom >/dev/null
           '';
@@ -526,7 +531,7 @@ in
             ${pods 2 [ (lib.head onNode) ]}
             nixlab-upgrade > out 2>&1
             grep -c 'rebuild boot .*rev=r1' ${log} >/dev/null
-            ! grep -q 'rebuild switch' ${log}
+            ${absent "'rebuild switch' ${log}"}
             grep -cx 'evict /api/v1/namespaces/web/pods/web-1/eviction' ${log} >/dev/null
             [ "$(grep -c '^evict' ${log})" = 1 ]
             [ ${lineOf "^annotate tworker draining"} -lt ${lineOf "unschedulable\":true"} ]
@@ -541,7 +546,7 @@ in
           desc = "the report keeps it rebooting (not done before it's back)";
           succeed = ''
             SERVICE_RESULT=success nixlab-upgrade-report
-            ! grep -q '^annotate tworker done' ${log}
+            ${absent "'^annotate tworker done' ${log}"}
           '';
         }
         {
@@ -596,7 +601,8 @@ in
               )
             } > "$HOME/k/me.json"
             nixlab-upgrade-rejoin
-            [ ! -e ${log} ] && [ ! -e "$HOME/k/kubeconfigs" ]
+            [ ! -e ${log} ]
+            [ ! -e "$HOME/k/kubeconfigs" ]
           '';
         }
         {
@@ -609,7 +615,7 @@ in
             nixlab-upgrade > out 2>&1
             grep -c 'DRAIN BLOCKED' out >/dev/null
             grep -c 'web web-1' out >/dev/null
-            ! grep -q '^shutdown' ${log}
+            ${absent "'^shutdown' ${log}"}
             [ ${lineOf "unschedulable\":true"} -lt ${lineOf "unschedulable\":false"} ]
             grep -cx staged run/outcome >/dev/null
             grep -cx 'nixlab_upgrade_skipped_runs 1' metrics/upgrade-gate.prom >/dev/null
@@ -633,7 +639,7 @@ in
         succeed = ''
           ${fresh { reboot = true; }}
           nixlab-upgrade > out 2>&1
-          ! grep -q -e unschedulable -e '^evict' ${log}
+          ${absent "-e unschedulable -e '^evict' ${log}"}
           grep -c '^shutdown -r +1' ${log} >/dev/null
         '';
       }
@@ -652,7 +658,7 @@ in
               }).upgrade
           } > out 2>&1
           grep -cx staged run/outcome >/dev/null
-          ! grep -q '^shutdown' ${log}
+          ${absent "'^shutdown' ${log}"}
         '';
       }
     ];
@@ -713,12 +719,13 @@ in
     ];
     setup = ''
       mkdir repo && cd repo && touch flake.nix vars.nix
-      # Every node Ready, and held.
+      # Every node upgrades nightly, is Ready, and held.
       cat > fake-ssh <<'EOF'
       #!/bin/sh
       for a; do last=$a; done
       echo "$last" >> "$HOME/ssh.log"
       case $last in
+        *"systemctl cat nixos-upgrade.service"*) echo nightly ;;
         *Ready*) echo True ;;
         *"-p Result"*) echo success ;;
         *outcome*) echo held ;;
@@ -733,7 +740,7 @@ in
         succeed = ''
           : > $HOME/ssh.log
           nixlab-upgrade > out 2>&1
-          ! grep -q upgrade-force $HOME/ssh.log
+          ${absent "upgrade-force $HOME/ssh.log"}
           grep -c "tworker didn't upgrade (held): journalctl -u nixos-upgrade on it says why; --force upgrades it anyway." out >/dev/null
         '';
       }

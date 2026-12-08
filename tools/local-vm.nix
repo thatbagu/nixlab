@@ -86,7 +86,7 @@ pkgs.writeShellApplication {
   name = "nixlab-vm";
   text = ''
     key=''${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
-    [[ -r "$key" ]] || { echo "No age key at $key (nixlab init makes one): the node's secrets wouldn't decrypt." >&2; exit 1; }
+    [[ -r "$key" ]] || { echo "No age key at $key (nixlab doctor --fix makes one): the node's secrets wouldn't decrypt." >&2; exit 1; }
     mkdir -p nixlab-vm
     NIXLAB_VM_AGE_DIR=$(cd "$(dirname "$key")" && pwd)
     export NIXLAB_VM_AGE_DIR

@@ -56,8 +56,6 @@ let
 in
 {
   inherit vars;
-  # (For the tests.)
-  inherit nativeSettings;
   # The runtime switch's platform side (handover.nix): the catalog's image
   # entries use it directly.
   appHandover = handover;

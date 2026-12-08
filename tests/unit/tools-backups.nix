@@ -124,6 +124,14 @@ in
         succeed = "nixlab-restore --dry-run --db myapp/myapp-db | grep -F 'sudo nixlab-restore-db myapp/myapp-db --yes'";
       }
       {
+        desc = "--storage-class: an app's every volume, or one, recreated on the class by nixlab-restore on a master";
+        succeed = "nixlab-restore --dry-run --storage-class longhorn notes > out && grep -F 'for v in notes/notes-data notes/notes-dumps; do sudo nixlab-restore $v --storage-class longhorn --yes || exit; done' out && nixlab-restore --dry-run --storage-class longhorn notes/notes-data | grep -F 'for v in notes/notes-data; do'";
+      }
+      {
+        desc = "--storage-class: refused for a native app, and with --as-of";
+        succeed = "if nixlab-restore --dry-run --storage-class longhorn kuma 2>err; then exit 1; fi; grep -F 'kuma runs natively' err && if nixlab-restore --dry-run --storage-class longhorn --as-of 2026-12-01T00:00:00Z notes 2>err; then exit 1; fi; grep -F 'not with --as-of' err";
+      }
+      {
         desc = "--db for an app without a dump is refused";
         succeed = "if nixlab-restore --dry-run --db kuma 2>err; then exit 1; fi; grep -F 'kuma has no database dump' err";
       }

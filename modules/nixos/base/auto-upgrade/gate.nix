@@ -44,8 +44,10 @@
 #     the rollout: the next night goes in order as before. Only a failure
 #     shows (failed holds the next nodes, as the nightly run's would).
 #   At most once per commit of main (stateDir/image-upgrade), not while an
-#   upgrade runs; a failed one isn't retried for that commit (the alert
-#   NixlabUpgradeFailed says so, and the pod keeps waiting).
+#   upgrade runs. A failed one is tried again, 5 minutes later, then
+#   doubling up to an hour (whatever main's commit by then); after 3
+#   failures in a row NixlabImageSwitchFailing names the node and the
+#   images (NixlabUpgradeFailed fires at once), and the pod keeps waiting.
 #
 # A node reads the other nodes with k3s' own controller credentials (agent/
 # k3scontroller.kubeconfig, which may list nodes: kubelet credentials may
@@ -433,20 +435,49 @@ let
       echo "$missing"
       rev=$(nix flake metadata --refresh --json ${esc "${repo}?ref=main"} | jq -r .revision) \
         || { echo "main can't be fetched: not now." >&2; exit 0; }
-      if [[ $(cat "$state" 2>/dev/null) == "$rev" ]]; then
+      # The state: "<commit> <failures in a row> <last failure>". A commit
+      # that worked isn't tried again; after a failure the next try waits
+      # 5 minutes, doubling each time, up to an hour (whatever the commit).
+      prev=$(cat "$state" 2>/dev/null || true)
+      read -r last failures failed_at <<<"$prev" || true
+      failures=''${failures:-0} failed_at=''${failed_at:-0}
+      if [[ $failures == 0 && $last == "$rev" ]]; then
         echo "Already upgraded for main's $rev: not again (journalctl -u nixos-upgrade says how it went)."
         exit 0
       fi
-      # Recorded first: once per commit, whatever happens next.
-      mkdir -p "$(dirname "$state")"
-      echo "$rev" > "$state"
+      if [[ $failures -gt 0 ]]; then
+        delay=$((300 << (failures > 4 ? 4 : failures - 1)))
+        if [[ $delay -gt 3600 ]]; then delay=3600; fi
+        if [[ $(date +%s) -lt $((failed_at + delay)) ]]; then
+          echo "The last $failures tries failed: trying again $((failed_at + delay - $(date +%s)))s from now (journalctl -u nixos-upgrade)."
+          exit 0
+        fi
+      fi
       ${lib.optionalString metrics ''
-        mkdir -p "$metrics_dir"
+        # metrics <triggered total> <failures>: one failure line per image
+        # waited for (NixlabImageSwitchFailing names them).
+        write_metrics() {
+          mkdir -p "$metrics_dir"
+          {
+            printf 'nixlab_image_upgrade_triggered_total %s\nnixlab_image_upgrade_last_timestamp_seconds %s\nnixlab_image_upgrade_last_commit{commit="%s"} 1\n' \
+              "$1" "$(date +%s)" "$rev"
+            if [[ $2 == 0 ]]; then
+              echo "nixlab_image_upgrade_failures 0"
+            else
+              cut -d' ' -f2 <<<"$missing" | sort -u | while read -r image; do
+                printf 'nixlab_image_upgrade_failures{image="%s"} %s\n' "$image" "$2"
+              done
+            fi
+          } > "$metrics_dir/image-upgrade.prom.tmp"
+          mv "$metrics_dir/image-upgrade.prom.tmp" "$metrics_dir/image-upgrade.prom"
+        }
         count=$(sed -n 's/^nixlab_image_upgrade_triggered_total //p' "$metrics_dir/image-upgrade.prom" 2>/dev/null || true)
-        printf 'nixlab_image_upgrade_triggered_total %s\nnixlab_image_upgrade_last_timestamp_seconds %s\nnixlab_image_upgrade_last_commit{commit="%s"} 1\n' \
-          $((''${count:-0} + 1)) "$(date +%s)" "$rev" > "$metrics_dir/image-upgrade.prom.tmp"
-        mv "$metrics_dir/image-upgrade.prom.tmp" "$metrics_dir/image-upgrade.prom"
+        count=$((''${count:-0} + 1))
       ''}
+      # Recorded first: whatever happens next, this try counts.
+      mkdir -p "$(dirname "$state")"
+      echo "$rev $((failures + 1)) $(date +%s)" > "$state"
+      ${lib.optionalString metrics ''write_metrics "$count" "$failures"''}
       echo "Upgrading this node to main ($rev) now: it switches (no reboot), which builds the image."
       mkdir -p "$run"
       echo "$rev" > "$run/targeted"
@@ -458,10 +489,19 @@ let
       rm -f "$run/targeted"
       outcome=$(cat "$run/outcome" 2>/dev/null || true)
       if [[ $result != 0 ]]; then
-        echo "The upgrade failed: not trying again for $rev (journalctl -u nixos-upgrade)." >&2
+        failures=$((failures + 1))
+        delay=$((300 << (failures > 4 ? 4 : failures - 1)))
+        if [[ $delay -gt 3600 ]]; then delay=3600; fi
+        echo "The upgrade failed ($failures in a row): trying again in $((delay / 60)) minutes (journalctl -u nixos-upgrade)." >&2
+        ${lib.optionalString metrics ''write_metrics "$count" "$failures"''}
       elif [[ $outcome == skipped ]]; then
-        # It couldn't tell whether the rollout is held: next time.
-        rm -f "$state"
+        # It couldn't tell whether the rollout is held: next time, as if
+        # this try hadn't happened.
+        if [[ -n $prev ]]; then echo "$prev" > "$state"; else rm -f "$state"; fi
+      else
+        # Done (or held: the rollout's alert says so; not again for it).
+        echo "$rev 0 0" > "$state"
+        ${lib.optionalString metrics ''write_metrics "$count" 0''}
       fi
     '';
   };

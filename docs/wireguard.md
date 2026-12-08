@@ -44,84 +44,50 @@ DNS for VPN clients is `vars.piholeIp` - Pi-hole blocks ads and resolves local h
 
 ## Adding a user
 
-`nixlab add-wg-user` (`tools/add-wg-user.nix`) automates the full onboarding flow:
-
 ```bash
-cd nixlab
-nixlab add-wg-user <username>
+nixlab add-wg-user alice                  # group family, the next free address
+nixlab add-wg-user alice --group admin    # another group
+nixlab add-wg-user alice --ip 10.0.100.9  # an address of your choosing
 ```
 
-What it does:
+It does the whole job (`tools/add-wg-user.nix`):
 
-1. Finds the IPs already used in `vars.wireguardUsers` (worked out in Nix, from your `vars.nix`).
-2. Picks the next free IP in `10.0.100.0/24`.
-3. Generates a WireGuard keypair with `wg genkey`.
-4. Stores the public key in the VPN server's Secret (`secrets/k8s/wireguard-system/wireguard-secrets.yaml`) and the private key in `secrets.yaml`, via `sops set` (values over stdin).
-5. Reads the server public key and endpoint from that Secret.
-6. Prints a ready-to-use client config and the `vars.nix` snippet to add.
+1. Adds `alice` to `wireguardUsers` in `vars.nix`, with the next free address of `vpn.subnet` (or `--ip`) and her group (`--group`, `family` by default).
+2. Makes her key pair and stores it: the public key in the VPN server's Secret (`secrets/k8s/wireguard-system/wireguard-secrets.yaml`), the private key in `secrets.yaml`. If those files don't exist yet, it creates them first (`nixlab secrets sync`, or your keys and secrets as `nixlab doctor --fix` would).
+3. Commits those three files and pushes them. CI re-renders, Argo CD (or Flux) delivers her public key (the `nixlab-secrets` app syncs first), updates the WireGuard ConfigMap, and the pod restarts on its own (its template carries a checksum of the config). Add `--no-commit` to review the change first and commit it yourself.
+4. Prints her client config and a QR code, and saves the config as `./alice.conf`, readable only by you. Inside the repository, git ignores the file.
 
-Example output:
+It refuses to edit `vars.nix` when it can't do it safely, and changes nothing: `alice` is already there, or `wireguardUsers` isn't laid out the way nixlab writes it (a line `  wireguardUsers = {` and its closing `  };`). Then edit it by hand.
 
-```
-Client config for alice
-============================
-[Interface]
-PrivateKey = <alice-private-key>
-Address = 10.0.100.2/32
-DNS = 192.168.1.250
+The entry it writes:
 
-[Peer]
-PublicKey = <server-public-key>
-Endpoint = <your-public-ip>:51820
-AllowedIPs = 10.0.100.0/24, 192.168.1.250/32
-PersistentKeepalive = 25
-
-Add to vars.nix wireguardUsers
-============================
-"alice" = {
-  ip              = "10.0.100.2";
-  group           = "family";
-  publicKeySecret = "alice_wg_public_key";
-  allowedIPs      = "10.0.100.0/24, 192.168.1.250/32";
-  description     = "";
-  enabled         = true;
+```nix
+# vars.nix
+wireguardUsers = {
+  "alice" = {
+    ip              = "10.0.100.2";
+    group           = "admin";          # admin | family | friends | guests
+    publicKeySecret = "alice_wg_public_key";
+    allowedIPs      = "10.0.100.0/24, 192.168.1.250/32";
+    description     = "";
+    enabled         = true;
+  };
 };
 ```
 
-The printed config is a **split tunnel** for home services: only the VPN subnet and Pi-hole go through the tunnel. See [Choosing AllowedIPs](#choosing-allowedips) before changing it.
+Change it as you like afterwards, for example `description`, or `ssoUser = "alice";` (the single sign-on identity, by default the user's name; her other devices can share it). A user takes only these settings (the [Settings Reference](./options/network.md#wireguardusers) lists them): a misspelled one (`enable` for `enabled`) is refused, not ignored. Each user needs an address of their own, `.2` to `.254` of `vpn.subnet` (`.1` is the server).
 
-After running the script:
+The config is a **split tunnel** for home services: only the VPN subnet and Pi-hole go through the tunnel. See [Choosing AllowedIPs](#choosing-allowedips) before changing it.
 
-1. Paste the `vars.nix` snippet into `wireguardUsers`, adding `group` and `description`:
+Send the config to the user privately: the private key in it **is** the user's identity. Anyone with the file can connect as them.
 
-   ```nix
-   # vars.nix
-   wireguardUsers = {
-     "alice" = {
-       ip = "10.0.100.2";
-       group = "admin";
-       publicKeySecret = "alice_wg_public_key";
-       allowedIPs = "0.0.0.0/0, ::/0"; # admins may use a full tunnel
-       ssoUser = "alice"; # optional: the single sign-on identity (default: the user's name); her other devices can share it
-       description = "Alice - full access";
-       enabled = true;
-     };
-   };
-   ```
-
-   A user takes only these settings (the [Settings Reference](./options/network.md#wireguardusers) lists them): a misspelled one (`enable` for `enabled`) is refused, not ignored. Each user needs an address of their own, `.2` to `.254` of `vpn.subnet` (`.1` is the server).
-
-2. Commit and push (`vars.nix`, `secrets.yaml` and `secrets/k8s/`). CI re-renders, Argo CD (or Flux) delivers the user's public key (the `nixlab-secrets` app syncs first), updates the WireGuard ConfigMap, and the pod restarts automatically (its template carries a checksum of the config).
-
-3. Send the client config to the user (the block printed by the script) privately: the private key in it **is** the user's identity. Anyone with the file can connect as them.
-
-## Retrieving a user's private key later
-
-The private key is stored in SOPS. To recover it:
+## Showing a user's config again
 
 ```bash
-sops --decrypt --extract '["alice_wg_private_key"]' secrets.yaml
+nixlab add-wg-user --show alice
 ```
+
+It prints the config and QR code again, from the private key in `secrets.yaml`, and saves `./alice.conf` again.
 
 ## Disabling a user
 
@@ -141,25 +107,20 @@ The user's peer is removed from the WireGuard server config. Their keys are left
 
 ## Removing a user entirely
 
-1. Set `enabled = false` and deploy to confirm the peer is removed.
-2. Remove the user's entry from `vars.wireguardUsers` in `vars.nix`.
-3. Remove their keys:
-   ```bash
-   sops secrets.yaml
-   # delete the alice_wg_private_key entry
-   nixlab secrets edit wireguard-system/wireguard-secrets
-   # delete the alice_wg_public_key entry
-   ```
-4. Commit and push.
+```bash
+nixlab add-wg-user --remove alice
+```
+
+It takes her entry out of `vars.nix`, her keys out of `secrets.yaml` and the VPN server's Secret, deletes `./alice.conf`, and commits and pushes. Once deployed, she can't connect any more.
 
 ## Client setup
+
+`nixlab add-wg-user` saves the config as `<name>.conf`; send that file to the user.
 
 ### Linux (wg-quick)
 
 ```bash
-# Save the config from the add-wg-user output as:
-sudo mkdir -p /etc/wireguard
-sudo nano /etc/wireguard/nixlab.conf   # paste the [Interface] + [Peer] block
+sudo install -D -m 600 alice.conf /etc/wireguard/nixlab.conf
 
 # Connect
 sudo wg-quick up nixlab
@@ -173,18 +134,11 @@ sudo systemctl enable wg-quick@nixlab
 
 ### macOS
 
-Install the [WireGuard app](https://apps.apple.com/app/wireguard/id1451685025) from the App Store. Click the `+` button and import the config file (save the output of `nixlab add-wg-user` as a `.conf` file).
+Install the [WireGuard app](https://apps.apple.com/app/wireguard/id1451685025) from the App Store. Click the `+` button and import the `.conf` file.
 
 ### iOS / Android
 
-Install the WireGuard app from the App Store or Google Play. Use the QR code option - generate a QR code from the config on your workstation:
-
-```bash
-# Install qrencode
-nix run nixpkgs#qrencode -- -t ansiutf8 < alice.conf
-```
-
-Or use the app's "Import from file" option.
+Install the WireGuard app from the App Store or Google Play, add a tunnel and scan the QR code `nixlab add-wg-user` printed (`nixlab add-wg-user --show <name>` prints it again). Or use the app's "Import from file" option.
 
 ### Windows
 

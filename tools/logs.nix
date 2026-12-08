@@ -9,7 +9,8 @@
 #   module's service);
 # - a node (by hostname or its name in vars.nix): the errors since it booted,
 #   or one unit's journal (`nixlab logs mymaster nixos-upgrade`).
-# Without -f, the last 200 lines.
+# Without -f, the last 200 lines. A node with wakeOnLan that doesn't answer
+# is woken first.
 {
   pkgs,
   lib,
@@ -18,6 +19,7 @@
   mkTool,
   appsData ? null,
   sshHelpers,
+  wakeHelpers,
   ...
 }:
 
@@ -61,6 +63,7 @@ mkTool {
     target=''${1:-}; [[ -n "$target" ]] || usage
     unit=''${2:-}
     ${cluster.shell}
+    ${wakeHelpers}
 
     data=''${NIXLAB_APPS_DATA:-${
       if appsData == null then "" else pkgs.writeText "nixlab-apps.json" (builtins.toJSON appsData)
@@ -74,6 +77,8 @@ mkTool {
         echo "  $remote"
         exit 0
       fi
+      # Asleep, with Wake-on-LAN: woken first.
+      awake "$host" || true
       $SSH "''${ssh_opts[@]}" "$user@$host" "$remote" || status=$?
       [[ $status != 255 ]] || echo "Couldn't reach $host over SSH." >&2
       exit "$status"
@@ -125,6 +130,7 @@ mkTool {
     if [[ $dry == 1 ]]; then
       master=''${masters[0]}
     else
+      awake "''${masters[@]}" || true
       master=$(first_master) || { echo "No master answered over SSH (''${masters[*]}): can't reach the cluster." >&2; exit 1; }
     fi
     run "$master" "$remote"

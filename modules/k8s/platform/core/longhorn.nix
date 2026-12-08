@@ -1,19 +1,38 @@
 {
   lib,
+  config,
   charts,
   vars,
   ...
 }:
 
+let
+  # What this render deploys, for the master's gated sync
+  # (modules/nixos/cluster/longhorn-update.nix): Longhorn's version (its
+  # manager's chart label, the chart held back in chartsDir too) and a
+  # digest of its objects (a new one is a change to apply).
+  objects = config.applications.longhorn.objects or [ ];
+  manager = lib.findFirst (
+    o: o.kind == "DaemonSet" && o.metadata.name == "longhorn-manager"
+  ) null objects;
+in
 {
-  # Longhorn - distributed storage. Manual sync only: a bad push must never
-  # reach storage without someone pressing Sync.
+  # Longhorn - distributed storage. Never synced by Argo CD on its own (nor
+  # by Flux: suspended): the master syncs it once the change is a safe step
+  # and every volume is healthy (longhorn.autoUpdate), or you do.
   applications.longhorn = lib.mkIf vars.layers.longhorn {
     # Turning Longhorn off leaves it in place: removing storage from under
     # existing volumes would strand their data (nixidy.nix: finalizer).
     finalizer = "non-cascading";
     namespace = vars.namespaces.longhorn;
     syncWave = 0;
+    annotations = {
+      "nixlab.dev/longhorn-version" =
+        if manager == null then "" else manager.metadata.labels."app.kubernetes.io/version" or "";
+      "nixlab.dev/longhorn-render" = builtins.substring 0 16 (
+        builtins.hashString "sha256" (builtins.toJSON objects)
+      );
+    };
     syncPolicy.autoSync = {
       enable = false;
       prune = false;
