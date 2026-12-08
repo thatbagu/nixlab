@@ -213,7 +213,9 @@ let
   # published test-only key (vm/secrets.yaml is encrypted to it) goes where
   # real nodes keep theirs, before sops-nix decrypts anything (sops-nix
   # refuses a key file in the Nix store). images: preloaded into k3s, with
-  # its own (the VMs have no internet).
+  # its own (the VMs have no internet). unsafeCache: QEMU ignores the
+  # guest's flushes to /persist (cache=unsafe; nothing outlives the test),
+  # so etcd's fsyncs and k3s' image imports don't wait for the runner's disk.
   vmNode =
     lab: name:
     {
@@ -223,12 +225,19 @@ let
       diskSize ? null,
       extraDisks ? [ ],
       images ? null,
+      unsafeCache ? false,
     }:
     {
       imports = lab.modulesFor name;
       virtualisation = {
         memorySize = memory;
-        emptyDiskImages = [ persist ] ++ extraDisks;
+        emptyDiskImages = [
+          {
+            size = persist;
+            driveConfig.driveExtraOpts = lib.optionalAttrs unsafeCache { cache = "unsafe"; };
+          }
+        ]
+        ++ extraDisks;
         fileSystems."/persist" = {
           device = "/dev/vdb";
           fsType = "ext4";
@@ -516,6 +525,11 @@ let
   # The fresh-bootstrap VM test: Argo CD syncs every layer from a git
   # repository the machine serves itself (the rendered branch; the test
   # network numbers its one machine .1). No internet: the internal CA.
+  # Not Pi-hole: on a fresh volume it builds its blocklist before it
+  # answers, and without internet that waits out DNS for over ten minutes
+  # (ExternalDNS crash-looping behind it), which held up every app after
+  # them. vm-single deploys both; the VPN's Secrets are the ones for a
+  # namespace another app creates.
   bootstrapVm = {
     overrides = allLayersOff // {
       gitops.enable = true;
@@ -524,7 +538,6 @@ let
       edge.enable = true;
       certManager.enable = true;
       longhorn.enable = true;
-      pihole.enable = true;
       vpn.enable = true;
       gitRepository = "http://192.168.1.1:8000/rendered.git";
     };
@@ -650,7 +663,7 @@ let
     };
     # The same with Cilium as the pod network (the VM is the master, .1).
     # Only what Cilium changes (the pod network, LB addresses, the gateway
-    # through it): Longhorn, Pi-hole and the VPN are vm-bootstrap's, and their
+    # through it): Longhorn and the VPN are vm-bootstrap's, and their
     # images made this test the slowest, at its time limits.
     cilium-bootstrap-vm = bootstrapVm // {
       overrides = bootstrapVm.overrides // {
@@ -658,7 +671,6 @@ let
         metallb.enable = false;
         nodes.tmaster.address = "192.168.1.1";
         longhorn.enable = false;
-        pihole.enable = false;
         vpn.enable = false;
       };
     };
@@ -1177,18 +1189,19 @@ let
   # The images a lab's Helm charts render without a digest, as they render
   # them (before pin-chart-images: modules/k8s/nixidy.nix), sorted: what
   # pins/chart-images.nix pins (`nix run .#update -- chart-images` reads it
-  # from the renders' checks, as chartImages).
+  # from the renders' checks, as chartImages). Not those that run by tag
+  # (pins/chart-images-unpinned.nix).
   chartImagesOf =
     lab:
     let
-      inherit (import ../lib/images.nix { inherit lib; }) objectImages;
+      inherit (import ../lib/images.nix { inherit lib; }) objectImages runsByTag;
       releases = lib.concatMap (app: lib.attrValues app.helm.releases) (
         lib.attrValues lab.nixidyEnv.config.applications
       );
     in
     lib.sort lib.lessThan (
       lib.unique (
-        lib.filter (i: !lib.hasInfix "@sha256:" i) (
+        lib.filter (i: !lib.hasInfix "@sha256:" i && !runsByTag i) (
           lib.concatMap (r: lib.concatMap objectImages r.objects) releases
         )
       )
