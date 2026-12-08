@@ -117,6 +117,7 @@
       git -C work -c user.name=t -c user.email=t@t commit -q --allow-empty -m lab
       git -C work push -q origin main 2>/dev/null
       git -C work rev-parse HEAD > $HOME/main
+      echo "$PWD/work" > $HOME/workdir
       git config --global url."$PWD/remote.git".insteadOf ${baseVars.gitRepository}
       mkdir repo && cd repo && touch flake.nix vars.nix
       # Answers the readiness probe (the first time: still booting), how
@@ -129,7 +130,15 @@
       echo "$last" >> "$HOME/ssh.log"
       case $last in
         *"systemctl cat nixos-upgrade.service"*) cat "$HOME/mode" 2>/dev/null || echo nightly ;;
-        *"comin fetch"*) touch "$HOME/fetched" ;;
+        *"comin fetch"*)
+          touch "$HOME/fetched"
+          # main moves on meanwhile ($HOME/moved): comin deploys the newer commit.
+          if [ -e "$HOME/moved" ]; then
+            w=$(cat "$HOME/workdir")
+            git -C "$w" -c user.name=t -c user.email=t@t commit -q --allow-empty -m next
+            git -C "$w" push -q origin main 2>/dev/null
+            git -C "$w" rev-parse HEAD > "$HOME/main"
+          fi ;;
         *"/var/lib/nixlab/deployed"*)
           if [ -e "$HOME/fetched" ]; then echo "$(cat "$HOME/main") $(cat "$HOME/result" 2>/dev/null || echo done)"; fi ;;
         *is-system-running*)
@@ -171,6 +180,20 @@
           grep -qx 'sudo comin fetch >/dev/null' $HOME/ssh.log
           grep -q /var/lib/nixlab/deployed $HOME/ssh.log
           if grep -qE 'nixos-rebuild|systemctl start nixos-upgrade' $HOME/ssh.log; then exit 1; fi
+        '';
+      }
+      {
+        desc = "continuous deploys: main moving meanwhile counts too (comin deploys the newer commit)";
+        timeout = 120;
+        succeed = ''
+          touch $HOME/moved && rm $HOME/fetched $HOME/ssh.log
+          old=$(cut -c1-7 $HOME/main)
+          nixlab-upgrade tworker > out 2>&1 || { cat out; exit 1; }
+          new=$(cut -c1-7 $HOME/main)
+          [ "$old" != "$new" ]
+          grep -F "asking comin to fetch main ($old)" out
+          grep -F "deployed $new - back" out
+          rm $HOME/moved
         '';
       }
       {

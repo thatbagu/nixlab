@@ -146,10 +146,14 @@ mkTool {
                 on "$addr" "sudo comin fetch >/dev/null" || echo "    (comin fetch failed: comin still checks main by itself every ${
                   toString (au.pollSeconds or 60)
                 }s)"
+                # main may move meanwhile: comin then deploys the newer
+                # commit, so main is read again on each poll and either counts.
                 deployed=""
                 for _ in $(seq ${toString (cominTries i)}); do
                   deployed=$(on "$addr" "cat /var/lib/nixlab/deployed 2>/dev/null" || true)
                   [[ "$deployed" != "$main done" && "$deployed" != "$main failed" ]] || break
+                  now=$(git ls-remote ${lib.escapeShellArg vars.gitRepository} refs/heads/main | cut -f1) || now=""
+                  if [[ -n "$now" && "$deployed" == "$now "* ]]; then main=$now; break; fi
                   sleep "$poll"
                 done
                 case $deployed in
