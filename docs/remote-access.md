@@ -38,7 +38,7 @@ With `tailscale.enable`, the masters join your tailnet as **subnet routers**: th
    nixlab secrets set tailscale_auth_key
    ```
 
-4. **Deploy the masters:** `colmena apply --on @master`, or wait for tonight's automatic upgrade. They show up in the admin console with your LAN as an approved route.
+4. **Deploy the masters:** `nixlab upgrade` (masters first), or wait for tonight's automatic upgrade. They show up in the admin console with your LAN as an approved route.
 
 5. **On your phone or laptop**, install Tailscale and log in. On Linux, accept the route: `tailscale up --accept-routes`.
 
@@ -86,7 +86,7 @@ tunnel = {
 `nixlab secrets sync` makes the tunnel's token; `nixlab secrets get tunnel_token` shows it. On the VPS, a NixOS machine:
 
 ```nix
-# the VPS's NixOS configuration (its flake: inputs.nixlab.url = "github:thatbagu/nixlab/v0.34.0";)
+# the VPS's NixOS configuration (its flake: inputs.nixlab.url = "github:thatbagu/nixlab/v0.35.0";)
 imports = [ nixlab.nixosModules.tunnel-server ];
 services.nixlab-tunnel-server = {
   enable = true;

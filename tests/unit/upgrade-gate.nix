@@ -719,12 +719,13 @@ in
     ];
     setup = ''
       mkdir repo && cd repo && touch flake.nix vars.nix
-      # Every node Ready, and held.
+      # Every node upgrades nightly, is Ready, and held.
       cat > fake-ssh <<'EOF'
       #!/bin/sh
       for a; do last=$a; done
       echo "$last" >> "$HOME/ssh.log"
       case $last in
+        *"systemctl cat nixos-upgrade.service"*) echo nightly ;;
         *Ready*) echo True ;;
         *"-p Result"*) echo success ;;
         *outcome*) echo held ;;

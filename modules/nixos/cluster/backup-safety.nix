@@ -32,7 +32,7 @@ let
     if primary != null then
       primary.hostname
     else
-      (lib.head (lib.sort (x: y: x.hostname < y.hostname) (nixlab.nodes.all userVars))).hostname;
+      (lib.head (lib.sortOn (n: n.hostname) (nixlab.nodes.all userVars))).hostname;
 
   # The keys: the prune key (appendOnly, secrets.yaml), else the cluster's.
   haveKeys = b.appendOnly || (secretsDir != null && b.keysFile != null);

@@ -31,12 +31,11 @@ let
   # words (Helm values, webApp arguments, NixOS settings), where null means
   # something (a Helm value set to null removes the chart's default;
   # runAsUser = null drops the entry's): kept as you wrote them.
-  overrideTrees =
-    a:
-    lib.filter (k: (a.${k} or null) != null) [
-      "kubernetes"
-      "native"
-    ];
+  overrideKeys = [
+    "kubernetes"
+    "native"
+  ];
+  overrideTrees = a: lib.filter (k: (a.${k} or null) != null) overrideKeys;
   input =
     withoutNulls given
     // lib.optionalAttrs (builtins.isAttrs (given.apps or null)) {
@@ -306,12 +305,7 @@ let
     v
     // lib.optionalAttrs (v ? apps) {
       apps = lib.mapAttrs (
-        n: a:
-        a
-        // lib.getAttrs (lib.filter (k: a ? ${k}) [
-          "kubernetes"
-          "native"
-        ]) settings.apps.${n}
+        n: a: a // lib.getAttrs (lib.filter (k: a ? ${k}) overrideKeys) settings.apps.${n}
       ) v.apps;
     };
 in

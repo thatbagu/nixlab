@@ -21,6 +21,7 @@
 let
   net = import ../../lib/net.nix { inherit lib; };
   names = import ../../lib/names.nix { inherit lib; };
+  nodesLib = import ../../lib/nodes.nix { inherit lib; };
 
   single = config.profile == "single";
   kube = config.kubernetes.enable;
@@ -958,7 +959,7 @@ in
       enable = enable "Join the tailnet." false;
       routers = mkOption {
         type = types.listOf types.str;
-        default = lib.attrNames (lib.filterAttrs (_: n: n.master) config.nodes);
+        default = nodesLib.masterKeys config;
         defaultText = literalExpression "lib.attrNames (lib.filterAttrs (_: n: n.master) nodes)";
         description = "The nodes that join it and route to your LAN: their keys in nodes, or hostnames.";
       };
