@@ -8,6 +8,6 @@ how they fit together.
 - [Network and DNS](./network.md): Your domain and LAN, the services' addresses, the VPN and the edge proxy.
 - [Platform layers and GitOps](./platform.md): The optional layers of the platform (all on by default) and how manifests reach the cluster.
 - [Built-in apps](./apps.md): The apps nixlab ships, and the App Catalog's (apps.&lt;name&gt;.enable). Your own go in apps/ (see Adding Apps).
-- [Backups and monitoring](./operations.md): Backups of your volumes, and alerts when something goes wrong.
+- [Backups and monitoring](./operations.md): Backups of your volumes, alerts when something goes wrong, and what a removed app leaves behind.
 - [Power, NAS and remote access](./hardware.md): A UPS, file shares on a node's disks, and reaching the lab from outside.
 

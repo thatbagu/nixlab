@@ -17,6 +17,24 @@ let
   gitops = import ./backends/gitops { inherit lib; };
   engine = gitops.selected vars;
   network = (import ./backends/network { inherit lib; }).selected vars;
+  leftovers = import ../../lib/leftovers.nix;
+
+  # What Argo CD keeps (Prune=false) stays out of its app's sync status
+  # once the render no longer has it: else the app shows OutOfSync, and
+  # ArgoAppOutOfSync fires, for as long as the object lives. (Only while
+  # it's extraneous: a kept object that differs from the render still
+  # counts.) Appends to existing compare-options.
+  ignoreExtraneous =
+    obj:
+    let
+      key = "argocd.argoproj.io/compare-options";
+      existing = obj.metadata.annotations.${key} or "";
+    in
+    {
+      ${key} = lib.concatStringsSep "," (
+        lib.unique (lib.filter (o: o != "") (lib.splitString "," existing) ++ [ "IgnoreExtraneous" ])
+      );
+    };
 
   # Every app in apps/ is picked up automatically: apps/<name>.nix or
   # apps/<name>/default.nix. Names starting with "_" are skipped (examples,
@@ -146,6 +164,34 @@ in
         };
       }
     )
+    # What nixlab made carries its mark, for the master to tidy up after a
+    # removed app (modules/nixos/cluster/leftovers.nix): the namespaces
+    # (those Argo CD creates for an app too; never Kubernetes' own) and each
+    # volume, with its app.
+    (
+      { name, config, ... }:
+      {
+        syncPolicy.managedNamespaceMetadata =
+          lib.mkIf (!lib.elem config.namespace leftovers.systemNamespaces)
+            {
+              labels = leftovers.namespaceLabels;
+            };
+        objectTransforms.nixlab-owner = {
+          match.kind = [
+            "PersistentVolumeClaim"
+            "Namespace"
+          ];
+          update =
+            obj:
+            if obj.kind == "Namespace" then
+              lib.optionalAttrs (!lib.elem obj.metadata.name leftovers.systemNamespaces) {
+                metadata.labels = leftovers.namespaceLabels;
+              }
+            else
+              { metadata.labels.${leftovers.appLabel} = name; };
+        };
+      }
+    )
   ];
 
   nixidy.target = {
@@ -189,6 +235,7 @@ in
       lib.optionalAttrs (obj.kind != "Gateway" || obj.metadata.name == vars.gateway.name) {
         metadata.annotations =
           gitops.engines.argocd.protect obj
+          // ignoreExtraneous obj
           // lib.optionalAttrs (engine != null && vars.gitopsEngine != "argocd") (engine.protect obj);
       };
   };

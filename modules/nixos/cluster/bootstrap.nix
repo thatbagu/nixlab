@@ -23,6 +23,7 @@ let
   gitops = import ../../k8s/backends/gitops { inherit lib; };
   engine = gitops.selected derived;
   network = (import ../../k8s/backends/network { inherit lib; }).selected derived;
+  leftovers = import ../../../lib/leftovers.nix;
   # The Kubernetes Secrets (platform/core/secrets.nix), encrypted.
   hasSecrets = lib.any (s: !s.nodeOnly) nixidyEnv.config.nixlab.secrets.declared;
   secretFiles = nixidyEnv.config.nixlab.secrets.files;
@@ -51,6 +52,11 @@ let
             dir=${nixidyEnv.environmentPackage}/${name}
             {
               printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' ${escapeShellArg app.namespace}
+              # nixlab's (leftovers.nix), unless it's one of Kubernetes' own.
+              ${optionalString (!elem app.namespace leftovers.systemNamespaces) (
+                "echo '  labels:'\n"
+                + concatStrings (mapAttrsToList (k: v: "echo '    ${k}: ${v}'\n") leftovers.namespaceLabels)
+              )}
               for f in "$dir"/CustomResourceDefinition-*.yaml; do [ -e "$f" ] && { echo ---; cat "$f"; }; done
               for f in "$dir"/*.yaml; do
                 [ -e "$f" ] || continue
