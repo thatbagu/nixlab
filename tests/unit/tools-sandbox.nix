@@ -327,7 +327,6 @@ in
         ];
       }
 
-
       {
         desc = "wake: lists the nodes it can wake when called without one";
         succeed = "rc=0; nixlab-wake 2>err.txt || rc=$?; [ $rc = 2 ] && grep -c 'usage' err.txt >/dev/null";

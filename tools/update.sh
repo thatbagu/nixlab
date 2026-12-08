@@ -354,9 +354,9 @@ list_units() {
   warn_inline_images
 
   # Releases (the Gateway API's CRDs): a newer one in the same major version.
-  local url
-  while IFS=$'\t' read -r name version url; do
-    if versions=$(releaseVersions "$url" 2>/dev/null); then
+  local tags
+  while IFS=$'\t' read -r name version tags; do
+    if versions=$(releaseVersions "$tags" 2>/dev/null); then
       next=$(pick_version "$version" same <<<"$versions")
       if [[ -n "$next" ]]; then unit "release:$name" "$name $version → $next" false; fi
     fi
@@ -626,7 +626,7 @@ fix() {
     regenerate_docs || failed=1
   fi
   echo "==> nixfmt" >&2
-  find . -name '*.nix' -not -path './.git/*' -not -path './result*' -print0 | xargs -0 nixfmt || failed=1
+  find . -name '*.nix' -not -path './.git/*' -not -path './result*' -print0 | xargs -0 -r nixfmt || failed=1
   if ((failed)); then echo "fix: some of it failed (above)" >&2; return 1; fi
   if [[ -s $summary ]]; then echo; echo "Changed:"; sed 's/^/  /' "$summary"; fi
 }
