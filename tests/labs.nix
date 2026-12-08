@@ -1189,18 +1189,19 @@ let
   # The images a lab's Helm charts render without a digest, as they render
   # them (before pin-chart-images: modules/k8s/nixidy.nix), sorted: what
   # pins/chart-images.nix pins (`nix run .#update -- chart-images` reads it
-  # from the renders' checks, as chartImages).
+  # from the renders' checks, as chartImages). Not those that run by tag
+  # (pins/chart-images-unpinned.nix).
   chartImagesOf =
     lab:
     let
-      inherit (import ../lib/images.nix { inherit lib; }) objectImages;
+      inherit (import ../lib/images.nix { inherit lib; }) objectImages runsByTag;
       releases = lib.concatMap (app: lib.attrValues app.helm.releases) (
         lib.attrValues lab.nixidyEnv.config.applications
       );
     in
     lib.sort lib.lessThan (
       lib.unique (
-        lib.filter (i: !lib.hasInfix "@sha256:" i) (
+        lib.filter (i: !lib.hasInfix "@sha256:" i && !runsByTag i) (
           lib.concatMap (r: lib.concatMap objectImages r.objects) releases
         )
       )

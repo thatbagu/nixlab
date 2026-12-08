@@ -48,7 +48,7 @@ Each job applies only its update, then your manifests render and **every node bu
 
 One broken update holds up only itself: the rest still land.
 
-The platform's charts come with nixlab, and so do their own images, pinned by digest (`pins/chart-images.nix`): in nixlab's repository the same tool regenerates that file whenever a chart changes (a chart's update, Renovate's `fixup`) and as its own update, `chart-images`, when one of those tags points to a new build. The charts' workloads (and Prometheus and Alertmanager) never run an image by its tag alone; images a component starts by itself from its arguments (Longhorn's engine and instance manager, cert-manager's ACME solver) keep their tag.
+The platform's charts come with nixlab, and so do their own images, pinned by digest (`pins/chart-images.nix`): in nixlab's repository the same tool regenerates that file whenever a chart changes (a chart's update, Renovate's `fixup`) and as its own update, `chart-images`, when one of those tags points to a new build. The charts' workloads (and Prometheus and Alertmanager) never run an image by its tag alone; images a component starts by itself from its arguments (Longhorn's engine and instance manager, cert-manager's ACME solver) keep their tag, and so does Longhorn's manager, which compares its pods' images with its own tag (`pins/chart-images-unpinned.nix`).
 
 You can run it yourself any time, e.g. before a manual deploy:
 
