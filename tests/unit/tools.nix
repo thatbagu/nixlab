@@ -75,6 +75,12 @@
         desc = "update runs in nixlab's repository";
         succeed = "out=$(nixlab-update list 2>err); [[ $out == '['*']' ]]; [ \"$(grep -c 'Run this from the root' err)\" = 0 ]";
       }
+      # A Gateway API release that can't be downloaded (offline here) leaves
+      # its pin and CRDs as they were.
+      {
+        desc = "update: a Gateway API release that can't be downloaded keeps its pin";
+        succeed = "cp pins/gateway-api.nix pins/gateway-api-crds.yaml .. && ! nixlab-update _pin-gateway-api 9.9.9 2>/dev/null && cmp pins/gateway-api.nix ../gateway-api.nix && cmp pins/gateway-api-crds.yaml ../gateway-api-crds.yaml";
+      }
     ];
   };
 }

@@ -23,7 +23,6 @@
 # its load balancer, on the client's own address, before Envoy).
 {
   lib,
-  pkgs,
   config,
   charts,
   vars,
@@ -314,19 +313,11 @@ let
 
   # The Gateway API's CRDs (standard channel), for whichever gateway runs:
   # Traefik's chart stopped bundling them in 40.1. Only the CRDs, as the
-  # chart had them (not the release's admission policy). Traefik 3.8
-  # (chart 43) needs 1.7.
-  gatewayApiVersion = "1.7.0";
-  gatewayApiCrds = builtins.readFile (
-    pkgs.runCommand "gateway-api-${gatewayApiVersion}-crds" { nativeBuildInputs = [ pkgs.yq-go ]; } ''
-      yq 'select(.kind == "CustomResourceDefinition")' ${
-        pkgs.fetchurl {
-          url = "https://github.com/kubernetes-sigs/gateway-api/releases/download/v${gatewayApiVersion}/standard-install.yaml";
-          hash = "sha256-TiYCxMvhr7w5TYb0rGUi4aUmOwETO7oeQKbRpUnnU6E=";
-        }
-      } > $out
-    ''
-  );
+  # chart had them (not the release's admission policy). The release is
+  # pinned in pins/gateway-api.nix; `nix run .#update` writes its CRDs to
+  # pins/gateway-api-crds.yaml, read here as is (no download or filtering at
+  # render time).
+  gatewayApiCrds = builtins.readFile ../../../../pins/gateway-api-crds.yaml;
 
   # Cilium's GatewayClass: its chart creates one only when it sees the
   # Gateway API's CRDs at install ("auto"), which a render can't, so without
