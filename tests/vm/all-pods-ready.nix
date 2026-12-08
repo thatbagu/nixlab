@@ -61,6 +61,7 @@ let
           echo "=== $ns/$name"
           k -n "$ns" get pod "$name" -o json | jq -r '
             "phase: \(.status.phase)\(if .status.reason then " (\(.status.reason): \(.status.message // ""))" else "" end)",
+            "owner: \([.metadata.ownerReferences[]? | "\(.kind)/\(.name)"] | join(" ")) security context: \(.spec.securityContext // {} | tojson) \([.spec.containers[]? | .securityContext // {}] | tojson)",
             (.status.conditions[]? | select(.status != "True")
               | "condition \(.type): \(.reason // "") \(.message // "")"),
             (((.status.initContainerStatuses // []) + (.status.containerStatuses // []))[]
@@ -70,6 +71,7 @@ let
                    else "" end)
                 + (if .lastState.terminated then "; last: \(.lastState.terminated.reason) (exit \(.lastState.terminated.exitCode))" else "" end))
           ' || true
+          echo "namespace annotations: $(k get namespace "$ns" -o jsonpath='{.metadata.annotations}' 2>&1)"
           echo "--- events"
           k -n "$ns" get events --field-selector "involvedObject.name=$name" \
             --sort-by=.lastTimestamp 2>&1 | tail -n 10 || true
