@@ -7,8 +7,9 @@ What goes wrong in practice, and what to run. Each entry is something that happe
 | Symptom | What to do |
 |---|---|
 | `nix flake check` or CI fails with a message about `vars.nix` | nixlab checks your settings before anything deploys, and the message names the setting and what to do. `nixlab doctor` checks the rest (keys, secrets, the machines). |
-| A warning: `"x" isn't a nixlab setting` | A typo, or a setting that moved: the [Settings Reference](./options/index.md) lists every one. Settings of your own go in `extraVarsModules` ([Customizing](./customizing.md#settings-of-your-own-extravarsmodules)). |
+| A warning: `"x" isn't a nixlab setting` | A typo, or a setting that moved: the [Settings Reference](./options/index.md) lists every one. `nixlab doctor` names settings a release renamed or removed, and `nixlab doctor --fix` rewrites the plain renames in `vars.nix` (e.g. `apps.<name>.nixos` to `native`, the old Nextcloud user setting to `ssoUser`), and says what to do about the rest. Settings of your own go in `extraVarsModules` ([Customizing](./customizing.md#settings-of-your-own-extravarsmodules)). |
 | An error: `ups.drivr isn't a setting: did you mean ups.driver?` | Inside a section (`ups`, `nas`, a node, ...) only its own settings are taken: fix the name it suggests, or remove the setting (the error lists the section's settings). |
+| `nixlab doctor` finds problems | `nixlab doctor --fix` makes the fixes it knows itself (the leak guard, missing keys and secrets, generated Secrets, renamed settings), says what it changed, and commits and pushes it. Behind the keys and secrets is `nixlab init`, which repairs a repo's keys and secrets: it creates only what's missing. |
 | `apps.<name>`: no such catalog app, or a misspelled app in `overrides` | The error lists the names that exist. Catalog apps are on the [App Catalog](./catalog.md) page; `nixlab render` shows nixlab's apps, one directory each. |
 | CI says a secret is missing | A value from elsewhere: run the `nixlab secrets set` it prints, commit and push. A generated one: it's made on your next push to `main`, unless the message says only your key can add it: then `nixlab secrets sync`, commit and push. |
 
@@ -18,7 +19,7 @@ What goes wrong in practice, and what to run. Each entry is something that happe
 |---|---|
 | An encrypted node doesn't come back after a reboot (no SSH on port 22) | Its TPM didn't unlock the disk, typically after a firmware or BIOS update. `nixlab unlock <node>` gives it the passphrase and enrolls the TPM again. See [Encryption at rest](./encryption.md#unlocking-a-node-remotely). |
 | `nixlab install` hangs after "kexec", and the machine needs a power cycle | Some Intel mini PCs (N100 and others) hang in kexec. Boot them from a NixOS USB stick instead, or reinstall them with `nixlab reinstall`. See [Difficult Hardware](./hardware-quirks.md#machines-where-kexec-doesnt-work-intel-mini-pcs). |
-| A node is off | `nixlab wake <node>`, with `wakeOnLan` set for it. |
+| A node is off | `nixlab wake <node>`, with `wakeOnLan` set for it. `status`, `upgrade`, `logs`, `remove-node` and `promote` wake it themselves when it doesn't answer. |
 | A node needs a clean reinstall | `nixlab reinstall <node>`. It works over SSH, encrypted or not, and Longhorn forgets the node's old disk afterwards. |
 | The nightly upgrade failed (the `NixlabUpgradeFailed` alert) | On that node: `journalctl -u nixos-upgrade` (with continuous deploys: `journalctl -u comin`). `nixlab status` shows each node's last deploy. The node keeps running its previous system until the next successful one. |
 | A pod waits for a catalog image and its node's switch keeps failing (`NixlabImageSwitchFailing`) | The node switches to `main` to build the image (`autoUpgrade.imageSwitch`), and that switch failed 3 times in a row; the alert names the node and the image. It goes on trying, 5 minutes after a failure, then doubling up to every hour. `journalctl -u nixos-upgrade -u nixlab-image-upgrade` on the node says why; fix `main` (or the node) and the next try picks it up, or `nix run .#upgrade` now. |
@@ -65,6 +66,6 @@ Turning an app off (or deleting its file) removes what it runs, but not its data
 
 | Symptom | What to do |
 |---|---|
-| `nixlab install` says `secrets.yaml` has no `disk_encryption_passphrase` | You turned on `encrypt` after `init`. Run `nixlab secrets sync`: it generates what's missing. |
+| `nixlab install` says `secrets.yaml` has no `disk_encryption_passphrase` | You turned on `encrypt` after your first install. Run `nixlab secrets sync` (or `nixlab doctor --fix`): it generates what's missing. |
 | The age key leaked, or you want a new one | `nixlab rekey`, then commit and push, then `nixlab rekey --finish`. See [Managing secrets](./secrets.md#replacing-the-age-key). |
-| The age key is lost | Without it `secrets.yaml` can't be decrypted, and neither can the backups whose passwords are in it. That's why `init` asks you to keep an offline copy. |
+| The age key is lost | Without it `secrets.yaml` can't be decrypted, and neither can the backups whose passwords are in it. That's why `nixlab start` asks you to keep an offline copy. |

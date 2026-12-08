@@ -61,7 +61,8 @@ It walks you through, one step at a time, and asks only what it can't find out. 
   For anything with a container image: `nixlab new-app uptime-kuma docker.io/louislam/uptime-kuma:1.23.16 3001` (see [Adding Apps](./adding-charts.md)).
 - **Add VPN users:** `nixlab add-wg-user alice` ([VPN Users](./wireguard.md)).
 - **More machines:** `nixlab add-node` ([Adding Nodes](./adding-nodes.md)).
-- **Day to day:** `nixlab status` shows the whole lab; changes are commit and push. See [Day to Day](./everyday.md).
+- **More masters, or fewer machines:** `nixlab promote` turns two workers into masters, and `nixlab remove-node` takes a machine out ([Adding Nodes](./adding-nodes.md)).
+- **Day to day:** `nixlab status` shows the whole lab (`nixlab status --offline`: your apps' addresses, from your repo); changes are commit and push. See [Day to Day](./everyday.md).
 
 ## The manual way
 
@@ -82,7 +83,7 @@ flake.nix          inputs.nixlab; outputs = nixlab.lib.mkFlake { src = ./.; }
 vars.nix           your settings (the next steps fill it in)
 hosts/             one hardware-configuration.nix per node
 apps/              your own apps (one file each)
-secrets.yaml       created by nixlab init, encrypted
+secrets.yaml       made for you (Step 2), encrypted
 .github/workflows/ CI: render the manifests, build the nodes, updates
 ```
 
@@ -92,21 +93,19 @@ Push it to GitHub (e.g. `gh repo create myinfra --public --source . --push`). Ar
 
 ```sh
 nix develop        # or, with direnv: direnv allow
-nixlab init
+nixlab doctor --fix
 ```
 
-It does the fiddly parts, and is safe to re-run (it never overwrites anything):
+`doctor` checks your repository, and `--fix` makes what's missing. In a new repository that's the keys and secrets, the same step `nixlab start` runs. It's safe to re-run (it never overwrites anything):
 
 - asks **one machine or several**, and for one machine **simple or Kubernetes**, and sets `profile` and `kubernetes.enable`;
 - creates your **age key** (`~/.config/sops/age/keys.txt`, **back it up offline**) and the **cluster SSH key** (`~/.ssh/nixlab-cluster`);
 - asks for your node password and **generates and encrypts `secrets.yaml`** for the nodes;
-- creates the **cluster's Secrets** in `secrets/k8s/`: passwords are generated, and you're asked only for values from elsewhere. With Cloudflare, that's an API token with `Zone:DNS:Edit` for your zone ([create one](https://dash.cloudflare.com/profile/api-tokens)). Without Cloudflare (`cloudflare.enable = false`, set *before* `init`), it asks for the VPN's public endpoint instead: a static IP or a DDNS hostname.
+- creates the **cluster's Secrets** in `secrets/k8s/`: passwords are generated, and you're asked only for values from elsewhere. With Cloudflare, that's an API token with `Zone:DNS:Edit` for your zone ([create one](https://dash.cloudflare.com/profile/api-tokens)). Without Cloudflare (`cloudflare.enable = false`, set *before* this step), it asks for the VPN's public endpoint instead: a static IP or a DDNS hostname.
 
-```sh
-git add .sops.yaml vars.nix secrets.yaml secrets/ && git commit -m "keys and encrypted secrets"
-```
+It commits what it made and pushes it. The problems it lists but can't fix (the example domain, no nodes yet) are the next step.
 
-For one machine, `init` suggests no Kubernetes: lighter, with apps running natively behind Caddy, and Pi-hole, the VPN, monitoring and the status page natively too. You give up single sign-on, `webApp` and Helm charts. See [Without Kubernetes](./without-kubernetes.md); switching later is one setting.
+For one machine, it suggests no Kubernetes: lighter, with apps running natively behind Caddy, and Pi-hole, the VPN, monitoring and the status page natively too. You give up single sign-on, `webApp` and Helm charts. See [Without Kubernetes](./without-kubernetes.md); switching later is one setting.
 
 ### Step 3: Fill in vars.nix
 
@@ -144,7 +143,7 @@ Replace the remaining placeholders. For one machine, `address` is where every se
 }
 ```
 
-Turned something on that needs a secret, like `encrypt = true` for a node? Run `nixlab init` again: it adds what's missing. Every setting: [Configuration Guide](./configuration.md).
+Turned something on that needs a secret, like `encrypt = true` for a node? Run `nixlab doctor --fix` again: it adds what's missing. Every setting: [Configuration Guide](./configuration.md).
 
 ### Step 4: Push
 

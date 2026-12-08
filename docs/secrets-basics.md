@@ -4,11 +4,11 @@ nixlab generates almost every password your lab needs and keeps them encrypted i
 
 ## Your key
 
-`nixlab init` creates one key that unlocks everything: your **age key**, in `~/.config/sops/age/keys.txt` on your laptop. Every password in your repo is encrypted for it, so the repo is safe to push (even to a public GitHub repo).
+`nixlab start` creates one key that unlocks everything: your **age key**, in `~/.config/sops/age/keys.txt` on your laptop. Every password in your repo is encrypted for it, so the repo is safe to push (even to a public GitHub repo).
 
 **Back this key up offline** (a password manager, a USB stick in a drawer). Without it, nobody can decrypt your secrets or the backups that depend on them, you included.
 
-`nixlab init` also creates `~/.ssh/nixlab-cluster`, the SSH key for logging in to your machines.
+`nixlab start` also creates `~/.ssh/nixlab-cluster`, the SSH key for logging in to your machines.
 
 ## Seeing and changing passwords
 
@@ -45,7 +45,7 @@ The only values you ever type are ones from somewhere else:
 | `auth_client_id`, `auth_client_secret` | apps with `auth = true` (a login in front of them) |
 | `monitoring_*` | each alert channel you turn on |
 
-Turned on something for the machines themselves, like disk encryption, a UPS or NAS users? `nixlab secrets sync` generates their passwords too, and `nixlab secrets set` stores the ones from elsewhere (a Tailscale key). The machines' secrets (in `secrets.yaml`) are committed and pushed for you; the machines get them at their next upgrade (`nixlab upgrade`: now).
+Turned on something for the machines themselves, like disk encryption, a UPS or NAS users? `nixlab secrets sync` generates their passwords too (so does `nixlab doctor --fix`), and `nixlab secrets set` stores the ones from elsewhere (a Tailscale key). The machines' secrets (in `secrets.yaml`) are committed and pushed for you; the machines get them at their next upgrade (`nixlab upgrade`: now).
 
 ## Your app's secrets
 
@@ -73,6 +73,6 @@ Then `nixlab secrets sync`, commit, push. See [Adding Apps](./adding-charts.md#s
 
 ## Keeping secrets out of git
 
-`nixlab init` installs a check that refuses a commit with a private key, your age key, an `.env` file, or a secrets file or Kubernetes Secret in plain text. If a secret was ever pushed unencrypted, deleting it isn't enough: change it (`nixlab secrets set`), since git history still has the old one.
+`nixlab start` turns on a check that refuses a commit with a private key, your age key, an `.env` file, or a secrets file or Kubernetes Secret in plain text. If a secret was ever pushed unencrypted, deleting it isn't enough: change it (`nixlab secrets set`), since git history still has the old one.
 
 If your age key leaks, or you want a new one: `nixlab rekey` (it commits and pushes the re-encrypted secrets), then `nixlab rekey --finish`.

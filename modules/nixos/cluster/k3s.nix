@@ -87,11 +87,15 @@ in
   };
 
   config = mkIf cfg.enable {
-    environment.systemPackages = with pkgs; [
-      k3s
-      cifs-utils
-      nfs-utils
-    ];
+    environment.systemPackages =
+      with pkgs;
+      [
+        k3s
+        cifs-utils
+        nfs-utils
+      ]
+      # etcdctl, for nixlab remove-node's check that a master left etcd.
+      ++ optional (cfg.master && multiMaster) etcd;
     # The VPN pod needs the WireGuard kernel module; NixOS has no /lib/modules
     # for the container to load it from, so the node loads it.
     boot.kernelModules = optional derived.layers.vpn "wireguard";
