@@ -170,11 +170,7 @@ Any Linux with SSH works too (a NixOS or Ubuntu live USB with a root password, o
 nixlab install mymaster root@192.168.1.10
 ```
 
-After you type the node's name to confirm (its disk is erased), [nixos-anywhere](https://github.com/nix-community/nixos-anywhere) reads its hardware config into `hosts/mymaster/`, partitions the disk, installs the node with your age key, and reboots it into nixlab. From a Mac, the system is built on the node itself. Then:
-
-```sh
-git add hosts/mymaster && git commit -m "hosts: mymaster" && git push
-```
+After you type the node's name to confirm (its disk is erased), [nixos-anywhere](https://github.com/nix-community/nixos-anywhere) reads its hardware config into `hosts/mymaster/`, partitions the disk, installs the node with your age key, and reboots it into nixlab. From a Mac, the system is built on the node itself. Then it commits `hosts/mymaster/` and pushes it, as `add-node`, `add-wg-user` and `new-app` do with what they change (`--no-commit` leaves that to you).
 
 Nodes accept only the cluster SSH key: `ssh -i ~/.ssh/nixlab-cluster youruser@192.168.1.10`.
 
@@ -186,7 +182,7 @@ Nothing to run: on its first boot the master installs Argo CD (from the same ren
 nixlab status   # every node, the apps, certificates, backups, volumes
 ```
 
-Every app should end up `Synced` and `Healthy` within a few minutes; Longhorn syncs by hand on purpose (sync it once from the Argo CD UI, `kubectl -n argocd port-forward svc/argocd-server 8080:443`; the initial password is in the `argocd-initial-admin-secret` Secret). If an app shows a repository error, check `gitRepository` and that the render workflow ran. Without Cloudflare, trust nixlab's certificate authority on your devices once ([Services: cert-manager](./services.md#cert-manager)).
+Every app should end up `Synced` and `Healthy` within a few minutes; Longhorn syncs by hand on purpose (sync it once from the Argo CD UI at `https://argocd.<domain>`, user `admin`, its first password in the `argocd-initial-admin-secret` Secret). If an app shows a repository error, check `gitRepository` and that the render workflow ran. Without Cloudflare, trust nixlab's certificate authority on your devices once: open `https://ca.<domain>` on each, or `nixlab ca --out nixlab-ca.crt` ([Services: cert-manager](./services.md#cert-manager)).
 
 Then: more nodes ([Adding Nodes](./adding-nodes.md)), VPN users (`nixlab add-wg-user alice`), and apps ([after the wizard](#after-the-wizard) lists them).
 

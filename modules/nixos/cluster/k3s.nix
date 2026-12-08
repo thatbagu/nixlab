@@ -18,7 +18,7 @@ let
   vars = userVars;
   # Opt-in (vars.nix lan.restrictClusterPorts): the template's lan.subnet is
   # only an example, and a wrong one would cut the nodes apart.
-  lanOnly = vars.lan.restrictClusterPorts or false;
+  lanOnly = vars.lan.restrictClusterPorts;
   # The pod network and load balancer (k8s/backends/network/).
   network = (import ../../k8s/backends/network { inherit lib; }).selected derived;
 

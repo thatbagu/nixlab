@@ -12,13 +12,16 @@
 #   image:<ref>         a pinned image's digest at its current tag (security
 #                       fixes within a version)
 #   image-tag:<ref>     a pinned image's newer tag (never merged by itself)
+#   gateway-api:crds    the Gateway API's newer release (pins/gateway-api.nix)
+#                       and its CRDs (never merged by itself; nixlab repo only)
 #
 #   nix run .#update              everything but the majors and new tags
 #   nix run .#update -- list      the units with an update (JSON)
 #   nix run .#update -- apply ID  one unit; in CI it also says which tests
 #                                 to run for it
 #   nix run .#update -- fixup     after Renovate changed pins: the changed
-#                                 charts' hashes (and the VM tests' images)
+#                                 charts' hashes (and the VM tests' images,
+#                                 and the Gateway API's CRDs)
 #
 # Renovate (renovate/default.json5) is the default way updates arrive; this
 # tool is for updating by hand, or instead of Renovate (the weekly workflow).
@@ -37,6 +40,9 @@ let
   # Where pinned images and charts live: the platform's, or your repo's.
   digestDirs = if library then "pins" else "apps";
   chartsDir = if library then "pins/charts" else "charts";
+  # The Gateway API release (the nixlab repo only): its CRDs file is
+  # generated from it.
+  gatewayPin = if library then "pins/gateway-api.nix" else "";
   # Longhorn names most of its images in environment variables and arguments
   # (it starts those components itself): also = what else to look for.
   longhornImages = "(docker\\.io/)?longhornio/(longhorn-(manager|engine|instance-manager)|csi-[a-z-]+|livenessprobe):[A-Za-z0-9._-]+";
@@ -194,7 +200,7 @@ let
   # The nixlab repo only: regenerate the VM tests' preloaded images.
   vmImages = ''
     echo "==> Updating the VM tests' images" >&2
-    images=tests/vm/images.json
+    images=pins/vm-images.json
     next=$(mktemp); echo '{}' > "$next"
     ${lib.concatStrings (
       lib.mapAttrsToList (test: t: ''
@@ -262,9 +268,11 @@ mkTool {
   ];
   text =
     builtins.readFile ./build-retry.sh
-    + builtins.replaceStrings [ "@digestDirs@" "@chartsDir@" ] [ digestDirs chartsDir ] (
-      builtins.readFile ./update.sh
-    )
+    +
+      builtins.replaceStrings
+        [ "@digestDirs@" "@chartsDir@" "@gatewayPin@" ]
+        [ digestDirs chartsDir gatewayPin ]
+        (builtins.readFile ./update.sh)
     + ''
 
       vm_images() {

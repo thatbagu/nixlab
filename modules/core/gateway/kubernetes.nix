@@ -32,7 +32,7 @@
             auth
             setting
             ;
-          platform = e.setting == null;
+          platform = e.platform || e.setting == null;
           upstream = {
             app = e.backend.name;
             inherit (e.backend) port;

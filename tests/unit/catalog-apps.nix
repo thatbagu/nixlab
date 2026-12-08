@@ -178,7 +178,7 @@
           && nc.configureRedis
           && withSso.services.redis.servers.nextcloud.save == [ ]
           && nc.config.adminuser == "admin"
-          && nc.config.adminpassFile == "/var/lib/nextcloud/admin-password"
+          && nc.config.adminpassFile == "/nixlab/secrets/admin-account/password"
           && lib.versions.major nc.package.version == "33"
           && nc.hostName == "nextcloud.yourdomain.example.com"
           && nc.https
@@ -196,7 +196,7 @@
               }
             ]
         )
-        "its NixOS configuration: PostgreSQL and Redis inside, a generated admin password, HTTPS behind the gateway's pods, on its port"
+        "its NixOS configuration: PostgreSQL and Redis inside, its admin password from its generated secret (in its pod), HTTPS behind the gateway's pods, on its port"
       )
       (is
         (
@@ -227,7 +227,7 @@
       )
       (is
         (
-          before "nextcloud-admin-password" "nextcloud-setup"
+          before "nextcloud-setup" "nextcloud-admin-password"
           && before "nextcloud-restore" "nextcloud-setup"
           && before "postgresql-setup" "nextcloud-restore"
           && timers.nextcloud-dump.timerConfig.OnUnitActiveSec == "1h"
@@ -242,7 +242,7 @@
           && lib.hasInfix "rm -f \"$d/restore\"" units.nextcloud-restore.script
           && timers ? nextcloud-cron
         )
-        "its units: the password before the setup, an hourly dump with its database's id, a restore from it before the setup into a database that's empty or not the dumps' own, Nextcloud's cron"
+        "its units: the admin password kept the secret's after the setup, an hourly dump with its database's id, a restore from it before the setup into a database that's empty or not the dumps' own, Nextcloud's cron"
       )
       (is
         (lib.all (u: u.nextcloud-update-db.environment.NEXTCLOUD_CONFIG_DIR == "/var/lib/nextcloud/config")
@@ -313,6 +313,147 @@
           && !(lib.hasInfix "postgresql" native.systemd.services.nixlab-backup-nextcloud.script)
         )
         "natively: the gateway's addresses trusted (this node, the pods, the nodes), backed up without the live database"
+      )
+    ];
+
+  # A catalog entry's own secrets (its `secrets`), on both runtimes, with
+  # Nextcloud's admin password: a generated value in a Secret of its own,
+  # mounted in its NixOS image's pod on Kubernetes, sops-nix's copy on its
+  # node natively, and the file the entry reads where it runs.
+  catalog-entry-secrets =
+    let
+      inherit (import ../../lib { inherit lib; }) catalog oci;
+      c = catalog;
+      lab = mkTestLab { inherit (variants.sso) overrides; };
+      cfg = lab.nixidyEnv.config;
+      deployment = object lab "nextcloud" "Deployment" "nextcloud";
+      pod = deployment.spec.template.spec;
+      container = lib.head pod.containers;
+      # The settings its NixOS image is built with.
+      inherit
+        (lib.findFirst (a: a.name == "nextcloud") null
+          (import ../../modules/k8s/catalog.nix {
+            inherit lib;
+            userVars = typedVars (lib.recursiveUpdate baseVars variants.sso.overrides);
+          }).kubernetesApps
+        )
+        settings
+        ;
+      image =
+        (oci.system {
+          inherit pkgs;
+          stateVersion = "26.05";
+          nixos = c.imageNixosOf "nextcloud" settings;
+        }).config;
+      units = image.systemd.services;
+      unit = units.nextcloud-admin-password;
+      # Natively, next to k3s.
+      nativeLab = mkTestLab (
+        lib.recursiveUpdate variants.native-apps {
+          overrides.apps.nextcloud = {
+            enable = true;
+            runtime = "native";
+          };
+        }
+      );
+      native = master nativeLab;
+      sopsName = "nixlab-nextcloud-admin-account-password";
+      nativeFile = "/run/secrets/${sopsName}";
+    in
+    expect "catalog-entry-secrets" [
+      (is
+        (
+          c.secrets.of "nextcloud" == {
+            admin-account.password.generate = 24;
+          }
+          && c.secrets.secretName "nextcloud" "admin-account" == "nextcloud-admin-account"
+          && c.secrets.valueName "my-app" "api-keys" "read-only" == "my_app_api_keys_read_only"
+          &&
+            c.secrets.keysOf "myapp" "creds" {
+              token = "myapp_token";
+              seed.generate = 16;
+            } == {
+              token.name = "myapp_token";
+              seed = {
+                generate = 16;
+                name = "myapp_creds_seed";
+              };
+            }
+        )
+        "an entry's secret is the Secret <app>-<secret>, each key the value <app>_<secret>_<key> (generated, or one you name)"
+      )
+      (is
+        (
+          cfg.nixlab.secrets.values.nextcloud_admin_account_password == {
+            source = {
+              generate = "hex";
+              length = 24;
+            };
+            uses = [
+              {
+                file = "nextcloud/nextcloud-admin-account";
+                key = "password";
+              }
+            ];
+          }
+          && lib.any (
+            s: s.namespace == "nextcloud" && s.secretName == "nextcloud-admin-account"
+          ) cfg.nixlab.secrets.declared
+          && cfg.nixlab.secrets.errors == [ ]
+        )
+        "Nextcloud's admin password is a declared, generated value (nixlab secrets get nextcloud_admin_account_password), alone in its own file (CI generates new files)"
+      )
+      (is
+        (
+          lib.any (
+            v:
+            v.name == "secret-admin-account"
+            && v.secret.secretName == "nextcloud-admin-account"
+            && v.secret.defaultMode == 256
+          ) pod.volumes
+          && lib.any (
+            m: m.name == "secret-admin-account" && m.mountPath == "/nixlab/secrets/admin-account" && m.readOnly
+          ) container.volumeMounts
+          && settings.secretFiles == { admin-account.password = "/nixlab/secrets/admin-account/password"; }
+          && image.services.nextcloud.config.adminpassFile == "/nixlab/secrets/admin-account/password"
+        )
+        "on Kubernetes: the Secret mounted in its NixOS image's pod (root's only), and the file the entry gets is there"
+      )
+      (is
+        (
+          native.sops.secrets ? ${sopsName}
+          && native.sops.secrets.${sopsName}.key == "stringData/password"
+          && lib.hasSuffix "/nextcloud/nextcloud-admin-account.yaml" (
+            toString native.sops.secrets.${sopsName}.sopsFile
+          )
+          && native.sops.secrets.${sopsName}.path == nativeFile
+          && native.sops.secrets.${sopsName}.mode == "0400"
+          && lib.elem native.sops.secrets.${sopsName}.owner [
+            null
+            "root"
+          ]
+          && native.sops.secrets.${sopsName}.restartUnits == [ "phpfpm-nextcloud.service" ]
+          && native.services.nextcloud.config.adminpassFile == nativeFile
+          &&
+            native.systemd.services.nextcloud-admin-password.serviceConfig.LoadCredential
+            == "admin-password:${nativeFile}"
+        )
+        "natively: sops-nix puts the key on its node (root's, a new value restarts the app), and the file the entry gets is that"
+      )
+      (is
+        (
+          unit.serviceConfig.LoadCredential == "admin-password:/nixlab/secrets/admin-account/password"
+          && unit.serviceConfig.User == "nextcloud"
+          && lib.elem "nextcloud-setup.service" unit.after
+          && lib.elem "phpfpm-nextcloud.service" unit.before
+          && lib.hasInfix "user:resetpassword --password-from-env admin" unit.script
+          && lib.hasInfix "OC_PASS=\"$(<\"$CREDENTIALS_DIRECTORY/admin-password\")\"" unit.script
+          && lib.hasInfix "nextcloud-admin-password-check.php" unit.script
+          && !(lib.elem "nextcloud-setup.service" (unit.requiredBy or [ ]))
+          && !(lib.any (u: lib.hasInfix "/dev/urandom" (u.script or "")) (lib.attrValues units))
+          && !(lib.hasInfix "set -x" unit.script)
+        )
+        "Nextcloud: no password made at first start; after its setup, an admin password that isn't the secret's (an install from before) is set from it, through the environment, never logged"
       )
     ];
 }

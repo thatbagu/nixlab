@@ -9,6 +9,14 @@ runs:
   using: composite
   steps:
     - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
+      # Nix's own downloads (substitutes, flake inputs) retried in place: a
+      # hung connection gives up after 10 s and is tried again, up to 10
+      # times. Charts and images download inside builds (helm, skopeo), so
+      # those still need build-retry.sh.
+      with:
+        extra_nix_config: |
+          connect-timeout = 10
+          download-attempts = 10
     - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
       with:
         name: thatbagu0nixlab

@@ -8,6 +8,8 @@
   is,
   k8sVars,
   lib,
+  mkTestLab,
+  mkTools,
   typeVars,
 }:
 
@@ -16,6 +18,80 @@ let
   refused = changes: !(builtins.tryEval ((typedVars changes).check true)).success;
   errorsOf = changes: (k8sVars changes).errors;
   typos = changes: lib.filter (lib.hasInfix "did you mean") (typedVars changes).warnings;
+
+  # autoUpgrade's nightly timing reaching the nodes: a k3s lab (the gate)
+  # and a native one (nixpkgs' script), with a window across midnight.
+  nightly = {
+    time = "23:50";
+    spacingMinutes = 20;
+    rebootWindow = {
+      lower = "23:00";
+      upper = "02:00";
+    };
+  };
+  k3sNightly = mkTestLab { overrides.autoUpgrade = nightly; };
+  nativeNightly = mkTestLab {
+    overrides = {
+      kubernetes.enable = false;
+      nodes.tmaster.address = "192.168.1.10";
+      nodes.tworker.address = "192.168.1.11";
+      autoUpgrade = nightly;
+    };
+  };
+  cfgOf = lab: name: lab.nixosConfigurations.${name}.config;
+  onCalendar = cfg: cfg.systemd.timers.nixos-upgrade.timerConfig.OnCalendar;
+
+  errorsOfTyped = changes: (typedVars changes).vars._nixlab.derived.errors;
+  # The nightly upgrade starting outside the reboot window (derived.nix).
+  windowWarnings =
+    changes:
+    lib.filter (lib.hasInfix "starts outside rebootWindow")
+      (typedVars { autoUpgrade = changes; }).warnings;
+  # Every section, with a setting it doesn't have: refused (none of them
+  # passes settings it doesn't declare on).
+  sections = [
+    "auth"
+    "autoUpgrade"
+    "backups"
+    "backups.apps"
+    "backups.apps.retain"
+    "backups.etcd"
+    "backups.immutable"
+    "backups.maintenance"
+    "backups.offsite"
+    "binaryCache"
+    "certManager"
+    "cloudflare"
+    "cloudflare.ddns"
+    "diskEncryption"
+    "edge"
+    "gateway"
+    "gitops"
+    "ingress"
+    "k3s"
+    "kubernetes"
+    "lan"
+    "longhorn"
+    "metallb"
+    "monitoring"
+    "monitoring.alerts"
+    "monitoring.alerts.email"
+    "monitoring.alerts.telegram"
+    "nas"
+    "nas.pool"
+    "nas.snapshots"
+    "network"
+    "networkPolicies"
+    "nodes.tmaster"
+    "pihole"
+    "sso"
+    "statusPage"
+    "tailscale"
+    "tunnel"
+    "ups"
+    "vpn"
+  ];
+  withStray = path: lib.setAttrByPath (lib.splitString "." path ++ [ "notASetting" ]) true;
 in
 {
   settings-followup = expect "settings-followup" [
@@ -34,17 +110,22 @@ in
       } == [ ]
     ) "VPN users and shares named like a setting (pi, tv, users) aren't taken for typos")
     (is (
-      typos {
-        cloudflare.ddns.records = [
-          {
-            name = "home.example.org";
-            zonee = "example.org";
-          }
-        ];
-      } == [
-        "vars.nix: \"cloudflare.ddns.records[0].zonee\" isn't a nixlab setting: did you mean \"cloudflare.ddns.records[0].zone\"? (It's ignored as it is.)"
-      ]
-    ) "a typo in a list's entry gets a suggestion")
+      let
+        changes = {
+          cloudflare.ddns.records = [
+            {
+              name = "home.example.org";
+              zonee = "example.org";
+            }
+          ];
+        };
+      in
+      refused changes
+      &&
+        (typedVars changes).vars._nixlab.derived.errors == [
+          "cloudflare.ddns.records[0].zonee isn't a setting: did you mean cloudflare.ddns.records[0].zone? (cloudflare.ddns.records[0] has ip, name, proxied, zone)"
+        ]
+    ) "a typo in a list's entry is a mistake, with a suggestion")
     (is (
       let
         t = typedVars {
@@ -245,5 +326,390 @@ in
       ]
       && lib.hasInfix "UTC" (sub o.apps).schedule.description
     ) "the backup schedules say their time zone: the nodes', per-app backups' UTC")
+
+    # autoUpgrade: time, spacingMinutes, allowReboot and rebootWindow typed,
+    # and nothing else taken.
+    (is
+      (
+        let
+          errors = changes: (typedVars { autoUpgrade = changes; }).vars._nixlab.derived.errors;
+        in
+        refused { autoUpgrade.rebootwindow.lower = "01:00"; }
+        &&
+          errors { rebootwindow.lower = "01:00"; } == [
+            "autoUpgrade.rebootwindow isn't a setting: did you mean autoUpgrade.rebootWindow? (autoUpgrade has allowReboot, drainMinutes, enable, imageSwitch, mode, pollSeconds, rebootWindow, spacingMinutes, staggerSeconds, time, waitMinutes)"
+          ]
+        &&
+          lib.hasPrefix "autoUpgrade.reboot_window isn't a setting: did you mean autoUpgrade.rebootWindow?"
+            (
+              lib.head (errors {
+                reboot_window = {
+                  lower = "01:00";
+                  upper = "04:00";
+                };
+              })
+            )
+        && lib.hasPrefix "autoUpgrade.spacing isn't a setting (autoUpgrade has " (
+          lib.head (errors {
+            spacing = 10;
+          })
+        )
+        &&
+          errors { rebootWindow.lowr = "01:00"; } == [
+            "autoUpgrade.rebootWindow.lowr isn't a setting: did you mean autoUpgrade.rebootWindow.lower? (autoUpgrade.rebootWindow has lower, upper)"
+          ]
+      )
+      "autoUpgrade takes only its settings: a misspelled one (rebootwindow, reboot_window, spacing, rebootWindow.lowr) is a mistake, with a suggestion"
+    )
+    (is (
+      let
+        errors = changes: (typedVars { autoUpgrade = changes; }).vars._nixlab.derived.errors;
+      in
+      errors { time = "3:30"; } == [
+        "autoUpgrade.time = \"3:30\": expected time of day, HH:MM (00:00 to 23:59)"
+      ]
+      &&
+        errors { rebootWindow.lower = "3am"; } == [
+          "autoUpgrade.rebootWindow.lower = \"3am\": expected time of day, HH:MM (00:00 to 23:59)"
+        ]
+      && lib.all (t: refused { autoUpgrade.time = t; }) [
+        "25:00"
+        "24:00"
+        "12:60"
+        "03:30:00"
+        " 03:30"
+        ""
+      ]
+      && refused { autoUpgrade.rebootWindow.upper = "6"; }
+      && refused { autoUpgrade.spacingMinutes = -5; }
+      && refused { autoUpgrade.spacingMinutes = "15"; }
+      && refused { autoUpgrade.allowReboot = "yes"; }
+      && refused { autoUpgrade.rebootWindow = "03:00-06:00"; }
+      && !refused {
+        autoUpgrade = {
+          time = "00:00";
+          spacingMinutes = 0;
+          rebootWindow.upper = "23:59";
+        };
+      }
+    ) "autoUpgrade's times are HH:MM (00:00 to 23:59), spacingMinutes a number, allowReboot a boolean")
+    (is (
+      errorsOf {
+        autoUpgrade.rebootWindow = {
+          lower = "04:00";
+          upper = "04:00";
+        };
+      } == [
+        "autoUpgrade.rebootWindow: lower and upper are both \"04:00\": give the window a length (it may cross midnight: lower = \"23:00\", upper = \"02:00\")"
+      ]
+      && errorsOf { autoUpgrade.rebootWindow.upper = "03:00"; } != [ ]
+      && errorsOf { autoUpgrade.rebootWindow = nightly.rebootWindow; } == [ ]
+    ) "a reboot window without a length (lower = upper) is refused; one across midnight is taken")
+    (is (
+      let
+        au = changes: (typedVars { autoUpgrade = changes; }).vars.autoUpgrade;
+      in
+      (au { rebootWindow.lower = "01:00"; }).rebootWindow == {
+        lower = "01:00";
+        upper = "06:00";
+      }
+      &&
+        (au { rebootWindow.upper = "05:00"; }).rebootWindow == {
+          lower = "03:00";
+          upper = "05:00";
+        }
+      &&
+        (au { rebootWindow = null; }).rebootWindow == {
+          lower = "03:00";
+          upper = "06:00";
+        }
+      &&
+        lib.getAttrs [ "time" "spacingMinutes" "allowReboot" ] (au { }) == {
+          time = "03:30";
+          spacingMinutes = 15;
+          allowReboot = true;
+        }
+    ) "a partial rebootWindow keeps the other end's default (it used to replace the whole window)")
+    (is
+      (
+        let
+          master = cfgOf k3sNightly "tmaster";
+          worker = cfgOf k3sNightly "tworker";
+        in
+        onCalendar master == [ "23:50" ]
+        && onCalendar worker == [ "00:10" ]
+        && master.modules.autoUpgrade.gate.args.rebootWindow == nightly.rebootWindow
+        && master.modules.autoUpgrade.gate.args.allowReboot
+        && lib.hasInfix "lower=23:00 upper=02:00" worker.modules.autoUpgrade.gate.inWindow
+        && master.systemd.services.nixos-upgrade.script != ""
+        && lib.hasInfix "nixlab-upgrade" master.systemd.services.nixos-upgrade.script
+      )
+      "with Kubernetes: the nightly timer starts at time + position × spacingMinutes (past midnight too), and the gate gets the window"
+    )
+    (is (
+      let
+        master = cfgOf nativeNightly "tmaster";
+        worker = cfgOf nativeNightly "tworker";
+      in
+      onCalendar master == [ "23:50" ]
+      && onCalendar worker == [ "00:10" ]
+      && master.system.autoUpgrade.rebootWindow == nightly.rebootWindow
+      && master.system.autoUpgrade.allowReboot
+      && lib.hasInfix ''lower="23:00"'' worker.systemd.services.nixos-upgrade.script
+      && lib.hasInfix ''upper="02:00"'' worker.systemd.services.nixos-upgrade.script
+    ) "without Kubernetes: the same timer, and nixpkgs' upgrade gets the window")
+    (is (
+      let
+        noReboot = mkTestLab { overrides.autoUpgrade.allowReboot = false; };
+        noRebootNative = mkTestLab {
+          overrides = {
+            kubernetes.enable = false;
+            nodes.tmaster.address = "192.168.1.10";
+            nodes.tworker.address = "192.168.1.11";
+            autoUpgrade.allowReboot = false;
+          };
+        };
+      in
+      !(cfgOf noReboot "tworker").modules.autoUpgrade.gate.args.allowReboot
+      && !(cfgOf noRebootNative "tworker").system.autoUpgrade.allowReboot
+    ) "allowReboot = false reaches the gate and nixpkgs' upgrade")
+
+    # Every section takes only its own settings.
+    (is (lib.all (path: refused (withStray path))
+      sections
+    ) "every section (and a node, a NAS share, a DDNS record) refuses a setting it doesn't have")
+    (is (
+      errorsOfTyped (withStray "ups") == [
+        "ups.notASetting isn't a setting (ups has driver, enable, node, port, shutdownAtCharge)"
+      ]
+      &&
+        errorsOfTyped { ups.drivr = "x"; } == [
+          "ups.drivr isn't a setting: did you mean ups.driver? (ups has driver, enable, node, port, shutdownAtCharge)"
+        ]
+      && lib.hasPrefix "nas.shares.media.nsf isn't a setting: did you mean nas.shares.media.nfs?" (
+        lib.head (errorsOfTyped {
+          nas.shares.media.nsf = true;
+        })
+      )
+      &&
+        lib.hasPrefix
+          "nodes.tworker.wakeOnLan.macc isn't a setting: did you mean nodes.tworker.wakeOnLan.mac?"
+          (
+            lib.head (errorsOfTyped {
+              nodes.tworker.wakeOnLan = {
+                interface = "enp1s0";
+                mac = "aa:bb:cc:dd:ee:ff";
+                macc = "x";
+              };
+            })
+          )
+      && lib.hasPrefix "lan.restrictClusterPort isn't a setting: did you mean lan.restrictClusterPorts?" (
+        lib.head (errorsOfTyped {
+          lan.restrictClusterPort = true;
+        })
+      )
+    ) "a setting a section doesn't have is a mistake, with a suggestion when one is close")
+    (is
+      (
+        let
+          v = (typedVars { }).vars;
+        in
+        v.ups.driver == "usbhid-ups"
+        && v.ups.port == "auto"
+        && !(v.ups ? shutdownAtCharge)
+        && v.tailscale.advertiseRoutes == [ v.lan.subnet ]
+        && !(v.tailscale ? loginServer)
+        &&
+          v.diskEncryption == {
+            tpm = true;
+            remoteUnlock = true;
+          }
+        && !v.lan.restrictClusterPorts
+        && v.nas.pool.name == "tank"
+        &&
+          v.nas.snapshots == {
+            hourly = 24;
+            daily = 30;
+            monthly = 6;
+          }
+        &&
+          v.auth == {
+            provider = "github";
+            oidcIssuer = "";
+            allowedEmails = [ ];
+          }
+        && (typedVars { lan.subnet = "10.1.0.0/16"; }).vars.tailscale.advertiseRoutes == [ "10.1.0.0/16" ]
+        && !(typedVars { nas.shares.media.users = [ ]; }).vars.nas.shares.media.nfs
+      )
+      "the settings the code read with defaults of its own are declared, with those defaults (advertiseRoutes follows lan.subnet)"
+    )
+    (is (
+      refused { ups.shutdownAtCharge = 0; }
+      && refused { ups.shutdownAtCharge = 101; }
+      && refused { ups.shutdownAtCharge = "50"; }
+      && !refused { ups.shutdownAtCharge = 50; }
+      && refused { ups.driver = 1; }
+      && refused { tailscale.advertiseRoutes = "192.168.1.0/24"; }
+      && refused { tailscale.loginServer = true; }
+      && refused { diskEncryption.tpm = "no"; }
+      && refused { diskEncryption.remoteUnlock = 0; }
+      && refused { lan.restrictClusterPorts = "yes"; }
+      && refused { nas.pool.name = 1; }
+      && refused { nas.snapshots.hourly = -1; }
+      && refused { nas.shares.media.nfs = "yes"; }
+    ) "they're typed: a battery charge from 1 to 100, routes a list, the switches booleans")
+    (is
+      (
+        let
+          power = cfgOf (mkTestLab {
+            overrides = {
+              ups = {
+                enable = true;
+                node = "tmaster";
+                driver = "snmp-ups";
+                port = "192.168.1.50";
+                shutdownAtCharge = 40;
+              };
+              nodes.tmaster.address = "192.168.1.10";
+            };
+          }) "tmaster";
+          defaults = cfgOf (mkTestLab {
+            overrides = {
+              ups = {
+                enable = true;
+                node = "tmaster";
+              };
+              nodes.tmaster.address = "192.168.1.10";
+            };
+          }) "tmaster";
+          ts = cfgOf (mkTestLab {
+            overrides.tailscale = {
+              enable = true;
+              loginServer = "https://hs.example.org";
+              advertiseRoutes = [ "10.9.0.0/16" ];
+            };
+          }) "tmaster";
+          tsDefault = cfgOf (mkTestLab { overrides.tailscale.enable = true; }) "tmaster";
+        in
+        power.power.ups.ups.ups.driver == "snmp-ups"
+        && power.power.ups.ups.ups.port == "192.168.1.50"
+        && lib.elem "override.battery.charge.low = 40" power.power.ups.ups.ups.directives
+        && defaults.power.ups.ups.ups.driver == "usbhid-ups"
+        && defaults.power.ups.ups.ups.port == "auto"
+        && !lib.elem "ignorelb" defaults.power.ups.ups.ups.directives
+        && lib.elem "--login-server=https://hs.example.org" ts.services.tailscale.extraUpFlags
+        && lib.elem "--advertise-routes=10.9.0.0/16" ts.services.tailscale.extraUpFlags
+        && lib.elem "--advertise-routes=192.168.1.0/24" tsDefault.services.tailscale.extraUpFlags
+        && !lib.any (lib.hasPrefix "--login-server") tsDefault.services.tailscale.extraUpFlags
+      )
+      "ups' driver, port and shutdownAtCharge and tailscale's loginServer and advertiseRoutes reach the nodes"
+    )
+    (is
+      (
+        let
+          enc =
+            changes:
+            cfgOf (mkTestLab {
+              overrides = {
+                nodes.tmaster.encrypt = true;
+              }
+              // changes;
+            }) "tmaster";
+          on = enc { };
+          off = enc {
+            diskEncryption = {
+              tpm = false;
+              remoteUnlock = false;
+            };
+          };
+          # The tools read the typed value too (one default).
+          tool =
+            name: diskEncryption:
+            (mkTools {
+              vars = baseVars // {
+                inherit diskEncryption;
+              };
+            }).${name}.drvPath;
+          same =
+            name:
+            tool name { } == tool name {
+              tpm = true;
+              remoteUnlock = true;
+            };
+          differs = name: changes: tool name { } != tool name changes;
+        in
+        on.boot.initrd.network.enable
+        && lib.elem "tpm2-device=auto" on.boot.initrd.luks.devices.crypted.crypttabExtraOpts
+        && !off.boot.initrd.network.enable
+        && off.boot.initrd.luks.devices.crypted.crypttabExtraOpts == [ ]
+        && same "install"
+        && same "unlock"
+        && differs "install" { tpm = false; }
+        && differs "install" { remoteUnlock = false; }
+        && differs "unlock" { tpm = false; }
+      )
+      "diskEncryption's tpm and remoteUnlock reach the encrypted node, nixlab install and unlock (both on by default)"
+    )
+    (is
+      (
+        let
+          fw = changes: (cfgOf (mkTestLab { overrides = changes; }) "tmaster").networking.firewall;
+        in
+        lib.elem 6443 (fw { }).allowedTCPPorts
+        && !lib.elem 6443 (fw { lan.restrictClusterPorts = true; }).allowedTCPPorts
+      )
+      "lan.restrictClusterPorts closes the cluster's ports to everything but lan.subnet (off by default)"
+    )
+
+    # The nightly upgrade's start outside the reboot window: a warning.
+    (is (windowWarnings { } == [ ]) "the defaults start every node inside the reboot window")
+    (is
+      (
+        windowWarnings { spacingMinutes = 180; } == [
+          "vars.nix: autoUpgrade: the nightly upgrade of tworker (at 06:30) starts outside rebootWindow (03:00 to 06:00): a node reboots for a new kernel only inside it, so it doesn't reboot by itself. A smaller spacingMinutes (now 180) or a wider rebootWindow fixes it."
+        ]
+        && !refused { autoUpgrade.spacingMinutes = 180; }
+      )
+      "a node whose turn starts after the window is named, with what to change (a warning, not an error)"
+    )
+    (is (
+      lib.hasInfix "tmaster (at 02:00), tworker (at 02:15)" (
+        lib.head (windowWarnings {
+          time = "02:00";
+        })
+      )
+      && lib.hasInfix "they don't reboot by themselves" (
+        lib.head (windowWarnings {
+          time = "02:00";
+        })
+      )
+      # Past midnight, wrapped: 23:50 + 20 minutes is 00:10, inside 23:00 to 02:00.
+      && windowWarnings nightly == [ ]
+      && lib.hasInfix "tworker (at 02:10)" (
+        lib.head (windowWarnings (nightly // { spacingMinutes = 140; }))
+      )
+      # Exactly at an end is outside (the window is strictly between).
+      && lib.hasInfix "tmaster (at 03:00)" (
+        lib.head (windowWarnings {
+          time = "03:00";
+        })
+      )
+    ) "the start wraps past midnight, the window may cross it, and its ends are outside")
+    (is (
+      windowWarnings {
+        spacingMinutes = 180;
+        allowReboot = false;
+      } == [ ]
+      &&
+        windowWarnings {
+          spacingMinutes = 180;
+          mode = "continuous";
+        } == [ ]
+      &&
+        windowWarnings {
+          spacingMinutes = 180;
+          enable = false;
+        } == [ ]
+    ) "no warning without reboots, nightly upgrades or upgrades at all")
   ];
 }

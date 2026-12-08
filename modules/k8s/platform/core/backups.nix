@@ -73,6 +73,16 @@ let
       failedJobsHistoryLimit = 3;
       jobTemplate.spec = {
         backoffLimit = 2;
+        # Kept 3 days after it finished (a failed run's logs, over a
+        # weekend), then deleted, if the history limits above haven't
+        # already.
+        ttlSecondsAfterFinished = 3 * 86400;
+        # Only what changed since the last copy is uploaded (a night's
+        # backups: well under an hour on a home uplink); a run still going
+        # after 12 hours is stopped, and the next one carries on from what
+        # it uploaded (rclone skips what's there). A big first copy may
+        # take a few runs.
+        activeDeadlineSeconds = 12 * 3600;
         template.spec = {
           restartPolicy = "OnFailure";
           securityContext.seccompProfile.type = "RuntimeDefault";
@@ -138,6 +148,10 @@ let
                 "/store"
                 "offsite:${builtins.elemAt offsite 0}/${builtins.elemAt offsite 2}"
                 "--fast-list"
+                # (rclone's defaults, said here: a connection gives up
+                # after 1 minute, a transfer idle for 5.)
+                "--contimeout=1m"
+                "--timeout=5m"
                 "--transfers=4"
                 "--stats=1m"
                 "--stats-one-line"

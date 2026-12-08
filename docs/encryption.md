@@ -16,13 +16,7 @@ Nodes reboot by themselves (nightly upgrades, power cuts), so nobody can be ther
 
 Encryption is chosen **when a node is installed**: it changes how the disk is laid out. For an existing node, set `encrypt = true` and reinstall it remotely with `nixlab reinstall <node>` ([Reinstalling a node](./adding-nodes.md#reinstalling-a-node)). Its data on that disk is erased; Longhorn copies the volumes back from the other nodes.
 
-1. **A recovery passphrase**, kept in `secrets.yaml` (also write it down somewhere safe, away from the machines):
-
-   ```bash
-   printf '"%s"' "$(openssl rand -base64 24)" | sops set --value-stdin secrets.yaml '["disk_encryption_passphrase"]'
-   ```
-
-2. **Mark the node** in `vars.nix`:
+1. **Mark the node** in `vars.nix`:
 
    ```nix
    # vars.nix
@@ -30,6 +24,13 @@ Encryption is chosen **when a node is installed**: it changes how the disk is la
      # ...
      encrypt = true;
    };
+   ```
+
+2. **A recovery passphrase**, kept in `secrets.yaml` (generated, encrypted, committed and pushed for you). Also write it down somewhere safe, away from the machines:
+
+   ```bash
+   nixlab secrets sync                              # generates it (or: nixlab secrets set disk_encryption_passphrase, to choose one)
+   nixlab secrets get disk_encryption_passphrase    # to write it down
    ```
 
 3. **Install it** with `nixlab install worker1 root@<address>`. The tool:

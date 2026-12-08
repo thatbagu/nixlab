@@ -137,7 +137,7 @@ in
     # --- 3. secrets.yaml ------------------------------------------------------
     step "secrets ($SECRETS)"
     if [[ -f "$SECRETS" ]]; then
-      ok "already exists (edit with: sops $SECRETS)"
+      ok "already exists (see and change it with: nixlab secrets list, nixlab secrets set <name>)"
       # Settings changed since (say, a node now encrypted): add the generated
       # secrets it lacks; existing values stay.
       ${lib.concatStrings (
@@ -204,9 +204,9 @@ in
       fi
     ''}
     if [[ $fresh == 1 ]]; then
-      SOPS_AGE_KEY_FILE="$AGE_KEY" nix run .#secrets -- sync
+      SOPS_AGE_KEY_FILE="$AGE_KEY" nix run .#secrets -- sync --no-nodes
     else
-      SOPS_AGE_KEY_FILE="$AGE_KEY" ${secretsTool}/bin/nixlab-secrets sync
+      SOPS_AGE_KEY_FILE="$AGE_KEY" ${secretsTool}/bin/nixlab-secrets sync --no-nodes
     fi
     ok "(Grafana's, with monitoring on: nixlab secrets get grafana_admin_password)"
 
@@ -245,13 +245,13 @@ in
         3. For each node, master first: boot it from any Linux USB with SSH
            (e.g. the NixOS installer, then passwd), and from here run
              nixlab install <node> root@<its IP>
-           It reads the hardware config, installs, and reboots the node; commit
-           hosts/<hostname>/ afterwards. Argo CD installs itself on the master's
-           first boot and deploys everything.
+           It reads the hardware config, installs, reboots the node, and
+           commits and pushes hosts/<hostname>/. Argo CD installs itself on the
+           master's first boot and deploys everything.
 
         Add apps:      nixlab new-app <name> <image> <port>
         Add VPN users: nixlab add-wg-user <name>
-        Add a node:    nixlab install <node> root@<IP>
+        Add a node:    nixlab add-node <name> root@<IP>
         Preview:       nixlab render
     EOF
   '';

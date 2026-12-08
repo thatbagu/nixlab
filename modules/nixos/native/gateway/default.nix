@@ -174,6 +174,9 @@ in
       # The token (root's) handed to the unit's own user.
       serviceConfig = {
         Type = "oneshot";
+        # Stopped if still running after 4 minutes, as the cluster's
+        # CronJob (k8s/platform/dns/ddns.nix): the timer starts it again.
+        TimeoutStartSec = "4min";
         DynamicUser = true;
         LoadCredential = "token:${config.sops.secrets.nixlab-cloudflare-token.path}";
       };

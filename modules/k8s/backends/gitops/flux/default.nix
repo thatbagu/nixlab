@@ -21,24 +21,17 @@
     {
       name = "flux-bootstrap";
       description = "Install Flux on a fresh cluster";
-      path = [ pkgs.kubectl ];
+      path = [
+        pkgs.kubectl
+        pkgs.coreutils
+      ];
       script =
         let
           env = nixidyEnv.environmentPackage;
         in
         ''
-          set -o pipefail
+          set -eo pipefail
           ${import ../wait-crds.nix}
-
-          until kubectl get --raw /readyz >/dev/null 2>&1; do
-            echo "Waiting for the Kubernetes API..."
-            sleep 5
-          done
-
-          if kubectl -n flux-system get kustomizations.kustomize.toolkit.fluxcd.io apps >/dev/null 2>&1; then
-            echo "Flux is already bootstrapped; it manages itself from here."
-            exit 0
-          fi
 
           # CRDs first, and established, before what uses them.
           apply_dir() {
@@ -53,6 +46,50 @@
               kubectl apply --server-side --force-conflicts -f .
             )
           }
+          ${lib.optionalString k8sVars.layers.longhorn ''
+            # Longhorn's Kustomization is suspended (the master applies new
+            # versions when that's safe, longhorn.autoUpdate, or you do), but
+            # on a fresh cluster nothing has applied it, and apps with volumes
+            # wait for it: apply it this once, and check it came up. Its
+            # manager records the version it runs (the Setting
+            # current-longhorn-version) once it has started.
+            longhorn_installed() {
+              kubectl -n longhorn-system get settings.longhorn.io current-longhorn-version >/dev/null 2>&1
+            }
+            install_longhorn() {
+              echo "Installing Longhorn for the first time..."
+              for attempt in $(seq 5); do
+                apply_dir ${env}/longhorn && break
+                [ "$attempt" -lt 5 ] || exit 1
+                sleep 10
+              done
+              # Until its manager runs; the unit retries after 30 minutes.
+              if kubectl -n longhorn-system wait --for=create \
+                settings.longhorn.io/current-longhorn-version --timeout=1800s >/dev/null; then
+                echo "Longhorn is running."
+                # The master's gated sync (longhorn.autoUpdate) needn't
+                # apply this render again: it was applied here.
+                { mkdir -p /var/lib/nixlab-longhorn-update \
+                  && echo "${
+                    nixidyEnv.config.applications.longhorn.annotations."nixlab.dev/longhorn-render"
+                  } applied bootstrap" >/var/lib/nixlab-longhorn-update/last; } 2>/dev/null || true
+                return 0
+              fi
+              echo "Longhorn's manager hasn't started after 30 minutes: kubectl -n longhorn-system get pods" >&2
+              exit 1
+            }
+          ''}
+
+          wait_api
+
+          if kubectl -n flux-system get kustomizations.kustomize.toolkit.fluxcd.io apps >/dev/null 2>&1; then
+            ${lib.optionalString k8sVars.layers.longhorn ''
+              # A bootstrap that stopped before Longhorn came up finishes that.
+              if ! longhorn_installed; then install_longhorn; fi
+            ''}
+            echo "Flux is already bootstrapped; it manages itself from here."
+            exit 0
+          fi
 
           echo "Installing Flux..."
           kubectl create namespace flux-system --dry-run=client -o yaml | kubectl apply -f -
@@ -60,13 +97,7 @@
 
           echo "Creating the Kustomizations..."
           kubectl apply --server-side --force-conflicts -f ${env}/flux-apps
-          ${lib.optionalString k8sVars.layers.longhorn ''
-            # Longhorn's Kustomization is suspended (no push reaches storage
-            # unattended), but on a fresh cluster nothing has applied it, and
-            # apps with volumes wait for it: apply it this once.
-            echo "Installing Longhorn for the first time..."
-            apply_dir ${env}/longhorn
-          ''}
+          ${lib.optionalString k8sVars.layers.longhorn "install_longhorn"}
           echo "Done. Watch it converge: kubectl -n flux-system get kustomizations"
         '';
     };

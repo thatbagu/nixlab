@@ -26,11 +26,13 @@ Without Kubernetes, VPN-only apps need nixlab's native VPN; otherwise use `expos
 
 ## Signing in
 
-The admin account is `admin`; its password is generated at the first start, in `/var/lib/nextcloud/admin-password` inside the app:
+The admin account is `admin`, for emergencies; its password is a generated secret, like the platform's (the Secret `nextcloud-admin-account`, made by your next push to `main`, or now by `nixlab secrets sync`):
 
 ```bash
-nixlab exec nextcloud cat /var/lib/nextcloud/admin-password
+nixlab secrets get nextcloud_admin_account_password
 ```
+
+At every start Nextcloud's admin password is set to it if it isn't (an install from before, which made its own; a dump restored), so that's always the one. To change it: `nixlab secrets set nextcloud_admin_account_password`, then push; it applies when the app restarts (on Kubernetes its pod restarts by itself; natively, when the node switches).
 
 ### Single sign-on
 
@@ -63,37 +65,30 @@ What the catalog sets: `hostName`, HTTPS links (`overwriteprotocol`, `overwrite.
 
 **Upgrades** follow nixpkgs, one major version at a time (Nextcloud can't skip one): the catalog pins the version, and moves it on with nixpkgs.
 
-## Running occ
+## Managing it
 
-Nextcloud's command line, `occ`, is `nextcloud-occ`, run as root; it runs `occ` as the user `nextcloud` with Nextcloud's config directory. [`nixlab exec`](./cli.md) runs it from your machine, on Kubernetes (in its NixOS image) or natively (on its node) alike:
+Nextcloud is configured by nixlab, not by hand: what you'd do with its command line (`occ`) has a declarative way.
 
-```sh
-nixlab exec nextcloud nextcloud-occ status
-nixlab exec nextcloud nextcloud-occ user:list
-nixlab exec nextcloud          # a shell in it, to run several
-```
+- **Settings, apps, mail:** `apps.nextcloud.native` (above), applied at every start.
+- **Users:** single sign-on makes VPN users' accounts at their first login; `admin` is for emergencies (`nixlab secrets get nextcloud_admin_account_password`).
+- **Is it up:** `nixlab status`.
+- **What it says:** `nixlab logs nextcloud` (`-f` to follow); natively `nixlab logs nextcloud <unit>` for one of its units (`nextcloud-setup`, `nextcloud-cron`).
+- **Back to a dump of its database:** `nixlab restore --db nextcloud` (below).
 
 ## Backups and restoring
 
-Its state is three paths (on Kubernetes, three volumes): `/var/lib/nextcloud` (the files, config and the admin password), `/var/lib/postgresql` (the live database) and `/var/lib/nextcloud-dumps`. The database is dumped every hour (`pg_dump`, the latest kept, with the database's id next to it), and [per-app backups](./backups.md#per-app-backups) back up the files and the dumps, not the live database: a copy of it taken while it runs isn't consistent.
+Its state is three paths (on Kubernetes, three volumes): `/var/lib/nextcloud` (the files and config), `/var/lib/postgresql` (the live database) and `/var/lib/nextcloud-dumps`. The database is dumped every hour (`pg_dump`, the latest kept, with the database's id next to it), and [per-app backups](./backups.md#per-app-backups) back up the files and the dumps, not the live database: a copy of it taken while it runs isn't consistent.
 
 **Restoring is by itself** in the common cases. At every start, before Nextcloud, the app checks its database: if it's empty (its volume lost), or isn't the one the dumps are of (a new cluster, the files and dumps restored into it: `nixlab restore-all`, or `nixlab reinstall --new-cluster`), it's replaced by the dump. So restore the files and the dumps, and Nextcloud comes back with them.
 
 **Going back to a dump on purpose** (e.g. after a bad app upgrade, the database still there):
 
-1. Restore the dumps to the time you want, if not the latest: `sudo nixlab restore nextcloud/nextcloud-var-lib-nextcloud-dumps --as-of <time>` on Kubernetes; natively, from the app's restic repository (`/var/lib/nextcloud-dumps`).
-2. Ask for the restore, and restart Nextcloud: at the start, the database is replaced by the dump (`pg_restore`, as at any restore), then the request is removed.
-   ```bash
-   # on Kubernetes
-   nixlab exec nextcloud touch /var/lib/nextcloud-dumps/restore
-   kubectl -n nextcloud rollout restart deploy/nextcloud
-   # natively
-   sudo touch /var/lib/nextcloud-dumps/restore
-   sudo systemctl stop phpfpm-nextcloud nextcloud-cron.timer
-   sudo systemctl restart nextcloud-restore
-   sudo systemctl start nextcloud-setup phpfpm-nextcloud nextcloud-cron.timer
-   ```
-3. Repair, and tell sync clients the server went back in time (so they re-check their files instead of deleting newer local copies): `nixlab exec nextcloud nextcloud-occ maintenance:repair`, then `nixlab exec nextcloud nextcloud-occ maintenance:data-fingerprint` (see [Running occ](#running-occ)).
+```bash
+nixlab restore --db nextcloud                                   # its latest dump
+nixlab restore --db --as-of 2026-12-01T03:00:00Z nextcloud      # the dump as it was then
+```
+
+With `--as-of`, the dumps are restored to that time first. At its next start (it restarts right away), the database is replaced by the dump, then Nextcloud runs its repair and gives its data a new fingerprint, so sync clients re-check their files instead of deleting newer local copies. On Kubernetes or natively alike.
 
 Nextcloud's own [backup guide](https://docs.nextcloud.com/server/latest/admin_manual/maintenance/backup.html) applies too.
 
