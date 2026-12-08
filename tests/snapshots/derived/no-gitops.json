@@ -1,4 +1,15 @@
 {
+  "adminLogin": {
+    "clientId": "admin-login",
+    "emails": [
+      "alice@auth.yourdomain.example.com"
+    ],
+    "enable": false,
+    "exposure": "lan",
+    "host": "admin-login.yourdomain.example.com",
+    "name": "admin-login",
+    "sharedAdminIdentities": {}
+  },
   "apiServer": null,
   "argocd": false,
   "backups": {
@@ -135,11 +146,6 @@
       "__functionArgs": {},
       "__functor": "<function>"
     },
-    "sourceRanges": [
-      "192.168.1.0/24",
-      "10.42.0.0/16",
-      "10.0.100.0/24"
-    ],
     "vpnGroupErrors": {
       "__functionArgs": {},
       "__functor": "<function>"
@@ -204,6 +210,11 @@
     "vpn": true
   },
   "monitoring": {
+    "alertmanager": {
+      "ui": {
+        "enable": true
+      }
+    },
     "alerts": {
       "deadMansSwitch": {
         "enable": false
@@ -231,6 +242,11 @@
     },
     "enable": false,
     "flavor": "light",
+    "prometheus": {
+      "ui": {
+        "enable": true
+      }
+    },
     "retention": "15d",
     "storage": "20Gi"
   },
@@ -329,6 +345,50 @@
     "network": "10.0.100.0",
     "serverIp": "10.0.100.1",
     "subnet": "10.0.100.0/24"
+  },
+  "webUis": {
+    "alertmanager": {
+      "enable": false,
+      "exposure": "none",
+      "host": "alertmanager.yourdomain.example.com",
+      "login": false,
+      "setting": "monitoring.alertmanager.ui",
+      "vpnGroups": null
+    },
+    "argocd": {
+      "enable": false,
+      "exposure": "none",
+      "host": "argocd.yourdomain.example.com",
+      "login": false,
+      "setting": "gitops.ui",
+      "vpnGroups": null
+    },
+    "ca": {
+      "enable": false,
+      "exposure": "none",
+      "host": "ca.yourdomain.example.com",
+      "login": false,
+      "setting": "certManager.caPage",
+      "vpnGroups": null
+    },
+    "longhorn": {
+      "enable": true,
+      "exposure": "vpn",
+      "host": "longhorn.yourdomain.example.com",
+      "login": false,
+      "setting": "longhorn.ui",
+      "vpnGroups": [
+        "admin"
+      ]
+    },
+    "prometheus": {
+      "enable": false,
+      "exposure": "none",
+      "host": "prometheus.yourdomain.example.com",
+      "login": false,
+      "setting": "monitoring.prometheus.ui",
+      "vpnGroups": null
+    }
   },
   "wireguardUsers": {
     "alice": {

@@ -9,7 +9,7 @@ nixlab add-node box root@192.168.1.30            # a worker
 nixlab add-node box root@192.168.1.30 --master --disk /dev/nvme0n1
 ```
 
-`add-node` adds the node to `vars.nix` (with the address you reach it at as its fixed `address`), then installs it like Step 3 below: boot the machine into any Linux with SSH first (Step 2). `--dry-run` shows the entry without changing anything. Commit `vars.nix` and `hosts/<name>/` afterwards. The steps below are the same, by hand.
+`add-node` adds the node to `vars.nix` (with the address you reach it at as its fixed `address`), then installs it like Step 3 below: boot the machine into any Linux with SSH first (Step 2). `--dry-run` shows the entry without changing anything. Once it's installed, it commits `vars.nix` and `hosts/<name>/` and pushes them (`--no-commit`: you do). The steps below are the same, by hand.
 
 ## Step 1: Add the node to vars.nix
 
@@ -69,15 +69,10 @@ It asks you to type the node's name (the disk is erased), then, with [nixos-anyw
 3. partitions the disk with disko (GPT, LVM, btrfs) and installs the node's configuration;
 4. copies your age key to `/persist/etc/sops-nix/keys.txt`, so the node decrypts its secrets from the first boot;
 5. for a node with `encrypt = true`: encrypts the disk and enrolls the machine's TPM to unlock it ([Encryption at Rest](./encryption.md));
-6. reboots it into nixlab.
+6. reboots it into nixlab;
+7. commits the new hardware config (with the node's entry in `vars.nix`, if that isn't committed yet) and pushes it.
 
-Then commit the new hardware config and push:
-
-```bash
-git add hosts/worker1 && git commit -m "hosts: worker1" && git push
-```
-
-Options: `-i ~/.ssh/key` (another SSH key), `--build-on remote` (build on the machine itself; automatic when your workstation can't build Linux systems, e.g. macOS), `--dry-run` (show what would run). Anything else goes to nixos-anywhere.
+Options: `-i ~/.ssh/key` (another SSH key), `--build-on remote` (build on the machine itself; automatic when your workstation can't build Linux systems, e.g. macOS), `--dry-run` (show what would run), `--no-commit` (leave the commit to you, to review it first). Anything else goes to nixos-anywhere.
 
 ## Step 4: Verify
 
@@ -107,7 +102,7 @@ nixlab upgrade box
 nixlab doctor     # checks keys, secrets, the config and the machines, with fixes
 ```
 
-`upgrade` waits for each node to be Ready again before the next; nodes build `main` of your repo, so push first. `doctor` changes nothing.
+`upgrade` waits for each node to be Ready again before the next; nodes build `main` of your repo, so push first. A node with `wakeOnLan` that's asleep is woken first, by `status`, `upgrade` and `logs` alike. `doctor` changes nothing; `doctor --fix` makes the fixes it knows itself.
 
 To **replace** a machine with a new one under the same name, see [Reinstalling a node](#reinstalling-a-node) (the new machine takes the old one's place). To move the **whole lab** to new hardware, see [Migrating](./migrate.md).
 
@@ -141,37 +136,47 @@ nixlab replace-node worker1 worker2 root@192.168.1.41
 
 1. It drains the old node (from another master), so its pods move elsewhere.
 2. It turns its entry in `vars.nix` into the new machine's: same role, tags and disk (or `--disk`), with the new address.
-3. It installs the new machine like `add-node`, and waits for it to be Ready (`--no-wait` skips that).
+3. It installs the new machine like `add-node`, commits `vars.nix` and `hosts/<new>/` and pushes them, and waits for it to be Ready (`--no-wait` skips that).
 4. It removes the old node from the cluster, and has Longhorn forget its disk.
 
-`--dry-run` lists the steps without changing anything. Commit `vars.nix` and `hosts/<new>/` afterwards. The lab's only master can't be replaced this way, because there'd be no cluster left to move the work to: use `nixlab reinstall --new-cluster`, and restore your apps from backups.
+`--dry-run` lists the steps without changing anything. The lab's only master can't be replaced this way, because there'd be no cluster left to move the work to: use `nixlab reinstall --new-cluster`, and restore your apps from backups.
 
 ## Subsequent deploys
 
-After the initial install, subsequent config changes are applied with:
+After the initial install, a node picks up your pushed changes at its nightly upgrade. To deploy them now:
 
 ```bash
-# Deploy only to the new node
-colmena apply --on <hostname>
-
-# Or deploy to all workers at once
-colmena apply --on @worker
+nixlab upgrade              # every node, one at a time, masters first
+nixlab upgrade <hostname>   # only that node
 ```
+
+Each node builds `main` of your repository, so push first. With continuous deploys it asks comin to fetch `main` now and waits until comin has deployed it; with `autoUpgrade.enable = false` the node switches to `main` without a reboot. To try a change on a node before pushing it, `colmena apply --on <hostname>` (in `nix develop`) builds your working tree on your machine and deploys that; the next upgrade puts the node back on `main`.
 
 ## Removing a node
 
-1. Drain the node in Kubernetes to migrate workloads away:
-   ```bash
-   kubectl drain <hostname> --ignore-daemonsets --delete-emptydir-data
-   ```
+```bash
+nixlab remove-node worker1
+nixlab remove-node worker1 --poweroff   # and power it off
+```
 
-2. Delete the node from the cluster:
-   ```bash
-   kubectl delete node <hostname>
-   ```
+It shows what it will do and asks you to type the node's name (`--yes` doesn't ask, `--dry-run` only shows the steps). Then, from another master:
 
-3. Remove the entry from `vars.nodes` in `vars.nix`.
+1. It cordons the node. With Longhorn, the node's replicas move to the other nodes first, so every volume keeps its copies.
+2. It drains the node: its pods move elsewhere. Evictions respect PodDisruptionBudgets. With Longhorn, it waits until every volume is healthy again.
+3. It deletes the node from the cluster (and from Longhorn) and stops k3s on it. For a master, it first checks that the node has left etcd: etcd's member list on another master must be one shorter. If deleting the node didn't remove its member, it removes it with `etcdctl member remove` and says so. Then it waits until the API is healthy.
+4. It removes the node's entry from `vars.nix` and its `hosts/<hostname>/`, then commits and pushes that (`--no-commit`: you do). The other nodes drop it from their `/etc/hosts` at their next upgrade (`nixlab upgrade` does it now).
 
-4. Delete the `hosts/<hostname>/` directory.
+If a step fails (a drain blocked by a PodDisruptionBudget, Longhorn taking longer than an hour), it stops there. The node stays cordoned, and running the command again goes on from where it stopped. A node that's already down is deleted only if every Longhorn volume still has a healthy replica on another node; otherwise it tells you which volumes would be lost.
 
-5. Run `colmena apply` to update the remaining nodes (they drop it from their `/etc/hosts`).
+It refuses, before changing anything:
+- **the last master**: the cluster lives on its masters. To start over use `nixlab reinstall --new-cluster`; to move it to new hardware, `nixlab replace-node`;
+- **a master that would leave an even number of masters**: etcd needs a majority of masters up, so 2 masters survive no more failures than 1. Remove two (`nixlab remove-node master2 master3`), or use `replace-node`. Only the end result has to be an odd number. Several masters always leave one at a time, each while all the others are still up: etcd needs a majority of its current members to remove one;
+- **a node your settings still name** (`apps.<name>.node`, `gateway.node`, ...), with the lines to change, and a node still running apps natively or (without Kubernetes) a core service. Their data is on it: move them first.
+
+## Turning workers into masters
+
+```bash
+nixlab promote worker1 worker2
+```
+
+Masters come in odd numbers, so from one master you promote two workers (three to five: two more). It sets `master = true` on them in `vars.nix`, and `clusterInit = true` on the master the cluster grew from, then commits and pushes. Then it upgrades the masters, and for each worker in turn: drains it, deletes it from the cluster, upgrades it (it rejoins as a master), waits until it's a Ready control-plane node, and restarts Longhorn on it and waits for the volumes to be healthy before the next. If it stops, running it again goes on from there. See [High availability](./configuration.md#high-availability).

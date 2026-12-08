@@ -7,31 +7,14 @@
 {
   name = "Pi-hole natively (static records)";
 
-  # What the gateway's Caddy serves (modules/nixos/native/gateway, which
-  # takes its routes from here): every native app with a host and a route
-  # (exposure = "none": no route, no name), then the status page. `app`: the
-  # native app (nixlab.nativeApps), null for the status page.
+  # What the gateway's Caddy serves (core/gateway/: every native app with a
+  # host and a route, then the status page).
   routes =
-    { nixidy, userVars, ... }:
-    let
-      # The status page's route (core/status/).
-      status = import ../status { inherit lib; };
-      page = status.page userVars;
-    in
-    map
-      (a: {
-        hosts = [ a.host ];
-        inherit (a) exposure;
-        platform = false;
-        app = a;
-      })
-      (lib.filter (a: a.host != null && a.exposure != "none") (lib.attrValues nixidy.nixlab.nativeApps))
-    ++ lib.optional (status.implementations.native.enable { inherit userVars; }) {
-      hosts = [ page.host ];
-      inherit (page) exposure;
-      platform = false;
-      app = null;
-    };
+    args:
+    map (r: {
+      hosts = [ r.host ];
+      inherit (r) exposure platform;
+    }) ((import ../gateway { inherit lib; }).implementations.native.routes args);
 
   recordsFromRoutes = false;
   gatewayAddress = derived: derived.core.gateway.address;

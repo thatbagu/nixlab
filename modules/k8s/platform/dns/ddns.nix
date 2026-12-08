@@ -7,32 +7,16 @@
 }:
 
 let
-  # Every record, in order: { name; proxied; zone; ip ? null } (ip pins it).
-  own =
-    map
-      (name: {
-        inherit name;
-        proxied = false;
-        zone = vars.domain;
-      })
-      (
-        # The VPN's endpoint, with the VPN on.
-        lib.optional vars.layers.vpn "vpn.${vars.domain}"
-        ++ lib.optional vars.features.signalProxy "signal.${vars.domain}"
-        ++ lib.optional vars.features.telegramProxy "telegram.${vars.domain}"
-      );
-  # Public apps (exposure = "public"): their hosts at the public IP. Lan
-  # ones get no public record (Pi-hole resolves them on the LAN).
-  publicApps = map vars.ddns.recordFor (
-    lib.unique (
-      lib.sort lib.lessThan (
-        lib.concatMap (e: e.hosts) (
-          lib.filter (e: e.exposure == "public") (lib.attrValues config.nixlab.gateway.exposures)
-        )
-      )
-    )
-  );
-  records = vars.ddns.merge (own ++ publicApps);
+  # Every record, in order: { name; proxied; zone; ip ? null } (ip pins it):
+  # the VPN's endpoint (with the VPN on), the Signal and Telegram proxies',
+  # the public apps' hosts (exposure = "public"; lan ones get no public
+  # record: Pi-hole resolves them on the LAN), your own; the same on both
+  # runtimes (core/gateway/ ddns).
+  gateway = (import ../../../core/gateway { inherit lib; }).for {
+    derived = vars;
+    nixidy = config;
+  };
+  inherit (gateway.ddns) records;
 
   cronJobResource = {
     apiVersion = "batch/v1";
@@ -46,6 +30,13 @@ let
       concurrencyPolicy = "Forbid";
       successfulJobsHistoryLimit = 1;
       failedJobsHistoryLimit = 1;
+      # Kept 3 days after it finished (a failed run's logs, over a
+      # weekend), then deleted, if the history limits above haven't already.
+      jobTemplate.spec.ttlSecondsAfterFinished = 3 * 86400;
+      # A run takes seconds (each call gives up after 30 s: lib/ddns.nix);
+      # one still running after 4 minutes is stopped, before the next is
+      # due (at most every 5 minutes: none skipped for it).
+      jobTemplate.spec.activeDeadlineSeconds = 240;
       jobTemplate.spec.template.spec = {
         restartPolicy = "OnFailure";
         containers = [

@@ -1,4 +1,15 @@
 {
+  "adminLogin": {
+    "clientId": "admin-login",
+    "emails": [
+      "alice@auth.home.arpa"
+    ],
+    "enable": false,
+    "exposure": "lan",
+    "host": "admin-login.home.arpa",
+    "name": "admin-login",
+    "sharedAdminIdentities": {}
+  },
   "apiServer": "192.168.1.10",
   "argocd": false,
   "backups": {
@@ -135,11 +146,6 @@
       "__functionArgs": {},
       "__functor": "<function>"
     },
-    "sourceRanges": [
-      "192.168.1.0/24",
-      "10.42.0.0/16",
-      "10.0.100.0/24"
-    ],
     "vpnGroupErrors": {
       "__functionArgs": {},
       "__functor": "<function>"
@@ -204,6 +210,11 @@
     "vpn": false
   },
   "monitoring": {
+    "alertmanager": {
+      "ui": {
+        "enable": true
+      }
+    },
     "alerts": {
       "deadMansSwitch": {
         "enable": false
@@ -231,6 +242,11 @@
     },
     "enable": false,
     "flavor": "light",
+    "prometheus": {
+      "ui": {
+        "enable": true
+      }
+    },
     "retention": "15d",
     "storage": "20Gi"
   },
@@ -341,6 +357,48 @@
     "network": "10.0.100.0",
     "serverIp": "10.0.100.1",
     "subnet": "10.0.100.0/24"
+  },
+  "webUis": {
+    "alertmanager": {
+      "enable": false,
+      "exposure": "none",
+      "host": "alertmanager.home.arpa",
+      "login": false,
+      "setting": "monitoring.alertmanager.ui",
+      "vpnGroups": null
+    },
+    "argocd": {
+      "enable": false,
+      "exposure": "none",
+      "host": "argocd.home.arpa",
+      "login": false,
+      "setting": "gitops.ui",
+      "vpnGroups": null
+    },
+    "ca": {
+      "enable": false,
+      "exposure": "none",
+      "host": "ca.home.arpa",
+      "login": false,
+      "setting": "certManager.caPage",
+      "vpnGroups": null
+    },
+    "longhorn": {
+      "enable": false,
+      "exposure": "none",
+      "host": "longhorn.home.arpa",
+      "login": false,
+      "setting": "longhorn.ui",
+      "vpnGroups": null
+    },
+    "prometheus": {
+      "enable": false,
+      "exposure": "none",
+      "host": "prometheus.home.arpa",
+      "login": false,
+      "setting": "monitoring.prometheus.ui",
+      "vpnGroups": null
+    }
   },
   "wireguardUsers": {
     "alice": {

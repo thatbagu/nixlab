@@ -26,6 +26,9 @@ let
       };
       certManager.enable = true;
       cloudflare.enable = false;
+      # Not what it tests, and its image isn't among the few it preloads
+      # (preloaded, below).
+      certManager.caPage.enable = false;
       network.stack = "cilium";
       nodes.tmaster.address = "192.168.1.1";
       gitRepository = "http://192.168.1.1:8000/rendered.git";
@@ -138,7 +141,7 @@ testLib.mkVmTest {
       imports = [
         (vmNode labs.traefik "tmaster" {
           memory = 8192;
-          cores = 6;
+          cores = 3;
           diskSize = 8192;
           persist = 8192;
           images = preloaded;

@@ -1,0 +1,83 @@
+# The gateway without Kubernetes: Caddy on gateway.node
+# (modules/nixos/native/gateway), a site per route with a matcher for who
+# it lets in, certificates from Let's Encrypt over Cloudflare's DNS
+# (security.acme) or Caddy's internal CA, its automatic redirect from
+# HTTP. The vpn routes are sites too, answered at the VPN server's address
+# on the same node (vars/derived.nix exposure.errors). No edge proxy.
+{ lib }:
+
+let
+  status = import ../status { inherit lib; };
+in
+{
+  name = "Caddy natively (a site per route)";
+
+  enable = derived: !derived.kube;
+
+  # Every native app with a host and a route (exposure = "none": no route,
+  # no name, no certificate), then the status page (core/status/), proxied
+  # to where the gateway's node reaches them (localhost for its own).
+  routes =
+    {
+      derived,
+      nixidy,
+      userVars,
+    }:
+    let
+      addressOf = status.implementations.native.addressOf { inherit derived userVars; };
+      inherit (status.implementations.native) web;
+      page = status.page userVars;
+    in
+    map
+      (a: {
+        inherit (a)
+          host
+          exposure
+          vpnGroups
+          responseHeaders
+          ;
+        app = a.name;
+        auth = false;
+        setting = "${a.name}: exposure";
+        platform = false;
+        upstream = {
+          app = a.name;
+          inherit (a) port;
+        };
+        target = "${addressOf a}:${toString a.port}";
+      })
+      (lib.filter (a: a.host != null && a.exposure != "none") (lib.attrValues nixidy.nixlab.nativeApps))
+    ++ lib.optional (status.implementations.native.enable { inherit userVars; }) {
+      inherit (page) host exposure;
+      app = "status";
+      vpnGroups = null;
+      responseHeaders = { };
+      auth = false;
+      setting = "statusPage.exposure";
+      platform = false;
+      upstream = {
+        app = "status";
+        inherit (web) port;
+      };
+      target = "${web.address}:${toString web.port}";
+    };
+
+  # The shared ranges, then this machine itself (Caddy sees each client's
+  # own address: no proxy in front of it; VPN users arrive with their own
+  # addresses).
+  lanSources =
+    _:
+    { lan, vpn }:
+    [
+      lan
+      vpn
+      "127.0.0.1/8"
+      "::1"
+    ];
+
+  # Always HTTPS: Caddy's internal CA without Cloudflare.
+  tls = _: true;
+
+  # (No edge proxy natively.)
+  edge = _: false;
+}

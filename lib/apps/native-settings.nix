@@ -7,6 +7,7 @@
 { lib }:
 
 let
+  inherit (import ../names.nix { inherit lib; }) uidOwner;
   # A Kubernetes quantity as bytes ("512Mi", "1G", "1048576"), or null.
   bytesOf =
     q:
@@ -147,9 +148,7 @@ in
     lib.optional (limits ? memory) "--memory=${toString (bytesOf limits.memory)}"
     ++ lib.optional (requests ? memory) "--memory-reservation=${toString (bytesOf requests.memory)}"
     ++ lib.optional (limits ? cpu) "--cpus=${cpusOf limits.cpu}"
-    ++ lib.optional (
-      (args.runAsUser or null) != null
-    ) "--user=${toString args.runAsUser}:${toString args.runAsUser}"
+    ++ lib.optional ((args.runAsUser or null) != null) "--user=${uidOwner args.runAsUser}"
     ++ lib.concatMap (h: map (n: "--add-host=${n}:${h.ip}") h.hostnames) hostAliases;
   owner = args.runAsUser or null;
   responseHeaders = args.responseHeaders or { };

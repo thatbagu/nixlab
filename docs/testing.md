@@ -4,7 +4,7 @@ There are two sets of checks: the ones that test **nixlab itself** (in the nixla
 
 ## Your repo
 
-`nix flake init -t github:thatbagu/nixlab/v0.34.0` gives your repo these workflows in `.github/workflows/`:
+`nix flake init -t github:thatbagu/nixlab/v0.35.0` gives your repo these workflows in `.github/workflows/`:
 
 | Workflow | Runs | Does |
 |---|---|---|
@@ -13,7 +13,7 @@ There are two sets of checks: the ones that test **nixlab itself** (in the nixla
 | `renovate.yml` | daily, or by hand | Renovate: one pull request per update, the safe ones merged when CI passes (see [Updates](./updates.md#renovate)) |
 | `update.yml` | Mondays 01:00 UTC, or by hand | the built-in alternative to Renovate: each update tested alone, merged or opened as a pull request (see [Updates](./updates.md#the-weekly-update)) |
 
-`nixlab init` asks which of the last two you want, and removes the other.
+`nixlab start` asks which of the last two you want, and removes the other.
 
 ### Binary cache
 
@@ -70,7 +70,7 @@ The VM tests boot exactly the modules your nodes run (the same `mkNixlab`), with
 
 ### CI
 
-`.github/workflows/ci.yml` runs on every pull request and push to `main`. The checks are split into parallel jobs so the slow ones don't queue behind each other: `quick`, `quick-eval` and `quick-render` (everything except the host builds and VM tests, split in three), `hosts` (`host-master`, `host-worker`), and one job per VM test. Next to them, `lint` checks the formatting (the flake's `formatting` check: nixfmt), lints the Nix (statix, with `statix.toml`; deadnix, unused let bindings), the workflows (actionlint), `nixlab.sh` (shellcheck), the Renovate preset, and every link and anchor in the docs site (mdBook, then lychee, offline), and `portable` runs `nixlab.sh` on machines without Nix. **`ci-ok`** sums them up: it's the one check `main` requires. A full run takes about 35 minutes (the slowest job, `vm-cilium-bootstrap`). A check that passed is pushed to the binary cache, so a later run whose inputs didn't change gets it from there instead of running it again, and a hung job is stopped after 60 minutes.
+`.github/workflows/ci.yml` runs on every pull request and push to `main`. The checks are split into parallel jobs so the slow ones don't queue behind each other: `quick`, `quick-eval` and `quick-render` (everything except the host builds and VM tests, split in three), `hosts` (`host-master`, `host-worker`), and one job per VM test (the groups are made from the flake's list of checks, so a new check runs without being listed anywhere). Next to them, `lint` checks the formatting (the flake's `formatting` check: nixfmt), lints the Nix (statix, with `statix.toml`; deadnix, unused let bindings), the workflows (actionlint), `nixlab.sh` (shellcheck), the Renovate preset, and every link and anchor in the docs site (mdBook, then lychee, offline), and `portable` runs `nixlab.sh` on machines without Nix. **`ci-ok`** sums them up: it's the one check `main` requires. A full run takes about 35 minutes (the slowest job, `vm-cilium-bootstrap`). A check that passed is pushed to the binary cache, so a later run whose inputs didn't change gets it from there instead of running it again, and a hung job is stopped after 60 minutes.
 
 Each job caches its Nix store between runs. Helm charts come from a public binary cache (`thatbagu0nixlab.cachix.org`) rather than GitHub release pages, which time out for hours at a time; the jobs push new chart and image downloads (and passing checks) to it, and only where the `CACHIX_AUTH_TOKEN` secret is set (pull requests from forks read it without pushing). A build that still hits a chart or image download error (GitHub `5xx`) is tried up to 3 times. A change to only `docs/`, Markdown files or the license skips the checks and `portable` (decided by the `changes` job, from all of a pull request's changes), but still runs `lint` and gets a `ci-ok`.
 
@@ -103,7 +103,7 @@ cd myinfra && nix flake check --override-input nixlab path:/path/to/nixlab
 | `tests/labs.nix` | the fake cluster (`baseVars`, `mkTestLab`), its **variants** and the setups the VM tests start from (`mkVmLab`, `vmNode`), plus helpers for reading a lab (`master`, `object`, `apps`, ...) | a test configuration: an entry in `variants` gets its `render-<name>` and `eval-<name>` checks for free |
 | `tests/unit/<area>.nix` | every check that doesn't boot a VM, one file per area (`gateway.nix`, `edge.nix`, `monitoring.nix`, `backups.nix`, `nodes.nix`, `validation.nix`, `catalog.nix`, ...; `lib-<name>.nix` for each file of `lib/`), each check named after what it covers | assertions about a lab (`expect "name" [ (is condition "what it means") ]`), or a sandbox test; a new file in `tests/unit/` is picked up by itself |
 | `tests/snapshots/derived/` | every test lab's derived values (`modules/vars/derived.nix`), checked by `derived-snapshot` | regenerated, not written: the check's failure prints the command; commit the diff when the change is meant |
-| `tests/vm/default.nix` | the VM tests' registrations, each a `vm-<name>` check running `tests/vm/<name>.nix` (`callTest ./<name>.nix { }`) | a VM test (and add its name to `CHECK_GROUPS` in the `changes` job of `.github/workflows/ci.yml`) |
+| `tests/vm/default.nix` | the VM tests' registrations, each a `vm-<name>` check running `tests/vm/<name>.nix` (`callTest ./<name>.nix { }`) | a VM test |
 | `tests/lib.nix` | tests as data (below), and `expect`/`is` | |
 
 A test file is a function of the names it needs (`{ lib, labs, expect, is, ... }:`), taken from `labs.nix`, `lib.nix` and the flake, and returns its checks by name; a name defined twice is an error.
@@ -158,7 +158,7 @@ testLib.mkVmTest {
 Two things to know:
 
 - **Never end a pipe in `grep -q` in a step.** The VM test driver uses `pipefail`; `grep -q` exits at the first match, the command writing into the pipe dies of SIGPIPE, and a successful match counts as a failure. Use `grep -c PATTERN >/dev/null`.
-- **VM tests have no internet.** A new container image must be added to `tests/vm/images.json` (pinned by digest and hash). `nix run .#update -- vm-images` regenerates that file from what the tests' renders use (Renovate's `nix run .#update -- fixup` does it on every update).
+- **VM tests have no internet.** A new container image must be added to `pins/vm-images.json` (pinned by digest and hash). `nix run .#update -- vm-images` regenerates that file from what the tests' renders use (Renovate's `nix run .#update -- fixup` does it on every update, after pinning a changed chart's images in `pins/chart-images.nix`). The tests preload images by tag and apply the renders without their digests.
 
 ### When a check fails
 

@@ -1,0 +1,156 @@
+# The gateway, one interface for both runtimes: the core services' pattern
+# (docs/architecture.md, "Core services behind one interface"), the fifth
+# and last. Which routes the lab serves, to whom, with which certificates,
+# and which names are public is decided here, once, from the evaluated
+# settings and the render; each runtime only says how its gateway runs:
+#   kubernetes.nix  Traefik or Cilium's gateway (modules/k8s/platform/core/
+#                   gateway.nix): HTTPRoutes, a listener and a certificate
+#                   per host, the lan allow-list (a middleware, or the lan
+#                   Gateway), the edge proxy (edge.nix)
+#   native.nix      Caddy on gateway.node (modules/nixos/native/gateway): a
+#                   site per route, its matcher for who it lets in
+#
+# Every implementation provides (a test checks each does):
+#   name        what it's called in messages
+#   enable      derived -> whether this runtime's gateway runs
+#   routes      { derived, nixidy, userVars } -> the routes, one per host:
+#               [{ host; app; exposure; vpnGroups; responseHeaders; auth;
+#               setting; platform; upstream; target; }] (upstream, logical:
+#               { app; port; }, the Service's or the native app's; target:
+#               where this runtime proxies to; auth: behind the login,
+#               Kubernetes only; platform: one of nixlab's own pages,
+#               Kubernetes only; setting: where its level is changed, null
+#               for a fixed platform page: a web UI has one)
+#   lanSources  derived -> { lan; vpn; } -> what "lan" lets in: the shared
+#               ranges (sharedRanges) and where this runtime's own callers
+#               come from, in the order its config lists them
+#   tls         derived -> whether it serves HTTPS
+#   edge        derived -> whether the edge proxy (SNI routing, edge.tcp)
+#               runs in front of it (Kubernetes only)
+#
+# `for` puts the shared values together (the interface's other side: what
+# both runtimes' gateway is given):
+#   routes       the routes, each with `sources`: who it lets in (lan:
+#                lanSources; vpn: its vpnGroups' users, or every VPN user;
+#                public: null, anyone)
+#   hosts        the names the gateway itself serves (lan and public), sorted
+#   vpnHosts     the names only the VPN serves (exposure = "vpn"), sorted
+#   publicHosts  the names with a public record (exposure = "public"), sorted
+#   lanSources   what "lan" lets in on this runtime
+#   tls          { enable; mode; }: mode "letsencrypt" (Let's Encrypt over
+#                Cloudflare's DNS: cloudflare.enable), "internal" (the
+#                lab's own CA), or null (plain HTTP)
+#   redirect     whether plain HTTP redirects to HTTPS (with TLS)
+#   ddns         { records; }: what DDNS keeps at your public IP
+#                (lib/ddns.nix): the VPN's endpoint, the catalog's
+#                proxies', every public host (in the zone it's under), your
+#                cloudflare.ddns.records
+#   edge         { enable; domains; tcp; }: the edge proxy, the domains whose
+#                HTTPS it hands to the gateway (also what makes an app public
+#                by default: vars/derived.nix exposure.default) and its raw
+#                TCP ports
+{ lib }:
+
+rec {
+  implementations = {
+    kubernetes = import ./kubernetes.nix { inherit lib; };
+    native = import ./native.nix { inherit lib; };
+  };
+  interface = [
+    "name"
+    "enable"
+    "routes"
+    "lanSources"
+    "tls"
+    "edge"
+  ];
+  runtimeOf = derived: if derived.kube then "kubernetes" else "native";
+  selected = derived: implementations.${runtimeOf derived};
+
+  # What "lan" lets in on both sides: your LAN and the VPN's subnet.
+  sharedRanges = derived: {
+    lan = derived.lan.subnet;
+    vpn = derived.vpn.subnet;
+  };
+  # ...and on `runtime` ("kubernetes" or "native"), with its own callers.
+  lanSources = runtime: derived: implementations.${runtime}.lanSources derived (sharedRanges derived);
+
+  # Who a route lets in: null for anyone.
+  sourcesOf =
+    { derived, lan }:
+    r:
+    if r.exposure == "lan" then
+      lan
+    else if r.exposure == "vpn" then
+      derived.exposure.vpnSources r.vpnGroups
+    else
+      null;
+
+  # The names of the routes at `level`, sorted, once each.
+  hostsAt =
+    levels: routes:
+    lib.unique (
+      lib.sort lib.lessThan (map (r: r.host) (lib.filter (r: lib.elem r.exposure levels) routes))
+    );
+
+  # The public names that aren't routes: the VPN's endpoint (with the VPN
+  # on), the catalog's Signal and Telegram proxies (Kubernetes only).
+  ownPublicNames =
+    derived:
+    lib.optional (derived.layers.vpn || derived.nativeVpn) "vpn.${derived.domain}"
+    ++ lib.optional derived.features.signalProxy "signal.${derived.domain}"
+    ++ lib.optional derived.features.telegramProxy "telegram.${derived.domain}";
+
+  # The shared values, for the settings (derived: the evaluated settings'
+  # _nixlab.derived; userVars: the typed settings) and the render (nixidy:
+  # its evaluated config).
+  for =
+    {
+      derived,
+      nixidy,
+      userVars ? null,
+    }:
+    let
+      impl = selected derived;
+      lan = lanSources (runtimeOf derived) derived;
+      routes = map (r: r // { sources = sourcesOf { inherit derived lan; } r; }) (
+        impl.routes { inherit derived nixidy userVars; }
+      );
+      tls = impl.tls derived;
+      publicHosts = hostsAt [ "public" ] routes;
+    in
+    {
+      inherit (impl) name;
+      enable = impl.enable derived;
+      inherit routes publicHosts;
+      hosts = hostsAt [
+        "lan"
+        "public"
+      ] routes;
+      vpnHosts = hostsAt [ "vpn" ] routes;
+      lanSources = lan;
+      tls = {
+        enable = tls;
+        mode =
+          if !tls then
+            null
+          else if derived.cloudflare then
+            "letsencrypt"
+          else
+            "internal";
+      };
+      redirect = tls;
+      ddns.records = derived.ddns.merge (
+        map (name: {
+          inherit name;
+          proxied = false;
+          zone = derived.domain;
+        }) (ownPublicNames derived)
+        ++ map derived.ddns.recordFor publicHosts
+      );
+      edge = {
+        enable = impl.edge derived;
+        inherit (derived.edge) domains tcp;
+      };
+    };
+}

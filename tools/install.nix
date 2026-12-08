@@ -4,7 +4,8 @@
 # existing system); nixos-anywhere switches it into a NixOS installer itself.
 # It reads the hardware config off the machine (if hosts/<node>/ has none),
 # partitions the disk with disko, installs the node's configuration, places
-# your age key so its secrets decrypt from the first boot, and reboots.
+# your age key so its secrets decrypt from the first boot, and reboots. The
+# hardware config it read is committed and pushed (--no-commit: not).
 # With nodes.<name>.encrypt: the disk is encrypted with the recovery
 # passphrase from secrets.yaml, and the machine's TPM is enrolled so the node
 # boots unattended (docs/encryption.md).
@@ -14,6 +15,8 @@
   vars,
   mkTool,
   secretsPath,
+  varsPath,
+  saveHelpers,
   hostsDir,
   ...
 }:
@@ -23,11 +26,8 @@ let
     inherit (n) hostname disk;
     encrypt = n.encrypt or false;
   }) vars.nodes;
-  enc = {
-    tpm = true;
-    remoteUnlock = true;
-  }
-  // (vars.diskEncryption or { });
+  # Typed, with their defaults (modules/vars/options.nix).
+  enc = vars.diskEncryption;
 in
 mkTool {
   name = "install";
@@ -37,17 +37,21 @@ mkTool {
     coreutils
     gnugrep
     sops
+    git
   ];
   text = ''
     usage() {
       cat <<'EOF'
-    Usage: nixlab install <node> <target> [--yes] [--dry-run] [nixos-anywhere options]
+    Usage: nixlab install <node> <target> [--yes] [--dry-run] [--no-commit] [nixos-anywhere options]
 
       <node>    a node in vars.nix
       <target>  how to reach the machine over SSH: root@192.168.1.20, or a user
                 with sudo (nixos-anywhere asks for its password if needed)
       --yes     don't ask before erasing the disk
       --dry-run print what would run, change nothing
+      --no-commit
+                don't commit and push the hardware config it reads off the
+                machine (hosts/<hostname>/), as it does by default
 
     Any other options go to nixos-anywhere, e.g. -i ~/.ssh/key, or
     --build-on remote to build on the target (automatic when needed, e.g. on macOS).
@@ -57,16 +61,17 @@ mkTool {
     clusterSshKey=${lib.escapeShellArg vars.clusterSshKey}
     if [[ $clusterSshKey == *REPLACE_WITH_YOUR_PUBLIC_KEY* ]]; then
       echo "nixlab install: clusterSshKey in vars.nix is still the template's placeholder: you couldn't log in to the node after installing." >&2
-      echo "  Put your SSH public key there (cat ~/.ssh/id_ed25519.pub), or run nixlab init, which does it." >&2
+      echo "  Put your SSH public key there (cat ~/.ssh/id_ed25519.pub), or run nixlab doctor --fix, which does it." >&2
       exit 1
     fi
     node=$1; target=$2; shift 2
 
-    yes=0; dry=0; storePaths=0; rest=(); ssh=(); phases=kexec,disko,install,reboot
+    yes=0; dry=0; no_commit=0; storePaths=0; rest=(); ssh=(); phases=kexec,disko,install,reboot
     while [[ $# -gt 0 ]]; do
       case "$1" in
         --yes) yes=1 ;;
         --dry-run) dry=1 ;;
+        --no-commit) no_commit=1 ;;
         --store-paths) storePaths=1; rest+=("$1") ;;
         --phases) phases=$2; shift ;;
         # Also for the TPM enrollment's own SSH connection.
@@ -104,7 +109,7 @@ mkTool {
 
     # Your age key goes onto the node, so it can decrypt secrets.yaml.
     AGE_KEY=''${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
-    [[ -r "$AGE_KEY" ]] || { echo "Can't read your age key at $AGE_KEY (run nixlab init, or set SOPS_AGE_KEY_FILE)." >&2; exit 1; }
+    [[ -r "$AGE_KEY" ]] || { echo "Can't read your age key at $AGE_KEY (run nixlab doctor --fix, or set SOPS_AGE_KEY_FILE)." >&2; exit 1; }
     extra=$(mktemp -d)
     trap 'rm -rf "$extra"' EXIT
     install -D -m 0400 "$AGE_KEY" "$extra/persist/etc/sops-nix/keys.txt"
@@ -172,6 +177,8 @@ mkTool {
       [[ "$answer" = "$node" ]] || { echo "Cancelled."; exit 1; }
     fi
 
+    ${saveHelpers}
+    save_check "${hostsDir}/$hostname"
     "''${cmd[@]}"
 
     # nixos-anywhere logs in as root after switching to its installer.
@@ -216,18 +223,31 @@ mkTool {
       fi
     fi
 
+    # The node's files, committed and pushed: its hardware config, and its
+    # entry in vars.nix if that isn't committed yet (an add-node whose
+    # install failed the first time).
+    # vars.nix goes along only when the node's one-line entry is all that
+    # changed in it (add-node's); with other changes of yours, it's yours.
+    commit_node() {
+      local paths=("${hostsDir}/$hostname") msg="hosts: $hostname" changed=""
+      if git rev-parse -q --verify HEAD >/dev/null 2>&1; then
+        changed=$(git diff HEAD -- ${varsPath} 2>/dev/null | grep -E '^[+-]' | grep -vE '^(\+\+\+|---) ' || true)
+      fi
+      if [[ -n $changed ]] && grep -qF "hostname = \"$hostname\"" <<<"$changed"; then
+        if [[ $(wc -l <<<"$changed") == 1 && $changed == +* ]]; then paths+=(${varsPath}); msg="nodes: add $node"
+        else echo "${varsPath} had changes of yours before this, so it isn't committed: review and commit it yourself (git diff HEAD ${varsPath})."; fi
+      fi
+      save "$msg" "''${paths[@]}"
+    }
+
     echo
     if [[ ''${#todo[@]} -gt 0 ]]; then
       echo "$node is installed on the disk, but not done; still to do by hand:" >&2
       printf '  - %s\n' "''${todo[@]}" >&2
-      if [[ ''${#gen[@]} -gt 0 ]]; then
-        echo "Then commit its hardware config: git add $hw && git commit -m \"hosts: $hostname\"" >&2
-      fi
+      commit_node || true
       exit 1
     fi
     echo "Installed $node."
-    if [[ ''${#gen[@]} -gt 0 ]]; then
-      echo "Commit its hardware config: git add $hw && git commit -m \"hosts: $hostname\""
-    fi
+    commit_node
   '';
 }

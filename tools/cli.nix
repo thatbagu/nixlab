@@ -3,8 +3,10 @@
 # nixlab-X, which keeps working on its own. The same list of commands makes
 # `nixlab help`, `nixlab <command> --help` and the docs' CLI reference.
 #
-# commands: [ { name; usage; about; details ? ""; package; } ], in the order
-# help lists them (about: one short line; details: for --help and the docs).
+# commands: [ { name; usage; about; details ? ""; hidden ? false; package; } ],
+# in the order help lists them (about: one short line; details: for --help
+# and the docs; hidden: works, with its --help, but help and the docs' table
+# leave it out: a repair command, an old name kept so nothing breaks).
 { pkgs }:
 
 let
@@ -22,7 +24,7 @@ in
           echo
           ${lib.concatMapStrings (c: ''
             printf '  %-24s %s\n' ${lib.escapeShellArg c.name} ${lib.escapeShellArg c.about}
-          '') commands}
+          '') (lib.filter (c: !(c.hidden or false)) commands)}
           echo
           echo "nixlab <command> --help: its options."
         }
@@ -69,7 +71,7 @@ in
           "| `${lib.replaceStrings [ "|" ] [ "\\|" ] c.usage}` | ${
             html (c.about + "." + lib.optionalString ((c.details or "") != "") " ${c.details}")
           } |\n"
-        ) commands;
+        ) (lib.filter (c: !(c.hidden or false)) commands);
       html = lib.replaceStrings [ "<" ">" ] [ "&lt;" "&gt;" ];
     in
     ''

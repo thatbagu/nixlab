@@ -51,8 +51,8 @@ in
         succeed = "nixlab-rekey --dry-run | grep -c 'Would create a new age key' >/dev/null";
       }
       {
-        desc = "rekey runs";
-        succeed = "nixlab-rekey >out 2>&1 || { cat out >&2; false; }";
+        desc = "rekey runs (--no-commit: the steps below commit by hand)";
+        succeed = "nixlab-rekey --no-commit >out 2>&1 || { cat out >&2; false; }";
       }
       {
         desc = "both keys on the workstation";
@@ -92,8 +92,8 @@ in
         fail = "nixlab-rekey >/dev/null 2>&1";
       }
       {
-        desc = "the next steps say to commit secrets/k8s/ too";
-        succeed = "grep -c 'secrets.yaml secrets/k8s && git commit' out >/dev/null";
+        desc = "with --no-commit it says what to commit, secrets/k8s/ too";
+        succeed = "grep -c 'Not committed (--no-commit): review, then commit and push .sops.yaml secrets.yaml secrets/k8s' out >/dev/null";
       }
       {
         desc = "--finish refuses before the commit";
@@ -132,6 +132,16 @@ in
       {
         desc = "--finish again: nothing to do";
         succeed = "nixlab-rekey --finish | grep -c 'nothing to finish' >/dev/null";
+      }
+      {
+        desc = "the next rekey commits and pushes what it changed itself, and --finish can follow at once";
+        succeed = ''
+          nixlab-rekey >out 2>&1 || { cat out >&2; false; }
+          [ "$(git log -1 --format=%s)" = "rekey: secrets encrypted for the new age key" ]
+          git diff --quiet HEAD -- .sops.yaml secrets.yaml secrets/k8s
+          [ "$(git rev-parse HEAD)" = "$(git --git-dir=../remote.git rev-parse "$(git symbolic-ref --short HEAD)")" ]
+          nixlab-rekey --finish >/dev/null
+        '';
       }
     ];
   };

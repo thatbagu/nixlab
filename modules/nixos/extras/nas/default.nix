@@ -18,34 +18,16 @@
 let
   vars = userVars;
   lan = vars.lan.subnet;
-  nas = lib.recursiveUpdate {
-    enable = false;
+  # Typed, with their defaults (modules/vars/options.nix); node left null is
+  # absent.
+  nas = {
     node = null;
-    pool = {
-      name = "tank";
-      layout = "mirror";
-      disks = [ ];
-    };
-    users = [ ];
-    shares = { };
-    snapshots = {
-      hourly = 24;
-      daily = 30;
-      monthly = 6;
-    };
-  } vars.nas;
+  }
+  // vars.nas;
   # nas.node: the node's key in nodes, or its hostname.
   here = nas.enable && ((nixlab.nodes.byRef vars nas.node).hostname or null) == hostname;
   pool = nas.pool.name;
-  share =
-    name: s:
-    {
-      users = [ ]; # read and write
-      readOnlyUsers = [ ];
-      nfs = false; # also export over NFS: every LAN machine gets read/write, no passwords
-    }
-    // s;
-  shares = lib.mapAttrs share nas.shares;
+  inherit (nas) shares;
   path = name: "/${pool}/${name}";
   # Native apps whose data is here, and the nodes that may mount it (any
   # node: the app can move).

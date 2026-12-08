@@ -292,7 +292,7 @@
     );
 
   # Every catalog entry's main unit (lib/native-state.nix unitOf: what its
-  # native backup stops, its env goes to, nixlab exec enters) is a service
+  # native backup stops, its env goes to, nixlab logs shows) is a service
   # its NixOS module really has, and one that keeps running: Nextcloud's is
   # phpfpm-nextcloud (native.unit), its module having no nextcloud.service.
   catalog-units =

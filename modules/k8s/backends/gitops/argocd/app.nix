@@ -54,7 +54,8 @@ in
         global.affinity = preferWorkers;
         # Chart 10 creates Argo CD's NetworkPolicies by default. Under Cilium
         # they held bootstrap up (27 minutes, against 7): off, as before
-        # chart 10. Argo CD is reached only inside the cluster.
+        # chart 10. Argo CD is reached inside the cluster, and through the
+        # gateway when web UIs are on (modules/k8s/platform/core/web-uis.nix).
         global.networkPolicy.create = false;
 
         # KSOPS (platform/core/secrets.nix), as Argo CD's sidecar plugin: a
@@ -218,6 +219,13 @@ in
             # Fewer concurrent operations = gentler on etcd.
             "controller.status.processors" = 10;
             "controller.operation.processors" = 5;
+            # A sync operation that never ends (a hook or a wave that never
+            # becomes healthy) holds the app: Argo CD runs one operation at a
+            # time, so no later commit syncs. After 2 hours it's ended as
+            # Failed (ArgoAppSyncFailed; ArgoAppSyncRunningTooLong fires
+            # after 30 minutes), and the next commit syncs again. Longer than
+            # the slowest fresh cluster's first sync of the app-of-apps.
+            "controller.sync.timeout.seconds" = 7200;
           };
         };
       };

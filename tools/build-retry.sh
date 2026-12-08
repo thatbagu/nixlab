@@ -13,7 +13,9 @@ build_retry() {
     set +e
     nix build --no-link --print-out-paths --print-build-logs --keep-going "$@" 2> >(tee "$log" >&2)
     status=$?
-    wait "$!" # until the log is complete
+    # Until the log is complete ($! is the tee, where bash sets it for a
+    # process substitution).
+    if [[ -n "${!-}" ]]; then wait "$!" 2>/dev/null || true; fi
     set -e
     [[ $status == 0 ]] && return 0
     grep -qE 'failed to fetch https://[^ ]+ : 5[0-9][0-9]|HTTP error 5[0-9][0-9]|docker-image-[^ ]*> FATA' "$log" || return "$status"

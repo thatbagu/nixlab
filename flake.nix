@@ -1,5 +1,5 @@
 {
-  description = "nixlab: a NixOS + k3s homelab platform. Start a homelab with: nix flake init -t github:thatbagu/nixlab/v0.34.0";
+  description = "nixlab: a NixOS + k3s homelab platform. Start a homelab with: nix flake init -t github:thatbagu/nixlab/v0.35.0";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
@@ -14,13 +14,19 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    impermanence.url = "github:nix-community/impermanence";
+    impermanence = {
+      url = "github:nix-community/impermanence";
+      inputs.nixpkgs.follows = "nixpkgs";
+      # Only for impermanence's home-manager module, which nixlab doesn't use.
+      inputs.home-manager.follows = "";
+    };
     # Continuous deploys of the nodes (autoUpgrade.mode = "continuous").
     comin = {
       url = "github:nlewo/comin";
       inputs.nixpkgs.follows = "nixpkgs";
+      # comin's formatter setup, not needed to use its NixOS module.
+      inputs.treefmt-nix.follows = "";
     };
-    colmena.url = "github:zhaofengli/colmena";
     nixidy = {
       url = "github:arnarg/nixidy/v0.23.1";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -91,7 +97,7 @@
       # For machines outside the lab: the VPS end of the tunnel (vars.nix tunnel).
       nixosModules.tunnel-server = ./modules/nixos/extras/tunnel/server.nix;
 
-      # nix flake init -t github:thatbagu/nixlab/v0.34.0
+      # nix flake init -t github:thatbagu/nixlab/v0.35.0
       templates.default = {
         path = ./template;
         description = "A homelab built with nixlab";

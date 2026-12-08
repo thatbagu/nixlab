@@ -1,5 +1,5 @@
 # The VM tests' own images, which aren't part of any render (an app to route
-# to, an echo server, a shell): each test preloads them, as tests/vm/images.json
+# to, an echo server, a shell): each test preloads them, as pins/vm-images.json
 # pins them (by digest and hash; `nix run .#update -- vm-images` regenerates
 # it).
 {
