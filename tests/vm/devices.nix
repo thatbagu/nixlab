@@ -3,6 +3,7 @@
 # Kubernetes, /dev/ttyS2 for a native (Podman) app. Checks that each app's
 # container sees its device, and that the Kubernetes pod runs on the node.
 {
+  allPodsReady,
   pkgs,
   images,
   k,
@@ -102,6 +103,7 @@ mkVmTest {
         }
       ];
     }
+    (allPodsReady { })
   ];
 
   onFailure = [
