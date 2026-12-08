@@ -20,7 +20,7 @@
 #               where this runtime proxies to; auth: behind the login,
 #               Kubernetes only; platform: one of nixlab's own pages,
 #               Kubernetes only; setting: where its level is changed, null
-#               for a platform page)
+#               for a fixed platform page: a web UI has one)
 #   lanSources  derived -> { lan; vpn; } -> what "lan" lets in: the shared
 #               ranges (sharedRanges) and where this runtime's own callers
 #               come from, in the order its config lists them

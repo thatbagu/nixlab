@@ -100,6 +100,12 @@
       "imageDigest": "sha256:49f36ec5292e8009ef43e6404bdc123d59c0d52f992f9a6c9ec85e011a735121",
       "imageName": "quay.io/argoproj/argocd"
     },
+    "caddy": {
+      "finalImageTag": "2.11.9-alpine",
+      "hash": "sha256-5dwcavVPd2JzYccSYoqTaOZak7pGBQH0SaJwKfqfFmE=",
+      "imageDigest": "sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
+      "imageName": "docker.io/library/caddy"
+    },
     "cert-manager-cainjector": {
       "finalImageTag": "v1.21.3",
       "hash": "sha256-t1nsNeypTkr/Y1yYo5I2NOH/m4WaAOYiJBdL7ujROzw=",
@@ -270,6 +276,12 @@
       "imageDigest": "sha256:49f36ec5292e8009ef43e6404bdc123d59c0d52f992f9a6c9ec85e011a735121",
       "imageName": "quay.io/argoproj/argocd"
     },
+    "caddy": {
+      "finalImageTag": "2.11.9-alpine",
+      "hash": "sha256-5dwcavVPd2JzYccSYoqTaOZak7pGBQH0SaJwKfqfFmE=",
+      "imageDigest": "sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
+      "imageName": "docker.io/library/caddy"
+    },
     "cert-manager-cainjector": {
       "finalImageTag": "v1.21.3",
       "hash": "sha256-t1nsNeypTkr/Y1yYo5I2NOH/m4WaAOYiJBdL7ujROzw=",
@@ -375,6 +387,12 @@
       "hash": "sha256-d+jhLzccWPW2pT+IELzQ3dNhi33OeOh5KM8RZ4HMwKg=",
       "imageDigest": "sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc",
       "imageName": "docker.io/library/alpine"
+    },
+    "caddy": {
+      "finalImageTag": "2.11.9-alpine",
+      "hash": "sha256-5dwcavVPd2JzYccSYoqTaOZak7pGBQH0SaJwKfqfFmE=",
+      "imageDigest": "sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
+      "imageName": "docker.io/library/caddy"
     },
     "cert-manager-cainjector": {
       "finalImageTag": "v1.21.3",

@@ -86,10 +86,11 @@ let
     {
       file = "operations";
       title = "Backups and monitoring";
-      intro = "Backups of your volumes, and alerts when something goes wrong.";
+      intro = "Backups of your volumes, alerts when something goes wrong, and what a removed app leaves behind.";
       settings = [
         "backups"
         "monitoring"
+        "cleanup"
       ];
     }
     {
@@ -118,6 +119,7 @@ let
     sso = "../sso.md";
     backups = "../backups.md";
     monitoring = "../monitoring.md";
+    cleanup = "../troubleshooting.md#after-removing-an-app";
     ups = "../power.md";
     nas = "../nas.md";
     tailscale = "../remote-access.md";

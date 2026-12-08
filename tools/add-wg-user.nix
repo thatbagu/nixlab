@@ -246,12 +246,12 @@ mkTool {
       # server's Secret (nixlab secrets sync). (Before the edit: init
       # changes vars.nix too.)
       if [[ ! -f "$secrets" ]]; then
-        echo "No $secrets yet: running nixlab init first."
+        echo "No $secrets yet: creating the keys and secrets first."
         ${initTool}/bin/nixlab-init
       fi
       if [[ ! -f "$wgsecret" ]]; then
         echo "No $wgsecret yet: running nixlab secrets sync first."
-        ${secretsTool}/bin/nixlab-secrets sync
+        ${secretsTool}/bin/nixlab-secrets sync --no-nodes
       fi
       [[ -f "$wgsecret" ]] || { echo "$wgsecret still doesn't exist after nixlab secrets sync: is the VPN on in $vars?" >&2; exit 1; }
       read -r bstart bend < <(block) || true
