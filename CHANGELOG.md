@@ -6,6 +6,10 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+## v0.35.0: no more workarounds: web UIs on routes, node commands, every secret and restore from your machine
+
+*Released 2026-12-08.*
+
 ### Upgrading
 In this order:
 
