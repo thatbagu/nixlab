@@ -2,10 +2,10 @@
 # runtime switch between them with its data (lib/handover.nix): natively
 # from its NixOS module (/var/lib/uptime-kuma), on Kubernetes from its
 # official image (/app/data, as an unprivileged user), on a one-node lab
-# with per-app backups to S3 (MinIO on a second machine, as in
-# catalog-vaultwarden.nix). Each switch is what deploying the edited
-# vars.nix does: the node switches to its new system, whose k3s manifests
-# are the new render (no GitOps). Checks that:
+# with per-app backups to S3 (MinIO on a second machine: s3.nix). Each
+# switch is what deploying the edited vars.nix does: the node switches to
+# its new system, whose k3s manifests are the new render (no GitOps).
+# Checks that:
 # - natively its admin account is made at its first start, on localhost
 #   only, and the generated password signs in (its setup page is closed); a
 #   monitor is added through its API, a file written next to its data
@@ -23,6 +23,7 @@
   testLib,
   vmNode,
   allLayersOff,
+  s3,
 }:
 
 let
@@ -51,37 +52,7 @@ let
   # Kuma's image, and alpine for reading the volume.
   images = import ./images.nix { inherit pkgs; };
   preloaded = builtins.attrValues images.vm-catalog-uptime-kuma;
-  mc = "${pkgs.minio-client}/bin/mc --config-dir /root/.mc";
-  # The cluster's key: everything but deleting, restic's lock files aside
-  # (as app-backups.nix).
-  writerPolicy = pkgs.writeText "writer.json" (
-    builtins.toJSON {
-      Version = "2012-10-17";
-      Statement = [
-        {
-          Effect = "Allow";
-          Action = [
-            "s3:ListBucket"
-            "s3:GetBucketLocation"
-          ];
-          Resource = [ "arn:aws:s3:::homelab-backup" ];
-        }
-        {
-          Effect = "Allow";
-          Action = [
-            "s3:GetObject"
-            "s3:PutObject"
-          ];
-          Resource = [ "arn:aws:s3:::homelab-backup/*" ];
-        }
-        {
-          Effect = "Allow";
-          Action = [ "s3:DeleteObject" ];
-          Resource = [ "arn:aws:s3:::homelab-backup/*/locks/*" ];
-        }
-      ];
-    }
-  );
+  inherit (s3) mc;
   k = "k3s kubectl";
   ns = "${k} -n uptime-kuma";
   # A command in the app's container, its output.
@@ -245,53 +216,15 @@ testLib.mkVmTest {
       };
     };
 
-  extraNodes.s3 = {
-    services.minio = {
-      enable = true;
-      # Marked insecure (known vulnerabilities, upstream gone source-only):
-      # fine for a throwaway test machine on the test network.
-      package = pkgs.minio.overrideAttrs (o: {
-        meta = o.meta // {
-          knownVulnerabilities = [ ];
-        };
-      });
-      rootCredentialsFile = pkgs.writeText "minio-root" ''
-        MINIO_ROOT_USER=minio-admin
-        MINIO_ROOT_PASSWORD=minio-admin-secret
-      '';
-    };
-    systemd.services.minio-setup = {
-      wantedBy = [ "multi-user.target" ];
-      after = [ "minio.service" ];
-      requires = [ "minio.service" ];
-      path = [ pkgs.getent ];
-      environment.MC_CONFIG_DIR = "/var/lib/minio-setup/mc";
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-      };
-      script = ''
-        for _ in $(seq 60); do
-          ${mc} alias set root http://localhost:9000 minio-admin minio-admin-secret && break
-          sleep 1
-        done
-        ${mc} mb --ignore-existing root/homelab-backup
-        ${mc} admin policy create root writer ${writerPolicy}
-        ${mc} admin user add root volsync-test volsync-test-secret
-        ${mc} admin policy attach root writer --user volsync-test || ${mc} admin user info root volsync-test | grep -q writer
-      '';
-    };
-    networking.firewall.allowedTCPPorts = [ 9000 ];
-  };
+  # The S3 target (s3.nix), up and set up before tmaster boots: its
+  # takeover at boot writes the handover marker there.
+  extraNodes.s3 = s3.node;
+  startFirst = s3.ready;
 
   subtests = [
     {
       name = "natively, Uptime Kuma runs from its NixOS module";
       steps = [
-        {
-          on = "s3";
-          waitForUnit = "minio-setup.service";
-        }
         {
           waitForUnit = "multi-user.target";
           timeout = 900;
