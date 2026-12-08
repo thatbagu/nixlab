@@ -6,6 +6,26 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### Upgrading
+In this order:
+
+1. **Settings in `vars.toml` or `vars.yaml`:** write them as `vars.nix` before updating nixlab (below: "Settings: `vars.nix` only").
+2. **Update nixlab, then run `nixlab doctor --fix`.** Every setting is now declared and typed: a typo, an unknown setting or an old setting name is an error that names it, where it used to be a warning. `doctor --fix` rewrites the renames it can (`apps.<name>.nixos` → `apps.<name>.native`, `wireguardUsers.<name>.nextcloudUser` → `ssoUser`, `signalProxy.enable` and `telegramProxy.enable` → `apps.signal-proxy.enable` and `apps.telegram-proxy.enable`), commits and pushes them, and says what to change by hand (`nextcloud = { ... }`, `sso.clients.<id>.secretEnv`, an app that sets both names). Then fix what the build still names: among them, on Kubernetes, Forgejo, Jellyfin, Nextcloud, Uptime Kuma and Vaultwarden need `runtime = "native"` or `nixosImage = true`, and an app that calls another app needs `calls` (or `allowFrom`).
+3. **Keep a namespace you added things to by hand:** a namespace nixlab made that no app uses any more, with no pod and no volume, is deleted a day later with everything in it (#306). `kubectl annotate namespace <name> nixlab.dev/keep=true` keeps one.
+4. **Copy the template's new `.github/workflows/k8s-render.yml` and `ci.yml`** into your repo: the render workflow now generates new Secrets and commits them to `main` (#284). With `main` protected, let `github-actions[bot]` push to it.
+5. **Push, then run `nixlab secrets sync` once.** The render workflow generates new Secrets itself; `sync` also adds the ones only your age key can (the render says when), such as Nextcloud's admin account (`nextcloud_admin_account_password`) and, with single sign-on, the admin login's (`admin-login`, `sso-admin-login`, `dex-client-admin-login`). An OIDC client of yours named `admin-login` needs another id.
+6. **Old Pi-hole records** of names nixlab no longer routes are removed by themselves (#308), except on a lab of one machine and a lab with `edge.tcp` ports: there, records pointing at the gateway's (or edge proxy's) address stay. Delete those once in Pi-hole's UI.
+
+What to expect: Nextcloud's pod restarts once (a new image tag, #307), and the other restarts listed under Breaking.
+
+New, worth knowing:
+- **The platform's web UIs on routes:** `https://argocd.<domain>` (`lan`, its own login), and `longhorn.`, `prometheus.` and `alertmanager.<domain>`, which have no login: behind nixlab's login for the VPN's `admin` group with single sign-on, otherwise for that group over the VPN only, and not routed without the VPN.
+- **`nixlab ca`** fetches the internal CA's certificate (or `https://ca.<domain>`).
+- **`nixlab logs`, `nixlab backup` and `nixlab restore`** work from your machine; **`nixlab remove-node`** and **`nixlab promote`** replace the manual steps.
+- **`nixlab secrets`** covers the nodes' secrets (`secrets.yaml`) too: no more `sops` by hand.
+- **`nixlab upgrade`** also covers nodes without the nightly upgrade: with continuous deploys it has comin deploy `main` now and waits for it; with `autoUpgrade.enable = false` the node switches to `main`.
+- **`nixlab exec` is removed**, and so is `nixlab move-app` (below).
+
 ### New
 
 - **`nixlab restore --storage-class <class> <app>`** (or `<namespace>/<claim>`) moves an app's volumes to another storage class from your machine, after `longhorn.enable` changed. The `VolumeStorageClassChanged` alert and the masters' journal now name it, instead of `sudo nixlab restore` on a master. It's never automatic: it recreates the volumes.
@@ -124,7 +144,7 @@ Turning an app off left its volumes, namespace, backups and Pi-hole record in pl
 - **Empty namespaces go:** the primary master (`nixlab-leftovers`, hourly) deletes a namespace of nixlab's a day after no app has it (in its render, or in Argo CD or Flux) and it has no pod and no volume. `nixlab.dev/keep=true` on one keeps it.
 - **Orphaned volumes are named:** `OrphanedVolume` fires a day after a volume's app went, with its namespace, name and size. With per-app backups, the new `cleanup.volumes.delete` (off by default) deletes such a volume `cleanup.volumes.afterDays` (14) days on, only once a final backup of it into its own repository succeeded (`OrphanedVolumeFinalBackupFailed` otherwise); without per-app backups, never.
 - **Old backups of removed apps are listed:** `RemovedAppBackups` (per-app repositories, from the nightly backup maintenance) and `RemovedAppLonghornBackups` (Longhorn's backups of deleted volumes) list them once their newest backup is `cleanup.backups.afterDays` (30) days old; `cleanup.backups.delete` (off by default) deletes them, never with `backups.immutable` (kept, with a log line). An app whose namespace is still in your lab never counts as removed.
-- **Stale Pi-hole records go:** ExternalDNS can only add Pi-hole records (Pi-hole keeps no owner records), so the master (`nixlab-dns-records`, hourly) removes the records of names nixlab's routes had and no longer have, after an hour. Records from before this version go the same way when they point at an address only nixlab serves (the gateway's, the edge proxy's, the VPN proxy's) or are an alias of a nixlab name: such a name, routed nowhere, only got a 404, so nothing to delete by hand. Records pointing anywhere else (your NAS, your router), and names outside your lab's domains, are never touched; each removal is logged with why.
+- **Stale Pi-hole records go:** ExternalDNS can only add Pi-hole records (Pi-hole keeps no owner records), so the master (`nixlab-dns-records`, hourly) removes the records of names nixlab's routes had and no longer have, after an hour. Records from before this version go the same way when they point at an address only nixlab serves (the gateway's, the edge proxy's, the VPN proxy's) or are an alias of a nixlab name: such a name, routed nowhere, only got a 404, so nothing to delete by hand (except the gateway's address on a lab of one machine, which is the node's own, and the edge proxy's while it forwards `edge.tcp` ports: those records stay). Records pointing anywhere else (your NAS, your router), and names outside your lab's domains, are never touched; each removal is logged with why.
 
 Every app's render changes once (the annotation and labels), and its objects are updated in place. See [After removing an app](https://thatbagu.github.io/nixlab/troubleshooting.html#after-removing-an-app).
 
@@ -135,6 +155,7 @@ Every app's render changes once (the annotation and labels), and its objects are
 
 ### Fixed
 
+- **`nixlab upgrade` deploys nodes without the nightly upgrade.** With `autoUpgrade.enable = false` or continuous deploys, it stopped and pointed at `colmena apply`. It now reads from each node how it upgrades: with continuous deploys it asks comin to fetch `main` (`comin fetch`) and waits until comin records main's commit as deployed, stopping with comin's journal to read when the deploy failed or timed out (never a second deployer beside comin); with `autoUpgrade.enable = false` the node builds `main` and switches to it (`nixos-rebuild switch`, no reboot). Either way the next node waits for it as usual. The docs use `nixlab upgrade` wherever they said `colmena apply`, except to deploy your working tree without pushing it, or to a private repository the nodes can't read.
 - **Nodes without Kubernetes accept SSH keys only.** The settings that turn off password and root login were part of the k3s module, so with `kubernetes.enable = false` every node accepted the admin user's password over SSH.
 - **Upgrades work for nodes whose name differs from their hostname** (the template's example, `nodes.master.hostname = "mymaster"`). The nightly upgrade and continuous deploys looked for the node's configuration by its hostname and failed every time; `nix run .#vm` did the same.
 - **A NixOS-module app whose service lists several state directories in one `StateDirectory=` string** (`"app app-cache"`) gets the right main unit: finding the unit with the app's state compared each path with the whole string, so it fell back to the unit named like the app (what its backup stops, its env goes to, `nixlab exec` enters).
@@ -182,7 +203,7 @@ A lab's settings are `vars.nix` again: `vars.toml` and `vars.yaml` (`vars.yml`) 
 
 #### The tools drop what was only there for old layouts
 - **`nixlab secrets migrate` is gone**, with what it was for: moving the cluster's values out of a single `secrets.yaml` (v0.29.0's change to `secrets/k8s/`). A lab that hasn't made that move: run `nixlab secrets migrate` with v0.34.0 first.
-- **`nixlab secrets` no longer adds the `secrets/k8s/` rule to `.sops.yaml`** when it's missing (it's in the template since v0.29.0); it says to run `nixlab init` when there's no `.sops.yaml` at all.
+- **`nixlab secrets` no longer adds the `secrets/k8s/` rule to `.sops.yaml`** when it's missing (it's in the template since v0.29.0); it says to run `nixlab doctor --fix` when there's no `.sops.yaml` at all.
 - **`sh nixlab.sh new` no longer rewrites the new repo's `flake.nix`** to point at the release it came from: a release's template already names its release. With `NIXLAB_REF` set to an older one whose template pointed at `main`, set the nixlab input in `flake.nix` yourself.
 
 #### Settings: one default each, checked by their types (#226)
@@ -217,7 +238,7 @@ What upgrading a real lab from v0.33.0 to v0.34.0 showed (the steps v0.34.0's no
 - **An upgrade no longer sticks on a changed selector:** Kubernetes can't change a Deployment's selector, and v0.34.0's catalog Nextcloud has the built-in one's name with another selector, so Argo CD retried forever (`spec.selector: ... field is immutable`) while the old pods kept running. The masters now delete a Deployment, StatefulSet or DaemonSet whose selector the render changed, once (`nixlab-changed-selectors`, at boot and when the render changes), for the GitOps controller (or k3s' auto-deploy) to create it anew; volumes stay. `nixlab.webApp`'s selector (`app.kubernetes.io/name` only) is documented as stable, and tested (`web-app-selector`).
 - **Stale public DNS records are removed:** v0.33.0's DDNS published `nextcloud.<domain>` and `auth.<domain>` at the VPN address; v0.34.0 stopped writing them but left them public. DDNS (on Kubernetes and natively) now writes its records with the comment `managed by nixlab: <domain> (cluster)` (or `(native)`), gives it to a record of a name it keeps, and deletes the zone's A records with that exact comment that it no longer keeps. A record without it is never deleted: yours, another lab's, and the two v0.33.0 left (delete those by hand).
 - **A NixOS image the nodes haven't built yet says so:** its pod is never pulled (`imagePullPolicy: Never`), so it waits in `ErrImageNeverPull` instead of a misleading `repository does not exist`; `nixlab status` lists it (`catalog image <app>:<tag> ... is not on its node yet: run nix run .#upgrade`), and a new alert, `NixlabCatalogImageMissing`, fires after 15 minutes. The node then switches by itself within minutes (below: a node switches by itself when a catalog image it needs is missing).
-- **`nextcloud-occ` works on Kubernetes:** `kubectl -n nextcloud exec deploy/nextcloud -- nextcloud-occ status`. In the NixOS image, root's `nextcloud-occ` becomes the user `nextcloud` with `setpriv` (the module's wrapper needed `$USER`, which `kubectl exec` doesn't set, and then sudo or runuser, which the pod can't use). NixOS images have `PATH` set for `kubectl exec`. See [Running occ](https://thatbagu.github.io/nixlab/nextcloud.html#running-occ).
+- **`nextcloud-occ` works on Kubernetes:** `kubectl -n nextcloud exec deploy/nextcloud -- nextcloud-occ status`. In the NixOS image, root's `nextcloud-occ` becomes the user `nextcloud` with `setpriv` (the module's wrapper needed `$USER`, which `kubectl exec` doesn't set, and then sudo or runuser, which the pod can't use). NixOS images have `PATH` set for `kubectl exec`. See [Running occ](https://thatbagu.github.io/nixlab/nextcloud.html#managing-it).
 - **Nextcloud's `nextcloud-update-db` no longer logs "Cannot write into config directory!"** at every start: its check that Nextcloud is installed ran without `NEXTCLOUD_CONFIG_DIR` (the NixOS module sets it for the cron, not there), so Nextcloud looked in its read-only package.
 - **Images:** Nextcloud's gets a new tag (its entry changed), and every NixOS image too (their builder changed): their pods restart once.
 - **Settings, as vars.nix was read before #226's types (#233):**
@@ -365,7 +386,7 @@ It creates your lab's repo, writes nixlab's installer to a USB stick (the disk y
 `apps.<name>.auth = true` puts the lab's login page (vars.nix `auth`) in front of a catalog app, as for your own apps. Kubernetes only.
 
 #### Settings in TOML or YAML
-Your settings can be `vars.nix`, `vars.toml` or `vars.yaml`: the same settings, names and checks, so a lab built from the catalog needs no Nix. `nixlab init --format toml|yaml` (or `sh nixlab.sh new <dir> --format ...`) moves a `vars.nix` there, checking it reads back the same. `init`, `add-node` and `replace-node` edit the settings in their own format, and `add-wg-user` prints its entry in it. A repo with more than one settings file is refused (one with both `vars.nix` and `vars.toml` used to read `vars.nix`: remove the other). Why you might keep `vars.nix` anyway: [vars.nix, vars.toml or vars.yaml](https://thatbagu.github.io/nixlab/configuration.html#varsnix-varstoml-or-varsyaml).
+Your settings can be `vars.nix`, `vars.toml` or `vars.yaml`: the same settings, names and checks, so a lab built from the catalog needs no Nix. `nixlab init --format toml|yaml` (or `sh nixlab.sh new <dir> --format ...`) moves a `vars.nix` there, checking it reads back the same. `init`, `add-node` and `replace-node` edit the settings in their own format, and `add-wg-user` prints its entry in it. A repo with more than one settings file is refused (one with both `vars.nix` and `vars.toml` used to read `vars.nix`: remove the other). Why you might keep `vars.nix` anyway: [vars.nix, vars.toml or vars.yaml](https://thatbagu.github.io/nixlab/configuration.html).
 
 #### Switch the gateway on a running cluster (#199)
 Change `ingress.implementation` (Traefik ↔ Cilium's gateway) and deploy: the Gateway, with its certificates, moves to the new class, the old implementation's app goes, and the routes answer again at the same address. VM-tested both ways.
@@ -1258,7 +1279,7 @@ The weekly update no longer lands everything in one batch that any single failur
 #### Helm charts pinned in nixlab, no more nixhelm
 The platform's charts are pinned one file each in `system/k8s/charts/<repo>/<chart>/default.nix` (nixidy's own layout) and updated individually. Your own charts go in `charts/` in your repo, and a pin there overrides nixlab's. The rendered manifests are unchanged.
 
-**Breaking:** an app of yours using a nixhelm chart that nixlab doesn't ship needs a `charts/<repo>/<chart>/default.nix` ([Adding Apps](https://thatbagu.github.io/nixlab/adding-charts.html#helm-chart)).
+**Breaking:** an app of yours using a nixhelm chart that nixlab doesn't ship needs a `charts/<repo>/<chart>/default.nix` ([Adding Apps](https://thatbagu.github.io/nixlab/adding-charts.html#a-helm-chart)).
 
 **Updating the workflow:** copy `template/.github/workflows/update.yml` over your repo's `.github/workflows/update.yml` once.
 
@@ -1288,7 +1309,7 @@ Diagrams on the docs site follow its theme and are readable in dark mode.
 
 **Upgrading:** bump nixlab, then deploy the masters once (`colmena apply --on @master`, or wait for tonight's automatic upgrade) so the age key lands in the cluster, and push. Existing Secrets are taken over in place. Note that anyone with cluster-admin can now read the age key.
 
-See [Managing Secrets](https://thatbagu.github.io/nixlab/secrets.html#how-app-secrets-reach-the-cluster).
+See [Managing Secrets](https://thatbagu.github.io/nixlab/secrets.html#how-the-clusters-secrets-reach-it).
 
 #### Docs
 - No more "deploy the master first" steps for new app secrets.
@@ -1741,7 +1762,7 @@ Kubernetes services are now [nixidy](https://nixidy.dev) modules. CI renders the
 
 1. Add `gitRepository` and `renderedBranch` to `vars.nix`.
 2. Add `nextcloud_sso_secret` (`openssl rand -hex 32`) and a strong `pihole_password` to `secrets.yaml`.
-3. Run `colmena apply` on the master first, then push, then [bootstrap Argo CD](https://thatbagu.github.io/nixlab/getting-started.html#step-9-bootstrap-argo-cd-once) once.
+3. Run `colmena apply` on the master first, then push, then [bootstrap Argo CD](https://thatbagu.github.io/nixlab/getting-started.html#step-7-watch-it-come-up) once.
 4. Expect behaviour changes:
    - Nextcloud is no longer reachable without the VPN, including public share links.
    - Non-admin VPN peers on a full tunnel lose internet; give them split-tunnel configs ([Choosing AllowedIPs](https://thatbagu.github.io/nixlab/wireguard.html#choosing-allowedips)).

@@ -38,7 +38,7 @@ With `tailscale.enable`, the masters join your tailnet as **subnet routers**: th
    nixlab secrets set tailscale_auth_key
    ```
 
-4. **Deploy the masters:** `colmena apply --on @master`, or wait for tonight's automatic upgrade. They show up in the admin console with your LAN as an approved route.
+4. **Deploy the masters:** `nixlab upgrade` (masters first), or wait for tonight's automatic upgrade. They show up in the admin console with your LAN as an approved route.
 
 5. **On your phone or laptop**, install Tailscale and log in. On Linux, accept the route: `tailscale up --accept-routes`.
 

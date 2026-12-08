@@ -33,7 +33,7 @@ With Kubernetes, every node stops its pods gracefully before it goes down (up to
    nixlab secrets sync
    ```
 
-4. Deploy every node (`colmena apply`, or wait for tonight's automatic upgrade).
+4. Deploy every node (`nixlab upgrade`, or wait for tonight's automatic upgrade).
 5. Check from the UPS node: `upsc ups@localhost` lists its status (`ups.status: OL` = on line power), and `upsc -c ups@localhost` lists the other nodes watching it.
 
 The default driver, `usbhid-ups`, covers most USB UPSes (APC, CyberPower, Eaton, ...). For others, set `driver` and `port` from [NUT's hardware list](https://networkupstools.org/stable-hcl.html).
