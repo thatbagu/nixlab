@@ -6,6 +6,10 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+## v0.36.0: Longhorn fixed, Vaultwarden on Kubernetes, a fresh cluster that doesn't stall
+
+*Released 2026-12-08.*
+
 ### Upgrading
 - **Your own modules that set `nixlab.routes` or `nixlab.gateway.hosts`:** `nixlab.routes` is gone and `nixlab.gateway.hosts` is now worked out from the routes (read-only), so a module that sets either fails the build, naming its file. Register its route with `nixlab.exposeRoute`, or build it with `nixlab.routeFor` (as `nixlab.webApp` does), instead; the gateway's listener and the status page's monitor follow from that.
 - **Vaultwarden as a NixOS image (`apps.vaultwarden.nixosImage = true`):** before updating, set `apps.vaultwarden.runtime = "native"` and push, so its data goes to its node (needs per-app backups to S3); after the update, remove `runtime` and `nixosImage` and push: it moves on to the official image, data included. Without per-app backups, export your vault first (Tools → Export vault) and import it afterwards.
