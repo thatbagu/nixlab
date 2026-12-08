@@ -3,8 +3,14 @@
 # examples. And what's generated in pins/ matches its pin:
 # gateway-api-crds.yaml is exactly the CRDs of the Gateway API release
 # gateway-api.nix names (`nix run .#update` writes both). Checked when built,
-# so rendering never downloads it (no import-from-derivation).
-{ pkgs }:
+# so rendering never downloads it (no import-from-derivation). And every
+# image the charts render runs by digest, from chart-images.nix.
+{
+  pkgs,
+  lib,
+  labs,
+  chartImagesOf,
+}:
 
 let
   gatewayApi = import ../../pins/gateway-api.nix;
@@ -40,4 +46,46 @@ in
     fi
     touch $out
   '';
+
+  # Every image the platform's charts render runs by digest: each one is in
+  # pins/chart-images.nix, which the renders pin (pin-chart-images in
+  # modules/k8s/nixidy.nix). These labs have every chart in pins/charts/
+  # between them (the update tool reads all the VM tests' renders), and are
+  # only evaluated.
+  chart-images =
+    let
+      checked = [
+        "monitoring-full" # Argo CD, cert-manager, ExternalDNS, Longhorn, MetalLB, kube-prometheus-stack, Pi-hole, Traefik
+        "monitoring" # the light flavor's Prometheus chart
+        "app-backups-vm" # VolSync, the snapshot controller
+        "flux-bootstrap-vm" # Flux
+        "cilium-bootstrap-vm" # Cilium
+      ];
+      inherit (import ../../lib/images.nix { inherit lib; }) objectImages;
+      unpinned =
+        name:
+        let
+          lab = labs.${name};
+          rendered = lib.concatMap (lib.concatMap objectImages) (
+            lib.attrValues lab.nixidyEnv.config.build._transformedObjects
+          );
+        in
+        map (i: "  ${i} (${name})") (
+          lib.intersectLists (chartImagesOf lab) (lib.filter (i: !lib.hasInfix "@sha256:" i) rendered)
+        );
+      missing = lib.unique (lib.concatMap unpinned checked);
+    in
+    pkgs.runCommand "chart-images" { } (
+      if missing == [ ] then
+        "touch $out"
+      else
+        ''
+          cat <<'EOF'
+          These charts' images render without a digest (pins/chart-images.nix doesn't have them):
+          ${lib.concatStringsSep "\n" missing}
+          Pin them: nix run .#update -- chart-images
+          EOF
+          exit 1
+        ''
+    );
 }

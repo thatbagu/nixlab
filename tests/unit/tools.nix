@@ -68,6 +68,7 @@
         vars = import ../../template/vars.nix;
         mode = "library";
       }).update
+      pkgs.nixfmt
     ];
     # It reads the charts with nix eval (offline here: it finds no updates).
     setup = ''
@@ -84,6 +85,12 @@
       {
         desc = "update: a Gateway API release that can't be downloaded keeps its pin";
         succeed = "cp pins/gateway-api.nix pins/gateway-api-crds.yaml .. && ! nixlab-update _pin-gateway-api 9.9.9 2>/dev/null && cmp pins/gateway-api.nix ../gateway-api.nix && cmp pins/gateway-api-crds.yaml ../gateway-api-crds.yaml";
+      }
+      # pins/chart-images.nix as the update tool writes it: sorted, in nix
+      # fmt's style, each image with its digest.
+      {
+        desc = "update: writes pins/chart-images.nix sorted and formatted";
+        succeed = "d=sha256:$(printf '%064d' 1); printf 'quay.io/b/c:v1 %s\\nlonghornio/a:v2 %s\\n' $d $d | nixlab-update _write-chart-images && nixfmt --check pins/chart-images.nix && [ \"$(grep -oE '\"[^\"]+\" = \"[^\"]+\"' pins/chart-images.nix | tr '\\n' ,)\" = \"\\\"longhornio/a:v2\\\" = \\\"$d\\\",\\\"quay.io/b/c:v1\\\" = \\\"$d\\\",\" ]";
       }
     ];
   };
