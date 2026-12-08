@@ -14,14 +14,15 @@
 #   monitoring sees the worker down
 {
   pkgs,
+  images,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
 }:
 
 let
   inherit (pkgs) lib;
-  whoamiImage = (import ./images.nix { inherit pkgs; }).vm-native-app.whoami;
+  whoamiImage = images.vm-native-app.whoami;
   lab = mkVmLab {
     overrides = {
       kubernetes.enable = false;
@@ -95,9 +96,8 @@ let
     instance: value:
     "curl -s --max-time 10 'http://127.0.0.1:9090/api/v1/query?query=up%7Bjob%3D%22node%22%2Cinstance%3D%22${instance}%22%7D' | jq -e '.data.result[0].value[1] == \"${value}\"' >/dev/null";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-no-kubernetes-multi";
-  nodeName = "tmaster";
   node = machine "tmaster";
   extraNodes = {
     tworker = machine "tworker";

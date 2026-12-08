@@ -1,14 +1,79 @@
 # NixOS VM tests: each boots real machines and runs a test from this directory.
 # CI runs each in its own job (.github/workflows/ci.yml lists them by name).
-# A test file asks for what it needs by name (tests/default.nix); the args
-# here are what differs between two tests from one file.
+# A test file asks for what it needs by name (tests/default.nix, and the
+# VM tests' own names below); the args here are what differs between two
+# tests from one file.
 {
   baseVars,
   callTest,
   pkgs,
+  testLib,
   variants,
-}:
+}@scope:
 
+let
+  inherit (pkgs) lib;
+  # What a VM test file can ask for by name, besides tests/default.nix's.
+  vmScope = {
+    # The VM tests' images by group (images.nix).
+    images = import ./images.nix { inherit pkgs; };
+    k = "k3s kubectl";
+    # testLib.mkVmTest with tmaster as the main machine and, given lab, its
+    # specialArgs for tmaster.
+    mkVmTest =
+      {
+        lab ? null,
+        ...
+      }@args:
+      testLib.mkVmTest (
+        {
+          nodeName = "tmaster";
+        }
+        // lib.optionalAttrs (lab != null) { specialArgs = lab.specialArgsFor "tmaster"; }
+        // removeAttrs args [ "lab" ]
+      );
+    # A module for a machine that switches between two labs' systems: its
+    # own is lab's (nixlabTest.<option> = value), and /etc/nixlab-test-<etc>
+    # is its system from to.lab (nixlabTest.<option> = to.value), with
+    # extraModules.
+    alsoSystem =
+      {
+        option,
+        value,
+        lab,
+        to,
+        etc,
+        name ? "tmaster",
+        extraModules ? [ ],
+      }:
+      { config, extendModules, ... }:
+      {
+        options.nixlabTest.${option} = lib.mkOption {
+          type = lib.types.str;
+          default = value;
+        };
+        config = {
+          _module.args = lib.mapAttrs (_: lib.mkDefault) (lab.specialArgsFor name);
+          environment.etc."nixlab-test-${etc}" = lib.mkIf (config.nixlabTest.${option} == value) {
+            source =
+              (extendModules {
+                modules = [
+                  {
+                    nixlabTest.${option} = to.value;
+                    _module.args = lib.mapAttrs (_: lib.mkForce) (to.lab.specialArgsFor name);
+                  }
+                ]
+                ++ extraModules;
+              }).config.system.build.toplevel;
+          };
+        };
+      };
+  };
+  # tests/default.nix's callTest, with vmScope's names too.
+  callTest =
+    file: args:
+    scope.callTest file (builtins.intersectAttrs (builtins.functionArgs (import file)) vmScope // args);
+in
 {
   # NixOS VM test: the real master boots, runs k3s, pushes secrets, installs
   # Argo CD and runs an app (tests/vm/cluster.nix).

@@ -10,14 +10,16 @@
 # k3s isn't under test here (native apps don't need it).
 {
   pkgs,
+  images,
+  alsoSystem,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
 }:
 
 let
   inherit (pkgs) lib;
-  inherit ((import ./images.nix { inherit pkgs; }).vm-app-backups) alpine;
+  inherit (images.vm-app-backups) alpine;
   # The same lab with the app on either node.
   labOn =
     node:
@@ -68,7 +70,7 @@ let
   # is its system in the second build (the app on tmaster).
   machine =
     name:
-    { config, extendModules, ... }:
+    { config, ... }:
     {
       imports = [
         (vmNode labs.tworker name {
@@ -79,41 +81,33 @@ let
             2048
           ];
         })
+        (alsoSystem {
+          inherit name;
+          option = "appOn";
+          value = "tworker";
+          lab = labs.tworker;
+          to = {
+            value = "tmaster";
+            lab = labs.tmaster;
+          };
+          etc = "moved";
+        })
       ];
-      options.nixlabTest.appOn = lib.mkOption {
-        type = lib.types.str;
-        default = "tworker";
-      };
-      config = {
-        _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.tworker.specialArgsFor name);
-        # Not under test: k3s, and the master's setup units that wait for it
-        # (they'd keep multi-user.target from being reached, and switching only
-        # starts new units wanted by active targets).
-        services.k3s.enable = lib.mkForce false;
-        modules.k8s.enable = lib.mkForce false;
-        system.switch.enable = true;
-        # Podman's image, offline, where the app runs in this build.
-        virtualisation.oci-containers.containers = lib.mkIf (config.nixlabTest.appOn == name) {
-          notes.imageFile = alpine;
-        };
-        environment.etc."nixlab-test-moved" = lib.mkIf (config.nixlabTest.appOn == "tworker") {
-          source =
-            (extendModules {
-              modules = [
-                {
-                  nixlabTest.appOn = "tmaster";
-                  _module.args = lib.mapAttrs (_: lib.mkForce) (labs.tmaster.specialArgsFor name);
-                }
-              ];
-            }).config.system.build.toplevel;
-        };
+      # Not under test: k3s, and the master's setup units that wait for it
+      # (they'd keep multi-user.target from being reached, and switching only
+      # starts new units wanted by active targets).
+      services.k3s.enable = lib.mkForce false;
+      modules.k8s.enable = lib.mkForce false;
+      system.switch.enable = true;
+      # Podman's image, offline, where the app runs in this build.
+      virtualisation.oci-containers.containers = lib.mkIf (config.nixlabTest.appOn == name) {
+        notes.imageFile = alpine;
       };
     };
   data = "/var/lib/nixlab/notes/data";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-nas-app";
-  nodeName = "tmaster";
   node = machine "tmaster";
   extraNodes.tworker = machine "tworker";
 

@@ -9,8 +9,11 @@
 #   Envoy listeners), and the Gateway uses the new class
 {
   pkgs,
+  images,
+  k,
+  alsoSystem,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   allLayersOff,
 }:
@@ -56,7 +59,7 @@ let
   # starts the pod network (a whole group takes most of the test's time).
   preloaded =
     let
-      group = (import ./images.nix { inherit pkgs; }).vm-cilium-bootstrap;
+      group = images.vm-cilium-bootstrap;
     in
     map (n: group.${n}) [
       "cilium"
@@ -72,32 +75,17 @@ let
       "ksops"
       "whoami"
     ];
-  k = "k3s kubectl";
   host = "whoami.yourdomain.example.com";
   answers = "curl -skf --max-time 10 --resolve ${host}:443:192.168.1.193 https://${host}/ | grep -c Hostname >/dev/null";
-  apps = "${k} -n argocd get applications -o custom-columns=A:.metadata.name,S:.status.sync.status,H:.status.health.status --no-headers";
-  settled = "${apps} >&2; [ $(${apps} | wc -l) -ge 2 ] && [ -z \"$(${apps} | grep -v 'Synced *Healthy')\" ]";
+  apps = repo.argoApps;
+  settled = repo.argoSettled;
   className = "${k} -n gateway-system get gateway nixlab -o jsonpath='{.spec.gatewayClassName}'";
 
-  serve = pkgs.writeShellScriptBin "nixlab-test-serve" ''
-    set -euo pipefail
-    export PATH=${
-      lib.makeBinPath (
-        with pkgs;
-        [
-          git
-          gnused
-          coreutils
-          findutils
-          rsync
-        ]
-      )
-    }
-    # -L: the render's app directories are symlinks into the store.
-    rsync -aL --delete --exclude .git "$1"/ /run/rendered/ && chmod -R u+w /run/rendered
-    find /run/rendered -name '*.yaml' -exec sed -i -E 's/@sha256:[0-9a-f]{64}//' {} +
-    cd /run/rendered && git add -A && git -c user.email=ci@test -c user.name=ci commit -qm "render $1" && git push -q /srv/git/rendered.git k8s-rendered
-  '';
+  repo = import ./rendered-repo.nix {
+    inherit pkgs;
+    env = envOf "traefik";
+    before = [ "argocd-bootstrap.service" ];
+  };
 
   switchTo =
     impl: system:
@@ -132,11 +120,10 @@ let
       timeout = 600;
     };
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-gateway-switch";
-  nodeName = "tmaster";
   node =
-    { config, extendModules, ... }:
+    { ... }:
     {
       imports = [
         (vmNode labs.traefik "tmaster" {
@@ -146,54 +133,25 @@ testLib.mkVmTest {
           persist = 8192;
           images = preloaded;
         })
-      ];
-      options.nixlabTest.impl = lib.mkOption {
-        type = lib.types.str;
-        default = "traefik";
-      };
-      config = {
-        _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.traefik.specialArgsFor "tmaster");
-        modules.k8s.stripImageDigests = true;
-        system.switch.enable = true;
-        environment.systemPackages = [
-          pkgs.curl
-          serve
-        ];
-
-        systemd.services.rendered-repo = {
-          wantedBy = [ "multi-user.target" ];
-          before = [ "argocd-bootstrap.service" ];
-          path = with pkgs; [
-            git
-            gnused
-            python3
-          ];
-          restartIfChanged = false;
-          script = ''
-            rm -rf /run/rendered /srv/git; mkdir -p /run/rendered /srv/git
-            cp -rL ${envOf "traefik"}/. /run/rendered/ && chmod -R u+w /run/rendered
-            find /run/rendered -name '*.yaml' -exec sed -i -E 's/@sha256:[0-9a-f]{64}//' {} +
-            cd /run/rendered
-            git init -q -b k8s-rendered && git add -A
-            git -c user.email=ci@test -c user.name=ci commit -qm render
-            git clone -q --bare /run/rendered /srv/git/rendered.git
-            exec python3 ${./git-http.py} /srv/git 8000
-          '';
-        };
-
+        repo.module
         # The same machine with ingress.implementation = "cilium".
-        environment.etc."nixlab-test-cilium" = lib.mkIf (config.nixlabTest.impl == "traefik") {
-          source =
-            (extendModules {
-              modules = [
-                {
-                  nixlabTest.impl = "cilium";
-                  _module.args = lib.mapAttrs (_: lib.mkForce) (labs.cilium.specialArgsFor "tmaster");
-                }
-              ];
-            }).config.system.build.toplevel;
-        };
-      };
+        (alsoSystem {
+          option = "impl";
+          value = "traefik";
+          lab = labs.traefik;
+          to = {
+            value = "cilium";
+            lab = labs.cilium;
+          };
+          etc = "cilium";
+        })
+      ];
+      modules.k8s.stripImageDigests = true;
+      system.switch.enable = true;
+      environment.systemPackages = [
+        pkgs.curl
+        repo.serve
+      ];
     };
 
   subtests = [

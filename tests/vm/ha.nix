@@ -7,18 +7,18 @@
 #   scheduled and starts
 {
   pkgs,
+  images,
+  k,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   haOverrides,
 }:
 
 let
-  images = import ./images.nix { inherit pkgs; };
   lab = mkVmLab {
     overrides = haOverrides;
   };
-  k = "k3s kubectl";
   # Each machine is a real node configuration. nixlab passes the hostname as a
   # module argument, so each machine gets its own (instead of the test's
   # shared specialArgs).
@@ -45,9 +45,8 @@ let
     n:
     "[ \"$(${k} get nodes -l node-role.kubernetes.io/etcd=true --no-headers | grep -cw Ready)\" = ${toString n} ]";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-ha";
-  nodeName = "tmaster";
   node = machine "tmaster";
   extraNodes = {
     tmaster2 = machine "tmaster2";
