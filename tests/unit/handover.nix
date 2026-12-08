@@ -366,7 +366,7 @@ in
         esac
       '';
       ssh = pkgs.writeShellScriptBin "fake-ssh" ''
-        cmd="''${@: -1}"
+        cmd="$(${testLib.sshCommand} "''${@: -1}")"
         case "$cmd" in
           *nixos-upgrade*)
             printf 'success Thu 2026-11-26 03:30:00 UTC\n0\n?\n'

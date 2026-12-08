@@ -36,6 +36,7 @@ let
       installerImage = installerStub;
     }).reinstall;
   fakeSsh = pkgs.writeShellScript "fake-ssh" ''
+    set -- "''${@:1:$#-1}" "$(${testLib.sshCommand} "''${@: -1}")"
     echo "$*" >> "$HOME/ssh.log"
     case "$*" in
       *grub-probe*) echo cryptodisk ;;
@@ -49,7 +50,7 @@ let
   # Where the run stops: building iPXE (no Nix in the sandbox).
   fakeNix = pkgs.writeShellScriptBin "nix" ''echo "nix $*" >> "$HOME/ssh.log"; exit 3'';
 in
-{
+testLib.withFishLogin [ "tool-reinstall" ] {
   tool-reinstall = testLib.mkSandboxTest {
     name = "reinstall";
     runtimeInputs = [

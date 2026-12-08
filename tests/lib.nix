@@ -108,6 +108,90 @@ let
       ''
     else
       throw "step not supported outside VM tests: ${builtins.toJSON step}";
+
+  sandboxTest =
+    {
+      name,
+      runtimeInputs ? [ ],
+      setup ? "",
+      steps,
+    }@args:
+    pkgs.runCommand "test-${name}"
+      {
+        nativeBuildInputs = runtimeInputs;
+        passthru.fishLogin = sandboxTest (fishLogin args);
+      }
+      ''
+        set -uo pipefail
+        export HOME=$TMPDIR/home; mkdir -p "$HOME"
+        failures=0
+        pass() { printf 'PASS %s\n' "$1"; }
+        fail() { printf 'FAIL %s\n' "$1"; failures=$((failures + 1)); }
+        ${setup}
+        # The steps count failures themselves: one mustn't end the build (the
+        # builder runs with set -e).
+        set +e
+        ${lib.concatMapStrings shellStep steps}
+        if [[ $failures -gt 0 ]]; then echo "$failures step(s) failed"; exit 1; fi
+        touch $out
+      '';
+
+  sshCommand = pkgs.writeShellScript "ssh-command" ''
+    c=$1
+    case $c in
+      "bash -c 'eval \"\$(printf %s "*" | base64 -d)\"'")
+        b=''${c#*printf %s }
+        printf '%s' "''${b%% | base64 -d*}" | ${pkgs.coreutils}/bin/base64 -d
+        ;;
+      *) printf '%s' "$c" ;;
+    esac
+  '';
+
+  # A sandbox test again, the nodes' login shell fish: ssh's line goes to
+  # fish (fishSsh), which runs it as the node would. A line that isn't the
+  # tools' bash wrapper is recorded ($HOME/fish-unwrapped) and fails the
+  # test; the wrapper's bash (fishBash) hands the command it decodes to the
+  # test's own stand-in ssh, which answers as before.
+  fishLogin =
+    args:
+    args
+    // {
+      name = "${args.name}-fish";
+      setup = ''
+        ${args.setup or ""}
+        export NIXLAB_FISH_NODE=$NIXLAB_SSH NIXLAB_SSH=${fishSsh}
+      '';
+      steps = args.steps ++ [
+        {
+          desc = "fish ran every command it got, each a line for bash";
+          succeed = "if [ -e $HOME/fish-unwrapped ]; then cat $HOME/fish-unwrapped; exit 1; fi; [ -s $HOME/fish-ran ]";
+        }
+      ];
+    };
+  fishSsh = pkgs.writeShellScript "fish-ssh" ''
+    line=''${*: -1}
+    case $line in
+      "bash -c 'eval \"\$(printf %s "*" | base64 -d)\"'") ;;
+      *) printf '%s\n' "$line" >> "$HOME/fish-unwrapped" ;;
+    esac
+    NIXLAB_FISH_ARGS=$(printf '%q ' "''${@:1:$#-1}")
+    export NIXLAB_FISH_ARGS NIXLAB_FISH_PATH=$PATH PATH=${fishBash}/bin:$PATH
+    exec ${pkgs.fish}/bin/fish --no-config -c "$line"
+  '';
+  # The bash fish starts for the wrapper: the command, decoded by a real
+  # bash from the wrapper's own words, goes to the test's stand-in ssh
+  # ($NIXLAB_FISH_NODE, with ssh's arguments), stdin and exit status too.
+  fishBash = pkgs.writeShellScriptBin "bash" ''
+    export PATH=$NIXLAB_FISH_PATH
+    echo "bash $*" >> "$HOME/fish-ran"
+    if [[ $# != 2 || $1 != -c || $2 != 'eval "$(printf %s '*' | base64 -d)"' ]]; then
+      printf 'bash %s\n' "$*" >> "$HOME/fish-unwrapped"
+      exit 98
+    fi
+    script=$(${pkgs.bash}/bin/bash -c "printf %s ''${2#eval }")
+    eval "args=($NIXLAB_FISH_ARGS)"
+    exec $NIXLAB_FISH_NODE "''${args[@]}" "$script"
+  '';
 in
 {
   # A NixOS VM test. subtests: [ { name; steps = [ ... ]; } ].
@@ -173,27 +257,24 @@ in
 
   # A test that runs commands in the build sandbox (no network, a throwaway
   # $HOME). runtimeInputs: packages on PATH. setup: commands run first.
-  mkSandboxTest =
-    {
-      name,
-      runtimeInputs ? [ ],
-      setup ? "",
-      steps,
-    }:
-    pkgs.runCommand "test-${name}" { nativeBuildInputs = runtimeInputs; } ''
-      set -uo pipefail
-      export HOME=$TMPDIR/home; mkdir -p "$HOME"
-      failures=0
-      pass() { printf 'PASS %s\n' "$1"; }
-      fail() { printf 'FAIL %s\n' "$1"; failures=$((failures + 1)); }
-      ${setup}
-      # The steps count failures themselves: one mustn't end the build (the
-      # builder runs with set -e).
-      set +e
-      ${lib.concatMapStrings shellStep steps}
-      if [[ $failures -gt 0 ]]; then echo "$failures step(s) failed"; exit 1; fi
-      touch $out
-    '';
+  # Its .fishLogin: the same test with fish as the nodes' login shell
+  # (fishLogin, below; withFishLogin makes it a check).
+  mkSandboxTest = sandboxTest;
+
+  # Checks, and the fish variant (<name>-fish) of the named ones:
+  # withFishLogin [ "tool-status" ] { tool-status = mkSandboxTest { ... }; }
+  withFishLogin =
+    names: checks:
+    checks // lib.listToAttrs (map (n: lib.nameValuePair "${n}-fish" checks.${n}.fishLogin) names);
+
+  # For a stand-in ssh: the command a tool sent it (its last argument), as
+  # the tool wrote it. The tools send bash -c 'eval "$(printf %s <base64> |
+  # base64 -d)"' (remote_line, tools/default.nix), which this decodes;
+  # anything else comes back as it is. cmd=$(${sshCommand} "${@: -1}")
+  inherit sshCommand;
+  # A stand-in ssh whose node has fish as its login shell, really running
+  # what it's sent (fishLogin). NIXLAB_FISH_NODE: the stand-in that answers.
+  inherit fishSsh;
 
   # A check that passes when every assertion holds, and otherwise fails with
   # the messages of those that don't.
