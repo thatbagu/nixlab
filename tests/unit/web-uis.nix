@@ -22,6 +22,14 @@
 let
   domain = "yourdomain.example.com";
   host = name: "${name}.${domain}";
+  # The VPN-only hosts, from core/gateway (what ExternalDNS and the edge proxy read).
+  vpnHostsOf =
+    lab:
+    ((import ../../modules/core/gateway { inherit lib; }).for {
+      inherit (lab.vars._nixlab) derived;
+      nixidy = lab.nixidyEnv.config;
+      userVars = lab.vars;
+    }).vpnHosts;
   unauthenticated = [
     "longhorn"
     "prometheus"
@@ -383,7 +391,7 @@ in
         routeIn labs.default "longhorn-ui" "longhorn" == null
         && (exposureOf labs.default "longhorn-system/longhorn").exposure == "vpn"
         && (exposureOf labs.default "longhorn-system/longhorn").vpnGroups == [ "admin" ]
-        && lib.elem (host "longhorn") labs.default.nixidyEnv.config.nixlab.gateway.vpnHosts
+        && lib.elem (host "longhorn") (vpnHostsOf labs.default)
         && !(lib.elem (host "longhorn") labs.default.nixidyEnv.config.nixlab.gateway.hosts)
       ) "without single sign-on, Longhorn's: no gateway route, served by the VPN to the admin group")
       (is (lib.hasInfix "@vpn_users remote_ip 10.0.100.2\n" (
@@ -700,7 +708,7 @@ in
             h:
             lib.all (l: l.protocol == "HTTPS") (lib.filter (l: (l.hostname or null) == h) listeners)
             && !(lib.elem h ssoLab.nixidyEnv.config.nixlab.gateway.passthroughHosts)
-            && !(lib.elem h ssoLab.nixidyEnv.config.nixlab.gateway.vpnHosts)
+            && !(lib.elem h (vpnHostsOf ssoLab))
           ) protectedHosts
         )
         "their listeners are HTTPS ones (no TLS passthrough around the gateway), and the VPN doesn't serve them either"

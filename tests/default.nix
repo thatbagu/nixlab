@@ -91,7 +91,8 @@ let
   ) labs;
 
   # Every variant's master evaluates (forcing the whole configuration without
-  # building it); the default master and worker build completely.
+  # building it); the default master and worker build completely (host-*,
+  # so the default lab has no eval- check).
   evals = lib.mapAttrs' (
     name: lab:
     lib.nameValuePair "eval-${name}"
@@ -102,7 +103,7 @@ let
           builtins.unsafeDiscardStringContext (master lab).system.build.toplevel.drvPath
         )
       )
-  ) labs;
+  ) (removeAttrs labs [ "default" ]);
   hosts = {
     host-master = labs.default.nixosConfigurations.tmaster.config.system.build.toplevel;
     host-worker = labs.default.nixosConfigurations.tworker.config.system.build.toplevel;

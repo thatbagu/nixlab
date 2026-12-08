@@ -1,4 +1,4 @@
-# Single sign-on (Authelia, LLDAP and the apps that log in through them).
+# Single sign-on (Dex and the apps that log in through it).
 {
   baseVars,
   expect,
@@ -182,7 +182,6 @@
         name:
         (oci.system {
           inherit pkgs;
-          stateVersion = "26.05";
           nixos = c.imageNixosOf name (settings name);
         }).config;
       unit = name: u: (system name).systemd.services.${u};

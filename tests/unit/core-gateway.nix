@@ -407,15 +407,13 @@ in
         .spec.service.loadBalancerSourceRanges == (gwOf labs.cilium-gateway).lanSources
       ) "Cilium's lan Gateway lets in the lan sources")
       (is (
-        labs.exposure.nixidyEnv.config.nixlab.gateway.vpnHosts == exposure.vpnHosts
-        &&
-          exposure.vpnHosts == [
-            (host "fam")
-            # Longhorn's UI, without single sign-on (web-uis.nix).
-            (host "longhorn")
-            (host "natvpn")
-            (host "vault")
-          ]
+        exposure.vpnHosts == [
+          (host "fam")
+          # Longhorn's UI, without single sign-on (web-uis.nix).
+          (host "longhorn")
+          (host "natvpn")
+          (host "vault")
+        ]
       ) "the VPN-only hosts the platform keeps out of the gateway (ExternalDNS, the edge proxy)")
     ]
     ++ kubeRendered "exposure" labs.exposure

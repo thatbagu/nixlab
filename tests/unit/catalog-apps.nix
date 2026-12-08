@@ -124,7 +124,6 @@
       image =
         (oci.system {
           inherit pkgs;
-          stateVersion = "26.05";
           nixos = c.imageNixosOf "nextcloud" settings;
         }).config;
       units = image.systemd.services;
@@ -291,7 +290,9 @@
           && lib.any (
             v: v.name == "sso" && v.secret.secretName == "sso-nextcloud"
           ) deployment.spec.template.spec.volumes
-          && lib.elem "nextcloud.yourdomain.example.com" lab.nixidyEnv.config.nixlab.gateway.vpnHosts
+          && lib.any (e: e.exposure == "vpn" && lib.elem "nextcloud.yourdomain.example.com" e.hosts) (
+            lib.attrValues lab.nixidyEnv.config.nixlab.gateway.exposures
+          )
         )
         "on Kubernetes: a pod on its port with its three volumes and its client secret, served only through the VPN"
       )
@@ -341,7 +342,6 @@
       image =
         (oci.system {
           inherit pkgs;
-          stateVersion = "26.05";
           nixos = c.imageNixosOf "nextcloud" settings;
         }).config;
       units = image.systemd.services;

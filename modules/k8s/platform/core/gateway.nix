@@ -496,21 +496,12 @@ in
       default = [ ];
       description = "Hostnames the gateway serves over HTTPS (each gets a listener and a certificate).";
     };
-    vpnHosts = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      readOnly = true;
-      internal = true;
-      description = "The vpn apps' hostnames (exposure = \"vpn\"): served by the VPN, resolved to it by Pi-hole, refused by the edge proxy, kept out of ExternalDNS.";
-    };
     passthroughHosts = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
       description = "Hostnames whose TLS the gateway passes through to a TLSRoute's backend.";
     };
   };
-
-  # (The routes' vpn names: core/gateway/.)
-  config.nixlab.gateway.vpnHosts = shared.vpnHosts;
 
   # Cilium's gateway (ingress.implementation = "cilium"): the
   # Gateway and its routes, plus the Gateway API CRDs.

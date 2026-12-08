@@ -5,12 +5,9 @@
   # A string as words, as a shell or systemd reads it: separated by spaces
   # (tabs, newlines), except inside "..." or '...' (the quotes removed; a
   # backslash keeps the next character as it is): "A=b c" D=e. With an
-  # unterminated quote: onUnterminated if given (a throw, say), else the
-  # words so far.
+  # unterminated quote: onUnterminated (a throw, say).
   words =
-    {
-      onUnterminated ? null,
-    }:
+    { onUnterminated }:
     v:
     let
       step =
@@ -61,10 +58,7 @@
         started = false;
       } (lib.stringToCharacters (toString v));
     in
-    if end.quote != null && onUnterminated != null then
-      onUnterminated
-    else
-      end.words ++ lib.optional end.started end.cur;
+    if end.quote != null then onUnterminated else end.words ++ lib.optional end.started end.cur;
 
   # A string split at the first sep: { name; value; } ("a=b=c" on "=":
   # a and b=c), value "" without sep. (With splitString: it keeps the
