@@ -387,6 +387,7 @@
         && c.kinds.chartdemo == "chart"
         && c.kinds.vaultwarden == "image"
         && c.kinds.jellyfin == "nixos-image"
+        && c.kinds.uptime-kuma == "image"
         && c.kinds."telegram-proxy" == "module"
         && c.runtimesOf c.entries.chartdemo == [ "kubernetes" ]
       ) "an entry's Kubernetes side is its image, its chart, its NixOS image, or a platform module")
@@ -622,7 +623,6 @@
           "forgejo"
           "jellyfin"
           "nextcloud"
-          "uptime-kuma"
         ]
       ) "nixlab's entries without a Kubernetes side of their own")
       (is (bad == { }) "none uses a unit setting the pod can't apply: ${builtins.toJSON bad}")

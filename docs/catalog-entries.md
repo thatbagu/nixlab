@@ -24,7 +24,7 @@ nixlab's own entries are in `catalog/` in nixlab. Yours go in your repo's `catal
 
 Everything else is optional. Either side alone works too: an entry with only `native` runs natively, and on Kubernetes only as a fallback its users opt into per app (`apps.<name>.nixosImage = true`: its NixOS configuration booted under systemd in a pod, a *NixOS image*; the Runs column says `NixOS image`); an entry with only `kubernetes` runs only there. A NixOS image gets a new tag when the entry's file changes, or any file in its directory.
 
-A NixOS image runs real systemd without privileges, so a unit can't use what needs a mount namespace (`DynamicUser`, `TemporaryFileSystem`, `BindPaths` onto another path, `RootDirectory`/`RootImage`, `MountImages`, extensions): the build refuses it, naming the unit and the setting, and `catalog-nixos-images` checks nixlab's entries. If the NixOS module uses one, give it a static user on Kubernetes in `native.extra` (as `catalog/uptime-kuma.nix` does: `app.runtime` says where it runs). Prefer a real `kubernetes` side when the app has an official image or chart: then the opt-in isn't needed (and is ignored, with a warning).
+A NixOS image runs real systemd without privileges, so a unit can't use what needs a mount namespace (`DynamicUser`, `TemporaryFileSystem`, `BindPaths` onto another path, `RootDirectory`/`RootImage`, `MountImages`, extensions): the build refuses it, naming the unit and the setting, and `catalog-nixos-images` checks nixlab's entries. If the NixOS module uses one, give it a static user on Kubernetes in `native.extra` (`app.runtime` says where it runs). Prefer a real `kubernetes` side when the app has an official image or chart: then the opt-in isn't needed (and is ignored, with a warning).
 
 ## The format
 
@@ -45,7 +45,7 @@ An entry can also be a function `{ lib, ... }: { ... }`, for `lib.mkOption` and 
 
 ### The Kubernetes side
 
-**An image** maps onto `nixlab.webApp`: `image` plus any of its arguments (`port`, default the native one; `env`, `secretEnv`, `secrets`, `args`, `command`, `resources`, `runAsUser`, `container`, ...). Its volumes are its native `state`, at the paths `stateMap` gives (or say them with `state = { "/data" = "1Gi"; }`), backed up except `noBackup`. nixlab's `catalog/vaultwarden.nix` is one: its official image (pinned in `pins/images.nix`) as an unprivileged user, with the settings its NixOS form has, and its parity.
+**An image** maps onto `nixlab.webApp`: `image` plus any of its arguments (`port`, default the native one; `env`, `secretEnv`, `secrets`, `args`, `command`, `resources`, `runAsUser`, `container`, ...). Its volumes are its native `state`, at the paths `stateMap` gives (or say them with `state = { "/data" = "1Gi"; }`), backed up except `noBackup`. nixlab's `catalog/vaultwarden.nix` is one: its official image (pinned in `pins/images.nix`) as an unprivileged user, with the settings its NixOS form has, and its parity. So is `catalog/uptime-kuma.nix`, which also makes the app's admin account at its first start, the same way on both sides (natively before its unit starts, on Kubernetes in an init container).
 
 **A chart** maps onto `nixlab.chartApp`: `chart` is a pin in `charts/` (`"<repo>/<chart>"`, nixlab's or yours: see [Adding Helm charts](./adding-charts.md)) or the pin itself (`{ repo; chart; version; chartHash; }`), with `values`, `service` and `port` (the chart's Service the route goes to, default `<name>` and 80), `backupClaims` (the claims it makes, for per-app backups), `secrets` and `extraResources`.
 
