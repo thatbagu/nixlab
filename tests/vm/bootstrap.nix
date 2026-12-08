@@ -87,8 +87,9 @@ let
   # only the CA from ca.<domain> (/tmp/ca.crt), with a cookie jar ($JAR,
   # /tmp/jar by default), the lab's hosts at the gateway and the provider
   # at the VPN's server address. Follows redirects (not with --no-follow),
-  # each hop on stderr; prints the last response's code, its URL and where
-  # it redirects to (if it does), its body in /tmp/body.
+  # granting Dex's approval page as a user would, each hop on stderr;
+  # prints the last response's code, its URL and where it redirects to (if
+  # it does), its body in /tmp/body.
   uiGet = pkgs.writeShellApplication {
     name = "ui-get";
     runtimeInputs = [ pkgs.curl ];
@@ -108,11 +109,18 @@ let
             "ca"
           ]
         } --resolve auth.${domain}:443:${vpnServer} "$@")
+      approve=()
       for _ in $(seq 12); do
-        r=$("''${c[@]}" "$url")
+        r=$("''${c[@]}" "''${approve[@]}" "$url")
         code=''${r%% *} next=''${r#* }
-        echo "$code $url -> ''${next:--}" >&2
-        if [[ -n $follow && $code == 30[12378] && -n $next ]]; then url=$next; continue; fi
+        echo "$code $url ''${approve[*]} -> ''${next:--}" >&2
+        if [[ -n $follow && $code == 30[12378] && -n $next ]]; then url=$next approve=(); continue; fi
+        # Dex's approval page (oauth2-proxy asks for it: approval_prompt=force):
+        # grant it, as its form's button does.
+        if [[ -n $follow && $code == 200 && $url == "https://auth.${domain}/approval?"* && ''${#approve[@]} == 0 ]]; then
+          approve=(-d approval=approve)
+          continue
+        fi
         echo "$code $url $next"
         exit 0
       done
