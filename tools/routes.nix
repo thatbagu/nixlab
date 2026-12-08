@@ -1,35 +1,22 @@
-# nix run .#routes [--json]: every app reachable over HTTPS, from your
-# repository's render: host, who reaches it (exposure: public, lan, vpn), app,
-# where it runs (Kubernetes, a NixOS image there, or a node), its volumes and
-# whether they're backed up. Offline: it reads no cluster.
+# nixlab routes [--json]: what nixlab status --offline prints (the routes
+# table: tools/routes-table.nix), kept under its old name so scripts keep
+# working.
 {
   pkgs,
-  lib,
   mkTool,
   appsData ? null,
   ...
 }:
 
+let
+  table = import ./routes-table.nix { inherit pkgs appsData; };
+in
 mkTool {
   name = "routes";
-  runtimeInputs = with pkgs; [
-    jq
-    util-linux
-  ];
+  inherit (table) runtimeInputs;
   text = ''
-    data=''${NIXLAB_APPS_DATA:-${
-      if appsData == null then "" else pkgs.writeText "nixlab-apps.json" (builtins.toJSON appsData)
-    }}
-    [[ -n "$data" ]] || { echo "routes needs your lab's render (run it from your homelab repo)." >&2; exit 1; }
-    if [[ "''${1:-}" == --json ]]; then jq '.routes' "$data"; exit; fi
-    {
-      echo "HOST	REACH	APP	RUNS ON	DATA"
-      jq -r '.routes | sort_by(.hosts[0] // "") | .[] |
-        (.hosts | join(",")) + "\t" + (.exposure // "-") + "\t" + .app + "\t" +
-        (if .runtime == "native" then "node " + .node
-         elif .kind == "nixos-image" then "kubernetes (NixOS image)" else "kubernetes" end) + "\t" +
-        (if (.volumes | length) == 0 then "-"
-         else "\(.volumes | length) volume(s), " + (if .backedUp then "backed up" else "NOT backed up" end) end)' "$data"
-    } | column -t -s $'\t'
+    ${table.shell}
+    echo "(nixlab routes is nixlab status --offline now: the same list.)" >&2
+    routes_table "$@"
   '';
 }

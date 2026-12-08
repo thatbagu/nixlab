@@ -5,61 +5,36 @@
 # checks; only where each runtime reaches an app differs (its Service, or
 # its node and port), and both lead to the same app.
 {
+  catalogKube,
+  coreInputs,
+  coreParity,
   expect,
   is,
   labs,
   lib,
   master,
   mkTestLab,
+  twins,
   variants,
 }:
 
 let
   coreStatus = import ../../modules/core/status { inherit lib; };
-  statusOf =
-    lab:
-    coreStatus.for {
-      inherit (lab.vars._nixlab) derived;
-      nixidy = lab.nixidyEnv.config;
-      userVars = lab.vars;
-    };
+  statusOf = lab: coreStatus.for (coreInputs lab);
 
   # The pairs, as for the lab's DNS (core-dns.nix): one lab natively and on
   # Kubernetes (kubernetes.enable flipped). The catalog's apps (Jellyfin,
-  # Uptime Kuma, Vaultwarden VPN-only) and the status page, on one
-  # machine...
-  catalogApps = [
-    "jellyfin"
-    "uptime-kuma"
-    "vaultwarden"
-  ];
-  catalogKube = mkTestLab (
-    lib.recursiveUpdate variants.catalog {
-      overrides = {
-        kubernetes.enable = true;
-        apps = lib.genAttrs catalogApps (_: {
-          nixosImage = true;
-          fresh = true;
-        });
-      };
-    }
-  );
-  # ...and two machines' native apps (one on the worker), with the status
-  # page (native apps are monitored by Kubernetes' Gatus too, through their
+  # Uptime Kuma, Vaultwarden VPN-only) and the status page, on one machine;
+  # and two machines' native apps (one on the worker), with the status page
+  # (native apps are monitored by Kubernetes' Gatus too, through their
   # Service).
-  multiNative = mkTestLab variants.no-kubernetes-multi;
-  multiKube = mkTestLab (
-    lib.recursiveUpdate variants.no-kubernetes-multi { overrides.kubernetes.enable = true; }
-  );
+  multi = twins variants.no-kubernetes-multi;
   pairs = {
     catalog = {
       native = labs.catalog;
       kube = catalogKube;
     };
-    multi = {
-      native = multiNative;
-      kube = multiKube;
-    };
+    inherit multi;
   };
 
   # What each runtime's Gatus is given, read from the render: natively the
@@ -193,14 +168,15 @@ let
 in
 {
   core-status = expect "core-status" (
-    [
-      (is (lib.all (impl: lib.all (f: impl ? ${f}) coreStatus.interface) (
-        lib.attrValues coreStatus.implementations
-      )) "every status page implementation provides the whole interface (core/status/default.nix)")
-      (is (
-        (statusOf labs.status-page).name == coreStatus.implementations.kubernetes.name
-        && (statusOf labs.catalog).name == coreStatus.implementations.native.name
-      ) "the runtime picks the implementation: Kubernetes, or natively")
+    coreParity {
+      core = coreStatus;
+      what = "status page";
+      dir = "status";
+      of = statusOf;
+      kube = labs.status-page;
+      native = labs.catalog;
+    }
+    ++ [
       (is (
         !(statusOf labs.default).enable && !(statusOf labs.no-kubernetes).enable
       ) "off by default, on both runtimes")
@@ -275,11 +251,34 @@ in
         "catalog lab (native): the apps on the gateway's node at localhost, at their health paths; Caddy serves the page from Gatus' address"
       )
       (is (
-        map (e: e.target) (statusOf multiNative).endpoints == [
+        map (e: e.target) (statusOf multi.native).endpoints == [
           "192.168.1.11:8081"
           "127.0.0.1:8080"
         ]
       ) "two machines (native): the worker's app at the worker's address")
+      (
+        let
+          lab = mkTestLab (
+            lib.recursiveUpdate variants.status-page {
+              overrides.monitoring = {
+                enable = true;
+                flavor = "full";
+              };
+            }
+          );
+          hosts = map (e: e.host) (statusOf lab).endpoints;
+          gw = lab.nixidyEnv.config.nixlab.gateway;
+        in
+        is
+          (
+            lib.elem "whoami.yourdomain.example.com" hosts
+            && !(lib.elem "grafana.yourdomain.example.com" hosts)
+            && !(lib.elem "pihole.home" hosts)
+            && lib.elem "grafana.yourdomain.example.com" gw.hosts
+            && !(lib.elem "pihole.home" gw.hosts)
+          )
+          "Kubernetes: the gateway's routes are the one list: the status page monitors the apps' (not Grafana's or Pi-hole's), the Gateway gets a listener for every HTTPS one (Grafana's, not Pi-hole's LAN names)"
+      )
       (is
         (
           !(statusOf (

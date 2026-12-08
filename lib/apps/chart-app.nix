@@ -28,6 +28,7 @@
   exposure ? null, # as nixlab.webApp's
   vpnGroups ? null, # as nixlab.webApp's
   allowFrom ? [ ], # as nixlab.webApp's
+  calls ? [ ], # as nixlab.webApp's
   isolation ? true, # as nixlab.webApp's
 }:
 let
@@ -51,7 +52,7 @@ in
     helm.releases.${name} = { inherit chart values; };
     yamls = map builtins.toJSON (
       routing.objects
-      ++ isolate {
+      ++ isolate.policies {
         inherit
           name
           namespace
@@ -64,6 +65,14 @@ in
     );
   };
   nixlab.gateway = routing.gateway;
-  nixlab.routes = routing.routes;
+  nixlab.isolation = isolate.entry {
+    inherit
+      name
+      namespace
+      isolation
+      allowFrom
+      calls
+      ;
+  };
   nixlab.backupVolumes = map (claim: { inherit namespace claim; }) backupClaims;
 }

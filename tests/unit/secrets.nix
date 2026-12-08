@@ -17,6 +17,7 @@
   secretsScriptOf,
   testLabArgs,
   testSecrets,
+  whoamiApp,
 }:
 
 {
@@ -313,10 +314,7 @@
               extraAppModules = [
                 (
                   { nixlab, ... }:
-                  nixlab.webApp {
-                    name = "shop";
-                    image = "docker.io/traefik/whoami:v1.11.0";
-                    port = 80;
+                  whoamiApp nixlab "shop" {
                     storage."/data" = "1Gi";
                     secrets.shop-credentials.api-key = {
                       generate = 32;

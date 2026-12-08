@@ -28,6 +28,12 @@ rec {
       zones = lib.unique (map (r: r.zone) records);
       zoneVar = zone: "ZONE_ID_${toString (lib.lists.findFirstIndex (z: z == zone) 0 zones)}";
       namesIn = zone: map (r: r.name) (lib.filter (r: r.zone == zone) records);
+      # Every call gives up: 10 s to connect, 30 s in all (one hung
+      # connection would hold the run, and with it every later one). Those
+      # that change nothing twice (reads, PATCH, DELETE) are tried 3 times;
+      # a POST isn't (a lost answer would create the record twice).
+      curl = "curl -sf --connect-timeout 10 --max-time 30";
+      curlRetried = "${curl} --retry 2";
     in
     ''
       CF_TOKEN=$(cat ${tokenFile})
@@ -45,13 +51,13 @@ rec {
           ''
         else
           ''
-            CURRENT_IP=$(curl -sf https://api.ipify.org)
+            CURRENT_IP=$(${curlRetried} https://api.ipify.org)
           ''
       }
       echo "Public IP: $CURRENT_IP"
 
       get_zone_id() {
-        ZONE_ID=$(curl -sf \
+        ZONE_ID=$(${curlRetried} \
           "https://api.cloudflare.com/client/v4/zones?name=$1" \
           -H "Authorization: Bearer $CF_TOKEN" | jq -r '.result[0].id')
         if [ -z "$ZONE_ID" ] || [ "$ZONE_ID" = "null" ]; then
@@ -69,7 +75,7 @@ rec {
         IP="''${4:-$CURRENT_IP}"
 
         # A failed lookup isn't "no record": creating one would duplicate it.
-        RECORD=$(curl -sf \
+        RECORD=$(${curlRetried} \
           "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?type=A&name=$DOMAIN" \
           -H "Authorization: Bearer $CF_TOKEN") \
           && echo "$RECORD" | jq -e '.success' > /dev/null \
@@ -88,14 +94,14 @@ rec {
         fi
 
         if [ "$RECORD_ID" = "null" ] || [ -z "$RECORD_ID" ]; then
-          curl -sf -X POST \
+          ${curl} -X POST \
             "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records" \
             -H "Authorization: Bearer $CF_TOKEN" \
             -H "Content-Type: application/json" \
             -d "{\"type\":\"A\",\"name\":\"$DOMAIN\",\"content\":\"$IP\",\"ttl\":60,\"proxied\":$PROXIED,\"comment\":\"$COMMENT\"}" \
             | jq -e '.success' > /dev/null || { echo "ERROR: Failed to create A record for $DOMAIN" >&2; return 1; }
         else
-          curl -sf -X PATCH \
+          ${curlRetried} -X PATCH \
             "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records/$RECORD_ID" \
             -H "Authorization: Bearer $CF_TOKEN" \
             -H "Content-Type: application/json" \
@@ -115,7 +121,7 @@ rec {
         PAGE=1
         STALE=""
         while :; do
-          LIST=$(curl -sf \
+          LIST=$(${curlRetried} \
             "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records?type=A&per_page=100&page=$PAGE" \
             -H "Authorization: Bearer $CF_TOKEN") \
             && echo "$LIST" | jq -e '.success' > /dev/null \
@@ -127,7 +133,7 @@ rec {
         done
         RC=0
         for S in $STALE; do
-          curl -sf -X DELETE \
+          ${curlRetried} -X DELETE \
             "https://api.cloudflare.com/client/v4/zones/$ZONE_ID/dns_records/''${S%%=*}" \
             -H "Authorization: Bearer $CF_TOKEN" \
             | jq -e '.success' > /dev/null \

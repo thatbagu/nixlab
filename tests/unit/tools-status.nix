@@ -1,5 +1,4 @@
-# What the commands report about a lab: nixlab status, routes, and exec
-# into an app.
+# What the commands report about a lab: nixlab status, routes, logs and ca.
 {
   baseVars,
   is,
@@ -44,6 +43,13 @@
             printf 'success Thu 2026-11-26 03:30:00 UTC\n0\n'
             printf 'system-42-link /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos-system-x-26.05 26.05.20261120.abcdef (Yarara)\n'
             if [[ "$host" == *tmaster* ]]; then printf 'abcdef1234567890 done\n'; fi
+            # Connections isolation refused in the last hour (ulogd's log).
+            if [[ "$cmd" == *ulogd* ]]; then
+              if [[ "$host" == *tmaster* ]]; then echo "blocked 0"; else echo "blocked 3"; fi
+              # (grep -c's exit status when it counts none: the command
+              # still succeeds, the node isn't taken as unreachable.)
+              [[ "$cmd" == *"grep -vc"*"|| true" ]] || exit 1
+            fi
             ;;
           'bash -s') PATH=${kubectl}/bin:$PATH ${pkgs.bash}/bin/bash -s; exit $? ;;
         esac
@@ -68,6 +74,14 @@
         {
           desc = "each node's NixOS generation";
           succeed = "grep -cE '^ +NixOS 26.05.20261120.abcdef [(]Yarara[)], generation 42, running aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos-system-x-26.05$' out.txt >/dev/null";
+        }
+        {
+          desc = "a node whose apps' isolation refused connections in the last hour says how many, and where to see them";
+          succeed = "[ \"$(grep -c 'isolation refused 3 connection(s) in the last hour: journalctl -t ulogd on it shows them' out.txt)\" = 1 ] && ! grep -q 'isolation refused 0' out.txt";
+        }
+        {
+          desc = "its count isn't taken for a deployed commit (a node without continuous deploys)";
+          succeed = "! grep -q 'deployed blocked' out.txt";
         }
         {
           desc = "the backup CronJobs' last success: Longhorn's, the off-site copy, the dumps (not other CronJobs)";
@@ -126,7 +140,7 @@
       steps = [
         {
           desc = "a NixOS image not on its node yet, by app and tag, with what to do";
-          succeed = "NIXLAB_SSH=${ssh}/bin/ssh nixlab-status > out 2>&1 || true; cat out; grep -qF 'catalog image nextcloud:0123456789abcdef (nextcloud/nextcloud-5d8f) is not on its node yet: its node switches by itself within minutes (nix run .#upgrade does it at once)' out";
+          succeed = "NIXLAB_SSH=${ssh}/bin/ssh nixlab-status > out 2>&1 || true; cat out; grep -qF 'catalog image nextcloud:0123456789abcdef (nextcloud/nextcloud-5d8f) is not on its node yet: its node switches by itself within minutes (nixlab upgrade does it at once)' out";
         }
         {
           desc = "with autoUpgrade.imageSwitch = false: switch the nodes yourself";
@@ -136,7 +150,7 @@
                 autoUpgrade.imageSwitch = false;
               };
             }).status
-          }/bin/nixlab-status > out2 2>&1 || true; grep -qF 'is not on its node yet: run nix run .#upgrade (or wait for the nightly upgrade)' out2";
+          }/bin/nixlab-status > out2 2>&1 || true; grep -qF 'is not on its node yet: run nixlab upgrade (or wait for the nightly upgrade)' out2";
         }
         {
           desc = "a running one isn't listed";
@@ -178,6 +192,13 @@
             image = "x";
             port = 80;
             storage."/data" = "1Gi";
+          })
+          # Not isolated.
+          (nixlab.webApp {
+            name = "opn";
+            image = "x";
+            port = 80;
+            isolation = false;
           })
           # VPN-only: no HTTPRoute, still listed.
           (nixlab.webApp {
@@ -247,6 +268,18 @@
           succeed = "NIXLAB_APPS_DATA=${off} nixlab-routes | grep -E '^vlt.yourdomain.example.com +vpn +vlt +kubernetes +-' >/dev/null";
         }
         {
+          desc = "each app namespace's isolation and who gets in: the gateway, the VPN, automatic allows (a chart's webhook)";
+          succeed = "NIXLAB_APPS_DATA=${off} nixlab-routes > out; cat out; grep -E '^vol +vol +on +its own pods; gateway$' out && grep -E '^vlt +vlt +on +its own pods; VPN$' out && grep -E '^sts +sts +on +its own pods; gateway; .*the nodes on metallb-webhook-service:9443 [(]webhook[)]' out";
+        }
+        {
+          desc = "an app with isolation = false: off, everyone gets in";
+          succeed = "NIXLAB_APPS_DATA=${off} nixlab-routes | grep -E '^opn +opn +off +everyone [(]isolation = false[)]$' >/dev/null";
+        }
+        {
+          desc = "without isolation (networkPolicies.enable = false): no isolation table";
+          succeed = "jq 'del(.isolation)' ${off} > noiso.json; NIXLAB_APPS_DATA=noiso.json nixlab-routes > out; ! grep -q '^NAMESPACE' out && grep -q '^vol' out";
+        }
+        {
           desc = "--json for scripts";
           succeed = "[ \"$(nixlab-routes --json | jq -r '.[] | select(.app == \"kuma\") | .node')\" = tmaster ]";
         }
@@ -261,11 +294,10 @@
       ];
     };
 
-  # nixlab exec: into an app wherever it runs, from the render. The fake ssh
-  # runs the remote command here, with stand-ins for the node's commands
-  # (kubectl exec, podman exec and nsenter run the command themselves): the
-  # quoting, stdin, stdout and the exit status go through for real.
-  tool-exec =
+  # nixlab logs: an app's logs wherever it runs, or a node's, from the
+  # render. The fake ssh runs the remote command here, with stand-ins for
+  # the node's commands that print how they were called.
+  tool-logs =
     let
       dataOf =
         lab:
@@ -332,43 +364,12 @@
           )
         ];
       });
-      kubectl = pkgs.writeShellScriptBin "kubectl" ''
-        echo "kubectl $*" >> "$HOME/kubectl.log"
-        case "$*" in
-          *" get "*) if [ -n "''${NO_PODS:-}" ]; then echo 0; else echo 1; fi ;;
-          *" exec "*) while [ "$1" != -- ]; do shift; done; shift; exec "$@" ;;
-        esac
-      '';
       node = pkgs.runCommand "fake-node" { } ''
         mkdir -p $out/bin
-        cat > $out/bin/sudo <<'EOF'
-        #!${pkgs.runtimeShell}
-        exec "$@"
-        EOF
-        cat > $out/bin/podman <<'EOF'
-        #!${pkgs.runtimeShell}
-        echo "podman $*" >> "$HOME/podman.log"
-        case "$1" in
-          inspect) echo true ;;
-          exec) shift; while [ "''${1#-}" != "$1" ]; do shift; done; shift; exec "$@" ;;
-        esac
-        EOF
-        # The service's main process: the shell running the script (its
-        # environment is readable here).
-        cat > $out/bin/systemctl <<'EOF'
-        #!${pkgs.runtimeShell}
-        echo "systemctl $*" >> "$HOME/systemctl.log"
-        case "$*" in
-          *LoadState*) if [ -n "''${NO_UNIT:-}" ]; then echo not-found; else echo loaded; fi ;;
-          *) if [ -n "''${STOPPED:-}" ]; then echo 0; else echo $PPID; fi ;;
-        esac
-        EOF
-        cat > $out/bin/nsenter <<'EOF'
-        #!${pkgs.runtimeShell}
-        echo "nsenter $*" >> "$HOME/nsenter.log"
-        while [ "$1" != /run/current-system/sw/bin/env ]; do shift; done; shift
-        exec ${pkgs.coreutils}/bin/env "$@"
-        EOF
+        for c in kubectl journalctl; do
+          printf '#!${pkgs.runtimeShell}\necho "%s $*"\n' "$c" > $out/bin/$c
+        done
+        printf '#!${pkgs.runtimeShell}\nexec "$@"\n' > $out/bin/sudo
         chmod +x $out/bin/*
       '';
       ssh = pkgs.writeShellScriptBin "fake-ssh" ''
@@ -376,10 +377,7 @@
         for a; do last=$a; done
         [ -z "''${NO_SSH:-}" ] || exit 255
         [ "$last" != true ] || exit 0
-        # A clean environment, as over SSH (with the tests' switches).
-        exec env -i HOME="$HOME" PATH="${kubectl}/bin:${node}/bin:$PATH" \
-          NO_PODS="''${NO_PODS:-}" STOPPED="''${STOPPED:-}" NO_UNIT="''${NO_UNIT:-}" SERVICE_VAR="''${SERVICE_VAR:-}" \
-          ${pkgs.bash}/bin/bash -c "$last"
+        exec env -i HOME="$HOME" PATH="${node}/bin:$PATH" ${pkgs.bash}/bin/bash -c "$last"
       '';
       inherit
         (
@@ -387,76 +385,113 @@
             vars = lib.recursiveUpdate baseVars { nodes.tmaster.address = "192.168.1.10"; };
           })
         )
-        exec
+        logs
         ;
     in
     testLib.mkSandboxTest {
-      name = "exec";
-      runtimeInputs = [
-        exec
-        pkgs.util-linux
-      ];
+      name = "logs";
+      runtimeInputs = [ logs ];
       setup = "mkdir repo && cd repo && touch flake.nix vars.nix && export NIXLAB_APPS_DATA=${native} NIXLAB_SSH=${ssh}/bin/fake-ssh";
       steps = [
         {
-          desc = "an app on Kubernetes: kubectl exec on a master, into its Deployment and its container";
-          succeed = "nixlab-exec --dry-run k8sapp printenv HOME > out && grep -F 'over SSH as ci@192.168.1.10:' out && grep -F 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml;' out && grep -F 'exec kubectl -n k8sapp exec -i deploy/k8sapp -c k8sapp -- printenv HOME' out";
+          desc = "an app on Kubernetes: all its containers, from a master over SSH (--dry-run says so)";
+          succeed = "nixlab-logs --dry-run k8sapp > out && grep -F 'over SSH as ci@192.168.1.10:' out && grep -F 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml; exec kubectl -n k8sapp logs deploy/k8sapp --all-containers --prefix' out && grep -F -- '--tail 200' out";
         }
         {
-          desc = "a webApp with a sidecar and an init container: the app's own container";
-          succeed = "NIXLAB_APPS_DATA=${k8s} nixlab-exec -n web true | grep -F 'kubectl -n web exec -i deploy/web -c web -- true'";
+          desc = "a webApp with a sidecar and an init container: every container, its Deployment";
+          succeed = "NIXLAB_APPS_DATA=${k8s} nixlab-logs web | grep -F 'kubectl -n web logs deploy/web --all-containers --prefix'";
         }
         {
-          desc = "a StatefulSet: sts/<name>, its container named like the app (not the first)";
-          succeed = "NIXLAB_APPS_DATA=${k8s} nixlab-exec -n db true | grep -F 'kubectl -n db exec -i sts/db -c db -- true'";
+          desc = "a StatefulSet; one container by name";
+          succeed = "NIXLAB_APPS_DATA=${k8s} nixlab-logs db | grep -F 'kubectl -n db logs sts/db' && NIXLAB_APPS_DATA=${k8s} nixlab-logs web proxy | grep -F 'logs deploy/web -c proxy --prefix'";
         }
         {
-          desc = "one command: its output, its exit status, stdin piped through (no terminal)";
-          succeed = "[ \"$(echo piped | nixlab-exec k8sapp cat)\" = piped ] && { nixlab-exec k8sapp sh -c 'exit 3'; [ $? = 3 ]; } && ! grep -- ' -t ' $HOME/ssh.log && ! grep -- '-it' $HOME/kubectl.log";
+          desc = "-f follows, --since starts there";
+          succeed = "nixlab-logs -f --since 1h k8sapp | grep -F -- '--prefix --max-log-requests 20 -f --tail 50 --since 1h'";
         }
         {
-          desc = "arguments keep their quoting";
-          succeed = "[ \"$(nixlab-exec k8sapp printf '%s|' 'a b' \"c'd\")\" = \"a b|c'd|\" ]";
+          desc = "a native Podman app: its unit's journal on its node";
+          succeed = "nixlab-logs whoami | grep -F 'journalctl --no-pager -n 200 -u podman-whoami.service'";
         }
         {
-          desc = "a terminal: -t for ssh, -it for kubectl";
-          succeed = "script -qec 'nixlab-exec k8sapp true' /dev/null && grep -- ' -t ci@192.168.1.10 ' $HOME/ssh.log && grep -F 'exec -it deploy/k8sapp' $HOME/kubectl.log";
+          desc = "a native NixOS-module app: its service's journal (DynamicUser's unit name)";
+          succeed = "nixlab-logs kuma | grep -F 'journalctl --no-pager -n 200 -u uptime-kuma.service'";
         }
         {
-          desc = "no command: a shell (bash if there is one, else sh)";
-          succeed = "nixlab-exec -n k8sapp | grep -F -- '-- sh -c command\\ -v\\ bash' && [ \"$(echo 'echo $0' | nixlab-exec k8sapp)\" = bash ]";
+          desc = "a node: its errors since boot, or one unit (by hostname or its name in vars.nix)";
+          succeed = "nixlab-logs tmaster | grep -F 'journalctl --no-pager -n 200 -b -p err' && nixlab-logs tmaster nixos-upgrade | grep -F 'journalctl --no-pager -n 200 -u nixos-upgrade'";
         }
         {
-          desc = "no pods running: it says so";
-          succeed = "! NO_PODS=1 nixlab-exec k8sapp true 2>err && grep -F 'k8sapp has no pods running (k8sapp, deploy/k8sapp): nixlab status' err";
+          desc = "an unknown name lists the apps and nodes";
+          succeed = "if nixlab-logs nope 2>err; then exit 1; fi; grep -F 'No app or node named \"nope\"' err && grep -x '  kuma' err && grep -F 'Its nodes:' err";
         }
         {
-          desc = "no master answers: a clear error";
-          succeed = "! NO_SSH=1 nixlab-exec k8sapp true 2>err && grep -F 'No master answered over SSH (192.168.1.10)' err";
+          desc = "no master answering is said so";
+          succeed = "if NO_SSH=1 nixlab-logs k8sapp 2>err; then exit 1; fi; grep -F 'No master answered over SSH (192.168.1.10)' err";
+        }
+      ];
+    };
+
+  # nixlab ca: the internal CA's public certificate, over SSH from a master
+  # (a fake ssh running the remote command here, with a stand-in kubectl
+  # that answers only for homelab-ca's ca.crt, and logs what it was asked).
+  tool-ca =
+    let
+      cert = pkgs.runCommand "test-ca.crt" { nativeBuildInputs = [ pkgs.openssl ]; } ''
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+          -keyout key.pem -subj /CN=test-ca -days 1 -out $out 2>/dev/null
+      '';
+      key = pkgs.runCommand "test-key.pem" { nativeBuildInputs = [ pkgs.openssl ]; } ''
+        openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out $out
+      '';
+      kubectl = pkgs.writeShellScriptBin "kubectl" ''
+        echo "$*" >> "$KUBECTL_LOG"
+        [ "$*" = "-n dns-system get secret homelab-ca -o jsonpath={.data.ca\.crt}" ] || exit 1
+        if [ -n "''${WITH_KEY:-}" ]; then cat ${cert} ${key} | base64 -w0; else base64 -w0 < ${cert}; fi
+      '';
+      ssh = pkgs.writeShellScriptBin "fake-ssh" ''
+        [ -z "''${NO_SSH:-}" ] || exit 255
+        PATH=${kubectl}/bin:$PATH exec ${pkgs.bash}/bin/bash -c "''${*: -1}"
+      '';
+      toolsFor = overrides: mkTools { vars = lib.recursiveUpdate baseVars overrides; };
+      internal = (toolsFor { cloudflare.enable = false; }).ca;
+      letsencrypt = (toolsFor { }).ca;
+    in
+    testLib.mkSandboxTest {
+      name = "ca";
+      runtimeInputs = [
+        internal
+        pkgs.openssl
+      ];
+      setup = "mkdir -p repo/sub && cd repo && touch flake.nix vars.nix && export NIXLAB_SSH=${ssh}/bin/fake-ssh KUBECTL_LOG=$PWD/kubectl.log";
+      steps = [
+        {
+          desc = "prints the CA's certificate, its SHA-256 fingerprint on stderr";
+          succeed = "nixlab-ca > out 2> err && cmp out ${cert} && grep -F \"SHA-256 fingerprint: $(openssl x509 -in ${cert} -noout -fingerprint -sha256 | cut -d= -f2)\" err && grep -F 'https://ca.yourdomain.example.com' err";
         }
         {
-          desc = "a Podman app: podman exec on its node";
-          succeed = "nixlab-exec -n whoami ls / | grep -F 'exec sudo podman exec -i whoami ls /' && [ \"$(nixlab-exec whoami echo hi)\" = hi ] && grep -F 'podman exec -i whoami echo hi' $HOME/podman.log";
+          desc = "asks for homelab-ca's ca.crt only, never its key";
+          succeed = "grep -F 'get secret homelab-ca -o jsonpath={.data.ca\\.crt}' kubectl.log && ! grep -q 'tls.key' kubectl.log";
         }
         {
-          desc = "a NixOS-module app: on its node, inside its unit's main process (its user, namespaces, environment)";
-          succeed = "nixlab-exec -n kuma id > out && grep -F 'over SSH as ci@192.168.1.10:' out && grep -F 'sudo bash -c' out && grep -F ' bash uptime-kuma.service kuma tmaster id' out";
+          desc = "--out saves it where you ran it";
+          succeed = "(cd sub && nixlab-ca --out my.crt 2> ../err) && cmp sub/my.crt ${cert} && grep -F \"Saved the CA's certificate to $PWD/sub/my.crt.\" err";
         }
         {
-          desc = "it runs there: its MainPID entered as its user, with its environment and the node's commands";
-          succeed = "[ \"$(SERVICE_VAR=from-the-service nixlab-exec kuma printenv SERVICE_VAR)\" = from-the-service ] && grep -F 'systemctl show -p MainPID --value uptime-kuma.service' $HOME/systemctl.log && grep -E 'nsenter -t [0-9]+ -a -r -w -S follow -G follow /run/current-system/sw/bin/env -i .*PATH=.*:/run/wrappers/bin:/run/current-system/sw/bin (TERM=[^ ]* )?printenv SERVICE_VAR$' $HOME/nsenter.log";
+          desc = "an answer with a private key in it is refused, and not printed";
+          succeed = "if WITH_KEY=1 nixlab-ca > out 2> err; then exit 1; fi; [ ! -s out ] && grep -F \"Couldn't read the CA's certificate\" err";
         }
         {
-          desc = "a NixOS-module app that isn't running: it says so";
-          succeed = "! STOPPED=1 nixlab-exec kuma true 2>err && grep -F 'kuma is not running on tmaster (uptime-kuma.service)' err";
+          desc = "no master answering is said so";
+          succeed = "if NO_SSH=1 nixlab-ca 2> err; then exit 1; fi; grep -F 'No master answered over SSH' err";
         }
         {
-          desc = "a NixOS-module app without a unit nixlab can name (Nextcloud's): as root on its node, no nsenter";
-          succeed = "rm -f $HOME/nsenter.log; [ \"$(NO_UNIT=1 nixlab-exec kuma echo as-root 2>err)\" = as-root ] && grep -F 'kuma has no unit uptime-kuma.service on tmaster: as root there' err && ! test -e $HOME/nsenter.log";
+          desc = "an unknown argument is a usage error";
+          succeed = "set +e; nixlab-ca --nope 2> err; s=$?; [ $s = 2 ] && grep -F 'usage: nixlab ca [--out <file>]' err";
         }
         {
-          desc = "an unknown app: refused, with the lab's apps";
-          succeed = "! nixlab-exec nope 2>err && grep -F 'No app named \"nope\"' err && grep -x '  kuma' err && grep -x '  whoami' err && grep -x '  k8sapp' err";
+          desc = "with Let's Encrypt (Cloudflare) there's no CA to fetch: it says so, without SSH";
+          succeed = "NIXLAB_SSH=false ${letsencrypt}/bin/nixlab-ca > out 2> err && [ ! -s out ] && grep -F \"Let's Encrypt\" err";
         }
       ];
     };

@@ -50,7 +50,7 @@ For an app that can be fully declared from files, keep them in your repository a
 ## Moving or rebuilding
 
 Because the state lives only in the volume, restoring it or rebuilding the whole lab brings it back exactly as it was:
-- **on Kubernetes,** `nixlab-restore-all --as-of <time>` on a master restores every app's volumes from the per-app backups, as they were at that time. With monitoring on, `AppBackupOutOfSync` warns when a volume's backup falls behind;
+- **from your machine,** `nixlab restore --all --as-of <time>` restores every app from the per-app backups, as they were at that time (`nixlab restore <app>` one). With monitoring on, `AppBackupOutOfSync` warns when a volume's backup falls behind;
 - **natively,** the node's backup holds it, one restic repository per `state` path (the same as its volume's on Kubernetes): `restic-nixlab-<app>-<path as name> snapshots` lists a path's backups, and `restic-nixlab-<app>-<path as name> restore latest --target <the path>` puts the latest one back (stop the app first). Check `systemctl status nixlab-backup-<app>` after the first night.
 
 Check that a backup has actually succeeded before you rely on it.

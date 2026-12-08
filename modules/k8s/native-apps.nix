@@ -87,7 +87,6 @@ let
       labels = {
         "app.kubernetes.io/name" = a.name;
       };
-      routed = a.host != null && vars.layers.ingress;
     in
     [
       {
@@ -134,46 +133,32 @@ let
         ];
       }
     ]
-    ++ lib.optionals routed (exposed a).objects;
+    ++ (routing a).objects;
 
-  # Its route, as its exposure says (lib/apps/common.nix exposeRoute).
-  exposed =
+  # Its route, as its exposure says (lib/apps/common.nix routeFor), to its
+  # Service.
+  routing =
     a:
-    nixlab.exposeRoute {
+    let
+      backend = {
+        inherit (a) name;
+        port = 80;
+      };
+    in
+    nixlab.routeFor {
       inherit (a)
         name
         namespace
+        host
         exposure
         vpnGroups
         ;
-      route = routeOf a;
-    };
-  # Routed by the gateway, or (vpn) served by the VPN, which needs no gateway.
-  registered = a: a.host != null && (vars.layers.ingress || a.exposure == "vpn");
-  routeOf = a: {
-    apiVersion = "gateway.networking.k8s.io/v1";
-    kind = "HTTPRoute";
-    metadata = {
-      inherit (a) name namespace;
+      inherit backend;
       labels."app.kubernetes.io/name" = a.name;
-    };
-    spec = {
-      parentRefs = [
-        {
-          inherit (vars.gateway) name namespace;
-          sectionName = if vars.layers.certManager then vars.gateway.listener a.host else "http";
-        }
-      ];
-      hostnames = [ a.host ];
       rules = [
         (
           {
-            backendRefs = [
-              {
-                inherit (a) name;
-                port = 80;
-              }
-            ];
+            backendRefs = [ backend ];
           }
           # responseHeaders, as nixlab.webApp sets them.
           // lib.optionalAttrs (a.responseHeaders != { }) {
@@ -190,7 +175,6 @@ let
         )
       ];
     };
-  };
 in
 {
   options.nixlab.composeApps = lib.mkOption {
@@ -267,11 +251,6 @@ in
               ];
               default = "node";
               description = "Where its data lives: on its node (kept across reboots, backed up), or on the NAS (NFS; the app can move to another node with its data).";
-            };
-            stateSizes = lib.mkOption {
-              type = lib.types.attrsOf lib.types.str;
-              default = { };
-              description = "Each state path's size, for its volume if it moves to Kubernetes.";
             };
             noBackup = lib.mkOption {
               type = lib.types.listOf lib.types.str;
@@ -368,7 +347,7 @@ in
             unit = lib.mkOption {
               type = lib.types.nullOr lib.types.str;
               default = null;
-              description = "With `nixos`: its main systemd service (without .service), when it isn't the one named like the app or the one with its state (lib/native-state.nix unitOf): what its backup stops, its env goes to and nixlab exec enters.";
+              description = "With `nixos`: its main systemd service (without .service), when it isn't the one named like the app or the one with its state (lib/native-state.nix unitOf): what its backup stops, its env goes to and nixlab logs shows.";
             };
             env = lib.mkOption {
               type = lib.types.attrsOf lib.types.str;
@@ -378,6 +357,11 @@ in
               type = lib.types.attrsOf (lib.types.attrsOf lib.types.str);
               default = { };
               description = "{ VAR = { secret; key; }; }, from secrets/k8s/<namespace>/<secret>.yaml.";
+            };
+            secretFiles = lib.mkOption {
+              type = lib.types.attrsOf (lib.types.attrsOf lib.types.str);
+              default = { };
+              description = "{ <sops-nix name> = { secret; key; }; }: a key of secrets/k8s/<namespace>/<secret>.yaml as a file on its node, /run/secrets/<name>, root's (a catalog entry's secrets: app.secretFiles).";
             };
             syncWave = lib.mkOption {
               type = lib.types.int;
@@ -405,16 +389,6 @@ in
       ];
       yamls = map builtins.toJSON (objects a);
     }) apps;
-    nixlab.routes = lib.mapAttrs (_: a: {
-      inherit (a) host namespace;
-      service = a.name;
-      port = 80;
-    }) (lib.filterAttrs (_: registered) apps);
-    nixlab.gateway.hosts = lib.concatMap (
-      a: lib.optional (a.host != null && vars.layers.ingress && vars.exposure.routed a.exposure) a.host
-    ) (lib.attrValues apps);
-    nixlab.gateway.exposures = lib.concatMapAttrs (_: a: (exposed a).gateway) (
-      lib.filterAttrs (_: registered) apps
-    );
+    nixlab.gateway.exposures = lib.concatMapAttrs (_: a: (routing a).gateway.exposures) apps;
   };
 }

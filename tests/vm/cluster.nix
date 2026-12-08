@@ -3,7 +3,8 @@
 # - the cluster's Secrets come encrypted through the render: KSOPS (as Argo
 #   CD's repo server runs it) decrypts them with the age key the master
 #   placed, and no decrypted value leaks (not in the render or an annotation)
-# - argocd-bootstrap installs a working Argo CD and the parent app, once
+# - argocd-bootstrap installs a working Argo CD and the parent app, once,
+#   then goes on to Longhorn's first sync (which can't finish without git)
 # - every rendered object is accepted by the API server
 # - an app made with nixlab.webApp runs and answers HTTP
 #
@@ -114,8 +115,11 @@ mkVmTest {
     {
       name = "argocd-bootstrap installs Argo CD and the parent app";
       steps = [
+        # (The unit itself stays busy: it then waits for Longhorn's first
+        # sync, which can't happen without the git repository.)
         {
-          waitForUnit = "argocd-bootstrap.service";
+          desc = "it gets as far as Longhorn's first sync";
+          waitUntil = "journalctl -u argocd-bootstrap.service | grep -c 'Syncing Longhorn for the first time' >/dev/null";
           timeout = 600;
         }
         {
@@ -138,11 +142,16 @@ mkVmTest {
       ];
     }
     {
-      name = "bootstrap runs only once";
+      name = "bootstrap installs Argo CD only once, and finishes Longhorn's first sync";
       steps = [
-        { succeed = "systemctl restart argocd-bootstrap.service"; }
+        { succeed = "systemctl restart --no-block argocd-bootstrap.service"; }
         {
-          succeed = "journalctl -u argocd-bootstrap.service --since=-1min | grep -c 'already bootstrapped' >/dev/null";
+          desc = "run again: Longhorn never synced, so it goes back to that, without reinstalling Argo CD";
+          waitUntil = "journalctl _SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --value argocd-bootstrap.service) | grep -c 'Syncing Longhorn for the first time' >/dev/null";
+          timeout = 120;
+        }
+        {
+          succeed = "! journalctl _SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --value argocd-bootstrap.service) | grep -q 'Installing Argo CD'";
         }
       ];
     }

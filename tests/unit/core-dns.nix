@@ -3,67 +3,38 @@
 # a lab rendered on Kubernetes and the same lab natively serve the same
 # names, upstreams and lists.
 {
+  catalogKube,
+  coreInputs,
+  coreParity,
   expect,
   is,
   labs,
   lib,
   master,
-  mkTestLab,
+  twins,
   variants,
 }:
 
 let
   coreDns = import ../../modules/core/dns { inherit lib; };
-  dnsOf =
-    lab:
-    coreDns.for {
-      inherit (lab.vars._nixlab) derived;
-      nixidy = lab.nixidyEnv.config;
-      userVars = lab.vars;
-    };
+  dnsOf = lab: coreDns.for (coreInputs lab);
   # The pairs: one lab natively and on Kubernetes (kubernetes.enable flipped).
   # The catalog's apps (Jellyfin, Uptime Kuma at its own host, Vaultwarden
-  # VPN-only) and the status page, on one machine...
-  catalogApps = [
-    "jellyfin"
-    "uptime-kuma"
-    "vaultwarden"
-  ];
+  # VPN-only) and the status page, on one machine; and two machines' native
+  # apps behind the gateway, with the VPN and the status page (native apps
+  # are routed by Kubernetes' gateway too).
   catalogNative = labs.catalog;
-  catalogKube = mkTestLab (
-    lib.recursiveUpdate variants.catalog {
-      overrides = {
-        kubernetes.enable = true;
-        apps = lib.genAttrs catalogApps (_: {
-          nixosImage = true;
-          fresh = true;
-        });
-      };
-    }
-  );
-  # ...and two machines' native apps behind the gateway, with the VPN and
-  # the status page (native apps are routed by Kubernetes' gateway too).
-  multiNative = mkTestLab (
+  multi = twins (
     lib.recursiveUpdate variants.no-kubernetes-multi { overrides.pihole.enable = true; }
   );
-  multiKube = mkTestLab (
-    lib.recursiveUpdate variants.no-kubernetes-multi {
-      overrides = {
-        kubernetes.enable = true;
-        pihole.enable = true;
-      };
-    }
-  );
+  multiNative = multi.native;
 
   pairs = {
     catalog = {
       native = catalogNative;
       kube = catalogKube;
     };
-    multi = {
-      native = multiNative;
-      kube = multiKube;
-    };
+    inherit multi;
   };
 
   # What each runtime's Pi-hole is configured with, read from the render.
@@ -129,6 +100,12 @@ let
     let
       n = dnsOf native;
       k = dnsOf kube;
+      # nixlab's own VPN-only pages (Longhorn's UI without single sign-on):
+      # Kubernetes only, Pi-hole's own records there.
+      platformVpn = lib.concatMap (r: r.hosts) (
+        lib.filter (r: r.platform && r.exposure == "vpn") k.routes
+      );
+      own = lib.subtractLists platformVpn;
     in
     [
       (is (
@@ -138,8 +115,11 @@ let
         byHost n.routes == byHost k.routes && byHost n.routes != { }
       ) "${name}: the same names are routed, at the same exposure, natively and on Kubernetes")
       (is (
-        n.vpnHosts == k.vpnHosts && n.vpnOnly == k.vpnOnly
-      ) "${name}: the same VPN-only names on both sides")
+        n.vpnHosts == own k.vpnHosts && n.vpnOnly == own k.vpnOnly
+      ) "${name}: the same VPN-only names on both sides (but nixlab's own pages, Kubernetes only)")
+      (is (lib.all (
+        h: lib.elem h k.vpnOnly && lib.elem h k.vpnHosts
+      ) platformVpn) "${name}: on Kubernetes, Pi-hole resolves nixlab's own VPN-only pages to the VPN")
       (is (
         n.upstreams == k.upstreams && n.blocklists == k.blocklists
       ) "${name}: the same upstreams and ad lists on both sides")
@@ -153,7 +133,7 @@ let
       (is
         (
           lib.sort lib.lessThan (map (r: r.name) n.records) == lib.sort lib.lessThan (
-            lib.attrNames (lib.filterAttrs (_: e: e != "vpn") (byHost k.routes)) ++ k.vpnOnly
+            lib.attrNames (lib.filterAttrs (_: e: e != "vpn") (byHost k.routes)) ++ own k.vpnOnly
           )
         )
         "${name}: native records name what Kubernetes' Pi-hole gets: the routed names (ExternalDNS) and the VPN-only ones (its own records)"
@@ -173,22 +153,28 @@ let
 in
 {
   core-dns = expect "core-dns" (
-    [
-      (is (lib.all (impl: lib.all (f: impl ? ${f}) coreDns.interface) (
-        lib.attrValues coreDns.implementations
-      )) "every DNS implementation provides the whole interface (core/dns/default.nix)")
-      (is (
-        (dnsOf labs.default).name == coreDns.implementations.kubernetes.name
-        && (dnsOf labs.catalog).name == coreDns.implementations.native.name
-      ) "the runtime picks the implementation: Kubernetes, or natively")
-
+    coreParity {
+      core = coreDns;
+      what = "DNS";
+      dir = "dns";
+      of = dnsOf;
+      kube = labs.default;
+      native = labs.catalog;
+    }
+    ++ [
       # The interface's values for a few labs.
       (is
         (
           let
             d = dnsOf labs.default;
           in
-          d.records == [ ]
+          # Only Longhorn's UI, VPN-only without single sign-on.
+          d.records == [
+            {
+              name = "longhorn.yourdomain.example.com";
+              address = "10.0.100.1";
+            }
+          ]
           && d.server == "192.168.1.250"
           && d.vpnDns == "192.168.1.250"
           && d.upstreams == [ "192.168.1.1" ]
@@ -207,7 +193,7 @@ in
             }
           && map (b: b.id) d.blocklists == [ "stevenblack" ]
         )
-        "default lab (Kubernetes): Pi-hole at piholeIp, VPN clients use it, no own records (no VPN-only names)"
+        "default lab (Kubernetes): Pi-hole at piholeIp, VPN clients use it, its own records only the VPN-only names (Longhorn's UI)"
       )
       (is
         (
@@ -244,10 +230,6 @@ in
           "192.168.1.10 status.yourdomain.example.com"
         ]
       ) "two machines (native): the worker's app too points at the gateway (the master)")
-      (is (
-        (dnsOf labs.default).vpnHosts == labs.default.nixidyEnv.config.nixlab.gateway.vpnHosts
-        && (dnsOf catalogKube).vpnHosts == catalogKube.nixidyEnv.config.nixlab.gateway.vpnHosts
-      ) "the gateway's vpnHosts are the lab's DNS' VPN-only app names")
       (is (
         lib.hasInfix "'nixlab: Steven Black (from nixpkgs)'" (master catalogNative)
         .systemd.services.nixlab-pihole-blocklist.script

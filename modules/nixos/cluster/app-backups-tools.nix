@@ -4,6 +4,10 @@
 #   nixlab-restore <namespace>/<claim> [--as-of <time>] [--yes]
 #                                                restore it (the latest backup,
 #                                                or the last one before <time>)
+#   nixlab-restore <namespace>/<claim> --storage-class <class> [--yes]
+#                                                move it to another storage
+#                                                class: back it up, recreate
+#                                                it there, restore it
 #   nixlab-restore-all --as-of <time> [--yes]    every backed-up volume as it
 #                                                was then, and the databases
 #                                                from that time's dumps
@@ -85,7 +89,7 @@ let
     }
   '';
 in
-{
+rec {
   backupNow = pkgs.writeShellApplication {
     name = "nixlab-backup-now";
     runtimeInputs = with pkgs; [
@@ -128,15 +132,28 @@ in
     ];
     text = common + ''
       shift
-      asOf="" yes=0
+      asOf="" yes=0 class=""
       while [[ $# -gt 0 ]]; do
         case "$1" in
           --as-of) asOf=$2; shift ;;
+          --storage-class) class=''${2:?--storage-class needs a storage class, e.g. longhorn}; shift ;;
           --yes) yes=1 ;;
           *) echo "unknown option: $1" >&2; exit 2 ;;
         esac
         shift
       done
+      [[ -z "$class" || -z "$asOf" ]] || { echo "--storage-class moves the volume as it is now: not with --as-of" >&2; exit 2; }
+      # --storage-class: a bound claim's class can't change (its app can't
+      # sync once the render changed it), so it's backed up with its apps
+      # stopped, recreated on the class (as it is, but for the class and
+      # what binding added) and restored from that backup.
+      if [[ -n "$class" ]]; then
+        have=$(kubectl -n "$ns" get persistentvolumeclaim "$claim" -o jsonpath='{.spec.storageClassName}')
+        if [[ "$have" == "$class" ]]; then
+          echo "$ns/$claim is on $class already: nothing to move."
+          exit 0
+        fi
+      fi
 
       # The Deployments and StatefulSets using the volume, with their sizes
       # and GitOps owners: those whose pods name it (as a volume, or a
@@ -157,7 +174,10 @@ in
         | map(select(.kind == "Deployment" or .kind == "StatefulSet")) | unique_by(key)[]
         | "\(.kind | ascii_downcase)/\(.metadata.name) \(.spec.replicas // 1) \(${ownersJq})"')
 
-      if [[ -n "$asOf" ]]; then from="the last backup before $asOf"; else from="its latest backup"; fi
+      if [[ -n "$class" ]]; then
+        echo "Moving $ns/$claim from $have to $class: Kubernetes can't change a volume's storage class, so it's backed up now, deleted, created anew on $class and restored from that backup."
+        from="the backup taken now"
+      elif [[ -n "$asOf" ]]; then from="the last backup before $asOf"; else from="its latest backup"; fi
       echo "Restoring $ns/$claim from $from."
       echo "Its current contents are replaced (files newer than the backup are deleted). Stopped meanwhile: ${"$"}{workloads[*]:-nothing (no app uses it)}"
       if [[ $yes != 1 ]]; then
@@ -189,6 +209,25 @@ in
         sleep 5
       done
       [[ "$using" == 0 ]] || { echo "pods still use $ns/$claim after 10 minutes; not restoring" >&2; exit 1; }
+
+      if [[ -n "$class" ]]; then
+        # Nothing writes to it now: this backup has all of it (it stops
+        # here if it fails, the volume untouched).
+        ${backupNow}/bin/nixlab-backup-now "$ns/$claim"
+        pvc=$(kubectl -n "$ns" get persistentvolumeclaim "$claim" -o json | jq --arg c "$class" '
+          del(.status, .spec.volumeName, .metadata.uid, .metadata.resourceVersion,
+            .metadata.creationTimestamp, .metadata.finalizers, .metadata.managedFields,
+            .metadata.annotations["pv.kubernetes.io/bind-completed"],
+            .metadata.annotations["pv.kubernetes.io/bound-by-controller"],
+            .metadata.annotations["volume.beta.kubernetes.io/storage-provisioner"],
+            .metadata.annotations["volume.kubernetes.io/storage-provisioner"],
+            .metadata.annotations["volume.kubernetes.io/selected-node"],
+            .metadata.annotations["kubectl.kubernetes.io/last-applied-configuration"])
+          | .spec.storageClassName = $c')
+        echo "recreating $ns/$claim on $class ..."
+        kubectl -n "$ns" delete persistentvolumeclaim "$claim" --wait=true --timeout=10m >/dev/null
+        kubectl create -f - >/dev/null <<<"$pvc"
+      fi
 
       dest="restore-$claim"
       kubectl -n "$ns" delete replicationdestination "$dest" --ignore-not-found >/dev/null

@@ -288,8 +288,9 @@
 
   # ============================================================
   # WIREGUARD VPN USERS
-  # Generate a keypair per user: wg genkey | tee private.key | wg pubkey > public.key
-  # Store public keys in SOPS secrets and reference the secret name here.
+  # nixlab add-wg-user <name> [--group <group>] adds a user here, makes and
+  # stores their keys, and prints their config (with a QR code to scan).
+  # --show <name>: the config again; --remove <name>: takes them out.
   # ============================================================
   wireguardUsers = {
     # "alice" = {

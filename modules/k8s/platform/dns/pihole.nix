@@ -22,8 +22,8 @@ let
   };
   piholeDefaults = {
     image = {
-      inherit (nixlab.imageParts nixlab.images.pihole) repository;
-      tag = vars.versions.pihole;
+      # By tag and digest (pins/images.nix), as Helm takes them.
+      inherit (nixlab.imageParts nixlab.images.pihole) repository tag;
     };
     # (The chart takes one or two: DNS1, DNS2.)
     DNS1 = lib.head dns.upstreams;
@@ -68,8 +68,8 @@ let
 
     dnsmasq = {
       customDnsEntries = [
-        # Point local domain to Pi-hole IP
-        "address=/pihole.home/${dns.server}"
+        # Point its first name (pihole.home) at Pi-hole
+        "address=/${lib.head dns.selfNames}/${dns.server}"
       ]
       # The VPN-only names (single sign-on, apps with exposure = "vpn"):
       # served by the VPN proxy.
@@ -101,10 +101,9 @@ let
             sectionName = "http";
           }
         ];
-        hostnames = [
-          "pihole.home"
-          "pihole.test"
-        ];
+        # Its LAN names: the first two of core/dns selfNames (pihole.home,
+        # pihole.test; the third, pihole.<domain>, is only in its hosts file).
+        hostnames = lib.take 2 dns.selfNames;
         rules = [
           {
             backendRefs = [
@@ -125,7 +124,10 @@ let
 in
 {
   # Pi-hole - network-wide ad blocking
-  nixlab.gateway.exposures = lib.mkIf (vars.layers.pihole && vars.layers.ingress) piholeRoute.gateway;
+  # (Plain HTTP: no HTTPS listener for its LAN names.)
+  nixlab.gateway.exposures = lib.mkIf (vars.layers.pihole && vars.layers.ingress) (
+    lib.mapAttrs (_: e: e // { https = false; }) piholeRoute.gateway
+  );
   applications.pihole = lib.mkIf vars.layers.pihole {
     namespace = vars.namespaces.pihole;
     syncWave = 2;

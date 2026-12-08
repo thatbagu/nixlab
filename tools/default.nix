@@ -36,7 +36,10 @@ let
   }
   // paths;
 
-  # A tool that must run from the repository root (shellchecked at build time).
+  # A tool, run from anywhere in the repository: it starts at the root (the
+  # first directory up with flake.nix and vars.nix). Shellchecked at build
+  # time. NIXLAB_CALLER_DIR: where you ran it (a file a tool saves for you
+  # lands there).
   mkTool =
     {
       name,
@@ -46,25 +49,101 @@ let
     pkgs.writeShellApplication {
       name = "nixlab-${name}";
       inherit runtimeInputs;
-      text =
-        (
-          if library then
-            ''
-              if [[ ! -f flake.nix || ! -d template || ! -d modules ]]; then
-                echo "Run this from the root of the nixlab repository." >&2
-                exit 1
-              fi
-            ''
-          else
-            ''
-              if [[ ! -f flake.nix || ! -f ${p.vars} ]]; then
-                echo "Run this from the root of your homelab repository (where ${p.vars} is)." >&2
-                exit 1
-              fi
-            ''
-        )
-        + text;
+      text = ''
+        export NIXLAB_CALLER_DIR=''${NIXLAB_CALLER_DIR:-$PWD}
+      ''
+      + (
+        if library then
+          ''
+            until [[ -f flake.nix && -d template && -d modules ]]; do
+              [[ $PWD != / ]] || { echo "Run this inside the nixlab repository." >&2; exit 1; }
+              cd ..
+            done
+          ''
+        else
+          ''
+            until [[ -f flake.nix && -f ${p.vars} ]]; do
+              [[ $PWD != / ]] || { echo "Run this inside your homelab repository (where ${p.vars} is)." >&2; exit 1; }
+              cd ..
+            done
+          ''
+      )
+      + text;
     };
+  # save "<message>" <path>...: what a command changed, committed and pushed
+  # for you. Exactly these paths (nothing else you staged), as you (your git
+  # identity, or nixlab's if git has none yet), pushed to the branch's
+  # upstream (or the remote's branch of the same name). No remote, or the
+  # push fails: it says so and how to push, and the commit stays.
+  # no_commit=1 (a command's --no-commit): neither; it says what to commit.
+  # Returns non-zero only when the commit itself fails (a hook refused it).
+  # save_check <path>...: before a command changes them; a path that already
+  # has changes of yours (uncommitted, staged or not) is left out of the
+  # commit, with a word on it: your changes are yours to commit.
+  saveHelpers = ''
+    no_commit=''${no_commit:-0}
+    save_dirty=()
+    save_check() {
+      local p
+      git rev-parse --git-dir >/dev/null 2>&1 || return 0
+      for p in "$@"; do
+        if ! git diff --quiet -- "$p" 2>/dev/null \
+          || { git rev-parse -q --verify HEAD >/dev/null && ! git diff --cached --quiet -- "$p" 2>/dev/null; }; then
+          save_dirty+=("$p")
+        fi
+      done
+    }
+    save() {
+      local msg=$1 p d up remote branch err mine
+      shift
+      local paths=() id=()
+      for p in "$@"; do
+        mine=0
+        for d in "''${save_dirty[@]}"; do [[ $d != "$p" ]] || mine=1; done
+        if [[ $mine == 1 ]]; then
+          echo "$p had changes of yours before this, so it isn't committed: review and commit it yourself (git diff HEAD $p)."
+          continue
+        fi
+        if [[ -e $p ]] || git ls-files --error-unmatch -- "$p" >/dev/null 2>&1; then paths+=("$p"); fi
+      done
+      [[ ''${#paths[@]} -gt 0 ]] || return 0
+      if [[ $no_commit == 1 ]]; then
+        echo "Not committed (--no-commit): review, then commit and push ''${paths[*]}."
+        return 0
+      fi
+      if ! git rev-parse --git-dir >/dev/null 2>&1; then
+        echo "Not committed: this isn't a git repository (git init, then commit ''${paths[*]})."
+        return 0
+      fi
+      git add -A -- "''${paths[@]}"
+      git diff --cached --quiet -- "''${paths[@]}" && return 0
+      git config user.email >/dev/null || id=(-c user.name=nixlab -c user.email=nixlab@localhost)
+      if ! err=$(git "''${id[@]}" commit -q -m "$msg" -- "''${paths[@]}" 2>&1); then
+        echo "Couldn't commit ''${paths[*]}:" >&2
+        printf '  %s\n' "$err" >&2
+        echo "The changes are staged: fix that, then git commit && git push." >&2
+        return 1
+      fi
+      echo "Committed: $msg (''${paths[*]})."
+      if up=$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null); then
+        if err=$(git push -q 2>&1); then echo "Pushed to $up."
+        else
+          echo "Couldn't push to $up: ''${err##*$'\n'}"
+          echo "The commit is kept: push it yourself later (git push)."
+        fi
+      elif remote=$(git remote | grep -x origin || git remote | head -n 1) && [[ -n $remote ]] \
+        && branch=$(git symbolic-ref --short -q HEAD); then
+        if err=$(git push -q -u "$remote" "$branch" 2>&1); then echo "Pushed to $remote/$branch."
+        else
+          echo "Couldn't push to $remote/$branch: ''${err##*$'\n'}"
+          echo "The commit is kept: push it yourself later (git push -u $remote $branch)."
+        fi
+      else
+        echo "Not pushed: this repository has no remote yet. The commit is kept; to put it on GitHub:"
+        echo "  gh repo create <owner>/<name> --source . --push   (or: git remote add origin <url> && git push -u origin HEAD)"
+      fi
+    }
+  '';
   # The shared library (lib/): nixlab.nodes, ... for every tool.
   nixlab = import ../lib { inherit lib; };
   args = {
@@ -73,6 +152,7 @@ let
       lib
       vars
       mkTool
+      saveHelpers
       library
       secretsData
       appsData
@@ -94,6 +174,67 @@ let
       # shellcheck disable=SC2329 # not every tool runs kubectl
       kube() { on "$1" "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl $2"; }
     '';
+    # After sshHelpers, for the tools that reach the nodes: awake <node>...
+    # (by its name in vars.nix, hostname or address) wakes each node with
+    # wakeOnLan that doesn't answer over SSH, and waits until it does
+    # (NIXLAB_WAKE_TIMEOUT seconds, 300 by default), saying so; non-zero if
+    # one didn't come up. A node without wakeOnLan: nothing, not even SSH.
+    # wake_send <mac>: one magic packet (NIXLAB_WAKEONLAN: the tests'
+    # stand-in for wakeonlan).
+    wakeHelpers =
+      let
+        wakeable = lib.filterAttrs (_: n: n ? wakeOnLan) vars.nodes;
+        addressOf = nixlab.nodes.sshAddress;
+        # [<name|hostname|address>]=<value>, for each wakeable node.
+        cases =
+          f:
+          lib.concatStrings (
+            lib.mapAttrsToList (
+              name: n:
+              lib.concatMapStrings (k: " [${lib.escapeShellArg k}]=${lib.escapeShellArg (f n)}") (
+                lib.unique [
+                  name
+                  n.hostname
+                  (addressOf n)
+                ]
+              )
+            ) wakeable
+          );
+      in
+      ''
+        WAKEONLAN=''${NIXLAB_WAKEONLAN:-${pkgs.wakeonlan}/bin/wakeonlan}
+        declare -A wol_mac=(${cases (n: n.wakeOnLan.mac)} )
+        declare -A wol_addr=(${cases addressOf} )
+        declare -A wol_name=(${cases (n: n.hostname)} )
+        # (Not every tool uses both.)
+        # shellcheck disable=SC2329
+        wake_send() { "$WAKEONLAN" "$1" >/dev/null; }
+        # shellcheck disable=SC2329,SC2120
+        awake() {
+          local a addr waiting=() deadline rc=0
+          for a in "$@"; do
+            [[ -n "''${wol_mac[$a]:-}" ]] || continue
+            addr=''${wol_addr[$a]}
+            if on "$addr" true 2>/dev/null; then continue; fi
+            echo "waking ''${wol_name[$a]}: it doesn't answer over SSH at $addr (Wake-on-LAN to ''${wol_mac[$a]})..." >&2
+            wake_send "''${wol_mac[$a]}" || { echo "couldn't send the wake-up to ''${wol_name[$a]}" >&2; rc=1; continue; }
+            waiting+=("$addr")
+          done
+          deadline=$((SECONDS + ''${NIXLAB_WAKE_TIMEOUT:-300}))
+          for addr in "''${waiting[@]}"; do
+            until on "$addr" true 2>/dev/null; do
+              if ((SECONDS >= deadline)); then
+                echo "''${wol_name[$addr]} didn't wake up within ''${NIXLAB_WAKE_TIMEOUT:-300}s (its BIOS's Wake-on-LAN setting, its power?)." >&2
+                rc=1
+                continue 2
+              fi
+              sleep "''${NIXLAB_WAKE_INTERVAL:-5}"
+            done
+            echo "''${wol_name[$addr]} is awake." >&2
+          done
+          return "$rc"
+        }
+      '';
   };
 
   # `nixlab help`, and the docs' CLI reference (docs/cli.md).
@@ -109,32 +250,45 @@ let
       {
         name = "init";
         usage = "nixlab init";
-        about = "Create your keys and the encrypted secrets.yaml";
-        details = "Safe to run again: after a change to your settings it adds the secrets new settings need, and leaves the rest alone.";
+        about = "Repair a repository's keys and secrets";
+        details = "Creates what's missing (your age key, the cluster SSH key, secrets.yaml, the cluster's Secrets) and leaves the rest alone. nixlab start runs it for you, and nixlab doctor --fix when something is missing.";
+        hidden = true;
       }
       {
         name = "doctor";
-        usage = "nixlab doctor";
+        usage = "nixlab doctor [--fix] [--no-commit]";
         about = "Check your repository and the machines";
-        details = "Before or after installing; says how to fix each problem. Changes nothing.";
+        details = "Before or after installing; says how to fix each problem, and changes nothing. --fix: makes the fixes it knows itself (the leak guard, missing keys and secrets, generated Secrets, settings a release renamed), says what it changed, and commits and pushes it (--no-commit: not).";
       }
       {
         name = "install";
-        usage = "nixlab install <node> <target> [--yes] [--dry-run]";
+        usage = "nixlab install <node> <target> [--yes] [--dry-run] [--no-commit]";
         about = "Install a node over SSH, erasing its disk";
-        details = "target: how to reach it, e.g. root@192.168.1.20. Other options go to nixos-anywhere.";
+        details = "target: how to reach it, e.g. root@192.168.1.20. Other options go to nixos-anywhere. A hardware config it reads off the machine (hosts/<hostname>/) is committed and pushed; --no-commit: not.";
       }
       {
         name = "add-node";
-        usage = "nixlab add-node <name> <root@IP> [--master] [--disk /dev/sda] [--address IP] [--yes] [--dry-run]";
+        usage = "nixlab add-node <name> <root@IP> [--master] [--disk /dev/sda] [--address IP] [--yes] [--dry-run] [--no-commit]";
         about = "Add a machine: its entry in vars.nix, then the install";
-        details = "It joins the cluster when it boots. The machine: any Linux with SSH.";
+        details = "It joins the cluster when it boots. The machine: any Linux with SSH. Once installed, its entry and hardware config are committed and pushed; --no-commit: not.";
       }
       {
         name = "replace-node";
-        usage = "nixlab replace-node <old> <new> <root@IP> [--disk /dev/sda] [--no-wait] [--yes] [--dry-run]";
+        usage = "nixlab replace-node <old> <new> <root@IP> [--disk /dev/sda] [--no-wait] [--yes] [--dry-run] [--no-commit]";
         about = "Put a new machine in place of a node (e.g. a dead one)";
-        details = "Drains the old node, gives the new one its role in vars.nix, installs it, then forgets the old node and its Longhorn disk.";
+        details = "Drains the old node, gives the new one its role in vars.nix, installs it, commits and pushes the change (--no-commit: not), then forgets the old node and its Longhorn disk.";
+      }
+      {
+        name = "remove-node";
+        usage = "nixlab remove-node <node>... [--poweroff] [--yes] [--dry-run] [--no-commit]";
+        about = "Take a machine out of the lab";
+        details = "Cordons and drains it (with Longhorn, its replicas move to the other nodes first and the volumes are healthy before it goes), deletes it from the cluster (masters one at a time, each checked out of etcd, etcdctl member remove if need be, the API healthy before the next), removes its entry from vars.nix and hosts/<hostname>/, and commits and pushes that (--no-commit: not). Refuses the last master, and an even number of masters left at the end. Asks you to type its name; --yes doesn't. --poweroff: powers it off over SSH.";
+      }
+      {
+        name = "promote";
+        usage = "nixlab promote <worker>... [--yes] [--dry-run]";
+        about = "Turn workers into masters";
+        details = "Sets master = true in vars.nix (and clusterInit on the master the cluster grew from), commits and pushes it, upgrades the masters, then each worker in turn: drained, deleted from the cluster, upgraded (nixlab upgrade) and waited for until it's a Ready control-plane node, its Longhorn volumes healthy again. Masters come in odd numbers: from one master, promote two workers at once.";
       }
       {
         name = "discover";
@@ -170,55 +324,74 @@ let
         name = "wake";
         usage = "nixlab wake <node>... | --all";
         about = "Wake nodes with Wake-on-LAN";
-        details = "Needs nodes.<name>.wakeOnLan in vars.nix.";
+        details = "Needs nodes.<name>.wakeOnLan in vars.nix. status, upgrade, logs, remove-node and promote wake such a node themselves when it doesn't answer.";
       }
       {
         name = "upgrade";
         usage = "nixlab upgrade [<node>] [--force] [--dry-run]";
         about = "Run the nightly upgrade now";
-        details = "Each node builds main of your repository and switches, one at a time, masters first. Push your changes first. --force: upgrade even when the rollout is held (a node before it failed).";
+        details = "Each node builds main of your repository and switches, one at a time, masters first. Push your changes first. With continuous deploys, comin is asked to fetch main now, and waited for until it has deployed it; with autoUpgrade off, the node switches to main without a reboot. --force: upgrade even when the rollout is held (a node before it failed).";
       }
       {
         name = "status";
-        usage = "nixlab status";
+        usage = "nixlab status [--offline [--json]]";
         about = "The whole lab on one screen";
-        details = "Every node, the apps, certificates, backups and Longhorn's volumes, over SSH. Read-only.";
+        details = "Every node, the apps, certificates, backups and Longhorn's volumes, over SSH (a node with wakeOnLan that sleeps is woken first). Read-only. --offline (or --routes): from your repository, without SSH, every app's address, who reaches it, where it runs, its volumes and whether they're backed up, and each app namespace's isolation; --json for scripts.";
       }
       {
-        name = "exec";
-        usage = "nixlab exec [--dry-run] <app> [command...]";
-        about = "A shell in an app, or one command in it";
-        details = "Wherever it runs: on Kubernetes (its main container, from the first master that answers), in its Podman container on its node, or inside a NixOS module's running service (its user, mounts and environment). A command runs without a terminal unless yours is one, and exits with its status: it pipes. --dry-run: print what it would run.";
+        name = "backup";
+        usage = "nixlab backup <app> | --all";
+        about = "Back an app up now";
+        details = "Wherever it runs (per-app backups): on Kubernetes each of its volumes, natively its backup on its node (the app stops while it's copied). Waits until done.";
+      }
+      {
+        name = "restore";
+        usage = "nixlab restore [--as-of <time>] [--db] <app> | --db <namespace>/<db> | --storage-class <class> <app|namespace/claim> | --all --as-of <time>";
+        about = "Restore an app from its backups";
+        details = "Its current data is replaced; it's stopped meanwhile and started again. --as-of: the last backup before then (e.g. 2026-12-01T03:00:00Z). --db: back to its database dump (apps that keep one, e.g. Nextcloud, with the app's own repair after it; or a nixlab.database: --db <namespace>/<name>). --storage-class: move an app's volumes to another storage class (after longhorn.enable changed; the VolumeStorageClassChanged alert says which), as they are now. --all --as-of: every app, after a new cluster. Asks first; --yes doesn't.";
+      }
+      {
+        name = "logs";
+        usage = "nixlab logs [-f] [--since <time>] <app|node> [unit]";
+        about = "An app's or a node's logs";
+        details = "An app wherever it runs: on Kubernetes, all its containers (from the first master that answers); natively, its service's journal on its node. A node: its errors since boot, or one unit's journal (e.g. nixos-upgrade). -f follows, --since 1h starts there; otherwise the last 200 lines.";
+      }
+      {
+        name = "ca";
+        usage = "nixlab ca [--out <file>]";
+        about = "Your lab's CA certificate, to trust on your devices";
+        details = "Without Cloudflare the lab's HTTPS certificates come from its own CA: this fetches its public certificate over SSH (never a key) and prints it, or saves it with --out, with its SHA-256 fingerprint. https://ca.<domain> serves the same, with how to trust it.";
       }
       {
         name = "new-app";
-        usage = "nixlab new-app <name> <image> <port>";
+        usage = "nixlab new-app <name> <image> <port> [--no-commit]";
         about = "Add an app (apps/<name>.nix)";
-        details = "Writes apps/<name>.nix with the image pinned by digest. Commit and push: Argo CD deploys it.";
+        details = "Writes apps/<name>.nix with the image pinned by digest, then commits and pushes it (in a terminal it asks first; --no-commit: not): Argo CD deploys it.";
       }
       {
         name = "routes";
         usage = "nixlab routes [--json]";
-        about = "List every app's address, where it runs, and its backups";
-        details = "From your repository, offline: host, app, Kubernetes or the node it runs on, its volumes and whether they're backed up.";
+        about = "The same as nixlab status --offline";
+        details = "Kept so scripts keep working.";
+        hidden = true;
       }
       {
         name = "add-wg-user";
-        usage = "nixlab add-wg-user <name>";
+        usage = "nixlab add-wg-user <name> [--group <group>] [--ip <address>] [--no-commit] | --show <name> | --remove <name> [--no-commit]";
         about = "Add a VPN user and print their WireGuard config";
-        details = "Stores their keys in secrets.yaml and gives them the next free address.";
+        details = "Adds them to vars.nix (group: family unless you say; the next free address), stores their keys, commits and pushes, and prints their WireGuard config with a QR code to scan, saving it as ./<name>.conf. --show: the config and QR code again. --remove: takes them out of vars.nix and their keys out of the secrets.";
       }
       {
         name = "secrets";
-        usage = "nixlab secrets list | sync [--yes] | set <value> [--generate] [--force] | get <value>";
-        about = "The cluster's Kubernetes Secrets (secrets/k8s/)";
-        details = "list: every value and where it comes from. sync: create what's missing (run it after turning something on). set/get: one value, in every Secret that carries it.";
+        usage = "nixlab secrets list | sync [--yes | --generated-only] [--no-commit] [--apply] | set <value> [--generate] [--force] [--no-commit] [--apply] | get <value>";
+        about = "Every password and key: the cluster's Secrets (secrets/k8s/) and the nodes' (secrets.yaml)";
+        details = "list: every value, where it comes from, set or missing (never a value). sync: create what's missing, asking only for values from elsewhere (--generated-only: only the cluster's generated values, no key needed, as the render workflow does on every push). set/get: one value, in every Secret that carries it, or one of the nodes' (the ones your nodes' config declares). A change to the nodes' secrets is committed and pushed (--no-commit: not); they get it at their next upgrade, or now with --apply.";
       }
       {
         name = "rekey";
-        usage = "nixlab rekey [--finish] [--dry-run]";
+        usage = "nixlab rekey [--finish] [--dry-run] [--no-commit]";
         about = "Replace the age key that encrypts secrets.yaml";
-        details = "First a new key joins the old one everywhere and secrets.yaml is encrypted for it; commit and push; then --finish removes the old key.";
+        details = "First a new key joins the old one everywhere, secrets.yaml is encrypted for it, and that is committed and pushed (--no-commit: not); then --finish removes the old key.";
       }
       {
         name = "render";
@@ -251,7 +424,13 @@ else
     tools = {
       init = import ./init.nix (args // { secretsTool = tools.secrets; });
       new-app = import ./new-app.nix args;
-      add-wg-user = import ./add-wg-user.nix args;
+      add-wg-user = import ./add-wg-user.nix (
+        args
+        // {
+          secretsTool = tools.secrets;
+          initTool = tools.init;
+        }
+      );
       inherit install;
       reinstall = import ./reinstall.nix (
         args
@@ -264,14 +443,25 @@ else
       wake = import ./wake.nix args;
       unlock = import ./unlock.nix args;
       rekey = import ./rekey.nix args;
-      secrets = import ./secrets.nix args;
+      secrets = import ./secrets.nix (args // { upgradeTool = tools.upgrade; });
       status = import ./status.nix args;
-      exec = import ./exec.nix args;
+      logs = import ./logs.nix args;
+      ca = import ./ca.nix args;
+      backup = import ./backup.nix args;
+      restore = import ./restore.nix args;
       upgrade = import ./upgrade.nix args;
       routes = import ./routes.nix args;
-      doctor = import ./doctor.nix args;
+      doctor = import ./doctor.nix (
+        args
+        // {
+          initTool = tools.init;
+          secretsTool = tools.secrets;
+        }
+      );
       add-node = import ./add-node.nix args;
       replace-node = import ./replace-node.nix args;
+      remove-node = import ./remove-node.nix args;
+      promote = import ./promote.nix (args // { upgradeTool = tools.upgrade; });
       # The first lab, step by step (nixlab start), and what it's made of.
       discover = import ./discover.nix args;
       pair = import ./pair.nix args;

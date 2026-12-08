@@ -1,6 +1,6 @@
 # Choose Your Setup
 
-Three questions decide what your lab looks like. `nixlab init` asks the first two and writes the answers into `vars.nix`; you can change your mind later.
+Three questions decide what your lab looks like. `nixlab start` asks the first two and writes the answers into `vars.nix`; you can change your mind later.
 
 ## 1. One machine or several?
 
@@ -36,7 +36,7 @@ Start without it if you just want a few apps on one box: it's simpler, with fewe
 | The VPN's address | `vpn.<domain>`, kept pointed at your home IP | your static IP, or a hostname from your router's dynamic DNS |
 | Public sites, the Signal proxy | possible | no |
 
-Set `cloudflare.enable = false` in `vars.nix` **before** running `nixlab init`, so it asks for the right things.
+`nixlab start` asks whether you have a domain on Cloudflare. The manual way: set `cloudflare.enable = false` in `vars.nix` **before** creating your keys and secrets (`nixlab doctor --fix`), so the right things are asked for.
 
 These three answers cover most labs. Every other choice (GitOps engine, network stack, gateway, storage, backups, ...) has a default that works, and [Choosing the Core](./choices.md) explains the alternatives, their trade-offs and how to switch later.
 

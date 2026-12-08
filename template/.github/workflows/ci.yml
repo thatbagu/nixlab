@@ -40,6 +40,13 @@ jobs:
           primary-key: nix-${{ hashFiles('flake.lock', '**/*.nix') }}
           restore-prefixes-first-match: nix-
           gc-max-store-size-linux: 5G
+      # Secrets whose values nobody has to type, generated here as the render
+      # workflow does after a merge, so turning a feature on passes: for this
+      # check only, never committed (the render workflow commits its own).
+      - name: Generate missing Secrets (for this check only)
+        run: |
+          set +x -o pipefail
+          nix run .#secrets -- sync --generated-only
       # Renders the manifests and evaluates every node (secrets.yaml stays
       # encrypted: sops-nix only checks the keys exist).
       - name: nix flake check

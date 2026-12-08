@@ -40,7 +40,7 @@ nixlab.webApp {
 }
 ```
 
-Preview with `nixlab render` (output in `./result/uptime-kuma`), then commit and push. A few minutes later it's at `https://uptime-kuma.<your domain>`.
+Preview it with `nixlab render` (output in `./result/uptime-kuma`). `new-app` commits the file and pushes it: in a terminal it asks first, so you can say no, adjust the file and commit it yourself (`--no-commit` does the same). A few minutes after the push it's at `https://uptime-kuma.<your domain>`.
 
 ### What you get
 
@@ -111,35 +111,48 @@ VPN peers in the `admin` group reach lan apps; for other groups, add `vars.nginx
 
 ### Apps are isolated from each other
 
+**In short.** Each app's namespace lets in its own pods, the gateway (if it has a route), the VPN (vpn apps), the status page and monitoring, and nothing else. What the render shows must get in is let in **automatically**: the Kubernetes API server, for a chart's webhook, and anyone, for a LoadBalancer or NodePort Service with `externalTrafficPolicy` Cluster. For one app to call another, say so on the caller, once: `calls = [ "postgres" ];` (`apps.<name>.calls` in `vars.nix`), or on the callee: `allowFrom = [ "homepage" ];`, both by app name. `isolation = false` turns it off for one app. `nixlab status --offline` shows each namespace's isolation and who gets in, and `nixlab status` how many connections it refused in the last hour.
+
 `exposure` decides who reaches an app from outside the cluster. Inside it, each app's namespace lets in only what needs it, so an app that's broken into can't move on to your other apps or their databases. Every namespace an app helper renders an app in (`webApp`, `app` and `composeApp` on Kubernetes, `chartApp`, `database`, catalog apps on Kubernetes, nixlab's own status page and login) gets a NetworkPolicy, `nixlab-isolation-<app>`, that selects all its pods and lets in only:
 
 | From | When |
 |---|---|
 | pods in the same namespace | always: the app, its database, sidecars, a chart's other components, its backup jobs |
-| the gateway's namespace (`gateway-system`: Traefik, and the edge proxy) | the gateway routes the app (`"lan"` or `"public"`), or you forward `edge.tcp` ports |
+| the gateway's namespace (`gateway-system`: Traefik) | the gateway routes the app (`"lan"` or `"public"`) |
+| the edge proxy (HAProxy, in `gateway-system`), to a Service's pods on its port | an `edge.tcp` port forwards to that Service (`<service>.<namespace>.svc.cluster.local:<port>`; its whole namespace if the render doesn't have the Service) |
 | Cilium's gateway (`ingress.implementation = "cilium"`) | the same; its proxy (Envoy) isn't a pod, so a CiliumNetworkPolicy, `nixlab-isolation-<app>-gateway`, lets in Cilium's `ingress` identity |
 | the VPN's namespace (`wireguard-system`: its Caddy) | `exposure = "vpn"` |
 | the status page (`status`) | it's on (`statusPage.enable`) and the app has a route |
 | monitoring (`monitoring`) | it's on (`monitoring.enable`): Prometheus scrapes what a chart or you monitor (not databases) |
-| the namespaces in `allowFrom` | you name them |
+| the apps (their namespace) or namespaces in `allowFrom` | you name them |
+| the apps whose `calls` name it | they name it |
+| the nodes, to a webhook's pods on its port | automatic: a ValidatingWebhookConfiguration, MutatingWebhookConfiguration, APIService or CRD conversion webhook in the render points at a Service in the namespace |
+| anyone, to a LoadBalancer's pods on its ports | automatic: a LoadBalancer or NodePort Service there with `externalTrafficPolicy` Cluster (the default) |
 
-To let one app call another, name the caller's namespace (an app's namespace is its name unless it sets `namespace`) in the called app's `allowFrom`:
+**One app calling another.** Write it on the caller, where the dependency is (its settings already name the other's address):
 
 ```nix
 nixlab.webApp {
   name = "paperless";
   # ...
-  allowFrom = [ "homepage" ]; # the homepage widget queries paperless' API
+  calls = [ "paperless-db" "redis" ]; # each lets paperless' namespace in
 }
 ```
 
-In `vars.nix`, for a catalog app: `apps.<name>.allowFrom = [ "homepage" ];`.
+or on the called app, for callers you don't write yourself: `allowFrom = [ "homepage" ];` (the homepage widget queries its API). Both take app names (an app's namespace is its name unless it sets `namespace`); `allowFrom` also takes namespaces. A name that's neither an app nor a namespace of your lab stops the render, with the apps there are. In `vars.nix`, for a catalog app: `apps.<name>.calls` and `apps.<name>.allowFrom`.
+
+**What's let in automatically**, each as a policy of its own next to its Service (`nixlab-isolation-webhook-<service>`, `nixlab-isolation-lb-<service>`, annotated `nixlab.dev/allows` with why), selecting that Service's pods, on its target ports only, so charts work as they come, in their own isolated namespace:
+
+- **Webhooks.** The API server runs on the masters, outside any pod, and calls a chart's admission (or conversion) webhook from there. With flannel a pod on another node sees the master's flannel address, which is in the pod network, so the policy lets in the LAN and the pod network on that port (k3s' kube-router can't tell nodes' flannel addresses from pods': pods may reach that port too). With Cilium a CiliumNetworkPolicy lets in the `kube-apiserver`, `remote-node` and `host` identities (Cilium's ipBlocks don't select nodes).
+- **LoadBalancer and NodePort Services with `externalTrafficPolicy` Cluster.** Such a Service is reachable by anyone who reaches its address, and traffic arriving through another node carries that node's address, not the client's: no policy can tell the two apart, so its ports are open to anyone (pods included; with Cilium, the `all` entity). That's what the Service already means: keep it off the LAN if that's too much. `externalTrafficPolicy: Local` keeps the clients' addresses and gets nothing automatically: let its clients in with a policy of your own in `extraResources`.
 
 - **The namespace is the unit.** Policies add up: apps sharing a namespace (an app and its `database`) reach each other, and what one of them lets in reaches all of them.
 - **Not affected.** The kubelet's health checks come from the node itself, which both network stacks let through whatever the policies say (k3s' kube-router with flannel: its "from local node" rule; Cilium: `allow-localhost`, on by default). Native apps have no pods to isolate (only the gateway reaches their ports). Single sign-on goes from the app to Dex (in the VPN's namespace, which isn't isolated).
 - **Not restricted yet: outgoing traffic.** Apps still reach anything (DNS, the internet, your S3, other apps' namespaces that let them in); default-deny egress is a coming step.
-- **Something unusual must reach the app** (the Kubernetes API server calling a chart's webhook, a node's host-network process on another node, a LoadBalancer Service of the app's own): `isolation = false` (`apps.<name>.isolation = false`) opens the app's namespace to every pod and node, or add a NetworkPolicy of your own in `extraResources`. `networkPolicies.enable = false` in `vars.nix` turns the policies off for the whole lab.
+- **Something else must reach the app** (a node's host-network process on another node, a LoadBalancer with `Local`): add a NetworkPolicy of your own in `extraResources`, or `isolation = false` (`apps.<name>.isolation = false`) opens the app's namespace to every pod and node. `networkPolicies.enable = false` in `vars.nix` turns the policies off for the whole lab.
 - **Enforced by** k3s' network policy controller (kube-router) with flannel, by Cilium itself with Cilium (`network.stack`): both are on by default, nothing to set up.
+
+**Seeing what's allowed, and what's refused.** `nixlab status --offline` ends with a table of every app namespace: its apps, isolation on or off, and who gets in (the gateway, the VPN, the status page, monitoring, apps by name, the automatic allows). A connection the policies refuse times out (the packet is dropped, not answered). With flannel, every refused connection is in the journal of the node running the pod that refused it: `journalctl -t ulogd` (one line per packet, `SRC=` the caller's address, `DST=` and `DPT=` the pod and port; at most 10 a minute per pod; lines starting `DROP by policy` are kube-router's notes per policy, written also for packets another policy then lets in, not refusals), and `nixlab status` counts the last hour's per node. With Cilium, its agent on that node shows them: `kubectl -n kube-system exec <the cilium pod on that node> -- hubble observe --verdict DROPPED` (or `cilium-dbg monitor --type drop`).
 
 ## Requiring a login
 
@@ -189,7 +202,7 @@ nixlab.webApp {
 }
 ```
 
-To list every app's address, where it runs and whether it's backed up from your repository, without the cluster: `nix run .#routes`.
+To list every app's address, where it runs and whether it's backed up from your repository, without the cluster: `nixlab status --offline`.
 
 ## Devices (Zigbee sticks, serial adapters)
 
