@@ -75,7 +75,7 @@ mkTool {
     remote() {
       local host=$1 cmd=$2
       if [[ $dry == 1 ]]; then echo "would run, over SSH as $user@$host:"; echo "  $cmd"; return 0; fi
-      $SSH "''${ssh_opts[@]}" "$user@$host" "$cmd"
+      on "$host" "$cmd"
     }
     master=""
     the_master() {
