@@ -195,7 +195,8 @@ let
       ${ns} logs ${name}'';
   marker = "root/homelab-backup/apps/volsync/uptime-kuma-uptime-kuma.handover";
   dir = "/var/lib/uptime-kuma";
-  made = ''grep -qF 'uptime-kuma admin: made the account "admin"' '';
+  # (Reading all of its input: grep -q stopping early would fail the pipe.)
+  made = ''grep -F 'uptime-kuma admin: made the account "admin"' >/dev/null'';
 in
 testLib.mkVmTest {
   name = "nixlab-catalog-uptime-kuma";
@@ -306,7 +307,7 @@ testLib.mkVmTest {
         }
         {
           desc = "its admin account was made at its first start, with Uptime Kuma on localhost only";
-          succeed = "journalctl -u uptime-kuma --no-pager | ${made} && journalctl -u uptime-kuma --no-pager | grep -qE 'Listening on: +http://127\\.0\\.0\\.1:3001' && test -e ${dir}/.nixlab-admin";
+          succeed = "journalctl -u uptime-kuma --no-pager | ${made} && journalctl -u uptime-kuma --no-pager | grep -E 'Listening on: +http://127\\.0\\.0\\.1:3001' >/dev/null && test -e ${dir}/.nixlab-admin";
         }
         {
           desc = "the generated password signs in (its setup page is closed); a wrong one doesn't";
@@ -351,7 +352,7 @@ testLib.mkVmTest {
         { succeed = "[ \"$(${inPod "id -u"})\" = 1000 ]"; }
         {
           desc = "its account came along (its init container found it done), and its monitor";
-          succeed = "${podKuma ""} | grep -qx from-native && ! ${ns} logs deploy/uptime-kuma -c admin | grep -q 'first start'";
+          succeed = "${podKuma ""} | grep -x from-native >/dev/null && ! ${ns} logs deploy/uptime-kuma -c admin | grep 'first start' >/dev/null";
           timeout = 180;
         }
         {
@@ -400,7 +401,7 @@ testLib.mkVmTest {
         }
         {
           desc = "with the file as it was on Kubernetes, the account and both monitors (its NixOS package may be older than its image: Uptime Kuma starts on the newer database)";
-          succeed = "[ \"$(cat ${dir}/hello)\" = from-kubernetes ] && out=$(${nativeKuma ""}) && echo \"$out\" | grep -qx from-native && echo \"$out\" | grep -qx from-kubernetes";
+          succeed = "[ \"$(cat ${dir}/hello)\" = from-kubernetes ] && out=$(${nativeKuma ""}) && grep -x from-native <<< \"$out\" >/dev/null && grep -x from-kubernetes <<< \"$out\" >/dev/null";
           timeout = 180;
         }
         {
