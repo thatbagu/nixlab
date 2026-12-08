@@ -455,7 +455,7 @@
           unkept = lib.filter (d: !(lib.elem d kept)) declared;
           inherit used;
         };
-      checked = lib.mapAttrs (_: checkOf) (lab.nixidyEnv.config.nixlab.nativeApps);
+      checked = lib.mapAttrs (_: checkOf) lab.nixidyEnv.config.nixlab.nativeApps;
     in
     expect "catalog-state" (
       [
