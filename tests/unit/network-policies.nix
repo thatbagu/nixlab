@@ -31,7 +31,8 @@ let
           allowFrom = [ "friend" ];
         };
         chartdemo.enable = true;
-        vaultwarden = {
+        vaultwarden.enable = true;
+        jellyfin = {
           enable = true;
           nixosImage = true;
         };
@@ -453,7 +454,11 @@ in
     (is (lets (policy "vaultwarden") [
       "wireguard-system"
       "status"
-    ]) "a catalog app (NixOS image), vpn by default: the VPN's Caddy")
+    ]) "a catalog app (its image), vpn by default: the VPN's Caddy")
+    (is (lets (policy "jellyfin") [
+      "gateway-system"
+      "status"
+    ]) "a catalog app (NixOS image): the gateway, the status page")
     # nixlab's own apps built on webApp
     (is (lets (policy "status") [
       "gateway-system"

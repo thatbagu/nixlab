@@ -11,18 +11,18 @@
 # its own file.
 {
   pkgs,
+  images,
+  k,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   nativeAppVm,
 }:
 
 let
   inherit (pkgs) lib;
-  images = import ./images.nix { inherit pkgs; };
   whoamiImage = images.vm-native-app.whoami;
   lab = mkVmLab nativeAppVm;
-  k = "k3s kubectl";
   ip = "192.168.1.193"; # nginxIp: the gateway (MetalLB)
   https =
     host: "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${host}:443:${ip} https://${host}/";
@@ -30,10 +30,9 @@ let
   whoami = "whoami.yourdomain.example.com";
   kuma = "kuma.yourdomain.example.com";
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-native-app";
-  nodeName = "tmaster";
-  specialArgs = lab.specialArgsFor "tmaster";
+  inherit lab;
 
   node = {
     imports = [

@@ -472,12 +472,18 @@ in
       (is (
         let
           c = ssoLab.nixidyEnv.config.nixlab;
+          # The status page's monitors (core/status, from the gateway's routes).
+          monitored = map (m: m.app) (
+            (import ../../modules/core/status { inherit lib; }).implementations.kubernetes.monitored {
+              nixidy = ssoLab.nixidyEnv.config;
+            }
+          );
         in
-        !(c.routes ? ca)
-        && !(c.routes ? admin-login)
+        !(lib.elem "ca" monitored)
+        && !(lib.elem "admin-login" monitored)
         && !(c.healthchecks ? ca)
         && !(c.healthchecks ? admin-login)
-        && c.routes ? nextcloud
+        && lib.elem "nextcloud" monitored
       ) "like Grafana's and Pi-hole's, they get no status-page monitor (your apps do)")
     ]
     # The CA's page: the certificate only.

@@ -74,6 +74,5 @@ in
       calls
       ;
   };
-  nixlab.routes = routing.routes;
   nixlab.backupVolumes = map (claim: { inherit namespace claim; }) backupClaims;
 }

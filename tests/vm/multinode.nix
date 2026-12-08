@@ -17,19 +17,19 @@
 #   once back; a master whose upgrade fails holds the worker
 {
   pkgs,
+  images,
+  k,
   lib,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   multinodeOverrides,
 }:
 
 let
-  images = import ./images.nix { inherit pkgs; };
   lab = mkVmLab {
     overrides = multinodeOverrides;
   };
-  k = "k3s kubectl";
   # Stand-ins for the upgrade's build and reboot (gate.nix's commands):
   # main is at commit 0123abc; the build installs a new kernel when
   # /run/test-new-kernel exists, and fails when /run/test-fail does;
@@ -112,9 +112,8 @@ let
         "1"
       ];
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-multinode";
-  nodeName = "tmaster";
   node = machine "tmaster";
   extraNodes.tworker = machine "tworker";
 

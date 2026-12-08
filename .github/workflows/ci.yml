@@ -93,8 +93,11 @@ jobs:
       contents: read
       actions: write
     # The slowest healthy job (vm-cilium-bootstrap) takes about 35 minutes:
-    # a hung one is stopped here, not at GitHub's 6-hour default.
-    timeout-minutes: 60
+    # a hung one is stopped here, not at GitHub's 6-hour default. The
+    # bootstrap tests converge every app under nested virtualisation, and on
+    # a busy runner (slow etcd, k3s re-electing its leader) a healthy run has
+    # gone past 60: they get 120.
+    timeout-minutes: ${{ endsWith(matrix.group, '-bootstrap') && 120 || 60 }}
     strategy:
       fail-fast: false
       matrix:

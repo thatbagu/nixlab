@@ -58,6 +58,7 @@ in
                 pod = "c-1";
                 container = "nixlab-handover";
                 reason = "CrashLoopBackOff";
+                side = "kubernetes";
               }
               {
                 summary = "c/c-1 doesn't start: its takeover fails (a conflict, or the restore)";
@@ -96,6 +97,7 @@ in
                 namespace = "w";
                 pod = "w-1";
                 container = "nixlab-handover";
+                side = "kubernetes";
               }
               {
                 summary = "w/w-1 has waited 30 minutes for its data, and doesn't start";
@@ -126,6 +128,7 @@ in
                 severity = "warning";
                 namespace = "r";
                 job_name = "r-handover-0123abcd";
+                side = "kubernetes";
               }
               {
                 summary = "The retire Job r/r-handover-0123abcd failed: the app's data isn't handed over to its node";

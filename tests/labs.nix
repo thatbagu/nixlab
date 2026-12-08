@@ -916,9 +916,9 @@ let
     native-apps-monitored = lib.recursiveUpdate variants.native-apps {
       overrides.monitoring.enable = true;
     };
-    # The catalog's apps in a lab with k3s: on Kubernetes as NixOS images
-    # (allowed: they have no Kubernetes side of their own), one native by
-    # choice.
+    # The catalog's apps in a lab with k3s: on Kubernetes from its official
+    # image (Vaultwarden, with an override of its own) or as a NixOS image
+    # (allowed: no Kubernetes side of its own), one native by choice.
     catalog-k8s.overrides = {
       nodes.tmaster.address = "192.168.1.10";
       apps = {
@@ -928,8 +928,7 @@ let
         };
         vaultwarden = {
           enable = true;
-          nixosImage = true;
-          native.services.vaultwarden.config.SMTP_HOST = "smtp.example.com";
+          kubernetes.env.SMTP_HOST = "smtp.example.com";
         };
         uptime-kuma = {
           enable = true;

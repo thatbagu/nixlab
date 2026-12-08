@@ -28,14 +28,20 @@ An override for the side an app doesn't run on is kept, and the build warns that
 # vars.nix
 apps.vaultwarden = {
   enable = true;
+  # Natively:
   native.services.vaultwarden.config = {
+    SMTP_HOST = "smtp.example.com";
+    SMTP_FROM = "vault@example.com";
+  };
+  # On Kubernetes (its official image's environment):
+  kubernetes.env = {
     SMTP_HOST = "smtp.example.com";
     SMTP_FROM = "vault@example.com";
   };
 };
 ```
 
-The options are the app's NixOS module's ([search.nixos.org/options](https://search.nixos.org/options)).
+The native options are the app's NixOS module's ([search.nixos.org/options](https://search.nixos.org/options)); the Kubernetes ones, its image's (Vaultwarden reads its settings from the environment).
 
 ## `overrides`: nixlab's own apps and nodes
 

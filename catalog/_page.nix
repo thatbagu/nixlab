@@ -78,7 +78,10 @@ in
   ```nix
   apps.vaultwarden = {
     enable = true;
+    # Natively (its NixOS module):
     native.services.vaultwarden.config = { SMTP_HOST = "smtp.example.com"; SMTP_FROM = "vault@example.com"; };
+    # On Kubernetes (its image's environment):
+    kubernetes.env = { SMTP_HOST = "smtp.example.com"; SMTP_FROM = "vault@example.com"; };
   };
   ```
 

@@ -121,7 +121,8 @@ in
 
   # The VPN pod with certificates not issued yet: it still starts (they're
   # optional; WireGuard doesn't use them), and Caddy serves the sites whose
-  # certificate is there. Restarts (renewals) wait for requests 10s at most.
+  # certificate is there. Reloads (renewals) wait for requests 10s at most;
+  # Caddy's admin API, for the reload, is a socket in its container only.
   vpn-certs = expect "vpn-certs" [
     (is (
       lib.all (s: s.secret.optional) (certsVolume labs.sso).projected.sources
@@ -141,17 +142,34 @@ in
         labs.sso
         labs.exposure
       ]
-    ) "a restart waits for open requests 10s at most (both Caddyfiles)")
+    ) "a reload waits for open requests 10s at most (both Caddyfiles)")
+    (is
+      (lib.all
+        (
+          lab:
+          lib.hasInfix "admin unix//tmp/caddy-admin.sock"
+            (object lab "wireguard" "ConfigMap" "wireguard-config").data.Caddyfile
+        )
+        [
+          labs.sso
+          labs.exposure
+        ]
+      )
+      "Caddy's admin API (for the reload) is a socket in its container, not on the network (both Caddyfiles)"
+    )
   ];
 
   # The Caddy wrapper, with a stand-in caddy that keeps the config it's
-  # given: only the sites whose certificate is there.
+  # given: only the sites whose certificate is there; and on a renewal
+  # (polled every second here, not every minute), a reload, not a restart.
   vpn-caddy-sites =
     let
       # The files it reads under $R (not the paths in the Caddyfile's text,
       # which its awk program matches).
       wrapper = underR [ "/etc/caddy/Caddyfile" "/tmp/Caddyfile" "=/certs" "cat /certs" ] (
-        lib.elemAt (container labs.sso "caddy").command 2
+        builtins.replaceStrings [ "sleep 60" ] [ "sleep 1" ] (
+          lib.elemAt (container labs.sso "caddy").command 2
+        )
       );
       caddyfile =
         pkgs.writeText "Caddyfile"
@@ -160,7 +178,13 @@ in
       vpnCert = lib.head (lib.remove "sso-tls" secrets);
       fakeCaddy = pkgs.writeScriptBin "caddy" ''
         #!${pkgs.busybox}/bin/sh
-        cp "$3" "$R/served"; kill -TERM $PPID; exec sleep 100
+        # run: keeps the config (with RENEW, keeps running); reload: keeps
+        # the new config and its arguments, and stops the wrapper.
+        cp "$3" "$R/served"
+        case $1 in
+          run) echo run >> "$R/runs"; [ -n "$RENEW" ] || kill -TERM $PPID; exec sleep 100 ;;
+          reload) echo "$@" > "$R/reloaded"; kill -TERM $PPID ;;
+        esac
       '';
     in
     testLib.mkSandboxTest {
@@ -185,7 +209,7 @@ in
           succeed = ''
             fresh; wrap
             none 'tls /certs' r/served
-            grep -c 'admin off' r/served
+            grep -c 'admin unix//tmp/caddy-admin.sock' r/served
             grep 'no certificate sso-tls yet' err
             parses
           '';
@@ -211,6 +235,21 @@ in
           desc = "every certificate: the whole Caddyfile";
           succeed = ''
             fresh; cert sso-tls; cert ${vpnCert}; wrap
+            cmp r/served ${caddyfile}
+          '';
+        }
+        {
+          desc = "a renewal (here, a new certificate) reloads Caddy through its admin socket, no restart";
+          succeed = ''
+            fresh; cert sso-tls
+            export RENEW=1; wrap > out & w=$!; unset RENEW
+            until [ -f r/runs ]; do sleep 1; done
+            cert ${vpnCert}
+            wait $w
+            grep 'certificate renewed: reloading Caddy' out
+            none restarting out
+            grep -c '^reload --config .*/tmp/Caddyfile --adapter caddyfile --address unix//tmp/caddy-admin.sock --force$' r/reloaded
+            [ "$(cat r/runs)" = run ]
             cmp r/served ${caddyfile}
           '';
         }

@@ -124,7 +124,10 @@ let
 in
 {
   # Pi-hole - network-wide ad blocking
-  nixlab.gateway.exposures = lib.mkIf (vars.layers.pihole && vars.layers.ingress) piholeRoute.gateway;
+  # (Plain HTTP: no HTTPS listener for its LAN names.)
+  nixlab.gateway.exposures = lib.mkIf (vars.layers.pihole && vars.layers.ingress) (
+    lib.mapAttrs (_: e: e // { https = false; }) piholeRoute.gateway
+  );
   applications.pihole = lib.mkIf vars.layers.pihole {
     namespace = vars.namespaces.pihole;
     syncWave = 2;
