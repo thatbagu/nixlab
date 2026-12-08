@@ -7,7 +7,9 @@
 # from git. With Kubernetes, each node's own gate also applies (it follows the
 # nodes before it, and stops if one of them failed): --force skips it, and
 # so does upgrading one node alone (it then builds main as it is). A node
-# with wakeOnLan that doesn't answer is woken first.
+# with wakeOnLan that doesn't answer is woken first. A node without the
+# nightly upgrade (autoUpgrade off, or continuous deploys) builds main and
+# switches to it with nixos-rebuild instead, without a reboot.
 {
   pkgs,
   lib,
@@ -25,7 +27,11 @@ let
   ordered = lib.sort (
     a: b:
     if (a.master or false) != (b.master or false) then (a.master or false) else a.hostname < b.hostname
-  ) (lib.attrValues vars.nodes);
+  ) (lib.mapAttrsToList (key: n: n // { inherit key; }) vars.nodes);
+  # What a node without the nightly upgrade switches to: main, as the
+  # nightly upgrade builds it (the flake names each node's configuration
+  # after its key in nodes).
+  flakeOf = n: "git+${vars.gitRepository}?ref=main#${n.key}";
   masters = lib.filter (n: n.master or false) ordered;
   # (vars.nix as written: untyped.)
   withKubernetes = vars.kubernetes.enable;
@@ -102,20 +108,29 @@ mkTool {
           echo "==> ${n.hostname} ($addr)"
           # Asleep, with Wake-on-LAN: woken first.
           awake "$addr" || { echo "${n.hostname} didn't wake up: stopping here." >&2; exit 1; }
-          on "$addr" "systemctl cat nixos-upgrade.service >/dev/null 2>&1" \
-            || { echo "${n.hostname} has no nightly upgrade (autoUpgrade.enable = false): deploy it with colmena apply --on ${n.hostname} instead (nix develop has colmena)." >&2; exit 1; }
-          ${lib.optionalString withKubernetes ''
-            # Skips the node's gate (modules/nixos/base/auto-upgrade/gate.nix).
-            if [[ $force == 1 ]]; then on "$addr" "sudo mkdir -p /run/nixlab-upgrade && sudo touch /run/nixlab-upgrade/force"; fi
-          ''}
-          # Waits for the build and switch; a reboot drops the connection.
-          on "$addr" "sudo systemctl start nixos-upgrade.service" || echo "    (connection dropped: rebooting?)"
+          if on "$addr" "systemctl cat nixos-upgrade.service >/dev/null 2>&1"; then
+            nightly=1
+            ${lib.optionalString withKubernetes ''
+              # Skips the node's gate (modules/nixos/base/auto-upgrade/gate.nix).
+              if [[ $force == 1 ]]; then on "$addr" "sudo mkdir -p /run/nixlab-upgrade && sudo touch /run/nixlab-upgrade/force"; fi
+            ''}
+            # Waits for the build and switch; a reboot drops the connection.
+            on "$addr" "sudo systemctl start nixos-upgrade.service" || echo "    (connection dropped: rebooting?)"
+          else
+            # autoUpgrade off, or continuous deploys: no nightly upgrade to start.
+            nightly=0
+            echo "    ${n.hostname} has no nightly upgrade (autoUpgrade off, or continuous deploys): it builds main and switches to it now, without a reboot (a new kernel waits for its next boot)."
+            on "$addr" ${lib.escapeShellArg "sudo nixos-rebuild switch --refresh --flake ${lib.escapeShellArg (flakeOf n)}"} \
+              || { echo "${n.hostname} didn't switch (its output above says why): stopping here." >&2; exit 1; }
+          fi
           for _ in $(seq 120); do ready ${lib.escapeShellArg n.hostname} "$addr" && break; sleep 10; done
           ready ${lib.escapeShellArg n.hostname} "$addr" || { echo "${n.hostname} isn't ${readyWord} after 20 minutes: stopping here (nixlab status)." >&2; exit 1; }
-          echo "    $(on "$addr" 'systemctl show nixos-upgrade -p Result --value') - ${readyWord}"
+          if [[ $nightly == 0 ]]; then echo "    switched - ${readyWord}"
+          else echo "    $(on "$addr" 'systemctl show nixos-upgrade -p Result --value') - ${readyWord}"; fi
           ${lib.optionalString withKubernetes ''
             # held or skipped: this node didn't upgrade (its journal says why).
-            outcome=$(on "$addr" "cat /run/nixlab-upgrade/outcome 2>/dev/null" || true)
+            outcome=""
+            [[ $nightly == 0 ]] || outcome=$(on "$addr" "cat /run/nixlab-upgrade/outcome 2>/dev/null" || true)
             case $outcome in
               held | skipped) echo "    ${n.hostname} didn't upgrade ($outcome): journalctl -u nixos-upgrade on it says why; --force upgrades it anyway." >&2 ;;
             esac

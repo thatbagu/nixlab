@@ -330,7 +330,7 @@ let
         name = "upgrade";
         usage = "nixlab upgrade [<node>] [--force] [--dry-run]";
         about = "Run the nightly upgrade now";
-        details = "Each node builds main of your repository and switches, one at a time, masters first. Push your changes first. --force: upgrade even when the rollout is held (a node before it failed).";
+        details = "Each node builds main of your repository and switches, one at a time, masters first. Push your changes first. A node without the nightly upgrade (autoUpgrade off, or continuous deploys) switches to main the same way, without a reboot. --force: upgrade even when the rollout is held (a node before it failed).";
       }
       {
         name = "status";

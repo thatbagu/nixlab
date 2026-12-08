@@ -115,6 +115,7 @@
       for a; do last=$a; done
       echo "$last" >> "$HOME/ssh.log"
       case $last in
+        *"systemctl cat nixos-upgrade.service"*) [ ! -e "$HOME/no-unit" ] ;;
         *is-system-running*)
           if [ -e "$HOME/booted" ]; then echo "inactive running"; else touch "$HOME/booted"; echo "inactive starting"; fi ;;
         *"-p Result"*) echo success ;;
@@ -127,6 +128,20 @@
         desc = "upgrade waits for each node to be back over SSH, never asks kubectl";
         timeout = 120;
         succeed = "NIXLAB_SSH=$PWD/fake-ssh nixlab-upgrade > out 2>&1 && [ \"$(grep -c 'success - back' out)\" = 2 ] && ! grep -q kubectl $HOME/ssh.log && grep -q 'sudo systemctl start nixos-upgrade.service' $HOME/ssh.log";
+      }
+      {
+        # autoUpgrade off, or continuous deploys: it used to stop and point
+        # at colmena.
+        desc = "a node without the nightly upgrade builds main and switches with nixos-rebuild";
+        timeout = 120;
+        succeed = ''
+          touch $HOME/no-unit && rm $HOME/ssh.log
+          NIXLAB_SSH=$PWD/fake-ssh nixlab-upgrade tworker > out 2>&1 || { cat out; exit 1; }
+          grep -F 'tworker has no nightly upgrade' out
+          grep -F 'switched - back' out
+          grep -F "sudo nixos-rebuild switch --refresh --flake 'git+" $HOME/ssh.log | grep -F "?ref=main#tworker'"
+          if grep -q 'systemctl start nixos-upgrade' $HOME/ssh.log; then exit 1; fi
+        '';
       }
     ];
   };
