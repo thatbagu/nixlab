@@ -106,6 +106,7 @@ let
     echo "$host $cmd" >> "$HOME/ssh.log"
     if grep -qx "$host" "$HOME/asleep" 2>/dev/null && [ ! -e "$HOME/woken" ]; then exit 255; fi
     case "$cmd" in
+      *"systemctl cat nixos-upgrade.service"*) echo nightly ;;
       *"get node "*control-plane*)
         n=''${cmd#*get node }; n=''${n%% *}
         if [ -e "$HOME/cp-$n" ]; then echo true; fi ;;

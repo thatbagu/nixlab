@@ -150,7 +150,7 @@ nixlab upgrade              # every node, one at a time, masters first
 nixlab upgrade <hostname>   # only that node
 ```
 
-Each node builds `main` of your repository, so push first. A node without the nightly upgrade (`autoUpgrade.enable = false`, or continuous deploys) is switched to `main` the same way, without a reboot. To try a change on a node before pushing it, `colmena apply --on <hostname>` (in `nix develop`) builds your working tree on your machine and deploys that; the next upgrade puts the node back on `main`.
+Each node builds `main` of your repository, so push first. With continuous deploys it asks comin to fetch `main` now and waits until comin has deployed it; with `autoUpgrade.enable = false` the node switches to `main` without a reboot. To try a change on a node before pushing it, `colmena apply --on <hostname>` (in `nix develop`) builds your working tree on your machine and deploys that; the next upgrade puts the node back on `main`.
 
 ## Removing a node
 

@@ -100,47 +100,88 @@
 
   # nixlab upgrade without Kubernetes: no kubectl to ask whether a node is
   # Ready, so it waits for the node to be back over SSH, booted and done
-  # upgrading (it waited 20 minutes for kubectl, then stopped).
+  # upgrading (it waited 20 minutes for kubectl, then stopped). And each
+  # way a node upgrades, read from the node: the nightly upgrade started,
+  # autoUpgrade off switched with nixos-rebuild, continuous deploys left to
+  # comin (asked to fetch, its record of the deploy waited for).
   tool-upgrade-no-kubernetes = testLib.mkSandboxTest {
     name = "upgrade-no-kubernetes";
     runtimeInputs = [
       (mkTools { vars = lib.recursiveUpdate baseVars variants.no-kubernetes-multi.overrides; }).upgrade
+      pkgs.git
     ];
     setup = ''
+      # main of gitRepository: a local repository standing in for it.
+      git init -q --bare -b main remote.git
+      git clone -q remote.git work 2>/dev/null
+      git -C work -c user.name=t -c user.email=t@t commit -q --allow-empty -m lab
+      git -C work push -q origin main 2>/dev/null
+      git -C work rev-parse HEAD > $HOME/main
+      git config --global url."$PWD/remote.git".insteadOf ${baseVars.gitRepository}
       mkdir repo && cd repo && touch flake.nix vars.nix
-      # Answers the readiness probe (the first time: still booting) and
-      # records every command.
+      # Answers the readiness probe (the first time: still booting), how
+      # the node upgrades ($HOME/mode, else nightly) and comin's record of
+      # its deploys (main's commit, $HOME/result or done, once fetched),
+      # and records every command.
       cat > fake-ssh <<'EOF'
       #!/bin/sh
       for a; do last=$a; done
       echo "$last" >> "$HOME/ssh.log"
       case $last in
-        *"systemctl cat nixos-upgrade.service"*) [ ! -e "$HOME/no-unit" ] ;;
+        *"systemctl cat nixos-upgrade.service"*) cat "$HOME/mode" 2>/dev/null || echo nightly ;;
+        *"comin fetch"*) touch "$HOME/fetched" ;;
+        *"/var/lib/nixlab/deployed"*)
+          if [ -e "$HOME/fetched" ]; then echo "$(cat "$HOME/main") $(cat "$HOME/result" 2>/dev/null || echo done)"; fi ;;
         *is-system-running*)
           if [ -e "$HOME/booted" ]; then echo "inactive running"; else touch "$HOME/booted"; echo "inactive starting"; fi ;;
         *"-p Result"*) echo success ;;
       esac
       EOF
       chmod +x fake-ssh
+      export NIXLAB_SSH=$PWD/fake-ssh NIXLAB_POLL=0
     '';
     steps = [
       {
         desc = "upgrade waits for each node to be back over SSH, never asks kubectl";
         timeout = 120;
-        succeed = "NIXLAB_SSH=$PWD/fake-ssh nixlab-upgrade > out 2>&1 && [ \"$(grep -c 'success - back' out)\" = 2 ] && ! grep -q kubectl $HOME/ssh.log && grep -q 'sudo systemctl start nixos-upgrade.service' $HOME/ssh.log";
+        succeed = "nixlab-upgrade > out 2>&1 && [ \"$(grep -c 'success - back' out)\" = 2 ] && ! grep -q kubectl $HOME/ssh.log && grep -q 'sudo systemctl start nixos-upgrade.service' $HOME/ssh.log";
       }
       {
-        # autoUpgrade off, or continuous deploys: it used to stop and point
-        # at colmena.
-        desc = "a node without the nightly upgrade builds main and switches with nixos-rebuild";
+        # It used to stop and point at colmena.
+        desc = "autoUpgrade off: the node builds main and switches with nixos-rebuild";
         timeout = 120;
         succeed = ''
-          touch $HOME/no-unit && rm $HOME/ssh.log
-          NIXLAB_SSH=$PWD/fake-ssh nixlab-upgrade tworker > out 2>&1 || { cat out; exit 1; }
-          grep -F 'tworker has no nightly upgrade' out
+          echo off > $HOME/mode && rm $HOME/ssh.log
+          nixlab-upgrade tworker > out 2>&1 || { cat out; exit 1; }
+          grep -F 'tworker has no automatic upgrades' out
           grep -F 'switched - back' out
           grep -F "sudo nixos-rebuild switch --refresh --flake 'git+" $HOME/ssh.log | grep -F "?ref=main#tworker'"
-          if grep -q 'systemctl start nixos-upgrade' $HOME/ssh.log; then exit 1; fi
+          if grep -qE 'systemctl start nixos-upgrade|comin fetch' $HOME/ssh.log; then exit 1; fi
+        '';
+      }
+      {
+        desc = "continuous deploys: comin is asked to fetch, and its deploy of main's commit waited for; never nixos-rebuild";
+        timeout = 120;
+        succeed = ''
+          echo continuous > $HOME/mode && rm $HOME/ssh.log
+          nixlab-upgrade tworker > out 2>&1 || { cat out; exit 1; }
+          main=$(cut -c1-7 $HOME/main)
+          grep -F "asking comin to fetch main ($main)" out
+          grep -F "deployed $main - back" out
+          grep -qx 'sudo comin fetch >/dev/null' $HOME/ssh.log
+          grep -q /var/lib/nixlab/deployed $HOME/ssh.log
+          if grep -qE 'nixos-rebuild|systemctl start nixos-upgrade' $HOME/ssh.log; then exit 1; fi
+        '';
+      }
+      {
+        desc = "continuous deploys: a failed deploy stops the rollout, saying comin kept its last good system";
+        timeout = 120;
+        succeed = ''
+          echo failed > $HOME/result && rm $HOME/fetched
+          if nixlab-upgrade > out 2>&1; then cat out; exit 1; fi
+          grep -F "comin couldn't deploy" out
+          grep -F 'stays on its last good system' out
+          [ "$(grep -c '^==> ' out)" = 1 ]
         '';
       }
     ];

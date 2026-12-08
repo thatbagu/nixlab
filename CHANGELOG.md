@@ -23,7 +23,7 @@ New, worth knowing:
 - **`nixlab ca`** fetches the internal CA's certificate (or `https://ca.<domain>`).
 - **`nixlab logs`, `nixlab backup` and `nixlab restore`** work from your machine; **`nixlab remove-node`** and **`nixlab promote`** replace the manual steps.
 - **`nixlab secrets`** covers the nodes' secrets (`secrets.yaml`) too: no more `sops` by hand.
-- **`nixlab upgrade`** also deploys `main` to a node without the nightly upgrade (`autoUpgrade.enable = false`, or continuous deploys).
+- **`nixlab upgrade`** also covers nodes without the nightly upgrade: with continuous deploys it has comin deploy `main` now and waits for it; with `autoUpgrade.enable = false` the node switches to `main`.
 - **`nixlab exec` is removed**, and so is `nixlab move-app` (below).
 
 ### New
@@ -155,7 +155,7 @@ Every app's render changes once (the annotation and labels), and its objects are
 
 ### Fixed
 
-- **`nixlab upgrade` deploys nodes without the nightly upgrade.** With `autoUpgrade.enable = false` or continuous deploys, it stopped and pointed at `colmena apply`. Such a node now builds `main` and switches to it (`nixos-rebuild switch`, no reboot), and the next node waits for it as usual. The docs use `nixlab upgrade` wherever they said `colmena apply`, except to deploy your working tree without pushing it, or to a private repository the nodes can't read.
+- **`nixlab upgrade` deploys nodes without the nightly upgrade.** With `autoUpgrade.enable = false` or continuous deploys, it stopped and pointed at `colmena apply`. It now reads from each node how it upgrades: with continuous deploys it asks comin to fetch `main` (`comin fetch`) and waits until comin records main's commit as deployed, stopping with comin's journal to read when the deploy failed or timed out (never a second deployer beside comin); with `autoUpgrade.enable = false` the node builds `main` and switches to it (`nixos-rebuild switch`, no reboot). Either way the next node waits for it as usual. The docs use `nixlab upgrade` wherever they said `colmena apply`, except to deploy your working tree without pushing it, or to a private repository the nodes can't read.
 - **Nodes without Kubernetes accept SSH keys only.** The settings that turn off password and root login were part of the k3s module, so with `kubernetes.enable = false` every node accepted the admin user's password over SSH.
 - **Upgrades work for nodes whose name differs from their hostname** (the template's example, `nodes.master.hostname = "mymaster"`). The nightly upgrade and continuous deploys looked for the node's configuration by its hostname and failed every time; `nix run .#vm` did the same.
 
