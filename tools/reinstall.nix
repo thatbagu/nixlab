@@ -206,7 +206,7 @@ mkTool {
       cleanup_server() {
         "''${ssh_server[@]}" bash -s <<'EOF' || true
     sudo systemctl stop nixlab-netboot 2>/dev/null
-    sudo iptables -D nixos-fw -p tcp --dport ${netbootPort} -j nixos-fw-accept 2>/dev/null
+    sudo nixos-firewall-tool reset 2>/dev/null
     sudo rm -rf /persist/nixlab-netboot
     EOF
       }
@@ -220,7 +220,7 @@ mkTool {
       "''${ssh_server[@]}" bash -s <<'EOF'
     set -euo pipefail
     sudo nix-store --realise ${python} >/dev/null
-    sudo iptables -I nixos-fw 1 -p tcp --dport ${netbootPort} -j nixos-fw-accept
+    sudo nixos-firewall-tool open tcp ${netbootPort}
     sudo systemd-run --unit nixlab-netboot --collect ${python}/bin/python3 -m http.server ${netbootPort} --directory /persist/nixlab-netboot >/dev/null
     EOF
       echo "==> Building iPXE for it (a few minutes)"

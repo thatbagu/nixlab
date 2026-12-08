@@ -194,6 +194,10 @@ let
         OAUTH2_PROXY_REVERSE_PROXY = "true";
         OAUTH2_PROXY_SET_XAUTHREQUEST = "true";
         OAUTH2_PROXY_SKIP_PROVIDER_BUTTON = "true";
+        # Dex already skips its approval screen (skipApprovalScreen); without
+        # this, oauth2-proxy asks for approval_prompt=force and Dex shows
+        # "Grant access" at every login anyway.
+        OAUTH2_PROXY_APPROVAL_PROMPT = "auto";
       }
       // lib.optionalAttrs internalCa {
         # Dex's certificate is the internal CA's.

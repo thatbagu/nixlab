@@ -1209,7 +1209,7 @@ in
           address = n.address or null;
         }
       );
-      # Its tag, from pins/images.nix.
+      # Its tag, from pins/default.nix.
       versions.pihole =
         let
           i = import ../../lib/images.nix { inherit lib; };

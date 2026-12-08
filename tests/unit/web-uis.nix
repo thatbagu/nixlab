@@ -444,6 +444,7 @@ in
           && loginEnv.OAUTH2_PROXY_OIDC_ISSUER_URL == "https://auth.${domain}"
           && loginEnv.OAUTH2_PROXY_REDIRECT_URL == "https://admin-login.${domain}/oauth2/callback"
           && loginEnv.OAUTH2_PROXY_COOKIE_NAME == "_nixlab_admin_login"
+          && loginEnv.OAUTH2_PROXY_APPROVAL_PROMPT == "auto"
           && loginEnv.OAUTH2_PROXY_PROVIDER_CA_FILES == "/sso-ca/ca.crt"
           && !(loginEnv ? OAUTH2_PROXY_EMAIL_DOMAINS)
           &&
