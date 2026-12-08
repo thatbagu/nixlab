@@ -281,6 +281,30 @@ in
           "git diff --quiet HEAD -- charts && grep -q 'chartHash = \"sha256-old\"' charts/r/c/default.nix"
         ];
       }
+      # An image bump marks the VM tests that preload it (pins/vm-images.json,
+      # a group per test), by name and tag as vm-images normalizes them, and no
+      # others: a digest in pins/images.nix, a chart image's digest, a new tag
+      # (matched against the groups before the bump too), a test image.
+      {
+        desc = "update: an image bump marks the VM tests that preload it, and no others";
+        timeout = 300;
+        succeed = lib.concatStringsSep " && " [
+          "git init -q imgs && cd imgs && git config user.email t@t && git config user.name t && mkdir pins && touch flake.nix vars.nix"
+          "export NIX_CONFIG='experimental-features = nix-command'"
+          "printf '{\\n  vaultwarden = \"docker.io/vaultwarden/server:1.35.0@sha256:aaa\";\\n  pihole = \"docker.io/pihole/pihole:2025.11.1@sha256:bbb\";\\n}\\n' > pins/images.nix"
+          "printf '{\\n  \"curlimages/curl\" = \"sha256:ccc\";\\n  \"quay.io/x/y:v2\" =\\n    \"sha256:ddd\";\\n}\\n' > pins/chart-images.nix"
+          "printf '{\\n  alpine = \"docker.io/library/alpine:3.22\";\\n}\\n' > pins/test-images.nix"
+          "img() { printf '{\"imageName\": \"%s\", \"finalImageTag\": \"%s\"}' \"$1\" \"$2\"; }"
+          "printf '{\"vm-catalog-vaultwarden\": {\"server\": %s, \"alpine\": %s}, \"vm-single\": {\"pihole\": %s}, \"vm-curl\": {\"curl\": %s}, \"vm-y\": {\"y\": %s}}' \"$(img docker.io/vaultwarden/server 1.35.0)\" \"$(img docker.io/library/alpine 3.22)\" \"$(img docker.io/pihole/pihole 2025.11.1)\" \"$(img docker.io/curlimages/curl latest)\" \"$(img quay.io/x/y v2)\" > pins/vm-images.json"
+          "git add -A && git commit -qm base"
+          "[ -z \"$(nixlab-update _image-tests HEAD)\" ]"
+          "sed -i 's/sha256:aaa/sha256:eee/' pins/images.nix && [ \"$(nixlab-update _image-tests HEAD)\" = vm-catalog-vaultwarden ] && git checkout -q ."
+          "sed -i 's/1.35.0@sha256:aaa/1.36.0@sha256:fff/' pins/images.nix && [ \"$(nixlab-update _image-tests HEAD)\" = vm-catalog-vaultwarden ] && git checkout -q ."
+          "sed -i 's/sha256:ccc/sha256:999/' pins/chart-images.nix && [ \"$(nixlab-update _image-tests HEAD)\" = vm-curl ] && git checkout -q ."
+          "sed -i 's/sha256:ddd/sha256:888/' pins/chart-images.nix && [ \"$(nixlab-update _image-tests HEAD)\" = vm-y ] && git checkout -q ."
+          "sed -i 's/3.22/3.23/' pins/test-images.nix && [ \"$(nixlab-update _image-tests HEAD)\" = vm-catalog-vaultwarden ] && git checkout -q ."
+        ];
+      }
       # Landing: each update is cherry-picked onto main; vm-images.json conflicts
       # are fine (regenerated afterwards), any other conflict skips the update.
       {

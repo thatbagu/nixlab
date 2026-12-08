@@ -158,7 +158,7 @@ testLib.mkVmTest {
 Two things to know:
 
 - **Never end a pipe in `grep -q` in a step.** The VM test driver uses `pipefail`; `grep -q` exits at the first match, the command writing into the pipe dies of SIGPIPE, and a successful match counts as a failure. Use `grep -c PATTERN >/dev/null`.
-- **VM tests have no internet.** A new container image must be added to `pins/vm-images.json` (pinned by digest and hash). `nix run .#update -- vm-images` regenerates that file from what the tests' renders use (Renovate's `nix run .#update -- fixup` does it on every update, after pinning a changed chart's images in `pins/chart-images.nix`). The tests preload images by tag and apply the renders without their digests.
+- **VM tests have no internet.** A new container image must be added to `pins/vm-images.json` (pinned by digest and hash). `nix run .#update -- vm-images` regenerates that file from what the tests' renders use (Renovate's `nix run .#update -- fixup` does it on every update, after pinning a changed chart's images in `pins/chart-images.nix`). The tests preload images by tag and apply the renders without their digests. `pins/vm-images.json` has a group per VM test, named after it, which is also how `nix run .#update -- apply` picks the VM tests an update runs: those whose apps' render changed, plus every test whose group preloads an image whose pin changed (in `pins/images.nix`, `pins/chart-images.nix` or `pins/test-images.nix`, matched by name and tag, before or after the change).
 
 ### When a check fails
 

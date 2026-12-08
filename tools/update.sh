@@ -310,6 +310,62 @@ apply_unit() {
   esac
 }
 
+# --- the VM tests an image bump affects --------------------------------------
+
+# The pinned images (the nixlab repo's) and the VM tests' preloaded ones: a
+# group per VM test, named after it.
+imageFiles=(pins/images.nix "$chartImagesFile" pins/test-images.nix)
+vmImagesFile=pins/vm-images.json
+
+# A pin file's images, "<ref> <pin>" a line: images.nix and test-images.nix
+# map names to refs, chart-images.nix maps refs to digests.
+imageLines() {
+  nix eval --json -f "$1" \
+    | jq -r 'to_entries[] | select(.value | type == "string")
+        | if (.value | startswith("sha256:")) then "\(.key) \(.value)" else "\(.value) \(.value)" end'
+}
+
+# The images whose pin changed since commit $1 (added, removed or a new tag or
+# digest), one ref a line.
+changedImages() {
+  local base=$1 f dir
+  dir=$(mktemp -d)
+  for f in "${imageFiles[@]}"; do
+    : > "$dir/old"; : > "$dir/new"
+    if git cat-file -e "$base:$f" 2>/dev/null; then
+      git show "$base:$f" > "$dir/old.nix"
+      imageLines "$dir/old.nix" | sort -u > "$dir/old"
+    fi
+    if [[ -f $f ]]; then imageLines "$f" | sort -u > "$dir/new"; fi
+    comm -3 "$dir/old" "$dir/new" | sed -E 's/^[[:space:]]+//; s/ .*//'
+  done | sort -u
+  rm -rf "$dir"
+}
+
+# An image as vm_images (update.nix) names it, "<name> <tag>": no digest, a
+# registry (Docker Hub's official images under docker.io/library/), and the
+# tag "latest" if it has none.
+imageKey() {
+  local ref=${1%@*} name tag
+  ref=$(sed -E '/^[^/]+\.[a-z]+\//! s|^|docker.io/|; s|^docker\.io/([^/]+)(:[^/]*)?$|docker.io/library/\1\2|' <<<"$ref")
+  if [[ ${ref##*/} == *:* ]]; then name=${ref%:*} tag=${ref##*:}; else name=$ref tag=latest; fi
+  echo "$name $tag"
+}
+
+# The VM tests that preload an image whose pin changed since commit $1 (by
+# name and tag, before or after the change): a bump marks them even where no
+# render changes the way affected_tests compares them.
+image_tests() {
+  local base=$1 ref keys
+  keys=$(changedImages "$base" | while IFS= read -r ref; do imageKey "$ref"; done \
+    | jq -Rsc '[split("\n")[] | select(. != "") | split(" ") | {n: .[0], t: .[1]}]')
+  [[ $keys != "[]" ]] || return 0
+  { git show "$base:$vmImagesFile" 2>/dev/null || true; cat "$vmImagesFile" 2>/dev/null || true; } \
+    | jq -r --argjson k "$keys" \
+      'to_entries[] | select(any(.value[]; . as $i | any($k[]; .n == $i.imageName and .t == $i.finalImageTag))) | .key' \
+    | sort -u
+}
+
 # --- test (CI) --------------------------------------------------------------
 
 # The checks `apply` named: the quick ones together, then each VM test and
@@ -516,6 +572,7 @@ main() {
     _cherry-pick) cherry_pick "$2" ;;
     _pin-gateway-api) pin_gateway_api "$2" ;;
     _write-chart-images) write_chart_images ;;
+    _image-tests) image_tests "${2:-HEAD}" ;;
     *) echo "usage: update [list | apply <unit id> | test <checks> | land <results dir> | vm-images | chart-images | fixup]" >&2; exit 2 ;;
   esac
 }

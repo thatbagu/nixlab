@@ -54,7 +54,7 @@ let
   # Each VM test's preloaded images: those of its rendered apps (apps; left
   # out: every app in its render), plus the test's own fixtures (not part of
   # the render). A chart or image update runs the VM tests whose apps it
-  # changes.
+  # changes, and those that preload an image it changes (pins/vm-images.json).
   vmTests = {
     vm-cluster = {
       render = "render-default";
@@ -302,7 +302,8 @@ mkTool {
         ${if library then vmImages else ":"}
       }
       # Checks to run for a unit: all of them for a flake input; for a chart or
-      # image, the quick ones plus the VM tests whose apps changed.
+      # image, the quick ones plus the VM tests whose apps changed, and those
+      # that preload an image whose pin changed.
       affected_tests() {
         local kind=$1
         ${
@@ -329,6 +330,10 @@ mkTool {
               )}
               # vm-cluster checks the whole default render against the API server.
               if ! diff -rq "''${before[render-default]}" "''${after[render-default]}" >/dev/null 2>&1; then echo vm-cluster; fi
+              # An image whose pin changed (pins/images.nix, chart-images.nix,
+              # test-images.nix): every VM test that preloads it
+              # (pins/vm-images.json), whichever render it's in.
+              image_tests HEAD | { grep -Fx -f <(echo "$all") || true; }
             ''
           else
             ''
