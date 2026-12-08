@@ -18,42 +18,13 @@
   mkVmTest,
   vmNode,
   appBackupsVm,
+  s3,
 }:
 
 let
   inherit (pkgs) lib;
   lab = mkVmLab (lib.recursiveUpdate appBackupsVm { overrides.backups.appendOnly = true; });
-  # MinIO's clients on the s3 machine: root (the prune key) and the cluster's.
-  mc = "${pkgs.minio-client}/bin/mc --config-dir /root/.mc";
-  # The cluster's key: everything but deleting, restic's lock files aside.
-  writerPolicy = pkgs.writeText "writer.json" (
-    builtins.toJSON {
-      Version = "2012-10-17";
-      Statement = [
-        {
-          Effect = "Allow";
-          Action = [
-            "s3:ListBucket"
-            "s3:GetBucketLocation"
-          ];
-          Resource = [ "arn:aws:s3:::homelab-backup" ];
-        }
-        {
-          Effect = "Allow";
-          Action = [
-            "s3:GetObject"
-            "s3:PutObject"
-          ];
-          Resource = [ "arn:aws:s3:::homelab-backup/*" ];
-        }
-        {
-          Effect = "Allow";
-          Action = [ "s3:DeleteObject" ];
-          Resource = [ "arn:aws:s3:::homelab-backup/*/locks/*" ];
-        }
-      ];
-    }
-  );
+  inherit (s3) mc;
   notes = "${k} -n notes exec deploy/notes --";
 in
 mkVmTest {
@@ -74,59 +45,14 @@ mkVmTest {
     modules.k8s.stripImageDigests = true;
   };
 
-  # The S3 target: MinIO, with root's keys the prune key and a user with the
-  # writer policy the cluster's key (secrets.yaml's test values).
-  extraNodes.s3 = {
-    services.minio = {
-      enable = true;
-      # Marked insecure (known vulnerabilities, upstream gone source-only):
-      # fine for a throwaway test machine on the test network.
-      package = pkgs.minio.overrideAttrs (o: {
-        meta = o.meta // {
-          knownVulnerabilities = [ ];
-        };
-      });
-      rootCredentialsFile = pkgs.writeText "minio-root" ''
-        MINIO_ROOT_USER=minio-admin
-        MINIO_ROOT_PASSWORD=minio-admin-secret
-      '';
-    };
-    systemd.services.minio-setup = {
-      wantedBy = [ "multi-user.target" ];
-      after = [ "minio.service" ];
-      requires = [ "minio.service" ];
-      # mc finds its config directory through the home directory (getent),
-      # which a unit's PATH doesn't have: give it one.
-      path = [ pkgs.getent ];
-      environment.MC_CONFIG_DIR = "/var/lib/minio-setup/mc";
-      serviceConfig = {
-        Type = "oneshot";
-        RemainAfterExit = true;
-      };
-      script = ''
-        for _ in $(seq 60); do
-          ${mc} alias set root http://localhost:9000 minio-admin minio-admin-secret && break
-          sleep 1
-        done
-        ${mc} mb --ignore-existing root/homelab-backup
-        ${mc} admin policy create root writer ${writerPolicy}
-        ${mc} admin user add root volsync-test volsync-test-secret
-        # (Attached already: after a reboot.)
-        ${mc} admin policy attach root writer --user volsync-test || ${mc} admin user info root volsync-test | grep -q writer
-        ${mc} alias set writer http://localhost:9000 volsync-test volsync-test-secret
-      '';
-    };
-    networking.firewall.allowedTCPPorts = [ 9000 ];
-  };
+  # The S3 target (s3.nix), up and set up before tmaster boots.
+  extraNodes.s3 = s3.node;
+  startFirst = s3.ready;
 
   subtests = [
     {
       name = "VolSync runs, with a backup scheduled for the app's volume";
       steps = [
-        {
-          on = "s3";
-          waitForUnit = "minio-setup.service";
-        }
         { waitForUnit = "k3s.service"; }
         {
           waitUntil = "${k} -n volsync-system rollout status deploy/volsync --timeout=10s";

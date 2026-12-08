@@ -14,6 +14,9 @@
   extraCatalog ? null,
 }:
 
+let
+  todo = import ./todo.nix { inherit lib; };
+in
 rec {
   inherit (oci) repository;
 
@@ -35,18 +38,51 @@ rec {
         ) (builtins.readDir src)
       );
       raw = if builtins.isAttrs src && !(src ? outPath) then src else fromDir;
+      isFile = e: builtins.isPath e || builtins.isString e;
       entry =
         e:
         let
-          v = if builtins.isPath e || builtins.isString e then import e else e;
+          v = if isFile e then import e else e;
         in
         if lib.isFunction v then v { inherit lib; } else v;
+      # An entry `nix run .#new` wrote is refused until it's filled in
+      # (lib/todo.nix): each `# TODO(new):` line left, and each meta field
+      # still its placeholder ("TODO..."), named.
+      filledIn =
+        n: e: v:
+        let
+          placeholders = map (k: "meta.${k}") (
+            lib.filter (k: lib.hasPrefix "TODO" (toString (v.meta.${k} or ""))) [
+              "category"
+              "description"
+              "homepage"
+              "health"
+            ]
+          );
+          fields = lib.optionals (isFile e) (todo.fieldsIn e) ++ placeholders;
+          shown =
+            if isFile src then
+              "${baseNameOf (toString src)}/${baseNameOf (toString e)}"
+            else if isFile e then
+              toString e
+            else
+              n;
+        in
+        if fields == [ ] then
+          v
+        else
+          throw (
+            todo.message {
+              inherit shown fields;
+              doc = "docs/catalog-entries.md";
+            }
+          );
     in
     if src == null then
       { }
     else
-      lib.mapAttrs (_: e: {
-        value = entry e;
+      lib.mapAttrs (n: e: {
+        value = filledIn n e (entry e);
         # Where it's written, when it's a file or a directory of its own
         # (the image's tag hashes it: tagOf).
         source = if builtins.isPath e || builtins.isString e then e else null;
@@ -159,7 +195,7 @@ rec {
     name: app:
     let
       # (Its secrets' files where it runs, when the settings don't say
-      # already: modules/k8s/catalog.nix's do.)
+      # already: modules/apps/catalog.nix's do.)
       a =
         withSettings name app
         // lib.optionalAttrs (!(app ? secretFiles) && secrets.of name != { }) {

@@ -15,7 +15,7 @@ let
   common = import ./common.nix { inherit lib vars; };
   nativeSettings = import ./native-settings.nix { inherit lib; };
   isolate = import ./isolation.nix { inherit lib vars; };
-  handover = import ./handover.nix { inherit lib vars; };
+  handover = import ../../modules/apps/handover/app.nix { inherit lib vars; };
 
   webApp = import ./web-app.nix {
     inherit
@@ -56,7 +56,7 @@ let
 in
 {
   inherit vars;
-  # The runtime switch's platform side (handover.nix): the catalog's image
+  # The runtime switch's platform side (modules/apps/handover/app.nix): the catalog's image
   # entries use it directly.
   appHandover = handover;
   inherit (common) exposeRoute routeFor;

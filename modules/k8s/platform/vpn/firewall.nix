@@ -1,16 +1,18 @@
 # The VPN pod's iptables: forwarding and NAT for the tunnel, and the
-# per-peer chain WG-PEERS. Who may reach what is the VPN's (core/vpn/:
-# admins everything, every other peer only DNS and its group's
-# allowedNetworks), the same natively; here, as wg0.conf's PostUp and
-# PostDown lines.
+# per-peer chain. Who may reach what is the VPN's (core/vpn/: admins
+# everything, every other peer only DNS and its group's allowedNetworks),
+# rendered the same as natively; here, as wg0.conf's PostUp and PostDown
+# lines.
 { vars, vpn }:
 
 let
   inherit (vpn) chain;
-  # Non-admin peers may only use Pi-hole DNS and their group's allowedNetworks
-  # through the tunnel. Caddy (SSO, vpn apps) runs inside this pod,
-  # so reaching it is INPUT, not FORWARD, and stays allowed. Everything else they send is
-  # dropped, including traffic to other peers, the LAN and cluster services.
+  # The chain decides everything in from wg0 (FORWARD jumps to it first):
+  # replies, admins anything, non-admin peers only Pi-hole DNS and their
+  # group's allowedNetworks; everything else they send is dropped, including
+  # traffic to other peers, the LAN and cluster services. Caddy (SSO, vpn
+  # apps) runs inside this pod, so reaching it is INPUT, not FORWARD, and
+  # stays allowed.
   peerFirewall = builtins.concatStringsSep "\n" (map (rule: "PostUp = ${rule}") vpn.rules);
 in
 {

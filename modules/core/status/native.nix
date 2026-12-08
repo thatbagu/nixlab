@@ -22,7 +22,7 @@ rec {
     else
       (nodes.byHostname userVars a.node).address or a.node;
 
-  # By app name, ungrouped.
+  # Every native app with a host.
   monitored =
     {
       derived,
@@ -31,8 +31,7 @@ rec {
     }:
     map (a: {
       app = a.name;
-      inherit (a) host;
-      group = null;
+      inherit (a) host namespace;
       target = "${addressOf { inherit derived userVars; } a}:${toString a.port}";
     }) (lib.filter (a: a.host != null) (lib.attrValues nixidy.nixlab.nativeApps));
 
@@ -40,5 +39,4 @@ rec {
     address = "127.0.0.1";
     port = 8099;
   };
-  header = null;
 }

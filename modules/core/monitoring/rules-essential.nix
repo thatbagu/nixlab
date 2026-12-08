@@ -13,14 +13,22 @@
           alert = "Watchdog";
           expr = "vector(1)";
           labels.severity = "none";
-          annotations.summary = "Alerting works (feeds the dead man's switch)";
+          annotations = {
+            summary = "Alerting works (feeds the dead man's switch)";
+            description = "Not a problem: Alertmanager sends it to the dead man's switch (monitoring.alerts.deadMansSwitch) every minute, never to your channels. When those pings stop, that outside service tells you alerting is down (docs/monitoring.md).";
+            when = "Always, while Prometheus and Alertmanager work.";
+          };
         }
         {
           alert = "TargetDown";
           expr = "up == 0";
           for = "10m";
           labels.severity = "warning";
-          annotations.summary = "{{ $labels.job }} on {{ $labels.instance }} can't be scraped";
+          annotations = {
+            summary = "{{ $labels.job }} on {{ $labels.instance }} can't be scraped";
+            description = "Its metrics are missing, so the alerts on them can't fire. Prometheus' Targets page says why (is its pod or node up?).";
+            when = "Something Prometheus scrapes doesn't answer, for 10 minutes.";
+          };
         }
       ]
       # A scrape job that finds no target at all has no `up` series, so
@@ -36,7 +44,11 @@
               expr = builtins.concatStringsSep " or " (map (j: ''absent(up{job="${j}"})'') scrapeJobs);
               for = "15m";
               labels.severity = "warning";
-              annotations.summary = "Prometheus finds nothing to scrape for {{ $labels.job }} (its alerts can't fire)";
+              annotations = {
+                summary = "Prometheus finds nothing to scrape for {{ $labels.job }} (its alerts can't fire)";
+                description = "Usually a chart upgrade renamed a Service or its port. Until it's fixed, that job's alerts can't fire. Prometheus' Service Discovery page shows what it finds.";
+                when = "One of nixlab's scrape jobs finds no target at all, for 15 minutes.";
+              };
             }
           ]
       )
@@ -51,7 +63,11 @@
           '';
           for = "15m";
           labels.severity = "warning";
-          annotations.summary = "Alertmanager fails to send {{ $value | humanizePercentage }} of its {{ $labels.integration }} notifications";
+          annotations = {
+            summary = "Alertmanager fails to send {{ $value | humanizePercentage }} of its {{ $labels.integration }} notifications";
+            description = "A revoked bot token, a dead webhook, SMTP refusing it; the other channels still get alerts. Alertmanager's log says why; set the channel's secret again with nixlab secrets set (docs/monitoring.md, \"Notifications\").";
+            when = "Over 1% of a channel's notifications fail, for 15 minutes.";
+          };
         }
         {
           # A rule that doesn't evaluate never fires.
@@ -59,21 +75,33 @@
           expr = "increase(prometheus_rule_evaluation_failures_total[5m]) > 0";
           for = "15m";
           labels.severity = "critical";
-          annotations.summary = "Prometheus fails to evaluate rules in {{ $labels.rule_group }}";
+          annotations = {
+            summary = "Prometheus fails to evaluate rules in {{ $labels.rule_group }}";
+            description = "A rule that doesn't evaluate never fires. Prometheus' Rules page shows the error.";
+            when = "Prometheus failed to evaluate a rule in the last 5 minutes, for 15 minutes.";
+          };
         }
         {
           alert = "PrometheusConfigReloadFailed";
           expr = "max_over_time(prometheus_config_last_reload_successful[5m]) == 0";
           for = "10m";
           labels.severity = "warning";
-          annotations.summary = "Prometheus can't load its new configuration (it keeps the old one)";
+          annotations = {
+            summary = "Prometheus can't load its new configuration (it keeps the old one)";
+            description = "It keeps running with the old configuration. Its log says what's wrong with the new one.";
+            when = "Prometheus' last configuration reload failed, for 10 minutes.";
+          };
         }
         {
           alert = "AlertmanagerConfigReloadFailed";
           expr = "max_over_time(alertmanager_config_last_reload_successful[5m]) == 0";
           for = "10m";
           labels.severity = "warning";
-          annotations.summary = "Alertmanager can't load its new configuration (it keeps the old one)";
+          annotations = {
+            summary = "Alertmanager can't load its new configuration (it keeps the old one)";
+            description = "It keeps running with the old configuration. Its log says what's wrong with the new one.";
+            when = "Alertmanager's last configuration reload failed, for 10 minutes.";
+          };
         }
       ];
     }
@@ -88,14 +116,22 @@
           '';
           for = "30m";
           labels.severity = "warning";
-          annotations.summary = "{{ $labels.mountpoint }} on {{ $labels.instance }} has {{ $value | humanizePercentage }} left";
+          annotations = {
+            summary = "{{ $labels.mountpoint }} on {{ $labels.instance }} has {{ $value | humanizePercentage }} left";
+            description = "Full disks stop databases and k3s. What grew: sudo du -xhd1 <mountpoint> | sort -h on the node; old NixOS generations go with sudo nix-collect-garbage -d.";
+            when = "A node's filesystem has under 10% of its space left, for 30 minutes.";
+          };
         }
         {
           alert = "NodeMemoryAlmostFull";
           expr = "node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.05";
           for = "15m";
           labels.severity = "warning";
-          annotations.summary = "{{ $labels.instance }} has {{ $value | humanizePercentage }} of its memory left";
+          annotations = {
+            summary = "{{ $labels.instance }} has {{ $value | humanizePercentage }} of its memory left";
+            description = "The kernel soon starts killing processes. What uses it: kubectl top pods -A, or top on the node; set memory limits, or move apps to other nodes.";
+            when = "A node has under 5% of its memory available, for 15 minutes.";
+          };
         }
         {
           # Any failed unit: services, and the timers' jobs (restic backups
@@ -105,7 +141,11 @@
           expr = ''node_systemd_unit_state{state="failed"} == 1'';
           for = "15m";
           labels.severity = "warning";
-          annotations.summary = "{{ $labels.name }} failed on {{ $labels.instance }} (systemctl status {{ $labels.name }})";
+          annotations = {
+            summary = "{{ $labels.name }} failed on {{ $labels.instance }} (systemctl status {{ $labels.name }})";
+            description = "A service, or a timer's job (restic backups natively, DDNS, ...). Why: systemctl status and journalctl -u for that unit on the node; once fixed, systemctl reset-failed clears it.";
+            when = "A systemd unit on a node is failed, for 15 minutes.";
+          };
         }
       ];
     }
@@ -117,14 +157,22 @@
           expr = ''kube_node_status_condition{condition="Ready",status="true"} == 0'';
           for = "15m";
           labels.severity = "critical";
-          annotations.summary = "Node {{ $labels.node }} isn't Ready";
+          annotations = {
+            summary = "Node {{ $labels.node }} isn't Ready";
+            description = "Kubernetes moves its pods to other nodes. Is it on and reachable? On it: systemctl status k3s, journalctl -u k3s.";
+            when = "A Kubernetes node isn't Ready, for 15 minutes.";
+          };
         }
         {
           alert = "KubePodCrashLooping";
           expr = ''max_over_time(kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"}[5m]) >= 1'';
           for = "15m";
           labels.severity = "warning";
-          annotations.summary = "{{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) is crash-looping";
+          annotations = {
+            summary = "{{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) is crash-looping";
+            description = "It keeps exiting soon after it starts. Why: kubectl -n <namespace> logs <pod> -c <container> --previous.";
+            when = "A container is in CrashLoopBackOff, for 15 minutes.";
+          };
         }
         {
           alert = "KubeJobFailed";
@@ -140,14 +188,22 @@
           '';
           for = "15m";
           labels.severity = "warning";
-          annotations.summary = "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed";
+          annotations = {
+            summary = "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed";
+            description = "Why: kubectl -n <namespace> logs job/<job>. Once fixed, deleting the failed Job clears it: kubectl -n <namespace> delete job <job>.";
+            when = "A Job failed, unless a later run of its CronJob succeeded, for 15 minutes.";
+          };
         }
         {
           alert = "KubePersistentVolumeAlmostFull";
           expr = "kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes < 0.10";
           for = "30m";
           labels.severity = "warning";
-          annotations.summary = "Volume {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} has {{ $value | humanizePercentage }} left";
+          annotations = {
+            summary = "Volume {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} has {{ $value | humanizePercentage }} left";
+            description = "Its app fails once it's full. Free space in the app, or give the volume more room (Longhorn volumes can grow).";
+            when = "A volume has under 10% of its space left, for 30 minutes.";
+          };
         }
       ];
     }

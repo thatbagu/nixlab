@@ -146,9 +146,9 @@ Install [WireGuard for Windows](https://www.wireguard.com/install/). Use "Import
 
 ## Access groups
 
-The `group` field decides what a peer may reach through the tunnel, and the WireGuard server **enforces** it (a `WG-PEERS` iptables chain in the WireGuard pod; without Kubernetes, `NIXLAB-WG-PEERS` on the master, emptied and refilled whenever the VPN restarts, so a removed or demoted user loses their access at the deploy):
+The `group` field decides what a peer may reach through the tunnel, and the WireGuard server **enforces** it (the `NIXLAB-WG-PEERS` iptables chain, in the WireGuard pod, or without Kubernetes on the master; emptied and refilled whenever the VPN restarts, so a removed or demoted user loses their access at the deploy):
 
-- `admin` - unrestricted: LAN, cluster, internet egress through home. Its `allowedNetworks` isn't used: to restrict a peer, put it in another group.
+- `admin` - unrestricted: LAN, cluster, internet egress through home, other peers (any group's: a restricted peer can answer an admin, but not start a connection itself). Its `allowedNetworks` isn't used: to restrict a peer, put it in another group.
 - every other group - only DNS (port 53, at the clients' DNS server), the Caddy proxy (the VPN server address, port 443: single sign-on and the VPN-only apps) and the group's `allowedNetworks`. Everything else, including other peers and internet egress, is dropped. The gateway too, unless the group's networks include its address (`nginxIp`; without Kubernetes, the master's address, where Caddy serves the apps): `family`'s LAN does, `friends` and `guests` reach no apps until you give them its address.
 
 A `group` that isn't one of these (or of `vpn.groups`) is a configuration error.

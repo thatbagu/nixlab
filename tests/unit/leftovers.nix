@@ -12,6 +12,7 @@
   typedVars,
   expect,
   is,
+  promtoolRules,
   testLib,
 }:
 
@@ -782,21 +783,13 @@ in
       ];
     };
 
-  leftovers-rules =
-    pkgs.runCommand "leftovers-rules"
+  leftovers-rules = promtoolRules "leftovers-rules" {
+    check = true;
+    suites = [
       {
-        nativeBuildInputs = [ pkgs.prometheus.cli ];
-        rules = builtins.toJSON (import ../../modules/core/monitoring/rules-leftovers.nix);
-        tests = builtins.toJSON (import ../promtool/leftovers-rules-test.nix);
-        passAsFile = [
-          "rules"
-          "tests"
-        ];
+        rules = import ../../modules/core/monitoring/rules-leftovers.nix;
+        tests = import ../promtool/leftovers-rules-test.nix;
       }
-      ''
-        cp "$rulesPath" rules.yaml; cp "$testsPath" tests.yaml
-        promtool check rules --lint=duplicate-rules --lint-fatal rules.yaml
-        promtool test rules tests.yaml
-        touch $out
-      '';
+    ];
+  };
 }

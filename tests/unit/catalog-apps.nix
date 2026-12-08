@@ -91,7 +91,7 @@
           && !(kube.nixidyEnv.config.nixlab.nativeApps ? vaultwarden)
           && !(lib.any (i: lib.hasPrefix "vaultwarden" (i.name or "")) (master kube).services.k3s.images)
         )
-        "on Kubernetes, by default, Vaultwarden runs its official image, pinned (pins/images.nix), not a NixOS image built on the nodes"
+        "on Kubernetes, by default, Vaultwarden runs its official image, pinned (pins/default.nix), not a NixOS image built on the nodes"
       )
       (is
         (
@@ -210,7 +210,7 @@
       # The settings the image is built with (catalog.nix), with SSO.
       inherit
         (lib.findFirst (a: a.name == "nextcloud") null
-          (import ../../modules/k8s/catalog.nix {
+          (import ../../modules/apps/catalog.nix {
             inherit lib;
             userVars = typedVars (lib.recursiveUpdate baseVars ssoOverrides);
           }).kubernetesApps
@@ -444,7 +444,7 @@
       # The settings its NixOS image is built with.
       inherit
         (lib.findFirst (a: a.name == "nextcloud") null
-          (import ../../modules/k8s/catalog.nix {
+          (import ../../modules/apps/catalog.nix {
             inherit lib;
             userVars = typedVars (lib.recursiveUpdate baseVars variants.sso.overrides);
           }).kubernetesApps

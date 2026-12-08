@@ -10,6 +10,7 @@
   vars,
   mkTool,
   secretsPath,
+  remoteShell,
   ...
 }:
 
@@ -66,15 +67,17 @@ mkTool {
           -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "root@$address" >/dev/null 2>&1 || true
 
     user=${lib.escapeShellArg vars.username}
+    # (Under bash, whatever its login shell: remote_line.)
+    ${remoteShell}
     for _ in $(seq 60); do
-      if ssh -o BatchMode=yes -o ConnectTimeout=5 "$user@$address" true 2>/dev/null; then
+      if ssh -o BatchMode=yes -o ConnectTimeout=5 "$user@$address" "$(remote_line true)" 2>/dev/null; then
         echo "$node unlocked and booted."
         ${lib.optionalString vars.diskEncryption.tpm ''
           # The TPM's view changed (that's why it didn't unlock): enroll it
           # again with the current state. The passphrase goes over stdin into
           # a root-only file in RAM, removed right after.
           printf '%s' "$pass" | ssh -o BatchMode=yes "$user@$address" \
-            "sudo bash -c 'umask 077; cat > /run/nixlab-unlock.key; systemd-cryptenroll --unlock-key-file=/run/nixlab-unlock.key --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=7 /dev/disk/by-partlabel/disk-main-root; rc=\$?; rm -f /run/nixlab-unlock.key; exit \$rc'" >/dev/null \
+            "$(remote_line "sudo bash -c 'umask 077; cat > /run/nixlab-unlock.key; systemd-cryptenroll --unlock-key-file=/run/nixlab-unlock.key --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=7 /dev/disk/by-partlabel/disk-main-root; rc=\$?; rm -f /run/nixlab-unlock.key; exit \$rc'")" >/dev/null \
             && echo "Re-enrolled its TPM: it unlocks itself at the next boot." \
             || echo "Couldn't re-enroll its TPM; it will ask for the passphrase again at the next boot." >&2
         ''}

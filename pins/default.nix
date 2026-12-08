@@ -1,0 +1,220 @@
+# What's pinned (nixlab's lib/pins.nix says how): images by tag and
+# digest, Helm charts and releases by version. You, Renovate and `nix
+# run .#update` change it; `nix run .#fix` then writes what follows from
+# it (pins/lock.json: the hashes) and this file again in its one layout
+# (sorted, one setting a line). Comments don't stay: say why where a pin
+# is used.
+{
+  charts = {
+    "argoproj/argo-cd" = {
+      repo = "https://argoproj.github.io/argo-helm/";
+      version = "10.20.4";
+    };
+    "backube/volsync" = {
+      repo = "https://backube.github.io/helm-charts/";
+      version = "0.17.0";
+    };
+    "cilium/cilium" = {
+      repo = "https://helm.cilium.io/";
+      version = "1.20.5";
+    };
+    "external-dns/external-dns" = {
+      repo = "https://kubernetes-sigs.github.io/external-dns/";
+      version = "1.24.0";
+    };
+    "fluxcd-community/flux2" = {
+      repo = "https://fluxcd-community.github.io/helm-charts";
+      version = "2.20.0";
+    };
+    "jetstack/cert-manager" = {
+      repo = "https://charts.jetstack.io/";
+      version = "v1.21.3";
+    };
+    "longhorn/longhorn" = {
+      repo = "https://charts.longhorn.io/";
+      version = "1.13.0";
+    };
+    "metallb/metallb" = {
+      repo = "https://metallb.github.io/metallb/";
+      version = "0.16.2";
+    };
+    "mojo2600/pihole" = {
+      repo = "https://mojo2600.github.io/pihole-kubernetes/";
+      version = "2.39.0";
+    };
+    "piraeus/snapshot-controller" = {
+      repo = "https://piraeus.io/helm-charts/";
+      version = "5.4.1";
+    };
+    "prometheus-community/kube-prometheus-stack" = {
+      repo = "https://prometheus-community.github.io/helm-charts/";
+      version = "94.2.2";
+    };
+    "prometheus-community/prometheus" = {
+      repo = "https://prometheus-community.github.io/helm-charts/";
+      version = "31.0.2";
+    };
+    "traefik/traefik" = {
+      repo = "https://traefik.github.io/charts/";
+      version = "43.0.0";
+    };
+  };
+  images = {
+    alpine = "docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc";
+    argoproj-argocd = {
+      from = "chart:argoproj/argo-cd";
+      ref = "quay.io/argoproj/argocd:v3.6.4@sha256:49f36ec5292e8009ef43e6404bdc123d59c0d52f992f9a6c9ec85e011a735121";
+    };
+    caddy = "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0";
+    curl-jq = "docker.io/badouralix/curl-jq:latest@sha256:7f3c18b2a7d72e8f6f89d5395f171d37a83d6015b6de718e5f4c5396305981b7";
+    curlimages-curl = {
+      from = "chart:mojo2600/pihole";
+      ref = "curlimages/curl@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93";
+    };
+    dex = "ghcr.io/dexidp/dex:v2.46.1@sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab";
+    docker-redis = {
+      from = "chart:argoproj/argo-cd";
+      ref = "ecr-public.aws.com/docker/library/redis:8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763";
+    };
+    external-dns = {
+      from = "chart:external-dns/external-dns";
+      ref = "registry.k8s.io/external-dns/external-dns:v0.24.0@sha256:a80a146d2540fa138565e404f0625157271071a06093021f27ae19d8316d10f9";
+    };
+    fluxcd-kustomize-controller = {
+      from = "chart:fluxcd-community/flux2";
+      ref = "ghcr.io/fluxcd/kustomize-controller:v1.10.1@sha256:37db29b25dae35b881a5e064acedb0cc954442da453a39eaa0eab7a90dbecc4e";
+    };
+    fluxcd-source-controller = {
+      from = "chart:fluxcd-community/flux2";
+      ref = "ghcr.io/fluxcd/source-controller:v1.10.1@sha256:611b6bca3eae95bcff471414d1fb14a4ab83d7f14e609cccef2bd389c121f37e";
+    };
+    frrouting-frr = {
+      from = "chart:metallb/metallb";
+      ref = "quay.io/frrouting/frr:10.6.2@sha256:89e5e1ec8b17c5dffaf57dbac58a29ebeb3731a84e5bc09dad1662adff2ba7f5";
+    };
+    gatus = "ghcr.io/twin/gatus:v5.38.0@sha256:085ed63da963728965d00a3c78aa6167e3bf135218485b893201758e079e8415";
+    gluetun = "docker.io/qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027";
+    grafana = {
+      from = "chart:prometheus-community/kube-prometheus-stack";
+      ref = "docker.io/grafana/grafana:13.3.2-distroless@sha256:d9425e704fa9dff189966b827fbc9b63befc5b443999c7b82193f1b1a73c74f7";
+    };
+    haproxy = "docker.io/library/haproxy:3.5-alpine@sha256:c49207cb4cfd729de86c94eeca864d1fcf3982ad3ca4eebd31dff6f81443b800";
+    jetstack-cert-manager-cainjector = {
+      from = "chart:jetstack/cert-manager";
+      ref = "quay.io/jetstack/cert-manager-cainjector:v1.21.3@sha256:083d0e906f8eb44e255fe4ff817ae54e49f9ed82e22f1011bb4e9e4f4b8a641f";
+    };
+    jetstack-cert-manager-controller = {
+      from = "chart:jetstack/cert-manager";
+      ref = "quay.io/jetstack/cert-manager-controller:v1.21.3@sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc";
+    };
+    jetstack-cert-manager-startupapicheck = {
+      from = "chart:jetstack/cert-manager";
+      ref = "quay.io/jetstack/cert-manager-startupapicheck:v1.21.3@sha256:1c519d4afca1413d1e4ccd78bdc756184418ab55a34569a3b3de39d32f9974e1";
+    };
+    jetstack-cert-manager-webhook = {
+      from = "chart:jetstack/cert-manager";
+      ref = "quay.io/jetstack/cert-manager-webhook:v1.21.3@sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458";
+    };
+    jkroepke-kube-webhook-certgen = {
+      from = "chart:prometheus-community/kube-prometheus-stack";
+      ref = "ghcr.io/jkroepke/kube-webhook-certgen:1.11.1@sha256:8009b04f9873f7279b5adee37fdd03b6a9aa7b6751d4f69fde2683010e41cd1f";
+    };
+    kiwigrid-k8s-sidecar = {
+      from = "chart:prometheus-community/kube-prometheus-stack";
+      ref = "quay.io/kiwigrid/k8s-sidecar:2.14.3@sha256:52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880";
+    };
+    ksops = "docker.io/viaductoss/ksops:v4.5.1@sha256:4def9fdd4e2f850265740ebe9592c5455d19b76891e88e602df8b52d74b95334";
+    kube-state-metrics = {
+      from = "chart:prometheus-community/kube-prometheus-stack";
+      ref = "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0@sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b";
+    };
+    longhornio-longhorn-manager = {
+      byDigest = false;
+      from = "chart:longhorn/longhorn";
+      ref = "docker.io/longhornio/longhorn-manager";
+      why = "longhorn-manager compares its pods' image with its --manager-image tag";
+    };
+    longhornio-longhorn-share-manager = {
+      from = "chart:longhorn/longhorn";
+      ref = "docker.io/longhornio/longhorn-share-manager:v1.13.0@sha256:53950f78b7af38b8a943c298cd3020622191a4661a13036f69d83c154cc8690d";
+    };
+    longhornio-longhorn-ui = {
+      from = "chart:longhorn/longhorn";
+      ref = "docker.io/longhornio/longhorn-ui:v1.13.0@sha256:f22fb0254ae50195c1635ce428dfae26375956b3d7bd39640fae8fe33a236023";
+    };
+    metallb-controller = {
+      from = "chart:metallb/metallb";
+      ref = "quay.io/metallb/controller:v0.16.2@sha256:34a6f107f29c4fc6e9d084a7f3bdb781aae7b5ee2b534195a2775ab68c09c503";
+    };
+    metallb-frr-k8s = {
+      from = "chart:metallb/metallb";
+      ref = "quay.io/metallb/frr-k8s:v0.0.27@sha256:de862b74a3a314eb76c8fb4cabc9d2c55cca51002cd022704c32df717f9366b7";
+    };
+    metallb-speaker = {
+      from = "chart:metallb/metallb";
+      ref = "quay.io/metallb/speaker:v0.16.2@sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231";
+    };
+    mtg = "ghcr.io/9seconds/mtg:2@sha256:9553495b5216cbe6b238e88ce8a3d43ef582e4dc45fcdd7a14d54497500f5d4f";
+    nginx = "docker.io/library/nginx:1.31.10-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae";
+    oauth2-proxy = "quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048";
+    pihole = "docker.io/pihole/pihole:2025.11.1@sha256:91dc91ddd413bf461c283204558f8f21839851e9824799075a7ceff7c77eea40";
+    postgres = "docker.io/library/postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73";
+    prometheus-alertmanager = {
+      from = "chart:prometheus-community/kube-prometheus-stack";
+      ref = "quay.io/prometheus/alertmanager:v0.35.1@sha256:03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09";
+    };
+    prometheus-node-exporter-v1-13-1 = {
+      from = "chart:prometheus-community/prometheus";
+      ref = "quay.io/prometheus/node-exporter:v1.13.1@sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7";
+    };
+    prometheus-node-exporter-v1-13-1-distroless = {
+      from = "chart:prometheus-community/kube-prometheus-stack";
+      ref = "quay.io/prometheus/node-exporter:v1.13.1-distroless@sha256:dbc46b5381ae47c5634a6ad16d7b4862191979b0ba4f4cfbdee85e5aa2fcd1e3";
+    };
+    prometheus-operator = {
+      from = "chart:prometheus-community/kube-prometheus-stack";
+      ref = "quay.io/prometheus-operator/prometheus-operator:v0.95.2@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29";
+    };
+    prometheus-operator-prometheus-config-reloader = {
+      from = "chart:prometheus-community/prometheus";
+      ref = "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304";
+    };
+    prometheus-v3-16-0 = {
+      from = "chart:prometheus-community/prometheus";
+      ref = "quay.io/prometheus/prometheus:v3.16.0@sha256:9332054523223e2ddc18d8101799d54a4a8d823b030c53216f063a6c117773cd";
+    };
+    prometheus-v3-16-0-distroless = {
+      from = "chart:prometheus-community/kube-prometheus-stack";
+      ref = "quay.io/prometheus/prometheus:v3.16.0-distroless@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba";
+    };
+    rclone = "docker.io/rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466";
+    sig-storage-snapshot-controller = {
+      from = "chart:piraeus/snapshot-controller";
+      ref = "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290";
+    };
+    test-alpine = {
+      from = "test";
+      ref = "docker.io/library/alpine:3.22";
+    };
+    test-http-https-echo = {
+      from = "test";
+      ref = "docker.io/mendhak/http-https-echo:43";
+    };
+    test-whoami = {
+      from = "test";
+      ref = "docker.io/traefik/whoami:v1.11.0";
+    };
+    traefik = "docker.io/library/traefik:v3.8.1@sha256:e7db1d52872c35deece0a5094549bd49ff8f63f940b88b92b9fc6a48a80c729a";
+    vaultwarden = "docker.io/vaultwarden/server:1.37.5@sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f";
+    volsync = "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd";
+    wireguard = "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90";
+  };
+  releases = {
+    gateway-api = {
+      tags = "https://github.com/kubernetes-sigs/gateway-api";
+      url =
+        v: "https://github.com/kubernetes-sigs/gateway-api/releases/download/v${v}/standard-install.yaml";
+      version = "1.7.0";
+    };
+  };
+}

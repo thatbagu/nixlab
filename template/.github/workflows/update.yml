@@ -1,6 +1,6 @@
 # Weekly updates (nixlab docs: Updates), one at a time: nixlab itself (and
 # with it NixOS, k3s and the platform's charts), each other flake input, each
-# Helm chart in charts/ and each image pinned in apps/ is its own job: the
+# Helm chart and image pinned in pins/default.nix is its own job: the
 # manifests render and every node builds.
 # - passed, and may merge by itself (not a new major chart version or image
 #   tag): committed to main, one commit per update. Argo CD deploys the apps;

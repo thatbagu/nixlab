@@ -12,6 +12,7 @@
   lib,
   master,
   pkgs,
+  promtoolRules,
   testLib,
 }:
 
@@ -237,20 +238,12 @@ in
     ];
   };
 
-  storage-class-rules =
-    pkgs.runCommand "storage-class-rules"
+  storage-class-rules = promtoolRules "storage-class-rules" {
+    suites = [
       {
-        nativeBuildInputs = [ pkgs.prometheus.cli ];
-        rules = builtins.toJSON (import ../../modules/core/monitoring/rules.nix);
-        tests = builtins.toJSON (import ../promtool/storage-class-rules-test.nix);
-        passAsFile = [
-          "rules"
-          "tests"
-        ];
+        rules = import ../../modules/core/monitoring/rules.nix;
+        tests = import ../promtool/storage-class-rules-test.nix;
       }
-      ''
-        cp "$rulesPath" rules.yaml; cp "$testsPath" tests.yaml
-        promtool test rules tests.yaml
-        touch $out
-      '';
+    ];
+  };
 }
