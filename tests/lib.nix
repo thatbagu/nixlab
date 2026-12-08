@@ -115,6 +115,9 @@ in
   # whose output is printed when a step fails (logs, state), to see why; a
   # string runs on the main node, { on = "client"; cmd = "..."; } elsewhere.
   # extraNodes: more machines (e.g. a VPN client), { name = module; }.
+  # startFirst: steps run before the other machines boot, on machines that
+  # boot first (their `on`), e.g. an S3 target set up before the nodes that
+  # use it at boot (tests/vm/s3.nix's ready).
   # testScript: the test in plain Python (the test driver's), instead of
   # subtests and onFailure.
   mkVmTest =
@@ -126,8 +129,13 @@ in
       extraNodes ? { },
       subtests ? [ ],
       onFailure ? [ ],
+      startFirst ? [ ],
       testScript ? null,
     }:
+    let
+      # The machines startFirst's steps run on boot first, alone.
+      firstNodes = lib.unique (map (st: st.on or nodeName) startFirst);
+    in
     pkgs.testers.runNixOSTest {
       inherit name;
       node.specialArgs = specialArgs;
@@ -142,7 +150,9 @@ in
           testScript
         else
           lines (
-            [
+            map (n: "${n}.start()") firstNodes
+            ++ lib.concatMap (vmStep nodeName) startFirst
+            ++ [
               "start_all()"
               "try:"
             ]
