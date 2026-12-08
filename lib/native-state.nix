@@ -50,7 +50,7 @@ in
       path;
 
   # The systemd unit a NixOS-module app runs as (the one its backup stops,
-  # its env goes to, nixlab exec enters), given its services (servicesOf):
+  # its env goes to, nixlab logs shows), given its services (servicesOf):
   # the one it declares (a catalog entry's native.unit: e.g. Nextcloud's
   # phpfpm-nextcloud, its module having no nextcloud.service), else the
   # unit named like the app, else the first with its state directory, else

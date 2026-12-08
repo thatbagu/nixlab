@@ -188,9 +188,12 @@ Defaults set in `modules/k8s/nixidy.nix`:
 - **An app no longer rendered** (turned off in `vars.nix`, its file removed)
   goes with what it deployed, not only its Application: each Application has
   Argo CD's background finalizer.
-- **Longhorn is manual-sync** so a bad push can't reach storage unattended (its
-  chart's uninstall Job is filtered out of the render). It opts out of the
-  finalizer: turning Longhorn off leaves it in place.
+- **Longhorn doesn't auto-sync**: a push reaches storage only as a safe step
+  (one minor version at a time, every volume healthy), which the master's
+  `nixlab-longhorn-update` checks before syncing it (`longhorn.autoUpdate`;
+  [Longhorn upgrades](./services.md#longhorn-upgrades)). Its chart's
+  uninstall Job is filtered out of the render. It opts out of the finalizer:
+  turning Longhorn off leaves it in place.
 - **PersistentVolumeClaims, CRDs, Namespaces and the Gateway** carry
   `Prune=false,Delete=false`: Argo CD never deletes storage, a CRD (which
   would delete every resource of that kind), a namespace or the Gateway, by
@@ -216,7 +219,7 @@ The Argo CD defaults translate:
 | Argo CD | Flux |
 |---|---|
 | `syncWave` | `dependsOn`: an app waits until every app of the wave before it is Ready (`wait: true`: rolled out, Jobs done) |
-| Longhorn manual-sync | Longhorn's Kustomization is suspended (nothing waits for it); `flux resume kustomization longhorn` applies a new version, `flux suspend kustomization longhorn` afterwards |
+| Longhorn not auto-synced | Longhorn's Kustomization is suspended (nothing waits for it); the master resumes it for one reconcile when a new version is a safe step (by hand: `flux resume kustomization longhorn`, `flux suspend kustomization longhorn` afterwards) |
 | `Prune=false,Delete=false` | `kustomize.toolkit.fluxcd.io/prune: disabled` on the same objects |
 | Helm hooks | Flux applies every object as it is: charts' test pods are left out of the render, and Jobs are replaced when they change (`kustomize.toolkit.fluxcd.io/force`) |
 
@@ -391,7 +394,9 @@ The cluster's own secrets are one encrypted Kubernetes Secret manifest each, in 
   lets only HAProxy reach its listeners, so no other pod can claim an address.
 - **Apps are isolated from each other.** Each app's namespace lets in only its
   own pods, the gateway, the VPN's Caddy (vpn apps), the status page,
-  monitoring and the namespaces its `allowFrom` names (NetworkPolicies:
+  monitoring, the apps its `allowFrom` names and those whose `calls` name it,
+  and what the render shows must get in (webhooks, LoadBalancer Services
+  with externalTrafficPolicy Cluster, edge.tcp targets) (NetworkPolicies:
   [Isolation](./adding-charts.md#apps-are-isolated-from-each-other)), so a
   compromised app can't reach your other apps or their databases. Outgoing
   traffic isn't restricted yet.

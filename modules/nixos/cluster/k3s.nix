@@ -18,7 +18,7 @@ let
   vars = userVars;
   # Opt-in (vars.nix lan.restrictClusterPorts): the template's lan.subnet is
   # only an example, and a wrong one would cut the nodes apart.
-  lanOnly = vars.lan.restrictClusterPorts or false;
+  lanOnly = vars.lan.restrictClusterPorts;
   # The pod network and load balancer (k8s/backends/network/).
   network = (import ../../k8s/backends/network { inherit lib; }).selected derived;
 
@@ -94,11 +94,15 @@ in
         message = "nixlab: ${hostname} runs k3s, so it needs sshd (services.openssh.enable): the tools reach the nodes over SSH (nix run .#upgrade, reinstall, rekey, status). Don't turn it off in overrides.nixos.";
       }
     ];
-    environment.systemPackages = with pkgs; [
-      k3s
-      cifs-utils
-      nfs-utils
-    ];
+    environment.systemPackages =
+      with pkgs;
+      [
+        k3s
+        cifs-utils
+        nfs-utils
+      ]
+      # etcdctl, for nixlab remove-node's check that a master left etcd.
+      ++ optional (cfg.master && multiMaster) etcd;
     # The VPN pod needs the WireGuard kernel module; NixOS has no /lib/modules
     # for the container to load it from, so the node loads it.
     boot.kernelModules = optional derived.layers.vpn "wireguard";

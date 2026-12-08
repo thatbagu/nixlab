@@ -28,6 +28,7 @@
   image ? null, # the container: Kubernetes, or Podman natively
   nixos ? null, # native only: a NixOS module running it instead of `image`
   unit ? null, # with nixos: its main systemd service, when not named like the app (lib/native-state.nix unitOf)
+  secretFiles ? { }, # native: { <sops-nix name> = { secret; key; }; }: files on its node from its Secrets (a catalog entry's secrets)
   state ? { }, # { "/config" = "5Gi"; }: its data (Kubernetes: volume sizes)
   env ? { },
   secretEnv ? { }, # { VAR = { secret; key; }; }
@@ -107,6 +108,7 @@ if runtime == "kubernetes" then
         "runtime"
         "nixos"
         "unit"
+        "secretFiles"
         "state"
         "stateOn"
         "noBackup"
@@ -135,6 +137,7 @@ else
           "image"
           "nixos"
           "unit"
+          "secretFiles"
           "state"
           "noBackup"
         ]
@@ -161,11 +164,11 @@ else
         unit
         syncWave
         secretEnv
+        secretFiles
         ;
       inherit (extra) podmanOptions owner responseHeaders;
       command = args.command or null;
       args = args.args or null;
-      stateSizes = state;
       inherit
         stateOn
         devices

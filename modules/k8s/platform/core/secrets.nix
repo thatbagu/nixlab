@@ -3,7 +3,7 @@
 # (`nixlab secrets` makes and edits them). nixlab copies them into the
 # render as they are, and the GitOps controller decrypts them in the cluster:
 # - Flux: its own SOPS support (the Kustomization's `decryption`);
-# - Argo CD: KSOPS, a Kustomize plugin in its repo server (argocd.nix);
+# - Argo CD: KSOPS, a Kustomize plugin in its repo server (backends/gitops/argocd/);
 # - without GitOps: the master decrypts and applies them
 #   (modules/nixos/cluster/bootstrap.nix).
 # The age key reaches the cluster once, from the master. Decrypted values never
@@ -143,10 +143,34 @@ let
   );
   # Single sign-on: each confidential client's generated secret, once for
   # the app (the Secret sso-<id> in its namespace, yours: its namespace may
-  # be your app's) and once for Dex (wireguard-secrets).
+  # be your app's) and once for Dex (dexSecrets).
   ssoClients = lib.optionalAttrs vars.features.sso (
     lib.filterAttrs (_: c: !c.public) config.nixlab.sso.clients
   );
+  # Dex's copy: a Secret of its own, dex-client-<id> in the VPN's
+  # namespace, so a new client only means new files, which the render
+  # workflow generates without anyone's key (nixlab secrets sync
+  # --generated-only can't add to a file that exists). Labs from before
+  # keep it where it is, in wireguard-secrets (its key names are plaintext).
+  wireguardFile = secretsDir + "/${vars.namespaces.wireguard}/wireguard-secrets.yaml";
+  inWireguardSecrets =
+    id:
+    secretsDir != null
+    && builtins.pathExists wireguardFile
+    && lib.hasInfix " ${vars.sso.secretKey id}:" (builtins.readFile wireguardFile);
+  dexSecrets = lib.mapAttrs (
+    id: _:
+    if inWireguardSecrets id then
+      {
+        name = "wireguard-secrets";
+        key = vars.sso.secretKey id;
+      }
+    else
+      {
+        name = "dex-client-${id}";
+        key = "client-secret";
+      }
+  ) ssoClients;
   ssoEntry =
     id: x:
     {
@@ -163,13 +187,13 @@ let
     }
   ) ssoClients;
   ssoDexSecrets = lib.mapAttrsToList (
-    id: _:
+    id: d:
     ssoEntry id {
       namespace = vars.namespaces.wireguard;
-      secretName = "wireguard-secrets";
-      secretKey = vars.sso.secretKey id;
+      secretName = d.name;
+      secretKey = d.key;
     }
-  ) ssoClients;
+  ) dexSecrets;
   userSecrets = extraSecrets ++ appSecrets ++ ssoAppSecrets;
 
   declared =
@@ -290,6 +314,43 @@ let
         ''
     );
 
+  # Whether a value is set: its key is in a file that exists (key names are
+  # plaintext).
+  byFile = lib.listToAttrs (map (s: lib.nameValuePair s.file s) encrypted);
+  isSet =
+    u: byFile ? ${u.file} && exists byFile.${u.file} && lib.elem u.key (parsed byFile.${u.file}).keys;
+  # A missing key: what it takes. null: a generated value (or a default) for
+  # a file that doesn't exist yet and set nowhere else, which the render
+  # workflow generates before rendering (nixlab secrets sync
+  # --generated-only). Anything else needs you: a value from elsewhere, or a
+  # generated one that only your age key can add (to a file that exists, or
+  # copied from the Secret that has it).
+  missingKey =
+    s: rel: k:
+    let
+      name = s.legacy.${k} or null;
+      v = if name == null then null else values.${name} or null;
+      src = v.source or { };
+      # The value, and the other half of its key pair.
+      related = lib.filter (
+        n: n == name || (src ? pair && (values.${n}.source.pair or null) == src.pair)
+      ) (lib.attrNames values);
+      setElsewhere = lib.any (n: lib.any isSet values.${n}.uses) related;
+    in
+    if v == null then
+      "${rel}: missing key ${k} (set it: nixlab secrets sync)"
+    else if !(src ? generate || src ? default) then
+      "${rel}: missing key ${k}: ${
+        src.external or "a value from elsewhere"
+      }. Set it: nixlab secrets set ${name}"
+    else if !(exists s) && !setElsewhere then
+      null
+    else
+      "${rel}: missing key ${k}, generated (${name}), which only your age key can add (${
+        if exists s then "the file exists already" else "the value is in another Secret already"
+      }): run nixlab secrets sync";
+  generatedNote = "generated on your next push to main (the render workflow), or now: nixlab secrets sync";
+
   problems =
     s:
     let
@@ -299,21 +360,23 @@ let
       unencryptedRegex = if isEncrypted then f.sops.unencrypted_regex or null else null;
       plaintextKey = key: unencryptedRegex != null && builtins.match unencryptedRegex key != null;
       edited = s.shared || s.literals != { };
+      needs = lib.filter (m: m != null) (map (missingKey s rel) s.keys);
+      generated = lib.filter (k: missingKey s rel k == null) s.keys;
     in
     if !(exists s) then
-      [ "${rel}: missing (the Secret ${s.namespace}/${s.secretName}; make it with: nixlab secrets sync)" ]
+      [
+        "${rel}: missing (the Secret ${s.namespace}/${s.secretName})${
+          lib.optionalString (generated != [ ]) "; ${lib.concatStringsSep ", " generated}: ${generatedNote}"
+        }"
+      ]
+      ++ needs
     else
       lib.optional (f.kind != "Secret") "${rel}: isn't a Secret (kind: ${toString f.kind})"
       ++ lib.optional (
         !s.shared
         && ((f.metadata.name or null) != s.secretName || (f.metadata.namespace or null) != s.namespace)
       ) "${rel}: its metadata must be name: ${s.secretName}, namespace: ${s.namespace}"
-      ++ map (
-        k:
-        "${rel}: missing key ${k} (set it: nixlab secrets ${
-          if s.legacy ? ${k} then "set ${s.legacy.${k}}" else "sync"
-        })"
-      ) (lib.subtractLists f.keys s.keys)
+      ++ map (missingKey s rel) (lib.subtractLists f.keys s.keys)
       ++ lib.optional (
         !isEncrypted && !allowUnencryptedSecrets
       ) "${rel}: isn't SOPS-encrypted, and the render is published in git. Encrypt it: sops -e -i ${rel}"
@@ -526,6 +589,18 @@ in
       internal = true;
       description = "Every value, by name: where it comes from, and the Secret keys carrying it.";
     };
+    errors = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      internal = true;
+      readOnly = true;
+      description = "What's wrong with the Secret files (the render refuses them): missing files and keys, each with what it takes.";
+    };
+  };
+
+  options.nixlab.sso.dexSecrets = lib.mkOption {
+    type = lib.types.attrsOf lib.types.attrs;
+    internal = true;
+    description = "Where Dex reads each confidential client's secret, by client id: { name; key; } of a Secret in the VPN's namespace.";
   };
 
   options.nixlab.appSecrets = lib.mkOption {
@@ -578,8 +653,10 @@ in
   };
 
   config = {
+    nixlab.sso = { inherit dexSecrets; };
+
     nixlab.secrets = {
-      inherit files values;
+      inherit files values errors;
       declared = secrets ++ toSecrets nativeBackupEntries;
     };
 

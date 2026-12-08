@@ -60,12 +60,14 @@ let
       ++ extraVarsModules;
     };
   options' = (evaluate { }).options;
-  # Every setting, yours included (not what nixlab derives, nor the checks:
-  # an `assertions` in vars.nix is a setting nixlab doesn't have).
+  # Every setting, yours included (not what nixlab derives, nor the checks
+  # and warnings: an `assertions` in vars.nix is a setting nixlab doesn't
+  # have).
   declared = removeAttrs options' [
     "_module"
     "_nixlab"
     "assertions"
+    "warnings"
   ];
   unknown = lib.subtractLists (lib.attrNames declared) (lib.attrNames input);
   evaluated =
@@ -267,6 +269,7 @@ let
       "_module"
       "_nixlab"
       "assertions"
+      "warnings"
     ]
   );
   # Every mistake: the refused values, and the checks across settings
@@ -320,6 +323,8 @@ in
       t:
       "vars.nix: \"${showPath t.path}\" isn't a nixlab setting: did you mean \"${showPath t.suggestion}\"? (It's ignored as it is.)"
     ) typos
+    # Settings that work but likely don't do what you want (derived.nix).
+    ++ map (w: "vars.nix: ${w}") evaluated.config.warnings
     # Where the core services run natively (gateway.node, ...): with
     # Kubernetes, k3s schedules them, so the settings are ignored (kept for
     # a lab that turns Kubernetes off).

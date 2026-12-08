@@ -23,6 +23,7 @@ let
   gitops = import ../../k8s/backends/gitops { inherit lib; };
   engine = gitops.selected derived;
   network = (import ../../k8s/backends/network { inherit lib; }).selected derived;
+  leftovers = import ../../../lib/leftovers.nix;
   # The Kubernetes Secrets (platform/core/secrets.nix), encrypted.
   hasSecrets = lib.any (s: !s.nodeOnly) nixidyEnv.config.nixlab.secrets.declared;
   secretFiles = nixidyEnv.config.nixlab.secrets.files;
@@ -51,6 +52,11 @@ let
             dir=${nixidyEnv.environmentPackage}/${name}
             {
               printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' ${escapeShellArg app.namespace}
+              # nixlab's (leftovers.nix), unless it's one of Kubernetes' own.
+              ${optionalString (!elem app.namespace leftovers.systemNamespaces) (
+                "echo '  labels:'\n"
+                + concatStrings (mapAttrsToList (k: v: "echo '    ${k}: ${v}'\n") leftovers.namespaceLabels)
+              )}
               for f in "$dir"/CustomResourceDefinition-*.yaml; do [ -e "$f" ] && { echo ---; cat "$f"; }; done
               for f in "$dir"/*.yaml; do
                 [ -e "$f" ] || continue
@@ -84,9 +90,9 @@ let
       {
         name = "restore";
         package = appBackupTools.restore;
-        usage = "nixlab restore <namespace>/<claim> [--as-of <time>] [--yes]";
+        usage = "nixlab restore <namespace>/<claim> [--as-of <time> | --storage-class <class>] [--yes]";
         about = "Restore one volume from its backups";
-        details = "Replaces its contents (newer files go); stops its apps meanwhile, pausing Argo CD or Flux, and starts them again; --as-of: the last backup before that time.";
+        details = "Replaces its contents (newer files go); stops its apps meanwhile, pausing Argo CD or Flux, and starts them again; --as-of: the last backup before that time; --storage-class: moves it to that class (backed up now, recreated there, restored), for a volume whose class the render changed.";
       }
       {
         name = "restore-all";
@@ -216,10 +222,40 @@ in
         };
       };
 
+      # A volume claim whose storage class the render changed can't sync
+      # (Kubernetes can't change it, and deleting it would delete its
+      # data): said, with how to move it, in the journal and as a metric
+      # (VolumeStorageClassChanged). At boot and every 15 minutes, so a
+      # moved one clears.
+      systemd.services.nixlab-changed-storage-classes = {
+        description = "Explain volumes whose storage class the render changed";
+        after = [ "k3s.service" ];
+        wants = [ "k3s.service" ];
+        environment.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = getExe (
+            import ./changed-storage-classes.nix {
+              inherit pkgs;
+              render = nixidyEnv.environmentPackage;
+              metricsDir = lib.optionalString derived.monitoring.enable "/var/lib/nixlab-metrics";
+            }
+          );
+          TimeoutStartSec = "10min";
+        };
+      };
+      systemd.timers.nixlab-changed-storage-classes = {
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnBootSec = "5min";
+          OnUnitInactiveSec = "15min";
+        };
+      };
+
       sops.secrets.cluster_age_key = mkIf (hasClusterKey && hasSecrets) { };
       warnings =
         optional (derived.layers.gitops && hasSecrets && !hasClusterKey)
-          "nixlab: the cluster decrypts its Secrets with the nodes' age key (secrets.yaml has no cluster_age_key), so anyone who can read the Secret sops-age in ${engine.sopsKey.namespace}, or who takes over the GitOps controller, can also decrypt secrets.yaml: the disk passphrase, the k3s token, the cluster SSH key, every WireGuard private key. Give the cluster its own key: nix run .#secrets -- split-key, then commit and push (docs/secrets.md, \"The cluster's key\").";
+          "nixlab: the cluster decrypts its Secrets with the nodes' age key (secrets.yaml has no cluster_age_key), so anyone who can read the Secret sops-age in ${engine.sopsKey.namespace}, or who takes over the GitOps controller, can also decrypt secrets.yaml: the disk passphrase, the k3s token, the cluster SSH key, every WireGuard private key. Give the cluster its own key: nixlab secrets split-key, then commit and push (docs/secrets.md, \"The cluster's key\").";
 
       # The cluster's age key into the cluster, for the GitOps controller to
       # decrypt the Secrets with (platform/core/secrets.nix): Argo CD's KSOPS

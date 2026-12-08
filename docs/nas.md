@@ -22,13 +22,7 @@ The shares answer your LAN (`lan.subnet`) only. From outside, use the [VPN or Ta
 
    They must be **empty**: nixlab refuses a disk with a partition table or filesystem on it, rather than erase it. To reuse a disk, wipe it yourself first: `sudo wipefs -a /dev/disk/by-id/...`.
 
-2. **A password for each person** who uses the shares:
-
-   ```bash
-   printf '"%s"' 'their-password' | sops set --value-stdin secrets.yaml '["nas_password_alice"]'
-   ```
-
-3. **In `vars.nix`:**
+2. **In `vars.nix`:**
 
    ```nix
    # vars.nix
@@ -63,6 +57,16 @@ The shares answer your LAN (`lan.subnet`) only. From outside, use the [VPN or Ta
    };
    ```
 
+3. **A password for each person** who uses the shares (`nas_password_<name>`, encrypted in `secrets.yaml`; committed and pushed for you):
+
+   ```bash
+   nixlab secrets set nas_password_alice   # asks for it, hidden
+   nixlab secrets sync                     # or: random ones for everyone without one
+   nixlab secrets get nas_password_bob     # to give it to them
+   ```
+
+   Then commit and push `vars.nix`.
+
 4. **Deploy the node** (`colmena apply --on mymaster`, or wait for tonight's automatic upgrade). The pool is created at `/tank`, a folder per share (`/tank/family`, ...).
 
 5. **Connect:** `\\mymaster\family` in Windows' file explorer, `smb://mymaster.local/family` in macOS' Finder (Go → Connect to Server), with the person's name and password.
@@ -73,4 +77,4 @@ The shares answer your LAN (`lan.subnet`) only. From outside, use the [VPN or Ta
 - **Snapshots aren't backups:** they live on the same disks. Keep a copy elsewhere for what matters ([Backups](./backups.md) covers the cluster's volumes).
 - **Reinstalling the node keeps the data:** the pool is on its own disks, and an existing pool is imported, never recreated.
 - **Replacing a failed disk** (the alert names the pool): `sudo zpool status tank` shows which one. Swap it, then `sudo zpool replace tank <old-disk-id> /dev/disk/by-id/<new-disk>` and update `pool.disks` in `vars.nix`.
-- **Adding or removing people:** edit `users` and `shares`, add or remove their `nas_password_<name>`, deploy.
+- **Adding or removing people:** edit `users` and `shares`, set a new person's password (`nixlab secrets set nas_password_<name>`), deploy. `nixlab secrets list` names the passwords nobody uses any more.

@@ -13,7 +13,7 @@ There are two sets of checks: the ones that test **nixlab itself** (in the nixla
 | `renovate.yml` | daily, or by hand | Renovate: one pull request per update, the safe ones merged when CI passes (see [Updates](./updates.md#renovate)) |
 | `update.yml` | Mondays 01:00 UTC, or by hand | the built-in alternative to Renovate: each update tested alone, merged or opened as a pull request (see [Updates](./updates.md#the-weekly-update)) |
 
-`nixlab init` asks which of the last two you want, and removes the other.
+`nixlab start` asks which of the last two you want, and removes the other.
 
 ### Binary cache
 
@@ -158,7 +158,7 @@ testLib.mkVmTest {
 Two things to know:
 
 - **Never end a pipe in `grep -q` in a step.** The VM test driver uses `pipefail`; `grep -q` exits at the first match, the command writing into the pipe dies of SIGPIPE, and a successful match counts as a failure. Use `grep -c PATTERN >/dev/null`.
-- **VM tests have no internet.** A new container image must be added to `tests/vm/images.json` (pinned by digest and hash). `nix run .#update -- vm-images` regenerates that file from what the tests' renders use (Renovate's `nix run .#update -- fixup` does it on every update).
+- **VM tests have no internet.** A new container image must be added to `pins/vm-images.json` (pinned by digest and hash). `nix run .#update -- vm-images` regenerates that file from what the tests' renders use (Renovate's `nix run .#update -- fixup` does it on every update, after pinning a changed chart's images in `pins/chart-images.nix`). The tests preload images by tag and apply the renders without their digests.
 
 ### When a check fails
 
