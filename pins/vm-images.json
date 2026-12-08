@@ -88,6 +88,12 @@
     }
   },
   "vm-bootstrap": {
+    "alertmanager": {
+      "finalImageTag": "v0.35.1",
+      "hash": "sha256-My5OwRomzlLJCzcTQQTFi17gO8+g/fcE3bpYK+SiiO8=",
+      "imageDigest": "sha256:03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09",
+      "imageName": "quay.io/prometheus/alertmanager"
+    },
     "alpine": {
       "finalImageTag": "3.25",
       "hash": "sha256-d+jhLzccWPW2pT+IELzQ3dNhi33OeOh5KM8RZ4HMwKg=",
@@ -166,6 +172,12 @@
       "imageDigest": "sha256:2bca9ac55170efa61dc50e5cc8d9550373db2e3e5161d82d3fdaac5c25150360",
       "imageName": "docker.io/longhornio/csi-snapshotter"
     },
+    "dex": {
+      "finalImageTag": "v2.46.1",
+      "hash": "sha256-uUGhiWW3VTyIXgV48EgQm9sdLA/PvVGw8xOFNUWcTac=",
+      "imageDigest": "sha256:65b72ca0f4b0bf6d4ada84ec21da8851782563404ac7b8f926923d27ceced9ab",
+      "imageName": "ghcr.io/dexidp/dex"
+    },
     "frr": {
       "finalImageTag": "10.6.2",
       "hash": "sha256-ksARi4ayLXuZhBj4IwxEUFgSvtr0YflUqJb5o2o/+eY=",
@@ -189,6 +201,12 @@
       "hash": "sha256-9yhMhT2MFq5K6UsnE0UTnclyX2RIorYv1Cspz8wx18Q=",
       "imageDigest": "sha256:4def9fdd4e2f850265740ebe9592c5455d19b76891e88e602df8b52d74b95334",
       "imageName": "docker.io/viaductoss/ksops"
+    },
+    "kube-state-metrics": {
+      "finalImageTag": "v2.20.0",
+      "hash": "sha256-zOoIuPRb20ooHG8Np/kN0SjYagvvVTCukGZ0jaO7O8k=",
+      "imageDigest": "sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b",
+      "imageName": "registry.k8s.io/kube-state-metrics/kube-state-metrics"
     },
     "livenessprobe": {
       "finalImageTag": "v2.20.0",
@@ -225,6 +243,30 @@
       "hash": "sha256-PjI+Xeos9J4Js2XnAU1XaapdIcwLiOZtFxZFkPuHbZc=",
       "imageDigest": "sha256:f22fb0254ae50195c1635ce428dfae26375956b3d7bd39640fae8fe33a236023",
       "imageName": "docker.io/longhornio/longhorn-ui"
+    },
+    "node-exporter": {
+      "finalImageTag": "v1.13.1",
+      "hash": "sha256-1R2TVcAKxHDge2zveJQLjUIplZDKri3aZmYS+lVgKN4=",
+      "imageDigest": "sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7",
+      "imageName": "quay.io/prometheus/node-exporter"
+    },
+    "oauth2-proxy": {
+      "finalImageTag": "v7.15.6",
+      "hash": "sha256-iSdanhT/Ik+drO7EdhFTv2qQSQwj56ra0abIStVDIio=",
+      "imageDigest": "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048",
+      "imageName": "quay.io/oauth2-proxy/oauth2-proxy"
+    },
+    "prometheus": {
+      "finalImageTag": "v3.16.0",
+      "hash": "sha256-r7P87maTnW9ujNqCMMQFiJuMJ7O/jt/xdKpa3SfBjj0=",
+      "imageDigest": "sha256:9332054523223e2ddc18d8101799d54a4a8d823b030c53216f063a6c117773cd",
+      "imageName": "quay.io/prometheus/prometheus"
+    },
+    "prometheus-config-reloader": {
+      "finalImageTag": "v0.95.2",
+      "hash": "sha256-QlfH+gOEPFfFKjY41yFr8+Wid+pHSX1gOqUGo1bPQzU=",
+      "imageDigest": "sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304",
+      "imageName": "quay.io/prometheus-operator/prometheus-config-reloader"
     },
     "redis": {
       "finalImageTag": "8.6.4-alpine",

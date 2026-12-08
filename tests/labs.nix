@@ -652,7 +652,18 @@ let
       extraAppModules = [ gatewayVmApp ];
     };
     multinode-vm.overrides = multinodeOverrides;
-    bootstrap-vm = bootstrapVm;
+    # Argo CD's, with single sign-on and monitoring too: the platform's web
+    # UIs behind nixlab's login (tests/vm/bootstrap.nix, a VPN client logs
+    # in). Prometheus' volume small: three Longhorn replicas on one machine.
+    bootstrap-vm = bootstrapVm // {
+      overrides = bootstrapVm.overrides // {
+        sso.enable = true;
+        monitoring = {
+          enable = true;
+          storage = "1Gi";
+        };
+      };
+    };
     flux-bootstrap-vm = bootstrapVm // {
       overrides = bootstrapVm.overrides // {
         gitops = {

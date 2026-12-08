@@ -4,7 +4,7 @@
     "emails": [
       "alice@auth.yourdomain.example.com"
     ],
-    "enable": false,
+    "enable": true,
     "exposure": "lan",
     "host": "admin-login.yourdomain.example.com",
     "name": "admin-login",
@@ -157,7 +157,7 @@
   },
   "features": {
     "signalProxy": false,
-    "sso": false,
+    "sso": true,
     "statusPage": false,
     "telegramProxy": false
   },
@@ -240,7 +240,7 @@
         "enable": false
       }
     },
-    "enable": false,
+    "enable": true,
     "flavor": "light",
     "prometheus": {
       "ui": {
@@ -248,7 +248,7 @@
       }
     },
     "retention": "15d",
-    "storage": "20Gi"
+    "storage": "1Gi"
   },
   "namespaces": {
     "dns": "dns-system",
@@ -348,10 +348,10 @@
   },
   "webUis": {
     "alertmanager": {
-      "enable": false,
-      "exposure": "none",
+      "enable": true,
+      "exposure": "lan",
       "host": "alertmanager.yourdomain.example.com",
-      "login": false,
+      "login": true,
       "setting": "monitoring.alertmanager.ui",
       "vpnGroups": null
     },
@@ -373,19 +373,17 @@
     },
     "longhorn": {
       "enable": true,
-      "exposure": "vpn",
+      "exposure": "lan",
       "host": "longhorn.yourdomain.example.com",
-      "login": false,
+      "login": true,
       "setting": "longhorn.ui",
-      "vpnGroups": [
-        "admin"
-      ]
+      "vpnGroups": null
     },
     "prometheus": {
-      "enable": false,
-      "exposure": "none",
+      "enable": true,
+      "exposure": "lan",
       "host": "prometheus.yourdomain.example.com",
-      "login": false,
+      "login": true,
       "setting": "monitoring.prometheus.ui",
       "vpnGroups": null
     }
