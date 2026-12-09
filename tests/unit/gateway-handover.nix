@@ -51,7 +51,7 @@ let
       *"get pods -l app.kubernetes.io/name=traefik"*) cat "$HOME/traefik.json" ;;
       *"delete pod "*)
         jq --arg n "$5" --arg r "$(cat "$HOME/new-ready")" \
-          '.items |= map(select(.metadata.name != $n)) + [{metadata: {name: "traefik-new", creationTimestamp: "2026-12-09T02:00:00Z"}, status: {phase: "Running", conditions: [{type: "Ready", status: $r}]}}]' \
+          '.items |= map(select(.metadata.name != $n)) + [{metadata: {name: "traefik-new", uid: "uid-new", creationTimestamp: "2026-12-09T02:00:00Z"}, status: {phase: "Running", conditions: [{type: "Ready", status: $r}]}}]' \
           "$HOME/traefik.json" >"$HOME/traefik.new" && mv "$HOME/traefik.new" "$HOME/traefik.json"
         ;;
       *"get httproutes.gateway.networking.k8s.io -A -o json"*) cat "$HOME/routes.json" ;;
@@ -122,6 +122,7 @@ let
             metadata = {
               inherit name;
               creationTimestamp = created;
+              uid = "uid-${name}";
             };
             status = {
               inherit phase;
@@ -152,7 +153,10 @@ in
     setup = ''
       # Back to just switched: Cilium's leftovers there, Traefik's pods as
       # given ($1), a restarted one Ready ($2, by default).
+      # The handover's state directory (systemd's StateDirectory).
+      export STATE_DIRECTORY=$HOME/state
       reset() {
+        rm -rf "$STATE_DIRECTORY"
         install -m 644 ${routes} "$HOME/routes.json"
         install -m 644 ${agent} "$HOME/agent.json"
         install -m 644 "$1" "$HOME/traefik.json"
@@ -257,6 +261,55 @@ in
           ! bash -e ${script} >out 2>&1
           [ ${deletes} = 1 ]
           grep -q "Traefik isn't Ready" out
+        '';
+      }
+      {
+        desc = "a failed Traefik check, then systemd's rerun with nothing of Cilium's left: it checks Traefik again";
+        succeed = ''
+          reset ${pods "traefik-stuck" "2026-12-09T01:45:00Z" "Running" "False"} False
+          ! bash -e ${script} >out 2>&1
+          [ ${deletes} = 1 ]
+          grep -qx 'traefik-stuck uid-traefik-stuck' "$STATE_DIRECTORY/restarted"
+          # (Cilium's leftovers are gone; the restarted pod gets Ready late.)
+          [ ! -e "$HOME/svc" ] && [ ! -e "$HOME/cec" ]
+          jq '.items[].status.conditions[0].status = "True"' "$HOME/traefik.json" >"$HOME/traefik.new"
+          mv "$HOME/traefik.new" "$HOME/traefik.json"
+          : >"$HOME/calls"
+          ${run}
+          grep -q 'get pods -l app.kubernetes.io/name=traefik' "$HOME/calls"
+          grep -q 'Traefik is Ready.' out
+          [ ${deletes} = 0 ]
+          [ ! -e "$STATE_DIRECTORY/pending" ] && [ ! -e "$STATE_DIRECTORY/restarted" ]
+        '';
+      }
+      {
+        desc = "...and once Traefik was Ready, the next run ends at once";
+        succeed = ''
+          : >"$HOME/calls"
+          ${run}
+          ! grep -qE 'get pods|get gateway|rollout|delete' "$HOME/calls"
+        '';
+      }
+      {
+        desc = "a rerun with Traefik still not Ready fails again, deleting no second pod";
+        succeed = ''
+          reset ${pods "traefik-stuck" "2026-12-09T01:45:00Z" "Running" "False"} False
+          ! bash -e ${script} >out 2>&1
+          ! bash -e ${script} >out 2>&1
+          [ ${deletes} = 1 ]
+          grep -q "Traefik isn't Ready" out
+          [ -e "$STATE_DIRECTORY/pending" ]
+        '';
+      }
+      {
+        desc = "a rerun after restarting a pod older than the agent: no second restart, even of its successor";
+        succeed = ''
+          reset ${pods "traefik-old" "2026-12-09T01:39:30Z" "Running" "False"} False
+          ! bash -e ${script} >out 2>&1
+          # Its successor, now also older than an agent Ready again later.
+          jq '.items[0].status.conditions[0].lastTransitionTime = "2026-12-09T02:30:00Z"' ${agent} >"$HOME/agent.json"
+          ! bash -e ${script} >out 2>&1
+          [ ${deletes} = 1 ]
         '';
       }
       {

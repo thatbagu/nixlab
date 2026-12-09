@@ -432,9 +432,18 @@ in
               envoyConfigs() {
                 kubectl -n "$ns" get ciliumenvoyconfigs.cilium.io -o name 2>/dev/null | grep '/cilium-gateway-' || true
               }
-              if ! kubectl -n "$ns" get service "$svc" >/dev/null 2>&1 && [ -z "$(stale)" ] && [ -z "$(envoyConfigs)" ]; then
+              # Kept until Traefik is Ready (across failed runs and reboots):
+              # "pending", a handover whose Traefik check hasn't passed yet
+              # (so a rerun checks it again, even with nothing of Cilium's
+              # left); "restarted", the Traefik pods it deleted (name, UID),
+              # so none is ever deleted a second time.
+              state=''${STATE_DIRECTORY:-/var/lib/nixlab-gateway-handover}
+              mkdir -p "$state"
+              if [ ! -e "$state/pending" ] && ! kubectl -n "$ns" get service "$svc" >/dev/null 2>&1 \
+                && [ -z "$(stale)" ] && [ -z "$(envoyConfigs)" ]; then
                 exit 0
               fi
+              touch "$state/pending"
               # Wait for the Gateway to be Traefik's (the new render applied).
               for _ in $(seq 360); do
                 class=$(kubectl -n "$ns" get gateway ${derived.gateway.name} -o jsonpath='{.spec.gatewayClassName}' 2>/dev/null || true)
@@ -485,7 +494,8 @@ in
               # Ready again, or Running but not Ready for 5 minutes, lost its
               # network across the agent's restart: deleted once (its
               # Deployment starts a new one), then waited for again. Bounded:
-              # still not Ready, the unit fails, saying so.
+              # once per handover, reruns included; still not Ready, the unit
+              # fails, saying so (systemd reruns it: the check, no more restarts).
               traefik() {
                 kubectl -n "$ns" get pods -l app.kubernetes.io/name=traefik \
                   --field-selector=status.phase!=Succeeded,status.phase!=Failed -o json
@@ -498,33 +508,36 @@ in
                 done
                 return 1
               }
+              # $1: "<name> <uid>" lines.
               restart() {
-                for p in $1; do
+                while read -r p uid; do
+                  echo "$p $uid" >>"$state/restarted"
                   kubectl -n "$ns" delete pod "$p" --ignore-not-found --wait=false
                   echo "Restarted Traefik's pod $p ($2)."
-                done
+                done <<<"$1"
               }
+              restarted() { [ -s "$state/restarted" ]; }
+              pods='.metadata.name + " " + .metadata.uid'
               agent=$(
                 kubectl -n kube-system get pods -l k8s-app=cilium -o json \
                   | jq -r "[.items[] | .status.conditions[]? | select(.type == \"Ready\" and .status == \"True\") | .lastTransitionTime] | max // empty"
               )
-              restarted=
-              if [ -n "$agent" ]; then
-                old=$(traefik | jq -r --arg t "$agent" '.items[] | select(.metadata.creationTimestamp < $t) | .metadata.name')
+              if [ -n "$agent" ] && ! restarted; then
+                old=$(traefik | jq -r --arg t "$agent" ".items[] | select(.metadata.creationTimestamp < \$t) | $pods")
                 if [ -n "$old" ]; then
                   restart "$old" "created before Cilium's agent was Ready again, at $agent"
-                  restarted=1
                 fi
               fi
               if ! traefikReady 30; then
-                stuck=$(traefik | jq -r ".items[] | select(.status.phase == \"Running\" and ($isReady | not)) | .metadata.name")
-                if [ -n "$restarted" ] || [ -z "$stuck" ]; then
+                stuck=$(traefik | jq -r ".items[] | select(.status.phase == \"Running\" and ($isReady | not)) | $pods")
+                if restarted || [ -z "$stuck" ]; then
                   echo "Traefik isn't Ready: kubectl -n $ns get pods -l app.kubernetes.io/name=traefik"
                   exit 1
                 fi
                 restart "$stuck" "Running but not Ready"
                 traefikReady 60 || { echo "Traefik isn't Ready, even restarted: kubectl -n $ns get pods -l app.kubernetes.io/name=traefik"; exit 1; }
               fi
+              rm -f "$state/pending" "$state/restarted"
               echo "Traefik is Ready."
             '';
             serviceConfig = {
@@ -532,6 +545,7 @@ in
               RemainAfterExit = true;
               Restart = "on-failure";
               RestartSec = 60;
+              StateDirectory = "nixlab-gateway-handover";
             };
           };
     }
