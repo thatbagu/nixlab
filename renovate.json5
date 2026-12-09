@@ -152,13 +152,13 @@
     {
       groupName: "platform/gateway",
       groupSlug: "platform-gateway",
-      matchDepNames: ["docker.io/library/traefik", "traefik"],
+      matchDepNames: ["docker.io/library/traefik", "kubernetes-sigs/gateway-api", "traefik"],
     },
     {
       groupName: "platform/gateway new versions",
       groupSlug: "platform-gateway-new-versions",
-      matchDatasources: ["docker"],
-      matchDepNames: ["docker.io/library/traefik"],
+      matchDatasources: ["docker", "github-tags"],
+      matchDepNames: ["docker.io/library/traefik", "kubernetes-sigs/gateway-api"],
       matchUpdateTypes: ["minor", "patch"],
     },
     {

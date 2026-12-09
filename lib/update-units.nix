@@ -32,9 +32,10 @@ let
       )
     );
 
-  # What Renovate calls a pin (renovate/default.json5's regex manager):
+  # What Renovate calls a pin (renovate/default.json5's regex managers):
   # an image's registry/repository (an image with a digest: Renovate reads
-  # only those), a chart's name.
+  # only those), a chart's name, a release's GitHub repository (<owner>/
+  # <repo>, from its tags; null for one elsewhere: Renovate doesn't read it).
   imageDep =
     ref:
     let
@@ -46,12 +47,19 @@ let
     lib.concatStringsSep "/" (lib.init parts ++ [ repo ]);
   refOf = i: if builtins.isString i then i else i.ref or "";
   chartDep = name: c: c.chart or (lib.last (lib.splitString "/" name));
+  releaseDep =
+    r:
+    let
+      m = builtins.match "https://github\\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/?" (r.tags or "");
+    in
+    if m == null then null else lib.removeSuffix ".git" (lib.head m);
 
   # Renovate's packageRules for one update per app: a definition's pins in
-  # one group ("<kind>/<name>"), its images' new tags in another (they
-  # wait for you, as the update tool's version:<definition> does), and
-  # every major version on its own (Renovate splits majors out of a group:
-  # the update tool's major:<definition>). Only pins Renovate reads.
+  # one group ("<kind>/<name>"), its images' new tags and its releases'
+  # new versions in another (they wait for you, as the update tool's
+  # version:<definition> does), and every major version on its own
+  # (Renovate splits majors out of a group: the update tool's
+  # major:<definition>). Only pins Renovate reads.
   renovateRules =
     { decisions, index }:
     let
@@ -60,30 +68,34 @@ let
         n: i: owners.images ? ${n} && lib.hasInfix "@sha256:" (refOf i) && !lib.hasInfix "TODO" (refOf i)
       ) (decisions.images or { });
       charts = lib.filterAttrs (n: _: owners.charts ? ${n}) (decisions.charts or { });
+      releases = lib.filterAttrs (n: r: owners.releases ? ${n} && releaseDep r != null) (
+        decisions.releases or { }
+      );
+      sorted = xs: lib.unique (lib.sort lib.lessThan xs);
       rulesOf =
         def:
         let
           own = section: lib.filterAttrs (_: d: d == def) owners.${section};
-          imageDeps = lib.unique (
-            lib.sort lib.lessThan (
-              lib.mapAttrsToList (_: i: imageDep (refOf i)) (lib.intersectAttrs (own "images") images)
-            )
+          imageDeps = sorted (
+            lib.mapAttrsToList (_: i: imageDep (refOf i)) (lib.intersectAttrs (own "images") images)
           );
-          chartDeps = lib.unique (
-            lib.sort lib.lessThan (lib.mapAttrsToList chartDep (lib.intersectAttrs (own "charts") charts))
+          chartDeps = sorted (lib.mapAttrsToList chartDep (lib.intersectAttrs (own "charts") charts));
+          releaseDeps = sorted (
+            lib.mapAttrsToList (_: releaseDep) (lib.intersectAttrs (own "releases") releases)
           );
           slug = lib.replaceStrings [ "/" ] [ "-" ] def;
         in
-        lib.optional (imageDeps ++ chartDeps != [ ]) {
+        lib.optional (imageDeps ++ chartDeps ++ releaseDeps != [ ]) {
           groupName = def;
           groupSlug = slug;
-          matchDepNames = lib.unique (lib.sort lib.lessThan (imageDeps ++ chartDeps));
+          matchDepNames = sorted (imageDeps ++ chartDeps ++ releaseDeps);
         }
-        ++ lib.optional (imageDeps != [ ]) {
+        ++ lib.optional (imageDeps ++ releaseDeps != [ ]) {
           groupName = "${def} new versions";
           groupSlug = "${slug}-new-versions";
-          matchDatasources = [ "docker" ];
-          matchDepNames = imageDeps;
+          matchDatasources =
+            lib.optional (imageDeps != [ ]) "docker" ++ lib.optional (releaseDeps != [ ]) "github-tags";
+          matchDepNames = sorted (imageDeps ++ releaseDeps);
           matchUpdateTypes = [
             "minor"
             "patch"
@@ -148,6 +160,7 @@ in
   inherit
     ownerOf
     imageDep
+    releaseDep
     renovateRules
     renovateBlock
     markers

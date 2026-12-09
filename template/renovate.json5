@@ -1,6 +1,6 @@
 // Updates by Renovate (.github/workflows/renovate.yml): nixlab itself (and
-// with it NixOS, k3s and the platform's charts), and your charts and images
-// pinned in pins/default.nix, one pull request per app. nixlab's preset
+// with it NixOS, k3s and the platform's charts), and your charts, images and
+// releases (on GitHub) pinned in pins/default.nix, one pull request per app. nixlab's preset
 // says how; add your own rules to packageRules, outside the generated
 // lines (`nix run .#fix` writes those, from what each of your catalog
 // entries pins). Prefer updating by hand? Delete this file, renovate.yml and
