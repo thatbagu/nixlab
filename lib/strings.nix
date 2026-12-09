@@ -72,4 +72,16 @@
       name = lib.head p;
       value = lib.concatStringsSep sep (lib.tail p);
     };
+
+  # The names in known at most 2 edits from s, for a "did you mean". (With
+  # lib.strings.levenshtein: levenshteinAtMost misses a doubled or dropped
+  # letter, "jelyfin" for "jellyfin". Names whose length is off by more
+  # than 2 can't be that close: skipped before the full comparison.)
+  near =
+    known: s:
+    let
+      n = lib.stringLength s;
+      close = d: lib.stringLength d - n <= 2 && n - lib.stringLength d <= 2;
+    in
+    lib.filter (d: close d && lib.strings.levenshtein s d <= 2) known;
 }
