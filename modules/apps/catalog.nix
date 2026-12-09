@@ -177,6 +177,9 @@ let
     map (
       a:
       lib.nameValuePair a.name {
+        # Where it's pinned (apps.<name>.node, a hostname: the Deployment's
+        # nodeSelector), else null: the nodes that may run it load it.
+        inherit (a.settings) node;
         nixos = imageNixosOf a.name a.settings;
         tag = cat.tagOf {
           inherit (a) name;
