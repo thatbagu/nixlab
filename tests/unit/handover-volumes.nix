@@ -273,6 +273,9 @@ in
       && lib.any (o: o.kind == "PersistentVolumeClaim") (objectsOf flux "notes-handover")
       && takeoverJob (objectsOf flux "notes") == null
       && !(lib.any (o: o.kind == "PersistentVolumeClaim") (objectsOf flux "notes"))
+      && lib.all (o: o.kind != "PersistentVolumeClaim" || o.metadata.labels."nixlab.dev/app" == "notes") (
+        flux.nixidyEnv.config.build._transformedObjects.notes-handover or (objectsOf flux "notes-handover")
+      )
     ) "Flux: the takeover and the claim are an app of their own, notes-handover")
     (is (
       lib.elem { name = "notes-handover"; } (fluxKustomization "notes").spec.dependsOn
@@ -291,11 +294,12 @@ in
         in
         !(node.services.k3s.manifests ? nixlab-notes)
         && !(node.services.k3s.manifests ? nixlab-notes-handover)
+        && lib.any (o: o.kind == "PersistentVolumeClaim") (objectsOf none "notes")
         && node.systemd.services ? nixlab-handover-gate-notes
         && lib.hasInfix "nixlab-notes-handover.yaml" node.systemd.services.nixlab-handover-gate-notes.script
         && lib.hasInfix "ln -sfn" node.systemd.services.nixlab-handover-gate-notes.script
       )
-      "without GitOps: the gate applies the takeover's manifest itself (made again after a switch back), and the app's only once its Job is complete"
+      "without GitOps: the gate applies the takeover's manifest itself (made again after a switch back), and the app's only once its Job is complete, with its claims (k3s would delete them otherwise)"
     )
     (is
       (

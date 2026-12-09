@@ -227,7 +227,11 @@ in
                 metadata.labels = leftovers.namespaceLabels;
               }
             else
-              { metadata.labels.${leftovers.appLabel} = name; };
+              # (An app's takeover's claims are the app's.)
+              {
+                metadata.labels.${leftovers.appLabel} =
+                  if config.handoverFor != null then config.handoverFor else name;
+              };
         };
       }
     )

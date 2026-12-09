@@ -68,6 +68,12 @@ in
     // lib.optionalAttrs inApp (
       lib.mapAttrs (_: e: { yamls = map builtins.toJSON (ho.restoreObjects e); }) onKube
     )
+    # Without GitOps the app's manifest has its claims too: k3s deletes
+    # what a manifest no longer has (the claims, which the retire step's
+    # had while it ran natively), and nothing protects a volume from it.
+    // lib.optionalAttrs (!inApp && !vars.flux) (
+      lib.mapAttrs (_: e: { yamls = map builtins.toJSON (ho.claimObjects e); }) onKube
+    )
     // lib.optionalAttrs (!inApp) (
       lib.mapAttrs' (
         name: e:
