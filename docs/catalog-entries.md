@@ -4,6 +4,10 @@ A [catalog](./catalog.md) app is one file of data: what the app is, how it runs 
 
 nixlab's own entries are in `catalog/` in nixlab. Yours go in your repo's `catalog/`, one `<name>.nix` each, in the same format: `mkFlake` picks the directory up (or give it yourself: `mkFlake { src = ./.; extraCatalog = ./catalog; }`; a directory, or an attrset of entries). Your entries are first-class: turned on the same way (`apps.<name>.enable = true`), typed the same way, and an entry of yours **wins over nixlab's of the same name**, so you can also replace one of nixlab's. Files starting with `_` are skipped, like in `apps/`. An entry can also be a directory, `catalog/<name>/default.nix`, with files of its own next to it (helpers it imports).
 
+## Start with `nix run .#new`
+
+In nixlab's repository, `nix run .#new -- catalog-app <name>` (kebab-case) writes `catalog/<name>.nix` with every part below, a stub for its image in `pins/default.nix`, its line in the CHANGELOG and its place in the `vm-catalog-1` test. Each decision left to you is a `# TODO(new): <field>: ...` line, and an image stub or a `"TODO"` in `meta` counts too: until none is left, the build refuses the entry, naming each one (`catalog/<name>.nix: fill in port, meta.description, ...`). Decide, delete the line, put the image in `pins/default.nix` by tag and digest, then `nix run .#fix`.
+
 ## The minimal entry
 
 ```nix

@@ -6,7 +6,7 @@
 #   secrets/k8s/, apps/ at its root): init, add-wg-user, new-app, install,
 #   render, update, secrets.
 # mode "library": the nixlab repository itself: update (platform image
-#   digests and the VM tests' images too).
+#   digests and the VM tests' images too), fix, new (skeletons).
 # paths: where a homelab repo keeps vars.nix, secrets.yaml and hosts/, relative
 #   to its root (a repo that uses mkNixlab directly can lay them out its own way).
 # installerImage: what `reinstall` boots (tests pass a stub; the real one is
@@ -392,6 +392,13 @@ let
         details = "Writes apps/<name>.nix with the image pinned by digest, then commits and pushes it (in a terminal it asks first; --no-commit: not): Argo CD deploys it.";
       }
       {
+        name = "new";
+        usage = "nixlab new app <name> <image> <port> [--no-commit]";
+        about = "Start something from a skeleton";
+        details = "app: the same as nixlab new-app. In nixlab's own repository, nix run .#new -- catalog-app <name> and platform-service <name> start a catalog app and a platform service.";
+        hidden = true;
+      }
+      {
         name = "routes";
         usage = "nixlab routes [--json]";
         about = "The same as nixlab status --offline";
@@ -443,6 +450,8 @@ if library then
   {
     inherit update;
     fix = mkFix update;
+    # A catalog app or a platform service from a skeleton (tools/new.nix).
+    new = import ./new.nix (args // { updateTool = update; });
     # The tests' Secrets (tests/vm/secrets/k8s/) are made with it too.
     secrets = import ./secrets.nix args;
   }
@@ -457,6 +466,13 @@ else
     tools = {
       init = import ./init.nix (args // { secretsTool = tools.secrets; });
       new-app = import ./new-app.nix args;
+      new = import ./new.nix (
+        args
+        // {
+          updateTool = tools.update;
+          newAppTool = tools.new-app;
+        }
+      );
       add-wg-user = import ./add-wg-user.nix (
         args
         // {

@@ -19,6 +19,8 @@
 #   rules-essential.nix  the light flavor's essentials ({ scrapeJobs }), the
 #                        native nodes' failed-unit alert among them
 #   alertmanager.nix     Alertmanager's routing and receivers
+#   alerts-page.nix      docs/alerts.md, from every group here (each alert's
+#                        summary, description and when annotations)
 #
 # Every implementation provides (a test checks each does):
 #   name        what it's called in messages
