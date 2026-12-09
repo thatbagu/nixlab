@@ -60,11 +60,6 @@
     modules/k8s/platform/core/backups.nix lib
     modules/k8s/platform/core/edge.nix lib
     modules/k8s/platform/core/gateway.nix lib
-    modules/k8s/platform/core/longhorn.nix lib
-    modules/k8s/platform/vpn/caddy.nix lib
-    modules/k8s/platform/vpn/sso.nix lib
-    modules/k8s/platform/vpn/wireguard.nix lib
-    modules/nixos/base/auto-upgrade/default.nix lib
     modules/nixos/cluster/bootstrap.nix lib
     modules/nixos/cluster/bootstrap.nix tools
     modules/nixos/cluster/leftovers-tool.nix lib

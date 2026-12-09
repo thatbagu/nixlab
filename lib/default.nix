@@ -9,7 +9,9 @@
 #   cron        cron schedules as systemd calendars (cron.nix)
 #   nativeState where a native NixOS-module app keeps its state (native-state.nix)
 #   handover    an app's data between its runtimes: names, scripts (modules/apps/handover)
-#   images      the images nixlab runs, and yours (pins/default.nix), imageParts (images.nix)
+#   images      the images nixlab runs, and yours (pins/default.nix), imageParts;
+#               hasImages, pinChartImages: a chart's objects' images by
+#               digest (images.nix)
 #   pins        files pinned verbatim in pins/: gatewayApiCrds, the Gateway
 #               API's standard install (pins/gateway-api.yaml)
 #   leftovers   how nixlab marks what it made, to tidy up after (leftovers.nix)
@@ -34,7 +36,12 @@ let
   cron = import ./cron.nix { inherit lib; };
   nativeState = import ./native-state.nix { inherit lib; };
   handover = import ../modules/apps/handover { inherit lib; };
-  inherit (import ./images.nix { inherit lib userPinsDir; }) images imageParts;
+  inherit (import ./images.nix { inherit lib userPinsDir; })
+    images
+    imageParts
+    hasImages
+    pinChartImages
+    ;
   catalog = import ./catalog.nix {
     inherit
       lib
@@ -63,6 +70,8 @@ in
     catalog
     images
     imageParts
+    hasImages
+    pinChartImages
     pins
     leftovers
     names
