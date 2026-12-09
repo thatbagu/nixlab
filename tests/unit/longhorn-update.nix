@@ -11,6 +11,7 @@
   master,
   mkTestLab,
   pkgs,
+  promtoolRules,
   testLib,
 }:
 
@@ -364,22 +365,14 @@ in
   };
 
   # Its alerts, with promtool.
-  longhorn-update-rules =
-    pkgs.runCommand "longhorn-update-rules"
+  longhorn-update-rules = promtoolRules "longhorn-update-rules" {
+    suites = [
       {
-        nativeBuildInputs = [ pkgs.prometheus.cli ];
-        rules = builtins.toJSON (import ../../modules/core/monitoring/rules.nix);
-        tests = builtins.toJSON (import ../promtool/longhorn-update-rules-test.nix);
-        passAsFile = [
-          "rules"
-          "tests"
-        ];
+        rules = import ../../modules/core/monitoring/rules.nix;
+        tests = import ../promtool/longhorn-update-rules-test.nix;
       }
-      ''
-        cp "$rulesPath" rules.yaml; cp "$testsPath" tests.yaml
-        promtool test rules tests.yaml
-        touch $out
-      '';
+    ];
+  };
 
   # The bootstraps' first Longhorn sync: checked, retried, and finished by a
   # later run when an earlier one stopped before it. A stand-in kubectl:

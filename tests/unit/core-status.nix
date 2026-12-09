@@ -3,7 +3,8 @@
 # interface. Parity: a lab rendered on Kubernetes and the same lab natively
 # monitor the same apps, at the same hosts and health paths, with the same
 # checks; only where each runtime reaches an app differs (its Service, or
-# its node and port), and both lead to the same app.
+# its node and port), and both lead to the same app; and the page looks the
+# same (its groups, its order, its header), decided once for both.
 {
   catalogKube,
   coreInputs,
@@ -46,14 +47,27 @@ let
     builtins.fromJSON
       (lib.findFirst (o: o.kind == "ConfigMap") null (kubeObjects lab "status")).data."config.yaml";
 
-  # The logical side of each monitor: which app, at which host and path.
+  # The logical side of each monitor: which app, at which host and path, in
+  # which group.
   logical =
     s:
     lib.sort (a: b: a.app < b.app) (
       map (e: {
-        inherit (e) app host healthPath;
+        inherit (e)
+          app
+          host
+          healthPath
+          group
+          ;
       }) s.endpoints
     );
+
+  # How the page looks, as Gatus is given it: each monitor's name and group,
+  # in order, and the header.
+  looks = g: {
+    endpoints = map (e: { inherit (e) name group; }) g.endpoints;
+    inherit (g.ui) header;
+  };
 
   # Each monitor's checks, by host, without where it goes.
   checksOf =
@@ -133,6 +147,16 @@ let
       (is (
         checksOf n == checksOf k
       ) "${name}: the same checks (interval, conditions) for each app; only the target differs")
+      (is
+        (
+          looks n.gatus == looks k.gatus
+          && looks (nativeGatus native).settings == looks (kubeGatus kube)
+          && (looks n.gatus).header == "Status"
+          && lib.all (e: e.group == e.namespace) n.endpoints
+          && map (e: e.host) n.endpoints == lib.sort lib.lessThan (map (e: e.host) n.endpoints)
+        )
+        "${name}: the page looks the same on both sides: grouped by namespace, by host, under \"Status\" (as each Gatus is given it)"
+      )
       (is (lib.all (
         l: l != null
       ) kLeads) "${name}: on Kubernetes, every target is a Service of the app's, at one of its ports")
@@ -205,6 +229,7 @@ in
             ep "whoami.yourdomain.example.com" == {
               app = "whoami";
               host = "whoami.yourdomain.example.com";
+              namespace = "myapp";
               group = "myapp";
               target = "whoami.myapp.svc:80";
               healthPath = "/";
@@ -233,10 +258,11 @@ in
               "http://127.0.0.1:3001/"
               "http://127.0.0.1:8222/alive"
             ]
-          && lib.all (e: !(e ? group)) s.gatus.endpoints
+          && lib.all (e: e.group == e.namespace) s.endpoints
           &&
             s.gatus.ui == {
               title = "home.arpa: status";
+              header = "Status";
             }
           &&
             s.gatus.web == {
@@ -248,7 +274,7 @@ in
             lib.hasInfix "reverse_proxy 127.0.0.1:8099"
               (master labs.catalog).services.caddy.virtualHosts."status.home.arpa".extraConfig
         )
-        "catalog lab (native): the apps on the gateway's node at localhost, at their health paths; Caddy serves the page from Gatus' address"
+        "catalog lab (native): the apps on the gateway's node at localhost, at their health paths, by host, grouped by namespace; Caddy serves the page from Gatus' address"
       )
       (is (
         map (e: e.target) (statusOf multi.native).endpoints == [

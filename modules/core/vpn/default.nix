@@ -6,22 +6,18 @@
 # how its WireGuard and its firewall run:
 #   kubernetes.nix  the wireguard namespace's pod (modules/k8s/platform/vpn/):
 #                   wg0.conf from a template its init container fills in,
-#                   the per-peer chain WG-PEERS, Caddy for the VPN-only sites
-#                   and single sign-on (Dex)
-#   native.nix      wg0 on vpn.node (modules/nixos/native/vpn), the chain
-#                   NIXLAB-WG-PEERS; the VPN-only sites served by the
-#                   gateway's Caddy on the same node (modules/nixos/native/
-#                   gateway)
+#                   Caddy for the VPN-only sites and single sign-on (Dex)
+#   native.nix      wg0 on vpn.node (modules/nixos/native/vpn); the VPN-only
+#                   sites served by the gateway's Caddy on the same node
+#                   (modules/nixos/native/gateway)
+# Both put the same per-peer rules (`rules`) in the same chain
+# (NIXLAB-WG-PEERS), which FORWARD jumps to first for everything in from
+# wg0: the pod's own FORWARD (its network namespace), natively the node's
+# (iptables-nft, beside the NixOS firewall's nftables table).
 #
 # Every implementation provides (a test checks each does):
 #   name      what it's called in messages
 #   enable    derived -> whether this runtime runs the VPN
-#   firewall  how this runtime's chain takes the per-peer rules (rendered by
-#             `iptables` below): { chain; style; sourceSuffix; }, style
-#             "filter" (in front of FORWARD's accept: a restricted peer's
-#             allowed traffic returns, the rest of its traffic is dropped;
-#             admins pass through) or "verdict" (the chain decides:
-#             replies and allowed traffic accepted, everything else dropped)
 #   sites     { derived, nixidy, userVars } -> the VPN-only sites (apps with
 #             exposure = "vpn"): [{ host; upstream; vpnGroups; }] (upstream:
 #             where this runtime's Caddy proxies to)
@@ -41,7 +37,8 @@
 #             protocols) and its group's networks
 #             ([{ name; address; networks; allowed; }], allowed: the rules,
 #             [{ destination; protocol; port; }])
-#   rules     the firewall as this runtime's iptables commands (`iptables`)
+#   rules     the firewall as iptables commands (`iptables`), the same on
+#             both runtimes
 #   chain     their chain's name
 #   clients   each user's client config, by name: { privateKey; address;
 #             dns; serverKey; endpoint; allowedIPs; } (the keys and the
@@ -63,7 +60,6 @@ rec {
   interface = [
     "name"
     "enable"
-    "firewall"
     "sites"
     "sso"
   ];
@@ -93,33 +89,30 @@ rec {
     PersistentKeepalive = 25
   '';
 
-  # The per-peer rules as iptables commands (`-A` to the chain), in the
-  # runtime's style (see `firewall` above).
+  # The per-peer chain, the same on both runtimes.
+  chain = "NIXLAB-WG-PEERS";
+
+  # The per-peer rules as iptables commands (`-A` to the chain). The chain
+  # decides everything in from wg0, whatever FORWARD says after it: replies
+  # first (an allowed connection's answers, even from a peer that may not
+  # start one itself, such as a restricted peer an admin reaches), then
+  # admins (anything), then each restricted peer's DNS and networks;
+  # everything else dropped, so a source that's none of these never passes.
+  # (Replies to a peer go out to wg0, and never through the chain.)
   iptables =
-    {
-      chain,
-      style,
-      sourceSuffix,
-    }:
     fw:
     let
-      verdict = style == "verdict";
-      allow = if verdict then "ACCEPT" else "RETURN";
-      from = address: "iptables -A ${chain} -s ${address}${sourceSuffix}";
+      from = address: "iptables -A ${chain} -s ${address}/32";
       rule =
         address: r:
         "${from address} -d ${r.destination}"
         + lib.optionalString (r.protocol != null) " -p ${r.protocol} --dport ${toString r.port}"
-        + " -j ${allow}";
+        + " -j ACCEPT";
     in
-    lib.optionals verdict (
-      [ "iptables -A ${chain} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT" ]
-      ++ map (a: "${from a.address} -j ACCEPT") fw.admins
-    )
-    ++ lib.concatMap (
-      p: map (rule p.address) p.allowed ++ lib.optional (!verdict) "${from p.address} -j DROP"
-    ) fw.restricted
-    ++ lib.optional verdict "iptables -A ${chain} -j DROP";
+    [ "iptables -A ${chain} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT" ]
+    ++ map (a: "${from a.address} -j ACCEPT") fw.admins
+    ++ lib.concatMap (p: map (rule p.address) p.allowed) fw.restricted
+    ++ [ "iptables -A ${chain} -j DROP" ];
 
   # The shared values, for the settings (derived: the evaluated settings'
   # _nixlab.derived; userVars: the typed settings) and the render (nixidy:
@@ -170,20 +163,20 @@ rec {
     in
     {
       inherit (impl) name;
-      inherit (impl.firewall) chain;
       inherit (vpn) serverIp subnet dns;
       inherit
         port
         users
         firewall
         keySecret
+        chain
         ;
       enable = impl.enable derived;
       peers = map (u: {
         inherit (u) name group key;
         allowedIPs = "${u.address}/32";
       }) users;
-      rules = iptables impl.firewall firewall;
+      rules = iptables firewall;
       clients = lib.listToAttrs (
         map (
           u:

@@ -32,14 +32,22 @@ in
           expr = ''up{job="node"} == 0'';
           "for" = "5m";
           labels.severity = "critical";
-          annotations.summary = "{{ $labels.instance }} isn't answering (is it on?)";
+          annotations = {
+            summary = "{{ $labels.instance }} isn't answering (is it on?)";
+            description = "The node is off or unreachable, or node-exporter stopped. Is it on? On it: systemctl status prometheus-node-exporter.";
+            when = "Prometheus can't scrape a node's node-exporter, for 5 minutes.";
+          };
         }
         {
           alert = "NodeFilesystemAlmostFull";
           expr = ''node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs"} / node_filesystem_size_bytes < 0.1'';
           "for" = "15m";
           labels.severity = "warning";
-          annotations.summary = "{{ $labels.instance }}: {{ $labels.mountpoint }} is over 90% full";
+          annotations = {
+            summary = "{{ $labels.instance }}: {{ $labels.mountpoint }} is over 90% full";
+            description = "Full disks stop databases and k3s. What grew: sudo du -xhd1 <mountpoint> | sort -h on the node; old NixOS generations go with sudo nix-collect-garbage -d.";
+            when = "A node's filesystem is over 90% full, for 15 minutes.";
+          };
         }
       ]
       # Failed units (restic backups and DDNS included): the light flavor's.
@@ -52,7 +60,11 @@ in
           alert = "Watchdog";
           expr = "vector(1)";
           labels.severity = "none";
-          annotations.summary = "The alerting pipeline works";
+          annotations = {
+            summary = "The alerting pipeline works";
+            description = "Not a problem: Alertmanager sends it to the dead man's switch (monitoring.alerts.deadMansSwitch) every minute, never to your channels. When those pings stop, that outside service tells you alerting is down (docs/monitoring.md).";
+            when = "Always, while Prometheus and Alertmanager work.";
+          };
         }
       ];
     }

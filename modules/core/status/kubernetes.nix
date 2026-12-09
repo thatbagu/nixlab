@@ -12,8 +12,8 @@
 
   enable = { derived, ... }: derived.features.statusPage;
 
-  # By host, grouped by namespace; the page's own route and nixlab's own
-  # pages (platform, or no setting: the web UIs, Pi-hole's, Grafana's) left out.
+  # Every app route but the page's own and nixlab's own pages (platform, or
+  # no setting: the web UIs, Pi-hole's, Grafana's).
   monitored =
     { nixidy, ... }:
     let
@@ -27,15 +27,12 @@
         lib.optionals (!e.platform && e.setting != null && app != "status") (
           map (host: {
             inherit host app;
-            group = namespace;
+            inherit namespace;
             target = "${e.backend.name}.${namespace}.svc:${toString e.backend.port}";
           }) e.hosts
         );
     in
-    lib.sort (a: b: a.host < b.host) (
-      lib.concatLists (lib.mapAttrsToList monitorsOf nixidy.nixlab.gateway.exposures)
-    );
+    lib.concatLists (lib.mapAttrsToList monitorsOf nixidy.nixlab.gateway.exposures);
 
   web.port = 8080;
-  header = "Status";
 }

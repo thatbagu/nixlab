@@ -19,8 +19,8 @@ let
   # No gateway route: Caddy here serves each one's host on the VPN server
   # address, with its own certificate (picked by the TLS server name),
   # proxying to the app's Service. Every VPN peer reaches this Caddy (it's
-  # INPUT, which WG-PEERS doesn't filter), so its remote_ip matcher is what
-  # lets in only VPN users (or, with vpnGroups, those groups' users).
+  # INPUT, which the per-peer chain doesn't filter), so its remote_ip matcher
+  # is what lets in only VPN users (or, with vpnGroups, those groups' users).
   vpnApps = vpn.sites;
   tlsOf = secret: "tls /certs/${secret}/tls.crt /certs/${secret}/tls.key";
   vpnSites = concatStringsSep "\n" (
