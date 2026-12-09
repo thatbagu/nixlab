@@ -100,6 +100,10 @@ let
   # still comes first: Caddy would otherwise order forward_auth before
   # respond. Logged in: on to the app, with who it is; not: its answer (to
   # the provider's login, or refused).
+  # One oauth2-proxy serves every app's host, so without
+  # X-Auth-Request-Redirect (oauth2-proxy's GetRedirect only sees the path
+  # it's sent, never a host) it would send a logged-in visitor back to
+  # login.<domain> instead of the app they started at.
   site =
     r: body:
     if r.auth then
@@ -108,6 +112,7 @@ let
           ${guard r}
           forward_auth ${loginTarget} {
             uri /
+            header_up X-Auth-Request-Redirect {scheme}://{host}{uri}
             copy_headers X-Auth-Request-User X-Auth-Request-Email
           }
           ${body}
