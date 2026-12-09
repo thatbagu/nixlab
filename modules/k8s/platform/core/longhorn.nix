@@ -3,6 +3,7 @@
   config,
   charts,
   vars,
+  nixlab,
   ...
 }:
 
@@ -16,8 +17,7 @@ let
   # an image no longer pinned) is a new render too, not "tried already".
   # (Not every transform's output: some read all the applications, this
   # annotation included.)
-  images = import ../../../../lib/images.nix { inherit lib; };
-  objects = map (o: if images.hasImages o then images.pinChartImages o else o) (
+  objects = map (o: if nixlab.hasImages o then nixlab.pinChartImages o else o) (
     config.applications.longhorn.objects or [ ]
   );
   manager = lib.findFirst (

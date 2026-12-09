@@ -18,6 +18,7 @@
 #   imports the image again), and the pod runs again
 # The image path isn't run anywhere else: this is its end-to-end check.
 {
+  allPodsReady,
   pkgs,
   images,
   k,
@@ -186,6 +187,7 @@ mkVmTest {
         }
       ];
     }
+    (allPodsReady { })
     {
       name = "a timer fires";
       steps = [

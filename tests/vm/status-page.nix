@@ -2,6 +2,7 @@
 # per app, made from the apps. Checks that an app that works shows as up (at
 # its healthcheck path), and one that never answers as down.
 {
+  allPodsReady,
   pkgs,
   images,
   k,
@@ -69,6 +70,10 @@ mkVmTest {
         }
       ];
     }
+    (allPodsReady {
+      # (Its readiness probe checks the port it never listens on.)
+      except."broken/broken-" = "the app that never answers, on purpose (wrong port)";
+    })
   ];
 
   onFailure = [
