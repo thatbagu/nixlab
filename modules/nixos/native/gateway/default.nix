@@ -118,29 +118,28 @@ in
     ];
     services.caddy = {
       enable = true;
-      virtualHosts =
-        lib.listToAttrs (
-          map (
-            r:
-            lib.nameValuePair r.host (
-              {
-                extraConfig = ''
-                  ${lib.optionalString (!letsencrypt) "tls internal"}
-                  ${guard r}
-                  ${lib.optionalString (r.responseHeaders != { }) ''
-                    header {
-                      defer
-                      ${lib.concatStrings (lib.mapAttrsToList (n: v: "${n} ${builtins.toJSON v}\n") r.responseHeaders)}
-                    }
-                  ''}
-                  reverse_proxy ${r.target}
-                '';
-              }
-              // lib.optionalAttrs letsencrypt { useACMEHost = r.host; }
-            )
-          ) (lib.filter (r: r.rules == null) routes)
-        )
-        // lib.listToAttrs (map ruleSite (lib.filter (r: r.rules != null) routes));
+      virtualHosts = lib.listToAttrs (
+        map (
+          r:
+          lib.nameValuePair r.host (
+            {
+              extraConfig = ''
+                ${lib.optionalString (!letsencrypt) "tls internal"}
+                ${guard r}
+                ${lib.optionalString (r.responseHeaders != { }) ''
+                  header {
+                    defer
+                    ${lib.concatStrings (lib.mapAttrsToList (n: v: "${n} ${builtins.toJSON v}\n") r.responseHeaders)}
+                  }
+                ''}
+                reverse_proxy ${r.target}
+              '';
+            }
+            // lib.optionalAttrs letsencrypt { useACMEHost = r.host; }
+          )
+        ) (lib.filter (r: r.rules == null) routes)
+        ++ map ruleSite (lib.filter (r: r.rules != null) routes)
+      );
     };
 
     services.gatus = lib.mkIf status.enable {
