@@ -52,20 +52,7 @@
     modules/apps/handover/default.nix lib
     modules/core/status/native.nix lib
     modules/k8s/apps/auth.nix lib
-    modules/k8s/apps/status-page.nix lib
-    modules/k8s/backends/gitops/argocd/app.nix lib
-    modules/k8s/backends/gitops/flux/app.nix lib
-    modules/k8s/nixidy.nix lib
-    modules/k8s/nixidy.nix .
-    modules/k8s/overrides.nix lib
-    modules/k8s/platform/core/backups.nix lib
-    modules/k8s/platform/core/edge.nix lib
     modules/k8s/platform/core/gateway.nix lib
-    modules/k8s/platform/core/longhorn.nix lib
-    modules/k8s/platform/vpn/caddy.nix lib
-    modules/k8s/platform/vpn/sso.nix lib
-    modules/k8s/platform/vpn/wireguard.nix lib
-    modules/nixos/base/auto-upgrade/default.nix lib
     modules/nixos/cluster/bootstrap.nix lib
     modules/nixos/cluster/bootstrap.nix tools
     modules/nixos/cluster/leftovers-tool.nix lib
