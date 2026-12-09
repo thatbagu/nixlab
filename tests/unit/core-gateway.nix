@@ -64,6 +64,19 @@ let
       edge.domains = [ "example.org" ];
     };
     extraAppModules = variants.no-kubernetes-multi.extraAppModules ++ [
+      # Route rules: a redirect, a path behind a header to two backends with
+      # header changes and a rewrite, an exact path rewritten, the rest to
+      # the app; its second backend (in the same namespace, as Gateway API
+      # needs without a ReferenceGrant) has no route of its own.
+      (native "routed" {
+        port = 8096;
+        inherit routeRules;
+      })
+      (native "other" {
+        port = 8097;
+        exposure = "none";
+        namespace = "routed";
+      })
       (native "open" {
         port = 8091;
         exposure = "public";
@@ -77,19 +90,6 @@ let
         port = 8093;
         exposure = "vpn";
         vpnGroups = [ "family" ];
-      })
-      # Route rules: a redirect, a path behind a header to two backends with
-      # header changes and a rewrite, an exact path rewritten, the rest to
-      # the app; its second backend (in the same namespace, as Gateway API
-      # needs without a ReferenceGrant) has no route of its own.
-      (native "routed" {
-        port = 8094;
-        inherit routeRules;
-      })
-      (native "other" {
-        port = 8095;
-        exposure = "none";
-        namespace = "routed";
       })
     ];
   };
@@ -315,7 +315,7 @@ let
         backendRefs = [
           {
             name = "other";
-            port = 8095;
+            port = 8097;
           }
         ];
       }
@@ -355,11 +355,11 @@ let
     lib.recursiveUpdate variants.no-kubernetes-multi {
       extraAppModules = variants.no-kubernetes-multi.extraAppModules ++ [
         (native "routed" {
-          port = 8094;
+          port = 8096;
           routeRules = rules;
         })
         (native "other" {
-          port = 8095;
+          port = 8097;
           exposure = "none";
           namespace = "routed";
         })
@@ -687,13 +687,13 @@ in
           && logical n.rules == logical k.rules
           &&
             map (r: map (b: b.target) r.backends) n.rules == [
-              [ "127.0.0.1:8094" ]
+              [ "127.0.0.1:8096" ]
               [
-                "127.0.0.1:8094"
-                "127.0.0.1:8095"
+                "127.0.0.1:8096"
+                "127.0.0.1:8097"
               ]
-              [ "127.0.0.1:8094" ]
-              [ "127.0.0.1:8094" ]
+              [ "127.0.0.1:8096" ]
+              [ "127.0.0.1:8096" ]
             ]
           &&
             map (b: b.target) (lib.elemAt k.rules 1).backends == [
@@ -803,10 +803,10 @@ in
         http://${routedHost}:18080 {
         ${site}
         }
-        http://:8094 {
+        http://:8096 {
           respond "routed {method} {uri} host={host} from={header.X-From} drop={header.X-Drop}"
         }
-        http://:8095 {
+        http://:8097 {
           respond "other {method} {uri}"
         }
       '';
@@ -824,7 +824,7 @@ in
         caddy=$!
         trap 'kill $caddy' EXIT
         for _ in $(seq 100); do
-          curl -s -o /dev/null http://127.0.0.1:8094/ && curl -s -o /dev/null http://127.0.0.1:18080/ && break
+          curl -s -o /dev/null http://127.0.0.1:8096/ && curl -s -o /dev/null http://127.0.0.1:18080/ && break
           sleep 0.1
         done
         get() { curl -sS -i -H 'Host: ${routedHost}' "$@"; }

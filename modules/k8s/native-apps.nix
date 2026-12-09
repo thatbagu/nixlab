@@ -371,15 +371,15 @@ in
               default = null;
               description = "The uid its container runs as (runAsUser): its data directories are its.";
             };
-            responseHeaders = lib.mkOption {
-              type = lib.types.attrsOf lib.types.str;
-              default = { };
-              description = "Headers the gateway sets on every response (as nixlab.webApp's).";
-            };
             routeRules = lib.mkOption {
               type = lib.types.nullOr (lib.types.listOf lib.types.raw);
               default = null;
               description = "Its route's rules in full (Gateway API HTTPRoute rules, as nixlab.webApp's): on Kubernetes' gateway as they are, natively served by Caddy (core/gateway/rules.nix: what it can't serve exactly is refused).";
+            };
+            responseHeaders = lib.mkOption {
+              type = lib.types.attrsOf lib.types.str;
+              default = { };
+              description = "Headers the gateway sets on every response (as nixlab.webApp's).";
             };
             nixos = lib.mkOption {
               type = lib.types.nullOr lib.types.deferredModule;
