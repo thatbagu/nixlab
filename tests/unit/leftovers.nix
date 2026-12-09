@@ -410,15 +410,61 @@ in
     )
   );
 
-  # Without GitOps, k3s' manifest of an app starts with its namespace, as
-  # nixlab's.
+  # Without GitOps, k3s' manifests declare each namespace exactly once (two
+  # manifests with one Namespace overwrite each other in turn: a bare one
+  # dropped VolSync's privileged-movers annotation), every app's namespace
+  # is declared, and every one carries nixlab's label.
   leftovers-no-gitops-namespace =
+    let
+      manifests =
+        lab:
+        lib.concatStringsSep " " (
+          map (m: "${m.source}") (lib.attrValues (master lab).services.k3s.manifests)
+        );
+      namespaces =
+        lab:
+        lib.concatStringsSep " " (
+          lib.unique (
+            map (a: a.namespace) (
+              lib.attrValues (
+                removeAttrs lab.nixidyEnv.config.applications [
+                  "apps"
+                  "__bootstrap"
+                ]
+              )
+            )
+          )
+        );
+    in
     pkgs.runCommand "leftovers-no-gitops-namespace"
       {
-        f = (master labs.no-gitops).services.k3s.manifests.nixlab-pihole.source;
+        nativeBuildInputs = [ pkgs.yq-go ];
+        noGitops = manifests labs.no-gitops;
+        noGitopsNs = namespaces labs.no-gitops;
+        backups = manifests labs.app-backups-vm;
+        backupsNs = namespaces labs.app-backups-vm;
       }
       ''
-        head -n 6 "$f" | grep -qx '    app.kubernetes.io/managed-by: nixlab' || { head -n 8 "$f"; exit 1; }
+        check() {
+          files=$1 want=$2
+          # shellcheck disable=SC2086
+          yq ea -N 'select(.kind == "Namespace") | .metadata.name' $files | sort > declared
+          dups=$(uniq -d declared)
+          if [ -n "$dups" ]; then echo "declared more than once: $dups"; exit 1; fi
+          for ns in $want; do
+            grep -qx "$ns" declared || { echo "never declared: $ns (declared: $(tr "\n" " " < declared)) in: $files"; exit 1; }
+          done
+          # shellcheck disable=SC2086
+          yq ea -N 'select(.kind == "Namespace" and (.metadata.name | test("^kube-|^default$") | not)) | select(.metadata.labels["app.kubernetes.io/managed-by"] != "nixlab") | .metadata.name' $files > unlabelled
+          if [ -s unlabelled ]; then echo "without nixlab's label:"; cat unlabelled; exit 1; fi
+        }
+        check "$noGitops" "$noGitopsNs"
+        check "$backups" "$backupsNs"
+        # The case that broke: VolSync's annotation survives on a namespace
+        # whose app has a volume with per-app backups.
+        # shellcheck disable=SC2086
+        yq ea -N 'select(.kind == "Namespace" and .metadata.annotations["volsync.backube/privileged-movers"] == "true") | .metadata.name' $backups | grep -q . \
+          || { echo "no namespace keeps VolSync's privileged-movers annotation"; exit 1; }
         touch $out
       '';
 
