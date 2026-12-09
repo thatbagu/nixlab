@@ -179,6 +179,9 @@ in
   # The catalog's Vaultwarden natively and from its image on Kubernetes,
   # switched between the two with its data (tests/vm/catalog-vaultwarden.nix).
   vm-catalog-vaultwarden = callTest ./catalog-vaultwarden.nix { };
+  # The catalog's Uptime Kuma the same way, its admin account made at the
+  # first start on each side (tests/vm/catalog-uptime-kuma.nix).
+  vm-catalog-uptime-kuma = callTest ./catalog-uptime-kuma.nix { };
   # The ready-made installer's pairing (tools/installer-pairing.nix), what
   # `nixlab start` relies on: found by mDNS, the code on screen, keys only after.
   vm-pairing = import ./pairing.nix { inherit pkgs; };

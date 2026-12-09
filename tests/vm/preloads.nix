@@ -133,4 +133,16 @@
       testImages.alpine
     ];
   };
+  # Uptime Kuma from its image, the same way.
+  vm-catalog-uptime-kuma = {
+    lab = labs.app-backups-vm;
+    apps = [
+      "snapshot-controller"
+      "volsync"
+    ];
+    extraImages = [
+      images.uptime-kuma
+      testImages.alpine
+    ];
+  };
 }
