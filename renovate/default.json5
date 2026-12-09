@@ -1,10 +1,12 @@
 // nixlab's Renovate preset: what's pinned in a nixlab repo, and how updates
 // land. The nixlab repo and homelab repos extend it:
 //   { extends: ["github>thatbagu/nixlab//renovate/default.json5"] }
-// Renovate opens one pull request per update; CI tests it. Digests, patches
-// and minor versions merge by themselves once CI passes; new major versions
-// and new image tags wait for you. Run by .github/workflows/renovate.yml
-// (self-hosted: it needs Nix for the chart hashes).
+// Renovate opens one pull request per app (the groups `nix run .#fix` writes
+// into the repo's renovate.json5: an app's chart, the chart's images and its
+// own images together); CI tests it. Digests, patches and minor versions
+// merge by themselves once CI passes; new major versions and new image tags
+// wait for you, in pull requests of their own. Run by
+// .github/workflows/renovate.yml, followed by renovate-fix.yml (the hashes).
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["config:recommended", ":dependencyDashboard"],
@@ -58,13 +60,21 @@
     },
   ],
   // A chart's version changes its hash, and the nixlab repo's VM tests
-  // preload their images: `nix run .#fix` writes them again (pins/lock.json),
-  // here by its old name, `nix run .#update -- fixup` (the same thing): a
-  // homelab repo's renovate.yml allows that command, on any nixlab release.
+  // preload their images: `nix run .#fix` writes them again (pins/lock.json,
+  // and the update groups below). .github/workflows/renovate-fix.yml runs it
+  // on each Renovate branch and pushes what changed, before the other checks
+  // (it works with the Renovate app too); a repo with that workflow turns
+  // this off (postUpgradeTasks: { commands: [] }, as template/renovate.json5
+  // does). Kept for homelab repos without it yet: self-hosted Renovate runs
+  // it by its old name, `nix run .#update -- fixup`. It goes in a later
+  // release.
   postUpgradeTasks: {
     commands: ["nix run .#update -- fixup"],
     executionMode: "branch",
   },
+  // The fix workflow's commits on a Renovate branch don't make it "edited by
+  // someone else": Renovate keeps rebasing and merging it.
+  gitIgnoredAuthors: ["41898273+github-actions[bot]@users.noreply.github.com"],
   packageRules: [
     {
       // Security fixes and compatible versions: merge by themselves once CI
