@@ -3,7 +3,8 @@
 #   # TODO(new): <field>: <what to decide>
 # Until every one is gone the build refuses the file, naming each field: the
 # catalog's loader (lib/catalog.nix) an entry, the render
-# (modules/k8s/nixidy.nix) a platform service and its switch. The
+# (modules/k8s/nixidy.nix, found by lib/build/unfinished.nix) a platform
+# service and its switch. The
 # `unfinished` check (tests/unit/scaffold.nix) finds any left anywhere.
 { lib }:
 
