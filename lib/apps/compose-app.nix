@@ -155,7 +155,8 @@ assert lib.assertMsg (given == [ ])
             v;
         compose = interpolated raw;
         services =
-          compose.services or (throw "nixlab.composeApp ${name}: ${toString file} has no services");
+          compose.services
+            or (throw "nixlab.composeApp ${name}: ${toString file} has no services: give file a Compose file (a top-level services: with the app's service)");
 
         withPorts = lib.attrNames (lib.filterAttrs (_: s: (s.ports or [ ]) != [ ]) services);
         main =
@@ -165,7 +166,9 @@ assert lib.assertMsg (given == [ ])
             lib.head withPorts
           else
             fail "say which service is the app (service = \"...\"; services with ports: ${lib.concatStringsSep ", " withPorts})";
-        mainService = services.${main} or (fail "no service ${main} in ${toString file}");
+        mainService =
+          services.${main}
+            or (fail "no service ${main} in ${toString file}: service is one of ${lib.concatStringsSep ", " (lib.attrNames services)}");
 
         # "8080:80", "80", "127.0.0.1:8080:80/tcp", { target = 80; }: the container's port.
         containerPort =
@@ -331,7 +334,7 @@ assert lib.assertMsg (given == [ ])
           else if s ? env_file then
             fail "service ${svc}: env_file isn't supported: put the values in environment, and secrets in secretEnv"
           else if !(s ? image) then
-            fail "service ${svc} has no image"
+            fail "service ${svc} has no image: give it one (image: registry/repository:tag)"
           else if unsupported != [ ] then
             fail "service ${svc}: ${
               lib.concatMapStringsSep "; " (

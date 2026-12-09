@@ -50,6 +50,8 @@ One broken update holds up only itself: the rest still land.
 
 The platform's charts come with nixlab, and so do their own images, pinned by digest (in nixlab's `pins/default.nix`, `from = "chart:<chart>"`): in nixlab's repository `nix run .#fix` pins them whenever a chart changes (a chart's update, Renovate's run) and as its own update, `chart-images`, when one of those tags points to a new build. The charts' workloads (and Prometheus and Alertmanager) never run an image by its tag alone; images a component starts by itself from its arguments (Longhorn's engine and instance manager, cert-manager's ACME solver) keep their tag, and so does Longhorn's manager, which compares its pods' images with its own tag (`byDigest = false`).
 
+The Gateway API comes with nixlab too, as a release (`releases.gateway-api` in nixlab's `pins/default.nix`): its own update, `release:gateway-api`, to a newer version in the same major, never merged by itself (the gateway must support it). It downloads the release's `standard-install.yaml`, writes its hash to `pins/lock.json` and the file itself, unchanged, to `pins/gateway-api.yaml`, which the gateway's app deploys.
+
 Your pins are `pins/default.nix` (what to run: edit it, or let Renovate) and `pins/lock.json` (what follows: the hashes). After changing `pins/default.nix` by hand, `nixlab fix` (`nix run .#fix`) writes `pins/lock.json` again; a check that's out of date says so. Images pinned inline in `apps/` (from before `pins/`) still work and the weekly update still updates them, with a warning; Renovate doesn't: move each into `pins/default.nix` (`images.<name> = "<ref>";`) and read it as `nixlab.images.<name>`.
 
 You can run it yourself any time, e.g. before a manual deploy:

@@ -220,9 +220,8 @@ rec {
       "kubernetes"
       "native"
     ]) "${who}: runtime is \"kubernetes\" or \"native\", not \"${runtime}\"";
-    assert lib.assertMsg (
-      runtime == "kubernetes" || (args.node or null) != null
-    ) "${who}: native apps need a node";
+    assert lib.assertMsg (runtime == "kubernetes" || (args.node or null) != null)
+      "${who}: native apps need a node: node = \"<hostname>\" (one of your nodes), or runtime = \"kubernetes\"";
     assert lib.assertMsg (
       runtime == "native" || (args.stateOn or "node") == "node"
     ) "${who}: stateOn = \"nas\" is for native apps (runtime = \"native\")";

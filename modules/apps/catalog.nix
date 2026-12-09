@@ -433,7 +433,7 @@ let
         parts = lib.splitString "/" c;
       in
       charts.${lib.head parts}.${lib.last parts}
-      or (throw "catalog: no chart ${c} in charts/ (pin it: docs/adding-charts.md)")
+      or (throw "catalog: no chart ${c} in pins/default.nix: pin it there (charts.\"${c}\" = { repo; version; }), then run `nix run .#fix` (docs/adding-charts.md)")
     else if c ? chartHash then
       helm.downloadHelmChart c
     else
@@ -625,7 +625,7 @@ let
       "apps.${name}.sso: ${name} has no single sign-on in the catalog (the SSO column): remove the setting"
     ++ lib.optional (
       asked && (e.meta or { }) ? sso && !vars.features.sso
-    ) "apps.${name}.sso: needs sso.enable = true (and Kubernetes)"
+    ) "apps.${name}.sso: needs sso.enable = true (and Kubernetes): turn it on, or remove the setting"
     ++
       lib.optional
         (asked && (e.meta or { }) ? sso && vars.features.sso && runtimeOf name a != "kubernetes")
@@ -729,12 +729,12 @@ let
             }"
           ) (lib.filter (k: values ? ${k}) contract)
         )
-        ++ lib.optional (
-          side && kind == "chart" && (a.auth or false)
-        ) "apps.${name}.auth: not for an app from a Helm chart yet (the login is nixlab.webApp's)"
+        ++
+          lib.optional (side && kind == "chart" && (a.auth or false))
+            "apps.${name}.auth: not for an app from a Helm chart yet (the login is nixlab.webApp's): remove it, or reach the app over the VPN only (exposure = \"vpn\")"
         ++
           lib.optional (side && kind == "chart" && (a.node or null) != null)
-            "apps.${name}.node: an app from a Helm chart is pinned through its values (apps.${name}.kubernetes: the chart's nodeSelector)";
+            "apps.${name}.node: an app from a Helm chart is pinned through its values: remove it, and set the chart's nodeSelector in apps.${name}.kubernetes";
     in
     if
       !(lib.elem rt [
@@ -767,7 +767,7 @@ let
       ]
     else if (a.native or { }) != { } && !(catalog.${name} ? native) then
       [
-        "apps.${name}.native: ${name} has no NixOS form to apply it to (it runs only on Kubernetes)"
+        "apps.${name}.native: ${name} has no NixOS form to apply it to (it runs only on Kubernetes): remove the setting"
       ]
     else if (a.kubernetes or { }) != { } && catalog.${name} ? module then
       [

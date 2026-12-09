@@ -95,6 +95,8 @@ Apps with `exposure = "vpn"` (Vaultwarden and Nextcloud from the catalog, by def
 
 Cilium's own gateway (`ingress.implementation = "cilium"`, with `network.stack = "cilium"`) can take Traefik's place, and the two can be switched on a running cluster (VM-tested both ways). It doesn't take the edge proxy's PROXY protocol or per-app login (`auth = true`).
 
+Whichever gateway runs, its app installs the Gateway API itself: upstream's `standard-install.yaml` for the release nixlab pins (`releases.gateway-api` in `pins/default.nix`), as is: the standard channel's CRDs and the release's ValidatingAdmissionPolicy `safe-upgrades.gateway.networking.k8s.io`, which refuses Gateway API CRDs older than that release, or experimental-channel CRDs over the standard ones. To install the experimental channel yourself, remove the policy and its binding first, and turn off the gateway app's self-heal, or the sync puts them back.
+
 With the [edge proxy](#edge-proxy-haproxy) on, Traefik is a ClusterIP Service behind it instead, and takes each client's address from the PROXY protocol. A NetworkPolicy lets only HAProxy reach its listeners, so no other pod can claim someone else's address.
 
 ---
