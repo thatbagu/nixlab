@@ -23,6 +23,8 @@ let
     }";
 in
 rec {
+  # The names and an app's volumes (modules/apps/handover), for nixlab.app.
+  inherit (h) volumesOf claimOf repoOf;
   # The data goes through per-app backups' S3 bucket: without it, there's
   # no way across.
   transport = vars.backups.apps.enable && repo != null;
@@ -121,7 +123,7 @@ rec {
       name = p.claim;
       mountPath = "${mountRoot}/${p.claim}";
     }) entry.paths;
-  volumesOf =
+  podVolumesOf =
     entry:
     map (p: {
       name = p.claim;
@@ -303,7 +305,7 @@ rec {
                     };
                   }
                 ];
-            volumes = volumesOf entry;
+            volumes = podVolumesOf entry;
           }
           // lib.optionalAttrs (entry.kubeNode != null) {
             nodeSelector."kubernetes.io/hostname" = entry.kubeNode;
@@ -369,7 +371,7 @@ rec {
                 deleteWait = 7200;
               })
             ];
-            volumes = volumesOf entry;
+            volumes = podVolumesOf entry;
           }
           // lib.optionalAttrs converted {
             initContainers = [

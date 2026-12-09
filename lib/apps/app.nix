@@ -80,7 +80,7 @@ assert lib.assertMsg (
 ) "nixlab.app ${name}: native apps need an image or a nixos module";
 let
   inherit (import ../names.nix { inherit lib; }) uidOwner;
-  h = import ../../modules/apps/handover { inherit lib; };
+  h = platformHandover;
   vols = h.volumesOf {
     inherit volumes;
     overrides = handover.volumes or { };
