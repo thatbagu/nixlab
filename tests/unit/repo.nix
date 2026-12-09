@@ -46,7 +46,6 @@
     cat > $TMPDIR/allowed <<'EOF'
     catalog/signal-proxy.nix lib
     catalog/telegram-proxy.nix lib
-    catalog/uptime-kuma.nix lib
     catalog/vaultwarden.nix lib
     lib/apps/common.nix modules
     lib/apps/default.nix modules

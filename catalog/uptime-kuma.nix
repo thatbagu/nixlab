@@ -1,7 +1,6 @@
-{ lib, ... }:
+{ lib, images, ... }:
 
 let
-  inherit (import ../lib/images.nix { inherit lib; }) images;
   port = 3001;
   # Its data: /var/lib/uptime-kuma natively is /app/data in its image.
   stateMap."/var/lib/uptime-kuma" = "/app/data";
