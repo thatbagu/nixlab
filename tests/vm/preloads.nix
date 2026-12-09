@@ -113,6 +113,7 @@
     extraImages = [ testImages.whoami ];
     usedBy = [
       "vm-exposure"
+      "vm-native-auth"
       "vm-native-monitoring"
       "vm-no-kubernetes-multi"
       "vm-runtime-switch"

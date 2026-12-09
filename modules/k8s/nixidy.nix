@@ -1,7 +1,8 @@
 # Special arguments (from mkNixlab, lib/build/mk-nixlab.nix): vars (what
 # nixlab derives from vars.nix: modules/vars/derived.nix), nixlab (lib/, with
-# the catalog's apps: catalogApps), appsDir (apps/), extraAppModules (more
-# app modules, e.g. tests).
+# the catalog's apps: catalogApps, and the platform services `nix run .#new`
+# left to fill in: unfinished), appsDir (apps/), extraAppModules (more app
+# modules, e.g. tests).
 {
   lib,
   vars,
@@ -16,8 +17,7 @@ let
   gitops = import ./backends/gitops { inherit lib; };
   engine = gitops.selected vars;
   network = (import ./backends/network { inherit lib; }).selected vars;
-  leftovers = import ../../lib/leftovers.nix;
-  images = import ../../lib/images.nix { inherit lib; };
+  inherit (nixlab) leftovers;
 
   # Every Namespace an app declares as an object (nixlab-secrets those its
   # Secrets go in, a chart its own, ...). Each namespace has one writer:
@@ -73,16 +73,9 @@ let
   # it).
   catalog = nixlab.catalogApps;
   # A platform service `nix run .#new` wrote, and its switch, are refused
-  # until they're filled in, naming what's left (lib/todo.nix).
-  unfinished = (import ../../lib/todo.nix { inherit lib; }).unfinished {
-    root = ../..;
-    paths = [
-      ./platform
-      ../vars/options.nix
-      ../vars/derived.nix
-    ];
-    doc = "docs/developing.md, Adding a platform service";
-  };
+  # until they're filled in, naming what's left: mkNixlab finds them
+  # (lib/build/unfinished.nix).
+  inherit (nixlab) unfinished;
 in
 
 # nixidy environment for the homelab cluster. Each module defines its own
@@ -309,8 +302,8 @@ in
   # objects, after their charts' own transformers: nixlab's charts and yours
   # (an image that file doesn't have stays as it is).
   nixidy.objectTransforms.pin-chart-images = {
-    match = images.hasImages;
-    replace = images.pinChartImages;
+    match = nixlab.hasImages;
+    replace = nixlab.pinChartImages;
   };
 
   # nixlab's LoadBalancer Services (at nginxIp, piholeIp, wireguardIp, Helm

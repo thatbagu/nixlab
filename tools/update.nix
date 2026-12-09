@@ -7,20 +7,27 @@
 # them: hashes, the VM tests' images). The same in nixlab and in a homelab
 # repo, whose pins lay over nixlab's (lib/pins.nix).
 #
-# What gets updated, each its own unit:
-#   input:<name>        a flake input (nixpkgs: NixOS, k3s, kernel; nixlab in
-#                       your homelab repo; ...)
-#   chart:<repo>/<c>    a Helm chart, to its newest release in the same major
-#                       version
-#   chart-major:...     a Helm chart's new major version (never merged by
-#                       itself: read its release notes)
-#   image:<ref>         a pinned image's digest at its current tag (security
-#                       fixes within a version)
-#   image-tag:<ref>     a pinned image's newer tag (never merged by itself)
-#   release:<name>      a release's newer version in the same major (the
-#                       Gateway API's install; never merged by itself)
-#   chart-images        the charts' own images: a tag that points to a new
-#                       build (nixlab repo only)
+# What gets updated: one update per app. Everything a definition (a catalog
+# app, a platform service: lib/pin-owners.nix) pins is updated together,
+# <definition> being <kind>/<app> (catalog/jellyfin, platform/traefik):
+#   update:<definition>   its chart to the newest release in the same major
+#                         version, with the chart's own images, and its
+#                         images' new digests (security fixes within a
+#                         version)
+#   version:<definition>  its images' newer tags in the same major version,
+#                         its releases' newer versions (never merged by
+#                         itself)
+#   major:<definition>    its chart's and images' new major versions (never
+#                         merged by itself: read their release notes)
+# and what no definition owns (or several share) on its own:
+#   input:<name>          a flake input (nixpkgs: NixOS, k3s, kernel; nixlab
+#                         in your homelab repo; ...)
+#   chart:<name>, chart-major:<name>, image:<ref>, image-tag:<ref>,
+#   image-major:<ref>, release:<name>, chart-image:<name>: as above, for that
+#                         pin alone
+# Renovate makes the same groups: `nix run .#fix` writes them into
+# renovate.json5 (lib/update-units.nix), and a check says when they're out
+# of date.
 #
 #   nix run .#update              everything but the majors and new tags
 #   nix run .#update -- list      the units with an update (JSON)
@@ -39,10 +46,40 @@
   vars,
   mkTool,
   library,
+  extraCatalog ? null,
   ...
 }:
 
 let
+  # Who owns which pin, and Renovate's groups from it, for a repository's
+  # pins/default.nix (pins: its path): nixlab's catalog and platform, and
+  # your catalog entries. lib/pin-owners.nix is the index until
+  # lib.testIndex gives each definition the same `pins` field: then this
+  # reads that, and lib/pin-owners.nix goes.
+  pinOwners = pkgs.writeText "pin-owners.nix" ''
+    { pins }:
+    let
+      lib = import ${pkgs.path}/lib;
+      path = /. + pins;
+      decisions = if builtins.pathExists path then import path else { };
+      index = (import ${../lib/pin-owners.nix} { inherit lib; }).definitions {
+        inherit decisions;
+        catalogDirs = [ ${../catalog} ${
+          lib.optionalString (
+            extraCatalog != null && (builtins.isPath extraCatalog || extraCatalog ? outPath)
+          ) "${extraCatalog}"
+        } ];
+      };
+      units = import ${../lib/update-units.nix} { inherit lib; };
+    in
+    {
+      owners = units.ownerOf index;
+      renovate = {
+        inherit (units) markers;
+        block = units.renovateBlock (units.renovateRules { inherit decisions index; });
+      };
+    }
+  '';
   # pins/default.nix's layout (lib/pins.nix format), for JSON pins.
   pinsFormat = pkgs.writeText "pins-format.nix" ''
     { json }:
@@ -162,8 +199,8 @@ mkTool {
     builtins.readFile ./build-retry.sh
     +
       builtins.replaceStrings
-        [ "@library@" "@pinsFormat@" "@chartImagesCheck@" ]
-        [ (lib.boolToString library) "${pinsFormat}" "chart-images" ]
+        [ "@library@" "@pinsFormat@" "@chartImagesCheck@" "@pinOwners@" ]
+        [ (lib.boolToString library) "${pinsFormat}" "chart-images" "${pinOwners}" ]
         (builtins.readFile ./update.sh)
     + ''
 

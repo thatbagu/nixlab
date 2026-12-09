@@ -15,6 +15,9 @@ let
   inherit (pkgs) lib;
   # What a VM test file can ask for by name, besides tests/default.nix's.
   vmScope = {
+    # A subtest: every pod in the cluster comes up (all-pods-ready.nix), for
+    # tests whose cluster runs a whole render.
+    allPodsReady = import ./all-pods-ready.nix { inherit pkgs; };
     # The VM tests' images by group (images.nix).
     images = import ./images.nix { inherit pkgs; };
     k = "k3s kubectl";
@@ -114,6 +117,7 @@ in
   vm-tunnel = callTest ./tunnel.nix { };
   vm-native-vpn = callTest ./native-vpn.nix { };
   vm-no-kubernetes = callTest ./no-kubernetes.nix { };
+  vm-native-auth = callTest ./native-auth.nix { };
   vm-devices = callTest ./devices.nix { };
   vm-compose-native = callTest ./compose-native.nix { };
   # The app catalog, in groups (tests/vm/catalog.nix).

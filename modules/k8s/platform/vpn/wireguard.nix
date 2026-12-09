@@ -7,10 +7,10 @@
   vars,
   vpn,
   firewall,
+  images,
 }:
 
 let
-  inherit (import ../../../../lib/images.nix { inherit lib; }) images;
   coreVpn = import ../../../core/vpn { inherit lib; };
 in
 rec {

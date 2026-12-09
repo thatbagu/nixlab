@@ -43,7 +43,7 @@ A NixOS image runs real systemd without privileges, so a unit can't use what nee
 | `migrate` / `move` | For data that isn't the same files on both sides (below). |
 | `parity` | The defaults both sides must agree on (below). |
 
-An entry can also be a function `{ lib, ... }: { ... }`, for `lib.mkOption` and the like.
+An entry can also be a function `{ lib, ... }: { ... }`, for `lib.mkOption` and the like. It gets what it asks for of `lib` and `images` (the pinned images, `images.<name>`), so `{ lib, images, ... }:` works too.
 
 `app` is the app's settings with their defaults filled in: `host`, `node`, `runtime`, `proxies` (where its requests come from: the gateway's addresses, for an app that trusts `X-Forwarded-For` from them), `sso` (with single sign-on: `issuer`, `clientId`, `secretFile`, `caFile`, and on a Kubernetes side also `secretName` and `secretKey`, the client secret's Secret), `secretFiles` (with `secrets`: each key's file, `app.secretFiles.<secret>.<key>`), and the entry's own `settings`.
 

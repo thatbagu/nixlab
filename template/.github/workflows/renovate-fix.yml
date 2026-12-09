@@ -1,0 +1,57 @@
+# Renovate's branches (renovate/*), before their checks: `nix run .#fix`
+# writes what follows from the pins Renovate changed (pins/lock.json's
+# hashes, flake.lock following the nixlab release in flake.nix, the
+# update groups in renovate.json5) and pushes it to the branch. CI then
+# runs on that commit (the run on Renovate's own commit is cancelled: ci.yml's
+# concurrency). It works with the Renovate app too, which can't run commands
+# on its branches.
+#
+# Needs the RENOVATE_TOKEN secret (the one renovate.yml uses: a fine-grained
+# personal access token for this repo with Contents, Pull requests,
+# Workflows and Issues read and write): a push with the workflow's own
+# token wouldn't start CI on the new commit.
+name: Renovate fix
+
+on:
+  push:
+    branches: ["renovate/**"]
+
+concurrency:
+  group: renovate-fix-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Token
+        env:
+          TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+        run: |
+          [ -n "$TOKEN" ] || { echo "::error::Set the RENOVATE_TOKEN secret (see this workflow's header): without it this branch's lock can't follow its pins."; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          token: ${{ secrets.RENOVATE_TOKEN }}
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
+      # Helm charts from nixlab's public binary cache (GitHub's release pages
+      # time out now and then).
+      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: ${{ vars.CACHIX_CACHE || 'thatbagu0nixlab' }}
+          extraPullNames: thatbagu0nixlab
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skipPush: true
+      - name: nix run .#fix
+        run: nix run .#fix
+      - name: Push what changed
+        run: |
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing to fix."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898273+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "chore: nix run .#fix"
+          git push -q origin "HEAD:$GITHUB_REF"
