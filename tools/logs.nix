@@ -126,7 +126,7 @@ mkTool {
     [[ -z "$since" ]] || kopts+=" --since $(printf '%q' "$since")"
     [[ -z "$unit" ]] || kopts="''${kopts/--all-containers/-c $(printf '%q' "$unit")}"
     remote="export KUBECONFIG=${cluster.kubeconfig}; exec kubectl -n $ns logs $kind/$name $kopts"
-    [[ ''${#masters[@]} -gt 0 ]] || { echo "$target runs on Kubernetes, and vars.nix has no master." >&2; exit 1; }
+    [[ ''${#masters[@]} -gt 0 ]] || { echo "$target runs on Kubernetes, and vars.nix has no master: set master = true on a node (nodes.<name>.master)." >&2; exit 1; }
     if [[ $dry == 1 ]]; then
       master=''${masters[0]}
     else

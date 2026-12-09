@@ -36,7 +36,11 @@ let
           n = nodeOf a.node;
         in
         if n == null then
-          [ "nixlab.app ${name}: node \"${a.node}\" isn't one of your nodes" ]
+          [
+            "nixlab.app ${name}: node \"${a.node}\" isn't one of your nodes: use one of ${
+              lib.concatMapStringsSep ", " (n: n.hostname) (lib.attrValues userVars.nodes)
+            }"
+          ]
         else
           lib.optional (!(n ? address))
             "nixlab.app ${name}: runs natively on ${a.node}, which needs a fixed address (nodes.<name>.address): the gateway reaches it there"
@@ -47,7 +51,9 @@ let
         name: a:
         lib.optionals (a.stateOn == "nas") (
           if !userVars.nas.enable then
-            [ "nixlab.app ${name}: stateOn = \"nas\" needs the NAS (nas.enable)" ]
+            [
+              "nixlab.app ${name}: stateOn = \"nas\" needs the NAS: turn it on (nas.enable = true), or keep the data on the app's node (stateOn = \"node\")"
+            ]
           else
             lib.optional (!(nixlab.nodes.byRef userVars userVars.nas.node ? address))
               "nixlab.app ${name}: stateOn = \"nas\": the NAS node (nas.node) needs a fixed address (nodes.<name>.address)"
@@ -76,7 +82,9 @@ let
         lib.mapAttrsToList (
           k: as:
           lib.optional (lib.length as > 1)
-            "native apps ${lib.concatMapStringsSep ", " (a: a.name) as} all use port ${k}"
+            "native apps ${
+              lib.concatMapStringsSep ", " (a: a.name) as
+            } all use port ${k}: give each its own port, or put them on different nodes"
         ) byNodePort
       )
     );

@@ -227,12 +227,10 @@ let
     ${lib.concatMapStrings (p: "- [${p.title}](./${p.file}.md): ${oneLine p.intro}\n") pages}
   '';
 in
-assert lib.assertMsg (
-  unlisted == [ ]
-) "modules/vars/doc.nix: put these settings on a page: ${toString unlisted}";
-assert lib.assertMsg (
-  doubled == [ ]
-) "modules/vars/doc.nix: these settings are on more than one page: ${toString doubled}";
+assert lib.assertMsg (unlisted == [ ])
+  "modules/vars/doc.nix: put these settings on a page (pages, above): ${toString unlisted}; then run `nix run .#fix`";
+assert lib.assertMsg (doubled == [ ])
+  "modules/vars/doc.nix: these settings are on more than one page (pages, above): ${toString doubled}; keep each on one, then run `nix run .#fix`";
 pkgs.runCommand "options" { } ''
   mkdir $out
   cp ${index} $out/README.md

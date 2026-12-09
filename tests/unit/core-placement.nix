@@ -185,9 +185,10 @@ in
     (is (lib.all
       (
         s:
-        lib.elem "${s}.node = \"nope\" isn't one of your nodes" (errorsWith {
-          ${s}.node = "nope";
-        })
+        lib.elem "${s}.node = \"nope\" isn't one of your nodes: use one of \"tmaster\", \"tworker\""
+          (errorsWith {
+            ${s}.node = "nope";
+          })
       )
       [
         "gateway"

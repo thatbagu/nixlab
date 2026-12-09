@@ -107,7 +107,7 @@ in
             exit 1
           fi
           for d in ${lib.escapeShellArgs nas.pool.disks}; do
-            if [ ! -b "$d" ]; then echo "$d: no such disk" >&2; exit 1; fi
+            if [ ! -b "$d" ]; then echo "$d: no such disk: fix nas.pool.disks in vars.nix (ls -l /dev/disk/by-id lists this machine's)" >&2; exit 1; fi
             if [ -n "$(blkid -p -o value -s TYPE "$d" 2>/dev/null)" ] || [ "$(lsblk -n -o NAME "$d" | wc -l)" -gt 1 ]; then
               echo "$d isn't empty (it has a partition table or filesystem). nixlab won't erase it: wipe it yourself (wipefs -a $d) if you're sure." >&2
               exit 1

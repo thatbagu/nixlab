@@ -64,7 +64,17 @@ let
     let
       c = catalogApps;
     in
-    map (n: "apps.${n}: there's no ${n} in nixlab's catalog (docs: App Catalog lists them)") c.unknown
+    map (
+      n:
+      let
+        # (lib.strings.levenshtein: levenshteinAtMost misses a doubled
+        # letter, "jelyfin" for "jellyfin".)
+        near = lib.filter (d: lib.strings.levenshtein n d <= 2) (lib.attrNames c.catalog);
+      in
+      "apps.${n}: there's no ${n} in nixlab's catalog (${
+        lib.optionalString (near != [ ]) "did you mean apps.${lib.head near}? "
+      }docs: App Catalog lists them). An app of your own: catalog/${n}.nix in your repo (docs/catalog-entries.md), or apps/${n}.nix (nixlab new-app)"
+    ) c.unknown
     ++ c.formErrors
     ++ lib.concatMap (
       n:
@@ -174,7 +184,12 @@ let
     let
       n = nixlabLib.nodes.byHostname allVars hostname;
     in
-    if n == null then throw "no node in allVars.nodes has hostname \"${hostname}\"" else n;
+    if n == null then
+      throw "nixlab: no node in vars.nix has hostname \"${hostname}\": add it to nodes (nodes.<name>.hostname = \"${hostname}\"), or build one of ${
+        lib.concatMapStringsSep ", " (x: x.hostname) (lib.attrValues allVars.nodes)
+      }"
+    else
+      n;
 
   specialArgsFor = hostname: {
     inherit
@@ -216,6 +231,33 @@ let
     else
       p;
 
+  # The catalog's apps on Kubernetes as NixOS images (this lab's
+  # catalogApps, not the nixlab argument: tests may set another lab's
+  # arguments), built from their NixOS modules (lib/catalog.nix,
+  # lib/oci.nix): once per node platform (the enum of nodes.<name>.system),
+  # not per node. Lazy: a platform no node has is never evaluated.
+  # (An entry with a Kubernetes side of its own pulls its image.)
+  # Their nixpkgs is nixpkgs as the tag has it (its narHash), never a node's:
+  # a node's overlays would change the image under the same tag, and
+  # differently on each node. (Its stateVersion is the image's own: oci.nix.)
+  imagePkgs = lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (
+    system:
+    import inputs.nixpkgs {
+      inherit system;
+      config.allowUnfree = true;
+    }
+  );
+  imagesBySystem = builtins.mapAttrs (
+    _: pkgs:
+    lib.mapAttrsToList (
+      name: a:
+      nixlabLib.oci.image {
+        inherit pkgs name;
+        inherit (a) nixos tag;
+      }
+    ) catalogApps.nixosImages
+  ) imagePkgs;
+
   modulesFor =
     hostname:
     [
@@ -239,44 +281,14 @@ let
         builtins.attrValues nixidyEnv.config.nixlab.nativeApps
       )
     )
-    # The catalog's apps on Kubernetes as NixOS images: built here from their
-    # NixOS modules (lib/catalog.nix, lib/oci.nix), for k3s to import at boot.
+    # The catalog's apps on Kubernetes as NixOS images, for k3s to import at
+    # boot: this node's platform's (imagesBySystem).
     ++ [
-      (
-        {
-          pkgs,
-          config,
-          lib,
-          ...
-        }:
-        let
-          # This lab's (catalogApps, not the nixlab argument: tests may set
-          # another lab's arguments). (An entry with a Kubernetes side of
-          # its own pulls its image.)
-          inherit (catalogApps) nixosImages;
-        in
-        lib.mkIf (kube && nixosImages != { }) {
-          services.k3s.images = lib.mapAttrsToList (
-            name: a:
-            nixlabLib.oci.image {
-              # nixpkgs as the tag has it (its narHash): this node's
-              # overlays would change the image under the same tag, and
-              # differently on each node. (Its stateVersion is the
-              # image's own: oci.nix.)
-              pkgs =
-                if config.nixpkgs.overlays == [ ] then
-                  pkgs
-                else
-                  import inputs.nixpkgs {
-                    inherit (pkgs.stdenv.hostPlatform) system;
-                    config.allowUnfree = true;
-                  };
-              inherit name;
-              inherit (a) nixos tag;
-            }
-          ) nixosImages;
-        }
-      )
+      {
+        services.k3s.images = lib.mkIf (
+          kube && catalogApps.nixosImages != { }
+        ) imagesBySystem.${nodeSystem hostname};
+      }
     ]
     ++ extraNixosModules
     # vars.nix overrides.nixos: your NixOS settings for every node, over
@@ -287,6 +299,9 @@ let
 in
 {
   inherit nixidyEnvs nixidyEnv extraCatalog;
+  # Every vars.nix mistake, as the build lists them (for the tests: each
+  # says how to fix it).
+  inherit errors;
   # The typed settings, as the modules get them (userVars).
   vars = allVars;
   # The typed options, for docs/options/.

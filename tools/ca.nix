@@ -59,7 +59,7 @@ let
     ${
       if d.kube then
         ''
-          [[ ''${#masters[@]} -gt 0 ]] || { echo "vars.nix has no master: can't reach the cluster." >&2; exit 1; }
+          [[ ''${#masters[@]} -gt 0 ]] || { echo "vars.nix has no master, so there's no cluster to reach: set master = true on a node (nodes.<name>.master)." >&2; exit 1; }
           host=$(first_master) || { echo "No master answered over SSH (''${masters[*]}): can't reach the cluster." >&2; exit 1; }
         ''
       else
