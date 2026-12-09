@@ -341,7 +341,7 @@
             };
             unit = nativeState.unitOf {
               inherit name services;
-              state = lib.attrNames (c.stateOf name app);
+              state = lib.attrNames (c.nativePathsOf name app);
               unit = e.native.unit or null;
             };
           in

@@ -121,6 +121,9 @@ in
       calls
       ;
   };
+  # Its claims, for the render's check (modules/k8s/handover.nix): its
+  # workloads mount them, and the chart makes none of its own.
+  nixlab.chartClaims = lib.optionalAttrs (vols != [ ]) { ${name} = map (v: v.claim) vols; };
   nixlab.backupVolumes =
     map (claim: { inherit namespace claim; }) backupClaims
     ++ map (v: {

@@ -314,7 +314,8 @@ rec {
         kind = "Job";
         metadata = {
           name = hashed "${entry.name}-restore" spec;
-          inherit (entry) namespace labels;
+          inherit (entry) namespace;
+          inherit labels;
           annotations."argocd.argoproj.io/sync-wave" = wave;
         };
         inherit spec;

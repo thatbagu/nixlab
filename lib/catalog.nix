@@ -353,6 +353,8 @@ rec {
     ++ map (v: "${where}: its handover overrides name claims.${v}, which it doesn't have") (
       lib.attrNames (removeAttrs (o.claims or { }) (lib.attrNames raw))
     )
+    ++ lib.optional (kinds.${name} == "chart" && (e.kubernetes app) ? backupClaims)
+      "${where}: its chart's backupClaims are now volumes (volumes.<name> = { size; kubernetes; }), each given to the chart through claims.<name> in its handover overrides: nixlab makes the claim and backs it up"
     ++ lib.optionals (kinds.${name} == "chart") (
       map (
         v: "${where}: volumes.${v} needs claims.${v} in its handover overrides (the chart's value that takes nixlab's claim, e.g. \"persistence.existingClaim\")"

@@ -493,7 +493,21 @@ in
             mkdir -p "$repo/snaps/$id"
             case " $* " in
               *" --stdin "*) cat > "$repo/snaps/$id/marker" ;;
-              *) cp -a ./. "$repo/snaps/$id/"; echo '{"message_type":"summary","snapshot_id":"'"$id"'"}' ;;
+              *" .nixlab-convert "*)
+                mkdir -p "$repo/snaps/$id/.nixlab-convert"
+                cp -a .nixlab-convert/. "$repo/snaps/$id/.nixlab-convert/"
+                echo '{"message_type":"summary","snapshot_id":"'"$id"'"}'
+                ;;
+              *)
+                cp -a ./. "$repo/snaps/$id/"
+                # --exclude <dir>/<name>: left out (by its name, at the top).
+                prev=""
+                for a in "$@"; do
+                  if [ "$prev" = --exclude ]; then rm -rf "$repo/snaps/$id/''${a##*/}"; fi
+                  prev=$a
+                done
+                echo '{"message_type":"summary","snapshot_id":"'"$id"'"}'
+                ;;
             esac
             echo "$id" > "$repo/latest" ;;
           dump) [ -e "$repo/latest" ] || exit 1; cat "$repo/snaps/$(cat "$repo/latest")/marker" ;;
@@ -591,6 +605,38 @@ in
             {
               dir = "kube/data";
               repo = "ns-app-data";
+            }
+          ];
+        }
+      );
+      # A conversion (here a stand-in: notes.txt carried as notes.bak), and
+      # a subPath on Kubernetes (the volume's app/).
+      convRetire = lib.getExe (
+        mk "conv-retire" {
+          role = "retire";
+          side = "native";
+          dump = "cp notes.txt .nixlab-convert/notes.bak";
+          paths = [
+            {
+              dir = "native/app";
+              repo = "ns-app-data";
+              exclude = [ "notes.txt" ];
+              convert = true;
+            }
+          ];
+        }
+      );
+      convTakeover = lib.getExe (
+        mk "conv-takeover" {
+          role = "takeover";
+          side = "kubernetes";
+          load = "cp .nixlab-convert/notes.bak notes.txt";
+          paths = [
+            {
+              dir = "kube/data/app";
+              repo = "ns-app-data";
+              exclude = [ "notes.txt" ];
+              convert = true;
             }
           ];
         }
@@ -988,6 +1034,18 @@ in
         {
           desc = "a handover never taken: the side that made it keeps its data when it's selected again";
           succeed = "${fresh}; echo mine > kube/data/file; ${kubeRetire}; ${kubeTakeover} && [ ! -e kube/data/.nixlab-retired ] && [ \"$(cat kube/data/file)\" = mine ] && grep -qx side=kubernetes ${marker}";
+        }
+        {
+          desc = "a conversion: dumped before the snapshot, which carries the dump in place of what it replaces; loaded after the restore, into the subPath";
+          succeed = ''
+            ${fresh}; echo note > native/app/notes.txt; echo other > native/app/keep
+            ${convRetire}
+            snap=$(ls $FAKE_S3/ns-app-data/snaps | tail -1)
+            [ ! -e $FAKE_S3/ns-app-data/snaps/$snap/notes.txt ] && [ -e $FAKE_S3/ns-app-data/snaps/$snap/.nixlab-convert/notes.bak ]
+            [ ! -e native/app/.nixlab-convert ] && [ -e native/app/.nixlab-retired ]
+            ${convTakeover}
+            [ "$(cat kube/data/app/notes.txt)" = note ] && [ "$(cat kube/data/app/keep)" = other ] && [ ! -e kube/data/app/.nixlab-convert ]
+          '';
         }
         {
           desc = "keepOldData = false: deleted once taken over, not before";

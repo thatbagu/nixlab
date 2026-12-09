@@ -438,6 +438,12 @@ in
     {
       assertions = [
         {
+          assertion = (nixidyEnv.config.nixlab.chartClaimErrors or [ ]) == [ ];
+          message = "nixlab: please fix your chart apps' volumes:\n${
+            lib.concatMapStrings (e: "  - ${e}\n") (nixidyEnv.config.nixlab.chartClaimErrors or [ ])
+          }";
+        }
+        {
           assertion = nixidyEnv.config.nixlab.nativeAppErrors == [ ];
           message = "nixlab: please fix your native apps:\n${
             lib.concatMapStrings (e: "  - ${e}\n") nixidyEnv.config.nixlab.nativeAppErrors

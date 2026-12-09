@@ -10,8 +10,9 @@
 #   node's takeover restores it before the app starts, and the file is
 #   there natively (in the DynamicUser's directory)
 # - back to Kubernetes: the node's retire step hands it back (changed
-#   natively), the pod's takeover restores it, with the volume's old data
-#   set aside (keepOldData), not overwritten
+#   natively), the takeover Job restores it before the app's workload is
+#   deployed (without GitOps: the master holds its manifest back), with
+#   the volume's old data set aside (keepOldData), not overwritten
 {
   pkgs,
   images,
@@ -219,7 +220,7 @@ mkVmTest {
           timeout = 900;
         }
         {
-          desc = "the pod's takeover restores it before the app starts";
+          desc = "the takeover Job restores it, then the app's workload starts";
           waitUntil = "${k} -n whoami rollout status deploy/whoami --timeout=10s";
           timeout = 1800;
         }
@@ -242,8 +243,8 @@ mkVmTest {
   ];
 
   onFailure = [
-    "journalctl -u nixlab-handover-whoami -u nixlab-handover-retire-whoami -u whoami --no-pager | tail -60"
+    "journalctl -u nixlab-handover-whoami -u nixlab-handover-retire-whoami -u nixlab-handover-gate-whoami -u nixlab-handover-ungate-whoami -u whoami --no-pager | tail -60"
     "${k} -n whoami get all,pvc,jobs -o wide 2>&1; ${k} -n whoami describe pods | tail -60"
-    "${k} -n whoami logs -l nixlab.dev/handover=retire --tail=60 2>&1; ${k} -n whoami logs deploy/whoami -c nixlab-handover --tail=60 2>&1"
+    "${k} -n whoami logs -l nixlab.dev/handover=retire --tail=60 2>&1; ${k} -n whoami logs -l nixlab.dev/handover=take-over --all-containers --tail=60 2>&1"
   ];
 }

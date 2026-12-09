@@ -36,6 +36,29 @@ in
     description = "Apps whose data is handed over when their runtime changes (modules/apps/handover/app.nix entryOf), by name.";
   };
 
+  options.nixlab.chartClaims = lib.mkOption {
+    type = lib.types.attrsOf (lib.types.listOf lib.types.str);
+    default = { };
+    internal = true;
+    description = "Each chart app's claims nixlab makes (nixlab.chartApp volumes), by app: its render is checked against them (chartClaimErrors).";
+  };
+  options.nixlab.chartClaimErrors = lib.mkOption {
+    type = lib.types.listOf lib.types.str;
+    internal = true;
+    readOnly = true;
+    description = "What's wrong with a chart app's render: a workload not mounting nixlab's claims, or a claim of the chart's own (modules/apps/handover chartClaimErrors). The nodes refuse to build while there's one (modules/nixos/native/apps).";
+  };
+
+  config.nixlab.chartClaimErrors = lib.concatLists (
+    lib.mapAttrsToList (
+      name: claims:
+      nixlab.handover.chartClaimErrors {
+        inherit name claims;
+        inherit (config.applications.${name}) objects;
+      }
+    ) config.nixlab.chartClaims
+  );
+
   config.applications =
     lib.mapAttrs (_: e: {
       yamls = map builtins.toJSON (ho.retireObjects e);

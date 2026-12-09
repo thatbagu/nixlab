@@ -414,7 +414,7 @@
           namespace = "whoami";
           claim = "whoami-data";
         } env.nixlab.backupVolumes
-      ) "its volumes: its native state at the paths stateMap gives, backed up")
+      ) "its volume, data: mounted at its Kubernetes path, its claim whoami-data, backed up")
       (is (
         (obj "HTTPRoute").metadata.annotations."nixlab.dev/exposure" == "lan"
         && (obj "HTTPRoute").spec.hostnames == [ "whoami.yourdomain.example.com" ]
@@ -422,14 +422,20 @@
       ) "the platform's part is applied for it: its host, exposure and health path")
       (is
         (
-          appsData.catalog.whoami.stateMap == {
-            "/var/lib/whoami" = "/data";
+          (lib.mapAttrs (_: v: [
+            v.native
+            v.kubernetes
+          ]) appsData.catalog.whoami.volumes) == {
+            data = [
+              "/var/lib/whoami"
+              "/data"
+            ];
           }
           && appsData.catalog.whoami.kind == "image"
           && appsData.catalog.whoami.move.enable
-          && appsData.catalog.jellyfin.stateMap == { "/var/lib/jellyfin" = "/var/lib/jellyfin"; }
+          && appsData.catalog.jellyfin.volumes.var-lib-jellyfin.kubernetes == "/var/lib/jellyfin"
         )
-        "where each app's data is on either side (stateMap) is in the render's data, for the runtime switch"
+        "where each app's volumes are on either side is in the render's data, for the runtime switch"
       )
       (is (
         env.nixlab.nativeApps.jellyfin.port == 8097
