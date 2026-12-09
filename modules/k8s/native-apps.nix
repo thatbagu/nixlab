@@ -160,17 +160,25 @@ let
           {
             backendRefs = [ backend ];
           }
-          # responseHeaders, as nixlab.webApp sets them.
-          // lib.optionalAttrs (a.responseHeaders != { }) {
-            filters = [
-              {
+          # responseHeaders, as nixlab.webApp sets them; auth = true: through
+          # the login (apps/auth.nix), as nixlab.webApp's.
+          // lib.optionalAttrs (a.responseHeaders != { } || a.auth) {
+            filters =
+              lib.optional (a.responseHeaders != { }) {
                 type = "ResponseHeaderModifier";
                 responseHeaderModifier.set = lib.mapAttrsToList (n: v: {
                   name = n;
                   value = v;
                 }) a.responseHeaders;
               }
-            ];
+              ++ lib.optional a.auth {
+                type = "ExtensionRef";
+                extensionRef = {
+                  group = "traefik.io";
+                  kind = "Middleware";
+                  name = "nixlab-auth";
+                };
+              };
           }
         )
       ];
@@ -339,6 +347,11 @@ in
               default = { };
               description = "Headers the gateway sets on every response (as nixlab.webApp's).";
             };
+            auth = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+              description = "Behind the login (vars.nix auth: only auth.allowedEmails get in): Traefik's forward-auth middleware on Kubernetes, Caddy's forward_auth natively (modules/nixos/native/gateway).";
+            };
             nixos = lib.mkOption {
               type = lib.types.nullOr lib.types.deferredModule;
               default = null;
@@ -390,5 +403,11 @@ in
       yamls = map builtins.toJSON (objects a);
     }) apps;
     nixlab.gateway.exposures = lib.concatMapAttrs (_: a: (routing a).gateway.exposures) apps;
+    # Behind the login (apps/auth.nix): on Kubernetes the oauth2-proxy and
+    # this app's middleware, natively the login's Secret (Caddy and
+    # oauth2-proxy are the gateway node's).
+    nixlab.auth.apps = lib.mapAttrs (_: a: { inherit (a) namespace exposure; }) (
+      lib.filterAttrs (_: a: a.auth && a.host != null && a.exposure != "none") apps
+    );
   };
 }

@@ -1,10 +1,13 @@
-# Logging in to apps (webApp auth = true): oauth2-proxy at login.<domain>
-# with a public identity provider (vars.nix auth: GitHub, Google or any
-# OIDC), letting in only auth.allowedEmails. Each protected app's route goes
+# Logging in to apps (auth = true): oauth2-proxy at login.<domain> with a
+# public identity provider (vars.nix auth: GitHub, Google or any OIDC),
+# letting in only auth.allowedEmails. Each protected app's route goes
 # through a Traefik forward-auth middleware in its namespace; one login
 # covers every app (the session cookie is for .<domain>: the login at
 # login.<domain> sets it, and every app's host must send it back). Only with
 # Traefik (its CRD provider reads the middleware).
+# Without Kubernetes the gateway's node runs the same login, with the same
+# settings and Secret (modules/nixos/native/gateway: Caddy's forward_auth):
+# here, only its Secret is declared, for `nixlab secrets`.
 {
   lib,
   config,
@@ -17,6 +20,18 @@ let
   inherit (import ../../../lib/images.nix { inherit lib; }) images;
   inherit (config.nixlab.auth) apps;
   on = apps != { } && vars.layers.ingress;
+  native = apps != { } && !vars.kube;
+  coreGateway = import ../../core/gateway { inherit lib; };
+  # Its Secret: the provider's client (yours) and the session cookie's key
+  # (generated). The same natively.
+  secrets.oauth2-proxy = {
+    client-id = "auth_client_id";
+    client-secret = "auth_client_secret";
+    cookie-secret = {
+      name = "auth_cookie_secret";
+      generate = 16;
+    };
+  };
   # Typed, with their defaults (modules/vars/options.nix).
   cfg = userVars.auth;
   namespace = "auth";
@@ -67,7 +82,11 @@ in
     description = "Apps behind the login (webApp auth = true), by name.";
   };
 
-  config = lib.mkIf on (
+  config = lib.mkMerge [
+    (lib.mkIf native {
+      nixlab.appSecrets = lib.mapAttrs (_: keys: { inherit namespace keys; }) secrets;
+    })
+    (lib.mkIf on (
     lib.mkMerge [
       {
         applications.oauth2-proxy.assertions = [
@@ -95,7 +114,7 @@ in
           # Whoever reaches a protected app must reach its login: public as
           # soon as one protected app is (it's only the login, and it lets in
           # only auth.allowedEmails), otherwise only your LAN and the VPN.
-          exposure = if lib.any (a: a.exposure == "public") (lib.attrValues apps) then "public" else "lan";
+          exposure = coreGateway.loginExposure (lib.catAttrs "exposure" (lib.attrValues apps));
           env = {
             OAUTH2_PROXY_PROVIDER = cfg.provider;
             OAUTH2_PROXY_REDIRECT_URL = "https://${host}/oauth2/callback";
@@ -127,14 +146,7 @@ in
               key = "cookie-secret";
             };
           };
-          secrets.oauth2-proxy = {
-            client-id = "auth_client_id";
-            client-secret = "auth_client_secret";
-            cookie-secret = {
-              name = "auth_cookie_secret";
-              generate = 16;
-            };
-          };
+          inherit secrets;
           extraResources = [
             {
               apiVersion = "v1";
@@ -171,5 +183,6 @@ in
         }) apps;
       }
     ]
-  );
+  ))
+  ];
 }
