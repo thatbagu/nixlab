@@ -201,7 +201,7 @@ in
           "profile = \"duo\": expected one of \"cluster\", \"single\""
           "timezone = \"Moscow\": expected time zone (Region/City like \"Europe/Berlin\", or UTC: timedatectl list-timezones lists them)"
           "wireguardUsers.alice.ssoUser = \"Alice Smith\": expected login name (lowercase letters, digits, '.', '_' and '-', starting with a letter or digit)"
-          "nas.node must be the node with the NAS disks (one of your nodes)"
+          "nas.node must be the node with the NAS disks: one of \"tmaster\", \"tworker\""
         ]
         && !(builtins.tryEval (t.check true)).success
         # The tools (doctor, status, install) still read the rest.

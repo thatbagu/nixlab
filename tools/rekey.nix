@@ -89,13 +89,13 @@ mkTool {
     # (cluster_age_key, nixlab secrets split-key), which this leaves alone.
     cluster_pub=$(SOPS_AGE_KEY_FILE="$AGE_KEY" sops -d --extract '["cluster_age_key"]' "$SECRETS" 2>/dev/null | age-keygen -y 2>/dev/null || true)
     recipient=$(grep -oE 'age1[0-9a-z]+' .sops.yaml | grep -vxF "''${cluster_pub:-none}" | head -1 || true)
-    [[ -n $recipient ]] || { echo ".sops.yaml has no age recipient." >&2; exit 1; }
+    [[ -n $recipient ]] || { echo ".sops.yaml has no age recipient: put your age public key there (age-keygen -y $AGE_KEY prints it), or run nixlab doctor --fix." >&2; exit 1; }
 
     if [[ $finish == 0 ]]; then
       count=$(split_keys "$AGE_KEY")
       [[ $count == 1 ]] || { echo "$AGE_KEY holds $count keys: finish the last rekey first (nixlab rekey --finish)." >&2; exit 1; }
-      [[ "$(cat "$tmp/pub.0")" == "$recipient" ]] || { echo "Your key isn't the one in .sops.yaml ($recipient)." >&2; exit 1; }
-      decrypts_with "$AGE_KEY" || { echo "Your key doesn't decrypt $SECRETS." >&2; exit 1; }
+      [[ "$(cat "$tmp/pub.0")" == "$recipient" ]] || { echo "Your key isn't the one in .sops.yaml ($recipient): point SOPS_AGE_KEY_FILE at the one that is." >&2; exit 1; }
+      decrypts_with "$AGE_KEY" || { echo "Your key doesn't decrypt $SECRETS: point SOPS_AGE_KEY_FILE at the one that does (nixlab doctor checks it)." >&2; exit 1; }
       if [[ $dry == 1 ]]; then
         echo "Would create a new age key and add it (next to the old one) to $AGE_KEY and to ${nodeKeyFile} on: ''${addresses[*]}"
         echo "then refresh the cluster's copy, encrypt $SECRETS for the new key only, and check the new key alone decrypts it."
@@ -158,7 +158,7 @@ mkTool {
     count=$(split_keys "$AGE_KEY")
     keep=""
     for ((i = 0; i < count; i++)); do [[ "$(cat "$tmp/pub.$i")" == "$recipient" ]] && keep=$i; done
-    [[ -n $keep ]] || { echo "None of the keys in $AGE_KEY is .sops.yaml's ($recipient)." >&2; exit 1; }
+    [[ -n $keep ]] || { echo "None of the keys in $AGE_KEY is .sops.yaml's ($recipient): point SOPS_AGE_KEY_FILE at the file that has it." >&2; exit 1; }
     [[ $count -gt 1 ]] || { echo "Only the current key is left; nothing to finish."; exit 0; }
     decrypts_with "$tmp/id.$keep" || { echo "$SECRETS doesn't open with the new key alone; not removing anything." >&2; exit 1; }
     # Every Kubernetes Secret too: the cluster decrypts them with this key alone.

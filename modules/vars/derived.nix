@@ -57,6 +57,12 @@ let
     map (l: check (!enabled || d.layers.${l}) "${what} needs ${l}.enable = true") layers;
 
   nodes = lib.attrValues config.nodes;
+  # Your nodes' names, for a setting that names one.
+  nodeNames =
+    if config.nodes == { } then
+      "(none yet: add one to nodes)"
+    else
+      lib.concatMapStringsSep ", " (n: "\"${n}\"") (lib.attrNames config.nodes);
 
   # Without Kubernetes, the core services and the node each runs on: its
   # setting (<service>.node, by key or hostname), else the first master.
@@ -108,7 +114,7 @@ let
     lib.mapAttrsToList (
       name: u:
       if !net.contains d.vpn.subnet u.ip then
-        check false "wireguardUsers.${name}.ip (${u.ip}) isn't in vpn.subnet ${d.vpn.subnet}"
+        check false "wireguardUsers.${name}.ip (${u.ip}) isn't in vpn.subnet ${d.vpn.subnet}: use .2 to .254 of it (or leave ip out: nixlab add-wg-user picks a free one)"
       else
         check (hostPart u.ip >= 2 && hostPart u.ip <= 254)
           "wireguardUsers.${name}.ip (${u.ip}): use .2 to .254 of vpn.subnet ${d.vpn.subnet} (.1 is the VPN server)"
@@ -165,7 +171,10 @@ let
         ) "${service}.node: give ${n.hostname} its fixed address (nodes.${n.hostname}.address): ${why}";
     in
     map (
-      s: check (d.isNode config.${s}.node) "${s}.node = \"${config.${s}.node}\" isn't one of your nodes"
+      s:
+      check (d.isNode
+        config.${s}.node
+      ) "${s}.node = \"${config.${s}.node}\" isn't one of your nodes: use one of ${nodeNames}"
     ) named
     ++ lib.optionals (!d.kube) (
       lib.optional (config.gateway.node != null) (
@@ -208,7 +217,7 @@ let
 
   ddnsChecks = map (
     r:
-    check (net.inDomain r.zone r.name) "cloudflare.ddns.records: ${r.name} isn't in its zone ${r.zone}"
+    check (net.inDomain r.zone r.name) "cloudflare.ddns.records: ${r.name} isn't in its zone ${r.zone}: set the record's zone to the domain it's in, or fix its name"
   ) d.ddns.records;
 
   ssoChecks =
@@ -689,13 +698,15 @@ in
       ++ need "apps.telegram-proxy" d.features.telegramProxy [ "ingress" ]
       ++ need "statusPage.enable" d.features.statusPage [ "ingress" ]
       ++ lib.optionals d.single [
-        (check (
-          builtins.length nodes == 1
-        ) "profile = \"single\" is for one node: nodes has ${toString (builtins.length nodes)}")
+        (check (builtins.length nodes == 1)
+          "profile = \"single\" is for one node: nodes has ${toString (builtins.length nodes)}. Use profile = \"cluster\", or keep one node"
+        )
         (check (theSingleNode == null || theSingleNode.address != null)
           "profile = \"single\": give the node its fixed address (nodes.${theSingleNode.hostname}.address): every service is reached there"
         )
-        (check (!d.edge.enable) "edge.enable needs its own address: not with profile = \"single\"")
+        (check (!d.edge.enable)
+          "edge.enable needs its own address: not with profile = \"single\". Turn it off (edge.enable = false), or use profile = \"cluster\""
+        )
         (check (
           !d.layers.metallb
         ) "profile = \"single\": leave metallb off (services are on the node's address)")
@@ -768,7 +779,7 @@ in
       ++ [
         (check (
           !config.ups.enable || d.isNode config.ups.node
-        ) "ups.node must be the node the UPS is plugged into (one of your nodes)")
+        ) "ups.node must be the node the UPS is plugged into: one of ${nodeNames}")
         # (rathole needs somewhere to connect to.)
         (check (!config.tunnel.enable || config.tunnel.server != "")
           "tunnel.enable needs tunnel.server: the VPS's address and the tunnel's control port, like vps.example.com:2333"
@@ -786,7 +797,7 @@ in
       )
       ++ coreChecks
       ++ map (
-        r: check (d.isNode r) "tailscale.routers: \"${r}\" isn't one of your nodes"
+        r: check (d.isNode r) "tailscale.routers: \"${r}\" isn't one of your nodes: use one of ${nodeNames}"
       ) config.tailscale.routers
       ++ (
         let
@@ -802,7 +813,7 @@ in
         in
         lib.optionals nas.enable (
           [
-            (check (d.isNode nas.node) "nas.node must be the node with the NAS disks (one of your nodes)")
+            (check (d.isNode nas.node) "nas.node must be the node with the NAS disks: one of ${nodeNames}")
             (check (minDisks != 0) "nas.pool.layout must be single, mirror, raidz1 or raidz2")
             (check (minDisks == 0 || builtins.length nas.pool.disks >= minDisks)
               "nas.pool.layout = \"${nas.pool.layout}\" needs at least ${toString minDisks} disks in nas.pool.disks"
@@ -811,9 +822,10 @@ in
           ++ lib.concatLists (
             lib.mapAttrsToList (
               name: s:
-              map (u: check (builtins.elem u nas.users) "nas.shares.${name}: \"${u}\" isn't in nas.users") (
-                s.users ++ s.readOnlyUsers
-              )
+              map (
+                u:
+                check (builtins.elem u nas.users) "nas.shares.${name}: \"${u}\" isn't in nas.users: add it there, or remove it from the share"
+              ) (s.users ++ s.readOnlyUsers)
             ) nas.shares
           )
           ++ map (
