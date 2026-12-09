@@ -805,7 +805,7 @@ main() {
       list_units
       ;;
     apply)
-      [[ -n "${2:-}" ]] || { echo "usage: update apply <unit id>  (see: update list)" >&2; exit 2; }
+      [[ -n "${2:-}" ]] || { echo "usage: update apply <unit id>  (update:<kind>/<app>, version:<kind>/<app>, major:<kind>/<app>, or one pin no app owns, e.g. input:nixpkgs; see: update list)" >&2; exit 2; }
       local kind="" title="" body="" charts=false r path tests
       load_owners || exit 1
       declare -gA before=() after=()
@@ -881,6 +881,6 @@ main() {
     _chart-images-new) chart_images new ;;
     _migrate) migrate ;;
     _image-tests) image_tests "${2:-HEAD}" ;;
-    *) echo "usage: update [list | apply <unit id> | test <checks> | land <results dir> | vm-images | chart-images | fix]" >&2; exit 2 ;;
+    *) echo "usage: update [list | apply <unit id> | test <checks> | land <results dir> | vm-images | chart-images | fix]"$'\n'"  unit ids: update:<kind>/<app> (its chart in the same major, digests), version:<kind>/<app> (newer tags), major:<kind>/<app> (new majors), or a pin no app owns on its own (input:<name>, chart:<name>, image:<ref>, ...)" >&2; exit 2 ;;
   esac
 }
