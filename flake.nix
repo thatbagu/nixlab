@@ -90,9 +90,28 @@
           devPackages
           ;
       };
+      # tests/: the checks, and the index of what tests what (lib below).
+      tests = import ./tests {
+        inherit
+          inputs
+          pkgs
+          mkNixlab
+          mkFlake
+          mkTools
+          ;
+      };
     in
     {
-      lib = { inherit mkFlake mkNixlab mkTools; };
+      lib = {
+        inherit mkFlake mkNixlab mkTools;
+        # What tests what (tests/generate): "<kind>/<name>" -> { checks;
+        # vmChecks; sources; labs; pins; }, each definition's number of checks
+        # (and why none, when it says), and the checks no definition claims.
+        # Names and paths only: evaluating them builds no lab.
+        testIndex = tests.index;
+        testCoverage = tests.coverage;
+        testIndexUnmapped = tests.unmapped;
+      };
 
       # For machines outside the lab: the VPS end of the tunnel (vars.nix tunnel).
       nixosModules.tunnel-server = ./modules/nixos/extras/tunnel/server.nix;
@@ -149,15 +168,7 @@
       };
 
       # `nix flake check` runs everything in tests/ (see tests/default.nix).
-      checks.${system} = import ./tests {
-        inherit
-          inputs
-          pkgs
-          mkNixlab
-          mkFlake
-          mkTools
-          ;
-      };
+      checks.${system} = tests.checks;
 
       # `nix fmt`: nixfmt (the official Nix style, RFC 166) over the whole
       # tree, through treefmt; CI checks it

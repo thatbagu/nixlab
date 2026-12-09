@@ -3,9 +3,13 @@
 #   lib.nix    tests as data (VM and sandbox tests), and expect/is for assertions
 #   unit/      every check that doesn't boot a VM, one file per area
 #   vm/        the NixOS VM tests (vm/default.nix registers them)
+#   generate/  tests derived from definitions, and the index of what tests
+#              what (lib.testIndex; index.nix: the hand-written checks')
 # A test file is a function of the names it needs, from labs.nix, lib.nix and
 # the flake (pkgs, lib, mkTestLab, labs, expect, is, callTest, ...), and
 # returns checks by name. A file added to unit/ is picked up by itself.
+# Returns { checks; index; coverage; unmapped; } (flake.nix: checks, and
+# lib.testIndex, lib.testCoverage, lib.testIndexUnmapped).
 {
   inputs,
   pkgs,
@@ -115,13 +119,25 @@ let
     in
     if twice == [ ] then all // checks else throw "checks defined twice: ${toString twice}"
   ) { };
+  handWritten = merge (
+    [
+      renders
+      evals
+      hosts
+    ]
+    ++ unitTests
+    ++ [ (callTest ./vm { }) ]
+  );
+  generated = import ./generate {
+    inherit lib labs;
+    inherit (testLabs) mkTestLab;
+    handWritten = builtins.attrNames handWritten;
+  };
 in
-merge (
-  [
-    renders
-    evals
-    hosts
-  ]
-  ++ unitTests
-  ++ [ (callTest ./vm { }) ]
-)
+{
+  checks = merge [
+    handWritten
+    generated.checks
+  ];
+  inherit (generated) index coverage unmapped;
+}

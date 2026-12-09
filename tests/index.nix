@@ -1,0 +1,254 @@
+# Which definitions each hand-written check tests (lib.testIndex,
+# tests/generate): <check> = { definitions = [ "<kind>/<name>" ]; sources =
+# [ the check's own files ]; }. A check's sources count for each of its
+# definitions (a change to its test file runs it). A check not here is
+# affected by anything (lib.testIndexUnmapped lists them); a generated check
+# says its definition itself. Names and paths only: nothing here may read a
+# lab or a render. entries: the catalog's entries (their attributes, to name
+# the ones a check goes through all of).
+{ lib, entries }:
+
+let
+  catalog = names: map (n: "catalog/${n}") names;
+  # Entries a check goes through every one of, by what they have.
+  allWith = attr: catalog (lib.attrNames (lib.filterAttrs (_: e: e ? ${attr}) entries));
+  every = catalog (lib.attrNames entries);
+  # Every name a VM test file is called with: the file, and how it's registered.
+  vm = file: [
+    "tests/vm/${file}"
+    "tests/vm/default.nix"
+  ];
+in
+{
+  # The catalog (tests/unit/catalog*.nix, tests/vm/catalog*.nix).
+  catalog = {
+    definitions = catalog [
+      "jellyfin"
+      "uptime-kuma"
+      "vaultwarden"
+    ];
+    sources = [ "tests/unit/catalog.nix" ];
+  };
+  catalog-refused = {
+    definitions = catalog [
+      "forgejo"
+      "jellyfin"
+      "nextcloud"
+      "signal-proxy"
+      "telegram-proxy"
+      "vaultwarden"
+    ];
+    sources = [ "tests/unit/catalog.nix" ];
+  };
+  # Each entry with both sides; each with a NixOS form.
+  catalog-parity = {
+    definitions = lib.intersectLists (allWith "native") (allWith "kubernetes");
+    sources = [
+      "tests/unit/catalog.nix"
+      "tests/catalog/"
+    ];
+  };
+  catalog-units = {
+    definitions = allWith "native";
+    sources = [ "tests/unit/catalog.nix" ];
+  };
+  catalog-state = {
+    definitions = allWith "native";
+    sources = [ "tests/unit/catalog.nix" ];
+  };
+  catalog-k8s = {
+    definitions = catalog [
+      "jellyfin"
+      "signal-proxy"
+      "uptime-kuma"
+      "vaultwarden"
+    ];
+    sources = [ "tests/unit/catalog-runtimes.nix" ];
+  };
+  catalog-entries = {
+    definitions = catalog [
+      "jellyfin"
+      "signal-proxy"
+      "telegram-proxy"
+      "vaultwarden"
+    ];
+    sources = [
+      "tests/unit/catalog-runtimes.nix"
+      "tests/catalog/"
+    ];
+  };
+  catalog-nixos-images = {
+    definitions = catalog [
+      "forgejo"
+      "jellyfin"
+      "nextcloud"
+      "uptime-kuma"
+    ];
+    sources = [ "tests/unit/catalog-runtimes.nix" ];
+  };
+  catalog-forgejo = {
+    definitions = catalog [ "forgejo" ];
+    sources = [ "tests/unit/catalog-apps.nix" ];
+  };
+  catalog-vaultwarden = {
+    definitions = catalog [ "vaultwarden" ];
+    sources = [ "tests/unit/catalog-apps.nix" ];
+  };
+  catalog-nextcloud = {
+    definitions = catalog [ "nextcloud" ];
+    sources = [ "tests/unit/catalog-apps.nix" ];
+  };
+  catalog-entry-secrets = {
+    definitions = allWith "secrets";
+    sources = [ "tests/unit/catalog-apps.nix" ];
+  };
+  # docs/catalog.md: every entry's page.
+  catalog-docs = {
+    definitions = every;
+    sources = [
+      "tests/unit/docs.nix"
+      "catalog/_page.nix"
+      "docs/catalog.md"
+    ];
+  };
+  catalog-reference = {
+    definitions = every;
+    sources = [
+      "tests/unit/docs.nix"
+      "catalog/_page.nix"
+    ];
+  };
+  sso-apps = {
+    definitions = catalog [
+      "forgejo"
+      "nextcloud"
+      "vaultwarden"
+    ];
+    sources = [ "tests/unit/sso.nix" ];
+  };
+  vm-catalog-1 = {
+    definitions = catalog [
+      "forgejo"
+      "jellyfin"
+      "uptime-kuma"
+      "vaultwarden"
+    ];
+    sources = vm "catalog.nix";
+  };
+  vm-catalog-2 = {
+    definitions = catalog [ "nextcloud" ];
+    sources = vm "catalog.nix";
+  };
+  vm-catalog-vaultwarden = {
+    definitions = catalog [ "vaultwarden" ];
+    sources = vm "catalog-vaultwarden.nix";
+  };
+  vm-nixos-images = {
+    definitions = catalog [ "forgejo" ];
+    sources = vm "nixos-images.nix";
+  };
+  vm-native-app = {
+    definitions = catalog [ "uptime-kuma" ];
+    sources = vm "native-app.nix";
+  };
+
+  # The platform's services with a check of their own.
+  core-gateway = {
+    definitions = [ "platform/gateway" ];
+    sources = [ "tests/unit/core-gateway.nix" ];
+  };
+  gateway = {
+    definitions = [ "platform/gateway" ];
+    sources = [ "tests/unit/gateway.nix" ];
+  };
+  gateway-health = {
+    definitions = [ "platform/gateway" ];
+    sources = [ "tests/unit/gateway.nix" ];
+  };
+  gateway-handover = {
+    definitions = [ "platform/gateway" ];
+    sources = [ "tests/unit/gateway-handover.nix" ];
+  };
+  vm-gateway = {
+    definitions = [ "platform/gateway" ];
+    sources = vm "gateway.nix";
+  };
+  vm-gateway-switch = {
+    definitions = [ "platform/gateway" ];
+    sources = vm "gateway-switch.nix";
+  };
+  core-monitoring = {
+    definitions = [ "platform/monitoring" ];
+    sources = [ "tests/unit/core-monitoring.nix" ];
+  };
+  monitoring = {
+    definitions = [ "platform/monitoring" ];
+    sources = [ "tests/unit/monitoring.nix" ];
+  };
+  monitoring-rules = {
+    definitions = [ "platform/monitoring" ];
+    sources = [
+      "tests/unit/monitoring.nix"
+      "tests/promtool/"
+    ];
+  };
+  alerts-reference = {
+    definitions = [ "platform/monitoring" ];
+    sources = [ "tests/unit/docs.nix" ];
+  };
+  alerts-docs = {
+    definitions = [ "platform/monitoring" ];
+    sources = [
+      "tests/unit/docs.nix"
+      "docs/alerts.md"
+    ];
+  };
+  vm-monitoring = {
+    definitions = [ "platform/monitoring" ];
+    sources = vm "monitoring.nix";
+  };
+  vm-monitoring-full = {
+    definitions = [ "platform/monitoring" ];
+    sources = vm "monitoring.nix";
+  };
+  vm-native-monitoring = {
+    definitions = [ "platform/monitoring" ];
+    sources = vm "native-monitoring.nix";
+  };
+  core-vpn = {
+    definitions = [ "platform/vpn" ];
+    sources = [ "tests/unit/core-vpn.nix" ];
+  };
+  vpn = {
+    definitions = [ "platform/vpn" ];
+    sources = [ "tests/unit/vpn.nix" ];
+  };
+  vpn-caddy-sites = {
+    definitions = [ "platform/vpn" ];
+    sources = [ "tests/unit/vpn.nix" ];
+  };
+  vpn-certs = {
+    definitions = [ "platform/vpn" ];
+    sources = [ "tests/unit/vpn.nix" ];
+  };
+  vpn-setup-config = {
+    definitions = [ "platform/vpn" ];
+    sources = [ "tests/unit/vpn.nix" ];
+  };
+  vm-native-vpn = {
+    definitions = [ "platform/vpn" ];
+    sources = vm "native-vpn.nix";
+  };
+  core-status = {
+    definitions = [ "platform/status-page" ];
+    sources = [ "tests/unit/core-status.nix" ];
+  };
+  status-page = {
+    definitions = [ "platform/status-page" ];
+    sources = [ "tests/unit/monitoring.nix" ];
+  };
+  vm-status-page = {
+    definitions = [ "platform/status-page" ];
+    sources = vm "status-page.nix";
+  };
+}
