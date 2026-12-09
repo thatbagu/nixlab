@@ -42,6 +42,9 @@ mkVmTest {
         diskSize = 8192;
         persist = 12288;
         images = builtins.attrValues images.vm-native-app;
+        # Its data surviving a reboot on /persist is under test: the guest's
+        # flushes reach the disk.
+        unsafeCache = false;
       })
     ];
     networking.firewall.allowedTCPPorts = [ 7946 ];

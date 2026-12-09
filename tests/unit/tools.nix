@@ -81,11 +81,11 @@
         desc = "update runs in nixlab's repository";
         succeed = "out=$(nixlab-update list 2>err); [[ $out == '['*']' ]]; [ \"$(grep -c 'Run this from the root' err)\" = 0 ]";
       }
-      # A release that can't be downloaded (offline here) leaves its CRDs
-      # as they were.
+      # A release that can't be downloaded (offline here) leaves its copy
+      # (pins/gateway-api.yaml) as it was.
       {
-        desc = "update: a Gateway API release that can't be downloaded keeps its CRDs";
-        succeed = "cp pins/gateway-api-crds.yaml .. && ! nixlab-update _release-hash https://github.com/kubernetes-sigs/gateway-api/releases/download/v9.9.9/standard-install.yaml pins/gateway-api-crds.yaml >/dev/null 2>&1 && cmp pins/gateway-api-crds.yaml ../gateway-api-crds.yaml";
+        desc = "update: a Gateway API release that can't be downloaded keeps its install file";
+        succeed = "cp pins/gateway-api.yaml .. && ! nixlab-update _release-hash https://github.com/kubernetes-sigs/gateway-api/releases/download/v9.9.9/standard-install.yaml pins/gateway-api.yaml >/dev/null 2>&1 && cmp pins/gateway-api.yaml ../gateway-api.yaml";
       }
       # pins/default.nix as the update tool writes it: evaluated and written
       # back whole, sorted, one setting a line, in nixfmt's style (what the
