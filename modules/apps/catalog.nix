@@ -170,13 +170,23 @@ let
   transport = vars.backups.apps.enable && vars.backups.appsRepository != null;
 
   inherit (cat) nixosOf imageNixosOf stateOf;
-  tagOf =
-    name: app:
-    cat.tagOf {
-      inherit name nixpkgs;
-      # The login is the gateway's, not the image's.
-      settings = removeAttrs app [ "auth" ];
-    };
+  # The apps on Kubernetes as their NixOS images, by name (once for the lab):
+  # the configuration each image boots and its tag, which the render's
+  # Deployment (fallbackImage) and the nodes building it (mkNixlab) share.
+  nixosImages = lib.listToAttrs (
+    map (
+      a:
+      lib.nameValuePair a.name {
+        nixos = imageNixosOf a.name a.settings;
+        tag = cat.tagOf {
+          inherit (a) name;
+          inherit nixpkgs;
+          # The login is the gateway's, not the image's.
+          settings = removeAttrs a.settings [ "auth" ];
+        };
+      }
+    ) (lib.filter (a: a.kind == "nixos-image") kubernetesApps)
+  );
 
   # The app's module: natively its NixOS module (nixlab.app); on Kubernetes
   # its entry's Kubernetes side (appModule), else fallbackImage.
@@ -547,7 +557,7 @@ let
     in
     mergeArgs [
       {
-        image = "${cat.repository name}:${tagOf name app}";
+        image = "${cat.repository name}:${nixosImages.${name}.tag}";
         labels."nixlab.dev/kind" = "nixos-image";
         pod = {
           runtimeClassName = oci.runtimeClass;
@@ -805,14 +815,14 @@ in
     nixosOf
     imageNixosOf
     stateOf
-    tagOf
     ;
   # For the tests (the parity harness, tests/parity.nix): an app's settings
   # as its entry's sides get them, and its Kubernetes side's arguments.
   inherit settingsOf kubernetesArgs;
   # The apps on Kubernetes that have a NixOS form, and what their Kubernetes
-  # side is: the NixOS images go on the nodes (mkNixlab).
-  inherit kubernetesApps;
+  # side is; those that run as NixOS images, which go on the nodes
+  # (mkNixlab).
+  inherit kubernetesApps nixosImages;
   # How each app's data goes between its runtimes: where each native state
   # path is on Kubernetes (stateMap), its own steps for data that differs
   # (migrate), or that it can't (move.enable = false, and why).

@@ -1,16 +1,14 @@
-# Special arguments (from mkNixlab, lib/build/mk-nixlab.nix): userVars
-# (vars.nix), vars (what nixlab derives from it: modules/vars/derived.nix),
-# appsDir (apps/), extraAppModules (more app modules, e.g. tests),
-# extraCatalog (your catalog entries).
+# Special arguments (from mkNixlab, lib/build/mk-nixlab.nix): vars (what
+# nixlab derives from vars.nix: modules/vars/derived.nix), nixlab (lib/, with
+# the catalog's apps: catalogApps), appsDir (apps/), extraAppModules (more
+# app modules, e.g. tests).
 {
   lib,
-  inputs,
-  userVars,
   vars,
+  nixlab,
   config,
   appsDir,
   extraAppModules ? [ ],
-  extraCatalog,
   ...
 }:
 
@@ -70,11 +68,10 @@ let
       ) (builtins.readDir appsDir)
     )
   );
-  # The catalog's apps turned on in vars.nix (apps.<name>.enable).
-  catalog = import ../apps/catalog.nix {
-    inherit lib userVars extraCatalog;
-    nixpkgs = inputs.nixpkgs.narHash or "";
-  };
+  # The catalog's apps turned on in vars.nix (apps.<name>.enable): mkNixlab
+  # evaluates them once for the lab (a special argument, so imports can use
+  # it).
+  catalog = nixlab.catalogApps;
   # A platform service `nix run .#new` wrote, and its switch, are refused
   # until they're filled in, naming what's left (lib/todo.nix).
   unfinished = (import ../../lib/todo.nix { inherit lib; }).unfinished {
