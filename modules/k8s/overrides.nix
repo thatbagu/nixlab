@@ -39,6 +39,6 @@ in
       lib.concatStringsSep ", " (
         lib.sort (a: b: a < b) (lib.filter (n: !(lib.hasPrefix "__" n)) (lib.attrNames config.applications))
       )
-    })";
+    }): rename it to one of them, or remove it";
   }) (lib.attrNames apps);
 }

@@ -348,7 +348,7 @@ mkTool {
       [[ "$(yq '.keys | tag' .sops.yaml)" == '!!seq' || "$(yq '.keys | tag' .sops.yaml)" == '!!null' ]] \
         || split_key_manual "keys isn't a list"
 
-      sops -d "$SECRETS" >/dev/null || { echo "Your age key ($SOPS_AGE_KEY_FILE) doesn't decrypt $SECRETS." >&2; exit 1; }
+      sops -d "$SECRETS" >/dev/null || { echo "Your age key ($SOPS_AGE_KEY_FILE) doesn't decrypt $SECRETS: point SOPS_AGE_KEY_FILE at the one that does (nixlab doctor checks it)." >&2; exit 1; }
       tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; chmod 700 "$tmp"; mkdir "$tmp/nohome"
       local changed=0
       # 1. The key, in secrets.yaml.

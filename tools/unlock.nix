@@ -40,7 +40,12 @@ mkTool {
       '') encrypted
     )}
     esac
-    [[ -n $address ]] || { echo "\"$node\" isn't an encrypted node in vars.nix (nodes.<name>.encrypt)." >&2; exit 1; }
+    [[ -n $address ]] || { echo "\"$node\" isn't an encrypted node in vars.nix (nodes.<name>.encrypt): ${
+      if encrypted == { } then
+        "none is"
+      else
+        "name one of ${lib.concatStringsSep ", " (lib.attrNames encrypted)}"
+    }." >&2; exit 1; }
 
     if [[ $dry == 1 ]]; then
       echo "Would give $node's boot stage (root@$address, port 2222) the passphrase from ${secretsPath}, then wait for it to boot."
@@ -58,7 +63,7 @@ mkTool {
 
     AGE_KEY=''${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
     pass=$(SOPS_AGE_KEY_FILE="$AGE_KEY" sops -d --extract '["disk_encryption_passphrase"]' ${secretsPath}) \
-      || { echo "Can't read disk_encryption_passphrase from ${secretsPath}." >&2; exit 1; }
+      || { echo "Can't read disk_encryption_passphrase from ${secretsPath}: set it (nixlab secrets set disk_encryption_passphrase), or point SOPS_AGE_KEY_FILE at your age key." >&2; exit 1; }
 
     echo "Unlocking $node..."
     # The boot stage's login shell is the passphrase prompt itself.

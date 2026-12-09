@@ -445,11 +445,11 @@ in
     nixidy.assertions = [
       {
         assertion = unknownAllowFrom == [ ];
-        message = "nixlab: ${lib.concatStringsSep "; " unknownAllowFrom}: neither an app nor a namespace of your lab (apps: ${lib.concatStringsSep ", " (sorted (lib.attrNames nsOfApp))})";
+        message = "nixlab: ${lib.concatStringsSep "; " unknownAllowFrom}: neither an app nor a namespace of your lab (apps: ${lib.concatStringsSep ", " (sorted (lib.attrNames nsOfApp))}): fix the name, or remove it";
       }
       {
         assertion = unknownCalls == [ ];
-        message = "nixlab: ${lib.concatStringsSep "; " unknownCalls}: not an app of your lab (apps: ${lib.concatStringsSep ", " (sorted (lib.attrNames nsOfApp))})";
+        message = "nixlab: ${lib.concatStringsSep "; " unknownCalls}: not an app of your lab (apps: ${lib.concatStringsSep ", " (sorted (lib.attrNames nsOfApp))}): fix the name, or remove it";
       }
     ];
 

@@ -317,7 +317,14 @@ in
   warnings =
     map (
       k:
-      "vars.nix: \"${k}\" isn't a nixlab setting (a typo? see the Settings Reference, docs/options/). For settings of your own, declare an option in extraVarsModules."
+      let
+        # (lib.strings.levenshtein: levenshteinAtMost misses a doubled
+        # letter, "jelyfin" for "jellyfin".)
+        near = lib.filter (d: lib.strings.levenshtein k d <= 2) (lib.attrNames declared);
+      in
+      "vars.nix: \"${k}\" isn't a nixlab setting (${
+        if near != [ ] then "did you mean \"${lib.head near}\"?" else "a typo?"
+      } See the Settings Reference, docs/options/). For settings of your own, declare an option in extraVarsModules."
     ) unknown
     ++ map (
       t:

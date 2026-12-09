@@ -48,7 +48,7 @@ in
     (is (
       !lib.any (lib.hasInfix "isn't a nixlab setting") (typedVars { }).warnings
     ) "the template's settings are all known")
-    (is (lib.any (lib.hasInfix "\"montoring\" isn't a nixlab setting")
+    (is (lib.any (lib.hasInfix "\"montoring\" isn't a nixlab setting (did you mean \"monitoring\"?")
       (typedVars { montoring.enable = true; }).warnings
     ) "a misspelled setting is pointed out")
     (is (
@@ -379,7 +379,8 @@ in
         }).ddns.records
       ).ip == "203.0.113.5"
     ) "a DDNS record pinned to an address keeps it (the tunnel's VPS)")
-    (is (lib.elem "cloudflare.ddns.records: www.other.org isn't in its zone example.org"
+    (is (lib.elem
+      "cloudflare.ddns.records: www.other.org isn't in its zone example.org: set the record's zone to the domain it's in, or fix its name"
       (k8sVars {
         cloudflare.ddns.records = [
           {
@@ -439,8 +440,8 @@ in
     ]) "a VPN subnet that isn't a /24 is refused")
     (is (
       (k8sVars { vpn.subnet = "10.8.0.0/24"; }).vpn.errors == [
-        "wireguardUsers.alice.ip (10.0.100.2) isn't in vpn.subnet 10.8.0.0/24"
-        "wireguardUsers.bob.ip (10.0.100.3) isn't in vpn.subnet 10.8.0.0/24"
+        "wireguardUsers.alice.ip (10.0.100.2) isn't in vpn.subnet 10.8.0.0/24: use .2 to .254 of it (or leave ip out: nixlab add-wg-user picks a free one)"
+        "wireguardUsers.bob.ip (10.0.100.3) isn't in vpn.subnet 10.8.0.0/24: use .2 to .254 of it (or leave ip out: nixlab add-wg-user picks a free one)"
       ]
     ) "VPN users outside the subnet are reported")
     (is (
@@ -482,7 +483,8 @@ in
     (is (lib.elem "nodes: at least one node needs master = true"
       (k8sVars { nodes.tmaster.master = false; }).errors
     ) "no master is refused")
-    (is (lib.elem "profile = \"single\" is for one node: nodes has 2"
+    (is (lib.elem
+      "profile = \"single\" is for one node: nodes has 2. Use profile = \"cluster\", or keep one node"
       (k8sVars { profile = "single"; }).errors
     ) "the single profile refuses two nodes")
     (is (lib.elem
@@ -499,7 +501,8 @@ in
         }
       )).errors
     ) "the single profile needs the node's address")
-    (is (lib.elem "edge.enable needs its own address: not with profile = \"single\""
+    (is (lib.elem
+      "edge.enable needs its own address: not with profile = \"single\". Turn it off (edge.enable = false), or use profile = \"cluster\""
       (derivedOf (
         baseVars
         // {
@@ -523,7 +526,8 @@ in
         };
       }).errors
     ) "a mirror of one disk is refused")
-    (is (lib.elem "nas.shares.media: \"carol\" isn't in nas.users"
+    (is (lib.elem
+      "nas.shares.media: \"carol\" isn't in nas.users: add it there, or remove it from the share"
       (k8sVars {
         nas = {
           enable = true;
@@ -537,7 +541,7 @@ in
         };
       }).errors
     ) "a share user without an account is refused")
-    (is (lib.elem "nas.node must be the node with the NAS disks (one of your nodes)"
+    (is (lib.elem "nas.node must be the node with the NAS disks: one of \"tmaster\", \"tworker\""
       (k8sVars {
         nas = {
           enable = true;
@@ -549,7 +553,7 @@ in
         };
       }).errors
     ) "a NAS on an unknown node is refused")
-    (is (lib.elem "ups.node must be the node the UPS is plugged into (one of your nodes)"
+    (is (lib.elem "ups.node must be the node the UPS is plugged into: one of \"tmaster\", \"tworker\""
       (k8sVars {
         ups = {
           enable = true;
@@ -571,7 +575,8 @@ in
         };
       }
     ) "a Wake-on-LAN MAC is fine in either case")
-    (is (lib.elem "tailscale.routers: \"nope\" isn't one of your nodes"
+    (is (lib.elem
+      "tailscale.routers: \"nope\" isn't one of your nodes: use one of \"tmaster\", \"tworker\""
       (k8sVars {
         tailscale = {
           enable = true;
@@ -630,7 +635,7 @@ in
             };
           }).vars;
       }).formErrors == [
-        "apps.signal-proxy.native: signal-proxy has no NixOS form to apply it to (it runs only on Kubernetes)"
+        "apps.signal-proxy.native: signal-proxy has no NixOS form to apply it to (it runs only on Kubernetes): remove the setting"
       ]
     ) "apps.<name>.native on an app without a NixOS form is reported, not ignored")
   ];

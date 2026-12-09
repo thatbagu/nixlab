@@ -6,28 +6,28 @@ nixlab keeps itself up to date in two steps: **the repository** gets updates as 
 
 ## Renovate
 
-[Renovate](https://docs.renovatebot.com/) opens **one pull request per update**: nixlab itself (and with it NixOS, k3s and the platform's charts), and your own Helm charts and images, pinned in `pins/default.nix`. Any other flake inputs come together, in one weekly `flake.lock` refresh. CI tests each one.
+[Renovate](https://docs.renovatebot.com/) opens **one pull request per app**: nixlab itself (and with it NixOS, k3s and the platform's charts), and your own Helm charts and images, pinned in `pins/default.nix`. What one of your catalog entries pins (its chart, the chart's own images, its images) comes in one pull request; a pin no entry names comes on its own. Any other flake inputs come together, in one weekly `flake.lock` refresh. CI tests each one.
 
 | Update | Merged by itself when CI passes? |
 |---|---|
 | a new digest of the same image tag (security fixes) | yes |
 | a chart's patch or minor version, a nixlab patch release | yes |
-| a new image tag, a nixlab minor release, the weekly `flake.lock` refresh, or any new major version | no: it waits for you (read the release notes) |
+| a new image tag, a nixlab minor release, the weekly `flake.lock` refresh, or any new major version | no: it waits for you, in a pull request of its own (an app's new image tags in one, its new major versions in another; read the release notes) |
 
-How, is nixlab's preset (`renovate/default.json5`), which your `renovate.json5` extends; add your own rules there. A Helm chart's new version also needs its hash in `pins/lock.json`: Renovate runs `nix run .#fix` on its branch for that (as `nix run .#update -- fixup`, its old name), which is why it runs self-hosted, in your repo's `.github/workflows/renovate.yml` (daily), rather than as the Renovate app.
+How, is nixlab's preset (`renovate/default.json5`), which your `renovate.json5` extends; add your own rules to its `packageRules`, outside the generated lines. Those lines are the groups, one per app: `nix run .#fix` writes them from what each definition pins (the same groups as the weekly update's), and a check says when they're out of date. A Helm chart's new version also needs its hash in `pins/lock.json`: `.github/workflows/renovate-fix.yml` runs `nix run .#fix` on each Renovate branch and pushes what changed, before the other checks run (CI's run on Renovate's own commit is cancelled). That works with the Renovate app as well as with the self-hosted `.github/workflows/renovate.yml` (daily).
 
-**It needs** a token that may open pull requests and whose pull requests run CI (the workflow's own token can't): create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) for your repo with *Contents*, *Pull requests*, *Workflows* and *Issues* read and write, and add it as the `RENOVATE_TOKEN` secret (Settings → Secrets and variables → Actions). Without it the workflow fails (daily) instead of passing with nothing updated; if you don't use Renovate, delete the workflow. The *Dependency Dashboard* issue lists every pending update.
+**It needs** a token that may open pull requests and whose pull requests run CI (the workflow's own token can't): create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) for your repo with *Contents*, *Pull requests*, *Workflows* and *Issues* read and write, and add it as the `RENOVATE_TOKEN` secret (Settings → Secrets and variables → Actions). `renovate-fix.yml` pushes with it too, so CI runs on its commit (with the Renovate app, you still need this secret for that). Without it the workflow fails (daily) instead of passing with nothing updated; if you don't use Renovate, delete the workflow. The *Dependency Dashboard* issue lists every pending update.
 
-To update by hand instead (or now): `nix run .#update` applies everything Renovate would merge by itself, `nix run .#update -- list` shows what's available. To switch to the weekly update, delete `renovate.json5` and `.github/workflows/renovate.yml` and restore `.github/workflows/update.yml` from nixlab's `template/`.
+To update by hand instead (or now): `nix run .#update` applies everything Renovate would merge by itself, `nix run .#update -- list` shows what's available. To switch to the weekly update, delete `renovate.json5`, `.github/workflows/renovate.yml` and `renovate-fix.yml`, and restore `.github/workflows/update.yml` from nixlab's `template/`.
 
 
 ## The weekly update
 
-The built-in alternative to Renovate, needing no token: `.github/workflows/update.yml` updates **one thing at a time**. Each of these that has an update is its own job:
+The built-in alternative to Renovate, needing no token: `.github/workflows/update.yml` updates **one app at a time**, the same groups Renovate makes. Each of these that has an update is its own job:
 
 ```mermaid
 flowchart LR
-  W["Weekly CI job<br/>(Mondays 01:00 UTC)"] --> U["One job per update<br/>(input, chart, image)"]
+  W["Weekly CI job<br/>(Mondays 01:00 UTC)"] --> U["One job per update<br/>(an app, an input)"]
   U -->|checks pass| M[main]
   U -->|checks fail, or a<br/>new version to review| PR[Its own<br/>pull request]
   PR -->|you merge| M
@@ -39,16 +39,18 @@ flowchart LR
 |---|---|
 | **nixlab** (and with it NixOS, the kernel, k3s and the platform's Helm charts; nixlab tests each of those on its own before releasing) | yes |
 | each other **flake input** | yes |
-| each **Helm chart** in your `pins/default.nix`, to its newest release in the same major version | yes |
-| a chart's **new major version** | no: a pull request, read the release notes |
-| each **image pinned in your `pins/default.nix`**, at its current tag (a new build: usually security fixes) | yes |
-| an image's **newer tag** (`postgres:17.11` → `18.6`) | no: a pull request, a new version is your decision |
+| each app's **chart and images** (`update:<app>`): its Helm chart to the newest release in the same major version, with the chart's own images, and its images at their current tags (a new build: usually security fixes) | yes |
+| each app's **newer image tags** in the same major version, and its releases (`version:<app>`) | no: a pull request, a new version is your decision |
+| each app's **new major versions** (`major:<app>`: its chart's, its images', `postgres:17.11` → `18.6`) | no: a pull request, read the release notes |
+| a pin no app owns (or several share), on its own: the same, for that pin alone | as above |
 
-Each job applies only its update, then your manifests render and **every node builds**. What passes is committed to `main`, one commit per update, and Argo CD rolls the apps out. Everything else gets **its own pull request**, saying why: the checks failed, or it's a new version for you to review. The pull request is rebuilt on the current `main` every week until you merge or close it.
+An app is a definition: a catalog entry (`catalog/<name>`, nixlab's or yours: what its entry names) or a platform service (`platform/<name>`). `nix run .#update -- list` shows the updates with their parts.
+
+Each job applies only its update (every part of it), then your manifests render and **every node builds**. What passes is committed to `main`, one commit per update, and Argo CD rolls the apps out. Everything else gets **its own pull request**, saying why: the checks failed, or it's a new version for you to review. The pull request is rebuilt on the current `main` every week until you merge or close it.
 
 One broken update holds up only itself: the rest still land.
 
-The platform's charts come with nixlab, and so do their own images, pinned by digest (in nixlab's `pins/default.nix`, `from = "chart:<chart>"`): in nixlab's repository `nix run .#fix` pins them whenever a chart changes (a chart's update, Renovate's run) and as its own update, `chart-images`, when one of those tags points to a new build. The charts' workloads (and Prometheus and Alertmanager) never run an image by its tag alone; images a component starts by itself from its arguments (Longhorn's engine and instance manager, cert-manager's ACME solver) keep their tag, and so does Longhorn's manager, which compares its pods' images with its own tag (`byDigest = false`).
+The platform's charts come with nixlab, and so do their own images, pinned by digest (in nixlab's `pins/default.nix`, `from = "chart:<chart>"`): in nixlab's repository `nix run .#fix` pins them whenever a chart changes (a chart's update, Renovate's run) and in their chart's update (`update:platform/<service>`) when one of those tags points to a new build. The charts' workloads (and Prometheus and Alertmanager) never run an image by its tag alone; images a component starts by itself from its arguments (Longhorn's engine and instance manager, cert-manager's ACME solver) keep their tag, and so does Longhorn's manager, which compares its pods' images with its own tag (`byDigest = false`).
 
 The Gateway API comes with nixlab too, as a release (`releases.gateway-api` in nixlab's `pins/default.nix`): its own update, `release:gateway-api`, to a newer version in the same major, never merged by itself (the gateway must support it). It downloads the release's `standard-install.yaml`, writes its hash to `pins/lock.json` and the file itself, unchanged, to `pins/gateway-api.yaml`, which the gateway's app deploys.
 
