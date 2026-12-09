@@ -14,14 +14,14 @@ let
   inherit ((mkTools { vars = baseVars; })) rekey;
   K = "$HOME/.config/sops/age/keys.txt";
   ssh = pkgs.writeShellScriptBin "fake-ssh" ''
-    host=''${*: -2:1}; host=''${host#*@}; cmd=''${*: -1}
+    host=''${*: -2:1}; host=''${host#*@}; cmd=$(${testLib.sshCommand} "''${*: -1}")
     cmd=''${cmd#sudo }; cmd=''${cmd//\/persist/$NODES/$host/persist}
     exec bash -c "$cmd"
   '';
   systemctl = pkgs.writeShellScriptBin "systemctl" ''echo "$*" >> "$NODES/systemctl.log"'';
   keysIn = f: "grep -c AGE-SECRET-KEY ${f}";
 in
-{
+testLib.withFishLogin [ "tool-rekey" ] {
   tool-rekey = testLib.mkSandboxTest {
     name = "rekey";
     runtimeInputs = [

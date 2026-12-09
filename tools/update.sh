@@ -17,8 +17,6 @@ pinsFormat="@pinsFormat@"
 # The check whose passthru.chartImages has every image nixlab's charts
 # render without a digest, each with its chart (the nixlab repo only).
 chartImagesCheck="@chartImagesCheck@"
-# The Gateway API: its CRDs, generated from its release (the nixlab repo).
-gatewayCrds=pins/gateway-api-crds.yaml
 # Before pins/: a homelab repo's charts, one file each, and the images its
 # apps pin inline (both still read; `fix` moves the charts into pins/).
 legacyCharts=charts
@@ -128,25 +126,26 @@ chartPins() {
 }
 # A release's versions (x.y.z, from the v<x.y.z> tags of its repository).
 releaseVersions() { git ls-remote --tags --refs "$1" | sed -nE 's|.*refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$|\1|p'; }
-# release_hash <url> [crds file]: the release file's hash; for the Gateway
-# API, its CRDs (only those, not the admission policy) written to the CRDs
-# file too. A release that can't be downloaded fails it, nothing written.
+# release_hash <url> [file]: the release file's hash, and the file itself
+# written to [file], as is. A release that can't be downloaded fails it,
+# nothing written.
 release_hash() {
   local tmp hash
   tmp=$(mktemp -d)
   if ! curl -fsSL "$1" -o "$tmp/file" \
-    || ! hash=$(nix hash file --type sha256 --sri "$tmp/file") || [[ $hash != sha256-* ]] \
-    || { [[ -n ${2:-} ]] && ! yq 'select(.kind == "CustomResourceDefinition")' "$tmp/file" >"$tmp/crds.yaml"; }; then
+    || ! hash=$(nix hash file --type sha256 --sri "$tmp/file") || [[ $hash != sha256-* ]]; then
     rm -rf "$tmp"
     echo "couldn't download $1" >&2
     return 1
   fi
-  [[ -z ${2:-} ]] || cat "$tmp/crds.yaml" >"$2"
+  [[ -z ${2:-} ]] || cat "$tmp/file" >"$2"
   rm -rf "$tmp"
   echo "$hash"
 }
-# The CRDs file of a release, if it has one (the Gateway API's, in nixlab).
-crdsOf() { [[ $1 == gateway-api && $library == true ]] && echo "$gatewayCrds"; return 0; }
+# A release's committed copy, if it has one: pins/<name>.yaml, read at
+# evaluation (the Gateway API's install, in nixlab), kept byte for byte the
+# file pins/lock.json has the hash of.
+releaseFileOf() { [[ -f pins/$1.yaml ]] && echo "pins/$1.yaml"; return 0; }
 
 # pins/lock.json's charts and releases for pins/default.nix: an entry kept
 # while its chart or release is the same, a new hash for one that changed,
@@ -177,7 +176,7 @@ lock_pins() {
     hash=$(jq -r --arg n "$name" --arg v "$version" --arg u "$url" \
       '.releases[$n] // {} | select(.version == $v and .url == $u) | .hash' <<<"$lock")
     if [[ -z $hash ]]; then
-      if hash=$(release_hash "$url" "$(crdsOf "$name")"); then note "release $name $version: hash"; else failed=1; next=$(keep releases "$name"); continue; fi
+      if hash=$(release_hash "$url" "$(releaseFileOf "$name")"); then note "release $name $version: hash"; else failed=1; next=$(keep releases "$name"); continue; fi
     fi
     next=$(jq -c --arg n "$name" --arg v "$version" --arg u "$url" --arg h "$hash" \
       '.releases[$n] = { hash: $h, url: $u, version: $v }' <<<"$next")
@@ -447,21 +446,20 @@ apply_unit() {
       fi
       ;;
     release)
-      local version tags url next hash crds
+      local version tags url next hash
       IFS=$'\t' read -r version tags < <(pins_json | jq -r --arg n "$what" '.releases[$n] // empty | [.version, .tags] | @tsv') || true
       [[ -n ${version:-} ]] || { echo "$what: no such release in $pinsFile" >&2; return 1; }
       next=$(releaseVersions "$tags" | pick_version "$version" same) || { echo "$what: couldn't list its releases" >&2; return 1; }
       [[ -n "$next" ]] || { echo "$what: already up to date" >&2; return 0; }
       url=$(pins_json | jq -r --arg n "$what" --arg v "$next" '.releases[$n].url | gsub("@version@"; $v)')
-      crds=$(crdsOf "$what")
-      hash=$(release_hash "$url" "$crds") || { echo "$what: not updated" >&2; return 1; }
+      hash=$(release_hash "$url" "$(releaseFileOf "$what")") || { echo "$what: not updated" >&2; return 1; }
       pins_edit --arg n "$what" --arg v "$next" '.releases[$n].version = $v' || return 1
       lock_edit --arg n "$what" --arg v "$next" --arg u "$url" --arg h "$hash" '.releases[$n] = { hash: $h, url: $u, version: $v }' || return 1
       note "$what: $version → $next"
       title="$what: $version → $next"
       body="Release \`$what\`: \`$version\` → \`$next\` ($url)."
       if [[ $what == gateway-api ]]; then
-        body+=$'\n\n'"The Gateway API's CRDs (standard channel). The gateway (Traefik or Cilium) must support it: check its release notes."
+        body+=$'\n\n'"The Gateway API's standard-channel install (its CRDs and admission policy, \`pins/gateway-api.yaml\`). The gateway (Traefik or Cilium) must support it: check its release notes."
       fi
       body+=$'\n\n'"Release notes: $tags/releases/tag/v$next"
       ;;
@@ -473,6 +471,25 @@ apply_unit() {
       ;;
     *) echo "unknown unit: $id" >&2; return 1 ;;
   esac
+}
+
+# --- the VM tests an update affects ------------------------------------------
+
+# The VM test groups (pins/lock.json vmTests) whose preloaded images an
+# update changed since commit $1: every digest in the lock then or now but
+# not both (an image's new digest, its new tag, an image added or gone)
+# marks each group that has it, before or after. A bump marks them wherever
+# it is: a pin, a chart's image, a test's fixture.
+# shellcheck disable=SC2016 # a jq program
+image_tests() {
+  local base=$1 old
+  old=$(git show "$base:$lockFile" 2>/dev/null) || old='{}'
+  lock_json | jq -r --argjson o "$old" '
+    def pairs: [.vmTests // {} | to_entries[] | .key as $g | .value[] | {g: $g, d: (split("@")[1] // .)}];
+    ($o | pairs) as $a | pairs as $b
+    | ([$a[].d] | unique) as $da | ([$b[].d] | unique) as $db
+    | (($da - $db) + ($db - $da)) as $changed
+    | ($a + $b)[] | select(.d as $d | any($changed[]; . == $d)) | .g' | sort -u
 }
 
 # --- test (CI) --------------------------------------------------------------
@@ -700,6 +717,7 @@ main() {
     _lock) lock_pins ;;
     _chart-images-new) chart_images new ;;
     _migrate) migrate ;;
+    _image-tests) image_tests "${2:-HEAD}" ;;
     *) echo "usage: update [list | apply <unit id> | test <checks> | land <results dir> | vm-images | chart-images | fix]" >&2; exit 2 ;;
   esac
 }

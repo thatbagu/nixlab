@@ -54,12 +54,12 @@ mkTool {
     remote() {
       local host=$1 cmd=$2
       if [[ $dry == 1 ]]; then echo "would run, over SSH as $user@$host:"; echo "  $cmd"; return 0; fi
-      $SSH "''${ssh_opts[@]}" "$user@$host" "$cmd"
+      on "$host" "$cmd"
     }
     master=""
     the_master() {
       [[ -z "$master" ]] || return 0
-      [[ ''${#masters[@]} -gt 0 ]] || { echo "vars.nix has no master." >&2; exit 1; }
+      [[ ''${#masters[@]} -gt 0 ]] || { echo "vars.nix has no master: set master = true on a node (nodes.<name>.master)." >&2; exit 1; }
       if [[ $dry == 1 ]]; then master=''${masters[0]}; return 0; fi
       master=$(first_master) || { echo "No master answered over SSH (''${masters[*]}): can't reach the cluster." >&2; exit 1; }
     }

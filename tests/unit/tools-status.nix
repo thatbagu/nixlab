@@ -13,7 +13,7 @@
   variants,
 }:
 
-{
+testLib.withFishLogin [ "tool-status" "tool-logs" "tool-ca" ] {
   # nix run .#status with nodes (the test vars): a node with continuous
   # deploys shows its last deployed commit, one without shows nothing more.
   tool-status =
@@ -37,7 +37,7 @@
         esac
       '';
       ssh = pkgs.writeShellScriptBin "fake-ssh" ''
-        cmd="''${@: -1}"; host="''${@: -2:1}"
+        cmd="$(${testLib.sshCommand} "''${@: -1}")"; host="''${@: -2:1}"
         case "$cmd" in
           *nixos-upgrade*)
             printf 'success Thu 2026-11-26 03:30:00 UTC\n0\n'

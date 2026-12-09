@@ -73,8 +73,103 @@ let
     backup
     restore
     ;
+  # The node's commands, each recording how it was called in
+  # $HOME/node.log ("sudo " before the command sudo ran); the node has no
+  # backup unit for nc.
+  nodeCommands = pkgs.symlinkJoin {
+    name = "fake-node";
+    paths =
+      map
+        (
+          c:
+          pkgs.writeShellScriptBin c ''
+            { printf '%s' ${c}; printf ' [%s]' "$@"; echo; } >> "$HOME/node.log"
+            [ "$*" != "cat nixlab-backup-nc.service" ] || exit 1
+          ''
+        )
+        [
+          "kubectl"
+          "systemctl"
+          "nixlab-backup-now"
+          "nixlab-restore"
+          "nixlab-restore-app"
+        ]
+      ++ [
+        (pkgs.writeShellScriptBin "sudo" ''printf 'sudo ' >> "$HOME/node.log"; exec "$@"'')
+      ];
+  };
+  # Runs what it's sent on that node (with bash, as a login shell bash).
+  runningSsh = pkgs.writeShellScriptBin "fake-ssh" ''
+    exec env -i HOME="$HOME" PATH="${nodeCommands}/bin:$PATH" ${pkgs.bash}/bin/bash -c "''${*: -1}"
+  '';
 in
-{
+testLib.withFishLogin [ "tool-backup-restore-run" ] {
+  # nixlab backup and restore for real, against that node: what runs there,
+  # each argument as the tool meant it.
+  tool-backup-restore-run = testLib.mkSandboxTest {
+    name = "backup-restore-run";
+    runtimeInputs = [
+      backup
+      restore
+    ];
+    setup = "mkdir repo && cd repo && touch flake.nix vars.nix && export NIXLAB_APPS_DATA=${data} NIXLAB_SSH=${runningSsh}/bin/fake-ssh";
+    steps = [
+      {
+        desc = "backup: an app on Kubernetes, each of its volumes";
+        succeed = ''
+          nixlab-backup notes > out 2>&1 || { cat out; exit 1; }
+          grep -x 'sudo nixlab-backup-now \[notes/notes-data\]' $HOME/node.log
+          grep -x 'sudo nixlab-backup-now \[notes/notes-dumps\]' $HOME/node.log
+        '';
+      }
+      {
+        desc = "backup: a native app, its backup unit started";
+        succeed = ''
+          : > $HOME/node.log
+          nixlab-backup kuma > out 2>&1 || { cat out; exit 1; }
+          grep -x 'systemctl \[cat\] \[nixlab-backup-kuma.service\]' $HOME/node.log
+          grep -x 'sudo systemctl \[start\] \[nixlab-backup-kuma.service\]' $HOME/node.log
+        '';
+      }
+      {
+        desc = "backup: a native app without a backup unit: said so, its exit status 3, nothing started";
+        succeed = ''
+          : > $HOME/node.log
+          status=0; nixlab-backup nc > out 2>&1 || status=$?
+          [ "$status" = 3 ]
+          grep -F 'nc has no backups on tmaster' out
+          if grep -F start $HOME/node.log; then exit 1; fi
+        '';
+      }
+      {
+        desc = "restore: an app on Kubernetes, each volume, as of a time";
+        succeed = ''
+          : > $HOME/node.log
+          nixlab-restore --yes --as-of 2026-12-01T03:00:00Z notes > out 2>&1 || { cat out; exit 1; }
+          grep -x 'sudo nixlab-restore \[notes/notes-data\] \[--yes\] \[--as-of\] \[2026-12-01T03:00:00Z\]' $HOME/node.log
+          grep -x 'sudo nixlab-restore \[notes/notes-dumps\] \[--yes\] \[--as-of\] \[2026-12-01T03:00:00Z\]' $HOME/node.log
+        '';
+      }
+      {
+        desc = "restore: a native app on its node";
+        succeed = ''
+          : > $HOME/node.log
+          nixlab-restore --yes kuma > out 2>&1 || { cat out; exit 1; }
+          grep -x 'sudo nixlab-restore-app \[kuma\]' $HOME/node.log
+        '';
+      }
+      {
+        desc = "restore --db on Kubernetes: the request in its dumps (the inner command one argument, its $PATH for the container), then the app restarts";
+        succeed = ''
+          : > $HOME/node.log
+          nixlab-restore --yes --db notes > out 2>&1 || { cat out; exit 1; }
+          grep -xF 'sudo kubectl [--kubeconfig] [/etc/rancher/k3s/k3s.yaml] [-n] [notes] [exec] [deploy/notes] [-c] [notes] [--] [/bin/sh] [-c] [PATH=/run/current-system/sw/bin:$PATH; touch /dumps/restore]' $HOME/node.log
+          grep -xF 'sudo kubectl [--kubeconfig] [/etc/rancher/k3s/k3s.yaml] [-n] [notes] [rollout] [restart] [deploy/notes]' $HOME/node.log
+        '';
+      }
+    ];
+  };
+
   tool-backup-restore = testLib.mkSandboxTest {
     name = "backup-restore";
     runtimeInputs = [

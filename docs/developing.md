@@ -27,8 +27,9 @@ nixlab render                                    # in the lab's dev shell: the m
 | `flake.nix` | `lib.mkFlake`, `lib.mkNixlab`, `lib.mkTools`, the template, the checks |
 | `lib/` | the shared library, given to every part as `nixlab`: `nodes`, `priorities`, `oci` (a NixOS app as a container image booting systemd), `catalog`, the app helpers (`apps/`: `web-app.nix`, `app.nix`, `compose-app.nix`, `chart-app.nix`, `database.nix`, and what they share). `build/` holds what assembles a lab rather than what's in it: `mk-nixlab.nix`, `mk-flake.nix` and `apps-data.nix` (what the tools know about the apps) |
 | `modules/nixos/` | what runs on the nodes: `base/` on every node (`node.nix`, the entry point; packages, SOPS, impermanence, disks, encryption, upgrades), `cluster/` k3s and the master's side of the cluster (its bootstrap, the handover to GitOps, its node commands), `native/` the gateway, VPN, monitoring and apps without Kubernetes, `extras/` NAS, power, Tailscale and the tunnel |
-| `modules/k8s/` | the Kubernetes render, as nixidy modules: the platform (`platform/`), the built-in apps (`apps/`), the catalog's wiring, the GitOps engines, network stacks and gateways (`backends/`), the Secrets' declarations (`secrets/`) |
-| `pins/` | every version nixlab pins, in two files like `flake.nix` and `flake.lock`: `default.nix`, what to run (images by tag and digest, read as `nixlab.images.<name>`; Helm charts by version, named `"<repo>/<chart>"`, read as `charts.<repo>.<chart>`; the charts' own images; the VM tests' fixtures; the Gateway API release), and `lock.json`, what follows from it (chart and release hashes, the VM tests' preloaded images by digest), written by `nix run .#fix` |
+| `modules/k8s/` | the Kubernetes render, as nixidy modules: the platform (`platform/`), the built-in apps (`apps/`), the GitOps engines, network stacks and gateways (`backends/`), the Secrets' declarations (`secrets/`) |
+| `modules/apps/` | the app wiring that isn't tied to one runtime: the catalog's wiring (`catalog.nix`) and the runtime switch (`handover/`: the names and scripts in `default.nix`, given to every part as `nixlab.handover`; the platform's side in `app.nix`) |
+| `pins/` | every version nixlab pins, in two files like `flake.nix` and `flake.lock`: `default.nix`, what to run (images by tag and digest, read as `nixlab.images.<name>`; Helm charts by version, named `"<repo>/<chart>"`, read as `charts.<repo>.<chart>`; the charts' own images; the VM tests' fixtures; the Gateway API release), and `lock.json`, what follows from it (chart and release hashes, the VM tests' preloaded images by digest), written by `nix run .#fix`; plus `gateway-api.yaml`, upstream's `standard-install.yaml` of that release as is (also written by `nix run .#fix`; the `pins` check compares it with the lock's hash), committed because the render parses it: its CRDs get the render's transforms (an earlier sync wave, never pruned) |
 | `modules/vars/` | the typed `vars.nix` settings (`options.nix`), the settings derived from them for both sides, and the checks across settings (`derived.nix`) and the Settings Reference generator |
 | `catalog/` | the app catalog: one data file per app, and the page generator |
 | `tools/` | the `nixlab` commands (one `writeShellApplication` each), `nixlab.sh`, the `nixlab` command itself (`cli.nix`) and the local VM (`local-vm.nix`) |
@@ -64,17 +65,21 @@ A lab is assembled in one place: `lib/build/mk-nixlab.nix` evaluates the user's 
 
 ## Adding an app to the catalog
 
+**Start with `nix run .#new -- catalog-app <name>`:** it writes the entry with every field, its image's stub in `pins/default.nix`, its CHANGELOG line and its place in `vm-catalog-1`. Each decision is a `# TODO(new): <field>:` line; the build refuses the entry, naming them, until none is left ([Writing a catalog entry](./catalog-entries.md#start-with-nix-run-new)). Then `nix run .#fix`.
+
 A catalog app is one data file, `catalog/<name>.nix`, in the format [Writing a catalog entry](./catalog-entries.md) describes (and `catalog/default.nix` sums up). Prefer an app with a good NixOS module in nixpkgs for its `native` side; give it a `kubernetes` side (its official image or upstream chart) with the same defaults, or leave that out and it runs on Kubernetes only as a NixOS image its users opt into (`apps.<name>.nixosImage`, `lib/oci.nix`).
 
 - **Values are defaults:** the user's `apps.<name>.native` and `apps.<name>.kubernetes` are merged over the entry's sides, so write them plainly, with the security-relevant defaults set on both (and listed in `parity`).
 - **Settings are nixlab's:** `settings` (typed options) only for what nixlab does for the app on both sides (Forgejo's mirrors, Nextcloud's `dataSize`); app knobs stay in the sides.
-- **The wiring** (settings, runtimes, the platform's part on Kubernetes, unknown names refused, overrides for the other side warned about) is `modules/k8s/catalog.nix`, the machinery `lib/catalog.nix`; the common settings' types are in `modules/vars/options.nix` (`apps`).
+- **The wiring** (settings, runtimes, the platform's part on Kubernetes, unknown names refused, overrides for the other side warned about) is `modules/apps/catalog.nix`, the machinery `lib/catalog.nix`; the common settings' types are in `modules/vars/options.nix` (`apps`).
 - **Test it:** add it to a `vm-catalog-*` test's `apps` list in `tests/vm/default.nix` (it comes up, answers over HTTPS through the gateway, and again after a restart). The `catalog` check verifies every entry is complete, `catalog-parity` that both sides' defaults match.
 - **Regenerate the page:** `nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md`.
 
 ## Adding a platform service
 
-Platform services are nixidy modules in `modules/k8s/platform/<area>/`, imported in `modules/k8s/nixidy.nix`:
+Platform services are nixidy modules in `modules/k8s/platform/<area>/`, imported in `modules/k8s/nixidy.nix`.
+
+**Start with `nix run .#new -- platform-service <name> [--area core|dns]`:** it writes `modules/k8s/platform/<area>/<name>.nix` (its image through `nixlab.webApp`, a route, resources; a chart instead is a comment away), imports it, declares its switch (`<name>.enable` in `modules/vars/options.nix`, off by default, on its Settings Reference page in `modules/vars/doc.nix`, read as `vars.features.<name>` from `derived.nix`), and adds its image's stub to `pins/default.nix` and its CHANGELOG line. Each decision is a `# TODO(new): <field>:` line: the render refuses the module and its switch, naming them, until none is left. Then `nix run .#fix`. The rest of this list is what a service may need beyond that:
 
 - Pin its chart in `pins/default.nix` (`charts."<repo>/<chart>" = { repo; version; };`), then `nix run .#fix` writes its hash into `pins/lock.json`.
 - Put it behind a switch (`vars.features.<name>`), so it can be turned off and its secrets aren't generated when it is.
@@ -83,7 +88,7 @@ Platform services are nixidy modules in `modules/k8s/platform/<area>/`, imported
 - If it needs state on the nodes, add the paths to `modules/nixos/base/impermanence/`.
 - An image nixlab runs goes in `pins/default.nix` (`images.<name>`, by tag and digest), read as `nixlab.images.<name>`: never a literal elsewhere (the `pins` check fails on one).
 - A chart's own images run by digest too: `nix run .#fix` pins each image the renders have without one in `pins/default.nix` (`images.<name> = { ref; from = "chart:<chart>"; }`), and every render gets it with its digest (`pinChartImages` in `lib/images.nix`). After adding or changing a chart, run it; the `chart-images` check fails, naming the images, until you do. An image whose component compares its pods' images with its own tag as strings (Longhorn's manager) can't take a digest: it runs by tag (`byDigest = false`, with `why`).
-- The VM tests have no internet: `nix run .#fix` also writes each test's preloaded images into `pins/lock.json` (`vmTests`, each digest's hash in `images`).
+- The VM tests have no internet: `nix run .#fix` also writes each test's preloaded images into `pins/lock.json` (`vmTests`, each digest's hash in `images`), taken from its render (`tests/vm/preloads.nix`), so a new service's images reach the tests by themselves.
 
 Where nixlab offers alternatives (GitOps engine, network stack, gateway), each implements the same interface in its own directory, and a test checks every implementation provides all of it: see [Architecture: Choices behind one interface](./architecture.md#choices-behind-one-interface). The core services, which run on Kubernetes or natively, follow the same pattern across the two runtimes in `modules/core/<service>/` (DNS and the status page so far): see [Core services behind one interface](./architecture.md#core-services-behind-one-interface).
 
@@ -107,6 +112,6 @@ nix shell nixpkgs#mdbook nixpkgs#mdbook-mermaid --command mdbook serve docs
 
 - **Two levels:** the Guide is for running a lab (what to type, what you get); Advanced is for changing nixlab or understanding it (how it works, every option). A topic often has a page in each, at its own depth: link across rather than mixing the two on one page.
 - **Links are checked:** CI builds the site and checks every internal link and anchor (`lint`). Link to a folder's `README.md` page as `index.md` (mdBook publishes it as `index.html`).
-- **Generated pages** (`cli.md`, `catalog.md`, `options/`) say so in their first lines, with the command that regenerates them. A check fails when they're out of date.
+- **Generated pages** (`cli.md`, `catalog.md`, `alerts.md`, `options/`) say so in their first lines, with the command that regenerates them. A check fails when they're out of date.
 - **Procedures go into tools.** If a page needs several manual steps, that's a missing command or option: write the tool, and keep the page short.
 - Keep page file names stable: code, error messages and other sites link to them.

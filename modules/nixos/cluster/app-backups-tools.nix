@@ -276,7 +276,7 @@ rec {
       done
       [[ -n "$asOf" ]] || { echo "usage: nixlab-restore-all --as-of <time> [--yes]" >&2; exit 2; }
       mapfile -t volumes < <(kubectl get replicationsources -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}')
-      [[ ''${#volumes[@]} -gt 0 ]] || { echo "No volumes with per-app backups (ReplicationSources) yet." >&2; exit 1; }
+      [[ ''${#volumes[@]} -gt 0 ]] || { echo "No volumes with per-app backups (ReplicationSources) yet: turn them on in vars.nix (backups.apps.enable, with an S3 target)." >&2; exit 1; }
       echo "Restoring, each as it was before $asOf: ''${volumes[*]}, then the databases (nixlab.database) from their dumps"
       if [[ $yes != 1 ]]; then
         read -r -p "Their current contents are replaced. Type yes to continue: " answer

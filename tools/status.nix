@@ -33,7 +33,7 @@ let
   routes = import ./routes-table.nix { inherit pkgs appsData; };
   # The catalog's apps and where each runs (from vars.nix: shown even when no
   # node answers).
-  catalog = import ../modules/k8s/catalog.nix {
+  catalog = import ../modules/apps/catalog.nix {
     inherit lib extraCatalog;
     userVars = vars;
   };
@@ -120,7 +120,7 @@ mkTool {
     ${cluster.shell}
     ${wakeHelpers}
     section() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
-    [[ ''${#masters[@]} -gt 0 ]] || { echo "No masters in vars.nix." >&2; exit 1; }
+    [[ ''${#masters[@]} -gt 0 ]] || { echo "No masters in vars.nix: set master = true on a node (nodes.<name>.master)." >&2; exit 1; }
 
     ${lib.optionalString (catalogLines != [ ]) ''
         section "Catalog apps"
@@ -159,7 +159,7 @@ mkTool {
           printf '%-14s isolation refused %s connection(s) in the last hour: journalctl -t ulogd on it shows them\n' "" "$blocked"
         fi
         # The runtime switch's last word on this node, per app and step
-        # (lib/handover.nix): waiting, held, failed, conflict, retired, ...
+        # (modules/apps/handover): waiting, held, failed, conflict, retired, ...
         while read -r _ app role state detail; do
           if [[ -n "$app" && "$state" != ok ]]; then printf '%-14s handover: %s %s %s %s\n' "" "$app" "$role" "$state" "$detail"; fi
         done < <(grep '^handover ' <<<"$out" || true)
@@ -209,7 +209,7 @@ mkTool {
       section "Longhorn volumes: not healthy"
       rows '!/healthy|detached +unknown/' "all healthy" -n longhorn-system get volumes.longhorn.io --no-headers -o custom-columns='NAME:.metadata.name,STATE:.status.state,ROBUSTNESS:.status.robustness'
     fi
-    # The runtime switch (lib/handover.nix): a takeover waiting or failing
+    # The runtime switch (modules/apps/handover): a takeover waiting or failing
     # in an app's pod, a retire Job not done.
     section "Handovers in progress"
     rows '$3 != "<none>" || $4 != "<none>" { print "takeover " $1 "/" $2 ": " ($3 != "<none>" ? "waiting for its data since " $3 : $4) }' "no takeover waiting" get pods -A -l nixlab.dev/handover=take-over --no-headers -o custom-columns='NS:.metadata.namespace,POD:.metadata.name,RUNNING:.status.initContainerStatuses[?(@.name=="nixlab-handover")].state.running.startedAt,WAITING:.status.initContainerStatuses[?(@.name=="nixlab-handover")].state.waiting.reason'

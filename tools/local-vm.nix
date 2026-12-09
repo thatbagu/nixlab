@@ -81,7 +81,9 @@ let
     vm
     ;
 in
-assert lib.assertMsg (masterName != null) "nix run .#vm: no master in vars.nix nodes";
+assert lib.assertMsg (
+  masterName != null
+) "nix run .#vm: no master in vars.nix nodes: set master = true on one (nodes.<name>.master)";
 pkgs.writeShellApplication {
   name = "nixlab-vm";
   text = ''

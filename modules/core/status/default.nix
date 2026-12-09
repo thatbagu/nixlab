@@ -13,23 +13,31 @@
 # Every implementation provides (a test checks each does):
 #   name       what it's called in messages
 #   enable     { derived, userVars } -> whether Gatus runs
-#   monitored  { derived, nixidy, userVars } -> the apps it monitors, in the
-#              page's order: [{ app; host; group; target; }] (target:
-#              host:port, where this runtime reaches the app; group: the
-#              page's group, or null for none)
+#   monitored  { derived, nixidy, userVars } -> the apps it monitors, in
+#              any order: [{ app; host; namespace; target; }] (target:
+#              host:port, where this runtime reaches the app; namespace: the
+#              app's: its name, unless it sets `namespace`)
 #   web        where Gatus listens: { port; address?; }
-#   header     the page's header, or null for Gatus' own
+#
+# How the page looks is decided here, not by a runtime, so the two can't
+# drift: one group per namespace (the one grouping of apps both runtimes
+# know, and yours: apps you put in one namespace are shown together), sorted by
+# host (each monitor's name on the page, so it reads alphabetically), under
+# the header "Status" (the title, in the browser's tab, names the lab).
 #
 # `for` puts the shared values together (the interface's other side: what
 # both runtimes' Gatus is given):
 #   enable, host, exposure, title
 #                  whether it runs; where it's served (status.<domain>) and
 #                  to whom (statusPage.exposure); the page's title
-#   endpoints      [{ app; host; group; target; healthPath; url; }]: each
-#                  monitored app, checked at its health path (the app's
+#   endpoints      [{ app; host; namespace; group; target; healthPath;
+#                  url; }]: each monitored app, by host, in its namespace's
+#                  group, checked at its health path (the app's
 #                  `healthcheck`, "/" by default)
-#   gatus          Gatus' settings: web, ui, an endpoint per app, each
-#                  checked every minute for a connection and a status < 400
+#   header         the page's header
+#   gatus          Gatus' settings: web, ui (title, header), an endpoint per
+#                  app, each checked every minute for a connection and a
+#                  status < 400
 # (No alerting: the page only shows. Alerts are monitoring's:
 # modules/core/monitoring.)
 { lib }:
@@ -44,7 +52,6 @@ rec {
     "enable"
     "monitored"
     "web"
-    "header"
   ];
   selected = derived: implementations.${if derived.kube then "kubernetes" else "native"};
 
@@ -55,20 +62,26 @@ rec {
     title = "${userVars.domain}: status";
   };
 
+  # The page's look, the same on both runtimes: grouped by namespace, by host
+  # (then app), under "Status".
+  header = "Status";
+  arrange =
+    monitored:
+    lib.sort (a: b: if a.host != b.host then a.host < b.host else a.app < b.app) (
+      map (m: m // { group = m.namespace; }) monitored
+    );
+
   # An app's monitor: a refused or timed-out connection has status 0, so
   # check it connected.
-  gatusEndpoint =
-    e:
-    {
-      name = e.host;
-      inherit (e) url;
-      interval = "1m";
-      conditions = [
-        "[CONNECTED] == true"
-        "[STATUS] < 400"
-      ];
-    }
-    // lib.optionalAttrs (e.group != null) { inherit (e) group; };
+  gatusEndpoint = e: {
+    name = e.host;
+    inherit (e) url group;
+    interval = "1m";
+    conditions = [
+      "[CONNECTED] == true"
+      "[STATUS] < 400"
+    ];
+  };
 
   # The shared values, for the settings (derived: the evaluated settings'
   # _nixlab.derived; userVars: the typed settings) and the render (nixidy:
@@ -92,12 +105,13 @@ rec {
           inherit healthPath;
           url = "http://${m.target}${healthPath}";
         }
-      ) (impl.monitored { inherit derived nixidy userVars; });
+      ) (arrange (impl.monitored { inherit derived nixidy userVars; }));
       inherit (page userVars) host exposure title;
     in
     {
-      inherit (impl) name web header;
+      inherit (impl) name web;
       inherit
+        header
         endpoints
         host
         exposure
@@ -106,10 +120,7 @@ rec {
       enable = impl.enable { inherit derived userVars; };
       gatus = {
         inherit (impl) web;
-        ui = {
-          inherit title;
-        }
-        // lib.optionalAttrs (impl.header != null) { inherit (impl) header; };
+        ui = { inherit title header; };
         endpoints = map gatusEndpoint endpoints;
       };
     };

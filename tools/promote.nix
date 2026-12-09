@@ -85,7 +85,7 @@ mkTool {
     keys=() hosts=() addrs=() fresh=()
     for t in "''${targets[@]}"; do
       key=$(jq -r --arg n "$t" 'to_entries | map(select(.key == $n or .value.hostname == $n)) | first | .key // empty' <<<"$nodes")
-      [[ -n "$key" ]] || die "$t isn't a node in $file."
+      [[ -n "$key" ]] || die "$t isn't a node in $file: name one of $(jq -r 'keys | join(", ")' <<<"$nodes")."
       for k in "''${keys[@]}"; do [[ $k != "$key" ]] || continue 2; done
       keys+=("$key")
       hosts+=("$(jq -r --arg k "$key" '.[$k].hostname' <<<"$nodes")")

@@ -12,6 +12,7 @@
   mkTool,
   install,
   installerImage,
+  remoteShell,
   ...
 }:
 
@@ -86,7 +87,7 @@ mkTool {
       '') vars.nodes
     )}
     esac
-    [[ -n $hostname ]] || { echo "No node \"$node\" in vars.nix." >&2; exit 1; }
+    [[ -n $hostname ]] || { echo "No node \"$node\" in vars.nix: name one of ${lib.concatStringsSep ", " (lib.attrNames vars.nodes)}." >&2; exit 1; }
     # A new cluster replaces the only master's: anywhere else it would roll a
     # live cluster's data back to the backups' time.
     if [[ $newCluster == 1 && ! ( $master == 1 && ${toString (lib.length masters)} -le 1 ) ]]; then
@@ -104,9 +105,25 @@ mkTool {
     user=${lib.escapeShellArg vars.username}
     # NIXLAB_SSH: a stand-in for ssh (the tests).
     SSH=''${NIXLAB_SSH:-ssh}
-    ssh_node=("$SSH" -o BatchMode=yes -o ConnectTimeout=8 "$user@$address")
-    ssh_root=("$SSH" -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "root@$address")
-    ssh_master=("$SSH" -o BatchMode=yes -o ConnectTimeout=8 "$user@$otherAddress")
+    ${remoteShell}
+    # ssh_to [-o <option>]... <destination> <command>...: the command (its
+    # words joined, as ssh would) run there under bash, whatever the login
+    # shell (remote_line).
+    ssh_to() {
+      local opts=()
+      while [[ $1 == -o ]]; do opts+=("$1" "$2"); shift 2; done
+      local dest=$1; shift
+      "$SSH" -o BatchMode=yes -o ConnectTimeout=8 "''${opts[@]}" "$dest" "$(remote_line "$*")"
+    }
+    fresh=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null)
+    # The node; the node as the installer (root, a new host key); another
+    # master; the node serving the installer over the network; the node once
+    # reinstalled (a new host key).
+    ssh_node() { ssh_to "$user@$address" "$@"; }
+    ssh_root() { ssh_to "''${fresh[@]}" "root@$address" "$@"; }
+    ssh_master() { ssh_to "$user@$otherAddress" "$@"; }
+    ssh_server() { ssh_to "$user@$serverAddress" "$@"; }
+    ssh_new() { ssh_to "''${fresh[@]}" "$user@$address" "$@"; }
     img=${installerImage}
     entry="nixlab-installer"
 
@@ -139,12 +156,12 @@ mkTool {
       exit 0
     fi
 
-    "''${ssh_node[@]}" true || { echo "Can't reach $user@$address over SSH." >&2; exit 1; }
-    [[ -n $other ]] && { "''${ssh_master[@]}" true || { echo "Can't reach the master $other ($otherAddress) over SSH." >&2; exit 1; }; }
+    ssh_node true || { echo "Can't reach $user@$address over SSH." >&2; exit 1; }
+    [[ -n $other ]] && { ssh_master true || { echo "Can't reach the master $other ($otherAddress) over SSH." >&2; exit 1; }; }
     ${lib.optionalString k8s.layers.longhorn ''
       # The Longhorn cleanup at the end runs on that master: check now, before
       # anything is erased, that it has it (it comes with this nixlab version).
-      if [[ -n $other ]] && ! "''${ssh_master[@]}" command -v nixlab-longhorn-reset-node >/dev/null 2>&1; then
+      if [[ -n $other ]] && ! ssh_master command -v nixlab-longhorn-reset-node >/dev/null 2>&1; then
         echo "$other doesn't have nixlab-longhorn-reset-node yet: deploy this nixlab version to it first." >&2
         exit 1
       fi
@@ -157,18 +174,17 @@ mkTool {
     fi
 
     echo "==> Checking $node can boot the installer"
-    "''${ssh_node[@]}" bash -s <<EOF
+    ssh_node bash -s <<EOF
     set -euo pipefail
     [[ -f /boot/grub/grub.cfg ]] || { echo "$node doesn't boot with GRUB (no /boot/grub/grub.cfg)." >&2; exit 1; }
     [[ -d /persist ]] || { echo "$node has no /persist." >&2; exit 1; }
     sudo nix-store --realise ${grub} >/dev/null
     EOF
     # GRUB reads /persist only if it isn't encrypted (LUKS).
-    if "''${ssh_node[@]}" sudo ${grub}/bin/grub-probe --target=abstraction /persist | grep -q cryptodisk; then
+    if ssh_node sudo ${grub}/bin/grub-probe --target=abstraction /persist | grep -q cryptodisk; then
       netboot=1
       [[ -n $server ]] || { echo "$node is encrypted, and there's no other node to serve its installer from." >&2; exit 1; }
-      ssh_server=("$SSH" -o BatchMode=yes -o ConnectTimeout=8 "$user@$serverAddress")
-      "''${ssh_server[@]}" true || { echo "Can't reach $server ($serverAddress), which would serve the installer." >&2; exit 1; }
+      ssh_server true || { echo "Can't reach $server ($serverAddress), which would serve the installer." >&2; exit 1; }
       echo "    $node is encrypted: its installer comes over the network from $server"
     else
       netboot=0
@@ -177,7 +193,7 @@ mkTool {
     ${lib.optionalString appBackups ''
         if [[ $newCluster == 1 ]]; then
           echo "==> Backing up every volume before the old cluster goes"
-          "''${ssh_node[@]}" bash -s <<'EOF'
+          ssh_node bash -s <<'EOF'
       set -euo pipefail
       K="sudo k3s kubectl"
       # Fresh dumps of the databases (nixlab.database) first: their dumps
@@ -195,29 +211,29 @@ mkTool {
           # The new cluster backs its fresh, empty volumes up within minutes:
           # restore as of now, not the latest backup.
           asOf=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          volumes=$("''${ssh_node[@]}" sudo k3s kubectl get replicationsources -A --no-headers | wc -l)
+          volumes=$(ssh_node sudo k3s kubectl get replicationsources -A --no-headers | wc -l)
           echo "    backed up $volumes volume(s); they'll be restored as of $asOf"
         fi
     ''}
     if [[ $netboot == 1 ]]; then
       echo "==> Serving the installer from $server (about 500 MB)"
       # iPXE can't resolve .local names: the server's address on the LAN.
-      serverIp=$("''${ssh_server[@]}" ip -4 route get 1.1.1.1 | grep -o 'src [0-9.]*' | cut -d' ' -f2)
+      serverIp=$(ssh_server ip -4 route get 1.1.1.1 | grep -o 'src [0-9.]*' | cut -d' ' -f2)
       cleanup_server() {
-        "''${ssh_server[@]}" bash -s <<'EOF' || true
+        ssh_server bash -s <<'EOF' || true
     sudo systemctl stop nixlab-netboot 2>/dev/null
     sudo nixos-firewall-tool reset 2>/dev/null
     sudo rm -rf /persist/nixlab-netboot
     EOF
       }
       trap cleanup_server EXIT
-      "''${ssh_server[@]}" sudo mkdir -p /persist/nixlab-netboot
+      ssh_server sudo mkdir -p /persist/nixlab-netboot
       for f in bzImage initrd; do
-        "''${ssh_server[@]}" "sudo tee /persist/nixlab-netboot/$f >/dev/null" < "$img/$f"
+        ssh_server "sudo tee /persist/nixlab-netboot/$f >/dev/null" < "$img/$f"
       done
       printf '#!ipxe\nkernel http://%s:${netbootPort}/bzImage %s\ninitrd http://%s:${netbootPort}/initrd\nboot\n' \
-        "$serverIp" "$(cat "$img/cmdline")" "$serverIp" | "''${ssh_server[@]}" "sudo tee /persist/nixlab-netboot/boot.ipxe >/dev/null"
-      "''${ssh_server[@]}" bash -s <<'EOF'
+        "$serverIp" "$(cat "$img/cmdline")" "$serverIp" | ssh_server "sudo tee /persist/nixlab-netboot/boot.ipxe >/dev/null"
+      ssh_server bash -s <<'EOF'
     set -euo pipefail
     sudo nix-store --realise ${python} >/dev/null
     sudo nixos-firewall-tool open tcp ${netbootPort}
@@ -233,8 +249,8 @@ mkTool {
           ''';
         }")
       echo "==> Adding a one-time network boot entry"
-      "''${ssh_node[@]}" "sudo mkdir -p /boot/EFI/nixlab-ipxe && sudo tee /boot/EFI/nixlab-ipxe/ipxe.efi >/dev/null" < "$ipxe/ipxe.efi"
-      "''${ssh_node[@]}" bash -s <<'EOF'
+      ssh_node "sudo mkdir -p /boot/EFI/nixlab-ipxe && sudo tee /boot/EFI/nixlab-ipxe/ipxe.efi >/dev/null" < "$ipxe/ipxe.efi"
+      ssh_node bash -s <<'EOF'
     set -euo pipefail
     sudo nix-store --realise ${efibootmgr} >/dev/null
     E=${efibootmgr}/bin/efibootmgr
@@ -250,13 +266,13 @@ mkTool {
     EOF
     else
     echo "==> Copying the installer to $node (about 500 MB)"
-    "''${ssh_node[@]}" sudo mkdir -p /persist/nixlab-installer
+    ssh_node sudo mkdir -p /persist/nixlab-installer
     for f in bzImage initrd; do
-      "''${ssh_node[@]}" "sudo tee /persist/nixlab-installer/$f >/dev/null" < "$img/$f"
+      ssh_node "sudo tee /persist/nixlab-installer/$f >/dev/null" < "$img/$f"
     done
 
     echo "==> Adding the one-time GRUB entry"
-    "''${ssh_node[@]}" bash -s -- "$(cat "$img/cmdline")" <<'EOF'
+    ssh_node bash -s -- "$(cat "$img/cmdline")" <<'EOF'
     set -euo pipefail
     cmdline=$1
     G=${grub}/bin
@@ -289,37 +305,38 @@ mkTool {
     fi
 
     echo "==> Rebooting $node into the installer"
-    "''${ssh_node[@]}" sudo systemctl reboot || true
+    ssh_node sudo systemctl reboot || true
     for _ in $(seq 120); do
-      [[ $("''${ssh_root[@]}" hostname 2>/dev/null) == nixlab-installer ]] && break
+      [[ $(ssh_root hostname 2>/dev/null) == nixlab-installer ]] && break
       sleep 10
     done
-    [[ $("''${ssh_root[@]}" hostname 2>/dev/null) == nixlab-installer ]] || {
+    [[ $(ssh_root hostname 2>/dev/null) == nixlab-installer ]] || {
       echo "The installer didn't come up within 20 minutes. $node reboots back into NixOS by itself (or power-cycle it)." >&2
       exit 1
     }
-    "''${ssh_root[@]}" touch /run/nixlab-keep
+    ssh_root touch /run/nixlab-keep
 
     ${lib.optionalString (!(k8s.k3s.stableNodePasswords or false)) ''
       if [[ -n $other ]]; then
         echo "==> Forgetting $node's k3s node password, so it can rejoin"
-        "''${ssh_master[@]}" sudo k3s kubectl -n kube-system delete secret "$hostname.node-password.k3s" --ignore-not-found >/dev/null
+        ssh_master sudo k3s kubectl -n kube-system delete secret "$hostname.node-password.k3s" --ignore-not-found >/dev/null
       fi
     ''}
 
     echo "==> Installing"
-    ${install}/bin/nixlab-install "$node" "root@$address" --phases disko,install,reboot --yes \
+    # (NIXLAB_INSTALL: the tests' stand-in.)
+    "''${NIXLAB_INSTALL:-${install}/bin/nixlab-install}" "$node" "root@$address" --phases disko,install,reboot --yes \
       --ssh-option StrictHostKeyChecking=no --ssh-option UserKnownHostsFile=/dev/null
 
     echo "==> Waiting for $node to rejoin"
-    ssh_new=("$SSH" -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "$user@$address")
-    for _ in $(seq 90); do "''${ssh_new[@]}" true 2>/dev/null && break; sleep 10; done
-    "''${ssh_new[@]}" true 2>/dev/null || {
+    for _ in $(seq 90); do ssh_new true 2>/dev/null && break; sleep 10; done
+    ssh_new true 2>/dev/null || {
       echo "$node isn't reachable over SSH 15 minutes after installing: check its console (a disk or boot problem?). Nothing else was changed." >&2
       exit 1
     }
     if [[ -n $other ]]; then
-      ready() { [[ $("''${ssh_master[@]}" sudo k3s kubectl get node "$hostname" -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null) == True ]]; }
+      # (The jsonpath quoted for the node's bash too: ssh_to joins the words.)
+      ready() { [[ $(ssh_master sudo k3s kubectl get node "$hostname" -o "'jsonpath={.status.conditions[?(@.type==\"Ready\")].status}'" 2>/dev/null) == True ]]; }
       for _ in $(seq 60); do ready && break; sleep 10; done
       ready || {
         echo "$node didn't get Ready within 10 minutes (on it: journalctl -u k3s). Its old Longhorn disk is left as it was; once it's Ready, on $other: sudo nixlab-longhorn-reset-node $hostname --yes" >&2
@@ -327,21 +344,21 @@ mkTool {
       }
       ${lib.optionalString k8s.layers.longhorn ''
         echo "==> Longhorn: forgetting $node's old disk"
-        "''${ssh_master[@]}" sudo nixlab-longhorn-reset-node "$hostname" --yes
+        ssh_master sudo nixlab-longhorn-reset-node "$hostname" --yes
       ''}
     fi
 
     if [[ $newCluster == 1 ]]; then
       echo "==> Waiting for the new cluster"
-      for _ in $(seq 90); do "''${ssh_new[@]}" sudo k3s kubectl get --raw /readyz >/dev/null 2>&1 && break; sleep 10; done
-      "''${ssh_new[@]}" sudo k3s kubectl get --raw /readyz >/dev/null 2>&1 || {
+      for _ in $(seq 90); do ssh_new sudo k3s kubectl get --raw /readyz >/dev/null 2>&1 && break; sleep 10; done
+      ssh_new sudo k3s kubectl get --raw /readyz >/dev/null 2>&1 || {
         echo "The new cluster's API didn't come up within 15 minutes (on $node: journalctl -u k3s). The backups are in S3; restore later with: nixlab-restore-all --as-of ''${asOf:-<the time of the backups>}" >&2
         exit 1
       }
       ${lib.concatStrings (
         lib.mapAttrsToList (name: n: ''
               echo "==> ${name} joins the new cluster"
-              ssh -o BatchMode=yes -o ConnectTimeout=8 "$user@${addressOf n}" bash -s <<'EOF' || echo "    couldn't reach ${name}; on it: forget /var/lib/rancher/k3s/agent's certificates and restart k3s" >&2
+              ssh_to "$user@${addressOf n}" bash -s <<'EOF' || echo "    couldn't reach ${name}; on it: forget /var/lib/rancher/k3s/agent's certificates and restart k3s" >&2
           set -euo pipefail
           # It still trusts the old cluster's certificate authority: forget its
           # certificates and kubeconfigs (the container images stay).
@@ -352,8 +369,8 @@ mkTool {
         '') workers
       )}
       for _ in $(seq 60); do
-        notReady=$("''${ssh_new[@]}" sudo k3s kubectl get nodes --no-headers 2>/dev/null | grep -vc ' Ready ' || true)
-        total=$("''${ssh_new[@]}" sudo k3s kubectl get nodes --no-headers 2>/dev/null | wc -l)
+        notReady=$(ssh_new sudo k3s kubectl get nodes --no-headers 2>/dev/null | grep -vc ' Ready ' || true)
+        total=$(ssh_new sudo k3s kubectl get nodes --no-headers 2>/dev/null | wc -l)
         [[ $total -ge ${toString (lib.length (lib.attrNames vars.nodes))} && $notReady == 0 ]] && break
         sleep 10
       done
@@ -361,11 +378,11 @@ mkTool {
         if [[ -n ''${asOf:-} ]]; then
           echo "==> Waiting for the apps (Argo CD brings them back from git)"
           for _ in $(seq 360); do
-            [[ $("''${ssh_new[@]}" sudo k3s kubectl get replicationsources -A --no-headers 2>/dev/null | wc -l) -ge $volumes ]] && break
+            [[ $(ssh_new sudo k3s kubectl get replicationsources -A --no-headers 2>/dev/null | wc -l) -ge $volumes ]] && break
             sleep 10
           done
           echo "==> Restoring every volume as of $asOf"
-          "''${ssh_new[@]}" sudo nixlab-restore-all --as-of "$asOf" --yes
+          ssh_new sudo nixlab-restore-all --as-of "$asOf" --yes
         fi
       ''}
       ${lib.optionalString ((k8s.layers.longhorn or false) && (k8s.backups.enable or false)) ''

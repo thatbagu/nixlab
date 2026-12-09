@@ -10,6 +10,7 @@
   vars,
   mkTool,
   secretsPath,
+  remoteShell,
   ...
 }:
 
@@ -39,7 +40,12 @@ mkTool {
       '') encrypted
     )}
     esac
-    [[ -n $address ]] || { echo "\"$node\" isn't an encrypted node in vars.nix (nodes.<name>.encrypt)." >&2; exit 1; }
+    [[ -n $address ]] || { echo "\"$node\" isn't an encrypted node in vars.nix (nodes.<name>.encrypt): ${
+      if encrypted == { } then
+        "none is"
+      else
+        "name one of ${lib.concatStringsSep ", " (lib.attrNames encrypted)}"
+    }." >&2; exit 1; }
 
     if [[ $dry == 1 ]]; then
       echo "Would give $node's boot stage (root@$address, port 2222) the passphrase from ${secretsPath}, then wait for it to boot."
@@ -57,7 +63,7 @@ mkTool {
 
     AGE_KEY=''${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
     pass=$(SOPS_AGE_KEY_FILE="$AGE_KEY" sops -d --extract '["disk_encryption_passphrase"]' ${secretsPath}) \
-      || { echo "Can't read disk_encryption_passphrase from ${secretsPath}." >&2; exit 1; }
+      || { echo "Can't read disk_encryption_passphrase from ${secretsPath}: set it (nixlab secrets set disk_encryption_passphrase), or point SOPS_AGE_KEY_FILE at your age key." >&2; exit 1; }
 
     echo "Unlocking $node..."
     # The boot stage's login shell is the passphrase prompt itself.
@@ -66,15 +72,17 @@ mkTool {
           -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "root@$address" >/dev/null 2>&1 || true
 
     user=${lib.escapeShellArg vars.username}
+    # (Under bash, whatever its login shell: remote_line.)
+    ${remoteShell}
     for _ in $(seq 60); do
-      if ssh -o BatchMode=yes -o ConnectTimeout=5 "$user@$address" true 2>/dev/null; then
+      if ssh -o BatchMode=yes -o ConnectTimeout=5 "$user@$address" "$(remote_line true)" 2>/dev/null; then
         echo "$node unlocked and booted."
         ${lib.optionalString vars.diskEncryption.tpm ''
           # The TPM's view changed (that's why it didn't unlock): enroll it
           # again with the current state. The passphrase goes over stdin into
           # a root-only file in RAM, removed right after.
           printf '%s' "$pass" | ssh -o BatchMode=yes "$user@$address" \
-            "sudo bash -c 'umask 077; cat > /run/nixlab-unlock.key; systemd-cryptenroll --unlock-key-file=/run/nixlab-unlock.key --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=7 /dev/disk/by-partlabel/disk-main-root; rc=\$?; rm -f /run/nixlab-unlock.key; exit \$rc'" >/dev/null \
+            "$(remote_line "sudo bash -c 'umask 077; cat > /run/nixlab-unlock.key; systemd-cryptenroll --unlock-key-file=/run/nixlab-unlock.key --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=7 /dev/disk/by-partlabel/disk-main-root; rc=\$?; rm -f /run/nixlab-unlock.key; exit \$rc'")" >/dev/null \
             && echo "Re-enrolled its TPM: it unlocks itself at the next boot." \
             || echo "Couldn't re-enroll its TPM; it will ask for the passphrase again at the next boot." >&2
         ''}

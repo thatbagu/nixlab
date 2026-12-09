@@ -158,7 +158,7 @@ testLib.mkVmTest {
 Two things to know:
 
 - **Never end a pipe in `grep -q` in a step.** The VM test driver uses `pipefail`; `grep -q` exits at the first match, the command writing into the pipe dies of SIGPIPE, and a successful match counts as a failure. Use `grep -c PATTERN >/dev/null`.
-- **VM tests have no internet.** Each test preloads its images from `pins/lock.json` (`vmTests`: by digest, each digest's hash in `images`). `nix run .#fix` regenerates them from what the tests' renders use (Renovate runs it on every update, after pinning a changed chart's images in `pins/default.nix`). The tests preload images by tag and apply the renders without their digests.
+- **VM tests have no internet.** Each test preloads a group of images from `pins/lock.json` (`vmTests`: by digest, each digest's hash in `images`). `tests/vm/preloads.nix` says where each group's images come from: its test's lab, whose render's images are every image the cluster pulls (containers, init and ephemeral containers, the Prometheus operator's `spec.image`, and image references in a container's environment, args or command, such as Longhorn's `--engine-image`), only some apps' if the test applies no others, plus the test's own fixtures (`extraImages`). `nix run .#fix` writes them into the lock (Renovate runs it on every update), and the `vm-images-complete` check fails until it does. A new VM test that preloads images gets its group there. The tests preload images by tag and apply the renders without their digests.
 
 ### When a check fails
 

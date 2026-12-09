@@ -38,7 +38,10 @@ let
     }).replace-node;
   failingSsh = pkgs.writeShellScriptBin "fake-ssh" "exit 255";
   # Records each command and succeeds with no output (replace-node).
-  recordingSsh = pkgs.writeShellScriptBin "fake-ssh" ''echo "$@" >> "$HOME/ssh.log"; cat >/dev/null'';
+  recordingSsh = pkgs.writeShellScriptBin "fake-ssh" ''
+    set -- "''${@:1:$#-1}" "$(${testLib.sshCommand} "''${@: -1}")"
+    echo "$@" >> "$HOME/ssh.log"; cat >/dev/null
+  '';
   # Records its call, and writes the hardware config the real one reads off
   # the machine.
   install = pkgs.writeShellScriptBin "fake-install" ''

@@ -29,6 +29,7 @@
 - [Keep It Running](./keep-running.md)
   - [Backups & Restore](./backups.md)
   - [Monitoring & Alerts](./monitoring.md)
+    - [Alerts Reference](./alerts.md)
   - [Staying Up to Date](./updates-basics.md)
   - [Troubleshooting](./troubleshooting.md)
 

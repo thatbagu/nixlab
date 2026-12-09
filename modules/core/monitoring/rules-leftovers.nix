@@ -20,6 +20,7 @@ in
           annotations = {
             summary = "The volume {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }} ({{ $labels.size }}) is left from {{ $labels.app }}, which is gone";
             description = "Its data stays, taking space, until you delete it: kubectl -n {{ $labels.namespace }} delete pvc {{ $labels.persistentvolumeclaim }}. To keep it: kubectl -n {{ $labels.namespace }} annotate pvc {{ $labels.persistentvolumeclaim }} nixlab.dev/keep=true. With per-app backups, cleanup.volumes.delete deletes such volumes after a final backup (${doc}).";
+            when = "A removed app's volume has been left for over a day.";
           };
         }
         {
@@ -29,6 +30,7 @@ in
           annotations = {
             summary = "The final backup of {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }}, a removed app's volume, failed";
             description = "The volume stays until one succeeds (the master tries again every hour). On {{ $labels.instance }}: journalctl -u nixlab-leftovers; kubectl -n {{ $labels.namespace }} get events (${doc}).";
+            when = "The final backup of a removed app's volume, before it's deleted, failed.";
           };
         }
         {
@@ -41,6 +43,7 @@ in
           annotations = {
             summary = "The per-app backups {{ $labels.repository }} are of an app that's gone";
             description = "No app of your lab has its namespace, and its newest backup is old. Delete them if you don't need them (${doc}), or turn on cleanup.backups.delete.";
+            when = "A removed app's per-app backups are kept, the newest cleanup.backups.afterDays old.";
           };
         }
         {
@@ -50,6 +53,7 @@ in
           annotations = {
             summary = "Longhorn's backups {{ $labels.name }} are of a volume that's gone";
             description = "Its volume no longer exists and its newest backup is old. Delete them if you don't need them: nixlab longhorn-prune-backups on a master (${doc}), or turn on cleanup.backups.delete.";
+            when = "Longhorn's backups of a deleted volume are kept, the newest cleanup.backups.afterDays old.";
           };
         }
       ];
