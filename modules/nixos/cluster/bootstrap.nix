@@ -43,6 +43,18 @@ let
   # Without Argo CD: one manifest per app for k3s' auto-deploy directory, in
   # the order Argo CD would apply it (namespace, CRDs, the rest). k3s applies
   # them, re-applies on change and retries until what they need exists.
+  # The apps k3s deploys from its manifests directory (all but nixidy's own
+  # entries: the app-of-apps and its bootstrap).
+  deployed = attrNames (
+    removeAttrs nixidyEnv.config.applications [
+      "apps"
+      "__bootstrap"
+    ]
+  );
+  # The first app, by name, of those in namespace `ns` (it writes the
+  # namespace when no app declares it as an object).
+  ownerOf =
+    ns: head (sort lessThan (filter (n: nixidyEnv.config.applications.${n}.namespace == ns) deployed));
   appManifests =
     mapAttrs'
       (
@@ -51,12 +63,23 @@ let
           source = pkgs.runCommand "nixlab-${name}.yaml" { } ''
             dir=${nixidyEnv.environmentPackage}/${name}
             {
+              # The namespace, unless an app of the render declares it as an
+              # object (nixlab-secrets', with VolSync's privileged-movers
+              # annotation, say): then that app's manifest is its one owner.
+              # Two manifests with one Namespace would overwrite each other,
+              # the last applied winning, and a bare one drops the annotation.
+              # A namespace several apps share (metallb and metallb-config) is
+              # written by the first of them only, by name.
+              if ${boolToString (ownerOf app.namespace == name)} && ! ls ${
+                concatMapStringsSep " " (n: "${nixidyEnv.environmentPackage}/${n}") deployed
+              } 2>/dev/null | grep -qx ${escapeShellArg "Namespace-${app.namespace}.yaml"}; then
               printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' ${escapeShellArg app.namespace}
               # nixlab's (leftovers.nix), unless it's one of Kubernetes' own.
               ${optionalString (!elem app.namespace leftovers.systemNamespaces) (
                 "echo '  labels:'\n"
                 + concatStrings (mapAttrsToList (k: v: "echo '    ${k}: ${v}'\n") leftovers.namespaceLabels)
               )}
+              fi
               for f in "$dir"/CustomResourceDefinition-*.yaml; do [ -e "$f" ] && { echo ---; cat "$f"; }; done
               for f in "$dir"/*.yaml; do
                 [ -e "$f" ] || continue
