@@ -85,13 +85,25 @@ let
       "VPN (WireGuard)|${on "vpn"}"
       "monitoring|${on "monitoring"}"
     ];
-  # The connections apps' isolation refused in the last hour, per node
-  # (flannel: kube-router's log, read by ulogd: modules/nixos/cluster/
-  # isolation-drops.nix). Not refusals: kube-router's per-policy notes.
+  # The connections apps' isolation refused, per node. flannel: in the last
+  # hour, kube-router's log read by ulogd (modules/nixos/cluster/
+  # isolation-drops.nix; not refusals: kube-router's per-policy notes).
+  # Cilium, with monitoring: since its agent started, the agent's metrics
+  # (network/cilium-app.nix); nothing if they don't answer.
+  inherit (vars._nixlab) derived;
+  cilium = derived.networkStack == "cilium";
   dropsCommand =
-    lib.optionalString
-      (vars._nixlab.derived.networkPolicies && vars._nixlab.derived.networkStack == "flannel")
-      "; printf \"blocked \"; journalctl -t ulogd --since -1h -o cat 2>/dev/null | grep -vc \"^DROP by policy\" || true";
+    if derived.networkPolicies && derived.networkStack == "flannel" then
+      "; printf \"blocked \"; journalctl -t ulogd --since -1h -o cat 2>/dev/null | grep -vc \"^DROP by policy\" || true"
+    else if derived.networkPolicies && cilium && derived.monitoring.enable then
+      ''; printf "blocked "; curl -sf --max-time 5 http://127.0.0.1:9962/metrics 2>/dev/null | awk "/^cilium_drop_count_total/ && /reason=\"(Policy denied|POLICY_DENIED)\"/ { n += \$NF } END { print n + 0 }" || true''
+    else
+      "";
+  dropsSeen =
+    if cilium then
+      "since Cilium started on it: kubectl -n kube-system exec <its cilium pod> -- hubble observe --verdict DROPPED shows them"
+    else
+      "in the last hour: journalctl -t ulogd on it shows them";
   coreSection = lib.optionalString (coreLines != [ ]) ''
     section "Core services"
     printf '%-18s %s\n' SERVICE NODE
@@ -159,10 +171,9 @@ mkTool {
           read -r sha result <<<"$deployed"
           printf '%-14s deployed %s (%s)\n' "" "''${sha:0:7}" "$result"
         fi
-        # Connections apps' isolation refused on it in the last hour
-        # (cluster/isolation-drops.nix).
+        # Connections apps' isolation refused on it (dropsCommand).
         if [[ -n "$blocked" && "$blocked" != 0 ]]; then
-          printf '%-14s isolation refused %s connection(s) in the last hour: journalctl -t ulogd on it shows them\n' "" "$blocked"
+          printf '%-14s isolation refused %s connection(s) %s\n' "" "$blocked" ${lib.escapeShellArg dropsSeen}
         fi
         # The runtime switch's last word on this node, per app and step
         # (modules/apps/handover): waiting, held, failed, conflict, retired, ...

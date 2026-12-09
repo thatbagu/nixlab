@@ -98,6 +98,43 @@ testLib.withFishLogin [ "tool-status" "tool-logs" "tool-ca" ] {
       ];
     };
 
+  # With Cilium and monitoring: the connections isolation refused, from each
+  # node's Cilium agent's metrics (its count since it started).
+  tool-status-cilium =
+    let
+      inherit
+        (mkTools {
+          vars = lib.recursiveUpdate baseVars (
+            lib.recursiveUpdate variants.cilium.overrides { monitoring.enable = true; }
+          );
+        })
+        status
+        ;
+      ssh = pkgs.writeShellScriptBin "fake-ssh" ''
+        cmd="$(${testLib.sshCommand} "''${@: -1}")"; host="''${@: -2:1}"
+        case "$cmd" in
+          *nixos-upgrade*)
+            printf 'success Thu 2026-11-26 03:30:00 UTC\n0\n'
+            if [[ "$cmd" == *"127.0.0.1:9962/metrics"*"|| true" && "$cmd" != *ulogd* ]]; then
+              if [[ "$host" == *tmaster* ]]; then echo "blocked 0"; else echo "blocked 7"; fi
+            fi
+            ;;
+        esac
+        exit 0
+      '';
+    in
+    testLib.mkSandboxTest {
+      name = "status-cilium";
+      runtimeInputs = [ status ];
+      setup = "mkdir repo && cd repo && touch flake.nix vars.nix && export NIXLAB_SSH=${ssh}/bin/fake-ssh";
+      steps = [
+        {
+          desc = "a node whose Cilium agent counted refused connections says how many, and where to see them";
+          succeed = "nixlab-status > out.txt 2>&1; [ \"$(grep -c 'isolation refused 7 connection(s) since Cilium started on it: kubectl -n kube-system exec <its cilium pod> -- hubble observe --verdict DROPPED shows them' out.txt)\" = 1 ] && ! grep -q 'isolation refused 0' out.txt";
+        }
+      ];
+    };
+
   # nixlab status lists the catalog's apps and where each runs (before any
   # SSH: here it fails, on purpose).
   tool-status-catalog = testLib.mkSandboxTest {

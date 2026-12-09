@@ -95,7 +95,8 @@ in
     openFirewall = false;
   };
   # Prometheus (in the cluster) scrapes every node's exporters (node-exporter
-  # 9100, SMART 9633) at the node's address. Only its own node's arrive over
+  # 9100, SMART 9633; with Cilium its agent's metrics, 9962:
+  # NetworkPolicyDrops) at the node's address. Only its own node's arrive over
   # the trusted pod network; the others' come masqueraded from another node's
   # LAN address: so from the nodes' addresses, or the LAN when a node has none
   # (found by mDNS). Without Kubernetes, the master scrapes them
@@ -108,9 +109,16 @@ in
           map (n: n.address) nodes
         else
           [ vars.lan.subnet ];
+      ports = lib.concatStringsSep ", " (
+        [
+          "9100"
+          "9633"
+        ]
+        ++ lib.optional (vars.network.stack == "cilium") "9962"
+      );
     in
     lib.mkIf (vars.monitoring.enable && vars.kubernetes.enable) ''
-      ip saddr { ${lib.concatStringsSep ", " sources} } tcp dport { 9100, 9633 } accept
+      ip saddr { ${lib.concatStringsSep ", " sources} } tcp dport { ${ports} } accept
     '';
   # Once, when a node moves from an older nixlab's iptables firewall: its
   # chains and nixlab's own (the NodePort and container-port guards), which

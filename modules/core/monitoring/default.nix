@@ -16,6 +16,8 @@
 #   rules.nix            nixlab's own alert groups; which runtime loads
 #                        which is `runtimesOf` below
 #   rules-leftovers.nix  more of them: what removed apps left behind
+#   rules-isolation.nix  what isolation refuses, on Kubernetes with Cilium
+#                        and networkPolicies on
 #   rules-essential.nix  the light flavor's essentials ({ scrapeJobs }), the
 #                        native nodes' failed-unit alert among them
 #   alertmanager.nix     Alertmanager's routing and receivers
@@ -163,6 +165,9 @@ rec {
       };
       ruleGroups =
         map (g: g // { rules = lib.filter (impl.keepRule derived) g.rules; }) (groupsOn impl.runtime)
+        ++ lib.optionals (
+          impl.runtime == "kubernetes" && derived.networkStack == "cilium" && derived.networkPolicies
+        ) (import ./rules-isolation.nix).groups
         ++ impl.ownGroups { inherit derived scrapeJobs; };
       textfileFlag = "--collector.textfile.directory=${impl.hostRoot}${node.textfileDirectory}";
       targets = lib.concatMap (

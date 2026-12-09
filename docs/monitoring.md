@@ -1,6 +1,6 @@
 # Monitoring & Alerts
 
-With `monitoring.enable = true`, nixlab runs Prometheus (metrics), Alertmanager (notifications), node-exporter (every node's CPU, memory, disks, network) and kube-state-metrics (Kubernetes objects), tuned for k3s. Prometheus keeps `monitoring.retention` (15 days) of data on a volume (Longhorn's, when it's on) of `monitoring.storage` (20Gi). Without Kubernetes, Prometheus and Alertmanager run natively on the master instead: see [Without Kubernetes](./without-kubernetes.md#monitoring).
+With `monitoring.enable = true`, nixlab runs Prometheus (metrics), Alertmanager (notifications), node-exporter (every node's CPU, memory, disks, network) and kube-state-metrics (Kubernetes objects), tuned for k3s; with Cilium as the pod network, it also scrapes Cilium's agents (the connections isolation refuses: `NetworkPolicyDrops`). Prometheus keeps `monitoring.retention` (15 days) of data on a volume (Longhorn's, when it's on) of `monitoring.storage` (20Gi). Without Kubernetes, Prometheus and Alertmanager run natively on the master instead: see [Without Kubernetes](./without-kubernetes.md#monitoring).
 
 There are two flavors (`monitoring.flavor`):
 
