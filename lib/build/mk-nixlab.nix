@@ -138,7 +138,9 @@ let
         # nixidy modules read it: vars.layers.metallb, vars.exposure.of, ...
         vars = allVars._nixlab.derived;
         # The shared library, with the helpers for apps/ (nixlab.webApp, ...):
-        # lib/; and the catalog's apps (catalogApps).
+        # lib/; the catalog's apps (catalogApps); and the platform services
+        # `nix run .#new` left to fill in, which the render refuses
+        # (unfinished).
         nixlab =
           import ../. {
             inherit (nixpkgs) lib;
@@ -148,6 +150,7 @@ let
           }
           // {
             inherit catalogApps;
+            unfinished = import ./unfinished.nix { inherit lib; };
           };
       };
       envs.homelab.modules = [
