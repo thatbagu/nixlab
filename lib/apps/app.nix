@@ -72,12 +72,10 @@ assert lib.assertMsg
     "noBackup"
   ])
   "nixlab.app ${name}: state, stateMap and noBackup are now volumes: volumes.<volume> = { size = \"5Gi\"; native = \"/config\"; kubernetes = \"/config\"; backup = true; } (name a volume after its old path, \"config\" for \"/config\", and it keeps its claim and backups: docs/app-modules.md)";
-assert lib.assertMsg (
-  runtime == "native" || image != null
-) "nixlab.app ${name}: on Kubernetes it needs an image";
-assert lib.assertMsg (
-  runtime == "kubernetes" || image != null || nixos != null
-) "nixlab.app ${name}: native apps need an image or a nixos module";
+assert lib.assertMsg (runtime == "native" || image != null)
+  "nixlab.app ${name}: on Kubernetes it needs an image: image = nixlab.images.<name> (pinned in pins/default.nix), or runtime = \"native\" with a nixos module";
+assert lib.assertMsg (runtime == "kubernetes" || image != null || nixos != null)
+  "nixlab.app ${name}: native apps need an image or a nixos module: set image = nixlab.images.<name> (pinned in pins/default.nix), or nixos = { ... }";
 let
   inherit (import ../names.nix { inherit lib; }) uidOwner;
   h = platformHandover;

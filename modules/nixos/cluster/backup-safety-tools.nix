@@ -250,7 +250,7 @@ in
       [[ $(id -u) == 0 ]] || { echo "run it as root: sudo nixlab restore-etcd" >&2; exit 1; }
       ${setup}
       list=$(rclone lsf --files-only ${lib.escapeShellArg "backup:${etcdFolder}/"})
-      [[ -n "$list" ]] || { echo "no etcd snapshots in ${etcdFolder}" >&2; exit 1; }
+      [[ -n "$list" ]] || { echo "no etcd snapshots in ${etcdFolder}: k3s uploads them on its schedule; take one now on a master: sudo k3s etcd-snapshot save" >&2; exit 1; }
       # Names end in their UNIX time: <name>-<node>-<time>[.zip].
       if [[ -z "$snap" ]]; then
         snap=$(sed -E 's/^(.*-([0-9]+)(\.zip)?)$/\2 \1/' <<<"$list" | sort -n | tail -n 1 | cut -d' ' -f2)

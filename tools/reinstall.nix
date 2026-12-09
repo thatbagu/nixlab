@@ -87,7 +87,7 @@ mkTool {
       '') vars.nodes
     )}
     esac
-    [[ -n $hostname ]] || { echo "No node \"$node\" in vars.nix." >&2; exit 1; }
+    [[ -n $hostname ]] || { echo "No node \"$node\" in vars.nix: name one of ${lib.concatStringsSep ", " (lib.attrNames vars.nodes)}." >&2; exit 1; }
     # A new cluster replaces the only master's: anywhere else it would roll a
     # live cluster's data back to the backups' time.
     if [[ $newCluster == 1 && ! ( $master == 1 && ${toString (lib.length masters)} -le 1 ) ]]; then

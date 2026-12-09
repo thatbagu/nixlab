@@ -362,11 +362,15 @@ let
       ]
       ++ needs
     else
-      lib.optional (f.kind != "Secret") "${rel}: isn't a Secret (kind: ${toString f.kind})"
-      ++ lib.optional (
-        !s.shared
-        && ((f.metadata.name or null) != s.secretName || (f.metadata.namespace or null) != s.namespace)
-      ) "${rel}: its metadata must be name: ${s.secretName}, namespace: ${s.namespace}"
+      lib.optional (f.kind != "Secret")
+        "${rel}: isn't a Secret (kind: ${toString f.kind}): make it kind: Secret (nixlab secrets edit ${s.file}), or move it out of secrets/k8s/"
+      ++
+        lib.optional
+          (
+            !s.shared
+            && ((f.metadata.name or null) != s.secretName || (f.metadata.namespace or null) != s.namespace)
+          )
+          "${rel}: its metadata must be name: ${s.secretName}, namespace: ${s.namespace} (fix it: nixlab secrets edit ${s.file})"
       ++ map (missingKey s rel) (lib.subtractLists f.keys s.keys)
       ++ lib.optional (
         !isEncrypted && !allowUnencryptedSecrets
@@ -376,7 +380,7 @@ let
           "${rel}: nixlab adds to this file, so it must be encrypted with mac_only_encrypted: true (the template's secrets/k8s/ rule in .sops.yaml); re-encrypt it: sops -d -i ${rel} && sops -e -i ${rel}"
       ++ map (
         k:
-        "${rel}: nixlab adds ${k} (not a secret), so its .sops.yaml rule's unencrypted_regex must match ${k}"
+        "${rel}: nixlab adds ${k} (not a secret), so its .sops.yaml rule's unencrypted_regex must match ${k}: add it there (the template's .sops.yaml has the rule), then re-encrypt: sops -d -i ${rel} && sops -e -i ${rel}"
       ) (lib.filter (k: isEncrypted && !(plaintextKey k)) (lib.attrNames s.literals))
       ++ map (k: "${rel}: ${k} would be added by nixlab: remove it from the file") (
         lib.intersectLists f.keys (lib.attrNames s.literals)
