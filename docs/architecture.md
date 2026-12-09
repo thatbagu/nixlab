@@ -197,7 +197,8 @@ Defaults set in `modules/k8s/nixidy.nix`:
 - **PersistentVolumeClaims, CRDs, Namespaces and the Gateway** carry
   `Prune=false,Delete=false`: Argo CD never deletes storage, a CRD (which
   would delete every resource of that kind), a namespace or the Gateway, by
-  pruning or with its app.
+  pruning or with its app. So does the Gateway API's admission policy,
+  which stays with its CRDs.
 - `syncWave` orders the apps: storage and MetalLB (0), MetalLB config (1),
   the gateway (1), Pi-hole/cert-manager (2), DNS and issuers (3), VPN and apps (4).
 

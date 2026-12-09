@@ -258,16 +258,26 @@ in
   # its app: each engine says how (gitops/<engine>). The Gateway lives in its
   # implementation's app (traefik or cilium-gateway): switching
   # implementations (ingress.implementation) hands it over in place, with
-  # its certificates, instead of deleting it with the old app. Argo CD's
-  # annotation is always there (it predates the engines and does nothing
-  # without Argo CD).
+  # its certificates, instead of deleting it with the old app. The Gateway
+  # API's admission policy and its binding (its install, pins/gateway-api.yaml)
+  # stay with the CRDs they guard. Argo CD's annotation is always there (it
+  # predates the engines and does nothing without Argo CD).
   nixidy.objectTransforms.protect-stateful = {
-    match.kind = [
-      "PersistentVolumeClaim"
-      "CustomResourceDefinition"
-      "Namespace"
-      "Gateway"
-    ];
+    match =
+      obj:
+      lib.elem obj.kind [
+        "PersistentVolumeClaim"
+        "CustomResourceDefinition"
+        "Namespace"
+        "Gateway"
+      ]
+      || (
+        lib.elem obj.kind [
+          "ValidatingAdmissionPolicy"
+          "ValidatingAdmissionPolicyBinding"
+        ]
+        && obj.metadata.annotations or { } ? "gateway.networking.k8s.io/bundle-version"
+      );
     # (Not the lan apps' Gateway, Cilium's only: it goes with its app.)
     update =
       obj:
