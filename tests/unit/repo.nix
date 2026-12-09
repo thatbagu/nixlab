@@ -59,7 +59,6 @@
     modules/k8s/backends/gitops/argocd/app.nix lib
     modules/k8s/backends/gitops/flux/app.nix lib
     modules/k8s/nixidy.nix lib
-    modules/k8s/nixidy.nix .
     modules/k8s/overrides.nix lib
     modules/k8s/platform/core/backups.nix lib
     modules/k8s/platform/core/edge.nix lib
@@ -89,8 +88,7 @@
         # The assembly (lib/build) and the data reads, for good.
         case "$file:$dir" in
           lib/build/*:modules | lib/build/*:pins | lib/build/mk-flake.nix:tools) continue ;;
-          lib/*:pins | lib/catalog.nix:catalog | catalog/default.nix:lib | catalog/_page.nix:lib) continue ;;
-        esac
+          lib/*:pins | lib/catalog.nix:catalog | catalog/default.nix:lib | catalog/_page.nix:lib) continue ;;        esac
         grep -qxF "$file $dir" $TMPDIR/allowed && continue
         echo "$file:$line: $p reaches $dir/: use the nixlab argument"
         fail=1
@@ -106,10 +104,13 @@
     shellcheck -s sh ${../../tools/nixlab.sh}
     touch $out
   '';
-  # The Renovate preset (renovate/default.json5) is a valid Renovate config.
+  # The Renovate preset (renovate/default.json5) and the repo configs (with
+  # their update groups: renovate-groups) are valid Renovate configs.
   renovate-config = pkgs.runCommand "renovate-config" { nativeBuildInputs = [ pkgs.renovate ]; } ''
     export HOME=$TMPDIR
     renovate-config-validator --strict ${../../renovate/default.json5}
+    renovate-config-validator --strict ${../../renovate.json5}
+    renovate-config-validator --strict ${../../template/renovate.json5}
     touch $out
   '';
   # nixlab's own update tool (shellchecked when built).
