@@ -27,12 +27,17 @@
 #   tls         derived -> whether it serves HTTPS
 #   edge        derived -> whether the edge proxy (SNI routing, edge.tcp)
 #               runs in front of it (Kubernetes only)
+#   rules       { derived, nixidy, userVars } -> route -> its rules
+#               (rules.nix normalize, each backend with `target`: where
+#               this runtime proxies it to), or null for one plain rule
+#               (rules.nix plain): routeRules, Kubernetes' as the
+#               HTTPRoute has them, native apps' served by Caddy
 #
 # `for` puts the shared values together (the interface's other side: what
 # both runtimes' gateway is given):
 #   routes       the routes, each with `sources`: who it lets in (lan:
 #                lanSources; vpn: its vpnGroups' users, or every VPN user;
-#                public: null, anyone)
+#                public: null, anyone) and `rules` (the runtime's rules)
 #   hosts        the names the gateway itself serves (lan and public), sorted
 #   vpnHosts     the names only the VPN serves (exposure = "vpn"), sorted
 #   publicHosts  the names with a public record (exposure = "public"), sorted
@@ -52,6 +57,8 @@
 { lib }:
 
 rec {
+  # Route rules, both runtimes' reading of them (rules.nix).
+  rules = import ./rules.nix { inherit lib; };
   implementations = {
     kubernetes = import ./kubernetes.nix { inherit lib; };
     native = import ./native.nix { inherit lib; };
@@ -63,6 +70,7 @@ rec {
     "lanSources"
     "tls"
     "edge"
+    "rules"
   ];
   runtimeOf = derived: if derived.kube then "kubernetes" else "native";
   selected = derived: implementations.${runtimeOf derived};
@@ -113,9 +121,14 @@ rec {
     let
       impl = selected derived;
       lan = lanSources (runtimeOf derived) derived;
-      routes = map (r: r // { sources = sourcesOf { inherit derived lan; } r; }) (
-        impl.routes { inherit derived nixidy userVars; }
-      );
+      routes = map (
+        r:
+        r
+        // {
+          sources = sourcesOf { inherit derived lan; } r;
+          rules = impl.rules { inherit derived nixidy userVars; } r;
+        }
+      ) (impl.routes { inherit derived nixidy userVars; });
       tls = impl.tls derived;
       publicHosts = hostsAt [ "public" ] routes;
     in

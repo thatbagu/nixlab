@@ -80,4 +80,39 @@ in
 
   # (No edge proxy natively.)
   edge = _: false;
+
+  # A native app's routeRules (rules.nix), each backend at the native app
+  # it names, where the gateway's node reaches it; none without them, or
+  # for one plain rule (its responseHeaders do), or the status page's.
+  rules =
+    {
+      derived,
+      nixidy,
+      userVars,
+    }:
+    r:
+    let
+      gatewayRules = import ./rules.nix { inherit lib; };
+      addressOf = status.implementations.native.addressOf { inherit derived userVars; };
+      apps = nixidy.nixlab.nativeApps;
+      a = apps.${r.app} or null;
+      n = gatewayRules.normalize {
+        inherit (a) namespace;
+        rules = gatewayRules.withBackend {
+          inherit (a) name;
+          port = 80;
+        } a.routeRules;
+      };
+      # (One that isn't is native-apps.nix's error, which stops first.)
+      targetOf =
+        b:
+        if apps ? ${b.app} then
+          "${addressOf apps.${b.app}}:${toString apps.${b.app}.port}"
+        else
+          throw "nixlab: ${r.host}: backendRefs ${b.app} isn't a native app";
+    in
+    if a == null || a.host != r.host || a.routeRules == null || gatewayRules.plain n.rules then
+      null
+    else
+      map (rule: rule // { backends = map (b: b // { target = targetOf b; }) rule.backends; }) n.rules;
 }

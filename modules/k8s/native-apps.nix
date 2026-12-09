@@ -87,6 +87,29 @@ let
             } all use port ${k}: give each its own port, or put them on different nodes"
         ) byNodePort
       )
+    )
+    # Route rules without Kubernetes: Caddy serves what it can serve exactly
+    # (core/gateway/rules.nix), the rest is refused.
+    ++ lib.optionals (!kube) (
+      lib.concatLists (
+        lib.mapAttrsToList (
+          name: a:
+          gatewayRules.nativeErrors {
+            inherit name;
+            inherit (a) namespace routeRules;
+            inherit apps;
+          }
+        ) (lib.filterAttrs (_: a: a.routeRules != null && a.host != null && a.exposure != "none") apps)
+      )
+    )
+    # (Behind the login, the rules would have to go through it too: not
+    # yet.)
+    ++ lib.concatLists (
+      lib.mapAttrsToList (
+        name: a:
+        lib.optional (a.routeRules != null && (a.auth or false))
+          "nixlab.app ${name}: routeRules and auth = true together aren't available for native apps yet (the rules would skip the login): drop one, or run the app on Kubernetes"
+      ) apps
     );
 
   objects =
@@ -163,7 +186,7 @@ let
         ;
       inherit backend;
       labels."app.kubernetes.io/name" = a.name;
-      rules = [
+      rules = rulesOf a backend [
         (
           {
             backendRefs = [ backend ];
@@ -183,6 +206,12 @@ let
         )
       ];
     };
+  gatewayRules = import ../core/gateway/rules.nix { inherit lib; };
+  # Its routeRules, as nixlab.webApp's (each to the app unless it names a
+  # backend; responseHeaders don't apply then), else `plain`.
+  rulesOf =
+    a: backend: plain:
+    if a.routeRules != null then gatewayRules.withBackend backend a.routeRules else plain;
 in
 {
   options.nixlab.composeApps = lib.mkOption {
@@ -346,6 +375,11 @@ in
               type = lib.types.attrsOf lib.types.str;
               default = { };
               description = "Headers the gateway sets on every response (as nixlab.webApp's).";
+            };
+            routeRules = lib.mkOption {
+              type = lib.types.nullOr (lib.types.listOf lib.types.raw);
+              default = null;
+              description = "Its route's rules in full (Gateway API HTTPRoute rules, as nixlab.webApp's): on Kubernetes' gateway as they are, natively served by Caddy (core/gateway/rules.nix: what it can't serve exactly is refused).";
             };
             nixos = lib.mkOption {
               type = lib.types.nullOr lib.types.deferredModule;

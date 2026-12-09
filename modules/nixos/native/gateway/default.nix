@@ -60,6 +60,23 @@ let
   # DDNS: the VPN's endpoint (with the VPN on), the public apps' hosts at
   # your public IP (lan ones get no record), your own (core/gateway/).
   ddnsAll = gw.ddns.records;
+  # Routes with rules (routeRules: core/gateway/rules.nix): a site of their
+  # own, its allow-list then its rules inside one `route` (./rules.nix).
+  rulesOf = import ./rules.nix {
+    inherit lib;
+    inherit ((import ../../../core/gateway { inherit lib; })) rules;
+  };
+  ruleSite =
+    r:
+    lib.nameValuePair r.host (
+      {
+        extraConfig = ''
+          ${lib.optionalString (!letsencrypt) "tls internal"}
+          ${rulesOf { inherit guard r; }}
+        '';
+      }
+      // lib.optionalAttrs letsencrypt { useACMEHost = r.host; }
+    );
   # Who a route lets in (its shared sources: null for anyone); lan routes
   # also refuse the VPN's other peers at this machine's VPN address.
   guard =
@@ -101,27 +118,29 @@ in
     ];
     services.caddy = {
       enable = true;
-      virtualHosts = lib.listToAttrs (
-        map (
-          r:
-          lib.nameValuePair r.host (
-            {
-              extraConfig = ''
-                ${lib.optionalString (!letsencrypt) "tls internal"}
-                ${guard r}
-                ${lib.optionalString (r.responseHeaders != { }) ''
-                  header {
-                    defer
-                    ${lib.concatStrings (lib.mapAttrsToList (n: v: "${n} ${builtins.toJSON v}\n") r.responseHeaders)}
-                  }
-                ''}
-                reverse_proxy ${r.target}
-              '';
-            }
-            // lib.optionalAttrs letsencrypt { useACMEHost = r.host; }
-          )
-        ) routes
-      );
+      virtualHosts =
+        lib.listToAttrs (
+          map (
+            r:
+            lib.nameValuePair r.host (
+              {
+                extraConfig = ''
+                  ${lib.optionalString (!letsencrypt) "tls internal"}
+                  ${guard r}
+                  ${lib.optionalString (r.responseHeaders != { }) ''
+                    header {
+                      defer
+                      ${lib.concatStrings (lib.mapAttrsToList (n: v: "${n} ${builtins.toJSON v}\n") r.responseHeaders)}
+                    }
+                  ''}
+                  reverse_proxy ${r.target}
+                '';
+              }
+              // lib.optionalAttrs letsencrypt { useACMEHost = r.host; }
+            )
+          ) (lib.filter (r: r.rules == null) routes)
+        )
+        // lib.listToAttrs (map ruleSite (lib.filter (r: r.rules != null) routes));
     };
 
     services.gatus = lib.mkIf status.enable {

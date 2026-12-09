@@ -477,6 +477,12 @@ in
             setting = lib.mkOption { type = lib.types.nullOr lib.types.str; };
             # Its (first) backend Service: { name; namespace; port; }.
             backend = lib.mkOption { type = lib.types.attrsOf lib.types.raw; };
+            # Its HTTPRoute's rules, as the app wrote them (core/gateway
+            # rules.nix reads them).
+            rules = lib.mkOption {
+              type = lib.types.listOf lib.types.raw;
+              default = [ ];
+            };
             # Its first rule's response headers, and whether it's behind
             # the login (auth = true).
             responseHeaders = lib.mkOption {
