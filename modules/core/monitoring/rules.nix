@@ -21,6 +21,7 @@
           annotations = {
             summary = "Disk {{ $labels.device }} on {{ $labels.instance }} takes {{ $value | humanizeDuration }} per cache flush";
             description = "Average flush latency has been over 500 ms for 15 minutes. Everything that fsyncs on this node (k3s, databases) stalls; consider replacing the disk.";
+            when = "A disk's average cache flush takes over 500 ms, for 15 minutes.";
           };
         }
         # SMART, from smartctl_exporter on every node (job "smartctl").
@@ -33,6 +34,7 @@
           annotations = {
             summary = "Disk {{ $labels.device }} on {{ $labels.instance }} reports that it is failing";
             description = "Its SMART self-assessment failed. Make sure backups are current and replace the disk soon: Longhorn keeps replicas on other nodes, but this node's local data is at risk.";
+            when = "A disk's SMART self-assessment fails, for 5 minutes.";
           };
         }
         {
@@ -44,6 +46,7 @@
           annotations = {
             summary = "Disk {{ $labels.device }} on {{ $labels.instance }} raised an NVMe critical warning";
             description = "Check it with: sudo smartctl -a /dev/{{ $labels.device }} on the node.";
+            when = "An NVMe disk raises a critical warning (spare space low, too hot, read-only), for 5 minutes.";
           };
         }
         {
@@ -57,6 +60,7 @@
           annotations = {
             summary = "Disk {{ $labels.device }} on {{ $labels.instance }} has new bad sectors or media errors";
             description = "Its count of bad sectors or media errors grew in the last day. One-offs happen; if it keeps growing, replace the disk.";
+            when = "A disk's count of bad sectors (reallocated, pending, uncorrectable) or media errors grew in the last day.";
           };
         }
         {
@@ -66,6 +70,7 @@
           annotations = {
             summary = "Disk {{ $labels.device }} on {{ $labels.instance }} has used {{ $value }}% of its rated endurance";
             description = "SSDs wear out with writes. Plan its replacement.";
+            when = "An SSD has used 90% or more of its rated write endurance.";
           };
         }
         {
@@ -76,6 +81,7 @@
           annotations = {
             summary = "Disk {{ $labels.device }} on {{ $labels.instance }} is at {{ $value }}°C";
             description = "Over 60°C for 30 minutes: check the machine's airflow. Heat shortens a disk's life and can throttle it.";
+            when = "A disk is over 60°C, for 30 minutes.";
           };
         }
         {
@@ -87,6 +93,7 @@
           annotations = {
             summary = "ZFS pool {{ $labels.zpool }} on {{ $labels.instance }} is {{ $labels.state }}";
             description = "A disk is missing or failing. Check: sudo zpool status {{ $labels.zpool }} on the node, then replace the disk (docs: NAS).";
+            when = "The NAS's ZFS pool is in any state but online, for 5 minutes.";
           };
         }
         {
@@ -97,6 +104,7 @@
           annotations = {
             summary = "Disk health of {{ $labels.instance }} is unknown";
             description = "Prometheus can't reach the node's smartctl exporter. Check: systemctl status prometheus-smartctl-exporter on the node.";
+            when = "Prometheus can't scrape a node's smartctl exporter, for 30 minutes.";
           };
         }
       ];
@@ -117,6 +125,7 @@
           annotations = {
             summary = "{{ $labels.cronjob }} hasn't succeeded for {{ $value | humanizeDuration }}";
             description = "The last successful run of {{ $labels.namespace }}/{{ $labels.cronjob }} is more than 26 hours old. Check: kubectl -n {{ $labels.namespace }} get jobs";
+            when = "The Longhorn backup job (backup-daily) or the off-site copy (backup-offsite-copy) last succeeded over 26 hours ago, for 30 minutes.";
           };
         }
         {
@@ -128,13 +137,21 @@
           '';
           for = "30m";
           labels.severity = "critical";
-          annotations.summary = "{{ $labels.cronjob }} has existed for over a day without a successful run";
+          annotations = {
+            summary = "{{ $labels.cronjob }} has existed for over a day without a successful run";
+            description = "None of its runs worked yet, so there's no backup of that kind at all. Its runs say why: kubectl get jobs -A | grep backup-, then kubectl -n <namespace> logs job/<job>. Often the backup target or its keys (docs/backups.md, \"Setting it up\").";
+            when = "One of those CronJobs has existed for over 26 hours without a successful run, for 30 minutes.";
+          };
         }
         {
           alert = "LonghornBackupFailed";
           expr = "longhorn_backup_state == 4";
           labels.severity = "warning";
-          annotations.summary = "Longhorn backup {{ $labels.backup }} of volume {{ $labels.volume }} is in state Error";
+          annotations = {
+            summary = "Longhorn backup {{ $labels.backup }} of volume {{ $labels.volume }} is in state Error";
+            description = "That backup didn't complete; the volume's other backups are unaffected and its next scheduled one tries again. Why: the backup's error in the Longhorn UI (often the backup target unreachable or full).";
+            when = "A Longhorn backup is in state Error.";
+          };
         }
         {
           # Per-app backups (VolSync): a volume whose last scheduled backup
@@ -146,6 +163,7 @@
           annotations = {
             summary = "The per-app backup of {{ $labels.obj_namespace }}/{{ $labels.obj_name }} is out of date";
             description = "Its last scheduled backup failed or didn't finish in time. Check: kubectl -n {{ $labels.obj_namespace }} describe replicationsource {{ $labels.obj_name }}";
+            when = "A per-app backup (a VolSync ReplicationSource) is out of sync, for an hour.";
           };
         }
         # The master's backup maintenance (modules/nixos/cluster/backup-safety.nix):
@@ -157,6 +175,7 @@
           annotations = {
             summary = "restic check found a problem in the backup repository {{ $labels.repository }}";
             description = "Its backups may not restore. On {{ $labels.instance }}: journalctl -u nixlab-backup-maintenance (docs/backups.md, \"Knowing backups work\").";
+            when = "The nightly restic check of a backup repository fails.";
           };
         }
         {
@@ -166,6 +185,7 @@
           annotations = {
             summary = "Old backups of {{ $labels.repository }} couldn't be pruned";
             description = "backups.appendOnly prunes from the master, with the prune key: is it set and allowed to delete? journalctl -u nixlab-backup-maintenance on {{ $labels.instance }}.";
+            when = "The nightly prune of a backup repository fails.";
           };
         }
         {
@@ -180,6 +200,7 @@
           annotations = {
             summary = "The backup repository {{ $labels.repository }} lost over half its snapshots ({{ $value }} left)";
             description = "Retention doesn't do that: check who can delete from the bucket, and restore lost versions from Object Lock (docs/backups.md).";
+            when = "A backup repository has under half the snapshots it had at most in the last 3 days.";
           };
         }
         {
@@ -192,19 +213,28 @@
           annotations = {
             summary = "The off-site backup copy lost over half its objects ({{ $value }} left)";
             description = "Retention doesn't do that: check who can delete from the bucket, and restore lost versions from Object Lock (docs/backups.md).";
+            when = "The off-site copy has under half the objects it had at most in the last 3 days.";
           };
         }
         {
           alert = "BackupMaintenanceFailed";
           expr = "nixlab_backup_maintenance_success == 0";
           labels.severity = "warning";
-          annotations.summary = "The backup maintenance on {{ $labels.instance }} failed (journalctl -u nixlab-backup-maintenance)";
+          annotations = {
+            summary = "The backup maintenance on {{ $labels.instance }} failed (journalctl -u nixlab-backup-maintenance)";
+            description = "Until it works again, nothing checks the backup repositories, prunes them or counts their snapshots. Why: journalctl -u nixlab-backup-maintenance on the node (docs/backups.md, \"Knowing backups work\").";
+            when = "The master's nightly backup maintenance fails.";
+          };
         }
         {
           alert = "BackupMaintenanceNotRecent";
           expr = "time() - nixlab_backup_maintenance_last_run_timestamp_seconds > 2 * 86400 + 3600";
           labels.severity = "warning";
-          annotations.summary = "The backup maintenance on {{ $labels.instance }} hasn't run for {{ $value | humanizeDuration }} (systemctl list-timers nixlab-backup-maintenance)";
+          annotations = {
+            summary = "The backup maintenance on {{ $labels.instance }} hasn't run for {{ $value | humanizeDuration }} (systemctl list-timers nixlab-backup-maintenance)";
+            description = "Its timer isn't firing (the node off, or the timer gone): systemctl list-timers nixlab-backup-maintenance on the node. Meanwhile nothing checks the backup repositories.";
+            when = "The master's backup maintenance hasn't run for over 2 days.";
+          };
         }
         {
           # k3s' etcd snapshots in S3 (backups.etcd: every 6 hours by
@@ -221,6 +251,7 @@
           annotations = {
             summary = "No recent etcd snapshot off-site ({{ $labels.instance }})";
             description = "The newest snapshot of the control plane in S3 is over 26 hours old, there's none, or the bucket can't be listed. Check: journalctl -u k3s | grep -i s3; sudo k3s etcd-snapshot ls.";
+            when = "The newest etcd snapshot in S3 is over 26 hours old, there's none, or the bucket can't be listed, for 2 hours.";
           };
         }
       ];
@@ -236,6 +267,7 @@
           annotations = {
             summary = "Longhorn volume {{ $labels.volume }} ({{ $labels.pvc_namespace }}/{{ $labels.pvc }}) is degraded";
             description = "It has fewer healthy replicas than configured. Longhorn rebuilds them if a node has room; check the Longhorn UI.";
+            when = "A Longhorn volume has fewer healthy replicas than configured, for 15 minutes.";
           };
         }
         {
@@ -243,14 +275,22 @@
           expr = "longhorn_volume_robustness == 3";
           for = "2m";
           labels.severity = "critical";
-          annotations.summary = "Longhorn volume {{ $labels.volume }} ({{ $labels.pvc_namespace }}/{{ $labels.pvc }}) is faulted: no healthy replica";
+          annotations = {
+            summary = "Longhorn volume {{ $labels.volume }} ({{ $labels.pvc_namespace }}/{{ $labels.pvc }}) is faulted: no healthy replica";
+            description = "Its app can't read or write its data. Longhorn tries to salvage it from its replicas by itself: check the volume in the Longhorn UI. If none can be used, restore it from a backup (docs/backups.md, \"Restoring\").";
+            when = "A Longhorn volume has no healthy replica, for 2 minutes.";
+          };
         }
         {
           alert = "LonghornDiskAlmostFull";
           expr = "longhorn_disk_usage_bytes / longhorn_disk_capacity_bytes > 0.85";
           for = "30m";
           labels.severity = "warning";
-          annotations.summary = "Longhorn disk on {{ $labels.node }} is {{ $value | humanizePercentage }} full";
+          annotations = {
+            summary = "Longhorn disk on {{ $labels.node }} is {{ $value | humanizePercentage }} full";
+            description = "Longhorn stops placing replicas on a disk that's too full, so volumes can't grow or rebuild there. Free space (volumes left by removed apps: OrphanedVolume), add a disk, or move replicas off it in the Longhorn UI.";
+            when = "A node's Longhorn disk is over 85% full, for 30 minutes.";
+          };
         }
         {
           # A volume claim the render gives another storage class: it can't
@@ -264,6 +304,7 @@
           annotations = {
             summary = "Volume {{ $labels.pvc_namespace }}/{{ $labels.pvc }} is on {{ $labels.have }}, the render says {{ $labels.want }}: its app can't sync";
             description = ''Kubernetes can't change a volume's storage class (longhorn.enable changed?), so the GitOps controller retries forever. {{ if eq $labels.backed_up "true" }}Move it: nixlab restore --storage-class {{ $labels.want }} {{ $labels.pvc_namespace }}/{{ $labels.pvc }} (it backs it up with its apps stopped, recreates it on {{ $labels.want }} and restores it).{{ else }}It has no per-app backups to move it with: turn them on for it (backups.apps), wait for its first backup, then: nixlab restore --storage-class {{ $labels.want }} {{ $labels.pvc_namespace }}/{{ $labels.pvc }}. If its data doesn't matter, delete it instead, to be created anew.{{ end }} See docs/backups.md, "Changing a volume's storage class".'';
+            when = "A volume is on another storage class than the render gives it, for 15 minutes.";
           };
         }
         {
@@ -280,6 +321,7 @@
           annotations = {
             summary = "A Longhorn update has waited for a day on {{ $labels.instance }} ({{ $labels.reason }})";
             description = ''{{ if eq $labels.reason "minor-skip" }}The render is more than one minor version ahead of the running Longhorn, which upgrades one minor version at a time: bump the Longhorn chart one minor version at a time (pins/charts/longhorn, or hold it in your chartsDir).{{ else if eq $labels.reason "major" }}The render changes Longhorn's major version: read Longhorn's upgrade notes, then sync it by hand.{{ else if eq $labels.reason "downgrade" }}The render has an older Longhorn than the one running, and Longhorn can't be downgraded: put the chart back to the running version or newer.{{ else if eq $labels.reason "volumes-degraded" }}Not every volume is healthy: Longhorn updates wait for them (LonghornVolumeDegraded, the Longhorn UI).{{ else if eq $labels.reason "rebuilding" }}Replicas are rebuilding: Longhorn updates wait for them to finish.{{ else if eq $labels.reason "engine-upgrade" }}An engine upgrade is running: Longhorn updates wait for it to finish.{{ else }}cat /var/lib/nixlab-longhorn-update/status on the master says why.{{ end }} It applies by itself once that's resolved (journalctl -u nixlab-longhorn-update).'';
+            when = "The master's gated Longhorn sync has held a new Longhorn render back for a day.";
           };
         }
         {
@@ -289,6 +331,7 @@
           annotations = {
             summary = "Applying a Longhorn update failed on {{ $labels.instance }} ({{ $labels.reason }})";
             description = "It isn't tried again for the same render. Look at the Longhorn app (kubectl -n argocd get application longhorn, or flux get kustomization longhorn) and journalctl -u nixlab-longhorn-update; once fixed, sync it by hand, or push a new render.";
+            when = "Applying a new Longhorn render failed.";
           };
         }
       ];
@@ -303,14 +346,22 @@
           expr = "certmanager_certificate_expiration_timestamp_seconds - time() < 14 * 86400";
           for = "1h";
           labels.severity = "warning";
-          annotations.summary = "Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in {{ $value | humanizeDuration }}";
+          annotations = {
+            summary = "Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in {{ $value | humanizeDuration }}";
+            description = "cert-manager renews 30 days ahead, so renewing it keeps failing. Why: kubectl -n <namespace> describe certificate <name>, then its CertificateRequest (and, from Let's Encrypt, its Order and Challenge).";
+            when = "A certificate expires in under 14 days, for an hour.";
+          };
         }
         {
           alert = "CertificateNotReady";
           expr = ''certmanager_certificate_ready_status{condition="False"} == 1'';
           for = "1h";
           labels.severity = "warning";
-          annotations.summary = "Certificate {{ $labels.namespace }}/{{ $labels.name }} isn't ready";
+          annotations = {
+            summary = "Certificate {{ $labels.namespace }}/{{ $labels.name }} isn't ready";
+            description = "It isn't issued (or renewed), so its hosts serve an old certificate or none. Why: kubectl -n <namespace> describe certificate <name>, then its CertificateRequest (and, from Let's Encrypt, its Order and Challenge).";
+            when = "A certificate isn't Ready, for an hour.";
+          };
         }
       ];
     }
@@ -322,7 +373,11 @@
           expr = ''argocd_app_info{health_status=~"Degraded|Missing"} == 1'';
           for = "15m";
           labels.severity = "warning";
-          annotations.summary = "Argo CD app {{ $labels.name }} is {{ $labels.health_status }}";
+          annotations = {
+            summary = "Argo CD app {{ $labels.name }} is {{ $labels.health_status }}";
+            description = "Something it deploys isn't healthy (a pod crash-looping, a rollout stuck) or doesn't exist. Which: kubectl -n argocd get application <name> -o yaml (status.resources), then that resource's events and logs (docs/troubleshooting.md).";
+            when = "An Argo CD app is Degraded or Missing, for 15 minutes.";
+          };
         }
         {
           # Longhorn is manual-sync on purpose (OutOfSync there just means
@@ -331,7 +386,11 @@
           expr = ''argocd_app_info{sync_status="OutOfSync", name!="longhorn"} == 1'';
           for = "30m";
           labels.severity = "warning";
-          annotations.summary = "Argo CD app {{ $labels.name }} has been OutOfSync for 30 minutes";
+          annotations = {
+            summary = "Argo CD app {{ $labels.name }} has been OutOfSync for 30 minutes";
+            description = "What's in git isn't applied: its sync fails, or hasn't started. Why: kubectl -n argocd get application <name> -o jsonpath='{.status.operationState.message}' (ArgoAppSyncFailed comes with it once Argo CD gives up; docs/troubleshooting.md).";
+            when = "An Argo CD app (but Longhorn) is OutOfSync, for 30 minutes.";
+          };
         }
         {
           # Argo CD can't even compare the app with git (a ComparisonError:
@@ -341,7 +400,11 @@
           expr = ''argocd_app_info{sync_status="Unknown"} == 1'';
           for = "30m";
           labels.severity = "warning";
-          annotations.summary = "Argo CD can't tell whether app {{ $labels.name }} is in sync (a comparison error?)";
+          annotations = {
+            summary = "Argo CD can't tell whether app {{ $labels.name }} is in sync (a comparison error?)";
+            description = "It can't compare the app with git: a manifest that doesn't render, or a repository it can't read. The error: kubectl -n argocd get application <name> -o jsonpath='{.status.conditions}' (docs/troubleshooting.md).";
+            when = "Argo CD can't tell whether an app is in sync, for 30 minutes.";
+          };
         }
         {
           # Stuck coming up: a rollout that never becomes ready, a PVC that
@@ -350,7 +413,11 @@
           expr = ''argocd_app_info{health_status="Progressing"} == 1'';
           for = "1h";
           labels.severity = "warning";
-          annotations.summary = "Argo CD app {{ $labels.name }} has been Progressing for an hour";
+          annotations = {
+            summary = "Argo CD app {{ $labels.name }} has been Progressing for an hour";
+            description = "Something it deploys never becomes ready: pods that don't start, a volume that never binds. In its namespace: kubectl -n <namespace> get pods,pvc, then the stuck one's events (kubectl describe).";
+            when = "An Argo CD app is Progressing, for an hour.";
+          };
         }
         {
           # Its sync ran out of retries (an hour of attempts) or of time (2
@@ -364,6 +431,7 @@
           annotations = {
             summary = "Argo CD gave up syncing app {{ $labels.name }} ({{ $labels.phase }})";
             description = "Its last sync failed after its retries, or ran too long and was stopped. Why: kubectl -n argocd get application {{ $labels.name }} -o jsonpath='{.status.operationState.message}'. Fix it and push (a new commit syncs again), or sync it by hand (docs/troubleshooting.md).";
+            when = "Argo CD's last sync of an app ended Failed or Error (out of retries, or stopped after 2 hours), for 5 minutes.";
           };
         }
         {
@@ -377,6 +445,7 @@
           annotations = {
             summary = "Argo CD has been syncing app {{ $labels.name }} for 30 minutes";
             description = "Later commits wait for it. Argo CD stops it after 2 hours (then ArgoAppSyncFailed). What it waits for: kubectl -n argocd get application {{ $labels.name }} -o jsonpath='{.status.operationState.message}' (docs/troubleshooting.md).";
+            when = "An Argo CD sync of an app is still running after 30 minutes.";
           };
         }
         {
@@ -387,7 +456,11 @@
           expr = ''gotk_resource_info{customresource_kind=~"Kustomization|GitRepository", ready!="True", suspended!="true"} == 1'';
           for = "15m";
           labels.severity = "warning";
-          annotations.summary = "Flux {{ $labels.customresource_kind }} {{ $labels.name }} isn't ready";
+          annotations = {
+            summary = "Flux {{ $labels.customresource_kind }} {{ $labels.name }} isn't ready";
+            description = "An app that doesn't apply or come up healthy, or git that can't be read. Why: flux get kustomizations (or flux get sources git), then kubectl -n flux-system describe kustomization <name> (docs/troubleshooting.md).";
+            when = "With Flux: a Kustomization or the GitRepository (not suspended) isn't Ready, for 15 minutes.";
+          };
         }
       ];
     }
@@ -399,7 +472,11 @@
           alert = "NixlabUpgradeFailed";
           expr = "nixlab_upgrade_success == 0";
           labels.severity = "warning";
-          annotations.summary = "The nightly upgrade failed on {{ $labels.instance }} (journalctl -u nixos-upgrade)";
+          annotations = {
+            summary = "The nightly upgrade failed on {{ $labels.instance }} (journalctl -u nixos-upgrade)";
+            description = "The node keeps running its current system. Why: journalctl -u nixos-upgrade on it (with continuous deploys, a commit that doesn't build counts too: journalctl -u comin). Fix main and the next run picks it up, or run nix run .#upgrade (docs/updates.md).";
+            when = "A node's last upgrade failed.";
+          };
         }
         {
           alert = "NixlabUpgradeNotRunning";
@@ -407,7 +484,11 @@
           # stalled upgrade. Their failures still raise NixlabUpgradeFailed.)
           expr = "time() - nixlab_upgrade_last_run_timestamp_seconds{mode!=\"continuous\"} > 3 * 86400";
           labels.severity = "warning";
-          annotations.summary = "{{ $labels.instance }} hasn't run its nightly upgrade for 3 days";
+          annotations = {
+            summary = "{{ $labels.instance }} hasn't run its nightly upgrade for 3 days";
+            description = "Its upgrade timer isn't firing, or the node was off: systemctl list-timers nixos-upgrade on it.";
+            when = "A node hasn't run its nightly upgrade for 3 days (not with continuous deploys).";
+          };
         }
         {
           # The rollout stopped at this node: a node before it failed its
@@ -419,6 +500,7 @@
           annotations = {
             summary = "The nightly upgrade is held on {{ $labels.instance }}: a node before it failed its upgrade";
             description = "Later nodes don't upgrade until it succeeds. Fix the failing node (NixlabUpgradeFailed, journalctl -u nixos-upgrade), or upgrade anyway: nixlab upgrade --force.";
+            when = "A node's nightly upgrade is held because a node before it failed its upgrade.";
           };
         }
         {
@@ -430,6 +512,7 @@
           annotations = {
             summary = "{{ $labels.instance }} has skipped its nightly upgrade {{ $value }} times in a row";
             description = "It waited too long for the nodes before it (not Ready, still upgrading), or its pods couldn't leave before a reboot. journalctl -u nixos-upgrade says which.";
+            when = "A node skipped its nightly upgrade 3 or more times in a row.";
           };
         }
         {
@@ -442,6 +525,7 @@
           annotations = {
             summary = "{{ $labels.instance }} failed {{ $value }} times in a row to switch for the catalog image {{ $labels.image }}";
             description = "A pod on it waits for that image, which the node builds when it switches to main, and its switch fails (journalctl -u nixos-upgrade -u nixlab-image-upgrade). It tries again every hour; fix main (or the node) and it picks it up, or run nix run .#upgrade.";
+            when = "A node's switch for a missing catalog image failed 3 or more times in a row.";
           };
         }
         {
@@ -451,7 +535,11 @@
           expr = ''max_over_time(kube_pod_container_status_waiting_reason{reason="ErrImageNeverPull"}[5m]) >= 1'';
           for = "15m";
           labels.severity = "warning";
-          annotations.summary = "{{ $labels.namespace }}/{{ $labels.pod }}: its catalog image isn't on its node yet: run nix run .#upgrade (or wait for the nightly upgrade)";
+          annotations = {
+            summary = "{{ $labels.namespace }}/{{ $labels.pod }}: its catalog image isn't on its node yet: run nix run .#upgrade (or wait for the nightly upgrade)";
+            description = "Its catalog app's NixOS image is built by the nodes when they switch, never pulled, and the node switches by itself within minutes (autoUpgrade.imageSwitch): that switch failed, or is off. Why: journalctl -u nixlab-image-upgrade -u nixos-upgrade on the node (NixlabImageSwitchFailing comes with it); then nix run .#upgrade.";
+            when = "A pod waits in ErrImageNeverPull, for 15 minutes.";
+          };
         }
       ];
     }
@@ -464,12 +552,16 @@
           expr = "nixlab_native_app_up == 0";
           "for" = "5m";
           labels.severity = "critical";
-          annotations.summary = "Native app {{ $labels.app }} isn't running on {{ $labels.instance }} (systemctl status {{ $labels.unit }})";
+          annotations = {
+            summary = "Native app {{ $labels.app }} isn't running on {{ $labels.instance }} (systemctl status {{ $labels.unit }})";
+            description = "Its systemd unit (in the summary) stopped or keeps failing. Why: systemctl status and journalctl -u for that unit on the node.";
+            when = "A native app's service isn't running, for 5 minutes.";
+          };
         }
       ];
     }
     {
-      # The runtime switch (lib/handover.nix): natively, the takeover's and
+      # The runtime switch (modules/apps/handover): natively, the takeover's and
       # retire step's textfile metrics; on Kubernetes, the takeover's init
       # container (nixlab-handover) and the retire Jobs (<app>-handover-*),
       # from kube-state-metrics. Each alert has a rule per side, told apart
@@ -484,7 +576,7 @@
           {
             # Natively: a takeover that can't find the app's data, and so
             # doesn't start it (it never starts empty while the data may be
-            # elsewhere); reason says why (lib/handover.nix explain).
+            # elsewhere); reason says why (modules/apps/handover explain).
             alert = "NixlabHandoverWaiting";
             expr = "nixlab_handover_waiting == 1";
             "for" = "30m";
@@ -495,6 +587,7 @@
             annotations = {
               summary = "{{ $labels.app }} on {{ $labels.instance }} has waited 30 minutes for its data, and doesn't start ({{ $labels.reason }})";
               description = "retire-pending: the other side hasn't handed it over (its retire Job: kubectl -n <namespace> get jobs -l nixlab.dev/handover=retire). marker-unreadable or backups-unreadable: S3 can't be read (reachable? the keys?). backups-without-marker: it has backups but nobody says where its data is: restore them (nixlab-restore), or start it empty with apps.{{ $labels.app }}.fresh = true. journalctl -u nixlab-handover-{{ $labels.app }} says more. ${docs}.";
+              when = "Natively: an app's takeover has found no data to start from, for 30 minutes.";
             };
           }
           {
@@ -510,6 +603,7 @@
             annotations = {
               summary = "{{ $labels.namespace }}/{{ $labels.pod }} has waited 30 minutes for its data, and doesn't start";
               description = "Why: kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} -c nixlab-handover (its native node's retire step not done: systemctl status nixlab-handover-retire-<app> there; S3 unreadable; backups but no marker). ${docs}.";
+              when = "On Kubernetes: an app's pod has waited for its data in its nixlab-handover init container, for 30 minutes.";
             };
           }
           {
@@ -525,6 +619,7 @@
             annotations = {
               summary = "The handover {{ $labels.role }} of {{ $labels.app }} on {{ $labels.instance }} keeps failing";
               description = "It's tried again, less and less often, but fails: journalctl -u nixlab-handover-{{ $labels.app }} (the takeover: the app doesn't start meanwhile) or -u nixlab-handover-retire-{{ $labels.app }} (the retire step). ${docs}.";
+              when = "Natively: a handover step (the takeover or the retire step) fails, for 15 minutes.";
             };
           }
           {
@@ -537,6 +632,7 @@
             annotations = {
               summary = "The retire Job {{ $labels.namespace }}/{{ $labels.job_name }} failed: the app's data isn't handed over to its node";
               description = "kubectl -n {{ $labels.namespace }} logs job/{{ $labels.job_name }}. ${docs}.";
+              when = "On Kubernetes: an app's retire Job failed.";
             };
           }
           {
@@ -549,6 +645,7 @@
             annotations = {
               summary = "{{ $labels.app }} doesn't start on {{ $labels.instance }}: data handed over from Kubernetes, but it has data of its own";
               description = "Nothing was overwritten. Keep this side's data: delete the other side's (or set apps.<name>.fresh); keep the other side's: empty its state here. ${docs}.";
+              when = "Natively: a takeover finds data handed over from Kubernetes and data of its own.";
             };
           }
           {
@@ -562,6 +659,7 @@
             annotations = {
               summary = "{{ $labels.namespace }}/{{ $labels.pod }} doesn't start: its takeover fails (a conflict, or the restore)";
               description = "kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} -c nixlab-handover says which. Nothing was overwritten. ${docs}.";
+              when = "On Kubernetes: an app's nixlab-handover init container is crash-looping, for 5 minutes.";
             };
           }
         ];

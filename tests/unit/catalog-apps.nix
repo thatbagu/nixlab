@@ -210,7 +210,7 @@
       # The settings the image is built with (catalog.nix), with SSO.
       inherit
         (lib.findFirst (a: a.name == "nextcloud") null
-          (import ../../modules/k8s/catalog.nix {
+          (import ../../modules/apps/catalog.nix {
             inherit lib;
             userVars = typedVars (lib.recursiveUpdate baseVars ssoOverrides);
           }).kubernetesApps
@@ -444,7 +444,7 @@
       # The settings its NixOS image is built with.
       inherit
         (lib.findFirst (a: a.name == "nextcloud") null
-          (import ../../modules/k8s/catalog.nix {
+          (import ../../modules/apps/catalog.nix {
             inherit lib;
             userVars = typedVars (lib.recursiveUpdate baseVars variants.sso.overrides);
           }).kubernetesApps

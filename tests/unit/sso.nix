@@ -168,7 +168,7 @@
       settingsIn =
         o: name:
         (lib.findFirst (a: a.name == name) null
-          (import ../../modules/k8s/catalog.nix {
+          (import ../../modules/apps/catalog.nix {
             inherit lib;
             userVars = typedVars (lib.recursiveUpdate baseVars o);
           }).kubernetesApps

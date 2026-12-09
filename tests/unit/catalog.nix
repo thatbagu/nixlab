@@ -208,7 +208,7 @@
       # Where an app runs (lib/catalog.nix runtimeFor), for every kind of app.
       (is
         (
-          (import ../../modules/k8s/catalog.nix {
+          (import ../../modules/apps/catalog.nix {
             inherit lib;
             userVars = typedVars (
               lib.recursiveUpdate baseVars {
@@ -231,7 +231,7 @@
             "apps.telegram-proxy.auth: telegram-proxy is placed and routed by the platform (the edge proxy, at its fixed name), not as an app: remove the setting"
           ]
           &&
-            (import ../../modules/k8s/catalog.nix {
+            (import ../../modules/apps/catalog.nix {
               inherit lib;
               userVars = typedVars (lib.recursiveUpdate baseVars { apps.signal-proxy.enable = true; });
             }).formErrors == [ ]
@@ -253,7 +253,7 @@
       sidesWith =
         overrides: name: e:
         let
-          k8s = import ../../modules/k8s/catalog.nix {
+          k8s = import ../../modules/apps/catalog.nix {
             inherit lib extraCatalog;
             userVars = typedVarsWith extraCatalog (
               lib.recursiveUpdate (lib.recursiveUpdate baseVars overrides) { apps.${name}.enable = true; }
@@ -325,7 +325,7 @@
         lib.mapAttrs (
           name: e:
           let
-            k8s = import ../../modules/k8s/catalog.nix {
+            k8s = import ../../modules/apps/catalog.nix {
               inherit lib extraCatalog;
               userVars = typedVarsWith extraCatalog (
                 lib.recursiveUpdate baseVars { apps.${name}.enable = true; }

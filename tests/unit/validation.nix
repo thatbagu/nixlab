@@ -610,7 +610,7 @@ in
       }).errors
     ) "the Signal proxy without Cloudflare is reported, not skipped")
     (is (
-      (import ../../modules/k8s/catalog.nix {
+      (import ../../modules/apps/catalog.nix {
         inherit lib;
         userVars =
           (typedVars {
@@ -620,7 +620,7 @@ in
       }).formErrors == [ "apps.telegram-proxy (Kubernetes only): needs kubernetes.enable = true" ]
     ) "a proxy without k3s is reported: it runs only on Kubernetes")
     (is (
-      (import ../../modules/k8s/catalog.nix {
+      (import ../../modules/apps/catalog.nix {
         inherit lib;
         userVars =
           (typedVars {

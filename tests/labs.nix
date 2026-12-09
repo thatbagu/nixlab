@@ -215,7 +215,11 @@ let
   # refuses a key file in the Nix store). images: preloaded into k3s, with
   # its own (the VMs have no internet). unsafeCache: QEMU ignores the
   # guest's flushes to /persist (cache=unsafe; nothing outlives the test),
-  # so etcd's fsyncs and k3s' image imports don't wait for the runner's disk.
+  # so etcd's fsyncs and k3s' image imports don't wait for the runner's disk
+  # (a slow fsync stalls etcd until k3s loses its lease). On by default for
+  # a node that runs k3s; false for a test where data surviving on /persist
+  # is the point. A clean shutdown still writes everything back (QEMU
+  # flushes when it exits), only a host crash would lose it.
   vmNode =
     lab: name:
     {
@@ -225,8 +229,12 @@ let
       diskSize ? null,
       extraDisks ? [ ],
       images ? null,
-      unsafeCache ? false,
+      unsafeCache ? null,
     }:
+    { config, ... }:
+    let
+      unsafe = if unsafeCache == null then config.services.k3s.enable else unsafeCache;
+    in
     {
       imports = lab.modulesFor name;
       virtualisation = {
@@ -234,7 +242,7 @@ let
         emptyDiskImages = [
           {
             size = persist;
-            driveConfig.driveExtraOpts = lib.optionalAttrs unsafeCache { cache = "unsafe"; };
+            driveConfig.driveExtraOpts = lib.optionalAttrs unsafe { cache = "unsafe"; };
           }
         ]
         ++ extraDisks;
@@ -652,7 +660,18 @@ let
       extraAppModules = [ gatewayVmApp ];
     };
     multinode-vm.overrides = multinodeOverrides;
-    bootstrap-vm = bootstrapVm;
+    # Argo CD's, with single sign-on and monitoring too: the platform's web
+    # UIs behind nixlab's login (tests/vm/bootstrap.nix, a VPN client logs
+    # in). Prometheus' volume small: three Longhorn replicas on one machine.
+    bootstrap-vm = bootstrapVm // {
+      overrides = bootstrapVm.overrides // {
+        sso.enable = true;
+        monitoring = {
+          enable = true;
+          storage = "1Gi";
+        };
+      };
+    };
     flux-bootstrap-vm = bootstrapVm // {
       overrides = bootstrapVm.overrides // {
         gitops = {

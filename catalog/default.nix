@@ -5,7 +5,7 @@
 #
 # and reached at https://<name>.<domain> through the gateway, with its data
 # kept across reboots and backed up, like any app. Each app is a file here,
-# <name>.nix (modules/k8s/catalog.nix turns it into an app). Your own
+# <name>.nix (modules/apps/catalog.nix turns it into an app). Your own
 # entries have the same format (mkFlake { extraCatalog = ./catalog; }) and
 # win over nixlab's of the same name. docs/catalog-entries.md is the guide.
 #
@@ -38,7 +38,7 @@
 #     its real Kubernetes deployment: its official image, or its upstream
 #     Helm chart. The platform's part (host, exposure, vpnGroups, auth,
 #     health, single sign-on, storage and its backups) is applied by
-#     modules/k8s/catalog.nix, not repeated here. An image's volumes are its
+#     modules/apps/catalog.nix, not repeated here. An image's volumes are its
 #     native state at the paths stateMap gives (or `state` to say them).
 #     Without it, it runs on Kubernetes only if you allow its NixOS image
 #     (apps.<name>.nixosImage: its NixOS module under systemd, lib/oci.nix).

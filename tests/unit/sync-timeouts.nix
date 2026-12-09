@@ -8,7 +8,7 @@
   is,
   labs,
   lib,
-  pkgs,
+  promtoolRules,
 }:
 
 let
@@ -85,20 +85,12 @@ in
 
   # The alerts: Argo CD giving up or syncing too long, the image switch
   # failing.
-  sync-timeouts-rules =
-    pkgs.runCommand "sync-timeouts-rules"
+  sync-timeouts-rules = promtoolRules "sync-timeouts-rules" {
+    suites = [
       {
-        nativeBuildInputs = [ pkgs.prometheus.cli ];
-        rules = builtins.toJSON (import ../../modules/core/monitoring/rules.nix);
-        tests = builtins.toJSON (import ../promtool/sync-timeouts-rules-test.nix);
-        passAsFile = [
-          "rules"
-          "tests"
-        ];
+        rules = import ../../modules/core/monitoring/rules.nix;
+        tests = import ../promtool/sync-timeouts-rules-test.nix;
       }
-      ''
-        cp "$rulesPath" rules.yaml; cp "$testsPath" tests.yaml
-        promtool test rules tests.yaml
-        touch $out
-      '';
+    ];
+  };
 }
