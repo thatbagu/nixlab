@@ -71,6 +71,31 @@ let
     exit 0
   '';
 
+  # Pi-hole's pod, Running; ready: "True" or "False" (a fresh one building
+  # its blocklists).
+  piholePod =
+    ready:
+    builtins.toJSON {
+      items = [
+        {
+          metadata = {
+            namespace = "pihole-system";
+            name = "pihole-0";
+            labels.app = "pihole";
+          };
+          status = {
+            phase = "Running";
+            conditions = [
+              {
+                type = "Ready";
+                status = ready;
+              }
+            ];
+          };
+        }
+      ];
+    };
+
   toolsWith =
     args:
     import ../../modules/nixos/cluster/leftovers-tool.nix (
@@ -590,7 +615,7 @@ in
         }
       }' > cluster/httproutes.json
       echo '{"items": [{"metadata": {"name": "httproutes.gateway.networking.k8s.io"}}]}' > cluster/crd.json
-      echo '{"items": [{"metadata": {"namespace": "pihole-system", "name": "pihole-0", "labels": {"app": "pihole"}}}]}' > cluster/pods.json
+      echo '${piholePod "True"}' > cluster/pods.json
       echo '${
         builtins.toJSON {
           config.dns = {
@@ -622,6 +647,19 @@ in
           }).dnsRecords;
       in
       [
+        {
+          desc = "Pi-hole Running but not Ready: nothing removed, nothing forgotten, no failure";
+          succeed = ''
+            echo '${piholePod "False"}' > cluster/pods.json
+            cp state/dns-records before
+            ${lib.getExe dns} > out 2>&1
+            [ ! -e pihole-calls ]
+            [ -z "$(grep ' exec ' calls)" ]
+            cmp state/dns-records before
+            grep -qx "Pi-hole isn't ready yet; next run" out
+            echo '${piholePod "True"}' > cluster/pods.json
+          '';
+        }
         {
           desc = "a run succeeds";
           succeed = "${lib.getExe dns} > out 2>&1";
@@ -673,7 +711,7 @@ in
         }
       }' > cluster/httproutes.json
       echo '{"items": [{"metadata": {"name": "httproutes.gateway.networking.k8s.io"}}]}' > cluster/crd.json
-      echo '{"items": [{"metadata": {"namespace": "pihole-system", "name": "pihole-0", "labels": {"app": "pihole"}}}]}' > cluster/pods.json
+      echo '${piholePod "True"}' > cluster/pods.json
       echo '${
         builtins.toJSON {
           config.dns = {
@@ -718,6 +756,18 @@ in
         ];
       in
       [
+        {
+          desc = "Pi-hole Running but not Ready: nothing noted, nothing removed, no failure";
+          succeed = ''
+            echo '${piholePod "False"}' > cluster/pods.json
+            ${at now}
+            [ ! -e pihole-calls ]
+            [ ! -s state/dns-records-adopted ]
+            [ ! -s state/dns-records ]
+            grep -qx "Pi-hole isn't ready yet; next run" out
+            echo '${piholePod "True"}' > cluster/pods.json
+          '';
+        }
         {
           desc = "first seen: nothing removed yet, each noted since now";
           succeed = "${at now} && [ ! -e pihole-calls ] && [ \"$(sort state/dns-records-adopted)\" = \"$(printf 'alias.example.org ${toString now}\nmoved.example.org ${toString now}\nold.example.org ${toString now}\noldvpn.example.org ${toString now}')\" ]";
