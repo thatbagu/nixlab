@@ -43,25 +43,23 @@ in
       );
       protected = lib.filter (a: a.auth) apps;
     in
-    map
-      (a: {
-        inherit (a)
-          host
-          exposure
-          vpnGroups
-          responseHeaders
-          ;
+    map (a: {
+      inherit (a)
+        host
+        exposure
+        vpnGroups
+        responseHeaders
+        ;
+      app = a.name;
+      inherit (a) auth;
+      setting = "${a.name}: exposure";
+      platform = false;
+      upstream = {
         app = a.name;
-        inherit (a) auth;
-        setting = "${a.name}: exposure";
-        platform = false;
-        upstream = {
-          app = a.name;
-          inherit (a) port;
-        };
-        target = "${addressOf a}:${toString a.port}";
-      })
-      apps
+        inherit (a) port;
+      };
+      target = "${addressOf a}:${toString a.port}";
+    }) apps
     ++ lib.optional (status.implementations.native.enable { inherit userVars; }) {
       inherit (page) host exposure;
       app = "status";
