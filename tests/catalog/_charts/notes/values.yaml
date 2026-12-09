@@ -1,0 +1,5 @@
+image: docker.io/traefik/whoami:v1.11.0
+persistence:
+  # The claim to mount at /data (nixlab's), and the directory in it.
+  existingClaim: ""
+  subPath: ""

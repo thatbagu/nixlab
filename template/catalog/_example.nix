@@ -12,7 +12,6 @@
   # Natively: its NixOS settings (`app`: host, node, ... with defaults).
   native = {
     port = 8080;
-    state."/var/lib/whoami" = "1Gi";
     nixos = _: {
       systemd.services.whoami.environment.WHOAMI_PORT_NUMBER = "8080";
     };
@@ -36,6 +35,11 @@
     image = "docker.io/traefik/whoami:v1.11.0";
     env.WHOAMI_PORT_NUMBER = "8080";
   };
-  # Where its data is on Kubernetes.
-  stateMap."/var/lib/whoami" = "/data";
+  # Its data: natively in /var/lib/whoami, on Kubernetes at /data in its
+  # image (the claim whoami-data); carried along when its runtime changes.
+  volumes.data = {
+    size = "1Gi";
+    native = "/var/lib/whoami";
+    kubernetes = "/data";
+  };
 }

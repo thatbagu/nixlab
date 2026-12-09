@@ -127,10 +127,11 @@ let
       })
       (lib.filterAttrs (name: a: runtimeOf name a == "kubernetes" && catalog.${name} ? native) enabled);
 
-  # Its data between its runtimes (modules/apps/handover/app.nix): for an entry
-  # that can run either way here (its own image on Kubernetes, or its NixOS
-  # image when allowed) and can carry it (not move.enable = false), unless
-  # apps.<name>.fresh. nixlab.app's arguments for it.
+  # Its data between its runtimes (modules/apps/handover/app.nix): for an
+  # entry that can run either way here (its own image or chart on
+  # Kubernetes, or its NixOS image when allowed) and can carry it (not
+  # move.enable = false), unless apps.<name>.fresh. nixlab.app's arguments
+  # for it.
   bothSides =
     name: a:
     let
@@ -142,34 +143,60 @@ let
     && e ? native
     && lib.elem "native" can
     && lib.elem "kubernetes" can
-    && (kind == "image" || (kind == "nixos-image" && (a.nixosImage or false)))
-    && stateOf name (settings.${name} or (settingsOf name a)) != { };
+    && (lib.elem kind [
+      "image"
+      "chart"
+    ]
+    || (kind == "nixos-image" && (a.nixosImage or false)))
+    && cat.nativePathsOf name (settings.${name} or (settingsOf name a)) != { };
+  # Its overrides (lib/catalog.nix handoverOf), and whether it can carry
+  # its data.
+  movable = name: app: (cat.handoverOf name app).move.enable or true;
   handoverArgs =
     name: app:
     let
       a = enabled.${name};
-      e = catalog.${name};
-      kind = cat.kinds.${name};
+      o = cat.handoverOf name app;
     in
     {
-      # (An image side with volumes of its own, not the native state's: no
-      # path to carry them to.)
-      fresh =
-        !(bothSides name a)
-        || lib.defaultTo false (a.fresh or null)
-        || !(e.move.enable or true)
-        # (Its steps converting the data aren't run yet.)
-        || (e.migrate or null) != null
-        || (kind == "image" && (e.kubernetes app) ? state);
+      fresh = !(bothSides name a) || lib.defaultTo false (a.fresh or null) || !(movable name app);
       keepOldData = lib.defaultTo true (a.keepOldData or null);
-      # (Its NixOS image has the same paths.)
-      stateMap = if kind == "image" then cat.stateMapOf name app else { };
+      # Its volumes, overrides applied (the rest of them: convert).
+      volumes = cat.volumesOf name app;
+      handover = removeAttrs o [
+        "volumes"
+        "claims"
+        "move"
+      ];
       handoverNode = if (app.node or null) != null then app.node else defaultNode;
       twoSided = true;
     };
+  # A chart's claims: nixlab's <app>-<volume>, or a name the chart
+  # generates (claims.<volume>.name), and the values path that takes each.
+  chartClaimsOf =
+    name: app:
+    let
+      o = (cat.handoverOf name app).claims or { };
+    in
+    lib.mapAttrs (
+      v: _:
+      let
+        c = o.${v} or (throw "catalog entry ${name}: volumes.${v} needs claims.${v} in its handover overrides (catalog/handover/${name}.nix): the chart's value that takes nixlab's claim");
+      in
+      if builtins.isString c then
+        {
+          claim = nixlabLib.handover.claimOf name v;
+          value = c;
+        }
+      else
+        {
+          claim = c.name;
+          value = null;
+        }
+    ) (cat.volumesOf name app);
   transport = vars.backups.apps.enable && vars.backups.appsRepository != null;
 
-  inherit (cat) nixosOf imageNixosOf stateOf;
+  inherit (cat) nixosOf imageNixosOf volumesOf;
   # The apps on Kubernetes as their NixOS images, by name (once for the lab):
   # the configuration each image boots and its tag, which the render's
   # Deployment (fallbackImage) and the nodes building it (mkNixlab) share.
@@ -371,18 +398,28 @@ let
   # arguments of nixlab.webApp (an image) or nixlab.chartApp (a chart), and
   # apps.<name>.kubernetes over the entry's (Helm values, or webApp
   # arguments).
-  # An image's volumes are its native state at the paths stateMap gives
-  # (`state` in its side says them instead), backed up but for noBackup.
+  # Its volumes (`volumes`): an image mounts each at its Kubernetes path,
+  # a chart gets nixlab's claims through its values (claims.<volume>);
+  # backed up but those with backup = false. `handed`: the volumes whose
+  # claims the runtime switch makes (modules/apps/handover/app.nix).
   kubernetesArgs =
     name: app:
+    kubernetesArgsWith {
+      inherit name app;
+      handed = [ ];
+    };
+  kubernetesArgsWith =
+    {
+      name,
+      app,
+      handed,
+    }:
     let
       e = catalog.${name};
       k = e.kubernetes app;
       values = app.kubernetes or { };
       kind = cat.kinds.${name};
-      stateMap = cat.stateMapOf name app;
-      state =
-        k.state or (lib.mapAttrs' (p: size: lib.nameValuePair stateMap.${p} size) (stateOf name app));
+      vols = cat.volumesOf name app;
     in
     {
       inherit kind;
@@ -393,7 +430,14 @@ let
             values = lib.recursiveUpdate (k.values or { }) values;
             service = k.service or name;
             port = k.port or 80;
-            backupClaims = k.backupClaims or [ ];
+            volumes = lib.mapAttrs (
+              v: c:
+              c
+              // {
+                inherit (vols.${v}) size backup;
+                create = !(lib.elem v handed);
+              }
+            ) (chartClaimsOf name app);
             extraResources = (k.extraResources or [ ]) ++ ssoCa name app;
           }
           // contractOf name app
@@ -406,10 +450,7 @@ let
               {
                 port = e.native.port or 80;
               }
-              // removeAttrs k [
-                "state"
-                "noBackup"
-              ]
+              // k
             ) values)
             (ssoPod name app)
             (secretsPod name)
@@ -417,8 +458,12 @@ let
           // contractOf name app
           // {
             node = app.node or null;
-            storage = state;
-            storageNoBackup = k.noBackup or (map (p: stateMap.${p} or p) (e.native.noBackup or [ ]));
+            volumes = lib.mapAttrs (v: x: {
+              inherit (x) size backup;
+              path = x.kubernetes;
+              subPath = x.subPath.kubernetes;
+              create = !(lib.elem v handed);
+            }) vols;
             healthcheck = e.meta.health or null;
             auth = app.auth or false;
           };
@@ -448,42 +493,40 @@ let
     let
       e = catalog.${name};
       kind = cat.kinds.${name};
-      k = kubernetesArgs name app;
+      # Its data's takeover on Kubernetes (its claims and Job:
+      # modules/k8s/handover.nix), for an image or a chart.
+      ho = handoverArgs name app;
+      plain = kubernetesArgs name app;
+      entry = nixlab.appHandover.entryOf {
+        inherit name;
+        inherit (ho) fresh keepOldData volumes;
+        convert = ho.handover.convert or null;
+        runtime = "kubernetes";
+        node = ho.handoverNode;
+        nixos = nixosOf name app;
+        claims = lib.mapAttrs (_: c: c.claim) (lib.optionalAttrs (kind == "chart") (chartClaimsOf name app));
+        kubeOwner =
+          if (plain.args.runAsUser or null) != null then
+            "${toString plain.args.runAsUser}:${toString plain.args.runAsUser}"
+          else
+            "";
+        kubeNode = app.node or null;
+      };
+      k = kubernetesArgsWith {
+        inherit name app;
+        handed = if entry == null then [ ] else map (p: p.volume) entry.paths;
+      };
+      handovers = lib.optionalAttrs (entry != null) { ${name} = entry; };
     in
     if app.runtime != "native" && kind == "image" then
-      let
-        ho = handoverArgs name app;
-        entry = nixlab.appHandover.entryOf {
-          inherit name;
-          inherit (ho) fresh keepOldData stateMap;
-          runtime = "kubernetes";
-          node = ho.handoverNode;
-          state = stateOf name app;
-          noBackup = e.native.noBackup or [ ];
-          nixos = nixosOf name app;
-          kubeOwner =
-            if (k.args.runAsUser or null) != null then
-              "${toString k.args.runAsUser}:${toString k.args.runAsUser}"
-            else
-              "";
-        };
-        pod = nixlab.appHandover.podArgs entry;
-      in
       {
-        imports = [
-          (nixlab.webApp (
-            k.args
-            // lib.optionalAttrs (pod != { }) {
-              initContainers = pod.initContainers ++ (k.args.initContainers or [ ]);
-              labels = (k.args.labels or { }) // pod.labels;
-            }
-          ))
-        ];
-        nixlab.handovers = lib.optionalAttrs (entry != null) { ${name} = entry; };
+        imports = [ (nixlab.webApp k.args) ];
+        nixlab.handovers = handovers;
       }
     else if app.runtime != "native" && kind == "chart" then
       {
         imports = [ (nixlab.chartApp (k.args // { chart = chartOf helm charts k.args.chart; })) ];
+        nixlab.handovers = handovers;
         nixlab.healthchecks = lib.optionalAttrs (e.meta.health or null != null) {
           ${name} = e.meta.health;
         };
@@ -498,8 +541,6 @@ let
         // {
           inherit (app) node runtime;
           inherit (e.native) port;
-          state = stateOf name app;
-          noBackup = e.native.noBackup or [ ];
         }
         // handoverArgs name app
         // lib.optionalAttrs (e.meta.health or null != null) { healthcheck = e.meta.health; }
@@ -648,13 +689,13 @@ let
     in
     lib.optional
       (
-        !(e.move.enable or true)
+        !(movable name (settingsOf name a))
         && (a.runtime or null) != null
         && a.runtime != default
         && !(lib.defaultTo false (a.fresh or null))
       )
       "apps.${name}.runtime = \"${a.runtime}\": ${name}'s data can't be carried between its runtimes (${
-        e.move.reason or "its entry says so: move.enable = false"
+        (cat.handoverOf name (settingsOf name a)).move.reason or "its handover overrides say so: move.enable = false"
       }). If it starts afresh there, set apps.${name}.fresh = true (its data on the other side stays where it is)";
   formErrorsOf =
     name: a:
@@ -709,7 +750,7 @@ let
               lib.optionalString (lib.elem k [
                 "storage"
                 "storageNoBackup"
-              ]) " (from the entry's native state and stateMap)"
+              ]) " (from the entry's volumes)"
             }: ${
               if
                 lib.elem k [
@@ -814,7 +855,7 @@ in
     defaultNode
     nixosOf
     imageNixosOf
-    stateOf
+    volumesOf
     ;
   # For the tests (the parity harness, tests/parity.nix): an app's settings
   # as its entry's sides get them, and its Kubernetes side's arguments.
@@ -823,23 +864,28 @@ in
   # side is; those that run as NixOS images, which go on the nodes
   # (mkNixlab).
   inherit kubernetesApps nixosImages;
-  # How each app's data goes between its runtimes: where each native state
-  # path is on Kubernetes (stateMap), its own steps for data that differs
-  # (migrate), or that it can't (move.enable = false, and why).
+  # How each app's data goes between its runtimes: its volumes (each one's
+  # path on either side, subPath, owner, exclude), a chart's claims, its
+  # conversion, or that it can't (move.enable = false, and why).
   handover = lib.mapAttrs (
     name: _:
     let
       e = catalog.${name};
+      app = settings.${name};
+      o = cat.handoverOf name app;
     in
     {
       kind = cat.kinds.${name};
-      stateMap = cat.stateMapOf name settings.${name};
-      migrate = e.migrate or null;
+      volumes = cat.volumesOf name app;
+      claims = lib.optionalAttrs (cat.kinds.${name} == "chart") (
+        lib.mapAttrs (_: c: c.claim) (chartClaimsOf name app)
+      );
+      convert = if o ? convert then { inherit (o.convert) volumes; } else null;
       # Going back to its database dump (nixlab restore <app> --db).
       dbRestore = e.meta.dbRestore or null;
       move = {
-        enable = e.move.enable or true;
-        reason = e.move.reason or null;
+        enable = o.move.enable or true;
+        reason = o.move.reason or null;
       };
     }
   ) (lib.filterAttrs (name: _: !(catalog.${name} ? module)) enabled);
@@ -868,23 +914,12 @@ in
               "has no Kubernetes side of its own (it runs as a NixOS image): it won't apply (apps.${name}.native does)"
           }"
       ++
-        # Switching its runtime wouldn't carry its data: nothing to carry
-        # it, or steps to convert it nixlab doesn't run yet.
-        lib.optional
-          (
-            bothSides name a
-            && (e.migrate or null) != null
-            && (e.move.enable or true)
-            && !(lib.defaultTo false (a.fresh or null))
-          )
-          "apps.${name}: its entry's migrate steps aren't run yet, so switching its runtime won't carry its data (it starts afresh on the other side)"
-      ++
+        # Switching its runtime wouldn't carry its data: nothing to carry it.
         lib.optional
           (
             bothSides name a
             && !transport
-            && (e.move.enable or true)
-            && (e.migrate or null) == null
+            && movable name (settings.${name})
             && !(lib.defaultTo false (a.fresh or null))
           )
           "apps.${name} can run on Kubernetes or natively, but switching its runtime won't carry its data: turn on per-app backups to S3 (backups.apps), or set apps.${name}.fresh = true to say each side starts with what it has"
@@ -901,7 +936,7 @@ in
   # Apps turned on in a form their entry doesn't have, or that can't run here.
   formErrors = lib.concatLists (
     lib.mapAttrsToList (
-      name: a: formErrorsOf name a ++ ssoErrorsOf name a ++ moveErrorsOf name a
+      name: a: cat.volumeErrors name ++ formErrorsOf name a ++ ssoErrorsOf name a ++ moveErrorsOf name a
     ) enabled
   );
   # Each enabled app and where it runs, for `nixlab status`: a native app in

@@ -38,17 +38,23 @@ let
   synced = lib.filter (name: !(alone name)) (lib.attrNames apps);
 
   # Sync waves as dependencies: an app waits for every app of the nearest
-  # earlier wave (and so, transitively, for all earlier ones).
+  # earlier wave (and so, transitively, for all earlier ones). An app's
+  # takeover (handoverFor: modules/k8s/handover.nix) waits like its app, and
+  # only its app waits for it: until it's done (its Job complete), the
+  # app's workload isn't applied.
   wave = name: apps.${name}.syncWave;
   waves = lib.sort lib.lessThan (lib.unique (map wave synced));
+  waitedFor = lib.filter (n: apps.${n}.handoverFor == null) synced;
+  handoverOf = name: lib.filter (n: apps.${n}.handoverFor == name) (lib.attrNames apps);
   dependsOn =
     name:
     let
       earlier = lib.filter (w: w < wave name) waves;
     in
     lib.optionals (!(alone name) && earlier != [ ]) (
-      map (n: { name = n; }) (lib.filter (n: wave n == lib.last earlier) synced)
-    );
+      map (n: { name = n; }) (lib.filter (n: wave n == lib.last earlier) waitedFor)
+    )
+    ++ map (n: { name = n; }) (handoverOf name);
 
   # Every app's namespace, unless an app declares it as an object itself.
   declared = lib.unique (

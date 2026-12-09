@@ -4,7 +4,11 @@ let
   inherit (import ../lib/images.nix { inherit lib; }) images;
   port = 8222;
   # Its data: /var/lib/vaultwarden natively is /data in its image.
-  stateMap."/var/lib/vaultwarden" = "/data";
+  data = {
+    size = "1Gi";
+    native = "/var/lib/vaultwarden";
+    kubernetes = "/data";
+  };
   # What both sides start from, as Vaultwarden's settings (natively its
   # NixOS module's config, on Kubernetes the container's environment).
   # Not set on either side: ADMIN_TOKEN, so the admin page (/admin) is
@@ -70,9 +74,6 @@ in
   };
   native = {
     inherit port;
-    state = {
-      "/var/lib/vaultwarden" = "1Gi";
-    };
     nixos =
       app:
       let
@@ -140,7 +141,7 @@ in
         # (The Secret sso-vaultwarden, mounted there by the platform.)
         // lib.optionalAttrs (sso != null) { SSO_CLIENT_SECRET_FILE = sso.secretFile; };
     };
-  inherit stateMap;
+  volumes = { inherit data; };
   # Both sides: the same URL, port and sign-in settings, sign-ups off, the
   # admin page closed (no admin token, here or in a file of settings), and
   # the port reached only through the gateway (natively the module doesn't
@@ -156,8 +157,9 @@ in
       in
       sharedOf cfg.config
       // {
-        # Where its data is, on Kubernetes' terms (stateMap).
-        dataFolder = stateMap.${cfg.config.DATA_FOLDER} or cfg.config.DATA_FOLDER;
+        # Where its data is, on Kubernetes' terms (its volume).
+        dataFolder =
+          if cfg.config.DATA_FOLDER == data.native then data.kubernetes else cfg.config.DATA_FOLDER;
         adminPage =
           if lib.any (n: (cfg.config.${n} or null) != null) adminKeys || cfg.environmentFile != [ ] then
             "open"

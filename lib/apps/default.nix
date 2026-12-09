@@ -41,8 +41,8 @@ let
       common
       nativeSettings
       webApp
-      handover
       ;
+    platformHandover = handover;
   };
   composeApp = import ./compose-app.nix {
     inherit

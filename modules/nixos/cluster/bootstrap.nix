@@ -43,12 +43,17 @@ let
   # Without Argo CD: one manifest per app for k3s' auto-deploy directory, in
   # the order Argo CD would apply it (namespace, CRDs, the rest). k3s applies
   # them, re-applies on change and retries until what they need exists.
-  appManifests =
-    mapAttrs'
-      (
-        name: app:
-        nameValuePair "nixlab-${name}" {
-          source = pkgs.runCommand "nixlab-${name}.yaml" { } ''
+  # An app with a takeover (its data restored before its workload exists:
+  # <app>-handover, modules/k8s/handover.nix) isn't among them: its manifest
+  # is written by nixlab-handover-gate-<app> once that's done (gated).
+  renderedApps = removeAttrs nixidyEnv.config.applications [
+    "apps"
+    "__bootstrap"
+  ];
+  gated = filterAttrs (n: _: renderedApps ? "${n}-handover") renderedApps;
+  manifestOf =
+    name: app:
+    pkgs.runCommand "nixlab-${name}.yaml" { } ''
             dir=${nixidyEnv.environmentPackage}/${name}
             {
               printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' ${escapeShellArg app.namespace}
@@ -68,15 +73,22 @@ let
             } > $out
             ${optionalString cfg.stripImageDigests "sed -i -E 's/@sha256:[0-9a-f]{64}//' $out"}
           '';
-          # nixidy's own entries: the app-of-apps (Argo CD Application objects) and its bootstrap.
-        }
-      )
-      (
-        removeAttrs nixidyEnv.config.applications [
-          "apps"
-          "__bootstrap"
-        ]
-      );
+  # (nixidy's own entries, the app-of-apps and its bootstrap, aren't apps.)
+  appManifests = mapAttrs' (
+    name: app: nameValuePair "nixlab-${name}" { source = manifestOf name app; }
+  ) (removeAttrs renderedApps (attrNames gated));
+  manifestDir = "/var/lib/rancher/k3s/server/manifests";
+  # A gated app's takeover Job (its <app>-handover app's).
+  restoreJobOf =
+    name:
+    let
+      h = renderedApps."${name}-handover";
+      job = findFirst (o: o.kind == "Job") null h.objects;
+    in
+    {
+      inherit (h) namespace;
+      name = job.metadata.name;
+    };
   # The node's tools (nixlab <command>, or nixlab-<command>).
   appBackupTools = import ./app-backups-tools.nix { inherit pkgs; };
   nodeCommands =
@@ -337,6 +349,73 @@ in
 
       # No GitOps: k3s deploys nixlab's manifests from its auto-deploy directory.
       services.k3s.manifests = mkIf (!derived.layers.gitops) appManifests;
+    }
+
+    {
+      # ... but a gated app's (above): its takeover's manifest is there, and
+      # its own goes there once the takeover's Job is complete, so its
+      # workload never starts before its data is in place (and never empty
+      # while it's elsewhere). Until then k3s keeps the manifest it had
+      # (e.g. the retire step's, while it ran natively). A new manifest
+      # (restartTriggers) waits for its Job again; a done one goes at once.
+      # (Not a oneshot: a switch doesn't wait for it.)
+      systemd.services = mkIf (!derived.layers.gitops) (
+        mapAttrs' (
+          name: app:
+          let
+            job = restoreJobOf name;
+            manifest = manifestOf name app;
+          in
+          nameValuePair "nixlab-handover-gate-${name}" {
+            description = "nixlab: deploy ${name} once its data is taken over";
+            after = [ "k3s.service" ];
+            wants = [ "k3s.service" ];
+            wantedBy = [ "multi-user.target" ];
+            restartTriggers = [ manifest ];
+            path = [ pkgs.kubectl ];
+            environment.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
+            serviceConfig = {
+              Type = "simple";
+              RemainAfterExit = true;
+              Restart = "on-failure";
+              RestartSec = 30;
+            };
+            script = ''
+              until [ "$(kubectl -n ${escapeShellArg job.namespace} get job ${escapeShellArg job.name} -o jsonpath='{.status.succeeded}' 2>/dev/null)" = 1 ]; do
+                sleep 10
+              done
+              ln -sfn ${manifest} ${manifestDir}/nixlab-${name}.yaml
+              echo "${name}'s data is taken over: its manifest is in place"
+            '';
+          }
+        ) gated
+        # An app now native whose takeover's manifest is still there (k3s
+        # doesn't delete what a removed manifest made): it goes, and its
+        # Job with it (not its claims), so a later switch back runs a new
+        # takeover instead of finding the old one done.
+        // mapAttrs' (
+          name: e:
+          nameValuePair "nixlab-handover-ungate-${name}" {
+            description = "nixlab: forget ${name}'s takeover on Kubernetes (it runs natively)";
+            after = [ "k3s.service" ];
+            wants = [ "k3s.service" ];
+            wantedBy = [ "multi-user.target" ];
+            path = [ pkgs.kubectl ];
+            environment.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
+            serviceConfig = {
+              Type = "oneshot";
+              RemainAfterExit = true;
+              Restart = "on-failure";
+              RestartSec = 30;
+            };
+            script = ''
+              rm -f ${manifestDir}/nixlab-${name}-handover.yaml
+              until kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
+              kubectl -n ${escapeShellArg e.namespace} delete job -l nixlab.dev/app=${escapeShellArg name},nixlab.dev/handover=take-over --ignore-not-found
+            '';
+          }
+        ) (filterAttrs (_: e: e.runtime == "native") (nixidyEnv.config.nixlab.handovers or { }))
+      );
     }
 
     # The pod network, if k3s doesn't bring its own (Cilium, k8s/backends/network/):

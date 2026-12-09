@@ -50,16 +50,27 @@
     default = "50Gi";
     description = "The size of its files' volume on Kubernetes.";
   };
-  native = {
-    port = 8380;
-    state = app: {
-      "/var/lib/nextcloud" = app.dataSize;
-      "/var/lib/postgresql" = "10Gi";
-      "/var/lib/nextcloud-dumps" = "10Gi";
+  # Its data. (Named as its volumes were before volumes had names: their
+  # claims and backups keep theirs.)
+  volumes = app: {
+    var-lib-nextcloud = {
+      size = app.dataSize;
+      native = "/var/lib/nextcloud";
     };
     # Backed up as the dumps (nextcloud-dump), not as the live database
     # files, which a backup copies while they change.
-    noBackup = [ "/var/lib/postgresql" ];
+    var-lib-postgresql = {
+      size = "10Gi";
+      native = "/var/lib/postgresql";
+      backup = false;
+    };
+    var-lib-nextcloud-dumps = {
+      size = "10Gi";
+      native = "/var/lib/nextcloud-dumps";
+    };
+  };
+  native = {
+    port = 8380;
     # Its module has no nextcloud.service: PHP-FPM runs Nextcloud (nginx in
     # front, oneshots for setup and cron). What its backup stops and
     # nixlab logs shows.

@@ -19,11 +19,14 @@
       description = ''Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password.'';
     };
   };
+  # Its data. (Named as its volume was before volumes had names: its claim
+  # and backups keep theirs.)
+  volumes.var-lib-forgejo = {
+    size = "10Gi";
+    native = "/var/lib/forgejo";
+  };
   native = {
     port = 3000;
-    state = {
-      "/var/lib/forgejo" = "10Gi";
-    };
     nixos =
       app:
       let

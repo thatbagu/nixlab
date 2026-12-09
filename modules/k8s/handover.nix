@@ -1,18 +1,32 @@
 # The declarative runtime switch (modules/apps/handover, modules/apps/handover/app.nix):
 # every app whose data goes between its runtimes, for the nodes
-# (modules/nixos/native/apps), the tools and the tests; and for an app now
-# running natively, its Kubernetes side's retire step, next to its native
-# objects (native-apps.nix): its kept volumes and a Job handing their data
-# over.
+# (modules/nixos/native/apps), the tools and the tests, and its Kubernetes
+# side, the same for an image, a NixOS image or a chart:
+# - running on Kubernetes: its claims and its takeover Job, before its
+#   workload exists. With Argo CD in the app itself, a sync wave before the
+#   rest (Argo CD applies an app wave by wave, each once the one before is
+#   healthy: the Job complete). With Flux, and without GitOps, as an app of
+#   their own, <app>-handover: Flux's Kustomization of the app depends on it
+#   (handoverFor: backends/gitops/flux/app.nix), and without GitOps the
+#   master writes the app's manifest once its takeover is done
+#   (modules/nixos/cluster/bootstrap.nix).
+# - running natively: its retire step, next to its native objects
+#   (native-apps.nix): its kept claims and a Job handing their data over.
 {
   lib,
   config,
   nixlab,
+  vars,
   ...
 }:
 
 let
+  ho = nixlab.appHandover;
   native = lib.filterAttrs (_: e: e.runtime == "native") config.nixlab.handovers;
+  onKube = lib.filterAttrs (_: e: e.runtime == "kubernetes") config.nixlab.handovers;
+  # The takeover in the app itself (Argo CD's waves), else an app of its
+  # own.
+  inApp = vars.argocd;
 in
 {
   options.nixlab.handovers = lib.mkOption {
@@ -22,9 +36,24 @@ in
     description = "Apps whose data is handed over when their runtime changes (modules/apps/handover/app.nix entryOf), by name.";
   };
 
-  config.applications = lib.mapAttrs (_: e: {
-    yamls = map builtins.toJSON (nixlab.appHandover.retireObjects e);
-    # The app's pod goes before the Job runs (its wave), not after.
-    syncPolicy.syncOptions.pruneLast = false;
-  }) native;
+  config.applications =
+    lib.mapAttrs (_: e: {
+      yamls = map builtins.toJSON (ho.retireObjects e);
+      # The app's pod goes before the Job runs (its wave), not after.
+      syncPolicy.syncOptions.pruneLast = false;
+    }) native
+    // lib.optionalAttrs inApp (
+      lib.mapAttrs (_: e: { yamls = map builtins.toJSON (ho.restoreObjects e); }) onKube
+    )
+    // lib.optionalAttrs (!inApp) (
+      lib.mapAttrs' (
+        name: e:
+        lib.nameValuePair "${name}-handover" {
+          inherit (e) namespace;
+          syncWave = config.applications.${name}.syncWave or 4;
+          handoverFor = name;
+          yamls = map builtins.toJSON (ho.restoreObjects e);
+        }
+      ) onKube
+    );
 }

@@ -1,0 +1,254 @@
+# NixOS VM test of the runtime switch for an app from a Helm chart, the same
+# handover as an image's (modules/apps/handover): a test-only entry
+# (tests/catalog/notes.nix, through extraCatalog) whose chart mounts the
+# claim nixlab makes (notes-data, given through persistence.existingClaim)
+# in a directory of it (subPath app/), and whose data is converted on the
+# way (tests/catalog/handover/notes.nix: notes.txt carried compressed). A
+# one-node lab with per-app backups to S3 (s3.nix), without GitOps: each
+# switch is what deploying the edited vars.nix does. Checks that:
+# - natively, the app runs with its file
+# - runtime = "kubernetes": the node's retire step hands it over (the
+#   conversion's dump), the takeover Job restores it into the claim's app/
+#   (and loads the dump) BEFORE the chart's workload exists, which then
+#   has the file
+# - back to native: the retire Job hands the claim's app/ back (dumped in
+#   its own container), the node's takeover restores it and loads it
+{
+  pkgs,
+  images,
+  k,
+  alsoSystem,
+  mkVmLab,
+  mkVmTest,
+  vmNode,
+  allLayersOff,
+  s3,
+}:
+
+let
+  inherit (pkgs) lib;
+  labFor =
+    runtime:
+    mkVmLab {
+      extraCatalog = ../catalog;
+      overrides = allLayersOff // {
+        nodes.tmaster.address = "192.168.1.2";
+        backups = {
+          target = "s3://homelab-backup@us-east-1/apps";
+          s3Endpoint = "http://192.168.1.1:9000";
+          apps.enable = true;
+        };
+        apps.notes = {
+          enable = true;
+          inherit runtime;
+        };
+      };
+    };
+  labs = {
+    kubernetes = labFor "kubernetes";
+    native = labFor "native";
+  };
+  nativeModules = map (a: a.nixos) (
+    lib.filter (a: a.node == "tmaster" && a.nixos != null) (
+      lib.attrValues labs.native.nixidyEnv.config.nixlab.nativeApps
+    )
+  );
+  # VolSync (the handover's image) and the snapshot controller, alpine (the
+  # conversion's image, and for reading the claim), whoami (the chart's).
+  preloaded =
+    let
+      pick = group: names: map (n: images.${group}.${n}) names;
+    in
+    pick "vm-app-backups" [
+      "volsync"
+      "snapshot-controller"
+      "alpine"
+    ]
+    ++ pick "vm-native-app" [ "whoami" ];
+  # A command in a pod with the app's claim at /claim, its output.
+  onClaim =
+    name: cmd:
+    let
+      overrides = builtins.toJSON {
+        spec = {
+          containers = [
+            {
+              inherit name;
+              image = images.vm-app-backups.alpine.ref;
+              command = [
+                "sh"
+                "-c"
+                cmd
+              ];
+              volumeMounts = [
+                {
+                  name = "data";
+                  mountPath = "/claim";
+                }
+              ];
+            }
+          ];
+          volumes = [
+            {
+              name = "data";
+              persistentVolumeClaim.claimName = "notes-data";
+            }
+          ];
+        };
+      };
+    in
+    ''
+      ${k} -n notes delete pod ${name} --ignore-not-found --wait >/dev/null
+      ${k} -n notes run ${name} --image=${images.vm-app-backups.alpine.ref} --restart=Never --overrides=${lib.escapeShellArg overrides} >/dev/null
+      phase=""
+      for _ in $(seq 150); do
+        phase=$(${k} -n notes get pod ${name} -o jsonpath='{.status.phase}')
+        case "$phase" in Succeeded | Failed) break ;; esac
+        sleep 2
+      done
+      if [ "$phase" != Succeeded ]; then
+        echo "pod ${name}: $phase" >&2
+        ${k} -n notes describe pod ${name} >&2 || true
+      fi
+      ${k} -n notes logs ${name}'';
+  restoreJob = "${k} -n notes get jobs -l nixlab.dev/handover=take-over -o jsonpath='{.items[0].status.succeeded}'";
+in
+mkVmTest {
+  name = "nixlab-handover-chart";
+  node =
+    { ... }:
+    {
+      imports = [
+        (vmNode labs.native "tmaster" {
+          memory = 4096;
+          cores = 4;
+          diskSize = 8192;
+          persist = 8192;
+          images = preloaded;
+        })
+        # The same machine with apps.notes.runtime = "kubernetes": that
+        # lab's render (the chart).
+        (alsoSystem {
+          option = "runtime";
+          value = "native";
+          lab = labs.native;
+          to = {
+            value = "kubernetes";
+            lab = labs.kubernetes;
+          };
+          etc = "kubernetes";
+        })
+        # The app's NixOS module, running only in the native system.
+        (
+          { config, ... }:
+          {
+            imports = nativeModules;
+            systemd.services.notes.enable = lib.mkForce (config.nixlabTest.runtime == "native");
+          }
+        )
+      ];
+      modules.k8s.stripImageDigests = true;
+      system.switch.enable = true;
+    };
+
+  extraNodes.s3 = s3.node;
+  startFirst = s3.ready;
+
+  subtests = [
+    {
+      name = "natively, the app keeps its notes";
+      steps = [
+        {
+          waitForUnit = "multi-user.target";
+          timeout = 900;
+        }
+        { succeed = "readlink -f /run/current-system > /tmp/native-system"; }
+        {
+          waitForUnit = "notes.service";
+          timeout = 600;
+        }
+        { succeed = "echo from-native > /var/lib/private/notes/notes.txt"; }
+      ];
+    }
+    {
+      name = "runtime = \"kubernetes\": the chart gets the data, before it starts";
+      steps = [
+        {
+          desc = "the node switches (its retire step dumps and hands the data over)";
+          succeed = "/etc/nixlab-test-kubernetes/bin/switch-to-configuration test";
+          timeout = 900;
+        }
+        {
+          desc = "the takeover Job restored it";
+          waitUntil = "[ \"$(${restoreJob})\" = 1 ]";
+          timeout = 1800;
+        }
+        {
+          desc = "then the chart's workload came up";
+          waitUntil = "${k} -n notes rollout status deploy/notes --timeout=10s";
+          timeout = 900;
+        }
+        {
+          desc = "not before the takeover was done";
+          succeed = ''
+            done=$(date -d "$(${k} -n notes get jobs -l nixlab.dev/handover=take-over -o jsonpath='{.items[0].status.completionTime}')" +%s)
+            made=$(date -d "$(${k} -n notes get deploy notes -o jsonpath='{.metadata.creationTimestamp}')" +%s)
+            echo "takeover done $done, workload made $made" >&2
+            [ "$made" -ge "$done" ]
+          '';
+        }
+        {
+          desc = "the file in the claim's app/ (its subPath), loaded from its conversion's dump";
+          succeed = "[ \"$(${onClaim "reader-1" "cat /claim/app/notes.txt; ls -a /claim/app | grep -c nixlab-convert || true"})\" = \"$(printf 'from-native\\n0')\" ]";
+          timeout = 400;
+        }
+        {
+          desc = "the chart's container has the claim's app/ at /data";
+          succeed = "[ \"$(${k} -n notes get deploy notes -o jsonpath='{.spec.template.spec.containers[0].volumeMounts[0].subPath} {.spec.template.spec.volumes[0].persistentVolumeClaim.claimName}')\" = 'app notes-data' ]";
+        }
+        {
+          desc = "the node's copy is kept, stamped";
+          succeed = "grep -c native /persist/var/lib/private/notes/.nixlab-retired >/dev/null && [ ! -e /persist/var/lib/private/notes/.nixlab-convert ]";
+        }
+        {
+          succeed = onClaim "writer" "echo from-kubernetes > /claim/app/notes.txt";
+          timeout = 400;
+        }
+      ];
+    }
+    {
+      name = "and back to native";
+      steps = [
+        {
+          desc = "the node switches back (the retire Job dumps and hands it over)";
+          succeed = "$(cat /tmp/native-system)/bin/switch-to-configuration test";
+          timeout = 1800;
+        }
+        {
+          desc = "the retire Job handed the claim's app/ over";
+          waitUntil = "[ \"$(${k} -n notes get jobs -l nixlab.dev/handover=retire -o jsonpath='{.items[0].status.succeeded}')\" = 1 ]";
+          timeout = 900;
+        }
+        {
+          waitForUnit = "notes.service";
+          timeout = 1800;
+        }
+        {
+          desc = "the app runs natively with the file as it was on Kubernetes, its old one set aside";
+          succeed = "[ \"$(cat /var/lib/private/notes/notes.txt)\" = from-kubernetes ] && [ \"$(cat /var/lib/private/notes/.nixlab-retired-*/notes.txt)\" = from-native ] && [ ! -e /var/lib/private/notes/.nixlab-convert ]";
+        }
+        {
+          desc = "its old takeover Job is gone (a switch back runs a new one)";
+          waitUntil = "[ -z \"$(${k} -n notes get jobs -l nixlab.dev/handover=take-over -o name)\" ]";
+          timeout = 300;
+        }
+      ];
+    }
+  ];
+
+  onFailure = [
+    "journalctl -u nixlab-handover-notes -u nixlab-handover-retire-notes -u nixlab-handover-gate-notes -u notes --no-pager | tail -80"
+    "${k} -n notes get all,pvc,jobs -o wide 2>&1; ${k} -n notes describe pods | tail -80"
+    "${k} -n notes logs -l nixlab.dev/handover --all-containers --tail=80 2>&1"
+  ];
+}

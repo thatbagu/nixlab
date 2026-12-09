@@ -24,8 +24,16 @@
 #     <app>_<secret>_<key> (nixlab secrets get), generated like the
 #     platform's (or one you set, by its name). Its NixOS form reads each
 #     key's file at app.secretFiles.<secret>.<key> (root's: LoadCredential).
-#   native = { port, state (or app: state), noBackup ? [ <state path> ],
-#              nixos = app: <NixOS settings>, extra ? app: <module>,
+#   volumes ? { <volume> = { size; native ? <path natively>;
+#                            kubernetes ? <path on Kubernetes, default native's>;
+#                            backup ? true; }; } (or app: { ... }):
+#     its data, one description for both sides: what it keeps across
+#     reboots and backs up natively, its claims (<app>-<volume>) on
+#     Kubernetes, and how the lab carries it when the runtime changes (one
+#     restic repository per volume, <namespace>-<app>-<volume>, both sides').
+#     backup = false: kept but left out of backups (a database's live files,
+#     backed up as its dumps).
+#   native = { port, nixos = app: <NixOS settings>, extra ? app: <module>,
 #              unit ? "<its main systemd service>" };
 #     its NixOS module, as it runs natively. unit: when its module has no
 #     service named like the app nor one with its state (what its backup
@@ -34,21 +42,20 @@
 #              or app: { chart = "<repo>/<chart>" (a pin in charts/) or
 #                          { repo; chart; version; chartHash; };
 #                        values ? { }; service ? <name>; port ? 80;
-#                        backupClaims ? [ ]; secrets ? { }; extraResources ? [ ]; }
+#                        secrets ? { }; extraResources ? [ ]; }
 #     its real Kubernetes deployment: its official image, or its upstream
 #     Helm chart. The platform's part (host, exposure, vpnGroups, auth,
 #     health, single sign-on, storage and its backups) is applied by
-#     modules/apps/catalog.nix, not repeated here. An image's volumes are its
-#     native state at the paths stateMap gives (or `state` to say them).
+#     modules/apps/catalog.nix, not repeated here. An image mounts each
+#     volume at its Kubernetes path; a chart gets nixlab's claims through
+#     its values (claims, in catalog/handover/<name>.nix).
 #     Without it, it runs on Kubernetes only if you allow its NixOS image
 #     (apps.<name>.nixosImage: its NixOS module under systemd, lib/oci.nix).
-#   stateMap ? { "<native path>" = "<Kubernetes path>"; }: where its data is
-#     on Kubernetes, for data that's the same files both ways (the same path
-#     when it doesn't say): how the lab carries it when the runtime changes.
-#   migrate ? { toKubernetes ? "<shell>"; toNative ? "<shell>"; }: for data
-#     that isn't the same files both ways; or
-#   move = { enable = false; reason = "<why>"; }: its data can't be carried
-#     between runtimes.
+#   What its data needs beyond that is in catalog/handover/<name>.nix, only
+#   for an app that needs something special (lib/catalog.nix handoverOf):
+#   a chart's claims.<volume>, volumes.<volume>.{subPath,owner,exclude},
+#   convert (handover.sqlite / handover.postgres: data that isn't the same
+#   files both ways), move = { enable = false; reason = "<why>"; }.
 #   parity ? { native = config: { ... }; kubernetes = k: { ... }; }: the
 #     defaults both sides set, by the same names, from the NixOS config and
 #     the Kubernetes arguments (the catalog-parity check compares them; an
@@ -58,8 +65,7 @@
 # gateway's and the VPN's addresses), sso (with single sign-on: issuer,
 # clientId, secretFile, caFile; with a Kubernetes side also secretName and
 # secretKey, the client secret's Secret), secretFiles (with secrets), plus
-# its own. noBackup: state kept
-# but left out of backups (a database's live files, backed up as its dumps).
+# its own.
 # It runs as apps.<name>.runtime says: by default "kubernetes" when the lab
 # runs k3s, else "native". An entry the platform routes itself (the proxies)
 # has `module` instead: a nixidy module, with meta.runtimes = [ "kubernetes" ].

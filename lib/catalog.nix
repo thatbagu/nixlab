@@ -9,6 +9,10 @@
   lib,
   oci,
   priorities,
+  # The runtime switch's names and helpers (modules/apps/handover), and the
+  # pinned images (a conversion's).
+  handover,
+  images,
   # Your entries (mkFlake's extraCatalog): a directory of <name>.nix, or an
   # attrset of entries; each wins over nixlab's of the same name.
   extraCatalog ? null,
@@ -236,15 +240,124 @@ rec {
     module = "module";
   };
 
-  # Its state paths and their sizes (native.state, or a function of the
-  # app's settings: a size it lets you change); none without a NixOS form
-  # (an image entry's own `state` says them) or without state.
-  stateOf =
+  # Its volumes (`volumes`, or a function of the app's settings: a size it
+  # lets you change), each with its overrides' (handoverOf) merged in and
+  # the defaults filled in (modules/apps/handover volumesOf): { <volume> =
+  # { name; size; native; kubernetes; backup; subPath; owner; exclude; }; }.
+  volumesOf =
     name: app:
     let
-      s = entries.${name}.native.state or { };
+      v = entries.${name}.volumes or { };
     in
-    if lib.isFunction s then s (withSettings name app) else s;
+    handover.volumesOf {
+      volumes = if lib.isFunction v then v (withSettings name app) else v;
+      overrides = (handoverOf name app).volumes or { };
+    };
+  # Its paths natively and their sizes (what a NixOS form keeps).
+  nativePathsOf =
+    name: app:
+    lib.listToAttrs (
+      map (v: lib.nameValuePair v.native v.size) (
+        lib.filter (v: v.native != null) (lib.attrValues (volumesOf name app))
+      )
+    );
+
+  # What an app's data needs that the defaults don't give, in one place:
+  # nixlab's catalog/handover/<name>.nix (only for apps needing something
+  # special; yours: handover/<name>.nix next to your entries, or the entry's
+  # own `handover`), apps.<name>.handover (vars.nix) over it:
+  #   claims.<volume>   a chart's: the values path that takes nixlab's claim
+  #                     ("persistence.existingClaim"), or { name = "<claim>"; }
+  #                     for the name a StatefulSet's volumeClaimTemplates
+  #                     generate (nixlab makes that claim)
+  #   volumes.<volume>  subPath, owner, exclude (volumesOf)
+  #   convert           handover.sqlite { ... }, handover.postgres { ... } or
+  #                     your own (modules/apps/handover convertOf)
+  #   move              { enable = false; reason = "<why>"; }: its data can't
+  #                     be carried between runtimes
+  # A file is an attrset, or a function of { lib, handover } (handover: the
+  # helpers).
+  overrideFiles =
+    dir:
+    let
+      d = if dir == null || (builtins.isAttrs dir && !(dir ? outPath)) then null else dir + "/handover";
+    in
+    if d == null || !builtins.pathExists d then
+      { }
+    else
+      lib.mapAttrs' (n: _: lib.nameValuePair (lib.removeSuffix ".nix" n) (d + "/${n}")) (
+        lib.filterAttrs (n: t: t == "regular" && lib.hasSuffix ".nix" n && !lib.hasPrefix "_" n) (
+          builtins.readDir d
+        )
+      );
+  handoverFiles = overrideFiles ../catalog // overrideFiles extraCatalog;
+  loadOverride =
+    o:
+    let
+      v = if builtins.isPath o || builtins.isString o then import o else o;
+    in
+    if lib.isFunction v then
+      v {
+        inherit lib;
+        handover = handover.helpers images;
+      }
+    else
+      v;
+  handoverOf =
+    name: app:
+    lib.foldl' lib.recursiveUpdate { } [
+      (loadOverride (handoverFiles.${name} or { }))
+      (loadOverride (entries.${name}.handover or { }))
+      (app.handover or { })
+    ];
+
+  # What's wrong with an entry's volumes: one with both sides (a NixOS form
+  # and Kubernetes) says each volume's paths on both, and an override names
+  # only volumes it has.
+  volumeErrors =
+    name:
+    let
+      e = entries.${name};
+      app = withSettings name {
+        host = "${name}.example.org";
+        node = null;
+        runtime = "kubernetes";
+        proxies = [ ];
+      };
+      raw =
+        let
+          v = e.volumes or { };
+        in
+        if lib.isFunction v then v app else v;
+      o = handoverOf name app;
+      both = e ? native && lib.elem "kubernetes" (runtimesOf e);
+      where = "catalog entry ${name}";
+    in
+    lib.optional (e ? native.state || e ? stateMap || e ? migrate || e ? native.noBackup)
+      "${where}: native.state, native.noBackup, stateMap and migrate are now `volumes` (volumes.<name> = { size; native; kubernetes; backup ? true; }) and catalog/handover/<name>.nix (convert): docs/catalog-entries.md"
+    ++ lib.concatLists (
+      lib.mapAttrsToList (
+        v: d:
+        lib.optional (!(d ? size)) "${where}: volumes.${v} needs a size"
+        ++ lib.optional (
+          both && !(d ? native)
+        ) "${where}: volumes.${v} needs its native path (it runs both natively and on Kubernetes)"
+        ++ lib.optional (
+          both && kinds.${name} != "nixos-image" && !(d ? kubernetes) && !(d ? native)
+        ) "${where}: volumes.${v} needs its path on Kubernetes"
+      ) raw
+    )
+    ++ map (v: "${where}: its handover overrides name volumes.${v}, which it doesn't have") (
+      lib.attrNames (removeAttrs (o.volumes or { }) (lib.attrNames raw))
+    )
+    ++ map (v: "${where}: its handover overrides name claims.${v}, which it doesn't have") (
+      lib.attrNames (removeAttrs (o.claims or { }) (lib.attrNames raw))
+    )
+    ++ lib.optionals (kinds.${name} == "chart") (
+      map (
+        v: "${where}: volumes.${v} needs claims.${v} in its handover overrides (the chart's value that takes nixlab's claim, e.g. \"persistence.existingClaim\")"
+      ) (lib.attrNames (removeAttrs raw (lib.attrNames (o.claims or { }))))
+    );
 
   # An entry's own Secrets (its `secrets`: { <secret>.<key> = { generate =
   # 24; }; }, a key's value made like the platform's generated ones; or the
@@ -304,10 +417,6 @@ rec {
       ) (of app);
   };
 
-  # Where each native state path is on Kubernetes (stateMap: the same path
-  # when it doesn't say).
-  stateMapOf = name: app: lib.mapAttrs (p: _: entries.${name}.stateMap.${p} or p) (stateOf name app);
-
   # The image's name and tag, from what decides its contents: the app's
   # settings, its catalog entry, the image's builder and nixpkgs (not the
   # build's output path: the render and the nodes evaluate it with different
@@ -336,6 +445,7 @@ rec {
               "isolation"
               "kubernetes"
               "native"
+              "handover"
             ]
             // lib.optionalAttrs (settings ? native) { nixos = settings.native; };
           # The entry's source: its file, or its directory, every file in it

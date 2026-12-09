@@ -36,6 +36,8 @@ let
       oci
       priorities
       extraCatalog
+      handover
+      images
       ;
   };
 in

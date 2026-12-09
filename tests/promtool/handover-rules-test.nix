@@ -61,7 +61,7 @@ in
                 side = "kubernetes";
               }
               {
-                summary = "c/c-1 doesn't start: its takeover fails (a conflict, or the restore)";
+                summary = "c/c-1 (an app's takeover) fails (a conflict, or the restore): the app doesn't start";
                 description = "kubectl -n c logs c-1 -c nixlab-handover says which. Nothing was overwritten. ${docs}.";
               }
             )
@@ -100,7 +100,7 @@ in
                 side = "kubernetes";
               }
               {
-                summary = "w/w-1 has waited 30 minutes for its data, and doesn't start";
+                summary = "w/w-1 (an app's takeover) has waited 30 minutes for its data: the app doesn't start";
                 description = "Why: kubectl -n w logs w-1 -c nixlab-handover (its native node's retire step not done: systemctl status nixlab-handover-retire-<app> there; S3 unreadable; backups but no marker). ${docs}.";
               }
             )

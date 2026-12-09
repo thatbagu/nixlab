@@ -1,70 +1,301 @@
 # The declarative runtime switch: how an app's data goes with it when its
 # `runtime` changes (docs/catalog-entries.md, "Switching an app between
-# Kubernetes and native"). Pure: names and shell scripts, no settings.
+# Kubernetes and native"). Pure: names, an app's volumes, the conversions'
+# helpers and the shell script, no settings.
 #
-# Both runtimes keep an app's data in the same restic repositories, one per
-# state path, named after its volume on Kubernetes:
-# <base>/<namespace>-<app>-<path as name> (VolSync's per-volume repository,
-# and natively the same one for the same data). Next to them, a marker
-# repository, <base>/<namespace>-<app>.handover, says where the data goes:
-# its latest snapshot is one file, /marker, of key=value lines:
+# An app's data is its volumes: logical, each with its path on either side
+# (volumes.<v> = { size; native; kubernetes; }). Both runtimes keep a
+# volume's data in the same restic repository, <base>/<namespace>-<app>-<v>
+# (VolSync's for its claim, <app>-<v>, on Kubernetes, and natively the same
+# one for the same data). Next to them, a marker repository,
+# <base>/<namespace>-<app>.handover, says where the data goes: its latest
+# snapshot is one file, /marker, of key=value lines:
 #   side=<runtime>     the side it's handed over to
 #   from=<runtime>     the side that handed it over
 #   id=<time>-<from>   this handover
 #   taken=0|1          1 once that side has restored it
 #   time=<unix time>
-#   snap=<repository>:<snapshot id>   one per state path with data
+#   snap=<repository>:<snapshot id>   one per volume with data
 # (A restic repository rather than a plain object: both sides already have
 # restic and its keys, and an append-only key can write it.)
 #
 # The build can't know an app's history, so both scripts run every time and
 # act only when their conditions hold:
 #   retire     the side NOT selected, while it still has the app's data: a
-#              final snapshot of each path, the marker (side = the other
-#              runtime), and a stamp file in each path (.nixlab-retired,
-#              holding the handover's id) so it's never handed over twice;
+#              final snapshot of each volume (a conversion's dump first,
+#              when it has one), the marker (side = the other runtime), and
+#              a stamp file in each volume (.nixlab-retired, holding the
+#              handover's id) so it's never handed over twice;
 #   takeover   the selected side, before the app starts: with a marker for
-#              it not taken yet, restores its snapshots, but only into
-#              EMPTY paths (or retired ones: their old data is set aside in
-#              .nixlab-retired-<id>/, or deleted with keepOldData = false);
-#              live data with a pending marker is a conflict: it refuses to
-#              start (exit 3). With empty paths and the data maybe elsewhere
-#              (the marker points away, there are backups but no marker, or
-#              the marker or the backups can't be read: S3 down), it waits
-#              for the other side's retire, looking again and again. It
-#              never starts the app empty then: after `wait` seconds it
-#              holds (NixlabHandoverWaiting, with the reason), either
-#              exiting 4 (holdExit: natively, systemd tries again) or
-#              waiting on, less often. With data of its own (or a new
-#              app) and no marker, it writes one saying the data lives
-#              here (side = this runtime, taken), so the other side knows
-#              to wait for it if the app goes there; data of its own while
-#              the marker says it went to the other side is a conflict too
-#              (it's older than what the other side took).
+#              it not taken yet, restores its snapshots (and loads a
+#              conversion's dump), but only into EMPTY volumes (or retired
+#              ones: their old data is set aside in .nixlab-retired-<id>/,
+#              or deleted with keepOldData = false); live data with a
+#              pending marker is a conflict: it refuses to start (exit 3).
+#              With empty volumes and the data maybe elsewhere (the marker
+#              points away, there are backups but no marker, or the marker
+#              or the backups can't be read: S3 down), it waits for the
+#              other side's retire, looking again and again. It never
+#              starts the app empty then: after `wait` seconds it holds
+#              (NixlabHandoverWaiting, with the reason), either exiting 4
+#              (holdExit: natively, systemd tries again) or waiting on,
+#              less often. With data of its own (or a new app) and no
+#              marker, it writes one saying the data lives here (side =
+#              this runtime, taken), so the other side knows to wait for it
+#              if the app goes there; data of its own while the marker says
+#              it went to the other side is a conflict too (it's older than
+#              what the other side took).
 { lib }:
 
 let
   names = import ../../../lib/names.nix { inherit lib; };
 in
 rec {
-  # A state path's volume claim on Kubernetes (webApp's: "<app>-<path as
-  # name>", as a DNS label), and its restic repository in both runtimes,
-  # given the path as it is on Kubernetes.
-  claimOf = name: path: names.dnsLabel "${name}-${names.pathName path}";
+  # A volume's claim on Kubernetes ("<app>-<volume>", as a DNS label), and
+  # its restic repository in both runtimes.
+  claimOf = name: volume: names.dnsLabel "${name}-${volume}";
   repoOf =
     {
       namespace,
       name,
-      path,
+      volume,
     }:
-    "${namespace}-${claimOf name path}";
+    "${namespace}-${claimOf name volume}";
   # The marker repository, next to them (a dot: no volume's repository is
   # named so).
   markerOf = { namespace, name }: "${namespace}-${name}.handover";
-  # Natively, before per-path repositories: one per app, every path in it
+  # Natively, before per-volume repositories: one per app, every path in it
   # (their absolute paths). Still read: its snapshots count as the app's
   # data being somewhere (takeover waits for it).
   oldRepoOf = { namespace, name }: "${namespace}-${name}";
+
+  # An app's volumes with their defaults filled in, from what an entry (or a
+  # nixlab.app) says, its overrides' `volumes` merged over them:
+  #   size        on Kubernetes, its claim's
+  #   native      its path natively (null: none, it runs only on Kubernetes)
+  #   kubernetes  its path on Kubernetes (default: native's)
+  #   backup      false: kept but left out of per-app backups (a database's
+  #               live files, backed up as its dumps)
+  #   subPath     { native; kubernetes; }: where its data is inside the
+  #               volume on each side ("": the volume itself); on Kubernetes
+  #               an image's container mounts that directory
+  #   owner       { native; kubernetes; }: who restored data is given to
+  #               (null: the default, the service's user natively, the
+  #               pod's runAsUser on Kubernetes; "systemd": its
+  #               StateDirectory=, to root, for systemd to give it;
+  #               "<uid>:<gid>": chown -R)
+  #   exclude     paths in it left out of a handover's snapshot (caches,
+  #               transcodes)
+  volumesOf =
+    {
+      volumes,
+      overrides ? { },
+    }:
+    lib.mapAttrs (
+      v: d:
+      let
+        o = lib.recursiveUpdate d (overrides.${v} or { });
+      in
+      {
+        name = v;
+        size = o.size or (throw "volumes.${v}: needs a size (\"1Gi\")");
+        native = o.native or null;
+        kubernetes = o.kubernetes or o.native or (throw "volumes.${v}: needs a path (native, kubernetes)");
+        backup = o.backup or true;
+        subPath = {
+          native = o.subPath.native or "";
+          kubernetes = o.subPath.kubernetes or "";
+        };
+        owner = {
+          native = o.owner.native or null;
+          kubernetes = o.owner.kubernetes or null;
+        };
+        exclude = o.exclude or [ ];
+      }
+    ) volumes;
+  # A directory and a subPath in it.
+  under = dir: sub: if sub == "" then dir else "${dir}/${sub}";
+  # A volume's name from a path, for a migration from state paths: the
+  # name its claim had ("/data" -> "data", "/var/lib/x" -> "var-lib-x").
+  inherit (names) pathName;
+
+  # Conversions (an override's `convert`): for data that isn't the same files
+  # on both sides. The side it leaves dumps it (in the volume's directory,
+  # the app stopped) into .nixlab-convert/, which its snapshot carries in
+  # place of `exclude`; the side it reaches loads it from there after the
+  # restore, before the app starts, and removes it.
+  #   volumes   the volumes it applies to
+  #   dump      shell, in the volume's data directory
+  #   load      shell, in the volume's data directory
+  #   exclude   what the dump replaces (left out of the snapshot)
+  #   packages  pkgs -> natively, what dump and load need on PATH
+  #   image     on Kubernetes, an image with them (and /bin/sh)
+  convertOf =
+    {
+      volumes,
+      dump,
+      load,
+      exclude ? [ ],
+      packages ? _: [ ],
+      image,
+    }:
+    {
+      inherit
+        volumes
+        dump
+        load
+        exclude
+        packages
+        image
+        ;
+    };
+  # The helpers an override file gets as `handover` (handover.sqlite { ... },
+  # handover.postgres { ... }). `images`: nixlab's pinned images.
+  helpers =
+    images:
+    {
+      # SQLite databases (their files, relative to the volume's data
+      # directory) as SQL: the same database on both sides, whatever the
+      # file's format or version. On Kubernetes an image with sqlite3 is
+      # needed (`image`; none is pinned yet).
+      sqlite =
+        {
+          volume,
+          files,
+          image ? images.sqlite or (throw "handover.sqlite: give an image with sqlite3 for Kubernetes (image = ...)"),
+        }:
+        convertOf {
+          volumes = [ volume ];
+          inherit image;
+          exclude = lib.concatMap (f: [
+            f
+            "${f}-wal"
+            "${f}-shm"
+            "${f}-journal"
+          ]) files;
+          packages = pkgs: [ pkgs.sqlite ];
+          dump = lib.concatMapStrings (f: ''
+            if [ -e ${lib.escapeShellArg f} ]; then
+              mkdir -p "$(dirname .nixlab-convert/${lib.escapeShellArg f})"
+              sqlite3 ${lib.escapeShellArg f} .dump > .nixlab-convert/${lib.escapeShellArg f}.sql
+            fi
+          '') files;
+          load = lib.concatMapStrings (f: ''
+            if [ -e .nixlab-convert/${lib.escapeShellArg f}.sql ]; then
+              rm -f ${lib.escapeShellArg f} ${lib.escapeShellArg f}-wal ${lib.escapeShellArg f}-shm ${lib.escapeShellArg f}-journal
+              sqlite3 ${lib.escapeShellArg f} < .nixlab-convert/${lib.escapeShellArg f}.sql
+            fi
+          '') files;
+        };
+      # A PostgreSQL data directory as pg_dumpall's SQL: a server is started
+      # on it for the dump (as `user`, on a socket only), and a new cluster
+      # is made for the load, so the two sides may run different major
+      # versions or layouts. On Kubernetes, nixlab's PostgreSQL image.
+      postgres =
+        {
+          volume,
+          # Who owns the data directory on each side (the server refuses
+          # to run as root).
+          user ? "postgres",
+          image ? images.postgres,
+        }:
+        convertOf {
+          volumes = [ volume ];
+          inherit image;
+          exclude = [ "*" ];
+          packages = pkgs: [
+            pkgs.postgresql
+            pkgs.util-linux
+          ];
+          dump = ''
+            if [ -e PG_VERSION ]; then
+              d=$(pwd) s=$(mktemp -d)
+              chown ${lib.escapeShellArg user} "$s"
+              as() { if command -v setpriv >/dev/null; then setpriv --reuid=${lib.escapeShellArg user} --regid=${lib.escapeShellArg user} --init-groups "$@"; else su-exec ${lib.escapeShellArg user} "$@"; fi; }
+              as pg_ctl -D "$d" -w -o "-k $s -c listen_addresses=" start
+              as pg_dumpall -h "$s" > .nixlab-convert/all.sql || { as pg_ctl -D "$d" -w stop; exit 1; }
+              as pg_ctl -D "$d" -w stop
+            fi
+          '';
+          load = ''
+            if [ -e .nixlab-convert/all.sql ]; then
+              d=$(pwd) s=$(mktemp -d)
+              find . -mindepth 1 -maxdepth 1 ! -name .nixlab-convert -exec rm -rf {} +
+              chown -R ${lib.escapeShellArg user} "$d" "$s"
+              as() { if command -v setpriv >/dev/null; then setpriv --reuid=${lib.escapeShellArg user} --regid=${lib.escapeShellArg user} --init-groups "$@"; else su-exec ${lib.escapeShellArg user} "$@"; fi; }
+              mv .nixlab-convert "$s/convert"
+              as initdb -D "$d" >/dev/null
+              as pg_ctl -D "$d" -w -o "-k $s -c listen_addresses=" start
+              as psql -X -q -h "$s" -d postgres -f "$s/convert/all.sql" || { as pg_ctl -D "$d" -w stop; exit 1; }
+              as pg_ctl -D "$d" -w stop
+              mkdir .nixlab-convert
+            fi
+          '';
+        };
+    };
+
+  # On Kubernetes, a conversion in a container of its own (its image has
+  # its tools, VolSync's has restic): "dump" before the retire step (after
+  # `settle`), in each of its volumes with live data (not retired, not a
+  # restore that didn't finish); "load" after the takeover, in each with a
+  # dump, then given to its owner. dirs: [ { dir; owner ? ""; } ].
+  convertScript =
+    {
+      role,
+      convert,
+      dirs,
+      settle ? 0,
+    }:
+    let
+      e = lib.escapeShellArg;
+    in
+    assert lib.elem role [
+      "dump"
+      "load"
+    ];
+    ''
+      set -eu
+      ${lib.optionalString (settle > 0) "sleep ${toString settle}"}
+      live() {
+        for f in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+          [ -e "$f" ] || [ -L "$f" ] || continue
+          case ''${f##*/} in lost+found | .nixlab-retired-* | .nixlab-convert) continue ;; esac
+          return 0
+        done
+        return 1
+      }
+      dump_here() {
+        :
+        ${convert.dump}
+      }
+      load_here() {
+        :
+        ${convert.load}
+      }
+      ${lib.concatMapStrings (
+        d:
+        if role == "dump" then
+          ''
+            d=${e d.dir}
+            if [ -d "$d" ] && [ ! -e "$d/${stamp}" ] && [ ! -e "$d/.nixlab-restoring" ] && live "$d"; then
+              echo "nixlab handover: dumping the data in $d for its conversion" >&2
+              rm -rf "$d/.nixlab-convert"
+              mkdir -p "$d/.nixlab-convert"
+              (cd "$d" && dump_here)
+            fi
+          ''
+        else
+          ''
+            d=${e d.dir}
+            if [ -d "$d/.nixlab-convert" ]; then
+              echo "nixlab handover: loading the converted data in $d" >&2
+              (cd "$d" && load_here)
+              rm -rf "$d/.nixlab-convert"
+              ${lib.optionalString ((d.owner or "") != "" && d.owner != "systemd") ''chown -R ${e d.owner} "$d"''}
+            fi
+          ''
+      ) dirs}
+    '';
 
   # How long a takeover waits for the other side, by default.
   waitSeconds = 1800;
@@ -85,7 +316,12 @@ rec {
       # The repositories' base (s3:<host>/<bucket>/<path>/volsync).
       base,
       marker,
-      # [ { dir; repo; } ]: each state path here, and its repository.
+      # [ { dir; repo; owner ? ""; exclude ? [ ]; convert ? false; } ]:
+      # each volume's data directory here, its repository, who restored
+      # data is given to ("": as restored; "systemd": the directory to
+      # root, so systemd hands a StateDirectory= to its service
+      # recursively, a DynamicUser's too; "<user>:<group>": chown -R), what
+      # its snapshot leaves out, and whether the conversion is its.
       paths,
       # The old native layout's repository (oldRepoOf), or null.
       oldRepo ? null,
@@ -104,11 +340,11 @@ rec {
       # for the takeover before leaving the data (a later run deletes it).
       settle ? 0,
       deleteWait ? 0,
-      # What a restored path is given to: "" (as restored), "systemd" (the
-      # directory to root, so systemd hands a StateDirectory= to its
-      # service recursively, a DynamicUser's too), or "<user>:<group>"
-      # (chown -R).
-      owner ? "",
+      # A conversion's (convertOf) shell, run here: dump before a retire's
+      # snapshot, load after a takeover's restore ("": none here, or, on
+      # Kubernetes, its own container does it).
+      dump ? "",
+      load ? "",
       # Where to write textfile metrics (handover-<app>-<role>.prom) and a
       # status line (<app>.<role>), or "".
       metricsDir ? "",
@@ -131,11 +367,32 @@ rec {
       keep=${if keepOldData then "1" else "0"} wait=${toString wait} poll=${toString poll}
       hold_exit=${if holdExit then "1" else "0"}
       settle=${toString settle} delete_wait=${toString deleteWait}
-      owner=${e owner} metrics=${e metricsDir} status_dir=${e statusDir}
+      metrics=${e metricsDir} status_dir=${e statusDir}
       stampfile=${e stamp}
-      # Each state path here and its repository.
-      paths=${e (lib.concatMapStrings (p: "${p.dir}|${p.repo}\n") paths)}
+      # Each volume's directory here, its repository, owner, exclusions and
+      # whether it's converted.
+      paths=${
+        e (
+          lib.concatMapStrings (
+            p:
+            assert lib.all (x: !(lib.hasInfix " " x || lib.hasInfix "|" x)) (p.exclude or [ ]);
+            "${p.dir}|${p.repo}|${p.owner or ""}|${toString (p.exclude or [ ])}|${
+              if p.convert or false then "1" else "0"
+            }\n"
+          ) paths
+        )
+      }
       host=volsync
+      has_dump=${if dump == "" then "0" else "1"} has_load=${if load == "" then "0" else "1"}
+      # The conversion's steps, in a volume's directory (a subshell).
+      dump_here() {
+        :
+        ${dump}
+      }
+      load_here() {
+        :
+        ${load}
+      }
 
       say() { printf 'nixlab handover %s %s (%s): %s\n' "$role" "$app" "$side" "$*" >&2; }
       now() { date +%s; }
@@ -282,11 +539,20 @@ rec {
         } | restic -r "$marker" backup --host "$host" --tag nixlab-handover --stdin --stdin-filename marker >/dev/null
       }
 
-      # snapshot <dir> <repo>: its id. Its contents at the snapshot's root,
-      # as VolSync's (so either side, and nixlab-restore, restores it).
+      # snapshot <dir> <repo> <exclusions>: its id. Its contents at the
+      # snapshot's root, as VolSync's (so either side, and nixlab-restore,
+      # restores it), but what's excluded ("*": all of it but a
+      # conversion's dump).
       snapshot() {
         ensure_repo "$base/$2" || return 1
-        out=$(cd "$1" && restic -r "$base/$2" backup --host "$host" --tag nixlab-handover --json . </dev/null) || return 1
+        d=$1 r=$2 x=$3
+        set -- .
+        if [ "$x" = "*" ]; then
+          set -- .nixlab-convert
+        else
+          for p in $x; do set -- "$@" --exclude "$d/$p"; done
+        fi
+        out=$(cd "$d" && restic -r "$base/$r" backup --host "$host" --tag nixlab-handover --json "$@" </dev/null) || return 1
         id=""
         while IFS= read -r line; do
           case $line in
@@ -307,7 +573,7 @@ rec {
       # $stamp_id), or neither (empty, or a restore that didn't finish).
       classify() {
         live=0 stamped=0 stamp_id=""
-        while IFS='|' read -r dir repo; do
+        while IFS='|' read -r dir repo owner excl conv; do
           [ -n "$dir" ] || continue
           [ -d "$dir" ] || continue
           if [ -e "$dir/$stampfile" ]; then
@@ -325,9 +591,9 @@ rec {
 
       # dir_of <repo>: the path here whose repository it is.
       dir_of() {
-        while IFS='|' read -r dir repo; do
+        while IFS='|' read -r dir repo owner excl conv; do
           if [ -n "$dir" ] && [ "$repo" = "$1" ]; then
-            printf '%s\n' "$dir"
+            printf '%s|%s|%s\n' "$dir" "$owner" "$conv"
             return 0
           fi
         done <<EOF
@@ -336,11 +602,12 @@ rec {
         return 1
       }
 
+      # own <dir> <owner>
       own() {
-        case $owner in
+        case $2 in
           "") ;;
           systemd) chown 0:0 "$1" ;;
-          *) chown -R "$owner" "$1" ;;
+          *) chown -R "$2" "$1" ;;
         esac
       }
 
@@ -348,7 +615,7 @@ rec {
       # marker taken.
       restore() {
         say "restoring handover $m_id from $m_from"
-        while IFS='|' read -r dir repo; do
+        while IFS='|' read -r dir repo owner excl conv; do
           [ -n "$dir" ] || continue
           mkdir -p "$dir"
           if [ -e "$dir/$stampfile" ]; then
@@ -371,12 +638,22 @@ rec {
       EOF
         while IFS=: read -r repo id; do
           [ -n "$repo" ] || continue
-          if ! dir=$(dir_of "$repo"); then
-            say "the handover has $repo, which isn't one of this side's paths"
+          if ! found=$(dir_of "$repo"); then
+            say "the handover has $repo, which isn't one of this side's volumes"
             return 1
           fi
+          IFS='|' read -r dir owner conv <<EOF2
+      $found
+      EOF2
           restic -r "$base/$repo" restore "$id" --target "$dir" </dev/null
-          own "$dir"
+          # A conversion's dump: loaded here (natively), or by its own
+          # container after this one (on Kubernetes: it owns it then).
+          if [ "$conv" = 1 ] && [ -d "$dir/.nixlab-convert" ] && [ "$has_load" = 1 ]; then
+            say "loading the converted data in $dir"
+            (cd "$dir" && load_here)
+            rm -rf "$dir/.nixlab-convert"
+          fi
+          own "$dir" "$owner"
         done <<EOF
       $m_snaps
       EOF
@@ -408,7 +685,7 @@ rec {
       # finish: what a restore or a reclaim leaves once its marker is
       # written (if it stopped right after it: the next run, "taken").
       finish() {
-        while IFS='|' read -r dir repo; do
+        while IFS='|' read -r dir repo owner excl conv; do
           [ -n "$dir" ] || continue
           rm -f "$dir/.nixlab-restoring"
           if [ -n "$m_id" ] && [ -e "$dir/$stampfile" ] && [ "$(cat "$dir/$stampfile")" = "$m_id" ]; then rm -f "$dir/$stampfile"; fi
@@ -442,7 +719,7 @@ rec {
           # No marker: its backups (or the old native layout's) mean its
           # data lives elsewhere.
           brc=1
-          repos=$(printf '%s' "$paths" | while IFS='|' read -r dir repo; do
+          repos=$(printf '%s' "$paths" | while IFS='|' read -r dir repo owner excl conv; do
             if [ -n "$repo" ]; then printf '%s\n' "$base/$repo"; fi
           done)
           while IFS= read -r r; do
@@ -549,7 +826,7 @@ rec {
           mrc=0
           read_marker || mrc=$?
           if [ "$mrc" = 0 ] && [ "$m_id" = "$stamp_id" ] && [ "$m_side" = "$other" ] && [ "$m_taken" = 1 ]; then
-            while IFS='|' read -r dir repo; do
+            while IFS='|' read -r dir repo owner excl conv; do
               if [ -n "$dir" ] && [ -e "$dir/$stampfile" ]; then wipe "$dir" all; rm -f "$dir/$stampfile"; fi
             done <<EOF
       $paths
@@ -572,10 +849,18 @@ rec {
         fi
         id="$(date -u +%Y%m%dT%H%M%SZ)-$side"
         snaps=""
-        while IFS='|' read -r dir repo; do
+        while IFS='|' read -r dir repo owner excl conv; do
           [ -n "$dir" ] || continue
           if ! is_empty "$dir"; then
-            sid=$(snapshot "$dir" "$repo")
+            # The conversion's dump, of the data at rest (here, or by its
+            # own container before this one: on Kubernetes).
+            if [ "$conv" = 1 ] && [ "$has_dump" = 1 ]; then
+              say "dumping the data in $dir for its conversion"
+              rm -rf "$dir/.nixlab-convert"
+              mkdir -p "$dir/.nixlab-convert"
+              (cd "$dir" && dump_here)
+            fi
+            sid=$(snapshot "$dir" "$repo" "$excl")
             snaps="$snaps$repo:$sid
       "
           fi
@@ -583,8 +868,11 @@ rec {
       $paths
       EOF
         write_marker "$other" "$side" "$id" 0 "$snaps"
-        while IFS='|' read -r dir repo; do
-          if [ -n "$dir" ] && [ -d "$dir" ]; then printf '%s\n' "$id" > "$dir/$stampfile"; fi
+        while IFS='|' read -r dir repo owner excl conv; do
+          if [ -n "$dir" ] && [ -d "$dir" ]; then
+            rm -rf "$dir/.nixlab-convert"
+            printf '%s\n' "$id" > "$dir/$stampfile"
+          fi
         done <<EOF
       $paths
       EOF

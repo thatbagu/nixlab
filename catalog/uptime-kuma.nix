@@ -6,11 +6,14 @@
     health = "/";
     exposure = "lan";
   };
+  # Its data. (Named as its volume was before volumes had names: its claim
+  # and backups keep theirs.)
+  volumes.var-lib-uptime-kuma = {
+    size = "2Gi";
+    native = "/var/lib/uptime-kuma";
+  };
   native = {
     port = 3001;
-    state = {
-      "/var/lib/uptime-kuma" = "2Gi";
-    };
     nixos = app: {
       services.uptime-kuma = {
         enable = true;
