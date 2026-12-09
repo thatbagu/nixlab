@@ -44,9 +44,6 @@
     # Every other current violation, one "file dir" per line. Temporary:
     # shrinks to zero: each Top #9 step deletes its lines.
     cat > $TMPDIR/allowed <<'EOF'
-    catalog/signal-proxy.nix lib
-    catalog/telegram-proxy.nix lib
-    catalog/vaultwarden.nix lib
     lib/apps/common.nix modules
     lib/apps/default.nix modules
     lib/default.nix modules
@@ -63,7 +60,6 @@
     modules/k8s/platform/core/backups.nix lib
     modules/k8s/platform/core/edge.nix lib
     modules/k8s/platform/core/gateway.nix lib
-    modules/k8s/platform/core/gateway.nix pins
     modules/k8s/platform/core/longhorn.nix lib
     modules/k8s/platform/vpn/caddy.nix lib
     modules/k8s/platform/vpn/sso.nix lib

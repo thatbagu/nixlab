@@ -24,6 +24,9 @@
   appsData ? null,
   # Your catalog entries (mkFlake's extraCatalog), over nixlab's.
   extraCatalog ? null,
+  # The lab's catalog, evaluated once by mkNixlab (its catalogApps; mkFlake
+  # passes it). Without it, the tools that need it evaluate it themselves.
+  catalogApps ? null,
 }:
 
 let
@@ -158,6 +161,7 @@ let
       appsData
       nixlab
       extraCatalog
+      catalogApps
       ;
     secretsPath = p.secrets;
     hostsDir = p.hosts;

@@ -21,6 +21,7 @@
 #   server and reaches his group's network, the printer, and nothing else on
 #   the LAN (another host, the DNS server beyond port 53)
 {
+  allPodsReady,
   pkgs,
   images,
   k,
@@ -210,6 +211,7 @@ mkVmTest {
         }
       ];
     }
+    (allPodsReady { })
     {
       name = "pods reach the provider at auth.<domain>";
       steps = [
