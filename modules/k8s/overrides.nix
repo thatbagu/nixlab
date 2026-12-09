@@ -10,11 +10,12 @@
   lib,
   config,
   userVars,
+  nixlab,
   ...
 }:
 
 let
-  inherit (import ../../lib/priorities.nix { inherit lib; }) deepForce;
+  inherit (nixlab.priorities) deepForce;
   apps = removeAttrs userVars.overrides [ "nixos" ];
   releasesOf = app: o: (o.releases or { }) // lib.optionalAttrs (o ? values) { ${app} = o.values; };
 in

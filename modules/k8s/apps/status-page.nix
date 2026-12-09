@@ -8,11 +8,12 @@
   config,
   vars,
   userVars,
+  nixlab,
   ...
 }:
 
 let
-  inherit (import ../../../lib/images.nix { inherit lib; }) images;
+  inherit (nixlab) images;
   name = "status";
   namespace = vars.namespaces.statusPage;
   image = images.gatus;
@@ -24,14 +25,12 @@ let
     nixidy = config;
     inherit userVars;
   };
-
-  lib' = import ../../../lib { inherit lib userVars; };
 in
 {
   # (features.statusPage: statusPage.enable, on Kubernetes; then
   # status.enable says the same.)
   config = lib.mkIf vars.features.statusPage (
-    lib'.webApp {
+    nixlab.webApp {
       inherit name namespace image;
       inherit (status) host;
       inherit (status.web) port;

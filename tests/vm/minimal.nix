@@ -3,6 +3,7 @@
 # made with nixlab.webApp is deployed by k3s itself, from its auto-deploy
 # directory, and must answer over HTTP.
 {
+  allPodsReady,
   pkgs,
   images,
   k,
@@ -85,6 +86,7 @@ mkVmTest {
         }
       ];
     }
+    (allPodsReady { })
   ];
 
   onFailure = [
