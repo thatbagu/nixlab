@@ -120,7 +120,7 @@ mkTool {
     ${cluster.shell}
     ${wakeHelpers}
     section() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
-    [[ ''${#masters[@]} -gt 0 ]] || { echo "No masters in vars.nix." >&2; exit 1; }
+    [[ ''${#masters[@]} -gt 0 ]] || { echo "No masters in vars.nix: set master = true on a node (nodes.<name>.master)." >&2; exit 1; }
 
     ${lib.optionalString (catalogLines != [ ]) ''
         section "Catalog apps"

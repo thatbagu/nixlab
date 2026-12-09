@@ -191,7 +191,7 @@ in
       at = lib.elemAt m;
     in
     if m == null then
-      throw "not a pinned image (registry/repository:tag[@sha256:...]): ${ref}"
+      throw "not a pinned image (registry/repository:tag[@sha256:...]): ${ref}. Pin it in pins/default.nix (images.<name> = \"registry/repository:tag@sha256:<digest>\"), read it as nixlab.images.<name>, then run `nix run .#fix`"
     else
       {
         registry = at 0;
