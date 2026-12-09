@@ -30,14 +30,21 @@ let
   # vars.nix against its typed options (vars/options.nix): wrong types are
   # reported by option name, unknown settings pointed out. allVars is yours
   # plus your extraVarsModules' settings.
-  # The shared library (lib/), for the NixOS modules and mkNixlab itself.
+  # The shared library (lib/), for the NixOS modules, the typed settings
+  # (with your catalog entries' settings) and mkNixlab itself.
   nixlabLib = import ../. {
-    inherit lib;
+    inherit lib extraCatalog;
     userPinsDir = pinsDir;
   };
-  varsEval = import ../../modules/vars { inherit lib; } {
-    inherit vars extraVarsModules extraCatalog;
-  };
+  varsEval =
+    import ../../modules/vars
+      {
+        inherit lib;
+        nixlab = nixlabLib;
+      }
+      {
+        inherit vars extraVarsModules;
+      };
   allVars = varsEval.vars;
 
   # vars.nix mistakes (wrong types and the failed checks across settings,

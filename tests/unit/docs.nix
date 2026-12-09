@@ -13,6 +13,11 @@ let
   alertsPage = pkgs.writeText "alerts.md" (
     import ../../modules/core/monitoring/alerts-page.nix { inherit (pkgs) lib; }
   );
+  # docs/options/, from the typed settings (modules/vars/doc.nix).
+  optionsPages = import ../../modules/vars/doc.nix {
+    inherit pkgs;
+    nixlab = import ../../lib { inherit (pkgs) lib; };
+  };
 in
 {
   # docs/cli.md, generated from the commands (tools/cli.nix): every node
@@ -37,7 +42,7 @@ in
   '';
   # docs/options/ matches the typed settings (modules/vars/options.nix).
   options-doc = pkgs.runCommand "options-doc" { } ''
-    diff -ru ${../../docs/options} ${import ../../modules/vars/doc.nix { inherit pkgs; }} \
+    diff -ru ${../../docs/options} ${optionsPages} \
       || { echo "docs/options/ is out of date: run \`nix run .#fix\`"; exit 1; }
     touch $out
   '';

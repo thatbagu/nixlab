@@ -15,13 +15,14 @@
   # The catalog's entries (yours included): each app's own settings
   # (modules/vars/default.nix passes them).
   nixlabCatalog,
+  # The shared library (lib/).
+  nixlab,
   ...
 }:
 
 let
-  net = import ../../lib/net.nix { inherit lib; };
-  names = import ../../lib/names.nix { inherit lib; };
-  nodesLib = import ../../lib/nodes.nix { inherit lib; };
+  inherit (nixlab) net names;
+  nodesLib = nixlab.nodes;
 
   single = config.profile == "single";
   kube = config.kubernetes.enable;
