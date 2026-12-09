@@ -10,10 +10,11 @@ There are two sets of checks: the ones that test **nixlab itself** (in the nixla
 |---|---|---|
 | `ci.yml` | every push and pull request | `nix flake check` (your manifests render, every node's configuration evaluates, the tools build), then a **full build of every node** in `vars.nix` (pushed to your binary cache, if you set one up) |
 | `k8s-render.yml` | pushes to `main` that touch `vars.nix`, `apps/`, `pins/`, `charts/`, `secrets/`, `.sops.yaml`, `flake.nix` or `flake.lock` | renders the Kubernetes manifests and commits them to `renderedBranch`, which Argo CD syncs; a failed render opens an issue labelled `render-failure` (later failures comment on it) |
-| `renovate.yml` | daily, or by hand | Renovate: one pull request per update, the safe ones merged when CI passes (see [Updates](./updates.md#renovate)) |
-| `update.yml` | Mondays 01:00 UTC, or by hand | the built-in alternative to Renovate: each update tested alone, merged or opened as a pull request (see [Updates](./updates.md#the-weekly-update)) |
+| `renovate.yml` | daily, or by hand | Renovate: one pull request per app, the safe ones merged when CI passes (see [Updates](./updates.md#renovate)) |
+| `renovate-fix.yml` | each push to a Renovate branch | `nix run .#fix` on the branch (the lock's hashes, the update groups), pushed before the other checks |
+| `update.yml` | Mondays 01:00 UTC, or by hand | the built-in alternative to Renovate: each app's update tested alone, merged or opened as a pull request (see [Updates](./updates.md#the-weekly-update)) |
 
-`nixlab start` asks which of the last two you want, and removes the other.
+`nixlab start` asks whether you want Renovate (the first two) or the weekly update, and removes the other.
 
 ### Binary cache
 
