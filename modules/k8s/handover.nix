@@ -1,4 +1,4 @@
-# The declarative runtime switch (lib/handover.nix, lib/apps/handover.nix):
+# The declarative runtime switch (modules/apps/handover, modules/apps/handover/app.nix):
 # every app whose data goes between its runtimes, for the nodes
 # (modules/nixos/native/apps), the tools and the tests; and for an app now
 # running natively, its Kubernetes side's retire step, next to its native
@@ -19,7 +19,7 @@ in
     type = lib.types.attrsOf lib.types.raw;
     default = { };
     internal = true;
-    description = "Apps whose data is handed over when their runtime changes (lib/apps/handover.nix entryOf), by name.";
+    description = "Apps whose data is handed over when their runtime changes (modules/apps/handover/app.nix entryOf), by name.";
   };
 
   config.applications = lib.mapAttrs (_: e: {

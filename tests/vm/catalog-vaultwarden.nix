@@ -1,5 +1,5 @@
 # NixOS VM test of the catalog's Vaultwarden on both runtimes, and the
-# runtime switch between them with its data (lib/handover.nix): natively
+# runtime switch between them with its data (modules/apps/handover): natively
 # from its NixOS module (/var/lib/vaultwarden), on Kubernetes from its
 # official image (/data, as an unprivileged user), on a one-node lab with
 # per-app backups to S3 (MinIO on a second machine, as in

@@ -44,7 +44,7 @@
 { lib }:
 
 let
-  names = import ./names.nix { inherit lib; };
+  names = import ../../../lib/names.nix { inherit lib; };
 in
 rec {
   # A state path's volume claim on Kubernetes (webApp's: "<app>-<path as

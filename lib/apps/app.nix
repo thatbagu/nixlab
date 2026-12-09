@@ -3,7 +3,7 @@
 # (`image`). Either way it gets a route at `host` with a certificate, a
 # DNS name, its Secrets, and its `state` kept and backed up. Switching is
 # `runtime`: with per-app backups on and a `node`, its data goes along
-# (handover.nix: the side it leaves hands it over, the side it reaches
+# (modules/apps/handover/app.nix: the side it leaves hands it over, the side it reaches
 # takes it before the app starts).
 #   { nixlab, ... }: nixlab.app {
 #     name = "jellyfin"; host = "jellyfin.${nixlab.vars.domain}"; port = 8096;
