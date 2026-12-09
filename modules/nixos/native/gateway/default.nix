@@ -196,6 +196,11 @@ in
       reverseProxy = true;
       setXauthrequest = true;
       passBasicAuth = false;
+      # Without this, oauth2-proxy asks for approval_prompt=force, so an
+      # OIDC provider that already skips its own approval screen (Dex's
+      # skipApprovalScreen) shows "Grant access" at every login anyway
+      # (modules/k8s/platform/core/web-uis.nix has the same fix).
+      approvalPrompt = "auto";
       extraConfig = {
         whitelist-domain = ".${userVars.domain}";
         skip-provider-button = true;
