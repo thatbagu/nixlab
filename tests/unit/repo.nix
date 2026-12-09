@@ -58,6 +58,7 @@
     modules/k8s/apps/status-page.nix lib
     modules/k8s/backends/gitops/argocd/app.nix lib
     modules/k8s/backends/gitops/flux/app.nix lib
+    modules/k8s/nixidy.nix .
     modules/k8s/nixidy.nix lib
     modules/k8s/overrides.nix lib
     modules/k8s/platform/core/backups.nix lib
