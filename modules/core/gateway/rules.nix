@@ -84,7 +84,12 @@ let
         type = m.path.type or "PathPrefix";
         value = m.path.value or "/";
       };
-      pairs = key: map (p: { inherit (p) name value; }) (m.${key} or [ ]);
+      pairs =
+        key:
+        map (p: {
+          name = p.name or "";
+          value = p.value or "";
+        }) (m.${key} or [ ]);
       pairErrors =
         key: what:
         lib.concatMap (
@@ -128,7 +133,12 @@ let
     what: f:
     let
       x = f.${what} or { };
-      pairs = key: map (p: { inherit (p) name value; }) (x.${key} or [ ]);
+      pairs =
+        key:
+        map (p: {
+          name = p.name or "";
+          value = p.value or "";
+        }) (x.${key} or [ ]);
     in
     {
       headers = {
@@ -146,7 +156,7 @@ let
           ++
             lib.optional (!(validValue p.value))
               "${what} ${p.name}: value \"${p.value}\" has a brace, backquote or line break (Caddy would read them)"
-        ) ((x.set or [ ]) ++ (x.add or [ ]))
+        ) (pairs "set" ++ pairs "add")
         ++ map (n: "${what}: name \"${n}\": only letters, digits, '-', '_' and '.'") (
           lib.filter (n: !(validName n)) (x.remove or [ ])
         );
