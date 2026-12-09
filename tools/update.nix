@@ -18,7 +18,7 @@
 #                       fixes within a version)
 #   image-tag:<ref>     a pinned image's newer tag (never merged by itself)
 #   release:<name>      a release's newer version in the same major (the
-#                       Gateway API's CRDs; never merged by itself)
+#                       Gateway API's install; never merged by itself)
 #   chart-images        the charts' own images: a tag that points to a new
 #                       build (nixlab repo only)
 #
