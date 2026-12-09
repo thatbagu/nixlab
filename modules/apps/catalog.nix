@@ -503,8 +503,8 @@ let
         }
         // handoverArgs name app
         // lib.optionalAttrs (e.meta.health or null != null) { healthcheck = e.meta.health; }
-        # A login page in front (vars.nix auth; Kubernetes only: nixlab.app
-        # refuses it for native apps).
+        # A login page in front (vars.nix auth): the gateway's, on either
+        # runtime.
         // lib.optionalAttrs (app.auth or false) { auth = true; }
         // (
           if app.runtime == "native" then

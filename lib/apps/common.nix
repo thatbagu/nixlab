@@ -211,8 +211,8 @@ rec {
     };
 
   # nixlab.app's and nixlab.composeApp's checks of where they run (`who`:
-  # "nixlab.app <name>"): runtime is one of the two; natively, on a node and
-  # without the login; stateOn = "nas" natively only.
+  # "nixlab.app <name>"): runtime is one of the two; natively, on a node;
+  # stateOn = "nas" natively only.
   runtimeChecks =
     {
       who,
@@ -228,10 +228,6 @@ rec {
     assert lib.assertMsg (
       runtime == "native" || (args.stateOn or "node") == "node"
     ) "${who}: stateOn = \"nas\" is for native apps (runtime = \"native\")";
-    # The login sits in the Kubernetes gateway (Traefik): a native app would
-    # be published without it.
-    assert lib.assertMsg (runtime == "kubernetes" || !(args.auth or false))
-      "${who}: auth = true isn't available for native apps yet (the login runs in the Kubernetes gateway): keep the app on Kubernetes, or reach it over the VPN only";
     true;
 
   # The settings both handle themselves natively (nativeSettings' own).
@@ -254,11 +250,15 @@ rec {
     "allowFrom"
     "calls"
     "isolation"
+    # (Behind the login: the gateway's, Traefik's or Caddy's.)
+    "auth"
   ];
 
-  # A native app: `entry` in nixlab.nativeApps with its exposure and VPN
-  # groups, its Secrets and its healthcheck. Stops on the errors of its
-  # nativeSettings (`settings`).
+  # A native app: `entry` in nixlab.nativeApps with its exposure, VPN
+  # groups and login (auth), its Secrets and its healthcheck. Stops on the
+  # errors of its nativeSettings (`settings`), and on auth = true for a
+  # VPN-only app (as nixlab.webApp: the login is the gateway's, in front of
+  # lan and public routes).
   nativeApp =
     {
       name,
@@ -268,10 +268,16 @@ rec {
       settings,
       entry,
     }:
+    let
+      exposure = vars.exposure.of host (args.exposure or null);
+      auth = args.auth or false;
+    in
     assert lib.assertMsg (settings.errors == [ ]) (lib.concatStringsSep "\n" settings.errors);
+    assert lib.assertMsg (!(auth && exposure == "vpn"))
+      "nixlab.app ${name}: auth = true doesn't work with exposure = \"vpn\" (the login is the gateway's, in front of lan and public apps): it's reached only by your VPN users already; remove auth, or use \"lan\"/\"public\"";
     {
       nixlab.nativeApps.${name} = entry // {
-        exposure = vars.exposure.of host (args.exposure or null);
+        inherit exposure auth;
         vpnGroups = args.vpnGroups or null;
       };
       nixlab.appSecrets = lib.mapAttrs (_: keys: { inherit namespace keys; }) (args.secrets or { });

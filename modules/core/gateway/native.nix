@@ -3,11 +3,20 @@
 # it lets in, certificates from Let's Encrypt over Cloudflare's DNS
 # (security.acme) or Caddy's internal CA, its automatic redirect from
 # HTTP. The vpn routes are sites too, answered at the VPN server's address
-# on the same node (vars/derived.nix exposure.errors). No edge proxy.
+# on the same node (vars/derived.nix exposure.errors). Apps with auth =
+# true go through the login first (Caddy's forward_auth to oauth2-proxy on
+# the same node), which is a route of its own at login.<domain>, as on
+# Kubernetes. No edge proxy.
 { lib }:
 
 let
   status = import ../status { inherit lib; };
+  login = import ./login.nix { inherit lib; };
+  # oauth2-proxy on the gateway's node: where Caddy reaches it.
+  loginAt = {
+    address = "127.0.0.1";
+    port = 4180;
+  };
 in
 {
   name = "Caddy natively (a site per route)";
@@ -15,8 +24,10 @@ in
   enable = derived: !derived.kube;
 
   # Every native app with a host and a route (exposure = "none": no route,
-  # no name, no certificate), then the status page (core/status/), proxied
-  # to where the gateway's node reaches them (localhost for its own).
+  # no name, no certificate), then the status page (core/status/) and, with
+  # apps behind it, the login (oauth2-proxy on the gateway's node, as
+  # reachable as the most reachable of them), proxied to where the
+  # gateway's node reaches them (localhost for its own).
   routes =
     {
       derived,
@@ -27,26 +38,28 @@ in
       addressOf = status.implementations.native.addressOf { inherit derived userVars; };
       inherit (status.implementations.native) web;
       page = status.page userVars;
+      apps = lib.filter (a: a.host != null && a.exposure != "none") (
+        lib.attrValues nixidy.nixlab.nativeApps
+      );
+      protected = lib.filter (a: a.auth) apps;
     in
-    map
-      (a: {
-        inherit (a)
-          host
-          exposure
-          vpnGroups
-          responseHeaders
-          ;
+    map (a: {
+      inherit (a)
+        host
+        exposure
+        vpnGroups
+        responseHeaders
+        ;
+      app = a.name;
+      inherit (a) auth;
+      setting = "${a.name}: exposure";
+      platform = false;
+      upstream = {
         app = a.name;
-        auth = false;
-        setting = "${a.name}: exposure";
-        platform = false;
-        upstream = {
-          app = a.name;
-          inherit (a) port;
-        };
-        target = "${addressOf a}:${toString a.port}";
-      })
-      (lib.filter (a: a.host != null && a.exposure != "none") (lib.attrValues nixidy.nixlab.nativeApps))
+        inherit (a) port;
+      };
+      target = "${addressOf a}:${toString a.port}";
+    }) apps
     ++ lib.optional (status.implementations.native.enable { inherit userVars; }) {
       inherit (page) host exposure;
       app = "status";
@@ -60,6 +73,21 @@ in
         inherit (web) port;
       };
       target = "${web.address}:${toString web.port}";
+    }
+    ++ lib.optional (protected != [ ]) {
+      host = login.host derived;
+      exposure = login.exposure (map (a: a.exposure) protected);
+      app = "oauth2-proxy";
+      vpnGroups = null;
+      responseHeaders = { };
+      auth = false;
+      setting = "oauth2-proxy: exposure";
+      platform = false;
+      upstream = {
+        app = "oauth2-proxy";
+        inherit (loginAt) port;
+      };
+      target = "${loginAt.address}:${toString loginAt.port}";
     };
 
   # The shared ranges, then this machine itself (Caddy sees each client's

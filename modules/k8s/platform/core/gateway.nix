@@ -28,6 +28,7 @@
   charts,
   vars,
   userVars,
+  nixlab,
   ...
 }:
 
@@ -333,7 +334,7 @@ let
   # wave of its own: it reads only writes to CRDs, so it applies with the
   # rest after them; it's kept like the CRDs it guards (nixidy.nix
   # protect-stateful).
-  gatewayApiInstall = builtins.readFile ../../../../pins/gateway-api.yaml;
+  gatewayApiInstall = nixlab.pins.gatewayApiCrds;
 
   # Cilium's GatewayClass: its chart creates one only when it sees the
   # Gateway API's CRDs at install ("auto"), which a render can't, so without

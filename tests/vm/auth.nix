@@ -5,6 +5,7 @@
 # a session to GitHub's login (with the callback at login.<domain>), and
 # that the login itself answers.
 {
+  allPodsReady,
   pkgs,
   images,
   k,
@@ -73,6 +74,7 @@ mkVmTest {
         }
       ];
     }
+    (allPodsReady { })
     {
       name = "the protected app needs a login; the open one doesn't";
       steps = [

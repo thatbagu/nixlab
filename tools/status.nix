@@ -15,6 +15,7 @@
   sshHelpers,
   wakeHelpers,
   extraCatalog,
+  catalogApps,
   appsData ? null,
   ...
 }:
@@ -32,11 +33,16 @@ let
   inherit (cluster) addressOf nodes;
   routes = import ./routes-table.nix { inherit pkgs appsData; };
   # The catalog's apps and where each runs (from vars.nix: shown even when no
-  # node answers).
-  catalog = import ../modules/apps/catalog.nix {
-    inherit lib extraCatalog;
-    userVars = vars;
-  };
+  # node answers): the lab's (mkNixlab's catalogApps), else evaluated here
+  # for a standalone mkTools.
+  catalog =
+    if catalogApps != null then
+      catalogApps
+    else
+      import ../modules/apps/catalog.nix {
+        inherit lib extraCatalog;
+        userVars = vars;
+      };
   # What to do about a NixOS image not on its node yet: the nodes switch by
   # themselves (continuous deploys, or nightly with autoUpgrade.imageSwitch:
   # modules/nixos/base/auto-upgrade), else nixlab upgrade.
