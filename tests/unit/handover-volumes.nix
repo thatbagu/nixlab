@@ -134,6 +134,18 @@ in
       )
       "existing labs keep their claims and repositories: Vaultwarden's data, the NixOS images' volumes named as their claims were"
     )
+    (is (
+      let
+        d = cat.dataAndSwitching;
+      in
+      d.vaultwarden.volumes.data.native == "/var/lib/vaultwarden"
+      && d.vaultwarden.volumes.data.kubernetes == "/data"
+      && d.vaultwarden.movable
+      && d.notes.claims.data.value == "persistence.existingClaim"
+      && d.notes.volumes.data.subPath.kubernetes == "app"
+      && d.notes.convert.volumes == [ "data" ]
+      && !(d ? signal-proxy)
+    ) "each app's data and switching, as data (the docs' source), without a lab")
     (is (lib.all (n: cat.volumeErrors n == [ ]) (lib.attrNames cat.entries))
       "every entry (nixlab's and the tests') declares its volumes as needed: both paths when it has both sides, a chart's claims"
     )
