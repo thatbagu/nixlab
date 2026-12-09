@@ -272,15 +272,19 @@ in
       ) fluxObjects
       && (fluxKustomization "notes-handover").spec.wait
     ) "the app's Kustomization depends on it (ready once its Job is complete), and nothing else does")
-    (is (
-      let
-        node = master none;
-      in
-      !(node.services.k3s.manifests ? nixlab-notes)
-      && node.services.k3s.manifests ? nixlab-notes-handover
-      && node.systemd.services ? nixlab-handover-gate-notes
-      && lib.hasInfix "ln -sfn" node.systemd.services.nixlab-handover-gate-notes.script
-    ) "without GitOps: the takeover's manifest is deployed, the app's only once its Job is complete")
+    (is
+      (
+        let
+          node = master none;
+        in
+        !(node.services.k3s.manifests ? nixlab-notes)
+        && !(node.services.k3s.manifests ? nixlab-notes-handover)
+        && node.systemd.services ? nixlab-handover-gate-notes
+        && lib.hasInfix "nixlab-notes-handover.yaml" node.systemd.services.nixlab-handover-gate-notes.script
+        && lib.hasInfix "ln -sfn" node.systemd.services.nixlab-handover-gate-notes.script
+      )
+      "without GitOps: the gate applies the takeover's manifest itself (made again after a switch back), and the app's only once its Job is complete"
+    )
     (is
       (
         let

@@ -45,7 +45,10 @@ let
   # them, re-applies on change and retries until what they need exists.
   # An app with a takeover (its data restored before its workload exists:
   # <app>-handover, modules/k8s/handover.nix) isn't among them: its manifest
-  # is written by nixlab-handover-gate-<app> once that's done (gated).
+  # is written by nixlab-handover-gate-<app> once that's done (gated), and
+  # neither is its takeover's: the gate applies it itself, so a takeover
+  # deleted while the app ran natively is made again (k3s doesn't apply a
+  # manifest again whose content it has applied before).
   renderedApps = removeAttrs nixidyEnv.config.applications [
     "apps"
     "__bootstrap"
@@ -76,7 +79,7 @@ let
   # (nixidy's own entries, the app-of-apps and its bootstrap, aren't apps.)
   appManifests = mapAttrs' (
     name: app: nameValuePair "nixlab-${name}" { source = manifestOf name app; }
-  ) (removeAttrs renderedApps (attrNames gated));
+  ) (removeAttrs renderedApps (attrNames gated ++ map (n: "${n}-handover") (attrNames gated)));
   manifestDir = "/var/lib/rancher/k3s/server/manifests";
   # A gated app's takeover Job (its <app>-handover app's).
   restoreJobOf =
@@ -352,8 +355,8 @@ in
     }
 
     {
-      # ... but a gated app's (above): its takeover's manifest is there, and
-      # its own goes there once the takeover's Job is complete, so its
+      # ... but a gated app's (above): its gate applies its takeover's
+      # manifest, and puts its own there once the takeover's Job is complete, so its
       # workload never starts before its data is in place (and never empty
       # while it's elsewhere). Until then k3s keeps the manifest it had
       # (e.g. the retire step's, while it ran natively). A new manifest
@@ -365,13 +368,17 @@ in
           let
             job = restoreJobOf name;
             manifest = manifestOf name app;
+            takeover = manifestOf "${name}-handover" renderedApps."${name}-handover";
           in
           nameValuePair "nixlab-handover-gate-${name}" {
             description = "nixlab: deploy ${name} once its data is taken over";
             after = [ "k3s.service" ];
             wants = [ "k3s.service" ];
             wantedBy = [ "multi-user.target" ];
-            restartTriggers = [ manifest ];
+            restartTriggers = [
+              manifest
+              takeover
+            ];
             path = [ pkgs.kubectl ];
             environment.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
             serviceConfig = {
@@ -381,6 +388,9 @@ in
               RestartSec = 30;
             };
             script = ''
+              until kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
+              # (Server-side, as k3s applies: its claims and Job.)
+              until kubectl apply --server-side --field-manager=nixlab-handover --force-conflicts -f ${takeover} >/dev/null; do sleep 10; done
               until [ "$(kubectl -n ${escapeShellArg job.namespace} get job ${escapeShellArg job.name} -o jsonpath='{.status.succeeded}' 2>/dev/null)" = 1 ]; do
                 sleep 10
               done

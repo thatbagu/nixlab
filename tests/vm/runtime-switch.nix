@@ -23,6 +23,7 @@
   vmNode,
   allLayersOff,
   s3,
+  takeoverDone,
 }:
 
 let
@@ -220,9 +221,14 @@ mkVmTest {
           timeout = 900;
         }
         {
-          desc = "the takeover Job restores it, then the app's workload starts";
+          desc = "the takeover Job restores it (failing fast if it fails)";
+          succeed = takeoverDone "whoami";
+          timeout = 1900;
+        }
+        {
+          desc = "then the app's workload starts";
           waitUntil = "${k} -n whoami rollout status deploy/whoami --timeout=10s";
-          timeout = 1800;
+          timeout = 600;
         }
         {
           desc = "the file as it was natively";

@@ -21,6 +21,28 @@ let
     # The S3 target machine (MinIO), set up before the other machines boot
     # (s3.nix).
     s3 = import ./s3.nix { inherit pkgs; };
+    # Waits for an app's takeover Job (modules/apps/handover/app.nix) in
+    # namespace ns to complete, failing at once instead when it fails
+    # (its init container restarted 3 times: a conflict, a restore error)
+    # or when none appears within 5 minutes, with its logs.
+    takeoverDone = ns: ''
+      k="k3s kubectl -n ${ns}"
+      sel="-l nixlab.dev/handover=take-over"
+      for i in $(seq 360); do
+        [ "$($k get jobs $sel -o jsonpath='{.items[0].status.succeeded}' 2>/dev/null)" = 1 ] && exit 0
+        if [ -z "$($k get jobs $sel -o name 2>/dev/null)" ] && [ "$i" -ge 60 ]; then
+          echo "no takeover Job in ${ns} after 5 minutes" >&2; $k get all,jobs,pvc >&2; exit 1
+        fi
+        restarts=$($k get pods $sel -o jsonpath='{.items[*].status.initContainerStatuses[0].restartCount}' 2>/dev/null)
+        for r in $restarts; do
+          if [ "$r" -ge 3 ]; then
+            echo "the takeover in ${ns} keeps failing" >&2; $k logs $sel -c nixlab-handover --tail=40 >&2; exit 1
+          fi
+        done
+        sleep 5
+      done
+      echo "the takeover in ${ns} didn't finish in 30 minutes" >&2; $k logs $sel -c nixlab-handover --tail=40 >&2; exit 1
+    '';
     # testLib.mkVmTest with tmaster as the main machine and, given lab, its
     # specialArgs for tmaster.
     mkVmTest =

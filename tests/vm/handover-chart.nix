@@ -23,6 +23,7 @@
   vmNode,
   allLayersOff,
   s3,
+  takeoverDone,
 }:
 
 let
@@ -111,7 +112,6 @@ let
         ${k} -n notes describe pod ${name} >&2 || true
       fi
       ${k} -n notes logs ${name}'';
-  restoreJob = "${k} -n notes get jobs -l nixlab.dev/handover=take-over -o jsonpath='{.items[0].status.succeeded}'";
 in
 mkVmTest {
   name = "nixlab-handover-chart";
@@ -179,9 +179,9 @@ mkVmTest {
           timeout = 900;
         }
         {
-          desc = "the takeover Job restored it";
-          waitUntil = "[ \"$(${restoreJob})\" = 1 ]";
-          timeout = 1800;
+          desc = "the takeover Job restored it (failing fast if it fails)";
+          succeed = takeoverDone "notes";
+          timeout = 1900;
         }
         {
           desc = "then the chart's workload came up";
