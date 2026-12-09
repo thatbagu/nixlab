@@ -20,6 +20,8 @@
   mkTestLab,
   nativeApp,
   object,
+  pkgs,
+  refused,
   twins,
   variants,
 }:
@@ -84,6 +86,19 @@ let
       };
     };
     extraAppModules = variants.no-kubernetes-multi.extraAppModules ++ [
+      # Route rules: a redirect, a path behind a header to two backends with
+      # header changes and a rewrite, an exact path rewritten, the rest to
+      # the app; its second backend (in the same namespace, as Gateway API
+      # needs without a ReferenceGrant) has no route of its own.
+      (native "routed" {
+        port = 8096;
+        inherit routeRules;
+      })
+      (native "other" {
+        port = 8097;
+        exposure = "none";
+        namespace = "routed";
+      })
       (native "open" {
         port = 8091;
         exposure = "public";
@@ -104,6 +119,278 @@ let
       })
     ];
   };
+  routeRules = [
+    {
+      matches = [
+        {
+          path = {
+            type = "PathPrefix";
+            value = "/old";
+          };
+        }
+      ];
+      filters = [
+        {
+          type = "RequestRedirect";
+          requestRedirect = {
+            path = {
+              type = "ReplacePrefixMatch";
+              replacePrefixMatch = "/new";
+            };
+            statusCode = 301;
+          };
+        }
+      ];
+    }
+    {
+      matches = [
+        {
+          path = {
+            type = "PathPrefix";
+            value = "/api/";
+          };
+          headers = [
+            {
+              name = "X-Version";
+              value = "2";
+            }
+          ];
+        }
+      ];
+      filters = [
+        {
+          type = "RequestHeaderModifier";
+          requestHeaderModifier = {
+            set = [
+              {
+                name = "X-From";
+                value = "nixlab";
+              }
+            ];
+            remove = [ "X-Drop" ];
+          };
+        }
+        {
+          type = "ResponseHeaderModifier";
+          responseHeaderModifier.add = [
+            {
+              name = "X-Rule";
+              value = "api";
+            }
+          ];
+        }
+        {
+          type = "URLRewrite";
+          urlRewrite.path = {
+            type = "ReplacePrefixMatch";
+            replacePrefixMatch = "/";
+          };
+        }
+      ];
+      backendRefs = [
+        {
+          name = "routed";
+          port = 80;
+          weight = 3;
+        }
+        {
+          name = "other";
+          port = 80;
+          weight = 1;
+        }
+      ];
+    }
+    {
+      matches = [
+        {
+          path = {
+            type = "Exact";
+            value = "/exact";
+          };
+          method = "GET";
+        }
+      ];
+      filters = [
+        {
+          type = "URLRewrite";
+          urlRewrite = {
+            hostname = "inner.example";
+            path = {
+              type = "ReplaceFullPath";
+              replaceFullPath = "/full";
+            };
+          };
+        }
+      ];
+    }
+    { }
+  ];
+  routedHost = "routed.yourdomain.example.com";
+  # The rules as both runtimes have them, without where each proxies to.
+  logical = map (r: r // { backends = map (b: removeAttrs b [ "target" ]) r.backends; });
+  # Natively each of these is refused (Caddy can't serve it exactly):
+  # Kubernetes' gateway takes them.
+  refusedRules = {
+    "a regular expression path" = [
+      {
+        matches = [
+          {
+            path = {
+              type = "RegularExpression";
+              value = "/a.*";
+            };
+          }
+        ];
+      }
+    ];
+    "a regular expression header" = [
+      {
+        matches = [
+          {
+            headers = [
+              {
+                type = "RegularExpression";
+                name = "X-A";
+                value = "b.*";
+              }
+            ];
+          }
+        ];
+      }
+    ];
+    "a header value Caddy reads as a wildcard" = [
+      {
+        matches = [
+          {
+            headers = [
+              {
+                name = "X-A";
+                value = "b*";
+              }
+            ];
+          }
+        ];
+      }
+    ];
+    "a placeholder in a header value" = [
+      {
+        filters = [
+          {
+            type = "RequestHeaderModifier";
+            requestHeaderModifier.set = [
+              {
+                name = "X-A";
+                value = "{host}";
+              }
+            ];
+          }
+        ];
+      }
+    ];
+    "mirroring" = [
+      {
+        filters = [
+          {
+            type = "RequestMirror";
+            requestMirror.backendRef = {
+              name = "other";
+              port = 80;
+            };
+          }
+        ];
+      }
+    ];
+    "a Traefik middleware" = [
+      {
+        filters = [
+          {
+            type = "ExtensionRef";
+            extensionRef = {
+              group = "traefik.io";
+              kind = "Middleware";
+              name = "mine";
+            };
+          }
+        ];
+      }
+    ];
+    "timeouts" = [ { timeouts.request = "10s"; } ];
+    "a backend's own filters" = [
+      {
+        backendRefs = [
+          {
+            name = "other";
+            port = 80;
+            filters = [ ];
+          }
+        ];
+      }
+    ];
+    "a backend that isn't a native app" = [
+      {
+        backendRefs = [
+          {
+            name = "grafana";
+            port = 80;
+          }
+        ];
+      }
+    ];
+    "a backend at another port" = [
+      {
+        backendRefs = [
+          {
+            name = "other";
+            port = 8097;
+          }
+        ];
+      }
+    ];
+    "ReplacePrefixMatch on an Exact path" = [
+      {
+        matches = [
+          {
+            path = {
+              type = "Exact";
+              value = "/a";
+            };
+          }
+        ];
+        filters = [
+          {
+            type = "URLRewrite";
+            urlRewrite.path = {
+              type = "ReplacePrefixMatch";
+              replacePrefixMatch = "/b";
+            };
+          }
+        ];
+      }
+    ];
+  };
+  nativeErrorsOf =
+    rules:
+    coreGateway.rules.nativeErrors {
+      name = "routed";
+      namespace = "routed";
+      routeRules = rules;
+      apps = gw.native.nixidyEnv.config.nixlab.nativeApps;
+    };
+  withRules =
+    rules:
+    lib.recursiveUpdate variants.no-kubernetes-multi {
+      extraAppModules = variants.no-kubernetes-multi.extraAppModules ++ [
+        (native "routed" {
+          port = 8096;
+          routeRules = rules;
+        })
+        (native "other" {
+          port = 8097;
+          exposure = "none";
+          namespace = "routed";
+        })
+      ];
+    };
   gw = twins gwLab;
   # ...and the catalog's apps on one machine (Vaultwarden VPN-only), without
   # Cloudflare: the internal CA on both sides.
@@ -134,6 +421,7 @@ let
             auth
             ;
           sources = if r.exposure == "lan" then "lan" else r.sources;
+          rules = if r.rules == null then null else logical r.rules;
         }
       ) (lib.filter (r: !r.platform) routes)
     );
@@ -246,7 +534,12 @@ let
         let
           c = v.${r.host}.extraConfig;
         in
-        lib.hasInfix "reverse_proxy ${r.target}\n" c
+        (
+          if r.rules == null then
+            lib.hasInfix "reverse_proxy ${r.target}\n" c
+          else
+            lib.all (rule: lib.all (b: lib.hasInfix b.target c) rule.backends) r.rules
+        )
         && (
           if r.sources == null then
             !(lib.hasInfix "@outside" c)
@@ -322,7 +615,7 @@ let
       ) "${name}: natively and on Kubernetes, each its own implementation")
       (is (n.enable && k.enable) "${name}: the gateway runs on both sides")
       (is (byHost n.routes == byHost k.routes && byHost n.routes != { })
-        "${name}: the same hosts, at the same exposure levels, to the same sources, with the same headers"
+        "${name}: the same hosts, at the same exposure levels, to the same sources, with the same headers and rules"
       )
       (is (
         ownHosts [ "lan" "public" ] n.routes == ownHosts [ "lan" "public" ] k.routes
@@ -491,8 +784,185 @@ in
           (host "vault")
         ]
       ) "the VPN-only hosts the platform keeps out of the gateway (ExternalDNS, the edge proxy)")
+
+      # Route rules (core/gateway/rules.nix), the same on both sides.
+      (is
+        (
+          let
+            n = routeOf gwPair routedHost;
+            k = routeOf (gwOf gw.kube) routedHost;
+          in
+          n.rules != null
+          && logical n.rules == logical k.rules
+          &&
+            map (r: map (b: b.target) r.backends) n.rules == [
+              [ "127.0.0.1:8096" ]
+              [
+                "127.0.0.1:8096"
+                "127.0.0.1:8097"
+              ]
+              [ "127.0.0.1:8096" ]
+              [ "127.0.0.1:8096" ]
+            ]
+          &&
+            map (b: b.target) (lib.elemAt k.rules 1).backends == [
+              "http://routed.routed.svc.cluster.local:80"
+              "http://other.routed.svc.cluster.local:80"
+            ]
+          && lib.all (r: r.rules == null) (
+            lib.filter (r: r.host != routedHost) (gwPair.routes ++ (gwOf gw.kube).routes)
+          )
+        )
+        "route rules: the same on both sides, to the same apps (natively at their node and port, on Kubernetes their Services); none for plain routes"
+      )
+      (is
+        (
+          map (e: [
+            e.rule
+            e.match.path.value
+          ]) (coreGateway.rules.order (routeOf gwPair routedHost).rules) == [
+            [
+              2
+              "/exact"
+            ]
+            [
+              1
+              "/api"
+            ]
+            [
+              0
+              "/old"
+            ]
+            [
+              3
+              ""
+            ]
+          ]
+        )
+        "route rules in Gateway API's precedence: an Exact path, then the longest prefix, then the most headers, then as written"
+      )
+      (is
+        (
+          let
+            o = object gw.kube "routed" "HTTPRoute" "routed";
+          in
+          map (r: removeAttrs r [ "filters" ]) o.spec.rules == map (r: removeAttrs r [ "filters" ]) (
+            coreGateway.rules.withBackend {
+              name = "routed";
+              port = 80;
+            } routeRules
+          )
+          && lib.all (r: (lib.head r.filters).type == "ExtensionRef") o.spec.rules
+        )
+        "on Kubernetes the HTTPRoute holds the rules as written (each to the app unless it names a backend), each behind the allow-list"
+      )
+      (is (
+        let
+          c = (vhosts gw.native).${routedHost}.extraConfig;
+          at = needle: lib.stringLength (lib.head (lib.splitString needle c));
+        in
+        at "@outside not remote_ip" < at "@rule0"
+        && at "@vpn_door" < at "@rule0"
+        && lib.hasInfix "path_regexp ^/exact$" c
+        && lib.hasInfix "path_regexp ^/api(/.*)?$" c
+        && lib.hasInfix "redir {scheme}://{host}{path}{?query} 301" c
+        && lib.hasInfix "lb_policy weighted_round_robin 3 1" c
+        && lib.hasInfix "header_up Host inner.example" c
+        && lib.hasInfix "respond 404" c
+      ) "natively Caddy serves the rules after the site's allow-list, inside one route")
+    ]
+    ++ lib.mapAttrsToList (
+      what: rules:
+      is (
+        refused (withRules rules) && nativeErrorsOf rules != [ ]
+      ) "natively route rules with ${what} are refused (Caddy can't serve them exactly)"
+    ) refusedRules
+    ++ [
+      (is (nativeErrorsOf routeRules == [ ]) "the rules Caddy serves exactly aren't refused")
+      (is (
+        nativeErrorsOf refusedRules."a regular expression path" == [
+          "nixlab.app routed: routeRules[0]: path type RegularExpression: only Exact and PathPrefix (Caddy's matchers aren't Gateway API's regular expressions) (served natively by Caddy: kubernetes.enable = false). Change the rule, or run the app on Kubernetes"
+        ]
+      ) "the error names the app, the rule and what Caddy can't do")
+    ]
+    ++ [
+      (is (
+        !(refused (
+          lib.recursiveUpdate (withRules refusedRules."a regular expression path") {
+            overrides.kubernetes.enable = true;
+          }
+        ))
+      ) "Kubernetes' gateway takes them")
     ]
     ++ kubeRendered "exposure" labs.exposure
     ++ lib.concatLists (lib.mapAttrsToList parity pairs)
   );
+
+  # The rules, served: Caddy with the routed app's site as nixlab renders
+  # it (over plain HTTP, the apps answering with what reached them), asked
+  # what Gateway API says each request gets.
+  core-gateway-caddy =
+    let
+      site = lib.replaceStrings [ "tls internal" ] [ "" ] (vhosts gw.native).${routedHost}.extraConfig;
+      caddyfile = pkgs.writeText "Caddyfile" ''
+        {
+          admin off
+          auto_https off
+        }
+        http://${routedHost}:18080 {
+        ${site}
+        }
+        http://:8096 {
+          respond "routed {method} {uri} host={host} from={header.X-From} drop={header.X-Drop}"
+        }
+        http://:8097 {
+          respond "other {method} {uri}"
+        }
+      '';
+    in
+    pkgs.runCommand "core-gateway-caddy"
+      {
+        nativeBuildInputs = [
+          pkgs.caddy
+          pkgs.curl
+        ];
+      }
+      ''
+        export HOME=$TMPDIR
+        caddy run --config ${caddyfile} --adapter caddyfile &
+        caddy=$!
+        trap 'kill $caddy' EXIT
+        for _ in $(seq 100); do
+          curl -s -o /dev/null http://127.0.0.1:8096/ && curl -s -o /dev/null http://127.0.0.1:18080/ && break
+          sleep 0.1
+        done
+        get() { curl -sS -i -H 'Host: ${routedHost}' "$@"; }
+        expect() {
+          what=$1; pattern=$2; shift 2
+          got=$(get "$@")
+          echo "$got" | tr -d '\r' | grep -qE "$pattern" || { echo "FAIL: $what"; echo "$got"; exit 1; }
+        }
+        # (The request's scheme, as Gateway API says without one: here plain
+        # HTTP.)
+        expect "a prefix redirect keeps the rest and the query" '^Location: http://${routedHost}/new/x\?q=1$' 'http://127.0.0.1:18080/old/x?q=1'
+        expect "...with its status" '^HTTP/1.1 301' 'http://127.0.0.1:18080/old'
+        expect "the prefix itself" '^Location: http://${routedHost}/new$' 'http://127.0.0.1:18080/old'
+        expect "a prefix matches whole segments" '^routed GET /oldx ' 'http://127.0.0.1:18080/oldx'
+        expect "without the header: the rest" '^routed GET /api/foo ' 'http://127.0.0.1:18080/api/foo'
+        expect "an Exact path, rewritten, to another Host" '^routed GET /full host=inner.example ' 'http://127.0.0.1:18080/exact'
+        expect "an Exact path matches only its method" '^routed POST /exact ' -X POST 'http://127.0.0.1:18080/exact'
+        expect "paths are case-sensitive" '^routed GET /EXACT ' 'http://127.0.0.1:18080/EXACT'
+        expect "an Exact path only" '^routed GET /exact/ ' 'http://127.0.0.1:18080/exact/'
+        expect "the header rule: its response header" '^X-Rule: api$' -H 'X-Version: 2' 'http://127.0.0.1:18080/api/foo'
+        # Weighted 3 to 1: four requests, three to the app and one to the other.
+        : > hits
+        for _ in 1 2 3 4; do
+          get -H 'X-Version: 2' -H 'X-Drop: z' 'http://127.0.0.1:18080/api/foo?k=v' | tr -d '\r' | tail -1 >> hits
+          echo >> hits
+        done
+        cat hits
+        [ "$(grep -c '^routed GET /foo?k=v host=${routedHost} from=nixlab drop=$' hits)" = 3 ] || { echo "FAIL: 3 of 4 to the app, prefix stripped, headers changed"; exit 1; }
+        [ "$(grep -c '^other GET /foo?k=v$' hits)" = 1 ] || { echo "FAIL: 1 of 4 to the other backend"; exit 1; }
+        touch $out
+      '';
 }

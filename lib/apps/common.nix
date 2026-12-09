@@ -126,6 +126,9 @@ rec {
           inherit (backend) name port;
           namespace = backend.namespace or namespace;
         };
+        # Its rules as written (before the allow-list), for core/gateway's
+        # rules.nix.
+        inherit (route.spec) rules;
         responseHeaders = lib.listToAttrs (
           lib.concatMap (f: map (h: lib.nameValuePair h.name h.value) (f.responseHeaderModifier.set or [ ])) (
             lib.filter (f: f.type == "ResponseHeaderModifier") (firstRule.filters or [ ])

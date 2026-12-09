@@ -5,6 +5,8 @@
 # from another machine on the LAN, only there: not on its own port), and
 # that Pi-hole (natively) resolves the app's name to the gateway, and that
 # the status page (Gatus, at status.<domain> through Caddy) shows the app up.
+# The app has route rules (routeRules), which Caddy serves: a redirect, and
+# a path prefix stripped on the way, with a request and a response header.
 {
   pkgs,
   images,
@@ -26,8 +28,71 @@ let
       upstreamDns = "127.0.0.2#5399";
     };
     replace.nodes.tmaster = soloMaster "192.168.1.1";
-    extraAppModules = [ (whoamiNative { }) ];
+    extraAppModules = [ (whoamiNative { inherit routeRules; }) ];
   };
+  routeRules = [
+    {
+      matches = [
+        {
+          path = {
+            type = "PathPrefix";
+            value = "/old";
+          };
+        }
+      ];
+      filters = [
+        {
+          type = "RequestRedirect";
+          requestRedirect = {
+            path = {
+              type = "ReplacePrefixMatch";
+              replacePrefixMatch = "/new";
+            };
+            statusCode = 301;
+          };
+        }
+      ];
+    }
+    {
+      matches = [
+        {
+          path = {
+            type = "PathPrefix";
+            value = "/api";
+          };
+        }
+      ];
+      filters = [
+        {
+          type = "URLRewrite";
+          urlRewrite.path = {
+            type = "ReplacePrefixMatch";
+            replacePrefixMatch = "/";
+          };
+        }
+        {
+          type = "RequestHeaderModifier";
+          requestHeaderModifier.set = [
+            {
+              name = "X-From";
+              value = "nixlab";
+            }
+          ];
+        }
+        {
+          type = "ResponseHeaderModifier";
+          responseHeaderModifier.set = [
+            {
+              name = "X-Rule";
+              value = "api";
+            }
+          ];
+        }
+      ];
+    }
+    # Everything else: the app, as without rules.
+    { }
+  ];
   host = "whoami.yourdomain.example.com";
   rootCa = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";
 in
@@ -110,6 +175,23 @@ mkVmTest {
           desc = "the app, at its address, with a certificate the CA vouches for";
           waitUntil = "curl -sS --max-time 10 --cacert ${rootCa} --resolve ${host}:443:127.0.0.1 https://${host}/ | grep -c '^Hostname:' >/dev/null";
           timeout = 120;
+        }
+      ];
+    }
+    {
+      name = "the app's route rules, served by Caddy";
+      steps = [
+        {
+          desc = "a redirect, the rest of the path kept, with its status";
+          succeed = "[ \"$(curl -sS --max-time 10 --cacert ${rootCa} --resolve ${host}:443:127.0.0.1 -o /dev/null -w '%{http_code} %{redirect_url}' 'https://${host}/old/x?q=1')\" = '301 https://${host}/new/x?q=1' ]";
+        }
+        {
+          desc = "a path rule: the prefix stripped, a request header set, a response header set";
+          succeed = "out=$(curl -sS -i --max-time 10 --cacert ${rootCa} --resolve ${host}:443:127.0.0.1 https://${host}/api/hello | tr -d '\\r'); echo \"$out\" | grep -q '^GET /hello HTTP' && echo \"$out\" | grep -qi '^X-From: nixlab$' && echo \"$out\" | grep -qi '^X-Rule: api$'";
+        }
+        {
+          desc = "a path that only looks like the prefix: the app, as it is";
+          succeed = "curl -sS --max-time 10 --cacert ${rootCa} --resolve ${host}:443:127.0.0.1 https://${host}/apix | grep -q '^GET /apix HTTP'";
         }
       ];
     }

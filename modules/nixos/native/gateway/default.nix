@@ -66,6 +66,23 @@ let
   # DDNS: the VPN's endpoint (with the VPN on), the public apps' hosts at
   # your public IP (lan ones get no record), your own (core/gateway/).
   ddnsAll = gw.ddns.records;
+  # Routes with rules (routeRules: core/gateway/rules.nix): a site of their
+  # own, its allow-list then its rules inside one `route` (./rules.nix).
+  rulesOf = import ./rules.nix {
+    inherit lib;
+    inherit ((import ../../../core/gateway { inherit lib; })) rules;
+  };
+  ruleSite =
+    r:
+    lib.nameValuePair r.host (
+      {
+        extraConfig = ''
+          ${lib.optionalString (!letsencrypt) "tls internal"}
+          ${rulesOf { inherit guard r; }}
+        '';
+      }
+      // lib.optionalAttrs letsencrypt { useACMEHost = r.host; }
+    );
   # Who a route lets in (its shared sources: null for anyone); lan routes
   # also refuse the VPN's other peers at this machine's VPN address.
   guard =
@@ -175,7 +192,8 @@ in
             }
             // lib.optionalAttrs letsencrypt { useACMEHost = r.host; }
           )
-        ) routes
+        ) (lib.filter (r: r.rules == null) routes)
+        ++ map ruleSite (lib.filter (r: r.rules != null) routes)
       );
     };
 
