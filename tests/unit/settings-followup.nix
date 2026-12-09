@@ -358,8 +358,21 @@ in
           errors { rebootWindow.lowr = "01:00"; } == [
             "autoUpgrade.rebootWindow.lowr isn't a setting: did you mean autoUpgrade.rebootWindow.lower? (autoUpgrade.rebootWindow has lower, upper)"
           ]
+        # A doubled letter dropped or added (levenshteinAtMost misses these).
+        &&
+          lib.hasPrefix "autoUpgrade.stagerSeconds isn't a setting: did you mean autoUpgrade.staggerSeconds?"
+            (
+              lib.head (errors {
+                stagerSeconds = 30;
+              })
+            )
+        && lib.hasPrefix "autoUpgrade.allowRebboot isn't a setting: did you mean autoUpgrade.allowReboot?" (
+          lib.head (errors {
+            allowRebboot = true;
+          })
+        )
       )
-      "autoUpgrade takes only its settings: a misspelled one (rebootwindow, reboot_window, spacing, rebootWindow.lowr) is a mistake, with a suggestion"
+      "autoUpgrade takes only its settings: a misspelled one (rebootwindow, reboot_window, spacing, rebootWindow.lowr, stagerSeconds, allowRebboot) is a mistake, with a suggestion"
     )
     (is (
       let
