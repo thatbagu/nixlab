@@ -46,6 +46,8 @@ let
         inherit lib;
         userVars = typed;
       };
+      # What's left unfinished, as mkNixlab finds it (nixlab.unfinished).
+      nixlab.unfinished = import ./lib/build/unfinished.nix { inherit lib; };
       config = { };
       appsDir = null;
     }).imports'';
