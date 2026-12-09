@@ -103,9 +103,9 @@ let
     ++ lib.optionals (rw != null) (
       if rw.type == "ReplaceFullPath" then [ "rewrite * ${rw.value}" ] else replacePrefix m rw.value
     )
-    ++ lib.optional (res.set ++ res.add ++ res.remove != [ ]) (
-      "header {\n  defer\n${lib.concatMapStrings (l: "  ${l}\n") (headerLines "" res)}}"
-    )
+    ++
+      lib.optional (res.set ++ res.add ++ res.remove != [ ])
+        "header {\n  defer\n${lib.concatMapStrings (l: "  ${l}\n") (headerLines "" res)}}"
     ++ (if rule.redirect != null then redirectOf m rule.redirect else proxyOf rule);
   indent = text: lib.concatMapStrings (l: "  ${l}\n") (lib.splitString "\n" text);
   blockOf =

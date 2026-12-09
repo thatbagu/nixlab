@@ -335,6 +335,7 @@
             replicas = 1;
             serviceAccountToken = false;
             responseHeaders.A = "b";
+            routeRules = [ { } ];
           } true == [ ]
       ) "the error names the app and the setting (and what to do instead)")
       (is (refusedWith {
