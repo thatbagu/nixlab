@@ -32,7 +32,7 @@
       inherit (import ../../lib { inherit lib; }) oci;
       catalogOf =
         apps:
-        import ../../modules/k8s/catalog.nix {
+        import ../../modules/apps/catalog.nix {
           inherit lib;
           userVars = typedVars (
             lib.recursiveUpdate baseVars {
@@ -282,7 +282,7 @@
       });
       catalogOf =
         apps:
-        import ../../modules/k8s/catalog.nix {
+        import ../../modules/apps/catalog.nix {
           inherit lib extraCatalog;
           userVars = typedVarsWith extraCatalog (lib.recursiveUpdate baseVars { inherit apps; });
         };

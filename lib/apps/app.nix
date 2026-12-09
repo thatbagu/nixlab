@@ -3,7 +3,7 @@
 # (`image`). Either way it gets a route at `host` with a certificate, a
 # DNS name, its Secrets, and its `state` kept and backed up. Switching is
 # `runtime`: with per-app backups on and a `node`, its data goes along
-# (handover.nix: the side it leaves hands it over, the side it reaches
+# (modules/apps/handover/app.nix: the side it leaves hands it over, the side it reaches
 # takes it before the app starts).
 #   { nixlab, ... }: nixlab.app {
 #     name = "jellyfin"; host = "jellyfin.${nixlab.vars.domain}"; port = 8096;
@@ -56,12 +56,10 @@ assert common.runtimeChecks {
   # from the NAS.)
   args = if runtime == "kubernetes" then removeAttrs args [ "stateOn" ] else args;
 };
-assert lib.assertMsg (
-  runtime == "native" || image != null
-) "nixlab.app ${name}: on Kubernetes it needs an image";
-assert lib.assertMsg (
-  runtime == "kubernetes" || image != null || nixos != null
-) "nixlab.app ${name}: native apps need an image or a nixos module";
+assert lib.assertMsg (runtime == "native" || image != null)
+  "nixlab.app ${name}: on Kubernetes it needs an image: image = nixlab.images.<name> (pinned in pins/default.nix), or runtime = \"native\" with a nixos module";
+assert lib.assertMsg (runtime == "kubernetes" || image != null || nixos != null)
+  "nixlab.app ${name}: native apps need an image or a nixos module: set image = nixlab.images.<name> (pinned in pins/default.nix), or nixos = { ... }";
 let
   inherit (import ../names.nix { inherit lib; }) uidOwner;
   # Its data between the runtimes (null: not handed over).

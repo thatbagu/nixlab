@@ -18,7 +18,7 @@
 #                       fixes within a version)
 #   image-tag:<ref>     a pinned image's newer tag (never merged by itself)
 #   release:<name>      a release's newer version in the same major (the
-#                       Gateway API's CRDs; never merged by itself)
+#                       Gateway API's install; never merged by itself)
 #   chart-images        the charts' own images: a tag that points to a new
 #                       build (nixlab repo only)
 #
@@ -125,13 +125,14 @@ let
     lock_edit --argjson t "$tests" --argjson h "$hashes" '.vmTests = $t | .images = $h'
   '';
   # The nixlab repo only: the generated docs (docs/cli.md, docs/catalog.md,
-  # docs/options/) and the derived values' snapshot, each from the check
-  # that compares it.
+  # docs/alerts.md, docs/options/) and the derived values' snapshot, each
+  # from the check that compares it.
   regenerateDocs = ''
     echo "==> Regenerating the docs and the derived values' snapshot" >&2
     local out
     out=$(${build "cli-reference"}) && cp "$out" docs/cli.md && chmod u+w docs/cli.md || return 1
     out=$(${build "catalog-reference"}) && cp "$out" docs/catalog.md && chmod u+w docs/catalog.md || return 1
+    out=$(${build "alerts-reference"}) && cp "$out" docs/alerts.md && chmod u+w docs/alerts.md || return 1
     out=$(nix build --no-link --print-out-paths .#options-doc) || return 1
     rm -rf docs/options && cp -r "$out" docs/options && chmod -R u+w docs/options
     out=$(${build "derived-snapshot.generated"}) || return 1
