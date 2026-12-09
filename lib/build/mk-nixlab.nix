@@ -302,6 +302,8 @@ let
 in
 {
   inherit nixidyEnvs nixidyEnv extraCatalog;
+  # The catalog's apps, evaluated once (the tools' app data: apps-data.nix).
+  inherit catalogApps;
   # Every vars.nix mistake, as the build lists them (for the tests: each
   # says how to fix it).
   inherit errors;

@@ -288,19 +288,15 @@
         };
       refusedWith = apps: !(renders (labWith apps));
       appsData = import ../../lib/build/apps-data.nix {
-        inherit lib extraCatalog;
+        inherit lib;
         config = env;
-        userVars = typedVarsWith extraCatalog (
-          lib.recursiveUpdate baseVars {
-            apps = {
-              whoami.enable = true;
-              jellyfin = {
-                enable = true;
-                runtime = "native";
-              };
-            };
-          }
-        );
+        catalog = catalogOf {
+          whoami.enable = true;
+          jellyfin = {
+            enable = true;
+            runtime = "native";
+          };
+        };
       };
       chart = labWith {
         chartdemo = {
