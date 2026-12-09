@@ -67,9 +67,7 @@ let
     map (
       n:
       let
-        # (lib.strings.levenshtein: levenshteinAtMost misses a doubled
-        # letter, "jelyfin" for "jellyfin".)
-        near = lib.filter (d: lib.strings.levenshtein n d <= 2) (lib.attrNames c.catalog);
+        near = (import ../strings.nix { inherit lib; }).near (lib.attrNames c.catalog) n;
       in
       "apps.${n}: there's no ${n} in nixlab's catalog (${
         lib.optionalString (near != [ ]) "did you mean apps.${lib.head near}? "
@@ -302,6 +300,8 @@ let
 in
 {
   inherit nixidyEnvs nixidyEnv extraCatalog;
+  # The catalog's apps, evaluated once (the tools' app data: apps-data.nix).
+  inherit catalogApps;
   # Every vars.nix mistake, as the build lists them (for the tests: each
   # says how to fix it).
   inherit errors;
