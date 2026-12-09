@@ -65,9 +65,9 @@ let
     secretsData = { inherit (lab.nixidyEnv.config.nixlab.secrets) declared values; };
     appsData = import ./apps-data.nix (
       {
-        inherit lib pkgs extraCatalog;
+        inherit lib pkgs;
         inherit (lab.nixidyEnv) config;
-        userVars = lab.vars;
+        catalog = lab.catalogApps;
       }
       // lib.optionalAttrs (lab.nixosConfigurations != { }) {
         inherit ((lib.head (lib.attrValues lab.nixosConfigurations)).config.system) stateVersion;

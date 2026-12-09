@@ -284,6 +284,8 @@ let
 in
 {
   inherit nixidyEnvs nixidyEnv extraCatalog;
+  # The catalog's apps, evaluated once (the tools' app data: apps-data.nix).
+  inherit catalogApps;
   # The typed settings, as the modules get them (userVars).
   vars = allVars;
   # The typed options, for docs/options/.
