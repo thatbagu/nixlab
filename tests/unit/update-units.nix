@@ -1,0 +1,225 @@
+# One update per app: who owns which pin (lib/pin-owners.nix) groups the
+# update tool's updates and Renovate's pull requests alike
+# (lib/update-units.nix). Renovate's groups in renovate.json5 (nixlab's and
+# the template's) are what `nix run .#fix` writes from the pins
+# (renovate-groups), and the groups follow the ownership (update-units).
+# Only pins/default.nix and the catalog entries' text are read: no lab, no
+# render.
+{
+  pkgs,
+  lib,
+  expect,
+  is,
+}:
+
+let
+  pinOwners = import ../../lib/pin-owners.nix { inherit lib; };
+  units = import ../../lib/update-units.nix { inherit lib; };
+  fix = "run `nix run .#fix`";
+
+  # A repository's renovate.json5 against what fix writes there.
+  groupsProblem =
+    {
+      config,
+      decisions,
+      catalogDirs,
+    }:
+    let
+      index = pinOwners.definitions { inherit decisions catalogDirs; };
+      text = builtins.readFile config;
+      expected = units.withBlock text (
+        units.renovateBlock (units.renovateRules { inherit decisions index; })
+      );
+    in
+    if expected == null then
+      "${baseNameOf (toString config)} has no update groups (the lines `${units.markers.begin}` and `${units.markers.end}` in its packageRules): ${fix}"
+    else if expected != text then
+      "its update groups are out of date: ${fix}"
+    else
+      null;
+
+  nixlab = {
+    decisions = import ../../pins/default.nix;
+    catalogDirs = [ ../../catalog ];
+  };
+  nixlabIndex = pinOwners.definitions nixlab;
+  nixlabOwners = units.ownerOf nixlabIndex;
+  nixlabRules = units.renovateRules {
+    inherit (nixlab) decisions;
+    index = nixlabIndex;
+  };
+
+  # A made-up repository: a chart and its image, a catalog app's image, a
+  # test's fixture, an image two apps share, an image nobody's.
+  d = n: "sha256:${lib.fixedWidthString 64 n ""}";
+  fake = {
+    charts."longhorn/longhorn" = {
+      repo = "https://charts.longhorn.io/";
+      version = "1.13.0";
+    };
+    images = {
+      longhornio-longhorn-ui = {
+        from = "chart:longhorn/longhorn";
+        ref = "docker.io/longhornio/longhorn-ui:v1.13.0@${d "1"}";
+      };
+      vaultwarden = "docker.io/vaultwarden/server:1.37.5@${d "2"}";
+      test-alpine = {
+        from = "test";
+        ref = "docker.io/library/alpine:3.22";
+      };
+      caddy = "docker.io/library/caddy:2@${d "3"}";
+      mine = "docker.io/me/mine:1@${d "4"}";
+    };
+    releases.gateway-api = {
+      version = "1.7.0";
+      url = v: "https://e/v${v}/standard-install.yaml";
+      tags = "https://e";
+    };
+  };
+  fakeIndex = pinOwners.definitions {
+    decisions = fake;
+    catalogDirs = [ ../../catalog ];
+  };
+  fakeOwners = units.ownerOf fakeIndex;
+  fakeRules = units.renovateRules {
+    decisions = fake;
+    index = fakeIndex;
+  };
+  ruleFor = name: lib.findFirst (r: r.groupName == name) null fakeRules;
+
+  # A tampered config: one rule's line gone.
+  nixlabConfig = builtins.readFile ../../renovate.json5;
+  tampered =
+    lib.replaceStrings [ "\"platform/longhorn\"" ] [ "\"platform/longhorn-old\"" ]
+      nixlabConfig;
+  bites =
+    units.withBlock tampered (units.renovateBlock nixlabRules) != tampered
+    && units.withBlock (lib.replaceStrings [ units.markers.begin ] [ "" ] nixlabConfig) "" == null;
+
+  # Every pin the platform's hand map names exists in nixlab's pins (one
+  # renamed or gone would leave its app's update to fall apart unnoticed).
+  stale = lib.concatLists (
+    lib.mapAttrsToList (
+      name: p:
+      lib.concatMap
+        (
+          section:
+          map (pin: "platform/${name}: ${section}.${pin}") (
+            lib.filter (pin: !(nixlab.decisions.${section} or { }) ? ${pin}) (p.${section} or [ ])
+          )
+        )
+        [
+          "images"
+          "charts"
+          "releases"
+        ]
+    ) pinOwners.platform
+  );
+
+  # Renovate's groups name exactly the owned pins Renovate reads: each in its
+  # owner's group, none nobody owns.
+  depOwner = lib.listToAttrs (
+    lib.concatLists (
+      lib.mapAttrsToList (
+        n: def:
+        let
+          i = nixlab.decisions.images.${n};
+          ref = if builtins.isString i then i else i.ref;
+        in
+        lib.optional (lib.hasInfix "@sha256:" ref) (lib.nameValuePair (units.imageDep ref) def)
+      ) nixlabOwners.images
+      ++ lib.mapAttrsToList (n: def: [
+        (lib.nameValuePair (nixlab.decisions.charts.${n}.chart or (lib.last (lib.splitString "/" n))) def)
+      ]) nixlabOwners.charts
+    )
+  );
+  baseRules = lib.filter (r: !(r ? matchUpdateTypes)) nixlabRules;
+  grouped = lib.concatMap (
+    r:
+    map (dep: {
+      inherit dep;
+      def = r.groupName;
+    }) r.matchDepNames
+  ) baseRules;
+  misgrouped = lib.filter (g: (depOwner.${g.dep} or null) != g.def) grouped;
+  missing = lib.filter (dep: !lib.any (g: g.dep == dep) grouped) (lib.attrNames depOwner);
+in
+{
+  renovate-groups =
+    let
+      problems = lib.filter (p: p != null) [
+        (groupsProblem (nixlab // { config = ../../renovate.json5; }))
+        (groupsProblem {
+          config = ../../template/renovate.json5;
+          decisions = import ../../template/pins/default.nix;
+          catalogDirs = [
+            ../../catalog
+            ../../template/catalog
+          ];
+        })
+      ];
+    in
+    pkgs.runCommand "renovate-groups" { } (
+      if problems == [ ] then
+        "touch $out"
+      else
+        ''
+          cat <<'EOF'
+          renovate.json5 (Renovate's groups, one update per app):
+          ${lib.concatMapStringsSep "\n" (p: "  " + p) problems}
+          EOF
+          exit 1
+        ''
+    );
+
+  update-units = expect "update-units" [
+    # The grouping.
+    (is (
+      fakeOwners.charts."longhorn/longhorn" == "platform/longhorn"
+      && fakeOwners.images.longhornio-longhorn-ui == "platform/longhorn"
+    ) "a chart and its own image belong to the chart's service")
+    (is (
+      fakeOwners.images.vaultwarden == "catalog/vaultwarden"
+    ) "a catalog app owns the image its entry names")
+    (is (fakeOwners.releases.gateway-api == "platform/gateway") "a release belongs to its service")
+    (is (
+      !(fakeOwners.images ? test-alpine) && !(fakeOwners.images ? mine)
+    ) "a test's fixture and an image nobody names are nobody's: updates of their own")
+    (is (
+      units.ownerOf {
+        "platform/a".pins.images = [ "caddy" ];
+        "platform/b".pins.images = [ "caddy" ];
+      } == {
+        images = { };
+        charts = { };
+        releases = { };
+      }
+    ) "an image two services share is nobody's: an update of its own")
+    # Renovate's groups from it.
+    (is (
+      (ruleFor "platform/longhorn").matchDepNames == [
+        "docker.io/longhornio/longhorn-ui"
+        "longhorn"
+      ]
+    ) "Renovate: a chart and its image in one group")
+    (is (
+      (ruleFor "catalog/vaultwarden new versions").matchUpdateTypes == [
+        "minor"
+        "patch"
+      ]
+      && (ruleFor "catalog/vaultwarden new versions").matchDatasources == [ "docker" ]
+    ) "Renovate: an app's new image tags in a group of their own (never merged by itself)")
+    (is (
+      !lib.any (
+        r:
+        lib.elem "docker.io/me/mine" r.matchDepNames || lib.elem "docker.io/library/alpine" r.matchDepNames
+      ) fakeRules
+    ) "Renovate: nobody's pins in no group (a pull request each)")
+    (is (
+      misgrouped == [ ]
+    ) "Renovate: each of nixlab's owned pins in its owner's group: ${builtins.toJSON misgrouped}")
+    (is (missing == [ ]) "Renovate: no owned pin left out: ${builtins.toJSON missing}")
+    (is (stale == [ ]) "lib/pin-owners.nix's platform map names only pins there are: ${toString stale}")
+    (is bites "the renovate-groups check finds a stale group and missing markers")
+  ];
+}
