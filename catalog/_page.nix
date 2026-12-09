@@ -31,36 +31,25 @@ let
       )
     } |";
   escape = lib.replaceStrings [ "<" ">" "|" ] [ "&lt;" "&gt;" "\\|" ];
-  # Data and switching: each app's volumes (with its default settings),
-  # where each one is on either side, what its handover overrides add
-  # (lib/catalog.nix handoverOf), and whether its data moves.
-  defaults =
-    n:
-    cat.withSettings n {
-      host = "${n}.example.org";
-      node = null;
-      runtime = "kubernetes";
-      proxies = [ ];
-    };
-  withData = lib.filter (n: catalog.${n} ? volumes) (lib.attrNames catalog);
+  # Data and switching, from the catalog's data (lib/catalog.nix
+  # dataAndSwitching).
+  data = cat.dataAndSwitching;
+  withData = lib.attrNames data;
   side =
     path: sub:
     if path == null then "" else "`${path}`" + lib.optionalString (sub != "") " (its `${sub}/`)";
   dataRow =
     n:
     let
-      app = defaults n;
-      vols = cat.volumesOf n app;
-      o = cat.handoverOf n app;
-      both = catalog.${n} ? native && lib.elem "kubernetes" (cat.runtimesOf catalog.${n});
-      moves = o.move.enable or true;
+      d = data.${n};
+      vols = d.volumes;
       overrides =
-        lib.optional (o ? claims)
+        lib.optional (d.claims != { })
           "claims: ${
             lib.concatStringsSep ", " (
               lib.mapAttrsToList (
-                v: c: "`${v}` → ${if builtins.isString c then "`${c}`" else "`${c.name}` (the chart's name)"}"
-              ) o.claims
+                v: c: "`${v}` → ${if c ? value then "`${c.value}`" else "`${c.name}` (the chart's name)"}"
+              ) d.claims
             )
           }"
         ++ lib.concatLists (
@@ -79,8 +68,8 @@ let
           ) vols
         )
         ++
-          lib.optional (o ? convert)
-            "converted (${lib.concatMapStringsSep ", " (v: "`${v}`") o.convert.volumes})";
+          lib.optional (d.convert != null)
+            "converted (${lib.concatMapStringsSep ", " (v: "`${v}`") d.convert.volumes})";
     in
     lib.concatMapStringsSep "\n" (
       v:
@@ -95,12 +84,12 @@ let
       } | ${
         if !first then
           ""
-        else if !both then
+        else if !d.twoSided then
           "one runtime"
-        else if moves then
+        else if d.movable then
           "yes"
         else
-          "no: ${o.move.reason or ""}"
+          "no: ${toString d.reason}"
       } |"
     ) (lib.attrNames vols);
 in

@@ -311,6 +311,32 @@ rec {
       (app.handover or { })
     ];
 
+  # Each entry's data, as the docs show it ("Data and switching": the
+  # catalog page, catalog/_page.nix), with its default settings and no lab:
+  # { <app> = { volumes.<v> = { size; native; kubernetes; backup; subPath;
+  # owner; exclude; }; claims; convert (its volumes, or null); twoSided
+  # (it runs both natively and on Kubernetes); movable; reason; }; }.
+  dataAndSwitching = lib.mapAttrs (
+    name: e:
+    let
+      app = withSettings name {
+        host = "${name}.example.org";
+        node = null;
+        runtime = "kubernetes";
+        proxies = [ ];
+      };
+      o = handoverOf name app;
+    in
+    {
+      volumes = lib.mapAttrs (_: v: removeAttrs v [ "name" ]) (volumesOf name app);
+      claims = lib.mapAttrs (_: c: if builtins.isString c then { value = c; } else c) (o.claims or { });
+      convert = if o ? convert then { inherit (o.convert) volumes; } else null;
+      twoSided = e ? native && lib.elem "kubernetes" (runtimesOf e);
+      movable = o.move.enable or true;
+      reason = o.move.reason or null;
+    }
+  ) (lib.filterAttrs (_: e: e ? volumes) entries);
+
   # What's wrong with an entry's volumes: one with both sides (a NixOS form
   # and Kubernetes) says each volume's paths on both, and an override names
   # only volumes it has.
