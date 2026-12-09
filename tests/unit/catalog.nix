@@ -105,9 +105,9 @@
             e ? native
             && lib.all (k: e.native ? ${k}) [
               "port"
-              "state"
               "nixos"
             ]
+            && e ? volumes
             || e ? module && e.meta.runtimes == [ "kubernetes" ]
           )
         ) (lib.attrValues entries))

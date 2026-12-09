@@ -217,11 +217,13 @@ in
     ) "the conversion's load, after the restore, in its own image")
     (is (
       let
-        crd = lib.findFirst (o: o.kind == "CustomResourceDefinition") null (
-          lib.concatMap (a: a.objects) (lib.attrValues argo.nixidyEnv.config.applications)
+        waves = map (o: o.metadata.annotations."argocd.argoproj.io/sync-wave" or null) (
+          lib.filter (o: o.kind == "CustomResourceDefinition") (
+            lib.concatLists (lib.attrValues argo.nixidyEnv.config.build._transformedObjects)
+          )
         );
       in
-      crd.metadata.annotations."argocd.argoproj.io/sync-wave" == "-2"
+      lib.elem "-2" waves && !(lib.elem "-1" waves)
     ) "the CRDs stay first (-2), before the takeover (-1)")
     (is (
       fluxApps ? notes-handover

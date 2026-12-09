@@ -68,7 +68,10 @@
                     name = "web";
                     port = 8080;
                     image = "x";
-                    state."/data" = "1Gi";
+                    volumes.data = {
+                      size = "1Gi";
+                      native = "/data";
+                    };
                     runtime = "native";
                     node = "tmaster";
                   }
@@ -235,7 +238,10 @@
             name = "web";
             port = 8080;
             image = "docker.io/traefik/whoami:v1.11.0";
-            state."/data" = "1Gi";
+            volumes.data = {
+              size = "1Gi";
+              native = "/data";
+            };
             runtime = "native";
             node = "tmaster";
             resources = {
@@ -390,7 +396,10 @@
             nixlab.app {
               name = "kuma";
               port = 3001;
-              state."/var/lib/uptime-kuma" = "1Gi";
+              volumes.var-lib-uptime-kuma = {
+                size = "1Gi";
+                native = "/var/lib/uptime-kuma";
+              };
               nixos.services.uptime-kuma.enable = true;
               env = {
                 NIXLAB_TEST = "yes";

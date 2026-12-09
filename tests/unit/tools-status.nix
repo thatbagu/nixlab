@@ -183,7 +183,10 @@ testLib.withFishLogin [ "tool-status" "tool-logs" "tool-ca" ] {
             name = "nat";
             port = 8081;
             image = "x";
-            state."/data" = "1Gi";
+            volumes.data = {
+              size = "1Gi";
+              native = "/data";
+            };
             runtime = "native";
             node = "tmaster";
           })

@@ -13,7 +13,12 @@ nixlab.app {
   image = "docker.io/louislam/uptime-kuma:2.5.13@sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e";
   port = 3001;
   host = "kuma.${nixlab.vars.domain}";
-  state."/app/data" = "2Gi";
+  # Its data: /app/data in the container (its claim uptime-kuma-app-data on
+  # Kubernetes, if it moves there).
+  volumes.app-data = {
+    size = "2Gi";
+    native = "/app/data";
+  };
   env.TZ = "UTC";
 
   runtime = "native";
