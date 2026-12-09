@@ -320,13 +320,20 @@ let
     };
   };
 
-  # The Gateway API's CRDs (standard channel), for whichever gateway runs:
-  # Traefik's chart stopped bundling them in 40.1. Only the CRDs, as the
-  # chart had them (not the release's admission policy). The release is
-  # pinned in pins/default.nix (releases.gateway-api); `nix run .#fix`
-  # writes its CRDs to pins/gateway-api-crds.yaml, read here as is (no
-  # download or filtering at render time).
-  gatewayApiCrds = builtins.readFile ../../../../pins/gateway-api-crds.yaml;
+  # The Gateway API's standard-channel install, for whichever gateway runs
+  # (Traefik's chart stopped bundling its CRDs in 40.1): upstream's
+  # standard-install.yaml for the release pinned in pins/default.nix
+  # (releases.gateway-api), committed verbatim as pins/gateway-api.yaml and
+  # checked against pins/lock.json's hash (the `pins` check; `nix run .#fix`
+  # writes both). Its CRDs, plus its ValidatingAdmissionPolicy and binding,
+  # which refuse Gateway API CRDs older than the release, or of the
+  # experimental channel over the standard one. Parsed, not attached as a
+  # raw file: the CRDs need the render's transforms (an earlier wave, never
+  # pruned) and a file each, which the bootstraps read. The policy needs no
+  # wave of its own: it reads only writes to CRDs, so it applies with the
+  # rest after them; it's kept like the CRDs it guards (nixidy.nix
+  # protect-stateful).
+  gatewayApiInstall = builtins.readFile ../../../../pins/gateway-api.yaml;
 
   # Cilium's GatewayClass: its chart creates one only when it sees the
   # Gateway API's CRDs at install ("auto"), which a render can't, so without
@@ -522,7 +529,7 @@ in
   config.nixlab.gateway.hosts = allHosts;
 
   # Cilium's gateway (ingress.implementation = "cilium"): the
-  # Gateway and its routes, plus the Gateway API CRDs.
+  # Gateway and its routes, plus the Gateway API's install.
   config.applications.cilium-gateway = lib.mkIf (vars.layers.ingress && cilium) {
     inherit namespace;
     syncWave = 1;
@@ -540,7 +547,7 @@ in
       }
     ];
     yamls = [
-      gatewayApiCrds
+      gatewayApiInstall
     ]
     ++ map builtins.toJSON (
       [
@@ -555,7 +562,7 @@ in
   config.applications.traefik = lib.mkIf (vars.layers.ingress && !cilium) {
     inherit namespace;
     syncWave = 1;
-    # The Gateway API CRDs are too big for client-side apply's annotation.
+    # The Gateway API's CRDs are too big for client-side apply's annotation.
     syncPolicy.syncOptions.serverSideApply = true;
     assertions = lanAssertions;
     helm.releases.traefik = {
@@ -563,7 +570,7 @@ in
       values = traefikValues;
     };
     yamls = [
-      gatewayApiCrds
+      gatewayApiInstall
     ]
     ++ map builtins.toJSON (
       [ gateway ] ++ lib.optional shared.redirect httpsRedirect ++ lib.optional vars.edge.enable edgeOnly
