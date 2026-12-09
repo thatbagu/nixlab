@@ -11,6 +11,7 @@
   object,
   pkgs,
   secretsScript,
+  tunnelLab,
   variants,
   whoamiApp,
 }:
@@ -241,12 +242,7 @@ in
   # The tunnel to a VPS: a rathole client on the master.
   tunnel =
     let
-      m = master (mkTestLab {
-        overrides.tunnel = {
-          enable = true;
-          server = "vps.example.com:2333";
-        };
-      });
+      m = master tunnelLab;
     in
     expect "tunnel" [
       (is (
