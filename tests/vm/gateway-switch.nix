@@ -196,6 +196,12 @@ mkVmTest {
     "${k} -n gateway-system get gateway nixlab -o jsonpath='class={.spec.gatewayClassName} labels={.metadata.labels} annotations={.metadata.annotations}{\"\\n\"}managers={range .metadata.managedFields[*]}{.manager}/{.operation} {end}{\"\\n\"}'"
     "${k} -n argocd get application cilium-gateway -o jsonpath='{range .status.resources[*]}{.kind}/{.name}: {.status} {.health.status} req={.requiresPruning}{\"\\n\"}{end}{.status.conditions}{\"\\n\"}{.status.operationState.message}'"
     "${k} get gatewayclass -o wide"
+    # Traefik's app and pods (back on Traefik, its app stuck Progressing).
+    "${k} -n gateway-system get pods -o wide"
+    "${k} -n argocd get application traefik -o jsonpath='{range .status.resources[*]}{.kind}/{.name}: {.status} {.health.status} {.health.message}{\"\\n\"}{end}'"
+    "${k} -n argocd get application traefik -o jsonpath='{.status.operationState}'"
+    "${k} get ciliumenvoyconfigs -A"
+    "journalctl -u nixlab-gateway-handover --no-pager | tail -40"
     # What a request gets, and what serves it.
     "curl -skv --max-time 10 --resolve ${host}:443:192.168.1.193 https://${host}/ 2>&1 | tail -15"
     "${k} -n gateway-system get gateway nixlab -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.reason}: {.message}{\"\\n\"}{end}{range .status.listeners[*]}listener {.name}: routes={.attachedRoutes} {range .conditions[*]}{.type}={.status} {.reason}; {end}{\"\\n\"}{end}'"
