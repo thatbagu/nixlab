@@ -117,6 +117,7 @@ in
   vm-tunnel = callTest ./tunnel.nix { };
   vm-native-vpn = callTest ./native-vpn.nix { };
   vm-no-kubernetes = callTest ./no-kubernetes.nix { };
+  vm-native-auth = callTest ./native-auth.nix { };
   vm-devices = callTest ./devices.nix { };
   vm-compose-native = callTest ./compose-native.nix { };
   # The app catalog, in groups (tests/vm/catalog.nix).

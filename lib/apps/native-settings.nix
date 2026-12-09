@@ -105,7 +105,6 @@ let
     mounts = "volumes are state natively";
     storage = "nixlab.app's volumes are state";
     container = "it's a Kubernetes container's fields";
-    auth = "the login runs in the Kubernetes gateway: keep the app on Kubernetes, or reach it over the VPN only";
   };
   # Values that mean nothing natively are fine: anything else isn't.
   noop = {

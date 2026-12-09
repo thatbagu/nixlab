@@ -5,7 +5,9 @@
 # the same exposure levels to the same sources, with the same public
 # records (DDNS) and the same TLS mode; and each side's rendered config
 # (HTTPRoutes and their middlewares, or Caddy's sites) holds exactly the
-# routes the shared list says.
+# routes the shared list says. The login (auth = true) too: both sides
+# guard exactly the same hosts with the same login, letting in the same
+# emails.
 {
   catalogKube,
   coreInputs,
@@ -39,6 +41,17 @@ let
   listeners =
     lab: lib.concatMap (o: o.spec.listeners) (lib.filter (o: o.kind == "Gateway") (objects lab));
   vhosts = lab: (master lab).services.caddy.virtualHosts;
+  # An HTTPRoute behind the login (an app's auth = true).
+  behindLogin =
+    o:
+    lib.any (
+      r: lib.any (f: (f.extensionRef.name or null) == "nixlab-auth") (r.filters or [ ])
+    ) o.spec.rules;
+  kubeLoginEnv =
+    lab: name:
+    (lib.findFirst (e: e.name == name) { }
+      (lib.head (object lab "oauth2-proxy" "Deployment" "oauth2-proxy").spec.template.spec.containers).env
+    ).value or null;
   ddnsScripts = {
     kube =
       lab:
@@ -53,13 +66,22 @@ let
   # A pair with every exposure level: two machines' native apps (lan, one on
   # each), a public one, one under an edge.domains entry (public by default,
   # with a response header), a VPN-only one for the family group, and the
-  # status page; Cloudflare on (Let's Encrypt, DDNS). Natively and with
-  # kubernetes.enable flipped (Kubernetes' gateway routes native apps too).
+  # status page, and a lan one behind the login (auth = true); Cloudflare
+  # on (Let's Encrypt, DDNS). Natively and with kubernetes.enable flipped
+  # (Kubernetes' gateway routes native apps too).
   native = name: extra: { nixlab, ... }: nativeApp nixlab name 8090 extra;
   gwLab = lib.recursiveUpdate variants.no-kubernetes-multi {
     overrides = {
       pihole.enable = true;
       edge.domains = [ "example.org" ];
+      auth = {
+        provider = "oidc";
+        oidcIssuer = "https://accounts.example.com";
+        allowedEmails = [
+          "alice@example.com"
+          "bob@example.com"
+        ];
+      };
     };
     extraAppModules = variants.no-kubernetes-multi.extraAppModules ++ [
       (native "open" {
@@ -75,6 +97,10 @@ let
         port = 8093;
         exposure = "vpn";
         vpnGroups = [ "family" ];
+      })
+      (native "guarded" {
+        port = 8094;
+        auth = true;
       })
     ];
   };
@@ -175,6 +201,34 @@ let
       (is (
         g.redirect && object lab "traefik" "HTTPRoute" "https-redirect" != null
       ) "${name}: plain HTTP redirects to HTTPS")
+      (is (lib.all (
+        o:
+        let
+          r = routeOf g (lib.head o.spec.hostnames);
+        in
+        r.platform || behindLogin o == lib.elem r.host (g.login.protects or [ ])
+      ) routes) "${name}: exactly the login's hosts go through its middleware (nixlab-auth)")
+    ]
+    ++ lib.optionals (g.login != null) [
+      (is
+        (
+          lib.all (
+            o:
+            !(behindLogin o)
+            || lib.any (
+              m:
+              m.metadata.name == "nixlab-auth"
+              && m.metadata.namespace == o.metadata.namespace
+              && m.spec.forwardAuth.address == "http://oauth2-proxy.auth.svc.cluster.local/"
+            ) (middlewares lab)
+          ) routes
+          &&
+            (object lab "oauth2-proxy" "ConfigMap" "oauth2-proxy-emails").data.emails
+            == lib.concatMapStrings (e: "${e}\n") g.login.emails
+          && kubeLoginEnv lab "OAUTH2_PROXY_PROVIDER" == g.login.provider
+        )
+        "${name}: the middleware asks the login, which lets in exactly the login's emails, from its provider"
+      )
     ];
   nativeRendered =
     name: lab:
@@ -212,6 +266,37 @@ let
         else
           lib.hasInfix "tls internal" v.${r.host}.extraConfig
       ) g.routes) "${name}: natively each site's certificate as the TLS mode says")
+      (is (lib.all
+        (
+          r:
+          let
+            c = v.${r.host}.extraConfig;
+            forward = "forward_auth ${(routeOf g g.login.host).target} {";
+          in
+          if lib.elem r.host (g.login.protects or [ ]) then
+            lib.hasInfix forward c
+            # (Its allow-list first: outsiders get 403, not a login page.)
+            && (r.sources == null || lib.hasInfix "respond @outside 403" (lib.head (lib.splitString forward c)))
+          else
+            !(lib.hasInfix "forward_auth" c)
+        )
+        g.routes
+      ) "${name}: natively exactly the login's hosts ask it first (forward_auth), after their allow-list")
+    ]
+    ++ lib.optionals (g.login != null) [
+      (is (
+        let
+          o = (master lab).services.oauth2-proxy;
+        in
+        o.enable
+        && o.email.addresses == lib.concatMapStrings (e: "${e}\n") g.login.emails
+        && o.email.domains == [ ]
+        && o.provider == g.login.provider
+        && o.redirectURL == "https://${g.login.host}/oauth2/callback"
+        && o.httpAddress == "http://${(routeOf g g.login.host).target}"
+      ) "${name}: natively the login lets in exactly the login's emails, from its provider")
+    ]
+    ++ [
       # Caddy redirects HTTP to HTTPS by itself, unless told not to.
       (is (
         g.redirect && !(lib.hasInfix "auto_https" (master lab).services.caddy.globalConfig)
@@ -257,6 +342,9 @@ let
       (is (n.ddns.records == k.ddns.records) "${name}: the same public records (DDNS)")
       (is (n.tls == k.tls && n.redirect == k.redirect) "${name}: the same TLS mode and redirect")
       (is (n.edge.domains == k.edge.domains) "${name}: the same edge domains")
+      (is (
+        n.login == k.login
+      ) "${name}: the same login: host, level, the hosts it guards, provider, emails")
     ]
     ++ lib.optionals ddns [
       (is (lib.all (
@@ -336,9 +424,30 @@ in
             "Cache-Control" = "no-store";
           }
       ) "response headers: the app's, on both sides")
-      (is (
-        (routeOf (gwOf labs.auth) (host "private")).auth && !(routeOf (gwOf labs.auth) (host "public")).auth
-      ) "a route behind the login says so (Kubernetes only)")
+      (is
+        (
+          (routeOf (gwOf labs.auth) (host "private")).auth
+          && !(routeOf (gwOf labs.auth) (host "public")).auth
+          && (routeOf gwPair (host "guarded")).auth
+          && !(routeOf gwPair (host "whoami")).auth
+          &&
+            gwPair.login == {
+              host = host "login";
+              exposure = "lan";
+              protects = [ (host "guarded") ];
+              provider = "oidc";
+              oidcIssuer = "https://accounts.example.com";
+              emails = [
+                "alice@example.com"
+                "bob@example.com"
+              ];
+            }
+          && (routeOf gwPair (host "login")).target == "127.0.0.1:4180"
+          && (gwOf gw.native).login != null
+          && (gwOf labs.catalog).login == null
+        )
+        "a route behind the login says so (both sides); the login is a route of its own, with who gets in"
+      )
       (is
         (
           (routeOf exposure (host "vault")).target == "http://vault.vault.svc.cluster.local:80"

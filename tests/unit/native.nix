@@ -114,7 +114,36 @@
       (is (
         obj "whoami" "Deployment" == null && obj "k8sapp" "Deployment" != null
       ) "native: no pods; Kubernetes: as webApp")
-      (is (refusedWith { auth = true; }) "auth = true on a native app is refused, not silently dropped")
+      (is
+        (
+          let
+            guarded = mkTestLab {
+              overrides = {
+                nodes.tmaster.address = "192.168.1.10";
+                auth.allowedEmails = [ "alice@example.com" ];
+              };
+              extraAppModules = [
+                (
+                  { nixlab, ... }:
+                  nixlab.app {
+                    name = "x";
+                    port = 8080;
+                    image = "x";
+                    runtime = "native";
+                    node = "tmaster";
+                    auth = true;
+                  }
+                )
+              ];
+            };
+            route = object guarded "x" "HTTPRoute" "x";
+          in
+          lib.any (f: (f.extensionRef.name or null) == "nixlab-auth") (lib.head route.spec.rules).filters
+          && object guarded "x" "Middleware" "nixlab-auth" != null
+          && guarded.nixidyEnv.config.applications ? oauth2-proxy
+        )
+        "auth = true on a native app next to Kubernetes: its route goes through the login, as a Kubernetes app's"
+      )
       (is
         (
           lib.hasInfix "meta l4proto tcp ct status dnat ct direction original ct original proto-dst { 8080 } jump restrict" m.networking.nftables.tables.nixlab-native.content
