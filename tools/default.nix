@@ -433,7 +433,7 @@ let
         name = "update";
         usage = "nixlab update [list | apply <id>]";
         about = "Update inputs, charts and images";
-        details = "One change at a time, each checked; what the weekly CI job runs.";
+        details = "One change at a time, each checked; what the weekly CI job runs. One update per app: update:<kind>/<app> (its chart within the major version, its images' digests), version:<kind>/<app> (its images' newer tags, its releases), major:<kind>/<app> (new major versions); a pin no app owns gets its own (input:<name>, chart:<name>, image:<ref>, ...). list: the ones with an update; apply <id>: one of them.";
       }
       {
         name = "fix";
