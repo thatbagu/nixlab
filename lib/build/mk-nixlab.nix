@@ -67,9 +67,7 @@ let
     map (
       n:
       let
-        # (lib.strings.levenshtein: levenshteinAtMost misses a doubled
-        # letter, "jelyfin" for "jellyfin".)
-        near = lib.filter (d: lib.strings.levenshtein n d <= 2) (lib.attrNames c.catalog);
+        near = (import ../strings.nix { inherit lib; }).near (lib.attrNames c.catalog) n;
       in
       "apps.${n}: there's no ${n} in nixlab's catalog (${
         lib.optionalString (near != [ ]) "did you mean apps.${lib.head near}? "
@@ -81,7 +79,18 @@ let
       lib.optional (
         (allVars.apps.${n}.node or null) == null && c.defaultNode == null && !kube
       ) "apps.${n}: no node to run it on (give it apps.${n}.node, or a node master = true)"
-    ) (lib.attrNames (lib.filterAttrs (_: a: a.enable or false) (allVars.apps or { })));
+    ) (lib.attrNames (lib.filterAttrs (_: a: a.enable or false) (allVars.apps or { })))
+    # A node it's pinned to that isn't one: it would run nowhere (natively,
+    # no node has it; on Kubernetes, no node matches its nodeSelector nor
+    # loads its NixOS image).
+    ++ lib.concatLists (
+      lib.mapAttrsToList (
+        n: a:
+        lib.optional ((a.enable or false) && (a.node or null) != null && !(lib.elem a.node hostnames))
+          "apps.${n}.node = \"${a.node}\" isn't one of your nodes (give its hostname: ${lib.concatStringsSep ", " hostnames})"
+      ) (allVars.apps or { })
+    );
+  hostnames = lib.catAttrs "hostname" (lib.attrValues allVars.nodes);
   # The catalog's apps as vars.nix turns them on, evaluated once for the
   # whole lab: its mistakes (above), its warnings (overrides for the side an
   # app doesn't run on), the render's app modules (nixidy.nix) and the
@@ -252,7 +261,7 @@ let
   );
   imagesBySystem = builtins.mapAttrs (
     _: pkgs:
-    lib.mapAttrsToList (
+    builtins.mapAttrs (
       name: a:
       nixlabLib.oci.image {
         inherit pkgs name;
@@ -260,6 +269,23 @@ let
       }
     ) catalogApps.nixosImages
   ) imagePkgs;
+  # The images a node loads: of the apps it can run, never fewer than the
+  # scheduler may put on it (imagePullPolicy Never: a missing image is
+  # ErrImageNeverPull). Every Kubernetes node may run an app not pinned
+  # (no taints, only a preferred affinity: lib/apps/common.nix); a pinned
+  # one (apps.<name>.node, a hostname) runs only there (the Deployment's
+  # nodeSelector kubernetes.io/hostname: lib/apps/web-app.nix).
+  imagesFor =
+    hostname:
+    lib.attrValues (
+      lib.filterAttrs (
+        name: _:
+        lib.elem catalogApps.nixosImages.${name}.node [
+          null
+          hostname
+        ]
+      ) imagesBySystem.${nodeSystem hostname}
+    );
 
   modulesFor =
     hostname:
@@ -285,13 +311,16 @@ let
       )
     )
     # The catalog's apps on Kubernetes as NixOS images, for k3s to import at
-    # boot: this node's platform's (imagesBySystem).
+    # boot: those this node can run, built for its platform (imagesFor).
     ++ [
-      {
-        services.k3s.images = lib.mkIf (
-          kube && catalogApps.nixosImages != { }
-        ) imagesBySystem.${nodeSystem hostname};
-      }
+      (
+        let
+          images = imagesFor hostname;
+        in
+        {
+          services.k3s.images = lib.mkIf (kube && images != [ ]) images;
+        }
+      )
     ]
     ++ extraNixosModules
     # vars.nix overrides.nixos: your NixOS settings for every node, over
@@ -302,6 +331,8 @@ let
 in
 {
   inherit nixidyEnvs nixidyEnv extraCatalog;
+  # The catalog's apps, evaluated once (the tools' app data: apps-data.nix).
+  inherit catalogApps;
   # Every vars.nix mistake, as the build lists them (for the tests: each
   # says how to fix it).
   inherit errors;

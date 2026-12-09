@@ -64,6 +64,12 @@ in
       )
     ) "a misspelled node setting is a mistake, with a suggestion")
     (is (
+      refused { autoUpgrade.alowReboot = true; }
+      && lib.hasPrefix "autoUpgrade.alowReboot isn't a setting: did you mean autoUpgrade.allowReboot?" (
+        lib.head (typedVars { autoUpgrade.alowReboot = true; }).vars._nixlab.derived.errors
+      )
+    ) "a doubled letter dropped inside a section still gets its suggestion")
+    (is (
       !lib.any (lib.hasInfix "did you mean") (typedVars { }).warnings
     ) "the template's section settings aren't taken for typos")
     (is (lib.any (lib.hasInfix "clusterSshKey is still the template's placeholder")

@@ -8,7 +8,8 @@
 # repo, whose pins lay over nixlab's (lib/pins.nix).
 #
 # What gets updated: one update per app. Everything a definition (a catalog
-# app, a platform service: lib/pin-owners.nix) pins is updated together:
+# app, a platform service: lib/pin-owners.nix) pins is updated together,
+# <definition> being <kind>/<app> (catalog/jellyfin, platform/traefik):
 #   update:<definition>   its chart to the newest release in the same major
 #                         version, with the chart's own images, and its
 #                         images' new digests (security fixes within a

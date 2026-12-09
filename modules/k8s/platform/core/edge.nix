@@ -9,10 +9,15 @@
 # - every edge.tcp port is forwarded as raw TCP.
 # The gateway gets each client's real address with the PROXY protocol.
 # (The module's own `config` is args.config: `config` below is HAProxy's.)
-{ lib, vars, ... }@args:
+{
+  lib,
+  vars,
+  nixlab,
+  ...
+}@args:
 
 let
-  inherit (import ../../../../lib/images.nix { inherit lib; }) images;
+  inherit (nixlab) images;
   namespace = vars.namespaces.gateway;
   # The gateway (Traefik), which takes the PROXY protocol from us.
   gateway = "traefik.${namespace}.svc.cluster.local";

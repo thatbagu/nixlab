@@ -12,6 +12,12 @@
 # vpn.node = gateway.node: vars/derived.nix exposure.errors): Caddy
 # answers them only to the VPN's subnet (or their vpnGroups' users), and
 # every VPN peer may reach this machine's VPN address on 80/443 for them.
+# Apps with auth = true: Caddy asks the login first (forward_auth), after
+# the site's own allow-list, as Traefik's middleware does on Kubernetes:
+# oauth2-proxy here, at login.<domain>, with the same provider, Secret
+# (secrets/k8s/auth/oauth2-proxy.yaml) and allowed emails. Without a
+# session you're sent to log in; logged in as anyone else, refused. If the
+# login is down, the app is unreachable (Caddy answers 502), never open.
 # What it serves, to whom, with which certificates, and the public names:
 # the gateway's shared values (modules/core/gateway), the same on
 # Kubernetes.
@@ -41,7 +47,7 @@ let
     inherit derived userVars;
     nixidy = nixidyEnv.config;
   };
-  inherit (gw) routes;
+  inherit (gw) routes login;
   letsencrypt = gw.tls.mode == "letsencrypt";
   # vpn apps: reached at this machine's VPN address, where every peer may
   # connect (the firewall rule below), so lan apps refuse other peers than
@@ -86,6 +92,45 @@ let
         ''
     else
       "";
+
+  # The login (gw.login: null without apps behind it): oauth2-proxy where
+  # its route proxies to, on this machine.
+  loginTarget = (lib.findFirst (r: r.host == login.host) null routes).target;
+  # A protected site asks it first, inside `route` so its allow-list (guard)
+  # still comes first: Caddy would otherwise order forward_auth before
+  # respond. Logged in: on to the app, with who it is; not: its answer (to
+  # the provider's login, or refused).
+  # One oauth2-proxy serves every app's host, so without
+  # X-Auth-Request-Redirect (oauth2-proxy's GetRedirect only sees the path
+  # it's sent, never a host) it would send a logged-in visitor back to
+  # login.<domain> instead of the app they started at.
+  site =
+    r: body:
+    if r.auth then
+      ''
+        route {
+          ${guard r}
+          forward_auth ${loginTarget} {
+            uri /
+            header_up X-Auth-Request-Redirect {scheme}://{host}{uri}
+            copy_headers X-Auth-Request-User X-Auth-Request-Email
+          }
+          ${body}
+        }
+      ''
+    else
+      ''
+        ${guard r}
+        ${body}
+      '';
+  inherit (userVars) auth;
+  oauth2ProxyKey =
+    key:
+    lib.mkIf (login != null && secretsDir != null) {
+      sopsFile = secretsDir + "/auth/oauth2-proxy.yaml";
+      format = "yaml";
+      key = "stringData/${key}";
+    };
 in
 {
   config = lib.mkIf here {
@@ -98,6 +143,17 @@ in
           lib.concatMapStringsSep ", " (r: r.host) (lib.filter (r: r.exposure == "lan") routes)
         }) can't be enforced with the tunnel (tunnel.enable): everything that comes through it reaches the gateway from this machine's own address, so the internet looks like your LAN. Set those to \"public\" or \"none\" (statusPage.exposure for the status page), or turn the tunnel off.";
       }
+    ]
+    # The login's settings, as on Kubernetes (k8s/apps/auth.nix).
+    ++ lib.optionals (login != null) [
+      {
+        assertion = auth.allowedEmails != [ ];
+        message = "nixlab: apps use auth = true (${lib.concatStringsSep ", " login.protects}), but auth.allowedEmails is empty: list who may log in.";
+      }
+      {
+        assertion = auth.provider != "oidc" || auth.oidcIssuer != "";
+        message = "nixlab: auth.provider = \"oidc\" needs auth.oidcIssuer (your provider's issuer URL, e.g. https://accounts.example.com).";
+      }
     ];
     services.caddy = {
       enable = true;
@@ -108,20 +164,67 @@ in
             {
               extraConfig = ''
                 ${lib.optionalString (!letsencrypt) "tls internal"}
-                ${guard r}
                 ${lib.optionalString (r.responseHeaders != { }) ''
                   header {
                     defer
                     ${lib.concatStrings (lib.mapAttrsToList (n: v: "${n} ${builtins.toJSON v}\n") r.responseHeaders)}
                   }
                 ''}
-                reverse_proxy ${r.target}
+                ${site r "reverse_proxy ${r.target}\n"}
               '';
             }
             // lib.optionalAttrs letsencrypt { useACMEHost = r.host; }
           )
         ) routes
       );
+    };
+
+    # The login: oauth2-proxy as Kubernetes runs it (k8s/apps/auth.nix):
+    # answers 202 to Caddy for a session of an allowed email, sends anyone
+    # else to the provider, refuses the other emails it vouches for (only
+    # the list: no email domain, which "*" would open to every account).
+    # One for every protected app: the session cookie is for .<domain>, set
+    # by the login at login.<domain>, sent back by every app's host.
+    services.oauth2-proxy = lib.mkIf (login != null) {
+      enable = true;
+      inherit (auth) provider;
+      oidcIssuerUrl = if auth.provider == "oidc" then auth.oidcIssuer else null;
+      keyFile = config.sops.templates."nixlab-oauth2-proxy.env".path;
+      httpAddress = "http://${loginTarget}";
+      redirectURL = "https://${login.host}/oauth2/callback";
+      cookie = {
+        domain = ".${userVars.domain}";
+        secure = true;
+      };
+      email.addresses = lib.concatMapStrings (e: "${e}\n") auth.allowedEmails;
+      upstream = [ "static://202" ];
+      reverseProxy = true;
+      setXauthrequest = true;
+      passBasicAuth = false;
+      # Without this, oauth2-proxy asks for approval_prompt=force, so an
+      # OIDC provider that already skips its own approval screen (Dex's
+      # skipApprovalScreen) shows "Grant access" at every login anyway
+      # (modules/k8s/platform/core/web-uis.nix has the same fix).
+      approvalPrompt = "auto";
+      extraConfig = {
+        whitelist-domain = ".${userVars.domain}";
+        skip-provider-button = true;
+      };
+    };
+    # (An OIDC provider it can't reach yet at boot: tried again, not given
+    # up on after systemd's five quick restarts.)
+    systemd.services.oauth2-proxy.serviceConfig.RestartSec = lib.mkIf (login != null) "5s";
+    # Its Secret, the file the cluster would get (`nixlab secrets`).
+    sops.secrets.nixlab-oauth2-proxy-client-id = oauth2ProxyKey "client-id";
+    sops.secrets.nixlab-oauth2-proxy-client-secret = oauth2ProxyKey "client-secret";
+    sops.secrets.nixlab-oauth2-proxy-cookie-secret = oauth2ProxyKey "cookie-secret";
+    sops.templates."nixlab-oauth2-proxy.env" = lib.mkIf (login != null) {
+      content = ''
+        OAUTH2_PROXY_CLIENT_ID=${config.sops.placeholder.nixlab-oauth2-proxy-client-id}
+        OAUTH2_PROXY_CLIENT_SECRET=${config.sops.placeholder.nixlab-oauth2-proxy-client-secret}
+        OAUTH2_PROXY_COOKIE_SECRET=${config.sops.placeholder.nixlab-oauth2-proxy-cookie-secret}
+      '';
+      restartUnits = [ "oauth2-proxy.service" ];
     };
 
     services.gatus = lib.mkIf status.enable {
