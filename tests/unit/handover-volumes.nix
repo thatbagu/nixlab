@@ -84,9 +84,13 @@ let
   deploy = one "Deployment" argoObjs;
   job = takeoverJob argoObjs;
   fluxApps = flux.nixidyEnv.config.applications;
+  fluxObjects = map (f: builtins.fromJSON f.text) (
+    lib.attrValues (
+      lib.filterAttrs (path: _: lib.hasPrefix "flux-apps/" path) flux.nixidyEnv.config.nixidy.extraFiles
+    )
+  );
   fluxKustomization =
-    name:
-    lib.findFirst (o: o.kind == "Kustomization" && o.metadata.name == name) null fluxApps.flux.objects;
+    name: lib.findFirst (o: o.kind == "Kustomization" && o.metadata.name == name) null fluxObjects;
 in
 {
   handover-volumes = expect "handover-volumes" [
@@ -265,7 +269,7 @@ in
         o.kind != "Kustomization"
         || o.metadata.name == "notes"
         || !(lib.elem { name = "notes-handover"; } (o.spec.dependsOn or [ ]))
-      ) fluxApps.flux.objects
+      ) fluxObjects
       && (fluxKustomization "notes-handover").spec.wait
     ) "the app's Kustomization depends on it (ready once its Job is complete), and nothing else does")
     (is (
