@@ -279,9 +279,10 @@
             "/var/lib/nextcloud-dumps" = "10Gi";
           }
           && (c.nativePathsOf "nextcloud" (plain // { dataSize = "1Ti"; }))."/var/lib/nextcloud" == "1Ti"
-          && lib.attrNames (lib.filterAttrs (_: v: !v.backup) (c.volumesOf "nextcloud" plain)) == [
-            "var-lib-postgresql"
-          ]
+          &&
+            lib.attrNames (lib.filterAttrs (_: v: !v.backup) (c.volumesOf "nextcloud" plain)) == [
+              "var-lib-postgresql"
+            ]
         )
         "its state: files, database and dumps (dataSize sizes the files); the live database isn't backed up"
       )

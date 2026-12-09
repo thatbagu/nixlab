@@ -43,7 +43,9 @@ let
       proxies = [ ];
     };
   withData = lib.filter (n: catalog.${n} ? volumes) (lib.attrNames catalog);
-  side = path: sub: if path == null then "" else "`${path}`" + lib.optionalString (sub != "") " (its `${sub}/`)";
+  side =
+    path: sub:
+    if path == null then "" else "`${path}`" + lib.optionalString (sub != "") " (its `${sub}/`)";
   dataRow =
     n:
     let
@@ -53,24 +55,32 @@ let
       both = catalog.${n} ? native && lib.elem "kubernetes" (cat.runtimesOf catalog.${n});
       moves = o.move.enable or true;
       overrides =
-        lib.optional (o ? claims) "claims: ${
-          lib.concatStringsSep ", " (
-            lib.mapAttrsToList (v: c: "`${v}` → ${if builtins.isString c then "`${c}`" else "`${c.name}` (the chart's name)"}") o.claims
-          )
-        }"
+        lib.optional (o ? claims)
+          "claims: ${
+            lib.concatStringsSep ", " (
+              lib.mapAttrsToList (
+                v: c: "`${v}` → ${if builtins.isString c then "`${c}`" else "`${c.name}` (the chart's name)"}"
+              ) o.claims
+            )
+          }"
         ++ lib.concatLists (
           lib.mapAttrsToList (
             v: x:
-            lib.optional (x.owner.native != null || x.owner.kubernetes != null) "`${v}` owned by ${
-              lib.concatStringsSep ", " (
-                lib.optional (x.owner.native != null) "`${x.owner.native}` natively"
-                ++ lib.optional (x.owner.kubernetes != null) "`${x.owner.kubernetes}` on Kubernetes"
-              )
-            }"
-            ++ lib.optional (x.exclude != [ ]) "`${v}` leaves out ${lib.concatMapStringsSep ", " (e: "`${e}`") x.exclude}"
+            lib.optional (x.owner.native != null || x.owner.kubernetes != null)
+              "`${v}` owned by ${
+                lib.concatStringsSep ", " (
+                  lib.optional (x.owner.native != null) "`${x.owner.native}` natively"
+                  ++ lib.optional (x.owner.kubernetes != null) "`${x.owner.kubernetes}` on Kubernetes"
+                )
+              }"
+            ++
+              lib.optional (x.exclude != [ ])
+                "`${v}` leaves out ${lib.concatMapStringsSep ", " (e: "`${e}`") x.exclude}"
           ) vols
         )
-        ++ lib.optional (o ? convert) "converted (${lib.concatMapStringsSep ", " (v: "`${v}`") o.convert.volumes})";
+        ++
+          lib.optional (o ? convert)
+            "converted (${lib.concatMapStringsSep ", " (v: "`${v}`") o.convert.volumes})";
     in
     lib.concatMapStringsSep "\n" (
       v:
@@ -78,7 +88,9 @@ let
         x = vols.${v};
         first = v == lib.head (lib.attrNames vols);
       in
-      "| ${if first then n else ""} | `${v}` (${x.size}${lib.optionalString (!x.backup) ", not backed up"}) | ${side x.native x.subPath.native} | ${side x.kubernetes x.subPath.kubernetes} | ${
+      "| ${if first then n else ""} | `${v}` (${x.size}${
+        lib.optionalString (!x.backup) ", not backed up"
+      }) | ${side x.native x.subPath.native} | ${side x.kubernetes x.subPath.kubernetes} | ${
         if first then lib.concatStringsSep "; " overrides else ""
       } | ${
         if !first then

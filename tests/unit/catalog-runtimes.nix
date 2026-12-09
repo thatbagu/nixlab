@@ -417,23 +417,20 @@
         && (obj "HTTPRoute").spec.hostnames == [ "whoami.yourdomain.example.com" ]
         && env.nixlab.healthchecks.whoami == "/health"
       ) "the platform's part is applied for it: its host, exposure and health path")
-      (is
-        (
-          (lib.mapAttrs (_: v: [
-            v.native
-            v.kubernetes
-          ]) appsData.catalog.whoami.volumes) == {
-            data = [
-              "/var/lib/whoami"
-              "/data"
-            ];
-          }
-          && appsData.catalog.whoami.kind == "image"
-          && appsData.catalog.whoami.move.enable
-          && appsData.catalog.jellyfin.volumes.var-lib-jellyfin.kubernetes == "/var/lib/jellyfin"
-        )
-        "where each app's volumes are on either side is in the render's data, for the runtime switch"
-      )
+      (is (
+        (lib.mapAttrs (_: v: [
+          v.native
+          v.kubernetes
+        ]) appsData.catalog.whoami.volumes) == {
+          data = [
+            "/var/lib/whoami"
+            "/data"
+          ];
+        }
+        && appsData.catalog.whoami.kind == "image"
+        && appsData.catalog.whoami.move.enable
+        && appsData.catalog.jellyfin.volumes.var-lib-jellyfin.kubernetes == "/var/lib/jellyfin"
+      ) "where each app's volumes are on either side is in the render's data, for the runtime switch")
       (is (
         env.nixlab.nativeApps.jellyfin.port == 8097
         && c.entries.jellyfin.meta.description == "Jellyfin, from your own catalog."
@@ -497,7 +494,9 @@
           && !release.values.ingressRoute.dashboard.enabled
           && chart.nixidyEnv.config.nixlab.healthchecks.chartdemo == "/ping"
           && release.values.persistence.existingClaim == "chartdemo-data"
-          && lib.any (v: v.namespace == "chartdemo" && v.claim == "chartdemo-data") chart.nixidyEnv.config.nixlab.backupVolumes
+          && lib.any (
+            v: v.namespace == "chartdemo" && v.claim == "chartdemo-data"
+          ) chart.nixidyEnv.config.nixlab.backupVolumes
         )
         "a chart entry: its values, apps.<name>.kubernetes over them (Helm values), its health path and backed-up claims"
       )

@@ -65,11 +65,12 @@ assert common.runtimeChecks {
   # from the NAS.)
   args = if runtime == "kubernetes" then removeAttrs args [ "stateOn" ] else args;
 };
-assert lib.assertMsg (lib.all (a: !(args ? ${a})) [
-  "state"
-  "stateMap"
-  "noBackup"
-])
+assert lib.assertMsg
+  (lib.all (a: !(args ? ${a})) [
+    "state"
+    "stateMap"
+    "noBackup"
+  ])
   "nixlab.app ${name}: state, stateMap and noBackup are now volumes: volumes.<volume> = { size = \"5Gi\"; native = \"/config\"; kubernetes = \"/config\"; backup = true; } (name a volume after its old path, \"config\" for \"/config\", and it keeps its claim and backups: docs/app-modules.md)";
 assert lib.assertMsg (
   runtime == "native" || image != null
@@ -127,9 +128,8 @@ let
   ];
 in
 if runtime == "kubernetes" then
-  assert lib.assertMsg (
-    !(args ? storage)
-  ) "nixlab.app ${name}: its data is volumes (volumes.data = { size = \"1Gi\"; native = \"/data\"; }), not storage";
+  assert lib.assertMsg (!(args ? storage))
+    "nixlab.app ${name}: its data is volumes (volumes.data = { size = \"1Gi\"; native = \"/data\"; }), not storage";
   lib.recursiveUpdate (webApp (
     removeAttrs args (
       [

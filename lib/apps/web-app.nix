@@ -146,16 +146,13 @@ let
       inherit path size;
       claim = claimOf (pathName path);
     }) storage
-    ++ lib.mapAttrsToList (
-      n: v:
-      {
-        inherit (v) path size;
-        claim = v.claim or (claimOf n);
-        subPath = v.subPath or "";
-        create = v.create or true;
-        backup = v.backup or true;
-      }
-    ) volumes;
+    ++ lib.mapAttrsToList (n: v: {
+      inherit (v) path size;
+      claim = v.claim or (claimOf n);
+      subPath = v.subPath or "";
+      create = v.create or true;
+      backup = v.backup or true;
+    }) volumes;
   allVolumes =
     mounted
     ++ lib.mapAttrsToList (n: size: {

@@ -16,7 +16,11 @@ let
   repo = vars.backups.appsRepository;
   # A name made from an object's spec: a changed one is a new object (a
   # Job's spec can't change).
-  hashed = prefix: spec: dnsLabel "${prefix}-${builtins.substring 0 8 (builtins.hashString "sha256" (builtins.toJSON spec))}";
+  hashed =
+    prefix: spec:
+    dnsLabel "${prefix}-${
+      builtins.substring 0 8 (builtins.hashString "sha256" (builtins.toJSON spec))
+    }";
 in
 rec {
   # The data goes through per-app backups' S3 bucket: without it, there's

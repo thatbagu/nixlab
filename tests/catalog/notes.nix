@@ -43,7 +43,9 @@
   };
   # (Both sides run whoami: the test is about its data.)
   parity = {
-    native = config: { serves = baseNameOf (toString config.systemd.services.notes.serviceConfig.ExecStart); };
+    native = config: {
+      serves = baseNameOf (toString config.systemd.services.notes.serviceConfig.ExecStart);
+    };
     kubernetes = _: { serves = "whoami"; };
   };
 }

@@ -143,11 +143,13 @@ let
     && e ? native
     && lib.elem "native" can
     && lib.elem "kubernetes" can
-    && (lib.elem kind [
-      "image"
-      "chart"
-    ]
-    || (kind == "nixos-image" && (a.nixosImage or false)))
+    && (
+      lib.elem kind [
+        "image"
+        "chart"
+      ]
+      || (kind == "nixos-image" && (a.nixosImage or false))
+    )
     && cat.nativePathsOf name (settings.${name} or (settingsOf name a)) != { };
   # Its overrides (lib/catalog.nix handoverOf), and whether it can carry
   # its data.
@@ -181,7 +183,9 @@ let
     lib.mapAttrs (
       v: _:
       let
-        c = o.${v} or (throw "catalog entry ${name}: volumes.${v} needs claims.${v} in its handover overrides (catalog/handover/${name}.nix): the chart's value that takes nixlab's claim");
+        c =
+          o.${v}
+            or (throw "catalog entry ${name}: volumes.${v} needs claims.${v} in its handover overrides (catalog/handover/${name}.nix): the chart's value that takes nixlab's claim");
       in
       if builtins.isString c then
         {
@@ -504,7 +508,9 @@ let
         runtime = "kubernetes";
         node = ho.handoverNode;
         nixos = nixosOf name app;
-        claims = lib.mapAttrs (_: c: c.claim) (lib.optionalAttrs (kind == "chart") (chartClaimsOf name app));
+        claims = lib.mapAttrs (_: c: c.claim) (
+          lib.optionalAttrs (kind == "chart") (chartClaimsOf name app)
+        );
         kubeOwner =
           if (plain.args.runAsUser or null) != null then
             "${toString plain.args.runAsUser}:${toString plain.args.runAsUser}"
@@ -695,7 +701,8 @@ let
         && !(lib.defaultTo false (a.fresh or null))
       )
       "apps.${name}.runtime = \"${a.runtime}\": ${name}'s data can't be carried between its runtimes (${
-        (cat.handoverOf name (settingsOf name a)).move.reason or "its handover overrides say so: move.enable = false"
+        (cat.handoverOf name (settingsOf name a)).move.reason
+          or "its handover overrides say so: move.enable = false"
       }). If it starts afresh there, set apps.${name}.fresh = true (its data on the other side stays where it is)";
   formErrorsOf =
     name: a:
@@ -919,7 +926,7 @@ in
           (
             bothSides name a
             && !transport
-            && movable name (settings.${name})
+            && movable name settings.${name}
             && !(lib.defaultTo false (a.fresh or null))
           )
           "apps.${name} can run on Kubernetes or natively, but switching its runtime won't carry its data: turn on per-app backups to S3 (backups.apps), or set apps.${name}.fresh = true to say each side starts with what it has"

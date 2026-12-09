@@ -155,13 +155,11 @@ let
   # A handed-over volume as the script takes it (modules/apps/handover
   # script): its data directory here (dirOf its native path, its subPath
   # in it), what its snapshot leaves out, whether it's converted.
-  handoverPath =
-    e: dirOf: p:
-    {
-      dir = h.under (dirOf p.native) p.subPath.native;
-      inherit (p) repo convert;
-      exclude = p.exclude ++ lib.optionals p.convert e.convert.exclude;
-    };
+  handoverPath = e: dirOf: p: {
+    dir = h.under (dirOf p.native) p.subPath.native;
+    inherit (p) repo convert;
+    exclude = p.exclude ++ lib.optionals p.convert e.convert.exclude;
+  };
   # A conversion's tools, natively.
   convertPackages = e: lib.optionals (e.convert != null) (e.convert.packages pkgs);
   # The apps running here whose data is handed over to them (their takeover

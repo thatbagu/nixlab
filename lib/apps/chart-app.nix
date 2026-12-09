@@ -42,17 +42,14 @@
 }:
 let
   inherit (import ../names.nix { inherit lib; }) dnsLabel;
-  vols = lib.mapAttrsToList (
-    n: v:
-    {
-      name = n;
-      claim = v.claim or (dnsLabel "${name}-${n}");
-      value = v.value or null;
-      backup = v.backup or true;
-      create = v.create or true;
-      inherit (v) size;
-    }
-  ) volumes;
+  vols = lib.mapAttrsToList (n: v: {
+    name = n;
+    claim = v.claim or (dnsLabel "${name}-${n}");
+    value = v.value or null;
+    backup = v.backup or true;
+    create = v.create or true;
+    inherit (v) size;
+  }) volumes;
   claimValues = lib.foldl' lib.recursiveUpdate { } (
     map (v: lib.setAttrByPath (lib.splitString "." v.value) v.claim) (
       lib.filter (v: v.value != null) vols

@@ -14,7 +14,11 @@
 
 let
   h = (import ../../lib { inherit lib; }).handover;
-  cat = (import ../../lib { inherit lib; extraCatalog = ../catalog; }).catalog;
+  cat =
+    (import ../../lib {
+      inherit lib;
+      extraCatalog = ../catalog;
+    }).catalog;
   extraCatalog = ../catalog;
   s3 = {
     backups = {
@@ -82,8 +86,7 @@ let
   fluxApps = flux.nixidyEnv.config.applications;
   fluxKustomization =
     name:
-    lib.findFirst (o: o.kind == "Kustomization" && o.metadata.name == name) null
-      fluxApps.flux.objects;
+    lib.findFirst (o: o.kind == "Kustomization" && o.metadata.name == name) null fluxApps.flux.objects;
 in
 {
   handover-volumes = expect "handover-volumes" [
@@ -113,24 +116,33 @@ in
         };
       }
     ) "a volume: its paths (Kubernetes' defaulting to the native one), its overrides merged in")
-    (is (
-      h.claimOf "vaultwarden" "data" == "vaultwarden-data"
-      && h.repoOf {
-        namespace = "vaultwarden";
-        name = "vaultwarden";
-        volume = "data";
-      } == "vaultwarden-vaultwarden-data"
-      && h.claimOf "forgejo" "var-lib-forgejo" == "forgejo-var-lib-forgejo"
-      && h.claimOf "nextcloud" "var-lib-nextcloud-dumps" == "nextcloud-var-lib-nextcloud-dumps"
-    ) "existing labs keep their claims and repositories: Vaultwarden's data, the NixOS images' volumes named as their claims were")
-    (is (
-      lib.all (n: cat.volumeErrors n == [ ]) (lib.attrNames cat.entries)
-    ) "every entry (nixlab's and the tests') declares its volumes as needed: both paths when it has both sides, a chart's claims")
+    (is
+      (
+        h.claimOf "vaultwarden" "data" == "vaultwarden-data"
+        &&
+          h.repoOf {
+            namespace = "vaultwarden";
+            name = "vaultwarden";
+            volume = "data";
+          } == "vaultwarden-vaultwarden-data"
+        && h.claimOf "forgejo" "var-lib-forgejo" == "forgejo-var-lib-forgejo"
+        && h.claimOf "nextcloud" "var-lib-nextcloud-dumps" == "nextcloud-var-lib-nextcloud-dumps"
+      )
+      "existing labs keep their claims and repositories: Vaultwarden's data, the NixOS images' volumes named as their claims were"
+    )
+    (is (lib.all (n: cat.volumeErrors n == [ ]) (lib.attrNames cat.entries))
+      "every entry (nixlab's and the tests') declares its volumes as needed: both paths when it has both sides, a chart's claims"
+    )
     (is (
       let
         withOld = import ../../lib/catalog.nix {
           inherit lib;
-          inherit (import ../../lib { inherit lib; }) oci priorities handover images;
+          inherit (import ../../lib { inherit lib; })
+            oci
+            priorities
+            handover
+            images
+            ;
           extraCatalog.old = {
             meta.category = "x";
             native = {
@@ -159,53 +171,67 @@ in
       && claim.metadata.labels."nixlab.dev/volume" == "data"
       && lib.length (of "PersistentVolumeClaim" argoObjs) == 1
     ) "nixlab makes the chart's claim, notes-data (once, labelled with its volume)")
-    (is (
-      (lib.head deploy.spec.template.spec.volumes).persistentVolumeClaim.claimName == "notes-data"
-      && (lib.head (lib.head deploy.spec.template.spec.containers).volumeMounts).subPath == "app"
-    ) "the chart mounts it, given through persistence.existingClaim (claims.data in handover/notes.nix)")
-    (is (argo.nixidyEnv.config.nixlab.chartClaimErrors == [ ]) "and the render's check finds nothing wrong")
-    (is (
-      let
-        objs = [
-          {
-            kind = "Deployment";
-            metadata.name = "x";
-            spec.template.spec.volumes = [ { persistentVolumeClaim.claimName = "x-own"; } ];
-          }
-          {
-            kind = "PersistentVolumeClaim";
-            metadata.name = "x-own";
-          }
-        ];
-        errors = h.chartClaimErrors {
-          name = "x";
-          objects = objs;
-          claims = [ "x-data" ];
-        };
-      in
-      lib.length errors == 3
-    ) "a chart ignoring the claim nixlab gives it: its workloads don't mount it, mount one of their own, and the chart makes it")
-    (is (
-      h.chartClaimErrors {
-        name = "db";
-        objects = [
-          {
-            kind = "StatefulSet";
-            metadata.name = "db";
-            spec.volumeClaimTemplates = [ { metadata.name = "data"; } ];
-          }
-        ];
-        claims = [ "data-db-0" ];
-      } == [ ]
-    ) "a StatefulSet's generated name (claims.<volume>.name): nixlab makes that claim, the StatefulSet takes it")
-    (is (
-      job != null
-      && job.metadata.annotations."argocd.argoproj.io/sync-wave" == "-1"
-      && !(deploy.metadata.annotations or { } ? "argocd.argoproj.io/sync-wave")
-      && lib.hasInfix "/nixlab-handover/notes-data/app|notes-notes-data||notes.txt|1" (
-        script (lib.head job.spec.template.spec.initContainers)
+    (is
+      (
+        (lib.head deploy.spec.template.spec.volumes).persistentVolumeClaim.claimName == "notes-data"
+        && (lib.head (lib.head deploy.spec.template.spec.containers).volumeMounts).subPath == "app"
       )
-    ) "Argo CD: the takeover Job in the app, a wave before its workload, restoring into the claim's app/ (its subPath), leaving out what the conversion replaces")
+      "the chart mounts it, given through persistence.existingClaim (claims.data in handover/notes.nix)"
+    )
+    (is (
+      argo.nixidyEnv.config.nixlab.chartClaimErrors == [ ]
+    ) "and the render's check finds nothing wrong")
+    (is
+      (
+        let
+          objs = [
+            {
+              kind = "Deployment";
+              metadata.name = "x";
+              spec.template.spec.volumes = [ { persistentVolumeClaim.claimName = "x-own"; } ];
+            }
+            {
+              kind = "PersistentVolumeClaim";
+              metadata.name = "x-own";
+            }
+          ];
+          errors = h.chartClaimErrors {
+            name = "x";
+            objects = objs;
+            claims = [ "x-data" ];
+          };
+        in
+        lib.length errors == 3
+      )
+      "a chart ignoring the claim nixlab gives it: its workloads don't mount it, mount one of their own, and the chart makes it"
+    )
+    (is
+      (
+        h.chartClaimErrors {
+          name = "db";
+          objects = [
+            {
+              kind = "StatefulSet";
+              metadata.name = "db";
+              spec.volumeClaimTemplates = [ { metadata.name = "data"; } ];
+            }
+          ];
+          claims = [ "data-db-0" ];
+        } == [ ]
+      )
+      "a StatefulSet's generated name (claims.<volume>.name): nixlab makes that claim, the StatefulSet takes it"
+    )
+    (is
+      (
+        job != null
+        && job.metadata.annotations."argocd.argoproj.io/sync-wave" == "-1"
+        && !(deploy.metadata.annotations or { } ? "argocd.argoproj.io/sync-wave")
+        && lib.hasInfix "/nixlab-handover/notes-data/app|notes-notes-data||notes.txt|1" (
+          script (lib.head job.spec.template.spec.initContainers)
+        )
+      )
+      "Argo CD: the takeover Job in the app, a wave before its workload, restoring into the claim's app/ (its subPath), leaving out what the conversion replaces"
+    )
     (is (
       let
         load = lib.head job.spec.template.spec.containers;
@@ -251,27 +277,33 @@ in
       && node.systemd.services ? nixlab-handover-gate-notes
       && lib.hasInfix "ln -sfn" node.systemd.services.nixlab-handover-gate-notes.script
     ) "without GitOps: the takeover's manifest is deployed, the app's only once its Job is complete")
-    (is (
-      let
-        node = master noneNative;
-      in
-      node.services.k3s.manifests ? nixlab-notes
-      && node.systemd.services ? nixlab-handover-ungate-notes
-      && !(node.systemd.services ? nixlab-handover-gate-notes)
-    ) "back natively: the app's manifest is the retire step's, and the old takeover goes (a switch back runs a new one)")
-    (is (
-      let
-        objs = objectsOf native "notes";
-        retire = lib.findFirst (
-          o: o.kind == "Job" && (o.metadata.labels."nixlab.dev/handover" or null) == "retire"
-        ) null objs;
-        dump = lib.head retire.spec.template.spec.initContainers;
-      in
-      dump.name == "nixlab-convert"
-      && lib.hasInfix "sleep 120" (script dump)
-      && lib.hasInfix "gzip -c notes.txt" (script dump)
-      && lib.hasInfix "settle=0" (script (lib.head retire.spec.template.spec.containers))
-    ) "natively, the Kubernetes side's retire step: the conversion's dump first (once the app's pod has stopped), then the snapshot")
+    (is
+      (
+        let
+          node = master noneNative;
+        in
+        node.services.k3s.manifests ? nixlab-notes
+        && node.systemd.services ? nixlab-handover-ungate-notes
+        && !(node.systemd.services ? nixlab-handover-gate-notes)
+      )
+      "back natively: the app's manifest is the retire step's, and the old takeover goes (a switch back runs a new one)"
+    )
+    (is
+      (
+        let
+          objs = objectsOf native "notes";
+          retire = lib.findFirst (
+            o: o.kind == "Job" && (o.metadata.labels."nixlab.dev/handover" or null) == "retire"
+          ) null objs;
+          dump = lib.head retire.spec.template.spec.initContainers;
+        in
+        dump.name == "nixlab-convert"
+        && lib.hasInfix "sleep 120" (script dump)
+        && lib.hasInfix "gzip -c notes.txt" (script dump)
+        && lib.hasInfix "settle=0" (script (lib.head retire.spec.template.spec.containers))
+      )
+      "natively, the Kubernetes side's retire step: the conversion's dump first (once the app's pod has stopped), then the snapshot"
+    )
     (is (
       let
         node = master native;

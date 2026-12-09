@@ -54,25 +54,25 @@ let
   manifestOf =
     name: app:
     pkgs.runCommand "nixlab-${name}.yaml" { } ''
-            dir=${nixidyEnv.environmentPackage}/${name}
-            {
-              printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' ${escapeShellArg app.namespace}
-              # nixlab's (leftovers.nix), unless it's one of Kubernetes' own.
-              ${optionalString (!elem app.namespace leftovers.systemNamespaces) (
-                "echo '  labels:'\n"
-                + concatStrings (mapAttrsToList (k: v: "echo '    ${k}: ${v}'\n") leftovers.namespaceLabels)
-              )}
-              for f in "$dir"/CustomResourceDefinition-*.yaml; do [ -e "$f" ] && { echo ---; cat "$f"; }; done
-              for f in "$dir"/*.yaml; do
-                [ -e "$f" ] || continue
-                case "$f" in */CustomResourceDefinition-*) continue ;; esac
-                # Charts' test hooks (helm test): Argo CD skips them, so does this.
-                grep -q 'helm.sh/hook: test' "$f" && continue
-                echo ---; cat "$f"
-              done
-            } > $out
-            ${optionalString cfg.stripImageDigests "sed -i -E 's/@sha256:[0-9a-f]{64}//' $out"}
-          '';
+      dir=${nixidyEnv.environmentPackage}/${name}
+      {
+        printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' ${escapeShellArg app.namespace}
+        # nixlab's (leftovers.nix), unless it's one of Kubernetes' own.
+        ${optionalString (!elem app.namespace leftovers.systemNamespaces) (
+          "echo '  labels:'\n"
+          + concatStrings (mapAttrsToList (k: v: "echo '    ${k}: ${v}'\n") leftovers.namespaceLabels)
+        )}
+        for f in "$dir"/CustomResourceDefinition-*.yaml; do [ -e "$f" ] && { echo ---; cat "$f"; }; done
+        for f in "$dir"/*.yaml; do
+          [ -e "$f" ] || continue
+          case "$f" in */CustomResourceDefinition-*) continue ;; esac
+          # Charts' test hooks (helm test): Argo CD skips them, so does this.
+          grep -q 'helm.sh/hook: test' "$f" && continue
+          echo ---; cat "$f"
+        done
+      } > $out
+      ${optionalString cfg.stripImageDigests "sed -i -E 's/@sha256:[0-9a-f]{64}//' $out"}
+    '';
   # (nixidy's own entries, the app-of-apps and its bootstrap, aren't apps.)
   appManifests = mapAttrs' (
     name: app: nameValuePair "nixlab-${name}" { source = manifestOf name app; }
@@ -87,7 +87,7 @@ let
     in
     {
       inherit (h) namespace;
-      name = job.metadata.name;
+      inherit (job.metadata) name;
     };
   # The node's tools (nixlab <command>, or nixlab-<command>).
   appBackupTools = import ./app-backups-tools.nix { inherit pkgs; };
