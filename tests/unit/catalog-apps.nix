@@ -8,6 +8,7 @@
   lib,
   master,
   mkTestLab,
+  nativeNextcloudLab,
   object,
   pkgs,
   refused,
@@ -247,16 +248,7 @@
       lab = mkTestLab { overrides = ssoOverrides; };
       deployment = object lab "nextcloud" "Deployment" "nextcloud";
       # Natively, next to k3s, with per-app backups.
-      native = master (
-        mkTestLab (
-          lib.recursiveUpdate variants.native-apps {
-            overrides.apps.nextcloud = {
-              enable = true;
-              runtime = "native";
-            };
-          }
-        )
-      );
+      native = master nativeNextcloudLab;
     in
     expect "catalog-nextcloud" [
       (is
@@ -459,15 +451,7 @@
       units = image.systemd.services;
       unit = units.nextcloud-admin-password;
       # Natively, next to k3s.
-      nativeLab = mkTestLab (
-        lib.recursiveUpdate variants.native-apps {
-          overrides.apps.nextcloud = {
-            enable = true;
-            runtime = "native";
-          };
-        }
-      );
-      native = master nativeLab;
+      native = master nativeNextcloudLab;
       sopsName = "nixlab-nextcloud-admin-account-password";
       nativeFile = "/run/secrets/${sopsName}";
     in

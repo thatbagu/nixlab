@@ -9,10 +9,10 @@
   vars,
   vpn,
   sso,
+  images,
 }:
 
 let
-  inherit (import ../../../../lib/images.nix { inherit lib; }) images;
   inherit (lib) concatStringsSep;
 
   # --- apps with exposure = "vpn" ----------------------------------------------

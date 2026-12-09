@@ -13,10 +13,10 @@
   vpn,
   clients,
   dexSecrets,
+  images,
 }:
 
 let
-  inherit (import ../../../../lib/images.nix { inherit lib; }) images;
   inherit (lib)
     filterAttrs
     mapAttrsToList

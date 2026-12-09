@@ -1,7 +1,7 @@
 # Natively (runtime = "native"), nixlab.webApp's settings that carry over:
-# as Podman options for the container, or its route's headers (on the
-# gateway either way). Every other setting is an error naming it, rather
-# than dropped without a word (`errors`: the caller stops on them).
+# as Podman options for the container, or its route's headers and rules
+# (on the gateway either way). Every other setting is an error naming it,
+# rather than dropped without a word (`errors`: the caller stops on them).
 # `own`: the settings the caller handles itself; `container`: false for a
 # NixOS-module app (no container).
 { lib }:
@@ -95,7 +95,6 @@ let
   ];
   refused = {
     vpnEgress = "the VPN egress (gluetun, its kill switch) runs only in a Kubernetes pod: natively the app's traffic would go out directly. Keep the app on Kubernetes";
-    routeRules = "full HTTPRoute rules need the Kubernetes gateway: use responseHeaders, or keep the app on Kubernetes";
     sidecars = "more containers are Kubernetes containers: use nixlab.composeApp (its other services run next to the app natively), or another nixlab.app";
     extraResources = "these are Kubernetes objects";
     extraVolumes = "Kubernetes volumes: natively, data goes in state";
@@ -105,7 +104,6 @@ let
     mounts = "volumes are state natively";
     storage = "nixlab.app's volumes are state";
     container = "it's a Kubernetes container's fields";
-    auth = "the login runs in the Kubernetes gateway: keep the app on Kubernetes, or reach it over the VPN only";
   };
   # Values that mean nothing natively are fine: anything else isn't.
   noop = {
@@ -122,7 +120,7 @@ let
         else
           "${k} is for a container (image): with a NixOS module, set its equivalent in the module (e.g. systemd.services.<name>.serviceConfig: MemoryMax, CPUQuota, User, DeviceAllow)"
       )
-    else if k == "responseHeaders" then
+    else if k == "responseHeaders" || k == "routeRules" then
       null
     else if noop ? ${k} then
       (
@@ -152,4 +150,7 @@ in
     ++ lib.concatMap (h: map (n: "--add-host=${n}:${h.ip}") h.hostnames) hostAliases;
   owner = args.runAsUser or null;
   responseHeaders = args.responseHeaders or { };
+  # (Served by Kubernetes' gateway, or by Caddy as far as it can:
+  # core/gateway/rules.nix.)
+  routeRules = args.routeRules or null;
 }

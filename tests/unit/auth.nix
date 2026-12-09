@@ -4,7 +4,9 @@
   is,
   labs,
   lib,
+  master,
   mkTestLab,
+  nativeApp,
   refused,
   variants,
   whoamiApp,
@@ -24,6 +26,32 @@
       );
       traefik = env.applications.traefik.helm.releases.traefik.values;
       rendersWith = changes: !(refused (lib.recursiveUpdate variants.auth { overrides = changes; }));
+
+      # Without Kubernetes: a native app behind the login, one without.
+      nativeLab =
+        changes:
+        mkTestLab (
+          lib.recursiveUpdate {
+            overrides = {
+              kubernetes.enable = false;
+              nodes.tmaster.address = "192.168.1.10";
+              auth.allowedEmails = [ "alice@example.com" ];
+            };
+            extraAppModules = [
+              (
+                { lib, nixlab, ... }:
+                lib.mkMerge [
+                  (nativeApp nixlab "private" 8080 { auth = true; })
+                  (nativeApp nixlab "public" 8081 { })
+                ]
+              )
+            ];
+          } changes
+        );
+      native = nativeLab { };
+      nm = master native;
+      site = host: nm.services.caddy.virtualHosts."${host}.yourdomain.example.com".extraConfig;
+      failing = cfg: map (a: a.message) (lib.filter (a: !a.assertion) cfg.assertions);
     in
     expect "auth" [
       (is (
@@ -129,6 +157,76 @@
             ];
           } == "public"
       ) "the login (login.<domain>) is lan while every protected app is, public once one is public")
+
+      # Natively.
+      (is (
+        lib.hasInfix "forward_auth 127.0.0.1:4180 {" (site "private")
+        && !(lib.hasInfix "forward_auth" (site "public"))
+        && lib.hasInfix "reverse_proxy 127.0.0.1:4180" (site "login")
+      ) "natively Caddy asks the login before the protected app only; the login has a site of its own")
+      (is
+        (
+          nm.services.oauth2-proxy.enable
+          && nm.services.oauth2-proxy.email.addresses == "alice@example.com\n"
+          && nm.services.oauth2-proxy.email.domains == [ ]
+          && nm.services.oauth2-proxy.provider == "github"
+          && nm.services.oauth2-proxy.cookie.domain == ".yourdomain.example.com"
+          && nm.services.oauth2-proxy.extraConfig.whitelist-domain == ".yourdomain.example.com"
+          && nm.services.oauth2-proxy.upstream == [ "static://202" ]
+          && nm.services.oauth2-proxy.httpAddress == "http://127.0.0.1:4180"
+        )
+        "natively oauth2-proxy on the gateway's node, as on Kubernetes: one session for every app, only the allowed emails"
+      )
+      (is (
+        nm.sops.secrets.nixlab-oauth2-proxy-client-secret.key == "stringData/client-secret"
+        && lib.hasSuffix "/auth/oauth2-proxy.yaml" (
+          toString nm.sops.secrets.nixlab-oauth2-proxy-cookie-secret.sopsFile
+        )
+        && lib.hasInfix "OAUTH2_PROXY_CLIENT_SECRET=" nm.sops.templates."nixlab-oauth2-proxy.env".content
+        && lib.elem {
+          file = "auth/oauth2-proxy";
+          keys = [
+            "client-id"
+            "client-secret"
+            "cookie-secret"
+          ];
+        } (map (x: { inherit (x) file keys; }) native.nixidyEnv.config.nixlab.secrets.declared)
+      ) "natively its credentials from the same Secret, declared for nixlab secrets")
+      (is (
+        failing nm == [ ]
+        && lib.any (lib.hasInfix "auth.allowedEmails is empty") (
+          failing (
+            master (nativeLab {
+              overrides.auth.allowedEmails = [ ];
+            })
+          )
+        )
+        && lib.any (lib.hasInfix "needs auth.oidcIssuer") (
+          failing (
+            master (nativeLab {
+              overrides.auth.provider = "oidc";
+            })
+          )
+        )
+      ) "natively, as on Kubernetes: nobody allowed, or OIDC without its issuer, is refused")
+      (is (refused {
+        overrides = {
+          kubernetes.enable = false;
+          vpn.enable = true;
+        };
+        extraAppModules = [
+          (
+            { nixlab, ... }:
+            nativeApp nixlab "vpnonly" 8080 {
+              auth = true;
+              exposure = "vpn";
+            }
+          )
+        ];
+      }) "a VPN-only native app can't be behind the login (it doesn't go through it)")
+      (is (
+        !(master labs.no-kubernetes).services.oauth2-proxy.enable
+      ) "natively without auth apps: no login")
     ];
 
 }

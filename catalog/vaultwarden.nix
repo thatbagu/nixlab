@@ -1,7 +1,6 @@
-{ lib, ... }:
+{ lib, images, ... }:
 
 let
-  inherit (import ../lib/images.nix { inherit lib; }) images;
   port = 8222;
   # Its data: /var/lib/vaultwarden natively is /data in its image.
   stateMap."/var/lib/vaultwarden" = "/data";

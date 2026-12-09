@@ -146,6 +146,23 @@
       (is
         (
           let
+            names = l: host: map (i: i.name) l.nixosConfigurations.${host}.config.services.k3s.images;
+            has = l: host: lib.elem "jellyfin.tar.gz" (names l host);
+            pinned =
+              node: lib.recursiveUpdate variants.catalog-k8s { overrides.apps.jellyfin = { inherit node; }; };
+            onWorker = mkTestLab (pinned "tworker");
+          in
+          has lab "tmaster"
+          && has lab "tworker"
+          && has onWorker "tworker"
+          && !(has onWorker "tmaster")
+          && refused (pinned "nope")
+        )
+        "a NixOS image is loaded on the nodes that can run it: every node when it isn't pinned, only its node when it is (apps.<name>.node naming no node is refused)"
+      )
+      (is
+        (
+          let
             imageOf =
               l:
               builtins.unsafeDiscardStringContext
