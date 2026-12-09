@@ -1,6 +1,10 @@
-# NixOS VM test of single sign-on, end to end, with two machines: the real
-# master configuration (VPN, cert-manager, Dex) and a separate WireGuard
-# client, "alice". Checks that:
+# NixOS VM test of single sign-on and the VPN pod, end to end, with three
+# machines: the real master configuration (VPN, cert-manager, Dex), a
+# WireGuard client, "alice" (admin), and another, "visitor", bob's device
+# (a group of his own allowed one LAN address, "the printer"). Machines are
+# numbered by name: client .1 (also the LAN's DNS server, upstreamDns, and
+# the printer, .250, and a LAN host outside bob's group, .251), tmaster .2,
+# visitor .3. Checks that:
 # - alice gets signed in over the VPN with no password or prompt: a real OIDC
 #   authorization-code login against https://auth.<domain> returns an ID
 #   token for "alice"
@@ -11,6 +15,11 @@
 # - pods reach the provider at auth.<domain> (the cluster DNS rewrite)
 # - a confidential client (sso.clients without public) signs in with its
 #   generated secret, delivered to Dex and to its namespace, and not without
+# - the pod's per-peer firewall, peer to peer: alice (admin) reaches bob's
+#   device (ping, and a TCP connection to a port it listens on: his replies
+#   pass); bob can't start anything to alice; bob gets DNS from the DNS
+#   server and reaches his group's network, the printer, and nothing else on
+#   the LAN (another host, the DNS server beyond port 53)
 {
   allPodsReady,
   pkgs,
@@ -25,8 +34,16 @@
 let
   inherit (pkgs) lib;
   lab = mkVmLab {
-    overrides = ssoVmOverrides;
+    # bob (tests/labs.nix) in a group allowed only the printer.
+    overrides = lib.recursiveUpdate ssoVmOverrides {
+      vpn.groups.visitors.allowedNetworks = [ "${printer}/32" ];
+      wireguardUsers.bob.group = "visitors";
+    };
   };
+  # On the client's LAN interface (added by the test): bob's group's one
+  # network, and a LAN host outside it.
+  printer = "192.168.1.250";
+  nas = "192.168.1.251";
   domain = "yourdomain.example.com";
   authHost = "auth.${domain}";
 
@@ -114,6 +131,57 @@ mkVmTest {
       environment.systemPackages = [
         oidcLogin
         pkgs.iputils
+        pkgs.curl
+      ];
+      # The LAN's DNS server (upstreamDns, 192.168.1.1: the VPN's DNS without
+      # Pi-hole), answering one name.
+      services.dnsmasq = {
+        enable = true;
+        resolveLocalQueries = false;
+        settings = {
+          no-resolv = true;
+          address = "/printer.lan/${printer}";
+        };
+      };
+      networking.firewall.allowedUDPPorts = [ 53 ];
+      networking.firewall.allowedTCPPorts = [ 53 ];
+    };
+
+  # bob's device (tests/labs.nix: 10.0.100.3; its key's public half is bob's
+  # in wireguard-secrets), listening on port 8080. Its tunnel routes the VPN
+  # and the three LAN addresses it tries (not the server's: that's its
+  # endpoint).
+  extraNodes.visitor =
+    { nodes, ... }:
+    {
+      networking.wg-quick.interfaces.wg0 = {
+        address = [ "10.0.100.3/32" ];
+        privateKeyFile = "${./wg-client2-test.key}";
+        peers = [
+          {
+            publicKey = serverPublicKey;
+            endpoint = "${nodes.tmaster.networking.primaryIPAddress}:51820";
+            allowedIPs = [
+              "10.0.100.0/24"
+              "192.168.1.1/32"
+              "${printer}/32"
+              "${nas}/32"
+            ];
+            persistentKeepalive = 5;
+          }
+        ];
+      };
+      systemd.services.hello = {
+        wantedBy = [ "multi-user.target" ];
+        serviceConfig = {
+          DynamicUser = true;
+          ExecStart = "${pkgs.busybox}/bin/httpd -f -p 8080 -h ${pkgs.writeTextDir "index.html" "bob here"}";
+        };
+      };
+      networking.firewall.allowedTCPPorts = [ 8080 ];
+      environment.systemPackages = [
+        pkgs.iputils
+        pkgs.dig
       ];
     };
 
@@ -238,6 +306,70 @@ mkVmTest {
         }
       ];
     }
+    {
+      name = "bob connects to the VPN";
+      steps = [
+        {
+          on = "client";
+          desc = "the printer and a LAN host outside bob's group, on the client's LAN interface";
+          succeed = "ip addr add ${printer}/32 dev eth1 && ip addr add ${nas}/32 dev eth1";
+        }
+        {
+          on = "visitor";
+          waitForUnit = "wg-quick-wg0.service";
+        }
+        {
+          on = "visitor";
+          desc = "bob reaches the VPN server (the pod's Caddy: INPUT, not the per-peer chain)";
+          waitUntil = "ping -c1 -W2 10.0.100.1";
+          timeout = 300;
+        }
+      ];
+    }
+    {
+      name = "the VPN pod's firewall, peer to peer";
+      steps = [
+        {
+          on = "client";
+          desc = "alice (admin) reaches bob's device, and gets its replies";
+          waitUntil = "ping -c1 -W2 10.0.100.3";
+          timeout = 60;
+        }
+        {
+          on = "client";
+          desc = "...over TCP too: a port bob listens on answers";
+          waitUntil = "[ \"$(curl -s --max-time 5 http://10.0.100.3:8080/)\" = 'bob here' ]";
+          timeout = 60;
+        }
+        {
+          on = "visitor";
+          desc = "bob can't start anything to alice";
+          fail = "ping -c3 -W2 10.0.100.2";
+        }
+        {
+          on = "visitor";
+          desc = "bob gets DNS from the VPN's DNS server, over UDP and TCP";
+          waitUntil = "[ \"$(dig +short +time=3 +tries=2 @192.168.1.1 printer.lan)\" = ${printer} ] && [ \"$(dig +short +tcp +time=3 +tries=2 @192.168.1.1 printer.lan)\" = ${printer} ]";
+          timeout = 60;
+        }
+        {
+          on = "visitor";
+          desc = "...and nothing else from that host";
+          fail = "ping -c3 -W2 192.168.1.1";
+        }
+        {
+          on = "visitor";
+          desc = "bob reaches his group's network, the printer";
+          waitUntil = "ping -c1 -W2 ${printer}";
+          timeout = 60;
+        }
+        {
+          on = "visitor";
+          desc = "...and no other LAN host";
+          fail = "ping -c3 -W2 ${nas}";
+        }
+      ];
+    }
   ];
 
   onFailure = [
@@ -245,6 +377,12 @@ mkVmTest {
       on = "client";
       cmd = "wg show; getent hosts tmaster; ip route";
     }
+    {
+      on = "visitor";
+      cmd = "wg show; ip route; systemctl status hello --no-pager | tail -5";
+    }
+    "${k} -n wireguard-system exec deploy/wireguard -c wireguard -- iptables -S FORWARD"
+    "${k} -n wireguard-system exec deploy/wireguard -c wireguard -- iptables -L NIXLAB-WG-PEERS -v -n"
     "${k} -n wireguard-system exec deploy/wireguard -c wireguard -- wg show"
     "${k} -n wireguard-system logs deploy/wireguard -c wireguard --tail=80"
     "${k} -n wireguard-system logs deploy/wireguard -c setup-config --tail=20"

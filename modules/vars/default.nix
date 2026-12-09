@@ -18,6 +18,7 @@
 }:
 
 let
+  strings = import ../../lib/strings.nix { inherit lib; };
   nixlabCatalog = (import ../../lib { inherit lib extraCatalog; }).catalog.entries;
 
   # Typed settings given again (mkTools with a lab's userVars) evaluate to
@@ -169,7 +170,7 @@ let
       free = if freeform == null then null else inspect freeform;
       names = lib.attrNames options;
       known = lib.filter (n: !(options.${n}.internal or false)) names;
-      near = s: lib.filter (d: lib.strings.levenshteinAtMost 2 s d) known;
+      near = strings.near known;
     in
     path: v:
     let
@@ -317,7 +318,12 @@ in
   warnings =
     map (
       k:
-      "vars.nix: \"${k}\" isn't a nixlab setting (a typo? see the Settings Reference, docs/options/). For settings of your own, declare an option in extraVarsModules."
+      let
+        near = strings.near (lib.attrNames declared) k;
+      in
+      "vars.nix: \"${k}\" isn't a nixlab setting (${
+        if near != [ ] then "did you mean \"${lib.head near}\"?" else "a typo?"
+      } See the Settings Reference, docs/options/). For settings of your own, declare an option in extraVarsModules."
     ) unknown
     ++ map (
       t:

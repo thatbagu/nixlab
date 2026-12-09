@@ -57,6 +57,84 @@ let
     dir:
     "cp -r ${../../template} ../${dir} && chmod -R u+w ../${dir} && cd ../${dir} && git init -q && git add -A";
   init = env: "printf 'pw-test-1\\npw-test-1\\n' | ${env} nixlab-init";
+  # One update per app (lib/pin-owners.nix, lib/update-units.nix): a
+  # platform service's chart and its image, an image nobody owns, and the
+  # parts of an update run (as list finds them) to group.
+  digest = n: "sha256:${lib.fixedWidthString 64 n ""}";
+  groupPins = pkgs.writeText "default.nix" ''
+    {
+      charts."longhorn/longhorn" = { repo = "https://charts.longhorn.io/"; version = "1.13.0"; };
+      images = {
+        longhornio-longhorn-ui = { from = "chart:longhorn/longhorn"; ref = "docker.io/longhornio/longhorn-ui:v1.13.0@${digest "1"}"; };
+        mine = "docker.io/me/mine:1@${digest "2"}";
+        test-alpine = { from = "test"; ref = "docker.io/library/alpine:3.22"; };
+      };
+    }
+  '';
+  groupParts = pkgs.writeText "parts.tsv" (
+    lib.concatMapStrings (p: lib.concatStringsSep "\t" p + "\n") [
+      [
+        "chart"
+        "charts"
+        "longhorn/longhorn"
+        "chart:longhorn/longhorn"
+        "chart longhorn/longhorn 1.13.0 → 1.13.1"
+      ]
+      [
+        "chart-image"
+        "images"
+        "longhornio-longhorn-ui"
+        "chart-image:longhornio-longhorn-ui"
+        "chart image longhorn-ui (new digest)"
+      ]
+      [
+        "chart-major"
+        "charts"
+        "longhorn/longhorn"
+        "chart-major:longhorn/longhorn"
+        "chart longhorn/longhorn 1.13.0 → 2.0.0 (major)"
+      ]
+      [
+        "image"
+        "images"
+        "mine"
+        "image:docker.io/me/mine:1"
+        "image docker.io/me/mine:1 (new digest)"
+      ]
+      [
+        "image-tag"
+        "images"
+        "mine"
+        "image-tag:docker.io/me/mine:1"
+        "image docker.io/me/mine 1 → 1.1"
+      ]
+      [
+        "input"
+        "-"
+        "nixpkgs"
+        "input:nixpkgs"
+        "nixpkgs"
+      ]
+    ]
+  );
+  unitIs =
+    id: jq:
+    "jq -e --arg id '${id}' '[.[] | select(.id == $id)] | length == 1 and (.[0] | ${jq})' ../units.json >/dev/null";
+  renovateWithMarkers = pkgs.writeText "renovate.json5" ''
+    {
+      extends: ["github>thatbagu/nixlab//renovate/default.json5"],
+      packageRules: [
+        { matchPackageNames: ["mine"], enabled: false },
+        // BEGIN nixlab update groups: written by `nix run .#fix` (one update per app); don't edit
+        // END nixlab update groups
+      ],
+    }
+  '';
+  renovateBare = pkgs.writeText "renovate.json5" ''
+    {
+      extends: ["github>thatbagu/nixlab//renovate/default.json5"],
+    }
+  '';
   dbSecrets = lib.getExe databaseTools.secrets;
 in
 {
@@ -201,7 +279,7 @@ in
       }
       {
         desc = "init chose Renovate for updates (no terminal: the default), and dropped the weekly workflow";
-        succeed = "test -f renovate.json5 && test -f .github/workflows/renovate.yml && ! test -f .github/workflows/update.yml";
+        succeed = "test -f renovate.json5 && test -f .github/workflows/renovate.yml && test -f .github/workflows/renovate-fix.yml && ! test -f .github/workflows/update.yml";
       }
       {
         desc = "re-running init changes nothing";
@@ -258,6 +336,16 @@ in
       {
         desc = "update: a newer image tag of the same shape";
         succeed = "[ \"$(printf '17.11-alpine\\n17.12-alpine\\n18.6-alpine\\n18.6\\n18-alpine\\nlatest\\n' | nixlab-update _newer-tag 17.11-alpine)\" = 18.6-alpine ] && [ \"$(printf 'v3.14.0-alpine\\nv3.14.0\\n3.15.0-alpine\\n' | nixlab-update _newer-tag v3.13.3-alpine)\" = v3.14.0-alpine ]";
+      }
+      {
+        desc = "update: a newer image tag in the same major version, and a new major one apart";
+        succeed = lib.concatStringsSep " && " [
+          "tags='17.11-alpine\\n17.12-alpine\\n18.6-alpine\\n18.6\\nlatest\\n'"
+          "[ \"$(printf \"$tags\" | nixlab-update _newer-tag 17.11-alpine same)\" = 17.12-alpine ]"
+          "[ \"$(printf \"$tags\" | nixlab-update _newer-tag 17.11-alpine major)\" = 18.6-alpine ]"
+          "[ -z \"$(printf '17.11-alpine\\n17.12-alpine\\n' | nixlab-update _newer-tag 17.11-alpine major)\" ]"
+          "[ \"$(printf 'v1.2.0\\nv1.3.0\\nv2.0.0\\n' | nixlab-update _newer-tag v1.2.0 same)\" = v1.3.0 ]"
+        ];
       }
       # Nothing to test never passes: an empty list means apply couldn't tell.
       {
@@ -348,6 +436,41 @@ in
           "[ \"$(cat a b)\" = \"$(printf '2\\n2')\" ]"
           "! nixlab-update _cherry-pick three && git diff --quiet && git diff --cached --quiet && [ \"$(cat a)\" = 2 ]"
           "[ \"$(git rev-list --count HEAD)\" = 3 ]"
+        ];
+      }
+
+      # One update per app: a chart's bump and its image's new digest are one
+      # update (merged by itself when its tests pass), its new major version
+      # another (never merged by itself); an image nobody owns is updates of
+      # its own (its digest, its new tag), and so is a flake input.
+      {
+        desc = "update: one update per app, majors and new tags apart, nobody's pins on their own";
+        succeed = lib.concatStringsSep " && " [
+          "git init -q grp && cd grp && touch flake.nix vars.nix && mkdir pins && cp ${groupPins} pins/default.nix"
+          "NIX_CONFIG='experimental-features = nix-command' nixlab-update _group < ${groupParts} > ../units.json"
+          (unitIs "update:platform/longhorn" ''.automerge and (.parts | sort) == ["chart-image:longhornio-longhorn-ui", "chart:longhorn/longhorn"] and (.title | startswith("platform/longhorn: "))'')
+          (unitIs "major:platform/longhorn" ''(.automerge | not) and .parts == ["chart-major:longhorn/longhorn"]'')
+          (unitIs "image:docker.io/me/mine:1" ''.automerge and .parts == ["image:docker.io/me/mine:1"] and .title == "image docker.io/me/mine:1 (new digest)"'')
+          (unitIs "image-tag:docker.io/me/mine:1" "(.automerge | not)")
+          (unitIs "input:nixpkgs" ".automerge")
+          "[ \"$(jq length ../units.json)\" = 5 ]"
+        ];
+      }
+      # fix writes Renovate's groups into renovate.json5 (between the markers,
+      # leaving your own rules), the same groups; again, nothing changes; a
+      # config without packageRules gets them.
+      {
+        desc = "fix: Renovate's groups in renovate.json5, from the same ownership";
+        succeed = lib.concatStringsSep " && " [
+          "cd grp && cp ${renovateWithMarkers} renovate.json5 && chmod u+w renovate.json5"
+          "NIX_CONFIG='experimental-features = nix-command' nixlab-update _renovate-groups 2>/dev/null"
+          "grep -qF 'groupSlug: \"platform-longhorn\",' renovate.json5"
+          "grep -qF 'matchDepNames: [\"docker.io/longhornio/longhorn-ui\", \"longhorn\"],' renovate.json5"
+          "grep -qF 'groupSlug: \"platform-longhorn-new-versions\",' renovate.json5"
+          "! grep -q 'me/mine' renovate.json5 && grep -qF 'matchPackageNames: [\"mine\"]' renovate.json5"
+          "cp renovate.json5 ../once.json5 && NIX_CONFIG='experimental-features = nix-command' nixlab-update _renovate-groups 2>/dev/null && cmp renovate.json5 ../once.json5"
+          "cp ${renovateBare} renovate.json5 && chmod u+w renovate.json5 && NIX_CONFIG='experimental-features = nix-command' nixlab-update _renovate-groups 2>/dev/null"
+          "grep -q '^  packageRules: \\[$' renovate.json5 && grep -qF 'groupSlug: \"platform-longhorn\",' renovate.json5 && tail -1 renovate.json5 | grep -qx '}'"
         ];
       }
 

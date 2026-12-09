@@ -40,12 +40,16 @@ let
   renderImports = ''
     (import ./modules/k8s/nixidy.nix {
       inherit lib;
-      inputs = { };
-      userVars = typed;
       vars = typed._nixlab.derived;
+      # The catalog's apps, as mkNixlab gives them (nixlab.catalogApps).
+      nixlab.catalogApps = import ./modules/apps/catalog.nix {
+        inherit lib;
+        userVars = typed;
+      };
+      # What's left unfinished, as mkNixlab finds it (nixlab.unfinished).
+      nixlab.unfinished = import ./lib/build/unfinished.nix { inherit lib; };
       config = { };
       appsDir = null;
-      extraCatalog = null;
     }).imports'';
   # pins/default.nix in its one layout (the pins-layout check's logic).
   pinsLayout = ''

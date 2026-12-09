@@ -1,16 +1,15 @@
-# Special arguments (from mkNixlab, lib/build/mk-nixlab.nix): userVars
-# (vars.nix), vars (what nixlab derives from it: modules/vars/derived.nix),
-# appsDir (apps/), extraAppModules (more app modules, e.g. tests),
-# extraCatalog (your catalog entries).
+# Special arguments (from mkNixlab, lib/build/mk-nixlab.nix): vars (what
+# nixlab derives from vars.nix: modules/vars/derived.nix), nixlab (lib/, with
+# the catalog's apps: catalogApps, and the platform services `nix run .#new`
+# left to fill in: unfinished), appsDir (apps/), extraAppModules (more app
+# modules, e.g. tests).
 {
   lib,
-  inputs,
-  userVars,
   vars,
+  nixlab,
   config,
   appsDir,
   extraAppModules ? [ ],
-  extraCatalog,
   ...
 }:
 
@@ -70,22 +69,14 @@ let
       ) (builtins.readDir appsDir)
     )
   );
-  # The catalog's apps turned on in vars.nix (apps.<name>.enable).
-  catalog = import ../apps/catalog.nix {
-    inherit lib userVars extraCatalog;
-    nixpkgs = inputs.nixpkgs.narHash or "";
-  };
+  # The catalog's apps turned on in vars.nix (apps.<name>.enable): mkNixlab
+  # evaluates them once for the lab (a special argument, so imports can use
+  # it).
+  catalog = nixlab.catalogApps;
   # A platform service `nix run .#new` wrote, and its switch, are refused
-  # until they're filled in, naming what's left (lib/todo.nix).
-  unfinished = (import ../../lib/todo.nix { inherit lib; }).unfinished {
-    root = ../..;
-    paths = [
-      ./platform
-      ../vars/options.nix
-      ../vars/derived.nix
-    ];
-    doc = "docs/developing.md, Adding a platform service";
-  };
+  # until they're filled in, naming what's left: mkNixlab finds them
+  # (lib/build/unfinished.nix).
+  inherit (nixlab) unfinished;
 in
 
 # nixidy environment for the homelab cluster. Each module defines its own
@@ -258,16 +249,26 @@ in
   # its app: each engine says how (gitops/<engine>). The Gateway lives in its
   # implementation's app (traefik or cilium-gateway): switching
   # implementations (ingress.implementation) hands it over in place, with
-  # its certificates, instead of deleting it with the old app. Argo CD's
-  # annotation is always there (it predates the engines and does nothing
-  # without Argo CD).
+  # its certificates, instead of deleting it with the old app. The Gateway
+  # API's admission policy and its binding (its install, pins/gateway-api.yaml)
+  # stay with the CRDs they guard. Argo CD's annotation is always there (it
+  # predates the engines and does nothing without Argo CD).
   nixidy.objectTransforms.protect-stateful = {
-    match.kind = [
-      "PersistentVolumeClaim"
-      "CustomResourceDefinition"
-      "Namespace"
-      "Gateway"
-    ];
+    match =
+      obj:
+      lib.elem obj.kind [
+        "PersistentVolumeClaim"
+        "CustomResourceDefinition"
+        "Namespace"
+        "Gateway"
+      ]
+      || (
+        lib.elem obj.kind [
+          "ValidatingAdmissionPolicy"
+          "ValidatingAdmissionPolicyBinding"
+        ]
+        && obj.metadata.annotations or { } ? "gateway.networking.k8s.io/bundle-version"
+      );
     # (Not the lan apps' Gateway, Cilium's only: it goes with its app.)
     update =
       obj:
