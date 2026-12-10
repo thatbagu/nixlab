@@ -43,63 +43,79 @@ let
   # Without Argo CD: one manifest per app for k3s' auto-deploy directory, in
   # the order Argo CD would apply it (namespace, CRDs, the rest). k3s applies
   # them, re-applies on change and retries until what they need exists.
-  # The apps k3s deploys from its manifests directory (all but nixidy's own
-  # entries: the app-of-apps and its bootstrap).
-  deployed = attrNames (
-    removeAttrs nixidyEnv.config.applications [
-      "apps"
-      "__bootstrap"
-    ]
-  );
+  # An app with a takeover (its data restored before its workload exists:
+  # <app>-handover, modules/k8s/handover.nix) isn't among them: its manifest
+  # is written by nixlab-handover-gate-<app> once that's done (gated), and
+  # neither is its takeover's: the gate applies it itself, so a takeover
+  # deleted while the app ran natively is made again (k3s doesn't apply a
+  # manifest again whose content it has applied before).
+  renderedApps = removeAttrs nixidyEnv.config.applications [
+    "apps"
+    "__bootstrap"
+  ];
+  deployed = attrNames renderedApps;
   # The first app, by name, of those in namespace `ns` (it writes the
-  # namespace when no app declares it as an object).
+  # namespace when no app declares it as an object): a gated app's takeover
+  # (applied first, by the gate below, before the app's own manifest exists)
+  # before any other app of its namespace, so the namespace is there when
+  # the gate applies it.
   ownerOf =
-    ns: head (sort lessThan (filter (n: nixidyEnv.config.applications.${n}.namespace == ns) deployed));
-  appManifests =
-    mapAttrs'
-      (
-        name: app:
-        nameValuePair "nixlab-${name}" {
-          source = pkgs.runCommand "nixlab-${name}.yaml" { } ''
-            dir=${nixidyEnv.environmentPackage}/${name}
-            {
-              # The namespace, unless an app of the render declares it as an
-              # object (nixlab-secrets', with VolSync's privileged-movers
-              # annotation, say): then that app's manifest is its one owner.
-              # Two manifests with one Namespace would overwrite each other,
-              # the last applied winning, and a bare one drops the annotation.
-              # A namespace several apps share (metallb and metallb-config) is
-              # written by the first of them only, by name.
-              if ${boolToString (ownerOf app.namespace == name)} && ! ls ${
-                concatMapStringsSep " " (n: "${nixidyEnv.environmentPackage}/${n}") deployed
-              } 2>/dev/null | grep -qx ${escapeShellArg "Namespace-${app.namespace}.yaml"}; then
-              printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' ${escapeShellArg app.namespace}
-              # nixlab's (leftovers.nix), unless it's one of Kubernetes' own.
-              ${optionalString (!elem app.namespace leftovers.systemNamespaces) (
-                "echo '  labels:'\n"
-                + concatStrings (mapAttrsToList (k: v: "echo '    ${k}: ${v}'\n") leftovers.namespaceLabels)
-              )}
-              fi
-              for f in "$dir"/CustomResourceDefinition-*.yaml; do [ -e "$f" ] && { echo ---; cat "$f"; }; done
-              for f in "$dir"/*.yaml; do
-                [ -e "$f" ] || continue
-                case "$f" in */CustomResourceDefinition-*) continue ;; esac
-                # Charts' test hooks (helm test): Argo CD skips them, so does this.
-                grep -q 'helm.sh/hook: test' "$f" && continue
-                echo ---; cat "$f"
-              done
-            } > $out
-            ${optionalString cfg.stripImageDigests "sed -i -E 's/@sha256:[0-9a-f]{64}//' $out"}
-          '';
-          # nixidy's own entries: the app-of-apps (Argo CD Application objects) and its bootstrap.
-        }
-      )
-      (
-        removeAttrs nixidyEnv.config.applications [
-          "apps"
-          "__bootstrap"
-        ]
-      );
+    ns:
+    let
+      inNs = filter (n: renderedApps.${n}.namespace == ns) deployed;
+      takeovers = filter (n: hasSuffix "-handover" n) inNs;
+    in
+    head (sort lessThan (if takeovers != [ ] then takeovers else inNs));
+  gated = filterAttrs (n: _: renderedApps ? "${n}-handover") renderedApps;
+  manifestOf =
+    name: app:
+    pkgs.runCommand "nixlab-${name}.yaml" { } ''
+      dir=${nixidyEnv.environmentPackage}/${name}
+      {
+        # The namespace, unless an app of the render declares it as an
+        # object (nixlab-secrets', with VolSync's privileged-movers
+        # annotation, say): then that app's manifest is its one owner.
+        # Two manifests with one Namespace would overwrite each other,
+        # the last applied winning, and a bare one drops the annotation.
+        # A namespace several apps share (metallb and metallb-config) is
+        # written by the first of them only, by name.
+        if ${boolToString (ownerOf app.namespace == name)} && ! ls ${
+          concatMapStringsSep " " (n: "${nixidyEnv.environmentPackage}/${n}") deployed
+        } 2>/dev/null | grep -qx ${escapeShellArg "Namespace-${app.namespace}.yaml"}; then
+        printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' ${escapeShellArg app.namespace}
+        # nixlab's (leftovers.nix), unless it's one of Kubernetes' own.
+        ${optionalString (!elem app.namespace leftovers.systemNamespaces) (
+          "echo '  labels:'\n"
+          + concatStrings (mapAttrsToList (k: v: "echo '    ${k}: ${v}'\n") leftovers.namespaceLabels)
+        )}
+        fi
+        for f in "$dir"/CustomResourceDefinition-*.yaml; do [ -e "$f" ] && { echo ---; cat "$f"; }; done
+        for f in "$dir"/*.yaml; do
+          [ -e "$f" ] || continue
+          case "$f" in */CustomResourceDefinition-*) continue ;; esac
+          # Charts' test hooks (helm test): Argo CD skips them, so does this.
+          grep -q 'helm.sh/hook: test' "$f" && continue
+          echo ---; cat "$f"
+        done
+      } > $out
+      ${optionalString cfg.stripImageDigests "sed -i -E 's/@sha256:[0-9a-f]{64}//' $out"}
+    '';
+  # (nixidy's own entries, the app-of-apps and its bootstrap, aren't apps.)
+  appManifests = mapAttrs' (
+    name: app: nameValuePair "nixlab-${name}" { source = manifestOf name app; }
+  ) (removeAttrs renderedApps (attrNames gated ++ map (n: "${n}-handover") (attrNames gated)));
+  manifestDir = "/var/lib/rancher/k3s/server/manifests";
+  # A gated app's takeover Job (its <app>-handover app's).
+  restoreJobOf =
+    name:
+    let
+      h = renderedApps."${name}-handover";
+      job = findFirst (o: o.kind == "Job") null h.objects;
+    in
+    {
+      inherit (h) namespace;
+      inherit (job.metadata) name;
+    };
   # The node's tools (nixlab <command>, or nixlab-<command>).
   appBackupTools = import ./app-backups-tools.nix { inherit pkgs; };
   nodeCommands =
@@ -360,6 +376,80 @@ in
 
       # No GitOps: k3s deploys nixlab's manifests from its auto-deploy directory.
       services.k3s.manifests = mkIf (!derived.layers.gitops) appManifests;
+    }
+
+    {
+      # ... but a gated app's (above): its gate applies its takeover's
+      # manifest, and puts its own there once the takeover's Job is complete, so its
+      # workload never starts before its data is in place (and never empty
+      # while it's elsewhere). Until then k3s keeps the manifest it had
+      # (e.g. the retire step's, while it ran natively). A new manifest
+      # (restartTriggers) waits for its Job again; a done one goes at once.
+      # (Not a oneshot: a switch doesn't wait for it.)
+      systemd.services = mkIf (!derived.layers.gitops) (
+        mapAttrs' (
+          name: app:
+          let
+            job = restoreJobOf name;
+            manifest = manifestOf name app;
+            takeover = manifestOf "${name}-handover" renderedApps."${name}-handover";
+          in
+          nameValuePair "nixlab-handover-gate-${name}" {
+            description = "nixlab: deploy ${name} once its data is taken over";
+            after = [ "k3s.service" ];
+            wants = [ "k3s.service" ];
+            wantedBy = [ "multi-user.target" ];
+            restartTriggers = [
+              manifest
+              takeover
+            ];
+            path = [ pkgs.kubectl ];
+            environment.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
+            serviceConfig = {
+              Type = "simple";
+              RemainAfterExit = true;
+              Restart = "on-failure";
+              RestartSec = 30;
+            };
+            script = ''
+              until kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
+              # (Server-side, as k3s applies: its claims and Job.)
+              until kubectl apply --server-side --field-manager=nixlab-handover --force-conflicts -f ${takeover} >/dev/null; do sleep 10; done
+              until [ "$(kubectl -n ${escapeShellArg job.namespace} get job ${escapeShellArg job.name} -o jsonpath='{.status.succeeded}' 2>/dev/null)" = 1 ]; do
+                sleep 10
+              done
+              ln -sfn ${manifest} ${manifestDir}/nixlab-${name}.yaml
+              echo "${name}'s data is taken over: its manifest is in place"
+            '';
+          }
+        ) gated
+        # An app now native whose takeover's manifest is still there (k3s
+        # doesn't delete what a removed manifest made): it goes, and its
+        # Job with it (not its claims), so a later switch back runs a new
+        # takeover instead of finding the old one done.
+        // mapAttrs' (
+          name: e:
+          nameValuePair "nixlab-handover-ungate-${name}" {
+            description = "nixlab: forget ${name}'s takeover on Kubernetes (it runs natively)";
+            after = [ "k3s.service" ];
+            wants = [ "k3s.service" ];
+            wantedBy = [ "multi-user.target" ];
+            path = [ pkgs.kubectl ];
+            environment.KUBECONFIG = "/etc/rancher/k3s/k3s.yaml";
+            serviceConfig = {
+              Type = "oneshot";
+              RemainAfterExit = true;
+              Restart = "on-failure";
+              RestartSec = 30;
+            };
+            script = ''
+              rm -f ${manifestDir}/nixlab-${name}-handover.yaml
+              until kubectl get --raw /readyz >/dev/null 2>&1; do sleep 5; done
+              kubectl -n ${escapeShellArg e.namespace} delete job -l nixlab.dev/app=${escapeShellArg name},nixlab.dev/handover=take-over --ignore-not-found
+            '';
+          }
+        ) (filterAttrs (_: e: e.runtime == "native") (nixidyEnv.config.nixlab.handovers or { }))
+      );
     }
 
     # The pod network, if k3s doesn't bring its own (Cilium, k8s/backends/network/):

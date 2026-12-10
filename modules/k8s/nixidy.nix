@@ -174,6 +174,15 @@ in
             files next to them (platform/core/secrets.nix).
           '';
         };
+        options.handoverFor = lib.mkOption {
+          type = lib.types.nullOr lib.types.str;
+          default = null;
+          description = ''
+            This app is that app's takeover (its data restored before its
+            workload exists: modules/k8s/handover.nix). Flux: that app's
+            Kustomization depends on this one, and nothing else waits for it.
+          '';
+        };
         options.syncAlone = lib.mkOption {
           type = lib.types.bool;
           default = false;
@@ -217,7 +226,11 @@ in
                 metadata.labels = leftovers.namespaceLabels;
               }
             else
-              { metadata.labels.${leftovers.appLabel} = name; };
+              # (An app's takeover's claims are the app's.)
+              {
+                metadata.labels.${leftovers.appLabel} =
+                  if config.handoverFor != null then config.handoverFor else name;
+              };
         };
       }
     )
@@ -287,13 +300,14 @@ in
   # applied, Argo CD waits for that one's health instead of failing and
   # retrying: the app, and every wave after it, stalls for good. (Flux
   # applies CRDs before the rest by itself.) A CRD with a wave of its own
-  # keeps it.
+  # keeps it. (-2: an app's takeover and claims come next, -1:
+  # modules/apps/handover/app.nix.)
   nixidy.objectTransforms.crds-first = {
     match =
       obj:
       obj.kind == "CustomResourceDefinition"
       && !(obj.metadata.annotations or { } ? "argocd.argoproj.io/sync-wave");
-    update = _: { metadata.annotations."argocd.argoproj.io/sync-wave" = "-1"; };
+    update = _: { metadata.annotations."argocd.argoproj.io/sync-wave" = "-2"; };
   };
 
   # The Helm charts' own images by digest, not only by tag: each one

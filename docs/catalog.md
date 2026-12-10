@@ -105,3 +105,18 @@ Without the privilege to make mount namespaces, systemd can't apply these unit s
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
 | [vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager, compatible with the Bitwarden apps. | native, kubernetes (image) | vpn | yes |  |
+
+
+## Data and switching
+
+Each app's data is its volumes: on Kubernetes each one is the claim `<app>-<volume>` nixlab makes (a chart is given it through one of its values), natively a path on its node; both sides back it up into the same restic repository, `<namespace>-<app>-<volume>`. When an app's `runtime` changes, its data goes along ([Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)): the side it leaves hands each volume over, the side it reaches restores it before the app starts. What an app needs beyond that is in its entry's `catalog/handover/<name>.nix` (the Overrides column), and `apps.<name>.handover` adds yours.
+
+| App | Volume | Natively | On Kubernetes | Overrides | Moves |
+|---|---|---|---|---|---|
+| forgejo | `var-lib-forgejo` (10Gi) | `/var/lib/forgejo` | `/var/lib/forgejo` |  | yes |
+| jellyfin | `var-lib-jellyfin` (10Gi) | `/var/lib/jellyfin` | `/var/lib/jellyfin` |  | yes |
+| nextcloud | `var-lib-nextcloud` (50Gi) | `/var/lib/nextcloud` | `/var/lib/nextcloud` |  | yes |
+|  | `var-lib-nextcloud-dumps` (10Gi) | `/var/lib/nextcloud-dumps` | `/var/lib/nextcloud-dumps` |  |  |
+|  | `var-lib-postgresql` (10Gi, not backed up) | `/var/lib/postgresql` | `/var/lib/postgresql` |  |  |
+| uptime-kuma | `app-data` (2Gi) | `/var/lib/uptime-kuma` | `/app/data` |  | yes |
+| vaultwarden | `data` (1Gi) | `/var/lib/vaultwarden` | `/data` |  | yes |

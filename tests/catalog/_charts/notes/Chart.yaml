@@ -1,0 +1,6 @@
+apiVersion: v2
+name: notes
+description: A test-only chart (tests/catalog/notes.nix) that mounts the claim it's given.
+type: application
+version: 0.1.0
+appVersion: "1.0"

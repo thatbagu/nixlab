@@ -466,7 +466,10 @@ let
         nixlab.app {
           name = "kuma";
           port = 3001;
-          state."/var/lib/uptime-kuma" = "1Gi";
+          volumes.var-lib-uptime-kuma = {
+            size = "1Gi";
+            native = "/var/lib/uptime-kuma";
+          };
           nixos = {
             services.uptime-kuma = {
               enable = true;
@@ -926,7 +929,10 @@ let
             name = "notes";
             port = 8080;
             image = testImages.alpine;
-            state."/data" = "1Gi";
+            volumes.data = {
+              size = "1Gi";
+              native = "/data";
+            };
             runtime = "native";
             node = "tworker";
             stateOn = "nas";
@@ -1004,7 +1010,10 @@ let
               namespace = "myapp";
               port = 8080;
               image = testImages.whoami;
-              state."/data" = "1Gi";
+              volumes.data = {
+                size = "1Gi";
+                native = "/data";
+              };
               env.WHOAMI_PORT_NUMBER = 8080;
               command = [
                 "/whoami"
@@ -1021,7 +1030,10 @@ let
             (nixlab.app {
               name = "kuma";
               port = 3001;
-              state."/var/lib/uptime-kuma" = "1Gi";
+              volumes.var-lib-uptime-kuma = {
+                size = "1Gi";
+                native = "/var/lib/uptime-kuma";
+              };
               nixos = {
                 services.uptime-kuma = {
                   enable = true;

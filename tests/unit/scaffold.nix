@@ -120,7 +120,7 @@ in
       {
         desc = "catalog-app: the build refuses the entry, naming each field left";
         succeed = ''
-          refuses 'catalog/foo-bar.nix: fill in port, stateMap, meta.category, meta.description' ${nixEval "nl.catalog.entries.foo-bar.meta"}
+          refuses 'catalog/foo-bar.nix: fill in port, volumes, meta.category, meta.description' ${nixEval "nl.catalog.entries.foo-bar.meta"}
           grep -qF 'kubernetes, parity (see docs/catalog-entries.md)' ../err
         '';
       }

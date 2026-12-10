@@ -4,9 +4,9 @@
 #   unit), its port on the node, its data under /var/lib/nixlab/<app>;
 # - its data kept across reboots (the root is wiped at boot) and, with
 #   per-app backups on, restic into the same S3 target as Kubernetes apps'
-#   volumes, in the same repositories: one per state path, named after its
-#   volume on Kubernetes (<repo>/<namespace>-<app>-<path as name>, the
-#   catalog's stateMap giving that path). The app stops while it's backed
+#   volumes, in the same repositories: one per volume, named after it
+#   (<repo>/<namespace>-<app>-<volume>, as its claim on Kubernetes). The app
+#   stops while it's backed
 #   up. Data on the NAS (stateOn = "nas") isn't: the NAS's snapshots keep it;
 # - the runtime switch's node side (modules/apps/handover): for an app running
 #   here, its takeover before it starts; for an app now on Kubernetes whose
@@ -137,20 +137,31 @@ let
   h = nixlab.handover;
   handovers = nixidyEnv.config.nixlab.handovers or { };
   pathAsName = p: lib.replaceStrings [ "/" ] [ "-" ] (lib.removePrefix "/" p);
-  # Each app path's repository: named after its volume on Kubernetes.
+  # Each app path's repository: its volume's (repos), else named after the
+  # path.
   repoOf =
     a: path:
-    h.repoOf {
+    a.repos.${path} or (h.repoOf {
       inherit (a) namespace name;
-      path = a.stateMap.${path} or path;
-    };
+      volume = h.pathName path;
+    });
   # A Compose app's named volume's: its claim's ("<app>-<volume>").
   volumeRepoOf =
     a: source:
     h.repoOf {
       inherit (a) namespace name;
-      path = source;
+      volume = source;
     };
+  # A handed-over volume as the script takes it (modules/apps/handover
+  # script): its data directory here (dirOf its native path, its subPath
+  # in it), what its snapshot leaves out, whether it's converted.
+  handoverPath = e: dirOf: p: {
+    dir = h.under (dirOf p.native) p.subPath.native;
+    inherit (p) repo convert;
+    exclude = p.exclude ++ lib.optionals p.convert e.convert.exclude;
+  };
+  # A conversion's tools, natively.
+  convertPackages = e: lib.optionals (e.convert != null) (e.convert.packages pkgs);
   # The apps running here whose data is handed over to them (their takeover
   # runs before them).
   takeovers = lib.filter (a: backups && (handovers.${a.name}.runtime or null) == "native") mine;
@@ -424,6 +435,12 @@ in
   imports = [
     {
       assertions = [
+        {
+          assertion = (nixidyEnv.config.nixlab.chartClaimErrors or [ ]) == [ ];
+          message = "nixlab: please fix your chart apps' volumes:\n${
+            lib.concatMapStrings (e: "  - ${e}\n") (nixidyEnv.config.nixlab.chartClaimErrors or [ ])
+          }";
+        }
         {
           assertion = nixidyEnv.config.nixlab.nativeAppErrors == [ ];
           message = "nixlab: please fix your native apps:\n${
@@ -784,7 +801,8 @@ in
               path = [
                 pkgs.restic
                 pkgs.coreutils
-              ];
+              ]
+              ++ convertPackages e;
               # Never given up on: a run that fails (S3 down) or holds (its
               # data not here yet after 30 minutes: exit 4) is tried again,
               # 1 minute later, then less often (up to 15 minutes); not a
@@ -815,12 +833,14 @@ in
                 holdExit = true;
                 app = a.name;
                 inherit (e) marker oldRepo keepOldData;
-                # (One owner for the app: its first path's.)
-                owner = takeoverOwner a (lib.head a.state);
-                paths = map (p: {
-                  dir = if a.nixos == null then dataDir a p else persisted a p;
-                  repo = repoOf a p;
-                }) a.state;
+                load = if e.convert == null then "" else e.convert.load;
+                paths = map (
+                  p:
+                  handoverPath e (path: if a.nixos == null then dataDir a path else persisted a path) p
+                  // {
+                    owner = if p.owner.native != null then p.owner.native else takeoverOwner a p.native;
+                  }
+                ) e.paths;
               };
             }
           ) takeovers
@@ -840,7 +860,8 @@ in
               path = [
                 pkgs.restic
                 pkgs.coreutils
-              ];
+              ]
+              ++ convertPackages e;
               # A failed run is tried again, 30 seconds later, then less
               # often (up to 10 minutes), 5 times an hour at most; the timer
               # starts it again after that (nixlab_handover_failed meanwhile:
@@ -860,10 +881,8 @@ in
                 role = "retire";
                 app = e.name;
                 inherit (e) marker keepOldData;
-                paths = map (p: {
-                  dir = retireDir e p.native;
-                  inherit (p) repo;
-                }) e.paths;
+                dump = if e.convert == null then "" else e.convert.dump;
+                paths = map (handoverPath e (retireDir e)) e.paths;
               };
             }
           ) retirees

@@ -28,7 +28,7 @@ let
           a:
           lib.nameValuePair a.name (
             dirsOf (servicesOf (catalog.nixosOf a.name a.settings)) (
-              lib.attrNames (catalog.stateOf a.name a.settings)
+              lib.attrNames (catalog.nativePathsOf a.name a.settings)
             )
           )
         ) catalog.kubernetesApps
@@ -63,8 +63,8 @@ in
     }
     // lib.optionalAttrs withPkgs { nativeDirs = dirsOf services a.state; }
   ) config.nixlab.nativeApps;
-  # The catalog's apps (given the catalog): how each one's data goes between
-  # its runtimes (stateMap, migrate, move: modules/apps/catalog.nix handover).
+  # The catalog's apps (with userVars): how each one's data goes between
+  # its runtimes (volumes, claims, convert, move: modules/apps/catalog.nix handover).
   catalog = if catalog == null then { } else catalog.handover;
   # Apps from a Compose file (nixlab.composeApp).
   compose = config.nixlab.composeApps or [ ];

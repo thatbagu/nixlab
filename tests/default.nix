@@ -57,7 +57,8 @@ let
   # image (no longer maintained), and no Job that stays forever: each Job
   # (a CronJob's too) has ttlSecondsAfterFinished, but a chart's Helm hooks
   # (their GitOps engine deletes or keeps them on purpose:
-  # gitops/flux/app.nix). Nor a CronJob whose run can stall forever: each
+  # gitops/flux/app.nix) and an app's takeover (kept once done, so it isn't
+  # run again while the app has its volumes: modules/apps/handover/app.nix). Nor a CronJob whose run can stall forever: each
   # has activeDeadlineSeconds (with concurrencyPolicy Forbid, one hung run
   # would hold every later one). One check per variant, so no process
   # holds every render at once.
@@ -74,7 +75,7 @@ let
           if grep -Rl bitnami "$r"; then echo "Bitnami in the files above"; exit 1; fi
           forever=$(find -L "$r" -name '*.yaml' -exec yq ea --no-doc '
             select(
-              (.kind == "Job" and .metadata.annotations["helm.sh/hook"] == null and .spec.ttlSecondsAfterFinished == null)
+              (.kind == "Job" and .metadata.annotations["helm.sh/hook"] == null and .metadata.labels["nixlab.dev/handover"] != "take-over" and .spec.ttlSecondsAfterFinished == null)
               or (.kind == "CronJob" and .spec.jobTemplate.spec.ttlSecondsAfterFinished == null)
             ) | .kind + " " + .metadata.namespace + "/" + .metadata.name' {} +)
           if [ -n "$forever" ]; then printf '%s\n' "$forever" "Jobs without ttlSecondsAfterFinished (above)"; exit 1; fi

@@ -562,8 +562,9 @@
     }
     {
       # The runtime switch (modules/apps/handover): natively, the takeover's and
-      # retire step's textfile metrics; on Kubernetes, the takeover's init
-      # container (nixlab-handover) and the retire Jobs (<app>-handover-*),
+      # retire step's textfile metrics; on Kubernetes, the takeover Jobs'
+      # init container (nixlab-handover, in <app>-restore-*: before the
+      # app's workload) and the retire Jobs (<app>-handover-*),
       # from kube-state-metrics. Each alert has a rule per side, told apart
       # by its side label (the native metrics carry it too): one alert, one
       # name and labels, defined once.
@@ -591,8 +592,9 @@
             };
           }
           {
-            # On Kubernetes: the same, in the app's pod (its init container
-            # waits on); its log says why.
+            # On Kubernetes: the same, in the app's takeover Job (its init
+            # container waits on; the app's workload isn't deployed
+            # meanwhile); its log says why.
             alert = "NixlabHandoverWaiting";
             expr = ''kube_pod_init_container_status_running{container="nixlab-handover"} == 1'';
             "for" = "30m";
@@ -601,9 +603,9 @@
               side = "kubernetes";
             };
             annotations = {
-              summary = "{{ $labels.namespace }}/{{ $labels.pod }} has waited 30 minutes for its data, and doesn't start";
+              summary = "{{ $labels.namespace }}/{{ $labels.pod }} (an app's takeover) has waited 30 minutes for its data: the app doesn't start";
               description = "Why: kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} -c nixlab-handover (its native node's retire step not done: systemctl status nixlab-handover-retire-<app> there; S3 unreadable; backups but no marker). ${docs}.";
-              when = "On Kubernetes: an app's pod has waited for its data in its nixlab-handover init container, for 30 minutes.";
+              when = "On Kubernetes: an app's takeover Job has waited for its data in its nixlab-handover init container, for 30 minutes.";
             };
           }
           {
@@ -657,9 +659,9 @@
               side = "kubernetes";
             };
             annotations = {
-              summary = "{{ $labels.namespace }}/{{ $labels.pod }} doesn't start: its takeover fails (a conflict, or the restore)";
+              summary = "{{ $labels.namespace }}/{{ $labels.pod }} (an app's takeover) fails (a conflict, or the restore): the app doesn't start";
               description = "kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} -c nixlab-handover says which. Nothing was overwritten. ${docs}.";
-              when = "On Kubernetes: an app's nixlab-handover init container is crash-looping, for 5 minutes.";
+              when = "On Kubernetes: an app's takeover Job's nixlab-handover init container is crash-looping, for 5 minutes.";
             };
           }
         ];
