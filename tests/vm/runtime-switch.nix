@@ -14,6 +14,7 @@
 #   deployed (without GitOps: the master holds its manifest back), with
 #   the volume's old data set aside (keepOldData), not overwritten
 {
+  allPodsReady,
   pkgs,
   images,
   k,
@@ -183,6 +184,7 @@ mkVmTest {
         }
       ];
     }
+    (allPodsReady { })
     {
       name = "runtime = \"native\": the data goes along";
       steps = [

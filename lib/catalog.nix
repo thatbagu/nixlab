@@ -26,7 +26,9 @@ rec {
 
   # Entries from a directory (each <name>.nix, or <name>/default.nix; names
   # starting with "_" are skipped, like apps/), or an attrset of entries
-  # (each a set, a file, or a function of { lib }, as nixlab's).
+  # (each a set, a file, or a function, as nixlab's: called with what it
+  # asks for of { lib, images }, so `{ lib }:` and `{ lib, images, ... }:`
+  # both work).
   load =
     src:
     let
@@ -48,7 +50,10 @@ rec {
         let
           v = if isFile e then import e else e;
         in
-        if lib.isFunction v then v { inherit lib; } else v;
+        if lib.isFunction v then v (callArgs (lib.functionArgs v)) else v;
+      given = { inherit lib images; };
+      # (A function without a { ... } pattern gets them all.)
+      callArgs = wanted: if wanted == { } then given else builtins.intersectAttrs wanted given;
       # An entry `nix run .#new` wrote is refused until it's filled in
       # (lib/todo.nix): each `# TODO(new):` line left, and each meta field
       # still its placeholder ("TODO..."), named.

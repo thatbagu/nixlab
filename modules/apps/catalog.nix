@@ -208,6 +208,9 @@ let
     map (
       a:
       lib.nameValuePair a.name {
+        # Where it's pinned (apps.<name>.node, a hostname: the Deployment's
+        # nodeSelector), else null: the nodes that may run it load it.
+        inherit (a.settings) node;
         nixos = imageNixosOf a.name a.settings;
         tag = cat.tagOf {
           inherit (a) name;
@@ -550,8 +553,8 @@ let
         }
         // handoverArgs name app
         // lib.optionalAttrs (e.meta.health or null != null) { healthcheck = e.meta.health; }
-        # A login page in front (vars.nix auth; Kubernetes only: nixlab.app
-        # refuses it for native apps).
+        # A login page in front (vars.nix auth): the gateway's, on either
+        # runtime.
         // lib.optionalAttrs (app.auth or false) { auth = true; }
         // (
           if app.runtime == "native" then

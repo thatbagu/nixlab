@@ -91,7 +91,7 @@ Without the privilege to make mount namespaces, systemd can't apply these unit s
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [uptime-kuma](https://github.com/louislam/uptime-kuma) | Watch your sites and services, with notifications when one goes down. | native, kubernetes (NixOS image) | lan |  |  |
+| [uptime-kuma](https://github.com/louislam/uptime-kuma) | Watch your sites and services, with notifications when one goes down. Its account "admin" is made at its first start: its password is `nixlab secrets get uptime_kuma_admin_account_password` (change it in its settings after, if you like). | native, kubernetes (image) | lan |  |  |
 
 ## Privacy
 
@@ -118,5 +118,5 @@ Each app's data is its volumes: on Kubernetes each one is the claim `<app>-<volu
 | nextcloud | `var-lib-nextcloud` (50Gi) | `/var/lib/nextcloud` | `/var/lib/nextcloud` |  | yes |
 |  | `var-lib-nextcloud-dumps` (10Gi) | `/var/lib/nextcloud-dumps` | `/var/lib/nextcloud-dumps` |  |  |
 |  | `var-lib-postgresql` (10Gi, not backed up) | `/var/lib/postgresql` | `/var/lib/postgresql` |  |  |
-| uptime-kuma | `var-lib-uptime-kuma` (2Gi) | `/var/lib/uptime-kuma` | `/var/lib/uptime-kuma` |  | yes |
+| uptime-kuma | `app-data` (2Gi) | `/var/lib/uptime-kuma` | `/app/data` |  | yes |
 | vaultwarden | `data` (1Gi) | `/var/lib/vaultwarden` | `/data` |  | yes |

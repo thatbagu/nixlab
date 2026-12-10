@@ -138,7 +138,7 @@ They can be combined. See [Remote Access](./remote-access.md).
 ## Login: SSO or per-app login
 
 - **`sso.enable`:** Dex (OpenID Connect) at `auth.<domain>`, with automatic login over the VPN, for apps that speak OIDC. Kubernetes only.
-- **`auth = true`** on an app: a login page (oauth2-proxy) in front of an app that has none, through the gateway. Kubernetes only (refused for native apps).
+- **`auth = true`** on an app: a login page (oauth2-proxy) in front of an app that has none, through the gateway: Traefik on Kubernetes, Caddy without it (native apps too).
 
 See [Single Sign-On](./sso.md).
 

@@ -146,6 +146,23 @@
       (is
         (
           let
+            names = l: host: map (i: i.name) l.nixosConfigurations.${host}.config.services.k3s.images;
+            has = l: host: lib.elem "jellyfin.tar.gz" (names l host);
+            pinned =
+              node: lib.recursiveUpdate variants.catalog-k8s { overrides.apps.jellyfin = { inherit node; }; };
+            onWorker = mkTestLab (pinned "tworker");
+          in
+          has lab "tmaster"
+          && has lab "tworker"
+          && has onWorker "tworker"
+          && !(has onWorker "tmaster")
+          && refused (pinned "nope")
+        )
+        "a NixOS image is loaded on the nodes that can run it: every node when it isn't pinned, only its node when it is (apps.<name>.node naming no node is refused)"
+      )
+      (is
+        (
+          let
             imageOf =
               l:
               builtins.unsafeDiscardStringContext
@@ -288,19 +305,15 @@
         };
       refusedWith = apps: !(renders (labWith apps));
       appsData = import ../../lib/build/apps-data.nix {
-        inherit lib extraCatalog;
+        inherit lib;
         config = env;
-        userVars = typedVarsWith extraCatalog (
-          lib.recursiveUpdate baseVars {
-            apps = {
-              whoami.enable = true;
-              jellyfin = {
-                enable = true;
-                runtime = "native";
-              };
-            };
-          }
-        );
+        catalog = catalogOf {
+          whoami.enable = true;
+          jellyfin = {
+            enable = true;
+            runtime = "native";
+          };
+        };
       };
       chart = labWith {
         chartdemo = {
@@ -387,6 +400,7 @@
         && c.kinds.chartdemo == "chart"
         && c.kinds.vaultwarden == "image"
         && c.kinds.jellyfin == "nixos-image"
+        && c.kinds.uptime-kuma == "image"
         && c.kinds."telegram-proxy" == "module"
         && c.runtimesOf c.entries.chartdemo == [ "kubernetes" ]
       ) "an entry's Kubernetes side is its image, its chart, its NixOS image, or a platform module")
@@ -622,7 +636,6 @@
           "forgejo"
           "jellyfin"
           "nextcloud"
-          "uptime-kuma"
         ]
       ) "nixlab's entries without a Kubernetes side of their own")
       (is (bad == { }) "none uses a unit setting the pod can't apply: ${builtins.toJSON bad}")

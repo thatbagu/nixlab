@@ -3,6 +3,7 @@
   config,
   charts,
   vars,
+  nixlab,
   ...
 }:
 
@@ -145,7 +146,7 @@ let
       annotations."kustomize.toolkit.fluxcd.io/prune" = "disabled";
       # nixlab's: the master deletes it once no app has it and it's empty
       # (modules/nixos/cluster/leftovers.nix).
-      labels = (import ../../../../../lib/leftovers.nix).namespaceLabels;
+      labels = nixlab.leftovers.namespaceLabels;
     };
   }) namespaces;
 

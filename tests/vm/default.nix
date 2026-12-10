@@ -15,6 +15,9 @@ let
   inherit (pkgs) lib;
   # What a VM test file can ask for by name, besides tests/default.nix's.
   vmScope = {
+    # A subtest: every pod in the cluster comes up (all-pods-ready.nix), for
+    # tests whose cluster runs a whole render.
+    allPodsReady = import ./all-pods-ready.nix { inherit pkgs; };
     # The VM tests' images by group (images.nix).
     images = import ./images.nix { inherit pkgs; };
     k = "k3s kubectl";
@@ -136,6 +139,7 @@ in
   vm-tunnel = callTest ./tunnel.nix { };
   vm-native-vpn = callTest ./native-vpn.nix { };
   vm-no-kubernetes = callTest ./no-kubernetes.nix { };
+  vm-native-auth = callTest ./native-auth.nix { };
   vm-devices = callTest ./devices.nix { };
   vm-compose-native = callTest ./compose-native.nix { };
   # The app catalog, in groups (tests/vm/catalog.nix).
@@ -198,6 +202,9 @@ in
   # The catalog's Vaultwarden natively and from its image on Kubernetes,
   # switched between the two with its data (tests/vm/catalog-vaultwarden.nix).
   vm-catalog-vaultwarden = callTest ./catalog-vaultwarden.nix { };
+  # The catalog's Uptime Kuma the same way, its admin account made at the
+  # first start on each side (tests/vm/catalog-uptime-kuma.nix).
+  vm-catalog-uptime-kuma = callTest ./catalog-uptime-kuma.nix { };
   # The ready-made installer's pairing (tools/installer-pairing.nix), what
   # `nixlab start` relies on: found by mDNS, the code on screen, keys only after.
   vm-pairing = import ./pairing.nix { inherit pkgs; };

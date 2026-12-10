@@ -87,6 +87,29 @@ let
             } all use port ${k}: give each its own port, or put them on different nodes"
         ) byNodePort
       )
+    )
+    # Route rules without Kubernetes: Caddy serves what it can serve exactly
+    # (core/gateway/rules.nix), the rest is refused.
+    ++ lib.optionals (!kube) (
+      lib.concatLists (
+        lib.mapAttrsToList (
+          name: a:
+          gatewayRules.nativeErrors {
+            inherit name;
+            inherit (a) namespace routeRules;
+            inherit apps;
+          }
+        ) (lib.filterAttrs (_: a: a.routeRules != null && a.host != null && a.exposure != "none") apps)
+      )
+    )
+    # (Behind the login, the rules would have to go through it too: not
+    # yet.)
+    ++ lib.concatLists (
+      lib.mapAttrsToList (
+        name: a:
+        lib.optional (a.routeRules != null && (a.auth or false))
+          "nixlab.app ${name}: routeRules and auth = true together aren't available for native apps yet (the rules would skip the login): drop one, or run the app on Kubernetes"
+      ) apps
     );
 
   objects =
@@ -163,26 +186,40 @@ let
         ;
       inherit backend;
       labels."app.kubernetes.io/name" = a.name;
-      rules = [
+      rules = rulesOf a backend [
         (
           {
             backendRefs = [ backend ];
           }
-          # responseHeaders, as nixlab.webApp sets them.
-          // lib.optionalAttrs (a.responseHeaders != { }) {
-            filters = [
-              {
+          # responseHeaders, as nixlab.webApp sets them; auth = true: through
+          # the login (apps/auth.nix), as nixlab.webApp's.
+          // lib.optionalAttrs (a.responseHeaders != { } || a.auth) {
+            filters =
+              lib.optional (a.responseHeaders != { }) {
                 type = "ResponseHeaderModifier";
                 responseHeaderModifier.set = lib.mapAttrsToList (n: v: {
                   name = n;
                   value = v;
                 }) a.responseHeaders;
               }
-            ];
+              ++ lib.optional a.auth {
+                type = "ExtensionRef";
+                extensionRef = {
+                  group = "traefik.io";
+                  kind = "Middleware";
+                  name = "nixlab-auth";
+                };
+              };
           }
         )
       ];
     };
+  gatewayRules = import ../core/gateway/rules.nix { inherit lib; };
+  # Its routeRules, as nixlab.webApp's (each to the app unless it names a
+  # backend; responseHeaders don't apply then), else `plain`.
+  rulesOf =
+    a: backend: plain:
+    if a.routeRules != null then gatewayRules.withBackend backend a.routeRules else plain;
 in
 {
   options.nixlab.composeApps = lib.mkOption {
@@ -342,10 +379,20 @@ in
               default = null;
               description = "The uid its container runs as (runAsUser): its data directories are its.";
             };
+            routeRules = lib.mkOption {
+              type = lib.types.nullOr (lib.types.listOf lib.types.raw);
+              default = null;
+              description = "Its route's rules in full (Gateway API HTTPRoute rules, as nixlab.webApp's): on Kubernetes' gateway as they are, natively served by Caddy (core/gateway/rules.nix: what it can't serve exactly is refused).";
+            };
             responseHeaders = lib.mkOption {
               type = lib.types.attrsOf lib.types.str;
               default = { };
               description = "Headers the gateway sets on every response (as nixlab.webApp's).";
+            };
+            auth = lib.mkOption {
+              type = lib.types.bool;
+              default = false;
+              description = "Behind the login (vars.nix auth: only auth.allowedEmails get in): Traefik's forward-auth middleware on Kubernetes, Caddy's forward_auth natively (modules/nixos/native/gateway).";
             };
             nixos = lib.mkOption {
               type = lib.types.nullOr lib.types.deferredModule;
@@ -398,5 +445,11 @@ in
       yamls = map builtins.toJSON (objects a);
     }) apps;
     nixlab.gateway.exposures = lib.concatMapAttrs (_: a: (routing a).gateway.exposures) apps;
+    # Behind the login (apps/auth.nix): on Kubernetes the oauth2-proxy and
+    # this app's middleware, natively the login's Secret (Caddy and
+    # oauth2-proxy are the gateway node's).
+    nixlab.auth.apps = lib.mapAttrs (_: a: { inherit (a) namespace exposure; }) (
+      lib.filterAttrs (_: a: a.auth && a.host != null && a.exposure != "none") apps
+    );
   };
 }

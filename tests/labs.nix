@@ -1189,6 +1189,23 @@ let
     ];
   };
   labs = builtins.mapAttrs (_: mkTestLab) variants;
+  # Labs several test files read, made once (a lab is a large evaluation):
+  # Nextcloud natively next to k3s, with per-app backups.
+  nativeNextcloudLab = mkTestLab (
+    lib.recursiveUpdate variants.native-apps {
+      overrides.apps.nextcloud = {
+        enable = true;
+        runtime = "native";
+      };
+    }
+  );
+  # The tunnel to a VPS (a rathole client on the master).
+  tunnelLab = mkTestLab {
+    overrides.tunnel = {
+      enable = true;
+      server = "vps.example.com:2333";
+    };
+  };
 
   # The deployed apps (not nixidy's own app-of-apps entries).
   apps = env: lib.subtractLists [ "apps" "__bootstrap" ] (lib.attrNames env.config.applications);
@@ -1368,6 +1385,8 @@ in
     allChannels
     variants
     labs
+    nativeNextcloudLab
+    tunnelLab
     apps
     hasApp
     master

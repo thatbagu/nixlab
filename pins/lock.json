@@ -152,6 +152,10 @@
       "hash": "sha256-spLLbMH42ZrvtE0/beITIn68x7CSBbV4gXFT0ut/fAk=",
       "image": "docker.io/library/haproxy:3.5-alpine"
     },
+    "sha256:4028be66c425621731407e992343d486f7b74e4e28956de032ce85552285beaa": {
+      "hash": "sha256-nGYDzB275WczO3CvxyFsYaJ1T/oRIBluvNQ3oRvhmwc=",
+      "image": "docker.io/louislam/uptime-kuma:2.5.13-slim"
+    },
     "sha256:42cfe3723a5f058171c627537fb57a3ea0f26e4380fa18555a95cb1a1b4cfc5b": {
       "hash": "sha256-zOoIuPRb20ooHG8Np/kN0SjYagvvVTCukGZ0jaO7O8k=",
       "image": "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0"
@@ -380,6 +384,12 @@
       "traefik": "docker.io/library/traefik:v3.8.1@sha256:e7db1d52872c35deece0a5094549bd49ff8f63f940b88b92b9fc6a48a80c729a",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
       "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"
+    },
+    "vm-catalog-uptime-kuma": {
+      "alpine": "docker.io/library/alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f",
+      "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
+      "uptime-kuma": "docker.io/louislam/uptime-kuma:2.5.13-slim@sha256:4028be66c425621731407e992343d486f7b74e4e28956de032ce85552285beaa",
+      "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
     },
     "vm-catalog-vaultwarden": {
       "alpine": "docker.io/library/alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f",

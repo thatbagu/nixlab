@@ -191,7 +191,12 @@ else
         secretEnv
         secretFiles
         ;
-      inherit (extra) podmanOptions owner responseHeaders;
+      inherit (extra)
+        podmanOptions
+        owner
+        responseHeaders
+        routeRules
+        ;
       command = args.command or null;
       args = args.args or null;
       inherit stateOn devices;

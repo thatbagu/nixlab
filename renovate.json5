@@ -37,6 +37,18 @@
       matchUpdateTypes: ["minor", "patch"],
     },
     {
+      groupName: "catalog/uptime-kuma",
+      groupSlug: "catalog-uptime-kuma",
+      matchDepNames: ["docker.io/louislam/uptime-kuma"],
+    },
+    {
+      groupName: "catalog/uptime-kuma new versions",
+      groupSlug: "catalog-uptime-kuma-new-versions",
+      matchDatasources: ["docker"],
+      matchDepNames: ["docker.io/louislam/uptime-kuma"],
+      matchUpdateTypes: ["minor", "patch"],
+    },
+    {
       groupName: "catalog/vaultwarden",
       groupSlug: "catalog-vaultwarden",
       matchDepNames: ["docker.io/vaultwarden/server"],
@@ -152,13 +164,13 @@
     {
       groupName: "platform/gateway",
       groupSlug: "platform-gateway",
-      matchDepNames: ["docker.io/library/traefik", "traefik"],
+      matchDepNames: ["docker.io/library/traefik", "kubernetes-sigs/gateway-api", "traefik"],
     },
     {
       groupName: "platform/gateway new versions",
       groupSlug: "platform-gateway-new-versions",
-      matchDatasources: ["docker"],
-      matchDepNames: ["docker.io/library/traefik"],
+      matchDatasources: ["docker", "github-tags"],
+      matchDepNames: ["docker.io/library/traefik", "kubernetes-sigs/gateway-api"],
       matchUpdateTypes: ["minor", "patch"],
     },
     {

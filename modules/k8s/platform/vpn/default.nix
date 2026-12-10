@@ -17,6 +17,7 @@
   lib,
   config,
   vars,
+  nixlab,
   ...
 }:
 
@@ -33,16 +34,23 @@ let
     nixidy = config;
   };
   firewall = import ./firewall.nix { inherit vars vpn; };
+  inherit (nixlab) images;
   wireguard = import ./wireguard.nix {
     inherit
       lib
       vars
       vpn
       firewall
+      images
       ;
   };
   sso = import ./sso.nix {
-    inherit lib vars vpn;
+    inherit
+      lib
+      vars
+      vpn
+      images
+      ;
     inherit (config.nixlab.sso) clients dexSecrets;
   };
   caddy = import ./caddy.nix {
@@ -51,6 +59,7 @@ let
       vars
       vpn
       sso
+      images
       ;
   };
 

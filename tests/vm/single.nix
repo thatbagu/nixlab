@@ -8,6 +8,7 @@
 #   app over HTTPS through the gateway; the VPN listens there too
 # - and reports how much memory it all takes
 {
+  allPodsReady,
   pkgs,
   images,
   k,
@@ -89,6 +90,7 @@ mkVmTest {
           }
         ];
     }
+    (allPodsReady { })
     {
       name = "everything is on the node's address";
       steps = [

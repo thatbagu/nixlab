@@ -111,6 +111,15 @@ testLib.withFishLogin [ "tool-status" "tool-logs" "tool-ca" ] {
         desc = "each catalog app, how it runs (on Kubernetes: chart, image or NixOS image), where, and who reaches it";
         succeed = "NIXLAB_SSH=false nixlab-status > out 2>&1 || true; grep -qE '^jellyfin +kubernetes \\(NixOS image\\) ' out && grep -qE '^vaultwarden +kubernetes \\(image\\) ' out && grep -qE '^uptime-kuma +native on tmaster ' out && grep -qE 'vaultwarden.yourdomain.example.com +vpn' out && grep -qE 'jellyfin.yourdomain.example.com +lan' out";
       }
+      {
+        desc = "with the lab's catalog (mkFlake passes mkNixlab's catalogApps), the same";
+        succeed = "NIXLAB_SSH=false ${
+          (mkTools {
+            vars = lib.recursiveUpdate baseVars variants.catalog-k8s.overrides;
+            inherit (labs.catalog-k8s) catalogApps;
+          }).status
+        }/bin/nixlab-status > lab 2>&1 || true; cmp out lab";
+      }
     ];
   };
 
@@ -170,6 +179,8 @@ testLib.withFishLogin [ "tool-status" "tool-logs" "tool-ca" ] {
             import ../../lib/build/apps-data.nix {
               inherit lib;
               inherit (lab.nixidyEnv) config;
+              # As mkFlake hands it: catalog-k8s's apps get their handover.
+              catalog = lab.catalogApps;
             }
           )
         );
@@ -309,6 +320,9 @@ testLib.withFishLogin [ "tool-status" "tool-logs" "tool-ca" ] {
             import ../../lib/build/apps-data.nix {
               inherit lib pkgs;
               inherit (lab.nixidyEnv) config;
+              # As mkFlake hands it (these labs have no catalog apps on
+              # Kubernetes: no nativeDirs to evaluate; logs reads neither).
+              catalog = lab.catalogApps;
             }
           )
         );

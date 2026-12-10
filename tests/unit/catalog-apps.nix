@@ -1,5 +1,5 @@
 # The catalog's apps, one check each where they do more than the generic
-# entry: Forgejo, Vaultwarden, Nextcloud.
+# entry: Forgejo, Vaultwarden, Uptime Kuma, Nextcloud.
 {
   baseVars,
   expect,
@@ -8,6 +8,7 @@
   lib,
   master,
   mkTestLab,
+  nativeNextcloudLab,
   object,
   pkgs,
   refused,
@@ -199,6 +200,137 @@
       )
     ];
 
+  # Uptime Kuma from the catalog: natively from its NixOS module, on
+  # Kubernetes from its official image, the same way; its admin account made
+  # at its first start (its setup page never open to others), with the
+  # generated password, on both sides.
+  catalog-uptime-kuma =
+    let
+      kube = mkTestLab (
+        lib.recursiveUpdate variants.catalog-k8s { overrides.apps.uptime-kuma.runtime = "kubernetes"; }
+      );
+      deployment = object kube "uptime-kuma" "Deployment" "uptime-kuma";
+      pod = deployment.spec.template.spec;
+      container = lib.head pod.containers;
+      envOf = c: lib.listToAttrs (map (e: lib.nameValuePair e.name (e.value or null)) c.env);
+      env = envOf container;
+      init = lib.findFirst (c: c.name == "admin") null pod.initContainers;
+      noPrivileges = {
+        allowPrivilegeEscalation = false;
+        capabilities.drop = [ "ALL" ];
+      };
+      # Natively, without Kubernetes.
+      m = master labs.catalog;
+      svc = m.systemd.services.uptime-kuma.serviceConfig;
+      step = lib.findFirst (lib.hasInfix "uptime-kuma-admin") null (lib.toList svc.ExecStartPre);
+    in
+    expect "catalog-uptime-kuma" [
+      (is
+        (
+          container.image == (import ../../lib/images.nix { inherit lib; }).images.uptime-kuma
+          && lib.hasPrefix "docker.io/louislam/uptime-kuma:" container.image
+          && !(kube.nixidyEnv.config.nixlab.nativeApps ? uptime-kuma)
+          && !(lib.any (i: lib.hasPrefix "uptime-kuma" (i.name or "")) (master kube).services.k3s.images)
+        )
+        "on Kubernetes Uptime Kuma runs its official image, pinned (pins/default.nix), not a NixOS image built on the nodes"
+      )
+      (is
+        (
+          env == {
+            HOST = "0.0.0.0";
+            PORT = "3001";
+            UPTIME_KUMA_DB_TYPE = "sqlite";
+            DATA_DIR = "/app/data/";
+          }
+          && envOf init == env
+        )
+        "its environment (and its init container's): its address and port, SQLite (no database setup page), its data in /app/data"
+      )
+      (is
+        (
+          pod.securityContext.runAsUser == 1000
+          && !pod.enableServiceLinks
+          && pod.securityContext.runAsNonRoot
+          && pod.securityContext.fsGroup == 1000
+          &&
+            pod.securityContext.sysctls == [
+              {
+                name = "net.ipv4.ping_group_range";
+                value = "1000 1000";
+              }
+            ]
+          &&
+            container.securityContext == {
+              allowPrivilegeEscalation = false;
+              capabilities = {
+                drop = [ "ALL" ];
+                add = [ "NET_RAW" ];
+              };
+            }
+          && init.securityContext == noPrivileges
+          &&
+            container.ports == [
+              {
+                name = "http";
+                containerPort = 3001;
+              }
+            ]
+          && !(pod.hostNetwork or false)
+        )
+        "as its unprivileged user (uid 1000, no privilege escalation, no capability held: NET_RAW only left in the bounding set, for the image's ping to start), pinging through ICMP sockets, on 3001, reached through its Service only"
+      )
+      (is (
+        lib.elem {
+          name = "uptime-kuma-app-data";
+          mountPath = "/app/data";
+        } container.volumeMounts
+        &&
+          (object kube "uptime-kuma" "PersistentVolumeClaim" "uptime-kuma-app-data")
+          .spec.resources.requests.storage == "2Gi"
+      ) "its data: the volume app-data, /var/lib/uptime-kuma natively and /app/data in its image, 2Gi")
+      (is
+        (
+          init.image == container.image
+          &&
+            lib.sort (a: b: a < b) (map (v: v.name) init.volumeMounts) == [
+              "secret-admin-account"
+              "uptime-kuma-app-data"
+            ]
+          && lib.all (v: lib.any (p: p.name == v.name) pod.volumes) init.volumeMounts
+          && lib.elem {
+            name = "secret-admin-account";
+            mountPath = "/nixlab/secrets/admin-account";
+            readOnly = true;
+          } init.volumeMounts
+          && lib.hasInfix "ADMIN_PASSWORD_FILE=/nixlab/secrets/admin-account/password" (lib.last init.command)
+          && lib.hasInfix "HOST=127.0.0.1 UPTIME_KUMA_HOST=127.0.0.1 node server/server.js &" (
+            lib.last init.command
+          )
+          && lib.hasInfix ''.emit("setup", "admin", password'' (lib.last init.command)
+          && lib.last (map (c: c.name) pod.initContainers) == "admin"
+        )
+        "on Kubernetes its admin account is made by an init container (after the handover's): Uptime Kuma on localhost only, the account \"admin\" with the generated password from its Secret"
+      )
+      (is
+        (
+          step != null
+          && svc.LoadCredential == [ "admin-password:/run/secrets/nixlab-uptime-kuma-admin-account-password" ]
+          && svc.TimeoutStartSec == "15min"
+          && m.services.uptime-kuma.settings.UPTIME_KUMA_DB_TYPE == "sqlite"
+          && m.sops.secrets ? nixlab-uptime-kuma-admin-account-password
+          && !(m.users.users ? uptime-kuma)
+          && svc.DynamicUser
+        )
+        "natively the same step runs before its unit starts, the password read with LoadCredential from sops-nix's copy; it keeps nixpkgs' DynamicUser (no static user)"
+      )
+      (is (
+        kube.nixidyEnv.config.nixlab.secrets.values.uptime_kuma_admin_account_password.source == {
+          generate = "hex";
+          length = 24;
+        }
+      ) "its admin password is a generated value: nixlab secrets get uptime_kuma_admin_account_password")
+    ];
+
   # Nextcloud from the catalog: its entry, its NixOS configuration, its
   # units in its NixOS image on Kubernetes, and natively with backups.
   catalog-nextcloud =
@@ -247,16 +379,7 @@
       lab = mkTestLab { overrides = ssoOverrides; };
       deployment = object lab "nextcloud" "Deployment" "nextcloud";
       # Natively, next to k3s, with per-app backups.
-      native = master (
-        mkTestLab (
-          lib.recursiveUpdate variants.native-apps {
-            overrides.apps.nextcloud = {
-              enable = true;
-              runtime = "native";
-            };
-          }
-        )
-      );
+      native = master nativeNextcloudLab;
     in
     expect "catalog-nextcloud" [
       (is
@@ -462,15 +585,7 @@
       units = image.systemd.services;
       unit = units.nextcloud-admin-password;
       # Natively, next to k3s.
-      nativeLab = mkTestLab (
-        lib.recursiveUpdate variants.native-apps {
-          overrides.apps.nextcloud = {
-            enable = true;
-            runtime = "native";
-          };
-        }
-      );
-      native = master nativeLab;
+      native = master nativeNextcloudLab;
       sopsName = "nixlab-nextcloud-admin-account-password";
       nativeFile = "/run/secrets/${sopsName}";
     in

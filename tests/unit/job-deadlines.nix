@@ -11,9 +11,9 @@
   lib,
   master,
   mkTestLab,
+  nativeNextcloudLab,
   object,
   pkgs,
-  variants,
 }:
 
 let
@@ -56,17 +56,7 @@ let
   # Natively: the DDNS unit; Nextcloud with per-app backups (its backup, its
   # database's dump).
   noKube = (master labs.no-kubernetes).systemd.services;
-  native =
-    (master (
-      mkTestLab (
-        lib.recursiveUpdate variants.native-apps {
-          overrides.apps.nextcloud = {
-            enable = true;
-            runtime = "native";
-          };
-        }
-      )
-    )).systemd.services;
+  native = (master nativeNextcloudLab).systemd.services;
   # The master's backup jobs: S3 per-app backups, append-only (it prunes),
   # etcd snapshots off-site.
   backupMaster =
