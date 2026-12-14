@@ -8,7 +8,7 @@
   charts = {
     "argoproj/argo-cd" = {
       repo = "https://argoproj.github.io/argo-helm/";
-      version = "10.20.4";
+      version = "10.20.9";
     };
     "backube/volsync" = {
       repo = "https://backube.github.io/helm-charts/";
