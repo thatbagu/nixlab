@@ -56,6 +56,9 @@ let
   ns = "${k} -n forgejo";
   # A command in the main container, its output.
   inPod = cmd: "${ns} exec deploy/forgejo -c forgejo -- sh -c ${lib.escapeShellArg cmd}";
+  # A command in the sidecar (the only one with the admin-account Secret
+  # mounted, and the same image, so the same curl and forgejo binary).
+  inOps = cmd: "${ns} exec deploy/forgejo -c ops -- sh -c ${lib.escapeShellArg cmd}";
   api = "http://127.0.0.1:3000/api/v1";
   # Signs in as "nixlab" with the given password: 0 if it worked, 1 (curl
   # -f) if it didn't.
@@ -207,7 +210,10 @@ testLib.mkVmTest {
         }
         {
           desc = "the generated password still signs in: its own sidecar makes the account again";
-          waitUntil = inPod (login ''"$(cat /nixlab/secrets/admin-account/password)"'');
+          # The admin-account Secret is only mounted in the sidecar (the
+          # main container never reads it): the login itself still goes
+          # to the app's own port, shared with every container in the pod.
+          waitUntil = inOps (login ''"$(cat /nixlab/secrets/admin-account/password)"'');
           timeout = 300;
         }
         {
