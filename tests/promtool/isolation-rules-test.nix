@@ -3,7 +3,9 @@
 # tests/unit/cilium-drops.nix.
 let
   inherit (import ./lib.nix) series fires;
-  description = node: "An app on ${node} keeps trying to reach something its isolation doesn't allow (or something keeps trying to reach it): usually an app calling another it doesn't name. nixlab status counts the refusals per node; who and where: kubectl -n kube-system exec <the cilium pod on ${node}> -- hubble observe --verdict DROPPED. If it should get through, name the app it calls in the caller's calls (apps.<name>.calls), or the caller in the callee's allowFrom; docs: Adding Apps, Isolation.";
+  description =
+    node:
+    "An app on ${node} keeps trying to reach something its isolation doesn't allow (or something keeps trying to reach it): usually an app calling another it doesn't name. nixlab status counts the refusals per node; who and where: kubectl -n kube-system exec <the cilium pod on ${node}> -- hubble observe --verdict DROPPED. If it should get through, name the app it calls in the caller's calls (apps.<name>.calls), or the caller in the callee's allowFrom; docs: Adding Apps, Isolation.";
 in
 {
   rule_files = [ "rules.yaml" ];
@@ -20,7 +22,8 @@ in
         "cilium_drop_count_total{node=\"n2\",direction=\"INGRESS\",reason=\"Policy denied\"}" = "0+1x40";
         "cilium_drop_count_total{node=\"n3\",direction=\"INGRESS\",reason=\"CT: Map insertion failed\"}" =
           "0+60x40";
-        "cilium_drop_count_total{node=\"n4\",direction=\"INGRESS\",reason=\"Policy denied\"}" = "0+60x5 300x35";
+        "cilium_drop_count_total{node=\"n4\",direction=\"INGRESS\",reason=\"Policy denied\"}" =
+          "0+60x5 300x35";
       };
       alert_rule_test = [
         {

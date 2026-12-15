@@ -36,7 +36,9 @@ let
   agent = lab: find "DaemonSet" "cilium" (apps lab).cilium.objects;
   annotations = lab: (agent lab).spec.template.metadata.annotations or { };
   groupNames =
-    lab: map (g: g.name) (apps lab).monitoring.helm.releases.prometheus.values.serverFiles."alerting_rules.yml".groups;
+    lab:
+    map (g: g.name)
+      (apps lab).monitoring.helm.releases.prometheus.values.serverFiles."alerting_rules.yml".groups;
   fullRule = find "PrometheusRule" "nixlab" (apps full).monitoring.objects;
   monitor = find "ServiceMonitor" "cilium-agent" (apps full).monitoring.objects;
   firewall = lab: (master lab).networking.firewall.extraInputRules;
@@ -72,25 +74,27 @@ in
       monitor != null
       && monitor.spec.namespaceSelector.matchNames == [ "kube-system" ]
       && (lib.head monitor.spec.endpoints).port == "metrics"
-      && (lib.head monitor.spec.endpoints).relabelings == [
-        {
-          sourceLabels = [ "__meta_kubernetes_pod_node_name" ];
-          targetLabel = "node";
-        }
-      ]
+      &&
+        (lib.head monitor.spec.endpoints).relabelings == [
+          {
+            sourceLabels = [ "__meta_kubernetes_pod_node_name" ];
+            targetLabel = "node";
+          }
+        ]
     ) "...scraped by a ServiceMonitor, each sample labelled with its node")
     (is (lib.elem "nixlab.isolation" (groupNames light)) "NetworkPolicyDrops: the light flavor's rules")
     (is (lib.any (g: g.name == "nixlab.isolation") fullRule.spec.groups) "and the full flavor's")
-    (is (
-      lib.hasInfix "tcp dport { 9100, 9633, 9962 }" (firewall light)
-    ) "the nodes let Prometheus reach the agents' metrics, as the exporters'")
+    (is (lib.hasInfix "tcp dport { 9100, 9633, 9962 }" (firewall light)) "the nodes let Prometheus reach the agents' metrics, as the exporters'")
     (is (
       !((ciliumValues labs.cilium) ? prometheus) && !(apps labs.cilium ? monitoring)
     ) "Cilium without monitoring: none of it")
-    (is (
-      !(lib.elem "nixlab.isolation" (groupNames labs.monitoring))
-      && lib.hasInfix "tcp dport { 9100, 9633 }" (firewall labs.monitoring)
-      && find "ServiceMonitor" "cilium-agent" (apps labs.monitoring-full).monitoring.objects == null
-    ) "flannel with monitoring: no Cilium alert, port or ServiceMonitor (its refusals are in the journal)")
+    (is
+      (
+        !(lib.elem "nixlab.isolation" (groupNames labs.monitoring))
+        && lib.hasInfix "tcp dport { 9100, 9633 }" (firewall labs.monitoring)
+        && find "ServiceMonitor" "cilium-agent" (apps labs.monitoring-full).monitoring.objects == null
+      )
+      "flannel with monitoring: no Cilium alert, port or ServiceMonitor (its refusals are in the journal)"
+    )
   ];
 }
