@@ -70,4 +70,14 @@ in
       lib.elem "formatting" unmapped && !lib.elem "catalog" unmapped
     ) "a check no definition claims is unmapped")
   ];
+
+  # Every definition (not only the catalog's: lib.testCoverage, over every
+  # kind) has a check, or says why not (tests.skip): nothing slips through
+  # with none of either. Built from the same poisoned import as
+  # test-index-lazy, so this holds without reading a lab either.
+  test-coverage = expect "test-coverage" (
+    lib.mapAttrsToList (
+      def: d: is (d.checks > 0 || d.skip != null) "${def}: a check, or tests.skip saying why not"
+    ) coverage
+  );
 }

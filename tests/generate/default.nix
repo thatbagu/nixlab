@@ -34,6 +34,7 @@
 # check test-index-lazy holds it to that (tests/unit/test-index.nix).
 {
   lib,
+  pkgs,
   mkTestLab,
   labs,
   # The hand-written checks, by name (only their names are read).
@@ -61,8 +62,10 @@ let
     else
       throw "tests: definition ${def} isn't <kind>/<name> with kind one of ${toString kinds}";
 
-  # The generators (none yet: the catalog's and the platform's come next).
-  generators = [ ];
+  # The generators (the platform's comes next).
+  generators = [
+    (import ./catalog.nix { inherit lib pkgs; })
+  ];
 
   # The shared, memoised lab cache: each name one lab, made when a check
   # first needs it. A generator's labs may not reuse a name.

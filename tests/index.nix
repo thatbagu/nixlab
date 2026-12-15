@@ -79,12 +79,13 @@ in
       "tests/catalog/"
     ];
   };
+  # Generic over every entry without a Kubernetes side of its own (it runs
+  # there as a NixOS image, allowed per app): registered for all of them,
+  # not duplicated per entry (tests/generate/catalog.nix).
   catalog-nixos-images = {
-    definitions = catalog [
-      "jellyfin"
-      "nextcloud"
-      "uptime-kuma"
-    ];
+    definitions = catalog (
+      lib.attrNames (lib.filterAttrs (_: e: e ? native && !(e ? kubernetes)) entries)
+    );
     sources = [ "tests/unit/catalog-runtimes.nix" ];
   };
   catalog-forgejo = {
@@ -97,6 +98,10 @@ in
   };
   catalog-nextcloud = {
     definitions = catalog [ "nextcloud" ];
+    sources = [ "tests/unit/catalog-apps.nix" ];
+  };
+  catalog-uptime-kuma = {
+    definitions = catalog [ "uptime-kuma" ];
     sources = [ "tests/unit/catalog-apps.nix" ];
   };
   catalog-entry-secrets = {
@@ -118,6 +123,13 @@ in
       "tests/unit/docs.nix"
       "catalog/_page.nix"
     ];
+  };
+  # Generic over every catalog entry with data (its volumes and handover
+  # render: claims, a chart's values, the takeover Job, each GitOps engine
+  # and without one): registered for all of them, not duplicated per entry.
+  handover-volumes = {
+    definitions = allWith "volumes";
+    sources = [ "tests/unit/handover-volumes.nix" ];
   };
   sso-apps = {
     definitions = catalog [
