@@ -104,7 +104,10 @@ let
       );
 
   leaves = walk [ ] options;
-  dotted = path: lib.concatStringsSep "." path;
+  # A leaf's path as a check name can take it: no dots (the build script
+  # addresses each check as .#checks.<system>.<name>, a flake attrpath,
+  # where a dot would split it in two).
+  dashed = path: lib.concatStringsSep "-" path;
 
   # One alternate value per leaf (keeps the count sane: a multi-valued
   # enum would otherwise multiply it). Bools: the other value. Enums: the
@@ -123,37 +126,37 @@ let
       lib.head (lib.filter (v: v != l.default) l.values ++ [ (lib.head l.values) ]);
 
   # Settings already covered by one of tests/labs.nix's variants: reuse it
-  # (no lab of our own), by dotted path.
+  # (no lab of our own), by the leaf's dashed path.
   reused = {
     "profile" = "single";
-    "network.stack" = "cilium";
-    "kubernetes.enable" = "no-kubernetes-multi";
-    "gitops.engine" = "flux";
-    "longhorn.enable" = "local-storage";
-    "gitops.enable" = "no-gitops";
-    "cloudflare.enable" = "no-cloudflare";
-    "nas.enable" = "nas";
+    "network-stack" = "cilium";
+    "kubernetes-enable" = "no-kubernetes-multi";
+    "gitops-engine" = "flux";
+    "longhorn-enable" = "local-storage";
+    "gitops-enable" = "no-gitops";
+    "cloudflare-enable" = "no-cloudflare";
+    "nas-enable" = "nas";
   };
   reusedValue = {
     "profile" = "single";
-    "network.stack" = "cilium";
-    "kubernetes.enable" = false;
-    "gitops.engine" = "flux";
-    "longhorn.enable" = false;
-    "gitops.enable" = false;
-    "cloudflare.enable" = false;
-    "nas.enable" = true;
+    "network-stack" = "cilium";
+    "kubernetes-enable" = false;
+    "gitops-engine" = "flux";
+    "longhorn-enable" = false;
+    "gitops-enable" = false;
+    "cloudflare-enable" = false;
+    "nas-enable" = true;
   };
 
   # A value that's refused on its own: it needs another setting too
   # (an assertion in modules/vars/derived.nix covers it: see its `skip`).
   skipped = {
-    "backups.appendOnly" =
+    "backups-appendOnly" =
       "needs backups.apps.enable or backups.enable with backups.offsite.enable (assertion/backups-appendonly-protect)";
-    "ingress.implementation" =
+    "ingress-implementation" =
       "\"cilium\" alone is refused: it needs network.stack = \"cilium\" too (assertion/ingress-cilium-needs-network)";
-    "longhorn.ui.login" = "needs sso.enable (assertion/longhorn-ui-login-needs-sso)";
-    "tunnel.enable" = "needs tunnel.server (assertion/tunnel-needs-server)";
+    "longhorn-ui-login" = "needs sso.enable (assertion/longhorn-ui-login-needs-sso)";
+    "tunnel-enable" = "needs tunnel.server (assertion/tunnel-needs-server)";
   };
 
   # A value chosen by hand, with its override, over a leaf's own generic
@@ -163,7 +166,7 @@ let
   # without a login of its own: "lan" instead, which every exposure
   # setting takes).
   chosen = {
-    "ups.enable" = {
+    "ups-enable" = {
       value = true;
       override = {
         ups = {
@@ -172,9 +175,9 @@ let
         };
       };
     };
-    "longhorn.ui.exposure".value = "lan";
-    "monitoring.prometheus.ui.exposure".value = "lan";
-    "monitoring.alertmanager.ui.exposure".value = "lan";
+    "longhorn-ui-exposure".value = "lan";
+    "monitoring-prometheus-ui-exposure".value = "lan";
+    "monitoring-alertmanager-ui-exposure".value = "lan";
   };
 
   showVal = v: if builtins.isBool v then (if v then "true" else "false") else toString v;
@@ -187,7 +190,7 @@ let
   settingOf =
     l:
     let
-      name = dotted l.path;
+      name = dashed l.path;
       def = "setting/${name}";
       sources = [
         "modules/vars/options.nix"
