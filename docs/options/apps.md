@@ -44,7 +44,7 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
 - **`apps.<name>.vpnGroups`**: With exposure = "vpn": only the users of these VPN groups (wireguardUsers.&lt;name&gt;.group) get in, everyone else gets 403. Default: every VPN user.
   <br>*null or (list of string)*, default `null`
 - **`apps.forgejo`**: forgejo from the catalog: its own settings.
-- **`apps.forgejo.mirrors`**: Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password.
+- **`apps.forgejo.mirrors`**: Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is `nixlab secrets get forgejo_admin_account_password`.
   <br>*list of string*, default `[ ]`
 - **`apps.jellyfin`**: jellyfin from the catalog: its own settings.
 - **`apps.nextcloud`**: nextcloud from the catalog: its own settings.

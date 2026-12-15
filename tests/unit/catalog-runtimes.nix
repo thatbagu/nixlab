@@ -27,7 +27,7 @@
         app: kind:
         lib.findFirst (o: o.kind == kind) null (lab.nixidyEnv.config.applications.${app}.objects or [ ]);
       container = app: lib.head (obj app "Deployment").spec.template.spec.containers;
-      pod = (obj "forgejo" "Deployment").spec.template.spec;
+      pod = (obj "nextcloud" "Deployment").spec.template.spec;
       native = lab.nixidyEnv.config.nixlab.nativeApps;
       inherit (import ../../lib { inherit lib; }) oci;
       catalogOf =
@@ -52,27 +52,27 @@
     expect "catalog-k8s" [
       (is
         (
-          lib.hasPrefix "docker.io/nixlab-catalog/forgejo:" (container "forgejo").image
-          && !(native ? forgejo)
-          && lib.any (m: m.mountPath == "/var/lib/forgejo") (container "forgejo").volumeMounts
+          lib.hasPrefix "docker.io/nixlab-catalog/nextcloud:" (container "nextcloud").image
+          && !(native ? nextcloud)
+          && lib.any (m: m.mountPath == "/var/lib/nextcloud") (container "nextcloud").volumeMounts
         )
         "with k3s and nixosImage, an entry without a Kubernetes side of its own runs as its NixOS image, its data at the same path as natively"
       )
       (is
         (
-          (catalogOf { forgejo.enable = true; }).formErrors == [
-            "apps.forgejo has no Kubernetes deployment of its own (no chart or image). Run it natively (apps.forgejo.runtime = \"native\"), or allow a NixOS image on Kubernetes: apps.forgejo.nixosImage = true."
+          (catalogOf { nextcloud.enable = true; }).formErrors == [
+            "apps.nextcloud has no Kubernetes deployment of its own (no chart or image). Run it natively (apps.nextcloud.runtime = \"native\"), or allow a NixOS image on Kubernetes: apps.nextcloud.nixosImage = true."
           ]
           &&
             (catalogOf {
-              forgejo = {
+              nextcloud = {
                 enable = true;
                 runtime = "kubernetes";
               };
-            }).formErrors == (catalogOf { forgejo.enable = true; }).formErrors
+            }).formErrors == (catalogOf { nextcloud.enable = true; }).formErrors
           &&
             (catalogOf {
-              forgejo = {
+              nextcloud = {
                 enable = true;
                 runtime = "native";
               };
@@ -85,16 +85,16 @@
           pod.runtimeClassName == "nixlab-systemd"
           && pod.terminationGracePeriodSeconds == 60
           && pod.securityContext.seccompProfile.type == "RuntimeDefault"
-          && (container "forgejo").tty
-          && (container "forgejo").imagePullPolicy == "Never"
-          && (container "forgejo").securityContext == { allowPrivilegeEscalation = false; }
-          && (container "forgejo").livenessProbe.httpGet.path == "/api/healthz"
-          && (container "forgejo").startupProbe.httpGet.path == "/api/healthz"
-          && (obj "forgejo" "Deployment").metadata.labels."nixlab.dev/kind" == "nixos-image"
-          && (obj "forgejo" "Deployment").spec.template.metadata.labels."nixlab.dev/kind" == "nixos-image"
+          && (container "nextcloud").tty
+          && (container "nextcloud").imagePullPolicy == "Never"
+          && (container "nextcloud").securityContext == { allowPrivilegeEscalation = false; }
+          && (container "nextcloud").livenessProbe.httpGet.path == "/status.php"
+          && (container "nextcloud").startupProbe.httpGet.path == "/status.php"
+          && (obj "nextcloud" "Deployment").metadata.labels."nixlab.dev/kind" == "nixos-image"
+          && (obj "nextcloud" "Deployment").spec.template.metadata.labels."nixlab.dev/kind" == "nixos-image"
           &&
-            (obj "forgejo" "Deployment").spec.selector.matchLabels == {
-              "app.kubernetes.io/name" = "forgejo";
+            (obj "nextcloud" "Deployment").spec.selector.matchLabels == {
+              "app.kubernetes.io/name" = "nextcloud";
             }
         )
         "its pod: the RuntimeClass, a terminal, never pulled (built on the nodes), time to stop, no privilege escalation, RuntimeDefault seccomp, its health path restarting it, the label nixlab.dev/kind: nixos-image"
@@ -111,11 +111,11 @@
         && lib.elem {
           name = "run";
           mountPath = "/run";
-        } (container "forgejo").volumeMounts
+        } (container "nextcloud").volumeMounts
         && lib.elem {
           name = "tmp";
           mountPath = "/tmp";
-        } (container "forgejo").volumeMounts
+        } (container "nextcloud").volumeMounts
       ) "its /run (in memory) and /tmp: emptyDirs")
       (is (
         obj "nixos-images" "RuntimeClass" == {
@@ -140,16 +140,16 @@
         )
         "every Kubernetes node has the containerd runtime (a writable cgroup, systemd's cgroup driver) as a k3s drop-in, and k3s restarts for it"
       )
-      (is (lib.any (i: (i.name or "") == "forgejo.tar.gz")
+      (is (lib.any (i: (i.name or "") == "nextcloud.tar.gz")
         (master lab).services.k3s.images
       ) "the nodes carry its image, for k3s to import")
       (is
         (
           let
             names = l: host: map (i: i.name) l.nixosConfigurations.${host}.config.services.k3s.images;
-            has = l: host: lib.elem "forgejo.tar.gz" (names l host);
+            has = l: host: lib.elem "nextcloud.tar.gz" (names l host);
             pinned =
-              node: lib.recursiveUpdate variants.catalog-k8s { overrides.apps.forgejo = { inherit node; }; };
+              node: lib.recursiveUpdate variants.catalog-k8s { overrides.apps.nextcloud = { inherit node; }; };
             onWorker = mkTestLab (pinned "tworker");
           in
           has lab "tmaster"
@@ -166,7 +166,8 @@
             imageOf =
               l:
               builtins.unsafeDiscardStringContext
-                (lib.findFirst (i: (i.name or "") == "forgejo.tar.gz") null (master l).services.k3s.images).drvPath;
+                (lib.findFirst (i: (i.name or "") == "nextcloud.tar.gz") null (master l).services.k3s.images)
+                .drvPath;
             other = mkTestLab (
               variants.catalog-k8s
               // {
@@ -190,13 +191,13 @@
             lib.last (
               lib.splitString ":"
                 (lib.head
-                  (lib.findFirst (o: o.kind == "Deployment") null l.nixidyEnv.config.applications.forgejo.objects)
+                  (lib.findFirst (o: o.kind == "Deployment") null l.nixidyEnv.config.applications.nextcloud.objects)
                   .spec.template.spec.containers
                 ).image
             );
           other = mkTestLab (
             lib.recursiveUpdate variants.catalog-k8s {
-              overrides.apps.forgejo.native.services.forgejo.lfs.enable = false;
+              overrides.apps.nextcloud.native.services.nextcloud.settings.loglevel = 2;
             }
           );
         in
@@ -627,14 +628,11 @@
               };
             };
           }).config;
-      sys = systemOf "forgejo";
+      sys = systemOf "nextcloud";
     in
     expect "catalog-nixos-images" [
       (is (
-        lib.attrNames images == [
-          "forgejo"
-          "nextcloud"
-        ]
+        lib.attrNames images == [ "nextcloud" ]
       ) "nixlab's entries without a Kubernetes side of their own")
       (is (bad == { }) "none uses a unit setting the pod can't apply: ${builtins.toJSON bad}")
       (is builds "each one's image evaluates")
@@ -651,12 +649,12 @@
         (
           sys.boot.isContainer
           && sys.boot.nixStoreMountOpts == [ ]
-          && !sys.systemd.services.forgejo.serviceConfig.PrivateUsers
+          && !sys.systemd.services.phpfpm-nextcloud.serviceConfig.PrivateUsers
           && sys.environment.etc.machine-id.text != ""
           && !sys.systemd.oomd.enable
           && !sys.networking.resolvconf.enable
           && lib.hasInfix "ForwardToConsole=yes" sys.services.journald.extraConfig
-          && sys.services.forgejo.enable
+          && sys.services.nextcloud.enable
         )
         "the image's system: a container, PrivateUsers off for every unit, a machine id, the pod's DNS, the journal on the console, and the app"
       )

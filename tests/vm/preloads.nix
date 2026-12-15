@@ -159,4 +159,16 @@
       testImages.alpine
     ];
   };
+  # Forgejo from its chart, the same way (its own image: the same one the
+  # chart renders, pins/default.nix).
+  vm-catalog-forgejo = {
+    lab = labs.app-backups-vm;
+    apps = [
+      "snapshot-controller"
+      "volsync"
+    ];
+    extraImages = [
+      images.forgejo
+    ];
+  };
 }

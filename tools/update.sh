@@ -115,14 +115,28 @@ newer_tag() {
   [[ $mode != major || "$(major "$best")" != "$(major "$current")" ]] && echo "$best"
   return 0
 }
-chartVersions() { curl -fsSL "${1%/}/index.yaml" | yq -r ".entries[\"$2\"][].version"; }
+# A chart repository's versions; none for an OCI one (no index.yaml:
+# versions aren't listed, only pulled by a known one).
+chartVersions() { [[ $1 == oci://* ]] || curl -fsSL "${1%/}/index.yaml" | yq -r ".entries[\"$2\"][].version"; }
 # chart_hash <chart> <repo> <version>: the chart's hash (pulled and
 # unpacked, then nix hash path). A chart that can't be downloaded fails it.
+# An OCI repository (oci://...) has no --repo of its own: the chart is part
+# of its reference (as lib/pins.nix's downloadHelmChart pulls it).
 chart_hash() {
   local tmp hash
   tmp=$(mktemp -d)
-  if ! helm pull "$1" --repo "$2" --version "$3" --destination "$tmp" --untar >&2 \
-    || ! hash=$(nix hash path --type sha256 --sri "$tmp/$1") || [[ $hash != sha256-* ]]; then
+  if [[ $2 == oci://* ]]; then
+    if ! helm pull "$2/$1" --version "$3" --destination "$tmp" --untar >&2; then
+      rm -rf "$tmp"
+      echo "couldn't download chart $1 $3" >&2
+      return 1
+    fi
+  elif ! helm pull "$1" --repo "$2" --version "$3" --destination "$tmp" --untar >&2; then
+    rm -rf "$tmp"
+    echo "couldn't download chart $1 $3" >&2
+    return 1
+  fi
+  if ! hash=$(nix hash path --type sha256 --sri "$tmp/$1") || [[ $hash != sha256-* ]]; then
     rm -rf "$tmp"
     echo "couldn't download chart $1 $3" >&2
     return 1

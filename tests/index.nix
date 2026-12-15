@@ -58,7 +58,9 @@ in
   };
   catalog-k8s = {
     definitions = catalog [
+      "forgejo"
       "jellyfin"
+      "nextcloud"
       "signal-proxy"
       "uptime-kuma"
       "vaultwarden"
@@ -155,8 +157,12 @@ in
     sources = vm "catalog-vaultwarden.nix";
   };
   vm-nixos-images = {
-    definitions = catalog [ "forgejo" ];
+    definitions = catalog [ "nextcloud" ];
     sources = vm "nixos-images.nix";
+  };
+  vm-catalog-forgejo = {
+    definitions = catalog [ "forgejo" ];
+    sources = vm "catalog-forgejo.nix";
   };
   vm-native-app = {
     definitions = catalog [ "uptime-kuma" ];

@@ -954,16 +954,19 @@ let
       overrides.monitoring.enable = true;
     };
     # The catalog's apps in a lab with k3s: on Kubernetes from their own
-    # official image (Jellyfin, Vaultwarden with an override of its own) or
-    # as a NixOS image (allowed: Forgejo, no Kubernetes side of its own),
-    # one native by choice.
+    # official image or chart (Jellyfin, Forgejo, Vaultwarden with an
+    # override of its own) or as a NixOS image (allowed: Nextcloud, no
+    # Kubernetes side of its own), one native by choice.
     catalog-k8s.overrides = {
       nodes.tmaster.address = "192.168.1.10";
       apps = {
         jellyfin.enable = true;
-        forgejo = {
+        nextcloud = {
           enable = true;
           nixosImage = true;
+          # Its own default is "vpn" (the VPN isn't on in this lab): lan,
+          # as forgejo's nixosImage example had.
+          exposure = "lan";
         };
         vaultwarden = {
           enable = true;

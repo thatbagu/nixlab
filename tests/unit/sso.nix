@@ -135,10 +135,7 @@
     let
       overrides = lib.recursiveUpdate variants.sso.overrides {
         apps = {
-          forgejo = {
-            enable = true;
-            nixosImage = true;
-          };
+          forgejo.enable = true;
           vaultwarden.enable = true;
         };
       };
@@ -162,7 +159,14 @@
       vaultwardenEnv = lib.listToAttrs (
         map (e: lib.nameValuePair e.name (e.value or null)) vaultwardenContainer.env
       );
-      container = lib.head forgejoPod.containers;
+      # Nextcloud, as a NixOS image (variants.sso.overrides): the other
+      # side of single sign-on, for what's specific to that fallback (its
+      # CA bundle joined by an init container, and SSL_CERT_FILE for every
+      # unit): Forgejo now has a real Kubernetes side (its own chart),
+      # which reads the Secret itself (app.sso.secretName) rather than
+      # through that mechanism.
+      nextcloudPod = podOf lab "nextcloud";
+      nextcloudContainer = lib.head nextcloudPod.containers;
       inherit (lab.nixidyEnv.config.nixlab.secrets) values;
       # The settings the catalog's images are built with (catalog.nix).
       settingsIn =
@@ -244,17 +248,25 @@
       (is
         (
           lib.any (v: v.name == "sso" && v.secret.secretName == "sso-forgejo") forgejoPod.volumes
-          && lib.any (m: m.name == "sso" && m.mountPath == "/nixlab/sso") container.volumeMounts
+          # Mounted on its own sidecar (the "ops" container, which sets up
+          # the login source), not its main container (never reads it).
+          && lib.any (
+            c: lib.any (m: m.name == "sso" && m.mountPath == "/nixlab/sso") c.volumeMounts
+          ) forgejoPod.containers
           &&
             (settings "forgejo").sso == {
               issuer = "https://auth.yourdomain.example.com";
               clientId = "forgejo";
               secretFile = "/nixlab/sso/client-secret";
               caFile = "/nixlab/ca/ca-bundle.crt";
+              # Forgejo has a Kubernetes side of its own (its chart): it
+              # also gets the Secret itself (docs/adding-charts.md).
+              secretName = "sso-forgejo";
+              secretKey = "client-secret";
             }
           && (settingsIn cloudflareOverrides "forgejo").sso.caFile == null
         )
-        "the app gets the issuer, its client id, the secret as a file, and with the internal CA a bundle that trusts it"
+        "the app gets the issuer, its client id, the secret as a file (and, for its chart, the Secret itself), and with the internal CA a bundle that trusts it"
       )
       (is (
         oneshot.serviceConfig.LoadCredential == "client-secret:/nixlab/sso/client-secret"
@@ -337,15 +349,21 @@
       )
       (is
         (
-          lib.any (e: e.name == "SSL_CERT_FILE" && e.value == "/nixlab/ca/ca-bundle.crt") container.env
+          lib.any (
+            e: e.name == "SSL_CERT_FILE" && e.value == "/nixlab/ca/ca-bundle.crt"
+          ) nextcloudContainer.env
           && lib.hasInfix "/sso-ca/ca.crt > /nixlab/ca/ca-bundle.crt" (
-            lib.concatStringsSep " " (lib.head forgejoPod.initContainers).command
+            lib.concatStringsSep " " (lib.head nextcloudPod.initContainers).command
           )
+          && object lab "nextcloud" "Certificate" "sso-ca" != null
+          && !((podOf cloudflareLab "nextcloud") ? initContainers)
+          && (system "nextcloud").systemd.globalEnvironment.SSL_CERT_FILE == "/nixlab/ca/ca-bundle.crt"
+          # Forgejo's own chart gets the same Certificate (for its sidecar
+          # to trust Dex), but no CA-joining init container or
+          # SSL_CERT_FILE of its own: it reads the Secret itself.
           && object lab "forgejo" "Certificate" "sso-ca" != null
-          && !((pod cloudflareLab) ? initContainers)
-          && (system "forgejo").systemd.globalEnvironment.SSL_CERT_FILE == "/nixlab/ca/ca-bundle.crt"
         )
-        "with the internal CA, the app trusts Dex's certificate (its CA joined to a CA bundle, for every unit of its NixOS image); with Let's Encrypt, nothing to add"
+        "with the internal CA, a NixOS image trusts Dex's certificate (its CA joined to a CA bundle, for every unit); with Let's Encrypt, nothing to add"
       )
       (is (lib.hasInfix ''header_up X-Remote-User-Email "alice@auth.yourdomain.example.com"''
         (object lab "wireguard" "ConfigMap" "wireguard-config").data.Caddyfile
@@ -358,10 +376,7 @@
     let
       overrides = lib.recursiveUpdate variants.sso.overrides {
         apps = {
-          forgejo = {
-            enable = true;
-            nixosImage = true;
-          };
+          forgejo.enable = true;
           vaultwarden.enable = true;
         };
       };
