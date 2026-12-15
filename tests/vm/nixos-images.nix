@@ -1,6 +1,6 @@
 # NixOS VM test of NixOS images (lib/oci.nix): a catalog app without a
-# Kubernetes side of its own (Forgejo), allowed on Kubernetes
-# (apps.forgejo.nixosImage = true), on one k3s node with the gateway and
+# Kubernetes side of its own (Nextcloud), allowed on Kubernetes
+# (apps.nextcloud.nixosImage = true), on one k3s node with the gateway and
 # cert-manager. Its image is built on the node and imported by k3s. Checks:
 # - the node's containerd has the runtime (a k3s drop-in) and the cluster
 #   the RuntimeClass nixlab-systemd; the pod runs with it, labelled
@@ -8,7 +8,7 @@
 # - systemd is PID 1 in the pod and the system is up (no failed unit), its
 #   journal on the pod's console (kubectl logs)
 # - the app answers over HTTPS through the gateway
-# - a timer fires (Forgejo's mirrors, 2 minutes after boot)
+# - a timer fires (Nextcloud's database dump, 2 minutes after boot)
 # - a deleted pod stops cleanly (systemd on SIGRTMIN+3, well within its
 #   grace period) and its replacement has the data
 # - a dead service restarts the pod (its liveness probe)
@@ -37,29 +37,32 @@ let
       certManager.enable = true;
       # (The test network's only machine: .1.)
       nodes.tmaster.address = "192.168.1.1";
-      apps.forgejo = {
+      apps.nextcloud = {
         enable = true;
         nixosImage = true;
-        # Its timer: checked 2 minutes after boot (no internet: it fails
-        # to mirror, and says so).
-        mirrors = [ "https://example.invalid/nixlab.git" ];
+        # Its own default is "vpn" (the VPN isn't on in this test): lan.
+        exposure = "lan";
+        # Its database dump's timer, sped up so this test checks it
+        # within minutes rather than its own 15: nextcloud-dump.service,
+        # once at OnBootSec, then hourly.
+        native.systemd.timers.nextcloud-dump.timerConfig.OnBootSec = lib.mkForce "2min";
       };
     };
   };
-  ns = "${k} -n forgejo";
-  inPod = cmd: "${ns} exec deploy/forgejo -- ${cmd}";
+  ns = "${k} -n nextcloud";
+  inPod = cmd: "${ns} exec deploy/nextcloud -- ${cmd}";
   sysctl = "/run/current-system/sw/bin/systemctl";
   journal = "/run/current-system/sw/bin/journalctl";
   ip = "192.168.1.193"; # nginxIp: the gateway (MetalLB)
-  host = "forgejo.yourdomain.example.com";
+  host = "nextcloud.yourdomain.example.com";
   listener = "https-${lib.replaceStrings [ "." ] [ "-" ] host}";
-  https = "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${host}:443:${ip} https://${host}/api/healthz";
-  pod = "${ns} get pod -l app.kubernetes.io/name=forgejo";
+  https = "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${host}:443:${ip} https://${host}/status.php";
+  pod = "${ns} get pod -l app.kubernetes.io/name=nextcloud";
   # The pod's restarts (its liveness probe).
   restarts = "${pod} -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}'";
   # Stand-ins for the upgrade's build (gate.nix's commands): main is at the
   # commit in /run/test-main (c0 until a step moves it on); a switch imports
-  # Forgejo's image again, as the real one makes k3s import it.
+  # Nextcloud's image again, as the real one makes k3s import it.
   upgradeStubs =
     { config, ... }:
     {
@@ -72,7 +75,7 @@ let
           [ "$1" = switch ] || exit 0
           for f in ${
             lib.concatMapStringsSep " " toString (
-              lib.filter (i: lib.hasInfix "forgejo" (i.name or "")) config.services.k3s.images
+              lib.filter (i: lib.hasInfix "nextcloud" (i.name or "")) config.services.k3s.images
             )
           }; do
             /run/current-system/sw/bin/k3s ctr -n k8s.io images import "$f"
@@ -92,7 +95,7 @@ mkVmTest {
         cores = 4;
         diskSize = 12288;
         persist = 12288;
-        # The platform's images; Forgejo's is built here (mkNixlab adds it).
+        # The platform's images; Nextcloud's is built here (mkNixlab adds it).
         images = builtins.attrValues images.vm-native-app;
       })
       upgradeStubs
@@ -122,22 +125,22 @@ mkVmTest {
           timeout = 900;
         }
         {
-          desc = "k3s imported Forgejo's image";
-          waitUntil = "k3s ctr -n k8s.io images ls -q | grep -c nixlab-catalog/forgejo >/dev/null";
+          desc = "k3s imported Nextcloud's image";
+          waitUntil = "k3s ctr -n k8s.io images ls -q | grep -c nixlab-catalog/nextcloud >/dev/null";
           timeout = 600;
         }
       ];
     }
     {
-      name = "Forgejo boots under systemd in an unprivileged pod";
+      name = "Nextcloud boots under systemd in an unprivileged pod";
       steps = [
         {
-          waitUntil = "${ns} rollout status deploy/forgejo --timeout=10s";
+          waitUntil = "${ns} rollout status deploy/nextcloud --timeout=10s";
           timeout = 900;
         }
         {
           desc = "the pod runs with the RuntimeClass, labelled as a NixOS image";
-          succeed = "[ \"$(${pod} -o jsonpath='{.items[0].spec.runtimeClassName}')\" = nixlab-systemd ] && [ \"$(${ns} get deploy forgejo -o jsonpath='{.metadata.labels.nixlab\\.dev/kind}')\" = nixos-image ]";
+          succeed = "[ \"$(${pod} -o jsonpath='{.items[0].spec.runtimeClassName}')\" = nixlab-systemd ] && [ \"$(${ns} get deploy nextcloud -o jsonpath='{.metadata.labels.nixlab\\.dev/kind}')\" = nixos-image ]";
         }
         {
           desc = "not privileged, no privilege escalation";
@@ -158,12 +161,12 @@ mkVmTest {
         }
         {
           desc = "the journal is on the pod's console (kubectl logs)";
-          succeed = "${ns} logs deploy/forgejo | grep -c 'Started Forgejo' >/dev/null";
+          succeed = "${ns} logs deploy/nextcloud | grep -c 'Reached target Multi-User System' >/dev/null";
         }
       ];
     }
     {
-      name = "Forgejo answers over HTTPS through the gateway";
+      name = "Nextcloud answers over HTTPS through the gateway";
       steps = [
         {
           waitUntil = "${k} -n gateway-system rollout status deploy/traefik --timeout=10s";
@@ -182,7 +185,7 @@ mkVmTest {
         }
         {
           desc = "its health path answers";
-          waitUntil = "${https} | grep -c '\"status\": *\"pass\"' >/dev/null";
+          waitUntil = "${https} | grep -c '\"installed\":true' >/dev/null";
           timeout = 300;
         }
       ];
@@ -192,12 +195,12 @@ mkVmTest {
       name = "a timer fires";
       steps = [
         {
-          desc = "the mirrors' timer (2 minutes after boot) ran its service (no internet: it says so and succeeds)";
-          waitUntil = "${inPod "${journal} -u forgejo-mirrors.service --no-pager"} | grep -c 'Finished Create Forgejo' >/dev/null";
+          desc = "its database dump's timer (2 minutes after boot) ran its service";
+          waitUntil = "${inPod "${journal} -u nextcloud-dump.service --no-pager"} | grep -c 'Finished Dump Nextcloud' >/dev/null";
           timeout = 600;
         }
         {
-          succeed = "[ \"$(${inPod "${sysctl} show -P Result forgejo-mirrors.service"})\" = success ]";
+          succeed = "[ \"$(${inPod "${sysctl} show -P Result nextcloud-dump.service"})\" = success ]";
         }
       ];
     }
@@ -205,15 +208,15 @@ mkVmTest {
       name = "a deleted pod stops cleanly, and its replacement has the data";
       steps = [
         {
-          succeed = inPod "/run/current-system/sw/bin/sh -c 'echo kept > /var/lib/forgejo/nixlab-test-marker'";
+          succeed = inPod "/run/current-system/sw/bin/sh -c 'echo kept > /var/lib/nextcloud/nixlab-test-marker'";
         }
         {
           desc = "systemd stops it on its stop signal, well within its 60s grace period (else it's killed at 60s)";
-          succeed = "start=$(date +%s); ${ns} delete pod -l app.kubernetes.io/name=forgejo --wait=true --timeout=120s; [ $(( $(date +%s) - start )) -lt 45 ]";
+          succeed = "start=$(date +%s); ${ns} delete pod -l app.kubernetes.io/name=nextcloud --wait=true --timeout=120s; [ $(( $(date +%s) - start )) -lt 45 ]";
           timeout = 180;
         }
         {
-          waitUntil = "${ns} rollout status deploy/forgejo --timeout=10s";
+          waitUntil = "${ns} rollout status deploy/nextcloud --timeout=10s";
           timeout = 600;
         }
         {
@@ -221,11 +224,11 @@ mkVmTest {
           timeout = 300;
         }
         {
-          succeed = "${inPod "/run/current-system/sw/bin/cat /var/lib/forgejo/nixlab-test-marker"} | grep -x kept";
+          succeed = "${inPod "/run/current-system/sw/bin/cat /var/lib/nextcloud/nixlab-test-marker"} | grep -x kept";
         }
         {
           desc = "and it answers again";
-          waitUntil = "${https} | grep -c '\"status\": *\"pass\"' >/dev/null";
+          waitUntil = "${https} | grep -c '\"installed\":true' >/dev/null";
           timeout = 300;
         }
       ];
@@ -235,7 +238,7 @@ mkVmTest {
       steps = [
         { succeed = "${restarts} > /tmp/restarts-before"; }
         # (Stopped, not killed: systemd would restart it.)
-        { succeed = inPod "${sysctl} stop forgejo.service"; }
+        { succeed = inPod "${sysctl} stop phpfpm-nextcloud.service"; }
         {
           desc = "the liveness probe restarts the container";
           waitUntil = "[ \"$(${restarts})\" -gt \"$(cat /tmp/restarts-before)\" ]";
@@ -247,8 +250,8 @@ mkVmTest {
           timeout = 600;
         }
         {
-          desc = "and Forgejo is back";
-          waitUntil = "${https} | grep -c '\"status\": *\"pass\"' >/dev/null";
+          desc = "and Nextcloud is back";
+          waitUntil = "${https} | grep -c '\"installed\":true' >/dev/null";
           timeout = 600;
         }
       ];
@@ -265,8 +268,8 @@ mkVmTest {
           succeed = "echo c1 > /run/test-main";
         }
         {
-          desc = "Forgejo's image goes, then its pod: the new pod can't get the image";
-          succeed = "k3s ctr -n k8s.io images ls -q | grep nixlab-catalog/forgejo | xargs k3s ctr -n k8s.io images rm && ${ns} delete pod -l app.kubernetes.io/name=forgejo --wait=true --timeout=120s";
+          desc = "Nextcloud's image goes, then its pod: the new pod can't get the image";
+          succeed = "k3s ctr -n k8s.io images ls -q | grep nixlab-catalog/nextcloud | xargs k3s ctr -n k8s.io images rm && ${ns} delete pod -l app.kubernetes.io/name=nextcloud --wait=true --timeout=120s";
           timeout = 180;
         }
         {
@@ -292,7 +295,7 @@ mkVmTest {
         }
         {
           desc = "the image is back, and the pod runs again";
-          waitUntil = "${ns} rollout status deploy/forgejo --timeout=10s";
+          waitUntil = "${ns} rollout status deploy/nextcloud --timeout=10s";
           timeout = 600;
         }
       ];
@@ -301,8 +304,8 @@ mkVmTest {
 
   onFailure = [
     "${k} get pods -A | grep -vE 'Running|Completed'"
-    "${ns} describe pod -l app.kubernetes.io/name=forgejo | tail -40"
-    "${ns} logs deploy/forgejo --tail=60"
+    "${ns} describe pod -l app.kubernetes.io/name=nextcloud | tail -40"
+    "${ns} logs deploy/nextcloud --tail=60"
     (inPod "${sysctl} --failed --no-pager")
     "journalctl -u nixlab-image-upgrade -u nixos-upgrade --no-pager | tail -40"
   ];

@@ -13,6 +13,18 @@
   packageRules: [
     // BEGIN nixlab update groups: written by `nix run .#fix` (one update per app); don't edit
     {
+      groupName: "catalog/forgejo",
+      groupSlug: "catalog-forgejo",
+      matchDepNames: ["code.forgejo.org/forgejo/forgejo", "forgejo"],
+    },
+    {
+      groupName: "catalog/forgejo new versions",
+      groupSlug: "catalog-forgejo-new-versions",
+      matchDatasources: ["docker"],
+      matchDepNames: ["code.forgejo.org/forgejo/forgejo"],
+      matchUpdateTypes: ["minor", "patch"],
+    },
+    {
       groupName: "catalog/jellyfin",
       groupSlug: "catalog-jellyfin",
       matchDepNames: ["docker.io/jellyfin/jellyfin"],
