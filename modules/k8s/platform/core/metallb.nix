@@ -59,6 +59,8 @@ let
   };
 in
 {
+  docs.services.metallb.summary = "Gives services (the gateway, Pi-hole, the VPN) a fixed LAN address, announced by L2.";
+
   # MetalLB - load balancer for bare metal clusters
   applications.metallb = lib.mkIf vars.layers.metallb {
     namespace = vars.namespaces.metallb;

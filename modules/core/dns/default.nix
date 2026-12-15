@@ -52,6 +52,18 @@ rec {
     "selfNames"
     "vpnOnlyExtra"
   ];
+
+  # Prose for docs generated from this interface later
+  # (tests/unit/docs-fields.nix checks it has both).
+  docs = {
+    summary = "The lab's DNS (Pi-hole): the names it serves, decided once, on Kubernetes or natively.";
+    switch = {
+      kind = "downtime";
+      how = "turning kubernetes.enable off needs every app native first (docs/choices.md, Kubernetes, or not); on, Pi-hole's native records give way to ExternalDNS at the next deploy.";
+      test = null;
+    };
+  };
+
   selected = derived: implementations.${if derived.kube then "kubernetes" else "native"};
 
   # The vpn apps' names (exposure = "vpn"), sorted, once each.

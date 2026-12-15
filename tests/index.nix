@@ -256,4 +256,17 @@ in
     definitions = [ "platform/status-page" ];
     sources = vm "status-page.nix";
   };
+  # Every platform service and interface has docs (tests/unit/docs-fields.nix).
+  docs-fields = {
+    definitions = [
+      "platform/gateway"
+      "platform/monitoring"
+      "platform/vpn"
+      "platform/status-page"
+    ];
+    sources = [
+      "tests/unit/docs-fields.nix"
+      "modules/k8s/interface.nix"
+    ];
+  };
 }

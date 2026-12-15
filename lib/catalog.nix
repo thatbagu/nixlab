@@ -100,9 +100,17 @@ rec {
   # nixlab's entries (catalog/), then yours over them.
   nixlab = load ../catalog;
   loaded = nixlab // load extraCatalog;
-  nixlabEntries = lib.mapAttrs (_: e: e.value) nixlab;
-  # The entries, by name.
-  entries = lib.mapAttrs (_: e: e.value) loaded;
+  withDocs =
+    n: e:
+    lib.recursiveUpdate e {
+      meta = (e.meta or { }) // {
+        docs = docsOf n;
+      };
+    };
+  nixlabEntries = lib.mapAttrs (n: e: withDocs n e.value) nixlab;
+  # The entries, by name, each with its sibling catalog/docs/<name>.nix (or
+  # extraCatalog's) merged into meta.docs.
+  entries = lib.mapAttrs (n: e: withDocs n e.value) loaded;
   # Each entry's source: its file, or its directory with everything in it
   # (yours); null for an entry given inline (an attrset).
   sources = lib.mapAttrs (_: e: e.source) loaded;
@@ -283,9 +291,9 @@ rec {
   # A file is an attrset, or a function of { lib, handover } (handover: the
   # helpers).
   overrideFiles =
-    dir:
+    sub: dir:
     let
-      d = if dir == null || (builtins.isAttrs dir && !(dir ? outPath)) then null else dir + "/handover";
+      d = if dir == null || (builtins.isAttrs dir && !(dir ? outPath)) then null else dir + "/${sub}";
     in
     if d == null || !builtins.pathExists d then
       { }
@@ -295,7 +303,20 @@ rec {
           builtins.readDir d
         )
       );
-  handoverFiles = overrideFiles ../catalog // overrideFiles extraCatalog;
+  handoverFiles = overrideFiles "handover" ../catalog // overrideFiles "handover" extraCatalog;
+
+  # Each entry's own docs, in a file of their own next to it (never in the
+  # entry itself: it's hashed into its NixOS image's tag), merged into
+  # meta.docs: intro, notes, firstSteps, upgrade, data (docs/catalog-entries.md,
+  # "Docs for your entry"). Yours (extraCatalog's) win, like your entries'.
+  docsFiles = overrideFiles "docs" ../catalog // overrideFiles "docs" extraCatalog;
+  docsOf =
+    name:
+    let
+      f = docsFiles.${name} or null;
+      v = if f == null then { } else import f;
+    in
+    if lib.isFunction v then v { inherit lib; } else v;
   loadOverride =
     o:
     let

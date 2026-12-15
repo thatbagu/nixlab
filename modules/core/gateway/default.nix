@@ -81,6 +81,18 @@ rec {
     "rules"
   ];
   runtimeOf = derived: if derived.kube then "kubernetes" else "native";
+
+  # Prose for docs generated from this interface later
+  # (tests/unit/docs-fields.nix checks it has both).
+  docs = {
+    summary = "Routes, certificates and who reaches each app, decided once; Traefik (or Cilium's gateway) on Kubernetes, Caddy natively.";
+    switch = {
+      kind = "downtime";
+      how = "turning kubernetes.enable off needs every app native first (docs/choices.md, Kubernetes, or not); on, Caddy's routes give way to the Kubernetes gateway at the next deploy. Traefik or Cilium's gateway, within Kubernetes, is a separate live switch (docs/choices.md, Gateway: Traefik or Cilium's).";
+      test = null;
+    };
+  };
+
   selected = derived: implementations.${runtimeOf derived};
 
   # The login in front of apps with auth = true (login.nix).

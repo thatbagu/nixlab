@@ -136,6 +136,8 @@ let
 
 in
 {
+  docs.services.pihole.summary = "The lab's DNS: Pi-hole, network-wide ad blocking, your routes as records.";
+
   # Pi-hole - network-wide ad blocking
   # (Plain HTTP: no HTTPS listener for its LAN names.)
   nixlab.gateway.exposures = lib.mkIf (vars.layers.pihole && vars.layers.ingress) (

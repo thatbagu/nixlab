@@ -164,6 +164,7 @@ in
 
   config = lib.mkMerge [
     {
+      docs.services.app-backups.summary = "Each app's own volumes, with restic, to S3: what carries data between runtimes.";
       nixlab.backupVolumesResolved = if on then volumes else [ ];
       nixlab.backupMover = mover;
     }

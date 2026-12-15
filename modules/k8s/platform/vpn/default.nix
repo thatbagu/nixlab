@@ -202,6 +202,9 @@ let
 
 in
 {
+  config.docs.services.vpn.summary =
+    "WireGuard: your own VPN, per-user and per-group access, and single sign-on's Dex.";
+
   # Single sign-on's clients (sso.enable): your own (vars.nix sso.clients)
   # and the catalog apps' (each registers its own).
   options.nixlab.sso.clients = lib.mkOption {

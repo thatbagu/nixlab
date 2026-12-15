@@ -63,6 +63,18 @@ rec {
     "sites"
     "sso"
   ];
+
+  # Prose for docs generated from this interface later
+  # (tests/unit/docs-fields.nix checks it has both).
+  docs = {
+    summary = "The VPN's peers, sites and firewall, decided once; WireGuard on Kubernetes or natively.";
+    switch = {
+      kind = "downtime";
+      how = "turning kubernetes.enable off needs every app native first (docs/choices.md, Kubernetes, or not); on, the VPN moves into its own pod at the next deploy.";
+      test = null;
+    };
+  };
+
   selected = derived: implementations.${if derived.kube then "kubernetes" else "native"};
 
   port = 51820;

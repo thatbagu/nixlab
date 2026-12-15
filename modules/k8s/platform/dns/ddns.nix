@@ -77,6 +77,8 @@ let
   };
 in
 {
+  docs.services.ddns.summary = "Keeps Cloudflare's DNS records at your public IP, for public apps and the VPN's endpoint.";
+
   # Only with Cloudflare (and cloudflare.ddns.enable); otherwise keeping the
   # VPN endpoint reachable is up to you (static IP or your own DDNS name in
   # wireguard_server_endpoint).

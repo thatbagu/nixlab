@@ -644,6 +644,8 @@ in
   };
 
   config = {
+    docs.services.secrets.summary = "Secrets as data: generated or your own values, delivered as Kubernetes Secrets.";
+
     nixlab.sso = { inherit dexSecrets; };
 
     nixlab.secrets = {
