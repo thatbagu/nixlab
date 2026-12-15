@@ -18,6 +18,26 @@ let
     "tests/vm/${file}"
     "tests/vm/default.nix"
   ];
+  platform = names: map (n: "platform/${n}") names;
+  interface = names: map (n: "interface/${n}") names;
+  # Every platform service with a pin of its own (lib/pin-owners.nix): its
+  # pins, and every VM test's preloaded images, are checked once for all of
+  # pins/default.nix (tests/unit/pins.nix, tests/unit/vm-images.nix),
+  # registered for each instead of duplicated (tests/generate/platform.nix).
+  pinnedPlatform = platform [
+    "app-backups"
+    "backups"
+    "cert-manager"
+    "ddns"
+    "edge"
+    "externaldns"
+    "gateway"
+    "longhorn"
+    "metallb"
+    "monitoring"
+    "pihole"
+    "vpn"
+  ];
 in
 {
   # The catalog (tests/unit/catalog*.nix, tests/vm/catalog*.nix).
@@ -87,6 +107,21 @@ in
       lib.attrNames (lib.filterAttrs (_: e: e ? native && !(e ? kubernetes)) entries)
     );
     sources = [ "tests/unit/catalog-runtimes.nix" ];
+  };
+  # Every pin, and every VM test's preloaded images, checked once for all
+  # of pins/default.nix: registered for each platform service with a pin of
+  # its own, not duplicated per service (tests/generate/platform.nix).
+  pins = {
+    definitions = pinnedPlatform;
+    sources = [ "tests/unit/pins.nix" ];
+  };
+  pins-lock = {
+    definitions = pinnedPlatform;
+    sources = [ "tests/unit/pins.nix" ];
+  };
+  vm-images-complete = {
+    definitions = pinnedPlatform;
+    sources = [ "tests/unit/vm-images.nix" ];
   };
   catalog-forgejo = {
     definitions = catalog [ "forgejo" ];
@@ -169,9 +204,16 @@ in
     sources = vm "native-app.nix";
   };
 
-  # The platform's services with a check of their own.
+  # The platform's services with a check of their own. core-<dir>'s first
+  # assertion (coreParity) is the interface's "every implementation
+  # provides it": registered here for the interface, not duplicated
+  # (tests/generate/interface.nix).
+  core-dns = {
+    definitions = [ "interface/dns" ];
+    sources = [ "tests/unit/core-dns.nix" ];
+  };
   core-gateway = {
-    definitions = [ "platform/gateway" ];
+    definitions = interface [ "gateway" ] ++ [ "platform/gateway" ];
     sources = [ "tests/unit/core-gateway.nix" ];
   };
   gateway = {
@@ -195,7 +237,7 @@ in
     sources = vm "gateway-switch.nix";
   };
   core-monitoring = {
-    definitions = [ "platform/monitoring" ];
+    definitions = interface [ "monitoring" ] ++ [ "platform/monitoring" ];
     sources = [ "tests/unit/core-monitoring.nix" ];
   };
   monitoring = {
@@ -233,7 +275,7 @@ in
     sources = vm "native-monitoring.nix";
   };
   core-vpn = {
-    definitions = [ "platform/vpn" ];
+    definitions = interface [ "vpn" ] ++ [ "platform/vpn" ];
     sources = [ "tests/unit/core-vpn.nix" ];
   };
   vpn = {
@@ -257,7 +299,7 @@ in
     sources = vm "native-vpn.nix";
   };
   core-status = {
-    definitions = [ "platform/status-page" ];
+    definitions = interface [ "status" ] ++ [ "platform/status-page" ];
     sources = [ "tests/unit/core-status.nix" ];
   };
   status-page = {
@@ -270,15 +312,43 @@ in
   };
   # Every platform service and interface has docs (tests/unit/docs-fields.nix).
   docs-fields = {
-    definitions = [
-      "platform/gateway"
-      "platform/monitoring"
-      "platform/vpn"
-      "platform/status-page"
-    ];
+    definitions =
+      platform [
+        "app-backups"
+        "backups"
+        "ca-page"
+        "cert-manager"
+        "ddns"
+        "edge"
+        "externaldns"
+        "gateway"
+        "longhorn"
+        "metallb"
+        "monitoring"
+        "pihole"
+        "secrets"
+        "vpn"
+        "web-uis"
+      ]
+      ++ interface [
+        "dns"
+        "status"
+        "gateway"
+        "vpn"
+        "monitoring"
+        "gitops"
+        "network"
+      ];
     sources = [
       "tests/unit/docs-fields.nix"
       "modules/k8s/interface.nix"
     ];
+  };
+  # The switch's own VM test (docs.switch.test, modules/k8s/interface.nix):
+  # registered under the interface, no new VM test here
+  # (tests/generate/interface.nix).
+  vm-gitops-switch = {
+    definitions = [ "interface/gitops" ];
+    sources = vm "gitops-switch.nix";
   };
 }
