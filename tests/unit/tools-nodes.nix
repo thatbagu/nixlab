@@ -531,6 +531,37 @@ testLib.withFishLogin [ "tool-remove-node" "tool-remove-masters" "tool-auto-wake
         apps.jellyfin = { nixos = { a = 1; }; native = { b = 2; }; };
       }
       EOF
+      # A catalog entry of our own still on native.state/stateMap (one
+      # literal volume: doctor --fix can rewrite it), and one doctor --fix
+      # can't follow with confidence (several volumes).
+      mkdir -p catalog
+      cat > catalog/widget.nix <<'EOF'
+      { lib, ... }:
+      {
+        meta = { category = "Testing"; description = "x"; homepage = "y"; health = "/h"; };
+        native = {
+          port = 8080;
+          state = {
+            "/var/lib/widget" = "1Gi";
+          };
+          nixos = app: { services.widget.enable = true; };
+        };
+        kubernetes = app: { image = "widget:1"; };
+        stateMap."/var/lib/widget" = "/data";
+      }
+      EOF
+      cat > catalog/gadget.nix <<'EOF'
+      { lib, ... }:
+      {
+        meta = { category = "Testing"; description = "x"; homepage = "y"; health = "/h"; };
+        native = {
+          port = 8081;
+          state = app: { "/a" = "1Gi"; "/b" = "2Gi"; };
+          nixos = app: { services.gadget.enable = true; };
+        };
+        kubernetes = app: { image = "gadget:1"; };
+      }
+      EOF
       git add -A && git -c user.name=t -c user.email=t@t commit -qm lab
       git remote add origin ../remote.git && git push -q -u origin main 2>/dev/null
       export NIXLAB_SSH=false
@@ -545,6 +576,10 @@ testLib.withFishLogin [ "tool-remove-node" "tool-remove-masters" "tool-auto-wake
           grep -F 'nextcloudUser was renamed to ssoUser (v0.34): zed' out
           grep -F 'apps.vaultwarden.nixos was renamed to apps.vaultwarden.native' out
           grep -F 'apps.jellyfin.nixos was renamed to apps.jellyfin.native, and apps.jellyfin sets both' out
+          grep -F 'catalog/widget.nix still has native.state, stateMap or noBackup' out
+          grep -F 'fix: rewrite it as volumes.<name>' out
+          grep -F 'catalog/gadget.nix still has native.state, stateMap or noBackup' out
+          grep -F "its native.state isn't one literal volume" out
           git diff --quiet
         '';
       }
@@ -564,6 +599,15 @@ testLib.withFishLogin [ "tool-remove-node" "tool-remove-masters" "tool-auto-wake
           grep -F 'apps.jellyfin sets both' out
           grep -F 'fix: merge apps.jellyfin.nixos into apps.jellyfin.native' out
           grep -F 'apps.jellyfin = { nixos = { a = 1; }; native = { b = 2; }; };' vars.nix
+        '';
+      }
+      {
+        desc = "...catalog/widget.nix rewritten as volumes, catalog/gadget.nix (several volumes) left for us";
+        succeed = ''
+          grep -F 'rewrote catalog/widget.nix' out
+          grep -F 'volumes.var-lib-widget' catalog/widget.nix
+          ! grep -qE 'stateMap|noBackup|\bstate\b' catalog/widget.nix
+          grep -F 'state = app: { "/a" = "1Gi"; "/b" = "2Gi"; };' catalog/gadget.nix
         '';
       }
       {
