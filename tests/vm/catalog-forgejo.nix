@@ -63,6 +63,13 @@ let
   wrongLogin = ''! curl -fsS -u "nixlab:wrong" -o /dev/null ${api}/user'';
   marker = "root/homelab-backup/apps/volsync/forgejo-forgejo.handover";
   dir = "/var/lib/forgejo";
+  # Exactly one admin, "nixlab": the chart's own bootstrap (gitea_admin,
+  # with no password) is off, and nothing else makes one.
+  oneAdmin =
+    adminList:
+    "n=$(${adminList} | tail -n +2 | grep -c .); [ \"$n\" = 1 ] && ${adminList} | tail -n +2 | awk '{print $2}' | grep -qx nixlab";
+  adminListNative = "su -s ${pkgs.runtimeShell} forgejo -c 'FORGEJO_WORK_DIR=${dir} FORGEJO_CUSTOM=${dir}/custom HOME=${dir} forgejo admin user list --admin' ";
+  adminListPod = inPod "forgejo admin user list --admin";
 in
 testLib.mkVmTest {
   name = "nixlab-catalog-forgejo";
@@ -91,6 +98,8 @@ testLib.mkVmTest {
         environment.systemPackages = [
           pkgs.curl
           pkgs.jq
+          # For adminList below: the same binary forgejo.service runs.
+          pkgs.forgejo
         ];
 
         # The same machine with Forgejo on Kubernetes (the second build):
@@ -150,6 +159,10 @@ testLib.mkVmTest {
         }
         { succeed = wrongLogin; }
         {
+          desc = "exactly one admin, \"nixlab\" (no stray account with no password)";
+          succeed = oneAdmin adminListNative;
+        }
+        {
           desc = "its takeover found nothing to take, and said where its data lives";
           on = "s3";
           waitUntil = "${mc} ls ${marker}/snapshots/ | grep -c . >/dev/null";
@@ -196,6 +209,10 @@ testLib.mkVmTest {
           desc = "the generated password still signs in: its own sidecar makes the account again";
           waitUntil = inPod (login ''"$(cat /nixlab/secrets/admin-account/password)"'');
           timeout = 300;
+        }
+        {
+          desc = "exactly one admin, \"nixlab\": the chart's own bootstrap (gitea_admin, no password) is off";
+          succeed = oneAdmin adminListPod;
         }
       ];
     }
