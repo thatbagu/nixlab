@@ -37,13 +37,6 @@
   pkgs,
   mkTestLab,
   labs,
-  # The generic catalog VM test's own (tests/generate/catalog.nix): the VM
-  # test helpers tests/vm/default.nix doesn't export (it's wired here
-  # rather than there, so tests/vm/* needs no change for it).
-  testLib,
-  mkVmLab,
-  vmNode,
-  allLayersOff,
   # The hand-written checks, by name (only their names are read).
   handWritten,
 }:
@@ -71,16 +64,7 @@ let
 
   # The generators (the platform's comes next).
   generators = [
-    (import ./catalog.nix {
-      inherit
-        lib
-        pkgs
-        testLib
-        mkVmLab
-        vmNode
-        allLayersOff
-        ;
-    })
+    (import ./catalog.nix { inherit lib pkgs; })
   ];
 
   # The shared, memoised lab cache: each name one lab, made when a check
