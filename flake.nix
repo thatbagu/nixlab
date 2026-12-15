@@ -69,6 +69,15 @@
           extraCatalog ? null, # your catalog entries (mkFlake's)
           catalogApps ? null, # the lab's catalog, evaluated (mkNixlab's catalogApps)
         }:
+        let
+          typed = import ./modules/vars {
+            inherit (pkgs) lib;
+            nixlab = import ./lib {
+              inherit (pkgs) lib;
+              inherit extraCatalog;
+            };
+          } { inherit vars; };
+        in
         import ./tools {
           inherit
             pkgs
@@ -81,7 +90,7 @@
             extraCatalog
             catalogApps
             ;
-          inherit ((import ./modules/vars { inherit (pkgs) lib; } { inherit vars extraCatalog; })) vars;
+          inherit (typed) vars;
         };
       # The whole flake of a homelab repo (template/flake.nix uses it).
       mkFlake = import ./lib/build/mk-flake.nix {
@@ -92,9 +101,28 @@
           devPackages
           ;
       };
+      # tests/: the checks, and the index of what tests what (lib below).
+      tests = import ./tests {
+        inherit
+          inputs
+          pkgs
+          mkNixlab
+          mkFlake
+          mkTools
+          ;
+      };
     in
     {
-      lib = { inherit mkFlake mkNixlab mkTools; };
+      lib = {
+        inherit mkFlake mkNixlab mkTools;
+        # What tests what (tests/generate): "<kind>/<name>" -> { checks;
+        # vmChecks; sources; labs; pins; }, each definition's number of checks
+        # (and why none, when it says), and the checks no definition claims.
+        # Names and paths only: evaluating them builds no lab.
+        testIndex = tests.index;
+        testCoverage = tests.coverage;
+        testIndexUnmapped = tests.unmapped;
+      };
 
       # For machines outside the lab: the VPS end of the tunnel (vars.nix tunnel).
       nixosModules.tunnel-server = ./modules/nixos/extras/tunnel/server.nix;
@@ -139,7 +167,10 @@
       # Regenerate: rm -r docs/options && cp -r "$(nix build --print-out-paths .#options-doc)" docs/options && chmod -R u+w docs/options
       packages = {
         ${system} = {
-          options-doc = import ./modules/vars/doc.nix { inherit pkgs; };
+          options-doc = import ./modules/vars/doc.nix {
+            inherit pkgs;
+            nixlab = import ./lib { inherit (pkgs) lib; };
+          };
           # nixlab's ready-made installer, the USB image `nixlab start` writes
           # (pairing, no key inside): one per kind of machine, built by CI
           # and published with each release.
@@ -151,15 +182,7 @@
       };
 
       # `nix flake check` runs everything in tests/ (see tests/default.nix).
-      checks.${system} = import ./tests {
-        inherit
-          inputs
-          pkgs
-          mkNixlab
-          mkFlake
-          mkTools
-          ;
-      };
+      checks.${system} = tests.checks;
 
       # `nix fmt`: nixfmt (the official Nix style, RFC 166) over the whole
       # tree, through treefmt; CI checks it

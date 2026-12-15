@@ -1323,9 +1323,18 @@ let
       + lib.concatStrings (lib.mapAttrsToList (k: v: "  ${k}: ${builtins.toJSON v}\n") s.literals)
     ) env.config.nixlab.secrets.declared;
   secretsScript = lab: secretsScriptOf lab.nixidyEnv;
-  # vars.nix through its typed options (modules/vars: { vars, extraCatalog,
-  # extraVarsModules }): .vars, .check and .warnings.
-  typeVars = import ../modules/vars { inherit lib; };
+  # vars.nix through its typed options (modules/vars: { vars,
+  # extraVarsModules }, its catalog nixlab's with extraCatalog): .vars,
+  # .check and .warnings.
+  typeVars =
+    {
+      extraCatalog ? null,
+      ...
+    }@args:
+    import ../modules/vars {
+      inherit lib;
+      nixlab = import ../lib { inherit lib extraCatalog; };
+    } (removeAttrs args [ "extraCatalog" ]);
   # vars.nix as typed settings, the way mkNixlab hands them to the modules
   # (userVars); typedVarsWith: with your catalog entries (extraCatalog).
   typedVarsWith = extraCatalog: vars: (typeVars { inherit vars extraCatalog; }).vars;

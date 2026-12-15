@@ -255,10 +255,13 @@ in
           extraCatalog = extra;
           inherit lib;
           userVars =
-            (import ../../modules/vars { inherit lib; } {
-              vars = lib.recursiveUpdate baseVars { inherit apps; };
-              extraCatalog = extra;
-            }).vars;
+            (import ../../modules/vars {
+              inherit lib;
+              nixlab = import ../../lib {
+                inherit lib;
+                extraCatalog = extra;
+              };
+            } { vars = lib.recursiveUpdate baseVars { inherit apps; }; }).vars;
         };
       # An entry that can't carry its data.
       unmovable = {

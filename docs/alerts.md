@@ -60,6 +60,7 @@ Which alerts your lab has follows its settings: each group below says where it's
 | [OrphanedVolumeFinalBackupFailed](#orphanedvolumefinalbackupfailed) | warning | The final backup of a removed app's volume, before it's deleted, failed. |
 | [RemovedAppBackups](#removedappbackups) | info | A removed app's per-app backups are kept, the newest cleanup.backups.afterDays old. |
 | [RemovedAppLonghornBackups](#removedapplonghornbackups) | info | Longhorn's backups of a deleted volume are kept, the newest cleanup.backups.afterDays old. |
+| [NetworkPolicyDrops](#networkpolicydrops) | warning | Cilium drops packets isolation refuses, at over 3 a minute on a node, for 15 minutes. |
 | [Watchdog](#watchdog) | none | Always, while Prometheus and Alertmanager work. |
 | [TargetDown](#targetdown) | warning | Something Prometheus scrapes doesn't answer, for 10 minutes. |
 | [ScrapeJobMissing](#scrapejobmissing) | warning | One of nixlab's scrape jobs finds no target at all, for 15 minutes. |
@@ -527,6 +528,18 @@ With `side="kubernetes"`:
 - **Fires when:** Longhorn's backups of a deleted volume are kept, the newest cleanup.backups.afterDays old.
 - **Message:** Longhorn's backups &lt;name&gt; are of a volume that's gone
 - **What it means, what to do:** Its volume no longer exists and its newest backup is old. Delete them if you don't need them: nixlab longhorn-prune-backups on a master (docs/troubleshooting.md, "After removing an app"), or turn on cleanup.backups.delete.
+
+## Isolation
+
+`nixlab.isolation` (in `modules/core/monitoring/rules-isolation.nix`), loaded on Kubernetes, with Cilium. With Cilium as the pod network (`network.stack`) and [isolation](./adding-charts.md#apps-are-isolated-from-each-other) on (`networkPolicies.enable`): the connections it refuses, counted by Cilium's agents. (With flannel they're in the node's journal, and `nixlab status` counts them.)
+
+### NetworkPolicyDrops
+
+- **Severity:** warning
+- **For:** `15m`
+- **Fires when:** Cilium drops packets isolation refuses, at over 3 a minute on a node, for 15 minutes.
+- **Message:** Isolation refuses &lt;value&gt; packets a minute on &lt;node&gt;
+- **What it means, what to do:** An app on &lt;node&gt; keeps trying to reach something its isolation doesn't allow (or something keeps trying to reach it): usually an app calling another it doesn't name. nixlab status counts the refusals per node; who and where: kubectl -n kube-system exec &lt;the cilium pod on &lt;node&gt;&gt; -- hubble observe --verdict DROPPED. If it should get through, name the app it calls in the caller's calls (apps.&lt;name&gt;.calls), or the caller in the callee's allowFrom; docs: Adding Apps, Isolation.
 
 ## Essentials: the alerting pipeline
 
