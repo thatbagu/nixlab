@@ -113,6 +113,7 @@
     extraImages = [ testImages.whoami ];
     usedBy = [
       "vm-exposure"
+      "vm-native-auth"
       "vm-native-monitoring"
       "vm-no-kubernetes-multi"
       "vm-runtime-switch"
@@ -129,6 +130,18 @@
     ];
     extraImages = [
       images.vaultwarden
+      testImages.alpine
+    ];
+  };
+  # Uptime Kuma from its image, the same way.
+  vm-catalog-uptime-kuma = {
+    lab = labs.app-backups-vm;
+    apps = [
+      "snapshot-controller"
+      "volsync"
+    ];
+    extraImages = [
+      images.uptime-kuma
       testImages.alpine
     ];
   };

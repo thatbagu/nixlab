@@ -13,6 +13,7 @@
 #   natively), the pod's takeover restores it, with the volume's old data
 #   set aside (keepOldData), not overwritten
 {
+  allPodsReady,
   pkgs,
   images,
   k,
@@ -181,6 +182,7 @@ mkVmTest {
         }
       ];
     }
+    (allPodsReady { })
     {
       name = "runtime = \"native\": the data goes along";
       steps = [

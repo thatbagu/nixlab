@@ -243,7 +243,7 @@
   # The defaults an entry's two sides agree on (its `parity`: what each side
   # sets, by the same names), for every entry with both a NixOS form and a
   # Kubernetes side of its own, each required to say them. Here nixlab's
-  # (Vaultwarden) and the tests' (tests/catalog/); an entry with single
+  # (Vaultwarden, Uptime Kuma) and the tests' (tests/catalog/); an entry with single
   # sign-on also with it on.
   catalog-parity =
     let
@@ -300,6 +300,22 @@
             && checked."vaultwarden (single sign-on)".native.SSO_ENABLED == "true"
           )
           "nixlab's Vaultwarden is checked, with and without single sign-on: sign-ups off, the admin page closed, reached through the gateway only"
+        )
+        (is
+          (
+            checked ? uptime-kuma
+            &&
+              checked.uptime-kuma.native == {
+                HOST = "0.0.0.0";
+                PORT = "3001";
+                UPTIME_KUMA_DB_TYPE = "sqlite";
+                listen = "0.0.0.0";
+                dataDir = "/app/data";
+                adminSetup = "closed";
+                reachedBy = "gateway";
+              }
+          )
+          "nixlab's Uptime Kuma is checked: its address, port and database, its data, its admin account made at its first start (its setup page closed), reached through the gateway only"
         )
       ]
       ++ lib.mapAttrsToList (

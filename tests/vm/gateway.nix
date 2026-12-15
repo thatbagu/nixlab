@@ -16,6 +16,7 @@
 #   log: cluster/isolation-drops.nix)
 # Everything goes through nginxIp (MetalLB, as on a real LAN).
 {
+  allPodsReady,
   pkgs,
   images,
   k,
@@ -111,6 +112,7 @@ mkVmTest {
         }
       ];
     }
+    (allPodsReady { })
     {
       name = "the app answers over HTTPS, with a trusted certificate";
       steps = [

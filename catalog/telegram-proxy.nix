@@ -6,6 +6,7 @@
 # A catalog app that runs only on Kubernetes: the platform routes it (the
 # edge proxy, the gateway's TLS passthrough), which has no native
 # counterpart. Its module is the nixidy module below.
+{ images }:
 {
   meta = {
     category = "Privacy";
@@ -41,7 +42,7 @@
                 {
                   name = "telegram-proxy";
                   # mtg: no startup handshake probe, so it works behind k8s NAT.
-                  image = (import ../lib/images.nix { inherit lib; }).images.mtg;
+                  image = images.mtg;
                   # A scratch image (no shell): Kubernetes expands $(MTP_SECRET).
                   # simple-run takes a fake-TLS secret: ee + secret + hex(server name).
                   securityContext.allowPrivilegeEscalation = false;

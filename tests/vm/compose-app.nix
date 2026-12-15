@@ -3,6 +3,7 @@
 # services run, that one reaches the other by its Compose name, and that what
 # one writes to the shared volume the other sees.
 {
+  allPodsReady,
   images,
   k,
   mkVmLab,
@@ -66,6 +67,7 @@ mkVmTest {
         }
       ];
     }
+    (allPodsReady { })
   ];
 
   onFailure = [

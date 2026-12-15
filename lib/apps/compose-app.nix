@@ -607,7 +607,7 @@ assert lib.assertMsg (given == [ ])
           entry = {
             inherit name namespace host;
             inherit (args) node;
-            inherit (extra) responseHeaders;
+            inherit (extra) responseHeaders routeRules;
             podmanOptions =
               extra.podmanOptions ++ podmanOptionsOf main ++ map (h: "--add-host=${h.host}:${h.ip}") extraHosts;
             devices = devicesOf main ++ args.devices or [ ];

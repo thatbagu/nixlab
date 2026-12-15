@@ -5,6 +5,7 @@
 # - a volume with known data backs up, and the backup completes
 # - restored into a brand-new volume, the data matches byte for byte
 {
+  allPodsReady,
   pkgs,
   images,
   k,
@@ -130,6 +131,7 @@ mkVmTest {
         }
       ];
     }
+    (allPodsReady { })
     {
       name = "a volume with known data backs up";
       steps = [

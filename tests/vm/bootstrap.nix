@@ -28,6 +28,7 @@
 # The VM has no internet: images are preloaded (images.nix), and the served
 # branch drops their registry digests (preloaded images keep only the tag).
 {
+  allPodsReady,
   pkgs,
   images,
   k,
@@ -292,6 +293,7 @@ mkVmTest {
         }
       ];
     }
+    (allPodsReady { })
     {
       name = "the web app answers through the edge proxy and the gateway";
       steps = [

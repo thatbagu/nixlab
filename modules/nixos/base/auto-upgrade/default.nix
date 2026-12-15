@@ -4,6 +4,7 @@
   pkgs,
   hostname,
   userVars,
+  nixlab,
   ...
 }:
 
@@ -27,7 +28,7 @@ let
   # Typed, with their defaults (modules/vars/options.nix).
   cfg = vars.autoUpgrade;
 
-  nodesLib = import ../../../../lib/nodes.nix { inherit lib; };
+  nodesLib = nixlab.nodes;
   # Master first, then the workers by name; each starts spacingMinutes later.
   order = nodesLib.upgradeOrder vars;
   position = lib.lists.findFirstIndex (n: n.hostname == hostname) 0 order;
@@ -95,7 +96,7 @@ let
         "/etc/rancher/k3s/k3s.yaml"
       else
         "/var/lib/rancher/k3s/agent/k3scontroller.kubeconfig";
-    catalogRepository = (import ../../../../lib/oci.nix { inherit lib; }).repository "";
+    catalogRepository = nixlab.oci.repository "";
   }
   // config.modules.autoUpgrade.testOverrides;
   gate = import ./gate.nix gateArgs // {
