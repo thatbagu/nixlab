@@ -458,6 +458,9 @@ if library then
     new = import ./new.nix (args // { updateTool = update; });
     # The tests' Secrets (tests/vm/secrets/k8s/) are made with it too.
     secrets = import ./secrets.nix args;
+    # What tests what (lib.testIndex), read from the outside: affected,
+    # coverage (tools/check.nix).
+    check = import ./check.nix args;
   }
 else
   let
