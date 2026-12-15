@@ -435,52 +435,57 @@ let
   };
 in
 {
-  config = lib.mkIf (m.enable && vars.kube) {
-    nixlab.gateway.exposures = lib.optionalAttrs grafanaRouted grafanaRoute.gateway.exposures;
-    applications.monitoring = {
-      inherit namespace;
-      # After Longhorn (Prometheus' volume), before the apps whose metrics it
-      # scrapes; its CRDs (ServiceMonitor, ...) must exist early.
-      syncWave = 1;
-      # The operator's CRDs are too big for client-side apply.
-      syncPolicy.syncOptions.serverSideApply = true;
+  config = lib.mkMerge [
+    {
+      docs.services.monitoring.summary = "Prometheus and Alertmanager on Kubernetes: the light flavor, or full (with Grafana).";
     }
-    // (
-      if m.flavor == "light" then
-        {
-          # The API server fills in the StatefulSets' claim templates (apiVersion,
-          # kind, volumeMode, status), which server-side diff reports as drift
-          # forever. They can't change after creation anyway.
-          ignoreDifferences.statefulset-claim-templates = {
-            group = "apps";
-            kind = "StatefulSet";
-            jsonPointers = [ "/spec/volumeClaimTemplates" ];
-          };
-          helm.releases.prometheus = {
-            chart = charts.prometheus-community.prometheus;
-            values = lightValues;
-            # The chart writes Alertmanager's minReadySeconds: 0, which the API
-            # server drops (it's the default): Argo CD would show it OutOfSync
-            # forever.
-            transformer = map (
-              obj:
-              if obj.kind == "StatefulSet" && (obj.spec.minReadySeconds or null) == 0 then
-                obj // { spec = removeAttrs obj.spec [ "minReadySeconds" ]; }
-              else
-                obj
+    (lib.mkIf (m.enable && vars.kube) {
+      nixlab.gateway.exposures = lib.optionalAttrs grafanaRouted grafanaRoute.gateway.exposures;
+      applications.monitoring = {
+        inherit namespace;
+        # After Longhorn (Prometheus' volume), before the apps whose metrics it
+        # scrapes; its CRDs (ServiceMonitor, ...) must exist early.
+        syncWave = 1;
+        # The operator's CRDs are too big for client-side apply.
+        syncPolicy.syncOptions.serverSideApply = true;
+      }
+      // (
+        if m.flavor == "light" then
+          {
+            # The API server fills in the StatefulSets' claim templates (apiVersion,
+            # kind, volumeMode, status), which server-side diff reports as drift
+            # forever. They can't change after creation anyway.
+            ignoreDifferences.statefulset-claim-templates = {
+              group = "apps";
+              kind = "StatefulSet";
+              jsonPointers = [ "/spec/volumeClaimTemplates" ];
+            };
+            helm.releases.prometheus = {
+              chart = charts.prometheus-community.prometheus;
+              values = lightValues;
+              # The chart writes Alertmanager's minReadySeconds: 0, which the API
+              # server drops (it's the default): Argo CD would show it OutOfSync
+              # forever.
+              transformer = map (
+                obj:
+                if obj.kind == "StatefulSet" && (obj.spec.minReadySeconds or null) == 0 then
+                  obj // { spec = removeAttrs obj.spec [ "minReadySeconds" ]; }
+                else
+                  obj
+              );
+            };
+          }
+        else
+          {
+            helm.releases.kube-prometheus-stack = {
+              chart = charts.prometheus-community.kube-prometheus-stack;
+              inherit values;
+            };
+            yamls = map builtins.toJSON (
+              serviceMonitors ++ [ prometheusRule ] ++ lib.optionals grafanaRouted grafanaRoute.objects
             );
-          };
-        }
-      else
-        {
-          helm.releases.kube-prometheus-stack = {
-            chart = charts.prometheus-community.kube-prometheus-stack;
-            inherit values;
-          };
-          yamls = map builtins.toJSON (
-            serviceMonitors ++ [ prometheusRule ] ++ lib.optionals grafanaRouted grafanaRoute.objects
-          );
-        }
-    );
-  };
+          }
+      );
+    })
+  ];
 }

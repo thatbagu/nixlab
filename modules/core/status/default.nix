@@ -53,6 +53,18 @@ rec {
     "monitored"
     "web"
   ];
+
+  # Prose for docs generated from this interface later
+  # (tests/unit/docs-fields.nix checks it has both).
+  docs = {
+    summary = "The status page (Gatus): every app monitored, decided once, on Kubernetes or natively.";
+    switch = {
+      kind = "downtime";
+      how = "turning kubernetes.enable off needs every app native first (docs/choices.md, Kubernetes, or not); on, Gatus moves from the gateway's node to its own pod at the next deploy.";
+      test = null;
+    };
+  };
+
   selected = derived: implementations.${if derived.kube then "kubernetes" else "native"};
 
   # The page itself, from the settings: where it's served and to whom.

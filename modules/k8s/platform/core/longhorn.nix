@@ -25,6 +25,8 @@ let
   ) null objects;
 in
 {
+  docs.services.longhorn.summary = "Replicated storage for every volume: a node dies, the volume is still there.";
+
   # Longhorn - distributed storage. Never synced by Argo CD on its own (nor
   # by Flux: suspended): the master syncs it once the change is a safe step
   # and every volume is healthy (longhorn.autoUpdate), or you do.

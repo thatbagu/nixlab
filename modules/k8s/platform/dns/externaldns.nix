@@ -178,6 +178,8 @@ let
 
 in
 {
+  docs.services.externaldns.summary = "Publishes routed names to Pi-hole and Cloudflare at the address Kubernetes gives the gateway.";
+
   # ExternalDNS -> Pi-hole (LAN records, no auth)
   applications.externaldns-pihole = lib.mkIf vars.layers.pihole {
     namespace = vars.namespaces.dns;

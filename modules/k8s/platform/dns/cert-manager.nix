@@ -125,6 +125,8 @@ let
   };
 in
 {
+  docs.services.cert-manager.summary = "Certificates for every route: Let's Encrypt (DNS-01), or the internal CA.";
+
   applications.cert-manager = lib.mkIf vars.layers.certManager {
     namespace = vars.namespaces.dns;
     syncWave = 2;

@@ -2,6 +2,7 @@
 #
 # In nixlab's repository (library):
 #   catalog-app <name>        catalog/<name>.nix (docs/catalog-entries.md), its
+#                             docs stub (catalog/docs/<name>.nix), its
 #                             image's stub in pins/default.nix, its line in
 #                             the CHANGELOG and its place in a catalog VM test
 #   platform-service <name> [--area core|dns]
@@ -122,6 +123,20 @@ let
     }
   '';
 
+  # Its docs, a sibling of the entry (never the entry itself: it's hashed
+  # into its NixOS image's tag). @NAME@ is filled in by the script.
+  docsTemplate = ''
+    # @NAME@'s docs, merged into catalog/@NAME@.nix's meta.docs by the
+    # catalog loader (lib/catalog.nix): never in the entry itself.
+    # docs/catalog-entries.md, "Docs for your entry".
+    {
+      # TODO(new): firstSteps: what to do once it's enabled, one string per step
+      firstSteps = [
+        "TODO"
+      ];
+    }
+  '';
+
   # @NAME@, @CAMEL@ (its switch's name) and @AREA@ are filled in by the
   # script.
   platformTemplate = ''
@@ -184,6 +199,7 @@ let
 
   templates = {
     catalog = pkgs.writeText "catalog-app.nix" catalogTemplate;
+    docs = pkgs.writeText "catalog-app-docs.nix" docsTemplate;
     platform = pkgs.writeText "platform-service.nix" platformTemplate;
     option = pkgs.writeText "platform-option.nix" optionTemplate;
   };
@@ -328,6 +344,11 @@ in
           file=catalog/$name.nix
           fill ${templates.catalog} >"$file"
           written+=("$file")
+          mkdir -p catalog/docs
+          docsFile=catalog/docs/$name.nix
+          fill ${templates.docs} >"$docsFile"
+          written+=("$docsFile")
+          git add --intent-to-add "$docsFile" 2>/dev/null || true
           pin_stub
           changelog "- **$name in the catalog** (\`apps.$name.enable = true\`): TODO(new): one line on what it does for you."
           # Tested with the catalog's other apps (tests/vm/catalog.nix): it
@@ -341,7 +362,7 @@ in
             || die "couldn't add $name to vm-catalog-1 in tests/vm/default.nix: add it to a vm-catalog-* group by hand."
           printf '%s\n' "$vm_out" >tests/vm/default.nix
           written+=(tests/vm/default.nix)
-          next="fill in each \"# TODO(new):\" line of $file (the build names those left), its image in pins/default.nix (images.$name), and its CHANGELOG line"
+          next="fill in each \"# TODO(new):\" line of $file and $docsFile (the build names those left), its image in pins/default.nix (images.$name), and its CHANGELOG line"
         else
           areas=()
           for d in modules/k8s/platform/*/; do
@@ -370,5 +391,10 @@ in
 })
 // {
   # For the tests (tests/unit/scaffold.nix).
-  inherit catalogTemplate platformTemplate optionTemplate;
+  inherit
+    catalogTemplate
+    docsTemplate
+    platformTemplate
+    optionTemplate
+    ;
 }

@@ -291,6 +291,7 @@ in
 {
   config = lib.mkMerge [
     {
+      docs.services.web-uis.summary = "Routes Argo CD's, Longhorn's, Prometheus' and Alertmanager's own web UIs, behind a login.";
       nixlab.gateway.exposures = lib.mergeAttrsList (
         map (r: lib.mapAttrs (_: e: e // { platform = true; }) r.gateway) registered
       );
