@@ -62,9 +62,10 @@ let
     else
       throw "tests: definition ${def} isn't <kind>/<name> with kind one of ${toString kinds}";
 
-  # The generators (the platform's comes next).
   generators = [
     (import ./catalog.nix { inherit lib pkgs; })
+    (import ./platform.nix { inherit lib pkgs; })
+    (import ./interface.nix { inherit lib pkgs; })
   ];
 
   # The shared, memoised lab cache: each name one lab, made when a check
