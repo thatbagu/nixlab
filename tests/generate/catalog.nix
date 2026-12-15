@@ -220,13 +220,17 @@ let
         native = labFor "native";
         kubernetes = labFor "kubernetes";
       };
-      # Only Vaultwarden, Uptime Kuma and Jellyfin pull an image of their
-      # own on Kubernetes (already pinned for their own switch tests); the
-      # others run as NixOS images, built into the system itself (nothing
+      # The gateway stack (Traefik, cert-manager, MetalLB; vm-native-app's
+      # lab already runs it, so its images are pinned there) isn't part of
+      # k3s' own airgap bundle (vmNode's), and this lab turns it on too.
+      # Vaultwarden, Uptime Kuma and Jellyfin pull an image of their own on
+      # Kubernetes (already pinned for their own switch tests); the others
+      # run as NixOS images, built into the system itself (nothing
       # pulled). VolSync and the snapshot controller (the handover's) are
       # vm-app-backups'.
       preloaded = lib.unique (
         lib.concatMap builtins.attrValues [
+          images.vm-native-app
           images.vm-catalog-vaultwarden
           images.vm-catalog-uptime-kuma
           images.vm-catalog-jellyfin
@@ -292,7 +296,9 @@ let
               timeout = 900;
             }
             {
-              succeed = "${k} -n gateway-system get secret ${firstListener} -o jsonpath='{.data.ca\\.crt}' | base64 -d > /tmp/ca.crt";
+              desc = "its certificate's Secret has the CA (a moment behind the certificate's own Ready)";
+              waitUntil = "${k} -n gateway-system get secret ${firstListener} -o jsonpath='{.data.ca\\.crt}' | base64 -d > /tmp/ca.crt && [ -s /tmp/ca.crt ]";
+              timeout = 60;
             }
           ];
         }
