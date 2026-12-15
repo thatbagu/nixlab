@@ -21,6 +21,8 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
   <br>*null or one of "public", "lan", "vpn", "none"*, default `null`
 - **`apps.<name>.fresh`**: Switching its runtime doesn't carry its data: each side starts with what it has (its data on the other side stays). Needed to switch an entry whose data can't be carried (move.enable = false); quiets the warning for an app without per-app backups. Default: false (with per-app backups to S3, the side it leaves hands its data over and the side it reaches takes it before the app starts: docs, Switching an app between Kubernetes and native).
   <br>*null or boolean*, default `null`
+- **`apps.<name>.handover`**: What its data needs when its runtime changes, over its entry's (the catalog's catalog/handover/&lt;name&gt;.nix): volumes.&lt;volume&gt;.subPath / owner / exclude ({ native; kubernetes; } for the first two), convert, move = { enable = false; reason; }, a chart's claims.&lt;volume&gt;. Docs: Switching an app between Kubernetes and native.
+  <br>*null or (attribute set of anything)*, default `null`
 - **`apps.<name>.host`**: Where it's reached (default &lt;name&gt;.&lt;domain&gt;).
   <br>*null or string*, default `null`
 - **`apps.<name>.isolation`**: On Kubernetes: false lets every pod in the cluster connect to the app's namespace (no isolation), for an app that something unusual must reach. Default: isolated (networkPolicies.enable).

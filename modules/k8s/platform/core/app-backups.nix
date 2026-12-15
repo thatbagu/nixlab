@@ -48,7 +48,10 @@ let
       claim = lib.last p;
     }
   ) a.volumes;
-  volumes = lib.unique (platform ++ config.nixlab.backupVolumes ++ listed);
+  # (repo: null where none is given, so the same volume is listed once.)
+  volumes = lib.unique (
+    map (v: { repo = null; } // v) (platform ++ config.nixlab.backupVolumes ++ listed)
+  );
 
   # restic's settings, the same for every volume (and for the final backup
   # of a removed app's volume: nixos/cluster/leftovers.nix).
@@ -133,6 +136,11 @@ in
         options = {
           namespace = mkOption { type = types.str; };
           claim = mkOption { type = types.str; };
+          repo = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            description = "Its repository (<target>/volsync/<it>), when it isn't <namespace>-<claim>: a volume's, both runtimes', for a claim a chart names.";
+          };
         };
       }
     );

@@ -302,10 +302,10 @@ in
               default = [ ];
               description = "State paths kept but not backed up (e.g. a database's live files, backed up as its dumps).";
             };
-            stateMap = lib.mkOption {
+            repos = lib.mkOption {
               type = lib.types.attrsOf lib.types.str;
               default = { };
-              description = "Where each state path is on Kubernetes, when it isn't the same (a catalog entry's stateMap): its backup repository is named after that volume, so both runtimes share it.";
+              description = "Each state path's backup repository (its volume's, <namespace>-<app>-<volume>: both runtimes share it); else named after the path.";
             };
             command = lib.mkOption {
               type = lib.types.nullOr (lib.types.listOf lib.types.str);
