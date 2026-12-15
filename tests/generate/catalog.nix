@@ -34,6 +34,7 @@ let
   inherit ((import ../../lib { inherit lib; }).catalog) nixlabEntries withSettings volumesOf;
   images = import ../vm/images.nix { inherit pkgs; };
   allPodsReady = import ../vm/all-pods-ready.nix { inherit pkgs; };
+  s3 = import ../vm/s3.nix { inherit pkgs; };
   k = "k3s kubectl";
 
   # A module for a machine that switches between two labs' systems
@@ -219,15 +220,16 @@ let
         native = labFor "native";
         kubernetes = labFor "kubernetes";
       };
-      # Only Vaultwarden and Uptime Kuma pull an image of their own on
-      # Kubernetes (already pinned for their own switch tests); the others
-      # run as NixOS images, built into the system itself (nothing pulled).
-      # VolSync and the snapshot controller (the handover's) are
+      # Only Vaultwarden, Uptime Kuma and Jellyfin pull an image of their
+      # own on Kubernetes (already pinned for their own switch tests); the
+      # others run as NixOS images, built into the system itself (nothing
+      # pulled). VolSync and the snapshot controller (the handover's) are
       # vm-app-backups'.
       preloaded = lib.unique (
         lib.concatMap builtins.attrValues [
           images.vm-catalog-vaultwarden
           images.vm-catalog-uptime-kuma
+          images.vm-catalog-jellyfin
           images.vm-app-backups
         ]
       );
@@ -239,7 +241,7 @@ let
       }";
       nodeName = "tmaster";
       node =
-        { config, extendModules, ... }:
+        { ... }:
         {
           imports = [
             (vmNode labs.native "tmaster" {
@@ -264,6 +266,12 @@ let
           system.switch.enable = true;
           environment.systemPackages = [ pkgs.curl ];
         };
+      # The S3 target (s3.nix), up and set up before tmaster boots (its
+      # per-app backups, and so the runtime switch's retire/takeover):
+      # tmaster is the second machine on the test network (.2), the s3
+      # machine the first (.1), as bucketOverrides' address expects.
+      extraNodes.s3 = s3.node;
+      startFirst = s3.ready;
       subtests = [
         {
           name = "the gateway and its certificates come up";
@@ -298,14 +306,14 @@ let
           }
           {
             desc = "${name} answers at https://${hostOf name}${appEntries.${name}.meta.health}";
-            waitUntil = "[ \"$(curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${hostOf name}:443:192.168.1.195 https://${hostOf name}${appEntries.${name}.meta.health} -o /dev/null -w '%{http_code}')\" -lt 400 ]";
+            waitUntil = "[ \"$(curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${hostOf name}:443:192.168.1.193 https://${hostOf name}${appEntries.${name}.meta.health} -o /dev/null -w '%{http_code}')\" -lt 400 ]";
             timeout = 300;
           }
           { succeed = "echo from-native > ${nativePathOf name}/.nixlab-vm-catalog-marker"; }
           { succeed = "systemctl restart ${unitOf name}"; }
           {
             desc = "${name} answers again after a restart";
-            waitUntil = "[ \"$(curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${hostOf name}:443:192.168.1.195 https://${hostOf name}${appEntries.${name}.meta.health} -o /dev/null -w '%{http_code}')\" -lt 400 ]";
+            waitUntil = "[ \"$(curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${hostOf name}:443:192.168.1.193 https://${hostOf name}${appEntries.${name}.meta.health} -o /dev/null -w '%{http_code}')\" -lt 400 ]";
             timeout = 300;
           }
         ];
@@ -347,31 +355,42 @@ let
       };
     };
 
-  vmChecksByBucket = lib.listToAttrs (
-    map (
+  entryFile =
+    name:
+    if builtins.pathExists (../../catalog + "/${name}.nix") then
+      "catalog/${name}.nix"
+    else
+      "catalog/${name}/";
+
+  # One "vm/catalog-gen-<n>" definition per non-empty bucket: its own
+  # check (checkName gives it "vm-catalog-gen-<n>-test", starting with
+  # "vm-" like every other VM test, so CI's job split sends it to its own
+  # VM job instead of "quick") rather than an aspect of each member's
+  # catalog/<name> (whose checkName can never start with "vm-"). Its
+  # sources are its members' own catalog files: a change to any of them
+  # affects it.
+  vmDefinitions = lib.listToAttrs (
+    lib.concatMap (
       i:
       let
         members = membersOf i;
       in
-      lib.nameValuePair (toString i) (
-        lib.optionalAttrs (members != [ ]) {
-          check = vmCheckFor members;
-          inherit members;
+      lib.optional (members != [ ]) (
+        lib.nameValuePair "vm/catalog-gen-${toString i}" {
+          sources = [ "tests/generate/catalog.nix" ] ++ map entryFile members;
+          aspects.test = {
+            vm = true;
+            check = vmCheckFor members;
+          };
         }
       )
     ) (lib.range 0 (buckets - 1))
   );
-  bucketOfName =
-    name:
-    lib.findFirst (i: lib.elem name (vmChecksByBucket.${i}.members or [ ])) null (
-      lib.attrNames vmChecksByBucket
-    );
 in
 lib.mapAttrs' (
   name: e:
   let
     labName = "catalog-entry-${name}";
-    vmBucket = bucketOfName name;
   in
   lib.nameValuePair "catalog/${name}" {
     sources = [ "tests/generate/catalog.nix" ];
@@ -385,16 +404,9 @@ lib.mapAttrs' (
         // lib.optionalAttrs (e ? native) { runtime = "native"; };
       };
     };
-    aspects = {
-      render.check = pkgs.runCommand "catalog-${name}-render" {
-        r = (lab labName).nixidyEnv.environmentPackage;
-      } "touch $out";
-    }
-    // lib.optionalAttrs (vmBucket != null) {
-      vm-catalog = {
-        vm = true;
-        check = vmChecksByBucket.${vmBucket}.check;
-      };
-    };
+    aspects.render.check = pkgs.runCommand "catalog-${name}-render" {
+      r = (lab labName).nixidyEnv.environmentPackage;
+    } "touch $out";
   }
 ) nixlabEntries
+// vmDefinitions
