@@ -60,4 +60,32 @@
 
   # The edge proxy (HAProxy, modules/k8s/platform/core/edge.nix).
   edge = derived: derived.edge.enable;
+
+  # A route's rules (rules.nix): its HTTPRoute's (exposeRoute's entry),
+  # each backend at its Service; none for one plain rule.
+  rules =
+    { nixidy, ... }:
+    r:
+    let
+      gatewayRules = import ./rules.nix { inherit lib; };
+      exposures = lib.filterAttrs (_: e: e.exposure != "none") nixidy.nixlab.gateway.exposures;
+      key = lib.findFirst (k: lib.elem r.host exposures.${k}.hosts) null (lib.attrNames exposures);
+      e = exposures.${key};
+      n = gatewayRules.normalize {
+        namespace = lib.head (lib.splitString "/" key);
+        inherit (e) rules;
+      };
+    in
+    if key == null || e.rules == [ ] || gatewayRules.plain n.rules then
+      null
+    else
+      map (
+        rule:
+        rule
+        // {
+          backends = map (
+            b: b // { target = "http://${b.app}.${b.namespace}.svc.cluster.local:${toString b.port}"; }
+          ) rule.backends;
+        }
+      ) n.rules;
 }

@@ -3,6 +3,7 @@
   config,
   charts,
   vars,
+  nixlab,
   ...
 }:
 
@@ -10,7 +11,7 @@
 # struggles with etcd load, so no dex/notifications/applicationset, and every
 # component prefers worker nodes.
 let
-  inherit (import ../../../../../lib/images.nix { inherit lib; }) images;
+  inherit (nixlab) images;
   preferWorkers = {
     nodeAffinity = {
       type = "soft";

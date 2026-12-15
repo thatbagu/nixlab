@@ -49,6 +49,24 @@
       datasourceTemplate: "{{#if registryUrl}}helm{{else}}docker{{/if}}",
     },
     {
+      // releases.<name> = { tags = "https://github.com/<owner>/<repo>"; url;
+      // version; } in pins/default.nix: a release by its repository's
+      // v<x.y.z> tags, as `nix run .#update` reads them (pre-releases and
+      // other tags never count). Its hash, and its committed copy
+      // (pins/<name>.yaml) if it has one, follow from `nix run .#fix`. A
+      // release whose tags aren't on GitHub is left to `nix run .#update`.
+      customType: "regex",
+      description: "nixlab releases (pins/default.nix)",
+      managerFilePatterns: ["/(^|/)pins/default\\.nix$/"],
+      matchStrings: [
+        '\\n    "?[A-Za-z0-9_-]+"? = \\{\\s*tags = "https://github\\.com/(?<depName>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(\\.git)?/?";\\s*url =\\s*v:\\s*"[^"]*";\\s*version = "(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)";',
+      ],
+      datasourceTemplate: "github-tags",
+      depTypeTemplate: "release",
+      extractVersionTemplate: "^v(?<version>[0-9]+\\.[0-9]+\\.[0-9]+)$",
+      versioningTemplate: "semver",
+    },
+    {
       // The nixlab release a homelab repo pins (flake.nix's
       // github:thatbagu/nixlab/vX.Y.Z); flake.lock follows in the fixup below.
       customType: "regex",
@@ -121,6 +139,19 @@
       // database pod crash-loops until someone runs pg_upgrade. Never proposed;
       // moving to one is a migration (dump, then restore into the new major).
       matchPackageNames: ["docker.io/library/postgres"],
+      matchUpdateTypes: ["major"],
+      enabled: false,
+    },
+    {
+      // A new release (pins/default.nix's releases) waits for you, as with
+      // `nix run .#update`: whatever uses it must support the new version.
+      // Only in its major version, as there: a new major one is a change
+      // of its own, made by hand.
+      matchDepTypes: ["release"],
+      automerge: false,
+    },
+    {
+      matchDepTypes: ["release"],
       matchUpdateTypes: ["major"],
       enabled: false,
     },

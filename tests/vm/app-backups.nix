@@ -11,6 +11,7 @@
 # - the master's maintenance prunes and checks the repository (restic check)
 # - an etcd snapshot of the control plane lands in the bucket (<path>/etcd)
 {
+  allPodsReady,
   pkgs,
   images,
   k,
@@ -77,6 +78,7 @@ mkVmTest {
         }
       ];
     }
+    (allPodsReady { })
     {
       name = "a backup now";
       steps = [

@@ -9,7 +9,8 @@
 # entries have the same format (mkFlake { extraCatalog = ./catalog; }) and
 # win over nixlab's of the same name. docs/catalog-entries.md is the guide.
 #
-# An entry is an attrset, or a function of { lib } returning one:
+# An entry is an attrset, or a function returning one, called with what it
+# asks for of { lib, images } (images.<name>: the pinned images, pins/):
 #   meta = { category, description, homepage, health (the path that answers
 #            when the app is up: the status page and the tests use it),
 #            exposure ? "lan", sso ? { redirectPaths }, guide ? (its page in

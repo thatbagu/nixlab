@@ -107,8 +107,9 @@ Natively, the app's port stays closed to the LAN: only the gateway reaches it. W
 | `runAsUser` | `--user=<uid>:<uid>`, and its `state` directories are that user's |
 | `hostAliases` | `--add-host` entries |
 | `responseHeaders` | set by the gateway, Kubernetes' or Caddy |
+| `routeRules` | on Kubernetes as they are; natively served by Caddy: path matches `Exact` and `PathPrefix`, `method`, `headers` and `queryParams` `Exact`, the filters `RequestHeaderModifier`, `ResponseHeaderModifier`, `RequestRedirect` and `URLRewrite`, several backends by weight (each a native app, at port 80). Anything Caddy can't do exactly as Gateway API says (regular expressions, `RequestMirror`, `CORS`, other `ExtensionRef`s, `timeouts`, a backend's own `filters`, a backend that isn't a native app) is refused, naming the app and the rule; so is `routeRules` with `auth` |
 | `replicas = 1`, `serviceAccountToken = false`, `preferWorkers` | accepted (one copy, on `node`, no Kubernetes API) |
-| `vpnEgress`, `routeRules`, `sidecars`, `extraResources`, `extraVolumes`, `extraMounts`, `initContainers`, `claims`, `mounts`, `container`, `auth`, other `replicas`, `serviceAccountToken = true` | refused, with what to do instead (`vpnEgress` especially: natively the traffic would go out directly, with no kill switch) |
+| `vpnEgress`, `sidecars`, `extraResources`, `extraVolumes`, `extraMounts`, `initContainers`, `claims`, `mounts`, `container`, `auth`, other `replicas`, `serviceAccountToken = true` | refused, with what to do instead (`vpnEgress` especially: natively the traffic would go out directly, with no kill switch) |
 
 With `nixos`, the container options (`command`, `args`, `devices`, `resources`, `runAsUser`, `hostAliases`) are refused: set their equivalent in the module (e.g. `systemd.services.<name>.serviceConfig.MemoryMax`). A misspelt option is refused natively too, as on Kubernetes.
 

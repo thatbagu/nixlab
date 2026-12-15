@@ -73,7 +73,7 @@ let
     releases.gateway-api = {
       version = "1.7.0";
       url = v: "https://e/v${v}/standard-install.yaml";
-      tags = "https://e";
+      tags = "https://github.com/kubernetes-sigs/gateway-api";
     };
   };
   fakeIndex = pinOwners.definitions {
@@ -131,6 +131,13 @@ let
       ++ lib.mapAttrsToList (n: def: [
         (lib.nameValuePair (nixlab.decisions.charts.${n}.chart or (lib.last (lib.splitString "/" n))) def)
       ]) nixlabOwners.charts
+      ++ lib.mapAttrsToList (
+        n: def:
+        let
+          dep = units.releaseDep nixlab.decisions.releases.${n};
+        in
+        lib.optional (dep != null) (lib.nameValuePair dep def)
+      ) nixlabOwners.releases
     )
   );
   baseRules = lib.filter (r: !(r ? matchUpdateTypes)) nixlabRules;
@@ -209,6 +216,15 @@ in
       ]
       && (ruleFor "catalog/vaultwarden new versions").matchDatasources == [ "docker" ]
     ) "Renovate: an app's new image tags in a group of their own (never merged by itself)")
+    (is (
+      lib.elem "kubernetes-sigs/gateway-api" (ruleFor "platform/gateway").matchDepNames
+      && lib.elem "kubernetes-sigs/gateway-api" (ruleFor "platform/gateway new versions").matchDepNames
+      && (ruleFor "platform/gateway new versions").matchDatasources == [ "github-tags" ]
+    ) "Renovate: a release in its owner's group, its new versions with the new image tags")
+    (is (
+      units.releaseDep { tags = "https://github.com/a/b.git/"; } == "a/b"
+      && units.releaseDep { tags = "https://e"; } == null
+    ) "Renovate: a release by its GitHub repository; one elsewhere isn't read")
     (is (
       !lib.any (
         r:

@@ -1,10 +1,15 @@
-{ lib, vars, ... }:
+{
+  lib,
+  vars,
+  nixlab,
+  ...
+}:
 
 # Backups (see vars.nix "BACKUPS"):
 # - Longhorn backs up every volume to vars.backups.target on a schedule
 # - optionally, an NFS backup store is copied to S3 every night (off-site)
 let
-  inherit (import ../../../../lib/images.nix { inherit lib; }) images;
+  inherit (nixlab) images;
   b = vars.backups;
   longhornNs = vars.namespaces.longhorn;
 

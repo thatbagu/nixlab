@@ -67,6 +67,7 @@
           secretsData ? null,
           appsData ? null,
           extraCatalog ? null, # your catalog entries (mkFlake's)
+          catalogApps ? null, # the lab's catalog, evaluated (mkNixlab's catalogApps)
         }:
         import ./tools {
           inherit
@@ -78,6 +79,7 @@
             secretsData
             appsData
             extraCatalog
+            catalogApps
             ;
           inherit ((import ./modules/vars { inherit (pkgs) lib; } { inherit vars extraCatalog; })) vars;
         };

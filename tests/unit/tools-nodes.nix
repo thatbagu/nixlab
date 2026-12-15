@@ -469,6 +469,8 @@ testLib.withFishLogin [ "tool-remove-node" "tool-remove-masters" "tool-auto-wake
           import ../../lib/build/apps-data.nix {
             inherit lib;
             inherit (labs.native-apps.nixidyEnv) config;
+            # As mkFlake hands it (the routes table doesn't read it).
+            catalog = labs.native-apps.catalogApps;
           }
         )
       );

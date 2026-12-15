@@ -17,8 +17,7 @@ let
   gitops = import ./backends/gitops { inherit lib; };
   engine = gitops.selected vars;
   network = (import ./backends/network { inherit lib; }).selected vars;
-  leftovers = import ../../lib/leftovers.nix;
-  images = import ../../lib/images.nix { inherit lib; };
+  inherit (nixlab) leftovers;
 
   # Every Namespace an app declares as an object (nixlab-secrets those its
   # Secrets go in, a chart its own, ...). Each namespace has one writer:
@@ -303,8 +302,8 @@ in
   # objects, after their charts' own transformers: nixlab's charts and yours
   # (an image that file doesn't have stays as it is).
   nixidy.objectTransforms.pin-chart-images = {
-    match = images.hasImages;
-    replace = images.pinChartImages;
+    match = nixlab.hasImages;
+    replace = nixlab.pinChartImages;
   };
 
   # nixlab's LoadBalancer Services (at nginxIp, piholeIp, wireguardIp, Helm

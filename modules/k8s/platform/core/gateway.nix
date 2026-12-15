@@ -28,6 +28,7 @@
   charts,
   vars,
   userVars,
+  nixlab,
   ...
 }:
 
@@ -333,7 +334,7 @@ let
   # wave of its own: it reads only writes to CRDs, so it applies with the
   # rest after them; it's kept like the CRDs it guards (nixidy.nix
   # protect-stateful).
-  gatewayApiInstall = builtins.readFile ../../../../pins/gateway-api.yaml;
+  gatewayApiInstall = nixlab.pins.gatewayApiCrds;
 
   # Cilium's GatewayClass: its chart creates one only when it sees the
   # Gateway API's CRDs at install ("auto"), which a render can't, so without
@@ -477,6 +478,12 @@ in
             setting = lib.mkOption { type = lib.types.nullOr lib.types.str; };
             # Its (first) backend Service: { name; namespace; port; }.
             backend = lib.mkOption { type = lib.types.attrsOf lib.types.raw; };
+            # Its HTTPRoute's rules, as the app wrote them (core/gateway
+            # rules.nix reads them).
+            rules = lib.mkOption {
+              type = lib.types.listOf lib.types.raw;
+              default = [ ];
+            };
             # Its first rule's response headers, and whether it's behind
             # the login (auth = true).
             responseHeaders = lib.mkOption {

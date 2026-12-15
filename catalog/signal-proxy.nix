@@ -1,6 +1,7 @@
 # A catalog app that runs only on Kubernetes: the platform routes it (the
 # edge proxy, the gateway's TLS passthrough), which has no native
 # counterpart. Its module is the nixidy module below.
+{ images }:
 {
   meta = {
     category = "Privacy";
@@ -123,7 +124,7 @@
               containers = [
                 {
                   name = "signal-proxy";
-                  image = (import ../lib/images.nix { inherit lib; }).images.nginx;
+                  image = images.nginx;
                   securityContext.allowPrivilegeEscalation = false;
                   ports = [
                     {

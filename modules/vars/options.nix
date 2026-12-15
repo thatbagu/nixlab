@@ -329,7 +329,7 @@ in
           auth = mkOption {
             type = types.bool;
             default = false;
-            description = "A login page in front of the app (vars.nix auth: only people in auth.allowedEmails get in). Kubernetes only. For apps with a login of their own, and not for apps reached by other clients than a browser (e.g. Forgejo: git over HTTPS couldn't get through).";
+            description = "A login page in front of the app (vars.nix auth: only people in auth.allowedEmails get in), on Kubernetes or natively. For apps with a login of their own, and not for apps reached by other clients than a browser (e.g. Forgejo: git over HTTPS couldn't get through).";
           };
           allowFrom = mkOption {
             type = types.nullOr (types.listOf types.str);
