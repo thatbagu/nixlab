@@ -208,6 +208,9 @@ in
   # The catalog's Jellyfin the same way, its admin account made at the
   # first start on each side (tests/vm/catalog-jellyfin.nix).
   vm-catalog-jellyfin = callTest ./catalog-jellyfin.nix { };
+  # The catalog's Forgejo the same way, from its chart on Kubernetes
+  # (tests/vm/catalog-forgejo.nix).
+  vm-catalog-forgejo = callTest ./catalog-forgejo.nix { };
   # The ready-made installer's pairing (tools/installer-pairing.nix), what
   # `nixlab start` relies on: found by mDNS, the code on screen, keys only after.
   vm-pairing = import ./pairing.nix { inherit pkgs; };

@@ -73,7 +73,7 @@ Without the privilege to make mount namespaces, systemd can't apply these unit s
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [forgejo](https://forgejo.org) | Git hosting (Forgejo), with pull mirrors of other repositories if you list them. | native, kubernetes (NixOS image) | lan | yes | `mirrors` (list of string, default `[]`): Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is in /var/lib/forgejo/nixlab-admin-password. |
+| [forgejo](https://forgejo.org) | Git hosting (Forgejo), with pull mirrors of other repositories if you list them. | native, kubernetes (chart) | lan | yes | `mirrors` (list of string, default `[]`): Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is `nixlab secrets get forgejo_admin_account_password`. |
 
 ## Files
 
@@ -113,7 +113,7 @@ Each app's data is its volumes: on Kubernetes each one is the claim `<app>-<volu
 
 | App | Volume | Natively | On Kubernetes | Overrides | Moves |
 |---|---|---|---|---|---|
-| forgejo | `var-lib-forgejo` (10Gi) | `/var/lib/forgejo` | `/var/lib/forgejo` |  | yes |
+| forgejo | `var-lib-forgejo` (10Gi) | `/var/lib/forgejo` | `/data` | claims: `var-lib-forgejo` → `persistence.claimName`; `var-lib-forgejo` owned by `1000:1000` on Kubernetes | yes |
 | jellyfin | `cache` (2Gi, not backed up) | `/var/cache/jellyfin` | `/cache` |  | yes |
 |  | `var-lib-jellyfin` (10Gi) | `/var/lib/jellyfin` | `/config` |  |  |
 | nextcloud | `var-lib-nextcloud` (50Gi) | `/var/lib/nextcloud` | `/var/lib/nextcloud` |  | yes |

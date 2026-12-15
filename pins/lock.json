@@ -30,6 +30,12 @@
       "repo": "https://fluxcd-community.github.io/helm-charts",
       "version": "2.20.0"
     },
+    "forgejo-helm/forgejo": {
+      "chart": "forgejo",
+      "hash": "sha256-eNXsh1JuroNcelepdFXlpuWO27LKjjwHoPeYVDZc40g=",
+      "repo": "oci://code.forgejo.org/forgejo-helm",
+      "version": "17.3.4"
+    },
     "jetstack/cert-manager": {
       "chart": "cert-manager",
       "hash": "sha256-kjGAYWkePhiNrUUdpesTcGa9jlpFk1/gZs8sztLElRw=",
@@ -171,6 +177,10 @@
     "sha256:4def9fdd4e2f850265740ebe9592c5455d19b76891e88e602df8b52d74b95334": {
       "hash": "sha256-9yhMhT2MFq5K6UsnE0UTnclyX2RIorYv1Cspz8wx18Q=",
       "image": "docker.io/viaductoss/ksops:v4.5.1"
+    },
+    "sha256:4f4d168b4e792d0f73e5f4da0548f3b54b9c9d03fb85f277c97eb985cb9a290a": {
+      "hash": "sha256-jVvhoV9LNk8jjjYywxR5JyCtwyLFBeWKj25w9vLKqSU=",
+      "image": "code.forgejo.org/forgejo/forgejo:15.0.1-rootless"
     },
     "sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f": {
       "hash": "sha256-dBh6VRIA2QVo8thC/g52Lh33Hl4VhZqrw4uG6RHYTno=",
@@ -388,6 +398,11 @@
       "traefik": "docker.io/library/traefik:v3.8.2@sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
       "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"
+    },
+    "vm-catalog-forgejo": {
+      "forgejo": "code.forgejo.org/forgejo/forgejo:15.0.1-rootless@sha256:4f4d168b4e792d0f73e5f4da0548f3b54b9c9d03fb85f277c97eb985cb9a290a",
+      "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
+      "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
     },
     "vm-catalog-jellyfin": {
       "alpine": "docker.io/library/alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f",
