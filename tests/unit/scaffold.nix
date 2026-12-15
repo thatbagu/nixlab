@@ -31,7 +31,7 @@ let
         lib = import ${pkgs.path}/lib;
         root = ./.;
         nl = import ./lib { inherit lib; };
-        typedWith = more: (import ./modules/vars { inherit lib; } { vars = import ./template/vars.nix // more; }).vars;
+        typedWith = more: (import ./modules/vars { inherit lib; nixlab = nl; } { vars = import ./template/vars.nix // more; }).vars;
         typed = typedWith { };
       in
       ${expr}''}";

@@ -64,10 +64,6 @@
     modules/nixos/cluster/bootstrap.nix lib
     modules/nixos/cluster/bootstrap.nix tools
     modules/nixos/cluster/leftovers-tool.nix lib
-    modules/vars/default.nix lib
-    modules/vars/derived.nix lib
-    modules/vars/doc.nix lib
-    modules/vars/options.nix lib
     EOF
     fail=0
     while IFS=: read -r file line text; do

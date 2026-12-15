@@ -19,15 +19,16 @@
 {
   lib,
   config,
+  # The shared library (lib/).
+  nixlab,
   ...
 }:
 
 let
   inherit (lib) mkOption types;
-  net = import ../../lib/net.nix { inherit lib; };
-  names = import ../../lib/names.nix { inherit lib; };
-  nodesLib = import ../../lib/nodes.nix { inherit lib; };
-  inherit (import ../../lib/attrs.nix { inherit lib; }) withoutNulls;
+  inherit (nixlab) net names;
+  nodesLib = nixlab.nodes;
+  inherit (nixlab.attrs) withoutNulls;
 
   d = config._nixlab.derived;
 
@@ -1224,7 +1225,7 @@ in
       # Its tag, from pins/default.nix.
       versions.pihole =
         let
-          i = import ../../lib/images.nix { inherit lib; };
+          i = nixlab;
         in
         (i.imageParts i.images.pihole).version;
       defaultReplicas = 1;

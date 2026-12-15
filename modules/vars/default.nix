@@ -8,18 +8,21 @@
 # them (derived.nix), which the modules read as `vars` or `derived`, and its
 # `errors`: every mistake, wrong types and the checks across settings, at
 # once.
-{ lib }:
+{
+  lib,
+  # The shared library (lib/), built with your catalog entries (mkFlake's
+  # extraCatalog): their settings are typed like nixlab's (apps.<name>,
+  # options.nix).
+  nixlab,
+}:
 {
   vars,
   extraVarsModules ? [ ],
-  # Your catalog entries (mkFlake's extraCatalog): their settings are typed
-  # like nixlab's (apps.<name>, options.nix).
-  extraCatalog ? null,
 }:
 
 let
-  strings = import ../../lib/strings.nix { inherit lib; };
-  nixlabCatalog = (import ../../lib { inherit lib extraCatalog; }).catalog.entries;
+  inherit (nixlab) strings;
+  nixlabCatalog = nixlab.catalog.entries;
 
   # Typed settings given again (mkTools with a lab's userVars) evaluate to
   # themselves: what they carry under _nixlab (what's derived from them,
@@ -49,7 +52,7 @@ let
   evaluate =
     config:
     lib.evalModules {
-      specialArgs = { inherit nixlabCatalog; };
+      specialArgs = { inherit nixlabCatalog nixlab; };
       modules = [
         ./options.nix
         ./derived.nix
@@ -262,7 +265,7 @@ let
         acc
     ) v paths;
 
-  inherit (import ../../lib/attrs.nix { inherit lib; }) withoutNulls;
+  inherit (nixlab.attrs) withoutNulls;
   # The settings alone: not what's derived from them, nor the checks. Those
   # refused without a default are left out (nothing to read there).
   settings = without (map (m: m.drop) (lib.filter (m: m.required or false) refused)) (
