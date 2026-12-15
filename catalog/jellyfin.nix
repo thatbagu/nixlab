@@ -46,9 +46,25 @@ let
       if [ -e "$mark" ]; then exit 0; fi
       mkdir -p "${configDir}"
       # Bind to localhost only for this first start (its own setting: no
-      # env var for it). Removed below, once the wizard is done, so the
-      # real start binds where the gateway reaches it (nixlab's default).
-      cat > "${configDir}/network.xml" <<'EOF'
+      # env var for it). An existing network.xml (an install from before
+      # this entry, or settings changed after) is moved aside, not
+      # overwritten, and always put back once the wizard is done or this
+      # fails, so the real start binds where the gateway reaches it with
+      # the user's own settings, not nixlab's default.
+      netxml="${configDir}/network.xml"
+      kept="$netxml.nixlab-keep"
+      restore() {
+        if [ -e "$kept" ]; then
+          mv -f "$kept" "$netxml"
+        else
+          rm -f "$netxml"
+        fi
+      }
+      trap restore EXIT
+      if [ -e "$netxml" ]; then
+        mv "$netxml" "$kept"
+      fi
+      cat > "$netxml" <<'EOF'
       <?xml version="1.0" encoding="utf-8"?>
       <NetworkConfiguration xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
         <LocalNetworkAddresses>
@@ -94,7 +110,6 @@ let
       fi
       kill "$pid" 2>/dev/null || true
       wait "$pid" || true
-      rm -f "${configDir}/network.xml"
       if [ "$rc" = 0 ]; then
         : > "$mark"
       fi
