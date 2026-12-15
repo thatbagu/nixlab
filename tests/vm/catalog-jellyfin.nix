@@ -201,7 +201,9 @@ testLib.mkVmTest {
         }
         {
           desc = "the generated password signs in (its setup wizard is closed); a wrong one doesn't";
-          succeed = login ''"$(cat /run/secrets/nixlab-jellyfin-admin-account-password)"'';
+          # Its health path answers before its REST API is fully up
+          # (its own user manager, migrations): retried, not just once.
+          waitUntil = login ''"$(cat /run/secrets/nixlab-jellyfin-admin-account-password)"'';
           timeout = 180;
         }
         { succeed = wrongLogin; }
@@ -255,7 +257,8 @@ testLib.mkVmTest {
         }
         {
           desc = "the generated password still signs in";
-          succeed = inPod (login ''"$(cat /nixlab/secrets/admin-account/password)"'');
+          waitUntil = inPod (login ''"$(cat /nixlab/secrets/admin-account/password)"'');
+          timeout = 180;
         }
         {
           desc = "on an empty volume its init container makes the account, from its image, as uid 1000";
@@ -290,8 +293,12 @@ testLib.mkVmTest {
           timeout = 300;
         }
         {
-          desc = "with the file as it was on Kubernetes, and the account";
-          succeed = "[ \"$(cat ${dir}/hello)\" = from-kubernetes ] && ${login ''"$(cat /run/secrets/nixlab-jellyfin-admin-account-password)"''}";
+          desc = "with the file as it was on Kubernetes";
+          succeed = "[ \"$(cat ${dir}/hello)\" = from-kubernetes ]";
+        }
+        {
+          desc = "and the account";
+          waitUntil = login ''"$(cat /run/secrets/nixlab-jellyfin-admin-account-password)"'';
           timeout = 180;
         }
         {
