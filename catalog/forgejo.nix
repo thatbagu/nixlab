@@ -34,7 +34,7 @@ let
     { forgejo, passwordFile }:
     ''
       admins=$(${forgejo} admin user list --admin)
-      if ! grep -qw ${adminUser} <<<"$admins"; then
+      if ! printf '%s\n' "$admins" | grep -qw ${adminUser}; then
         ${forgejo} admin user create --admin --username ${adminUser} --email ${adminUser}@localhost \
           --password "$(cat ${passwordFile})" --must-change-password=false
       fi
@@ -367,6 +367,11 @@ in
       inherit port;
       values = {
         fullnameOverride = "forgejo";
+        # The chart's own admin bootstrap (gitea.admin.username defaults
+        # to "gitea_admin", not empty, so it always tries): off. Its own
+        # "nixlab" admin above is the only one (the password it would
+        # give this one with no existingSecret is empty).
+        gitea.admin.username = "";
         persistence = {
           create = false;
           mount = true;
