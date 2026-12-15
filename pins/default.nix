@@ -48,11 +48,11 @@
     };
     "prometheus-community/kube-prometheus-stack" = {
       repo = "https://prometheus-community.github.io/helm-charts/";
-      version = "94.2.2";
+      version = "94.7.1";
     };
     "prometheus-community/prometheus" = {
       repo = "https://prometheus-community.github.io/helm-charts/";
-      version = "31.0.2";
+      version = "31.2.0";
     };
     "traefik/traefik" = {
       repo = "https://traefik.github.io/charts/";
