@@ -13,6 +13,18 @@
   packageRules: [
     // BEGIN nixlab update groups: written by `nix run .#fix` (one update per app); don't edit
     {
+      groupName: "catalog/jellyfin",
+      groupSlug: "catalog-jellyfin",
+      matchDepNames: ["docker.io/jellyfin/jellyfin"],
+    },
+    {
+      groupName: "catalog/jellyfin new versions",
+      groupSlug: "catalog-jellyfin-new-versions",
+      matchDatasources: ["docker"],
+      matchDepNames: ["docker.io/jellyfin/jellyfin"],
+      matchUpdateTypes: ["minor", "patch"],
+    },
+    {
       groupName: "catalog/signal-proxy",
       groupSlug: "catalog-signal-proxy",
       matchDepNames: ["docker.io/library/nginx"],
