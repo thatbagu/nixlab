@@ -8,7 +8,7 @@
 }:
 
 let
-  affected = (import ../../lib/affected.nix { inherit lib; }).affected;
+  inherit (import ../../lib/affected.nix { inherit lib; }) affected;
 
   noPins = {
     images = [ ];
