@@ -137,4 +137,4 @@ With Cloudflare, that certificate is Let's Encrypt's, which every app trusts. Wi
 - **Only VPN users can sign in.** There's no password login at Dex. That's by design: nixlab's data is VPN-only.
 - **Sessions live in Dex's memory,** so when the VPN pod restarts, apps send you back to Dex once. That's invisible on the VPN, because you're signed in again automatically.
 - **No groups yet:** apps see your user name, not your VPN group.
-- **Kubernetes only.** Dex runs in the VPN pod, so there's no SSO without Kubernetes (`kubernetes.enable = false`) yet, and none for catalog apps running natively next to k3s (`runtime = "native"`). Native apps can't use `auth = true` either: it's refused.
+- **Kubernetes only.** Dex runs in the VPN pod, so there's no SSO without Kubernetes (`kubernetes.enable = false`) yet, and none for catalog apps running natively next to k3s (`runtime = "native"`). (A login in front of an app, `auth = true`, works natively too: it's oauth2-proxy with your own provider, not Dex.)

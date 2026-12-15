@@ -17,6 +17,12 @@ pinsFormat="@pinsFormat@"
 # The check whose passthru.chartImages has every image nixlab's charts
 # render without a digest, each with its chart (the nixlab repo only).
 chartImagesCheck="@chartImagesCheck@"
+# A Nix file that, given pins (pins/default.nix's path), says which
+# definition owns which pin (owners: lib/update-units.nix ownerOf) and
+# writes Renovate's groups from it (block, between markers): one update per
+# app, the same in both.
+pinOwners="@pinOwners@"
+renovateConfig=renovate.json5
 # Before pins/: a homelab repo's charts, one file each, and the images its
 # apps pin inline (both still read; `fix` moves the charts into pins/).
 legacyCharts=charts
@@ -27,7 +33,7 @@ shopt -s inherit_errexit
 
 summary=$(mktemp)
 note() { echo "$*" | tee -a "$summary" >&2; }
-major() { local v=${1#v}; echo "${v%%.*}"; }
+major() { local v=${1#v}; v=${v%%[^0-9]*}; echo "$v"; }
 
 # --- pins/default.nix and pins/lock.json -------------------------------------
 
@@ -96,12 +102,17 @@ pick_version() {
 }
 # Newest tag with the same shape as the current one (v1.2.3, 17.11-alpine,
 # 13.3.0-distroless: the same number of parts, same prefix and suffix), from
-# a list on stdin.
+# a list on stdin: the newest of any (mode any, the default), the newest in
+# the same major version (same), or the newest when that's a new major
+# version (major; else nothing).
 newer_tag() {
-  local current=$1 pattern best
+  local current=$1 mode=${2:-any} pattern best
   pattern=$(sed -E -e 's/[.+]/\\&/g' -e 's/[0-9]+/[0-9]+/g' <<<"$current")
-  best=$( { grep -xE "$pattern" || true; } | { cat; echo "$current"; } | sort -V | tail -1)
-  [[ "$best" != "$current" ]] && echo "$best"
+  best=$( { grep -xE "$pattern" || true; } \
+    | { if [[ $mode == same ]]; then while IFS= read -r t; do [[ "$(major "$t")" != "$(major "$current")" ]] || echo "$t"; done; else cat; fi; } \
+    | { cat; echo "$current"; } | sort -V | tail -1)
+  [[ "$best" != "$current" ]] || return 0
+  [[ $mode != major || "$(major "$best")" != "$(major "$current")" ]] && echo "$best"
   return 0
 }
 chartVersions() { curl -fsSL "${1%/}/index.yaml" | yq -r ".entries[\"$2\"][].version"; }
@@ -272,17 +283,10 @@ chart_images() {
   done
   write_pins <<<"$next"
 }
-# Whether a chart's image's tag now points to another build.
-chart_images_moved() {
-  [[ $library == true ]] || return 1
-  local image pinned current
-  while IFS=$'\t' read -r image pinned; do
-    if current=$(crane digest "$image" 2>/dev/null) && [[ $current == sha256:* && $current != "$pinned" ]]; then
-      return 0
-    fi
-  done < <(pins_json | jq -r '.images // {} | to_entries[] | select((.value | type) == "object" and (.value.from // "" | startswith("chart:")) and .value.byDigest != false)
-    | .value.ref | split("@") | select(length == 2) | @tsv')
-  return 1
+# The charts' own images pinned by digest: "name image digest" lines.
+chartImagePins() {
+  pins_json | jq -r '.images // {} | to_entries[] | select((.value | type) == "object" and (.value.from // "" | startswith("chart:")) and .value.byDigest != false)
+    | (.value.ref | split("@")) as $r | select(($r | length) == 2) | [.key, $r[0], $r[1]] | @tsv'
 }
 
 # --- before pins/ ------------------------------------------------------------
@@ -307,63 +311,128 @@ migrate() {
   rm -rf "$legacyCharts"
 }
 
-# --- list -------------------------------------------------------------------
+# --- one update per app -----------------------------------------------------
 
-unit() { jq -nc --arg id "$1" --arg title "$2" --argjson automerge "$3" '{$id, $title, $automerge}'; }
+# Every single change is an update's part (an "atom"): a flake input, a
+# chart's version, an image's digest or tag, a release, a chart's image's
+# digest. Parts are grouped into updates by the definition that owns their
+# pin (lib/pin-owners.nix, lib/update-units.nix), the same groups Renovate
+# makes (renovate.json5, written by fix):
+#   update:<definition>   its chart in the same major version, the chart's
+#                         images' and its images' new digests (merged by
+#                         itself once its tests pass)
+#   version:<definition>  its images' newer tags in the same major version,
+#                         its releases' (never merged by itself)
+#   major:<definition>    its chart's and images' new major versions (never
+#                         merged by itself)
+# A pin nobody owns, or several share, is an update of its own, by its
+# part's id (chart:, chart-major:, image:, image-tag:, image-major:,
+# release:, chart-image:); so is each flake input (input:).
 
-list_units() {
-  local name type owner repo ref locked want
+# Who owns which pin: { images: { <name>: "<kind>/<name>" }, charts, releases },
+# read once (load_owners).
+owners='{}'
+load_owners() {
+  owners=$(nix eval --json -f "$pinOwners" --argstr pins "$PWD/$pinsFile" owners) \
+    || { echo "couldn't tell which definition owns which pin ($pinOwners): see the error above" >&2; return 1; }
+}
+# unit_key <part kind> <section> <pin name> <part id>: the update the part
+# belongs to.
+unit_key() {
+  local def
+  def=$(jq -r --arg s "$2" --arg n "$3" '.[$s][$n] // empty' <<<"$owners")
+  if [[ -z $def ]]; then echo "$4"; return 0; fi
+  case $1 in
+    chart | image | chart-image) echo "update:$def" ;;
+    image-tag | release) echo "version:$def" ;;
+    chart-major | image-major) echo "major:$def" ;;
+    *) echo "$4" ;;
+  esac
+}
+part() { jq -nc --arg id "$1" --arg key "$2" --arg title "$3" --argjson automerge "$4" '{$id, $key, $title, $automerge}'; }
+# Parts grouped into updates (JSON lines on stdin): [{ id, title,
+# automerge, parts }], by id. An owned update's title names its definition.
+group_units() {
+  jq -sc 'group_by(.key) | map(
+      .[0].key as $k | ($k | sub("^[^:]*:"; "")) as $def
+      | { id: $k, automerge: all(.automerge), parts: map(.id),
+          title: (if $k == .[0].id then .[0].title else $def + ": " + (map(.title) | join("; ")) end) })
+    | sort_by(.id)'
+}
+
+# The parts that have an update, as JSON lines; only those of the update (or
+# the part) $1, when given, and nothing else is looked up.
+parts() {
+  local want=${1:-} name type owner repo ref locked rev k1 k2 k3
+  wants() { [[ -z $want || $want == "$1" || $want == "$2" ]]; }
   # Flake inputs (only the ones of this flake, not their own inputs). ("-":
   # not there; tab-separated fields can't be empty.)
   while IFS=$'\t' read -r name type locked owner repo ref; do
+    wants "input:$name" "input:$name" || continue
     if [[ $type == github ]]; then
       # A tag resolves to its commit (the ^{} line) when it's annotated.
       # GitHub out of reach: no update for it (not the end of the list).
-      want=$( { git ls-remote "https://github.com/$owner/$repo" "$ref" "$ref^{}" 2>/dev/null || true; } | sort -k2 | awk 'END { print $1 }')
-      [[ -n "$want" && "$want" != "$locked" ]] || continue
+      rev=$( { git ls-remote "https://github.com/$owner/$repo" "$ref" "$ref^{}" 2>/dev/null || true; } | sort -k2 | awk 'END { print $1 }')
+      [[ -n "$rev" && "$rev" != "$locked" ]] || continue
     fi
-    unit "input:$name" "$name" true
+    part "input:$name" "input:$name" "$name" true
   done < <(jq -r '.nodes as $nodes | $nodes[.root].inputs | to_entries[] | select(.value | type == "string")
     | $nodes[.value] as $n | [.key, $n.original.type, $n.locked.rev // "-", $n.original.owner // "-", $n.original.repo // "-", $n.original.ref // "HEAD"] | @tsv' flake.lock)
 
   # Helm charts.
   local chart version versions next
   while IFS=$'\t' read -r name chart repo version; do
+    k1=$(unit_key chart charts "$name" "chart:$name") k2=$(unit_key chart-major charts "$name" "chart-major:$name")
+    wants "chart:$name" "$k1" || wants "chart-major:$name" "$k2" || continue
     if ! versions=$(chartVersions "$repo" "$chart"); then
       echo "warning: couldn't read $name's chart repository" >&2; continue
     fi
     next=$(pick_version "$version" same <<<"$versions")
-    if [[ -n "$next" ]]; then unit "chart:$name" "chart $name $version → $next" true; fi
+    if [[ -n "$next" ]] && wants "chart:$name" "$k1"; then part "chart:$name" "$k1" "chart $name $version → $next" true; fi
     next=$(pick_version "$version" any <<<"$versions")
-    if [[ -n "$next" ]]; then unit "chart-major:$name" "chart $name $version → $next (major)" false; fi
+    if [[ -n "$next" ]] && wants "chart-major:$name" "$k2"; then part "chart-major:$name" "$k2" "chart $name $version → $next (major)" false; fi
   done < <(chartPins)
 
-  # Pinned images.
+  # Pinned images (an inline one, from before pins/, is nobody's: "-").
   local image pinned current tag tags
   while read -r name ref; do
     image=${ref%@*} pinned=${ref#*@} tag=${image##*:}
-    if current=$(crane digest "$image" 2>/dev/null) && [[ "$current" != "$pinned" ]]; then
-      unit "image:$image" "image $image (new digest)" true
+    k1=$(unit_key image images "$name" "image:$image")
+    k2=$(unit_key image-tag images "$name" "image-tag:$image")
+    k3=$(unit_key image-major images "$name" "image-major:$image")
+    if wants "image:$image" "$k1" && current=$(crane digest "$image" 2>/dev/null) && [[ "$current" != "$pinned" ]]; then
+      part "image:$image" "$k1" "image $image (new digest)" true
     fi
-    if tags=$(crane ls "${image%:*}" 2>/dev/null); then
-      next=$(newer_tag "$tag" <<<"$tags")
-      if [[ -n "$next" ]]; then unit "image-tag:$image" "image ${image%:*} $tag → $next" false; fi
+    if { wants "image-tag:$image" "$k2" || wants "image-major:$image" "$k3"; } && tags=$(crane ls "${image%:*}" 2>/dev/null); then
+      next=$(newer_tag "$tag" same <<<"$tags")
+      if [[ -n "$next" ]] && wants "image-tag:$image" "$k2"; then part "image-tag:$image" "$k2" "image ${image%:*} $tag → $next" false; fi
+      next=$(newer_tag "$tag" major <<<"$tags")
+      if [[ -n "$next" ]] && wants "image-major:$image" "$k3"; then part "image-major:$image" "$k3" "image ${image%:*} $tag → $next (major)" false; fi
     fi
   done < <(pinnedImages)
-  warn_inline_images
+  [[ -n $want ]] || warn_inline_images
 
-  # Releases (the Gateway API's CRDs): a newer one in the same major version.
-  local tags
+  # Releases: a newer one in the same major version.
   while IFS=$'\t' read -r name version tags; do
+    k1=$(unit_key release releases "$name" "release:$name")
+    wants "release:$name" "$k1" || continue
     if versions=$(releaseVersions "$tags" 2>/dev/null); then
       next=$(pick_version "$version" same <<<"$versions")
-      if [[ -n "$next" ]]; then unit "release:$name" "$name $version → $next" false; fi
+      if [[ -n "$next" ]]; then part "release:$name" "$k1" "$name $version → $next" false; fi
     fi
   done < <(pins_json | jq -r '.releases // {} | to_entries[] | [.key, .value.version, .value.tags] | @tsv')
 
-  # The charts' images: a tag that points to a new build.
-  if chart_images_moved; then unit chart-images "the charts' images (new digests)" true; fi
+  # The charts' own images: a tag that points to a new build.
+  while IFS=$'\t' read -r name image pinned; do
+    k1=$(unit_key chart-image images "$name" "chart-image:$name")
+    wants "chart-image:$name" "$k1" || continue
+    if current=$(crane digest "$image" 2>/dev/null) && [[ $current == sha256:* && $current != "$pinned" ]]; then
+      part "chart-image:$name" "$k1" "chart image $image (new digest)" true
+    fi
+  done < <(chartImagePins)
 }
+
+list_units() { parts | group_units; }
 
 # --- apply ------------------------------------------------------------------
 
@@ -410,7 +479,7 @@ apply_unit() {
         body+=$'\n\n'"**A new major version**: read the release notes for breaking changes and migrations before merging."
       fi
       ;;
-    image | image-tag)
+    image | image-tag | image-major)
       local image=$what line name ref pinned current tag next new dirs=()
       line=$(pinnedImages | awk -v i="$image@" 'index($2, i) == 1' | head -1) || true
       [[ -n "$line" ]] || { echo "$image isn't pinned anywhere" >&2; return 1; }
@@ -425,7 +494,8 @@ apply_unit() {
         title="$image: new digest"
         body="Image \`$image\`: the tag now points to a new build (usually security fixes)."
       else
-        next=$(crane ls "${image%:*}" | newer_tag "$tag") || { echo "${image%:*}: couldn't list its tags" >&2; return 1; }
+        next=$(crane ls "${image%:*}" | newer_tag "$tag" "$([[ $kind == image-tag ]] && echo same || echo major)") \
+          || { echo "${image%:*}: couldn't list its tags" >&2; return 1; }
         [[ -n "$next" ]] || { echo "$image: no newer tag" >&2; return 0; }
         current=$(crane digest "${image%:*}:$next") && [[ $current == sha256:* ]] \
           || { echo "${image%:*}:$next: couldn't read its digest" >&2; return 1; }
@@ -458,19 +528,57 @@ apply_unit() {
       note "$what: $version → $next"
       title="$what: $version → $next"
       body="Release \`$what\`: \`$version\` → \`$next\` ($url)."
-      if [[ $what == gateway-api ]]; then
-        body+=$'\n\n'"The Gateway API's standard-channel install (its CRDs and admission policy, \`pins/gateway-api.yaml\`). The gateway (Traefik or Cilium) must support it: check its release notes."
+      if [[ -n "$(releaseFileOf "$what")" ]]; then
+        body+=$'\n\n'"Its file is committed as \`$(releaseFileOf "$what")\`, byte for byte. Whatever uses it must support the new version: check the release notes."
       fi
       body+=$'\n\n'"Release notes: $tags/releases/tag/v$next"
       ;;
-    chart-images)
-      [[ $library == true ]] || { echo "the charts' images aren't pinned here" >&2; return 1; }
-      chart_images all || { echo "the charts' images: not updated" >&2; return 1; }
-      title="the charts' images: new digests"
-      body="The Helm charts' own images (\`$pinsFile\`, from = \"chart:...\"): their tags now point to new builds (usually security fixes)."
+    chart-image)
+      local line image pinned current
+      line=$(chartImagePins | awk -F'\t' -v n="$what" '$1 == n') || true
+      [[ -n $line ]] || { echo "$what: no such chart image in $pinsFile" >&2; return 1; }
+      IFS=$'\t' read -r _ image pinned <<<"$line"
+      current=$(crane digest "$image") && [[ $current == sha256:* ]] \
+        || { echo "$image: couldn't read its digest" >&2; return 1; }
+      [[ "$current" != "$pinned" ]] || { echo "$image: already up to date" >&2; return 0; }
+      pins_edit --arg n "$what" --arg r "$image@$current" '.images[$n].ref = $r' || return 1
+      note "chart image $image: new digest"
+      title="$image: new digest"
+      body="A chart's own image, \`$image\`: the tag now points to a new build (usually security fixes)."
       ;;
-    *) echo "unknown unit: $id" >&2; return 1 ;;
+    *) echo "unknown update: $id (see: nix run .#update -- list)" >&2; return 1 ;;
   esac
+}
+
+# An update (a unit from list): each of its parts applied. Sets title, body
+# and kind as apply_unit does (kind: input, or group), and charts (true when
+# a chart's version changed: its images follow). A part that fails is
+# skipped, named in the body; the update fails only when nothing else applied.
+apply_group() {
+  local id=$1 list partId failedParts=() titles=() parts_body=""
+  charts=false
+  if [[ $id == input:* ]]; then apply_unit "$id"; return; fi
+  list=$(parts "$id" | jq -r --arg k "$id" 'select(.key == $k or .id == $k) | .id') || return 1
+  while IFS= read -r partId; do
+    [[ -n $partId ]] || continue
+    title="" body=""
+    if ! apply_unit "$partId"; then failedParts+=("$partId"); continue; fi
+    [[ $kind == chart || $kind == chart-major ]] && charts=true
+    [[ -z $title ]] || { titles+=("$title"); parts_body+="**$title**"$'\n\n'"$body"$'\n\n'; }
+  done <<<"$list"
+  kind=group title="" body=""
+  if ((${#titles[@]} == 0)); then
+    ((${#failedParts[@]} == 0)) || { echo "$id: not updated (${failedParts[*]} failed)" >&2; return 1; }
+    return 0
+  fi
+  if [[ $id == update:* || $id == version:* || $id == major:* ]]; then
+    title="${id#*:}: $(printf '%s; ' "${titles[@]}")" title=${title%; }
+  else
+    title=${titles[0]}
+  fi
+  ((${#title} <= 120)) || title="${title:0:117}..."
+  body=$parts_body
+  ((${#failedParts[@]} == 0)) || body+="Not updated (they failed, see the run): ${failedParts[*]}"
 }
 
 # --- the VM tests an update affects ------------------------------------------
@@ -612,9 +720,49 @@ output() {
   { echo "$1<<$d"; echo "$2"; echo "$d"; } >> "$GITHUB_OUTPUT"
 }
 
+# renovate.json5's update groups (one update per app, as `list` groups them),
+# written between their markers in its packageRules; a config without
+# packageRules gets them, one with packageRules but no markers a warning
+# (where to put them). No renovate.json5 (the weekly update): nothing.
+renovate_groups() {
+  [[ -f $renovateConfig ]] || return 0
+  local out begin end blockFile next last
+  out=$(nix eval --json -f "$pinOwners" --argstr pins "$PWD/$pinsFile" renovate) \
+    || { echo "couldn't work out Renovate's update groups" >&2; return 1; }
+  begin=$(jq -r .markers.begin <<<"$out") end=$(jq -r .markers.end <<<"$out")
+  blockFile=$(mktemp)
+  jq -j .block <<<"$out" >"$blockFile"
+  next=$(mktemp)
+  if grep -qF -- "$begin" "$renovateConfig" && grep -qF -- "$end" "$renovateConfig"; then
+    awk -v b="$begin" -v e="$end" -v f="$blockFile" '
+      { t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t) }
+      t == e { skip = 0 }
+      !skip { print }
+      t == b { while ((getline l < f) > 0) print l; skip = 1 }' "$renovateConfig" >"$next"
+  elif ! grep -qE '^[[:space:]]*"?packageRules"?[[:space:]]*:' "$renovateConfig"; then
+    last=$(grep -n '^}' "$renovateConfig" | tail -1 | cut -d: -f1)
+    [[ -n $last ]] || { rm -f "$blockFile" "$next"; echo "$renovateConfig: couldn't find its end, so its update groups aren't written" >&2; return 1; }
+    { head -n $((last - 1)) "$renovateConfig"
+      echo "  packageRules: ["
+      echo "    $begin"
+      cat "$blockFile"
+      echo "    $end"
+      echo "  ],"
+      tail -n +"$last" "$renovateConfig"; } >"$next"
+  else
+    rm -f "$blockFile" "$next"
+    echo "warning: $renovateConfig has packageRules of its own: put these two lines in it (first in its list), and run this again, for one update per app:"$'\n'"    $begin"$'\n'"    $end" >&2
+    return 0
+  fi
+  rm -f "$blockFile"
+  if ! cmp -s "$next" "$renovateConfig"; then cat "$next" >"$renovateConfig"; note "$renovateConfig: its update groups"; fi
+  rm -f "$next"
+}
+
 # nix run .#fix: everything that follows from what's written by hand (or by
 # Renovate), written again. Charts moved from charts/ into pins/ (before
-# pins/), pins/default.nix in its layout, pins/lock.json's hashes; flake.lock
+# pins/), pins/default.nix in its layout, pins/lock.json's hashes, Renovate's
+# update groups (renovate.json5, from who owns which pin); flake.lock
 # following the nixlab release in flake.nix; in the nixlab repo, the charts'
 # images, the VM tests' images and the generated docs; then nixfmt over every
 # Nix file. Running it twice changes nothing the second time.
@@ -642,6 +790,8 @@ fix() {
     vm_images || failed=1
     regenerate_docs || failed=1
   fi
+  # After the charts' images: they're in their chart's group.
+  renovate_groups || failed=1
   echo "==> nixfmt" >&2
   find . -name '*.nix' -not -path './.git/*' -not -path './result*' -print0 | xargs -0 -r nixfmt || failed=1
   if ((failed)); then echo "fix: some of it failed (above)" >&2; return 1; fi
@@ -651,15 +801,17 @@ fix() {
 main() {
   case "${1:-all}" in
     list)
-      list_units | jq -sc .
+      load_owners || exit 1
+      list_units
       ;;
     apply)
-      [[ -n "${2:-}" ]] || { echo "usage: update apply <unit id>  (see: update list)" >&2; exit 2; }
-      local kind="" title="" body="" r path tests
+      [[ -n "${2:-}" ]] || { echo "usage: update apply <unit id>  (update:<kind>/<app>, version:<kind>/<app>, major:<kind>/<app>, or one pin no app owns, e.g. input:nixpkgs; see: update list)" >&2; exit 2; }
+      local kind="" title="" body="" charts=false r path tests
+      load_owners || exit 1
       declare -gA before=() after=()
       # shellcheck disable=SC2034 # read by affected_tests (in the nixlab repo)
       while read -r r path; do before[$r]=$path; done < <(snapshot)
-      apply_unit "$2"
+      apply_group "$2" || exit 1
       git add -A
       if git diff --cached --quiet; then
         echo "Nothing to update for $2." >&2
@@ -667,7 +819,7 @@ main() {
         exit 0
       fi
       # A chart's new version: its images, by digest.
-      regenerate "$([[ $kind == chart || $kind == chart-major ]] && echo charts)"
+      regenerate "$([[ $charts == true ]] && echo charts)"
       git add -A
       # shellcheck disable=SC2034 # read by affected_tests (in the nixlab repo)
       while read -r r path; do after[$r]=$path; done < <(snapshot)
@@ -683,17 +835,18 @@ main() {
       ;;
     all)
       local id kind title body before_pins
+      load_owners || exit 1
       before_pins=$(pins_json | jq -c .charts)
       while IFS= read -r id; do
         apply_unit "$id" || echo "warning: $id failed, skipped" >&2
-      done < <(list_units | jq -r 'select(.automerge) | .id')
+      done < <(parts | jq -r 'select(.automerge) | .id')
       git add -A
       if git diff --cached --quiet; then echo "Everything is up to date." >&2; exit 0; fi
       regenerate "$([[ "$(pins_json | jq -c .charts)" != "$before_pins" ]] && echo charts)"
       git add -A
       echo; echo "Changed:"; sed 's/^/  /' "$summary"
       echo; echo "Not applied (your decision; see: update list):"
-      list_units | jq -r 'select(.automerge | not) | "  " + .title'
+      list_units | jq -r '.[] | select(.automerge | not) | "  " + .title'
       ;;
     vm-images)
       vm_images
@@ -708,7 +861,17 @@ main() {
     land) land "${2:?usage: update land <results dir>}" ;;
     # For the tests (tests/unit/tools.nix, tools-sandbox.nix).
     _pick-version) pick_version "$2" "$3" ;;
-    _newer-tag) newer_tag "$2" ;;
+    _newer-tag) newer_tag "$2" "${3:-any}" ;;
+    # Parts as "kind<TAB>section<TAB>pin name<TAB>part id<TAB>title" lines on
+    # stdin (automerge as list has it): the updates they make.
+    _group)
+      load_owners || exit 1
+      local k s n i t
+      while IFS=$'\t' read -r k s n i t; do
+        part "$i" "$(unit_key "$k" "$s" "$n" "$i")" "$t" "$([[ $k == chart || $k == image || $k == chart-image || $k == input ]] && echo true || echo false)"
+      done | group_units
+      ;;
+    _renovate-groups) renovate_groups ;;
     _cherry-pick) cherry_pick "$2" ;;
     _release-hash) release_hash "$2" "${3:-}" ;;
     _write-pins) write_pins ;;
@@ -718,6 +881,6 @@ main() {
     _chart-images-new) chart_images new ;;
     _migrate) migrate ;;
     _image-tests) image_tests "${2:-HEAD}" ;;
-    *) echo "usage: update [list | apply <unit id> | test <checks> | land <results dir> | vm-images | chart-images | fix]" >&2; exit 2 ;;
+    *) echo "usage: update [list | apply <unit id> | test <checks> | land <results dir> | vm-images | chart-images | fix]"$'\n'"  unit ids: update:<kind>/<app> (its chart in the same major, digests), version:<kind>/<app> (newer tags), major:<kind>/<app> (new majors), or a pin no app owns on its own (input:<name>, chart:<name>, image:<ref>, ...)" >&2; exit 2 ;;
   esac
 }

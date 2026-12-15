@@ -17,8 +17,10 @@
 #               [{ host; app; exposure; vpnGroups; responseHeaders; auth;
 #               setting; platform; upstream; target; }] (upstream, logical:
 #               { app; port; }, the Service's or the native app's; target:
-#               where this runtime proxies to; auth: behind the login,
-#               Kubernetes only; platform: one of nixlab's own pages,
+#               where this runtime proxies to; auth: behind a login
+#               (an app's auth = true: the login at login.<domain>, a
+#               route itself; on Kubernetes also a web UI behind
+#               adminLogin); platform: one of nixlab's own pages,
 #               Kubernetes only; setting: where its level is changed, null
 #               for a fixed platform page: a web UI has one)
 #   lanSources  derived -> { lan; vpn; } -> what "lan" lets in: the shared
@@ -27,15 +29,26 @@
 #   tls         derived -> whether it serves HTTPS
 #   edge        derived -> whether the edge proxy (SNI routing, edge.tcp)
 #               runs in front of it (Kubernetes only)
+#   rules       { derived, nixidy, userVars } -> route -> its rules
+#               (rules.nix normalize, each backend with `target`: where
+#               this runtime proxies it to), or null for one plain rule
+#               (rules.nix plain): routeRules, Kubernetes' as the
+#               HTTPRoute has them, native apps' served by Caddy
 #
 # `for` puts the shared values together (the interface's other side: what
 # both runtimes' gateway is given):
 #   routes       the routes, each with `sources`: who it lets in (lan:
 #                lanSources; vpn: its vpnGroups' users, or every VPN user;
-#                public: null, anyone)
+#                public: null, anyone) and `rules` (the runtime's rules)
 #   hosts        the names the gateway itself serves (lan and public), sorted
 #   vpnHosts     the names only the VPN serves (exposure = "vpn"), sorted
 #   publicHosts  the names with a public record (exposure = "public"), sorted
+#   login        null without apps behind the login, else { host;
+#                exposure; protects; provider; oidcIssuer; emails; }: the
+#                login (oauth2-proxy) at host, the app routes it guards
+#                (protects: hosts, sorted), who logs in where (vars.nix
+#                auth: provider, oidcIssuer) and who gets in (emails:
+#                auth.allowedEmails, nobody else), the same on both sides
 #   lanSources   what "lan" lets in on this runtime
 #   tls          { enable; mode; }: mode "letsencrypt" (Let's Encrypt over
 #                Cloudflare's DNS: cloudflare.enable), "internal" (the
@@ -52,6 +65,8 @@
 { lib }:
 
 rec {
+  # Route rules, both runtimes' reading of them (rules.nix).
+  rules = import ./rules.nix { inherit lib; };
   implementations = {
     kubernetes = import ./kubernetes.nix { inherit lib; };
     native = import ./native.nix { inherit lib; };
@@ -63,9 +78,14 @@ rec {
     "lanSources"
     "tls"
     "edge"
+    "rules"
   ];
   runtimeOf = derived: if derived.kube then "kubernetes" else "native";
   selected = derived: implementations.${runtimeOf derived};
+
+  # The login in front of apps with auth = true (login.nix).
+  loginHost = (import ./login.nix { inherit lib; }).host;
+  loginExposure = (import ./login.nix { inherit lib; }).exposure;
 
   # What "lan" lets in on both sides: your LAN and the VPN's subnet.
   sharedRanges = derived: {
@@ -113,11 +133,19 @@ rec {
     let
       impl = selected derived;
       lan = lanSources (runtimeOf derived) derived;
-      routes = map (r: r // { sources = sourcesOf { inherit derived lan; } r; }) (
-        impl.routes { inherit derived nixidy userVars; }
-      );
+      routes = map (
+        r:
+        r
+        // {
+          sources = sourcesOf { inherit derived lan; } r;
+          rules = impl.rules { inherit derived nixidy userVars; } r;
+        }
+      ) (impl.routes { inherit derived nixidy userVars; });
       tls = impl.tls derived;
       publicHosts = hostsAt [ "public" ] routes;
+      # The app routes behind the login (not nixlab's own pages, whose
+      # login on Kubernetes is adminLogin's).
+      protected = lib.filter (r: r.auth && !r.platform) routes;
     in
     {
       inherit (impl) name;
@@ -129,6 +157,19 @@ rec {
       ] routes;
       vpnHosts = hostsAt [ "vpn" ] routes;
       lanSources = lan;
+      login =
+        if protected == [ ] then
+          null
+        else
+          {
+            host = loginHost derived;
+            exposure = loginExposure (map (r: r.exposure) protected);
+            protects = lib.unique (lib.sort lib.lessThan (map (r: r.host) protected));
+          }
+          // lib.optionalAttrs (userVars != null) {
+            inherit (userVars.auth) provider oidcIssuer;
+            emails = userVars.auth.allowedEmails;
+          };
       tls = {
         enable = tls;
         mode =

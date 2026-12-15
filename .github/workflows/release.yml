@@ -8,13 +8,21 @@
 #    README's and docs' nix flake init, the template's nixlab input,
 #    nixlab.sh's default), and opens that as a pull request. Merge it once
 #    CI passes.
-# 2. step "publish", with the version: checks main has that section and the
-#    pointers, and that its CI (ci-ok) passed; tags main (an annotated tag,
-#    so a release's template points at that same release), publishes the
-#    GitHub release with the section as its notes, and opens a pull request
-#    pointing the upgrade test (tests/vm/upgrade.nix) at the new release.
-#    Meanwhile it builds the installer's USB images (x86_64 and aarch64) and
-#    attaches them, with their checksums, to the release.
+# 2. step "publish", with the version: finds the release commit (the merge
+#    commit of prepare's pull request, branch release/vX.Y.Z), checks that
+#    commit has that section and the pointers, and that its CI (ci-ok)
+#    passed; tags it (an annotated tag, so a release's template points at
+#    that same release), publishes the GitHub release with the section as
+#    its notes, and opens a pull request pointing the upgrade test
+#    (tests/vm/upgrade.nix) at the new release. Then it builds the
+#    installer's USB images (x86_64 and aarch64) from the tag and attaches
+#    them, with their checksums, to the release.
+#
+# main needn't freeze between the two: whatever merges after the release's
+# pull request isn't in the release. The input "sha" overrides which commit
+# is released (any commit on main's history, e.g. a later one to take in a
+# fix); without it and without a merged release pull request, publish takes
+# main's HEAD. Either way it's checked the same.
 #
 # Pull requests opened with the workflow's own token don't run CI:
 # RELEASE_TOKEN (a token that may open pull requests, like Renovate's) lets
@@ -35,6 +43,9 @@ on:
       title:
         description: "prepare: the release's title, e.g. 'a homelab without Kubernetes'"
         required: false
+      sha:
+        description: "publish: the commit to release (default: the merge commit of the release's pull request)"
+        required: false
 
 concurrency:
   group: release
@@ -51,6 +62,7 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
       TITLE: ${{ inputs.title }}
+      SHA: ${{ inputs.sha }}
       GH_TOKEN: ${{ github.token }}
       PR_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.RENOVATE_TOKEN || github.token }}
     steps:
@@ -89,25 +101,57 @@ jobs:
           GH_TOKEN=$PR_TOKEN gh pr create --base main --head "$branch" --title "release: $TAG: $TITLE" \
             --body "Prepares $TAG: CHANGELOG.md's notes become its section, and new labs point at it. Merge once CI passes, then run Release with step publish and version $VERSION."
 
-      - name: "publish: check main is ready"
+      - name: "publish: find the release commit"
+        if: inputs.step == 'publish'
+        run: |
+          if [ -n "$SHA" ]; then
+            want=$SHA
+            echo "Releasing the given commit $SHA"
+          else
+            # prepare's pull request: branch release/vX.Y.Z, titled "release: vX.Y.Z: <title>".
+            want=$(gh pr list --repo "$GITHUB_REPOSITORY" --state merged --base main --head "release/$TAG" --limit 20 \
+              --json title,mergeCommit \
+              -q '[.[] | select(.title == "release: " + env.TAG or (.title | startswith("release: " + env.TAG + ":")))] | map(.mergeCommit.oid) | join(" ")')
+            case "$want" in
+              "") want=$(git rev-parse origin/main)
+                  echo "::warning::No merged pull request 'release: $TAG' from release/$TAG: releasing main's HEAD ($want)" ;;
+              *" "*) echo "::error::Several merged pull requests 'release: $TAG' ($want): say which commit with the input sha"; exit 1 ;;
+              *) echo "Releasing the merge commit of the pull request 'release: $TAG': $want" ;;
+            esac
+          fi
+          sha=$(git rev-parse -q --verify "$want^{commit}") \
+            || { echo "::error::$want isn't a commit in $GITHUB_REPOSITORY"; exit 1; }
+          git merge-base --is-ancestor "$sha" origin/main \
+            || { echo "::error::$sha isn't on main's history: only a commit merged into main can be released"; exit 1; }
+          git switch -q --detach "$sha"
+          git log -1 --format='%H %s'
+          echo "main has $(git rev-list --count "$sha..origin/main") commit(s) since, which aren't in $TAG"
+          echo "RELEASE_SHA=$sha" >> "$GITHUB_ENV"
+      - name: "publish: check the release commit is ready"
         if: inputs.step == 'publish'
         run: |
           # The section "## vX.Y.Z: title" up to the next "## ".
           awk -v t="$TAG" '$0 ~ "^## " t "(:|$)" {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
           title=$(grep -m1 -E "^## $TAG(:|$)" CHANGELOG.md | sed -E 's/^## //')
           if [ -z "$title" ] || ! grep -q '[^[:space:]]' notes.md; then
-            echo "::error::main's CHANGELOG.md has no '## $TAG' section: run step prepare and merge its pull request first"; exit 1
+            echo "::error::$RELEASE_SHA's CHANGELOG.md has no '## $TAG' section: run step prepare and merge its pull request first"; exit 1
           fi
           grep -q "github:thatbagu/nixlab/$TAG\"" template/flake.nix \
-            || { echo "::error::the template doesn't point at $TAG yet: merge the prepare pull request first"; exit 1; }
-          sha=$(git rev-parse HEAD)
-          ok=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/check-runs?check_name=ci-ok" -q '[.check_runs[] | select(.conclusion == "success")] | length')
-          [ "$ok" -gt 0 ] || { echo "::error::CI (ci-ok) hasn't passed on main's $sha yet"; exit 1; }
+            || { echo "::error::$RELEASE_SHA's template doesn't point at $TAG yet: merge the prepare pull request first"; exit 1; }
+          grep -qE "github:thatbagu/nixlab/$TAG([^/A-Za-z0-9.-]|\$)" README.md \
+            || { echo "::error::$RELEASE_SHA's README doesn't point at $TAG yet: merge the prepare pull request first"; exit 1; }
+          grep -qF "NIXLAB_REF:-$TAG}" tools/nixlab.sh \
+            || { echo "::error::$RELEASE_SHA's tools/nixlab.sh doesn't default to $TAG yet: merge the prepare pull request first"; exit 1; }
+          ci=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_SHA/check-runs?check_name=ci-ok" -q '[.check_runs[] | .conclusion // .status] | join(",")')
+          case ",$ci," in
+            *,success,*) ;;
+            *) echo "::error::CI (ci-ok) hasn't passed on $RELEASE_SHA (${ci:-no run yet}): wait for it, or re-run it from the commit's checks"; exit 1 ;;
+          esac
           echo "TITLE=$title" >> "$GITHUB_ENV"
       - name: "publish: tag and release"
         if: inputs.step == 'publish'
         run: |
-          git tag -a "$TAG" -m "$TITLE" HEAD
+          git tag -a "$TAG" -m "$TITLE" "$RELEASE_SHA"
           git push origin "$TAG"
           gh release create "$TAG" --verify-tag --latest --title "$TITLE" --notes-file notes.md
       - uses: ./.github/actions/setup-nix
@@ -116,17 +160,19 @@ jobs:
         if: inputs.step == 'publish'
         run: |
           hash=$(nix-prefetch-url --unpack "https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/$TAG.tar.gz")
+          # The pull request goes onto main as it is now, which may be past the release.
+          branch="release/upgrade-test-$TAG"
+          git switch -q -c "$branch" origin/main
           sed -i -E "s|(previousVersion = )\"[^\"]+\"|\1\"$TAG\"|; s|(sha256 = )\"[^\"]+\"|\1\"$hash\"|" tests/vm/upgrade.nix
           git diff --exit-code --quiet tests/vm/upgrade.nix && { echo "Already pointing at $TAG"; exit 0; }
-          branch="release/upgrade-test-$TAG"
-          git switch -c "$branch"
           git commit -qam "test(upgrade): the previous release is $TAG"
           git push -q --force "https://x-access-token:$PR_TOKEN@github.com/$GITHUB_REPOSITORY.git" "$branch"
           GH_TOKEN=$PR_TOKEN gh pr create --base main --head "$branch" --title "test(upgrade): the previous release is $TAG" \
             --body "Released $TAG: the upgrade test (vm-upgrade) now starts from it, so the next release is checked against it."
 
   # The ready-made installer (the USB image nixlab start writes), one per kind
-  # of machine, attached to the release with its checksum.
+  # of machine, attached to the release with its checksum. Built from the tag,
+  # so from the release commit, whatever main has since.
   installer-images:
     needs: release
     if: inputs.step == 'publish'

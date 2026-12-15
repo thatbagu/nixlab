@@ -229,7 +229,7 @@ in
         read -r -p "    Updates by Renovate (r, recommended) or the built-in weekly workflow (w)? [r] " choice
       fi
       if [[ "''${choice:-r}" == [wW]* ]]; then
-        rm -f renovate.json5 .github/workflows/renovate.yml
+        rm -f renovate.json5 .github/workflows/renovate.yml .github/workflows/renovate-fix.yml
         ok "weekly updates (.github/workflows/update.yml)"
       else
         rm -f .github/workflows/update.yml

@@ -13,8 +13,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A pull request's newer push cancels its older run; every commit on main runs
+# to the end, so ci-ok is there for whichever commit Release publishes.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 permissions:

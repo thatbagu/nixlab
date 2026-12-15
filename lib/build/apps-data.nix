@@ -1,16 +1,16 @@
 # What the tools need to know about the apps, from the render: each native
 # app (logs, backup) with the systemd unit it runs as, each Kubernetes app's
 # volumes and its workload (logs), and every route (routes). With pkgs and
-# userVars, NixOS-module apps (native ones, and the catalog's on Kubernetes)
-# also get nativeDirs: each state path as their node keeps it
-# (lib/native-state.nix: DynamicUser services under /var/lib/private).
+# the lab's catalog (mkNixlab's catalogApps), NixOS-module apps (native ones,
+# and the catalog's on Kubernetes) also get nativeDirs: each state path as
+# their node keeps it (lib/native-state.nix: DynamicUser services under
+# /var/lib/private).
 {
   lib,
   config,
   pkgs ? null,
-  userVars ? null,
+  catalog ? null,
   stateVersion ? "24.05",
-  extraCatalog ? null,
 }:
 
 let
@@ -18,13 +18,6 @@ let
   servicesOf = module: nativeState.servicesOf { inherit pkgs module stateVersion; };
   dirsOf =
     services: state: lib.genAttrs state (nativeState.persisted (nativeState.dynamicStateDirs services));
-  catalog =
-    if userVars == null then
-      null
-    else
-      import ../../modules/apps/catalog.nix {
-        inherit lib userVars extraCatalog;
-      };
   # The catalog's apps on Kubernetes: their native form's directories.
   catalogDirs =
     if pkgs == null || catalog == null then
@@ -70,7 +63,7 @@ in
     }
     // lib.optionalAttrs withPkgs { nativeDirs = dirsOf services a.state; }
   ) config.nixlab.nativeApps;
-  # The catalog's apps (with userVars): how each one's data goes between
+  # The catalog's apps (given the catalog): how each one's data goes between
   # its runtimes (stateMap, migrate, move: modules/apps/catalog.nix handover).
   catalog = if catalog == null then { } else catalog.handover;
   # Apps from a Compose file (nixlab.composeApp).

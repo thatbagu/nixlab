@@ -67,6 +67,7 @@
           secretsData ? null,
           appsData ? null,
           extraCatalog ? null, # your catalog entries (mkFlake's)
+          catalogApps ? null, # the lab's catalog, evaluated (mkNixlab's catalogApps)
         }:
         let
           typed = import ./modules/vars {
@@ -87,6 +88,7 @@
             secretsData
             appsData
             extraCatalog
+            catalogApps
             ;
           inherit (typed) vars;
         };

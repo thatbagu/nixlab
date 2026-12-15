@@ -61,9 +61,13 @@ let
   pinImage = name: ''
     nixlab-update _pins-json | jq --arg r docker.io/library/${name}:1@${digest} '.images["${name}"] = $r' | nixlab-update _write-pins
   '';
-  # Unreleased's "New" has the line.
+  # Unreleased's "New" has the line. Captured before grep -q sees it: with a
+  # long "### New" (nixlab's own CHANGELOG), grep -q can exit as soon as it
+  # matches, SIGPIPEing the awk still writing the rest, which pipefail then
+  # reports as a failure even though the line was found.
   changelogHas = text: ''
-    awk '/^## /{ n++ } n == 1' CHANGELOG.md | awk '/^### /{ s = $0 } s == "### New"' | grep -qF ${lib.escapeShellArg text}
+    new=$(awk '/^## /{ n++ } n == 1' CHANGELOG.md | awk '/^### /{ s = $0 } s == "### New"')
+    grep -qF ${lib.escapeShellArg text} <<<"$new"
   '';
 in
 {

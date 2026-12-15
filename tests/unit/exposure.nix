@@ -15,6 +15,7 @@
   pkgs,
   refused,
   renders,
+  tunnelLab,
   variants,
   whoamiApp,
 }:
@@ -382,12 +383,7 @@ in
             };
           }
         )
-        && renders (mkTestLab {
-          overrides.tunnel = {
-            enable = true;
-            server = "vps.example.com:2333";
-          };
-        })
+        && renders tunnelLab
       ) "the tunnel refuses lan apps (it hides the clients' addresses), not nixlab's own pages")
       # Cilium's gateway: lan routes on the lan Gateway, at its own address.
       (is

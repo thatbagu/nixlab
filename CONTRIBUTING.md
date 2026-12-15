@@ -116,7 +116,9 @@ nixlab itself is largely written with AI assistance (see [AI usage disclosure](A
 
 1. As changes are merged, the ones labs will notice go into `CHANGELOG.md` under **Unreleased**, with an **Upgrading** section when a lab must change something.
 2. **Release → step `prepare`**, with the version and a title. Pick the version by [nixlab's versioning](https://thatbagu.github.io/nixlab/updates.html#nixlabs-own-versions): fixes are a patch, anything new a minor. It opens a pull request that turns **Unreleased** into `## v0.32.0: <title>` and points new labs at the release. Merge it once CI passes.
-3. **Release → step `publish`**, with the version. It checks `main` has the section and the pointers and that CI (`ci-ok`) passed, tags `main`, publishes the GitHub release with those notes, and opens a pull request pointing the upgrade test (`vm-upgrade`) at the new release. Merge that once CI passes.
+3. **Release → step `publish`**, with the version. It releases the merge commit of step 2's pull request: checks that commit has the section and the pointers and that CI (`ci-ok`) passed on it, tags it, publishes the GitHub release with those notes, builds the installer images from the tag, and opens a pull request pointing the upgrade test (`vm-upgrade`) at the new release. Merge that once CI passes.
+
+`main` needn't wait between steps 2 and 3: what merges after the release's pull request just isn't in the release. To release another commit (say, a fix merged since), give `publish` its `sha`: any commit on `main`'s history, checked the same way. Without a merged release pull request, `publish` takes `main`'s HEAD.
 
 For those pull requests to run CI by themselves, the workflow needs a token that may open pull requests (`RELEASE_TOKEN`, or Renovate's `RENOVATE_TOKEN`); with only its own token, push an empty commit to the branch to start CI.
 

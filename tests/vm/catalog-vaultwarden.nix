@@ -17,6 +17,7 @@
 #   Kubernetes), the node's takeover restores it, and Vaultwarden starts
 #   with it
 {
+  allPodsReady,
   pkgs,
   mkVmLab,
   testLib,
@@ -232,6 +233,7 @@ testLib.mkVmTest {
         }
       ];
     }
+    (allPodsReady { })
     {
       name = "and back natively";
       steps = [

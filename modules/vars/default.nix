@@ -21,6 +21,7 @@
 }:
 
 let
+  inherit (nixlab) strings;
   nixlabCatalog = nixlab.catalog.entries;
 
   # Typed settings given again (mkTools with a lab's userVars) evaluate to
@@ -172,7 +173,7 @@ let
       free = if freeform == null then null else inspect freeform;
       names = lib.attrNames options;
       known = lib.filter (n: !(options.${n}.internal or false)) names;
-      near = s: lib.filter (d: lib.strings.levenshteinAtMost 2 s d) known;
+      near = strings.near known;
     in
     path: v:
     let
@@ -321,9 +322,7 @@ in
     map (
       k:
       let
-        # (lib.strings.levenshtein: levenshteinAtMost misses a doubled
-        # letter, "jelyfin" for "jellyfin".)
-        near = lib.filter (d: lib.strings.levenshtein k d <= 2) (lib.attrNames declared);
+        near = strings.near (lib.attrNames declared) k;
       in
       "vars.nix: \"${k}\" isn't a nixlab setting (${
         if near != [ ] then "did you mean \"${lib.head near}\"?" else "a typo?"
