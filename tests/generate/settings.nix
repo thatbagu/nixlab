@@ -164,7 +164,10 @@ let
   # to render (ups.node), or because the generic pick (the first
   # non-default) would itself need one (an exposure that would be public
   # without a login of its own: "lan" instead, which every exposure
-  # setting takes).
+  # setting takes; metallb.enable = false on several nodes with flannel
+  # can't serve "lan" at all, a module-level assertion of the gateway's
+  # own, modules/k8s/platform/core/gateway.nix: Cilium instead, which
+  # gives services their addresses itself).
   chosen = {
     "ups-enable" = {
       value = true;
@@ -178,6 +181,14 @@ let
     "longhorn-ui-exposure".value = "lan";
     "monitoring-prometheus-ui-exposure".value = "lan";
     "monitoring-alertmanager-ui-exposure".value = "lan";
+    "metallb-enable" = {
+      value = false;
+      override = {
+        metallb.enable = false;
+        network.stack = "cilium";
+        nodes.tmaster.address = "192.168.1.10";
+      };
+    };
   };
 
   showVal = v: if builtins.isBool v then (if v then "true" else "false") else toString v;
