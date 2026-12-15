@@ -53,7 +53,10 @@ let
               "-c"
               "sleep infinity"
             ];
-            state."/data" = "1Gi";
+            volumes.data = {
+              size = "1Gi";
+              native = "/data";
+            };
             runtime = "native";
             inherit node;
             stateOn = "nas";

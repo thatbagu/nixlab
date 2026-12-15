@@ -15,13 +15,14 @@
   # The catalog's entries (yours included): each app's own settings
   # (modules/vars/default.nix passes them).
   nixlabCatalog,
+  # The shared library (lib/).
+  nixlab,
   ...
 }:
 
 let
-  net = import ../../lib/net.nix { inherit lib; };
-  names = import ../../lib/names.nix { inherit lib; };
-  nodesLib = import ../../lib/nodes.nix { inherit lib; };
+  inherit (nixlab) net names;
+  nodesLib = nixlab.nodes;
 
   single = config.profile == "single";
   kube = config.kubernetes.enable;
@@ -304,6 +305,12 @@ in
             type = types.nullOr types.bool;
             default = null;
             description = "When its runtime changes, keep the data on the side it left (and, when it comes back, set it aside in .nixlab-retired-<id>/ next to the data it gets). false: the side it left deletes it once the other side has taken it over. Default: true.";
+          };
+          handover = mkOption {
+            type = types.nullOr (types.attrsOf types.anything);
+            default = null;
+            example = lib.literalExpression ''{ volumes.config.exclude = [ "cache" ]; }'';
+            description = "What its data needs when its runtime changes, over its entry's (the catalog's catalog/handover/<name>.nix): volumes.<volume>.subPath / owner / exclude ({ native; kubernetes; } for the first two), convert, move = { enable = false; reason; }, a chart's claims.<volume>. Docs: Switching an app between Kubernetes and native.";
           };
           native = mkOption {
             type = types.attrsOf types.anything;

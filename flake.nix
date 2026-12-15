@@ -69,6 +69,15 @@
           extraCatalog ? null, # your catalog entries (mkFlake's)
           catalogApps ? null, # the lab's catalog, evaluated (mkNixlab's catalogApps)
         }:
+        let
+          typed = import ./modules/vars {
+            inherit (pkgs) lib;
+            nixlab = import ./lib {
+              inherit (pkgs) lib;
+              inherit extraCatalog;
+            };
+          } { inherit vars; };
+        in
         import ./tools {
           inherit
             pkgs
@@ -81,7 +90,7 @@
             extraCatalog
             catalogApps
             ;
-          inherit ((import ./modules/vars { inherit (pkgs) lib; } { inherit vars extraCatalog; })) vars;
+          inherit (typed) vars;
         };
       # The whole flake of a homelab repo (template/flake.nix uses it).
       mkFlake = import ./lib/build/mk-flake.nix {
@@ -158,7 +167,10 @@
       # Regenerate: rm -r docs/options && cp -r "$(nix build --print-out-paths .#options-doc)" docs/options && chmod -R u+w docs/options
       packages = {
         ${system} = {
-          options-doc = import ./modules/vars/doc.nix { inherit pkgs; };
+          options-doc = import ./modules/vars/doc.nix {
+            inherit pkgs;
+            nixlab = import ./lib { inherit (pkgs) lib; };
+          };
           # nixlab's ready-made installer, the USB image `nixlab start` writes
           # (pairing, no key inside): one per kind of machine, built by CI
           # and published with each release.

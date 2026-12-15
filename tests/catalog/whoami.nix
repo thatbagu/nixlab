@@ -21,7 +21,6 @@
   };
   native = {
     port = 8080;
-    state."/var/lib/whoami" = "1Gi";
     nixos = app: {
       systemd.services.whoami.environment = {
         WHOAMI_NAME = app.greeting;
@@ -50,7 +49,11 @@
     };
   };
   # Its data: /var/lib/whoami natively is /data in its image.
-  stateMap."/var/lib/whoami" = "/data";
+  volumes.data = {
+    size = "1Gi";
+    native = "/var/lib/whoami";
+    kubernetes = "/data";
+  };
   # The defaults both sides agree on (the catalog-parity check).
   parity = {
     native = config: {

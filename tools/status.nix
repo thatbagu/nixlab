@@ -85,13 +85,25 @@ let
       "VPN (WireGuard)|${on "vpn"}"
       "monitoring|${on "monitoring"}"
     ];
-  # The connections apps' isolation refused in the last hour, per node
-  # (flannel: kube-router's log, read by ulogd: modules/nixos/cluster/
-  # isolation-drops.nix). Not refusals: kube-router's per-policy notes.
+  # The connections apps' isolation refused, per node. flannel: in the last
+  # hour, kube-router's log read by ulogd (modules/nixos/cluster/
+  # isolation-drops.nix; not refusals: kube-router's per-policy notes).
+  # Cilium, with monitoring: since its agent started, the agent's metrics
+  # (network/cilium-app.nix); nothing if they don't answer.
+  inherit (vars._nixlab) derived;
+  cilium = derived.networkStack == "cilium";
   dropsCommand =
-    lib.optionalString
-      (vars._nixlab.derived.networkPolicies && vars._nixlab.derived.networkStack == "flannel")
-      "; printf \"blocked \"; journalctl -t ulogd --since -1h -o cat 2>/dev/null | grep -vc \"^DROP by policy\" || true";
+    if derived.networkPolicies && derived.networkStack == "flannel" then
+      "; printf \"blocked \"; journalctl -t ulogd --since -1h -o cat 2>/dev/null | grep -vc \"^DROP by policy\" || true"
+    else if derived.networkPolicies && cilium && derived.monitoring.enable then
+      ''; printf "blocked "; curl -sf --max-time 5 http://127.0.0.1:9962/metrics 2>/dev/null | awk "/^cilium_drop_count_total/ && /reason=\"(Policy denied|POLICY_DENIED)\"/ { n += \$NF } END { print n + 0 }" || true''
+    else
+      "";
+  dropsSeen =
+    if cilium then
+      "since Cilium started on it: kubectl -n kube-system exec <its cilium pod> -- hubble observe --verdict DROPPED shows them"
+    else
+      "in the last hour: journalctl -t ulogd on it shows them";
   coreSection = lib.optionalString (coreLines != [ ]) ''
     section "Core services"
     printf '%-18s %s\n' SERVICE NODE
@@ -144,7 +156,8 @@ mkTool {
       ''
     }    printf '%-14s %-16s %-11s %-30s %s\n' NODE ADDRESS REACHABLE "LAST UPGRADE" "FAILED UNITS"
     ${lib.concatMapStrings (n: ''
-      if out=$(on ${lib.escapeShellArg (addressOf n)} 'systemctl show nixos-upgrade -p Result -p ExecMainExitTimestamp --value | paste -sd" "; systemctl --failed --no-legend --plain | wc -l; { readlink /nix/var/nix/profiles/system || echo "?"; readlink /run/current-system || echo "?"; nixos-version || echo "?"; } 2>/dev/null | paste -sd" "; cat /var/lib/nixlab/deployed 2>/dev/null || true; cat /run/nixlab/handover/* 2>/dev/null | sed "s/^/handover /" || true${dropsCommand}' 2>/dev/null); then
+      ${lib.optionalString (lib.hasInfix "awk" dropsCommand) "# shellcheck disable=SC2016 # the node's awk's $NF
+"}if out=$(on ${lib.escapeShellArg (addressOf n)} 'systemctl show nixos-upgrade -p Result -p ExecMainExitTimestamp --value | paste -sd" "; systemctl --failed --no-legend --plain | wc -l; { readlink /nix/var/nix/profiles/system || echo "?"; readlink /run/current-system || echo "?"; nixos-version || echo "?"; } 2>/dev/null | paste -sd" "; cat /var/lib/nixlab/deployed 2>/dev/null || true; cat /run/nixlab/handover/* 2>/dev/null | sed "s/^/handover /" || true${dropsCommand}' 2>/dev/null); then
         upgrade=$(sed -n 1p <<<"$out"); failed=$(sed -n 2p <<<"$out"); generation=$(sed -n 3p <<<"$out"); deployed=$(sed -n '4{/^\(handover\|blocked\) /!p}' <<<"$out"); blocked=$(sed -n 's/^blocked //p' <<<"$out")
         printf '%-14s %-16s %-11s %-30s %s\n' ${lib.escapeShellArg n.hostname} ${lib.escapeShellArg (addressOf n)} yes "''${upgrade:--}" "$failed"
         # Its NixOS generation: the system profile's generation number, the
@@ -159,10 +172,9 @@ mkTool {
           read -r sha result <<<"$deployed"
           printf '%-14s deployed %s (%s)\n' "" "''${sha:0:7}" "$result"
         fi
-        # Connections apps' isolation refused on it in the last hour
-        # (cluster/isolation-drops.nix).
+        # Connections apps' isolation refused on it (dropsCommand).
         if [[ -n "$blocked" && "$blocked" != 0 ]]; then
-          printf '%-14s isolation refused %s connection(s) in the last hour: journalctl -t ulogd on it shows them\n' "" "$blocked"
+          printf '%-14s isolation refused %s connection(s) %s\n' "" "$blocked" ${lib.escapeShellArg dropsSeen}
         fi
         # The runtime switch's last word on this node, per app and step
         # (modules/apps/handover): waiting, held, failed, conflict, retired, ...

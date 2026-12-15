@@ -150,6 +150,7 @@ let
       port,
       path ? "/metrics",
       https ? false,
+      relabelings ? [ ],
     }:
     {
       apiVersion = "monitoring.coreos.com/v1";
@@ -169,6 +170,7 @@ let
               scheme = "https";
               tlsConfig.insecureSkipVerify = true;
             }
+            // lib.optionalAttrs (relabelings != [ ]) { inherit relabelings; }
           )
         ];
       };
@@ -211,6 +213,20 @@ let
     })
   ]
   ++ gitopsMetrics.objects
+  # Cilium's agents (network/cilium-app.nix: their Service with the full
+  # flavor), each sample labelled with its node: NetworkPolicyDrops.
+  ++ lib.optional (vars.networkStack == "cilium") (serviceMonitor {
+    name = "cilium-agent";
+    ns = "kube-system";
+    selector."app.kubernetes.io/name" = "cilium-agent";
+    port = "metrics";
+    relabelings = [
+      {
+        sourceLabels = [ "__meta_kubernetes_pod_node_name" ];
+        targetLabel = "node";
+      }
+    ];
+  })
   ++ lib.optional appBackups (serviceMonitor {
     name = "volsync";
     ns = "volsync-system";

@@ -105,9 +105,9 @@
             e ? native
             && lib.all (k: e.native ? ${k}) [
               "port"
-              "state"
               "nixos"
             ]
+            && e ? volumes
             || e ? module && e.meta.runtimes == [ "kubernetes" ]
           )
         ) (lib.attrValues entries))
@@ -357,7 +357,7 @@
             };
             unit = nativeState.unitOf {
               inherit name services;
-              state = lib.attrNames (c.stateOf name app);
+              state = lib.attrNames (c.nativePathsOf name app);
               unit = e.native.unit or null;
             };
           in
