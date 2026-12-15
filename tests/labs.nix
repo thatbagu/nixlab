@@ -953,13 +953,15 @@ let
     native-apps-monitored = lib.recursiveUpdate variants.native-apps {
       overrides.monitoring.enable = true;
     };
-    # The catalog's apps in a lab with k3s: on Kubernetes from its official
-    # image (Vaultwarden, with an override of its own) or as a NixOS image
-    # (allowed: no Kubernetes side of its own), one native by choice.
+    # The catalog's apps in a lab with k3s: on Kubernetes from their own
+    # official image (Jellyfin, Vaultwarden with an override of its own) or
+    # as a NixOS image (allowed: Forgejo, no Kubernetes side of its own),
+    # one native by choice.
     catalog-k8s.overrides = {
       nodes.tmaster.address = "192.168.1.10";
       apps = {
-        jellyfin = {
+        jellyfin.enable = true;
+        forgejo = {
           enable = true;
           nixosImage = true;
         };

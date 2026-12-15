@@ -147,4 +147,16 @@
       testImages.alpine
     ];
   };
+  # Jellyfin from its image, the same way.
+  vm-catalog-jellyfin = {
+    lab = labs.app-backups-vm;
+    apps = [
+      "snapshot-controller"
+      "volsync"
+    ];
+    extraImages = [
+      images.jellyfin
+      testImages.alpine
+    ];
+  };
 }
