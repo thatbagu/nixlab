@@ -160,6 +160,7 @@
               update
               fix
               new
+              check
               ;
           };
 

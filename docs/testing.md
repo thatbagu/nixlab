@@ -109,6 +109,21 @@ cd myinfra && nix flake check --override-input nixlab path:/path/to/nixlab
 
 A test file is a function of the names it needs (`{ lib, labs, expect, is, ... }:`), taken from `labs.nix`, `lib.nix` and the flake, and returns its checks by name; a name defined twice is an error.
 
+### What a change affects
+
+`lib.testIndex` (built in `tests/generate/`, from `tests/index.nix` and each catalog entry) maps every definition (`catalog/<name>`, `platform/<name>`, ...) to its cheap checks, its VM tests, the source paths whose change affects it and the pins it owns; `lib.testCoverage` counts each definition's checks (`tests.skip` says why one has none), and `lib.testIndexUnmapped` lists the hand-written checks no definition claims (treated as affected by anything). Reading any of them forces no lab and no render.
+
+`nix run .#check` reads it from the outside (nixlab's own repository only):
+
+```bash
+nix run .#check -- affected                 # against origin/main: the affected definitions, their checks
+nix run .#check -- affected main --build    # ...and build their cheap checks, one at a time (never vm-*)
+nix run .#check -- affected --json          # the same, as JSON
+nix run .#check -- coverage                 # lib.testCoverage as a table (uncovered definitions first)
+```
+
+`affected [<base-ref>]` (default `origin/main`) diffs the working tree against `<base-ref>` and matches each changed file against a definition's `sources` (a source ending in `/` matches anything under it), and each changed pin (`pins/default.nix`, `pins/lock.json`) against what a definition owns. `coverage` exits non-zero if any definition has no checks and no `tests.skip` reason (not wired into CI yet).
+
 ### Writing a test
 
 Tests are Nix data, compiled by [`tests/lib.nix`](https://github.com/thatbagu/nixlab/blob/main/tests/lib.nix). A test is a list of steps:
