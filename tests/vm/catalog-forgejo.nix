@@ -138,12 +138,11 @@ testLib.mkVmTest {
           succeed = "url=$(curl -fsS -o /dev/null -L -w '%{url_effective}' http://127.0.0.1:3000/); case \"$url\" in */install) false;; *) true;; esac";
         }
         {
-          desc = "the \"nixlab\" admin account was made (forgejo-mirrors.service, on every start), with a generated password; a wrong one doesn't sign in";
-          waitForUnit = "forgejo-mirrors.service";
+          desc = "the \"nixlab\" admin account was made (forgejo-admin.service, on every start), with a generated password; a wrong one doesn't sign in";
+          # A oneshot, no RemainAfterExit: it's "inactive" again once done
+          # (waitForUnit would fail on that), so wait for its Result instead.
+          waitUntil = "[ \"$(systemctl show -P Result forgejo-admin.service)\" = success ]";
           timeout = 300;
-        }
-        {
-          succeed = "[ \"$(systemctl show -P Result forgejo-mirrors.service)\" = success ]";
         }
         {
           waitUntil = login ''"$(cat /run/secrets/nixlab-forgejo-admin-account-password)"'';
@@ -239,7 +238,7 @@ testLib.mkVmTest {
   ];
 
   onFailure = [
-    "journalctl -u nixlab-handover-forgejo -u nixlab-handover-retire-forgejo -u forgejo -u forgejo-mirrors --no-pager | tail -80"
+    "journalctl -u nixlab-handover-forgejo -u nixlab-handover-retire-forgejo -u forgejo -u forgejo-admin -u forgejo-mirrors --no-pager | tail -80"
     "${ns} get all,pvc,jobs -o wide 2>&1; ${ns} describe pods | tail -80"
     "${ns} logs -l nixlab.dev/handover=retire --tail=60 2>&1; ${ns} logs deploy/forgejo --all-containers --tail=60 2>&1"
   ];

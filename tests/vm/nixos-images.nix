@@ -8,7 +8,7 @@
 # - systemd is PID 1 in the pod and the system is up (no failed unit), its
 #   journal on the pod's console (kubectl logs)
 # - the app answers over HTTPS through the gateway
-# - a timer fires (Nextcloud's database dump, 2 minutes after boot)
+# - a timer fires (Nextcloud's database dump, 15 minutes after boot)
 # - a deleted pod stops cleanly (systemd on SIGRTMIN+3, well within its
 #   grace period) and its replacement has the data
 # - a dead service restarts the pod (its liveness probe)
@@ -42,10 +42,6 @@ let
         nixosImage = true;
         # Its own default is "vpn" (the VPN isn't on in this test): lan.
         exposure = "lan";
-        # Its database dump's timer, sped up so this test checks it
-        # within minutes rather than its own 15: nextcloud-dump.service,
-        # once at OnBootSec, then hourly.
-        native.systemd.timers.nextcloud-dump.timerConfig.OnBootSec = lib.mkForce "2min";
       };
     };
   };
@@ -195,9 +191,9 @@ mkVmTest {
       name = "a timer fires";
       steps = [
         {
-          desc = "its database dump's timer (2 minutes after boot) ran its service";
+          desc = "its database dump's timer (OnBootSec: 15 minutes after boot) ran its service";
           waitUntil = "${inPod "${journal} -u nextcloud-dump.service --no-pager"} | grep -c 'Finished Dump Nextcloud' >/dev/null";
-          timeout = 600;
+          timeout = 1200;
         }
         {
           succeed = "[ \"$(${inPod "${sysctl} show -P Result nextcloud-dump.service"})\" = success ]";
