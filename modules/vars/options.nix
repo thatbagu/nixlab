@@ -305,6 +305,12 @@ in
             default = null;
             description = "When its runtime changes, keep the data on the side it left (and, when it comes back, set it aside in .nixlab-retired-<id>/ next to the data it gets). false: the side it left deletes it once the other side has taken it over. Default: true.";
           };
+          handover = mkOption {
+            type = types.nullOr (types.attrsOf types.anything);
+            default = null;
+            example = lib.literalExpression ''{ volumes.config.exclude = [ "cache" ]; }'';
+            description = "What its data needs when its runtime changes, over its entry's (the catalog's catalog/handover/<name>.nix): volumes.<volume>.subPath / owner / exclude ({ native; kubernetes; } for the first two), convert, move = { enable = false; reason; }, a chart's claims.<volume>. Docs: Switching an app between Kubernetes and native.";
+          };
           native = mkOption {
             type = types.attrsOf types.anything;
             default = { };

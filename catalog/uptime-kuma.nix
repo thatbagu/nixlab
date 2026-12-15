@@ -3,7 +3,13 @@
 let
   port = 3001;
   # Its data: /var/lib/uptime-kuma natively is /app/data in its image.
-  stateMap."/var/lib/uptime-kuma" = "/app/data";
+  # (Named as its volume was before volumes had names: its claim and
+  # backups keep theirs.)
+  data = {
+    size = "2Gi";
+    native = "/var/lib/uptime-kuma";
+    kubernetes = "/app/data";
+  };
   # What both sides start from, as Uptime Kuma's environment (natively its
   # NixOS module's settings, on Kubernetes the container's).
   settings = {
@@ -115,11 +121,9 @@ in
   # The admin account's password: generated (the Secret
   # uptime-kuma-admin-account, the value uptime_kuma_admin_account_password).
   secrets.admin-account.password.generate = 24;
+  volumes.app-data = data;
   native = {
     inherit port;
-    state = {
-      "/var/lib/uptime-kuma" = "2Gi";
-    };
     nixos = _: {
       services.uptime-kuma = {
         enable = true;
@@ -223,7 +227,6 @@ in
         }
       ];
     };
-  inherit stateMap;
   # Both sides: the same address, port and database, its data, the admin
   # account made at the first start (its setup page never open to others),
   # and the port reached only through the gateway (natively the module
@@ -240,8 +243,8 @@ in
       sharedOf env
       // {
         listen = listenOf env;
-        # Where its data is, on Kubernetes' terms (stateMap).
-        dataDir = stateMap.${noSlash env.DATA_DIR} or (noSlash env.DATA_DIR);
+        # Where its data is, on Kubernetes' terms (its volume).
+        dataDir = if noSlash env.DATA_DIR == data.native then data.kubernetes else noSlash env.DATA_DIR;
         adminSetup =
           if
             lib.any (lib.hasInfix "uptime-kuma-admin") (lib.toList (svc.ExecStartPre or [ ]))

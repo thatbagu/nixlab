@@ -72,7 +72,11 @@ let
         secretName = "volsync-${v.claim}";
       };
     in
-    [ (credential secret "RESTIC_REPOSITORY" { value = "${repo.base}/${v.namespace}-${v.claim}"; }) ]
+    [
+      (credential secret "RESTIC_REPOSITORY" {
+        value = "${repo.base}/${if v.repo or null != null then v.repo else "${v.namespace}-${v.claim}"}";
+      })
+    ]
     ++ credentialsIn secret credentialKeys
   ) backupVolumes;
   # The runtime switch (modules/apps/handover/app.nix): the bucket's keys and
