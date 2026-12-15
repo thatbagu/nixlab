@@ -205,6 +205,7 @@ in
   # vars is a module argument: the module's attribute names can't depend on
   # it (that recurses), so the checks sit in a value, not around the set.
   config = lib.mkMerge [
+    { docs.services.backups.summary = "Longhorn's volume backups, to S3 or NFS, nightly."; }
     (lib.mkIf b.enable {
       applications.backups = {
         namespace = longhornNs;

@@ -468,6 +468,9 @@ let
   ];
 in
 {
+  config.docs.services.gateway.summary =
+    "Routes, certificates and who can reach each app: Traefik, or Cilium's gateway.";
+
   options.nixlab.gateway = {
     exposures = lib.mkOption {
       type = lib.types.attrsOf (

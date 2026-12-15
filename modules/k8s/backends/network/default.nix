@@ -30,5 +30,17 @@ rec {
     "lbService"
     "lbNodePorts"
   ];
+
+  # Prose for docs generated from this interface later
+  # (tests/unit/docs-fields.nix checks it has both).
+  docs = {
+    summary = "The pod network and load balancer: flannel (k3s' built-in) or Cilium (eBPF, one component fewer).";
+    switch = {
+      kind = "reinstall";
+      how = "the pod network is under everything: every pod would need restarting on the new network. A guided switch with a few minutes of downtime is planned (docs/choices.md, Network stack: flannel or Cilium).";
+      test = null;
+    };
+  };
+
   selected = vars: stacks.${vars.networkStack};
 }

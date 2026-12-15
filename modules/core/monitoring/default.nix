@@ -77,6 +77,21 @@ rec {
     "keepRule"
     "ownGroups"
   ];
+
+  # Prose for docs generated from this interface later
+  # (tests/unit/docs-fields.nix checks it has both).
+  docs = {
+    summary = "What monitoring alerts on and scrapes, decided once; Prometheus and Alertmanager on Kubernetes or natively.";
+    switch = {
+      # Which implementation runs follows kubernetes.enable, the same as
+      # every core service (docs/choices.md, Kubernetes, or not): off
+      # needs every app native first, so it isn't a single live step.
+      kind = "downtime";
+      how = "turning kubernetes.enable off needs every app native first (docs/choices.md, Kubernetes, or not); on, the native services stop and the Kubernetes ones take over at the next deploy.";
+      test = null;
+    };
+  };
+
   selected = derived: implementations.${if derived.kube then "kubernetes" else "native"};
 
   # nixlab's alert groups (rules.nix, rules-leftovers.nix), by the runtimes

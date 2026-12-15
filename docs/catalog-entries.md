@@ -151,6 +151,21 @@ Change `apps.<name>.runtime` (or your `nixlab.app`'s `runtime`) and push: the la
 
 **Not covered yet:** moving a native app between nodes without the NAS (its data stays on the old node), entries from a Helm chart (their volumes are the chart's), and `migrate` steps.
 
+## Docs for your entry
+
+The catalog page's summary is `meta.description`; everything else is derived (its settings, its runtimes, its data). The rest of its prose - an `intro`, `notes` (a list), `firstSteps` (a list: what to do once it's enabled), `upgrade` (a list of `{ since; text; }`) and `data` (a note on its data, beyond the generated table) - goes in a sibling file, `catalog/docs/<name>.nix` (yours: `<your catalog>/docs/<name>.nix`), never in the entry itself (it's hashed into its NixOS image's tag):
+
+```nix
+# catalog/docs/whoami.nix
+{
+  firstSteps = [
+    "`apps.whoami.enable = true;` brings it up at `https://whoami.<domain>`."
+  ];
+}
+```
+
+The catalog loader merges it into the entry's `meta.docs`. `nix run .#new -- catalog-app <name>` writes a stub for you, with its own `# TODO(new):` line. Nothing reads `meta.docs` yet; it's there for docs to be generated from later.
+
 ## Testing an entry
 
 nixlab's own tests show the whole path with a test-only entry (`tests/catalog/whoami.nix`, read through `extraCatalog`): its setting reaching both sides, both overrides, the warning, `volumes`, an entry overriding one of nixlab's by name, and its parity. For an entry in nixlab, also add it to a `vm-catalog-*` test (it comes up, answers over HTTPS through the gateway, and again after a restart), then regenerate the catalog page: `nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md`.

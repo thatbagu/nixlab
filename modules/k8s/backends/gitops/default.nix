@@ -38,6 +38,18 @@ rec {
     "sopsKey"
     "secretsFiles"
   ];
+
+  # Prose for docs generated from this interface later
+  # (tests/unit/docs-fields.nix checks it has both).
+  docs = {
+    summary = "The GitOps engine deploying everything: Argo CD (a web UI), Flux (lighter), or none.";
+    switch = {
+      kind = "live";
+      how = "change gitops.engine (or turn GitOps off) and deploy: the master removes the engine no longer in use, keeping everything it deployed, and the new one takes over as it is (docs/choices.md, GitOps: Argo CD, Flux, or none).";
+      test = "vm-gitops-switch";
+    };
+  };
+
   # The engine in use, or null without GitOps.
   selected = vars: if vars.layers.gitops then engines.${vars.gitopsEngine} else null;
 }
