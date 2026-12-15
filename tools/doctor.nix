@@ -10,7 +10,11 @@
 #   sync --generated-only;
 # - settings a release renamed (tools/migrations.nix), rewritten in vars.nix
 #   only when the rewrite is unambiguous and checked; otherwise it says what
-#   to change.
+#   to change;
+# - your own catalog entries still written with native.state, stateMap or
+#   noBackup (tools/catalog-migrate.nix), rewritten as volumes only when
+#   that's mechanical (one literal volume, nothing else reading the old
+#   keys), shown as a diff; otherwise it says what to change by hand.
 # What changed is committed and pushed (saveHelpers; --no-commit: not).
 {
   pkgs,
@@ -52,6 +56,7 @@ mkTool {
     findutils
     jq
     nix
+    nixfmt
   ];
   text = ''
     fix=0 no_commit=0
@@ -152,6 +157,29 @@ mkTool {
     else
       echo "  · couldn't read ${varsPath} on its own to look for settings from older releases"
     fi
+    # Your own catalog entries still written with native.state, stateMap or
+    # noBackup (tools/catalog-migrate.nix): one with exactly one volume,
+    # written literally, doctor --fix rewrites as volumes; the rest it
+    # names, for you to change by hand.
+    catalogFiles() {
+      [[ -d catalog ]] || return 0
+      find catalog -maxdepth 1 -name '*.nix' -not -name '_*'
+      find catalog -mindepth 2 -maxdepth 2 -name default.nix -not -path 'catalog/_*/*' 2>/dev/null
+    }
+    catalogMigrate() { nix-instantiate --eval --strict --json --argstr file "$PWD/$1" -A result ${./catalog-migrate.nix} 2>/dev/null; }
+    catalogIssues=0
+    while IFS= read -r f; do
+      [[ -n "$f" ]] || continue
+      out=$(catalogMigrate "$f") || { echo "  · couldn't read $f on its own to look for native.state, stateMap or noBackup"; continue; }
+      [[ "$(jq -r '.detected' <<<"$out")" == true ]] || continue
+      catalogIssues=$((catalogIssues + 1))
+      if [[ "$(jq -r '.fixable' <<<"$out")" == true ]]; then
+        bad "$f still has native.state, stateMap or noBackup" "rewrite it as volumes.<name> = { size; native; kubernetes ? native; backup ? true; }: docs/catalog-entries.md" catalog-volumes
+      else
+        bad "$f still has native.state, stateMap or noBackup" "$(jq -r '.reason' <<<"$out")"
+      fi
+    done < <(catalogFiles)
+    [[ $catalogIssues -gt 0 ]] || ok "no catalog entries of yours from older releases"
     if out=$(nix eval --raw .#nixidyEnvs.x86_64-linux.homelab.environmentPackage.drvPath 2>&1 >/dev/null); then ok "vars.nix evaluates and renders"
     else bad "the render fails: $(grep -E 'error|  - ' <<<"$out" | head -5 | tr '\n' ' ')" "read the messages above; nixlab render shows everything"; fi
     if git ls-remote --exit-code ${lib.escapeShellArg vars.gitRepository} >/dev/null 2>&1; then ok "gitRepository is reachable (${vars.gitRepository})"
@@ -171,7 +199,7 @@ mkTool {
     if [[ $fix == 1 && ''${#fixes[@]} -gt 0 ]]; then
       step "Fixing"
       ${saveHelpers}
-      paths=(${varsPath} .sops.yaml ${secretsPath} secrets/k8s renovate.json5 .github/workflows/update.yml .github/workflows/renovate.yml)
+      paths=(${varsPath} .sops.yaml ${secretsPath} secrets/k8s renovate.json5 .github/workflows/update.yml .github/workflows/renovate.yml catalog)
       save_check "''${paths[@]}"
       done_list=()
       fixed() { ok "$1"; done_list+=("$2"); problems=$((problems - ''${fixing[$3]})); }
@@ -221,6 +249,34 @@ mkTool {
             if [[ $renamed -gt 0 ]]; then
               done_list+=("renamed settings")
               problems=$((problems - renamed))
+            fi ;;
+          catalog-volumes)
+            # One file at a time: rewritten, formatted and re-parsed on a
+            # copy, kept only once nixfmt accepts it, it parses, and it has
+            # nothing left for catalogMigrate to find.
+            rewritten=0
+            while IFS= read -r cf; do
+              [[ -n "$cf" ]] || continue
+              out=$(catalogMigrate "$cf") || continue
+              [[ "$(jq -r '.fixable' <<<"$out")" == true ]] || continue
+              # nixfmt only formats a file whose name ends in .nix.
+              fixFile="''${cf%.nix}.doctor-fix.nix"
+              jq -r '.newText' <<<"$out" > "$fixFile"
+              if nixfmt "$fixFile" 2>/dev/null \
+                && nix-instantiate --parse "$fixFile" >/dev/null 2>&1 \
+                && after=$(catalogMigrate "$fixFile") && [[ "$(jq -r '.detected' <<<"$after")" == false ]]; then
+                diff -u "$cf" "$fixFile" || true
+                mv "$fixFile" "$cf"
+                ok "rewrote $cf: native.state/stateMap/noBackup -> volumes"
+                rewritten=$((rewritten + 1))
+              else
+                rm -f "$fixFile"
+                echo "  · couldn't rewrite $cf safely: change it by hand (docs/catalog-entries.md)"
+              fi
+            done < <(catalogFiles)
+            if [[ $rewritten -gt 0 ]]; then
+              done_list+=("catalog volumes")
+              problems=$((problems - rewritten))
             fi ;;
         esac
       done

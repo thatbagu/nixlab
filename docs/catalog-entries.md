@@ -15,14 +15,17 @@ In nixlab's repository, `nix run .#new -- catalog-app <name>` (kebab-case) write
 {
   native = {
     port = 8080;
-    state."/var/lib/whoami" = "1Gi";
     nixos = app: { systemd.services.whoami.environment.WHOAMI_NAME = "nixlab"; };
   };
   kubernetes = app: {
     image = "docker.io/traefik/whoami:v1.11.0";
     env.WHOAMI_NAME = "nixlab";
   };
-  stateMap."/var/lib/whoami" = "/data";
+  volumes.data = {
+    size = "1Gi";
+    native = "/var/lib/whoami";
+    kubernetes = "/data";
+  };
 }
 ```
 
@@ -37,10 +40,10 @@ A NixOS image runs real systemd without privileges, so a unit can't use what nee
 | `meta` | `category`, `description`, `homepage`, `health` (a path that answers when the app is up: the status page and tests use it), `exposure` (who reaches it by default: `"lan"`, `"vpn"`, ...), `sso.redirectPaths` (it can sign in through [single sign-on](./sso.md)), `guide` (its page in the docs). |
 | `settings` | nixlab's own settings for the app, as module options (below). |
 | `secrets` | The app's own secrets, generated like the platform's: `{ <secret>.<key> = { generate = 24; }; }` (below). |
-| `native` | `port`, `state` (paths and sizes, or a function of `app`), `noBackup` (state paths kept but not backed up), `nixos = app: { ... }` (its NixOS settings), `unit` (its main systemd service, without `.service`, when its module has none named like the app or with its state: what its backup stops, its env goes to and `nixlab logs` shows; a test checks each entry's exists), `extra = app: { pkgs, ... }: { ... }` (a module of its own, for what needs `pkgs` or `config`). |
+| `native` | `port`, `nixos = app: { ... }` (its NixOS settings), `unit` (its main systemd service, without `.service`, when its module has none named like the app or with its volumes: what its backup stops, its env goes to and `nixlab logs` shows; a test checks each entry's exists), `extra = app: { pkgs, ... }: { ... }` (a module of its own, for what needs `pkgs` or `config`). |
 | `kubernetes` | `app: { image = ...; ... }` or `app: { chart = ...; values = ...; ... }` (below). |
-| `stateMap` | Where each native state path is on Kubernetes (the same path when it doesn't say). |
-| `migrate` / `move` | For data that isn't the same files on both sides (below). |
+| `volumes` | Its data, one volume each: `volumes.<name> = { size; native; kubernetes ? native; backup ? true; }` (below). An app with only one side only needs that side's path. |
+| `move` | For data that isn't the same files on both sides (below). |
 | `parity` | The defaults both sides must agree on (below). |
 
 An entry can also be a function `{ lib, ... }: { ... }`, for `lib.mkOption` and the like. It gets what it asks for of `lib` and `images` (the pinned images, `images.<name>`), so `{ lib, images, ... }:` works too.
@@ -49,9 +52,9 @@ An entry can also be a function `{ lib, ... }: { ... }`, for `lib.mkOption` and 
 
 ### The Kubernetes side
 
-**An image** maps onto `nixlab.webApp`: `image` plus any of its arguments (`port`, default the native one; `env`, `secretEnv`, `secrets`, `args`, `command`, `resources`, `runAsUser`, `container`, ...). Its volumes are its native `state`, at the paths `stateMap` gives (or say them with `state = { "/data" = "1Gi"; }`), backed up except `noBackup`. nixlab's `catalog/vaultwarden.nix` is one: its official image (pinned in `pins/default.nix`) as an unprivileged user, with the settings its NixOS form has, and its parity. So is `catalog/uptime-kuma.nix`, which also makes the app's admin account at its first start, the same way on both sides (natively before its unit starts, on Kubernetes in an init container).
+**An image** maps onto `nixlab.webApp`: `image` plus any of its arguments (`port`, default the native one; `env`, `secretEnv`, `secrets`, `args`, `command`, `resources`, `runAsUser`, `container`, ...). Its volumes are its `volumes`, each mounted at its `kubernetes` path (default its `native` one) and backed up unless its `backup` is `false`. nixlab's `catalog/vaultwarden.nix` is one: its official image (pinned in `pins/default.nix`) as an unprivileged user, with the settings its NixOS form has, and its parity. So is `catalog/uptime-kuma.nix`, which also makes the app's admin account at its first start, the same way on both sides (natively before its unit starts, on Kubernetes in an init container).
 
-**A chart** maps onto `nixlab.chartApp`: `chart` is a pin in `pins/default.nix` (`"<repo>/<chart>"`, nixlab's or yours: see [Adding Helm charts](./adding-charts.md)) or the pin itself (`{ repo; chart; version; chartHash; }`), with `values`, `service` and `port` (the chart's Service the route goes to, default `<name>` and 80), `backupClaims` (the claims it makes, for per-app backups), `secrets` and `extraResources`.
+**A chart** maps onto `nixlab.chartApp`: `chart` is a pin in `pins/default.nix` (`"<repo>/<chart>"`, nixlab's or yours: see [Adding Helm charts](./adding-charts.md)) or the pin itself (`{ repo; chart; version; chartHash; }`), with `values`, `service` and `port` (the chart's Service the route goes to, default `<name>` and 80), `secrets` and `extraResources`. Its `volumes` (`size`, `kubernetes`, no `native`) are claims nixlab makes and backs up, each given to the chart through `claims.<name>` in `catalog/handover/<name>.nix`.
 
 What the platform owns isn't the entry's to say: `host`, `exposure`, `vpnGroups`, `auth`, `node`, the health path, the volumes and backups. nixlab applies them from the app's settings and `meta`, the same for every entry (setting one of them in `apps.<name>.kubernetes` is refused, with the setting to use instead). With single sign-on, an image gets its client secret mounted at `app.sso.secretFile` (and, with the internal CA, a CA bundle that trusts Dex at `app.sso.caFile`); a chart reads it from the Secret `app.sso.secretName`.
 
@@ -114,9 +117,11 @@ parity = {
 
 `config` is the NixOS configuration, `k` the Kubernetes side as nixlab maps it (`k.args`: the `nixlab.webApp` or `nixlab.chartApp` arguments, a chart's final `values` among them). The `catalog-parity` check evaluates both with the defaults and requires the two to be equal, and requires a `parity` of every entry with both sides. Put the security-relevant defaults in it.
 
-### stateMap: the data on both sides
+### volumes: the data on both sides
 
-`stateMap` says where each native state path is on Kubernetes, for an app whose files are the same either way: it's how the lab carries an app's data when you change its runtime ([below](#switching-an-app-between-kubernetes-and-native)), and what its backup repositories are named after. A path it doesn't list is at the same path. For an app whose data differs between the two (a different database, a different layout), say it can't be carried: `move = { enable = false; reason = "..."; };`. (`migrate = { toKubernetes = "<shell>"; toNative = "<shell>"; }`, for steps converting it, is accepted but not run yet: an entry with it isn't handed over, as if `fresh`.)
+`volumes.<name> = { size; native; kubernetes ? native; backup ? true; }` says where each volume lives on each side, for an app whose files are the same either way: it's how the lab carries an app's data when you change its runtime ([below](#switching-an-app-between-kubernetes-and-native)), and what its backup repository is named after (`<ns>-<app>-<name>`, shared by both runtimes). An entry with only one side only needs that side's path. For an app whose data differs between the two (a different database, a different layout), say it can't be carried: `move = { enable = false; reason = "..."; };`. Overrides - `claims.<name>` (a chart's own name for the claim), `volumes.<name>.subPath`/`owner`/`exclude`, `convert` (a dump/load step between the two, or `handover.sqlite`/`handover.postgres`), `move` - go in `catalog/handover/<name>.nix` (an app of your own: `handover/<name>.nix` next to your entries, or `apps.<name>.handover` in `vars.nix`).
+
+An entry of your own still written with `native.state`, `stateMap` or `noBackup` (from before v0.35.0) is refused, naming what to write instead; `nixlab doctor --fix` rewrites it for you when it's one literal volume, and otherwise says what to change by hand.
 
 ## Switching an app between Kubernetes and native
 
@@ -127,7 +132,7 @@ Change `apps.<name>.runtime` (or your `nixlab.app`'s `runtime`) and push: the la
 **What happens.** Both runtimes keep an app's data in the same restic repositories, one per state path, named after its volume on Kubernetes ([layout](./backups.md#the-repositories-layout)). The build can't know an app's history, so each side always has its step, which acts only when it has something to do:
 
 1. **The side it leaves hands its data over** while it still has it: on Kubernetes, a Job in the app's namespace (`<app>-handover-<hash>`) mounts the volumes the app left (they're kept), waits two minutes for the app's last pod to stop, and takes a final snapshot of each; natively, a unit on the app's former node (`nixlab-handover-retire-<app>`, at once and every 15 minutes) does the same with its data in `/persist` (with `stateOn = "nas"`: the NAS node, from its pool). Then it writes the app's marker, `<namespace>-<app>.handover` next to the repositories, naming the snapshots, and stamps each path `.nixlab-retired`, so it's handed over once.
-2. **The side it reaches takes it over** before the app starts: on Kubernetes, the init container `nixlab-handover` in the app's pod (VolSync's image: restic); natively, `nixlab-handover-<app>`, a unit the app's own unit requires. With the marker waiting for it, it restores each snapshot into the app's paths (natively at their native paths, `stateMap` mapping them: a `DynamicUser`'s under `/var/lib/private`, given back to the service), and marks the marker taken. When its paths are empty and the data may be elsewhere (the marker points to the other side, there are backups but no marker, or S3 can't be read to tell), it waits for step 1, looking again every 15 seconds, and **never starts the app empty**: after 30 minutes it holds, saying why (`NixlabHandoverWaiting`, with the reason), and goes on looking, less often (natively the unit fails and systemd starts it again, a minute later, then up to every 15 minutes; on Kubernetes the init container waits on). Once the data comes, it restores it and the app starts. To start it empty anyway, set `fresh = true`, or put data in its paths.
+2. **The side it reaches takes it over** before the app starts: on Kubernetes, the init container `nixlab-handover` in the app's pod (VolSync's image: restic); natively, `nixlab-handover-<app>`, a unit the app's own unit requires. With the marker waiting for it, it restores each snapshot into the app's paths (natively at their `volumes.<name>.native` paths: a `DynamicUser`'s under `/var/lib/private`, given back to the service), and marks the marker taken. When its paths are empty and the data may be elsewhere (the marker points to the other side, there are backups but no marker, or S3 can't be read to tell), it waits for step 1, looking again every 15 seconds, and **never starts the app empty**: after 30 minutes it holds, saying why (`NixlabHandoverWaiting`, with the reason), and goes on looking, less often (natively the unit fails and systemd starts it again, a minute later, then up to every 15 minutes; on Kubernetes the init container waits on). Once the data comes, it restores it and the app starts. To start it empty anyway, set `fresh = true`, or put data in its paths.
 3. A side that starts with data of its own, or a new app, writes the marker once to say the data lives there, so the other side knows to wait for it. (A new app is one whose repositories restic says don't exist; any other error reading them, such as S3 refusing the keys or not answering, counts as "can't read", and it waits as above.) If the marker can't be written, the app starts anyway, its data being there, but the run counts as failed (`NixlabHandoverStuck` natively, if it isn't fixed), and its next run writes it.
 
 **Nothing is restored over data.** The takeover restores only into empty paths, or retired ones (their old data from before is set aside in `.nixlab-retired-<id>/` in the same path). If a path has data of its own while a handover waits for it, or its data is older than a handover the other side took, that's a **conflict**: the app doesn't start (natively its unit fails; on Kubernetes the pod's init container fails), nothing is overwritten, and `NixlabHandoverConflict` fires. Resolve it by choosing a side:
@@ -148,4 +153,4 @@ Change `apps.<name>.runtime` (or your `nixlab.app`'s `runtime`) and push: the la
 
 ## Testing an entry
 
-nixlab's own tests show the whole path with a test-only entry (`tests/catalog/whoami.nix`, read through `extraCatalog`): its setting reaching both sides, both overrides, the warning, `stateMap`, an entry overriding one of nixlab's by name, and its parity. For an entry in nixlab, also add it to a `vm-catalog-*` test (it comes up, answers over HTTPS through the gateway, and again after a restart), then regenerate the catalog page: `nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md`.
+nixlab's own tests show the whole path with a test-only entry (`tests/catalog/whoami.nix`, read through `extraCatalog`): its setting reaching both sides, both overrides, the warning, `volumes`, an entry overriding one of nixlab's by name, and its parity. For an entry in nixlab, also add it to a `vm-catalog-*` test (it comes up, answers over HTTPS through the gateway, and again after a restart), then regenerate the catalog page: `nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md`.
