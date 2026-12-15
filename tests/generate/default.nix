@@ -34,8 +34,16 @@
 # check test-index-lazy holds it to that (tests/unit/test-index.nix).
 {
   lib,
+  pkgs,
   mkTestLab,
   labs,
+  # The generic catalog VM test's own (tests/generate/catalog.nix): the VM
+  # test helpers tests/vm/default.nix doesn't export (it's wired here
+  # rather than there, so tests/vm/* needs no change for it).
+  testLib,
+  mkVmLab,
+  vmNode,
+  allLayersOff,
   # The hand-written checks, by name (only their names are read).
   handWritten,
 }:
@@ -61,8 +69,19 @@ let
     else
       throw "tests: definition ${def} isn't <kind>/<name> with kind one of ${toString kinds}";
 
-  # The generators (none yet: the catalog's and the platform's come next).
-  generators = [ ];
+  # The generators (the platform's comes next).
+  generators = [
+    (import ./catalog.nix {
+      inherit
+        lib
+        pkgs
+        testLib
+        mkVmLab
+        vmNode
+        allLayersOff
+        ;
+    })
+  ];
 
   # The shared, memoised lab cache: each name one lab, made when a check
   # first needs it. A generator's labs may not reuse a name.
