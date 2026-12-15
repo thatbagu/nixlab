@@ -7,11 +7,14 @@
     exposure = "lan";
   };
   # Its NixOS module: natively, or as a NixOS image on Kubernetes (allowed).
+  # Its data. (Named as its volume was before volumes had names: its claim
+  # and backups keep theirs.)
+  volumes.var-lib-jellyfin = {
+    size = "10Gi";
+    native = "/var/lib/jellyfin";
+  };
   native = {
     port = 8096;
-    state = {
-      "/var/lib/jellyfin" = "10Gi";
-    };
     nixos = app: { services.jellyfin.enable = true; };
   };
 }
