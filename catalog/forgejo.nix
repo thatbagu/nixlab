@@ -6,6 +6,16 @@
 
 let
   port = 3000;
+  # The same release as natively (nixpkgs' forgejo-lts, services.forgejo
+  # .package): its SQLite database isn't safe to open with an older
+  # Forgejo once a newer one has migrated it (parity checks this stays
+  # true; bumping one side without the other makes a runtime switch back
+  # one-way). Pinned by tag and digest in pins/default.nix (images.forgejo:
+  # the chart's main image and this entry's sidecar, both "-rootless").
+  # Keep in step with nixpkgs: when forgejo-lts' version changes, update
+  # this and pins/default.nix's images.forgejo together (nothing does it
+  # for you: nixpkgs isn't a Renovate dependency here).
+  forgejoVersion = "15.0.1";
   # Its data: repositories and its SQLite database. Natively
   # /var/lib/forgejo (the NixOS module's own layout: its database at
   # data/forgejo.db, its repositories at repositories/); the chart's /data
@@ -367,6 +377,9 @@ in
       inherit port;
       values = {
         fullnameOverride = "forgejo";
+        # Not the chart's own default (a newer Forgejo than nixpkgs' this
+        # version pins, by itself): the same release natively (above).
+        image.tag = forgejoVersion;
         # The chart's own admin bootstrap (gitea.admin.username defaults
         # to "gitea_admin", not empty, so it always tries): off. Its own
         # "nixlab" admin above is the only one (the password it would
@@ -480,6 +493,11 @@ in
         installLock = s.security.INSTALL_LOCK or true;
         cookieSecure = s.session.COOKIE_SECURE;
         disableSsh = s.server.DISABLE_SSH;
+        # Both sides the same release (forgejoVersion above): a newer one
+        # migrates the SQLite database, and an older one then refuses it
+        # (a runtime switch back would be one-way). A mismatch here means
+        # nixpkgs' forgejo-lts and the chart's pinned image drifted apart.
+        inherit (config.services.forgejo.package) version;
         reachedBy =
           if
             !config.networking.firewall.enable || lib.elem port config.networking.firewall.allowedTCPPorts
@@ -498,6 +516,7 @@ in
         installLock = c.security.INSTALL_LOCK;
         cookieSecure = c.session.COOKIE_SECURE;
         disableSsh = c.server.DISABLE_SSH;
+        version = k.args.values.image.tag;
         reachedBy = "gateway";
       };
   };

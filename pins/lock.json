@@ -178,6 +178,10 @@
       "hash": "sha256-9yhMhT2MFq5K6UsnE0UTnclyX2RIorYv1Cspz8wx18Q=",
       "image": "docker.io/viaductoss/ksops:v4.5.1"
     },
+    "sha256:4f4d168b4e792d0f73e5f4da0548f3b54b9c9d03fb85f277c97eb985cb9a290a": {
+      "hash": "sha256-jVvhoV9LNk8jjjYywxR5JyCtwyLFBeWKj25w9vLKqSU=",
+      "image": "code.forgejo.org/forgejo/forgejo:15.0.1-rootless"
+    },
     "sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f": {
       "hash": "sha256-dBh6VRIA2QVo8thC/g52Lh33Hl4VhZqrw4uG6RHYTno=",
       "image": "docker.io/vaultwarden/server:1.37.5"
@@ -281,10 +285,6 @@
     "sha256:c8c1225bb2fe8ab37a330b77f0d8c2ee6a41210fcb54fc07ca606ab9a022b8b7": {
       "hash": "sha256-5yCsX5odW2xuBIitVdAipP2dcE20heTfbf2tYINFGBY=",
       "image": "quay.io/jetstack/cert-manager-acmesolver:v1.21.3"
-    },
-    "sha256:cbc61d715e12a8306ec1d97f9a518ac030a620abceef8f1f41c035f7444cfa15": {
-      "hash": "sha256-CliGW4I68BNN1CCiYXkAzZLPTeYx3sUTTsg8QLPfn24=",
-      "image": "code.forgejo.org/forgejo/forgejo:15.0.13-rootless"
     },
     "sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304": {
       "hash": "sha256-QlfH+gOEPFfFKjY41yFr8+Wid+pHSX1gOqUGo1bPQzU=",
@@ -400,7 +400,7 @@
       "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"
     },
     "vm-catalog-forgejo": {
-      "forgejo": "code.forgejo.org/forgejo/forgejo:15.0.13-rootless@sha256:cbc61d715e12a8306ec1d97f9a518ac030a620abceef8f1f41c035f7444cfa15",
+      "forgejo": "code.forgejo.org/forgejo/forgejo:15.0.1-rootless@sha256:4f4d168b4e792d0f73e5f4da0548f3b54b9c9d03fb85f277c97eb985cb9a290a",
       "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
       "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
     },
