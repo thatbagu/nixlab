@@ -82,6 +82,24 @@ let
   kubeNode = master onKube;
   nativeNode = master onNative;
   unitScript = node: unit: node.systemd.services.${unit}.script;
+
+  # Two entries without a Kubernetes side of their own (NixOS images, both
+  # retiring from the same node at once): nixlab's Nextcloud and the
+  # tests' own Jellyfin override (tests/catalog/jellyfin.nix, native-only
+  # like Nextcloud).
+  twoNixosImages = labWith {
+    apps = {
+      nextcloud = {
+        enable = true;
+        nixosImage = true;
+      };
+      jellyfin = {
+        enable = true;
+        nixosImage = true;
+      };
+    };
+  };
+  twoNixosImagesNode = master twoNixosImages;
 in
 {
   handover-render = expect "handover-render" [
@@ -204,6 +222,19 @@ in
       (is (lib.hasInfix "backup --host volsync --tag nixlab-backup ." backup) "its contents at the snapshot's root, as VolSync's")
       (is (!(nativeNode.services.restic.backups ? nixlab-whoami)) "no per-app repository any more")
     ];
+
+  # Before nixlab.handovers.<name>.nixos carried the real module for a
+  # NixOS image too (modules/apps/catalog.nix's fallbackImage branch),
+  # this evaluation itself failed: the retire step's dynamic state dirs
+  # need it, and with it null the module system threw a coercion error
+  # evaluating the lab (nothing to do with either app being up: it never
+  # reached a VM). One entry alone never hit the code that needs it.
+  handover-nixos-image-retire = expect "handover-nixos-image-retire" [
+    (is (
+      twoNixosImagesNode.systemd.services ? nixlab-handover-retire-nextcloud
+      && twoNixosImagesNode.systemd.services ? nixlab-handover-retire-jellyfin
+    ) "both NixOS-image apps get a retire step on the node they left, with no coercion error")
+  ];
 
   # The node's scripts pass shellcheck (writeShellApplication runs it): the
   # backup, and the handover units' (the shared script, with a node's

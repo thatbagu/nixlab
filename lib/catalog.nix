@@ -148,32 +148,47 @@ rec {
           }).config
           [ "_module" ];
 
-  # What an entry's Kubernetes side is: "chart" (its Helm chart, through
-  # nixlab.chartApp), "image" (its image, through nixlab.webApp),
-  # "nixos-image" (none: its NixOS configuration as an image, oci.nix, when
-  # you allow it: apps.<name>.nixosImage) or "module" (a nixidy module the
-  # platform routes).
-  # (Once per entry.)
-  kinds = lib.mapAttrs (
-    name: e:
-    if e ? kubernetes then
-      if
-        (e.kubernetes (
-          withSettings name {
-            host = "${name}.example.org";
-            node = null;
-            runtime = "kubernetes";
-            proxies = [ ];
-          }
-        )) ? chart
-      then
-        "chart"
-      else
-        "image"
-    else if e ? native then
+  # Whether an app uses its entry's real Kubernetes side (a chart or an
+  # image), given its settings. Always, unless the entry opts that side in
+  # (meta.kubernetesOptIn = true, for an entry with a NixOS form too: a
+  # chart or image not proven enough yet to be the default): then only
+  # once the app asks for it (apps.<name>.kubernetesSide = "chart"), so a
+  # NixOS image stays its default and fallback until it does
+  # (docs/catalog-entries.md).
+  hasKube =
+    name: app:
+    (entries.${name} ? kubernetes)
+    && (
+      !(entries.${name}.meta.kubernetesOptIn or false) || (app.kubernetesSide or "nixosImage") == "chart"
+    );
+
+  # An app's actual Kubernetes-side kind, given its settings: "chart" (its
+  # Helm chart, through nixlab.chartApp), "image" (its image, through
+  # nixlab.webApp), "nixos-image" (none it uses: its NixOS configuration as
+  # an image, oci.nix, when you allow it, apps.<name>.nixosImage) or
+  # "module" (a nixidy module the platform routes).
+  kindOf =
+    name: app:
+    if hasKube name app then
+      if (entries.${name}.kubernetes app) ? chart then "chart" else "image"
+    else if entries.${name} ? native then
       "nixos-image"
     else
-      "module"
+      "module";
+
+  # The same, with no lab's settings (the catalog page, and everywhere an
+  # app's own apps.<name>.kubernetesSide doesn't apply): an opt-in entry's
+  # default kind. (Once per entry.)
+  kinds = lib.mapAttrs (
+    name: _:
+    kindOf name (
+      withSettings name {
+        host = "${name}.example.org";
+        node = null;
+        runtime = "kubernetes";
+        proxies = [ ];
+      }
+    )
   ) entries;
 
   # How an entry can run: meta.runtimes when it says, else from its form (a

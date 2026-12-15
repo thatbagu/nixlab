@@ -1,0 +1,153 @@
+# NixOS VM test of the catalog's Nextcloud from its official nextcloud/helm
+# chart on Kubernetes (apps.nextcloud.kubernetesSide = "chart", opt-in: its
+# NixOS image stays the default). No runtime switch (move.enable = false,
+# catalog/handover/nextcloud.nix): a fresh install, apps.nextcloud.fresh =
+# true. Checks that it comes up through the gateway over HTTPS with a
+# certificate, the admin account (its generated secret) signs in with the
+# install page never open, and a restart keeps its data.
+{
+  pkgs,
+  mkVmLab,
+  mkVmTest,
+  vmNode,
+  allLayersOff,
+  s3,
+}:
+
+let
+  inherit (pkgs) lib;
+  host = "nextcloud.yourdomain.example.com";
+  listener = "https-${lib.replaceStrings [ "." ] [ "-" ] host}";
+  lab = mkVmLab {
+    overrides = allLayersOff // {
+      metallb.enable = true;
+      ingress.enable = true;
+      certManager.enable = true;
+      nodes.tmaster.address = "192.168.1.2";
+      apps.nextcloud = {
+        enable = true;
+        kubernetesSide = "chart";
+        fresh = true;
+        # Its own default is "vpn" (the VPN isn't on in this lab): lan,
+        # as Forgejo's and Jellyfin's own chart/image VM tests use.
+        exposure = "lan";
+      };
+    };
+  };
+  images = import ./images.nix { inherit pkgs; };
+  # The gateway stack's images (vm-native-app's lab already runs it, so
+  # its images are pinned there, as the catalog's other chart/image VM
+  # tests reuse), VolSync and the snapshot controller (vm-app-backups'),
+  # and this entry's own (pins/default.nix): the chart's image and
+  # nixlab.database's postgres.
+  preloaded = lib.unique (
+    lib.concatMap builtins.attrValues [
+      images.vm-native-app
+      images.vm-app-backups
+      images.vm-catalog-nextcloud-chart
+    ]
+  );
+  k = "k3s kubectl";
+  ns = "${k} -n nextcloud";
+  inPod = cmd: "${ns} exec deploy/nextcloud -c nextcloud -- sh -c ${lib.escapeShellArg cmd}";
+  curlArgs = "--cacert /tmp/ca.crt --resolve ${host}:443:192.168.1.193";
+  login =
+    passwordExpr:
+    ''curl -fsS ${curlArgs} -u "admin:${passwordExpr}" -o /dev/null https://${host}/status.php'';
+  wrongLogin = ''! curl -fsS ${curlArgs} -u "admin:wrong" -o /dev/null https://${host}/status.php'';
+in
+mkVmTest {
+  name = "nixlab-catalog-nextcloud-chart";
+  inherit lab;
+  node = {
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 4096;
+        cores = 4;
+        diskSize = 8192;
+        persist = 8192;
+        images = preloaded;
+      })
+    ];
+  };
+  extraNodes.s3 = s3.node;
+  startFirst = s3.ready;
+  subtests = [
+    {
+      name = "the gateway and its certificate come up";
+      steps = [
+        { waitForUnit = "k3s.service"; }
+        {
+          waitUntil = "${k} get nodes | grep -w Ready";
+          timeout = 900;
+        }
+        {
+          waitUntil = "${k} -n gateway-system rollout status deploy/traefik --timeout=10s";
+          timeout = 600;
+        }
+        {
+          waitUntil = "${k} -n gateway-system wait --for=condition=Ready certificate/${listener} --timeout=10s";
+          timeout = 900;
+        }
+        {
+          desc = "its certificate's Secret has the CA";
+          waitUntil = "${k} -n gateway-system get secret ${listener} -o jsonpath='{.data.ca\\.crt}' | base64 -d > /tmp/ca.crt && [ -s /tmp/ca.crt ]";
+          timeout = 60;
+        }
+      ];
+    }
+    {
+      name = "the chart comes up through the gateway, over HTTPS";
+      steps = [
+        {
+          waitUntil = "${ns} rollout status deploy/nextcloud --timeout=10s";
+          timeout = 1800;
+        }
+        {
+          desc = "it answers at https://${host}/status.php";
+          waitUntil = "curl -fsS ${curlArgs} -o /dev/null https://${host}/status.php";
+          timeout = 600;
+        }
+        {
+          desc = "it runs as www-data (uid 33), no capability held";
+          succeed = "[ \"$(${inPod "id -u"})\" = 33 ] && ${inPod "grep -qE '^CapEff:[[:space:]]+0+$' /proc/1/status"}";
+        }
+        {
+          desc = "the admin account's password is the declared secret's: the ops sidecar resets it once the chart's own throwaway non-interactive install is done";
+          waitUntil = login ''"$(cat /run/secrets/nixlab-nextcloud-admin-account-password)"'';
+          timeout = 600;
+        }
+        { succeed = wrongLogin; }
+      ];
+    }
+    {
+      name = "a restart keeps its data";
+      steps = [
+        {
+          succeed = inPod "echo from-chart > /var/www/html/data/.nixlab-vm-marker";
+        }
+        { succeed = "${k} -n nextcloud delete pod -l app.kubernetes.io/name=nextcloud"; }
+        {
+          waitUntil = "${ns} rollout status deploy/nextcloud --timeout=10s";
+          timeout = 1800;
+        }
+        {
+          waitUntil = "curl -fsS ${curlArgs} -o /dev/null https://${host}/status.php";
+          timeout = 600;
+        }
+        {
+          desc = "the marker is still there";
+          succeed = "[ \"$(${inPod "cat /var/www/html/data/.nixlab-vm-marker"})\" = from-chart ]";
+        }
+        {
+          waitUntil = login ''"$(cat /run/secrets/nixlab-nextcloud-admin-account-password)"'';
+          timeout = 300;
+        }
+      ];
+    }
+  ];
+  onFailure = [
+    "${ns} get all,pvc -o wide 2>&1; ${ns} describe pods | tail -80"
+    "${ns} logs deploy/nextcloud --all-containers --tail=80 2>&1"
+  ];
+}

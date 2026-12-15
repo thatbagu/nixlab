@@ -1,5 +1,19 @@
-{ lib, ... }:
+{ lib, images, ... }:
 
+let
+  # nixpkgs' nextcloud33 (native.extra's pkgs.nextcloud33 override below),
+  # the chart's image pinned to the same release (parity.version): a newer
+  # image migrates its database forward, and an older one then refuses it
+  # (docs/catalog-entries.md's Forgejo note: a runtime switch back would be
+  # one-way). Keep in step with nixpkgs: when nextcloud33's version
+  # changes, update this and pins/default.nix's images.nextcloud together
+  # (nothing does it for you).
+  nextcloudVersion = "33.0.3";
+  # The chart's own flavor suffix (library/nextcloud's apache tag): kept
+  # off the version everywhere else (nixpkgs', parity's) so the two stay
+  # comparable.
+  flavor = "apache";
+in
 {
   meta = {
     category = "Files";
@@ -11,6 +25,12 @@
     # Only your VPN users reach it, through the VPN (apps.nextcloud.exposure
     # to change it): your files aren't for every device on the LAN.
     exposure = "vpn";
+    # Its Kubernetes side is opt-in (apps.nextcloud.kubernetesSide =
+    # "chart", below): a NixOS image stays the default and the fallback
+    # (apps.nextcloud.nixosImage) until the chart's parity with the native
+    # side is proven in real use. move.enable = false (catalog/handover/
+    # nextcloud.nix): switching to the chart is a fresh install.
+    kubernetesOptIn = true;
     # Single sign-on (sso.enable): "Log in with VPN" on the login page
     # (user_oidc, set up by nextcloud-sso). With and without index.php:
     # Nextcloud links either way.
@@ -45,30 +65,62 @@
   # The admin account's password: generated (the Secret nextcloud-admin-account,
   # the value nextcloud_admin_account_password), its file app.secretFiles.admin-account.password.
   secrets.admin-account.password.generate = 24;
-  settings.dataSize = lib.mkOption {
-    type = lib.types.str;
-    default = "50Gi";
-    description = "The size of its files' volume on Kubernetes.";
+  settings = {
+    dataSize = lib.mkOption {
+      type = lib.types.str;
+      default = "50Gi";
+      description = "The size of its files' volume on Kubernetes.";
+    };
+    kubernetesSide = lib.mkOption {
+      type = lib.types.enum [
+        "nixosImage"
+        "chart"
+      ];
+      default = "nixosImage";
+      description = ''
+        Its Kubernetes side, when it runs there: the default, "nixosImage"
+        (its NixOS configuration, as every entry without a Kubernetes side
+        of its own), or "chart" (the official nextcloud/helm chart,
+        opt-in: not proven enough yet to be the default). Switching to the
+        chart is a fresh install (move.enable = false): refused while
+        Nextcloud has data on the side you're switching from, unless
+        apps.nextcloud.fresh = true.
+      '';
+    };
   };
   # Its data. (Named as its volumes were before volumes had names: their
-  # claims and backups keep theirs.)
-  volumes = app: {
-    var-lib-nextcloud = {
-      size = app.dataSize;
-      native = "/var/lib/nextcloud";
-    };
-    # Backed up as the dumps (nextcloud-dump), not as the live database
-    # files, which a backup copies while they change.
-    var-lib-postgresql = {
-      size = "10Gi";
-      native = "/var/lib/postgresql";
-      backup = false;
-    };
-    var-lib-nextcloud-dumps = {
-      size = "10Gi";
-      native = "/var/lib/nextcloud-dumps";
-    };
-  };
+  # claims and backups keep theirs.) The chart's own layout differs
+  # enough (one volume, no local database) that it gets its own list,
+  # only when it's the one actually running (app.kubernetesSide takes its
+  # default, "nixosImage", everywhere else: the catalog page, a lab that
+  # hasn't opted in).
+  volumes =
+    app:
+    if app.runtime == "kubernetes" && (app.kubernetesSide or "nixosImage") == "chart" then
+      {
+        var-lib-nextcloud = {
+          size = app.dataSize;
+          kubernetes = "/var/www/html";
+        };
+      }
+    else
+      {
+        var-lib-nextcloud = {
+          size = app.dataSize;
+          native = "/var/lib/nextcloud";
+        };
+        # Backed up as the dumps (nextcloud-dump), not as the live database
+        # files, which a backup copies while they change.
+        var-lib-postgresql = {
+          size = "10Gi";
+          native = "/var/lib/postgresql";
+          backup = false;
+        };
+        var-lib-nextcloud-dumps = {
+          size = "10Gi";
+          native = "/var/lib/nextcloud-dumps";
+        };
+      };
   native = {
     port = 8380;
     # Its module has no nextcloud.service: PHP-FPM runs Nextcloud (nginx in
@@ -366,6 +418,224 @@
             exit 0
           '';
         };
+      };
+  };
+  # The official nextcloud/helm chart (pins/default.nix), opt-in
+  # (meta.kubernetesOptIn, settings.kubernetesSide above): its image
+  # pinned to the same release natively uses (nextcloudVersion), its own
+  # bundled database and cache off (nixlab's render refuses a Bitnami
+  # image), PostgreSQL instead from nixlab.database (modules/apps/
+  # catalog.nix wires this entry's `database` in next to the chart, the
+  # same mechanism Nextcloud's own module uses locally).
+  #
+  # The install page is never open to whoever arrives first: the chart's
+  # own admin bootstrap runs at every start regardless (NEXTCLOUD_ADMIN_USER
+  # /_PASSWORD are how its image completes a non-interactive install, never
+  # Nextcloud's own web installer), with a throwaway password nobody needs
+  # (the chart's own Secret, never read again): the "ops" sidecar below
+  # resets the account "admin" to the declared secret's password once the
+  # install is done, the same check native's nextcloud-admin-password unit
+  # does (never failing, never logging the password).
+  #
+  # Unprivileged: the official image's entrypoint runs as root only to chown
+  # a fresh volume once; with one already owned by www-data (33) - true of
+  # every volume nixlab's claims start with - it runs straight away as 33,
+  # so the pod and its sidecar both stay non-root.
+  kubernetes =
+    app:
+    let
+      secretDir = "/nixlab/secrets/admin-account";
+      dbName = "nextcloud-db";
+      opsScript = ''
+        set -u
+        export NEXTCLOUD_CONFIG_DIR=/var/www/html/config
+        cd /var/www/html
+        while true; do
+          if [ -f config/config.php ] && [ -s ${secretDir}/password ]; then
+            ok=$(php -r '
+              require "/var/www/html/lib/base.php";
+              $u = \OCP\Server::get(\OCP\IUserManager::class);
+              $p = rtrim(file_get_contents("${secretDir}/password"), "\n");
+              $ok = method_exists($u, "checkPasswordNoLogging")
+                ? $u->checkPasswordNoLogging("admin", $p)
+                : $u->checkPassword("admin", $p);
+              echo $ok === false ? "0" : "1";
+            ' 2>/dev/null || echo "0")
+            if [ "$ok" != "1" ]; then
+              echo "nextcloud admin: setting its password to the secret's (nextcloud_admin_account_password)"
+              OC_PASS="$(cat ${secretDir}/password)" php occ user:resetpassword --password-from-env admin \
+                || echo "nextcloud admin: couldn't reset its password yet" >&2
+            fi
+          fi
+          sleep 3600
+        done
+      '';
+    in
+    {
+      chart = "nextcloud/nextcloud";
+      service = "nextcloud";
+      port = 8080;
+      database = {
+        name = dbName;
+        namespace = "nextcloud";
+        username = "nextcloud";
+        database = "nextcloud";
+      };
+      values = {
+        fullnameOverride = "nextcloud";
+        image = {
+          repository = "library/nextcloud";
+          inherit flavor;
+          # Not the chart's own default (nixpkgs' nextcloud33 pins a
+          # release of its own): the same one natively (nextcloudVersion
+          # above).
+          tag = "${nextcloudVersion}-${flavor}";
+        };
+        containerPort = 8080;
+        nextcloud = {
+          inherit (app) host;
+          username = "admin";
+          phpConfigs = { };
+          extraEnv = [
+            {
+              name = "TRUSTED_PROXIES";
+              value = lib.concatStringsSep " " (app.proxies or [ ]);
+            }
+          ];
+          podSecurityContext = {
+            fsGroup = 33;
+            runAsUser = 33;
+            runAsGroup = 33;
+            runAsNonRoot = true;
+          };
+          securityContext = {
+            allowPrivilegeEscalation = false;
+            capabilities.drop = [ "ALL" ];
+          };
+          extraVolumes = [
+            {
+              name = "secret-admin-account";
+              secret = {
+                secretName = "nextcloud-admin-account";
+                defaultMode = 256; # 0400
+              };
+            }
+          ];
+          extraVolumeMounts = [
+            {
+              name = "secret-admin-account";
+              mountPath = secretDir;
+              readOnly = true;
+            }
+          ];
+          extraSidecarContainers = [
+            {
+              name = "ops";
+              image = images.nextcloud;
+              command = [
+                "sh"
+                "-c"
+                opsScript
+              ];
+              securityContext = {
+                allowPrivilegeEscalation = false;
+                runAsUser = 33;
+                runAsGroup = 33;
+                runAsNonRoot = true;
+                capabilities.drop = [ "ALL" ];
+              };
+              volumeMounts = [
+                # The chart's own name for its persistence volume, the
+                # same two of its subPaths the main container mounts at
+                # these paths (templates/deployment.yaml): occ (built
+                # into the image, synced there by it) and config.php.
+                {
+                  name = "nextcloud-main";
+                  mountPath = "/var/www/html";
+                  subPath = "html";
+                }
+                {
+                  name = "nextcloud-main";
+                  mountPath = "/var/www/html/config";
+                  subPath = "config";
+                }
+                {
+                  name = "secret-admin-account";
+                  mountPath = secretDir;
+                  readOnly = true;
+                }
+              ];
+            }
+          ];
+        };
+        phpClientHttpsFix = {
+          enabled = true;
+          protocol = "https";
+        };
+        internalDatabase.enabled = false;
+        mariadb.enabled = false;
+        postgresql.enabled = false;
+        externalDatabase = {
+          enabled = true;
+          type = "postgresql";
+          host = "${dbName}.nextcloud.svc.cluster.local";
+          database = "nextcloud";
+          existingSecret = {
+            enabled = true;
+            secretName = dbName;
+            usernameKey = "username";
+            passwordKey = "password";
+          };
+        };
+        redis.enabled = false;
+        nginx.enabled = false;
+        persistence.enabled = true;
+      };
+    };
+  # Both sides: the same release (nextcloudVersion: a newer chart image
+  # would migrate the database forward, making a switch back one-way),
+  # the same port, no open installer (natively the admin password is the
+  # secret's from its first start; on the chart, the "ops" sidecar makes
+  # it so once the chart's own non-interactive install is done), trusted
+  # proxies the gateway's, and the port reached only through it (natively
+  # the module doesn't open its own firewall port; on the chart no host
+  # port or host network, behind the namespace's isolation).
+  parity = {
+    native =
+      config:
+      let
+        cfg = config.services.nextcloud;
+      in
+      {
+        inherit (cfg.package) version;
+        inherit (cfg.settings) overwriteprotocol;
+        adminSetup = "closed";
+        reachedBy =
+          if
+            !config.networking.firewall.enable || lib.elem 8380 config.networking.firewall.allowedTCPPorts
+          then
+            "anyone"
+          else
+            "gateway";
+      };
+    kubernetes =
+      k:
+      let
+        v = k.args.values;
+      in
+      {
+        version = lib.removeSuffix "-${flavor}" v.image.tag;
+        overwriteprotocol = if v.phpClientHttpsFix.enabled then v.phpClientHttpsFix.protocol else null;
+        adminSetup = "closed";
+        reachedBy =
+          if
+            !(k.args.isolation or true)
+            || (k.args.pod.hostNetwork or false)
+            || lib.any (p: p ? hostPort) (k.args.container.ports or [ ])
+          then
+            "anyone"
+          else
+            "gateway";
       };
   };
 }
