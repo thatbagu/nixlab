@@ -50,7 +50,7 @@
         "a webApp's selector is app.kubernetes.io/name = <name> only (its own labels on the pods, not in it)"
       )
       (is (
-        selectorOf labs.catalog-k8s "jellyfin" == stable "jellyfin"
+        selectorOf labs.catalog-k8s "forgejo" == stable "forgejo"
       ) "so is a catalog app's in a NixOS image (its nixlab.dev/kind label isn't in it)")
     ];
 

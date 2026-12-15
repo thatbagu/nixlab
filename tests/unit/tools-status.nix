@@ -149,7 +149,7 @@ testLib.withFishLogin [ "tool-status" "tool-logs" "tool-ca" ] {
     steps = [
       {
         desc = "each catalog app, how it runs (on Kubernetes: chart, image or NixOS image), where, and who reaches it";
-        succeed = "NIXLAB_SSH=false nixlab-status > out 2>&1 || true; grep -qE '^jellyfin +kubernetes \\(NixOS image\\) ' out && grep -qE '^vaultwarden +kubernetes \\(image\\) ' out && grep -qE '^uptime-kuma +native on tmaster ' out && grep -qE 'vaultwarden.yourdomain.example.com +vpn' out && grep -qE 'jellyfin.yourdomain.example.com +lan' out";
+        succeed = "NIXLAB_SSH=false nixlab-status > out 2>&1 || true; grep -qE '^jellyfin +kubernetes \\(image\\) ' out && grep -qE '^forgejo +kubernetes \\(NixOS image\\) ' out && grep -qE '^vaultwarden +kubernetes \\(image\\) ' out && grep -qE '^uptime-kuma +native on tmaster ' out && grep -qE 'vaultwarden.yourdomain.example.com +vpn' out && grep -qE 'jellyfin.yourdomain.example.com +lan' out";
       }
       {
         desc = "with the lab's catalog (mkFlake passes mkNixlab's catalogApps), the same";
@@ -315,7 +315,7 @@ testLib.withFishLogin [ "tool-status" "tool-logs" "tool-ca" ] {
         }
         {
           desc = "a catalog app's NixOS image says so";
-          succeed = "NIXLAB_APPS_DATA=${images} nixlab-routes | grep -E '^jellyfin.yourdomain.example.com +lan +jellyfin +kubernetes [(]NixOS image[)] +1 volume' >/dev/null";
+          succeed = "NIXLAB_APPS_DATA=${images} nixlab-routes | grep -E '^forgejo.yourdomain.example.com +lan +forgejo +kubernetes [(]NixOS image[)] +1 volume' >/dev/null";
         }
         {
           desc = "a VPN-only app (no route through the gateway) shows, as vpn";
