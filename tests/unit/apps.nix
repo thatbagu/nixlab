@@ -146,10 +146,9 @@
         && route.spec.hostnames == [ "lb.yourdomain.example.com" ]
       ) "routed at its host to the chart's Service")
       (is (lib.elem "lb.yourdomain.example.com" lab.nixidyEnv.config.nixlab.gateway.hosts) "the gateway gets a listener (and certificate) for it")
-      (is (lib.elem {
-        namespace = "lb";
-        claim = "data";
-      } lab.nixidyEnv.config.nixlab.backupVolumes) "its volume is backed up")
+      (is (lib.any (
+        v: v.namespace == "lb" && v.claim == "data"
+      ) lab.nixidyEnv.config.nixlab.backupVolumes) "its volume is backed up")
     ];
 
   # nixlab.database: Postgres with a generated password, backed up.

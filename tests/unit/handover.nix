@@ -41,12 +41,22 @@ let
   objectsOf = lab: app: lab.nixidyEnv.config.applications.${app}.objects;
   find = kind: objs: lib.findFirst (o: o.kind == kind) null objs;
   podOf = objs: (find "Deployment" objs).spec.template.spec;
+  # The takeover: a Job (its init container) before the app's workload.
+  jobOf =
+    role: objs:
+    lib.findFirst (
+      o: o.kind == "Job" && (o.metadata.labels."nixlab.dev/handover" or null) == role
+    ) null objs;
   initOf =
-    objs: lib.findFirst (c: c.name == "nixlab-handover") null ((podOf objs).initContainers or [ ]);
+    objs:
+    let
+      j = jobOf "take-over" objs;
+    in
+    if j == null then null else lib.head j.spec.template.spec.initContainers;
   script = c: lib.elemAt c.command 2;
 
-  # whoami (tests/catalog/whoami.nix): /var/lib/whoami natively, /data on
-  # Kubernetes (stateMap), a DynamicUser natively.
+  # whoami (tests/catalog/whoami.nix): its volume data, /var/lib/whoami
+  # natively, /data on Kubernetes, a DynamicUser natively.
   onKube = labWith { apps.whoami.enable = true; };
   onNative = labWith {
     apps.whoami = {
@@ -79,20 +89,33 @@ in
       h.repoOf {
         namespace = "whoami";
         name = "whoami";
-        path = "/data";
+        volume = "data";
       } == "whoami-whoami-data"
       && volsyncRepo == repo
     ) "the same repository for the same data: VolSync's for the volume on Kubernetes")
     (is (
-      onNative.nixidyEnv.config.nixlab.nativeApps.whoami.stateMap == { "/var/lib/whoami" = "/data"; }
-    ) "natively, the app knows its path's volume on Kubernetes (stateMap), for the repository's name")
+      onNative.nixidyEnv.config.nixlab.nativeApps.whoami.repos == {
+        "/var/lib/whoami" = "whoami-whoami-data";
+      }
+    ) "natively, the app knows its path's volume, for the repository's name")
     (is (
       takeover != null && takeover.image == (import ../../lib/images.nix { inherit lib; }).images.volsync
-    ) "on Kubernetes: the takeover is an init container in the app's pod, in VolSync's image (restic)")
+    ) "on Kubernetes: the takeover is a Job's init container, in VolSync's image (restic)")
     (is (
-      lib.head (podOf kubeObjs).initContainers == takeover
-      && (find "Deployment" kubeObjs).spec.template.metadata.labels."nixlab.dev/handover" == "take-over"
-    ) "first, before the app, and labelled so")
+      let
+        j = jobOf "take-over" kubeObjs;
+        claim = lib.findFirst (o: o.kind == "PersistentVolumeClaim") null kubeObjs;
+      in
+      j.metadata.annotations."argocd.argoproj.io/sync-wave" == "-1"
+      && claim.metadata.annotations."argocd.argoproj.io/sync-wave" == "-1"
+      && lib.hasPrefix "whoami-restore-" j.metadata.name
+      && j.spec.template.spec.restartPolicy == "OnFailure"
+      && !((find "Deployment" kubeObjs).metadata.annotations or { } ? "argocd.argoproj.io/sync-wave")
+    ) "in a sync wave before the app's workload (Argo CD), with the claim it restores into")
+    (is (
+      !((podOf kubeObjs) ? initContainers)
+      && lib.count (o: o.kind == "PersistentVolumeClaim") kubeObjs == 1
+    ) "nothing of it in the app's pod, and the claim made once")
     (is
       (
         takeover.volumeMounts == [
@@ -120,7 +143,7 @@ in
       ]
       && (secretOf onKube).file == "_shared/backup-credentials"
     ) "which nixlab's Secrets deliver, from the shared backup credentials")
-    (is (find "Job" kubeObjs == null) "no retire Job while it runs on Kubernetes")
+    (is (jobOf "retire" kubeObjs == null) "no retire Job while it runs on Kubernetes")
     (is (
       job != null
       && job.metadata.labels."nixlab.dev/handover" == "retire"
@@ -155,8 +178,7 @@ in
         let
           t = unitScript nativeNode "nixlab-handover-whoami";
         in
-        lib.hasInfix "/var/lib/private/whoami|whoami-whoami-data" t
-        && lib.hasInfix "owner=systemd" t
+        lib.hasInfix "/var/lib/private/whoami|whoami-whoami-data|systemd||0" t
         && lib.hasInfix "old=s3:https://s3.example/homelab-backup/apps/volsync/whoami-whoami
 " t
       )
@@ -241,7 +263,7 @@ in
       # An entry that can't carry its data.
       unmovable = {
         whoami = import ../catalog/whoami.nix { inherit lib; } // {
-          move = {
+          handover.move = {
             enable = false;
             reason = "a test";
           };
@@ -258,7 +280,10 @@ in
                   name = "mine";
                   port = 80;
                   image = "docker.io/traefik/whoami:v1.11.0";
-                  state."/data" = "1Gi";
+                  volumes.data = {
+                    size = "1Gi";
+                    native = "/data";
+                  };
                 }
                 // args
               )
@@ -279,7 +304,10 @@ in
               name = "mine";
               port = 80;
               image = "docker.io/traefik/whoami:v1.11.0";
-              state."/data" = "1Gi";
+              volumes.data = {
+                size = "1Gi";
+                native = "/data";
+              };
               stateOn = "nas";
             }
           )
@@ -465,7 +493,21 @@ in
             mkdir -p "$repo/snaps/$id"
             case " $* " in
               *" --stdin "*) cat > "$repo/snaps/$id/marker" ;;
-              *) cp -a ./. "$repo/snaps/$id/"; echo '{"message_type":"summary","snapshot_id":"'"$id"'"}' ;;
+              *" .nixlab-convert "*)
+                mkdir -p "$repo/snaps/$id/.nixlab-convert"
+                cp -a .nixlab-convert/. "$repo/snaps/$id/.nixlab-convert/"
+                echo '{"message_type":"summary","snapshot_id":"'"$id"'"}'
+                ;;
+              *)
+                cp -a ./. "$repo/snaps/$id/"
+                # --exclude <dir>/<name>: left out (by its name, at the top).
+                prev=""
+                for a in "$@"; do
+                  if [ "$prev" = --exclude ]; then rm -rf "$repo/snaps/$id/''${a##*/}"; fi
+                  prev=$a
+                done
+                echo '{"message_type":"summary","snapshot_id":"'"$id"'"}'
+                ;;
             esac
             echo "$id" > "$repo/latest" ;;
           dump) [ -e "$repo/latest" ] || exit 1; cat "$repo/snaps/$(cat "$repo/latest")/marker" ;;
@@ -563,6 +605,38 @@ in
             {
               dir = "kube/data";
               repo = "ns-app-data";
+            }
+          ];
+        }
+      );
+      # A conversion (here a stand-in: notes.txt carried as notes.bak), and
+      # a subPath on Kubernetes (the volume's app/).
+      convRetire = lib.getExe (
+        mk "conv-retire" {
+          role = "retire";
+          side = "native";
+          dump = "cp notes.txt .nixlab-convert/notes.bak";
+          paths = [
+            {
+              dir = "native/app";
+              repo = "ns-app-data";
+              exclude = [ "notes.txt" ];
+              convert = true;
+            }
+          ];
+        }
+      );
+      convTakeover = lib.getExe (
+        mk "conv-takeover" {
+          role = "takeover";
+          side = "kubernetes";
+          load = "cp .nixlab-convert/notes.bak notes.txt";
+          paths = [
+            {
+              dir = "kube/data/app";
+              repo = "ns-app-data";
+              exclude = [ "notes.txt" ];
+              convert = true;
             }
           ];
         }
@@ -960,6 +1034,18 @@ in
         {
           desc = "a handover never taken: the side that made it keeps its data when it's selected again";
           succeed = "${fresh}; echo mine > kube/data/file; ${kubeRetire}; ${kubeTakeover} && [ ! -e kube/data/.nixlab-retired ] && [ \"$(cat kube/data/file)\" = mine ] && grep -qx side=kubernetes ${marker}";
+        }
+        {
+          desc = "a conversion: dumped before the snapshot, which carries the dump in place of what it replaces; loaded after the restore, into the subPath";
+          succeed = ''
+            ${fresh}; echo note > native/app/notes.txt; echo other > native/app/keep
+            ${convRetire}
+            snap=$(ls $FAKE_S3/ns-app-data/snaps | tail -1)
+            [ ! -e $FAKE_S3/ns-app-data/snaps/$snap/notes.txt ] && [ -e $FAKE_S3/ns-app-data/snaps/$snap/.nixlab-convert/notes.bak ]
+            [ ! -e native/app/.nixlab-convert ] && [ -e native/app/.nixlab-retired ]
+            ${convTakeover}
+            [ "$(cat kube/data/app/notes.txt)" = note ] && [ "$(cat kube/data/app/keep)" = other ] && [ ! -e kube/data/app/.nixlab-convert ]
+          '';
         }
         {
           desc = "keepOldData = false: deleted once taken over, not before";

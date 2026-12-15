@@ -57,9 +57,15 @@ let
       inherit (import ../lib/images.nix { inherit lib; }) images;
       # TODO(new): port: the port it listens on, on both sides
       port = 8080;
-      # Its data: the native path, and where its image keeps the same files.
-      # TODO(new): stateMap: where its image keeps what its NixOS module keeps in /var/lib/@NAME@
-      stateMap."/var/lib/@NAME@" = "/data";
+      # Its data: each volume's size, its path natively and where its image
+      # keeps the same files (more in catalog/handover/@NAME@.nix, only if
+      # it needs something special: docs/catalog-entries.md).
+      # TODO(new): volumes: what it keeps across reboots, how big it may grow, and where its image keeps what its NixOS module keeps in /var/lib/@NAME@
+      volumes.data = {
+        size = "1Gi";
+        native = "/var/lib/@NAME@";
+        kubernetes = "/data";
+      };
     in
     {
       meta = {
@@ -87,8 +93,6 @@ let
       # allowed.
       native = {
         inherit port;
-        # TODO(new): native.state: what it keeps across reboots, and how big it may grow
-        state."/var/lib/@NAME@" = "1Gi";
         # TODO(new): native.nixos: its NixOS module's settings: the same defaults as the image's below (sign-ups off, listening beyond localhost, the port)
         nixos = app: {
           services.@NAME@ = {
@@ -106,7 +110,7 @@ let
         image = images.@NAME@;
         env = { };
       };
-      inherit stateMap;
+      inherit volumes;
 
       # The defaults both sides must agree on, the security-relevant ones
       # above all: the catalog-parity check compares them.

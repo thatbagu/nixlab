@@ -40,6 +40,12 @@ in
   host ? "${name}.${vars.domain}", # null: no Ingress (cluster-internal)
   storage ? { }, # { "/data" = "1Gi"; }: persistent volumes (backed up by Longhorn's and per-app backups)
   storageNoBackup ? [ ], # [ "/var/lib/postgresql" ]: those of storage left out of per-app backups
+  # { data = { size = "1Gi"; path = "/data"; subPath ? ""; backup ? true;
+  # claim ? "<name>-data"; create ? true; }; }: named volumes (nixlab.app's,
+  # the catalog's), each its claim mounted at `path` (its subPath's
+  # directory, when it has one); create = false: its claim is made
+  # elsewhere (the runtime switch's: modules/apps/handover/app.nix)
+  volumes ? { },
   env ? { }, # { TZ = "UTC"; }
   secretEnv ? { }, # { DB_PASSWORD = { secret = "myapp"; key = "db-password"; }; } (see docs: secrets)
   secrets ? { }, # Secrets this app needs, in its namespace: { myapp = { db-password = { generate = 32; }; api-key = "myapp_api_key"; }; }
@@ -135,11 +141,19 @@ let
   # A volume's claim, also its name in the pod: "<name>-<n>", as a DNS
   # label (one that is already one stays as it is).
   claimOf = n: dnsLabel "${name}-${n}";
-  mounted = lib.mapAttrsToList (path: size: {
-    inherit path size;
-    claim = claimOf (pathName path);
-  }) storage;
-  volumes =
+  mounted =
+    lib.mapAttrsToList (path: size: {
+      inherit path size;
+      claim = claimOf (pathName path);
+    }) storage
+    ++ lib.mapAttrsToList (n: v: {
+      inherit (v) path size;
+      claim = v.claim or (claimOf n);
+      subPath = v.subPath or "";
+      create = v.create or true;
+      backup = v.backup or true;
+    }) volumes;
+  allVolumes =
     mounted
     ++ lib.mapAttrsToList (n: size: {
       inherit size;
@@ -158,7 +172,7 @@ let
       selector.matchLabels = selected;
       # A ReadWriteOnce volume can't be attached to the old and new pod at
       # once, so replace instead of rolling.
-      strategy.type = if volumes == [ ] then "RollingUpdate" else "Recreate";
+      strategy.type = if allVolumes == [ ] then "RollingUpdate" else "Recreate";
       template = {
         metadata.labels = selected // labels;
         spec = lib.recursiveUpdate (
@@ -197,10 +211,14 @@ let
                     periodSeconds = 10;
                   };
                   volumeMounts =
-                    map (v: {
-                      name = v.claim;
-                      mountPath = v.path;
-                    }) mounted
+                    map (
+                      v:
+                      {
+                        name = v.claim;
+                        mountPath = v.path;
+                      }
+                      // lib.optionalAttrs ((v.subPath or "") != "") { inherit (v) subPath; }
+                    ) mounted
                     ++ lib.mapAttrsToList (path: c: {
                       name = claimOf c;
                       mountPath = path;
@@ -220,7 +238,7 @@ let
               map (v: {
                 name = v.claim;
                 persistentVolumeClaim.claimName = v.claim;
-              }) volumes
+              }) allVolumes
               ++ map (d: {
                 inherit (d) name;
                 hostPath.path = d.path;
@@ -270,7 +288,7 @@ let
       storageClassName = vars.storageClass;
       resources.requests.storage = v.size;
     };
-  }) volumes;
+  }) (lib.filter (v: v.create or true) allVolumes);
 
   backend = {
     inherit name;
@@ -365,7 +383,7 @@ assert lib.assertMsg (!(auth && level == "vpn"))
   nixlab.backupVolumes = map (v: {
     inherit namespace;
     inherit (v) claim;
-  }) (lib.filter (v: !(lib.elem (v.path or null) storageNoBackup)) volumes);
+  }) (lib.filter (v: (v.backup or true) && !(lib.elem (v.path or null) storageNoBackup)) allVolumes);
   nixlab.healthchecks = lib.optionalAttrs (healthcheck != null) { ${name} = healthcheck; };
   nixlab.auth.apps = lib.optionalAttrs (auth && routed) {
     ${name} = {

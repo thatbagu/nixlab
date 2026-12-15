@@ -59,6 +59,7 @@ in
     (is (lib.all (t: lib.hasPrefix s3First (scriptOf vm.${t})) [
       "vm-catalog-vaultwarden"
       "vm-runtime-switch"
+      "vm-handover-chart"
       "vm-app-backups"
     ]) "the tests with the S3 target: s3 up and set up before tmaster boots")
   ];

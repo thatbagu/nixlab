@@ -147,7 +147,7 @@
         &&
           (object kube "vaultwarden" "PersistentVolumeClaim" "vaultwarden-data")
           .spec.resources.requests.storage == "1Gi"
-      ) "its data: /var/lib/vaultwarden natively is /data in its image (stateMap), 1Gi")
+      ) "its data: the volume data, /var/lib/vaultwarden natively and /data in its image, 1Gi")
       (is (
         !(entries.vaultwarden.native.nixos { host = "v.example.com"; })
         .services.vaultwarden.config.SIGNUPS_ALLOWED
@@ -287,7 +287,7 @@
         &&
           (object kube "uptime-kuma" "PersistentVolumeClaim" "uptime-kuma-app-data")
           .spec.resources.requests.storage == "2Gi"
-      ) "its data: /var/lib/uptime-kuma natively is /app/data in its image (stateMap), 2Gi")
+      ) "its data: the volume app-data, /var/lib/uptime-kuma natively and /app/data in its image, 2Gi")
       (is
         (
           init.image == container.image
@@ -396,13 +396,16 @@
       )
       (is
         (
-          c.stateOf "nextcloud" plain == {
+          c.nativePathsOf "nextcloud" plain == {
             "/var/lib/nextcloud" = "50Gi";
             "/var/lib/postgresql" = "10Gi";
             "/var/lib/nextcloud-dumps" = "10Gi";
           }
-          && (c.stateOf "nextcloud" (plain // { dataSize = "1Ti"; }))."/var/lib/nextcloud" == "1Ti"
-          && e.native.noBackup == [ "/var/lib/postgresql" ]
+          && (c.nativePathsOf "nextcloud" (plain // { dataSize = "1Ti"; }))."/var/lib/nextcloud" == "1Ti"
+          &&
+            lib.attrNames (lib.filterAttrs (_: v: !v.backup) (c.volumesOf "nextcloud" plain)) == [
+              "var-lib-postgresql"
+            ]
         )
         "its state: files, database and dumps (dataSize sizes the files); the live database isn't backed up"
       )

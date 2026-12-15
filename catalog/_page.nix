@@ -31,6 +31,67 @@ let
       )
     } |";
   escape = lib.replaceStrings [ "<" ">" "|" ] [ "&lt;" "&gt;" "\\|" ];
+  # Data and switching, from the catalog's data (lib/catalog.nix
+  # dataAndSwitching).
+  data = cat.dataAndSwitching;
+  withData = lib.attrNames data;
+  side =
+    path: sub:
+    if path == null then "" else "`${path}`" + lib.optionalString (sub != "") " (its `${sub}/`)";
+  dataRow =
+    n:
+    let
+      d = data.${n};
+      vols = d.volumes;
+      overrides =
+        lib.optional (d.claims != { })
+          "claims: ${
+            lib.concatStringsSep ", " (
+              lib.mapAttrsToList (
+                v: c: "`${v}` → ${if c ? value then "`${c.value}`" else "`${c.name}` (the chart's name)"}"
+              ) d.claims
+            )
+          }"
+        ++ lib.concatLists (
+          lib.mapAttrsToList (
+            v: x:
+            lib.optional (x.owner.native != null || x.owner.kubernetes != null)
+              "`${v}` owned by ${
+                lib.concatStringsSep ", " (
+                  lib.optional (x.owner.native != null) "`${x.owner.native}` natively"
+                  ++ lib.optional (x.owner.kubernetes != null) "`${x.owner.kubernetes}` on Kubernetes"
+                )
+              }"
+            ++
+              lib.optional (x.exclude != [ ])
+                "`${v}` leaves out ${lib.concatMapStringsSep ", " (e: "`${e}`") x.exclude}"
+          ) vols
+        )
+        ++
+          lib.optional (d.convert != null)
+            "converted (${lib.concatMapStringsSep ", " (v: "`${v}`") d.convert.volumes})";
+    in
+    lib.concatMapStringsSep "\n" (
+      v:
+      let
+        x = vols.${v};
+        first = v == lib.head (lib.attrNames vols);
+      in
+      "| ${if first then n else ""} | `${v}` (${x.size}${
+        lib.optionalString (!x.backup) ", not backed up"
+      }) | ${side x.native x.subPath.native} | ${side x.kubernetes x.subPath.kubernetes} | ${
+        if first then lib.concatStringsSep "; " overrides else ""
+      } | ${
+        if !first then
+          ""
+        else if !d.twoSided then
+          "one runtime"
+        else if d.movable then
+          "yes"
+        else
+          "no: ${toString d.reason}"
+      } |"
+    ) (lib.attrNames vols);
 in
 ''
   <!-- Generated from catalog/ by catalog/_page.nix: don't edit by hand.
@@ -114,4 +175,13 @@ in
       |---|---|---|---|---|---|
       ${lib.concatMapStringsSep "\n" row names}
     '') byCategory
-  )}''
+  )}
+
+  ## Data and switching
+
+  Each app's data is its volumes: on Kubernetes each one is the claim `<app>-<volume>` nixlab makes (a chart is given it through one of its values), natively a path on its node; both sides back it up into the same restic repository, `<namespace>-<app>-<volume>`. When an app's `runtime` changes, its data goes along ([Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)): the side it leaves hands each volume over, the side it reaches restores it before the app starts. What an app needs beyond that is in its entry's `catalog/handover/<name>.nix` (the Overrides column), and `apps.<name>.handover` adds yours.
+
+  | App | Volume | Natively | On Kubernetes | Overrides | Moves |
+  |---|---|---|---|---|---|
+  ${lib.concatMapStringsSep "\n" dataRow withData}
+''
