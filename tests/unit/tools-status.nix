@@ -115,8 +115,11 @@ testLib.withFishLogin [ "tool-status" "tool-logs" "tool-ca" ] {
         case "$cmd" in
           *nixos-upgrade*)
             printf 'success Thu 2026-11-26 03:30:00 UTC\n0\n'
+            printf 'system-42-link /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos-system-x-26.05 26.05.20261120.abcdef (Yarara)\n'
             if [[ "$cmd" == *"127.0.0.1:9962/metrics"*"|| true" && "$cmd" != *ulogd* ]]; then
-              if [[ "$host" == *tmaster* ]]; then echo "blocked 0"; else echo "blocked 7"; fi
+              # tmaster's address is overridden (variants.cilium.overrides);
+              # tworker keeps its default (<hostname>.local).
+              if [[ "$host" == *192.168.1.10 ]]; then echo "blocked 0"; else echo "blocked 7"; fi
             fi
             ;;
         esac
