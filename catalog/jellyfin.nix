@@ -77,7 +77,7 @@ let
       pid=$!
       base=http://127.0.0.1:${toString port}
       up=0
-      for _ in $(seq 1 300); do
+      for _ in $(seq 1 270); do
         if curl -fsS "$base/health" >/dev/null 2>&1; then
           up=1
           break
@@ -87,23 +87,33 @@ let
       rc=1
       if [ "$up" = 1 ]; then
         password=$(cat ${passwordFile})
-        # Its first user exists once its startup wizard's own endpoint is
-        # asked for one (it's made with no name or password yet).
-        curl -fsS "$base/Startup/User" >/dev/null 2>&1 || true
         body=$(printf '{"Name":"admin","Password":"%s"}' "$password")
-        code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
-          -d "$body" "$base/Startup/User")
-        if [ "$code" = 204 ]; then
-          echo 'jellyfin admin: made the account "admin"'
-          rc=0
-        elif [ "$code" = 403 ]; then
-          echo "jellyfin admin: an admin account is there already"
-          rc=0
+        # Its health path answers before its startup wizard's own
+        # endpoints do (its user manager isn't initialized yet): a 503
+        # here is retried, not given up on.
+        ok=0
+        code=""
+        for _ in $(seq 1 30); do
+          # Its first user exists once this is asked for one (it's made
+          # with no name or password yet).
+          curl -fsS "$base/Startup/User" >/dev/null 2>&1 || true
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+            -d "$body" "$base/Startup/User")
+          if [ "$code" = 204 ]; then
+            echo 'jellyfin admin: made the account "admin"'
+            ok=1
+            break
+          elif [ "$code" = 403 ]; then
+            echo "jellyfin admin: an admin account is there already"
+            ok=1
+            break
+          fi
+          sleep 2
+        done
+        if [ "$ok" = 1 ]; then
+          curl -fsS -X POST "$base/Startup/Complete" >/dev/null && rc=0
         else
           echo "jellyfin admin: its setup didn't take the account (HTTP $code)" >&2
-        fi
-        if [ "$rc" = 0 ]; then
-          curl -fsS -X POST "$base/Startup/Complete" >/dev/null || rc=1
         fi
       else
         echo "jellyfin admin: no answer from Jellyfin in 10 minutes" >&2
@@ -169,8 +179,7 @@ in
                 "--logdir"
                 cfg.logDir
               ];
-              dataDir = cfg.dataDir;
-              configDir = cfg.configDir;
+              inherit (cfg) dataDir configDir;
               passwordFile = ''"$CREDENTIALS_DIRECTORY/admin-password"'';
             })}"
           ];
