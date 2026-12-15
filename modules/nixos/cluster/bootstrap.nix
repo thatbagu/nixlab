@@ -67,6 +67,16 @@ let
     in
     head (sort lessThan (if takeovers != [ ] then takeovers else inNs));
   gated = filterAttrs (n: _: renderedApps ? "${n}-handover") renderedApps;
+  # Every Namespace a deployed app declares as an object (nixlab-secrets',
+  # with VolSync's privileged-movers annotation, say): evaluated straight
+  # from the render's own objects (nixidy.nix's declaredNamespaces does the
+  # same), not read back off the rendered files - `ls` over several apps'
+  # directories isn't a reliable way to ask this inside the Nix sandbox.
+  declaredNamespaces = unique (
+    concatMap (app: map (o: o.metadata.name) (filter (o: o.kind == "Namespace") app.objects)) (
+      attrValues renderedApps
+    )
+  );
   manifestOf =
     name: app:
     pkgs.runCommand "nixlab-${name}.yaml" { } ''
@@ -79,16 +89,14 @@ let
         # the last applied winning, and a bare one drops the annotation.
         # A namespace several apps share (metallb and metallb-config) is
         # written by the first of them only, by name.
-        if ${boolToString (ownerOf app.namespace == name)} && ! ls ${
-          concatMapStringsSep " " (n: "${nixidyEnv.environmentPackage}/${n}") deployed
-        } 2>/dev/null | grep -qx ${escapeShellArg "Namespace-${app.namespace}.yaml"}; then
-        printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' ${escapeShellArg app.namespace}
-        # nixlab's (leftovers.nix), unless it's one of Kubernetes' own.
-        ${optionalString (!elem app.namespace leftovers.systemNamespaces) (
-          "echo '  labels:'\n"
-          + concatStrings (mapAttrsToList (k: v: "echo '    ${k}: ${v}'\n") leftovers.namespaceLabels)
-        )}
-        fi
+        ${optionalString (ownerOf app.namespace == name && !elem app.namespace declaredNamespaces) ''
+          printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: %s\n' ${escapeShellArg app.namespace}
+          # nixlab's (leftovers.nix), unless it's one of Kubernetes' own.
+          ${optionalString (!elem app.namespace leftovers.systemNamespaces) (
+            "echo '  labels:'\n"
+            + concatStrings (mapAttrsToList (k: v: "echo '    ${k}: ${v}'\n") leftovers.namespaceLabels)
+          )}
+        ''}
         for f in "$dir"/CustomResourceDefinition-*.yaml; do [ -e "$f" ] && { echo ---; cat "$f"; }; done
         for f in "$dir"/*.yaml; do
           [ -e "$f" ] || continue
