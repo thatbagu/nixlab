@@ -10,6 +10,13 @@
 let
   on = vars.networkStack == "cilium";
   gateway = vars.layers.ingress && vars.ingressImplementation == "cilium";
+  # With monitoring: the agents' metrics (port 9962), among them the
+  # packets isolation refused (cilium_drop_count_total, reason "Policy
+  # denied"), for NetworkPolicyDrops and nixlab status. The light flavor's
+  # Prometheus scrapes them by the pods' prometheus.io annotations (its
+  # kubernetes-pods job); the full flavor's through a Service, by a
+  # ServiceMonitor (platform/core/monitoring.nix).
+  metrics = vars.monitoring.enable;
   namespace = "kube-system";
   # Cilium's own CRDs: the operator creates them once it runs.
   skipDryRun = {
@@ -63,6 +70,12 @@ in
         hubble = {
           relay.enabled = false;
           ui.enabled = false;
+        };
+      }
+      // lib.optionalAttrs metrics {
+        prometheus = {
+          enabled = true;
+          metricsService = vars.monitoring.flavor != "light";
         };
       };
     };

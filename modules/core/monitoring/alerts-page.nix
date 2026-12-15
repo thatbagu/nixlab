@@ -38,6 +38,11 @@ let
       loaded = g: onRuntimes g.name;
     }
     {
+      file = "rules-isolation.nix";
+      inherit (import ./rules-isolation.nix) groups;
+      loaded = _: "on Kubernetes, with Cilium";
+    }
+    {
       file = "rules-essential.nix";
       inherit (essential) groups;
       loaded = _: "on Kubernetes, the light flavor";
@@ -93,6 +98,10 @@ let
     "nixlab.leftovers" = {
       title = "Removed apps";
       text = "What a removed app left behind: its volumes, its backups ([After removing an app](./troubleshooting.md#after-removing-an-app), the `cleanup` settings).";
+    };
+    "nixlab.isolation" = {
+      title = "Isolation";
+      text = "With Cilium as the pod network (`network.stack`) and [isolation](./adding-charts.md#apps-are-isolated-from-each-other) on (`networkPolicies.enable`): the connections it refuses, counted by Cilium's agents. (With flannel they're in the node's journal, and `nixlab status` counts them.)";
     };
     "essential.pipeline" = {
       title = "Essentials: the alerting pipeline";
