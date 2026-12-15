@@ -85,7 +85,7 @@ Without the privilege to make mount namespaces, systemd can't apply these unit s
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [jellyfin](https://jellyfin.org) | Stream your movies, shows and music to any device. | native, kubernetes (NixOS image) | lan |  |  |
+| [jellyfin](https://jellyfin.org) | Stream your movies, shows and music to any device. Its account "admin" is made at its first start: its password is `nixlab secrets get jellyfin_admin_account_password` (change it in its settings after, if you like). | native, kubernetes (image) | lan |  |  |
 
 ## Monitoring
 
@@ -114,7 +114,8 @@ Each app's data is its volumes: on Kubernetes each one is the claim `<app>-<volu
 | App | Volume | Natively | On Kubernetes | Overrides | Moves |
 |---|---|---|---|---|---|
 | forgejo | `var-lib-forgejo` (10Gi) | `/var/lib/forgejo` | `/var/lib/forgejo` |  | yes |
-| jellyfin | `var-lib-jellyfin` (10Gi) | `/var/lib/jellyfin` | `/var/lib/jellyfin` |  | yes |
+| jellyfin | `cache` (2Gi, not backed up) | `/var/cache/jellyfin` | `/cache` |  | yes |
+|  | `var-lib-jellyfin` (10Gi) | `/var/lib/jellyfin` | `/config` |  |  |
 | nextcloud | `var-lib-nextcloud` (50Gi) | `/var/lib/nextcloud` | `/var/lib/nextcloud` |  | yes |
 |  | `var-lib-nextcloud-dumps` (10Gi) | `/var/lib/nextcloud-dumps` | `/var/lib/nextcloud-dumps` |  |  |
 |  | `var-lib-postgresql` (10Gi, not backed up) | `/var/lib/postgresql` | `/var/lib/postgresql` |  |  |

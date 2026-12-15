@@ -27,7 +27,7 @@
         app: kind:
         lib.findFirst (o: o.kind == kind) null (lab.nixidyEnv.config.applications.${app}.objects or [ ]);
       container = app: lib.head (obj app "Deployment").spec.template.spec.containers;
-      pod = (obj "jellyfin" "Deployment").spec.template.spec;
+      pod = (obj "forgejo" "Deployment").spec.template.spec;
       native = lab.nixidyEnv.config.nixlab.nativeApps;
       inherit (import ../../lib { inherit lib; }) oci;
       catalogOf =
@@ -52,27 +52,27 @@
     expect "catalog-k8s" [
       (is
         (
-          lib.hasPrefix "docker.io/nixlab-catalog/jellyfin:" (container "jellyfin").image
-          && !(native ? jellyfin)
-          && lib.any (m: m.mountPath == "/var/lib/jellyfin") (container "jellyfin").volumeMounts
+          lib.hasPrefix "docker.io/nixlab-catalog/forgejo:" (container "forgejo").image
+          && !(native ? forgejo)
+          && lib.any (m: m.mountPath == "/var/lib/forgejo") (container "forgejo").volumeMounts
         )
         "with k3s and nixosImage, an entry without a Kubernetes side of its own runs as its NixOS image, its data at the same path as natively"
       )
       (is
         (
-          (catalogOf { jellyfin.enable = true; }).formErrors == [
-            "apps.jellyfin has no Kubernetes deployment of its own (no chart or image). Run it natively (apps.jellyfin.runtime = \"native\"), or allow a NixOS image on Kubernetes: apps.jellyfin.nixosImage = true."
+          (catalogOf { forgejo.enable = true; }).formErrors == [
+            "apps.forgejo has no Kubernetes deployment of its own (no chart or image). Run it natively (apps.forgejo.runtime = \"native\"), or allow a NixOS image on Kubernetes: apps.forgejo.nixosImage = true."
           ]
           &&
             (catalogOf {
-              jellyfin = {
+              forgejo = {
                 enable = true;
                 runtime = "kubernetes";
               };
-            }).formErrors == (catalogOf { jellyfin.enable = true; }).formErrors
+            }).formErrors == (catalogOf { forgejo.enable = true; }).formErrors
           &&
             (catalogOf {
-              jellyfin = {
+              forgejo = {
                 enable = true;
                 runtime = "native";
               };
@@ -85,16 +85,16 @@
           pod.runtimeClassName == "nixlab-systemd"
           && pod.terminationGracePeriodSeconds == 60
           && pod.securityContext.seccompProfile.type == "RuntimeDefault"
-          && (container "jellyfin").tty
-          && (container "jellyfin").imagePullPolicy == "Never"
-          && (container "jellyfin").securityContext == { allowPrivilegeEscalation = false; }
-          && (container "jellyfin").livenessProbe.httpGet.path == "/health"
-          && (container "jellyfin").startupProbe.httpGet.path == "/health"
-          && (obj "jellyfin" "Deployment").metadata.labels."nixlab.dev/kind" == "nixos-image"
-          && (obj "jellyfin" "Deployment").spec.template.metadata.labels."nixlab.dev/kind" == "nixos-image"
+          && (container "forgejo").tty
+          && (container "forgejo").imagePullPolicy == "Never"
+          && (container "forgejo").securityContext == { allowPrivilegeEscalation = false; }
+          && (container "forgejo").livenessProbe.httpGet.path == "/api/healthz"
+          && (container "forgejo").startupProbe.httpGet.path == "/api/healthz"
+          && (obj "forgejo" "Deployment").metadata.labels."nixlab.dev/kind" == "nixos-image"
+          && (obj "forgejo" "Deployment").spec.template.metadata.labels."nixlab.dev/kind" == "nixos-image"
           &&
-            (obj "jellyfin" "Deployment").spec.selector.matchLabels == {
-              "app.kubernetes.io/name" = "jellyfin";
+            (obj "forgejo" "Deployment").spec.selector.matchLabels == {
+              "app.kubernetes.io/name" = "forgejo";
             }
         )
         "its pod: the RuntimeClass, a terminal, never pulled (built on the nodes), time to stop, no privilege escalation, RuntimeDefault seccomp, its health path restarting it, the label nixlab.dev/kind: nixos-image"
@@ -111,11 +111,11 @@
         && lib.elem {
           name = "run";
           mountPath = "/run";
-        } (container "jellyfin").volumeMounts
+        } (container "forgejo").volumeMounts
         && lib.elem {
           name = "tmp";
           mountPath = "/tmp";
-        } (container "jellyfin").volumeMounts
+        } (container "forgejo").volumeMounts
       ) "its /run (in memory) and /tmp: emptyDirs")
       (is (
         obj "nixos-images" "RuntimeClass" == {
@@ -140,16 +140,16 @@
         )
         "every Kubernetes node has the containerd runtime (a writable cgroup, systemd's cgroup driver) as a k3s drop-in, and k3s restarts for it"
       )
-      (is (lib.any (i: (i.name or "") == "jellyfin.tar.gz")
+      (is (lib.any (i: (i.name or "") == "forgejo.tar.gz")
         (master lab).services.k3s.images
       ) "the nodes carry its image, for k3s to import")
       (is
         (
           let
             names = l: host: map (i: i.name) l.nixosConfigurations.${host}.config.services.k3s.images;
-            has = l: host: lib.elem "jellyfin.tar.gz" (names l host);
+            has = l: host: lib.elem "forgejo.tar.gz" (names l host);
             pinned =
-              node: lib.recursiveUpdate variants.catalog-k8s { overrides.apps.jellyfin = { inherit node; }; };
+              node: lib.recursiveUpdate variants.catalog-k8s { overrides.apps.forgejo = { inherit node; }; };
             onWorker = mkTestLab (pinned "tworker");
           in
           has lab "tmaster"
@@ -166,8 +166,7 @@
             imageOf =
               l:
               builtins.unsafeDiscardStringContext
-                (lib.findFirst (i: (i.name or "") == "jellyfin.tar.gz") null (master l).services.k3s.images)
-                .drvPath;
+                (lib.findFirst (i: (i.name or "") == "forgejo.tar.gz") null (master l).services.k3s.images).drvPath;
             other = mkTestLab (
               variants.catalog-k8s
               // {
@@ -191,13 +190,13 @@
             lib.last (
               lib.splitString ":"
                 (lib.head
-                  (lib.findFirst (o: o.kind == "Deployment") null l.nixidyEnv.config.applications.jellyfin.objects)
+                  (lib.findFirst (o: o.kind == "Deployment") null l.nixidyEnv.config.applications.forgejo.objects)
                   .spec.template.spec.containers
                 ).image
             );
           other = mkTestLab (
             lib.recursiveUpdate variants.catalog-k8s {
-              overrides.apps.jellyfin.native.services.jellyfin.openFirewall = true;
+              overrides.apps.forgejo.native.services.forgejo.lfs.enable = false;
             }
           );
         in
@@ -634,7 +633,6 @@
       (is (
         lib.attrNames images == [
           "forgejo"
-          "jellyfin"
           "nextcloud"
         ]
       ) "nixlab's entries without a Kubernetes side of their own")

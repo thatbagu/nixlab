@@ -98,6 +98,46 @@ testLib.withFishLogin [ "tool-status" "tool-logs" "tool-ca" ] {
       ];
     };
 
+  # With Cilium and monitoring: the connections isolation refused, from each
+  # node's Cilium agent's metrics (its count since it started).
+  tool-status-cilium =
+    let
+      inherit
+        (mkTools {
+          vars = lib.recursiveUpdate baseVars (
+            lib.recursiveUpdate variants.cilium.overrides { monitoring.enable = true; }
+          );
+        })
+        status
+        ;
+      ssh = pkgs.writeShellScriptBin "fake-ssh" ''
+        cmd="$(${testLib.sshCommand} "''${@: -1}")"; host="''${@: -2:1}"
+        case "$cmd" in
+          *nixos-upgrade*)
+            printf 'success Thu 2026-11-26 03:30:00 UTC\n0\n'
+            printf 'system-42-link /nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-nixos-system-x-26.05 26.05.20261120.abcdef (Yarara)\n'
+            if [[ "$cmd" == *"127.0.0.1:9962/metrics"*"|| true" && "$cmd" != *ulogd* ]]; then
+              # tmaster's address is overridden (variants.cilium.overrides);
+              # tworker keeps its default (<hostname>.local).
+              if [[ "$host" == *192.168.1.10 ]]; then echo "blocked 0"; else echo "blocked 7"; fi
+            fi
+            ;;
+        esac
+        exit 0
+      '';
+    in
+    testLib.mkSandboxTest {
+      name = "status-cilium";
+      runtimeInputs = [ status ];
+      setup = "mkdir repo && cd repo && touch flake.nix vars.nix && export NIXLAB_SSH=${ssh}/bin/fake-ssh";
+      steps = [
+        {
+          desc = "a node whose Cilium agent counted refused connections says how many, and where to see them";
+          succeed = "nixlab-status > out.txt 2>&1; [ \"$(grep -c 'isolation refused 7 connection(s) since Cilium started on it: kubectl -n kube-system exec <its cilium pod> -- hubble observe --verdict DROPPED shows them' out.txt)\" = 1 ] && ! grep -q 'isolation refused 0' out.txt";
+        }
+      ];
+    };
+
   # nixlab status lists the catalog's apps and where each runs (before any
   # SSH: here it fails, on purpose).
   tool-status-catalog = testLib.mkSandboxTest {
@@ -109,7 +149,7 @@ testLib.withFishLogin [ "tool-status" "tool-logs" "tool-ca" ] {
     steps = [
       {
         desc = "each catalog app, how it runs (on Kubernetes: chart, image or NixOS image), where, and who reaches it";
-        succeed = "NIXLAB_SSH=false nixlab-status > out 2>&1 || true; grep -qE '^jellyfin +kubernetes \\(NixOS image\\) ' out && grep -qE '^vaultwarden +kubernetes \\(image\\) ' out && grep -qE '^uptime-kuma +native on tmaster ' out && grep -qE 'vaultwarden.yourdomain.example.com +vpn' out && grep -qE 'jellyfin.yourdomain.example.com +lan' out";
+        succeed = "NIXLAB_SSH=false nixlab-status > out 2>&1 || true; grep -qE '^jellyfin +kubernetes \\(image\\) ' out && grep -qE '^forgejo +kubernetes \\(NixOS image\\) ' out && grep -qE '^vaultwarden +kubernetes \\(image\\) ' out && grep -qE '^uptime-kuma +native on tmaster ' out && grep -qE 'vaultwarden.yourdomain.example.com +vpn' out && grep -qE 'jellyfin.yourdomain.example.com +lan' out";
       }
       {
         desc = "with the lab's catalog (mkFlake passes mkNixlab's catalogApps), the same";
@@ -275,7 +315,7 @@ testLib.withFishLogin [ "tool-status" "tool-logs" "tool-ca" ] {
         }
         {
           desc = "a catalog app's NixOS image says so";
-          succeed = "NIXLAB_APPS_DATA=${images} nixlab-routes | grep -E '^jellyfin.yourdomain.example.com +lan +jellyfin +kubernetes [(]NixOS image[)] +1 volume' >/dev/null";
+          succeed = "NIXLAB_APPS_DATA=${images} nixlab-routes | grep -E '^forgejo.yourdomain.example.com +lan +forgejo +kubernetes [(]NixOS image[)] +1 volume' >/dev/null";
         }
         {
           desc = "a VPN-only app (no route through the gateway) shows, as vpn";

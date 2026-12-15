@@ -1,14 +1,21 @@
 # docs/options/: the settings reference, generated from the typed settings
 # (options.nix). One short page per topic, each option compact (name,
 # description, type and default on one line), rather than one long page.
-{ pkgs }:
+{
+  pkgs,
+  # The shared library (lib/).
+  nixlab,
+}:
 
 let
   inherit (pkgs) lib;
   options =
     removeAttrs
       (lib.evalModules {
-        specialArgs.nixlabCatalog = (import ../../lib { inherit lib; }).catalog.entries;
+        specialArgs = {
+          inherit nixlab;
+          nixlabCatalog = nixlab.catalog.entries;
+        };
         modules = [ ./options.nix ];
       }).options
       [ "_module" ];

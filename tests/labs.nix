@@ -953,13 +953,15 @@ let
     native-apps-monitored = lib.recursiveUpdate variants.native-apps {
       overrides.monitoring.enable = true;
     };
-    # The catalog's apps in a lab with k3s: on Kubernetes from its official
-    # image (Vaultwarden, with an override of its own) or as a NixOS image
-    # (allowed: no Kubernetes side of its own), one native by choice.
+    # The catalog's apps in a lab with k3s: on Kubernetes from their own
+    # official image (Jellyfin, Vaultwarden with an override of its own) or
+    # as a NixOS image (allowed: Forgejo, no Kubernetes side of its own),
+    # one native by choice.
     catalog-k8s.overrides = {
       nodes.tmaster.address = "192.168.1.10";
       apps = {
-        jellyfin = {
+        jellyfin.enable = true;
+        forgejo = {
           enable = true;
           nixosImage = true;
         };
@@ -1321,9 +1323,18 @@ let
       + lib.concatStrings (lib.mapAttrsToList (k: v: "  ${k}: ${builtins.toJSON v}\n") s.literals)
     ) env.config.nixlab.secrets.declared;
   secretsScript = lab: secretsScriptOf lab.nixidyEnv;
-  # vars.nix through its typed options (modules/vars: { vars, extraCatalog,
-  # extraVarsModules }): .vars, .check and .warnings.
-  typeVars = import ../modules/vars { inherit lib; };
+  # vars.nix through its typed options (modules/vars: { vars,
+  # extraVarsModules }, its catalog nixlab's with extraCatalog): .vars,
+  # .check and .warnings.
+  typeVars =
+    {
+      extraCatalog ? null,
+      ...
+    }@args:
+    import ../modules/vars {
+      inherit lib;
+      nixlab = import ../lib { inherit lib extraCatalog; };
+    } (removeAttrs args [ "extraCatalog" ]);
   # vars.nix as typed settings, the way mkNixlab hands them to the modules
   # (userVars); typedVarsWith: with your catalog entries (extraCatalog).
   typedVarsWith = extraCatalog: vars: (typeVars { inherit vars extraCatalog; }).vars;
