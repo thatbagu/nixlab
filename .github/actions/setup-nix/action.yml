@@ -8,7 +8,7 @@ description: Nix, with nixlab's binary cache (read-only)
 runs:
   using: composite
   steps:
-    - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32
+    - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32
       # Nix's own downloads (substitutes, flake inputs) retried in place: a
       # hung connection gives up after 10 s and is tried again, up to 10
       # times. Charts and images download inside builds (helm, skopeo), so
