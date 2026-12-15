@@ -373,8 +373,10 @@ rec {
       claims = lib.mapAttrs (_: c: if builtins.isString c then { value = c; } else c) (o.claims or { });
       convert = if o ? convert then { inherit (o.convert) volumes; } else null;
       twoSided = e ? native && lib.elem "kubernetes" (runtimesOf e);
-      movable = o.move.enable or true;
-      reason = o.move.reason or null;
+      # For an opt-in Kubernetes side (kubernetesSide) not chosen here
+      # (app's default): as movable as before there was one to opt into.
+      movable = !(hasKube name app) || (o.move.enable or true);
+      reason = if !(hasKube name app) then null else (o.move.reason or null);
     }
   ) (lib.filterAttrs (_: e: e ? volumes) entries);
 

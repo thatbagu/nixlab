@@ -155,7 +155,14 @@ let
     && cat.nativePathsOf name app != { };
   # Its overrides (lib/catalog.nix handoverOf), and whether it can carry
   # its data.
-  movable = name: app: (cat.handoverOf name app).move.enable or true;
+  # Whether an app's data can be carried to the side it's on. For an entry
+  # whose Kubernetes side is opt-in (kubernetesSide: Nextcloud's chart),
+  # its handover overrides' move.enable is about *that* side only: an app
+  # not using it (still its NixOS image, kubernetesSide's default) is
+  # exactly as movable between native and Kubernetes as before there was
+  # a Kubernetes side to opt into at all.
+  movable =
+    name: app: if cat.hasKube name app then (cat.handoverOf name app).move.enable or true else true;
   handoverArgs =
     name: app:
     let
@@ -935,8 +942,8 @@ in
       # Going back to its database dump (nixlab restore <app> --db).
       dbRestore = e.meta.dbRestore or null;
       move = {
-        enable = o.move.enable or true;
-        reason = o.move.reason or null;
+        enable = movable name app;
+        reason = if movable name app then null else (o.move.reason or null);
       };
     }
   ) (lib.filterAttrs (name: _: !(catalog.${name} ? module)) enabled);

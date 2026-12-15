@@ -69,6 +69,9 @@ mkVmTest {
         images = preloaded;
       })
     ];
+    # Preloaded images keep only their tag (no internet to resolve
+    # digests), as Forgejo's and Jellyfin's own chart/image VM tests do.
+    modules.k8s.stripImageDigests = true;
   };
   extraNodes.s3 = s3.node;
   startFirst = s3.ready;

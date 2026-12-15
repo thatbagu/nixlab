@@ -14,6 +14,7 @@
   pkgs,
   promtoolRules,
   testLib,
+  typedVars,
   variants,
 }:
 
@@ -235,6 +236,43 @@ in
       && twoNixosImagesNode.systemd.services ? nixlab-handover-retire-jellyfin
     ) "both NixOS-image apps get a retire step on the node they left, with no coercion error")
   ];
+
+  # Nextcloud's chart is opt-in (apps.nextcloud.kubernetesSide = "chart",
+  # move.enable = false there): running it natively, or as its default
+  # NixOS image, is exactly as movable as before there was a chart to opt
+  # into, and never refused for merely differing from the Kubernetes
+  # default (catalog/handover/nextcloud.nix's move.enable is about the
+  # chart only: modules/apps/catalog.nix's movable, lib/catalog.nix's
+  # dataAndSwitching).
+  nextcloud-kubernetes-side-unaffected =
+    let
+      catalogOf =
+        apps:
+        import ../../modules/apps/catalog.nix {
+          inherit lib;
+          userVars = typedVars (lib.recursiveUpdate baseVars { inherit apps; });
+        };
+      native = catalogOf {
+        nextcloud = {
+          enable = true;
+          runtime = "native";
+        };
+      };
+      nixosImage = catalogOf {
+        nextcloud = {
+          enable = true;
+          nixosImage = true;
+        };
+      };
+    in
+    expect "nextcloud-kubernetes-side-unaffected" [
+      (is (
+        native.formErrors == [ ]
+      ) "nextcloud running natively isn't refused: ${toString native.formErrors}")
+      (is (
+        nixosImage.formErrors == [ ]
+      ) "nextcloud as its default NixOS image isn't refused: ${toString nixosImage.formErrors}")
+    ];
 
   # The node's scripts pass shellcheck (writeShellApplication runs it): the
   # backup, and the handover units' (the shared script, with a node's
