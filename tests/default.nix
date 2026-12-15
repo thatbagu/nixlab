@@ -130,7 +130,7 @@ let
     ++ [ (callTest ./vm { }) ]
   );
   generated = import ./generate {
-    inherit lib labs;
+    inherit lib labs pkgs;
     inherit (testLabs) mkTestLab;
     handWritten = builtins.attrNames handWritten;
   };
