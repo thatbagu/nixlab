@@ -78,7 +78,7 @@ What it renders:
 
 ## `nixlab.app`
 
-One description, two places to run (`runtime`). On Kubernetes it is `webApp` (`state` becomes `storage`, and every `webApp` option above applies). Natively, it becomes a systemd service on `node`: the image under Podman, or a NixOS module (`nixos`), with Caddy (no Kubernetes) or the Kubernetes gateway (at the node's `address`) in front.
+One description, two places to run (`runtime`). On Kubernetes it is `webApp` (`volumes` becomes `webApp`'s own `volumes`, and every `webApp` option above applies). Natively, it becomes a systemd service on `node`: the image under Podman, or a NixOS module (`nixos`), with Caddy (no Kubernetes) or the Kubernetes gateway (at the node's `address`) in front.
 
 | Option | Default | |
 |---|---|---|
@@ -86,25 +86,26 @@ One description, two places to run (`runtime`). On Kubernetes it is `webApp` (`s
 | `runtime` | `"kubernetes"` | or `"native"` |
 | `image` | `null` | required on Kubernetes; natively, the image or `nixos` |
 | `nixos` | `null` | native only: a NixOS module that runs the app instead of an image, e.g. `{ services.uptime-kuma.enable = true; }` |
-| `state` | `{ }` | its data: `{ "/config" = "5Gi"; }`. Natively, kept across reboots in `/persist` and backed up with restic (the app stops for the backup's minutes, so its files are copied at rest; not with `stateOn = "nas"`, whose data the NAS's snapshots keep); the sizes apply on Kubernetes |
+| `volumes` | `{ }` | its data, one volume each: `volumes.<name> = { size; native; kubernetes ? native; backup ? true; }`, e.g. `volumes.config = { size = "5Gi"; native = "/config"; }`. Natively, `native` is kept across reboots in `/persist` and backed up with restic (the app stops for the backup's minutes, so its files are copied at rest; not with `stateOn = "nas"`, whose data the NAS's snapshots keep); `size` applies on Kubernetes |
+| `handover` | `{ }` | what its volumes need that the defaults don't give: `claims.<name>`, `volumes.<name>.subPath`/`owner`/`exclude`, `convert`, `move = { enable = false; reason; }` (as a catalog entry's `catalog/handover/<name>.nix`) |
 | `node` | `null` | native: the node it runs on (required) |
-| `stateOn` | `"node"` | native: `"nas"` keeps `state` on the [NAS](./nas.md) (a dataset per app, mounted over NFS); on Kubernetes it says where its native data is, for a runtime switch |
+| `stateOn` | `"node"` | native: `"nas"` keeps its volumes on the [NAS](./nas.md) (a dataset per app, mounted over NFS); on Kubernetes it says where its native data is, for a runtime switch |
 | `devices` | `[ ]` | host devices; natively Podman passes just the device, unprivileged |
 | `keepOldData` | `true` | when `runtime` changes, keep the data on the side it left (below); `false`: deleted there once handed over |
 | `fresh` | `false` | when `runtime` changes, don't hand its data over: each side starts with what it has |
 
 ### Switching an app between Kubernetes and native
 
-Switching `runtime` takes the data along, with per-app backups to S3 on and a `node` (where its native side is, also while it runs on Kubernetes): the side it leaves takes a final snapshot of each `state` path and hands it over, the side it reaches restores it before the app starts, only into empty paths (data of its own there is a conflict: the app doesn't start, nothing is overwritten). Both runtimes use the same backup repositories, so its regular backups follow it too. With `stateOn = "nas"`, keep the setting while it runs on Kubernetes: the NAS node hands its data over from its pool. The whole story, conflicts included: [Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native).
+Switching `runtime` takes the data along, with per-app backups to S3 on and a `node` (where its native side is, also while it runs on Kubernetes): the side it leaves takes a final snapshot of each volume and hands it over, the side it reaches restores it before the app starts, only into empty paths (data of its own there is a conflict: the app doesn't start, nothing is overwritten). Both runtimes use the same backup repositories, so its regular backups follow it too. With `stateOn = "nas"`, keep the setting while it runs on Kubernetes: the NAS node hands its data over from its pool. The whole story, conflicts included: [Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native).
 
 Natively, the app's port stays closed to the LAN: only the gateway reaches it. With monitoring on, `NixlabNativeAppDown` fires when a native app stops. Of the other `webApp` options, natively:
 
 | Option | Natively |
 |---|---|
-| `env`, `secretEnv` | the container's environment; with `nixos`, the environment of the app's systemd service (the one named like the app, else the one with its `state`; refused if there's neither) |
+| `env`, `secretEnv` | the container's environment; with `nixos`, the environment of the app's systemd service (the one named like the app, else the one with its volumes; refused if there's neither) |
 | `command`, `args` | the container's entrypoint and arguments (image apps) |
 | `resources` | Podman limits: `limits.memory` is `--memory`, `requests.memory` `--memory-reservation`, `limits.cpu` `--cpus` (`requests.cpu` only schedules pods: it has no native meaning) |
-| `runAsUser` | `--user=<uid>:<uid>`, and its `state` directories are that user's |
+| `runAsUser` | `--user=<uid>:<uid>`, and its volumes' directories are that user's |
 | `hostAliases` | `--add-host` entries |
 | `responseHeaders` | set by the gateway, Kubernetes' or Caddy |
 | `routeRules` | on Kubernetes as they are; natively served by Caddy: path matches `Exact` and `PathPrefix`, `method`, `headers` and `queryParams` `Exact`, the filters `RequestHeaderModifier`, `ResponseHeaderModifier`, `RequestRedirect` and `URLRewrite`, several backends by weight (each a native app, at port 80). Anything Caddy can't do exactly as Gateway API says (regular expressions, `RequestMirror`, `CORS`, other `ExtensionRef`s, `timeouts`, a backend's own `filters`, a backend that isn't a native app) is refused, naming the app and the rule; so is `routeRules` with `auth` |
