@@ -205,6 +205,9 @@ in
   # The catalog's Uptime Kuma the same way, its admin account made at the
   # first start on each side (tests/vm/catalog-uptime-kuma.nix).
   vm-catalog-uptime-kuma = callTest ./catalog-uptime-kuma.nix { };
+  # The catalog's Jellyfin the same way, its admin account made at the
+  # first start on each side (tests/vm/catalog-jellyfin.nix).
+  vm-catalog-jellyfin = callTest ./catalog-jellyfin.nix { };
   # The ready-made installer's pairing (tools/installer-pairing.nix), what
   # `nixlab start` relies on: found by mDNS, the code on screen, keys only after.
   vm-pairing = import ./pairing.nix { inherit pkgs; };
