@@ -103,7 +103,7 @@
       from = "chart:prometheus-community/kube-prometheus-stack";
       ref = "docker.io/grafana/grafana:13.4.0-distroless@sha256:c8375d4bd9cdcf5c1fb69c501ed108a775df732778a7e1926f8570ab2b64b88c";
     };
-    haproxy = "docker.io/library/haproxy:3.5-alpine@sha256:41a4f3b35868f48abfb9627e7a4d488da2b81874a3c9d2e53b0d3493a09e31a1";
+    haproxy = "docker.io/library/haproxy:3.5-alpine@sha256:74094db2855f3ed2186c22eefd87335c15f5b791497f1fc3d3a69fee97dfef09";
     jellyfin = "docker.io/jellyfin/jellyfin:10.11.11@sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db";
     jetstack-cert-manager-cainjector = {
       from = "chart:jetstack/cert-manager";
