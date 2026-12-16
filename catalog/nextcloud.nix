@@ -450,6 +450,18 @@ in
         set -u
         export NEXTCLOUD_CONFIG_DIR=/var/www/html/config
         cd /var/www/html
+        # Short, then hourly once it's confirmed set: this sidecar starts
+        # alongside the main container, well before the chart's own
+        # first-start install (occ maintenance:install, which can take
+        # minutes) writes config/config.php, so its very first check here
+        # is routinely too early. A fixed 3600s sleep either way (the
+        # previous version) then left the chart's own throwaway password
+        # live for up to an hour: every login against the declared
+        # secret in that window got a 401 (seen in CI - the VM test timed
+        # out at 600s with no "nextcloud admin:" line ever logged, meaning
+        # this loop's first check lost that race and then didn't look
+        # again for an hour).
+        interval=5
         while true; do
           if [ -f config/config.php ] && [ -s ${secretDir}/password ]; then
             ok=$(php -r '
@@ -463,11 +475,16 @@ in
             ' 2>/dev/null || echo "0")
             if [ "$ok" != "1" ]; then
               echo "nextcloud admin: setting its password to the secret's (nextcloud_admin_account_password)"
-              OC_PASS="$(cat ${secretDir}/password)" php occ user:resetpassword --password-from-env admin \
-                || echo "nextcloud admin: couldn't reset its password yet" >&2
+              if OC_PASS="$(cat ${secretDir}/password)" php occ user:resetpassword --password-from-env admin; then
+                interval=3600
+              else
+                echo "nextcloud admin: couldn't reset its password yet" >&2
+              fi
+            else
+              interval=3600
             fi
           fi
-          sleep 3600
+          sleep "$interval"
         done
       '';
       # Nextcloud's own data-directory permission check chmods it to

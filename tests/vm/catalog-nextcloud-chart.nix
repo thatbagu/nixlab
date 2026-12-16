@@ -55,9 +55,11 @@ let
   inPod = cmd: "${ns} exec deploy/nextcloud -c nextcloud -- sh -c ${lib.escapeShellArg cmd}";
   inOps = cmd: "${ns} exec deploy/nextcloud -c ops -- sh -c ${lib.escapeShellArg cmd}";
   # What status.php itself answers (its body, not just the HTTP code),
-  # Nextcloud's own log and who can write where: from the main container
-  # if it's up to exec into, the ops sidecar (the same image) otherwise.
-  diagnoseScript = "curl -s localhost:8080/status.php; echo; tail -50 /var/www/html/data/nextcloud.log 2>/dev/null; ls -la /var/www/html /var/www/html/config";
+  # Nextcloud's own log, the admin account's own state (occ user:info,
+  # which doesn't need its password) and who can write where: from the
+  # main container if it's up to exec into, the ops sidecar (the same
+  # image) otherwise.
+  diagnoseScript = "curl -s localhost:8080/status.php; echo; tail -50 /var/www/html/data/nextcloud.log 2>/dev/null; php occ user:info admin 2>&1; ls -la /var/www/html /var/www/html/config";
   curlArgs = "--cacert /tmp/ca.crt --resolve ${host}:443:192.168.1.193";
   # status.php is public (it answers anyone), so logins go to an endpoint
   # that needs one: OCS's current user (200 logged in, 401 otherwise).
@@ -166,7 +168,11 @@ mkVmTest {
   ];
   onFailure = [
     "${ns} get all,pvc -o wide 2>&1; ${ns} describe pods | tail -80"
-    "${ns} logs deploy/nextcloud --all-containers --tail=80 2>&1"
+    "${ns} logs deploy/nextcloud -c nextcloud --tail=80 2>&1"
+    # The ops sidecar's own output (its password-reset attempts, or
+    # "couldn't reset its password yet"), separately: --all-containers'
+    # single stream drowns it in the main container's access log.
+    "${ns} logs deploy/nextcloud -c ops --tail=80 2>&1"
     "${inPod diagnoseScript} 2>&1 || ${inOps diagnoseScript} 2>&1"
   ];
 }
