@@ -18,7 +18,7 @@ on:
         description: Head ref (branch, tag or commit) to evaluate
         required: true
       allowlist:
-        description: Space-separated checks allowed to differ (default: the ones that copy the whole source tree)
+        description: "Space-separated checks allowed to differ (default: the ones that copy the whole source tree)"
         required: false
 
 permissions:
