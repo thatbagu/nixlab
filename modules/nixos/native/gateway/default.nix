@@ -43,7 +43,7 @@ let
   # list the lab's DNS names), who each route lets in (lan: your LAN, the
   # VPN and this machine; vpn: its vpnGroups' users, or every VPN user),
   # the certificates, the public names.
-  gw = (import ../../../core/gateway { inherit lib; }).for {
+  gw = nixlab.core.gateway.for {
     inherit derived userVars;
     nixidy = nixidyEnv.config;
   };
@@ -59,7 +59,7 @@ let
   # The status page (statusPage.enable): Gatus here, at status.<domain>, a
   # monitor per native app, checked at its node and port; what it monitors
   # and how is the lab's status page, the same on Kubernetes (core/status/).
-  status = (import ../../../core/status { inherit lib; }).for {
+  status = nixlab.core.status.for {
     inherit derived userVars;
     nixidy = nixidyEnv.config;
   };
@@ -70,7 +70,7 @@ let
   # own, its allow-list then its rules inside one `route` (./rules.nix).
   rulesOf = import ./rules.nix {
     inherit lib;
-    inherit ((import ../../../core/gateway { inherit lib; })) rules;
+    inherit (nixlab.core.gateway) rules;
   };
   ruleSite =
     r:

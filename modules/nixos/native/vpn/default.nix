@@ -15,6 +15,7 @@
   derived,
   userVars,
   nixidyEnv,
+  nixlab,
   secretsDir ? null,
   ...
 }:
@@ -23,7 +24,7 @@ let
   here = derived.core.vpn.node == hostname && secretsDir != null;
 
   # The VPN's shared values (core/vpn/).
-  vpn = (import ../../../core/vpn { inherit lib; }).for {
+  vpn = nixlab.core.vpn.for {
     inherit derived userVars;
     nixidy = nixidyEnv.config;
   };

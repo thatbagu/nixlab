@@ -3,12 +3,13 @@
   config,
   charts,
   vars,
+  nixlab,
   ...
 }:
 
 let
   # The lab's DNS (core/dns/): its VPN-only names.
-  dns = (import ../../../core/dns { inherit lib; }).for {
+  dns = nixlab.core.dns.for {
     derived = vars;
     nixidy = config;
   };

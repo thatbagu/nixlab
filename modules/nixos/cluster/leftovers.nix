@@ -54,7 +54,7 @@ let
   # raw TCP ports (edge.tcp: a name of yours may be for one of them).
   dnsAdoption =
     let
-      lab = (import ../../core/dns { inherit lib; }).for {
+      lab = nixlab.core.dns.for {
         inherit derived userVars;
         nixidy = nixidyEnv.config;
       };
@@ -84,7 +84,7 @@ let
       keep =
         nixidyEnv.config.nixlab.gateway.passthroughHosts
         ++ lab.vpnOnly
-        ++ (import ../../core/gateway { inherit lib; }).ownPublicNames derived;
+        ++ nixlab.core.gateway.ownPublicNames derived;
     };
 
   stateDir = "/var/lib/nixlab-leftovers";

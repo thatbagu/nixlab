@@ -144,7 +144,7 @@ let
   # --generated-only can't add to a file that exists). Labs from before
   # keep it where it is, in wireguard-secrets (its key names are plaintext;
   # the Secret's name is the VPN's: core/vpn keySecret).
-  wireguardSecret = (import ../../../core/vpn { inherit lib; }).keySecret;
+  wireguardSecret = nixlab.core.vpn.keySecret;
   wireguardFile = secretsDir + "/${vars.namespaces.wireguard}/${wireguardSecret}.yaml";
   inWireguardSecrets =
     id:
@@ -190,7 +190,7 @@ let
   userSecrets = extraSecrets ++ appSecrets ++ ssoAppSecrets;
 
   declared =
-    import ../../secrets { inherit lib userVars; }
+    import ../../secrets { inherit lib userVars nixlab; }
     ++ userSecrets
     ++ ssoDexSecrets
     ++ backupSecrets

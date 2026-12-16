@@ -29,7 +29,7 @@ let
   # proxy: core/dns/): refused here, so the public side never answers for
   # them.
   vpnOnlyHosts =
-    ((import ../../../core/dns { inherit lib; }).for {
+    (nixlab.core.dns.for {
       derived = vars;
       nixidy = args.config;
     }).vpnOnly;

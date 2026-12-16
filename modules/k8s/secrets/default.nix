@@ -1,4 +1,8 @@
-{ lib, userVars }:
+{
+  lib,
+  userVars,
+  nixlab,
+}:
 
 # Which Kubernetes Secrets the lab needs, and their keys: each one is
 # SOPS-encrypted in git (modules/k8s/platform/core/secrets.nix). Entries
@@ -9,11 +13,11 @@ let
   ns = vars.namespaces;
   # Pi-hole's admin password: which Secret is the lab's DNS' decision
   # (modules/core/dns adminSecret), the same for both runtimes.
-  piholeAdmin = (import ../../core/dns { inherit lib; }).adminSecret vars;
+  piholeAdmin = nixlab.core.dns.adminSecret vars;
   # The VPN's keys' Secret and Alertmanager's notification Secret: theirs to
   # name (modules/core/vpn keySecret, modules/core/monitoring secretName).
-  wgSecret = (import ../../core/vpn { inherit lib; }).keySecret;
-  notificationsSecret = (import ../../core/monitoring { inherit lib; }).secretName;
+  wgSecret = nixlab.core.vpn.keySecret;
+  notificationsSecret = nixlab.core.monitoring.secretName;
   # One key of a Secret, from a value in the secrets files.
   entry = namespace: secretName: secretKey: sopsSecretName: {
     inherit
