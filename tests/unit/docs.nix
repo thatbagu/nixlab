@@ -1,7 +1,10 @@
-# Generated documentation (docs/cli.md, docs/catalog.md, docs/alerts.md,
+# Generated documentation (docs/cli.md, docs/catalog.md,
+# docs/platform-services.md, docs/interfaces.md, docs/alerts.md,
 # docs/options/) and that the pages in docs/ match it.
 {
   catalogPage,
+  platformServicesPage,
+  interfacesPage,
   cliReferencePage,
   pkgs,
 }:
@@ -32,6 +35,20 @@ in
   catalog-reference = catalogPage;
   catalog-docs = pkgs.runCommand "catalog-docs" { } ''
     diff -u ${../../docs/catalog.md} ${catalogPage} || { echo "docs/catalog.md is out of date: run \`nix run .#fix\`"; exit 1; }
+    touch $out
+  '';
+  # docs/platform-services.md, from the platform services' own docs fields
+  # (modules/k8s/platform/_page.nix).
+  platform-services-reference = platformServicesPage;
+  platform-services-docs = pkgs.runCommand "platform-services-docs" { } ''
+    diff -u ${../../docs/platform-services.md} ${platformServicesPage} || { echo "docs/platform-services.md is out of date: run \`nix run .#fix\`"; exit 1; }
+    touch $out
+  '';
+  # docs/interfaces.md, from the interfaces' own docs fields
+  # (modules/core/_page.nix).
+  interfaces-reference = interfacesPage;
+  interfaces-docs = pkgs.runCommand "interfaces-docs" { } ''
+    diff -u ${../../docs/interfaces.md} ${interfacesPage} || { echo "docs/interfaces.md is out of date: run \`nix run .#fix\`"; exit 1; }
     touch $out
   '';
   # docs/alerts.md, from the alert rules.

@@ -1,6 +1,6 @@
 # Services
 
-> **What you need to know as a user** is in [How It Works](./how-it-works.md). This page is how each platform service is set up.
+> **What you need to know as a user** is in [How It Works](./how-it-works.md). This page is how each platform service is set up. [Platform Services Reference](./platform-services.md) is the generated table: switch, namespace, images.
 
 All services run as Kubernetes workloads, deployed by [Argo CD](https://argo-cd.readthedocs.io/) (or Flux, `gitops.engine`) from the manifests CI renders into `renderedBranch`. Each one is an Argo CD application that auto-syncs, self-heals and prunes (Longhorn waits for a safe moment: [Longhorn upgrades](#longhorn-upgrades)). Without Kubernetes (`kubernetes.enable = false`), see [Without Kubernetes](./without-kubernetes.md).
 
