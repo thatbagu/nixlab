@@ -16,7 +16,7 @@ let
     nixidy = config;
   };
   # Its fixed LAN address, the network stack's way (k8s/backends/network/).
-  lb = ((import ../../backends/network { inherit lib; }).selected vars).lbService {
+  lb = nixlab.network.lbService {
     ip = dns.server;
     sharingKey = "pihole-svc";
   };

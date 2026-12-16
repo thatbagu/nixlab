@@ -23,7 +23,7 @@
 
 let
   # Its fixed LAN address, the network stack's way (k8s/backends/network/).
-  lb = ((import ../../backends/network { inherit lib; }).selected vars).lbService {
+  lb = nixlab.network.lbService {
     ip = vars.ipPools.wireguard;
     sharingKey = "wireguard-svc";
   };

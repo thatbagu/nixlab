@@ -35,7 +35,7 @@
 let
   traefikImage = nixlab.imageParts nixlab.images.traefik;
   # The network stack (fixed LB address, k8s/backends/network/).
-  lb = ((import ../../backends/network { inherit lib; }).selected vars).lbService {
+  lb = nixlab.network.lbService {
     ip = vars.ipPools.nginxExternal;
     sharingKey = "gateway-svc";
   };
@@ -105,7 +105,7 @@ let
       passthroughHosts,
     }:
     let
-      lb' = ((import ../../backends/network { inherit lib; }).selected vars).lbService {
+      lb' = nixlab.network.lbService {
         inherit ip;
         sharingKey = null;
       };

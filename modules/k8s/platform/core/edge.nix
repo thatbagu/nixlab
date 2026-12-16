@@ -21,7 +21,7 @@ let
   namespace = vars.namespaces.gateway;
   # The gateway (Traefik), which takes the PROXY protocol from us.
   gateway = "traefik.${namespace}.svc.cluster.local";
-  lb = ((import ../../backends/network { inherit lib; }).selected vars).lbService {
+  lb = nixlab.network.lbService {
     ip = vars.ipPools.nginxExternal;
   };
   tcpPorts = lib.attrNames vars.edge.tcp;
