@@ -2,8 +2,10 @@
   lib,
   userVars,
   # modules/core/ (dns, gateway, monitoring, status, vpn), given once
-  # (lib/default.nix).
-  core,
+  # (lib/default.nix). Callers that import lib/apps directly without one
+  # (tests/unit/network-policies.nix) get their own, same as lib/default.nix's
+  # own fallback.
+  core ? import ../../modules/core { inherit lib; },
 }:
 
 # Helpers for app modules in apps/, available to them as the `nixlab`
