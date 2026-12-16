@@ -607,9 +607,10 @@ in
               };
               volumeMounts = [
                 # The chart's own name for its persistence volume, the
-                # same two of its subPaths the main container mounts at
+                # same three of its subPaths the main container mounts at
                 # these paths (templates/deployment.yaml): occ (built
-                # into the image, synced there by it) and config.php.
+                # into the image, synced there by it), config.php and the
+                # data directory (occ refuses to run without its .ncdata).
                 {
                   name = "nextcloud-main";
                   mountPath = "/var/www/html";
@@ -619,6 +620,11 @@ in
                   name = "nextcloud-main";
                   mountPath = "/var/www/html/config";
                   subPath = "config";
+                }
+                {
+                  name = "nextcloud-main";
+                  mountPath = "/var/www/html/data";
+                  subPath = "data";
                 }
                 {
                   name = "secret-admin-account";
