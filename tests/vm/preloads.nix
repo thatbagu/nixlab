@@ -171,4 +171,18 @@
       images.forgejo
     ];
   };
+  # Nextcloud from its chart, the same way (its own image: the same one
+  # the chart renders, pins/default.nix; its database, nixlab.database's
+  # own postgres).
+  vm-catalog-nextcloud-chart = {
+    lab = labs.app-backups-vm;
+    apps = [
+      "snapshot-controller"
+      "volsync"
+    ];
+    extraImages = [
+      images.nextcloud
+      images.postgres
+    ];
+  };
 }

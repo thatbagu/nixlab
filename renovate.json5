@@ -37,6 +37,18 @@
       matchUpdateTypes: ["minor", "patch"],
     },
     {
+      groupName: "catalog/nextcloud",
+      groupSlug: "catalog-nextcloud",
+      matchDepNames: ["docker.io/library/nextcloud", "nextcloud"],
+    },
+    {
+      groupName: "catalog/nextcloud new versions",
+      groupSlug: "catalog-nextcloud-new-versions",
+      matchDatasources: ["docker"],
+      matchDepNames: ["docker.io/library/nextcloud"],
+      matchUpdateTypes: ["minor", "patch"],
+    },
+    {
       groupName: "catalog/signal-proxy",
       groupSlug: "catalog-signal-proxy",
       matchDepNames: ["docker.io/library/nginx"],

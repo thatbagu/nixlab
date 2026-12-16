@@ -104,8 +104,9 @@ let
           # system's bundle does).
           caFile = if internalCa then "${caDir}/ca-bundle.crt" else null;
         }
-        # A Kubernetes side (a chart's values) may need the Secret itself.
-        // lib.optionalAttrs (catalog.${name} ? kubernetes) {
+        # A Kubernetes side (a chart's values) may need the Secret itself
+        # (not an opt-in one nobody asked for: cat.hasKube).
+        // lib.optionalAttrs (cat.hasKube name a) {
           secretName = vars.sso.secretName name;
           secretKey = "client-secret";
         };
@@ -122,7 +123,7 @@ let
     lib.mapAttrsToList
       (name: _: {
         inherit name;
-        kind = cat.kinds.${name};
+        kind = cat.kindOf name settings.${name};
         settings = settings.${name};
       })
       (lib.filterAttrs (name: a: runtimeOf name a == "kubernetes" && catalog.${name} ? native) enabled);
@@ -136,7 +137,8 @@ let
     name: a:
     let
       e = catalog.${name};
-      kind = cat.kinds.${name};
+      app = settings.${name} or (settingsOf name a);
+      kind = cat.kindOf name app;
       can = cat.runtimesOf e;
     in
     kube
@@ -150,10 +152,17 @@ let
       ]
       || (kind == "nixos-image" && (a.nixosImage or false))
     )
-    && cat.nativePathsOf name (settings.${name} or (settingsOf name a)) != { };
+    && cat.nativePathsOf name app != { };
   # Its overrides (lib/catalog.nix handoverOf), and whether it can carry
   # its data.
-  movable = name: app: (cat.handoverOf name app).move.enable or true;
+  # Whether an app's data can be carried to the side it's on. For an entry
+  # whose Kubernetes side is opt-in (kubernetesSide: Nextcloud's chart),
+  # its handover overrides' move.enable is about *that* side only: an app
+  # not using it (still its NixOS image, kubernetesSide's default) is
+  # exactly as movable between native and Kubernetes as before there was
+  # a Kubernetes side to opt into at all.
+  movable =
+    name: app: if cat.hasKube name app then (cat.handoverOf name app).move.enable or true else true;
   handoverArgs =
     name: app:
     let
@@ -425,11 +434,15 @@ let
       e = catalog.${name};
       k = e.kubernetes app;
       values = app.kubernetes or { };
-      kind = cat.kinds.${name};
+      kind = cat.kindOf name app;
       vols = cat.volumesOf name app;
     in
     {
       inherit kind;
+      # A chart with no bundled database it's allowed to run (nixlab's own
+      # render refuses a Bitnami image): nixlab.database for it, next to
+      # the chart (docs/catalog-entries.md).
+      database = if kind == "chart" then (k.database or null) else null;
       args =
         if kind == "chart" then
           {
@@ -499,7 +512,7 @@ let
     name: app:
     let
       e = catalog.${name};
-      kind = cat.kinds.${name};
+      kind = cat.kindOf name app;
       # Its data's takeover on Kubernetes (its claims and Job:
       # modules/k8s/handover.nix), for an image or a chart.
       ho = handoverArgs name app;
@@ -534,7 +547,10 @@ let
       }
     else if app.runtime != "native" && kind == "chart" then
       {
-        imports = [ (nixlab.chartApp (k.args // { chart = chartOf helm charts k.args.chart; })) ];
+        imports = [
+          (nixlab.chartApp (k.args // { chart = chartOf helm charts k.args.chart; }))
+        ]
+        ++ lib.optional (k.database != null) (nixlab.database k.database);
         nixlab.handovers = handovers;
         nixlab.healthchecks = lib.optionalAttrs (e.meta.health or null != null) {
           ${name} = e.meta.health;
@@ -576,7 +592,17 @@ let
               ) (cat.secrets.of name);
             }
           else
-            fallbackImage name app
+            # Its NixOS module too (as the native branch above gives it):
+            # nixlab.handovers.<name>.nixos was always null for a NixOS
+            # image (only the native branch set it), so the retire step
+            # (modules/nixos/native/apps, retirees/retireeServices) could
+            # never find its real dynamic state directories when its data
+            # was still on a node it left for Kubernetes, and fell back to
+            # a guessed path. With two such apps retiring from the same
+            # node at once this reached code that isn't null-safe (a NixOS
+            # option expecting a string got this entry's null
+            # `secretFiles`, a coercion error) - not reached with only one.
+            fallbackImage name app // { nixos = nixosOf name app; }
         )
       );
   # An entry without a Kubernetes side of its own, on Kubernetes (allowed:
@@ -707,6 +733,25 @@ let
         (cat.handoverOf name (settingsOf name a)).move.reason
           or "its handover overrides say so: move.enable = false"
       }). If it starts afresh there, set apps.${name}.fresh = true (its data on the other side stays where it is)";
+  # The same, for an entry whose Kubernetes side is opt-in (kubernetesSide,
+  # e.g. Nextcloud's chart): asking for it is also a deviation from the
+  # default (its NixOS image) that may have data under it already, and
+  # moveErrorsOf above doesn't see it (the runtime itself doesn't change).
+  kubernetesSideErrorsOf =
+    name: a:
+    let
+      resolved = settingsOf name a;
+    in
+    lib.optional
+      (
+        (a.kubernetesSide or null) != null
+        && cat.hasKube name resolved
+        && !(movable name resolved)
+        && !(lib.defaultTo false (a.fresh or null))
+      )
+      "apps.${name}.kubernetesSide = \"${resolved.kubernetesSide}\": ${name}'s data can't be carried to it (${
+        (cat.handoverOf name resolved).move.reason or "its handover overrides say so: move.enable = false"
+      }). If it starts afresh there, set apps.${name}.fresh = true (its data on the NixOS image stays where it is)";
   formErrorsOf =
     name: a:
     let
@@ -733,9 +778,12 @@ let
           ]
       );
       # Its Kubernetes side of its own (chart or image): the platform's part
-      # isn't its to set.
-      kind = cat.kinds.${name};
-      side = rt == "kubernetes" && catalog.${name} ? kubernetes;
+      # isn't its to set. (Not an opt-in one nobody asked for: cat.hasKube;
+      # its settings resolved, not raw: an opted-out entry's own kubernetes
+      # function is never called with a's gaps unfilled.)
+      resolved = settingsOf name a;
+      kind = cat.kindOf name resolved;
+      side = rt == "kubernetes" && cat.hasKube name resolved;
       values = a.kubernetes or { };
       contract = [
         "name"
@@ -885,17 +933,17 @@ in
       o = cat.handoverOf name app;
     in
     {
-      kind = cat.kinds.${name};
+      kind = cat.kindOf name app;
       volumes = cat.volumesOf name app;
-      claims = lib.optionalAttrs (cat.kinds.${name} == "chart") (
+      claims = lib.optionalAttrs (cat.kindOf name app == "chart") (
         lib.mapAttrs (_: c: c.claim) (chartClaimsOf name app)
       );
       convert = if o ? convert then { inherit (o.convert) volumes; } else null;
       # Going back to its database dump (nixlab restore <app> --db).
       dbRestore = e.meta.dbRestore or null;
       move = {
-        enable = o.move.enable or true;
-        reason = o.move.reason or null;
+        enable = movable name app;
+        reason = if movable name app then null else (o.move.reason or null);
       };
     }
   ) (lib.filterAttrs (name: _: !(catalog.${name} ? module)) enabled);
@@ -911,10 +959,12 @@ in
       let
         e = catalog.${name};
         rt = runtimeOf name a;
-        side = rt == "kubernetes" && e ? kubernetes;
+        side = rt == "kubernetes" && cat.hasKube name settings.${name};
       in
       lib.optional ((a.native or { }) != { } && side)
-        "apps.${name}.native is set, but ${name} runs on Kubernetes (its ${cat.kinds.${name}}): it won't apply (apps.${name}.kubernetes does)"
+        "apps.${name}.native is set, but ${name} runs on Kubernetes (its ${
+          cat.kindOf name settings.${name}
+        }): it won't apply (apps.${name}.kubernetes does)"
       ++
         lib.optional ((a.kubernetes or { }) != { } && !side && !(e ? module))
           "apps.${name}.kubernetes is set, but ${name} ${
@@ -934,10 +984,10 @@ in
           )
           "apps.${name} can run on Kubernetes or natively, but switching its runtime won't carry its data: turn on per-app backups to S3 (backups.apps), or set apps.${name}.fresh = true to say each side starts with what it has"
       ++
-        lib.optional ((a.nixosImage or false) && !(e ? native && !(e ? kubernetes)))
+        lib.optional ((a.nixosImage or false) && (!(e ? native) || cat.hasKube name settings.${name}))
           "apps.${name}.nixosImage is set, but ${name} ${
-            if e ? kubernetes then
-              "has a Kubernetes deployment of its own (its ${cat.kinds.${name}}), which it uses"
+            if cat.hasKube name settings.${name} then
+              "has a Kubernetes deployment of its own (its ${cat.kindOf name settings.${name}}), which it uses"
             else
               "has no NixOS form"
           }: it's ignored (remove it)"
@@ -946,7 +996,12 @@ in
   # Apps turned on in a form their entry doesn't have, or that can't run here.
   formErrors = lib.concatLists (
     lib.mapAttrsToList (
-      name: a: cat.volumeErrors name ++ formErrorsOf name a ++ ssoErrorsOf name a ++ moveErrorsOf name a
+      name: a:
+      cat.volumeErrors name
+      ++ formErrorsOf name a
+      ++ ssoErrorsOf name a
+      ++ moveErrorsOf name a
+      ++ kubernetesSideErrorsOf name a
     ) enabled
   );
   # Each enabled app and where it runs, for `nixlab status`: a native app in
@@ -959,8 +1014,8 @@ in
     {
       runtime = rt;
       # On Kubernetes: its chart, its image, or its NixOS image; and as shown.
-      kind = cat.kinds.${name};
-      label = cat.kindLabels.${cat.kinds.${name}};
+      kind = cat.kindOf name settings.${name};
+      label = cat.kindLabels.${cat.kindOf name settings.${name}};
       fallback = kube && rt == "native" && !(lib.elem "kubernetes" (cat.runtimesOf catalog.${name}));
     }
   ) enabled;

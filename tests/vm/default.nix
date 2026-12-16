@@ -211,6 +211,11 @@ in
   # The catalog's Forgejo the same way, from its chart on Kubernetes
   # (tests/vm/catalog-forgejo.nix).
   vm-catalog-forgejo = callTest ./catalog-forgejo.nix { };
+  # The catalog's Nextcloud from its chart on Kubernetes, opt-in
+  # (apps.nextcloud.kubernetesSide = "chart"): up through the gateway, the
+  # admin account, a restart. No runtime switch (move.enable = false):
+  # (tests/vm/catalog-nextcloud-chart.nix).
+  vm-catalog-nextcloud-chart = callTest ./catalog-nextcloud-chart.nix { };
   # The ready-made installer's pairing (tools/installer-pairing.nix), what
   # `nixlab start` relies on: found by mDNS, the code on screen, keys only after.
   vm-pairing = import ./pairing.nix { inherit pkgs; };

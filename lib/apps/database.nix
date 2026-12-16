@@ -400,11 +400,18 @@ in
       allowFrom
       ;
   };
-  # Its password, generated; username and database, literal. A new one
-  # applies itself (the init container, at the restart it causes).
+  # Its password, generated; username and database, literal (username
+  # also in the same Secret, key "username", not generated: a consumer
+  # that can only read a database's credentials from one Secret, as a
+  # Helm chart's own template sometimes does, reads both there). A new
+  # password applies itself (the init container, at the restart it
+  # causes).
   nixlab.appSecrets.${name} = {
     inherit namespace;
-    keys.password.generate = 32;
+    keys = {
+      password.generate = 32;
+      username.literal = username;
+    };
   };
   # Its dumps, not its live files.
   nixlab.backupVolumes = lib.optional dumps {
