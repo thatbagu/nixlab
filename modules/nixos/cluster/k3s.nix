@@ -19,7 +19,7 @@ let
   # only an example, and a wrong one would cut the nodes apart.
   lanOnly = vars.lan.restrictClusterPorts;
   # The pod network and load balancer (k8s/backends/network/).
-  network = (import ../../k8s/backends/network { inherit lib; }).selected derived;
+  inherit (nixlab) network;
 
   # The control plane: every master runs k3s' server and etcd. The first one
   # (the one with clusterInit = true, else the first by hostname) starts the

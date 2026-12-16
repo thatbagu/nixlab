@@ -24,8 +24,7 @@ let
   cfg = config.modules.k8s;
   gitops = import ../../k8s/backends/gitops { inherit lib; };
   engine = gitops.selected derived;
-  network = (import ../../k8s/backends/network { inherit lib; }).selected derived;
-  inherit (nixlab) leftovers;
+  inherit (nixlab) leftovers network;
   # The Kubernetes Secrets (platform/core/secrets.nix), encrypted.
   hasSecrets = lib.any (s: !s.nodeOnly) nixidyEnv.config.nixlab.secrets.declared;
   secretFiles = nixidyEnv.config.nixlab.secrets.files;

@@ -16,7 +16,7 @@
 let
   gitops = import ./backends/gitops { inherit lib; };
   engine = gitops.selected vars;
-  network = (import ./backends/network { inherit lib; }).selected vars;
+  inherit (nixlab) network;
   inherit (nixlab) leftovers;
 
   # Every Namespace an app declares as an object (nixlab-secrets those its

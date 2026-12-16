@@ -109,6 +109,13 @@ let
     userVars = allVars;
     nixpkgs = inputs.nixpkgs.narHash or "";
   };
+  # The pod network and load balancer (k8s/backends/network/), picked once
+  # for the whole lab: vars (nixidy's) and derived (NixOS') are both
+  # allVars._nixlab.derived, so this is the same value either module reads
+  # it as.
+  network =
+    (import ../../modules/k8s/backends/network { inherit lib; }).selected
+      allVars._nixlab.derived;
   # Without Kubernetes, every app must run natively.
   kube = allVars.kubernetes.enable;
   needsKubernetes =
@@ -165,7 +172,7 @@ let
             userPinsDir = pinsDir;
           }
           // {
-            inherit catalogApps;
+            inherit catalogApps network;
             unfinished = import ./unfinished.nix { inherit lib; };
           };
       };
@@ -221,7 +228,7 @@ let
     # With the catalog's apps (catalogApps), for the modules' config only:
     # VM tests set these as _module.args, which imports can't use.
     nixlab = nixlabLib // {
-      inherit catalogApps;
+      inherit catalogApps network;
     };
     userVars = allVars;
     # What nixlab derives from them (modules/vars/derived.nix).
