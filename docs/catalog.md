@@ -127,7 +127,7 @@ For an entry without one, the table above and its settings are all there is.
 1. `apps.nextcloud.enable = true;` brings it up at `https://nextcloud.<domain>`, reachable only through the VPN by default (`exposure = "vpn"`).
 2. Sign in as `admin`, for emergencies: get its password with `nixlab secrets get nextcloud_admin_account_password`. With single sign-on, VPN users sign in with "Log in with VPN" instead.
 
-- See [nextcloud](../nextcloud.md) for its backups and moving from another instance.
+- See [nextcloud](./nextcloud.md) for its backups and moving from another instance.
 
 ### signal-proxy
 
