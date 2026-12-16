@@ -59,10 +59,11 @@ let
   # if it's up to exec into, the ops sidecar (the same image) otherwise.
   diagnoseScript = "curl -s localhost:8080/status.php; echo; tail -50 /var/www/html/data/nextcloud.log 2>/dev/null; ls -la /var/www/html /var/www/html/config";
   curlArgs = "--cacert /tmp/ca.crt --resolve ${host}:443:192.168.1.193";
-  login =
-    passwordExpr:
-    ''curl -fsS ${curlArgs} -u "admin:${passwordExpr}" -o /dev/null https://${host}/status.php'';
-  wrongLogin = ''! curl -fsS ${curlArgs} -u "admin:wrong" -o /dev/null https://${host}/status.php'';
+  # status.php is public (it answers anyone), so logins go to an endpoint
+  # that needs one: OCS's current user (200 logged in, 401 otherwise).
+  whoami = "-H 'OCS-APIRequest: true' -o /dev/null https://${host}/ocs/v2.php/cloud/user?format=json";
+  login = passwordExpr: ''curl -fsS ${curlArgs} -u "admin:${passwordExpr}" ${whoami}'';
+  wrongLogin = ''! curl -fsS ${curlArgs} -u "admin:wrong" ${whoami}'';
 in
 mkVmTest {
   name = "nixlab-catalog-nextcloud-chart";
