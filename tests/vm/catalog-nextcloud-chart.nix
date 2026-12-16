@@ -67,12 +67,14 @@ mkVmTest {
       (vmNode lab "tmaster" {
         memory = 4096;
         cores = 4;
-        # More than the other catalog VM tests' 8192: Nextcloud's own
-        # image (over 1GB) and nixlab.database's postgres, on top of
-        # the gateway stack, hit DiskPressure at 8192 (nextcloud-db-0
-        # got evicted and never rescheduled, "untolerated taint(s)").
-        diskSize = 16384;
-        persist = 8192;
+        # /persist (not the root disk) holds k3s' datastore, its
+        # imported images and the local-path volumes: Nextcloud's own
+        # image (over 1GB, unpacked twice by containerd) and
+        # nixlab.database's postgres, on top of the gateway stack, filled
+        # 8192 (DiskPressure evictions, then k3s' own "no space left on
+        # device"). diskSize only sizes the root disk.
+        diskSize = 8192;
+        persist = 16384;
         images = preloaded;
       })
     ];
