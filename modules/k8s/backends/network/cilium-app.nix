@@ -70,6 +70,13 @@ in
         hubble = {
           relay.enabled = false;
           ui.enabled = false;
+          # The chart's default (tls.auto.method = "helm") generates a new
+          # CA and server certificate with random keys on every render, so
+          # the rendered manifests never match twice (Argo CD sees a change
+          # each time; drv-proof saw every Cilium check differ). Only Relay
+          # talks to the Hubble server over TLS, and Relay is off;
+          # `hubble observe` in the Cilium pod uses its local socket.
+          tls.enabled = false;
         };
       }
       // lib.optionalAttrs metrics {
