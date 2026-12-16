@@ -35,15 +35,18 @@ let
     };
   };
   images = import ./images.nix { inherit pkgs; };
-  # The gateway stack's images (vm-native-app's lab already runs it, so
-  # its images are pinned there, as the catalog's other chart/image VM
-  # tests reuse), VolSync and the snapshot controller (vm-app-backups'),
-  # and this entry's own (pins/default.nix): the chart's image and
-  # nixlab.database's postgres.
+  # The gateway stack's images: vm-gateway's lab is the same shape as
+  # this one's (allLayersOff with metallb, ingress and certManager on),
+  # so its images are pinned there already. Not vm-native-app's (a much
+  # bigger lab: Argo CD, Longhorn, Pi-hole, the VPN, monitoring, none of
+  # which this one runs) or vm-app-backups' (VolSync, the snapshot
+  # controller: this entry has no runtime switch to test, move.enable =
+  # false): preloading images nothing here pulls wasted disk space,
+  # which is what hit DiskPressure before, not the lack of room for
+  # Nextcloud's own (large) image and nixlab.database's postgres.
   preloaded = lib.unique (
     lib.concatMap builtins.attrValues [
-      images.vm-native-app
-      images.vm-app-backups
+      images.vm-gateway
       images.vm-catalog-nextcloud-chart
     ]
   );
