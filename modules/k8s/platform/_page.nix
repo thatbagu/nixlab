@@ -1,6 +1,6 @@
 # docs/platform-services.md, generated from the platform services' own docs
 # fields (modules/k8s/interface.nix's config.docs.services, set by each
-# modules/k8s/platform/<area>/<name>.nix) and lib/platform-services.nix
+# modules/k8s/platform/<area>/<name>.nix) and nixlab.platformServices
 # (tests/unit/docs.nix checks the page is up to date).
 {
   lib,
@@ -11,11 +11,12 @@
   namespaces,
   # lib/pin-owners.nix's definitions, for "platform/<name>".pins.
   pinIndex,
+  # nixlab.platformServices.services (lib/default.nix): file, owned
+  # Applications, on/off lab variant, switch, namespace.
+  services,
 }:
 
 let
-  inherit (import ../../../lib/platform-services.nix) services;
-
   namespaceOf =
     name:
     let

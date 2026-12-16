@@ -408,7 +408,7 @@ in
     sources = [
       "tests/unit/docs.nix"
       "modules/core/_page.nix"
-      "lib/interfaces.nix"
+      "lib/default.nix"
     ];
   };
   interfaces-docs = {
@@ -424,7 +424,7 @@ in
     sources = [
       "tests/unit/docs.nix"
       "modules/core/_page.nix"
-      "lib/interfaces.nix"
+      "lib/default.nix"
       "docs/interfaces.md"
     ];
   };

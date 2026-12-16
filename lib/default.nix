@@ -19,6 +19,15 @@
 #               attribute sets and strings (names.nix, net.nix, ...)
 #   webApp, app, composeApp, chartApp, database, ...: apps on the platform
 #               (apps/), given the settings (userVars)
+#   interfaces      the core services behind one, and the Kubernetes
+#               backends (modules/core/{dns,status,gateway,vpn,monitoring},
+#               modules/k8s/backends/{gitops,network}): their files, loaded
+#               modules, implementations and docs fields
+#               (docs/interfaces.md, modules/core/_page.nix)
+#   platformServices  the platform services' table (file, owned
+#               Applications, on/off lab variant, switch, namespace):
+#               tests/generate/platform.nix and
+#               docs/platform-services.md (modules/k8s/platform/_page.nix)
 {
   lib,
   userVars ? null,
@@ -58,6 +67,33 @@ let
   net = import ./net.nix { inherit lib; };
   attrs = import ./attrs.nix { inherit lib; };
   strings = import ./strings.nix { inherit lib; };
+  platformServices = import ./platform-services.nix;
+  # The core services behind one interface, and the Kubernetes backends
+  # (docs/interfaces.md, modules/core/_page.nix): each a plain `{ lib }: {
+  # docs; implementations | engines | stacks; ... }`, not part of the
+  # render's module system, so only lib/default.nix (the one place
+  # allowed to reach from lib/ into modules/) loads them.
+  interfaceFiles = {
+    core-dns = ../modules/core/dns;
+    core-status = ../modules/core/status;
+    core-gateway = ../modules/core/gateway;
+    core-vpn = ../modules/core/vpn;
+    core-monitoring = ../modules/core/monitoring;
+    gitops = ../modules/k8s/backends/gitops;
+    network = ../modules/k8s/backends/network;
+  };
+  interfaceModules = lib.mapAttrs (_: f: import f { inherit lib; }) interfaceFiles;
+  interfaces = {
+    files = interfaceFiles;
+    modules = interfaceModules;
+    implementationsOf =
+      name:
+      lib.attrNames (
+        interfaceModules.${name}.implementations or interfaceModules.${name}.engines
+          or interfaceModules.${name}.stacks or { }
+      );
+    docsOf = name: interfaceModules.${name}.docs or null;
+  };
 in
 {
   inherit
@@ -79,6 +115,8 @@ in
     net
     attrs
     strings
+    platformServices
+    interfaces
     ;
 }
 // lib.optionalAttrs (userVars != null) (import ./apps { inherit lib userVars; })

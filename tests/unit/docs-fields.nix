@@ -40,9 +40,9 @@ let
 
   # Every interface (core services behind one, and the Kubernetes
   # backends): a plain `{ lib }: { ...; docs = { summary; switch; }; }`,
-  # not part of the render's module system (lib/interfaces.nix: shared with
-  # modules/core/_page.nix, docs/interfaces.md).
-  interfaceFiles = (import ../../lib/interfaces.nix { inherit lib; }).files;
+  # not part of the render's module system (nixlab.interfaces,
+  # lib/default.nix: shared with modules/core/_page.nix, docs/interfaces.md).
+  interfaceFiles = (import ../../lib { inherit lib; }).interfaces.files;
 
   switchType = lib.types.submodule {
     options = {

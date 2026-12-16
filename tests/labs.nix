@@ -1222,6 +1222,7 @@ let
   # docs fields (modules/k8s/platform/_page.nix).
   platformServicesPage =
     let
+      nixlab = import ../lib { inherit lib; };
       pinOwners = import ../lib/pin-owners.nix { inherit lib; };
       pinIndex = pinOwners.definitions {
         decisions = import ../pins/default.nix;
@@ -1231,13 +1232,24 @@ let
     pkgs.writeText "platform-services.md" (
       import ../modules/k8s/platform/_page.nix {
         inherit lib pinIndex;
+        inherit (nixlab.platformServices) services;
         platformDocs = labs.default.nixidyEnv.config.docs.services;
         inherit (labs.default.vars._nixlab.derived) namespaces;
       }
     );
   # docs/interfaces.md, generated from the interfaces' own docs fields
-  # (modules/core/_page.nix).
-  interfacesPage = pkgs.writeText "interfaces.md" (import ../modules/core/_page.nix { inherit lib; });
+  # (modules/core/_page.nix), through nixlab.interfaces (lib/default.nix:
+  # the one place allowed to reach from lib/ into modules/).
+  interfacesPage =
+    let
+      nixlab = import ../lib { inherit lib; };
+    in
+    pkgs.writeText "interfaces.md" (
+      import ../modules/core/_page.nix {
+        inherit lib;
+        inherit (nixlab) interfaces;
+      }
+    );
   cliReferencePage =
     let
       nodeLab = mkTestLab {
