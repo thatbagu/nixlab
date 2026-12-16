@@ -27,13 +27,17 @@ let
   system = "x86_64-linux";
   pkgs = nixpkgs.legacyPackages.${system};
 
+  # The core services behind one interface (modules/core/: dns, gateway,
+  # monitoring, status, vpn), picked once for the whole lab, the same as
+  # `network` below: nothing it reads depends on vars.nix.
+  core = import ../../modules/core { inherit lib; };
   # vars.nix against its typed options (vars/options.nix): wrong types are
   # reported by option name, unknown settings pointed out. allVars is yours
   # plus your extraVarsModules' settings.
   # The shared library (lib/), for the NixOS modules, the typed settings
   # (with your catalog entries' settings) and mkNixlab itself.
   nixlabLib = import ../. {
-    inherit lib extraCatalog;
+    inherit lib extraCatalog core;
     userPinsDir = pinsDir;
   };
   varsEval =
@@ -167,12 +171,12 @@ let
         nixlab =
           import ../. {
             inherit (nixpkgs) lib;
-            inherit extraCatalog;
+            inherit extraCatalog core;
             userVars = allVars;
             userPinsDir = pinsDir;
           }
           // {
-            inherit catalogApps network;
+            inherit catalogApps network core;
             unfinished = import ./unfinished.nix { inherit lib; };
           };
       };
@@ -228,7 +232,7 @@ let
     # With the catalog's apps (catalogApps), for the modules' config only:
     # VM tests set these as _module.args, which imports can't use.
     nixlab = nixlabLib // {
-      inherit catalogApps network;
+      inherit catalogApps network core;
     };
     userVars = allVars;
     # What nixlab derives from them (modules/vars/derived.nix).

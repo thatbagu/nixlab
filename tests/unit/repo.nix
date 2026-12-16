@@ -44,7 +44,6 @@
     # Every other current violation, one "file dir" per line. Temporary:
     # shrinks to zero: each Top #9 step deletes its lines.
     cat > $TMPDIR/allowed <<'EOF'
-    lib/apps/common.nix modules
     lib/apps/default.nix modules
     lib/default.nix modules
     modules/apps/catalog.nix lib

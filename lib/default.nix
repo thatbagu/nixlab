@@ -35,6 +35,10 @@
   extraCatalog ? null,
   # Your pins/ (pins/default.nix, pins/lock.json), over nixlab's.
   userPinsDir ? null,
+  # The core services behind one interface (modules/core/), already loaded
+  # once for the whole lab (lib/build/mk-nixlab.nix, as `nixlab.core`).
+  # Callers that don't have one yet (most tests) get their own.
+  core ? null,
 }:
 
 let
@@ -68,6 +72,9 @@ let
   attrs = import ./attrs.nix { inherit lib; };
   strings = import ./strings.nix { inherit lib; };
   platformServices = import ./platform-services.nix;
+  # modules/core/ (dns, gateway, monitoring, status, vpn), given once
+  # (lib/build/mk-nixlab.nix) instead of imported again here.
+  core' = if core != null then core else import ../modules/core { inherit lib; };
   # The core services behind one interface, and the Kubernetes backends
   # (docs/interfaces.md, modules/core/_page.nix): each a plain `{ lib }: {
   # docs; implementations | engines | stacks; ... }`, not part of the
@@ -82,7 +89,15 @@ let
     gitops = ../modules/k8s/backends/gitops;
     network = ../modules/k8s/backends/network;
   };
-  interfaceModules = lib.mapAttrs (_: f: import f { inherit lib; }) interfaceFiles;
+  interfaceModules = {
+    core-dns = core'.dns;
+    core-status = core'.status;
+    core-gateway = core'.gateway;
+    core-vpn = core'.vpn;
+    core-monitoring = core'.monitoring;
+    gitops = import ../modules/k8s/backends/gitops { inherit lib; };
+    network = import ../modules/k8s/backends/network { inherit lib; };
+  };
   interfaces = {
     files = interfaceFiles;
     modules = interfaceModules;
@@ -118,5 +133,11 @@ in
     platformServices
     interfaces
     ;
+  core = core';
 }
-// lib.optionalAttrs (userVars != null) (import ./apps { inherit lib userVars; })
+// lib.optionalAttrs (userVars != null) (
+  import ./apps {
+    inherit lib userVars;
+    core = core';
+  }
+)

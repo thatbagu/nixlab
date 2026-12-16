@@ -21,7 +21,7 @@ let
   # The rules, Alertmanager's routes and receivers, the nodes' exporters
   # (core/monitoring/), given the light flavor's own scrape jobs
   # (ScrapeJobMissing).
-  mon = (import ../../../core/monitoring { inherit lib; }).for {
+  mon = nixlab.core.monitoring.for {
     derived = vars;
     inherit userVars;
     scrapeJobs = map (j: j.job_name) lightScrapeConfigs;

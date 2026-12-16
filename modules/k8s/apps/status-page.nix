@@ -20,7 +20,7 @@ let
 
   # What the page monitors and how, the same natively (core/status/): here,
   # every app's route at its Service.
-  status = (import ../../core/status { inherit lib; }).for {
+  status = nixlab.core.status.for {
     derived = vars;
     nixidy = config;
     inherit userVars;
