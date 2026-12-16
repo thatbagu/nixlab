@@ -475,7 +475,21 @@ in
             ' 2>/dev/null || echo "0")
             if [ "$ok" != "1" ]; then
               echo "nextcloud admin: setting its password to the secret's (nextcloud_admin_account_password)"
-              if OC_PASS="$(cat ${secretDir}/password)" php occ user:resetpassword --password-from-env admin; then
+              # password_policy's haveibeenpwned check (on by default) has
+              # user:resetpassword call out to api.pwnedpasswords.com for
+              # every reset; off-VPN labs (this VM test included - no
+              # internet) never get a DNS answer, so DnsPinMiddleware
+              # logs "dns_get_record(): A temporary server error occurred"
+              # and the reset either stalls or simply never reports
+              # success (seen in CI: nextcloud.log showed three of those
+              # warnings across the one occ invocation this loop's 5s
+              # interval allowed, and admin login then 401'd for the
+              # VM test's whole 600s). Off once (occ is idempotent, no
+              # network itself) so resets stay offline-safe; "timeout"
+              # bounds each occ call so a still-hanging one (DNS or
+              # otherwise) can't stall this loop forever.
+              timeout 60 php occ config:app:set password_policy enforce_haveibeenpwned_password --value=0 >/dev/null 2>&1 || true
+              if OC_PASS="$(cat ${secretDir}/password)" timeout 60 php occ user:resetpassword --password-from-env admin; then
                 interval=3600
               else
                 echo "nextcloud admin: couldn't reset its password yet" >&2
