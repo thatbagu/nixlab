@@ -470,6 +470,27 @@ in
           sleep 3600
         done
       '';
+      # Nextcloud's own data-directory permission check chmods it to
+      # 0750-ish on every start (never turned off: config_is_read_only
+      # stays false). The chart mounts it as a subPath of the same claim
+      # as everything else (nextcloud.datadir's volumeMount, nextcloudData
+      # disabled): kubelet creates that subPath directory itself, the
+      # first time, as root with the claim's own mode (0777, local-path's
+      # default) - owned by root, so the chmod (not owned by it, no
+      # CAP_FOWNER: capabilities.drop above) fails with EPERM and
+      # status.php answers 503, which then fails every probe. This
+      # initContainer runs first (as root, the only one here that does),
+      # mounts the same claim at its root (no subPath, unlike every other
+      # mount of it here) and gives that directory to www-data before the
+      # main container (or the "ops" sidecar) ever sees it - idempotent,
+      # so an existing install's directory (already www-data's) is left
+      # alone.
+      initScript = ''
+        set -eu
+        mkdir -p /nixlab-init/data
+        chown 33:33 /nixlab-init/data
+        chmod 0770 /nixlab-init/data
+      '';
     in
     {
       chart = "nextcloud/nextcloud";
@@ -526,6 +547,29 @@ in
               name = "secret-admin-account";
               mountPath = secretDir;
               readOnly = true;
+            }
+          ];
+          extraInitContainers = [
+            {
+              name = "init-datadir";
+              image = images.nextcloud;
+              command = [
+                "sh"
+                "-c"
+                initScript
+              ];
+              securityContext = {
+                allowPrivilegeEscalation = false;
+                runAsUser = 0;
+                runAsGroup = 0;
+                runAsNonRoot = false;
+              };
+              volumeMounts = [
+                {
+                  name = "nextcloud-main";
+                  mountPath = "/nixlab-init";
+                }
+              ];
             }
           ];
           extraSidecarContainers = [
