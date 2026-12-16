@@ -25,45 +25,61 @@ permissions:
   contents: read
 
 jobs:
-  drv-proof:
+  # Each side in its own runner, at the same time: one side's ~580 checks
+  # take most of an hour to evaluate.
+  list:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'pure-move')
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        side: [base, head]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-nix
-      - name: Resolve base and head
-        id: refs
+      - name: Resolve the ref
+        id: ref
         env:
           EVENT: ${{ github.event_name }}
+          SIDE: ${{ matrix.side }}
           BASE_INPUT: ${{ inputs.base }}
           HEAD_INPUT: ${{ inputs.head }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           if [ "$EVENT" = workflow_dispatch ]; then
-            git fetch origin "$BASE_INPUT" "$HEAD_INPUT" 2>/dev/null || true
-            base=$(git rev-parse "$BASE_INPUT")
-            head=$(git rev-parse "$HEAD_INPUT")
+            if [ "$SIDE" = base ]; then ref=$BASE_INPUT; else ref=$HEAD_INPUT; fi
+            git fetch origin "$ref" 2>/dev/null || true
+            sha=$(git rev-parse "$ref")
           else
-            base=$BASE_SHA
-            head=$HEAD_SHA
+            if [ "$SIDE" = base ]; then sha=$BASE_SHA; else sha=$HEAD_SHA; fi
           fi
-          echo "base=$base" | tee -a "$GITHUB_OUTPUT"
-          echo "head=$head" | tee -a "$GITHUB_OUTPUT"
-      - name: Check out base and head into their own worktrees
+          echo "sha=$sha" | tee -a "$GITHUB_OUTPUT"
+      - name: Check out the ref into its own worktree
         env:
-          BASE: ${{ steps.refs.outputs.base }}
-          HEAD: ${{ steps.refs.outputs.head }}
-        run: |
-          git worktree add ../drv-proof-base "$BASE"
-          git worktree add ../drv-proof-head "$HEAD"
-      - name: Evaluate base
-        run: bash tools/drv-proof.sh list "path:$(realpath ../drv-proof-base)" base.txt
-      - name: Evaluate head
-        run: bash tools/drv-proof.sh list "path:$(realpath ../drv-proof-head)" head.txt
+          SHA: ${{ steps.ref.outputs.sha }}
+        run: git worktree add ../drv-proof-side "$SHA"
+      - name: Evaluate
+        env:
+          SIDE: ${{ matrix.side }}
+        run: bash tools/drv-proof.sh list "path:$(realpath ../drv-proof-side)" "$SIDE.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: drv-proof-${{ matrix.side }}
+          path: ${{ matrix.side }}.txt
+
+  drv-proof:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: drv-proof-*
+          merge-multiple: true
       - name: Compare
         env:
           # The 6 checks that take the whole repository tree as their build
