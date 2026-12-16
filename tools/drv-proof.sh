@@ -39,11 +39,17 @@ cmd_list() {
   while [ "$i" -lt "$n" ]; do
     local chunk=("${names[@]:$i:8}")
     echo "$(date +%T) chunk $i/$n" >&2
+    # eval_chunk's nix eval ends every record with "\n", but $() strips
+    # trailing newlines: without the explicit \n below, the last record of
+    # a chunk (or of a retried single check) would run straight into the
+    # next one with no separator, corrupting both lines into one and
+    # making `compare` blame the wrong check for a mismatch that's really
+    # its neighbor's.
     if res=$(eval_chunk "$ref" "${chunk[@]}"); then
-      printf '%s' "$res" >> "$out"
+      printf '%s\n' "$res" >> "$out"
     else
       for c in "${chunk[@]}"; do
-        res=$(eval_chunk "$ref" "$c") && printf '%s' "$res" >> "$out" || printf '%s\tERROR\n' "$c" >> "$out"
+        res=$(eval_chunk "$ref" "$c") && printf '%s\n' "$res" >> "$out" || printf '%s\tERROR\n' "$c" >> "$out"
       done
     fi
     i=$((i + 8))
