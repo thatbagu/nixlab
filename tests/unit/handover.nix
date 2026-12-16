@@ -19,7 +19,12 @@
 }:
 
 let
-  h = (import ../../lib { inherit lib; }).handover;
+  nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+  h =
+    (import ../../lib {
+      inherit lib;
+      inherit (nixlabDeps) handover interfaces;
+    }).handover;
   extraCatalog = ../catalog;
   s3 = {
     backups = {
@@ -329,6 +334,7 @@ in
               nixlab = import ../../lib {
                 inherit lib;
                 extraCatalog = extra;
+                inherit (nixlabDeps) handover interfaces;
               };
             } { vars = lib.recursiveUpdate baseVars { inherit apps; }; }).vars;
         };

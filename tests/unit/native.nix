@@ -215,7 +215,12 @@
       ) "the app stops while it's backed up (its files at rest), and starts again after")
       (is (
         let
-          c = (import ../../lib { inherit lib; }).cron.toCalendar "test";
+          c =
+            (import ../../lib {
+              inherit lib;
+              inherit (import ../nixlab-deps.nix { inherit lib; }) handover interfaces;
+            }).cron.toCalendar
+              "test";
           refused = cron: !(builtins.tryEval (c cron)).success;
         in
         c "15 2 * * *" == "*-*-* 2:15:00 UTC"

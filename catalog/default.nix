@@ -73,6 +73,13 @@
 # The platform's apps (Pi-hole, the VPN, ...) aren't here: they have their
 # own settings.
 # (The entries are loaded by lib/catalog.nix, as yours are: catalog.load.)
-{ lib }:
+{
+  lib,
+  # modules/apps/handover and modules/interfaces.nix (lib/ no longer
+  # reaches into modules/ itself): given by the caller, free to import
+  # modules/ directly (nothing in catalog/ or lib/ calls this file today).
+  handover,
+  interfaces,
+}:
 
-(import ../lib { inherit lib; }).catalog.nixlabEntries
+(import ../lib { inherit lib handover interfaces; }).catalog.nixlabEntries

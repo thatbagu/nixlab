@@ -13,11 +13,17 @@
 }:
 
 let
-  h = (import ../../lib { inherit lib; }).handover;
+  nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+  h =
+    (import ../../lib {
+      inherit lib;
+      inherit (nixlabDeps) handover interfaces;
+    }).handover;
   cat =
     (import ../../lib {
       inherit lib;
       extraCatalog = ../catalog;
+      inherit (nixlabDeps) handover interfaces;
     }).catalog;
   extraCatalog = ../catalog;
   s3 = {
@@ -153,7 +159,11 @@ in
       let
         withOld = import ../../lib/catalog.nix {
           inherit lib;
-          inherit (import ../../lib { inherit lib; })
+          inherit
+            (import ../../lib {
+              inherit lib;
+              inherit (nixlabDeps) handover interfaces;
+            })
             oci
             priorities
             handover

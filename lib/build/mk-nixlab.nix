@@ -35,6 +35,12 @@ let
   # once for the whole lab, the same as `core`: nothing it reads depends on
   # vars.nix.
   handover = import ../../modules/apps/handover { inherit lib; };
+  # The core services behind one interface, and the Kubernetes backends
+  # (docs/interfaces.md, modules/interfaces.nix), reusing `core` above:
+  # only ever read for docs generation (nixlab.interfaces), but lib/
+  # requires it anyway (it has no pure fallback: that would reach from
+  # lib/ into modules/ itself).
+  interfaces = import ../../modules/interfaces.nix { inherit lib core; };
   # vars.nix against its typed options (vars/options.nix): wrong types are
   # reported by option name, unknown settings pointed out. allVars is yours
   # plus your extraVarsModules' settings.
@@ -46,6 +52,7 @@ let
       extraCatalog
       core
       handover
+      interfaces
       ;
     userPinsDir = pinsDir;
   };
@@ -190,6 +197,7 @@ let
               extraCatalog
               core
               handover
+              interfaces
               appHandover
               ;
             userVars = allVars;

@@ -75,6 +75,11 @@
             nixlab = import ./lib {
               inherit (pkgs) lib;
               inherit extraCatalog;
+              handover = import ./modules/apps/handover { inherit (pkgs) lib; };
+              interfaces = import ./modules/interfaces.nix {
+                inherit (pkgs) lib;
+                core = import ./modules/core { inherit (pkgs) lib; };
+              };
             };
           } { inherit vars; };
         in
@@ -170,7 +175,14 @@
         ${system} = {
           options-doc = import ./modules/vars/doc.nix {
             inherit pkgs;
-            nixlab = import ./lib { inherit (pkgs) lib; };
+            nixlab = import ./lib {
+              inherit (pkgs) lib;
+              handover = import ./modules/apps/handover { inherit (pkgs) lib; };
+              interfaces = import ./modules/interfaces.nix {
+                inherit (pkgs) lib;
+                core = import ./modules/core { inherit (pkgs) lib; };
+              };
+            };
           };
           # nixlab's ready-made installer, the USB image `nixlab start` writes
           # (pairing, no key inside): one per kind of machine, built by CI

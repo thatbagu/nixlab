@@ -147,8 +147,17 @@ let
       fi
     }
   '';
-  # The shared library (lib/): nixlab.nodes, ... for every tool.
-  nixlab = import ../lib { inherit lib; };
+  # The shared library (lib/): nixlab.nodes, ... for every tool. lib/ no
+  # longer reaches into modules/ itself (tests/unit/repo.nix
+  # no-cross-imports); tools/ is free to, so it builds these itself.
+  nixlab = import ../lib {
+    inherit lib;
+    handover = import ../modules/apps/handover { inherit lib; };
+    interfaces = import ../modules/interfaces.nix {
+      inherit lib;
+      core = import ../modules/core { inherit lib; };
+    };
+  };
   args = {
     inherit
       pkgs

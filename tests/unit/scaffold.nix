@@ -30,7 +30,12 @@ let
       let
         lib = import ${pkgs.path}/lib;
         root = ./.;
-        nl = import ./lib { inherit lib; };
+        nlCore = import ./modules/core { inherit lib; };
+        nl = import ./lib {
+          inherit lib;
+          handover = import ./modules/apps/handover { inherit lib; };
+          interfaces = import ./modules/interfaces.nix { inherit lib; core = nlCore; };
+        };
         typedWith = more: (import ./modules/vars { inherit lib; nixlab = nl; } { vars = import ./template/vars.nix // more; }).vars;
         typed = typedWith { };
       in
@@ -196,7 +201,16 @@ in
               module = import ./modules/k8s/platform/dns/my-svc.nix {
                 inherit lib;
                 vars = on._nixlab.derived;
-                nixlab = import ./lib { inherit lib; userVars = on; };
+                nixlab = import ./lib {
+                  inherit lib;
+                  userVars = on;
+                  inherit (nl) handover interfaces;
+                  core = nlCore;
+                  appHandover = import ./modules/apps/handover/app.nix {
+                    inherit lib;
+                    vars = on._nixlab.derived;
+                  };
+                };
               };
             in
             [

@@ -30,7 +30,11 @@
 { lab }:
 
 let
-  nixlab = import ../../lib { inherit lib; };
+  nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+  nixlab = import ../../lib {
+    inherit lib;
+    inherit (nixlabDeps) handover interfaces;
+  };
 
   # The typed options (modules/vars/options.nix), read with no lab (no
   # mkNixlab, no catalog beyond nixlab's own): just their declarations.

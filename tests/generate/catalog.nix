@@ -21,7 +21,15 @@
 { lab }:
 
 let
-  inherit ((import ../../lib { inherit lib; }).catalog) nixlabEntries;
+  nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+  inherit
+    ((import ../../lib {
+      inherit lib;
+      inherit (nixlabDeps) handover interfaces;
+    }).catalog
+    )
+    nixlabEntries
+    ;
 in
 lib.mapAttrs' (
   name: e:

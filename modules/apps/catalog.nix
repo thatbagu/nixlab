@@ -21,13 +21,30 @@
 }:
 
 let
-  nixlabLib = import ../../lib { inherit lib extraCatalog; };
+  # What lib/ needs from modules/ (handover, interfaces): same top-level
+  # directory here, so no cross-dir import (tests/unit/repo.nix
+  # no-cross-imports). mk-nixlab.nix gives the lab's own render these
+  # already computed; this file is also called directly (e.g. nix run
+  # .#new's scaffold check), so it builds its own, same shape.
+  core = import ../core { inherit lib; };
+  handover = import ./handover { inherit lib; };
+  interfaces = import ../interfaces.nix { inherit lib core; };
+  nixlabArgs = {
+    inherit
+      lib
+      extraCatalog
+      core
+      handover
+      interfaces
+      ;
+  };
+  nixlabLib = import ../../lib nixlabArgs;
   cat = nixlabLib.catalog;
   inherit (nixlabLib) oci;
   vars = userVars._nixlab.derived;
   catalog = cat.entries;
   kube = userVars.kubernetes.enable;
-  first = (import ../../lib { inherit lib; }).nodes.firstMaster userVars;
+  first = (import ../../lib (nixlabArgs // { extraCatalog = null; })).nodes.firstMaster userVars;
   # Where a native app runs unless its settings say: the first master.
   defaultNode = if first == null then null else first.hostname;
   enabled = lib.filterAttrs (name: a: (a.enable or false) && catalog ? ${name}) userVars.apps;

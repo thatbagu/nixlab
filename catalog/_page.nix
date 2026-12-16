@@ -1,9 +1,16 @@
 # docs/catalog.md, generated from the catalog's entries (tests/unit/docs.nix
 # checks the page is up to date).
-{ lib }:
+{
+  lib,
+  # modules/apps/handover and modules/interfaces.nix (lib/ no longer
+  # reaches into modules/ itself): given by the caller (tests/labs.nix),
+  # which is free to import modules/ directly.
+  handover,
+  interfaces,
+}:
 
 let
-  nixlabLib = import ../lib { inherit lib; };
+  nixlabLib = import ../lib { inherit lib handover interfaces; };
   cat = nixlabLib.catalog;
   catalog = cat.entries;
   byCategory = builtins.groupBy (n: catalog.${n}.meta.category) (lib.attrNames catalog);

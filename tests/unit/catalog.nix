@@ -17,6 +17,9 @@
   variants,
 }:
 
+let
+  nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+in
 {
   # The app catalog (catalog/): an app on with one line in vars.nix.
   catalog =
@@ -114,12 +117,24 @@
         "every catalog entry says what it is and how to check it: a complete NixOS form, or a module that says it's Kubernetes only"
       )
       (is (lib.all (
-        e: !(e ? native) || lib.elem "kubernetes" ((import ../../lib { inherit lib; }).catalog.runtimesOf e)
+        e:
+        !(e ? native)
+        || lib.elem "kubernetes" (
+          (import ../../lib {
+            inherit lib;
+            inherit (nixlabDeps) handover interfaces;
+          }).catalog.runtimesOf
+            e
+        )
       ) (lib.attrValues entries)) "every app with a NixOS form runs both ways, from that one form")
       (is
         (
           let
-            r = (import ../../lib { inherit lib; }).catalog.runtimeFor;
+            r =
+              (import ../../lib {
+                inherit lib;
+                inherit (nixlabDeps) handover interfaces;
+              }).catalog.runtimeFor;
           in
           r {
             can = [
@@ -248,7 +263,11 @@
   catalog-parity =
     let
       extraCatalog = ../catalog;
-      c = (import ../../lib { inherit lib extraCatalog; }).catalog;
+      c =
+        (import ../../lib {
+          inherit lib extraCatalog;
+          inherit (nixlabDeps) handover interfaces;
+        }).catalog;
       both = lib.filterAttrs (_: e: e ? native && e ? kubernetes) c.entries;
       sidesWith =
         overrides: name: e:
@@ -331,11 +350,21 @@
   # phpfpm-nextcloud (native.unit), its module having no nextcloud.service.
   catalog-units =
     let
-      inherit (import ../../lib { inherit lib; }) nativeState;
+      inherit
+        (import ../../lib {
+          inherit lib;
+          inherit (nixlabDeps) handover interfaces;
+        })
+        nativeState
+        ;
       unitsOf =
         extraCatalog:
         let
-          c = (import ../../lib { inherit lib extraCatalog; }).catalog;
+          c =
+            (import ../../lib {
+              inherit lib extraCatalog;
+              inherit (nixlabDeps) handover interfaces;
+            }).catalog;
           native = lib.filterAttrs (_: e: e ? native) c.entries;
         in
         lib.mapAttrs (
@@ -402,7 +431,14 @@
   # by itself.
   catalog-state =
     let
-      inherit (import ../../lib { inherit lib; }) catalog nativeState;
+      inherit
+        (import ../../lib {
+          inherit lib;
+          inherit (nixlabDeps) handover interfaces;
+        })
+        catalog
+        nativeState
+        ;
       withNative = lib.attrNames (lib.filterAttrs (_: e: e ? native) catalog.entries);
       lab = mkTestLab (
         lib.recursiveUpdate variants.catalog {

@@ -17,6 +17,9 @@
   variants,
 }:
 
+let
+  nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+in
 {
   # The catalog in a lab with k3s: on Kubernetes by default, an entry
   # without a Kubernetes side of its own as a NixOS image when allowed.
@@ -29,7 +32,13 @@
       container = app: lib.head (obj app "Deployment").spec.template.spec.containers;
       pod = (obj "nextcloud" "Deployment").spec.template.spec;
       native = lab.nixidyEnv.config.nixlab.nativeApps;
-      inherit (import ../../lib { inherit lib; }) oci;
+      inherit
+        (import ../../lib {
+          inherit lib;
+          inherit (nixlabDeps) handover interfaces;
+        })
+        oci
+        ;
       catalogOf =
         apps:
         import ../../modules/apps/catalog.nix {
@@ -267,7 +276,11 @@
   catalog-entries =
     let
       extraCatalog = ../catalog;
-      c = (import ../../lib { inherit lib extraCatalog; }).catalog;
+      c =
+        (import ../../lib {
+          inherit lib extraCatalog;
+          inherit (nixlabDeps) handover interfaces;
+        }).catalog;
       labWith =
         apps:
         mkTestLab {
@@ -366,6 +379,7 @@
         (import ../../lib {
           inherit lib;
           extraCatalog = extra;
+          inherit (nixlabDeps) handover interfaces;
         }).catalog.tagOf
           {
             name = "helped";
@@ -579,7 +593,14 @@
   # can't apply. Checked here, so the render never has to evaluate it.
   catalog-nixos-images =
     let
-      inherit (import ../../lib { inherit lib; }) catalog oci;
+      inherit
+        (import ../../lib {
+          inherit lib;
+          inherit (nixlabDeps) handover interfaces;
+        })
+        catalog
+        oci
+        ;
       images = lib.filterAttrs (name: _: catalog.kinds.${name} == "nixos-image") catalog.entries;
       app = name: {
         host = "${name}.example.org";

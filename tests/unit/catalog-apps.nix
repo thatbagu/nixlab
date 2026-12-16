@@ -16,6 +16,9 @@
   variants,
 }:
 
+let
+  nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+in
 {
   # Forgejo from the catalog: its mirrors, sign-ups and URL.
   catalog-forgejo =
@@ -186,10 +189,17 @@
         (
           !(pkgs.nixos {
             imports = [
-              ((import ../../lib { inherit lib; }).catalog.nixosOf "vaultwarden" {
-                host = "v.example.com";
-                runtime = "native";
-              })
+              (
+                (import ../../lib {
+                  inherit lib;
+                  inherit (nixlabDeps) handover interfaces;
+                }).catalog.nixosOf
+                "vaultwarden"
+                {
+                  host = "v.example.com";
+                  runtime = "native";
+                }
+              )
             ];
             services.vaultwarden.enable = lib.mkForce false;
             boot.isContainer = true;
@@ -335,7 +345,14 @@
   # units in its NixOS image on Kubernetes, and natively with backups.
   catalog-nextcloud =
     let
-      inherit (import ../../lib { inherit lib; }) catalog oci;
+      inherit
+        (import ../../lib {
+          inherit lib;
+          inherit (nixlabDeps) handover interfaces;
+        })
+        catalog
+        oci
+        ;
       c = catalog;
       e = c.entries.nextcloud;
       ssoOverrides = variants.sso.overrides;
@@ -560,7 +577,14 @@
   # node natively, and the file the entry reads where it runs.
   catalog-entry-secrets =
     let
-      inherit (import ../../lib { inherit lib; }) catalog oci;
+      inherit
+        (import ../../lib {
+          inherit lib;
+          inherit (nixlabDeps) handover interfaces;
+        })
+        catalog
+        oci
+        ;
       c = catalog;
       lab = mkTestLab { inherit (variants.sso) overrides; };
       cfg = lab.nixidyEnv.config;
