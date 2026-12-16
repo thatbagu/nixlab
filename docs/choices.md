@@ -7,7 +7,7 @@ Each section has the options, the trade-offs, the default and why, and **how to 
 - **with downtime:** change the setting; things restart or move, and you may need a backup and restore;
 - **reinstall:** pick it before installing, or rebuild the nodes.
 
-The settings are in the [Settings Reference](./options/index.md).
+The settings are in the [Settings Reference](./options/index.md). [Interfaces Reference](./interfaces.md) is the generated table: implementations, switch kind, and test.
 
 ## Kubernetes, or not
 

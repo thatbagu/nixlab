@@ -344,6 +344,90 @@ in
       "modules/k8s/interface.nix"
     ];
   };
+  # docs/platform-services.md: every platform service's own docs fields.
+  platform-services-reference = {
+    definitions = platform [
+      "app-backups"
+      "backups"
+      "ca-page"
+      "cert-manager"
+      "ddns"
+      "edge"
+      "externaldns"
+      "gateway"
+      "longhorn"
+      "metallb"
+      "monitoring"
+      "pihole"
+      "secrets"
+      "vpn"
+      "web-uis"
+    ];
+    sources = [
+      "tests/unit/docs.nix"
+      "modules/k8s/platform/_page.nix"
+      "lib/platform-services.nix"
+    ];
+  };
+  platform-services-docs = {
+    definitions = platform [
+      "app-backups"
+      "backups"
+      "ca-page"
+      "cert-manager"
+      "ddns"
+      "edge"
+      "externaldns"
+      "gateway"
+      "longhorn"
+      "metallb"
+      "monitoring"
+      "pihole"
+      "secrets"
+      "vpn"
+      "web-uis"
+    ];
+    sources = [
+      "tests/unit/docs.nix"
+      "modules/k8s/platform/_page.nix"
+      "lib/platform-services.nix"
+      "docs/platform-services.md"
+    ];
+  };
+  # docs/interfaces.md: every interface's own docs fields.
+  interfaces-reference = {
+    definitions = interface [
+      "dns"
+      "status"
+      "gateway"
+      "vpn"
+      "monitoring"
+      "gitops"
+      "network"
+    ];
+    sources = [
+      "tests/unit/docs.nix"
+      "modules/core/_page.nix"
+      "lib/default.nix"
+    ];
+  };
+  interfaces-docs = {
+    definitions = interface [
+      "dns"
+      "status"
+      "gateway"
+      "vpn"
+      "monitoring"
+      "gitops"
+      "network"
+    ];
+    sources = [
+      "tests/unit/docs.nix"
+      "modules/core/_page.nix"
+      "lib/default.nix"
+      "docs/interfaces.md"
+    ];
+  };
   # The switch's own VM test (docs.switch.test, modules/k8s/interface.nix):
   # registered under the interface, no new VM test here
   # (tests/generate/interface.nix).

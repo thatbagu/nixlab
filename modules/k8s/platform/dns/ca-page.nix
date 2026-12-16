@@ -94,7 +94,7 @@ in
 {
   config = lib.mkMerge [
     {
-      docs.services.ca-page.summary = "Downloads the internal CA's certificate, at https://ca.<domain>, when it's in use.";
+      docs.services.ca-page.summary = "Downloads the internal CA's certificate, at `https://ca.<domain>`, when it's in use.";
     }
     (lib.mkIf ui.enable (
       lib.mkMerge [

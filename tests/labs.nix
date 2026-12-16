@@ -1218,6 +1218,38 @@ let
   master = lab: lab.nixosConfigurations.tmaster.config;
   # docs/catalog.md, generated from catalog/ (catalog/_page.nix).
   catalogPage = pkgs.writeText "catalog.md" (import ../catalog/_page.nix { inherit lib; });
+  # docs/platform-services.md, generated from the platform services' own
+  # docs fields (modules/k8s/platform/_page.nix).
+  platformServicesPage =
+    let
+      nixlab = import ../lib { inherit lib; };
+      pinOwners = import ../lib/pin-owners.nix { inherit lib; };
+      pinIndex = pinOwners.definitions {
+        decisions = import ../pins/default.nix;
+        catalogDirs = [ ../catalog ];
+      };
+    in
+    pkgs.writeText "platform-services.md" (
+      import ../modules/k8s/platform/_page.nix {
+        inherit lib pinIndex;
+        inherit (nixlab.platformServices) services;
+        platformDocs = labs.default.nixidyEnv.config.docs.services;
+        inherit (labs.default.vars._nixlab.derived) namespaces;
+      }
+    );
+  # docs/interfaces.md, generated from the interfaces' own docs fields
+  # (modules/core/_page.nix), through nixlab.interfaces (lib/default.nix:
+  # the one place allowed to reach from lib/ into modules/).
+  interfacesPage =
+    let
+      nixlab = import ../lib { inherit lib; };
+    in
+    pkgs.writeText "interfaces.md" (
+      import ../modules/core/_page.nix {
+        inherit lib;
+        inherit (nixlab) interfaces;
+      }
+    );
   cliReferencePage =
     let
       nodeLab = mkTestLab {
@@ -1405,6 +1437,8 @@ in
     hasApp
     master
     catalogPage
+    platformServicesPage
+    interfacesPage
     cliReferencePage
     chartImagesOf
     object
