@@ -14,12 +14,12 @@
 }:
 
 let
-  ns = import ../../../lib/platform-services.nix;
+  inherit (import ../../../lib/platform-services.nix) services;
 
   namespaceOf =
     name:
     let
-      key = ns.namespace.${name} or null;
+      key = services.${name}.namespace or null;
     in
     if key == null then
       "—"
@@ -38,7 +38,7 @@ let
   switchOf =
     name:
     let
-      s = ns.switch.${name} or null;
+      s = services.${name}.switch or null;
     in
     if s == null then "always on (with Kubernetes)" else "`${s}`";
 
@@ -55,8 +55,9 @@ let
     "| ${name} | ${d.summary} | ${switchOf name} | ${namespaceOf name} | ${imagesOf name} | ${needs} |";
 in
 ''
-  <!-- Generated from the platform services' own docs fields by
-       modules/k8s/platform/_page.nix: don't edit by hand.
+  <!-- Generated from the platform services' own docs fields and
+       lib/platform-services.nix by modules/k8s/platform/_page.nix: don't
+       edit by hand.
        Regenerate: nix build .#checks.x86_64-linux.platform-services-reference -o result && cp result docs/platform-services.md -->
   # Platform Services Reference
 
@@ -64,5 +65,5 @@ in
 
   | Service | What it does | Switch | Namespace | Images | Needs |
   |---|---|---|---|---|---|
-  ${lib.concatMapStringsSep "\n" row ns.names}
+  ${lib.concatMapStringsSep "\n" row (lib.attrNames services)}
 ''

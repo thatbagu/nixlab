@@ -16,9 +16,10 @@ let
   # (modules/k8s/interface.nix has the option). The default lab's already
   # fully evaluated render (every test reads narrow paths off it the same
   # way: labs.nix), so reading .docs here forces nothing extra. The list
-  # itself is lib/platform-services.nix: shared with
-  # modules/k8s/platform/_page.nix (docs/platform-services.md).
-  platformNames = (import ../../lib/platform-services.nix).names;
+  # itself is lib/platform-services.nix's `services`: shared with
+  # tests/generate/platform.nix and modules/k8s/platform/_page.nix
+  # (docs/platform-services.md).
+  platformNames = lib.attrNames (import ../../lib/platform-services.nix).services;
 
   platformDocs = labs.default.nixidyEnv.config.docs.services;
 
