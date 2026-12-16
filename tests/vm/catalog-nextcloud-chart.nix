@@ -133,9 +133,27 @@ mkVmTest {
           succeed = "[ \"$(${inPod "id -u"})\" = 33 ] && ${inPod "grep -qE '^CapEff:[[:space:]]+0+$' /proc/1/status"}";
         }
         {
-          desc = "the admin account's password is the declared secret's: the ops sidecar resets it once the chart's own throwaway non-interactive install is done";
-          waitUntil = login ''"$(cat /run/secrets/nixlab-nextcloud-admin-account-password)"'';
+          # Before this, not after: logging in before the reset is done
+          # means logging in with the chart's own throwaway password,
+          # which fails (a 401, correctly) - but Nextcloud's bruteforce
+          # protection then throttles that IP/account for minutes
+          # regardless of how many more attempts follow, including ones
+          # with the now-correct password: a `login` waitUntil started
+          # before this line polls through the reset at roughly 1/s and
+          # racks up exactly those attempts (seen in CI: hundreds of 401s
+          # across the whole timeout, "Successfully reset password for
+          # admin" long since logged by the ops sidecar, the run still
+          # losing the race against its own throttle). Waiting for the
+          # sidecar's own line first means the first login attempt below
+          # is also the first attempt against this account altogether.
+          desc = "the ops sidecar has reset the admin account's password to the secret's";
+          waitUntil = "${ns} logs deploy/nextcloud -c ops 2>/dev/null | grep -c 'Successfully reset password for admin' >/dev/null";
           timeout = 600;
+        }
+        {
+          desc = "the admin account's password is the declared secret's";
+          waitUntil = login ''"$(cat /run/secrets/nixlab-nextcloud-admin-account-password)"'';
+          timeout = 60;
         }
         { succeed = wrongLogin; }
       ];
@@ -174,5 +192,18 @@ mkVmTest {
     # single stream drowns it in the main container's access log.
     "${ns} logs deploy/nextcloud -c ops --tail=80 2>&1"
     "${inPod diagnoseScript} 2>&1 || ${inOps diagnoseScript} 2>&1"
+    # Whether the host's copy of the admin password (sops-nix, read by
+    # the login steps above) and the Secret's own copy (what the ops
+    # sidecar resets "admin" to) actually agree - never the password
+    # itself, only its hash.
+    ''
+      echo "host /run/secrets copy: $(sha256sum /run/secrets/nixlab-nextcloud-admin-account-password 2>&1 | cut -d' ' -f1)"
+      echo "Secret's own copy:      $(${ns} get secret nextcloud-admin-account -o jsonpath='{.data.password}' 2>&1 | base64 -d | sha256sum | cut -d' ' -f1)"
+    ''
+    # Whether the account's password is the Secret's from inside the pod
+    # itself, over plain HTTP (no gateway, no TLS, no bruteforce-triggering
+    # history on the way in): isolates a login the gateway/host-side curl
+    # above can't reach from one Nextcloud itself is refusing.
+    (inOps "curl -s -o /dev/null -w 'in-pod login (the Secrets own copy): %{http_code}\\n' -u \"admin:$(cat /nixlab/secrets/admin-account/password)\" -H 'OCS-APIRequest: true' http://localhost:8080/ocs/v2.php/cloud/user?format=json")
   ];
 }
