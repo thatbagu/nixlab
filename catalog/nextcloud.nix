@@ -590,6 +590,17 @@ in
         redis.enabled = false;
         nginx.enabled = false;
         persistence.enabled = true;
+        # Its first install (copying the image's files into a fresh,
+        # empty volume, then occ maintenance:install) can take longer
+        # than the liveness probe's default budget (10s + 3*10s = 40s),
+        # which then kills it mid-install, forever (status.php answers
+        # once it's done, not before): give it up to 10 minutes before
+        # the liveness and readiness probes take over.
+        startupProbe = {
+          enabled = true;
+          periodSeconds = 10;
+          failureThreshold = 60;
+        };
       };
     };
   # Both sides: the same release (nextcloudVersion: a newer chart image
