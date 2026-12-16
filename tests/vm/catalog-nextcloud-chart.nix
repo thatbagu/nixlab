@@ -64,7 +64,11 @@ mkVmTest {
       (vmNode lab "tmaster" {
         memory = 4096;
         cores = 4;
-        diskSize = 8192;
+        # More than the other catalog VM tests' 8192: Nextcloud's own
+        # image (over 1GB) and nixlab.database's postgres, on top of
+        # the gateway stack, hit DiskPressure at 8192 (nextcloud-db-0
+        # got evicted and never rescheduled, "untolerated taint(s)").
+        diskSize = 16384;
         persist = 8192;
         images = preloaded;
       })
