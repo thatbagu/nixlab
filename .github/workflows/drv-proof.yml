@@ -1,0 +1,84 @@
+# Proves a "pure move" refactor PR changes no build output: evaluates (never
+# builds) every flake check's drvPath at the PR's base and head and compares
+# them (tools/drv-proof.sh). Opt-in, not required by main's ruleset: label a
+# pull request `pure-move` to run it, or dispatch it by hand with explicit
+# refs.
+name: drv-proof
+
+on:
+  pull_request:
+    types: [labeled, synchronize, opened, reopened]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Base ref (branch, tag or commit) to evaluate
+        required: true
+        default: origin/main
+      head:
+        description: Head ref (branch, tag or commit) to evaluate
+        required: true
+      allowlist:
+        description: "Space-separated checks allowed to differ (default: the ones that copy the whole source tree)"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  drv-proof:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'pure-move')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-nix
+      - name: Resolve base and head
+        id: refs
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_INPUT: ${{ inputs.base }}
+          HEAD_INPUT: ${{ inputs.head }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            git fetch origin "$BASE_INPUT" "$HEAD_INPUT" 2>/dev/null || true
+            base=$(git rev-parse "$BASE_INPUT")
+            head=$(git rev-parse "$HEAD_INPUT")
+          else
+            base=$BASE_SHA
+            head=$HEAD_SHA
+          fi
+          echo "base=$base" | tee -a "$GITHUB_OUTPUT"
+          echo "head=$head" | tee -a "$GITHUB_OUTPUT"
+      - name: Check out base and head into their own worktrees
+        env:
+          BASE: ${{ steps.refs.outputs.base }}
+          HEAD: ${{ steps.refs.outputs.head }}
+        run: |
+          git worktree add ../drv-proof-base "$BASE"
+          git worktree add ../drv-proof-head "$HEAD"
+      - name: Evaluate base
+        run: bash tools/drv-proof.sh list "path:$(realpath ../drv-proof-base)" base.txt
+      - name: Evaluate head
+        run: bash tools/drv-proof.sh list "path:$(realpath ../drv-proof-head)" head.txt
+      - name: Compare
+        env:
+          # The 6 checks that take the whole repository tree as their build
+          # input (`lib.cleanSource ../../.` or `../..`, not just the files
+          # each one actually tests: tests/unit/repo.nix's formatting,
+          # nextcloud-removed and no-cross-imports; tests/unit/pins.nix's
+          # pins; tests/unit/scaffold.nix's scaffold; tests/unit/tools.nix's
+          # tool-library-root). A pure move changes that tree's hash even
+          # though none of them actually behaves differently, so their
+          # drvPath legitimately differs on every move-only PR. Found by
+          # comparing a real move-only PR's checks by hand (6 of 561 common
+          # checks differed, none of them for any other reason).
+          DEFAULT_ALLOWLIST: "formatting nextcloud-removed no-cross-imports pins scaffold tool-library-root"
+          INPUT_ALLOWLIST: ${{ inputs.allowlist }}
+        run: |
+          allowlist="${INPUT_ALLOWLIST:-$DEFAULT_ALLOWLIST}"
+          # shellcheck disable=SC2086 # intentionally word-split into arguments
+          bash tools/drv-proof.sh compare base.txt head.txt $allowlist
