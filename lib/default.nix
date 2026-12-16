@@ -39,6 +39,15 @@
   # once for the whole lab (lib/build/mk-nixlab.nix, as `nixlab.core`).
   # Callers that don't have one yet (most tests) get their own.
   core ? null,
+  # The runtime switch's names and scripts (modules/apps/handover), already
+  # loaded once for the whole lab (lib/build/mk-nixlab.nix). Callers that
+  # don't have one yet (most tests) get their own, same as `core` above.
+  handover ? null,
+  # The runtime switch's platform side (modules/apps/handover/app.nix,
+  # depends on vars), computed once for the whole lab
+  # (lib/build/mk-nixlab.nix) and passed on to lib/apps. Callers that don't
+  # have one (most tests) let lib/apps build its own.
+  appHandover ? null,
 }:
 
 let
@@ -48,7 +57,9 @@ let
   ddns = import ./ddns.nix { inherit lib; };
   cron = import ./cron.nix { inherit lib; };
   nativeState = import ./native-state.nix { inherit lib; };
-  handover = import ../modules/apps/handover { inherit lib; };
+  # modules/apps/handover (names, scripts), given once
+  # (lib/build/mk-nixlab.nix) instead of imported again here.
+  handover' = if handover != null then handover else import ../modules/apps/handover { inherit lib; };
   inherit (import ./images.nix { inherit lib userPinsDir; })
     images
     imageParts
@@ -61,9 +72,9 @@ let
       oci
       priorities
       extraCatalog
-      handover
       images
       ;
+    handover = handover';
   };
   pins.gatewayApiCrds = builtins.readFile ../pins/gateway-api.yaml;
   leftovers = import ./leftovers.nix;
@@ -118,7 +129,6 @@ in
     ddns
     cron
     nativeState
-    handover
     catalog
     images
     imageParts
@@ -134,10 +144,14 @@ in
     interfaces
     ;
   core = core';
+  handover = handover';
 }
 // lib.optionalAttrs (userVars != null) (
-  import ./apps {
-    inherit lib userVars;
-    core = core';
-  }
+  import ./apps (
+    {
+      inherit lib userVars;
+      core = core';
+    }
+    // lib.optionalAttrs (appHandover != null) { handover = appHandover; }
+  )
 )
