@@ -15,24 +15,10 @@ let
   # imports), each declaring config.docs.services.<name>
   # (modules/k8s/interface.nix has the option). The default lab's already
   # fully evaluated render (every test reads narrow paths off it the same
-  # way: labs.nix), so reading .docs here forces nothing extra.
-  platformNames = [
-    "longhorn"
-    "metallb"
-    "gateway"
-    "secrets"
-    "edge"
-    "backups"
-    "app-backups"
-    "monitoring"
-    "web-uis"
-    "ca-page"
-    "cert-manager"
-    "ddns"
-    "externaldns"
-    "pihole"
-    "vpn"
-  ];
+  # way: labs.nix), so reading .docs here forces nothing extra. The list
+  # itself is lib/platform-services.nix: shared with
+  # modules/k8s/platform/_page.nix (docs/platform-services.md).
+  platformNames = (import ../../lib/platform-services.nix).names;
 
   platformDocs = labs.default.nixidyEnv.config.docs.services;
 
@@ -53,16 +39,9 @@ let
 
   # Every interface (core services behind one, and the Kubernetes
   # backends): a plain `{ lib }: { ...; docs = { summary; switch; }; }`,
-  # not part of the render's module system.
-  interfaceFiles = {
-    core-dns = ../../modules/core/dns;
-    core-status = ../../modules/core/status;
-    core-gateway = ../../modules/core/gateway;
-    core-vpn = ../../modules/core/vpn;
-    core-monitoring = ../../modules/core/monitoring;
-    gitops = ../../modules/k8s/backends/gitops;
-    network = ../../modules/k8s/backends/network;
-  };
+  # not part of the render's module system (lib/interfaces.nix: shared with
+  # modules/core/_page.nix, docs/interfaces.md).
+  interfaceFiles = (import ../../lib/interfaces.nix { inherit lib; }).files;
 
   switchType = lib.types.submodule {
     options = {

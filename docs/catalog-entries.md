@@ -164,7 +164,7 @@ The catalog page's summary is `meta.description`; everything else is derived (it
 }
 ```
 
-The catalog loader merges it into the entry's `meta.docs`. `nix run .#new -- catalog-app <name>` writes a stub for you, with its own `# TODO(new):` line. Nothing reads `meta.docs` yet; it's there for docs to be generated from later.
+The catalog loader merges it into the entry's `meta.docs`. `nix run .#new -- catalog-app <name>` writes a stub for you, with its own `# TODO(new):` line. [docs/catalog.md](./catalog.md) includes it, under "Getting started", for every entry that has any.
 
 ## Testing an entry
 

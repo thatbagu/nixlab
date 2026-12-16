@@ -107,6 +107,48 @@ Without the privilege to make mount namespaces, systemd can't apply these unit s
 | [vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager, compatible with the Bitwarden apps. | native, kubernetes (image) | vpn | yes |  |
 
 
+## Getting started
+
+For an entry without one, the table above and its settings are all there is.
+
+### forgejo
+
+1. `apps.forgejo.enable = true;` brings it up at `https://forgejo.<domain>`.
+2. Sign in as `nixlab`, an admin it makes for itself; its password is in `/var/lib/forgejo/nixlab-admin-password`. Sign-ups are closed unless single sign-on is on, which lets VPN users in.
+3. List repositories to mirror in `apps.forgejo.mirrors`: it creates and keeps them in sync hourly, owned by `nixlab`.
+
+### jellyfin
+
+1. `apps.jellyfin.enable = true;` brings it up at `https://jellyfin.<domain>`.
+2. Add your libraries from its own setup wizard on first visit: nixlab doesn't configure Jellyfin itself, only runs it.
+
+### nextcloud
+
+1. `apps.nextcloud.enable = true;` brings it up at `https://nextcloud.<domain>`, reachable only through the VPN by default (`exposure = "vpn"`).
+2. Sign in as `admin`, for emergencies: get its password with `nixlab secrets get nextcloud_admin_account_password`. With single sign-on, VPN users sign in with "Log in with VPN" instead.
+
+- See [nextcloud](../nextcloud.md) for its backups and moving from another instance.
+
+### signal-proxy
+
+1. `apps.signal-proxy.enable = true;` needs Cloudflare (`cloudflare.enable`) for its certificate.
+2. It's public by nature, a proxy for people elsewhere where Signal is blocked: give them `signal.<domain>` as a TLS proxy in the Signal app's settings.
+
+### telegram-proxy
+
+1. `apps.telegram-proxy.enable = true;` shares port 443 with the gateway, behind the edge proxy, with no native counterpart.
+2. Share `telegram.<domain>:443` with the secret `"ee" + <nixlab secrets get telegram_proxy_secret> + hex("www.google.com")`, for people where Telegram is blocked.
+
+### uptime-kuma
+
+1. `apps.uptime-kuma.enable = true;` brings it up at `https://uptime-kuma.<domain>`.
+2. Sign in as `admin`, made at its first start: get its password with `nixlab secrets get uptime_kuma_admin_account_password` (change it in its settings after, if you like), then add what you want watched.
+
+### vaultwarden
+
+1. `apps.vaultwarden.enable = true;` brings it up at `https://vaultwarden.<domain>`, reachable only through the VPN by default (`exposure = "vpn"`).
+2. Point the Bitwarden apps at it as a self-hosted server. With single sign-on, VPN users sign in through it.
+
 ## Data and switching
 
 Each app's data is its volumes: on Kubernetes each one is the claim `<app>-<volume>` nixlab makes (a chart is given it through one of its values), natively a path on its node; both sides back it up into the same restic repository, `<namespace>-<app>-<volume>`. When an app's `runtime` changes, its data goes along ([Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)): the side it leaves hands each volume over, the side it reaches restores it before the app starts. What an app needs beyond that is in its entry's `catalog/handover/<name>.nix` (the Overrides column), and `apps.<name>.handover` adds yours.

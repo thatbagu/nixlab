@@ -1,0 +1,24 @@
+<!-- Generated from the platform services' own docs fields by
+     modules/k8s/platform/_page.nix: don't edit by hand.
+     Regenerate: nix build .#checks.x86_64-linux.platform-services-reference -o result && cp result docs/platform-services.md -->
+# Platform Services Reference
+
+One row per platform service ([Platform Services](./services.md) has the prose; [App Catalog](./catalog.md) is the apps you turn on yourself).
+
+| Service | What it does | Switch | Namespace | Images | Needs |
+|---|---|---|---|---|---|
+| longhorn | Replicated storage for every volume: a node dies, the volume is still there. | `longhorn.enable` | `longhorn-system` | `longhornio-longhorn-manager`, `longhornio-longhorn-share-manager`, `longhornio-longhorn-ui` |  |
+| metallb | Gives services (the gateway, Pi-hole, the VPN) a fixed LAN address, announced by L2. | `metallb.enable` | `metallb-system` | `frrouting-frr`, `metallb-controller`, `metallb-frr-k8s`, `metallb-speaker` |  |
+| gateway | Routes, certificates and who can reach each app: Traefik, or Cilium's gateway. | `ingress.enable` | `gateway-system` | `traefik` |  |
+| secrets | Secrets as data: generated or your own values, delivered as Kubernetes Secrets. | always on (with Kubernetes) | — | — |  |
+| edge | The edge proxy: SNI routing in front of the gateway (and the Telegram proxy), by raw TCP. | `edge.enable` | `gateway-system` | `haproxy` |  |
+| backups | Longhorn's volume backups, to S3 or NFS, nightly. | `backups.enable` | `longhorn-system` | `rclone` |  |
+| app-backups | Each app's own volumes, with restic, to S3: what carries data between runtimes. | always on (with Kubernetes) | `volsync-system` | `volsync`, `sig-storage-snapshot-controller` |  |
+| monitoring | Prometheus and Alertmanager on Kubernetes: the light flavor, or full (with Grafana). | `monitoring.enable` | `monitoring` | `grafana`, `jkroepke-kube-webhook-certgen`, `kiwigrid-k8s-sidecar`, `kube-state-metrics`, `prometheus`, `prometheus-alertmanager`, `prometheus-node-exporter-v1-13-1`, `prometheus-node-exporter-v1-13-1-distroless`, `prometheus-operator`, `prometheus-operator-prometheus-config-reloader`, `prometheus-v3-16-0-distroless` |  |
+| web-uis | Routes Argo CD's, Longhorn's, Prometheus' and Alertmanager's own web UIs, behind a login. | always on (with Kubernetes) | — | — |  |
+| ca-page | Downloads the internal CA's certificate, at https://ca.<domain>, when it's in use. | `certManager.caPage.enable` | `dns-system` | — |  |
+| cert-manager | Certificates for every route: Let's Encrypt (DNS-01), or the internal CA. | `certManager.enable` | `dns-system` | `jetstack-cert-manager-cainjector`, `jetstack-cert-manager-controller`, `jetstack-cert-manager-startupapicheck`, `jetstack-cert-manager-webhook` |  |
+| ddns | Keeps Cloudflare's DNS records at your public IP, for public apps and the VPN's endpoint. | `cloudflare.ddns.enable` | `dns-system` | `curl-jq` |  |
+| externaldns | Publishes routed names to Pi-hole and Cloudflare at the address Kubernetes gives the gateway. | always on (with Kubernetes) | `dns-system` | `external-dns` |  |
+| pihole | The lab's DNS: Pi-hole, network-wide ad blocking, your routes as records. | `pihole.enable` | `pihole-system` | `pihole`, `curlimages-curl` |  |
+| vpn | WireGuard: your own VPN, per-user and per-group access, and single sign-on's Dex. | `vpn.enable` | `wireguard-system` | `wireguard` |  |

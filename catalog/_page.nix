@@ -31,6 +31,27 @@ let
       )
     } |";
   escape = lib.replaceStrings [ "<" ">" "|" ] [ "&lt;" "&gt;" "\\|" ];
+  # An entry's own prose (catalog/docs/<name>.nix, merged into meta.docs by
+  # lib/catalog.nix): intro, firstSteps (numbered), notes and upgrade
+  # (bulleted), data, each left out when the entry has none.
+  entryDocs = n: catalog.${n}.meta.docs or { };
+  withEntryDocs = lib.filter (n: entryDocs n != { }) (lib.attrNames catalog);
+  entryDocsSection =
+    n:
+    let
+      d = entryDocs n;
+      parts =
+        lib.optional (d ? intro) d.intro
+        ++ lib.optional ((d.firstSteps or [ ]) != [ ]) (
+          lib.concatImapStringsSep "\n" (i: s: "${toString i}. ${s}") d.firstSteps
+        )
+        ++ lib.optional ((d.notes or [ ]) != [ ]) (lib.concatMapStringsSep "\n" (s: "- ${s}") d.notes)
+        ++ lib.optional ((d.upgrade or [ ]) != [ ]) (
+          lib.concatMapStringsSep "\n" (u: "- since ${u.since}: ${u.text}") d.upgrade
+        )
+        ++ lib.optional (d ? data) d.data;
+    in
+    "### ${n}\n\n${lib.concatStringsSep "\n\n" parts}";
   # Data and switching, from the catalog's data (lib/catalog.nix
   # dataAndSwitching).
   data = cat.dataAndSwitching;
@@ -176,6 +197,12 @@ in
       ${lib.concatMapStringsSep "\n" row names}
     '') byCategory
   )}
+
+  ## Getting started
+
+  For an entry without one, the table above and its settings are all there is.
+
+  ${lib.concatMapStringsSep "\n\n" entryDocsSection withEntryDocs}
 
   ## Data and switching
 
