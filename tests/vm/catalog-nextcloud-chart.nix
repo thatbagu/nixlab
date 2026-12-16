@@ -65,6 +65,9 @@ let
   # that needs one: OCS's current user (200 logged in, 401 otherwise).
   whoami = "-H 'OCS-APIRequest: true' -o /dev/null https://${host}/ocs/v2.php/cloud/user?format=json";
   login = passwordExpr: ''curl -fsS ${curlArgs} -u "admin:${passwordExpr}" ${whoami}'';
+  # The password as the chart's pods get it: the Secret. On the Kubernetes
+  # side the native app's /run/secrets file doesn't exist on the node.
+  adminPassword = ''"$(${ns} get secret nextcloud-admin-account -o jsonpath='{.data.password}' | base64 -d)"'';
   wrongLogin = ''! curl -fsS ${curlArgs} -u "admin:wrong" ${whoami}'';
 in
 mkVmTest {
@@ -152,7 +155,7 @@ mkVmTest {
         }
         {
           desc = "the admin account's password is the declared secret's";
-          waitUntil = login ''"$(cat /run/secrets/nixlab-nextcloud-admin-account-password)"'';
+          waitUntil = login adminPassword;
           timeout = 60;
         }
         { succeed = wrongLogin; }
@@ -178,7 +181,7 @@ mkVmTest {
           succeed = "[ \"$(${inPod "cat /var/www/html/data/.nixlab-vm-marker"})\" = from-chart ]";
         }
         {
-          waitUntil = login ''"$(cat /run/secrets/nixlab-nextcloud-admin-account-password)"'';
+          waitUntil = login adminPassword;
           timeout = 300;
         }
       ];
