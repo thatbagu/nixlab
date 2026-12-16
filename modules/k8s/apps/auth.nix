@@ -22,7 +22,7 @@ let
   inherit (config.nixlab.auth) apps;
   on = apps != { } && vars.layers.ingress;
   native = apps != { } && !vars.kube;
-  coreGateway = import ../../core/gateway { inherit lib; };
+  coreGateway = nixlab.core.gateway;
   # Its Secret: the provider's client (yours) and the session cookie's key
   # (generated). The same natively.
   secrets.oauth2-proxy = {

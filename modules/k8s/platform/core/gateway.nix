@@ -42,7 +42,7 @@ let
   gw = vars.gateway;
   inherit (gw) namespace;
   # The gateway's shared values (core/gateway/), its Kubernetes side.
-  shared = (import ../../../core/gateway { inherit lib; }).for {
+  shared = nixlab.core.gateway.for {
     derived = vars;
     nixidy = config;
   };

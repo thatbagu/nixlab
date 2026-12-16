@@ -1,9 +1,15 @@
 # What the app helpers share: pod scheduling, routes as their exposure
 # says, and what nixlab.app and nixlab.composeApp share natively.
-{ lib, vars }:
+{
+  lib,
+  vars,
+  # The gateway behind one interface (modules/core/gateway), given once
+  # (lib/default.nix).
+  core,
+}:
 
 let
-  coreGateway = import ../../modules/core/gateway { inherit lib; };
+  coreGateway = core.gateway;
 in
 rec {
   # Kubernetes object, volume and container names (names.nix dnsLabel):

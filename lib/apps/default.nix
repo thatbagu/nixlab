@@ -1,4 +1,10 @@
-{ lib, userVars }:
+{
+  lib,
+  userVars,
+  # modules/core/ (dns, gateway, monitoring, status, vpn), given once
+  # (lib/default.nix).
+  core,
+}:
 
 # Helpers for app modules in apps/, available to them as the `nixlab`
 # argument:
@@ -12,7 +18,7 @@
 # settings with nativeSettings.
 let
   vars = userVars._nixlab.derived;
-  common = import ./common.nix { inherit lib vars; };
+  common = import ./common.nix { inherit lib vars core; };
   nativeSettings = import ./native-settings.nix { inherit lib; };
   isolate = import ./isolation.nix { inherit lib vars; };
   handover = import ../../modules/apps/handover/app.nix { inherit lib vars; };
