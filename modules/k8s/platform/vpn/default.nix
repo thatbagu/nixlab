@@ -29,7 +29,7 @@ let
   };
 
   # The VPN's shared values (core/vpn/).
-  vpn = (import ../../../core/vpn { inherit lib; }).for {
+  vpn = nixlab.core.vpn.for {
     derived = vars;
     nixidy = config;
   };
@@ -42,6 +42,7 @@ let
       vpn
       firewall
       images
+      nixlab
       ;
   };
   sso = import ./sso.nix {

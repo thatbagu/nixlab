@@ -8,10 +8,11 @@
   vpn,
   firewall,
   images,
+  nixlab,
 }:
 
 let
-  coreVpn = import ../../../core/vpn { inherit lib; };
+  coreVpn = nixlab.core.vpn;
 in
 rec {
   # Generate WireGuard server configuration (its peers: setupScript adds

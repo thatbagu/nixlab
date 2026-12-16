@@ -214,7 +214,7 @@ let
         )
       ];
     };
-  gatewayRules = import ../core/gateway/rules.nix { inherit lib; };
+  gatewayRules = nixlab.core.gateway.rules;
   # Its routeRules, as nixlab.webApp's (each to the app unless it names a
   # backend; responseHeaders don't apply then), else `plain`.
   rulesOf =

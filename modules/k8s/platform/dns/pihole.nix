@@ -11,7 +11,7 @@ let
   # What the lab's DNS serves, the same natively (core/dns/): here, the
   # VPN-only names (routed ones come from ExternalDNS), the upstream, its
   # admin password.
-  dns = (import ../../../core/dns { inherit lib; }).for {
+  dns = nixlab.core.dns.for {
     derived = vars;
     nixidy = config;
   };

@@ -12,7 +12,7 @@ let
   # the public apps' hosts (exposure = "public"; lan ones get no public
   # record: Pi-hole resolves them on the LAN), your own; the same on both
   # runtimes (core/gateway/ ddns).
-  gateway = (import ../../../core/gateway { inherit lib; }).for {
+  gateway = nixlab.core.gateway.for {
     derived = vars;
     nixidy = config;
   };

@@ -20,7 +20,7 @@
 }:
 
 let
-  coreMonitoring = import ../../../core/monitoring { inherit lib; };
+  coreMonitoring = nixlab.core.monitoring;
   mon = coreMonitoring.for {
     inherit derived userVars;
   };

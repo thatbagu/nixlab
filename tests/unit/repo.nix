@@ -57,7 +57,6 @@
     modules/k8s/nixidy.nix lib
     modules/k8s/overrides.nix lib
     modules/k8s/platform/core/backups.nix lib
-    modules/k8s/platform/core/edge.nix lib
     modules/nixos/cluster/bootstrap.nix tools
     EOF
     fail=0

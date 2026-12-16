@@ -17,6 +17,7 @@
   nixidyEnv,
   userVars,
   derived,
+  nixlab,
   secretsDir ? null,
   ...
 }:
@@ -25,7 +26,7 @@ let
   here = derived.core.pihole.node == hostname;
   # What the lab's DNS serves, the same on Kubernetes (core/dns/): here,
   # every name the gateway serves as a record.
-  labDns = (import ../../../core/dns { inherit lib; }).for {
+  labDns = nixlab.core.dns.for {
     inherit derived userVars;
     nixidy = nixidyEnv.config;
   };
