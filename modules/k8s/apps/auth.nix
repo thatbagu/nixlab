@@ -13,11 +13,12 @@
   config,
   vars,
   userVars,
+  nixlab,
   ...
 }:
 
 let
-  inherit (import ../../../lib/images.nix { inherit lib; }) images;
+  inherit (nixlab) images;
   inherit (config.nixlab.auth) apps;
   on = apps != { } && vars.layers.ingress;
   native = apps != { } && !vars.kube;
@@ -37,7 +38,6 @@ let
   namespace = "auth";
   host = "login.${vars.domain}";
   image = images."oauth2-proxy";
-  lib' = import ../../../lib { inherit lib userVars; };
 
   # The login app's own definition, without its (empty) nixlab.auth.apps:
   # this module's condition depends on that option.
@@ -107,7 +107,7 @@ in
           ];
         }
         (withoutAuthApps (
-          lib'.webApp {
+          nixlab.webApp {
             name = "oauth2-proxy";
             inherit namespace image host;
             port = 4180;
