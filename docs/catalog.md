@@ -79,7 +79,14 @@ Without the privilege to make mount namespaces, systemd can't apply these unit s
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [nextcloud](https://nextcloud.com) | Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" is for emergencies (single sign-on signs VPN users in): its password is `nixlab secrets get nextcloud_admin_account_password`. See [nextcloud](./nextcloud.md). | native, kubernetes (NixOS image) | vpn | yes | `dataSize` (string, default `"50Gi"`): The size of its files' volume on Kubernetes. |
+| [nextcloud](https://nextcloud.com) | Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" is for emergencies (single sign-on signs VPN users in): its password is `nixlab secrets get nextcloud_admin_account_password`. See [nextcloud](./nextcloud.md). | native, kubernetes (NixOS image) | vpn | yes | `dataSize` (string, default `"50Gi"`): The size of its files' volume on Kubernetes.<br>`kubernetesSide` (one of "nixosImage", "chart", default `"nixosImage"`): Its Kubernetes side, when it runs there: the default, "nixosImage"
+(its NixOS configuration, as every entry without a Kubernetes side
+of its own), or "chart" (the official nextcloud/helm chart,
+opt-in: not proven enough yet to be the default). Switching to the
+chart is a fresh install (move.enable = false): refused while
+Nextcloud has data on the side you're switching from, unless
+apps.nextcloud.fresh = true.
+ |
 
 ## Media
 
@@ -158,7 +165,7 @@ Each app's data is its volumes: on Kubernetes each one is the claim `<app>-<volu
 | forgejo | `var-lib-forgejo` (10Gi) | `/var/lib/forgejo` | `/data` | claims: `var-lib-forgejo` → `persistence.claimName`; `var-lib-forgejo` owned by `1000:1000` on Kubernetes | yes |
 | jellyfin | `cache` (2Gi, not backed up) | `/var/cache/jellyfin` | `/cache` |  | yes |
 |  | `var-lib-jellyfin` (10Gi) | `/var/lib/jellyfin` | `/config` |  |  |
-| nextcloud | `var-lib-nextcloud` (50Gi) | `/var/lib/nextcloud` | `/var/lib/nextcloud` |  | yes |
+| nextcloud | `var-lib-nextcloud` (50Gi) | `/var/lib/nextcloud` | `/var/lib/nextcloud` | claims: `var-lib-nextcloud` → `persistence.existingClaim`; `var-lib-nextcloud` owned by `33:33` on Kubernetes | yes |
 |  | `var-lib-nextcloud-dumps` (10Gi) | `/var/lib/nextcloud-dumps` | `/var/lib/nextcloud-dumps` |  |  |
 |  | `var-lib-postgresql` (10Gi, not backed up) | `/var/lib/postgresql` | `/var/lib/postgresql` |  |  |
 | uptime-kuma | `app-data` (2Gi) | `/var/lib/uptime-kuma` | `/app/data` |  | yes |

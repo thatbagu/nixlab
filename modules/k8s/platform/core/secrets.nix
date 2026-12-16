@@ -112,15 +112,23 @@ let
         let
           value = if builtins.isString v then { name = v; } else v;
         in
-        {
-          inherit (a) namespace;
-          inherit secretName;
-          secretKey = key;
-          sopsSecretName =
-            if (value.name or null) != null then value.name else "${a.namespace}_${secretName}_${key}";
-        }
-        // lib.optionalAttrs ((value.generate or null) != null) { inherit (value) generate; }
-        // lib.optionalAttrs ((value.database or null) != null) { inherit (value) database; }
+        if (value.literal or null) != null then
+          {
+            inherit (a) namespace;
+            inherit secretName;
+            secretKey = key;
+            value = value.literal;
+          }
+        else
+          {
+            inherit (a) namespace;
+            inherit secretName;
+            secretKey = key;
+            sopsSecretName =
+              if (value.name or null) != null then value.name else "${a.namespace}_${secretName}_${key}";
+          }
+          // lib.optionalAttrs ((value.generate or null) != null) { inherit (value) generate; }
+          // lib.optionalAttrs ((value.database or null) != null) { inherit (value) database; }
       ) a.keys
     ) config.nixlab.appSecrets
   );
@@ -624,6 +632,16 @@ in
                         A database's password, which the database keeps from when it
                         was created: how to change it there (`nixlab secrets set`
                         asks before replacing it).
+                      '';
+                    };
+                    literal = lib.mkOption {
+                      type = lib.types.nullOr lib.types.str;
+                      default = null;
+                      description = ''
+                        A value already known, not a secret (e.g. a database
+                        role's name, which a chart needs in the same Secret
+                        as its generated password): put as it is, not
+                        generated and never asked for.
                       '';
                     };
                   };

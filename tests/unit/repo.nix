@@ -28,8 +28,8 @@
       | grep -vE '^docs/nextcloud\.md:.*built-in|^tools/migrations\.nix:'; then
       echo "the built-in Nextcloud is still referred to (above)"; exit 1
     fi
-    if [ -e modules/k8s/apps/nextcloud.nix ] || grep -q "/nextcloud\"" pins/default.nix; then
-      echo "the built-in Nextcloud's module or chart is still there"; exit 1
+    if [ -e modules/k8s/apps/nextcloud.nix ]; then
+      echo "the built-in Nextcloud's module is still there"; exit 1
     fi
     touch $out
   '';
