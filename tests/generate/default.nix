@@ -39,6 +39,11 @@
   labs,
   # The hand-written checks, by name (only their names are read).
   handWritten,
+  # vars.nix's typed settings, with no lab (modules/vars/default.nix,
+  # tests/labs.nix): settings.nix's assertion checks use these instead of
+  # a lab (cheaper: no catalog, no nixidyEnv).
+  baseVars,
+  derivedOf,
 }:
 
 let
@@ -66,6 +71,7 @@ let
     (import ./catalog.nix { inherit lib pkgs; })
     (import ./platform.nix { inherit lib pkgs; })
     (import ./interface.nix { inherit lib pkgs; })
+    (import ./settings.nix { inherit lib pkgs; } { inherit baseVars derivedOf; })
   ];
 
   # The shared, memoised lab cache: each name one lab, made when a check

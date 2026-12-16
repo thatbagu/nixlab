@@ -131,7 +131,7 @@ let
   );
   generated = import ./generate {
     inherit lib labs pkgs;
-    inherit (testLabs) mkTestLab;
+    inherit (testLabs) mkTestLab baseVars derivedOf;
     handWritten = builtins.attrNames handWritten;
   };
 in
