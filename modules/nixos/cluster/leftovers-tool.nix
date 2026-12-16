@@ -19,6 +19,8 @@
 {
   pkgs,
   lib,
+  # The shared library (lib/).
+  nixlab,
   # The render this node was built with: { apps; namespaces; }.
   rendered,
   # "argocd", "flux" or "" (no GitOps: the render is all there is).
@@ -49,7 +51,7 @@
 }:
 
 let
-  marks = import ../../../lib/leftovers.nix;
+  marks = nixlab.leftovers;
   dnsArgs = {
     namespace = "";
     domains = [ ];

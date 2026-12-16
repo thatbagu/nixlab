@@ -8,6 +8,8 @@
   userVars,
   derived,
   secretsFile,
+  # The shared library (lib/).
+  nixlab,
   ...
 }:
 
@@ -23,7 +25,7 @@ let
   gitops = import ../../k8s/backends/gitops { inherit lib; };
   engine = gitops.selected derived;
   network = (import ../../k8s/backends/network { inherit lib; }).selected derived;
-  leftovers = import ../../../lib/leftovers.nix;
+  inherit (nixlab) leftovers;
   # The Kubernetes Secrets (platform/core/secrets.nix), encrypted.
   hasSecrets = lib.any (s: !s.nodeOnly) nixidyEnv.config.nixlab.secrets.declared;
   secretFiles = nixidyEnv.config.nixlab.secrets.files;

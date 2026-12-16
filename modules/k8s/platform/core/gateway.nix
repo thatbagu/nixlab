@@ -33,11 +33,7 @@
 }:
 
 let
-  traefikImage =
-    let
-      i = import ../../../../lib/images.nix { inherit lib; };
-    in
-    i.imageParts i.images.traefik;
+  traefikImage = nixlab.imageParts nixlab.images.traefik;
   # The network stack (fixed LB address, k8s/backends/network/).
   lb = ((import ../../backends/network { inherit lib; }).selected vars).lbService {
     ip = vars.ipPools.nginxExternal;

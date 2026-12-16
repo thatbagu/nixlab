@@ -89,7 +89,12 @@ let
 
   stateDir = "/var/lib/nixlab-leftovers";
   tools = import ./leftovers-tool.nix {
-    inherit pkgs lib stateDir;
+    inherit
+      pkgs
+      lib
+      nixlab
+      stateDir
+      ;
     rendered = {
       apps = lib.attrNames apps;
       namespaces = renderedNamespaces;
