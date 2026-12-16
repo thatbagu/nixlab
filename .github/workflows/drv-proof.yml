@@ -21,6 +21,13 @@ on:
         description: "Space-separated checks allowed to differ (default: the ones that copy the whole source tree)"
         required: false
 
+# A new push to the PR (or main merged into it) makes the running proof
+# moot: cancel it instead of letting it run its ~40 minutes. Dispatched
+# runs never cancel each other (their own group each).
+concurrency:
+  group: drv-proof-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
