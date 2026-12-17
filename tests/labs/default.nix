@@ -122,6 +122,7 @@ let
       s3AppBackups
       mkTestLab
       tools
+      allLayersOff
       ;
   };
   inherit (native) nativeSingle nativeAppVm nativeNextcloudLab;

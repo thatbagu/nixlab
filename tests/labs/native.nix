@@ -10,6 +10,7 @@
   s3AppBackups,
   mkTestLab,
   tools,
+  allLayersOff,
 }:
 
 let
@@ -23,7 +24,7 @@ let
   };
 
   nativeAppVm = {
-    overrides = {
+    overrides = allLayersOff // {
       metallb.enable = true;
       ingress.enable = true;
       certManager.enable = true;
