@@ -21,7 +21,11 @@
 
 let
   inherit (pkgs) lib;
-  catalog = import ../../catalog { inherit lib; };
+  nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+  catalog = import ../../catalog {
+    inherit lib;
+    inherit (nixlabDeps) handover interfaces;
+  };
   domain = "home.arpa";
   lab = mkVmLab {
     overrides = nativeSingle // {

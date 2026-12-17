@@ -27,7 +27,10 @@ in
       lab = labs.catalog;
       m = master lab;
       native = lab.nixidyEnv.config.nixlab.nativeApps;
-      entries = import ../../catalog { inherit lib; };
+      entries = import ../../catalog {
+        inherit lib;
+        inherit (nixlabDeps) handover interfaces;
+      };
     in
     expect "catalog" [
       (is (
@@ -179,7 +182,10 @@ in
   # misspelled or mistyped setting, an exposure or runtime the lab can't give.
   catalog-refused =
     let
-      entries = import ../../catalog { inherit lib; };
+      entries = import ../../catalog {
+        inherit lib;
+        inherit (nixlabDeps) handover interfaces;
+      };
       refusedWith = changes: refused (lib.recursiveUpdate variants.catalog { overrides = changes; });
     in
     expect "catalog-refused" [

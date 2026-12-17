@@ -43,7 +43,13 @@ let
       !builtins.pathExists (repo + "/${s}")
   ) sources;
   indexed = lib.concatMap (d: d.checks ++ d.vmChecks) (lib.attrValues index);
-  catalogEntries = lib.attrNames (import ../../catalog { inherit lib; });
+  nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+  catalogEntries = lib.attrNames (
+    import ../../catalog {
+      inherit lib;
+      inherit (nixlabDeps) handover interfaces;
+    }
+  );
 in
 {
   test-index-lazy = expect "test-index-lazy" [

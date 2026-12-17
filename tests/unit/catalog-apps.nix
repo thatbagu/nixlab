@@ -78,7 +78,10 @@ in
       lab = labs.catalog;
       m = master lab;
       native = lab.nixidyEnv.config.nixlab.nativeApps;
-      entries = import ../../catalog { inherit lib; };
+      entries = import ../../catalog {
+        inherit lib;
+        inherit (nixlabDeps) handover interfaces;
+      };
       refusedWith = changes: refused (lib.recursiveUpdate variants.catalog { overrides = changes; });
       # On Kubernetes (by default with k3s), with an override of its own.
       kube = labs.catalog-k8s;
