@@ -59,7 +59,7 @@ let
         in
         image
         // {
-          # `nix run .#new`'s stub (tools/dev/new.nix), until it's an image.
+          # `nix run .#new`'s stub (tools/new.nix), until it's an image.
           ref =
             if lib.hasInfix "TODO" image.ref then
               throw "pins/default.nix: images.${name}: fill in its image, as \"registry/repository:tag@sha256:<digest>\" (crane digest registry/repository:tag gives the digest), then run `nix run .#fix`"

@@ -1,4 +1,4 @@
-# What a skeleton from `nix run .#new` (tools/dev/new.nix) leaves to decide: in
+# What a skeleton from `nix run .#new` (tools/new.nix) leaves to decide: in
 # a file it wrote, one comment line per decision,
 #   # TODO(new): <field>: <what to decide>
 # Until every one is gone the build refuses the file, naming each field: the

@@ -2,7 +2,7 @@
 # lab has one (cert-manager without Cloudflare: cert-manager.nix):
 # https://ca.<domain>, a short page on trusting it on your devices and the
 # certificate itself, /nixlab-ca.crt. `nixlab ca` fetches it too
-# (tools/secrets/ca.nix).
+# (tools/ca.nix).
 #
 # Only the public certificate, never a key: it comes from a certificate of
 # the same issuer, whose Secret has the CA's certificate as ca.crt; the pod
