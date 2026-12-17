@@ -24,7 +24,7 @@
     };
 
   # The master's one-time install on a fresh cluster
-  # (modules/nixos/cluster/bootstrap.nix).
+  # (modules/nixos/cluster/bootstrap/gitops.nix).
   bootstrap =
     {
       pkgs,

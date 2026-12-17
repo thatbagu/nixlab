@@ -23,7 +23,7 @@ in
     ../extras/nas
     ../extras/power
     ../extras/tailscale
-    ../cluster/bootstrap.nix
+    ../cluster/bootstrap
     ../cluster/backup-safety.nix
     ../cluster/leftovers.nix
     ../cluster/longhorn-update.nix

@@ -16,7 +16,7 @@
 #   itself included, in sync with git;
 # - the apps' namespaces (Argo CD creates them as it syncs; Flux doesn't).
 # The master installs Flux and applies flux-apps/ once, on a fresh cluster
-# (modules/nixos/cluster/bootstrap.nix); from then on Flux manages
+# (modules/nixos/cluster/bootstrap/gitops.nix); from then on Flux manages
 # everything, itself too.
 # Kept lean like Argo CD: only the source and kustomize controllers.
 let
@@ -129,7 +129,7 @@ let
         suspend = manual name;
       }
       // lib.optionalAttrs app.sopsDecrypt {
-        # The age key, placed by the master (modules/nixos/cluster/bootstrap.nix).
+        # The age key, placed by the master (modules/nixos/cluster/bootstrap/secrets.nix).
         decryption = {
           provider = "sops";
           secretRef.name = "sops-age";

@@ -5,7 +5,7 @@
 # - Flux: its own SOPS support (the Kustomization's `decryption`);
 # - Argo CD: KSOPS, a Kustomize plugin in its repo server (backends/gitops/argocd/);
 # - without GitOps: the master decrypts and applies them
-#   (modules/nixos/cluster/bootstrap.nix).
+#   (modules/nixos/cluster/bootstrap/secrets.nix).
 # The age key reaches the cluster once, from the master. Decrypted values never
 # go through git, CI or the render.
 #
