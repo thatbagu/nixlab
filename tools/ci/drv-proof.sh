@@ -8,12 +8,12 @@ set -u
 
 usage() {
   cat >&2 <<'EOF'
-tools/drv-proof.sh list <flakeref> <outfile>
+tools/ci/drv-proof.sh list <flakeref> <outfile>
   Writes "<check>\t<drvPath|ERROR>" (one per line) for every check of
   <flakeref>#checks.x86_64-linux, evaluated in chunks of 8 with
   builtins.tryEval per check (so one check's eval error doesn't fail its
   chunk-mates: it's recorded as ERROR instead). Eval only; nothing is built.
-tools/drv-proof.sh compare <base.txt> <head.txt> [allowlisted-check ...]
+tools/ci/drv-proof.sh compare <base.txt> <head.txt> [allowlisted-check ...]
   Compares two lists written by `list`. Fails (exit 1) if any check's
   drvPath differs and isn't allowlisted, exists on only one side, or
   errors on one side but not the other. Prints counts and the differing

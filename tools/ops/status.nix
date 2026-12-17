@@ -5,31 +5,23 @@
 # nightly one, database dumps, the off-site copy, per-app backups) and
 # Longhorn's volumes. Read-only. A node with wakeOnLan that doesn't answer
 # is woken first (and waited for). --offline (or --routes): the routes
-# table instead (tools/routes-table.nix), from the render, without SSH.
+# table instead (tools/ops/routes-table.nix), from the render, without SSH.
 {
   pkgs,
   lib,
-  nixlab,
   vars,
   mkTool,
-  sshHelpers,
   wakeHelpers,
   extraCatalog,
   catalogApps,
   appsData ? null,
+  # Reaching the nodes and the cluster (tools/nodes/cluster.nix, built once
+  # by tools/default.nix: shared with ca, backup, restore and logs).
+  cluster,
   ...
 }:
 
 let
-  # Reaching the nodes and the cluster (shared with nixlab logs).
-  cluster = import ./cluster.nix {
-    inherit
-      lib
-      nixlab
-      vars
-      sshHelpers
-      ;
-  };
   inherit (cluster) addressOf nodes;
   routes = import ./routes-table.nix { inherit pkgs appsData; };
   # The catalog's apps and where each runs (from vars.nix: shown even when no
@@ -39,7 +31,7 @@ let
     if catalogApps != null then
       catalogApps
     else
-      import ../modules/apps/catalog.nix {
+      import ../../modules/apps/catalog.nix {
         inherit lib extraCatalog;
         userVars = vars;
       };

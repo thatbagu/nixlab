@@ -216,11 +216,11 @@ in
   # admin account, a restart. No runtime switch (move.enable = false):
   # (tests/vm/catalog-nextcloud-chart.nix).
   vm-catalog-nextcloud-chart = callTest ./catalog-nextcloud-chart.nix { };
-  # The ready-made installer's pairing (tools/installer-pairing.nix), what
+  # The ready-made installer's pairing (tools/install/installer-pairing.nix), what
   # `nixlab start` relies on: found by mDNS, the code on screen, keys only after.
   vm-pairing = import ./pairing.nix { inherit pkgs; };
   # The ready-made installer's USB image builds (its own CI job: it's big).
-  installer-iso = import ../../tools/installer-iso.nix { inherit pkgs; };
+  installer-iso = import ../../tools/install/installer-iso.nix { inherit pkgs; };
   vm-netboot = callTest ./netboot.nix { vars = baseVars; };
   vm-cold-restore = callTest ./cold-restore.nix { };
   # NixOS VM test: the platform on one machine (profile = "single"), and

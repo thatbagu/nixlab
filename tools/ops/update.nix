@@ -62,15 +62,15 @@ let
       lib = import ${pkgs.path}/lib;
       path = /. + pins;
       decisions = if builtins.pathExists path then import path else { };
-      index = (import ${../lib/pin-owners.nix} { inherit lib; }).definitions {
+      index = (import ${../../lib/pin-owners.nix} { inherit lib; }).definitions {
         inherit decisions;
-        catalogDirs = [ ${../catalog} ${
+        catalogDirs = [ ${../../catalog} ${
           lib.optionalString (
             extraCatalog != null && (builtins.isPath extraCatalog || extraCatalog ? outPath)
           ) "${extraCatalog}"
         } ];
       };
-      units = import ${../lib/update-units.nix} { inherit lib; };
+      units = import ${../../lib/update-units.nix} { inherit lib; };
     in
     {
       owners = units.ownerOf index;
@@ -83,7 +83,7 @@ let
   # pins/default.nix's layout (lib/pins.nix format), for JSON pins.
   pinsFormat = pkgs.writeText "pins-format.nix" ''
     { json }:
-    (import ${../lib/pins.nix} { lib = import ${pkgs.path}/lib; }).format (builtins.fromJSON json)
+    (import ${../../lib/pins.nix} { lib = import ${pkgs.path}/lib; }).format (builtins.fromJSON json)
   '';
   # The VM tests' groups of preloaded images (tests/vm/preloads.nix), read
   # without their labs (nothing is rendered here): each group's apps (null:
@@ -99,7 +99,7 @@ let
         usedBy = g.usedBy or [ ];
       })
       (
-        import ../tests/vm/preloads.nix {
+        import ../../tests/vm/preloads.nix {
           labs = { };
           testImages = { };
           images = { };

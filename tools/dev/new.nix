@@ -55,7 +55,7 @@ let
     { lib, ... }:
 
     let
-      inherit (import ../lib/images.nix { inherit lib; }) images;
+      inherit (import ../../lib/images.nix { inherit lib; }) images;
       # TODO(new): port: the port it listens on, on both sides
       port = 8080;
       # Its data: each volume's size, its path natively and where its image

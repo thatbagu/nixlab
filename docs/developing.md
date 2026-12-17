@@ -32,7 +32,7 @@ nixlab render                                    # in the lab's dev shell: the m
 | `pins/` | every version nixlab pins, in two files like `flake.nix` and `flake.lock`: `default.nix`, what to run (images by tag and digest, read as `nixlab.images.<name>`; Helm charts by version, named `"<repo>/<chart>"`, read as `charts.<repo>.<chart>`; the charts' own images; the VM tests' fixtures; the Gateway API release), and `lock.json`, what follows from it (chart and release hashes, the VM tests' preloaded images by digest), written by `nix run .#fix`. The Gateway API's `standard-install.yaml` isn't here: it's fetched by `lock.json`'s hash wherever it's parsed (the render needs its CRDs), never committed |
 | `modules/vars/` | the typed `vars.nix` settings (`options.nix`), the settings derived from them for both sides, and the checks across settings (`derived.nix`) and the Settings Reference generator |
 | `catalog/` | the app catalog: one data file per app, and the page generator |
-| `tools/` | the `nixlab` commands (one `writeShellApplication` each), `nixlab.sh`, the `nixlab` command itself (`cli.nix`) and the local VM (`local-vm.nix`) |
+| `tools/` | the `nixlab` commands (one `writeShellApplication` each, grouped by area: `nodes/`, `install/`, `secrets/`, `data/`, `ops/`, `dev/`, `ci/`), `nixlab.sh`, the `nixlab` command itself (`cli.nix`) and the local VM (`install/local-vm.nix`) |
 | `template/` | the starter lab repo users get from `nix flake init` |
 | `tests/` | everything `nix flake check` runs |
 | `docs/` | this site (mdBook) |

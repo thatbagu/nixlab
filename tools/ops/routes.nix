@@ -1,5 +1,5 @@
 # nixlab routes [--json]: what nixlab status --offline prints (the routes
-# table: tools/routes-table.nix), kept under its old name so scripts keep
+# table: tools/ops/routes-table.nix), kept under its old name so scripts keep
 # working.
 {
   pkgs,

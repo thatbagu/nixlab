@@ -14,7 +14,7 @@
 
 let
   inherit (pkgs) lib;
-  installerImage = import ../../tools/installer-image.nix { inherit pkgs lib vars; };
+  installerImage = import ../../tools/install/installer-image.nix { inherit pkgs lib vars; };
   inherit ((mkTools { inherit vars installerImage; })) netboot;
   qemu = pkgs.qemu_kvm;
   mac = "52:54:00:12:34:99";

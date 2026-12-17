@@ -81,7 +81,7 @@ jobs:
   # whose hash covers everything it depends on, so the next run of a check
   # whose inputs didn't change downloads that result in seconds instead of
   # running again: a change only reruns the tests it can affect (e.g. a
-  # change to tools/netboot.nix, only vm-netboot), without a hand-kept list
+  # change to tools/install/netboot.nix, only vm-netboot), without a hand-kept list
   # of which files matter to which test.
   #
   # The groups and their checks come from the changes job; docs-only changes
@@ -133,7 +133,7 @@ jobs:
           echo "Building: $(tr '\n' ' ' < checks.txt)"
       - name: Build checks
         # Retried when a chart or image download fails with a server error
-        # (tools/build-retry.sh, shared with the update tool). A few checks per
+        # (tools/ops/build-retry.sh, shared with the update tool). A few checks per
         # nix process: evaluating a whole group at once outgrows a runner's
         # memory (it gets killed, without a log). Most quick checks are
         # evaluation only (tests/lib.nix's expect), so the quick groups run
@@ -143,7 +143,7 @@ jobs:
           JOBS: ${{ startsWith(matrix.group, 'quick') && 3 || 1 }}
         run: |
           # shellcheck disable=SC2016 # "$@"/"$*": the inner bash's
-          xargs -r -n 6 -P "$JOBS" bash -c '. tools/build-retry.sh && build_retry "$@" || { echo "::error::Failed among: $*" >&2; exit 1; }' build_retry < checks.txt > passed.txt
+          xargs -r -n 6 -P "$JOBS" bash -c '. tools/ops/build-retry.sh && build_retry "$@" || { echo "::error::Failed among: $*" >&2; exit 1; }' build_retry < checks.txt > passed.txt
       # Remember passing checks (see the top of this job): their results are
       # small (a test's log), and the same inputs give the same result.
       - name: Push passing checks to the binary cache

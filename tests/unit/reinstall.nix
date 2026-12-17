@@ -1,6 +1,6 @@
 # nix run .#reinstall, without a node to reinstall: it must refuse what it
 # can't do (the only master), and plan the right steps. The installer image is
-# a stub here; the real one is tools/installer-image.nix.
+# a stub here; the real one is tools/install/installer-image.nix.
 # tworker is encrypted; reinstallAlone is for a lab whose only node, tmaster,
 # is encrypted. A real run (not --dry-run) goes as far as it can with a
 # stand-in ssh that says the node's /persist is encrypted, and records what

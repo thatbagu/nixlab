@@ -5,25 +5,15 @@
 # copied). Waits until done, and fails if a backup did.
 {
   pkgs,
-  lib,
-  nixlab,
   vars,
   mkTool,
   appsData ? null,
-  sshHelpers,
+  # Reaching the nodes and the cluster (tools/nodes/cluster.nix, built once
+  # by tools/default.nix: shared with ca, restore, logs and status).
+  cluster,
   ...
 }:
 
-let
-  cluster = import ./cluster.nix {
-    inherit
-      lib
-      nixlab
-      vars
-      sshHelpers
-      ;
-  };
-in
 mkTool {
   name = "backup";
   runtimeInputs = with pkgs; [

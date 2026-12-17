@@ -10,7 +10,7 @@
 # paths: where a homelab repo keeps vars.nix, secrets.yaml and hosts/, relative
 #   to its root (a repo that uses mkNixlab directly can lay them out its own way).
 # installerImage: what `reinstall` boots (tests pass a stub; the real one is
-#   tools/installer-image.nix).
+#   tools/install/installer-image.nix).
 # secretsData: the config's Kubernetes Secrets ({ declared; values; } from the
 #   render), built into `secrets`/`init` so they work offline.
 {
@@ -175,6 +175,16 @@ let
       extraCatalog
       catalogApps
       ;
+    # Reaching the nodes and the cluster (tools/nodes/cluster.nix): shared by
+    # backup, restore, logs, ca and status, built once here so none of them
+    # import it across tools/'s area directories.
+    cluster = import ./nodes/cluster.nix {
+      inherit lib nixlab vars;
+      inherit (args) sshHelpers;
+    };
+    # What a node's sops.secrets entry for secrets.yaml looks like
+    # (tools/nodes/node-secrets.nix), for `nixlab secrets`.
+    nodeSecrets = import ./nodes/node-secrets.nix { inherit lib vars; };
     secretsPath = p.secrets;
     hostsDir = p.hosts;
     varsPath = p.vars;
@@ -266,7 +276,7 @@ let
       '';
   };
 
-  # nix run .#fix (nixlab fix): the update tool's fix (tools/update.sh), on
+  # nix run .#fix (nixlab fix): the update tool's fix (tools/ops/update.sh), on
   # its own: everything that follows from the pins, written again.
   mkFix =
     update:
@@ -461,38 +471,38 @@ let
 in
 if library then
   let
-    update = import ./update.nix args;
+    update = import ./ops/update.nix args;
   in
   {
     inherit update;
     fix = mkFix update;
-    # A catalog app or a platform service from a skeleton (tools/new.nix).
-    new = import ./new.nix (args // { updateTool = update; });
+    # A catalog app or a platform service from a skeleton (tools/dev/new.nix).
+    new = import ./dev/new.nix (args // { updateTool = update; });
     # The tests' Secrets (tests/vm/secrets/k8s/) are made with it too.
-    secrets = import ./secrets.nix args;
+    secrets = import ./secrets/secrets.nix args;
     # What tests what (lib.testIndex), read from the outside: affected,
-    # coverage (tools/check.nix).
-    check = import ./check.nix args;
+    # coverage (tools/dev/check.nix).
+    check = import ./dev/check.nix args;
   }
 else
   let
-    install = import ./install.nix args;
+    install = import ./install/install.nix args;
     installerImage' =
       if installerImage != null then
         installerImage
       else
-        import ./installer-image.nix { inherit pkgs lib vars; };
+        import ./install/installer-image.nix { inherit pkgs lib vars; };
     tools = {
-      init = import ./init.nix (args // { secretsTool = tools.secrets; });
-      new-app = import ./new-app.nix args;
-      new = import ./new.nix (
+      init = import ./install/init.nix (args // { secretsTool = tools.secrets; });
+      new-app = import ./dev/new-app.nix args;
+      new = import ./dev/new.nix (
         args
         // {
           updateTool = tools.update;
           newAppTool = tools.new-app;
         }
       );
-      add-wg-user = import ./add-wg-user.nix (
+      add-wg-user = import ./secrets/add-wg-user.nix (
         args
         // {
           secretsTool = tools.secrets;
@@ -500,41 +510,41 @@ else
         }
       );
       inherit install;
-      reinstall = import ./reinstall.nix (
+      reinstall = import ./nodes/reinstall.nix (
         args
         // {
           inherit install;
           installerImage = installerImage';
         }
       );
-      update = import ./update.nix args;
+      update = import ./ops/update.nix args;
       fix = mkFix tools.update;
-      wake = import ./wake.nix args;
-      unlock = import ./unlock.nix args;
-      rekey = import ./rekey.nix args;
-      secrets = import ./secrets.nix (args // { upgradeTool = tools.upgrade; });
-      status = import ./status.nix args;
-      logs = import ./logs.nix args;
-      ca = import ./ca.nix args;
-      backup = import ./backup.nix args;
-      restore = import ./restore.nix args;
-      upgrade = import ./upgrade.nix args;
-      routes = import ./routes.nix args;
-      doctor = import ./doctor.nix (
+      wake = import ./nodes/wake.nix args;
+      unlock = import ./nodes/unlock.nix args;
+      rekey = import ./secrets/rekey.nix args;
+      secrets = import ./secrets/secrets.nix (args // { upgradeTool = tools.upgrade; });
+      status = import ./ops/status.nix args;
+      logs = import ./ops/logs.nix args;
+      ca = import ./secrets/ca.nix args;
+      backup = import ./data/backup.nix args;
+      restore = import ./data/restore.nix args;
+      upgrade = import ./ops/upgrade.nix args;
+      routes = import ./ops/routes.nix args;
+      doctor = import ./ops/doctor.nix (
         args
         // {
           initTool = tools.init;
           secretsTool = tools.secrets;
         }
       );
-      add-node = import ./add-node.nix args;
-      replace-node = import ./replace-node.nix args;
-      remove-node = import ./remove-node.nix args;
-      promote = import ./promote.nix (args // { upgradeTool = tools.upgrade; });
+      add-node = import ./nodes/add-node.nix args;
+      replace-node = import ./nodes/replace-node.nix args;
+      remove-node = import ./nodes/remove-node.nix args;
+      promote = import ./nodes/promote.nix (args // { upgradeTool = tools.upgrade; });
       # The first lab, step by step (nixlab start), and what it's made of.
-      discover = import ./discover.nix args;
-      pair = import ./pair.nix args;
-      start = import ./start.nix (
+      discover = import ./nodes/discover.nix args;
+      pair = import ./nodes/pair.nix args;
+      start = import ./install/start.nix (
         args
         // {
           tools = {
@@ -548,7 +558,7 @@ else
           };
         }
       );
-      netboot = import ./netboot.nix (args // { installerImage = installerImage'; });
+      netboot = import ./install/netboot.nix (args // { installerImage = installerImage'; });
       render = mkTool {
         name = "render";
         runtimeInputs = [ nixidyCli ];

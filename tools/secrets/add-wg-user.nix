@@ -30,7 +30,7 @@ let
   candidates = map k8s.vpn.address (lib.range 2 254);
   # The VPN's (modules/core/vpn): a new user's AllowedIPs, the client
   # config's text.
-  coreVpn = import ../modules/core/vpn { inherit lib; };
+  coreVpn = import ../../modules/core/vpn { inherit lib; };
   defaultAllowed = coreVpn.defaultAllowedIPs k8s;
   # The users this tool was built with: name, address, AllowedIPs.
   known = lib.mapAttrsToList (name: u: {

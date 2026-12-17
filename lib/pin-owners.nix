@@ -1,6 +1,6 @@
 # Which definition owns which pin: "<kind>/<name>" -> { pins = { images;
 # charts; releases; }; }, each a list of names in pins/default.nix. The
-# update tool groups updates by it (one per app: tools/update.sh), and the
+# update tool groups updates by it (one per app: tools/ops/update.sh), and the
 # same data writes Renovate's groups (lib/update-units.nix).
 #
 # PROVISIONAL: lib.testIndex (tests from definitions) will have the same

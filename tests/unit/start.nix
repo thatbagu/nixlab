@@ -1,4 +1,4 @@
-# nixlab start (tools/start.nix), run in the build sandbox against a copy of
+# nixlab start (tools/install/start.nix), run in the build sandbox against a copy of
 # the template, with every answer scripted (NIXLAB_*) and the tools it drives
 # replaced by stand-ins that record how they're called: it writes the
 # settings, runs init with the lab's shape, proposes the disk the hardware
@@ -26,7 +26,7 @@ let
       mkdir -p "hosts/$1" && echo '{ }' > "hosts/$1/hardware-configuration.nix"
     '';
   };
-  start = import ../../tools/start.nix {
+  start = import ../../tools/install/start.nix {
     inherit pkgs tools;
     varsPath = "vars.nix";
     mkTool = a: pkgs.writeShellApplication (a // { name = "nixlab-${a.name}"; });

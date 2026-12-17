@@ -16,25 +16,15 @@
 #   new cluster: its first backups are of empty volumes).
 {
   pkgs,
-  lib,
-  nixlab,
   vars,
   mkTool,
   appsData ? null,
-  sshHelpers,
+  # Reaching the nodes and the cluster (tools/nodes/cluster.nix, built once
+  # by tools/default.nix: shared with ca, backup, logs and status).
+  cluster,
   ...
 }:
 
-let
-  cluster = import ./cluster.nix {
-    inherit
-      lib
-      nixlab
-      vars
-      sshHelpers
-      ;
-  };
-in
 mkTool {
   name = "restore";
   runtimeInputs = with pkgs; [

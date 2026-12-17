@@ -1,4 +1,4 @@
-# tools/catalog-migrate.nix: what nixlab doctor finds in a catalog entry of
+# tools/data/catalog-migrate.nix: what nixlab doctor finds in a catalog entry of
 # your own still written with native.state, stateMap or noBackup, and what
 # doctor --fix can mechanically rewrite as volumes.
 {
@@ -7,7 +7,7 @@
 }:
 
 let
-  m = import ../../tools/catalog-migrate.nix { };
+  m = import ../../tools/data/catalog-migrate.nix { };
 
   simple = ''
     { lib, images, ... }:

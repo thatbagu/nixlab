@@ -1,4 +1,4 @@
-# Which definitions (lib.testIndex) a change affects: tools/check.nix
+# Which definitions (lib.testIndex) a change affects: tools/dev/check.nix
 # (`nix run .#check -- affected`). Names and paths only: nothing here
 # reads a lab or a render.
 { lib }:
