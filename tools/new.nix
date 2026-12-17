@@ -10,7 +10,7 @@
 #                             in modules/k8s/nixidy.nix, behind its switch
 #                             (<name>.enable: modules/vars/options.nix, its
 #                             page in modules/vars/doc.nix, and
-#                             vars.features.<name>: derived.nix), its
+#                             vars.features.<name>: modules/vars/derived/features.nix), its
 #                             image's stub, its CHANGELOG line
 # In a homelab repo:
 #   app <name> <image> <port> [--no-commit]
@@ -142,7 +142,7 @@ let
   platformTemplate = ''
     # @NAME@: one of the platform's services, on Kubernetes. `nix run .#new`
     # wrote it, its switch (@CAMEL@.enable: modules/vars/options.nix, read
-    # here as vars.features.@CAMEL@: modules/vars/derived.nix) and its
+    # here as vars.features.@CAMEL@: modules/vars/derived/features.nix) and its
     # image's pin (pins/default.nix images.@NAME@). Each
     # "# TODO(new): <field>:" line is a decision of yours: the render refuses
     # this file, naming them, until every one is gone (decide, then delete the
@@ -271,7 +271,7 @@ in
         esac
         # Its switch's name: fooBar for foo-bar.
         camel=$(sed -E 's/-([a-z0-9])/\U\1/g' <<<"$name")
-        options=modules/vars/options.nix derived=modules/vars/derived.nix
+        options=modules/vars/options.nix derived=modules/vars/derived/features.nix
         doc=modules/vars/doc.nix nixidy=modules/k8s/nixidy.nix
         pins=$(nixlab-update _pins-json) || die "couldn't read pins/default.nix"
         [[ ! -e catalog/$name.nix && ! -e catalog/$name ]] || die "\"$name\" is a catalog app already (catalog/$name)."
@@ -375,8 +375,8 @@ in
           insert_after "$nixidy" "^    \\./platform/$area/" "    ./platform/$area/$name.nix"
           insert_before_close "$options" '^  options = \{$' "$(fill ${templates.option})"
           insert_after "$doc" '^        "pihole"$' "        \"$camel\""
-          insert_before_close "$derived" '^      features = \{$' "        $camel = bool \"$name (modules/k8s/platform/$area/$name.nix).\";"
-          insert_before_close "$derived" '^      features = lib\.mapAttrs \(_: on: on && d\.kube\) \{$' "        $camel = config.$camel.enable;"
+          insert_before_close "$derived" '^    features = \{$' "      $camel = bool \"$name (modules/k8s/platform/$area/$name.nix).\";"
+          insert_before_close "$derived" '^    features = lib\.mapAttrs \(_: on: on && d\.kube\) \{$' "      $camel = config.$camel.enable;"
           pin_stub
           changelog "- **$name, a platform service** (\`$camel.enable = true\`): TODO(new): one line on what it does for the lab."
           next="fill in each \"# TODO(new):\" line of $file and $options (the render names those left), its image in pins/default.nix (images.$name), and its CHANGELOG line"
