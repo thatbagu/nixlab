@@ -56,7 +56,7 @@ let
       ;
     platformHandover = handover;
   };
-  composeApp = import ./compose-app.nix {
+  composeApp = import ./compose-app {
     inherit
       lib
       vars
