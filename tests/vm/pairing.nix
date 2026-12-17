@@ -1,4 +1,4 @@
-# NixOS VM test of the ready-made installer's pairing (tools/installer-pairing.nix),
+# NixOS VM test of the ready-made installer's pairing (tools/install/installer-pairing.nix),
 # what `nixlab start` relies on: on the test LAN, a machine booted into the
 # installer and a laptop. The laptop finds the installer by mDNS, a wrong
 # code is refused (and makes that source wait), the code from the
@@ -12,7 +12,7 @@ pkgs.testers.runNixOSTest {
   globalTimeout = 15 * 60;
   nodes = {
     installer = {
-      imports = [ ../../tools/installer-pairing.nix ];
+      imports = [ ../../tools/install/installer-pairing.nix ];
       # The VM test driver's own machines have their own hostnames.
       networking.hostName = "installer";
     };

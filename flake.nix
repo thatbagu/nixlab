@@ -152,7 +152,7 @@
       # images), and `nix run .#fix`: everything that follows from pins/,
       # the generated docs, nixfmt (a check that's out of date says to run
       # it); `nix run .#new`: a catalog app or a platform service from a
-      # skeleton (tools/new.nix).
+      # skeleton (tools/dev/new.nix).
       apps.${system} =
         pkgs.lib.mapAttrs
           (_: tool: {
@@ -193,9 +193,9 @@
           # nixlab's ready-made installer, the USB image `nixlab start` writes
           # (pairing, no key inside): one per kind of machine, built by CI
           # and published with each release.
-          installer-iso = import ./tools/installer-iso.nix { inherit pkgs; };
+          installer-iso = import ./tools/install/installer-iso.nix { inherit pkgs; };
         };
-        aarch64-linux.installer-iso = import ./tools/installer-iso.nix {
+        aarch64-linux.installer-iso = import ./tools/install/installer-iso.nix {
           pkgs = inputs.nixpkgs.legacyPackages.aarch64-linux;
         };
       };

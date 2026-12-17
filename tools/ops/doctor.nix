@@ -8,11 +8,11 @@
 # - the leak guard off: git config core.hooksPath .githooks;
 # - Secret files your settings need that don't exist yet: nixlab secrets
 #   sync --generated-only;
-# - settings a release renamed (tools/migrations.nix), rewritten in vars.nix
+# - settings a release renamed (tools/data/migrations.nix), rewritten in vars.nix
 #   only when the rewrite is unambiguous and checked; otherwise it says what
 #   to change;
 # - your own catalog entries still written with native.state, stateMap or
-#   noBackup (tools/catalog-migrate.nix), rewritten as volumes only when
+#   noBackup (tools/data/catalog-migrate.nix), rewritten as volumes only when
 #   that's mechanical (one literal volume, nothing else reading the old
 #   keys), shown as a diff; otherwise it says what to change by hand.
 # What changed is committed and pushed (saveHelpers; --no-commit: not).
@@ -130,7 +130,7 @@ mkTool {
 
     step "Leaks"
     if git rev-parse --git-dir >/dev/null 2>&1; then
-      if out=$(bash ${../template/.githooks/pre-commit} --all 2>&1); then ok "no secrets in plain text in the repository"
+      if out=$(bash ${../../template/.githooks/pre-commit} --all 2>&1); then ok "no secrets in plain text in the repository"
       else bad "secrets in plain text: $(grep '✗' <<<"$out" | head -5 | tr '\n' ' ')" "encrypt or remove them, then rotate anything that was pushed"; fi
       if [[ "$(git config core.hooksPath)" == .githooks ]]; then ok "the leak guard runs on every commit"
       elif [[ -f .githooks/pre-commit ]]; then bad "the leak guard isn't on" "git config core.hooksPath .githooks" hooks
@@ -148,7 +148,7 @@ mkTool {
       ''bad "domain is still the template's example (yourdomain.example.com), with Cloudflare on" "your domain on Cloudflare in vars.nix, or cloudflare.enable = false with domain = \"home.arpa\""''
     }
     # Settings a release renamed or removed (tools/migrations.nix).
-    migrations() { nix-instantiate --eval --strict --json ${./migrations.nix} --arg path "$PWD/$1" 2>/dev/null; }
+    migrations() { nix-instantiate --eval --strict --json ${../data/migrations.nix} --arg path "$PWD/$1" 2>/dev/null; }
     if found=$(migrations ${varsPath}); then
       while IFS=$'\t' read -r auto message how; do
         if [[ $auto == 1 ]]; then bad "$message" "$how" migrate; else bad "$message" "$how"; fi
@@ -166,7 +166,7 @@ mkTool {
       find catalog -maxdepth 1 -name '*.nix' -not -name '_*'
       find catalog -mindepth 2 -maxdepth 2 -name default.nix -not -path 'catalog/_*/*' 2>/dev/null
     }
-    catalogMigrate() { nix-instantiate --eval --strict --json --argstr file "$PWD/$1" -A result ${./catalog-migrate.nix} 2>/dev/null; }
+    catalogMigrate() { nix-instantiate --eval --strict --json --argstr file "$PWD/$1" -A result ${../data/catalog-migrate.nix} 2>/dev/null; }
     catalogIssues=0
     while IFS= read -r f; do
       [[ -n "$f" ]] || continue

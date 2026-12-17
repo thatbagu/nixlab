@@ -93,11 +93,11 @@ in
     apps
     // {
       default = apps.nixlab;
-      # Your master as a local VM (tools/local-vm.nix).
+      # Your master as a local VM (tools/install/local-vm.nix).
       vm = {
         type = "app";
         program = "${
-          import ../../tools/local-vm.nix {
+          import ../../tools/install/local-vm.nix {
             inherit
               lib
               pkgs

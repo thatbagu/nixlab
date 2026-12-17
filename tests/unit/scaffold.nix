@@ -1,4 +1,4 @@
-# nix run .#new (tools/new.nix): a catalog app and a platform service from
+# nix run .#new (tools/dev/new.nix): a catalog app and a platform service from
 # their skeletons, in a copy of nixlab's repository: what each writes, that
 # the build refuses it, naming what's left, until it's filled in, and that
 # it evaluates once it is (scaffold); a homelab repo's `nixlab new app`

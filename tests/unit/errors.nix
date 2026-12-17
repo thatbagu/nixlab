@@ -68,12 +68,12 @@ in
     (is (
       says ../../modules/k8s/platform/core/secrets.nix "(set it: nixlab secrets sync)"
       && says ../../modules/k8s/platform/core/secrets.nix "Set it: nixlab secrets set \${name}"
-      && says ../../tools/unlock.nix "set it (nixlab secrets set disk_encryption_passphrase)"
+      && says ../../tools/nodes/unlock.nix "set it (nixlab secrets set disk_encryption_passphrase)"
     ) "secrets: a missing one names nixlab secrets sync / set")
     # The tools: what to change in vars.nix, or which names there are.
     (is (
-      says ../../tools/status.nix "No masters in vars.nix: set master = true on a node"
-      && says ../../tools/remove-node.nix "isn't a node in $file: name one of"
+      says ../../tools/ops/status.nix "No masters in vars.nix: set master = true on a node"
+      && says ../../tools/nodes/remove-node.nix "isn't a node in $file: name one of"
     ) "tools: a missing master or an unknown node says what to do")
   ];
 }

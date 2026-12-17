@@ -1,5 +1,5 @@
 # nix run .#check -- affected|coverage: what lib.testIndex says a change
-# affects, and how well it's covered (tools/check.sh).
+# affects, and how well it's covered (tools/dev/check.sh).
 #
 #   nix run .#check -- affected [<base-ref>] [--build] [--json]
 #                            which definitions a change (against
@@ -26,7 +26,7 @@ let
     { indexJson, filesJson, pinsJson }:
     let
       lib = import ${pkgs.path}/lib;
-      affected = import ${../lib/affected.nix} { inherit lib; };
+      affected = import ${../../lib/affected.nix} { inherit lib; };
     in
     affected.affected {
       index = builtins.fromJSON indexJson;

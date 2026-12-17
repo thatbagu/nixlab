@@ -33,7 +33,7 @@
 # The nodes' secrets too (secrets.yaml's top-level keys: the k3s token, your
 # login password, the UPS and NAS passwords, the Tailscale key, ...), with
 # the same commands: which exist comes from your nodes' config, each
-# sops.secrets entry for secrets.yaml (tools/node-secrets.nix). list shows
+# sops.secrets entry for secrets.yaml (tools/nodes/node-secrets.nix). list shows
 # them (set or missing, never a value), set/get work on one, sync generates
 # the missing ones that can be (random tokens and passwords). A change to
 # secrets.yaml is committed and pushed (--no-commit: not); the nodes get it
@@ -49,11 +49,13 @@
   secretsData ? null,
   # nixlab upgrade, for --apply (none in nixlab's own repository).
   upgradeTool ? null,
+  # What a node's sops.secrets entry for secrets.yaml looks like
+  # (tools/nodes/node-secrets.nix, built once by tools/default.nix).
+  nodeSecrets,
   ...
 }:
 
 let
-  nodeSecrets = import ./node-secrets.nix { inherit lib vars; };
   nodeInfo = pkgs.writeText "nixlab-node-secrets.json" (
     builtins.toJSON {
       inherit (nodeSecrets)

@@ -51,7 +51,7 @@ let
       }
     ];
   };
-  nodeSecrets = import ../../tools/node-secrets.nix {
+  nodeSecrets = import ../../tools/nodes/node-secrets.nix {
     inherit lib;
     vars = { };
   };

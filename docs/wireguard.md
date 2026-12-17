@@ -50,7 +50,7 @@ nixlab add-wg-user alice --group admin    # another group
 nixlab add-wg-user alice --ip 10.0.100.9  # an address of your choosing
 ```
 
-It does the whole job (`tools/add-wg-user.nix`):
+It does the whole job (`tools/secrets/add-wg-user.nix`):
 
 1. Adds `alice` to `wireguardUsers` in `vars.nix`, with the next free address of `vpn.subnet` (or `--ip`) and her group (`--group`, `family` by default).
 2. Makes her key pair and stores it: the public key in the VPN server's Secret (`secrets/k8s/wireguard-system/wireguard-secrets.yaml`), the private key in `secrets.yaml`. If those files don't exist yet, it creates them first (`nixlab secrets sync`, or your keys and secrets as `nixlab doctor --fix` would).

@@ -3,7 +3,7 @@
 # (lib/build/apps-data.nix):
 # - an app on Kubernetes: every container of its Deployment or StatefulSet
 #   (prefixed with the pod and container), from the first master that
-#   answers (as nixlab status reaches it: tools/cluster.nix); a NixOS image's
+#   answers (as nixlab status reaches it: tools/nodes/cluster.nix); a NixOS image's
 #   journal goes there too;
 # - a native app: its unit's journal on its node (podman-<app>, or its NixOS
 #   module's service);
@@ -14,24 +14,17 @@
 {
   pkgs,
   lib,
-  nixlab,
   vars,
   mkTool,
   appsData ? null,
-  sshHelpers,
   wakeHelpers,
+  # Reaching the nodes and the cluster (tools/nodes/cluster.nix, built once
+  # by tools/default.nix: shared with ca, backup, restore and status).
+  cluster,
   ...
 }:
 
 let
-  cluster = import ./cluster.nix {
-    inherit
-      lib
-      nixlab
-      vars
-      sshHelpers
-      ;
-  };
   nodeNames = lib.unique (
     lib.concatLists (
       lib.mapAttrsToList (name: n: [

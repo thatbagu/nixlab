@@ -1,6 +1,6 @@
 # nixlab ca [--out <file>]: the lab's own certificate authority's public
 # certificate (the internal CA: no Cloudflare), to trust on your devices,
-# fetched over SSH as nixlab status reaches the lab (tools/cluster.nix):
+# fetched over SSH as nixlab status reaches the lab (tools/nodes/cluster.nix):
 # - on Kubernetes, ca.crt of cert-manager's homelab-ca Secret, from the
 #   first master that answers (only that key: the Secret's private key is
 #   never read);
@@ -11,23 +11,16 @@
 {
   pkgs,
   lib,
-  nixlab,
   vars,
   mkTool,
-  sshHelpers,
+  # Reaching the nodes and the cluster (tools/nodes/cluster.nix, built once
+  # by tools/default.nix: shared with backup, restore, logs and status).
+  cluster,
   ...
 }:
 
 let
   d = vars._nixlab.derived;
-  cluster = import ./cluster.nix {
-    inherit
-      lib
-      nixlab
-      vars
-      sshHelpers
-      ;
-  };
   # Where the certificate is, and how to read it there.
   remote =
     if d.kube then

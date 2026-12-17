@@ -1,4 +1,4 @@
-# The nodes' secrets for `nixlab secrets` (tools/secrets.nix): the top-level
+# The nodes' secrets for `nixlab secrets` (tools/secrets/secrets.nix): the top-level
 # keys of secrets.yaml. Which ones exist comes from your config, never a list
 # kept here: every sops.secrets entry a node declares whose file is the
 # nodes' own (secrets.yaml, sops-nix's defaultSopsFile), read at run time with
