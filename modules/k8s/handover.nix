@@ -9,7 +9,7 @@
 #   their own, <app>-handover: Flux's Kustomization of the app depends on it
 #   (handoverFor: backends/gitops/flux/app.nix), and without GitOps the
 #   master writes the app's manifest once its takeover is done
-#   (modules/nixos/cluster/bootstrap.nix).
+#   (modules/nixos/cluster/bootstrap/manifests.nix).
 # - running natively: its retire step, next to its native objects
 #   (native-apps.nix): its kept claims and a Job handing their data over.
 {

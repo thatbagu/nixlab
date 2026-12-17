@@ -4,7 +4,7 @@
 # the app's claims and, while it runs on Kubernetes, the takeover as a Job
 # that runs before the app's workload exists (a sync wave of its own: Argo
 # CD's within the app, Flux's dependsOn; without GitOps the master holds the
-# app's manifest back: modules/nixos/cluster/bootstrap.nix); once it runs
+# app's manifest back: modules/nixos/cluster/bootstrap/manifests.nix); once it runs
 # natively, the retire step as a Job next to its kept claims. Nothing in the
 # app's own pods. (The node's side: modules/nixos/native/apps.)
 {
