@@ -130,32 +130,53 @@ in
       lib.mkIf config.services.vaultwarden.enable {
         # The same release as the image (version, webVaultVersion above):
         # nixpkgs' own vaultwarden and its webvault lag behind it.
-        services.vaultwarden = {
-          package = pkgs.vaultwarden.overrideAttrs (old: {
-            inherit version;
-            src = pkgs.fetchFromGitHub {
+        services.vaultwarden =
+          let
+            serverSrc = pkgs.fetchFromGitHub {
               owner = "dani-garcia";
               repo = "vaultwarden";
               tag = version;
               hash = "sha256-7r4vTThc98coMIOxPA61X/A8pLiAfPVJxJlWQY8yELw=";
             };
-            cargoHash = "sha256-onyxPAt3bVsF9Zj0Z+rnXoUA0NQLabYxxGqzhnVHz/E=";
-            # 1.37.5 links zstd (nixpkgs' own fix for it, after the
-            # version bump): not in the pinned nixpkgs' buildInputs yet.
-            buildInputs = old.buildInputs ++ [ pkgs.zstd ];
-          });
-          webVaultPackage = pkgs.vaultwarden.webvault.overrideAttrs (_: {
-            version = webVaultVersion;
-            src = pkgs.fetchFromGitHub {
+            webVaultSrc = pkgs.fetchFromGitHub {
               owner = "vaultwarden";
               repo = "vw_web_builds";
               tag = "v${webVaultVersion}";
               hash = "sha256-CIKhdCQwx1zS8rkOtZoG9WDxtweSmrCNL6HfZXi+mM8=";
             };
-            npmDepsFetcherVersion = 2;
-            npmDepsHash = "sha256-NBhII5HySIkv0bCeWjH6MknX5NMp11Gwno7RnfCKgjc=";
-          });
-        };
+          in
+          {
+            package = pkgs.vaultwarden.overrideAttrs (old: {
+              inherit version;
+              src = serverSrc;
+              # cargoDeps given directly (not cargoHash alone): its default
+              # vendors the *original* cargoHash (nixpkgs' own, bound once
+              # when the pinned nixpkgs' vaultwarden was built), not this
+              # one, so left alone it mismatches the new source.
+              cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
+                pname = "vaultwarden";
+                inherit version;
+                src = serverSrc;
+                hash = "sha256-onyxPAt3bVsF9Zj0Z+rnXoUA0NQLabYxxGqzhnVHz/E=";
+              };
+              # 1.37.5 links zstd (nixpkgs' own fix for it, after the
+              # version bump): not in the pinned nixpkgs' buildInputs yet.
+              buildInputs = old.buildInputs ++ [ pkgs.zstd ];
+            });
+            webVaultPackage = pkgs.vaultwarden.webvault.overrideAttrs (_: {
+              version = webVaultVersion;
+              src = webVaultSrc;
+              npmDepsFetcherVersion = 2;
+              # npmDeps given directly, for the same reason as cargoDeps
+              # above (its default would vendor the original npmDepsHash).
+              npmDeps = pkgs.fetchNpmDeps {
+                name = "vaultwarden-webvault-${webVaultVersion}-npm-deps";
+                src = webVaultSrc;
+                fetcherVersion = 2;
+                hash = "sha256-NBhII5HySIkv0bCeWjH6MknX5NMp11Gwno7RnfCKgjc=";
+              };
+            });
+          };
         systemd.services.vaultwarden.serviceConfig = {
           StateDirectory = lib.mkForce "vaultwarden";
           ExecStartPre = [

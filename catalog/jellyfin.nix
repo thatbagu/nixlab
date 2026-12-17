@@ -183,28 +183,38 @@ in
         # The same release as the image (version above): its web client
         # (jellyfin-web) swapped in first, matching, then jellyfin itself.
         services.jellyfin.package =
-          (pkgs.jellyfin.override {
-            jellyfin-web = pkgs.jellyfin-web.overrideAttrs (_: {
+          let
+            webSrc = pkgs.fetchFromGitHub {
+              owner = "jellyfin";
+              repo = "jellyfin-web";
+              tag = "v${version}";
+              hash = "sha256-3Gyg0eSbOXO0wgdgzuOtD8nDmSM37z7Bc0fKcbo9ffA=";
+            };
+            jellyfinWeb = pkgs.jellyfin-web.overrideAttrs (_: {
               inherit version;
-              src = pkgs.fetchFromGitHub {
-                owner = "jellyfin";
-                repo = "jellyfin-web";
-                tag = "v${version}";
-                hash = "sha256-3Gyg0eSbOXO0wgdgzuOtD8nDmSM37z7Bc0fKcbo9ffA=";
+              src = webSrc;
+              # npmDeps given directly (not npmDepsHash alone): its default
+              # would vendor the pinned nixpkgs' own npmDepsHash against
+              # this newer source, which mismatches; it would also force
+              # jellyfin-web's own assert on the *original* jellyfin
+              # argument's version (nixpkgs', not this override's).
+              npmDeps = pkgs.fetchNpmDeps {
+                name = "jellyfin-web-${version}-npm-deps";
+                src = webSrc;
+                hash = "sha256-4kZo50xY/SvjpHToeIt0E91yeM7ab6Q6XtBMU5zSrF4=";
               };
-              npmDepsHash = "sha256-4kZo50xY/SvjpHToeIt0E91yeM7ab6Q6XtBMU5zSrF4=";
             });
-          }).overrideAttrs
-            (_: {
-              inherit version;
-              src = pkgs.fetchFromGitHub {
-                owner = "jellyfin";
-                repo = "jellyfin";
-                tag = "v${version}";
-                hash = "sha256-HCs4ZsutVoVH+bBZANjpPeMyV8e63Yemjg9DSr0R9zg=";
-              };
-              nugetDeps = ./jellyfin-nuget-deps.json;
-            });
+          in
+          (pkgs.jellyfin.override { jellyfin-web = jellyfinWeb; }).overrideAttrs (_: {
+            inherit version;
+            src = pkgs.fetchFromGitHub {
+              owner = "jellyfin";
+              repo = "jellyfin";
+              tag = "v${version}";
+              hash = "sha256-HCs4ZsutVoVH+bBZANjpPeMyV8e63Yemjg9DSr0R9zg=";
+            };
+            nugetDeps = ./jellyfin-nuget-deps.json;
+          });
         systemd.services.jellyfin.path = [
           pkgs.curl
           pkgs.coreutils

@@ -157,16 +157,26 @@ in
       lib.mkIf cfg.enable {
         # The same release as the image (version above): nixpkgs' own
         # uptime-kuma lags behind it.
-        services.uptime-kuma.package = pkgs.uptime-kuma.overrideAttrs (_: {
-          inherit version;
-          src = pkgs.fetchFromGitHub {
-            owner = "louislam";
-            repo = "uptime-kuma";
-            tag = version;
-            hash = "sha256-4pmSkrEa4YdIyNuxfY1umt1QKYqpQX3O7ZUEqH1f6ws=";
-          };
-          npmDepsHash = "sha256-zwTMcKE9H6uQYtBhsPgjoi00NQ4rzj2o3DRtVI3OQbo=";
-        });
+        services.uptime-kuma.package =
+          let
+            src = pkgs.fetchFromGitHub {
+              owner = "louislam";
+              repo = "uptime-kuma";
+              tag = version;
+              hash = "sha256-4pmSkrEa4YdIyNuxfY1umt1QKYqpQX3O7ZUEqH1f6ws=";
+            };
+          in
+          pkgs.uptime-kuma.overrideAttrs (_: {
+            inherit version src;
+            # npmDeps given directly (not npmDepsHash alone): its default
+            # would vendor the pinned nixpkgs' own npmDepsHash against this
+            # newer source, which mismatches.
+            npmDeps = pkgs.fetchNpmDeps {
+              name = "uptime-kuma-${version}-npm-deps";
+              inherit src;
+              hash = "sha256-zwTMcKE9H6uQYtBhsPgjoi00NQ4rzj2o3DRtVI3OQbo=";
+            };
+          });
         systemd.services.uptime-kuma.serviceConfig = {
           LoadCredential = [ "admin-password:${app.secretFiles.admin-account.password}" ];
           ExecStartPre = [
