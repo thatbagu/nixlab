@@ -1,11 +1,11 @@
 # Everything `nix flake check` tests, in Nix. This file only puts it together:
-#   labs.nix   the test labs (a fake homelab and its variants) and their helpers
+#   labs/      the test labs (a fake homelab and its variants) and their helpers
 #   lib.nix    tests as data (VM and sandbox tests), and expect/is for assertions
 #   unit/      every check that doesn't boot a VM, one file per area
 #   vm/        the NixOS VM tests (vm/default.nix registers them)
 #   generate/  tests derived from definitions, and the index of what tests
 #              what (lib.testIndex; index.nix: the hand-written checks')
-# A test file is a function of the names it needs, from labs.nix, lib.nix and
+# A test file is a function of the names it needs, from labs/, lib.nix and
 # the flake (pkgs, lib, mkTestLab, labs, expect, is, callTest, ...), and
 # returns checks by name. A file added to unit/ is picked up by itself.
 # Returns { checks; index; coverage; unmapped; } (flake.nix: checks, and
@@ -21,7 +21,7 @@
 let
   inherit (pkgs) lib;
   testLib = import ./lib.nix { inherit pkgs; };
-  testLabs = import ./labs.nix {
+  testLabs = import ./labs {
     inherit
       pkgs
       mkNixlab
