@@ -334,7 +334,9 @@ in
                 HOST = "0.0.0.0";
                 PORT = "3001";
                 UPTIME_KUMA_DB_TYPE = "sqlite";
-                version = "2.5.13";
+                # The version moves with every image bump (version.follows = "image"):
+                # the generic check below already compares both sides.
+                version = checked.uptime-kuma.kubernetes.version;
                 listen = "0.0.0.0";
                 dataDir = "/app/data";
                 adminSetup = "closed";
