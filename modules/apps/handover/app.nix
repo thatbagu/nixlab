@@ -7,12 +7,16 @@
 # app's manifest back: modules/nixos/cluster/bootstrap.nix); once it runs
 # natively, the retire step as a Job next to its kept claims. Nothing in the
 # app's own pods. (The node's side: modules/nixos/native/apps.)
-{ lib, vars }:
+{
+  lib,
+  vars,
+  images,
+  names,
+}:
 
 let
-  h = import ./default.nix { inherit lib; };
-  inherit (import ../../../lib/images.nix { inherit lib; }) images;
-  inherit (import ../../../lib/names.nix { inherit lib; }) dnsLabel;
+  h = import ./default.nix { inherit lib names; };
+  inherit (names) dnsLabel;
   repo = vars.backups.appsRepository;
   # A name made from an object's spec: a changed one is a new object (a
   # Job's spec can't change).

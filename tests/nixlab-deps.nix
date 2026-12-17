@@ -10,17 +10,19 @@
 
 let
   core = import ../modules/core { inherit lib; };
+  names = import ../lib/names.nix { inherit lib; };
 in
 {
   inherit core;
-  handover = import ../modules/apps/handover { inherit lib; };
+  handover = import ../modules/apps/handover { inherit lib names; };
   interfaces = import ../modules/interfaces.nix { inherit lib core; };
   # lib/apps' handover (modules/apps/handover/app.nix): only when you have
   # userVars (its `vars` argument).
   appHandoverFor =
     userVars:
     import ../modules/apps/handover/app.nix {
-      inherit lib;
+      inherit lib names;
+      inherit (import ../lib/images.nix { inherit lib; }) images;
       vars = userVars._nixlab.derived;
     };
 }

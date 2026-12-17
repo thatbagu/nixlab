@@ -75,7 +75,10 @@
             nixlab = import ./lib {
               inherit (pkgs) lib;
               inherit extraCatalog;
-              handover = import ./modules/apps/handover { inherit (pkgs) lib; };
+              handover = import ./modules/apps/handover {
+                inherit (pkgs) lib;
+                names = import ./lib/names.nix { inherit (pkgs) lib; };
+              };
               interfaces = import ./modules/interfaces.nix {
                 inherit (pkgs) lib;
                 core = import ./modules/core { inherit (pkgs) lib; };
@@ -177,7 +180,10 @@
             inherit pkgs;
             nixlab = import ./lib {
               inherit (pkgs) lib;
-              handover = import ./modules/apps/handover { inherit (pkgs) lib; };
+              handover = import ./modules/apps/handover {
+                inherit (pkgs) lib;
+                names = import ./lib/names.nix { inherit (pkgs) lib; };
+              };
               interfaces = import ./modules/interfaces.nix {
                 inherit (pkgs) lib;
                 core = import ./modules/core { inherit (pkgs) lib; };
