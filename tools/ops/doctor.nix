@@ -147,7 +147,7 @@ mkTool {
     ${lib.optionalString (vars.cloudflare.enable && vars.domain == "yourdomain.example.com")
       ''bad "domain is still the template's example (yourdomain.example.com), with Cloudflare on" "your domain on Cloudflare in vars.nix, or cloudflare.enable = false with domain = \"home.arpa\""''
     }
-    # Settings a release renamed or removed (tools/data/migrations.nix).
+    # Settings a release renamed or removed (tools/migrations.nix).
     migrations() { nix-instantiate --eval --strict --json ${../data/migrations.nix} --arg path "$PWD/$1" 2>/dev/null; }
     if found=$(migrations ${varsPath}); then
       while IFS=$'\t' read -r auto message how; do
@@ -158,7 +158,7 @@ mkTool {
       echo "  · couldn't read ${varsPath} on its own to look for settings from older releases"
     fi
     # Your own catalog entries still written with native.state, stateMap or
-    # noBackup (tools/data/catalog-migrate.nix): one with exactly one volume,
+    # noBackup (tools/catalog-migrate.nix): one with exactly one volume,
     # written literally, doctor --fix rewrites as volumes; the rest it
     # names, for you to change by hand.
     catalogFiles() {

@@ -213,7 +213,7 @@ repo_root() {
 }
 
 # --- start: your first lab ----------------------------------------------------
-# The wizard is nixlab start (tools/install/start.nix), in the Linux world. This part
+# The wizard is nixlab start (tools/start.nix), in the Linux world. This part
 # does what only this computer can: the repo's folder, the USB stick, and on
 # macOS your network and mDNS, which the Linux VM can't see.
 

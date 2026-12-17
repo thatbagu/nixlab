@@ -450,7 +450,7 @@ mkTool {
         | with_entries(select(.key as $k | any($k8s[]; . == $k) | not))' <<<"$raw")
     }
     is_node_secret() { load_nodes && jq -e --arg k "$1" 'has($k)' <<<"$nodes" >/dev/null; }
-    # How one is made (tools/nodes/node-secrets.nix): by its name, else its prefix.
+    # How one is made (tools/node-secrets.nix): by its name, else its prefix.
     node_kind() {
       jq -c --arg k "$1" '.kinds[$k] // ([.prefixes | to_entries[] | select(.key as $p | $k | startswith($p)) | .value][0])
         // { about: "declared by your config (sops.secrets): nixlab secrets set \($k)" }' "$NODE_INFO"
