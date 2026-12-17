@@ -1016,6 +1016,7 @@ in
     lib.mapAttrsToList (
       name: a:
       cat.volumeErrors name
+      ++ cat.versionErrors name
       ++ formErrorsOf name a
       ++ ssoErrorsOf name a
       ++ moveErrorsOf name a

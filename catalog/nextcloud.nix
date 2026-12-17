@@ -5,16 +5,30 @@ let
   # the chart's image pinned to the same release (parity.version): a newer
   # image migrates its database forward, and an older one then refuses it
   # (docs/catalog-entries.md's Forgejo note: a runtime switch back would be
-  # one-way). Keep in step with nixpkgs: when nextcloud33's version
-  # changes, update this and pins/default.nix's images.nextcloud together
-  # (nothing does it for you).
-  nextcloudVersion = "33.0.3";
+  # one-way). Read from its image's tag (pins/default.nix images.nextcloud),
+  # which follows nixpkgs (`version` below): `nix run .#fix` moves it with
+  # nextcloud33, Renovate doesn't.
+  nextcloudVersion = lib.removeSuffix "-${flavor}" (
+    lib.pipe images.nextcloud [
+      (lib.splitString "@")
+      lib.head
+      (lib.splitString ":")
+      lib.last
+    ]
+  );
   # The chart's own flavor suffix (library/nextcloud's apache tag): kept
   # off the version everywhere else (nixpkgs', parity's) so the two stay
   # comparable.
   flavor = "apache";
 in
 {
+  # nixpkgs' nextcloud33 is the source of truth: the image's tag is its
+  # version + "-apache" (set by `nix run .#fix`, never bumped by Renovate).
+  version = {
+    follows = "nixpkgs";
+    package = "nextcloud33";
+    tagSuffix = "-${flavor}";
+  };
   meta = {
     category = "Files";
     description = "Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account \"admin\" is for emergencies (single sign-on signs VPN users in): its password is `nixlab secrets get nextcloud_admin_account_password`.";

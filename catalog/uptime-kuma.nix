@@ -2,13 +2,9 @@
 
 let
   port = 3001;
-  # Native follows the image (pins/default.nix images.uptime-kuma,
-  # Renovate's own): nixpkgs' uptime-kuma lags behind it, so its package is
-  # overridden below (native.extra) to the same release. version follows
-  # the image's tag on its own ("-slim" dropped: nixpkgs builds it from
-  # source, no such flavor); what doesn't follow on its own is npmDepsHash
-  # below (nix can't be computed here; a build after a bump fails with
-  # "got: sha256-...", pasted in to fix it).
+  # Its release, as its image's tag says ("-slim" dropped: nixpkgs builds it
+  # from source, no such flavor): native follows the image (`version`
+  # below), so both sides run this one.
   version = lib.removeSuffix "-slim" (
     lib.pipe images.uptime-kuma [
       (lib.splitString "@")
@@ -126,6 +122,32 @@ let
   noSlash = lib.removeSuffix "/";
 in
 {
+  # The image is the source of truth (Renovate bumps its tag): nixpkgs'
+  # uptime-kuma lags behind it, so natively its package is overridden to the
+  # same release (app.nativePackage), from its GitHub tag, by the hashes
+  # `nix run .#fix` writes (pins/lock.json native.uptime-kuma).
+  version = {
+    follows = "image";
+    tagSuffix = "-slim";
+    sources.uptime-kuma = {
+      owner = "louislam";
+      repo = "uptime-kuma";
+      npm = true;
+    };
+    override =
+      {
+        pkgs,
+        version,
+        sources,
+      }:
+      # npmDeps given directly (not npmDepsHash alone): its default would
+      # vendor the pinned nixpkgs' own npmDepsHash against this newer
+      # source, which mismatches.
+      pkgs.uptime-kuma.overrideAttrs (_: {
+        inherit version;
+        inherit (sources.uptime-kuma) src npmDeps;
+      });
+  };
   meta = {
     category = "Monitoring";
     description = "Watch your sites and services, with notifications when one goes down. Its account \"admin\" is made at its first start: its password is `nixlab secrets get uptime_kuma_admin_account_password` (change it in its settings after, if you like).";
@@ -157,26 +179,7 @@ in
       lib.mkIf cfg.enable {
         # The same release as the image (version above): nixpkgs' own
         # uptime-kuma lags behind it.
-        services.uptime-kuma.package =
-          let
-            src = pkgs.fetchFromGitHub {
-              owner = "louislam";
-              repo = "uptime-kuma";
-              tag = version;
-              hash = "sha256-4pmSkrEa4YdIyNuxfY1umt1QKYqpQX3O7ZUEqH1f6ws=";
-            };
-          in
-          pkgs.uptime-kuma.overrideAttrs (_: {
-            inherit version src;
-            # npmDeps given directly (not npmDepsHash alone): its default
-            # would vendor the pinned nixpkgs' own npmDepsHash against this
-            # newer source, which mismatches.
-            npmDeps = pkgs.fetchNpmDeps {
-              name = "uptime-kuma-${version}-npm-deps";
-              inherit src;
-              hash = "sha256-zwTMcKE9H6uQYtBhsPgjoi00NQ4rzj2o3DRtVI3OQbo=";
-            };
-          });
+        services.uptime-kuma.package = app.nativePackage pkgs;
         systemd.services.uptime-kuma.serviceConfig = {
           LoadCredential = [ "admin-password:${app.secretFiles.admin-account.password}" ];
           ExecStartPre = [
@@ -281,7 +284,7 @@ in
       // {
         # Both sides the same release (version above, "-slim" aside: the
         # image's own flavor, not a different Uptime Kuma). A mismatch
-        # here means the native override (native.extra) and the image
+        # here means the native override (version.override) and the image
         # drifted apart.
         inherit (config.services.uptime-kuma.package) version;
         listen = listenOf env;

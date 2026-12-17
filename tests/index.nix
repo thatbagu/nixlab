@@ -68,6 +68,11 @@ in
       "tests/catalog/"
     ];
   };
+  # Each entry with a version (which side follows which).
+  catalog-versions = {
+    definitions = allWith "version";
+    sources = [ "tests/unit/catalog.nix" ];
+  };
   catalog-units = {
     definitions = allWith "native";
     sources = [ "tests/unit/catalog.nix" ];

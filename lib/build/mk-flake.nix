@@ -127,6 +127,14 @@ in
   ) lab.nixosConfigurations
   // tools;
 
+  # What `nix run .#fix` reads and builds to keep each catalog entry's
+  # native package and image on one release (versions.nix): nixlab's
+  # entries and yours, by your pins over nixlab's.
+  legacyPackages.${system}.nixlabVersions = import ./versions.nix {
+    inherit (lab.nixlabLib) catalog;
+    inherit pkgs;
+  };
+
   # `nix fmt`: your repo's Nix in nixfmt's style (the official one, RFC 166).
   formatter.${system} = pkgs.nixfmt-tree;
 

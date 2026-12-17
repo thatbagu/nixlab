@@ -2,13 +2,12 @@
 
 let
   port = 8222;
-  # The image follows nixpkgs, not the other way: Vaultwarden's newer
-  # releases need a newer rustc than nixpkgs has, so native stays on
-  # nixpkgs' own vaultwarden (services.vaultwarden.package, unmodified)
-  # and the image (pins/default.nix images.vaultwarden) is pinned to the
-  # same release instead, read here from its tag (parity.version below;
-  # a mismatch, from either side moving on its own, turns catalog-parity
-  # red).
+  # The image follows nixpkgs, not the other way (`version` below):
+  # Vaultwarden's newer releases can need a newer rustc than nixpkgs has, so
+  # native stays on nixpkgs' own vaultwarden (services.vaultwarden.package,
+  # unmodified) and `nix run .#fix` pins the image (pins/default.nix
+  # images.vaultwarden) to the same release, read here from its tag
+  # (parity.version below; a mismatch turns catalog-parity red).
   imageVersion = lib.pipe images.vaultwarden [
     (lib.splitString "@")
     lib.head
@@ -72,6 +71,9 @@ let
   sharedOf = c: lib.mapAttrs (_: str) (lib.filterAttrs (n: v: lib.elem n shared && v != null) c);
 in
 {
+  # nixpkgs' vaultwarden is the source of truth (the default): the image's
+  # tag is its version (set by `nix run .#fix`, never bumped by Renovate).
+  version.follows = "nixpkgs";
   meta = {
     category = "Security";
     description = "Password manager, compatible with the Bitwarden apps.";

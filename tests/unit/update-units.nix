@@ -28,7 +28,13 @@ let
       index = pinOwners.definitions { inherit decisions catalogDirs; };
       text = builtins.readFile config;
       expected = units.withBlock text (
-        units.renovateBlock (units.renovateRules { inherit decisions index; })
+        units.renovateBlock (
+          units.renovateRules { inherit decisions index; }
+          ++ units.followRules {
+            inherit decisions;
+            followers = pinOwners.followers { inherit decisions catalogDirs; };
+          }
+        )
       );
     in
     if expected == null then
@@ -237,5 +243,43 @@ in
     (is (missing == [ ]) "Renovate: no owned pin left out: ${builtins.toJSON missing}")
     (is (stale == [ ]) "lib/pin-owners.nix's platform map names only pins there are: ${toString stale}")
     (is bites "the renovate-groups check finds a stale group and missing markers")
+    # The images that follow nixpkgs: their version never bumped by Renovate.
+    (is
+      (
+        lib.sort lib.lessThan (pinOwners.followers nixlab) == [
+          "forgejo"
+          "nextcloud"
+          "vaultwarden"
+        ]
+      )
+      "the images whose catalog entry follows nixpkgs (version.follows) are Forgejo's, Nextcloud's and Vaultwarden's"
+    )
+    (is
+      (
+        units.followRules {
+          decisions = fake;
+          followers = [
+            "vaultwarden"
+            "test-alpine"
+          ];
+        } == [
+          {
+            matchDepNames = [ "docker.io/vaultwarden/server" ];
+            matchUpdateTypes = [
+              "major"
+              "minor"
+              "patch"
+            ];
+            enabled = false;
+          }
+        ]
+        &&
+          units.followRules {
+            decisions = fake;
+            followers = [ ];
+          } == [ ]
+      )
+      "Renovate: an image following nixpkgs gets no new versions (only digests), one without a digest isn't read"
+    )
   ];
 }

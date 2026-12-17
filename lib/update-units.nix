@@ -104,6 +104,31 @@ let
     in
     lib.concatMap rulesOf (lib.attrNames index);
 
+  # Renovate never bumps the version of an image that follows its nixpkgs
+  # package (followers: lib/pin-owners.nix followers): `nix run .#fix` sets
+  # its tag to the package's version. Its digest for that tag still moves.
+  # After the groups (a later rule wins).
+  followRules =
+    { decisions, followers }:
+    let
+      deps = lib.unique (
+        lib.sort lib.lessThan (
+          map (n: imageDep (refOf decisions.images.${n})) (
+            lib.filter (n: lib.hasInfix "@sha256:" (refOf (decisions.images.${n} or ""))) followers
+          )
+        )
+      );
+    in
+    lib.optional (deps != [ ]) {
+      matchDepNames = deps;
+      matchUpdateTypes = [
+        "major"
+        "minor"
+        "patch"
+      ];
+      enabled = false;
+    };
+
   # The lines renovate.json5 has between the markers (in its packageRules),
   # in its style: JSON5, one rule a block, indented four spaces.
   markers = {
@@ -127,6 +152,7 @@ let
         "matchDatasources"
         "matchDepNames"
         "matchUpdateTypes"
+        "enabled"
       ];
       rule =
         r:
@@ -162,6 +188,7 @@ in
     imageDep
     releaseDep
     renovateRules
+    followRules
     renovateBlock
     markers
     withBlock

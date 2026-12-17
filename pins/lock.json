@@ -345,6 +345,30 @@
       "image": "docker.io/longhornio/csi-attacher:v4.13.0"
     }
   },
+  "native": {
+    "jellyfin": {
+      "sources": {
+        "jellyfin": {
+          "nugetDeps": "pins/nuget/jellyfin.jellyfin.json",
+          "src": "sha256-HCs4ZsutVoVH+bBZANjpPeMyV8e63Yemjg9DSr0R9zg="
+        },
+        "jellyfin-web": {
+          "npmDeps": "sha256-4kZo50xY/SvjpHToeIt0E91yeM7ab6Q6XtBMU5zSrF4=",
+          "src": "sha256-3Gyg0eSbOXO0wgdgzuOtD8nDmSM37z7Bc0fKcbo9ffA="
+        }
+      },
+      "version": "10.11.11"
+    },
+    "uptime-kuma": {
+      "sources": {
+        "uptime-kuma": {
+          "npmDeps": "sha256-zwTMcKE9H6uQYtBhsPgjoi00NQ4rzj2o3DRtVI3OQbo=",
+          "src": "sha256-4pmSkrEa4YdIyNuxfY1umt1QKYqpQX3O7ZUEqH1f6ws="
+        }
+      },
+      "version": "2.5.13"
+    }
+  },
   "releases": {
     "gateway-api": {
       "hash": "sha256-TiYCxMvhr7w5TYb0rGUi4aUmOwETO7oeQKbRpUnnU6E=",

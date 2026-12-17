@@ -293,21 +293,22 @@
       matchDepNames: ["lscr.io/linuxserver/wireguard"],
       matchUpdateTypes: ["minor", "patch"],
     },
-    // END nixlab update groups
-    // catalog/forgejo.nix's chart image.tag and catalog/vaultwarden.nix's
-    // images.vaultwarden both follow nixpkgs' own package version by hand
-    // (parity.version, tests/unit/catalog.nix's catalog-parity, checks
-    // the two stay in step), not Renovate: a version or major update here
-    // would move the image ahead of nixpkgs on its own (Vaultwarden's
-    // newer releases need a newer rustc than nixpkgs has; Forgejo's chart
-    // isn't bumped from pins/default.nix at all, its version is the
-    // catalog entry's own forgejoVersion). Bump both by hand, together
-    // with nixpkgs. Digest updates for the same tag (security fixes) still
-    // go through.
     {
-      matchDepNames: ["code.forgejo.org/forgejo/forgejo", "docker.io/vaultwarden/server"],
+      matchDepNames: ["code.forgejo.org/forgejo/forgejo", "docker.io/library/nextcloud", "docker.io/vaultwarden/server"],
       matchUpdateTypes: ["major", "minor", "patch"],
       enabled: false,
+    },
+    // END nixlab update groups
+    // Digest-only updates (a tag's new build, usually security fixes:
+    // haproxy, nginx, postgres, ...) come together once a week, in one pull
+    // request, instead of one each as they're published. They still merge
+    // by themselves once CI passes (the preset's automerge).
+    {
+      groupName: "weekly digests",
+      groupSlug: "weekly-digests",
+      matchDatasources: ["docker"],
+      matchUpdateTypes: ["digest"],
+      schedule: ["before 6am on monday"],
     },
   ],
 }

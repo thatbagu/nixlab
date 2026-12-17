@@ -394,6 +394,9 @@ let
 in
 {
   inherit nixidyEnvs nixidyEnv extraCatalog;
+  # The shared library as this lab has it (its catalog with your entries,
+  # your pins over nixlab's).
+  inherit nixlabLib;
   # The catalog's apps, evaluated once (the tools' app data: apps-data.nix).
   inherit catalogApps;
   # Every vars.nix mistake, as the build lists them (for the tests: each

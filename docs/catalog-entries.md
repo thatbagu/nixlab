@@ -45,6 +45,7 @@ A NixOS image runs real systemd without privileges, so a unit can't use what nee
 | `volumes` | Its data, one volume each: `volumes.<name> = { size; native; kubernetes ? native; backup ? true; }` (below). An app with only one side only needs that side's path. |
 | `move` | For data that isn't the same files on both sides (below). |
 | `parity` | The defaults both sides must agree on (below). |
+| `version` | Which side's version is the source of truth, `follows = "nixpkgs"` (the default) or `"image"`, kept in step by `nix run .#fix` (below). Optional. |
 
 An entry can also be a function `{ lib, ... }: { ... }`, for `lib.mkOption` and the like. It gets what it asks for of `lib` and `images` (the pinned images, `images.<name>`), so `{ lib, images, ... }:` works too.
 
@@ -116,6 +117,46 @@ parity = {
 ```
 
 `config` is the NixOS configuration, `k` the Kubernetes side as nixlab maps it (`k.args`: the `nixlab.webApp` or `nixlab.chartApp` arguments, a chart's final `values` among them). The `catalog-parity` check evaluates both with the defaults and requires the two to be equal, and requires a `parity` of every entry with both sides. Put the security-relevant defaults in it.
+
+### Versions: which side follows which
+
+An entry with both a NixOS form and an image runs the same release on both: a database a newer release migrated may not open in an older one, so a runtime switch would be one-way. Its `version` says which side is the source of truth, and `nix run .#fix` moves the other one, in CI on every Renovate branch (the weekly `flake.lock` update among them), so nobody edits a version or a hash by hand:
+
+```nix
+# nixpkgs' package decides: its version is the image's tag.
+version = {
+  follows = "nixpkgs"; # the default
+  package = "forgejo-lts"; # its nixpkgs attribute (default: the entry's name)
+  tagSuffix = "-rootless"; # the tag is tagPrefix + version + tagSuffix
+};
+```
+
+With `follows = "nixpkgs"`, fix sets the image's tag (`pins/default.nix`, `images.<image>`, default the entry's name) to the package's version, with its digest, whenever nixpkgs moves; Renovate never bumps that image's version (the rule is generated into `renovate.json5` with the update groups), only its digest. Pick it when nixpkgs' package is current enough, or when nixpkgs can't build the newer release (Vaultwarden: a newer rustc).
+
+```nix
+# The image decides: the native package is overridden to its tag's version.
+version = {
+  follows = "image";
+  tagSuffix = "-slim";
+  sources.uptime-kuma = {
+    owner = "louislam"; # its GitHub repository, at tag tagPrefix + version
+    repo = "uptime-kuma";
+    npm = true; # also: cargo = true; nuget = true (.NET, one source at most)
+  };
+  override = { pkgs, version, sources }:
+    pkgs.uptime-kuma.overrideAttrs (_: {
+      inherit version;
+      inherit (sources.uptime-kuma) src npmDeps;
+    });
+};
+native.extra = app: { pkgs, ... }: {
+  services.uptime-kuma.package = app.nativePackage pkgs;
+};
+```
+
+With `follows = "image"`, Renovate bumps the image's tag, and fix computes everything the native package needs at that version: each source's `src` hash, its `npmDeps` and `cargoDeps` (`fetchNpmDeps`, `fetchCargoVendor`) into `pins/lock.json` (`native.<app>`), and its .NET dependencies into `pins/nuget/<app>.<source>.json` (from the package's own `fetch-deps`). `override` gets them as `sources.<source>.{src, npmDeps, cargoDeps, nugetDeps}` and returns the package at `version`; the NixOS form gets it as `app.nativePackage pkgs`. Pick it when nixpkgs lags behind the app's releases. A builder that reads a dependency before `mkDerivation` (`buildDotnetModule`'s `nugetDeps`) is overridden through it instead of `overrideAttrs`: `catalog/jellyfin.nix` is one.
+
+`parity` should still compare the version on both sides (`inherit (config.services.<app>.package) version;` natively, the image's tag on Kubernetes): `catalog-parity` checks they're equal, and `catalog-versions` checks fix has nothing left to do (an image behind nixpkgs, hashes missing for the image's version), naming `nix run .#fix`. An entry without a NixOS form, or without parity, has no version to follow: leave `version` out.
 
 ### volumes: the data on both sides
 

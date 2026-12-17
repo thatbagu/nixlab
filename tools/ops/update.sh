@@ -208,6 +208,104 @@ lock_pins() {
   return "$failed"
 }
 
+# --- versions: each catalog entry's two sides on one release -----------------
+
+# A fixed-output derivation's hash, from its build with a placeholder one
+# (lib.fakeHash, what lib/catalog.nix gives until the lock has it): nix
+# says the real one ("got: sha256-...").
+fod_hash() {
+  local out hash
+  if out=$(nix build --no-link "$1" 2>&1); then
+    echo "$1: built without a hash mismatch (it doesn't use a placeholder hash)" >&2
+    return 1
+  fi
+  hash=$(grep -oE 'got: +sha256-[A-Za-z0-9+/=]+' <<<"$out" | head -1 | awk '{ print $2 }')
+  [[ -n $hash ]] || { echo "$out" >&2; echo "$1: couldn't work out its hash" >&2; return 1; }
+  echo "$hash"
+}
+
+# An image follower's hashes (follow_versions): each of its sources' src,
+# and npmDeps or cargoDeps when it has them, into pins/lock.json, in order
+# (its dependencies are fetched from its source: that one first).
+# shellcheck disable=SC2016 # jq programs (lock_edit)
+source_hashes() {
+  local attr=$1 app=$2 sources=$3 s kind hash
+  while IFS=$'\t' read -r s kind; do
+    hash=$(fod_hash "$attr.native.\"$app\".sources.\"$s\".$kind" </dev/null) || return 1
+    lock_edit --arg a "$app" --arg s "$s" --arg k "$kind" --arg h "$hash" '.native[$a].sources[$s][$k] = $h' || return 1
+  done < <(jq -r 'to_entries[] | .key as $s | .value
+    | (["src"] + (if .npm then ["npmDeps"] else [] end) + (if .cargo then ["cargoDeps"] else [] end))[]
+    | [$s, .] | @tsv' <<<"$sources")
+}
+
+# Each catalog entry's native package and image on one release (its
+# `version`, lib/catalog.nix; the plan from the flake's
+# legacyPackages.x86_64-linux.nixlabVersions, lib/build/versions.nix):
+#   follows = "nixpkgs": the image's tag set to nixpkgs' package version
+#     (pins/default.nix, with its digest), when they differ;
+#   follows = "image": the native package's hashes at the image's version
+#     computed again (pins/lock.json native.<app>: each source's src,
+#     npmDeps, cargoDeps; pins/nuget/<app>.<source>.json: its .NET
+#     dependencies, from its package's fetch-deps), when the lock has none
+#     for that version.
+# No nixlabVersions (a flake without it): nothing to do.
+# shellcheck disable=SC2016 # jq programs (pins_edit, lock_edit)
+follow_versions() {
+  local attr=".#legacyPackages.x86_64-linux.nixlabVersions" has plan failed=0
+  local app image repo tag want version digest s file out sources
+  has=$(nix eval --json .#legacyPackages.x86_64-linux --apply 'p: p ? nixlabVersions' 2>/dev/null) || has=false
+  [[ $has == true ]] || return 0
+  echo "==> The catalog's versions (each app's native package and image on one release)" >&2
+  plan=$(nix eval --json "$attr.plan") || { echo "couldn't read the catalog's versions" >&2; return 1; }
+  # follows = "nixpkgs": the image's tag.
+  while IFS=$'\t' read -r app image repo tag want; do
+    [[ -n $app ]] || continue
+    if ! digest=$(crane digest "$repo:$want" </dev/null) || [[ $digest != sha256:* ]]; then
+      echo "$app: nixpkgs has $want, but its image $repo:$want isn't published (yet): left at $tag" >&2
+      failed=1
+      continue
+    fi
+    pins_edit --arg n "$image" --arg r "$repo:$want@$digest" \
+      '.images[$n] |= (if type == "object" then .ref = $r else $r end)' || { failed=1; continue; }
+    note "$app: image follows nixpkgs: $tag → $want"
+  done < <(jq -r 'to_entries[] | select(.value.follows == "nixpkgs" and .value.update)
+    | [.key, .value.image, .value.repo, .value.tag, .value.wantTag] | @tsv' <<<"$plan")
+  # follows = "image": the native package's hashes at the image's version.
+  while IFS=$'\t' read -r app version; do
+    [[ -n $app ]] || continue
+    echo "$app $version: its native package's hashes" >&2
+    # From nothing: each hash a placeholder until it's written below.
+    lock_edit --arg a "$app" --arg v "$version" '.native[$a] = { sources: {}, version: $v }' || { failed=1; continue; }
+    sources=$(jq -c --arg a "$app" '.[$a].sources' <<<"$plan")
+    if ! source_hashes "$attr" "$app" "$sources" </dev/null; then
+      echo "$app: its hashes couldn't be computed" >&2
+      failed=1
+      continue
+    fi
+    # Its .NET dependencies (after the hashes: fetch-deps builds what its
+    # package needs, its sources among them).
+    s=$(jq -r 'to_entries[] | select(.value.nuget) | .key' <<<"$sources" | head -1)
+    if [[ -n $s ]]; then
+      file="pins/nuget/$app.$s.json"
+      mkdir -p pins/nuget
+      if ! out=$(nix build --no-link --print-out-paths "$attr.native.\"$app\".package.fetch-deps" </dev/null) \
+        || ! "$out" "$PWD/$file" </dev/null >&2; then
+        echo "$app: its .NET dependencies couldn't be fetched" >&2
+        failed=1
+        continue
+      fi
+      lock_edit --arg a "$app" --arg s "$s" --arg f "$file" '.native[$a].sources[$s].nugetDeps = $f' || { failed=1; continue; }
+    fi
+    note "$app: native package follows its image: $version (its hashes)"
+  done < <(jq -r 'to_entries[] | select(.value.follows == "image" and .value.stale)
+    | [.key, .value.version] | @tsv' <<<"$plan")
+  # The lock's entries for apps that no longer follow their image: gone.
+  lock_edit --argjson p "$plan" '
+    if .native then .native |= with_entries(select(.key as $a | $p[$a].follows == "image")) else . end
+    | if .native == {} then del(.native) else . end' || failed=1
+  return "$failed"
+}
+
 # --- the charts' images (the nixlab repo) ------------------------------------
 
 # A pinned image's name: its repository's path (the registry and "library"
@@ -653,6 +751,9 @@ cherry_pick() {
 # What follows from the pins once they changed: pins/lock.json's hashes, and
 # in the nixlab repo the charts' images and the VM tests' images.
 regenerate() {
+  # A new nixpkgs (input:nixpkgs) moves the images that follow it (one it
+  # can't: the checks then say so, catalog-versions).
+  follow_versions || echo "warning: the catalog's versions couldn't all follow (above)" >&2
   lock_pins
   if [[ ${1:-} == charts ]]; then chart_images new; fi
   vm_images
@@ -779,6 +880,8 @@ fix() {
   if [[ -f $pinsFile ]]; then
     echo "==> $pinsFile in its layout, $lockFile" >&2
     pins_json | write_pins || failed=1
+    # Before the lock: an image's tag may move with nixpkgs.
+    follow_versions || failed=1
     lock_pins || failed=1
   fi
   # A new nixlab release in flake.nix (Renovate changes the tag): its entry
@@ -888,6 +991,7 @@ main() {
     _chart-images-new) chart_images new ;;
     _migrate) migrate ;;
     _image-tests) image_tests "${2:-HEAD}" ;;
+    _follow-versions) follow_versions ;;
     *) echo "usage: update [list | apply <unit id> | test <checks> | land <results dir> | vm-images | chart-images | fix]"$'\n'"  unit ids: update:<kind>/<app> (its chart in the same major, digests), version:<kind>/<app> (newer tags), major:<kind>/<app> (new majors), or a pin no app owns on its own (input:<name>, chart:<name>, image:<ref>, ...)" >&2; exit 2 ;;
   esac
 }
