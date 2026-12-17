@@ -1,7 +1,7 @@
 # Updates come one per app: everything a definition pins (its chart, the
 # chart's own images, its images, its releases) is one update, and a pin
 # nobody owns (or several share) is one on its own. The update tool
-# (tools/ops/update.sh) and Renovate (the groups `nix run .#fix` writes into
+# (tools/update.sh) and Renovate (the groups `nix run .#fix` writes into
 # renovate.json5) both group by this, so they make the same updates.
 #
 # index: "<kind>/<name>" -> { pins = { images; charts; releases; }; ... }
