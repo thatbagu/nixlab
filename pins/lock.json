@@ -184,10 +184,6 @@
       "hash": "sha256-jVvhoV9LNk8jjjYywxR5JyCtwyLFBeWKj25w9vLKqSU=",
       "image": "code.forgejo.org/forgejo/forgejo:15.0.1-rootless"
     },
-    "sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f": {
-      "hash": "sha256-dBh6VRIA2QVo8thC/g52Lh33Hl4VhZqrw4uG6RHYTno=",
-      "image": "docker.io/vaultwarden/server:1.37.5"
-    },
     "sha256:52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880": {
       "hash": "sha256-yo6PJwVclByt2UUTtSi8pZgQwEk4yDXESirLBBDa+y8=",
       "image": "quay.io/kiwigrid/k8s-sidecar:2.14.3"
@@ -307,6 +303,10 @@
     "sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290": {
       "hash": "sha256-uhunkl3fvEpNn6If4vvCxXQnNZfcYqjdWxX7NkD/pIs=",
       "image": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1"
+    },
+    "sha256:d626d04934cd1192ad8ced1adb975099fca78cec33ab467d2d3c923cde7f3b0c": {
+      "hash": "sha256-jRqEghC3Ech4a770UfNPPC52lSqLRyO/Ezvy45xsw0A=",
+      "image": "docker.io/vaultwarden/server:1.36.0"
     },
     "sha256:dbc46b5381ae47c5634a6ad16d7b4862191979b0ba4f4cfbdee85e5aa2fcd1e3": {
       "hash": "sha256-h0IbxOZoQ6Wh1LdRkPC5mkBdnjavgldi1cKcCzseJnA=",
@@ -438,7 +438,7 @@
     },
     "vm-catalog-vaultwarden": {
       "alpine": "docker.io/library/alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f",
-      "server": "docker.io/vaultwarden/server:1.37.5@sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f",
+      "server": "docker.io/vaultwarden/server:1.36.0@sha256:d626d04934cd1192ad8ced1adb975099fca78cec33ab467d2d3c923cde7f3b0c",
       "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
       "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
     },

@@ -2,6 +2,19 @@
 
 let
   port = 8222;
+  # The image follows nixpkgs, not the other way: Vaultwarden's newer
+  # releases need a newer rustc than nixpkgs has, so native stays on
+  # nixpkgs' own vaultwarden (services.vaultwarden.package, unmodified)
+  # and the image (pins/default.nix images.vaultwarden) is pinned to the
+  # same release instead, read here from its tag (parity.version below;
+  # a mismatch, from either side moving on its own, turns catalog-parity
+  # red).
+  imageVersion = lib.pipe images.vaultwarden [
+    (lib.splitString "@")
+    lib.head
+    (lib.splitString ":")
+    lib.last
+  ];
   # Its data: /var/lib/vaultwarden natively is /data in its image.
   data = {
     size = "1Gi";
@@ -156,6 +169,10 @@ in
       in
       sharedOf cfg.config
       // {
+        # The image follows this (imageVersion above): a mismatch means
+        # nixpkgs' vaultwarden and pins/default.nix's images.vaultwarden
+        # drifted apart.
+        inherit (cfg.package) version;
         # Where its data is, on Kubernetes' terms (its volume).
         dataFolder =
           if cfg.config.DATA_FOLDER == data.native then data.kubernetes else cfg.config.DATA_FOLDER;
@@ -182,6 +199,8 @@ in
       in
       sharedOf env
       // {
+        # The pinned image's own tag (imageVersion above).
+        version = imageVersion;
         dataFolder = env.DATA_FOLDER or "data";
         adminPage =
           if lib.any (n: (env.${n} or null) != null || (args.secretEnv or { }) ? ${n}) adminKeys then
