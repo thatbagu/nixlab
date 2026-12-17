@@ -19,21 +19,42 @@
 # firewall's input rules see it: a forward rule below keeps it to the lab's
 # own machines.)
 #
-# Split by concern into the sibling files below (each takes the same special
-# args and uses ./common.nix for the state they share: the apps running
-# here, their units, paths, backups, handover). (Native apps' own NixOS
-# modules are added by mkNixlab: modulesFor.)
-{ ... }:
+# Split by concern into the sibling files below, but kept as ONE NixOS
+# module (this one): each sibling is a plain function (not a module import)
+# that returns a config attrset, merged here with lib.mkMerge, the same way
+# this module's own mkMerge list worked before the split. That matters:
+# list/`lines`-typed options such as networking.firewall.extraInputRules or
+# environment.systemPackages, which other modules (e.g.
+# modules/nixos/native/{gateway,vpn,monitoring}) also define, concatenate
+# in the module system's import-graph order, not in textual order. Using
+# `imports` for the split would turn each sibling into its own graph node,
+# moving them (as a group) relative to those other modules and changing
+# that concatenation order, even though nothing here changed semantically.
+# Keeping this module whole (no `imports`) keeps its position in that graph
+# exactly as before. (Native apps' own NixOS modules are added by mkNixlab:
+# modulesFor.)
+args@{
+  lib,
+  nixlab,
+  config,
+  pkgs,
+  hostname,
+  nixidyEnv,
+  userVars,
+  derived,
+  secretsDir ? null,
+  ...
+}:
 
 {
-  imports = [
-    ./assertions.nix
-    ./containers.nix
-    ./routes.nix
-    ./volumes.nix
-    ./secrets.nix
-    ./monitoring.nix
-    ./backups.nix
-    ./handover.nix
+  config = lib.mkMerge [
+    (import ./assertions.nix args)
+    (import ./containers.nix args)
+    (import ./routes.nix args)
+    (import ./volumes.nix args)
+    (import ./secrets.nix args)
+    (import ./monitoring.nix args)
+    (import ./backups.nix args)
+    (import ./handover.nix args)
   ];
 }
