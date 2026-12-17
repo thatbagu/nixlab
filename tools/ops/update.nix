@@ -85,6 +85,7 @@ let
               follows = "image";
             };
           }
+          ++ units.digestRules
         );
       };
     }

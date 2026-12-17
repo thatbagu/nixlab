@@ -151,6 +151,20 @@ let
       automerge = true;
     };
 
+  # Digest-only updates (a tag's new build, usually security fixes) in one
+  # pull request a week instead of one each as they're published; they
+  # still merge by themselves once CI passes (the preset's automerge).
+  # Last: it wins over each app's group for its digests.
+  digestRules = [
+    {
+      groupName = "weekly digests";
+      groupSlug = "weekly-digests";
+      matchDatasources = [ "docker" ];
+      matchUpdateTypes = [ "digest" ];
+      schedule = [ "before 6am on monday" ];
+    }
+  ];
+
   # The lines renovate.json5 has between the markers (in its packageRules),
   # in its style: JSON5, one rule a block, indented four spaces.
   markers = {
@@ -174,6 +188,7 @@ let
         "matchDatasources"
         "matchDepNames"
         "matchUpdateTypes"
+        "schedule"
         "enabled"
         "automerge"
       ];
@@ -212,6 +227,7 @@ in
     releaseDep
     renovateRules
     followRules
+    digestRules
     renovateBlock
     markers
     withBlock

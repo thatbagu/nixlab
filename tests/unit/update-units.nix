@@ -38,6 +38,7 @@ let
               follows = "image";
             };
           }
+          ++ units.digestRules
         )
       );
     in
