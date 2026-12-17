@@ -212,10 +212,6 @@
       "hash": "sha256-d+jhLzccWPW2pT+IELzQ3dNhi33OeOh5KM8RZ4HMwKg=",
       "image": "docker.io/library/alpine:3.25"
     },
-    "sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67": {
-      "hash": "sha256-p4bsEyp/rmrbN/cwatXCpiRCa7gNEifEJOa0eaTS4V4=",
-      "image": "docker.io/library/postgres:17.12-alpine"
-    },
     "sha256:6f3b8b7ead4fb2d146b89503b5d244ee51dfa58316badee0fabbbca78c141438": {
       "hash": "sha256-ZTmop87D+8QTSjD11kIocevV1jSzo/J8760pdqj4cko=",
       "image": "quay.io/prometheus/prometheus:v3.17.0"
@@ -263,6 +259,10 @@
     "sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db": {
       "hash": "sha256-F9lEzgiYpriAIktSR1TB4D7hkfSCSzqRuYXevc7X9H0=",
       "image": "docker.io/jellyfin/jellyfin:10.11.11"
+    },
+    "sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428": {
+      "hash": "sha256-mSDd0b+yocfub53SsWTxLZ8CYQIoLYEzMIGGqaYFKlU=",
+      "image": "docker.io/library/postgres:17.12-alpine"
     },
     "sha256:b0cc5090889d57705acd69c5106492992e84560170ac3bec4a1cc8dd3fe83ca6": {
       "hash": "sha256-4NSQfj+z5CFxxAyisw0kKyoWZgPACYOq4/CgJ2XQrdY=",
@@ -426,7 +426,7 @@
     },
     "vm-catalog-nextcloud-chart": {
       "nextcloud": "docker.io/library/nextcloud:33.0.3-apache@sha256:92da6b0a45c52903fc4a4eed2e7274fd89ff3ef05f501299d9df810c804cc59b",
-      "postgres": "docker.io/library/postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67",
+      "postgres": "docker.io/library/postgres:17.12-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428",
       "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
       "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
     },
