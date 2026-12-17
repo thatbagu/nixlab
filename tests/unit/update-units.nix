@@ -33,6 +33,10 @@ let
           ++ units.followRules {
             inherit decisions;
             followers = pinOwners.followers { inherit decisions catalogDirs; };
+            imageFollowers = pinOwners.followers {
+              inherit decisions catalogDirs;
+              follows = "image";
+            };
           }
         )
       );
@@ -280,6 +284,30 @@ in
           } == [ ]
       )
       "Renovate: an image following nixpkgs gets no new versions (only digests), one without a digest isn't read"
+    )
+    (is
+      (
+        lib.sort lib.lessThan (pinOwners.followers (nixlab // { follows = "image"; })) == [
+          "jellyfin"
+          "uptime-kuma"
+        ]
+        &&
+          units.followRules {
+            decisions = fake;
+            followers = [ ];
+            imageFollowers = [ "vaultwarden" ];
+          } == [
+            {
+              matchDepNames = [ "docker.io/vaultwarden/server" ];
+              matchUpdateTypes = [
+                "minor"
+                "patch"
+              ];
+              automerge = true;
+            }
+          ]
+      )
+      "Renovate: an image its native package follows gets its new patch and minor versions merged by themselves (majors wait)"
     )
   ];
 }

@@ -14,5 +14,16 @@
   packageRules: [
     // BEGIN nixlab update groups: written by `nix run .#fix` (one update per app); don't edit
     // END nixlab update groups
+    // Digest-only updates (a tag's new build, usually security fixes) come
+    // together once a week, in one pull request, instead of one each as
+    // they're published. They still merge by themselves once CI passes
+    // (the preset's automerge).
+    {
+      groupName: "weekly digests",
+      groupSlug: "weekly-digests",
+      matchDatasources: ["docker"],
+      matchUpdateTypes: ["digest"],
+      schedule: ["before 6am on monday"],
+    },
   ],
 }

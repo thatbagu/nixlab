@@ -107,17 +107,31 @@ let
   # Renovate never bumps the version of an image that follows its nixpkgs
   # package (followers: lib/pin-owners.nix followers): `nix run .#fix` sets
   # its tag to the package's version. Its digest for that tag still moves.
-  # After the groups (a later rule wins).
+  # An image whose native package follows it (imageFollowers: follows =
+  # "image") gets its new patch and minor versions merged by themselves:
+  # fix computes the native package's hashes on the branch
+  # (renovate-fix.yml), and the pull request merges only once every check
+  # passes on that commit (ci-ok, the app's VM test among them; before
+  # fix's commit, catalog-versions fails, so it can't merge early). New
+  # majors still wait for you. After the groups (a later rule wins).
   followRules =
-    { decisions, followers }:
+    {
+      decisions,
+      followers,
+      imageFollowers ? [ ],
+    }:
     let
-      deps = lib.unique (
-        lib.sort lib.lessThan (
-          map (n: imageDep (refOf decisions.images.${n})) (
-            lib.filter (n: lib.hasInfix "@sha256:" (refOf (decisions.images.${n} or ""))) followers
+      depsOf =
+        names:
+        lib.unique (
+          lib.sort lib.lessThan (
+            map (n: imageDep (refOf decisions.images.${n})) (
+              lib.filter (n: lib.hasInfix "@sha256:" (refOf (decisions.images.${n} or ""))) names
+            )
           )
-        )
-      );
+        );
+      deps = depsOf followers;
+      imageDeps = depsOf imageFollowers;
     in
     lib.optional (deps != [ ]) {
       matchDepNames = deps;
@@ -127,6 +141,14 @@ let
         "patch"
       ];
       enabled = false;
+    }
+    ++ lib.optional (imageDeps != [ ]) {
+      matchDepNames = imageDeps;
+      matchUpdateTypes = [
+        "minor"
+        "patch"
+      ];
+      automerge = true;
     };
 
   # The lines renovate.json5 has between the markers (in its packageRules),
@@ -153,6 +175,7 @@ let
         "matchDepNames"
         "matchUpdateTypes"
         "enabled"
+        "automerge"
       ];
       rule =
         r:

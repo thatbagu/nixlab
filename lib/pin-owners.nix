@@ -112,6 +112,9 @@ in
     {
       decisions,
       catalogDirs,
+      # Which side they follow: "nixpkgs" (the images Renovate mustn't bump)
+      # or "image" (those whose new versions merge by themselves).
+      follows ? "nixpkgs",
     }:
     let
       images = lib.mapAttrs (_: i: if builtins.isString i then i else i.ref or "") (
@@ -140,7 +143,7 @@ in
         let
           v = (call e).version or null;
         in
-        if builtins.isAttrs v && (v.follows or "nixpkgs") == "nixpkgs" then v.image or name else null;
+        if builtins.isAttrs v && (v.follows or "nixpkgs") == follows then v.image or name else null;
     in
     lib.filter (i: i != null && images ? ${i}) (lib.mapAttrsToList imageOf catalog);
 

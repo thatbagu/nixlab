@@ -298,6 +298,11 @@
       matchUpdateTypes: ["major", "minor", "patch"],
       enabled: false,
     },
+    {
+      matchDepNames: ["docker.io/jellyfin/jellyfin", "docker.io/louislam/uptime-kuma"],
+      matchUpdateTypes: ["minor", "patch"],
+      automerge: true,
+    },
     // END nixlab update groups
     // Digest-only updates (a tag's new build, usually security fixes:
     // haproxy, nginx, postgres, ...) come together once a week, in one pull

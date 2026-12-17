@@ -80,6 +80,10 @@ let
           ++ units.followRules {
             inherit decisions;
             followers = pinOwners.followers { inherit decisions catalogDirs; };
+            imageFollowers = pinOwners.followers {
+              inherit decisions catalogDirs;
+              follows = "image";
+            };
           }
         );
       };
