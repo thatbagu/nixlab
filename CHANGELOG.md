@@ -6,6 +6,10 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+## v0.37.0: catalog apps on Kubernetes, automatic version updates
+
+*Released 2026-12-17.*
+
 ### Upgrading
 - **Homelab repos using Renovate:** copy `.github/workflows/renovate-fix.yml` from nixlab's `template/` into your repo. On each Renovate branch it runs `nix run .#fix` (`pins/lock.json`, your update groups) and pushes what changed before the other checks, with the `RENOVATE_TOKEN` secret you already have (with the Renovate app, add that secret: a fine-grained token with Contents, Pull requests, Workflows and Issues read and write). Then add `postUpgradeTasks: { commands: [] },` to your `renovate.json5`, and remove `RENOVATE_ALLOWED_COMMANDS` from `.github/workflows/renovate.yml`. Until you do, nixlab's preset still runs the old fixup on self-hosted Renovate; that goes in a later release. Run `nix run .#fix` once too: it adds the update groups (one pull request per app) to your `renovate.json5`, or, if it already has `packageRules`, says which two lines to add there.
 - **Homelab repos with a `charts/` directory:** after updating, run `nix run .#fix` once: it moves each `charts/<repo>/<chart>/default.nix` into `pins/default.nix` (as `charts."<repo>/<chart>"`) and its hash into `pins/lock.json`, and deletes `charts/`. Until then `charts/` still works, with a warning, but Renovate no longer updates it.
