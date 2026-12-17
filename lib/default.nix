@@ -12,8 +12,9 @@
 #   images      the images nixlab runs, and yours (pins/default.nix), imageParts;
 #               hasImages, pinChartImages: a chart's objects' images by
 #               digest (images.nix)
-#   pins        files pinned verbatim in pins/: gatewayApiCrds, the Gateway
-#               API's standard install (pins/gateway-api.yaml)
+#   pins        gatewayApiCrds, the Gateway API's standard install, fetched
+#               by its pinned hash (pins/default.nix, pins/lock.json; never
+#               committed)
 #   leftovers   how nixlab marks what it made, to tidy up after (leftovers.nix)
 #   names, net, attrs, strings: generic helpers for names, addresses,
 #               attribute sets and strings (names.nix, net.nix, ...)
@@ -80,7 +81,18 @@ let
       images
       ;
   };
-  pins.gatewayApiCrds = builtins.readFile ../pins/gateway-api.yaml;
+  # The Gateway API's standard-channel install, by the hash pins/lock.json
+  # has for the release pinned in pins/default.nix (releases.gateway-api):
+  # a fixed-output fetch, pure-eval safe (the hash, not a download, proves
+  # it), so nothing is committed. `nix run .#fix` and the release's own
+  # update write the hash; a stale one throws, naming the fix.
+  pins.gatewayApiCrds =
+    let
+      gatewayApi = (import ./pins.nix { inherit lib; }).nixlab.releases.gateway-api;
+    in
+    builtins.fetchurl {
+      inherit (gatewayApi) url hash;
+    };
   leftovers = import ./leftovers.nix;
   names = import ./names.nix { inherit lib; };
   net = import ./net.nix { inherit lib; };

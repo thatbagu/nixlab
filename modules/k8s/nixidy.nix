@@ -262,8 +262,9 @@ in
   # implementation's app (traefik or cilium-gateway): switching
   # implementations (ingress.implementation) hands it over in place, with
   # its certificates, instead of deleting it with the old app. The Gateway
-  # API's admission policy and its binding (its install, pins/gateway-api.yaml)
-  # stay with the CRDs they guard. Argo CD's annotation is always there (it
+  # API's admission policy and its binding (its install, fetched by its
+  # pinned hash: pins/default.nix's releases.gateway-api) stay with the
+  # CRDs they guard. Argo CD's annotation is always there (it
   # predates the engines and does nothing without Argo CD).
   nixidy.objectTransforms.protect-stateful = {
     match =

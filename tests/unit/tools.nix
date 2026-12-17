@@ -81,11 +81,12 @@
         desc = "update runs in nixlab's repository";
         succeed = "out=$(nixlab-update list 2>err); [[ $out == '['*']' ]]; [ \"$(grep -c 'Run this from the root' err)\" = 0 ]";
       }
-      # A release that can't be downloaded (offline here) leaves its copy
-      # (pins/gateway-api.yaml) as it was.
+      # A release that can't be downloaded (offline here) fails, nothing
+      # written (there's no file to keep: the install is fetched by its
+      # hash at evaluation, never committed).
       {
-        desc = "update: a Gateway API release that can't be downloaded keeps its install file";
-        succeed = "cp pins/gateway-api.yaml .. && ! nixlab-update _release-hash https://github.com/kubernetes-sigs/gateway-api/releases/download/v9.9.9/standard-install.yaml pins/gateway-api.yaml >/dev/null 2>&1 && cmp pins/gateway-api.yaml ../gateway-api.yaml";
+        desc = "update: a Gateway API release that can't be downloaded fails";
+        succeed = "! nixlab-update _release-hash https://github.com/kubernetes-sigs/gateway-api/releases/download/v9.9.9/standard-install.yaml >/dev/null 2>&1";
       }
       # pins/default.nix as the update tool writes it: evaluated and written
       # back whole, sorted, one setting a line, in nixfmt's style (what the
