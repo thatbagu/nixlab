@@ -5,6 +5,26 @@
 
 let
   port = 8096;
+  # Native follows the image (pins/default.nix images.jellyfin, Renovate's
+  # own): nixpkgs' jellyfin lags behind it, so its package (and its web
+  # client, jellyfin-web, which must match: jellyfin-web's own package.nix
+  # asserts it) are overridden below (native.extra) to the same release.
+  #
+  # version follows the image's tag on its own (Renovate bumps
+  # pins/default.nix, this changes with it): what doesn't follow on its own
+  # is the source hashes below and nuget-deps.json (nix can't be computed
+  # here; nixpkgs' own update script runs a build to regenerate it, which a
+  # build after a bump can't do either, so until it's redone by hand with
+  # `nix run .#fix`-adjacent tooling, or lifted again from a later nixpkgs
+  # commit that happens to pin the same version, jellyfin stays on this
+  # release even if the image moves further; the parity check then goes
+  # red, naming the mismatch).
+  version = lib.pipe images.jellyfin [
+    (lib.splitString "@")
+    lib.head
+    (lib.splitString ":")
+    lib.last
+  ];
   # Its data: /var/lib/jellyfin natively is /config in its image (the
   # image's own default, kept: JELLYFIN_DATA_DIR). (Named as its volume was
   # before volumes had names: its claim and backups keep theirs.)
@@ -160,6 +180,31 @@ in
         cfg = config.services.jellyfin;
       in
       lib.mkIf cfg.enable {
+        # The same release as the image (version above): its web client
+        # (jellyfin-web) swapped in first, matching, then jellyfin itself.
+        services.jellyfin.package =
+          (pkgs.jellyfin.override {
+            jellyfin-web = pkgs.jellyfin-web.overrideAttrs (_: {
+              inherit version;
+              src = pkgs.fetchFromGitHub {
+                owner = "jellyfin";
+                repo = "jellyfin-web";
+                tag = "v${version}";
+                hash = "sha256-3Gyg0eSbOXO0wgdgzuOtD8nDmSM37z7Bc0fKcbo9ffA=";
+              };
+              npmDepsHash = "sha256-4kZo50xY/SvjpHToeIt0E91yeM7ab6Q6XtBMU5zSrF4=";
+            });
+          }).overrideAttrs
+            (_: {
+              inherit version;
+              src = pkgs.fetchFromGitHub {
+                owner = "jellyfin";
+                repo = "jellyfin";
+                tag = "v${version}";
+                hash = "sha256-HCs4ZsutVoVH+bBZANjpPeMyV8e63Yemjg9DSr0R9zg=";
+              };
+              nugetDeps = ./jellyfin-nuget-deps.json;
+            });
         systemd.services.jellyfin.path = [
           pkgs.curl
           pkgs.coreutils
@@ -270,6 +315,10 @@ in
       in
       {
         inherit port;
+        # Both sides the same release (version above): the parity check
+        # fails when the native override (native.extra) and the image
+        # drift apart.
+        inherit (config.services.jellyfin.package) version;
         adminSetup =
           if
             lib.any (lib.hasInfix "jellyfin-admin") (lib.toList (svc.ExecStartPre or [ ]))
@@ -294,7 +343,7 @@ in
         inherit (k) args;
       in
       {
-        inherit port;
+        inherit port version;
         adminSetup =
           if
             lib.any (c: lib.any (lib.hasInfix ".nixlab-admin") (c.command or [ ])) (args.initContainers or [ ])

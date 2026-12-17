@@ -2,6 +2,28 @@
 
 let
   port = 8222;
+  # Native follows the image (pins/default.nix images.vaultwarden, Renovate's
+  # own): nixpkgs' vaultwarden lags behind it, so its package (and its web
+  # vault) are overridden below (native.extra) to the same release. Its
+  # SQLite database isn't safe to open with an older Vaultwarden once a
+  # newer one has migrated it (a runtime switch back would be one-way
+  # otherwise): parity (below) checks this stays true.
+  #
+  # version follows the image's tag on its own (Renovate bumps
+  # pins/default.nix, this changes with it): what doesn't follow on its own
+  # is the source hash and cargoHash below (nix can't be computed here; a
+  # build after a bump fails with "got: sha256-...", pasted in to fix it)
+  # and webVaultVersion (Vaultwarden's own release notes say which web vault
+  # it bundles; this doesn't move by version arithmetic).
+  version = lib.pipe images.vaultwarden [
+    (lib.splitString "@")
+    lib.head
+    (lib.splitString ":")
+    lib.last
+  ];
+  # The web vault 1.37.5 (version above) bundles, from its release notes
+  # (https://github.com/dani-garcia/vaultwarden/releases/tag/1.37.5).
+  webVaultVersion = "2026.10.1+0";
   # Its data: /var/lib/vaultwarden natively is /data in its image.
   data = {
     size = "1Gi";
@@ -106,6 +128,34 @@ in
       _:
       { config, pkgs, ... }:
       lib.mkIf config.services.vaultwarden.enable {
+        # The same release as the image (version, webVaultVersion above):
+        # nixpkgs' own vaultwarden and its webvault lag behind it.
+        services.vaultwarden = {
+          package = pkgs.vaultwarden.overrideAttrs (old: {
+            inherit version;
+            src = pkgs.fetchFromGitHub {
+              owner = "dani-garcia";
+              repo = "vaultwarden";
+              tag = version;
+              hash = "sha256-7r4vTThc98coMIOxPA61X/A8pLiAfPVJxJlWQY8yELw=";
+            };
+            cargoHash = "sha256-onyxPAt3bVsF9Zj0Z+rnXoUA0NQLabYxxGqzhnVHz/E=";
+            # 1.37.5 links zstd (nixpkgs' own fix for it, after the
+            # version bump): not in the pinned nixpkgs' buildInputs yet.
+            buildInputs = old.buildInputs ++ [ pkgs.zstd ];
+          });
+          webVaultPackage = pkgs.vaultwarden.webvault.overrideAttrs (_: {
+            version = webVaultVersion;
+            src = pkgs.fetchFromGitHub {
+              owner = "vaultwarden";
+              repo = "vw_web_builds";
+              tag = "v${webVaultVersion}";
+              hash = "sha256-CIKhdCQwx1zS8rkOtZoG9WDxtweSmrCNL6HfZXi+mM8=";
+            };
+            npmDepsFetcherVersion = 2;
+            npmDepsHash = "sha256-NBhII5HySIkv0bCeWjH6MknX5NMp11Gwno7RnfCKgjc=";
+          });
+        };
         systemd.services.vaultwarden.serviceConfig = {
           StateDirectory = lib.mkForce "vaultwarden";
           ExecStartPre = [
@@ -156,6 +206,10 @@ in
       in
       sharedOf cfg.config
       // {
+        # Both sides the same release (version above): an older Vaultwarden
+        # refuses a newer one's migrated database. A mismatch here means
+        # the native override (native.extra) and the image drifted apart.
+        inherit (cfg.package) version;
         # Where its data is, on Kubernetes' terms (its volume).
         dataFolder =
           if cfg.config.DATA_FOLDER == data.native then data.kubernetes else cfg.config.DATA_FOLDER;
@@ -182,6 +236,8 @@ in
       in
       sharedOf env
       // {
+        # The image's own tag (version above).
+        inherit version;
         dataFolder = env.DATA_FOLDER or "data";
         adminPage =
           if lib.any (n: (env.${n} or null) != null || (args.secretEnv or { }) ? ${n}) adminKeys then
