@@ -90,10 +90,12 @@ let
     let
       gatewayApi = (import ./pins.nix { inherit lib; }).nixlab.releases.gateway-api;
     in
-    builtins.fetchurl {
-      inherit (gatewayApi) url;
-      sha256 = gatewayApi.hash;
-    };
+    builtins.readFile (
+      builtins.fetchurl {
+        inherit (gatewayApi) url;
+        sha256 = gatewayApi.hash;
+      }
+    );
   leftovers = import ./leftovers.nix;
   names = import ./names.nix { inherit lib; };
   net = import ./net.nix { inherit lib; };
