@@ -1,5 +1,5 @@
 # What `nix run .#fix` reads and builds to keep each catalog entry's two
-# sides on one release (lib/catalog.nix `version`; tools/update.sh
+# sides on one release (lib/catalog.nix `version`; tools/ops/update.sh
 # follow_versions), as the flake's legacyPackages.<system>.nixlabVersions:
 #   plan                     every entry with a version: what fix does for it
 #                            (lib/catalog.nix planFor)
