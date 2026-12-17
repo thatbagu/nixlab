@@ -101,6 +101,52 @@ in
 {
   inherit platform;
 
+  # The images whose tag follows their nixpkgs package's version (a catalog
+  # entry's version.follows = "nixpkgs", the default for an entry with a
+  # version, lib/catalog.nix): `nix run .#fix` moves their tags, Renovate
+  # mustn't (lib/update-units.nix followRules). Their names in
+  # pins/default.nix images. The entries are evaluated (called with lib and
+  # the pinned images, as the catalog calls them), only as far as their
+  # `version`.
+  followers =
+    {
+      decisions,
+      catalogDirs,
+      # Which side they follow: "nixpkgs" (the images Renovate mustn't bump)
+      # or "image" (those whose new versions merge by themselves).
+      follows ? "nixpkgs",
+    }:
+    let
+      images = lib.mapAttrs (_: i: if builtins.isString i then i else i.ref or "") (
+        decisions.images or { }
+      );
+      given = { inherit lib images; };
+      valuesOf =
+        src:
+        if builtins.isAttrs src && !(src ? outPath) then
+          src
+        else
+          lib.filterAttrs (_: f: f != null) (entryFiles src);
+      call =
+        e:
+        let
+          v = if builtins.isPath e || builtins.isString e then import e else e;
+          wanted = lib.functionArgs v;
+        in
+        if lib.isFunction v then
+          v (if wanted == { } then given else builtins.intersectAttrs wanted given)
+        else
+          v;
+      catalog = lib.foldl' (acc: dir: acc // valuesOf dir) { } catalogDirs;
+      imageOf =
+        name: e:
+        let
+          v = (call e).version or null;
+        in
+        if builtins.isAttrs v && (v.follows or "nixpkgs") == follows then v.image or name else null;
+    in
+    lib.filter (i: i != null && images ? ${i}) (lib.mapAttrsToList imageOf catalog);
+
   # decisions: pins/default.nix (evaluated); catalogDirs: catalog
   # directories (or attrsets of entries), later ones winning by name:
   # nixlab's catalog/ first, given by the caller.

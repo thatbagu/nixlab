@@ -5,20 +5,8 @@
 
 let
   port = 8096;
-  # Native follows the image (pins/default.nix images.jellyfin, Renovate's
-  # own): nixpkgs' jellyfin lags behind it, so its package (and its web
-  # client, jellyfin-web, which must match: jellyfin-web's own package.nix
-  # asserts it) are overridden below (native.extra) to the same release.
-  #
-  # version follows the image's tag on its own (Renovate bumps
-  # pins/default.nix, this changes with it): what doesn't follow on its own
-  # is the source hashes below and nuget-deps.json (nix can't be computed
-  # here; nixpkgs' own update script runs a build to regenerate it, which a
-  # build after a bump can't do either, so until it's redone by hand with
-  # `nix run .#fix`-adjacent tooling, or lifted again from a later nixpkgs
-  # commit that happens to pin the same version, jellyfin stays on this
-  # release even if the image moves further; the parity check then goes
-  # red, naming the mismatch).
+  # Its release, as its image's tag says: native follows the image
+  # (`version` below), so both sides run this one.
   version = lib.pipe images.jellyfin [
     (lib.splitString "@")
     lib.head
@@ -117,8 +105,11 @@ let
           # Its first user exists once this is asked for one (it's made
           # with no name or password yet).
           curl -fsS "$base/Startup/User" >/dev/null 2>&1 || true
+          # (Not reached at all is retried too: its health path first
+          # answers from its startup server, which goes away before the
+          # real one listens.)
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
-            -d "$body" "$base/Startup/User")
+            -d "$body" "$base/Startup/User") || code=000
           if [ "$code" = 204 ]; then
             echo 'jellyfin admin: made the account "admin"'
             ok=1
@@ -147,6 +138,62 @@ let
     '';
 in
 {
+  # The image is the source of truth (Renovate bumps its tag): nixpkgs'
+  # jellyfin lags behind it, so natively its package (and its web client,
+  # jellyfin-web, which must match: jellyfin-web's own package.nix asserts
+  # it) is overridden to the same release (app.nativePackage), from their
+  # GitHub tags, by the hashes and .NET dependencies `nix run .#fix` writes
+  # (pins/lock.json native.jellyfin, pins/nuget/jellyfin.jellyfin.json).
+  version = {
+    follows = "image";
+    sources = {
+      jellyfin = {
+        owner = "jellyfin";
+        repo = "jellyfin";
+        tagPrefix = "v";
+        nuget = true;
+      };
+      jellyfin-web = {
+        owner = "jellyfin";
+        repo = "jellyfin-web";
+        tagPrefix = "v";
+        npm = true;
+      };
+    };
+    override =
+      {
+        pkgs,
+        version,
+        sources,
+      }:
+      let
+        # npmDeps given directly (not npmDepsHash alone): its default would
+        # vendor the pinned nixpkgs' own npmDepsHash against this newer
+        # source, which mismatches; overrideAttrs, not override, also keeps
+        # jellyfin-web's own assert on the *original* jellyfin argument's
+        # version (nixpkgs', not this one's) out of it.
+        jellyfinWeb = pkgs.jellyfin-web.overrideAttrs (_: {
+          inherit version;
+          inherit (sources.jellyfin-web) src npmDeps;
+        });
+      in
+      pkgs.jellyfin.override {
+        jellyfin-web = jellyfinWeb;
+        # Its version, source and NuGet dependencies through its builder:
+        # buildDotnetModule reads nugetDeps before mkDerivation, so
+        # overrideAttrs can't change them.
+        buildDotnetModule =
+          f:
+          pkgs.buildDotnetModule (
+            finalAttrs:
+            (if lib.isFunction f then f finalAttrs else f)
+            // {
+              inherit version;
+              inherit (sources.jellyfin) src nugetDeps;
+            }
+          );
+      };
+  };
   meta = {
     category = "Media";
     description = "Stream your movies, shows and music to any device. Its account \"admin\" is made at its first start: its password is `nixlab secrets get jellyfin_admin_account_password` (change it in its settings after, if you like).";
@@ -180,41 +227,8 @@ in
         cfg = config.services.jellyfin;
       in
       lib.mkIf cfg.enable {
-        # The same release as the image (version above): its web client
-        # (jellyfin-web) swapped in first, matching, then jellyfin itself.
-        services.jellyfin.package =
-          let
-            webSrc = pkgs.fetchFromGitHub {
-              owner = "jellyfin";
-              repo = "jellyfin-web";
-              tag = "v${version}";
-              hash = "sha256-3Gyg0eSbOXO0wgdgzuOtD8nDmSM37z7Bc0fKcbo9ffA=";
-            };
-            jellyfinWeb = pkgs.jellyfin-web.overrideAttrs (_: {
-              inherit version;
-              src = webSrc;
-              # npmDeps given directly (not npmDepsHash alone): its default
-              # would vendor the pinned nixpkgs' own npmDepsHash against
-              # this newer source, which mismatches; it would also force
-              # jellyfin-web's own assert on the *original* jellyfin
-              # argument's version (nixpkgs', not this override's).
-              npmDeps = pkgs.fetchNpmDeps {
-                name = "jellyfin-web-${version}-npm-deps";
-                src = webSrc;
-                hash = "sha256-4kZo50xY/SvjpHToeIt0E91yeM7ab6Q6XtBMU5zSrF4=";
-              };
-            });
-          in
-          (pkgs.jellyfin.override { jellyfin-web = jellyfinWeb; }).overrideAttrs (_: {
-            inherit version;
-            src = pkgs.fetchFromGitHub {
-              owner = "jellyfin";
-              repo = "jellyfin";
-              tag = "v${version}";
-              hash = "sha256-HCs4ZsutVoVH+bBZANjpPeMyV8e63Yemjg9DSr0R9zg=";
-            };
-            nugetDeps = ./jellyfin-nuget-deps.json;
-          });
+        # The same release as the image (version above).
+        services.jellyfin.package = app.nativePackage pkgs;
         systemd.services.jellyfin.path = [
           pkgs.curl
           pkgs.coreutils
@@ -326,7 +340,7 @@ in
       {
         inherit port;
         # Both sides the same release (version above): the parity check
-        # fails when the native override (native.extra) and the image
+        # fails when the native override (version.override) and the image
         # drift apart.
         inherit (config.services.jellyfin.package) version;
         adminSetup =

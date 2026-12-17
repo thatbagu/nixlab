@@ -351,6 +351,199 @@ in
       ) checked
     );
 
+  # Which side of an entry is the source of truth (its `version`,
+  # lib/catalog.nix): what `nix run .#fix` does for it, planned without the
+  # network (planFor: the tool only acts on the plan), each entry's version
+  # well-formed, and nixlab's entries in step (nothing left for fix to do:
+  # each nixpkgs follower's image at its package's version, each image
+  # follower's hashes in pins/lock.json for its image's version).
+  catalog-versions =
+    let
+      c =
+        (import ../../lib {
+          inherit lib;
+          inherit (nixlabDeps) handover interfaces;
+        }).catalog;
+      fix = "run `nix run .#fix`";
+      lock = builtins.fromJSON (builtins.readFile ../../pins/lock.json);
+      plan = c.versionPlan { inherit pkgs; };
+      ref = tag: "docker.io/x/app:${tag}@sha256:${lib.fixedWidthString 64 "1" ""}";
+      # follows = "nixpkgs": the image's tag set to the package's version.
+      nixpkgsSide =
+        packageVersion:
+        c.planFor {
+          name = "app";
+          version = c.versionWith "app" {
+            package = "app-lts";
+            tagSuffix = "-rootless";
+          };
+          ref = ref "1.0.0-rootless";
+          pkgs.app-lts.version = packageVersion;
+        };
+      behind = nixpkgsSide "1.0.2";
+      inStep = nixpkgsSide "1.0.0";
+      # follows = "image": the native package's hashes at the image's
+      # version, written by fix (lock), its .NET dependencies' file (nuget).
+      imageSide =
+        lock: nuget:
+        c.planFor {
+          name = "app";
+          version = c.versionWith "app" {
+            follows = "image";
+            tagSuffix = "-slim";
+            sources = {
+              app = {
+                owner = "o";
+                repo = "app";
+                tagPrefix = "v";
+                npm = true;
+              };
+              app-server = {
+                owner = "o";
+                repo = "server";
+                nuget = true;
+              };
+            };
+            override = _: null;
+          };
+          ref = ref "2.1.0-slim";
+          inherit lock nuget;
+        };
+      written = {
+        version = "2.1.0";
+        sources = {
+          app = {
+            src = "sha256-a";
+            npmDeps = "sha256-b";
+          };
+          app-server = {
+            src = "sha256-c";
+            nugetDeps = "pins/nuget/app.app-server.json";
+          };
+        };
+      };
+      nugetFile."app.app-server" = ../../lib/nuget-none.json;
+      fresh = imageSide null { };
+      partly = imageSide {
+        version = "2.1.0";
+        sources.app.src = "sha256-a";
+      } { };
+      done = imageSide written nugetFile;
+      older = imageSide (written // { version = "2.0.0"; }) nugetFile;
+      noNuget = imageSide written { };
+      # Entries of yours with a version that's wrong.
+      bad =
+        (import ../../lib {
+          inherit lib;
+          inherit (nixlabDeps) handover interfaces;
+          extraCatalog = {
+            typo = {
+              native.nixos = _: { };
+              version = {
+                follows = "latest";
+                pakage = "x";
+                image = "nope";
+              };
+            };
+            unbuilt = {
+              native.nixos = _: { };
+              version = {
+                follows = "image";
+                image = "vaultwarden";
+                sources.a.owner = "o";
+              };
+            };
+          };
+        }).catalog;
+      has = needle: lib.any (lib.hasInfix needle);
+    in
+    expect "catalog-versions" [
+      (is
+        (
+          behind.update
+          && behind.wantTag == "1.0.2-rootless"
+          && behind.repo == "docker.io/x/app"
+          && behind.tag == "1.0.0-rootless"
+          && !inStep.update
+        )
+        "follows = \"nixpkgs\": the image's tag moves to its package's version (prefix and suffix kept), and only when they differ"
+      )
+      (is
+        (
+          fresh.stale
+          && fresh.version == "2.1.0"
+          && fresh.sources.app.tag == "v2.1.0"
+          && fresh.sources.app-server.tag == "2.1.0"
+          && fresh.sources.app.npm
+          && fresh.sources.app-server.nuget
+        )
+        "follows = \"image\": its version from the image's tag, each source at its own tag, all of its hashes to compute"
+      )
+      (is (
+        partly.stale
+        && lib.elem "app.npmDeps" partly.missing
+        && lib.elem "app-server.src" partly.missing
+        && !lib.elem "app.src" partly.missing
+      ) "follows = \"image\": a hash not written yet is still to compute, one written isn't")
+      (is (
+        !done.stale && done.missing == [ ]
+      ) "follows = \"image\": nothing to do once every hash and its .NET dependencies are there")
+      (is older.stale "follows = \"image\": hashes for another version are computed again")
+      (is noNuget.stale "follows = \"image\": its .NET dependencies' file missing is computed again")
+      (is (lib.all (n: c.versionErrors n == [ ]) (lib.attrNames c.entries))
+        "nixlab's entries' versions are well-formed: ${builtins.toJSON (lib.concatMap c.versionErrors (lib.attrNames c.entries))}"
+      )
+      (is (
+        let
+          e = bad.versionErrors "typo";
+        in
+        has "follows is \"nixpkgs\" or \"image\"" e
+        && has "version.pakage isn't one of its settings" e
+        && has "has no images.nope" e
+      ) "a version that's wrong is refused, saying what's wrong")
+      (is (
+        let
+          e = bad.versionErrors "unbuilt";
+        in
+        has "needs override" e && has "sources.a needs owner and repo" e
+      ) "follows = \"image\" needs its override and each source's repository")
+      (is (
+        lib.all (n: plan ? ${n} && plan.${n}.follows == "nixpkgs") [
+          "forgejo"
+          "nextcloud"
+          "vaultwarden"
+        ]
+        && lib.all (n: plan ? ${n} && plan.${n}.follows == "image") [
+          "jellyfin"
+          "uptime-kuma"
+        ]
+      ) "Forgejo, Nextcloud and Vaultwarden follow nixpkgs; Jellyfin and Uptime Kuma their image")
+      (is (lib.all (p: p.follows != "nixpkgs" || p.packageVersion != null) (
+        lib.attrValues plan
+      )) "each nixpkgs follower's package is in nixpkgs")
+      (is (lib.all (p: p.follows != "nixpkgs" || !p.update) (lib.attrValues plan))
+        "each nixpkgs follower's image is at its package's version (${fix}): ${
+          builtins.toJSON (
+            lib.mapAttrs (_: p: "${p.tag} -> ${p.wantTag}") (
+              lib.filterAttrs (_: p: p.follows == "nixpkgs" && p.update) plan
+            )
+          )
+        }"
+      )
+      (is (lib.all (p: p.follows != "image" || !p.stale) (lib.attrValues plan))
+        "each image follower's hashes are in pins/lock.json for its image's version (${fix}): ${
+          builtins.toJSON (
+            lib.mapAttrs (_: p: p.missing) (lib.filterAttrs (_: p: p.follows == "image" && p.stale) plan)
+          )
+        }"
+      )
+      (is (
+        (c.nativeSourcesOf "uptime-kuma" pkgs).uptime-kuma.src.outputHash
+        == lock.native.uptime-kuma.sources.uptime-kuma.src
+        && (c.nativePackageOf "uptime-kuma" pkgs).version == plan.uptime-kuma.version
+      ) "an image follower's package is built by the hashes pins/lock.json has, at its image's version")
+    ];
+
   # Every catalog entry's main unit (lib/native-state.nix unitOf: what its
   # native backup stops, its env goes to, nixlab logs shows) is a service
   # its NixOS module really has, and one that keeps running: Nextcloud's is

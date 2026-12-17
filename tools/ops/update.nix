@@ -62,21 +62,31 @@ let
       lib = import ${pkgs.path}/lib;
       path = /. + pins;
       decisions = if builtins.pathExists path then import path else { };
-      index = (import ${../../lib/pin-owners.nix} { inherit lib; }).definitions {
-        inherit decisions;
-        catalogDirs = [ ${../../catalog} ${
-          lib.optionalString (
-            extraCatalog != null && (builtins.isPath extraCatalog || extraCatalog ? outPath)
-          ) "${extraCatalog}"
-        } ];
-      };
+      pinOwners = import ${../../lib/pin-owners.nix} { inherit lib; };
+      catalogDirs = [ ${../../catalog} ${
+        lib.optionalString (
+          extraCatalog != null && (builtins.isPath extraCatalog || extraCatalog ? outPath)
+        ) "${extraCatalog}"
+      } ];
+      index = pinOwners.definitions { inherit decisions catalogDirs; };
       units = import ${../../lib/update-units.nix} { inherit lib; };
     in
     {
       owners = units.ownerOf index;
       renovate = {
         inherit (units) markers;
-        block = units.renovateBlock (units.renovateRules { inherit decisions index; });
+        block = units.renovateBlock (
+          units.renovateRules { inherit decisions index; }
+          ++ units.followRules {
+            inherit decisions;
+            followers = pinOwners.followers { inherit decisions catalogDirs; };
+            imageFollowers = pinOwners.followers {
+              inherit decisions catalogDirs;
+              follows = "image";
+            };
+          }
+          ++ units.digestRules
+        );
       };
     }
   '';

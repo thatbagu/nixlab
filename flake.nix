@@ -109,6 +109,18 @@
           devPackages
           ;
       };
+      # The shared library (lib/), nixlab's own catalog and pins.
+      nixlabLib = import ./lib {
+        inherit (pkgs) lib;
+        handover = import ./modules/apps/handover {
+          inherit (pkgs) lib;
+          names = import ./lib/names.nix { inherit (pkgs) lib; };
+        };
+        interfaces = import ./modules/interfaces.nix {
+          inherit (pkgs) lib;
+          core = import ./modules/core { inherit (pkgs) lib; };
+        };
+      };
       # tests/: the checks, and the index of what tests what (lib below).
       tests = import ./tests {
         inherit
@@ -198,6 +210,13 @@
         aarch64-linux.installer-iso = import ./tools/install/installer-iso.nix {
           pkgs = inputs.nixpkgs.legacyPackages.aarch64-linux;
         };
+      };
+
+      # What `nix run .#fix` reads and builds to keep each catalog entry's
+      # native package and image on one release (lib/build/versions.nix).
+      legacyPackages.${system}.nixlabVersions = import ./lib/build/versions.nix {
+        inherit (nixlabLib) catalog;
+        inherit pkgs;
       };
 
       # `nix flake check` runs everything in tests/ (see tests/default.nix).

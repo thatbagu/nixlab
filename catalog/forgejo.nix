@@ -9,13 +9,18 @@ let
   # The same release as natively (nixpkgs' forgejo-lts, services.forgejo
   # .package): its SQLite database isn't safe to open with an older
   # Forgejo once a newer one has migrated it (parity checks this stays
-  # true; bumping one side without the other makes a runtime switch back
-  # one-way). Pinned by tag and digest in pins/default.nix (images.forgejo:
-  # the chart's main image and this entry's sidecar, both "-rootless").
-  # Keep in step with nixpkgs: when forgejo-lts' version changes, update
-  # this and pins/default.nix's images.forgejo together (nothing does it
-  # for you: nixpkgs isn't a Renovate dependency here).
-  forgejoVersion = "15.0.1";
+  # true). Read from its image's tag (pins/default.nix images.forgejo: the
+  # chart's main image and this entry's sidecar, both "-rootless"), which
+  # follows nixpkgs (`version` below): `nix run .#fix` moves it with
+  # forgejo-lts, Renovate doesn't.
+  forgejoVersion = lib.removeSuffix "-rootless" (
+    lib.pipe images.forgejo [
+      (lib.splitString "@")
+      lib.head
+      (lib.splitString ":")
+      lib.last
+    ]
+  );
   # Its data: repositories and its SQLite database. Natively
   # /var/lib/forgejo (the NixOS module's own layout: its database at
   # data/forgejo.db, its repositories at repositories/); the chart's /data
@@ -111,6 +116,13 @@ let
   secretDir = secret: "/nixlab/secrets/${secret}";
 in
 {
+  # nixpkgs' forgejo-lts is the source of truth: the image's tag is its
+  # version + "-rootless" (set by `nix run .#fix`, never bumped by Renovate).
+  version = {
+    follows = "nixpkgs";
+    package = "forgejo-lts";
+    tagSuffix = "-rootless";
+  };
   meta = {
     category = "Development";
     description = "Git hosting (Forgejo), with pull mirrors of other repositories if you list them.";

@@ -80,6 +80,16 @@ let
       handover
       images
       ;
+    # What `nix run .#fix` computed for the entries whose native package
+    # follows their image (pins/lock.json native, pins/nuget/).
+    native =
+      let
+        pinned = (import ./pins.nix { inherit lib; }).merged userPinsDir;
+      in
+      {
+        lock = pinned.native;
+        inherit (pinned) nuget;
+      };
   };
   # The Gateway API's standard-channel install, by the hash pins/lock.json
   # has for the release pinned in pins/default.nix (releases.gateway-api):

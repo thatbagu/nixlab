@@ -16,6 +16,14 @@
   # Your entries (mkFlake's extraCatalog): a directory of <name>.nix, or an
   # attrset of entries; each wins over nixlab's of the same name.
   extraCatalog ? null,
+  # What `nix run .#fix` computed for the entries whose native package
+  # follows their image (version.follows = "image"): pins/lock.json's
+  # native.<app> (lock) and pins/nuget/<app>.<source>.json (nuget), nixlab's
+  # and yours (lib/pins.nix).
+  native ? {
+    lock = { };
+    nuget = { };
+  },
 }:
 
 let
@@ -232,6 +240,11 @@ rec {
         withSettings name app
         // lib.optionalAttrs (!(app ? secretFiles) && secrets.of name != { }) {
           secretFiles = secrets.filesOf name (app.runtime or "native");
+        }
+        # (With a version: its package at the version it follows,
+        # app.nativePackage pkgs.)
+        // lib.optionalAttrs (versionOf name != null) {
+          nativePackage = pkgs: nativePackageOf name pkgs;
         };
     in
     {
@@ -490,6 +503,317 @@ rec {
       ) (of app);
   };
 
+  # --- Versions: which side follows which -----------------------------------
+  #
+  # An entry with both a NixOS form and an image runs the same release on
+  # both (a database migrated by a newer one may not open in an older one,
+  # so a runtime switch would be one-way). Its `version` says which side is
+  # the source of truth, and `nix run .#fix` (in CI, on every Renovate
+  # branch, the weekly flake.lock update among them) moves the other:
+  #   version = {
+  #     follows = "nixpkgs";    # (the default) or "image"
+  #     image = "<name>";       # its pin, pins/default.nix images.<name> (default: the entry's name)
+  #     tagPrefix = "";         # its image's tag is tagPrefix + version + tagSuffix
+  #     tagSuffix = "";         #   (e.g. "-rootless", "-slim")
+  #     # follows = "nixpkgs": nixpkgs' package's version is the truth; fix
+  #     # pins the image's tag to it (and its digest), Renovate never bumps
+  #     # the tag (its digest still).
+  #     package = "<name>";     # its nixpkgs attribute (default: the entry's name)
+  #     # follows = "image": the image's tag is the truth (Renovate bumps it);
+  #     # its native package is overridden to that version, built from:
+  #     sources.<source> = {
+  #       owner; repo;          # its GitHub repository, at tag tagPrefix + version
+  #       tagPrefix ? "";
+  #       npm ? false;          # its npm dependencies (fetchNpmDeps)
+  #       cargo ? false;        # its Cargo dependencies (fetchCargoVendor)
+  #       nuget ? false;        # its .NET dependencies (passthru.fetch-deps)
+  #     };
+  #     override = { pkgs, version, sources }: <its package at version>;
+  #     # sources.<source> = { src; npmDeps; cargoDeps; nugetDeps; }, from the
+  #     # hashes fix wrote (pins/lock.json native.<app>, pins/nuget/).
+  #   };
+  # Optional: without it nothing follows (the parity check still compares
+  # what the entry says). Its NixOS form gets app.nativePackage, a function
+  # of pkgs: its package at that version.
+  versionKeys = [
+    "follows"
+    "image"
+    "package"
+    "tagPrefix"
+    "tagSuffix"
+    "sources"
+    "override"
+  ];
+  sourceKeys = [
+    "owner"
+    "repo"
+    "tagPrefix"
+    "npm"
+    "cargo"
+    "nuget"
+  ];
+  versionWith =
+    name: v:
+    {
+      follows = "nixpkgs";
+      image = name;
+      package = name;
+      tagPrefix = "";
+      tagSuffix = "";
+      override = null;
+    }
+    // v
+    // {
+      sources = lib.mapAttrs (
+        _: s:
+        {
+          tagPrefix = "";
+          npm = false;
+          cargo = false;
+          nuget = false;
+        }
+        // s
+      ) (v.sources or { });
+    };
+  # An entry's version, with its defaults (null: it has none).
+  versionOf =
+    name:
+    let
+      v = entries.${name}.version or null;
+    in
+    if builtins.isAttrs v then versionWith name v else null;
+
+  # "registry/repository:tag@sha256:..." -> { repo; tag; }
+  refParts =
+    ref:
+    let
+      base = lib.head (lib.splitString "@" ref);
+      m = builtins.match "(.*[^/]):([^:/]+)" base;
+    in
+    if m == null then
+      {
+        repo = base;
+        tag = "latest";
+      }
+    else
+      {
+        repo = lib.elemAt m 0;
+        tag = lib.elemAt m 1;
+      };
+
+  # What `nix run .#fix` does for one entry (pure: the tool acts on it, and
+  # the catalog-versions check tests it). version: versionOf's; ref: its
+  # image's pin; lock: pins/lock.json native.<app> (null: none); nuget: the
+  # "<app>.<source>" files there are; pkgs: nixpkgs (null: its package's
+  # version isn't known).
+  #   follows = "nixpkgs": { packageVersion; wantTag; update; } (update: the
+  #     image's tag to move to wantTag)
+  #   follows = "image": { version; sources.<s> = { owner; repo; tag; npm;
+  #     cargo; nuget; }; missing; stale; } (stale: the hashes to compute
+  #     again, missing says which)
+  planFor =
+    {
+      name,
+      version,
+      ref,
+      lock ? null,
+      nuget ? { },
+      pkgs ? null,
+    }:
+    let
+      inherit (refParts ref) repo tag;
+      common = {
+        inherit (version) follows image;
+        inherit repo tag;
+      };
+    in
+    if version.follows == "nixpkgs" then
+      let
+        pkg = if pkgs == null then null else lib.attrByPath (lib.splitString "." version.package) null pkgs;
+        packageVersion = if pkg == null then null else pkg.version;
+        wantTag =
+          if packageVersion == null then null else version.tagPrefix + packageVersion + version.tagSuffix;
+      in
+      common
+      // {
+        inherit (version) package;
+        inherit packageVersion wantTag;
+        update = wantTag != null && wantTag != tag;
+      }
+    else
+      let
+        imageVersion = lib.removeSuffix version.tagSuffix (lib.removePrefix version.tagPrefix tag);
+        current = lock != null && (lock.version or null) == imageVersion;
+        kinds = s: [ "src" ] ++ lib.optional s.npm "npmDeps" ++ lib.optional s.cargo "cargoDeps";
+        missing = lib.concatLists (
+          lib.mapAttrsToList (
+            sn: s:
+            map (k: "${sn}.${k}") (
+              lib.filter (k: !current || !(lock.sources.${sn} or { }) ? ${k}) (
+                kinds s ++ lib.optional s.nuget "nugetDeps"
+              )
+            )
+            ++ lib.optional (
+              s.nuget && !(nuget ? "${name}.${sn}")
+            ) "${sn}.nugetDeps (pins/nuget/${name}.${sn}.json)"
+          ) version.sources
+        );
+      in
+      common
+      // {
+        version = imageVersion;
+        sources = lib.mapAttrs (_: s: {
+          inherit (s)
+            owner
+            repo
+            npm
+            cargo
+            nuget
+            ;
+          tag = s.tagPrefix + imageVersion;
+        }) version.sources;
+        inherit missing;
+        stale = missing != [ ];
+      };
+
+  # Every entry's plan (those with a version, and its image pinned).
+  versionPlan =
+    {
+      pkgs ? null,
+    }:
+    lib.mapAttrs
+      (
+        name: version:
+        planFor {
+          inherit name version pkgs;
+          ref = images.${version.image};
+          lock = native.lock.${name} or null;
+          inherit (native) nuget;
+        }
+      )
+      (
+        lib.filterAttrs (_: v: v != null && images ? ${v.image}) (
+          lib.mapAttrs (name: _: versionOf name) entries
+        )
+      );
+
+  # An image follower's sources at its image's version, by the hashes fix
+  # wrote; a placeholder hash (lib.fakeHash) for one not written yet, or for
+  # another version (its build then fails, saying the hash: fix takes it
+  # from there). { <source> = { src; npmDeps; cargoDeps; nugetDeps; }; }
+  nativeSourcesOf =
+    name: pkgs:
+    let
+      v = versionOf name;
+      plan = (versionPlan { }).${name};
+      locked = native.lock.${name} or { };
+      current = (locked.version or null) == plan.version;
+      hashOf = sn: k: if current then locked.sources.${sn}.${k} or lib.fakeHash else lib.fakeHash;
+    in
+    lib.mapAttrs (
+      sn: s:
+      let
+        src = pkgs.fetchFromGitHub {
+          inherit (s) owner repo;
+          tag = s.tagPrefix + plan.version;
+          hash = hashOf sn "src";
+        };
+      in
+      {
+        inherit src;
+        npmDeps =
+          if s.npm then
+            pkgs.fetchNpmDeps {
+              name = "${sn}-${plan.version}-npm-deps";
+              inherit src;
+              hash = hashOf sn "npmDeps";
+            }
+          else
+            null;
+        cargoDeps =
+          if s.cargo then
+            pkgs.rustPlatform.fetchCargoVendor {
+              name = "${sn}-${plan.version}-vendor";
+              inherit src;
+              hash = hashOf sn "cargoDeps";
+            }
+          else
+            null;
+        # (Until fix wrote its own: none, which fetch-deps doesn't need.)
+        nugetDeps = if s.nuget then native.nuget."${name}.${sn}" or ./nuget-none.json else null;
+      }
+    ) v.sources;
+
+  # An entry's native package at the version it follows: nixpkgs' own
+  # (follows = "nixpkgs"), or its override at its image's version.
+  nativePackageOf =
+    name: pkgs:
+    let
+      v = versionOf name;
+    in
+    if v.follows == "image" then
+      v.override {
+        inherit pkgs;
+        inherit ((versionPlan { }).${name}) version;
+        sources = nativeSourcesOf name pkgs;
+      }
+    else
+      lib.attrByPath (lib.splitString "." v.package)
+        (throw "catalog entry ${name}: version.package: nixpkgs has no ${v.package}")
+        pkgs;
+
+  # What's wrong with an entry's version.
+  versionErrors =
+    name:
+    let
+      e = entries.${name};
+      raw = e.version or null;
+      v = versionOf name;
+      where = "catalog entry ${name}: version";
+      unknown =
+        what: set: known:
+        map (k: "${where}${what}.${k} isn't one of its settings (${lib.concatStringsSep ", " known})") (
+          lib.attrNames (removeAttrs set known)
+        );
+    in
+    if raw == null then
+      [ ]
+    else if !builtins.isAttrs raw then
+      [
+        "${where} is a set: { follows = \"nixpkgs\" (or \"image\"); ... } (docs/catalog-entries.md)"
+      ]
+    else
+      unknown "" raw versionKeys
+      ++ lib.optional (
+        !lib.elem v.follows [
+          "nixpkgs"
+          "image"
+        ]
+      ) "${where}.follows is \"nixpkgs\" or \"image\", not ${builtins.toJSON v.follows}"
+      ++ lib.optional (
+        !(e ? native)
+      ) "${where}: only an entry with a NixOS form (native) has a version to follow"
+      ++ lib.optional (!(images ? ${v.image})) "${where}.image: pins/default.nix has no images.${v.image}"
+      ++ lib.optionals (v.follows == "image") (
+        lib.optional (v.sources == { })
+          "${where}.sources: follows = \"image\" needs what its native package is built from (sources.<name> = { owner; repo; ... })"
+        ++
+          lib.optional (!lib.isFunction v.override)
+            "${where}.override: follows = \"image\" needs override = { pkgs, version, sources }: <its package at that version>"
+        ++ lib.concatLists (
+          lib.mapAttrsToList (
+            sn: s:
+            unknown ".sources.${sn}" s sourceKeys
+            ++ lib.optional (
+              !(s ? owner && s ? repo)
+            ) "${where}.sources.${sn} needs owner and repo (its GitHub repository)"
+          ) (raw.sources or { })
+        )
+        ++ lib.optional (
+          lib.length (lib.filter (s: s.nuget) (lib.attrValues v.sources)) > 1
+        ) "${where}.sources: only one of them can have nuget = true (fix runs its package's fetch-deps)"
+      );
+
   # The image's name and tag, from what decides its contents: the app's
   # settings, its catalog entry, the image's builder and nixpkgs (not the
   # build's output path: the render and the nodes evaluate it with different
@@ -502,42 +826,52 @@ rec {
     }:
     builtins.substring 0 16 (
       builtins.hashString "sha256" (
-        builtins.toJSON {
-          inherit name nixpkgs;
-          # (Where it runs, who reaches it and the overrides of a Kubernetes
-          # side it doesn't have don't change the image. Your NixOS
-          # overrides are hashed under their name before apps.<name>.native,
-          # so images keep their tags.)
-          settings =
-            removeAttrs settings [
-              "node"
-              "exposure"
-              "vpnGroups"
-              "allowFrom"
-              "calls"
-              "isolation"
-              "kubernetes"
-              "native"
-              "handover"
-            ]
-            // lib.optionalAttrs (settings ? native) { nixos = settings.native; };
-          # The entry's source: its file, or its directory, every file in it
-          # (an entry in catalog/<name>/ may import helpers next to it). An
-          # entry given inline: the file it's written in (files it imports
-          # aren't seen: give it a file or directory of its own for that).
-          entry =
-            let
-              src = sources.${name} or null;
-              pos = builtins.unsafeGetAttrPos "native" entries.${name};
-            in
-            if src != null then
-              hashSource src
-            else if pos == null then
-              ""
-            else
-              builtins.hashFile "sha256" pos.file;
-          builder = builtins.hashFile "sha256" ./oci.nix;
-        }
+        builtins.toJSON (
+          {
+            inherit name nixpkgs;
+            # (Where it runs, who reaches it and the overrides of a Kubernetes
+            # side it doesn't have don't change the image. Your NixOS
+            # overrides are hashed under their name before apps.<name>.native,
+            # so images keep their tags.)
+            settings =
+              removeAttrs settings [
+                "node"
+                "exposure"
+                "vpnGroups"
+                "allowFrom"
+                "calls"
+                "isolation"
+                "kubernetes"
+                "native"
+                "handover"
+              ]
+              // lib.optionalAttrs (settings ? native) { nixos = settings.native; };
+            # The entry's source: its file, or its directory, every file in it
+            # (an entry in catalog/<name>/ may import helpers next to it). An
+            # entry given inline: the file it's written in (files it imports
+            # aren't seen: give it a file or directory of its own for that).
+            entry =
+              let
+                src = sources.${name} or null;
+                pos = builtins.unsafeGetAttrPos "native" entries.${name};
+              in
+              if src != null then
+                hashSource src
+              else if pos == null then
+                ""
+              else
+                builtins.hashFile "sha256" pos.file;
+            builder = builtins.hashFile "sha256" ./oci.nix;
+          }
+          # What its package follows was built from (version.follows =
+          # "image"): its hashes, outside the entry.
+          // lib.optionalAttrs (native.lock ? ${name}) {
+            lock = native.lock.${name};
+            nuget = lib.mapAttrs (_: builtins.hashFile "sha256") (
+              lib.filterAttrs (n: _: lib.hasPrefix "${name}." n) native.nuget
+            );
+          }
+        )
       )
     );
 

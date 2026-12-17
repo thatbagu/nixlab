@@ -90,6 +90,20 @@ let
       # Secrets): its NixOS module reads app.secretFiles.<secret>.<key>.
       # secrets.admin.password.generate = 24;
 
+      # Which side's version is the source of truth, so both run the same
+      # release (a database a newer one migrated may not open in an older
+      # one), kept so by `nix run .#fix` (docs/catalog-entries.md, Versions):
+      #   "nixpkgs": nixpkgs' package (version.package, default its name) is;
+      #     fix pins the image's tag to its version, Renovate never bumps it.
+      #     Pick it when nixpkgs' package is current enough.
+      #   "image": the image's tag is (Renovate bumps it); its native package
+      #     is overridden to that version, fix computing its hashes. Pick it
+      #     when nixpkgs lags behind: it also needs version.sources and
+      #     version.override (catalog/uptime-kuma.nix is one).
+      # Its image's tag is version.tagPrefix + the version + version.tagSuffix.
+      # TODO(new): version.follows: which side is the source of truth ("nixpkgs" or "image")
+      version.follows = "nixpkgs";
+
       # Its NixOS module: natively, and on Kubernetes as a NixOS image when
       # allowed.
       native = {

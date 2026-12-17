@@ -13,6 +13,13 @@
   postUpgradeTasks: { commands: [] },
   packageRules: [
     // BEGIN nixlab update groups: written by `nix run .#fix` (one update per app); don't edit
+    {
+      groupName: "weekly digests",
+      groupSlug: "weekly-digests",
+      matchDatasources: ["docker"],
+      matchUpdateTypes: ["digest"],
+      schedule: ["before 6am on monday"],
+    },
     // END nixlab update groups
   ],
 }

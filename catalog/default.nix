@@ -57,6 +57,16 @@
 #   a chart's claims.<volume>, volumes.<volume>.{subPath,owner,exclude},
 #   convert (handover.sqlite / handover.postgres: data that isn't the same
 #   files both ways), move = { enable = false; reason = "<why>"; }.
+#   version ? { follows ? "nixpkgs" | "image"; image ? <name>; package ? <name>;
+#               tagPrefix ? ""; tagSuffix ? ""; sources ? { <source> = { owner;
+#               repo; tagPrefix ? ""; npm ? false; cargo ? false; nuget ? false; }; };
+#               override ? { pkgs, version, sources }: <package>; }:
+#     which side's version is the source of truth (lib/catalog.nix): nixpkgs'
+#     package (`nix run .#fix` pins the image's tag to it, Renovate doesn't
+#     bump it), or the image's tag (the native package overridden to it, fix
+#     computing its hashes into pins/lock.json). Its NixOS form gets the
+#     package as app.nativePackage pkgs. Optional: an entry without it keeps
+#     both sides in step itself (parity still compares them).
 #   parity ? { native = config: { ... }; kubernetes = k: { ... }; }: the
 #     defaults both sides set, by the same names, from the NixOS config and
 #     the Kubernetes arguments (the catalog-parity check compares them; an

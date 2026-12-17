@@ -1,7 +1,12 @@
 # Renovate's branches (renovate/*), before their checks: `nix run .#fix`
 # writes what follows from the pins Renovate changed (pins/lock.json's
 # hashes, the charts' and the VM tests' images, the generated docs, the
-# update groups in renovate.json5) and pushes it to the branch. CI then
+# update groups in renovate.json5, each catalog entry's two sides on one
+# release: an image following nixpkgs moved to its package's version, an
+# image follower's native hashes at its new tag) and pushes it to the
+# branch. The weekly flake.lock update (lockFileMaintenance) is a Renovate
+# branch too (renovate/lock-file-maintenance): a new nixpkgs moves the
+# images that follow it there, with no one involved. CI then
 # runs on that commit (the run on Renovate's own commit is cancelled: ci.yml's
 # concurrency). It works with the Renovate app too, which can't run commands
 # on its branches.
