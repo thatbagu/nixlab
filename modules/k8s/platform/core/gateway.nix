@@ -320,11 +320,12 @@ let
   # The Gateway API's standard-channel install, for whichever gateway runs
   # (Traefik's chart stopped bundling its CRDs in 40.1): upstream's
   # standard-install.yaml for the release pinned in pins/default.nix
-  # (releases.gateway-api), committed verbatim as pins/gateway-api.yaml and
-  # checked against pins/lock.json's hash (the `pins` check; `nix run .#fix`
-  # writes both). Its CRDs, plus its ValidatingAdmissionPolicy and binding,
-  # which refuse Gateway API CRDs older than the release, or of the
-  # experimental channel over the standard one. Parsed, not attached as a
+  # (releases.gateway-api), fetched by the hash pins/lock.json has for it
+  # (a fixed-output fetch, pure-eval safe, so never committed; `nix run
+  # .#fix` and the release's own update write the hash). Its CRDs, plus its
+  # ValidatingAdmissionPolicy and binding, which refuse Gateway API CRDs
+  # older than the release, or of the experimental channel over the
+  # standard one. Parsed, not attached as a
   # raw file: the CRDs need the render's transforms (an earlier wave, never
   # pruned) and a file each, which the bootstraps read. The policy needs no
   # wave of its own: it reads only writes to CRDs, so it applies with the

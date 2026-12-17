@@ -1,10 +1,11 @@
 # Every pin lives in pins/: no image reference or digest anywhere else in
 # what nixlab runs (modules/, lib/, catalog/, tools/). Comments may show
 # examples. pins/lock.json follows pins/default.nix (pins-lock), which is in
-# its one layout (pins-layout); pins/gateway-api.yaml is upstream's
-# standard-install.yaml of the Gateway API release pinned, byte for byte
-# (checked when built, so rendering never downloads it: no
-# import-from-derivation). And every image the
+# its one layout (pins-layout); the Gateway API's install (pins/default.nix's
+# releases.gateway-api) is fetched by the hash pins/lock.json has for it (a
+# fixed-output fetch proves the hash; a stale lock throws instead of
+# building), checked here only for the bundle version it's pinned to. And
+# every image the
 # charts render runs by digest, but those with byDigest = false (Longhorn's
 # manager), which run by tag. Each failure names the fix.
 {
@@ -149,16 +150,16 @@ in
       exit 1
     fi
 
-    # pins/gateway-api.yaml is the pinned release's standard-install.yaml
-    # as is: the file pins/lock.json has the hash of (which the download
-    # confirms), and of that release (a download already in the store is
-    # reused, so a version changed without its hash would pass the hash).
-    install=${../../pins/gateway-api.yaml}
-    others=$(grep -E '^ +gateway\.networking\.k8s\.io/bundle-version:' "$install" \
+    # The fetch above already proves pins/lock.json's hash for
+    # releases.gateway-api matches what's downloaded (a stale hash throws
+    # before this runs); here only that the version pinned in
+    # pins/default.nix is the one the file itself claims (a version bumped
+    # without its hash would otherwise pass: a download already in the
+    # store is reused).
+    others=$(grep -E '^ +gateway\.networking\.k8s\.io/bundle-version:' ${gatewayInstall} \
       | grep -vE ':[[:space:]]+v${lib.escapeRegex gatewayApi.version}$' || true)
-    if [ -n "$others" ] || ! grep -q 'gateway.networking.k8s.io/bundle-version' "$install" \
-      || [ "$(sha256sum < "$install" | cut -d' ' -f1)" != "$(sha256sum < ${gatewayInstall} | cut -d' ' -f1)" ]; then
-      echo "pins/gateway-api.yaml isn't the Gateway API ${gatewayApi.version}'s standard-install.yaml (pins/default.nix, pins/lock.json): ${fix}"
+    if [ -n "$others" ] || ! grep -q 'gateway.networking.k8s.io/bundle-version' ${gatewayInstall}; then
+      echo "pins/default.nix's releases.gateway-api (${gatewayApi.version}) doesn't match its standard-install.yaml's bundle version: ${fix}"
       exit 1
     fi
     touch $out

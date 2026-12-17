@@ -151,9 +151,10 @@ chartPins() {
 }
 # A release's versions (x.y.z, from the v<x.y.z> tags of its repository).
 releaseVersions() { git ls-remote --tags --refs "$1" | sed -nE 's|.*refs/tags/v([0-9]+\.[0-9]+\.[0-9]+)$|\1|p'; }
-# release_hash <url> [file]: the release file's hash, and the file itself
-# written to [file], as is. A release that can't be downloaded fails it,
-# nothing written.
+# release_hash <url>: the release file's hash. A release that can't be
+# downloaded fails it. The file itself is never written: whatever pins it
+# (the Gateway API's install, in nixlab) fetches it by this hash at
+# evaluation, a fixed-output fetch.
 release_hash() {
   local tmp hash
   tmp=$(mktemp -d)
@@ -163,14 +164,9 @@ release_hash() {
     echo "couldn't download $1" >&2
     return 1
   fi
-  [[ -z ${2:-} ]] || cat "$tmp/file" >"$2"
   rm -rf "$tmp"
   echo "$hash"
 }
-# A release's committed copy, if it has one: pins/<name>.yaml, read at
-# evaluation (the Gateway API's install, in nixlab), kept byte for byte the
-# file pins/lock.json has the hash of.
-releaseFileOf() { [[ -f pins/$1.yaml ]] && echo "pins/$1.yaml"; return 0; }
 
 # pins/lock.json's charts and releases for pins/default.nix: an entry kept
 # while its chart or release is the same, a new hash for one that changed,
@@ -201,7 +197,7 @@ lock_pins() {
     hash=$(jq -r --arg n "$name" --arg v "$version" --arg u "$url" \
       '.releases[$n] // {} | select(.version == $v and .url == $u) | .hash' <<<"$lock")
     if [[ -z $hash ]]; then
-      if hash=$(release_hash "$url" "$(releaseFileOf "$name")"); then note "release $name $version: hash"; else failed=1; next=$(keep releases "$name"); continue; fi
+      if hash=$(release_hash "$url"); then note "release $name $version: hash"; else failed=1; next=$(keep releases "$name"); continue; fi
     fi
     next=$(jq -c --arg n "$name" --arg v "$version" --arg u "$url" --arg h "$hash" \
       '.releases[$n] = { hash: $h, url: $u, version: $v }' <<<"$next")
@@ -536,15 +532,12 @@ apply_unit() {
       next=$(releaseVersions "$tags" | pick_version "$version" same) || { echo "$what: couldn't list its releases" >&2; return 1; }
       [[ -n "$next" ]] || { echo "$what: already up to date" >&2; return 0; }
       url=$(pins_json | jq -r --arg n "$what" --arg v "$next" '.releases[$n].url | gsub("@version@"; $v)')
-      hash=$(release_hash "$url" "$(releaseFileOf "$what")") || { echo "$what: not updated" >&2; return 1; }
+      hash=$(release_hash "$url") || { echo "$what: not updated" >&2; return 1; }
       pins_edit --arg n "$what" --arg v "$next" '.releases[$n].version = $v' || return 1
       lock_edit --arg n "$what" --arg v "$next" --arg u "$url" --arg h "$hash" '.releases[$n] = { hash: $h, url: $u, version: $v }' || return 1
       note "$what: $version → $next"
       title="$what: $version → $next"
-      body="Release \`$what\`: \`$version\` → \`$next\` ($url)."
-      if [[ -n "$(releaseFileOf "$what")" ]]; then
-        body+=$'\n\n'"Its file is committed as \`$(releaseFileOf "$what")\`, byte for byte. Whatever uses it must support the new version: check the release notes."
-      fi
+      body="Release \`$what\`: \`$version\` → \`$next\` ($url). Whatever uses it fetches it by this hash: check the release notes for what changed."
       body+=$'\n\n'"Release notes: $tags/releases/tag/v$next"
       ;;
     chart-image)
@@ -887,7 +880,7 @@ main() {
       ;;
     _renovate-groups) renovate_groups ;;
     _cherry-pick) cherry_pick "$2" ;;
-    _release-hash) release_hash "$2" "${3:-}" ;;
+    _release-hash) release_hash "$2" ;;
     _write-pins) write_pins ;;
     _pins-json) pins_json ;;
     _image-name) image_name "$2" ;;
