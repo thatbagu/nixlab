@@ -105,8 +105,11 @@ let
           # Its first user exists once this is asked for one (it's made
           # with no name or password yet).
           curl -fsS "$base/Startup/User" >/dev/null 2>&1 || true
+          # (Not reached at all is retried too: its health path first
+          # answers from its startup server, which goes away before the
+          # real one listens.)
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
-            -d "$body" "$base/Startup/User")
+            -d "$body" "$base/Startup/User") || code=000
           if [ "$code" = 204 ]; then
             echo 'jellyfin admin: made the account "admin"'
             ok=1
