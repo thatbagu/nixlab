@@ -10,7 +10,7 @@
   paths = [
     ../../modules/k8s/platform
     ../../modules/vars/options.nix
-    ../../modules/vars/derived
+    ../../modules/vars/derived/features.nix
   ];
   doc = "docs/developing.md, Adding a platform service";
 }

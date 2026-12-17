@@ -16,7 +16,6 @@ let
     bool
     str
     nullStr
-    strs
     raw
     types
     d

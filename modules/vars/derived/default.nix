@@ -22,12 +22,13 @@
 { ... }:
 {
   imports = [
+    # In the order their topic first appears in the old derived.nix.
+    ./assertions.nix
     ./platform.nix
     ./network.nix
-    ./storage.nix
     ./gitops.nix
+    ./storage.nix
     ./features.nix
     ./apps.nix
-    ./assertions.nix
   ];
 }
