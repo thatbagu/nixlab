@@ -31,13 +31,29 @@ let
   # monitoring, status, vpn), picked once for the whole lab, the same as
   # `network` below: nothing it reads depends on vars.nix.
   core = import ../../modules/core { inherit lib; };
+  # The runtime switch's names and scripts (modules/apps/handover), picked
+  # once for the whole lab, the same as `core`: nothing it reads depends on
+  # vars.nix.
+  handover = import ../../modules/apps/handover { inherit lib; };
+  # The core services behind one interface, and the Kubernetes backends
+  # (docs/interfaces.md, modules/interfaces.nix), reusing `core` above:
+  # only ever read for docs generation (nixlab.interfaces), but lib/
+  # requires it anyway (it has no pure fallback: that would reach from
+  # lib/ into modules/ itself).
+  interfaces = import ../../modules/interfaces.nix { inherit lib core; };
   # vars.nix against its typed options (vars/options.nix): wrong types are
   # reported by option name, unknown settings pointed out. allVars is yours
   # plus your extraVarsModules' settings.
   # The shared library (lib/), for the NixOS modules, the typed settings
   # (with your catalog entries' settings) and mkNixlab itself.
   nixlabLib = import ../. {
-    inherit lib extraCatalog core;
+    inherit
+      lib
+      extraCatalog
+      core
+      handover
+      interfaces
+      ;
     userPinsDir = pinsDir;
   };
   varsEval =
@@ -50,6 +66,12 @@ let
         inherit vars extraVarsModules;
       };
   allVars = varsEval.vars;
+  # The runtime switch's platform side (modules/apps/handover/app.nix), this
+  # lab's vars (allVars) given once instead of lib/apps building its own.
+  appHandover = import ../../modules/apps/handover/app.nix {
+    inherit lib;
+    vars = allVars._nixlab.derived;
+  };
 
   # vars.nix mistakes (wrong types and the failed checks across settings,
   # modules/vars): nothing renders or builds until they're fixed, and every
@@ -171,12 +193,23 @@ let
         nixlab =
           import ../. {
             inherit (nixpkgs) lib;
-            inherit extraCatalog core;
+            inherit
+              extraCatalog
+              core
+              handover
+              interfaces
+              appHandover
+              ;
             userVars = allVars;
             userPinsDir = pinsDir;
           }
           // {
-            inherit catalogApps network core;
+            inherit
+              catalogApps
+              network
+              core
+              handover
+              ;
             unfinished = import ./unfinished.nix { inherit lib; };
           };
       };
@@ -232,7 +265,12 @@ let
     # With the catalog's apps (catalogApps), for the modules' config only:
     # VM tests set these as _module.args, which imports can't use.
     nixlab = nixlabLib // {
-      inherit catalogApps network core;
+      inherit
+        catalogApps
+        network
+        core
+        handover
+        ;
     };
     userVars = allVars;
     # What nixlab derives from them (modules/vars/derived.nix).

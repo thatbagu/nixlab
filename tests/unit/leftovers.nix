@@ -17,6 +17,7 @@
 }:
 
 let
+  nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
   marks = import ../../lib/leftovers.nix;
   now = 1000000000;
   day = 86400;
@@ -101,7 +102,10 @@ let
     import ../../modules/nixos/cluster/leftovers-tool.nix (
       {
         inherit pkgs lib kubectl;
-        nixlab = import ../../lib { inherit lib; };
+        nixlab = import ../../lib {
+          inherit lib;
+          inherit (nixlabDeps) handover interfaces;
+        };
         rendered = {
           apps = [
             "pihole"

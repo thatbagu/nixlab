@@ -89,9 +89,14 @@ let
   # The helpers alone, with settings of their own (cheap: no render).
   helpers =
     overrides:
-    import ../../lib/apps {
-      inherit lib;
+    let
       userVars = typedVars (lib.recursiveUpdate baseVars overrides);
+      nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+    in
+    import ../../lib/apps {
+      inherit lib userVars;
+      inherit (nixlabDeps) core;
+      handover = nixlabDeps.appHandoverFor userVars;
     };
   objectsOf = m: name: map builtins.fromJSON m.applications.${name}.yamls;
   policyOf = m: name: lib.findFirst (o: o.kind == "NetworkPolicy") null (objectsOf m name);

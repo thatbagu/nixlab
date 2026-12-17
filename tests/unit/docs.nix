@@ -10,6 +10,7 @@
 }:
 
 let
+  nixlabDeps = import ../nixlab-deps.nix { inherit (pkgs) lib; };
   # docs/alerts.md, generated from the alert rules
   # (modules/core/monitoring/alerts-page.nix, which fails on an alert
   # without the annotations it needs, naming it and its file).
@@ -19,7 +20,10 @@ let
   # docs/options/, from the typed settings (modules/vars/doc.nix).
   optionsPages = import ../../modules/vars/doc.nix {
     inherit pkgs;
-    nixlab = import ../../lib { inherit (pkgs) lib; };
+    nixlab = import ../../lib {
+      inherit (pkgs) lib;
+      inherit (nixlabDeps) handover interfaces;
+    };
   };
 in
 {

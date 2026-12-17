@@ -14,6 +14,10 @@
 let
   inherit (pkgs) lib;
 
+  # What lib/ no longer imports from modules/ itself (tests/nixlab-deps.nix):
+  # handover, interfaces.
+  nixlabDeps = import ./nixlab-deps.nix { inherit lib; };
+
   templateVars = import ../template/vars.nix;
   # The helpers as a homelab repo made from template/ gets them.
   # The template's Kubernetes Secrets, as mkFlake builds them into the tools
@@ -1217,12 +1221,20 @@ let
   hasApp = env: name: lib.elem name (apps env);
   master = lab: lab.nixosConfigurations.tmaster.config;
   # docs/catalog.md, generated from catalog/ (catalog/_page.nix).
-  catalogPage = pkgs.writeText "catalog.md" (import ../catalog/_page.nix { inherit lib; });
+  catalogPage = pkgs.writeText "catalog.md" (
+    import ../catalog/_page.nix {
+      inherit lib;
+      inherit (nixlabDeps) handover interfaces;
+    }
+  );
   # docs/platform-services.md, generated from the platform services' own
   # docs fields (modules/k8s/platform/_page.nix).
   platformServicesPage =
     let
-      nixlab = import ../lib { inherit lib; };
+      nixlab = import ../lib {
+        inherit lib;
+        inherit (nixlabDeps) handover interfaces;
+      };
       pinOwners = import ../lib/pin-owners.nix { inherit lib; };
       pinIndex = pinOwners.definitions {
         decisions = import ../pins/default.nix;
@@ -1238,11 +1250,13 @@ let
       }
     );
   # docs/interfaces.md, generated from the interfaces' own docs fields
-  # (modules/core/_page.nix), through nixlab.interfaces (lib/default.nix:
-  # the one place allowed to reach from lib/ into modules/).
+  # (modules/core/_page.nix), through nixlab.interfaces.
   interfacesPage =
     let
-      nixlab = import ../lib { inherit lib; };
+      nixlab = import ../lib {
+        inherit lib;
+        inherit (nixlabDeps) handover interfaces;
+      };
     in
     pkgs.writeText "interfaces.md" (
       import ../modules/core/_page.nix {
@@ -1368,7 +1382,10 @@ let
     }@args:
     import ../modules/vars {
       inherit lib;
-      nixlab = import ../lib { inherit lib extraCatalog; };
+      nixlab = import ../lib {
+        inherit lib extraCatalog;
+        inherit (nixlabDeps) handover interfaces;
+      };
     } (removeAttrs args [ "extraCatalog" ]);
   # vars.nix as typed settings, the way mkNixlab hands them to the modules
   # (userVars); typedVarsWith: with your catalog entries (extraCatalog).

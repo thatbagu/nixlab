@@ -15,6 +15,9 @@
   variants,
 }:
 
+let
+  nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+in
 {
   # Single sign-on.
   sso =
@@ -178,7 +181,14 @@
           }).kubernetesApps
         ).settings;
       settings = settingsIn overrides;
-      inherit (import ../../lib { inherit lib; }) catalog oci;
+      inherit
+        (import ../../lib {
+          inherit lib;
+          inherit (nixlabDeps) handover interfaces;
+        })
+        catalog
+        oci
+        ;
       c = catalog;
       # An app's NixOS image's system, as the nodes build it.
       system =

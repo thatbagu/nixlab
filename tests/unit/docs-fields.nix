@@ -42,7 +42,12 @@ let
   # backends): a plain `{ lib }: { ...; docs = { summary; switch; }; }`,
   # not part of the render's module system (nixlab.interfaces,
   # lib/default.nix: shared with modules/core/_page.nix, docs/interfaces.md).
-  interfaceFiles = (import ../../lib { inherit lib; }).interfaces.files;
+  nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+  interfaceFiles =
+    (import ../../lib {
+      inherit lib;
+      inherit (nixlabDeps) handover interfaces;
+    }).interfaces.files;
 
   switchType = lib.types.submodule {
     options = {

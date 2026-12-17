@@ -47,6 +47,7 @@
 }:
 
 let
+  nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
   kinds = [
     "catalog"
     "platform"
@@ -116,7 +117,14 @@ let
   ) definitionsGenerated;
 
   # The catalog's entries, and their files.
-  inherit ((import ../../lib { inherit lib; }).catalog) nixlabEntries;
+  inherit
+    ((import ../../lib {
+      inherit lib;
+      inherit (nixlabDeps) handover interfaces;
+    }).catalog
+    )
+    nixlabEntries
+    ;
   entryFile =
     name:
     if builtins.pathExists (../../catalog + "/${name}.nix") then

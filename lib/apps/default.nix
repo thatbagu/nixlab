@@ -1,11 +1,16 @@
 {
   lib,
   userVars,
-  # modules/core/ (dns, gateway, monitoring, status, vpn), given once
-  # (lib/default.nix). Callers that import lib/apps directly without one
-  # (tests/unit/network-policies.nix) get their own, same as lib/default.nix's
-  # own fallback.
-  core ? import ../../modules/core { inherit lib; },
+  # modules/core/ (dns, gateway, monitoring, status, vpn): no pure fallback
+  # (it would reach from lib/ into modules/ itself). Given once
+  # (lib/default.nix, from lib/build/mk-nixlab.nix); a caller that imports
+  # lib/apps directly (tests/unit/network-policies.nix) passes its own.
+  core,
+  # The runtime switch's platform side (modules/apps/handover/app.nix),
+  # same as `core` above: given once (lib/default.nix, from
+  # lib/build/mk-nixlab.nix), or passed directly by a caller that imports
+  # lib/apps on its own.
+  handover,
 }:
 
 # Helpers for app modules in apps/, available to them as the `nixlab`
@@ -23,7 +28,6 @@ let
   common = import ./common.nix { inherit lib vars core; };
   nativeSettings = import ./native-settings.nix { inherit lib; };
   isolate = import ./isolation.nix { inherit lib vars; };
-  handover = import ../../modules/apps/handover/app.nix { inherit lib vars; };
 
   webApp = import ./web-app.nix {
     inherit
