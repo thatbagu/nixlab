@@ -31,10 +31,14 @@ let
   # monitoring, status, vpn), picked once for the whole lab, the same as
   # `network` below: nothing it reads depends on vars.nix.
   core = import ../../modules/core { inherit lib; };
+  # Generic name helpers (lib/names.nix), given to modules/apps/handover
+  # (which can't reach into lib/ itself: tests/unit/repo.nix no-cross-imports)
+  # instead of it importing them itself.
+  names = import ../names.nix { inherit lib; };
   # The runtime switch's names and scripts (modules/apps/handover), picked
   # once for the whole lab, the same as `core`: nothing it reads depends on
   # vars.nix.
-  handover = import ../../modules/apps/handover { inherit lib; };
+  handover = import ../../modules/apps/handover { inherit lib names; };
   # The core services behind one interface, and the Kubernetes backends
   # (docs/interfaces.md, modules/interfaces.nix), reusing `core` above:
   # only ever read for docs generation (nixlab.interfaces), but lib/
@@ -68,8 +72,11 @@ let
   allVars = varsEval.vars;
   # The runtime switch's platform side (modules/apps/handover/app.nix), this
   # lab's vars (allVars) given once instead of lib/apps building its own.
+  # images: the same lib/images.nix import app.nix used to make itself
+  # (without userPinsDir: nixlabLib's images.volsync isn't yours to override).
   appHandover = import ../../modules/apps/handover/app.nix {
-    inherit lib;
+    inherit lib names;
+    inherit (import ../images.nix { inherit lib; }) images;
     vars = allVars._nixlab.derived;
   };
 

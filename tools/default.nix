@@ -152,7 +152,10 @@ let
   # no-cross-imports); tools/ is free to, so it builds these itself.
   nixlab = import ../lib {
     inherit lib;
-    handover = import ../modules/apps/handover { inherit lib; };
+    handover = import ../modules/apps/handover {
+      inherit lib;
+      names = import ../lib/names.nix { inherit lib; };
+    };
     interfaces = import ../modules/interfaces.nix {
       inherit lib;
       core = import ../modules/core { inherit lib; };

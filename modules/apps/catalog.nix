@@ -27,7 +27,8 @@ let
   # already computed; this file is also called directly (e.g. nix run
   # .#new's scaffold check), so it builds its own, same shape.
   core = import ../core { inherit lib; };
-  handover = import ./handover { inherit lib; };
+  names = import ../../lib/names.nix { inherit lib; };
+  handover = import ./handover { inherit lib names; };
   interfaces = import ../interfaces.nix { inherit lib core; };
   nixlabArgs = {
     inherit

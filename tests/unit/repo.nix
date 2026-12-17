@@ -45,9 +45,6 @@
     # shrinks to zero: each Top #9 step deletes its lines.
     cat > $TMPDIR/allowed <<'EOF'
     modules/apps/catalog.nix lib
-    modules/apps/handover/app.nix lib
-    modules/apps/handover/default.nix lib
-    modules/core/status/native.nix lib
     modules/k8s/apps/status-page.nix lib
     modules/k8s/backends/gitops/argocd/app.nix lib
     modules/k8s/backends/gitops/flux/app.nix lib

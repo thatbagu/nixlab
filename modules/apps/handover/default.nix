@@ -45,11 +45,8 @@
 #              if the app goes there; data of its own while the marker says
 #              it went to the other side is a conflict too (it's older than
 #              what the other side took).
-{ lib }:
+{ lib, names }:
 
-let
-  names = import ../../../lib/names.nix { inherit lib; };
-in
 rec {
   # A volume's claim on Kubernetes ("<app>-<volume>", as a DNS label), and
   # its restic repository in both runtimes.

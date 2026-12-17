@@ -31,9 +31,10 @@ let
         lib = import ${pkgs.path}/lib;
         root = ./.;
         nlCore = import ./modules/core { inherit lib; };
+        nlNames = import ./lib/names.nix { inherit lib; };
         nl = import ./lib {
           inherit lib;
-          handover = import ./modules/apps/handover { inherit lib; };
+          handover = import ./modules/apps/handover { inherit lib; names = nlNames; };
           interfaces = import ./modules/interfaces.nix { inherit lib; core = nlCore; };
         };
         typedWith = more: (import ./modules/vars { inherit lib; nixlab = nl; } { vars = import ./template/vars.nix // more; }).vars;
@@ -208,6 +209,8 @@ in
                   core = nlCore;
                   appHandover = import ./modules/apps/handover/app.nix {
                     inherit lib;
+                    names = nlNames;
+                    inherit (import ./lib/images.nix { inherit lib; }) images;
                     vars = on._nixlab.derived;
                   };
                 };
