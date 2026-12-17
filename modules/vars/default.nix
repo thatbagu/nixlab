@@ -55,7 +55,7 @@ let
       specialArgs = { inherit nixlabCatalog nixlab; };
       modules = [
         ./options.nix
-        ./derived.nix
+        ./derived
         {
           _file = "vars.nix";
           inherit config;

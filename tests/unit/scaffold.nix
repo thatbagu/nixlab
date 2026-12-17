@@ -174,11 +174,11 @@ in
       {
         desc = "platform-service: its switch (options.nix, its docs page, vars.features), its pin's stub, its CHANGELOG line";
         succeed = ''
-          nixfmt --check modules/vars/options.nix modules/vars/derived.nix modules/vars/doc.nix
+          nixfmt --check modules/vars/options.nix modules/vars/derived/features.nix modules/vars/doc.nix
           grep -qE '^    mySvc = section ' modules/vars/options.nix
           grep -qxF '        "mySvc"' modules/vars/doc.nix
-          grep -qF 'mySvc = bool ' modules/vars/derived.nix
-          grep -qF 'mySvc = config.mySvc.enable;' modules/vars/derived.nix
+          grep -qF 'mySvc = bool ' modules/vars/derived/features.nix
+          grep -qF 'mySvc = config.mySvc.enable;' modules/vars/derived/features.nix
           grep -qF 'my-svc = "TODO-registry/my-svc:TAG@sha256:TODO";' pins/default.nix
           ${pinsLayout}
           ${changelogHas "**my-svc, a platform service**"}

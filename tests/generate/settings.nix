@@ -513,7 +513,7 @@ let
     let
       def = "assertion/${name}";
       sources = [
-        "modules/vars/derived.nix"
+        "modules/vars/derived/assertions.nix"
         "tests/generate/settings.nix"
       ];
     in
