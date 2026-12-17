@@ -63,7 +63,9 @@ jobs:
             git fetch origin "$ref" 2>/dev/null || true
             sha=$(git rev-parse "$ref")
           else
-            if [ "$SIDE" = base ]; then sha=$BASE_SHA; else sha=$HEAD_SHA; fi
+            # The commit the PR branched from, not main's tip: otherwise
+            # whatever main gained since shows up as the PR's differences.
+            if [ "$SIDE" = base ]; then sha=$(git merge-base "$BASE_SHA" "$HEAD_SHA"); else sha=$HEAD_SHA; fi
           fi
           echo "sha=$sha" | tee -a "$GITHUB_OUTPUT"
       - name: Check out the ref into its own worktree
@@ -170,7 +172,8 @@ jobs:
             base=$(resolve "$BASE_INPUT")
             head=$(resolve "$HEAD_INPUT")
           else
-            base=$BASE_SHA
+            # The same merge base the list job evaluated.
+            base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
             head=$HEAD_SHA
           fi
           echo "base=$base" | tee -a "$GITHUB_OUTPUT"
