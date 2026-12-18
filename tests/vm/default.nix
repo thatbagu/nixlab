@@ -199,6 +199,9 @@ in
   # (tests/vm/runtime-switch.nix).
   vm-runtime-switch = callTest ./runtime-switch.nix { };
   vm-handover-chart = callTest ./handover-chart.nix { };
+  # The declarative runtime switch, killed mid-restore and resumed on its
+  # own, with no help from GitOps or a human (tests/vm/handover-resume.nix).
+  vm-handover-resume = callTest ./handover-resume.nix { };
   # The catalog's Vaultwarden natively and from its image on Kubernetes,
   # switched between the two with its data (tests/vm/catalog-vaultwarden.nix).
   vm-catalog-vaultwarden = callTest ./catalog-vaultwarden.nix { };

@@ -1285,6 +1285,26 @@ in
           '';
         }
         {
+          # Killed (its own run; systemd's control-group kill hits the
+          # same process) while it's still polling, not holding or
+          # failing on its own: on_exit's EXIT trap alone wouldn't see a
+          # non-zero $? for a bare SIGTERM (bash can read it back as 0),
+          # so without the signal traps too, no retry file would be left
+          # and nothing would ever start it again.
+          desc = "killed by a signal while it waits (a shutdown; systemd's own kill): it still leaves a retry file, not stuck waiting on nothing forever";
+          succeed = ''
+            ${fresh}; ${backups "ns-app-data" "native/app"}
+            ${nativeTakeover} 2>err &
+            pid=$!
+            sleep 1
+            kill -TERM "$pid"
+            rc=0; wait "$pid" || rc=$?
+            [ "$rc" != 0 ]
+            [ -e status/app.takeover.retry ]
+            [ -z "$(ls -A native/app)" ]
+          '';
+        }
+        {
           desc = "the old native layout's backups count too";
           succeed = "${fresh}; ${backups "ns-app" "native/app"}; rc=0; ${nativeTakeover} 2>err || rc=$?; [ $rc = 4 ] && ${waitingFor "native" "backups-without-marker"}";
         }

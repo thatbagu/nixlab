@@ -29,6 +29,7 @@
   image ? null, # the container: Kubernetes, or Podman natively
   nixos ? null, # native only: a NixOS module running it instead of `image`
   unit ? null, # with nixos: its main systemd service, when not named like the app (lib/native-state.nix unitOf)
+  handoverUnits ? [ ], # with nixos: more systemd services to gate behind its takeover, when it can't find them itself (lib/native-state.nix handoverUnitsOf)
   secretFiles ? { }, # native: { <sops-nix name> = { secret; key; }; }: files on its node from its Secrets (a catalog entry's secrets)
   # { config = { size = "5Gi"; native = "/config"; kubernetes ? native;
   # backup ? true; }; }: its data, each volume its path on either side (in
@@ -160,6 +161,7 @@ if runtime == "kubernetes" then
         "runtime"
         "nixos"
         "unit"
+        "handoverUnits"
         "secretFiles"
         "stateOn"
       ]
@@ -190,6 +192,7 @@ else
           "image"
           "nixos"
           "unit"
+          "handoverUnits"
           "secretFiles"
         ]
         ++ handoverArgs;
@@ -213,6 +216,7 @@ else
         image
         nixos
         unit
+        handoverUnits
         syncWave
         secretEnv
         secretFiles
