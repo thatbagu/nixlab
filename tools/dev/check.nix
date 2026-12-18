@@ -26,7 +26,7 @@ let
     { indexJson, filesJson, pinsJson }:
     let
       lib = import ${pkgs.path}/lib;
-      affected = import ${../../lib/affected.nix} { inherit lib; };
+      affected = import ${../../lib/tests/affected.nix} { inherit lib; };
     in
     affected.affected {
       index = builtins.fromJSON indexJson;

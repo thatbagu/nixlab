@@ -7,7 +7,7 @@
 { lib }:
 
 let
-  inherit (import ../names.nix { inherit lib; }) uidOwner;
+  inherit (import ../helpers/names.nix { inherit lib; }) uidOwner;
   # A Kubernetes quantity as bytes ("512Mi", "1G", "1048576"), or null.
   bytesOf =
     q:

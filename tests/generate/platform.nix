@@ -26,7 +26,7 @@ let
   # web UIs, which piggyback on other services' own); its vars.nix switch
   # and its namespace. Shared with modules/k8s/platform/_page.nix
   # (docs/platform-services.md): one table, lib/platform-services.nix.
-  inherit (import ../../lib/platform-services.nix) services;
+  inherit (import ../../lib/cluster/platform-services.nix) services;
 
   applicationsOf = labName: (lab labName).nixidyEnv.config.applications;
 in

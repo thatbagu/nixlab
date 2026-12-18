@@ -4,7 +4,7 @@
 # which refuses them (modules/k8s/nixidy.nix).
 { lib }:
 
-(import ../todo.nix { inherit lib; }).unfinished {
+(import ../catalog/todo.nix { inherit lib; }).unfinished {
   # The repository's root, which the messages show paths from.
   root = dirOf ../../modules;
   paths = [

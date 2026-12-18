@@ -19,7 +19,7 @@ let
   # itself is lib/platform-services.nix's `services`: shared with
   # tests/generate/platform.nix and modules/k8s/platform/_page.nix
   # (docs/platform-services.md).
-  platformNames = lib.attrNames (import ../../lib/platform-services.nix).services;
+  platformNames = lib.attrNames (import ../../lib/cluster/platform-services.nix).services;
 
   platformDocs = labs.default.nixidyEnv.config.docs.services;
 
