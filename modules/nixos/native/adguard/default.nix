@@ -88,9 +88,11 @@ in
         # Its web UI: on the node only (127.0.0.1), as Blocky's API.
         httpAddress = "127.0.0.1:${toString adguard.ports.http}";
         # Allows the store paths above as local filters (AdGuard checks a
-        # local filter's path against this; without it, loading one
-        # fails: "unsupported protocol scheme").
-        safeFsPatterns = [ "${builtins.storeDir}/*" ];
+        # local filter's path against this with Go's filepath.Match,
+        # where * doesn't cross a "/": one wildcard per path component, as
+        # many as a store path's own (<storeDir>/<hash-name>/<file>), not
+        # one glob for the whole thing).
+        safeFsPatterns = [ "${builtins.storeDir}/*/*" ];
       };
     };
 

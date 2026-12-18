@@ -388,7 +388,7 @@ let
             ) c.filters an.blocklists
           )
           && lib.length c.filters == lib.length an.blocklists
-          && c.safe_fs_patterns == [ "${builtins.storeDir}/*" ]
+          && c.safe_fs_patterns == [ "${builtins.storeDir}/*/*" ]
           && c.dns.port == adguardProvider.ports.dns
           && lib.elem adguardProvider.ports.dns (master adguard.native).networking.firewall.allowedUDPPorts
         )

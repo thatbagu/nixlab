@@ -236,6 +236,6 @@ mkVmTest {
   onFailure = [
     "systemctl status ${lib.concatStringsSep " " (lib.attrValues units)} --no-pager | tail -40; systemctl list-dependencies adguardhome --no-pager; journalctl -u ${
       lib.concatMapStringsSep " -u " (u: u) (lib.attrValues units)
-    } -u nixlab-pihole-blocklist --no-pager | tail -40"
+    } -u nixlab-pihole-blocklist --no-pager | tail -40; cat /var/lib/private/AdGuardHome/AdGuardHome.yaml 2>/dev/null; ${dig host}"
   ];
 }
