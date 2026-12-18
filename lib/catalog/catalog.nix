@@ -18,11 +18,10 @@
   extraCatalog ? null,
   # What `nix run .#fix` computed for the entries whose native package
   # follows their image (version.follows = "image"): pins/lock.json's
-  # native.<app> (lock) and pins/nuget/<app>.<source>.json (nuget), nixlab's
-  # and yours (lib/pins.nix).
+  # native.<app> (lock, its .NET dependencies among them at
+  # lock.<app>.nuget.<source>), nixlab's and yours (lib/pins.nix).
   native ? {
     lock = { };
-    nuget = { };
   },
 }:
 
@@ -106,7 +105,7 @@ rec {
       }) raw;
 
   # nixlab's entries (catalog/), then yours over them.
-  nixlab = load ../catalog;
+  nixlab = load ../../catalog;
   loaded = nixlab // load extraCatalog;
   withDocs =
     n: e:
@@ -313,9 +312,14 @@ rec {
   #                     generate (nixlab makes that claim)
   #   volumes.<volume>  subPath, owner, exclude (volumesOf)
   #   convert           handover.sqlite { ... }, handover.postgres { ... } or
-  #                     your own (modules/apps/handover convertOf)
+  #                     your own (modules/apps/handover convertOf), with
+  #                     toKubernetes/toNative for one direction's own
+  #   hooks             retire.before/after, takeover.before/after: shell
+  #                     run at those points of a switch (modules/apps/
+  #                     handover script; packages, image, envFrom)
   #   move              { enable = false; reason = "<why>"; }: its data can't
-  #                     be carried between runtimes
+  #                     be carried between runtimes; move."<from>-><to>" =
+  #                     { ... }: by that switch (moveOf)
   # A file is an attrset, or a function of { lib, handover } (handover: the
   # helpers).
   overrideFiles =
@@ -331,13 +335,13 @@ rec {
           builtins.readDir d
         )
       );
-  handoverFiles = overrideFiles "handover" ../catalog // overrideFiles "handover" extraCatalog;
+  handoverFiles = overrideFiles "handover" ../../catalog // overrideFiles "handover" extraCatalog;
 
   # Each entry's own docs, in a file of their own next to it (never in the
   # entry itself: it's hashed into its NixOS image's tag), merged into
   # meta.docs: intro, notes, firstSteps, upgrade, data (docs/catalog-entries.md,
   # "Docs for your entry"). Yours (extraCatalog's) win, like your entries'.
-  docsFiles = overrideFiles "docs" ../catalog // overrideFiles "docs" extraCatalog;
+  docsFiles = overrideFiles "docs" ../../catalog // overrideFiles "docs" extraCatalog;
   docsOf =
     name:
     let
@@ -365,6 +369,33 @@ rec {
       (app.handover or { })
     ];
 
+  # The switch an app makes with these settings ("<from>-><to>": the
+  # handover's pairOf, its form on Kubernetes being its kind), and whether it carries its data ({ enable; reason; }: the
+  # handover's moveFor; an entry the platform deploys has none).
+  switchOf = name: app: handover.pairOf (app.runtime or "kubernetes") (kindOf name app);
+  moveOf =
+    name: app:
+    if kindOf name app == "module" then
+      {
+        enable = true;
+        reason = null;
+      }
+    else
+      handover.moveFor (handoverOf name app) (switchOf name app);
+  # The switches an entry can make: native and back to each Kubernetes
+  # form it has (its image or chart, and its NixOS image).
+  pairsOfEntry =
+    name: app:
+    let
+      e = entries.${name};
+    in
+    handover.pairsOf (
+      lib.optional (e ? kubernetes) (
+        if (e.kubernetes app) ? chart then handover.forms.chart else handover.forms.image
+      )
+      ++ lib.optional (e ? native) handover.forms.nixosImage
+    );
+
   # Each entry's data, as the docs show it ("Data and switching": the
   # catalog page, catalog/_page.nix), with its default settings and no lab:
   # { <app> = { volumes.<v> = { size; native; kubernetes; backup; subPath;
@@ -386,10 +417,9 @@ rec {
       claims = lib.mapAttrs (_: c: if builtins.isString c then { value = c; } else c) (o.claims or { });
       convert = if o ? convert then { inherit (o.convert) volumes; } else null;
       twoSided = e ? native && lib.elem "kubernetes" (runtimesOf e);
-      # For an opt-in Kubernetes side (kubernetesSide) not chosen here
-      # (app's default): as movable as before there was one to opt into.
-      movable = !(hasKube name app) || (o.move.enable or true);
-      reason = if !(hasKube name app) then null else (o.move.reason or null);
+      # Its default switch (to Kubernetes, its default form there).
+      movable = (moveOf name app).enable;
+      reason = if (moveOf name app).enable then null else (moveOf name app).reason;
     }
   ) (lib.filterAttrs (_: e: e ? volumes) entries);
 
@@ -429,6 +459,12 @@ rec {
         ) "${where}: volumes.${v} needs its path on Kubernetes"
       ) raw
     )
+    # Its overrides' own names, conversion and hooks.
+    ++ handover.handoverErrors {
+      who = where;
+      handover = o;
+      pairs = pairsOfEntry name app;
+    }
     ++ map (v: "${where}: its handover overrides name volumes.${v}, which it doesn't have") (
       lib.attrNames (removeAttrs (o.volumes or { }) (lib.attrNames raw))
     )
@@ -530,7 +566,8 @@ rec {
   #     };
   #     override = { pkgs, version, sources }: <its package at version>;
   #     # sources.<source> = { src; npmDeps; cargoDeps; nugetDeps; }, from the
-  #     # hashes fix wrote (pins/lock.json native.<app>, pins/nuget/).
+  #     # hashes fix wrote (pins/lock.json native.<app>, its nuget source's
+  #     # dependencies at native.<app>.nuget.<source>).
   #   };
   # Optional: without it nothing follows (the parity check still compares
   # what the entry says). Its NixOS form gets app.nativePackage, a function
@@ -603,9 +640,9 @@ rec {
 
   # What `nix run .#fix` does for one entry (pure: the tool acts on it, and
   # the catalog-versions check tests it). version: versionOf's; ref: its
-  # image's pin; lock: pins/lock.json native.<app> (null: none); nuget: the
-  # "<app>.<source>" files there are; pkgs: nixpkgs (null: its package's
-  # version isn't known).
+  # image's pin; lock: pins/lock.json native.<app> (null: none; its .NET
+  # dependencies, when it has a nuget source, at lock.nuget.<source>); pkgs:
+  # nixpkgs (null: its package's version isn't known).
   #   follows = "nixpkgs": { packageVersion; wantTag; update; } (update: the
   #     image's tag to move to wantTag)
   #   follows = "image": { version; sources.<s> = { owner; repo; tag; npm;
@@ -617,7 +654,6 @@ rec {
       version,
       ref,
       lock ? null,
-      nuget ? { },
       pkgs ? null,
     }:
     let
@@ -648,14 +684,10 @@ rec {
         missing = lib.concatLists (
           lib.mapAttrsToList (
             sn: s:
-            map (k: "${sn}.${k}") (
-              lib.filter (k: !current || !(lock.sources.${sn} or { }) ? ${k}) (
-                kinds s ++ lib.optional s.nuget "nugetDeps"
-              )
-            )
+            map (k: "${sn}.${k}") (lib.filter (k: !current || !(lock.sources.${sn} or { }) ? ${k}) (kinds s))
             ++ lib.optional (
-              s.nuget && !(nuget ? "${name}.${sn}")
-            ) "${sn}.nugetDeps (pins/nuget/${name}.${sn}.json)"
+              s.nuget && (!current || !((lock.nuget or { }) ? ${sn}))
+            ) "${sn}.nugetDeps (pins/lock.json native.${name}.nuget.${sn})"
           ) version.sources
         );
       in
@@ -688,7 +720,6 @@ rec {
           inherit name version pkgs;
           ref = images.${version.image};
           lock = native.lock.${name} or null;
-          inherit (native) nuget;
         }
       )
       (
@@ -739,8 +770,16 @@ rec {
             }
           else
             null;
-        # (Until fix wrote its own: none, which fetch-deps doesn't need.)
-        nugetDeps = if s.nuget then native.nuget."${name}.${sn}" or ./nuget-none.json else null;
+        # Its .NET dependencies, pins/lock.json native.${name}.nuget.${sn}
+        # (until fix wrote its own: none, which fetch-deps doesn't need). A
+        # file of its own (builtins.toFile, not an import of the lock
+        # itself): buildDotnetModule only gets passthru.fetch-deps, which
+        # fix runs to write that list, when nugetDeps is a path.
+        nugetDeps =
+          if s.nuget then
+            builtins.toFile "${name}-${sn}-nuget-deps.json" (builtins.toJSON (locked.nuget.${sn} or [ ]))
+          else
+            null;
       }
     ) v.sources;
 
@@ -864,13 +903,10 @@ rec {
             builder = builtins.hashFile "sha256" ./oci.nix;
           }
           # What its package follows was built from (version.follows =
-          # "image"): its hashes, outside the entry.
-          // lib.optionalAttrs (native.lock ? ${name}) {
-            lock = native.lock.${name};
-            nuget = lib.mapAttrs (_: builtins.hashFile "sha256") (
-              lib.filterAttrs (n: _: lib.hasPrefix "${name}." n) native.nuget
-            );
-          }
+          # "image"): its hashes, outside the entry (its .NET dependencies
+          # among them, pins/lock.json native.${name}.nuget: part of lock
+          # already).
+          // lib.optionalAttrs (native.lock ? ${name}) { lock = native.lock.${name}; }
         )
       )
     );

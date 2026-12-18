@@ -371,7 +371,7 @@ in
     sources = [
       "tests/unit/docs.nix"
       "modules/k8s/platform/_page.nix"
-      "lib/platform-services.nix"
+      "lib/cluster/platform-services.nix"
     ];
   };
   platform-services-docs = {
@@ -395,7 +395,7 @@ in
     sources = [
       "tests/unit/docs.nix"
       "modules/k8s/platform/_page.nix"
-      "lib/platform-services.nix"
+      "lib/cluster/platform-services.nix"
       "docs/platform-services.md"
     ];
   };

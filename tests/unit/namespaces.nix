@@ -17,7 +17,7 @@
 }:
 
 let
-  marks = import ../../lib/leftovers.nix;
+  marks = import ../../lib/cluster/leftovers.nix;
 
   # A lab heavy on catalog apps: Nextcloud, Jellyfin, Vaultwarden and the
   # template's example (Uptime Kuma), with per-app backups (VolSync's

@@ -6,7 +6,7 @@
 }:
 
 let
-  names = import ../../lib/names.nix { inherit lib; };
+  names = import ../../lib/helpers/names.nix { inherit lib; };
 in
 {
   lib-names = expect "lib-names" [

@@ -14,7 +14,7 @@
 }:
 
 let
-  todo = import ../../lib/todo.nix { inherit lib; };
+  todo = import ../../lib/catalog/todo.nix { inherit lib; };
   vars = import ../../template/vars.nix;
   library = mkTools {
     inherit vars;
@@ -31,7 +31,7 @@ let
         lib = import ${pkgs.path}/lib;
         root = ./.;
         nlCore = import ./modules/core { inherit lib; };
-        nlNames = import ./lib/names.nix { inherit lib; };
+        nlNames = import ./lib/helpers/names.nix { inherit lib; };
         nl = import ./lib {
           inherit lib;
           handover = import ./modules/apps/handover { inherit lib; names = nlNames; };

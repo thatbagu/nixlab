@@ -101,16 +101,17 @@
           }
           {
             alert = "NixlabHandoverConflict";
-            expr = ''kube_pod_init_container_status_waiting_reason{container="nixlab-handover",reason="CrashLoopBackOff"} == 1'';
+            # (Its hooks' init containers too: nixlab-hook-<hook>.)
+            expr = ''kube_pod_init_container_status_waiting_reason{container=~"nixlab-handover|nixlab-hook-.+",reason="CrashLoopBackOff"} == 1'';
             "for" = "5m";
             labels = {
               severity = "critical";
               side = "kubernetes";
             };
             annotations = {
-              summary = "{{ $labels.namespace }}/{{ $labels.pod }} (an app's takeover) fails (a conflict, or the restore): the app doesn't start";
-              description = "kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} -c nixlab-handover says which. Nothing was overwritten. ${docs}.";
-              when = "On Kubernetes: an app's takeover Job's nixlab-handover init container is crash-looping, for 5 minutes.";
+              summary = "{{ $labels.namespace }}/{{ $labels.pod }} (an app's takeover) fails (a conflict, the restore, or its takeover.before hook): the app doesn't start";
+              description = "kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} -c {{ $labels.container }} says which. Nothing was overwritten. ${docs}.";
+              when = "On Kubernetes: an app's takeover Job's nixlab-handover init container (or a hook's, nixlab-hook-<hook>) is crash-looping, for 5 minutes.";
             };
           }
         ];

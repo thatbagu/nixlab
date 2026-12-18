@@ -34,7 +34,7 @@ let
   # Generic name helpers (lib/names.nix), given to modules/apps/handover
   # (which can't reach into lib/ itself: tests/unit/repo.nix no-cross-imports)
   # instead of it importing them itself.
-  names = import ../names.nix { inherit lib; };
+  names = import ../helpers/names.nix { inherit lib; };
   # The runtime switch's names and scripts (modules/apps/handover), picked
   # once for the whole lab, the same as `core`: nothing it reads depends on
   # vars.nix.
@@ -107,7 +107,7 @@ let
     map (
       n:
       let
-        near = (import ../strings.nix { inherit lib; }).near (lib.attrNames c.catalog) n;
+        near = (import ../helpers/strings.nix { inherit lib; }).near (lib.attrNames c.catalog) n;
       in
       "apps.${n}: there's no ${n} in nixlab's catalog (${
         lib.optionalString (near != [ ]) "did you mean apps.${lib.head near}? "
