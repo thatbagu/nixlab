@@ -18,6 +18,13 @@ in
 {
   claims.var-lib-nextcloud = "persistence.existingClaim";
   volumes.var-lib-nextcloud.owner.kubernetes = "33:33";
+  # Natively, the same reason as the chart's owner.kubernetes above: the
+  # takeover's own auto-detection (lib/native-state.nix takeoverOwner,
+  # which only looks at phpfpm-nextcloud, native.unit) doesn't give it a
+  # usable owner to chown restored data to (found testing the runtime
+  # switch: nextcloud-setup then refuses it, "config is not owned by user
+  # 'nextcloud'").
+  volumes.var-lib-nextcloud.owner.native = "nextcloud:nextcloud";
   move = {
     "native->chart" = {
       enable = false;
