@@ -61,7 +61,7 @@ in
                 side = "kubernetes";
               }
               {
-                summary = "c/c-1 (an app's takeover) fails (a conflict, or the restore): the app doesn't start";
+                summary = "c/c-1 (an app's takeover) fails (a conflict, the restore, or its takeover.before hook): the app doesn't start";
                 description = "kubectl -n c logs c-1 -c nixlab-handover says which. Nothing was overwritten. ${docs}.";
               }
             )

@@ -1,8 +1,241 @@
-# What's wrong with a chart app's render, for the handover's claims
-# (modules/apps/handover).
+# What's wrong with an app's handover overrides, and with a chart app's
+# render (the handover's claims); the switches an app can make and whether
+# each carries its data (modules/apps/handover).
 { lib }:
 
-{
+let
+  docs = "docs/catalog-entries.md, \"Hooks and conversions\"";
+  # unknown <where> <given> <known> <what>: a name it doesn't have.
+  unknown =
+    where: given: known: what:
+    map (
+      n:
+      "${where}${n} isn't ${what}: ${
+        if known == [ ] then "it has none" else "it's one of ${lib.concatStringsSep ", " known}"
+      } (${docs})"
+    ) (lib.subtractLists known (lib.attrNames given));
+in
+rec {
+  # An app's forms, the one place naming them: natively `native` (a NixOS
+  # module or a container), on Kubernetes its kind (lib/catalog.nix kindOf:
+  # its image, its chart, its NixOS image). A switch is a pair of them,
+  # "<from>-><to>", between native and one Kubernetes form (a change
+  # between two Kubernetes forms isn't a runtime switch). `image` is a
+  # nixlab.app's own.
+  forms = {
+    native = "native";
+    image = "image";
+    chart = "chart";
+    nixosImage = "nixos-image";
+  };
+  kubeForms = with forms; [
+    image
+    chart
+    nixosImage
+  ];
+  # A side's form ("native" or "kubernetes", the runtimes): on Kubernetes
+  # its kind.
+  formOn = side: kubeForm: if side == "native" then forms.native else kubeForm;
+  pairsOf =
+    kinds:
+    lib.concatMap (k: [
+      "${forms.native}->${k}"
+      "${k}->${forms.native}"
+    ]) kinds;
+  # The switch an app on `runtime` makes, its Kubernetes form being
+  # `kubeForm`; on a side, the one its retire step (`leaving`) or its
+  # takeover hands over.
+  pairOf =
+    runtime: kubeForm:
+    if runtime == "native" then "${kubeForm}->${forms.native}" else "${forms.native}->${kubeForm}";
+  otherSide = side: if side == "native" then "kubernetes" else "native";
+  pairOn =
+    side: leaving: kubeForm:
+    pairOf (if leaving then otherSide side else side) kubeForm;
+  # convert's names for a direction: the side a switch goes to.
+  directions = {
+    native = "toNative";
+    kubernetes = "toKubernetes";
+  };
+  directionOfPair =
+    pair: if lib.hasSuffix "->${forms.native}" pair then directions.native else directions.kubernetes;
+  # Whether a switch carries the data (an override's move): its own
+  # move."<pair>", else move's shorthand (enable = false: none does), else
+  # it does. { enable; reason (or null); }
+  moveFor =
+    handover: pair:
+    let
+      m = handover.move or { };
+      p = m.${pair} or m;
+    in
+    {
+      enable = p.enable or true;
+      reason = p.reason or null;
+    };
+
+  # What's wrong with an app's handover overrides (an entry's
+  # catalog/handover/<name>.nix, apps.<name>.handover, a nixlab.app's
+  # `handover`): names it doesn't have, a conversion or a hook it can't
+  # run. who: "catalog entry <name>", "nixlab.app <name>".
+  handoverErrors =
+    {
+      who,
+      handover,
+      # The switches it can make (pairsOf its Kubernetes forms): what
+      # move, convert may name.
+      pairs ? pairsOf kubeForms,
+      # What it may have.
+      known ? [
+        "claims"
+        "volumes"
+        "convert"
+        "move"
+        "hooks"
+      ],
+    }:
+    let
+      w = "${who}: handover.";
+      c = handover.convert or null;
+      hk = handover.hooks or null;
+      directions' = lib.attrValues directions ++ pairs;
+      m = handover.move or null;
+      steps = [
+        "retire"
+        "takeover"
+      ];
+      hookNames = lib.concatMap (s: [
+        "${s}.before"
+        "${s}.after"
+      ]) steps;
+    in
+    if !builtins.isAttrs handover then
+      [
+        "${who}: handover is { volumes; claims; convert; hooks; move; }, not ${builtins.typeOf handover}"
+      ]
+    else
+      unknown w handover known "one of its settings"
+      ++ lib.optionals (c != null) (
+        lib.optional (
+          !(c ? volumes)
+        ) "${w}convert needs its volumes (convert.volumes = [ \"<volume>\" ];): those it converts"
+        ++ unknown "${w}convert." c (
+          [
+            "volumes"
+            "dump"
+            "load"
+            "exclude"
+            "packages"
+            "image"
+          ]
+          ++ directions'
+        ) "a conversion's setting"
+        ++ lib.concatMap (
+          d:
+          lib.optionals (c ? ${d}) (
+            unknown "${w}convert.\"${d}\"." c.${d} [
+              "dump"
+              "load"
+              "exclude"
+            ] "a direction's setting (its dump, load and exclude: packages and image are the conversion's)"
+          )
+        ) directions'
+      )
+      ++ lib.optionals (m != null) (
+        if !builtins.isAttrs m then
+          [
+            "${w}move is { enable = false; reason = \"...\"; } (no switch carries its data), or one per switch: move.\"<from>-><to>\" = { ... } (${lib.concatStringsSep ", " pairs})"
+          ]
+        else
+          unknown "${w}move." m (
+            [
+              "enable"
+              "reason"
+            ]
+            ++ pairs
+          ) "a switch it can make (or enable, reason: for all of them)"
+          ++ lib.concatMap (
+            p:
+            unknown "${w}move.\"${p}\"." m.${p} [
+              "enable"
+              "reason"
+            ] "a switch's setting"
+          ) (lib.filter (p: m ? ${p}) pairs)
+      )
+      ++ lib.optionals (hk != null) (
+        unknown "${w}hooks." hk
+          (
+            steps
+            ++ [
+              "packages"
+              "image"
+              "envFrom"
+            ]
+          )
+          "a hook's step (the hooks are ${lib.concatStringsSep ", " hookNames}; with packages, image and envFrom)"
+        ++ lib.concatMap (
+          s:
+          lib.optionals (hk ? ${s}) (
+            unknown "${w}hooks.${s}." hk.${s} [
+              "before"
+              "after"
+            ] "a hook (the hooks are ${lib.concatStringsSep ", " hookNames})"
+            ++
+              lib.concatMap
+                (
+                  when:
+                  let
+                    v = hk.${s}.${when};
+                    n = "${w}hooks.${s}.${when}";
+                  in
+                  lib.optionals (hk.${s} ? ${when}) (
+                    if builtins.isString v then
+                      [ ]
+                    else if lib.isDerivation v then
+                      [
+                        "${n}: a script (a derivation) runs only natively (its store path isn't in a Kubernetes container): ${n}.native = <it>, with a string for kubernetes"
+                      ]
+                    else if builtins.isAttrs v then
+                      unknown "${n}." v [
+                        "native"
+                        "kubernetes"
+                      ] "a side"
+                      ++
+                        lib.concatMap
+                          (
+                            side:
+                            lib.optional
+                              (v ? ${side} && !(builtins.isString v.${side} || side == "native" && lib.isDerivation v.${side}))
+                              "${n}.${side} is shell (a string${
+                                lib.optionalString (side == "native") ", or a script derivation"
+                              }), not ${builtins.typeOf v.${side}}"
+                          )
+                          [
+                            "native"
+                            "kubernetes"
+                          ]
+                    else
+                      [
+                        "${n} is shell (a string), or { native = \"...\"; kubernetes = \"...\"; } for each side's own, not ${builtins.typeOf v}"
+                      ]
+                  )
+                )
+                [
+                  "before"
+                  "after"
+                ]
+          )
+        ) steps
+        ++
+          lib.optional (hk ? packages && !lib.isFunction hk.packages)
+            "${w}hooks.packages is a function, pkgs: [ pkgs.<package> ] (what the hooks need on PATH natively)"
+        ++ lib.optional (
+          hk ? image && !builtins.isString hk.image
+        ) "${w}hooks.image is an image reference (a string): the image its hooks run in on Kubernetes"
+        ++
+          lib.optional (hk ? envFrom && !builtins.isList hk.envFrom)
+            "${w}hooks.envFrom is a list of Kubernetes envFrom entries ([ { secretRef.name = \"<secret>\"; } ])"
+      );
+
   # What's wrong with a chart app's render (its objects): its workloads must
   # mount nixlab's claims (claims: their names), and the chart make no
   # claim of its own (one ignoring the value that takes nixlab's would keep

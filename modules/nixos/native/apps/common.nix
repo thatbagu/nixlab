@@ -139,14 +139,22 @@ rec {
     };
   # A handed-over volume as the script takes it (modules/apps/handover
   # script): its data directory here (dirOf its native path, its subPath
-  # in it), what its snapshot leaves out, whether it's converted.
+  # in it), what its snapshot leaves out (here: on the way to Kubernetes),
+  # whether it's converted, its volume's name (the hooks' VOLUME_<NAME>).
   handoverPath = e: dirOf: p: {
     dir = h.under (dirOf p.native) p.subPath.native;
-    inherit (p) repo convert;
-    exclude = p.exclude ++ lib.optionals p.convert e.convert.exclude;
+    inherit (p) repo convert volume;
+    exclude =
+      p.exclude
+      ++ lib.optionals p.convert (h.convertFor e.convert (h.pairOn "native" true e.kubeForm)).exclude;
   };
-  # A conversion's tools, natively.
-  convertPackages = e: lib.optionals (e.convert != null) (e.convert.packages pkgs);
+  # A conversion's tools, and its hooks', natively.
+  convertPackages =
+    e:
+    lib.optionals (e.convert != null) ((e.convert.packages or (_: [ ])) pkgs)
+    ++ lib.optionals ((e.hooks or null) != null) ((e.hooks.packages or (_: [ ])) pkgs);
+  # Its hooks natively (modules/apps/handover hooksOn).
+  nativeHooksOf = e: h.hooksOn "native" (e.hooks or null);
   # The apps running here whose data is handed over to them (their takeover
   # runs before them).
   takeovers = lib.filter (a: backups && (handovers.${a.name}.runtime or null) == "native") mine;
