@@ -75,12 +75,18 @@
       "vm-devices"
       "vm-gitops-switch"
       "vm-handover-chart"
+      "vm-handover-resume"
       "vm-nas-app"
       "vm-runtime-switch"
     ];
   };
   vm-single = {
     lab = labs.single-vm;
+    extraImages = [ ];
+  };
+  # The same with Blocky as the lab's DNS.
+  vm-dns-blocky = {
+    lab = labs.single-blocky-vm;
     extraImages = [ ];
   };
   vm-gateway = {
@@ -115,6 +121,7 @@
     usedBy = [
       "vm-exposure"
       "vm-handover-chart"
+      "vm-handover-resume"
       "vm-native-auth"
       "vm-native-monitoring"
       "vm-no-kubernetes-multi"

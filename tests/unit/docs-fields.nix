@@ -19,7 +19,7 @@ let
   # itself is lib/platform-services.nix's `services`: shared with
   # tests/generate/platform.nix and modules/k8s/platform/_page.nix
   # (docs/platform-services.md).
-  platformNames = lib.attrNames (import ../../lib/platform-services.nix).services;
+  platformNames = lib.attrNames (import ../../lib/cluster/platform-services.nix).services;
 
   platformDocs = labs.default.nixidyEnv.config.docs.services;
 
@@ -49,14 +49,18 @@ let
       inherit (nixlabDeps) handover interfaces;
     }).interfaces.files;
 
+  # live: deploy and it moves over by itself; config-only: the same, with
+  # nothing to move (no data: a stateless choice); downtime, reinstall.
+  kinds = [
+    "live"
+    "config-only"
+    "downtime"
+    "reinstall"
+  ];
   switchType = lib.types.submodule {
     options = {
       kind = lib.mkOption {
-        type = lib.types.enum [
-          "live"
-          "downtime"
-          "reinstall"
-        ];
+        type = lib.types.enum kinds;
       };
       how = lib.mkOption { type = lib.types.str; };
       test = lib.mkOption {
@@ -69,6 +73,20 @@ let
     options = {
       summary = lib.mkOption { type = lib.types.str; };
       switch = lib.mkOption { type = switchType; };
+      # A second axis with its own setting and switch (the lab's DNS:
+      # dns.provider, beside the runtime).
+      provider = lib.mkOption {
+        type = lib.types.nullOr (
+          lib.types.submodule {
+            options = {
+              setting = lib.mkOption { type = lib.types.str; };
+              summary = lib.mkOption { type = lib.types.str; };
+              switch = lib.mkOption { type = switchType; };
+            };
+          }
+        );
+        default = null;
+      };
     };
   };
 
@@ -106,14 +124,17 @@ let
         # check the enum and the type (a bad one throws its own clear error
         # naming docs.switch.kind, before this check's message would show).
         (is (
-          lib.elem checked.switch.kind [
-            "live"
-            "downtime"
-            "reinstall"
-          ]
-          && (checked.switch.test == null || checked.switch.test != "")
+          lib.elem checked.switch.kind kinds && (checked.switch.test == null || checked.switch.test != "")
         ) "interface ${name}: docs.switch.kind is unset")
         (is (checked.switch.how != "") "interface ${name}: docs.switch.how is empty")
+      ]
+      ++ lib.optionals (checked.provider != null) [
+        (is (
+          checked.provider.setting != ""
+          && checked.provider.summary != ""
+          && lib.elem checked.provider.switch.kind kinds
+          && checked.provider.switch.how != ""
+        ) "interface ${name}: docs.provider needs its setting, summary and switch")
       ]
   ) (lib.attrNames interfaceFiles);
 in

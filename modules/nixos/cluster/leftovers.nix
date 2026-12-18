@@ -7,8 +7,10 @@
 # - Longhorn's backups of deleted volumes are reported (RemovedAppBackups)
 #   and, with cleanup.backups.delete, deleted (per-app restic repositories:
 #   the backup maintenance, backup-safety.nix);
-# - Pi-hole's records of names no route has any more go (those nixlab
-#   published, and older ones at an address only nixlab serves).
+# - the DNS server's records of names no route has any more go (those
+#   nixlab published, and older ones at an address only nixlab serves),
+#   with a server that keeps ExternalDNS' records (core/dns recordsCleanup:
+#   Pi-hole's).
 {
   config,
   lib,
@@ -27,6 +29,11 @@ let
   apps = removeAttrs nixidyEnv.config.applications [ "__bootstrap" ];
   primary = nixlab.nodes.primaryMaster userVars;
   here = config.modules.k8s.enable && primary != null && primary.hostname == hostname;
+  # The lab's DNS (core/dns/).
+  labDns = nixlab.core.dns.for {
+    inherit derived userVars;
+    nixidy = nixidyEnv.config;
+  };
 
   # Every namespace the render has: the apps', the Namespace objects', the
   # objects'; and the native apps' (their backups are named after them).
@@ -54,10 +61,7 @@ let
   # raw TCP ports (edge.tcp: a name of yours may be for one of them).
   dnsAdoption =
     let
-      lab = nixlab.core.dns.for {
-        inherit derived userVars;
-        nixidy = nixidyEnv.config;
-      };
+      lab = labDns;
       nodeAddresses = lib.catAttrs "address" (lib.attrValues userVars.nodes);
       candidates =
         lib.optional (derived.layers.ingress && derived.edge.tcp == { }) {
@@ -118,7 +122,8 @@ let
       else
         null;
     dns = {
-      namespace = derived.namespaces.pihole;
+      # (Only read with a server to clean up: dnsHere.)
+      inherit (labDns.recordsCleanup) namespace;
       # nixlab's names: the lab's domains, and Pi-hole's own (pihole.home).
       domains = [
         derived.domain
@@ -131,7 +136,9 @@ let
     };
     metricsDir = lib.optionalString derived.monitoring.enable "/var/lib/nixlab-metrics";
   };
-  dnsHere = here && nixidyEnv.config.applications ? externaldns-pihole;
+  # A DNS server that keeps ExternalDNS' records after their route goes
+  # (core/dns recordsCleanup), running.
+  dnsHere = here && derived.layers.pihole && labDns.recordsCleanup != null;
 
   unit = description: script: {
     inherit description;
@@ -176,7 +183,7 @@ in
       systemd.timers.nixlab-leftovers = hourly;
     })
     (lib.mkIf dnsHere {
-      systemd.services.nixlab-dns-records = unit "Remove Pi-hole's records of names no route has" tools.dnsRecords;
+      systemd.services.nixlab-dns-records = unit "Remove ${labDns.title}'s records of names no route has" tools.dnsRecords;
       systemd.timers.nixlab-dns-records = hourly;
       # The names nixlab published (only those are ever removed).
       environment.persistence."/persist".directories = [ stateDir ];

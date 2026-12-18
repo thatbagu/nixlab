@@ -7,7 +7,7 @@
 }:
 
 let
-  inherit (import ../../lib/attrs.nix { inherit lib; }) withoutNulls;
+  inherit (import ../../lib/helpers/attrs.nix { inherit lib; }) withoutNulls;
 in
 {
   lib-attrs =

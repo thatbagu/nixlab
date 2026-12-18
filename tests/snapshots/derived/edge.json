@@ -128,6 +128,7 @@
     ]
   },
   "defaultReplicas": 1,
+  "dnsProvider": "pihole",
   "domain": "yourdomain.example.com",
   "edge": {
     "domains": [

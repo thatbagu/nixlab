@@ -78,6 +78,7 @@
   ingress.enable = true; # the gateway (Traefik): https://<app>.<domain> for apps
   certManager.enable = true; # TLS certificates (Let's Encrypt with Cloudflare, else an internal CA)
   pihole.enable = true; # LAN DNS with ad blocking (off: the VPN uses upstreamDns)
+  # dns.provider = "blocky"; # Blocky instead of Pi-hole: lighter, stateless, no web UI
   # The VPN (WireGuard) is vpn.enable, below.
 
   # ============================================================

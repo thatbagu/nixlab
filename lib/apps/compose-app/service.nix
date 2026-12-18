@@ -12,7 +12,7 @@
   name,
 }:
 let
-  strings = import ../../strings.nix { inherit lib; };
+  strings = import ../../helpers/strings.nix { inherit lib; };
 
   # "8080:80", "80", "127.0.0.1:8080:80/tcp", { target = 80; }: the container's port.
   containerPort =

@@ -251,6 +251,19 @@ in
           "tunnel.enable needs tunnel.server: the VPS's address and the tunnel's control port, like vps.example.com:2333"
         )
       ]
+      # Another DNS provider's own settings (core/dns/: the apps whose Helm
+      # values each one's overrides.<app> changes), for a lab that runs
+      # another.
+      ++ lib.concatLists (
+        lib.mapAttrsToList (
+          name: p:
+          map (
+            app:
+            check (!(config.overrides ? ${app}))
+              "overrides.${app} changes ${p.title}'s Helm values, but dns.provider = \"${d.dnsProvider}\" runs no ${p.title}: remove overrides.${app}, or set dns.provider = \"${name}\""
+          ) p.overrides
+        ) (removeAttrs nixlab.interfaces.modules.core-dns.providers [ d.dnsProvider ])
+      )
       # Without Kubernetes, Pi-hole points every app's name at the gateway's
       # node (the first master unless gateway.node says otherwise, which has
       # its own check below).

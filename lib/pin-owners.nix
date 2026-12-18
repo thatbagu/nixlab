@@ -38,6 +38,7 @@ let
       images = [ "ksops" ];
     };
     backups.images = [ "rclone" ];
+    blocky.images = [ "blocky" ];
     cert-manager.charts = [ "jetstack/cert-manager" ];
     cilium.charts = [ "cilium/cilium" ];
     ddns.images = [ "curl-jq" ];

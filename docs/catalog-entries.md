@@ -160,7 +160,7 @@ With `follows = "image"`, Renovate bumps the image's tag (a new patch or minor v
 
 ### volumes: the data on both sides
 
-`volumes.<name> = { size; native; kubernetes ? native; backup ? true; }` says where each volume lives on each side, for an app whose files are the same either way: it's how the lab carries an app's data when you change its runtime ([below](#switching-an-app-between-kubernetes-and-native)), and what its backup repository is named after (`<ns>-<app>-<name>`, shared by both runtimes). An entry with only one side only needs that side's path. For an app whose data differs between the two (a different database, a different layout), say it can't be carried: `move = { enable = false; reason = "..."; };`. Overrides - `claims.<name>` (a chart's own name for the claim), `volumes.<name>.subPath`/`owner`/`exclude`, `convert` (a dump/load step between the two, or `handover.sqlite`/`handover.postgres`), `move` - go in `catalog/handover/<name>.nix` (an app of your own: `handover/<name>.nix` next to your entries, or `apps.<name>.handover` in `vars.nix`).
+`volumes.<name> = { size; native; kubernetes ? native; backup ? true; }` says where each volume lives on each side, for an app whose files are the same either way: it's how the lab carries an app's data when you change its runtime ([below](#switching-an-app-between-kubernetes-and-native)), and what its backup repository is named after (`<ns>-<app>-<name>`, shared by both runtimes). An entry with only one side only needs that side's path. For an app whose data differs between the two (a different database, a different layout), say it can't be carried: `move = { enable = false; reason = "..."; };` (or only by some switches: `move."native->chart"`, [below](#switches-move)), or write how it's carried: a `convert` or `hooks` ([below](#hooks-and-conversions)). Overrides - `claims.<name>` (a chart's own name for the claim), `volumes.<name>.subPath`/`owner`/`exclude`, `convert` (a dump/load step between the two, or `handover.sqlite`/`handover.postgres`), `hooks` (your own steps at fixed points of a switch), `move` - go in `catalog/handover/<name>.nix` (an app of your own: `handover/<name>.nix` next to your entries, or `apps.<name>.handover` in `vars.nix`).
 
 An entry of your own still written with `native.state`, `stateMap` or `noBackup` (from before v0.35.0) is refused, naming what to write instead; `nixlab doctor --fix` rewrites it for you when it's one literal volume, and otherwise says what to change by hand.
 
@@ -186,11 +186,80 @@ Change `apps.<name>.runtime` (or your `nixlab.app`'s `runtime`) and push: the la
 
 **Data on the NAS** (`stateOn = "nas"`, your `nixlab.app`s natively): moving between nodes needs nothing, as before (only the mount moves). Kubernetes keeps state on its own volumes, so a runtime switch copies it like any app's: keep `stateOn = "nas"` while the app runs on Kubernetes (it's ignored there but says where its native data is), and the NAS node hands it over from its pool.
 
-**Entries that can't be carried** (`move.enable = false`): running one on the side it doesn't run on by default is refused, naming the app, unless you set `apps.<name>.fresh = true`: it starts afresh there (its data on the other side stays). `fresh = true` turns the handover off for any app.
+**Entries that can't be carried** (`move.enable = false`, or one switch's `move."<from>-><to>".enable = false`: [Switches](#switches-move)): running one on the side it doesn't run on by default is refused, naming the app, the switch and its reason, unless you set `apps.<name>.fresh = true`: it starts afresh there (its data on the other side stays). `fresh = true` turns the handover off for any app.
 
 **Watching it:** `nixlab status` lists handovers in progress (a node's takeover or retire step that isn't simply done, a takeover waiting in a pod, a retire Job not done). Natively, `/run/nixlab/handover/<app>.<step>` says what each step last did, and with monitoring on the nodes write `nixlab_handover_waiting` (with its `reason`), `nixlab_handover_conflict` and `nixlab_handover_failed`. On Kubernetes, `kubectl -n <app> logs <pod> -c nixlab-handover` and `kubectl -n <app> logs job/<app>-handover-<hash>`.
 
 **Not covered yet:** moving a native app between nodes without the NAS (its data stays on the old node), entries from a Helm chart (their volumes are the chart's), and `migrate` steps.
+
+### Switches (`move`)
+
+A switch is a pair of an app's forms, `"<from>-><to>"`: `native` (a NixOS module, or your `nixlab.app`'s image under Podman) and one of its Kubernetes forms, `image`, `chart` or `nixos-image` (its NixOS configuration as an image). An entry with an image or a chart and a NixOS form can make `native->image` (or `native->chart`), `native->nixos-image`, and each one back; your `nixlab.app` makes `native->image` and `image->native`. A change between two Kubernetes forms (Nextcloud's `kubernetesSide`) isn't a runtime switch: its data isn't handed over.
+
+Every switch carries the data unless the overrides say otherwise:
+
+```nix
+# catalog/handover/nextcloud.nix: native <-> its chart isn't carried
+# (yet); native <-> its NixOS image is (the same layout on both sides).
+move."native->chart" = { enable = false; reason = "a different layout on the chart's side"; };
+move."chart->native" = { enable = false; reason = "a different layout on the chart's side"; };
+```
+
+`move = { enable = false; reason; }` is the shorthand for every switch; a switch's own entry wins over it. A refused switch is a build error naming the app, the switch and its reason (for a catalog app: when you run it on the side it doesn't by default, or ask for its opt-in Kubernetes side; for your `nixlab.app`: whenever it runs), unless `fresh = true`: it starts afresh there, its data on the other side staying. A name in `move` that isn't one of the app's switches is refused, with the list of those it has.
+
+### Hooks and conversions
+
+Two ways to write what a switch does beyond restoring the same files, the same for a catalog entry (`catalog/handover/<name>.nix`, `apps.<name>.handover`) and your `nixlab.app` (its `handover`):
+
+**`convert`**: data that isn't the same files on both sides, in some volumes (`volumes = [ "<volume>" ]`). The side it leaves runs `dump` in each one's directory (the app stopped), into `.nixlab-convert/`, which its snapshot carries in place of `exclude`; the side it reaches runs `load` there after the restore, before the app starts. `packages = pkgs: [ ... ]` are on `PATH` natively; on Kubernetes they run in `image` (with `/bin/sh`). `handover.sqlite { volume; files; }` and `handover.postgres { volume; }` are ready-made ones. One direction, or one switch, can have its own `dump`, `load` and `exclude` over the shared ones: `convert.toKubernetes`/`convert.toNative`, or `convert."native->chart"` (a switch's wins over its direction's; with none of them, that way has no conversion).
+
+**`hooks`**: your own shell at four fixed points of every switch that hands data over:
+
+| Hook | Runs on | When |
+|---|---|---|
+| `retire.before` | the side it leaves | when it has data to hand over, before a conversion's dump and the snapshots (the app is already stopped there: the switch removed it) |
+| `retire.after` | the side it leaves | after the snapshots, the marker and the `.nixlab-retired` stamps (before `keepOldData = false` deletes anything) |
+| `takeover.before` | the side it reaches | after the restore (and a conversion's load), the files given to their owner, before the app starts |
+| `takeover.after` | the side it reaches | after the app starts (natively, a unit after the app's; on Kubernetes, a Job after its workload: with Argo CD in a later sync wave, once it's healthy; with Flux or without GitOps, next to it, so wait for the app in the hook) |
+
+Each is a string of shell (POSIX `sh`, run under `set -eu`), the same on both sides, or `{ native = "..."; kubernetes = "..."; }` for each side's own (a side left out has none). Natively one can also be a script (`pkgs.writeShellScript ...`, as `native`: its store path isn't in a Kubernetes container). It runs only when a switch hands data over, not on every start, and gets:
+
+| Variable | |
+|---|---|
+| `APP` | the app's name |
+| `SIDE` | where it runs: `native` or `kubernetes` |
+| `HOOK` | `retire.before`, `retire.after`, `takeover.before` or `takeover.after` |
+| `DIRECTION` | `toKubernetes` or `toNative` |
+| `FROM`, `TO` | the switch's forms: `native`, `image`, `chart`, `nixos-image` (branch on them for one switch's own steps) |
+| `HANDOVER_ID` | the handover's id (`<time>-<side it left>`; empty in `retire.before`, before there is one) |
+| `VOLUMES` | its volumes' names, space-separated |
+| `VOLUME_<NAME>` | each volume's data directory on this side (its name in capitals, other characters `_`: `var-lib-nextcloud` is `VOLUME_VAR_LIB_NEXTCLOUD`) |
+
+The working directory is `/`: use the `VOLUME_*` paths.
+
+**Where it runs.** Natively, as root, in the handover's own unit (`nixlab-handover-<app>`, `nixlab-handover-retire-<app>`; `takeover.after` in `nixlab-handover-after-<app>`), with `bash`, coreutils, restic and `hooks.packages = pkgs: [ ... ]` on `PATH` (the app's own commands are at their full path, e.g. `/run/current-system/sw/bin/nextcloud-occ`). On Kubernetes, as root, in a container of its own (`nixlab-hook-<hook>`: `nixlab-hook-retire-before`, ...) in the handover's Jobs, with the volumes at `/nixlab-handover/<claim>` (the `VOLUME_*` paths), the `nixlab-handover` Secret's keys (S3, restic's password) and `hooks.envFrom`'s (e.g. `[ { secretRef.name = "<app>-db"; } ]`, a database's password) in its environment; the image is `hooks.image`, else VolSync's (a shell and restic, little more): give your own for your tools (with `/bin/sh` and coreutils).
+
+**When one fails**, the switch fails the same way a failing restore does: the step is tried again (natively by systemd; on Kubernetes the Job retries the pod), `NixlabHandoverStuck` (or, for a `takeover.before` on Kubernetes, `NixlabHandoverConflict`) fires, and a failing `retire.before` or `takeover.before` hook keeps the app from starting on the new side (the data isn't handed over, or not taken over, until it succeeds; `retire.after` and `takeover.after` run once it is, so theirs alert and are retried without holding the app). Runs resume: a hook that hasn't succeeded is pending (a `.nixlab-hook-<hook>` file in each volume, removed once it has run) and runs again on the next try, as `retire.before` does while the data isn't handed over yet. So **a hook must be idempotent**: running it twice does no harm.
+
+```nix
+# catalog/handover/<name>.nix (or a nixlab.app's handover): the app's
+# own repair after it lands on either side, a marker for its own logs.
+{ lib, ... }:
+{
+  hooks = {
+    takeover.before = ''
+      echo "$FROM -> $TO ($HANDOVER_ID)" >> "$VOLUME_DATA/.switched"
+    '';
+    takeover.after = {
+      native = "/run/current-system/sw/bin/myapp-ctl repair";
+      kubernetes = "myapp-ctl --data $VOLUME_DATA repair";
+    };
+    image = "docker.io/example/myapp-tools:1.2.3";
+  };
+}
+```
+
+Names it doesn't know (`hooks.retire.beforee`, a `convert.toKubernets`) are refused, with the ones it has.
 
 ## Docs for your entry
 

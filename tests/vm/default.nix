@@ -199,6 +199,9 @@ in
   # (tests/vm/runtime-switch.nix).
   vm-runtime-switch = callTest ./runtime-switch.nix { };
   vm-handover-chart = callTest ./handover-chart.nix { };
+  # The declarative runtime switch, killed mid-restore and resumed on its
+  # own, with no help from GitOps or a human (tests/vm/handover-resume.nix).
+  vm-handover-resume = callTest ./handover-resume.nix { };
   # The catalog's Vaultwarden natively and from its image on Kubernetes,
   # switched between the two with its data (tests/vm/catalog-vaultwarden.nix).
   vm-catalog-vaultwarden = callTest ./catalog-vaultwarden.nix { };
@@ -226,6 +229,13 @@ in
   # NixOS VM test: the platform on one machine (profile = "single"), and
   # what it uses (tests/vm/single.nix).
   vm-single = callTest ./single.nix { };
+  # NixOS VM test: Blocky as the lab's DNS (dns.provider = "blocky"), on
+  # Kubernetes (tests/vm/dns-blocky.nix) and natively
+  # (tests/vm/dns-blocky-native.nix), and switching to it and back natively
+  # (tests/vm/dns-provider-switch.nix).
+  vm-dns-blocky = callTest ./dns-blocky.nix { };
+  vm-dns-blocky-native = callTest ./dns-blocky-native.nix { };
+  vm-dns-provider-switch = callTest ./dns-provider-switch.nix { };
   # NixOS VM test: monitoring on the real master, alerts delivered to a
   # stand-in webhook (tests/vm/monitoring.nix).
   vm-monitoring = callTest ./monitoring.nix { };

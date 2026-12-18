@@ -157,7 +157,7 @@ in
     )
     (is (
       let
-        withOld = import ../../lib/catalog.nix {
+        withOld = import ../../lib/catalog/catalog.nix {
           inherit lib;
           inherit
             (import ../../lib {

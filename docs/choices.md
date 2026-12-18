@@ -2,8 +2,9 @@
 
 nixlab has a default for every layer, and it works without changing any of them. This page is for when you want to know what the alternatives are, what each one costs, and how hard it is to change your mind later.
 
-Each section has the options, the trade-offs, the default and why, and **how to switch later**. Switching comes in three kinds:
+Each section has the options, the trade-offs, the default and why, and **how to switch later**. Switching comes in four kinds:
 - **live:** change the setting and deploy; the running lab moves over, and a VM test proves it;
+- **config-only:** the same, with nothing to move: the choice keeps no data;
 - **with downtime:** change the setting; things restart or move, and you may need a backup and restore;
 - **reinstall:** pick it before installing, or rebuild the nodes.
 
@@ -116,6 +117,23 @@ See [Backups](./backups.md).
 | RAM across the cluster | about 0.75 GB | about 1.5 GB |
 
 **Switching:** a deploy: the other flavor replaces it (they're different charts, so don't count on the metrics history carrying over). Not VM-tested. See [Monitoring](./monitoring.md).
+
+## DNS provider: Pi-hole or Blocky
+
+The lab's DNS server (`pihole.enable`), at `piholeIp` (or `pihole.node`'s address without Kubernetes), is Pi-hole or Blocky (`dns.provider`). Both serve every name the lab routes (lan and public apps at the gateway, VPN-only ones at the VPN's proxy), block Steven Black's list and forward the rest to `upstreamDns`; VPN clients use it either way.
+
+| | Pi-hole (`dns.provider = "pihole"`, default) | Blocky (`dns.provider = "blocky"`) |
+|---|---|---|
+| Web UI, query log | yes (`http://pihole.home`) | no: an HTTP API and Prometheus metrics in the cluster |
+| Your routed names | Kubernetes: ExternalDNS writes them as routes change; natively: from the render | from the render, on both runtimes (no ExternalDNS for it) |
+| State | a volume (its settings, lists, query log), backed up per app | none: its config is all there is |
+| Lists | Steven Black's; more through its UI | Steven Black's (nixpkgs' copy natively, downloaded in the cluster) |
+| Runs | one pod (`defaultReplicas`), or Pi-hole FTL natively | one pod on every node (a DaemonSet), or `services.blocky` natively |
+| Resources | a few hundred MB | tens of MB |
+
+**Default:** Pi-hole, for its web UI and query log. **Pick Blocky** for a lighter, stateless DNS server that's all configuration.
+
+**Switching: config-only.** Change `dns.provider` and deploy: the new server takes the same address, with the same names, lists and upstream, and the old one goes. What you changed in Pi-hole's web UI (lists, local records, allow and deny lists) and its query log don't carry over. Natively the switch is the node's next system: one service stops, the other starts. On Kubernetes with GitOps (Argo CD or Flux) the old server's apps are removed at the deploy; without GitOps (k3s applies the manifests itself, `profile = "single"`'s default), k3s keeps what a removed manifest made, so delete the old one yourself for the new one to get the address: from Pi-hole, `kubectl delete namespace pihole-system` and `kubectl -n dns-system delete deployment externaldns-pihole-external-dns`; from Blocky, `kubectl -n dns-system delete daemonset,service,configmap -l app.kubernetes.io/name=blocky`. VM-tested natively both ways (`vm-dns-provider-switch`); Blocky on Kubernetes and natively in `vm-dns-blocky` and `vm-dns-blocky-native`.
 
 ## Certificates and DNS: Cloudflare or the internal CA
 

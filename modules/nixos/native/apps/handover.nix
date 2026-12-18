@@ -9,6 +9,16 @@ args@{ lib, pkgs, ... }:
 
 let
   shared = import ./common.nix args;
+  # An app's volumes here, as its takeover (and its hooks) has them.
+  takeoverPaths =
+    a: e:
+    map (
+      p:
+      handoverPath e (path: if a.nixos == null then dataDir a path else persisted a path) p
+      // {
+        owner = if p.owner.native != null then p.owner.native else takeoverOwner a p.native;
+      }
+    ) e.paths;
   inherit (shared)
     handovers
     takeovers
@@ -16,12 +26,14 @@ let
     h
     resticService
     convertPackages
+    nativeHooksOf
     handoverPath
     handoverScript
     retireDir
     takeoverOwner
     statePaths
     unitOf
+    handoverUnitsOf
     dataDir
     persisted
     ;
@@ -41,8 +53,13 @@ in
           description = "nixlab: take ${a.name}'s data over from Kubernetes, if it's handed over";
           after = [ "network-online.target" ];
           wants = [ "network-online.target" ];
-          before = [ (unitOf a) ];
-          requiredBy = [ (unitOf a) ];
+          # Every unit that owns one of its state paths, not only its
+          # main one (handoverUnitsOf): so a second unit (e.g. a
+          # database's own setup) can't initialise a volume before this
+          # has classified it, which it would then wrongly see as data of
+          # its own (modules/apps/handover script.nix classify, CONFLICT).
+          before = handoverUnitsOf a;
+          requiredBy = handoverUnitsOf a;
           unitConfig.RequiresMountsFor = statePaths a;
           path = [
             pkgs.restic
@@ -79,17 +96,55 @@ in
             holdExit = true;
             app = a.name;
             inherit (e) marker oldRepo keepOldData;
-            load = if e.convert == null then "" else e.convert.load;
-            paths = map (
-              p:
-              handoverPath e (path: if a.nixos == null then dataDir a path else persisted a path) p
-              // {
-                owner = if p.owner.native != null then p.owner.native else takeoverOwner a p.native;
-              }
-            ) e.paths;
+            load =
+              if e.convert == null then
+                ""
+              else
+                (h.convertFor e.convert (h.pairOn "native" false e.kubeForm)).load;
+            paths = takeoverPaths a e;
+            hooks = nativeHooksOf e;
+            inherit (e) kubeForm;
           };
         }
       ) takeovers
+    )
+    # Its takeover.after hook, once a takeover left it pending: after the
+    # app's unit starts (each time; nothing pending, nothing to do), as
+    # root, tried again like the takeover (nixlab_handover_failed
+    # meanwhile: NixlabHandoverStuck).
+    // lib.listToAttrs (
+      map (
+        a:
+        let
+          e = handovers.${a.name};
+        in
+        lib.nameValuePair "nixlab-handover-after-${a.name}" {
+          description = "nixlab: ${a.name}'s takeover.after hook, after a takeover";
+          after = [ (unitOf a) ];
+          wantedBy = [ (unitOf a) ];
+          unitConfig = {
+            RequiresMountsFor = statePaths a;
+            StartLimitIntervalSec = 0;
+          };
+          path = [ pkgs.coreutils ] ++ convertPackages e;
+          serviceConfig = {
+            Type = "oneshot";
+            Restart = "on-failure";
+            RestartSec = "1min";
+            RestartSteps = 4;
+            RestartMaxDelaySec = "15min";
+          };
+          script = handoverScript {
+            role = "hook";
+            hookPoint = "takeover_after";
+            app = a.name;
+            inherit (e) marker oldRepo keepOldData;
+            paths = takeoverPaths a e;
+            hooks = nativeHooksOf e;
+            inherit (e) kubeForm;
+          };
+        }
+      ) (lib.filter (a: nativeHooksOf handovers.${a.name} ? takeover_after) takeovers)
     )
     # An app now on Kubernetes whose data is here: its retire step, at
     # once and every 15 minutes (it only acts while the data is here
@@ -127,8 +182,11 @@ in
             role = "retire";
             app = e.name;
             inherit (e) marker keepOldData;
-            dump = if e.convert == null then "" else e.convert.dump;
+            dump =
+              if e.convert == null then "" else (h.convertFor e.convert (h.pairOn "native" true e.kubeForm)).dump;
             paths = map (handoverPath e (retireDir e)) e.paths;
+            hooks = nativeHooksOf e;
+            inherit (e) kubeForm;
           };
         }
       ) retirees

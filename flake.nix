@@ -77,7 +77,7 @@
               inherit extraCatalog;
               handover = import ./modules/apps/handover {
                 inherit (pkgs) lib;
-                names = import ./lib/names.nix { inherit (pkgs) lib; };
+                names = import ./lib/helpers/names.nix { inherit (pkgs) lib; };
               };
               interfaces = import ./modules/interfaces.nix {
                 inherit (pkgs) lib;
@@ -114,7 +114,7 @@
         inherit (pkgs) lib;
         handover = import ./modules/apps/handover {
           inherit (pkgs) lib;
-          names = import ./lib/names.nix { inherit (pkgs) lib; };
+          names = import ./lib/helpers/names.nix { inherit (pkgs) lib; };
         };
         interfaces = import ./modules/interfaces.nix {
           inherit (pkgs) lib;
@@ -194,7 +194,7 @@
               inherit (pkgs) lib;
               handover = import ./modules/apps/handover {
                 inherit (pkgs) lib;
-                names = import ./lib/names.nix { inherit (pkgs) lib; };
+                names = import ./lib/helpers/names.nix { inherit (pkgs) lib; };
               };
               interfaces = import ./modules/interfaces.nix {
                 inherit (pkgs) lib;
