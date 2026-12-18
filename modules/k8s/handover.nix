@@ -65,14 +65,18 @@ in
       # The app's pod goes before the Job runs (its wave), not after.
       syncPolicy.syncOptions.pruneLast = false;
     }) native
-    // lib.optionalAttrs inApp (
-      lib.mapAttrs (_: e: { yamls = map builtins.toJSON (ho.restoreObjects e); }) onKube
-    )
-    # Without GitOps the app's manifest has its claims too: k3s deletes
-    # what a manifest no longer has (the claims, which the retire step's
-    # had while it ran natively), and nothing protects a volume from it.
-    // lib.optionalAttrs (!inApp && !vars.flux) (
-      lib.mapAttrs (_: e: { yamls = map builtins.toJSON (ho.claimObjects e); }) onKube
+    # On Kubernetes, in the app: its takeover with Argo CD (a wave before
+    # the rest); without GitOps, its claims (k3s deletes what a manifest
+    # no longer has: the claims, which the retire step's had while it ran
+    # natively, and nothing protects a volume from it); and its
+    # takeover.after hook's Job.
+    // lib.filterAttrs (_: a: a.yamls != [ ]) (
+      lib.mapAttrs (_: e: {
+        yamls = map builtins.toJSON (
+          (if inApp then ho.restoreObjects e else lib.optionals (!vars.flux) (ho.claimObjects e))
+          ++ ho.afterObjects e
+        );
+      }) onKube
     )
     // lib.optionalAttrs (!inApp) (
       lib.mapAttrs' (

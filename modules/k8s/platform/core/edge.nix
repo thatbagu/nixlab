@@ -191,7 +191,7 @@ let
   };
 in
 {
-  docs.services.edge.summary = "The edge proxy: SNI routing in front of the gateway (and the Telegram proxy), by raw TCP.";
+  docs.services.edge.summary = "The edge proxy: SNI routing in front of the gateway (and catalog apps that need raw TCP, such as the Telegram proxy), by raw TCP.";
 
   applications.haproxy = lib.mkIf vars.edge.enable {
     inherit namespace;

@@ -4,9 +4,11 @@
   lib,
   stamp,
   waitSeconds,
+  # The forms and directions (validate.nix).
+  switches,
 }:
 
-{
+rec {
   # The script (POSIX sh: it runs under bash natively, and in VolSync's
   # image on Kubernetes). restic must be on PATH, with its password
   # (RESTIC_PASSWORD or RESTIC_PASSWORD_FILE) and S3 keys in the
@@ -54,18 +56,123 @@
       # status line (<app>.<role>), or "".
       metricsDir ? "",
       statusDir ? "",
+      # The app's hooks on this side (hooksOn): { retire_before = "<shell>";
+      # ... }. Run here (runHooks), or only marked pending in its volumes
+      # for a container of their own (on Kubernetes: role = "hook").
+      hooks ? { },
+      runHooks ? true,
+      # role = "hook": the one this script runs (retire_before: when the
+      # volumes have data to hand over; the rest: when they're pending).
+      hookPoint ? null,
+      # Its form on Kubernetes (the hooks' FROM and TO).
+      kubeForm ? switches.forms.image,
     }:
     let
       other = if side == "native" then "kubernetes" else "native";
       e = lib.escapeShellArg;
+      hooks' = lib.filterAttrs (_: s: s != "") hooks;
+      has = p: hooks' ? ${p};
+      here = p: runHooks && has p;
+      opt = lib.optionalString;
+      # Where the data goes: on a retire, to the other side; on a takeover
+      # (and its hooks), here.
+      leaving = p: lib.hasPrefix "retire" p;
+      directionOf = p: switches.directions.${if leaving p then other else side};
+      fromOf = p: switches.formOn (if leaving p then side else other) kubeForm;
+      toOf = p: switches.formOn (if leaving p then other else side) kubeForm;
+      hookName = p: lib.replaceStrings [ "_" ] [ "." ] p;
+      # Each volume's directory, for the hooks: VOLUME_<NAME>.
+      volEnv = map (p: {
+        var = volumeVar p.volume;
+        inherit (p) dir;
+        inherit (p) volume;
+      }) (lib.filter (p: p ? volume) paths);
+      hooksBlock = opt (hooks' != { }) (
+        ''
+          # The app's hooks (hooks.<step>.<when>), each in a subshell with its
+          # environment (docs: Hooks). A pending one (retire.after, the
+          # takeover's) is a file in each volume, .nixlab-hook-<hook>,
+          # holding the handover's id, until it has run: a failed run
+          # leaves it, and the next one runs it again.
+          mark() {
+            while IFS='|' read -r dir repo owner excl conv; do
+              if [ -n "$dir" ] && [ -d "$dir" ]; then printf '%s\n' "$2" > "$dir/.nixlab-hook-$1"; fi
+            done <<EOF
+          $paths
+          EOF
+          }
+          pending() {
+            pid=""
+            while IFS='|' read -r dir repo owner excl conv; do
+              if [ -n "$dir" ] && [ -s "$dir/.nixlab-hook-$1" ]; then pid=$(cat "$dir/.nixlab-hook-$1"); fi
+            done <<EOF
+          $paths
+          EOF
+            [ -n "$pid" ] || return 0
+            "hook_$1" "$pid"
+            while IFS='|' read -r dir repo owner excl conv; do
+              if [ -n "$dir" ]; then rm -f "$dir/.nixlab-hook-$1"; fi
+            done <<EOF
+          $paths
+          EOF
+          }
+        ''
+        + lib.concatStrings (
+          lib.mapAttrsToList (p: snippet: ''
+            hook_${p}() {
+              say "its hook ${hookName p} ($1)"
+              (
+                APP=$app SIDE=$side HOOK=${hookName p} DIRECTION=${directionOf p} FROM=${fromOf p} TO=${toOf p} HANDOVER_ID=$1
+                VOLUMES=${e (toString (map (v: v.volume) volEnv))}
+                ${
+                  lib.concatMapStrings (v: "${v.var}=${e v.dir}\n") volEnv
+                }export APP SIDE HOOK DIRECTION FROM TO HANDOVER_ID VOLUMES${
+                  lib.concatMapStrings (v: " ${v.var}") volEnv
+                }
+                cd / || exit 1
+                ${snippet}
+              )
+            }
+          '') hooks'
+        )
+      );
+      # What the script runs: its role's function, and natively a
+      # takeover's pending takeover.before hook after it.
+      main =
+        if role == "hook" then
+          if hookPoint == "retire_before" then
+            ''
+              if [ "$settle" -gt 0 ]; then sleep "$settle"; fi
+              classify
+              if [ "$live" = 1 ]; then hook_retire_before ""; fi
+              report ok''
+          else
+            ''
+              pending ${hookPoint}
+              report ok''
+        else
+          ''"$role"'' + opt (role == "takeover" && here "takeover_before") "\npending takeover_before";
     in
     assert lib.elem role [
       "retire"
       "takeover"
+      "hook"
     ];
+    assert
+      role != "hook"
+      ||
+        lib.elem hookPoint [
+          "retire_before"
+          "retire_after"
+          "takeover_before"
+          "takeover_after"
+        ]
+        && has hookPoint;
     ''
       set -eu
-      app=${e app} side=${e side} other=${e other} role=${e role}
+      app=${e app} side=${e side} other=${e other} role=${
+        e (if role == "hook" then lib.replaceStrings [ "_" ] [ "-" ] hookPoint else role)
+      }
       base=${e base}
       marker="$base"/${e marker}
       old=${e (if oldRepo == null then "" else "${base}/${oldRepo}")}
@@ -365,7 +472,10 @@
         # The marker first: if it can't be written, the run fails, and the
         # next one restores again (the paths are still being restored, not
         # data of their own: no conflict).
-        write_marker "$side" "$m_from" "$m_id" 1 "$m_snaps"
+        ${
+          opt (has "takeover_before") "mark takeover_before \"$m_id\"\n"
+          + opt (has "takeover_after") "mark takeover_after \"$m_id\"\n"
+        }write_marker "$side" "$m_from" "$m_id" 1 "$m_snaps"
         finish
         report restored "$m_id"
         say "restored handover $m_id"
@@ -547,15 +657,15 @@
       retire() {
         if [ "$settle" -gt 0 ]; then sleep "$settle"; fi
         classify
-        if [ "$live" = 0 ]; then
+        if [ "$live" = 0 ]; then${opt (here "retire_after") "\n  pending retire_after"}
           if [ "$stamped" = 1 ] && [ "$keep" = 0 ]; then drop_taken; fi
           report ok "''${stamp_id:-nothing here}"
           return 0
         fi
         id="$(date -u +%Y%m%dT%H%M%SZ)-$side"
-        snaps=""
+        snaps=""${opt (here "retire_before") "\nhook_retire_before \"\""}
         while IFS='|' read -r dir repo owner excl conv; do
-          [ -n "$dir" ] || continue
+          [ -n "$dir" ] || continue${opt (hooks' != { }) "\n  rm -f \"$dir\"/.nixlab-hook-*"}
           if ! is_empty "$dir"; then
             # The conversion's dump, of the data at rest (here, or by its
             # own container before this one: on Kubernetes).
@@ -576,17 +686,24 @@
         while IFS='|' read -r dir repo owner excl conv; do
           if [ -n "$dir" ] && [ -d "$dir" ]; then
             rm -rf "$dir/.nixlab-convert"
-            printf '%s\n' "$id" > "$dir/$stampfile"
+            printf '%s\n' "$id" > "$dir/$stampfile"${opt (has "retire_after") "\n    printf '%s\\n' \"$id\" > \"$dir/.nixlab-hook-retire_after\""}
           fi
         done <<EOF
       $paths
       EOF
         stamp_id=$id
         report retired "$id"
-        say "handed over to $other: $id"
+        say "handed over to $other: $id"${opt (here "retire_after") "\npending retire_after"}
         if [ "$keep" = 0 ]; then drop_taken; fi
       }
 
-      "$role"
+      ${hooksBlock}${main}
     '';
+
+  # A hook's environment variable for a volume: VOLUME_<NAME>, its name in
+  # capitals, anything not a letter or digit an underscore.
+  volumeVar =
+    v:
+    "VOLUME_"
+    + lib.toUpper (lib.stringAsChars (c: if builtins.match "[A-Za-z0-9]" c != null then c else "_") v);
 }

@@ -257,26 +257,6 @@ Nextcloud is an app from the [App Catalog](./catalog.md) (`apps.nextcloud.enable
 
 ---
 
-## [Signal proxy](https://github.com/signalapp/Signal-TLS-Proxy)
+## Signal proxy and Telegram proxy
 
-*From the [App Catalog](./catalog.md): `apps.signal-proxy.enable` (needs Cloudflare; Kubernetes only).*
-
-**Namespace:** `signal-proxy`  
-**URL:** `https://signal.<vars.domain>`
-
-*Only with `cloudflare.enable = true`:* Signal clients verify the proxy's certificate against public CAs and find it via public DNS.
-
-A Signal messenger proxy that lets Signal clients connect through your cluster instead of directly to Signal's servers. Useful for regions where Signal is blocked.
-
-The gateway passes the TLS stream through untouched (a passthrough listener and a `TLSRoute`) to the proxy pod, which presents a cert-manager certificate for `signal.<domain>`. The Deployment has no fixed `replicas`: its HorizontalPodAutoscaler owns that.
-
----
-
-## Telegram proxy ([mtg](https://github.com/9seconds/mtg))
-
-*From the [App Catalog](./catalog.md): `apps.telegram-proxy.enable` (Kubernetes only).*
-
-**Namespace:** `telegram-proxy`  
-**Address:** `telegram.<vars.domain>:443`
-
-An MTProto proxy for Telegram with fake TLS: its traffic looks like HTTPS to `www.google.com`, which makes it hard to block. It runs behind the [edge proxy](#edge-proxy-haproxy), which hands it every TLS connection on port 443 that isn't for one of your domains, so it shares the port with your websites. Its secret comes from `telegram_proxy_secret`; clients use `ee` + that secret + `7777772e676f6f676c652e636f6d` (hex for `www.google.com`). See [Configuration: the proxies](./configuration.md#the-proxies-appssignal-proxy-appstelegram-proxy).
+The Signal proxy and the Telegram proxy are apps from the [App Catalog](./catalog.md) (`apps.signal-proxy.enable`, `apps.telegram-proxy.enable`), not part of the platform: see [Configuration: the proxies](./configuration.md#the-proxies-appssignal-proxy-appstelegram-proxy).

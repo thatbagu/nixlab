@@ -452,6 +452,368 @@ in
       (is (lib.hasInfix "/tank/apps/mine/data|mine-mine-data" (unitScript ownNas.nixosConfigurations.tmaster.config "nixlab-handover-retire-mine")) "data on the NAS, the app on Kubernetes: the NAS node hands it over, from its pool")
     ];
 
+  # An app's own steps in a switch (hooks), a conversion per direction or
+  # switch, and which switches carry the data (move per pair): what's
+  # refused, and where each hook lands.
+  handover-hooks =
+    let
+      errs =
+        handover:
+        h.handoverErrors {
+          who = "x";
+          inherit handover;
+        };
+      has = needle: lib.any (lib.hasInfix needle);
+      inherit (h) forms pairOf;
+      # The test app (yours, a nixlab.app) and its hooks.
+      appName = "mine";
+      hooks = {
+        retire.before = "echo rb";
+        retire.after = "echo ra";
+        takeover.before = "echo tb";
+        takeover.after = {
+          native = "echo ta-native";
+          kubernetes = "echo ta-kube";
+        };
+        image = "docker.io/library/alpine:3.22";
+        envFrom = [ { secretRef.name = "${appName}-db"; } ];
+      };
+      mine =
+        args:
+        labWith {
+          extraAppModules = [
+            (
+              { nixlab, ... }:
+              nixlab.app (
+                {
+                  name = appName;
+                  port = 80;
+                  image = "docker.io/traefik/whoami:v1.11.0";
+                  node = "tmaster";
+                  volumes.data = {
+                    size = "1Gi";
+                    native = "/data";
+                  };
+                  handover = { inherit hooks; };
+                }
+                // args
+              )
+            )
+          ];
+        };
+      onKube' = mine { };
+      onNative' = mine { runtime = "native"; };
+      kubeObjs' = objectsOf onKube' appName;
+      nativeObjs' = objectsOf onNative' appName;
+      names = map (c: c.name);
+      restore = (jobOf "take-over" kubeObjs').spec.template.spec;
+      retire = (jobOf "retire" nativeObjs').spec.template.spec;
+      after = jobOf "after" kubeObjs';
+      kubeNode' = master onKube';
+      nativeNode' = master onNative';
+      handovers' = lab: lab.nixidyEnv.config.nixlab.handovers;
+      appUnit = (handovers' onNative').${appName}.name;
+      base = {
+        role = "retire";
+        app = "app";
+        side = "native";
+        base = "s3:x/volsync";
+        marker = "ns-app.handover";
+        paths = [
+          {
+            dir = "/d";
+            repo = "ns-app-data";
+            volume = "data";
+          }
+        ];
+      };
+      scriptWith = args: h.script (base // args);
+      before =
+        needle: after': text:
+        lib.hasInfix needle text && lib.hasInfix after' (lib.last (lib.splitString needle text));
+      # Nextcloud's overrides: the switches they refuse, and the rest.
+      nextcloud = import ../../catalog/handover/nextcloud.nix;
+      refusedPairs = lib.attrNames (
+        removeAttrs nextcloud.move [
+          "enable"
+          "reason"
+        ]
+      );
+      carriedPairs = lib.subtractLists refusedPairs (h.pairsOf h.kubeForms);
+      catalogOf =
+        apps: extra:
+        import ../../modules/apps/catalog.nix {
+          extraCatalog = extra;
+          inherit lib;
+          userVars =
+            (import ../../modules/vars {
+              inherit lib;
+              nixlab = import ../../lib {
+                inherit lib;
+                extraCatalog = extra;
+                inherit (nixlabDeps) handover interfaces;
+              };
+            } { vars = lib.recursiveUpdate baseVars { inherit apps; }; }).vars;
+        };
+      # whoami (its image): one switch refused, and one it can't make.
+      whoamiWith = handover: {
+        whoami = import ../catalog/whoami.nix { inherit lib; } // {
+          inherit handover;
+        };
+      };
+      toImage = pairOf "kubernetes" forms.image;
+      fromImage = pairOf "native" forms.image;
+      toChart = pairOf "kubernetes" forms.chart;
+      oneWay = "one way";
+      onNativeWith =
+        handover:
+        (catalogOf {
+          whoami = {
+            enable = true;
+            runtime = "native";
+          };
+        } (whoamiWith handover)).formErrors;
+      builds = lab: (builtins.tryEval (builtins.deepSeq (objectsOf lab appName) true)).success;
+    in
+    expect "handover-hooks" [
+      # Validation: names it doesn't know, with those it does.
+      (is (has
+        "hooks.retire.bfore isn't a hook (the hooks are retire.before, retire.after, takeover.before, takeover.after): it's one of before, after"
+        (errs {
+          hooks.retire.bfore = "x";
+        })
+      ) "an unknown hook is refused, naming the ones there are")
+      (is (has "hooks.retry isn't a hook's step" (errs {
+        hooks.retry.before = "x";
+      })) "an unknown step too")
+      (is (has "hooks.takeover.after is shell (a string)" (errs {
+        hooks.takeover.after = 3;
+      })) "a hook that isn't shell")
+      (is (has "hooks.takeover.after.nativ isn't a side" (errs {
+        hooks.takeover.after.nativ = "x";
+      })) "a side it doesn't have")
+      (is (has "handover.hook isn't one of its settings" (errs {
+        hook = { };
+      })) "a setting it doesn't have")
+      (is (has "convert.toKubernets isn't a conversion's setting" (errs {
+        convert = {
+          volumes = [ "data" ];
+          toKubernets = { };
+        };
+      })) "a direction it doesn't have")
+      (is (has "convert needs its volumes" (errs {
+        convert.dump = "x";
+      })) "a conversion without its volumes")
+      (is (
+        errs { inherit hooks; } == [ ]
+        &&
+          errs {
+            convert = {
+              volumes = [ "data" ];
+              dump = "a";
+              load = "b";
+              ${h.directions.native}.load = "c";
+              ${toChart}.dump = "d";
+            };
+            move.${pairOf "native" forms.chart}.enable = false;
+          } == [ ]
+      ) "a full set of hooks, a conversion per direction and per switch, a switch's move: fine")
+      (is (
+        has "move.${toChart} isn't a switch it can make" (
+          h.handoverErrors {
+            who = "x";
+            handover.move.${toChart}.enable = false;
+            pairs = h.pairsOf [ forms.image ];
+          }
+        )
+        && has (lib.concatStringsSep ", " (h.pairsOf [ forms.image ])) (
+          h.handoverErrors {
+            who = "x";
+            handover.move."${forms.native}->kubernetes".enable = false;
+            pairs = h.pairsOf [ forms.image ];
+          }
+        )
+      ) "a switch the app can't make is refused, with those it can")
+      (is (
+        !builds (mine {
+          handover.hooks.retire.bfore = "x";
+        })
+      ) "your nixlab.app with an unknown hook doesn't build")
+      (is (lib.any (lib.hasInfix "move.${toChart} isn't a switch it can make") (onNativeWith {
+        move.${toChart}.enable = false;
+      })) "nor a catalog entry naming a switch it can't make")
+
+      # Switches (pairs).
+      (is (lib.all (
+        k:
+        pairOf "kubernetes" k == lib.head (h.pairsOf [ k ])
+        && pairOf "native" k == lib.last (h.pairsOf [ k ])
+      ) h.kubeForms) "a switch is native to the Kubernetes form, or back")
+      (is (
+        refusedPairs != [ ]
+        && lib.all (
+          p: !(h.moveFor nextcloud p).enable && (h.moveFor nextcloud p).reason == nextcloud.move.${p}.reason
+        ) refusedPairs
+        && lib.all (p: (h.moveFor nextcloud p).enable) carriedPairs
+      ) "Nextcloud: the switches its overrides refuse are refused, with their reason; the others carry")
+      (is (
+        let
+          o.move = {
+            enable = false;
+            reason = "all";
+            ${toImage}.enable = true;
+          };
+        in
+        !(h.moveFor o fromImage).enable
+        && (h.moveFor o fromImage).reason == o.move.reason
+        && (h.moveFor o toImage).enable
+        && (h.moveFor { } toImage).enable
+      ) "move.enable = false is every switch, a switch's own wins, none: carried")
+      (is (
+        lib.any (lib.hasInfix "can't be carried by its switch ${fromImage} (${oneWay})") (onNativeWith {
+          move.${fromImage} = {
+            enable = false;
+            reason = oneWay;
+          };
+        })
+        && onNativeWith { move.${toImage}.enable = false; } == [ ]
+      ) "a refused switch fails the build with its reason; another switch isn't refused")
+      (is (
+        !builds (mine {
+          handover.move.${toImage}.enable = false;
+        })
+        &&
+          (handovers' (mine {
+            handover.move.${toImage}.enable = false;
+            fresh = true;
+          })) == { }
+      ) "your nixlab.app: a refused switch doesn't build, unless fresh = true")
+
+      # Conversions per direction and switch.
+      (is (
+        let
+          c = {
+            volumes = [ "data" ];
+            dump = "shared";
+            load = "shared";
+            exclude = [ "a" ];
+            ${h.directions.kubernetes}.dump = "to-kube";
+            ${toChart}.dump = "to-chart";
+          };
+        in
+        (h.convertFor c toChart).dump == c.${toChart}.dump
+        && (h.convertFor c toImage).dump == c.${h.directions.kubernetes}.dump
+        && (h.convertFor c fromImage).dump == c.dump
+        && (h.convertFor c toChart).exclude == c.exclude
+        &&
+          (h.convertFor {
+            volumes = [ "d" ];
+            ${pairOf "native" forms.chart}.load = "x";
+          } toChart).load == ""
+      ) "convert: a switch's own, else its direction's, else the shared one, else none")
+      (is (
+        h.hooksOn "native" hooks == {
+          retire_before = hooks.retire.before;
+          retire_after = hooks.retire.after;
+          takeover_before = hooks.takeover.before;
+          takeover_after = hooks.takeover.after.native;
+        }
+        && (h.hooksOn "kubernetes" { takeover.after.native = "x"; }) == { }
+        && h.hooksOn "native" null == { }
+      ) "each side's hooks: a string for both, { native; kubernetes; } for each")
+
+      # No hooks: the same script as before, byte for byte.
+      (is (
+        scriptWith { } == scriptWith {
+          hooks = { };
+          runHooks = false;
+          kubeForm = forms.chart;
+        }
+        && !lib.hasInfix "hook" (scriptWith { })
+        && !lib.hasInfix "hook" (scriptWith {
+          role = "takeover";
+        })
+        && !lib.hasInfix "hook" (
+          script (lib.head (jobOf "retire" nativeObjs).spec.template.spec.containers)
+        )
+        && !lib.hasInfix "hook" (unitScript nativeNode "nixlab-handover-whoami")
+      ) "an app without hooks: no line of them anywhere")
+
+      # Where each hook lands in the script.
+      (is
+        (
+          before "hook_retire_before \"\"" "sid=$(snapshot" (scriptWith {
+            hooks.retire_before = "x";
+          })
+          && before "write_marker \"$other\"" "pending retire_after" (scriptWith {
+            hooks.retire_after = "x";
+          })
+          && before "mark takeover_before" "write_marker \"$side\" \"$m_from\"" (scriptWith {
+            role = "takeover";
+            hooks.takeover_before = "x";
+          })
+          && lib.hasSuffix "\"$role\"\npending takeover_before\n" (scriptWith {
+            role = "takeover";
+            hooks.takeover_before = "x";
+          })
+          && !lib.hasInfix "pending takeover_before\n" (scriptWith {
+            role = "takeover";
+            hooks.takeover_before = "x";
+            runHooks = false;
+          })
+        )
+        "natively: retire.before before the snapshots, retire.after after the marker, takeover.before after the restore and its marker, before the app"
+      )
+
+      # On Kubernetes: each hook a container of its own, in order.
+      (is (
+        names restore.initContainers == [
+          "nixlab-handover"
+          "nixlab-hook-takeover-before"
+        ]
+        && names restore.containers == [ "done" ]
+        && (lib.last restore.initContainers).image == hooks.image
+        && lib.elem (lib.head hooks.envFrom) (lib.last restore.initContainers).envFrom
+        && lib.hasInfix "mark takeover_after" (script (lib.head restore.initContainers))
+        && !lib.hasInfix "\npending takeover_before" (script (lib.head restore.initContainers))
+      ) "the takeover Job: the takeover marks them, then takeover.before's container, before the app")
+      (is (
+        names retire.initContainers == [
+          "nixlab-hook-retire-before"
+          "nixlab-handover"
+        ]
+        && names retire.containers == [ "nixlab-hook-retire-after" ]
+        && lib.hasInfix "settle=120" (script (lib.head retire.initContainers))
+        && lib.hasInfix "settle=0" (script (lib.last retire.initContainers))
+        && lib.hasInfix "delete_wait=0" (script (lib.last retire.initContainers))
+      ) "the retire Job: retire.before (after the app's pod stops), the retire step, retire.after")
+      (is (
+        after != null
+        && lib.hasInfix "-after-handover-" after.metadata.name
+        && after.metadata.annotations."argocd.argoproj.io/sync-wave" == "1"
+        && names after.spec.template.spec.containers == [ "nixlab-hook-takeover-after" ]
+        && lib.hasInfix hooks.takeover.after.kubernetes (
+          script (lib.head after.spec.template.spec.containers)
+        )
+        && jobOf "after" nativeObjs' == null
+        && jobOf "after" kubeObjs == null
+      ) "takeover.after on Kubernetes: a Job after the app's workload, its own hook")
+      (is (
+        let
+          services = nativeNode'.systemd.services;
+          afterUnit = services."nixlab-handover-after-${appUnit}";
+          appService = lib.head services."nixlab-handover-${appUnit}".before;
+        in
+        lib.hasInfix "hook_retire_before \"\"" (unitScript kubeNode' "nixlab-handover-retire-${appName}")
+        && lib.hasInfix "pending retire_after" (unitScript kubeNode' "nixlab-handover-retire-${appName}")
+        && lib.hasInfix "pending takeover_before" (unitScript nativeNode' "nixlab-handover-${appName}")
+        && lib.hasInfix hooks.takeover.after.native afterUnit.script
+        && afterUnit.after == [ appService ]
+        && lib.elem appService afterUnit.wantedBy
+        && !(nativeNode.systemd.services ? nixlab-handover-after-whoami)
+      ) "natively: in the handover's units, takeover.after a unit after the app's")
+    ];
+
   # nixlab status shows handovers in progress: a node's takeover or retire
   # step that isn't simply done, a takeover waiting in a pod, a retire Job
   # not done.
@@ -719,6 +1081,88 @@ in
           ];
         }
       );
+      # Hooks (hooks.<step>.<when>): each writes a line with its environment
+      # to $HOME/hooks.log, and fails while $HOME/fail-<hook> exists.
+      hookSh = name: ''
+        echo "${name} $SIDE $DIRECTION $FROM->$TO id=$HANDOVER_ID vols=$VOLUMES data=$VOLUME_DATA" >> "$HOME/hooks.log"
+        if [ -e "$HOME/fail-${name}" ]; then exit 1; fi
+      '';
+      allHooks = {
+        retire_before = hookSh "retire.before";
+        retire_after = hookSh "retire.after";
+        takeover_before = hookSh "takeover.before";
+        takeover_after = hookSh "takeover.after";
+      };
+      # The test app's Kubernetes form, its switches and their directions;
+      # its volume's directory on each side.
+      form = h.forms.chart;
+      toKube = h.pairOf "kubernetes" form;
+      toNative = h.pairOf "native" form;
+      inherit (h) directions;
+      nativeData = "native/app";
+      kubeData = "kube/data";
+      hookPaths = dir: [
+        {
+          inherit dir;
+          repo = "ns-app-data";
+          volume = "data";
+        }
+      ];
+      # Natively: run in the script (takeover.after: a unit of its own,
+      # role = "hook"). On Kubernetes: marked pending, each run by its own
+      # container (role = "hook"). The app's Kubernetes form: its chart.
+      hooked =
+        name: args:
+        lib.getExe (
+          mk name (
+            {
+              hooks = allHooks;
+              kubeForm = form;
+              statusDir = "status";
+            }
+            // args
+          )
+        );
+      nativeHookRetire = hooked "native-hook-retire" {
+        role = "retire";
+        side = "native";
+        paths = hookPaths nativeData;
+      };
+      nativeHookTakeover = hooked "native-hook-takeover" {
+        role = "takeover";
+        side = "native";
+        holdExit = true;
+        paths = hookPaths nativeData;
+      };
+      nativeHook =
+        point:
+        hooked "native-hook-${point}" {
+          role = "hook";
+          hookPoint = point;
+          side = "native";
+          paths = hookPaths nativeData;
+        };
+      kubeHookRetire = hooked "kube-hook-retire" {
+        role = "retire";
+        side = "kubernetes";
+        runHooks = false;
+        paths = hookPaths kubeData;
+      };
+      kubeHookTakeover = hooked "kube-hook-takeover" {
+        role = "takeover";
+        side = "kubernetes";
+        runHooks = false;
+        paths = hookPaths kubeData;
+      };
+      kubeHook =
+        point:
+        hooked "kube-hook-${point}" {
+          role = "hook";
+          hookPoint = point;
+          side = "kubernetes";
+          paths = hookPaths kubeData;
+        };
+      hooksRan = "cut -d' ' -f1 hooks.log | paste -sd' '";
       metric = "metrics/handover-app";
       marker = "$FAKE_S3/ns-app.handover/snaps/$(cat $FAKE_S3/ns-app.handover/latest)/marker";
       fresh = "rm -rf $FAKE_S3 kube native metrics status calls; mkdir -p $FAKE_S3 kube/data native/app";
@@ -1132,6 +1576,98 @@ in
             [ -e kube/data/file ]
             ${nativeTakeover}; ${dropRetire}
             [ -z "$(ls -A kube/data)" ] && [ "$(cat native/app/file)" = bye ]
+          '';
+        }
+        {
+          desc = "hooks, natively: retire.before before the snapshot, retire.after after the marker, with their environment";
+          succeed = ''
+            ${fresh}; rm -f hooks.log fail-*; echo hi > ${nativeData}/file
+            ${nativeHookRetire}
+            [ "$(${hooksRan})" = "retire.before retire.after" ]
+            grep -qx 'retire.before native ${directions.kubernetes} ${toKube} id= vols=data data=${nativeData}' hooks.log
+            grep -qx "retire.after native ${directions.kubernetes} ${toKube} id=$(sed -n 's/^id=//p' ${marker}) vols=data data=${nativeData}" hooks.log
+            [ ! -e ${nativeData}/.nixlab-hook-retire_after ]
+            [ -e ${nativeData}/.nixlab-retired ]
+            [ -z "$(ls -A "$FAKE_S3"/ns-app-data/snaps/* | grep nixlab-hook)" ]
+          '';
+        }
+        {
+          desc = "nothing more to hand over: no hook again";
+          succeed = "${nativeHookRetire}; [ \"$(${hooksRan})\" = 'retire.before retire.after' ]";
+        }
+        {
+          desc = "on Kubernetes the takeover only marks its hooks pending; each one's container runs it once";
+          succeed = ''
+            ${kubeHookTakeover}
+            [ "$(cat ${kubeData}/file)" = hi ]
+            grep -qx taken=1 ${marker}
+            [ "$(${hooksRan})" = "retire.before retire.after" ]
+            [ -s ${kubeData}/.nixlab-hook-takeover_before ]
+            [ -s ${kubeData}/.nixlab-hook-takeover_after ]
+            ${kubeHook "takeover_before"}
+            id=$(sed -n 's/^id=//p' ${marker})
+            grep -qx "takeover.before kubernetes ${directions.kubernetes} ${toKube} id=$id vols=data data=${kubeData}" hooks.log
+            [ ! -e ${kubeData}/.nixlab-hook-takeover_before ]
+            ${kubeHook "takeover_before"}; ${kubeHook "takeover_after"}; ${kubeHook "takeover_after"}
+            [ "$(${hooksRan})" = "retire.before retire.after takeover.before takeover.after" ]
+          '';
+        }
+        {
+          desc = "and back: the retire Job marks retire.after pending, its container runs it; retire.before's runs only with data to hand over";
+          succeed = ''
+            echo back > ${kubeData}/file
+            ${kubeHook "retire_before"}
+            ${kubeHookRetire}
+            [ -s ${kubeData}/.nixlab-hook-retire_after ]
+            [ -e ${kubeData}/.nixlab-retired ]
+            ${kubeHook "retire_after"}; ${kubeHook "retire_before"}
+            [ ! -e ${kubeData}/.nixlab-hook-retire_after ]
+            [ "$(${hooksRan})" = "retire.before retire.after takeover.before takeover.after retire.before retire.after" ]
+            grep -qx 'retire.before kubernetes ${directions.native} ${toNative} id= vols=data data=${kubeData}' hooks.log
+          '';
+        }
+        {
+          desc = "a failing takeover.before fails the takeover (alerting), and runs again on the next run, which starts the app";
+          succeed = ''
+            touch fail-takeover.before
+            rc=0; ${nativeHookTakeover} || rc=$?
+            [ $rc = 1 ]
+            [ "$(cat ${nativeData}/file)" = back ]
+            [ -s ${nativeData}/.nixlab-hook-takeover_before ]
+            [ -e status/app.takeover.retry ]
+            grep -qx 'nixlab_handover_failed{app="app",side="native",role="takeover"} 1' ${metric}-takeover.prom
+            rm fail-takeover.before
+            ${nativeHookTakeover}
+            [ ! -e ${nativeData}/.nixlab-hook-takeover_before ]
+            [ "$(grep -c '^takeover.before native ${directions.native} ${toNative} ' hooks.log)" = 2 ]
+            grep -qx 'nixlab_handover_failed{app="app",side="native",role="takeover"} 0' ${metric}-takeover.prom
+          '';
+        }
+        {
+          desc = "takeover.after natively: its own unit's run, after the app starts; failing, it's tried again";
+          succeed = ''
+            touch fail-takeover.after
+            rc=0; ${nativeHook "takeover_after"} || rc=$?
+            [ $rc = 1 ]
+            [ -s ${nativeData}/.nixlab-hook-takeover_after ]
+            grep -qx 'nixlab_handover_failed{app="app",side="native",role="takeover-after"} 1' ${metric}-takeover-after.prom
+            rm fail-takeover.after
+            ${nativeHook "takeover_after"}; ${nativeHook "takeover_after"}
+            [ ! -e ${nativeData}/.nixlab-hook-takeover_after ]
+            [ "$(grep -c '^takeover.after native ${directions.native} ${toNative} ' hooks.log)" = 2 ]
+          '';
+        }
+        {
+          desc = "a failing retire.before: nothing handed over (no marker for the other side), and tried again";
+          succeed = ''
+            ${fresh}; rm -f hooks.log; echo hi > ${nativeData}/file; touch fail-retire.before
+            rc=0; ${nativeHookRetire} || rc=$?
+            [ $rc = 1 ]
+            [ ! -e $FAKE_S3/ns-app.handover ]
+            [ ! -e ${nativeData}/.nixlab-retired ]
+            rm fail-retire.before; ${nativeHookRetire}
+            [ "$(${hooksRan})" = "retire.before retire.before retire.after" ]
+            grep -qx side=kubernetes ${marker}
           '';
         }
       ];
