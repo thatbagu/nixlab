@@ -206,7 +206,17 @@ let
         )
       );
     in
-    base // lib.optionalAttrs (runtime != "native" && kind == "nixos-image") { nixosImage = true; };
+    # Both sides agree it's allowed (apps.<name>.nixosImage), not only the
+    # Kubernetes one: lib/catalog/catalog.nix's bothSides reads it from
+    # *this* lab's own app config too, so leaving it off the native side
+    # makes the native lab think there's nothing to carry over (fresh =
+    # true) while the Kubernetes lab (which does set it) still renders the
+    # takeover expecting real data - the two sides' own manifests then
+    # disagree about owning the app's namespace, and Kubernetes' own
+    # watcher tears down what the other side just put there once it
+    # notices. The roundtrip test (tests/vm/nextcloud-nixos-image-roundtrip.nix,
+    # kept at a244ba81) sets it on both of its labs for the same reason.
+    base // lib.optionalAttrs (kind == "nixos-image") { nixosImage = true; };
 
   # Its first backed-up volume (stable by name, so the marker and its claim
   # always agree): where the marker goes natively, and the claim nixlab's
