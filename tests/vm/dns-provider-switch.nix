@@ -99,16 +99,14 @@ let
       waitUntil = "[ \"$(${dig listed})\" = 0.0.0.0 ]";
       timeout = 600;
     };
-  # Leaving Pi-hole, its state's mount (/var/lib/pihole, impermanence's
-  # bind mount) is unmounted while Pi-hole FTL is still stopping: busy, so
-  # switch-to-configuration reports a failed unit (exit 4) though every
-  # service switched (the steps after check it). Ordering FTL after the
-  # mount (RequiresMountsFor) would change Pi-hole's system: a follow-up;
-  # until then the switch tolerates that one exit code.
+  # Leaving Pi-hole, its state's mount (impermanence's bind mount) used to
+  # unmount while Pi-hole FTL was still stopping (busy, switch-to-configuration
+  # exit 4): modules/nixos/native/pihole's RequiresMountsFor now orders FTL's
+  # stop before the unmount, so the switch exits clean both ways.
   switchTo = provider: system: [
     {
       desc = "the node switches to its system with ${provider}";
-      succeed = "rc=0; ${system}/bin/switch-to-configuration test || rc=$?; [ $rc = 0 ] || [ $rc = 4 ]";
+      succeed = "${system}/bin/switch-to-configuration test";
     }
   ];
 in

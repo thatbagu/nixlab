@@ -131,6 +131,14 @@ in
         '';
     };
 
-    environment.persistence."/persist".directories = [ "/var/lib/pihole" ];
+    environment.persistence."/persist".directories = [ config.services.pihole-ftl.stateDirectory ];
+    # Leaving Pi-hole (dns.provider), the mount is removed along with FTL:
+    # without an order, both stop at once and the unmount finds the
+    # directory busy (switch-to-configuration fails). RequiresMountsFor
+    # orders FTL's stop before the unmount (stop order is the reverse of
+    # After=/Requires='s start order).
+    systemd.services.pihole-ftl.unitConfig.RequiresMountsFor = [
+      config.services.pihole-ftl.stateDirectory
+    ];
   };
 }
