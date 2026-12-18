@@ -169,9 +169,10 @@ rec {
               "packages"
               "image"
               "envFrom"
+              "switches"
             ]
           )
-          "a hook's step (the hooks are ${lib.concatStringsSep ", " hookNames}; with packages, image and envFrom)"
+          "a hook's step (the hooks are ${lib.concatStringsSep ", " hookNames}; with packages, image, envFrom and switches)"
         ++ lib.concatMap (
           s:
           lib.optionals (hk ? ${s}) (
@@ -234,7 +235,72 @@ rec {
         ++
           lib.optional (hk ? envFrom && !builtins.isList hk.envFrom)
             "${w}hooks.envFrom is a list of Kubernetes envFrom entries ([ { secretRef.name = \"<secret>\"; } ])"
+        ++ (
+          if !(hk ? switches) then
+            [ ]
+          else if !builtins.isList hk.switches then
+            [
+              "${w}hooks.switches is a list of the switches its hooks run on ([ \"native->chart\" \"chart->native\" ]: ${lib.concatStringsSep ", " pairs})"
+            ]
+          else
+            map (
+              p:
+              "${w}hooks.switches: ${toString p} isn't a switch it can make: it's one of ${lib.concatStringsSep ", " pairs} (${docs})"
+            ) (lib.filter (p: !(builtins.isString p && lib.elem p pairs)) hk.switches)
+        )
       );
+
+  # Whether its hooks run on the switches an app with this Kubernetes form
+  # makes (hooks.switches: those they run on; none given: every one).
+  hooksFor =
+    hooks: kubeForm:
+    if hooks == null || !(hooks ? switches) then
+      hooks
+    else if lib.any (p: lib.elem p hooks.switches) (pairsOf [ kubeForm ]) then
+      hooks
+    else
+      null;
+
+  # What's wrong with an app's one-sided volumes (kubernetes = null: native
+  # only, volumes.nix): a volume needs a side, a conversion can't load
+  # into one the other side doesn't have, its Kubernetes settings don't
+  # apply, and only the app's hooks carry its content (retire.before on
+  # the side it leaves, takeover.before on the side it reaches). volumes:
+  # volumesOf's.
+  oneSidedErrors =
+    {
+      who,
+      volumes,
+      convert ? null,
+      hooks ? null,
+    }:
+    let
+      w = "${who}: volumes.";
+      oneSided = lib.filter (v: v.kubernetes == null) (lib.attrValues volumes);
+      hasHook = lib.any (s: hooks.${s}.before or null != null) [
+        "retire"
+        "takeover"
+      ];
+    in
+    lib.concatMap (
+      v:
+      lib.optional (
+        v.native == null
+      ) "${w}${v.name} has a path on neither side (native, kubernetes): give it one"
+      ++
+        lib.optional (v.native != null && convert != null && lib.elem v.name (convert.volumes or [ ]))
+          "${w}${v.name} is native only (kubernetes = null): a conversion can't name it (convert.volumes), the other side has nowhere to load it. Carry its content in a volume both sides have, with hooks (${docs})"
+      ++
+        lib.optional (v.native != null && (v.subPath.kubernetes != "" || v.owner.kubernetes != null))
+          "${w}${v.name} is native only (kubernetes = null): its subPath.kubernetes and owner.kubernetes don't apply"
+    ) oneSided
+    ++
+      lib.optional (lib.any (v: v.native != null) oneSided && (hooks == null || !hasHook))
+        "${w}${
+          lib.concatMapStringsSep ", " (v: v.name) (lib.filter (v: v.native != null) oneSided)
+        }: native only (kubernetes = null), so a switch doesn't carry ${
+          if lib.length oneSided > 1 then "their" else "its"
+        } content: its hooks do (hooks.retire.before puts it in a volume both sides have, hooks.takeover.before takes it from there), and it has none. Give it those hooks, or say its data isn't carried (move.enable = false, or fresh = true) (${docs})";
 
   # What's wrong with a chart app's render (its objects): its workloads must
   # mount nixlab's claims (claims: their names), and the chart make no

@@ -23,12 +23,16 @@ rec {
       # The repositories' base (s3:<host>/<bucket>/<path>/volsync).
       base,
       marker,
-      # [ { dir; repo; owner ? ""; exclude ? [ ]; convert ? false; } ]:
+      # [ { dir; repo; owner ? ""; exclude ? [ ]; convert ? false; local ? false; } ]:
       # each volume's data directory here, its repository, who restored
       # data is given to ("": as restored; "systemd": the directory to
       # root, so systemd hands a StateDirectory= to its service
       # recursively, a DynamicUser's too; "<user>:<group>": chown -R), what
-      # its snapshot leaves out, and whether the conversion is its.
+      # its snapshot leaves out, whether the conversion is its, and
+      # whether it's one-sided (local: only this side has it, its content
+      # carried by the app's hooks): its data counts as the app's here
+      # (stamped, set aside like the rest), but it's never snapshotted,
+      # and the other side has nothing of it to restore.
       paths,
       # The old native layout's repository (oldRepoOf), or null.
       oldRepo ? null,
@@ -81,6 +85,8 @@ rec {
       fromOf = p: switches.formOn (if leaving p then side else other) kubeForm;
       toOf = p: switches.formOn (if leaving p then other else side) kubeForm;
       hookName = p: lib.replaceStrings [ "_" ] [ "." ] p;
+      # One-sided volumes here (local): no repository, never snapshotted.
+      anyLocal = lib.any (p: p.local or false) paths;
       # Each volume's directory, for the hooks: VOLUME_<NAME>.
       volEnv = map (p: {
         var = volumeVar p.volume;
@@ -188,9 +194,9 @@ rec {
           lib.concatMapStrings (
             p:
             assert lib.all (x: !(lib.hasInfix " " x || lib.hasInfix "|" x)) (p.exclude or [ ]);
-            "${p.dir}|${p.repo}|${p.owner or ""}|${toString (p.exclude or [ ])}|${
-              if p.convert or false then "1" else "0"
-            }\n"
+            "${p.dir}|${
+              if p.local or false then "" else p.repo
+            }|${p.owner or ""}|${toString (p.exclude or [ ])}|${if p.convert or false then "1" else "0"}\n"
           ) paths
         )
       }
@@ -666,7 +672,7 @@ rec {
         snaps=""${opt (here "retire_before") "\nhook_retire_before \"\""}
         while IFS='|' read -r dir repo owner excl conv; do
           [ -n "$dir" ] || continue${opt (hooks' != { }) "\n  rm -f \"$dir\"/.nixlab-hook-*"}
-          if ! is_empty "$dir"; then
+          if ${opt anyLocal "[ -n \"$repo\" ] && "}! is_empty "$dir"; then
             # The conversion's dump, of the data at rest (here, or by its
             # own container before this one: on Kubernetes).
             if [ "$conv" = 1 ] && [ "$has_dump" = 1 ]; then

@@ -54,6 +54,8 @@
   handoverNode ? node,
   claims ? { },
   kubeOwner ? null,
+  # (On Kubernetes, more of its hooks' env: a chart's database's.)
+  hookEnv ? [ ],
   # (Its form on Kubernetes: "image", or as the catalog says: "chart",
   # "nixos-image". The switches it makes are native-><it> and back.)
   kubeForm ?
@@ -117,7 +119,7 @@ let
     volumes = vols;
     convert = handover.convert or null;
     hooks = handover.hooks or null;
-    inherit kubeForm;
+    inherit kubeForm hookEnv;
     fresh = fresh || !twoSided || !move.enable;
     node = handoverNode;
     kubeNode = node;
@@ -144,6 +146,7 @@ let
     "claims"
     "kubeOwner"
     "kubeForm"
+    "hookEnv"
   ];
 in
 assert lib.assertMsg (handoverErrors == [ ]) (lib.concatStringsSep "\n" handoverErrors);
@@ -168,14 +171,15 @@ if runtime == "kubernetes" then
     // {
       inherit image node devices;
       # Its volumes at their paths on Kubernetes (a subPath's directory
-      # mounted there); the claims of those handed over are the handover's.
+      # mounted there; none of those native only); the claims of those
+      # handed over are the handover's.
       volumes = lib.mapAttrs (v: x: {
         inherit (x) size backup;
         path = x.kubernetes;
         subPath = x.subPath.kubernetes;
         claim = claims.${v} or (h.claimOf name v);
         create = !(lib.elem v handedNames);
-      }) vols;
+      }) (lib.filterAttrs (_: h.onKube) vols);
     }
   )) { nixlab.handovers = lib.optionalAttrs (handed != null) { ${name} = handed; }; }
 else

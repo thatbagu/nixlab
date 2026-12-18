@@ -1,31 +1,18 @@
 # Nextcloud's own overrides (docs/catalog-entries.md): the chart's claim
 # (no `persistence.existingClaim` of its own: nixlab makes the claim, the
-# chart's values take it there), the owner its restored data is given to
-# (www-data, uid 33, the official image's own user).
+# chart's values take it there), and who its restored files are given to:
+# on Kubernetes www-data (uid 33, the official image's own user, the
+# chart's pod's), natively the NixOS module's user (files from the chart
+# are www-data's; a NixOS image's are this user's already).
 #
-# move."native->chart" and back: not carried, yet. The native side and
-# the chart lay Nextcloud's files out differently (one volume, no local
-# PostgreSQL or its dumps on the chart's side) and no conversion is
-# written for it: carrying data across would need one. Until there is, a
-# lab switching an existing native/NixOS-image Nextcloud (with data) to
-# the chart is refused (docs/catalog-entries.md's move), not started
-# empty silently; apps.nextcloud.fresh = true says that's fine. Native
-# and its NixOS image (native->nixos-image, and back) carry it: the same
-# NixOS layout on both sides.
-let
-  reason = "its native and chart sides lay Nextcloud's files out differently (one volume, no local PostgreSQL or its dumps on the chart's side), and no conversion between them is written yet: switching to the chart is a fresh install (apps.nextcloud.fresh = true), not something nixlab carries your data across for";
-in
+# Every switch carries its data: native <-> its NixOS image as it is (the
+# same layout on both sides), native <-> its chart converted, its database
+# carried by its hooks (catalog/nextcloud.nix's own `handover`: it shares
+# that file's names for its paths, database and dumps).
 {
   claims.var-lib-nextcloud = "persistence.existingClaim";
-  volumes.var-lib-nextcloud.owner.kubernetes = "33:33";
-  move = {
-    "native->chart" = {
-      enable = false;
-      inherit reason;
-    };
-    "chart->native" = {
-      enable = false;
-      inherit reason;
-    };
+  volumes.var-lib-nextcloud.owner = {
+    kubernetes = "33:33";
+    native = "nextcloud:nextcloud";
   };
 }
