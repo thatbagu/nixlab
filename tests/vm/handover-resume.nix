@@ -26,6 +26,7 @@
   pkgs,
   images,
   k,
+  alsoSystem,
   mkVmLab,
   mkVmTest,
   vmNode,
@@ -142,18 +143,17 @@ mkVmTest {
         })
         # The same machine with apps.whoami.runtime = "native": that lab's
         # render and settings, and the app's NixOS module.
-        (
-          { config, extendModules, ... }:
-          {
-            environment.etc."nixlab-test-native".source =
-              (extendModules {
-                modules = [
-                  { _module.args = lib.mapAttrs (_: lib.mkForce) (nativeLab.specialArgsFor "tmaster"); }
-                ]
-                ++ nativeModules;
-              }).config.system.build.toplevel;
-          }
-        )
+        (alsoSystem {
+          option = "runtime";
+          value = "kubernetes";
+          inherit lab;
+          to = {
+            value = "native";
+            lab = nativeLab;
+          };
+          etc = "native";
+          extraModules = nativeModules;
+        })
       ];
       # Preloaded images keep only their tag (no internet to resolve digests).
       modules.k8s.stripImageDigests = true;
