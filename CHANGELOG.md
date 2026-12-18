@@ -16,6 +16,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 ### Under the hood
 - **Every lock is in `pins/lock.json`:** Jellyfin's .NET dependencies, until now `pins/nuget/jellyfin.jellyfin.json`, now live at `native.jellyfin.nuget.jellyfin` next to its other hashes; `pins/nuget/` is gone. `nix run .#fix` writes them there (still from the package's `fetch-deps`), and `buildDotnetModule`'s `nugetDeps` reads the list straight from the lock at evaluation (`builtins.toFile` of what `pins/lock.json` has, no separate file to keep in sync, no import-from-derivation). A homelab repo with its own leftover `pins/nuget/` can delete it; nothing reads it anymore.
 
+### Fixes
+- **A killed takeover or retire still leaves its retry file.** Interrupted mid-run (a shutdown, `systemctl kill`, a pod deleted), `on_exit`'s `EXIT` trap ran, but bash can read `$?` back as 0 for a bare signal kill, so the "was this a clean run" check it guards missed it and never wrote the `.retry` file the unit's `ExecStartPost` (or, on Kubernetes, the next init container) looks for to start the app once a later run works: nothing was left waiting for a human, but nothing restarted it either until the next scheduled retire or a human noticed. `modules/apps/handover/script.nix` now also traps `TERM`, `INT` and `HUP` directly, exiting with their code explicitly, so `on_exit` always sees a non-zero `rc`. Every runtime switch's script changes; a new VM test (`vm-handover-resume`) and a sandboxed one (`tests/unit/handover.nix`) check a takeover killed mid-restore, or mid-wait, resumes on its own.
+
 ## v0.37.0: catalog apps on Kubernetes, automatic version updates
 
 *Released 2026-12-17.*
