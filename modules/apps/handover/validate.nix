@@ -16,24 +16,49 @@ let
     ) (lib.subtractLists known (lib.attrNames given));
 in
 rec {
-  # An app's forms: natively "native" (a NixOS module or a container), on
-  # Kubernetes its kind: "image", "chart" or "nixos-image". A switch is a
-  # pair, "<from>-><to>", between native and one Kubernetes form (a change
-  # between two Kubernetes forms isn't a runtime switch).
-  kubeForms = [
-    "image"
-    "chart"
-    "nixos-image"
+  # An app's forms, the one place naming them: natively `native` (a NixOS
+  # module or a container), on Kubernetes its kind (lib/catalog.nix kindOf:
+  # its image, its chart, its NixOS image). A switch is a pair of them,
+  # "<from>-><to>", between native and one Kubernetes form (a change
+  # between two Kubernetes forms isn't a runtime switch). `image` is a
+  # nixlab.app's own.
+  forms = {
+    native = "native";
+    image = "image";
+    chart = "chart";
+    nixosImage = "nixos-image";
+  };
+  kubeForms = with forms; [
+    image
+    chart
+    nixosImage
   ];
+  # A side's form ("native" or "kubernetes", the runtimes): on Kubernetes
+  # its kind.
+  formOn = side: kubeForm: if side == "native" then forms.native else kubeForm;
   pairsOf =
-    forms:
+    kinds:
     lib.concatMap (k: [
-      "native->${k}"
-      "${k}->native"
-    ]) forms;
-  # The switch an app on `runtime` makes, its Kubernetes form being `kubeForm`.
+      "${forms.native}->${k}"
+      "${k}->${forms.native}"
+    ]) kinds;
+  # The switch an app on `runtime` makes, its Kubernetes form being
+  # `kubeForm`; on a side, the one its retire step (`leaving`) or its
+  # takeover hands over.
   pairOf =
-    runtime: kubeForm: if runtime == "native" then "${kubeForm}->native" else "native->${kubeForm}";
+    runtime: kubeForm:
+    if runtime == "native" then "${kubeForm}->${forms.native}" else "${forms.native}->${kubeForm}";
+  otherSide = side: if side == "native" then "kubernetes" else "native";
+  pairOn =
+    side: leaving: kubeForm:
+    pairOf (if leaving then otherSide side else side) kubeForm;
+  # convert's names for a direction: the side a switch goes to.
+  directions = {
+    native = "toNative";
+    kubernetes = "toKubernetes";
+  };
+  directionOfPair =
+    pair: if lib.hasSuffix "->${forms.native}" pair then directions.native else directions.kubernetes;
   # Whether a switch carries the data (an override's move): its own
   # move."<pair>", else move's shorthand (enable = false: none does), else
   # it does. { enable; reason (or null); }
@@ -72,11 +97,7 @@ rec {
       w = "${who}: handover.";
       c = handover.convert or null;
       hk = handover.hooks or null;
-      directions = [
-        "toKubernetes"
-        "toNative"
-      ]
-      ++ pairs;
+      directions' = lib.attrValues directions ++ pairs;
       m = handover.move or null;
       steps = [
         "retire"
@@ -106,7 +127,7 @@ rec {
             "packages"
             "image"
           ]
-          ++ directions
+          ++ directions'
         ) "a conversion's setting"
         ++ lib.concatMap (
           d:
@@ -117,12 +138,12 @@ rec {
               "exclude"
             ] "a direction's setting (its dump, load and exclude: packages and image are the conversion's)"
           )
-        ) directions
+        ) directions'
       )
       ++ lib.optionals (m != null) (
         if !builtins.isAttrs m then
           [
-            "${w}move is { enable = false; reason = \"...\"; } (no switch carries its data), or one per switch: move.\"native->chart\" = { ... }"
+            "${w}move is { enable = false; reason = \"...\"; } (no switch carries its data), or one per switch: move.\"<from>-><to>\" = { ... } (${lib.concatStringsSep ", " pairs})"
           ]
         else
           unknown "${w}move." m (
@@ -206,7 +227,7 @@ rec {
         ) steps
         ++
           lib.optional (hk ? packages && !lib.isFunction hk.packages)
-            "${w}hooks.packages is a function, pkgs: [ pkgs.postgresql ] (what the hooks need on PATH natively)"
+            "${w}hooks.packages is a function, pkgs: [ pkgs.<package> ] (what the hooks need on PATH natively)"
         ++ lib.optional (
           hk ? image && !builtins.isString hk.image
         ) "${w}hooks.image is an image reference (a string): the image its hooks run in on Kubernetes"

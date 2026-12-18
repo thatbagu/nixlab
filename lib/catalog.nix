@@ -319,7 +319,7 @@ rec {
   #                     handover script; packages, image, envFrom)
   #   move              { enable = false; reason = "<why>"; }: its data can't
   #                     be carried between runtimes; move."<from>-><to>" =
-  #                     { ... }: by that switch ("native->chart": moveOf)
+  #                     { ... }: by that switch (moveOf)
   # A file is an attrset, or a function of { lib, handover } (handover: the
   # helpers).
   overrideFiles =
@@ -369,9 +369,8 @@ rec {
       (app.handover or { })
     ];
 
-  # The switch an app makes with these settings ("native->chart",
-  # "chart->native": the handover's pairOf, its form on Kubernetes being
-  # its kind), and whether it carries its data ({ enable; reason; }: the
+  # The switch an app makes with these settings ("<from>-><to>": the
+  # handover's pairOf, its form on Kubernetes being its kind), and whether it carries its data ({ enable; reason; }: the
   # handover's moveFor; an entry the platform deploys has none).
   switchOf = name: app: handover.pairOf (app.runtime or "kubernetes") (kindOf name app);
   moveOf =
@@ -391,8 +390,10 @@ rec {
       e = entries.${name};
     in
     handover.pairsOf (
-      lib.optional (e ? kubernetes) (if (e.kubernetes app) ? chart then "chart" else "image")
-      ++ lib.optional (e ? native) "nixos-image"
+      lib.optional (e ? kubernetes) (
+        if (e.kubernetes app) ? chart then handover.forms.chart else handover.forms.image
+      )
+      ++ lib.optional (e ? native) handover.forms.nixosImage
     );
 
   # Each entry's data, as the docs show it ("Data and switching": the

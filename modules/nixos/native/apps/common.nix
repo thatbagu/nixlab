@@ -145,7 +145,8 @@ rec {
     dir = h.under (dirOf p.native) p.subPath.native;
     inherit (p) repo convert volume;
     exclude =
-      p.exclude ++ lib.optionals p.convert (h.convertFor e.convert "native->${e.kubeForm}").exclude;
+      p.exclude
+      ++ lib.optionals p.convert (h.convertFor e.convert (h.pairOn "native" true e.kubeForm)).exclude;
   };
   # A conversion's tools, and its hooks', natively.
   convertPackages =

@@ -53,7 +53,7 @@
 # its own). Natively they run in the script; on Kubernetes the script
 # marks them pending (.nixlab-hook-<hook> in each volume) and a container
 # of their own runs them (role = "hook"). A switch is a pair of an app's
-# forms ("native->chart"): move, and convert, can say one's own.
+# forms ("<from>-><to>", validate.nix): move, and convert, can say one's own.
 #
 # Split by concern: volumes.nix (names, an app's volumes), convert.nix
 # (conversions and their helpers, the per-volume convert script, hooks per
@@ -69,9 +69,16 @@ let
   # The file a retired path is stamped with.
   stamp = ".nixlab-retired";
 
-  convert = import ./convert.nix { inherit lib stamp; };
+  # (validate.nix names the forms and switches: the others take them.)
   validate = import ./validate.nix { inherit lib; };
-  scriptLib = import ./script.nix { inherit lib stamp waitSeconds; };
+  convert = import ./convert.nix {
+    inherit lib stamp;
+    switches = validate;
+  };
+  scriptLib = import ./script.nix {
+    inherit lib stamp waitSeconds;
+    switches = validate;
+  };
 in
 volumes
 // convert

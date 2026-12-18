@@ -57,7 +57,10 @@
   # (Its form on Kubernetes: "image", or as the catalog says: "chart",
   # "nixos-image". The switches it makes are native-><it> and back.)
   kubeForm ?
-    if (args.labels or { })."nixlab.dev/kind" or null == "nixos-image" then "nixos-image" else "image",
+    if (args.labels or { })."nixlab.dev/kind" or null == platformHandover.forms.nixosImage then
+      platformHandover.forms.nixosImage
+    else
+      platformHandover.forms.image,
   # (Whether it can run either way: with an image, or as the catalog says.)
   twoSided ? image != null,
   ...

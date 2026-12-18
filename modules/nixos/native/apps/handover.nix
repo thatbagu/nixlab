@@ -90,7 +90,11 @@ in
             holdExit = true;
             app = a.name;
             inherit (e) marker oldRepo keepOldData;
-            load = if e.convert == null then "" else (h.convertFor e.convert "${e.kubeForm}->native").load;
+            load =
+              if e.convert == null then
+                ""
+              else
+                (h.convertFor e.convert (h.pairOn "native" false e.kubeForm)).load;
             paths = takeoverPaths a e;
             hooks = nativeHooksOf e;
             inherit (e) kubeForm;
@@ -172,7 +176,8 @@ in
             role = "retire";
             app = e.name;
             inherit (e) marker keepOldData;
-            dump = if e.convert == null then "" else (h.convertFor e.convert "native->${e.kubeForm}").dump;
+            dump =
+              if e.convert == null then "" else (h.convertFor e.convert (h.pairOn "native" true e.kubeForm)).dump;
             paths = map (handoverPath e (retireDir e)) e.paths;
             hooks = nativeHooksOf e;
             inherit (e) kubeForm;

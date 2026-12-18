@@ -37,6 +37,7 @@ rec {
     pairsOf
     pairOf
     moveFor
+    forms
     ;
   # The data goes through per-app backups' S3 bucket: without it, there's
   # no way across.
@@ -80,7 +81,7 @@ rec {
       hooks ? null,
       # Its form on Kubernetes ("image", "chart", "nixos-image"): the
       # switches it makes, native-><it> and back.
-      kubeForm ? "image",
+      kubeForm ? h.forms.image,
       keepOldData ? true,
       fresh ? false,
       nixos ? null,
@@ -145,7 +146,9 @@ rec {
   excludeOf =
     entry: p:
     p.exclude
-    ++ lib.optionals p.convert (h.convertFor entry.convert "${entry.kubeForm}->native").exclude;
+    ++
+      lib.optionals p.convert
+        (h.convertFor entry.convert (h.pairOn "kubernetes" true entry.kubeForm)).exclude;
   # Its hooks here, on Kubernetes.
   kubeHooksOf = entry: h.hooksOn "kubernetes" entry.hooks;
   kubePathsOf =
@@ -246,9 +249,7 @@ rec {
           inherit role settle;
           # Dumped here on the way to the node, loaded here on the way from
           # it.
-          convert = h.convertFor entry.convert (
-            if role == "dump" then "${entry.kubeForm}->native" else "native->${entry.kubeForm}"
-          );
+          convert = h.convertFor entry.convert (h.pairOn "kubernetes" (role == "dump") entry.kubeForm);
           dirs = map (p: {
             dir = kubeDirOf p;
             owner = kubeOwnerOf entry p;

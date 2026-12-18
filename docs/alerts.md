@@ -55,7 +55,7 @@ Which alerts your lab has follows its settings: each group below says where it's
 | [NixlabNativeAppDown](#nixlabnativeappdown) | critical | A native app's service isn't running, for 5 minutes. |
 | [NixlabHandoverWaiting](#nixlabhandoverwaiting) | warning | Natively: an app's takeover has found no data to start from, for 30 minutes. On Kubernetes: an app's takeover Job has waited for its data in its nixlab-handover init container, for 30 minutes. |
 | [NixlabHandoverStuck](#nixlabhandoverstuck) | warning | Natively: a handover step (the takeover or the retire step) fails, for 15 minutes. On Kubernetes: an app's retire Job failed. |
-| [NixlabHandoverConflict](#nixlabhandoverconflict) | critical | Natively: a takeover finds data handed over from Kubernetes and data of its own. On Kubernetes: an app's takeover Job's nixlab-handover init container is crash-looping, for 5 minutes. |
+| [NixlabHandoverConflict](#nixlabhandoverconflict) | critical | Natively: a takeover finds data handed over from Kubernetes and data of its own. On Kubernetes: an app's takeover Job's nixlab-handover init container (or a hook's, nixlab-hook-&lt;hook&gt;) is crash-looping, for 5 minutes. |
 | [OrphanedVolume](#orphanedvolume) | warning | A removed app's volume has been left for over a day. |
 | [OrphanedVolumeFinalBackupFailed](#orphanedvolumefinalbackupfailed) | warning | The final backup of a removed app's volume, before it's deleted, failed. |
 | [RemovedAppBackups](#removedappbackups) | info | A removed app's per-app backups are kept, the newest cleanup.backups.afterDays old. |

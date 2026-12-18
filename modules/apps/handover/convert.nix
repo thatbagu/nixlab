@@ -1,6 +1,10 @@
 # Conversions: an override's `convert`, for an app's data that isn't the
 # same files on both sides (modules/apps/handover).
-{ lib, stamp }:
+{
+  lib,
+  stamp,
+  switches,
+}:
 
 rec {
   # Conversions (an override's `convert`): for data that isn't the same files
@@ -14,7 +18,7 @@ rec {
   #   exclude   what the dump replaces (left out of the snapshot)
   #   packages  pkgs -> natively, what dump and load need on PATH
   #   image     on Kubernetes, an image with them (and /bin/sh)
-  #   toKubernetes, toNative, "<from>-><to>" (a switch: "native->chart")
+  #   toKubernetes, toNative, "<from>-><to>" (a switch: validate.nix)
   #             { dump; load; exclude; }: one direction's (or switch's) own,
   #             over the ones above (toKubernetes: dumped natively, loaded
   #             on Kubernetes); a switch's wins over its direction's
@@ -37,7 +41,7 @@ rec {
         image
         ;
     };
-  # A conversion as one switch runs it ("native->chart": pairOf): its
+  # A conversion as one switch runs it ("<from>-><to>": pairOf): its
   # own dump, load and exclude, else its direction's, else the shared ones
   # (none: "", [ ]).
   convertFor =
@@ -46,8 +50,7 @@ rec {
       null
     else
       let
-        to = if lib.hasSuffix "->native" pair then "toNative" else "toKubernetes";
-        d = convert.${pair} or convert.${to} or { };
+        d = convert.${pair} or convert.${switches.directionOfPair pair} or { };
       in
       convert
       // {

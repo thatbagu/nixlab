@@ -4,6 +4,8 @@
   lib,
   stamp,
   waitSeconds,
+  # The forms and directions (validate.nix).
+  switches,
 }:
 
 rec {
@@ -63,7 +65,7 @@ rec {
       # volumes have data to hand over; the rest: when they're pending).
       hookPoint ? null,
       # Its form on Kubernetes (the hooks' FROM and TO).
-      kubeForm ? "image",
+      kubeForm ? switches.forms.image,
     }:
     let
       other = if side == "native" then "kubernetes" else "native";
@@ -74,11 +76,10 @@ rec {
       opt = lib.optionalString;
       # Where the data goes: on a retire, to the other side; on a takeover
       # (and its hooks), here.
-      toSide = s: if s == "native" then "toNative" else "toKubernetes";
-      directionOf = p: if lib.hasPrefix "retire" p then toSide other else toSide side;
-      formOf = s: if s == "native" then "native" else kubeForm;
-      fromOf = p: formOf (if lib.hasPrefix "retire" p then side else other);
-      toOf = p: formOf (if lib.hasPrefix "retire" p then other else side);
+      leaving = p: lib.hasPrefix "retire" p;
+      directionOf = p: switches.directions.${if leaving p then other else side};
+      fromOf = p: switches.formOn (if leaving p then side else other) kubeForm;
+      toOf = p: switches.formOn (if leaving p then other else side) kubeForm;
       hookName = p: lib.replaceStrings [ "_" ] [ "." ] p;
       # Each volume's directory, for the hooks: VOLUME_<NAME>.
       volEnv = map (p: {

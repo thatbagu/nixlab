@@ -172,9 +172,8 @@ let
     )
     && cat.nativePathsOf name app != { };
   # Whether an app's data can be carried by the switch it makes here
-  # (lib/catalog.nix moveOf: "native->chart", or back), and why not. Each
-  # switch is its own: Nextcloud refuses native->chart and back, not
-  # native->nixos-image (its NixOS image, the same layout).
+  # (lib/catalog.nix moveOf: native to its Kubernetes form, or back), and
+  # why not: each switch is its own, as its handover overrides say.
   movable = name: app: (cat.moveOf name app).enable;
   whyNot =
     name: app:
