@@ -253,6 +253,17 @@ rec {
         exit "$rc"
       }
       trap on_exit EXIT
+      # Killed mid-run (systemd's KillSignal, TERM by default; a shutdown
+      # or a pod deleted does the same): without these, bash's own EXIT
+      # trap still fires, but "$?" inside it doesn't reliably carry the
+      # signal's 128+n (it can read back 0), so on_exit's "was this a
+      # clean run" check above would miss it and skip the retry file.
+      # Trapping the signal itself and exiting with its code explicitly
+      # keeps rc correct, so the retry file is still left for the next
+      # run (systemd's own Restart=on-failure) to pick up.
+      trap 'exit 143' TERM
+      trap 'exit 130' INT
+      trap 'exit 129' HUP
 
       # entries <dir>: what's in it, but lost+found and data set aside.
       entries() {
