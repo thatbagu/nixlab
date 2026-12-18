@@ -66,7 +66,7 @@ Unit-tested (each service moved, what follows it, the refusals); `vm-no-kubernet
 
 ## LAN DNS
 
-With `pihole.enable = true;`, Pi-hole runs natively on the master (or `pihole.node`) as your LAN's DNS server, with ad blocking (Steven Black's list, from nixpkgs, so it updates when nixlab does), and every app's name points at the gateway. Point your router's DHCP DNS at Pi-hole's node. With `dns.provider = "blocky";`, Blocky (nixpkgs' `services.blocky`) runs there instead, with the same names, list and upstream ([Choosing the Core](./choices.md#dns-provider-pi-hole-or-blocky)).
+With `pihole.enable = true;`, Pi-hole runs natively on the master (or `pihole.node`) as your LAN's DNS server, with ad blocking (Steven Black's list, from nixpkgs, so it updates when nixlab does), and every app's name points at the gateway. Point your router's DHCP DNS at Pi-hole's node. With `dns.provider = "blocky"` or `"adguard"`, Blocky (nixpkgs' `services.blocky`) or AdGuard Home (nixpkgs' `services.adguardhome`) runs there instead, with the same names, list and upstream ([Choosing the Core](./choices.md#dns-provider-pi-hole-blocky-or-adguard-home)).
 
 ## The VPN
 
