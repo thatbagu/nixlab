@@ -20,11 +20,12 @@
 #                    (url for a version), its releases the git tags (v<x.y.z>)
 #                    of the repository tags names.
 #
-# pins/lock.json's native.<app> and pins/nuget/<app>.<source>.json are what
-# `nix run .#fix` computes for a catalog entry whose native package follows
-# its image (version.follows = "image", lib/catalog.nix): the image's
-# version, and each source's hashes (src, npmDeps, cargoDeps) and .NET
-# dependencies at it. Machine-written, like the rest of the lock.
+# pins/lock.json's native.<app> is what `nix run .#fix` computes for a
+# catalog entry whose native package follows its image (version.follows =
+# "image", lib/catalog.nix): the image's version, each source's hashes (src,
+# npmDeps, cargoDeps) and, for the one source with nuget = true, its .NET
+# dependencies (native.<app>.nuget.<source>). Machine-written, like the rest
+# of the lock.
 { lib }:
 
 let
@@ -38,17 +39,6 @@ let
     {
       decisions = import (dir + "/default.nix");
       lock = if builtins.pathExists lockFile then builtins.fromJSON (builtins.readFile lockFile) else { };
-      # "<app>.<source>" -> its file.
-      nuget =
-        let
-          d = dir + "/nuget";
-        in
-        if builtins.pathExists d then
-          lib.mapAttrs' (n: _: lib.nameValuePair (lib.removeSuffix ".json" n) (d + "/${n}")) (
-            lib.filterAttrs (n: t: t == "regular" && lib.hasSuffix ".json" n) (builtins.readDir d)
-          )
-        else
-          { };
       where = toString dir;
     };
 
@@ -65,7 +55,6 @@ let
     {
       decisions,
       lock,
-      nuget ? { },
       ...
     }:
     {
@@ -123,7 +112,6 @@ let
       vmTests = lock.vmTests or { };
       lockImages = lock.images or { };
       native = lock.native or { };
-      inherit nuget;
     };
 
   nixlabPins = read ../pins;
