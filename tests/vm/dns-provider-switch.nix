@@ -137,22 +137,27 @@ mkVmTest {
             };
             config = {
               _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.${from}.specialArgsFor "tmaster");
-            }
-            // lib.optionalAttrs (config.nixlabTest.dns == from) {
+              # mkIf on each entry (as alsoSystem's own single one), not a
+              # whole-attrset // on a condition read from `config`: that
+              # forces this module's own config to decide whether to
+              # include it, before it's done being built (infinite
+              # recursion).
               environment.etc = lib.listToAttrs (
                 map (
                   p:
-                  lib.nameValuePair "nixlab-test-${p}" {
-                    source =
-                      (extendModules {
-                        modules = [
-                          {
-                            nixlabTest.dns = p;
-                            _module.args = lib.mapAttrs (_: lib.mkForce) (labs.${p}.specialArgsFor "tmaster");
-                          }
-                        ];
-                      }).config.system.build.toplevel;
-                  }
+                  lib.nameValuePair "nixlab-test-${p}" (
+                    lib.mkIf (config.nixlabTest.dns == from) {
+                      source =
+                        (extendModules {
+                          modules = [
+                            {
+                              nixlabTest.dns = p;
+                              _module.args = lib.mapAttrs (_: lib.mkForce) (labs.${p}.specialArgsFor "tmaster");
+                            }
+                          ];
+                        }).config.system.build.toplevel;
+                    }
+                  )
                 ) alsoProviders
               );
             };
