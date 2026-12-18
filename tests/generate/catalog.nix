@@ -35,11 +35,12 @@
 let
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
   inherit (nixlabDeps) handover;
-  nixlabLib = import ../../lib {
-    inherit lib;
-    inherit (nixlabDeps) handover interfaces;
-  };
-  inherit (nixlabLib.catalog)
+  inherit
+    ((import ../../lib {
+      inherit lib;
+      inherit (nixlabDeps) handover interfaces;
+    }).catalog
+    )
     nixlabEntries
     kindOf
     withSettings
@@ -346,33 +347,6 @@ let
         ]
       );
       firstListener = listener (hostOf (lib.head members));
-      # A NixOS-image member's image (the catalog's fallback for an entry
-      # without its own chart or image): lib/build/mk-nixlab.nix only adds
-      # one to services.k3s.images for the side that actually runs it on
-      # Kubernetes (labs.kubernetes here), never the native build this
-      # node boots as. Built and loaded here too, so the switch below
-      # finds it already imported; otherwise it's missing until
-      # nixlab-image-upgrade fetches the real flake to rebuild and import
-      # it, which an airgapped VM test has no remote for (ErrImageNeverPull,
-      # ever after).
-      kubernetesImages =
-        lib.mapAttrsToList
-          (
-            name: a:
-            nixlabLib.oci.image {
-              inherit pkgs name;
-              inherit (a) nixos tag;
-            }
-          )
-          (
-            lib.filterAttrs (
-              _: a:
-              lib.elem a.node [
-                null
-                "tmaster"
-              ]
-            ) labs.kubernetes.catalogApps.nixosImages
-          );
     in
     testLib.mkVmTest {
       name = "nixlab-vm-catalog-gen-${
@@ -415,7 +389,6 @@ let
           ];
           modules.k8s.stripImageDigests = true;
           system.switch.enable = true;
-          services.k3s.images = kubernetesImages;
           environment.systemPackages = [ pkgs.curl ];
         };
       # The S3 target (s3.nix), up and set up before tmaster boots (its
