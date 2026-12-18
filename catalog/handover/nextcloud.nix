@@ -25,6 +25,14 @@ in
   # switch: nextcloud-setup then refuses it, "config is not owned by user
   # 'nextcloud'").
   volumes.var-lib-nextcloud.owner.native = "nextcloud:nextcloud";
+  # config/override.config.php is a symlink each side's own activation
+  # (or nextcloud-setup) makes fresh, into that side's own store path:
+  # carrying it across (restic's restore overwrites a file that exists in
+  # both the snapshot and the target) replaces the side it reaches's
+  # fresh symlink with the side it left's, dangling there (found testing
+  # the runtime switch: every occ/php call then "FATAL: Could not open
+  # the config file"). Left out of every snapshot, each side keeps its own.
+  volumes.var-lib-nextcloud.exclude = [ "config/override.config.php" ];
   move = {
     "native->chart" = {
       enable = false;
