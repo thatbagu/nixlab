@@ -10,7 +10,6 @@
 {
   pkgs,
   images,
-  alsoSystem,
   mkVmLab,
   mkVmTest,
   vmNode,
@@ -124,21 +123,42 @@ mkVmTest {
     {
       imports = [
         (vmNode labs.${from} "tmaster" { cores = 2; })
-        # The same machine with each other provider, built alongside it.
-      ]
-      ++ map (
-        p:
-        alsoSystem {
-          option = "dns";
-          value = from;
-          lab = labs.${from};
-          to = {
-            value = p;
-            lab = labs.${p};
-          };
-          etc = p;
-        }
-      ) alsoProviders;
+        # The same machine with each other provider, built alongside it:
+        # one module (not alsoSystem per provider, which would set
+        # _module.args for the base lab more than once and conflict) that
+        # sets the base's args once and makes an /etc/nixlab-test-<p> for
+        # every other provider in the chain.
+        (
+          { config, extendModules, ... }:
+          {
+            options.nixlabTest.dns = lib.mkOption {
+              type = lib.types.str;
+              default = from;
+            };
+            config = {
+              _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.${from}.specialArgsFor "tmaster");
+            }
+            // lib.optionalAttrs (config.nixlabTest.dns == from) {
+              environment.etc = lib.listToAttrs (
+                map (
+                  p:
+                  lib.nameValuePair "nixlab-test-${p}" {
+                    source =
+                      (extendModules {
+                        modules = [
+                          {
+                            nixlabTest.dns = p;
+                            _module.args = lib.mapAttrs (_: lib.mkForce) (labs.${p}.specialArgsFor "tmaster");
+                          }
+                        ];
+                      }).config.system.build.toplevel;
+                  }
+                ) alsoProviders
+              );
+            };
+          }
+        )
+      ];
       system.switch.enable = true;
       virtualisation.oci-containers.containers.whoami.imageFile = images.vm-native-app.whoami;
       environment.systemPackages = [ pkgs.dig ];
