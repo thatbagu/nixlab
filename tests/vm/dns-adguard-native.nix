@@ -132,6 +132,6 @@ mkVmTest {
   ];
 
   onFailure = [
-    "systemctl status adguardhome --no-pager | tail -20; journalctl -u adguardhome --no-pager | tail -40"
+    "systemctl status adguardhome --no-pager | tail -20; systemctl list-dependencies adguardhome --no-pager; journalctl -u adguardhome --no-pager | tail -40"
   ];
 }

@@ -17,6 +17,13 @@
 # expects) by a step appended after nixpkgs' own preStart (which only
 # copies the rendered file into place) and before AdGuard starts: the
 # plain password never reaches the config file, the Nix store, or git.
+#
+# nixpkgs' services.adguardhome runs under DynamicUser: preStart (like
+# ExecStart) runs as that unprivileged, random user, which can't read a
+# sops secret's file (sops-nix renders it root-only by default). So the
+# password reaches preStart as an environment variable instead, the same
+# way Pi-hole's reaches FTL (EnvironmentFile=): systemd (root, before
+# dropping to the dynamic user) reads the rendered file for it.
 {
   lib,
   config,
@@ -57,6 +64,15 @@ in
       format = "yaml";
       key = "stringData/${admin.key}";
     };
+    # Rendered by sops-nix as root (unlike the secret above, DynamicUser's
+    # preStart can read this: EnvironmentFile= is loaded by systemd itself
+    # before it drops to the service's user).
+    sops.templates."nixlab-adguard.env" = lib.mkIf (secretsDir != null) {
+      content = ''
+        NIXLAB_ADGUARD_PASSWORD=${config.sops.placeholder.nixlab-adguard-password}
+      '';
+      restartUnits = [ "adguardhome.service" ];
+    };
 
     services.adguardhome = {
       enable = true;
@@ -95,8 +111,19 @@ in
           pkgs.apacheHttpd
           pkgs.gnused
         ];
+        serviceConfig = {
+          EnvironmentFile = [ config.sops.templates."nixlab-adguard.env".path ];
+          # nixpkgs' own SystemCallFilter (~@privileged, ~@resources) is
+          # tuned for AdGuardHome's own (statically linked) binary alone;
+          # htpasswd and sed, added here, hit it (a syscall from one of
+          # those two groups, killed instead of erroring: preStart died
+          # with "Bad system call" before ever reaching AdGuard itself).
+          # The baseline (@system-service, without the two carve-outs)
+          # covers ordinary tools like these.
+          SystemCallFilter = lib.mkForce [ "@system-service" ];
+        };
         preStart = lib.mkAfter ''
-          hash=$(htpasswd -n -i -B -C 10 admin < ${config.sops.secrets.nixlab-adguard-password.path} | cut -d: -f2-)
+          hash=$(printf '%s' "$NIXLAB_ADGUARD_PASSWORD" | htpasswd -n -i -B -C 10 admin | cut -d: -f2-)
           sed -i "s|${adguard.adminPasswordPlaceholder}|$hash|" "$STATE_DIRECTORY/AdGuardHome.yaml"
         '';
       })

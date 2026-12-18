@@ -234,7 +234,7 @@ mkVmTest {
   ];
 
   onFailure = [
-    "systemctl status ${lib.concatStringsSep " " (lib.attrValues units)} --no-pager | tail -40; journalctl -u ${
+    "systemctl status ${lib.concatStringsSep " " (lib.attrValues units)} --no-pager | tail -40; systemctl list-dependencies adguardhome --no-pager; journalctl -u ${
       lib.concatMapStringsSep " -u " (u: u) (lib.attrValues units)
     } -u nixlab-pihole-blocklist --no-pager | tail -40"
   ];

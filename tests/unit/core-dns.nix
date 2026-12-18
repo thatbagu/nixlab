@@ -188,7 +188,7 @@ let
   adguardProvider = coreDns.providers.${adguardName};
   adguardConfig =
     lab: builtins.fromJSON (object lab adguardName "ConfigMap" adguardName).data."config.yml";
-  adguardSettings = lab: (master lab).services.${adguardName}.settings;
+  adguardSettings = lab: (master lab).services.adguardhome.settings;
   # AdGuard's filtering.rewrites ({ domain; answer; }), by domain, to
   # compare against `mapping` (core/dns records by name).
   rewriteMapping = rw: lib.listToAttrs (map (r: lib.nameValuePair r.domain r.answer) rw);

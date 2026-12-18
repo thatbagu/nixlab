@@ -178,9 +178,20 @@ let
       cpu = "10m";
       memory = "128Mi";
     };
+    # AdGuard's own image sets cap_net_bind_service on its binary (its
+    # Dockerfile: setcap, for a port below 1024, which podDns isn't here);
+    # allowPrivilegeEscalation = false (every container here) sets
+    # no_new_privs, which the kernel then enforces against that file
+    # capability too: without it already in the container's permitted set,
+    # exec itself is refused ("operation not permitted", not AdGuard's
+    # own). Added back, never used (podDns is unprivileged), only so exec
+    # isn't denied.
     securityContext = {
       allowPrivilegeEscalation = false;
-      capabilities.drop = [ "ALL" ];
+      capabilities = {
+        drop = [ "ALL" ];
+        add = [ "NET_BIND_SERVICE" ];
+      };
     };
     volumeMounts = [
       {
