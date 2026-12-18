@@ -109,7 +109,7 @@
       "image": "quay.io/prometheus/alertmanager:v0.35.1"
     },
     "sha256:04a5467be7b950b04e0070a50bf6d5e8b701f60ca58dc5753f514390dc884092": {
-      "hash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "hash": "sha256-MnBY9Myefz2UNYMsIW7zNxD7UrAzr/OlRbH6KPO4TcU=",
       "image": "ghcr.io/0xerr0r/blocky:v0.38.0"
     },
     "sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458": {

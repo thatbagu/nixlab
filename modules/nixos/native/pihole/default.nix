@@ -132,5 +132,10 @@ in
     };
 
     environment.persistence."/persist".directories = [ "/var/lib/pihole" ];
+    # Its state's mount (impermanence's bind mount) outlives it: Pi-hole FTL
+    # stops before /var/lib/pihole is unmounted. Without the order, a switch
+    # to a system without Pi-hole (dns.provider) stops both at once, the
+    # unmount finds the directory busy and the switch fails.
+    systemd.services.pihole-ftl.unitConfig.RequiresMountsFor = [ "/var/lib/pihole" ];
   };
 }
