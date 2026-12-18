@@ -228,8 +228,13 @@ mkVmTest {
           timeout = 600;
         }
         {
+          # The status line (checked above) is written mid-script, before
+          # it exits; the retry file is only removed after, by the unit's
+          # ExecStartPost, once it's exited successfully: a moment later,
+          # not necessarily the same one.
           desc = "the retry file is gone (nothing left waiting for a human: the cheap stand-in for its alert clearing)";
-          succeed = "! test -e /run/nixlab/handover/whoami.takeover.retry";
+          waitUntil = "! test -e /run/nixlab/handover/whoami.takeover.retry";
+          timeout = 60;
         }
         {
           desc = "no half-restored data lingers either";
