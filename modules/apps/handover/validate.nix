@@ -169,10 +169,9 @@ rec {
               "packages"
               "image"
               "envFrom"
-              "switches"
             ]
           )
-          "a hook's step (the hooks are ${lib.concatStringsSep ", " hookNames}; with packages, image, envFrom and switches)"
+          "a hook's step (the hooks are ${lib.concatStringsSep ", " hookNames}; with packages, image and envFrom)"
         ++ lib.concatMap (
           s:
           lib.optionals (hk ? ${s}) (
@@ -235,31 +234,7 @@ rec {
         ++
           lib.optional (hk ? envFrom && !builtins.isList hk.envFrom)
             "${w}hooks.envFrom is a list of Kubernetes envFrom entries ([ { secretRef.name = \"<secret>\"; } ])"
-        ++ (
-          if !(hk ? switches) then
-            [ ]
-          else if !builtins.isList hk.switches then
-            [
-              "${w}hooks.switches is a list of the switches its hooks run on ([ \"native->chart\" \"chart->native\" ]: ${lib.concatStringsSep ", " pairs})"
-            ]
-          else
-            map (
-              p:
-              "${w}hooks.switches: ${toString p} isn't a switch it can make: it's one of ${lib.concatStringsSep ", " pairs} (${docs})"
-            ) (lib.filter (p: !(builtins.isString p && lib.elem p pairs)) hk.switches)
-        )
       );
-
-  # Whether its hooks run on the switches an app with this Kubernetes form
-  # makes (hooks.switches: those they run on; none given: every one).
-  hooksFor =
-    hooks: kubeForm:
-    if hooks == null || !(hooks ? switches) then
-      hooks
-    else if lib.any (p: lib.elem p hooks.switches) (pairsOf [ kubeForm ]) then
-      hooks
-    else
-      null;
 
   # What's wrong with an app's one-sided volumes (kubernetes = null: native
   # only, volumes.nix): a volume needs a side, a conversion can't load

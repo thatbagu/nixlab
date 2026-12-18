@@ -77,6 +77,7 @@
       "vm-handover-chart"
       "vm-handover-resume"
       "vm-nas-app"
+      "vm-nextcloud-nixos-image-roundtrip"
       "vm-runtime-switch"
     ];
   };
@@ -125,6 +126,7 @@
       "vm-native-auth"
       "vm-native-monitoring"
       "vm-no-kubernetes-multi"
+      "vm-nextcloud-nixos-image-roundtrip"
       "vm-runtime-switch"
       "vm-tunnel"
     ];
@@ -180,7 +182,7 @@
   };
   # Nextcloud from its chart, the same way (its own image: the same one
   # the chart renders, pins/default.nix; its database, nixlab.database's
-  # own postgres).
+  # own postgres, also its handover hooks' image).
   vm-catalog-nextcloud-chart = {
     lab = labs.app-backups-vm;
     apps = [
@@ -190,6 +192,10 @@
     extraImages = [
       images.nextcloud
       images.postgres
+    ];
+    usedBy = [
+      "vm-nextcloud-chart-roundtrip"
+      "vm-nextcloud-nixos-image-roundtrip"
     ];
   };
 }

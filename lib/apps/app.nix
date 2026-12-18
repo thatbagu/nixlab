@@ -55,8 +55,6 @@
   handoverNode ? node,
   claims ? { },
   kubeOwner ? null,
-  # (On Kubernetes, more of its hooks' env: a chart's database's.)
-  hookEnv ? [ ],
   # (Its form on Kubernetes: "image", or as the catalog says: "chart",
   # "nixos-image". The switches it makes are native-><it> and back.)
   kubeForm ?
@@ -120,7 +118,7 @@ let
     volumes = vols;
     convert = handover.convert or null;
     hooks = handover.hooks or null;
-    inherit kubeForm hookEnv;
+    inherit kubeForm;
     fresh = fresh || !twoSided || !move.enable;
     node = handoverNode;
     kubeNode = node;
@@ -147,7 +145,6 @@ let
     "claims"
     "kubeOwner"
     "kubeForm"
-    "hookEnv"
   ];
 in
 assert lib.assertMsg (handoverErrors == [ ]) (lib.concatStringsSep "\n" handoverErrors);

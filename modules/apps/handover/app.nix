@@ -63,11 +63,7 @@ rec {
   #   convert    h.convertOf's, or null (toKubernetes/toNative: a
   #              direction's own dump, load, exclude: h.convertFor)
   #   hooks      the override's hooks ({ retire.before; ...; packages;
-  #              image; envFrom; switches; }), or null (none, or none on
-  #              this app's switches: hooks.switches): h.hooksOn says each
-  #              side's
-  #   hookEnv    on Kubernetes, more of its hook containers' env (a
-  #              chart's nixlab.database: libpq's PG* variables)
+  #              image; envFrom; }), or null: h.hooksOn says each side's
   #   owner      natively, a container's uid (its data is its)
   #   kubeOwner  on Kubernetes, who restored data is given to unless a
   #              volume says (the script's `owner`)
@@ -84,7 +80,6 @@ rec {
       claims ? { },
       convert ? null,
       hooks ? null,
-      hookEnv ? [ ],
       # Its form on Kubernetes ("image", "chart", "nixos-image"): the
       # switches it makes, native-><it> and back.
       kubeForm ? h.forms.image,
@@ -105,8 +100,6 @@ rec {
       };
       # Its switches (native-><its form> and back).
       pairs = h.pairsOf [ kubeForm ];
-      # Its hooks, if they run on its switches (hooks.switches).
-      hooks' = h.hooksFor hooks kubeForm;
       # A conversion with nothing to do on its switches (only another
       # form's: convert."native->chart" for an app as its NixOS image) is
       # none here.
@@ -128,7 +121,7 @@ rec {
         who = name;
         inherit volumes;
         convert = convert';
-        hooks = hooks';
+        inherit hooks;
       };
     in
     assert lib.assertMsg (errors == [ ]) (lib.concatStringsSep "\n" errors);
@@ -149,11 +142,10 @@ rec {
           owner
           kubeOwner
           kubeNode
-          hookEnv
+          hooks
           kubeForm
           ;
         convert = convert';
-        hooks = hooks';
         inherit (repo) base;
         marker = h.markerOf { inherit namespace name; };
         oldRepo = h.oldRepoOf { inherit namespace name; };
@@ -167,7 +159,7 @@ rec {
               inherit namespace name;
               volume = v.name;
             };
-            convert = convert != null && lib.elem v.name convert.volumes;
+            convert = convert' != null && lib.elem v.name convert'.volumes;
           }
         ) handed;
       };
@@ -333,9 +325,6 @@ rec {
         })
       ];
       envFrom = [ { secretRef.name = secretName; } ] ++ (entry.hooks.envFrom or [ ]);
-    }
-    // lib.optionalAttrs ((entry.hookEnv or [ ]) != [ ]) { env = entry.hookEnv; }
-    // {
       securityContext = asRoot;
       inherit resources;
       volumeMounts = mountsOf entry;

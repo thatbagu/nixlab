@@ -92,6 +92,21 @@ With `--as-of`, the dumps are restored to that time first. At its next start (it
 
 Nextcloud's own [backup guide](https://docs.nextcloud.com/server/latest/admin_manual/maintenance/backup.html) applies too.
 
+## Switching its runtime
+
+Changing `apps.nextcloud.runtime` carries its data across, like any app's ([Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native): per-app backups to S3 needed), both ways and whichever Kubernetes side it has:
+
+- **Native and its NixOS image** (the default Kubernetes side) have the same layout: its three volumes go as they are.
+- **Native and the chart** (`apps.nextcloud.kubernetesSide = "chart"`) don't: the chart has one volume (`html/`, `config/`, `data/`, `custom_apps/`, ... as its subPaths) and its database in a PostgreSQL of its own next to it. So the switch converts:
+  - **its files**: moved into the side it reaches's layout (apps from the app store between `store-apps/` and `custom_apps/`; on the chart the image's own Nextcloud in `html/`, the same release, so it starts on your data without installing over it);
+  - **its configuration**: `config.php` keeps what's yours (its instance id, secret, your settings) and drops what each side sets for itself (the database, the data directory, trusted domains and proxies, caches, apps' paths, logging); the side it reaches sets those from its own settings (natively the NixOS module; on the chart its environment, read by a `nixlab-chart.config.php` next to it, and the chart's own config files);
+  - **its database**: dumped where it leaves (natively the dump Nextcloud's last stop took, as it stopped: `/var/lib/nextcloud-dumps/stopped` says it's that one; on the chart, `pg_dump` of its database, which stays on Kubernetes while Nextcloud runs natively for this) and loaded where it arrives, carried in the files' volume (`.nixlab-db/`). Natively the database's and its dumps' volumes are native only: the chart has none of them.
+
+  If Nextcloud didn't stop cleanly natively (no `stopped` mark), the switch to the chart holds, saying so: run it natively again and switch once it stopped, or create `/var/lib/nextcloud-dumps/stopped` to hand over its latest (hourly) dump as it is.
+- **After every switch**, before it serves anyone, Nextcloud runs its own steps on the side it reached: maintenance mode off, a new data fingerprint (sync clients re-check their files rather than delete newer local copies), its files rescanned (its file cache is the database's: without it a file written on the other side can read back empty), and its repair. Natively and in its NixOS image `nextcloud-restored` does it; on the chart its `ops` sidecar.
+
+Changing `kubernetesSide` while Nextcloud runs on Kubernetes isn't a runtime switch: nothing converts it, and each side refuses the other's layout, saying so. Go through native: `runtime = "native"`, then back with the new side.
+
 ## From the built-in Nextcloud
 
 nixlab's earlier built-in Nextcloud (`nextcloud.enable`, the Helm chart, header login with `nextcloudUser`) is gone. The catalog's is a new install, with no migration tool:

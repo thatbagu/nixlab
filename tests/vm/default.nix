@@ -216,9 +216,18 @@ in
   vm-catalog-forgejo = callTest ./catalog-forgejo.nix { };
   # The catalog's Nextcloud from its chart on Kubernetes, opt-in
   # (apps.nextcloud.kubernetesSide = "chart"): up through the gateway, the
-  # admin account, a restart. No runtime switch (move.enable = false):
+  # admin account, a restart. A fresh install, no runtime switch
   # (tests/vm/catalog-nextcloud-chart.nix).
   vm-catalog-nextcloud-chart = callTest ./catalog-nextcloud-chart.nix { };
+  # Nextcloud native -> its chart on Kubernetes -> native, with data (a file
+  # over WebDAV, an account made with occ, the admin login): its files
+  # converted, its database dumped and loaded by its hooks
+  # (tests/vm/nextcloud-chart-roundtrip.nix).
+  vm-nextcloud-chart-roundtrip = callTest ./nextcloud-chart-roundtrip.nix { };
+  # Nextcloud native -> its NixOS image on Kubernetes -> native, with data
+  # (a file over WebDAV, an account made with occ, the admin login), on
+  # both switches (tests/vm/nextcloud-nixos-image-roundtrip.nix).
+  vm-nextcloud-nixos-image-roundtrip = callTest ./nextcloud-nixos-image-roundtrip.nix { };
   # The ready-made installer's pairing (tools/install/installer-pairing.nix), what
   # `nixlab start` relies on: found by mDNS, the code on screen, keys only after.
   vm-pairing = import ./pairing.nix { inherit pkgs; };
