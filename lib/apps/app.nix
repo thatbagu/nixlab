@@ -77,7 +77,7 @@ assert lib.assertMsg (runtime == "native" || image != null)
 assert lib.assertMsg (runtime == "kubernetes" || image != null || nixos != null)
   "nixlab.app ${name}: native apps need an image or a nixos module: set image = nixlab.images.<name> (pinned in pins/default.nix), or nixos = { ... }";
 let
-  inherit (import ../names.nix { inherit lib; }) uidOwner;
+  inherit (import ../helpers/names.nix { inherit lib; }) uidOwner;
   h = platformHandover;
   vols = h.volumesOf {
     inherit volumes;

@@ -7,7 +7,7 @@
 }:
 
 let
-  ns = import ../../lib/native-state.nix { inherit lib; };
+  ns = import ../../lib/cluster/native-state.nix { inherit lib; };
   services = {
     # StateDirectory= as one string naming two directories.
     web = {

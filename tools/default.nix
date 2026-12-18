@@ -154,7 +154,7 @@ let
     inherit lib;
     handover = import ../modules/apps/handover {
       inherit lib;
-      names = import ../lib/names.nix { inherit lib; };
+      names = import ../lib/helpers/names.nix { inherit lib; };
     };
     interfaces = import ../modules/interfaces.nix {
       inherit lib;

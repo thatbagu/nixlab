@@ -91,7 +91,7 @@
       ) "no Kubernetes API token in the pod unless asked, and no privilege escalation")
       (is (
         let
-          names = import ../../lib/names.nix { inherit lib; };
+          names = import ../../lib/helpers/names.nix { inherit lib; };
           claims = map (v: v.persistentVolumeClaim.claimName) (
             lib.filter (v: v ? persistentVolumeClaim) pod.volumes
           );

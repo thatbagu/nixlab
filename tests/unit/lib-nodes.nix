@@ -6,7 +6,7 @@
 }:
 
 let
-  n = import ../../lib/nodes.nix { inherit lib; };
+  n = import ../../lib/cluster/nodes.nix { inherit lib; };
   vars = {
     nodes = {
       b = {

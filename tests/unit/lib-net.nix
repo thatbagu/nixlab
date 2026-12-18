@@ -6,7 +6,7 @@
 }:
 
 let
-  net = import ../../lib/net.nix { inherit lib; };
+  net = import ../../lib/network/net.nix { inherit lib; };
 in
 {
   lib-net = expect "lib-net" [

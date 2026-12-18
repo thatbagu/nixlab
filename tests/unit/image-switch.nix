@@ -211,7 +211,7 @@ in
       ) "the switch it starts doesn't stop it while it waits for it")
       (is (
         worker.modules.autoUpgrade.gate.args.catalogRepository
-        == (import ../../lib/oci.nix { inherit lib; }).repository ""
+        == (import ../../lib/catalog/oci.nix { inherit lib; }).repository ""
       ) "it looks for the catalog's images (lib/oci.nix repository)")
       (is (lib.any (d: (d.directory or d) == "/var/lib/nixlab")
         worker.environment.persistence."/persist".directories

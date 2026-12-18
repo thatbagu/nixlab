@@ -6,7 +6,7 @@
 }:
 
 let
-  p = import ../../lib/priorities.nix { inherit lib; };
+  p = import ../../lib/cluster/priorities.nix { inherit lib; };
 in
 {
   lib-priorities = expect "lib-priorities" [

@@ -59,19 +59,19 @@
 }:
 
 let
-  nodes = import ./nodes.nix { inherit lib; };
-  priorities = import ./priorities.nix { inherit lib; };
-  oci = import ./oci.nix { inherit lib; };
-  ddns = import ./ddns.nix { inherit lib; };
-  cron = import ./cron.nix { inherit lib; };
-  nativeState = import ./native-state.nix { inherit lib; };
+  nodes = import ./cluster/nodes.nix { inherit lib; };
+  priorities = import ./cluster/priorities.nix { inherit lib; };
+  oci = import ./catalog/oci.nix { inherit lib; };
+  ddns = import ./network/ddns.nix { inherit lib; };
+  cron = import ./network/cron.nix { inherit lib; };
+  nativeState = import ./cluster/native-state.nix { inherit lib; };
   inherit (import ./images.nix { inherit lib userPinsDir; })
     images
     imageParts
     hasImages
     pinChartImages
     ;
-  catalog = import ./catalog.nix {
+  catalog = import ./catalog/catalog.nix {
     inherit
       lib
       oci
@@ -106,12 +106,12 @@ let
         sha256 = gatewayApi.hash;
       }
     );
-  leftovers = import ./leftovers.nix;
-  names = import ./names.nix { inherit lib; };
-  net = import ./net.nix { inherit lib; };
-  attrs = import ./attrs.nix { inherit lib; };
-  strings = import ./strings.nix { inherit lib; };
-  platformServices = import ./platform-services.nix;
+  leftovers = import ./cluster/leftovers.nix;
+  names = import ./helpers/names.nix { inherit lib; };
+  net = import ./network/net.nix { inherit lib; };
+  attrs = import ./helpers/attrs.nix { inherit lib; };
+  strings = import ./helpers/strings.nix { inherit lib; };
+  platformServices = import ./cluster/platform-services.nix;
 in
 {
   inherit

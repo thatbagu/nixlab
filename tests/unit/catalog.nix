@@ -424,7 +424,7 @@ in
           };
         };
       };
-      nugetFile."app.app-server" = ../../lib/nuget-none.json;
+      nugetFile."app.app-server" = ../../lib/catalog/nuget-none.json;
       fresh = imageSide null { };
       partly = imageSide {
         version = "2.1.0";
