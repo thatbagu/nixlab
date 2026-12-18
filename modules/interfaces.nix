@@ -38,5 +38,7 @@ in
     lib.attrNames (
       modules.${name}.implementations or modules.${name}.engines or modules.${name}.stacks or { }
     );
+  # A second axis's choices (the lab's DNS: its providers), or none.
+  providersOf = name: lib.attrNames (modules.${name}.providers or { });
   docsOf = name: modules.${name}.docs or null;
 }

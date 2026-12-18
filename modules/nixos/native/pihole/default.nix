@@ -23,7 +23,8 @@
 }:
 
 let
-  here = derived.core.pihole.node == hostname;
+  # (The lab's DNS as Pi-hole: dns.provider, core/dns/.)
+  here = derived.core.pihole.node == hostname && derived.dnsProvider == "pihole";
   # What the lab's DNS serves, the same on Kubernetes (core/dns/): here,
   # every name the gateway serves as a record.
   labDns = nixlab.core.dns.for {

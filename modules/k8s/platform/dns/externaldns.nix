@@ -8,11 +8,15 @@
 }:
 
 let
-  # The lab's DNS (core/dns/): its VPN-only names.
+  # The lab's DNS (core/dns/): its VPN-only names, and ExternalDNS'
+  # provider for its server (externalDns: Pi-hole's; null for a server that
+  # takes every name from the render).
   dns = nixlab.core.dns.for {
     derived = vars;
     nixidy = config;
   };
+  # (From the settings alone: it names an app.)
+  lab = (nixlab.core.dns.of vars).externalDns;
 
   commonServiceAccountConfig = {
     create = true;
@@ -95,45 +99,27 @@ let
     logLevel = "debug";
   };
 
-  # Pi-hole specific configuration WITHOUT password authentication
-  externalDnsPiholeConfig = lib.recursiveUpdate externalDnsBase {
-    provider = "pihole";
+  # The lab's DNS server (LAN records), as its provider says
+  # (core/dns externalDns: where it is, how to log in, its own arguments).
+  externalDnsLabConfig = lib.recursiveUpdate externalDnsBase {
+    inherit (lab) provider env;
     registry = "noop";
     serviceAccount = commonServiceAccountConfig // {
-      name = "external-dns-pihole";
+      name = "external-dns-${lab.provider}";
     };
     rbac = commonRbacConfig;
-    env = [
-      {
-        name = "EXTERNAL_DNS_PIHOLE_SERVER";
-        # Pi-hole's web service inside the cluster (on one machine, piholeIp's
-        # port 80 is the gateway's).
-        value = "http://pihole-web.${vars.namespaces.pihole}.svc.cluster.local";
-      }
-      {
-        name = "EXTERNAL_DNS_PIHOLE_PASSWORD";
-        valueFrom.secretKeyRef = {
-          name = "externaldns-pihole";
-          key = "password";
-        };
-      }
-    ];
     args = map (s: "--source=${s}") sourceNames ++ [
-      "--provider=pihole"
+      "--provider=${lab.provider}"
       "--registry=noop"
       "--policy=upsert-only"
       "--log-level=debug"
     ];
-    extraArgs = [
-      # (Pi-hole's v6 API is the only one since external-dns 0.22, which
-      # removed --pihole-api-version: passing it stops it from starting.)
-      "--pihole-tls-skip-verify"
-      "--txt-owner-id=k8s"
-    ]
-    # Apps with exposure = "vpn" resolve to the VPN server address (Caddy)
-    # through dnsmasq: keep external-dns out of their records (they have
-    # no route to read anyway).
-    ++ vpnExcluded;
+    extraArgs =
+      lab.extraArgs
+      # Apps with exposure = "vpn" resolve to the VPN server address (Caddy)
+      # through the server's own records: keep external-dns out of their
+      # records (they have no route to read anyway).
+      ++ vpnExcluded;
   };
   vpnExcluded = map (host: "--exclude-domains=${host}") dns.vpnHosts;
 
@@ -181,23 +167,28 @@ in
 {
   docs.services.externaldns.summary = "Publishes routed names to Pi-hole and Cloudflare at the address Kubernetes gives the gateway.";
 
-  # ExternalDNS -> Pi-hole (LAN records, no auth)
-  applications.externaldns-pihole = lib.mkIf vars.layers.pihole {
-    namespace = vars.namespaces.dns;
-    syncWave = 3;
-    helm.releases.externaldns-pihole = {
-      chart = charts.external-dns.external-dns;
-      values = externalDnsPiholeConfig;
+  # ExternalDNS -> the lab's DNS server (LAN records), for a server it has
+  # a provider for (externaldns-pihole).
+  applications =
+    lib.optionalAttrs (lab != null) {
+      "externaldns-${lab.provider}" = lib.mkIf vars.layers.pihole {
+        namespace = vars.namespaces.dns;
+        syncWave = 3;
+        helm.releases."externaldns-${lab.provider}" = {
+          chart = charts.external-dns.external-dns;
+          values = externalDnsLabConfig;
+        };
+      };
+    }
+    // {
+      # ExternalDNS -> Cloudflare (public records); only with Cloudflare enabled
+      externaldns-cloudflare = lib.mkIf (vars.cloudflare && vars.kube) {
+        namespace = vars.namespaces.dns;
+        syncWave = 3;
+        helm.releases.externaldns-cloudflare = {
+          chart = charts.external-dns.external-dns;
+          values = externalDnsCloudflareConfig;
+        };
+      };
     };
-  };
-
-  # ExternalDNS -> Cloudflare (public records); only with Cloudflare enabled
-  applications.externaldns-cloudflare = lib.mkIf (vars.cloudflare && vars.kube) {
-    namespace = vars.namespaces.dns;
-    syncWave = 3;
-    helm.releases.externaldns-cloudflare = {
-      chart = charts.external-dns.external-dns;
-      values = externalDnsCloudflareConfig;
-    };
-  };
 }

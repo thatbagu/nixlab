@@ -134,16 +134,19 @@ let
   # Final values are the defaults merged with custom values
   finalValues = lib.recursiveUpdate piholeDefaults piholeValues;
 
+  # The lab's DNS on, as Pi-hole (dns.provider; core/dns/).
+  on = vars.layers.pihole && vars.dnsProvider == "pihole";
+
 in
 {
   docs.services.pihole.summary = "The lab's DNS: Pi-hole, network-wide ad blocking, your routes as records.";
 
   # Pi-hole - network-wide ad blocking
   # (Plain HTTP: no HTTPS listener for its LAN names.)
-  nixlab.gateway.exposures = lib.mkIf (vars.layers.pihole && vars.layers.ingress) (
+  nixlab.gateway.exposures = lib.mkIf (on && vars.layers.ingress) (
     lib.mapAttrs (_: e: e // { https = false; }) piholeRoute.gateway
   );
-  applications.pihole = lib.mkIf vars.layers.pihole {
+  applications.pihole = lib.mkIf on {
     namespace = vars.namespaces.pihole;
     syncWave = 2;
     helm.releases.pihole = {

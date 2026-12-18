@@ -484,6 +484,13 @@ let
       args.overrides.tunnel.enable = true;
       message = "tunnel.enable needs tunnel.server";
     };
+    dns-pihole-overrides = {
+      args.overrides = {
+        dns.provider = "blocky";
+        overrides.pihole.values.replicaCount = 2;
+      };
+      message = "overrides.pihole changes Pi-hole's Helm values, but dns.provider = \"blocky\" runs no Pi-hole";
+    };
     tailscale-router-invalid = {
       args.overrides = {
         tailscale.enable = true;

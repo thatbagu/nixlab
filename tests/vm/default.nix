@@ -226,6 +226,13 @@ in
   # NixOS VM test: the platform on one machine (profile = "single"), and
   # what it uses (tests/vm/single.nix).
   vm-single = callTest ./single.nix { };
+  # NixOS VM test: Blocky as the lab's DNS (dns.provider = "blocky"), on
+  # Kubernetes (tests/vm/dns-blocky.nix) and natively
+  # (tests/vm/dns-blocky-native.nix), and switching to it and back natively
+  # (tests/vm/dns-provider-switch.nix).
+  vm-dns-blocky = callTest ./dns-blocky.nix { };
+  vm-dns-blocky-native = callTest ./dns-blocky-native.nix { };
+  vm-dns-provider-switch = callTest ./dns-provider-switch.nix { };
   # NixOS VM test: monitoring on the real master, alerts delivered to a
   # stand-in webhook (tests/vm/monitoring.nix).
   vm-monitoring = callTest ./monitoring.nix { };

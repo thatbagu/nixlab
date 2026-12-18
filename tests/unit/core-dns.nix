@@ -1,16 +1,18 @@
-# The lab's DNS behind one interface (modules/core/dns): what Pi-hole must
-# serve is computed once, and each runtime provides the interface. Parity:
-# a lab rendered on Kubernetes and the same lab natively serve the same
-# names, upstreams and lists.
+# The lab's DNS behind one interface (modules/core/dns): what the DNS
+# server must serve is computed once, and each provider on each runtime
+# provides the interface. Parity: a lab rendered on Kubernetes and the same
+# lab natively serve the same names, upstreams and lists; Blocky
+# (dns.provider = "blocky") the same names as Pi-hole, all from the render,
+# at the same address.
 {
   catalogKube,
   coreInputs,
-  coreParity,
   expect,
   is,
   labs,
   lib,
   master,
+  object,
   twins,
   variants,
 }:
@@ -28,6 +30,16 @@ let
     lib.recursiveUpdate variants.no-kubernetes-multi { overrides.pihole.enable = true; }
   );
   multiNative = multi.native;
+  # The same two machines with Blocky, natively and on Kubernetes.
+  blocky = twins (
+    lib.recursiveUpdate variants.no-kubernetes-multi {
+      overrides = {
+        pihole.enable = true;
+        dns.provider = "blocky";
+      };
+    }
+  );
+  impls = coreDns.implementations;
 
   pairs = {
     catalog = {
@@ -150,17 +162,171 @@ let
         n.records
       ) "${name}: natively, routed names at the gateway's node, VPN-only ones at the VPN server")
     ];
+  # Blocky: what it's given, from the render.
+  # (Its app and objects are named after it.)
+  blockyName = (dnsOf blocky.kube).provider;
+  blockyPorts = coreDns.providers.${blockyName}.ports;
+  blockyConfig =
+    lab: builtins.fromJSON (object lab blockyName "ConfigMap" blockyName).data."config.yml";
+  blockySettings = lab: (master lab).services.${blockyName}.settings;
+  mapping = dns: lib.listToAttrs (map (r: lib.nameValuePair r.name r.address) dns.records);
+  hasApp = lab: app: lab.nixidyEnv.config.applications ? ${app};
+  declared =
+    lab: map (s: "${s.namespace}/${s.secretName}") lab.nixidyEnv.config.nixlab.secrets.declared;
+
+  blockyChecks =
+    let
+      bk = dnsOf blocky.kube;
+      bn = dnsOf blocky.native;
+      pk = dnsOf multi.kube;
+      gateway = blocky.kube.vars._nixlab.derived.ipPools.nginxExternal;
+      svc = proto: object blocky.kube blockyName "Service" "${blockyName}-dns-${proto}";
+      secretOf = s: "${s.namespace}/${s.name}";
+    in
+    [
+      (is (
+        !bk.recordsFromRoutes
+        && !bn.recordsFromRoutes
+        && bk.externalDns == null
+        && bk.recordsCleanup == null
+        && bk.provider == blocky.kube.vars.dns.provider
+      ) "Blocky: every name from the render, on both runtimes (no ExternalDNS)")
+      (is (
+        bn.records == (dnsOf multiNative).records && bn.server == (dnsOf multiNative).server
+      ) "Blocky natively: the records Pi-hole has natively, at the same address")
+      (is (byHost bk.routes == byHost pk.routes && bk.server == pk.server && bk.vpnDns == pk.vpnDns)
+        "Blocky on Kubernetes: the routes Pi-hole's ExternalDNS publishes, at the same address, for VPN clients too"
+      )
+      (is
+        (
+          lib.sort lib.lessThan (map (r: r.name) bk.records) == lib.sort lib.lessThan (
+            lib.concatMap (r: r.hosts) (lib.filter (r: r.exposure != "vpn") bk.routes) ++ bk.vpnOnly
+          )
+          && lib.all (
+            r: r.address == (if lib.elem r.name bk.vpnOnly then bk.vpnAddress else gateway)
+          ) bk.records
+        )
+        "Blocky on Kubernetes: every routed name a record at the gateway's address, the VPN-only ones at the VPN's"
+      )
+      (is (
+        bk.upstreams == pk.upstreams && bk.blocklists == pk.blocklists && bn.blocklists == bk.blocklists
+      ) "Blocky: the same upstream and ad lists as Pi-hole")
+      # What each Blocky is given.
+      (is
+        (
+          let
+            c = blockyConfig blocky.kube;
+          in
+          c.customDNS.mapping == mapping bk
+          && c.upstreams.groups.default == bk.upstreams
+          && c.blocking.denylists.ads == map (l: l.url) bk.blocklists
+          && c.blocking.clientGroupsBlock.default == lib.attrNames c.blocking.denylists
+          && c.prometheus.enable
+        )
+        "Blocky on Kubernetes: its ConfigMap has the records, the upstream, the lists (by URL) and its metrics"
+      )
+      (is
+        (
+          let
+            c = blockySettings blocky.native;
+          in
+          c.customDNS.mapping == mapping bn
+          && c.upstreams.groups.default == bn.upstreams
+          # nixpkgs' copy of each list, a file in the store
+          && lib.all lib.id (
+            lib.zipListsWith (
+              f: l: lib.hasPrefix builtins.storeDir f && lib.hasInfix l.id f
+            ) c.blocking.denylists.ads bn.blocklists
+          )
+          && lib.length c.blocking.denylists.ads == lib.length bn.blocklists
+          && c.ports.dns == blockyPorts.dns
+          && lib.elem blockyPorts.dns (master blocky.native).networking.firewall.allowedUDPPorts
+        )
+        "Blocky natively: services.blocky has the records, the upstream, nixpkgs' copy of the list, on the DNS port"
+      )
+      (is (
+        (svc "udp").spec.loadBalancerIP == pk.server
+        && (svc "tcp").spec.loadBalancerIP == pk.server
+        && (chartValues multi.kube).serviceDns.loadBalancerIP == pk.server
+        &&
+          lib.all
+            (
+              proto:
+              lib.all (p: p.port == blockyPorts.dns && p.targetPort == blockyPorts.podDns) (svc proto).spec.ports
+            )
+            [
+              "udp"
+              "tcp"
+            ]
+      ) "Blocky on Kubernetes: DNS at the address Pi-hole's Service has (piholeIp), on the DNS port")
+      (is (
+        object blocky.kube blockyName "DaemonSet" blockyName != null
+        && !(hasApp blocky.kube pk.provider)
+        && !(hasApp blocky.kube "externaldns-${pk.externalDns.provider}")
+        && hasApp multi.kube pk.provider
+        && hasApp multi.kube "externaldns-${pk.externalDns.provider}"
+        && !(hasApp multi.kube blockyName)
+      ) "the provider picks what's rendered: Blocky's DaemonSet, or Pi-hole and its ExternalDNS")
+      (is (
+        bk.adminSecret == null
+        && bn.adminSecret == null
+        && !(lib.elem (secretOf pk.adminSecret) (declared blocky.kube ++ declared blocky.native))
+        && !(lib.elem "${multi.kube.vars._nixlab.derived.namespaces.dns}/${pk.externalDns.secret.name}" (
+          declared blocky.kube
+        ))
+        && lib.elem (secretOf pk.adminSecret) (declared multi.kube)
+      ) "Pi-hole's Secrets only with Pi-hole")
+      (is (
+        (master blocky.native).services.${blockyName}.enable
+        && !(master blocky.native).services.pihole-ftl.enable
+        && (master multiNative).services.pihole-ftl.enable
+        && !(master multiNative).services.${blockyName}.enable
+      ) "natively, the provider picks the service: Blocky or Pi-hole FTL, never both")
+      (is (
+        map coreDns.providers.${blockyName}.upstream [
+          "192.168.1.1"
+          "127.0.0.2#5399"
+          "fd00::1#53"
+        ] == [
+          "192.168.1.1"
+          "127.0.0.2:5399"
+          "[fd00::1]:53"
+        ]
+      ) "Blocky takes upstreamDns' <address>#<port> as <address>:<port>")
+    ];
 in
 {
   core-dns = expect "core-dns" (
-    coreParity {
-      core = coreDns;
-      what = "DNS";
-      dir = "dns";
-      of = dnsOf;
-      kube = labs.default;
-      native = labs.catalog;
-    }
+    [
+      (is (lib.all (impl: lib.all (f: impl ? ${f}) coreDns.interface) (
+        lib.attrValues impls
+      )) "every DNS implementation provides the whole interface (core/dns/default.nix)")
+      (is (
+        lib.attrNames impls == lib.sort lib.lessThan (
+          lib.concatMap (p: map (r: "${p}-${r}") (lib.attrNames coreDns.runtimes)) (
+            lib.attrNames coreDns.providers
+          )
+        )
+      ) "an implementation for every provider on every runtime")
+      (is (lib.all
+        (
+          lab:
+          let
+            d = dnsOf lab;
+            implOf =
+              impls."${lab.vars.dns.provider}-${if lab.vars.kubernetes.enable then "kubernetes" else "native"}";
+          in
+          d.name == implOf.name && d.provider == lab.vars.dns.provider
+        )
+        [
+          labs.default
+          labs.catalog
+          blocky.kube
+          blocky.native
+        ]
+      ) "the runtime and dns.provider pick the implementation")
+    ]
+    ++ blockyChecks
     ++ [
       # The interface's values for a few labs.
       (is

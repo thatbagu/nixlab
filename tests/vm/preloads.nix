@@ -83,6 +83,11 @@
     lab = labs.single-vm;
     extraImages = [ ];
   };
+  # The same with Blocky as the lab's DNS.
+  vm-dns-blocky = {
+    lab = labs.single-blocky-vm;
+    extraImages = [ ];
+  };
   vm-gateway = {
     lab = labs.gateway-vm;
     extraImages = [ ];

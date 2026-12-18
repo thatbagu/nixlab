@@ -70,6 +70,14 @@ Your home network.
   <br>*string*, default `"192.168.1.0/24"`
 
 
+## `dns`
+
+The lab's DNS server: which one runs (pihole.enable turns it on, pihole.node and piholeIp place it, whichever it is). More in the [guide](../choices.md#dns-provider-pi-hole-or-blocky).
+
+- **`dns.provider`**: Which DNS server: Pi-hole (a web UI, query log, routed names from ExternalDNS on Kubernetes) or Blocky (lighter, stateless, no UI: every name from the render). Both serve your routes, block Steven Black's list and forward the rest to upstreamDns. Switching is config only: edits made in Pi-hole's UI and its query log don't carry over (docs/choices.md, DNS provider). See modules/core/dns/.
+  <br>*one of "blocky", "pihole"*, default `"pihole"`
+
+
 ## `vpn`
 
 The WireGuard VPN. More in the [guide](../wireguard.md).

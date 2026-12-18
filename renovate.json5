@@ -133,6 +133,18 @@
       matchUpdateTypes: ["minor", "patch"],
     },
     {
+      groupName: "platform/blocky",
+      groupSlug: "platform-blocky",
+      matchDepNames: ["ghcr.io/0xerr0r/blocky"],
+    },
+    {
+      groupName: "platform/blocky new versions",
+      groupSlug: "platform-blocky-new-versions",
+      matchDatasources: ["docker"],
+      matchDepNames: ["ghcr.io/0xerr0r/blocky"],
+      matchUpdateTypes: ["minor", "patch"],
+    },
+    {
       groupName: "platform/cert-manager",
       groupSlug: "platform-cert-manager",
       matchDepNames: ["cert-manager", "quay.io/jetstack/cert-manager-cainjector", "quay.io/jetstack/cert-manager-controller", "quay.io/jetstack/cert-manager-startupapicheck", "quay.io/jetstack/cert-manager-webhook"],
