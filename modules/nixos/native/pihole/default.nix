@@ -23,7 +23,8 @@
 }:
 
 let
-  here = derived.core.pihole.node == hostname;
+  # (The lab's DNS as Pi-hole: dns.provider, core/dns/.)
+  here = derived.core.pihole.node == hostname && derived.dnsProvider == "pihole";
   # What the lab's DNS serves, the same on Kubernetes (core/dns/): here,
   # every name the gateway serves as a record.
   labDns = nixlab.core.dns.for {
@@ -130,6 +131,14 @@ in
         '';
     };
 
-    environment.persistence."/persist".directories = [ "/var/lib/pihole" ];
+    environment.persistence."/persist".directories = [ config.services.pihole-ftl.stateDirectory ];
+    # Leaving Pi-hole (dns.provider), the mount is removed along with FTL:
+    # without an order, both stop at once and the unmount finds the
+    # directory busy (switch-to-configuration fails). RequiresMountsFor
+    # orders FTL's stop before the unmount (stop order is the reverse of
+    # After=/Requires='s start order).
+    systemd.services.pihole-ftl.unitConfig.RequiresMountsFor = [
+      config.services.pihole-ftl.stateDirectory
+    ];
   };
 }

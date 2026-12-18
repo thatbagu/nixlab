@@ -50,6 +50,7 @@ let
         "network"
         "networkPolicies"
         "lan"
+        "dns"
         "upstreamDns"
         "metallbPool"
         "piholeIp"
@@ -131,6 +132,7 @@ let
     nas = "../nas.md";
     tailscale = "../remote-access.md";
     gateway = "../without-kubernetes.md#placing-the-core-services";
+    dns = "../choices.md#dns-provider-pi-hole-or-blocky";
   };
 
   listed = lib.concatMap (p: p.settings) pages;

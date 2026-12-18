@@ -44,7 +44,8 @@ let
   # first master): hostname -> what runs there.
   coreNames = {
     gateway = "the gateway (Caddy, the status page)";
-    pihole = "Pi-hole";
+    # The lab's DNS server, whichever it is (core/dns title).
+    pihole = nixlab.interfaces.modules.core-dns.providers.${d.dnsProvider}.title;
     vpn = "the VPN";
     monitoring = "monitoring";
   };

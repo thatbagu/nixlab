@@ -104,6 +104,18 @@
       switch = null;
       namespace = null;
     };
+    blocky = {
+      file = "dns/blocky.nix";
+      apps = [ "blocky" ];
+      # One machine with Blocky as the lab's DNS (tests/labs/cluster.nix,
+      # vm-dns-blocky's).
+      on = "single-blocky-vm";
+      off = "default";
+      # modules/k8s/platform/dns/blocky.nix: `on = vars.layers.pihole &&
+      # vars.dnsProvider == "blocky";`.
+      switch = "pihole.enable with dns.provider = \"blocky\"";
+      namespace = "dns";
+    };
     ca-page = {
       file = "dns/ca-page.nix";
       apps = [ "ca" ];
@@ -145,9 +157,9 @@
       on = "default";
       off = "minimal";
       # Two instances, each with its own switch (modules/k8s/platform/dns/
-      # externaldns.nix): pihole.enable for the Pi-hole one, cloudflare.enable
-      # for the Cloudflare one.
-      switch = "pihole.enable (to Pi-hole), cloudflare.enable (to Cloudflare)";
+      # externaldns.nix): pihole.enable with Pi-hole as the lab's DNS for
+      # the Pi-hole one, cloudflare.enable for the Cloudflare one.
+      switch = "pihole.enable with dns.provider = \"pihole\" (to Pi-hole), cloudflare.enable (to Cloudflare)";
       namespace = "dns";
     };
     pihole = {
@@ -155,7 +167,7 @@
       apps = [ "pihole" ];
       on = "default";
       off = "minimal";
-      switch = "pihole.enable";
+      switch = "pihole.enable with dns.provider = \"pihole\" (the default)";
       namespace = "pihole";
     };
     vpn = {

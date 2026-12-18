@@ -3,6 +3,7 @@
   config,
   charts,
   vars,
+  nixlab,
   ...
 }:
 
@@ -29,11 +30,10 @@ let
   on = a.enable && vars.kube;
   inherit (lib) mkOption types;
 
+  # The lab's DNS server's volume, if it has one (core/dns backupClaim).
+  dnsClaim = (nixlab.core.dns.of vars).backupClaim;
   platform =
-    lib.optional vars.layers.pihole {
-      namespace = vars.namespaces.pihole;
-      claim = "pihole";
-    }
+    lib.optional (vars.layers.pihole && dnsClaim != null) dnsClaim
     ++ lib.optional vars.layers.vpn {
       namespace = vars.namespaces.wireguard;
       claim = "wireguard-data";

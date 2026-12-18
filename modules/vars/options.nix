@@ -606,6 +606,17 @@ in
       subnet = str "The LAN, e.g. for the VPN's \"family\" group." "192.168.1.0/24";
       restrictClusterPorts = enable "The ports the nodes use among themselves (the Kubernetes API, kubelet, flannel's VXLAN, MetalLB, NodePorts) answer only lan.subnet; SSH stays open. Recommended once lan.subnet is right (a wrong one cuts the nodes apart)." false;
     };
+    dns =
+      section
+        "The lab's DNS server: which one runs (pihole.enable turns it on, pihole.node and piholeIp place it, whichever it is)."
+        {
+          provider = mkOption {
+            # core/dns/'s providers.
+            type = types.enum (lib.attrNames nixlab.interfaces.modules.core-dns.providers);
+            default = "pihole";
+            description = "Which DNS server: Pi-hole (a web UI, query log, routed names from ExternalDNS on Kubernetes) or Blocky (lighter, stateless, no UI: every name from the render). Both serve your routes, block Steven Black's list and forward the rest to upstreamDns. Switching is config only: edits made in Pi-hole's UI and its query log don't carry over (docs/choices.md, DNS provider). See modules/core/dns/.";
+          };
+        };
     upstreamDns = mkOption {
       # (Empty, the VPN's clients would get no DNS server without Pi-hole.)
       type = checkedStr "DNS server's address (like 192.168.1.1)" (s: s != "");

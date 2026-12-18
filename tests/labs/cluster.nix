@@ -73,6 +73,12 @@ let
     # Everything on one machine (profile = "single").
     single = singleNode;
     single-vm = singleVm;
+    # The same with Blocky as the lab's DNS (tests/vm/dns-blocky.nix).
+    single-blocky-vm = singleVm // {
+      overrides = singleVm.overrides // {
+        dns.provider = "blocky";
+      };
+    };
   };
 in
 {
