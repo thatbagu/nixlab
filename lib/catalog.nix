@@ -18,11 +18,10 @@
   extraCatalog ? null,
   # What `nix run .#fix` computed for the entries whose native package
   # follows their image (version.follows = "image"): pins/lock.json's
-  # native.<app> (lock) and pins/nuget/<app>.<source>.json (nuget), nixlab's
-  # and yours (lib/pins.nix).
+  # native.<app> (lock, its .NET dependencies among them at
+  # lock.<app>.nuget.<source>), nixlab's and yours (lib/pins.nix).
   native ? {
     lock = { };
-    nuget = { };
   },
 }:
 
@@ -530,7 +529,8 @@ rec {
   #     };
   #     override = { pkgs, version, sources }: <its package at version>;
   #     # sources.<source> = { src; npmDeps; cargoDeps; nugetDeps; }, from the
-  #     # hashes fix wrote (pins/lock.json native.<app>, pins/nuget/).
+  #     # hashes fix wrote (pins/lock.json native.<app>, its nuget source's
+  #     # dependencies at native.<app>.nuget.<source>).
   #   };
   # Optional: without it nothing follows (the parity check still compares
   # what the entry says). Its NixOS form gets app.nativePackage, a function
@@ -603,9 +603,9 @@ rec {
 
   # What `nix run .#fix` does for one entry (pure: the tool acts on it, and
   # the catalog-versions check tests it). version: versionOf's; ref: its
-  # image's pin; lock: pins/lock.json native.<app> (null: none); nuget: the
-  # "<app>.<source>" files there are; pkgs: nixpkgs (null: its package's
-  # version isn't known).
+  # image's pin; lock: pins/lock.json native.<app> (null: none; its .NET
+  # dependencies, when it has a nuget source, at lock.nuget.<source>); pkgs:
+  # nixpkgs (null: its package's version isn't known).
   #   follows = "nixpkgs": { packageVersion; wantTag; update; } (update: the
   #     image's tag to move to wantTag)
   #   follows = "image": { version; sources.<s> = { owner; repo; tag; npm;
@@ -617,7 +617,6 @@ rec {
       version,
       ref,
       lock ? null,
-      nuget ? { },
       pkgs ? null,
     }:
     let
@@ -648,14 +647,10 @@ rec {
         missing = lib.concatLists (
           lib.mapAttrsToList (
             sn: s:
-            map (k: "${sn}.${k}") (
-              lib.filter (k: !current || !(lock.sources.${sn} or { }) ? ${k}) (
-                kinds s ++ lib.optional s.nuget "nugetDeps"
-              )
-            )
+            map (k: "${sn}.${k}") (lib.filter (k: !current || !(lock.sources.${sn} or { }) ? ${k}) (kinds s))
             ++ lib.optional (
-              s.nuget && !(nuget ? "${name}.${sn}")
-            ) "${sn}.nugetDeps (pins/nuget/${name}.${sn}.json)"
+              s.nuget && (!current || !((lock.nuget or { }) ? ${sn}))
+            ) "${sn}.nugetDeps (pins/lock.json native.${name}.nuget.${sn})"
           ) version.sources
         );
       in
@@ -688,7 +683,6 @@ rec {
           inherit name version pkgs;
           ref = images.${version.image};
           lock = native.lock.${name} or null;
-          inherit (native) nuget;
         }
       )
       (
@@ -739,8 +733,16 @@ rec {
             }
           else
             null;
-        # (Until fix wrote its own: none, which fetch-deps doesn't need.)
-        nugetDeps = if s.nuget then native.nuget."${name}.${sn}" or ./nuget-none.json else null;
+        # Its .NET dependencies, pins/lock.json native.${name}.nuget.${sn}
+        # (until fix wrote its own: none, which fetch-deps doesn't need). A
+        # file of its own (builtins.toFile, not an import of the lock
+        # itself): buildDotnetModule only gets passthru.fetch-deps, which
+        # fix runs to write that list, when nugetDeps is a path.
+        nugetDeps =
+          if s.nuget then
+            builtins.toFile "${name}-${sn}-nuget-deps.json" (builtins.toJSON (locked.nuget.${sn} or [ ]))
+          else
+            null;
       }
     ) v.sources;
 
@@ -864,13 +866,10 @@ rec {
             builder = builtins.hashFile "sha256" ./oci.nix;
           }
           # What its package follows was built from (version.follows =
-          # "image"): its hashes, outside the entry.
-          // lib.optionalAttrs (native.lock ? ${name}) {
-            lock = native.lock.${name};
-            nuget = lib.mapAttrs (_: builtins.hashFile "sha256") (
-              lib.filterAttrs (n: _: lib.hasPrefix "${name}." n) native.nuget
-            );
-          }
+          # "image"): its hashes, outside the entry (its .NET dependencies
+          # among them, pins/lock.json native.${name}.nuget: part of lock
+          # already).
+          // lib.optionalAttrs (native.lock ? ${name}) { lock = native.lock.${name}; }
         )
       )
     );
