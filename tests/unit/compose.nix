@@ -174,7 +174,7 @@
       (is
         (
           let
-            names = import ../../lib/names.nix { inherit lib; };
+            names = import ../../lib/helpers/names.nix { inherit lib; };
             valid = n: names.isDnsLabel n && builtins.stringLength n <= 63;
           in
           lib.all valid (edgeClaims ++ map (v: v.name) edgePod.volumes ++ map (c: c.name) edgePod.containers)

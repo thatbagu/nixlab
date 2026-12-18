@@ -14,7 +14,7 @@
 }:
 
 let
-  nativeState = import ../native-state.nix { inherit lib; };
+  nativeState = import ../cluster/native-state.nix { inherit lib; };
   servicesOf = module: nativeState.servicesOf { inherit pkgs module stateVersion; };
   dirsOf =
     services: state: lib.genAttrs state (nativeState.persisted (nativeState.dynamicStateDirs services));

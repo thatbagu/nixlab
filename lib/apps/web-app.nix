@@ -14,7 +14,7 @@ let
   inherit (common) workerAffinity dnsLabel envValues;
   # "/app/data" -> "app-data" (its claim's name: dnsLabel makes one of any
   # other, e.g. "/app/.config")
-  inherit (import ../names.nix { inherit lib; }) pathName;
+  inherit (import ../helpers/names.nix { inherit lib; }) pathName;
 
   # A container's env: values (envValues), then { VAR = { secret; key; }; }
   # from Secrets.

@@ -18,7 +18,7 @@
 
 let
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
-  marks = import ../../lib/leftovers.nix;
+  marks = import ../../lib/cluster/leftovers.nix;
   now = 1000000000;
   day = 86400;
 

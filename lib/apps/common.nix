@@ -14,7 +14,7 @@ in
 rec {
   # Kubernetes object, volume and container names (names.nix dnsLabel):
   # a valid one as it is, any other made into one.
-  inherit (import ../names.nix { inherit lib; }) dnsLabel;
+  inherit (import ../helpers/names.nix { inherit lib; }) dnsLabel;
 
   # Settings as environment variables' values: true/false as "true" and
   # "false" (not toString's "1" and ""), a float as JSON writes it (0.5, not

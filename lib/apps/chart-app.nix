@@ -41,7 +41,7 @@
   isolation ? true, # as nixlab.webApp's
 }:
 let
-  inherit (import ../names.nix { inherit lib; }) dnsLabel;
+  inherit (import ../helpers/names.nix { inherit lib; }) dnsLabel;
   vols = lib.mapAttrsToList (n: v: {
     name = n;
     claim = v.claim or (dnsLabel "${name}-${n}");
