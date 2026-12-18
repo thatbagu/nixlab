@@ -114,9 +114,14 @@ rec {
       lists,
       dnsPort,
       httpAddress,
+      # Patterns a local (no scheme, plain path) filter's `url` must match
+      # (AdGuard's own safe_fs_patterns): empty on Kubernetes, where every
+      # list is a real URL; the native deployment's own store path.
+      safeFsPatterns ? [ ],
     }:
     {
       http.address = httpAddress;
+      safe_fs_patterns = safeFsPatterns;
       users = [
         {
           name = "admin";
@@ -143,9 +148,11 @@ rec {
           answer = r.address;
         }) dns.records;
       };
-      # Its ad lists (dns.blocklists), by `lists` (a URL, or a file:// path
-      # on the node): a name of its own isn't needed for blocking, so it's
-      # the list's own address.
+      # Its ad lists (dns.blocklists), by `lists` (a URL, or a plain path on
+      # the node, allowed above by safeFsPatterns: AdGuard's fetcher has no
+      # file:// scheme, only "no scheme at all" for a local file): a name
+      # of its own isn't needed for blocking, so it's the list's own
+      # address.
       filters = lib.imap1 (i: l: {
         enabled = true;
         id = i;

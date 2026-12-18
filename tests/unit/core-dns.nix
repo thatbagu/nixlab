@@ -379,13 +379,16 @@ let
           in
           rewriteMapping c.filtering.rewrites == mapping an
           && c.dns.upstream_dns == an.upstreams
-          # nixpkgs' copy of each list, a file in the store
+          # nixpkgs' copy of each list, a file in the store: a plain path
+          # (AdGuard's fetcher has no file:// scheme), allowed as a local
+          # filter by safe_fs_patterns.
           && lib.all lib.id (
             lib.zipListsWith (
-              f: l: lib.hasPrefix "file://${builtins.storeDir}" f.url && lib.hasInfix l.id f.url
+              f: l: lib.hasPrefix builtins.storeDir f.url && lib.hasInfix l.id f.url
             ) c.filters an.blocklists
           )
           && lib.length c.filters == lib.length an.blocklists
+          && c.safe_fs_patterns == [ "${builtins.storeDir}/*" ]
           && c.dns.port == adguardProvider.ports.dns
           && lib.elem adguardProvider.ports.dns (master adguard.native).networking.firewall.allowedUDPPorts
         )

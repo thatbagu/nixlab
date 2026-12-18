@@ -47,8 +47,9 @@ let
   };
   inherit (nixlab.core.dns.providers) adguard;
   # nixpkgs' copy of each list (no download at boot: it updates with it),
-  # as a file:// URL (AdGuard's filters take one, like Pi-hole's adlists).
-  blocklistFiles.stevenblack = "file://${pkgs.stevenblack-blocklist}/hosts";
+  # as a plain path (AdGuard's filters take one for a local file, the same
+  # as Blocky's adlists; its own safe_fs_patterns, below, allows it).
+  blocklistFiles.stevenblack = "${pkgs.stevenblack-blocklist}/hosts";
   admin = labDns.adminSecret;
   # nixpkgs' services.adguardhome uses DynamicUser; with StateDirectory,
   # its real directory (what to persist, and to order the stop before: see
@@ -86,6 +87,10 @@ in
         dnsPort = adguard.ports.dns;
         # Its web UI: on the node only (127.0.0.1), as Blocky's API.
         httpAddress = "127.0.0.1:${toString adguard.ports.http}";
+        # Allows the store paths above as local filters (AdGuard checks a
+        # local filter's path against this; without it, loading one
+        # fails: "unsupported protocol scheme").
+        safeFsPatterns = [ "${builtins.storeDir}/*" ];
       };
     };
 
