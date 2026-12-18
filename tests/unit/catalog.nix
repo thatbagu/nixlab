@@ -586,14 +586,19 @@ in
               module = c.nixosOf name app;
               stateVersion = "26.05";
             };
+            state = lib.attrNames (c.nativePathsOf name app);
             unit = nativeState.unitOf {
-              inherit name services;
-              state = lib.attrNames (c.nativePathsOf name app);
+              inherit name services state;
               unit = e.native.unit or null;
+            };
+            handoverUnits = nativeState.handoverUnitsOf {
+              inherit name services state;
+              unit = e.native.unit or null;
+              handoverUnits = e.native.handoverUnits or [ ];
             };
           in
           {
-            inherit unit;
+            inherit unit handoverUnits;
             # A service that runs (not a oneshot: without native.unit,
             # Nextcloud's was nextcloud-dump, the first with its state).
             exists =
@@ -601,6 +606,10 @@ in
                 svc = services.${lib.removeSuffix ".service" unit} or null;
               in
               svc != null && (svc.serviceConfig.Type or "simple") != "oneshot";
+            # Every unit handoverUnitsOf names (the takeover's before=/
+            # requiredBy=, modules/nixos/native/apps/handover.nix) is a
+            # real service of its module, not a typo in native.handoverUnits.
+            handoverUnitsKnown = lib.all (u: services ? ${lib.removeSuffix ".service" u}) handoverUnits;
           }
         ) native;
       nixlabs = unitsOf null;
@@ -612,13 +621,29 @@ in
           "Nextcloud's main unit is the one it declares (native.unit: phpfpm-nextcloud), not nextcloud-dump (the first service with its state, a oneshot)"
         )
         (is (lib.length (lib.attrNames nixlabs) >= 5) "every native entry of nixlab's catalog is checked")
+        (is
+          (
+            lib.elem "postgresql-setup.service" nixlabs.nextcloud.handoverUnits
+            && lib.elem "postgresql.service" nixlabs.nextcloud.handoverUnits
+            && lib.elem "phpfpm-nextcloud.service" nixlabs.nextcloud.handoverUnits
+          )
+          "Nextcloud's takeover gates its database's units too (native.handoverUnits), which its own StateDirectory=/ReadWritePaths=/WorkingDirectory= can't find (lib/native-state.nix handoverUnitsOf)"
+        )
       ]
       ++ lib.mapAttrsToList (
         name: u: is u.exists "${name}: its main unit (${u.unit}) is a running service of its NixOS module"
       ) nixlabs
       ++ lib.mapAttrsToList (
         name: u:
+        is u.handoverUnitsKnown "${name}: every unit its takeover gates (native.handoverUnits) is a real service of its NixOS module"
+      ) nixlabs
+      ++ lib.mapAttrsToList (
+        name: u:
         is u.exists "${name} (the tests' catalog): its main unit (${u.unit}) is a running service of its NixOS module"
+      ) tests
+      ++ lib.mapAttrsToList (
+        name: u:
+        is u.handoverUnitsKnown "${name} (the tests' catalog): every unit its takeover gates (native.handoverUnits) is a real service of its NixOS module"
       ) tests
     );
 

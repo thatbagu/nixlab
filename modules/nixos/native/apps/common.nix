@@ -113,6 +113,28 @@ rec {
       map (svc: "podman-${a.name}-${svc}.service") (lib.attrNames a.sidecars)
     );
 
+  # Every unit to gate before the app's takeover restores its data
+  # (modules/nixos/native/apps/handover.nix): a Podman app's one unit, or
+  # (a NixOS module) unitOf's plus every other service that owns one of
+  # its state paths too, plus a.handoverUnits (lib/native-state.nix
+  # handoverUnitsOf: what the derivation can't find on its own).
+  handoverUnitsOf =
+    a:
+    if a.nixos == null then
+      lib.unique (
+        [ (unitOf a) ] ++ map (u: if lib.hasSuffix ".service" u then u else "${u}.service") a.handoverUnits
+      )
+    else
+      nixlab.nativeState.handoverUnitsOf {
+        inherit (a)
+          name
+          state
+          unit
+          handoverUnits
+          ;
+        services = moduleServices.${a.name};
+      };
+
   # A NixOS-module app's env and secretEnv go to its unit (unitOf), when its
   # module has one it can be: named like the app, or with its state.
   withEnv = lib.filter (a: a.nixos != null && (a.env != { } || a.secretEnv != { })) mine;

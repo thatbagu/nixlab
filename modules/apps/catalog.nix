@@ -607,6 +607,10 @@ let
               # Its main unit, when its module has none named like it
               # (native.unit: lib/native-state.nix unitOf).
               unit = e.native.unit or null;
+              # More units to gate behind its takeover, when the
+              # derivation can't find them itself (native.handoverUnits:
+              # lib/native-state.nix handoverUnitsOf).
+              handoverUnits = e.native.handoverUnits or [ ];
               # Its own Secrets' keys, for its node's sops-nix.
               secretFiles = lib.concatMapAttrs (
                 secret: keys:

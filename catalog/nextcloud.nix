@@ -141,6 +141,17 @@ in
     # front, oneshots for setup and cron). What its backup stops and
     # nixlab logs shows.
     unit = "phpfpm-nextcloud";
+    # Its database's own units: PostgreSQL manages /var/lib/postgresql
+    # itself (no StateDirectory=, ReadWritePaths= or WorkingDirectory= of
+    # its own for the takeover's gating to find, lib/native-state.nix
+    # handoverUnitsOf), so postgresql-setup's initdb (and postgresql
+    # itself) could otherwise run - and create a fresh, empty cluster -
+    # before the takeover's classified the volume, which would then see
+    # it as data of its own and refuse to restore (CONFLICT).
+    handoverUnits = [
+      "postgresql-setup"
+      "postgresql"
+    ];
     nixos =
       app:
       let
