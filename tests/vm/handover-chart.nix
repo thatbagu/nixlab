@@ -13,6 +13,11 @@
 #   has the file
 # - back to native: the retire Job hands the claim's app/ back (dumped in
 #   its own container), the node's takeover restores it and loads it
+# - its hooks (apps.notes.handover.hooks, all four): each runs once per
+#   switch, where it should (natively in the handover's units, on
+#   Kubernetes in containers of their own), leaving a line in a log (the
+#   node's /var/lib/nixlab-hook-test.log, the claim's hooks.log beside its
+#   app/), in order, both ways
 {
   pkgs,
   images,
@@ -42,6 +47,25 @@ let
         apps.notes = {
           enable = true;
           inherit runtime;
+          # Each hook a line in its side's log: its name, side and switch.
+          handover.hooks =
+            let
+              log = hook: ''
+                case $SIDE in
+                  native) log=/var/lib/nixlab-hook-test.log ;;
+                  *) log=$(dirname "$VOLUME_DATA")/hooks.log ;;
+                esac
+                echo "${hook} $SIDE $FROM->$TO" >> "$log"
+              '';
+            in
+            {
+              retire.before = log "retire.before";
+              retire.after = log "retire.after";
+              takeover.before = log "takeover.before";
+              takeover.after = log "takeover.after";
+              # (The VM tests' preloaded alpine.)
+              image = "docker.io/library/alpine:3.22";
+            };
         };
       };
     };
@@ -207,6 +231,23 @@ mkVmTest {
           succeed = "[ \"$(${k} -n notes get deploy notes -o jsonpath='{.spec.template.spec.containers[0].volumeMounts[0].subPath} {.spec.template.spec.volumes[0].persistentVolumeClaim.claimName}')\" = 'app notes-data' ]";
         }
         {
+          desc = "its hooks: retire.before and retire.after on the node, takeover.before on Kubernetes before the app, once each";
+          succeed = ''
+            [ "$(cat /var/lib/nixlab-hook-test.log)" = "$(printf 'retire.before native native->chart\nretire.after native native->chart')" ]
+            [ "$(${onClaim "hooks-1" "head -n 1 /claim/hooks.log"})" = 'takeover.before kubernetes native->chart' ]
+          '';
+          timeout = 400;
+        }
+        {
+          desc = "and takeover.after, by a Job after the app's workload";
+          waitUntil = "[ \"$(${k} -n notes get jobs -l nixlab.dev/handover=after -o jsonpath='{.items[0].status.succeeded}')\" = 1 ]";
+          timeout = 600;
+        }
+        {
+          succeed = "[ \"$(${onClaim "hooks-2" "cat /claim/hooks.log"})\" = \"$(printf 'takeover.before kubernetes native->chart\\ntakeover.after kubernetes native->chart')\" ]";
+          timeout = 400;
+        }
+        {
           desc = "the node's copy is kept, stamped";
           succeed = "grep -c native /persist/var/lib/private/notes/.nixlab-retired >/dev/null && [ ! -e /persist/var/lib/private/notes/.nixlab-convert ]";
         }
@@ -238,6 +279,23 @@ mkVmTest {
           succeed = "[ \"$(cat /var/lib/private/notes/notes.txt)\" = from-kubernetes ] && [ \"$(cat /var/lib/private/notes/.nixlab-retired-*/notes.txt)\" = from-native ] && [ ! -e /var/lib/private/notes/.nixlab-convert ]";
         }
         {
+          desc = "its hooks back: retire.before and retire.after in the retire Job, takeover.before on the node before the app";
+          succeed = ''
+            [ "$(${onClaim "hooks-3" "tail -n 2 /claim/hooks.log"})" = "$(printf 'retire.before kubernetes chart->native\nretire.after kubernetes chart->native')" ]
+            [ "$(sed -n 3p /var/lib/nixlab-hook-test.log)" = 'takeover.before native chart->native' ]
+          '';
+          timeout = 400;
+        }
+        {
+          desc = "and takeover.after, by its unit after the app's";
+          waitUntil = "[ \"$(sed -n 4p /var/lib/nixlab-hook-test.log)\" = 'takeover.after native chart->native' ]";
+          timeout = 300;
+        }
+        {
+          desc = "once each: nothing pending, nothing run again";
+          succeed = "systemctl restart notes.service; sleep 5; [ \"$(wc -l < /var/lib/nixlab-hook-test.log)\" = 4 ] && [ -z \"$(ls -A /var/lib/private/notes | grep nixlab-hook)\" ]";
+        }
+        {
           desc = "its old takeover Job is gone (a switch back runs a new one)";
           waitUntil = "[ -z \"$(${k} -n notes get jobs -l nixlab.dev/handover=take-over -o name)\" ]";
           timeout = 300;
@@ -247,7 +305,8 @@ mkVmTest {
   ];
 
   onFailure = [
-    "journalctl -u nixlab-handover-notes -u nixlab-handover-retire-notes -u nixlab-handover-gate-notes -u notes --no-pager | tail -80"
+    "journalctl -u nixlab-handover-notes -u nixlab-handover-retire-notes -u nixlab-handover-after-notes -u nixlab-handover-gate-notes -u notes --no-pager | tail -80"
+    "cat /var/lib/nixlab-hook-test.log"
     "${k} -n notes get all,pvc,jobs -o wide 2>&1; ${k} -n notes describe pods | tail -80"
     "${k} -n notes logs -l nixlab.dev/handover --all-containers --tail=80 2>&1"
   ];

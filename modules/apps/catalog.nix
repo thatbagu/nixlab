@@ -171,16 +171,24 @@ let
       || (kind == "nixos-image" && (a.nixosImage or false))
     )
     && cat.nativePathsOf name app != { };
-  # Its overrides (lib/catalog.nix handoverOf), and whether it can carry
-  # its data.
-  # Whether an app's data can be carried to the side it's on. For an entry
-  # whose Kubernetes side is opt-in (kubernetesSide: Nextcloud's chart),
-  # its handover overrides' move.enable is about *that* side only: an app
-  # not using it (still its NixOS image, kubernetesSide's default) is
-  # exactly as movable between native and Kubernetes as before there was
-  # a Kubernetes side to opt into at all.
-  movable =
-    name: app: if cat.hasKube name app then (cat.handoverOf name app).move.enable or true else true;
+  # Whether an app's data can be carried by the switch it makes here
+  # (lib/catalog.nix moveOf: "native->chart", or back), and why not. Each
+  # switch is its own: Nextcloud refuses native->chart and back, not
+  # native->nixos-image (its NixOS image, the same layout).
+  movable = name: app: (cat.moveOf name app).enable;
+  whyNot =
+    name: app:
+    let
+      m = cat.moveOf name app;
+    in
+    if m.reason != null then
+      m.reason
+    else
+      "its handover overrides say so: move${
+        lib.optionalString (
+          (cat.handoverOf name app).move or { } ? ${cat.switchOf name app}
+        ) ".\"${cat.switchOf name app}\""
+      }.enable = false";
   handoverArgs =
     name: app:
     let
@@ -199,6 +207,7 @@ let
       ];
       handoverNode = if (app.node or null) != null then app.node else defaultNode;
       twoSided = true;
+      kubeForm = cat.kindOf name app;
     };
   # A chart's claims: nixlab's <app>-<volume>, or a name the chart
   # generates (claims.<volume>.name), and the values path that takes each.
@@ -539,6 +548,8 @@ let
         inherit name;
         inherit (ho) fresh keepOldData volumes;
         convert = ho.handover.convert or null;
+        hooks = ho.handover.hooks or null;
+        kubeForm = kind;
         runtime = "kubernetes";
         node = ho.handoverNode;
         nixos = nixosOf name app;
@@ -747,10 +758,7 @@ let
         && a.runtime != default
         && !(lib.defaultTo false (a.fresh or null))
       )
-      "apps.${name}.runtime = \"${a.runtime}\": ${name}'s data can't be carried between its runtimes (${
-        (cat.handoverOf name (settingsOf name a)).move.reason
-          or "its handover overrides say so: move.enable = false"
-      }). If it starts afresh there, set apps.${name}.fresh = true (its data on the other side stays where it is)";
+      "apps.${name}.runtime = \"${a.runtime}\": ${name}'s data can't be carried by its switch ${cat.switchOf name (settingsOf name a)} (${whyNot name (settingsOf name a)}). If it starts afresh there, set apps.${name}.fresh = true (its data on the other side stays where it is)";
   # The same, for an entry whose Kubernetes side is opt-in (kubernetesSide,
   # e.g. Nextcloud's chart): asking for it is also a deviation from the
   # default (its NixOS image) that may have data under it already, and
@@ -767,9 +775,7 @@ let
         && !(movable name resolved)
         && !(lib.defaultTo false (a.fresh or null))
       )
-      "apps.${name}.kubernetesSide = \"${resolved.kubernetesSide}\": ${name}'s data can't be carried to it (${
-        (cat.handoverOf name resolved).move.reason or "its handover overrides say so: move.enable = false"
-      }). If it starts afresh there, set apps.${name}.fresh = true (its data on the NixOS image stays where it is)";
+      "apps.${name}.kubernetesSide = \"${resolved.kubernetesSide}\": ${name}'s data can't be carried by its switch ${cat.switchOf name resolved} (${whyNot name resolved}). If it starts afresh there, set apps.${name}.fresh = true (its data on the NixOS image stays where it is)";
   formErrorsOf =
     name: a:
     let
@@ -961,7 +967,7 @@ in
       dbRestore = e.meta.dbRestore or null;
       move = {
         enable = movable name app;
-        reason = if movable name app then null else (o.move.reason or null);
+        reason = if movable name app then null else (cat.moveOf name app).reason;
       };
     }
   ) (lib.filterAttrs (name: _: !(catalog.${name} ? module)) enabled);

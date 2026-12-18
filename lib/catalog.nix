@@ -312,9 +312,14 @@ rec {
   #                     generate (nixlab makes that claim)
   #   volumes.<volume>  subPath, owner, exclude (volumesOf)
   #   convert           handover.sqlite { ... }, handover.postgres { ... } or
-  #                     your own (modules/apps/handover convertOf)
+  #                     your own (modules/apps/handover convertOf), with
+  #                     toKubernetes/toNative for one direction's own
+  #   hooks             retire.before/after, takeover.before/after: shell
+  #                     run at those points of a switch (modules/apps/
+  #                     handover script; packages, image, envFrom)
   #   move              { enable = false; reason = "<why>"; }: its data can't
-  #                     be carried between runtimes
+  #                     be carried between runtimes; move."<from>-><to>" =
+  #                     { ... }: by that switch ("native->chart": moveOf)
   # A file is an attrset, or a function of { lib, handover } (handover: the
   # helpers).
   overrideFiles =
@@ -364,6 +369,32 @@ rec {
       (app.handover or { })
     ];
 
+  # The switch an app makes with these settings ("native->chart",
+  # "chart->native": the handover's pairOf, its form on Kubernetes being
+  # its kind), and whether it carries its data ({ enable; reason; }: the
+  # handover's moveFor; an entry the platform deploys has none).
+  switchOf = name: app: handover.pairOf (app.runtime or "kubernetes") (kindOf name app);
+  moveOf =
+    name: app:
+    if kindOf name app == "module" then
+      {
+        enable = true;
+        reason = null;
+      }
+    else
+      handover.moveFor (handoverOf name app) (switchOf name app);
+  # The switches an entry can make: native and back to each Kubernetes
+  # form it has (its image or chart, and its NixOS image).
+  pairsOfEntry =
+    name: app:
+    let
+      e = entries.${name};
+    in
+    handover.pairsOf (
+      lib.optional (e ? kubernetes) (if (e.kubernetes app) ? chart then "chart" else "image")
+      ++ lib.optional (e ? native) "nixos-image"
+    );
+
   # Each entry's data, as the docs show it ("Data and switching": the
   # catalog page, catalog/_page.nix), with its default settings and no lab:
   # { <app> = { volumes.<v> = { size; native; kubernetes; backup; subPath;
@@ -385,10 +416,9 @@ rec {
       claims = lib.mapAttrs (_: c: if builtins.isString c then { value = c; } else c) (o.claims or { });
       convert = if o ? convert then { inherit (o.convert) volumes; } else null;
       twoSided = e ? native && lib.elem "kubernetes" (runtimesOf e);
-      # For an opt-in Kubernetes side (kubernetesSide) not chosen here
-      # (app's default): as movable as before there was one to opt into.
-      movable = !(hasKube name app) || (o.move.enable or true);
-      reason = if !(hasKube name app) then null else (o.move.reason or null);
+      # Its default switch (to Kubernetes, its default form there).
+      movable = (moveOf name app).enable;
+      reason = if (moveOf name app).enable then null else (moveOf name app).reason;
     }
   ) (lib.filterAttrs (_: e: e ? volumes) entries);
 
@@ -428,6 +458,12 @@ rec {
         ) "${where}: volumes.${v} needs its path on Kubernetes"
       ) raw
     )
+    # Its overrides' own names, conversion and hooks.
+    ++ handover.handoverErrors {
+      who = where;
+      handover = o;
+      pairs = pairsOfEntry name app;
+    }
     ++ map (v: "${where}: its handover overrides name volumes.${v}, which it doesn't have") (
       lib.attrNames (removeAttrs (o.volumes or { }) (lib.attrNames raw))
     )

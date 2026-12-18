@@ -489,9 +489,9 @@ With `side="kubernetes"`:
 
 - **Severity:** critical
 - **For:** `5m`
-- **Fires when:** On Kubernetes: an app's takeover Job's nixlab-handover init container is crash-looping, for 5 minutes.
-- **Message:** &lt;namespace&gt;/&lt;pod&gt; (an app's takeover) fails (a conflict, or the restore): the app doesn't start
-- **What it means, what to do:** kubectl -n &lt;namespace&gt; logs &lt;pod&gt; -c nixlab-handover says which. Nothing was overwritten. docs: Switching an app between Kubernetes and native.
+- **Fires when:** On Kubernetes: an app's takeover Job's nixlab-handover init container (or a hook's, nixlab-hook-&lt;hook&gt;) is crash-looping, for 5 minutes.
+- **Message:** &lt;namespace&gt;/&lt;pod&gt; (an app's takeover) fails (a conflict, the restore, or its takeover.before hook): the app doesn't start
+- **What it means, what to do:** kubectl -n &lt;namespace&gt; logs &lt;pod&gt; -c &lt;container&gt; says which. Nothing was overwritten. docs: Switching an app between Kubernetes and native.
 
 ## Removed apps
 

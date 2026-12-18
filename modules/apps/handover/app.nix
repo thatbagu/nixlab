@@ -28,7 +28,16 @@ let
 in
 rec {
   # The names and an app's volumes (modules/apps/handover), for nixlab.app.
-  inherit (h) volumesOf claimOf repoOf;
+  inherit (h)
+    volumesOf
+    claimOf
+    repoOf
+    handoverErrors
+    kubeForms
+    pairsOf
+    pairOf
+    moveFor
+    ;
   # The data goes through per-app backups' S3 bucket: without it, there's
   # no way across.
   transport = vars.backups.apps.enable && repo != null;
@@ -49,11 +58,15 @@ rec {
   #              on Kubernetes: not handed over)
   #   claims     { <volume> = "<claim>"; }: a chart's own name for one (a
   #              StatefulSet's generated name), else <app>-<volume>
-  #   convert    h.convertOf's, or null
+  #   convert    h.convertOf's, or null (toKubernetes/toNative: a
+  #              direction's own dump, load, exclude: h.convertFor)
+  #   hooks      the override's hooks ({ retire.before; ...; packages;
+  #              image; envFrom; }), or null: h.hooksOn says each side's
   #   owner      natively, a container's uid (its data is its)
   #   kubeOwner  on Kubernetes, who restored data is given to unless a
   #              volume says (the script's `owner`)
   #   kubeNode   on Kubernetes, the node it's pinned to
+  #   kubeForm   its form on Kubernetes: "image", "chart", "nixos-image"
   entryOf =
     {
       name,
@@ -64,6 +77,10 @@ rec {
       volumes,
       claims ? { },
       convert ? null,
+      hooks ? null,
+      # Its form on Kubernetes ("image", "chart", "nixos-image"): the
+      # switches it makes, native-><it> and back.
+      kubeForm ? "image",
       keepOldData ? true,
       fresh ? false,
       nixos ? null,
@@ -75,7 +92,12 @@ rec {
     let
       handed = lib.filter (v: v.native != null) (lib.attrValues volumes);
       on = vars.kube && transport && !fresh && handed != [ ] && (node != null || stateOn == "nas");
+      errors = h.handoverErrors {
+        who = name;
+        handover = lib.filterAttrs (_: v: v != null) { inherit convert hooks; };
+      };
     in
+    assert lib.assertMsg (errors == [ ]) (lib.concatStringsSep "\n" errors);
     if !on then
       null
     else
@@ -93,6 +115,8 @@ rec {
           kubeOwner
           kubeNode
           convert
+          hooks
+          kubeForm
           ;
         inherit (repo) base;
         marker = h.markerOf { inherit namespace name; };
@@ -117,8 +141,21 @@ rec {
   kubeDirOf = p: h.under "${mountRoot}/${p.claim}" p.subPath.kubernetes;
   kubeOwnerOf = entry: p: if p.owner.kubernetes != null then p.owner.kubernetes else entry.kubeOwner;
   # What a volume's snapshot leaves out: its own exclusions, and what its
-  # conversion's dump replaces.
-  excludeOf = entry: p: p.exclude ++ lib.optionals p.convert entry.convert.exclude;
+  # conversion's dump replaces (here: the way to the node).
+  excludeOf =
+    entry: p:
+    p.exclude
+    ++ lib.optionals p.convert (h.convertFor entry.convert "${entry.kubeForm}->native").exclude;
+  # Its hooks here, on Kubernetes.
+  kubeHooksOf = entry: h.hooksOn "kubernetes" entry.hooks;
+  kubePathsOf =
+    entry:
+    map (p: {
+      dir = kubeDirOf p;
+      inherit (p) repo convert volume;
+      owner = kubeOwnerOf entry p;
+      exclude = excludeOf entry p;
+    }) entry.paths;
 
   # The volumes, at /nixlab-handover/<claim>.
   mountsOf =
@@ -174,12 +211,11 @@ rec {
             ;
           app = entry.name;
           side = "kubernetes";
-          paths = map (p: {
-            dir = kubeDirOf p;
-            inherit (p) repo convert;
-            owner = kubeOwnerOf entry p;
-            exclude = excludeOf entry p;
-          }) entry.paths;
+          paths = kubePathsOf entry;
+          inherit (entry) kubeForm;
+          # Marked pending here, run by their own containers (hookContainer).
+          hooks = kubeHooksOf entry;
+          runHooks = false;
         })
       ];
       envFrom = [ { secretRef.name = secretName; } ];
@@ -208,7 +244,11 @@ rec {
         "-c"
         (h.convertScript {
           inherit role settle;
-          inherit (entry) convert;
+          # Dumped here on the way to the node, loaded here on the way from
+          # it.
+          convert = h.convertFor entry.convert (
+            if role == "dump" then "${entry.kubeForm}->native" else "native->${entry.kubeForm}"
+          );
           dirs = map (p: {
             dir = kubeDirOf p;
             owner = kubeOwnerOf entry p;
@@ -219,6 +259,68 @@ rec {
       inherit resources;
       volumeMounts = mountsOf entry;
     };
+
+  # One of its hooks (hooks.<step>.<when>: point, as retire_before), in a
+  # container of its own: hooks.image (else VolSync's), as root, with the
+  # volumes and the handover's Secret (and hooks.envFrom's). It runs when
+  # its step has something to hand over (retire.before), or when the
+  # script left it pending.
+  hookContainer =
+    {
+      entry,
+      point,
+      settle ? 0,
+    }:
+    {
+      name = "nixlab-hook-${lib.replaceStrings [ "_" ] [ "-" ] point}";
+      image = entry.hooks.image or images.volsync;
+      command = [
+        "/bin/sh"
+        "-c"
+        (h.script {
+          role = "hook";
+          hookPoint = point;
+          inherit settle;
+          inherit (entry)
+            base
+            marker
+            oldRepo
+            keepOldData
+            ;
+          app = entry.name;
+          side = "kubernetes";
+          paths = kubePathsOf entry;
+          hooks = kubeHooksOf entry;
+          inherit (entry) kubeForm;
+        })
+      ];
+      envFrom = [ { secretRef.name = secretName; } ] ++ (entry.hooks.envFrom or [ ]);
+      securityContext = asRoot;
+      inherit resources;
+      volumeMounts = mountsOf entry;
+    };
+  hasHook = entry: point: kubeHooksOf entry ? ${point};
+  # A Job's pod's steps in order: all but the last as init containers.
+  stepsOf =
+    steps:
+    lib.optionalAttrs (lib.length steps > 1) { initContainers = lib.init steps; }
+    // {
+      containers = [ (lib.last steps) ];
+    };
+  done = {
+    name = "done";
+    image = images.volsync;
+    command = [
+      "/bin/sh"
+      "-c"
+      "true"
+    ];
+    securityContext.allowPrivilegeEscalation = false;
+    resources.requests = {
+      cpu = "1m";
+      memory = "8Mi";
+    };
+  };
 
   # Its claims, nixlab's (labelled so: the render check tells them from a
   # chart's own), in the takeover's wave. Kept (protect-stateful), as every
@@ -257,6 +359,8 @@ rec {
   restoreObjects =
     entry:
     let
+      converted = lib.any (p: p.convert) entry.paths;
+      before = hasHook entry "takeover_before";
       labels = {
         "nixlab.dev/app" = entry.name;
         "nixlab.dev/handover" = "take-over";
@@ -278,39 +382,28 @@ rec {
                 };
               }
             ];
-            initContainers = [
+            volumes = podVolumesOf entry;
+          }
+          # The takeover, a conversion's load, the takeover.before hook (an
+          # init container, as the takeover: NixlabHandoverConflict), and
+          # `done` when there's no load to end with.
+          // stepsOf (
+            [
               (container {
                 inherit entry;
                 role = "takeover";
               })
-            ];
-            containers =
-              if lib.any (p: p.convert) entry.paths then
-                [
-                  (convertContainer {
-                    inherit entry;
-                    role = "load";
-                  })
-                ]
-              else
-                [
-                  {
-                    name = "done";
-                    image = images.volsync;
-                    command = [
-                      "/bin/sh"
-                      "-c"
-                      "true"
-                    ];
-                    securityContext.allowPrivilegeEscalation = false;
-                    resources.requests = {
-                      cpu = "1m";
-                      memory = "8Mi";
-                    };
-                  }
-                ];
-            volumes = podVolumesOf entry;
-          }
+            ]
+            ++ lib.optional converted (convertContainer {
+              inherit entry;
+              role = "load";
+            })
+            ++ lib.optional before (hookContainer {
+              inherit entry;
+              point = "takeover_before";
+            })
+            ++ lib.optional (before || !converted) done
+          )
           // lib.optionalAttrs (entry.kubeNode != null) {
             nodeSelector."kubernetes.io/hostname" = entry.kubeNode;
           };
@@ -332,6 +425,68 @@ rec {
       }
     ];
 
+  # On Kubernetes, the takeover.after hook (none: nothing): a Job after the
+  # app's workload (Argo CD's sync wave 1, within the app: once it's
+  # healthy; without Argo CD, next to it), near its pods (or on its node),
+  # running the hook once the takeover left it pending. Like the retire
+  # Job, tried 6 times, and deleted a day after it finished to be made
+  # again (doing nothing then, unless the hook is still pending): a failed
+  # one is NixlabHandoverStuck. Named after its spec.
+  afterObjects =
+    entry:
+    let
+      labels = {
+        "nixlab.dev/app" = entry.name;
+        "nixlab.dev/handover" = "after";
+      };
+      spec = {
+        backoffLimit = 6;
+        activeDeadlineSeconds = 6 * 3600;
+        ttlSecondsAfterFinished = 86400;
+        template = {
+          metadata.labels = labels;
+          spec = {
+            restartPolicy = "Never";
+            automountServiceAccountToken = false;
+            securityContext.seccompProfile.type = "RuntimeDefault";
+            affinity.podAffinity.preferredDuringSchedulingIgnoredDuringExecution = [
+              {
+                weight = 100;
+                podAffinityTerm = {
+                  labelSelector.matchLabels."app.kubernetes.io/name" = entry.name;
+                  topologyKey = "kubernetes.io/hostname";
+                };
+              }
+            ];
+            containers = [
+              (hookContainer {
+                inherit entry;
+                point = "takeover_after";
+              })
+            ];
+            volumes = podVolumesOf entry;
+          }
+          // lib.optionalAttrs (entry.kubeNode != null) {
+            nodeSelector."kubernetes.io/hostname" = entry.kubeNode;
+          };
+        };
+      };
+    in
+    lib.optionals (hasHook entry "takeover_after") [
+      {
+        apiVersion = "batch/v1";
+        kind = "Job";
+        metadata = {
+          # (-handover-<hash>: NixlabHandoverStuck's.)
+          name = hashed "${entry.name}-after-handover" spec;
+          inherit (entry) namespace;
+          inherit labels;
+          annotations."argocd.argoproj.io/sync-wave" = "1";
+        };
+        inherit spec;
+      }
+    ];
+
   # Natively, the Kubernetes side's retire step: the app's volumes, kept
   # (protect-stateful keeps them anyway; a new app gets empty ones, which
   # the Job leaves alone), and a Job with them, after the app's own
@@ -345,6 +500,46 @@ rec {
         "nixlab.dev/handover" = "retire";
       };
       converted = lib.any (p: p.convert) entry.paths;
+      after = hasHook entry "retire_after";
+      # The retire.before hook, a conversion's dump, the retire step, the
+      # retire.after hook: the first waits two minutes for the app's last
+      # pod to stop.
+      steps = lib.imap0 (i: step: step (if i == 0 then 120 else 0)) (
+        lib.optional (hasHook entry "retire_before") (
+          settle:
+          hookContainer {
+            inherit entry settle;
+            point = "retire_before";
+          }
+        )
+        ++ lib.optional converted (
+          settle:
+          convertContainer {
+            inherit entry settle;
+            role = "dump";
+          }
+        )
+        ++ [
+          (
+            settle:
+            container {
+              inherit entry settle;
+              role = "retire";
+              # With retire.after, deleting the old data (keepOldData =
+              # false) waits for a later run: the hook runs after this
+              # step, on the data.
+              deleteWait = if after then 0 else 7200;
+            }
+          )
+        ]
+        ++ lib.optional after (
+          settle:
+          hookContainer {
+            inherit entry settle;
+            point = "retire_after";
+          }
+        )
+      );
       spec = {
         # A failed run is tried again (Kubernetes' backoff: 10 seconds,
         # doubling, up to 6 minutes), 6 times; and none runs past 6 hours
@@ -367,25 +562,9 @@ rec {
             restartPolicy = "Never";
             automountServiceAccountToken = false;
             securityContext.seccompProfile.type = "RuntimeDefault";
-            containers = [
-              (container {
-                inherit entry;
-                role = "retire";
-                settle = if converted then 0 else 120;
-                deleteWait = 7200;
-              })
-            ];
             volumes = podVolumesOf entry;
           }
-          // lib.optionalAttrs converted {
-            initContainers = [
-              (convertContainer {
-                inherit entry;
-                role = "dump";
-                settle = 120;
-              })
-            ];
-          };
+          // stepsOf steps;
         };
       };
     in

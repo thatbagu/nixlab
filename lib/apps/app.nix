@@ -37,7 +37,7 @@
   volumes ? { },
   # What its data needs that the defaults don't give (as a catalog entry's
   # catalog/handover/<name>.nix): volumes.<volume>.{subPath,owner,exclude},
-  # convert, move = { enable = false; reason; }
+  # convert, hooks, move = { enable = false; reason; }
   handover ? { },
   env ? { },
   secretEnv ? { }, # { VAR = { secret; key; }; }
@@ -54,6 +54,10 @@
   handoverNode ? node,
   claims ? { },
   kubeOwner ? null,
+  # (Its form on Kubernetes: "image", or as the catalog says: "chart",
+  # "nixos-image". The switches it makes are native-><it> and back.)
+  kubeForm ?
+    if (args.labels or { })."nixlab.dev/kind" or null == "nixos-image" then "nixos-image" else "image",
   # (Whether it can run either way: with an image, or as the catalog says.)
   twoSided ? image != null,
   ...
@@ -79,6 +83,17 @@ assert lib.assertMsg (runtime == "kubernetes" || image != null || nixos != null)
 let
   inherit (import ../names.nix { inherit lib; }) uidOwner;
   h = platformHandover;
+  handoverErrors = h.handoverErrors {
+    who = "nixlab.app ${name}";
+    inherit handover;
+    # Yours: native and its image; the catalog's: its entry's (checked
+    # there).
+    pairs = if args ? kubeForm then h.pairsOf h.kubeForms else h.pairsOf [ kubeForm ];
+  };
+  # The switch it makes here, and whether it carries the data (a refused
+  # one is a build error, unless fresh).
+  pair = h.pairOf runtime kubeForm;
+  move = h.moveFor handover pair;
   vols = h.volumesOf {
     inherit volumes;
     overrides = handover.volumes or { };
@@ -98,7 +113,9 @@ let
       ;
     volumes = vols;
     convert = handover.convert or null;
-    fresh = fresh || !twoSided || !(handover.move.enable or true);
+    hooks = handover.hooks or null;
+    inherit kubeForm;
+    fresh = fresh || !twoSided || !move.enable;
     node = handoverNode;
     kubeNode = node;
     owner = args.runAsUser or null;
@@ -123,8 +140,14 @@ let
     "handover"
     "claims"
     "kubeOwner"
+    "kubeForm"
   ];
 in
+assert lib.assertMsg (handoverErrors == [ ]) (lib.concatStringsSep "\n" handoverErrors);
+assert lib.assertMsg (!twoSided || move.enable || fresh)
+  "nixlab.app ${name}: its data can't be carried by the switch ${pair} (${
+    if move.reason != null then move.reason else "its handover says so: move.enable = false"
+  }). If it starts afresh here, set fresh = true (its data on the other side stays where it is)";
 if runtime == "kubernetes" then
   assert lib.assertMsg (!(args ? storage))
     "nixlab.app ${name}: its data is volumes (volumes.data = { size = \"1Gi\"; native = \"/data\"; }), not storage";

@@ -14,6 +14,10 @@ rec {
   #   exclude   what the dump replaces (left out of the snapshot)
   #   packages  pkgs -> natively, what dump and load need on PATH
   #   image     on Kubernetes, an image with them (and /bin/sh)
+  #   toKubernetes, toNative, "<from>-><to>" (a switch: "native->chart")
+  #             { dump; load; exclude; }: one direction's (or switch's) own,
+  #             over the ones above (toKubernetes: dumped natively, loaded
+  #             on Kubernetes); a switch's wins over its direction's
   convertOf =
     {
       volumes,
@@ -33,6 +37,53 @@ rec {
         image
         ;
     };
+  # A conversion as one switch runs it ("native->chart": pairOf): its
+  # own dump, load and exclude, else its direction's, else the shared ones
+  # (none: "", [ ]).
+  convertFor =
+    convert: pair:
+    if convert == null then
+      null
+    else
+      let
+        to = if lib.hasSuffix "->native" pair then "toNative" else "toKubernetes";
+        d = convert.${pair} or convert.${to} or { };
+      in
+      convert
+      // {
+        dump = d.dump or convert.dump or "";
+        load = d.load or convert.load or "";
+        exclude = d.exclude or convert.exclude or [ ];
+        packages = convert.packages or (_: [ ]);
+      };
+
+  # An app's hooks (an override's `hooks`) as one side runs them:
+  # { retire_before = "<shell>"; ... }, those it has there. A hook is a
+  # string (both sides) or { native; kubernetes; }.
+  hookPoints = [
+    "retire_before"
+    "retire_after"
+    "takeover_before"
+    "takeover_after"
+  ];
+  hooksOn =
+    side: hooks:
+    let
+      at =
+        p:
+        let
+          parts = lib.splitString "_" p;
+          v = (hooks.${lib.head parts} or { }).${lib.last parts} or "";
+        in
+        if builtins.isString v then
+          v
+        else if lib.isDerivation v then
+          toString v
+        else
+          toString (v.${side} or "");
+    in
+    if hooks == null then { } else lib.filterAttrs (_: s: s != "") (lib.genAttrs hookPoints at);
+
   # The helpers an override file gets as `handover` (handover.sqlite { ... },
   # handover.postgres { ... }). `images`: nixlab's pinned images.
   helpers = images: {

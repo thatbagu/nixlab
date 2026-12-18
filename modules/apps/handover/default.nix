@@ -46,9 +46,19 @@
 #              it went to the other side is a conflict too (it's older than
 #              what the other side took).
 #
+# An app's own steps (an override's `hooks`): shell at four points of the
+# script, retire.before (before the dump and snapshots), retire.after
+# (after the stamps), takeover.before (after the restore and load, before
+# the app starts) and takeover.after (after it starts: a unit, or a Job, of
+# its own). Natively they run in the script; on Kubernetes the script
+# marks them pending (.nixlab-hook-<hook> in each volume) and a container
+# of their own runs them (role = "hook"). A switch is a pair of an app's
+# forms ("native->chart"): move, and convert, can say one's own.
+#
 # Split by concern: volumes.nix (names, an app's volumes), convert.nix
-# (conversions and their helpers, the per-volume convert script), script.nix
-# (the takeover/retire shell script), validate.nix (a chart's claims).
+# (conversions and their helpers, the per-volume convert script, hooks per
+# side), script.nix (the takeover/retire/hook shell script), validate.nix
+# (an app's overrides, its switches, a chart's claims).
 { lib, names }:
 
 let
