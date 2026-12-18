@@ -166,7 +166,7 @@ Each app's data is its volumes: on Kubernetes each one is the claim `<app>-<volu
 | forgejo | `var-lib-forgejo` (10Gi) | `/var/lib/forgejo` | `/data` | claims: `var-lib-forgejo` → `persistence.claimName`; `var-lib-forgejo` owned by `1000:1000` on Kubernetes | yes |
 | jellyfin | `cache` (2Gi, not backed up) | `/var/cache/jellyfin` | `/cache` |  | yes |
 |  | `var-lib-jellyfin` (10Gi) | `/var/lib/jellyfin` | `/config` |  |  |
-| nextcloud | `var-lib-nextcloud` (50Gi) | `/var/lib/nextcloud` | `/var/lib/nextcloud` | claims: `var-lib-nextcloud` → `persistence.existingClaim`; `var-lib-nextcloud` owned by `nextcloud:nextcloud` natively, `33:33` on Kubernetes; `var-lib-nextcloud` leaves out `config/override.config.php`; converted (`var-lib-nextcloud`) | yes |
+| nextcloud | `var-lib-nextcloud` (50Gi) | `/var/lib/nextcloud` | `/var/lib/nextcloud` | claims: `var-lib-nextcloud` → `persistence.existingClaim`; `var-lib-nextcloud` owned by `nextcloud:nextcloud` natively; `var-lib-nextcloud` leaves out `config/override.config.php`; converted (`var-lib-nextcloud`) | yes |
 |  | `var-lib-nextcloud-dumps` (10Gi) | `/var/lib/nextcloud-dumps` | `/var/lib/nextcloud-dumps` |  |  |
 |  | `var-lib-postgresql` (10Gi, not backed up) | `/var/lib/postgresql` | `/var/lib/postgresql` |  |  |
 | uptime-kuma | `app-data` (2Gi) | `/var/lib/uptime-kuma` | `/app/data` |  | yes |

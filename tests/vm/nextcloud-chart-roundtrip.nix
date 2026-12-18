@@ -76,11 +76,12 @@ let
   # pods get it from there), natively sops-nix's copy.
   passwordKube = "${ns} get secret nextcloud-admin-account -o jsonpath='{.data.password}' | base64 -d";
   passwordNative = "cat /run/secrets/nixlab-nextcloud-admin-account-password";
-  # Natively Nextcloud's own port (nginx, 8380); on the chart its pod's
-  # (8080, from the node, as its probes reach it): with the Host header
-  # its trusted_domains needs.
+  # Natively Nextcloud's own port (nginx, 8380); on the chart its
+  # container's (Apache's 80, the chart's nextcloud.containerPort behind its
+  # Service's 8080, from the node, as its probes reach it): with the Host
+  # header its trusted_domains needs.
   nativeUrl = "-H 'Host: ${host}' http://127.0.0.1:8380";
-  podUrl = "-H 'Host: ${host}' http://$(${ns} get pod -l app.kubernetes.io/name=nextcloud,app.kubernetes.io/component=app -o jsonpath='{.items[0].status.podIP}'):8080";
+  podUrl = "-H 'Host: ${host}' http://$(${ns} get pod -l app.kubernetes.io/name=nextcloud,app.kubernetes.io/component=app -o jsonpath='{.items[0].status.podIP}'):80";
   webdavPath = "/remote.php/dav/files/admin/nixlab-roundtrip.txt";
   ocsUser = "/ocs/v2.php/cloud/user?format=json";
   # The admin login (OCS's current user: 200 signed in, 401 not) and the

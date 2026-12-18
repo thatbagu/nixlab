@@ -251,7 +251,13 @@ in
         size = app.dataSize;
         native = nativeDir;
       }
-      // lib.optionalAttrs chart { kubernetes = chartDir; };
+      # On the chart, its files are www-data's (uid 33, the official
+      # image's own user, the chart's pod's); its NixOS image's are its
+      # own user's (nextcloud-handover-config).
+      // lib.optionalAttrs chart {
+        kubernetes = chartDir;
+        owner.kubernetes = "33:33";
+      };
       # Backed up as the dumps (nextcloud-dump), not as the live database
       # files, which a backup copies while they change.
       var-lib-postgresql = {
@@ -593,8 +599,9 @@ in
             : > "$d/restored"
           '';
         };
-        # Its files came over from its chart (config/${handedMark} says
-        # from where: the handover's takeover.before hook): config.php
+        # Its data came over (config/${handedMark} says from where: the
+        # handover's takeover.before hook): its files given to this side's
+        # Nextcloud user, and from its chart: config.php
         # rewritten for this side before its setup, the chart's own keys
         # (sideKeys) dropped, its database here (this module's) and its
         # data directory set; the NixOS module's override.config.php sets
@@ -603,15 +610,12 @@ in
         # kubernetesSide changed on Kubernetes, which isn't a switch that
         # converts): refused, saying how.
         systemd.services.nextcloud-handover-config = {
-          description = "Nextcloud's config.php, after its data came over from its chart";
+          description = "Nextcloud's files and config.php, after its data came over";
           before = [ "nextcloud-setup.service" ];
           requiredBy = [ "nextcloud-setup.service" ];
           wantedBy = [ "multi-user.target" ];
-          serviceConfig = {
-            Type = "oneshot";
-            User = "nextcloud";
-            Group = "nextcloud";
-          };
+          # (As root: the files are given to Nextcloud's user below.)
+          serviceConfig.Type = "oneshot";
           script = ''
             set -eu
             c=${cfg.datadir}/config
@@ -635,6 +639,12 @@ in
                   }
                 )
               }
+            fi
+            # After any switch, its files are this side's Nextcloud user's:
+            # the side it left's may be another uid (www-data on the chart,
+            # the NixOS image's own user, whatever the restore gave them).
+            if [ -n "$from" ]; then
+              chown -R nextcloud:nextcloud ${cfg.datadir}
             fi
           '';
         };
