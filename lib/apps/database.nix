@@ -50,413 +50,372 @@ let
     SQL
     echo "the role $PGUSER has the Secret's password"
   '';
-  # Its database and role, unless given.
-  defaults = {
-    database = "app";
-    username = "app";
-  };
 in
 {
-  # A client's environment for it (libpq's variables: psql, pg_dump and
-  # pg_restore need no arguments), in its namespace: its Service, its
-  # database and role, the Secret's password. (nixlab.database.clientEnv
-  # { name; database; username; }, the same arguments as the database's.)
-  clientEnv =
-    {
-      name,
-      database ? defaults.database,
-      username ? defaults.username,
-      ...
-    }:
-    [
+  name,
+  namespace ? name,
+  database ? "app",
+  username ? "app",
+  storage ? "5Gi",
+  image ? images.postgres,
+  syncWave ? 3, # before the apps using it (4)
+  allowFrom ? [ ], # apps (or namespaces) whose pods may connect to it, besides its own (isolation.nix)
+  isolation ? true, # false: every pod in the cluster may connect to its namespace
+}:
+let
+  labels = {
+    "app.kubernetes.io/name" = name;
+  };
+  claim = "${name}-data";
+  pgdata = "/var/lib/postgresql/data/pgdata";
+  passwordDir = "/run/nixlab-database";
+  dumps = vars.backups.enable || vars.backups.apps.enable;
+in
+{
+  # Its nightly dump, with backups on (next to it).
+  applications."${name}-dump" = lib.mkIf dumps {
+    inherit namespace;
+    syncWave = syncWave + 1;
+    yamls = map builtins.toJSON [
       {
-        name = "PGHOST";
-        value = name;
+        apiVersion = "v1";
+        kind = "PersistentVolumeClaim";
+        metadata = {
+          name = "${name}-dumps";
+          inherit namespace;
+        };
+        spec = {
+          accessModes = [ "ReadWriteOnce" ];
+          storageClassName = vars.storageClass;
+          resources.requests.storage = storage;
+        };
       }
       {
-        name = "PGDATABASE";
-        value = database;
-      }
-      {
-        name = "PGUSER";
-        value = username;
-      }
-      {
-        name = "PGPASSWORD";
-        valueFrom.secretKeyRef = {
-          inherit name;
-          key = "password";
+        apiVersion = "batch/v1";
+        kind = "CronJob";
+        metadata = {
+          name = "${name}-dump";
+          inherit namespace;
+          # nixlab restore-db and restore-all find the databases by it.
+          labels."nixlab/database" = name;
+        };
+        spec = {
+          schedule = vars.backups.dumpSchedule;
+          concurrencyPolicy = "Forbid";
+          successfulJobsHistoryLimit = 1;
+          failedJobsHistoryLimit = 3;
+          jobTemplate.spec = {
+            backoffLimit = 2;
+            # A homelab database dumps in minutes, over the cluster's
+            # network; a run still going after an hour is stopped (the
+            # next night's run tries again).
+            activeDeadlineSeconds = 3600;
+            # Kept 3 days after it finished (a failed run's logs, over a
+            # weekend), then deleted, if the history limits above haven't
+            # already.
+            ttlSecondsAfterFinished = 3 * 86400;
+            template.spec = {
+              restartPolicy = "OnFailure";
+              securityContext = {
+                runAsNonRoot = true;
+                runAsUser = 70; # postgres in the alpine image
+                runAsGroup = 70;
+                fsGroup = 70;
+                seccompProfile.type = "RuntimeDefault";
+              };
+              containers = [
+                {
+                  name = "dump";
+                  # (pg_dump needs the server's version or newer: the same image.)
+                  inherit image;
+                  securityContext = {
+                    allowPrivilegeEscalation = false;
+                    capabilities.drop = [ "ALL" ];
+                  };
+                  env = [
+                    {
+                      name = "PGHOST";
+                      value = name;
+                    }
+                    {
+                      # Connecting gives up after 30 s (libpq waits forever).
+                      name = "PGCONNECT_TIMEOUT";
+                      value = "30";
+                    }
+                    {
+                      name = "PGUSER";
+                      value = username;
+                    }
+                    {
+                      name = "PGDATABASE";
+                      value = database;
+                    }
+                    {
+                      name = "PGPASSWORD";
+                      valueFrom.secretKeyRef = {
+                        inherit name;
+                        key = "password";
+                      };
+                    }
+                  ];
+                  command = [
+                    "/bin/sh"
+                    "-ec"
+                  ];
+                  # Dumps: /dumps/<database>-<time>.dump, the last 7 kept on
+                  # the volume (older ones live in the backups).
+                  args = [
+                    ''
+                      f="/dumps/${database}-$(date -u +%Y%m%dT%H%M%SZ).dump"
+                      pg_dump --format=custom --file="$f.partial"
+                      # A dump that can't be listed is broken; don't keep it.
+                      pg_restore --list "$f.partial" > /dev/null
+                      mv "$f.partial" "$f"
+                      echo "wrote $f ($(du -h "$f" | cut -f1))"
+                      ls -1t /dumps/${database}-*.dump | tail -n +8 | xargs -r rm -f
+                      rm -f /dumps/*.partial
+                    ''
+                  ];
+                  resources = {
+                    requests = {
+                      cpu = "50m";
+                      memory = "64Mi";
+                    };
+                    limits.memory = "512Mi";
+                  };
+                  volumeMounts = [
+                    {
+                      name = "dumps";
+                      mountPath = "/dumps";
+                    }
+                  ];
+                }
+              ];
+              volumes = [
+                {
+                  name = "dumps";
+                  persistentVolumeClaim.claimName = "${name}-dumps";
+                }
+              ];
+            };
+          };
         };
       }
     ];
-  __functor =
-    _:
-    {
-      name,
-      namespace ? name,
-      database ? defaults.database,
-      username ? defaults.username,
-      storage ? "5Gi",
-      image ? images.postgres,
-      syncWave ? 3, # before the apps using it (4)
-      allowFrom ? [ ], # apps (or namespaces) whose pods may connect to it, besides its own (isolation.nix)
-      isolation ? true, # false: every pod in the cluster may connect to its namespace
-    }:
-    let
-      labels = {
-        "app.kubernetes.io/name" = name;
-      };
-      claim = "${name}-data";
-      pgdata = "/var/lib/postgresql/data/pgdata";
-      passwordDir = "/run/nixlab-database";
-      dumps = vars.backups.enable || vars.backups.apps.enable;
-    in
-    {
-      # Its nightly dump, with backups on (next to it).
-      applications."${name}-dump" = lib.mkIf dumps {
-        inherit namespace;
-        syncWave = syncWave + 1;
-        yamls = map builtins.toJSON [
-          {
-            apiVersion = "v1";
-            kind = "PersistentVolumeClaim";
-            metadata = {
-              name = "${name}-dumps";
-              inherit namespace;
-            };
-            spec = {
-              accessModes = [ "ReadWriteOnce" ];
-              storageClassName = vars.storageClass;
-              resources.requests.storage = storage;
-            };
-          }
-          {
-            apiVersion = "batch/v1";
-            kind = "CronJob";
-            metadata = {
-              name = "${name}-dump";
-              inherit namespace;
-              # nixlab restore-db and restore-all find the databases by it.
-              labels."nixlab/database" = name;
-            };
-            spec = {
-              schedule = vars.backups.dumpSchedule;
-              concurrencyPolicy = "Forbid";
-              successfulJobsHistoryLimit = 1;
-              failedJobsHistoryLimit = 3;
-              jobTemplate.spec = {
-                backoffLimit = 2;
-                # A homelab database dumps in minutes, over the cluster's
-                # network; a run still going after an hour is stopped (the
-                # next night's run tries again).
-                activeDeadlineSeconds = 3600;
-                # Kept 3 days after it finished (a failed run's logs, over a
-                # weekend), then deleted, if the history limits above haven't
-                # already.
-                ttlSecondsAfterFinished = 3 * 86400;
-                template.spec = {
-                  restartPolicy = "OnFailure";
-                  securityContext = {
-                    runAsNonRoot = true;
-                    runAsUser = 70; # postgres in the alpine image
-                    runAsGroup = 70;
-                    fsGroup = 70;
-                    seccompProfile.type = "RuntimeDefault";
-                  };
-                  containers = [
-                    {
-                      name = "dump";
-                      # (pg_dump needs the server's version or newer: the same image.)
-                      inherit image;
-                      securityContext = {
-                        allowPrivilegeEscalation = false;
-                        capabilities.drop = [ "ALL" ];
-                      };
-                      env = [
-                        {
-                          name = "PGHOST";
-                          value = name;
-                        }
-                        {
-                          # Connecting gives up after 30 s (libpq waits forever).
-                          name = "PGCONNECT_TIMEOUT";
-                          value = "30";
-                        }
-                        {
-                          name = "PGUSER";
-                          value = username;
-                        }
-                        {
-                          name = "PGDATABASE";
-                          value = database;
-                        }
-                        {
-                          name = "PGPASSWORD";
-                          valueFrom.secretKeyRef = {
-                            inherit name;
-                            key = "password";
-                          };
-                        }
-                      ];
-                      command = [
-                        "/bin/sh"
-                        "-ec"
-                      ];
-                      # Dumps: /dumps/<database>-<time>.dump, the last 7 kept on
-                      # the volume (older ones live in the backups).
-                      args = [
-                        ''
-                          f="/dumps/${database}-$(date -u +%Y%m%dT%H%M%SZ).dump"
-                          pg_dump --format=custom --file="$f.partial"
-                          # A dump that can't be listed is broken; don't keep it.
-                          pg_restore --list "$f.partial" > /dev/null
-                          mv "$f.partial" "$f"
-                          echo "wrote $f ($(du -h "$f" | cut -f1))"
-                          ls -1t /dumps/${database}-*.dump | tail -n +8 | xargs -r rm -f
-                          rm -f /dumps/*.partial
-                        ''
-                      ];
-                      resources = {
-                        requests = {
-                          cpu = "50m";
-                          memory = "64Mi";
-                        };
-                        limits.memory = "512Mi";
-                      };
-                      volumeMounts = [
-                        {
-                          name = "dumps";
-                          mountPath = "/dumps";
-                        }
-                      ];
-                    }
-                  ];
-                  volumes = [
-                    {
-                      name = "dumps";
-                      persistentVolumeClaim.claimName = "${name}-dumps";
-                    }
-                  ];
+  };
+  applications.${name} = {
+    inherit namespace syncWave;
+    yamls =
+      map builtins.toJSON [
+        {
+          apiVersion = "v1";
+          kind = "PersistentVolumeClaim";
+          metadata = {
+            name = claim;
+            inherit namespace labels;
+          };
+          spec = {
+            accessModes = [ "ReadWriteOnce" ];
+            storageClassName = vars.storageClass;
+            resources.requests.storage = storage;
+          };
+        }
+        {
+          apiVersion = "apps/v1";
+          kind = "StatefulSet";
+          metadata = { inherit name namespace labels; };
+          spec = {
+            serviceName = name;
+            replicas = 1;
+            selector.matchLabels = labels;
+            template = {
+              metadata = { inherit labels; };
+              spec = {
+                automountServiceAccountToken = false;
+                securityContext = {
+                  runAsUser = 70;
+                  runAsGroup = 70;
+                  fsGroup = 70;
+                  runAsNonRoot = true;
                 };
-              };
-            };
-          }
-        ];
-      };
-      applications.${name} = {
-        inherit namespace syncWave;
-        yamls =
-          map builtins.toJSON [
-            {
-              apiVersion = "v1";
-              kind = "PersistentVolumeClaim";
-              metadata = {
-                name = claim;
-                inherit namespace labels;
-              };
-              spec = {
-                accessModes = [ "ReadWriteOnce" ];
-                storageClassName = vars.storageClass;
-                resources.requests.storage = storage;
-              };
-            }
-            {
-              apiVersion = "apps/v1";
-              kind = "StatefulSet";
-              metadata = { inherit name namespace labels; };
-              spec = {
-                serviceName = name;
-                replicas = 1;
-                selector.matchLabels = labels;
-                template = {
-                  metadata = { inherit labels; };
-                  spec = {
-                    automountServiceAccountToken = false;
-                    securityContext = {
-                      runAsUser = 70;
-                      runAsGroup = 70;
-                      fsGroup = 70;
-                      runAsNonRoot = true;
-                    };
-                    # The password, the Secret's (passwordScript): Postgres only
-                    # reads POSTGRES_PASSWORD when it creates the database.
-                    initContainers = [
+                # The password, the Secret's (passwordScript): Postgres only
+                # reads POSTGRES_PASSWORD when it creates the database.
+                initContainers = [
+                  {
+                    name = "password";
+                    inherit image;
+                    securityContext.allowPrivilegeEscalation = false;
+                    env = [
                       {
-                        name = "password";
-                        inherit image;
-                        securityContext.allowPrivilegeEscalation = false;
-                        env = [
-                          {
-                            name = "PGDATA";
-                            value = pgdata;
-                          }
-                          {
-                            name = "PGUSER";
-                            value = username;
-                          }
-                          {
-                            # Where it is, not what it is.
-                            name = "PASSWORD_FILE";
-                            value = "${passwordDir}/password";
-                          }
-                        ];
-                        command = [
-                          "/bin/sh"
-                          "-c"
-                          passwordScript
-                        ];
-                        volumeMounts = [
-                          {
-                            name = "data";
-                            mountPath = "/var/lib/postgresql/data";
-                          }
-                          {
-                            name = "password";
-                            mountPath = passwordDir;
-                            readOnly = true;
-                          }
-                        ];
-                        resources = {
-                          requests = {
-                            cpu = "50m";
-                            memory = "128Mi";
-                          };
-                          limits.memory = "512Mi";
-                        };
+                        name = "PGDATA";
+                        value = pgdata;
+                      }
+                      {
+                        name = "PGUSER";
+                        value = username;
+                      }
+                      {
+                        # Where it is, not what it is.
+                        name = "PASSWORD_FILE";
+                        value = "${passwordDir}/password";
                       }
                     ];
-                    containers = [
-                      {
-                        name = "postgres";
-                        inherit image;
-                        securityContext.allowPrivilegeEscalation = false;
-                        env = [
-                          {
-                            name = "POSTGRES_DB";
-                            value = database;
-                          }
-                          {
-                            name = "POSTGRES_USER";
-                            value = username;
-                          }
-                          {
-                            name = "POSTGRES_PASSWORD";
-                            valueFrom.secretKeyRef = {
-                              inherit name;
-                              key = "password";
-                            };
-                          }
-                          {
-                            name = "PGDATA";
-                            value = pgdata;
-                          }
-                        ];
-                        ports = [
-                          {
-                            name = "postgres";
-                            containerPort = 5432;
-                          }
-                        ];
-                        readinessProbe.exec.command = [
-                          "pg_isready"
-                          "-U"
-                          username
-                          "-d"
-                          database
-                        ];
-                        volumeMounts = [
-                          {
-                            name = "data";
-                            mountPath = "/var/lib/postgresql/data";
-                          }
-                        ];
-                        resources = {
-                          requests = {
-                            cpu = "50m";
-                            memory = "128Mi";
-                          };
-                          limits.memory = "512Mi";
-                        };
-                      }
+                    command = [
+                      "/bin/sh"
+                      "-c"
+                      passwordScript
                     ];
-                    volumes = [
+                    volumeMounts = [
                       {
                         name = "data";
-                        persistentVolumeClaim.claimName = claim;
+                        mountPath = "/var/lib/postgresql/data";
                       }
                       {
                         name = "password";
-                        secret = {
-                          secretName = name;
-                          items = [
-                            {
-                              key = "password";
-                              path = "password";
-                            }
-                          ];
-                          # Readable by postgres (fsGroup 70), no one else.
-                          defaultMode = 288; # 0440
-                        };
+                        mountPath = passwordDir;
+                        readOnly = true;
                       }
                     ];
-                  };
-                };
-              };
-            }
-            {
-              apiVersion = "v1";
-              kind = "Service";
-              metadata = { inherit name namespace labels; };
-              spec = {
-                selector = labels;
-                ports = [
+                    resources = {
+                      requests = {
+                        cpu = "50m";
+                        memory = "128Mi";
+                      };
+                      limits.memory = "512Mi";
+                    };
+                  }
+                ];
+                containers = [
                   {
                     name = "postgres";
-                    port = 5432;
-                    targetPort = "postgres";
+                    inherit image;
+                    securityContext.allowPrivilegeEscalation = false;
+                    env = [
+                      {
+                        name = "POSTGRES_DB";
+                        value = database;
+                      }
+                      {
+                        name = "POSTGRES_USER";
+                        value = username;
+                      }
+                      {
+                        name = "POSTGRES_PASSWORD";
+                        valueFrom.secretKeyRef = {
+                          inherit name;
+                          key = "password";
+                        };
+                      }
+                      {
+                        name = "PGDATA";
+                        value = pgdata;
+                      }
+                    ];
+                    ports = [
+                      {
+                        name = "postgres";
+                        containerPort = 5432;
+                      }
+                    ];
+                    readinessProbe.exec.command = [
+                      "pg_isready"
+                      "-U"
+                      username
+                      "-d"
+                      database
+                    ];
+                    volumeMounts = [
+                      {
+                        name = "data";
+                        mountPath = "/var/lib/postgresql/data";
+                      }
+                    ];
+                    resources = {
+                      requests = {
+                        cpu = "50m";
+                        memory = "128Mi";
+                      };
+                      limits.memory = "512Mi";
+                    };
+                  }
+                ];
+                volumes = [
+                  {
+                    name = "data";
+                    persistentVolumeClaim.claimName = claim;
+                  }
+                  {
+                    name = "password";
+                    secret = {
+                      secretName = name;
+                      items = [
+                        {
+                          key = "password";
+                          path = "password";
+                        }
+                      ];
+                      # Readable by postgres (fsGroup 70), no one else.
+                      defaultMode = 288; # 0440
+                    };
                   }
                 ];
               };
-            }
-          ]
-          # Who may connect to it: its namespace's pods, allowFrom (isolation.nix).
-          ++ map builtins.toJSON (
-            isolate.policies {
-              inherit
-                name
-                namespace
-                isolation
-                allowFrom
-                ;
-              scraped = false;
-            }
-          );
-      };
-      nixlab.isolation = isolate.entry {
-        inherit
-          name
-          namespace
-          isolation
-          allowFrom
-          ;
-      };
-      # Its password, generated; username and database, literal (username
-      # also in the same Secret, key "username", not generated: a consumer
-      # that can only read a database's credentials from one Secret, as a
-      # Helm chart's own template sometimes does, reads both there). A new
-      # password applies itself (the init container, at the restart it
-      # causes).
-      nixlab.appSecrets.${name} = {
-        inherit namespace;
-        keys = {
-          password.generate = 32;
-          username.literal = username;
-        };
-      };
-      # Its dumps, not its live files.
-      nixlab.backupVolumes = lib.optional dumps {
-        inherit namespace;
-        claim = "${name}-dumps";
-      };
+            };
+          };
+        }
+        {
+          apiVersion = "v1";
+          kind = "Service";
+          metadata = { inherit name namespace labels; };
+          spec = {
+            selector = labels;
+            ports = [
+              {
+                name = "postgres";
+                port = 5432;
+                targetPort = "postgres";
+              }
+            ];
+          };
+        }
+      ]
+      # Who may connect to it: its namespace's pods, allowFrom (isolation.nix).
+      ++ map builtins.toJSON (
+        isolate.policies {
+          inherit
+            name
+            namespace
+            isolation
+            allowFrom
+            ;
+          scraped = false;
+        }
+      );
+  };
+  nixlab.isolation = isolate.entry {
+    inherit
+      name
+      namespace
+      isolation
+      allowFrom
+      ;
+  };
+  # Its password, generated; username and database, literal (username
+  # also in the same Secret, key "username", not generated: a consumer
+  # that can only read a database's credentials from one Secret, as a
+  # Helm chart's own template sometimes does, reads both there). A new
+  # password applies itself (the init container, at the restart it
+  # causes).
+  nixlab.appSecrets.${name} = {
+    inherit namespace;
+    keys = {
+      password.generate = 32;
+      username.literal = username;
     };
+  };
+  # Its dumps, not its live files.
+  nixlab.backupVolumes = lib.optional dumps {
+    inherit namespace;
+    claim = "${name}-dumps";
+  };
 }

@@ -33,6 +33,7 @@ let
     takeoverOwner
     statePaths
     unitOf
+    handoverUnitsOf
     dataDir
     persisted
     ;
@@ -52,8 +53,13 @@ in
           description = "nixlab: take ${a.name}'s data over from Kubernetes, if it's handed over";
           after = [ "network-online.target" ];
           wants = [ "network-online.target" ];
-          before = [ (unitOf a) ];
-          requiredBy = [ (unitOf a) ];
+          # Every unit that owns one of its state paths, not only its
+          # main one (handoverUnitsOf): so a second unit (e.g. a
+          # database's own setup) can't initialise a volume before this
+          # has classified it, which it would then wrongly see as data of
+          # its own (modules/apps/handover script.nix classify, CONFLICT).
+          before = handoverUnitsOf a;
+          requiredBy = handoverUnitsOf a;
           unitConfig.RequiresMountsFor = statePaths a;
           path = [
             pkgs.restic

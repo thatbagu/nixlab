@@ -105,7 +105,7 @@ rec {
       }) raw;
 
   # nixlab's entries (catalog/), then yours over them.
-  nixlab = load ../catalog;
+  nixlab = load ../../catalog;
   loaded = nixlab // load extraCatalog;
   withDocs =
     n: e:
@@ -335,13 +335,13 @@ rec {
           builtins.readDir d
         )
       );
-  handoverFiles = overrideFiles "handover" ../catalog // overrideFiles "handover" extraCatalog;
+  handoverFiles = overrideFiles "handover" ../../catalog // overrideFiles "handover" extraCatalog;
 
   # Each entry's own docs, in a file of their own next to it (never in the
   # entry itself: it's hashed into its NixOS image's tag), merged into
   # meta.docs: intro, notes, firstSteps, upgrade, data (docs/catalog-entries.md,
   # "Docs for your entry"). Yours (extraCatalog's) win, like your entries'.
-  docsFiles = overrideFiles "docs" ../catalog // overrideFiles "docs" extraCatalog;
+  docsFiles = overrideFiles "docs" ../../catalog // overrideFiles "docs" extraCatalog;
   docsOf =
     name:
     let

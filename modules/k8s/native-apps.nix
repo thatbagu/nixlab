@@ -404,6 +404,11 @@ in
               default = null;
               description = "With `nixos`: its main systemd service (without .service), when it isn't the one named like the app or the one with its state (lib/native-state.nix unitOf): what its backup stops, its env goes to and nixlab logs shows.";
             };
+            handoverUnits = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [ ];
+              description = "With `nixos`: more systemd services (without .service) to gate behind its takeover (lib/native-state.nix handoverUnitsOf), besides `unit` and any whose StateDirectory=, ReadWritePaths= or WorkingDirectory= is already one of its state paths: for a unit the derivation can't find that way (e.g. a database with no declarative confinement of its own), so it can't initialise a volume before the takeover's restored it.";
+            };
             env = lib.mkOption {
               type = lib.types.attrsOf lib.types.str;
               default = { };

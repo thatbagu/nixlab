@@ -27,6 +27,7 @@ let
   pinnedPlatform = platform [
     "app-backups"
     "backups"
+    "blocky"
     "cert-manager"
     "ddns"
     "edge"
@@ -214,8 +215,28 @@ in
   # provides it": registered here for the interface, not duplicated
   # (tests/generate/interface.nix).
   core-dns = {
-    definitions = [ "interface/dns" ];
+    definitions =
+      interface [ "dns" ]
+      ++ platform [
+        "blocky"
+        "pihole"
+        "externaldns"
+      ];
     sources = [ "tests/unit/core-dns.nix" ];
+  };
+  # Blocky (dns.provider = "blocky") on Kubernetes and natively, and the
+  # provider's switch (the interface's docs.provider.switch.test).
+  vm-dns-blocky = {
+    definitions = [ "platform/blocky" ];
+    sources = vm "dns-blocky.nix";
+  };
+  vm-dns-blocky-native = {
+    definitions = interface [ "dns" ];
+    sources = vm "dns-blocky-native.nix";
+  };
+  vm-dns-provider-switch = {
+    definitions = interface [ "dns" ] ++ [ "platform/pihole" ];
+    sources = vm "dns-provider-switch.nix";
   };
   core-gateway = {
     definitions = interface [ "gateway" ] ++ [ "platform/gateway" ];
@@ -321,6 +342,7 @@ in
       platform [
         "app-backups"
         "backups"
+        "blocky"
         "ca-page"
         "cert-manager"
         "ddns"
@@ -354,6 +376,7 @@ in
     definitions = platform [
       "app-backups"
       "backups"
+      "blocky"
       "ca-page"
       "cert-manager"
       "ddns"
@@ -371,13 +394,14 @@ in
     sources = [
       "tests/unit/docs.nix"
       "modules/k8s/platform/_page.nix"
-      "lib/platform-services.nix"
+      "lib/cluster/platform-services.nix"
     ];
   };
   platform-services-docs = {
     definitions = platform [
       "app-backups"
       "backups"
+      "blocky"
       "ca-page"
       "cert-manager"
       "ddns"
@@ -395,7 +419,7 @@ in
     sources = [
       "tests/unit/docs.nix"
       "modules/k8s/platform/_page.nix"
-      "lib/platform-services.nix"
+      "lib/cluster/platform-services.nix"
       "docs/platform-services.md"
     ];
   };

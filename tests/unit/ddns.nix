@@ -20,7 +20,7 @@
   # writer's, or another type. A failed listing deletes nothing.
   ddns-script =
     let
-      script = (import ../../lib/ddns.nix { inherit lib; }).script {
+      script = (import ../../lib/network/ddns.nix { inherit lib; }).script {
         tokenFile = "$TMPDIR/token";
         publicIp = "203.0.113.7";
         domain = "example.org";

@@ -11,9 +11,13 @@ let
   vars = userVars._nixlab.derived;
   enabledUsers = lib.filterAttrs (_: user: user.enabled) vars.wireguardUsers;
   ns = vars.namespaces;
-  # Pi-hole's admin password: which Secret is the lab's DNS' decision
-  # (modules/core/dns adminSecret), the same for both runtimes.
-  piholeAdmin = nixlab.core.dns.adminSecret vars;
+  # The lab's DNS server's admin password (Pi-hole's), and ExternalDNS'
+  # password for it: which Secret is the lab's DNS' decision (modules/core/
+  # dns adminSecret, externalDns), the same for both runtimes; null for a
+  # server without one.
+  labDns = nixlab.core.dns.of vars;
+  dnsAdmin = labDns.adminSecret;
+  externalDnsSecret = if labDns.externalDns == null then null else labDns.externalDns.secret;
   # The VPN's keys' Secret and Alertmanager's notification Secret: theirs to
   # name (modules/core/vpn keySecret, modules/core/monitoring secretName).
   wgSecret = nixlab.core.vpn.keySecret;
@@ -28,12 +32,14 @@ let
       ;
   };
 in
-# Pi-hole admin/API password: Pi-hole itself (in the cluster, or natively
-# on its node: core.pihole) and external-dns' Pi-hole provider.
-lib.optional (vars.layers.pihole || vars.core.pihole.node != null) (
-  entry piholeAdmin.namespace piholeAdmin.name piholeAdmin.key piholeAdmin.value
+# The DNS server's admin/API password (in the cluster, or natively on its
+# node: core.pihole) and ExternalDNS' for it.
+lib.optional (dnsAdmin != null && (vars.layers.pihole || vars.core.pihole.node != null)) (
+  entry dnsAdmin.namespace dnsAdmin.name dnsAdmin.key dnsAdmin.value
 )
-++ lib.optional vars.layers.pihole (entry ns.dns "externaldns-pihole" "password" "pihole_password")
+++ lib.optional (externalDnsSecret != null && vars.layers.pihole) (
+  entry ns.dns externalDnsSecret.name externalDnsSecret.key externalDnsSecret.value
+)
 # The tunnel's token (tunnel.enable), read by the master's tunnel client.
 ++ lib.optional userVars.tunnel.enable (entry "tunnel" "tunnel" "token" "tunnel_token")
 # The WireGuard server's keys and public endpoint (in the cluster, or

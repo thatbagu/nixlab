@@ -65,7 +65,7 @@
         # The assembly (lib/build) and the data reads, for good.
         case "$file:$dir" in
           lib/build/*:modules | lib/build/*:pins | lib/build/mk-flake.nix:tools) continue ;;
-          lib/*:pins | lib/catalog.nix:catalog | catalog/default.nix:lib | catalog/_page.nix:lib) continue ;;        esac
+          lib/*:pins | lib/catalog/catalog.nix:catalog | catalog/default.nix:lib | catalog/_page.nix:lib) continue ;;        esac
         grep -qxF "$file $dir" $TMPDIR/allowed && continue
         echo "$file:$line: $p reaches $dir/: use the nixlab argument"
         fail=1

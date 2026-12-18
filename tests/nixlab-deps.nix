@@ -10,7 +10,7 @@
 
 let
   core = import ../modules/core { inherit lib; };
-  names = import ../lib/names.nix { inherit lib; };
+  names = import ../lib/helpers/names.nix { inherit lib; };
 in
 {
   inherit core;

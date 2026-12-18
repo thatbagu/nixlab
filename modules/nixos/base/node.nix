@@ -16,6 +16,7 @@ in
     ../native/apps
     ../native/gateway
     ../native/pihole
+    ../native/blocky
     ../native/vpn
     ../native/monitoring
     ../extras/tunnel

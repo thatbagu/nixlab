@@ -14,6 +14,8 @@
   wakeHelpers,
   extraCatalog,
   catalogApps,
+  # The shared library (lib/): the core services' interfaces.
+  nixlab,
   appsData ? null,
   # Reaching the nodes and the cluster (tools/nodes/cluster.nix, built once
   # by tools/default.nix: shared with ca, backup, restore and logs).
@@ -73,7 +75,8 @@ let
       "status page|${
         if vars.statusPage.enable && vars.statusPage.exposure != "none" then on "gateway" else "off"
       }"
-      "Pi-hole|${on "pihole"}"
+      # The lab's DNS server, whichever it is (core/dns title).
+      "${nixlab.interfaces.modules.core-dns.providers.${derived.dnsProvider}.title}|${on "pihole"}"
       "VPN (WireGuard)|${on "vpn"}"
       "monitoring|${on "monitoring"}"
     ];

@@ -27,7 +27,7 @@ let
   # already computed; this file is also called directly (e.g. nix run
   # .#new's scaffold check), so it builds its own, same shape.
   core = import ../core { inherit lib; };
-  names = import ../../lib/names.nix { inherit lib; };
+  names = import ../../lib/helpers/names.nix { inherit lib; };
   handover = import ./handover { inherit lib names; };
   interfaces = import ../interfaces.nix { inherit lib core; };
   nixlabArgs = {
@@ -543,19 +543,16 @@ let
       # modules/k8s/handover.nix), for an image or a chart.
       ho = handoverArgs name app;
       plain = kubernetesArgs name app;
-      # A chart's own database (nixlab.database, its `database`): its
-      # handover hooks on Kubernetes reach it with libpq's variables
-      # (PGHOST, PGDATABASE, PGUSER, PGPASSWORD), and while the app runs
-      # natively with its data carried (not fresh) it stays on Kubernetes,
-      # idle: the retire step's hooks dump it when the app comes back
-      # (its pods are gone by then), the takeover's load it when the app
-      # goes there.
+      # A chart's own database (nixlab.database, its `database`): while
+      # the app runs natively with its data carried (not fresh), it stays
+      # on Kubernetes, idle, so the switch back can take it: the retire
+      # step's hooks there dump it (the app's pods are gone by then, the
+      # database isn't), and the takeover's hooks load into it on the way
+      # over (hooks.envFrom: its Secret).
       db = if kind == "chart" then (e.kubernetes app).database or null else null;
-      hookEnv =
-        if db == null || (db.namespace or db.name) != name then [ ] else nixlab.database.clientEnv db;
       keepDb = db != null && kube && transport && !ho.fresh;
       entry = nixlab.appHandover.entryOf {
-        inherit name hookEnv;
+        inherit name;
         inherit (ho) fresh keepOldData volumes;
         convert = ho.handover.convert or null;
         hooks = ho.handover.hooks or null;
@@ -609,7 +606,6 @@ let
               inherit (e.native) port;
             }
             // handoverArgs name app
-            // lib.optionalAttrs (hookEnv != [ ]) { inherit hookEnv; }
             // lib.optionalAttrs (e.meta.health or null != null) { healthcheck = e.meta.health; }
             # A login page in front (vars.nix auth): the gateway's, on either
             # runtime.
@@ -621,6 +617,10 @@ let
                   # Its main unit, when its module has none named like it
                   # (native.unit: lib/native-state.nix unitOf).
                   unit = e.native.unit or null;
+                  # More units to gate behind its takeover, when the
+                  # derivation can't find them itself (native.handoverUnits:
+                  # lib/native-state.nix handoverUnitsOf).
+                  handoverUnits = e.native.handoverUnits or [ ];
                   # Its own Secrets' keys, for its node's sops-nix.
                   secretFiles = lib.concatMapAttrs (
                     secret: keys:
