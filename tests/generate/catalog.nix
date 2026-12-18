@@ -35,12 +35,11 @@
 let
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
   inherit (nixlabDeps) handover;
-  inherit
-    ((import ../../lib {
-      inherit lib;
-      inherit (nixlabDeps) handover interfaces;
-    }).catalog
-    )
+  nixlabLib = import ../../lib {
+    inherit lib;
+    inherit (nixlabDeps) handover interfaces;
+  };
+  inherit (nixlabLib.catalog)
     nixlabEntries
     kindOf
     withSettings
@@ -347,6 +346,35 @@ let
         ]
       );
       firstListener = listener (hostOf (lib.head members));
+      # A NixOS-image member's image (the catalog's fallback for an entry
+      # without its own chart or image): mk-nixlab.nix only puts one in
+      # services.k3s.images for the lab that actually runs it on
+      # Kubernetes (labs.kubernetes), computed fresh for that lab the same
+      # way mk-nixlab.nix's own imagesFor does. alsoSystem's "to" system
+      # reuses this node's own module list with labs.kubernetes' special
+      # args laid over it (extendModules), not a lab of its own built
+      # through vmNode/modulesFor, so it never gets this: built here and
+      # added to the "to" system's own extraModules below (never the
+      # native build this node actually boots as, which has no business
+      # building an image it doesn't run).
+      kubernetesImages =
+        lib.mapAttrsToList
+          (
+            name: a:
+            nixlabLib.oci.image {
+              inherit pkgs name;
+              inherit (a) nixos tag;
+            }
+          )
+          (
+            lib.filterAttrs (
+              _: a:
+              lib.elem a.node [
+                null
+                "tmaster"
+              ]
+            ) labs.kubernetes.catalogApps.nixosImages
+          );
     in
     testLib.mkVmTest {
       name = "nixlab-vm-catalog-gen-${
@@ -382,9 +410,11 @@ let
               # node whichever side it runs on; force it off for the
               # Kubernetes system, as the per-app hand-written tests do by
               # hand for their one app.
-              extraModules = map (name: {
-                services.${name}.enable = lib.mkForce false;
-              }) members;
+              extraModules =
+                map (name: {
+                  services.${name}.enable = lib.mkForce false;
+                }) members
+                ++ [ { services.k3s.images = kubernetesImages; } ];
             })
           ];
           modules.k8s.stripImageDigests = true;
@@ -482,9 +512,18 @@ let
           }
         ];
       }) members;
-      onFailure = map (name: "systemctl status ${unitOf name} --no-pager | tail -20") members ++ [
-        "${k} get pods -A | grep -vE 'Running|Completed'"
-      ];
+      onFailure =
+        map (name: "systemctl status ${unitOf name} --no-pager | tail -20") members
+        ++ [ "${k} get pods -A | grep -vE 'Running|Completed'" ]
+        ++ lib.concatMap (name: [
+          "${k} -n ${name} get events --sort-by=.lastTimestamp"
+          "${k} -n ${name} describe deploy,pod"
+          "${k} -n ${name} get pods -o name | xargs -r -I{} ${k} -n ${name} logs {} --all-containers --tail=100 --prefix"
+          # The takeover Job specifically (modules/apps/handover/app.nix's
+          # restoreObjects): its own label, not this app's name, since a
+          # chart's pods aren't labelled with it.
+          "${k} -n ${name} logs -l nixlab.dev/handover=take-over --all-containers --tail=200 --prefix --ignore-errors"
+        ]) members;
     }
     // {
       passthru = {
