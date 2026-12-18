@@ -245,7 +245,7 @@ source_hashes() {
 #     (pins/default.nix, with its digest), when they differ;
 #   follows = "image": the native package's hashes at the image's version
 #     computed again (pins/lock.json native.<app>: each source's src,
-#     npmDeps, cargoDeps; pins/nuget/<app>.<source>.json: its .NET
+#     npmDeps, cargoDeps; native.<app>.nuget.<source>: its .NET
 #     dependencies, from its package's fetch-deps), when the lock has none
 #     for that version.
 # No nixlabVersions (a flake without it): nothing to do.
@@ -283,18 +283,21 @@ follow_versions() {
       continue
     fi
     # Its .NET dependencies (after the hashes: fetch-deps builds what its
-    # package needs, its sources among them).
+    # package needs, its sources among them), into pins/lock.json
+    # native.<app>.nuget.<source> (every lock in one file: no pins/nuget/).
     s=$(jq -r 'to_entries[] | select(.value.nuget) | .key' <<<"$sources" | head -1)
     if [[ -n $s ]]; then
-      file="pins/nuget/$app.$s.json"
-      mkdir -p pins/nuget
+      file=$(mktemp)
       if ! out=$(nix build --no-link --print-out-paths "$attr.native.\"$app\".package.fetch-deps" </dev/null) \
-        || ! "$out" "$PWD/$file" </dev/null >&2; then
+        || ! "$out" "$file" </dev/null >&2; then
         echo "$app: its .NET dependencies couldn't be fetched" >&2
+        rm -f "$file"
         failed=1
         continue
       fi
-      lock_edit --arg a "$app" --arg s "$s" --arg f "$file" '.native[$a].sources[$s].nugetDeps = $f' || { failed=1; continue; }
+      lock_edit --arg a "$app" --arg s "$s" --slurpfile f "$file" '.native[$a].nuget[$s] = $f[0]' \
+        || { rm -f "$file"; failed=1; continue; }
+      rm -f "$file"
     fi
     note "$app: native package follows its image: $version (its hashes)"
   done < <(jq -r 'to_entries[] | select(.value.follows == "image" and .value.stale)
