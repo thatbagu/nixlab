@@ -6,6 +6,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### Under the hood
+- **A generic VM test, derived from the catalog, packs every catalog entry with a NixOS module of its own (by its declared volumes' sizes, or its own `tests.vmWeight`: never by name) into one or more VM tests of its own (`vm-catalog-gen-<n>`), each up through the gateway over HTTPS, surviving a restart, and keeping its data across a runtime switch to Kubernetes.** Registered in `lib.testIndex` like every other generated check. Kept next to the hand-written per-app VM tests (`tests/vm/catalog-forgejo.nix`, `catalog-jellyfin.nix`, `catalog-uptime-kuma.nix`, `catalog-vaultwarden.nix`, `catalog-nextcloud-chart.nix`) for now; once the generic one has proven itself in CI, those become redundant and can go.
+
 ## v0.37.0: catalog apps on Kubernetes, automatic version updates
 
 *Released 2026-12-17.*
