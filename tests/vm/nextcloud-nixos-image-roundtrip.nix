@@ -1,28 +1,38 @@
 # NixOS VM test of the catalog's Nextcloud on both runtimes, and the
-# runtime switch between them with its data (lib/handover.nix): natively
-# from its NixOS module (/var/lib/nextcloud, PostgreSQL alongside it), on
+# runtime switch between them with its data (lib/handover.nix): on
 # Kubernetes as a NixOS image (lib/oci.nix, apps.nextcloud.nixosImage,
 # kubernetesSide's own default: Nextcloud has no chart or image of its
-# own), on a one-node lab with per-app backups to S3 (MinIO on a second
-# machine: s3.nix). Unlike the chart (tests/vm/catalog-nextcloud-chart.nix,
+# own), natively from its NixOS module (/var/lib/nextcloud, PostgreSQL
+# alongside it), on a one-node lab with per-app backups to S3 (MinIO on a
+# second machine: s3.nix). Unlike the chart (tests/vm/catalog-nextcloud-chart.nix,
 # move.enable = false: a fresh install, not carried), a NixOS image is
 # Nextcloud as it already is natively, so its handover is the plain one
 # (movable, lib/catalog.nix: an entry with no Kubernetes side of its own is
 # always movable, whatever its handover overrides say about the chart's).
+#
+# Kubernetes is the primary build here (not native, as most of this
+# catalog's own runtime-switch tests boot): Nextcloud's NixOS image is
+# built on the node and added to services.k3s.images only for the lab
+# that's actually passed to vmNode (lib/build/mk-nixlab.nix); grafting the
+# native system on as the alt build (extraModules, as tests/vm/runtime-switch.nix
+# does for its own native alt) leaves that baked in, where force-disabling
+# Nextcloud's native module for an alt build the other way around would
+# leave the image out of services.k3s.images for the Kubernetes side.
+#
 # Checks, each side (through a file over WebDAV, its own occ, Nextcloud's
 # admin account):
-# - natively, Nextcloud's install page is never open and the generated
-#   admin password signs in
-# - runtime = "kubernetes": the node's retire step hands the data over
-#   (its NixOS module's own files, and its local PostgreSQL alongside it:
-#   no conversion, the same layout on both sides), the pod's takeover
-#   restores it before Nextcloud starts, under systemd in the pod, and a
-#   file put there over WebDAV, a second account made with occ, and the
-#   admin account (its password now the Kubernetes Secret's, mounted
-#   where the module always reads it) are all there
-# - back to native: the retire Job hands it back (changed on Kubernetes),
-#   the node's takeover restores it, and Nextcloud starts with it (the
-#   file, both accounts, the admin password its /run/secrets copy again)
+# - on Kubernetes: it boots under systemd in the pod (as tests/vm/nixos-images.nix
+#   checks in full; not repeated here), its install page is never open,
+#   the generated admin password signs in, a file over WebDAV, a second
+#   account made with occ
+# - runtime = "native": the node's retire step hands the data over (the
+#   pod's own files, and its local PostgreSQL alongside them: no
+#   conversion, the same layout on both sides) before Nextcloud starts,
+#   with the file, both accounts and the admin password (now its
+#   /run/secrets copy) all there
+# - back to Kubernetes: the retire Job hands it back (changed natively),
+#   the pod's takeover restores it before Nextcloud starts, with
+#   everything still there
 #
 # Disk: Nextcloud's own image (apache, over 1GB unpacked) and its
 # PostgreSQL, on top of the platform's images: the same /persist sizing
@@ -32,6 +42,7 @@
   pkgs,
   images,
   k,
+  alsoSystem,
   mkVmLab,
   mkVmTest,
   vmNode,
@@ -64,9 +75,16 @@ let
       };
     };
   labs = {
-    native = labFor "native";
     kubernetes = labFor "kubernetes";
+    native = labFor "native";
   };
+  # The app's NixOS module, on the native system (as runtime-switch.nix's
+  # own native alt build gets it).
+  nativeModules = map (a: a.nixos) (
+    lib.filter (a: a.node == "tmaster" && a.nixos != null) (
+      lib.attrValues labs.native.nixidyEnv.config.nixlab.nativeApps
+    )
+  );
   # The platform's images (Nextcloud's own image is built on the node:
   # mkNixlab adds it, as tests/vm/nixos-images.nix does), and VolSync and
   # the snapshot controller for the handover.
@@ -79,11 +97,11 @@ let
   ns = "${k} -n nextcloud";
   inPod = cmd: "${ns} exec deploy/nextcloud -- sh -c ${lib.escapeShellArg cmd}";
   # The admin account's password where Nextcloud's own module always reads
-  # it from (app.secretFiles, lib/catalog.nix): sops-nix's copy natively,
-  # the Secret nixlab mounts in the pod on Kubernetes (the same file a
-  # NixOS image's occ wrapper, catalog/nextcloud.nix, reads as root).
-  passwordNative = "cat /run/secrets/nixlab-nextcloud-admin-account-password";
+  # it from (app.secretFiles, lib/catalog.nix): the Secret nixlab mounts in
+  # the pod on Kubernetes (the same file a NixOS image's occ wrapper,
+  # catalog/nextcloud.nix, reads as root), sops-nix's copy natively.
   passwordPod = "cat /nixlab/secrets/admin-account/password";
+  passwordNative = "cat /run/secrets/nixlab-nextcloud-admin-account-password";
   # curl, with the Host header Nextcloud's trusted_domains needs (no
   # gateway in this test: status.php and the WebDAV endpoint are reached
   # on its own port, 8380, directly, as the catalog's other image/chart VM
@@ -106,58 +124,33 @@ in
 mkVmTest {
   name = "nixlab-nextcloud-nixos-image-roundtrip";
   node =
-    { config, extendModules, ... }:
+    { ... }:
     {
       imports = [
-        (vmNode labs.native "tmaster" {
+        (vmNode labs.kubernetes "tmaster" {
           memory = 5120;
           cores = 4;
           diskSize = 8192;
           persist = 16384;
           images = preloaded;
         })
+        # The same machine with Nextcloud native (the second build): that
+        # lab's render and settings, and the app's NixOS module.
+        (alsoSystem {
+          option = "runtime";
+          value = "kubernetes";
+          lab = labs.kubernetes;
+          to = {
+            value = "native";
+            lab = labs.native;
+          };
+          etc = "native";
+          extraModules = nativeModules;
+        })
       ];
-      options.nixlabTest.runtime = lib.mkOption {
-        type = lib.types.str;
-        default = "native";
-      };
-      config = {
-        _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.native.specialArgsFor "tmaster");
-        modules.k8s.stripImageDigests = true;
-        system.switch.enable = true;
-        environment.systemPackages = [ pkgs.curl ];
-
-        # The same machine with Nextcloud on Kubernetes (the second
-        # build): that lab's render and settings; its NixOS module
-        # (imported natively, as part of the primary build above) off, so
-        # the alt build doesn't try to run Nextcloud both ways at once.
-        environment.etc."nixlab-test-kubernetes" = lib.mkIf (config.nixlabTest.runtime == "native") {
-          source =
-            (extendModules {
-              modules = [
-                {
-                  nixlabTest.runtime = "kubernetes";
-                  _module.args = lib.mapAttrs (_: lib.mkForce) (labs.kubernetes.specialArgsFor "tmaster");
-                  services.nextcloud.enable = lib.mkForce false;
-                  # catalog/nextcloud.nix's own units (nextcloud-admin-password
-                  # and friends) aren't gated on services.nextcloud.enable
-                  # (nothing in nixlab ever needs that: a lab either imports
-                  # Nextcloud's NixOS module, running, or doesn't): with it
-                  # forced off for this alt build, their scripts reference
-                  # config the (disabled) module no longer sets (its nginx
-                  # vhost's webroot), so they're forced off too.
-                  systemd.services = lib.genAttrs [
-                    "nextcloud-admin-password"
-                    "nextcloud-dump"
-                    "nextcloud-restore"
-                    "nextcloud-restored"
-                    "nextcloud-sso"
-                  ] (_: lib.mkForce { enable = false; });
-                }
-              ];
-            }).config.system.build.toplevel;
-        };
-      };
+      modules.k8s.stripImageDigests = true;
+      system.switch.enable = true;
+      environment.systemPackages = [ pkgs.curl ];
     };
 
   extraNodes.s3 = s3.node;
@@ -165,95 +158,51 @@ mkVmTest {
 
   subtests = [
     {
-      name = "natively, Nextcloud runs from its NixOS module";
+      name = "on Kubernetes, Nextcloud runs as a NixOS image, with data and an account";
       steps = [
         {
           waitForUnit = "multi-user.target";
           timeout = 900;
         }
-        { succeed = "readlink -f /run/current-system > /tmp/native-system"; }
+        { succeed = "readlink -f /run/current-system > /tmp/kubernetes-system"; }
         {
-          waitForUnit = "phpfpm-nextcloud.service";
-          timeout = 1200;
-        }
-        {
-          waitUntil = status;
-          timeout = 600;
-        }
-        {
-          desc = "its install page was never open: INSTALL_LOCK is the NixOS module's own default (status.php says installed, not just that it answers)";
-          succeed = "${status} | grep -c '\"installed\":true' >/dev/null";
-        }
-        {
-          desc = "the admin account's password is the generated secret's; a wrong one doesn't sign in";
-          waitUntil = webdavPut passwordNative "from-native";
-          timeout = 300;
-        }
-        { succeed = wrongLogin; }
-        {
-          desc = "a second account, made with occ, signs in too";
-          succeed = addUser;
-          timeout = 120;
-        }
-        { succeed = userLogin; }
-      ];
-    }
-    {
-      name = "runtime = \"kubernetes\": the data (and both accounts) go along";
-      steps = [
-        {
-          desc = "the node switches to the system with Nextcloud on Kubernetes (its retire step hands the data over: its own files and its local PostgreSQL, unconverted)";
-          succeed = "/etc/nixlab-test-kubernetes/bin/switch-to-configuration test";
+          waitUntil = "${ns} rollout status deploy/nextcloud --timeout=10s";
           timeout = 1800;
         }
         {
-          desc = "the pod's takeover restores it before Nextcloud starts (failing fast if it fails)";
-          succeed = takeoverDone "nextcloud";
-          timeout = 2400;
-        }
-        {
-          waitUntil = "${ns} rollout status deploy/nextcloud --timeout=10s";
-          timeout = 1200;
-        }
-        {
-          desc = "the native side is gone";
-          fail = "systemctl is-active phpfpm-nextcloud.service";
-        }
-        {
-          desc = "systemd is PID 1 in the pod, under its RuntimeClass (lib/oci.nix), and the system is up";
+          desc = "systemd is PID 1 in the pod, under its RuntimeClass (its full boot: tests/vm/nixos-images.nix)";
           succeed = "[ \"$(${ns} get pod -l app.kubernetes.io/name=nextcloud -o jsonpath='{.items[0].spec.runtimeClassName}')\" = nixlab-systemd ] && [ \"$(${inPod "/run/current-system/sw/bin/systemctl is-system-running"})\" = running ]";
         }
         {
-          desc = "it answers, with the file from before (over WebDAV, as it was written)";
+          desc = "it answers; its install page was never open (status.php says installed, not just that it answers)";
           waitUntil = inPod status;
           timeout = 600;
         }
+        { succeed = inPod "${status} | grep -c '\"installed\":true' >/dev/null"; }
         {
-          desc = "the admin account signs in with the same generated password (the Secret nixlab mounts here is the same value sops-nix kept natively: no reset, nothing to race), and the file is the one written before the switch";
-          waitUntil = inPod (webdavGet passwordPod) + " | grep -qx from-native";
+          desc = "the admin account's password is the generated secret's (the mounted Secret); a wrong one doesn't sign in";
+          waitUntil = inPod (webdavPut passwordPod "from-kubernetes");
           timeout = 300;
         }
+        { succeed = inPod wrongLogin; }
         {
-          desc = "the second account (made with occ, before the switch) is still there and signs in";
-          succeed = inPod userLogin;
+          desc = "a second account, made with occ, signs in too";
+          succeed = inPod addUser;
+          timeout = 120;
         }
-        {
-          desc = "a file put here, over WebDAV; the native side gets it back";
-          succeed = inPod (webdavPut passwordPod "from-kubernetes");
-          timeout = 300;
-        }
+        { succeed = inPod userLogin; }
       ];
     }
     {
-      name = "and back natively";
+      name = "runtime = \"native\": the data (and both accounts) go along";
       steps = [
         {
-          desc = "the node switches back (its takeover waits for the retire Job)";
-          succeed = "$(cat /tmp/native-system)/bin/switch-to-configuration test";
+          desc = "the node switches to its native system (its takeover waits for the retire Job)";
+          succeed = "/etc/nixlab-test-native/bin/switch-to-configuration test";
           timeout = 1800;
         }
         {
-          desc = "the retire Job handed the volumes over";
+          desc = "the retire Job handed the volumes over (its own files, and its local PostgreSQL, unconverted)";
           waitUntil = "[ \"$(${ns} get jobs -l nixlab.dev/handover=retire -o jsonpath='{.items[0].status.succeeded}')\" = 1 ]";
           timeout = 900;
         }
@@ -266,18 +215,48 @@ mkVmTest {
           timeout = 600;
         }
         {
-          desc = "the file as it was on Kubernetes";
-          succeed = webdavGet passwordNative + " | grep -qx from-kubernetes";
+          desc = "with the file, as it was on Kubernetes";
+          succeed = "${webdavGet passwordNative} | grep -qx from-kubernetes";
           timeout = 300;
         }
         {
-          desc = "and the account (made with occ on Kubernetes)";
+          desc = "and both accounts: the admin's generated password (its /run/secrets copy again), and the second account made with occ";
           succeed = userLogin;
         }
         {
-          desc = "the admin password is the secret's again (its own copy, /run/secrets)";
-          succeed = webdavGet passwordNative + " >/dev/null";
+          desc = "a file put here, natively; Kubernetes gets it back";
+          succeed = webdavPut passwordNative "from-native";
+          timeout = 300;
         }
+      ];
+    }
+    {
+      name = "and back to Kubernetes";
+      steps = [
+        {
+          desc = "the node switches back (its retire step hands the data over)";
+          succeed = "$(cat /tmp/kubernetes-system)/bin/switch-to-configuration test";
+          timeout = 900;
+        }
+        {
+          desc = "the takeover Job restores it (failing fast if it fails)";
+          succeed = takeoverDone "nextcloud";
+          timeout = 2400;
+        }
+        {
+          waitUntil = "${ns} rollout status deploy/nextcloud --timeout=10s";
+          timeout = 1200;
+        }
+        {
+          desc = "the native side is gone";
+          fail = "systemctl is-active phpfpm-nextcloud.service";
+        }
+        {
+          desc = "the file as it was natively, and both accounts (no reset, nothing to race: the Secret is the same value sops-nix kept)";
+          waitUntil = inPod (webdavGet passwordPod) + " | grep -qx from-native";
+          timeout = 300;
+        }
+        { succeed = inPod userLogin; }
         {
           desc = "the takeover says it restored the handover";
           succeed = "grep -c restored /run/nixlab/handover/nextcloud.takeover >/dev/null";
