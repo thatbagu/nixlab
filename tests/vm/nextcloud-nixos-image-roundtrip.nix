@@ -139,6 +139,20 @@ mkVmTest {
                   nixlabTest.runtime = "kubernetes";
                   _module.args = lib.mapAttrs (_: lib.mkForce) (labs.kubernetes.specialArgsFor "tmaster");
                   services.nextcloud.enable = lib.mkForce false;
+                  # catalog/nextcloud.nix's own units (nextcloud-admin-password
+                  # and friends) aren't gated on services.nextcloud.enable
+                  # (nothing in nixlab ever needs that: a lab either imports
+                  # Nextcloud's NixOS module, running, or doesn't): with it
+                  # forced off for this alt build, their scripts reference
+                  # config the (disabled) module no longer sets (its nginx
+                  # vhost's webroot), so they're forced off too.
+                  systemd.services = lib.genAttrs [
+                    "nextcloud-admin-password"
+                    "nextcloud-dump"
+                    "nextcloud-restore"
+                    "nextcloud-restored"
+                    "nextcloud-sso"
+                  ] (_: lib.mkForce { enable = false; });
                 }
               ];
             }).config.system.build.toplevel;
