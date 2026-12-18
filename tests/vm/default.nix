@@ -199,6 +199,9 @@ in
   # (tests/vm/runtime-switch.nix).
   vm-runtime-switch = callTest ./runtime-switch.nix { };
   vm-handover-chart = callTest ./handover-chart.nix { };
+  # The declarative runtime switch, killed mid-restore and resumed on its
+  # own, with no help from GitOps or a human (tests/vm/handover-resume.nix).
+  vm-handover-resume = callTest ./handover-resume.nix { };
   # The catalog's Vaultwarden natively and from its image on Kubernetes,
   # switched between the two with its data (tests/vm/catalog-vaultwarden.nix).
   vm-catalog-vaultwarden = callTest ./catalog-vaultwarden.nix { };
@@ -216,6 +219,10 @@ in
   # admin account, a restart. No runtime switch (move.enable = false):
   # (tests/vm/catalog-nextcloud-chart.nix).
   vm-catalog-nextcloud-chart = callTest ./catalog-nextcloud-chart.nix { };
+  # Nextcloud native -> its NixOS image on Kubernetes -> native, with data
+  # (a file over WebDAV, an account made with occ, the admin login), on
+  # both switches (tests/vm/nextcloud-nixos-image-roundtrip.nix).
+  vm-nextcloud-nixos-image-roundtrip = callTest ./nextcloud-nixos-image-roundtrip.nix { };
   # The ready-made installer's pairing (tools/install/installer-pairing.nix), what
   # `nixlab start` relies on: found by mDNS, the code on screen, keys only after.
   vm-pairing = import ./pairing.nix { inherit pkgs; };

@@ -75,7 +75,9 @@
       "vm-devices"
       "vm-gitops-switch"
       "vm-handover-chart"
+      "vm-handover-resume"
       "vm-nas-app"
+      "vm-nextcloud-nixos-image-roundtrip"
       "vm-runtime-switch"
     ];
   };
@@ -115,9 +117,11 @@
     usedBy = [
       "vm-exposure"
       "vm-handover-chart"
+      "vm-handover-resume"
       "vm-native-auth"
       "vm-native-monitoring"
       "vm-no-kubernetes-multi"
+      "vm-nextcloud-nixos-image-roundtrip"
       "vm-runtime-switch"
       "vm-tunnel"
     ];
