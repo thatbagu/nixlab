@@ -288,6 +288,41 @@ in
       )
     ];
 
+  # A chart's own database (nixlab.database) while its app runs natively,
+  # its data carried: kept at rest (its claim only, no pod, no dumps of its
+  # own), and the retire Job's hooks mount that claim (retireClaims), so
+  # the switch back can take its content.
+  chart-database-at-rest =
+    let
+      lab = labWith {
+        apps.nextcloud = {
+          enable = true;
+          runtime = "native";
+          kubernetesSide = "chart";
+        };
+      };
+      dbObjs = objectsOf lab "nextcloud-db";
+      retire = (jobOf "retire" (objectsOf lab "nextcloud")).spec.template.spec;
+      hook = lib.findFirst (c: c.name == "nixlab-hook-retire-before") null (retire.initContainers or [ ]);
+    in
+    expect "chart-database-at-rest" [
+      (is (
+        map (o: o.kind) dbObjs == [ "PersistentVolumeClaim" ]
+        && (lib.head dbObjs).metadata.name == "nextcloud-db-data"
+      ) "natively, the chart's database is its claim only: no StatefulSet, no Service")
+      (is (
+        !(lab.nixidyEnv.config.applications ? nextcloud-db-dump)
+      ) "and no dumps of its own (the switch's dump goes in the app's own backups)")
+      (is (
+        lib.elem "nextcloud-db-data" (map (v: v.name) retire.volumes)
+        && hook != null
+        && lib.elem {
+          name = "DATABASE_DATA";
+          value = "/nixlab-handover/nextcloud-db-data/pgdata";
+        } (hook.env or [ ])
+      ) "the retire Job's retire.before hook mounts it, its data directory as $DATABASE_DATA")
+    ];
+
   # The node's scripts pass shellcheck (writeShellApplication runs it): the
   # backup, and the handover units' (the shared script, with a node's
   # settings; the sandbox test runs it).

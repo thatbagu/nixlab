@@ -47,6 +47,15 @@ let
   dumpFile = "nextcloud.dump";
   stoppedMark = "stopped";
   handoverSql = "handover.sql";
+  # The session settings a release's pg_dump writes at the top of a plain
+  # dump that older servers don't have (an "unrecognized configuration
+  # parameter" error), by the PostgreSQL release that added them: left out
+  # when a newer release's dump loads into an older server (the native
+  # side's, from the chart's: nextcloud-restore), and only then. Harmless
+  # there: they only set the restore session's own limits.
+  dumpSettingsSince = {
+    "17" = [ "transaction_timeout" ];
+  };
   # In its files' volume, at its top (beside Nextcloud's own directories,
   # none of which is this): its database on its way across a switch to
   # or from the chart (the handover's hooks put it there and take it); in
@@ -568,12 +577,40 @@ in
                 dropdb ${db'}
                 createdb --owner=${cfg.config.dbuser} ${db'}
               fi
-              # As its own user (what it creates is its), in one
-              # transaction; a setting of the chart's newer pg_dump this
-              # PostgreSQL may not know, left out.
-              sed '/^SET transaction_timeout = /d' "$d/${handoverSql}" \
-                | PGOPTIONS="-c role=${cfg.config.dbuser}" psql -X -q -v ON_ERROR_STOP=1 --single-transaction -d ${db'}
-              rm -f "$d/${handoverSql}" "$d/restore"
+              # Made by the chart's pg_dump, maybe of a newer release than
+              # this PostgreSQL (its own, the dump's header says which):
+              # the session settings that release's pg_dump writes and
+              # this one doesn't know (dumpSettingsSince) left out, and
+              # nothing else. Loaded as its own user (what it creates is
+              # its), in one transaction, stopping at the first error:
+              # all of it or none, and the start fails, saying so.
+              here=${lib.versions.major pg.version}
+              dumped=$(sed -n 's/^-- Dumped by pg_dump version \([0-9][0-9]*\).*/\1/p' "$d/${handoverSql}" | head -n 1)
+              if [ -z "$dumped" ]; then
+                echo "$d/${handoverSql} doesn't say which pg_dump made it: not loading it" >&2
+                exit 1
+              fi
+              drop=""
+              ${lib.concatStrings (
+                lib.mapAttrsToList (release: settings: ''
+                  if [ "$here" -lt ${release} ] && [ "$dumped" -ge ${release} ]; then
+                    drop="$drop|${lib.concatStringsSep "|" settings}"
+                  fi
+                '') dumpSettingsSince
+              )}
+              sql=$(mktemp)
+              if [ -n "$drop" ]; then
+                echo "Dumped by pg_dump $dumped, loaded into PostgreSQL $here: leaving out its settings ''${drop#|}"
+                sed -E "/^SET (''${drop#|}) = /d" "$d/${handoverSql}" > "$sql"
+              else
+                cp "$d/${handoverSql}" "$sql"
+              fi
+              if ! PGOPTIONS="-c role=${cfg.config.dbuser}" psql -X -q -v ON_ERROR_STOP=1 --single-transaction -d ${db'} -f "$sql"; then
+                rm -f "$sql"
+                echo "Loading Nextcloud's database from its chart (pg_dump $dumped) into PostgreSQL $here failed: nothing of it was loaded (one transaction), and Nextcloud doesn't start on a partial one. $d/${handoverSql} is kept. docs/nextcloud.md" >&2
+                exit 1
+              fi
+              rm -f "$sql" "$d/${handoverSql}" "$d/restore"
               : > "$d/restored"
               exit 0
             fi
@@ -1062,10 +1099,11 @@ in
   #   it out of one side's database and into the other's: natively the
   #   dump nextcloud-final-dump took as Nextcloud stopped, loaded there by
   #   nextcloud-restore (as SQL); on Kubernetes, in nixlab's PostgreSQL
-  #   image, the chart's database (kept while Nextcloud runs natively:
-  #   modules/apps/catalog.nix), with pg_restore and pg_dump of that
-  #   image's release (the newer of the two sides': it reads the native
-  #   side's dumps; its plain SQL loads into the native one).
+  #   image, the chart's database (kept at rest, its claim only, while
+  #   Nextcloud runs natively: modules/apps/catalog.nix), with pg_restore
+  #   and pg_dump of that image's release (the newer of the two sides': it
+  #   reads the native side's dumps; its plain SQL loads into the native
+  #   one, nextcloud-restore handling that release's differences).
   # After every switch (all four), Nextcloud's own steps on the side it
   # reached (a new data fingerprint, a rescan of its files, its repair,
   # maintenance mode off): the takeover.before hook leaves the mark
@@ -1077,9 +1115,9 @@ in
       # (Each set, or the hook stops.)
       files = "\${VOLUME_VAR_LIB_NEXTCLOUD:?}";
       dumps = "\${VOLUME_VAR_LIB_NEXTCLOUD_DUMPS:?}";
-      # On Kubernetes: libpq's variables for the chart's database (its
-      # Secret's password: envFrom below), and it answering (it runs on
-      # while the app is native, for this), up to 10 minutes.
+      # On Kubernetes, the takeover: libpq's variables for the chart's
+      # database (its Secret's password: envFrom below), and it answering
+      # (served again as the app comes, next to it), up to 10 minutes.
       pgEnv = ''
         export PGHOST=${db.name} PGDATABASE=${db.database} PGUSER=${db.username} PGPASSWORD="''${password:-}"
         if [ -z "$PGPASSWORD" ]; then
@@ -1210,14 +1248,42 @@ in
               cp "${dumps}/${dumpFile}" "${files}/${dbDir}/${dumpFile}"
             fi
           '';
-          # The chart's database (its pods gone, it runs on): as plain SQL,
-          # which the native side's PostgreSQL loads whatever its release.
+          # The chart's database, at rest by now (its pod gone with the
+          # app: kept as its claim only, mounted here as $DATABASE_DATA,
+          # modules/apps/catalog.nix): a server of its own started on it
+          # for the dump, on a socket in a private directory it trusts (no
+          # network), as the image's postgres user (the files' owner),
+          # then stopped. Not while the database's own server may still
+          # be on it (its postmaster.pid: gone once it stopped cleanly).
+          # As plain SQL, which the native side's PostgreSQL loads
+          # (nextcloud-restore: its release's differences handled there).
           kubernetes = ''
             if [ "$FROM" = ${chartForm} ]; then
-              ${pgEnv}
+              d="''${DATABASE_DATA:?}"
+              if [ ! -s "$d/PG_VERSION" ]; then
+                echo "Nextcloud's database isn't in $d (no PG_VERSION): nothing to hand over to the native side, which won't start without it. docs/nextcloud.md" >&2
+                exit 1
+              fi
+              i=0
+              while [ -e "$d/postmaster.pid" ]; do
+                i=$((i + 1))
+                if [ "$i" -ge 120 ]; then
+                  echo "Nextcloud's database still has $d/postmaster.pid after 10 minutes: its server may still run on it (its pod not gone), or it didn't stop cleanly. Once no nextcloud-db pod is left, delete that file and the switch goes on. docs/nextcloud.md" >&2
+                  exit 1
+                fi
+                sleep 5
+              done
+              run=$(mktemp -d)
+              chown postgres:postgres "$run"
+              printf 'local all all trust\n' > "$run/hba.conf"
+              su-exec postgres pg_ctl -D "$d" -w -t 600 -l "$run/log" \
+                -o "-c listen_addresses= -c unix_socket_directories=$run -c hba_file=$run/hba.conf" \
+                start || { cat "$run/log" >&2; exit 1; }
+              trap 'su-exec postgres pg_ctl -D "$d" -m fast -w stop >/dev/null || cat "$run/log" >&2' EXIT
               rm -rf "${files}/${dbDir}"
               mkdir -p "${files}/${dbDir}"
-              pg_dump --format=plain --no-owner --no-privileges --file="${files}/${dbDir}/${dbSql}.partial"
+              su-exec postgres pg_dump -h "$run" -U ${db.username} -d ${db.database} \
+                --format=plain --no-owner --no-privileges > "${files}/${dbDir}/${dbSql}.partial"
               mv "${files}/${dbDir}/${dbSql}.partial" "${files}/${dbDir}/${dbSql}"
             fi
           '';

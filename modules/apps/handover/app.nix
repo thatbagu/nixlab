@@ -64,6 +64,11 @@ rec {
   #              direction's own dump, load, exclude: h.convertFor)
   #   hooks      the override's hooks ({ retire.before; ...; packages;
   #              image; envFrom; }), or null: h.hooksOn says each side's
+  #   retireClaims  [ { claim; var; sub ? ""; } ]: on Kubernetes, claims
+  #              besides its volumes its retire Job's hooks mount (at
+  #              /nixlab-handover/<claim>, its directory <sub> as $<var>):
+  #              what the app's own objects leave there, at rest, for
+  #              them (a chart's own database: modules/apps/catalog.nix)
   #   owner      natively, a container's uid (its data is its)
   #   kubeOwner  on Kubernetes, who restored data is given to unless a
   #              volume says (the script's `owner`)
@@ -80,6 +85,7 @@ rec {
       claims ? { },
       convert ? null,
       hooks ? null,
+      retireClaims ? [ ],
       # Its form on Kubernetes ("image", "chart", "nixos-image"): the
       # switches it makes, native-><it> and back.
       kubeForm ? h.forms.image,
@@ -143,6 +149,7 @@ rec {
           kubeOwner
           kubeNode
           hooks
+          retireClaims
           kubeForm
           ;
         convert = convert';
@@ -300,6 +307,8 @@ rec {
       entry,
       point,
       settle ? 0,
+      # [ { claim; var; sub ? ""; } ]: more claims, mounted (retireClaims).
+      claims ? [ ],
     }:
     {
       name = "nixlab-hook-${lib.replaceStrings [ "_" ] [ "-" ] point}";
@@ -327,7 +336,18 @@ rec {
       envFrom = [ { secretRef.name = secretName; } ] ++ (entry.hooks.envFrom or [ ]);
       securityContext = asRoot;
       inherit resources;
-      volumeMounts = mountsOf entry;
+      volumeMounts =
+        mountsOf entry
+        ++ map (c: {
+          name = c.claim;
+          mountPath = "${mountRoot}/${c.claim}";
+        }) claims;
+    }
+    // lib.optionalAttrs (claims != [ ]) {
+      env = map (c: {
+        name = c.var;
+        value = h.under "${mountRoot}/${c.claim}" (c.sub or "");
+      }) claims;
     };
   hasHook = entry: point: kubeHooksOf entry ? ${point};
   # A Job's pod's steps in order: all but the last as init containers.
@@ -540,6 +560,7 @@ rec {
           hookContainer {
             inherit entry settle;
             point = "retire_before";
+            claims = entry.retireClaims or [ ];
           }
         )
         ++ lib.optional converted (
@@ -567,6 +588,7 @@ rec {
           hookContainer {
             inherit entry settle;
             point = "retire_after";
+            claims = entry.retireClaims or [ ];
           }
         )
       );
@@ -592,7 +614,14 @@ rec {
             restartPolicy = "Never";
             automountServiceAccountToken = false;
             securityContext.seccompProfile.type = "RuntimeDefault";
-            volumes = podVolumesOf entry;
+            volumes =
+              podVolumesOf entry
+              ++ lib.optionals (hasHook entry "retire_before" || after) (
+                map (c: {
+                  name = c.claim;
+                  persistentVolumeClaim.claimName = c.claim;
+                }) (entry.retireClaims or [ ])
+              );
           }
           // stepsOf steps;
         };

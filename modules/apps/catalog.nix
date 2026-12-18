@@ -544,13 +544,22 @@ let
       ho = handoverArgs name app;
       plain = kubernetesArgs name app;
       # A chart's own database (nixlab.database, its `database`): while
-      # the app runs natively with its data carried (not fresh), it stays
-      # on Kubernetes, idle, so the switch back can take it: the retire
-      # step's hooks there dump it (the app's pods are gone by then, the
-      # database isn't), and the takeover's hooks load into it on the way
-      # over (hooks.envFrom: its Secret).
+      # the app runs natively with its data carried (not fresh), it's kept
+      # at rest on Kubernetes (its claim only, no pod: serve = false), and
+      # the retire Job's hooks mount that claim (retireClaims: its data
+      # directory as $DATABASE_DATA), so the switch back can take its
+      # content (the app's hooks: a dump). Going to Kubernetes, it's
+      # served again, and the takeover's hooks load into it
+      # (hooks.envFrom: its Secret).
       db = if kind == "chart" then (e.kubernetes app).database or null else null;
       keepDb = db != null && kube && transport && !ho.fresh;
+      retireClaims = lib.optionals keepDb [
+        {
+          claim = nixlab.database.layout.claimOf db.name;
+          var = "DATABASE_DATA";
+          sub = nixlab.database.layout.pgdataIn;
+        }
+      ];
       entry = nixlab.appHandover.entryOf {
         inherit name;
         inherit (ho) fresh keepOldData volumes;
@@ -606,6 +615,7 @@ let
               inherit (e.native) port;
             }
             // handoverArgs name app
+            // lib.optionalAttrs (retireClaims != [ ]) { inherit retireClaims; }
             // lib.optionalAttrs (e.meta.health or null != null) { healthcheck = e.meta.health; }
             # A login page in front (vars.nix auth): the gateway's, on either
             # runtime.
@@ -648,8 +658,9 @@ let
             )
           ))
         ]
-        # (Natively, its chart's database, for the switch back: db above.)
-        ++ lib.optional keepDb (nixlab.database db);
+        # (Natively, its chart's database at rest, for the switch back: db
+        # above.)
+        ++ lib.optional keepDb (nixlab.database (db // { serve = false; }));
       };
   # An entry without a Kubernetes side of its own, on Kubernetes (allowed:
   # apps.<name>.nixosImage): its NixOS image (lib/oci.nix, built on the

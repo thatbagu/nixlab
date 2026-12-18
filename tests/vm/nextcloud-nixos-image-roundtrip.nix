@@ -101,6 +101,17 @@ let
   # The mark the takeover.before hook leaves for Nextcloud's own steps
   # after a switch (nextcloud-restored): gone once they ran.
   handedMark = "/var/lib/nextcloud/config/.nixlab-handover";
+  # Rows of some of Nextcloud's tables (its accounts, their groups and
+  # properties), from its database on each side (natively, and in the
+  # pod: the same PostgreSQL as Nextcloud's own module runs): the same
+  # before and after each switch.
+  countsSql = "select (select count(*) from oc_users) || ' ' || (select count(*) from oc_group_user) || ' ' || (select count(*) from oc_accounts)";
+  counts = "setpriv --reuid=postgres --regid=postgres --init-groups psql -X -tA -d nextcloud -c ${lib.escapeShellArg countsSql}";
+  sameCounts = now: file: ''
+    now=$(${now}); was=$(cat ${file})
+    echo "rows (users, group members, accounts): before $was, after $now" >&2
+    [ -n "$now" ] && [ "$now" = "$was" ]
+  '';
   ns = "${k} -n nextcloud";
   inPod = cmd: "${ns} exec deploy/nextcloud -- sh -c ${lib.escapeShellArg cmd}";
   # The admin account's password where Nextcloud's own module always reads
@@ -206,6 +217,10 @@ mkVmTest {
           timeout = 120;
         }
         { succeed = inPod userLogin; }
+        {
+          desc = "its rows, before the switch";
+          succeed = "${inPod counts} > /tmp/counts-kube && cat /tmp/counts-kube && [ -s /tmp/counts-kube ]";
+        }
       ];
     }
     {
@@ -244,11 +259,19 @@ mkVmTest {
           succeed = userLogin;
         }
         {
+          desc = "the database's rows, as they were on Kubernetes";
+          succeed = sameCounts counts "/tmp/counts-kube";
+        }
+        {
           desc = "a file put here, natively; Kubernetes gets it back";
           succeed = webdavPut passwordNative "from-native";
           timeout = 300;
         }
         { succeed = "${webdavGet passwordNative} | grep -qx from-native"; }
+        {
+          desc = "its rows, before the switch back";
+          succeed = "${counts} > /tmp/counts-native && cat /tmp/counts-native && [ -s /tmp/counts-native ]";
+        }
       ];
     }
     {
@@ -281,6 +304,10 @@ mkVmTest {
           desc = "the file as it was natively, and both accounts (no reset, nothing to race: the Secret is the same value sops-nix kept)";
           waitUntil = inPod (webdavGet passwordPod) + " | grep -qx from-native";
           timeout = 300;
+        }
+        {
+          desc = "the database's rows, as they were natively";
+          succeed = sameCounts (inPod counts) "/tmp/counts-native";
         }
         { succeed = inPod userLogin; }
         {

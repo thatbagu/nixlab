@@ -111,6 +111,17 @@ let
   # after a switch (natively nextcloud-restored, the ops sidecar on the
   # chart): gone once they ran.
   nativeMark = "/var/lib/nextcloud/config/.nixlab-handover";
+  # Rows of some of Nextcloud's tables (its accounts, their groups and
+  # properties), read from its database on each side: the same before and
+  # after each switch (all of it came, nothing lost on the way).
+  countsSql = "select (select count(*) from oc_users) || ' ' || (select count(*) from oc_group_user) || ' ' || (select count(*) from oc_accounts)";
+  nativeCounts = "setpriv --reuid=postgres --regid=postgres --init-groups psql -X -tA -d nextcloud -c ${lib.escapeShellArg countsSql}";
+  kubeCounts = "${ns} exec nextcloud-db-0 -- psql -X -tA -U nextcloud -d nextcloud -c ${lib.escapeShellArg countsSql}";
+  sameCounts = counts: file: ''
+    now=$(${counts}); was=$(cat ${file})
+    echo "rows (users, group members, accounts): before $was, after $now" >&2
+    [ -n "$now" ] && [ "$now" = "$was" ]
+  '';
   podMark = "/var/www/html/config/.nixlab-handover";
 in
 mkVmTest {
@@ -200,9 +211,12 @@ mkVmTest {
         }
         { succeed = userLogin nativeUrl; }
         {
-          desc = "the chart's database is on Kubernetes already, idle (the switch loads into it)";
-          waitUntil = "${ns} rollout status statefulset/nextcloud-db --timeout=10s";
-          timeout = 1200;
+          desc = "the chart's database isn't served while Nextcloud runs natively (its claim only)";
+          succeed = "[ -z \"$(${ns} get statefulset nextcloud-db -o name --ignore-not-found)\" ] && ${ns} get pvc nextcloud-db-data";
+        }
+        {
+          desc = "its rows, before the switch";
+          succeed = "${nativeCounts} > /tmp/counts-native && cat /tmp/counts-native && [ -s /tmp/counts-native ]";
         }
       ];
     }
@@ -256,6 +270,10 @@ mkVmTest {
           succeed = userLogin podUrl;
         }
         {
+          desc = "the database's rows, as they were natively";
+          succeed = sameCounts kubeCounts "/tmp/counts-native";
+        }
+        {
           desc = "the node's copy is kept, stamped";
           succeed = "[ -e /persist/var/lib/nextcloud/.nixlab-retired ]";
         }
@@ -265,6 +283,10 @@ mkVmTest {
           timeout = 300;
         }
         { succeed = "${kubeGet} | grep -qx from-chart"; }
+        {
+          desc = "its rows, before the switch back";
+          succeed = "${kubeCounts} > /tmp/counts-kube && cat /tmp/counts-kube && [ -s /tmp/counts-kube ]";
+        }
       ];
     }
     {
@@ -310,6 +332,15 @@ mkVmTest {
         {
           desc = "and the account made with occ";
           succeed = userLogin nativeUrl;
+        }
+        {
+          desc = "the database's rows, as they were on the chart (loaded whole: pg_dump 17's SQL into this PostgreSQL)";
+          succeed = sameCounts nativeCounts "/tmp/counts-kube";
+        }
+        {
+          desc = "the chart's database isn't served any more (its claim kept, at rest)";
+          waitUntil = "[ -z \"$(${ns} get statefulset nextcloud-db -o name --ignore-not-found)\" ] && [ -z \"$(${ns} get pods -l app.kubernetes.io/name=nextcloud-db -o name)\" ] && ${ns} get pvc nextcloud-db-data";
+          timeout = 300;
         }
         {
           desc = "the takeover says it restored the handover";
