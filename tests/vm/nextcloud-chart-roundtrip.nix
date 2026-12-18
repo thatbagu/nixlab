@@ -69,39 +69,35 @@ let
   # hooks').
   preloaded = builtins.attrValues images.vm-catalog-nextcloud-chart;
   ns = "${k} -n nextcloud";
-  # In the chart's pod: its main container, and the ops sidecar (the same
-  # image, with curl).
+  # In the chart's pod: its main container (the image has no curl: HTTP
+  # goes from the node, below).
   inPod = cmd: "${ns} exec deploy/nextcloud -c nextcloud -- sh -c ${lib.escapeShellArg cmd}";
-  inOps = cmd: "${ns} exec deploy/nextcloud -c ops -- sh -c ${lib.escapeShellArg cmd}";
   # The admin account's password on each side: the k8s Secret (the chart's
   # pods get it from there), natively sops-nix's copy.
   passwordKube = "${ns} get secret nextcloud-admin-account -o jsonpath='{.data.password}' | base64 -d";
   passwordNative = "cat /run/secrets/nixlab-nextcloud-admin-account-password";
-  # Natively Nextcloud's own port (nginx, 8380), with the Host header its
-  # trusted_domains needs; in the chart's pod, its container's (localhost
-  # is always a trusted domain).
+  # Natively Nextcloud's own port (nginx, 8380); on the chart its pod's
+  # (8080, from the node, as its probes reach it): with the Host header
+  # its trusted_domains needs.
   nativeUrl = "-H 'Host: ${host}' http://127.0.0.1:8380";
-  podUrl = "http://localhost:8080";
+  podUrl = "-H 'Host: ${host}' http://$(${ns} get pod -l app.kubernetes.io/name=nextcloud,app.kubernetes.io/component=app -o jsonpath='{.items[0].status.podIP}'):8080";
   webdavPath = "/remote.php/dav/files/admin/nixlab-roundtrip.txt";
   ocsUser = "/ocs/v2.php/cloud/user?format=json";
   # The admin login (OCS's current user: 200 signed in, 401 not) and the
   # file over WebDAV, natively.
   nativeAdmin = ''curl -fsS -u "admin:$(${passwordNative})" -H 'OCS-APIRequest: true' -o /dev/null ${nativeUrl}${ocsUser}'';
   nativeGet = ''curl -fsS -u "admin:$(${passwordNative})" ${nativeUrl}${webdavPath}'';
+  # (PUTs with their length, --data-binary: a chunked one, curl -T - from
+  # a pipe, lands as an empty file behind nginx and PHP-FPM.)
   nativePut =
     content:
-    ''printf '%s' ${lib.escapeShellArg content} | curl -fsS -u "admin:$(${passwordNative})" -T - ${nativeUrl}${webdavPath}'';
-  # The same on the chart, from the ops sidecar, the password the
-  # Secret's (read on the host, given to curl on its command line in the
-  # pod: a test-only password).
-  kubeCurl =
-    args:
-    ''p=$(${passwordKube}) && ${ns} exec deploy/nextcloud -c ops -- curl -fsS -u "admin:$p" ${args}'';
+    ''curl -fsS -u "admin:$(${passwordNative})" -X PUT --data-binary ${lib.escapeShellArg content} ${nativeUrl}${webdavPath}'';
+  # The same on the chart, the password the Secret's.
+  kubeCurl = args: ''curl -fsS -u "admin:$(${passwordKube})" ${args}'';
   kubeAdmin = kubeCurl "-H 'OCS-APIRequest: true' -o /dev/null ${podUrl}${ocsUser}";
   kubeGet = kubeCurl "${podUrl}${webdavPath}";
   kubePut =
-    content:
-    ''p=$(${passwordKube}) && printf '%s' ${lib.escapeShellArg content} | ${ns} exec -i deploy/nextcloud -c ops -- curl -fsS -u "admin:$p" -T - ${podUrl}${webdavPath}'';
+    content: kubeCurl "-X PUT --data-binary ${lib.escapeShellArg content} ${podUrl}${webdavPath}";
   # A second account, made with occ natively (as Nextcloud's user: its
   # wrapper then runs occ itself, the environment kept), with a fixed
   # password: its own login proves the database (not just the files) came
@@ -195,6 +191,7 @@ mkVmTest {
           succeed = nativePut "from-native";
           timeout = 300;
         }
+        { succeed = "${nativeGet} | grep -qx from-native"; }
         {
           desc = "a second account, made with occ, signs in too";
           succeed = addUser;
@@ -240,7 +237,7 @@ mkVmTest {
         }
         {
           desc = "it answers, installed (never its install page: the chart's entrypoint didn't install over it)";
-          waitUntil = inOps "curl -fsS ${podUrl}/status.php | grep -c '\"installed\":true' >/dev/null";
+          waitUntil = "curl -fsS ${podUrl}/status.php | grep -c '\"installed\":true' >/dev/null";
           timeout = 600;
         }
         {
@@ -255,7 +252,7 @@ mkVmTest {
         }
         {
           desc = "and the account made with occ natively (the database came along)";
-          succeed = inOps (userLogin podUrl);
+          succeed = userLogin podUrl;
         }
         {
           desc = "the node's copy is kept, stamped";
@@ -266,6 +263,7 @@ mkVmTest {
           succeed = kubePut "from-chart";
           timeout = 300;
         }
+        { succeed = "${kubeGet} | grep -qx from-chart"; }
       ];
     }
     {
@@ -325,7 +323,8 @@ mkVmTest {
     "${ns} get all,pvc,jobs -o wide 2>&1; ${ns} describe pods | tail -80"
     "${ns} logs -l nixlab.dev/handover --all-containers --tail=80 2>&1"
     "${ns} logs deploy/nextcloud -c nextcloud --tail=60 2>&1; ${ns} logs deploy/nextcloud -c ops --tail=60 2>&1"
-    (inOps "curl -s ${podUrl}/status.php; echo; ls -la /var/www/html /var/www/html/config; tail -30 /var/www/html/data/nextcloud.log")
+    "curl -sv ${podUrl}/status.php 2>&1; echo"
+    (inPod "ls -la /var/www/html/config /var/www/html/data; tail -30 /var/www/html/data/nextcloud.log 2>&1")
     "ls -la /var/lib/nextcloud /var/lib/nextcloud/config /var/lib/nextcloud-dumps 2>&1; tail -30 /var/lib/nextcloud/data/nextcloud.log 2>&1"
   ];
 }

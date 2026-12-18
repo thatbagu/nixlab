@@ -498,6 +498,7 @@ in
         systemd.services.nextcloud-final-dump = {
           description = "Dump Nextcloud's database as it stops";
           after = [
+            "postgresql.service"
             "postgresql.target"
             "postgresql-setup.service"
             "nextcloud-restore.service"
@@ -644,10 +645,9 @@ in
         # handover's takeover.before hook, whichever side it came from:
         # its NixOS image's files and database too), its files rescanned
         # first: its file cache is the database's, which may not match the
-        # files that came with it (a file written on the other side read
-        # back empty over WebDAV until then), maintenance mode off first
-        # (files:scan doesn't run in it). Only then; never failing the
-        # start.
+        # files that came with it (a dump older than them, a crash),
+        # maintenance mode off first (files:scan doesn't run in it). Only
+        # then; never failing the start.
         systemd.services.nextcloud-restored = {
           description = "Nextcloud's steps after its database was restored, or its data came over";
           after = [ "nextcloud-setup.service" ];

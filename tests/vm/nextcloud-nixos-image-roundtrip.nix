@@ -9,8 +9,7 @@
 # already is natively, so its volumes go as they are; its hooks
 # (catalog/nextcloud.nix handover) still leave the mark for Nextcloud's own
 # steps after a switch (nextcloud-restored, on both sides: the same NixOS
-# module), without which a file put on one side read back empty over
-# WebDAV on the other until Nextcloud reconciled its file cache.
+# module: its file cache reconciled with the files that came).
 #
 # Kubernetes is the primary build here (not native, as most of this
 # catalog's own runtime-switch tests boot): Nextcloud's NixOS image is
@@ -118,9 +117,13 @@ let
   status = "curl -fsS ${curlArgs}/status.php";
   webdavPath = "/remote.php/dav/files/admin/nixlab-roundtrip.txt";
   webdavGet = passwordCmd: ''curl -fsS -u "admin:$(${passwordCmd})" ${curlArgs}${webdavPath}'';
+  # A PUT with its length (--data-binary): a chunked one (curl -T -,
+  # from a pipe) lands as an empty file behind nginx and PHP-FPM, natively
+  # and in its NixOS image: what read back empty here before, its upload,
+  # not the switch.
   webdavPut =
     passwordCmd: content:
-    ''printf '%s' ${lib.escapeShellArg content} | curl -fsS -u "admin:$(${passwordCmd})" -T - ${curlArgs}${webdavPath}'';
+    ''curl -fsS -u "admin:$(${passwordCmd})" -X PUT --data-binary ${lib.escapeShellArg content} ${curlArgs}${webdavPath}'';
   wrongLogin = ''! curl -fsS -u "admin:wrong" ${curlArgs}${webdavPath}'';
   # A second account, made with occ (nextcloud-occ: catalog/nextcloud.nix,
   # root goes through setpriv in a NixOS image, directly natively), with a
@@ -192,6 +195,10 @@ mkVmTest {
           waitUntil = inPod (webdavPut passwordPod "from-kubernetes");
           timeout = 300;
         }
+        {
+          desc = "the file reads back here";
+          succeed = inPod (webdavGet passwordPod) + " | grep -qx from-kubernetes";
+        }
         { succeed = inPod wrongLogin; }
         {
           desc = "a second account, made with occ, signs in too";
@@ -241,6 +248,7 @@ mkVmTest {
           succeed = webdavPut passwordNative "from-native";
           timeout = 300;
         }
+        { succeed = "${webdavGet passwordNative} | grep -qx from-native"; }
       ];
     }
     {
