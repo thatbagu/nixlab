@@ -197,7 +197,7 @@
       "image": "docker.io/longhornio/longhorn-share-manager:v1.13.0"
     },
     "sha256:5f1037c652aeef1cba075073b478cccb3427c3926acf939f838f3eba33425b34": {
-      "hash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "hash": "sha256-gLoU1PcNQqwRc4ctRzVq4XvIwwWoJGc+r+ZkztLHvos=",
       "image": "docker.io/library/httpd:2.4.72-alpine"
     },
     "sha256:611b6bca3eae95bcff471414d1fb14a4ab83d7f14e609cccef2bd389c121f37e": {
@@ -281,7 +281,7 @@
       "image": "quay.io/cilium/cilium-envoy:v1.39.6-1794557904-dee711ff0e84b106edd0abcdd71961af1b870359"
     },
     "sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152": {
-      "hash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "hash": "sha256-IbUEgOmkCJJlu8OsEhevAhq+2Z4+qSq3FZQqtHNU3TE=",
       "image": "docker.io/adguard/adguardhome:v1.0.2"
     },
     "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048": {
