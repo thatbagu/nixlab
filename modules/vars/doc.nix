@@ -132,7 +132,7 @@ let
     nas = "../nas.md";
     tailscale = "../remote-access.md";
     gateway = "../without-kubernetes.md#placing-the-core-services";
-    dns = "../choices.md#dns-provider-pi-hole-or-blocky";
+    dns = "../choices.md#dns-provider-pi-hole-blocky-or-adguard-home";
   };
 
   listed = lib.concatMap (p: p.settings) pages;

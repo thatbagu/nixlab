@@ -25,6 +25,7 @@ let
   # pins/default.nix (tests/unit/pins.nix, tests/unit/vm-images.nix),
   # registered for each instead of duplicated (tests/generate/platform.nix).
   pinnedPlatform = platform [
+    "adguard"
     "app-backups"
     "backups"
     "blocky"
@@ -220,6 +221,7 @@ in
       ++ platform [
         "blocky"
         "pihole"
+        "adguard"
         "externaldns"
       ];
     sources = [ "tests/unit/core-dns.nix" ];
@@ -234,8 +236,22 @@ in
     definitions = interface [ "dns" ];
     sources = vm "dns-blocky-native.nix";
   };
+  # AdGuard Home (dns.provider = "adguard") on Kubernetes and natively.
+  vm-dns-adguard = {
+    definitions = [ "platform/adguard" ];
+    sources = vm "dns-adguard.nix";
+  };
+  vm-dns-adguard-native = {
+    definitions = interface [ "dns" ];
+    sources = vm "dns-adguard-native.nix";
+  };
   vm-dns-provider-switch = {
-    definitions = interface [ "dns" ] ++ [ "platform/pihole" ];
+    definitions =
+      interface [ "dns" ]
+      ++ platform [
+        "pihole"
+        "adguard"
+      ];
     sources = vm "dns-provider-switch.nix";
   };
   core-gateway = {
@@ -340,6 +356,7 @@ in
   docs-fields = {
     definitions =
       platform [
+        "adguard"
         "app-backups"
         "backups"
         "blocky"
@@ -374,6 +391,7 @@ in
   # docs/platform-services.md: every platform service's own docs fields.
   platform-services-reference = {
     definitions = platform [
+      "adguard"
       "app-backups"
       "backups"
       "blocky"
@@ -399,6 +417,7 @@ in
   };
   platform-services-docs = {
     definitions = platform [
+      "adguard"
       "app-backups"
       "backups"
       "blocky"

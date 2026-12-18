@@ -112,6 +112,7 @@ in
     ./platform/core/web-uis.nix
     ./platform/dns/pihole.nix
     ./platform/dns/blocky.nix
+    ./platform/dns/adguard.nix
     ./platform/dns/externaldns.nix
     ./platform/dns/cert-manager.nix
     # The internal CA's certificate to download (https://ca.<domain>).
