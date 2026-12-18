@@ -143,7 +143,8 @@ in
   # jellyfin-web, which must match: jellyfin-web's own package.nix asserts
   # it) is overridden to the same release (app.nativePackage), from their
   # GitHub tags, by the hashes and .NET dependencies `nix run .#fix` writes
-  # (pins/lock.json native.jellyfin, pins/nuget/jellyfin.jellyfin.json).
+  # (pins/lock.json native.jellyfin, its .NET dependencies among them at
+  # native.jellyfin.nuget.jellyfin).
   version = {
     follows = "image";
     sources = {

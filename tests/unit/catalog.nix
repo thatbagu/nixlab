@@ -385,9 +385,10 @@ in
       behind = nixpkgsSide "1.0.2";
       inStep = nixpkgsSide "1.0.0";
       # follows = "image": the native package's hashes at the image's
-      # version, written by fix (lock), its .NET dependencies' file (nuget).
+      # version, written by fix (lock), its .NET dependencies among them
+      # (lock.nuget.<source>).
       imageSide =
-        lock: nuget:
+        lock:
         c.planFor {
           name = "app";
           version = c.versionWith "app" {
@@ -409,7 +410,7 @@ in
             override = _: null;
           };
           ref = ref "2.1.0-slim";
-          inherit lock nuget;
+          inherit lock;
         };
       written = {
         version = "2.1.0";
@@ -420,19 +421,18 @@ in
           };
           app-server = {
             src = "sha256-c";
-            nugetDeps = "pins/nuget/app.app-server.json";
           };
         };
+        nuget.app-server = [ ];
       };
-      nugetFile."app.app-server" = ../../lib/catalog/nuget-none.json;
-      fresh = imageSide null { };
+      fresh = imageSide null;
       partly = imageSide {
         version = "2.1.0";
         sources.app.src = "sha256-a";
-      } { };
-      done = imageSide written nugetFile;
-      older = imageSide (written // { version = "2.0.0"; }) nugetFile;
-      noNuget = imageSide written { };
+      };
+      done = imageSide written;
+      older = imageSide (written // { version = "2.0.0"; });
+      noNuget = imageSide (removeAttrs written [ "nuget" ]);
       # Entries of yours with a version that's wrong.
       bad =
         (import ../../lib {
@@ -491,7 +491,7 @@ in
         !done.stale && done.missing == [ ]
       ) "follows = \"image\": nothing to do once every hash and its .NET dependencies are there")
       (is older.stale "follows = \"image\": hashes for another version are computed again")
-      (is noNuget.stale "follows = \"image\": its .NET dependencies' file missing is computed again")
+      (is noNuget.stale "follows = \"image\": its .NET dependencies missing from the lock are computed again")
       (is (lib.all (n: c.versionErrors n == [ ]) (lib.attrNames c.entries))
         "nixlab's entries' versions are well-formed: ${builtins.toJSON (lib.concatMap c.versionErrors (lib.attrNames c.entries))}"
       )
