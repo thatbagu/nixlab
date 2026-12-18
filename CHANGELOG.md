@@ -6,6 +6,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### Under the hood
+- **Every lock is in `pins/lock.json`:** Jellyfin's .NET dependencies, until now `pins/nuget/jellyfin.jellyfin.json`, now live at `native.jellyfin.nuget.jellyfin` next to its other hashes; `pins/nuget/` is gone. `nix run .#fix` writes them there (still from the package's `fetch-deps`), and `buildDotnetModule`'s `nugetDeps` reads the list straight from the lock at evaluation (`builtins.toFile` of what `pins/lock.json` has, no separate file to keep in sync, no import-from-derivation). A homelab repo with its own leftover `pins/nuget/` can delete it; nothing reads it anymore.
+
 ## v0.37.0: catalog apps on Kubernetes, automatic version updates
 
 *Released 2026-12-17.*
