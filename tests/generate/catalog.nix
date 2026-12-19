@@ -331,19 +331,25 @@ let
       # lab already runs it, so its images are pinned there) isn't part of
       # k3s' own airgap bundle, and this lab turns it on too. Every entry
       # with its own Kubernetes image or chart pulls one of its own
-      # (already pinned for its own switch test); an entry without one
+      # (each already pinned for its own switch test, group
+      # "vm-catalog-<app>*" in tests/vm/preloads.nix: its workload image
+      # and, when an entry's handover hooks run in an image of their own
+      # (entry.hooks.image, e.g. Nextcloud's database tool) rather than
+      # the handover's own default, that one too); an entry without one
       # runs as a NixOS image, built into the system itself (nothing
-      # pulled). VolSync and the snapshot controller (the handover's) are
-      # vm-app-backups'.
+      # pulled). VolSync and the snapshot controller (the handover's, its
+      # default hooks image among them) are vm-app-backups'. Every
+      # "vm-catalog-" group is pulled in regardless of which apps this
+      # bucket actually packs (no app named here by hand): cheap next to
+      # the lab itself, and right wherever the bins land.
       preloaded = lib.unique (
-        lib.concatMap builtins.attrValues [
-          images.vm-native-app
-          images.vm-catalog-vaultwarden
-          images.vm-catalog-uptime-kuma
-          images.vm-catalog-jellyfin
-          images.vm-catalog-forgejo
-          images.vm-app-backups
-        ]
+        lib.concatMap builtins.attrValues (
+          [
+            images.vm-native-app
+            images.vm-app-backups
+          ]
+          ++ lib.attrValues (lib.filterAttrs (n: _: lib.hasPrefix "vm-catalog-" n) images)
+        )
       );
       firstListener = listener (hostOf (lib.head members));
       # A NixOS-image member's image (the catalog's fallback for an entry
