@@ -19,11 +19,18 @@
 #                     but declarative (every name from the render, like
 #                     Blocky); in the cluster modules/k8s/platform/dns/
 #                     adguard.nix, natively modules/nixos/native/adguard
+#     technitium.nix  Technitium DNS Server: a web UI and query log too,
+#                     configured entirely through its own HTTP API (no
+#                     config file to render): a oneshot step after every
+#                     start converges it (modules/core/dns/technitium.nix
+#                     applyScript); in the cluster modules/k8s/platform/
+#                     dns/technitium.nix, natively modules/nixos/native/
+#                     technitium
 # An implementation is one provider on one runtime ("<provider>-<runtime>":
 # the runtime's fields, then the provider's for that runtime over them).
-# A new provider (Technitium) is a file here with its `kubernetes` and
-# `native` fields (below), its entry in `providers`, the dns.provider value
-# (modules/vars/options.nix) and its two deployments.
+# A new provider is a file here with its `kubernetes` and `native` fields
+# (below), its entry in `providers`, the dns.provider value (modules/vars/
+# options.nix) and its two deployments.
 #
 # Every implementation provides (a test checks each does):
 #   name               what it's called in messages
@@ -88,6 +95,7 @@ rec {
     pihole = import ./pihole.nix { inherit lib; };
     blocky = import ./blocky.nix { inherit lib; };
     adguard = import ./adguard.nix { inherit lib; };
+    technitium = import ./technitium.nix { inherit lib; };
   };
   # Every provider on every runtime: pihole-kubernetes, pihole-native, ...
   implementations = lib.concatMapAttrs (
@@ -128,7 +136,7 @@ rec {
   # (tests/unit/docs-fields.nix checks it has both). `provider`: the second
   # axis, its own switch.
   docs = {
-    summary = "The lab's DNS (Pi-hole, Blocky, or AdGuard Home): the names it serves, decided once, on Kubernetes or natively.";
+    summary = "The lab's DNS (Pi-hole, Blocky, AdGuard Home, or Technitium DNS Server): the names it serves, decided once, on Kubernetes or natively.";
     switch = {
       kind = "downtime";
       how = "turning kubernetes.enable off needs every app native first (docs/choices.md, Kubernetes, or not); on, the native DNS server's records give way to the cluster's (Pi-hole: ExternalDNS) at the next deploy.";
@@ -136,10 +144,10 @@ rec {
     };
     provider = {
       setting = "dns.provider";
-      summary = "Which DNS server: Pi-hole or AdGuard Home (a web UI, query log) or Blocky (stateless, every name from the render).";
+      summary = "Which DNS server: Pi-hole, AdGuard Home, or Technitium DNS Server (a web UI, query log) or Blocky (stateless, every name from the render).";
       switch = {
         kind = "config-only";
-        how = "change dns.provider and deploy: the new server takes the same address (piholeIp, or pihole.node's), with the same names, lists and upstream; nothing is moved. Pi-hole's and AdGuard's UI edits and query log don't carry over (docs/choices.md, DNS provider).";
+        how = "change dns.provider and deploy: the new server takes the same address (piholeIp, or pihole.node's), with the same names, lists and upstream; nothing is moved. Pi-hole's, AdGuard's and Technitium's UI edits and query log don't carry over (docs/choices.md, DNS provider).";
         test = "vm-dns-provider-switch";
       };
     };

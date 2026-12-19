@@ -97,6 +97,7 @@ in
       dns = "dns-system";
       pihole = "pihole-system";
       adguard = "adguard-system";
+      technitium = "technitium-system";
       gateway = "gateway-system";
       metallb = "metallb-system";
       longhorn = "longhorn-system";
