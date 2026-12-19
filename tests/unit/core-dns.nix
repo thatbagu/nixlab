@@ -360,6 +360,7 @@ let
             c = adguardConfig adguard.kube;
           in
           rewriteMapping c.filtering.rewrites == mapping ak
+          && lib.all (r: r.enabled) c.filtering.rewrites
           && c.dns.upstream_dns == ak.upstreams
           && map (f: f.url) c.filters == map (l: l.url) ak.blocklists
           &&
@@ -378,6 +379,7 @@ let
             c = adguardSettings adguard.native;
           in
           rewriteMapping c.filtering.rewrites == mapping an
+          && lib.all (r: r.enabled) c.filtering.rewrites
           && c.dns.upstream_dns == an.upstreams
           # nixpkgs' copy of each list, a file in the store: a plain path
           # (AdGuard's fetcher has no file:// scheme), allowed as a local
@@ -388,7 +390,7 @@ let
             ) c.filters an.blocklists
           )
           && lib.length c.filters == lib.length an.blocklists
-          && c.safe_fs_patterns == [ "${builtins.storeDir}/*/*" ]
+          && c.filtering.safe_fs_patterns == [ "${builtins.storeDir}/*/*" ]
           && c.dns.port == adguardProvider.ports.dns
           && lib.elem adguardProvider.ports.dns (master adguard.native).networking.firewall.allowedUDPPorts
         )

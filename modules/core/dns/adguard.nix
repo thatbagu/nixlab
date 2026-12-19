@@ -121,7 +121,6 @@ rec {
     }:
     {
       http.address = httpAddress;
-      safe_fs_patterns = safeFsPatterns;
       users = [
         {
           name = "admin";
@@ -142,11 +141,18 @@ rec {
         filtering_enabled = true;
         protection_enabled = true;
         # Every name the lab serves (core/dns records): the same source
-        # Blocky's customDNS takes.
+        # Blocky's customDNS takes. enabled: AdGuard's own rewrite schema
+        # has it (default false, same as a filter's): without it, the
+        # rewrite is saved but never applied.
         rewrites = map (r: {
           domain = r.name;
           answer = r.address;
+          enabled = true;
         }) dns.records;
+        # A local filter's path (above) must match one of these (AdGuard's
+        # own safe_fs_patterns, under `filtering`, not top-level): empty
+        # on Kubernetes, where every list is a real URL.
+        safe_fs_patterns = safeFsPatterns;
       };
       # Its ad lists (dns.blocklists), by `lists` (a URL, or a plain path on
       # the node, allowed above by safeFsPatterns: AdGuard's fetcher has no
