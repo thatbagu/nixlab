@@ -194,13 +194,23 @@ rec {
       api() {
         path="$1"
         shift
+        # The token goes both ways: as the Authorization header (every
+        # version since 15.0, APIDOCS.md) and as its own form field (the
+        # one every version, including nixpkgs' own 14.x natively,
+        # accepts - APIDOCS.md calls it kept "for backward compatibility
+        # reasons", not that it's required on anything recent). Native
+        # and the cluster run different versions of Technitium (this
+        # file's own header) off the exact same script, so it has to
+        # work on both: header-only came back "Parameter 'token'
+        # missing." against 14.x.
+        #
         # The `|| return 1` on this line (not plain `set -e`) is
         # deliberate: callers that tolerate a failure (zones/create
         # against a zone that already exists, the readiness retries
         # below) wrap their own call in `|| true`, and a bare failing
         # command substitution here would abort the whole script before
         # any of them got the chance.
-        resp="$(curl -fsS -H "Authorization: Bearer $token" "$base$path" "$@")" || return 1
+        resp="$(curl -fsS -H "Authorization: Bearer $token" --data-urlencode "token=$token" "$base$path" "$@")" || return 1
         status="$(printf '%s' "$resp" | jq -r '.status // empty' 2>/dev/null || true)"
         if [ "$status" != "ok" ]; then
           echo "nixlab: Technitium's API $path: ''${status:-no status in response} ($resp)" >&2
