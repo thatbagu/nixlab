@@ -385,8 +385,16 @@ in
           mv "$d/database-id.tmp" "$d/database-id"
         '';
       in
-
-      {
+      # Only with the service on (as catalog/jellyfin.nix, catalog/
+      # vaultwarden.nix and catalog/uptime-kuma.nix's own native.extra):
+      # apps.nextcloud.native can turn it off, and the generic VM test
+      # (tests/generate/catalog.nix) forces services.nextcloud.enable off
+      # on the system it builds for Kubernetes while still importing this
+      # module (the native module list stays imported either way) - its
+      # own admin-password unit read config.services.nginx and
+      # phpfpm.pools.nextcloud, which only nextcloud's own module fills in
+      # while it's enabled.
+      lib.mkIf cfg.enable {
         # Pinned (over the module's default for the system's stateVersion,
         # under yours): Nextcloud upgrades one major version at a time.
         services.nextcloud.package = lib.mkOverride 900 pkgs.nextcloud33;

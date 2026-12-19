@@ -2,9 +2,9 @@
   "charts": {
     "argoproj/argo-cd": {
       "chart": "argo-cd",
-      "hash": "sha256-CU9ml8urf+axFqfIQCOEnoYmHlDzVDb0jezux5VA8c0=",
+      "hash": "sha256-zVZ6VwzYL0F6nWUGmqze7WGx2xIfggcQky6OJVsZH6c=",
       "repo": "https://argoproj.github.io/argo-helm/",
-      "version": "10.20.9"
+      "version": "10.20.12"
     },
     "backube/volsync": {
       "chart": "volsync",
