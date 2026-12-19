@@ -228,6 +228,10 @@
       "hash": "sha256-vybJCZebipgwVkogW+uPrFvvjh/Ea0RirsPQs3zuK1A=",
       "image": "quay.io/prometheus-operator/prometheus-operator:v0.95.2"
     },
+    "sha256:7f3c18b2a7d72e8f6f89d5395f171d37a83d6015b6de718e5f4c5396305981b7": {
+      "hash": "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+      "image": "docker.io/badouralix/curl-jq:latest"
+    },
     "sha256:89e5e1ec8b17c5dffaf57dbac58a29ebeb3731a84e5bc09dad1662adff2ba7f5": {
       "hash": "sha256-ksARi4ayLXuZhBj4IwxEUFgSvtr0YflUqJb5o2o/+eY=",
       "image": "quay.io/frrouting/frr:10.6.2"
