@@ -26,6 +26,11 @@ let
 in
 {
   pihole_password = hex 24;
+  # AdGuard Home's admin password: plain text here (nixlab secrets get
+  # reads it, to log in); hashed into its config at deploy time
+  # (modules/core/dns/adguard.nix adminPasswordPlaceholder), never stored
+  # hashed.
+  adguard_admin_password = hex 24;
   # The tunnel to a VPS (tunnel.enable): the same token on both ends.
   tunnel_token = hex 32;
   grafana_admin_password = hex 24;

@@ -8,7 +8,7 @@
   charts = {
     "argoproj/argo-cd" = {
       repo = "https://argoproj.github.io/argo-helm/";
-      version = "10.20.9";
+      version = "10.20.12";
     };
     "backube/volsync" = {
       repo = "https://backube.github.io/helm-charts/";
@@ -68,6 +68,7 @@
     };
   };
   images = {
+    adguardhome = "docker.io/adguard/adguardhome:v1.0.2@sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152";
     alpine = "docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc";
     argoproj-argocd = {
       from = "chart:argoproj/argo-cd";
@@ -109,6 +110,7 @@
       ref = "docker.io/grafana/grafana:13.4.0-distroless@sha256:c8375d4bd9cdcf5c1fb69c501ed108a775df732778a7e1926f8570ab2b64b88c";
     };
     haproxy = "docker.io/library/haproxy:3.5-alpine@sha256:e2f143f24f03c0139b94fb8a5bc833e8921c895baec9eb598b643924d51c2e68";
+    htpasswd = "docker.io/library/httpd:2.4.72-alpine@sha256:5f1037c652aeef1cba075073b478cccb3427c3926acf939f838f3eba33425b34";
     jellyfin = "docker.io/jellyfin/jellyfin:10.11.11@sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db";
     jetstack-cert-manager-cainjector = {
       from = "chart:jetstack/cert-manager";

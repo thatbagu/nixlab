@@ -2,9 +2,9 @@
   "charts": {
     "argoproj/argo-cd": {
       "chart": "argo-cd",
-      "hash": "sha256-CU9ml8urf+axFqfIQCOEnoYmHlDzVDb0jezux5VA8c0=",
+      "hash": "sha256-zVZ6VwzYL0F6nWUGmqze7WGx2xIfggcQky6OJVsZH6c=",
       "repo": "https://argoproj.github.io/argo-helm/",
-      "version": "10.20.9"
+      "version": "10.20.12"
     },
     "backube/volsync": {
       "chart": "volsync",
@@ -196,6 +196,10 @@
       "hash": "sha256-N4NLHZbP6CRJiaIu/7OuuTxoiGBbzkLgmGDbXJ5vXKA=",
       "image": "docker.io/longhornio/longhorn-share-manager:v1.13.0"
     },
+    "sha256:5f1037c652aeef1cba075073b478cccb3427c3926acf939f838f3eba33425b34": {
+      "hash": "sha256-gLoU1PcNQqwRc4ctRzVq4XvIwwWoJGc+r+ZkztLHvos=",
+      "image": "docker.io/library/httpd:2.4.72-alpine"
+    },
     "sha256:611b6bca3eae95bcff471414d1fb14a4ab83d7f14e609cccef2bd389c121f37e": {
       "hash": "sha256-qCmBfuUHn/hW4/a0wbyrooo74DFZeuHqJAGTihzoET0=",
       "image": "ghcr.io/fluxcd/source-controller:v1.10.1"
@@ -275,6 +279,10 @@
     "sha256:bdef13043ebaa7b9dcd8e3a86be41080bb5369e017cd759a12daf89e2b8fafe7": {
       "hash": "sha256-nySTpzQPliTtN7uHyfuD9sQl6eAofyZNiJz6YNfrRao=",
       "image": "quay.io/cilium/cilium-envoy:v1.39.6-1794557904-dee711ff0e84b106edd0abcdd71961af1b870359"
+    },
+    "sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152": {
+      "hash": "sha256-IbUEgOmkCJJlu8OsEhevAhq+2Z4+qSq3FZQqtHNU3TE=",
+      "image": "docker.io/adguard/adguardhome:v1.0.2"
     },
     "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048": {
       "hash": "sha256-iSdanhT/Ik+drO7EdhFTv2qQSQwj56ra0abIStVDIio=",
@@ -1851,6 +1859,20 @@
       "ksops": "docker.io/viaductoss/ksops:v4.5.1@sha256:4def9fdd4e2f850265740ebe9592c5455d19b76891e88e602df8b52d74b95334",
       "redis": "ecr-public.aws.com/docker/library/redis:8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab"
+    },
+    "vm-dns-adguard": {
+      "adguardhome": "docker.io/adguard/adguardhome:v1.0.2@sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152",
+      "alpine": "docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc",
+      "caddy": "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
+      "cert-manager-acmesolver": "quay.io/jetstack/cert-manager-acmesolver:v1.21.3@sha256:c8c1225bb2fe8ab37a330b77f0d8c2ee6a41210fcb54fc07ca606ab9a022b8b7",
+      "cert-manager-cainjector": "quay.io/jetstack/cert-manager-cainjector:v1.21.3@sha256:083d0e906f8eb44e255fe4ff817ae54e49f9ed82e22f1011bb4e9e4f4b8a641f",
+      "cert-manager-controller": "quay.io/jetstack/cert-manager-controller:v1.21.3@sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc",
+      "cert-manager-startupapicheck": "quay.io/jetstack/cert-manager-startupapicheck:v1.21.3@sha256:1c519d4afca1413d1e4ccd78bdc756184418ab55a34569a3b3de39d32f9974e1",
+      "cert-manager-webhook": "quay.io/jetstack/cert-manager-webhook:v1.21.3@sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458",
+      "htpasswd": "docker.io/library/httpd:2.4.72-alpine@sha256:5f1037c652aeef1cba075073b478cccb3427c3926acf939f838f3eba33425b34",
+      "traefik": "docker.io/library/traefik:v3.8.2@sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267",
+      "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
+      "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"
     },
     "vm-dns-blocky": {
       "alpine": "docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc",

@@ -118,22 +118,23 @@ See [Backups](./backups.md).
 
 **Switching:** a deploy: the other flavor replaces it (they're different charts, so don't count on the metrics history carrying over). Not VM-tested. See [Monitoring](./monitoring.md).
 
-## DNS provider: Pi-hole or Blocky
+## DNS provider: Pi-hole, Blocky, or AdGuard Home
 
-The lab's DNS server (`pihole.enable`), at `piholeIp` (or `pihole.node`'s address without Kubernetes), is Pi-hole or Blocky (`dns.provider`). Both serve every name the lab routes (lan and public apps at the gateway, VPN-only ones at the VPN's proxy), block Steven Black's list and forward the rest to `upstreamDns`; VPN clients use it either way.
+The lab's DNS server (`pihole.enable`), at `piholeIp` (or `pihole.node`'s address without Kubernetes), is Pi-hole, Blocky, or AdGuard Home (`dns.provider`). All three serve every name the lab routes (lan and public apps at the gateway, VPN-only ones at the VPN's proxy), block Steven Black's list and forward the rest to `upstreamDns`; VPN clients use any of them either way.
 
-| | Pi-hole (`dns.provider = "pihole"`, default) | Blocky (`dns.provider = "blocky"`) |
-|---|---|---|
-| Web UI, query log | yes (`http://pihole.home`) | no: an HTTP API and Prometheus metrics in the cluster |
-| Your routed names | Kubernetes: ExternalDNS writes them as routes change; natively: from the render | from the render, on both runtimes (no ExternalDNS for it) |
-| State | a volume (its settings, lists, query log), backed up per app | none: its config is all there is |
-| Lists | Steven Black's; more through its UI | Steven Black's (nixpkgs' copy natively, downloaded in the cluster) |
-| Runs | one pod (`defaultReplicas`), or Pi-hole FTL natively | one pod on every node (a DaemonSet), or `services.blocky` natively |
-| Resources | a few hundred MB | tens of MB |
+| | Pi-hole (`dns.provider = "pihole"`, default) | Blocky (`dns.provider = "blocky"`) | AdGuard Home (`dns.provider = "adguard"`) |
+|---|---|---|---|
+| Web UI, query log | yes (`http://pihole.home`) | no: an HTTP API and Prometheus metrics in the cluster | yes (`http://adguard.home`), but declarative: edits made in it don't survive a restart, let alone a deploy |
+| Your routed names | Kubernetes: ExternalDNS writes them as routes change; natively: from the render | from the render, on both runtimes (no ExternalDNS for it) | from the render, on both runtimes (no ExternalDNS for it either) |
+| State | a volume (its settings, lists, query log), backed up per app | none: its config is all there is | a volume (its query log and stats), backed up per app |
+| Lists | Steven Black's; more through its UI | Steven Black's (nixpkgs' copy natively, downloaded in the cluster) | Steven Black's (nixpkgs' copy natively, downloaded in the cluster) |
+| Runs | one pod (`defaultReplicas`), or Pi-hole FTL natively | one pod on every node (a DaemonSet), or `services.blocky` natively | one pod (`defaultReplicas`), or `services.adguardhome` natively |
+| Metrics | none | its own HTTP API, scraped nowhere yet | none (nothing in nixpkgs to pin an exporter from, and faking one isn't worth it) |
+| Resources | a few hundred MB | tens of MB | a few hundred MB |
 
-**Default:** Pi-hole, for its web UI and query log. **Pick Blocky** for a lighter, stateless DNS server that's all configuration.
+**Default:** Pi-hole, for its web UI and query log. **Pick Blocky** for a lighter, stateless DNS server that's all configuration. **Pick AdGuard Home** for a web UI and query log kept fully declarative (its own UI changes never persist), with its admin UI behind nixlab's login too (once another of nixlab's own web UIs turns that on: see [Interfaces Reference](./interfaces.md)) rather than Pi-hole's bare "lan" route.
 
-**Switching: config-only.** Change `dns.provider` and deploy: the new server takes the same address, with the same names, lists and upstream, and the old one goes. What you changed in Pi-hole's web UI (lists, local records, allow and deny lists) and its query log don't carry over. Natively the switch is the node's next system: one service stops, the other starts. On Kubernetes with GitOps (Argo CD or Flux) the old server's apps are removed at the deploy; without GitOps (k3s applies the manifests itself, `profile = "single"`'s default), k3s keeps what a removed manifest made, so delete the old one yourself for the new one to get the address: from Pi-hole, `kubectl delete namespace pihole-system` and `kubectl -n dns-system delete deployment externaldns-pihole-external-dns`; from Blocky, `kubectl -n dns-system delete daemonset,service,configmap -l app.kubernetes.io/name=blocky`. VM-tested natively both ways (`vm-dns-provider-switch`); Blocky on Kubernetes and natively in `vm-dns-blocky` and `vm-dns-blocky-native`.
+**Switching: config-only.** Change `dns.provider` and deploy: the new server takes the same address, with the same names, lists and upstream, and the old one goes. What you changed in Pi-hole's or AdGuard's web UI (lists, local records, allow and deny lists) and their query log don't carry over (AdGuard's never would have anyway). Natively the switch is the node's next system: one service stops, the other starts. On Kubernetes with GitOps (Argo CD or Flux) the old server's apps are removed at the deploy; without GitOps (k3s applies the manifests itself, `profile = "single"`'s default), k3s keeps what a removed manifest made, so delete the old one yourself for the new one to get the address: from Pi-hole, `kubectl delete namespace pihole-system` and `kubectl -n dns-system delete deployment externaldns-pihole-external-dns`; from Blocky, `kubectl -n dns-system delete daemonset,service,configmap -l app.kubernetes.io/name=blocky`; from AdGuard, `kubectl delete namespace adguard-system`. VM-tested natively both ways, through all three providers (`vm-dns-provider-switch`); Blocky on Kubernetes and natively in `vm-dns-blocky` and `vm-dns-blocky-native`; AdGuard Home the same way in `vm-dns-adguard` and `vm-dns-adguard-native`.
 
 ## Certificates and DNS: Cloudflare or the internal CA
 

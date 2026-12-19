@@ -244,6 +244,11 @@ in
   # (tests/vm/dns-provider-switch.nix).
   vm-dns-blocky = callTest ./dns-blocky.nix { };
   vm-dns-blocky-native = callTest ./dns-blocky-native.nix { };
+  # NixOS VM test: AdGuard Home as the lab's DNS (dns.provider = "adguard"),
+  # on Kubernetes (tests/vm/dns-adguard.nix) and natively
+  # (tests/vm/dns-adguard-native.nix).
+  vm-dns-adguard = callTest ./dns-adguard.nix { };
+  vm-dns-adguard-native = callTest ./dns-adguard-native.nix { };
   vm-dns-provider-switch = callTest ./dns-provider-switch.nix { };
   # NixOS VM test: monitoring on the real master, alerts delivered to a
   # stand-in webhook (tests/vm/monitoring.nix).

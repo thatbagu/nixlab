@@ -79,6 +79,12 @@ let
         dns.provider = "blocky";
       };
     };
+    # The same with AdGuard Home as the lab's DNS (tests/vm/dns-adguard.nix).
+    single-adguard-vm = singleVm // {
+      overrides = singleVm.overrides // {
+        dns.provider = "adguard";
+      };
+    };
   };
 in
 {

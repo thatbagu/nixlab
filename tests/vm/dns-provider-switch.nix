@@ -1,15 +1,15 @@
 # NixOS VM test of switching the lab's DNS server (vars.nix dns.provider)
-# without Kubernetes: Pi-hole, then Blocky, then Pi-hole again, on one
-# machine with a native app behind the gateway and a device on the LAN.
-# Each switch is what deploying the edited vars.nix does: the node switches
-# to its new system. Checks that, each time, by itself:
+# without Kubernetes: Pi-hole, then AdGuard Home, then Blocky, then Pi-hole
+# again, on one machine with a native app behind the gateway and a device
+# on the LAN. Each switch is what deploying the edited vars.nix does: the
+# node switches to its new system. Checks that, each time, by itself:
 # - the device still resolves the app's name at the same address (the
 #   node's: pihole.node), to the gateway, and the rest from the upstream
-# - the old server is gone and the new one blocks Steven Black's list
+# - the old server (both of them) is gone and the new one blocks Steven
+#   Black's list
 {
   pkgs,
   images,
-  alsoSystem,
   mkVmLab,
   mkVmTest,
   vmNode,
@@ -39,17 +39,29 @@ let
       replace.nodes.tmaster = soloMaster "192.168.1.1";
       extraAppModules = [ (whoamiNative { }) ];
     };
-  # The switch: from the first provider to the second and back.
-  from = "pihole";
-  to = "blocky";
-  labs = {
-    ${from} = labOf from;
-    ${to} = labOf to;
-  };
+  # The chain: Pi-hole (the one the node boots with), to AdGuard, to
+  # Blocky, and back to Pi-hole.
+  providers = [
+    "pihole"
+    "adguard"
+    "blocky"
+  ];
+  from = lib.head providers;
+  # Each provider's own next hop (pihole -> adguard, adguard -> blocky):
+  # the provider a system must carry, as /etc/nixlab-test-<next>, to
+  # switch to it (the chain's last switch, blocky back to pihole, reuses
+  # the first system's own saved closure instead, below: blocky has no
+  # entry here, and nothing carries a nixlab-test-pihole one).
+  nextOf = lib.listToAttrs (
+    lib.zipListsWith (p: q: lib.nameValuePair p q) (lib.init providers) (lib.tail providers)
+  );
+  labs = lib.genAttrs providers labOf;
   derivedOf = p: labs.${p}.vars._nixlab.derived;
-  # The same DNS address and gateway with either: asserted, then used.
+  # The same DNS address and gateway with every provider: asserted, then used.
   server =
-    assert (derivedOf from).core.pihole.address == (derivedOf to).core.pihole.address;
+    assert lib.all (
+      p: (derivedOf p).core.pihole.address == (derivedOf from).core.pihole.address
+    ) providers;
     (derivedOf from).core.pihole.address;
   gateway = (derivedOf from).core.gateway.address;
   host = "whoami.${(derivedOf from).domain}";
@@ -59,10 +71,11 @@ let
   dig = name: "dig +short +time=2 +tries=1 @${server} ${name} A";
   # Each provider's service on the node (its NixOS module's).
   units = {
-    ${from} = "pihole-ftl.service";
-    ${to} = "blocky.service";
+    pihole = "pihole-ftl.service";
+    adguard = "adguardhome.service";
+    blocky = "blocky.service";
   };
-  other = p: if p == from then to else from;
+  otherUnitsOf = p: map (q: units.${q}) (lib.filter (q: q != p) providers);
 
   # The DNS server answers from the LAN: the app's name, the rest from the
   # upstream, and (blocking) Steven Black's list blocked. Pi-hole's blocking
@@ -77,8 +90,8 @@ let
         timeout = 300;
       }
       {
-        desc = "${other provider} is gone";
-        fail = "systemctl is-active ${units.${other provider}}";
+        desc = "the others are gone";
+        fail = lib.concatStringsSep " || " (map (u: "systemctl is-active ${u}") (otherUnitsOf provider));
       }
       {
         on = "visitor";
@@ -99,10 +112,10 @@ let
       waitUntil = "[ \"$(${dig listed})\" = 0.0.0.0 ]";
       timeout = 600;
     };
-  # Leaving Pi-hole, its state's mount (impermanence's bind mount) used to
-  # unmount while Pi-hole FTL was still stopping (busy, switch-to-configuration
-  # exit 4): modules/nixos/native/pihole's RequiresMountsFor now orders FTL's
-  # stop before the unmount, so the switch exits clean both ways.
+  # Leaving Pi-hole or AdGuard, its state's mount (impermanence's bind
+  # mount) must stay until its service has stopped: modules/nixos/native/
+  # pihole's and modules/nixos/native/adguard's RequiresMountsFor order
+  # that (stop before the unmount), so every switch here exits clean.
   switchTo = provider: system: [
     {
       desc = "the node switches to its system with ${provider}";
@@ -117,17 +130,65 @@ mkVmTest {
     {
       imports = [
         (vmNode labs.${from} "tmaster" { cores = 2; })
-        # The same machine with the other provider.
-        (alsoSystem {
-          option = "dns";
-          value = from;
-          lab = labs.${from};
-          to = {
-            value = to;
-            lab = labs.${to};
-          };
-          etc = to;
-        })
+        # The same machine with each other provider, built alongside it:
+        # one module (not alsoSystem per provider, which would set
+        # _module.args for the base lab more than once and conflict) that
+        # sets the base's args once, and makes an /etc/nixlab-test-<next>
+        # for the provider this system switches to next (nextOf).
+        (
+          { config, extendModules, ... }:
+          let
+            # Every provider with a next hop's own toplevel (nextOf),
+            # built back to front (blocky's, with none, first; adguard's,
+            # embedding blocky's own already-built one, next): each one's
+            # own extendModules call is always on this module's own base
+            # list (captured once, above, never on another provider's own
+            # extension of it - two mkForce definitions of the same
+            # _module.args, one from each, would conflict, "defined
+            # multiple times... expected to be unique", CI round 2's bug).
+            # A provider further down the chain is a plain value here
+            # (acc.${...}), not a further extendModules call from inside
+            # its own config: that's what would have nested one extension
+            # on top of another in the first place.
+            toplevelOf = lib.foldl' (
+              acc: q:
+              acc
+              // {
+                ${q} =
+                  (extendModules {
+                    modules = [
+                      {
+                        nixlabTest.dns = q;
+                        _module.args = lib.mapAttrs (_: lib.mkForce) (labs.${q}.specialArgsFor "tmaster");
+                      }
+                    ]
+                    ++ lib.optional (nextOf ? ${q}) {
+                      environment.etc."nixlab-test-${nextOf.${q}}".source = acc.${nextOf.${q}};
+                    };
+                  }).config.system.build.toplevel;
+              }
+            ) { } (lib.reverseList (lib.tail providers));
+          in
+          {
+            options.nixlabTest.dns = lib.mkOption {
+              type = lib.types.str;
+              default = from;
+            };
+            config = {
+              _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.${from}.specialArgsFor "tmaster");
+              # mkIf on the value, not a whole-attrset // on a condition
+              # read from `config` (CI round 4): this module is part of
+              # every provider's own module list too (extendModules keeps
+              # the base list, above), so without this, building any one
+              # of them would re-assert this same unconditional entry,
+              # recursing through toplevelOf all over again from inside
+              # its own build.
+              environment.etc."nixlab-test-${nextOf.${from}}" = lib.mkIf (config.nixlabTest.dns == from) {
+                source = toplevelOf.${nextOf.${from}};
+              };
+            };
+          }
+        )
       ];
       system.switch.enable = true;
       virtualisation.oci-containers.containers.whoami.imageFile = images.vm-native-app.whoami;
@@ -181,8 +242,16 @@ mkVmTest {
       ++ answers from false;
     }
     {
-      name = "${from} to ${to}";
-      steps = switchTo to "/etc/nixlab-test-${to}" ++ answers to true;
+      name = "${from} to ${lib.elemAt providers 1}";
+      steps =
+        switchTo (lib.elemAt providers 1) "/etc/nixlab-test-${lib.elemAt providers 1}"
+        ++ answers (lib.elemAt providers 1) true;
+    }
+    {
+      name = "${lib.elemAt providers 1} to ${lib.elemAt providers 2}";
+      steps =
+        switchTo (lib.elemAt providers 2) "/etc/nixlab-test-${lib.elemAt providers 2}"
+        ++ answers (lib.elemAt providers 2) true;
     }
     {
       name = "and back to ${from}";
@@ -191,6 +260,8 @@ mkVmTest {
   ];
 
   onFailure = [
-    "systemctl status ${units.${from}} ${units.${to}} --no-pager | tail -40; journalctl -u ${units.${from}} -u ${units.${to}} -u nixlab-pihole-blocklist --no-pager | tail -40"
+    "systemctl status ${lib.concatStringsSep " " (lib.attrValues units)} --no-pager | tail -40; systemctl list-dependencies adguardhome --no-pager; journalctl -u ${
+      lib.concatMapStringsSep " -u " (u: u) (lib.attrValues units)
+    } -u nixlab-pihole-blocklist --no-pager | tail -40; cat /var/lib/private/AdGuardHome/AdGuardHome.yaml 2>/dev/null; ${dig host}"
   ];
 }
