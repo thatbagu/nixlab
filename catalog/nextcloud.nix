@@ -1273,16 +1273,24 @@ in
                 fi
                 sleep 5
               done
+              # (The image's own way to drop to its user: gosu, su-exec
+              # in older ones.)
+              as_pg() {
+                if command -v gosu >/dev/null; then gosu postgres "$@"
+                elif command -v su-exec >/dev/null; then su-exec postgres "$@"
+                else setpriv --reuid=postgres --regid=postgres --init-groups "$@"
+                fi
+              }
               run=$(mktemp -d)
               chown postgres:postgres "$run"
               printf 'local all all trust\n' > "$run/hba.conf"
-              su-exec postgres pg_ctl -D "$d" -w -t 600 -l "$run/log" \
+              as_pg pg_ctl -D "$d" -w -t 600 -l "$run/log" \
                 -o "-c listen_addresses= -c unix_socket_directories=$run -c hba_file=$run/hba.conf" \
                 start || { cat "$run/log" >&2; exit 1; }
-              trap 'su-exec postgres pg_ctl -D "$d" -m fast -w stop >/dev/null || cat "$run/log" >&2' EXIT
+              trap 'as_pg pg_ctl -D "$d" -m fast -w stop >/dev/null || cat "$run/log" >&2' EXIT
               rm -rf "${files}/${dbDir}"
               mkdir -p "${files}/${dbDir}"
-              su-exec postgres pg_dump -h "$run" -U ${db.username} -d ${db.database} \
+              as_pg pg_dump -h "$run" -U ${db.username} -d ${db.database} \
                 --format=plain --no-owner --no-privileges > "${files}/${dbDir}/${dbSql}.partial"
               mv "${files}/${dbDir}/${dbSql}.partial" "${files}/${dbDir}/${dbSql}"
             fi
