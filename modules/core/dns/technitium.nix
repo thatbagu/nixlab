@@ -181,10 +181,32 @@ rec {
         exit 1
       fi
 
+      # Technitium's API answers every call with HTTP 200 (APIDOCS.md,
+      # "API Response Format"): curl -f only ever catches a transport or
+      # HTTP-level failure, never a rejected call (an unready DNS engine,
+      # a malformed field, an expired token) - that one's own "status"
+      # field is the only signal, and a caller silently going on past an
+      # "error" response (settings/set never actually applied, a record
+      # never actually added) is exactly how the DNS server ends up not
+      # answering at all. Checked here, once, for every call; a caller
+      # that means to tolerate a failure (zones/create against a zone
+      # that already exists) still wraps it in its own `|| true`.
       api() {
         path="$1"
         shift
-        curl -fsS -H "Authorization: Bearer $token" "$base$path" "$@"
+        # The `|| return 1` on this line (not plain `set -e`) is
+        # deliberate: callers that tolerate a failure (zones/create
+        # against a zone that already exists, the readiness retries
+        # below) wrap their own call in `|| true`, and a bare failing
+        # command substitution here would abort the whole script before
+        # any of them got the chance.
+        resp="$(curl -fsS -H "Authorization: Bearer $token" "$base$path" "$@")" || return 1
+        status="$(printf '%s' "$resp" | jq -r '.status // empty' 2>/dev/null || true)"
+        if [ "$status" != "ok" ]; then
+          echo "nixlab: Technitium's API $path: ''${status:-no status in response} ($resp)" >&2
+          return 1
+        fi
+        printf '%s' "$resp"
       }
 
       # The server's own settings: where its console listens, the DNS
@@ -200,6 +222,29 @@ rec {
         --data-urlencode "enableBlocking=true" \
         --data-urlencode "blockListUrls=${csv settings.blockListUrls}" \
         >/dev/null
+
+      # settings/set above just told Technitium's own DNS engine (not
+      # only the web/login API, already confirmed up above) to rebind its
+      # listener and reload its zone manager: on a server that's either
+      # still coming up for the first time or mid-rebind from that same
+      # call, the zone list below can come back without a "zones" field
+      # for a moment (a bare `.response.zones[]`, with none, is a jq
+      # error, "Cannot iterate over null"). Retried within the same kind
+      # of bound as the login above, rather than trusted on the first
+      # try; a fresh server always has its own built-in zones (localhost,
+      # the reverse zones), so a real, ready response is never empty.
+      zones=""
+      i=0
+      while [ "$i" -lt 60 ]; do
+        zones="$(api /api/zones/list 2>/dev/null | jq -c '.response.zones // empty' 2>/dev/null || true)"
+        [ -n "$zones" ] && break
+        i=$((i + 1))
+        sleep 1
+      done
+      if [ -z "$zones" ]; then
+        echo "nixlab: Technitium's zones API never came up" >&2
+        exit 1
+      fi
 
       # Every name the lab serves (dns.records): a Primary zone of its own
       # (flat, like AdGuard's rewrites and Blocky's customDNS), its A
@@ -217,9 +262,11 @@ rec {
       # A Primary zone nixlab no longer declares (vars.nix changed, or a
       # route went): removed, the same "declarative, nothing left behind"
       # model as AdGuard's full rewrite replacement. Never an internal zone
-      # (Technitium's own built-ins: localhost, the reverse zones).
+      # (Technitium's own built-ins: localhost, the reverse zones). Lists
+      # again (zone creation above can have added one that $zones, listed
+      # before it, wouldn't have yet).
       declared="$(printf '%s' "$records" | jq -r '.[].name')"
-      api /api/zones/list | jq -r '.response.zones[] | select(.internal==false and .type=="Primary") | .name' | \
+      api /api/zones/list | jq -r '.response.zones // [] | .[] | select(.internal==false and .type=="Primary") | .name' | \
       while IFS= read -r zone; do
         [ -z "$zone" ] && continue
         if printf '%s\n' "$declared" | grep -qxF "$zone"; then
