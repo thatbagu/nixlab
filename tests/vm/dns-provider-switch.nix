@@ -47,7 +47,12 @@ let
     "blocky"
   ];
   from = lib.head providers;
-  alsoProviders = lib.tail providers;
+  # The chain's hops, in order (pihole -> adguard, adguard -> blocky):
+  # each pair's `q` is the provider `p`'s own system must carry, as
+  # /etc/nixlab-test-<q>, to switch to it next (the chain's last switch,
+  # blocky back to pihole, reuses the first system's own saved closure
+  # instead, below: nothing carries a nixlab-test-pihole entry).
+  chainPairs = lib.zipListsWith (p: q: { inherit p q; }) (lib.init providers) (lib.tail providers);
   labs = lib.genAttrs providers labOf;
   derivedOf = p: labs.${p}.vars._nixlab.derived;
   # The same DNS address and gateway with every provider: asserted, then used.
@@ -141,24 +146,28 @@ mkVmTest {
               # whole-attrset // on a condition read from `config`: that
               # forces this module's own config to decide whether to
               # include it, before it's done being built (infinite
-              # recursion).
+              # recursion). Each pair's entry only builds on the system
+              # that switches to it next (chainPairs): every system in the
+              # chain then carries exactly the system it switches to, this
+              # entry's own build recursing the same way for its own next
+              # hop (bounded: the chain has no cycle, so this terminates).
               environment.etc = lib.listToAttrs (
                 map (
-                  p:
-                  lib.nameValuePair "nixlab-test-${p}" (
-                    lib.mkIf (config.nixlabTest.dns == from) {
+                  { p, q }:
+                  lib.nameValuePair "nixlab-test-${q}" (
+                    lib.mkIf (config.nixlabTest.dns == p) {
                       source =
                         (extendModules {
                           modules = [
                             {
-                              nixlabTest.dns = p;
-                              _module.args = lib.mapAttrs (_: lib.mkForce) (labs.${p}.specialArgsFor "tmaster");
+                              nixlabTest.dns = q;
+                              _module.args = lib.mapAttrs (_: lib.mkForce) (labs.${q}.specialArgsFor "tmaster");
                             }
                           ];
                         }).config.system.build.toplevel;
                     }
                   )
-                ) alsoProviders
+                ) chainPairs
               );
             };
           }
