@@ -72,7 +72,7 @@ Your home network.
 
 ## `dns`
 
-The lab's DNS server: which one runs (pihole.enable turns it on, pihole.node and piholeIp place it, whichever it is). More in the [guide](../choices.md#dns-provider-pi-hole-blocky-or-adguard-home).
+The lab's DNS server: which one runs (pihole.enable turns it on, pihole.node and piholeIp place it, whichever it is). More in the [guide](../choices.md#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server).
 
 - **`dns.provider`**: Which DNS server: Pi-hole or AdGuard Home (a web UI, query log, routed names from ExternalDNS on Kubernetes) or Blocky (lighter, stateless, no UI: every name from the render) or Technitium DNS Server (a web UI and query log too, configured entirely through its own HTTP API). All four serve your routes, block Steven Black's list and forward the rest to upstreamDns. Switching is config only: edits made in Pi-hole's, AdGuard's or Technitium's UI and their query log don't carry over (docs/choices.md, DNS provider). See modules/core/dns/.
   <br>*one of "adguard", "blocky", "pihole"*, default `"pihole"`
