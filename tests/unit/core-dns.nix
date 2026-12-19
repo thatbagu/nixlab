@@ -48,6 +48,16 @@ let
       };
     }
   );
+  # The same two machines with Technitium DNS Server, natively and on
+  # Kubernetes.
+  technitium = twins (
+    lib.recursiveUpdate variants.no-kubernetes-multi {
+      overrides = {
+        pihole.enable = true;
+        dns.provider = "technitium";
+      };
+    }
+  );
   impls = coreDns.implementations;
 
   pairs = {
@@ -455,6 +465,170 @@ let
         ]
       ) "AdGuard Home takes upstreamDns' <address>#<port> as <address>:<port>")
     ];
+
+  # Technitium DNS Server: what it's given, from the render, and from its
+  # settings -> API mapping directly (it has no config file or rendered
+  # object to read the mapping back from: core/dns/technitium.nix's
+  # `settings` and `applyScript` are the mapping, so these check them as
+  # functions too).
+  technitiumName = (dnsOf technitium.kube).provider;
+  technitiumProvider = coreDns.providers.${technitiumName};
+  technitiumContainers =
+    (object technitium.kube technitiumName "Deployment" technitiumName).spec.template.spec.containers;
+  technitiumMainContainer = lib.findFirst (c: c.name == technitiumName) null technitiumContainers;
+  technitiumApplyContainer = lib.findFirst (c: c.name == "apply") null technitiumContainers;
+
+  technitiumChecks =
+    let
+      tk = dnsOf technitium.kube;
+      tn = dnsOf technitium.native;
+      pk = dnsOf multi.kube;
+      gateway = technitium.kube.vars._nixlab.derived.ipPools.nginxExternal;
+      svc = proto: object technitium.kube technitiumName "Service" "${technitiumName}-dns-${proto}";
+      secretOf = s: "${s.namespace}/${s.name}";
+      # The mapping itself, called directly with a made-up ad list (not
+      # read back from any rendered object: Technitium has none).
+      testSettings = technitiumProvider.settings {
+        dns = tn;
+        lists = [ "file:///fake/hosts" ];
+        webAddress = "127.0.0.1";
+        httpPort = technitiumProvider.ports.http;
+        dnsEndpoint = "0.0.0.0:53,[::]:53";
+      };
+      testScript = technitiumProvider.applyScript testSettings;
+    in
+    [
+      (is (
+        !tk.recordsFromRoutes
+        && !tn.recordsFromRoutes
+        && tk.externalDns == null
+        && tk.recordsCleanup == null
+        && tk.provider == technitium.kube.vars.dns.provider
+      ) "Technitium DNS Server: every name from the render, on both runtimes (no ExternalDNS)")
+      (is (
+        tn.records == (dnsOf multiNative).records && tn.server == (dnsOf multiNative).server
+      ) "Technitium DNS Server natively: the records Pi-hole has natively, at the same address")
+      (is (byHost tk.routes == byHost pk.routes && tk.server == pk.server && tk.vpnDns == pk.vpnDns)
+        "Technitium DNS Server on Kubernetes: the routes Pi-hole's ExternalDNS publishes, at the same address, for VPN clients too"
+      )
+      (is
+        (
+          lib.sort lib.lessThan (map (r: r.name) tk.records) == lib.sort lib.lessThan (
+            lib.concatMap (r: r.hosts) (lib.filter (r: r.exposure != "vpn") tk.routes) ++ tk.vpnOnly
+          )
+          && lib.all (
+            r: r.address == (if lib.elem r.name tk.vpnOnly then tk.vpnAddress else gateway)
+          ) tk.records
+        )
+        "Technitium DNS Server on Kubernetes: every routed name a record at the gateway's address, the VPN-only ones at the VPN's"
+      )
+      (is (
+        tk.upstreams == pk.upstreams && tk.blocklists == pk.blocklists && tn.blocklists == tk.blocklists
+      ) "Technitium DNS Server: the same upstream and ad lists as Pi-hole")
+      # The settings -> API mapping: `settings` carries the records and
+      # the upstream (converted the same way Blocky's and AdGuard's are)
+      # and the lists it's given, and `applyScript` declares every one of
+      # them to Technitium's own API (there's no config file or ConfigMap
+      # to read this back from, unlike Blocky's and AdGuard's: these check
+      # the mapping functions directly).
+      (is
+        (
+          testSettings.forwarders == map technitiumProvider.upstream tn.upstreams
+          && testSettings.blockListUrls == [ "file:///fake/hosts" ]
+          && testSettings.records == tn.records
+          && testSettings.webServiceLocalAddresses == "127.0.0.1"
+          && testSettings.webServiceHttpPort == technitiumProvider.ports.http
+          && testSettings.dnsServerLocalEndPoints == "0.0.0.0:53,[::]:53"
+        )
+        "Technitium DNS Server: settings carries the records, the converted upstream and the lists it's given"
+      )
+      (is
+        (
+          lib.hasInfix "forwarders=${lib.concatStringsSep "," testSettings.forwarders}" testScript
+          && lib.hasInfix "blockListUrls=file:///fake/hosts" testScript
+          && lib.hasInfix "webServiceLocalAddresses=127.0.0.1" testScript
+          && lib.hasInfix "dnsServerLocalEndPoints=0.0.0.0:53,[::]:53" testScript
+          && lib.hasInfix "/api/user/login" testScript
+          && lib.hasInfix "/api/settings/set" testScript
+          && lib.hasInfix "/api/zones/create" testScript
+          && lib.hasInfix "/api/zones/records/add" testScript
+          && lib.hasInfix "/api/zones/delete" testScript
+          && lib.hasInfix "NIXLAB_TECHNITIUM_PASSWORD_FILE" testScript
+        )
+        "Technitium DNS Server: the apply script declares every setting and record through its own HTTP API"
+      )
+      (is (
+        map technitiumProvider.upstream [
+          "192.168.1.1"
+          "127.0.0.2#5399"
+          "fd00::1#53"
+        ] == [
+          "192.168.1.1"
+          "127.0.0.2:5399"
+          "[fd00::1]:53"
+        ]
+      ) "Technitium DNS Server takes upstreamDns' <address>#<port> as <address>:<port>")
+      (is
+        (
+          (svc "udp").spec.loadBalancerIP == pk.server
+          && (svc "tcp").spec.loadBalancerIP == pk.server
+          && (chartValues multi.kube).serviceDns.loadBalancerIP == pk.server
+          &&
+            lib.all
+              (
+                proto:
+                lib.all (
+                  p: p.port == technitiumProvider.ports.dns && p.targetPort == technitiumProvider.ports.podDns
+                ) (svc proto).spec.ports
+              )
+              [
+                "udp"
+                "tcp"
+              ]
+        )
+        "Technitium DNS Server on Kubernetes: DNS at the address Pi-hole's Service has (piholeIp), on the DNS port"
+      )
+      (is
+        (
+          object technitium.kube technitiumName "Deployment" technitiumName != null
+          && technitiumMainContainer != null
+          && technitiumApplyContainer != null
+          && technitiumMainContainer.securityContext.capabilities.drop == [ "ALL" ]
+          && technitiumMainContainer.securityContext.capabilities.add == [ "NET_BIND_SERVICE" ]
+          && technitiumApplyContainer.securityContext.capabilities.drop == [ "ALL" ]
+          && !(technitiumApplyContainer.securityContext ? capabilities.add)
+          && !(hasApp technitium.kube pk.provider)
+          && !(hasApp technitium.kube "externaldns-${pk.externalDns.provider}")
+          && hasApp multi.kube pk.provider
+          && hasApp multi.kube "externaldns-${pk.externalDns.provider}"
+          && !(hasApp multi.kube technitiumName)
+        )
+        "the provider picks what's rendered: Technitium's Deployment, with its apply sidecar - dropping every capability it can, adding back only the one its main container proves it needs"
+      )
+      (is (
+        tk.adminSecret != null
+        && tn.adminSecret != null
+        && tk.adminSecret == tn.adminSecret
+        && lib.elem (secretOf tk.adminSecret) (declared technitium.kube)
+        && lib.elem (secretOf tn.adminSecret) (declared technitium.native)
+        && !(lib.elem "${multi.kube.vars._nixlab.derived.namespaces.dns}/${pk.externalDns.secret.name}" (
+          declared technitium.kube
+        ))
+      ) "Technitium DNS Server has its own admin Secret, on both runtimes, like AdGuard's")
+      (is
+        (
+          (master technitium.native).services.technitium-dns-server.enable
+          && !(master technitium.native).services.pihole-ftl.enable
+          && !(master technitium.native).services.blocky.enable
+          && !(master technitium.native).services.adguardhome.enable
+          && (master multiNative).services.pihole-ftl.enable
+          && !(master multiNative).services.technitium-dns-server.enable
+          && lib.elem technitiumProvider.ports.dns (master technitium.native)
+          .networking.firewall.allowedUDPPorts
+        )
+        "natively, the provider picks the service: Technitium DNS Server or Pi-hole FTL (and not Blocky's or AdGuard's), never more than one"
+      )
+    ];
 in
 {
   core-dns = expect "core-dns" (
@@ -486,11 +660,14 @@ in
           blocky.native
           adguard.kube
           adguard.native
+          technitium.kube
+          technitium.native
         ]
       ) "the runtime and dns.provider pick the implementation")
     ]
     ++ blockyChecks
     ++ adguardChecks
+    ++ technitiumChecks
     ++ [
       # The interface's values for a few labs.
       (is

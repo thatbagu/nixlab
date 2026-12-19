@@ -1,8 +1,9 @@
 # NixOS VM test of switching the lab's DNS server (vars.nix dns.provider)
-# without Kubernetes: Pi-hole, then AdGuard Home, then Blocky, then Pi-hole
-# again, on one machine with a native app behind the gateway and a device
-# on the LAN. Each switch is what deploying the edited vars.nix does: the
-# node switches to its new system. Checks that, each time, by itself:
+# without Kubernetes: Pi-hole, then AdGuard Home, then Blocky, then
+# Technitium DNS Server, then Pi-hole again, on one machine with a native
+# app behind the gateway and a device on the LAN. Each switch is what
+# deploying the edited vars.nix does: the node switches to its new system.
+# Checks that, each time, by itself:
 # - the device still resolves the app's name at the same address (the
 #   node's: pihole.node), to the gateway, and the rest from the upstream
 # - the old server (both of them) is gone and the new one blocks Steven
@@ -40,18 +41,20 @@ let
       extraAppModules = [ (whoamiNative { }) ];
     };
   # The chain: Pi-hole (the one the node boots with), to AdGuard, to
-  # Blocky, and back to Pi-hole.
+  # Blocky, to Technitium, and back to Pi-hole.
   providers = [
     "pihole"
     "adguard"
     "blocky"
+    "technitium"
   ];
   from = lib.head providers;
-  # Each provider's own next hop (pihole -> adguard, adguard -> blocky):
-  # the provider a system must carry, as /etc/nixlab-test-<next>, to
-  # switch to it (the chain's last switch, blocky back to pihole, reuses
-  # the first system's own saved closure instead, below: blocky has no
-  # entry here, and nothing carries a nixlab-test-pihole one).
+  # Each provider's own next hop (pihole -> adguard, adguard -> blocky,
+  # blocky -> technitium): the provider a system must carry, as
+  # /etc/nixlab-test-<next>, to switch to it (the chain's last switch,
+  # technitium back to pihole, reuses the first system's own saved closure
+  # instead, below: technitium has no entry here, and nothing carries a
+  # nixlab-test-pihole one).
   nextOf = lib.listToAttrs (
     lib.zipListsWith (p: q: lib.nameValuePair p q) (lib.init providers) (lib.tail providers)
   );
@@ -74,6 +77,7 @@ let
     pihole = "pihole-ftl.service";
     adguard = "adguardhome.service";
     blocky = "blocky.service";
+    technitium = "technitium-dns-server.service";
   };
   otherUnitsOf = p: map (q: units.${q}) (lib.filter (q: q != p) providers);
 
@@ -241,18 +245,16 @@ mkVmTest {
       ]
       ++ answers from false;
     }
-    {
-      name = "${from} to ${lib.elemAt providers 1}";
-      steps =
-        switchTo (lib.elemAt providers 1) "/etc/nixlab-test-${lib.elemAt providers 1}"
-        ++ answers (lib.elemAt providers 1) true;
-    }
-    {
-      name = "${lib.elemAt providers 1} to ${lib.elemAt providers 2}";
-      steps =
-        switchTo (lib.elemAt providers 2) "/etc/nixlab-test-${lib.elemAt providers 2}"
-        ++ answers (lib.elemAt providers 2) true;
-    }
+  ]
+  # Every switch down the chain (pihole -> adguard -> blocky ->
+  # technitium): each hop's own name, built from its own position and the
+  # one before it (lib.tail providers, so this extends to however many
+  # providers the chain has without naming them here).
+  ++ lib.imap0 (i: p: {
+    name = "${lib.elemAt providers i} to ${p}";
+    steps = switchTo p "/etc/nixlab-test-${p}" ++ answers p true;
+  }) (lib.tail providers)
+  ++ [
     {
       name = "and back to ${from}";
       steps = switchTo from "$(cat /tmp/${from}-system)" ++ answers from false;

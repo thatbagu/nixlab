@@ -249,6 +249,12 @@ in
   # (tests/vm/dns-adguard-native.nix).
   vm-dns-adguard = callTest ./dns-adguard.nix { };
   vm-dns-adguard-native = callTest ./dns-adguard-native.nix { };
+  # NixOS VM test: Technitium DNS Server as the lab's DNS
+  # (dns.provider = "technitium"), on Kubernetes
+  # (tests/vm/dns-technitium.nix) and natively
+  # (tests/vm/dns-technitium-native.nix).
+  vm-dns-technitium = callTest ./dns-technitium.nix { };
+  vm-dns-technitium-native = callTest ./dns-technitium-native.nix { };
   vm-dns-provider-switch = callTest ./dns-provider-switch.nix { };
   # NixOS VM test: monitoring on the real master, alerts delivered to a
   # stand-in webhook (tests/vm/monitoring.nix).

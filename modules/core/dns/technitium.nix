@@ -1,0 +1,233 @@
+# Technitium DNS Server (dns.provider = "technitium"): a web UI, query log
+# and DHCP-capable authoritative server like AdGuard's and Pi-hole's, but
+# configured entirely through its own HTTP API (it has no config file of
+# its own to render): a oneshot step after every start (natively
+# ExecStartPost on technitium-dns-server.service, on Kubernetes a sidecar
+# in the same pod) logs in as its admin user and calls the API to converge
+# it to the lab's settings - the same script on both runtimes
+# (applyScript below; modules/nixos/native/technitium,
+# modules/k8s/platform/dns/technitium.nix). Every name the lab serves
+# becomes its own Primary zone with one A record (flat, the same shape as
+# AdGuard's rewrites and Blocky's customDNS); any Primary zone the script
+# doesn't recognize from the render is deleted, so a change in vars.nix
+# converges fully, and a UI edit outside it (an extra zone, a changed
+# record, a forwarder, a block list) is undone at the next apply, same as
+# AdGuard's own UI edits don't survive its next deploy. On each runtime
+# (over kubernetes.nix's and native.nix's fields):
+#   kubernetes  a Deployment (one replica: its config dir is a volume, like
+#               AdGuard's work dir) and a sidecar container running the
+#               apply script against its own pod-local API (modules/k8s/
+#               platform/dns/technitium.nix)
+#   native      nixpkgs' services.technitium-dns-server on pihole.node
+#               (modules/nixos/native/technitium)
+{ lib }:
+
+rec {
+  title = "Technitium DNS Server";
+  # (No Helm chart, no overrides.<app> of its own.)
+  overrides = [ ];
+  # Its admin password: the same Secret shape as AdGuard's and Pi-hole's,
+  # generated as plain text (nixlab secrets get reads it, to log in). Unlike
+  # AdGuard's, it's never hashed or templated into a config file: it's read
+  # as is, by the DNS server itself on its first start
+  # (DNS_SERVER_ADMIN_PASSWORD_FILE, below) and by the apply script's own
+  # login call on every start (modules/nixos/native/technitium,
+  # modules/k8s/platform/dns/technitium.nix): both read the same file,
+  # never the plain value at eval time.
+  adminSecret = derived: {
+    namespace = derived.namespaces.technitium;
+    name = "technitium-admin";
+    key = "password";
+    value = "technitium_admin_password";
+  };
+
+  kubernetes = none // {
+    name = "Technitium DNS Server on Kubernetes (every name from the render)";
+    # Its web UI, routed by the gateway (http://technitium.home,
+    # http://technitium.test) and in its own hosts file, behind nixlab's
+    # login (modules/k8s/platform/dns/technitium.nix): it's an admin tool,
+    # like AdGuard's.
+    selfNames = derived: [
+      "technitium.home"
+      "technitium.test"
+      "technitium.${derived.domain}"
+    ];
+    # Its config dir (zones, block lists, query log, stats): a volume,
+    # backed up per app.
+    backupClaim = derived: {
+      namespace = derived.namespaces.technitium;
+      claim = "technitium-work";
+    };
+  };
+  native = none // {
+    name = "Technitium DNS Server natively (every name from the render)";
+    # (No web UI route natively, as AdGuard's and Pi-hole's aren't.)
+    selfNames = _: [ ];
+    # (Its state is the node's: /persist.)
+    backupClaim = _: null;
+  };
+  # Every name from its config, on both runtimes: no ExternalDNS, so no
+  # records left behind to clean up; no Prometheus endpoint of its own
+  # (nixpkgs has no exporter to pin, and faking one isn't worth it, the
+  # same call as AdGuard's and Blocky's lack of one).
+  none = {
+    recordsFromRoutes = false;
+    externalDns = _: null;
+    recordsCleanup = _: null;
+    metrics = null;
+  };
+
+  # Where it listens: DNS (natively 53, its own default; in its pod a port
+  # a user may open, the Service maps 53 to it, as AdGuard's and Blocky's
+  # pods do) and HTTP (its web console and API, also 5380 by default).
+  ports = {
+    dns = 53;
+    podDns = 1053;
+    http = 5380;
+  };
+
+  # upstreamDns and Technitium's own forwarder address format both take a
+  # plain "<address>:<port>" (Pi-hole's and dnsmasq's "<address>#<port>"
+  # way, which upstreamDns accepts, with an IPv6 address in brackets): the
+  # same conversion as Blocky's and AdGuard's.
+  upstream =
+    s:
+    let
+      m = builtins.match "(.+)#([0-9]+)" s;
+      address = lib.head m;
+    in
+    if m == null then
+      s
+    else
+      "${if lib.hasInfix ":" address then "[${address}]" else address}:${lib.last m}";
+
+  # The desired state the apply script converges Technitium to (not a
+  # config file: it has none, see this file's header). lists: where each
+  # of dns.blocklists is read from, resolved by the caller the same way
+  # Blocky's and AdGuard's `lists` are (a file:// path to nixpkgs' copy
+  # natively - Technitium's block list zone manager reads a file:// list
+  # straight off disk, the same hosts-file format as its http(s)
+  # downloads - or the URL itself in the cluster); webAddress: where its
+  # web console (and API) listens, "0.0.0.0" in the cluster (behind its
+  # own Service, as AdGuard's httpAddress is in the cluster) or "127.0.0.1"
+  # natively (on the node only, as Blocky's API and AdGuard's console are
+  # natively); dnsEndpoint: its DNS protocol's own bind address and port
+  # ("address:port", one or several comma separated) - always given
+  # explicitly, so the apply script always declares it: Technitium's own
+  # default (0.0.0.0:53,[::]:53) natively, the pod's unprivileged podDns in
+  # the cluster.
+  settings =
+    {
+      dns,
+      lists,
+      webAddress,
+      httpPort,
+      dnsEndpoint,
+    }:
+    {
+      inherit (dns) records;
+      forwarders = map upstream dns.upstreams;
+      blockListUrls = lists;
+      webServiceLocalAddresses = webAddress;
+      webServiceHttpPort = httpPort;
+      dnsServerLocalEndPoints = dnsEndpoint;
+    };
+
+  # The oneshot step that converges Technitium to `settings` above, through
+  # its own HTTP API (this file's header): the exact same script text,
+  # natively (ExecStartPost, modules/nixos/native/technitium) and on
+  # Kubernetes (a sidecar container sharing the pod's network namespace,
+  # modules/k8s/platform/dns/technitium.nix) - both reach it the same way
+  # (127.0.0.1, its web console's own port, never remapped: unlike the DNS
+  # port, it isn't privileged). Everything that differs between the two
+  # runtimes is supplied from outside the script: `settings` above
+  # (Nix-rendered into it here, as Blocky's and AdGuard's own settings are
+  # rendered into their config), and $NIXLAB_TECHNITIUM_PASSWORD_FILE
+  # (its environment, set by the caller) - a path readable by whichever
+  # process runs this (natively LoadCredential's $CREDENTIALS_DIRECTORY,
+  # on Kubernetes the admin Secret mounted as a file) holding the admin
+  # password in plain text, the same file Technitium itself reads at its
+  # own first start (DNS_SERVER_ADMIN_PASSWORD_FILE): the password is
+  # never a Nix value here, so it's never in the Nix store or git. Needs
+  # curl and jq on $PATH (native: systemd.services.<unit>.path;
+  # Kubernetes: nixlab.images.curl-jq, the same image ddns.nix runs its
+  # own script in).
+  applyScript =
+    settings:
+    let
+      csv = xs: lib.concatStringsSep "," xs;
+      recordsJson = builtins.toJSON settings.records;
+    in
+    ''
+      set -eu
+
+      base="http://127.0.0.1:${toString settings.webServiceHttpPort}"
+      pass="$(cat "$NIXLAB_TECHNITIUM_PASSWORD_FILE")"
+
+      # The DNS server has just started: its web service may not be up yet.
+      # Each try logs in fresh (Technitium has no "am I up" call that needs
+      # no auth besides this one).
+      token=""
+      i=0
+      while [ "$i" -lt 60 ]; do
+        resp="$(curl -fsS --data-urlencode "user=admin" --data-urlencode "pass=$pass" --data-urlencode includeInfo=false "$base/api/user/login" 2>/dev/null || true)"
+        token="$(printf '%s' "$resp" | jq -r '.token // empty' 2>/dev/null || true)"
+        [ -n "$token" ] && break
+        i=$((i + 1))
+        sleep 1
+      done
+      if [ -z "$token" ]; then
+        echo "nixlab: Technitium's API never answered a login" >&2
+        exit 1
+      fi
+
+      api() {
+        path="$1"
+        shift
+        curl -fsS -H "Authorization: Bearer $token" "$base$path" "$@"
+      }
+
+      # The server's own settings: where its console listens, the DNS
+      # port in the pod (Technitium's own default natively), the upstream
+      # and the ad lists (a comma separated list of forwarders or URLs:
+      # dns.upstreams and dns.blocklists are never empty in nixlab today).
+      api /api/settings/set \
+        --data-urlencode "webServiceLocalAddresses=${settings.webServiceLocalAddresses}" \
+        --data-urlencode "webServiceHttpPort=${toString settings.webServiceHttpPort}" \
+        --data-urlencode "dnsServerLocalEndPoints=${settings.dnsServerLocalEndPoints}" \
+        --data-urlencode "forwarders=${csv settings.forwarders}" \
+        --data-urlencode "forwarderProtocol=Udp" \
+        --data-urlencode "enableBlocking=true" \
+        --data-urlencode "blockListUrls=${csv settings.blockListUrls}" \
+        >/dev/null
+
+      # Every name the lab serves (dns.records): a Primary zone of its own
+      # (flat, like AdGuard's rewrites and Blocky's customDNS), its A
+      # record overwritten every time (idempotent: re-running converges,
+      # and recreates one that's missing).
+      records=${lib.escapeShellArg recordsJson}
+      printf '%s' "$records" | jq -c '.[]' | while IFS= read -r rec; do
+        name="$(printf '%s' "$rec" | jq -r .name)"
+        address="$(printf '%s' "$rec" | jq -r .address)"
+        api /api/zones/create --data-urlencode "zone=$name" --data-urlencode "type=Primary" >/dev/null 2>&1 || true
+        api /api/zones/records/add --data-urlencode "domain=$name" --data-urlencode "zone=$name" \
+          --data-urlencode "type=A" --data-urlencode "ipAddress=$address" --data-urlencode overwrite=true >/dev/null
+      done
+
+      # A Primary zone nixlab no longer declares (vars.nix changed, or a
+      # route went): removed, the same "declarative, nothing left behind"
+      # model as AdGuard's full rewrite replacement. Never an internal zone
+      # (Technitium's own built-ins: localhost, the reverse zones).
+      declared="$(printf '%s' "$records" | jq -r '.[].name')"
+      api /api/zones/list | jq -r '.response.zones[] | select(.internal==false and .type=="Primary") | .name' | \
+      while IFS= read -r zone; do
+        [ -z "$zone" ] && continue
+        if printf '%s\n' "$declared" | grep -qxF "$zone"; then
+          continue
+        fi
+        api /api/zones/delete --data-urlencode "zone=$zone" >/dev/null
+      done
+
+      api /api/user/logout >/dev/null 2>&1 || true
+    '';
+}
