@@ -162,10 +162,13 @@ rec {
   # A handed-over volume as the script takes it (modules/apps/handover
   # script): its data directory here (dirOf its native path, its subPath
   # in it), what its snapshot leaves out (here: on the way to Kubernetes),
-  # whether it's converted, its volume's name (the hooks' VOLUME_<NAME>).
+  # whether it's converted, its volume's name (the hooks' VOLUME_<NAME>),
+  # and whether it's native only (local: never snapshotted, its content
+  # carried by the app's hooks).
   handoverPath = e: dirOf: p: {
     dir = h.under (dirOf p.native) p.subPath.native;
     inherit (p) repo convert volume;
+    local = !(h.onKube p);
     exclude =
       p.exclude
       ++ lib.optionals p.convert (h.convertFor e.convert (h.pairOn "native" true e.kubeForm)).exclude;

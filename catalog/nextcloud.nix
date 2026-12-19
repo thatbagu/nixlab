@@ -20,6 +20,141 @@ let
   # off the version everywhere else (nixpkgs', parity's) so the two stay
   # comparable.
   flavor = "apache";
+
+  # The chart's own database (nixlab.database, next to the chart:
+  # modules/apps/catalog.nix): the chart's externalDatabase, its ops
+  # sidecar's environment, and its handover hooks' (libpq's PG* variables,
+  # the password from its Secret: hooks.envFrom).
+  db = {
+    name = "nextcloud-db";
+    namespace = "nextcloud";
+    username = "nextcloud";
+    database = "nextcloud";
+  };
+  dbHost = "${db.name}.${db.namespace}.svc.cluster.local";
+  # Where its files are: natively (the NixOS module's datadir, its
+  # default), and in the chart's pod (the official image's web root; its
+  # claim holds the chart's subPaths of it, html/, config/, data/,
+  # custom_apps/, themes/, tmp/ and root/: the chart's
+  # templates/deployment.yaml).
+  nativeDir = "/var/lib/nextcloud";
+  chartDir = "/var/www/html";
+  # Natively, its database's dumps (nextcloud-dump, nextcloud-final-dump)
+  # and what's there: the latest dump; the mark that it's the one taken
+  # as Nextcloud last stopped (none while it runs); a database handed
+  # over from the chart, as SQL, for nextcloud-restore to load.
+  dumpsDir = "/var/lib/nextcloud-dumps";
+  dumpFile = "nextcloud.dump";
+  stoppedMark = "stopped";
+  handoverSql = "handover.sql";
+  # The session settings a release's pg_dump writes at the top of a plain
+  # dump that older servers don't have (an "unrecognized configuration
+  # parameter" error), by the PostgreSQL release that added them: left out
+  # when a newer release's dump loads into an older server (the native
+  # side's, from the chart's: nextcloud-restore), and only then. Harmless
+  # there: they only set the restore session's own limits.
+  dumpSettingsSince = {
+    "17" = [ "transaction_timeout" ];
+  };
+  # In its files' volume, at its top (beside Nextcloud's own directories,
+  # none of which is this): its database on its way across a switch to
+  # or from the chart (the handover's hooks put it there and take it); in
+  # config/, the mark that its data just came across, by any switch
+  # (Nextcloud's own steps after a switch look for it:
+  # nextcloud-handover-config and nextcloud-restored natively and in its
+  # NixOS image, the ops sidecar on the chart).
+  dbDir = ".nixlab-db";
+  dbSql = "nextcloud.sql";
+  # (Holding the form it came from, the hooks' $FROM: "native",
+  # "nixos-image", or the chart's, chartForm.)
+  handedMark = ".nixlab-handover";
+  # The chart's form, as a switch names it (the hooks' $FROM and $TO).
+  chartForm = "chart";
+  # The config.php keys each side's own configuration sets (natively the
+  # NixOS module's override.config.php and nextcloud-handover-config; on
+  # the chart its environment and config snippets): a switch between the
+  # two drops them from config.php (which Nextcloud writes its whole
+  # merged configuration to, the other side's included), then the side
+  # it reaches sets its own. The rest (its instance id, secret, salt,
+  # version, your own settings) goes along.
+  sideKeys = [
+    "apps_paths"
+    "datadirectory"
+    "dbhost"
+    "dbport"
+    "dbname"
+    "dbuser"
+    "dbpassword"
+    "trusted_domains"
+    "trusted_proxies"
+    "overwriteprotocol"
+    "overwritehost"
+    "overwritewebroot"
+    "overwritecondaddr"
+    "overwrite.cli.url"
+    "htaccess.RewriteBase"
+    "memcache.local"
+    "memcache.distributed"
+    "memcache.locking"
+    "redis"
+    "log_type"
+    "logfile"
+    "syslog_tag"
+    "default_certificates_bundle_path"
+    "allow_local_remote_servers"
+    "maintenance_window_start"
+  ];
+  # config.php rewritten for the side it's on now: php <it> <config.php>
+  # <JSON { drop = [ keys ]; set = { key = value; }; }> (written whole,
+  # then put in its place).
+  rewriteConfig = ''
+    <?php
+    $file = $argv[1];
+    $change = json_decode($argv[2], true);
+    $CONFIG = [];
+    require $file;
+    foreach ($change['drop'] as $key) {
+      unset($CONFIG[$key]);
+    }
+    $CONFIG = array_merge($CONFIG, $change['set']);
+    $tmp = $file . '.nixlab-tmp';
+    file_put_contents($tmp, "<?php\n\$CONFIG = " . var_export($CONFIG, true) . ";\n");
+    chmod($tmp, 0640);
+    rename($tmp, $file);
+  '';
+  # On the chart, what its own install writes to config.php but a switch
+  # from the native side brings no install for: its database and host,
+  # read from the chart's own environment (a snippet Nextcloud merges over
+  # config.php, so a new database password applies too).
+  chartConfig = ''
+    <?php
+    // nixlab (catalog/nextcloud.nix): Nextcloud came over from its NixOS
+    // form, so the chart's install never wrote these. From the chart's
+    // own environment.
+    $CONFIG = [
+      'dbtype' => 'pgsql',
+      'dbhost' => getenv('POSTGRES_HOST'),
+      'dbname' => getenv('POSTGRES_DB'),
+      'dbuser' => getenv('POSTGRES_USER'),
+      'dbpassword' => getenv('POSTGRES_PASSWORD'),
+      'datadirectory' => getenv('NEXTCLOUD_DATA_DIR'),
+      'trusted_domains' => array_values(array_filter(explode(' ', (string) getenv('NEXTCLOUD_TRUSTED_DOMAINS')))),
+    ];
+  '';
+  chartConfigFile = "nixlab-chart.config.php";
+  # A directory's entries moved into another (merged: an entry already
+  # there is replaced), then the directory removed. (POSIX sh.)
+  moveInto = from: to: ''
+    if [ -d ${from} ]; then
+      mkdir -p ${to}
+      for f in ${from}/* ${from}/.[!.]* ${from}/..?*; do
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        rm -rf "${to}/''${f##*/}"
+        mv "$f" ${to}/
+      done
+      rm -rf ${from}
+    fi
+  '';
 in
 {
   # nixpkgs' nextcloud33 is the source of truth: the image's tag is its
@@ -42,8 +177,8 @@ in
     # Its Kubernetes side is opt-in (apps.nextcloud.kubernetesSide =
     # "chart", below): a NixOS image stays the default and the fallback
     # (apps.nextcloud.nixosImage) until the chart's parity with the native
-    # side is proven in real use. move.enable = false (catalog/handover/
-    # nextcloud.nix): switching to the chart is a fresh install.
+    # side is proven in real use. A runtime switch between the native
+    # side and the chart carries its data, converted (handover below).
     kubernetesOptIn = true;
     # Single sign-on (sso.enable): "Log in with VPN" on the login page
     # (user_oidc, set up by nextcloud-sso). With and without index.php:
@@ -52,8 +187,8 @@ in
     # path its dumps are in (restored first, with --as-of), and the request
     # its restore unit acts on at the next start.
     dbRestore = {
-      dumps = "/var/lib/nextcloud-dumps";
-      request = "/var/lib/nextcloud-dumps/restore";
+      dumps = dumpsDir;
+      request = "${dumpsDir}/restore";
       # Natively, the units stopped then started for it (on Kubernetes the
       # pod restarts): the restore runs before Nextcloud's setup.
       native = {
@@ -95,46 +230,57 @@ in
         Its Kubernetes side, when it runs there: the default, "nixosImage"
         (its NixOS configuration, as every entry without a Kubernetes side
         of its own), or "chart" (the official nextcloud/helm chart,
-        opt-in: not proven enough yet to be the default). Switching to the
-        chart is a fresh install (move.enable = false): refused while
-        Nextcloud has data on the side you're switching from, unless
-        apps.nextcloud.fresh = true.
+        opt-in: not proven enough yet to be the default). A runtime switch
+        between the native side and the chart carries its data: its files
+        converted between the two layouts, its database as a dump
+        (docs/nextcloud.md). Changing this setting while Nextcloud runs on
+        Kubernetes isn't a runtime switch: go through native.
       '';
     };
   };
   # Its data. (Named as its volumes were before volumes had names: their
-  # claims and backups keep theirs.) The chart's own layout differs
-  # enough (one volume, no local database) that it gets its own list,
-  # only when it's the one actually running (app.kubernetesSide takes its
-  # default, "nixosImage", everywhere else: the catalog page, a lab that
-  # hasn't opted in).
+  # claims and backups keep theirs.) Natively and as its NixOS image, the
+  # same three volumes at the same paths. With the chart as its Kubernetes
+  # side (app.kubernetesSide takes its default, "nixosImage", everywhere
+  # else: the catalog page, a lab that hasn't opted in), the chart has
+  # one of them, its files (at the chart's web root, laid out its way:
+  # convert below), and no local PostgreSQL: the database's and its
+  # dumps' volumes are native only (kubernetes = null). A switch between
+  # the two never snapshots those; its hooks carry the database across
+  # instead (handover below), as a dump in the files' volume, into the
+  # chart's own database (nixlab.database) or out of it.
   volumes =
     app:
-    if app.runtime == "kubernetes" && (app.kubernetesSide or "nixosImage") == "chart" then
-      {
-        var-lib-nextcloud = {
-          size = app.dataSize;
-          kubernetes = "/var/www/html";
-        };
+    let
+      chart = (app.kubernetesSide or "nixosImage") == "chart";
+      nativeOnly = lib.optionalAttrs chart { kubernetes = null; };
+    in
+    {
+      var-lib-nextcloud = {
+        size = app.dataSize;
+        native = nativeDir;
       }
-    else
-      {
-        var-lib-nextcloud = {
-          size = app.dataSize;
-          native = "/var/lib/nextcloud";
-        };
-        # Backed up as the dumps (nextcloud-dump), not as the live database
-        # files, which a backup copies while they change.
-        var-lib-postgresql = {
-          size = "10Gi";
-          native = "/var/lib/postgresql";
-          backup = false;
-        };
-        var-lib-nextcloud-dumps = {
-          size = "10Gi";
-          native = "/var/lib/nextcloud-dumps";
-        };
+      # On the chart, its files are www-data's (uid 33, the official
+      # image's own user, the chart's pod's); its NixOS image's are its
+      # own user's (nextcloud-handover-config).
+      // lib.optionalAttrs chart {
+        kubernetes = chartDir;
+        owner.kubernetes = "33:33";
       };
+      # Backed up as the dumps (nextcloud-dump), not as the live database
+      # files, which a backup copies while they change.
+      var-lib-postgresql = {
+        size = "10Gi";
+        native = "/var/lib/postgresql";
+        backup = false;
+      }
+      // nativeOnly;
+      var-lib-nextcloud-dumps = {
+        size = "10Gi";
+        native = dumpsDir;
+      }
+      // nativeOnly;
+    };
   native = {
     port = 8380;
     # Its module has no nextcloud.service: PHP-FPM runs Nextcloud (nginx in
@@ -148,9 +294,15 @@ in
     # itself) could otherwise run - and create a fresh, empty cluster -
     # before the takeover's classified the volume, which would then see
     # it as data of its own and refuse to restore (CONFLICT).
+    # Nextcloud's own steps before it starts (its database restored or
+    # loaded, its config.php for this side, its setup) wait for it too:
+    # they read and change what the takeover restores.
     handoverUnits = [
       "postgresql-setup"
       "postgresql"
+      "nextcloud-restore"
+      "nextcloud-handover-config"
+      "nextcloud-setup"
     ];
     nixos =
       app:
@@ -214,7 +366,24 @@ in
         sso = app.sso or null;
         occ = lib.getExe cfg.occ;
         pg = config.services.postgresql.package;
-        db = cfg.config.dbname;
+        db' = cfg.config.dbname;
+        php = lib.getExe config.services.phpfpm.pools.nextcloud.phpPackage;
+        # occ as Nextcloud's user, from a root unit, natively and in its
+        # NixOS image (no sudo there: the module's wrapper runs occ
+        # itself for that user).
+        occAs = "${pkgs.util-linux}/bin/setpriv --reuid=nextcloud --regid=nextcloud --init-groups ${pkgs.coreutils}/bin/env USER=nextcloud HOME=${cfg.home} ${occ}";
+        # The dump (nextcloud-dump, nextcloud-final-dump).
+        dumpScript = ''
+          set -eu
+          d=${dumpsDir}
+          psql -q -d ${db'} -c "create table if not exists nixlab_database_id (id text not null)"
+          psql -q -d ${db'} -c "insert into nixlab_database_id select md5(random()::text || clock_timestamp()::text) where not exists (select 1 from nixlab_database_id)"
+          id=$(psql -tA -d ${db'} -c "select id from nixlab_database_id limit 1")
+          pg_dump --format=custom ${db'} > "$d/${dumpFile}.tmp"
+          mv "$d/${dumpFile}.tmp" "$d/${dumpFile}"
+          printf '%s\n' "$id" > "$d/database-id.tmp"
+          mv "$d/database-id.tmp" "$d/database-id"
+        '';
       in
       # Only with the service on (as catalog/jellyfin.nix, catalog/
       # vaultwarden.nix and catalog/uptime-kuma.nix's own native.extra):
@@ -334,17 +503,7 @@ in
             StateDirectory = "nextcloud-dumps";
             StateDirectoryMode = "0700";
           };
-          script = ''
-            set -eu
-            d=/var/lib/nextcloud-dumps
-            psql -q -d ${db} -c "create table if not exists nixlab_database_id (id text not null)"
-            psql -q -d ${db} -c "insert into nixlab_database_id select md5(random()::text || clock_timestamp()::text) where not exists (select 1 from nixlab_database_id)"
-            id=$(psql -tA -d ${db} -c "select id from nixlab_database_id limit 1")
-            pg_dump --format=custom ${db} > "$d/nextcloud.dump.tmp"
-            mv "$d/nextcloud.dump.tmp" "$d/nextcloud.dump"
-            printf '%s\n' "$id" > "$d/database-id.tmp"
-            mv "$d/database-id.tmp" "$d/database-id"
-          '';
+          script = dumpScript;
         };
         systemd.timers.nextcloud-dump = {
           wantedBy = [ "timers.target" ];
@@ -353,11 +512,52 @@ in
             OnUnitActiveSec = "1h";
           };
         };
+        # And one more as Nextcloud stops (its units stop first: they start
+        # after this one), PostgreSQL still up: the dump a switch to its
+        # chart hands over (the handover's retire.before hook, once the app
+        # has left this node), the database as Nextcloud left it. Next to
+        # it, the mark that it's that one (gone again as Nextcloud starts:
+        # while it runs, the latest dump is older than the database).
+        systemd.services.nextcloud-final-dump = {
+          description = "Dump Nextcloud's database as it stops";
+          after = [
+            "postgresql.service"
+            "postgresql.target"
+            "postgresql-setup.service"
+            "nextcloud-restore.service"
+          ];
+          before = [
+            "nextcloud-setup.service"
+            "phpfpm-nextcloud.service"
+            "nextcloud-cron.service"
+          ];
+          wantedBy = [ "multi-user.target" ];
+          path = [ pg ];
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            TimeoutStopSec = "1h";
+            User = "postgres";
+            Group = "postgres";
+            StateDirectory = "nextcloud-dumps";
+            StateDirectoryMode = "0700";
+            ExecStart = pkgs.writeShellScript "nextcloud-final-dump-start" ''
+              rm -f ${dumpsDir}/${stoppedMark}
+            '';
+            ExecStop = pkgs.writeShellScript "nextcloud-final-dump" ''
+              ${dumpScript}
+              : > ${dumpsDir}/${stoppedMark}
+            '';
+          };
+        };
         # And back from it, before Nextcloud starts: a database that's
         # empty (its volume lost), or isn't the one the dumps are of (a new
         # one, the files and dumps restored into a new cluster: backups
         # leave the live database out), is replaced by the dump; so is any,
-        # when asked (a file "restore" next to it). Any other time, nothing.
+        # when asked (a file "restore" next to it). A database handed over
+        # from the chart (handoverSql, put there by the handover's
+        # takeover.before hook: SQL, its PostgreSQL may be newer than this
+        # one) replaces it too. Any other time, nothing.
         systemd.services.nextcloud-restore = {
           description = "Restore Nextcloud's database from its dump, when it isn't the dumps' own";
           after = [
@@ -377,47 +577,151 @@ in
           };
           script = ''
             set -eu
-            d=/var/lib/nextcloud-dumps
-            [ -s "$d/nextcloud.dump" ] || exit 0
-            tables=$(psql -tA -d ${db} -c "select count(*) from information_schema.tables where table_schema = 'public'")
+            d=${dumpsDir}
+            tables=$(psql -tA -d ${db'} -c "select count(*) from information_schema.tables where table_schema = 'public'")
+            if [ -s "$d/${handoverSql}" ]; then
+              echo "Its database came over from its chart: replacing the database with $d/${handoverSql}"
+              if [ "$tables" != 0 ]; then
+                dropdb ${db'}
+                createdb --owner=${cfg.config.dbuser} ${db'}
+              fi
+              # Made by the chart's pg_dump, maybe of a newer release than
+              # this PostgreSQL (its own, the dump's header says which):
+              # the session settings that release's pg_dump writes and
+              # this one doesn't know (dumpSettingsSince) left out, and
+              # nothing else. Loaded as its own user (what it creates is
+              # its), in one transaction, stopping at the first error:
+              # all of it or none, and the start fails, saying so.
+              here=${lib.versions.major pg.version}
+              dumped=$(sed -n 's/^-- Dumped by pg_dump version \([0-9][0-9]*\).*/\1/p' "$d/${handoverSql}" | head -n 1)
+              if [ -z "$dumped" ]; then
+                echo "$d/${handoverSql} doesn't say which pg_dump made it: not loading it" >&2
+                exit 1
+              fi
+              drop=""
+              ${lib.concatStrings (
+                lib.mapAttrsToList (release: settings: ''
+                  if [ "$here" -lt ${release} ] && [ "$dumped" -ge ${release} ]; then
+                    drop="$drop|${lib.concatStringsSep "|" settings}"
+                  fi
+                '') dumpSettingsSince
+              )}
+              sql=$(mktemp)
+              if [ -n "$drop" ]; then
+                echo "Dumped by pg_dump $dumped, loaded into PostgreSQL $here: leaving out its settings ''${drop#|}"
+                sed -E "/^SET (''${drop#|}) = /d" "$d/${handoverSql}" > "$sql"
+              else
+                cp "$d/${handoverSql}" "$sql"
+              fi
+              if ! PGOPTIONS="-c role=${cfg.config.dbuser}" psql -X -q -v ON_ERROR_STOP=1 --single-transaction -d ${db'} -f "$sql"; then
+                rm -f "$sql"
+                echo "Loading Nextcloud's database from its chart (pg_dump $dumped) into PostgreSQL $here failed: nothing of it was loaded (one transaction), and Nextcloud doesn't start on a partial one. $d/${handoverSql} is kept. docs/nextcloud.md" >&2
+                exit 1
+              fi
+              rm -f "$sql" "$d/${handoverSql}" "$d/restore"
+              : > "$d/restored"
+              exit 0
+            fi
+            [ -s "$d/${dumpFile}" ] || exit 0
             if [ -e "$d/restore" ]; then
-              echo "Asked to ($d/restore): replacing the database with $d/nextcloud.dump"
+              echo "Asked to ($d/restore): replacing the database with $d/${dumpFile}"
             elif [ "$tables" = 0 ]; then
-              echo "The database is empty: restoring it from $d/nextcloud.dump"
+              echo "The database is empty: restoring it from $d/${dumpFile}"
             else
-              have=$(psql -tA -d ${db} -c "select id from nixlab_database_id limit 1" 2>/dev/null || true)
+              have=$(psql -tA -d ${db'} -c "select id from nixlab_database_id limit 1" 2>/dev/null || true)
               want=$(cat "$d/database-id" 2>/dev/null || true)
               if [ -z "$want" ] || [ "$have" = "$want" ]; then exit 0; fi
-              echo "The database isn't the one its dumps are of: replacing it with $d/nextcloud.dump"
+              echo "The database isn't the one its dumps are of: replacing it with $d/${dumpFile}"
             fi
             if [ "$tables" != 0 ]; then
-              dropdb ${db}
-              createdb --owner=${cfg.config.dbuser} ${db}
+              dropdb ${db'}
+              createdb --owner=${cfg.config.dbuser} ${db'}
             fi
-            pg_restore --no-owner --role=${cfg.config.dbuser} --dbname=${db} "$d/nextcloud.dump"
+            pg_restore --no-owner --role=${cfg.config.dbuser} --dbname=${db'} "$d/${dumpFile}"
             rm -f "$d/restore"
             # Nextcloud's own steps after a restore follow its setup
             # (nextcloud-restored).
             : > "$d/restored"
           '';
         };
-        # After a restore, once Nextcloud is set up again: its repair, and a
-        # new data fingerprint, so sync clients re-check their files rather
-        # than delete newer local copies (Nextcloud's backup guide). Only
-        # after a restore; never failing the start.
+        # Its data came over (config/${handedMark} says from where: the
+        # handover's takeover.before hook): its files given to this side's
+        # Nextcloud user, and from its chart: config.php
+        # rewritten for this side before its setup, the chart's own keys
+        # (sideKeys) dropped, its database here (this module's) and its
+        # data directory set; the NixOS module's override.config.php sets
+        # the rest, as for any install. And never on the chart's layout
+        # without that (its html/: a NixOS image on a claim the chart had,
+        # kubernetesSide changed on Kubernetes, which isn't a switch that
+        # converts): refused, saying how.
+        systemd.services.nextcloud-handover-config = {
+          description = "Nextcloud's files and config.php, after its data came over";
+          before = [ "nextcloud-setup.service" ];
+          requiredBy = [ "nextcloud-setup.service" ];
+          wantedBy = [ "multi-user.target" ];
+          # (As root: the files are given to Nextcloud's user below.)
+          serviceConfig.Type = "oneshot";
+          script = ''
+            set -eu
+            c=${cfg.datadir}/config
+            from=$(cat "$c/${handedMark}" 2>/dev/null || true)
+            if [ -e ${cfg.datadir}/html/version.php ] && [ "$from" != ${chartForm} ]; then
+              echo "${cfg.datadir} has Nextcloud laid out as its chart has it (html/), which this side can't run: changing apps.nextcloud.kubernetesSide while it runs on Kubernetes doesn't convert it. Go through native: runtime = \"native\" (its data comes over, converted), then back. docs/nextcloud.md" >&2
+              exit 1
+            fi
+            if [ "$from" = ${chartForm} ] && [ -s "$c/config.php" ]; then
+              echo "Its data came over from its chart: config.php for this side"
+              ${php} ${pkgs.writeText "nextcloud-rewrite-config.php" rewriteConfig} "$c/config.php" ${
+                lib.escapeShellArg (
+                  builtins.toJSON {
+                    drop = sideKeys;
+                    set = {
+                      dbtype = "pgsql";
+                      inherit (cfg.config) dbhost dbname dbuser;
+                      dbpassword = "";
+                      datadirectory = "${cfg.datadir}/data";
+                    };
+                  }
+                )
+              }
+            fi
+            # After any switch, its files are this side's Nextcloud user's:
+            # the side it left's may be another uid (www-data on the chart,
+            # the NixOS image's own user, whatever the restore gave them).
+            if [ -n "$from" ]; then
+              chown -R nextcloud:nextcloud ${cfg.datadir}
+            fi
+          '';
+        };
+        # After a restore, once Nextcloud is set up again: a new data
+        # fingerprint, so sync clients re-check their files rather than
+        # delete newer local copies (Nextcloud's backup guide), and its
+        # repair. After a runtime switch (config/${handedMark}, left by the
+        # handover's takeover.before hook, whichever side it came from:
+        # its NixOS image's files and database too), its files rescanned
+        # first: its file cache is the database's, which may not match the
+        # files that came with it (a dump older than them, a crash),
+        # maintenance mode off first (files:scan doesn't run in it). Only
+        # then; never failing the start.
         systemd.services.nextcloud-restored = {
-          description = "Nextcloud's steps after its database was restored";
+          description = "Nextcloud's steps after its database was restored, or its data came over";
           after = [ "nextcloud-setup.service" ];
           wants = [ "nextcloud-setup.service" ];
           before = [ "phpfpm-nextcloud.service" ];
           wantedBy = [ "multi-user.target" ];
           serviceConfig.Type = "oneshot";
           script = ''
-            f=/var/lib/nextcloud-dumps/restored
-            [ -e "$f" ] || exit 0
-            ${lib.getExe cfg.occ} maintenance:repair || echo "maintenance:repair failed" >&2
-            ${lib.getExe cfg.occ} maintenance:data-fingerprint || echo "maintenance:data-fingerprint failed" >&2
-            rm -f "$f"
+            f=${dumpsDir}/restored h=${cfg.datadir}/config/${handedMark}
+            [ -e "$f" ] || [ -e "$h" ] || exit 0
+            if [ -e "$h" ]; then
+              ${occAs} maintenance:mode --off || echo "maintenance:mode --off failed" >&2
+            fi
+            ${occAs} maintenance:data-fingerprint || echo "maintenance:data-fingerprint failed" >&2
+            if [ -e "$h" ]; then
+              ${occAs} files:scan --all || echo "files:scan failed" >&2
+            fi
+            ${occAs} maintenance:repair || echo "maintenance:repair failed" >&2
+            rm -f "$f" "$h"
           '';
         };
 
@@ -479,11 +783,69 @@ in
     app:
     let
       secretDir = "/nixlab/secrets/admin-account";
-      dbName = "nextcloud-db";
+      # What the chart gives Nextcloud's own container (its
+      # templates/_helpers.tpl: nextcloud.env), the ops sidecar's too: its
+      # database, data directory and host (the config snippet a switch
+      # from the native side leaves reads them: chartConfig).
+      chartEnv = [
+        {
+          name = "POSTGRES_HOST";
+          value = dbHost;
+        }
+        {
+          name = "POSTGRES_DB";
+          value = db.database;
+        }
+        {
+          name = "POSTGRES_USER";
+          valueFrom.secretKeyRef = {
+            inherit (db) name;
+            key = "username";
+          };
+        }
+        {
+          name = "POSTGRES_PASSWORD";
+          valueFrom.secretKeyRef = {
+            inherit (db) name;
+            key = "password";
+          };
+        }
+        {
+          name = "NEXTCLOUD_DATA_DIR";
+          value = "${chartDir}/data";
+        }
+        {
+          name = "NEXTCLOUD_TRUSTED_DOMAINS";
+          value = app.host;
+        }
+      ];
       opsScript = ''
         set -u
-        export NEXTCLOUD_CONFIG_DIR=/var/www/html/config
-        cd /var/www/html
+        export NEXTCLOUD_CONFIG_DIR=${chartDir}/config
+        cd ${chartDir}
+        # Its data just came over (the handover's takeover.before hook
+        # left config/${handedMark}, from its NixOS form, converted by the
+        # handover): once Nextcloud answers, its upgrade (none: the same
+        # release on both sides), a new data fingerprint (sync clients
+        # re-check their files rather than delete newer local copies), its
+        # files rescanned (their paths are the chart's now, and its file
+        # cache is the database's) and its repair, maintenance mode off
+        # first (occ's app commands, files:scan's too, don't run in it);
+        # then the mark goes. Tried again until it works (each is safe to
+        # repeat).
+        while [ -e config/${handedMark} ]; do
+          if timeout 60 php occ status 2>/dev/null | grep -q 'installed: true' \
+            && timeout 60 php occ maintenance:mode --off \
+            && timeout 3600 php occ upgrade --no-interaction \
+            && timeout 300 php occ maintenance:data-fingerprint \
+            && timeout 86400 php occ files:scan --all \
+            && timeout 3600 php occ maintenance:repair; then
+            rm -f config/${handedMark}
+            echo "nextcloud: its data came over: its files rescanned, repaired"
+          else
+            sleep 10
+          fi
+        done
         # Short, then hourly once it's confirmed set: this sidecar starts
         # alongside the main container, well before the chart's own
         # first-start install (occ maintenance:install, which can take
@@ -499,7 +861,7 @@ in
         while true; do
           if [ -f config/config.php ] && [ -s ${secretDir}/password ]; then
             ok=$(php -r '
-              require "/var/www/html/lib/base.php";
+              require "${chartDir}/lib/base.php";
               $u = \OCP\Server::get(\OCP\IUserManager::class);
               $p = rtrim(file_get_contents("${secretDir}/password"), "\n");
               $ok = method_exists($u, "checkPasswordNoLogging")
@@ -554,8 +916,18 @@ in
       # main container (or the "ops" sidecar) ever sees it - idempotent,
       # so an existing install's directory (already www-data's) is left
       # alone.
+      #
+      # It also refuses a claim with Nextcloud laid out as its NixOS form
+      # has it (config/override.config.php, store-apps/): a NixOS image's,
+      # apps.nextcloud.kubernetesSide changed while it ran on Kubernetes,
+      # which isn't a switch that converts it (a switch from native does:
+      # the handover's conversion, catalog/nextcloud.nix handover).
       initScript = ''
         set -eu
+        if [ -L /nixlab-init/config/override.config.php ] || [ -e /nixlab-init/store-apps ]; then
+          echo "This volume has Nextcloud laid out as its NixOS form has it, which the chart can't run: changing apps.nextcloud.kubernetesSide while it runs on Kubernetes doesn't convert it. Go through native: runtime = \"native\", then back to Kubernetes (its data comes over, converted). docs/nextcloud.md" >&2
+          exit 1
+        fi
         mkdir -p /nixlab-init/data
         chown 33:33 /nixlab-init/data
         chmod 0770 /nixlab-init/data
@@ -565,12 +937,7 @@ in
       chart = "nextcloud/nextcloud";
       service = "nextcloud";
       port = 8080;
-      database = {
-        name = dbName;
-        namespace = "nextcloud";
-        username = "nextcloud";
-        database = "nextcloud";
-      };
+      database = db;
       values = {
         fullnameOverride = "nextcloud";
         image = {
@@ -584,6 +951,8 @@ in
         containerPort = 8080;
         nextcloud = {
           inherit (app) host;
+          # (The chart's default, said: chartEnv, the conversion.)
+          datadir = "${chartDir}/data";
           username = "admin";
           phpConfigs = { };
           extraEnv = [
@@ -645,6 +1014,7 @@ in
             {
               name = "ops";
               image = images.nextcloud;
+              env = chartEnv;
               command = [
                 "sh"
                 "-c"
@@ -665,17 +1035,17 @@ in
                 # data directory (occ refuses to run without its .ncdata).
                 {
                   name = "nextcloud-main";
-                  mountPath = "/var/www/html";
+                  mountPath = chartDir;
                   subPath = "html";
                 }
                 {
                   name = "nextcloud-main";
-                  mountPath = "/var/www/html/config";
+                  mountPath = "${chartDir}/config";
                   subPath = "config";
                 }
                 {
                   name = "nextcloud-main";
-                  mountPath = "/var/www/html/data";
+                  mountPath = "${chartDir}/data";
                   subPath = "data";
                 }
                 {
@@ -697,11 +1067,11 @@ in
         externalDatabase = {
           enabled = true;
           type = "postgresql";
-          host = "${dbName}.nextcloud.svc.cluster.local";
-          database = "nextcloud";
+          host = dbHost;
+          inherit (db) database;
           existingSecret = {
             enabled = true;
-            secretName = dbName;
+            secretName = db.name;
             usernameKey = "username";
             passwordKey = "password";
           };
@@ -720,6 +1090,261 @@ in
           periodSeconds = 10;
           failureThreshold = 60;
         };
+      };
+    };
+  # Its runtime switches (docs/catalog-entries.md, "Hooks and
+  # conversions"; the rest of its overrides: catalog/handover/nextcloud.nix).
+  # Native <-> its NixOS image carries its volumes as they are (the same
+  # layout on both sides). Native <-> its chart: the two lay its files out
+  # differently and keep its database differently (natively PostgreSQL in
+  # volumes of its own, native only; on the chart nixlab.database next to
+  # it), so:
+  # - its files' volume is converted (convert: the side it reaches moves
+  #   them into its layout, and Nextcloud's own config for that side
+  #   takes over config.php: the keys each side sets dropped, the chart's
+  #   environment's or the native module's set);
+  # - its database goes as a dump in that volume (dbDir), the hooks taking
+  #   it out of one side's database and into the other's: natively the
+  #   dump nextcloud-final-dump took as Nextcloud stopped, loaded there by
+  #   nextcloud-restore (as SQL); on Kubernetes, in nixlab's PostgreSQL
+  #   image, the chart's database (kept at rest, its claim only, while
+  #   Nextcloud runs natively: modules/apps/catalog.nix), with pg_restore
+  #   and pg_dump of that image's release (the newer of the two sides': it
+  #   reads the native side's dumps; its plain SQL loads into the native
+  #   one, nextcloud-restore handling that release's differences).
+  # After every switch (all four), Nextcloud's own steps on the side it
+  # reached (a new data fingerprint, a rescan of its files, its repair,
+  # maintenance mode off): the takeover.before hook leaves the mark
+  # (handedMark), and nextcloud-restored natively and in its NixOS image,
+  # the ops sidecar on the chart, act on it (the hooks' image is
+  # PostgreSQL's: no occ there, and the app isn't up yet).
+  handover =
+    let
+      # (Each set, or the hook stops.)
+      files = "\${VOLUME_VAR_LIB_NEXTCLOUD:?}";
+      dumps = "\${VOLUME_VAR_LIB_NEXTCLOUD_DUMPS:?}";
+      # On Kubernetes, the takeover: libpq's variables for the chart's
+      # database (its Secret's password: envFrom below), and it answering
+      # (served again as the app comes, next to it), up to 10 minutes.
+      pgEnv = ''
+        export PGHOST=${db.name} PGDATABASE=${db.database} PGUSER=${db.username} PGPASSWORD="''${password:-}"
+        if [ -z "$PGPASSWORD" ]; then
+          echo "No password for Nextcloud's database ($PGHOST): its Secret ${db.name} isn't there" >&2
+          exit 1
+        fi
+        i=0
+        until pg_isready -q -t 5; do
+          i=$((i + 1))
+          if [ "$i" -ge 120 ]; then
+            echo "Nextcloud's database ($PGHOST) doesn't answer" >&2
+            exit 1
+          fi
+          sleep 5
+        done
+      '';
+      # The database's dump, in and out of the conversion's directory: the
+      # conversion's dump (which also makes its load run on the side it
+      # reaches) carries it there, its load puts it back for the hooks.
+      carryDb = ''
+        if [ -d ${dbDir} ]; then mv ${dbDir} .nixlab-convert/db; fi
+      '';
+      takeDb = ''
+        rm -rf ./${dbDir}
+        if [ -d .nixlab-convert/db ]; then mv .nixlab-convert/db ${dbDir}; fi
+      '';
+    in
+    {
+      convert = {
+        volumes = [ "var-lib-nextcloud" ];
+        # On Kubernetes: Nextcloud's own image, the chart's (its release,
+        # its files, php, rsync).
+        image = images.nextcloud;
+        "native->${chartForm}" = {
+          dump = carryDb;
+          # The NixOS layout (config/, data/, store-apps/, nix-apps) into
+          # the chart's subPaths: its apps from the app store into
+          # custom_apps/, its links into the native side's store gone, the
+          # image's Nextcloud in html/ as its entrypoint puts it there (so
+          # it starts on it as is, never installing over it: the same
+          # release, version.follows), the image's own config snippets it
+          # doesn't have, config.php for the chart (the keys each side sets
+          # dropped: the chart's config snippets set them, chartConfig its
+          # database and host).
+          load = ''
+            ${takeDb}
+            mkdir -p html config data custom_apps themes tmp root
+            ${moveInto "store-apps" "custom_apps"}
+            rm -rf ./nix-apps
+            for f in config/* config/.[!.]*; do
+              if [ -L "$f" ]; then rm -f "$f"; fi
+            done
+            rsync -rlD --delete --exclude-from=/upgrade.exclude /usr/src/nextcloud/ html/
+            for d in data custom_apps themes; do
+              if [ -z "$(ls -A "$d")" ]; then
+                rsync -rlD --include "/$d/" --exclude '/*' /usr/src/nextcloud/ ./
+              fi
+            done
+            for f in /usr/src/nextcloud/config/*.php; do
+              [ -e "config/''${f##*/}" ] || cp "$f" config/
+            done
+            rsync -rlD --include '/version.php' --exclude '/*' /usr/src/nextcloud/ html/
+            cat > /tmp/nixlab-rewrite-config.php <<'EOF'
+            ${rewriteConfig}
+            EOF
+            php /tmp/nixlab-rewrite-config.php config/config.php ${
+              lib.escapeShellArg (
+                builtins.toJSON {
+                  drop = sideKeys;
+                  set = { };
+                }
+              )
+            }
+            cat > config/${chartConfigFile} <<'EOF'
+            ${chartConfig}
+            EOF
+          '';
+        };
+        "${chartForm}->native" = {
+          dump = carryDb;
+          # The chart's layout back into the NixOS one: its custom_apps/
+          # into store-apps/, the image's own files (html/, themes/, tmp/,
+          # root/) gone (the NixOS module has Nextcloud in its package),
+          # config/ only config.php (the chart's config snippets gone:
+          # the module writes its own; nextcloud-handover-config rewrites
+          # config.php for this side).
+          load = ''
+            ${takeDb}
+            ${moveInto "custom_apps" "store-apps"}
+            mkdir -p store-apps
+            rm -rf ./html ./themes ./tmp ./root
+            for f in config/* config/.[!.]* config/..?*; do
+              [ -e "$f" ] || [ -L "$f" ] || continue
+              [ "''${f##*/}" = config.php ] || rm -rf "./$f"
+            done
+          '';
+        };
+      };
+      hooks = {
+        # nixlab's PostgreSQL image: pg_dump, pg_restore, psql (the
+        # chart's database's own release), a shell.
+        image = images.postgres;
+        # The chart's database's password (key password: $password), when
+        # it has one (as its NixOS image, Nextcloud has none there).
+        envFrom = [
+          {
+            secretRef = {
+              inherit (db) name;
+              optional = true;
+            };
+          }
+        ];
+        # The side it leaves, on its way to or from the chart: its
+        # database, dumped into the files' volume.
+        retire.before = {
+          # The dump Nextcloud's last stop here took (nextcloud-final-dump):
+          # its app is gone from this node by now, and PostgreSQL with it.
+          # Without its mark (it didn't stop cleanly), the dump may be
+          # older than the database: not handed over, saying how.
+          native = ''
+            if [ "$TO" = ${chartForm} ]; then
+              if [ ! -e "${dumps}/${stoppedMark}" ] || [ ! -s "${dumps}/${dumpFile}" ]; then
+                echo "Nextcloud's database wasn't dumped as it last stopped here (no ${dumps}/${stoppedMark}): its latest dump may be older than the database. Run it natively again (runtime = \"native\") and switch once it has stopped cleanly, or, to hand over the latest dump as it is ($(date -r "${dumps}/${dumpFile}" 2>/dev/null || echo none)), create ${dumps}/${stoppedMark}. docs/nextcloud.md" >&2
+                exit 1
+              fi
+              rm -rf "${files}/${dbDir}"
+              mkdir -p "${files}/${dbDir}"
+              cp "${dumps}/${dumpFile}" "${files}/${dbDir}/${dumpFile}"
+            fi
+          '';
+          # The chart's database, at rest by now (its pod gone with the
+          # app: kept as its claim only, mounted here as $DATABASE_DATA,
+          # modules/apps/catalog.nix): a server of its own started on it
+          # for the dump, on a socket in a private directory it trusts (no
+          # network), as the image's postgres user (the files' owner),
+          # then stopped. Not while the database's own server may still
+          # be on it (its postmaster.pid: gone once it stopped cleanly).
+          # As plain SQL, which the native side's PostgreSQL loads
+          # (nextcloud-restore: its release's differences handled there).
+          kubernetes = ''
+            if [ "$FROM" = ${chartForm} ]; then
+              d="''${DATABASE_DATA:?}"
+              if [ ! -s "$d/PG_VERSION" ]; then
+                echo "Nextcloud's database isn't in $d (no PG_VERSION): nothing to hand over to the native side, which won't start without it. docs/nextcloud.md" >&2
+                exit 1
+              fi
+              i=0
+              while [ -e "$d/postmaster.pid" ]; do
+                i=$((i + 1))
+                if [ "$i" -ge 120 ]; then
+                  echo "Nextcloud's database still has $d/postmaster.pid after 10 minutes: its server may still run on it (its pod not gone), or it didn't stop cleanly. Once no nextcloud-db pod is left, delete that file and the switch goes on. docs/nextcloud.md" >&2
+                  exit 1
+                fi
+                sleep 5
+              done
+              # (The image's own way to drop to its user: gosu, su-exec
+              # in older ones.)
+              as_pg() {
+                if command -v gosu >/dev/null; then gosu postgres "$@"
+                elif command -v su-exec >/dev/null; then su-exec postgres "$@"
+                else setpriv --reuid=postgres --regid=postgres --init-groups "$@"
+                fi
+              }
+              run=$(mktemp -d)
+              chown postgres:postgres "$run"
+              printf 'local all all trust\n' > "$run/hba.conf"
+              as_pg pg_ctl -D "$d" -w -t 600 -l "$run/log" \
+                -o "-c listen_addresses= -c unix_socket_directories=$run -c hba_file=$run/hba.conf" \
+                start || { cat "$run/log" >&2; exit 1; }
+              trap 'as_pg pg_ctl -D "$d" -m fast -w stop >/dev/null || cat "$run/log" >&2' EXIT
+              rm -rf "${files}/${dbDir}"
+              mkdir -p "${files}/${dbDir}"
+              as_pg pg_dump -h "$run" -U ${db.username} -d ${db.database} \
+                --format=plain --no-owner --no-privileges > "${files}/${dbDir}/${dbSql}.partial"
+              mv "${files}/${dbDir}/${dbSql}.partial" "${files}/${dbDir}/${dbSql}"
+            fi
+          '';
+        };
+        # The side it reaches: the database into its own, before Nextcloud
+        # starts; on every switch, the mark for Nextcloud's own steps after
+        # it (where it came from).
+        takeover.before =
+          let
+            mark = ''
+              if [ -d "${files}/config" ]; then
+                printf '%s\n' "$FROM" > "${files}/config/${handedMark}"
+                chown "$(stat -c %u:%g "${files}/config")" "${files}/config/${handedMark}"
+              fi
+            '';
+          in
+          {
+            # For nextcloud-restore (it loads it as PostgreSQL's user,
+            # before Nextcloud's setup).
+            native = ''
+              d="${files}/${dbDir}"
+              if [ "$FROM" = ${chartForm} ] && [ -s "$d/${dbSql}" ]; then
+                mkdir -p "${dumps}"
+                cp "$d/${dbSql}" "${dumps}/${handoverSql}.partial"
+                chown --reference="${dumps}" "${dumps}/${handoverSql}.partial"
+                mv "${dumps}/${handoverSql}.partial" "${dumps}/${handoverSql}"
+              fi
+              rm -rf "''${d:?}"
+              ${mark}
+            '';
+            # Into the chart's database, replacing what it had (a switch
+            # back from native: its older copy).
+            kubernetes = ''
+              d="${files}/${dbDir}"
+              if [ "$TO" = ${chartForm} ] && [ -s "$d/${dumpFile}" ]; then
+                ${pgEnv}
+                echo "Loading Nextcloud's database, handed over from its native side, into $PGDATABASE on $PGHOST"
+                dropdb --if-exists --force --maintenance-db=postgres "$PGDATABASE"
+                createdb --maintenance-db=postgres --owner="$PGUSER" "$PGDATABASE"
+                pg_restore --no-owner --no-privileges --exit-on-error --single-transaction --dbname="$PGDATABASE" "$d/${dumpFile}"
+              fi
+              rm -rf "''${d:?}"
+              ${mark}
+            '';
+          };
       };
     };
   # Both sides: the same release (nextcloudVersion: a newer chart image
