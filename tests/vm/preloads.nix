@@ -90,6 +90,11 @@
     lab = labs.single-blocky-vm;
     extraImages = [ ];
   };
+  # The same with AdGuard Home as the lab's DNS.
+  vm-dns-adguard = {
+    lab = labs.single-adguard-vm;
+    extraImages = [ ];
+  };
   vm-gateway = {
     lab = labs.gateway-vm;
     extraImages = [ ];

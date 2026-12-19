@@ -39,6 +39,15 @@ let
       };
     }
   );
+  # The same two machines with AdGuard Home, natively and on Kubernetes.
+  adguard = twins (
+    lib.recursiveUpdate variants.no-kubernetes-multi {
+      overrides = {
+        pihole.enable = true;
+        dns.provider = "adguard";
+      };
+    }
+  );
   impls = coreDns.implementations;
 
   pairs = {
@@ -174,6 +183,16 @@ let
   declared =
     lab: map (s: "${s.namespace}/${s.secretName}") lab.nixidyEnv.config.nixlab.secrets.declared;
 
+  # AdGuard Home: what it's given, from the render.
+  adguardName = (dnsOf adguard.kube).provider;
+  adguardProvider = coreDns.providers.${adguardName};
+  adguardConfig =
+    lab: builtins.fromJSON (object lab adguardName "ConfigMap" adguardName).data."config.yml";
+  adguardSettings = lab: (master lab).services.adguardhome.settings;
+  # AdGuard's filtering.rewrites ({ domain; answer; }), by domain, to
+  # compare against `mapping` (core/dns records by name).
+  rewriteMapping = rw: lib.listToAttrs (map (r: lib.nameValuePair r.domain r.answer) rw);
+
   blockyChecks =
     let
       bk = dnsOf blocky.kube;
@@ -294,6 +313,148 @@ let
         ]
       ) "Blocky takes upstreamDns' <address>#<port> as <address>:<port>")
     ];
+
+  adguardChecks =
+    let
+      ak = dnsOf adguard.kube;
+      an = dnsOf adguard.native;
+      pk = dnsOf multi.kube;
+      gateway = adguard.kube.vars._nixlab.derived.ipPools.nginxExternal;
+      svc = proto: object adguard.kube adguardName "Service" "${adguardName}-dns-${proto}";
+      secretOf = s: "${s.namespace}/${s.name}";
+    in
+    [
+      (is (
+        !ak.recordsFromRoutes
+        && !an.recordsFromRoutes
+        && ak.externalDns == null
+        && ak.recordsCleanup == null
+        && ak.provider == adguard.kube.vars.dns.provider
+      ) "AdGuard Home: every name from the render, on both runtimes (no ExternalDNS)")
+      (is (
+        an.records == (dnsOf multiNative).records && an.server == (dnsOf multiNative).server
+      ) "AdGuard Home natively: the records Pi-hole has natively, at the same address")
+      (is (byHost ak.routes == byHost pk.routes && ak.server == pk.server && ak.vpnDns == pk.vpnDns)
+        "AdGuard Home on Kubernetes: the routes Pi-hole's ExternalDNS publishes, at the same address, for VPN clients too"
+      )
+      (is
+        (
+          lib.sort lib.lessThan (map (r: r.name) ak.records) == lib.sort lib.lessThan (
+            lib.concatMap (r: r.hosts) (lib.filter (r: r.exposure != "vpn") ak.routes) ++ ak.vpnOnly
+          )
+          && lib.all (
+            r: r.address == (if lib.elem r.name ak.vpnOnly then ak.vpnAddress else gateway)
+          ) ak.records
+        )
+        "AdGuard Home on Kubernetes: every routed name a record at the gateway's address, the VPN-only ones at the VPN's"
+      )
+      (is (
+        ak.upstreams == pk.upstreams && ak.blocklists == pk.blocklists && an.blocklists == ak.blocklists
+      ) "AdGuard Home: the same upstream and ad lists as Pi-hole")
+      # What each AdGuard Home is given (schema_version is set at the
+      # Kubernetes deployment, not shared with native, so it isn't checked
+      # here).
+      (is
+        (
+          let
+            c = adguardConfig adguard.kube;
+          in
+          rewriteMapping c.filtering.rewrites == mapping ak
+          && lib.all (r: r.enabled) c.filtering.rewrites
+          && c.dns.upstream_dns == ak.upstreams
+          && map (f: f.url) c.filters == map (l: l.url) ak.blocklists
+          &&
+            c.users == [
+              {
+                name = "admin";
+                password = adguardProvider.adminPasswordPlaceholder;
+              }
+            ]
+        )
+        "AdGuard Home on Kubernetes: its ConfigMap has the records (as rewrites), the upstream, the lists (by URL) and the password placeholder"
+      )
+      (is
+        (
+          let
+            c = adguardSettings adguard.native;
+          in
+          rewriteMapping c.filtering.rewrites == mapping an
+          && lib.all (r: r.enabled) c.filtering.rewrites
+          && c.dns.upstream_dns == an.upstreams
+          # nixpkgs' copy of each list, a file in the store: a plain path
+          # (AdGuard's fetcher has no file:// scheme), allowed as a local
+          # filter by safe_fs_patterns.
+          && lib.all lib.id (
+            lib.zipListsWith (
+              f: l: lib.hasPrefix builtins.storeDir f.url && lib.hasInfix l.id f.url
+            ) c.filters an.blocklists
+          )
+          && lib.length c.filters == lib.length an.blocklists
+          && c.filtering.safe_fs_patterns == [ "${builtins.storeDir}/*/*" ]
+          && c.dns.port == adguardProvider.ports.dns
+          && lib.elem adguardProvider.ports.dns (master adguard.native).networking.firewall.allowedUDPPorts
+        )
+        "AdGuard Home natively: services.adguardhome has the records (as rewrites), the upstream, nixpkgs' copy of the list, on the DNS port"
+      )
+      (is
+        (
+          (svc "udp").spec.loadBalancerIP == pk.server
+          && (svc "tcp").spec.loadBalancerIP == pk.server
+          && (chartValues multi.kube).serviceDns.loadBalancerIP == pk.server
+          &&
+            lib.all
+              (
+                proto:
+                lib.all (
+                  p: p.port == adguardProvider.ports.dns && p.targetPort == adguardProvider.ports.podDns
+                ) (svc proto).spec.ports
+              )
+              [
+                "udp"
+                "tcp"
+              ]
+        )
+        "AdGuard Home on Kubernetes: DNS at the address Pi-hole's Service has (piholeIp), on the DNS port"
+      )
+      (is (
+        object adguard.kube adguardName "Deployment" adguardName != null
+        && !(hasApp adguard.kube pk.provider)
+        && !(hasApp adguard.kube "externaldns-${pk.externalDns.provider}")
+        && hasApp multi.kube pk.provider
+        && hasApp multi.kube "externaldns-${pk.externalDns.provider}"
+        && !(hasApp multi.kube adguardName)
+      ) "the provider picks what's rendered: AdGuard's Deployment, or Pi-hole and its ExternalDNS")
+      (is
+        (
+          ak.adminSecret != null
+          && an.adminSecret != null
+          && ak.adminSecret == an.adminSecret
+          && lib.elem (secretOf ak.adminSecret) (declared adguard.kube)
+          && lib.elem (secretOf an.adminSecret) (declared adguard.native)
+          && !(lib.elem "${multi.kube.vars._nixlab.derived.namespaces.dns}/${pk.externalDns.secret.name}" (
+            declared adguard.kube
+          ))
+        )
+        "AdGuard Home has its own admin Secret, on both runtimes, like Pi-hole's (but no ExternalDNS Secret)"
+      )
+      (is (
+        (master adguard.native).services.adguardhome.enable
+        && !(master adguard.native).services.pihole-ftl.enable
+        && (master multiNative).services.pihole-ftl.enable
+        && !(master multiNative).services.adguardhome.enable
+      ) "natively, the provider picks the service: AdGuard Home or Pi-hole FTL, never both")
+      (is (
+        map adguardProvider.upstream [
+          "192.168.1.1"
+          "127.0.0.2#5399"
+          "fd00::1#53"
+        ] == [
+          "192.168.1.1"
+          "127.0.0.2:5399"
+          "[fd00::1]:53"
+        ]
+      ) "AdGuard Home takes upstreamDns' <address>#<port> as <address>:<port>")
+    ];
 in
 {
   core-dns = expect "core-dns" (
@@ -323,10 +484,13 @@ in
           labs.catalog
           blocky.kube
           blocky.native
+          adguard.kube
+          adguard.native
         ]
       ) "the runtime and dns.provider pick the implementation")
     ]
     ++ blockyChecks
+    ++ adguardChecks
     ++ [
       # The interface's values for a few labs.
       (is

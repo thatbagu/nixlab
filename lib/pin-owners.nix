@@ -33,6 +33,10 @@ let
       ];
       images = [ "volsync" ];
     };
+    adguard.images = [
+      "adguardhome"
+      "htpasswd"
+    ];
     argocd = {
       charts = [ "argoproj/argo-cd" ];
       images = [ "ksops" ];

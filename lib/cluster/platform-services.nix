@@ -104,6 +104,18 @@
       switch = null;
       namespace = null;
     };
+    adguard = {
+      file = "dns/adguard.nix";
+      apps = [ "adguard" ];
+      # One machine with AdGuard Home as the lab's DNS (tests/labs/
+      # cluster.nix, vm-dns-adguard's).
+      on = "single-adguard-vm";
+      off = "default";
+      # modules/k8s/platform/dns/adguard.nix: `on = vars.layers.pihole &&
+      # vars.dnsProvider == "adguard";`.
+      switch = "pihole.enable with dns.provider = \"adguard\"";
+      namespace = "adguard";
+    };
     blocky = {
       file = "dns/blocky.nix";
       apps = [ "blocky" ];
