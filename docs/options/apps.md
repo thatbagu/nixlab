@@ -50,7 +50,7 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
 - **`apps.nextcloud`**: nextcloud from the catalog: its own settings.
 - **`apps.nextcloud.dataSize`**: The size of its files' volume on Kubernetes.
   <br>*string*, default `"50Gi"`
-- **`apps.nextcloud.kubernetesSide`**: Its Kubernetes side, when it runs there: the default, "nixosImage" (its NixOS configuration, as every entry without a Kubernetes side of its own), or "chart" (the official nextcloud/helm chart, opt-in: not proven enough yet to be the default). Switching to the chart is a fresh install (move.enable = false): refused while Nextcloud has data on the side you're switching from, unless apps.nextcloud.fresh = true. 
+- **`apps.nextcloud.kubernetesSide`**: Its Kubernetes side, when it runs there: the default, "nixosImage" (its NixOS configuration, as every entry without a Kubernetes side of its own), or "chart" (the official nextcloud/helm chart, opt-in: not proven enough yet to be the default). A runtime switch between the native side and the chart carries its data: its files converted between the two layouts, its database as a dump (docs/nextcloud.md). Changing this setting while Nextcloud runs on Kubernetes isn't a runtime switch: go through native. 
   <br>*one of "nixosImage", "chart"*, default `"nixosImage"`
 - **`apps.signal-proxy`**: signal-proxy from the catalog: its own settings.
 - **`apps.telegram-proxy`**: telegram-proxy from the catalog: its own settings.

@@ -475,10 +475,18 @@ rec {
       lib.optional (kinds.${name} == "chart" && (e.kubernetes app) ? backupClaims)
         "${where}: its chart's backupClaims are now volumes (volumes.<name> = { size; kubernetes; }), each given to the chart through claims.<name> in its handover overrides: nixlab makes the claim and backs it up"
     ++ lib.optionals (kinds.${name} == "chart") (
-      map (
-        v:
-        "${where}: volumes.${v} needs claims.${v} in its handover overrides (the chart's value that takes nixlab's claim, e.g. \"persistence.existingClaim\")"
-      ) (lib.attrNames (removeAttrs raw (lib.attrNames (o.claims or { }))))
+      map
+        (
+          v:
+          "${where}: volumes.${v} needs claims.${v} in its handover overrides (the chart's value that takes nixlab's claim, e.g. \"persistence.existingClaim\")"
+        )
+        (
+          lib.attrNames (
+            removeAttrs (lib.filterAttrs (_: d: !(d ? kubernetes && d.kubernetes == null)) raw) (
+              lib.attrNames (o.claims or { })
+            )
+          )
+        )
     );
 
   # An entry's own Secrets (its `secrets`: { <secret>.<key> = { generate =

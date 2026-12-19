@@ -44,6 +44,10 @@ let
     backups.images = [ "rclone" ];
     blocky.images = [ "blocky" ];
     cert-manager.charts = [ "jetstack/cert-manager" ];
+    # nixlab.database (lib/apps/database.nix): every app's PostgreSQL, so
+    # shared with any catalog entry naming it too (Nextcloud's handover
+    # hooks): on its own.
+    database.images = [ "postgres" ];
     cilium.charts = [ "cilium/cilium" ];
     ddns.images = [ "curl-jq" ];
     edge.images = [ "haproxy" ];

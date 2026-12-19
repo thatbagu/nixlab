@@ -242,13 +242,12 @@ in
     ) "both NixOS-image apps get a retire step on the node they left, with no coercion error")
   ];
 
-  # Nextcloud's chart is opt-in (apps.nextcloud.kubernetesSide = "chart",
-  # move.enable = false there): running it natively, or as its default
-  # NixOS image, is exactly as movable as before there was a chart to opt
-  # into, and never refused for merely differing from the Kubernetes
-  # default (catalog/handover/nextcloud.nix's move.enable is about the
-  # chart only: modules/apps/catalog.nix's movable, lib/catalog.nix's
-  # dataAndSwitching).
+  # Nextcloud's chart is opt-in (apps.nextcloud.kubernetesSide = "chart"):
+  # running it natively, or as its default NixOS image, is exactly as
+  # movable as before there was a chart to opt into, and never refused for
+  # merely differing from the Kubernetes default; nor is it natively with
+  # the chart as its Kubernetes side (its switch to the chart carries its
+  # data: catalog/nextcloud.nix's handover).
   nextcloud-kubernetes-side-unaffected =
     let
       catalogOf =
@@ -269,6 +268,13 @@ in
           nixosImage = true;
         };
       };
+      nativeChart = catalogOf {
+        nextcloud = {
+          enable = true;
+          runtime = "native";
+          kubernetesSide = "chart";
+        };
+      };
     in
     expect "nextcloud-kubernetes-side-unaffected" [
       (is (
@@ -277,6 +283,44 @@ in
       (is (
         nixosImage.formErrors == [ ]
       ) "nextcloud as its default NixOS image isn't refused: ${toString nixosImage.formErrors}")
+      (is (nativeChart.formErrors == [ ] && nativeChart.handover.nextcloud.move.enable)
+        "nextcloud natively, the chart its Kubernetes side, isn't refused and carries its data: ${toString nativeChart.formErrors}"
+      )
+    ];
+
+  # A chart's own database (nixlab.database) while its app runs natively,
+  # its data carried: kept at rest (its claim only, no pod, no dumps of its
+  # own), and the retire Job's hooks mount that claim (retireClaims), so
+  # the switch back can take its content.
+  chart-database-at-rest =
+    let
+      lab = labWith {
+        apps.nextcloud = {
+          enable = true;
+          runtime = "native";
+          kubernetesSide = "chart";
+        };
+      };
+      dbObjs = objectsOf lab "nextcloud-db";
+      retire = (jobOf "retire" (objectsOf lab "nextcloud")).spec.template.spec;
+      hook = lib.findFirst (c: c.name == "nixlab-hook-retire-before") null (retire.initContainers or [ ]);
+    in
+    expect "chart-database-at-rest" [
+      (is (
+        map (o: o.kind) dbObjs == [ "PersistentVolumeClaim" ]
+        && (lib.head dbObjs).metadata.name == "nextcloud-db-data"
+      ) "natively, the chart's database is its claim only: no StatefulSet, no Service")
+      (is (
+        !(lab.nixidyEnv.config.applications ? nextcloud-db-dump)
+      ) "and no dumps of its own (the switch's dump goes in the app's own backups)")
+      (is (
+        lib.elem "nextcloud-db-data" (map (v: v.name) retire.volumes)
+        && hook != null
+        && lib.elem {
+          name = "DATABASE_DATA";
+          value = "/nixlab-handover/nextcloud-db-data/pgdata";
+        } (hook.env or [ ])
+      ) "the retire Job's retire.before hook mounts it, its data directory as $DATABASE_DATA")
     ];
 
   # The node's scripts pass shellcheck (writeShellApplication runs it): the
@@ -531,15 +575,49 @@ in
       before =
         needle: after': text:
         lib.hasInfix needle text && lib.hasInfix after' (lib.last (lib.splitString needle text));
-      # Nextcloud's overrides: the switches they refuse, and the rest.
+      # Nextcloud's overrides: every switch carries.
       nextcloud = import ../../catalog/handover/nextcloud.nix;
-      refusedPairs = lib.attrNames (
-        removeAttrs nextcloud.move [
-          "enable"
-          "reason"
-        ]
-      );
-      carriedPairs = lib.subtractLists refusedPairs (h.pairsOf h.kubeForms);
+      # A one-sided volume (native only: kubernetes = null), a local
+      # database's files, its content carried by the app's hooks.
+      dbVolume = {
+        size = "1Gi";
+        native = "/db";
+        kubernetes = null;
+      };
+      oneSidedVolumes = h.volumesOf {
+        volumes = {
+          data = {
+            size = "1Gi";
+            native = "/data";
+          };
+          db = dbVolume;
+        };
+      };
+      oneSidedErrs =
+        args:
+        h.oneSidedErrors (
+          {
+            who = "x";
+            volumes = oneSidedVolumes;
+          }
+          // args
+        );
+      sided =
+        args:
+        mine (
+          {
+            volumes = {
+              data = {
+                size = "1Gi";
+                native = "/data";
+              };
+              db = dbVolume;
+            };
+          }
+          // args
+        );
+      sidedKube = sided { };
+      sidedObjs = objectsOf sidedKube appName;
       catalogOf =
         apps: extra:
         import ../../modules/apps/catalog.nix {
@@ -649,13 +727,87 @@ in
         pairOf "kubernetes" k == lib.head (h.pairsOf [ k ])
         && pairOf "native" k == lib.last (h.pairsOf [ k ])
       ) h.kubeForms) "a switch is native to the Kubernetes form, or back")
+      (is (lib.all (p: (h.moveFor nextcloud p).enable) (
+        h.pairsOf h.kubeForms
+      )) "Nextcloud: every switch carries its data (native <-> its chart too)")
+
+      # One-sided volumes (kubernetes = null: native only).
       (is (
-        refusedPairs != [ ]
-        && lib.all (
-          p: !(h.moveFor nextcloud p).enable && (h.moveFor nextcloud p).reason == nextcloud.move.${p}.reason
-        ) refusedPairs
-        && lib.all (p: (h.moveFor nextcloud p).enable) carriedPairs
-      ) "Nextcloud: the switches its overrides refuse are refused, with their reason; the others carry")
+        oneSidedVolumes.db.kubernetes == null
+        && !(h.onKube oneSidedVolumes.db)
+        && h.onKube oneSidedVolumes.data
+      ) "kubernetes = null: a volume native only; one without it has both sides")
+      (is (
+        has
+          "volumes.db: native only (kubernetes = null), so a switch doesn't carry its content: its hooks do"
+          (oneSidedErrs { })
+        && has "volumes.db: native only" (oneSidedErrs {
+          hooks.retire.after = "x";
+        })
+      ) "a one-sided volume without the hooks that carry it (retire.before, takeover.before) is refused")
+      (is (
+        oneSidedErrs {
+          hooks.retire.before = "x";
+          hooks.takeover.before = "y";
+        } == [ ]
+      ) "with them: fine")
+      (is (has "volumes.db is native only (kubernetes = null): a conversion can't name it" (oneSidedErrs {
+        hooks.takeover.before = "y";
+        convert.volumes = [ "db" ];
+      })) "a conversion can't name it: the other side has nowhere to load it")
+      (is (has "volumes.db has a path on neither side" (
+        h.oneSidedErrors {
+          who = "x";
+          volumes = h.volumesOf {
+            volumes.db = {
+              size = "1Gi";
+              kubernetes = null;
+            };
+          };
+        }
+      )) "a volume with no side at all is refused")
+      (is
+        (
+          let
+            s = scriptWith {
+              paths = base.paths ++ [
+                {
+                  dir = "/db";
+                  repo = "ns-app-db";
+                  volume = "db";
+                  local = true;
+                }
+              ];
+            };
+          in
+          lib.hasInfix "/db||" s
+          && lib.hasInfix "/d|ns-app-data|" s
+          && lib.hasInfix "if [ -n \"$repo\" ] && ! is_empty" s
+          && !lib.hasInfix "[ -n \"$repo\" ] && ! is_empty" (scriptWith { })
+        )
+        "the script: a one-sided volume has no repository (never snapshotted, nothing to restore), the others as before"
+      )
+      (is
+        (
+          lib.all (o: !(o.kind == "PersistentVolumeClaim" && o.metadata.name == "${appName}-db")) sidedObjs
+          && !(lib.elem "${appName}-db" (
+            map (v: v.name) (jobOf "take-over" sidedObjs).spec.template.spec.volumes
+          ))
+          && lib.elem "${appName}-data" (
+            map (v: v.name) (jobOf "take-over" sidedObjs).spec.template.spec.volumes
+          )
+          && lib.hasInfix "db||" (unitScript (master sidedKube) "nixlab-handover-retire-${appName}")
+          && lib.hasInfix "data|${appName}-${appName}-data|" (
+            unitScript (master sidedKube) "nixlab-handover-retire-${appName}"
+          )
+        )
+        "your nixlab.app with a native-only volume: no claim for it on Kubernetes, its takeover doesn't mount it; natively it's the app's, never snapshotted"
+      )
+      (is (
+        !builds (sided {
+          handover = { };
+        })
+      ) "and without hooks to carry it, it doesn't build")
       (is (
         let
           o.move = {
