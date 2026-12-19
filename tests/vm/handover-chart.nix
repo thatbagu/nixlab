@@ -37,6 +37,11 @@ let
   # Kubernetes one in the claim, beside its data (its subPath, app/).
   nodeLog = "/var/lib/nixlab-hook-test.log";
   claimLog = "hooks.log";
+  # retire.running's own, separate from the other four's (nodeLog): it
+  # fires on every stop of notes.service (a switch, but also a plain
+  # restart), which would otherwise throw off nodeLog's line-by-line
+  # checks below.
+  runningLog = "/var/lib/nixlab-hook-running.log";
   # The test app's own overrides (the image its hooks run in: its
   # conversion's), and its switches (its Kubernetes form: from the render).
   notesOverrides = import ../catalog/handover/notes.nix { };
@@ -59,6 +64,12 @@ let
           enable = true;
           inherit runtime;
           # Each hook a line in its side's log: its name, side and switch.
+          # retire.running can't use the claim (it has no volumes: the
+          # pod's still up there), so it proves the app was still serving
+          # a different way: it asks the app itself (over localhost
+          # natively, its Service on Kubernetes) and notes whether whoami
+          # answered, in the node's log natively, or (no claim to write to)
+          # its own stdout - the Job's pod logs - on Kubernetes.
           handover.hooks =
             let
               log = hook: ''
@@ -74,6 +85,26 @@ let
               retire.after = log "retire.after";
               takeover.before = log "takeover.before";
               takeover.after = log "takeover.after";
+              retire.running = ''
+                case $SIDE in
+                  native) url=http://127.0.0.1:8081/ ;;
+                  *) url=http://notes.notes.svc.cluster.local/ ;;
+                esac
+                up=no
+                for _ in 1 2 3; do
+                  if wget -qO- "$url" 2>/dev/null | grep -q Hostname; then up=yes; break; fi
+                  sleep 1
+                done
+                line="retire.running $SIDE $FROM->$TO up=$up"
+                case $SIDE in
+                  native) echo "$line" >> ${runningLog} ;;
+                  *) echo "$line" ;;
+                esac
+              '';
+              packages = pkgs: [
+                pkgs.wget
+                pkgs.gnugrep
+              ];
               # (The VM tests' preloaded alpine.)
               inherit (notesOverrides.convert) image;
             };
@@ -214,6 +245,10 @@ mkVmTest {
           timeout = 900;
         }
         {
+          desc = "retire.running ran while notes.service was still up there (it answered)";
+          succeed = "[ \"$(cat ${runningLog})\" = 'retire.running native ${toKube} up=yes' ]";
+        }
+        {
           desc = "the takeover Job restored it (failing fast if it fails)";
           succeed = takeoverDone "notes";
           timeout = 1900;
@@ -282,6 +317,20 @@ mkVmTest {
           timeout = 900;
         }
         {
+          # retire.running has no claim to write to there (its container
+          # mounts none): its own Job's pod logs are the evidence, and its
+          # sync wave (ahead of everything else in the app) means it ran
+          # (and Argo CD/k3s waited for it) before the chart's workload
+          # was pruned, while it could still answer.
+          desc = "retire.running ran (its own Job, ahead of the rest) while the chart's pod was still up";
+          waitUntil = "[ \"$(${k} -n notes get jobs -l nixlab.dev/handover=running -o jsonpath='{.items[0].status.succeeded}')\" = 1 ]";
+          timeout = 900;
+        }
+        {
+          succeed = "${k} -n notes logs -l nixlab.dev/handover=running --tail=20 | grep -qx 'retire.running kubernetes ${toNative} up=yes'";
+          timeout = 400;
+        }
+        {
           waitForUnit = "notes.service";
           timeout = 1800;
         }
@@ -307,6 +356,14 @@ mkVmTest {
           succeed = "systemctl restart notes.service; sleep 5; [ \"$(wc -l < ${nodeLog})\" = 4 ] && [ -z \"$(ls -A /var/lib/private/notes | grep nixlab-hook)\" ]";
         }
         {
+          # Unlike the other four, retire.running has no pending marker of
+          # its own to tell a genuine handover from a plain restart (docs:
+          # Hooks and conversions): the restart above stopped (and
+          # restarted) its companion unit too, so it ran again.
+          desc = "retire.running, unlike the others: also ran again, for the restart above";
+          succeed = "[ \"$(wc -l < ${runningLog})\" = 2 ] && [ \"$(tail -n 1 ${runningLog})\" = 'retire.running native ${toNative} up=yes' ]";
+        }
+        {
           desc = "its old takeover Job is gone (a switch back runs a new one)";
           waitUntil = "[ -z \"$(${k} -n notes get jobs -l nixlab.dev/handover=take-over -o name)\" ]";
           timeout = 300;
@@ -316,8 +373,8 @@ mkVmTest {
   ];
 
   onFailure = [
-    "journalctl -u nixlab-handover-notes -u nixlab-handover-retire-notes -u nixlab-handover-after-notes -u nixlab-handover-gate-notes -u notes --no-pager | tail -80"
-    "cat ${nodeLog}"
+    "journalctl -u nixlab-handover-notes -u nixlab-handover-retire-notes -u nixlab-handover-after-notes -u nixlab-handover-running-notes -u nixlab-handover-gate-notes -u notes --no-pager | tail -80"
+    "cat ${nodeLog}; cat ${runningLog}"
     "${k} -n notes get all,pvc,jobs -o wide 2>&1; ${k} -n notes describe pods | tail -80"
     "${k} -n notes logs -l nixlab.dev/handover --all-containers --tail=80 2>&1"
   ];

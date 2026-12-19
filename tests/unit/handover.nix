@@ -652,11 +652,22 @@ in
           };
         } (whoamiWith handover)).formErrors;
       builds = lab: (builtins.tryEval (builtins.deepSeq (objectsOf lab appName) true)).success;
+      # retire.running, on an app leaving Kubernetes for native (the
+      # Kubernetes side's Application, still cleaning up, gets the
+      # "running" Job; the node gets the companion unit).
+      withRunning = mine {
+        runtime = "native";
+        handover.hooks = lib.recursiveUpdate hooks {
+          retire.running = "echo rr $SIDE $DIRECTION $FROM->$TO vols=$VOLUMES";
+        };
+      };
+      withRunningNode = master withRunning;
+      runningJob = jobOf "running" (objectsOf withRunning appName);
     in
     expect "handover-hooks" [
       # Validation: names it doesn't know, with those it does.
       (is (has
-        "hooks.retire.bfore isn't a hook (the hooks are retire.before, retire.after, takeover.before, takeover.after): it's one of before, after"
+        "hooks.retire.bfore isn't a hook (the hooks are retire.running, retire.before, retire.after, takeover.before, takeover.after): it's one of running, before, after"
         (errs {
           hooks.retire.bfore = "x";
         })
@@ -964,6 +975,52 @@ in
         && lib.elem appService afterUnit.wantedBy
         && !(nativeNode.systemd.services ? nixlab-handover-after-whoami)
       ) "natively: in the handover's units, takeover.after a unit after the app's")
+
+      # retire.running: its own hook, while the side it's leaving is still
+      # up (none of the others above are: the app is already stopped by
+      # the time they run). takeover has no equivalent.
+      (is (has
+        "hooks.takeover.running isn't a hook (the hooks are retire.running, retire.before, retire.after, takeover.before, takeover.after): it's one of before, after"
+        (errs {
+          hooks.takeover.running = "x";
+        })
+      ) "takeover.running isn't a hook takeover has")
+      (is (errs { hooks.retire.running = "x"; } == [ ]) "retire.running on its own: fine")
+      (is
+        (
+          let
+            services = withRunningNode.systemd.services;
+            unit = services."nixlab-handover-running-${appName}";
+            # Its own unit (handoverUnitsOf's; the takeover's `before` has it
+            # too, the same way the takeover.after test above reads it).
+            appService = lib.head services."nixlab-handover-${appName}".before;
+          in
+          unit.wantedBy == [ appService ]
+          && unit.partOf == [ appService ]
+          && unit.after == [ appService ]
+          && unit.serviceConfig.Type == "oneshot"
+          && unit.serviceConfig.RemainAfterExit
+          && unit.serviceConfig.ExecStop != ""
+          && !(nativeNode'.systemd.services ? "nixlab-handover-running-${appName}")
+        )
+        "natively: a companion unit next to the app's own, ordered to stop before it (After=, PartOf=, WantedBy=); none without the hook"
+      )
+      (is
+        (
+          let
+            c = lib.head runningJob.spec.template.spec.containers;
+          in
+          runningJob != null
+          && runningJob.metadata.annotations."argocd.argoproj.io/sync-wave" == "-1"
+          && c.name == "nixlab-hook-retire-running"
+          && c.volumeMounts or [ ] == [ ]
+          && !(runningJob.spec ? ttlSecondsAfterFinished)
+          && lib.hasInfix "hook_retire_running \"\"" (script c)
+          && !lib.hasInfix "VOLUME_DATA" (script c)
+          && jobOf "running" nativeObjs' == null
+        )
+        "on Kubernetes: a Job of its own, in the sync wave ahead of the rest (before the app's workload is pruned), mounting none of the app's volumes; none without the hook"
+      )
     ];
 
   # nixlab status shows handovers in progress: a node's takeover or retire
@@ -1239,8 +1296,15 @@ in
         echo "${name} $SIDE $DIRECTION $FROM->$TO id=$HANDOVER_ID vols=$VOLUMES data=$VOLUME_DATA" >> "$HOME/hooks.log"
         if [ -e "$HOME/fail-${name}" ]; then exit 1; fi
       '';
+      # retire.running on Kubernetes has no volumes (no VOLUME_DATA at
+      # all): unlike the others, its hook can't touch $VOLUME_DATA.
+      hookShNoVol = name: ''
+        echo "${name} $SIDE $DIRECTION $FROM->$TO id=$HANDOVER_ID vols=$VOLUMES" >> "$HOME/hooks.log"
+        if [ -e "$HOME/fail-${name}" ]; then exit 1; fi
+      '';
       allHooks = {
         retire_before = hookSh "retire.before";
+        retire_running = hookSh "retire.running";
         retire_after = hookSh "retire.after";
         takeover_before = hookSh "takeover.before";
         takeover_after = hookSh "takeover.after";
@@ -1314,6 +1378,16 @@ in
           side = "kubernetes";
           paths = hookPaths kubeData;
         };
+      # retire.running on Kubernetes: no volumes (the app's pod still has
+      # them), unlike the other hooks' containers above, so its own hook
+      # body (hookShNoVol) never touches $VOLUME_DATA.
+      kubeHookRunning = hooked "kube-hook-retire-running" {
+        role = "hook";
+        hookPoint = "retire_running";
+        side = "kubernetes";
+        paths = [ ];
+        hooks.retire_running = hookShNoVol "retire.running";
+      };
       hooksRan = "cut -d' ' -f1 hooks.log | paste -sd' '";
       metric = "metrics/handover-app";
       marker = "$FAKE_S3/ns-app.handover/snaps/$(cat $FAKE_S3/ns-app.handover/latest)/marker";
@@ -1840,6 +1914,46 @@ in
             rm fail-retire.before; ${nativeHookRetire}
             [ "$(${hooksRan})" = "retire.before retire.before retire.after" ]
             grep -qx side=kubernetes ${marker}
+          '';
+        }
+        {
+          # Natively, retire.running has no pending marker of its own (its
+          # "once" is the companion unit's: modules/nixos/native/apps/
+          # handover.nix), so the script runs it unconditionally, every
+          # time it's asked - whether that's a genuine handover or a plain
+          # restart/reboot's stop (docs: Hooks and conversions). It gets
+          # VOLUME_DATA, as the app's own filesystem is right there.
+          desc = "retire.running, natively: runs every time it's invoked, with the app's own volume";
+          succeed = ''
+            ${fresh}; rm -f hooks.log fail-*; echo hi > ${nativeData}/file
+            ${nativeHook "retire_running"}
+            ${nativeHook "retire_running"}
+            [ "$(${hooksRan})" = "retire.running retire.running" ]
+            grep -qx 'retire.running native ${directions.kubernetes} ${toKube} id= vols=data data=${nativeData}' hooks.log
+            [ -e ${nativeData}/file ]
+          '';
+        }
+        {
+          desc = "retire.running, natively: a failing run still shows (alerting), without touching the app's data";
+          succeed = ''
+            touch fail-retire.running
+            rc=0; ${nativeHook "retire_running"} || rc=$?
+            [ $rc = 1 ]
+            grep -qx 'nixlab_handover_failed{app="app",side="native",role="retire-running"} 1' ${metric}-retire-running.prom
+            rm fail-retire.running
+            [ "$(cat ${nativeData}/file)" = hi ]
+          '';
+        }
+        {
+          # On Kubernetes its container mounts no volumes (the app's pod
+          # still has them): no VOLUME_DATA, VOLUMES empty, and nothing it
+          # could touch on the app's data even if it tried.
+          desc = "retire.running, on Kubernetes: runs with none of the app's volumes";
+          succeed = ''
+            ${fresh}; rm -f hooks.log fail-*
+            ${kubeHookRunning}
+            [ "$(${hooksRan})" = "retire.running" ]
+            grep -qx 'retire.running kubernetes ${directions.native} ${toNative} id= vols=' hooks.log
           '';
         }
       ];

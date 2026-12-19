@@ -537,6 +537,66 @@ rec {
       }
     ];
 
+  # On Kubernetes, the retire.running hook (none: nothing): a Job in a
+  # sync wave before the rest of this Application (wave, the same one the
+  # takeover's claims use: ahead of everything), so Argo CD waits for it to
+  # be healthy before the next wave prunes the app's own workload (nixlab
+  # already relies on this ordering for the retire step's own wave "1":
+  # modules/k8s/handover.nix's pruneLast = false, the comment on
+  # `retireObjects` below). That's also why it mounts nothing: the app's
+  # pod still has the claims (it hasn't been pruned yet), so this hook
+  # can't read or write them; reach the app over its own Service if it
+  # needs to touch its data (e.g. its own maintenance-mode endpoint). Kept
+  # once done (no TTL, like the takeover's): it never runs again, so a
+  # hook that can't tell "pending" from "already handed over" (it has no
+  # volume to mark) still runs exactly once.
+  runningObjects =
+    entry:
+    let
+      noVolumes = entry // {
+        paths = [ ];
+      };
+      labels = {
+        "nixlab.dev/app" = entry.name;
+        "nixlab.dev/handover" = "running";
+      };
+      spec = {
+        backoffLimit = 6;
+        activeDeadlineSeconds = 6 * 3600;
+        template = {
+          metadata.labels = labels;
+          spec = {
+            restartPolicy = "Never";
+            automountServiceAccountToken = false;
+            securityContext.seccompProfile.type = "RuntimeDefault";
+            containers = [
+              (hookContainer {
+                entry = noVolumes;
+                point = "retire_running";
+              })
+            ];
+          }
+          // lib.optionalAttrs (entry.kubeNode != null) {
+            nodeSelector."kubernetes.io/hostname" = entry.kubeNode;
+          };
+        };
+      };
+    in
+    lib.optionals (hasHook entry "retire_running") [
+      {
+        apiVersion = "batch/v1";
+        kind = "Job";
+        metadata = {
+          # (-handover-<hash>: NixlabHandoverStuck's.)
+          name = hashed "${entry.name}-running-handover" spec;
+          inherit (entry) namespace;
+          inherit labels;
+          annotations."argocd.argoproj.io/sync-wave" = wave;
+        };
+        inherit spec;
+      }
+    ];
+
   # Natively, the Kubernetes side's retire step: the app's volumes, kept
   # (protect-stateful keeps them anyway; a new app gets empty ones, which
   # the Job leaves alone), and a Job with them, after the app's own
@@ -640,5 +700,6 @@ rec {
         };
         inherit spec;
       }
-    ];
+    ]
+    ++ runningObjects entry;
 }
