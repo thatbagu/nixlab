@@ -367,9 +367,12 @@ mkVmTest {
           # Unlike the other four, retire.running has no pending marker of
           # its own to tell a genuine handover from a plain restart (docs:
           # Hooks and conversions): the restart above stopped (and
-          # restarted) its companion unit too, so it ran again.
+          # restarted) its companion unit too, so it ran again - still
+          # reporting native->chart (${toKube}): on the side it's on,
+          # that's the only direction its own retire step ever goes,
+          # whatever actually prompted it to run.
           desc = "retire.running, unlike the others: also ran again, for the restart above";
-          succeed = "[ \"$(wc -l < ${runningLog})\" = 2 ] && [ \"$(tail -n 1 ${runningLog})\" = 'retire.running native ${toNative} up=yes' ]";
+          succeed = "[ \"$(wc -l < ${runningLog})\" = 2 ] && [ \"$(tail -n 1 ${runningLog})\" = 'retire.running native ${toKube} up=yes' ]";
         }
         {
           desc = "its old takeover Job is gone (a switch back runs a new one)";
