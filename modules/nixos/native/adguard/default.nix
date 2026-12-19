@@ -14,16 +14,24 @@
 # admin password is the cluster's (core/dns adminSecret: the generated
 # adguard-admin Secret), read by sops-nix the same way Pi-hole's is, and
 # hashed into the rendered config (bcrypt, as AdGuard's `users.*.password`
-# expects) by a step appended after nixpkgs' own preStart (which only
-# copies the rendered file into place) and before AdGuard starts: the
-# plain password never reaches the config file, the Nix store, or git.
+# expects) by an ExecStartPre=+ step (runs as root, before AdGuard starts,
+# outside nixpkgs' own sandboxing for the unit, below), after nixpkgs' own
+# preStart (which only copies the rendered file into place): the plain
+# password never reaches the config file, the Nix store, or git.
 #
 # nixpkgs' services.adguardhome runs under DynamicUser: preStart (like
 # ExecStart) runs as that unprivileged, random user, which can't read a
 # sops secret's file (sops-nix renders it root-only by default). So the
-# password reaches preStart as an environment variable instead, the same
+# password reaches that step as an environment variable instead, the same
 # way Pi-hole's reaches FTL (EnvironmentFile=): systemd (root, before
-# dropping to the dynamic user) reads the rendered file for it.
+# dropping to the dynamic user) reads the rendered file for it. The
+# hashing step itself (htpasswd, sed) runs with the "+" prefix, never as
+# part of nixpkgs' own preStart: its SystemCallFilter (~@privileged,
+# ~@resources) is tuned for AdGuardHome's own (statically linked) binary
+# alone, and htpasswd/sed hit it (a syscall from one of those two groups,
+# killed instead of erroring). "+" runs with full privileges and no
+# sandboxing (systemd.service(5)): AdGuardHome's own filter stays as
+# nixpkgs ships it, never loosened.
 {
   lib,
   config,
@@ -54,8 +62,20 @@ let
   # nixpkgs' services.adguardhome uses DynamicUser; with StateDirectory,
   # its real directory (what to persist, and to order the stop before: see
   # RequiresMountsFor below) is /var/lib/private/<name>, with /var/lib/
-  # <name> a symlink to it (systemd.exec(5), DynamicUser).
+  # <name> a symlink to it (systemd.exec(5), DynamicUser). Its own
+  # (non-namespaced) path, not the dynamic $STATE_DIRECTORY: the script
+  # below runs "+" (outside the unit's own sandboxing, so outside its
+  # private mount namespace too).
   stateDirectory = "/var/lib/private/AdGuardHome";
+  # Hashes the admin password into the rendered config, after nixpkgs'
+  # own preStart has copied it into place (lib.mkAfter on the
+  # ExecStartPre list, below): htpasswd reads it over a pipe (-i), never
+  # a command-line argument, which other processes on the node could see.
+  hashAdminPassword = pkgs.writeShellScript "nixlab-adguard-hash-password" ''
+    set -euo pipefail
+    hash=$(printf '%s' "$NIXLAB_ADGUARD_PASSWORD" | ${lib.getExe' pkgs.apacheHttpd "htpasswd"} -n -i -B -C 10 admin | cut -d: -f2-)
+    ${lib.getExe' pkgs.gnused "sed"} -i "s|${adguard.adminPasswordPlaceholder}|$hash|" "${stateDirectory}/AdGuardHome.yaml"
+  '';
 in
 {
   config = lib.mkIf here {
@@ -97,10 +117,11 @@ in
     };
 
     # The admin password: nixpkgs' own preStart only copies the rendered
-    # config into place (adminPasswordPlaceholder and all); this, appended
-    # after it (lib.mkAfter) and before AdGuard starts, hashes the real
-    # password into it. htpasswd reads it over a pipe (-i): never a
-    # command-line argument, which other processes on the node could see.
+    # config into place (adminPasswordPlaceholder and all); hashAdminPassword,
+    # ordered after it (lib.mkAfter) and before AdGuard starts, hashes the
+    # real password into it, running "+" (full privileges, no sandboxing:
+    # never inside AdGuardHome's own SystemCallFilter, which stays
+    # nixpkgs' own tight default).
     systemd.services.adguardhome = lib.mkMerge [
       {
         # Leaving AdGuard (dns.provider), its state's mount (impermanence's
@@ -114,25 +135,10 @@ in
         unitConfig.RequiresMountsFor = [ stateDirectory ];
       }
       (lib.mkIf (secretsDir != null) {
-        path = [
-          pkgs.apacheHttpd
-          pkgs.gnused
-        ];
         serviceConfig = {
           EnvironmentFile = [ config.sops.templates."nixlab-adguard.env".path ];
-          # nixpkgs' own SystemCallFilter (~@privileged, ~@resources) is
-          # tuned for AdGuardHome's own (statically linked) binary alone;
-          # htpasswd and sed, added here, hit it (a syscall from one of
-          # those two groups, killed instead of erroring: preStart died
-          # with "Bad system call" before ever reaching AdGuard itself).
-          # The baseline (@system-service, without the two carve-outs)
-          # covers ordinary tools like these.
-          SystemCallFilter = lib.mkForce [ "@system-service" ];
+          ExecStartPre = lib.mkAfter [ "+${hashAdminPassword}" ];
         };
-        preStart = lib.mkAfter ''
-          hash=$(printf '%s' "$NIXLAB_ADGUARD_PASSWORD" | htpasswd -n -i -B -C 10 admin | cut -d: -f2-)
-          sed -i "s|${adguard.adminPasswordPlaceholder}|$hash|" "$STATE_DIRECTORY/AdGuardHome.yaml"
-        '';
       })
     ];
 
