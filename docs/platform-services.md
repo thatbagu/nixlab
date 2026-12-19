@@ -8,6 +8,7 @@ One row per platform service ([Platform Services](./services.md) has the prose; 
 
 | Service | What it does | Switch | Namespace | Images | Needs |
 |---|---|---|---|---|---|
+| adguard | The lab's DNS: AdGuard Home, network-wide ad blocking, your routes as records, declarative. | `pihole.enable with dns.provider = "adguard"` | `adguard-system` | `adguardhome`, `htpasswd` |  |
 | app-backups | Each app's own volumes, with restic, to S3: what carries data between runtimes. | `backups.apps.enable` | — | `volsync`, `sig-storage-snapshot-controller` |  |
 | backups | Longhorn's volume backups, to S3 or NFS, nightly. | `backups.enable` | `longhorn-system` | `rclone` |  |
 | blocky | The lab's DNS as Blocky (dns.provider = "blocky"): ad blocking, your routes as records, stateless. | `pihole.enable with dns.provider = "blocky"` | `dns-system` | `blocky` |  |

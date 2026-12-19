@@ -136,32 +136,38 @@ mkVmTest {
         # sets the base's args once, and makes an /etc/nixlab-test-<next>
         # for the provider this system switches to next (nextOf).
         (
-          { extendModules, ... }:
+          { config, extendModules, ... }:
           let
-            # A provider's own toplevel, carrying its own next hop's
-            # (nextOf) the same way, recursively: always extendModules
-            # on this module's own base list (captured once, above),
-            # never on another provider's own extension of it (two
-            # mkForce definitions of the same _module.args, one from
-            # each, would conflict, "defined multiple times... expected
-            # to be unique" - CI round 2's bug, one nesting level
-            # deeper). Bounded: the chain has no cycle, so this
-            # recursion still can't go forever (CI round 4's bug).
-            systemFor =
-              q:
-              (extendModules {
-                modules = [
-                  (
-                    {
-                      nixlabTest.dns = q;
-                      _module.args = lib.mapAttrs (_: lib.mkForce) (labs.${q}.specialArgsFor "tmaster");
-                    }
-                    // lib.optionalAttrs (nextOf ? ${q}) {
-                      environment.etc."nixlab-test-${nextOf.${q}}".source = systemFor nextOf.${q};
-                    }
-                  )
-                ];
-              }).config.system.build.toplevel;
+            # Every provider with a next hop's own toplevel (nextOf),
+            # built back to front (blocky's, with none, first; adguard's,
+            # embedding blocky's own already-built one, next): each one's
+            # own extendModules call is always on this module's own base
+            # list (captured once, above, never on another provider's own
+            # extension of it - two mkForce definitions of the same
+            # _module.args, one from each, would conflict, "defined
+            # multiple times... expected to be unique", CI round 2's bug).
+            # A provider further down the chain is a plain value here
+            # (acc.${...}), not a further extendModules call from inside
+            # its own config: that's what would have nested one extension
+            # on top of another in the first place.
+            toplevelOf = lib.foldl' (
+              acc: q:
+              acc
+              // {
+                ${q} =
+                  (extendModules {
+                    modules = [
+                      {
+                        nixlabTest.dns = q;
+                        _module.args = lib.mapAttrs (_: lib.mkForce) (labs.${q}.specialArgsFor "tmaster");
+                      }
+                    ]
+                    ++ lib.optional (nextOf ? ${q}) {
+                      environment.etc."nixlab-test-${nextOf.${q}}".source = acc.${nextOf.${q}};
+                    };
+                  }).config.system.build.toplevel;
+              }
+            ) { } (lib.reverseList (lib.tail providers));
           in
           {
             options.nixlabTest.dns = lib.mkOption {
@@ -170,7 +176,16 @@ mkVmTest {
             };
             config = {
               _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.${from}.specialArgsFor "tmaster");
-              environment.etc."nixlab-test-${nextOf.${from}}".source = systemFor nextOf.${from};
+              # mkIf on the value, not a whole-attrset // on a condition
+              # read from `config` (CI round 4): this module is part of
+              # every provider's own module list too (extendModules keeps
+              # the base list, above), so without this, building any one
+              # of them would re-assert this same unconditional entry,
+              # recursing through toplevelOf all over again from inside
+              # its own build.
+              environment.etc."nixlab-test-${nextOf.${from}}" = lib.mkIf (config.nixlabTest.dns == from) {
+                source = toplevelOf.${nextOf.${from}};
+              };
             };
           }
         )

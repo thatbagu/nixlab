@@ -97,6 +97,18 @@
       matchUpdateTypes: ["minor", "patch"],
     },
     {
+      groupName: "platform/adguard",
+      groupSlug: "platform-adguard",
+      matchDepNames: ["docker.io/adguard/adguardhome", "docker.io/library/httpd"],
+    },
+    {
+      groupName: "platform/adguard new versions",
+      groupSlug: "platform-adguard-new-versions",
+      matchDatasources: ["docker"],
+      matchDepNames: ["docker.io/adguard/adguardhome", "docker.io/library/httpd"],
+      matchUpdateTypes: ["minor", "patch"],
+    },
+    {
       groupName: "platform/app-backups",
       groupSlug: "platform-app-backups",
       matchDepNames: ["quay.io/backube/volsync", "registry.k8s.io/sig-storage/snapshot-controller", "snapshot-controller", "volsync"],
