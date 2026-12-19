@@ -91,9 +91,17 @@ let
                   *) url=http://notes.notes.svc.cluster.local/ ;;
                 esac
                 up=no
-                for _ in 1 2 3; do
+                # On Kubernetes: a brand-new pod's address can take a few
+                # seconds for the network policy controller to let through
+                # (nixlab-isolation-notes allows same-namespace traffic,
+                # but a just-created pod's IP isn't in its ipset yet) -
+                # give it real time to catch up, not just a couple of
+                # tries.
+                i=0
+                while [ "$i" -lt 30 ]; do
                   if wget -qO- "$url" 2>/dev/null | grep -q Hostname; then up=yes; break; fi
-                  sleep 1
+                  i=$((i + 1))
+                  sleep 2
                 done
                 line="retire.running $SIDE $FROM->$TO up=$up"
                 case $SIDE in
