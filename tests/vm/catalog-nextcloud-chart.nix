@@ -1,10 +1,11 @@
 # NixOS VM test of the catalog's Nextcloud from its official nextcloud/helm
 # chart on Kubernetes (apps.nextcloud.kubernetesSide = "chart", opt-in: its
-# NixOS image stays the default). No runtime switch (move.enable = false,
-# catalog/handover/nextcloud.nix): a fresh install, apps.nextcloud.fresh =
-# true. Checks that it comes up through the gateway over HTTPS with a
-# certificate, the admin account (its generated secret) signs in with the
-# install page never open, and a restart keeps its data.
+# NixOS image stays the default). No runtime switch (its data carried
+# between the two: tests/vm/nextcloud-chart-roundtrip.nix): a fresh
+# install, apps.nextcloud.fresh = true. Checks that it comes up through
+# the gateway over HTTPS with a certificate, the admin account (its
+# generated secret) signs in with the install page never open, and a
+# restart keeps its data.
 {
   pkgs,
   mkVmLab,
@@ -40,8 +41,7 @@ let
   # so its images are pinned there already. Not vm-native-app's (a much
   # bigger lab: Argo CD, Longhorn, Pi-hole, the VPN, monitoring, none of
   # which this one runs) or vm-app-backups' (VolSync, the snapshot
-  # controller: this entry has no runtime switch to test, move.enable =
-  # false): preloading images nothing here pulls wasted disk space,
+  # controller: this test has no runtime switch, fresh = true): preloading images nothing here pulls wasted disk space,
   # which is what hit DiskPressure before, not the lack of room for
   # Nextcloud's own (large) image and nixlab.database's postgres.
   preloaded = lib.unique (

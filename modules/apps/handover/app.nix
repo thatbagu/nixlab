@@ -38,6 +38,7 @@ rec {
     pairOf
     moveFor
     forms
+    onKube
     ;
   # The data goes through per-app backups' S3 bucket: without it, there's
   # no way across.
@@ -63,6 +64,11 @@ rec {
   #              direction's own dump, load, exclude: h.convertFor)
   #   hooks      the override's hooks ({ retire.before; ...; packages;
   #              image; envFrom; }), or null: h.hooksOn says each side's
+  #   retireClaims  [ { claim; var; sub ? ""; } ]: on Kubernetes, claims
+  #              besides its volumes its retire Job's hooks mount (at
+  #              /nixlab-handover/<claim>, its directory <sub> as $<var>):
+  #              what the app's own objects leave there, at rest, for
+  #              them (a chart's own database: modules/apps/catalog.nix)
   #   owner      natively, a container's uid (its data is its)
   #   kubeOwner  on Kubernetes, who restored data is given to unless a
   #              volume says (the script's `owner`)
@@ -79,6 +85,7 @@ rec {
       claims ? { },
       convert ? null,
       hooks ? null,
+      retireClaims ? [ ],
       # Its form on Kubernetes ("image", "chart", "nixos-image"): the
       # switches it makes, native-><it> and back.
       kubeForm ? h.forms.image,
@@ -97,8 +104,34 @@ rec {
         who = name;
         handover = lib.filterAttrs (_: v: v != null) { inherit convert hooks; };
       };
+      # Its switches (native-><its form> and back).
+      pairs = h.pairsOf [ kubeForm ];
+      # A conversion with nothing to do on its switches (only another
+      # form's: convert."native->chart" for an app as its NixOS image) is
+      # none here.
+      convert' =
+        if
+          convert != null
+          && lib.all (
+            p:
+            let
+              c = h.convertFor convert p;
+            in
+            c.dump == "" && c.load == "" && c.exclude == [ ]
+          ) pairs
+        then
+          null
+        else
+          convert;
+      oneSided = h.oneSidedErrors {
+        who = name;
+        inherit volumes;
+        convert = convert';
+        inherit hooks;
+      };
     in
     assert lib.assertMsg (errors == [ ]) (lib.concatStringsSep "\n" errors);
+    assert lib.assertMsg (!on || oneSided == [ ]) (lib.concatStringsSep "\n" oneSided);
     if !on then
       null
     else
@@ -115,10 +148,11 @@ rec {
           owner
           kubeOwner
           kubeNode
-          convert
           hooks
+          retireClaims
           kubeForm
           ;
+        convert = convert';
         inherit (repo) base;
         marker = h.markerOf { inherit namespace name; };
         oldRepo = h.oldRepoOf { inherit namespace name; };
@@ -132,7 +166,7 @@ rec {
               inherit namespace name;
               volume = v.name;
             };
-            convert = convert != null && lib.elem v.name convert.volumes;
+            convert = convert' != null && lib.elem v.name convert'.volumes;
           }
         ) handed;
       };
@@ -151,6 +185,8 @@ rec {
         (h.convertFor entry.convert (h.pairOn "kubernetes" true entry.kubeForm)).exclude;
   # Its hooks here, on Kubernetes.
   kubeHooksOf = entry: h.hooksOn "kubernetes" entry.hooks;
+  # Its volumes on Kubernetes: those it has there (not native only).
+  kubeVolumesOf = entry: lib.filter h.onKube entry.paths;
   kubePathsOf =
     entry:
     map (p: {
@@ -158,7 +194,7 @@ rec {
       inherit (p) repo convert volume;
       owner = kubeOwnerOf entry p;
       exclude = excludeOf entry p;
-    }) entry.paths;
+    }) (kubeVolumesOf entry);
 
   # The volumes, at /nixlab-handover/<claim>.
   mountsOf =
@@ -166,13 +202,13 @@ rec {
     map (p: {
       name = p.claim;
       mountPath = "${mountRoot}/${p.claim}";
-    }) entry.paths;
+    }) (kubeVolumesOf entry);
   podVolumesOf =
     entry:
     map (p: {
       name = p.claim;
       persistentVolumeClaim.claimName = p.claim;
-    }) entry.paths;
+    }) (kubeVolumesOf entry);
   # As root: restored files keep their owners, and a volume may be given
   # to the app's user.
   asRoot = {
@@ -253,7 +289,7 @@ rec {
           dirs = map (p: {
             dir = kubeDirOf p;
             owner = kubeOwnerOf entry p;
-          }) (lib.filter (p: p.convert) entry.paths);
+          }) (lib.filter (p: p.convert) (kubeVolumesOf entry));
         })
       ];
       securityContext = asRoot;
@@ -271,6 +307,8 @@ rec {
       entry,
       point,
       settle ? 0,
+      # [ { claim; var; sub ? ""; } ]: more claims, mounted (retireClaims).
+      claims ? [ ],
     }:
     {
       name = "nixlab-hook-${lib.replaceStrings [ "_" ] [ "-" ] point}";
@@ -298,7 +336,18 @@ rec {
       envFrom = [ { secretRef.name = secretName; } ] ++ (entry.hooks.envFrom or [ ]);
       securityContext = asRoot;
       inherit resources;
-      volumeMounts = mountsOf entry;
+      volumeMounts =
+        mountsOf entry
+        ++ map (c: {
+          name = c.claim;
+          mountPath = "${mountRoot}/${c.claim}";
+        }) claims;
+    }
+    // lib.optionalAttrs (claims != [ ]) {
+      env = map (c: {
+        name = c.var;
+        value = h.under "${mountRoot}/${c.claim}" (c.sub or "");
+      }) claims;
     };
   hasHook = entry: point: kubeHooksOf entry ? ${point};
   # A Job's pod's steps in order: all but the last as init containers.
@@ -345,7 +394,7 @@ rec {
         storageClassName = vars.storageClass;
         resources.requests.storage = p.size;
       };
-    }) entry.paths;
+    }) (kubeVolumesOf entry);
 
   # On Kubernetes: the takeover, a Job before the app's workload, with the
   # app's claims (it's their first user: with a WaitForFirstConsumer class
@@ -360,7 +409,7 @@ rec {
   restoreObjects =
     entry:
     let
-      converted = lib.any (p: p.convert) entry.paths;
+      converted = lib.any (p: p.convert) (kubeVolumesOf entry);
       before = hasHook entry "takeover_before";
       labels = {
         "nixlab.dev/app" = entry.name;
@@ -500,7 +549,7 @@ rec {
         "app.kubernetes.io/name" = entry.name;
         "nixlab.dev/handover" = "retire";
       };
-      converted = lib.any (p: p.convert) entry.paths;
+      converted = lib.any (p: p.convert) (kubeVolumesOf entry);
       after = hasHook entry "retire_after";
       # The retire.before hook, a conversion's dump, the retire step, the
       # retire.after hook: the first waits two minutes for the app's last
@@ -511,6 +560,7 @@ rec {
           hookContainer {
             inherit entry settle;
             point = "retire_before";
+            claims = entry.retireClaims or [ ];
           }
         )
         ++ lib.optional converted (
@@ -538,6 +588,7 @@ rec {
           hookContainer {
             inherit entry settle;
             point = "retire_after";
+            claims = entry.retireClaims or [ ];
           }
         )
       );
@@ -563,7 +614,14 @@ rec {
             restartPolicy = "Never";
             automountServiceAccountToken = false;
             securityContext.seccompProfile.type = "RuntimeDefault";
-            volumes = podVolumesOf entry;
+            volumes =
+              podVolumesOf entry
+              ++ lib.optionals (hasHook entry "retire_before" || after) (
+                map (c: {
+                  name = c.claim;
+                  persistentVolumeClaim.claimName = c.claim;
+                }) (entry.retireClaims or [ ])
+              );
           }
           // stepsOf steps;
         };

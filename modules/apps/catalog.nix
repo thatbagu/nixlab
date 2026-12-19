@@ -232,7 +232,7 @@ let
           claim = c.name;
           value = null;
         }
-    ) (cat.volumesOf name app);
+    ) (lib.filterAttrs (_: nixlabLib.handover.onKube) (cat.volumesOf name app));
   transport = vars.backups.apps.enable && vars.backups.appsRepository != null;
 
   inherit (cat) nixosOf imageNixosOf volumesOf;
@@ -509,7 +509,7 @@ let
               path = x.kubernetes;
               subPath = x.subPath.kubernetes;
               create = !(lib.elem v handed);
-            }) vols;
+            }) (lib.filterAttrs (_: nixlabLib.handover.onKube) vols);
             healthcheck = e.meta.health or null;
             auth = app.auth or false;
           };
@@ -543,6 +543,23 @@ let
       # modules/k8s/handover.nix), for an image or a chart.
       ho = handoverArgs name app;
       plain = kubernetesArgs name app;
+      # A chart's own database (nixlab.database, its `database`): while
+      # the app runs natively with its data carried (not fresh), it's kept
+      # at rest on Kubernetes (its claim only, no pod: serve = false), and
+      # the retire Job's hooks mount that claim (retireClaims: its data
+      # directory as $DATABASE_DATA), so the switch back can take its
+      # content (the app's hooks: a dump). Going to Kubernetes, it's
+      # served again, and the takeover's hooks load into it
+      # (hooks.envFrom: its Secret).
+      db = if kind == "chart" then (e.kubernetes app).database or null else null;
+      keepDb = db != null && kube && transport && !ho.fresh;
+      retireClaims = lib.optionals keepDb [
+        {
+          claim = nixlab.database.layout.claimOf db.name;
+          var = "DATABASE_DATA";
+          sub = nixlab.database.layout.pgdataIn;
+        }
+      ];
       entry = nixlab.appHandover.entryOf {
         inherit name;
         inherit (ho) fresh keepOldData volumes;
@@ -589,54 +606,62 @@ let
         }) k.secrets;
       }
     else
-      nixlab.app (
-        contractOf name app
-        // {
-          inherit (app) node runtime;
-          inherit (e.native) port;
-        }
-        // handoverArgs name app
-        // lib.optionalAttrs (e.meta.health or null != null) { healthcheck = e.meta.health; }
-        # A login page in front (vars.nix auth): the gateway's, on either
-        # runtime.
-        // lib.optionalAttrs (app.auth or false) { auth = true; }
-        // (
-          if app.runtime == "native" then
-            {
-              nixos = nixosOf name app;
-              # Its main unit, when its module has none named like it
-              # (native.unit: lib/native-state.nix unitOf).
-              unit = e.native.unit or null;
-              # More units to gate behind its takeover, when the
-              # derivation can't find them itself (native.handoverUnits:
-              # lib/native-state.nix handoverUnitsOf).
-              handoverUnits = e.native.handoverUnits or [ ];
-              # Its own Secrets' keys, for its node's sops-nix.
-              secretFiles = lib.concatMapAttrs (
-                secret: keys:
-                lib.mapAttrs' (
-                  key: _:
-                  lib.nameValuePair (cat.secrets.sopsName name secret key) {
-                    secret = cat.secrets.secretName name secret;
-                    inherit key;
-                  }
-                ) keys
-              ) (cat.secrets.of name);
+      {
+        imports = [
+          (nixlab.app (
+            contractOf name app
+            // {
+              inherit (app) node runtime;
+              inherit (e.native) port;
             }
-          else
-            # Its NixOS module too (as the native branch above gives it):
-            # nixlab.handovers.<name>.nixos was always null for a NixOS
-            # image (only the native branch set it), so the retire step
-            # (modules/nixos/native/apps, retirees/retireeServices) could
-            # never find its real dynamic state directories when its data
-            # was still on a node it left for Kubernetes, and fell back to
-            # a guessed path. With two such apps retiring from the same
-            # node at once this reached code that isn't null-safe (a NixOS
-            # option expecting a string got this entry's null
-            # `secretFiles`, a coercion error) - not reached with only one.
-            fallbackImage name app // { nixos = nixosOf name app; }
-        )
-      );
+            // handoverArgs name app
+            // lib.optionalAttrs (retireClaims != [ ]) { inherit retireClaims; }
+            // lib.optionalAttrs (e.meta.health or null != null) { healthcheck = e.meta.health; }
+            # A login page in front (vars.nix auth): the gateway's, on either
+            # runtime.
+            // lib.optionalAttrs (app.auth or false) { auth = true; }
+            // (
+              if app.runtime == "native" then
+                {
+                  nixos = nixosOf name app;
+                  # Its main unit, when its module has none named like it
+                  # (native.unit: lib/native-state.nix unitOf).
+                  unit = e.native.unit or null;
+                  # More units to gate behind its takeover, when the
+                  # derivation can't find them itself (native.handoverUnits:
+                  # lib/native-state.nix handoverUnitsOf).
+                  handoverUnits = e.native.handoverUnits or [ ];
+                  # Its own Secrets' keys, for its node's sops-nix.
+                  secretFiles = lib.concatMapAttrs (
+                    secret: keys:
+                    lib.mapAttrs' (
+                      key: _:
+                      lib.nameValuePair (cat.secrets.sopsName name secret key) {
+                        secret = cat.secrets.secretName name secret;
+                        inherit key;
+                      }
+                    ) keys
+                  ) (cat.secrets.of name);
+                }
+              else
+                # Its NixOS module too (as the native branch above gives it):
+                # nixlab.handovers.<name>.nixos was always null for a NixOS
+                # image (only the native branch set it), so the retire step
+                # (modules/nixos/native/apps, retirees/retireeServices) could
+                # never find its real dynamic state directories when its data
+                # was still on a node it left for Kubernetes, and fell back to
+                # a guessed path. With two such apps retiring from the same
+                # node at once this reached code that isn't null-safe (a NixOS
+                # option expecting a string got this entry's null
+                # `secretFiles`, a coercion error) - not reached with only one.
+                fallbackImage name app // { nixos = nixosOf name app; }
+            )
+          ))
+        ]
+        # (Natively, its chart's database at rest, for the switch back: db
+        # above.)
+        ++ lib.optional keepDb (nixlab.database (db // { serve = false; }));
+      };
   # An entry without a Kubernetes side of its own, on Kubernetes (allowed:
   # apps.<name>.nixosImage): its NixOS image (lib/oci.nix, built on the
   # nodes: mkNixlab), with its data at the same paths, as nixlab.app

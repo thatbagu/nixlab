@@ -26,7 +26,13 @@ rec {
   # nixlab.app) says, its overrides' `volumes` merged over them:
   #   size        on Kubernetes, its claim's
   #   native      its path natively (null: none, it runs only on Kubernetes)
-  #   kubernetes  its path on Kubernetes (default: native's)
+  #   kubernetes  its path on Kubernetes (default: native's); null: none,
+  #               it's native only (one-sided: a local database's files).
+  #               A switch never snapshots it, and the other side has
+  #               nothing of it to restore: the app's hooks carry its
+  #               content (a dump, in a two-sided volume). Natively it
+  #               still counts as the app's data (stamped when it's
+  #               handed over, set aside when it comes back).
   #   backup      false: kept but left out of per-app backups (a database's
   #               live files, backed up as its dumps)
   #   subPath     { native; kubernetes; }: where its data is inside the
@@ -68,6 +74,8 @@ rec {
     ) volumes;
   # A directory and a subPath in it.
   under = dir: sub: if sub == "" then dir else "${dir}/${sub}";
+  # Whether a volume is on Kubernetes (kubernetes = null: native only).
+  onKube = v: v.kubernetes != null;
   # A volume's name from a path, for a migration from state paths: the
   # name its claim had ("/data" -> "data", "/var/lib/x" -> "var-lib-x").
   inherit (names) pathName;
