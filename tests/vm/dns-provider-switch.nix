@@ -47,12 +47,14 @@ let
     "blocky"
   ];
   from = lib.head providers;
-  # The chain's hops, in order (pihole -> adguard, adguard -> blocky):
-  # each pair's `q` is the provider `p`'s own system must carry, as
-  # /etc/nixlab-test-<q>, to switch to it next (the chain's last switch,
-  # blocky back to pihole, reuses the first system's own saved closure
-  # instead, below: nothing carries a nixlab-test-pihole entry).
-  chainPairs = lib.zipListsWith (p: q: { inherit p q; }) (lib.init providers) (lib.tail providers);
+  # Each provider's own next hop (pihole -> adguard, adguard -> blocky):
+  # the provider a system must carry, as /etc/nixlab-test-<next>, to
+  # switch to it (the chain's last switch, blocky back to pihole, reuses
+  # the first system's own saved closure instead, below: blocky has no
+  # entry here, and nothing carries a nixlab-test-pihole one).
+  nextOf = lib.listToAttrs (
+    lib.zipListsWith (p: q: lib.nameValuePair p q) (lib.init providers) (lib.tail providers)
+  );
   labs = lib.genAttrs providers labOf;
   derivedOf = p: labs.${p}.vars._nixlab.derived;
   # The same DNS address and gateway with every provider: asserted, then used.
@@ -131,10 +133,36 @@ mkVmTest {
         # The same machine with each other provider, built alongside it:
         # one module (not alsoSystem per provider, which would set
         # _module.args for the base lab more than once and conflict) that
-        # sets the base's args once and makes an /etc/nixlab-test-<p> for
-        # every other provider in the chain.
+        # sets the base's args once, and makes an /etc/nixlab-test-<next>
+        # for the provider this system switches to next (nextOf).
         (
-          { config, extendModules, ... }:
+          { extendModules, ... }:
+          let
+            # A provider's own toplevel, carrying its own next hop's
+            # (nextOf) the same way, recursively: always extendModules
+            # on this module's own base list (captured once, above),
+            # never on another provider's own extension of it (two
+            # mkForce definitions of the same _module.args, one from
+            # each, would conflict, "defined multiple times... expected
+            # to be unique" - CI round 2's bug, one nesting level
+            # deeper). Bounded: the chain has no cycle, so this
+            # recursion still can't go forever (CI round 4's bug).
+            systemFor =
+              q:
+              (extendModules {
+                modules = [
+                  (
+                    {
+                      nixlabTest.dns = q;
+                      _module.args = lib.mapAttrs (_: lib.mkForce) (labs.${q}.specialArgsFor "tmaster");
+                    }
+                    // lib.optionalAttrs (nextOf ? ${q}) {
+                      environment.etc."nixlab-test-${nextOf.${q}}".source = systemFor nextOf.${q};
+                    }
+                  )
+                ];
+              }).config.system.build.toplevel;
+          in
           {
             options.nixlabTest.dns = lib.mkOption {
               type = lib.types.str;
@@ -142,33 +170,7 @@ mkVmTest {
             };
             config = {
               _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.${from}.specialArgsFor "tmaster");
-              # mkIf on each entry (as alsoSystem's own single one), not a
-              # whole-attrset // on a condition read from `config`: that
-              # forces this module's own config to decide whether to
-              # include it, before it's done being built (infinite
-              # recursion). Each pair's entry only builds on the system
-              # that switches to it next (chainPairs): every system in the
-              # chain then carries exactly the system it switches to, this
-              # entry's own build recursing the same way for its own next
-              # hop (bounded: the chain has no cycle, so this terminates).
-              environment.etc = lib.listToAttrs (
-                map (
-                  { p, q }:
-                  lib.nameValuePair "nixlab-test-${q}" (
-                    lib.mkIf (config.nixlabTest.dns == p) {
-                      source =
-                        (extendModules {
-                          modules = [
-                            {
-                              nixlabTest.dns = q;
-                              _module.args = lib.mapAttrs (_: lib.mkForce) (labs.${q}.specialArgsFor "tmaster");
-                            }
-                          ];
-                        }).config.system.build.toplevel;
-                    }
-                  )
-                ) chainPairs
-              );
+              environment.etc."nixlab-test-${nextOf.${from}}".source = systemFor nextOf.${from};
             };
           }
         )
