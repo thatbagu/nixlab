@@ -9,8 +9,9 @@
 #   to itself, and the app answers there over HTTPS
 # - it forwards every other name to the upstream
 # - it blocks a listed domain (its real lists are a download the VM can't
-#   make: a local file in its work dir, referenced by a filter patched
-#   into its ConfigMap, stands in for one)
+#   make: a local file in its work dir, the same local-file allowance as
+#   the native deployment's own store path, added through AdGuard's own
+#   API, the way a user would, never by hand-editing its ConfigMap)
 {
   pkgs,
   images,
@@ -37,7 +38,7 @@ let
   upstreamAnswer = "192.0.2.1";
   # A domain only the test's own list has, and where it keeps the file
   # that lists it (AdGuard's work dir: the same volume its init container
-  # writes AdGuardHome.yaml into, so it survives a restart).
+  # writes AdGuardHome.yaml into, matching its safe_fs_patterns).
   blocked = "blocked.example.org";
   listFile = "/opt/adguardhome/work/nixlab-test-blocklist.txt";
 in
@@ -57,7 +58,7 @@ mkVmTest {
     ];
     # Preloaded images keep only their tag (no internet to resolve digests).
     modules.k8s.stripImageDigests = true;
-    environment.systemPackages = [ pkgs.jq ];
+    environment.systemPackages = [ pkgs.curl ];
   };
 
   # The client (.1), and the lab's upstream DNS server: answers every name
@@ -131,19 +132,25 @@ mkVmTest {
       name = "a listed domain is blocked";
       steps = [
         {
-          desc = "a local list of one domain, in its work dir (no download)";
+          desc = "a local list of one domain, in its mounted work dir (no download)";
           succeed = ''
             pod=$(${ns} get pod -l app.kubernetes.io/name=${provider} -o jsonpath='{.items[0].metadata.name}')
             ${ns} exec "$pod" -- sh -c 'echo "0.0.0.0 ${blocked}" > ${listFile}'
-            ${ns} get configmap ${provider} -o json \
-              | jq '.data["config.yml"] |= (fromjson | .filters += [{"enabled": true, "id": 999, "name": "nixlab-test", "url": "file://${listFile}"}] | tojson)' \
-              | ${k} apply -f -
-            ${ns} rollout restart deployment/${provider}
           '';
         }
         {
-          waitUntil = "${ns} rollout status deployment/${provider} --timeout=10s";
-          timeout = 600;
+          desc = "added through its own admin API (admin's Secret), not its ConfigMap";
+          succeed = ''
+            pass=$(${ns} get secret adguard-admin -o jsonpath='{.data.password}' | base64 -d)
+            ip=$(${ns} get svc adguard-http -o jsonpath='{.spec.clusterIP}')
+            port=$(${ns} get svc adguard-http -o jsonpath='{.spec.ports[0].port}')
+            curl -fsS -u "admin:$pass" -H 'Content-Type: application/json' \
+              -d '{"name":"nixlab-test","url":"${listFile}"}' \
+              "http://$ip:$port/control/filtering/add_url"
+            curl -fsS -u "admin:$pass" -H 'Content-Type: application/json' \
+              -d '{}' \
+              "http://$ip:$port/control/filtering/refresh"
+          '';
         }
         {
           on = "client";

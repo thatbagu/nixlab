@@ -115,8 +115,10 @@ rec {
       dnsPort,
       httpAddress,
       # Patterns a local (no scheme, plain path) filter's `url` must match
-      # (AdGuard's own safe_fs_patterns): empty on Kubernetes, where every
-      # list is a real URL; the native deployment's own store path.
+      # (AdGuard's own safe_fs_patterns): every list dns.blocklists gives
+      # is a real URL, so this only ever matters for one added after the
+      # fact (the native deployment's own store path; the Kubernetes
+      # deployment's work dir, modules/k8s/platform/dns/adguard.nix).
       safeFsPatterns ? [ ],
     }:
     {
@@ -150,8 +152,7 @@ rec {
           enabled = true;
         }) dns.records;
         # A local filter's path (above) must match one of these (AdGuard's
-        # own safe_fs_patterns, under `filtering`, not top-level): empty
-        # on Kubernetes, where every list is a real URL.
+        # own safe_fs_patterns, under `filtering`, not top-level).
         safe_fs_patterns = safeFsPatterns;
       };
       # Its ad lists (dns.blocklists), by `lists` (a URL, or a plain path on

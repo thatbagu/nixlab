@@ -51,12 +51,17 @@ let
   # Its config: schema_version is set here, next to the image it's pinned
   # for (nixlab.images.adguardhome), not in core/dns/adguard.nix (shared
   # with the native deployment, which gets its own from nixpkgs' package).
+  # safeFsPatterns: the same local-file allowance as the native deployment
+  # (its own store path there, its work dir here), the same settings
+  # builder, so a local filter's plain path is accepted identically on
+  # both runtimes.
   settings =
     adguard.settings {
       inherit dns;
       lists = map (l: l.url) dns.blocklists;
       dnsPort = adguard.ports.podDns;
       httpAddress = "0.0.0.0:${toString adguard.ports.http}";
+      safeFsPatterns = [ "${workDir}/*" ];
     }
     // {
       schema_version = 35;
