@@ -37,6 +37,13 @@
   pkgs,
   mkTestLab,
   labs,
+  # The generic catalog VM test's own (tests/generate/catalog.nix): the VM
+  # test helpers tests/vm/default.nix doesn't export (it's wired here
+  # rather than there, so tests/vm/* needs no change for it).
+  testLib,
+  mkVmLab,
+  vmNode,
+  allLayersOff,
   # The hand-written checks, by name (only their names are read).
   handWritten,
   # vars.nix's typed settings, with no lab (modules/vars/default.nix,
@@ -69,7 +76,16 @@ let
       throw "tests: definition ${def} isn't <kind>/<name> with kind one of ${toString kinds}";
 
   generators = [
-    (import ./catalog.nix { inherit lib pkgs; })
+    (import ./catalog.nix {
+      inherit
+        lib
+        pkgs
+        testLib
+        mkVmLab
+        vmNode
+        allLayersOff
+        ;
+    })
     (import ./platform.nix { inherit lib pkgs; })
     (import ./interface.nix { inherit lib pkgs; })
     (import ./settings.nix { inherit lib pkgs; } { inherit baseVars derivedOf; })
