@@ -54,7 +54,16 @@ mkVmTest {
   node = {
     imports = [ (vmNode lab "tmaster" { cores = 2; }) ];
     virtualisation.oci-containers.containers.whoami.imageFile = images.vm-native-app.whoami;
-    environment.systemPackages = [ pkgs.dig ];
+    # dig for the test itself; curl, jq and iproute2 (ss) for onFailure's
+    # own diagnostics below (what Technitium actually bound and its own
+    # settings, from its admin API, read the same way
+    # nixlab-technitium-apply does).
+    environment.systemPackages = [
+      pkgs.dig
+      pkgs.curl
+      pkgs.jq
+      pkgs.iproute2
+    ];
     # The upstream (the VM has no internet): answers every name with a
     # documentation address.
     networking.interfaces.lo.ipv4.addresses = [
@@ -134,6 +143,16 @@ mkVmTest {
   ];
 
   onFailure = [
-    "systemctl status technitium-dns-server --no-pager | tail -20; systemctl list-dependencies technitium-dns-server --no-pager; journalctl -u technitium-dns-server --no-pager | tail -60; ${dig host}"
+    ''
+      systemctl status technitium-dns-server --no-pager | tail -20
+      systemctl list-dependencies technitium-dns-server --no-pager
+      journalctl -u technitium-dns-server --no-pager | tail -80
+      ${dig host}
+      ss -lunpt | grep ':53 ' || echo "nothing listening on :53/udp"
+      ss -ltnp | grep ':53 ' || echo "nothing listening on :53/tcp"
+      pass="$(cat /run/credentials/technitium-dns-server.service/admin-password 2>/dev/null)" || exit 0
+      token="$(curl -fsS --data-urlencode "user=admin" --data-urlencode "pass=$pass" --data-urlencode includeInfo=false http://127.0.0.1:5380/api/user/login | jq -r .token)"
+      curl -fsS -H "Authorization: Bearer $token" --data-urlencode "token=$token" http://127.0.0.1:5380/api/settings/get | jq '.response | {dnsServerLocalEndPoints, webServiceLocalAddresses, forwarders, blockListUrls, enableBlocking}'
+    ''
   ];
 }

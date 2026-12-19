@@ -477,6 +477,13 @@ let
     (object technitium.kube technitiumName "Deployment" technitiumName).spec.template.spec.containers;
   technitiumMainContainer = lib.findFirst (c: c.name == technitiumName) null technitiumContainers;
   technitiumApplyContainer = lib.findFirst (c: c.name == "apply") null technitiumContainers;
+  # Its image's own tag (pins/default.nix, as rendered into the
+  # Deployment above): the same image:tag@digest shape tests/vm/images.nix
+  # parses pins/lock.json's with.
+  technitiumImageTag = lib.elemAt (builtins.match "(.+):([^:/@]+)@(sha256:[0-9a-f]{64})" technitiumMainContainer.image) 1;
+  # nixpkgs' own native package's version (modules/nixos/native/technitium
+  # takes its package as nixpkgs ships it: no override of its own).
+  technitiumNativeVersion = (master technitium.native).services.technitium-dns-server.package.version;
 
   technitiumChecks =
     let
@@ -627,6 +634,9 @@ let
           .networking.firewall.allowedUDPPorts
         )
         "natively, the provider picks the service: Technitium DNS Server or Pi-hole FTL (and not Blocky's or AdGuard's), never more than one"
+      )
+      (is (technitiumImageTag == technitiumNativeVersion)
+        "Technitium DNS Server runs the same version on both runtimes: the cluster's pinned image (${technitiumImageTag}) and nixpkgs' own native package (${technitiumNativeVersion}) - otherwise dns.provider = \"technitium\" means two different servers depending on kubernetes.enable"
       )
     ];
 in

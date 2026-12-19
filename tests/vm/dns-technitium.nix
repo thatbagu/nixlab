@@ -171,8 +171,14 @@ mkVmTest {
 
   onFailure = [
     "${k} get pods -A; ${k} get svc -A | grep LoadBalancer"
+    "${ns} describe deploy,pod -l app.kubernetes.io/name=${provider}"
+    "${ns} get events --sort-by=.lastTimestamp"
     "${ns} logs deployment/${provider} -c ${provider} --tail=60"
+    # The apply sidecar's own restarts: its current instantiation (after
+    # a crash, waiting out CrashLoopBackOff) has no logs of its own yet,
+    # only its previous attempt does.
     "${ns} logs deployment/${provider} -c apply --tail=60"
+    "${ns} logs deployment/${provider} -c apply --tail=60 --previous"
     {
       on = "client";
       cmd = "dig @${server} ${host}";

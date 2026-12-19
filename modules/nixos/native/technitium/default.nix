@@ -138,25 +138,10 @@ in
     };
 
     # DynamicUser's shared /var/lib/private root (every DynamicUser
-    # service's own state lives under it) has to stay 0700, root only:
-    # systemd itself refuses to start a service there outright (no fixup)
-    # if it finds a different mode. impermanence's own activation script,
-    # run on every switch, walks every ancestor of a persisted path -
-    # /var/lib/private included, as stateDirectory's own parent, below -
-    # and chmods each to its own default (0755), without knowing what
-    # DynamicUser itself needs there; on a switch to a second (or later)
-    # DynamicUser-based provider in the same boot, that leaves it at 0755
-    # and Technitium's own first start fails ("switch-to-configuration
-    # test" exits 4, the unit never starts: journalctl -u
-    # technitium-dns-server, "File exists" at step STATE_DIRECTORY). A
-    # tmpfiles "z" rule (adjusts an existing path, never creates one, so a
-    # boot with no DynamicUser provider active yet is a no-op) runs on
-    # every switch too (systemd-tmpfiles-resetup, ordered before
-    # sysinit-reactivation.target, itself reached before the mount and the
-    # service start below) and puts the mode back before Technitium ever
-    # starts.
-    systemd.tmpfiles.rules = [ "z /var/lib/private 0700 root root -" ];
-
+    # service's own state lives under it, AdGuard's included) needs to
+    # stay 0700 for systemd to use it at all - fixed generically for
+    # every node, not here (modules/nixos/base/impermanence): this
+    # module only persists its own leaf under it.
     environment.persistence."/persist".directories = [ stateDirectory ];
   };
 }

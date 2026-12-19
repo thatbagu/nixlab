@@ -160,6 +160,10 @@
       "hash": "sha256-tH8dnuPM5eClAzXUtr1sxf2trSLsFsuyYh97O2qLNAc=",
       "image": "docker.io/library/alpine:3.22"
     },
+    "sha256:322b236403ca25028032f28736e2270a860527b030b162c9f82451c6494c4698": {
+      "hash": "sha256-0000000000000000000000000000000000000000000=",
+      "image": "docker.io/technitium/dns-server:14.3.0"
+    },
     "sha256:34a6f107f29c4fc6e9d084a7f3bdb781aae7b5ee2b534195a2775ab68c09c503": {
       "hash": "sha256-+QO/3S86IkeQ33/rCMqAjxjZEhe164zKJsH7rqHKkYU=",
       "image": "quay.io/metallb/controller:v0.16.2"
@@ -339,10 +343,6 @@
     "sha256:e64a01db35396f967175adcfd0177d2a50e75765c51efe86e55f13f49095d1ae": {
       "hash": "sha256-h1o0KlGEa9FvRKqWZA49Qh0zKBarqSlAZZYWFHR3g7M=",
       "image": "docker.io/longhornio/support-bundle-kit:v0.0.98"
-    },
-    "sha256:eb48ac5c135f4ab936b536f74f853d53e15ab39ef37fdbc9598a089b90d9f245": {
-      "hash": "sha256-GyovCYNvh5VVuZflbnuddOw9Wy/K2GD0ASZmLTUhqTM=",
-      "image": "docker.io/technitium/dns-server:15.6.2"
     },
     "sha256:f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47": {
       "hash": "sha256-7QdWIvy7A+nlIfuRrVLFS6GxEhHDEFTrFXs4ivlfUCM=",
@@ -1904,7 +1904,7 @@
       "cert-manager-startupapicheck": "quay.io/jetstack/cert-manager-startupapicheck:v1.21.3@sha256:1c519d4afca1413d1e4ccd78bdc756184418ab55a34569a3b3de39d32f9974e1",
       "cert-manager-webhook": "quay.io/jetstack/cert-manager-webhook:v1.21.3@sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458",
       "curl-jq": "docker.io/badouralix/curl-jq:latest@sha256:7f3c18b2a7d72e8f6f89d5395f171d37a83d6015b6de718e5f4c5396305981b7",
-      "technitium-dns-server": "docker.io/technitium/dns-server:15.6.2@sha256:eb48ac5c135f4ab936b536f74f853d53e15ab39ef37fdbc9598a089b90d9f245",
+      "technitium-dns-server": "docker.io/technitium/dns-server:14.3.0@sha256:322b236403ca25028032f28736e2270a860527b030b162c9f82451c6494c4698",
       "traefik": "docker.io/library/traefik:v3.8.2@sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
       "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"

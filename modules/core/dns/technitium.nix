@@ -233,6 +233,17 @@ rec {
         --data-urlencode "blockListUrls=${csv settings.blockListUrls}" \
         >/dev/null
 
+      # blockListUrls above only schedules Technitium's own block list
+      # zone for its next automatic update (APIDOCS.md: every 24 hours
+      # by default) - it's never downloaded and built into the block
+      # list zone just from being set, file:// included, so nothing is
+      # actually blocked until the schedule catches up, hours later, far
+      # outside anything nixlab's own tests (or an apply, meant to
+      # converge now) wait for. Forced here instead, every run, the same
+      # as Pi-hole's own nixlab-pihole-blocklist calls `pihole -g` after
+      # loading its lists rather than waiting for FTL's own schedule.
+      api /api/settings/forceUpdateBlockLists >/dev/null
+
       # settings/set above just told Technitium's own DNS engine (not
       # only the web/login API, already confirmed up above) to rebind its
       # listener and reload its zone manager: on a server that's either
