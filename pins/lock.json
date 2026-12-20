@@ -62,9 +62,9 @@
     },
     "nextcloud/nextcloud": {
       "chart": "nextcloud",
-      "hash": "sha256-/Koeb/2VLRXMaqD4CO15wYikMnx2NvNI5Tt5ceZeyH0=",
+      "hash": "sha256-T9B9LFSyNwUTEE4Q8fvHLbI97lkGm6UxqJIG/iE5YXc=",
       "repo": "https://nextcloud.github.io/helm/",
-      "version": "9.4.6"
+      "version": "9.4.7"
     },
     "piraeus/snapshot-controller": {
       "chart": "snapshot-controller",
@@ -1869,7 +1869,7 @@
       "cert-manager-controller": "quay.io/jetstack/cert-manager-controller:v1.21.3@sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc",
       "cert-manager-startupapicheck": "quay.io/jetstack/cert-manager-startupapicheck:v1.21.3@sha256:1c519d4afca1413d1e4ccd78bdc756184418ab55a34569a3b3de39d32f9974e1",
       "cert-manager-webhook": "quay.io/jetstack/cert-manager-webhook:v1.21.3@sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458",
-      "htpasswd": "docker.io/library/httpd:2.4.72-alpine@sha256:5f1037c652aeef1cba075073b478cccb3427c3926acf939f838f3eba33425b34",
+      "httpd": "docker.io/library/httpd:2.4.72-alpine@sha256:5f1037c652aeef1cba075073b478cccb3427c3926acf939f838f3eba33425b34",
       "traefik": "docker.io/library/traefik:v3.8.2@sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
       "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"
