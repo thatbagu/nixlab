@@ -48,7 +48,7 @@
     };
     "nextcloud/nextcloud" = {
       repo = "https://nextcloud.github.io/helm/";
-      version = "9.4.6";
+      version = "9.4.7";
     };
     "piraeus/snapshot-controller" = {
       repo = "https://piraeus.io/helm-charts/";
