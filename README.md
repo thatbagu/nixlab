@@ -105,7 +105,7 @@ Push to GitHub. CI checks everything and renders the Kubernetes manifests with [
 
 ### Also included
 
-- **Networking:** HTTPS and a DNS name for every app, Pi-hole ad blocking, installs over the network
+- **Networking:** HTTPS and a DNS name for every app, LAN DNS with ad blocking (Pi-hole, Blocky or AdGuard Home), installs over the network
 - **Access:** a WireGuard VPN with access groups, single sign-on, and Tailscale or a VPS tunnel for labs behind CGNAT
 - **Data:** backups to S3 or NFS, a ZFS NAS with SMB and NFS shares, TPM-unlocked disk encryption
 - **Running it:** alerts to Telegram, Discord, ntfy or email, a status page, `nixlab status` for the whole lab on one screen

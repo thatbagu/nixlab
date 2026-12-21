@@ -67,11 +67,11 @@ A lab is assembled in one place: `lib/build/mk-nixlab.nix` evaluates the user's 
 
 **Start with `nix run .#new -- catalog-app <name>`:** it writes the entry with every field, its image's stub in `pins/default.nix`, its CHANGELOG line and its place in `vm-catalog-1`. Each decision is a `# TODO(new): <field>:` line; the build refuses the entry, naming them, until none is left ([Writing a catalog entry](./catalog-entries.md#start-with-nix-run-new)). Then `nix run .#fix`.
 
-A catalog app is one data file, `catalog/<name>.nix`, in the format [Writing a catalog entry](./catalog-entries.md) describes (and `catalog/default.nix` sums up). Prefer an app with a good NixOS module in nixpkgs for its `native` side; give it a `kubernetes` side (its official image or upstream chart) with the same defaults, or leave that out and it runs on Kubernetes only as a NixOS image its users opt into (`apps.<name>.nixosImage`, `lib/oci.nix`).
+A catalog app is one data file, `catalog/<name>.nix`, in the format [Writing a catalog entry](./catalog-entries.md) describes (and `catalog/default.nix` sums up). Prefer an app with a good NixOS module in nixpkgs for its `native` side; give it a `kubernetes` side (its official image or upstream chart) with the same defaults, or leave that out and it runs on Kubernetes only as a NixOS image its users opt into (`apps.<name>.nixosImage`, `lib/catalog/oci.nix`).
 
 - **Values are defaults:** the user's `apps.<name>.native` and `apps.<name>.kubernetes` are merged over the entry's sides, so write them plainly, with the security-relevant defaults set on both (and listed in `parity`).
 - **Settings are nixlab's:** `settings` (typed options) only for what nixlab does for the app on both sides (Forgejo's mirrors, Nextcloud's `dataSize`); app knobs stay in the sides.
-- **The wiring** (settings, runtimes, the platform's part on Kubernetes, unknown names refused, overrides for the other side warned about) is `modules/apps/catalog.nix`, the machinery `lib/catalog.nix`; the common settings' types are in `modules/vars/options.nix` (`apps`).
+- **The wiring** (settings, runtimes, the platform's part on Kubernetes, unknown names refused, overrides for the other side warned about) is `modules/apps/catalog.nix`, the machinery `lib/catalog/catalog.nix`; the common settings' types are in `modules/vars/options.nix` (`apps`).
 - **Test it:** add it to a `vm-catalog-*` test's `apps` list in `tests/vm/default.nix` (it comes up, answers over HTTPS through the gateway, and again after a restart). The `catalog` check verifies every entry is complete, `catalog-parity` that both sides' defaults match.
 - **Regenerate the page:** `nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md`.
 
