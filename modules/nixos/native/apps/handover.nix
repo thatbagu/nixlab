@@ -146,6 +146,60 @@ in
         }
       ) (lib.filter (a: nativeHooksOf handovers.${a.name} ? takeover_after) takeovers)
     )
+    # Its retire.running hook, while it's still native (a companion of the
+    # app's own unit, present for as long as this generation runs it): its
+    # ExecStop runs the hook, and systemd stops units in the reverse of
+    # their start order, so ordering this one After= the app's unit means
+    # it stops BEFORE the app's unit does (not after, as a unit ordered
+    # Before= it would: man systemd.unit, "Before=/After="). PartOf= ties
+    # its own stop to the app's, and wantedBy= to the app's start.
+    #
+    # It runs on every stop of the app's unit while this companion exists:
+    # a genuine runtime switch (the next generation drops this app from
+    # `mine`, so switch-to-configuration stops both as obsolete, this one
+    # first), but also a plain restart or reboot. Nothing here can tell
+    # those apart before the new generation is in place (switch-to-
+    # configuration stops units using the OLD generation's loaded units,
+    # which know nothing of what the new one will be), so the hook must be
+    # idempotent like the others, and a catalog entry that cares (e.g. only
+    # acting with a handover actually pending) reads its own state to tell.
+    // lib.listToAttrs (
+      map (
+        a:
+        let
+          e = handovers.${a.name};
+        in
+        lib.nameValuePair "nixlab-handover-running-${a.name}" {
+          description = "nixlab: ${a.name}'s retire.running hook, while it's still up here";
+          wantedBy = [ (unitOf a) ];
+          partOf = [ (unitOf a) ];
+          after = [ (unitOf a) ];
+          unitConfig.RequiresMountsFor = statePaths a;
+          path = [ pkgs.coreutils ] ++ convertPackages e;
+          serviceConfig = {
+            Type = "oneshot";
+            RemainAfterExit = true;
+            ExecStart = "${pkgs.coreutils}/bin/true";
+            # One chance, as the app stops: nothing left running to retry
+            # it against once it's gone (unlike the periodic retire step,
+            # NixlabHandoverStuck still fires from the same
+            # nixlab_handover_failed metric).
+            TimeoutStopSec = "2min";
+            ExecStop = toString (
+              pkgs.writeShellScript "nixlab-handover-running-${a.name}-stop" (handoverScript {
+                role = "hook";
+                hookPoint = "retire_running";
+                app = a.name;
+                inherit (e) marker oldRepo keepOldData;
+                paths = takeoverPaths a e;
+                hooks = nativeHooksOf e;
+                inherit (e) kubeForm;
+              })
+            );
+          };
+        }
+      ) (lib.filter (a: nativeHooksOf handovers.${a.name} ? retire_running) takeovers)
+    )
     # An app now on Kubernetes whose data is here: its retire step, at
     # once and every 15 minutes (it only acts while the data is here
     # and not handed over yet; with keepOldData = false, it deletes it

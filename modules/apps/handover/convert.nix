@@ -65,6 +65,7 @@ rec {
   # string (both sides) or { native; kubernetes; }.
   hookPoints = [
     "retire_before"
+    "retire_running"
     "retire_after"
     "takeover_before"
     "takeover_after"

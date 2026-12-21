@@ -152,6 +152,15 @@ rec {
               classify
               if [ "$live" = 1 ]; then hook_retire_before ""; fi
               report ok''
+          else if hookPoint == "retire_running" then
+            # Run once, directly: the caller (the native companion unit's
+            # ExecStop, the Kubernetes Job before the app's workload goes)
+            # gives it the "once" that the others get from a pending marker
+            # in a volume, which this one may have none of (Kubernetes: the
+            # app's pod still has them mounted).
+            ''
+              hook_retire_running ""
+              report ok''
           else
             ''
               pending ${hookPoint}
@@ -169,6 +178,7 @@ rec {
       ||
         lib.elem hookPoint [
           "retire_before"
+          "retire_running"
           "retire_after"
           "takeover_before"
           "takeover_after"
