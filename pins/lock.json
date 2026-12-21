@@ -161,7 +161,7 @@
       "image": "docker.io/library/alpine:3.22"
     },
     "sha256:322b236403ca25028032f28736e2270a860527b030b162c9f82451c6494c4698": {
-      "hash": "sha256-0000000000000000000000000000000000000000000=",
+      "hash": "sha256-/hAQyui0O4535jm2qaVmkY7w6SmCARg3sbKbb06UeRc=",
       "image": "docker.io/technitium/dns-server:14.3.0"
     },
     "sha256:34a6f107f29c4fc6e9d084a7f3bdb781aae7b5ee2b534195a2775ab68c09c503": {
