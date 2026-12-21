@@ -110,6 +110,7 @@
   },
   "defaultReplicas": 1,
   "dnsProvider": "pihole",
+  "dnssec": false,
   "domain": "yourdomain.example.com",
   "edge": {
     "domains": [

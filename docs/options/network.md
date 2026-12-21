@@ -74,10 +74,10 @@ Your home network.
 
 The lab's DNS server: which one runs (pihole.enable turns it on, pihole.node and piholeIp place it, whichever it is). More in the [guide](../choices.md#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server).
 
-- **`dns.provider`**: Which DNS server: Pi-hole or AdGuard Home (a web UI, query log, routed names from ExternalDNS on Kubernetes) or Blocky (lighter, stateless, no UI: every name from the render) or Technitium DNS Server (a web UI and query log too, configured entirely through its own HTTP API). All four serve your routes, block Steven Black's list and forward the rest to upstreamDns. Switching is config only: edits made in Pi-hole's, AdGuard's or Technitium's UI and their query log don't carry over (docs/choices.md, DNS provider). See modules/core/dns/.
-  <br>*one of "adguard", "blocky", "pihole", "technitium"*, default `"pihole"`
 - **`dns.dnssec`**: Validate DNSSEC on upstream (forwarded) lookups. Off for every provider by default: Pi-hole, Blocky and AdGuard Home don't validate it themselves either, so this keeps all four consistent rather than leaving it to whichever happens to be dns.provider; Technitium DNS Server is the only one actually able to, and only it reads this (core/dns/technitium.nix). Turn it on only once upstreamDns itself fully supports DNSSEC (EDNS, DS/DNSKEY) - a forwarder that doesn't will make Technitium SERVFAIL every forwarded lookup, not just signed ones (DNSSEC validation support, TechnitiumSoftware/DnsServer's own wiki: it validates independently even behind a forwarder, never just trusting its AD bit).
   <br>*boolean*, default `false`
+- **`dns.provider`**: Which DNS server: Pi-hole or AdGuard Home (a web UI, query log, routed names from ExternalDNS on Kubernetes) or Blocky (lighter, stateless, no UI: every name from the render) or Technitium DNS Server (a web UI and query log too, configured entirely through its own HTTP API). All four serve your routes, block Steven Black's list and forward the rest to upstreamDns. Switching is config only: edits made in Pi-hole's, AdGuard's or Technitium's UI and their query log don't carry over (docs/choices.md, DNS provider). See modules/core/dns/.
+  <br>*one of "adguard", "blocky", "pihole", "technitium"*, default `"pihole"`
 
 
 ## `vpn`
