@@ -115,7 +115,16 @@ rec {
   # ("address:port", one or several comma separated) - always given
   # explicitly, so the apply script always declares it: Technitium's own
   # default (0.0.0.0:53,[::]:53) natively, the pod's unprivileged podDns in
-  # the cluster.
+  # the cluster. dnssecValidation: dns.dnssec (core/dns/default.nix's
+  # `for`), declared explicitly for the same reason as dnsEndpoint and
+  # blockingType below: Technitium's own factory default is true, unlike
+  # every other provider nixlab has (none of them validate DNSSEC
+  # themselves), and it's the only one of the four actually able to - left
+  # alone, it would be the only provider that fails every forwarded lookup
+  # whose upstream doesn't itself support DNSSEC (EDNS, DS/DNSKEY), signed
+  # or not (DNSSEC validation support, the project's own wiki: it
+  # validates independently even behind a forwarder, never just trusting
+  # its AD bit).
   settings =
     {
       dns,
@@ -127,6 +136,7 @@ rec {
     {
       inherit (dns) records;
       forwarders = map upstream dns.upstreams;
+      dnssecValidation = dns.dnssec;
       blockListUrls = lists;
       webServiceLocalAddresses = webAddress;
       webServiceHttpPort = httpPort;
@@ -239,6 +249,7 @@ rec {
         --data-urlencode "dnsServerLocalEndPoints=${settings.dnsServerLocalEndPoints}" \
         --data-urlencode "forwarders=${csv settings.forwarders}" \
         --data-urlencode "forwarderProtocol=Udp" \
+        --data-urlencode "dnssecValidation=${if settings.dnssecValidation then "true" else "false"}" \
         --data-urlencode "enableBlocking=true" \
         --data-urlencode "blockingType=AnyAddress" \
         --data-urlencode "blockListUrls=${csv settings.blockListUrls}" \

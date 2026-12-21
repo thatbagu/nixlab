@@ -79,6 +79,9 @@
 #                      that aren't routes, or with recordsFromRoutes, the
 #                      VPN-only names alone (ExternalDNS keeps out of them)
 #   upstreams          where it forwards the rest (upstreamDns)
+#   dnssec             dns.dnssec: validate DNSSEC on upstreams, off by
+#                       default for every provider (only Technitium DNS
+#                       Server reads it)
 #   blocklists         its ad lists: [{ id; title; url; }]
 #   vpnDns             the DNS server VPN clients get (vars/derived.nix vpn.dns)
 #   title, overrides, metrics, adminSecret, externalDns, recordsCleanup,
@@ -223,6 +226,9 @@ rec {
             ++ map (record vpnAddress) (impl.vpnOnlyExtra derived)
           );
       upstreams = [ derived.upstreamDns ];
+      # dns.dnssec: off by default for every provider (only Technitium DNS
+      # Server actually reads it, core/dns/technitium.nix's own header).
+      inherit (derived) dnssec;
       vpnDns = derived.vpn.dns;
     }
     // ofImpl impl derived;

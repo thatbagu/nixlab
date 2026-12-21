@@ -294,7 +294,7 @@ mkVmTest {
         dig +short +time=2 +tries=1 @${server} upstream-only.example.org A
         pass="$(cat /run/credentials/technitium-dns-server.service/admin-password 2>/dev/null)" || exit 0
         token="$(curl -fsS --data-urlencode "user=admin" --data-urlencode "pass=$pass" --data-urlencode includeInfo=false http://127.0.0.1:5380/api/user/login | jq -r .token)"
-        curl -fsS -H "Authorization: Bearer $token" --data-urlencode "token=$token" http://127.0.0.1:5380/api/settings/get | jq '.response | {forwarders, forwarderProtocol, recursion, dnsServerLocalEndPoints}'
+        curl -fsS -H "Authorization: Bearer $token" --data-urlencode "token=$token" http://127.0.0.1:5380/api/settings/get | jq '.response | {forwarders, forwarderProtocol, dnssecValidation, recursion, dnsServerLocalEndPoints}'
         curl -fsS -H "Authorization: Bearer $token" --data-urlencode "token=$token" --data-urlencode "server=this-server" --data-urlencode "domain=upstream-only.example.org" --data-urlencode "type=A" "http://127.0.0.1:5380/api/dnsClient/resolve" | jq .
       fi
     ''

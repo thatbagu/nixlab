@@ -152,7 +152,7 @@ mkVmTest {
       ss -ltnp | grep ':53 ' || echo "nothing listening on :53/tcp"
       pass="$(cat /run/credentials/technitium-dns-server.service/admin-password 2>/dev/null)" || exit 0
       token="$(curl -fsS --data-urlencode "user=admin" --data-urlencode "pass=$pass" --data-urlencode includeInfo=false http://127.0.0.1:5380/api/user/login | jq -r .token)"
-      curl -fsS -H "Authorization: Bearer $token" --data-urlencode "token=$token" http://127.0.0.1:5380/api/settings/get | jq '.response | {dnsServerLocalEndPoints, webServiceLocalAddresses, forwarders, blockListUrls, enableBlocking}'
+      curl -fsS -H "Authorization: Bearer $token" --data-urlencode "token=$token" http://127.0.0.1:5380/api/settings/get | jq '.response | {dnsServerLocalEndPoints, webServiceLocalAddresses, forwarders, dnssecValidation, blockListUrls, enableBlocking}'
       curl -fsS -H "Authorization: Bearer $token" --data-urlencode "token=$token" --data-urlencode type=LastHour http://127.0.0.1:5380/api/dashboard/stats/get | jq '.response.stats | {blockListZones, blockedZones, totalBlocked}'
     ''
   ];

@@ -546,6 +546,10 @@ let
           && testSettings.webServiceLocalAddresses == "127.0.0.1"
           && testSettings.webServiceHttpPort == technitiumProvider.ports.http
           && testSettings.dnsServerLocalEndPoints == "0.0.0.0:53,[::]:53"
+          # dns.dnssec (default false, same as every other provider): the
+          # one field here Technitium alone reads (core/dns/technitium.nix).
+          && testSettings.dnssecValidation == tn.dnssec
+          && !tn.dnssec
         )
         "Technitium DNS Server: settings carries the records, the converted upstream and the lists it's given"
       )
@@ -555,6 +559,7 @@ let
           && lib.hasInfix "blockListUrls=file:///fake/hosts" testScript
           && lib.hasInfix "webServiceLocalAddresses=127.0.0.1" testScript
           && lib.hasInfix "dnsServerLocalEndPoints=0.0.0.0:53,[::]:53" testScript
+          && lib.hasInfix "dnssecValidation=false" testScript
           && lib.hasInfix "/api/user/login" testScript
           && lib.hasInfix "/api/settings/set" testScript
           && lib.hasInfix "/api/zones/create" testScript
