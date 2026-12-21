@@ -10,29 +10,54 @@
 # router's DHCP) and the VPN's clients (vars.vpn.dns) using it.
 #
 # Technitium has no config file of its own to render (modules/core/dns/
-# technitium.nix's header): nixpkgs' module starts it bare, and an
-# ExecStartPost step (nixlab-technitium-apply, run after every start)
-# converges it to core/dns/technitium.nix's `settings` through its own
-# HTTP API, the same applyScript the Kubernetes deployment runs
-# (modules/k8s/platform/dns/technitium.nix). Its admin password (core/dns
-# adminSecret: the generated technitium-admin Secret) is read by sops-nix
-# the same way Pi-hole's and AdGuard's are, but never hashed or templated:
-# Technitium itself reads the plain file once, at its own first start
-# (DNS_SERVER_ADMIN_PASSWORD_FILE), and nixlab-technitium-apply logs in
-# with it, every start, to get its own session token (there's no admin
-# password dance to do ourselves, unlike AdGuard's bcrypt hashing).
+# technitium.nix's header): nixpkgs' module starts it bare, and a separate
+# oneshot, technitium-apply.service (wanted by, bound to and ordered after
+# technitium-dns-server.service: started and stopped with it, every start)
+# converges it to core/dns/technitium.nix's `settings` through its own HTTP
+# API, the same applyScript the Kubernetes deployment runs (modules/k8s/
+# platform/dns/technitium.nix). Its admin password (core/dns adminSecret:
+# the generated technitium-admin Secret) is read by sops-nix the same way
+# Pi-hole's and AdGuard's are, but never hashed or templated: Technitium
+# itself reads the plain file once, at its own first start
+# (DNS_SERVER_ADMIN_PASSWORD_FILE), and technitium-apply logs in with it,
+# every run, to get its own session token (there's no admin password dance
+# to do ourselves, unlike AdGuard's bcrypt hashing).
+#
+# A separate unit rather than technitium-dns-server.service's own
+# ExecStartPost (an earlier cut of this module): ExecStartPost failing
+# fails the whole unit it's attached to, and the apply script's own
+# bounded waits (login, then the zones API, then the block list zone -
+# core/dns/technitium.nix) can still lose the race against a slow first
+# start on a loaded node (vm-dns-technitium-native hit exactly this: the
+# API wasn't ready within the login wait, which failed ExecStartPost,
+# which took technitium-dns-server.service itself down). Restart=on-failure
+# with an exponential backoff (RestartSec/RestartSteps/RestartMaxDelaySec,
+# serviceConfig below) retries the whole apply run several times on its
+# own before giving up (StartLimitIntervalSec/Burst) - the DNS server
+# itself, and any provider switch, no longer waits on or fails over a
+# slow convergence; one that never succeeds still ends up failed and
+# visible (systemctl --failed) once its own retries run out, same as any
+# other unit, instead of either failing the switch or retrying silently
+# forever. A flaky or slow convergence step not failing the switch has a
+# working precedent already: Pi-hole's own nixlab-pihole-blocklist
+# (modules/nixos/native/pihole) is the same kind of oneshot, with its
+# own bounded retry loop, and vm-dns-provider-switch's own comment
+# excludes Pi-hole's blocking from its check by name precisely because
+# that unit's own flakiness (vm-no-kubernetes checks it instead) was
+# never the switch's own to fail over.
 #
 # nixpkgs' services.technitium-dns-server runs under DynamicUser with
 # StateDirectory (no config options of its own besides the package and the
 # firewall, hence nixlab.images below is unused here - natively it's
 # nixpkgs' own package that's pinned, not an image). LoadCredential= gives
-# the dynamic user read access to the admin password file without lowering
-# nixpkgs' own hardening (systemd itself, running as root, copies it into
-# the unit's private credentials store before exec'ing the unrelated
-# unprivileged process) - no "+" step is needed anywhere in this module,
-# unlike AdGuard's bcrypt hashing (which needs one): nixlab-technitium-apply
-# runs as the service's own dynamic user, talking to its own loopback API
-# over plain HTTP, nothing that needs elevated privileges.
+# each unit's own dynamic user read access to the admin password file
+# without lowering nixpkgs' own hardening (systemd itself, running as root,
+# copies it into each unit's own private credentials store before exec'ing
+# the unrelated unprivileged process) - no "+" step is needed anywhere in
+# this module, unlike AdGuard's bcrypt hashing (which needs one):
+# technitium-apply runs as its own dynamic user, talking to the DNS
+# server's loopback API over plain HTTP, nothing that needs elevated
+# privileges.
 {
   lib,
   config,
@@ -100,37 +125,65 @@ in
         # busy (switch-to-configuration exits non-zero although every
         # service switched). Unconditional (not only once secrets exist).
         unitConfig.RequiresMountsFor = [ stateDirectory ];
-        # curl and jq, for nixlab-technitium-apply below (the exact same
-        # script text core/dns/technitium.nix hands the Kubernetes
-        # deployment, which runs in a container with both on its own
-        # $PATH already).
-        path = [
-          pkgs.curl
-          pkgs.jq
-        ];
       }
       (lib.mkIf (secretsDir != null) {
         serviceConfig = {
-          # Gives the service's own dynamic user a file with the plain
-          # password, without lowering nixpkgs' hardening or needing a
-          # "+" step anywhere (systemd itself, as root, copies the secret
-          # into the unit's private credentials store before exec'ing the
-          # unprivileged process): read by Technitium itself at its own
-          # first start, and by nixlab-technitium-apply's login call below,
-          # every start.
+          # Read by Technitium itself at its own first start only (unlike
+          # technitium-apply's own copy of the same credential, below,
+          # read every run): without lowering nixpkgs' hardening (systemd
+          # itself, as root, copies the secret into the unit's own private
+          # credentials store before exec'ing the unprivileged process).
           LoadCredential = "admin-password:${config.sops.secrets.nixlab-technitium-password.path}";
-          Environment = [
-            "DNS_SERVER_ADMIN_PASSWORD_FILE=%d/admin-password"
-            "NIXLAB_TECHNITIUM_PASSWORD_FILE=%d/admin-password"
-          ];
-          # Runs after Technitium's own ExecStart (ordering, not
-          # sandboxing: it's appended, nixpkgs sets no ExecStartPost of its
-          # own): the same unprivileged dynamic user, talking to the
-          # server's own loopback API.
-          ExecStartPost = lib.mkAfter [ "${applyScript}" ];
+          Environment = [ "DNS_SERVER_ADMIN_PASSWORD_FILE=%d/admin-password" ];
         };
       })
     ];
+
+    # The oneshot step that converges Technitium to core/dns/technitium.nix's
+    # `settings` (this module's own header): run after every start of
+    # technitium-dns-server.service (wantedBy + bindsTo + after: started
+    # with it, stopped with it, every time, not only once), never as part
+    # of that unit itself (its own header explains why), with its own
+    # bounded, backed-off retries so a slow first run doesn't need to
+    # succeed on the first try either: RestartSec/RestartSteps/
+    # RestartMaxDelaySec back off from 2s towards 1 minute between tries,
+    # and StartLimitIntervalSec/Burst gives up for good, left failed and
+    # visible (systemctl --failed), once that's happened repeatedly for
+    # 15 minutes straight - bounded either way, never retried forever.
+    systemd.services.technitium-apply = lib.mkIf (secretsDir != null) {
+      description = "Converge Technitium DNS Server to nixlab's settings";
+      wantedBy = [ "technitium-dns-server.service" ];
+      bindsTo = [ "technitium-dns-server.service" ];
+      after = [ "technitium-dns-server.service" ];
+      # curl and jq, for the script below (the exact same script text
+      # core/dns/technitium.nix hands the Kubernetes deployment, which runs
+      # in a container with both on its own $PATH already).
+      path = [
+        pkgs.curl
+        pkgs.jq
+      ];
+      unitConfig = {
+        StartLimitIntervalSec = 900;
+        StartLimitBurst = 10;
+      };
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        DynamicUser = true;
+        Restart = "on-failure";
+        RestartSec = "2s";
+        RestartSteps = 5;
+        RestartMaxDelaySec = "1min";
+        # Its own copy of the admin password (never the Nix store or git):
+        # read fresh every run, to log in and get its own session token,
+        # the same unprivileged, sandboxed way AdGuard's own "+" step isn't
+        # (that one needs full privileges for htpasswd; this one only ever
+        # talks to the DNS server's own loopback API over plain HTTP).
+        LoadCredential = "admin-password:${config.sops.secrets.nixlab-technitium-password.path}";
+        Environment = [ "NIXLAB_TECHNITIUM_PASSWORD_FILE=%d/admin-password" ];
+        ExecStart = "${applyScript}";
+      };
+    };
 
     networking.firewall = {
       allowedTCPPorts = [ technitium.ports.dns ];

@@ -262,8 +262,26 @@ mkVmTest {
   ];
 
   onFailure = [
-    "systemctl status ${lib.concatStringsSep " " (lib.attrValues units)} --no-pager | tail -40; systemctl list-dependencies adguardhome --no-pager; journalctl -u ${
-      lib.concatMapStringsSep " -u " (u: u) (lib.attrValues units)
-    } -u nixlab-pihole-blocklist --no-pager | tail -40; cat /var/lib/private/AdGuardHome/AdGuardHome.yaml 2>/dev/null; ${dig host}"
+    ''
+      systemctl status ${lib.concatStringsSep " " (lib.attrValues units)} --no-pager | tail -40
+      systemctl list-dependencies adguardhome --no-pager
+      journalctl -u ${
+        lib.concatMapStringsSep " -u " (u: u) (lib.attrValues units)
+      } -u nixlab-pihole-blocklist --no-pager | tail -40
+      cat /var/lib/private/AdGuardHome/AdGuardHome.yaml 2>/dev/null
+      ${dig host}
+      # Whichever unit actually failed (a `switch-to-configuration test`
+      # failure can be any unit systemd tried to start, not only this
+      # test's own DNS providers) and its own tail, the two things a
+      # generic "systemctl status" of the known units above can still miss
+      # (a unit this test doesn't otherwise name, or one whose own status
+      # output got cut by tail -40 above).
+      echo "--- systemctl --failed ---"
+      systemctl --failed --no-pager
+      for u in $(systemctl --failed --legend=no --plain --no-pager | awk '{print $1}'); do
+        echo "--- journalctl -u $u -n 80 ---"
+        journalctl -u "$u" -n 80 --no-pager
+      done
+    ''
   ];
 }

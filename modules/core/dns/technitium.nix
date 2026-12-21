@@ -243,6 +243,29 @@ rec {
       # as Pi-hole's own nixlab-pihole-blocklist calls `pihole -g` after
       # loading its lists rather than waiting for FTL's own schedule.
       api /api/settings/forceUpdateBlockLists >/dev/null
+      ${lib.optionalString (settings.blockListUrls != [ ]) ''
+
+        # forceUpdateBlockLists above only queues the download-and-parse
+        # job (APIDOCS.md: it answers "ok" the moment the job is queued,
+        # not once it's done) - blocking isn't actually in effect until it
+        # finishes, same gap as blockListUrls itself above, so waited out
+        # the same way: the dashboard's own stats call (APIDOCS.md, "Get
+        # Stats": blockListZones, the count of domains actually loaded
+        # into the block zone), which is zero until the job completes,
+        # whatever the lists, rather than guessed with a sleep.
+        loaded=0
+        i=0
+        while [ "$i" -lt 60 ]; do
+          loaded="$(api /api/dashboard/stats/get --data-urlencode "type=LastHour" 2>/dev/null | jq -r '.response.stats.blockListZones // 0' 2>/dev/null || true)"
+          [ "''${loaded:-0}" -gt 0 ] 2>/dev/null && break
+          i=$((i + 1))
+          sleep 1
+        done
+        if ! [ "''${loaded:-0}" -gt 0 ] 2>/dev/null; then
+          echo "nixlab: Technitium's block list zone never loaded" >&2
+          exit 1
+        fi
+      ''}
 
       # settings/set above just told Technitium's own DNS engine (not
       # only the web/login API, already confirmed up above) to rebind its
