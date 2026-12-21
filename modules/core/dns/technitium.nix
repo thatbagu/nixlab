@@ -223,6 +223,16 @@ rec {
       # port in the pod (Technitium's own default natively), the upstream
       # and the ad lists (a comma separated list of forwarders or URLs:
       # dns.upstreams and dns.blocklists are never empty in nixlab today).
+      # blockingType: Technitium's own factory default is "NxDomain"
+      # (DnsServerBlockingType's own field initializer - APIDOCS.md's
+      # "AnyAddress is default" is wrong for every version this runs:
+      # confirmed blocking a domain, in its own totalBlocked stat, while
+      # still answering it NXDOMAIN - empty from `dig +short`, so a sinkhole
+      # check waiting for an address, as Pi-hole's, AdGuard's and Blocky's
+      # all return, never matches). Declared explicitly, the same reason
+      # dnsEndpoint already is: for the one answer every other provider
+      # already gives a blocked domain, not whichever Technitium version
+      # happens to default to.
       api /api/settings/set \
         --data-urlencode "webServiceLocalAddresses=${settings.webServiceLocalAddresses}" \
         --data-urlencode "webServiceHttpPort=${toString settings.webServiceHttpPort}" \
@@ -230,6 +240,7 @@ rec {
         --data-urlencode "forwarders=${csv settings.forwarders}" \
         --data-urlencode "forwarderProtocol=Udp" \
         --data-urlencode "enableBlocking=true" \
+        --data-urlencode "blockingType=AnyAddress" \
         --data-urlencode "blockListUrls=${csv settings.blockListUrls}" \
         >/dev/null
 

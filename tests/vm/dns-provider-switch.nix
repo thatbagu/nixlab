@@ -282,6 +282,21 @@ mkVmTest {
         echo "--- journalctl -u $u -n 80 ---"
         journalctl -u "$u" -n 80 --no-pager
       done
+      # Technitium specifically (its own settings, and what it makes of
+      # resolving the exact domain this test itself waits on, through its
+      # own API - the same two things dns-technitium-native's own
+      # onFailure already reads, read the same way nixlab-technitium-apply
+      # does): a generic journalctl/systemctl dump above can't show
+      # either, and round 6 found "blocky to technitium" hanging on
+      # forwarded names specifically, past authoritative ones that work.
+      if systemctl is-active -q technitium-dns-server; then
+        echo "--- technitium-dns-server: forwarded name, now ---"
+        dig +short +time=2 +tries=1 @${server} upstream-only.example.org A
+        pass="$(cat /run/credentials/technitium-dns-server.service/admin-password 2>/dev/null)" || exit 0
+        token="$(curl -fsS --data-urlencode "user=admin" --data-urlencode "pass=$pass" --data-urlencode includeInfo=false http://127.0.0.1:5380/api/user/login | jq -r .token)"
+        curl -fsS -H "Authorization: Bearer $token" --data-urlencode "token=$token" http://127.0.0.1:5380/api/settings/get | jq '.response | {forwarders, forwarderProtocol, recursion, dnsServerLocalEndPoints}'
+        curl -fsS -H "Authorization: Bearer $token" --data-urlencode "token=$token" --data-urlencode "server=this-server" --data-urlencode "domain=upstream-only.example.org" --data-urlencode "type=A" "http://127.0.0.1:5380/api/dnsClient/resolve" | jq .
+      fi
     ''
   ];
 }
