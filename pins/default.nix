@@ -36,7 +36,7 @@
     };
     "longhorn/longhorn" = {
       repo = "https://charts.longhorn.io/";
-      version = "1.13.0";
+      version = "1.13.1";
     };
     "metallb/metallb" = {
       repo = "https://metallb.github.io/metallb/";
