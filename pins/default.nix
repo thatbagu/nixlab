@@ -16,7 +16,7 @@
     };
     "cilium/cilium" = {
       repo = "https://helm.cilium.io/";
-      version = "1.20.5";
+      version = "1.20.6";
     };
     "external-dns/external-dns" = {
       repo = "https://kubernetes-sigs.github.io/external-dns/";
@@ -48,7 +48,7 @@
     };
     "nextcloud/nextcloud" = {
       repo = "https://nextcloud.github.io/helm/";
-      version = "9.4.6";
+      version = "9.4.7";
     };
     "piraeus/snapshot-controller" = {
       repo = "https://piraeus.io/helm-charts/";
