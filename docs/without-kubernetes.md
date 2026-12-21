@@ -76,7 +76,7 @@ VPN-only apps (`exposure = "vpn"`, which needs `vpn.enable` here, on the gateway
 
 ## DDNS
 
-With Cloudflare (and `cloudflare.ddns.enable`, on by default), the gateway's node keeps `vpn.<domain>` (with the VPN on) and your `cloudflare.ddns.records` pointed at your public IP: a systemd timer, `nixlab-ddns`, every 5 minutes (hourly with a static `cloudflare.publicIp`, which it writes instead of looking up). Records pinned to an address (`ip = ...`) are written as they are. It's the same script as the cluster's CronJob (`lib/ddns.nix`). This is unit-tested; a live test needs a Cloudflare account.
+With Cloudflare (and `cloudflare.ddns.enable`, on by default), the gateway's node keeps `vpn.<domain>` (with the VPN on) and your `cloudflare.ddns.records` pointed at your public IP: a systemd timer, `nixlab-ddns`, every 5 minutes (hourly with a static `cloudflare.publicIp`, which it writes instead of looking up). Records pinned to an address (`ip = ...`) are written as they are. It's the same script as the cluster's CronJob (`lib/network/ddns.nix`). This is unit-tested; a live test needs a Cloudflare account.
 
 ## Monitoring
 
