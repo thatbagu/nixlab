@@ -12,7 +12,7 @@ One row per platform service ([Platform Services](./services.md) has the prose; 
 | app-backups | Each app's own volumes, with restic, to S3: what carries data between runtimes. | `backups.apps.enable` | — | `volsync`, `sig-storage-snapshot-controller` |  |
 | backups | Longhorn's volume backups, to S3 or NFS, nightly. | `backups.enable` | `longhorn-system` | `rclone` |  |
 | blocky | The lab's DNS as Blocky (dns.provider = "blocky"): ad blocking, your routes as records, stateless. | `pihole.enable with dns.provider = "blocky"` | `dns-system` | `blocky` |  |
-| ca-page | Downloads the internal CA's certificate, at `https://ca.<domain>`, when it's in use. | `certManager.caPage.enable (only without cloudflare.enable)` | `ca` | — |  |
+| ca-page | Downloads the internal CA's certificate, at `https://ca.&lt;domain&gt;`, when it's in use. | `certManager.caPage.enable (only without cloudflare.enable)` | `ca` | — |  |
 | cert-manager | Certificates for every route: Let's Encrypt (DNS-01), or the internal CA. | `certManager.enable` | `dns-system` | `jetstack-cert-manager-cainjector`, `jetstack-cert-manager-controller`, `jetstack-cert-manager-startupapicheck`, `jetstack-cert-manager-webhook` |  |
 | ddns | Keeps Cloudflare's DNS records at your public IP, for public apps and the VPN's endpoint. | `cloudflare.enable && cloudflare.ddns.enable` | `dns-system` | `curl-jq` |  |
 | edge | The edge proxy: SNI routing in front of the gateway (and catalog apps that need raw TCP, such as the Telegram proxy), by raw TCP. | `edge.enable` | `gateway-system` | `haproxy` |  |

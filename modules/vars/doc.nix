@@ -153,8 +153,10 @@ let
     else
       builtins.toJSON v;
   # Text on one line, its <placeholders> escaped (mdBook reads them as HTML
-  # tags); in `code`, only joined (nothing is HTML there).
-  oneLine = s: lib.replaceStrings [ "\n" "<" ">" ] [ " " "&lt;" "&gt;" ] s;
+  # tags) and its `|` escaped too (lib/helpers/strings.nix's mdCell, shared
+  # with the other docs generators); in `code`, only joined (nothing is
+  # HTML there).
+  oneLine = nixlab.strings.mdCell;
   oneLineCode = s: lib.replaceStrings [ "\n" ] [ " " ] s;
   # A group of settings (a submodule itself, or a catalog app's, null until
   # set: its settings are listed, not it), and a setting with settings of

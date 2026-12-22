@@ -11,6 +11,7 @@
 
 let
   inherit (pkgs) lib;
+  strings = import ../lib/helpers/strings.nix { inherit lib; };
 in
 {
   mkCli =
@@ -69,10 +70,9 @@ in
         + lib.concatMapStrings (
           c:
           "| `${lib.replaceStrings [ "|" ] [ "\\|" ] c.usage}` | ${
-            html (c.about + "." + lib.optionalString ((c.details or "") != "") " ${c.details}")
+            strings.mdCell (c.about + "." + lib.optionalString ((c.details or "") != "") " ${c.details}")
           } |\n"
         ) (lib.filter (c: !(c.hidden or false)) commands);
-      html = lib.replaceStrings [ "<" ">" ] [ "&lt;" "&gt;" ];
     in
     ''
       # Command line

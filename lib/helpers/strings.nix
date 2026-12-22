@@ -84,4 +84,17 @@
       close = d: lib.stringLength d - n <= 2 && n - lib.stringLength d <= 2;
     in
     lib.filter (d: close d && lib.strings.levenshtein s d <= 2) known;
+
+  # Free text (a description, a summary, ...) as one Markdown table cell:
+  # its newlines and runs of whitespace collapsed to a single space (a
+  # multi-line source would otherwise end the row early), and its `|`,
+  # `<` and `>` escaped (a bare `|` would split the cell, and mdBook reads
+  # a bare `<`/`>` as an HTML tag).
+  mdCell =
+    s:
+    let
+      spaced = lib.replaceStrings [ "\n" "\t" "\r" ] [ " " " " " " ] (toString s);
+      collapsed = lib.concatStringsSep " " (lib.filter (w: w != "") (lib.splitString " " spaced));
+    in
+    lib.replaceStrings [ "|" "<" ">" ] [ "\\|" "&lt;" "&gt;" ] collapsed;
 }
