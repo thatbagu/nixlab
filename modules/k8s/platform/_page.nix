@@ -14,6 +14,8 @@
   # nixlab.platformServices.services (lib/default.nix): file, owned
   # Applications, on/off lab variant, switch, namespace.
   services,
+  # nixlab.strings.mdCell (lib/helpers/strings.nix).
+  strings,
 }:
 
 let
@@ -53,7 +55,7 @@ let
         };
       needs = lib.concatStringsSep ", " (d.needs or [ ]);
     in
-    "| ${name} | ${d.summary} | ${switchOf name} | ${namespaceOf name} | ${imagesOf name} | ${needs} |";
+    "| ${name} | ${strings.mdCell d.summary} | ${switchOf name} | ${namespaceOf name} | ${imagesOf name} | ${needs} |";
 in
 ''
   <!-- Generated from the platform services' own docs fields and

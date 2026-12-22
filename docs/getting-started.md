@@ -11,7 +11,7 @@ Not sure yet whether you want one machine or several, Kubernetes or not, Cloudfl
 
 - **A computer to run it from:** Linux or macOS (on Windows, WSL). You don't need Nix: `nixlab.sh` brings its own, without installing anything system-wide or needing root (on macOS, in a small Linux VM). If Nix is installed, it's used.
 - **A machine for the lab:** a mini PC, an old laptop, a server; a PC (Intel or AMD) or an ARM machine that boots UEFI, with 4 GB of RAM or more. **Its disk is erased.** Connect it to your network with a cable if you can.
-- **A USB stick** (2 GB or more) to start the machine from, or another Linux machine on the same network to boot it over the network instead.
+- **A way to start nixlab's installer on the machine:** a USB stick (2 GB or more); or, on Linux, another machine on the same network to boot it over the network; or, if the machine already runs Linux with SSH, no stick at all. `nixlab start` asks which, and nothing is downloaded until you choose.
 - **A GitHub account** (free): your machine upgrades itself from your lab's repository there. With [GitHub's `gh` command](https://cli.github.com) logged in, the wizard creates the repository for you.
 - **Optional, a domain on Cloudflare** (about $10 a year), for real certificates. Without one, nixlab runs its own certificate authority, which your devices trust once.
 
@@ -37,13 +37,17 @@ sh nixlab.sh start
 It walks you through, one step at a time, and asks only what it can't find out. Enter accepts the suggestion in brackets; Ctrl-C stops; running it again skips what is already done.
 
 1. **Your lab's folder:** a new repository, from nixlab's template.
-2. **The USB stick:** it downloads nixlab's installer (checked against its checksum), lists your USB disks and writes the one you confirm, by typing its name.
+2. **How your machine starts the installer**, a numbered choice. Only the ways that work here are offered, and nothing is downloaded until you choose:
+   1. **A USB stick** (the default). It downloads the installer, checked against its checksum, then lists your USB disks and writes the one you confirm, by typing its name. No stick plugged in yet? It waits, and you can give up any time to write it later instead.
+   2. **Network boot, from this computer.** Linux only: that's what `nixlab netboot` needs.
+   3. **The machine already runs Linux, with SSH.** No installer needed; after this wizard, run `nixlab install <name> root@<address>` yourself.
+   4. **Write the stick later.** It keeps the installer and tells you where.
 3. **About you and your lab:** your user name and time zone, one machine simple (apps run directly on it) or with Kubernetes, your network and router (found for you), and your domain. With Cloudflare, it checks your token right away.
 4. **Keys and secrets:** your keys (back up `~/.config/sops/age/keys.txt` somewhere safe: without it, nobody can decrypt your secrets) and every password your lab needs, generated and encrypted.
-5. **Your machine:** boot it from the stick (the boot menu key is F12, F11, F8 or Esc on most PCs, F7 on Beelink, F10 on Intel NUCs). It shows a **pairing code** on its screen, and the wizard finds it on your network within a minute and asks for that code. Then it shows the machine's hardware and the disk it will install on: the largest internal one, never the stick.
+5. **Your machine:** with a USB stick, boot it from there (the boot menu key is F12, F11, F8 or Esc on most PCs, F7 on Beelink, F10 on Intel NUCs); with network boot, run `nixlab netboot` and boot it from the network. Either way, it shows a **pairing code** on its screen, and the wizard finds it on your network within a minute and asks for that code. Then it shows the machine's hardware and the disk it will install on: the largest internal one, never the stick. (Already running Linux with SSH: skip to step 7, then run `nixlab install` yourself.)
 6. **Confirm:** type the machine's name, and only then is its disk erased.
 7. **Your repository:** it offers to create it on GitHub and push.
-8. **The install:** 10 to 30 minutes.
+8. **The install:** 10 to 30 minutes (already running Linux with SSH: run it yourself, with `nixlab install`).
 9. **Done:** how to log in, your apps' addresses, and two things to set on your router (its admin page, usually your router's address in a browser): keep the machine's address (a DHCP reservation, with the values filled in), and hand out the machine as your network's DNS server. Without Cloudflare, it also says how to trust your lab's certificates on your devices.
 
 ### After the wizard
@@ -74,7 +78,7 @@ nixlab is a flake you *use*, not a repo you copy. Your lab gets its own small re
 
 ```sh
 mkdir myinfra && cd myinfra && git init
-nix flake init -t github:thatbagu/nixlab/v0.37.0
+nix flake init -t github:thatbagu/nixlab/v0.38.1
 # without Nix: sh nixlab.sh new myinfra
 ```
 

@@ -1,5 +1,5 @@
 {
-  description = "nixlab: a NixOS + k3s homelab platform. Start a homelab with: nix flake init -t github:thatbagu/nixlab/v0.37.0";
+  description = "nixlab: a NixOS + k3s homelab platform. Start a homelab with: nix flake init -t github:thatbagu/nixlab/v0.38.1";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
@@ -147,7 +147,7 @@
       # For machines outside the lab: the VPS end of the tunnel (vars.nix tunnel).
       nixosModules.tunnel-server = ./modules/nixos/extras/tunnel/server.nix;
 
-      # nix flake init -t github:thatbagu/nixlab/v0.37.0
+      # nix flake init -t github:thatbagu/nixlab/v0.38.1
       templates.default = {
         path = ./template;
         description = "A homelab built with nixlab";
@@ -156,7 +156,7 @@
 
           Next: `nix run .#init` (keys and encrypted secrets), fill in `vars.nix`,
           add each node's `hosts/<hostname>/hardware-configuration.nix`, push.
-          Guide: https://thatbagu.github.io/nixlab/getting-started.html
+          Guide: https://nixlab.sh/docs/getting-started.html
         '';
       };
 
@@ -206,6 +206,14 @@
           # (pairing, no key inside): one per kind of machine, built by CI
           # and published with each release.
           installer-iso = import ./tools/install/installer-iso.nix { inherit pkgs; };
+          # The website's Apps page builds its cards from this (tools/ci/
+          # build-site.sh, tools/ci/apps-page.py): $out/catalog.json and
+          # $out/icons/<name>.svg, from the catalog's entries alone.
+          catalog-site = import ./lib/build/catalog-site.nix {
+            inherit pkgs;
+            inherit (pkgs) lib;
+            inherit (nixlabLib) catalog icons;
+          };
         };
         aarch64-linux.installer-iso = import ./tools/install/installer-iso.nix {
           pkgs = inputs.nixpkgs.legacyPackages.aarch64-linux;

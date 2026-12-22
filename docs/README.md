@@ -1,6 +1,6 @@
 # nixlab
 
-<p align="center"><img src="images/logo.svg" alt="nixlab logo" width="320" /></p>
+<p align="center"><img src="images/logo.svg#gh-dark-mode-only" alt="nixlab logo" width="320" /><img src="images/logo-light.svg#gh-light-mode-only" alt="nixlab logo" width="320" /></p>
 
 A NixOS and k3s platform for running services on your own hardware, configured from one file.
 

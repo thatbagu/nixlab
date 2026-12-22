@@ -14,7 +14,11 @@
 #   meta = { category, description, homepage, health (the path that answers
 #            when the app is up: the status page and the tests use it),
 #            exposure ? "lan", sso ? { redirectPaths }, guide ? (its page in
-#            docs/, linked from the catalog's), runtimes ? };
+#            docs/, linked from the catalog's), runtimes ?,
+#            title ? (its display name, e.g. "Uptime Kuma"; default the
+#            entry's name), icon ? (its name in pins/default.nix icons.names,
+#            an icon of homarr-labs/dashboard-icons; default none, its
+#            initial instead) };
 #   settings ? { <name> = lib.mkOption { type; default; description; }; }:
 #     its own settings, typed, with explicit defaults: apps.<name>.<setting>
 #     in vars.nix (checked, and listed in the Settings Reference). Both
