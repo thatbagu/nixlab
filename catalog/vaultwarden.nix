@@ -76,6 +76,8 @@ in
   version.follows = "nixpkgs";
   meta = {
     category = "Security";
+    title = "Vaultwarden";
+    icon = "vaultwarden";
     description = "Password manager, compatible with the Bitwarden apps.";
     homepage = "https://github.com/dani-garcia/vaultwarden";
     health = "/alive";

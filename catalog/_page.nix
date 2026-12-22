@@ -14,12 +14,13 @@ let
   cat = nixlabLib.catalog;
   catalog = cat.entries;
   byCategory = builtins.groupBy (n: catalog.${n}.meta.category) (lib.attrNames catalog);
+  inherit (nixlabLib.strings) mdCell;
   row =
     n:
     let
       m = catalog.${n}.meta;
     in
-    "| [${n}](${m.homepage}) | ${nixlabLib.strings.mdCell m.description}${
+    "| [${mdCell (m.title or n)}](#app-${n}) | ${mdCell m.description}${
       lib.optionalString (m ? guide) " See [${n}](${m.guide})."
     } | ${
       lib.concatMapStringsSep ", " (
@@ -33,10 +34,91 @@ let
       lib.concatStringsSep "<br>" (
         lib.mapAttrsToList (
           s: o:
-          "`${s}` (${o.type.description}, default `${builtins.toJSON o.default}`): ${nixlabLib.strings.mdCell o.description}"
+          "`${s}` (${o.type.description}, default `${builtins.toJSON o.default}`): ${mdCell o.description}"
         ) (catalog.${n}.settings or { })
       )
     } |";
+  # One section per app (anchor `app-<name>`, mdBook-safe): what it is, its
+  # enable line, its own settings (typed: settings), the settings every
+  # catalog app has (with this entry's own values: runtimesOf's choices,
+  # its exposure default, and whether it has single sign-on) and its data
+  # (volumes). Each setting links to its place in the Settings Reference
+  # (docs/options/apps.md, modules/vars/doc.nix's anchors): an entry's own
+  # setting (dataSize, mirrors, ...) by its real name, the settings every
+  # app has (declared once, generically, for every app's name) by the
+  # literal "apps.<name>.<setting>" their anchor keeps.
+  ownAnchor = n: setting: "options/apps.html#apps.${n}.${setting}";
+  commonAnchor = setting: "options/apps.html#apps.<name>.${setting}";
+  ownSettingRow =
+    n: s: o:
+    "| [`${s}`](${ownAnchor n s}) | ${mdCell o.type.description} | `${builtins.toJSON o.default}` | ${mdCell o.description} |";
+  # The settings every catalog app has (modules/vars/options.nix), each
+  # with this entry's own value: runtime's choices (runtimesOf), exposure's
+  # default, and (only when it supports single sign-on) sso's. auth,
+  # allowFrom, calls and vpnGroups are the same for every app (their
+  # defaults don't depend on the entry), so they're not repeated here.
+  commonSettingRow = setting: value: "| [`${setting}`](${commonAnchor setting}) | ${value} |";
+  commonSettingRows =
+    n:
+    let
+      m = catalog.${n}.meta;
+    in
+    [
+      (commonSettingRow "runtime" (lib.concatStringsSep ", " (cat.runtimesOf catalog.${n})))
+      (commonSettingRow "exposure" "default `\"${m.exposure or "lan"}\"`")
+      (commonSettingRow "auth" "off by default")
+    ]
+    ++ lib.optional (m ? sso) (commonSettingRow "sso" "on by default")
+    ++ [
+      (commonSettingRow "allowFrom" "none by default")
+      (commonSettingRow "calls" "none by default")
+      (commonSettingRow "vpnGroups" "every VPN user by default")
+    ];
+  appSection =
+    n:
+    let
+      m = catalog.${n}.meta;
+      settings = catalog.${n}.settings or { };
+      vols = (data.${n} or { }).volumes or { };
+    in
+    ''
+      <a id="app-${n}"></a>
+      ### ${mdCell (m.title or n)}
+
+      ${mdCell m.description}
+
+      [Homepage](${m.homepage})${lib.optionalString (m ? guide) " · [Guide](${m.guide})"}.
+
+      ```nix
+      apps.${n}.enable = true;
+      ```
+    ''
+    + lib.optionalString (settings != { }) ''
+
+      **Its own settings**
+
+      | Setting | Type | Default | Description |
+      |---|---|---|---|
+      ${lib.concatStringsSep "\n" (lib.mapAttrsToList (s: o: ownSettingRow n s o) settings)}
+    ''
+    + ''
+
+      **Settings every app has**
+
+      | Setting | For ${mdCell (m.title or n)} |
+      |---|---|
+      ${lib.concatStringsSep "\n" (commonSettingRows n)}
+    ''
+    + lib.optionalString (vols != { }) ''
+
+      **Its data**
+
+      | Volume | Size | Backed up |
+      |---|---|---|
+      ${lib.concatStringsSep "\n" (
+        lib.mapAttrsToList (v: x: "| `${v}` | `${x.size}` | ${if x.backup then "yes" else "no"} |") vols
+      )}
+    '';
   # An entry's own prose (catalog/docs/<name>.nix, merged into meta.docs by
   # lib/catalog.nix): intro, firstSteps (numbered), notes and upgrade
   # (bulleted), data, each left out when the entry has none.
@@ -203,6 +285,12 @@ in
       ${lib.concatMapStringsSep "\n" row names}
     '') byCategory
   )}
+
+  ## Apps
+
+  One section per app, each with its own settings (if it has any), the settings every app has (with this one's own values) and its data.
+
+  ${lib.concatMapStringsSep "\n\n" appSection (lib.attrNames catalog)}
 
   ## Getting started
 

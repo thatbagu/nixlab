@@ -7,6 +7,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 ## Unreleased
 
 ### New
+- **Catalog entries have a display name and an icon (`meta.title`, `meta.icon`): Forgejo, Jellyfin, Nextcloud, Signal Proxy, Telegram Proxy, Uptime Kuma and Vaultwarden now have both**, the icon one of [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons), pinned in `pins/default.nix` (`icons`). The flake's new `packages.x86_64-linux.catalog-site` output (`catalog.json`, the icons) is what the website's Apps page builds its cards from.
+- **`docs/catalog.md` has a section per app** (an anchor `app-<name>`): what it is, its enable line, its own settings, the settings every app has (with this app's own values) and its data, each setting linking to its place in the Settings Reference. The per-category tables stay as the overview, each row now linking to its app's section.
+- **Every setting in the Settings Reference (`docs/options/`) has its own anchor**, named after its path (e.g. `apps.nextcloud.dataSize`), so a link can target it directly.
 - **An Apps page on the website (`nixlab.sh/apps.html`, the top bar's first link): a card per catalog app, all of it from the app's own entry** (its title, icon, category, description, enable line, runtimes, and links to its settings, guide and homepage), with a search and a Filters menu (category; where it runs) made from the cards' own values. `tools/ci/apps-page.py` renders it from the flake's `catalog-site` output at build time; a release without that output gets a page that sends you to the docs' catalog. The top bar is now Apps, Docs, Reference, About (the logo goes home), centered on phones.
 
 ## v0.38.1: quick start without a USB stick

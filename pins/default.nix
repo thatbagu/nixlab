@@ -67,6 +67,19 @@
       version = "43.2.0";
     };
   };
+  icons = {
+    commit = "a3b1928ca23eb004d33577c7473474aeb0d58bef";
+    names = [
+      "forgejo"
+      "jellyfin"
+      "nextcloud"
+      "signal"
+      "telegram"
+      "uptime-kuma"
+      "vaultwarden"
+    ];
+    repo = "homarr-labs/dashboard-icons";
+  };
   images = {
     adguardhome = "docker.io/adguard/adguardhome:v1.0.2@sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152";
     alpine = "docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e";

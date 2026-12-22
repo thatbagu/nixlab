@@ -73,38 +73,252 @@ Without the privilege to make mount namespaces, systemd can't apply these unit s
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [forgejo](https://forgejo.org) | Git hosting (Forgejo), with pull mirrors of other repositories if you list them. | native, kubernetes (chart) | lan | yes | `mirrors` (list of string, default `[]`): Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is `nixlab secrets get forgejo_admin_account_password`. |
+| [Forgejo](#app-forgejo) | Git hosting (Forgejo), with pull mirrors of other repositories if you list them. | native, kubernetes (chart) | lan | yes | `mirrors` (list of string, default `[]`): Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is `nixlab secrets get forgejo_admin_account_password`. |
 
 ## Files
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [nextcloud](https://nextcloud.com) | Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" is for emergencies (single sign-on signs VPN users in): its password is `nixlab secrets get nextcloud_admin_account_password`. See [nextcloud](./nextcloud.md). | native, kubernetes (NixOS image) | vpn | yes | `dataSize` (string, default `"50Gi"`): The size of its files' volume on Kubernetes.<br>`kubernetesSide` (one of "nixosImage", "chart", default `"nixosImage"`): Its Kubernetes side, when it runs there: the default, "nixosImage" (its NixOS configuration, as every entry without a Kubernetes side of its own), or "chart" (the official nextcloud/helm chart, opt-in: not proven enough yet to be the default). A runtime switch between the native side and the chart carries its data: its files converted between the two layouts, its database as a dump (docs/nextcloud.md). Changing this setting while Nextcloud runs on Kubernetes isn't a runtime switch: go through native. |
+| [Nextcloud](#app-nextcloud) | Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" is for emergencies (single sign-on signs VPN users in): its password is `nixlab secrets get nextcloud_admin_account_password`. See [nextcloud](./nextcloud.md). | native, kubernetes (NixOS image) | vpn | yes | `dataSize` (string, default `"50Gi"`): The size of its files' volume on Kubernetes.<br>`kubernetesSide` (one of "nixosImage", "chart", default `"nixosImage"`): Its Kubernetes side, when it runs there: the default, "nixosImage" (its NixOS configuration, as every entry without a Kubernetes side of its own), or "chart" (the official nextcloud/helm chart, opt-in: not proven enough yet to be the default). A runtime switch between the native side and the chart carries its data: its files converted between the two layouts, its database as a dump (docs/nextcloud.md). Changing this setting while Nextcloud runs on Kubernetes isn't a runtime switch: go through native. |
 
 ## Media
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [jellyfin](https://jellyfin.org) | Stream your movies, shows and music to any device. Its account "admin" is made at its first start: its password is `nixlab secrets get jellyfin_admin_account_password` (change it in its settings after, if you like). | native, kubernetes (image) | lan |  |  |
+| [Jellyfin](#app-jellyfin) | Stream your movies, shows and music to any device. Its account "admin" is made at its first start: its password is `nixlab secrets get jellyfin_admin_account_password` (change it in its settings after, if you like). | native, kubernetes (image) | lan |  |  |
 
 ## Monitoring
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [uptime-kuma](https://github.com/louislam/uptime-kuma) | Watch your sites and services, with notifications when one goes down. Its account "admin" is made at its first start: its password is `nixlab secrets get uptime_kuma_admin_account_password` (change it in its settings after, if you like). | native, kubernetes (image) | lan |  |  |
+| [Uptime Kuma](#app-uptime-kuma) | Watch your sites and services, with notifications when one goes down. Its account "admin" is made at its first start: its password is `nixlab secrets get uptime_kuma_admin_account_password` (change it in its settings after, if you like). | native, kubernetes (image) | lan |  |  |
 
 ## Privacy
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [signal-proxy](https://github.com/signalapp/Signal-TLS-Proxy) | A Signal TLS proxy at signal.&lt;domain&gt;, for people where Signal is blocked (needs Cloudflare). | kubernetes | public |  |  |
-| [telegram-proxy](https://github.com/9seconds/mtg) | A Telegram proxy on port 443, disguised as HTTPS, for people where Telegram is blocked. | kubernetes | public |  |  |
+| [Signal Proxy](#app-signal-proxy) | A Signal TLS proxy at signal.&lt;domain&gt;, for people where Signal is blocked (needs Cloudflare). | kubernetes | public |  |  |
+| [Telegram Proxy](#app-telegram-proxy) | A Telegram proxy on port 443, disguised as HTTPS, for people where Telegram is blocked. | kubernetes | public |  |  |
 
 ## Security
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager, compatible with the Bitwarden apps. | native, kubernetes (image) | vpn | yes |  |
+| [Vaultwarden](#app-vaultwarden) | Password manager, compatible with the Bitwarden apps. | native, kubernetes (image) | vpn | yes |  |
+
+
+## Apps
+
+One section per app, each with its own settings (if it has any), the settings every app has (with this one's own values) and its data.
+
+<a id="app-forgejo"></a>
+### Forgejo
+
+Git hosting (Forgejo), with pull mirrors of other repositories if you list them.
+
+[Homepage](https://forgejo.org).
+
+```nix
+apps.forgejo.enable = true;
+```
+
+**Its own settings**
+
+| Setting | Type | Default | Description |
+|---|---|---|---|
+| [`mirrors`](options/apps.html#apps.forgejo.mirrors) | list of string | `[]` | Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is `nixlab secrets get forgejo_admin_account_password`. |
+
+**Settings every app has**
+
+| Setting | For Forgejo |
+|---|---|
+| [`runtime`](options/apps.html#apps.<name>.runtime) | native, kubernetes |
+| [`exposure`](options/apps.html#apps.<name>.exposure) | default `"lan"` |
+| [`auth`](options/apps.html#apps.<name>.auth) | off by default |
+| [`sso`](options/apps.html#apps.<name>.sso) | on by default |
+| [`allowFrom`](options/apps.html#apps.<name>.allowFrom) | none by default |
+| [`calls`](options/apps.html#apps.<name>.calls) | none by default |
+| [`vpnGroups`](options/apps.html#apps.<name>.vpnGroups) | every VPN user by default |
+
+**Its data**
+
+| Volume | Size | Backed up |
+|---|---|---|
+| `var-lib-forgejo` | `10Gi` | yes |
+
+
+<a id="app-jellyfin"></a>
+### Jellyfin
+
+Stream your movies, shows and music to any device. Its account "admin" is made at its first start: its password is `nixlab secrets get jellyfin_admin_account_password` (change it in its settings after, if you like).
+
+[Homepage](https://jellyfin.org).
+
+```nix
+apps.jellyfin.enable = true;
+```
+
+**Settings every app has**
+
+| Setting | For Jellyfin |
+|---|---|
+| [`runtime`](options/apps.html#apps.<name>.runtime) | native, kubernetes |
+| [`exposure`](options/apps.html#apps.<name>.exposure) | default `"lan"` |
+| [`auth`](options/apps.html#apps.<name>.auth) | off by default |
+| [`allowFrom`](options/apps.html#apps.<name>.allowFrom) | none by default |
+| [`calls`](options/apps.html#apps.<name>.calls) | none by default |
+| [`vpnGroups`](options/apps.html#apps.<name>.vpnGroups) | every VPN user by default |
+
+**Its data**
+
+| Volume | Size | Backed up |
+|---|---|---|
+| `cache` | `2Gi` | no |
+| `var-lib-jellyfin` | `10Gi` | yes |
+
+
+<a id="app-nextcloud"></a>
+### Nextcloud
+
+Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" is for emergencies (single sign-on signs VPN users in): its password is `nixlab secrets get nextcloud_admin_account_password`.
+
+[Homepage](https://nextcloud.com) · [Guide](./nextcloud.md).
+
+```nix
+apps.nextcloud.enable = true;
+```
+
+**Its own settings**
+
+| Setting | Type | Default | Description |
+|---|---|---|---|
+| [`dataSize`](options/apps.html#apps.nextcloud.dataSize) | string | `"50Gi"` | The size of its files' volume on Kubernetes. |
+| [`kubernetesSide`](options/apps.html#apps.nextcloud.kubernetesSide) | one of "nixosImage", "chart" | `"nixosImage"` | Its Kubernetes side, when it runs there: the default, "nixosImage" (its NixOS configuration, as every entry without a Kubernetes side of its own), or "chart" (the official nextcloud/helm chart, opt-in: not proven enough yet to be the default). A runtime switch between the native side and the chart carries its data: its files converted between the two layouts, its database as a dump (docs/nextcloud.md). Changing this setting while Nextcloud runs on Kubernetes isn't a runtime switch: go through native. |
+
+**Settings every app has**
+
+| Setting | For Nextcloud |
+|---|---|
+| [`runtime`](options/apps.html#apps.<name>.runtime) | native, kubernetes |
+| [`exposure`](options/apps.html#apps.<name>.exposure) | default `"vpn"` |
+| [`auth`](options/apps.html#apps.<name>.auth) | off by default |
+| [`sso`](options/apps.html#apps.<name>.sso) | on by default |
+| [`allowFrom`](options/apps.html#apps.<name>.allowFrom) | none by default |
+| [`calls`](options/apps.html#apps.<name>.calls) | none by default |
+| [`vpnGroups`](options/apps.html#apps.<name>.vpnGroups) | every VPN user by default |
+
+**Its data**
+
+| Volume | Size | Backed up |
+|---|---|---|
+| `var-lib-nextcloud` | `50Gi` | yes |
+| `var-lib-nextcloud-dumps` | `10Gi` | yes |
+| `var-lib-postgresql` | `10Gi` | no |
+
+
+<a id="app-signal-proxy"></a>
+### Signal Proxy
+
+A Signal TLS proxy at signal.&lt;domain&gt;, for people where Signal is blocked (needs Cloudflare).
+
+[Homepage](https://github.com/signalapp/Signal-TLS-Proxy).
+
+```nix
+apps.signal-proxy.enable = true;
+```
+
+**Settings every app has**
+
+| Setting | For Signal Proxy |
+|---|---|
+| [`runtime`](options/apps.html#apps.<name>.runtime) | kubernetes |
+| [`exposure`](options/apps.html#apps.<name>.exposure) | default `"public"` |
+| [`auth`](options/apps.html#apps.<name>.auth) | off by default |
+| [`allowFrom`](options/apps.html#apps.<name>.allowFrom) | none by default |
+| [`calls`](options/apps.html#apps.<name>.calls) | none by default |
+| [`vpnGroups`](options/apps.html#apps.<name>.vpnGroups) | every VPN user by default |
+
+
+<a id="app-telegram-proxy"></a>
+### Telegram Proxy
+
+A Telegram proxy on port 443, disguised as HTTPS, for people where Telegram is blocked.
+
+[Homepage](https://github.com/9seconds/mtg).
+
+```nix
+apps.telegram-proxy.enable = true;
+```
+
+**Settings every app has**
+
+| Setting | For Telegram Proxy |
+|---|---|
+| [`runtime`](options/apps.html#apps.<name>.runtime) | kubernetes |
+| [`exposure`](options/apps.html#apps.<name>.exposure) | default `"public"` |
+| [`auth`](options/apps.html#apps.<name>.auth) | off by default |
+| [`allowFrom`](options/apps.html#apps.<name>.allowFrom) | none by default |
+| [`calls`](options/apps.html#apps.<name>.calls) | none by default |
+| [`vpnGroups`](options/apps.html#apps.<name>.vpnGroups) | every VPN user by default |
+
+
+<a id="app-uptime-kuma"></a>
+### Uptime Kuma
+
+Watch your sites and services, with notifications when one goes down. Its account "admin" is made at its first start: its password is `nixlab secrets get uptime_kuma_admin_account_password` (change it in its settings after, if you like).
+
+[Homepage](https://github.com/louislam/uptime-kuma).
+
+```nix
+apps.uptime-kuma.enable = true;
+```
+
+**Settings every app has**
+
+| Setting | For Uptime Kuma |
+|---|---|
+| [`runtime`](options/apps.html#apps.<name>.runtime) | native, kubernetes |
+| [`exposure`](options/apps.html#apps.<name>.exposure) | default `"lan"` |
+| [`auth`](options/apps.html#apps.<name>.auth) | off by default |
+| [`allowFrom`](options/apps.html#apps.<name>.allowFrom) | none by default |
+| [`calls`](options/apps.html#apps.<name>.calls) | none by default |
+| [`vpnGroups`](options/apps.html#apps.<name>.vpnGroups) | every VPN user by default |
+
+**Its data**
+
+| Volume | Size | Backed up |
+|---|---|---|
+| `app-data` | `2Gi` | yes |
+
+
+<a id="app-vaultwarden"></a>
+### Vaultwarden
+
+Password manager, compatible with the Bitwarden apps.
+
+[Homepage](https://github.com/dani-garcia/vaultwarden).
+
+```nix
+apps.vaultwarden.enable = true;
+```
+
+**Settings every app has**
+
+| Setting | For Vaultwarden |
+|---|---|
+| [`runtime`](options/apps.html#apps.<name>.runtime) | native, kubernetes |
+| [`exposure`](options/apps.html#apps.<name>.exposure) | default `"vpn"` |
+| [`auth`](options/apps.html#apps.<name>.auth) | off by default |
+| [`sso`](options/apps.html#apps.<name>.sso) | on by default |
+| [`allowFrom`](options/apps.html#apps.<name>.allowFrom) | none by default |
+| [`calls`](options/apps.html#apps.<name>.calls) | none by default |
+| [`vpnGroups`](options/apps.html#apps.<name>.vpnGroups) | every VPN user by default |
+
+**Its data**
+
+| Volume | Size | Backed up |
+|---|---|---|
+| `data` | `1Gi` | yes |
 
 
 ## Getting started
