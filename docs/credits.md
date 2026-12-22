@@ -20,6 +20,7 @@ nixlab itself: its flake inputs.
 | `nixpkgs` | <https://github.com/nixos/nixpkgs> |
 | `sops-nix` | <https://github.com/mic92/sops-nix> |
 
+
 ## Platform
 
 What the platform layers (Kubernetes, GitOps, the gateway, DNS, storage,
@@ -80,9 +81,11 @@ app.
 | `rclone` | <https://hub.docker.com/r/rclone/rclone> |
 | `sig-storage-snapshot-controller` | <https://registry.k8s.io/sig-storage/snapshot-controller> |
 | `snapshot-controller` | <https://piraeus.io/helm-charts/> |
+| `technitium-dns-server` | <https://hub.docker.com/r/technitium/dns-server> |
 | `traefik` | <https://hub.docker.com/_/traefik> |
 | `volsync` | <https://quay.io/repository/backube/volsync> |
 | `wireguard` | <https://lscr.io/linuxserver/wireguard> |
+
 
 ## Catalog apps
 
@@ -98,3 +101,4 @@ homepage.
 | `telegram-proxy` | <https://github.com/9seconds/mtg> |
 | `uptime-kuma` | <https://github.com/louislam/uptime-kuma> |
 | `vaultwarden` | <https://github.com/dani-garcia/vaultwarden> |
+
