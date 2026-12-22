@@ -32,7 +32,12 @@ for (const pre of document.querySelectorAll("pre")) {
 		b.innerHTML = checkIcon;
 		setTimeout(() => (b.innerHTML = copyIcon), 1500);
 	};
-	pre.append(b);
+	// In a box around the code, not in it: the code scrolls sideways on a
+	// narrow screen, and the button would scroll away with it.
+	const box = document.createElement("div");
+	box.className = "code";
+	pre.before(box);
+	box.append(pre, b);
 }
 
 // The roadmap's tabs (About): all stages, or one. Made from the stages'

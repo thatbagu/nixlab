@@ -77,8 +77,9 @@ h1 {
 h1.page { color: var(--fg); margin: 2.5rem 0 1rem; }
 .lead { font-size: 1.2rem; line-height: 1.5; }
 h2 { font-size: 1.4rem; margin: 2.5rem 0 .5rem; }
+.code { position: relative; margin: 1em 0; }
+.code pre { margin: 0; }
 pre {
-	position: relative;
 	background: var(--box); border: 1px solid var(--line); border-radius: 6px;
 	padding: .8rem 1rem; overflow-x: auto; font: 14px/1.5 ui-monospace, monospace;
 }
