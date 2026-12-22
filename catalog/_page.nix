@@ -43,34 +43,36 @@ let
   # catalog app has (with this entry's own values: runtimesOf's choices,
   # its exposure default, and whether it has single sign-on) and its data
   # (volumes). Each setting links to its place in the Settings Reference
-  # (docs/options/apps.md, modules/vars/doc.nix's anchors).
-  optionsAnchor = n: setting: "options/apps.html#apps.${n}.${setting}";
+  # (docs/options/apps.md, modules/vars/doc.nix's anchors): an entry's own
+  # setting (dataSize, mirrors, ...) by its real name, the settings every
+  # app has (declared once, generically, for every app's name) by the
+  # literal "apps.<name>.<setting>" their anchor keeps.
+  ownAnchor = n: setting: "options/apps.html#apps.${n}.${setting}";
+  commonAnchor = setting: "options/apps.html#apps.<name>.${setting}";
   ownSettingRow =
     n: s: o:
-    "| [`${s}`](${optionsAnchor n s}) | ${mdCell o.type.description} | `${builtins.toJSON o.default}` | ${mdCell o.description} |";
+    "| [`${s}`](${ownAnchor n s}) | ${mdCell o.type.description} | `${builtins.toJSON o.default}` | ${mdCell o.description} |";
   # The settings every catalog app has (modules/vars/options.nix), each
   # with this entry's own value: runtime's choices (runtimesOf), exposure's
   # default, and (only when it supports single sign-on) sso's. auth,
   # allowFrom, calls and vpnGroups are the same for every app (their
   # defaults don't depend on the entry), so they're not repeated here.
-  commonSettingRow =
-    n: setting: value:
-    "| [`${setting}`](${optionsAnchor n setting}) | ${value} |";
+  commonSettingRow = setting: value: "| [`${setting}`](${commonAnchor setting}) | ${value} |";
   commonSettingRows =
     n:
     let
       m = catalog.${n}.meta;
     in
     [
-      (commonSettingRow n "runtime" (lib.concatStringsSep ", " (cat.runtimesOf catalog.${n})))
-      (commonSettingRow n "exposure" "default `\"${m.exposure or "lan"}\"`")
-      (commonSettingRow n "auth" "off by default")
+      (commonSettingRow "runtime" (lib.concatStringsSep ", " (cat.runtimesOf catalog.${n})))
+      (commonSettingRow "exposure" "default `\"${m.exposure or "lan"}\"`")
+      (commonSettingRow "auth" "off by default")
     ]
-    ++ lib.optional (m ? sso) (commonSettingRow n "sso" "on by default")
+    ++ lib.optional (m ? sso) (commonSettingRow "sso" "on by default")
     ++ [
-      (commonSettingRow n "allowFrom" "none by default")
-      (commonSettingRow n "calls" "none by default")
-      (commonSettingRow n "vpnGroups" "every VPN user by default")
+      (commonSettingRow "allowFrom" "none by default")
+      (commonSettingRow "calls" "none by default")
+      (commonSettingRow "vpnGroups" "every VPN user by default")
     ];
   appSection =
     n:

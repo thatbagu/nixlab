@@ -132,13 +132,13 @@ apps.forgejo.enable = true;
 
 | Setting | For Forgejo |
 |---|---|
-| [`runtime`](options/apps.html#apps.forgejo.runtime) | native, kubernetes |
-| [`exposure`](options/apps.html#apps.forgejo.exposure) | default `"lan"` |
-| [`auth`](options/apps.html#apps.forgejo.auth) | off by default |
-| [`sso`](options/apps.html#apps.forgejo.sso) | on by default |
-| [`allowFrom`](options/apps.html#apps.forgejo.allowFrom) | none by default |
-| [`calls`](options/apps.html#apps.forgejo.calls) | none by default |
-| [`vpnGroups`](options/apps.html#apps.forgejo.vpnGroups) | every VPN user by default |
+| [`runtime`](options/apps.html#apps.<name>.runtime) | native, kubernetes |
+| [`exposure`](options/apps.html#apps.<name>.exposure) | default `"lan"` |
+| [`auth`](options/apps.html#apps.<name>.auth) | off by default |
+| [`sso`](options/apps.html#apps.<name>.sso) | on by default |
+| [`allowFrom`](options/apps.html#apps.<name>.allowFrom) | none by default |
+| [`calls`](options/apps.html#apps.<name>.calls) | none by default |
+| [`vpnGroups`](options/apps.html#apps.<name>.vpnGroups) | every VPN user by default |
 
 **Its data**
 
@@ -161,12 +161,12 @@ apps.jellyfin.enable = true;
 
 | Setting | For Jellyfin |
 |---|---|
-| [`runtime`](options/apps.html#apps.jellyfin.runtime) | native, kubernetes |
-| [`exposure`](options/apps.html#apps.jellyfin.exposure) | default `"lan"` |
-| [`auth`](options/apps.html#apps.jellyfin.auth) | off by default |
-| [`allowFrom`](options/apps.html#apps.jellyfin.allowFrom) | none by default |
-| [`calls`](options/apps.html#apps.jellyfin.calls) | none by default |
-| [`vpnGroups`](options/apps.html#apps.jellyfin.vpnGroups) | every VPN user by default |
+| [`runtime`](options/apps.html#apps.<name>.runtime) | native, kubernetes |
+| [`exposure`](options/apps.html#apps.<name>.exposure) | default `"lan"` |
+| [`auth`](options/apps.html#apps.<name>.auth) | off by default |
+| [`allowFrom`](options/apps.html#apps.<name>.allowFrom) | none by default |
+| [`calls`](options/apps.html#apps.<name>.calls) | none by default |
+| [`vpnGroups`](options/apps.html#apps.<name>.vpnGroups) | every VPN user by default |
 
 **Its data**
 
@@ -197,13 +197,13 @@ apps.nextcloud.enable = true;
 
 | Setting | For Nextcloud |
 |---|---|
-| [`runtime`](options/apps.html#apps.nextcloud.runtime) | native, kubernetes |
-| [`exposure`](options/apps.html#apps.nextcloud.exposure) | default `"vpn"` |
-| [`auth`](options/apps.html#apps.nextcloud.auth) | off by default |
-| [`sso`](options/apps.html#apps.nextcloud.sso) | on by default |
-| [`allowFrom`](options/apps.html#apps.nextcloud.allowFrom) | none by default |
-| [`calls`](options/apps.html#apps.nextcloud.calls) | none by default |
-| [`vpnGroups`](options/apps.html#apps.nextcloud.vpnGroups) | every VPN user by default |
+| [`runtime`](options/apps.html#apps.<name>.runtime) | native, kubernetes |
+| [`exposure`](options/apps.html#apps.<name>.exposure) | default `"vpn"` |
+| [`auth`](options/apps.html#apps.<name>.auth) | off by default |
+| [`sso`](options/apps.html#apps.<name>.sso) | on by default |
+| [`allowFrom`](options/apps.html#apps.<name>.allowFrom) | none by default |
+| [`calls`](options/apps.html#apps.<name>.calls) | none by default |
+| [`vpnGroups`](options/apps.html#apps.<name>.vpnGroups) | every VPN user by default |
 
 **Its data**
 
@@ -228,12 +228,12 @@ apps.signal-proxy.enable = true;
 
 | Setting | For Signal Proxy |
 |---|---|
-| [`runtime`](options/apps.html#apps.signal-proxy.runtime) | kubernetes |
-| [`exposure`](options/apps.html#apps.signal-proxy.exposure) | default `"public"` |
-| [`auth`](options/apps.html#apps.signal-proxy.auth) | off by default |
-| [`allowFrom`](options/apps.html#apps.signal-proxy.allowFrom) | none by default |
-| [`calls`](options/apps.html#apps.signal-proxy.calls) | none by default |
-| [`vpnGroups`](options/apps.html#apps.signal-proxy.vpnGroups) | every VPN user by default |
+| [`runtime`](options/apps.html#apps.<name>.runtime) | kubernetes |
+| [`exposure`](options/apps.html#apps.<name>.exposure) | default `"public"` |
+| [`auth`](options/apps.html#apps.<name>.auth) | off by default |
+| [`allowFrom`](options/apps.html#apps.<name>.allowFrom) | none by default |
+| [`calls`](options/apps.html#apps.<name>.calls) | none by default |
+| [`vpnGroups`](options/apps.html#apps.<name>.vpnGroups) | every VPN user by default |
 
 <a id="app-telegram-proxy"></a>
 ### Telegram Proxy
@@ -250,12 +250,12 @@ apps.telegram-proxy.enable = true;
 
 | Setting | For Telegram Proxy |
 |---|---|
-| [`runtime`](options/apps.html#apps.telegram-proxy.runtime) | kubernetes |
-| [`exposure`](options/apps.html#apps.telegram-proxy.exposure) | default `"public"` |
-| [`auth`](options/apps.html#apps.telegram-proxy.auth) | off by default |
-| [`allowFrom`](options/apps.html#apps.telegram-proxy.allowFrom) | none by default |
-| [`calls`](options/apps.html#apps.telegram-proxy.calls) | none by default |
-| [`vpnGroups`](options/apps.html#apps.telegram-proxy.vpnGroups) | every VPN user by default |
+| [`runtime`](options/apps.html#apps.<name>.runtime) | kubernetes |
+| [`exposure`](options/apps.html#apps.<name>.exposure) | default `"public"` |
+| [`auth`](options/apps.html#apps.<name>.auth) | off by default |
+| [`allowFrom`](options/apps.html#apps.<name>.allowFrom) | none by default |
+| [`calls`](options/apps.html#apps.<name>.calls) | none by default |
+| [`vpnGroups`](options/apps.html#apps.<name>.vpnGroups) | every VPN user by default |
 
 <a id="app-uptime-kuma"></a>
 ### Uptime Kuma
@@ -272,12 +272,12 @@ apps.uptime-kuma.enable = true;
 
 | Setting | For Uptime Kuma |
 |---|---|
-| [`runtime`](options/apps.html#apps.uptime-kuma.runtime) | native, kubernetes |
-| [`exposure`](options/apps.html#apps.uptime-kuma.exposure) | default `"lan"` |
-| [`auth`](options/apps.html#apps.uptime-kuma.auth) | off by default |
-| [`allowFrom`](options/apps.html#apps.uptime-kuma.allowFrom) | none by default |
-| [`calls`](options/apps.html#apps.uptime-kuma.calls) | none by default |
-| [`vpnGroups`](options/apps.html#apps.uptime-kuma.vpnGroups) | every VPN user by default |
+| [`runtime`](options/apps.html#apps.<name>.runtime) | native, kubernetes |
+| [`exposure`](options/apps.html#apps.<name>.exposure) | default `"lan"` |
+| [`auth`](options/apps.html#apps.<name>.auth) | off by default |
+| [`allowFrom`](options/apps.html#apps.<name>.allowFrom) | none by default |
+| [`calls`](options/apps.html#apps.<name>.calls) | none by default |
+| [`vpnGroups`](options/apps.html#apps.<name>.vpnGroups) | every VPN user by default |
 
 **Its data**
 
@@ -300,13 +300,13 @@ apps.vaultwarden.enable = true;
 
 | Setting | For Vaultwarden |
 |---|---|
-| [`runtime`](options/apps.html#apps.vaultwarden.runtime) | native, kubernetes |
-| [`exposure`](options/apps.html#apps.vaultwarden.exposure) | default `"vpn"` |
-| [`auth`](options/apps.html#apps.vaultwarden.auth) | off by default |
-| [`sso`](options/apps.html#apps.vaultwarden.sso) | on by default |
-| [`allowFrom`](options/apps.html#apps.vaultwarden.allowFrom) | none by default |
-| [`calls`](options/apps.html#apps.vaultwarden.calls) | none by default |
-| [`vpnGroups`](options/apps.html#apps.vaultwarden.vpnGroups) | every VPN user by default |
+| [`runtime`](options/apps.html#apps.<name>.runtime) | native, kubernetes |
+| [`exposure`](options/apps.html#apps.<name>.exposure) | default `"vpn"` |
+| [`auth`](options/apps.html#apps.<name>.auth) | off by default |
+| [`sso`](options/apps.html#apps.<name>.sso) | on by default |
+| [`allowFrom`](options/apps.html#apps.<name>.allowFrom) | none by default |
+| [`calls`](options/apps.html#apps.<name>.calls) | none by default |
+| [`vpnGroups`](options/apps.html#apps.<name>.vpnGroups) | every VPN user by default |
 
 **Its data**
 
