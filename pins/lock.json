@@ -32,9 +32,9 @@
     },
     "forgejo-helm/forgejo": {
       "chart": "forgejo",
-      "hash": "sha256-eNXsh1JuroNcelepdFXlpuWO27LKjjwHoPeYVDZc40g=",
+      "hash": "sha256-87TXj0sIU0laaI9MZwujV3rphgqBoI7sMhnfoI+UEz0=",
       "repo": "oci://code.forgejo.org/forgejo-helm",
-      "version": "17.3.4"
+      "version": "17.3.5"
     },
     "jetstack/cert-manager": {
       "chart": "cert-manager",
