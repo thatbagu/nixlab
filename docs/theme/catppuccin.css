@@ -53,6 +53,9 @@
     --blockquote-important-color: #8839ef;
     --blockquote-warning-color: #df8e1d;
     --blockquote-caution-color: #d20f39;
+
+    --site-hover: #7287fd;
+    --site-pill: #ccd0da;
 }
 
 .light a:hover { color: #7287fd; }
@@ -121,6 +124,9 @@
     --blockquote-important-color: #cba6f7;
     --blockquote-warning-color: #f9e2af;
     --blockquote-caution-color: #f38ba8;
+
+    --site-hover: #b4befe;
+    --site-pill: #313244;
 }
 
 .navy a:hover { color: #b4befe; }
@@ -144,3 +150,25 @@
    the one for its own mode) follow the docs' theme here. */
 html:not(.light) img[src$="#gh-light-mode-only"],
 html.light img[src$="#gh-dark-mode-only"] { display: none; }
+
+/* The website's top bar (theme/header.hbs), as on the landing pages (sizes
+   in mdBook's rem, 10px). Not sticky: it scrolls away, and mdBook's menu
+   bar below it stays as it is. */
+.site-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1.6rem;
+    padding: 1.6rem 0; border-bottom: 1px solid var(--sidebar-spacer);
+    font-size: 1.6rem;
+}
+.site-bar a { color: var(--fg); text-decoration: none; transition: color .15s, background .15s, border-color .15s; }
+.site-logo img { height: 7.2rem; display: block; }
+html.light .site-logo-dark, html:not(.light) .site-logo-light { display: none; }
+.site-bar nav { display: flex; flex-wrap: wrap; gap: .4rem; }
+.site-bar nav a, .site-github { padding: .5rem 1rem; border-radius: 6px; }
+.site-bar nav a:hover, .site-github:hover { background: var(--site-pill); color: var(--site-hover); }
+.site-version {
+    margin-left: auto; font: 1.3rem var(--mono-font); color: var(--icons) !important;
+    border: 1px solid var(--sidebar-spacer); border-radius: 1em; padding: 0 .6em;
+}
+.site-version:hover { color: var(--site-hover) !important; border-color: var(--site-hover); background: var(--site-pill); }
+.site-github { display: flex; }
+.site-github svg { width: 2.1rem; height: 2.1rem; fill: currentColor; }
