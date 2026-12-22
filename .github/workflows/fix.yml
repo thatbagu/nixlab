@@ -74,10 +74,12 @@ jobs:
         run: nix run .#fix
       - name: Push what changed
         if: steps.already.outputs.skip != 'true'
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref || github.ref }}
         run: |
           git add -A
           if git diff --cached --quiet; then echo "Nothing to fix."; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898273+github-actions[bot]@users.noreply.github.com"
           git commit -qm "chore: nix run .#fix"
-          git push -q origin "HEAD:${{ github.event.pull_request.head.ref || github.ref }}"
+          git push -q origin "HEAD:$HEAD_REF"
