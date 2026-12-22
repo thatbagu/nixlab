@@ -149,9 +149,9 @@ mkVmTest {
             port=$(${ns} get svc technitium-http -o jsonpath='{.spec.ports[0].port}')
             base="http://$ip:$port"
             token=$(curl -fsS --data-urlencode "user=admin" --data-urlencode "pass=$pass" --data-urlencode includeInfo=false "$base/api/user/login" | jq -r .token)
-            current=$(curl -fsS -H "Authorization: Bearer $token" "$base/api/settings/get" | jq -r '.response.blockListUrls | join(",")')
-            curl -fsS -H "Authorization: Bearer $token" --data-urlencode "blockListUrls=$current,file://${listFile}" "$base/api/settings/set" >/dev/null
-            curl -fsS -H "Authorization: Bearer $token" "$base/api/settings/forceUpdateBlockLists" >/dev/null
+            current=$(curl -fsS -H "Authorization: Bearer $token" --data-urlencode "token=$token" "$base/api/settings/get" | jq -r '.response.blockListUrls | join(",")')
+            curl -fsS -H "Authorization: Bearer $token" --data-urlencode "token=$token" --data-urlencode "blockListUrls=$current,file://${listFile}" "$base/api/settings/set" >/dev/null
+            curl -fsS -H "Authorization: Bearer $token" --data-urlencode "token=$token" "$base/api/settings/forceUpdateBlockLists" >/dev/null
           '';
         }
         {
