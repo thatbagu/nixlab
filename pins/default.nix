@@ -60,7 +60,7 @@
     };
     "prometheus-community/prometheus" = {
       repo = "https://prometheus-community.github.io/helm-charts/";
-      version = "31.2.0";
+      version = "31.3.1";
     };
     "traefik/traefik" = {
       repo = "https://traefik.github.io/charts/";
