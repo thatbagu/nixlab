@@ -14,6 +14,7 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### Docs
 - **A glossary of nixlab's own terms (`docs/glossary.md`, in the Reference part), linked from the Guide the first time each term appears**, and **Getting Started rewritten to match today's quick start** (the wizard's own steps, in order, with what you'll see and what to do if it fails).
+- **A docs style guide, in `CONTRIBUTING.md`, and `README.md` rewritten to it.** Short sentences, lists instead of run-on sentences, consistent terms (app vs. entry, runtime vs. side, platform service vs. core service), and the quick start, DNS providers and app catalog links checked against today's `main`.
 
 ## v0.38.1: quick start without a USB stick
 
