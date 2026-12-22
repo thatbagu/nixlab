@@ -17,6 +17,11 @@ rec {
   # (No Helm chart, no admin password.)
   overrides = [ ];
   adminSecret = _: null;
+  # dns.dnssec has no effect with Blocky: it has no DNSSEC validation
+  # support at all (its own `settings` below never reads it), unlike
+  # Pi-hole, AdGuard Home and Technitium DNS Server (docs/choices.md, DNS
+  # provider).
+  dnssec = false;
 
   kubernetes = none // {
     name = "Blocky on Kubernetes (every name from the render)";

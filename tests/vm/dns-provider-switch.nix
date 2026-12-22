@@ -1,8 +1,9 @@
 # NixOS VM test of switching the lab's DNS server (vars.nix dns.provider)
-# without Kubernetes: Pi-hole, then AdGuard Home, then Blocky, then Pi-hole
-# again, on one machine with a native app behind the gateway and a device
-# on the LAN. Each switch is what deploying the edited vars.nix does: the
-# node switches to its new system. Checks that, each time, by itself:
+# without Kubernetes: Pi-hole, then AdGuard Home, then Blocky, then
+# Technitium DNS Server, then Pi-hole again, on one machine with a native
+# app behind the gateway and a device on the LAN. Each switch is what
+# deploying the edited vars.nix does: the node switches to its new system.
+# Checks that, each time, by itself:
 # - the device still resolves the app's name at the same address (the
 #   node's: pihole.node), to the gateway, and the rest from the upstream
 # - the old server (both of them) is gone and the new one blocks Steven
@@ -40,18 +41,20 @@ let
       extraAppModules = [ (whoamiNative { }) ];
     };
   # The chain: Pi-hole (the one the node boots with), to AdGuard, to
-  # Blocky, and back to Pi-hole.
+  # Blocky, to Technitium, and back to Pi-hole.
   providers = [
     "pihole"
     "adguard"
     "blocky"
+    "technitium"
   ];
   from = lib.head providers;
-  # Each provider's own next hop (pihole -> adguard, adguard -> blocky):
-  # the provider a system must carry, as /etc/nixlab-test-<next>, to
-  # switch to it (the chain's last switch, blocky back to pihole, reuses
-  # the first system's own saved closure instead, below: blocky has no
-  # entry here, and nothing carries a nixlab-test-pihole one).
+  # Each provider's own next hop (pihole -> adguard, adguard -> blocky,
+  # blocky -> technitium): the provider a system must carry, as
+  # /etc/nixlab-test-<next>, to switch to it (the chain's last switch,
+  # technitium back to pihole, reuses the first system's own saved closure
+  # instead, below: technitium has no entry here, and nothing carries a
+  # nixlab-test-pihole one).
   nextOf = lib.listToAttrs (
     lib.zipListsWith (p: q: lib.nameValuePair p q) (lib.init providers) (lib.tail providers)
   );
@@ -74,6 +77,7 @@ let
     pihole = "pihole-ftl.service";
     adguard = "adguardhome.service";
     blocky = "blocky.service";
+    technitium = "technitium-dns-server.service";
   };
   otherUnitsOf = p: map (q: units.${q}) (lib.filter (q: q != p) providers);
 
@@ -241,18 +245,16 @@ mkVmTest {
       ]
       ++ answers from false;
     }
-    {
-      name = "${from} to ${lib.elemAt providers 1}";
-      steps =
-        switchTo (lib.elemAt providers 1) "/etc/nixlab-test-${lib.elemAt providers 1}"
-        ++ answers (lib.elemAt providers 1) true;
-    }
-    {
-      name = "${lib.elemAt providers 1} to ${lib.elemAt providers 2}";
-      steps =
-        switchTo (lib.elemAt providers 2) "/etc/nixlab-test-${lib.elemAt providers 2}"
-        ++ answers (lib.elemAt providers 2) true;
-    }
+  ]
+  # Every switch down the chain (pihole -> adguard -> blocky ->
+  # technitium): each hop's own name, built from its own position and the
+  # one before it (lib.tail providers, so this extends to however many
+  # providers the chain has without naming them here).
+  ++ lib.imap0 (i: p: {
+    name = "${lib.elemAt providers i} to ${p}";
+    steps = switchTo p "/etc/nixlab-test-${p}" ++ answers p true;
+  }) (lib.tail providers)
+  ++ [
     {
       name = "and back to ${from}";
       steps = switchTo from "$(cat /tmp/${from}-system)" ++ answers from false;
@@ -260,8 +262,41 @@ mkVmTest {
   ];
 
   onFailure = [
-    "systemctl status ${lib.concatStringsSep " " (lib.attrValues units)} --no-pager | tail -40; systemctl list-dependencies adguardhome --no-pager; journalctl -u ${
-      lib.concatMapStringsSep " -u " (u: u) (lib.attrValues units)
-    } -u nixlab-pihole-blocklist --no-pager | tail -40; cat /var/lib/private/AdGuardHome/AdGuardHome.yaml 2>/dev/null; ${dig host}"
+    ''
+      systemctl status ${lib.concatStringsSep " " (lib.attrValues units)} --no-pager | tail -40
+      systemctl list-dependencies adguardhome --no-pager
+      journalctl -u ${
+        lib.concatMapStringsSep " -u " (u: u) (lib.attrValues units)
+      } -u nixlab-pihole-blocklist --no-pager | tail -40
+      cat /var/lib/private/AdGuardHome/AdGuardHome.yaml 2>/dev/null
+      ${dig host}
+      # Whichever unit actually failed (a `switch-to-configuration test`
+      # failure can be any unit systemd tried to start, not only this
+      # test's own DNS providers) and its own tail, the two things a
+      # generic "systemctl status" of the known units above can still miss
+      # (a unit this test doesn't otherwise name, or one whose own status
+      # output got cut by tail -40 above).
+      echo "--- systemctl --failed ---"
+      systemctl --failed --no-pager
+      for u in $(systemctl --failed --legend=no --plain --no-pager | awk '{print $1}'); do
+        echo "--- journalctl -u $u -n 80 ---"
+        journalctl -u "$u" -n 80 --no-pager
+      done
+      # Technitium specifically (its own settings, and what it makes of
+      # resolving the exact domain this test itself waits on, through its
+      # own API - the same two things dns-technitium-native's own
+      # onFailure already reads, read the same way nixlab-technitium-apply
+      # does): a generic journalctl/systemctl dump above can't show
+      # either, and round 6 found "blocky to technitium" hanging on
+      # forwarded names specifically, past authoritative ones that work.
+      if systemctl is-active -q technitium-dns-server; then
+        echo "--- technitium-dns-server: forwarded name, now ---"
+        dig +short +time=2 +tries=1 @${server} upstream-only.example.org A
+        pass="$(cat /run/credentials/technitium-dns-server.service/admin-password 2>/dev/null)" || exit 0
+        token="$(curl -fsS --data-urlencode "user=admin" --data-urlencode "pass=$pass" --data-urlencode includeInfo=false http://127.0.0.1:5380/api/user/login | jq -r .token)"
+        curl -fsS -H "Authorization: Bearer $token" --data-urlencode "token=$token" http://127.0.0.1:5380/api/settings/get | jq '.response | {forwarders, forwarderProtocol, dnssecValidation, recursion, dnsServerLocalEndPoints}'
+        curl -fsS -H "Authorization: Bearer $token" --data-urlencode "token=$token" --data-urlencode "server=this-server" --data-urlencode "domain=upstream-only.example.org" --data-urlencode "type=A" "http://127.0.0.1:5380/api/dnsClient/resolve" | jq .
+      fi
+    ''
   ];
 }

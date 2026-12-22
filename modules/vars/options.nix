@@ -614,8 +614,9 @@ in
             # core/dns/'s providers.
             type = types.enum (lib.attrNames nixlab.interfaces.modules.core-dns.providers);
             default = "pihole";
-            description = "Which DNS server: Pi-hole or AdGuard Home (a web UI, query log, routed names from ExternalDNS on Kubernetes) or Blocky (lighter, stateless, no UI: every name from the render). All three serve your routes, block Steven Black's list and forward the rest to upstreamDns. Switching is config only: edits made in Pi-hole's or AdGuard's UI and their query log don't carry over (docs/choices.md, DNS provider). See modules/core/dns/.";
+            description = "Which DNS server: Pi-hole or AdGuard Home (a web UI, query log, routed names from ExternalDNS on Kubernetes) or Blocky (lighter, stateless, no UI: every name from the render) or Technitium DNS Server (a web UI and query log too, configured entirely through its own HTTP API). All four serve your routes, block Steven Black's list and forward the rest to upstreamDns. Switching is config only: edits made in Pi-hole's, AdGuard's or Technitium's UI and their query log don't carry over (docs/choices.md, DNS provider). See modules/core/dns/.";
           };
+          dnssec = enable "Validate DNSSEC on upstream (forwarded) lookups. One meaning for every provider (core/dns/'s own `dnssec` capability, docs/choices.md): Pi-hole, AdGuard Home and Technitium DNS Server each map it to their own validation setting (dns.dnssec in pihole.toml, dns.enable_dnssec, dnssecValidation); Blocky has no DNSSEC validation support at all, so the setting has no effect with it. On by default for the three that can: turn it off only if upstreamDns itself doesn't fully support DNSSEC (EDNS, DS/DNSKEY) - a forwarder that doesn't will make every forwarded lookup SERVFAIL, not just signed ones (DNSSEC validation support, TechnitiumSoftware/DnsServer's own wiki: it validates independently even behind a forwarder, never just trusting its AD bit)." true;
         };
     upstreamDns = mkOption {
       # (Empty, the VPN's clients would get no DNS server without Pi-hole.)

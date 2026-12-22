@@ -95,6 +95,11 @@
     lab = labs.single-adguard-vm;
     extraImages = [ ];
   };
+  # The same with Technitium DNS Server as the lab's DNS.
+  vm-dns-technitium = {
+    lab = labs.single-technitium-vm;
+    extraImages = [ ];
+  };
   vm-gateway = {
     lab = labs.gateway-vm;
     extraImages = [ ];

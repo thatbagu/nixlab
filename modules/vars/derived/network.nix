@@ -47,7 +47,8 @@ in
     };
     networkStack = str "The pod network and load balancer (network/): network.stack.";
     ingressImplementation = str "What serves the Gateway API (ingress/): ingress.implementation.";
-    dnsProvider = str "The lab's DNS server (core/dns/): dns.provider, \"pihole\" or \"blocky\".";
+    dnsProvider = str "The lab's DNS server (core/dns/): dns.provider, \"pihole\", \"blocky\", \"adguard\" or \"technitium\".";
+    dnssec = bool "dns.dnssec: validate DNSSEC on upstream lookups, on by default. Pi-hole, AdGuard Home and Technitium DNS Server each map it to their own validation setting; Blocky has no DNSSEC validation support, so it has no effect with it (core/dns/'s own `dnssec` capability).";
     networkPolicies = bool "Apps are isolated from each other by NetworkPolicies (lib/apps/isolation.nix): networkPolicies.enable, with Kubernetes.";
     apiServer = nullStr "The first master's fixed address (Cilium reaches the API server there).";
     # The edge proxy: HAProxy at nginxIp, in front of the gateway. It shares
@@ -148,6 +149,7 @@ in
     networkStack = config.network.stack;
     ingressImplementation = config.ingress.implementation;
     dnsProvider = config.dns.provider;
+    inherit (config.dns) dnssec;
     networkPolicies = config.networkPolicies.enable && d.kube;
     apiServer =
       let

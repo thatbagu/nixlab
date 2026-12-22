@@ -19,6 +19,10 @@
   # The apps whose Helm values overrides.<app> changes (modules/k8s/
   # overrides.nix): refused with another provider.
   overrides = [ "pihole" ];
+  # dns.dnssec maps to Pi-hole v6's own dns.dnssec (pihole.toml;
+  # FTLCONF_dns_dnssec natively, the chart's `ftl` map on Kubernetes - both
+  # modules/nixos/native/pihole and modules/k8s/platform/dns/pihole.nix).
+  dnssec = true;
   # The Secret with its admin password, the same on both runtimes:
   # generated (`value`: pihole_password, modules/k8s/secrets/values.nix) into
   # secrets/k8s/<namespace>/<name>.yaml, read by the chart in the cluster

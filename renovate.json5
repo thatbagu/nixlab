@@ -306,6 +306,18 @@
       matchUpdateTypes: ["minor", "patch"],
     },
     {
+      groupName: "platform/technitium",
+      groupSlug: "platform-technitium",
+      matchDepNames: ["docker.io/technitium/dns-server"],
+    },
+    {
+      groupName: "platform/technitium new versions",
+      groupSlug: "platform-technitium-new-versions",
+      matchDatasources: ["docker"],
+      matchDepNames: ["docker.io/technitium/dns-server"],
+      matchUpdateTypes: ["minor", "patch"],
+    },
+    {
       groupName: "platform/vpn",
       groupSlug: "platform-vpn",
       matchDepNames: ["lscr.io/linuxserver/wireguard"],

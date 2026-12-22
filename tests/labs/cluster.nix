@@ -85,6 +85,13 @@ let
         dns.provider = "adguard";
       };
     };
+    # The same with Technitium DNS Server as the lab's DNS
+    # (tests/vm/dns-technitium.nix).
+    single-technitium-vm = singleVm // {
+      overrides = singleVm.overrides // {
+        dns.provider = "technitium";
+      };
+    };
   };
 in
 {
