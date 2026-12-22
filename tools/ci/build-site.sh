@@ -31,6 +31,23 @@ else
 fi
 find "$out" -name '*.html' -exec sed -i "s|@VERSION@|$version|g" {} +
 
+# The Apps page, from the catalog: the flake's catalog-site output (its
+# entries as JSON, their icons) and tools/ci/apps-page.py. A release from
+# before it has no such output: the page then sends you to the docs' catalog.
+if [ -f "$out/apps.html" ]; then
+  if [ "$(nix eval --json .#packages.x86_64-linux --apply 'p: p ? catalog-site')" = true ]; then
+    catalog=$(nix build --no-link --print-out-paths .#packages.x86_64-linux.catalog-site)
+    python3 "$here/apps-page.py" "$catalog/catalog.json" > "$out/apps.part"
+    sed -i -e "/<!-- apps -->/{r $out/apps.part" -e 'd}' "$out/apps.html"
+    rm "$out/apps.part"
+    mkdir -p "$out/apps"
+    [ ! -d "$catalog/icons" ] || cp -r "$catalog/icons" "$out/apps/"
+    chmod -R u+w "$out/apps"
+  else
+    printf '<!doctype html><meta http-equiv="refresh" content="0; url=docs/catalog.html">\n' > "$out/apps.html"
+  fi
+fi
+
 # The About page's roadmap, from docs/roadmap.md (tools/ci/roadmap-section.py).
 # Without one (an older release), the section is left out.
 if [ -f "$out/about.html" ]; then
