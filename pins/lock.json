@@ -80,15 +80,27 @@
     },
     "prometheus-community/prometheus": {
       "chart": "prometheus",
-      "hash": "sha256-qICC88GdLUzBmxg9ZRN9lvHIlRMaJ1wot5KGEDZi6Ms=",
+      "hash": "sha256-MXmCFPSrMHIgvGda7QN43Qe7MBVayi2q9FFoyM3XR1M=",
       "repo": "https://prometheus-community.github.io/helm-charts/",
-      "version": "31.2.0"
+      "version": "31.3.1"
     },
     "traefik/traefik": {
       "chart": "traefik",
       "hash": "sha256-9TNLFu5YMNTqsNj1m6gzdV7j90GwdMIh6RNeHp56RHg=",
       "repo": "https://traefik.github.io/charts/",
       "version": "43.2.0"
+    }
+  },
+  "icons": {
+    "commit": "a3b1928ca23eb004d33577c7473474aeb0d58bef",
+    "hashes": {
+      "forgejo": "sha256-rFqblD/6KwswWk6iHdi3VkyKjswI0uPWEnT35hlz56U=",
+      "jellyfin": "sha256-f1PPCD27MRnsjFrL2AScUDMidhfkYVQPcFkawQkSQwY=",
+      "nextcloud": "sha256-iSQEwMfHTLItbHKOln/PXLaA99ND2xzf75IYbUTM5tM=",
+      "signal": "sha256-Q3/7qpqfesV55A0mfgpV+D5m7vtxaztKBaKrcM5/1Oc=",
+      "telegram": "sha256-Ke35z+LUyA6wrNCHMS6qu6j3tMFKRlHMqrUcNbO7YIw=",
+      "uptime-kuma": "sha256-88qoqLrCU6d/oq5+e8mwYrVaAGq9eHsRFTNxQVLsdEw=",
+      "vaultwarden": "sha256-r6OvcjtN5/UC0syWI1KEKly0ECa7WUCp+XDLUnG5Rys="
     }
   },
   "images": {
@@ -103,6 +115,10 @@
     "sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231": {
       "hash": "sha256-iew8up5+OHMX7Whh4xeIGUgo/W/CNtXBHHawGU8BpG8=",
       "image": "quay.io/metallb/speaker:v0.16.2"
+    },
+    "sha256:02d6d5a3370df886addab82bc6c117c7b103899964e886d919a12bdd3a775a2d": {
+      "hash": "sha256-4BO8fHiWbj8+hxjo9y4tnm/fuiW6M7urlV5H6Vg3HWg=",
+      "image": "quay.io/prometheus-operator/prometheus-config-reloader:v0.96.0"
     },
     "sha256:03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09": {
       "hash": "sha256-My5OwRomzlLJCzcTQQTFi17gO8+g/fcE3bpYK+SiiO8=",
@@ -1808,7 +1824,7 @@
       "node-exporter": "quay.io/prometheus/node-exporter:v1.13.1@sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7",
       "oauth2-proxy": "quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048",
       "prometheus": "quay.io/prometheus/prometheus:v3.17.0@sha256:6f3b8b7ead4fb2d146b89503b5d244ee51dfa58316badee0fabbbca78c141438",
-      "prometheus-config-reloader": "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304",
+      "prometheus-config-reloader": "quay.io/prometheus-operator/prometheus-config-reloader:v0.96.0@sha256:02d6d5a3370df886addab82bc6c117c7b103899964e886d919a12bdd3a775a2d",
       "redis": "ecr-public.aws.com/docker/library/redis:8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763",
       "speaker": "quay.io/metallb/speaker:v0.16.2@sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231",
       "support-bundle-kit": "docker.io/longhornio/support-bundle-kit:v0.0.98@sha256:e64a01db35396f967175adcfd0177d2a50e75765c51efe86e55f13f49095d1ae",
@@ -1984,7 +2000,7 @@
       "kube-state-metrics": "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0@sha256:f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47",
       "node-exporter": "quay.io/prometheus/node-exporter:v1.13.1@sha256:011e2d12c5bff759b90804bda642664775d7b4b127bf5148539bb82d3f590bb7",
       "prometheus": "quay.io/prometheus/prometheus:v3.17.0@sha256:6f3b8b7ead4fb2d146b89503b5d244ee51dfa58316badee0fabbbca78c141438",
-      "prometheus-config-reloader": "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304"
+      "prometheus-config-reloader": "quay.io/prometheus-operator/prometheus-config-reloader:v0.96.0@sha256:02d6d5a3370df886addab82bc6c117c7b103899964e886d919a12bdd3a775a2d"
     },
     "vm-monitoring-full": {
       "alertmanager": "quay.io/prometheus/alertmanager:v0.35.1@sha256:03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09",

@@ -25,9 +25,9 @@ Issues labeled [good first issue](https://github.com/thatbagu/nixlab/labels/good
 
 - **New apps** - drop a module into `apps/` (`nix run .#new-app` scaffolds one; see `docs/adding-charts.md`). Platform services go under `modules/k8s/platform/` and are imported in `modules/k8s/nixidy.nix`. Check the render with `nix run .#render`.
 - **Start with `nix run .#new`** - `nix run .#new -- catalog-app <name>` or `nix run .#new -- platform-service <name>` writes the skeleton with everything it needs (its pin's stub, its switch, its CHANGELOG line, its test hookup); the build refuses it, naming each `# TODO(new):` line left, until you've filled them in. Then `nix run .#fix`.
-- **vars.nix options** - if a service needs a new user-configurable field, declare it in `modules/vars/options.nix` and regenerate the Settings Reference (see [Developing nixlab: Adding a setting](https://thatbagu.github.io/nixlab/developing.html#adding-a-setting)).
-- **Catalog apps** - one data file in `catalog/` turns on a popular app with one line of `vars.nix` (see [Adding an app to the catalog](https://thatbagu.github.io/nixlab/developing.html#adding-an-app-to-the-catalog)).
-- **Documentation** - the docs live in `docs/`, in two levels: the Guide (running a lab) and Advanced (how it works, developing nixlab). Fix inaccuracies, expand thin sections, or add examples; see [Developing nixlab: The docs](https://thatbagu.github.io/nixlab/developing.html#the-docs).
+- **vars.nix options** - if a service needs a new user-configurable field, declare it in `modules/vars/options.nix` and regenerate the Settings Reference (see [Developing nixlab: Adding a setting](https://nixlab.sh/docs/developing.html#adding-a-setting)).
+- **Catalog apps** - one data file in `catalog/` turns on a popular app with one line of `vars.nix` (see [Adding an app to the catalog](https://nixlab.sh/docs/developing.html#adding-an-app-to-the-catalog)).
+- **Documentation** - the docs live in `docs/`, in two levels: the Guide (running a lab) and Advanced (how it works, developing nixlab). Fix inaccuracies, expand thin sections, or add examples; see [Developing nixlab: The docs](https://nixlab.sh/docs/developing.html#the-docs).
 - **Impermanence entries** - if a service needs state across reboots, add its paths to `modules/nixos/base/impermanence/default.nix`.
 
 Before starting something large, open an issue to discuss the approach.
@@ -38,13 +38,13 @@ Before starting something large, open an issue to discuss the approach.
 2. Make your changes. Keep commits focused - one logical change per commit.
 3. Open a pull request against `main`. Describe what changed and why.
 
-CI runs every check on your pull request (forks too: nixlab's binary cache is readable without a token). A new setting or feature comes with a test: usually a test configuration in `tests/labs.nix` (it gets evaluation and render checks for free) and a few assertions in `tests/unit/`; see [Testing & CI](https://thatbagu.github.io/nixlab/testing.html). If you also tried it on real machines, say so in the pull request.
+CI runs every check on your pull request (forks too: nixlab's binary cache is readable without a token). A new setting or feature comes with a test: usually a test configuration in `tests/labs.nix` (it gets evaluation and render checks for free) and a few assertions in `tests/unit/`; see [Testing & CI](https://nixlab.sh/docs/testing.html). If you also tried it on real machines, say so in the pull request.
 
 Changed a pin, a catalog entry, `vars.nix`'s options, the alert rules or anything else a generated file (`docs/cli.md`, `docs/catalog.md`, `docs/platform-services.md`, `docs/interfaces.md`, `docs/alerts.md`, `docs/options/`, `tests/snapshots/derived/`, `pins/lock.json`) follows from? Don't hand-edit it or its hashes. On a branch in this repo (not a fork's), `.github/workflows/fix.yml` runs `nix run .#fix` and pushes the result back to your pull request before the other checks run, so the diff you see is what CI checked. Run `nix run .#fix` yourself first if you can: it's faster than waiting for CI, and a fork's pull request has to (the workflow never runs there).
 
 ## Code layout
 
-[Developing nixlab](https://thatbagu.github.io/nixlab/developing.html) walks through the code in more detail.
+[Developing nixlab](https://nixlab.sh/docs/developing.html) walks through the code in more detail.
 
 nixlab is a library flake; homelabs use it as an input (`nix flake init -t github:thatbagu/nixlab`).
 
@@ -69,7 +69,7 @@ To try a change against a real homelab repo, point its input at your checkout: `
 
 Everything is tested with `nix flake check`: every configuration variant, full node builds, the alert rules' unit tests, the `nix run` tools in a sandbox, and NixOS VM tests that boot the real master configuration. CI runs the same checks in parallel jobs.
 
-See [Testing & CI](https://thatbagu.github.io/nixlab/testing.html) for what each check proves, how to run them locally (VM tests need KVM) and how to write one (tests are Nix data: lists of steps, see `tests/lib.nix`).
+See [Testing & CI](https://nixlab.sh/docs/testing.html) for what each check proves, how to run them locally (VM tests need KVM) and how to write one (tests are Nix data: lists of steps, see `tests/lib.nix`).
 
 ## Code style
 
@@ -117,7 +117,7 @@ nixlab itself is largely written with AI assistance (see [AI usage disclosure](A
 `main` only takes pull requests whose CI passed, so a release is two runs of **Actions → Release**:
 
 1. As changes are merged, the ones labs will notice go into `CHANGELOG.md` under **Unreleased**, with an **Upgrading** section when a lab must change something.
-2. **Release → step `prepare`**, with the version and a title. Pick the version by [nixlab's versioning](https://thatbagu.github.io/nixlab/updates.html#nixlabs-own-versions): fixes are a patch, anything new a minor. It opens a pull request that turns **Unreleased** into `## v0.32.0: <title>` and points new labs at the release. Merge it once CI passes.
+2. **Release → step `prepare`**, with the version and a title. Pick the version by [nixlab's versioning](https://nixlab.sh/docs/updates.html#nixlabs-own-versions): fixes are a patch, anything new a minor. It opens a pull request that turns **Unreleased** into `## v0.32.0: <title>` and points new labs at the release. Merge it once CI passes.
 3. **Release → step `publish`**, with the version. It releases the merge commit of step 2's pull request: checks that commit has the section and the pointers and that CI (`ci-ok`) passed on it, tags it, publishes the GitHub release with those notes, builds the installer images from the tag, and opens a pull request pointing the upgrade test (`vm-upgrade`) at the new release. Merge that once CI passes.
 
 `main` needn't wait between steps 2 and 3: what merges after the release's pull request just isn't in the release. To release another commit (say, a fix merged since), give `publish` its `sha`: any commit on `main`'s history, checked the same way. Without a merged release pull request, `publish` takes `main`'s HEAD.

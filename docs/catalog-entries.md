@@ -37,7 +37,7 @@ A NixOS image runs real systemd without privileges, so a unit can't use what nee
 
 | Attribute | What it is |
 |---|---|
-| `meta` | `category`, `description`, `homepage`, `health` (a path that answers when the app is up: the status page and tests use it), `exposure` (who reaches it by default: `"lan"`, `"vpn"`, ...), `sso.redirectPaths` (it can sign in through [single sign-on](./sso.md)), `guide` (its page in the docs). |
+| `meta` | `category`, `description`, `homepage`, `health` (a path that answers when the app is up: the status page and tests use it), `exposure` (who reaches it by default: `"lan"`, `"vpn"`, ...), `sso.redirectPaths` (it can sign in through [single sign-on](./sso.md)), `guide` (its page in the docs), `title` (its display name, e.g. `"Uptime Kuma"`; default its name), `icon` (its name in `pins/default.nix` `icons.names`, an icon of [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons); default none, its initial instead). |
 | `settings` | nixlab's own settings for the app, as module options (below). |
 | `secrets` | The app's own secrets, generated like the platform's: `{ <secret>.<key> = { generate = 24; }; }` (below). |
 | `native` | `port`, `nixos = app: { ... }` (its NixOS settings), `unit` (its main systemd service, without `.service`, when its module has none named like the app or with its volumes: what its backup stops, its env goes to and `nixlab logs` shows; a test checks each entry's exists), `extra = app: { pkgs, ... }: { ... }` (a module of its own, for what needs `pkgs` or `config`). |
@@ -50,6 +50,10 @@ A NixOS image runs real systemd without privileges, so a unit can't use what nee
 An entry can also be a function `{ lib, ... }: { ... }`, for `lib.mkOption` and the like. It gets what it asks for of `lib` and `images` (the pinned images, `images.<name>`), so `{ lib, images, ... }:` works too.
 
 `app` is the app's settings with their defaults filled in: `host`, `node`, `runtime`, `proxies` (where its requests come from: the gateway's addresses, for an app that trusts `X-Forwarded-For` from them), `sso` (with single sign-on: `issuer`, `clientId`, `secretFile`, `caFile`, and on a Kubernetes side also `secretName` and `secretKey`, the client secret's Secret), `secretFiles` (with `secrets`: each key's file, `app.secretFiles.<secret>.<key>`), and the entry's own `settings`.
+
+### Its display name and icon
+
+Without `meta.title` or `meta.icon`, the catalog page and the website's Apps page show an entry by its name, with its initial for an icon. `meta.title` gives it a real display name, e.g. `title = "Uptime Kuma";` for `uptime-kuma`. `meta.icon` gives it a real icon: name one of `pins/default.nix`'s `icons.names`, an SVG of [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons) (Apache-2.0). Add the name there if it isn't pinned yet, then `nix run .#fix` (it writes the icon's hash into `pins/lock.json`).
 
 ### The Kubernetes side
 

@@ -125,6 +125,8 @@ in
   };
   meta = {
     category = "Development";
+    title = "Forgejo";
+    icon = "forgejo";
     description = "Git hosting (Forgejo), with pull mirrors of other repositories if you list them.";
     homepage = "https://forgejo.org";
     health = "/api/healthz";

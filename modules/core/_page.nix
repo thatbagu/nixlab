@@ -9,6 +9,8 @@
   # them, since a module can't reach from here into modules/ itself
   # (tests/unit/repo.nix no-cross-imports).
   interfaces,
+  # nixlab.strings.mdCell (lib/helpers/strings.nix), for the same reason.
+  strings,
 }:
 
 let
@@ -22,10 +24,10 @@ let
       impls = interfaces.implementationsOf name;
       p = d.provider or null;
     in
-    "| ${name} | ${d.summary} | ${lib.concatStringsSep ", " impls} | ${d.switch.kind} | ${d.switch.how} | ${testOf d.switch} |"
+    "| ${name} | ${strings.mdCell d.summary} | ${lib.concatStringsSep ", " impls} | ${d.switch.kind} | ${d.switch.how} | ${testOf d.switch} |"
     +
       lib.optionalString (p != null)
-        "\n| ${name} (${p.setting}) | ${p.summary} | ${lib.concatStringsSep ", " (interfaces.providersOf name)} | ${p.switch.kind} | ${p.switch.how} | ${testOf p.switch} |";
+        "\n| ${name} (${p.setting}) | ${strings.mdCell p.summary} | ${lib.concatStringsSep ", " (interfaces.providersOf name)} | ${p.switch.kind} | ${p.switch.how} | ${testOf p.switch} |";
 in
 ''
   <!-- Generated from the interfaces' own docs fields by

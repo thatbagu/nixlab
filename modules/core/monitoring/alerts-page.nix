@@ -8,7 +8,14 @@
 #                the same for every alert it raises)
 # Each group's heading and introduction (which feature gives it data) are
 # `about` below; a group without one fails too.
-{ lib }:
+{
+  lib,
+  # lib/helpers/strings.nix's mdCell, for the index table's "Fires when"
+  # cell: monitoring/ is in modules/, which (tests/unit/repo.nix
+  # no-cross-imports) can't reach into lib/ itself, so the caller
+  # (tests/unit/docs.nix) imports it and gives it here.
+  strings,
+}:
 
 let
   monitoring = import ./default.nix { inherit lib; };
@@ -226,13 +233,12 @@ let
     } raw).all;
 
   severities = e: lib.concatStringsSep ", " (lib.unique (map (r: r.labels.severity) e.rules));
-  cell = lib.replaceStrings [ "|" ] [ "\\|" ];
 
   index = lib.concatMapStrings (
     e:
     lib.optionalString (e.same == null)
       "| [${e.name}](#${e.anchor}) | ${severities e} | ${
-        cell (lib.concatMapStringsSep " " (r: escape r.annotations.when) e.rules)
+        strings.mdCell (lib.concatMapStringsSep " " (r: r.annotations.when) e.rules)
       } |\n"
   ) entries;
 

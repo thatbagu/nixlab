@@ -1,0 +1,207 @@
+/* nixlab's docs in Catppuccin, like the website and the logo: mdBook's Light
+   theme becomes Latte and its Navy theme Mocha (book.toml picks those two);
+   the other built-in themes are left out of the theme menu. */
+
+.light {
+    --bg: #eff1f5;
+    --fg: #4c4f69;
+
+    --sidebar-bg: #e6e9ef;
+    --sidebar-fg: #5c5f77;
+    --sidebar-non-existant: #9ca0b0;
+    --sidebar-active: #1e66f5;
+    --sidebar-spacer: #ccd0da;
+    --sidebar-header-border-color: #fe640b;
+
+    --scrollbar: #acb0be;
+
+    --icons: #8c8fa1;
+    --icons-hover: #7287fd;
+
+    --links: #1e66f5;
+
+    --inline-code-color: #fe640b;
+
+    --theme-popup-bg: #e6e9ef;
+    --theme-popup-border: #bcc0cc;
+    --theme-hover: #ccd0da;
+
+    --quote-bg: #e6e9ef;
+    --quote-border: #ccd0da;
+
+    --warning-border: #fe640b;
+
+    --table-border-color: #ccd0da;
+    --table-header-bg: #ccd0da;
+    --table-alternate-bg: #e6e9ef;
+
+    --searchbar-border-color: #bcc0cc;
+    --searchbar-bg: #e6e9ef;
+    --searchbar-fg: #4c4f69;
+    --searchbar-shadow-color: #bcc0cc;
+    --searchresults-header-fg: #6c6f85;
+    --searchresults-border-color: #bcc0cc;
+    --searchresults-li-bg: #e6e9ef;
+    --search-mark-bg: #df8e1d;
+
+    --color-scheme: light;
+
+    --footnote-highlight: #7287fd;
+
+    --blockquote-note-color: #1e66f5;
+    --blockquote-tip-color: #40a02b;
+    --blockquote-important-color: #8839ef;
+    --blockquote-warning-color: #df8e1d;
+    --blockquote-caution-color: #d20f39;
+
+    --site-hover: #7287fd;
+    --site-pill: #ccd0da;
+}
+
+.light a:hover { color: #7287fd; }
+.light .search-mark, .light mark { color: #eff1f5; }
+
+/* Code highlighting (highlight.js classes). */
+.light .hljs { background: #e6e9ef; color: #4c4f69; }
+.light .hljs-comment, .light .hljs-quote { color: #7c7f93; font-style: italic; }
+.light .hljs-keyword, .light .hljs-selector-tag, .light .hljs-built_in { color: #8839ef; }
+.light .hljs-string, .light .hljs-regexp, .light .hljs-addition { color: #40a02b; }
+.light .hljs-number, .light .hljs-literal, .light .hljs-symbol { color: #fe640b; }
+.light .hljs-attr, .light .hljs-attribute, .light .hljs-variable, .light .hljs-template-variable { color: #1e66f5; }
+.light .hljs-title, .light .hljs-section, .light .hljs-name, .light .hljs-function { color: #1e66f5; }
+.light .hljs-type, .light .hljs-class, .light .hljs-params { color: #df8e1d; }
+.light .hljs-meta, .light .hljs-subst { color: #179299; }
+.light .hljs-deletion { color: #d20f39; }
+
+.navy {
+    --bg: #1e1e2e;
+    --fg: #cdd6f4;
+
+    --sidebar-bg: #181825;
+    --sidebar-fg: #bac2de;
+    --sidebar-non-existant: #6c7086;
+    --sidebar-active: #89b4fa;
+    --sidebar-spacer: #313244;
+    --sidebar-header-border-color: #fab387;
+
+    --scrollbar: #585b70;
+
+    --icons: #7f849c;
+    --icons-hover: #b4befe;
+
+    --links: #89b4fa;
+
+    --inline-code-color: #fab387;
+
+    --theme-popup-bg: #181825;
+    --theme-popup-border: #45475a;
+    --theme-hover: #313244;
+
+    --quote-bg: #181825;
+    --quote-border: #313244;
+
+    --warning-border: #fab387;
+
+    --table-border-color: #313244;
+    --table-header-bg: #313244;
+    --table-alternate-bg: #181825;
+
+    --searchbar-border-color: #45475a;
+    --searchbar-bg: #181825;
+    --searchbar-fg: #cdd6f4;
+    --searchbar-shadow-color: #45475a;
+    --searchresults-header-fg: #a6adc8;
+    --searchresults-border-color: #45475a;
+    --searchresults-li-bg: #181825;
+    --search-mark-bg: #f9e2af;
+
+    --color-scheme: dark;
+
+    --footnote-highlight: #b4befe;
+
+    --blockquote-note-color: #89b4fa;
+    --blockquote-tip-color: #a6e3a1;
+    --blockquote-important-color: #cba6f7;
+    --blockquote-warning-color: #f9e2af;
+    --blockquote-caution-color: #f38ba8;
+
+    --site-hover: #b4befe;
+    --site-pill: #313244;
+}
+
+.navy a:hover { color: #b4befe; }
+.navy .search-mark, .navy mark { color: #1e1e2e; }
+
+/* Code highlighting (highlight.js classes). */
+.navy .hljs { background: #181825; color: #cdd6f4; }
+.navy .hljs-comment, .navy .hljs-quote { color: #9399b2; font-style: italic; }
+.navy .hljs-keyword, .navy .hljs-selector-tag, .navy .hljs-built_in { color: #cba6f7; }
+.navy .hljs-string, .navy .hljs-regexp, .navy .hljs-addition { color: #a6e3a1; }
+.navy .hljs-number, .navy .hljs-literal, .navy .hljs-symbol { color: #fab387; }
+.navy .hljs-attr, .navy .hljs-attribute, .navy .hljs-variable, .navy .hljs-template-variable { color: #89b4fa; }
+.navy .hljs-title, .navy .hljs-section, .navy .hljs-name, .navy .hljs-function { color: #89b4fa; }
+.navy .hljs-type, .navy .hljs-class, .navy .hljs-params { color: #f9e2af; }
+.navy .hljs-meta, .navy .hljs-subst { color: #94e2d5; }
+.navy .hljs-deletion { color: #f38ba8; }
+
+#mdbook-theme-rust, #mdbook-theme-coal, #mdbook-theme-ayu { display: none; }
+
+/* The logo in the theme's colors: the #gh-*-mode-only images (GitHub shows
+   the one for its own mode) follow the docs' theme here. */
+html:not(.light) img[src$="#gh-light-mode-only"],
+html.light img[src$="#gh-dark-mode-only"] { display: none; }
+
+/* The website's top bar (theme/header.hbs), as on the landing pages (sizes
+   in mdBook's rem, 10px). Not sticky: it scrolls away, and mdBook's menu
+   bar below it stays as it is. */
+.site-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1.6rem;
+    padding: 1.6rem 0; border-bottom: 1px solid var(--sidebar-spacer);
+    /* The landing pages' bar's sizes (mdBook's rem is 10px: 17px text). */
+    font-size: 1.7rem;
+    /* 720px, centered, as on the landing pages. */
+    max-width: 720px; margin: 0 auto;
+}
+.site-bar a { color: var(--fg); text-decoration: none; transition: color .15s, background .15s, border-color .15s; }
+.site-logo img { height: 7.2rem; display: block; }
+html.light .site-logo-dark, html:not(.light) .site-logo-light { display: none; }
+.site-bar nav { display: flex; flex-wrap: wrap; gap: .4rem; }
+.site-bar nav a, .site-github, .site-theme { padding: .5rem 1rem; border-radius: 6px; }
+.site-bar nav a:hover, .site-github:hover, .site-theme:hover { background: var(--site-pill); color: var(--site-hover); }
+/* The version, GitHub and the toggle, together at the right; on a narrow
+   bar on the logo's line, the links on their own line under it. */
+.site-tools { display: flex; align-items: center; gap: .8rem; margin-left: auto; }
+/* By the bar's own width, not the window's: the sidebar narrows it too. */
+.site-bar { container-type: inline-size; }
+@container (max-width: 620px) {
+    .site-bar nav { order: 1; flex-basis: 100%; justify-content: center; }
+    .site-logo img { height: 5.6rem; }
+}
+html { scrollbar-gutter: stable; }
+.site-version {
+    font: 1.3rem var(--mono-font); color: var(--icons) !important;
+    border: 1px solid var(--sidebar-spacer); border-radius: 1em; padding: 0 .6em;
+}
+.site-version:hover { color: var(--site-hover) !important; border-color: var(--site-hover); background: var(--site-pill); }
+.site-github { display: flex; }
+.site-github svg { width: 2.1rem; height: 2.1rem; fill: currentColor; }
+.site-theme {
+    display: flex; border: 0; background: none; color: var(--fg); cursor: pointer;
+    transition: color .15s, background .15s;
+}
+.site-theme svg {
+    width: 2.1rem; height: 2.1rem; fill: none; stroke: currentColor;
+    stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+/* The site bar's toggle replaces mdBook's theme menu (still there, hidden:
+   the toggle works through it). */
+#mdbook-theme-toggle { display: none; }
+
+/* mdBook's menu bar scrolls with the page too: its script slides it in and
+   out as if it were the page's first line, which overlaps the site bar above
+   it. Its inline top (set by that script) and sticky class are ignored, and
+   the strip that brings it back on hover is gone. */
+#mdbook-menu-bar { position: relative !important; top: auto !important; }
+#mdbook-menu-bar-hover-placeholder { display: none; }
+/* mdBook pulls the page up by that strip's height; nothing to make room for now. */
+.page { margin-block-start: 0; }

@@ -197,6 +197,8 @@ in
   };
   meta = {
     category = "Media";
+    title = "Jellyfin";
+    icon = "jellyfin";
     description = "Stream your movies, shows and music to any device. Its account \"admin\" is made at its first start: its password is `nixlab secrets get jellyfin_admin_account_password` (change it in its settings after, if you like).";
     homepage = "https://jellyfin.org";
     health = "/health";

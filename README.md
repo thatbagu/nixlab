@@ -1,5 +1,6 @@
 <p align="center">
-  <img src="docs/images/logo.svg" alt="nixlab" width="320" />
+  <img src="docs/images/logo.svg#gh-dark-mode-only" alt="nixlab" width="320" />
+  <img src="docs/images/logo-light.svg#gh-light-mode-only" alt="nixlab" width="320" />
 </p>
 
 <p align="center">
@@ -11,9 +12,9 @@
 <p align="center">Your homelab in one file: built, tested and rebuilt the same way every time.</p>
 
 <p align="center">
-  <a href="https://thatbagu.github.io/nixlab/getting-started.html">Getting Started</a> •
-  <a href="https://thatbagu.github.io/nixlab/catalog.html">App Catalog</a> •
-  <a href="https://thatbagu.github.io/nixlab/">Documentation</a> •
+  <a href="https://nixlab.sh/docs/getting-started.html">Getting Started</a> •
+  <a href="https://nixlab.sh/docs/catalog.html">App Catalog</a> •
+  <a href="https://nixlab.sh/docs/">Documentation</a> •
   <a href="#why-nixlab">Why nixlab</a> •
   <a href="#quick-start">Quick Start</a>
 </p>
@@ -112,7 +113,7 @@ Push to GitHub. CI checks everything and renders the Kubernetes manifests with [
 - **Hardware:** UPS shutdown and Wake-on-LAN
 - **Your laptop:** works without Nix installed (Linux or macOS)
 
-[How it works under the hood →](https://thatbagu.github.io/nixlab/#design-principles)
+[How it works under the hood →](https://nixlab.sh/docs/#design-principles)
 
 ## Quick Start
 
@@ -130,29 +131,29 @@ sh nixlab.sh start
 For several machines at once, or to see each step:
 
 ```sh
-nix flake init -t github:thatbagu/nixlab/v0.37.0
+nix flake init -t github:thatbagu/nixlab/v0.38.1
 nix develop                                   # puts the nixlab command on your PATH
 nixlab doctor --fix                           # keys and secrets (and whatever else doctor can fix)
 $EDITOR vars.nix                              # your domain, nodes, network
 nixlab install mynode root@192.168.1.20       # the machine booted from nixlab's installer, or any Linux with SSH
 ```
 
-Without Nix, `sh nixlab.sh <command>` runs each of these. Push the repo to GitHub, and Argo CD deploys the rest. [template/](template/) shows what the repo looks like; [Getting Started](https://thatbagu.github.io/nixlab/getting-started.html) walks through both ways.
+Without Nix, `sh nixlab.sh <command>` runs each of these. Push the repo to GitHub, and Argo CD deploys the rest. [template/](template/) shows what the repo looks like; [Getting Started](https://nixlab.sh/docs/getting-started.html) walks through both ways.
 
 ## Documentation
 
 The docs come in two levels.
 
-**[Guide](https://thatbagu.github.io/nixlab/choosing.html)**: get a lab running and keep it running.
-- [Getting Started](https://thatbagu.github.io/nixlab/getting-started.html)
-- [Day to Day](https://thatbagu.github.io/nixlab/everyday.html)
-- [App Catalog](https://thatbagu.github.io/nixlab/catalog.html)
-- [Troubleshooting](https://thatbagu.github.io/nixlab/troubleshooting.html)
+**[Guide](https://nixlab.sh/docs/choosing.html)**: get a lab running and keep it running.
+- [Getting Started](https://nixlab.sh/docs/getting-started.html)
+- [Day to Day](https://nixlab.sh/docs/everyday.html)
+- [App Catalog](https://nixlab.sh/docs/catalog.html)
+- [Troubleshooting](https://nixlab.sh/docs/troubleshooting.html)
 
-**[Advanced](https://thatbagu.github.io/nixlab/advanced.html)**: how it works, every setting, customizing and developing nixlab.
-- [Architecture](https://thatbagu.github.io/nixlab/architecture.html)
-- [Settings Reference](https://thatbagu.github.io/nixlab/options/)
-- [Customizing](https://thatbagu.github.io/nixlab/customizing.html)
+**[Advanced](https://nixlab.sh/docs/advanced.html)**: how it works, every setting, customizing and developing nixlab.
+- [Architecture](https://nixlab.sh/docs/architecture.html)
+- [Settings Reference](https://nixlab.sh/docs/options/)
+- [Customizing](https://nixlab.sh/docs/customizing.html)
 
 ## Comparison
 
@@ -172,7 +173,7 @@ Want a web UI, an app store or VMs? Umbrel, Unraid and TrueNAS are easier. nixla
 
 ## Status
 
-nixlab is in **beta** (0.x). It runs its author's three-node lab every day, and the test suite boots real clusters in VMs for every change, but few other labs run it yet. Some parts are newer than others: running without Kubernetes, the App Catalog and continuous deploys arrived in late 2026. A minor release may still ask something of you; its release notes say so under **Upgrading**. See [nixlab's own versions](https://thatbagu.github.io/nixlab/updates.html#nixlabs-own-versions).
+nixlab is in **beta** (0.x). It runs its author's three-node lab every day, and the test suite boots real clusters in VMs for every change, but few other labs run it yet. Some parts are newer than others: running without Kubernetes, the App Catalog and continuous deploys arrived in late 2026. A minor release may still ask something of you; its release notes say so under **Upgrading**. See [nixlab's own versions](https://nixlab.sh/docs/updates.html#nixlabs-own-versions).
 
 ## What it costs
 
@@ -185,7 +186,7 @@ The software is free (MIT). What you need:
 
 ## Community
 
-- [Labs running nixlab](https://thatbagu.github.io/nixlab/showcase.html): real setups to learn from. Add yours (the GitHub topic [`nixlab`](https://github.com/topics/nixlab)).
+- [Labs running nixlab](https://nixlab.sh/docs/showcase.html): real setups to learn from. Add yours (the GitHub topic [`nixlab`](https://github.com/topics/nixlab)).
 - [Discussions](https://github.com/thatbagu/nixlab/discussions): questions, ideas, show and tell.
 - [Issues](https://github.com/thatbagu/nixlab/issues): bugs and feature requests.
 
@@ -194,14 +195,24 @@ The software is free (MIT). What you need:
 Pull requests are welcome; issues labeled [good first issue](https://github.com/thatbagu/nixlab/labels/good%20first%20issue) are a good start.
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to submit a change
-- [Developing nixlab](https://thatbagu.github.io/nixlab/developing.html): how the code is laid out, and how to add an app, a setting or a command
+- [Developing nixlab](https://nixlab.sh/docs/developing.html): how the code is laid out, and how to add an app, a setting or a command
 - [SECURITY.md](SECURITY.md): report a security problem privately
 - [Code of conduct](CODE_OF_CONDUCT.md), [governance](GOVERNANCE.md), [changelog](CHANGELOG.md)
 
 ## Acknowledgments
 
+nixlab is mostly glue: it stands on these projects, and couldn't exist without them.
+
+- [NixOS and nixpkgs](https://nixos.org): the whole base, every node and every package
+- [k3s](https://k3s.io): Kubernetes, small enough for a homelab
 - [nixidy](https://github.com/arnarg/nixidy): Kubernetes manifests from Nix modules
 - [disko](https://github.com/nix-community/disko), [nixos-anywhere](https://github.com/nix-community/nixos-anywhere), [impermanence](https://github.com/nix-community/impermanence), [sops-nix](https://github.com/Mic92/sops-nix): disks, installs, stateless nodes and secrets
+- [comin](https://github.com/nlewo/comin): GitOps for the nodes themselves
+- [Argo CD](https://argo-cd.readthedocs.io) and [Flux](https://fluxcd.io): GitOps for the cluster
+- [Renovate](https://github.com/renovatebot/renovate): keeping every pin current
+- [Cachix](https://www.cachix.org): the binary cache CI builds into
+
+And everything nixlab runs for you: the networking, storage, DNS, VPN, monitoring and backup projects, and every catalog app. Each is listed, with its link, on the [Credits](docs/credits.md) page, generated from what nixlab actually pins.
 
 ## AI usage
 

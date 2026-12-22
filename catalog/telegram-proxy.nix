@@ -10,6 +10,8 @@
 {
   meta = {
     category = "Privacy";
+    title = "Telegram Proxy";
+    icon = "telegram";
     description = "A Telegram proxy on port 443, disguised as HTTPS, for people where Telegram is blocked.";
     homepage = "https://github.com/9seconds/mtg";
     health = null; # not HTTP: the edge proxy's fallback for TLS

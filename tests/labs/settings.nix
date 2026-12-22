@@ -50,6 +50,7 @@ let
       import ../../modules/k8s/platform/_page.nix {
         inherit lib pinIndex;
         inherit (nixlab.platformServices) services;
+        inherit (nixlab) strings;
         platformDocs = labs.default.nixidyEnv.config.docs.services;
         inherit (labs.default.vars._nixlab.derived) namespaces;
       }
@@ -66,7 +67,7 @@ let
     pkgs.writeText "interfaces.md" (
       import ../../modules/core/_page.nix {
         inherit lib;
-        inherit (nixlab) interfaces;
+        inherit (nixlab) interfaces strings;
       }
     );
   cliReferencePage =
