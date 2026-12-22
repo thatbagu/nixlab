@@ -26,6 +26,10 @@ rec {
   title = "Technitium DNS Server";
   # (No Helm chart, no overrides.<app> of its own.)
   overrides = [ ];
+  # dns.dnssec maps to its own dnssecValidation (`settings` and
+  # `applyScript` below): already wired, the first of the four providers to
+  # read it.
+  dnssec = true;
   # Its admin password: the same Secret shape as AdGuard's and Pi-hole's,
   # generated as plain text (nixlab secrets get reads it, to log in). Unlike
   # AdGuard's, it's never hashed or templated into a config file: it's read
@@ -116,15 +120,17 @@ rec {
   # explicitly, so the apply script always declares it: Technitium's own
   # default (0.0.0.0:53,[::]:53) natively, the pod's unprivileged podDns in
   # the cluster. dnssecValidation: dns.dnssec (core/dns/default.nix's
-  # `for`), declared explicitly for the same reason as dnsEndpoint and
-  # blockingType below: Technitium's own factory default is true, unlike
-  # every other provider nixlab has (none of them validate DNSSEC
-  # themselves), and it's the only one of the four actually able to - left
-  # alone, it would be the only provider that fails every forwarded lookup
-  # whose upstream doesn't itself support DNSSEC (EDNS, DS/DNSKEY), signed
-  # or not (DNSSEC validation support, the project's own wiki: it
-  # validates independently even behind a forwarder, never just trusting
-  # its AD bit).
+  # `for`; on by default), declared explicitly for the same reason as
+  # dnsEndpoint and blockingType below: Technitium's own factory default is
+  # also true, but relying on that would leave it to whichever version
+  # happens to ship it, not nixlab's own default. Pi-hole and AdGuard Home
+  # map the same setting to their own validation (modules/core/dns/pihole.nix,
+  # adguard.nix); Blocky has none to map it to. Left on against an upstream
+  # that doesn't itself support DNSSEC (EDNS, DS/DNSKEY), it fails every
+  # forwarded lookup, signed or not (DNSSEC validation support, the
+  # project's own wiki: it validates independently even behind a forwarder,
+  # never just trusting its AD bit) - turn dns.dnssec off if upstreamDns
+  # doesn't support it.
   settings =
     {
       dns,
@@ -274,7 +280,14 @@ rec {
         # the same way: the dashboard's own stats call (APIDOCS.md, "Get
         # Stats": blockListZones, the count of domains actually loaded
         # into the block zone), which is zero until the job completes,
-        # whatever the lists, rather than guessed with a sleep.
+        # whatever the lists, rather than guessed with a sleep. Not fatal
+        # if it doesn't finish in time (round 9: it never does when a
+        # list's own host is unreachable - an offline VM test's stand-in
+        # upstream, or a transient outage against a real one - and failing
+        # the whole apply over it took the listener move above down with
+        # it too, every time Kubernetes retried this script from
+        # scratch): blocking catches up once the list is reachable, same
+        # as Blocky's and AdGuard's own "fast, not fatal" loading.
         loaded=0
         i=0
         while [ "$i" -lt 60 ]; do
@@ -284,8 +297,7 @@ rec {
           sleep 1
         done
         if ! [ "''${loaded:-0}" -gt 0 ] 2>/dev/null; then
-          echo "nixlab: Technitium's block list zone never loaded" >&2
-          exit 1
+          echo "nixlab: Technitium's block list zone hasn't loaded yet (not fatal: it'll catch up)" >&2
         fi
       ''}
 

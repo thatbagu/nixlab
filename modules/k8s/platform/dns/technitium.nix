@@ -14,19 +14,27 @@
 # pre-written before it starts (its HTTP API is the only way in): the pod
 # runs it next to a sidecar container that logs in and converges it
 # through that API, the same applyScript the native deployment runs after
-# every start (modules/nixos/native/technitium). The sidecar runs once and
-# exits 0; Kubernetes restarts it (the pod's own restartPolicy), and
-# running it again converges to the same state (it's idempotent), so this
-# acts as its own periodic reconciliation rather than a one-shot Job - the
-# simplest way to keep Technitium declarative without a readiness gate
-# that can prove its settings are already applied (AdGuard's and Pi-hole's
-# own readinessProbe can, because their config exists before their first
-# request; Technitium's can only be reached once Technitium is already
-# answering, which is also the point where the sidecar can start
-# reconfiguring it - so there's a brief window, a few seconds, after every
-# pod start, where Technitium answers with its own defaults before the
-# sidecar's first run catches up. The checksum annotation below forces a
-# fresh pod (and so a fresh apply) whenever the rendered settings change.
+# every start (modules/nixos/native/technitium). Re-running it converges to
+# the same state (it's idempotent), so it loops itself (applyLoop below)
+# rather than running once and relying on Kubernetes to restart it for the
+# next attempt (round 9: a failing run used to exit 1, and a crash-looping
+# container's own backoff left it down for minutes at a time - no DNS
+# answers at all - with its logs behind `--previous` the moment it crashed
+# again): every attempt, successful or not, stays in the one container, in
+# one continuous log, with its own short backoff between failures. This
+# is also the simplest way to keep Technitium declarative without a
+# readiness gate that can prove its settings are already applied
+# (AdGuard's and Pi-hole's own readinessProbe can, because their config
+# exists before their first request; Technitium's can only be reached once
+# Technitium is already answering, which is also the point where the
+# sidecar can start reconfiguring it - so there's a brief window, a few
+# seconds, after every pod start, where Technitium answers with its own
+# defaults before the sidecar's first run catches up): readyMarker below is
+# touched only once a run actually succeeds, and the sidecar's own
+# readinessProbe reads it, so the pod's readiness reflects whether
+# Technitium has actually been configured, not just whether the sidecar
+# started. The checksum annotation below forces a fresh pod (and so a
+# fresh apply) whenever the rendered settings change.
 #
 # Its admin UI is routed like Pi-hole's and AdGuard's (its own names,
 # "lan"), but behind nixlab's login too (modules/k8s/platform/core/
@@ -166,11 +174,41 @@ let
     ];
   };
 
+  # Touched (this file's header) only once a run of applyScriptText actually
+  # succeeds: the sidecar's own readinessProbe below reads it, so the pod's
+  # readiness means Technitium has been configured, not merely that the
+  # sidecar is running. Never removed on a later failure (it keeps
+  # retrying in the background; what already converged stays converged).
+  readyMarker = "/tmp/nixlab-technitium-applied";
+  # Loops applyScriptText (core/dns/technitium.nix) forever instead of
+  # running it once (this file's header): it already carries its own
+  # `set -eu` and its own `exit 1`s, which only end the `( )` subshell
+  # here, not this loop - a failing run is retried after a short backoff
+  # (capped at 60s) rather than left to Kubernetes' own container restart.
+  applyLoop = ''
+    attempt=0
+    while true; do
+      if (
+    ${applyScriptText}
+      ); then
+        : > ${readyMarker}
+        attempt=0
+        sleep 300
+      else
+        attempt=$((attempt + 1))
+        delay=$((attempt * 5))
+        [ "$delay" -gt 60 ] && delay=60
+        echo "nixlab: Technitium's apply failed (attempt $attempt); retrying in ''${delay}s" >&2
+        sleep "$delay"
+      fi
+    done
+  '';
+
   # Converges Technitium to `settings` (this file's header): the exact
   # same script core/dns/technitium.nix hands the native deployment, run
-  # here in nixlab's own curl+jq image (nixlab.images.curl-jq, the one
-  # ddns.nix's own script runs in) instead of a container built for this
-  # - no privilege of any kind needed, it only talks to the pod's own
+  # here (applyLoop) in nixlab's own curl+jq image (nixlab.images.curl-jq,
+  # the one ddns.nix's own script runs in) instead of a container built for
+  # this - no privilege of any kind needed, it only talks to the pod's own
   # loopback API.
   applyContainer = {
     name = "apply";
@@ -187,7 +225,7 @@ let
       "/bin/sh"
       "-c"
     ];
-    args = [ applyScriptText ];
+    args = [ applyLoop ];
     env = [
       {
         name = "NIXLAB_TECHNITIUM_PASSWORD_FILE";
@@ -197,6 +235,22 @@ let
     resources.requests = {
       cpu = "5m";
       memory = "32Mi";
+    };
+    # readyMarker is this container's own /tmp, its writable layer (no
+    # volume needed): lost on a restart, same as applyLoop's own progress
+    # (attempt, the backoff) - correct either way, since a fresh container
+    # means a fresh convergence from scratch.
+    # sh -c, not a bare "test" exec: kubelet execs this straight off the
+    # container's PATH, and there's no guarantee busybox symlinks a
+    # standalone "test" binary where it'd find it - sh is certain to be
+    # there (applyLoop above already runs under it).
+    readinessProbe = {
+      exec.command = [
+        "sh"
+        "-c"
+        "test -f ${readyMarker}"
+      ];
+      periodSeconds = 5;
     };
     securityContext = {
       allowPrivilegeEscalation = false;

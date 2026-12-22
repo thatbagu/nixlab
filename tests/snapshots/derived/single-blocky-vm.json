@@ -110,7 +110,7 @@
   },
   "defaultReplicas": 1,
   "dnsProvider": "blocky",
-  "dnssec": false,
+  "dnssec": true,
   "domain": "yourdomain.example.com",
   "edge": {
     "domains": [

@@ -81,7 +81,7 @@
   # dns.provider = "blocky"; # Blocky instead of Pi-hole: lighter, stateless, no web UI
   # dns.provider = "adguard"; # AdGuard Home instead of Pi-hole: a web UI and query log too, but declarative
   # dns.provider = "technitium"; # Technitium DNS Server instead of Pi-hole: a web UI too, configured through its own API
-  # dns.dnssec = true; # Validate DNSSEC on upstream lookups (Technitium only; needs upstreamDns to support it too)
+  # dns.dnssec = false; # Validate DNSSEC on upstream lookups (on by default, Pi-hole/AdGuard Home/Technitium; no effect with Blocky); turn off if upstreamDns doesn't support it
   # The VPN (WireGuard) is vpn.enable, below.
 
   # ============================================================

@@ -55,6 +55,12 @@
 #   title              its name in messages ("Pi-hole")
 #   overrides          the apps whose Helm values vars.nix overrides.<app>
 #                      changes (refused with another provider)
+#   dnssec             whether it can validate DNSSEC on upstream lookups at
+#                       all (a capability, not dns.dnssec's value): true for
+#                       Pi-hole, AdGuard Home and Technitium DNS Server, false
+#                       for Blocky (it has no support for it) - what docs/
+#                       status read instead of hardcoding which provider that
+#                       is
 #   adminSecret        derived -> the Secret with its admin password
 #                      ({ namespace; name; key; value; }), or null
 #   externalDns        derived -> ExternalDNS' provider for it on Kubernetes
@@ -79,9 +85,9 @@
 #                      that aren't routes, or with recordsFromRoutes, the
 #                      VPN-only names alone (ExternalDNS keeps out of them)
 #   upstreams          where it forwards the rest (upstreamDns)
-#   dnssec             dns.dnssec: validate DNSSEC on upstreams, off by
-#                       default for every provider (only Technitium DNS
-#                       Server reads it)
+#   dnssec             dns.dnssec: validate DNSSEC on upstreams, on by
+#                       default - what each implementation maps it to is its
+#                       own `dnssec` capability above, not asked here
 #   blocklists         its ad lists: [{ id; title; url; }]
 #   vpnDns             the DNS server VPN clients get (vars/derived.nix vpn.dns)
 #   title, overrides, metrics, adminSecret, externalDns, recordsCleanup,
@@ -110,7 +116,12 @@ rec {
         // p.${runtime}
         // {
           inherit provider runtime;
-          inherit (p) title overrides adminSecret;
+          inherit (p)
+            title
+            overrides
+            adminSecret
+            dnssec
+            ;
         }
       )
     ) runtimes
@@ -128,6 +139,7 @@ rec {
     "selfNames"
     "vpnOnlyExtra"
     "overrides"
+    "dnssec"
     "adminSecret"
     "externalDns"
     "recordsCleanup"
@@ -226,8 +238,10 @@ rec {
             ++ map (record vpnAddress) (impl.vpnOnlyExtra derived)
           );
       upstreams = [ derived.upstreamDns ];
-      # dns.dnssec: off by default for every provider (only Technitium DNS
-      # Server actually reads it, core/dns/technitium.nix's own header).
+      # dns.dnssec: on by default; impl.dnssec (this provider's own
+      # capability, above) says whether it actually does anything here -
+      # Pi-hole, AdGuard Home and Technitium DNS Server each map it to
+      # their own setting (their own files), Blocky doesn't read it at all.
       inherit (derived) dnssec;
       vpnDns = derived.vpn.dns;
     }

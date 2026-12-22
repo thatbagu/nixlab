@@ -110,7 +110,7 @@
   },
   "defaultReplicas": 1,
   "dnsProvider": "pihole",
-  "dnssec": false,
+  "dnssec": true,
   "domain": "home.arpa",
   "edge": {
     "domains": [

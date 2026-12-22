@@ -464,6 +464,11 @@ let
           "[fd00::1]:53"
         ]
       ) "AdGuard Home takes upstreamDns' <address>#<port> as <address>:<port>")
+      (is (
+        (adguardConfig adguard.kube).dns.enable_dnssec == ak.dnssec
+        && (adguardSettings adguard.native).dns.enable_dnssec == an.dnssec
+        && ak.dnssec
+      ) "AdGuard Home maps dns.dnssec to its own dns.enable_dnssec, on both runtimes (default: on)")
     ];
 
   # Technitium DNS Server: what it's given, from the render, and from its
@@ -546,10 +551,11 @@ let
           && testSettings.webServiceLocalAddresses == "127.0.0.1"
           && testSettings.webServiceHttpPort == technitiumProvider.ports.http
           && testSettings.dnsServerLocalEndPoints == "0.0.0.0:53,[::]:53"
-          # dns.dnssec (default false, same as every other provider): the
-          # one field here Technitium alone reads (core/dns/technitium.nix).
+          # dns.dnssec (default true: on for Pi-hole, AdGuard Home and
+          # Technitium DNS Server, core/dns/default.nix's own `dnssec`
+          # capability) mapped straight through to the one field here.
           && testSettings.dnssecValidation == tn.dnssec
-          && !tn.dnssec
+          && tn.dnssec
         )
         "Technitium DNS Server: settings carries the records, the converted upstream and the lists it's given"
       )
@@ -559,7 +565,7 @@ let
           && lib.hasInfix "blockListUrls=file:///fake/hosts" testScript
           && lib.hasInfix "webServiceLocalAddresses=127.0.0.1" testScript
           && lib.hasInfix "dnsServerLocalEndPoints=0.0.0.0:53,[::]:53" testScript
-          && lib.hasInfix "dnssecValidation=false" testScript
+          && lib.hasInfix "dnssecValidation=true" testScript
           && lib.hasInfix "/api/user/login" testScript
           && lib.hasInfix "/api/settings/set" testScript
           && lib.hasInfix "/api/zones/create" testScript
@@ -679,6 +685,22 @@ in
           technitium.native
         ]
       ) "the runtime and dns.provider pick the implementation")
+      # dns.dnssec: on by default, and each provider's own `dnssec`
+      # capability (core/dns/default.nix) - what docs/options read instead
+      # of hardcoding which provider that is.
+      (is (dnsOf labs.default).dnssec "dns.dnssec defaults to on")
+      (is
+        (
+          coreDns.providers.pihole.dnssec
+          && coreDns.providers.adguard.dnssec
+          && coreDns.providers.technitium.dnssec
+          && !coreDns.providers.blocky.dnssec
+        )
+        "dns.dnssec's provider capability: on for Pi-hole, AdGuard Home and Technitium DNS Server, off for Blocky (no DNSSEC validation support)"
+      )
+      (is (
+        (piholeFtl catalogNative).dnssec && (chartValues catalogKube).ftl.dns_dnssec
+      ) "Pi-hole maps dns.dnssec to FTL's own dns.dnssec, on both runtimes (default: on)")
     ]
     ++ blockyChecks
     ++ adguardChecks
