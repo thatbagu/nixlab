@@ -1,14 +1,14 @@
 # Staying Up to Date
 
-Updates mostly take care of themselves. This page is what you need to know to run a lab; the details (how updates are tested, binary caches, continuous deploys) are in [Updates](./updates.md).
+Updates mostly take care of themselves. This page is what you need to know to run a [lab](./glossary.md#lab); the details (how updates are tested, binary caches, continuous deploys) are in [Updates](./updates.md).
 
 ## How updates reach your lab
 
-1. **Your repo gets updates as pull requests.** Renovate opens one per app: nixlab (and with it NixOS), and each of your apps' chart and images together. CI tests each one.
+1. **Your repo gets updates as pull requests.** Renovate opens one per [app](./glossary.md#app): nixlab (and with it NixOS), and each of your apps' [chart](./glossary.md#chart) and [images](./glossary.md#image) together. CI tests each one.
 2. **Safe updates merge themselves** when CI passes: security fixes (a new build of the same image tag), patch and minor versions.
 3. **Big ones wait for you:** a new major version, a new image tag, or a new nixlab minor release, each in a pull request of its own. Read the release notes, then merge the pull request.
 4. **Your machines follow `main`:** every night at 03:30 they rebuild themselves, one at a time. They reboot only when the kernel changed, and only between 03:00 and 06:00.
-5. **A new app that needs a node's switch doesn't wait for the night:** a catalog app running as a NixOS image, which each node builds when it switches, makes its node switch to `main` by itself within a few minutes (no reboot). That brings the rest of `main` to that node too: [details, and how to turn it off](./updates.md#a-missing-catalog-image-switches-the-node).
+5. **A new app that needs a [node's](./glossary.md#node) switch doesn't wait for the night:** a catalog app running as a [NixOS image](./glossary.md#nixos-image), which each node builds when it switches, makes its node switch to `main` by itself within a few minutes (no reboot). That brings the rest of `main` to that node too: [details, and how to turn it off](./updates.md#a-missing-catalog-image-switches-the-node).
 
 Renovate needs a token, once: see [Updates: Renovate](./updates.md#renovate). Don't want to set it up? `nixlab update` applies the safe updates by hand, or switch to the built-in weekly update job.
 

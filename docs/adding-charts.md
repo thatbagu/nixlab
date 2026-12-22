@@ -1,12 +1,12 @@
 # Adding Apps
 
-There are three ways to add an app, from least to most work:
+There are three ways to add an [app](./glossary.md#app), from least to most work:
 
 | | How | For |
 |---|---|---|
 | **From the catalog** | `apps.jellyfin.enable = true;` in `vars.nix` | popular apps nixlab already knows: set up, tested, nothing else to write. See the [App Catalog](./catalog.md). |
-| **Any container image** | `nixlab new-app <name> <image> <port>` | anything with a Docker image: one short file in `apps/` |
-| **A Compose file or a Helm chart** | `nixlab.composeApp`, `nixlab.chartApp` | apps that ship as several containers or as a chart |
+| **Any container [image](./glossary.md#image)** | `nixlab new-app <name> <image> <port>` | anything with a Docker image: one short file in `apps/` |
+| **A Compose file or a Helm [chart](./glossary.md#chart)** | `nixlab.composeApp`, `nixlab.chartApp` | apps that ship as several containers or as a chart |
 
 Whichever you pick, the app gets an address (`https://<app>.<domain>`) with a certificate, a DNS name, its data kept and backed up, and a monitor on the status page.
 
@@ -62,7 +62,7 @@ There are more (resources, sidecars, custom routes, extra Kubernetes objects): s
 
 ### Who can reach an app: exposure
 
-Every app has an exposure level, one setting that decides who reaches it. **Apps are private unless you say otherwise.**
+Every app has an [exposure](./glossary.md#exposure) level, one setting that decides who reaches it. **Apps are private unless you say otherwise.**
 
 | `exposure` | Who reaches it | Route | Public DNS (with Cloudflare) |
 |---|---|---|---|
@@ -80,17 +80,17 @@ nixlab.webApp {
 }
 ```
 
-`exposure` works the same on `nixlab.webApp`, `nixlab.app` (both runtimes), `nixlab.composeApp` and `nixlab.chartApp`, and for catalog apps as `apps.<name>.exposure` in `vars.nix` (each catalog app has its own default, shown in the [catalog](./catalog.md): Vaultwarden's is `"vpn"`). `host = null` still means no route at all.
+`exposure` works the same on `nixlab.webApp`, `nixlab.app` (both [runtimes](./glossary.md#runtime)), `nixlab.composeApp` and `nixlab.chartApp`, and for catalog apps as `apps.<name>.exposure` in `vars.nix` (each catalog app has its own default, shown in the [catalog](./catalog.md): Vaultwarden's is `"vpn"`). `host = null` still means no route at all.
 
 **Defaults.** `"lan"`, except for a host under one of `edge.domains` (other domains your gateway serves, such as a public website), which is `"public"`; an explicit `exposure` always wins. nixlab's own pages: Pi-hole's and Grafana's are lan; the status page follows `statusPage.exposure` (`"lan"`, or `"vpn"`); the login page (`login.<domain>`) is public as soon as one app behind the login is public (whoever reaches the app must reach its login, and the page only lets in `auth.allowedEmails`), otherwise lan. The Signal and Telegram proxies are public by nature: they're for people elsewhere, routed by the edge proxy rather than as apps, so they take no `exposure`.
 
 **How "lan" is enforced.** By the client's address: `lan.subnet`, the pod network (`10.42.0.0/16`: VPN users reach the gateway through the WireGuard pod, and in-cluster callers come from it) and `vpn.subnet`. Anyone else gets `403 Forbidden`.
 
-- **Traefik** (the default gateway): an allow-list middleware on the app's route. Traefik sees each client's own address: through the edge proxy by the PROXY protocol (trusted only from the pod network, which only HAProxy may use to reach Traefik), and otherwise because the gateway's LoadBalancer Service keeps it (`externalTrafficPolicy: Local`; MetalLB and Cilium then answer only from the node running Traefik). k3s' own load balancer (`profile = "single"`, or MetalLB off) hides it, so on one machine Traefik takes the node's ports 80 and 443 itself instead; on several nodes without MetalLB, lan apps are refused.
+- **Traefik** (the default gateway): an allow-list middleware on the app's route. Traefik sees each client's own address: through the edge proxy by the PROXY protocol (trusted only from the pod network, which only HAProxy may use to reach Traefik), and otherwise because the gateway's LoadBalancer Service keeps it (`externalTrafficPolicy: Local`; MetalLB and Cilium then answer only from the [node](./glossary.md#node) running Traefik). k3s' own load balancer (`profile = "single"`, or MetalLB off) hides it, so on one machine Traefik takes the node's ports 80 and 443 itself instead; on several nodes without MetalLB, lan apps are refused.
 - **Cilium's gateway** (`ingress.implementation = "cilium"`): the Gateway API has no per-route source filter, so lan apps get a second gateway at its own address, `lanGatewayIp` (from your pool, and not the one your router forwards). Its Service takes only the ranges above (`loadBalancerSourceRanges`, enforced by Cilium's load balancer before the traffic reaches Envoy), and Pi-hole resolves lan apps' names to it. On one machine (`profile = "single"`) Cilium isn't supported at all (no address pool), so there it's Traefik.
 - **Without Kubernetes:** Caddy answers lan apps only from `lan.subnet`, `vpn.subnet` and the machine itself.
 
-**How "vpn" works.** The app gets no gateway route, listener or certificate there. Caddy in the WireGuard pod (the one single sign-on is behind) serves its host on the VPN server address (`10.0.100.1`), with a certificate of its own from cert-manager, and proxies to the app's Service; the Service stays, so other apps still reach it. Pi-hole resolves the host to `10.0.100.1`, ExternalDNS leaves it out, and the edge proxy refuses its name. Caddy lets in only VPN addresses (`vpn.subnet`), whatever the peer's group: reaching Caddy isn't forwarding, so the group's `allowedNetworks` don't matter, and anyone else gets `403`. To limit it to some groups, by their users' VPN addresses:
+**How "vpn" works.** The app gets no gateway route, listener or certificate there. Caddy in the WireGuard pod (the one [single sign-on](./glossary.md#sso) is behind) serves its host on the VPN server address (`10.0.100.1`), with a certificate of its own from cert-manager, and proxies to the app's Service; the Service stays, so other apps still reach it. Pi-hole resolves the host to `10.0.100.1`, ExternalDNS leaves it out, and the edge proxy refuses its name. Caddy lets in only VPN addresses (`vpn.subnet`), whatever the peer's group: reaching Caddy isn't forwarding, so the group's `allowedNetworks` don't matter, and anyone else gets `403`. To limit it to some groups, by their users' VPN addresses:
 
 ```nix
 nixlab.webApp {
@@ -103,7 +103,7 @@ nixlab.webApp {
 
 `vpnGroups` works on the same helpers and as `apps.<name>.vpnGroups`; an unknown group, an empty list, or `vpnGroups` without `exposure = "vpn"` is an error. `"vpn"` needs the VPN (`vpn.enable`; it's an error naming the app otherwise) and, on Kubernetes, cert-manager. It doesn't go with `auth = true` (the login is the gateway's). It works the same with Cilium's gateway (the gateway isn't involved), and without Kubernetes, where the master's Caddy serves the app only to the VPN ([Without Kubernetes](./without-kubernetes.md#the-vpn)). The status page checks the app at its Service, as every app. Devices need the VPN server address in their `AllowedIPs` and the tunnel's DNS ([WireGuard VPN](./wireguard.md#vpn-only-apps)).
 
-**What it doesn't do.** The allow-list is by address, so every device on your LAN reaches lan apps, guests included: it's not a login (`auth = true` and SSO are), nor network isolation. It's refused where the address can't be trusted: with the tunnel (`tunnel.enable`: everything through it arrives from the master's own address, so set your apps to `"public"` or `"none"`; Pi-hole's and Grafana's own pages are then reachable through the tunnel too, behind their passwords). IPv6: the gateway's addresses are IPv4 (k3s and MetalLB are set up single-stack), and natively Caddy refuses lan apps to any IPv6 client but the machine itself (`::1`), so a node's global IPv6 address doesn't open them. Exposing an app publicly also needs port 443 forwarded to `nginxIp` and some thought about its login.
+**What it doesn't do.** The allow-list is by address, so every device on your LAN reaches lan apps, guests included: it's not a login (`auth = true` and SSO are), nor network isolation. It's refused where the address can't be trusted: with the tunnel (`tunnel.enable`: everything through it arrives from the master's own address, so set your apps to `"public"` or `"none"`; Pi-hole's and Grafana's own pages are then reachable through the tunnel too, behind their passwords). IPv6: the gateway's addresses are IPv4 (k3s and MetalLB are set up single-stack), and [natively](./glossary.md#native) Caddy refuses lan apps to any IPv6 client but the machine itself (`::1`), so a node's global IPv6 address doesn't open them. Exposing an app publicly also needs port 443 forwarded to `nginxIp` and some thought about its login.
 
 **Public DNS.** With Cloudflare, public apps get a record at your public IP, kept by the DDNS job (with `vpn.<domain>` and your `cloudflare.ddns.records`, which win for a name you list yourself); lan apps get none. Before this, nixlab published no record for any app. Cloudflare's ExternalDNS publishes only objects you annotate `nixlab/public: "true"` yourself (nixlab's routes never are: their records would point at the gateway's LAN address).
 
@@ -111,7 +111,7 @@ VPN peers in the `admin` group reach lan apps; for other groups, add `vars.nginx
 
 ### Apps are isolated from each other
 
-**In short.** Each app's namespace lets in its own pods, the gateway (if it has a route), the VPN (vpn apps), the status page and monitoring, and nothing else. What the render shows must get in is let in **automatically**: the Kubernetes API server, for a chart's webhook, and anyone, for a LoadBalancer or NodePort Service with `externalTrafficPolicy` Cluster. For one app to call another, say so on the caller, once: `calls = [ "postgres" ];` (`apps.<name>.calls` in `vars.nix`), or on the callee: `allowFrom = [ "homepage" ];`, both by app name. `isolation = false` turns it off for one app. `nixlab status --offline` shows each namespace's isolation and who gets in, and `nixlab status` how many connections it refused in the last hour.
+**In short.** Each app's namespace lets in its own pods, the gateway (if it has a route), the VPN (vpn apps), the status page and monitoring, and nothing else. What the [render](./glossary.md#render) shows must get in is let in **automatically**: the Kubernetes API server, for a chart's webhook, and anyone, for a LoadBalancer or NodePort Service with `externalTrafficPolicy` Cluster. For one app to call another, say so on the caller, once: `calls = [ "postgres" ];` (`apps.<name>.calls` in `vars.nix`), or on the callee: `allowFrom = [ "homepage" ];`, both by app name. `isolation = false` turns it off for one app. `nixlab status --offline` shows each namespace's isolation and who gets in, and `nixlab status` how many connections it refused in the last hour.
 
 `exposure` decides who reaches an app from outside the cluster. Inside it, each app's namespace lets in only what needs it, so an app that's broken into can't move on to your other apps or their databases. Every namespace an app helper renders an app in (`webApp`, `app` and `composeApp` on Kubernetes, `chartApp`, `database`, catalog apps on Kubernetes, nixlab's own status page and login) gets a NetworkPolicy, `nixlab-isolation-<app>`, that selects all its pods and lets in only:
 
@@ -139,7 +139,7 @@ nixlab.webApp {
 }
 ```
 
-or on the called app, for callers you don't write yourself: `allowFrom = [ "homepage" ];` (the homepage widget queries its API). Both take app names (an app's namespace is its name unless it sets `namespace`); `allowFrom` also takes namespaces. A name that's neither an app nor a namespace of your lab stops the render, with the apps there are. In `vars.nix`, for a catalog app: `apps.<name>.calls` and `apps.<name>.allowFrom`.
+or on the called app, for callers you don't write yourself: `allowFrom = [ "homepage" ];` (the homepage widget queries its API). Both take app names (an app's namespace is its name unless it sets `namespace`); `allowFrom` also takes namespaces. A name that's neither an app nor a namespace of your [lab](./glossary.md#lab) stops the render, with the apps there are. In `vars.nix`, for a catalog app: `apps.<name>.calls` and `apps.<name>.allowFrom`.
 
 **What's let in automatically**, each as a policy of its own next to its Service (`nixlab-isolation-webhook-<service>`, `nixlab-isolation-lb-<service>`, annotated `nixlab.dev/allows` with why), selecting that Service's pods, on its target ports only, so charts work as they come, in their own isolated namespace:
 
@@ -156,7 +156,7 @@ or on the called app, for callers you don't write yourself: `allowFrom = [ "home
 
 ## Requiring a login
 
-`auth = true;` puts an app behind a login: only the people you list get in, after logging in with GitHub, Google or another OIDC provider. Use it for an app you expose on the internet that has no login of its own, or a weak one.
+`auth = true;` puts an app behind a login: only the people you list get in, after logging in with GitHub, Google or another OIDC [provider](./glossary.md#provider). Use it for an app you expose on the internet that has no login of its own, or a weak one.
 
 ```nix
 # vars.nix
@@ -331,7 +331,7 @@ Catalog apps choose the same way, with `apps.<name>.runtime` (by default Kuberne
 - **Native:** less memory, NixOS's own modules, and devices such as a Zigbee stick or a GPU without extra setup.
 - **Kubernetes:** moves to another node if its node fails. A native app is down while its node is.
 
-**Switching an app:** set its `runtime` (and `node`) and push. With per-app backups to S3, its data goes along: the side it leaves hands it over, the side it reaches takes it before the app starts ([Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)). Without them, restore it from a backup yourself. With GitOps, a Kubernetes app's old volume stays until you delete it, because nixlab never prunes volumes.
+**Switching an app:** set its `runtime` (and `node`) and push. With per-app backups to S3, its data goes along: the side it leaves hands it over, the side it reaches takes it before the app starts ([Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)). Without them, restore it from a backup yourself. With [GitOps](./glossary.md#gitops), a Kubernetes app's old volume stays until you delete it, because nixlab never prunes volumes.
 
 ## Secrets
 

@@ -1,6 +1,6 @@
 # Monitoring & Alerts
 
-With `monitoring.enable = true`, nixlab runs Prometheus (metrics), Alertmanager (notifications), node-exporter (every node's CPU, memory, disks, network) and kube-state-metrics (Kubernetes objects), tuned for k3s; with Cilium as the pod network, it also scrapes Cilium's agents (the connections isolation refuses: `NetworkPolicyDrops`). Prometheus keeps `monitoring.retention` (15 days) of data on a volume (Longhorn's, when it's on) of `monitoring.storage` (20Gi). Without Kubernetes, Prometheus and Alertmanager run natively on the master instead: see [Without Kubernetes](./without-kubernetes.md#monitoring).
+With `monitoring.enable = true`, nixlab runs Prometheus (metrics), Alertmanager (notifications), node-exporter (every [node's](./glossary.md#node) CPU, memory, disks, network) and kube-state-metrics (Kubernetes objects), tuned for k3s; with Cilium as the pod network, it also scrapes Cilium's agents (the connections isolation refuses: `NetworkPolicyDrops`). Prometheus keeps `monitoring.retention` (15 days) of data on a volume (Longhorn's, when it's on) of `monitoring.storage` (20Gi). Without Kubernetes, Prometheus and Alertmanager run [natively](./glossary.md#native) on the master instead: see [Without Kubernetes](./without-kubernetes.md#monitoring).
 
 There are two flavors (`monitoring.flavor`):
 
@@ -8,7 +8,7 @@ There are two flavors (`monitoring.flavor`):
 |---|---|---|
 | Chart | [prometheus](https://github.com/prometheus-community/helm-charts/tree/main/charts/prometheus): a plain Prometheus server | [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack): the Prometheus operator |
 | **Grafana** (dashboards) | **no** | yes, at `https://grafana.<domain>` |
-| Alerts and notification channels | nixlab's alerts and the essential standard ones | nixlab's alerts and the chart's full standard set |
+| Alerts and notification channels | nixlab's alerts and the essential standard ones | nixlab's alerts and the [chart's](./glossary.md#chart) full standard set |
 | RAM across the cluster | about 0.75 GB (Prometheus may use up to 1.5 GB) | about 1.5 GB |
 
 ```nix
@@ -23,7 +23,7 @@ monitoring = {
 
 ## What you get alerted about
 
-On top of the chart's standard alerts (the full flavor) or a set of essential ones (the light flavor: node down, disk or memory filling up, pods crash-looping, jobs failing, Prometheus itself unhealthy, ...), nixlab adds its own: failing or worn-out disks, backups that stopped working, Longhorn volumes and updates, certificates, GitOps syncs, the nodes' nightly upgrades, native apps, apps switching runtime, and what removed apps left behind.
+On top of the chart's standard alerts (the full flavor) or a set of essential ones (the light flavor: node down, disk or memory filling up, pods crash-looping, jobs failing, Prometheus itself unhealthy, ...), nixlab adds its own: failing or worn-out disks, backups that stopped working, Longhorn volumes and updates, certificates, [GitOps](./glossary.md#gitops) syncs, the nodes' nightly upgrades, native [apps](./glossary.md#app), apps switching [runtime](./glossary.md#runtime), and what removed apps left behind.
 
 **[Alerts Reference](./alerts.md)** lists every one of them: its severity, when it fires, what it means and what to do, and which setting gives it data. It's generated from the rules themselves, so it's always the set your nixlab version has.
 
@@ -76,7 +76,7 @@ Without any channel, alerts are only visible in Alertmanager (and Grafana, with 
 - **Alertmanager** (silence an alert during maintenance): `https://alertmanager.<domain>`.
 - **Prometheus** (queries, targets, rules): `https://prometheus.<domain>`.
 
-Neither has a login of its own, so with single sign-on (`sso.enable`) both are behind nixlab's login, for the `admin` group's VPN users; without it, only those users reach them, over the VPN. Never public without the login. Settings: `monitoring.prometheus.ui` and `monitoring.alertmanager.ui` ([Services: the platform's web UIs](./services.md#the-platforms-web-uis)). Without Kubernetes, Prometheus and Alertmanager run on `monitoring.node` with no route: `ssh -L 9090:localhost:9090 -L 9093:localhost:9093 <node>`, then http://localhost:9090 and :9093.
+Neither has a login of its own, so with [single sign-on](./glossary.md#sso) (`sso.enable`) both are behind nixlab's login, for the `admin` group's VPN users; without it, only those users reach them, over the VPN. Never public without the login. Settings: `monitoring.prometheus.ui` and `monitoring.alertmanager.ui` ([Services: the platform's web UIs](./services.md#the-platforms-web-uis)). Without Kubernetes, Prometheus and Alertmanager run on `monitoring.node` with no route: `ssh -L 9090:localhost:9090 -L 9093:localhost:9093 <node>`, then http://localhost:9090 and :9093.
 
 ## Monitoring your own apps
 
