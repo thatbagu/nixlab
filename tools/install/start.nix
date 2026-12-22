@@ -221,7 +221,7 @@ mkTool {
       if [[ $shape == simple ]]; then
         say "    scp $user@$address:/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt nixlab-ca.crt"
       else
-        say "    how to get it: https://thatbagu.github.io/nixlab/services.html#cert-manager"
+        say "    how to get it: https://nixlab.sh/docs/services.html#cert-manager"
       fi
       say "    then open the certificate file and mark it trusted (macOS: Keychain Access; phones: install it as a profile)."
     fi

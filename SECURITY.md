@@ -18,7 +18,7 @@ nixlab has one maintainer, so this is best effort:
 
 ## Supported versions
 
-nixlab is before 1.0. Security fixes come out as a patch release of the **[newest release](https://github.com/thatbagu/nixlab/releases/latest)'s minor version**. Older minor releases don't get fixes: upgrade to the latest one ([Upgrading](https://thatbagu.github.io/nixlab/updates.html#nixlabs-own-versions)).
+nixlab is before 1.0. Security fixes come out as a patch release of the **[newest release](https://github.com/thatbagu/nixlab/releases/latest)'s minor version**. Older minor releases don't get fixes: upgrade to the latest one ([Upgrading](https://nixlab.sh/docs/updates.html#nixlabs-own-versions)).
 
 ## Scope
 

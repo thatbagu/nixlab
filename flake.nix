@@ -156,7 +156,7 @@
 
           Next: `nix run .#init` (keys and encrypted secrets), fill in `vars.nix`,
           add each node's `hosts/<hostname>/hardware-configuration.nix`, push.
-          Guide: https://thatbagu.github.io/nixlab/getting-started.html
+          Guide: https://nixlab.sh/docs/getting-started.html
         '';
       };
 
