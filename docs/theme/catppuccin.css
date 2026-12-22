@@ -168,10 +168,12 @@ html.light .site-logo-dark, html:not(.light) .site-logo-light { display: none; }
 .site-bar nav { display: flex; flex-wrap: wrap; gap: .4rem; }
 .site-bar nav a, .site-github, .site-theme { padding: .5rem 1rem; border-radius: 6px; }
 .site-bar nav a:hover, .site-github:hover, .site-theme:hover { background: var(--site-pill); color: var(--site-hover); }
-/* The version, GitHub and the toggle, together at the right; on a phone on
-   the logo's line, the links on their own line under it. */
+/* The version, GitHub and the toggle, together at the right; on a narrow
+   bar on the logo's line, the links on their own line under it. */
 .site-tools { display: flex; align-items: center; gap: .8rem; margin-left: auto; }
-@media (max-width: 640px) {
+/* By the bar's own width, not the window's: the sidebar narrows it too. */
+.site-bar { container-type: inline-size; }
+@container (max-width: 620px) {
     .site-bar nav { order: 1; flex-basis: 100%; justify-content: center; }
     .site-logo img { height: 5.6rem; }
 }

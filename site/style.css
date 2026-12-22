@@ -59,7 +59,11 @@ nav a:hover, .github:hover, .theme:hover { background: var(--pill); color: var(-
    phone they stay on the logo's line, and the links take a line of their
    own under it. */
 .tools { display: flex; align-items: center; gap: .5rem; margin-left: auto; }
-@media (max-width: 40rem) {
+/* By the bar's own width, not the window's (the docs' sidebar narrows it
+   too): when it can't hold one line, the links go under the logo and the
+   box. Same rule as the docs' bar. */
+header { container-type: inline-size; }
+@container (max-width: 620px) {
 	header nav { order: 1; flex-basis: 100%; justify-content: center; }
 	header > a img { height: 3.5rem; }
 }
