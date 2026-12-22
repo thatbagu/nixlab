@@ -150,7 +150,7 @@ One machine to start. Add more with `nixlab add-node`.
 For several machines at once, or to see each step:
 
 ```sh
-nix flake init -t github:thatbagu/nixlab/v0.38.1
+nix flake init -t github:thatbagu/nixlab/v0.38.2
 nix develop                                   # puts the nixlab command on your PATH
 nixlab doctor --fix                           # keys and secrets (and whatever else doctor can fix)
 $EDITOR vars.nix                              # your domain, nodes, network

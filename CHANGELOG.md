@@ -6,6 +6,10 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+## v0.38.2: an Apps page on the website
+
+*Released 2026-12-22.*
+
 ### New
 - **Catalog entries have a display name and an icon (`meta.title`, `meta.icon`): Forgejo, Jellyfin, Nextcloud, Signal Proxy, Telegram Proxy, Uptime Kuma and Vaultwarden now have both**, the icon one of [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons), pinned in `pins/default.nix` (`icons`). The flake's new `packages.x86_64-linux.catalog-site` output (`catalog.json`, the icons) is what the website's Apps page builds its cards from.
 - **`docs/catalog.md` has a section per app** (an anchor `app-<name>`): what it is, its enable line, its own settings, the settings every app has (with this app's own values) and its data, each setting linking to its place in the Settings Reference. The per-category tables stay as the overview, each row now linking to its app's section.
