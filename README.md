@@ -201,8 +201,18 @@ Pull requests are welcome; issues labeled [good first issue](https://github.com/
 
 ## Acknowledgments
 
+nixlab is mostly glue: it stands on these projects, and couldn't exist without them.
+
+- [NixOS and nixpkgs](https://nixos.org): the whole base, every node and every package
+- [k3s](https://k3s.io): Kubernetes, small enough for a homelab
 - [nixidy](https://github.com/arnarg/nixidy): Kubernetes manifests from Nix modules
 - [disko](https://github.com/nix-community/disko), [nixos-anywhere](https://github.com/nix-community/nixos-anywhere), [impermanence](https://github.com/nix-community/impermanence), [sops-nix](https://github.com/Mic92/sops-nix): disks, installs, stateless nodes and secrets
+- [comin](https://github.com/nlewo/comin): GitOps for the nodes themselves
+- [Argo CD](https://argo-cd.readthedocs.io) and [Flux](https://fluxcd.io): GitOps for the cluster
+- [Renovate](https://github.com/renovatebot/renovate): keeping every pin current
+- [Cachix](https://www.cachix.org): the binary cache CI builds into
+
+And everything nixlab runs for you: the networking, storage, DNS, VPN, monitoring and backup projects, and every catalog app. Each is listed, with its link, on the [Credits](docs/credits.md) page, generated from what nixlab actually pins.
 
 ## AI usage
 

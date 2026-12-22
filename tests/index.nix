@@ -167,6 +167,29 @@ in
       "catalog/_page.nix"
     ];
   };
+  # docs/credits.md: the flake inputs, pins/default.nix and every catalog
+  # entry's own homepage.
+  credits-reference = {
+    definitions = every ++ pinnedPlatform;
+    sources = [
+      "tests/unit/docs.nix"
+      "lib/build/credits-page.nix"
+      "lib/pin-owners.nix"
+      "flake.lock"
+      "pins/default.nix"
+    ];
+  };
+  credits-docs = {
+    definitions = every ++ pinnedPlatform;
+    sources = [
+      "tests/unit/docs.nix"
+      "lib/build/credits-page.nix"
+      "lib/pin-owners.nix"
+      "flake.lock"
+      "pins/default.nix"
+      "docs/credits.md"
+    ];
+  };
   # Generic over every catalog entry with data (its volumes and handover
   # render: claims, a chart's values, the takeover Job, each GitOps engine
   # and without one): registered for all of them, not duplicated per entry.

@@ -68,3 +68,4 @@
 # Community
 
 - [Labs running nixlab](./showcase.md)
+- [Credits](./credits.md)

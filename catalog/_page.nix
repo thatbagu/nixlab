@@ -19,7 +19,7 @@ let
     let
       m = catalog.${n}.meta;
     in
-    "| [${n}](${m.homepage}) | ${lib.replaceStrings [ "<" ">" ] [ "&lt;" "&gt;" ] m.description}${
+    "| [${n}](${m.homepage}) | ${nixlabLib.strings.mdCell m.description}${
       lib.optionalString (m ? guide) " See [${n}](${m.guide})."
     } | ${
       lib.concatMapStringsSep ", " (
@@ -33,11 +33,10 @@ let
       lib.concatStringsSep "<br>" (
         lib.mapAttrsToList (
           s: o:
-          "`${s}` (${o.type.description}, default `${builtins.toJSON o.default}`): ${escape o.description}"
+          "`${s}` (${o.type.description}, default `${builtins.toJSON o.default}`): ${nixlabLib.strings.mdCell o.description}"
         ) (catalog.${n}.settings or { })
       )
     } |";
-  escape = lib.replaceStrings [ "<" ">" "|" ] [ "&lt;" "&gt;" "\\|" ];
   # An entry's own prose (catalog/docs/<name>.nix, merged into meta.docs by
   # lib/catalog.nix): intro, firstSteps (numbered), notes and upgrade
   # (bulleted), data, each left out when the entry has none.
