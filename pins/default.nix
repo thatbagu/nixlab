@@ -64,7 +64,7 @@
     };
     "traefik/traefik" = {
       repo = "https://traefik.github.io/charts/";
-      version = "43.2.0";
+      version = "43.3.1";
     };
   };
   icons = {
@@ -81,7 +81,7 @@
     repo = "homarr-labs/dashboard-icons";
   };
   images = {
-    adguardhome = "docker.io/adguard/adguardhome:v1.0.2@sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152";
+    adguardhome = "docker.io/adguard/adguardhome:v1.0.3@sha256:3b4649c9b1488ba0f4aca57c9a054bf70af1d712d34accd061c7d6fb7e450eb5";
     alpine = "docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e";
     argoproj-argocd = {
       from = "chart:argoproj/argo-cd";

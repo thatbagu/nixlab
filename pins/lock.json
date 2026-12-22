@@ -86,9 +86,9 @@
     },
     "traefik/traefik": {
       "chart": "traefik",
-      "hash": "sha256-9TNLFu5YMNTqsNj1m6gzdV7j90GwdMIh6RNeHp56RHg=",
+      "hash": "sha256-If5Ouy2KBUUiuzyMg7959pSSVVBNu//A7G/hP01IOlw=",
       "repo": "https://traefik.github.io/charts/",
-      "version": "43.2.0"
+      "version": "43.3.1"
     }
   },
   "icons": {
@@ -191,6 +191,10 @@
     "sha256:37db29b25dae35b881a5e064acedb0cc954442da453a39eaa0eab7a90dbecc4e": {
       "hash": "sha256-VTsKQNJO5xsLrK+X5ff9KJzVWYQu8Mh15+wcidFdeqs=",
       "image": "ghcr.io/fluxcd/kustomize-controller:v1.10.1"
+    },
+    "sha256:3b4649c9b1488ba0f4aca57c9a054bf70af1d712d34accd061c7d6fb7e450eb5": {
+      "hash": "sha256-gyRIbYRjQnyqj1tt4SMrFRrMHykjOD4a3q2IlX86hUY=",
+      "image": "docker.io/adguard/adguardhome:v1.0.3"
     },
     "sha256:4028be66c425621731407e992343d486f7b74e4e28956de032ce85552285beaa": {
       "hash": "sha256-nGYDzB275WczO3CvxyFsYaJ1T/oRIBluvNQ3oRvhmwc=",
@@ -299,10 +303,6 @@
     "sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca": {
       "hash": "sha256-cyYTl30sCmplEZzoKLKAGoWT2YR0finhJ7z6rmQ3cgg=",
       "image": "quay.io/jetstack/cert-manager-cainjector:v1.22.0"
-    },
-    "sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152": {
-      "hash": "sha256-IbUEgOmkCJJlu8OsEhevAhq+2Z4+qSq3FZQqtHNU3TE=",
-      "image": "docker.io/adguard/adguardhome:v1.0.2"
     },
     "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048": {
       "hash": "sha256-iSdanhT/Ik+drO7EdhFTv2qQSQwj56ra0abIStVDIio=",
@@ -1885,7 +1885,7 @@
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab"
     },
     "vm-dns-adguard": {
-      "adguardhome": "docker.io/adguard/adguardhome:v1.0.2@sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152",
+      "adguardhome": "docker.io/adguard/adguardhome:v1.0.3@sha256:3b4649c9b1488ba0f4aca57c9a054bf70af1d712d34accd061c7d6fb7e450eb5",
       "alpine": "docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
       "caddy": "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
       "cert-manager-acmesolver": "quay.io/jetstack/cert-manager-acmesolver:v1.22.0@sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb",

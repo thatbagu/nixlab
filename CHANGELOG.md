@@ -15,6 +15,10 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 ### Under the hood
 - **Each DNS provider's code is now one feature folder:** `modules/core/dns/providers/<provider>/{contract,native,kubernetes}.nix`, instead of spread across `modules/core/dns/`, `modules/nixos/native/` and `modules/k8s/platform/dns/`. A pure move: nothing deployed changes.
 
+### Docs
+- **A docs style guide, in `CONTRIBUTING.md`, and `README.md` rewritten to it.** Short sentences, lists instead of run-on sentences, consistent terms (app vs. entry, runtime vs. side, platform service vs. core service), and the quick start, DNS providers and app catalog links checked against today's `main`.
+
+
 ## v0.38.1: quick start without a USB stick
 
 *Released 2026-12-22.*
