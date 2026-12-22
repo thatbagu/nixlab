@@ -91,6 +91,18 @@
       "version": "43.2.0"
     }
   },
+  "icons": {
+    "commit": "a3b1928ca23eb004d33577c7473474aeb0d58bef",
+    "hashes": {
+      "forgejo": "sha256-rFqblD/6KwswWk6iHdi3VkyKjswI0uPWEnT35hlz56U=",
+      "jellyfin": "sha256-f1PPCD27MRnsjFrL2AScUDMidhfkYVQPcFkawQkSQwY=",
+      "nextcloud": "sha256-iSQEwMfHTLItbHKOln/PXLaA99ND2xzf75IYbUTM5tM=",
+      "signal": "sha256-Q3/7qpqfesV55A0mfgpV+D5m7vtxaztKBaKrcM5/1Oc=",
+      "telegram": "sha256-Ke35z+LUyA6wrNCHMS6qu6j3tMFKRlHMqrUcNbO7YIw=",
+      "uptime-kuma": "sha256-88qoqLrCU6d/oq5+e8mwYrVaAGq9eHsRFTNxQVLsdEw=",
+      "vaultwarden": "sha256-r6OvcjtN5/UC0syWI1KEKly0ECa7WUCp+XDLUnG5Rys="
+    }
+  },
   "images": {
     "sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0": {
       "hash": "sha256-5dwcavVPd2JzYccSYoqTaOZak7pGBQH0SaJwKfqfFmE=",

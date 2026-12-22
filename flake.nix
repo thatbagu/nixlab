@@ -156,7 +156,7 @@
 
           Next: `nix run .#init` (keys and encrypted secrets), fill in `vars.nix`,
           add each node's `hosts/<hostname>/hardware-configuration.nix`, push.
-          Guide: https://thatbagu.github.io/nixlab/getting-started.html
+          Guide: https://nixlab.sh/docs/getting-started.html
         '';
       };
 
@@ -206,6 +206,14 @@
           # (pairing, no key inside): one per kind of machine, built by CI
           # and published with each release.
           installer-iso = import ./tools/install/installer-iso.nix { inherit pkgs; };
+          # The website's Apps page builds its cards from this (tools/ci/
+          # build-site.sh, tools/ci/apps-page.py): $out/catalog.json and
+          # $out/icons/<name>.svg, from the catalog's entries alone.
+          catalog-site = import ./lib/build/catalog-site.nix {
+            inherit pkgs;
+            inherit (pkgs) lib;
+            inherit (nixlabLib) catalog icons;
+          };
         };
         aarch64-linux.installer-iso = import ./tools/install/installer-iso.nix {
           pkgs = inputs.nixpkgs.legacyPackages.aarch64-linux;

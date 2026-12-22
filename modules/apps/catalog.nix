@@ -1051,6 +1051,7 @@ in
       name: a:
       cat.volumeErrors name
       ++ cat.versionErrors name
+      ++ cat.metaErrors name
       ++ formErrorsOf name a
       ++ ssoErrorsOf name a
       ++ moveErrorsOf name a
