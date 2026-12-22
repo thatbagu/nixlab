@@ -1,0 +1,83 @@
+# Keeps every committed generated output (pins/lock.json's hashes, the
+# charts' and the VM tests' images, the generated docs and
+# tests/snapshots/derived, the update groups in renovate.json5) in sync with
+# what generates it, so nobody hand-edits a generated file or a placeholder
+# hash: `nix run .#fix` writes it, before the other checks, on
+#
+#   - a pull request branch in this repo (maintainers' own branches: never a
+#     fork's, which must not receive this workflow's token or push access -
+#     a fork's pull request still runs ci.yml's checks without one, since
+#     nixlab's binary cache is readable without a token), and
+#   - Renovate's branches (renovate/*; each catalog entry's two sides on one
+#     release follow too: an image following nixpkgs moves to its package's
+#     version, an image follower's native hashes to its new tag). The weekly
+#     flake.lock update (lockFileMaintenance) is a Renovate branch too
+#     (renovate/lock-file-maintenance): a new nixpkgs moves the images that
+#     follow it there, with no one involved. This also works with the
+#     Renovate app, which can't run commands on its branches.
+#
+# pushed as its own commit, so CI runs on the fixed head (the run on this
+# workflow's own commit is cancelled: ci.yml's concurrency); if `nix run
+# .#fix` changes nothing, nothing is pushed. This workflow never runs on its
+# own "chore: nix run .#fix" commit (it would just find nothing to fix again).
+#
+# Needs the RENOVATE_TOKEN secret (the one renovate.yml uses: a fine-grained
+# personal access token for this repo with Contents, Pull requests,
+# Workflows and Issues read and write): a push with the workflow's own
+# token wouldn't start CI on the new commit.
+name: Fix generated files
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: ["renovate/**"]
+
+concurrency:
+  group: fix-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  fix:
+    # Never on a fork's pull request (github.event.pull_request is unset on
+    # a push, so the first branch of the || always wins there).
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Token
+        env:
+          TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+        run: |
+          [ -n "$TOKEN" ] || { echo "::error::Set the RENOVATE_TOKEN secret (see this workflow's header): without it this branch's generated files can't be pushed back for CI to re-run on."; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          token: ${{ secrets.RENOVATE_TOKEN }}
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+      # Loop safety: this workflow's own previous push (or, on a pull
+      # request, the synchronize it caused) is the head commit here. Fixed
+      # once, it has nothing left to fix; don't run `nix run .#fix` again.
+      - name: Already fixed
+        id: already
+        run: |
+          if [ "$(git log -1 --format=%s)" = "chore: nix run .#fix" ]; then
+            echo "This is this workflow's own commit: nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: ./.github/actions/setup-nix
+        if: steps.already.outputs.skip != 'true'
+      - name: nix run .#fix
+        if: steps.already.outputs.skip != 'true'
+        run: nix run .#fix
+      - name: Push what changed
+        if: steps.already.outputs.skip != 'true'
+        run: |
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing to fix."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898273+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "chore: nix run .#fix"
+          git push -q origin "HEAD:${{ github.event.pull_request.head.ref || github.ref }}"

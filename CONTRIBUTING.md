@@ -40,6 +40,8 @@ Before starting something large, open an issue to discuss the approach.
 
 CI runs every check on your pull request (forks too: nixlab's binary cache is readable without a token). A new setting or feature comes with a test: usually a test configuration in `tests/labs.nix` (it gets evaluation and render checks for free) and a few assertions in `tests/unit/`; see [Testing & CI](https://thatbagu.github.io/nixlab/testing.html). If you also tried it on real machines, say so in the pull request.
 
+Changed a pin, a catalog entry, `vars.nix`'s options, the alert rules or anything else a generated file (`docs/cli.md`, `docs/catalog.md`, `docs/platform-services.md`, `docs/interfaces.md`, `docs/alerts.md`, `docs/options/`, `tests/snapshots/derived/`, `pins/lock.json`) follows from? Don't hand-edit it or its hashes. On a branch in this repo (not a fork's), `.github/workflows/fix.yml` runs `nix run .#fix` and pushes the result back to your pull request before the other checks run, so the diff you see is what CI checked. Run `nix run .#fix` yourself first if you can: it's faster than waiting for CI, and a fork's pull request has to (the workflow never runs there).
+
 ## Code layout
 
 [Developing nixlab](https://thatbagu.github.io/nixlab/developing.html) walks through the code in more detail.

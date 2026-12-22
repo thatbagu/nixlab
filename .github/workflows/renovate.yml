@@ -1,7 +1,7 @@
 # Renovate (renovate.json5, nixlab's preset renovate/default.json5): one pull
 # request per app, tested by CI, compatible ones merged by themselves once CI
 # passes. What follows from the pins (pins/lock.json: nix run .#fix) is
-# written on each branch by renovate-fix.yml. Needs a token that may open pull requests and
+# written on each branch by fix.yml. Needs a token that may open pull requests and
 # whose pull requests run CI (the workflow's own token can't): a fine-grained
 # personal access token for this repo (Contents, Pull requests, Workflows,
 # Issues: read and write) as the RENOVATE_TOKEN secret.
