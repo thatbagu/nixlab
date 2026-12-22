@@ -28,7 +28,7 @@
     };
     "forgejo-helm/forgejo" = {
       repo = "oci://code.forgejo.org/forgejo-helm";
-      version = "17.3.4";
+      version = "17.3.5";
     };
     "jetstack/cert-manager" = {
       repo = "https://charts.jetstack.io/";
