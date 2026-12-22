@@ -45,8 +45,16 @@ nav { display: flex; flex-wrap: wrap; gap: .25rem; }
 nav a, .github, .theme { padding: .3rem .6rem; border-radius: 6px; }
 nav a { text-decoration: none; color: var(--fg); }
 nav a:hover, .github:hover, .theme:hover { background: var(--pill); color: var(--hover); }
+/* The version, GitHub and the theme toggle, together at the right. On a
+   phone they stay on the logo's line, and the links take a line of their
+   own under it. */
+.tools { display: flex; align-items: center; gap: .5rem; margin-left: auto; }
+@media (max-width: 40rem) {
+	header nav { order: 1; flex-basis: 100%; }
+	header > a img { height: 3.5rem; }
+}
 .version {
-	margin-left: auto; text-decoration: none;
+	text-decoration: none;
 	font: 13px ui-monospace, monospace; color: var(--dim);
 	border: 1px solid var(--line); border-radius: 1em; padding: 0 .6em;
 }
