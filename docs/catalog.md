@@ -146,6 +146,7 @@ apps.forgejo.enable = true;
 |---|---|---|
 | `var-lib-forgejo` | `10Gi` | yes |
 
+
 <a id="app-jellyfin"></a>
 ### Jellyfin
 
@@ -174,6 +175,7 @@ apps.jellyfin.enable = true;
 |---|---|---|
 | `cache` | `2Gi` | no |
 | `var-lib-jellyfin` | `10Gi` | yes |
+
 
 <a id="app-nextcloud"></a>
 ### Nextcloud
@@ -213,6 +215,7 @@ apps.nextcloud.enable = true;
 | `var-lib-nextcloud-dumps` | `10Gi` | yes |
 | `var-lib-postgresql` | `10Gi` | no |
 
+
 <a id="app-signal-proxy"></a>
 ### Signal Proxy
 
@@ -235,6 +238,7 @@ apps.signal-proxy.enable = true;
 | [`calls`](options/apps.html#apps.<name>.calls) | none by default |
 | [`vpnGroups`](options/apps.html#apps.<name>.vpnGroups) | every VPN user by default |
 
+
 <a id="app-telegram-proxy"></a>
 ### Telegram Proxy
 
@@ -256,6 +260,7 @@ apps.telegram-proxy.enable = true;
 | [`allowFrom`](options/apps.html#apps.<name>.allowFrom) | none by default |
 | [`calls`](options/apps.html#apps.<name>.calls) | none by default |
 | [`vpnGroups`](options/apps.html#apps.<name>.vpnGroups) | every VPN user by default |
+
 
 <a id="app-uptime-kuma"></a>
 ### Uptime Kuma
@@ -285,6 +290,7 @@ apps.uptime-kuma.enable = true;
 |---|---|---|
 | `app-data` | `2Gi` | yes |
 
+
 <a id="app-vaultwarden"></a>
 ### Vaultwarden
 
@@ -313,6 +319,7 @@ apps.vaultwarden.enable = true;
 | Volume | Size | Backed up |
 |---|---|---|
 | `data` | `1Gi` | yes |
+
 
 ## Getting started
 
