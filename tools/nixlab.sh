@@ -7,8 +7,8 @@
 #   sh ../nixlab.sh install worker1 root@192.168.1.21
 #
 # Commands:
-#   start              your first lab, step by step (a new repo, the USB stick,
-#                      your machine found on the network, installed)
+#   start              your first lab, step by step (a new repo, how your
+#                      machine starts the installer, found on the network, installed)
 #   new <dir>          a new homelab repo, from nixlab's template
 #   init, install, add-wg-user, new-app, render, update, wake ...
 #                      your repo's tools (nix run .#<tool>), from anywhere in it
@@ -33,7 +33,7 @@ LIMA_VERSION=2.3.0
 CACHE="${NIXLAB_CACHE:-$HOME/.cache/nixlab}"
 # Where the template comes from (new): the newest release (the release
 # workflow keeps it current), another GitHub ref, or a local folder.
-REF="${NIXLAB_REF:-v0.37.0}"
+REF="${NIXLAB_REF:-v0.38.1}"
 # nixlab's public binary cache: Helm charts and the like without building.
 SUBSTITUTER="https://thatbagu0nixlab.cachix.org"
 SUBSTITUTER_KEY="thatbagu0nixlab.cachix.org-1:lDn7Sh/5cH1piYt62BAPMT4cdVrvxvGdS4fy5+z1u3Q="
@@ -65,7 +65,7 @@ fetch() {
 # --- new: the template, without Nix ----------------------------------------
 
 new_repo() {
-  if [ $# != 1 ] || [ -z "$1" ] || [ "${1#-}" != "$1" ]; then die "usage: sh nixlab.sh new <dir>"; fi
+  if [ $# -lt 1 ] || [ -z "$1" ] || [ "${1#-}" != "$1" ]; then die "usage: sh nixlab.sh new <dir>"; fi
   [ ! -e "$1" ] || die "$1 already exists"
   mkdir -p "$1"
   if [ -n "${NIXLAB_TEMPLATE_DIR:-}" ]; then
@@ -81,7 +81,13 @@ new_repo() {
   else
     say "no git here: run git init && git add -A in $1 before the next step"
   fi
-  say "created $1: next, cd $1 and run: sh $0 init"
+  # Called from start (a second argument, under-start): start continues by
+  # itself, so it only needs to say the folder is there, not what to run next.
+  if [ "${2:-}" = under-start ]; then
+    say "Created $1."
+  else
+    say "created $1: next, cd $1 and run: sh $0 init"
+  fi
 }
 
 # --- Linux: static Nix, its store in ~/.cache/nixlab --------------------------
@@ -277,10 +283,50 @@ usb_disks() {
   fi
 }
 
-# write_usb: nixlab's installer onto a USB stick, from this release.
-write_usb() {
-  ask "Write nixlab's installer to a USB stick now? (y/n)" y
-  case "$reply" in y*|Y*) ;; *) return 0 ;; esac
+# netboot_here: whether "network boot, from this computer" could work.
+# netboot (tools/install/netboot.nix) serves DHCP/TFTP on your real network;
+# on macOS this script's Nix runs inside a small VM with its own private
+# network (lan_facts_macos), which can't reach your other machines.
+netboot_here() { [ "$(uname -s)" != Darwin ]; }
+
+# choose_start: how your first machine will start nixlab's installer, asked
+# before anything is downloaded. Sets NIXLAB_BOOT_METHOD to usb, netboot,
+# ssh or later. NIXLAB_BOOT_CHOICE answers it ahead (tests, scripts).
+choose_start() {
+  say "How will your machine start nixlab's installer?"
+  printf '  1) a USB stick (default)\n' >&2
+  if netboot_here; then
+    printf '  2) network boot, from this computer (Linux here; not from this Mac)\n' >&2
+    printf '  3) it already runs Linux, with SSH: install over the network, no installer needed\n' >&2
+    printf '  4) write the stick later: keep the installer, and say where\n' >&2
+  else
+    printf '  2) it already runs Linux, with SSH: install over the network, no installer needed\n' >&2
+    printf '  3) write the stick later: keep the installer, and say where\n' >&2
+  fi
+  if [ -n "${NIXLAB_BOOT_CHOICE:-}" ]; then reply=$NIXLAB_BOOT_CHOICE
+  else ask "Choice:" 1
+  fi
+  if netboot_here; then
+    case "$reply" in
+      2) method=netboot ;;
+      3) method=ssh ;;
+      4) method=later ;;
+      *) method=usb ;;
+    esac
+  else
+    case "$reply" in
+      2) method=ssh ;;
+      3) method=later ;;
+      *) method=usb ;;
+    esac
+  fi
+  NIXLAB_BOOT_METHOD=$method
+  export NIXLAB_BOOT_METHOD
+}
+
+# fetch_iso: nixlab's installer for this release, cached at $file (set by
+# this function).
+fetch_iso() {
   ask "For a PC (Intel or AMD: pc) or an ARM machine (arm)?" pc
   case "$reply" in a*|A*) iso=nixlab-installer-aarch64-linux.iso ;; *) iso=nixlab-installer-x86_64-linux.iso ;; esac
   base="https://github.com/thatbagu/nixlab/releases/download/$REF"
@@ -290,15 +336,49 @@ write_usb() {
     [ -n "$sum" ] || die "couldn't download $base/$iso.sha256 (does $REF have an installer image yet?)"
     fetch "$base/$iso" "$file" "$sum"
   fi
+}
+
+# later_hint: $file (fetch_iso's) is cached; how to write it when you're
+# ready. Leaves NIXLAB_BOOT_METHOD at "later" for the wizard.
+later_hint() {
+  say "The installer is cached at $file."
+  say "Write it later: sudo dd if=$file of=/dev/<your stick> bs=4M (or a tool like balenaEtcher)."
+  NIXLAB_ISO_PATH=$file
+  NIXLAB_BOOT_METHOD=later
+  export NIXLAB_ISO_PATH NIXLAB_BOOT_METHOD
+}
+
+# wait_for_usb: usb_disks, re-checked every few seconds for about two
+# minutes, or until you press Enter to give up early. Never dies: prints
+# the disks found (empty if you gave up or it timed out).
+wait_for_usb() {
   disks=$(usb_disks)
-  [ -n "$disks" ] || die "no USB stick found: plug one in and run this again"
+  tries=24
+  while [ -z "$disks" ] && [ "$tries" -gt 0 ]; do
+    printf '   Plug in a USB stick. Waiting... (press Enter to choose another way) \r' >&2
+    # shellcheck disable=SC3045 # -t: dash, busybox ash and bash all support it.
+    if { read -r -t 5 _ </dev/tty; } 2>/dev/null; then break; fi
+    tries=$((tries - 1))
+    disks=$(usb_disks)
+  done
+  printf '\n' >&2
+  printf '%s' "$disks"
+}
+
+# write_to_disk: $file (fetch_iso's) onto one of $disks (wait_for_usb's or
+# usb_disks'), confirmed first. Falls back to later_hint if you back out.
+write_to_disk() {
   say "USB disks:"
   printf '%s\n' "$disks" | awk -F'\t' '{printf "    %s  %s\n", $1, $2}' >&2
   ask "Write to (ERASED):" "$(printf '%s\n' "$disks" | head -n 1 | cut -f1)"
   disk=$reply
   printf '%s\n' "$disks" | cut -f1 | grep -qx "$disk" || die "$disk isn't one of the USB disks above"
   ask "This erases $disk. Type its name again to go ahead:" ""
-  [ "$reply" = "$disk" ] || die "stopped; nothing was written"
+  if [ "$reply" != "$disk" ]; then
+    say "Stopped; nothing was written. Writing it later instead."
+    later_hint
+    return 0
+  fi
   say "writing (a few minutes; it asks for your password, for sudo)"
   if [ "$(uname -s)" = Darwin ]; then
     diskutil unmountDisk "$disk" >/dev/null
@@ -312,16 +392,35 @@ write_usb() {
   export NIXLAB_USB_WRITTEN
 }
 
-# start_lab: the repo's folder, the stick, and (macOS) the network and mDNS,
-# then the wizard.
+# start_lab: the repo's folder, how the machine starts the installer, and
+# (macOS) the network and mDNS, then the wizard. Never dies: whatever you
+# choose, it hands off to the wizard (nixlab start, tools/install/start.nix).
 start_lab() {
   if [ ! -f vars.nix ]; then
     ask "A folder for your lab:" mylab
-    [ -d "$reply" ] || new_repo "$reply"
+    [ -d "$reply" ] || new_repo "$reply" under-start
     cd "$reply" || die "can't open $reply"
   fi
   if [ "$(uname -s)" = Darwin ]; then lan_facts_macos; fi
-  write_usb
+  choose_start
+  case "$NIXLAB_BOOT_METHOD" in
+    usb)
+      fetch_iso
+      disks=$(usb_disks)
+      [ -n "$disks" ] || disks=$(wait_for_usb)
+      if [ -n "$disks" ]; then write_to_disk
+      else
+        say "No USB stick turned up. Writing it later instead."
+        later_hint
+      fi
+      ;;
+    later) fetch_iso; later_hint ;;
+    netboot)
+      say "Run this, from another terminal, in $PWD: sh $0 netboot"
+      say "Then boot the machine from the network."
+      ;;
+    ssh) say "Once it's reachable over SSH, the wizard says how to install it." ;;
+  esac
   if [ "$(uname -s)" = Darwin ]; then
     NIXLAB_DISCOVERED_FILE="$CACHE/discovered"
     mkdir -p "$CACHE"; : >"$NIXLAB_DISCOVERED_FILE"

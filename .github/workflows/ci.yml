@@ -23,9 +23,10 @@ permissions:
   contents: read
 
 jobs:
-  # Whether anything but docs, Markdown or the license changed: the tests
-  # below only run then, but for the quick group (docs/cli.md, docs/catalog.md
-  # and docs/options/ are compared with what they're generated from there).
+  # Whether anything but docs, the website, Markdown or the license changed:
+  # the tests below only run then, but for the quick group (docs/cli.md,
+  # docs/catalog.md and docs/options/ are compared with what they're
+  # generated from there).
   changes:
     runs-on: ubuntu-latest
     outputs:
@@ -46,7 +47,7 @@ jobs:
         run: |
           code=true
           if [ "$EVENT" != workflow_dispatch ] && git cat-file -e "$BASE^{commit}" 2>/dev/null \
-            && ! git diff --name-only "$BASE...$HEAD_SHA" | grep -qvE '^docs/|\.md$|^LICENSE$'; then
+            && ! git diff --name-only "$BASE...$HEAD_SHA" | grep -qvE '^docs/|^site/|\.md$|^LICENSE$'; then
             code=false
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
@@ -162,8 +163,9 @@ jobs:
   # Linters that run on every change, docs included (a few minutes): the
   # workflows (actionlint, with shellcheck for their scripts), nixlab.sh
   # (shellcheck; the Nix-built tools are shellchecked when they build),
-  # the Renovate preset labs extend, and the docs site's links and anchors
-  # (built with mdBook, checked offline with lychee).
+  # the Renovate preset labs extend, and the website's links and anchors
+  # (tools/ci/build-site.sh: the landing pages and mdBook's docs, checked
+  # offline with lychee).
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -185,12 +187,14 @@ jobs:
         run: nix run nixpkgs#shellcheck -- -s sh tools/nixlab.sh
       - name: Renovate preset
         run: nix shell nixpkgs#renovate -c renovate-config-validator renovate/default.json5 renovate.json5
-      - name: Docs links and anchors
+      # The website as docs.yml deploys it (landing pages and docs), its
+      # version a stand-in.
+      - name: Site links and anchors
         run: |
-          nix shell nixpkgs#mdbook-mermaid -c mdbook-mermaid install docs >/dev/null
-          nix shell nixpkgs#mdbook nixpkgs#mdbook-mermaid -c mdbook build docs -d "$RUNNER_TEMP/book"
+          nix run nixpkgs#shellcheck -- -s bash tools/ci/build-site.sh
+          bash tools/ci/build-site.sh "$RUNNER_TEMP/site" v0.0.0
           nix shell nixpkgs#lychee -c lychee --offline --include-fragments --no-progress \
-            --root-dir "$RUNNER_TEMP/book" "$RUNNER_TEMP/book/**/*.html"
+            --root-dir "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/**/*.html"
 
   # tools/nixlab.sh, nixlab without Nix installed, on machines without Nix.
   # Linux: Ubuntu's default block on user namespaces is explained; with them

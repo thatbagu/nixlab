@@ -5,8 +5,8 @@
 # `nix run .#fix`, never by hand). Like flake.nix and flake.lock.
 #
 # A homelab repo has the same two files (its pins/), laid over nixlab's: its
-# images, charts and releases next to nixlab's, and in their place when a
-# name is the same (a platform chart held back).
+# images, charts, releases and icons next to nixlab's, and in their place
+# when a name is the same (a platform chart held back).
 #
 #   images.<name>    "registry/repository:tag@sha256:...", or
 #                    { ref; from ? "chart:<chart>" | "test"; byDigest ? true; why ? ""; }
@@ -19,7 +19,13 @@
 #   releases.<name>  { version; url = v: "..."; tags; }: a file of a release
 #                    (url for a version), its releases the git tags (v<x.y.z>)
 #                    of the repository tags names.
+#   icons            { repo; commit; names; }: one GitHub repository of app
+#                    icons (homarr-labs/dashboard-icons, Apache-2.0), pinned
+#                    by commit; each of `names` is svg/<name>.svg there, a
+#                    fixed-output fetch of its own (pins/lock.json icons.hashes.<name>),
+#                    read by lib/catalog's catalog-site output (meta.icon).
 #
+
 # pins/lock.json's native.<app> is what `nix run .#fix` computes for a
 # catalog entry whose native package follows its image (version.follows =
 # "image", lib/catalog.nix): the image's version, each source's hashes (src,
@@ -109,6 +115,23 @@ let
               stale "hash for the release ${name} ${r.version}";
         }
       ) (decisions.releases or { });
+      # icons.<name>: one file of the pinned icon repository, by commit
+      # (decisions.icons = { repo; commit; names; }), each a fixed-output
+      # fetch (its own hash, pins/lock.json icons.hashes.<name>).
+      icons =
+        let
+          i = decisions.icons or { };
+          locked = lock.icons or { };
+          current = (locked.commit or null) == (i.commit or null);
+        in
+        lib.genAttrs (i.names or [ ]) (name: {
+          url = "https://raw.githubusercontent.com/${i.repo}/${i.commit}/svg/${name}.svg";
+          hash =
+            if current then
+              locked.hashes.${name} or (stale "hash for icon ${name}")
+            else
+              stale "hash for icon ${name}";
+        });
       vmTests = lock.vmTests or { };
       lockImages = lock.images or { };
       native = lock.native or { };
@@ -193,8 +216,10 @@ in
           toString v
         else if builtins.isAttrs v then
           attrs v
+        else if builtins.isList v then
+          "[ " + lib.concatMapStringsSep " " (value k) v + " ]"
         else
-          throw "pins/default.nix: ${k}: a string, a boolean, a number or an attribute set";
+          throw "pins/default.nix: ${k}: a string, a boolean, a number, a list or an attribute set";
       attrs =
         a:
         if a == { } then
@@ -214,6 +239,7 @@ in
     + attrs (
       lib.filterAttrs (_: v: v != { }) {
         charts = pins.charts or { };
+        icons = pins.icons or { };
         images = pins.images or { };
         releases = pins.releases or { };
       }

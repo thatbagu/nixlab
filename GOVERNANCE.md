@@ -9,7 +9,7 @@ Proposals and larger changes start as an [issue](https://github.com/thatbagu/nix
 ## How changes land
 
 - Every change goes through a pull request, and `main` only accepts changes whose CI has passed (the `ci-ok` check).
-- Releases follow the versioning policy in [Updates: nixlab's own versions](https://thatbagu.github.io/nixlab/updates.html#nixlabs-own-versions), with notes in [CHANGELOG.md](CHANGELOG.md), and are published by the release workflow (see [CONTRIBUTING.md](CONTRIBUTING.md#releasing)).
+- Releases follow the versioning policy in [Updates: nixlab's own versions](https://nixlab.sh/docs/updates.html#nixlabs-own-versions), with notes in [CHANGELOG.md](CHANGELOG.md), and are published by the release workflow (see [CONTRIBUTING.md](CONTRIBUTING.md#releasing)).
 - Security issues follow [SECURITY.md](SECURITY.md); conduct follows [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## Continuity
