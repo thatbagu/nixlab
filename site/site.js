@@ -11,7 +11,11 @@ const toggle = document.querySelector(".theme");
 const showToggle = () => (toggle.innerHTML = dark() ? sun : moon);
 toggle.onclick = () => {
 	root.dataset.theme = dark() ? "light" : "dark";
-	try { localStorage.setItem("theme", root.dataset.theme); } catch {}
+	try {
+		localStorage.setItem("theme", root.dataset.theme);
+		// The docs' too (mdBook's Light and Navy themes), one choice for the site.
+		localStorage.setItem("mdbook-theme", root.dataset.theme === "dark" ? "navy" : "light");
+	} catch {}
 	showToggle();
 };
 showToggle();

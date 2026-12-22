@@ -7,7 +7,12 @@
 <meta name="description" content="Your homelab in one Nix file: built, tested and rebuilt the same way every time.">
 <link rel="icon" href="docs/images/favicon.svg" type="image/svg+xml">
 <script>
-try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}
+// The saved choice, here or in the docs (mdBook's Light or Navy), before the page draws.
+try {
+	const m = { light: "light", navy: "dark" }[localStorage.getItem("mdbook-theme")];
+	const t = localStorage.getItem("theme") || m;
+	if (t) document.documentElement.dataset.theme = t;
+} catch {}
 </script>
 <link rel="stylesheet" href="style.css">
 </head>

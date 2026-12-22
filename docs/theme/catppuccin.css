@@ -158,13 +158,15 @@ html.light img[src$="#gh-dark-mode-only"] { display: none; }
     display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1.6rem;
     padding: 1.6rem 0; border-bottom: 1px solid var(--sidebar-spacer);
     font-size: 1.6rem;
+    /* Over the text column, as the landing pages' bar is over theirs. */
+    max-width: var(--content-max-width); margin: 0 auto;
 }
 .site-bar a { color: var(--fg); text-decoration: none; transition: color .15s, background .15s, border-color .15s; }
 .site-logo img { height: 7.2rem; display: block; }
 html.light .site-logo-dark, html:not(.light) .site-logo-light { display: none; }
 .site-bar nav { display: flex; flex-wrap: wrap; gap: .4rem; }
-.site-bar nav a, .site-github { padding: .5rem 1rem; border-radius: 6px; }
-.site-bar nav a:hover, .site-github:hover { background: var(--site-pill); color: var(--site-hover); }
+.site-bar nav a, .site-github, .site-theme { padding: .5rem 1rem; border-radius: 6px; }
+.site-bar nav a:hover, .site-github:hover, .site-theme:hover { background: var(--site-pill); color: var(--site-hover); }
 .site-version {
     margin-left: auto; font: 1.3rem var(--mono-font); color: var(--icons) !important;
     border: 1px solid var(--sidebar-spacer); border-radius: 1em; padding: 0 .6em;
@@ -172,3 +174,23 @@ html.light .site-logo-dark, html:not(.light) .site-logo-light { display: none; }
 .site-version:hover { color: var(--site-hover) !important; border-color: var(--site-hover); background: var(--site-pill); }
 .site-github { display: flex; }
 .site-github svg { width: 2.1rem; height: 2.1rem; fill: currentColor; }
+.site-theme {
+    display: flex; border: 0; background: none; color: var(--fg); cursor: pointer;
+    transition: color .15s, background .15s;
+}
+.site-theme svg {
+    width: 2.1rem; height: 2.1rem; fill: none; stroke: currentColor;
+    stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+/* The site bar's toggle replaces mdBook's theme menu (still there, hidden:
+   the toggle works through it). */
+#mdbook-theme-toggle { display: none; }
+
+/* mdBook's menu bar scrolls with the page too: its script slides it in and
+   out as if it were the page's first line, which overlaps the site bar above
+   it. Its inline top (set by that script) and sticky class are ignored, and
+   the strip that brings it back on hover is gone. */
+#mdbook-menu-bar { position: relative !important; top: auto !important; }
+#mdbook-menu-bar-hover-placeholder { display: none; }
+/* mdBook pulls the page up by that strip's height; nothing to make room for now. */
+.page { margin-block-start: 0; }

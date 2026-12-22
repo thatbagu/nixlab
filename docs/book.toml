@@ -15,4 +15,4 @@ default-theme = "light"
 preferred-dark-theme = "navy"
 additional-css = ["theme/catppuccin.css"]
 fold.enable = true
-additional-js = ["mermaid.min.js", "mermaid-init.js"]
+additional-js = ["mermaid.min.js", "mermaid-init.js", "theme/site-bar.js"]
