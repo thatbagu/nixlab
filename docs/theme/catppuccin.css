@@ -171,7 +171,7 @@ html.light .site-logo-dark, html:not(.light) .site-logo-light { display: none; }
    the logo's line, the links on their own line under it. */
 .site-tools { display: flex; align-items: center; gap: .8rem; margin-left: auto; }
 @media (max-width: 640px) {
-    .site-bar nav { order: 1; flex-basis: 100%; }
+    .site-bar nav { order: 1; flex-basis: 100%; justify-content: center; }
     .site-logo img { height: 5.6rem; }
 }
 .site-version {
