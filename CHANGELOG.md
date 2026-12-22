@@ -9,6 +9,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 ### New
 - **An Apps page on the website (`nixlab.sh/apps.html`, the top bar's first link): a card per catalog app, all of it from the app's own entry** (its title, icon, category, description, enable line, runtimes, and links to its settings, guide and homepage), with a search and a Filters menu (category; where it runs) made from the cards' own values. `tools/ci/apps-page.py` renders it from the flake's `catalog-site` output at build time; a release without that output gets a page that sends you to the docs' catalog. The top bar is now Apps, Docs, Reference, About (the logo goes home), centered on phones.
 
+### Fixes
+- **`nixlab.sh start` no longer dies when no USB stick is plugged in.** Before downloading anything, it now asks how your machine will start nixlab's installer: a USB stick (the default), network boot from this computer (Linux only), a machine that already runs Linux with SSH (no installer needed), or writing the stick later. With a USB stick and none found yet, it waits and lets you give up and write it later instead; either way, the wizard still runs. `new`, run from inside `start`, no longer tells you to run `init` next, since `start` already does.
+
 ## v0.38.0: four DNS servers, Nextcloud's data on its chart, nixlab.sh
 
 *Released 2026-12-22.*
