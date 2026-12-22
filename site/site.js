@@ -62,3 +62,114 @@ if (roadmap) {
 	roadmap.before(tabs);
 	show(null);
 }
+
+// The Apps page's search and Filters menu. The filters are the page's own
+// list (data-facets: a field, its label, one value or any number), their
+// values the cards' (data-f-<field>), so a new filter or value needs nothing
+// here. In the menu, picked values of a filter add up (any of them), or are
+// one choice; filters and the search narrow each other. What's picked shows
+// as chips under the search, each one removable.
+const apps = document.querySelector(".apps");
+if (apps) {
+	const cards = [...apps.querySelectorAll(".app")];
+	const valuesOf = (c, key) => (c.dataset["f" + key[0].toUpperCase() + key.slice(1)] ?? "").split("|").filter(Boolean);
+	const facets = JSON.parse(apps.dataset.facets || "[]").map((f) => ({ ...f, picked: new Set() }));
+
+	const bar = document.createElement("div");
+	bar.className = "apps-filters";
+	const search = document.createElement("input");
+	search.type = "search";
+	search.placeholder = "Search apps";
+	search.setAttribute("aria-label", "Search apps");
+	const menu = document.createElement("details");
+	menu.className = "apps-menu";
+	const summary = document.createElement("summary");
+	menu.append(summary);
+	const panel = document.createElement("div");
+	panel.className = "apps-panel";
+	menu.append(panel);
+	const chips = document.createElement("div");
+	chips.className = "apps-chips";
+	const empty = document.createElement("p");
+	empty.className = "apps-empty";
+	empty.textContent = "No app matches.";
+
+	const pick = (f, v) => {
+		if (v === null) f.picked.clear();
+		else if (f.one) {
+			const was = f.picked.has(v);
+			f.picked.clear();
+			if (!was) f.picked.add(v);
+		} else if (!f.picked.delete(v)) f.picked.add(v);
+		filter();
+	};
+	const filter = () => {
+		const q = search.value.trim().toLowerCase();
+		let shown = 0;
+		for (const c of cards) {
+			c.hidden =
+				facets.some((f) => f.picked.size > 0 && !valuesOf(c, f.key).some((v) => f.picked.has(v))) ||
+				(q && !c.dataset.search.includes(q));
+			if (!c.hidden) shown++;
+		}
+		empty.hidden = shown > 0;
+		let n = 0;
+		chips.replaceChildren();
+		for (const f of facets) {
+			for (const b of f.el.querySelectorAll("button"))
+				b.setAttribute("aria-pressed", b.value === "" ? f.picked.size === 0 : f.picked.has(b.value));
+			for (const v of f.picked) {
+				n++;
+				const chip = document.createElement("button");
+				chip.type = "button";
+				chip.className = "apps-chip";
+				chip.textContent = `${f.label}: ${v} ×`;
+				chip.setAttribute("aria-label", `Remove ${f.label}: ${v}`);
+				chip.onclick = () => pick(f, v);
+				chips.append(chip);
+			}
+		}
+		if (n) {
+			const clear = document.createElement("button");
+			clear.type = "button";
+			clear.className = "apps-clear";
+			clear.textContent = "Clear all";
+			clear.onclick = () => { for (const f of facets) f.picked.clear(); filter(); };
+			chips.append(clear);
+		}
+		chips.hidden = n === 0;
+		summary.textContent = n ? `Filters · ${n}` : "Filters";
+	};
+
+	for (const f of facets) {
+		f.el = document.createElement("div");
+		f.el.className = "apps-row";
+		f.el.setAttribute("role", "group");
+		f.el.setAttribute("aria-label", f.label);
+		const label = document.createElement("span");
+		label.className = "apps-row-label";
+		label.textContent = f.label;
+		f.el.append(label);
+		for (const v of ["", ...new Set(cards.flatMap((c) => valuesOf(c, f.key)))]) {
+			const b = document.createElement("button");
+			b.type = "button";
+			b.value = v;
+			b.textContent = v || "All";
+			b.onclick = () => pick(f, v || null);
+			f.el.append(b);
+		}
+		panel.append(f.el);
+	}
+	// The menu closes on a click outside it, or Escape.
+	document.addEventListener("click", (ev) => { if (!menu.contains(ev.target)) menu.open = false; });
+	menu.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { menu.open = false; summary.focus(); } });
+
+	search.oninput = filter;
+	const top = document.createElement("div");
+	top.className = "apps-top";
+	top.append(search, menu);
+	bar.append(top, chips);
+	apps.before(bar);
+	apps.after(empty);
+	filter();
+}
