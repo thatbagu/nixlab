@@ -13,6 +13,7 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 - **An Apps page on the website (`nixlab.sh/apps.html`, the top bar's first link): a card per catalog app, all of it from the app's own entry** (its title, icon, category, description, enable line, runtimes, and links to its settings, guide and homepage), with a search and a Filters menu (category; where it runs) made from the cards' own values. `tools/ci/apps-page.py` renders it from the flake's `catalog-site` output at build time; a release without that output gets a page that sends you to the docs' catalog. The top bar is now Apps, Docs, Reference, About (the logo goes home), centered on phones.
 
 ### Docs
+- **A glossary of nixlab's own terms (`docs/glossary.md`, in the Reference part), linked from the Guide the first time each term appears**, and **Getting Started rewritten to match today's quick start** (the wizard's own steps, in order, with what you'll see and what to do if it fails).
 - **A docs style guide, in `CONTRIBUTING.md`, and `README.md` rewritten to it.** Short sentences, lists instead of run-on sentences, consistent terms (app vs. entry, runtime vs. side, platform service vs. core service), and the quick start, DNS providers and app catalog links checked against today's `main`.
 
 ## v0.38.1: quick start without a USB stick

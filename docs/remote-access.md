@@ -6,7 +6,7 @@ There are two ways to reach your cluster from outside:
 |---|---|---|
 | Needs an open port on your router | yes (UDP 51820) and a reachable public IP | **no**: works behind any NAT, including carrier-grade NAT |
 | Needs an outside account | no | a Tailscale account, or your own [Headscale](https://headscale.net) server |
-| What you reach | what your VPN group allows, **plus VPN-only apps and single sign-on** (they know you by your VPN address) | your LAN, as if you were at home: LAN apps, Pi-hole, SSH to the nodes |
+| What you reach | what your VPN group allows, **plus VPN-only [apps](./glossary.md#app) and [single sign-on](./glossary.md#sso)** (they know you by your VPN address) | your LAN, as if you were at home: LAN apps, Pi-hole, SSH to the [nodes](./glossary.md#node) |
 
 If your router can't forward a port (common with mobile and some fiber providers), use Tailscale. You can run both.
 
@@ -98,4 +98,4 @@ Then point your apps' DNS at the VPS's address. With Cloudflare, add the names t
 
 - **Apps see the VPS as the client:** the real address isn't passed through.
 - **On the VPS,** the token's merged config is readable by local users (rathole runs as a dynamic user). Keep the VPS single-purpose.
-- **Tested in a VM** (a lab without Kubernetes): a device outside reaches an app at the VPS's address, with the lab's certificate.
+- **Tested in a VM** (a [lab](./glossary.md#lab) without Kubernetes): a device outside reaches an app at the VPS's address, with the lab's certificate.
