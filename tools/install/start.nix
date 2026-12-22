@@ -10,8 +10,14 @@
 # NIXLAB_CLOUDFLARE (yes|no), NIXLAB_CLOUDFLARE_TOKEN, NIXLAB_REPO (owner/name),
 # NIXLAB_CREATE_REPO (y|n), NIXLAB_GITHUB=no (don't touch GitHub at all),
 # NIXLAB_MACHINE (its address), NIXLAB_NODE_NAME, NIXLAB_DISK, NIXLAB_YES=1.
-# On macOS, nixlab.sh passes what only the Mac can see: NIXLAB_LAN_SUBNET,
-# NIXLAB_LAN_GATEWAY, NIXLAB_DISCOVERED_FILE, NIXLAB_USB_WRITTEN.
+# nixlab.sh passes how the machine starts the installer: NIXLAB_BOOT_METHOD
+# (usb|netboot|ssh|later), NIXLAB_USB_WRITTEN (set once it wrote the stick),
+# NIXLAB_ISO_PATH (where it's cached, with netboot or later). With
+# NIXLAB_BOOT_METHOD=ssh, this step only asks the machine's name: the
+# machine already runs Linux, with SSH, and is installed with its own
+# command afterwards, not through pairing. On macOS, nixlab.sh also passes
+# what only the Mac can see: NIXLAB_LAN_SUBNET, NIXLAB_LAN_GATEWAY,
+# NIXLAB_DISCOVERED_FILE.
 {
   pkgs,
   mkTool,
@@ -137,42 +143,54 @@ mkTool {
 
     # --- the machine -------------------------------------------------------
     step "Your machine"
-    if [[ -n ''${NIXLAB_USB_WRITTEN:-} ]]; then
-      say "Boot it from the USB stick you just wrote."
+    method=''${NIXLAB_BOOT_METHOD:-usb}
+    if [[ $method == ssh ]]; then
+      say "It already runs Linux, with SSH: no installer needed."
+      ask NIXLAB_NODE_NAME "A name for it:" home; name=$reply
     else
-    say "Start it from nixlab's installer:"
-    say "  - a USB stick: download the installer from"
-    say "    https://github.com/thatbagu/nixlab/releases/latest (nixlab-installer-x86_64-linux.iso, or aarch64 for ARM),"
-    say "    write it to a stick (balenaEtcher, or: sudo dd if=<file> of=/dev/<stick> bs=4M), and boot from it"
-    say "    (the boot menu key: F12, F11, F8 or Esc on most PCs, F7 on Beelink, F10 on Intel NUCs);"
-    say "  - or the network: on a Linux machine here, nixlab netboot."
-    fi
-    say "It shows a pairing code on its screen and is found here within a minute."
-    address=''${NIXLAB_MACHINE:-}
-    while [[ -z $address ]]; do
-      found=$(${tools.discover}/bin/nixlab-discover --json 2>/dev/null || echo '[]')
-      count=$(jq length <<<"$found")
-      if [[ $count -ge 1 ]]; then
-        jq -r 'to_entries[] | "   \(.key + 1)) \(.value.host)  \(.value.address)  \(.value.arch)"' <<<"$found"
-        read -r -p "   Which one? [1] (or type an address) " pick </dev/tty
-        pick=''${pick:-1}
-        if [[ $pick =~ ^[0-9]+$ && $pick -le $count ]]; then address=$(jq -r ".[$((pick - 1))].address" <<<"$found"); else address=$pick; fi
+      if [[ -n ''${NIXLAB_USB_WRITTEN:-} ]]; then
+        say "Boot it from the USB stick you just wrote."
+      elif [[ $method == netboot ]]; then
+        say "Run this, from another terminal, here: nixlab netboot"
+        say "Then boot the machine from the network."
+      elif [[ $method == later && -n ''${NIXLAB_ISO_PATH:-} ]]; then
+        say "Write the installer (kept at $NIXLAB_ISO_PATH) to a USB stick, then boot from it"
+        say "(the boot menu key: F12, F11, F8 or Esc on most PCs, F7 on Beelink, F10 on Intel NUCs)."
       else
-        printf '\r   Waiting for a machine on your network... (or type its address and Enter) '
-        if read -r -t 5 typed </dev/tty && [[ -n $typed ]]; then address=$typed; fi
+        say "Start it from nixlab's installer:"
+        say "  - a USB stick: download the installer from"
+        say "    https://github.com/thatbagu/nixlab/releases/latest (nixlab-installer-x86_64-linux.iso, or aarch64 for ARM),"
+        say "    write it to a stick (balenaEtcher, or: sudo dd if=<file> of=/dev/<stick> bs=4M), and boot from it"
+        say "    (the boot menu key: F12, F11, F8 or Esc on most PCs, F7 on Beelink, F10 on Intel NUCs);"
+        say "  - or the network: on a Linux machine here, nixlab netboot."
       fi
-    done
-    printf '\n'
-    hw=$(${tools.pair}/bin/nixlab-pair "$address" --json)
-    say "$(jq -r '"\(.arch), \(.cpus) CPUs, \(.memory / 1073741824 | floor) GB RAM, TPM: \(if .tpm then "yes" else "no" end)"' <<<"$hw")"
-    jq -r '.disks[] | select(.type == "disk") | "     /dev/\(.name)  \(.size / 1000000000 | floor) GB  \(.tran // "")  \(.model // "")"' <<<"$hw"
-    ask NIXLAB_NODE_NAME "A name for this machine:" home; name=$reply
-    ask NIXLAB_DISK "Install on (ERASED):" "$(jq -r '.proposedDisk // "/dev/sda"' <<<"$hw")"; disk=$reply
+      say "It shows a pairing code on its screen and is found here within a minute."
+      address=''${NIXLAB_MACHINE:-}
+      while [[ -z $address ]]; do
+        found=$(${tools.discover}/bin/nixlab-discover --json 2>/dev/null || echo '[]')
+        count=$(jq length <<<"$found")
+        if [[ $count -ge 1 ]]; then
+          jq -r 'to_entries[] | "   \(.key + 1)) \(.value.host)  \(.value.address)  \(.value.arch)"' <<<"$found"
+          read -r -p "   Which one? [1] (or type an address) " pick </dev/tty
+          pick=''${pick:-1}
+          if [[ $pick =~ ^[0-9]+$ && $pick -le $count ]]; then address=$(jq -r ".[$((pick - 1))].address" <<<"$found"); else address=$pick; fi
+        else
+          printf '\r   Waiting for a machine on your network... (or type its address and Enter) '
+          if read -r -t 5 typed </dev/tty && [[ -n $typed ]]; then address=$typed; fi
+        fi
+      done
+      printf '\n'
+      hw=$(${tools.pair}/bin/nixlab-pair "$address" --json)
+      say "$(jq -r '"\(.arch), \(.cpus) CPUs, \(.memory / 1073741824 | floor) GB RAM, TPM: \(if .tpm then "yes" else "no" end)"' <<<"$hw")"
+      jq -r '.disks[] | select(.type == "disk") | "     /dev/\(.name)  \(.size / 1000000000 | floor) GB  \(.tran // "")  \(.model // "")"' <<<"$hw"
+      ask NIXLAB_NODE_NAME "A name for this machine:" home; name=$reply
+      ask NIXLAB_DISK "Install on (ERASED):" "$(jq -r '.proposedDisk // "/dev/sda"' <<<"$hw")"; disk=$reply
 
-    if ! confirmed; then
-      printf '\n   %sThis erases %s on %s and installs nixlab as "%s".%s\n' "$bold" "$disk" "$address" "$name" "$off"
-      read -r -p "   Type the name to go ahead: " confirm </dev/tty
-      [[ $confirm == "$name" ]] || { say "Stopped; nothing was changed on the machine."; exit 1; }
+      if ! confirmed; then
+        printf '\n   %sThis erases %s on %s and installs nixlab as "%s".%s\n' "$bold" "$disk" "$address" "$name" "$off"
+        read -r -p "   Type the name to go ahead: " confirm </dev/tty
+        [[ $confirm == "$name" ]] || { say "Stopped; nothing was changed on the machine."; exit 1; }
+      fi
     fi
 
     # --- commit, push, install ---------------------------------------------
@@ -197,6 +215,13 @@ mkTool {
       fi
     else
       hint "To put it on GitHub: install gh (cli.github.com), then: gh auth login && gh repo create $repo --public --source . --push"
+    fi
+
+    if [[ $method == ssh ]]; then
+      step "Install it"
+      say "Once it's reachable: nixlab install $name root@<its address>"
+      hint "(from this folder; it reads its hardware, partitions the disk, and installs nixlab)"
+      exit 0
     fi
 
     step "Installing (10 to 30 minutes)"
