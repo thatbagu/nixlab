@@ -5,6 +5,11 @@
 # the generated docs with docs/, and grep it), but ci-ok still reports, so
 # main's required check works for them too. (Homelab repos get their own CI
 # from template/.)
+#
+# A pull request's VM matrix (vm-* and installer-iso, below) is narrowed to
+# what its files can affect (lib.testIndex, lib/tests/affected.nix): a push
+# to main, workflow_dispatch and a pull request labelled full-ci always get
+# every VM test, the same as before this existed.
 name: CI
 
 on:
@@ -44,6 +49,7 @@ jobs:
           # A pull request's own commits (not the test merge with main, which
           # also holds whatever main gained since); a push: what it brought.
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          FULL_CI_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
         run: |
           code=true
           if [ "$EVENT" != workflow_dispatch ] && git cat-file -e "$BASE^{commit}" 2>/dev/null \
@@ -66,12 +72,41 @@ jobs:
           # Every check in exactly one group, and no group empty.
           jq -e --slurpfile g groups.json 'sort == ([$g[0][].checks[]] | sort) and all($g[0][]; .checks != [])' names.json >/dev/null \
             || { echo "::error::Checks not in exactly one group"; exit 1; }
-          if [ "$code" = true ]; then
-            echo "groups=$(cat groups.json)" >> "$GITHUB_OUTPUT"
-          else
-            echo "groups=$(jq -c 'map(select(.group == "quick"))' groups.json)" >> "$GITHUB_OUTPUT"
+
+          groups=$(cat groups.json)
+          if [ "$code" != true ]; then
+            groups=$(jq -c 'map(select(.group == "quick"))' <<<"$groups")
+          elif [ "$EVENT" = pull_request ] && [ "$FULL_CI_LABEL" != true ]; then
+            # Narrow the vm-*/installer-iso groups to what this pull
+            # request's files can affect (lib.testIndex's sources,
+            # lib/tests/affected.nix): isFullRun keeps every group when a
+            # changed file is global (the flake, lib/, pins/, the test
+            # labs and helpers, this workflow) or in no definition's
+            # sources at all, same as before this check existed. A
+            # changed pin is always under pins/ (so already global
+            # above), so this passes none: nothing it could narrow that
+            # the files alone wouldn't already catch.
+            nix eval --json .#lib.testIndex > index.json
+            git diff --name-only "$BASE...$HEAD_SHA" | jq -R -s 'split("\n") | map(select(length > 0))' > files.json
+            # --impure: isFullRun itself is pure, but it's applied here to
+            # index.json and files.json, written just above and so outside
+            # the flake's own (locked, content-addressed) inputs.
+            full=$(nix eval --json --impure .#lib.isFullRun --apply '
+              f: f {
+                index = builtins.fromJSON (builtins.readFile ./index.json);
+                files = builtins.fromJSON (builtins.readFile ./files.json);
+              }
+            ')
+            if [ "$full" != true ]; then
+              selected=$(nix run .#check -- affected "$BASE" --json \
+                | jq -c '[.affected[].checks[], .affected[].vmChecks[], .unmapped[]] | unique')
+              groups=$(jq -c --argjson selected "$selected" '
+                  map(select((.group | test("^vm-|^installer-iso$") | not) or (.checks[0] as $c | $selected | index($c) != null)))
+                ' <<<"$groups")
+            fi
           fi
-          jq -r '.[] | .group + ": " + (.checks | join(" "))' groups.json
+          echo "groups=$groups" >> "$GITHUB_OUTPUT"
+          jq -r '.[] | .group + ": " + (.checks | join(" "))' <<<"$groups"
 
   # `nix flake check`'s checks (tests/: default.nix lists them), in the template and in
   # your copy, split into parallel jobs: the slow ones (host builds, VM tests)
@@ -86,7 +121,9 @@ jobs:
   # of which files matter to which test.
   #
   # The groups and their checks come from the changes job; docs-only changes
-  # run just the quick one.
+  # run just the quick one, and a pull request otherwise only the vm-* and
+  # installer-iso groups its files can affect (lib.testIndex), unless a
+  # changed file is too broad to place or the pull request carries full-ci.
   checks:
     needs: changes
     runs-on: ubuntu-latest

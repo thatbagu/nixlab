@@ -142,6 +142,10 @@
         testIndex = tests.index;
         testCoverage = tests.coverage;
         testIndexUnmapped = tests.unmapped;
+        # Whether a pull request's changed files are too broad for
+        # testIndex's sources to place (lib/tests/affected.nix): ci.yml's
+        # "changes" job calls it to decide the VM matrix.
+        inherit (import ./lib/tests/affected.nix { inherit (pkgs) lib; }) isFullRun;
       };
 
       # For machines outside the lab: the VPS end of the tunnel (vars.nix tunnel).

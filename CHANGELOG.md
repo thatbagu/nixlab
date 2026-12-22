@@ -12,6 +12,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 - **Every setting in the Settings Reference (`docs/options/`) has its own anchor**, named after its path (e.g. `apps.nextcloud.dataSize`), so a link can target it directly.
 - **An Apps page on the website (`nixlab.sh/apps.html`, the top bar's first link): a card per catalog app, all of it from the app's own entry** (its title, icon, category, description, enable line, runtimes, and links to its settings, guide and homepage), with a search and a Filters menu (category; where it runs) made from the cards' own values. `tools/ci/apps-page.py` renders it from the flake's `catalog-site` output at build time; a release without that output gets a page that sends you to the docs' catalog. The top bar is now Apps, Docs, Reference, About (the logo goes home), centered on phones.
 
+### Under the hood
+- **A pull request's CI only runs the VM tests its files can affect**, by `lib.testIndex`'s own sources (`lib.isFullRun`, `lib/tests/affected.nix`): a catalog entry's file runs only its VM tests, a platform service's module only its. A change too broad to place this way (the flake itself, `lib/`, `pins/`, the test labs, or any path no definition's sources mention) still runs every VM test, the same as a push to `main`, `workflow_dispatch`, or a pull request labelled `full-ci` always do.
+
 ## v0.38.1: quick start without a USB stick
 
 *Released 2026-12-22.*
