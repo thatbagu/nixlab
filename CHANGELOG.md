@@ -6,6 +6,10 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+## v0.38.0: four DNS servers, Nextcloud's data on its chart, nixlab.sh
+
+*Released 2026-12-22.*
+
 ### Upgrading
 - **Your own catalog entries with `move.enable = false` that also run as a NixOS image (`nixosImage`):** the shorthand now means every switch, including `native->nixos-image` (before, only switches to the entry's own image or chart). To keep carrying the NixOS-image switch, name the refused switches instead: `move."native->chart" = { enable = false; reason = "..."; };` and back. Your `nixlab.app` with `move.enable = false` now fails the build unless `fresh = true` (before, it started afresh silently).
 - **DNSSEC validation is now on by default for Pi-hole, AdGuard Home and Technitium; set `dns.dnssec = false` to keep the old behaviour.** Blocky has no DNSSEC validation support at all, so the setting has no effect with it, on or off. Off is still the right call if `upstreamDns` doesn't itself fully support DNSSEC (EDNS, DS/DNSKEY): with it, every forwarded lookup fails, not just signed ones.

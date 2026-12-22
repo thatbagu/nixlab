@@ -74,7 +74,7 @@ nixlab is a flake you *use*, not a repo you copy. Your lab gets its own small re
 
 ```sh
 mkdir myinfra && cd myinfra && git init
-nix flake init -t github:thatbagu/nixlab/v0.37.0
+nix flake init -t github:thatbagu/nixlab/v0.38.0
 # without Nix: sh nixlab.sh new myinfra
 ```
 
