@@ -1,13 +1,16 @@
 name: Deploy docs
 
+# The site documents the latest release, not main: what's merged but not
+# released yet would describe features nobody can install. The Release
+# workflow's publish step dispatches this with the new tag (a run started by
+# the workflow token can still dispatch); run it by hand with a tag to
+# redeploy a release's docs. PRs still build the docs in CI (link checks).
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "docs/**"
-      - ".github/workflows/docs.yml"
-      - ".github/actions/setup-nix/**"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "The release tag whose docs to deploy, e.g. v0.37.0"
+        required: true
 
 permissions:
   contents: read
@@ -24,6 +27,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: ./.github/actions/setup-nix
 
