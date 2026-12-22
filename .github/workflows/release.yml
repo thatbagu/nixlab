@@ -17,6 +17,8 @@
 #    (tests/vm/upgrade.nix) at the new release. Then it builds the
 #    installer's USB images (x86_64 and aarch64) from the tag and attaches
 #    them, with their checksums, to the release.
+#    It also deploys the docs site from the tag (docs.yml): the site
+#    documents the latest release, never unreleased main.
 #
 # main needn't freeze between the two: whatever merges after the release's
 # pull request isn't in the release. The input "sha" overrides which commit
@@ -54,6 +56,8 @@ concurrency:
 permissions:
   contents: write
   pull-requests: write
+  # To dispatch the docs deploy for the new tag (docs.yml).
+  actions: write
 
 jobs:
   release:
@@ -154,6 +158,8 @@ jobs:
           git tag -a "$TAG" -m "$TITLE" "$RELEASE_SHA"
           git push origin "$TAG"
           gh release create "$TAG" --verify-tag --latest --title "$TITLE" --notes-file notes.md
+          # The docs site follows releases, not main: deploy this tag's docs.
+          gh workflow run docs.yml --ref main -f ref="$TAG"
       - uses: ./.github/actions/setup-nix
         if: inputs.step == 'publish'
       - name: "publish: point the upgrade test at the new release"
