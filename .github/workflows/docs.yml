@@ -34,17 +34,18 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           path: release
+          # Its history and tags, for the latest release it contains.
+          fetch-depth: 0
 
       - uses: ./.github/actions/setup-nix
 
       # The landing pages at the root, the docs under docs/, the version
-      # badge and links from the tag, and the docs' old addresses sending you
-      # on (tools/ci/build-site.sh).
+      # badge and links from the latest release the ref contains (the tag
+      # itself for a release; for a branch, the release it's built on), and
+      # the docs' old addresses sending you on (tools/ci/build-site.sh).
       - name: Build the site
-        env:
-          REF: ${{ inputs.ref }}
         working-directory: release
-        run: bash ../tools/ci/build-site.sh "$RUNNER_TEMP/site" "$REF"
+        run: bash ../tools/ci/build-site.sh "$RUNNER_TEMP/site" "$(git describe --tags --abbrev=0 --match 'v*')"
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5

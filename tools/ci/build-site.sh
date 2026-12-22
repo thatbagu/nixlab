@@ -14,6 +14,7 @@ out=${1:?usage: tools/ci/build-site.sh <outdir> <version>}
 version=${2:?usage: tools/ci/build-site.sh <outdir> <version>}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
+here=$(cd "$(dirname "$0")" && pwd)
 
 # mdbook-mermaid install writes mermaid.js and its init, which draws in the
 # book's theme. mdBook 0.5+ lists each page's sections in the sidebar as
@@ -29,6 +30,18 @@ else
   printf '<!doctype html><meta http-equiv="refresh" content="0; url=docs/">\n' > "$out/index.html"
 fi
 find "$out" -name '*.html' -exec sed -i "s|@VERSION@|$version|g" {} +
+
+# The About page's roadmap, from docs/roadmap.md (tools/ci/roadmap-section.py).
+# Without one (an older release), the section is left out.
+if [ -f "$out/about.html" ]; then
+  if [ -f docs/roadmap.md ]; then
+    python3 "$here/roadmap-section.py" docs/roadmap.md > "$out/roadmap.part"
+    sed -i -e "/<!-- roadmap -->/{r $out/roadmap.part" -e 'd}' "$out/about.html"
+    rm "$out/roadmap.part"
+  else
+    sed -i '/<!-- roadmap:start/,/<!-- roadmap:end -->/d' "$out/about.html"
+  fi
+fi
 
 # The old addresses: one page per docs page, where nothing else is.
 (
