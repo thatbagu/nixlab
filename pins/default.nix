@@ -32,7 +32,7 @@
     };
     "jetstack/cert-manager" = {
       repo = "https://charts.jetstack.io/";
-      version = "v1.21.3";
+      version = "v1.22.0";
     };
     "longhorn/longhorn" = {
       repo = "https://charts.longhorn.io/";
