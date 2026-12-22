@@ -158,6 +158,10 @@ jobs:
           git tag -a "$TAG" -m "$TITLE" "$RELEASE_SHA"
           git push origin "$TAG"
           gh release create "$TAG" --verify-tag --latest --title "$TITLE" --notes-file notes.md
+          # nixlab.sh too: the website's quick start fetches it from the latest
+          # release, and it downloads that same release's installer.
+          sha256sum tools/nixlab.sh | sed 's|tools/||' > nixlab.sh.sha256
+          gh release upload "$TAG" tools/nixlab.sh nixlab.sh.sha256
           # The docs site follows releases, not main: deploy this tag's docs.
           gh workflow run docs.yml --ref main -f ref="$TAG"
       - uses: ./.github/actions/setup-nix
