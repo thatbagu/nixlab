@@ -53,6 +53,7 @@
 # Reference
 
 - [Overview](./reference.md)
+- [Glossary](./glossary.md)
 - [Settings](./options/README.md)
   - [Machines and access](./options/machines.md)
   - [Network and DNS](./options/network.md)

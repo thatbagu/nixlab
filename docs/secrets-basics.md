@@ -1,6 +1,6 @@
 # Passwords and Keys
 
-nixlab generates almost every password your lab needs and keeps them encrypted in your repo. This page is what you need day to day; how it works underneath is in [Managing Secrets](./secrets.md).
+nixlab generates almost every password your [lab](./glossary.md#lab) needs and keeps them encrypted in your repo. This page is what you need day to day; how it works underneath is in [Managing Secrets](./secrets.md).
 
 ## Your key
 
@@ -24,9 +24,9 @@ Commit and push after a change to the cluster's (`secrets/`); a change to the ma
 
 ## When you turn something on
 
-Passwords and keys nixlab can generate appear by themselves: push the change, and the render workflow generates them, encrypted, and commits them ([how](./secrets.md#generated-secrets-appear-by-themselves)).
+Passwords and keys nixlab can generate appear by themselves: push the change, and the [render](./glossary.md#render) workflow generates them, encrypted, and commits them ([how](./secrets.md#generated-secrets-appear-by-themselves)).
 
-Some features need a value from somewhere else: monitoring alerts (a Telegram bot token, a webhook), backups to S3 (access keys), a login provider's OAuth client. After turning one on in `vars.nix`:
+Some features need a value from somewhere else: monitoring alerts (a Telegram bot token, a webhook), backups to S3 (access keys), a login [provider](./glossary.md#provider)'s OAuth client. After turning one on in `vars.nix`:
 
 ```bash
 nixlab secrets sync     # generates what it can, asks for the rest
@@ -42,7 +42,7 @@ The only values you ever type are ones from somewhere else:
 | `cloudflare_token` | with Cloudflare |
 | `wireguard_server_endpoint` | without Cloudflare: your public IP or a dynamic DNS name |
 | `backup_s3_access_key_id`, `backup_s3_secret_access_key` | backups to S3 |
-| `auth_client_id`, `auth_client_secret` | apps with `auth = true` (a login in front of them) |
+| `auth_client_id`, `auth_client_secret` | [apps](./glossary.md#app) with `auth = true` (a login in front of them) |
 | `monitoring_*` | each alert channel you turn on |
 
 Turned on something for the machines themselves, like disk encryption, a UPS or NAS users? `nixlab secrets sync` generates their passwords too (so does `nixlab doctor --fix`), and `nixlab secrets set` stores the ones from elsewhere (a Tailscale key). The machines' secrets (in `secrets.yaml`) are committed and pushed for you; the machines get them at their next upgrade (`nixlab upgrade`: now).

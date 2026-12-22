@@ -1,6 +1,6 @@
 # How It Works
 
-The short version, for running a lab. The full picture is in [Architecture](./architecture.md).
+The short version, for running a [lab](./glossary.md#lab). The full picture is in [Architecture](./architecture.md).
 
 ## Your repo is your lab
 
@@ -27,7 +27,7 @@ flowchart LR
   M -->|every night, or within a minute| N["the machines rebuild<br/>themselves from main"]
 ```
 
-- **Apps** (anything in Kubernetes) change within a few minutes of a push: CI turns your Nix into Kubernetes manifests, and Argo CD in the cluster applies them. If you change something by hand in the cluster, it's put back.
+- **[Apps](./glossary.md#app)** (anything in Kubernetes) change within a few minutes of a push: CI turns your Nix into Kubernetes manifests, and Argo CD in the cluster applies them. If you change something by hand in the cluster, it's put back.
 - **Machines** (the operating system) rebuild themselves from `main`: every night by default, or within a minute with continuous deploys. They go one at a time, so the lab stays up.
 - **Mistakes are caught before they deploy:** a typo in `vars.nix` or a broken app fails CI, with a message saying what's wrong.
 

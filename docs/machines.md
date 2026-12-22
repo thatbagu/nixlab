@@ -1,6 +1,6 @@
 # Machines
 
-The hardware your lab runs on: adding and replacing machines, and what they can do besides running apps.
+The hardware your [lab](./glossary.md#lab) runs on: adding and replacing machines, and what they can do besides running [apps](./glossary.md#app).
 
 - **[Adding Nodes](./adding-nodes.md):** install, add, replace, reinstall or remove a machine over SSH.
 - **[Migrating to New Hardware](./migrate.md):** move the whole lab onto new machines.
