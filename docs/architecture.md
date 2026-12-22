@@ -352,7 +352,7 @@ The gateway is the fifth and last (`modules/core/gateway/`). Shared, the same on
 | `lanSources` | what `exposure = "lan"` lets in: your LAN and the VPN's subnet on both sides (`sharedRanges`), plus where the runtime's own callers come from |
 | `hosts`, `vpnHosts`, `publicHosts` | the names the gateway serves (lan and public), the VPN-only ones (refused by the edge proxy, kept out of ExternalDNS), the public ones |
 | `tls`, `redirect` | the TLS mode: Let's Encrypt over Cloudflare's DNS (`cloudflare.enable`), the lab's internal CA, or none (Kubernetes without cert-manager); plain HTTP redirects to HTTPS with TLS |
-| `ddns` | the records DDNS keeps at your public IP (`lib/ddns.nix`): the VPN's endpoint, the catalog's Signal and Telegram proxies, every public host in the zone it's under, your `cloudflare.ddns.records` |
+| `ddns` | the records DDNS keeps at your public IP (`lib/network/ddns.nix`): the VPN's endpoint, the catalog's Signal and Telegram proxies, every public host in the zone it's under, your `cloudflare.ddns.records` |
 | `edge` | the edge domains (`domain` and `edge.domains`: an app under one is public by default, and its record goes in that zone), the edge proxy and its TCP ports |
 
 Per runtime:

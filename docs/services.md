@@ -223,7 +223,7 @@ Both serve only the public certificate, never a key; `nixlab ca` prints its SHA-
 **Namespace:** `dns-system`  
 **Chart:** none (plain manifests)
 
-A CronJob that runs every 5 minutes, resolves your public IP and updates Cloudflare A records (DNS-only, not proxied) for `vpn.<domain>`, `signal.<domain>` and `telegram.<domain>` (with their proxies on), so they keep pointing at your home IP even if it changes. With a static IP in `cloudflare.publicIp`, it writes that address instead of looking it up, and runs hourly. Your own records in `cloudflare.ddns.records` are kept up to date the same way, in any zone the token can edit; one with `ip = "..."` is pinned to that address. Every reply from Cloudflare is checked: a missing zone or a refused update fails the job, visibly in its logs. The script (`lib/ddns.nix`) is the same one the `nixlab-ddns` timer runs [without Kubernetes](./without-kubernetes.md#ddns).
+A CronJob that runs every 5 minutes, resolves your public IP and updates Cloudflare A records (DNS-only, not proxied) for `vpn.<domain>`, `signal.<domain>` and `telegram.<domain>` (with their proxies on), so they keep pointing at your home IP even if it changes. With a static IP in `cloudflare.publicIp`, it writes that address instead of looking it up, and runs hourly. Your own records in `cloudflare.ddns.records` are kept up to date the same way, in any zone the token can edit; one with `ip = "..."` is pinned to that address. Every reply from Cloudflare is checked: a missing zone or a refused update fails the job, visibly in its logs. The script (`lib/network/ddns.nix`) is the same one the `nixlab-ddns` timer runs [without Kubernetes](./without-kubernetes.md#ddns).
 
 The Cloudflare credentials are the same ones used by cert-manager.
 

@@ -46,7 +46,14 @@
         // charts."<repo>/<name>" = { chart; repo; version; };
         '\\n    "[^"]+" = \\{\\s*chart = "(?<depName>[^"]+)";\\s*(freeze = false;\\s*)?repo = "(?<registryUrl>[^"]+)";\\s*version = "(?<currentValue>[^"]+)";',
       ],
-      datasourceTemplate: "{{#if registryUrl}}helm{{else}}docker{{/if}}",
+      // A chart from an OCI registry (repo = "oci://host/path") is an OCI
+      // artifact, not a Helm repository with an index.yaml: look it up as
+      // an image at host/path/<chart>, as Renovate's own helm manager does
+      // for oci:// charts (as a Helm repository its URL can't be parsed,
+      // which failed every run and left the chart without updates).
+      datasourceTemplate: "{{#if (containsString registryUrl 'oci://')}}docker{{else}}{{#if registryUrl}}helm{{else}}docker{{/if}}{{/if}}",
+      packageNameTemplate: "{{#if (containsString registryUrl 'oci://')}}{{{replace 'oci://' '' registryUrl}}}/{{{depName}}}{{else}}{{{depName}}}{{/if}}",
+      registryUrlTemplate: "{{#if (containsString registryUrl 'oci://')}}{{else}}{{{registryUrl}}}{{/if}}",
     },
     {
       // releases.<name> = { tags = "https://github.com/<owner>/<repo>"; url;

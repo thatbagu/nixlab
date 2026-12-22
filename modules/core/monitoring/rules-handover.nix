@@ -1,20 +1,21 @@
 # The runtime switch (modules/apps/handover): natively, the takeover's and
 # retire step's textfile metrics; on Kubernetes, the takeover Jobs' init
 # container (nixlab-handover, in <app>-restore-*: before the app's
-# workload) and the retire Jobs (<app>-handover-*), from
-# kube-state-metrics. Each alert has a rule per side, told apart by its
-# side label (the native metrics carry it too): one alert, one name and
-# labels, defined once. Plain data, a group of nixlab's rules like
-# rules-leftovers.nix's (rules.nix puts them together); promtool tests it
-# (tests/promtool/handover-rules-test.nix).
+# workload) and the retire and retire.running Jobs (<app>-handover-*,
+# <app>-running-handover-*), from kube-state-metrics. Each alert has a
+# rule per side, told apart by its side label (the native metrics carry it
+# too): one alert, one name and labels, defined once. Plain data, a group
+# of nixlab's rules like rules-leftovers.nix's (rules.nix puts them
+# together); promtool tests it (tests/promtool/handover-rules-test.nix).
 {
   groups = [
     {
       # The runtime switch (modules/apps/handover): natively, the takeover's and
       # retire step's textfile metrics; on Kubernetes, the takeover Jobs'
       # init container (nixlab-handover, in <app>-restore-*: before the
-      # app's workload) and the retire Jobs (<app>-handover-*),
-      # from kube-state-metrics. Each alert has a rule per side, told apart
+      # app's workload) and the retire and retire.running Jobs
+      # (<app>-handover-*, <app>-running-handover-*), from
+      # kube-state-metrics. Each alert has a rule per side, told apart
       # by its side label (the native metrics carry it too): one alert, one
       # name and labels, defined once.
       name = "nixlab.handover";
@@ -81,9 +82,9 @@
               side = "kubernetes";
             };
             annotations = {
-              summary = "The retire Job {{ $labels.namespace }}/{{ $labels.job_name }} failed: the app's data isn't handed over to its node";
+              summary = "The handover Job {{ $labels.namespace }}/{{ $labels.job_name }} failed (the retire step, or its retire.running hook)";
               description = "kubectl -n {{ $labels.namespace }} logs job/{{ $labels.job_name }}. ${docs}.";
-              when = "On Kubernetes: an app's retire Job failed.";
+              when = "On Kubernetes: an app's retire or retire.running Job failed.";
             };
           }
           {

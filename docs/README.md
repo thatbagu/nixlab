@@ -35,7 +35,7 @@ Many topics are in both, at different depths: [How It Works](./how-it-works.md) 
 - Change anything about nixlab's own apps from `vars.nix` with `overrides` ([Customizing nixlab](./customizing.md)).
 
 **Network and access**
-- Pi-hole for LAN DNS and ad blocking; Traefik on the Gateway API; certificates from Let's Encrypt (with Cloudflare) or an internal CA.
+- LAN DNS with ad blocking (Pi-hole by default, or Blocky or AdGuard Home: `dns.provider`); Traefik on the Gateway API; certificates from Let's Encrypt (with Cloudflare) or an internal CA.
 - A WireGuard VPN with access groups ([VPN Users](./wireguard.md)); Tailscale, or a tunnel through a VPS for labs behind CGNAT ([Remote Access](./remote-access.md)).
 - Single sign-on with automatic login over the VPN ([Single Sign-On](./sso.md)); Nextcloud (VPN-only), Vaultwarden, Forgejo, Signal and Telegram proxies and more from the [App Catalog](./catalog.md).
 
@@ -47,27 +47,13 @@ Many topics are in both, at different depths: [How It Works](./how-it-works.md) 
 
 ## The platform
 
-What runs in a Kubernetes lab, by default:
+What runs, and how each piece can be chosen, is generated from the platform's own definitions, so it stays current:
 
-| Service | Purpose | Exposure |
-|---|---|---|
-| Argo CD (or Flux) | GitOps: syncs the cluster from your repo | `argocd.<vars.domain>` (LAN, its own login) |
-| MetalLB (or Cilium) | LoadBalancer IPs from your LAN | pool from `vars.metallbPool` |
-| Longhorn | Distributed block storage (on one machine, k3s' local storage instead) | `longhorn.<vars.domain>` (behind the login, or VPN admins) |
-| Traefik (Gateway API) | HTTP/S gateway: every app's route, certificates per host | `vars.nginxIp` |
-| Pi-hole | LAN DNS + ad blocking | `vars.piholeIp` (LAN, password) |
-| ExternalDNS (Pi-hole) | Auto-registers local DNS from routes | LAN |
-| ExternalDNS (Cloudflare)* | Auto-registers public DNS | public |
-| cert-manager | TLS: Let's Encrypt via DNS-01, or an internal CA without Cloudflare | - |
-| DDNS* | Keeps Cloudflare A records current | - |
-| WireGuard | VPN with per-group access, VPN-only apps and single sign-on by VPN address | `vars.wireguardIp` |
-| Signal proxy* | Signal messenger proxy (App Catalog: `apps.signal-proxy`) | `signal.<vars.domain>` |
-| Backups | Longhorn volume backups (S3/NFS, optional off-site copy), per-app backups, database dumps; opt-in | - |
-| Monitoring | Prometheus, Alertmanager, optionally Grafana; opt-in | `prometheus.`, `alertmanager.` (behind the login, or VPN admins), `grafana.<vars.domain>` |
+- [Platform Services Reference](./platform-services.md): every service, what it does, the setting that turns it on, its namespace and its images.
+- [Interfaces Reference](./interfaces.md): the parts with more than one implementation (DNS provider, gateway, GitOps engine, pod network, ...) and how to switch between them.
+- [Choosing the Core](./choices.md): the trade-offs and defaults.
 
-\* Only with the optional Cloudflare integration (`cloudflare.enable`, on by default). Without it nixlab needs no Cloudflare account or public domain: certificates come from an internal CA.
-
-Without Kubernetes, Caddy, Pi-hole, WireGuard, Prometheus and Gatus run directly on the (first) master instead ([Without Kubernetes](./without-kubernetes.md)). Each layer can be turned off ([Configuration: Platform layers](./configuration.md#platform-layers)).
+Without Kubernetes, Caddy, the DNS server, WireGuard, Prometheus and Gatus run directly on the (first) master instead ([Without Kubernetes](./without-kubernetes.md)). Each layer can be turned off ([Configuration: Platform layers](./configuration.md#platform-layers)).
 
 ## Design principles
 
