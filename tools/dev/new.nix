@@ -84,6 +84,12 @@ let
         # sso.redirectPaths = [ "/oauth2/callback" ];
         # Its own page in docs/, linked from the catalog's:
         # guide = "@NAME@.md";
+        # Its display name on the website's Apps page (default: its name)
+        # and its icon there, named in pins/default.nix icons.names (an
+        # icon of homarr-labs/dashboard-icons, svg/<icon>.svg): add it
+        # there, then `nix run .#fix` (pins/lock.json).
+        # title = "Display Name";
+        # icon = "icon-name";
       };
 
       # Its own secrets, generated like the platform's (docs/catalog-entries.md,
