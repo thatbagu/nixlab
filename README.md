@@ -211,7 +211,7 @@ nixlab is mostly glue: it stands on these projects, and couldn't exist without t
 - [Renovate](https://github.com/renovatebot/renovate): keeping every pin current
 - [Cachix](https://www.cachix.org): the binary cache CI builds into
 
-And everything nixlab runs for you: the networking, storage, DNS, VPN, monitoring and backup projects, and every catalog app. Each is listed, with its link, on the [Credits](https://thatbagu.github.io/nixlab/credits.html) page, generated from what nixlab actually pins.
+And everything nixlab runs for you: the networking, storage, DNS, VPN, monitoring and backup projects, and every catalog app. Each is listed, with its link, on the [Credits](docs/credits.md) page, generated from what nixlab actually pins.
 
 ## AI usage
 
