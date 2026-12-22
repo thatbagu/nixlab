@@ -64,6 +64,11 @@ in
           # app: at the VPN server's address, on the same node, through the
           # tunnel).
           hosts = map (r: "${r.address} ${r.name}") labDns.records;
+          # dns.dnssec (core/dns/default.nix `for`): FTL's own dns.dnssec
+          # (pihole.toml; FTLCONF_dns_dnssec, docs.pi-hole.net/ftldns/
+          # configfile), the same field settings.dns is already a direct
+          # map of.
+          inherit (labDns) dnssec;
         };
       };
     };

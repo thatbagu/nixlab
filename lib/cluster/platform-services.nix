@@ -128,6 +128,18 @@
       switch = "pihole.enable with dns.provider = \"blocky\"";
       namespace = "dns";
     };
+    technitium = {
+      file = "dns/technitium.nix";
+      apps = [ "technitium" ];
+      # One machine with Technitium DNS Server as the lab's DNS
+      # (tests/labs/cluster.nix, vm-dns-technitium's).
+      on = "single-technitium-vm";
+      off = "default";
+      # modules/k8s/platform/dns/technitium.nix: `on = vars.layers.pihole
+      # && vars.dnsProvider == "technitium";`.
+      switch = "pihole.enable with dns.provider = \"technitium\"";
+      namespace = "technitium";
+    };
     ca-page = {
       file = "dns/ca-page.nix";
       apps = [ "ca" ];

@@ -28,6 +28,9 @@ rec {
   title = "AdGuard Home";
   # (No Helm chart, no overrides.<app> of its own.)
   overrides = [ ];
+  # dns.dnssec maps to AdGuard Home's own dns.enable_dnssec (`settings`
+  # below, the one builder native and Kubernetes share).
+  dnssec = true;
   # Its admin password: the same Secret shape as Pi-hole's (pihole-admin),
   # generated as plain text (nixlab secrets get reads it, to log in), never
   # stored hashed: AdGuard's config needs a bcrypt hash instead, computed
@@ -138,6 +141,9 @@ rec {
         # (non-empty, nixpkgs' services.adguardhome asserts it with
         # mutableSettings = false): the same upstreams again.
         bootstrap_dns = map upstream dns.upstreams;
+        # dns.dnssec (core/dns/default.nix `for`): AdGuard's own validation
+        # setting (internal/dnsforward: EnableDNSSEC, yaml `enable_dnssec`).
+        enable_dnssec = dns.dnssec;
       };
       filtering = {
         filtering_enabled = true;

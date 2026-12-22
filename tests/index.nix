@@ -38,6 +38,7 @@ let
     "metallb"
     "monitoring"
     "pihole"
+    "technitium"
     "vpn"
   ];
 in
@@ -245,6 +246,7 @@ in
         "blocky"
         "pihole"
         "adguard"
+        "technitium"
         "externaldns"
       ];
     sources = [ "tests/unit/core-dns.nix" ];
@@ -268,12 +270,23 @@ in
     definitions = interface [ "dns" ];
     sources = vm "dns-adguard-native.nix";
   };
+  # Technitium DNS Server (dns.provider = "technitium") on Kubernetes and
+  # natively.
+  vm-dns-technitium = {
+    definitions = [ "platform/technitium" ];
+    sources = vm "dns-technitium.nix";
+  };
+  vm-dns-technitium-native = {
+    definitions = interface [ "dns" ];
+    sources = vm "dns-technitium-native.nix";
+  };
   vm-dns-provider-switch = {
     definitions =
       interface [ "dns" ]
       ++ platform [
         "pihole"
         "adguard"
+        "technitium"
       ];
     sources = vm "dns-provider-switch.nix";
   };
@@ -394,6 +407,7 @@ in
         "monitoring"
         "pihole"
         "secrets"
+        "technitium"
         "vpn"
         "web-uis"
       ]
@@ -429,6 +443,7 @@ in
       "monitoring"
       "pihole"
       "secrets"
+      "technitium"
       "vpn"
       "web-uis"
     ];
@@ -455,6 +470,7 @@ in
       "monitoring"
       "pihole"
       "secrets"
+      "technitium"
       "vpn"
       "web-uis"
     ];

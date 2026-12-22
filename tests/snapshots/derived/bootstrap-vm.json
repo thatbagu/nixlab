@@ -110,6 +110,7 @@
   },
   "defaultReplicas": 1,
   "dnsProvider": "pihole",
+  "dnssec": true,
   "domain": "yourdomain.example.com",
   "edge": {
     "domains": [
@@ -261,6 +262,7 @@
     "pihole": "pihole-system",
     "signalProxy": "signal-proxy",
     "statusPage": "status",
+    "technitium": "technitium-system",
     "telegramProxy": "telegram-proxy",
     "wireguard": "wireguard-system"
   },

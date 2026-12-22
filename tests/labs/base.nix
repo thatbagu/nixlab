@@ -152,7 +152,23 @@ let
   # Whether a node's configuration (a NixOS config) is refused.
   hostRefused = config: !(builtins.tryEval config.system.build.toplevel.drvPath).success;
   # A VM test's lab, with the VM tests' encrypted secrets (vm/secrets.yaml).
-  mkVmLab = args: mkTestLab ({ secretsFile = ../vm/secrets.yaml; } // args);
+  # dns.dnssec defaults to on (modules/vars/options.nix) and every VM
+  # test's upstream is an offline stand-in (coredns answering every name
+  # with one address, or a documentation address over a fake port: none of
+  # them speak DNSSEC) - off here, in the one place every VM lab is built,
+  # rather than in each DNS test file (a caller's own overrides.dns.dnssec
+  # still wins: lib.recursiveUpdate).
+  mkVmLab =
+    args:
+    mkTestLab (
+      {
+        secretsFile = ../vm/secrets.yaml;
+      }
+      // args
+      // {
+        overrides = lib.recursiveUpdate { dns.dnssec = false; } (args.overrides or { });
+      }
+    );
 
   # For the core-*.nix parity checks: one lab natively and the same lab on
   # Kubernetes (kubernetes.enable flipped). kubeTwin: a variant's twin;

@@ -27,6 +27,11 @@ let
     };
     # (The chart takes one or two: DNS1, DNS2.)
     DNS1 = lib.head dns.upstreams;
+    # dns.dnssec (core/dns/default.nix `for`): the chart's own passthrough
+    # for Pi-hole v6 settings as FTLCONF_<key> environment variables (dots
+    # become underscores, chart README) - the same dns.dnssec setting
+    # modules/nixos/native/pihole renders directly into pihole.toml.
+    ftl.dns_dnssec = dns.dnssec;
     persistentVolumeClaim = {
       enabled = true;
     };

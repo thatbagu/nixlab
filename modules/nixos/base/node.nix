@@ -18,6 +18,7 @@ in
     ../native/pihole
     ../native/blocky
     ../native/adguard
+    ../native/technitium
     ../native/vpn
     ../native/monitoring
     ../extras/tunnel
