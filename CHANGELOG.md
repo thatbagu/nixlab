@@ -6,6 +6,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### Fixes
+- **`nixlab.sh start` no longer dies when no USB stick is plugged in.** Before downloading anything, it now asks how your machine will start nixlab's installer: a USB stick (the default), network boot from this computer (Linux only), a machine that already runs Linux with SSH (no installer needed), or writing the stick later. With a USB stick and none found yet, it waits and lets you give up and write it later instead; either way, the wizard still runs. `new`, run from inside `start`, no longer tells you to run `init` next, since `start` already does.
+
 ## v0.38.0: four DNS servers, Nextcloud's data on its chart, nixlab.sh
 
 *Released 2026-12-22.*
