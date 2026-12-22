@@ -60,7 +60,7 @@
     };
     "prometheus-community/prometheus" = {
       repo = "https://prometheus-community.github.io/helm-charts/";
-      version = "31.2.0";
+      version = "31.3.1";
     };
     "traefik/traefik" = {
       repo = "https://traefik.github.io/charts/";
@@ -195,7 +195,7 @@
     };
     prometheus-operator-prometheus-config-reloader = {
       from = "chart:prometheus-community/prometheus";
-      ref = "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304";
+      ref = "quay.io/prometheus-operator/prometheus-config-reloader:v0.96.0@sha256:02d6d5a3370df886addab82bc6c117c7b103899964e886d919a12bdd3a775a2d";
     };
     prometheus-v3-16-0-distroless = {
       from = "chart:prometheus-community/kube-prometheus-stack";
