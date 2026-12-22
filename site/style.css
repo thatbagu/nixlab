@@ -1,0 +1,137 @@
+/* Catppuccin Latte, and Mocha in the dark (the logo's colors): the system's
+   choice, unless the toggle set data-theme. */
+:root {
+	--bg: #eff1f5; --fg: #4c4f69; --dim: #6c6f85; --box: #e6e9ef;
+	--line: #ccd0da; --link: #1e66f5; --accent: #fe640b;
+	--hl-com: #7c7f93; --hl-str: #40a02b; --hl-key: #1e66f5; --hl-lit: #fe640b;
+	--hover: #7287fd; --pill: #ccd0da; --accent-hover: #df8e1d;
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) {
+		--bg: #1e1e2e; --fg: #cdd6f4; --dim: #a6adc8; --box: #181825;
+		--line: #313244; --link: #89b4fa; --accent: #fab387;
+		--hl-com: #9399b2; --hl-str: #a6e3a1; --hl-key: #89b4fa; --hl-lit: #fab387;
+	--hover: #b4befe; --pill: #313244; --accent-hover: #f9e2af;
+	}
+}
+:root[data-theme="dark"] {
+	--bg: #1e1e2e; --fg: #cdd6f4; --dim: #a6adc8; --box: #181825;
+	--line: #313244; --link: #89b4fa; --accent: #fab387;
+	--hl-com: #9399b2; --hl-str: #a6e3a1; --hl-key: #89b4fa; --hl-lit: #fab387;
+	--hover: #b4befe; --pill: #313244; --accent-hover: #f9e2af;
+}
+* { box-sizing: border-box; }
+body {
+	margin: 0 auto; padding: 0 16px; max-width: 46rem;
+	background: var(--bg); color: var(--fg);
+	font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
+}
+a { color: var(--link); transition: color .15s, background .15s, border-color .15s; }
+a:hover { color: var(--hover); }
+header {
+	display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem;
+	padding: 1rem 0; border-bottom: 1px solid var(--line);
+}
+header > a img { height: 4.5rem; display: block; }
+/* The logo in the theme's colors. */
+.dark-only { display: none !important; }
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) .dark-only { display: block !important; }
+	:root:not([data-theme="light"]) .light-only { display: none !important; }
+}
+:root[data-theme="dark"] .dark-only { display: block !important; }
+:root[data-theme="dark"] .light-only { display: none !important; }
+nav { display: flex; flex-wrap: wrap; gap: .25rem; }
+nav a, .github, .theme { padding: .3rem .6rem; border-radius: 6px; }
+nav a { text-decoration: none; color: var(--fg); }
+nav a:hover, .github:hover, .theme:hover { background: var(--pill); color: var(--hover); }
+.version {
+	margin-left: auto; text-decoration: none;
+	font: 13px ui-monospace, monospace; color: var(--dim);
+	border: 1px solid var(--line); border-radius: 1em; padding: 0 .6em;
+}
+.version:hover { color: var(--hover); border-color: var(--hover); background: var(--pill); }
+.github { color: var(--fg); display: flex; }
+.github svg { width: 1.3rem; height: 1.3rem; fill: currentColor; }
+.theme {
+	display: flex; border: 0; background: none; color: var(--fg); cursor: pointer;
+	transition: color .15s, background .15s;
+}
+.theme svg {
+	width: 1.3rem; height: 1.3rem; fill: none; stroke: currentColor;
+	stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.setup { font-size: 1.4rem; color: var(--dim); margin: 3rem 0 .25rem; }
+h1 {
+	font-size: clamp(2.2rem, 8vw, 3.2rem); line-height: 1.1; letter-spacing: -.02em;
+	color: var(--accent); margin: 0 0 1.5rem;
+}
+h1.page { color: var(--fg); margin: 2.5rem 0 1rem; }
+.lead { font-size: 1.2rem; line-height: 1.5; }
+h2 { font-size: 1.4rem; margin: 2.5rem 0 .5rem; }
+pre {
+	position: relative;
+	background: var(--box); border: 1px solid var(--line); border-radius: 6px;
+	padding: .8rem 1rem; overflow-x: auto; font: 14px/1.5 ui-monospace, monospace;
+}
+.copy {
+	position: absolute; top: .4rem; right: .4rem; display: flex; padding: .3rem;
+	color: var(--dim); background: var(--bg);
+	border: 1px solid var(--line); border-radius: 4px; cursor: pointer;
+}
+.copy svg {
+	width: 1rem; height: 1rem; fill: none; stroke: currentColor;
+	stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.copy:hover { color: var(--hover); border-color: var(--hover); background: var(--pill); }
+.start {
+	display: inline-block; margin: .5rem 0 1rem; padding: .6rem 1.4rem;
+	background: var(--accent); color: var(--bg); border-radius: 6px;
+	text-decoration: none; font-weight: 600;
+}
+.start:hover { background: var(--accent-hover); color: var(--bg); }
+b { color: var(--link); }
+:not(pre) > code {
+	color: var(--accent); background: var(--box); border: 1px solid var(--line);
+	border-radius: 4px; padding: 0 .3em; font: .88em ui-monospace, monospace;
+}
+/* Highlighting, by hand: comment, string, attribute or command, literal. */
+.c { color: var(--hl-com); } .s { color: var(--hl-str); }
+.k { color: var(--hl-key); } .l { color: var(--hl-lit); }
+/* A shell prompt that copying leaves out. */
+.p::before { content: "$ "; color: var(--hl-com); user-select: none; }
+/* About: a pull quote, then facts. */
+.why {
+	margin: 1rem 0; padding: .25rem 0 .25rem 1.25rem; border-left: 4px solid var(--accent);
+	font-size: 1.3rem; line-height: 1.4; font-style: italic;
+}
+.facts {
+	display: grid; gap: 1rem; margin: 1.5rem 0;
+	grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+	color: var(--dim); font-size: .9rem;
+}
+.facts span {
+	display: block; font-size: 1.3rem; font-weight: 700; color: var(--link);
+}
+/* What you get: a grid of cards, icons from Lucide (ISC). */
+.cards {
+	display: grid; gap: 1rem; margin: 1rem 0;
+	grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+}
+.card {
+	background: var(--box); border: 1px solid var(--line); border-radius: 8px;
+	padding: 1rem 1.1rem;
+}
+.card svg {
+	width: 1.6rem; height: 1.6rem; fill: none; stroke: var(--accent);
+	stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.card h3 { font-size: 1.05rem; color: var(--link); margin: .5rem 0 .25rem; }
+.card p { margin: 0; color: var(--dim); font-size: .95rem; }
+a.card { display: block; text-decoration: none; transition: border-color .15s, background .15s; }
+a.card:hover { border-color: var(--hover); }
+a.card:hover h3 { color: var(--hover); }
+footer {
+	margin: 3rem 0 2rem; padding-top: 1rem; border-top: 1px solid var(--line);
+	color: var(--dim); font-size: 14px;
+}

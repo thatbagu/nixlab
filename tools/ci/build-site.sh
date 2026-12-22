@@ -1,0 +1,50 @@
+# Builds the website into <outdir>: the landing pages (site/) at its root and
+# the docs (mdBook) under docs/. Used by .github/workflows/docs.yml, which
+# deploys it, and by ci.yml's lint job, which checks its links and anchors.
+#
+#   tools/ci/build-site.sh <outdir> <version>
+#
+# <version> (a release tag, e.g. v0.37.0) replaces @VERSION@ in the pages.
+# The docs used to be at the site's root: every docs page also gets a small
+# page at its old address that sends you on to docs/ (anchor included), so
+# old links keep working.
+set -eu
+
+out=${1:?usage: tools/ci/build-site.sh <outdir> <version>}
+version=${2:?usage: tools/ci/build-site.sh <outdir> <version>}
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+
+# mdbook-mermaid install writes mermaid.js and its init, which draws in the
+# book's theme. mdBook 0.5+ lists each page's sections in the sidebar as
+# folding entries (with fold.enable in book.toml).
+nix shell nixpkgs#mdbook-mermaid -c mdbook-mermaid install docs >/dev/null
+nix shell nixpkgs#mdbook nixpkgs#mdbook-mermaid -c mdbook build docs -d "$out/docs"
+
+# Releases from before the website have no site/: the docs alone, with the
+# root sending you to them.
+if [ -d site ]; then
+  cp -r site/. "$out/"
+else
+  printf '<!doctype html><meta http-equiv="refresh" content="0; url=docs/">\n' > "$out/index.html"
+fi
+find "$out" -name '*.html' -exec sed -i "s|@VERSION@|$version|g" {} +
+
+# The old addresses: one page per docs page, where nothing else is.
+(
+  cd "$out/docs"
+  find . -name '*.html' | while read -r page; do
+    page=${page#./}
+    # Not over a landing page, and not the docs' 404 page (GitHub Pages
+    # would show it for every missing address, its links broken).
+    [ -e "$out/$page" ] || [ "$page" = 404.html ] && continue
+    dir=$(dirname "$page")
+    mkdir -p "$out/$dir"
+    # From the old page's folder back up to the root, then into docs/.
+    up=
+    [ "$dir" = . ] || up=$(printf '%s' "$dir" | sed -E 's#[^/]+#..#g')/
+    to="${up}docs/$page"
+    printf '<!doctype html><meta charset="utf-8"><title>Moved</title>\n<link rel="canonical" href="%s">\n<meta http-equiv="refresh" content="0; url=%s">\n<script>location.replace("%s" + location.hash)</script>\n<p>The docs moved: <a href="%s">%s</a>.</p>\n' \
+      "$to" "$to" "$to" "$to" "$to" > "$out/$page"
+  done
+)

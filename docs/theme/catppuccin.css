@@ -1,0 +1,146 @@
+/* nixlab's docs in Catppuccin, like the website and the logo: mdBook's Light
+   theme becomes Latte and its Navy theme Mocha (book.toml picks those two);
+   the other built-in themes are left out of the theme menu. */
+
+.light {
+    --bg: #eff1f5;
+    --fg: #4c4f69;
+
+    --sidebar-bg: #e6e9ef;
+    --sidebar-fg: #5c5f77;
+    --sidebar-non-existant: #9ca0b0;
+    --sidebar-active: #1e66f5;
+    --sidebar-spacer: #ccd0da;
+    --sidebar-header-border-color: #fe640b;
+
+    --scrollbar: #acb0be;
+
+    --icons: #8c8fa1;
+    --icons-hover: #7287fd;
+
+    --links: #1e66f5;
+
+    --inline-code-color: #fe640b;
+
+    --theme-popup-bg: #e6e9ef;
+    --theme-popup-border: #bcc0cc;
+    --theme-hover: #ccd0da;
+
+    --quote-bg: #e6e9ef;
+    --quote-border: #ccd0da;
+
+    --warning-border: #fe640b;
+
+    --table-border-color: #ccd0da;
+    --table-header-bg: #ccd0da;
+    --table-alternate-bg: #e6e9ef;
+
+    --searchbar-border-color: #bcc0cc;
+    --searchbar-bg: #e6e9ef;
+    --searchbar-fg: #4c4f69;
+    --searchbar-shadow-color: #bcc0cc;
+    --searchresults-header-fg: #6c6f85;
+    --searchresults-border-color: #bcc0cc;
+    --searchresults-li-bg: #e6e9ef;
+    --search-mark-bg: #df8e1d;
+
+    --color-scheme: light;
+
+    --footnote-highlight: #7287fd;
+
+    --blockquote-note-color: #1e66f5;
+    --blockquote-tip-color: #40a02b;
+    --blockquote-important-color: #8839ef;
+    --blockquote-warning-color: #df8e1d;
+    --blockquote-caution-color: #d20f39;
+}
+
+.light a:hover { color: #7287fd; }
+.light .search-mark, .light mark { color: #eff1f5; }
+
+/* Code highlighting (highlight.js classes). */
+.light .hljs { background: #e6e9ef; color: #4c4f69; }
+.light .hljs-comment, .light .hljs-quote { color: #7c7f93; font-style: italic; }
+.light .hljs-keyword, .light .hljs-selector-tag, .light .hljs-built_in { color: #8839ef; }
+.light .hljs-string, .light .hljs-regexp, .light .hljs-addition { color: #40a02b; }
+.light .hljs-number, .light .hljs-literal, .light .hljs-symbol { color: #fe640b; }
+.light .hljs-attr, .light .hljs-attribute, .light .hljs-variable, .light .hljs-template-variable { color: #1e66f5; }
+.light .hljs-title, .light .hljs-section, .light .hljs-name, .light .hljs-function { color: #1e66f5; }
+.light .hljs-type, .light .hljs-class, .light .hljs-params { color: #df8e1d; }
+.light .hljs-meta, .light .hljs-subst { color: #179299; }
+.light .hljs-deletion { color: #d20f39; }
+
+.navy {
+    --bg: #1e1e2e;
+    --fg: #cdd6f4;
+
+    --sidebar-bg: #181825;
+    --sidebar-fg: #bac2de;
+    --sidebar-non-existant: #6c7086;
+    --sidebar-active: #89b4fa;
+    --sidebar-spacer: #313244;
+    --sidebar-header-border-color: #fab387;
+
+    --scrollbar: #585b70;
+
+    --icons: #7f849c;
+    --icons-hover: #b4befe;
+
+    --links: #89b4fa;
+
+    --inline-code-color: #fab387;
+
+    --theme-popup-bg: #181825;
+    --theme-popup-border: #45475a;
+    --theme-hover: #313244;
+
+    --quote-bg: #181825;
+    --quote-border: #313244;
+
+    --warning-border: #fab387;
+
+    --table-border-color: #313244;
+    --table-header-bg: #313244;
+    --table-alternate-bg: #181825;
+
+    --searchbar-border-color: #45475a;
+    --searchbar-bg: #181825;
+    --searchbar-fg: #cdd6f4;
+    --searchbar-shadow-color: #45475a;
+    --searchresults-header-fg: #a6adc8;
+    --searchresults-border-color: #45475a;
+    --searchresults-li-bg: #181825;
+    --search-mark-bg: #f9e2af;
+
+    --color-scheme: dark;
+
+    --footnote-highlight: #b4befe;
+
+    --blockquote-note-color: #89b4fa;
+    --blockquote-tip-color: #a6e3a1;
+    --blockquote-important-color: #cba6f7;
+    --blockquote-warning-color: #f9e2af;
+    --blockquote-caution-color: #f38ba8;
+}
+
+.navy a:hover { color: #b4befe; }
+.navy .search-mark, .navy mark { color: #1e1e2e; }
+
+/* Code highlighting (highlight.js classes). */
+.navy .hljs { background: #181825; color: #cdd6f4; }
+.navy .hljs-comment, .navy .hljs-quote { color: #9399b2; font-style: italic; }
+.navy .hljs-keyword, .navy .hljs-selector-tag, .navy .hljs-built_in { color: #cba6f7; }
+.navy .hljs-string, .navy .hljs-regexp, .navy .hljs-addition { color: #a6e3a1; }
+.navy .hljs-number, .navy .hljs-literal, .navy .hljs-symbol { color: #fab387; }
+.navy .hljs-attr, .navy .hljs-attribute, .navy .hljs-variable, .navy .hljs-template-variable { color: #89b4fa; }
+.navy .hljs-title, .navy .hljs-section, .navy .hljs-name, .navy .hljs-function { color: #89b4fa; }
+.navy .hljs-type, .navy .hljs-class, .navy .hljs-params { color: #f9e2af; }
+.navy .hljs-meta, .navy .hljs-subst { color: #94e2d5; }
+.navy .hljs-deletion { color: #f38ba8; }
+
+#mdbook-theme-rust, #mdbook-theme-coal, #mdbook-theme-ayu { display: none; }
+
+/* The logo in the theme's colors: the #gh-*-mode-only images (GitHub shows
+   the one for its own mode) follow the docs' theme here. */
+html:not(.light) img[src$="#gh-light-mode-only"],
+html.light img[src$="#gh-dark-mode-only"] { display: none; }

@@ -11,6 +11,8 @@ build-dir = "book"
 command = "mdbook-mermaid"
 
 [output.html]
-default-theme = "navy"
+default-theme = "light"
+preferred-dark-theme = "navy"
+additional-css = ["theme/catppuccin.css"]
 fold.enable = true
 additional-js = ["mermaid.min.js", "mermaid-init.js"]

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nixlab</title>
+<meta name="description" content="Your homelab in one Nix file: built, tested and rebuilt the same way every time.">
+<link rel="icon" href="docs/images/favicon.svg" type="image/svg+xml">
+<script>
+try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+	<a href="index.html" title="Home"><img class="dark-only" src="docs/images/logo.svg" alt="nixlab"><img class="light-only" src="docs/images/logo-light.svg" alt="nixlab"></a>
+	<nav>
+		<a href="index.html">Home</a>
+		<a href="docs/getting-started.html">Docs</a>
+		<a href="docs/reference.html">Reference</a>
+		<a href="docs/catalog.html" title="Apps you can turn on with one line">Apps</a>
+		<a href="about.html">About</a>
+	</nav>
+	<a class="version" href="https://github.com/thatbagu/nixlab/releases/tag/@VERSION@">@VERSION@</a>
+	<a class="github" href="https://github.com/thatbagu/nixlab" aria-label="nixlab on GitHub">
+		<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+	</a>
+	<button class="theme" title="Light or dark" aria-label="Light or dark"></button>
+</header>
+
+<p class="setup">But I just declared it…</p>
+<h1>Here's your homelab, running</h1>
+
+<p class="lead">Describe your machines and apps in <b>one Nix file</b>. nixlab installs them,
+gives every app <b>HTTPS</b>, <b>DNS</b> and <b>backups</b>, and keeps it all <b>updated</b>.</p>
+
+<pre><code><span class="c"># vars.nix</span>
+{
+  <span class="k">domain</span> = <span class="s">"home.example.com"</span>;
+  <span class="k">profile</span> = <span class="s">"single"</span>;
+
+  <span class="k">nodes.box</span> = {
+    <span class="k">hostname</span> = <span class="s">"box"</span>;
+    <span class="k">master</span> = <span class="l">true</span>;
+    <span class="k">address</span> = <span class="s">"192.168.1.20"</span>;
+    <span class="k">disk</span> = <span class="s">"/dev/nvme0n1"</span>;
+  };
+
+  <span class="k">apps.jellyfin.enable</span> = <span class="l">true</span>;
+  <span class="k">apps.vaultwarden.enable</span> = <span class="l">true</span>;
+}</code></pre>
+
+<a class="start" href="docs/getting-started.html">Get started</a>
+
+<h2>Quick start</h2>
+<p>On <b>Linux</b> or <b>macOS</b>, with or without Nix:</p>
+<pre><code><span class="p"></span><span class="k">curl</span> <span class="l">-fsSLO</span> <span class="c">\</span>
+  <span class="s">https://github.com/thatbagu/nixlab/releases/latest/download/nixlab.sh</span>
+<span class="p"></span><span class="k">sh</span> nixlab.sh start</code></pre>
+<p><code>nixlab start</code> creates your lab's repo, writes the installer to a USB stick,
+installs the machine that boots from it, and ends with your apps' addresses.</p>
+
+<h2>What you get</h2>
+<div class="cards">
+	<a class="card" href="docs/how-it-works.html#every-boot-starts-clean">
+		<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+		<h3>Nothing drifts</h3>
+		<p>Every boot rebuilds the system from your repo; only data marked to keep survives.</p>
+	</a>
+	<a class="card" href="docs/how-it-works.html#what-happens-when-you-push">
+		<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></svg>
+		<h3>Mistakes stop early</h3>
+		<p><code>vars.nix</code> is typed, and CI builds every machine before anything deploys.</p>
+	</a>
+	<a class="card" href="docs/updates-basics.html">
+		<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/></svg>
+		<h3>Updates you don't babysit</h3>
+		<p>Each one is tested alone; the safe ones merge themselves.</p>
+	</a>
+	<a class="card" href="docs/adding-nodes.html#replacing-a-node-with-another-machine">
+		<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
+		<h3>Lose a machine, lose nothing</h3>
+		<p>One command puts a new machine in a dead one's place.</p>
+	</a>
+	<a class="card" href="docs/without-kubernetes.html">
+		<svg viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+		<h3>One app file, two places to run</h3>
+		<p>The same file runs an app on Kubernetes, or natively on a machine.</p>
+	</a>
+	<a class="card" href="docs/choosing.html">
+		<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></svg>
+		<h3>One Raspberry Pi or a cluster</h3>
+		<p>The same configuration, with or without Kubernetes.</p>
+	</a>
+</div>
+
+<footer>
+	MIT licensed ·
+	<a href="https://github.com/thatbagu/nixlab">GitHub</a> ·
+	<a href="https://github.com/thatbagu/nixlab/releases">Releases</a> ·
+	<a href="https://github.com/thatbagu/nixlab/discussions">Discussions</a>
+</footer>
+
+<script src="site.js"></script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 <p align="center">
-  <img src="docs/images/logo.svg" alt="nixlab" width="320" />
+  <img src="docs/images/logo.svg#gh-dark-mode-only" alt="nixlab" width="320" />
+  <img src="docs/images/logo-light.svg#gh-light-mode-only" alt="nixlab" width="320" />
 </p>
 
 <p align="center">

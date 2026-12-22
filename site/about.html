@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About nixlab</title>
+<meta name="description" content="Why nixlab exists, where it stands, and how to take part.">
+<link rel="icon" href="docs/images/favicon.svg" type="image/svg+xml">
+<script>
+try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+	<a href="index.html" title="Home"><img class="dark-only" src="docs/images/logo.svg" alt="nixlab"><img class="light-only" src="docs/images/logo-light.svg" alt="nixlab"></a>
+	<nav>
+		<a href="index.html">Home</a>
+		<a href="docs/getting-started.html">Docs</a>
+		<a href="docs/reference.html">Reference</a>
+		<a href="docs/catalog.html" title="Apps you can turn on with one line">Apps</a>
+		<a href="about.html">About</a>
+	</nav>
+	<a class="version" href="https://github.com/thatbagu/nixlab/releases/tag/@VERSION@">@VERSION@</a>
+	<a class="github" href="https://github.com/thatbagu/nixlab" aria-label="nixlab on GitHub">
+		<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+	</a>
+	<button class="theme" title="Light or dark" aria-label="Light or dark"></button>
+</header>
+
+<h1 class="page">About</h1>
+<blockquote class="why">
+	nixlab is meant to <b>unify</b> and <b>simplify</b> running an independent homelab: every
+	machine and app described in <b>one place</b>, checked before it deploys, and rebuilt the
+	same way every time. It's <b>free and open source</b>, and it will <b>stay that way forever</b>.
+</blockquote>
+<div class="facts">
+	<div><span>Beta</span>0.x: a minor release may ask something of you, and its notes say what</div>
+	<div><span>Runs daily</span>on its author's three-node lab</div>
+	<div><span>VM-tested</span>every change boots real clusters in QEMU</div>
+	<div><span>MIT</span>free and open source, for good</div>
+</div>
+
+<h2>The project</h2>
+<div class="cards">
+	<a class="card" href="https://github.com/thatbagu/nixlab/blob/main/CHANGELOG.md">
+		<h3>Changelog</h3><p>What each release changed, and what upgrading asks of you.</p>
+	</a>
+	<a class="card" href="https://github.com/thatbagu/nixlab/blob/main/CONTRIBUTING.md">
+		<h3>Contributing</h3><p>How to send a change; good first issues are labeled.</p>
+	</a>
+	<a class="card" href="https://github.com/thatbagu/nixlab/blob/main/SECURITY.md">
+		<h3>Security</h3><p>Report a security problem privately.</p>
+	</a>
+	<a class="card" href="https://github.com/thatbagu/nixlab/blob/main/GOVERNANCE.md">
+		<h3>Governance</h3><p>Who decides what, and how.</p>
+	</a>
+	<a class="card" href="https://github.com/thatbagu/nixlab/blob/main/AI_DISCLOSURE.md">
+		<h3>AI disclosure</h3><p>How AI tools are used in building nixlab.</p>
+	</a>
+	<a class="card" href="docs/showcase.html">
+		<h3>Labs running nixlab</h3><p>Real setups to learn from; add yours.</p>
+	</a>
+</div>
+
+<footer>
+	MIT licensed ·
+	<a href="https://github.com/thatbagu/nixlab">GitHub</a> ·
+	<a href="https://github.com/thatbagu/nixlab/releases">Releases</a> ·
+	<a href="https://github.com/thatbagu/nixlab/discussions">Discussions</a>
+</footer>
+
+<script src="site.js"></script>
+</body>
+</html>
