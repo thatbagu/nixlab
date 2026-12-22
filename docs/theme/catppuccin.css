@@ -157,9 +157,10 @@ html.light img[src$="#gh-dark-mode-only"] { display: none; }
 .site-bar {
     display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1.6rem;
     padding: 1.6rem 0; border-bottom: 1px solid var(--sidebar-spacer);
-    font-size: 1.6rem;
-    /* Over the text column, as the landing pages' bar is over theirs. */
-    max-width: var(--content-max-width); margin: 0 auto;
+    /* The landing pages' bar's sizes (mdBook's rem is 10px: 17px text). */
+    font-size: 1.7rem;
+    /* 720px, centered, as on the landing pages. */
+    max-width: 720px; margin: 0 auto;
 }
 .site-bar a { color: var(--fg); text-decoration: none; transition: color .15s, background .15s, border-color .15s; }
 .site-logo img { height: 7.2rem; display: block; }
@@ -174,6 +175,7 @@ html.light .site-logo-dark, html:not(.light) .site-logo-light { display: none; }
     .site-bar nav { order: 1; flex-basis: 100%; justify-content: center; }
     .site-logo img { height: 5.6rem; }
 }
+html { scrollbar-gutter: stable; }
 .site-version {
     font: 1.3rem var(--mono-font); color: var(--icons) !important;
     border: 1px solid var(--sidebar-spacer); border-radius: 1em; padding: 0 .6em;

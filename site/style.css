@@ -33,7 +33,12 @@ body {
 body.wide { max-width: 72rem; }
 a { color: var(--link); transition: color .15s, background .15s, border-color .15s; }
 a:hover { color: var(--hover); }
+/* The top bar is the same on every page, the docs' too: 720px, centered,
+   whatever the content under it; and the scrollbar's room is always kept, so
+   pages with and without one don't move it. */
+html { scrollbar-gutter: stable; }
 header {
+	width: min(720px, calc(100vw - 32px)); position: relative; left: 50%; transform: translateX(-50%);
 	display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem;
 	padding: 1rem 0; border-bottom: 1px solid var(--line);
 }
