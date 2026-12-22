@@ -44,7 +44,7 @@ The part of a catalog entry (or of an app) that runs as a pod in the cluster, as
 
 ### Lab
 
-Your whole deployment: one or more machines, the apps on them, and the settings and secrets that describe them, kept in one git repository. nixlab is the platform that runs it, not something copied into it. See [nixlab](./README.md).
+Your whole deployment: one or more machines, the apps on them, and the settings and secrets that describe them, kept in one git repository. nixlab is the platform that runs it, not something copied into it. See [Your repo is your lab](./how-it-works.md#your-repo-is-your-lab).
 
 ### Native
 
