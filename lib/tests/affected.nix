@@ -32,6 +32,22 @@ let
   # either (it would otherwise, being in no definition's sources).
   ignorable =
     f: lib.hasPrefix "docs/" f || lib.hasPrefix "site/" f || lib.hasSuffix ".md" f || f == "LICENSE";
+
+  # Paths whose change can reach further than lib.testIndex's sources see:
+  # the flake itself, the shared library, the pins (lock.json changes
+  # follow from default.nix, so a pin bump is always under here too), the
+  # test labs and helpers every check is built from, and this workflow.
+  # ci.yml passes this to isFullRun; nix run .#check -- affected doesn't
+  # (that's a developer's own look at a change, not a safety net).
+  ciGlobalSources = [
+    "flake.nix"
+    "flake.lock"
+    "lib/"
+    "pins/"
+    "tests/labs/"
+    "tests/lib.nix"
+    ".github/workflows/ci.yml"
+  ];
 in
 {
   # index: lib.testIndex. files: changed repo-relative paths (git diff
@@ -49,21 +65,7 @@ in
       )
     );
 
-  # Paths whose change can reach further than lib.testIndex's sources see:
-  # the flake itself, the shared library, the pins (lock.json changes
-  # follow from default.nix, so a pin bump is always under here too), the
-  # test labs and helpers every check is built from, and this workflow.
-  # ci.yml passes this to isFullRun; nix run .#check -- affected doesn't
-  # (that's a developer's own look at a change, not a safety net).
-  ciGlobalSources = [
-    "flake.nix"
-    "flake.lock"
-    "lib/"
-    "pins/"
-    "tests/labs/"
-    "tests/lib.nix"
-    ".github/workflows/ci.yml"
-  ];
+  inherit ciGlobalSources;
 
   # Whether a change is too broad for lib.testIndex to place: it touches
   # one of globalSources, or a file no definition's sources mention at
