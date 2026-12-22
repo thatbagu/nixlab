@@ -34,3 +34,26 @@ for (const pre of document.querySelectorAll("pre")) {
 	};
 	pre.append(b);
 }
+
+// The roadmap's tabs (About): all stages, or one. Made from the stages'
+// own headings, so a new stage gets its tab.
+const roadmap = document.querySelector(".roadmap");
+if (roadmap) {
+	const stages = [...roadmap.querySelectorAll(".stage")];
+	const tabs = document.createElement("div");
+	tabs.className = "roadmap-tabs";
+	const show = (pick) => {
+		for (const s of stages) s.hidden = pick !== null && s !== pick;
+		for (const t of tabs.children) t.setAttribute("aria-pressed", t.stage === pick);
+	};
+	for (const stage of [null, ...stages]) {
+		const t = document.createElement("button");
+		t.type = "button";
+		t.textContent = stage ? stage.querySelector("h3").textContent : "All";
+		t.stage = stage;
+		t.onclick = () => show(stage);
+		tabs.append(t);
+	}
+	roadmap.before(tabs);
+	show(null);
+}
