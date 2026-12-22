@@ -34,7 +34,7 @@ lib.mapAttrs' (
   name: s:
   lib.nameValuePair "platform/${name}" {
     sources = [
-      "modules/k8s/platform/${s.file}"
+      s.file
       "tests/generate/platform.nix"
     ];
     aspects = {

@@ -1,6 +1,6 @@
 # AdGuard Home in the cluster (dns.provider = "adguard", pihole.enable):
 # the lab's DNS server at piholeIp, the address Pi-hole would have
-# (core/dns/adguard.nix has its config). One replica (its work dir, query
+# (contract.nix has its config). One replica (its work dir, query
 # log and stats, on a volume: a handover would need an admin to copy it
 # over, like Pi-hole's; several replicas can't share one AdGuard work dir
 # without a shared filesystem nixlab doesn't assume), with every name the
@@ -49,7 +49,7 @@ let
   };
 
   # Its config: schema_version is set here, next to the image it's pinned
-  # for (nixlab.images.adguardhome), not in core/dns/adguard.nix (shared
+  # for (nixlab.images.adguardhome), not in contract.nix (shared
   # with the native deployment, which gets its own from nixpkgs' package).
   # safeFsPatterns: the same local-file allowance as the native deployment
   # (its own store path there, its work dir here), the same settings

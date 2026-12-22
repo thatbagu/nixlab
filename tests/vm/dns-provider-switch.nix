@@ -117,9 +117,10 @@ let
       timeout = 600;
     };
   # Leaving Pi-hole or AdGuard, its state's mount (impermanence's bind
-  # mount) must stay until its service has stopped: modules/nixos/native/
-  # pihole's and modules/nixos/native/adguard's RequiresMountsFor order
-  # that (stop before the unmount), so every switch here exits clean.
+  # mount) must stay until its service has stopped: modules/core/dns/
+  # providers/pihole/native.nix's and providers/adguard/native.nix's
+  # RequiresMountsFor order that (stop before the unmount), so every
+  # switch here exits clean.
   switchTo = provider: system: [
     {
       desc = "the node switches to its system with ${provider}";

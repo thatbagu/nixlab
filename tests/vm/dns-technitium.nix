@@ -175,8 +175,9 @@ mkVmTest {
     "${ns} get events --sort-by=.lastTimestamp"
     "${ns} logs deployment/${provider} -c ${provider} --tail=60"
     # The apply sidecar's own log (round 9: it loops itself instead of
-    # exiting on a failed attempt, modules/k8s/platform/dns/technitium.nix
-    # applyLoop, so every attempt is in here, not behind `--previous`);
+    # exiting on a failed attempt, modules/core/dns/providers/technitium/
+    # kubernetes.nix applyLoop, so every attempt is in here, not behind
+    # `--previous`);
     # kept anyway in case it did restart (an OOM, a node reboot).
     "${ns} logs deployment/${provider} -c apply --tail=60"
     "${ns} logs deployment/${provider} -c apply --tail=60 --previous"

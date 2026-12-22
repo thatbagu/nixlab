@@ -15,10 +15,10 @@ in
     ./configuration.nix
     ../native/apps
     ../native/gateway
-    ../native/pihole
-    ../native/blocky
-    ../native/adguard
-    ../native/technitium
+    ../../core/dns/providers/pihole/native.nix
+    ../../core/dns/providers/blocky/native.nix
+    ../../core/dns/providers/adguard/native.nix
+    ../../core/dns/providers/technitium/native.nix
     ../native/vpn
     ../native/monitoring
     ../extras/tunnel

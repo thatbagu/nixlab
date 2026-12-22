@@ -110,10 +110,10 @@ in
     ./platform/core/monitoring.nix
     # Argo CD's, Longhorn's, Prometheus' and Alertmanager's UIs on routes.
     ./platform/core/web-uis.nix
-    ./platform/dns/pihole.nix
-    ./platform/dns/blocky.nix
-    ./platform/dns/adguard.nix
-    ./platform/dns/technitium.nix
+    ../core/dns/providers/pihole/kubernetes.nix
+    ../core/dns/providers/blocky/kubernetes.nix
+    ../core/dns/providers/adguard/kubernetes.nix
+    ../core/dns/providers/technitium/kubernetes.nix
     ./platform/dns/externaldns.nix
     ./platform/dns/cert-manager.nix
     # The internal CA's certificate to download (https://ca.<domain>).
