@@ -190,7 +190,11 @@ in
           {
             inherit (derived) domain;
             authelia_url = "https://${host}";
-            default_redirection_url = "https://${host}";
+            # `default_redirection_url` is where visiting Authelia directly
+            # (not through a protected app) lands - optional, and must
+            # differ from `authelia_url` when set (authelia.com/
+            # configuration/session/introduction); nixlab has no landing
+            # page of its own to point it at, so it's left unset.
           }
         ];
         storage.local.path = "${stateDir}/db.sqlite3";
@@ -198,17 +202,18 @@ in
           disable_startup_check = true;
           filesystem.filename = "${stateDir}/notification.txt";
         };
-        identity_providers.oidc = {
-          jwks = [
-            {
-              key_id = "main";
-              algorithm = "RS256";
-              key_file = "${oidcKeyDir}/private.pem";
-            }
-          ];
-        };
       };
-      secrets = lib.mkIf (secretsDir != null) {
+      # The OIDC issuer key: nixpkgs' own module option for it
+      # (secrets.oidcIssuerPrivateKeyFile, not `jwks[].key_file` under
+      # `settings` - not an Authelia option), which loads the PEM as a
+      # systemd credential and writes Authelia's own documented
+      # `jwks[].key` templating (`{{ secret ... | mindent ... | msquote }}`,
+      # X_AUTHELIA_CONFIG_FILTERS=template) for us - nixos/modules/
+      # services/security/authelia.nix's oidcJwksConfigFile.
+      secrets = {
+        oidcIssuerPrivateKeyFile = "${oidcKeyDir}/private.pem";
+      }
+      // lib.optionalAttrs (secretsDir != null) {
         sessionSecretFile = config.sops.secrets.nixlab-authelia-session-secret.path;
         storageEncryptionKeyFile = config.sops.secrets.nixlab-authelia-storage-encryption-key.path;
         jwtSecretFile = config.sops.secrets.nixlab-authelia-reset-password-jwt-secret.path;

@@ -135,9 +135,12 @@ let
   # Authelia's own configuration (session, storage, the OIDC provider): the
   # static part, read with the generated clients.yml (--config takes
   # several files, deep-merged) and users_database.yml (authentication_
-  # backend.file.path). `{{ secret "..." }}` is Authelia's own templating
-  # (X_AUTHELIA_CONFIG_FILTERS=template, below): the issuer key's file,
-  # inlined.
+  # backend.file.path). session.cookies' `authelia_url` is the portal
+  # itself; `default_redirection_url` would be where visiting it directly
+  # (not through a protected app) lands - nixlab has no such landing page
+  # of its own, and Authelia docs require it differ from `authelia_url`
+  # when set, so it's left unset (authelia.com/configuration/session/
+  # introduction, default_redirection_url: optional).
   staticConfig = builtins.toJSON {
     theme = "light";
     server.address = "tcp://0.0.0.0:${toString port}";
@@ -152,7 +155,6 @@ let
       {
         inherit (vars) domain;
         authelia_url = "https://${host}";
-        default_redirection_url = "https://${host}";
       }
     ];
     storage.local.path = "/data/db.sqlite3";
@@ -163,14 +165,26 @@ let
       disable_startup_check = true;
       filesystem.filename = "/data/notification.txt";
     };
-    identity_providers.oidc.jwks = [
-      {
-        key_id = "main";
-        algorithm = "RS256";
-        key = ''{{ secret "${oidcKeyDir}/private.pem" }}'';
-      }
-    ];
   };
+
+  # The OIDC issuer key, as its own `--config` file (deep-merged with the
+  # two above, like Authelia's own nixpkgs module does for the same option:
+  # nixos/modules/services/security/authelia.nix's oidcJwksConfigFile):
+  # `jwks[].key` takes the PEM itself, not a path (`key_file` isn't an
+  # Authelia option), read by Authelia's own templating
+  # (X_AUTHELIA_CONFIG_FILTERS=template, below) with its documented
+  # `secret`/`mindent`/`msquote` filters (authelia.com/reference/guides/
+  # templating) - never `builtins.toJSON`, which would escape this value's
+  # quotes into `\"` and break the template parser (it runs on the file's
+  # raw text, before any YAML/JSON parsing).
+  jwksYaml = ''
+    identity_providers:
+      oidc:
+        jwks:
+          - key_id: main
+            algorithm: RS256
+            key: {{ secret "${oidcKeyDir}/private.pem" | mindent 10 "|" | msquote }}
+  '';
 
   # Hash every password and client secret once their plain value is in the
   # init container's own environment (never written to a file): Authelia's
@@ -274,6 +288,8 @@ in
         "--config"
         "/config/configuration.yml"
         "--config"
+        "/config/jwks.yml"
+        "--config"
         "${clientsFile}"
       ];
       env = {
@@ -311,6 +327,7 @@ in
             inherit namespace;
           };
           data."configuration.yml" = staticConfig;
+          data."jwks.yml" = jwksYaml;
         }
       ];
     }
