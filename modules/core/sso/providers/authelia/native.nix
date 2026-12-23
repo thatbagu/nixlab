@@ -171,7 +171,7 @@ in
         access_control.default_policy = "one_factor";
         session.cookies = [
           {
-            domain = derived.domain;
+            inherit (derived) domain;
             authelia_url = "https://${host}";
             default_redirection_url = "https://${host}";
           }
