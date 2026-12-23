@@ -65,9 +65,6 @@ jobs:
           # (quick-eval and quick-render stay whole: they're already small,
           # split out from quick only to keep any one job's memory down).
           N_QUICK_SHARDS: 4
-          # The same cache ci.yml's "checks" job pushes passing results to
-          # (setup-nix, "Push passing checks to the binary cache" below).
-          CACHE_HOST: thatbagu0nixlab.cachix.org
         run: |
           code=true
           if [ "$EVENT" != workflow_dispatch ] && git cat-file -e "$BASE^{commit}" 2>/dev/null \
@@ -75,6 +72,50 @@ jobs:
             code=false
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+          wantNarrow=false
+          if [ "$code" = true ] && { [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; } && [ "$FULL_CI_LABEL" != true ]; then
+            wantNarrow=true
+          fi
+          wantCache=false
+          if [ "$EVENT" != workflow_dispatch ] && [ "$EVENT" != schedule ] && [ "$FULL_CI_LABEL" != true ]; then
+            wantCache=true
+          fi
+
+          # Independent nix calls run side by side instead of one after
+          # another: the names list (always needed), lib.testIndex (only
+          # for narrowing, below) and nix-eval-jobs's cache-status pass
+          # (only for the cache filter, below) don't depend on each other.
+          # nix-eval-jobs in particular forks --workers worker processes to
+          # evaluate every check in parallel instead of forcing each one's
+          # outPath in turn, which a plain `nix eval` with mapAttrs did
+          # here before, one at a time: dozens of NixOS systems in a row.
+          nix eval --json .#checks.x86_64-linux --apply builtins.attrNames > names.json &
+          namesPid=$!
+          if [ "$wantNarrow" = true ]; then
+            nix eval --json .#lib.testIndex > index.json &
+            indexPid=$!
+          fi
+          if [ "$wantCache" = true ]; then
+            # --check-cache-status asks the configured substituters
+            # (setup-nix's cachix-action already added
+            # thatbagu0nixlab.cachix.org and trusts its key, so no extra
+            # substituter flags are needed here) whether each check's
+            # outPath is already there: "cached" or "local" either way
+            # means these exact inputs passed before (only a fully green
+            # "checks" job pushes to the cache: see that job's "Push
+            # passing checks" step, guarded by if: success()). A runner has
+            # 4 CPUs and 16 GB; 4 workers at 3072 MiB each leaves headroom
+            # for this process itself.
+            nix run nixpkgs#nix-eval-jobs -- --workers 4 --max-memory-size 3072 \
+              --flake '.#checks.x86_64-linux' --check-cache-status \
+              > jobs.jsonl 2> eval-jobs.log &
+            jobsPid=$!
+          fi
+
+          wait "$namesPid"
+          [ "$wantNarrow" = true ] && wait "$indexPid"
+
           # The checks job's groups, from the flake's own list of checks (a
           # new check is picked up without listing it here): quick (split
           # into N_QUICK_SHARDS shards, by each check's position mod N in
@@ -82,7 +123,6 @@ jobs:
           # own and is stable run to run), quick-eval and quick-render
           # (eval-*, render-*, kept whole), hosts (host-*), and one per VM
           # test (vm-*) and installer-iso.
-          nix eval --json .#checks.x86_64-linux --apply builtins.attrNames > names.json
           jq -c --argjson n "$N_QUICK_SHARDS" '
               (map(select(test("^(vm-|host-|eval-|render-)|^installer-iso$") | not))) as $quick
               # Only the quick-* shards are filtered for emptiness here (N
@@ -105,7 +145,7 @@ jobs:
           groups=$(cat groups.json)
           if [ "$code" != true ]; then
             groups=$(jq -c 'map(select(.group | test("^quick-[0-9]+$")))' <<<"$groups")
-          elif { [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; } && [ "$FULL_CI_LABEL" != true ]; then
+          elif [ "$wantNarrow" = true ]; then
             # Narrow the vm-*/installer-iso groups to what this pull
             # request (or merge queue entry) can affect (lib.testIndex's
             # sources, lib/tests/affected.nix): isFullRun keeps every group
@@ -115,7 +155,6 @@ jobs:
             # changed pin is always under pins/ (so already global
             # above), so this passes none: nothing it could narrow that
             # the files alone wouldn't already catch.
-            nix eval --json .#lib.testIndex > index.json
             git diff --name-only "$BASE...$HEAD_SHA" | jq -R -s 'split("\n") | map(select(length > 0))' > files.json
             # --impure: isFullRun itself is pure, but it's applied here to
             # index.json and files.json, written just above and so outside
@@ -135,39 +174,21 @@ jobs:
             fi
           fi
 
-          # Skip a check whose exact inputs already passed: only a fully
-          # green "checks" job pushes to the cache (see that job's "Push
-          # passing checks" step, guarded by if: success()), so a check
-          # sitting there under today's outPath passed with these same
-          # inputs before. workflow_dispatch, a pull request labelled
-          # full-ci, and (were one ever added) a scheduled run want
-          # everything built regardless, so they skip this filter.
-          if [ "$EVENT" != workflow_dispatch ] && [ "$EVENT" != schedule ] && [ "$FULL_CI_LABEL" != true ]; then
-            selected=$(jq -c '[.[].checks[]] | unique' <<<"$groups")
-            # One eval for every selected check's outPath (builtins.intersectAttrs
-            # keeps the full checks.x86_64-linux attrset lazy for the rest).
-            selectedAttrs=$(jq -r 'map("\"" + . + "\" = true;") | join(" ")' <<<"$selected")
-            outpaths=$(nix eval --json .#checks.x86_64-linux --apply \
-              "cs: builtins.mapAttrs (_: c: c.outPath) (builtins.intersectAttrs { $selectedAttrs } cs)")
-            # name <space> store-path-hash, one per line, for the narinfo
-            # lookups below (a path is cached iff the cache serves its
-            # <hash>.narinfo; HEAD requests need no token: the cache is
-            # public-read).
-            jq -r 'to_entries[] | .key + " " + (.value | sub("^/nix/store/"; "") | split("-")[0])' <<<"$outpaths" > name-hash.txt
-            : > cached.txt
-            if [ -s name-hash.txt ]; then
-              # shellcheck disable=SC2016 # $1/$2/$CACHE_HOST: the inner bash's
-              xargs -r -L1 -P 8 bash -c '
-                name=$1; hash=$2
-                code=$(curl -s --head -o /dev/null --connect-timeout 10 --max-time 20 -w "%{http_code}" \
-                  "https://$CACHE_HOST/$hash.narinfo" || true)
-                [ "$code" = 200 ] && echo "$name"
-                true
-              ' bash < name-hash.txt > cached.txt
+          # Skip a check whose exact inputs already passed before (see the
+          # nix-eval-jobs comment above): drop a group only once every one
+          # of its checks is cached, so one new check among cached ones
+          # still runs the whole group.
+          if [ "$wantCache" = true ]; then
+            if wait "$jobsPid"; then
+              echo "nix-eval-jobs sample line: $(head -n1 jobs.jsonl)"
+              cachedJson=$(jq -s -c '[.[] | select(.error == null and ((.cacheStatus // "notBuilt") != "notBuilt")) | .attr]' jobs.jsonl)
+            else
+              echo "::warning::nix-eval-jobs failed; building everything selected (see eval-jobs.log below)"
+              cat eval-jobs.log >&2
+              cachedJson='[]'
             fi
-            if [ -s cached.txt ]; then
-              echo "Already in the binary cache (passed with these inputs before): $(tr '\n' ' ' < cached.txt)"
-              cachedJson=$(jq -R -s 'split("\n") | map(select(length > 0))' cached.txt)
+            if [ "$cachedJson" != "[]" ]; then
+              echo "Already in the binary cache (passed with these inputs before): $(jq -r 'join(" ")' <<<"$cachedJson")"
               dropped=$(jq -c --argjson cached "$cachedJson" '
                   [.[] | select(.checks | all(. as $c | ($cached | index($c)) != null)) | .group]
                 ' <<<"$groups")

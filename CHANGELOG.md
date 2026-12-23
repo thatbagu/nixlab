@@ -12,7 +12,7 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### Under the hood
 - **A pull request's CI only runs the VM tests its files can affect**, by `lib.testIndex`'s own sources (`lib.isFullRun`, `lib/tests/affected.nix`): a catalog entry's file runs only its VM tests, a platform service's module only its. A change too broad to place this way (the flake itself, `lib/`, `pins/`, the test labs, or any path no definition's sources mention) still runs every VM test, the same as a push to `main`, `workflow_dispatch`, or a pull request labelled `full-ci` always do.
-- **CI runs faster: a check already passing with these exact inputs is dropped from the matrix before any job for it starts** (a narinfo lookup against the binary cache, in the `changes` job; `workflow_dispatch` and `full-ci` still build everything), the slow `quick` job is now 4 parallel shards (`quick-1`..`quick-4`), and `ci.yml` gained a `merge_group` trigger so GitHub's merge queue can run it.
+- **CI runs faster: a check already passing with these exact inputs is dropped from the matrix before any job for it starts** (`nix-eval-jobs`, evaluating every check in parallel and checking its cache status against the binary cache, in the `changes` job; `workflow_dispatch` and `full-ci` still build everything), the slow `quick` job is now 4 parallel shards (`quick-1`..`quick-4`), and `ci.yml` gained a `merge_group` trigger so GitHub's merge queue can run it.
 - **Each DNS provider's code is now one feature folder:** `modules/core/dns/providers/<provider>/{contract,native,kubernetes}.nix`, instead of spread across `modules/core/dns/`, `modules/nixos/native/` and `modules/k8s/platform/dns/`. A pure move: nothing deployed changes.
 
 ### Fixes
