@@ -117,9 +117,9 @@ Each app's data is its volumes: on Kubernetes each one is the claim `<app>-<volu
 | App | Volume | Natively | On Kubernetes | Overrides | Moves |
 |---|---|---|---|---|---|
 | forgejo | `var-lib-forgejo` (10Gi) | `/var/lib/forgejo` | `/data` | claims: `var-lib-forgejo` → `persistence.claimName`; `var-lib-forgejo` owned by `1000:1000` on Kubernetes | yes |
-| immich | `var-cache-immich` (10Gi, not backed up) | `/var/cache/immich` |  | claims: `var-lib-immich` → `immich.persistence.library.existingClaim` | yes |
+| immich | `var-cache-immich` (10Gi, not backed up) | `/var/cache/immich` | `/var/cache/immich` | claims: `var-lib-immich` → `immich.persistence.library.existingClaim` | yes |
 |  | `var-lib-immich` (100Gi) | `/var/lib/immich` | `/data` |  |  |
-|  | `var-lib-postgresql` (10Gi) | `/var/lib/postgresql` |  |  |  |
+|  | `var-lib-postgresql` (10Gi) | `/var/lib/postgresql` | `/var/lib/postgresql` |  |  |
 | jellyfin | `cache` (2Gi, not backed up) | `/var/cache/jellyfin` | `/cache` |  | yes |
 |  | `var-lib-jellyfin` (10Gi) | `/var/lib/jellyfin` | `/config` |  |  |
 | nextcloud | `var-lib-nextcloud` (50Gi) | `/var/lib/nextcloud` | `/var/lib/nextcloud` | claims: `var-lib-nextcloud` → `persistence.existingClaim`; `var-lib-nextcloud` owned by `nextcloud:nextcloud` natively; `var-lib-nextcloud` leaves out `config/override.config.php`; converted (`var-lib-nextcloud`) | yes |
