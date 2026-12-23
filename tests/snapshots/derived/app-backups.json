@@ -312,6 +312,7 @@
       "__functor": "<function>"
     }
   },
+  "ssoProvider": "dex",
   "storageClass": "longhorn",
   "tls": {
     "defaultIssuer": "letsencrypt-prod",

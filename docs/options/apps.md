@@ -97,6 +97,9 @@ Single sign-on (OIDC) at https://auth.&lt;domain&gt;, VPN-only (docs: SSO). More
 <a id="sso.enable"></a>
 - **`sso.enable`**: Run single sign-on.
   <br>*boolean*, default `false`
+<a id="sso.provider"></a>
+- **`sso.provider`**: Which identity provider: Dex (automatic login over the VPN, Kubernetes only), the only one today. Switching is config only (docs/choices.md, Login). See modules/core/sso/.
+  <br>*value "dex" (singular enum)*, default `"dex"`
 
 
 <a id="statusPage"></a>

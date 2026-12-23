@@ -292,6 +292,7 @@
       "__functor": "<function>"
     }
   },
+  "ssoProvider": "dex",
   "storageClass": "longhorn",
   "tls": {
     "defaultIssuer": "homelab-ca",

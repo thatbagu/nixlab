@@ -244,6 +244,12 @@ in
     ];
     sources = [ "tests/unit/sso.nix" ];
   };
+  # The providers contract itself (core-dns's first assertion is
+  # registered the same way, under "core-dns").
+  sso-contract = {
+    definitions = interface [ "sso" ];
+    sources = [ "tests/unit/sso.nix" ];
+  };
   vm-catalog-1 = {
     definitions = catalog [
       "forgejo"

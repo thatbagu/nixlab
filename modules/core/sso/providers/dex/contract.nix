@@ -1,0 +1,32 @@
+# Dex (sso.provider = "dex", the default): the VPN pod's own OIDC
+# provider (kubernetes.nix), reachable only through Caddy, which vouches
+# for a VPN user by address (its authproxy connector) instead of a
+# password. No admin UI (its config is static YAML), no MFA or passkeys of
+# its own, and no runtime outside Kubernetes (it lives in the VPN pod):
+# capabilities, below, say so as data instead of nixlab asking whether a
+# provider "is Dex".
+{ lib }:
+
+{
+  title = "Dex";
+  capabilities = {
+    native = false;
+    mfa = false;
+    passkeys = false;
+    adminUi = false;
+  };
+  # https://auth.<domain>, the same URL Dex's own config
+  # (kubernetes.nix dexConfig) is built from (modules/vars/derived/
+  # features.nix sso.issuer).
+  issuer = derived: derived.sso.issuer;
+  # No forward-auth endpoint of its own: apps.<name>.auth (modules/k8s/
+  # apps/auth.nix) keeps the generic oauth2-proxy, a client of a public
+  # provider, in front of those apps instead.
+  forwardAuth = _: null;
+  # Who's signing in: the VPN's own peers (wireguardUsers), vouched for by
+  # address (core/vpn/'s Caddy; kubernetes.nix's caddyfile).
+  usersSource = "vpn";
+  # Its Kubernetes deployment, unapplied (kubernetes.nix's own args: vars,
+  # vpn, clients, dexSecrets, images).
+  kubernetesModule = import ./kubernetes.nix;
+}

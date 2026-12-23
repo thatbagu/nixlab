@@ -1,12 +1,15 @@
-# Single sign-on (sso.enable), in the VPN pod: Dex (OIDC provider) runs in
-# this pod, listening on localhost only: nothing but Caddy can reach it.
-# Caddy strips identity headers from every request and sets X-Remote-User
-# itself, only for requests from a known VPN address; Dex's authproxy
-# connector turns that into an OIDC login. Apps' server-side calls (token
-# exchange) reach Caddy through the wireguard-proxy Service and get no
-# identity. Who each VPN address signs in as (wireguardUsers.<name>.ssoUser)
-# is the VPN's (core/vpn/); here, Dex's config and container, Caddy's
-# single sign-on site, and the in-cluster route to it.
+# Dex (sso.provider = "dex", the default: modules/core/sso/providers/dex/
+# contract.nix), in the VPN pod: Dex (OIDC provider) runs in this pod,
+# listening on localhost only: nothing but Caddy can reach it. Caddy strips
+# identity headers from every request and sets X-Remote-User itself, only
+# for requests from a known VPN address; Dex's authproxy connector turns
+# that into an OIDC login. Apps' server-side calls (token exchange) reach
+# Caddy through the wireguard-proxy Service and get no identity. Who each
+# VPN address signs in as (wireguardUsers.<name>.ssoUser) is the VPN's
+# (core/vpn/); here, Dex's config and container, Caddy's single sign-on
+# site, and the in-cluster route to it. Imported by
+# modules/k8s/platform/vpn/default.nix (its `sso`), applied with the VPN's
+# own values, Dex's clients and its secrets.
 {
   lib,
   vars,

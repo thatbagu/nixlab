@@ -678,6 +678,12 @@ in
         };
     sso = section "Single sign-on (OIDC) at https://auth.<domain>, VPN-only (docs: SSO)." {
       enable = enable "Run single sign-on." false;
+      provider = mkOption {
+        # core/sso/'s providers.
+        type = types.enum (lib.attrNames nixlab.interfaces.modules.core-sso.providers);
+        default = "dex";
+        description = "Which identity provider: Dex (automatic login over the VPN, Kubernetes only), the only one today. Switching is config only (docs/choices.md, Login). See modules/core/sso/.";
+      };
       clients = mkOption {
         type = types.listOf (types.attrsOf types.anything);
         default = [ ];
