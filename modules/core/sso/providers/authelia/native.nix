@@ -98,15 +98,29 @@ let
     format = "yaml";
     key = "stringData/${name}";
   };
+  # Authelia itself opens these four directly (nixpkgs' services.authelia:
+  # sessionSecretFile, storageEncryptionKeyFile, jwtSecretFile,
+  # oidcHmacSecretFile are plain environment variables, not LoadCredential=
+  # - unlike oidcIssuerPrivateKeyFile, which it has none of here, the key
+  # being self-generated): sops-nix's default owner (root, mode 0400)
+  # isn't its own user (services.authelia.instances.${instance}.user),
+  # so they need it.
+  mainServiceSecret =
+    name:
+    secretKey name
+    // {
+      owner = config.services.authelia.instances.${instance}.user;
+      group = config.services.authelia.instances.${instance}.group;
+    };
 in
 {
   config = lib.mkIf here {
     sops.secrets = lib.mkIf (secretsDir != null) (
       {
-        nixlab-authelia-session-secret = secretKey "session-secret";
-        nixlab-authelia-storage-encryption-key = secretKey "storage-encryption-key";
-        nixlab-authelia-oidc-hmac-secret = secretKey "oidc-hmac-secret";
-        nixlab-authelia-reset-password-jwt-secret = secretKey "reset-password-jwt-secret";
+        nixlab-authelia-session-secret = mainServiceSecret "session-secret";
+        nixlab-authelia-storage-encryption-key = mainServiceSecret "storage-encryption-key";
+        nixlab-authelia-oidc-hmac-secret = mainServiceSecret "oidc-hmac-secret";
+        nixlab-authelia-reset-password-jwt-secret = mainServiceSecret "reset-password-jwt-secret";
       }
       // lib.listToAttrs (
         map (id: lib.nameValuePair (passwordSecret id) (secretKey "password-${id}")) identities
