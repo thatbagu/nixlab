@@ -10,6 +10,8 @@
   pkgs,
   expect,
   is,
+  baseVars,
+  typedVars,
 }:
 
 let
@@ -63,6 +65,27 @@ let
     in
     lib.filter (o: !lib.hasInfix o.name page) wanted;
   missing = lib.filterAttrs (_: ms: ms != [ ]) (lib.genAttrs (lib.attrNames catalog) missingOn);
+
+  # forgejo has its own meta.sso: leaving apps.forgejo.sso null, with
+  # sso.enable and Kubernetes (the lab's defaults), turns it on - a pure
+  # eval of modules/apps/catalog.nix (the module itself), not a render.
+  ssoApp = "forgejo";
+  ssoOverrides = {
+    apps.${ssoApp}.enable = true;
+    sso.enable = true;
+  };
+  ssoSettings =
+    (lib.findFirst (a: a.name == ssoApp) null
+      (import ../../modules/apps/catalog.nix {
+        inherit lib;
+        userVars = typedVars (lib.recursiveUpdate baseVars ssoOverrides);
+      }).kubernetesApps
+    ).settings;
+  # apps.<name>.sso is only in the module's settings once ssoOn says yes
+  # (modules/apps/catalog.nix's settingsOf): with it null, that's
+  # lib.defaultTo cat.commonDefaults.sso, the same constant
+  # catalog/_apps-page.nix's effectiveOf reads for the page's row.
+  moduleResolvesSsoTo = ssoSettings ? sso;
 in
 {
   apps-settings = expect "apps-settings" [
@@ -71,5 +94,9 @@ in
         toString (lib.mapAttrsToList (n: ms: "${n}: ${toString (map (o: o.name) ms)}") missing)
       }"
     )
+    (is (cat.commonDefaults.sso == moduleResolvesSsoTo)
+      "the sso resolver (lib/apps/common-defaults.nix, through cat.commonDefaults) returns the same value modules/apps/catalog.nix's own config evaluates apps.${ssoApp}.sso (left null) to"
+    )
+    (is (lib.hasInfix "(this app: `${lib.boolToString moduleResolvesSsoTo}`)" (pageOf ssoApp)) "docs/apps/${ssoApp}.md's sso row shows the resolved value next to its declared default")
   ];
 }
