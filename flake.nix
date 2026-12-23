@@ -202,7 +202,10 @@
           # catalog/_apps-page.nix both render from it): the same
           # handover and interfaces as the two outputs below, so its
           # catalog matches apps-doc's own.
-          nixlab = import ./lib { inherit (pkgs) lib handover interfaces; };
+          nixlab = import ./lib {
+            inherit (pkgs) lib;
+            inherit handover interfaces;
+          };
           optionsModel = import ./modules/vars/options-model.nix { inherit pkgs nixlab; };
         in
         {
