@@ -173,6 +173,7 @@ in
     sources = [
       "tests/unit/docs.nix"
       "catalog/_apps-page.nix"
+      "modules/vars/options-model.nix"
       "docs/apps/"
     ];
   };
@@ -181,6 +182,7 @@ in
     sources = [
       "tests/unit/docs.nix"
       "catalog/_apps-page.nix"
+      "modules/vars/options-model.nix"
     ];
   };
   # docs/SUMMARY.md: every catalog app's page is listed.
@@ -189,6 +191,19 @@ in
     sources = [
       "tests/unit/apps-summary.nix"
       "docs/SUMMARY.md"
+    ];
+  };
+  # docs/apps/<name>.md: every setting the entry has (the common ones that
+  # apply to it, and its own), not just the ones catalog/_apps-page.nix
+  # happens to render.
+  apps-settings = {
+    definitions = every;
+    sources = [
+      "tests/unit/apps-settings.nix"
+      "catalog/_apps-page.nix"
+      "modules/vars/options-model.nix"
+      "modules/vars/options.nix"
+      "docs/apps/"
     ];
   };
   # docs/credits.md: the flake inputs, pins/default.nix and every catalog
