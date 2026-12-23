@@ -29,7 +29,7 @@ let
   # (core/sso/'s contract.nix): nixlab asks the contract, never which
   # provider it is.
   provider = nixlab.core.sso.providers.${vars.ssoProvider};
-  providerForwardAuth = if vars.features.sso then provider.forwardAuth vars else null;
+  providerForwardAuth = if vars.features.sso then provider.forwardAuth vars nixlab.net else null;
   usingProvider = providerForwardAuth != null;
   on = apps != { } && vars.layers.ingress;
   native = apps != { } && !vars.kube && !usingProvider;

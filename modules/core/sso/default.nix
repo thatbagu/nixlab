@@ -27,10 +27,12 @@
 #                 deployment exists; mfa, passkeys: its own; adminUi: a
 #                 web UI to manage it)
 #   issuer        derived -> its OIDC issuer URL
-#   forwardAuth   derived -> its forward-auth endpoint for apps.<name>.auth
-#                 (modules/k8s/apps/auth.nix, modules/nixos/native/gateway),
-#                 or null: that stays the generic oauth2-proxy, a client of
-#                 a public provider, when a provider has none (Dex)
+#   forwardAuth   derived -> net (nixlab.net, its caller's own: this
+#                 contract loads before nixlab is built) -> its
+#                 forward-auth endpoint for apps.<name>.auth (modules/k8s/
+#                 apps/auth.nix, modules/nixos/native/gateway), or null:
+#                 that stays the generic oauth2-proxy, a client of a
+#                 public provider, when a provider has none (Dex)
 #   usersSource   where it gets who's signing in ("vpn": the VPN's own
 #                 peers, by identityOf - vouched for by address (Dex), or
 #                 with a password and a second factor of their own

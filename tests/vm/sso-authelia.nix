@@ -12,11 +12,21 @@
   mkVmTest,
   vmNode,
   ssoAutheliaVmOverrides,
+  authApps,
 }:
 
 let
   inherit (pkgs) lib;
-  lab = mkVmLab { overrides = ssoAutheliaVmOverrides; };
+  # The app behind the login (private.<domain>, auth = true) and the open
+  # one (public.<domain>): without it, the gateway never makes a
+  # private.<domain> listener (so no certificate for it either), and
+  # "with alice's session, the protected app answers" below has nothing to
+  # ask (the same extraAppModules as authVm/tests/vm/auth.nix, and the
+  # sso-authelia-vm snapshot variant, tests/labs/network.nix).
+  lab = mkVmLab {
+    overrides = ssoAutheliaVmOverrides;
+    extraAppModules = [ authApps ];
+  };
   ip = "192.168.1.193";
   domain = "yourdomain.example.com";
   authHost = "auth.${domain}";

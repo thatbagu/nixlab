@@ -19,6 +19,9 @@ let
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
   coreSso = import ../../modules/core/sso { inherit lib; };
   providerDirs = lib.attrNames (builtins.readDir ../../modules/core/sso/providers);
+  # forwardAuth's own `net` (nixlab.net, at its real call sites): tests/
+  # aren't scanned by no-cross-imports, so this is the direct import.
+  net = import ../../lib/network/net.nix { inherit lib; };
 in
 {
   # Single sign-on behind one interface (modules/core/sso): the providers
@@ -44,7 +47,7 @@ in
       !caps.native && !caps.mfa && !caps.passkeys && !caps.adminUi
     ) "Dex: no runtime outside Kubernetes, no MFA, no passkeys, no admin UI of its own")
     (is (
-      coreSso.providers.dex.forwardAuth null == null
+      coreSso.providers.dex.forwardAuth null null == null
     ) "Dex has no forward-auth endpoint: apps.<name>.auth keeps the generic oauth2-proxy")
     (is ((typedVars baseVars).sso.provider == "dex") "sso.provider defaults to \"dex\"")
     (is (
@@ -64,7 +67,7 @@ in
         coreSso.providers.authelia.forwardAuth {
           kube = true;
           namespaces.authelia = "authelia";
-        } == "http://authelia.authelia.svc.cluster.local/api/authz/forward-auth"
+        } net == "http://authelia.authelia.svc.cluster.local/api/authz/forward-auth"
       )
       "Authelia has its own forward-auth endpoint on Kubernetes: apps.<name>.auth uses it instead of oauth2-proxy"
     )
@@ -72,7 +75,7 @@ in
       coreSso.providers.authelia.forwardAuth {
         kube = false;
         namespaces.authelia = "authelia";
-      } == "http://127.0.0.1:9091/api/authz/forward-auth"
+      } net == "http://127.0.0.1:9091/api/authz/forward-auth"
     ) "...and natively, on its own node")
     (is (coreSso.providers.authelia.nativeModule != null) "Authelia has its own native deployment")
     (is (

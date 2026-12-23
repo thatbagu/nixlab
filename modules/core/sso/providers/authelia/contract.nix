@@ -14,11 +14,6 @@
 { lib }:
 
 let
-  # Pure, generic (no nixlab settings): imported directly, like other
-  # modules import lib/helpers themselves (modules/apps/catalog.nix)
-  # instead of through `nixlab`, which isn't built yet here
-  # (nixlab.interfaces, this file's own caller, loads before it).
-  net = import ../../../../../lib/network/net.nix { inherit lib; };
   # Authelia's own service, defined once: its name and namespace (from the
   # shared registry, modules/vars/derived/platform.nix namespaces, like
   # every other platform service's - not a literal here), the port it
@@ -50,9 +45,13 @@ in
   # Its own forward-auth endpoint (authelia.com/configuration/miscellaneous/
   # server-endpoints-authz): apps.<name>.auth (modules/k8s/apps/auth.nix,
   # modules/nixos/native/gateway) read this instead of keeping the generic
-  # oauth2-proxy, on whichever runtime is selected.
+  # oauth2-proxy, on whichever runtime is selected. `net` (lib/network/
+  # net.nix's serviceUrl) comes from the caller's own `nixlab` argument
+  # (nixlab.net): this file loads before nixlab is built (nixlab.interfaces,
+  # modules/interfaces.nix), so it can't reach lib/ itself
+  # (tests/unit/repo.nix no-cross-imports).
   forwardAuth =
-    derived:
+    derived: net:
     let
       s = service derived;
     in

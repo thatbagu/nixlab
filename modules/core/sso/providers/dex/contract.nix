@@ -22,7 +22,7 @@
   # No forward-auth endpoint of its own: apps.<name>.auth (modules/k8s/
   # apps/auth.nix) keeps the generic oauth2-proxy, a client of a public
   # provider, in front of those apps instead.
-  forwardAuth = _: null;
+  forwardAuth = _: _: null;
   # Who's signing in: the VPN's own peers (wireguardUsers), vouched for by
   # address (core/vpn/'s Caddy; kubernetes.nix's caddyfile).
   usersSource = "vpn";

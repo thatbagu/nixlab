@@ -117,7 +117,8 @@ let
   # the contract alone, never by provider name.
   loginTarget = (lib.findFirst (r: r.host == login.host) null routes).target;
   provider = nixlab.core.sso.providers.${derived.ssoProvider};
-  providerForwardAuth = if derived.features.sso then provider.forwardAuth derived else null;
+  providerForwardAuth =
+    if derived.features.sso then provider.forwardAuth derived nixlab.net else null;
   usingProvider = providerForwardAuth != null;
   # Caddy's forward_auth wants an upstream (host:port) and the path
   # separately: split the contract's own URL once.
