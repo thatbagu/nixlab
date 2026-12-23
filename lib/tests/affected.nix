@@ -27,11 +27,11 @@ let
     ];
 
   # A path no VM test cares about on its own: ci.yml's "changes" job
-  # already keeps docs/site/Markdown/license-only changes off the VM
-  # matrix entirely, so isFullRun never has to call one of these broad
-  # either (it would otherwise, being in no definition's sources).
-  ignorable =
-    f: lib.hasPrefix "docs/" f || lib.hasPrefix "site/" f || lib.hasSuffix ".md" f || f == "LICENSE";
+  # already keeps docs/Markdown/license-only changes off the VM matrix
+  # entirely (docs/ covers the website, under docs/site/), so isFullRun
+  # never has to call one of these broad either (it would otherwise,
+  # being in no definition's sources).
+  ignorable = f: lib.hasPrefix "docs/" f || lib.hasSuffix ".md" f || f == "LICENSE";
 
   # Paths whose change can reach further than lib.testIndex's sources see:
   # the flake itself, the shared library, the pins (lock.json changes

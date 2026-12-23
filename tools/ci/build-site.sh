@@ -1,6 +1,7 @@
-# Builds the website into <outdir>: the landing pages (site/) at its root and
-# the docs (mdBook) under docs/. Used by .github/workflows/docs.yml, which
-# deploys it, and by ci.yml's lint job, which checks its links and anchors.
+# Builds the website into <outdir>: the landing pages (docs/site/) at its
+# root and the docs (mdBook) under docs/. Used by .github/workflows/docs.yml,
+# which deploys it, and by ci.yml's lint job, which checks its links and
+# anchors.
 #
 #   tools/ci/build-site.sh <outdir> <version>
 #
@@ -22,9 +23,18 @@ here=$(cd "$(dirname "$0")" && pwd)
 nix shell nixpkgs#mdbook-mermaid -c mdbook-mermaid install docs >/dev/null
 nix shell nixpkgs#mdbook nixpkgs#mdbook-mermaid -c mdbook build docs -d "$out/docs"
 
-# Releases from before the website have no site/: the docs alone, with the
-# root sending you to them.
-if [ -d site ]; then
+# book.toml's src = "." makes mdBook copy every non-Markdown file under
+# docs/ into the output too, landing pages included: drop that duplicate,
+# the real copy (from wherever this checkout has them) goes to the root
+# below.
+rm -rf "$out/docs/site"
+
+# Releases from before the website have no site/ at all: the docs alone,
+# with the root sending you to them. The landing pages moved from site/ to
+# docs/site/; an older release's checkout still has them at the old site/.
+if [ -d docs/site ]; then
+  cp -r docs/site/. "$out/"
+elif [ -d site ]; then
   cp -r site/. "$out/"
 else
   printf '<!doctype html><meta http-equiv="refresh" content="0; url=docs/">\n' > "$out/index.html"
