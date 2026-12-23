@@ -106,6 +106,7 @@ Without the privilege to make mount namespaces, systemd can't apply these unit s
 |---|---|---|---|---|---|
 | <a id="app-vaultwarden"></a>[Vaultwarden](./apps/vaultwarden.md) | Password manager, compatible with the Bitwarden apps. | native, kubernetes (image) | vpn | yes |  |
 
+
 Each app has its own page, linked from the table above: how to turn it on, getting started, its own settings, the settings every app has (with its own values) and its data.
 
 ## Data and switching
