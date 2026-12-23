@@ -108,21 +108,18 @@ let
         lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir gitopsEnginesDir))
       );
 
-  # Every network stack (./backends/network/<stack>.nix, the same file
-  # list as network/default.nix's own `stacks`) that has its own nixidy
-  # app (<stack>-app.nix, e.g. cilium-app.nix: not every stack needs one).
-  networkStacksDir = ./backends/network;
-  networkStackNames = map (lib.removeSuffix ".nix") (
-    lib.attrNames (
-      lib.filterAttrs (
-        name: type: type == "regular" && name != "default.nix" && !(lib.hasSuffix "-app.nix" name)
-      ) (builtins.readDir networkStacksDir)
-    )
+  # Every network stack (./backends/network/stacks/<stack>/, the same
+  # folders as network/default.nix's own `stacks`) that has its own
+  # nixidy app (stacks/<stack>/<stack>-app.nix, e.g. cilium-app.nix: not
+  # every stack needs one).
+  networkStacksDir = ./backends/network/stacks;
+  networkStackNames = lib.attrNames (
+    lib.filterAttrs (_: type: type == "directory") (builtins.readDir networkStacksDir)
   );
   networkAppImports = lib.concatMap (
     s:
-    lib.optional (builtins.pathExists (networkStacksDir + "/${s}-app.nix")) (
-      networkStacksDir + "/${s}-app.nix"
+    lib.optional (builtins.pathExists (networkStacksDir + "/${s}/${s}-app.nix")) (
+      networkStacksDir + "/${s}/${s}-app.nix"
     )
   ) networkStackNames;
 in

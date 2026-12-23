@@ -1,5 +1,5 @@
 # The connections isolation refuses, with Cilium as the pod network and
-# monitoring on: the agents' metrics on (network/cilium-app.nix), scraped by
+# monitoring on: the agents' metrics on (network/stacks/cilium/cilium-app.nix), scraped by
 # both flavors, the node's firewall letting Prometheus reach them, and
 # NetworkPolicyDrops (modules/core/monitoring/rules-isolation.nix, promtool).
 # Nothing of it with flannel or without monitoring.

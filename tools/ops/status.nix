@@ -84,7 +84,7 @@ let
   # hour, kube-router's log read by ulogd (modules/nixos/cluster/
   # isolation-drops.nix; not refusals: kube-router's per-policy notes).
   # Cilium, with monitoring: since its agent started, the agent's metrics
-  # (network/cilium-app.nix); nothing if they don't answer.
+  # (network/stacks/cilium/cilium-app.nix); nothing if they don't answer.
   inherit (vars._nixlab) derived;
   cilium = derived.networkStack == "cilium";
   dropsCommand =

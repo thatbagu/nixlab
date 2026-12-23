@@ -117,7 +117,7 @@ in
           (check (
             !(cilium && d.layers.metallb)
           ) "network.stack = \"cilium\": leave metallb off (Cilium gives services their addresses)")
-          # Cilium hands out services' addresses from metallbPool (cilium-app.nix):
+          # Cilium hands out services' addresses from metallbPool (stacks/cilium/cilium-app.nix):
           # without one, no service gets an address. On one machine they are the
           # node's own address, which only k3s' load balancer (flannel's) serves.
           (check (!(cilium && d.single))
