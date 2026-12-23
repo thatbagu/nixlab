@@ -90,6 +90,41 @@ let
         )
       )
       (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dnsProvidersDir)));
+
+  # Every GitOps engine (./backends/gitops/<engine>/) that has an app.nix
+  # controller module (each self-gated: backends/gitops/default.nix):
+  # lexically sorted, so backends/gitops/ is the one place a new engine
+  # needs its controller added.
+  gitopsEnginesDir = ./backends/gitops;
+  gitopsAppImports =
+    lib.concatMap
+      (
+        e:
+        lib.optional (builtins.pathExists (gitopsEnginesDir + "/${e}/app.nix")) (
+          gitopsEnginesDir + "/${e}/app.nix"
+        )
+      )
+      (
+        lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir gitopsEnginesDir))
+      );
+
+  # Every network stack (./backends/network/<stack>.nix, the same file
+  # list as network/default.nix's own `stacks`) that has its own nixidy
+  # app (<stack>-app.nix, e.g. cilium-app.nix: not every stack needs one).
+  networkStacksDir = ./backends/network;
+  networkStackNames = map (lib.removeSuffix ".nix") (
+    lib.attrNames (
+      lib.filterAttrs (
+        name: type: type == "regular" && name != "default.nix" && !(lib.hasSuffix "-app.nix" name)
+      ) (builtins.readDir networkStacksDir)
+    )
+  );
+  networkAppImports = lib.concatMap (
+    s:
+    lib.optional (builtins.pathExists (networkStacksDir + "/${s}-app.nix")) (
+      networkStacksDir + "/${s}-app.nix"
+    )
+  ) networkStackNames;
 in
 
 # nixidy environment for the homelab cluster. Each module defines its own
@@ -105,11 +140,14 @@ in
     (lib.throwIf (unfinished != [ ]) (lib.concatStringsSep "\n" unfinished) { })
     # The shared nixlab.* options (healthchecks).
     ./interface.nix
-    # The GitOps engines' controllers (each self-gated: backends/gitops/default.nix).
-    ./backends/gitops/argocd/app.nix
-    ./backends/gitops/flux/app.nix
+  ]
+  # The GitOps engines' controllers (each self-gated: backends/gitops/default.nix).
+  ++ gitopsAppImports
+  ++ [
     ./platform/core/longhorn.nix
-    ./backends/network/cilium-app.nix
+  ]
+  ++ networkAppImports
+  ++ [
     ./native-apps.nix
     ./handover.nix
     # Isolation completed with the whole render (allowFrom by app, calls,

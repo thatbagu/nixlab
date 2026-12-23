@@ -14,6 +14,31 @@
 }:
 
 {
+  # modules/k8s/backends/network/default.nix derives `stacks` from the
+  # files here (builtins.readDir): default.nix itself and a stack's own
+  # <stack>-app.nix (e.g. cilium-app.nix) aren't stacks. network.stack's
+  # enum (modules/vars/options.nix) is those same stacks. Read
+  # independently here (not the module's own derivation) so a file added
+  # without a stack wired up (or the reverse) fails this, not just
+  # silently working.
+  stacks =
+    let
+      networkDir = ../../modules/k8s/backends/network;
+      network = import networkDir { inherit lib; };
+      stackNames = map (lib.removeSuffix ".nix") (
+        lib.attrNames (
+          lib.filterAttrs (
+            name: type: type == "regular" && name != "default.nix" && !(lib.hasSuffix "-app.nix" name)
+          ) (builtins.readDir networkDir)
+        )
+      );
+    in
+    expect "stacks" [
+      (is (lib.attrNames network.stacks == lib.sort lib.lessThan stackNames)
+        "network.stacks' keys are exactly backends/network/'s stack files (minus default.nix and *-app.nix), lexically sorted"
+      )
+    ];
+
   # Several masters, and nodes found by address rather than mDNS.
   ha =
     let

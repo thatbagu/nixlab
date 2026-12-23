@@ -445,10 +445,8 @@ in
         description = "A GitOps controller deploys from the rendered branch. Off: k3s applies nixlab's manifests itself.";
       };
       engine = mkOption {
-        type = types.enum [
-          "argocd"
-          "flux"
-        ];
+        # k8s/backends/gitops's engines.
+        type = types.enum (lib.attrNames nixlab.interfaces.modules.gitops.engines);
         default = "argocd";
         description = "The GitOps controller: Argo CD (with its web UI) or Flux (lighter, no UI).";
       };
@@ -504,10 +502,8 @@ in
     };
     network = section "The pod network and how services get LAN addresses." {
       stack = mkOption {
-        type = types.enum [
-          "flannel"
-          "cilium"
-        ];
+        # k8s/backends/network's stacks.
+        type = types.enum (lib.attrNames nixlab.interfaces.modules.network.stacks);
         default = "flannel";
         description = "The network stack: flannel with MetalLB, or Cilium (eBPF: replaces kube-proxy, enforces network policy, gives services their addresses itself; needs the first master's address). See modules/k8s/backends/network/.";
       };
