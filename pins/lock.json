@@ -264,10 +264,6 @@
       "hash": "sha256-ksARi4ayLXuZhBj4IwxEUFgSvtr0YflUqJb5o2o/+eY=",
       "image": "quay.io/frrouting/frr:10.6.2"
     },
-    "sha256:91dc91ddd413bf461c283204558f8f21839851e9824799075a7ceff7c77eea40": {
-      "hash": "sha256-0CYHbyO4MgCwmr2vpaIurQhweK8IkiM61uiWIrJFumM=",
-      "image": "docker.io/pihole/pihole:2025.11.1"
-    },
     "sha256:92da6b0a45c52903fc4a4eed2e7274fd89ff3ef05f501299d9df810c804cc59b": {
       "hash": "sha256-IhKm4n2GE+Cjrqm2mTJW9ST5oxPld/3CS4Y8iCSxEEk=",
       "image": "docker.io/library/nextcloud:33.0.3-apache"
@@ -347,6 +343,10 @@
     "sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e": {
       "hash": "sha256-d4NSAW9A+0HALN14HT+nhqVzQclmu5iMvYUigS2N5wg=",
       "image": "docker.io/library/alpine:3.25"
+    },
+    "sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026": {
+      "hash": "sha256-AV5deGUL8+nkX6p8VwBQIB3sRiT1SjXN6Mffv0MMXAw=",
+      "image": "docker.io/pihole/pihole:2026.12.0"
     },
     "sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb": {
       "hash": "sha256-Ycthe6008IXAIQwftmCthjvlUrjKswL0rK61xxxqnuY=",
@@ -2044,7 +2044,7 @@
       "cert-manager-startupapicheck": "quay.io/jetstack/cert-manager-startupapicheck:v1.22.0@sha256:311055fc234654f6a1fa2d2ab3056e4e50c78bd5bad8874122da53ff19cb151b",
       "cert-manager-webhook": "quay.io/jetstack/cert-manager-webhook:v1.22.0@sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b",
       "external-dns": "registry.k8s.io/external-dns/external-dns:v0.24.0@sha256:a80a146d2540fa138565e404f0625157271071a06093021f27ae19d8316d10f9",
-      "pihole": "docker.io/pihole/pihole:2025.11.1@sha256:91dc91ddd413bf461c283204558f8f21839851e9824799075a7ceff7c77eea40",
+      "pihole": "docker.io/pihole/pihole:2026.12.0@sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026",
       "traefik": "docker.io/library/traefik:v3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
       "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"

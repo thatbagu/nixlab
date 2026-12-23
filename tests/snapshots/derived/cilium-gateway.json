@@ -310,7 +310,7 @@
   },
   "upstreamDns": "192.168.1.1",
   "versions": {
-    "pihole": "2025.11.1"
+    "pihole": "2026.12.0"
   },
   "vpn": {
     "address": {
