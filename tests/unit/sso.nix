@@ -61,16 +61,29 @@ in
     ) "Authelia: the VPN's own users, standalone (not the VPN pod's own)")
     (is
       (
-        coreSso.providers.authelia.forwardAuth { kube = true; }
-        == "http://authelia.authelia.svc.cluster.local/api/authz/forward-auth"
+        coreSso.providers.authelia.forwardAuth {
+          kube = true;
+          namespaces.authelia = "authelia";
+        } == "http://authelia.authelia.svc.cluster.local/api/authz/forward-auth"
       )
       "Authelia has its own forward-auth endpoint on Kubernetes: apps.<name>.auth uses it instead of oauth2-proxy"
     )
     (is (
-      coreSso.providers.authelia.forwardAuth { kube = false; }
-      == "http://127.0.0.1:9091/api/authz/forward-auth"
+      coreSso.providers.authelia.forwardAuth {
+        kube = false;
+        namespaces.authelia = "authelia";
+      } == "http://127.0.0.1:9091/api/authz/forward-auth"
     ) "...and natively, on its own node")
     (is (coreSso.providers.authelia.nativeModule != null) "Authelia has its own native deployment")
+    (is (
+      coreSso.providers.dex.requires { } == [
+        "vpn"
+        "certManager"
+      ]
+    ) "Dex: sso.enable needs vpn and certManager (it's the VPN pod's own, behind its certificate)")
+    (is (
+      coreSso.providers.authelia.requires { } == [ ]
+    ) "Authelia: sso.enable needs neither (its users are data, its own TLS)")
   ];
 
   # Single sign-on.

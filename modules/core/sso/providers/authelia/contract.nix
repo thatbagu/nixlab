@@ -13,8 +13,31 @@
 # services.authelia.instances (native).
 { lib }:
 
+let
+  # Pure, generic (no nixlab settings): imported directly, like other
+  # modules import lib/helpers themselves (modules/apps/catalog.nix)
+  # instead of through `nixlab`, which isn't built yet here
+  # (nixlab.interfaces, this file's own caller, loads before it).
+  net = import ../../../../../lib/network/net.nix { inherit lib; };
+  # Authelia's own service, defined once: its name and namespace (from the
+  # shared registry, modules/vars/derived/platform.nix namespaces, like
+  # every other platform service's - not a literal here), the port it
+  # listens on itself (kubernetes.nix's server.address and nixlab.webApp's
+  # container port; native.nix's server.address) and its forward-auth
+  # endpoint's path (authelia.com/configuration/miscellaneous/
+  # server-endpoints-authz). forwardAuth below, kubernetes.nix and
+  # native.nix all call `service` (this file) instead of each typing
+  # "authelia", 9091 or the path again.
+  service = derived: {
+    name = "authelia";
+    namespace = derived.namespaces.authelia;
+    port = 9091;
+    forwardAuthPath = "/api/authz/forward-auth";
+  };
+in
 {
   title = "Authelia";
+  inherit service;
   capabilities = {
     native = true;
     mfa = true;
@@ -30,10 +53,16 @@
   # oauth2-proxy, on whichever runtime is selected.
   forwardAuth =
     derived:
+    let
+      s = service derived;
+    in
     if derived.kube then
-      "http://authelia.authelia.svc.cluster.local/api/authz/forward-auth"
+      net.serviceUrl {
+        inherit (s) name namespace;
+        path = s.forwardAuthPath;
+      }
     else
-      "http://127.0.0.1:9091/api/authz/forward-auth";
+      "http://127.0.0.1:${toString s.port}${s.forwardAuthPath}";
   # Who's signing in: the VPN's own peers (wireguardUsers), the same identity
   # Dex would vouch for (identityOf) - here, with a password and a second
   # factor of their own, instead of vouching by address.
@@ -49,4 +78,11 @@
   # Its native deployment, unapplied (a NixOS module, self-gated:
   # native.nix) - capabilities.native: true, unlike Dex's.
   nativeModule = import ./native.nix;
+  # sso.enable needs none of these (modules/vars/derived/assertions.nix):
+  # unlike Dex, Authelia isn't the VPN pod's own (wireguardUsers is only
+  # its users' identities, read as data, not a live VPN) and its own TLS
+  # is cert-manager's listener certificate on Kubernetes (optional: its
+  # route still works, over HTTP, without one) or the native gateway's own
+  # (native.nix, Caddy's internal CA) - never a hard requirement.
+  requires = _: [ ];
 }

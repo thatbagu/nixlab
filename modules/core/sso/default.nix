@@ -50,6 +50,12 @@
 #   nativeModule  its native deployment, unapplied: a NixOS module
 #                 (self-gated, like a DNS provider's native.nix), or null
 #                 without capabilities.native
+#   requires      derived -> what sso.enable needs on (modules/vars/
+#                 derived/assertions.nix: layer names, as `need` checks
+#                 them), the provider's own: Dex is the VPN pod's own,
+#                 behind its certificate (vpn, certManager); Authelia
+#                 needs neither (its users are data, its own TLS - the
+#                 native gateway's, or optional on Kubernetes)
 #
 # OIDC clients (who an app is, to the provider) are never a provider's own
 # business: every catalog entry with `meta.sso` and the platform's own web
@@ -74,6 +80,7 @@ rec {
     "standalone"
     "kubernetesModule"
     "nativeModule"
+    "requires"
   ];
   # Every provider declares every one of these (a test checks it).
   capabilities = [

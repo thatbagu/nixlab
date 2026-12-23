@@ -34,4 +34,11 @@
   kubernetesModule = import ./kubernetes.nix;
   # No runtime outside Kubernetes (capabilities.native: false above).
   nativeModule = null;
+  # sso.enable needs these on (modules/vars/derived/assertions.nix): Dex is
+  # the VPN pod's own (vpn.enable), reachable only through Caddy's
+  # certificate (certManager.enable; caddy.nix's sso-tls).
+  requires = _: [
+    "vpn"
+    "certManager"
+  ];
 }
