@@ -22,6 +22,9 @@
 }:
 
 let
+  # Its own port: defined once (contract.nix's `service`), not typed again
+  # here.
+  service = (import ./contract.nix { inherit lib; }).service derived;
   here =
     derived.core.gateway.node == hostname && derived.ssoProvider == "authelia" && derived.features.sso;
   host = derived.sso.host;
@@ -161,7 +164,7 @@ in
       enable = true;
       settings = {
         theme = "light";
-        server.address = "tcp://127.0.0.1:9091";
+        server.address = "tcp://127.0.0.1:${toString service.port}";
         log.level = "info";
         telemetry.metrics.enabled = false;
         authentication_backend.file = {

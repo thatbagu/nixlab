@@ -106,6 +106,10 @@ in
       telegramProxy = "telegram-proxy";
       statusPage = "status";
       monitoring = "monitoring";
+      # Authelia (core/sso/providers/authelia/, contract.nix standalone =
+      # true): its own, not "-system" (nixlab.webApp's default for a
+      # standalone app, namespace = name - unlike the core services above).
+      authelia = "authelia";
     };
     core = lib.genAttrs coreServices (
       service:

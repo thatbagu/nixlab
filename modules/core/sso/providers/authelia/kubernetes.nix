@@ -33,8 +33,15 @@
 let
   inherit (nixlab) images;
   on = vars.features.sso && vars.ssoProvider == "authelia";
-  name = "authelia";
+  # Its name, namespace and own port: defined once (contract.nix's
+  # `service`), not typed again here.
+  service = (import ./contract.nix { inherit lib; }).service vars;
+  inherit (service) name namespace port;
   host = vars.sso.host; # auth.<domain>: the same Dex would use
+  # The static configuration's own ConfigMap (configuration.yml, below):
+  # its name, so the volume that mounts it and the resource that creates
+  # it (extraResources) can't drift apart.
+  configMapName = "${name}-config";
 
   # "alice" -> "ALICE"; "sso-forgejo" -> "SSO_FORGEJO" (an env var's name).
   envName = id: lib.toUpper (builtins.replaceStrings [ "-" "." ] [ "_" "_" ] id);
@@ -117,7 +124,7 @@ let
   # inlined.
   staticConfig = builtins.toJSON {
     theme = "light";
-    server.address = "tcp://0.0.0.0:9091";
+    server.address = "tcp://0.0.0.0:${toString port}";
     log.level = "info";
     telemetry.metrics.enabled = false;
     authentication_backend.file = {
@@ -185,7 +192,7 @@ let
       map (id: {
         name = "RAW_PASSWORD_${envName id}";
         valueFrom.secretKeyRef = {
-          name = "authelia";
+          inherit name;
           key = passwordKey id;
         };
       }) identities
@@ -211,16 +218,15 @@ in
 {
   config = lib.mkIf on (
     nixlab.webApp {
-      inherit name host;
+      inherit name host port;
       image = images.authelia;
-      port = 9091;
       healthcheck = "/api/health";
       storage."/data" = "1Gi";
       initContainers = [ configInit ];
       extraVolumes = [
         {
           name = "config";
-          configMap.name = "authelia-config";
+          configMap.name = configMapName;
         }
         {
           name = "generated";
@@ -228,7 +234,7 @@ in
         }
         {
           name = "secrets";
-          secret.secretName = "authelia";
+          secret.secretName = name;
         }
       ];
       extraMounts = [
@@ -265,10 +271,10 @@ in
         AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET_FILE = "/secrets/oidc-hmac-secret";
         AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE = "/secrets/reset-password-jwt-secret";
       };
-      # Every secret Authelia needs, in one Secret ("authelia"): the four
+      # Every secret Authelia needs, in one Secret (its own name): the four
       # above, read as files, and each user's password (hashed by the
       # init container, never stored as it is).
-      secrets.authelia = {
+      secrets.${name} = {
         session-secret.generate = 32;
         storage-encryption-key.generate = 32;
         oidc-hmac-secret.generate = 32;
@@ -280,8 +286,8 @@ in
           apiVersion = "v1";
           kind = "ConfigMap";
           metadata = {
-            inherit name;
-            namespace = name;
+            name = configMapName;
+            inherit namespace;
           };
           data."configuration.yml" = staticConfig;
         }

@@ -144,7 +144,16 @@ mkVmTest {
   onFailure = [
     "${k} -n authelia logs deploy/authelia --tail=60"
     "${k} -n authelia get pods -o wide"
+    "${k} -n authelia describe pod -l app.kubernetes.io/name=authelia | tail -40"
     "${k} -n gateway-system logs deploy/traefik --tail=20"
     "${k} -n private get middleware,httproute -o yaml | head -60"
+    # Why the gateway's certificates (auth.<domain>, private.<domain>)
+    # never become Ready: cert-manager's own objects and events.
+    "${k} get certificate,certificaterequest,order,challenge -A -o wide"
+    "${k} -n gateway-system describe certificate ${listener authHost}"
+    "${k} -n gateway-system describe certificate ${listener "private.${domain}"}"
+    "${k} -n dns-system get pods -o wide"
+    "${k} -n dns-system logs deploy/cert-manager --tail=40"
+    "${k} -n gateway-system get gateway nixlab -o yaml"
   ];
 }
