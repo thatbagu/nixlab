@@ -53,28 +53,30 @@ let
     kubernetes = "/data";
   };
   # Its machine-learning half's model cache: rebuilt from the internet if
-  # it's lost, so natively it's kept but not backed up; on Kubernetes it's
-  # left to the chart's own machine-learning pod (an emptyDir), so nixlab
-  # makes no claim for it there either - the simplest way to leave it out
-  # of backups on both sides.
+  # it's lost, so kept but not backed up. As a NixOS image (the default
+  # Kubernetes side), the same local path either way: a real claim, like
+  # catalog/nextcloud.nix's volumes with its own nativeOnly. Only its
+  # (opt-in) chart leaves it to its own machine-learning pod's emptyDir
+  # instead (kubernetes = null there: no claim of nixlab's for it).
   modelCache = {
     size = "10Gi";
     native = "/var/cache/immich";
-    kubernetes = null;
     backup = false;
   };
-  # Its PostgreSQL, with the VectorChord vector extension, native only:
-  # natively nixpkgs' own services.postgresql (its extensions below); on
-  # Kubernetes nixlab.database, next to the chart, with its own image
-  # (images.immich-postgres: PostgreSQL built with VectorChord, which the
-  # platform's plain images.postgres isn't). A live-files backup
-  # (crash-consistent), not a pg_dump like catalog/nextcloud.nix's: this
-  # database holds metadata Immich can rebuild (faces, thumbnails), not
-  # Nextcloud's only copy of users' files, so the simpler backup is enough.
+  # Its PostgreSQL, with the VectorChord vector extension: natively, and
+  # as a NixOS image, nixpkgs' own services.postgresql (its extensions
+  # below), the same local path either way, so it's carried the same as
+  # any other volume there. Only its (opt-in) chart keeps it elsewhere
+  # (nixlab.database, next to the chart, with its own image:
+  # images.immich-postgres, PostgreSQL built with VectorChord, which the
+  # platform's plain images.postgres isn't; kubernetes = null here, like
+  # modelCache's). A live-files backup (crash-consistent), not a pg_dump
+  # like catalog/nextcloud.nix's: this database holds metadata Immich can
+  # rebuild (faces, thumbnails), not Nextcloud's only copy of users'
+  # files, so the simpler backup is enough.
   database = {
     size = "10Gi";
     native = "/var/lib/postgresql";
-    kubernetes = null;
   };
 
   # Single sign-on: made through Immich's own API (it has no config
@@ -181,11 +183,20 @@ in
       '';
     };
   };
-  volumes = app: {
-    var-lib-immich = library app;
-    var-cache-immich = modelCache;
-    var-lib-postgresql = database;
-  };
+  # On its (opt-in) chart, its model cache and its database aren't at
+  # these local paths at all (catalog/nextcloud.nix's chart/nativeOnly is
+  # the same idea): no claim of nixlab's for either there.
+  volumes =
+    app:
+    let
+      chart = (app.kubernetesSide or "nixosImage") == "chart";
+      nativeOnly = lib.optionalAttrs chart { kubernetes = null; };
+    in
+    {
+      var-lib-immich = library app;
+      var-cache-immich = modelCache // nativeOnly;
+      var-lib-postgresql = database // nativeOnly;
+    };
   native = {
     inherit port;
     unit = "immich-server";
