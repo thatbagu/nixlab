@@ -16,11 +16,21 @@
 # A test checks every stack provides all of it.
 { lib }:
 
+let
+  # Every stack is a file here today (<stack>.nix; PR plan step 6 moves
+  # them into stacks/<stack>/): default.nix itself and a stack's own
+  # nixidy app (<stack>-app.nix, e.g. cilium-app.nix, imported separately
+  # by modules/k8s/nixidy.nix) aren't stacks, so network.stack's enum
+  # (modules/vars/options.nix) is derived from the rest - the one place a
+  # new stack needs its file added.
+  stackFiles = lib.filterAttrs (
+    name: type: type == "regular" && name != "default.nix" && !(lib.hasSuffix "-app.nix" name)
+  ) (builtins.readDir ./.);
+in
 rec {
-  stacks = {
-    flannel = import ./flannel.nix { inherit lib; };
-    cilium = import ./cilium.nix { inherit lib; };
-  };
+  stacks = lib.genAttrs (map (lib.removeSuffix ".nix") (lib.attrNames stackFiles)) (
+    s: import (./. + "/${s}.nix") { inherit lib; }
+  );
   interface = [
     "name"
     "k3sDisable"

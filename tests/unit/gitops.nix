@@ -14,6 +14,31 @@
 }:
 
 {
+  # modules/k8s/backends/gitops/default.nix derives `engines` from
+  # <engine>/ folders (builtins.readDir), the same pattern core/dns/
+  # derives its `providers` from; gitops.engine's enum (modules/vars/
+  # options.nix) is those same engines. Read independently here (not the
+  # module's own derivation) so a folder added without an engine wired up
+  # (or the reverse) fails this, not just silently working.
+  engines =
+    let
+      gitops = import ../../modules/k8s/backends/gitops { inherit lib; };
+      engineFolders = lib.attrNames (
+        lib.filterAttrs (_: type: type == "directory") (builtins.readDir ../../modules/k8s/backends/gitops)
+      );
+    in
+    expect "engines" [
+      (is (
+        lib.attrNames gitops.engines == lib.sort lib.lessThan engineFolders
+      ) "gitops.engines' keys are exactly backends/gitops/'s engine folders, lexically sorted")
+      (is
+        (lib.all (e: builtins.pathExists (../../modules/k8s/backends/gitops + "/${e}/app.nix")) (
+          lib.attrNames gitops.engines
+        ))
+        "every engine has its own app.nix controller module, imported by modules/k8s/nixidy.nix's readDir-derived list"
+      )
+    ];
+
   # Flux (gitops.engine = "flux"): flux-apps/ in the render.
   flux =
     let
