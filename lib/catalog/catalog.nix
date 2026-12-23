@@ -230,6 +230,18 @@ rec {
     else
       "kubernetes";
 
+  # What apps.<name>'s settings become when null (lib/apps/common-defaults.nix,
+  # also read by modules/apps/catalog.nix and lib/apps/isolation.nix, so they
+  # can never disagree), plus node, whose resolution needs runtimesOf above:
+  # the first master, for an app that only ever runs natively (no
+  # "kubernetes" in runtimesOf, so its runtime is always "native", whatever
+  # kubernetes.enable and apps.<name>.runtime say); left to the scheduler
+  # otherwise (Kubernetes places it, or you pin it). Read by
+  # catalog/_apps-page.nix for its pages' "Settings every app has".
+  commonDefaults = (import ../apps/common-defaults.nix) // {
+    nodeOf = e: firstMaster: if lib.elem "kubernetes" (runtimesOf e) then null else firstMaster;
+  };
+
   # An app's NixOS module: the catalog's settings, yours (apps.<name>.native)
   # over them: natively, and on Kubernetes in its NixOS image.
   # native.extra (optional): a NixOS module of the app's own (e.g. a helper
