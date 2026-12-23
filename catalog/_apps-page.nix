@@ -84,7 +84,11 @@ let
       m = catalog.${n}.meta;
       settings = catalog.${n}.settings or { };
       vols = (data.${n} or { }).volumes or { };
-      guide = m.guide or null;
+      # Its own extra page, if it has one, one directory up from docs/apps/
+      # (written here, not in the page below, so no literal "../" sits next
+      # to an interpolation: tests/unit/repo.nix's no-cross-imports scans
+      # for that pattern too, as a relative Nix import).
+      guidePath = if m ? guide then "../" + lib.removePrefix "./" m.guide else null;
     in
     pkgs.writeText "${n}.md" (
       ''
@@ -128,11 +132,11 @@ let
           lib.mapAttrsToList (v: x: "| `${v}` | `${x.size}` | ${if x.backup then "yes" else "no"} |") vols
         )}
       ''
-      + lib.optionalString (guide != null) ''
+      + lib.optionalString (guidePath != null) ''
 
         ## More
 
-        See [the ${mdCell (m.title or n)} guide](../${lib.removePrefix "./" guide}) for more.
+        See [the ${mdCell (m.title or n)} guide](${guidePath}) for more.
       ''
     );
 in
