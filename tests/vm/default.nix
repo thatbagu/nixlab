@@ -219,6 +219,12 @@ in
   # admin account, a restart. A fresh install, no runtime switch
   # (tests/vm/catalog-nextcloud-chart.nix).
   vm-catalog-nextcloud-chart = callTest ./catalog-nextcloud-chart.nix { };
+  # The catalog's Immich natively: up through the gateway, its admin
+  # account, uploading one photo through its own API, a restart. No
+  # runtime switch (its database isn't carried between runtimes yet:
+  # catalog/handover/immich.nix, move.enable = false), unlike this
+  # group's other members (tests/vm/catalog-immich.nix).
+  vm-catalog-immich = callTest ./catalog-immich.nix { };
   # Nextcloud native -> its chart on Kubernetes -> native, with data (a file
   # over WebDAV, an account made with occ, the admin login): its files
   # converted, its database dumped and loaded by its hooks

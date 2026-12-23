@@ -6,6 +6,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### New
+- **Immich in the catalog** (`apps.immich.enable = true`): back up and browse your photos and videos, with face recognition and search, natively (nixpkgs' module, PostgreSQL with the VectorChord vector extension) and on Kubernetes (its official images and the official `immich-app/immich-charts` chart, with its own PostgreSQL and the chart's own Valkey).
+
 ### Docs
 - **How It Works, Staying Up to Date and Architecture rewritten to the style guide**, and checked against today's `main`: Architecture's DNS section now covers all four DNS providers and the `modules/core/dns/providers/` layout, its VPN section the single sign-on provider contract (`modules/core/sso/`, Dex today) in place of the old `sso.nix` file, and the rest split into shorter sentences and tables.
 - **Shorter sentences, and "Writing a Catalog Entry" is now five pages.** `docs/adding-charts.md` was rewritten to the style guide (short sentences, lists instead of colon chains, reason before detail). `docs/catalog-entries.md` is now a short overview that links to [Writing an Entry](https://nixlab.sh/docs/catalog-entries-writing.html), [Volumes and Data](https://nixlab.sh/docs/catalog-entries-volumes.html), [Switching Runtimes](https://nixlab.sh/docs/catalog-entries-switching.html), [Versions and Updates](https://nixlab.sh/docs/catalog-entries-versions.html) and [Testing an Entry](https://nixlab.sh/docs/catalog-entries-testing.html); its old anchors still resolve, redirecting onward.
