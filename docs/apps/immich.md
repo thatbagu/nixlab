@@ -17,12 +17,13 @@ apps.immich.enable = true;
 2. Sign in as `nixlab` (email `admin@immich.local`): get its password with `nixlab secrets get immich_admin_account_password`. With single sign-on, use its OIDC login instead.
 3. Add your photos and videos from its own apps, or upload them through its web client: nixlab doesn't import a library itself, only runs it.
 
-- Its runtime can't be switched yet: its database isn't carried between native and Kubernetes (catalog/handover/immich.nix).
+- Its Kubernetes side is a NixOS image by default; the official chart is opt-in (`apps.immich.kubernetesSide = "chart";`), because switching to or from it doesn't carry its database yet (catalog/handover/immich.nix).
 
 ## Its own settings
 
 | Setting | Type | Default | Description |
 |---|---|---|---|
+| [`kubernetesSide`](../options/apps.html#apps.immich.kubernetesSide) | one of "nixosImage", "chart" | `"nixosImage"` | Its Kubernetes side, when it runs there: the default, "nixosImage" (its NixOS configuration, as every entry without a Kubernetes side of its own), or "chart" (the official immich-app/immich-charts chart, opt-in: its database can't be carried to or from native yet, docs/catalog-entries.md). Changing this setting while Immich runs on Kubernetes isn't a runtime switch: go through native. |
 | [`librarySize`](../options/apps.html#apps.immich.librarySize) | string | `"100Gi"` | The size of its library (photos and videos) on Kubernetes. |
 
 ## Settings every app has
@@ -39,8 +40,8 @@ apps.immich.enable = true;
 | [`host`](../options/apps.html#apps.<name>.host) | null or string | `null` (this app: `"immich.<domain>"`) | Where it's reached (default &lt;name&gt;.&lt;domain&gt;). |
 | [`isolation`](../options/apps.html#apps.<name>.isolation) | null or boolean | `null` (this app: `true`) | On Kubernetes: false lets every pod in the cluster connect to the app's namespace (no isolation), for an app that something unusual must reach. Default: isolated (networkPolicies.enable). |
 | [`keepOldData`](../options/apps.html#apps.<name>.keepOldData) | null or boolean | `null` (this app: `true`) | When its runtime changes, keep the data on the side it left (and, when it comes back, set it aside in .nixlab-retired-&lt;id&gt;/ next to the data it gets). false: the side it left deletes it once the other side has taken it over. Default: true. |
-| [`kubernetes`](../options/apps.html#apps.<name>.kubernetes) | attribute set of anything | `{ }` | Your settings for the app's Kubernetes side of its own (the catalog's Runs column), over its entry's: Helm values for a chart; for an image, nixlab.webApp arguments (env, args, resources, ...). Merged, lists replaced. Warned about when it runs natively, or has no Kubernetes side of its own, where it doesn't apply. |
 | [`native`](../options/apps.html#apps.<name>.native) | attribute set of anything | `{ }` | Your NixOS settings for the app, over its entry's native side (e.g. services.vaultwarden.config.SMTP_HOST): when it runs natively, and on Kubernetes in its NixOS image (apps.&lt;name&gt;.nixosImage). Warned about when it runs on a Kubernetes side of its own (a chart or an image), where it doesn't apply. |
+| [`nixosImage`](../options/apps.html#apps.<name>.nixosImage) | boolean | `false` | For an app without a Kubernetes deployment of its own (no chart or image: the catalog's Runs column says "NixOS image"): allow it on Kubernetes as a NixOS image, its NixOS configuration booted under systemd in a pod (built on your nodes, its data at the same paths as natively). Without it such an app can't run on Kubernetes: set runtime = "native", or this. Ignored (warned about) for an app with a Kubernetes side of its own. |
 | [`node`](../options/apps.html#apps.<name>.node) | null or string | `null` | The node it runs on, by hostname (default: natively, the first master; on Kubernetes, wherever it's scheduled). |
 | [`runtime`](../options/apps.html#apps.<name>.runtime) | null or one of "native", "kubernetes" | `native, kubernetes` | How it runs: "kubernetes" (a pod, with failover and replicated storage) or "native" (its NixOS module on a node). Default: kubernetes when the lab runs k3s (kubernetes.enable), else native. |
 | [`sso`](../options/apps.html#apps.<name>.sso) | null or boolean | `null` (this app: `true`) | Single sign-on for the app, for those with an SSO column in the catalog (docs: SSO): its OIDC client registered with Dex and its login set up. Default: on with sso.enable, on Kubernetes. false: off. |
