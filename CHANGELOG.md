@@ -12,6 +12,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 ### Under the hood
 - **Each DNS provider's code is now one feature folder:** `modules/core/dns/providers/<provider>/{contract,native,kubernetes}.nix`, instead of spread across `modules/core/dns/`, `modules/nixos/native/` and `modules/k8s/platform/dns/`. A pure move: nothing deployed changes.
 
+### Fixes
+- **The Apps page's Filters panel fits a phone's screen.** It opened from the Filters button, at the right of the search, and ran off the screen's right edge; it now spans the search row.
+
 ## v0.38.2: an Apps page on the website
 
 *Released 2026-12-22.*
