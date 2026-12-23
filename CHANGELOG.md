@@ -12,6 +12,7 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### Under the hood
 - **Each DNS provider's code is now one feature folder:** `modules/core/dns/providers/<provider>/{contract,native,kubernetes}.nix`, instead of spread across `modules/core/dns/`, `modules/nixos/native/` and `modules/k8s/platform/dns/`. A pure move: nothing deployed changes.
+- **Single sign-on is now a providers contract too, the same pattern as DNS's: `modules/core/sso/`, with Dex as its first provider (`providers/dex/{contract,kubernetes}.nix`, moved from `modules/k8s/platform/vpn/sso.nix`).** A new `sso.provider` setting (default `"dex"`, the only one today) picks the identity provider; each one declares its capabilities as data (whether it has a runtime outside Kubernetes, its own MFA, passkeys, an admin UI - all `false` for Dex). A pure move: nothing deployed changes. More providers (Authelia, Authentik, Pocket ID, Kanidm, Keycloak) are planned.
 
 ## v0.38.2: an Apps page on the website
 

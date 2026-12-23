@@ -28,6 +28,7 @@ in
     # Single sign-on: Dex as the OIDC provider at https://auth.<domain>,
     # inside the VPN pod. VPN users are signed in by their VPN address (Caddy
     # vouches for them); apps register as clients.
+    ssoProvider = str "The lab's identity provider (core/sso/): sso.provider, \"dex\" today.";
     sso = {
       host = str "Dex's host.";
       issuer = str "The OIDC issuer.";
@@ -49,6 +50,7 @@ in
   };
 
   config._nixlab.derived = {
+    ssoProvider = config.sso.provider;
     sso = {
       host = "auth.${config.domain}";
       issuer = "https://auth.${config.domain}";
