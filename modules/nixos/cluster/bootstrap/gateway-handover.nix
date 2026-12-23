@@ -76,7 +76,7 @@ with lib;
           kubectl -n "$ns" delete service "$svc" --ignore-not-found
           echo "Removed Cilium's leftover Service $svc."
           # Cilium's operator without the Gateway API: its settings changed
-          # and it restarted on them (backends/network/cilium-app.nix). Its
+          # and it restarted on them (backends/network/stacks/cilium/cilium-app.nix). Its
           # settings unreadable: unknown, so waited for, never taken as off.
           # (Without the key, the chart leaves the Gateway API off.)
           for _ in $(seq 180); do

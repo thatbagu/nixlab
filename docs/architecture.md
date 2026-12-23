@@ -250,7 +250,7 @@ Where nixlab offers alternatives, each one implements the same small interface i
 | Choice | Setting | Where | Interface |
 |---|---|---|---|
 | GitOps engine | `gitops.engine` | `modules/k8s/backends/gitops/<engine>/` | its controller app, what protects objects from deletion, the master's bootstrap, its removal (switching engines), its CLI, its metrics, its alerts' prefix, where it reads the age key |
-| Network stack | `network.stack` | `modules/k8s/backends/network/` | k3s components it replaces, extra k3s flags, the app the master installs first, firewall ports and interfaces, a LoadBalancer Service at a fixed address |
+| Network stack | `network.stack` | `modules/k8s/backends/network/stacks/<stack>/` | k3s components it replaces, extra k3s flags, the app the master installs first, firewall ports and interfaces, a LoadBalancer Service at a fixed address |
 
 The gateway (`ingress.implementation`: Traefik or Cilium's) is two cases in `modules/k8s/platform/core/gateway.nix` instead.
 

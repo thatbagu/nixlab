@@ -17,20 +17,19 @@
 { lib }:
 
 let
-  # Every stack is a file here today (<stack>.nix; PR plan step 6 moves
-  # them into stacks/<stack>/): default.nix itself and a stack's own
-  # nixidy app (<stack>-app.nix, e.g. cilium-app.nix, imported separately
-  # by modules/k8s/nixidy.nix) aren't stacks, so network.stack's enum
-  # (modules/vars/options.nix) is derived from the rest - the one place a
-  # new stack needs its file added.
-  stackFiles = lib.filterAttrs (
-    name: type: type == "regular" && name != "default.nix" && !(lib.hasSuffix "-app.nix" name)
-  ) (builtins.readDir ./.);
+  # Every stack is a folder here (stacks/<stack>/<stack>.nix), the same
+  # pattern as core/dns/'s providers/: no hand list to keep in sync with
+  # this directory, and network.stack's enum (modules/vars/options.nix)
+  # is derived from these same keys. A stack's own nixidy app
+  # (stacks/<stack>/<stack>-app.nix, e.g. cilium-app.nix, imported
+  # separately by modules/k8s/nixidy.nix) isn't part of its contract.
+  stacksDir = ./stacks;
+  stackNames = lib.attrNames (
+    lib.filterAttrs (_: type: type == "directory") (builtins.readDir stacksDir)
+  );
 in
 rec {
-  stacks = lib.genAttrs (map (lib.removeSuffix ".nix") (lib.attrNames stackFiles)) (
-    s: import (./. + "/${s}.nix") { inherit lib; }
-  );
+  stacks = lib.genAttrs stackNames (s: import (stacksDir + "/${s}/${s}.nix") { inherit lib; });
   interface = [
     "name"
     "k3sDisable"
