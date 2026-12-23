@@ -126,14 +126,13 @@ in
     defaultReplicas = 1;
   };
 
-  # Kubernetes, or natively with a provider that can run there (core/sso/'s
-  # capabilities.native: Authelia's, not Dex's): overrides features.sso's
-  # plain "Kubernetes only" definition above (features.nix), which every
-  # other built-in feature still is.
-  config._nixlab.derived.features.sso = lib.mkForce (
+  # features.sso (its option: features.nix; its own value, not the rest's
+  # "Kubernetes only", lib.mapAttrs there): Kubernetes, or natively with a
+  # provider that can run there (core/sso/'s capabilities.native:
+  # Authelia's, not Dex's).
+  config._nixlab.derived.features.sso =
     config.sso.enable
     && (
       d.kube || nixlab.interfaces.modules.core-sso.providers.${config.sso.provider}.capabilities.native
-    )
-  );
+    );
 }
