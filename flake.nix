@@ -142,6 +142,10 @@
         testIndex = tests.index;
         testCoverage = tests.coverage;
         testIndexUnmapped = tests.unmapped;
+        # Whether a pull request's changed files are too broad for
+        # testIndex's sources to place (lib/tests/affected.nix): ci.yml's
+        # "changes" job calls it to decide the VM matrix.
+        inherit (import ./lib/tests/affected.nix { inherit (pkgs) lib; }) isFullRun;
       };
 
       # For machines outside the lab: the VPS end of the tunnel (vars.nix tunnel).
@@ -188,51 +192,51 @@
       # Regenerate: rm -r docs/options && cp -r "$(nix build --print-out-paths .#options-doc)" docs/options && chmod -R u+w docs/options
       # docs/apps/: one page per catalog entry, from catalog/_apps-page.nix.
       # Regenerate: rm -r docs/apps && cp -r "$(nix build --print-out-paths .#apps-doc)" docs/apps && chmod -R u+w docs/apps
-      packages = {
-        ${system} = {
-          options-doc = import ./modules/vars/doc.nix {
-            inherit pkgs;
-            nixlab = import ./lib {
+      packages =
+        let
+          handover = import ./modules/apps/handover {
+            inherit (pkgs) lib;
+            names = import ./lib/helpers/names.nix { inherit (pkgs) lib; };
+          };
+          interfaces = import ./modules/interfaces.nix {
+            inherit (pkgs) lib;
+            core = import ./modules/core { inherit (pkgs) lib; };
+          };
+          # The typed settings' option tree (modules/vars/doc.nix and
+          # catalog/_apps-page.nix both render from it): the same
+          # handover and interfaces as the two outputs below, so its
+          # catalog matches apps-doc's own.
+          nixlab = import ./lib {
+            inherit (pkgs) lib;
+            inherit handover interfaces;
+          };
+          optionsModel = import ./modules/vars/options-model.nix { inherit pkgs nixlab; };
+        in
+        {
+          ${system} = {
+            options-doc = import ./modules/vars/doc.nix { inherit pkgs nixlab; };
+            apps-doc = import ./catalog/_apps-page.nix {
+              inherit pkgs optionsModel;
               inherit (pkgs) lib;
-              handover = import ./modules/apps/handover {
-                inherit (pkgs) lib;
-                names = import ./lib/helpers/names.nix { inherit (pkgs) lib; };
-              };
-              interfaces = import ./modules/interfaces.nix {
-                inherit (pkgs) lib;
-                core = import ./modules/core { inherit (pkgs) lib; };
-              };
+              inherit handover interfaces;
+            };
+            # nixlab's ready-made installer, the USB image `nixlab start` writes
+            # (pairing, no key inside): one per kind of machine, built by CI
+            # and published with each release.
+            installer-iso = import ./tools/install/installer-iso.nix { inherit pkgs; };
+            # The website's Apps page builds its cards from this (tools/ci/
+            # build-site.sh, tools/ci/apps-page.py): $out/catalog.json and
+            # $out/icons/<name>.svg, from the catalog's entries alone.
+            catalog-site = import ./lib/build/catalog-site.nix {
+              inherit pkgs;
+              inherit (pkgs) lib;
+              inherit (nixlabLib) catalog icons;
             };
           };
-          apps-doc = import ./catalog/_apps-page.nix {
-            inherit pkgs;
-            inherit (pkgs) lib;
-            handover = import ./modules/apps/handover {
-              inherit (pkgs) lib;
-              names = import ./lib/helpers/names.nix { inherit (pkgs) lib; };
-            };
-            interfaces = import ./modules/interfaces.nix {
-              inherit (pkgs) lib;
-              core = import ./modules/core { inherit (pkgs) lib; };
-            };
-          };
-          # nixlab's ready-made installer, the USB image `nixlab start` writes
-          # (pairing, no key inside): one per kind of machine, built by CI
-          # and published with each release.
-          installer-iso = import ./tools/install/installer-iso.nix { inherit pkgs; };
-          # The website's Apps page builds its cards from this (tools/ci/
-          # build-site.sh, tools/ci/apps-page.py): $out/catalog.json and
-          # $out/icons/<name>.svg, from the catalog's entries alone.
-          catalog-site = import ./lib/build/catalog-site.nix {
-            inherit pkgs;
-            inherit (pkgs) lib;
-            inherit (nixlabLib) catalog icons;
+          aarch64-linux.installer-iso = import ./tools/install/installer-iso.nix {
+            pkgs = inputs.nixpkgs.legacyPackages.aarch64-linux;
           };
         };
-        aarch64-linux.installer-iso = import ./tools/install/installer-iso.nix {
-          pkgs = inputs.nixpkgs.legacyPackages.aarch64-linux;
-        };
-      };
 
       # What `nix run .#fix` reads and builds to keep each catalog entry's
       # native package and image on one release (lib/build/versions.nix).

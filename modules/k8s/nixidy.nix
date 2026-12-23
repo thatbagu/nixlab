@@ -76,6 +76,20 @@ let
   # until they're filled in, naming what's left: mkNixlab finds them
   # (lib/build/unfinished.nix).
   inherit (nixlab) unfinished;
+
+  # Every DNS provider (../core/dns/providers/<p>/) that has a kubernetes.nix:
+  # lexically sorted (builtins.readDir's own order), so providers/ is the
+  # one place a new provider needs its Kubernetes deployment added.
+  dnsProvidersDir = ../core/dns/providers;
+  kubernetesDnsImports =
+    lib.concatMap
+      (
+        p:
+        lib.optional (builtins.pathExists (dnsProvidersDir + "/${p}/kubernetes.nix")) (
+          dnsProvidersDir + "/${p}/kubernetes.nix"
+        )
+      )
+      (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dnsProvidersDir)));
 in
 
 # nixidy environment for the homelab cluster. Each module defines its own
@@ -110,10 +124,9 @@ in
     ./platform/core/monitoring.nix
     # Argo CD's, Longhorn's, Prometheus' and Alertmanager's UIs on routes.
     ./platform/core/web-uis.nix
-    ../core/dns/providers/pihole/kubernetes.nix
-    ../core/dns/providers/blocky/kubernetes.nix
-    ../core/dns/providers/adguard/kubernetes.nix
-    ../core/dns/providers/technitium/kubernetes.nix
+  ]
+  ++ kubernetesDnsImports
+  ++ [
     ../core/dns/records/externaldns.nix
     ../core/tls/cert-manager.nix
     # The internal CA's certificate to download (https://ca.<domain>).

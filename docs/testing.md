@@ -75,6 +75,8 @@ The VM tests boot exactly the modules your nodes run (the same `mkNixlab`), with
 
 Each job caches its Nix store between runs. Helm charts come from a public binary cache (`thatbagu0nixlab.cachix.org`) rather than GitHub release pages, which time out for hours at a time; the jobs push new chart and image downloads (and passing checks) to it, and only where the `CACHIX_AUTH_TOKEN` secret is set (pull requests from forks read it without pushing). A build that still hits a chart or image download error (GitHub `5xx`) is tried up to 3 times. A change to only `docs/`, Markdown files or the license skips the checks and `portable` (decided by the `changes` job, from all of a pull request's changes), but still runs `lint` and gets a `ci-ok`.
 
+A pull request also only runs the VM tests (and `installer-iso`) its files can affect, by the same `lib.testIndex` as [What a change affects](#what-a-change-affects) below: a catalog entry's own file runs only its VM tests, a platform service's module only its. A change too broad for `lib.testIndex` to place (the flake itself, `lib/`, `pins/`, the test labs, or any path no definition's sources mention) runs every VM test instead, the same as a push to `main`, `workflow_dispatch`, and a pull request labelled `full-ci` always do.
+
 nixlab's own updates come from Renovate (`renovate.yml`, with the same preset as your repo, plus the GitHub Actions pinned by digest): each is a pull request that CI tests. Its `update.yml` (Weekly updates) only runs by hand: it updates nixlab's inputs, the platform's image digests and the VM tests' images, the same way your repo's weekly update works. `fix.yml` runs `nix run .#fix` and pushes what changed, before the other checks, on Renovate's branches and on every pull request branch in this repo (never a fork's): nobody hand-edits a generated file or a placeholder hash, and `ci-ok` can't pass on a head whose generated files are stale (`cli-docs`, `catalog-docs`, `apps-docs`, `platform-services-docs`, `interfaces-docs`, `alerts-docs`, `options-doc` and `derived-snapshot` each diff the committed file against what generates it).
 
 ### Running the tests locally
@@ -123,6 +125,8 @@ nix run .#check -- coverage                 # lib.testCoverage as a table (uncov
 ```
 
 `affected [<base-ref>]` (default `origin/main`) diffs the working tree against `<base-ref>` and matches each changed file against a definition's `sources` (a source ending in `/` matches anything under it), and each changed pin (`pins/default.nix`, `pins/lock.json`) against what a definition owns. `coverage` exits non-zero if any definition has no checks and no `tests.skip` reason (not wired into CI yet).
+
+`ci.yml`'s `changes` job uses the same `affected` (through `nix run .#check -- affected`) to narrow a pull request's VM matrix, and `lib.isFullRun` (`lib/tests/affected.nix`) to decide whether a change is too broad to narrow at all (see [CI](#ci) above).
 
 ### Writing a test
 
