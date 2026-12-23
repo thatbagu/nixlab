@@ -18,7 +18,6 @@
 }:
 
 let
-  inherit (pkgs) lib;
   lab = mkVmLab {
     overrides = allLayersOff // {
       nodes.tmaster.address = "192.168.1.2";
@@ -29,7 +28,7 @@ let
     };
   };
   native = lab.nixidyEnv.config.nixlab.nativeApps;
-  host = native.immich.host;
+  inherit (native.immich) host;
   rootCa = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";
   base = "https://${host}";
   curl = "curl -s --max-time 10 --cacert ${rootCa} --resolve ${host}:443:127.0.0.1";

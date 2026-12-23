@@ -292,11 +292,11 @@ in
             DB_HOSTNAME = "${db.name}.${db.namespace}.svc.cluster.local";
             DB_DATABASE_NAME = db.database;
             DB_USERNAME.valueFrom.secretKeyRef = {
-              name = db.name;
+              inherit (db) name;
               key = "username";
             };
             DB_PASSWORD.valueFrom.secretKeyRef = {
-              name = db.name;
+              inherit (db) name;
               key = "password";
             };
             # The release this entry runs (immichTag above): the chart's
