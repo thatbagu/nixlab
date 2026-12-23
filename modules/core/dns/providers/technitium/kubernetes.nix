@@ -1,6 +1,6 @@
 # Technitium DNS Server in the cluster (dns.provider = "technitium",
 # pihole.enable): the lab's DNS server at piholeIp, the address Pi-hole
-# would have (core/dns/technitium.nix has its config, as a desired state
+# would have (contract.nix has its config, as a desired state
 # rather than a config file: Technitium has none, see that file's header).
 # One replica (its config dir - zones, block lists, query log, stats - on a
 # volume: a handover would need an admin to copy it over, like Pi-hole's
@@ -14,7 +14,7 @@
 # pre-written before it starts (its HTTP API is the only way in): the pod
 # runs it next to a sidecar container that logs in and converges it
 # through that API, the same applyScript the native deployment runs after
-# every start (modules/nixos/native/technitium). Re-running it converges to
+# every start (native.nix). Re-running it converges to
 # the same state (it's idempotent), so it loops itself (applyLoop below)
 # rather than running once and relying on Kubernetes to restart it for the
 # next attempt (round 9: a failing run used to exit 1, and a crash-looping
@@ -38,7 +38,8 @@
 #
 # Its admin UI is routed like Pi-hole's and AdGuard's (its own names,
 # "lan"), but behind nixlab's login too (modules/k8s/platform/core/
-# web-uis.nix's forward-auth middleware, reused here as adguard.nix does):
+# web-uis.nix's forward-auth middleware, reused here as ../adguard/
+# kubernetes.nix does):
 # it's an admin tool. That login only exists once another of nixlab's own
 # web UIs turns it on (vars.adminLogin.enable, web-uis.nix): without it,
 # Technitium's own admin password is still required, as Pi-hole's and
@@ -70,7 +71,7 @@ let
     sharingKey = "${dns.provider}-svc";
   };
 
-  # Its desired state (core/dns/technitium.nix settings): its console on
+  # Its desired state (contract.nix settings): its console on
   # every interface (behind its own Service, as AdGuard's httpAddress is
   # in the cluster), its DNS protocol on the pod's unprivileged podDns
   # (below: added back only the capability that needs), the upstream and
@@ -180,7 +181,7 @@ let
   # sidecar is running. Never removed on a later failure (it keeps
   # retrying in the background; what already converged stays converged).
   readyMarker = "/tmp/nixlab-technitium-applied";
-  # Loops applyScriptText (core/dns/technitium.nix) forever instead of
+  # Loops applyScriptText (contract.nix) forever instead of
   # running it once (this file's header): it already carries its own
   # `set -eu` and its own `exit 1`s, which only end the `( )` subshell
   # here, not this loop - a failing run is retried after a short backoff
@@ -205,7 +206,7 @@ let
   '';
 
   # Converges Technitium to `settings` (this file's header): the exact
-  # same script core/dns/technitium.nix hands the native deployment, run
+  # same script contract.nix hands the native deployment, run
   # here (applyLoop) in nixlab's own curl+jq image (nixlab.images.curl-jq,
   # the one ddns.nix's own script runs in) instead of a container built for
   # this - no privilege of any kind needed, it only talks to the pod's own

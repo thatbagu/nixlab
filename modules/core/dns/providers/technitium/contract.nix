@@ -5,8 +5,7 @@
 # ExecStartPost on technitium-dns-server.service, on Kubernetes a sidecar
 # in the same pod) logs in as its admin user and calls the API to converge
 # it to the lab's settings - the same script on both runtimes
-# (applyScript below; modules/nixos/native/technitium,
-# modules/k8s/platform/dns/technitium.nix). Every name the lab serves
+# (applyScript below; native.nix, kubernetes.nix). Every name the lab serves
 # becomes its own Primary zone with one A record (flat, the same shape as
 # AdGuard's rewrites and Blocky's customDNS); any Primary zone the script
 # doesn't recognize from the render is deleted, so a change in vars.nix
@@ -16,10 +15,9 @@
 # (over kubernetes.nix's and native.nix's fields):
 #   kubernetes  a Deployment (one replica: its config dir is a volume, like
 #               AdGuard's work dir) and a sidecar container running the
-#               apply script against its own pod-local API (modules/k8s/
-#               platform/dns/technitium.nix)
+#               apply script against its own pod-local API (kubernetes.nix)
 #   native      nixpkgs' services.technitium-dns-server on pihole.node
-#               (modules/nixos/native/technitium)
+#               (native.nix)
 { lib }:
 
 rec {
@@ -35,9 +33,8 @@ rec {
   # AdGuard's, it's never hashed or templated into a config file: it's read
   # as is, by the DNS server itself on its first start
   # (DNS_SERVER_ADMIN_PASSWORD_FILE, below) and by the apply script's own
-  # login call on every start (modules/nixos/native/technitium,
-  # modules/k8s/platform/dns/technitium.nix): both read the same file,
-  # never the plain value at eval time.
+  # login call on every start (native.nix, kubernetes.nix): both read the
+  # same file, never the plain value at eval time.
   adminSecret = derived: {
     namespace = derived.namespaces.technitium;
     name = "technitium-admin";
@@ -49,8 +46,7 @@ rec {
     name = "Technitium DNS Server on Kubernetes (every name from the render)";
     # Its web UI, routed by the gateway (http://technitium.home,
     # http://technitium.test) and in its own hosts file, behind nixlab's
-    # login (modules/k8s/platform/dns/technitium.nix): it's an admin tool,
-    # like AdGuard's.
+    # login (kubernetes.nix): it's an admin tool, like AdGuard's.
     selfNames = derived: [
       "technitium.home"
       "technitium.test"
@@ -124,10 +120,10 @@ rec {
   # dnsEndpoint and blockingType below: Technitium's own factory default is
   # also true, but relying on that would leave it to whichever version
   # happens to ship it, not nixlab's own default. Pi-hole and AdGuard Home
-  # map the same setting to their own validation (modules/core/dns/pihole.nix,
-  # adguard.nix); Blocky has none to map it to. Left on against an upstream
-  # that doesn't itself support DNSSEC (EDNS, DS/DNSKEY), it fails every
-  # forwarded lookup, signed or not (DNSSEC validation support, the
+  # map the same setting to their own validation (../pihole/contract.nix,
+  # ../adguard/contract.nix); Blocky has none to map it to. Left on against
+  # an upstream that doesn't itself support DNSSEC (EDNS, DS/DNSKEY), it
+  # fails every forwarded lookup, signed or not (DNSSEC validation support, the
   # project's own wiki: it validates independently even behind a forwarder,
   # never just trusting its AD bit) - turn dns.dnssec off if upstreamDns
   # doesn't support it.
@@ -151,9 +147,9 @@ rec {
 
   # The oneshot step that converges Technitium to `settings` above, through
   # its own HTTP API (this file's header): the exact same script text,
-  # natively (ExecStartPost, modules/nixos/native/technitium) and on
+  # natively (ExecStartPost, native.nix) and on
   # Kubernetes (a sidecar container sharing the pod's network namespace,
-  # modules/k8s/platform/dns/technitium.nix) - both reach it the same way
+  # kubernetes.nix) - both reach it the same way
   # (127.0.0.1, its web console's own port, never remapped: unlike the DNS
   # port, it isn't privileged). Everything that differs between the two
   # runtimes is supplied from outside the script: `settings` above

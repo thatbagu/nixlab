@@ -473,9 +473,9 @@ let
 
   # Technitium DNS Server: what it's given, from the render, and from its
   # settings -> API mapping directly (it has no config file or rendered
-  # object to read the mapping back from: core/dns/technitium.nix's
-  # `settings` and `applyScript` are the mapping, so these check them as
-  # functions too).
+  # object to read the mapping back from: modules/core/dns/providers/
+  # technitium/contract.nix's `settings` and `applyScript` are the mapping,
+  # so these check them as functions too).
   technitiumName = (dnsOf technitium.kube).provider;
   technitiumProvider = coreDns.providers.${technitiumName};
   technitiumContainers =
@@ -486,8 +486,9 @@ let
   # Deployment above): the same image:tag@digest shape tests/vm/images.nix
   # parses pins/lock.json's with.
   technitiumImageTag = lib.elemAt (builtins.match "(.+):([^:/@]+)@(sha256:[0-9a-f]{64})" technitiumMainContainer.image) 1;
-  # nixpkgs' own native package's version (modules/nixos/native/technitium
-  # takes its package as nixpkgs ships it: no override of its own).
+  # nixpkgs' own native package's version (modules/core/dns/providers/
+  # technitium/native.nix takes its package as nixpkgs ships it: no
+  # override of its own).
   technitiumNativeVersion = (master technitium.native).services.technitium-dns-server.package.version;
 
   technitiumChecks =
