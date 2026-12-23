@@ -8,7 +8,7 @@
   charts = {
     "argoproj/argo-cd" = {
       repo = "https://argoproj.github.io/argo-helm/";
-      version = "10.20.12";
+      version = "10.20.13";
     };
     "backube/volsync" = {
       repo = "https://backube.github.io/helm-charts/";
@@ -64,7 +64,7 @@
     };
     "traefik/traefik" = {
       repo = "https://traefik.github.io/charts/";
-      version = "43.2.0";
+      version = "43.3.1";
     };
   };
   icons = {
@@ -85,7 +85,7 @@
     alpine = "docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e";
     argoproj-argocd = {
       from = "chart:argoproj/argo-cd";
-      ref = "quay.io/argoproj/argocd:v3.6.6@sha256:f9e5538c04b2939ba54b4b880af4eeefd5cd8a87b4c64c8eb7bafb2e7fa057dc";
+      ref = "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910";
     };
     blocky = "ghcr.io/0xerr0r/blocky:v0.38.0@sha256:04a5467be7b950b04e0070a50bf6d5e8b701f60ca58dc5753f514390dc884092";
     caddy = "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0";

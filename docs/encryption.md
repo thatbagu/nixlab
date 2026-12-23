@@ -1,6 +1,6 @@
 # Encryption at rest
 
-A node can keep everything on its disk encrypted: the system, `/persist` (secrets, the age key, the cluster's data) and Longhorn's volumes. A disk taken out of the machine, thrown away or sent back under warranty is unreadable.
+A [node](./glossary.md#node) can keep everything on its disk encrypted: the system, `/persist` (secrets, the age key, the cluster's data) and Longhorn's volumes. A disk taken out of the machine, thrown away or sent back under warranty is unreadable.
 
 Nodes reboot by themselves (nightly upgrades, power cuts), so nobody can be there to type a password. Instead, **the machine's TPM unlocks the disk** when the machine boots normally. When it can't (the firmware's Secure Boot settings changed, the disk moved to another machine), you **unlock it over SSH** with the recovery passphrase.
 

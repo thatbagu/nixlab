@@ -167,6 +167,30 @@ in
       "catalog/_page.nix"
     ];
   };
+  # docs/apps/<name>.md: every entry's own page.
+  apps-docs = {
+    definitions = every;
+    sources = [
+      "tests/unit/docs.nix"
+      "catalog/_apps-page.nix"
+      "docs/apps/"
+    ];
+  };
+  apps-reference = {
+    definitions = every;
+    sources = [
+      "tests/unit/docs.nix"
+      "catalog/_apps-page.nix"
+    ];
+  };
+  # docs/SUMMARY.md: every catalog app's page is listed.
+  apps-summary = {
+    definitions = every;
+    sources = [
+      "tests/unit/apps-summary.nix"
+      "docs/SUMMARY.md"
+    ];
+  };
   # docs/credits.md: the flake inputs, pins/default.nix and every catalog
   # entry's own homepage.
   credits-reference = {

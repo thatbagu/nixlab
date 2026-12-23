@@ -10,10 +10,9 @@
 #   kubernetes  a Deployment (one replica: its work dir, query log and
 #               stats, is a volume) and its ConfigMap, copied into a
 #               writable volume at start by an init container, which also
-#               hashes its admin password into it (modules/k8s/platform/
-#               dns/adguard.nix)
+#               hashes its admin password into it (kubernetes.nix)
 #   native      nixpkgs' services.adguardhome on pihole.node
-#               (modules/nixos/native/adguard)
+#               (native.nix)
 # `settings` is its config (https://github.com/AdguardTeam/AdGuardHome/
 # wiki/Configuration), the same on both (but where the lists come from, and
 # the ports it listens on): its admin user's password is always the
@@ -34,8 +33,7 @@ rec {
   # Its admin password: the same Secret shape as Pi-hole's (pihole-admin),
   # generated as plain text (nixlab secrets get reads it, to log in), never
   # stored hashed: AdGuard's config needs a bcrypt hash instead, computed
-  # from it at deploy time (modules/nixos/native/adguard, modules/k8s/
-  # platform/dns/adguard.nix), not here.
+  # from it at deploy time (native.nix, kubernetes.nix), not here.
   adminSecret = derived: {
     namespace = derived.namespaces.adguard;
     name = "adguard-admin";
@@ -47,7 +45,7 @@ rec {
     name = "AdGuard Home on Kubernetes (every name from the render)";
     # Its web UI, routed by the gateway (http://adguard.home,
     # http://adguard.test) and in its own hosts file, behind nixlab's login
-    # (modules/k8s/platform/dns/adguard.nix): it's an admin tool.
+    # (kubernetes.nix): it's an admin tool.
     selfNames = derived: [
       "adguard.home"
       "adguard.test"
@@ -121,7 +119,7 @@ rec {
       # (AdGuard's own safe_fs_patterns): every list dns.blocklists gives
       # is a real URL, so this only ever matters for one added after the
       # fact (the native deployment's own store path; the Kubernetes
-      # deployment's work dir, modules/k8s/platform/dns/adguard.nix).
+      # deployment's work dir, kubernetes.nix).
       safeFsPatterns ? [ ],
     }:
     {

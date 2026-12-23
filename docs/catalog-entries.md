@@ -1,6 +1,6 @@
 # Writing a catalog entry
 
-A [catalog](./catalog.md) app is one file of data: what the app is, how it runs natively (its NixOS module), how it runs on Kubernetes (its official image or upstream Helm chart), and where its data lives on each side. nixlab does the rest: the route and certificate, who can reach it, the login, single sign-on, the volumes and their backups, the status page.
+A [catalog](./catalog.md) [app](./glossary.md#app) is one file of data: what the app is, how it runs [natively](./glossary.md#native) (its NixOS module), how it runs on Kubernetes (its official [image](./glossary.md#image) or upstream Helm [chart](./glossary.md#chart)), and where its data lives on each side. nixlab does the rest: the route and certificate, who can reach it, the login, [single sign-on](./glossary.md#sso), the volumes and their backups, the status page.
 
 nixlab's own entries are in `catalog/` in nixlab. Yours go in your repo's `catalog/`, one `<name>.nix` each, in the same format: `mkFlake` picks the directory up (or give it yourself: `mkFlake { src = ./.; extraCatalog = ./catalog; }`; a directory, or an attrset of entries). Your entries are first-class: turned on the same way (`apps.<name>.enable = true`), typed the same way, and an entry of yours **wins over nixlab's of the same name**, so you can also replace one of nixlab's. Files starting with `_` are skipped, like in `apps/`. An entry can also be a directory, `catalog/<name>/default.nix`, with files of its own next to it (helpers it imports).
 
@@ -29,7 +29,7 @@ In nixlab's repository, `nix run .#new -- catalog-app <name>` (kebab-case) write
 }
 ```
 
-Everything else is optional. Either side alone works too: an entry with only `native` runs natively, and on Kubernetes only as a fallback its users opt into per app (`apps.<name>.nixosImage = true`: its NixOS configuration booted under systemd in a pod, a *NixOS image*; the Runs column says `NixOS image`); an entry with only `kubernetes` runs only there. A NixOS image gets a new tag when the entry's file changes, or any file in its directory.
+Everything else is optional. Either side alone works too: an entry with only `native` runs natively, and on Kubernetes only as a fallback its users opt into per app (`apps.<name>.nixosImage = true`: its NixOS configuration booted under systemd in a pod, a *[NixOS image](./glossary.md#nixos-image)*; the Runs column says `NixOS image`); an entry with only `kubernetes` runs only there. A NixOS image gets a new tag when the entry's file changes, or any file in its directory.
 
 A NixOS image runs real systemd without privileges, so a unit can't use what needs a mount namespace (`DynamicUser`, `TemporaryFileSystem`, `BindPaths` onto another path, `RootDirectory`/`RootImage`, `MountImages`, extensions): the build refuses it, naming the unit and the setting, and `catalog-nixos-images` checks nixlab's entries. If the NixOS module uses one, give it a static user on Kubernetes in `native.extra` (`app.runtime` says where it runs). Prefer a real `kubernetes` side when the app has an official image or chart: then the opt-in isn't needed (and is ignored, with a warning).
 
@@ -37,7 +37,7 @@ A NixOS image runs real systemd without privileges, so a unit can't use what nee
 
 | Attribute | What it is |
 |---|---|
-| `meta` | `category`, `description`, `homepage`, `health` (a path that answers when the app is up: the status page and tests use it), `exposure` (who reaches it by default: `"lan"`, `"vpn"`, ...), `sso.redirectPaths` (it can sign in through [single sign-on](./sso.md)), `guide` (its page in the docs), `title` (its display name, e.g. `"Uptime Kuma"`; default its name), `icon` (its name in `pins/default.nix` `icons.names`, an icon of [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons); default none, its initial instead). |
+| `meta` | `category`, `description`, `homepage`, `health` (a path that answers when the app is up: the status page and tests use it), `exposure` (who reaches it by default: `"lan"`, `"vpn"`, ...), `sso.redirectPaths` (it can sign in through [single sign-on](./sso.md)), `guide` (an extra page in the docs, beyond its own generated `docs/apps/<name>.md`), `title` (its display name, e.g. `"Uptime Kuma"`; default its name), `icon` (its name in `pins/default.nix` `icons.names`, an icon of [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons); default none, its initial instead). |
 | `settings` | nixlab's own settings for the app, as module options (below). |
 | `secrets` | The app's own secrets, generated like the platform's: `{ <secret>.<key> = { generate = 24; }; }` (below). |
 | `native` | `port`, `nixos = app: { ... }` (its NixOS settings), `unit` (its main systemd service, without `.service`, when its module has none named like the app or with its volumes: what its backup stops, its env goes to and `nixlab logs` shows; a test checks each entry's exists), `extra = app: { pkgs, ... }: { ... }` (a module of its own, for what needs `pkgs` or `config`). |
@@ -49,7 +49,7 @@ A NixOS image runs real systemd without privileges, so a unit can't use what nee
 
 An entry can also be a function `{ lib, ... }: { ... }`, for `lib.mkOption` and the like. It gets what it asks for of `lib` and `images` (the pinned images, `images.<name>`), so `{ lib, images, ... }:` works too.
 
-`app` is the app's settings with their defaults filled in: `host`, `node`, `runtime`, `proxies` (where its requests come from: the gateway's addresses, for an app that trusts `X-Forwarded-For` from them), `sso` (with single sign-on: `issuer`, `clientId`, `secretFile`, `caFile`, and on a Kubernetes side also `secretName` and `secretKey`, the client secret's Secret), `secretFiles` (with `secrets`: each key's file, `app.secretFiles.<secret>.<key>`), and the entry's own `settings`.
+`app` is the app's settings with their defaults filled in: `host`, `node`, `runtime`, `proxies` (where its requests come from: the gateway's addresses, for an app that trusts `X-Forwarded-For` from them), `sso` (with single sign-on: `issuer`, `clientId`, `secretFile`, `caFile`, and on a [Kubernetes side](./glossary.md#kubernetes-side) also `secretName` and `secretKey`, the client secret's Secret), `secretFiles` (with `secrets`: each key's file, `app.secretFiles.<secret>.<key>`), and the entry's own `settings`.
 
 ### Its display name and icon
 
@@ -65,7 +65,7 @@ What the platform owns isn't the entry's to say: `host`, `exposure`, `vpnGroups`
 
 ### Secrets
 
-A password or key the app needs is declared, not made by a unit at its first start, so its users read it with `nixlab secrets get` and it's kept in your repository, encrypted, with the lab's other secrets:
+A password or key the app needs is declared, not made by a unit at its first start, so its users read it with `nixlab secrets get` and it's kept in your repository, encrypted, with the [lab](./glossary.md#lab)'s other secrets:
 
 ```nix
 secrets.admin-account.password.generate = 24; # 24 random bytes, as hex
@@ -74,9 +74,9 @@ native.nixos = app: {
 };
 ```
 
-Each `<secret>` is the Kubernetes Secret `<app>-<secret>` in the app's namespace, in a file of its own (`secrets/k8s/<app>/<app>-<secret>.yaml`), so the render workflow generates it on the next push to `main` (or `nixlab secrets sync` now). Each key is a value named `<app>_<secret>_<key>` (`-` as `_`: `nextcloud_admin_account_password`), for `nixlab secrets get`, `set` and `list`. Instead of `{ generate = <bytes>; }` a key can name a value you set yourself (`"myapp_api_token"`: `nixlab secrets sync` asks for it).
+Each `<secret>` is the Kubernetes Secret `<app>-<secret>` in the app's namespace, in a file of its own (`secrets/k8s/<app>/<app>-<secret>.yaml`), so the [render](./glossary.md#render) workflow generates it on the next push to `main` (or `nixlab secrets sync` now). Each key is a value named `<app>_<secret>_<key>` (`-` as `_`: `nextcloud_admin_account_password`), for `nixlab secrets get`, `set` and `list`. Instead of `{ generate = <bytes>; }` a key can name a value you set yourself (`"myapp_api_token"`: `nixlab secrets sync` asks for it).
 
-The NixOS form reads each key from a file, `app.secretFiles.<secret>.<key>`, wherever it runs: on Kubernetes the Secret is mounted in its pod at `/nixlab/secrets/<secret>/` (a NixOS image's, or an image's), natively it's sops-nix's copy on its node, `/run/secrets/nixlab-<app>-<secret>-<key>`. Either way the file is root's only: read it with systemd's `LoadCredential` (as nixpkgs' modules do for their `*File` options), or as root. A new value restarts the pod, or natively the app's main unit (`native.unit`). A chart reads the Secret `<app>-<secret>` itself.
+The NixOS form reads each key from a file, `app.secretFiles.<secret>.<key>`, wherever it runs: on Kubernetes the Secret is mounted in its pod at `/nixlab/secrets/<secret>/` (a NixOS image's, or an image's), natively it's sops-nix's copy on its [node](./glossary.md#node), `/run/secrets/nixlab-<app>-<secret>-<key>`. Either way the file is root's only: read it with systemd's `LoadCredential` (as nixpkgs' modules do for their `*File` options), or as root. A new value restarts the pod, or natively the app's main unit (`native.unit`). A chart reads the Secret `<app>-<secret>` itself.
 
 ### Equivalent defaults
 
@@ -84,7 +84,7 @@ Both sides start from the same behaviour, set by the entry: the NixOS module's a
 
 ### Overrides: each runtime in its own words
 
-Users change an app per runtime, in that side's own vocabulary, over the entry's values:
+Users change an app per [runtime](./glossary.md#runtime), in that side's own vocabulary, over the entry's values:
 
 - `apps.<name>.native`: NixOS settings (natively, and in its NixOS image on Kubernetes), e.g. `apps.vaultwarden.native.services.vaultwarden.config.SIGNUPS_ALLOWED = true;`.
 - `apps.<name>.kubernetes`: Helm values for a chart, `nixlab.webApp` arguments for an image, e.g. `apps.whoami.kubernetes.env.WHOAMI_NAME = "mine";`.
@@ -184,11 +184,11 @@ Change `apps.<name>.runtime` (or your `nixlab.app`'s `runtime`) and push: the la
 2. **The side it reaches takes it over** before the app starts: on Kubernetes, the init container `nixlab-handover` in the app's pod (VolSync's image: restic); natively, `nixlab-handover-<app>`, a unit the app's own unit requires. With the marker waiting for it, it restores each snapshot into the app's paths (natively at their `volumes.<name>.native` paths: a `DynamicUser`'s under `/var/lib/private`, given back to the service), and marks the marker taken. When its paths are empty and the data may be elsewhere (the marker points to the other side, there are backups but no marker, or S3 can't be read to tell), it waits for step 1, looking again every 15 seconds, and **never starts the app empty**: after 30 minutes it holds, saying why (`NixlabHandoverWaiting`, with the reason), and goes on looking, less often (natively the unit fails and systemd starts it again, a minute later, then up to every 15 minutes; on Kubernetes the init container waits on). Once the data comes, it restores it and the app starts. To start it empty anyway, set `fresh = true`, or put data in its paths.
 3. A side that starts with data of its own, or a new app, writes the marker once to say the data lives there, so the other side knows to wait for it. (A new app is one whose repositories restic says don't exist; any other error reading them, such as S3 refusing the keys or not answering, counts as "can't read", and it waits as above.) If the marker can't be written, the app starts anyway, its data being there, but the run counts as failed (`NixlabHandoverStuck` natively, if it isn't fixed), and its next run writes it.
 
-**Nothing is restored over data.** The takeover restores only into empty paths, or retired ones (their old data from before is set aside in `.nixlab-retired-<id>/` in the same path). If a path has data of its own while a handover waits for it, or its data is older than a handover the other side took, that's a **conflict**: the app doesn't start (natively its unit fails; on Kubernetes the pod's init container fails), nothing is overwritten, and `NixlabHandoverConflict` fires. Resolve it by choosing a side:
+**Nothing is restored over data.** The takeover restores only into empty paths, or retired ones (their old data from before is set aside in `.nixlab-retired-<id>/` in the same path). If a path has data of its own while a [handover](./glossary.md#handover) waits for it, or its data is older than a handover the other side took, that's a **conflict**: the app doesn't start (natively its unit fails; on Kubernetes the pod's init container fails), nothing is overwritten, and `NixlabHandoverConflict` fires. Resolve it by choosing a side:
 - keep the data the app has on the side it now runs on: delete the other side's copy (its volume, or its directory in `/persist`), and delete the marker repository (`restic`'s `<target>/volsync/<namespace>-<app>.handover`, from the bucket); or set `fresh = true`;
 - keep the other side's: empty the app's paths on this side (stop it first), then restart it (`systemctl restart nixlab-handover-<app>`, or delete the pod): it takes the handover.
 
-**A step that fails** (S3 down, a restore error) is tried again: natively by systemd, 30 seconds to a minute later, then less often; on Kubernetes, the retire Job up to 6 times (no run past 6 hours), and the takeover's init container as the pod restarts it. A failing takeover doesn't start the app. `NixlabHandoverStuck` fires for a step that keeps failing. A retire Job is deleted a day after it finished, and run again by the GitOps controller (a done one does nothing; a failed one tries again).
+**A step that fails** (S3 down, a restore error) is tried again: natively by systemd, 30 seconds to a minute later, then less often; on Kubernetes, the retire Job up to 6 times (no run past 6 hours), and the takeover's init container as the pod restarts it. A failing takeover doesn't start the app. `NixlabHandoverStuck` fires for a step that keeps failing. A retire Job is deleted a day after it finished, and run again by the [GitOps](./glossary.md#gitops) controller (a done one does nothing; a failed one tries again).
 
 **Old data stays.** The side the app left keeps its copy, stamped, unless `apps.<name>.keepOldData = false` (`keepOldData = false;` on a `nixlab.app`): then that side deletes it once the other has taken it over (the Job waits up to two hours; the node's unit checks every 15 minutes). Its volumes on Kubernetes are kept either way (as every volume is when its app goes).
 
@@ -217,7 +217,7 @@ move."chart->native" = { enable = false; reason = "a different layout on the cha
 
 ### Hooks and conversions
 
-Two ways to write what a switch does beyond restoring the same files, the same for a catalog entry (`catalog/handover/<name>.nix`, `apps.<name>.handover`) and your `nixlab.app` (its `handover`):
+Two ways to write what a switch does beyond restoring the same files, the same for a [catalog entry](./glossary.md#catalog-entry) (`catalog/handover/<name>.nix`, `apps.<name>.handover`) and your `nixlab.app` (its `handover`):
 
 **`convert`**: data that isn't the same files on both sides, in some volumes (`volumes = [ "<volume>" ]`). The side it leaves runs `dump` in each one's directory (the app stopped), into `.nixlab-convert/`, which its snapshot carries in place of `exclude`; the side it reaches runs `load` there after the restore, before the app starts. `packages = pkgs: [ ... ]` are on `PATH` natively; on Kubernetes they run in `image` (with `/bin/sh`). `handover.sqlite { volume; files; }` and `handover.postgres { volume; }` are ready-made ones. One direction, or one switch, can have its own `dump`, `load` and `exclude` over the shared ones: `convert.toKubernetes`/`convert.toNative`, or `convert."native->chart"` (a switch's wins over its direction's; with none of them, that way has no conversion).
 
@@ -290,8 +290,8 @@ The catalog page's summary is `meta.description`; everything else is derived (it
 }
 ```
 
-The catalog loader merges it into the entry's `meta.docs`. `nix run .#new -- catalog-app <name>` writes a stub for you, with its own `# TODO(new):` line. [docs/catalog.md](./catalog.md) includes it, under "Getting started", for every entry that has any.
+The catalog loader merges it into the entry's `meta.docs`. `nix run .#new -- catalog-app <name>` writes a stub for you, with its own `# TODO(new):` line. Every entry gets its own page automatically, `docs/apps/<name>.md` (`catalog/_apps-page.nix`); this prose is its "Getting started" section, for every entry that has any.
 
 ## Testing an entry
 
-nixlab's own tests show the whole path with a test-only entry (`tests/catalog/whoami.nix`, read through `extraCatalog`): its setting reaching both sides, both overrides, the warning, `volumes`, an entry overriding one of nixlab's by name, and its parity. For an entry in nixlab, also add it to a `vm-catalog-*` test (it comes up, answers over HTTPS through the gateway, and again after a restart), then regenerate the catalog page: `nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md`.
+nixlab's own tests show the whole path with a test-only entry (`tests/catalog/whoami.nix`, read through `extraCatalog`): its setting reaching both sides, both overrides, the warning, `volumes`, an entry overriding one of nixlab's by name, and its parity. For an entry in nixlab, also add it to a `vm-catalog-*` test (it comes up, answers over HTTPS through the gateway, and again after a restart), then regenerate the docs: `nix run .#fix` (`docs/catalog.md` and the entry's own `docs/apps/<name>.md`).

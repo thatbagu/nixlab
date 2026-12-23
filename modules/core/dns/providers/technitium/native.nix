@@ -9,13 +9,13 @@
 # at the VPN server's address, on the same node), your devices (the
 # router's DHCP) and the VPN's clients (vars.vpn.dns) using it.
 #
-# Technitium has no config file of its own to render (modules/core/dns/
-# technitium.nix's header): nixpkgs' module starts it bare, and a separate
+# Technitium has no config file of its own to render (contract.nix's
+# header): nixpkgs' module starts it bare, and a separate
 # oneshot, technitium-apply.service (wanted by, bound to and ordered after
 # technitium-dns-server.service: started and stopped with it, every start)
-# converges it to core/dns/technitium.nix's `settings` through its own HTTP
-# API, the same applyScript the Kubernetes deployment runs (modules/k8s/
-# platform/dns/technitium.nix). Its admin password (core/dns adminSecret:
+# converges it to contract.nix's `settings` through its own HTTP
+# API, the same applyScript the Kubernetes deployment runs (kubernetes.nix).
+# Its admin password (core/dns adminSecret:
 # the generated technitium-admin Secret) is read by sops-nix the same way
 # Pi-hole's and AdGuard's are, but never hashed or templated: Technitium
 # itself reads the plain file once, at its own first start
@@ -27,7 +27,7 @@
 # ExecStartPost (an earlier cut of this module): ExecStartPost failing
 # fails the whole unit it's attached to, and the apply script's own
 # bounded waits (login, then the zones API, then the block list zone -
-# core/dns/technitium.nix) can still lose the race against a slow first
+# contract.nix) can still lose the race against a slow first
 # start on a loaded node (vm-dns-technitium-native hit exactly this: the
 # API wasn't ready within the login wait, which failed ExecStartPost,
 # which took technitium-dns-server.service itself down). Restart=on-failure
@@ -40,7 +40,7 @@
 # other unit, instead of either failing the switch or retrying silently
 # forever. A flaky or slow convergence step not failing the switch has a
 # working precedent already: Pi-hole's own nixlab-pihole-blocklist
-# (modules/nixos/native/pihole) is the same kind of oneshot, with its
+# (../pihole/native.nix) is the same kind of oneshot, with its
 # own bounded retry loop, and vm-dns-provider-switch's own comment
 # excludes Pi-hole's blocking from its check by name precisely because
 # that unit's own flakiness (vm-no-kubernetes checks it instead) was
@@ -120,7 +120,7 @@ in
         # Leaving Technitium (dns.provider), its state's mount
         # (impermanence's bind mount) must stay until it has stopped: the
         # same fix as Pi-hole's and AdGuard's own RequiresMountsFor
-        # (modules/nixos/native/pihole, modules/nixos/native/adguard):
+        # (../pihole/native.nix, ../adguard/native.nix):
         # without it, a provider switch's unmount can find the directory
         # busy (switch-to-configuration exits non-zero although every
         # service switched). Unconditional (not only once secrets exist).
@@ -139,7 +139,7 @@ in
       })
     ];
 
-    # The oneshot step that converges Technitium to core/dns/technitium.nix's
+    # The oneshot step that converges Technitium to contract.nix's
     # `settings` (this module's own header): run after every start of
     # technitium-dns-server.service (wantedBy + bindsTo + after: started
     # with it, stopped with it, every time, not only once), never as part
@@ -156,7 +156,7 @@ in
       bindsTo = [ "technitium-dns-server.service" ];
       after = [ "technitium-dns-server.service" ];
       # curl and jq, for the script below (the exact same script text
-      # core/dns/technitium.nix hands the Kubernetes deployment, which runs
+      # contract.nix hands the Kubernetes deployment, which runs
       # in a container with both on its own $PATH already).
       path = [
         pkgs.curl

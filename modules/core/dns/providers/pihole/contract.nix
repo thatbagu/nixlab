@@ -1,6 +1,6 @@
 # Pi-hole (dns.provider = "pihole", the default), on each runtime (over
 # kubernetes.nix's and native.nix's fields):
-#   kubernetes  the Helm chart (modules/k8s/platform/dns/pihole.nix); routed
+#   kubernetes  the Helm chart (kubernetes.nix); routed
 #               names reach it through ExternalDNS (externaldns.nix: its
 #               Pi-hole provider, externalDns below), which watches the
 #               gateway's HTTPRoutes and writes each name at the address
@@ -10,7 +10,7 @@
 #               nixlab-dns-records removes them (recordsCleanup). Its web UI
 #               at its own names (selfNames); its volume backed up per app
 #               (backupClaim).
-#   native      Pi-hole FTL on pihole.node (modules/nixos/native/pihole),
+#   native      Pi-hole FTL on pihole.node (native.nix),
 #               every name as a static record.
 { lib }:
 
@@ -21,7 +21,7 @@
   overrides = [ "pihole" ];
   # dns.dnssec maps to Pi-hole v6's own dns.dnssec (pihole.toml;
   # FTLCONF_dns_dnssec natively, the chart's `ftl` map on Kubernetes - both
-  # modules/nixos/native/pihole and modules/k8s/platform/dns/pihole.nix).
+  # native.nix and kubernetes.nix).
   dnssec = true;
   # The Secret with its admin password, the same on both runtimes:
   # generated (`value`: pihole_password, modules/k8s/secrets/values.nix) into

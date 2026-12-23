@@ -38,11 +38,11 @@ graph TD
 
 ## nixlab and your repo
 
-nixlab is a library flake. Your deployment is a separate, small repo (made with `nix flake init -t github:thatbagu/nixlab/v0.38.1`) whose `flake.nix` is one call:
+nixlab is a library flake. Your deployment is a separate, small repo (made with `nix flake init -t github:thatbagu/nixlab/v0.38.2`) whose `flake.nix` is one call:
 
 ```nix
 # flake.nix
-inputs.nixlab.url = "github:thatbagu/nixlab/v0.38.1";
+inputs.nixlab.url = "github:thatbagu/nixlab/v0.38.2";
 outputs = { nixlab, ... }: nixlab.lib.mkFlake { src = ./.; };
 ```
 
@@ -282,7 +282,7 @@ Per runtime:
 
 The routed records stay with ExternalDNS on Kubernetes because their address is the gateway's, which Kubernetes assigns (and differs for lan apps with a LAN gateway); writing them as static records would change what's deployed. The parity test instead checks that the native records name exactly what ExternalDNS publishes plus Pi-hole's own VPN-only records. `tests/unit/core-dns.nix` holds the conformance and parity checks.
 
-DNS has a second axis, the provider (`dns.provider`): which DNS server it is. An implementation is one provider on one runtime (`pihole-kubernetes`, `pihole-native`, `blocky-kubernetes`, `blocky-native`): the runtime's file (`kubernetes.nix`, `native.nix`: where the routes, the gateway's address and the server's address come from) under the provider's (`pihole.nix`, `blocky.nix`: whether routed names come from ExternalDNS, its own names). Everything that reads the lab's DNS (the gateway's edge proxy, ExternalDNS, the VPN's DNS, the leftovers' record cleanup, the docs) reads `for`, the same whichever provider. Blocky has no ExternalDNS provider, so on Kubernetes its `records` are every route, at the address the gateway's Services have (`nginxIp`, `lanGatewayIp` for lan apps on Cilium's lan Gateway), and the VPN-only names, all in its ConfigMap; natively it gets the same records Pi-hole does. A new provider is a file in `modules/core/dns/` with its `kubernetes` and `native` fields, its entry in `providers`, the `dns.provider` value, and its two deployments (`modules/k8s/platform/dns/`, `modules/nixos/native/`), each reading `for`; the core-dns test picks it up. AdGuard Home and Technitium DNS Server both work this way: every name from the render, like Blocky, but with a web UI and query log like Pi-hole's; Technitium's has no config file of its own, so its deployments converge it through its own HTTP API instead of rendering one.
+DNS has a second axis, the provider (`dns.provider`): which DNS server it is. An implementation is one provider on one runtime (`pihole-kubernetes`, `pihole-native`, `blocky-kubernetes`, `blocky-native`): the runtime's file (`kubernetes.nix`, `native.nix`: where the routes, the gateway's address and the server's address come from) under the provider's (`modules/core/dns/providers/pihole/contract.nix`, `.../blocky/contract.nix`: whether routed names come from ExternalDNS, its own names). Everything that reads the lab's DNS (the gateway's edge proxy, ExternalDNS, the VPN's DNS, the leftovers' record cleanup, the docs) reads `for`, the same whichever provider. Blocky has no ExternalDNS provider, so on Kubernetes its `records` are every route, at the address the gateway's Services have (`nginxIp`, `lanGatewayIp` for lan apps on Cilium's lan Gateway), and the VPN-only names, all in its ConfigMap; natively it gets the same records Pi-hole does. A new provider is a folder in `modules/core/dns/providers/` with its `contract.nix` (the `kubernetes` and `native` fields), its entry in `providers`, the `dns.provider` value, and its `kubernetes.nix` and `native.nix` deployments, each reading `for`; the core-dns test picks it up. AdGuard Home and Technitium DNS Server both work this way: every name from the render, like Blocky, but with a web UI and query log like Pi-hole's; Technitium's has no config file of its own, so its deployments converge it through its own HTTP API instead of rendering one.
 
 The status page is the second (`modules/core/status/`). Shared, the same on both sides:
 

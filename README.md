@@ -13,13 +13,13 @@
 
 <p align="center">
   <a href="https://nixlab.sh/docs/getting-started.html">Getting Started</a> •
-  <a href="https://nixlab.sh/docs/catalog.html">App Catalog</a> •
+  <a href="https://nixlab.sh/apps.html">App Catalog</a> •
   <a href="https://nixlab.sh/docs/">Documentation</a> •
   <a href="#why-nixlab">Why nixlab</a> •
   <a href="#quick-start">Quick Start</a>
 </p>
 
-nixlab is a self-hosting platform built on NixOS and k3s. Describe your machines and apps in one file, and it gives you a cluster, or a single machine, with HTTPS for every app, DNS, a VPN, storage, backups, monitoring and a NAS. Your repo holds only that configuration; nixlab is a dependency you upgrade by changing its version. It runs a homelab, a small office or a single Raspberry Pi the same way.
+nixlab is a self-hosting platform built on NixOS and k3s. Describe your machines and apps in one file, and it gives you a cluster, or a single machine, with HTTPS for every app, DNS, a VPN, storage, backups, monitoring and a NAS. Your repo holds only that configuration. nixlab is a dependency you upgrade by changing its version. It runs a homelab, a small office or a single Raspberry Pi the same way.
 
 ## How It Works
 
@@ -84,29 +84,39 @@ nixlab.webApp {
 }
 ```
 
-Push to GitHub. CI checks everything and renders the Kubernetes manifests with [nixidy](https://nixidy.dev), [Argo CD](https://argo-cd.readthedocs.io/) deploys them, and every app is at `https://<app>.home.example.com` with a certificate, a DNS name and backups. On one small machine you can skip Kubernetes altogether: the same apps then run directly on it, behind Caddy.
+Push to GitHub. CI checks everything and renders the Kubernetes manifests with [nixidy](https://nixidy.dev), [Argo CD](https://argo-cd.readthedocs.io/) deploys them, and every app is at `https://<app>.home.example.com` with a certificate, a DNS name and backups. On one small machine you can skip Kubernetes altogether. The same apps then run directly on it, behind Caddy.
 
 ## Why nixlab
 
 <img src=".github/assets/icons/shield-check.svg" width="16" height="16" alt="" align="top"> **Lose a machine, lose nothing.** `nixlab replace-node` puts a new machine in a dead one's place, with its role and settings. Lost the only master? `nixlab reinstall --new-cluster` backs up every app, rebuilds the cluster and restores them all (with per-app backups on).
 
-<img src=".github/assets/icons/refresh-cw.svg" width="16" height="16" alt="" align="top"> **Nothing drifts.** Every boot wipes the system disk and rebuilds it from your repo; only data marked to keep survives. A machine you rebuild in a year is the one you have today.
+<img src=".github/assets/icons/refresh-cw.svg" width="16" height="16" alt="" align="top"> **Nothing drifts.** Every boot wipes the system disk and rebuilds it from your repo. Only data marked to keep survives. A machine you rebuild in a year is the one you have today.
 
 <img src=".github/assets/icons/circle-check.svg" width="16" height="16" alt="" align="top"> **Mistakes stop before your machines.** `vars.nix` is typed, so a typo is an error naming the setting. CI builds every node and renders every manifest before anything deploys.
 
 <img src=".github/assets/icons/layout-grid.svg" width="16" height="16" alt="" align="top"> **One app file, two places to run.** The same file runs an app on Kubernetes, or natively on a machine (Podman or its NixOS module), switched with one setting. Popular apps are one line: `apps.jellyfin.enable = true;`.
 
-<img src=".github/assets/icons/circle-arrow-up.svg" width="16" height="16" alt="" align="top"> **Updates you don't babysit.** Each update is tested alone; the safe ones merge themselves. Machines then upgrade one at a time, and the previous system stays in the boot menu.
+<img src=".github/assets/icons/circle-arrow-up.svg" width="16" height="16" alt="" align="top"> **Updates you don't babysit.** Each update is tested alone. The safe ones merge themselves. Machines then upgrade one at a time, and the previous system stays in the boot menu.
 
 <img src=".github/assets/icons/package.svg" width="16" height="16" alt="" align="top"> **From one Raspberry Pi to a cluster that survives a dead master.** The same configuration either way. On one small machine you can skip Kubernetes altogether.
 
 ### Tested like infrastructure
 
-35 VM tests boot real machines in QEMU on every code change, offline, and check what a homelab actually goes through: a master powered off in a three-master cluster, installs onto blank disks with the real `nixlab install`, an encrypted install unlocked by a software TPM, a UPS power cut, a backup restored byte for byte, an upgrade from the previous release, network-boot installs, single sign-on over the VPN, and apps running without Kubernetes.
+35 VM tests boot real machines in QEMU on every code change, offline. They check what a homelab actually goes through:
+
+- a master powered off in a three-master cluster
+- installs onto blank disks with the real `nixlab install`
+- an encrypted install unlocked by a software TPM
+- a UPS power cut
+- a backup restored byte for byte
+- an upgrade from the previous release
+- network-boot installs
+- single sign-on over the VPN
+- apps running without Kubernetes
 
 ### Also included
 
-- **Networking:** HTTPS and a DNS name for every app, LAN DNS with ad blocking (Pi-hole, Blocky or AdGuard Home), installs over the network
+- **Networking:** HTTPS and a DNS name for every app, LAN DNS with ad blocking (Pi-hole, Blocky, AdGuard Home or Technitium), installs over the network
 - **Access:** a WireGuard VPN with access groups, single sign-on, and Tailscale or a VPS tunnel for labs behind CGNAT
 - **Data:** backups to S3 or NFS, a ZFS NAS with SMB and NFS shares, TPM-unlocked disk encryption
 - **Running it:** alerts to Telegram, Discord, ntfy or email, a status page, `nixlab status` for the whole lab on one screen
@@ -120,25 +130,34 @@ Push to GitHub. CI checks everything and renders the Kubernetes manifests with [
 On your computer (Linux or macOS, with or without Nix):
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.sh
+curl -fsSLO https://github.com/thatbagu/nixlab/releases/latest/download/nixlab.sh
 sh nixlab.sh start
 ```
 
-`nixlab start` creates your lab's repo, writes nixlab's installer to a USB stick, finds your machine on the network once it boots from it, pairs with it using the code on its screen, installs it, and ends with your apps' addresses and what to set on your router. One machine to start; add more with `nixlab add-node`.
+`nixlab start` creates your lab's repo. It asks how your machine will start nixlab's installer:
+
+1. a USB stick
+2. network boot, from this computer
+3. a machine that already runs Linux, over SSH, no installer needed
+4. write the installer now and boot it later
+
+Once your machine boots, it finds it on the network, pairs with it using the code on its screen, and installs it. It ends with your apps' addresses and what to set on your router.
+
+One machine to start. Add more with `nixlab add-node`.
 
 ### The manual way
 
 For several machines at once, or to see each step:
 
 ```sh
-nix flake init -t github:thatbagu/nixlab/v0.38.1
+nix flake init -t github:thatbagu/nixlab/v0.38.2
 nix develop                                   # puts the nixlab command on your PATH
 nixlab doctor --fix                           # keys and secrets (and whatever else doctor can fix)
 $EDITOR vars.nix                              # your domain, nodes, network
 nixlab install mynode root@192.168.1.20       # the machine booted from nixlab's installer, or any Linux with SSH
 ```
 
-Without Nix, `sh nixlab.sh <command>` runs each of these. Push the repo to GitHub, and Argo CD deploys the rest. [template/](template/) shows what the repo looks like; [Getting Started](https://nixlab.sh/docs/getting-started.html) walks through both ways.
+Without Nix, `sh nixlab.sh <command>` runs each of these. Push the repo to GitHub, and Argo CD deploys the rest. [template/](template/) shows what the repo looks like. [Getting Started](https://nixlab.sh/docs/getting-started.html) walks through both ways.
 
 ## Documentation
 
@@ -173,7 +192,7 @@ Want a web UI, an app store or VMs? Umbrel, Unraid and TrueNAS are easier. nixla
 
 ## Status
 
-nixlab is in **beta** (0.x). It runs its author's three-node lab every day, and the test suite boots real clusters in VMs for every change, but few other labs run it yet. Some parts are newer than others: running without Kubernetes, the App Catalog and continuous deploys arrived in late 2026. A minor release may still ask something of you; its release notes say so under **Upgrading**. See [nixlab's own versions](https://nixlab.sh/docs/updates.html#nixlabs-own-versions).
+nixlab is in **beta** (0.x). It runs its author's three-node lab every day, and the test suite boots real clusters in VMs for every change, but few other labs run it yet. Some parts are newer than others: running without Kubernetes, the App Catalog and continuous deploys arrived in late 2026. A minor release may still ask something of you. Its release notes say so under **Upgrading**. See [nixlab's own versions](https://nixlab.sh/docs/updates.html#nixlabs-own-versions).
 
 ## What it costs
 
@@ -181,7 +200,7 @@ The software is free (MIT). What you need:
 
 - **Machines**: anything that runs NixOS, from one Raspberry Pi 4/5 or mini PC (`profile = "single"`, with or without Kubernetes) to a few for high availability.
 - **A domain** (about $10 a year) if you use Cloudflare for real certificates, public DNS and the Signal proxy. Without Cloudflare everything works with a name like `home.arpa`, but your devices have to trust nixlab's internal certificate authority once.
-- **GitHub** for the repo and its Actions (rendering, builds, updates): free for a public repo; a private one uses your plan's Actions minutes.
+- **GitHub** for the repo and its Actions (rendering, builds, updates). Free for a public repo. A private one uses your plan's Actions minutes.
 - Optional: S3 storage for off-site backups, Tailscale for remote access.
 
 ## Community
@@ -192,7 +211,7 @@ The software is free (MIT). What you need:
 
 ## Contributing
 
-Pull requests are welcome; issues labeled [good first issue](https://github.com/thatbagu/nixlab/labels/good%20first%20issue) are a good start.
+Pull requests are welcome. Issues labeled [good first issue](https://github.com/thatbagu/nixlab/labels/good%20first%20issue) are a good start.
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to submit a change
 - [Developing nixlab](https://nixlab.sh/docs/developing.html): how the code is laid out, and how to add an app, a setting or a command

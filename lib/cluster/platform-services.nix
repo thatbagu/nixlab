@@ -11,7 +11,7 @@
 {
   services = {
     longhorn = {
-      file = "core/longhorn.nix";
+      file = "modules/k8s/platform/core/longhorn.nix";
       apps = [
         "longhorn"
         "longhorn-monitoring"
@@ -22,7 +22,7 @@
       namespace = "longhorn";
     };
     metallb = {
-      file = "core/metallb.nix";
+      file = "modules/k8s/platform/core/metallb.nix";
       apps = [
         "metallb"
         "metallb-config"
@@ -33,7 +33,7 @@
       namespace = "metallb";
     };
     gateway = {
-      file = "core/gateway.nix";
+      file = "modules/k8s/platform/core/gateway.nix";
       apps = [
         "traefik"
         "cilium-gateway"
@@ -44,7 +44,7 @@
       namespace = "gateway";
     };
     secrets = {
-      file = "core/secrets.nix";
+      file = "modules/k8s/platform/core/secrets.nix";
       apps = [
         "nixlab-secrets"
         "nixlab-secrets-apps"
@@ -58,7 +58,7 @@
       namespace = null;
     };
     edge = {
-      file = "core/edge.nix";
+      file = "modules/k8s/platform/core/edge.nix";
       apps = [ "haproxy" ];
       on = "edge";
       off = "default";
@@ -66,7 +66,7 @@
       namespace = "gateway";
     };
     backups = {
-      file = "core/backups.nix";
+      file = "modules/k8s/platform/core/backups.nix";
       apps = [ "backups" ];
       on = "backups-s3";
       off = "default";
@@ -74,7 +74,7 @@
       namespace = "longhorn";
     };
     app-backups = {
-      file = "core/app-backups.nix";
+      file = "modules/k8s/platform/core/app-backups.nix";
       apps = [
         "snapshot-controller"
         "volsync"
@@ -88,7 +88,7 @@
       namespace = null;
     };
     monitoring = {
-      file = "core/monitoring.nix";
+      file = "modules/k8s/platform/core/monitoring.nix";
       apps = [ "monitoring" ];
       on = "monitoring";
       off = "default";
@@ -96,7 +96,7 @@
       namespace = "monitoring";
     };
     web-uis = {
-      file = "core/web-uis.nix";
+      file = "modules/k8s/platform/core/web-uis.nix";
       apps = [ ];
       on = "default";
       # Piggybacks the UIs' own services: no isolated off state.
@@ -105,43 +105,43 @@
       namespace = null;
     };
     adguard = {
-      file = "dns/adguard.nix";
+      file = "modules/core/dns/providers/adguard/kubernetes.nix";
       apps = [ "adguard" ];
       # One machine with AdGuard Home as the lab's DNS (tests/labs/
       # cluster.nix, vm-dns-adguard's).
       on = "single-adguard-vm";
       off = "default";
-      # modules/k8s/platform/dns/adguard.nix: `on = vars.layers.pihole &&
-      # vars.dnsProvider == "adguard";`.
+      # modules/core/dns/providers/adguard/kubernetes.nix: `on =
+      # vars.layers.pihole && vars.dnsProvider == "adguard";`.
       switch = "pihole.enable with dns.provider = \"adguard\"";
       namespace = "adguard";
     };
     blocky = {
-      file = "dns/blocky.nix";
+      file = "modules/core/dns/providers/blocky/kubernetes.nix";
       apps = [ "blocky" ];
       # One machine with Blocky as the lab's DNS (tests/labs/cluster.nix,
       # vm-dns-blocky's).
       on = "single-blocky-vm";
       off = "default";
-      # modules/k8s/platform/dns/blocky.nix: `on = vars.layers.pihole &&
-      # vars.dnsProvider == "blocky";`.
+      # modules/core/dns/providers/blocky/kubernetes.nix: `on =
+      # vars.layers.pihole && vars.dnsProvider == "blocky";`.
       switch = "pihole.enable with dns.provider = \"blocky\"";
       namespace = "dns";
     };
     technitium = {
-      file = "dns/technitium.nix";
+      file = "modules/core/dns/providers/technitium/kubernetes.nix";
       apps = [ "technitium" ];
       # One machine with Technitium DNS Server as the lab's DNS
       # (tests/labs/cluster.nix, vm-dns-technitium's).
       on = "single-technitium-vm";
       off = "default";
-      # modules/k8s/platform/dns/technitium.nix: `on = vars.layers.pihole
-      # && vars.dnsProvider == "technitium";`.
+      # modules/core/dns/providers/technitium/kubernetes.nix: `on =
+      # vars.layers.pihole && vars.dnsProvider == "technitium";`.
       switch = "pihole.enable with dns.provider = \"technitium\"";
       namespace = "technitium";
     };
     ca-page = {
-      file = "dns/ca-page.nix";
+      file = "modules/k8s/platform/dns/ca-page.nix";
       apps = [ "ca" ];
       on = "sso";
       off = "default";
@@ -152,7 +152,7 @@
       namespace = "ca";
     };
     cert-manager = {
-      file = "dns/cert-manager.nix";
+      file = "modules/k8s/platform/dns/cert-manager.nix";
       apps = [
         "cert-manager"
         "cert-manager-issuers"
@@ -163,7 +163,7 @@
       namespace = "dns";
     };
     ddns = {
-      file = "dns/ddns.nix";
+      file = "modules/k8s/platform/dns/ddns.nix";
       apps = [ "cloudflare-ddns" ];
       on = "default";
       off = "no-cloudflare";
@@ -173,7 +173,7 @@
       namespace = "dns";
     };
     externaldns = {
-      file = "dns/externaldns.nix";
+      file = "modules/k8s/platform/dns/externaldns.nix";
       apps = [
         "externaldns-pihole"
         "externaldns-cloudflare"
@@ -187,7 +187,7 @@
       namespace = "dns";
     };
     pihole = {
-      file = "dns/pihole.nix";
+      file = "modules/core/dns/providers/pihole/kubernetes.nix";
       apps = [ "pihole" ];
       on = "default";
       off = "minimal";
@@ -195,7 +195,7 @@
       namespace = "pihole";
     };
     vpn = {
-      file = "vpn/default.nix";
+      file = "modules/k8s/platform/vpn/default.nix";
       apps = [ "wireguard" ];
       on = "default";
       off = "minimal";

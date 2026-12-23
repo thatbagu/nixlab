@@ -8,7 +8,7 @@
 # vpn app's at the VPN server's address, on the same node), your devices
 # (the router's DHCP) and the VPN's clients (vars.vpn.dns) using it.
 #
-# Its config is core/dns/adguard.nix's `settings`, declarative
+# Its config is contract.nix's `settings`, declarative
 # (mutableSettings = false: edits in AdGuard's own UI don't survive a
 # restart, let alone a deploy, which renders it again from vars.nix). Its
 # admin password is the cluster's (core/dns adminSecret: the generated
@@ -126,7 +126,7 @@ in
       {
         # Leaving AdGuard (dns.provider), its state's mount (impermanence's
         # bind mount) must stay until adguardhome has stopped (the same fix
-        # as Pi-hole's RequiresMountsFor, modules/nixos/native/pihole):
+        # as Pi-hole's RequiresMountsFor, ../pihole/native.nix):
         # without it, a provider switch's unmount can find the directory
         # busy (switch-to-configuration exits non-zero although every
         # service switched). This orders adguardhome's stop before the

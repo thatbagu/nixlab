@@ -2,9 +2,9 @@
   "charts": {
     "argoproj/argo-cd": {
       "chart": "argo-cd",
-      "hash": "sha256-zVZ6VwzYL0F6nWUGmqze7WGx2xIfggcQky6OJVsZH6c=",
+      "hash": "sha256-5v9KifWnAPBkT0haGLk9wApyknG5JtnNsrEwfppciI0=",
       "repo": "https://argoproj.github.io/argo-helm/",
-      "version": "10.20.12"
+      "version": "10.20.13"
     },
     "backube/volsync": {
       "chart": "volsync",
@@ -86,9 +86,9 @@
     },
     "traefik/traefik": {
       "chart": "traefik",
-      "hash": "sha256-9TNLFu5YMNTqsNj1m6gzdV7j90GwdMIh6RNeHp56RHg=",
+      "hash": "sha256-If5Ouy2KBUUiuzyMg7959pSSVVBNu//A7G/hP01IOlw=",
       "repo": "https://traefik.github.io/charts/",
-      "version": "43.2.0"
+      "version": "43.3.1"
     }
   },
   "icons": {
@@ -280,6 +280,10 @@
       "hash": "sha256-Ldo+QU+oVxu4bqiCsYNQI5ZqFWzgvC3vRzyGel7P/Aw=",
       "image": "quay.io/prometheus/prometheus:v3.16.0-distroless"
     },
+    "sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910": {
+      "hash": "sha256-K9tkPKNw0fDixIGdxKppBpXiL+DoVeka5R2tVDUrgfU=",
+      "image": "quay.io/argoproj/argocd:v3.6.7"
+    },
     "sha256:a80a146d2540fa138565e404f0625157271071a06093021f27ae19d8316d10f9": {
       "hash": "sha256-m69BNDHJrvK0iUdTHCwPwSAKASg7CMHs4I3EW02aFH0=",
       "image": "registry.k8s.io/external-dns/external-dns:v0.24.0"
@@ -367,10 +371,6 @@
     "sha256:f921e4fa5085f5b9f4d58778e41abe523c67ddc06903968c28554506fb37ad6c": {
       "hash": "sha256-UXjGu3pM6hrgiUSK2jIoX9y/II4Ex1/IGbapQ9u6pjc=",
       "image": "quay.io/cilium/operator-generic:v1.20.6"
-    },
-    "sha256:f9e5538c04b2939ba54b4b880af4eeefd5cd8a87b4c64c8eb7bafb2e7fa057dc": {
-      "hash": "sha256-rSq2ZxjyYyHDdMDEmo8GConQxx24p2gfGkCvebKKpvk=",
-      "image": "quay.io/argoproj/argocd:v3.6.6"
     },
     "sha256:fc9e1c15e81988b04c146866ce7010b6df3a70f88302809bf53e19b27d1658a3": {
       "hash": "sha256-m/d98c6o9pJf3kwO4g0MwDv4rrQrss46qdFvCCl2NoE=",
@@ -1795,7 +1795,7 @@
     "vm-bootstrap": {
       "alertmanager": "quay.io/prometheus/alertmanager:v0.35.1@sha256:03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09",
       "alpine": "docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
-      "argocd": "quay.io/argoproj/argocd:v3.6.6@sha256:f9e5538c04b2939ba54b4b880af4eeefd5cd8a87b4c64c8eb7bafb2e7fa057dc",
+      "argocd": "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910",
       "backing-image-manager": "docker.io/longhornio/backing-image-manager:v1.13.0@sha256:49779b9a8ab535f1e86d224f8e2eb5c2c3713b8f1783403fe00612a75de2b3b8",
       "caddy": "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
       "cert-manager-acmesolver": "quay.io/jetstack/cert-manager-acmesolver:v1.22.0@sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb",
@@ -1862,7 +1862,7 @@
       "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
     },
     "vm-cilium-bootstrap": {
-      "argocd": "quay.io/argoproj/argocd:v3.6.6@sha256:f9e5538c04b2939ba54b4b880af4eeefd5cd8a87b4c64c8eb7bafb2e7fa057dc",
+      "argocd": "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910",
       "caddy": "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
       "cert-manager-acmesolver": "quay.io/jetstack/cert-manager-acmesolver:v1.22.0@sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb",
       "cert-manager-cainjector": "quay.io/jetstack/cert-manager-cainjector:v1.22.0@sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca",
@@ -1879,7 +1879,7 @@
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab"
     },
     "vm-cluster": {
-      "argocd": "quay.io/argoproj/argocd:v3.6.6@sha256:f9e5538c04b2939ba54b4b880af4eeefd5cd8a87b4c64c8eb7bafb2e7fa057dc",
+      "argocd": "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910",
       "ksops": "docker.io/viaductoss/ksops:v4.5.1@sha256:4def9fdd4e2f850265740ebe9592c5455d19b76891e88e602df8b52d74b95334",
       "redis": "ecr-public.aws.com/docker/library/redis:8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab"

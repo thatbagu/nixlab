@@ -5,9 +5,9 @@
 # upstream and ad lists. On each runtime (over kubernetes.nix's and
 # native.nix's fields):
 #   kubernetes  a DaemonSet and its ConfigMap at piholeIp
-#               (modules/k8s/platform/dns/blocky.nix)
+#               (kubernetes.nix)
 #   native      nixpkgs' services.blocky on pihole.node
-#               (modules/nixos/native/blocky)
+#               (native.nix)
 # `settings` is its config, the same on both (but where the lists come
 # from and the ports it listens on).
 { lib }:

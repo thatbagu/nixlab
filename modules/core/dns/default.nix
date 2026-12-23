@@ -7,30 +7,26 @@
 #     kubernetes.nix  in the cluster, at piholeIp (the network stack's
 #                     LoadBalancer address)
 #     native.nix      on pihole.node, at its fixed address
-#   provider  which DNS server (dns.provider):
-#     pihole.nix      Pi-hole: the Helm chart (modules/k8s/platform/dns/
-#                     pihole.nix), routed names published by ExternalDNS
-#                     (externaldns.nix); natively Pi-hole FTL
-#                     (modules/nixos/native/pihole), every name a record
-#     blocky.nix      Blocky: stateless, every name from the render
-#                     (customDNS); in the cluster modules/k8s/platform/dns/
-#                     blocky.nix, natively modules/nixos/native/blocky
-#     adguard.nix     AdGuard Home: a web UI and query log like Pi-hole's,
-#                     but declarative (every name from the render, like
-#                     Blocky); in the cluster modules/k8s/platform/dns/
-#                     adguard.nix, natively modules/nixos/native/adguard
-#     technitium.nix  Technitium DNS Server: a web UI and query log too,
-#                     configured entirely through its own HTTP API (no
-#                     config file to render): a oneshot step after every
-#                     start converges it (modules/core/dns/technitium.nix
-#                     applyScript); in the cluster modules/k8s/platform/
-#                     dns/technitium.nix, natively modules/nixos/native/
-#                     technitium
+#   provider  which DNS server (dns.provider), each in providers/<provider>/:
+#     pihole      Pi-hole: the Helm chart (kubernetes.nix), routed names
+#                 published by ExternalDNS (externaldns.nix); natively
+#                 Pi-hole FTL (native.nix), every name a record
+#     blocky      Blocky: stateless, every name from the render (customDNS);
+#                 in the cluster kubernetes.nix, natively native.nix
+#     adguard     AdGuard Home: a web UI and query log like Pi-hole's, but
+#                 declarative (every name from the render, like Blocky); in
+#                 the cluster kubernetes.nix, natively native.nix
+#     technitium  Technitium DNS Server: a web UI and query log too,
+#                 configured entirely through its own HTTP API (no config
+#                 file to render): a oneshot step after every start converges
+#                 it (contract.nix applyScript); in the cluster
+#                 kubernetes.nix, natively native.nix
 # An implementation is one provider on one runtime ("<provider>-<runtime>":
 # the runtime's fields, then the provider's for that runtime over them).
-# A new provider is a file here with its `kubernetes` and `native` fields
-# (below), its entry in `providers`, the dns.provider value (modules/vars/
-# options.nix) and its two deployments.
+# A new provider is a folder in providers/ with its contract.nix (the
+# `kubernetes` and `native` fields below), its entry in `providers`, the
+# dns.provider value (modules/vars/options.nix) and its kubernetes.nix and
+# native.nix deployments.
 #
 # Every implementation provides (a test checks each does):
 #   name               what it's called in messages
@@ -101,10 +97,10 @@ rec {
     native = import ./native.nix { inherit lib; };
   };
   providers = {
-    pihole = import ./pihole.nix { inherit lib; };
-    blocky = import ./blocky.nix { inherit lib; };
-    adguard = import ./adguard.nix { inherit lib; };
-    technitium = import ./technitium.nix { inherit lib; };
+    pihole = import ./providers/pihole/contract.nix { inherit lib; };
+    blocky = import ./providers/blocky/contract.nix { inherit lib; };
+    adguard = import ./providers/adguard/contract.nix { inherit lib; };
+    technitium = import ./providers/technitium/contract.nix { inherit lib; };
   };
   # Every provider on every runtime: pihole-kubernetes, pihole-native, ...
   implementations = lib.concatMapAttrs (
