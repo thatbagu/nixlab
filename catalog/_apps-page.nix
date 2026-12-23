@@ -46,15 +46,19 @@ let
   # way), its type and description as the Settings Reference shows them,
   # and its default - this app's own (`default`) when its default depends
   # on the app, else the option's own (rendered exactly as doc.nix renders
-  # it: never re-derived by hand).
+  # it: never re-derived by hand). `effective`, when given (ownValueOf
+  # doesn't replace the declared default for this setting): this app's own
+  # value for a declared default of null, shown next to it, not instead of
+  # it (effectiveOf).
   settingRow =
-    prefix: default: o:
+    prefix: default: effective: o:
     let
       d = if default != null then default else value o.default;
+      e = if effective != null then value effective else null;
     in
     "| [`${lib.removePrefix prefix o.name}`](${settingAnchor o}) | ${oneLine o.type} | ${
       lib.optionalString (d != null) "`${oneLineCode d}`"
-    } | ${oneLine o.description} |";
+    }${lib.optionalString (e != null) " (this app: `${oneLineCode e}`)"} | ${oneLine o.description} |";
   # The settings every catalog app has (modules/vars/options.nix's
   # appOptions, documented once under the freeform "apps.<name>" the Settings
   # Reference gives it): every leaf of them (a nested one, were one ever
@@ -87,14 +91,16 @@ let
       e ? native
     else
       true;
-  # This entry's own value for a common setting whose default depends on
-  # it, read the same way the modules that resolve it do: runtime's
-  # choices from cat.runtimesOf (as the catalog page's own Runs column
-  # does), exposure's from the entry's meta.exposure (modules/apps/
-  # catalog.nix's contractOf: `app.exposure or e.meta.exposure or null`, an
-  # app's own `app.exposure` left out here since there's no lab). Every
-  # other common setting's default doesn't depend on the entry, so its own
-  # (the Settings Reference's) default is shown instead (settingRow).
+  # This entry's own value for a common setting whose declared default
+  # doesn't say which runtime or exposure it means (so showing it next to
+  # a bare `null`, as effectiveOf does for the settings below, would say
+  # nothing useful): runtime's choices from cat.runtimesOf (as the catalog
+  # page's own Runs column does), exposure's from the entry's meta.exposure
+  # (modules/apps/catalog.nix's contractOf: `app.exposure or e.meta.exposure
+  # or null`, an app's own `app.exposure` left out here since there's no
+  # lab). Replaces the declared default outright (settingRow); every other
+  # common setting's declared default is null for every app, so it's shown
+  # as well (effectiveOf, next to it).
   ownValueOf =
     n: o:
     let
@@ -107,8 +113,41 @@ let
       value (e.meta.exposure or null)
     else
       null;
+  # This entry's own value for a common setting whose declared default is
+  # null for every app (host, sso, fresh, keepOldData, isolation), or only
+  # for some (node): what the module that resolves it (modules/apps/
+  # catalog.nix, lib/apps/isolation.nix) uses for an app like this one,
+  # read from the same lib/apps/common-defaults.nix they do (cat.
+  # commonDefaults), so this can never disagree with them. Shown next to
+  # the declared default (settingRow), never instead of it - unlike
+  # ownValueOf's runtime and exposure, whose own rows show no default at
+  # all to begin with.
+  effectiveOf =
+    n: o:
+    let
+      e = catalog.${n};
+      cd = cat.commonDefaults;
+      short = lib.removePrefix "apps.<name>." o.name;
+    in
+    if short == "host" then
+      cd.hostOf n "<domain>"
+    else if short == "sso" then
+      cd.sso
+    else if short == "node" then
+      cd.nodeOf e "the first master"
+    else if short == "fresh" then
+      cd.fresh
+    else if short == "keepOldData" then
+      cd.keepOldData
+    else if short == "isolation" then
+      cd.isolation
+    else
+      null;
   commonSettingRows =
-    n: map (o: settingRow "apps.<name>." (ownValueOf n o) o) (lib.filter (appliesTo n) commonOptions);
+    n:
+    map (o: settingRow "apps.<name>." (ownValueOf n o) (effectiveOf n o) o) (
+      lib.filter (appliesTo n) commonOptions
+    );
   # An entry's own prose (catalog/docs/<name>.nix, merged into meta.docs by
   # lib/catalog.nix): intro, firstSteps (numbered), notes and upgrade
   # (bulleted), data, each left out when the entry has none.
@@ -176,7 +215,7 @@ let
 
         | Setting | Type | Default | Description |
         |---|---|---|---|
-        ${lib.concatStringsSep "\n" (map (settingRow "apps.${n}." null) ownOptions)}
+        ${lib.concatStringsSep "\n" (map (settingRow "apps.${n}." null null) ownOptions)}
       ''
       + ''
 

@@ -1,6 +1,8 @@
 # Which definitions a change affects (lib/affected.nix, `nix run .#check --
 # affected`): by the files it touches, against a definition's sources
-# (lib.testIndex), and by the pins it changes.
+# (lib.testIndex), and by the pins it changes. isFullRun: whether a pull
+# request's files are too broad to narrow at all (.github/workflows/
+# ci.yml's "changes" job).
 {
   lib,
   expect,
@@ -8,7 +10,10 @@
 }:
 
 let
-  inherit (import ../../lib/tests/affected.nix { inherit lib; }) affected;
+  inherit (import ../../lib/tests/affected.nix { inherit lib; })
+    affected
+    isFullRun
+    ;
 
   noPins = {
     images = [ ];
@@ -18,6 +23,8 @@ let
   index = {
     "catalog/jellyfin" = {
       sources = [ "catalog/jellyfin.nix" ];
+      checks = [ "catalog-jellyfin" ];
+      vmChecks = [ "vm-catalog-1" ];
       pins = {
         images = [ "jellyfin" ];
         charts = [ ];
@@ -26,6 +33,8 @@ let
     };
     "catalog/vaultwarden" = {
       sources = [ "catalog/vaultwarden.nix" ];
+      checks = [ "catalog-vaultwarden" ];
+      vmChecks = [ "vm-catalog-vaultwarden" ];
       pins = {
         images = [ "vaultwarden" ];
         charts = [ ];
@@ -34,6 +43,8 @@ let
     };
     "platform/gateway" = {
       sources = [ "modules/core/gateway/" ];
+      checks = [ "gateway" ];
+      vmChecks = [ "vm-gateway" ];
       pins = {
         images = [ "traefik" ];
         charts = [ "traefik/traefik" ];
@@ -42,6 +53,8 @@ let
     };
     "platform/monitoring" = {
       sources = [ "modules/core/monitoring/" ];
+      checks = [ "monitoring" ];
+      vmChecks = [ "vm-monitoring" ];
       pins = noPins;
     };
   };
@@ -116,5 +129,62 @@ in
         "platform/gateway"
       ]
     ) "several changes affect several definitions, sorted")
+  ];
+
+  isFullRun = expect "isFullRun" [
+    (is (
+      !isFullRun {
+        inherit index;
+        files = [
+          "docs/catalog.md"
+          "README.md"
+        ];
+      }
+    ) "a docs-only change is never a full run")
+    (is (isFullRun {
+      inherit index;
+      files = [ "lib/helpers/net.nix" ];
+    }) "a file no definition's sources mention runs everything")
+    (is (isFullRun {
+      inherit index;
+      files = [ "flake.lock" ];
+    }) "flake.lock runs everything, even though some definition's sources happen to mention it")
+    (is (
+      !(isFullRun {
+        inherit index;
+        files = [ "catalog/jellyfin.nix" ];
+      })
+    ) "a catalog entry's own file never runs everything")
+  ];
+
+  # The pull request narrowing ci.yml's "changes" job does, in full:
+  # isFullRun decides whether to narrow at all, affected which checks.
+  mapping = expect "ci test mapping" [
+    (is (
+      let
+        files = [ "docs/catalog.md" ];
+      in
+      !isFullRun { inherit index files; }
+      &&
+        affected {
+          inherit index files;
+          pins = noPins;
+        } == [ ]
+    ) "a docs-only change selects no VM tests")
+    (is (
+      let
+        files = [ "catalog/jellyfin.nix" ];
+      in
+      !isFullRun { inherit index files; }
+      &&
+        affected {
+          inherit index files;
+          pins = noPins;
+        } == [ "catalog/jellyfin" ]
+    ) "a catalog entry's own file selects only its own tests")
+    (is (isFullRun {
+      inherit index;
+      files = [ "lib/helpers/net.nix" ];
+    }) "a lib/ change runs the whole VM matrix")
   ];
 }

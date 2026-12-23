@@ -60,6 +60,60 @@ let
   );
   impls = coreDns.implementations;
 
+  # modules/core/dns/default.nix derives `providers` from providers/<p>/
+  # folders (builtins.readDir); modules/nixos/base/node.nix and
+  # modules/k8s/nixidy.nix derive their own native.nix/kubernetes.nix
+  # import lists the same way (readDir + lib.optional (pathExists ...)).
+  # `filesOf` is that same pattern, parameterised over the directory and
+  # the filename, so it can be checked against providers/ itself (every
+  # real folder) and against a fixture (a folder with only contract.nix)
+  # without ever risking a fake provider reaching the real one (and so
+  # dns.provider's enum, modules/vars/options.nix).
+  providersDir = ../../modules/core/dns/providers;
+  providerFolders = lib.attrNames (
+    lib.filterAttrs (_: type: type == "directory") (builtins.readDir providersDir)
+  );
+  filesOf =
+    dir: filename:
+    lib.concatMap (
+      p: lib.optional (builtins.pathExists (dir + "/${p}/${filename}")) (dir + "/${p}/${filename}")
+    ) (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dir)));
+  providerImportChecks = lib.concatMap (
+    p:
+    [
+      (is (coreDns.providers ? ${p})
+        "DNS provider folder providers/${p}/ (contract.nix): imported in modules/core/dns/default.nix's providers"
+      )
+    ]
+    ++ lib.optional (builtins.pathExists (providersDir + "/${p}/native.nix")) (
+      is (lib.elem (providersDir + "/${p}/native.nix") (
+        filesOf providersDir "native.nix"
+      )) "providers/${p}/native.nix: in the readDir-derived import list (modules/nixos/base/node.nix)"
+    )
+    ++ lib.optional (builtins.pathExists (providersDir + "/${p}/kubernetes.nix")) (
+      is (lib.elem (providersDir + "/${p}/kubernetes.nix") (
+        filesOf providersDir "kubernetes.nix"
+      )) "providers/${p}/kubernetes.nix: in the readDir-derived import list (modules/k8s/nixidy.nix)"
+    )
+  ) providerFolders;
+
+  # A provider folder with only contract.nix (no native.nix or
+  # kubernetes.nix yet): fixtures/dns-provider-contract-only/onlycontract/
+  # has exactly that shape. The same readDir + pathExists pattern must
+  # accept it (no file to import is not an error).
+  contractOnlyDir = ./fixtures/dns-provider-contract-only;
+  contractOnlyChecks = [
+    (is (lib.elem "onlycontract"
+      (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir contractOnlyDir)))
+    ) "fixture tests/unit/fixtures/dns-provider-contract-only/onlycontract/ exists (contract.nix only)")
+    (is (filesOf contractOnlyDir "native.nix" == [ ])
+      "a provider folder with only contract.nix: no native.nix to import, readDir + pathExists skips it without erroring"
+    )
+    (is (filesOf contractOnlyDir "kubernetes.nix" == [ ])
+      "a provider folder with only contract.nix: no kubernetes.nix to import, readDir + pathExists skips it without erroring"
+    )
+  ];
+
   pairs = {
     catalog = {
       native = catalogNative;
@@ -796,5 +850,7 @@ in
       multiNative
     ]
     ++ lib.concatLists (lib.mapAttrsToList parity pairs)
+    ++ providerImportChecks
+    ++ contractOnlyChecks
   );
 }

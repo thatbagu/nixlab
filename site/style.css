@@ -233,16 +233,18 @@ footer {
    its icon, its line for vars.nix, and links to its settings and guide.
    site.js adds the search and a filter per category. */
 .apps-filters { display: flex; flex-direction: column; gap: .6rem; margin: 1.25rem 0 1rem; }
-.apps-top { display: flex; gap: .5rem; align-items: center; }
+/* The Filters panel hangs from this row, not from the Filters button at its
+   right, so on a phone it spans the row instead of running off the screen. */
+.apps-top { display: flex; gap: .5rem; align-items: center; position: relative; }
 .apps-filters input {
-	flex: 1; max-width: 28rem; font: inherit; font-size: .95rem; padding: .4rem .9rem;
+	flex: 1; min-width: 0; max-width: 28rem; font: inherit; font-size: .95rem; padding: .4rem .9rem;
 	border-radius: 999px; border: 1px solid var(--line); background: var(--box); color: var(--fg);
 }
 .apps-filters input:focus { outline: 2px solid var(--hover); border-color: var(--hover); }
 /* The Filters menu: a button that opens a panel of the filters. */
-.apps-menu { position: relative; }
+.apps-menu { flex: none; }
 .apps-menu summary {
-	list-style: none; cursor: pointer; font-weight: 600; font-size: .9rem;
+	list-style: none; cursor: pointer; font-weight: 600; font-size: .9rem; white-space: nowrap;
 	padding: .4rem 1rem; border-radius: 999px; border: 1px solid var(--line); background: var(--box);
 	transition: color .15s, border-color .15s;
 }
@@ -250,7 +252,7 @@ footer {
 .apps-menu summary::after { content: " ▾"; color: var(--dim); }
 .apps-menu summary:hover, .apps-menu[open] summary { color: var(--hover); border-color: var(--hover); }
 .apps-panel {
-	position: absolute; z-index: 5; top: calc(100% + .4rem); left: 0; width: min(30rem, calc(100vw - 32px));
+	position: absolute; z-index: 5; top: calc(100% + .4rem); left: 0; width: min(30rem, 100%); box-sizing: border-box;
 	display: flex; flex-direction: column; gap: .8rem; padding: 1rem;
 	background: var(--box); border: 1px solid var(--line); border-radius: 12px;
 	box-shadow: 0 8px 24px rgb(0 0 0 / .25);
