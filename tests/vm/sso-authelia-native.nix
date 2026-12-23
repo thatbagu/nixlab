@@ -111,7 +111,7 @@ mkVmTest {
           desc = "the public client (vm-test) gets an authorization code, with alice's session";
           succeed = ''
             code=""
-            url="https://${authHost}/api/oidc/authorization?client_id=vm-test&redirect_uri=http%3A%2F%2Flocalhost%2Fcallback&response_type=code&scope=openid+profile+email&state=vmtest"
+            url="https://${authHost}/api/oidc/authorization?client_id=vm-test&redirect_uri=http%3A%2F%2Flocalhost%2Fcallback&response_type=code&scope=openid+profile+email&state=vmteststate"
             for _ in 1 2 3 4 5; do
               next=$(${curl "-b /tmp/jar -o /dev/null -w '%{redirect_url}'"} "$url")
               case "$next" in

@@ -121,7 +121,7 @@ mkVmTest {
           desc = "the public client (vm-test) gets an authorization code, with alice's session";
           succeed = ''
             code=""
-            url="https://${authHost}/api/oidc/authorization?client_id=vm-test&redirect_uri=http%3A%2F%2Flocalhost%2Fcallback&response_type=code&scope=openid+profile+email&state=vmtest"
+            url="https://${authHost}/api/oidc/authorization?client_id=vm-test&redirect_uri=http%3A%2F%2Flocalhost%2Fcallback&response_type=code&scope=openid+profile+email&state=vmteststate"
             for _ in 1 2 3 4 5; do
               next=$(curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${authHost}:443:${ip} -b /tmp/jar.txt -o /dev/null -w '%{redirect_url}' "$url")
               case "$next" in
@@ -157,6 +157,11 @@ mkVmTest {
     "${k} -n authelia describe pod -l app.kubernetes.io/name=authelia | tail -40"
     "${k} -n gateway-system logs deploy/traefik --tail=20"
     "${k} -n private get middleware,httproute -o yaml | head -60"
+    # Its own route, middleware and isolation (auth.<domain> isn't behind
+    # the login, so it's never shown by the "private" dump above): is it
+    # actually reaching Authelia at all.
+    "${k} -n authelia get middleware,httproute,networkpolicy,endpoints -o wide"
+    "curl -sS -v --max-time 10 --cacert /tmp/ca.crt --resolve ${authHost}:443:${ip} https://${authHost}/api/health 2>&1 | tail -30"
     # Why the gateway's certificates (auth.<domain>, private.<domain>)
     # never become Ready: cert-manager's own objects and events.
     "${k} get certificate,certificaterequest,order,challenge -A -o wide"
