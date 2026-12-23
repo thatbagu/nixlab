@@ -37,7 +37,7 @@ A NixOS image runs real systemd without privileges, so a unit can't use what nee
 
 | Attribute | What it is |
 |---|---|
-| `meta` | `category`, `description`, `homepage`, `health` (a path that answers when the app is up: the status page and tests use it), `exposure` (who reaches it by default: `"lan"`, `"vpn"`, ...), `sso.redirectPaths` (it can sign in through [single sign-on](./sso.md)), `guide` (its page in the docs), `title` (its display name, e.g. `"Uptime Kuma"`; default its name), `icon` (its name in `pins/default.nix` `icons.names`, an icon of [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons); default none, its initial instead). |
+| `meta` | `category`, `description`, `homepage`, `health` (a path that answers when the app is up: the status page and tests use it), `exposure` (who reaches it by default: `"lan"`, `"vpn"`, ...), `sso.redirectPaths` (it can sign in through [single sign-on](./sso.md)), `guide` (an extra page in the docs, beyond its own generated `docs/apps/<name>.md`), `title` (its display name, e.g. `"Uptime Kuma"`; default its name), `icon` (its name in `pins/default.nix` `icons.names`, an icon of [homarr-labs/dashboard-icons](https://github.com/homarr-labs/dashboard-icons); default none, its initial instead). |
 | `settings` | nixlab's own settings for the app, as module options (below). |
 | `secrets` | The app's own secrets, generated like the platform's: `{ <secret>.<key> = { generate = 24; }; }` (below). |
 | `native` | `port`, `nixos = app: { ... }` (its NixOS settings), `unit` (its main systemd service, without `.service`, when its module has none named like the app or with its volumes: what its backup stops, its env goes to and `nixlab logs` shows; a test checks each entry's exists), `extra = app: { pkgs, ... }: { ... }` (a module of its own, for what needs `pkgs` or `config`). |
@@ -290,8 +290,8 @@ The catalog page's summary is `meta.description`; everything else is derived (it
 }
 ```
 
-The catalog loader merges it into the entry's `meta.docs`. `nix run .#new -- catalog-app <name>` writes a stub for you, with its own `# TODO(new):` line. [docs/catalog.md](./catalog.md) includes it, under "Getting started", for every entry that has any.
+The catalog loader merges it into the entry's `meta.docs`. `nix run .#new -- catalog-app <name>` writes a stub for you, with its own `# TODO(new):` line. Every entry gets its own page automatically, `docs/apps/<name>.md` (`catalog/_apps-page.nix`); this prose is its "Getting started" section, for every entry that has any.
 
 ## Testing an entry
 
-nixlab's own tests show the whole path with a test-only entry (`tests/catalog/whoami.nix`, read through `extraCatalog`): its setting reaching both sides, both overrides, the warning, `volumes`, an entry overriding one of nixlab's by name, and its parity. For an entry in nixlab, also add it to a `vm-catalog-*` test (it comes up, answers over HTTPS through the gateway, and again after a restart), then regenerate the catalog page: `nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md`.
+nixlab's own tests show the whole path with a test-only entry (`tests/catalog/whoami.nix`, read through `extraCatalog`): its setting reaching both sides, both overrides, the warning, `volumes`, an entry overriding one of nixlab's by name, and its parity. For an entry in nixlab, also add it to a `vm-catalog-*` test (it comes up, answers over HTTPS through the gateway, and again after a restart), then regenerate the docs: `nix run .#fix` (`docs/catalog.md` and the entry's own `docs/apps/<name>.md`).

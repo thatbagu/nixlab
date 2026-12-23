@@ -159,6 +159,7 @@ The guide applies to every page, and (rule 15) to the strings that generated pag
 | Page | Generator |
 |---|---|
 | `docs/catalog.md` | `catalog/_page.nix` |
+| `docs/apps/` | `catalog/_apps-page.nix` |
 | `docs/options/` | `modules/vars/doc.nix`, from the descriptions in `modules/vars/options.nix` |
 | `docs/cli.md` | `tools/cli.nix` |
 | `docs/alerts.md` | `modules/core/monitoring/alerts-page.nix` |
