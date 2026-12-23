@@ -1,6 +1,6 @@
 # NAS
 
-nixlab can turn one node's extra disks into a NAS: file shares for the family's laptops and phones, with automatic snapshots you can restore files from yourself. It uses [ZFS](https://openzfs.org), which checks every block it reads and repairs it from the other disk(s) when one returns bad data.
+nixlab can turn one [node's](./glossary.md#node) extra disks into a NAS: file shares for the family's laptops and phones, with automatic snapshots you can restore files from yourself. It uses [ZFS](https://openzfs.org), which checks every block it reads and repairs it from the other disk(s) when one returns bad data.
 
 What you get:
 

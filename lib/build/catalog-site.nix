@@ -4,7 +4,7 @@
 #   $out/catalog.json  a list, sorted by category then name: { name; title
 #                       (meta.title or null); category; description;
 #                       homepage; guide ("<page>.html" or null); settings
-#                       ("catalog.html#app-<name>"); enable
+#                       ("apps/<name>.html"); enable
 #                       ("apps.<name>.enable = true;"); icon
 #                       ("icons/<name>.svg" or null); runtimes (meta's
 #                       runtimesOf: the same function
@@ -41,7 +41,7 @@ let
       title = m.title or null;
       inherit (m) category description homepage;
       guide = guideOf m;
-      settings = "catalog.html#app-${n}";
+      settings = "apps/${n}.html";
       enable = "apps.${n}.enable = true;";
       icon = if m ? icon then "icons/${m.icon}.svg" else null;
       runtimes = catalog.runtimesOf entries.${n};

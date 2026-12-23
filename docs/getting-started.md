@@ -1,31 +1,29 @@
 # Getting Started
 
-There are two ways to your first lab:
+This page gets you from nothing to a running [lab](./glossary.md#lab): one command that walks you through it, or the same steps by hand.
 
-- **[The guided way](#the-guided-way-nixlab-start)**, `nixlab start`: one command that asks a few questions, writes the installer to a USB stick, finds your machine on the network, installs it, and tells you what to set on your router. For one machine (add more later). Start here.
-- **[The manual way](#the-manual-way)**: the same steps one by one, for several machines at once or to see what happens at each step.
+- **[The guided way](#the-guided-way-nixlab-start)**, `nixlab start`: one command that asks a few questions and installs your first machine. Start here.
+- **[The manual way](#the-manual-way)**: the same steps, one at a time, for several machines at once or to see what happens at each step.
 
 Not sure yet whether you want one machine or several, Kubernetes or not, Cloudflare or not? [Choose Your Setup](./choosing.md) takes two minutes.
 
 ## Prerequisites
 
-- **A computer to run it from:** Linux or macOS (on Windows, WSL). You don't need Nix: `nixlab.sh` brings its own, without installing anything system-wide or needing root (on macOS, in a small Linux VM). If Nix is installed, it's used.
-- **A machine for the lab:** a mini PC, an old laptop, a server; a PC (Intel or AMD) or an ARM machine that boots UEFI, with 4 GB of RAM or more. **Its disk is erased.** Connect it to your network with a cable if you can.
-- **A way to start nixlab's installer on the machine:** a USB stick (2 GB or more); or, on Linux, another machine on the same network to boot it over the network; or, if the machine already runs Linux with SSH, no stick at all. `nixlab start` asks which, and nothing is downloaded until you choose.
-- **A GitHub account** (free): your machine upgrades itself from your lab's repository there. With [GitHub's `gh` command](https://cli.github.com) logged in, the wizard creates the repository for you.
+- **A computer to run it from:** Linux or macOS (on Windows, WSL). You don't need Nix: `nixlab.sh` brings its own. It installs nothing system-wide and needs no root (on macOS, it runs in a small Linux VM instead). If Nix is already installed, it's used.
+- **A machine for the lab:** a mini PC, an old laptop, or a server. A PC (Intel or AMD) or an ARM machine, either way booting UEFI, with 4 GB of RAM or more. **Its disk is erased.** Connect it to your network with a cable if you can.
+- **A way to start nixlab's installer on the machine:** a USB stick (2 GB or more); or, on Linux, another machine on the same network to boot it over the network; or, if the machine already runs Linux with SSH, no stick at all. `nixlab start` asks which, before downloading anything.
+- **A GitHub account** (free): your machine upgrades itself from your lab's repository there. With [GitHub's `gh` command](https://cli.github.com) signed in, the wizard creates the repository for you.
 - **Optional, a domain on Cloudflare** (about $10 a year), for real certificates. Without one, nixlab runs its own certificate authority, which your devices trust once.
 
 <details><summary>How nixlab.sh runs without Nix</summary>
 
-On **Linux** it uses Nix's official static build, with its packages kept in `~/.cache/nixlab` (Linux's user namespaces make them look like a normal Nix install). On **macOS**, Nix needs Linux, so it starts a small Linux VM with Apple's built-in virtualization ([Lima](https://lima-vm.io), also in `~/.cache/nixlab`) and runs there. The first run downloads a VM image (a few minutes); after that, commands start in seconds. Your home folder is shared with the VM and your ssh-agent forwarded, so keys and files land in the usual places. Downloads are pinned and checked against their SHA-256. `sh nixlab.sh doctor` shows what it would use.
+On **Linux** it uses Nix's official static build, keeping its packages in `~/.cache/nixlab` (Linux's user namespaces make them look like a normal Nix install). On **macOS**, Nix needs Linux, so it starts a small Linux VM instead, with Apple's built-in virtualization ([Lima](https://lima-vm.io), also in `~/.cache/nixlab`), and runs there. The first run downloads a VM image, which takes a few minutes; after that, commands start in seconds. Your home folder is shared with the VM, and your ssh-agent is forwarded, so keys and files land in the usual places. Every download is pinned and checked against its SHA-256. `sh nixlab.sh doctor` shows what it would use.
 
 **Ubuntu 23.10 and later** block the user namespaces this needs, by default. The script says so and offers two ways out: allow them until the next reboot (`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`), or install Nix.
 
 </details>
 
 ## The guided way: nixlab start
-
-> **New in v0.33.0.** `nixlab start` is tested in CI (the pairing, a scripted run of the whole wizard, and its Mac-side steps on a macOS runner), but not yet on many real machines, and a full run on a real Mac hasn't been done yet. If it stops somewhere, the [manual way](#the-manual-way) gets you there, and an [issue](https://github.com/thatbagu/nixlab/issues) helps fix it.
 
 On your computer, in a terminal:
 
@@ -34,21 +32,35 @@ curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.
 sh nixlab.sh start
 ```
 
-It walks you through, one step at a time, and asks only what it can't find out. Enter accepts the suggestion in brackets; Ctrl-C stops; running it again skips what is already done.
+It walks you through, one step at a time, asking only what it can't find out by itself. Enter accepts the suggestion in brackets; Ctrl-C stops; running it again skips what's already done.
 
-1. **Your lab's folder:** a new repository, from nixlab's template.
-2. **How your machine starts the installer**, a numbered choice. Only the ways that work here are offered, and nothing is downloaded until you choose:
-   1. **A USB stick** (the default). It downloads the installer, checked against its checksum, then lists your USB disks and writes the one you confirm, by typing its name. No stick plugged in yet? It waits, and you can give up any time to write it later instead.
-   2. **Network boot, from this computer.** Linux only: that's what `nixlab netboot` needs.
-   3. **The machine already runs Linux, with SSH.** No installer needed; after this wizard, run `nixlab install <name> root@<address>` yourself.
-   4. **Write the stick later.** It keeps the installer and tells you where.
-3. **About you and your lab:** your user name and time zone, one machine simple (apps run directly on it) or with Kubernetes, your network and router (found for you), and your domain. With Cloudflare, it checks your token right away.
-4. **Keys and secrets:** your keys (back up `~/.config/sops/age/keys.txt` somewhere safe: without it, nobody can decrypt your secrets) and every password your lab needs, generated and encrypted.
-5. **Your machine:** with a USB stick, boot it from there (the boot menu key is F12, F11, F8 or Esc on most PCs, F7 on Beelink, F10 on Intel NUCs); with network boot, run `nixlab netboot` and boot it from the network. Either way, it shows a **pairing code** on its screen, and the wizard finds it on your network within a minute and asks for that code. Then it shows the machine's hardware and the disk it will install on: the largest internal one, never the stick. (Already running Linux with SSH: skip to step 7, then run `nixlab install` yourself.)
-6. **Confirm:** type the machine's name, and only then is its disk erased.
-7. **Your repository:** it offers to create it on GitHub and push.
-8. **The install:** 10 to 30 minutes (already running Linux with SSH: run it yourself, with `nixlab install`).
-9. **Done:** how to log in, your apps' addresses, and two things to set on your router (its admin page, usually your router's address in a browser): keep the machine's address (a DHCP reservation, with the values filled in), and hand out the machine as your network's DNS server. Without Cloudflare, it also says how to trust your lab's certificates on your devices.
+> **Note.** `nixlab start` is tested in CI (the pairing, a scripted run of the whole wizard, and its Mac-side steps on a macOS runner), but not yet on many real machines. If it stops somewhere, the [manual way](#the-manual-way) gets you there, and an [issue](https://github.com/thatbagu/nixlab/issues) helps fix it for the next person.
+
+### Before the wizard asks anything
+
+- **A folder for your lab**, the first time only: type a name, such as `mylab`. It creates a new repository there, from nixlab's template.
+- **How your machine will start nixlab's installer.** Only the choices that work on your computer are offered, and nothing downloads until you pick one:
+  1. **A USB stick** (the default): it downloads the installer, checked against its checksum.
+  2. **Network boot, from this computer.** Linux only: it's what `nixlab netboot` needs.
+  3. **The machine already runs Linux, with SSH.** No installer needed; you run `nixlab install <name> root@<address>` yourself, later.
+  4. **Write the stick later.** It keeps the installer downloaded and tells you where.
+
+  With a USB stick and none plugged in yet, it waits up to two minutes for one, then offers to write it later instead. What to do if it fails: nothing is lost either way, since the installer stays cached; plug in a stick and rerun `sh nixlab.sh start` whenever you're ready.
+
+### The wizard, one step at a time
+
+It numbers its own steps on screen as it goes; this list matches what you'll see.
+
+1. **You:** your user name and time zone, guessed from this machine.
+2. **Your lab:** simple (apps run directly on the machine) or [Kubernetes](./choosing.md#2-with-kubernetes-or-without). This sets up one machine; add more later with `nixlab add-node`.
+3. **Your network:** found automatically (your subnet and router). Confirm it, or type your own if it's wrong.
+4. **Your domain:** a domain on Cloudflare, for real certificates, or none, for nixlab's own certificate authority. With Cloudflare, paste an API token with `Zone:DNS:Edit` for that domain ([create one](https://dash.cloudflare.com/profile/api-tokens)): it's checked right away, and it asks again if Cloudflare rejects it.
+5. **Where your lab's repo lives:** a GitHub owner and name, guessed from `gh` if you're signed in.
+6. **Keys and secrets:** generated and encrypted for you, nothing to type, unless you gave a Cloudflare token, which it stores, encrypted.
+7. **Your machine:** boot it the way you chose. It shows a **pairing code** on its screen, and the wizard finds it on your network within a minute; pick it from the list, or type its address if it doesn't show up. Then it shows the machine's hardware and the disk it proposes to install on, the largest internal one, never the stick, and asks for a name; type the name again to confirm, and only then is its disk erased. What to do if it fails: typing anything other than the name stops here, with nothing changed on the machine; rerun `sh nixlab.sh start` when you're ready. Already running Linux with SSH: it only asks for a name here; install it yourself afterwards, with `nixlab install <name> root@<address>`.
+8. **Saving your lab:** it commits what you answered and, if you're signed in with `gh`, offers to create the repository on GitHub and push. Already running Linux with SSH: it tells you to run `nixlab install` yourself from here, and stops.
+9. **Installing** (10 to 30 minutes): [nixos-anywhere](https://github.com/nix-community/nixos-anywhere) partitions the disk and installs nixlab on it.
+10. **Your lab is up:** how to log in, your apps' addresses, and two things to set on your router (its admin page, usually your router's address in a browser): keep the machine's address with a DHCP reservation, and hand out the machine as your network's DNS server. Without Cloudflare, it also says how to trust your lab's certificate authority on your devices.
 
 ### After the wizard
 
@@ -78,7 +90,7 @@ nixlab is a flake you *use*, not a repo you copy. Your lab gets its own small re
 
 ```sh
 mkdir myinfra && cd myinfra && git init
-nix flake init -t github:thatbagu/nixlab/v0.38.1
+nix flake init -t github:thatbagu/nixlab/v0.38.2
 # without Nix: sh nixlab.sh new myinfra
 ```
 
@@ -91,7 +103,7 @@ secrets.yaml       made for you (Step 2), encrypted
 .github/workflows/ CI: render the manifests, build the nodes, updates
 ```
 
-Push it to GitHub (e.g. `gh repo create myinfra --public --source . --push`). Argo CD syncs from **your** repo (CI renders the Kubernetes manifests into a branch of it), so keep it public, or add repository credentials to Argo CD after bootstrapping. Secrets are never in git in plaintext. Your `flake.nix` uses the newest nixlab release; new ones come as pull requests ([Staying Up to Date](./updates-basics.md)).
+Push it to GitHub (e.g. `gh repo create myinfra --public --source . --push`). Keep it public, or add repository credentials to Argo CD after bootstrapping: it syncs from **your** repo, and CI's [render](./glossary.md#render) workflow builds the Kubernetes manifests into a branch of it. Secrets are never in git in plaintext. Your `flake.nix` uses the newest nixlab release; new ones come as pull requests ([Staying Up to Date](./updates-basics.md)).
 
 ### Step 2: Keys and secrets
 
@@ -100,20 +112,20 @@ nix develop        # or, with direnv: direnv allow
 nixlab doctor --fix
 ```
 
-`doctor` checks your repository, and `--fix` makes what's missing. In a new repository that's the keys and secrets, the same step `nixlab start` runs. It's safe to re-run (it never overwrites anything):
+`doctor` checks your repository, and `--fix` makes what's missing. In a new repository that's the keys and secrets, the same step `nixlab start` runs. It's safe to re-run; it never overwrites anything:
 
 - asks **one machine or several**, and for one machine **simple or Kubernetes**, and sets `profile` and `kubernetes.enable`;
 - creates your **age key** (`~/.config/sops/age/keys.txt`, **back it up offline**) and the **cluster SSH key** (`~/.ssh/nixlab-cluster`);
 - asks for your node password and **generates and encrypts `secrets.yaml`** for the nodes;
 - creates the **cluster's Secrets** in `secrets/k8s/`: passwords are generated, and you're asked only for values from elsewhere. With Cloudflare, that's an API token with `Zone:DNS:Edit` for your zone ([create one](https://dash.cloudflare.com/profile/api-tokens)). Without Cloudflare (`cloudflare.enable = false`, set *before* this step), it asks for the VPN's public endpoint instead: a static IP or a DDNS hostname.
 
-It commits what it made and pushes it. The problems it lists but can't fix (the example domain, no nodes yet) are the next step.
+It commits what it made and pushes it. The problems it lists but can't fix, like the example domain or having no nodes yet, are the next step.
 
 For one machine, it suggests no Kubernetes: lighter, with apps running natively behind Caddy, and Pi-hole, the VPN, monitoring and the status page natively too. You give up single sign-on, `webApp` and Helm charts. See [Without Kubernetes](./without-kubernetes.md); switching later is one setting.
 
 ### Step 3: Fill in vars.nix
 
-Replace the remaining placeholders. For one machine, `address` is where every service answers; for a cluster, the four service addresses must be in your network's subnet and outside your router's DHCP range:
+Replace the remaining placeholders in [`vars.nix`](./glossary.md#varsnix). For one machine, `address` is where every service answers; for a cluster, the four service addresses must be in your network's subnet and outside your router's DHCP range:
 
 ```nix
 # vars.nix
@@ -175,7 +187,7 @@ nixlab install mymaster root@192.168.1.10
 
 After you type the node's name to confirm (its disk is erased), [nixos-anywhere](https://github.com/nix-community/nixos-anywhere) reads its hardware config into `hosts/mymaster/`, partitions the disk, installs the node with your age key, and reboots it into nixlab. From a Mac, the system is built on the node itself. Then it commits `hosts/mymaster/` and pushes it, as `add-node`, `add-wg-user` and `new-app` do with what they change (`--no-commit` leaves that to you).
 
-Nodes accept only the cluster SSH key: `ssh -i ~/.ssh/nixlab-cluster youruser@192.168.1.10`.
+[Nodes](./glossary.md#node) accept only the cluster SSH key: `ssh -i ~/.ssh/nixlab-cluster youruser@192.168.1.10`.
 
 ### Step 7: Watch it come up
 

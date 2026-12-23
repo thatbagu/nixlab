@@ -2,7 +2,7 @@
 # entry's runtimes in catalog.json are its own runtimesOf (lib/catalog/
 # catalog.nix), not re-derived (the Signal and Telegram proxies' meta.runtimes
 # = [ "kubernetes" ] included), and every settings and guide link it writes
-# targets something real: an anchor in docs/catalog.md (catalog/_page.nix),
+# targets something real: a page in docs/apps/ (catalog/_apps-page.nix),
 # or a page in docs/.
 {
   pkgs,
@@ -24,17 +24,15 @@ let
   # The entries as plain Nix data (site.passthru.entries): no build, no
   # network, needed to check this.
   inherit (site) entries;
-  catalogPage = import ../../catalog/_page.nix {
-    inherit lib;
-    inherit (nixlabDeps) handover interfaces;
-  };
+  # A ".html" link, as catalog.json writes it, as the page in docs/ it
+  # names (its source, before mdBook renders it).
+  page = p: ../../docs + "/${lib.removeSuffix ".html" p}.md";
   runtimesWrong = lib.filter (
     e: e.runtimes != nixlab.catalog.runtimesOf nixlab.catalog.entries.${e.name}
   ) entries;
-  settingsMissing = lib.filter (e: !lib.hasInfix "<a id=\"app-${e.name}\"></a>" catalogPage) entries;
+  settingsMissing = lib.filter (e: !builtins.pathExists (page e.settings)) entries;
   guided = lib.filter (e: e.guide != null) entries;
-  guidePage = g: ../../docs + "/${lib.removeSuffix ".html" g}.md";
-  guideMissing = lib.filter (e: !builtins.pathExists (guidePage e.guide)) guided;
+  guideMissing = lib.filter (e: !builtins.pathExists (page e.guide)) guided;
 in
 {
   catalog-site = expect "catalog-site" [
@@ -42,7 +40,7 @@ in
       "catalog.json's runtimes follow runtimesOf: ${toString (map (e: e.name) runtimesWrong)}"
     )
     (is (settingsMissing == [ ])
-      "catalog.json's settings link targets an anchor in docs/catalog.md: ${
+      "catalog.json's settings link targets a page in docs/apps/: ${
         toString (map (e: e.name) settingsMissing)
       }"
     )

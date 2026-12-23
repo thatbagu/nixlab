@@ -1,6 +1,6 @@
 # Adding Nodes
 
-From your workstation (any machine with Nix: Linux, macOS, or Windows with WSL), with one command per node. Nothing has to be done at the node's keyboard beyond booting a USB stick.
+From your workstation (any machine with Nix: Linux, macOS, or Windows with WSL), with one command per [node](./glossary.md#node). Nothing has to be done at the node's keyboard beyond booting a USB stick.
 
 ## The quick way
 
@@ -104,7 +104,7 @@ nixlab doctor     # checks keys, secrets, the config and the machines, with fixe
 
 `upgrade` waits for each node to be Ready again before the next; nodes build `main` of your repo, so push first. A node with `wakeOnLan` that's asleep is woken first, by `status`, `upgrade` and `logs` alike. `doctor` changes nothing; `doctor --fix` makes the fixes it knows itself.
 
-To **replace** a machine with a new one under the same name, see [Reinstalling a node](#reinstalling-a-node) (the new machine takes the old one's place). To move the **whole lab** to new hardware, see [Migrating](./migrate.md).
+To **replace** a machine with a new one under the same name, see [Reinstalling a node](#reinstalling-a-node) (the new machine takes the old one's place). To move the **whole [lab](./glossary.md#lab)** to new hardware, see [Migrating](./migrate.md).
 
 ## Reinstalling a node
 
@@ -122,7 +122,7 @@ It won't reinstall the **only master** unless you ask: that starts a new, empty 
 nixlab reinstall master1 --new-cluster
 ```
 
-With [per-app backups](./backups.md#per-app-backups) on, it backs every volume up (and the databases, freshly dumped) right before, reinstalls the master, lets the workers join the new cluster, waits for Argo CD to bring the apps back, and restores every volume as it was before the reinstall. Expect your services to be down for up to an hour. Without per-app backups, the apps come back empty.
+With [per-app backups](./backups.md#per-app-backups) on, it backs every volume up (and the databases, freshly dumped) right before, reinstalls the master, lets the workers join the new cluster, waits for Argo CD to bring the [apps](./glossary.md#app) back, and restores every volume as it was before the reinstall. Expect your services to be down for up to an hour. Without per-app backups, the apps come back empty.
 
 `install` itself can't reinstall a running node: nixlab nodes have kexec disabled on purpose (`security.protectKernelImage`), and it checks this and stops before touching anything.
 
@@ -171,7 +171,7 @@ If a step fails (a drain blocked by a PodDisruptionBudget, Longhorn taking longe
 It refuses, before changing anything:
 - **the last master**: the cluster lives on its masters. To start over use `nixlab reinstall --new-cluster`; to move it to new hardware, `nixlab replace-node`;
 - **a master that would leave an even number of masters**: etcd needs a majority of masters up, so 2 masters survive no more failures than 1. Remove two (`nixlab remove-node master2 master3`), or use `replace-node`. Only the end result has to be an odd number. Several masters always leave one at a time, each while all the others are still up: etcd needs a majority of its current members to remove one;
-- **a node your settings still name** (`apps.<name>.node`, `gateway.node`, ...), with the lines to change, and a node still running apps natively or (without Kubernetes) a core service. Their data is on it: move them first.
+- **a node your settings still name** (`apps.<name>.node`, `gateway.node`, ...), with the lines to change, and a node still running apps [natively](./glossary.md#native) or (without Kubernetes) a [core service](./glossary.md#core-service). Their data is on it: move them first.
 
 ## Turning workers into masters
 

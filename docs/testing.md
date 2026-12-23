@@ -4,7 +4,7 @@ There are two sets of checks: the ones that test **nixlab itself** (in the nixla
 
 ## Your repo
 
-`nix flake init -t github:thatbagu/nixlab/v0.38.1` gives your repo these workflows in `.github/workflows/`:
+`nix flake init -t github:thatbagu/nixlab/v0.38.2` gives your repo these workflows in `.github/workflows/`:
 
 | Workflow | Runs | Does |
 |---|---|---|
@@ -50,7 +50,7 @@ The checks fall into a few kinds (`nix flake show` lists every one):
 | **Full builds** | `host-master`, `host-worker` | a master and a worker **build completely** |
 | **Features** | `features`, `catalog`, `overrides`, `compose-app`, `chart-app`, `database`, `auth`, `devices`, `vpn-egress`, `status-page`, `native-apps`, `tunnel` | each switch and helper produces the right objects and nothing else: apps, pushed secrets, DNS records, routes, the upgrade schedule |
 | **Validation** | `validation` | bad settings are refused with the right message (a malformed address, single sign-on without the VPN, the built-in Nextcloud's old settings, a misspelled app in `overrides`) |
-| **Generated docs** | `options-doc`, `cli-reference`, `catalog-reference` | `docs/options/`, `docs/cli.md` and `docs/catalog.md` match the code |
+| **Generated docs** | `options-doc`, `cli-reference`, `catalog-reference`, `apps-reference` | `docs/options/`, `docs/cli.md`, `docs/catalog.md` and `docs/apps/` match the code |
 | **Alert rules** | `monitoring-rules` | `promtool` checks every alert rule and runs their **unit tests**: synthetic metrics in, expected alerts out, including the cases that must not fire |
 | **Tools** | `tools`, `tool-install`, `tool-reinstall`, `tool-rekey`, `tool-status`, `tool-routes`, `nixlab-sh`, ... | the `nixlab` commands run **for real** in the build sandbox (no network, a throwaway `$HOME`) against a fresh copy of the starter repo |
 | **VM tests** | `vm-*` | **real machines in QEMU**, booting the real configuration (below) |
@@ -75,7 +75,7 @@ The VM tests boot exactly the modules your nodes run (the same `mkNixlab`), with
 
 Each job caches its Nix store between runs. Helm charts come from a public binary cache (`thatbagu0nixlab.cachix.org`) rather than GitHub release pages, which time out for hours at a time; the jobs push new chart and image downloads (and passing checks) to it, and only where the `CACHIX_AUTH_TOKEN` secret is set (pull requests from forks read it without pushing). A build that still hits a chart or image download error (GitHub `5xx`) is tried up to 3 times. A change to only `docs/`, Markdown files or the license skips the checks and `portable` (decided by the `changes` job, from all of a pull request's changes), but still runs `lint` and gets a `ci-ok`.
 
-nixlab's own updates come from Renovate (`renovate.yml`, with the same preset as your repo, plus the GitHub Actions pinned by digest): each is a pull request that CI tests. Its `update.yml` (Weekly updates) only runs by hand: it updates nixlab's inputs, the platform's image digests and the VM tests' images, the same way your repo's weekly update works.
+nixlab's own updates come from Renovate (`renovate.yml`, with the same preset as your repo, plus the GitHub Actions pinned by digest): each is a pull request that CI tests. Its `update.yml` (Weekly updates) only runs by hand: it updates nixlab's inputs, the platform's image digests and the VM tests' images, the same way your repo's weekly update works. `fix.yml` runs `nix run .#fix` and pushes what changed, before the other checks, on Renovate's branches and on every pull request branch in this repo (never a fork's): nobody hand-edits a generated file or a placeholder hash, and `ci-ok` can't pass on a head whose generated files are stale (`cli-docs`, `catalog-docs`, `apps-docs`, `platform-services-docs`, `interfaces-docs`, `alerts-docs`, `options-doc` and `derived-snapshot` each diff the committed file against what generates it).
 
 ### Running the tests locally
 

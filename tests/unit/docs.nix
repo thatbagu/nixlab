@@ -1,6 +1,6 @@
 # Generated documentation (docs/cli.md, docs/catalog.md,
 # docs/platform-services.md, docs/interfaces.md, docs/alerts.md,
-# docs/options/) and that the pages in docs/ match it.
+# docs/options/, docs/apps/) and that the pages in docs/ match it.
 {
   catalogPage,
   platformServicesPage,
@@ -28,6 +28,11 @@ let
   # docs/options/, from the typed settings (modules/vars/doc.nix).
   optionsPages = import ../../modules/vars/doc.nix {
     inherit pkgs nixlab;
+  };
+  # docs/apps/, one page per catalog entry (catalog/_apps-page.nix).
+  appsPages = import ../../catalog/_apps-page.nix {
+    inherit pkgs lib;
+    inherit (nixlabDeps) handover interfaces;
   };
   # docs/credits.md, from flake.lock, pins/default.nix and the catalog's
   # own homepages (lib/build/credits-page.nix).
@@ -88,6 +93,13 @@ in
   options-doc = pkgs.runCommand "options-doc" { } ''
     diff -ru ${../../docs/options} ${optionsPages} \
       || { echo "docs/options/ is out of date: run \`nix run .#fix\`"; exit 1; }
+    touch $out
+  '';
+  # docs/apps/, one page per catalog entry (catalog/_apps-page.nix).
+  apps-reference = appsPages;
+  apps-docs = pkgs.runCommand "apps-docs" { } ''
+    diff -ru ${../../docs/apps} ${appsPages} \
+      || { echo "docs/apps/ is out of date: run \`nix run .#fix\`"; exit 1; }
     touch $out
   '';
   # docs/credits.md, from flake.lock, pins/default.nix and the catalog's
