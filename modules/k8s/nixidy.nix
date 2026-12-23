@@ -124,6 +124,9 @@ in
     ./platform/core/monitoring.nix
     # Argo CD's, Longhorn's, Prometheus' and Alertmanager's UIs on routes.
     ./platform/core/web-uis.nix
+    # Single sign-on's standalone providers (not the VPN pod's own, Dex's
+    # niche: ./platform/vpn below).
+    ./platform/core/sso.nix
   ]
   ++ kubernetesDnsImports
   ++ [

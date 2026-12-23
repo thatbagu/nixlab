@@ -1,0 +1,209 @@
+# Authelia without Kubernetes (contract.nix capabilities.native = true,
+# unlike Dex): nixpkgs' services.authelia.instances, on the gateway's node
+# (gateway.node, the same node oauth2-proxy runs on for apps.<name>.auth),
+# at https://auth.<domain>. The same shape as kubernetes.nix (users from
+# the VPN's own (wireguardUsers), hashed passwords, OIDC clients from
+# nixlab.sso.clients), generated into files nixpkgs' module reads instead
+# of a ConfigMap: everything Authelia itself only ever sees as a hash
+# (users' passwords, confidential clients' secrets) is still hashed by
+# Authelia's own `authelia crypto hash generate`, in a oneshot before it
+# starts, never written out as it was given.
+{
+  lib,
+  config,
+  pkgs,
+  hostname,
+  nixidyEnv,
+  userVars,
+  derived,
+  nixlab,
+  secretsDir ? null,
+  ...
+}:
+
+let
+  here =
+    derived.core.gateway.node == hostname && derived.ssoProvider == "authelia" && derived.features.sso;
+  host = derived.sso.host;
+  instance = "main";
+  envName = id: lib.toUpper (builtins.replaceStrings [ "-" "." ] [ "_" "_" ] id);
+
+  rawUsers = lib.mapAttrsToList (n: u: {
+    id = derived.sso.identityOf n u;
+    admin = (u.group or null) == "admin";
+  }) (lib.filterAttrs (_: u: u.enabled or false) derived.wireguardUsers);
+  identities = lib.unique (map (u: u.id) rawUsers);
+  adminIdentities = lib.unique (map (u: u.id) (lib.filter (u: u.admin) rawUsers));
+
+  clients = nixidyEnv.config.nixlab.sso.clients;
+  confidentialIds = lib.attrNames (lib.filterAttrs (_: c: !c.public) clients);
+
+  stateDir = "/var/lib/authelia-${instance}";
+  generatedDir = "${stateDir}/generated";
+  oidcKeyDir = "${stateDir}/oidc";
+  usersFile = "${generatedDir}/users_database.yml";
+  clientsFile = "${generatedDir}/clients.yml";
+
+  userToken = id: "__AUTHELIA_PASSWORD_${envName id}__";
+  clientToken = id: "__AUTHELIA_CLIENT_SECRET_${envName id}__";
+
+  usersYaml = builtins.toJSON {
+    users = lib.listToAttrs (
+      map (
+        id:
+        lib.nameValuePair id (
+          {
+            displayname = id;
+            password = userToken id;
+            email = "${id}@${host}";
+          }
+          // lib.optionalAttrs (lib.elem id adminIdentities) { groups = [ "admins" ]; }
+        )
+      ) identities
+    );
+  };
+  clientOf =
+    id:
+    let
+      c = clients.${id};
+    in
+    {
+      client_id = id;
+      client_name = c.name;
+      redirect_uris = c.redirectURIs;
+      authorization_policy = "one_factor";
+    }
+    // (
+      if c.public then
+        {
+          public = true;
+          token_endpoint_auth_method = "none";
+        }
+      else
+        { client_secret = clientToken id; }
+    );
+  clientsYaml = builtins.toJSON {
+    identity_providers.oidc.clients = map clientOf (lib.attrNames clients);
+  };
+
+  # Where each generated secret's plain value is, for the oneshot to hash:
+  # the same secrets/k8s/ file the cluster would use (platform/core/
+  # secrets.nix's own names), unlocked here by sops-nix.
+  passwordSecret = id: "nixlab-authelia-password-${lib.toLower id}";
+  secretKey = name: {
+    sopsFile = secretsDir + "/authelia/authelia.yaml";
+    format = "yaml";
+    key = "stringData/${name}";
+  };
+in
+{
+  config = lib.mkIf here {
+    sops.secrets = lib.mkIf (secretsDir != null) (
+      {
+        nixlab-authelia-session-secret = secretKey "session-secret";
+        nixlab-authelia-storage-encryption-key = secretKey "storage-encryption-key";
+        nixlab-authelia-oidc-hmac-secret = secretKey "oidc-hmac-secret";
+        nixlab-authelia-reset-password-jwt-secret = secretKey "reset-password-jwt-secret";
+      }
+      // lib.listToAttrs (
+        map (id: lib.nameValuePair (passwordSecret id) (secretKey "password-${id}")) identities
+      )
+      // lib.listToAttrs (
+        map (
+          id:
+          lib.nameValuePair "nixlab-authelia-client-${lib.toLower id}" {
+            sopsFile = secretsDir + "/${id}/sso-${id}.yaml";
+            format = "yaml";
+            key = "stringData/client-secret";
+          }
+        ) confidentialIds
+      )
+    );
+
+    environment.persistence."/persist".directories = [ stateDir ];
+
+    systemd.services.authelia-config = lib.mkIf (secretsDir != null) {
+      description = "Generate Authelia's users and OIDC clients (hashed, from nixlab's secrets)";
+      before = [ "authelia-${instance}.service" ];
+      requiredBy = [ "authelia-${instance}.service" ];
+      path = [ pkgs.authelia ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        StateDirectory = "authelia-${instance}";
+      };
+      script = ''
+        set -eu
+        mkdir -p ${oidcKeyDir} ${generatedDir}
+        [ -f ${oidcKeyDir}/private.pem ] || authelia crypto pair rsa generate --directory ${oidcKeyDir} --file.private-key private.pem --file.public-key public.pem --bits 4096
+        cat > ${usersFile} <<'NIXLAB_USERS'
+        ${usersYaml}
+        NIXLAB_USERS
+        cat > ${clientsFile} <<'NIXLAB_CLIENTS'
+        ${clientsYaml}
+        NIXLAB_CLIENTS
+        ${lib.concatMapStrings (id: ''
+          hash=$(authelia crypto hash generate argon2 --password "$(cat ${
+            config.sops.secrets.${passwordSecret id}.path
+          })" --no-confirm 2>/dev/null | sed -n 's/^Digest: //p')
+          sed -i "s#${userToken id}#$hash#" ${usersFile}
+        '') identities}
+        ${lib.concatMapStrings (id: ''
+          hash=$(authelia crypto hash generate pbkdf2 --password "$(cat ${
+            config.sops.secrets."nixlab-authelia-client-${lib.toLower id}".path
+          })" --no-confirm 2>/dev/null | sed -n 's/^Digest: //p')
+          sed -i "s#${clientToken id}#$hash#" ${clientsFile}
+        '') confidentialIds}
+      '';
+    };
+
+    services.authelia.instances.${instance} = {
+      enable = true;
+      settings = {
+        theme = "light";
+        server.address = "tcp://127.0.0.1:9091";
+        log.level = "info";
+        telemetry.metrics.enabled = false;
+        authentication_backend.file = {
+          path = usersFile;
+          password.algorithm = "argon2";
+        };
+        access_control.default_policy = "one_factor";
+        session.cookies = [
+          {
+            domain = derived.domain;
+            authelia_url = "https://${host}";
+            default_redirection_url = "https://${host}";
+          }
+        ];
+        storage.local.path = "${stateDir}/db.sqlite3";
+        notifier = {
+          disable_startup_check = true;
+          filesystem.filename = "${stateDir}/notification.txt";
+        };
+        identity_providers.oidc = {
+          jwks = [
+            {
+              key_id = "main";
+              algorithm = "RS256";
+              key_file = "${oidcKeyDir}/private.pem";
+            }
+          ];
+        };
+      };
+      secrets = lib.mkIf (secretsDir != null) {
+        sessionSecretFile = config.sops.secrets.nixlab-authelia-session-secret.path;
+        storageEncryptionKeyFile = config.sops.secrets.nixlab-authelia-storage-encryption-key.path;
+        jwtSecretFile = config.sops.secrets.nixlab-authelia-reset-password-jwt-secret.path;
+        oidcHmacSecretFile = config.sops.secrets.nixlab-authelia-oidc-hmac-secret.path;
+      };
+      # `clients.yml`'s identity_providers.oidc.clients, merged over
+      # `settings` above (nixpkgs' module deep-merges its own config
+      # file with `settingsFiles`).
+      settingsFiles = [ clientsFile ];
+    };
+
+    systemd.services."authelia-${instance}".after = [ "authelia-config.service" ];
+    systemd.services."authelia-${instance}".requires = [ "authelia-config.service" ];
+  };
+}

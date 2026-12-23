@@ -26,7 +26,12 @@
   # Who's signing in: the VPN's own peers (wireguardUsers), vouched for by
   # address (core/vpn/'s Caddy; kubernetes.nix's caddyfile).
   usersSource = "vpn";
+  # The VPN pod's own (not a standalone deployment: its kubernetesModule is
+  # Dex-shaped, read only by its one consumer, modules/k8s/platform/vpn/).
+  standalone = false;
   # Its Kubernetes deployment, unapplied (kubernetes.nix's own args: vars,
   # vpn, clients, dexSecrets, images).
   kubernetesModule = import ./kubernetes.nix;
+  # No runtime outside Kubernetes (capabilities.native: false above).
+  nativeModule = null;
 }

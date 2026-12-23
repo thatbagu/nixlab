@@ -1,0 +1,150 @@
+# NixOS VM test of Authelia as the SSO provider (sso.provider = "authelia"):
+# its own login (a password, generated and fetched from its Secret: no
+# zero-click VPN vouching, unlike Dex), an OIDC client getting a token, its
+# forward-auth protecting an app behind the login (apps.<name>.auth), and
+# that a second factor can be registered (TOTP enrolment reachable).
+{
+  allPodsReady,
+  pkgs,
+  images,
+  k,
+  mkVmLab,
+  mkVmTest,
+  vmNode,
+  ssoAutheliaVmOverrides,
+}:
+
+let
+  inherit (pkgs) lib;
+  lab = mkVmLab { overrides = ssoAutheliaVmOverrides; };
+  ip = "192.168.1.193";
+  domain = "yourdomain.example.com";
+  authHost = "auth.${domain}";
+  listener = host: "https-${lib.replaceStrings [ "." ] [ "-" ] host}";
+  curl =
+    host: extra:
+    "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${host}:443:${ip} ${extra} https://${host}";
+
+  # alice (tests/labs.nix' baseVars wireguardUsers): its generated password,
+  # fetched from its Secret (never a fixture: nixlab generates one
+  # per-install, docs/secrets.md).
+  fetchPassword = "pass=$(${k} -n authelia get secret authelia -o jsonpath='{.data.password-alice}' | base64 -d)";
+  login = ''
+    ${fetchPassword}
+    curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${authHost}:443:${ip} -c /tmp/jar.txt \
+      -H 'Content-Type: application/json' -d "{\"username\":\"alice\",\"password\":\"$pass\"}" \
+      https://${authHost}/api/firstfactor
+  '';
+in
+mkVmTest {
+  name = "nixlab-sso-authelia";
+  inherit lab;
+  node = {
+    imports = [
+      (vmNode lab "tmaster" {
+        memory = 4096;
+        cores = 4;
+        diskSize = 8192;
+        persist = 8192;
+        images = builtins.attrValues images.vm-sso-authelia;
+      })
+    ];
+    modules.k8s.stripImageDigests = true;
+    environment.systemPackages = [ pkgs.curl ];
+  };
+
+  subtests = [
+    {
+      name = "Authelia and the gateway come up";
+      steps = [
+        { waitForUnit = "k3s.service"; }
+        {
+          waitUntil = "${k} get nodes | grep -w Ready";
+          timeout = 900;
+        }
+        {
+          waitUntil = "${k} -n gateway-system rollout status deploy/traefik --timeout=10s";
+          timeout = 600;
+        }
+        {
+          waitUntil = "${k} -n gateway-system wait --for=condition=Ready certificate/${listener "private.${domain}"} certificate/${listener authHost} --timeout=10s";
+          timeout = 900;
+        }
+        {
+          waitUntil = "${k} -n authelia rollout status deploy/authelia --timeout=10s";
+          timeout = 600;
+        }
+        {
+          succeed = "${k} -n gateway-system get secret ${listener authHost} -o jsonpath='{.data.ca\\.crt}' | base64 -d > /tmp/ca.crt";
+        }
+      ];
+    }
+    (allPodsReady { })
+    {
+      name = "alice signs in with her own password";
+      steps = [
+        {
+          desc = "a first-factor login (not Dex's zero-click: a real password)";
+          waitUntil = ''${login} | grep -c '"status":"OK"' >/dev/null'';
+          timeout = 300;
+        }
+      ];
+    }
+    {
+      name = "forward-auth protects the app behind the login";
+      steps = [
+        {
+          desc = "without a session, the protected app is refused";
+          waitUntil = "r=$(${curl "private.${domain}" "-o /dev/null -w '%{http_code}'"}/); [ \"$r\" != 200 ]";
+          timeout = 300;
+        }
+        {
+          desc = "with alice's session, the protected app answers";
+          succeed = "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve private.${domain}:443:${ip} -b /tmp/jar.txt https://private.${domain}/ | grep -c '^Hostname:' >/dev/null";
+        }
+      ];
+    }
+    {
+      name = "an OIDC client gets a token";
+      steps = [
+        {
+          desc = "the public client (vm-test) gets an authorization code, with alice's session";
+          succeed = ''
+            code=""
+            url="https://${authHost}/api/oidc/authorization?client_id=vm-test&redirect_uri=http%3A%2F%2Flocalhost%2Fcallback&response_type=code&scope=openid+profile+email&state=vmtest"
+            for _ in 1 2 3 4 5; do
+              next=$(curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${authHost}:443:${ip} -b /tmp/jar.txt -o /dev/null -w '%{redirect_url}' "$url")
+              case "$next" in
+                http://localhost/callback*) code=$(echo "$next" | sed -n 's/.*[?&]code=\([^&]*\).*/\1/p'); break ;;
+                "") echo "no redirect from $url" >&2; exit 1 ;;
+                *) url=$next ;;
+              esac
+            done
+            [ -n "$code" ] || { echo "no authorization code" >&2; exit 1; }
+            token=$(curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${authHost}:443:${ip} -X POST \
+              -d client_id=vm-test -d grant_type=authorization_code -d "code=$code" \
+              -d redirect_uri=http://localhost/callback https://${authHost}/api/oidc/token | ${pkgs.jq}/bin/jq -r .id_token)
+            [ -n "$token" ] && [ "$token" != null ]
+          '';
+          timeout = 300;
+        }
+      ];
+    }
+    {
+      name = "a second factor can be registered";
+      steps = [
+        {
+          desc = "TOTP enrolment is reachable, with alice's session (not 404: no SMTP to finish it, docs/sso.md)";
+          succeed = "r=$(curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${authHost}:443:${ip} -b /tmp/jar.txt -o /dev/null -w '%{http_code}' -X POST https://${authHost}/api/secondfactor/totp/identity/start); [ \"$r\" != 404 ]";
+        }
+      ];
+    }
+  ];
+
+  onFailure = [
+    "${k} -n authelia logs deploy/authelia --tail=60"
+    "${k} -n authelia get pods -o wide"
+    "${k} -n gateway-system logs deploy/traefik --tail=20"
+    "${k} -n private get middleware,httproute -o yaml | head -60"
+  ];
+}

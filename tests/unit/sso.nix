@@ -47,6 +47,30 @@ in
       coreSso.providers.dex.forwardAuth null == null
     ) "Dex has no forward-auth endpoint: apps.<name>.auth keeps the generic oauth2-proxy")
     (is ((typedVars baseVars).sso.provider == "dex") "sso.provider defaults to \"dex\"")
+    (is (
+      !coreSso.providers.dex.standalone && coreSso.providers.dex.nativeModule == null
+    ) "Dex: the VPN pod's own, not a standalone deployment, no native deployment")
+    (is (
+      let
+        caps = coreSso.providers.authelia.capabilities;
+      in
+      caps.native && caps.mfa && caps.passkeys && !caps.adminUi
+    ) "Authelia: native (unlike Dex), MFA, passkeys, no admin UI of its own")
+    (is (
+      coreSso.providers.authelia.usersSource == "vpn" && coreSso.providers.authelia.standalone
+    ) "Authelia: the VPN's own users, standalone (not the VPN pod's own)")
+    (is
+      (
+        coreSso.providers.authelia.forwardAuth { kube = true; }
+        == "http://authelia.authelia.svc.cluster.local/api/authz/forward-auth"
+      )
+      "Authelia has its own forward-auth endpoint on Kubernetes: apps.<name>.auth uses it instead of oauth2-proxy"
+    )
+    (is (
+      coreSso.providers.authelia.forwardAuth { kube = false; }
+      == "http://127.0.0.1:9091/api/authz/forward-auth"
+    ) "...and natively, on its own node")
+    (is (coreSso.providers.authelia.nativeModule != null) "Authelia has its own native deployment")
   ];
 
   # Single sign-on.

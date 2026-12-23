@@ -50,6 +50,10 @@
     lab = labs.sso-vm;
     extraImages = [ ];
   };
+  vm-sso-authelia = {
+    lab = labs.sso-authelia-vm;
+    extraImages = [ ];
+  };
   vm-ha = {
     lab = labs.ha;
     extraImages = [ testImages.whoami ];

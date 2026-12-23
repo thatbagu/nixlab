@@ -71,11 +71,18 @@ in
       secretKey = id: "sso-${id}-client-secret";
       secretEnv = id: "SSO_${names.envName id}_CLIENT_SECRET";
     };
-    features = lib.mapAttrs (_: on: on && d.kube) {
-      sso = config.sso.enable;
-      signalProxy = appOn "signal-proxy" && d.cloudflare;
-      telegramProxy = appOn "telegram-proxy";
-      statusPage = config.statusPage.enable;
-    };
+    features =
+      (lib.mapAttrs (_: on: on && d.kube) {
+        signalProxy = appOn "signal-proxy" && d.cloudflare;
+        telegramProxy = appOn "telegram-proxy";
+        statusPage = config.statusPage.enable;
+      })
+      // {
+        # Kubernetes, or natively with a provider that can run there
+        # (core/sso/'s capabilities.native: Authelia's, not Dex's).
+        sso =
+          config.sso.enable
+          && (d.kube || nixlab.core.sso.providers.${config.sso.provider}.capabilities.native);
+      };
   };
 }
