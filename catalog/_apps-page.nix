@@ -11,6 +11,12 @@
   # directly.
   handover,
   interfaces,
+  # modules/vars/options-model.nix's model (the typed settings' option
+  # tree, and how the Settings Reference renders one): given by the
+  # caller too, built with the same handover and interfaces, so its
+  # catalog matches this file's own (lib/ reaches into modules/vars/
+  # itself for it; this file doesn't).
+  optionsModel,
 }:
 
 let
@@ -18,37 +24,91 @@ let
   cat = nixlabLib.catalog;
   catalog = cat.entries;
   inherit (nixlabLib.strings) mdCell;
-  # Each setting links to its place in the Settings Reference
-  # (docs/options/apps.md, modules/vars/doc.nix's anchors), one directory up
-  # from docs/apps/: an entry's own setting by its real name, the settings
-  # every app has by the literal "apps.<name>.<setting>" their anchor keeps.
-  ownAnchor = n: setting: "../options/apps.html#apps.${n}.${setting}";
-  commonAnchor = setting: "../options/apps.html#apps.<name>.${setting}";
-  ownSettingRow =
-    n: s: o:
-    "| [`${s}`](${ownAnchor n s}) | ${mdCell o.type.description} | `${builtins.toJSON o.default}` | ${mdCell o.description} |";
-  # The settings every catalog app has (modules/vars/options.nix), each
-  # with this entry's own value: runtime's choices (runtimesOf), exposure's
-  # default, and (only when it supports single sign-on) sso's. auth,
-  # allowFrom, calls and vpnGroups are the same for every app (their
-  # defaults don't depend on the entry), so they're not repeated here.
-  commonSettingRow = setting: value: "| [`${setting}`](${commonAnchor setting}) | ${value} |";
-  commonSettingRows =
-    n:
+  # Every apps.<name>.<setting> and apps.<realName>.<setting> is one of
+  # optionsModel's doc entries already (the catalog's real entries are in
+  # nixlabCatalog, options.nix's apps.<name> freeformType gives the
+  # generic ones), rendered exactly the way the Settings Reference renders
+  # it: never re-derived by hand.
+  inherit (optionsModel)
+    docs
+    value
+    oneLine
+    oneLineCode
+    hasSettings
+    ;
+  # Where a setting's own place in the Settings Reference is, one
+  # directory up from docs/apps/ (on its own line, so no literal "../"
+  # sits next to an interpolation across lines: tests/unit/repo.nix's
+  # no-cross-imports scans for that pattern too, as a relative Nix import).
+  settingAnchor = o: "../options/apps.html#${o.name}";
+  # A setting's row: its name under `prefix` (so an entry's own
+  # `kubernetes.*`, were one ever nested, groups under its parent the same
+  # way), its type and description as the Settings Reference shows them,
+  # and its default - this app's own (`default`) when its default depends
+  # on the app, else the option's own (rendered exactly as doc.nix renders
+  # it: never re-derived by hand).
+  settingRow =
+    prefix: default: o:
     let
-      m = catalog.${n}.meta;
+      d = if default != null then default else value o.default;
     in
-    [
-      (commonSettingRow "runtime" (lib.concatStringsSep ", " (cat.runtimesOf catalog.${n})))
-      (commonSettingRow "exposure" "default `\"${m.exposure or "lan"}\"`")
-      (commonSettingRow "auth" "off by default")
-    ]
-    ++ lib.optional (m ? sso) (commonSettingRow "sso" "on by default")
-    ++ [
-      (commonSettingRow "allowFrom" "none by default")
-      (commonSettingRow "calls" "none by default")
-      (commonSettingRow "vpnGroups" "every VPN user by default")
-    ];
+    "| [`${lib.removePrefix prefix o.name}`](${settingAnchor o}) | ${oneLine o.type} | ${
+      lib.optionalString (d != null) "`${oneLineCode d}`"
+    } | ${oneLine o.description} |";
+  # The settings every catalog app has (modules/vars/options.nix's
+  # appOptions, documented once under the freeform "apps.<name>" the Settings
+  # Reference gives it): every leaf of them (a nested one, were one ever
+  # added, is grouped under its parent by name already).
+  commonOptions = lib.filter (o: lib.hasPrefix "apps.<name>." o.name && !hasSettings o) docs;
+  # Whether a common setting applies to this entry, read from the same data
+  # its own module reads to decide that (never by the entry's name):
+  # single sign-on only for an entry with its own meta.sso (modules/apps/
+  # catalog.nix's ssoOn), a NixOS image only for one without a Kubernetes
+  # side of its own, apps.<name>.kubernetes only for one with one (both the
+  # catalog's own Runs column, cat.kinds), apps.<name>.native only for one
+  # with a NixOS form at all.
+  appliesTo =
+    n: o:
+    let
+      e = catalog.${n};
+      kind = cat.kinds.${n};
+      short = lib.removePrefix "apps.<name>." o.name;
+    in
+    if short == "sso" then
+      e.meta ? sso
+    else if short == "nixosImage" then
+      kind == "nixos-image"
+    else if short == "kubernetes" then
+      lib.elem kind [
+        "chart"
+        "image"
+      ]
+    else if short == "native" then
+      e ? native
+    else
+      true;
+  # This entry's own value for a common setting whose default depends on
+  # it, read the same way the modules that resolve it do: runtime's
+  # choices from cat.runtimesOf (as the catalog page's own Runs column
+  # does), exposure's from the entry's meta.exposure (modules/apps/
+  # catalog.nix's contractOf: `app.exposure or e.meta.exposure or null`, an
+  # app's own `app.exposure` left out here since there's no lab). Every
+  # other common setting's default doesn't depend on the entry, so its own
+  # (the Settings Reference's) default is shown instead (settingRow).
+  ownValueOf =
+    n: o:
+    let
+      e = catalog.${n};
+      short = lib.removePrefix "apps.<name>." o.name;
+    in
+    if short == "runtime" then
+      lib.concatStringsSep ", " (cat.runtimesOf e)
+    else if short == "exposure" then
+      value (e.meta.exposure or null)
+    else
+      null;
+  commonSettingRows =
+    n: map (o: settingRow "apps.<name>." (ownValueOf n o) o) (lib.filter (appliesTo n) commonOptions);
   # An entry's own prose (catalog/docs/<name>.nix, merged into meta.docs by
   # lib/catalog.nix): intro, firstSteps (numbered), notes and upgrade
   # (bulleted), data, each left out when the entry has none.
@@ -82,7 +142,11 @@ let
     n:
     let
       m = catalog.${n}.meta;
-      settings = catalog.${n}.settings or { };
+      # This entry's own settings (catalog/<name>.nix's `settings`), every
+      # leaf of them (nested ones grouped under their parent by name, the
+      # same as commonOptions): the Settings Reference's own doc entries
+      # under apps.${n}., so their type, description and default are its.
+      ownOptions = lib.filter (o: lib.hasPrefix "apps.${n}." o.name && !hasSettings o) docs;
       vols = (data.${n} or { }).volumes or { };
       # Its own extra page, if it has one, one directory up from docs/apps/
       # (written here, not in the page below, so no literal "../" sits next
@@ -106,20 +170,20 @@ let
         ```
       ''
       + gettingStarted n
-      + lib.optionalString (settings != { }) ''
+      + lib.optionalString (ownOptions != [ ]) ''
 
         ## Its own settings
 
         | Setting | Type | Default | Description |
         |---|---|---|---|
-        ${lib.concatStringsSep "\n" (lib.mapAttrsToList (s: o: ownSettingRow n s o) settings)}
+        ${lib.concatStringsSep "\n" (map (settingRow "apps.${n}." null) ownOptions)}
       ''
       + ''
 
         ## Settings every app has
 
-        | Setting | For ${mdCell (m.title or n)} |
-        |---|---|
+        | Setting | Type | Default | Description |
+        |---|---|---|---|
         ${lib.concatStringsSep "\n" (commonSettingRows n)}
       ''
       + lib.optionalString (vols != { }) ''

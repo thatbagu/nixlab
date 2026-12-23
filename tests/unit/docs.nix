@@ -29,9 +29,12 @@ let
   optionsPages = import ../../modules/vars/doc.nix {
     inherit pkgs nixlab;
   };
+  # The same option tree, for docs/apps/'s "Its own settings" and
+  # "Settings every app has" (modules/vars/options-model.nix).
+  optionsModel = import ../../modules/vars/options-model.nix { inherit pkgs nixlab; };
   # docs/apps/, one page per catalog entry (catalog/_apps-page.nix).
   appsPages = import ../../catalog/_apps-page.nix {
-    inherit pkgs lib;
+    inherit pkgs lib optionsModel;
     inherit (nixlabDeps) handover interfaces;
   };
   # docs/credits.md, from flake.lock, pins/default.nix and the catalog's
