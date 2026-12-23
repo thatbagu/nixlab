@@ -85,6 +85,7 @@ Without the privilege to make mount namespaces, systemd can't apply these unit s
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
+| <a id="app-immich"></a>[Immich](./apps/immich.md) | Back up and browse your photos and videos, with face recognition and search. The account "nixlab" (email admin@immich.local) is made at its first start: its password is `nixlab secrets get immich_admin_account_password`. | native, kubernetes (chart) | lan | yes | `librarySize` (string, default `"100Gi"`): The size of its library (photos and videos) on Kubernetes. |
 | <a id="app-jellyfin"></a>[Jellyfin](./apps/jellyfin.md) | Stream your movies, shows and music to any device. Its account "admin" is made at its first start: its password is `nixlab secrets get jellyfin_admin_account_password` (change it in its settings after, if you like). | native, kubernetes (image) | lan |  |  |
 
 ## Monitoring
@@ -116,6 +117,9 @@ Each app's data is its volumes: on Kubernetes each one is the claim `<app>-<volu
 | App | Volume | Natively | On Kubernetes | Overrides | Moves |
 |---|---|---|---|---|---|
 | forgejo | `var-lib-forgejo` (10Gi) | `/var/lib/forgejo` | `/data` | claims: `var-lib-forgejo` → `persistence.claimName`; `var-lib-forgejo` owned by `1000:1000` on Kubernetes | yes |
+| immich | `var-cache-immich` (10Gi, not backed up) | `/var/cache/immich` |  | claims: `var-lib-immich` → `immich.persistence.library.existingClaim` | no: its database (PostgreSQL with the VectorChord vector extension) is local, natively and on Kubernetes, at a different place each side, and isn't carried across a runtime switch yet. |
+|  | `var-lib-immich` (100Gi) | `/var/lib/immich` | `/data` |  |  |
+|  | `var-lib-postgresql` (10Gi) | `/var/lib/postgresql` |  |  |  |
 | jellyfin | `cache` (2Gi, not backed up) | `/var/cache/jellyfin` | `/cache` |  | yes |
 |  | `var-lib-jellyfin` (10Gi) | `/var/lib/jellyfin` | `/config` |  |  |
 | nextcloud | `var-lib-nextcloud` (50Gi) | `/var/lib/nextcloud` | `/var/lib/nextcloud` | claims: `var-lib-nextcloud` → `persistence.existingClaim`; `var-lib-nextcloud` owned by `nextcloud:nextcloud` natively; `var-lib-nextcloud` leaves out `config/override.config.php`; converted (`var-lib-nextcloud`) | yes |

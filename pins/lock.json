@@ -36,6 +36,12 @@
       "repo": "oci://code.forgejo.org/forgejo-helm",
       "version": "17.3.5"
     },
+    "immich-app/immich": {
+      "chart": "immich",
+      "hash": "sha256-+3CgspyHhIQqZsoSpYGa4M0M5psZWqTcXN1M7vzn6DU=",
+      "repo": "oci://ghcr.io/immich-app/immich-charts",
+      "version": "0.14.0"
+    },
     "jetstack/cert-manager": {
       "chart": "cert-manager",
       "hash": "sha256-wYVQXFLx1hxiNo70Q5FojZ4TEjRYM54swDegXXjJ0f0=",
