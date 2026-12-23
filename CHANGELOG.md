@@ -11,6 +11,7 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### Under the hood
 - **Each DNS provider's code is now one feature folder:** `modules/core/dns/providers/<provider>/{contract,native,kubernetes}.nix`, instead of spread across `modules/core/dns/`, `modules/nixos/native/` and `modules/k8s/platform/dns/`. A pure move: nothing deployed changes.
+- **A new DNS provider needs only its `providers/<provider>/` folder now.** `modules/core/dns/default.nix`'s `providers`, `modules/nixos/base/node.nix`'s native imports and `modules/k8s/nixidy.nix`'s Kubernetes imports are derived from the folder (`builtins.readDir`) instead of a hand-kept list of the four providers, each only imported on the runtime it has a file for. Since each provider's runtime config is gated behind its own `dns.provider` check, the reordering this causes changes no deployed configuration.
 
 ## v0.38.2: an Apps page on the website
 

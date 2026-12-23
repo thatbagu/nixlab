@@ -96,12 +96,13 @@ rec {
     kubernetes = import ./kubernetes.nix { inherit lib; };
     native = import ./native.nix { inherit lib; };
   };
-  providers = {
-    pihole = import ./providers/pihole/contract.nix { inherit lib; };
-    blocky = import ./providers/blocky/contract.nix { inherit lib; };
-    adguard = import ./providers/adguard/contract.nix { inherit lib; };
-    technitium = import ./providers/technitium/contract.nix { inherit lib; };
-  };
+  # Every provider is a folder here (providers/<provider>/), its contract.nix
+  # the interface (modules/nixos/base/node.nix and modules/k8s/nixidy.nix
+  # derive their own native.nix/kubernetes.nix imports from the same
+  # listing): no hand list to keep in sync with providers/.
+  providers = lib.genAttrs (lib.attrNames (
+    lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./providers)
+  )) (p: import (./providers + "/${p}/contract.nix") { inherit lib; });
   # Every provider on every runtime: pihole-kubernetes, pihole-native, ...
   implementations = lib.concatMapAttrs (
     provider: p:
