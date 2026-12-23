@@ -17,9 +17,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 - **Each DNS provider's code is now one feature folder:** `modules/core/dns/providers/<provider>/{contract,native,kubernetes}.nix`, instead of spread across `modules/core/dns/`, `modules/nixos/native/` and `modules/k8s/platform/dns/`. A pure move: nothing deployed changes.
 - **The website's landing pages moved from the top-level `site/` to `docs/site/`** (the website and the docs live together): `tools/ci/build-site.sh` still assembles the same published site (and still builds an older release whose checkout has them at either location), and mdBook's own copy of them (`docs/book.toml`'s `src = "."`) is dropped from the output so they aren't duplicated at `/docs/site/`.
 - **A new DNS provider needs only its `providers/<provider>/` folder now.** `modules/core/dns/default.nix`'s `providers`, `modules/nixos/base/node.nix`'s native imports and `modules/k8s/nixidy.nix`'s Kubernetes imports are derived from the folder (`builtins.readDir`) instead of a hand-kept list of the four providers, each only imported on the runtime it has a file for. Since each provider's runtime config is gated behind its own `dns.provider` check, the reordering this causes changes no deployed configuration.
-
 ### Fixes
 - **The Apps page's Filters panel fits a phone's screen.** It opened from the Filters button, at the right of the search, and ran off the screen's right edge; it now spans the search row.
+
 
 ## v0.38.2: an Apps page on the website
 

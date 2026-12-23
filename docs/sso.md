@@ -1,6 +1,6 @@
 # Single Sign-On
 
-With `sso.enable = true`, nixlab runs an OpenID Connect (OIDC) [provider](./glossary.md#provider), [Dex](https://dexidp.io), at `https://auth.<domain>`. Over the VPN you're **signed in automatically**, with no password and no prompt, in the catalog [apps](./glossary.md#app) that support it (Nextcloud, Forgejo, Vaultwarden) and in every app you register. It's standard OIDC, so anything that supports "Log in with OpenID Connect" (Grafana, Argo CD, Immich, Paperless, …) can use it.
+With `sso.enable = true`, nixlab runs an OpenID Connect (OIDC) [provider](./glossary.md#provider) at `https://auth.<domain>`. Which one is `sso.provider`: [Dex](https://dexidp.io), the default and the only one today (more are planned). Over the VPN you're **signed in automatically**, with no password and no prompt, in the catalog [apps](./glossary.md#app) that support it (Nextcloud, Forgejo, Vaultwarden) and in every app you register. It's standard OIDC, so anything that supports "Log in with OpenID Connect" (Grafana, Argo CD, Immich, Paperless, …) can use it.
 
 ## How you get signed in
 
@@ -137,4 +137,4 @@ With Cloudflare, that certificate is Let's Encrypt's, which every app trusts. Wi
 - **Only VPN users can sign in.** There's no password login at Dex. That's by design: nixlab's data is VPN-only.
 - **Sessions live in Dex's memory,** so when the VPN pod restarts, apps send you back to Dex once. That's invisible on the VPN, because you're signed in again automatically.
 - **No groups yet:** apps see your user name, not your VPN group.
-- **Kubernetes only.** Dex runs in the VPN pod, so there's no SSO without Kubernetes (`kubernetes.enable = false`) yet, and none for catalog apps running natively next to k3s (`runtime = "native"`). (A login in front of an app, `auth = true`, works natively too: it's oauth2-proxy with your own provider, not Dex.)
+- **Kubernetes only.** Dex runs in the VPN pod, so there's no SSO without Kubernetes (`kubernetes.enable = false`) yet, and none for catalog apps running natively next to k3s (`runtime = "native"`). (A login in front of an app, `auth = true`, works natively too: it's oauth2-proxy with your own provider, not single sign-on's.) Every `sso.provider` declares whether it can run outside Kubernetes at all; Dex can't.

@@ -20,7 +20,7 @@ in
 {
   options._nixlab.derived = {
     # The platform's web UIs and the internal CA's page, on Kubernetes
-    # (modules/k8s/platform/core/web-uis.nix, platform/dns/ca-page.nix).
+    # (modules/k8s/platform/core/web-uis.nix, core/tls/ca-page.nix).
     # Longhorn's, Prometheus' and Alertmanager's have no login of their
     # own: behind nixlab's (adminLogin) on "lan" with single sign-on,
     # otherwise "vpn" for the admin group, never "public" without it.

@@ -17,8 +17,38 @@
 
 let
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+  coreSso = import ../../modules/core/sso { inherit lib; };
+  providerDirs = lib.attrNames (builtins.readDir ../../modules/core/sso/providers);
 in
 {
+  # Single sign-on behind one interface (modules/core/sso): the providers
+  # contract itself, Dex its first and only provider today.
+  sso-contract = expect "sso-contract" [
+    (is (lib.all (impl: lib.all (f: impl ? ${f}) coreSso.interface) (
+      lib.attrValues coreSso.providers
+    )) "every SSO provider provides the whole interface (core/sso/default.nix)")
+    (is (
+      lib.attrNames coreSso.providers == lib.sort lib.lessThan providerDirs
+    ) "sso.provider's enum is exactly the providers/ folders")
+    (is (lib.all
+      (
+        impl:
+        lib.all (c: impl.capabilities ? ${c} && builtins.isBool impl.capabilities.${c}) coreSso.capabilities
+      )
+      (lib.attrValues coreSso.providers)
+    ) "every provider declares every capability (native, mfa, passkeys, adminUi), as a bool")
+    (is (
+      let
+        caps = coreSso.providers.dex.capabilities;
+      in
+      !caps.native && !caps.mfa && !caps.passkeys && !caps.adminUi
+    ) "Dex: no runtime outside Kubernetes, no MFA, no passkeys, no admin UI of its own")
+    (is (
+      coreSso.providers.dex.forwardAuth null == null
+    ) "Dex has no forward-auth endpoint: apps.<name>.auth keeps the generic oauth2-proxy")
+    (is ((typedVars baseVars).sso.provider == "dex") "sso.provider defaults to \"dex\"")
+  ];
+
   # Single sign-on.
   sso =
     let

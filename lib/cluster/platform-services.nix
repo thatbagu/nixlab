@@ -141,7 +141,7 @@
       namespace = "technitium";
     };
     ca-page = {
-      file = "modules/k8s/platform/dns/ca-page.nix";
+      file = "modules/core/tls/ca-page.nix";
       apps = [ "ca" ];
       on = "sso";
       off = "default";
@@ -152,7 +152,7 @@
       namespace = "ca";
     };
     cert-manager = {
-      file = "modules/k8s/platform/dns/cert-manager.nix";
+      file = "modules/core/tls/cert-manager.nix";
       apps = [
         "cert-manager"
         "cert-manager-issuers"
@@ -163,7 +163,7 @@
       namespace = "dns";
     };
     ddns = {
-      file = "modules/k8s/platform/dns/ddns.nix";
+      file = "modules/core/dns/records/ddns.nix";
       apps = [ "cloudflare-ddns" ];
       on = "default";
       off = "no-cloudflare";
@@ -173,14 +173,14 @@
       namespace = "dns";
     };
     externaldns = {
-      file = "modules/k8s/platform/dns/externaldns.nix";
+      file = "modules/core/dns/records/externaldns.nix";
       apps = [
         "externaldns-pihole"
         "externaldns-cloudflare"
       ];
       on = "default";
       off = "minimal";
-      # Two instances, each with its own switch (modules/k8s/platform/dns/
+      # Two instances, each with its own switch (modules/core/dns/records/
       # externaldns.nix): pihole.enable with Pi-hole as the lab's DNS for
       # the Pi-hole one, cloudflare.enable for the Cloudflare one.
       switch = "pihole.enable with dns.provider = \"pihole\" (to Pi-hole), cloudflare.enable (to Cloudflare)";

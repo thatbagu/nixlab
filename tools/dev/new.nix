@@ -7,7 +7,7 @@
 #                             the CHANGELOG and its place in a catalog VM
 #                             test; it gets its own page automatically
 #                             (docs/apps/<name>.md, catalog/_apps-page.nix)
-#   platform-service <name> [--area core|dns]
+#   platform-service <name> [--area core]
 #                             modules/k8s/platform/<area>/<name>.nix, imported
 #                             in modules/k8s/nixidy.nix, behind its switch
 #                             (<name>.enable: modules/vars/options.nix, its
@@ -231,7 +231,7 @@ let
     if library then
       ''
         Usage: nix run .#new -- catalog-app <name>
-               nix run .#new -- platform-service <name> [--area core|dns]
+               nix run .#new -- platform-service <name> [--area core]
         <name>: kebab-case (lowercase letters, digits, dashes), not one nixlab has.''
     else
       ''

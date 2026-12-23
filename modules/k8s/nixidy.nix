@@ -127,11 +127,11 @@ in
   ]
   ++ kubernetesDnsImports
   ++ [
-    ./platform/dns/externaldns.nix
-    ./platform/dns/cert-manager.nix
+    ../core/dns/records/externaldns.nix
+    ../core/tls/cert-manager.nix
     # The internal CA's certificate to download (https://ca.<domain>).
-    ./platform/dns/ca-page.nix
-    ./platform/dns/ddns.nix
+    ../core/tls/ca-page.nix
+    ../core/dns/records/ddns.nix
     ./platform/vpn
     # Built-in optional apps.
     ./apps/status-page.nix

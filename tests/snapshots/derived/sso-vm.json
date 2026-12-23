@@ -316,6 +316,7 @@
       "__functor": "<function>"
     }
   },
+  "ssoProvider": "dex",
   "storageClass": "local-path",
   "tls": {
     "defaultIssuer": "homelab-ca",
