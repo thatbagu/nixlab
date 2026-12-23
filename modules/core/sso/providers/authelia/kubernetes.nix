@@ -61,6 +61,22 @@ let
   # with meta.sso, the web UIs' login), the same list Dex would read.
   clients = config.nixlab.sso.clients;
   confidentialIds = lib.attrNames (lib.filterAttrs (_: c: !c.public) clients);
+  # Each confidential client's generated secret is already a Secret in its
+  # own namespace (modules/k8s/platform/core/secrets.nix ssoAppSecrets, for
+  # the app); Authelia's own init container (configInit, below) reads a
+  # plain secretKeyRef, which can't cross namespaces, so it needs the same
+  # value copied into its own namespace too - the standalone provider's own
+  # version of Dex's copy (dexSecrets, into the VPN's namespace instead).
+  # `.name` (vars.sso.valueName, not `.generate`) keeps both copies the
+  # same generated value (nixlab secrets' own grouping, by sopsSecretName).
+  clientSecrets = lib.listToAttrs (
+    map (
+      id:
+      lib.nameValuePair (vars.sso.secretName id) {
+        client-secret.name = vars.sso.valueName id;
+      }
+    ) confidentialIds
+  );
 
   oidcKeyDir = "/data/oidc";
   generatedDir = "/generated";
@@ -271,16 +287,21 @@ in
         AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET_FILE = "/secrets/oidc-hmac-secret";
         AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE = "/secrets/reset-password-jwt-secret";
       };
-      # Every secret Authelia needs, in one Secret (its own name): the four
-      # above, read as files, and each user's password (hashed by the
-      # init container, never stored as it is).
-      secrets.${name} = {
-        session-secret.generate = 32;
-        storage-encryption-key.generate = 32;
-        oidc-hmac-secret.generate = 32;
-        reset-password-jwt-secret.generate = 32;
+      # Every secret Authelia needs: its own Secret (its name, the four
+      # above - read as files - and each user's password, hashed by the
+      # init container, never stored as it is), and each confidential
+      # client's own copy (clientSecrets, above), so its secretKeyRef
+      # (configInit's env, above) never crosses namespaces.
+      secrets = {
+        ${name} = {
+          session-secret.generate = 32;
+          storage-encryption-key.generate = 32;
+          oidc-hmac-secret.generate = 32;
+          reset-password-jwt-secret.generate = 32;
+        }
+        // lib.listToAttrs (map (id: lib.nameValuePair (passwordKey id) { generate = 24; }) identities);
       }
-      // lib.listToAttrs (map (id: lib.nameValuePair (passwordKey id) { generate = 24; }) identities);
+      // clientSecrets;
       extraResources = [
         {
           apiVersion = "v1";

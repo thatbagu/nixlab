@@ -206,7 +206,9 @@ in
       settingsFiles = [ clientsFile ];
     };
 
-    systemd.services."authelia-${instance}".after = [ "authelia-config.service" ];
-    systemd.services."authelia-${instance}".requires = [ "authelia-config.service" ];
+    systemd.services."authelia-${instance}" = {
+      after = [ "authelia-config.service" ];
+      requires = [ "authelia-config.service" ];
+    };
   };
 }
