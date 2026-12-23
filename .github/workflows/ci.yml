@@ -228,9 +228,11 @@ jobs:
             fi
           fi
 
-          echo "selected=$selected" >> "$GITHUB_OUTPUT"
-          echo "planShards=$planShards" >> "$GITHUB_OUTPUT"
-          echo "groups=$groups" >> "$GITHUB_OUTPUT"
+          {
+            echo "selected=$selected"
+            echo "planShards=$planShards"
+            echo "groups=$groups"
+          } >> "$GITHUB_OUTPUT"
           jq -r '.[] | .group + ": " + (.checks | join(" "))' <<<"$groups"
           echo "[timing] total: ${SECONDS}s since step start"
 
