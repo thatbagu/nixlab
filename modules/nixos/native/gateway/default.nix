@@ -47,7 +47,7 @@ let
     inherit derived userVars;
     nixidy = nixidyEnv.config;
   };
-  inherit (gw) routes login;
+  inherit (gw) routes login lanSources;
   letsencrypt = gw.tls.mode == "letsencrypt";
   # vpn apps: reached at this machine's VPN address, where every peer may
   # connect (the firewall rule below), so lan apps refuse other peers than
@@ -133,6 +133,25 @@ let
       uri = "/" + lib.concatStringsSep "/" (lib.tail parts);
     };
   forwardAuth = if usingProvider then forwardAuthOf providerForwardAuth else null;
+  # A standalone provider's own portal (auth.<domain>, the same host
+  # Dex's would be, derived.sso.host): its own site too, not wrapped in
+  # forward_auth (that would ask it to log in to itself) - reachable by
+  # whoever can reach the apps it protects (login.exposure's own rule,
+  # read from the contract alone), or "lan" with none yet. Caddy's own
+  # CA: simpler than adding this host to the lab's ACME list for a
+  # one-line gain (Let's Encrypt), and every device already trusts it to
+  # reach any other native app.
+  ssoExposure = if login != null then login.exposure else "lan";
+  ssoSources =
+    nixlab.core.gateway.sourcesOf
+      {
+        inherit derived;
+        lan = lanSources;
+      }
+      {
+        exposure = ssoExposure;
+        vpnGroups = null;
+      };
   # A protected site asks it first, inside `route` so its allow-list (guard)
   # still comes first: Caddy would otherwise order forward_auth before
   # respond. Logged in: on to the app, with who it is; not: its answer (to
@@ -201,27 +220,40 @@ in
     ];
     services.caddy = {
       enable = true;
-      virtualHosts = lib.listToAttrs (
-        map (
-          r:
-          lib.nameValuePair r.host (
-            {
-              extraConfig = ''
-                ${lib.optionalString (!letsencrypt) "tls internal"}
-                ${lib.optionalString (r.responseHeaders != { }) ''
-                  header {
-                    defer
-                    ${lib.concatStrings (lib.mapAttrsToList (n: v: "${n} ${builtins.toJSON v}\n") r.responseHeaders)}
-                  }
-                ''}
-                ${site r "reverse_proxy ${r.target}\n"}
-              '';
-            }
-            // lib.optionalAttrs letsencrypt { useACMEHost = r.host; }
-          )
-        ) (lib.filter (r: r.rules == null) routes)
-        ++ map ruleSite (lib.filter (r: r.rules != null) routes)
-      );
+      virtualHosts =
+        lib.listToAttrs (
+          map (
+            r:
+            lib.nameValuePair r.host (
+              {
+                extraConfig = ''
+                  ${lib.optionalString (!letsencrypt) "tls internal"}
+                  ${lib.optionalString (r.responseHeaders != { }) ''
+                    header {
+                      defer
+                      ${lib.concatStrings (lib.mapAttrsToList (n: v: "${n} ${builtins.toJSON v}\n") r.responseHeaders)}
+                    }
+                  ''}
+                  ${site r "reverse_proxy ${r.target}\n"}
+                '';
+              }
+              // lib.optionalAttrs letsencrypt { useACMEHost = r.host; }
+            )
+          ) (lib.filter (r: r.rules == null) routes)
+          ++ map ruleSite (lib.filter (r: r.rules != null) routes)
+        )
+        // lib.optionalAttrs usingProvider {
+          ${derived.sso.host} = {
+            extraConfig = ''
+              tls internal
+              ${guard {
+                exposure = ssoExposure;
+                sources = ssoSources;
+              }}
+              reverse_proxy ${forwardAuth.upstream}
+            '';
+          };
+        };
     };
 
     # The login: oauth2-proxy as Kubernetes runs it (k8s/apps/auth.nix):

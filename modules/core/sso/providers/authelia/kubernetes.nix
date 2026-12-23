@@ -253,6 +253,13 @@ in
       healthcheck = "/api/health";
       storage."/data" = "1Gi";
       initContainers = [ configInit ];
+      # Without this, Kubernetes' own Docker-link env vars for every
+      # Service (AUTHELIA_PORT, AUTHELIA_PORT_80_TCP, ... - its own name
+      # matches Authelia's env-var binding for its deprecated top-level
+      # `port` key) collide with `server.address` above: Authelia refuses
+      # to start ("the new key already exists ... but the deprecated keys
+      # and the new key can't both be configured").
+      pod.enableServiceLinks = false;
       extraVolumes = [
         {
           name = "config";
