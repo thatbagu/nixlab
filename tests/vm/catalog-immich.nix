@@ -2,17 +2,17 @@
 # gateway over HTTPS, its admin account is made at its first start, signs
 # in, uploads one photo through its own API, and both survive a restart.
 #
-# No runtime switch here (catalog/handover/immich.nix, move.enable =
-# false: its database isn't carried between runtimes yet), unlike
-# catalog-jellyfin.nix and the others: tests/generate/catalog.nix skips
-# this entry for the same reason (catalog/immich.nix, tests.vmGeneric =
-# false), so this file covers what the generic one would otherwise (up,
-# through the gateway, and again after a restart), plus what it never does
-# for any entry (an authenticated API call).
+# tests/generate/catalog.nix's own generic VM test already covers Immich
+# natively and as a NixOS image on Kubernetes (its default there,
+# catalog/immich.nix meta.kubernetesOptIn: a switch to or from its real
+# chart isn't carried yet, catalog/handover/immich.nix, but native <-> its
+# NixOS image is, the same NixOS configuration either way). This file
+# covers what that one never does for any entry: an authenticated API
+# call.
 {
   pkgs,
   mkVmLab,
-  testLib,
+  mkVmTest,
   vmNode,
   allLayersOff,
 }:
@@ -40,7 +40,7 @@ let
     /9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAACAAIDAREAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAAB//EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAVAQEBAAAAAAAAAAAAAAAAAAAGCP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/ACRUBm//2Q==
   '';
 in
-testLib.mkVmTest {
+mkVmTest {
   name = "nixlab-catalog-immich";
   inherit lab;
   node = {

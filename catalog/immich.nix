@@ -147,25 +147,40 @@ in
       "/auth/login"
       "/user-settings"
     ];
+    # Its Kubernetes side is opt-in (apps.immich.kubernetesSide = "chart",
+    # below): a NixOS image stays the default and the fallback
+    # (apps.immich.nixosImage) because the chart's database can't be
+    # carried to or from native yet (catalog/handover/immich.nix): a NixOS
+    # image can, being the same NixOS configuration either way, the same
+    # reasoning as catalog/nextcloud.nix's (there, parity not yet proven;
+    # here, the switch itself).
+    kubernetesOptIn = true;
   };
   # The admin account's password: generated (the Secret
   # immich-admin-account, the value immich_admin_account_password).
   secrets.admin-account.password.generate = 24;
-  # tests/generate/catalog.nix's own generic VM test switches every member
-  # it packs to Kubernetes, expecting the data to come along: this entry's
-  # database can't yet (catalog/handover/immich.nix, move.enable = false),
-  # so it opts out and gets its own test instead (tests/vm/catalog-immich.nix).
-  tests.vmGeneric = false;
-  settings.librarySize = lib.mkOption {
-    type = lib.types.str;
-    default = "100Gi";
-    description = "The size of its library (photos and videos) on Kubernetes.";
+  settings = {
+    librarySize = lib.mkOption {
+      type = lib.types.str;
+      default = "100Gi";
+      description = "The size of its library (photos and videos) on Kubernetes.";
+    };
+    kubernetesSide = lib.mkOption {
+      type = lib.types.enum [
+        "nixosImage"
+        "chart"
+      ];
+      default = "nixosImage";
+      description = ''
+        Its Kubernetes side, when it runs there: the default, "nixosImage"
+        (its NixOS configuration, as every entry without a Kubernetes side
+        of its own), or "chart" (the official immich-app/immich-charts
+        chart, opt-in: its database can't be carried to or from native yet,
+        docs/catalog-entries.md). Changing this setting while Immich runs
+        on Kubernetes isn't a runtime switch: go through native.
+      '';
+    };
   };
-  # Its database lives in a different place on each side, and isn't
-  # carried across a runtime switch yet (catalog/handover/immich.nix,
-  # move): the library (volumes.var-lib-immich) still has paths on both
-  # sides, so it runs fresh on either (apps.immich.fresh = true) while
-  # that stays true.
   volumes = app: {
     var-lib-immich = library app;
     var-cache-immich = modelCache;

@@ -9,6 +9,6 @@
     "Add your photos and videos from its own apps, or upload them through its web client: nixlab doesn't import a library itself, only runs it."
   ];
   notes = [
-    "Its runtime can't be switched yet: its database isn't carried between native and Kubernetes (catalog/handover/immich.nix)."
+    "Its Kubernetes side is a NixOS image by default; the official chart is opt-in (`apps.immich.kubernetesSide = \"chart\";`), because switching to or from it doesn't carry its database yet (catalog/handover/immich.nix)."
   ];
 }

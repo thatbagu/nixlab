@@ -11,6 +11,7 @@
 - [Apps](./apps.md)
   - [App Catalog](./catalog.md)
     - [Forgejo](./apps/forgejo.md)
+    - [Immich](./apps/immich.md)
     - [Jellyfin](./apps/jellyfin.md)
     - [Nextcloud](./apps/nextcloud.md)
       - [Nextcloud Guide](./nextcloud.md)
