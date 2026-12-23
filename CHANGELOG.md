@@ -11,6 +11,7 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### Under the hood
 - **Each DNS provider's code is now one feature folder:** `modules/core/dns/providers/<provider>/{contract,native,kubernetes}.nix`, instead of spread across `modules/core/dns/`, `modules/nixos/native/` and `modules/k8s/platform/dns/`. A pure move: nothing deployed changes.
+- **TLS and DNS records moved out of `modules/k8s/platform/dns/`, which wasn't a DNS provider's home either:** cert-manager and the CA page are now `modules/core/tls/{cert-manager,ca-page}.nix`, and DDNS and ExternalDNS are `modules/core/dns/records/{ddns,externaldns}.nix`. A pure move: nothing deployed changes. `nix run .#new -- platform-service` now only takes `--area core` (`--area dns` scaffolded into the folder that's gone).
 
 ## v0.38.2: an Apps page on the website
 

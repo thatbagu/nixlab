@@ -164,11 +164,11 @@ in
       {
         desc = "platform-service writes its module, imported in the render, formatted";
         succeed = ''
-          nixlab-new platform-service my-svc --area dns > ../out
-          nixfmt --check modules/k8s/platform/dns/my-svc.nix modules/k8s/nixidy.nix
-          grep -qF 'config = lib.mkIf vars.features.mySvc' modules/k8s/platform/dns/my-svc.nix
-          grep -qF 'image = nixlab.images.my-svc;' modules/k8s/platform/dns/my-svc.nix
-          grep -qxF '    ./platform/dns/my-svc.nix' modules/k8s/nixidy.nix
+          nixlab-new platform-service my-svc --area core > ../out
+          nixfmt --check modules/k8s/platform/core/my-svc.nix modules/k8s/nixidy.nix
+          grep -qF 'config = lib.mkIf vars.features.mySvc' modules/k8s/platform/core/my-svc.nix
+          grep -qF 'image = nixlab.images.my-svc;' modules/k8s/platform/core/my-svc.nix
+          grep -qxF '    ./platform/core/my-svc.nix' modules/k8s/nixidy.nix
         '';
       }
       {
@@ -187,19 +187,19 @@ in
       {
         desc = "platform-service: the render refuses it and its switch, naming each field left";
         succeed = ''
-          refuses 'modules/k8s/platform/dns/my-svc.nix: fill in description, port, exposure, resources (see docs/developing.md' ${nixEval "lib.all (i: i != null) ${renderImports}"}
+          refuses 'modules/k8s/platform/core/my-svc.nix: fill in description, port, exposure, resources (see docs/developing.md' ${nixEval "lib.all (i: i != null) ${renderImports}"}
           grep -qF 'modules/vars/options.nix: fill in mySvc (see' ../err
         '';
       }
       {
         desc = "platform-service: filled in, the render takes it, its switch is off by default, and on it deploys";
         succeed = ''
-          sed -i '/# TODO(new):/d' modules/k8s/platform/dns/my-svc.nix modules/vars/options.nix
+          sed -i '/# TODO(new):/d' modules/k8s/platform/core/my-svc.nix modules/vars/options.nix
           ${pinImage "my-svc"}
           out=$(${nixEval ''
             let
               on = typedWith { mySvc.enable = true; };
-              module = import ./modules/k8s/platform/dns/my-svc.nix {
+              module = import ./modules/k8s/platform/core/my-svc.nix {
                 inherit lib;
                 vars = on._nixlab.derived;
                 nixlab = import ./lib {
@@ -217,7 +217,7 @@ in
               };
             in
             [
-              (lib.elem ./modules/k8s/platform/dns/my-svc.nix ${renderImports})
+              (lib.elem ./modules/k8s/platform/core/my-svc.nix ${renderImports})
               typed.mySvc.enable
               on._nixlab.derived.features.mySvc
               (lib.attrNames module.config.content.applications)
@@ -243,7 +243,7 @@ in
           for bad in Foo foo_bar foo- -foo foo--bar 1foo; do
             refuses kebab-case nixlab-new catalog-app "$bad"
           done
-          refuses '--area: one of core dns' nixlab-new platform-service other --area vpn
+          refuses '--area: one of core' nixlab-new platform-service other --area vpn
           refuses 'Usage: nix run .#new' nixlab-new nosuch thing
           cmp pins/default.nix ../pins
           [ ! -e catalog/Foo.nix ] && [ ! -e modules/k8s/platform/vpn/other.nix ]

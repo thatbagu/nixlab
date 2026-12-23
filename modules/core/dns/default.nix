@@ -60,8 +60,8 @@
 #   adminSecret        derived -> the Secret with its admin password
 #                      ({ namespace; name; key; value; }), or null
 #   externalDns        derived -> ExternalDNS' provider for it on Kubernetes
-#                      ({ provider; env; extraArgs; secret; }: modules/k8s/
-#                      platform/dns/externaldns.nix), or null (with
+#                      ({ provider; env; extraArgs; secret; }:
+#                      core/dns/records/externaldns.nix), or null (with
 #                      recordsFromRoutes, never null)
 #   recordsCleanup     derived -> { namespace; }: ExternalDNS' records it
 #                      keeps after their route goes, removed hourly
