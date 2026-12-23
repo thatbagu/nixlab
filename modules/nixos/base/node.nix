@@ -9,16 +9,28 @@
 let
   vars = userVars;
   node = nodeVars;
+  # Every DNS provider (core/dns/providers/<p>/) that has a native.nix:
+  # lexically sorted (builtins.readDir's own order), so providers/ is the
+  # one place a new provider needs its native deployment added.
+  dnsProvidersDir = ../../core/dns/providers;
+  nativeDnsImports =
+    lib.concatMap
+      (
+        p:
+        lib.optional (builtins.pathExists (dnsProvidersDir + "/${p}/native.nix")) (
+          dnsProvidersDir + "/${p}/native.nix"
+        )
+      )
+      (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dnsProvidersDir)));
 in
 {
   imports = [
     ./configuration.nix
     ../native/apps
     ../native/gateway
-    ../../core/dns/providers/pihole/native.nix
-    ../../core/dns/providers/blocky/native.nix
-    ../../core/dns/providers/adguard/native.nix
-    ../../core/dns/providers/technitium/native.nix
+  ]
+  ++ nativeDnsImports
+  ++ [
     ../native/vpn
     ../native/monitoring
     ../extras/tunnel
