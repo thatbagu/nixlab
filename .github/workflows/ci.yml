@@ -9,13 +9,21 @@
 # A pull request's VM matrix (vm-* and installer-iso, below) is narrowed to
 # what its files can affect (lib.testIndex, lib/tests/affected.nix): a push
 # to main, workflow_dispatch and a pull request labelled full-ci always get
-# every VM test, the same as before this existed.
+# every VM test, the same as before this existed. The same events also skip
+# a check whose exact inputs already passed before (it's sitting in the
+# binary cache): see the "changes" job below.
+#
+# merge_group: GitHub's merge queue (once turned on in the repo's ruleset)
+# runs this workflow on the queue's temporary merge of a pull request onto
+# main's latest tip, the same way it runs for that pull request itself
+# (narrowed VM matrix, cache filter), so ci-ok is the queue's own gate too.
 name: CI
 
 on:
   pull_request:
   push:
     branches: [main]
+  merge_group:
   workflow_dispatch:
 
 # A pull request's newer push cancels its older run; every commit on main runs
@@ -29,7 +37,7 @@ permissions:
 
 jobs:
   # Whether anything but docs, the website, Markdown or the license changed:
-  # the tests below only run then, but for the quick group (docs/cli.md,
+  # the tests below only run then, but for the quick-* shards (docs/cli.md,
   # docs/catalog.md and docs/options/ are compared with what they're
   # generated from there).
   changes:
@@ -45,11 +53,18 @@ jobs:
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           # A pull request's own commits (not the test merge with main, which
-          # also holds whatever main gained since); a push: what it brought.
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # also holds whatever main gained since); a push: what it brought;
+          # a merge queue entry: the same, from its own merge_group event.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
           FULL_CI_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}
+          # The quick group (everything but host/vm/eval/render) is the
+          # slowest single job (a bunch of cheap checks lumped together), so
+          # it's split into this many parallel shards, quick-1..quick-N
+          # (quick-eval and quick-render stay whole: they're already small,
+          # split out from quick only to keep any one job's memory down).
+          N_QUICK_SHARDS: 4
         run: |
           code=true
           if [ "$EVENT" != workflow_dispatch ] && git cat-file -e "$BASE^{commit}" 2>/dev/null \
@@ -57,36 +72,89 @@ jobs:
             code=false
           fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+          wantNarrow=false
+          if [ "$code" = true ] && { [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; } && [ "$FULL_CI_LABEL" != true ]; then
+            wantNarrow=true
+          fi
+          wantCache=false
+          if [ "$EVENT" != workflow_dispatch ] && [ "$EVENT" != schedule ] && [ "$FULL_CI_LABEL" != true ]; then
+            wantCache=true
+          fi
+
+          # Independent nix calls run side by side instead of one after
+          # another: the names list (always needed), lib.testIndex (only
+          # for narrowing, below) and nix-eval-jobs's cache-status pass
+          # (only for the cache filter, below) don't depend on each other.
+          # nix-eval-jobs in particular forks --workers worker processes to
+          # evaluate every check in parallel instead of forcing each one's
+          # outPath in turn, which a plain `nix eval` with mapAttrs did
+          # here before, one at a time: dozens of NixOS systems in a row.
+          nix eval --json .#checks.x86_64-linux --apply builtins.attrNames > names.json &
+          namesPid=$!
+          if [ "$wantNarrow" = true ]; then
+            nix eval --json .#lib.testIndex > index.json &
+            indexPid=$!
+          fi
+          if [ "$wantCache" = true ]; then
+            # --check-cache-status asks the configured substituters
+            # (setup-nix's cachix-action already added
+            # thatbagu0nixlab.cachix.org and trusts its key, so no extra
+            # substituter flags are needed here) whether each check's
+            # outPath is already there: "cached" or "local" either way
+            # means these exact inputs passed before (only a fully green
+            # "checks" job pushes to the cache: see that job's "Push
+            # passing checks" step, guarded by if: success()). A runner has
+            # 4 CPUs and 16 GB; 4 workers at 3072 MiB each leaves headroom
+            # for this process itself.
+            nix run nixpkgs#nix-eval-jobs -- --workers 4 --max-memory-size 3072 \
+              --flake '.#checks.x86_64-linux' --check-cache-status \
+              > jobs.jsonl 2> eval-jobs.log &
+            jobsPid=$!
+          fi
+
+          wait "$namesPid"
+          [ "$wantNarrow" = true ] && wait "$indexPid"
+
           # The checks job's groups, from the flake's own list of checks (a
-          # new check is picked up without listing it here): quick, split in
-          # three (eval-*, render-*, the rest) so no single job evaluates
-          # everything at once (together they exhaust a runner's memory),
-          # hosts (host-*), and one per VM test (vm-*) and installer-iso.
-          nix eval --json .#checks.x86_64-linux --apply builtins.attrNames > names.json
-          jq -c '[
-              {group: "quick", checks: map(select(test("^(vm-|host-|eval-|render-)|^installer-iso$") | not))},
-              {group: "quick-eval", checks: map(select(startswith("eval-")))},
-              {group: "quick-render", checks: map(select(startswith("render-")))},
-              {group: "hosts", checks: map(select(startswith("host-")))}
-            ] + map(select(test("^vm-|^installer-iso$")) | {group: ., checks: [.]})' names.json > groups.json
+          # new check is picked up without listing it here): quick (split
+          # into N_QUICK_SHARDS shards, by each check's position mod N in
+          # the flake's own sorted list, so the split needs no list of its
+          # own and is stable run to run), quick-eval and quick-render
+          # (eval-*, render-*, kept whole), hosts (host-*), and one per VM
+          # test (vm-*) and installer-iso.
+          jq -c --argjson n "$N_QUICK_SHARDS" '
+              (map(select(test("^(vm-|host-|eval-|render-)|^installer-iso$") | not))) as $quick
+              # Only the quick-* shards are filtered for emptiness here (N
+              # could in principle exceed the size of the quick group): the
+              # other groups stay as they are, so the validation step right
+              # below still errors if one of them is unexpectedly empty.
+              | ([range(0; $n) as $i | {
+                    group: ("quick-" + ($i + 1 | tostring)),
+                    checks: ($quick | to_entries | map(select(.key % $n == $i) | .value))
+                  }] | map(select(.checks != [])))
+              + [{group: "quick-eval", checks: map(select(startswith("eval-")))}]
+              + [{group: "quick-render", checks: map(select(startswith("render-")))}]
+              + [{group: "hosts", checks: map(select(startswith("host-")))}]
+              + map(select(test("^vm-|^installer-iso$")) | {group: ., checks: [.]})
+            ' names.json > groups.json
           # Every check in exactly one group, and no group empty.
           jq -e --slurpfile g groups.json 'sort == ([$g[0][].checks[]] | sort) and all($g[0][]; .checks != [])' names.json >/dev/null \
             || { echo "::error::Checks not in exactly one group"; exit 1; }
 
           groups=$(cat groups.json)
           if [ "$code" != true ]; then
-            groups=$(jq -c 'map(select(.group == "quick"))' <<<"$groups")
-          elif [ "$EVENT" = pull_request ] && [ "$FULL_CI_LABEL" != true ]; then
+            groups=$(jq -c 'map(select(.group | test("^quick-[0-9]+$")))' <<<"$groups")
+          elif [ "$wantNarrow" = true ]; then
             # Narrow the vm-*/installer-iso groups to what this pull
-            # request's files can affect (lib.testIndex's sources,
-            # lib/tests/affected.nix): isFullRun keeps every group when a
-            # changed file is global (the flake, lib/, pins/, the test
-            # labs and helpers, this workflow) or in no definition's
+            # request (or merge queue entry) can affect (lib.testIndex's
+            # sources, lib/tests/affected.nix): isFullRun keeps every group
+            # when a changed file is global (the flake, lib/, pins/, the
+            # test labs and helpers, this workflow) or in no definition's
             # sources at all, same as before this check existed. A
             # changed pin is always under pins/ (so already global
             # above), so this passes none: nothing it could narrow that
             # the files alone wouldn't already catch.
-            nix eval --json .#lib.testIndex > index.json
             git diff --name-only "$BASE...$HEAD_SHA" | jq -R -s 'split("\n") | map(select(length > 0))' > files.json
             # --impure: isFullRun itself is pure, but it's applied here to
             # index.json and files.json, written just above and so outside
@@ -105,6 +173,32 @@ jobs:
                 ' <<<"$groups")
             fi
           fi
+
+          # Skip a check whose exact inputs already passed before (see the
+          # nix-eval-jobs comment above): drop a group only once every one
+          # of its checks is cached, so one new check among cached ones
+          # still runs the whole group.
+          if [ "$wantCache" = true ]; then
+            if wait "$jobsPid"; then
+              echo "nix-eval-jobs sample line: $(head -n1 jobs.jsonl)"
+              cachedJson=$(jq -s -c '[.[] | select(.error == null and ((.cacheStatus // "notBuilt") != "notBuilt")) | .attr]' jobs.jsonl)
+            else
+              echo "::warning::nix-eval-jobs failed; building everything selected (see eval-jobs.log below)"
+              cat eval-jobs.log >&2
+              cachedJson='[]'
+            fi
+            if [ "$cachedJson" != "[]" ]; then
+              echo "Already in the binary cache (passed with these inputs before): $(jq -r 'join(" ")' <<<"$cachedJson")"
+              dropped=$(jq -c --argjson cached "$cachedJson" '
+                  [.[] | select(.checks | all(. as $c | ($cached | index($c)) != null)) | .group]
+                ' <<<"$groups")
+              [ "$dropped" = "[]" ] || echo "Skipping jobs entirely cached: $(jq -r 'join(" ")' <<<"$dropped")"
+              groups=$(jq -c --argjson cached "$cachedJson" '
+                  map(select(.checks | any(. as $c | ($cached | index($c)) == null)))
+                ' <<<"$groups")
+            fi
+          fi
+
           echo "groups=$groups" >> "$GITHUB_OUTPUT"
           jq -r '.[] | .group + ": " + (.checks | join(" "))' <<<"$groups"
 
@@ -118,12 +212,16 @@ jobs:
   # whose inputs didn't change downloads that result in seconds instead of
   # running again: a change only reruns the tests it can affect (e.g. a
   # change to tools/install/netboot.nix, only vm-netboot), without a hand-kept list
-  # of which files matter to which test.
+  # of which files matter to which test. The changes job already drops any
+  # group whose checks are all sitting in the cache from these groups, so
+  # this job never even starts for one (a group is dropped only as a whole:
+  # one uncached check among its others keeps the rest running too).
   #
   # The groups and their checks come from the changes job; docs-only changes
-  # run just the quick one, and a pull request otherwise only the vm-* and
-  # installer-iso groups its files can affect (lib.testIndex), unless a
-  # changed file is too broad to place or the pull request carries full-ci.
+  # run just the quick-* shards, and a pull request (or merge queue entry)
+  # otherwise only the vm-* and installer-iso groups its files can affect
+  # (lib.testIndex), unless a changed file is too broad to place or the
+  # pull request carries full-ci.
   checks:
     needs: changes
     runs-on: ubuntu-latest
