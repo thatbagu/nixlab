@@ -1,5 +1,5 @@
 # The platform's web UIs on routes (platform/core/web-uis.nix) and the
-# internal CA's page (platform/dns/ca-page.nix), with who reaches each one
+# internal CA's page (core/tls/ca-page.nix), with who reaches each one
 # (vars/derived.nix webUis): Argo CD's on "lan" (its own login); Longhorn's,
 # Prometheus' and Alertmanager's (no login of their own) behind nixlab's
 # login with single sign-on, otherwise "vpn" for the admin group, and never
