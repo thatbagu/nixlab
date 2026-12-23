@@ -73,7 +73,7 @@ A catalog app is one data file, `catalog/<name>.nix`, in the format [Writing a c
 - **Settings are nixlab's:** `settings` (typed options) only for what nixlab does for the app on both sides (Forgejo's mirrors, Nextcloud's `dataSize`); app knobs stay in the sides.
 - **The wiring** (settings, runtimes, the platform's part on Kubernetes, unknown names refused, overrides for the other side warned about) is `modules/apps/catalog.nix`, the machinery `lib/catalog/catalog.nix`; the common settings' types are in `modules/vars/options.nix` (`apps`).
 - **Test it:** add it to a `vm-catalog-*` test's `apps` list in `tests/vm/default.nix` (it comes up, answers over HTTPS through the gateway, and again after a restart). The `catalog` check verifies every entry is complete, `catalog-parity` that both sides' defaults match.
-- **Regenerate the page:** `nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md`.
+- **Regenerate the docs:** `nix run .#fix` (`docs/catalog.md` and the entry's own `docs/apps/<name>.md`, generated automatically).
 
 ## Adding a platform service
 

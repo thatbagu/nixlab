@@ -173,8 +173,8 @@ let
   '';
   # The nixlab repo only: the generated docs (docs/cli.md, docs/catalog.md,
   # docs/platform-services.md, docs/interfaces.md, docs/alerts.md,
-  # docs/options/, docs/credits.md) and the derived values' snapshot, each
-  # from the check that compares it.
+  # docs/options/, docs/apps/, docs/credits.md) and the derived values'
+  # snapshot, each from the check that compares it.
   regenerateDocs = ''
     echo "==> Regenerating the docs and the derived values' snapshot" >&2
     local out
@@ -186,6 +186,8 @@ let
     out=$(${build "credits-reference"}) && cp "$out" docs/credits.md && chmod u+w docs/credits.md || return 1
     out=$(nix build --no-link --print-out-paths .#options-doc) || return 1
     rm -rf docs/options && cp -r "$out" docs/options && chmod -R u+w docs/options
+    out=$(nix build --no-link --print-out-paths .#apps-doc) || return 1
+    rm -rf docs/apps && cp -r "$out" docs/apps && chmod -R u+w docs/apps
     out=$(${build "derived-snapshot.generated"}) || return 1
     rm -rf tests/snapshots/derived && cp -r "$out" tests/snapshots/derived && chmod -R u+w tests/snapshots/derived
   '';

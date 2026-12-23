@@ -186,6 +186,8 @@
 
       # docs/options/: every vars.nix setting by topic, from modules/vars/options.nix.
       # Regenerate: rm -r docs/options && cp -r "$(nix build --print-out-paths .#options-doc)" docs/options && chmod -R u+w docs/options
+      # docs/apps/: one page per catalog entry, from catalog/_apps-page.nix.
+      # Regenerate: rm -r docs/apps && cp -r "$(nix build --print-out-paths .#apps-doc)" docs/apps && chmod -R u+w docs/apps
       packages = {
         ${system} = {
           options-doc = import ./modules/vars/doc.nix {
@@ -200,6 +202,18 @@
                 inherit (pkgs) lib;
                 core = import ./modules/core { inherit (pkgs) lib; };
               };
+            };
+          };
+          apps-doc = import ./catalog/_apps-page.nix {
+            inherit pkgs;
+            inherit (pkgs) lib;
+            handover = import ./modules/apps/handover {
+              inherit (pkgs) lib;
+              names = import ./lib/helpers/names.nix { inherit (pkgs) lib; };
+            };
+            interfaces = import ./modules/interfaces.nix {
+              inherit (pkgs) lib;
+              core = import ./modules/core { inherit (pkgs) lib; };
             };
           };
           # nixlab's ready-made installer, the USB image `nixlab start` writes
