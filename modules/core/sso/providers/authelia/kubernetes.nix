@@ -106,6 +106,15 @@ let
     );
   };
 
+  # core/sso/default.nix's clientsAreFirstParty: every client here is
+  # nixlab's own, so nobody sees Authelia's consent page either (Dex's
+  # analogue is its oauth2.skipApprovalScreen, above) - Authelia's own
+  # per-client consent_mode (authelia.com/configuration/identity-providers/
+  # openid-connect/clients/): "implicit" grants consent automatically,
+  # without even persisting it, the same as Dex skipping its screen; its
+  # default ("auto") would still interrupt most clients here with
+  # /consent/openid/decision.
+  consentMode = if nixlab.core.sso.clientsAreFirstParty then "implicit" else "auto";
   clientOf =
     id:
     let
@@ -115,6 +124,7 @@ let
       client_id = id;
       client_name = c.name;
       redirect_uris = c.redirectURIs;
+      consent_mode = consentMode;
       # The portal asks for a password; a second factor is each user's own
       # choice (capabilities.mfa, capabilities.passkeys), not required yet.
       authorization_policy = "one_factor";

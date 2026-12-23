@@ -65,6 +65,10 @@ let
       ) identities
     );
   };
+  # core/sso/default.nix's clientsAreFirstParty: every client here is
+  # nixlab's own, so nobody sees Authelia's consent page (kubernetes.nix's
+  # own consentMode, the same reasoning, for the other runtime).
+  consentMode = if nixlab.core.sso.clientsAreFirstParty then "implicit" else "auto";
   clientOf =
     id:
     let
@@ -74,6 +78,7 @@ let
       client_id = id;
       client_name = c.name;
       redirect_uris = c.redirectURIs;
+      consent_mode = consentMode;
       authorization_policy = "one_factor";
     }
     // (

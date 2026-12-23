@@ -62,6 +62,7 @@ let
           images
           ;
         inherit (config.nixlab.sso) clients dexSecrets;
+        inherit (nixlab.core.sso) clientsAreFirstParty;
       }
     else
       null;

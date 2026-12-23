@@ -43,7 +43,7 @@ let
     ${fetchPassword}
     curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${authHost}:443:${ip} -c /tmp/jar.txt \
       -H 'Content-Type: application/json' -d "{\"username\":\"alice\",\"password\":\"$pass\"}" \
-      https://${authHost}/api/firstfactor
+      https://${authHost}/api/firstfactor \
   '';
 in
 mkVmTest {
@@ -86,6 +86,35 @@ mkVmTest {
         }
         {
           succeed = "${k} -n gateway-system get secret ${listener authHost} -o jsonpath='{.data.ca\\.crt}' | base64 -d > /tmp/ca.crt";
+        }
+        # Authelia's Deployment rolling out Ready (above) doesn't mean the
+        # request alice's login needs can reach it yet: its Service's own
+        # endpoints (kube-proxy's rules), its HTTPRoute (its own, named
+        # like the Deployment: lib/apps/common.nix routeFor) accepted by
+        # the gateway with its refs resolved, and the gateway itself
+        # actually serving auth.<domain> with it, each take a moment of
+        # their own to catch up - a login that outruns them would time out
+        # even though the very same request succeeds moments later. Waited
+        # for here, explicitly, instead of a longer timeout on the login
+        # itself (that would hide which of these it was).
+        {
+          desc = "Authelia's Service has endpoints";
+          waitUntil = "[ -n \"$(${k} -n authelia get endpoints authelia -o jsonpath='{.subsets[*].addresses[*].ip}')\" ]";
+          timeout = 120;
+        }
+        {
+          desc = "its HTTPRoute is accepted by the gateway, with its refs resolved";
+          waitUntil = ''
+            a=$(${k} -n authelia get httproute authelia -o jsonpath='{.status.parents[0].conditions[?(@.type=="Accepted")].status}')
+            r=$(${k} -n authelia get httproute authelia -o jsonpath='{.status.parents[0].conditions[?(@.type=="ResolvedRefs")].status}')
+            [ "$a" = True ] && [ "$r" = True ]
+          '';
+          timeout = 120;
+        }
+        {
+          desc = "the gateway itself serves auth.<domain> (its own health endpoint)";
+          waitUntil = "[ \"$(${curl authHost "-o /dev/null -w '%{http_code}'"}/api/health)\" = 200 ]";
+          timeout = 120;
         }
       ];
     }

@@ -71,6 +71,15 @@ rec {
   providers = lib.genAttrs (lib.attrNames (
     lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./providers)
   )) (p: import (./providers + "/${p}/contract.nix") { inherit lib; });
+  # Every client in nixlab.sso.clients is nixlab's own (above): either your
+  # own sso.clients, a catalog app it generated the client for, or a
+  # platform web UI's login - never a third party asking a user to approve
+  # access to their account. So nobody is shown a consent/approval screen
+  # for any of them: each provider maps this once, true today, to its own
+  # setting (Dex's oauth2.skipApprovalScreen; Authelia's per-client
+  # consent_mode) instead of a provider-name special case here or a literal
+  # in providers/<p>/kubernetes.nix.
+  clientsAreFirstParty = true;
   # No runtime axis yet (sso.provider alone picks the implementation).
   implementations = providers;
   interface = [
