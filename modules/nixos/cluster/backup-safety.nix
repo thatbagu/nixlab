@@ -131,7 +131,11 @@ in
     # rendered file stays in /run, off the disk; the link goes when the
     # snapshots are turned off.)
     (lib.mkIf config.services.k3s.enable {
-      systemd.services.k3s.preStart =
+      # lib.mkOrder (config.nixlab.order.cluster + 2): explicit merge order
+      # (lib/helpers/order.nix, given as a config option: lib/build/mk-nixlab.nix)
+      # for systemd.services.k3s.preStart, written from this file and
+      # cluster/k3s.nix; this one runs second.
+      systemd.services.k3s.preStart = lib.mkOrder (config.nixlab.order.cluster + 2) (
         if etcdHere then
           ''
             mkdir -p /etc/rancher/k3s/config.yaml.d
@@ -140,7 +144,8 @@ in
         else
           ''
             rm -f ${etcdConfigFile}
-          '';
+          ''
+      );
     })
     (lib.mkIf etcdHere {
       sops.templates."k3s-etcd-s3.yaml" = {
