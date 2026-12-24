@@ -20,6 +20,17 @@ let
     size = "5Gi";
     native = "/var/lib/hass";
     kubernetes = "/config";
+    # Its official image (no PUID/PGID of its own) runs as root but with
+    # every capability dropped below (capabilities.drop = "ALL"): without
+    # CAP_DAC_OVERRIDE, root is held to the same permission bits as anyone
+    # else, so a restore that left /config owned by someone other than
+    # root (the takeover job's own default) still locks it out - found as
+    # a PermissionError on /config/.ha_run.lock, the first thing it opens.
+    # Kubernetes' own restore chowns every volume that declares an owner
+    # (modules/apps/handover/volumes.nix, script.nix's `own`); nothing
+    # else here needs it (natively, systemd's StateDirectory already hands
+    # it to "hass").
+    owner.kubernetes = "0:0";
   };
   # Both sides' configuration.yaml. Not a secret, and not something its own
   # UI manages (areas, automations and dashboards live in its own

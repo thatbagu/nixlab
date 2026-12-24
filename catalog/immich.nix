@@ -11,6 +11,17 @@
 
 let
   port = 2283;
+  # nixpkgs' own services.immich leaves "immich" a dynamically-allocated
+  # system user (no entry in nixos/modules/misc/ids.nix, unlike e.g.
+  # home-assistant's "hass"): fine for a host that keeps its own
+  # /var/lib/nixos/uid-map, but the NixOS image (the default Kubernetes
+  # side, lib/catalog/oci.nix) has no such state to persist it across a
+  # rebuild or even a restart, so nothing can rely on it staying the same
+  # uid from one boot to the next. Pinned here instead (native.nixos
+  # below), the same reasoning nixpkgs' own ids.nix already applies to
+  # services it can't leave dynamic, so `library`'s owner.kubernetes
+  # always matches whoever restored data is handed to.
+  immichUid = 10000;
   # Its release, read from the pinned server image's own tag ("v<version>":
   # immich-app/immich's docker tag convention). `nix run .#fix` moves this
   # pin with nixpkgs' immich (version.follows below); Renovate doesn't.
@@ -57,6 +68,13 @@ let
     size = app.librarySize;
     native = "/var/lib/immich";
     kubernetes = if (app.kubernetesSide or "nixosImage") == "chart" then "/data" else "/var/lib/immich";
+    # The NixOS image's own "immich" (immichUid above, pinned so this
+    # always matches it): without it, the takeover's restore leaves the
+    # library owned by whoever ran it (the retire/takeover job, not
+    # immich), and the server can't read back its own marker files under
+    # it ("Failed to read (.../.immich): EACCES" - found testing the
+    # generic VM test's runtime switch).
+    owner.kubernetes = "${toString immichUid}:${toString immichUid}";
   };
   # Its machine-learning half's model cache: rebuilt from the internet if
   # it's lost, so kept but not backed up. As a NixOS image (the default
@@ -237,6 +255,11 @@ in
       # A cache: nothing to keep (catalog/nextcloud.nix's
       # services.redis.servers.nextcloud.save = [] is the same idea).
       services.redis.servers.immich.save = [ ];
+      # Pinned (immichUid above): the NixOS image rebuilds this user fresh
+      # every time, with nothing persisted to keep nixpkgs' own dynamic
+      # allocation the same uid twice running.
+      users.users.immich.uid = immichUid;
+      users.groups.immich.gid = immichUid;
     };
     extra =
       app:

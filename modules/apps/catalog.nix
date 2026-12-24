@@ -698,6 +698,11 @@ let
         pod = {
           runtimeClassName = oci.runtimeClass;
           terminationGracePeriodSeconds = 60;
+          # Its own user namespace (Kubernetes user namespaces, beta and on
+          # by default since 1.33): CAP_SYS_ADMIN below then only ever
+          # applies inside it, mapped to an unprivileged range on the node,
+          # never the node's own root (lib/catalog/oci.nix).
+          hostUsers = false;
         };
         container = {
           tty = true;
@@ -717,7 +722,8 @@ let
           # CAP_SYS_ADMIN", exit 217/USER) - found testing Immich's NixOS
           # image, the first nixosImage entry any test has ever put through a
           # runtime switch. CAP_SETPCAP is already in the pod's default set;
-          # CAP_SYS_ADMIN isn't.
+          # CAP_SYS_ADMIN isn't - given back only inside the pod's own user
+          # namespace (hostUsers above), not the node's.
           securityContext.capabilities.add = [ "SYS_ADMIN" ];
         }
         // lib.optionalAttrs (health != null) {
