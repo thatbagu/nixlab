@@ -161,6 +161,16 @@ in
   # The admin account's password: generated (the Secret
   # immich-admin-account, the value immich_admin_account_password).
   secrets.admin-account.password.generate = 24;
+  # tests/generate/catalog.nix's own generic VM test packs this entry
+  # into its own bucket (its declared volumes alone are over its default
+  # capacity) and gives every bucket the same fixed budget (4096Mi, 4
+  # cores): too little for PostgreSQL, Redis, the server and
+  # machine-learning all in one NixOS-image pod, on top of the rest of
+  # the cluster (seen in CI: k3s itself crashed under the load). Its own
+  # VM test instead (tests/vm/catalog-immich.nix): up through the
+  # gateway, its admin account, uploading one photo through its own API,
+  # a restart.
+  tests.vmGeneric = false;
   settings = {
     librarySize = lib.mkOption {
       type = lib.types.str;

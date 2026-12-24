@@ -2,30 +2,27 @@
 # gateway over HTTPS, its admin account is made at its first start, signs
 # in, uploads one photo through its own API, and both survive a restart.
 #
-# tests/generate/catalog.nix's own generic VM test already covers Immich
-# natively and as a NixOS image on Kubernetes (its default there,
-# catalog/immich.nix meta.kubernetesOptIn: a switch to or from its real
-# chart isn't carried yet, catalog/handover/immich.nix, but native <-> its
-# NixOS image is, the same NixOS configuration either way). This file
-# covers what that one never does for any entry: an authenticated API
-# call.
+# tests/generate/catalog.nix's own generic VM test skips this entry
+# (catalog/immich.nix, tests.vmGeneric = false: its own bucket's fixed
+# budget is too little for it, bundled into one NixOS-image pod on
+# Kubernetes), so this file covers what that one would otherwise (up,
+# through the gateway, and again after a restart), plus what it never
+# does for any entry: an authenticated API call.
 {
   pkgs,
   mkVmLab,
   mkVmTest,
   vmNode,
-  allLayersOff,
+  nativeSingle,
+  soloMaster,
 }:
 
 let
   lab = mkVmLab {
-    overrides = allLayersOff // {
-      nodes.tmaster.address = "192.168.1.2";
-      apps.immich = {
-        enable = true;
-        runtime = "native";
-      };
+    overrides = nativeSingle // {
+      apps.immich.enable = true;
     };
+    replace.nodes.tmaster = soloMaster "192.168.1.1";
   };
   native = lab.nixidyEnv.config.nixlab.nativeApps;
   inherit (native.immich) host;
