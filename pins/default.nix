@@ -251,7 +251,7 @@
       from = "test";
       ref = "docker.io/traefik/whoami:v1.11.0";
     };
-    traefik = "docker.io/library/traefik:v3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968";
+    traefik = "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09";
     uptime-kuma = "docker.io/louislam/uptime-kuma:2.5.13-slim@sha256:4028be66c425621731407e992343d486f7b74e4e28956de032ce85552285beaa";
     vaultwarden = "docker.io/vaultwarden/server:1.36.0@sha256:d626d04934cd1192ad8ced1adb975099fca78cec33ab467d2d3c923cde7f3b0c";
     volsync = "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd";
@@ -262,7 +262,7 @@
       tags = "https://github.com/kubernetes-sigs/gateway-api";
       url =
         v: "https://github.com/kubernetes-sigs/gateway-api/releases/download/v${v}/standard-install.yaml";
-      version = "1.7.0";
+      version = "1.7.1";
     };
   };
 }
