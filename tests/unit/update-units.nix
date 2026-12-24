@@ -348,9 +348,9 @@ in
           immichFollowers = pinOwners.followers nixlab;
         in
         lib.all (dep: lib.elem dep immichFollowers) [
-          "ghcr.io/immich-app/immich-server"
-          "ghcr.io/immich-app/immich-machine-learning"
-          "ghcr.io/immich-app/postgres"
+          "immich"
+          "immich-machine-learning"
+          "immich-postgres"
         ]
       )
       "Renovate: every image a version.follows = \"nixpkgs\" entry pins follows it (catalog/immich.nix's machine-learning half and its database too), none gets an independent update"
@@ -360,7 +360,7 @@ in
         let
           disabled = lib.concatMap (r: r.matchDepNames) (
             units.followRules {
-              decisions = nixlab.decisions;
+              inherit (nixlab) decisions;
               followers = pinOwners.followers nixlab;
             }
           );

@@ -107,11 +107,25 @@ let
     lib.concatMap (m: if builtins.isList m then lib.filter (x: x != null) m else [ ]) (
       builtins.split re text
     );
-  # Who owns which pin (lib/update-units.nix's own ownerOf, reused here so
-  # `followers` below only ever claims an image a following entry alone
-  # pins: one a shared service also names, Nextcloud naming the platform's
-  # own postgres among its volumes, stays nobody's to follow).
-  ownerOf = (import ./update-units.nix { inherit lib; }).ownerOf;
+  # Which definition alone owns an image (lib/update-units.nix's own
+  # ownerOf, for images only: this file is bundled as source text into the
+  # update tool on its own, tools/ops/update.nix, so it can't `import
+  # ./update-units.nix` to reuse it there, and duplicates the little it
+  # needs instead). `followers` below only ever claims an image a
+  # following entry alone pins: one a shared service also names, Nextcloud
+  # naming the platform's own postgres among its volumes, stays nobody's
+  # to follow.
+  imageOwner =
+    index:
+    let
+      claims = lib.concatLists (
+        lib.mapAttrsToList (def: d: map (pin: { inherit def pin; }) (d.pins.images or [ ])) index
+      );
+      byPin = builtins.groupBy (c: c.pin) claims;
+    in
+    lib.mapAttrs (_: cs: (lib.head cs).def) (
+      lib.filterAttrs (_: cs: lib.length (lib.unique (map (c: c.def) cs)) == 1) byPin
+    );
 in
 rec {
   inherit platform;
@@ -157,7 +171,7 @@ rec {
         else
           v;
       catalog = lib.foldl' (acc: dir: acc // valuesOf dir) { } catalogDirs;
-      owners = ownerOf (definitions {
+      owners = imageOwner (definitions {
         inherit decisions catalogDirs;
       });
       followingDefs = map (name: "catalog/${name}") (
@@ -170,7 +184,7 @@ rec {
         ) (lib.attrNames catalog)
       );
     in
-    lib.attrNames (lib.filterAttrs (_: def: lib.elem def followingDefs) owners.images);
+    lib.attrNames (lib.filterAttrs (_: def: lib.elem def followingDefs) owners);
 
   # decisions: pins/default.nix (evaluated); catalogDirs: catalog
   # directories (or attrsets of entries), later ones winning by name:
