@@ -28,6 +28,7 @@
   hostname,
   nixidyEnv,
   derived,
+  nixlab,
   secretsDir ? null,
   ...
 }:
@@ -91,7 +92,9 @@ let
   # kubernetes.nix reads it).
   clients = nixidyEnv.config.nixlab.sso.clients;
   clientIds = lib.attrNames clients;
-  originOf = c: lib.head (lib.splitString "/" (lib.head c.redirectURIs));
+  # Kanidm rejects anything else ("Invalid Url"): nixlab.net.originOf,
+  # never a redirect URI's own scheme alone (the same as kubernetes.nix's).
+  originOf = c: nixlab.net.originOf (lib.head c.redirectURIs);
   localhostRedirect = c: lib.hasInfix "://localhost" (lib.head c.redirectURIs);
 
   secretKey = name: {
@@ -204,7 +207,12 @@ in
     # handle_admin_recover_account), captured here into a RuntimeDirectory
     # file (never persisted, never a secret: a fresh one every boot,
     # like kanidm-provision.service re-reads it every boot too) instead
-    # of forcing a nixlab-chosen value Kanidm would just ignore.
+    # of forcing a nixlab-chosen value Kanidm would just ignore. The
+    # script below never echoes `$out` except on failure (kanidmd's own
+    # exit code, never its content, says which: a failed call's JSON is
+    # always an error, never the password - kanidmd_core's own
+    # handle_admin_recover_account again) - StandardOutput is still
+    # "null" (never the journal) for this unit alone, belt and braces.
     systemd.services.kanidm-recover = lib.mkIf (secretsDir != null) {
       description = "Recover Kanidm's idm_admin password against its live admin socket";
       after = [ "kanidm.service" ];
@@ -216,6 +224,7 @@ in
         RuntimeDirectory = "kanidm-${instance}";
         User = "kanidm";
         Group = "kanidm";
+        StandardOutput = "null";
       };
       script = ''
         set -eu

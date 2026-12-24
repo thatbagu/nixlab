@@ -99,4 +99,13 @@ rec {
     "${scheme}://${name}.${namespace}.svc.cluster.local${
       lib.optionalString (port != null) ":${toString port}"
     }${path}";
+
+  # A URL's own origin (RFC 6454: scheme://host[:port], never its path):
+  # "http://localhost/callback" -> "http://localhost";
+  # "https://a.example.org:8443" -> itself, unchanged (no path to drop).
+  # `lib.splitString "/"` on either one starts with the same three parts
+  # (scheme, the empty string between the two slashes, then the
+  # authority) - a fourth part only when there's a path to drop, so
+  # taking the first three and rejoining them works either way.
+  originOf = url: lib.concatStringsSep "/" (lib.take 3 (lib.splitString "/" url));
 }
