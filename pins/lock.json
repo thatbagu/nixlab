@@ -297,6 +297,10 @@
       "hash": "sha256-4EHNAuzwRDb+t1dIMnUgr/ccUj18a++ud1geO1C/o2E=",
       "image": "docker.io/longhornio/csi-snapshotter:v8.7.1-20261210"
     },
+    "sha256:9fa40b3d8dec43ceb2213d1fa551da3dcfef6ac6d19c2e534efb92527c2bafd2": {
+      "hash": "sha256-qlKfW5LuDQ1Wdmpt8P/cnN2AnPivuhFq6r4IXQfazGQ=",
+      "image": "docker.io/deluan/navidrome:0.61.2"
+    },
     "sha256:9fd7f90c9fbd2720b7ca8787833a10199271edae51b2cb4c8efd8e45daa87c97": {
       "hash": "sha256-MsnAa05QVFQUKOtlQGtgO3oKnDjMu8ro9hftNNYk8/8=",
       "image": "docker.io/longhornio/longhorn-ui:v1.13.1"
@@ -1853,6 +1857,11 @@
     "vm-catalog-jellyfin": {
       "alpine": "docker.io/library/alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f",
       "jellyfin": "docker.io/jellyfin/jellyfin:10.11.11@sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db",
+      "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
+      "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
+    },
+    "vm-catalog-navidrome": {
+      "navidrome": "docker.io/deluan/navidrome:0.61.2@sha256:9fa40b3d8dec43ceb2213d1fa551da3dcfef6ac6d19c2e534efb92527c2bafd2",
       "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
       "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
     },
