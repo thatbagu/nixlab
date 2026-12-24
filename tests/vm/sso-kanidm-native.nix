@@ -84,6 +84,11 @@ mkVmTest {
   node = {
     imports = [ (vmNode lab "tmaster" { cores = 2; }) ];
     virtualisation.oci-containers.containers.whoami.imageFile = images.vm-native-app.whoami;
+    # oauth2-proxy itself (not this test's own curl calls, which --resolve
+    # instead) needs to resolve authHost to reach Kanidm's own OIDC
+    # discovery (auth.oidcIssuer, above): a real lab's own DNS server
+    # (Pi-hole/AdGuard/...) does this for every app; this VM runs none.
+    networking.hosts."127.0.0.1" = [ authHost ];
     environment.systemPackages = [
       pkgs.curl
       pkgs.jq

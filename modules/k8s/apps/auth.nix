@@ -50,15 +50,16 @@ let
   namespace = "auth";
   host = "login.${vars.domain}";
   image = images."oauth2-proxy";
-  # provider = "oidc": your own identity provider's issuer, which may be
-  # one of nixlab's own standalone ones (core/sso/'s Kanidm, reached by
-  # its in-cluster certificate - cert-manager's own, under the internal
-  # CA without Cloudflare) rather than a public one with its own
-  # publicly-trusted certificate. Trusting that CA too (never instead of
+  # provider = "oidc" with an https issuer: your own identity provider,
+  # which may be one of nixlab's own standalone ones (core/sso/'s
+  # Kanidm, reached by its in-cluster certificate - cert-manager's own,
+  # under the internal CA without Cloudflare) rather than a public one
+  # with its own publicly-trusted certificate - never a plain http one
+  # (nothing to trust there). Trusting that CA too (never instead of
   # the system's own: a real public provider's certificate must still
   # verify) covers it, generically - the same CA every catalog app
   # trusts (docs/sso.md, "How apps reach the provider").
-  internalCa = !vars.cloudflare && cfg.provider == "oidc";
+  internalCa = !vars.cloudflare && cfg.provider == "oidc" && lib.hasPrefix "https://" cfg.oidcIssuer;
   caSecret = "oauth2-proxy-ca";
 
   # The login app's own definition, without its (empty) nixlab.auth.apps:
