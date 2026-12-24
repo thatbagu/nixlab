@@ -60,6 +60,23 @@ CHAPTERS = [
             'In vars.nix, set:\n      apps.vaultwarden.runtime = "native";',
         ),
         "do": env("NIXLAB_TRY_CH3_DO"),
+        # The real signal to wait for before switching the node: the
+        # Kubernetes side's retire Job (modules/apps/handover) has handed
+        # the data over. Without this, the node's takeover can start
+        # before there's anything to take, and waits on its own, with no
+        # word on why -- the tour says why instead.
+        "wait_tell": (
+            "Pushed. Waiting for Argo CD to notice and hand Vaultwarden's "
+            "data over to S3 (the retire step)..."
+        ),
+        "wait_check": env("NIXLAB_TRY_CH3_WAIT"),
+        "wait_hint": env(
+            "NIXLAB_TRY_CH3_WAIT_HINT",
+            "Argo CD syncs every few minutes on its own; this can take a while. "
+            "`kubectl -n vaultwarden get jobs -l nixlab.dev/handover=retire` "
+            "shows it when it starts.",
+        ),
+        "then": env("NIXLAB_TRY_CH3_THEN"),
         "check": env("NIXLAB_TRY_CH3_CHECK"),
         "hint": env(
             "NIXLAB_TRY_CH3_HINT",
@@ -67,9 +84,9 @@ CHAPTERS = [
             "starts (modules/apps/handover); give it a couple of minutes.",
         ),
         "closing": (
-            "On a real lab this is the same command: edit vars.nix, push, then "
-            "`nixlab upgrade` -- the retire and takeover steps carry the data "
-            "over either way."
+            "On a real lab this is the same command: edit vars.nix, push, wait "
+            "for the retire step the same way, then `nixlab upgrade` -- the "
+            "takeover carries the data over either way."
         ),
     },
 ]
@@ -102,6 +119,19 @@ def say(line=""):
     print(line, flush=True)
 
 
+# poll(cmd, tries, interval): the real command, retried (never a plain
+# sleep) because the thing it's waiting for -- Argo CD noticing a push,
+# an app starting -- takes its own time either way. True once it
+# succeeds, False if it never does within tries * interval seconds.
+def poll(cmd, tries, interval=5):
+    for i in range(tries):
+        if run(cmd) == 0:
+            return True
+        if i < tries - 1:
+            time.sleep(interval)
+    return False
+
+
 def do_chapter(c, done):
     say(f"\n=== Chapter {c['id']}: {c['title']} ===")
     say(c["tell"])
@@ -113,13 +143,20 @@ def do_chapter(c, done):
     if run(c["do"]) != 0:
         say("That command failed. " + c["hint"])
         return False
-    ok = run(c["check"]) == 0
-    tries = 1
-    while not ok and SCRIPTED and tries < 60:
-        time.sleep(5)
-        tries += 1
-        ok = run(c["check"]) == 0
-    if not ok:
+    # The real signal a step needs before the next one, if it has one
+    # (chapter 3: Argo CD handing the data over before the switch) --
+    # polled, shown while it's waited for, never just slept through.
+    if c.get("wait_check"):
+        say(c["wait_tell"])
+        if not poll(c["wait_check"], tries=120, interval=5):
+            say("Still waiting. " + c.get("wait_hint", c["hint"]))
+            return False
+    if c.get("then"):
+        say(f"$ {c['then']}")
+        if run(c["then"]) != 0:
+            say("That command failed. " + c["hint"])
+            return False
+    if not poll(c["check"], tries=60, interval=5):
         say("Didn't see it yet. " + c["hint"])
         return False
     say("Checked: it worked.")

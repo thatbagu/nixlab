@@ -124,10 +124,13 @@ pkgs.writeShellApplication {
     trap cleanup EXIT INT TERM
 
     # --- the VM: that lab's own `nix run .#vm` (tools/install/local-vm.nix,
-    # unmodified), backgrounded so the tour can run alongside it -----------
+    # unmodified), backgrounded so the tour can run alongside it. Its age
+    # key: the demo's own throwaway one (copied into the lab above), never
+    # your real one (SOPS_AGE_KEY_FILE otherwise defaults to it) ----------
     echo "nixlab try: starting the lab's VM (its console: tail -f $work/vm.log; stopping this also stops the VM)."
     (
       cd "$lab"
+      export SOPS_AGE_KEY_FILE="$lab/age-key.txt"
       exec nix --extra-experimental-features "nix-command flakes" run .#vm
     ) >"$work/vm.log" 2>&1 &
     echo $! >"$work/vm.pid"
@@ -156,7 +159,12 @@ pkgs.writeShellApplication {
     export NIXLAB_TRY_STATE="$work/state"
     export NIXLAB_TRY_CH1_DO="render_and_push 'add vaultwarden'"
     export NIXLAB_TRY_CH1_CHECK="curl_check vaultwarden.${domain} /alive"
-    export NIXLAB_TRY_CH3_DO="render_and_push 'vaultwarden: native' && ( cd '$lab' && nix --extra-experimental-features \"nix-command flakes\" run .#upgrade )"
+    export NIXLAB_TRY_CH3_DO="render_and_push 'vaultwarden: native'"
+    # The real signal (modules/apps/handover): the retire Job, on the
+    # Kubernetes side, has handed the data over -- waited for before the
+    # node rebuilds itself, not just the push.
+    export NIXLAB_TRY_CH3_WAIT="ssh_run 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n vaultwarden get jobs -l nixlab.dev/handover=retire -o jsonpath=\"{.items[0].status.succeeded}\" 2>/dev/null | grep -qx 1'"
+    export NIXLAB_TRY_CH3_THEN="( cd '$lab' && nix --extra-experimental-features \"nix-command flakes\" run .#upgrade )"
     export NIXLAB_TRY_CH3_CHECK="ssh_run 'systemctl is-active vaultwarden.service'"
     export -f render_and_push ssh_run curl_check
     python3 ${tour} run "$@"

@@ -204,7 +204,12 @@ testLib.mkVmTest {
       steps = [
         {
           succeed = tourRun 3 {
-            NIXLAB_TRY_CH3_DO = "${repo.serve}/bin/nixlab-test-serve ${labs.native.nixidyEnv.environmentPackage} && /etc/nixlab-try-native/bin/switch-to-configuration test";
+            NIXLAB_TRY_CH3_DO = "${repo.serve}/bin/nixlab-test-serve ${labs.native.nixidyEnv.environmentPackage}";
+            # The real signal (modules/apps/handover): the retire Job, on
+            # the Kubernetes side, has handed the data over -- waited for
+            # before the switch, not just the push.
+            NIXLAB_TRY_CH3_WAIT = "${k} -n vaultwarden get jobs -l nixlab.dev/handover=retire -o jsonpath='{.items[0].status.succeeded}' 2>/dev/null | grep -qx 1";
+            NIXLAB_TRY_CH3_THEN = "/etc/nixlab-try-native/bin/switch-to-configuration test";
             NIXLAB_TRY_CH3_CHECK = ''[ "$(cat /var/lib/vaultwarden/hello)" = demo-data ]'';
           };
           timeout = 1800;

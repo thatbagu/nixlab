@@ -15,11 +15,11 @@ curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.
 sh nixlab.sh try
 ```
 
-Boots nixlab's own demo lab as a VM on your machine (preset `vars.nix`: profile `single`, Kubernetes on, a couple of catalog apps already running, its own throwaway age key and secrets), with GitOps reading a local git repository your machine serves to it and per-app backups to a local S3 -- no GitHub account, no real cloud, nothing on your network, and your disk is never touched. Prints the apps' addresses, then walks you through a short tour: adding an app (one line in `vars.nix`, a real push, HTTPS and a login a minute later) and the runtime switch (moving an app between Kubernetes and native, its data carried along). Every command it runs is the same one you'd run on a real lab.
+Boots nixlab's own demo lab as a VM on your machine (preset `vars.nix`: profile `single`, Kubernetes on, a couple of catalog apps already running, its own throwaway age key and secrets), with GitOps reading a local git repository your machine serves to it and per-app backups to a local S3 -- no GitHub account, no real cloud, nothing on your network, and your disk is never touched. Prints the apps' addresses, then walks you through a short tour: **chapter 1, one line adds an app** (edit `vars.nix`, a real push, HTTPS a minute later), and **chapter 3, the runtime switch, with data** (move an app between Kubernetes and native, its data carried along) -- the two chapters that exist today. Every command it runs is the same one you'd run on a real lab.
+
+Chapter 2 (breaking it and rebooting, so nothing drifts) and the rest (restoring from a backup, a typed config catching a typo) land before the rest of this guide changes.
 
 **Needs KVM** (Linux: `ls -l /dev/kvm`; turn on virtualization in the BIOS if it's missing) **for a VM fast enough to try.** On macOS it runs inside `nixlab.sh`'s own Lima VM, which itself needs [nested virtualization](https://lima-vm.io) -- macOS 15 or newer, on an Apple M3 chip or newer; it says which you have. Neither available yet? A downloadable demo image (no KVM needed, for Proxmox, virt-manager or VirtualBox) is planned, not out yet.
-
-More chapters (breaking it and rebooting, restoring from a backup, a typed config catching a typo) land before the rest of this guide changes.
 
 **Just one mini PC?** Set `profile = "single"` and, for the simplest setup, `kubernetes.enable = false`: your apps run directly on the machine, with fewer moving parts. Turning Kubernetes on later is one setting (`kubernetes.enable = true`). Growing from one machine to a cluster later means reinstalling, with your apps' data restored from [backups](./backups.md).
 
