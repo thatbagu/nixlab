@@ -151,15 +151,17 @@ let
     inherit (kanidmdStep [ ]) image volumeMounts;
     # `scripting`: kanidmd's own non-interactive mode (scripted output, no
     # colour/paging), like nixpkgs' own module uses for recover-account
-    # from 1.9 on - domain rename (above) never takes it.
+    # from 1.9 on - domain rename (above) never takes it. kanidm/server
+    # 1.12's own `recover-account --help`: `--config-path` (no `-c` alias
+    # here, unlike domain rename's), and no `--from-environment` of its
+    # own any more - KANIDM_RECOVER_ACCOUNT_PASSWORD alone is enough.
     args = [
       "kanidmd"
       "scripting"
       "recover-account"
-      "-c"
+      "--config-path"
       serverConfig
       "idm_admin"
-      "--from-environment"
     ];
     env = [
       {

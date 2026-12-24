@@ -47,10 +47,14 @@ let
   package = pkgs.kanidm_1_10;
   stateDir = "/var/lib/kanidm-${instance}";
   tlsDir = "${stateDir}/tls";
-  # No secret in it (every value below is either fixed or the public
-  # host): its own copy, next to nixpkgs' (services.kanidm.server.settings
+  # nixpkgs' own db_path is read-only (its own StateDirectory, "kanidm":
+  # /var/lib/kanidm/kanidm.db, unconditionally - never settable, even to
+  # its own default): left out here too, for the same default, kanidmd's
+  # own (every other value below is either fixed or the public host) -
+  # its own copy, next to nixpkgs' (services.kanidm.server.settings
   # below), for this file's own offline calls (kanidmd, against the same
   # database and certificate either way).
+  dbStateDirectory = "kanidm";
   serverSettings = {
     version = "2";
     bindaddress = "127.0.0.1:${toString port}";
@@ -58,7 +62,6 @@ let
     origin = "https://${host}";
     tls_chain = "${tlsDir}/cert.pem";
     tls_key = "${tlsDir}/key.pem";
-    db_path = "${stateDir}/kanidm.db";
     log_level = "info";
     role = "WriteReplica";
   };
@@ -90,19 +93,38 @@ let
     format = "yaml";
     key = "stringData/${name}";
   };
+  # kanidm-recover.service (below) runs as nixpkgs' own kanidm user (not
+  # root: it needs to write the database kanidm.service will read and
+  # write as that user too, the same reasoning Authelia's native.nix has
+  # for its own secrets) - sops-nix's default owner (root, mode 0400)
+  # isn't it, so this one needs it (the per-identity ones don't:
+  # kanidm-provision runs as root, reading them is never a permission
+  # problem for root).
+  mainServiceSecret =
+    name:
+    secretKey name
+    // {
+      owner = "kanidm";
+      group = "kanidm";
+    };
 in
 {
   config = lib.mkIf here {
     sops.secrets = lib.mkIf (secretsDir != null) (
       {
-        nixlab-kanidm-idm-admin-password = secretKey "idm-admin-password";
+        nixlab-kanidm-idm-admin-password = mainServiceSecret "idm-admin-password";
       }
       // lib.listToAttrs (
         map (id: lib.nameValuePair (passwordSecret id) (secretKey "password-${id}")) identities
       )
     );
 
-    environment.persistence."/persist".directories = [ stateDir ];
+    # Its own (TLS) and nixpkgs' own database directory (db_path, read-
+    # only: always /var/lib/<StateDirectory>, never this file's stateDir).
+    environment.persistence."/persist".directories = [
+      stateDir
+      "/var/lib/${dbStateDirectory}"
+    ];
 
     environment.etc."kanidm-${instance}/server.toml".text = lib.concatStrings (
       lib.mapAttrsToList (k: v: ''${k} = "${v}"${"\n"}'') serverSettings
@@ -141,12 +163,21 @@ in
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        # The database's own directory (nixpkgs' db_path, read-only):
+        # kanidm.service (below) manages the same one, but it hasn't
+        # started yet (Before=kanidm.service) - this needs it to exist
+        # first, owned by the same user either unit writes the database
+        # as (kanidm.service's own, hardcoded there: not a NixOS option
+        # to read, unlike Authelia's services.authelia.instances.*.user).
+        StateDirectory = dbStateDirectory;
+        User = "kanidm";
+        Group = "kanidm";
       };
       script = ''
         set -eu
         ${kanidmd} domain rename -c ${serverConfig}
         KANIDM_RECOVER_ACCOUNT_PASSWORD=$(cat ${config.sops.secrets.nixlab-kanidm-idm-admin-password.path}) \
-          ${kanidmdScripting} recover-account -c ${serverConfig} idm_admin --from-environment
+          ${kanidmdScripting} recover-account --config-path ${serverConfig} idm_admin
       '';
     };
 
