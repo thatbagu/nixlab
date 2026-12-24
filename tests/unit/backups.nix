@@ -310,43 +310,31 @@
       twiceAgreeing = mkTestLab {
         overrides.backups = s3AppBackups;
         extraAppModules = [
-          (
-            { ... }:
-            {
-              nixlab.backupVolumes = sameVolume;
-            }
-          )
-          (
-            { ... }:
-            {
-              nixlab.backupVolumes = sameVolume;
-            }
-          )
+          (_: {
+            nixlab.backupVolumes = sameVolume;
+          })
+          (_: {
+            nixlab.backupVolumes = sameVolume;
+          })
         ];
       };
       conflictingArgs = {
         overrides.backups = s3AppBackups;
         extraAppModules = [
-          (
-            { ... }:
-            {
-              nixlab.backupVolumes."merged/data" = {
-                namespace = "merged";
-                claim = "data";
-                repo = "a";
-              };
-            }
-          )
-          (
-            { ... }:
-            {
-              nixlab.backupVolumes."merged/data" = {
-                namespace = "merged";
-                claim = "data";
-                repo = "b";
-              };
-            }
-          )
+          (_: {
+            nixlab.backupVolumes."merged/data" = {
+              namespace = "merged";
+              claim = "data";
+              repo = "a";
+            };
+          })
+          (_: {
+            nixlab.backupVolumes."merged/data" = {
+              namespace = "merged";
+              claim = "data";
+              repo = "b";
+            };
+          })
         ];
       };
     in
