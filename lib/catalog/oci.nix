@@ -8,9 +8,13 @@
 # writable cgroup (theirs only: cgroup namespace and nsdelegate), so systemd
 # can run its units in it (containerdRuntime, written on every Kubernetes
 # node: modules/nixos/cluster/k3s.nix), and a RuntimeClass naming it. The
-# pod keeps the default capabilities, no privilege escalation and the
-# RuntimeDefault seccomp profile, so systemd can't set up what needs more:
-# the settings in `refused` (a unit using one is refused at build time) and
+# pod keeps the default capabilities plus CAP_SYS_ADMIN (added back only for
+# this RuntimeClass's pods: modules/apps/catalog.nix's fallbackImage - a unit
+# with a non-root User= and almost any common hardening setting needs it,
+# and CAP_SETPCAP, just to keep running once it drops root, not to set up
+# anything real), no privilege escalation and the RuntimeDefault seccomp
+# profile, so systemd still can't set up what needs more than that: the
+# settings in `refused` (a unit using one is refused at build time) and
 # PrivateUsers (turned off for every unit: base).
 { lib }:
 
