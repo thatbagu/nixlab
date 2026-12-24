@@ -56,3 +56,8 @@ In a cluster, every app's data is kept on three machines. So when one machine di
 ## Secrets stay encrypted
 
 Passwords and keys are encrypted in your repo with your personal key (an age key, on your laptop). The machines and the cluster decrypt them themselves. They're never in plain text in git or CI. Keep a copy of your key somewhere safe: see [Passwords and Keys](./secrets-basics.md).
+
+## On a hypervisor
+
+nixlab runs fine as a virtual machine, long term, on Proxmox, libvirt or another hypervisor that boots UEFI: its own test suite runs every machine in QEMU. A VM is a good way to start, and fine to keep. Turn on the guest agent with a module of your own (`services.qemuGuest.enable = true;` in `extraNixosModules`) so the hypervisor can shut it down cleanly; nixlab doesn't turn it on by itself yet. Give it its own virtual disk: that's the one nixlab erases.
+

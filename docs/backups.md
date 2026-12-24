@@ -14,6 +14,9 @@ To make the backups something the cluster itself can't delete (ransomware, a com
 
 **Per-app backups** (`backups.apps`, below) work alongside them, or alone: they back each app up on its own and restore one app at a time, on any storage, a single machine included.
 
+
+Unlike a Proxmox or VM snapshot, these back up **each app's data**, not the whole machine: the machine itself is rebuilt from your repo, so there's nothing else worth keeping.
+
 ## Choosing a target
 
 | Setup | `target` | `offsite` | Notes |

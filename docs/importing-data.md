@@ -23,3 +23,18 @@ You can move an app's existing data (from Docker, another server, or a backup) i
 Apps with a database (Nextcloud, Immich, Paperless and others) need their database too, not just files. Export it with the app's own tools on the old side (for example `pg_dump`), and import it on nixlab before starting the app. Each app's own documentation describes its backup and restore. Its page here says which database it uses.
 
 Not sure? Try it on a copy first, in a VM ([Before you install](./getting-started.md#before-you-install)).
+
+## Media on a separate disk
+
+nixlab leaves extra disks alone when it installs. To use one, such as a USB disk full of movies, mount it with a module of your own and give the app access:
+
+```nix
+# extraNixosModules, e.g. ./modules/media.nix
+{ fileSystems."/mnt/media" = { device = "/dev/disk/by-label/media"; fsType = "ext4"; }; }
+```
+
+Then point the app at it: natively, add the folder in the app's own settings (Jellyfin: add a library at `/mnt/media`); on Kubernetes, add it with `apps.<name>.kubernetes.extraMounts`. To turn spare disks into a nixlab-managed NAS instead (this erases them), see [NAS](./nas.md).
+
+## An existing NAS (NFS or SMB)
+
+Today, an outside NAS can be used for **backups** (an `nfs://` [backup target](./backups.md)) and, mounted the same way as above (`fsType = "nfs"` or `"cifs"`), for **media** an app reads. It can't hold an app's own data volumes: those stay on the machine's disk (or Longhorn on a cluster).
