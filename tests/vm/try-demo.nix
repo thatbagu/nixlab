@@ -25,7 +25,7 @@ let
   inherit (pkgs) lib;
   domain = "yourdomain.example.com"; # baseVars' own (template/vars.nix)
   ip = "192.168.1.2";
-  tour = ../try/tour.py;
+  tour = ../../tools/try/tour.py;
   base = allLayersOff // {
     profile = "single"; # one node: k3s' own load balancer, no MetalLB needed
     gitops.enable = true;
