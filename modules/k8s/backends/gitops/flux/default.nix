@@ -3,6 +3,12 @@
 
 {
   name = "Flux";
+  # For the website's Apps page and docs/catalog.md's "Built in" table
+  # (lib/build/catalog-site.nix).
+  description = "Deploys everything from Git, lighter than Argo CD, with no web UI of its own.";
+  homepage = "https://fluxcd.io/";
+  # homarr-labs/dashboard-icons' svg/flux-cd.svg (pins/default.nix icons).
+  icon = "flux-cd";
   # Flux itself and flux-apps/, as a nixidy module (self-gated on vars.flux).
   module = ./app.nix;
 

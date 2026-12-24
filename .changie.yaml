@@ -1,0 +1,43 @@
+# CHANGELOG.md's tooling: changie (https://changie.dev). A pull request
+# adds one fragment per user-visible change (`changie new`, or a file by
+# hand) to .changes/unreleased/, instead of editing CHANGELOG.md's
+# Unreleased section directly (there is no Unreleased section any more).
+# The release workflow's prepare step batches them into a version
+# (`changie batch`) and regenerates CHANGELOG.md (`changie merge`); its
+# title comes from CHANGIE_TITLE (envPrefix below), which that step sets.
+#
+# CHANGELOG.md's own history, from v0.39.0 (the release right before
+# changie) down to nixlab's first one, is imported verbatim as
+# .changes/v0.39.0.md, so `changie merge` reproduces today's CHANGELOG.md
+# byte for byte (tests/unit/changelog.nix's changelog-merge check proves
+# it); only new releases from here on are real, separate version files.
+#
+# Kinds and their order are CHANGELOG.md's own section headings, in the
+# order its last several releases used them (New, Breaking, Docs, Under the
+# hood, Fixes), with Upgrading first when a release needs one.
+changesDir: .changes
+unreleasedDir: unreleased
+headerPath: header.md
+changelogPath: CHANGELOG.md
+versionExt: md
+envPrefix: "CHANGIE_"
+
+versionFormat: |-
+  ## {{.Version}}: {{.Env.TITLE}}
+
+  *Released {{.Time.Format "2006-01-02"}}.*
+kindFormat: "### {{.Kind}}"
+changeFormat: "- {{.Body}}"
+
+kinds:
+  - label: Upgrading
+  - label: New
+  - label: Breaking
+  - label: Docs
+  - label: Under the hood
+  - label: Fixes
+
+newlines:
+  afterChangelogHeader: 1
+  beforeKind: 1
+  endOfVersion: 2

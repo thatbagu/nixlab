@@ -16,6 +16,14 @@
 
 {
   title = "Pi-hole";
+  # For the website's Apps page and docs/catalog.md's "Built in" table
+  # (lib/build/catalog-site.nix): a card like a catalog app's, kind =
+  # "core", with dns.provider's alternatives derived from `providers`
+  # (modules/core/dns/default.nix) instead of listed here.
+  description = "Network-wide DNS and ad blocking with a web UI and query log; the lab's default DNS server.";
+  homepage = "https://pi-hole.net/";
+  # homarr-labs/dashboard-icons' svg/pi-hole.svg (pins/default.nix icons).
+  icon = "pi-hole";
   # The apps whose Helm values overrides.<app> changes (modules/k8s/
   # overrides.nix): refused with another provider.
   overrides = [ "pihole" ];

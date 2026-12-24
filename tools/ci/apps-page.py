@@ -1,14 +1,19 @@
 # The Apps page's cards, from the catalog (the flake's catalog-site output,
-# made from the catalog entries: their only source), as HTML on stdout.
-# Used by tools/ci/build-site.sh, which copies the icons to apps/icons/.
+# made from the catalog entries and nixlab's own core: their only source), as
+# HTML on stdout. Used by tools/ci/build-site.sh, which copies the icons to
+# apps/icons/.
 #
 #   python3 tools/ci/apps-page.py <catalog-site>/catalog.json
 #
-# Each entry, all of it declared by the app's own catalog entry: name, title
-# (its display name, or null: the name), category, description, homepage,
-# guide and settings (docs pages, or null), enable (its vars.nix line), icon
-# (or null: its initial instead), runtimes. The page's filters (FACETS
-# below) are some of these fields.
+# Each entry, all of it declared by its own catalog data: name, title (its
+# display name, or null: the name), kind ("app", your own catalog entries, or
+# "core", a swappable provider of a core service or a fixed platform service:
+# every lab runs some of these), category, description, homepage, guide and
+# settings (docs pages, or null), icon (or null: its initial instead), and
+# either enable (an app's vars.nix line) and runtimes, or choice (a core
+# entry's: the setting and its alternatives, or the switch that turns it on).
+# The page's filters (FACETS below) are some of these fields. Core entries
+# come first ("Built in"): what a lab already runs, before what you'd add.
 import html
 import json
 import re
@@ -20,6 +25,7 @@ apps = json.load(open(sys.argv[1], encoding="utf-8"))
 # of its values or any number. site.js makes the Filters menu from this list
 # and each field's values on the cards: a new filter is a line here.
 FACETS = [
+    {"key": "kind", "label": "Kind", "one": True},
     {"key": "category", "label": "Category", "one": False},
     {"key": "runtimes", "label": "Runs", "one": True},
 ]
@@ -39,8 +45,7 @@ def enable(line):
     return f'<span class="k">{e(m.group(1))}</span> = <span class="l">{e(m.group(2))}</span>;'
 
 
-out = [f"<div class=\"apps\" data-facets='{e(json.dumps(FACETS))}'>"]
-for a in apps:
+def card(a):
     title = a.get("title") or a["name"]
     rts = values(a, "runtimes")
     words = " ".join([a["name"], title, a["description"], *(v for f in FACETS for v in values(a, f["key"]))]).lower()
@@ -57,17 +62,36 @@ for a in apps:
         links.append(f'<a href="docs/{e(a["guide"])}">Guide</a>')
     if a.get("homepage"):
         links.append(f'<a href="{e(a["homepage"])}">Homepage</a>')
+    # A core entry (a provider of a core service, or a fixed platform
+    # service) shows how it's chosen instead of an enable line, and has no
+    # runtimes of its own (it isn't an app you turn on).
     runtimes = "".join(f'<span class="runtime">{e(r)}</span>' for r in rts)
-    out.append(
+    code = f"<pre><code>{enable(a['enable'])}</code></pre>" if a.get("kind") != "core" else f'<p class="app-choice">{e(a["choice"])}</p>'
+    return (
         f'\t<article class="app"{facets} data-search="{e(words)}">\n'
         f'\t\t<div class="app-head">{icon}<div><h3>{e(title)}</h3>'
         f'<span class="app-category">{e(a["category"])}</span></div></div>\n'
         f'\t\t<p>{e(a["description"])}</p>\n'
-        f"\t\t<pre><code>{enable(a['enable'])}</code></pre>\n"
+        f"\t\t{code}\n"
         f'\t\t<div class="app-foot">\n'
         f'\t\t\t<p class="app-links">{"".join(links)}</p>\n'
         + (f'\t\t\t<p class="runtimes">{runtimes}</p>\n' if runtimes else "")
         + "\t\t</div>\n\t</article>"
     )
+
+
+# Built in (nixlab's own core: a card per provider or platform service)
+# first, then the App Catalog (apps.<name>.enable = true;): what a lab
+# already runs, before what you'd add. The Kind facet still filters either
+# group's cards on their own.
+core = [a for a in apps if a.get("kind") == "core"]
+rest = [a for a in apps if a.get("kind") != "core"]
+out = [f"<div class=\"apps\" data-facets='{e(json.dumps(FACETS))}'>"]
+if core:
+    out.append('\t<h2 class="apps-kind">Built in</h2>')
+    out.extend(card(a) for a in core)
+if rest:
+    out.append('\t<h2 class="apps-kind">App Catalog</h2>')
+    out.extend(card(a) for a in rest)
 out.append("</div>")
 print("\n".join(out))

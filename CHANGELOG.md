@@ -4,9 +4,12 @@ Every nixlab release, newest first. Each one ends with **Upgrading**: what to do
 
 Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the same commits.
 
-## Unreleased
+## v0.39.0: Immich, Home Assistant, Navidrome and Authelia
+
+*Released 2026-12-24.*
 
 ### New
+- **The website's Apps page and `docs/catalog.md` now show what a lab already runs, "Built in", before the apps you add:** every swappable core provider (DNS's Pi-hole/AdGuard Home/Blocky/Technitium, single sign-on's Dex/Authelia, the Gateway API's Traefik/Cilium, GitOps' Argo CD/Flux, the network stack's flannel/Cilium) and every fixed platform service with its own switch (Longhorn, MetalLB, cert-manager, monitoring, backups, the VPN, the edge proxy, dynamic DNS, ExternalDNS, the internal CA), each with its own description, homepage, icon and how it's chosen (the setting and its alternatives, or the switch that turns it on): derived from the provider contracts (`modules/core/{dns,sso,gateway}/`, `modules/k8s/backends/{gitops,network}/`) and `lib/cluster/platform-services.nix`, with no app or provider named in `lib/build/catalog-site.nix`, `tools/ci/apps-page.py` or `catalog/_page.nix` themselves (`kind = "core"` vs `"app"` in `catalog.json`; a new provider appears on its own). Gateway's providers get the same catalog-facing data dns's and sso's always had (`providers/{traefik,cilium}/meta.nix`), and `ingress.implementation`'s enum is now derived from them too, like the other four axes.
 - **Navidrome in the catalog** (`apps.navidrome.enable = true;`): stream your music library over the Subsonic API, natively (nixpkgs' module) or on Kubernetes (its official image directly: no maintained Helm chart exists). No single sign-on yet (it has no OpenID Connect provider of its own; see the note in `catalog/navidrome.nix`).
 - **Immich in the catalog** (`apps.immich.enable = true`): back up and browse your photos and videos, with face recognition and search, natively (nixpkgs' module, PostgreSQL with the VectorChord vector extension) and on Kubernetes (its official images and the official `immich-app/immich-charts` chart, with its own PostgreSQL and the chart's own Valkey).
 - **Home Assistant in the catalog** (`apps.home-assistant.enable = true`): your smart home's dashboard and automations, natively (nixpkgs' module) or on Kubernetes (its official image directly: no maintained Helm chart exists). Both sides write the same `default_config` and trust the gateway's own address for `X-Forwarded-For`, which it otherwise refuses.

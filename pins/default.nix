@@ -74,16 +74,37 @@
   icons = {
     commit = "a3b1928ca23eb004d33577c7473474aeb0d58bef";
     names = [
+      "adguard-home"
+      "argo-cd"
+      "authelia"
+      "backrest"
+      "blocky"
+      "cert-manager"
+      "cilium"
+      "cloudflare"
+      "coreos"
+      "flux-cd"
       "forgejo"
+      "grafana"
+      "haproxy"
       "home-assistant"
       "immich"
       "jellyfin"
+      "kubernetes"
+      "longhorn"
+      "metallb"
       "navidrome"
       "nextcloud"
+      "pi-hole"
+      "rclone"
       "signal"
+      "step-ca"
+      "technitium"
       "telegram"
+      "traefik"
       "uptime-kuma"
       "vaultwarden"
+      "wireguard"
     ];
     repo = "homarr-labs/dashboard-icons";
   };
