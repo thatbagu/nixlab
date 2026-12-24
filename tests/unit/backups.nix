@@ -7,8 +7,12 @@
   labs,
   lib,
   master,
+  mkTestLab,
   object,
   pkgs,
+  refused,
+  renders,
+  s3AppBackups,
   secretsScript,
   testLib,
 }:
@@ -291,4 +295,74 @@
       && !(lib.elem "nixlab-longhorn-prune-backups" (pkgsOf labs.default))
     ) "masters with Longhorn backups get nixlab-longhorn-prune-backups")
   ];
+
+  # nixlab.backupVolumes is keyed by "<namespace>/<claim>" (C2): the same
+  # volume declared by two modules merges into one ReplicationSource when
+  # they agree, and is refused, naming both definitions, when they don't.
+  backup-volumes-keyed =
+    let
+      sameVolume = {
+        "merged/data" = {
+          namespace = "merged";
+          claim = "data";
+        };
+      };
+      twiceAgreeing = mkTestLab {
+        overrides.backups = s3AppBackups;
+        extraAppModules = [
+          (
+            { ... }:
+            {
+              nixlab.backupVolumes = sameVolume;
+            }
+          )
+          (
+            { ... }:
+            {
+              nixlab.backupVolumes = sameVolume;
+            }
+          )
+        ];
+      };
+      conflictingArgs = {
+        overrides.backups = s3AppBackups;
+        extraAppModules = [
+          (
+            { ... }:
+            {
+              nixlab.backupVolumes."merged/data" = {
+                namespace = "merged";
+                claim = "data";
+                repo = "a";
+              };
+            }
+          )
+          (
+            { ... }:
+            {
+              nixlab.backupVolumes."merged/data" = {
+                namespace = "merged";
+                claim = "data";
+                repo = "b";
+              };
+            }
+          )
+        ];
+      };
+    in
+    expect "backup-volumes-keyed" [
+      (is
+        (
+          renders twiceAgreeing
+          &&
+            lib.length (
+              lib.filter (
+                o: o.kind == "ReplicationSource" && o.metadata.namespace == "merged" && o.metadata.name == "data"
+              ) twiceAgreeing.nixidyEnv.config.applications.app-backups.objects
+            ) == 1
+        )
+        "the same volume declared by two modules, agreeing, merges into one ReplicationSource (no duplicate)"
+      )
+      (is (refused conflictingArgs) "two modules declaring the same volume with different values (its repository) are refused, naming both definitions")
+    ];
 }

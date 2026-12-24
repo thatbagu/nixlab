@@ -431,9 +431,11 @@ let
         };
       };
       # Its dumps, not its live files.
-      nixlab.backupVolumes = lib.optional dumps {
-        inherit namespace;
-        claim = "${name}-dumps";
+      nixlab.backupVolumes = lib.optionalAttrs dumps {
+        "${namespace}/${name}-dumps" = {
+          inherit namespace;
+          claim = "${name}-dumps";
+        };
       };
     };
 in
