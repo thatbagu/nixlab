@@ -17,11 +17,18 @@ The settings are in the [Settings Reference](./options/index.md). [Interfaces Re
 | Apps run | as pods on k3s, or natively per app | natively: NixOS services or Podman containers |
 | Gateway | Traefik (in the cluster) | Caddy on the first master |
 | Failover | pods move when a node dies | none: a dead machine's apps are down until you move them |
+| Data on a lost machine | Longhorn: on several machines already, so it's still there | on that machine only: a replacement restores it from its backup |
 | Placement | the scheduler | you, per app (`node`) |
+| Storage | Longhorn or local-path volumes | plain directories under `/persist` |
 | Resources | k3s and the platform's pods | only the services you run |
 | Catalog apps | as containers built from their NixOS module | as their NixOS service |
+| Network isolation | NetworkPolicies: apps can't reach each other unless allowed | none needed: native apps have no pods, only the gateway reaches their ports |
+| A login in front of your own app (`auth = true`) | yes, Traefik's forward-auth | yes too, Caddy's `forward_auth` (the native oauth2-proxy, or Authelia's own endpoint) |
+| Single sign-on (`sso.enable`) | Dex (default) or Authelia | Authelia only (`sso.provider = "authelia"`); Dex needs Kubernetes |
+| Catalog apps' own single sign-on (`apps.<name>.sso`) | yes | refused, whichever provider you pick |
+| Monitoring | light or full (Grafana, the Prometheus operator) | Prometheus and Alertmanager only: no Grafana |
 
-**Default:** Kubernetes, for failover and the full platform. **Pick no Kubernetes** for one small machine, or a few machines where you're fine placing apps yourself. Several machines without Kubernetes are VM-tested (`vm-no-kubernetes-multi`). See [Without Kubernetes](./without-kubernetes.md).
+**Default:** Kubernetes, for failover and the full platform. **Pick no Kubernetes** for one small machine, or a few machines where you're fine placing apps yourself. Several machines without Kubernetes are VM-tested (`vm-no-kubernetes-multi`). See [Without Kubernetes](./without-kubernetes.md) and [Single Sign-On](./sso.md).
 
 **Switching:** turning Kubernetes on keeps native apps running natively. Turning it off needs every app native first. An app's `runtime` setting moves it, and its data follows through its per-app backups: change it and push, no command to run ([Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)).
 
