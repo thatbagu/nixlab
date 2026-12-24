@@ -6,6 +6,7 @@
 - [Getting Started](./getting-started.md)
   - [One Machine](./single-node.md)
   - [Without Kubernetes](./without-kubernetes.md)
+  - [Coming From Your Own Flake](./coming-from-nixos.md)
 - [How It Works](./how-it-works.md)
 - [Day to Day](./everyday.md)
 - [Apps](./apps.md)

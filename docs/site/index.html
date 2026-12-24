@@ -40,6 +40,9 @@ try {
 
 <p class="lead">Describe your machines and apps in <b>one Nix file</b>. nixlab installs them,
 gives every app <b>HTTPS</b>, <b>DNS</b> and <b>backups</b>, and keeps it all <b>updated</b>.</p>
+<p>nixlab is the <b>operating system</b> for your homelab machines, built on <b>NixOS</b>: it replaces
+whatever they run now. One machine runs your apps directly; several form a <b>Kubernetes</b> (k3s)
+cluster, deployed from your repo by Argo CD. <a href="docs/choosing.html">Which suits you?</a></p>
 
 <pre><code><span class="c"># vars.nix</span>
 {
@@ -65,7 +68,9 @@ gives every app <b>HTTPS</b>, <b>DNS</b> and <b>backups</b>, and keeps it all <b
   <span class="s">https://github.com/thatbagu/nixlab/releases/latest/download/nixlab.sh</span>
 <span class="p"></span><span class="k">sh</span> nixlab.sh start</code></pre>
 <p><code>nixlab start</code> creates your lab's repo, writes the installer to a USB stick,
-installs the machine that boots from it, and ends with your apps' addresses.</p>
+installs the machine that boots from it, and ends with your apps' addresses.
+<code>nixlab.sh</code> is a small script that brings its own Nix (or uses yours) and runs nixlab's
+commands; your lab itself is an ordinary flake that uses nixlab as an input.</p>
 
 <h2>What you get</h2>
 <div class="cards">
