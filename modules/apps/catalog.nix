@@ -114,7 +114,7 @@ let
       # client secret is a file, for LoadCredential.
       // lib.optionalAttrs (ssoOn name a) {
         sso = {
-          inherit (vars.sso) issuer;
+          issuer = vars.sso.issuer name;
           clientId = name;
           secretFile = "${ssoDir}/client-secret";
           # With the internal CA: a CA bundle that trusts Dex's certificate

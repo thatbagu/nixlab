@@ -157,8 +157,8 @@ They can be combined. See [Remote Access](./remote-access.md).
 
 ## Login: SSO or per-app login
 
-- **`sso.enable`:** single sign-on (OpenID Connect) at `auth.<domain>`, for apps that speak OIDC. **`sso.provider`** picks who runs it: Dex (the default: automatic login over the VPN, no password, Kubernetes only) or Authelia (your own password and a second factor, MFA and passkeys; Kubernetes or native).
-- **`auth = true`** on an app: a login page in front of an app that has none, through the gateway: Traefik on Kubernetes, Caddy without it (native apps too). With `sso.provider = "authelia"`, that's Authelia's own forward-auth; otherwise oauth2-proxy, with a public identity provider of your own.
+- **`sso.enable`:** single sign-on (OpenID Connect) at `auth.<domain>`, for apps that speak OIDC. **`sso.provider`** picks who runs it: Dex (the default: automatic login over the VPN, no password, Kubernetes only), Authelia (your own password and a second factor, MFA and passkeys; Kubernetes or native) or Kanidm (the same, with passkeys as a credential of their own, not only a second factor; Kubernetes or native, every OIDC client public).
+- **`auth = true`** on an app: a login page in front of an app that has none, through the gateway: Traefik on Kubernetes, Caddy without it (native apps too). With `sso.provider = "authelia"`, that's Authelia's own forward-auth; otherwise oauth2-proxy, with a public identity provider of your own (Kanidm has none of its own either, like Dex).
 
 **Switching:** config only; see [Single Sign-On](./sso.md).
 

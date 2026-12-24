@@ -1,0 +1,165 @@
+# NixOS VM test of Kanidm as the SSO provider, without Kubernetes
+# (sso.provider = "kanidm", capabilities.native: nixpkgs' services.kanidm,
+# unlike Dex). One machine: Kanidm's own HTTPS behind Caddy (it refuses
+# plain HTTP, unlike Authelia's backend), the generic oauth2-proxy in
+# front of an app (apps.<name>.auth: Kanidm's forwardAuth is null, like
+# Dex's).
+{
+  pkgs,
+  images,
+  mkVmLab,
+  mkVmTest,
+  vmNode,
+  nativeSingle,
+  soloMaster,
+  whoamiNative,
+}:
+
+let
+  inherit (pkgs) lib;
+  domain = "yourdomain.example.com";
+  authHost = "auth.${domain}";
+  app = "whoami.${domain}";
+  login = "login.${domain}";
+  rootCa = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";
+  curl =
+    extra:
+    "curl -sS --max-time 10 --cacert ${rootCa} --resolve ${authHost}:443:127.0.0.1 --resolve ${app}:443:127.0.0.1 --resolve ${login}:443:127.0.0.1 ${extra}";
+
+  # vm-test is a public client: Kanidm requires PKCE for every one.
+  # $verifier: a random code_verifier (RFC 7636); $challenge: its S256
+  # code_challenge, in pure coreutils (no openssl in this image).
+  pkce = ''
+    verifier=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')
+    hex=$(printf '%s' "$verifier" | sha256sum | cut -d' ' -f1)
+    esc=$(printf '%s' "$hex" | sed 's/\(..\)/\\x\1/g')
+    challenge=$(printf "$esc" | base64 | tr '+/' '-_' | tr -d '=\n')
+  '';
+  authJar = "/tmp/jar";
+  authCurl =
+    body:
+    "${curl "-b ${authJar} -c ${authJar} -H 'Content-Type: application/json' -d ${lib.escapeShellArg body}"} https://${authHost}/v1/auth";
+  login' = ''
+    pass=$(cat /run/secrets/nixlab-kanidm-password-alice)
+    ${authCurl ''{"step":{"init2":{"username":"alice","issue":"cookie","privileged":false}}}''} >/dev/null
+    ${authCurl ''{"step":{"begin":"password"}}''} >/dev/null
+    ${authCurl "{\"step\":{\"cred\":{\"password\":\"$pass\"}}}"}
+  '';
+
+  lab = mkVmLab {
+    overrides = nativeSingle // {
+      sso = {
+        enable = true;
+        provider = "kanidm";
+        clients = [
+          {
+            id = "vm-test";
+            public = true;
+            redirectURIs = [ "http://localhost/callback" ];
+          }
+        ];
+      };
+      auth = {
+        provider = "oidc";
+        oidcIssuer = "https://${authHost}/oauth2/openid/login";
+        allowedEmails = [ "alice@example.com" ];
+      };
+    };
+    replace.nodes.tmaster = soloMaster "192.168.1.1";
+    extraAppModules = [ (whoamiNative { auth = true; }) ];
+  };
+in
+mkVmTest {
+  name = "nixlab-sso-kanidm-native";
+  inherit lab;
+  node = {
+    imports = [ (vmNode lab "tmaster" { cores = 2; }) ];
+    virtualisation.oci-containers.containers.whoami.imageFile = images.vm-native-app.whoami;
+    environment.systemPackages = [
+      pkgs.curl
+      pkgs.jq
+    ];
+  };
+
+  subtests = [
+    {
+      name = "Caddy and Kanidm come up";
+      steps = [
+        {
+          waitForUnit = "multi-user.target";
+          timeout = 600;
+        }
+        { waitForUnit = "podman-whoami.service"; }
+        {
+          waitForUnit = "kanidm.service";
+          timeout = 300;
+        }
+        {
+          desc = "Caddy made its internal CA";
+          waitUntil = "test -s ${rootCa}";
+          timeout = 120;
+        }
+        {
+          desc = "Kanidm answers at auth.<domain> (through Caddy, to its own HTTPS)";
+          waitUntil = "[ \"$(${curl "-o /dev/null -w '%{http_code}'"} https://${authHost}/status)\" = 200 ]";
+          timeout = 300;
+        }
+      ];
+    }
+    {
+      name = "alice signs in with her own password";
+      steps = [
+        {
+          desc = "the stepped login, her generated password (never a fixture: fetched from where it's decrypted); her account already given it (kanidm-provision, after Kanidm's own start)";
+          waitUntil = ''${login'} | grep -o '"success"' >/dev/null'';
+          timeout = 300;
+        }
+      ];
+    }
+    {
+      name = "an OIDC client gets a token, with PKCE";
+      steps = [
+        {
+          desc = "the public client (vm-test) gets an authorization code, with alice's session - permitting the one-time consent prompt first";
+          succeed = ''
+            ${pkce}
+            url="https://${authHost}/oauth2/authorise?client_id=vm-test&redirect_uri=http%3A%2F%2Flocalhost%2Fcallback&response_type=code&scope=openid+profile+email&state=vmteststate&code_challenge=$challenge&code_challenge_method=S256"
+            resp=$(${curl "-b ${authJar} -c ${authJar} -o /tmp/authresp.json -w '%{redirect_url}'"} "$url")
+            if [ -z "$resp" ]; then
+              token=$(jq -r '.ConsentRequested.consent_token // empty' /tmp/authresp.json)
+              [ -n "$token" ] || { echo "no redirect and no consent token" >&2; cat /tmp/authresp.json >&2; exit 1; }
+              resp=$(${curl "-b ${authJar} -c ${authJar} -o /dev/null -w '%{redirect_url}'"} "https://${authHost}/oauth2/authorise/permit?token=$token")
+            fi
+            code=$(echo "$resp" | sed -n 's/.*[?&]code=\([^&]*\).*/\1/p')
+            [ -n "$code" ] || { echo "no authorization code (redirect: $resp)" >&2; exit 1; }
+            token=$(${curl "-X POST -d client_id=vm-test -d grant_type=authorization_code -d code=$code -d code_verifier=$verifier -d redirect_uri=http://localhost/callback"} https://${authHost}/oauth2/token | jq -r .id_token)
+            [ -n "$token" ] && [ "$token" != null ]
+          '';
+          timeout = 120;
+        }
+      ];
+    }
+    {
+      name = "the generic oauth2-proxy protects the app, instead of a forward-auth endpoint of Kanidm's own";
+      steps = [
+        {
+          desc = "without a session, the app sends you to Kanidm's own authorise endpoint, back to login.<domain>";
+          succeed = "r=$(${curl "-o /dev/null -w '%{http_code} %{redirect_url}'"} https://${app}/); echo \"$r\" >&2; case \"$r\" in 302\\ https://${authHost}/oauth2/authorise*redirect_uri=https%3A%2F%2F${login}%2Foauth2%2Fcallback*) ;; *) exit 1 ;; esac";
+        }
+      ];
+    }
+    {
+      name = "registering a second factor is reachable";
+      steps = [
+        {
+          desc = "with alice's session, her own self-service credential update starts";
+          succeed = "r=$(${curl "-b ${authJar} -o /dev/null -w '%{http_code}'"} https://${authHost}/v1/person/alice/_credential/_update); [ \"$r\" = 200 ]";
+        }
+      ];
+    }
+  ];
+
+  onFailure = [
+    "journalctl -u kanidm -u kanidm-tls-cert -u kanidm-recover -u kanidm-provision -u oauth2-proxy -u caddy --no-pager | tail -120"
+  ];
+}

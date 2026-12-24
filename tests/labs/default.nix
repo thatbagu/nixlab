@@ -90,6 +90,7 @@ let
   inherit (network)
     ssoVmOverrides
     ssoAutheliaVmOverrides
+    ssoKanidmVmOverrides
     gatewayVmOverrides
     exposureApps
     statusPageVm
@@ -212,6 +213,7 @@ in
     allLayersOff
     ssoVmOverrides
     ssoAutheliaVmOverrides
+    ssoKanidmVmOverrides
     gatewayVmOverrides
     gatewayVmApp
     exposureApps

@@ -39,9 +39,12 @@ in
     passkeys = true;
     adminUi = false;
   };
-  # https://auth.<domain>, the same URL Dex's own issuer is (modules/vars/
-  # derived/features.nix sso.issuer): switching sso.provider moves nothing.
-  issuer = derived: derived.sso.issuer;
+  # https://auth.<domain>, the same URL Dex's own issuer is - the same for
+  # every client (its id, ignored): switching sso.provider moves nothing.
+  # Called by modules/vars/derived/features.nix's sso.issuer, by the
+  # selected provider, for a provider whose issuer differs per client
+  # (Kanidm's).
+  issuer = derived: _clientId: "https://${derived.sso.host}";
   # Its own forward-auth endpoint (authelia.com/configuration/miscellaneous/
   # server-endpoints-authz): apps.<name>.auth (modules/k8s/apps/auth.nix,
   # modules/nixos/native/gateway) read this instead of keeping the generic

@@ -110,6 +110,9 @@ in
       # true): its own, not "-system" (nixlab.webApp's default for a
       # standalone app, namespace = name - unlike the core services above).
       authelia = "authelia";
+      # Kanidm (core/sso/providers/kanidm/, contract.nix standalone = true):
+      # the same reasoning as Authelia's.
+      kanidm = "kanidm";
     };
     core = lib.genAttrs coreServices (
       service:

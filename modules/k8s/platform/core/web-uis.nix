@@ -178,7 +178,7 @@ let
       env = {
         OAUTH2_PROXY_PROVIDER = "oidc";
         OAUTH2_PROXY_PROVIDER_DISPLAY_NAME = "nixlab";
-        OAUTH2_PROXY_OIDC_ISSUER_URL = vars.sso.issuer;
+        OAUTH2_PROXY_OIDC_ISSUER_URL = vars.sso.issuer login.clientId;
         OAUTH2_PROXY_CLIENT_ID = login.clientId;
         OAUTH2_PROXY_REDIRECT_URL = "https://${login.host}/oauth2/callback";
         OAUTH2_PROXY_COOKIE_NAME = "_nixlab_admin_login";

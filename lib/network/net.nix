@@ -84,16 +84,19 @@ rec {
   # An in-cluster Service's URL, Kubernetes' own DNS name
   # ("http://<name>.<namespace>.svc.cluster.local"): `port` only when the
   # Service's isn't the URL's default (80, http); `path` appended as given
-  # (its own leading "/"). Hand-assembled in several call sites still
-  # (not migrated here); new ones should build their URL with this instead.
+  # (its own leading "/"); `scheme` only for a Service that refuses plain
+  # HTTP (Kanidm's own listener: core/sso/providers/kanidm/). Hand-assembled
+  # in several call sites still (not migrated here); new ones should build
+  # their URL with this instead.
   serviceUrl =
     {
       name,
       namespace,
       port ? null,
       path ? "",
+      scheme ? "http",
     }:
-    "http://${name}.${namespace}.svc.cluster.local${
+    "${scheme}://${name}.${namespace}.svc.cluster.local${
       lib.optionalString (port != null) ":${toString port}"
     }${path}";
 }

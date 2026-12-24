@@ -54,6 +54,10 @@
     lab = labs.sso-authelia-vm;
     extraImages = [ ];
   };
+  vm-sso-kanidm = {
+    lab = labs.sso-kanidm-vm;
+    extraImages = [ ];
+  };
   vm-ha = {
     lab = labs.ha;
     extraImages = [ testImages.whoami ];

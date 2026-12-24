@@ -1,0 +1,224 @@
+# Kanidm without Kubernetes (contract.nix capabilities.native = true, like
+# Authelia's): nixpkgs' services.kanidm.server, on the gateway's node (the
+# same node Authelia's and oauth2-proxy's forward-auth run on), at
+# https://auth.<domain>.
+#
+# Kanidm refuses plain HTTP on its own listener: a self-generated
+# certificate (openssl, like the lab's own CA - never a secret in git)
+# gives it one. The native gateway (modules/nixos/native/gateway) only
+# gives a standalone provider its own site at auth.<domain> when it has a
+# forward-auth endpoint of its own (Authelia's): Kanidm has none
+# (contract.nix forwardAuth = null, the same as Dex's), so this file adds
+# that site itself, reverse-proxying to Kanidm's own HTTPS with its
+# certificate unverified (self-generated, never anyone else's to check).
+#
+# Provisioning is the same as kubernetes.nix's, as systemd oneshots
+# instead of init containers and sidecars: `kanidmd` against the database
+# directly, offline (domain rename, then idm_admin's password - it
+# already exists, Kanidm's own built-in), then `kanidm` against its live
+# API once it's up (every person, made there - it doesn't exist before
+# that - then given its generated password Kanidm's own way, a reset
+# token exchanged for a credential-update session, never a plain "set
+# password"; OAuth2 clients, every one public: Kanidm never reads an
+# admin-supplied secret back either).
+{
+  lib,
+  config,
+  pkgs,
+  hostname,
+  nixidyEnv,
+  derived,
+  secretsDir ? null,
+  ...
+}:
+
+let
+  service = (import ./contract.nix { inherit lib; }).service derived;
+  inherit (service) port;
+  here =
+    derived.core.gateway.node == hostname && derived.ssoProvider == "kanidm" && derived.features.sso;
+  host = derived.sso.host;
+  instance = "main";
+  stateDir = "/var/lib/kanidm-${instance}";
+  tlsDir = "${stateDir}/tls";
+  # No secret in it (every value below is either fixed or the public
+  # host): its own copy, next to nixpkgs' (services.kanidm.server.settings
+  # below), for this file's own offline calls (kanidmd, against the same
+  # database and certificate either way).
+  serverSettings = {
+    bindaddress = "127.0.0.1:${toString port}";
+    domain = host;
+    origin = "https://${host}";
+    tls_chain = "${tlsDir}/cert.pem";
+    tls_key = "${tlsDir}/key.pem";
+    db_path = "${stateDir}/kanidm.db";
+    log_level = "info";
+    role = "WriteReplica";
+  };
+  serverConfig = "/etc/kanidm-${instance}/server.toml";
+  kanidmd = [
+    "${pkgs.kanidm}/bin/kanidmd"
+    "scripting"
+  ];
+  cli = "https://127.0.0.1:${toString port}";
+  kanidmCli = "${pkgs.kanidm}/bin/kanidm --url ${cli} --accept-invalid-certs --skip-hostname-verification";
+
+  identities = lib.unique (
+    lib.mapAttrsToList (n: u: derived.sso.identityOf n u) (
+      lib.filterAttrs (_: u: u.enabled or false) derived.wireguardUsers
+    )
+  );
+  passwordSecret = id: "nixlab-kanidm-password-${lib.toLower id}";
+
+  clients = nixidyEnv.config.nixlab.sso.clients;
+  originOf = c: lib.head (lib.splitString "/" (lib.head c.redirectURIs));
+  localhostRedirect = c: lib.hasInfix "://localhost" (lib.head c.redirectURIs);
+
+  secretKey = name: {
+    sopsFile = secretsDir + "/kanidm/kanidm.yaml";
+    format = "yaml";
+    key = "stringData/${name}";
+  };
+in
+{
+  config = lib.mkIf here {
+    sops.secrets = lib.mkIf (secretsDir != null) (
+      {
+        nixlab-kanidm-idm-admin-password = secretKey "idm-admin-password";
+      }
+      // lib.listToAttrs (
+        map (id: lib.nameValuePair (passwordSecret id) (secretKey "password-${id}")) identities
+      )
+    );
+
+    environment.persistence."/persist".directories = [ stateDir ];
+
+    environment.etc."kanidm-${instance}/server.toml".text = lib.concatStrings (
+      lib.mapAttrsToList (k: v: ''${k} = "${v}"${"\n"}'') serverSettings
+    );
+
+    systemd.services.kanidm-tls-cert = {
+      description = "Kanidm's own certificate (self-generated, never anyone else's)";
+      before = [ "kanidm-recover.service" ];
+      requiredBy = [ "kanidm-recover.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        set -eu
+        mkdir -p ${tlsDir}
+        if [ ! -s ${tlsDir}/cert.pem ]; then
+          ${lib.getExe' pkgs.openssl "openssl"} req -x509 -newkey rsa:2048 -nodes -days 3650 \
+            -subj "/CN=${host}" -addext "subjectAltName=DNS:${host}" \
+            -keyout ${tlsDir}/key.pem -out ${tlsDir}/cert.pem
+        fi
+      '';
+    };
+
+    # idm_admin always exists already (Kanidm's own built-in): recovering
+    # its password is safe offline, before the server has ever started
+    # (the same reasoning as `domain rename`). A person doesn't exist yet
+    # at this point - provisioning them, and giving them a password, both
+    # need the live API (kanidm-provision, below).
+    systemd.services.kanidm-recover = lib.mkIf (secretsDir != null) {
+      description = "Recover Kanidm's idm_admin password, offline";
+      before = [ "kanidm.service" ];
+      requiredBy = [ "kanidm.service" ];
+      after = [ "kanidm-tls-cert.service" ];
+      requires = [ "kanidm-tls-cert.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        set -eu
+        ${lib.concatStringsSep " " kanidmd} domain rename -c ${serverConfig}
+        KANIDM_RECOVER_ACCOUNT_PASSWORD=$(cat ${config.sops.secrets.nixlab-kanidm-idm-admin-password.path}) \
+          ${lib.concatStringsSep " " kanidmd} recover-account -c ${serverConfig} idm_admin --from-environment
+      '';
+    };
+
+    services.kanidm.server = {
+      enable = true;
+      settings = serverSettings;
+    };
+
+    systemd.services.kanidm = lib.mkIf (secretsDir != null) {
+      after = [ "kanidm-recover.service" ];
+      requires = [ "kanidm-recover.service" ];
+    };
+
+    systemd.services.kanidm-provision = lib.mkIf (secretsDir != null) {
+      description = "Provision Kanidm's persons and OAuth2 clients against its live API";
+      after = [ "kanidm.service" ];
+      wants = [ "kanidm.service" ];
+      wantedBy = [ "multi-user.target" ];
+      path = [
+        pkgs.curl
+        pkgs.jq
+      ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+      };
+      script = ''
+        set -eu
+        pass=$(cat ${config.sops.secrets.nixlab-kanidm-idm-admin-password.path})
+        for _ in $(seq 1 60); do
+          KANIDM_PASSWORD="$pass" ${kanidmCli} login -D idm_admin && break
+          sleep 2
+        done
+        # Each person: made through the live API (unlike idm_admin, above,
+        # it doesn't exist yet to recover offline), then given its
+        # generated password Kanidm's own way - never a plain "set
+        # password" (no such thing exists): a reset token, exchanged for a
+        # credential-update session (kanidmd_core's own routes,
+        # /v1/credential/_exchange_intent, _update, _commit).
+        ${lib.concatMapStrings (id: ''
+          ${kanidmCli} person get ${lib.escapeShellArg id} --output json >/dev/null 2>&1 \
+            || ${kanidmCli} person create ${lib.escapeShellArg id} ${lib.escapeShellArg id}
+          token=$(${kanidmCli} person credential create-reset-token ${lib.escapeShellArg id} --ttl 600 \
+            | sed -n 's/.*use-reset-token //p' | tr -d '[:space:]')
+          intent=$(jq -n --arg t "$token" '$t')
+          resp=$(curl -sk -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
+          session=$(echo "$resp" | jq -c '.[0]')
+          newpass=$(cat ${config.sops.secrets.${passwordSecret id}.path})
+          body=$(jq -n --arg pw "$newpass" --argjson st "$session" '[{"Password": $pw}, $st]')
+          curl -sk -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update >/dev/null
+          curl -sk -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit >/dev/null
+        '') identities}
+        ${lib.concatMapStrings (c: ''
+          if ! ${kanidmCli} system oauth2 get ${lib.escapeShellArg c.id} --output json >/dev/null 2>&1; then
+            ${kanidmCli} system oauth2 create-public ${lib.escapeShellArg c.id} ${lib.escapeShellArg c.name} \
+              ${lib.escapeShellArg (originOf c)}
+            ${lib.concatMapStrings (uri: ''
+              ${kanidmCli} system oauth2 add-origin ${lib.escapeShellArg c.id} ${lib.escapeShellArg uri}
+            '') c.redirectURIs}
+            ${lib.optionalString (localhostRedirect c) ''
+              ${kanidmCli} system oauth2 enable-public-localhost ${lib.escapeShellArg c.id}
+            ''}
+            ${kanidmCli} system oauth2 update-scope-map ${lib.escapeShellArg c.id} idm_all_persons openid profile email
+          fi
+        '') (lib.attrValues clients)}
+      '';
+    };
+
+    # The native gateway's own site for auth.<domain> (modules/nixos/
+    # native/gateway) only exists when the selected provider has its own
+    # forward-auth endpoint (Authelia's): Kanidm has none (contract.nix),
+    # so it's added here instead - Caddy's internal CA for the public
+    # side, Kanidm's own self-generated certificate unverified for the
+    # one Caddy reaches it over (nothing else ever does).
+    services.caddy.virtualHosts.${host} = {
+      extraConfig = ''
+        tls internal
+        reverse_proxy ${cli} {
+          transport http {
+            tls_insecure_skip_verify
+          }
+        }
+      '';
+    };
+  };
+}
