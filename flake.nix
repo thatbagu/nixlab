@@ -230,7 +230,12 @@
             catalog-site = import ./lib/build/catalog-site.nix {
               inherit pkgs;
               inherit (pkgs) lib;
-              inherit (nixlabLib) catalog icons;
+              inherit (nixlabLib)
+                catalog
+                icons
+                interfaces
+                platformServices
+                ;
             };
           };
           aarch64-linux.installer-iso = import ./tools/install/installer-iso.nix {

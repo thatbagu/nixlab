@@ -32,6 +32,12 @@ let
 in
 {
   title = "Authelia";
+  # For the website's Apps page and docs/catalog.md's "Built in" table
+  # (lib/build/catalog-site.nix).
+  description = "Your own password and a second factor (TOTP or passkeys) for single sign-on, on Kubernetes or natively.";
+  homepage = "https://www.authelia.com/";
+  # homarr-labs/dashboard-icons' svg/authelia.svg (pins/default.nix icons).
+  icon = "authelia";
   inherit service;
   capabilities = {
     native = true;
