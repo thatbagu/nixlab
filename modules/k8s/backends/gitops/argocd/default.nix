@@ -3,6 +3,12 @@
 
 {
   name = "Argo CD";
+  # For the website's Apps page and docs/catalog.md's "Built in" table
+  # (lib/build/catalog-site.nix).
+  description = "Deploys everything from Git with a web UI: sync status, diffs, and a manual or automatic apply.";
+  homepage = "https://argo-cd.readthedocs.io/";
+  # homarr-labs/dashboard-icons' svg/argo-cd.svg (pins/default.nix icons).
+  icon = "argo-cd";
   # The controller itself, as a nixidy app (self-gated on vars.argocd).
   module = ./app.nix;
 

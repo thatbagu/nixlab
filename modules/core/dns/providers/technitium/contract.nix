@@ -22,6 +22,12 @@
 
 rec {
   title = "Technitium DNS Server";
+  # For the website's Apps page and docs/catalog.md's "Built in" table
+  # (lib/build/catalog-site.nix), like Pi-hole's own.
+  description = "A DNS server with a web UI and query log, configured entirely through its own HTTP API.";
+  homepage = "https://technitium.com/dns/";
+  # homarr-labs/dashboard-icons' svg/technitium.svg (pins/default.nix icons).
+  icon = "technitium";
   # (No Helm chart, no overrides.<app> of its own.)
   overrides = [ ];
   # dns.dnssec maps to its own dnssecValidation (`settings` and

@@ -48,6 +48,12 @@ try {
 	<div><span>Runs daily</span>on its author's three-node lab</div>
 	<div><span>VM-tested</span>every change boots real clusters in QEMU</div>
 	<div><span>MIT</span>free and open source, for good</div>
+	<!-- Generated at build time (tools/ci/build-site.sh), from this checkout's
+	     own git history: never a hand-kept number. -->
+	<div><span>@VERSION@, @RELEASE_DATE@</span>the latest release; see what changed in the <a href="https://github.com/thatbagu/nixlab/blob/main/CHANGELOG.md">changelog</a></div>
+	<div><span>Last commit @LAST_COMMIT_DATE@</span>nixlab keeps moving between releases too</div>
+	<div><span>@RELEASES_COUNT@ releases</span>since nixlab's first, each with its own upgrade notes</div>
+	<div><span>@CONTRIBUTORS_COUNT@ contributors</span>by git's own count (<code>git shortlog -sne</code>), as of this release</div>
 </div>
 
 <!-- roadmap:start: tools/ci/build-site.sh puts docs/roadmap.md's stages
@@ -71,6 +77,9 @@ item for more, or read the <a href="docs/roadmap.html">full roadmap</a>.</p>
 	</a>
 	<a class="card" href="https://github.com/thatbagu/nixlab/blob/main/GOVERNANCE.md">
 		<h3>Governance</h3><p>Who decides what, and how.</p>
+	</a>
+	<a class="card" href="https://github.com/thatbagu/nixlab/blob/main/CODE_OF_CONDUCT.md">
+		<h3>Code of conduct</h3><p>What's expected when you take part.</p>
 	</a>
 	<a class="card" href="https://github.com/thatbagu/nixlab/blob/main/AI_DISCLOSURE.md">
 		<h3>AI disclosure</h3><p>How AI tools are used in building nixlab.</p>

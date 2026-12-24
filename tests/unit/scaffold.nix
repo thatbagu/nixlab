@@ -67,13 +67,9 @@ let
   pinImage = name: ''
     nixlab-update _pins-json | jq --arg r docker.io/library/${name}:1@${digest} '.images["${name}"] = $r' | nixlab-update _write-pins
   '';
-  # Unreleased's "New" has the line. Captured before grep -q sees it: with a
-  # long "### New" (nixlab's own CHANGELOG), grep -q can exit as soon as it
-  # matches, SIGPIPEing the awk still writing the rest, which pipefail then
-  # reports as a failure even though the line was found.
+  # A changie fragment under .changes/unreleased/ has the text.
   changelogHas = text: ''
-    new=$(awk '/^## /{ n++ } n == 1' CHANGELOG.md | awk '/^### /{ s = $0 } s == "### New"')
-    grep -qF ${lib.escapeShellArg text} <<<"$new"
+    grep -qrF ${lib.escapeShellArg text} .changes/unreleased/
   '';
 in
 {
@@ -117,7 +113,7 @@ in
           '';
         }
         {
-          desc = "catalog-app: a CHANGELOG line under Unreleased, New, and a place in vm-catalog-1";
+          desc = "catalog-app: a changie fragment (.changes/unreleased/), and a place in vm-catalog-1";
           succeed = ''
             ${changelogHas "**foo-bar in the catalog**"}
             awk '/^  vm-catalog-1 = /{ g = 1 } g && /^  };/{ exit } g' tests/vm/default.nix | grep -qF '"foo-bar"'
@@ -173,7 +169,7 @@ in
           '';
         }
         {
-          desc = "platform-service: its switch (options.nix, its docs page, vars.features), its pin's stub, its CHANGELOG line";
+          desc = "platform-service: its switch (options.nix, its docs page, vars.features), its pin's stub, its changie fragment";
           succeed = ''
             nixfmt --check modules/vars/options.nix modules/vars/derived/features.nix modules/vars/doc.nix
             grep -qE '^    mySvc = section ' modules/vars/options.nix
@@ -272,7 +268,7 @@ in
   };
 
   # No skeleton from `nix run .#new` left half-done: every `# TODO(new):`
-  # line gone (the build refuses the file anyway), and the CHANGELOG line
+  # line gone (the build refuses the file anyway), and the changie fragment
   # it wrote filled in.
   unfinished = expect "unfinished" (
     map (p: is false p) (
@@ -285,7 +281,17 @@ in
         ];
         doc = "nix run .#new left it";
       }
-      ++ lib.optional (todo.hasMarker (builtins.readFile ../../CHANGELOG.md)) "CHANGELOG.md: fill in the line `nix run .#new` wrote (its ${todo.marker})"
+      ++ (
+        let
+          fragments = lib.filter (f: lib.hasSuffix ".yaml" (toString f)) (
+            lib.filesystem.listFilesRecursive ../../.changes/unreleased
+          );
+        in
+        lib.concatMap (
+          f:
+          lib.optional (todo.hasMarker (builtins.readFile f)) "${lib.removePrefix "${toString ../..}/" (toString f)}: fill in the line `nix run .#new` wrote (its ${todo.marker})"
+        ) fragments
+      )
     )
   );
 }

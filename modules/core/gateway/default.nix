@@ -71,6 +71,17 @@ rec {
     kubernetes = import ./kubernetes.nix { inherit lib; };
     native = import ./native.nix { inherit lib; };
   };
+  # What serves the Gateway API on Kubernetes (ingress.implementation),
+  # its catalog-facing data only (title, description, homepage, icon:
+  # providers/<name>/meta.nix): the same providers/ folder pattern as
+  # core/dns's and core/sso's, so a new one appears on the website and in
+  # ingress.implementation's enum (modules/vars/options.nix) by itself.
+  # Its functional side (the dispatcher's own providers/<name>/default.nix,
+  # merged by lib.mkMerge: modules/k8s/platform/core/gateway.nix) is
+  # separate, untouched by this list.
+  providers = lib.genAttrs (lib.attrNames (
+    lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./providers)
+  )) (p: import (./providers + "/${p}/meta.nix") { inherit lib; });
   interface = [
     "name"
     "enable"
@@ -90,6 +101,15 @@ rec {
       kind = "downtime";
       how = "turning kubernetes.enable off needs every app native first (docs/choices.md, Kubernetes, or not); on, Caddy's routes give way to the Kubernetes gateway at the next deploy. Traefik or Cilium's gateway, within Kubernetes, is a separate live switch (docs/choices.md, Gateway: Traefik or Cilium's).";
       test = null;
+    };
+    provider = {
+      setting = "ingress.implementation";
+      summary = "What serves the Gateway API on Kubernetes: Traefik (the default) or Cilium's own gateway.";
+      switch = {
+        kind = "live";
+        how = "change ingress.implementation and deploy: the Gateway, its listeners and every route move to the new provider; nothing is moved (docs/choices.md, Gateway: Traefik or Cilium's).";
+        test = null;
+      };
     };
   };
 

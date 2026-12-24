@@ -492,10 +492,9 @@ in
     ingress = section "The gateway (Gateway API): https://<app>.<domain>." {
       enable = withKube "Route apps through the gateway.";
       implementation = mkOption {
-        type = types.enum [
-          "traefik"
-          "cilium"
-        ];
+        # core/gateway/'s providers (its catalog-facing data; the
+        # functional merge stays in modules/k8s/platform/core/gateway.nix).
+        type = types.enum (lib.attrNames nixlab.interfaces.modules.core-gateway.providers);
         default = "traefik";
         description = "What serves the Gateway API: Traefik, or Cilium's own gateway (needs network.stack = \"cilium\"; not with the edge proxy). See modules/k8s/platform/core/gateway.nix.";
       };

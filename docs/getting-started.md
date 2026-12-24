@@ -25,6 +25,8 @@ Chapter 2 (breaking it and rebooting, so nothing drifts) and the rest (restoring
 
 **Already running a homelab somewhere else?** Read [Moving to nixlab](./moving-to-nixlab.md) first: how to try it safely and bring your apps and data over. Coming from your own NixOS flake, see [Coming From Your Own Flake](./coming-from-nixos.md).
 
+**Want to try it before touching real hardware?** Boot nixlab's installer in any VM that supports UEFI (VirtualBox, Proxmox, virt-manager), or, once your lab's repo exists, run `nix run .#vm` to boot your first machine as a VM on your own computer: the same way you'd try a `docker compose` stack before deploying it. Nothing on real hardware changes until you point the installer at it. More in [Before you install](#before-you-install) below.
+
 ## Prerequisites
 
 - **A computer to run it from:** Linux or macOS (on Windows, WSL). You don't need Nix: `nixlab.sh` brings its own. It installs nothing system-wide and needs no root on your computer (on macOS, it runs in a small Linux VM instead). Installing a machine does need root on that machine: the installer runs as root there. If Nix is already installed, it's used.
@@ -62,6 +64,20 @@ sh nixlab.sh start
 ```
 
 It walks you through, one step at a time, asking only what it can't find out by itself. Enter accepts the suggestion in brackets; Ctrl-C stops; running it again skips what's already done.
+
+<details><summary>Verifying downloads</summary>
+
+Every release's `nixlab.sh` has a checksum, and a [build provenance attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations) proving GitHub's release workflow built it from this repository, not somewhere else:
+
+```sh
+curl -fsSLO https://github.com/thatbagu/nixlab/releases/latest/download/nixlab.sh.sha256
+sha256sum -c nixlab.sh.sha256
+gh attestation verify nixlab.sh -R thatbagu/nixlab
+```
+
+The installer images (`nixlab-installer-<system>.iso`, on the release's page) carry the same checksum and attestation, checked the same way.
+
+</details>
 
 > **Note.** `nixlab start` is tested in CI (the pairing, a scripted run of the whole wizard, and its Mac-side steps on a macOS runner), but not yet on many real machines. If it stops somewhere, the [manual way](#the-manual-way) gets you there, and an [issue](https://github.com/thatbagu/nixlab/issues) helps fix it for the next person.
 
@@ -119,7 +135,7 @@ nixlab is a [flake](./glossary.md#flake) you *use*, not a repo you copy. Your la
 
 ```sh
 mkdir myinfra && cd myinfra && git init
-nix flake init -t github:thatbagu/nixlab/v0.38.2
+nix flake init -t github:thatbagu/nixlab/v0.39.0
 # without Nix: sh nixlab.sh new myinfra
 ```
 

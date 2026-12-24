@@ -1,12 +1,17 @@
 # docs/catalog.md, generated from the catalog's entries (tests/unit/docs.nix
 # checks the page is up to date).
 {
+  pkgs,
   lib,
   # modules/apps/handover and modules/interfaces.nix (lib/ no longer
   # reaches into modules/ itself): given by the caller (tests/labs.nix),
   # which is free to import modules/ directly.
   handover,
   interfaces,
+  # The platform services (lib/cluster/platform-services.nix), for the
+  # "Built In" table (lib/build/catalog-site.nix's own core entries: the
+  # same selection, not re-derived).
+  platformServices,
 }:
 
 let
@@ -15,6 +20,19 @@ let
   catalog = cat.entries;
   byCategory = builtins.groupBy (n: catalog.${n}.meta.category) (lib.attrNames catalog);
   inherit (nixlabLib.strings) mdCell;
+  # The "Built In" table: every provider of a core service, and every fixed
+  # platform service, kind = "core" (lib/build/catalog-site.nix; reading
+  # its .entries forces no build, no network: tests/unit/catalog-site.nix
+  # does the same). Grouped by category like the app tables below.
+  site = import ../lib/build/catalog-site.nix {
+    inherit pkgs lib;
+    inherit (nixlabLib) catalog icons interfaces;
+    inherit platformServices;
+  };
+  builtIn = lib.filter (e: e.kind == "core") site.entries;
+  builtInByCategory = builtins.groupBy (e: e.category) builtIn;
+  builtInRow =
+    e: "| [${mdCell e.title}](${e.homepage}) | ${mdCell e.description} | ${mdCell e.choice} |";
   # Each row's "App" cell links to the app's own page (docs/apps/<name>.md,
   # catalog/_apps-page.nix), and keeps the anchor old "#app-<name>" links
   # targeted (docs/catalog.md used to have the section itself; lychee
@@ -110,6 +128,23 @@ in
   # App Catalog
 
   Popular self-hosted apps, each turned on with one line in `vars.nix`. Pi-hole and the other ad-blocking DNS servers aren't here: every lab runs one as part of the core ([DNS provider](./choices.md#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server)).
+
+  ## Built In
+
+  Every lab runs these already: a swappable provider of a core service (its own setting, and the alternatives), or a fixed platform service, turned on by its own switch. See [Choosing the Core](./choices.md) for the trade-offs.
+
+  ${lib.concatStrings (
+    lib.mapAttrsToList (cat: es: ''
+
+      ### ${cat}
+
+      | Part | What it is | How it's chosen |
+      |---|---|---|
+      ${lib.concatMapStringsSep "\n" builtInRow es}
+    '') builtInByCategory
+  )}
+
+  ## Catalog Apps
 
   Each is turned on like this:
 

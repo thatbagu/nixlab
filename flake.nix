@@ -1,5 +1,5 @@
 {
-  description = "nixlab: a NixOS + k3s homelab platform. Start a homelab with: nix flake init -t github:thatbagu/nixlab/v0.38.2";
+  description = "nixlab: a NixOS + k3s homelab platform. Start a homelab with: nix flake init -t github:thatbagu/nixlab/v0.39.0";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
@@ -151,7 +151,7 @@
       # For machines outside the lab: the VPS end of the tunnel (vars.nix tunnel).
       nixosModules.tunnel-server = ./modules/nixos/extras/tunnel/server.nix;
 
-      # nix flake init -t github:thatbagu/nixlab/v0.38.2
+      # nix flake init -t github:thatbagu/nixlab/v0.39.0
       templates.default = {
         path = ./template;
         description = "A homelab built with nixlab";
@@ -238,7 +238,12 @@
             catalog-site = import ./lib/build/catalog-site.nix {
               inherit pkgs;
               inherit (pkgs) lib;
-              inherit (nixlabLib) catalog icons;
+              inherit (nixlabLib)
+                catalog
+                icons
+                interfaces
+                platformServices
+                ;
             };
           };
           aarch64-linux.installer-iso = import ./tools/install/installer-iso.nix {

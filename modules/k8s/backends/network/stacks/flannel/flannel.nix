@@ -5,6 +5,14 @@
 {
   name = "flannel + MetalLB";
 
+  # For the website's Apps page and docs/catalog.md's "Built in" table
+  # (lib/build/catalog-site.nix). No dedicated flannel icon in
+  # homarr-labs/dashboard-icons: "coreos" stands in (flannel started
+  # there).
+  description = "k3s' built-in pod network (VXLAN), with MetalLB giving services fixed LAN addresses.";
+  homepage = "https://github.com/flannel-io/flannel";
+  icon = "coreos";
+
   # MetalLB replaces k3s' service load balancer when it's on.
   k3sDisable = layers: lib.optional layers.metallb "servicelb";
 

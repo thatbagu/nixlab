@@ -100,16 +100,37 @@
   "icons": {
     "commit": "a3b1928ca23eb004d33577c7473474aeb0d58bef",
     "hashes": {
+      "adguard-home": "sha256-SmWyOuFr9wDzUTniwQpfcxoyUw8tuDKr1WEr4lI7H58=",
+      "argo-cd": "sha256-39CkDzgIHUmRgrPst8tr+URWUqg2WRS544//w9Ln+Po=",
+      "authelia": "sha256-ppiTgrwKhiUkRFy040e9SAvMBAXBvMVkLkO2sjAADVE=",
+      "backrest": "sha256-YZbXAKuBeucuR7WAa/zhRRony5ZU2aUZev9GXrVsQI4=",
+      "blocky": "sha256-zjv6ZjBvuFjadpV1Os8Rj32ydGngGJxfttmjI1mcS80=",
+      "cert-manager": "sha256-EWYmz5k5oTnCgCBVA52sZV4M02myAP3RiLH+ec71SS8=",
+      "cilium": "sha256-u+1bF780jTHxkbGaCwWqHE/z2X7/4IRxR3SQvo7snAI=",
+      "cloudflare": "sha256-jRiABG7SI/+0ymYNT1LP+YbW2zEOJdh82C7M0CS0YfU=",
+      "coreos": "sha256-RL66EyXtZNMgc/8CzO4aCFGf5CR52PsvZaymbAWSUt0=",
+      "flux-cd": "sha256-rosRMHG+ZbA9UhOSw2S/e4mK5nxXPA08AmQ8BIs0GWs=",
       "forgejo": "sha256-rFqblD/6KwswWk6iHdi3VkyKjswI0uPWEnT35hlz56U=",
+      "grafana": "sha256-jzKJcHPuk1lKsjOUgu8hyjdnBEBV2oniuvkGbSVZLfc=",
+      "haproxy": "sha256-7HH1smskiuR1ny1VhvVOtiV5BoNSUgJN4TMPnyPOZlw=",
       "home-assistant": "sha256-FGs2a4wJUCdCAlxLyk4Cno5KGyd9uDfVmiO5OUDr4OA=",
       "immich": "sha256-pdSkOJnmP/x+lyRgNPf2PN/cQQqoA8VxPVRSkGAcTYk=",
       "jellyfin": "sha256-f1PPCD27MRnsjFrL2AScUDMidhfkYVQPcFkawQkSQwY=",
+      "kubernetes": "sha256-yzVMlLpCtCAd1cHaRjI98vmMwwsSSg4oCnjVs7UIAYw=",
+      "longhorn": "sha256-dAlnNcDtaAayPqekJIx7CRdLUc7/gSf1/xcCFj977C4=",
+      "metallb": "sha256-mMxUtguyVqBCjw9JQqLNK+ZNBKyR/+qE2/uMdp3sjLs=",
       "navidrome": "sha256-zYkRWBwRc8Bpba2usC+bsusf87a99cZMSbkPfLcCdM8=",
       "nextcloud": "sha256-iSQEwMfHTLItbHKOln/PXLaA99ND2xzf75IYbUTM5tM=",
+      "pi-hole": "sha256-RJRONKcheXwycc/GsV3/gc1vu/ZsfJbaU6NO05vgbqU=",
+      "rclone": "sha256-insNGUX+gdI8oBK/I7lCGphcz7uTQEMH716UT29bHYw=",
       "signal": "sha256-Q3/7qpqfesV55A0mfgpV+D5m7vtxaztKBaKrcM5/1Oc=",
+      "step-ca": "sha256-5ZV94vMLnuRdfDoKT8UcvmD6bCTTqMt41ouzSxnM2qs=",
+      "technitium": "sha256-4M6MYjYns2/IP4V4JGqAM+45jYjN2rVQp1yxhYiA7yI=",
       "telegram": "sha256-Ke35z+LUyA6wrNCHMS6qu6j3tMFKRlHMqrUcNbO7YIw=",
+      "traefik": "sha256-LF9jPrUy4CFHoS8OiXEiISn1KhnX8p1TVP2+9KAO0Mc=",
       "uptime-kuma": "sha256-88qoqLrCU6d/oq5+e8mwYrVaAGq9eHsRFTNxQVLsdEw=",
-      "vaultwarden": "sha256-r6OvcjtN5/UC0syWI1KEKly0ECa7WUCp+XDLUnG5Rys="
+      "vaultwarden": "sha256-r6OvcjtN5/UC0syWI1KEKly0ECa7WUCp+XDLUnG5Rys=",
+      "wireguard": "sha256-kAwOlsgNCvsBD6SQy3lN52GznM4mQ3sfNaE2Qc/rfIk="
     }
   },
   "images": {

@@ -275,6 +275,10 @@ footer {
 	display: grid; gap: 1rem; margin: 1rem 0;
 	grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
 }
+/* "Built in" (nixlab's own core) over "App Catalog": a heading spanning
+   every column, ahead of each group's cards. */
+.apps-kind { grid-column: 1 / -1; margin: 1.5rem 0 0; font-size: 1.15rem; }
+.apps-kind:first-child { margin-top: 0; }
 /* A card: its head (icon, name, category) over a line, its description and
    line for vars.nix, and a footer strip with its links and runtimes. */
 .app {
