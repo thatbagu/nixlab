@@ -51,6 +51,20 @@ sh nixlab.sh start
 
 It walks you through, one step at a time, asking only what it can't find out by itself. Enter accepts the suggestion in brackets; Ctrl-C stops; running it again skips what's already done.
 
+<details><summary>Verifying downloads</summary>
+
+Every release's `nixlab.sh` has a checksum, and a [build provenance attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations) proving GitHub's release workflow built it from this repository, not somewhere else:
+
+```sh
+curl -fsSLO https://github.com/thatbagu/nixlab/releases/latest/download/nixlab.sh.sha256
+sha256sum -c nixlab.sh.sha256
+gh attestation verify nixlab.sh -R thatbagu/nixlab
+```
+
+The installer images (`nixlab-installer-<system>.iso`, on the release's page) carry the same checksum and attestation, checked the same way.
+
+</details>
+
 > **Note.** `nixlab start` is tested in CI (the pairing, a scripted run of the whole wizard, and its Mac-side steps on a macOS runner), but not yet on many real machines. If it stops somewhere, the [manual way](#the-manual-way) gets you there, and an [issue](https://github.com/thatbagu/nixlab/issues) helps fix it for the next person.
 
 ### Before the wizard asks anything

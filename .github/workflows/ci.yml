@@ -249,6 +249,33 @@ jobs:
   # isFullRun's own use of them above: a plain Nix file written by an
   # earlier step, read back outside the flake's locked, content-addressed
   # inputs.
+  # A pull request that changes code (the same "code" as above: anything
+  # but docs, the website, Markdown or the license) adds a changie fragment
+  # (CONTRIBUTING.md, Submitting changes): CHANGELOG.md itself is never
+  # hand-edited (tests/unit/changelog.nix's changelog-merge). Label the
+  # pull request `no-changelog` (a trivial change, or one covered by an
+  # earlier fragment already) to skip this.
+  changelog-fragment:
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true' && !contains(github.event.pull_request.labels.*.name, 'no-changelog')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: A fragment in .changes/unreleased/
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          added=$(git diff --diff-filter=A --name-only "$BASE...$HEAD" -- .changes/unreleased/)
+          if [ -z "$added" ]; then
+            echo "::error::This pull request changes code but adds no fragment to .changes/unreleased/ (CONTRIBUTING.md, Submitting changes: \`changie new\`, or a file by hand). Label it \`no-changelog\` if it genuinely needs none."
+            exit 1
+          fi
+          echo "Fragment(s): $added"
+
   plan:
     needs: changes
     runs-on: ubuntu-latest
@@ -560,7 +587,7 @@ jobs:
   # merge on its own.
   ci-ok:
     if: always()
-    needs: [changes, checks, portable, lint]
+    needs: [changes, checks, portable, lint, changelog-fragment]
     runs-on: ubuntu-latest
     steps:
       - env:

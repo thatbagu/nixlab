@@ -4,8 +4,6 @@ Every nixlab release, newest first. Each one ends with **Upgrading**: what to do
 
 Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the same commits.
 
-## Unreleased
-
 ## v0.39.0: Immich, Home Assistant, Navidrome and Authelia
 
 *Released 2026-12-24.*
