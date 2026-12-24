@@ -9,7 +9,7 @@ Not sure yet whether you want one machine or several, Kubernetes or not, Cloudfl
 
 **Just one mini PC?** Set `profile = "single"` and, for the simplest setup, `kubernetes.enable = false`: your apps run directly on the machine, with fewer moving parts. Turning Kubernetes on later is one setting (`kubernetes.enable = true`). Growing from one machine to a cluster later means reinstalling, with your apps' data restored from [backups](./backups.md).
 
-**Already run NixOS with your own flake?** Read [Coming From Your Own Flake](./coming-from-nixos.md) first: what nixlab takes over, and what stays yours.
+**Already running a homelab somewhere else?** Read [Moving to nixlab](./moving-to-nixlab.md) first: how to try it safely and bring your apps and data over. Coming from your own NixOS flake, see [Coming From Your Own Flake](./coming-from-nixos.md).
 
 ## Prerequisites
 

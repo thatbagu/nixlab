@@ -18,6 +18,11 @@ These are built and tested on `main`, on their way to you:
 
 - **A simpler inside.** Every feature, sign-on, storage, networking, and so on, moves into one folder of nixlab's own code, making it easier to extend.
 
+### Moving to nixlab from elsewhere
+
+- **Guides for each starting point.** Docker Compose, Unraid, TrueNAS, CasaOS, Umbrel, YunoHost, Proxmox and Kubernetes, step by step.
+- **Commands that do the moving.** Import an app's data, turn a Compose file into apps, bring secrets over (from agenix or `.env` files), and import DNS records and proxy routes, with a dry run first that shows what maps where.
+
 ### More ways to sign in
 
 - **Pocket ID, Authentik and Kanidm.** More sign-on providers to choose from, alongside Dex and Authelia.
