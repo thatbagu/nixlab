@@ -22,16 +22,47 @@ nixlab itself isn't copied in. It's a dependency, like a library. Upgrading it m
 ```mermaid
 flowchart LR
   Y["You edit vars.nix or apps/<br/>and push"] --> CI["GitHub Actions<br/>checks and builds everything"]
-  CI -->|apps| R["the rendered branch"] --> A["the cluster deploys<br/>the change"]
-  CI -->|passes| M[main]
-  M -->|every night, or within a minute| N["the machines rebuild<br/>themselves from main"]
+  subgraph "On Kubernetes: apps (automatic, minutes)"
+    CI -->|passes| R["the rendered branch"] --> A["Argo CD applies<br/>the change"]
+  end
+  subgraph "Either runtime: machines, and native apps (nightly, or continuous)"
+    CI -->|passes| M[main]
+    M --> N["each node rebuilds itself,<br/>one at a time"]
+  end
 ```
 
-- **[Apps](./glossary.md#app)** (anything in Kubernetes) change within a few minutes of a push. CI turns your Nix into Kubernetes manifests, and Argo CD in the cluster applies them. If you change something by hand in the cluster, it's put back.
-- **Machines** (the operating system) rebuild themselves from `main`. By default that's every night. With continuous deploys, it's within a minute. They go one at a time, so the lab stays up.
+- **[Apps](./glossary.md#app) on Kubernetes** change within a few minutes of a push: CI turns your Nix into Kubernetes manifests, and Argo CD in the cluster applies them. If you change something by hand in the cluster, it's put back.
+- **Native apps** have no separate path: an app is part of a node's own configuration, so it moves at the machine's own pace, below. See [Without Kubernetes](./without-kubernetes.md).
+- **Machines** (the operating system, and every native app) rebuild themselves from `main`. By default that's every night (`autoUpgrade.mode = "nightly"`). With `autoUpgrade.mode = "continuous"`, [comin](https://github.com/nlewo/comin) deploys each new commit within about a minute. Either way, nodes go one at a time, masters first, so the lab stays up. See [Staying Up to Date](./updates-basics.md).
 - **Mistakes are caught before they deploy.** A typo in `vars.nix` or a broken app fails CI, with a message saying what's wrong.
 
-Without Kubernetes, there's only the second path. The machines rebuild and run your apps directly.
+### Why it works this way
+
+- **The rendered branch is a reviewable diff of exactly what deploys.** It's plain Kubernetes YAML, generated from your Nix, so `git log` on it shows exactly what changed. To undo a change, `git revert` its commit on `main` and push: CI re-renders, and Argo CD rolls the app back.
+- **CI exists so a typo never reaches a machine.** Every machine and app is built in full before anything ships: a broken `vars.nix` fails the push, not a node's boot.
+- **Argo CD (or Flux) exists so a change made by hand gets put back.** Editing a resource with `kubectl` works until the next sync, which reverts it to what's in git. Git stays the only source of truth, the same reason Compose or a hand-written flake drifts and this doesn't.
+- **Nodes pull `main` one at a time, masters first, so the lab stays up.** A commit that passes CI but fails at runtime only ever takes down the node currently updating; a node waits for the one before it to be healthy (`autoUpgrade.waitMinutes`) before it goes.
+
+### Checking each step
+
+| Step | How to check |
+|---|---|
+| Before you push | `nixlab render` builds the Kubernetes manifests locally, into `./result/<app>/`, the same way CI does |
+| CI | the **Actions** tab on GitHub: build and check logs, per machine and per app |
+| Argo CD (Kubernetes apps) | the Argo CD UI (`https://argocd.<domain>`), or `kubectl -n argocd get application` |
+| A machine, either runtime | `nixlab status` shows every node's last deployed commit and whether it worked |
+| A native app specifically | `journalctl -u comin` (continuous deploys) or `journalctl -u nixos-upgrade` (nightly) |
+
+### When a step fails
+
+| Step | On failure | Where you see it |
+|---|---|---|
+| CI | the push is rejected: nothing deploys | the failing GitHub Actions run, with what's wrong |
+| Rendering (Kubernetes apps) | the render job fails; `main` and the rendered branch don't move | the **Render k8s manifests** workflow |
+| Argo CD sync | the app keeps its last good state; Argo CD retries | the Argo CD UI marks the app `OutOfSync` or `Degraded`; `ArgoAppDegraded`/`ArgoAppOutOfSync` with monitoring on |
+| A node's rebuild | it stays on its last good system; nightly deploys try again the next night, continuous ones keep retrying | `nixlab status`; `NixlabUpgradeFailed`, `NixlabUpgradeSkipped` with monitoring on |
+
+> **The full picture:** every object nixidy renders, and how Argo CD's and Flux's defaults are set: [Architecture: Kubernetes deployment (GitOps)](./architecture.md#kubernetes-deployment-gitops).
 
 ## Every boot starts clean
 
@@ -56,3 +87,8 @@ In a cluster, every app's data is kept on three machines. So when one machine di
 ## Secrets stay encrypted
 
 Passwords and keys are encrypted in your repo with your personal key (an age key, on your laptop). The machines and the cluster decrypt them themselves. They're never in plain text in git or CI. Keep a copy of your key somewhere safe: see [Passwords and Keys](./secrets-basics.md).
+
+## On a hypervisor
+
+nixlab runs fine as a virtual machine, long term, on Proxmox, libvirt or another hypervisor that boots UEFI: its own test suite runs every machine in QEMU. A VM is a good way to start, and fine to keep. Turn on the guest agent with a module of your own (`services.qemuGuest.enable = true;` in `extraNixosModules`) so the hypervisor can shut it down cleanly; nixlab doesn't turn it on by itself yet. Give it its own virtual disk: that's the one nixlab erases.
+

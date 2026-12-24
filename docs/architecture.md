@@ -408,6 +408,8 @@ The cluster's own secrets are one encrypted Kubernetes Secret manifest each, in 
 
 ## Security model
 
+One past weakness, fixed: labs set up before [the cluster's key](./secrets.md#the-clusters-key) existed gave the cluster the nodes' key, so it could also decrypt the nodes' secrets. New labs separate the two, and `nixlab doctor --fix` moves an older lab over.
+
 - **Apps with your data are VPN-only by default** (the catalog's Nextcloud and Vaultwarden, `exposure = "vpn"`). They get no route through the gateway. Their hosts resolve, in the lab's DNS server, to `10.0.100.1` — the VPN proxy, unreachable without the VPN — with no public record.
 - **Single sign-on can't be forged.** Caddy maps the client's VPN address to a VPN user, and vouches for it to Dex (today's provider, reachable only from Caddy), stripping any identity header a client sends. WireGuard ties every key to one VPN address, so a peer can't pose as another.
 - **VPN peers get only what their group allows.** Non-admin peers may reach the lab's DNS server, the VPN proxy, and their group's `allowedNetworks`. Everything else is dropped by the WireGuard server.

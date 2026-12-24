@@ -277,9 +277,10 @@ in
   # then changes on any file change anywhere in the repo, even a pure
   # move. `.github/workflows/drv-proof.yml`'s allowlist (which checks a
   # pure-move refactor may leave differing) is computed from this flag
-  # with one `nix eval` (tools/ci/drv-proof.sh allowlist), so a new
-  # whole-tree check needs only `markWholeTree`, not a second, hand-typed
-  # list to keep in sync.
+  # by tools/ci/drv-proof.sh's `list`, read off the very same per-check
+  # eval it already forces to get each check's drvPath (never a second
+  # pass over every check), so a new whole-tree check needs only
+  # `markWholeTree`, not a second, hand-typed list to keep in sync.
   markWholeTree = drv: drv // { wholeTree = true; };
 
   # Checks, and the fish variant (<name>-fish) of the named ones:

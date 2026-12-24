@@ -8,24 +8,35 @@ set -u
 
 usage() {
   cat >&2 <<'EOF'
-tools/ci/drv-proof.sh list <flakeref> <outfile>
-  Writes "<check>\t<drvPath|ERROR>" (one per line) for every check of
-  <flakeref>#checks.x86_64-linux, evaluated in chunks of 8 with
+tools/ci/drv-proof.sh list <flakeref> <outfile> [allowlist-outfile]
+  Writes "<check>\t<drvPath|ERROR>" (one per line) to <outfile> for every
+  check of <flakeref>#checks.x86_64-linux, evaluated in chunks of 8 with
   builtins.tryEval per check (so one check's eval error doesn't fail its
-  chunk-mates: it's recorded as ERROR instead). Eval only; nothing is built.
+  chunk-mates: it's recorded as ERROR instead). Eval only; nothing is
+  built. With [allowlist-outfile], also writes one check name per line
+  there for every check whose own wholeTree flag (set by tests/lib.nix's
+  markWholeTree) is true, read off the very same forced evaluation this
+  already does to get each check's drvPath (checking an already-forced
+  check's own attribute costs nothing extra) — no second pass over the
+  checks is made.
 tools/ci/drv-proof.sh compare <base.txt> <head.txt> [allowlisted-check ...]
   Compares two lists written by `list`. Fails (exit 1) if any check's
   drvPath differs and isn't allowlisted, exists on only one side, or
   errors on one side but not the other. Prints counts and the differing
   checks; also appends a summary to $GITHUB_STEP_SUMMARY if it's set.
 tools/ci/drv-proof.sh allowlist <flakeref> <outfile>
-  Writes one check name per line (empty file if none): every check of
-  <flakeref>#checks.x86_64-linux whose passthru.wholeTree is true (set by
-  tests/lib.nix's markWholeTree, on a check that reads the whole
-  repository tree, e.g. lib.cleanSource of the root). These are the ones
-  `compare` allowlists by default: a pure-move refactor legitimately
-  changes their drvPath, since the tree's own hash changes even though
-  none of them behaves differently. One `nix eval`; nothing is built.
+  Standalone equivalent of `list`'s [allowlist-outfile] (for ad-hoc runs
+  that don't also need the drvPath list): writes one check name per line
+  (empty file if none), every check of <flakeref>#checks.x86_64-linux
+  whose own wholeTree flag (tests/lib.nix's markWholeTree, on a check
+  that reads the whole repository tree, e.g. lib.cleanSource of the root)
+  is true. These are the ones `compare` allowlists by default: a
+  pure-move refactor legitimately changes their drvPath, since the
+  tree's own hash changes even though none of them behaves differently.
+  Forces every check once, the same as `list` (never a second time, and
+  never in one unchunked pass — that forced every check's full NixOS-VM
+  evaluation with no memory freed between checks, which is what hung for
+  24h, not the per-check eval itself being slow).
 tools/ci/drv-proof.sh follow-leaves <base.drv> <head.drv> <max-depth> <max-bytes>
   Used by .github/workflows/drv-proof.yml's explain job. A check that
   wraps another derivation's path as plain text (e.g. a systemd unit's
@@ -86,35 +97,53 @@ cmd_follow_leaves() {
   done
 }
 
-# "<check>\t<drvPath|ERROR>" for <names...> of <ref>#checks.x86_64-linux.
+# "<check>\t<drvPath|ERROR>\t<0|1>" for <names...> of <ref>#checks.x86_64-linux;
+# the third field is the check's own wholeTree flag (tests/lib.nix's
+# markWholeTree), read off the same forced check attrset `v` that
+# produces drvPath — `or false` swallows a failure forcing `v` itself
+# (already cached as ERROR by the tryEval above) the same way it swallows
+# a plain missing attribute, so this never re-forces or re-throws.
 eval_chunk() {
   local ref=$1
   shift
   local names="[ $(printf '"%s" ' "$@")]"
-  local expr='c: builtins.concatStringsSep "" (map (n: let r = builtins.tryEval (builtins.getAttr n c).drvPath; in n + "\t" + (if r.success then r.value else "ERROR") + "\n") NAMES)'
+  local expr='c: builtins.concatStringsSep "" (map (n: let v = builtins.getAttr n c; r = builtins.tryEval v.drvPath; in n + "\t" + (if r.success then r.value else "ERROR") + "\t" + (if v.wholeTree or false then "1" else "0") + "\n") NAMES)'
   nix eval --raw "$ref#checks.x86_64-linux" --apply "${expr/NAMES/$names}"
 }
 
+# Splits one eval_chunk record (or a whole chunk's worth of them) into
+# $out's two-column "<check>\t<drvPath|ERROR>" format, and, when $allowout
+# is non-empty, also appends every wholeTree-flagged check's name to it —
+# straight off the forcing `list` already did, never a second pass.
+record_chunk() {
+  local res=$1 out=$2 allowout=$3
+  local name val flag
+  while IFS=$'\t' read -r name val flag; do
+    [ -n "$name" ] || continue
+    printf '%s\t%s\n' "$name" "$val" >> "$out"
+    [ -n "$allowout" ] && [ "$flag" = 1 ] && printf '%s\n' "$name" >> "$allowout"
+  done <<< "$res"
+}
+
 cmd_list() {
-  local ref=$1 out=$2
+  local ref=$1 out=$2 allowout=${3:-}
   : > "$out"
+  [ -n "$allowout" ] && : > "$allowout"
   local names
   mapfile -t names < <(nix eval --json "$ref#checks.x86_64-linux" --apply builtins.attrNames | jq -r '.[]')
   local i=0 n=${#names[@]} res c
   while [ "$i" -lt "$n" ]; do
     local chunk=("${names[@]:$i:8}")
     echo "$(date +%T) chunk $i/$n" >&2
-    # eval_chunk's nix eval ends every record with "\n", but $() strips
-    # trailing newlines: without the explicit \n below, the last record of
-    # a chunk (or of a retried single check) would run straight into the
-    # next one with no separator, corrupting both lines into one and
-    # making `compare` blame the wrong check for a mismatch that's really
-    # its neighbor's.
     if res=$(eval_chunk "$ref" "${chunk[@]}"); then
-      printf '%s\n' "$res" >> "$out"
+      record_chunk "$res" "$out" "$allowout"
     else
       for c in "${chunk[@]}"; do
-        res=$(eval_chunk "$ref" "$c") && printf '%s\n' "$res" >> "$out" || printf '%s\tERROR\n' "$c" >> "$out"
+        if res=$(eval_chunk "$ref" "$c"); then
+          record_chunk "$res" "$out" "$allowout"
+        else
+          printf '%s\tERROR\n' "$c" >> "$out"
+        fi
       done
     fi
     i=$((i + 8))
@@ -124,9 +153,7 @@ cmd_list() {
 
 cmd_allowlist() {
   local ref=$1 out=$2
-  nix eval --json "$ref#checks.x86_64-linux" --apply \
-    'checks: builtins.filter (n: (builtins.getAttr n checks).wholeTree or false) (builtins.attrNames checks)' \
-    | jq -r '.[]' > "$out"
+  cmd_list "$ref" /dev/null "$out"
 }
 
 cmd_compare() {

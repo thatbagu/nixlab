@@ -2,7 +2,9 @@
      Regenerate: nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md -->
 # App Catalog
 
-Popular self-hosted apps, each turned on with one line in `vars.nix`:
+Popular self-hosted apps, each turned on with one line in `vars.nix`. Pi-hole and the other ad-blocking DNS servers aren't here: every lab runs one as part of the core ([DNS provider](./choices.md#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server)).
+
+Each is turned on like this:
 
 ```nix
 apps.jellyfin.enable = true;

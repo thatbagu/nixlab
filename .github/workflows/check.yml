@@ -1,0 +1,54 @@
+# Run one flake check on demand (Actions → Run one check → Run workflow):
+# when iterating on a single failure, faster than the whole CI matrix. Its
+# full build log streams into the job's own log (-L), and a passing result
+# is pushed to the binary cache like CI's own.
+name: Run one check
+
+on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: "A check's name, as in .#checks.x86_64-linux.<name> (e.g. vm-sso, quick-eval)"
+        required: true
+        type: string
+      rebuild:
+        description: "Rebuild even if the binary cache already has its result"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check (${{ inputs.check }})
+    runs-on: ubuntu-latest
+    # The same budget as CI's own checks job: bootstrap tests get more.
+    timeout-minutes: ${{ endsWith(inputs.check, '-bootstrap') && 120 || 60 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-nix
+      - name: Check that it exists
+        env:
+          CHECK: ${{ inputs.check }}
+        run: |
+          if ! nix eval --json .#checks.x86_64-linux --apply builtins.attrNames | jq -e --arg c "$CHECK" 'index($c) != null' > /dev/null; then
+            echo "::error::No check named '$CHECK' (nix eval .#checks.x86_64-linux --apply builtins.attrNames lists them)"
+            exit 1
+          fi
+      - name: Build it
+        env:
+          CHECK: ${{ inputs.check }}
+          REBUILD: ${{ inputs.rebuild }}
+        run: |
+          args=(-L --no-link --print-out-paths)
+          if [ "$REBUILD" = true ]; then args+=(--rebuild); fi
+          nix build "${args[@]}" ".#checks.x86_64-linux.$CHECK" | tee passed.txt
+      - name: Push the passing result to the binary cache
+        if: success()
+        env:
+          CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+        run: |
+          [ -n "$CACHIX_AUTH_TOKEN" ] || { echo "No CACHIX_AUTH_TOKEN; not pushing."; exit 0; }
+          [ ! -s passed.txt ] || cachix push thatbagu0nixlab < passed.txt
