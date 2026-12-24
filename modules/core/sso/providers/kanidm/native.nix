@@ -47,14 +47,15 @@ let
   package = pkgs.kanidm_1_10;
   stateDir = "/var/lib/kanidm-${instance}";
   tlsDir = "${stateDir}/tls";
-  # nixpkgs' own db_path is read-only (its own StateDirectory, "kanidm":
-  # /var/lib/kanidm/kanidm.db, unconditionally - never settable, even to
-  # its own default): left out here too, for the same default, kanidmd's
-  # own (every other value below is either fixed or the public host) -
-  # its own copy, next to nixpkgs' (services.kanidm.server.settings
-  # below), for this file's own offline calls (kanidmd, against the same
-  # database and certificate either way).
+  # nixpkgs' own db_path is read-only (always /var/lib/<dbStateDirectory>/
+  # kanidm.db - its own StateDirectory, never settable, even to its own
+  # default): left out of serverSettings (services.kanidm.server.settings,
+  # below - setting it there, even to this, is the same conflict), added
+  # back only in this file's own copy of the config (environment.etc,
+  # below), which still needs it (kanidmd itself refuses to start
+  # without one: "No db_path set in configuration").
   dbStateDirectory = "kanidm";
+  dbPath = "/var/lib/${dbStateDirectory}/kanidm.db";
   serverSettings = {
     version = "2";
     bindaddress = "127.0.0.1:${toString port}";
@@ -127,7 +128,7 @@ in
     ];
 
     environment.etc."kanidm-${instance}/server.toml".text = lib.concatStrings (
-      lib.mapAttrsToList (k: v: ''${k} = "${v}"${"\n"}'') serverSettings
+      lib.mapAttrsToList (k: v: ''${k} = "${v}"${"\n"}'') (serverSettings // { db_path = dbPath; })
     );
 
     systemd.services.kanidm-tls-cert = {
