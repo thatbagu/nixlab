@@ -161,19 +161,19 @@ in
   # The admin account's password: generated (the Secret
   # immich-admin-account, the value immich_admin_account_password).
   secrets.admin-account.password.generate = 24;
-  # tests/generate/catalog.nix's own generic VM test would pack this
-  # entry into its own bucket (its declared volumes alone, mostly
-  # librarySize below, are over its default capacity) and give that
-  # bucket's VM the most a runner can spare, capacityMi (its own memory
-  # minus what it keeps for the host running the test): still too little
-  # for PostgreSQL, Redis, the server and machine-learning all in one
-  # NixOS-image pod, on top of the rest of the cluster (seen in CI: that
-  # bucket alone either crashed outright or starved the runner it ran
-  # on for the better part of an hour before failing). Its own VM test
-  # instead (tests/vm/catalog-immich.nix): up through the gateway, and
-  # again after a restart, plus what it never does for any entry: an
-  # authenticated API call.
-  tests.vmGeneric = false;
+  # tests/generate/catalog.nix's own generic VM test packs entries by what
+  # they declare needing (tests.resources), never by their volumes
+  # (librarySize below, ~100Gi, is disk, not memory): PostgreSQL, Redis,
+  # the server and machine-learning, all in one NixOS-image pod, want more
+  # than a shared bucket's share, so its own declared need alone (over half
+  # a bucket's whole capacity) already puts it in a bucket of its own,
+  # with nothing else to starve or be starved by. Still covered by its own
+  # VM test too (tests/vm/catalog-immich.nix): what the generic one never
+  # does for any entry, an authenticated API call.
+  tests.resources = {
+    memoryMi = 8192;
+    cores = 2;
+  };
   settings = {
     librarySize = lib.mkOption {
       type = lib.types.str;

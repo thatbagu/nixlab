@@ -1,10 +1,16 @@
 # Catalog entries' cheap checks, and a generic VM test, derived from the
 # catalog itself (tests/generate): for every entry, that its NixOS module
 # (when it has one) renders with the app on; for entries with one, packed
-# by weight (each entry's declared volume sizes, or its own tests.vmWeight
-# override: no app named by hand here) into VM tests that each come up
+# by weight (each entry's own tests.resources.memoryMi, or a generic
+# default: no app named by hand here) into VM tests that each come up
 # through the gateway over HTTPS, survive a restart, and keep their data
-# across a runtime switch (native, Kubernetes).
+# across a runtime switch (native, Kubernetes). An entry whose declared
+# memory need is over half a bucket's own capacity, or that sets
+# tests.isolated = true, always gets a bucket of its own: never guessed at
+# from its volumes, which are disk, not memory (sizing a VM's memory off a
+# declared volume - Immich's library, nominally ~120Gi - starved the host
+# around it instead; those volumes still size the bucket's own disk,
+# sparse, so declaring them larger costs nothing real).
 #
 # Checks an existing hand-written one already covers every applicable entry
 # generically (catalog-parity, catalog-units, catalog-state,
@@ -15,8 +21,12 @@
 # This doesn't replace the hand-written per-app VM tests yet
 # (tests/vm/catalog*.nix): once the generic one proves itself in CI, those
 # go. Its preloaded images borrow what's already pinned for them
-# (pins/lock.json, through tests/vm/images.nix) rather than needing a group
-# of its own yet.
+# (pins/lock.json, through tests/vm/images.nix, tests/vm/preloads.nix)
+# rather than needing a group of its own yet; an entry whose own Kubernetes
+# side pulls a real image (not a NixOS image, built locally) needs its own
+# "vm-catalog-<name>" preload group there, the same one its own dedicated
+# test would (tests/vm/preloads.nix), or it's left trying to pull it with
+# no internet (ImagePullBackOff).
 {
   lib,
   pkgs,
@@ -111,12 +121,13 @@ let
   # (not the platform's modules, signal-proxy and telegram-proxy, which
   # have no data and aren't placed by the catalog's own runtime switch). An
   # entry can opt out with tests.vmGeneric = false (a reason in a comment
-  # next to it), the only per-app exception this generator reads.
+  # next to it); tests.resources and tests.isolated (below) are its other
+  # two per-app exceptions this generator reads.
   appEntries = lib.filterAttrs (_: e: e ? native) nixlabEntries;
   vmEntries = lib.filterAttrs (_: e: e.tests.vmGeneric or true) appEntries;
 
-  # A volume's size ("1Gi", "512Mi", ...) in MiB; an unparseable one counts
-  # as 1Gi rather than failing the generator.
+  # A size ("1Gi", "512Mi", ...) in MiB; an unparseable one counts as 1Gi
+  # rather than failing the generator.
   sizeToMi =
     s:
     let
@@ -136,32 +147,44 @@ let
       else
         1;
 
-  # An entry's weight for packing: its own tests.vmWeight (MiB), when its
-  # declared volumes don't say enough on their own (e.g. a small claim next
-  # to a heavy image); otherwise every volume's declared size, summed.
-  weightOf =
-    name:
-    let
-      e = appEntries.${name};
-      override = e.tests.vmWeight or null;
-    in
-    if override != null then
-      override
-    else
-      lib.foldl' (total: v: total + sizeToMi v.size) 0 (
-        lib.attrValues (
-          volumesOf name {
-            host = null;
-            node = null;
-            runtime = "native";
-            proxies = [ ];
-          }
-        )
-      );
+  # An entry's own runtime needs (tests.resources), for packing and for its
+  # bucket's VM: a generic default (memoryMi: a plain container's own
+  # share, nothing like a database or a model loaded in RAM; cores: the
+  # whole runner, until an entry says it needs less) when it doesn't say,
+  # never guessed at from what it declares elsewhere (its volumes: disk,
+  # summed separately below, only for the bucket's own disk size).
+  resourcesOf = name: appEntries.${name}.tests.resources or { };
+  memoryMiOf = name: (resourcesOf name).memoryMi or 1024;
+  coresOf = name: (resourcesOf name).cores or runner.cores;
 
-  # First-fit-decreasing bin packing: heaviest entries first, each into the
-  # first VM test with room, else a new one. Deterministic (no state kept
-  # between runs): the same entries always pack the same way.
+  # Whether an entry always gets a bucket of its own: its own declared need
+  # already over half a bucket's whole capacity (nothing else could join it
+  # without risking the same starving this replaces), or it says so itself
+  # (tests.isolated = true: e.g. one entry's startup cost alone, not its
+  # steady memory, contending badly enough with a co-tenant's own health
+  # check to fail it).
+  isolatedOf = name: memoryMiOf name > capacityMi / 2 || (appEntries.${name}.tests.isolated or false);
+
+  # Every volume an entry declares, summed (MiB): disk only (the bucket's
+  # own persisted disk, below), never memory (an entry's own tests.vmWeight
+  # used to size memory from this too; replaced by tests.resources above).
+  volumesMiOf =
+    name:
+    lib.foldl' (total: v: total + sizeToMi v.size) 0 (
+      lib.attrValues (
+        volumesOf name {
+          host = null;
+          node = null;
+          runtime = "native";
+          proxies = [ ];
+        }
+      )
+    );
+
+  # First-fit-decreasing bin packing over non-isolated entries: heaviest
+  # (memoryMiOf) first, each into the first VM test with room, else a new
+  # one. Deterministic (no state kept between runs): the same entries
+  # always pack the same way.
   placeInto =
     name: w: buckets:
     if buckets == [ ] then
@@ -189,15 +212,25 @@ let
         ++ rest
       else
         [ b ] ++ placeInto name w rest;
-  sortedNames = lib.sort (
-    a: b:
-    let
-      wa = weightOf a;
-      wb = weightOf b;
-    in
-    if wa != wb then wa > wb else a < b
-  ) (lib.attrNames vmEntries);
-  packed = lib.foldl' (buckets: name: placeInto name (weightOf name) buckets) [ ] sortedNames;
+  byWeightThenName =
+    names:
+    lib.sort (
+      a: b:
+      let
+        wa = memoryMiOf a;
+        wb = memoryMiOf b;
+      in
+      if wa != wb then wa > wb else a < b
+    ) names;
+  sortedNames = byWeightThenName (lib.attrNames vmEntries);
+  isolatedNames = lib.filter isolatedOf sortedNames;
+  packableNames = lib.filter (n: !isolatedOf n) sortedNames;
+  packed =
+    map (name: {
+      members = [ name ];
+      total = memoryMiOf name;
+    }) isolatedNames
+    ++ lib.foldl' (buckets: name: placeInto name (memoryMiOf name) buckets) [ ] packableNames;
 
   # Nothing it isn't (an entry without a Kubernetes side of its own, or
   # one whose side is opt-in and not asked for, runs on Kubernetes as a
@@ -333,18 +366,23 @@ let
   # through the gateway over HTTPS, surviving a restart (natively), then
   # switched to Kubernetes with the data it made natively (the marker file
   # in its volume, through nixlab's handover). Its VM's memory scales with
-  # total (the bucket's own packed weight, weightOf summed): a floor for
+  # total (the bucket's own packed weight, memoryMiOf summed): a floor for
   # the platform around every bucket (the gateway, cert-manager, the rest
-  # of the cluster) plus what its members themselves declared, never past
-  # capacityMi (a heavy entry alone gets the most a runner can spare
-  # rather than starving the host around it: the bug this replaces, seen
-  # in CI; an entry too heavy even for that on its own, like Immich's
-  # declared library volume, opts out instead, catalog/immich.nix's own
-  # vmGeneric = false).
+  # of the cluster) plus what its members themselves declared to need
+  # (tests.resources), never past capacityMi (a heavy entry alone gets the
+  # most a runner can spare rather than starving the host around it: the
+  # bug this replaces, seen in CI). Its disk (persisted, where k3s and
+  # every member's data live) scales the same way from what its members
+  # declared instead (their volumes, volumesMiOf: disk, not memory), with
+  # its own floor; sparse, so a generous size there costs nothing real.
+  # Its cores are every member's own declared need, summed, same cap.
   vmCheckFor =
     members: total:
     let
       vmMemoryMi = lib.min capacityMi (4096 + total);
+      diskTotal = lib.foldl' (acc: m: acc + volumesMiOf m) 0 members;
+      vmPersistMi = lib.max 16384 (4096 + diskTotal);
+      vmCores = lib.min runner.cores (lib.foldl' (acc: m: acc + coresOf m) 0 members);
       labFor =
         runtime:
         mkVmLab {
@@ -422,13 +460,16 @@ let
           imports = [
             (vmNode labs.native "tmaster" {
               memory = vmMemoryMi;
-              inherit (runner) cores;
+              cores = vmCores;
               diskSize = 8192;
               # /persist (not the root disk) holds k3s' own datastore and
               # imported images: more than one member's images and a
               # runtime switch filled 8192 before (DiskPressure), as
-              # tests/vm/catalog-nextcloud-chart.nix found too.
-              persist = 16384;
+              # tests/vm/catalog-nextcloud-chart.nix found too; vmPersistMi
+              # grows past its own floor for members with real data to
+              # carry over (volumesMiOf), sparse so declaring it costs
+              # nothing that isn't actually written.
+              persist = vmPersistMi;
               images = preloaded;
             })
             (alsoSystem {
