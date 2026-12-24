@@ -54,6 +54,7 @@
 - [Understand It](./understand.md)
   - [Choosing the Core](./choices.md)
   - [Architecture](./architecture.md)
+  - [Architecture Direction](./architecture-direction.md)
   - [Platform Services](./services.md)
   - [Managing Secrets](./secrets.md)
   - [Updates](./updates.md)

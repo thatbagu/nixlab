@@ -54,6 +54,7 @@ let
         catalogDirs = [ ../../catalog ];
       };
       catalog = nixlab.catalog.entries;
+      influences = import ../../lib/credits-influences.nix;
     }
   );
 in
