@@ -13,7 +13,7 @@
 # Every implementation provides (a test checks each does):
 #   name        what it's called in messages
 #   enable      derived -> whether this runtime's gateway runs
-#   routes      { derived, nixidy, userVars } -> the routes, one per host:
+#   routes      { derived, nixidy, userVars, net } -> the routes, one per host:
 #               [{ host; app; exposure; vpnGroups; responseHeaders; auth;
 #               setting; platform; upstream; target; }] (upstream, logical:
 #               { app; port; }, the Service's or the native app's; target:
@@ -29,7 +29,7 @@
 #   tls         derived -> whether it serves HTTPS
 #   edge        derived -> whether the edge proxy (SNI routing, edge.tcp)
 #               runs in front of it (Kubernetes only)
-#   rules       { derived, nixidy, userVars } -> route -> its rules
+#   rules       { derived, nixidy, userVars, net } -> route -> its rules
 #               (rules.nix normalize, each backend with `target`: where
 #               this runtime proxies it to), or null for one plain rule
 #               (rules.nix plain): routeRules, Kubernetes' as the
@@ -141,18 +141,44 @@ rec {
       derived,
       nixidy,
       userVars ? null,
+      # net (nixlab.net, at its real call sites): this loads before nixlab
+      # is built (lib/default.nix core), so it can't reach lib/ itself
+      # (tests/unit/repo.nix no-cross-imports). Only kubernetes.nix's
+      # `routes` and `rules` read it (a route's Service target), so a
+      # caller that never looks at `target` (or runs native only) needs
+      # none.
+      net ? null,
     }:
     let
       impl = selected derived;
       lan = lanSources (runtimeOf derived) derived;
-      routes = map (
-        r:
-        r
-        // {
-          sources = sourcesOf { inherit derived lan; } r;
-          rules = impl.rules { inherit derived nixidy userVars; } r;
-        }
-      ) (impl.routes { inherit derived nixidy userVars; });
+      routes =
+        map
+          (
+            r:
+            r
+            // {
+              sources = sourcesOf { inherit derived lan; } r;
+              rules = impl.rules {
+                inherit
+                  derived
+                  nixidy
+                  userVars
+                  net
+                  ;
+              } r;
+            }
+          )
+          (
+            impl.routes {
+              inherit
+                derived
+                nixidy
+                userVars
+                net
+                ;
+            }
+          );
       tls = impl.tls derived;
       publicHosts = hostsAt [ "public" ] routes;
       # The app routes behind the login (not nixlab's own pages, whose

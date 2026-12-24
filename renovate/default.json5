@@ -142,14 +142,6 @@
       labels: ["major"],
     },
     {
-      // A new PostgreSQL major can't read the old one's data directory: the
-      // database pod crash-loops until someone runs pg_upgrade. Never proposed;
-      // moving to one is a migration (dump, then restore into the new major).
-      matchPackageNames: ["docker.io/library/postgres"],
-      matchUpdateTypes: ["major"],
-      enabled: false,
-    },
-    {
       // A new release (pins/default.nix's releases) waits for you, as with
       // `nix run .#update`: whatever uses it must support the new version.
       // Only in its major version, as there: a new major one is a change

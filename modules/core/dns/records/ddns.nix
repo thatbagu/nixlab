@@ -15,6 +15,7 @@ let
   gateway = nixlab.core.gateway.for {
     derived = vars;
     nixidy = config;
+    inherit (nixlab) net;
   };
   inherit (gateway.ddns) records;
 

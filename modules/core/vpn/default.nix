@@ -134,6 +134,10 @@ rec {
       derived,
       nixidy,
       userVars ? null,
+      # net (nixlab.net, at its real call sites): only a VPN-only route's
+      # Service target (core/gateway/kubernetes.nix's `target`) reads it,
+      # through `sites` below.
+      net ? null,
     }:
     let
       impl = selected derived;
@@ -203,7 +207,14 @@ rec {
         ) users
       );
       sites = map (s: s // { sources = derived.exposure.vpnSources s.vpnGroups; }) (
-        impl.sites { inherit derived nixidy userVars; }
+        impl.sites {
+          inherit
+            derived
+            nixidy
+            userVars
+            net
+            ;
+        }
       );
       sso = {
         enable = impl.sso derived;

@@ -28,7 +28,10 @@
 
 let
   coreGateway = import ../../modules/core/gateway { inherit lib; };
-  gwOf = lab: coreGateway.for (coreInputs lab);
+  # net (nixlab.net, at its real call sites): tests/ aren't scanned by
+  # no-cross-imports, so this is the direct import.
+  net = import ../../lib/network/net.nix { inherit lib; };
+  gwOf = lab: coreGateway.for (coreInputs lab // { inherit net; });
   derivedOf = lab: lab.vars._nixlab.derived;
 
   # What each runtime renders.
@@ -507,7 +510,12 @@ let
               m:
               m.metadata.name == "nixlab-auth"
               && m.metadata.namespace == o.metadata.namespace
-              && m.spec.forwardAuth.address == "http://oauth2-proxy.auth.svc.cluster.local/"
+              &&
+                m.spec.forwardAuth.address == net.serviceUrl {
+                  name = "oauth2-proxy";
+                  namespace = "auth";
+                  path = "/";
+                }
             ) (middlewares lab)
           ) routes
           &&
@@ -743,7 +751,11 @@ in
       )
       (is
         (
-          (routeOf exposure (host "vault")).target == "http://vault.vault.svc.cluster.local:80"
+          (routeOf exposure (host "vault")).target == net.serviceUrl {
+            name = "vault";
+            namespace = "vault";
+            port = 80;
+          }
           && (routeOf gwPair (host "vault")).target == "127.0.0.1:8093"
           && (routeOf gwPair (host "echo")).target == "192.168.1.11:8081"
         )
@@ -806,8 +818,16 @@ in
             ]
           &&
             map (b: b.target) (lib.elemAt k.rules 1).backends == [
-              "http://routed.routed.svc.cluster.local:80"
-              "http://other.routed.svc.cluster.local:80"
+              (net.serviceUrl {
+                name = "routed";
+                namespace = "routed";
+                port = 80;
+              })
+              (net.serviceUrl {
+                name = "other";
+                namespace = "routed";
+                port = 80;
+              })
             ]
           && lib.all (r: r.rules == null) (
             lib.filter (r: r.host != routedHost) (gwPair.routes ++ (gwOf gw.kube).routes)

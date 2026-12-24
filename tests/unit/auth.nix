@@ -16,6 +16,9 @@
   # Logging in to apps: oauth2-proxy and a forward-auth middleware per app.
   auth =
     let
+      # net (nixlab.net, at its real call sites): tests/ aren't scanned by
+      # no-cross-imports, so this is the direct import.
+      net = import ../../lib/network/net.nix { inherit lib; };
       env = labs.auth.nixidyEnv.config;
       obj = app: kind: lib.findFirst (o: o.kind == kind) null env.applications.${app}.objects;
       rule = app: lib.head (obj app "HTTPRoute").spec.rules;
@@ -99,8 +102,11 @@
       (is (
         (obj "private" "Middleware").metadata.namespace == "private"
         &&
-          (obj "private" "Middleware").spec.forwardAuth.address
-          == "http://oauth2-proxy.auth.svc.cluster.local/"
+          (obj "private" "Middleware").spec.forwardAuth.address == net.serviceUrl {
+            name = "oauth2-proxy";
+            namespace = "auth";
+            path = "/";
+          }
       ) "its middleware, in its namespace, asks oauth2-proxy")
       (is (
         proxyEnv.OAUTH2_PROXY_PROVIDER == "github"

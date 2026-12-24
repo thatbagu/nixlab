@@ -61,6 +61,18 @@
       matchUpdateTypes: ["minor", "patch"],
     },
     {
+      groupName: "catalog/navidrome",
+      groupSlug: "catalog-navidrome",
+      matchDepNames: ["docker.io/deluan/navidrome"],
+    },
+    {
+      groupName: "catalog/navidrome new versions",
+      groupSlug: "catalog-navidrome-new-versions",
+      matchDatasources: ["docker"],
+      matchDepNames: ["docker.io/deluan/navidrome"],
+      matchUpdateTypes: ["minor", "patch"],
+    },
+    {
       groupName: "catalog/nextcloud",
       groupSlug: "catalog-nextcloud",
       matchDepNames: ["docker.io/library/nextcloud", "nextcloud"],
@@ -342,7 +354,7 @@
       matchUpdateTypes: ["minor", "patch"],
     },
     {
-      matchDepNames: ["code.forgejo.org/forgejo/forgejo", "docker.io/library/nextcloud", "docker.io/vaultwarden/server", "ghcr.io/home-assistant/home-assistant", "ghcr.io/immich-app/immich-server"],
+      matchDepNames: ["code.forgejo.org/forgejo/forgejo", "docker.io/deluan/navidrome", "docker.io/library/nextcloud", "docker.io/vaultwarden/server", "ghcr.io/home-assistant/home-assistant", "ghcr.io/immich-app/immich-machine-learning", "ghcr.io/immich-app/immich-server", "ghcr.io/immich-app/postgres"],
       matchUpdateTypes: ["major", "minor", "patch"],
       enabled: false,
     },
@@ -350,6 +362,11 @@
       matchDepNames: ["docker.io/jellyfin/jellyfin", "docker.io/louislam/uptime-kuma"],
       matchUpdateTypes: ["minor", "patch"],
       automerge: true,
+    },
+    {
+      matchDepNames: ["docker.io/library/postgres", "ghcr.io/immich-app/postgres"],
+      matchUpdateTypes: ["major"],
+      enabled: false,
     },
     {
       groupName: "weekly digests",

@@ -182,6 +182,19 @@
       testImages.alpine
     ];
   };
+  # Navidrome from its image, the same way: without this, the generic
+  # catalog VM test's Kubernetes side can't pull it either (its VMs have
+  # no internet).
+  vm-catalog-navidrome = {
+    lab = labs.app-backups-vm;
+    apps = [
+      "snapshot-controller"
+      "volsync"
+    ];
+    extraImages = [
+      images.navidrome
+    ];
+  };
   # Forgejo from its chart, the same way (its own image: the same one the
   # chart renders, pins/default.nix).
   vm-catalog-forgejo = {

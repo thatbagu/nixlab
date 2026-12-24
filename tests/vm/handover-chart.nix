@@ -33,6 +33,9 @@
 
 let
   inherit (pkgs) lib;
+  # net (nixlab.net, at its real call sites): tests/ aren't scanned by
+  # no-cross-imports, so this is the direct import.
+  net = import ../../lib/network/net.nix { inherit lib; };
   # Where its hooks leave their lines: natively a file on the node, on
   # Kubernetes one in the claim, beside its data (its subPath, app/).
   nodeLog = "/var/lib/nixlab-hook-test.log";
@@ -88,7 +91,12 @@ let
               retire.running = ''
                 case $SIDE in
                   native) url=http://127.0.0.1:8081/ ;;
-                  *) url=http://notes.notes.svc.cluster.local/ ;;
+                  *) url=${
+                    net.serviceUrl {
+                      name = "notes";
+                      namespace = "notes";
+                    }
+                  }/ ;;
                 esac
                 up=no
                 # On Kubernetes: a brand-new pod's address can take a few

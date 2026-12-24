@@ -18,7 +18,72 @@ tools/ci/drv-proof.sh compare <base.txt> <head.txt> [allowlisted-check ...]
   drvPath differs and isn't allowlisted, exists on only one side, or
   errors on one side but not the other. Prints counts and the differing
   checks; also appends a summary to $GITHUB_STEP_SUMMARY if it's set.
+tools/ci/drv-proof.sh allowlist <flakeref> <outfile>
+  Writes one check name per line (empty file if none): every check of
+  <flakeref>#checks.x86_64-linux whose passthru.wholeTree is true (set by
+  tests/lib.nix's markWholeTree, on a check that reads the whole
+  repository tree, e.g. lib.cleanSource of the root). These are the ones
+  `compare` allowlists by default: a pure-move refactor legitimately
+  changes their drvPath, since the tree's own hash changes even though
+  none of them behaves differently. One `nix eval`; nothing is built.
+tools/ci/drv-proof.sh follow-leaves <base.drv> <head.drv> <max-depth> <max-bytes>
+  Used by .github/workflows/drv-proof.yml's explain job. A check that
+  wraps another derivation's path as plain text (e.g. a systemd unit's
+  env var holding a nixos-system .drv path) makes nix-diff stop at "The
+  environments do not match" without following it, since a path inside a
+  string isn't an input derivation nix-diff can walk. This re-runs
+  nix-diff itself, scans its (word-oriented) output for ←base.drv←→head.drv→
+  pairs embedded in text, and recurses into each pair found, up to
+  <max-depth> hops, capping each nix-diff call's output at <max-bytes>.
+  Prints one "<base.drv>\t<head.drv>\n" line per distinct leaf pair
+  reached (a pair with no further embedded pair, or at the depth cap).
 EOF
+}
+
+# Word-oriented nix-diff wraps a removed value in ←…← and an added one in
+# →…→ with nothing between them when the two differ as a single word (a
+# whole store path has no internal word boundary nix-diff's word-mode
+# splits on), so a differing pair of embedded .drv paths always renders as
+# "←oldpath←→newpath→" verbatim. That's what this pattern follows.
+EMBEDDED_PAIR_RE='←(/nix/store/[0-9a-df-np-sv-z]{32}-[^←]*\.drv)←→(/nix/store/[0-9a-df-np-sv-z]{32}-[^→]*\.drv)→'
+
+cmd_follow_leaves() {
+  local base=$1 head=$2 max_depth=$3 max_bytes=$4
+  local -a queue=("$base|$head|0")
+  local -A seen=()
+  local -a leaves=()
+  local i=0
+  # Grows the queue in place (classic BFS-over-an-array trick); capped so
+  # a pathological fan-out can't make this run away.
+  while [ "$i" -lt "${#queue[@]}" ] && [ "$i" -lt 60 ]; do
+    local item=${queue[$i]}
+    i=$((i + 1))
+    local b=${item%%|*} rest=${item#*|}
+    local h=${rest%%|*} d=${rest#*|}
+    [ -n "${seen[$b|$h]:-}" ] && continue
+    seen[$b|$h]=1
+    if [ "$d" -ge "$max_depth" ] || [ "${#queue[@]}" -ge 60 ]; then
+      leaves+=("$b|$h")
+      continue
+    fi
+    local out
+    out=$(nix run nixpkgs#nix-diff -- "$b" "$h" 2>&1 | head -c "$max_bytes")
+    local -a pairs=()
+    mapfile -t pairs < <(printf '%s' "$out" | grep -oE "$EMBEDDED_PAIR_RE" | sort -u)
+    if [ "${#pairs[@]}" -eq 0 ]; then
+      leaves+=("$b|$h")
+      continue
+    fi
+    local p nb nh
+    for p in "${pairs[@]}"; do
+      nb=$(printf '%s' "$p" | sed -E 's/^←(.*)←→.*→$/\1/')
+      nh=$(printf '%s' "$p" | sed -E 's/^←.*←→(.*)→$/\1/')
+      queue+=("$nb|$nh|$((d + 1))")
+    done
+  done
+  printf '%s\n' "${leaves[@]}" | sort -u | while IFS='|' read -r lb lh; do
+    [ -n "$lb" ] && printf '%s\t%s\n' "$lb" "$lh"
+  done
 }
 
 # "<check>\t<drvPath|ERROR>" for <names...> of <ref>#checks.x86_64-linux.
@@ -55,6 +120,13 @@ cmd_list() {
     i=$((i + 8))
   done
   echo "done $n checks" >&2
+}
+
+cmd_allowlist() {
+  local ref=$1 out=$2
+  nix eval --json "$ref#checks.x86_64-linux" --apply \
+    'checks: builtins.filter (n: (builtins.getAttr n checks).wholeTree or false) (builtins.attrNames checks)' \
+    | jq -r '.[]' > "$out"
 }
 
 cmd_compare() {
@@ -138,16 +210,24 @@ main() {
       shift
       cmd_list "$@"
       ;;
+    allowlist)
+      shift
+      cmd_allowlist "$@"
+      ;;
     compare)
       shift
       cmd_compare "$@"
+      ;;
+    follow-leaves)
+      shift
+      cmd_follow_leaves "$@"
       ;;
     -h | --help | "")
       usage
       exit 0
       ;;
     *)
-      echo "drv-proof: unknown command $1 (list, compare)" >&2
+      echo "drv-proof: unknown command $1 (list, allowlist, compare, follow-leaves)" >&2
       exit 2
       ;;
   esac

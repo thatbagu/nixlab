@@ -1,6 +1,8 @@
 # Architecture
 
 > **The short version** is [How It Works](./how-it-works.md). This page is the full picture.
+>
+> **Where nixlab is heading** is [Architecture Direction](./architecture-direction.md).
 
 ## Cluster topology
 
@@ -233,7 +235,7 @@ Where nixlab offers alternatives, each one implements the same small interface i
 | GitOps engine | `gitops.engine` | `modules/k8s/backends/gitops/<engine>/` | its controller app, what protects objects from deletion, the master's bootstrap, its removal (switching engines), its CLI, its metrics, its alerts' prefix, where it reads the age key |
 | Network stack | `network.stack` | `modules/k8s/backends/network/stacks/<stack>/` | k3s components it replaces, extra k3s flags, the app the master installs first, firewall ports and interfaces, a LoadBalancer Service at a fixed address |
 
-The gateway (`ingress.implementation`: Traefik or Cilium's) is two cases in `modules/k8s/platform/core/gateway.nix` instead.
+The gateway (`ingress.implementation`: Traefik or Cilium's) is two plain functions, `modules/core/gateway/providers/{traefik,cilium}/`, merged by `modules/k8s/platform/core/gateway.nix` with `lib.mkMerge` instead of a second `imports` list (which could reorder a list-typed option between them); `ingress.implementation` itself is still a hand-typed enum, not yet derived from the folder.
 
 `ingress.implementation` can be switched on a running cluster. The Gateway (protected from deletion) moves to the new class with its certificates, the old implementation's app goes, and the master frees the address Cilium's Service held (`nixlab-gateway-handover`). With Cilium, NixOS' reverse-path filter is off, because it dropped the traffic of Cilium's proxy to the pods. This is VM-tested both ways (`vm-gateway-switch`).
 

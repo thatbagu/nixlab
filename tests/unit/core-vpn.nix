@@ -22,7 +22,10 @@
 let
   coreVpn = import ../../modules/core/vpn { inherit lib; };
   coreDns = import ../../modules/core/dns { inherit lib; };
-  vpnOf = lab: coreVpn.for (coreInputs lab);
+  # net (nixlab.net, at its real call sites): tests/ aren't scanned by
+  # no-cross-imports, so this is the direct import.
+  net = import ../../lib/network/net.nix { inherit lib; };
+  vpnOf = lab: coreVpn.for (coreInputs lab // { inherit net; });
   dnsOf = lab: coreDns.for (coreInputs lab);
   # nixlab's own VPN-only pages (Longhorn's UI without single sign-on):
   # Kubernetes only.
@@ -322,8 +325,11 @@ in
           ]
           && (lib.head users.sites).upstream == "127.0.0.1:8090"
           &&
-            (lib.head (ownSites usersKube (vpnOf usersKube))).upstream
-            == "http://vault.vault.svc.cluster.local:80"
+            (lib.head (ownSites usersKube (vpnOf usersKube))).upstream == net.serviceUrl {
+              name = "vault";
+              namespace = "vault";
+              port = 80;
+            }
         )
         "a VPN-only site: its host, who it lets in (the family group's bob), where each runtime proxies to"
       )
