@@ -398,7 +398,7 @@ in
                 intent=$(jq -n --arg t "$token" '$t')
                 resp=$(curl -sk -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
                 session=$(echo "$resp" | jq -c '.[0]')
-                body=$(jq -n --arg pw "$PASSWORD_${envName id}" --argjson st "$session" '[{"Password": $pw}, $st]')
+                body=$(jq -n --arg pw "$PASSWORD_${envName id}" --argjson st "$session" '[{"password": $pw}, $st]')
                 curl -sk -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update >/dev/null
                 curl -sk -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit >/dev/null
               '') identities}
