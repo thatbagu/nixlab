@@ -77,180 +77,182 @@ let
   '';
 in
 {
-  scaffold = testLib.mkSandboxTest {
-    name = "scaffold";
-    runtimeInputs = [
-      library.new
-      library.update
-      pkgs.nix
-      pkgs.nixfmt
-      pkgs.jq
-      pkgs.gawk
-      pkgs.diffutils
-    ];
-    setup = ''
-      cp -r ${lib.cleanSource ../../.} repo && chmod -R u+w repo && cd repo
-      export NIX_CONFIG='experimental-features = nix-command'
-      # refuses <message> <command>...: it fails, saying that.
-      refuses() {
-        local msg=$1; shift
-        if "$@" >../err 2>&1; then echo "it didn't refuse: $*"; return 1; fi
-        grep -qF -- "$msg" ../err || { echo "not said: $msg"; cat ../err; return 1; }
-      }
-    '';
-    steps = [
-      {
-        desc = "catalog-app writes catalog/<name>.nix, formatted";
-        succeed = ''
-          nixlab-new catalog-app foo-bar > ../out
-          grep -qF 'catalog/foo-bar.nix' ../out
-          nixfmt --check catalog/foo-bar.nix
-          grep -qF 'image = images.foo-bar;' catalog/foo-bar.nix
-        '';
-      }
-      {
-        desc = "catalog-app: its image's stub in pins/default.nix, still in its one layout";
-        succeed = ''
-          grep -qF 'foo-bar = "TODO-registry/foo-bar:TAG@sha256:TODO";' pins/default.nix
-          ${pinsLayout}
-        '';
-      }
-      {
-        desc = "catalog-app: a CHANGELOG line under Unreleased, New, and a place in vm-catalog-1";
-        succeed = ''
-          ${changelogHas "**foo-bar in the catalog**"}
-          awk '/^  vm-catalog-1 = /{ g = 1 } g && /^  };/{ exit } g' tests/vm/default.nix | grep -qF '"foo-bar"'
-          nixfmt --check tests/vm/default.nix
-        '';
-      }
-      {
-        desc = "catalog-app: the build refuses the entry, naming each field left";
-        succeed = ''
-          refuses 'catalog/foo-bar.nix: fill in port, volumes, meta.category, meta.description' ${nixEval "nl.catalog.entries.foo-bar.meta"}
-          grep -qF 'kubernetes, parity (see docs/catalog-entries.md)' ../err
-        '';
-      }
-      {
-        desc = "catalog-app: and its image's stub, saying how to fill it in";
-        succeed = ''
-          refuses 'pins/default.nix: images.foo-bar: fill in its image, as "registry/repository:tag@sha256:<digest>"' ${nixEval "nl.images.foo-bar"}
-        '';
-      }
-      {
-        desc = "catalog-app: a field still its placeholder is refused too, with no TODO line left";
-        succeed = ''
-          cp catalog/foo-bar.nix ../entry
-          sed -i '/# TODO(new):/d' catalog/foo-bar.nix
-          refuses 'catalog/foo-bar.nix: fill in meta.category, meta.description, meta.homepage (see' ${nixEval "nl.catalog.entries.foo-bar.meta"}
-          cp ../entry catalog/foo-bar.nix
-        '';
-      }
-      {
-        desc = "catalog-app: filled in, it evaluates: an image on Kubernetes, both runtimes, its pin";
-        succeed = ''
-          sed -i '/# TODO(new):/d; s/"TODO"/"Filled in"/' catalog/foo-bar.nix
-          ${pinImage "foo-bar"}
-          ${pinsLayout}
-          out=$(${nixEval ''
-            [
-              nl.catalog.kinds.foo-bar
-              (nl.catalog.runtimesOf nl.catalog.entries.foo-bar)
-              nl.catalog.entries.foo-bar.meta.category
-              nl.images.foo-bar
-            ]''})
-          [ "$out" = '["image",["native","kubernetes"],"Filled in","docker.io/library/foo-bar:1@${digest}"]' ]
-        '';
-      }
-      {
-        desc = "platform-service writes its module, imported in the render, formatted";
-        succeed = ''
-          nixlab-new platform-service my-svc --area core > ../out
-          nixfmt --check modules/k8s/platform/core/my-svc.nix modules/k8s/nixidy.nix
-          grep -qF 'config = lib.mkIf vars.features.mySvc' modules/k8s/platform/core/my-svc.nix
-          grep -qF 'image = nixlab.images.my-svc;' modules/k8s/platform/core/my-svc.nix
-          grep -qxF '    ./platform/core/my-svc.nix' modules/k8s/nixidy.nix
-        '';
-      }
-      {
-        desc = "platform-service: its switch (options.nix, its docs page, vars.features), its pin's stub, its CHANGELOG line";
-        succeed = ''
-          nixfmt --check modules/vars/options.nix modules/vars/derived/features.nix modules/vars/doc.nix
-          grep -qE '^    mySvc = section ' modules/vars/options.nix
-          grep -qxF '        "mySvc"' modules/vars/doc.nix
-          grep -qF 'mySvc = bool ' modules/vars/derived/features.nix
-          grep -qF 'mySvc = config.mySvc.enable;' modules/vars/derived/features.nix
-          grep -qF 'my-svc = "TODO-registry/my-svc:TAG@sha256:TODO";' pins/default.nix
-          ${pinsLayout}
-          ${changelogHas "**my-svc, a platform service**"}
-        '';
-      }
-      {
-        desc = "platform-service: the render refuses it and its switch, naming each field left";
-        succeed = ''
-          refuses 'modules/k8s/platform/core/my-svc.nix: fill in description, port, exposure, resources (see docs/developing.md' ${nixEval "lib.all (i: i != null) ${renderImports}"}
-          grep -qF 'modules/vars/options.nix: fill in mySvc (see' ../err
-        '';
-      }
-      {
-        desc = "platform-service: filled in, the render takes it, its switch is off by default, and on it deploys";
-        succeed = ''
-          sed -i '/# TODO(new):/d' modules/k8s/platform/core/my-svc.nix modules/vars/options.nix
-          ${pinImage "my-svc"}
-          out=$(${nixEval ''
-            let
-              on = typedWith { mySvc.enable = true; };
-              module = import ./modules/k8s/platform/core/my-svc.nix {
-                inherit lib;
-                vars = on._nixlab.derived;
-                nixlab = import ./lib {
+  scaffold = testLib.markWholeTree (
+    testLib.mkSandboxTest {
+      name = "scaffold";
+      runtimeInputs = [
+        library.new
+        library.update
+        pkgs.nix
+        pkgs.nixfmt
+        pkgs.jq
+        pkgs.gawk
+        pkgs.diffutils
+      ];
+      setup = ''
+        cp -r ${lib.cleanSource ../../.} repo && chmod -R u+w repo && cd repo
+        export NIX_CONFIG='experimental-features = nix-command'
+        # refuses <message> <command>...: it fails, saying that.
+        refuses() {
+          local msg=$1; shift
+          if "$@" >../err 2>&1; then echo "it didn't refuse: $*"; return 1; fi
+          grep -qF -- "$msg" ../err || { echo "not said: $msg"; cat ../err; return 1; }
+        }
+      '';
+      steps = [
+        {
+          desc = "catalog-app writes catalog/<name>.nix, formatted";
+          succeed = ''
+            nixlab-new catalog-app foo-bar > ../out
+            grep -qF 'catalog/foo-bar.nix' ../out
+            nixfmt --check catalog/foo-bar.nix
+            grep -qF 'image = images.foo-bar;' catalog/foo-bar.nix
+          '';
+        }
+        {
+          desc = "catalog-app: its image's stub in pins/default.nix, still in its one layout";
+          succeed = ''
+            grep -qF 'foo-bar = "TODO-registry/foo-bar:TAG@sha256:TODO";' pins/default.nix
+            ${pinsLayout}
+          '';
+        }
+        {
+          desc = "catalog-app: a CHANGELOG line under Unreleased, New, and a place in vm-catalog-1";
+          succeed = ''
+            ${changelogHas "**foo-bar in the catalog**"}
+            awk '/^  vm-catalog-1 = /{ g = 1 } g && /^  };/{ exit } g' tests/vm/default.nix | grep -qF '"foo-bar"'
+            nixfmt --check tests/vm/default.nix
+          '';
+        }
+        {
+          desc = "catalog-app: the build refuses the entry, naming each field left";
+          succeed = ''
+            refuses 'catalog/foo-bar.nix: fill in port, volumes, meta.category, meta.description' ${nixEval "nl.catalog.entries.foo-bar.meta"}
+            grep -qF 'kubernetes, parity (see docs/catalog-entries.md)' ../err
+          '';
+        }
+        {
+          desc = "catalog-app: and its image's stub, saying how to fill it in";
+          succeed = ''
+            refuses 'pins/default.nix: images.foo-bar: fill in its image, as "registry/repository:tag@sha256:<digest>"' ${nixEval "nl.images.foo-bar"}
+          '';
+        }
+        {
+          desc = "catalog-app: a field still its placeholder is refused too, with no TODO line left";
+          succeed = ''
+            cp catalog/foo-bar.nix ../entry
+            sed -i '/# TODO(new):/d' catalog/foo-bar.nix
+            refuses 'catalog/foo-bar.nix: fill in meta.category, meta.description, meta.homepage (see' ${nixEval "nl.catalog.entries.foo-bar.meta"}
+            cp ../entry catalog/foo-bar.nix
+          '';
+        }
+        {
+          desc = "catalog-app: filled in, it evaluates: an image on Kubernetes, both runtimes, its pin";
+          succeed = ''
+            sed -i '/# TODO(new):/d; s/"TODO"/"Filled in"/' catalog/foo-bar.nix
+            ${pinImage "foo-bar"}
+            ${pinsLayout}
+            out=$(${nixEval ''
+              [
+                nl.catalog.kinds.foo-bar
+                (nl.catalog.runtimesOf nl.catalog.entries.foo-bar)
+                nl.catalog.entries.foo-bar.meta.category
+                nl.images.foo-bar
+              ]''})
+            [ "$out" = '["image",["native","kubernetes"],"Filled in","docker.io/library/foo-bar:1@${digest}"]' ]
+          '';
+        }
+        {
+          desc = "platform-service writes its module, imported in the render, formatted";
+          succeed = ''
+            nixlab-new platform-service my-svc --area core > ../out
+            nixfmt --check modules/k8s/platform/core/my-svc.nix modules/k8s/nixidy.nix
+            grep -qF 'config = lib.mkIf vars.features.mySvc' modules/k8s/platform/core/my-svc.nix
+            grep -qF 'image = nixlab.images.my-svc;' modules/k8s/platform/core/my-svc.nix
+            grep -qxF '    ./platform/core/my-svc.nix' modules/k8s/nixidy.nix
+          '';
+        }
+        {
+          desc = "platform-service: its switch (options.nix, its docs page, vars.features), its pin's stub, its CHANGELOG line";
+          succeed = ''
+            nixfmt --check modules/vars/options.nix modules/vars/derived/features.nix modules/vars/doc.nix
+            grep -qE '^    mySvc = section ' modules/vars/options.nix
+            grep -qxF '        "mySvc"' modules/vars/doc.nix
+            grep -qF 'mySvc = bool ' modules/vars/derived/features.nix
+            grep -qF 'mySvc = config.mySvc.enable;' modules/vars/derived/features.nix
+            grep -qF 'my-svc = "TODO-registry/my-svc:TAG@sha256:TODO";' pins/default.nix
+            ${pinsLayout}
+            ${changelogHas "**my-svc, a platform service**"}
+          '';
+        }
+        {
+          desc = "platform-service: the render refuses it and its switch, naming each field left";
+          succeed = ''
+            refuses 'modules/k8s/platform/core/my-svc.nix: fill in description, port, exposure, resources (see docs/developing.md' ${nixEval "lib.all (i: i != null) ${renderImports}"}
+            grep -qF 'modules/vars/options.nix: fill in mySvc (see' ../err
+          '';
+        }
+        {
+          desc = "platform-service: filled in, the render takes it, its switch is off by default, and on it deploys";
+          succeed = ''
+            sed -i '/# TODO(new):/d' modules/k8s/platform/core/my-svc.nix modules/vars/options.nix
+            ${pinImage "my-svc"}
+            out=$(${nixEval ''
+              let
+                on = typedWith { mySvc.enable = true; };
+                module = import ./modules/k8s/platform/core/my-svc.nix {
                   inherit lib;
-                  userVars = on;
-                  inherit (nl) handover interfaces;
-                  core = nlCore;
-                  appHandover = import ./modules/apps/handover/app.nix {
+                  vars = on._nixlab.derived;
+                  nixlab = import ./lib {
                     inherit lib;
-                    names = nlNames;
-                    inherit (import ./lib/images.nix { inherit lib; }) images;
-                    vars = on._nixlab.derived;
+                    userVars = on;
+                    inherit (nl) handover interfaces;
+                    core = nlCore;
+                    appHandover = import ./modules/apps/handover/app.nix {
+                      inherit lib;
+                      names = nlNames;
+                      inherit (import ./lib/images.nix { inherit lib; }) images;
+                      vars = on._nixlab.derived;
+                    };
                   };
                 };
-              };
-            in
-            [
-              (lib.elem ./modules/k8s/platform/core/my-svc.nix ${renderImports})
-              typed.mySvc.enable
-              on._nixlab.derived.features.mySvc
-              (lib.attrNames module.config.content.applications)
-            ]''})
-          [ "$out" = '[true,false,true,["my-svc"]]' ]
-        '';
-      }
-      {
-        desc = "refuses a name that's taken: a catalog app, a platform service, a pin";
-        succeed = ''
-          refuses 'a catalog app already' nixlab-new catalog-app foo-bar
-          refuses 'a catalog app already' nixlab-new platform-service vaultwarden
-          refuses 'a platform service already (modules/k8s/platform/core/longhorn.nix)' nixlab-new platform-service longhorn
-          refuses 'a setting already' nixlab-new catalog-app k3s
-          refuses 'pinned already' nixlab-new catalog-app alpine
-          refuses "nixlab's own name" nixlab-new platform-service default
-        '';
-      }
-      {
-        desc = "refuses a name that isn't kebab-case, an unknown area or kind, and leaves the repository as it was";
-        succeed = ''
-          cp pins/default.nix ../pins
-          for bad in Foo foo_bar foo- -foo foo--bar 1foo; do
-            refuses kebab-case nixlab-new catalog-app "$bad"
-          done
-          refuses '--area: one of core' nixlab-new platform-service other --area vpn
-          refuses 'Usage: nix run .#new' nixlab-new nosuch thing
-          cmp pins/default.nix ../pins
-          [ ! -e catalog/Foo.nix ] && [ ! -e modules/k8s/platform/vpn/other.nix ]
-        '';
-      }
-    ];
-  };
+              in
+              [
+                (lib.elem ./modules/k8s/platform/core/my-svc.nix ${renderImports})
+                typed.mySvc.enable
+                on._nixlab.derived.features.mySvc
+                (lib.attrNames module.config.content.applications)
+              ]''})
+            [ "$out" = '[true,false,true,["my-svc"]]' ]
+          '';
+        }
+        {
+          desc = "refuses a name that's taken: a catalog app, a platform service, a pin";
+          succeed = ''
+            refuses 'a catalog app already' nixlab-new catalog-app foo-bar
+            refuses 'a catalog app already' nixlab-new platform-service vaultwarden
+            refuses 'a platform service already (modules/k8s/platform/core/longhorn.nix)' nixlab-new platform-service longhorn
+            refuses 'a setting already' nixlab-new catalog-app k3s
+            refuses 'pinned already' nixlab-new catalog-app alpine
+            refuses "nixlab's own name" nixlab-new platform-service default
+          '';
+        }
+        {
+          desc = "refuses a name that isn't kebab-case, an unknown area or kind, and leaves the repository as it was";
+          succeed = ''
+            cp pins/default.nix ../pins
+            for bad in Foo foo_bar foo- -foo foo--bar 1foo; do
+              refuses kebab-case nixlab-new catalog-app "$bad"
+            done
+            refuses '--area: one of core' nixlab-new platform-service other --area vpn
+            refuses 'Usage: nix run .#new' nixlab-new nosuch thing
+            cmp pins/default.nix ../pins
+            [ ! -e catalog/Foo.nix ] && [ ! -e modules/k8s/platform/vpn/other.nix ]
+          '';
+        }
+      ];
+    }
+  );
 
   # A homelab repo's `nixlab new app`: nixlab new-app, as it is.
   scaffold-consumer = testLib.mkSandboxTest {

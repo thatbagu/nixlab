@@ -230,6 +230,7 @@ nixlab is mostly glue: it stands on these projects, and couldn't exist without t
 - [Argo CD](https://argo-cd.readthedocs.io) and [Flux](https://fluxcd.io): GitOps for the cluster
 - [Renovate](https://github.com/renovatebot/renovate): keeping every pin current
 - [Cachix](https://www.cachix.org): the binary cache CI builds into
+- [the dendritic pattern](https://github.com/mightyiam/dendritic), by [@mightyiam](https://github.com/mightyiam) (and their [infra](https://github.com/mightyiam/infra), where it emerged): the one-top-level-evaluation idea behind where nixlab's own architecture is heading ([Architecture Direction](docs/architecture-direction.md))
 
 And everything nixlab runs for you: the networking, storage, DNS, VPN, monitoring and backup projects, and every catalog app. Each is listed, with its link, on the [Credits](docs/credits.md) page, generated from what nixlab actually pins.
 

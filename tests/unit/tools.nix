@@ -61,54 +61,56 @@
   # nixlab's own tools (library = true: update, ...) accept nixlab's own
   # tree as the repository's root (Renovate's fixup runs `nix run
   # .#update`; after system/ moved, they refused it).
-  tool-library-root = testLib.mkSandboxTest {
-    name = "library-root";
-    runtimeInputs = [
-      (mkTools {
-        vars = import ../../template/vars.nix;
-        mode = "library";
-      }).update
-      pkgs.nixfmt
-      pkgs.nix
-    ];
-    # It reads the charts with nix eval (offline here: it finds no updates).
-    setup = ''
-      cp -r ${lib.cleanSource ../../.} repo && chmod -R u+w repo && cd repo
-      export NIX_CONFIG='experimental-features = nix-command'
-    '';
-    steps = [
-      {
-        desc = "update runs in nixlab's repository";
-        succeed = "out=$(nixlab-update list 2>err); [[ $out == '['*']' ]]; [ \"$(grep -c 'Run this from the root' err)\" = 0 ]";
-      }
-      # A release that can't be downloaded (offline here) fails, nothing
-      # written (there's no file to keep: the install is fetched by its
-      # hash at evaluation, never committed).
-      {
-        desc = "update: a Gateway API release that can't be downloaded fails";
-        succeed = "! nixlab-update _release-hash https://github.com/kubernetes-sigs/gateway-api/releases/download/v9.9.9/standard-install.yaml >/dev/null 2>&1";
-      }
-      # pins/default.nix as the update tool writes it: evaluated and written
-      # back whole, sorted, one setting a line, in nixfmt's style (what the
-      # pins-layout check compares); nixlab's own is already so.
-      {
-        desc = "update: pins/default.nix read and written back is unchanged";
-        succeed = "cp pins/default.nix .. && nixlab-update _pins-json | nixlab-update _write-pins && cmp pins/default.nix ../default.nix";
-      }
-      {
-        desc = "update: writes pins/default.nix sorted and formatted, a release's url as a function";
-        succeed = lib.concatStringsSep " && " [
-          "d=sha256:$(printf '%064d' 1)"
-          "printf '{\"releases\":{\"r\":{\"version\":\"1.0\",\"url\":\"https://e/v@version@/f.yaml\",\"tags\":\"https://e\"}},\"images\":{\"z\":\"quay.io/z/z:1@%s\",\"a\":{\"ref\":\"docker.io/a/a:2\",\"from\":\"test\"}}}' $d | nixlab-update _write-pins"
-          "nixfmt --check pins/default.nix"
-          "[ \"$(grep -oE '^  [a-z]+ =' pins/default.nix | tr -d ' \\n')\" = images=releases= ]"
-          "[ \"$(grep -oE '^    [a-z]+ =' pins/default.nix | tr -d ' \\n')\" = a=z=r= ]"
-          "grep -qF 'url = v: \"https://e/v\${v}/f.yaml\";' pins/default.nix"
-          "[ \"$(nix eval --raw -f pins/default.nix --apply 'p: p.releases.r.url \"2.0\"')\" = https://e/v2.0/f.yaml ]"
-          "[ \"$(nixlab-update _image-name quay.io/prometheus/node-exporter:v1.13.1@$d)\" = prometheus-node-exporter ]"
-          "[ \"$(nixlab-update _image-name docker.io/library/redis:8)\" = redis ]"
-        ];
-      }
-    ];
-  };
+  tool-library-root = testLib.markWholeTree (
+    testLib.mkSandboxTest {
+      name = "library-root";
+      runtimeInputs = [
+        (mkTools {
+          vars = import ../../template/vars.nix;
+          mode = "library";
+        }).update
+        pkgs.nixfmt
+        pkgs.nix
+      ];
+      # It reads the charts with nix eval (offline here: it finds no updates).
+      setup = ''
+        cp -r ${lib.cleanSource ../../.} repo && chmod -R u+w repo && cd repo
+        export NIX_CONFIG='experimental-features = nix-command'
+      '';
+      steps = [
+        {
+          desc = "update runs in nixlab's repository";
+          succeed = "out=$(nixlab-update list 2>err); [[ $out == '['*']' ]]; [ \"$(grep -c 'Run this from the root' err)\" = 0 ]";
+        }
+        # A release that can't be downloaded (offline here) fails, nothing
+        # written (there's no file to keep: the install is fetched by its
+        # hash at evaluation, never committed).
+        {
+          desc = "update: a Gateway API release that can't be downloaded fails";
+          succeed = "! nixlab-update _release-hash https://github.com/kubernetes-sigs/gateway-api/releases/download/v9.9.9/standard-install.yaml >/dev/null 2>&1";
+        }
+        # pins/default.nix as the update tool writes it: evaluated and written
+        # back whole, sorted, one setting a line, in nixfmt's style (what the
+        # pins-layout check compares); nixlab's own is already so.
+        {
+          desc = "update: pins/default.nix read and written back is unchanged";
+          succeed = "cp pins/default.nix .. && nixlab-update _pins-json | nixlab-update _write-pins && cmp pins/default.nix ../default.nix";
+        }
+        {
+          desc = "update: writes pins/default.nix sorted and formatted, a release's url as a function";
+          succeed = lib.concatStringsSep " && " [
+            "d=sha256:$(printf '%064d' 1)"
+            "printf '{\"releases\":{\"r\":{\"version\":\"1.0\",\"url\":\"https://e/v@version@/f.yaml\",\"tags\":\"https://e\"}},\"images\":{\"z\":\"quay.io/z/z:1@%s\",\"a\":{\"ref\":\"docker.io/a/a:2\",\"from\":\"test\"}}}' $d | nixlab-update _write-pins"
+            "nixfmt --check pins/default.nix"
+            "[ \"$(grep -oE '^  [a-z]+ =' pins/default.nix | tr -d ' \\n')\" = images=releases= ]"
+            "[ \"$(grep -oE '^    [a-z]+ =' pins/default.nix | tr -d ' \\n')\" = a=z=r= ]"
+            "grep -qF 'url = v: \"https://e/v\${v}/f.yaml\";' pins/default.nix"
+            "[ \"$(nix eval --raw -f pins/default.nix --apply 'p: p.releases.r.url \"2.0\"')\" = https://e/v2.0/f.yaml ]"
+            "[ \"$(nixlab-update _image-name quay.io/prometheus/node-exporter:v1.13.1@$d)\" = prometheus-node-exporter ]"
+            "[ \"$(nixlab-update _image-name docker.io/library/redis:8)\" = redis ]"
+          ];
+        }
+      ];
+    }
+  );
 }

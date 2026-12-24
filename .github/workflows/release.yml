@@ -54,15 +54,19 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  pull-requests: write
-  # To dispatch the docs deploy for the new tag (docs.yml).
-  actions: write
+  contents: read
 
 jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # contents: write (tags, the release, pushed branches), pull-requests:
+    # write (the prepare and upgrade-test pull requests), actions: write (to
+    # dispatch the docs deploy for the new tag, docs.yml).
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
     env:
       VERSION: ${{ inputs.version }}
       TITLE: ${{ inputs.title }}
@@ -186,6 +190,9 @@ jobs:
   installer-images:
     needs: release
     if: inputs.step == 'publish'
+    # To attach the built images and checksums to the release.
+    permissions:
+      contents: write
     strategy:
       matrix:
         include:

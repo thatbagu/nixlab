@@ -1,6 +1,8 @@
 # Architecture
 
 > **The short version** is [How It Works](./how-it-works.md). This page is the full picture.
+>
+> **Where nixlab is heading** is [Architecture Direction](./architecture-direction.md).
 
 ## Cluster topology
 
