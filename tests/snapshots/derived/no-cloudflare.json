@@ -8,7 +8,6 @@
     "exposure": "lan",
     "host": "admin-login.home.arpa",
     "name": "admin-login",
-    "namespace": "admin-login",
     "sharedAdminIdentities": {}
   },
   "apiServer": null,
