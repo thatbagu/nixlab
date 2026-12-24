@@ -66,6 +66,14 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
 <a id="apps.forgejo.mirrors"></a>
 - **`apps.forgejo.mirrors`**: Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is `nixlab secrets get forgejo_admin_account_password`.
   <br>*list of string*, default `[ ]`
+<a id="apps.immich"></a>
+- **`apps.immich`**: immich from the catalog: its own settings.
+<a id="apps.immich.kubernetesSide"></a>
+- **`apps.immich.kubernetesSide`**: Its Kubernetes side, when it runs there: the default, "nixosImage" (its NixOS configuration, as every entry without a Kubernetes side of its own), or "chart" (the official immich-app/immich-charts chart, opt-in: its database can't be carried to or from native yet, docs/catalog-entries.md). Changing this setting while Immich runs on Kubernetes isn't a runtime switch: go through native.
+  <br>*one of "nixosImage", "chart"*, default `"nixosImage"`
+<a id="apps.immich.librarySize"></a>
+- **`apps.immich.librarySize`**: The size of its library (photos and videos) on Kubernetes.
+  <br>*string*, default `"100Gi"`
 <a id="apps.jellyfin"></a>
 - **`apps.jellyfin`**: jellyfin from the catalog: its own settings.
 <a id="apps.nextcloud"></a>
@@ -89,7 +97,7 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
 <a id="sso"></a>
 ## `sso`
 
-Single sign-on (OIDC) at https://auth.&lt;domain&gt;, VPN-only (docs: SSO). More in the [guide](../sso.md).
+Single sign-on (OIDC) at https://auth.&lt;domain&gt; (docs: SSO). More in the [guide](../sso.md).
 
 <a id="sso.clients"></a>
 - **`sso.clients`**: OIDC clients of your own apps: { id; name ? id; redirectURIs; public ? false; namespace ? id; }. One that isn't public gets a generated secret, in the Secret sso-&lt;id&gt; (key client-secret) in its namespace.
@@ -97,6 +105,9 @@ Single sign-on (OIDC) at https://auth.&lt;domain&gt;, VPN-only (docs: SSO). More
 <a id="sso.enable"></a>
 - **`sso.enable`**: Run single sign-on.
   <br>*boolean*, default `false`
+<a id="sso.provider"></a>
+- **`sso.provider`**: Which identity provider: Dex (automatic login over the VPN, no password, Kubernetes only) or Authelia (your own password and a second factor, MFA and passkeys; Kubernetes or native). Switching is config only (docs/choices.md, Login). See modules/core/sso/.
+  <br>*one of "authelia", "dex"*, default `"dex"`
 
 
 <a id="statusPage"></a>

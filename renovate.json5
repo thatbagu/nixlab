@@ -25,6 +25,18 @@
       matchUpdateTypes: ["minor", "patch"],
     },
     {
+      groupName: "catalog/immich",
+      groupSlug: "catalog-immich",
+      matchDepNames: ["ghcr.io/immich-app/immich-machine-learning", "ghcr.io/immich-app/immich-server", "ghcr.io/immich-app/postgres", "immich"],
+    },
+    {
+      groupName: "catalog/immich new versions",
+      groupSlug: "catalog-immich-new-versions",
+      matchDatasources: ["docker"],
+      matchDepNames: ["ghcr.io/immich-app/immich-machine-learning", "ghcr.io/immich-app/immich-server", "ghcr.io/immich-app/postgres"],
+      matchUpdateTypes: ["minor", "patch"],
+    },
+    {
       groupName: "catalog/jellyfin",
       groupSlug: "catalog-jellyfin",
       matchDepNames: ["docker.io/jellyfin/jellyfin"],
@@ -174,18 +186,6 @@
       matchDepNames: ["cilium"],
     },
     {
-      groupName: "platform/ddns",
-      groupSlug: "platform-ddns",
-      matchDepNames: ["docker.io/badouralix/curl-jq"],
-    },
-    {
-      groupName: "platform/ddns new versions",
-      groupSlug: "platform-ddns-new-versions",
-      matchDatasources: ["docker"],
-      matchDepNames: ["docker.io/badouralix/curl-jq"],
-      matchUpdateTypes: ["minor", "patch"],
-    },
-    {
       groupName: "platform/edge",
       groupSlug: "platform-edge",
       matchDepNames: ["docker.io/library/haproxy"],
@@ -330,7 +330,7 @@
       matchUpdateTypes: ["minor", "patch"],
     },
     {
-      matchDepNames: ["code.forgejo.org/forgejo/forgejo", "docker.io/library/nextcloud", "docker.io/vaultwarden/server"],
+      matchDepNames: ["code.forgejo.org/forgejo/forgejo", "docker.io/library/nextcloud", "docker.io/vaultwarden/server", "ghcr.io/immich-app/immich-server"],
       matchUpdateTypes: ["major", "minor", "patch"],
       enabled: false,
     },

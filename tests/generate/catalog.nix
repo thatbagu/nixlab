@@ -24,15 +24,35 @@
   mkVmLab,
   vmNode,
   allLayersOff,
-  # Each VM test's entries' combined weight (weightOf, below) stays at or
-  # under this: a tuning knob, not an app's own data. Raising it packs more
-  # entries per VM (fewer, heavier jobs); lowering it the other way.
-  capacityMi ? 16 * 1024,
 }:
 
 { lab }:
 
 let
+  # What a GitHub-hosted runner gives one VM test job (the standard
+  # runner: 16 GB RAM, 4 cores): the one place this generator's own
+  # budget (below) and each bucket's own VM (vmCheckFor) both read it
+  # from, so neither can ask a runner for more than it has.
+  runner = {
+    memoryMi = 16 * 1024;
+    # What a bucket's VM leaves the runner underneath it: the nix build
+    # driving the test, the test driver, and k3s loading its images all
+    # still run on the same runner, outside the VM. A bucket capped at
+    # the runner's whole memory (hostReserveMi = 0) starved that host
+    # instead of just failing its own test: seen in CI, the three buckets
+    # that reached the uncapped 16384Mi ceiling each either crashed after
+    # tens of minutes or never got their node to Ready, while the one
+    # bucket left under it (14336Mi) came up fine.
+    hostReserveMi = 4 * 1024;
+    cores = 4;
+  };
+  # Each VM test's entries' combined weight (weightOf, below) stays at or
+  # under this: the runner's own memory minus what it keeps for itself
+  # (runner.hostReserveMi), so a bucket's VM (vmCheckFor, below) never
+  # asks the runner for more than it can give while still running the
+  # build and the test driver around it. Packing entries more tightly
+  # (fewer, heavier buckets) only matters up to that same ceiling.
+  capacityMi = runner.memoryMi - runner.hostReserveMi;
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
   inherit (nixlabDeps) handover;
   nixlabLib = import ../../lib {
@@ -312,10 +332,19 @@ let
   # The VM test for one bucket's members (a group of catalog entries): up
   # through the gateway over HTTPS, surviving a restart (natively), then
   # switched to Kubernetes with the data it made natively (the marker file
-  # in its volume, through nixlab's handover).
+  # in its volume, through nixlab's handover). Its VM's memory scales with
+  # total (the bucket's own packed weight, weightOf summed): a floor for
+  # the platform around every bucket (the gateway, cert-manager, the rest
+  # of the cluster) plus what its members themselves declared, never past
+  # capacityMi (a heavy entry alone gets the most a runner can spare
+  # rather than starving the host around it: the bug this replaces, seen
+  # in CI; an entry too heavy even for that on its own, like Immich's
+  # declared library volume, opts out instead, catalog/immich.nix's own
+  # vmGeneric = false).
   vmCheckFor =
-    members:
+    members: total:
     let
+      vmMemoryMi = lib.min capacityMi (4096 + total);
       labFor =
         runtime:
         mkVmLab {
@@ -392,8 +421,8 @@ let
         {
           imports = [
             (vmNode labs.native "tmaster" {
-              memory = 4096;
-              cores = 4;
+              memory = vmMemoryMi;
+              inherit (runner) cores;
               diskSize = 8192;
               # /persist (not the root disk) holds k3s' own datastore and
               # imported images: more than one member's images and a
@@ -558,7 +587,7 @@ let
         sources = [ "tests/generate/catalog.nix" ] ++ map entryFile b.members;
         aspects.test = {
           vm = true;
-          check = vmCheckFor b.members;
+          check = vmCheckFor b.members b.total;
         };
       }
     ) packed

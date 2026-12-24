@@ -1,6 +1,6 @@
 # Choose Your Setup
 
-Three questions decide what your lab looks like. `nixlab start` asks the first two and writes the answers into `vars.nix`; you can change your mind later.
+Three questions decide what your [lab](./glossary.md#lab) looks like. `nixlab start` asks the first two and writes the answers into [`vars.nix`](./glossary.md#varsnix); you can change your mind later.
 
 ## 1. One machine or several?
 
@@ -20,7 +20,7 @@ You can skip Kubernetes entirely (`kubernetes.enable = false`), on one machine o
 | | Without Kubernetes | With Kubernetes |
 |---|---|---|
 | Memory for the platform | less | about 1.3 GB on one machine, more on a cluster |
-| Apps | [catalog apps](./catalog.md), containers under Podman, NixOS services | all of those, plus Helm charts, Compose files in a pod, `webApp` |
+| Apps | [catalog apps](./catalog.md), containers under Podman, NixOS services | all of those, plus [Helm charts](./glossary.md#chart), Compose files in a pod, `webApp` |
 | HTTPS, DNS, VPN, monitoring, status page, backups | yes (run directly on the machines) | yes |
 | single sign-on, Grafana, logins in front of apps | no | yes |
 | Deploying | the machines rebuild from your repo | Argo CD deploys apps from your repo, and reverts manual changes |
@@ -38,7 +38,7 @@ Start without it if you just want a few apps on one box: it's simpler, with fewe
 
 `nixlab start` asks whether you have a domain on Cloudflare. The manual way: set `cloudflare.enable = false` in `vars.nix` **before** creating your keys and secrets (`nixlab doctor --fix`), so the right things are asked for.
 
-These three answers cover most labs. Every other choice (GitOps engine, network stack, gateway, storage, backups, ...) has a default that works, and [Choosing the Core](./choices.md) explains the alternatives, their trade-offs and how to switch later.
+These three answers cover most labs. Every other choice ([GitOps](./glossary.md#gitops) engine, network stack, gateway, storage, backups, ...) has a default that works, and [Choosing the Core](./choices.md) explains the alternatives, their trade-offs and how to switch later.
 
 ## What else you might want
 

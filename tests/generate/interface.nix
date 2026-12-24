@@ -3,10 +3,11 @@
 # modules/k8s/backends/<dir>): for every one, that every implementation
 # provides the whole interface.
 #
-# The core services (dns, status, gateway, vpn, monitoring) already have
-# this checked by hand (core-<dir>.nix's coreParity, its first assertion),
-# so it's registered for them instead (tests/index.nix), not duplicated
-# here. The Kubernetes backends (gitops, network) have no such check yet:
+# The core services (dns, status, gateway, vpn, monitoring, sso) already
+# have this checked by hand (core-<dir>.nix's coreParity, its first
+# assertion; sso's own in tests/unit/sso.nix's sso-contract), so it's
+# registered for them instead (tests/index.nix), not duplicated here. The
+# Kubernetes backends (gitops, network) have no such check yet:
 # generated here, from the module's own `interface` and its implementations
 # (engines, stacks), reading no lab.
 #
@@ -29,6 +30,7 @@ let
         "gateway"
         "vpn"
         "monitoring"
+        "sso"
       ]
       (name: {
         sources = [ "modules/core/${name}/" ];

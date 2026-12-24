@@ -10,8 +10,23 @@
 - [Day to Day](./everyday.md)
 - [Apps](./apps.md)
   - [App Catalog](./catalog.md)
-    - [Nextcloud](./nextcloud.md)
-    - [Writing a Catalog Entry](./catalog-entries.md)
+    <!-- BEGIN nixlab apps: written by `nix run .#fix` (one line per catalog entry, its meta.guide nested under it); don't edit -->
+    - [Forgejo](./apps/forgejo.md)
+    - [Immich](./apps/immich.md)
+    - [Jellyfin](./apps/jellyfin.md)
+    - [Nextcloud](./apps/nextcloud.md)
+      - [Nextcloud Guide](./nextcloud.md)
+    - [Signal Proxy](./apps/signal-proxy.md)
+    - [Telegram Proxy](./apps/telegram-proxy.md)
+    - [Uptime Kuma](./apps/uptime-kuma.md)
+    - [Vaultwarden](./apps/vaultwarden.md)
+    <!-- END nixlab apps -->
+  - [Writing a Catalog Entry](./catalog-entries.md)
+    - [Writing an Entry](./catalog-entries-writing.md)
+    - [Volumes and Data](./catalog-entries-volumes.md)
+    - [Switching Runtimes](./catalog-entries-switching.md)
+    - [Versions and Updates](./catalog-entries-versions.md)
+    - [Testing an Entry](./catalog-entries-testing.md)
   - [Adding Apps](./adding-charts.md)
   - [Apps That Change Their Own Config](./self-mutating-apps.md)
   - [Passwords and Keys](./secrets-basics.md)
@@ -53,6 +68,7 @@
 # Reference
 
 - [Overview](./reference.md)
+- [Glossary](./glossary.md)
 - [Settings](./options/README.md)
   - [Machines and access](./options/machines.md)
   - [Network and DNS](./options/network.md)

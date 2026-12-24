@@ -73,13 +73,13 @@ A catalog app is one data file, `catalog/<name>.nix`, in the format [Writing a c
 - **Settings are nixlab's:** `settings` (typed options) only for what nixlab does for the app on both sides (Forgejo's mirrors, Nextcloud's `dataSize`); app knobs stay in the sides.
 - **The wiring** (settings, runtimes, the platform's part on Kubernetes, unknown names refused, overrides for the other side warned about) is `modules/apps/catalog.nix`, the machinery `lib/catalog/catalog.nix`; the common settings' types are in `modules/vars/options.nix` (`apps`).
 - **Test it:** add it to a `vm-catalog-*` test's `apps` list in `tests/vm/default.nix` (it comes up, answers over HTTPS through the gateway, and again after a restart). The `catalog` check verifies every entry is complete, `catalog-parity` that both sides' defaults match.
-- **Regenerate the page:** `nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md`.
+- **Regenerate the docs:** `nix run .#fix` (`docs/catalog.md` and the entry's own `docs/apps/<name>.md`, generated automatically).
 
 ## Adding a platform service
 
 Platform services are nixidy modules in `modules/k8s/platform/<area>/`, imported in `modules/k8s/nixidy.nix`.
 
-**Start with `nix run .#new -- platform-service <name> [--area core|dns]`:** it writes `modules/k8s/platform/<area>/<name>.nix` (its image through `nixlab.webApp`, a route, resources; a chart instead is a comment away), imports it, declares its switch (`<name>.enable` in `modules/vars/options.nix`, off by default, on its Settings Reference page in `modules/vars/doc.nix`, read as `vars.features.<name>` from `derived.nix`), and adds its image's stub to `pins/default.nix` and its CHANGELOG line. Each decision is a `# TODO(new): <field>:` line: the render refuses the module and its switch, naming them, until none is left. Then `nix run .#fix`. The rest of this list is what a service may need beyond that:
+**Start with `nix run .#new -- platform-service <name> [--area core]`:** it writes `modules/k8s/platform/<area>/<name>.nix` (its image through `nixlab.webApp`, a route, resources; a chart instead is a comment away), imports it, declares its switch (`<name>.enable` in `modules/vars/options.nix`, off by default, on its Settings Reference page in `modules/vars/doc.nix`, read as `vars.features.<name>` from `derived.nix`), and adds its image's stub to `pins/default.nix` and its CHANGELOG line. Each decision is a `# TODO(new): <field>:` line: the render refuses the module and its switch, naming them, until none is left. Then `nix run .#fix`. The rest of this list is what a service may need beyond that:
 
 - Pin its chart in `pins/default.nix` (`charts."<repo>/<chart>" = { repo; version; };`), then `nix run .#fix` writes its hash into `pins/lock.json`.
 - Put it behind a switch (`vars.features.<name>`), so it can be turned off and its secrets aren't generated when it is.

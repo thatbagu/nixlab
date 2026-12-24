@@ -69,7 +69,7 @@ The pod network and how services get LAN addresses.
 
 <a id="network.stack"></a>
 - **`network.stack`**: The network stack: flannel with MetalLB, or Cilium (eBPF: replaces kube-proxy, enforces network policy, gives services their addresses itself; needs the first master's address). See modules/k8s/backends/network/.
-  <br>*one of "flannel", "cilium"*, default `"flannel"`
+  <br>*one of "cilium", "flannel"*, default `"flannel"`
 
 
 <a id="networkPolicies"></a>

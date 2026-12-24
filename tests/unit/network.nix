@@ -14,6 +14,30 @@
 }:
 
 {
+  # modules/k8s/backends/network/default.nix derives `stacks` from
+  # stacks/<stack>/ folders (builtins.readDir), the same pattern
+  # core/dns/ derives its `providers` from; network.stack's enum
+  # (modules/vars/options.nix) is those same stacks. Read independently
+  # here (not the module's own derivation) so a folder added without a
+  # stack wired up (or the reverse) fails this, not just silently
+  # working.
+  stacks =
+    let
+      networkDir = ../../modules/k8s/backends/network;
+      network = import networkDir { inherit lib; };
+      stackFolders = lib.attrNames (
+        lib.filterAttrs (_: type: type == "directory") (builtins.readDir (networkDir + "/stacks"))
+      );
+    in
+    expect "stacks" [
+      (is (
+        lib.attrNames network.stacks == lib.sort lib.lessThan stackFolders
+      ) "network.stacks' keys are exactly backends/network/stacks/'s folders, lexically sorted")
+      (is (lib.all (s: builtins.pathExists (networkDir + "/stacks/${s}/${s}.nix")) (
+        lib.attrNames network.stacks
+      )) "every stack has its own stacks/<stack>/<stack>.nix contract")
+    ];
+
   # Several masters, and nodes found by address rather than mDNS.
   ha =
     let
@@ -165,7 +189,7 @@
     touch $out
   '';
 
-  # Cilium (network.stack = "cilium", k8s/backends/network/cilium.nix).
+  # Cilium (network.stack = "cilium", k8s/backends/network/stacks/cilium/cilium.nix).
   cilium =
     let
       lab = labs.cilium;

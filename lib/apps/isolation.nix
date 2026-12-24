@@ -30,13 +30,18 @@
 { lib, vars }:
 
 let
+  # apps.<name>.isolation, when null: shared with modules/apps/catalog.nix
+  # and catalog/_apps-page.nix (lib/apps/common-defaults.nix), so this
+  # function's own default can never disagree with what the page says it
+  # resolves to.
+  commonDefaults = import ./common-defaults.nix;
   fromNamespace = ns: { namespaceSelector.matchLabels."kubernetes.io/metadata.name" = ns; };
   # Its entry in nixlab.isolation (modules/k8s/isolation.nix).
   entry =
     {
       name,
       namespace,
-      isolation ? true,
+      isolation ? commonDefaults.isolation,
       allowFrom ? [ ],
       calls ? [ ],
     }:
@@ -62,7 +67,7 @@ in
       namespace,
       # common.routeFor's result (null: no route): who reaches it from outside.
       routing ? null,
-      isolation ? true,
+      isolation ? commonDefaults.isolation,
       allowFrom ? [ ],
       # Monitoring may scrape it (not for a database).
       scraped ? true,

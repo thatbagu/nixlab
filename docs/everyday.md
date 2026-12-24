@@ -1,6 +1,6 @@
 # Day to Day
 
-What running a nixlab lab looks like once it's installed. Every command here runs from your repo on your laptop (in `nix develop`, or `sh nixlab.sh <command>` without Nix). The full list is on [Command line](./cli.md).
+What running a nixlab [lab](./glossary.md#lab) looks like once it's installed. Every command here runs from your repo on your laptop (in `nix develop`, or `sh nixlab.sh <command>` without Nix). The full list is on [Command line](./cli.md).
 
 ## Is everything OK?
 
@@ -10,7 +10,7 @@ nixlab status --offline   # every app's address, where it runs, and whether it's
 nixlab doctor             # checks your repo, keys, secrets and the machines, and says how to fix each problem
 ```
 
-None of them change anything. `nixlab doctor --fix` makes the fixes doctor knows itself (the leak guard, missing keys and secrets, settings a release renamed), says what it changed, and commits and pushes it. A machine with `wakeOnLan` that's asleep is woken by `status` (and by `upgrade`, `logs`, `remove-node` and `promote`), which say so and wait for it. With [monitoring](./monitoring.md) on, you don't have to ask: alerts come to your phone. With the [status page](./adding-charts.md#a-status-page-for-your-apps) on, `https://status.<domain>` shows every app.
+None of them change anything. `nixlab doctor --fix` makes the fixes doctor knows itself (the leak guard, missing keys and secrets, settings a release renamed), says what it changed, and commits and pushes it. A machine with `wakeOnLan` that's asleep is woken by `status` (and by `upgrade`, `logs`, `remove-node` and `promote`), which say so and wait for it. With [monitoring](./monitoring.md) on, you don't have to ask: alerts come to your phone. With the [status page](./adding-charts.md#a-status-page-for-your-apps) on, `https://status.<domain>` shows every [app](./glossary.md#app).
 
 ## Changing something
 
@@ -27,7 +27,7 @@ The commands that change your repository for you (`new-app`, `add-wg-user`, `add
 - **Machines** pick up the change at their nightly upgrade, or within a minute with continuous deploys ([Staying Up to Date](./updates-basics.md)). Not willing to wait? `nixlab upgrade` runs it now, one machine at a time.
 - **CI checks the change first.** If it fails, nothing deploys: the Actions tab on GitHub says why.
 
-Turned on something that needs a token or credentials from elsewhere (monitoring alerts, backups to S3)? Run `nixlab secrets sync` before you commit: it asks you only for what it can't generate. Generated passwords and keys need nothing: the render workflow makes them when you push.
+Turned on something that needs a token or credentials from elsewhere (monitoring alerts, backups to S3)? Run `nixlab secrets sync` before you commit: it asks you only for what it can't generate. Generated passwords and keys need nothing: the [render](./glossary.md#render) workflow makes them when you push.
 
 To check what an app change will deploy before pushing: `nixlab render` (one directory per app in `./result`). To check a machine change boots: `nix run .#vm` starts your master as a VM on your laptop.
 

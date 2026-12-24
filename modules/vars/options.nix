@@ -445,10 +445,8 @@ in
         description = "A GitOps controller deploys from the rendered branch. Off: k3s applies nixlab's manifests itself.";
       };
       engine = mkOption {
-        type = types.enum [
-          "argocd"
-          "flux"
-        ];
+        # k8s/backends/gitops's engines.
+        type = types.enum (lib.attrNames nixlab.interfaces.modules.gitops.engines);
         default = "argocd";
         description = "The GitOps controller: Argo CD (with its web UI) or Flux (lighter, no UI).";
       };
@@ -504,10 +502,8 @@ in
     };
     network = section "The pod network and how services get LAN addresses." {
       stack = mkOption {
-        type = types.enum [
-          "flannel"
-          "cilium"
-        ];
+        # k8s/backends/network's stacks.
+        type = types.enum (lib.attrNames nixlab.interfaces.modules.network.stacks);
         default = "flannel";
         description = "The network stack: flannel with MetalLB, or Cilium (eBPF: replaces kube-proxy, enforces network policy, gives services their addresses itself; needs the first master's address). See modules/k8s/backends/network/.";
       };
@@ -676,8 +672,14 @@ in
             description = "Who can reach it: \"lan\" (your LAN and the VPN), \"public\" (anyone), \"vpn\" (only VPN users) or \"none\" (no route).";
           };
         };
-    sso = section "Single sign-on (OIDC) at https://auth.<domain>, VPN-only (docs: SSO)." {
+    sso = section "Single sign-on (OIDC) at https://auth.<domain> (docs: SSO)." {
       enable = enable "Run single sign-on." false;
+      provider = mkOption {
+        # core/sso/'s providers.
+        type = types.enum (lib.attrNames nixlab.interfaces.modules.core-sso.providers);
+        default = "dex";
+        description = "Which identity provider: Dex (automatic login over the VPN, no password, Kubernetes only) or Authelia (your own password and a second factor, MFA and passkeys; Kubernetes or native). Switching is config only (docs/choices.md, Login). See modules/core/sso/.";
+      };
       clients = mkOption {
         type = types.listOf (types.attrsOf types.anything);
         default = [ ];

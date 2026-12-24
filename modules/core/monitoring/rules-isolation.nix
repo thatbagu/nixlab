@@ -1,6 +1,6 @@
 # The connections apps' isolation (networkPolicies) refuses, with Cilium as
 # the pod network: its agents count every packet a policy drops
-# (cilium_drop_count_total, network/cilium-app.nix turns their metrics on
+# (cilium_drop_count_total, network/stacks/cilium/cilium-app.nix turns their metrics on
 # with monitoring). Loaded on Kubernetes with Cilium and isolation on
 # (core/monitoring/default.nix). (With flannel there is no metric: the
 # refusals are in the node's journal, modules/nixos/cluster/

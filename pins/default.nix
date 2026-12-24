@@ -8,7 +8,7 @@
   charts = {
     "argoproj/argo-cd" = {
       repo = "https://argoproj.github.io/argo-helm/";
-      version = "10.20.12";
+      version = "10.20.13";
     };
     "backube/volsync" = {
       repo = "https://backube.github.io/helm-charts/";
@@ -29,6 +29,10 @@
     "forgejo-helm/forgejo" = {
       repo = "oci://code.forgejo.org/forgejo-helm";
       version = "17.3.5";
+    };
+    "immich-app/immich" = {
+      repo = "oci://ghcr.io/immich-app/immich-charts";
+      version = "0.14.0";
     };
     "jetstack/cert-manager" = {
       repo = "https://charts.jetstack.io/";
@@ -64,13 +68,14 @@
     };
     "traefik/traefik" = {
       repo = "https://traefik.github.io/charts/";
-      version = "43.2.0";
+      version = "43.3.1";
     };
   };
   icons = {
     commit = "a3b1928ca23eb004d33577c7473474aeb0d58bef";
     names = [
       "forgejo"
+      "immich"
       "jellyfin"
       "nextcloud"
       "signal"
@@ -85,9 +90,10 @@
     alpine = "docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e";
     argoproj-argocd = {
       from = "chart:argoproj/argo-cd";
-      ref = "quay.io/argoproj/argocd:v3.6.6@sha256:f9e5538c04b2939ba54b4b880af4eeefd5cd8a87b4c64c8eb7bafb2e7fa057dc";
+      ref = "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910";
     };
-    blocky = "ghcr.io/0xerr0r/blocky:v0.38.0@sha256:04a5467be7b950b04e0070a50bf6d5e8b701f60ca58dc5753f514390dc884092";
+    authelia = "docker.io/authelia/authelia:4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54";
+    blocky = "ghcr.io/0xerr0r/blocky:v0.39.0@sha256:2cf3aef8dded3d5d834685641ed87858abdca5057d54e138a397a67897bfbdd2";
     caddy = "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0";
     curl-jq = "docker.io/badouralix/curl-jq:latest@sha256:7f3c18b2a7d72e8f6f89d5395f171d37a83d6015b6de718e5f4c5396305981b7";
     curlimages-curl = {
@@ -124,6 +130,9 @@
     };
     haproxy = "docker.io/library/haproxy:3.5-alpine@sha256:41d4b184a81d499ecd2fbb5cd3e268a7c93d7c0a4398c26133e1efada4766cd4";
     htpasswd = "docker.io/library/httpd:2.4.72-alpine@sha256:5f1037c652aeef1cba075073b478cccb3427c3926acf939f838f3eba33425b34";
+    immich = "ghcr.io/immich-app/immich-server:v2.7.5@sha256:c15bff75068effb03f4355997d03dc7e0fc58720c2b54ad6f7f10d1bc57efaa5";
+    immich-machine-learning = "ghcr.io/immich-app/immich-machine-learning:v2.7.5@sha256:a2501141440f10516d329fdfba2c68082e19eb9ba6016c061ac80d23beadf7f3";
+    immich-postgres = "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23";
     jellyfin = "docker.io/jellyfin/jellyfin:10.11.11@sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db";
     jetstack-cert-manager-cainjector = {
       from = "chart:jetstack/cert-manager";
@@ -184,7 +193,7 @@
     nextcloud = "docker.io/library/nextcloud:33.0.3-apache@sha256:92da6b0a45c52903fc4a4eed2e7274fd89ff3ef05f501299d9df810c804cc59b";
     nginx = "docker.io/library/nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8";
     oauth2-proxy = "quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048";
-    pihole = "docker.io/pihole/pihole:2025.11.1@sha256:91dc91ddd413bf461c283204558f8f21839851e9824799075a7ceff7c77eea40";
+    pihole = "docker.io/pihole/pihole:2026.12.0@sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026";
     postgres = "docker.io/library/postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325";
     prometheus = {
       from = "chart:prometheus-community/prometheus";

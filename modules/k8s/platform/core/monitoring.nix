@@ -213,7 +213,7 @@ let
     })
   ]
   ++ gitopsMetrics.objects
-  # Cilium's agents (network/cilium-app.nix: their Service with the full
+  # Cilium's agents (network/stacks/cilium/cilium-app.nix: their Service with the full
   # flavor), each sample labelled with its node: NetworkPolicyDrops.
   ++ lib.optional (vars.networkStack == "cilium") (serviceMonitor {
     name = "cilium-agent";

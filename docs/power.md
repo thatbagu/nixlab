@@ -2,7 +2,7 @@
 
 ## UPS
 
-With a UPS (battery backup) plugged into one node by USB, nixlab shuts the whole cluster down cleanly when the battery runs low, and lets it start again when power returns. It uses [NUT](https://networkupstools.org) (Network UPS Tools), which supports most UPS brands.
+With a UPS (battery backup) plugged into one [node](./glossary.md#node) by USB, nixlab shuts the whole cluster down cleanly when the battery runs low, and lets it start again when power returns. It uses [NUT](https://networkupstools.org) (Network UPS Tools), which supports most UPS brands.
 
 What happens on a power cut:
 

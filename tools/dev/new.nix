@@ -4,8 +4,10 @@
 #   catalog-app <name>        catalog/<name>.nix (docs/catalog-entries.md), its
 #                             docs stub (catalog/docs/<name>.nix), its
 #                             image's stub in pins/default.nix, its line in
-#                             the CHANGELOG and its place in a catalog VM test
-#   platform-service <name> [--area core|dns]
+#                             the CHANGELOG and its place in a catalog VM
+#                             test; it gets its own page automatically
+#                             (docs/apps/<name>.md, catalog/_apps-page.nix)
+#   platform-service <name> [--area core]
 #                             modules/k8s/platform/<area>/<name>.nix, imported
 #                             in modules/k8s/nixidy.nix, behind its switch
 #                             (<name>.enable: modules/vars/options.nix, its
@@ -82,7 +84,8 @@ let
         exposure = "lan";
         # With single sign-on (docs/sso.md), its OIDC callback paths:
         # sso.redirectPaths = [ "/oauth2/callback" ];
-        # Its own page in docs/, linked from the catalog's:
+        # It already gets its own page, docs/apps/@NAME@.md, generated
+        # automatically; an extra page of its own in docs/, linked from it:
         # guide = "@NAME@.md";
         # Its display name on the website's Apps page (default: its name)
         # and its icon there, named in pins/default.nix icons.names (an
@@ -228,7 +231,7 @@ let
     if library then
       ''
         Usage: nix run .#new -- catalog-app <name>
-               nix run .#new -- platform-service <name> [--area core|dns]
+               nix run .#new -- platform-service <name> [--area core]
         <name>: kebab-case (lowercase letters, digits, dashes), not one nixlab has.''
     else
       ''

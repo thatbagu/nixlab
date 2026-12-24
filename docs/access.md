@@ -1,6 +1,6 @@
 # Access
 
-Reaching your lab and its apps, from home and from anywhere.
+Reaching your [lab](./glossary.md#lab) and its [apps](./glossary.md#app), from home and from anywhere.
 
 - **[VPN Users](./wireguard.md):** the WireGuard VPN: adding users, client setup, access groups.
 - **[Remote Access](./remote-access.md):** Tailscale, or a tunnel through a VPS when your lab is behind CGNAT.
