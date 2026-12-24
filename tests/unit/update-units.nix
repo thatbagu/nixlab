@@ -17,6 +17,32 @@ let
   units = import ../../lib/update-units.nix { inherit lib; };
   fix = "run `nix run .#fix`";
 
+  # The images whose catalog entry says version.follows = follows, read
+  # through the catalog's own machinery (lib/catalog/catalog.nix
+  # versionOf, a different implementation than pinOwners.followers below,
+  # which reads the entries' text without loading their NixOS modules):
+  # what pinOwners.followers ought to find for nixlab's own catalog, so a
+  # new entry's version.follows needs no edit here.
+  nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+  nixlabCatalog =
+    (import ../../lib {
+      inherit lib;
+      inherit (nixlabDeps) handover interfaces;
+    }).catalog;
+  followersOf =
+    follows:
+    lib.sort lib.lessThan (
+      lib.filter (i: i != null && nixlab.decisions.images ? ${i}) (
+        lib.mapAttrsToList (
+          name: _:
+          let
+            v = nixlabCatalog.versionOf name;
+          in
+          if v != null && v.follows == follows then v.image else null
+        ) nixlabCatalog.entries
+      )
+    );
+
   # A repository's renovate.json5 against what fix writes there.
   groupsProblem =
     {
@@ -249,16 +275,8 @@ in
     (is (stale == [ ]) "lib/pin-owners.nix's platform map names only pins there are: ${toString stale}")
     (is bites "the renovate-groups check finds a stale group and missing markers")
     # The images that follow nixpkgs: their version never bumped by Renovate.
-    (is
-      (
-        lib.sort lib.lessThan (pinOwners.followers nixlab) == [
-          "forgejo"
-          "immich"
-          "nextcloud"
-          "vaultwarden"
-        ]
-      )
-      "the images whose catalog entry follows nixpkgs (version.follows) are Forgejo's, Immich's, Nextcloud's and Vaultwarden's"
+    (is (lib.sort lib.lessThan (pinOwners.followers nixlab) == followersOf "nixpkgs")
+      "the images whose catalog entry follows nixpkgs (version.follows) are read from the entries themselves, not a hand-kept list"
     )
     (is
       (
@@ -289,10 +307,8 @@ in
     )
     (is
       (
-        lib.sort lib.lessThan (pinOwners.followers (nixlab // { follows = "image"; })) == [
-          "jellyfin"
-          "uptime-kuma"
-        ]
+        lib.sort lib.lessThan (pinOwners.followers (nixlab // { follows = "image"; }))
+        == followersOf "image"
         &&
           units.followRules {
             decisions = fake;
