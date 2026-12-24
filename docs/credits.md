@@ -31,6 +31,7 @@ app.
 |---|---|
 | `adguardhome` | <https://hub.docker.com/r/adguard/adguardhome> |
 | `alpine` | <https://hub.docker.com/_/alpine> |
+| `alpine-k8s` | <https://hub.docker.com/r/alpine/k8s> |
 | `argo-cd` | <https://argoproj.github.io/argo-helm/> |
 | `argoproj-argocd` | <https://quay.io/repository/argoproj/argocd> |
 | `authelia` | <https://hub.docker.com/r/authelia/authelia> |
