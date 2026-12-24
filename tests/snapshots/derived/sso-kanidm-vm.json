@@ -289,6 +289,13 @@
         "redirectURIs": [
           "http://localhost/callback"
         ]
+      },
+      {
+        "id": "test-client-id",
+        "public": true,
+        "redirectURIs": [
+          "https://login.yourdomain.example.com/oauth2/callback"
+        ]
       }
     ],
     "host": "auth.yourdomain.example.com",
