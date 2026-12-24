@@ -19,7 +19,7 @@ let
   lab =
     (nixlab.core.dns.of {
       derived = vars;
-      net = nixlab.net;
+      inherit (nixlab) net;
     }).externalDns;
 
   commonServiceAccountConfig = {
