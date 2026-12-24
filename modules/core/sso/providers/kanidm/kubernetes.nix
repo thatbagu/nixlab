@@ -81,14 +81,6 @@ let
   configDir = "/etc/kanidm-config";
   serverConfig = "${configDir}/server.toml";
   tlsDir = "/tls";
-  # kanidm/server 1.12: `kanidmd scripting <cmd>`, its own non-interactive
-  # mode (scripted output, no colour/paging) for its admin subcommands
-  # (recover-account, domain rename), like nixpkgs' own module uses from
-  # 1.9 on - never for `server` itself, which nixpkgs never prefixes it on.
-  kanidmdScripting = [
-    "kanidmd"
-    "scripting"
-  ];
   cli = "https://127.0.0.1:${toString port}";
   # Every `kanidm` call below is the same four flags: its own URL (this
   # pod, never the public one - it's reached before the route exists) and
@@ -128,10 +120,11 @@ let
   # own storage, the reasoning above) - its own init container (Kubernetes
   # runs a list of these in order, each to completion, before the pod's
   # containers start): domain rename first (nixpkgs runs it the same way,
-  # before the server has ever started), then every account's password.
+  # before the server has ever started, and never with `scripting` - that's
+  # only for recover-account, below), then every account's password.
   kanidmdStep = argv: {
     image = images."kanidm-server";
-    args = kanidmdScripting ++ argv;
+    args = [ "kanidmd" ] ++ argv;
     volumeMounts = [
       {
         name = "kanidm-data";
@@ -156,7 +149,12 @@ let
   recoverIdmAdmin = {
     name = "kanidm-recover-idm-admin";
     inherit (kanidmdStep [ ]) image volumeMounts;
-    args = kanidmdScripting ++ [
+    # `scripting`: kanidmd's own non-interactive mode (scripted output, no
+    # colour/paging), like nixpkgs' own module uses for recover-account
+    # from 1.9 on - domain rename (above) never takes it.
+    args = [
+      "kanidmd"
+      "scripting"
       "recover-account"
       "-c"
       serverConfig
@@ -380,8 +378,7 @@ in
           name = "kanidmd";
           image = images."kanidm-server";
           # Never "scripting": nixpkgs' own module doesn't prefix it on
-          # the long-running server either, only its admin subcommands
-          # (kanidmdScripting, above).
+          # the long-running server either, only recover-account (above).
           args = [
             "kanidmd"
             "server"

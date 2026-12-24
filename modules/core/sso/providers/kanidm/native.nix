@@ -41,9 +41,10 @@ let
   instance = "main";
   # nixpkgs' own package has no default (its mkPackageOption: "Must be
   # set to an explicit version"; `pkgs.kanidm` alone throws, "removed"):
-  # the same release the Kubernetes image pins (pins/default.nix,
-  # kanidm-server's tag).
-  package = pkgs.kanidm_1_12;
+  # the newest this nixpkgs pin has (flake.lock; pins/default.nix's
+  # kanidm-server image is newer, 1.12 - nixpkgs lags behind upstream's
+  # own releases here, same as any other versioned package).
+  package = pkgs.kanidm_1_10;
   stateDir = "/var/lib/kanidm-${instance}";
   tlsDir = "${stateDir}/tls";
   # No secret in it (every value below is either fixed or the public
@@ -62,10 +63,11 @@ let
     role = "WriteReplica";
   };
   serverConfig = "/etc/kanidm-${instance}/server.toml";
-  kanidmd = [
-    "${package}/bin/kanidmd"
-    "scripting"
-  ];
+  kanidmd = "${package}/bin/kanidmd";
+  # `scripting`: kanidmd's own non-interactive mode (scripted output, no
+  # colour/paging), like nixpkgs' own module uses for recover-account
+  # from 1.9 on - domain rename (below) never takes it.
+  kanidmdScripting = "${kanidmd} scripting";
   cli = "https://127.0.0.1:${toString port}";
   kanidmCli = "${package}/bin/kanidm --url ${cli} --accept-invalid-certs --skip-hostname-verification";
 
@@ -142,9 +144,9 @@ in
       };
       script = ''
         set -eu
-        ${lib.concatStringsSep " " kanidmd} domain rename -c ${serverConfig}
+        ${kanidmd} domain rename -c ${serverConfig}
         KANIDM_RECOVER_ACCOUNT_PASSWORD=$(cat ${config.sops.secrets.nixlab-kanidm-idm-admin-password.path}) \
-          ${lib.concatStringsSep " " kanidmd} recover-account -c ${serverConfig} idm_admin --from-environment
+          ${kanidmdScripting} recover-account -c ${serverConfig} idm_admin --from-environment
       '';
     };
 
