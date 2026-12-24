@@ -4,11 +4,6 @@ Every nixlab release, newest first. Each one ends with **Upgrading**: what to do
 
 Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the same commits.
 
-## Unreleased
-
-### Under the hood
-- **`nixlab.backupVolumes` (per-app backups) is now keyed by `"<namespace>/<claim>"` instead of an order-sensitive list**: the same volume declared by more than one module (architecture rewrite step C2) now merges into one `ReplicationSource` when the declarations agree, and is refused, naming both definitions, when they don't, instead of silently producing a duplicate `ReplicationSource`. `lib/apps/{web-app,chart-app,database}.nix` write it, `modules/k8s/platform/core/{app-backups,secrets}.nix` and `lib/build/apps-data.nix` read it (`nixlab.backupVolumesResolved` stays a plain list for them). No change to `vars.nix`.
-
 ## v0.39.0: Immich, Home Assistant, Navidrome and Authelia
 
 *Released 2026-12-24.*

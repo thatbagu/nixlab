@@ -24,7 +24,7 @@ There are no extra dev dependencies. The flake itself pulls everything in.
 Issues labeled [good first issue](https://github.com/thatbagu/nixlab/labels/good%20first%20issue) are small and self-contained. Other good first contributions:
 
 - **New apps** - drop a module into `apps/` (`nix run .#new-app` scaffolds one; see `docs/adding-charts.md`). Platform services go under `modules/k8s/platform/` and are imported in `modules/k8s/nixidy.nix`. Check the render with `nix run .#render`.
-- **Start with `nix run .#new`** - `nix run .#new -- catalog-app <name>` or `nix run .#new -- platform-service <name>` writes the skeleton with everything it needs (its pin's stub, its switch, its CHANGELOG line, its test hookup); the build refuses it, naming each `# TODO(new):` line left, until you've filled them in. Then `nix run .#fix`.
+- **Start with `nix run .#new`** - `nix run .#new -- catalog-app <name>` or `nix run .#new -- platform-service <name>` writes the skeleton with everything it needs (its pin's stub, its switch, its changie fragment, its test hookup); the build refuses it, naming each `# TODO(new):` line left, until you've filled them in. Then `nix run .#fix`.
 - **vars.nix options** - if a service needs a new user-configurable field, declare it in `modules/vars/options.nix` and regenerate the Settings Reference (see [Developing nixlab: Adding a setting](https://nixlab.sh/docs/developing.html#adding-a-setting)).
 - **Catalog apps** - one data file in `catalog/` turns on a popular app with one line of `vars.nix` (see [Adding an app to the catalog](https://nixlab.sh/docs/developing.html#adding-an-app-to-the-catalog)).
 - **Documentation** - the docs live in `docs/`, in two levels: the Guide (running a lab) and Advanced (how it works, developing nixlab). Fix inaccuracies, expand thin sections, or add examples; see [Developing nixlab: The docs](https://nixlab.sh/docs/developing.html#the-docs).
@@ -39,6 +39,18 @@ Before starting something large, open an issue to discuss the approach.
 3. Open a pull request against `main`. Describe what changed and why.
 
 CI runs every check on your pull request (forks too: nixlab's binary cache is readable without a token), though usually only the VM tests your files can affect, and it skips any check that already passed with your exact inputs (it's sitting in the binary cache); label it `full-ci` to run everything regardless. A new setting or feature comes with a test: usually a test configuration in `tests/labs.nix` (it gets evaluation and render checks for free) and a few assertions in `tests/unit/`; see [Testing & CI](https://nixlab.sh/docs/testing.html). If you also tried it on real machines, say so in the pull request.
+
+**Add a changelog fragment** if your pull request changes code (CI's `changelog-fragment` check fails otherwise, with this same instruction): a file in `.changes/unreleased/`, one bullet point for CHANGELOG.md's next release. `nix run .#new` writes one for you for a new catalog app or platform service; otherwise run `changie new` (pick a kind - New, Breaking, Docs, Under the hood or Fixes; add Upgrading too when a lab must change something) or write the file by hand:
+
+```yaml
+# .changes/unreleased/<anything>.yaml
+kind: New
+body: |-
+  **What changed, in bold, a short phrase** - the rest of the sentence, for
+  the person running a lab: what they'll notice, and what to do, if anything.
+```
+
+Write it the way CHANGELOG.md's own entries read (see its history, or the [docs style guide](#writing-docs) below): short sentences, "you" and the active voice, reason before detail. Nothing else touches CHANGELOG.md directly - the release workflow batches every fragment into the next version's section (`changie batch` and `changie merge`; see [Releasing](#releasing)) and `tests/unit/changelog.nix`'s `changelog-merge` check keeps it byte-identical to that. A pull request that genuinely needs no fragment (a typo, something an earlier fragment already covers) can skip this with the `no-changelog` label instead.
 
 A maintainer merges your pull request through GitHub's merge queue (added to the queue instead of merged by hand): it re-runs CI on your changes merged onto `main`'s latest tip before `main` ever gets them.
 
@@ -196,8 +208,8 @@ nixlab itself is largely written with AI assistance (see [AI usage disclosure](A
 
 `main` only takes pull requests whose CI passed, so a release is two runs of **Actions → Release**:
 
-1. As changes are merged, the ones labs will notice go into `CHANGELOG.md` under **Unreleased**, with an **Upgrading** section when a lab must change something.
-2. **Release → step `prepare`**, with the version and a title. Pick the version by [nixlab's versioning](https://nixlab.sh/docs/updates.html#nixlabs-own-versions): fixes are a patch, anything new a minor. It opens a pull request that turns **Unreleased** into `## v0.32.0: <title>` and points new labs at the release. Merge it once CI passes.
+1. As changes are merged, each pull request's own changelog fragment (`.changes/unreleased/`; a lab-affecting one with an **Upgrading** fragment too) piles up, unreleased.
+2. **Release → step `prepare`**, with the version and a title. Pick the version by [nixlab's versioning](https://nixlab.sh/docs/updates.html#nixlabs-own-versions): fixes are a patch, anything new a minor. It batches every fragment into `## v0.32.0: <title>` (`changie batch`, then `changie merge`: `.changie.yaml`) and points new labs at the release, as a pull request. Merge it once CI passes.
 3. **Release → step `publish`**, with the version. It releases the merge commit of step 2's pull request: checks that commit has the section and the pointers and that CI (`ci-ok`) passed on it, tags it, publishes the GitHub release with those notes, builds the installer images from the tag, and opens a pull request pointing the upgrade test (`vm-upgrade`) at the new release. Merge that once CI passes.
 
 `main` needn't wait between steps 2 and 3: what merges after the release's pull request just isn't in the release. To release another commit (say, a fix merged since), give `publish` its `sha`: any commit on `main`'s history, checked the same way. Without a merged release pull request, `publish` takes `main`'s HEAD.
