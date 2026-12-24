@@ -45,8 +45,12 @@ in
           name = "coredns-custom";
           namespace = "kube-system";
         };
-        data."nixlab-sso.override" =
-          "rewrite name exact ${vars.sso.host} traefik.${vars.namespaces.gateway}.svc.cluster.local answer auto";
+        data."nixlab-sso.override" = "rewrite name exact ${vars.sso.host} ${
+          nixlab.net.serviceHost {
+            name = "traefik";
+            namespace = vars.namespaces.gateway;
+          }
+        } answer auto";
       })
     ];
   };
