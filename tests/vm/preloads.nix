@@ -182,6 +182,21 @@
       testImages.alpine
     ];
   };
+  # Audiobookshelf from its image, the same way, plus its own admin
+  # sidecar's image (catalog/audiobookshelf.nix): without this, the
+  # generic catalog VM test's Kubernetes side can't pull either (its VMs
+  # have no internet).
+  vm-catalog-audiobookshelf = {
+    lab = labs.app-backups-vm;
+    apps = [
+      "snapshot-controller"
+      "volsync"
+    ];
+    extraImages = [
+      images.audiobookshelf
+      images.curl-jq
+    ];
+  };
   # Forgejo from its chart, the same way (its own image: the same one the
   # chart renders, pins/default.nix).
   vm-catalog-forgejo = {
