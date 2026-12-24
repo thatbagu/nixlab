@@ -257,6 +257,7 @@
     "authelia": "authelia",
     "dns": "dns-system",
     "gateway": "gateway-system",
+    "kanidm": "kanidm",
     "longhorn": "longhorn-system",
     "metallb": "metallb-system",
     "monitoring": "monitoring",
@@ -293,7 +294,10 @@
       "__functionArgs": {},
       "__functor": "<function>"
     },
-    "issuer": "https://auth.home.arpa",
+    "issuer": {
+      "__functionArgs": {},
+      "__functor": "<function>"
+    },
     "reservedUsers": [
       "admin",
       "nixlab"

@@ -98,8 +98,8 @@ Single sign-on (OIDC) at https://auth.&lt;domain&gt; (docs: SSO). More in the [g
 - **`sso.enable`**: Run single sign-on.
   <br>*boolean*, default `false`
 <a id="sso.provider"></a>
-- **`sso.provider`**: Which identity provider: Dex (automatic login over the VPN, no password, Kubernetes only) or Authelia (your own password and a second factor, MFA and passkeys; Kubernetes or native). Switching is config only (docs/choices.md, Login). See modules/core/sso/.
-  <br>*one of "authelia", "dex"*, default `"dex"`
+- **`sso.provider`**: Which identity provider: Dex (automatic login over the VPN, no password, Kubernetes only), Authelia (your own password and a second factor, MFA and passkeys; Kubernetes or native) or Kanidm (the same, with passkeys as a credential of their own, every OIDC client public). Switching is config only (docs/choices.md, Login). See modules/core/sso/.
+  <br>*one of "authelia", "dex", "kanidm"*, default `"dex"`
 
 
 <a id="statusPage"></a>
