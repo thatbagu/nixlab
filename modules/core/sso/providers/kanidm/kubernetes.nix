@@ -336,8 +336,15 @@ in
                 sleep 2
               done
               ${lib.concatMapStrings (id: ''
-                ${kanidmCli} person get ${lib.escapeShellArg id} --output json >/dev/null 2>&1 \
-                  || ${kanidmCli} person create ${lib.escapeShellArg id} ${lib.escapeShellArg id}
+                # `person get` on a name that doesn't exist is still
+                # Ok(None) to the CLI (tools/cli/src/cli/person.rs) -
+                # "No matching entries", exit 0, in every --output mode:
+                # never a failing exit status, so `||` alone never ran
+                # `person create`. Grepping for its own text is this
+                # CLI's only way to tell the two apart.
+                if ${kanidmCli} person get ${lib.escapeShellArg id} --output json 2>&1 | grep -q 'No matching entries'; then
+                  ${kanidmCli} person create ${lib.escapeShellArg id} ${lib.escapeShellArg id}
+                fi
                 ${kanidmCli} person credential create-reset-token ${lib.escapeShellArg id} --ttl 600 \
                   | sed -n 's/.*use-reset-token //p' | tr -d '[:space:]' > ${tokenFile id}
               '') identities}
@@ -347,7 +354,10 @@ in
                   c = clients.${id};
                 in
                 ''
-                  if ! ${kanidmCli} system oauth2 get ${lib.escapeShellArg id} --output json >/dev/null 2>&1; then
+                  # `system oauth2 get` has the same "No matching
+                  # entries", exit 0 behaviour (tools/cli/src/cli/
+                  # oauth2.rs) - the same grep, above.
+                  if ${kanidmCli} system oauth2 get ${lib.escapeShellArg id} --output json 2>&1 | grep -q 'No matching entries'; then
                     ${kanidmCli} system oauth2 create-public ${lib.escapeShellArg id} ${lib.escapeShellArg c.name} \
                       ${lib.escapeShellArg (originOf c)}
                     ${lib.concatMapStrings (uri: ''
