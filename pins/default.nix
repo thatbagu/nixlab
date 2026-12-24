@@ -40,7 +40,7 @@
     };
     "longhorn/longhorn" = {
       repo = "https://charts.longhorn.io/";
-      version = "1.13.0";
+      version = "1.13.1";
     };
     "metallb/metallb" = {
       repo = "https://metallb.github.io/metallb/";
@@ -75,8 +75,10 @@
     commit = "a3b1928ca23eb004d33577c7473474aeb0d58bef";
     names = [
       "forgejo"
+      "home-assistant"
       "immich"
       "jellyfin"
+      "navidrome"
       "nextcloud"
       "signal"
       "telegram"
@@ -129,10 +131,14 @@
       ref = "docker.io/grafana/grafana:13.4.0-distroless@sha256:c8375d4bd9cdcf5c1fb69c501ed108a775df732778a7e1926f8570ab2b64b88c";
     };
     haproxy = "docker.io/library/haproxy:3.5-alpine@sha256:41d4b184a81d499ecd2fbb5cd3e268a7c93d7c0a4398c26133e1efada4766cd4";
+    home-assistant = "ghcr.io/home-assistant/home-assistant:2026.4.4@sha256:c1e5f0147f4cb51ccb05bb30b62a1269cc1bd48a6274792d3b38a77ab274dfd2";
     htpasswd = "docker.io/library/httpd:2.4.72-alpine@sha256:5f1037c652aeef1cba075073b478cccb3427c3926acf939f838f3eba33425b34";
     immich = "ghcr.io/immich-app/immich-server:v2.7.5@sha256:c15bff75068effb03f4355997d03dc7e0fc58720c2b54ad6f7f10d1bc57efaa5";
     immich-machine-learning = "ghcr.io/immich-app/immich-machine-learning:v2.7.5@sha256:a2501141440f10516d329fdfba2c68082e19eb9ba6016c061ac80d23beadf7f3";
-    immich-postgres = "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23";
+    immich-postgres = {
+      major = false;
+      ref = "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23";
+    };
     jellyfin = "docker.io/jellyfin/jellyfin:10.11.11@sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db";
     jetstack-cert-manager-cainjector = {
       from = "chart:jetstack/cert-manager";
@@ -171,11 +177,11 @@
     };
     longhornio-longhorn-share-manager = {
       from = "chart:longhorn/longhorn";
-      ref = "docker.io/longhornio/longhorn-share-manager:v1.13.0@sha256:53950f78b7af38b8a943c298cd3020622191a4661a13036f69d83c154cc8690d";
+      ref = "docker.io/longhornio/longhorn-share-manager:v1.13.1@sha256:54a09fa3b02e19e6307ac2aaf7f6f03bd6b7ed0924efd45b8b2c7be72290ecba";
     };
     longhornio-longhorn-ui = {
       from = "chart:longhorn/longhorn";
-      ref = "docker.io/longhornio/longhorn-ui:v1.13.0@sha256:f22fb0254ae50195c1635ce428dfae26375956b3d7bd39640fae8fe33a236023";
+      ref = "docker.io/longhornio/longhorn-ui:v1.13.1@sha256:9fd7f90c9fbd2720b7ca8787833a10199271edae51b2cb4c8efd8e45daa87c97";
     };
     metallb-controller = {
       from = "chart:metallb/metallb";
@@ -190,11 +196,15 @@
       ref = "quay.io/metallb/speaker:v0.16.2@sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231";
     };
     mtg = "ghcr.io/9seconds/mtg:2@sha256:9553495b5216cbe6b238e88ce8a3d43ef582e4dc45fcdd7a14d54497500f5d4f";
+    navidrome = "docker.io/deluan/navidrome:0.61.2@sha256:9fa40b3d8dec43ceb2213d1fa551da3dcfef6ac6d19c2e534efb92527c2bafd2";
     nextcloud = "docker.io/library/nextcloud:33.0.3-apache@sha256:92da6b0a45c52903fc4a4eed2e7274fd89ff3ef05f501299d9df810c804cc59b";
     nginx = "docker.io/library/nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8";
     oauth2-proxy = "quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048";
     pihole = "docker.io/pihole/pihole:2026.12.0@sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026";
-    postgres = "docker.io/library/postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325";
+    postgres = {
+      major = false;
+      ref = "docker.io/library/postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325";
+    };
     prometheus = {
       from = "chart:prometheus-community/prometheus";
       ref = "quay.io/prometheus/prometheus:v3.17.0@sha256:6f3b8b7ead4fb2d146b89503b5d244ee51dfa58316badee0fabbbca78c141438";

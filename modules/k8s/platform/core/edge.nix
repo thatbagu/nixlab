@@ -20,7 +20,10 @@ let
   inherit (nixlab) images;
   namespace = vars.namespaces.gateway;
   # The gateway (Traefik), which takes the PROXY protocol from us.
-  gateway = "traefik.${namespace}.svc.cluster.local";
+  gateway = nixlab.net.serviceHost {
+    name = "traefik";
+    inherit namespace;
+  };
   lb = nixlab.network.lbService {
     ip = vars.ipPools.nginxExternal;
   };
@@ -80,7 +83,12 @@ let
       ]
       ++ lib.optional vars.features.telegramProxy ''
         backend b_telegram
-          server mtg telegram-proxy.${vars.namespaces.telegramProxy}.svc.cluster.local:443''
+          server mtg ${
+            nixlab.net.serviceHost {
+              name = "telegram-proxy";
+              namespace = vars.namespaces.telegramProxy;
+            }
+          }:443''
       ++ map (port: ''
         frontend f_tcp_${port}
           bind :${port}

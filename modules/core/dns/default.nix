@@ -59,7 +59,8 @@
 #                       is
 #   adminSecret        derived -> the Secret with its admin password
 #                      ({ namespace; name; key; value; }), or null
-#   externalDns        derived -> ExternalDNS' provider for it on Kubernetes
+#   externalDns        derived -> net (nixlab.net, its caller's own: see
+#                      `of`) -> ExternalDNS' provider for it on Kubernetes
 #                      ({ provider; env; extraArgs; secret; }:
 #                      core/dns/records/externaldns.nix), or null (with
 #                      recordsFromRoutes, never null)
@@ -194,6 +195,10 @@ rec {
       derived,
       nixidy,
       userVars ? null,
+      # Pi-hole's own externalDns (below): only its real caller
+      # (core/dns/records/externaldns.nix) has it, so this merges in a null
+      # one elsewhere, same as before.
+      net ? null,
     }:
     let
       impl = selected derived;
@@ -242,17 +247,22 @@ rec {
       inherit (derived) dnssec;
       vpnDns = derived.vpn.dns;
     }
-    // ofImpl impl derived;
+    // ofImpl impl derived net;
 
   # What the lab's DNS server needs around it, from the settings alone (no
   # render): for the Secrets, the backups, the leftovers' cleanup, the
   # tools' messages (`for` has them too).
-  ofImpl = impl: derived: {
+  ofImpl = impl: derived: net: {
     inherit (impl) title overrides metrics;
     adminSecret = impl.adminSecret derived;
-    externalDns = impl.externalDns derived;
+    externalDns = impl.externalDns derived net;
     recordsCleanup = impl.recordsCleanup derived;
     backupClaim = impl.backupClaim derived;
   };
-  of = derived: ofImpl (selected derived) derived;
+  of =
+    {
+      derived,
+      net ? null,
+    }:
+    ofImpl (selected derived) derived net;
 }

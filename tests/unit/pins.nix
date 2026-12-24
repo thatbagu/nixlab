@@ -15,6 +15,7 @@
   chartImagesOf,
   expect,
   is,
+  testLib,
 }:
 
 let
@@ -159,29 +160,31 @@ let
     ];
 in
 {
-  pins = pkgs.runCommand "pins" { } ''
-    found=$(cd ${../..} && grep -rnE '@sha256:[0-9a-f]{64}|"[a-z0-9.-]+\.[a-z]+/[a-z0-9._/-]+:[A-Za-z0-9._-]+' \
-      modules lib catalog tools --include='*.nix' --include='*.sh' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
-    if [ -n "$found" ]; then
-      echo "Pins belong in pins/default.nix (images.<name>, read as nixlab.images.<name>):"
-      echo "$found"
-      exit 1
-    fi
+  pins = testLib.markWholeTree (
+    pkgs.runCommand "pins" { } ''
+      found=$(cd ${../..} && grep -rnE '@sha256:[0-9a-f]{64}|"[a-z0-9.-]+\.[a-z]+/[a-z0-9._/-]+:[A-Za-z0-9._-]+' \
+        modules lib catalog tools --include='*.nix' --include='*.sh' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)
+      if [ -n "$found" ]; then
+        echo "Pins belong in pins/default.nix (images.<name>, read as nixlab.images.<name>):"
+        echo "$found"
+        exit 1
+      fi
 
-    # The fetch above already proves pins/lock.json's hash for
-    # releases.gateway-api matches what's downloaded (a stale hash throws
-    # before this runs); here only that the version pinned in
-    # pins/default.nix is the one the file itself claims (a version bumped
-    # without its hash would otherwise pass: a download already in the
-    # store is reused).
-    others=$(grep -E '^ +gateway\.networking\.k8s\.io/bundle-version:' ${gatewayInstall} \
-      | grep -vE ':[[:space:]]+v${lib.escapeRegex gatewayApi.version}$' || true)
-    if [ -n "$others" ] || ! grep -q 'gateway.networking.k8s.io/bundle-version' ${gatewayInstall}; then
-      echo "pins/default.nix's releases.gateway-api (${gatewayApi.version}) doesn't match its standard-install.yaml's bundle version: ${fix}"
-      exit 1
-    fi
-    touch $out
-  '';
+      # The fetch above already proves pins/lock.json's hash for
+      # releases.gateway-api matches what's downloaded (a stale hash throws
+      # before this runs); here only that the version pinned in
+      # pins/default.nix is the one the file itself claims (a version bumped
+      # without its hash would otherwise pass: a download already in the
+      # store is reused).
+      others=$(grep -E '^ +gateway\.networking\.k8s\.io/bundle-version:' ${gatewayInstall} \
+        | grep -vE ':[[:space:]]+v${lib.escapeRegex gatewayApi.version}$' || true)
+      if [ -n "$others" ] || ! grep -q 'gateway.networking.k8s.io/bundle-version' ${gatewayInstall}; then
+        echo "pins/default.nix's releases.gateway-api (${gatewayApi.version}) doesn't match its standard-install.yaml's bundle version: ${fix}"
+        exit 1
+      fi
+      touch $out
+    ''
+  );
 
   # pins/lock.json has what pins/default.nix pins, and nothing else.
   pins-lock = report "pins-lock" "pins/lock.json doesn't follow pins/default.nix (${fix})" (

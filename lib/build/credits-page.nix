@@ -21,6 +21,9 @@
   # The catalog's own entries (nixlab.catalog.entries): name -> { meta =
   # { homepage; ... }; ... }.
   catalog,
+  # Ideas and patterns, not dependencies: lib/credits-influences.nix's own
+  # list of { name; url; what; }.
+  influences,
 }:
 
 let
@@ -135,6 +138,9 @@ let
   sorted = rows: lib.sort (a: b: a.name < b.name) rows;
   row = r: "| \`${r.name}\` | <${r.url}> |\n";
   table = rows: lib.concatMapStrings row (sorted rows);
+
+  influenceRow = i: "| [${i.name}](${i.url}) | ${i.what} |\n";
+  influencesTable = lib.concatMapStrings influenceRow (sorted influences);
 in
 ''
   <!-- Generated from flake.lock, pins/default.nix and the catalog's own
@@ -172,4 +178,12 @@ in
   | App | Homepage |
   |---|---|
   ${table catalogRows}
+
+  ## Ideas and patterns
+
+  Not dependencies: ideas nixlab's own design draws on.
+
+  | Idea | What nixlab takes from it |
+  |---|---|
+  ${influencesTable}
 ''

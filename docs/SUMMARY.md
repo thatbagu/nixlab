@@ -12,8 +12,10 @@
   - [App Catalog](./catalog.md)
     <!-- BEGIN nixlab apps: written by `nix run .#fix` (one line per catalog entry, its meta.guide nested under it); don't edit -->
     - [Forgejo](./apps/forgejo.md)
+    - [Home Assistant](./apps/home-assistant.md)
     - [Immich](./apps/immich.md)
     - [Jellyfin](./apps/jellyfin.md)
+    - [Navidrome](./apps/navidrome.md)
     - [Nextcloud](./apps/nextcloud.md)
       - [Nextcloud Guide](./nextcloud.md)
     - [Signal Proxy](./apps/signal-proxy.md)
@@ -52,6 +54,7 @@
 - [Understand It](./understand.md)
   - [Choosing the Core](./choices.md)
   - [Architecture](./architecture.md)
+  - [Architecture Direction](./architecture-direction.md)
   - [Platform Services](./services.md)
   - [Managing Secrets](./secrets.md)
   - [Updates](./updates.md)

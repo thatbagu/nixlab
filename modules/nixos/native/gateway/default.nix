@@ -46,6 +46,7 @@ let
   gw = nixlab.core.gateway.for {
     inherit derived userVars;
     nixidy = nixidyEnv.config;
+    inherit (nixlab) net;
   };
   inherit (gw) routes login lanSources;
   letsencrypt = gw.tls.mode == "letsencrypt";

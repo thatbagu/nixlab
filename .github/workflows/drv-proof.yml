@@ -3,8 +3,13 @@
 # them (tools/ci/drv-proof.sh). Opt-in, not required by main's ruleset: label a
 # pull request `pure-move` to run it, or dispatch it by hand with explicit
 # refs. When the compare finds unexplained differences, the explain job
-# picks a couple of them and shows nix-diff's view of why their .drv files
-# differ, without changing the proof's own pass/fail result.
+# shows nix-diff's view of why every one of their .drv files differ, without
+# changing the proof's own pass/fail result. Several checks only wrap another
+# derivation's .drv path as plain text (e.g. a systemd unit's env var holding
+# a nixos-system path), which nix-diff can't follow on its own; the explain
+# job re-runs nix-diff on such embedded pairs itself (tools/ci/drv-proof.sh
+# follow-leaves) until it reaches a concrete leaf difference, and groups
+# checks that bottom out at the same leaf so the log stays readable.
 name: drv-proof
 
 on:
@@ -80,6 +85,18 @@ jobs:
         with:
           name: drv-proof-${{ matrix.side }}
           path: ${{ matrix.side }}.txt
+      # The checks that read the whole repository tree (their own
+      # passthru.wholeTree, tests/lib.nix's markWholeTree): what `compare`
+      # allowlists by default, computed once here (head's, the PR's own
+      # state) instead of a hand-typed list.
+      - name: Compute the whole-tree allowlist
+        if: matrix.side == 'head'
+        run: bash tools/ci/drv-proof.sh allowlist "path:$(realpath ../drv-proof-side)" allowlist.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: matrix.side == 'head'
+        with:
+          name: drv-proof-allowlist
+          path: allowlist.txt
 
   drv-proof:
     needs: list
@@ -99,20 +116,22 @@ jobs:
       - name: Compare
         id: compare
         env:
-          # The 6 checks that take the whole repository tree as their build
-          # input (`lib.cleanSource ../../.` or `../..`, not just the files
-          # each one actually tests: tests/unit/repo.nix's formatting,
-          # nextcloud-removed and no-cross-imports; tests/unit/pins.nix's
-          # pins; tests/unit/scaffold.nix's scaffold; tests/unit/tools.nix's
-          # tool-library-root). A pure move changes that tree's hash even
-          # though none of them actually behaves differently, so their
-          # drvPath legitimately differs on every move-only PR. Found by
-          # comparing a real move-only PR's checks by hand (6 of 561 common
-          # checks differed, none of them for any other reason).
-          DEFAULT_ALLOWLIST: "formatting nextcloud-removed no-cross-imports pins scaffold tool-library-root"
+          # allowlist.txt (drv-proof-allowlist, the list job's "head"
+          # matrix leg): every check whose own passthru.wholeTree is true
+          # (tests/lib.nix's markWholeTree), i.e. one that takes the whole
+          # repository tree as a build input (`lib.cleanSource ../../.` or
+          # `../..`, not just the files each one actually tests). A pure
+          # move changes that tree's hash even though none of them
+          # actually behaves differently, so their drvPath legitimately
+          # differs on every move-only PR. The workflow_dispatch input
+          # overrides it outright, for a one-off run.
           INPUT_ALLOWLIST: ${{ inputs.allowlist }}
         run: |
-          allowlist="${INPUT_ALLOWLIST:-$DEFAULT_ALLOWLIST}"
+          if [ -n "$INPUT_ALLOWLIST" ]; then
+            allowlist="$INPUT_ALLOWLIST"
+          else
+            allowlist=$(tr '\n' ' ' < allowlist.txt)
+          fi
           # Keep compare's own exit code (it's what fails this job on an
           # unexplained difference) even though it runs inside a pipe, and
           # even though a plain exit here would otherwise be short-circuited
@@ -188,36 +207,90 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: drv-proof-differ
-      - name: Pick up to 2 differing checks to explain
-        id: pick
+      - name: Order checks (cheap evals first, VM tests and whole-tree checks last)
         run: |
           # Cheap checks (just an eval, no VM or whole-tree input) first;
           # vm-* and the tool/whole-tree checks last, since nix-diff on
-          # those can be large and slow for not much extra insight.
+          # those can be large and slow for not much extra insight. All of
+          # them get explained now, this is just display order.
           grep -E '^(render-|eval-|platform-|setting-|catalog-)' differ.txt > cheap.txt || true
           grep -vE '^(render-|eval-|platform-|setting-|catalog-)' differ.txt > rest.txt || true
-          cat cheap.txt rest.txt | head -2 > picked.txt
-          echo "picked: $(tr '\n' ' ' < picked.txt)"
-      - name: Explain the picked checks with nix-diff
+          cat cheap.txt rest.txt > ordered.txt
+      - name: Pick the text-diff mode the pinned nix-diff supports
+        id: diffmode
+        run: |
+          help=$(nix run nixpkgs#nix-diff -- --help 2>&1 || true)
+          if printf '%s' "$help" | grep -q -- --character-oriented; then
+            flag=--character-oriented
+          elif printf '%s' "$help" | grep -q -- --line-oriented; then
+            flag=--line-oriented
+          else
+            flag=
+          fi
+          echo "flag=$flag" | tee -a "$GITHUB_OUTPUT"
+      - name: Follow embedded derivation paths and explain every unexplained check
         env:
           # nix-diff's own output has no ANSI colors to strip when NO_COLOR
           # is honored, which keeps the step summary readable as plain text.
           NO_COLOR: "1"
+          DIFFMODE: ${{ steps.diffmode.outputs.flag }}
         run: |
+          # Best-effort only (this job is continue-on-error already): one
+          # check's nix eval or nix-diff choking must not cost every check
+          # after it in this loop its explanation.
+          set +e
           base=$(realpath ../drv-proof-explain-base)
           head=$(realpath ../drv-proof-explain-head)
+          max_depth=3
+          max_bytes=50000
+          max_total=900000
+          total=0
+          declare -A body=()
+          declare -A checks_for=()
+          declare -a order=()
           while read -r check; do
             [ -n "$check" ] || continue
-            echo "### nix-diff: $check"
-            baseDrv=$(nix eval --raw "path:$base#checks.x86_64-linux.$check.drvPath")
-            headDrv=$(nix eval --raw "path:$head#checks.x86_64-linux.$check.drvPath")
+            baseDrv=$(nix eval --raw "path:$base#checks.x86_64-linux.$check.drvPath") || continue
+            headDrv=$(nix eval --raw "path:$head#checks.x86_64-linux.$check.drvPath") || continue
+            while IFS=$'\t' read -r lb lh; do
+              [ -n "$lb" ] || continue
+              key="$lb|$lh"
+              if [ -z "${body[$key]:-}" ]; then
+                order+=("$key")
+                # shellcheck disable=SC2086 # DIFFMODE is a single flag or empty, meant to word-split away
+                body[$key]=$(nix run nixpkgs#nix-diff -- $DIFFMODE "$lb" "$lh" 2>&1 | head -c "$max_bytes")
+              fi
+              checks_for[$key]="${checks_for[$key]:-} $check"
+            done < <(bash tools/ci/drv-proof.sh follow-leaves "$baseDrv" "$headDrv" "$max_depth" "$max_bytes")
+          done < ordered.txt
+
+          printed=0
+          omitted=0
+          for key in "${order[@]}"; do
+            [ -n "${checks_for[$key]:-}" ] || continue
+            leafBase=${key%%|*}
+            leafHead=${key#*|}
+            text="${body[$key]}"
+            size=${#text}
+            if [ $((total + size)) -gt "$max_total" ]; then
+              omitted=$((omitted + 1))
+              continue
+            fi
             {
-              echo "<details><summary>nix-diff: $check</summary>"
+              echo "### nix-diff:${checks_for[$key]}"
+              echo
+              echo "<details><summary>leaf: $leafBase vs $leafHead</summary>"
               echo
               echo '```'
-              nix run nixpkgs#nix-diff -- "$baseDrv" "$headDrv" 2>&1 | head -200
+              printf '%s\n' "$text"
               echo '```'
               echo "</details>"
               echo
             } | tee -a "$GITHUB_STEP_SUMMARY"
-          done < picked.txt
+            total=$((total + size))
+            printed=$((printed + 1))
+          done
+          if [ "$omitted" -gt 0 ]; then
+            echo "...and $omitted more differing leaf group(s) omitted (log size cap)." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "explained $printed leaf group(s)"

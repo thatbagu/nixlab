@@ -95,11 +95,23 @@ homepage.
 | App | Homepage |
 |---|---|
 | `forgejo` | <https://forgejo.org> |
+| `home-assistant` | <https://www.home-assistant.io> |
 | `immich` | <https://immich.app> |
 | `jellyfin` | <https://jellyfin.org> |
+| `navidrome` | <https://www.navidrome.org> |
 | `nextcloud` | <https://nextcloud.com> |
 | `signal-proxy` | <https://github.com/signalapp/Signal-TLS-Proxy> |
 | `telegram-proxy` | <https://github.com/9seconds/mtg> |
 | `uptime-kuma` | <https://github.com/louislam/uptime-kuma> |
 | `vaultwarden` | <https://github.com/dani-garcia/vaultwarden> |
+
+
+## Ideas and patterns
+
+Not dependencies: ideas nixlab's own design draws on.
+
+| Idea | What nixlab takes from it |
+|---|---|
+| [import-tree](https://github.com/vic/import-tree) | auto-importing every file into that evaluation, the pattern's own suggested library |
+| [the dendritic pattern](https://github.com/mightyiam/dendritic) | one top-level module evaluation, where every file is a module: see docs/architecture-direction.md |
 

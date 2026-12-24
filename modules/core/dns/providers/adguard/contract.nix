@@ -69,7 +69,7 @@ rec {
   # no exporter to pin, and faking one isn't worth it).
   none = {
     recordsFromRoutes = false;
-    externalDns = _: null;
+    externalDns = _: _: null;
     recordsCleanup = _: null;
     metrics = null;
   };

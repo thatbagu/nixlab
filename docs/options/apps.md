@@ -66,6 +66,8 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
 <a id="apps.forgejo.mirrors"></a>
 - **`apps.forgejo.mirrors`**: Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is `nixlab secrets get forgejo_admin_account_password`.
   <br>*list of string*, default `[ ]`
+<a id="apps.home-assistant"></a>
+- **`apps.home-assistant`**: home-assistant from the catalog: its own settings.
 <a id="apps.immich"></a>
 - **`apps.immich`**: immich from the catalog: its own settings.
 <a id="apps.immich.kubernetesSide"></a>
@@ -76,6 +78,8 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
   <br>*string*, default `"100Gi"`
 <a id="apps.jellyfin"></a>
 - **`apps.jellyfin`**: jellyfin from the catalog: its own settings.
+<a id="apps.navidrome"></a>
+- **`apps.navidrome`**: navidrome from the catalog: its own settings.
 <a id="apps.nextcloud"></a>
 - **`apps.nextcloud`**: nextcloud from the catalog: its own settings.
 <a id="apps.nextcloud.dataSize"></a>

@@ -22,6 +22,9 @@
 let
   domain = "yourdomain.example.com";
   host = name: "${name}.${domain}";
+  # net (nixlab.net, at its real call sites): tests/ aren't scanned by
+  # no-cross-imports, so this is the direct import.
+  net = import ../../lib/network/net.nix { inherit lib; };
   # The VPN-only hosts, from core/gateway (what ExternalDNS and the edge proxy read).
   vpnHostsOf =
     lab:
@@ -436,7 +439,12 @@ in
         let
           mw = (object ssoLab "longhorn-ui" "Middleware" "nixlab-admin-login").spec.forwardAuth;
         in
-        mw.address == "http://admin-login.admin-login.svc.cluster.local/" && !mw.trustForwardHeader
+        mw.address == net.serviceUrl {
+          name = "admin-login";
+          namespace = "admin-login";
+          path = "/";
+        }
+        && !mw.trustForwardHeader
       ) "the login's middleware asks oauth2-proxy, never trusting a client's X-Forwarded-*")
       (is
         (

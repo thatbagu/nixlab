@@ -15,7 +15,7 @@ version = {
 };
 ```
 
-With `follows = "nixpkgs"`, fix sets the image's tag (`pins/default.nix`, `images.<image>`, default the entry's name) to the package's version, with its digest, whenever nixpkgs moves. Renovate never bumps that image's version (the rule is generated into `renovate.json5` with the update groups), only its digest. Pick it when nixpkgs' package is current enough, or when nixpkgs can't build the newer release (Vaultwarden: a newer rustc).
+With `follows = "nixpkgs"`, fix sets the main image's tag (`pins/default.nix`, `images.<image>`, default the entry's name) to the package's version, with its digest, whenever nixpkgs moves. Renovate never bumps that image's version (the rule is generated into `renovate.json5` with the update groups), only its digest; the same goes for every other image the entry pins (`images.<name>` anywhere in its file, read generically, `lib/pin-owners.nix`'s `followers`), a companion image released alongside it (Immich's machine-learning half, its PostgreSQL build): keep one in step by hand (`catalog/immich.nix`'s own check, thrown when it's behind) or leave it pinned on its own, like a database whose major version a migration alone can move (`images.<name>.major = false`: no automated path, Renovate's or the weekly update's, proposes bumping it). Pick it when nixpkgs' package is current enough, or when nixpkgs can't build the newer release (Vaultwarden: a newer rustc).
 
 ```nix
 # The image decides: the native package is overridden to its tag's version.
