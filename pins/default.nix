@@ -74,6 +74,7 @@
   icons = {
     commit = "a3b1928ca23eb004d33577c7473474aeb0d58bef";
     names = [
+      "audiobookshelf"
       "forgejo"
       "home-assistant"
       "immich"
@@ -93,6 +94,7 @@
       from = "chart:argoproj/argo-cd";
       ref = "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910";
     };
+    audiobookshelf = "ghcr.io/advplyr/audiobookshelf:2.34.0@sha256:0000000000000000000000000000000000000000000000000000000000000000";
     authelia = "docker.io/authelia/authelia:4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54";
     blocky = "ghcr.io/0xerr0r/blocky:v0.39.0@sha256:2cf3aef8dded3d5d834685641ed87858abdca5057d54e138a397a67897bfbdd2";
     caddy = "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0";
