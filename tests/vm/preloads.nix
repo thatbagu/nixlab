@@ -212,4 +212,20 @@
       "vm-nextcloud-nixos-image-roundtrip"
     ];
   };
+  # Home Assistant from its image, the same way: no dedicated VM test of
+  # its own (the generic one, tests/generate/catalog.nix, already covers
+  # it both ways), but every "vm-catalog-" group is preloaded there
+  # regardless, so it still needs one to avoid ImagePullBackOff in a VM
+  # with no internet.
+  vm-catalog-home-assistant = {
+    lab = labs.app-backups-vm;
+    apps = [
+      "snapshot-controller"
+      "volsync"
+    ];
+    extraImages = [
+      images.home-assistant
+      testImages.alpine
+    ];
+  };
 }
