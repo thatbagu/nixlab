@@ -221,6 +221,13 @@ in
   # admin account, a restart. A fresh install, no runtime switch
   # (tests/vm/catalog-nextcloud-chart.nix).
   vm-catalog-nextcloud-chart = callTest ./catalog-nextcloud-chart.nix { };
+  # The catalog's Immich natively: up through the gateway, its admin
+  # account, uploading one photo through its own API, a restart
+  # (tests/vm/catalog-immich.nix). The generic VM test
+  # (tests/generate/catalog.nix) already covers it natively and as a
+  # NixOS image on Kubernetes (its default there); this one adds the
+  # authenticated API call that one never makes for any entry.
+  vm-catalog-immich = callTest ./catalog-immich.nix { };
   # Nextcloud native -> its chart on Kubernetes -> native, with data (a file
   # over WebDAV, an account made with occ, the admin login): its files
   # converted, its database dumped and loaded by its hooks

@@ -253,11 +253,12 @@ in
       (
         lib.sort lib.lessThan (pinOwners.followers nixlab) == [
           "forgejo"
+          "immich"
           "nextcloud"
           "vaultwarden"
         ]
       )
-      "the images whose catalog entry follows nixpkgs (version.follows) are Forgejo's, Nextcloud's and Vaultwarden's"
+      "the images whose catalog entry follows nixpkgs (version.follows) are Forgejo's, Immich's, Nextcloud's and Vaultwarden's"
     )
     (is
       (
