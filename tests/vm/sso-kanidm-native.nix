@@ -57,11 +57,20 @@ let
             public = true;
             redirectURIs = [ "http://localhost/callback" ];
           }
+          # The generic oauth2-proxy (apps/auth.nix, the login below) is
+          # its own client too: the oauth2-proxy Secret's existing
+          # client-id (tests/vm/secrets/k8s/auth/oauth2-proxy.yaml,
+          # "test-client-id") and auth.oidcIssuer's path, below.
+          {
+            id = "test-client-id";
+            public = true;
+            redirectURIs = [ "https://${login}/oauth2/callback" ];
+          }
         ];
       };
       auth = {
         provider = "oidc";
-        oidcIssuer = "https://${authHost}/oauth2/openid/login";
+        oidcIssuer = "https://${authHost}/oauth2/openid/test-client-id";
         allowedEmails = [ "alice@example.com" ];
       };
     };

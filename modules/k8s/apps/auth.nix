@@ -50,6 +50,16 @@ let
   namespace = "auth";
   host = "login.${vars.domain}";
   image = images."oauth2-proxy";
+  # provider = "oidc": your own identity provider's issuer, which may be
+  # one of nixlab's own standalone ones (core/sso/'s Kanidm, reached by
+  # its in-cluster certificate - cert-manager's own, under the internal
+  # CA without Cloudflare) rather than a public one with its own
+  # publicly-trusted certificate. Trusting that CA too (never instead of
+  # the system's own: a real public provider's certificate must still
+  # verify) covers it, generically - the same CA every catalog app
+  # trusts (docs/sso.md, "How apps reach the provider").
+  internalCa = !vars.cloudflare && cfg.provider == "oidc";
+  caSecret = "oauth2-proxy-ca";
 
   # The login app's own definition, without its (empty) nixlab.auth.apps:
   # this module's condition depends on that option.
@@ -157,7 +167,17 @@ in
                 OAUTH2_PROXY_SET_XAUTHREQUEST = "true";
                 OAUTH2_PROXY_SKIP_PROVIDER_BUTTON = "true";
               }
-              // lib.optionalAttrs (cfg.provider == "oidc") { OAUTH2_PROXY_OIDC_ISSUER_URL = cfg.oidcIssuer; };
+              // lib.optionalAttrs (cfg.provider == "oidc") {
+                OAUTH2_PROXY_OIDC_ISSUER_URL = cfg.oidcIssuer;
+                # Kanidm (and any provider of your own) requires PKCE for
+                # every client (docs/sso.md): harmless, and still correct,
+                # with a provider that doesn't.
+                OAUTH2_PROXY_CODE_CHALLENGE_METHOD = "S256";
+              }
+              // lib.optionalAttrs internalCa {
+                OAUTH2_PROXY_PROVIDER_CA_FILES = "/oauth2-proxy-ca/ca.crt";
+                OAUTH2_PROXY_PROVIDER_USE_SYSTEM_TRUST_STORE = "true";
+              };
               secretEnv = {
                 OAUTH2_PROXY_CLIENT_ID = {
                   secret = "oauth2-proxy";
@@ -183,20 +203,56 @@ in
                   };
                   data.emails = lib.concatMapStrings (e: "${e}\n") cfg.allowedEmails;
                 }
-              ];
+              ]
+              # A certificate of its own, only for its CA (ca.crt): the
+              # same issuer as the provider's own, internalCa (above)
+              # being how this reuses it without naming any provider.
+              ++ lib.optional internalCa {
+                apiVersion = "cert-manager.io/v1";
+                kind = "Certificate";
+                metadata = {
+                  name = caSecret;
+                  inherit namespace;
+                };
+                spec = {
+                  secretName = caSecret;
+                  dnsNames = [ host ];
+                  issuerRef = {
+                    name = vars.tls.defaultIssuer;
+                    kind = "ClusterIssuer";
+                  };
+                };
+              };
               extraVolumes = [
                 {
                   name = "emails";
                   configMap.name = "oauth2-proxy-emails";
                 }
-              ];
+              ]
+              ++ lib.optional internalCa {
+                name = "oauth2-proxy-ca";
+                secret = {
+                  secretName = caSecret;
+                  items = [
+                    {
+                      key = "ca.crt";
+                      path = "ca.crt";
+                    }
+                  ];
+                };
+              };
               extraMounts = [
                 {
                   name = "emails";
                   mountPath = "/etc/oauth2-proxy";
                   readOnly = true;
                 }
-              ];
+              ]
+              ++ lib.optional internalCa {
+                name = "oauth2-proxy-ca";
+                mountPath = "/oauth2-proxy-ca";
+                readOnly = true;
+              };
               healthcheck = "/ping";
             }
           )

@@ -185,6 +185,14 @@ let
         ${body}
       '';
   inherit (userVars) auth;
+  # provider = "oidc": your own identity provider's issuer, which may be
+  # one of nixlab's own standalone ones (core/sso/'s Kanidm, reached at
+  # its own https site above, Caddy's internal CA without Let's Encrypt)
+  # rather than a public one with its own publicly-trusted certificate.
+  # Trusting that CA too (never instead of the system's own) covers it,
+  # generically - the same k8s/apps/auth.nix adds for the same reason.
+  internalCa = !letsencrypt && auth.provider == "oidc";
+  caddyRootCa = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";
   oauth2ProxyKey =
     key:
     lib.mkIf (login != null && !usingProvider && secretsDir != null) {
@@ -286,6 +294,16 @@ in
       extraConfig = {
         whitelist-domain = ".${userVars.domain}";
         skip-provider-button = true;
+      }
+      // lib.optionalAttrs (auth.provider == "oidc") {
+        # Kanidm (and any provider of your own) requires PKCE for every
+        # client (docs/sso.md): harmless, and still correct, with a
+        # provider that doesn't.
+        code-challenge-method = "S256";
+      }
+      // lib.optionalAttrs internalCa {
+        provider-ca-file = caddyRootCa;
+        use-system-trust-store = true;
       };
     };
     # (An OIDC provider it can't reach yet at boot: tried again, not given
@@ -293,6 +311,13 @@ in
     systemd.services.oauth2-proxy.serviceConfig.RestartSec = lib.mkIf (
       login != null && !usingProvider
     ) "5s";
+    # Caddy's own internal CA (internalCa, above) lives under its state
+    # directory (/var/lib/caddy, StateDirectoryMode 0750, group caddy):
+    # oauth2-proxy needs that group to read it, same as it reads the
+    # directory to reach root.crt at all.
+    systemd.services.oauth2-proxy.serviceConfig.SupplementaryGroups = lib.mkIf (
+      login != null && !usingProvider && internalCa
+    ) [ "caddy" ];
     # Its Secret, the file the cluster would get (`nixlab secrets`).
     sops.secrets.nixlab-oauth2-proxy-client-id = oauth2ProxyKey "client-id";
     sops.secrets.nixlab-oauth2-proxy-client-secret = oauth2ProxyKey "client-secret";

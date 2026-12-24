@@ -62,11 +62,24 @@ let
     sso = {
       enable = true;
       provider = "kanidm";
-      clients = ssoVmOverrides.sso.clients;
+      # The generic oauth2-proxy (apps/auth.nix) is its own client too,
+      # its id the oauth2-proxy Secret's existing client-id (tests/vm/
+      # secrets/k8s/auth/oauth2-proxy.yaml, "test-client-id": shared with
+      # tests/vm/auth.nix's GitHub client id, an opaque test value
+      # either way): Kanidm never accepts an admin-supplied secret, so
+      # public (PKCE) like every other client here, with the login's own
+      # redirect URI.
+      clients = ssoVmOverrides.sso.clients ++ [
+        {
+          id = "test-client-id";
+          public = true;
+          redirectURIs = [ "https://login.yourdomain.example.com/oauth2/callback" ];
+        }
+      ];
     };
     auth = {
       provider = "oidc";
-      oidcIssuer = "https://auth.yourdomain.example.com/oauth2/openid/login";
+      oidcIssuer = "https://auth.yourdomain.example.com/oauth2/openid/test-client-id";
       allowedEmails = [ "alice@example.com" ];
     };
   };
