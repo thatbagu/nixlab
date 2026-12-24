@@ -90,23 +90,21 @@ in
   kubernetes =
     app:
     let
-      # Waits for its claim's mount before writing into it: found testing
+      # Removes configuration.yaml before writing it fresh: found testing
       # the generic VM test's own runtime switch (tests/generate/catalog.nix,
-      # the first one to ever take this entry through it), this init
-      # container otherwise ran, and failed ("nonexistent directory"),
-      # against a mount still settling in, right as the takeover handed its
-      # data over. A plain container, so no module of its own does this.
+      # the first one to ever take this entry through it), this otherwise
+      # failed ("nonexistent directory") every time. Its claim's mount was
+      # there (its own directory read fine); configuration.yaml inside it
+      # wasn't a plain file to overwrite: natively, its NixOS module's own
+      # preStart symlinks it (services.home-assistant's own configFile) to
+      # /etc/home-assistant/configuration.yaml, itself in /nix/store - real
+      # paths on the native side's own closure, carried over by the
+      # takeover (the same volume, byte for byte) as a now-dangling
+      # symlink on this plain container, which has neither. Writing
+      # through it (the shell's `>` follows it) fails resolving its target's
+      # own directory, not this one's.
       configScript = ''
-        set -eu
-        n=0
-        while [ ! -d ${configVolume.kubernetes} ]; do
-          n=$((n + 1))
-          if [ "$n" -ge 30 ]; then
-            echo "home-assistant: ${configVolume.kubernetes} (its claim's mount) never came up" >&2
-            exit 1
-          fi
-          sleep 2
-        done
+        rm -f ${configVolume.kubernetes}/configuration.yaml
         cat > ${configVolume.kubernetes}/configuration.yaml <<CONFIG
         default_config:
         http:

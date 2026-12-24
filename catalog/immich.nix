@@ -44,13 +44,19 @@ let
 
   # Its data: photos and videos, large and backed up. Natively
   # /var/lib/immich (the module's StateDirectory, also its mediaLocation
-  # default); the chart has no way to make this volume itself ("library"
-  # in its own values: catalog/handover/immich.nix gives it nixlab's
-  # claim directly).
+  # default); as a NixOS image (the default Kubernetes side), the same
+  # local path either way, like modelCache's and database's below. Only
+  # its (opt-in) chart has no way to make this volume itself ("library" in
+  # its own values, at /data: catalog/handover/immich.nix gives it
+  # nixlab's claim directly) - found testing the generic VM test's own
+  # runtime switch, the first one to ever put this entry's Kubernetes side
+  # through it: hard-coded to /data regardless, it left the claim its data
+  # was actually restored into unmounted where the NixOS image's own
+  # mediaLocation (/var/lib/immich) looks for it, which stayed empty.
   library = app: {
     size = app.librarySize;
     native = "/var/lib/immich";
-    kubernetes = "/data";
+    kubernetes = if (app.kubernetesSide or "nixosImage") == "chart" then "/data" else "/var/lib/immich";
   };
   # Its machine-learning half's model cache: rebuilt from the internet if
   # it's lost, so kept but not backed up. As a NixOS image (the default
