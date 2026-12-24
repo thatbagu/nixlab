@@ -39,6 +39,11 @@ let
     derived.core.gateway.node == hostname && derived.ssoProvider == "kanidm" && derived.features.sso;
   host = derived.sso.host;
   instance = "main";
+  # nixpkgs' own package has no default (its mkPackageOption: "Must be
+  # set to an explicit version"; `pkgs.kanidm` alone throws, "removed"):
+  # the same release the Kubernetes image pins (pins/default.nix,
+  # kanidm-server's tag).
+  package = pkgs.kanidm_1_12;
   stateDir = "/var/lib/kanidm-${instance}";
   tlsDir = "${stateDir}/tls";
   # No secret in it (every value below is either fixed or the public
@@ -46,6 +51,7 @@ let
   # below), for this file's own offline calls (kanidmd, against the same
   # database and certificate either way).
   serverSettings = {
+    version = "2";
     bindaddress = "127.0.0.1:${toString port}";
     domain = host;
     origin = "https://${host}";
@@ -57,11 +63,11 @@ let
   };
   serverConfig = "/etc/kanidm-${instance}/server.toml";
   kanidmd = [
-    "${pkgs.kanidm}/bin/kanidmd"
+    "${package}/bin/kanidmd"
     "scripting"
   ];
   cli = "https://127.0.0.1:${toString port}";
-  kanidmCli = "${pkgs.kanidm}/bin/kanidm --url ${cli} --accept-invalid-certs --skip-hostname-verification";
+  kanidmCli = "${package}/bin/kanidm --url ${cli} --accept-invalid-certs --skip-hostname-verification";
 
   identities = lib.unique (
     lib.mapAttrsToList (n: u: derived.sso.identityOf n u) (
@@ -142,9 +148,12 @@ in
       '';
     };
 
-    services.kanidm.server = {
-      enable = true;
-      settings = serverSettings;
+    services.kanidm = {
+      inherit package;
+      server = {
+        enable = true;
+        settings = serverSettings;
+      };
     };
 
     systemd.services.kanidm = lib.mkIf (secretsDir != null) {

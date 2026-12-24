@@ -101,6 +101,7 @@ let
   # ConfigMap, unlike Authelia's own init container (which hashes secrets
   # into its generated files).
   serverToml = ''
+    version = "2"
     bindaddress = "0.0.0.0:${toString port}"
     domain = "${host}"
     origin = "https://${host}"

@@ -199,10 +199,12 @@ mkVmTest {
   ];
 
   onFailure = [
-    "${k} -n kanidm logs deploy/kanidm -c kanidmd --tail=60"
-    "${k} -n kanidm logs deploy/kanidm -c kanidm-provision --tail=60"
-    "${k} -n kanidm logs deploy/kanidm -c kanidm-set-passwords --tail=60"
-    "${k} -n kanidm logs deploy/kanidm -c caddy --tail=40"
+    "${k} -n kanidm logs deploy/kanidm -c kanidm-domain-rename --tail=60 || true"
+    "${k} -n kanidm logs deploy/kanidm -c kanidm-recover-idm-admin --tail=60 || true"
+    "${k} -n kanidm logs deploy/kanidm -c kanidmd --tail=60 || true"
+    "${k} -n kanidm logs deploy/kanidm -c kanidm-provision --tail=60 || true"
+    "${k} -n kanidm logs deploy/kanidm -c kanidm-set-passwords --tail=60 || true"
+    "${k} -n kanidm logs deploy/kanidm -c kanidm --tail=40 || true"
     "${k} -n kanidm get pods -o wide"
     "${k} -n kanidm describe pod -l app.kubernetes.io/name=kanidm | tail -60"
     "${k} -n gateway-system logs deploy/traefik --tail=20"
