@@ -126,6 +126,16 @@ in
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
+        # kanidm.service (below) reads this key as its own user (not
+        # root) - recent openssl always creates -keyout at 0600, so
+        # anyone else's read of it, root's own default included, is a
+        # permission error (kanidmd's own: "Failed to configure TLS
+        # acceptor ... PermissionDenied"). StateDirectory (not a plain
+        # mkdir -p): stateDir needs to exist, owned by that user, before
+        # this can create tlsDir under it.
+        StateDirectory = "kanidm-${instance}";
+        User = "kanidm";
+        Group = "kanidm";
       };
       script = ''
         set -eu

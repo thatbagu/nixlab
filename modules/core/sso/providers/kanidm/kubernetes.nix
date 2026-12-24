@@ -281,6 +281,11 @@ in
           # (serviceAccountToken, above; a Role/RoleBinding, below).
           name = "kanidm-capture-idm-admin-password";
           image = images."curl-jq";
+          # curl-jq publishes only ":latest" - Kubernetes' own default
+          # pull policy for that tag is "Always", which needs the
+          # registry every time (other providers' kubernetes.nix already
+          # hit this: technitium's, adguard's, wireguard's own).
+          imagePullPolicy = "IfNotPresent";
           env = [
             {
               name = "POD_NAME";
@@ -362,6 +367,8 @@ in
         {
           name = "kanidm-set-passwords";
           image = images."curl-jq";
+          # curl-jq publishes only ":latest" - needs IfNotPresent (above).
+          imagePullPolicy = "IfNotPresent";
           # A second native sidecar (the first's own image has no curl or
           # jq, Kanidm's server image no shell at all): give each person
           # the generated password its reset token now allows, through
