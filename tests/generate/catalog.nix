@@ -411,7 +411,7 @@ let
           imports = [
             (vmNode labs.native "tmaster" {
               memory = vmMemoryMi;
-              cores = runner.cores;
+              inherit (runner) cores;
               diskSize = 8192;
               # /persist (not the root disk) holds k3s' own datastore and
               # imported images: more than one member's images and a

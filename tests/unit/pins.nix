@@ -30,11 +30,13 @@ let
   # (tools/ops/update.sh icon_pins) keeps pins/default.nix icons.names and
   # pins/lock.json icons.hashes matching).
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
-  catalog =
+  inherit
     (import ../../lib {
       inherit lib;
       inherit (nixlabDeps) handover interfaces;
-    }).catalog;
+    })
+    catalog
+    ;
   usedIcons = lib.unique (
     lib.filter (i: i != null) (
       map (n: catalog.entries.${n}.meta.icon or null) (lib.attrNames catalog.entries)
