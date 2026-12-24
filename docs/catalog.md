@@ -126,7 +126,7 @@ Each app's data is its volumes: on Kubernetes each one is the claim `<app>-<volu
 | forgejo | `var-lib-forgejo` (10Gi) | `/var/lib/forgejo` | `/data` | claims: `var-lib-forgejo` → `persistence.claimName`; `var-lib-forgejo` owned by `1000:1000` on Kubernetes | yes |
 | home-assistant | `var-lib-hass` (5Gi) | `/var/lib/hass` | `/config` |  | yes |
 | immich | `var-cache-immich` (10Gi, not backed up) | `/var/cache/immich` | `/var/cache/immich` | claims: `var-lib-immich` → `immich.persistence.library.existingClaim` | yes |
-|  | `var-lib-immich` (100Gi) | `/var/lib/immich` | `/data` |  |  |
+|  | `var-lib-immich` (100Gi) | `/var/lib/immich` | `/var/lib/immich` |  |  |
 |  | `var-lib-postgresql` (10Gi) | `/var/lib/postgresql` | `/var/lib/postgresql` |  |  |
 | jellyfin | `cache` (2Gi, not backed up) | `/var/cache/jellyfin` | `/cache` |  | yes |
 |  | `var-lib-jellyfin` (10Gi) | `/var/lib/jellyfin` | `/config` |  |  |
