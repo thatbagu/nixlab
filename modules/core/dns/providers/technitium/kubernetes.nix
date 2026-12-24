@@ -387,7 +387,7 @@ let
     };
     spec.forwardAuth = {
       address = nixlab.net.serviceUrl {
-        name = login.name;
+        inherit (login) name;
         # nixlab.webApp's own default (namespace ? name): admin-login
         # has no namespace of its own to read.
         namespace = login.name;
