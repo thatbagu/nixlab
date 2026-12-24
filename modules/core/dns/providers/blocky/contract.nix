@@ -14,6 +14,12 @@
 
 rec {
   title = "Blocky";
+  # For the website's Apps page and docs/catalog.md's "Built in" table
+  # (lib/build/catalog-site.nix), like Pi-hole's own.
+  description = "A lightweight, stateless DNS proxy that blocks ads; no UI, no volume, every name from the render.";
+  homepage = "https://0xerr0r.github.io/blocky/";
+  # homarr-labs/dashboard-icons' svg/blocky.svg (pins/default.nix icons).
+  icon = "blocky";
   # (No Helm chart, no admin password.)
   overrides = [ ];
   adminSecret = _: null;
