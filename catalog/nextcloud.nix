@@ -31,13 +31,6 @@ let
     username = "nextcloud";
     database = "nextcloud";
   };
-  # Not built with lib/network/net.nix's serviceHost: a catalog entry is
-  # pure data, evaluated before nixlab exists (like contract.nix's
-  # `forwardAuth`/`externalDns`, which take `net` from their caller); but
-  # `kubernetes = app: ...` below is every entry's own shared interface
-  # (lib/catalog/catalog.nix), not this one's alone to add a second
-  # argument to. Allowed by name in tests/unit/repo.nix's
-  # no-hand-built-service-urls.
   dbHost = "${db.name}.${db.namespace}.svc.cluster.local";
   # Where its files are: natively (the NixOS module's datadir, its
   # default), and in the chart's pod (the official image's web root; its
