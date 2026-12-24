@@ -105,3 +105,13 @@ homepage.
 | `uptime-kuma` | <https://github.com/louislam/uptime-kuma> |
 | `vaultwarden` | <https://github.com/dani-garcia/vaultwarden> |
 
+
+## Ideas and patterns
+
+Not dependencies: ideas nixlab's own design draws on.
+
+| Idea | What nixlab takes from it |
+|---|---|
+| [import-tree](https://github.com/vic/import-tree) | auto-importing every file into that evaluation, the pattern's own suggested library |
+| [the dendritic pattern](https://github.com/mightyiam/dendritic) | one top-level module evaluation, where every file is a module: see docs/architecture-direction.md |
+
