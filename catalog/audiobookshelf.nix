@@ -33,9 +33,16 @@ let
   # PORT below moves it to match `port` (the module's own default, picked
   # instead so native, binding it with no special privilege, doesn't need
   # one).
+  # Its backups' directory: Audiobookshelf stores it in its own database
+  # on first start and prefers that stored path afterwards, so a switch
+  # between runtimes would keep the other side's path (which doesn't exist
+  # there). BACKUP_PATH in the environment always wins over the stored
+  # value, so both sides set their own.
+  backupPath = root: "${root}/metadata/backups";
   dataEnv = {
     CONFIG_PATH = "${data.kubernetes}/config";
     METADATA_PATH = "${data.kubernetes}/metadata";
+    BACKUP_PATH = backupPath data.kubernetes;
     PORT = toString port;
   };
   # Makes the root account (idempotent: "/init" answers 500 once one
@@ -117,6 +124,7 @@ in
         host = "0.0.0.0";
         inherit port;
       };
+      systemd.services.audiobookshelf.environment.BACKUP_PATH = backupPath data.native;
     };
     # Its account (above), made after it's up (a separate unit, since its
     # module has no preStart of its own to add to). Only with the service
