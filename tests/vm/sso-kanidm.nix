@@ -57,11 +57,11 @@ let
   # alice (tests/labs.nix' baseVars wireguardUsers): its generated
   # password, fetched from its Secret (never a fixture: nixlab generates
   # one per-install, docs/secrets.md) - kanidm-set-passwords has already
-  # given it to Kanidm by the time the pod is Running (kanidm-provision
-  # and kanidm-set-passwords are native sidecars: a readiness wait on the
-  # Deployment doesn't tell them apart from "still provisioning", unlike
-  # the regular init containers before them, so the login below has its
-  # own retries).
+  # given it to Kanidm by the time the subtest below waits on its own
+  # completion marker (kanidm-provision and kanidm-set-passwords are
+  # native sidecars: a readiness wait on the Deployment alone doesn't
+  # tell them apart from "still provisioning", unlike the regular init
+  # containers before them).
   fetchPassword = "pass=$(${k} -n kanidm get secret kanidm -o jsonpath='{.data.password-alice}' | base64 -d)";
   authJar = "/tmp/jar.txt";
   # The CLI (nixpkgs' own kanidm_1_10, environment.systemPackages below -
@@ -167,7 +167,12 @@ mkVmTest {
       name = "alice signs in with her own password";
       steps = [
         {
-          desc = "`kanidm login`, not a zero-click VPN vouching: a real password, her account already given it (kanidm-set-passwords, before the pod answered)";
+          desc = "kanidm-set-passwords has finished giving every identity its password - its own completion marker (neither sidecar's container ever exits: restartPolicy Always, like kanidmd's own), not alice's login retrying until it happens to be done";
+          waitUntil = "${k} -n kanidm exec deploy/kanidm -c kanidm-set-passwords -- test -s /tokens/.provisioned";
+          timeout = 120;
+        }
+        {
+          desc = "`kanidm login`, not a zero-click VPN vouching: a real password, her account already given it (kanidm-set-passwords, above)";
           waitUntil = login;
           timeout = 300;
         }

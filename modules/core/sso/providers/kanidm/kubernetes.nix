@@ -169,6 +169,14 @@ let
   tokensDir = "/tokens";
   tokenFile = id: "${tokensDir}/${id}";
   idmAdminPasswordFile = "${tokensDir}/.idm-admin-password";
+  # kanidm-set-passwords (below) writes this once every identity's
+  # password has actually been committed - the VM test's own readiness
+  # gate (a kubectl exec checking for it) before alice logs in: neither
+  # sidecar's own container ever exits (restartPolicy Always, sleep
+  # infinity after its work - Kubernetes' native-sidecar pattern, the
+  # same as kanidmd's own startupProbe gates on), so Running/Ready alone
+  # never told "still provisioning" apart from "done".
+  provisionedMarker = "${tokensDir}/.provisioned";
   envName = id: lib.toUpper (builtins.replaceStrings [ "-" "." ] [ "_" "_" ] id);
   # The in-cluster API server, every pod's own way in (never nixlab's net
   # helper: this isn't one of its apps, it's the Kubernetes platform
@@ -338,6 +346,19 @@ in
                 KANIDM_PASSWORD="$pass" ${kanidmCli} login -D idm_admin && break
                 sleep 2
               done
+              # Kanidm's own built-in idm_all_persons carries
+              # credential_type_minimum=mfa by default (server/lib/src/
+              # migration_data/*/groups.rs, "MFA By Default") - every
+              # person's _credential/_commit (kanidm-set-passwords, next)
+              # would otherwise 500 (CU0004SessionInconsistent,
+              # "MfaRequired": can_commit() rejects a password-only
+              # primary credential against that policy) and leave every
+              # account without any usable credential. This lab's own
+              # identities only ever get a password here (a passkey/TOTP
+              # stays theirs to add, self-service, after - the last
+              # subtest's own check): "any" instead, so that commit can
+              # succeed.
+              ${kanidmCli} group account-policy credential-type-minimum idm_all_persons any
               ${lib.concatMapStrings (id: ''
                 # `person get` on a name that doesn't exist is still
                 # Ok(None) to the CLI (tools/cli/src/cli/person.rs) -
@@ -417,12 +438,13 @@ in
                 for _ in $(seq 1 120); do [ -s ${tokenFile id} ] && break; sleep 2; done
                 token=$(cat ${tokenFile id})
                 intent=$(jq -n --arg t "$token" '$t')
-                resp=$(curl -sS --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
+                resp=$(curl -sS -f --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
                 session=$(echo "$resp" | jq -c '.[0]')
                 body=$(jq -n --arg pw "$PASSWORD_${envName id}" --argjson st "$session" '[{"password": $pw}, $st]')
-                curl -sS --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update >/dev/null
-                curl -sS --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit >/dev/null
+                curl -sS -f --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update >/dev/null
+                curl -sS -f --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit >/dev/null
               '') identities}
+              touch ${provisionedMarker}
               sleep infinity
             ''
           ];

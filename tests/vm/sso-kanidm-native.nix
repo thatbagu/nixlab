@@ -143,7 +143,12 @@ mkVmTest {
       name = "alice signs in with her own password";
       steps = [
         {
-          desc = "`kanidm login`, her generated password (never a fixture: fetched from where it's decrypted); her account already given it (kanidm-provision, after Kanidm's own start)";
+          desc = "kanidm-provision (persons, their passwords, OAuth2 clients) has finished successfully, before anyone logs in - its own readiness signal, not alice's login retrying until it happens to be done";
+          waitForUnit = "kanidm-provision.service";
+          timeout = 120;
+        }
+        {
+          desc = "`kanidm login`, her generated password (never a fixture: fetched from where it's decrypted); her account already given it (kanidm-provision, above)";
           waitUntil = login';
           timeout = 300;
         }

@@ -271,12 +271,30 @@ in
           KANIDM_PASSWORD="$pass" ${kanidmCli} login -D idm_admin && break
           sleep 2
         done
+        # Kanidm's own built-in idm_all_persons carries credential_type_
+        # minimum=mfa by default (server/lib/src/migration_data/*/
+        # groups.rs, "MFA By Default") - every person's _credential/
+        # _commit below would otherwise 500 (CU0004SessionInconsistent,
+        # "MfaRequired": can_commit() rejects a password-only primary
+        # credential against that policy), silently (curl's own exit
+        # status ignores HTTP errors without -f, below) leaving every
+        # account without any usable credential - the VM test's "alice
+        # signs in" waited its own full timeout on exactly this before it
+        # was caught. This lab's own identities only ever get a password
+        # here (a passkey/TOTP stays theirs to add, self-service, after -
+        # the last subtest's own check): "any" instead, so the commit
+        # that sets it can succeed.
+        ${kanidmCli} group account-policy credential-type-minimum idm_all_persons any
         # Each person: made through the live API (unlike idm_admin, above,
         # it doesn't exist yet to recover offline), then given its
         # generated password Kanidm's own way - never a plain "set
         # password" (no such thing exists): a reset token, exchanged for a
         # credential-update session (kanidmd_core's own routes,
-        # /v1/credential/_exchange_intent, _update, _commit).
+        # /v1/credential/_exchange_intent, _update, _commit). curl's own
+        # -f: a 500 here (the policy above, or anything else) must fail
+        # this unit instead of leaving it "succeeded" with no credential
+        # ever set - the VM test's own readiness gate (waitForUnit on this
+        # unit) depends on that.
         ${lib.concatMapStrings (id: ''
           # `person get` on a name that doesn't exist is still Ok(None)
           # to the CLI (tools/cli/src/cli/person.rs) - "No matching
@@ -290,12 +308,12 @@ in
           token=$(${kanidmCli} person credential create-reset-token ${lib.escapeShellArg id} --ttl 600 \
             | sed -n 's/.*use-reset-token //p' | tr -d '[:space:]')
           intent=$(jq -n --arg t "$token" '$t')
-          resp=$(curl -sS --cacert ${tlsDir}/cert.pem -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
+          resp=$(curl -sS -f --cacert ${tlsDir}/cert.pem -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
           session=$(echo "$resp" | jq -c '.[0]')
           newpass=$(cat ${config.sops.secrets.${passwordSecret id}.path})
           body=$(jq -n --arg pw "$newpass" --argjson st "$session" '[{"password": $pw}, $st]')
-          curl -sS --cacert ${tlsDir}/cert.pem -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update >/dev/null
-          curl -sS --cacert ${tlsDir}/cert.pem -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit >/dev/null
+          curl -sS -f --cacert ${tlsDir}/cert.pem -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update >/dev/null
+          curl -sS -f --cacert ${tlsDir}/cert.pem -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit >/dev/null
         '') identities}
         ${lib.concatMapStrings (
           id:
