@@ -25,7 +25,7 @@
 let
   demoSrc = ../../demo;
   demoVars = import (demoSrc + "/vars.nix");
-  domain = demoVars.domain;
+  inherit (demoVars) domain;
   gitHttp = ../../tests/vm/git-http.py;
   tour = ../try/tour.py;
   runtimeInputs = with pkgs; [

@@ -17,17 +17,19 @@
   testLib,
   vmNode,
   allLayersOff,
+  soloMaster,
   s3,
 }:
 
 let
   inherit (pkgs) lib;
   domain = "yourdomain.example.com"; # baseVars' own (template/vars.nix)
+  ip = "192.168.1.2";
   tour = ../try/tour.py;
   base = allLayersOff // {
-    nodes.tmaster.address = "192.168.1.2";
+    profile = "single"; # one node: k3s' own load balancer, no MetalLB needed
     gitops.enable = true;
-    gitRepository = "http://192.168.1.2:8000/rendered.git";
+    gitRepository = "http://${ip}:8000/rendered.git";
     ingress.enable = true;
     certManager.enable = true;
     backups = {
@@ -42,6 +44,7 @@ let
       overrides = base // {
         apps.uptime-kuma.enable = true;
       };
+      replace.nodes.tmaster = soloMaster ip;
     };
     # After chapter 1: Vaultwarden added, on Kubernetes (the default).
     kubernetes = mkVmLab {
@@ -54,6 +57,7 @@ let
           };
         };
       };
+      replace.nodes.tmaster = soloMaster ip;
     };
     # After chapter 3: Vaultwarden off Kubernetes (runtime = "native").
     native = mkVmLab {
@@ -67,6 +71,7 @@ let
           };
         };
       };
+      replace.nodes.tmaster = soloMaster ip;
     };
   };
   # The rendered branch, served by the node itself (gitRepository, above).
@@ -82,7 +87,6 @@ let
     ++ builtins.attrValues images.vm-catalog-uptime-kuma
     ++ builtins.attrValues images.vm-catalog-vaultwarden;
   vwHost = "vaultwarden.${domain}";
-  ip = "192.168.1.2";
   # The tour's chapters, scripted: real commands against this network,
   # the same shape tools/install/try.nix sets up for a real run (there:
   # ssh and a real git push; here: the node's own shell, nixlab-test-serve
@@ -144,7 +148,7 @@ testLib.mkVmTest {
           timeout = 1800;
         }
         { waitForUnit = "rendered-repo.service"; }
-        { waitUntil = "curl -sf http://192.168.1.2:8000/rendered.git/info/refs | grep -c k8s-rendered"; }
+        { waitUntil = "curl -sf http://${ip}:8000/rendered.git/info/refs | grep -c k8s-rendered"; }
         {
           waitForUnit = "argocd-bootstrap.service";
           timeout = 1800;
