@@ -19,10 +19,10 @@
 }:
 
 let
-  previousVersion = "v0.38.2";
+  previousVersion = "v0.39.0";
   previous = builtins.fetchTarball {
     url = "https://github.com/thatbagu/nixlab/archive/refs/tags/${previousVersion}.tar.gz";
-    sha256 = "01b41w9scmpl957cv56spmjd0ck9cbrli1nlpjqwjfzjcnhanqdc";
+    sha256 = "1cpw4dc5vd7p9fhba1332jn5w7j05vw3n3qqjvwrmvpg79dk66v8";
   };
   # The previous release's code, with today's inputs (what changes between
   # releases is nixlab's own render; inputs have their own update checks).
