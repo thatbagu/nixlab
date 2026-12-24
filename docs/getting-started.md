@@ -7,16 +7,17 @@ This page gets you from nothing to a running [lab](./glossary.md#lab): one comma
 
 Not sure yet whether you want one machine or several, Kubernetes or not, Cloudflare or not? [Choose Your Setup](./choosing.md) takes two minutes.
 
-**Just one mini PC?** Set `profile = "single"` and, for the simplest setup, `kubernetes.enable = false`: your apps run directly on the machine, with fewer moving parts. You can switch to Kubernetes later with one setting.
+**Just one mini PC?** Set `profile = "single"` and, for the simplest setup, `kubernetes.enable = false`: your apps run directly on the machine, with fewer moving parts. Turning Kubernetes on later is one setting (`kubernetes.enable = true`). Growing from one machine to a cluster later means reinstalling, with your apps' data restored from [backups](./backups.md).
 
 **Already run NixOS with your own flake?** Read [Coming From Your Own Flake](./coming-from-nixos.md) first: what nixlab takes over, and what stays yours.
 
 ## Prerequisites
 
-- **A computer to run it from:** Linux or macOS (on Windows, WSL). You don't need Nix: `nixlab.sh` brings its own. It installs nothing system-wide and needs no root (on macOS, it runs in a small Linux VM instead). If Nix is already installed, it's used.
+- **A computer to run it from:** Linux or macOS (on Windows, WSL). You don't need Nix: `nixlab.sh` brings its own. It installs nothing system-wide and needs no root on your computer (on macOS, it runs in a small Linux VM instead). Installing a machine does need root on that machine: the installer runs as root there. If Nix is already installed, it's used.
 - **A machine for the lab:** a mini PC, an old laptop, or a server. A PC (Intel or AMD) or an ARM machine, either way booting UEFI, with 4 GB of RAM or more. **Its disk is erased** (see [Before you install](#before-you-install) below). Connect it to your network with a cable if you can.
 - **A way to start nixlab's installer on the machine:** a USB stick (2 GB or more); or, on Linux, another machine on the same network to boot it over the network; or, if the machine already runs Linux with SSH, no stick at all. `nixlab start` asks which, before downloading anything.
 - **A GitHub account** (free): your machine upgrades itself from your lab's repository there. With [GitHub's `gh` command](https://cli.github.com) signed in, the wizard creates the repository for you.
+- **Nothing for DNS:** your lab runs its own DNS server (Pi-hole by default, or Blocky, AdGuard Home or Technitium: one setting, see [DNS provider](./choices.md#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server)). It isn't an app you turn on; it's part of the core.
 - **Optional, a domain on Cloudflare** (about $10 a year), for real certificates. Without one, nixlab runs its own certificate authority, which your devices trust once.
 
 <details><summary>How nixlab.sh runs without Nix</summary>
@@ -32,9 +33,9 @@ On **Linux** it uses Nix's official static build, keeping its packages in `~/.ca
 nixlab becomes the machine's operating system. It wipes the whole disk when it installs, so plan for that first:
 
 1. **Back up anything on that machine you want to keep.** Its old system and files are gone after the install.
-2. **Try it in a virtual machine first, if you're unsure.** Boot nixlab's installer in any VM with UEFI and 4 GB of RAM (VirtualBox, Proxmox, virt-manager), or, once your lab's repo exists, run `nix run .#vm` to boot your first machine as a VM on your computer.
+2. **Try it in a virtual machine first, if you're unsure.** Boot nixlab's installer in any VM with 4 GB of RAM that boots UEFI. Turn UEFI on in the VM's settings if it isn't the default: *Enable EFI* in VirtualBox, the *OVMF (UEFI)* BIOS in Proxmox, *UEFI* firmware in virt-manager. Or, once your lab's repo exists, run `nix run .#vm` to boot your first machine as a VM on your computer.
 3. **Know what survives a reboot.** Every boot rebuilds the system from your repo. What's kept is in `/persist`: each app's data, your secrets and keys, and the logs. You don't mark app data by hand: turning on `apps.jellyfin.enable = true;` keeps Jellyfin's data, because its [catalog entry](./glossary.md#catalog-entry) declares it. An app of your own keeps a folder by listing it, such as `storage = { "/data" = "1Gi"; };` (see [Apps in Depth](./app-modules.md)). Anything else written outside `/persist` is gone at the next boot.
-4. **Know how to leave.** Everything that describes your lab stays in your own git repository. Your data is in each app's folder under `/persist` (or its Kubernetes volume), and in [backups](./backups.md): restic repositories that any restic install can restore, without nixlab. To move to another system, restore those or copy the folders across.
+4. **Know how to leave.** Everything that describes your lab stays in your own git repository. Your data is in each app's folder under `/persist` (or its Kubernetes volume), and in [backups](./backups.md): restic repositories that any restic install can restore, without nixlab. To move to another system, restore those or copy the folders across. Coming from Docker or another setup, see [Bringing Your Data](./importing-data.md) for moving an app's existing data in.
 
 ## The guided way: nixlab start
 

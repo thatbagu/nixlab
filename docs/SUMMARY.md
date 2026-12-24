@@ -7,6 +7,7 @@
   - [One Machine](./single-node.md)
   - [Without Kubernetes](./without-kubernetes.md)
   - [Coming From Your Own Flake](./coming-from-nixos.md)
+  - [Bringing Your Data](./importing-data.md)
 - [How It Works](./how-it-works.md)
 - [Day to Day](./everyday.md)
 - [Apps](./apps.md)

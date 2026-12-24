@@ -39,7 +39,7 @@ try {
 <h1>Here's your homelab, running</h1>
 
 <p class="lead">Describe your machines and apps in <b>one Nix file</b>. nixlab installs them,
-gives every app <b>HTTPS</b>, <b>DNS</b> and <b>backups</b>, and keeps it all <b>updated</b>.</p>
+gives every app <b>HTTPS</b>, <b><a href="docs/choices.html#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server">DNS</a></b> and <b>backups</b>, and keeps it all <b>updated</b>.</p>
 <p>nixlab is the <b>operating system</b> for your homelab machines, built on <b>NixOS</b>: it replaces
 whatever they run now. One machine runs your apps directly; several form a <b>Kubernetes</b> (k3s)
 cluster, deployed from your repo by Argo CD. <a href="docs/choosing.html">Which suits you?</a></p>
@@ -70,7 +70,7 @@ cluster, deployed from your repo by Argo CD. <a href="docs/choosing.html">Which 
 <p><code>nixlab start</code> creates your lab's repo, writes the installer to a USB stick,
 installs the machine that boots from it, and ends with your apps' addresses.
 <code>nixlab.sh</code> is a small script that brings its own Nix (or uses yours) and runs nixlab's
-commands; your lab itself is an ordinary flake that uses nixlab as an input.</p>
+commands; your lab is a flake that uses nixlab's <code>mkFlake</code>.</p>
 
 <h2>What you get</h2>
 <div class="cards">

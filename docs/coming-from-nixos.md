@@ -1,5 +1,7 @@
 # Coming From Your Own Flake
 
+*For existing NixOS users. Starting fresh? Skip this page and go to [Getting Started](./getting-started.md).*
+
 This page is for you if you already run NixOS with a flake of your own: your own modules, agenix or sops, a reverse proxy you configured. It says what nixlab takes over, what stays yours, and how the two fit together.
 
 ## Your lab is a flake that uses nixlab
@@ -23,7 +25,15 @@ On every machine, nixlab owns the operating system's base and the platform on to
 - **How apps are reached:** the gateway (Traefik or Cilium's on Kubernetes, Caddy without it), certificates, DNS, single sign-on and the VPN.
 - **Running and keeping apps:** Kubernetes (k3s) and its GitOps controller when you use it, backups, monitoring, updates.
 
-So you don't run your own reverse proxy or certificate setup next to it: both would compete for ports 80 and 443. Instead, give your own services to nixlab as apps, and they get the gateway, certificates and backups like everything else.
+## Your reverse proxy
+
+nixlab's gateway serves every app on ports 80 and 443, so a second reverse proxy of your own can't run next to it. What you can do instead:
+
+- **Without Kubernetes, nixlab's gateway is Caddy.** Add your own sites to it from a module in `extraNixosModules`, for example `services.caddy.virtualHosts."old.example.com".extraConfig = "reverse_proxy 127.0.0.1:8080";`. They merge with nixlab's. Change one of nixlab's settings with `lib.mkForce`.
+- **On Kubernetes, the gateway is Traefik** (or Cilium's). Tune Traefik through `overrides.traefik.values` in `vars.nix`.
+- **Better, for services you'd like nixlab to manage:** turn them into apps ([Apps in Depth](./app-modules.md)). They then get the gateway, certificates, single sign-on and backups like everything else.
+
+Replacing nixlab's gateway with your own isn't supported: app routing, certificates and the login all depend on it. See [Customizing nixlab](./customizing.md) for every way to change things without forking.
 
 ## What stays yours
 
@@ -51,4 +61,10 @@ outputs = { nixlab, ... }: nixlab.lib.mkFlake {
 
 ## Secrets: coming from agenix
 
-nixlab uses sops (through sops-nix), which also encrypts to age keys. Your existing age key works as is. `nixlab secrets list` shows every value your lab needs; set each one with `nixlab secrets set <name>` (it asks for the value), and nixlab encrypts it for your machines.
+nixlab uses sops (through sops-nix) with [age](https://age-encryption.org) keys. There's no automatic converter from agenix; moving over is a one-time manual step:
+
+1. **Your key.** If your agenix secrets are encrypted to an age key, you can reuse that key file as nixlab's (`~/.config/sops/age/keys.txt`). If they're encrypted to SSH keys, keep using those to decrypt them below, and let `nixlab init` create a new age key for nixlab (convert an SSH key with [ssh-to-age](https://github.com/Mic92/ssh-to-age) only if you want one key for both).
+2. **Decrypt each secret** the way you do today: `agenix -d secret.age`, or `age -d -i <your key> secret.age`.
+3. **Set it in nixlab:** `nixlab secrets list` shows every value your lab needs; `nixlab secrets set <name>` asks for each one and encrypts it for your machines. A secret of your own (for your own modules) goes into `secrets.yaml` the same way.
+
+Delete the decrypted copies afterwards.
