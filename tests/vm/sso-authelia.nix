@@ -188,8 +188,16 @@ mkVmTest {
       name = "a second factor can be registered";
       steps = [
         {
-          desc = "TOTP enrolment is reachable, with alice's session (not 404: no SMTP to finish it, docs/sso.md)";
-          succeed = "r=$(curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${authHost}:443:${ip} -b /tmp/jar.txt -o /dev/null -w '%{http_code}' -X POST https://${authHost}/api/secondfactor/totp/identity/start); [ \"$r\" != 404 ]";
+          # Registering a second factor (TOTP, WebAuthn) needs an elevated
+          # session first (authelia.com/overview/security/measures/,
+          # "One-Time Password"): starting it (her one-factor session is
+          # enough, Authelia's own internal/handlers/handler_session_
+          # elevation.go) emails her a one-time code - nowhere a browser
+          # can reach (no SMTP wired in yet, docs/sso.md), but Authelia's
+          # own file notifier still "sends" it without one, so this
+          # succeeds (not 404: no route for it, nor 403: no session).
+          desc = "starting session elevation (its own one-time code, needed before registering TOTP/WebAuthn), with alice's session";
+          succeed = "r=$(curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${authHost}:443:${ip} -b /tmp/jar.txt -o /dev/null -w '%{http_code}' -X POST https://${authHost}/api/user/session/elevation); [ \"$r\" = 200 ]";
         }
       ];
     }
