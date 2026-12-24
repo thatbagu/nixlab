@@ -47,7 +47,7 @@ let
     inherit derived userVars;
     nixidy = nixidyEnv.config;
   };
-  inherit (gw) routes login;
+  inherit (gw) routes login lanSources;
   letsencrypt = gw.tls.mode == "letsencrypt";
   # vpn apps: reached at this machine's VPN address, where every peer may
   # connect (the firewall rule below), so lan apps refuse other peers than
@@ -111,26 +111,70 @@ let
       "";
 
   # The login (gw.login: null without apps behind it): oauth2-proxy where
-  # its route proxies to, on this machine.
+  # its route proxies to, on this machine - or, when the selected SSO
+  # provider has its own forward-auth endpoint (core/sso/'s contract.nix
+  # forwardAuth, e.g. Authelia), that instead (usingProvider), read from
+  # the contract alone, never by provider name.
   loginTarget = (lib.findFirst (r: r.host == login.host) null routes).target;
+  provider = nixlab.core.sso.providers.${derived.ssoProvider};
+  providerForwardAuth =
+    if derived.features.sso then provider.forwardAuth derived nixlab.net else null;
+  usingProvider = providerForwardAuth != null;
+  # Caddy's forward_auth wants an upstream (host:port) and the path
+  # separately: split the contract's own URL once.
+  forwardAuthOf =
+    url:
+    let
+      noScheme = lib.removePrefix "http://" (lib.removePrefix "https://" url);
+      parts = lib.splitString "/" noScheme;
+    in
+    {
+      upstream = lib.head parts;
+      uri = "/" + lib.concatStringsSep "/" (lib.tail parts);
+    };
+  forwardAuth = if usingProvider then forwardAuthOf providerForwardAuth else null;
+  # A standalone provider's own portal (auth.<domain>, the same host
+  # Dex's would be, derived.sso.host): its own site too, not wrapped in
+  # forward_auth (that would ask it to log in to itself) - reachable by
+  # whoever can reach the apps it protects (login.exposure's own rule,
+  # read from the contract alone), or "lan" with none yet. Caddy's own
+  # CA: simpler than adding this host to the lab's ACME list for a
+  # one-line gain (Let's Encrypt), and every device already trusts it to
+  # reach any other native app.
+  ssoExposure = if login != null then login.exposure else "lan";
+  ssoSources =
+    nixlab.core.gateway.sourcesOf
+      {
+        inherit derived;
+        lan = lanSources;
+      }
+      {
+        exposure = ssoExposure;
+        vpnGroups = null;
+      };
   # A protected site asks it first, inside `route` so its allow-list (guard)
   # still comes first: Caddy would otherwise order forward_auth before
   # respond. Logged in: on to the app, with who it is; not: its answer (to
   # the provider's login, or refused).
-  # One oauth2-proxy serves every app's host, so without
-  # X-Auth-Request-Redirect (oauth2-proxy's GetRedirect only sees the path
-  # it's sent, never a host) it would send a logged-in visitor back to
-  # login.<domain> instead of the app they started at.
+  # One login serves every app's host, so without X-Auth-Request-Redirect
+  # (oauth2-proxy's GetRedirect only sees the path it's sent, never a
+  # host) it would send a logged-in visitor back to login.<domain> instead
+  # of the app they started at.
   site =
     r: body:
     if r.auth then
       ''
         route {
           ${guard r}
-          forward_auth ${loginTarget} {
-            uri /
+          forward_auth ${if usingProvider then forwardAuth.upstream else loginTarget} {
+            uri ${if usingProvider then forwardAuth.uri else "/"}
             header_up X-Auth-Request-Redirect {scheme}://{host}{uri}
-            copy_headers X-Auth-Request-User X-Auth-Request-Email
+            copy_headers ${
+              if usingProvider then
+                "Remote-User Remote-Name Remote-Email Remote-Groups"
+              else
+                "X-Auth-Request-User X-Auth-Request-Email"
+            }
           }
           ${body}
         }
@@ -143,7 +187,7 @@ let
   inherit (userVars) auth;
   oauth2ProxyKey =
     key:
-    lib.mkIf (login != null && secretsDir != null) {
+    lib.mkIf (login != null && !usingProvider && secretsDir != null) {
       sopsFile = secretsDir + "/auth/oauth2-proxy.yaml";
       format = "yaml";
       key = "stringData/${key}";
@@ -161,8 +205,10 @@ in
         }) can't be enforced with the tunnel (tunnel.enable): everything that comes through it reaches the gateway from this machine's own address, so the internet looks like your LAN. Set those to \"public\" or \"none\" (statusPage.exposure for the status page), or turn the tunnel off.";
       }
     ]
-    # The login's settings, as on Kubernetes (k8s/apps/auth.nix).
-    ++ lib.optionals (login != null) [
+    # The login's settings, as on Kubernetes (k8s/apps/auth.nix). Not with
+    # a provider's own forward-auth (usingProvider): its own users, not
+    # auth.allowedEmails or auth.provider.
+    ++ lib.optionals (login != null && !usingProvider) [
       {
         assertion = auth.allowedEmails != [ ];
         message = "nixlab: apps use auth = true (${lib.concatStringsSep ", " login.protects}), but auth.allowedEmails is empty: list who may log in.";
@@ -174,27 +220,40 @@ in
     ];
     services.caddy = {
       enable = true;
-      virtualHosts = lib.listToAttrs (
-        map (
-          r:
-          lib.nameValuePair r.host (
-            {
-              extraConfig = ''
-                ${lib.optionalString (!letsencrypt) "tls internal"}
-                ${lib.optionalString (r.responseHeaders != { }) ''
-                  header {
-                    defer
-                    ${lib.concatStrings (lib.mapAttrsToList (n: v: "${n} ${builtins.toJSON v}\n") r.responseHeaders)}
-                  }
-                ''}
-                ${site r "reverse_proxy ${r.target}\n"}
-              '';
-            }
-            // lib.optionalAttrs letsencrypt { useACMEHost = r.host; }
-          )
-        ) (lib.filter (r: r.rules == null) routes)
-        ++ map ruleSite (lib.filter (r: r.rules != null) routes)
-      );
+      virtualHosts =
+        lib.listToAttrs (
+          map (
+            r:
+            lib.nameValuePair r.host (
+              {
+                extraConfig = ''
+                  ${lib.optionalString (!letsencrypt) "tls internal"}
+                  ${lib.optionalString (r.responseHeaders != { }) ''
+                    header {
+                      defer
+                      ${lib.concatStrings (lib.mapAttrsToList (n: v: "${n} ${builtins.toJSON v}\n") r.responseHeaders)}
+                    }
+                  ''}
+                  ${site r "reverse_proxy ${r.target}\n"}
+                '';
+              }
+              // lib.optionalAttrs letsencrypt { useACMEHost = r.host; }
+            )
+          ) (lib.filter (r: r.rules == null) routes)
+          ++ map ruleSite (lib.filter (r: r.rules != null) routes)
+        )
+        // lib.optionalAttrs usingProvider {
+          ${derived.sso.host} = {
+            extraConfig = ''
+              tls internal
+              ${guard {
+                exposure = ssoExposure;
+                sources = ssoSources;
+              }}
+              reverse_proxy ${forwardAuth.upstream}
+            '';
+          };
+        };
     };
 
     # The login: oauth2-proxy as Kubernetes runs it (k8s/apps/auth.nix):
@@ -203,7 +262,7 @@ in
     # the list: no email domain, which "*" would open to every account).
     # One for every protected app: the session cookie is for .<domain>, set
     # by the login at login.<domain>, sent back by every app's host.
-    services.oauth2-proxy = lib.mkIf (login != null) {
+    services.oauth2-proxy = lib.mkIf (login != null && !usingProvider) {
       enable = true;
       inherit (auth) provider;
       oidcIssuerUrl = if auth.provider == "oidc" then auth.oidcIssuer else null;
@@ -231,12 +290,14 @@ in
     };
     # (An OIDC provider it can't reach yet at boot: tried again, not given
     # up on after systemd's five quick restarts.)
-    systemd.services.oauth2-proxy.serviceConfig.RestartSec = lib.mkIf (login != null) "5s";
+    systemd.services.oauth2-proxy.serviceConfig.RestartSec = lib.mkIf (
+      login != null && !usingProvider
+    ) "5s";
     # Its Secret, the file the cluster would get (`nixlab secrets`).
     sops.secrets.nixlab-oauth2-proxy-client-id = oauth2ProxyKey "client-id";
     sops.secrets.nixlab-oauth2-proxy-client-secret = oauth2ProxyKey "client-secret";
     sops.secrets.nixlab-oauth2-proxy-cookie-secret = oauth2ProxyKey "cookie-secret";
-    sops.templates."nixlab-oauth2-proxy.env" = lib.mkIf (login != null) {
+    sops.templates."nixlab-oauth2-proxy.env" = lib.mkIf (login != null && !usingProvider) {
       content = ''
         OAUTH2_PROXY_CLIENT_ID=${config.sops.placeholder.nixlab-oauth2-proxy-client-id}
         OAUTH2_PROXY_CLIENT_SECRET=${config.sops.placeholder.nixlab-oauth2-proxy-client-secret}

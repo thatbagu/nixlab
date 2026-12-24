@@ -33,6 +33,7 @@ app.
 | `alpine` | <https://hub.docker.com/_/alpine> |
 | `argo-cd` | <https://argoproj.github.io/argo-helm/> |
 | `argoproj-argocd` | <https://quay.io/repository/argoproj/argocd> |
+| `authelia` | <https://hub.docker.com/r/authelia/authelia> |
 | `blocky` | <https://github.com/0xerr0r/blocky> |
 | `caddy` | <https://hub.docker.com/_/caddy> |
 | `cert-manager` | <https://charts.jetstack.io/> |

@@ -6,6 +6,9 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+### New
+- **Authelia, a second single sign-on provider (`sso.provider = "authelia"`)**: its own login, with a password of your own and a second factor (TOTP or WebAuthn/passkeys), instead of Dex's zero-click vouching over the VPN. Unlike Dex, it runs natively too (`kubernetes.enable = false`), and its own forward-auth endpoint protects `apps.<name>.auth` apps directly, instead of the generic oauth2-proxy. Accounts are the same VPN users Dex would vouch for (`wireguardUsers`), each with a generated password (`nixlab secrets sync`); OIDC clients are the same list every provider reads. See [Single Sign-On](docs/sso.md).
+
 ### Docs
 - **How It Works, Staying Up to Date and Architecture rewritten to the style guide**, and checked against today's `main`: Architecture's DNS section now covers all four DNS providers and the `modules/core/dns/providers/` layout, its VPN section the single sign-on provider contract (`modules/core/sso/`, Dex today) in place of the old `sso.nix` file, and the rest split into shorter sentences and tables.
 - **Shorter sentences, and "Writing a Catalog Entry" is now five pages.** `docs/adding-charts.md` was rewritten to the style guide (short sentences, lists instead of colon chains, reason before detail). `docs/catalog-entries.md` is now a short overview that links to [Writing an Entry](https://nixlab.sh/docs/catalog-entries-writing.html), [Volumes and Data](https://nixlab.sh/docs/catalog-entries-volumes.html), [Switching Runtimes](https://nixlab.sh/docs/catalog-entries-switching.html), [Versions and Updates](https://nixlab.sh/docs/catalog-entries-versions.html) and [Testing an Entry](https://nixlab.sh/docs/catalog-entries-testing.html); its old anchors still resolve, redirecting onward.

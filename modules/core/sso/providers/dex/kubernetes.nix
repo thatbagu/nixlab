@@ -17,6 +17,11 @@
   clients,
   dexSecrets,
   images,
+  # core/sso/default.nix's clientsAreFirstParty: every client here is
+  # nixlab's own, so nobody sees Dex's approval screen (its caller,
+  # modules/k8s/platform/vpn/default.nix, reads the shared contract data
+  # instead of this file hardcoding it).
+  clientsAreFirstParty,
 }:
 
 let
@@ -35,7 +40,7 @@ in
     web.http = "127.0.0.1:5556";
     enablePasswordDB = false;
     oauth2 = {
-      skipApprovalScreen = true;
+      skipApprovalScreen = clientsAreFirstParty;
       responseTypes = [ "code" ];
     };
     connectors = [

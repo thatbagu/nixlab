@@ -72,10 +72,11 @@ in
       secretEnv = id: "SSO_${names.envName id}_CLIENT_SECRET";
     };
     features = lib.mapAttrs (_: on: on && d.kube) {
-      sso = config.sso.enable;
       signalProxy = appOn "signal-proxy" && d.cloudflare;
       telegramProxy = appOn "telegram-proxy";
       statusPage = config.statusPage.enable;
     };
+    # features.sso: platform.nix (not Kubernetes only, unlike the rest,
+    # above: core/sso/'s capabilities.native, Authelia's, not Dex's).
   };
 }
