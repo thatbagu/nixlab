@@ -6,6 +6,10 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ## Unreleased
 
+## v0.39.0: Immich, Home Assistant, Navidrome and Authelia
+
+*Released 2026-12-24.*
+
 ### New
 - **Navidrome in the catalog** (`apps.navidrome.enable = true;`): stream your music library over the Subsonic API, natively (nixpkgs' module) or on Kubernetes (its official image directly: no maintained Helm chart exists). No single sign-on yet (it has no OpenID Connect provider of its own; see the note in `catalog/navidrome.nix`).
 - **Immich in the catalog** (`apps.immich.enable = true`): back up and browse your photos and videos, with face recognition and search, natively (nixpkgs' module, PostgreSQL with the VectorChord vector extension) and on Kubernetes (its official images and the official `immich-app/immich-charts` chart, with its own PostgreSQL and the chart's own Valkey).
