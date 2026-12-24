@@ -11,27 +11,39 @@
 # reach), translating that into Kanidm's own HTTPS, with its certificate
 # unverified (it's cert-manager's own, reached over localhost in the same
 # pod: nothing else ever sees this connection). Kanidm itself runs as a
-# second container (`sidecars`), reachable only at 127.0.0.1, from there
-# and from this pod's own init containers.
+# native sidecar (an init container with restartPolicy Always, started
+# before the rest), reachable only at 127.0.0.1, from there and from this
+# pod's own later init containers.
 #
 # Its accounts are the VPN's own users (wireguardUsers, usersSource "vpn"),
 # each with a generated password (sops, never in git). Kanidm never
-# accepts one directly, for any account but its own built-in idm_admin
-# (`kanidmd recover-account`, offline against the database: like
-# nixpkgs' own admin recovery, it bootstraps its storage itself, so it
-# needs neither a prior server start nor a live one - domain rename,
-# which nixpkgs runs the same way, before the server has ever started).
-# A person (one of these, not built in) only gets that once it exists,
-# which needs the live API (`kanidm person create`, a sidecar: unlike the
-# server image, `kanidm/tools` has a shell and the `kanidm` client);
-# giving it the generated password then takes Kanidm's own self-service
-# flow (a reset token, exchanged for a credential-update session - never
-# a plain "set password" of any kind: kanidm.github.io's docs, person.rs),
-# in a second sidecar with curl and jq (already pinned, `curl-jq`) that
-# waits for the first one's token instead of the live API directly.
-# OAuth2 clients (nixlab.sso.clients) are made the same way as persons,
-# every one public (contract.nix: Kanidm never reads an admin-supplied
-# client secret back either).
+# accepts one directly, for any account, including its own built-in
+# idm_admin: `kanidmd recover-account` (checked against kanidm/server
+# 1.12's own source, server/daemon/src/main.rs and server/core/src/
+# admin.rs) always connects to kanidmd's own admin socket
+# (adminbindpath, "${dataDir}/kanidmd.sock" by this image's own build
+# profile - libs/profiles/container_generic.toml) - never offline, so it
+# needs kanidmd itself already running (domain rename, below, is the
+# only offline one: it bootstraps its own storage, before the server has
+# ever started). Kanidm generates idm_admin's password itself and
+# returns it (kanidmd_core's own handle_admin_recover_account) - never a
+# nixlab-chosen one - so it's captured from its own container's log
+# (kanidm-recover-idm-admin, kanidmd's scratch image, no shell of its
+# own: can't write it to the shared volume itself) by a dedicated
+# sidecar with curl and jq (already pinned, `curl-jq`) reading the
+# in-cluster API (its pod's own token, serviceAccountToken; a Role/
+# RoleBinding, below, is the only thing that lets it `get` pods/log in
+# this namespace). A person (one of these, not built in) only gets a
+# credential once it exists, which needs the live API (`kanidm person
+# create`, a sidecar: unlike the server image, `kanidm/tools` has a
+# shell and the `kanidm` client); giving it the generated password then
+# takes Kanidm's own self-service flow (a reset token, exchanged for a
+# credential-update session - never a plain "set password" of any kind:
+# kanidm.github.io's docs, person.rs), in a second sidecar with curl and
+# jq that waits for the first one's token instead of the live API
+# directly. OAuth2 clients (nixlab.sso.clients) are made the same way as
+# persons, every one public (contract.nix: Kanidm never reads an
+# admin-supplied client secret back either).
 {
   lib,
   config,
@@ -115,13 +127,11 @@ let
     }
   '';
 
-  # A kanidmd subcommand against the shared volume directly (never the
-  # live server: recover-account and domain rename both bootstrap their
-  # own storage, the reasoning above) - its own init container (Kubernetes
-  # runs a list of these in order, each to completion, before the pod's
-  # containers start): domain rename first (nixpkgs runs it the same way,
-  # before the server has ever started, and never with `scripting` - that's
-  # only for recover-account, below), then every account's password.
+  # A kanidmd subcommand against the shared volume directly - its own
+  # init container (Kubernetes runs a list of these in order, each to
+  # completion, before the pod's containers start): domain rename
+  # (nixpkgs runs it the same way, before the server has ever started,
+  # and never with `scripting` - that's only for recover-account, below).
   kanidmdStep = argv: {
     image = images."kanidm-server";
     args = [ "kanidmd" ] ++ argv;
@@ -142,19 +152,23 @@ let
       }
     ];
   };
-  # idm_admin always exists already (Kanidm's own built-in): recovering
-  # its password is safe offline, before the server has ever started.
-  # (A person doesn't exist yet at this point: provisioning them, and
-  # giving them a password, both need the live API, below.)
+  recoverIdmAdminName = "kanidm-recover-idm-admin";
+  # idm_admin always exists already (Kanidm's own built-in), but
+  # recovering its password needs kanidmd's own admin socket, live
+  # (above) - so this runs as a regular init container positioned after
+  # kanidmd itself (below, a native sidecar with its own startupProbe:
+  # the only thing that lets a *later* regular init container like this
+  # one start concurrently with it instead of deadlocking). Kubernetes
+  # retries a failing regular init container itself (the pod's own
+  # restartPolicy), so no retry loop is needed here even without a shell.
   recoverIdmAdmin = {
-    name = "kanidm-recover-idm-admin";
+    name = recoverIdmAdminName;
     inherit (kanidmdStep [ ]) image volumeMounts;
-    # `scripting`: kanidmd's own non-interactive mode (scripted output, no
-    # colour/paging), like nixpkgs' own module uses for recover-account
-    # from 1.9 on - domain rename (above) never takes it. kanidm/server
-    # 1.12's own `recover-account --help`: `--config-path` (no `-c` alias
-    # here, unlike domain rename's), and no `--from-environment` of its
-    # own any more - KANIDM_RECOVER_ACCOUNT_PASSWORD alone is enough.
+    # `scripting`: kanidmd's own non-interactive mode (scripted JSON
+    # output, no colour/paging), like nixpkgs' own module uses for
+    # recover-account from 1.9 on - domain rename (above) never takes
+    # it. kanidm/server 1.12's own `recover-account --help`:
+    # `--config-path` (no `-c` alias here, unlike domain rename's).
     args = [
       "kanidmd"
       "scripting"
@@ -163,24 +177,27 @@ let
       serverConfig
       "idm_admin"
     ];
-    env = [
-      {
-        name = "KANIDM_RECOVER_ACCOUNT_PASSWORD";
-        valueFrom.secretKeyRef = {
-          inherit name;
-          key = "idm-admin-password";
-        };
-      }
-    ];
   };
   tokensDir = "/tokens";
   tokenFile = id: "${tokensDir}/${id}";
+  idmAdminPasswordFile = "${tokensDir}/.idm-admin-password";
   envName = id: lib.toUpper (builtins.replaceStrings [ "-" "." ] [ "_" "_" ] id);
+  # The in-cluster API server, every pod's own way in (never nixlab's net
+  # helper: this isn't one of its apps, it's the Kubernetes platform
+  # itself - the same address and token path any pod uses, kubectl
+  # included). Only reading this app's own pod's log (a Role/RoleBinding,
+  # below): nothing it does needs more.
+  apiServer = "https://kubernetes.default.svc";
+  saDir = "/var/run/secrets/kubernetes.io/serviceaccount";
 in
 {
   config = lib.mkIf on (
     nixlab.webApp {
       inherit name namespace host;
+      # kanidm-capture-idm-admin-password (below) reads kanidm-recover-
+      # idm-admin's own log through the in-cluster API: the only thing
+      # this pod needs its own ServiceAccount token for.
+      serviceAccountToken = true;
       image = images.caddy;
       port = 80;
       command = [
@@ -219,7 +236,77 @@ in
             name = "kanidm-domain-rename";
           }
         )
+        {
+          name = "kanidmd";
+          image = images."kanidm-server";
+          # Never "scripting": nixpkgs' own module doesn't prefix it on
+          # the long-running server either, only recover-account (below).
+          # A native sidecar (restartPolicy Always, like kanidm-provision
+          # and kanidm-set-passwords below): started here, before the
+          # pod's main container (Caddy), so later init containers - the
+          # ones that need it live, like kanidm-recover-idm-admin, next -
+          # can run concurrently with it instead of deadlocking (a
+          # regular, blocking init container never gets to start before
+          # EVERY init container before it, this one included, is done;
+          # this one is only "done" once its startupProbe passes, not
+          # once it exits - it never does).
+          args = [
+            "kanidmd"
+            "server"
+            "-c"
+            serverConfig
+          ];
+          inherit (kanidmdStep [ ]) volumeMounts;
+          restartPolicy = "Always";
+          startupProbe = {
+            tcpSocket.port = port;
+            periodSeconds = 2;
+            failureThreshold = 60;
+          };
+          resources = {
+            requests = {
+              cpu = "50m";
+              memory = "128Mi";
+            };
+            limits.memory = "512Mi";
+          };
+        }
         recoverIdmAdmin
+        {
+          # kanidmd's own scratch image has no shell to wait on its own
+          # admin socket or capture its output with - but by now (after
+          # kanidm-recover-idm-admin, a regular init container, has
+          # already run to completion) there's nothing left to wait for:
+          # this just reads its log, once, through the in-cluster API
+          # (serviceAccountToken, above; a Role/RoleBinding, below).
+          name = "kanidm-capture-idm-admin-password";
+          image = images."curl-jq";
+          env = [
+            {
+              name = "POD_NAME";
+              valueFrom.fieldRef.fieldPath = "metadata.name";
+            }
+          ];
+          volumeMounts = [
+            {
+              name = "kanidm-tokens";
+              mountPath = tokensDir;
+            }
+          ];
+          command = [
+            "sh"
+            "-c"
+            ''
+              set -eu
+              token=$(cat ${saDir}/token)
+              out=$(curl -sS --cacert ${saDir}/ca.crt -H "Authorization: Bearer $token" \
+                "${apiServer}/api/v1/namespaces/${namespace}/pods/$POD_NAME/log?container=${recoverIdmAdminName}&tailLines=20")
+              pw=$(printf '%s' "$out" | sed -n 's/.*"output":"\([^"]*\)".*/\1/p' | tail -1)
+              [ -n "$pw" ] || { echo "$out" >&2; exit 1; }
+              printf '%s' "$pw" > ${idmAdminPasswordFile}
+            ''
+          ];
+        }
         {
           name = "kanidm-provision";
           image = images."kanidm-tools";
@@ -227,15 +314,6 @@ in
           # kept running once it does - the provisioning loop below waits
           # for it with its own retries, not a second tool.
           restartPolicy = "Always";
-          env = [
-            {
-              name = "KANIDM_PASSWORD";
-              valueFrom.secretKeyRef = {
-                inherit name;
-                key = "idm-admin-password";
-              };
-            }
-          ];
           volumeMounts = [
             {
               name = "kanidm-tokens";
@@ -247,8 +325,9 @@ in
             "-c"
             ''
               set -eu
+              pass=$(cat ${idmAdminPasswordFile})
               for _ in $(seq 1 60); do
-                ${kanidmCli} login -D idm_admin && break
+                KANIDM_PASSWORD="$pass" ${kanidmCli} login -D idm_admin && break
                 sleep 2
               done
               ${lib.concatMapStrings (id: ''
@@ -341,10 +420,9 @@ in
           emptyDir = { };
         }
       ];
-      secrets.${name} = {
-        idm-admin-password.generate = 24;
-      }
-      // lib.listToAttrs (map (id: lib.nameValuePair (passwordKey id) { generate = 24; }) identities);
+      secrets.${name} = lib.listToAttrs (
+        map (id: lib.nameValuePair (passwordKey id) { generate = 24; }) identities
+      );
       extraResources = [
         {
           apiVersion = "v1";
@@ -374,26 +452,43 @@ in
             dnsNames = [ inClusterHost ];
           };
         }
-      ];
-      sidecars = [
+        # kanidm-capture-idm-admin-password (above) only ever reads this
+        # pod's own log (its ServiceAccount is "default", unnamed above:
+        # serviceAccountToken only automounts it) - nothing else in this
+        # namespace needs pods/log either.
         {
-          name = "kanidmd";
-          image = images."kanidm-server";
-          # Never "scripting": nixpkgs' own module doesn't prefix it on
-          # the long-running server either, only recover-account (above).
-          args = [
-            "kanidmd"
-            "server"
-            "-c"
-            serverConfig
+          apiVersion = "rbac.authorization.k8s.io/v1";
+          kind = "Role";
+          metadata = {
+            name = "${name}-recover-idm-admin-logs";
+            inherit namespace;
+          };
+          rules = [
+            {
+              apiGroups = [ "" ];
+              resources = [ "pods/log" ];
+              verbs = [ "get" ];
+            }
           ];
-          inherit (kanidmdStep [ ]) volumeMounts;
-          resources = {
-            requests = {
-              cpu = "50m";
-              memory = "128Mi";
-            };
-            limits.memory = "512Mi";
+        }
+        {
+          apiVersion = "rbac.authorization.k8s.io/v1";
+          kind = "RoleBinding";
+          metadata = {
+            name = "${name}-recover-idm-admin-logs";
+            inherit namespace;
+          };
+          subjects = [
+            {
+              kind = "ServiceAccount";
+              name = "default";
+              inherit namespace;
+            }
+          ];
+          roleRef = {
+            apiGroup = "rbac.authorization.k8s.io";
+            kind = "Role";
+            name = "${name}-recover-idm-admin-logs";
           };
         }
       ];

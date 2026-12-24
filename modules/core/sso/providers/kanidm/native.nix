@@ -67,6 +67,11 @@ let
     role = "WriteReplica";
   };
   serverConfig = "/etc/kanidm-${instance}/server.toml";
+  # Where kanidm-recover.service (below) finds the password `recover-
+  # account` generated (RuntimeDirectory, owned by kanidm.service's own
+  # user, below - /run, never persisted: kanidm-provision.service, on
+  # the same boot, is the only reader).
+  idmAdminPasswordFile = "/run/kanidm-${instance}/idm-admin-password";
   kanidmd = "${package}/bin/kanidmd";
   # `scripting`: kanidmd's own non-interactive mode (scripted output, no
   # colour/paging), like nixpkgs' own module uses for recover-account
@@ -94,28 +99,11 @@ let
     format = "yaml";
     key = "stringData/${name}";
   };
-  # kanidm-recover.service (below) runs as nixpkgs' own kanidm user (not
-  # root: it needs to write the database kanidm.service will read and
-  # write as that user too, the same reasoning Authelia's native.nix has
-  # for its own secrets) - sops-nix's default owner (root, mode 0400)
-  # isn't it, so this one needs it (the per-identity ones don't:
-  # kanidm-provision runs as root, reading them is never a permission
-  # problem for root).
-  mainServiceSecret =
-    name:
-    secretKey name
-    // {
-      owner = "kanidm";
-      group = "kanidm";
-    };
 in
 {
   config = lib.mkIf here {
     sops.secrets = lib.mkIf (secretsDir != null) (
-      {
-        nixlab-kanidm-idm-admin-password = mainServiceSecret "idm-admin-password";
-      }
-      // lib.listToAttrs (
+      lib.listToAttrs (
         map (id: lib.nameValuePair (passwordSecret id) (secretKey "password-${id}")) identities
       )
     );
@@ -133,8 +121,8 @@ in
 
     systemd.services.kanidm-tls-cert = {
       description = "Kanidm's own certificate (self-generated, never anyone else's)";
-      before = [ "kanidm-recover.service" ];
-      requiredBy = [ "kanidm-recover.service" ];
+      before = [ "kanidm.service" ];
+      requiredBy = [ "kanidm.service" ];
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
@@ -150,17 +138,17 @@ in
       '';
     };
 
-    # idm_admin always exists already (Kanidm's own built-in): recovering
-    # its password is safe offline, before the server has ever started
-    # (the same reasoning as `domain rename`). A person doesn't exist yet
-    # at this point - provisioning them, and giving them a password, both
-    # need the live API (kanidm-provision, below).
-    systemd.services.kanidm-recover = lib.mkIf (secretsDir != null) {
-      description = "Recover Kanidm's idm_admin password, offline";
+    # Renaming its domain is offline (kanidmd against the database
+    # directly), safe before the server has ever started, unlike
+    # recovering idm_admin's password (below): kanidm/server 1.10's own
+    # `recover-account` (checked against its source, server/daemon/src/
+    # main.rs: submit_admin_req_json/_human) always connects to
+    # kanidmd's own admin socket (adminbindpath) - never offline, so it
+    # needs the server already running (kanidm.service, below).
+    systemd.services.kanidm-domain-rename = lib.mkIf (secretsDir != null) {
+      description = "Rename Kanidm's domain, offline, before its first start";
       before = [ "kanidm.service" ];
       requiredBy = [ "kanidm.service" ];
-      after = [ "kanidm-tls-cert.service" ];
-      requires = [ "kanidm-tls-cert.service" ];
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
@@ -177,8 +165,6 @@ in
       script = ''
         set -eu
         ${kanidmd} domain rename -c ${serverConfig}
-        KANIDM_RECOVER_ACCOUNT_PASSWORD=$(cat ${config.sops.secrets.nixlab-kanidm-idm-admin-password.path}) \
-          ${kanidmdScripting} recover-account --config-path ${serverConfig} idm_admin
       '';
     };
 
@@ -191,13 +177,59 @@ in
     };
 
     systemd.services.kanidm = lib.mkIf (secretsDir != null) {
-      after = [ "kanidm-recover.service" ];
-      requires = [ "kanidm-recover.service" ];
+      after = [
+        "kanidm-tls-cert.service"
+        "kanidm-domain-rename.service"
+      ];
+      requires = [
+        "kanidm-tls-cert.service"
+        "kanidm-domain-rename.service"
+      ];
+    };
+
+    # idm_admin always exists already (Kanidm's own built-in), but
+    # recovering its password needs the live server (above): Kanidm
+    # never accepts a chosen one either (contract.nix) - it generates
+    # one itself and returns it (kanidmd_core's own
+    # handle_admin_recover_account), captured here into a RuntimeDirectory
+    # file (never persisted, never a secret: a fresh one every boot,
+    # like kanidm-provision.service re-reads it every boot too) instead
+    # of forcing a nixlab-chosen value Kanidm would just ignore.
+    systemd.services.kanidm-recover = lib.mkIf (secretsDir != null) {
+      description = "Recover Kanidm's idm_admin password against its live admin socket";
+      after = [ "kanidm.service" ];
+      requires = [ "kanidm.service" ];
+      path = [ pkgs.jq ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        RuntimeDirectory = "kanidm-${instance}";
+        User = "kanidm";
+        Group = "kanidm";
+      };
+      script = ''
+        set -eu
+        ok=
+        for _ in $(seq 1 60); do
+          if out=$(${kanidmdScripting} recover-account --config-path ${serverConfig} idm_admin 2>&1); then
+            ok=1
+            break
+          fi
+          sleep 2
+        done
+        [ -n "$ok" ] || { echo "$out" >&2; exit 1; }
+        printf '%s' "$out" | jq -r '.output' >${idmAdminPasswordFile}
+        chmod 600 ${idmAdminPasswordFile}
+      '';
     };
 
     systemd.services.kanidm-provision = lib.mkIf (secretsDir != null) {
       description = "Provision Kanidm's persons and OAuth2 clients against its live API";
-      after = [ "kanidm.service" ];
+      after = [
+        "kanidm.service"
+        "kanidm-recover.service"
+      ];
+      requires = [ "kanidm-recover.service" ];
       wants = [ "kanidm.service" ];
       wantedBy = [ "multi-user.target" ];
       path = [
@@ -210,7 +242,7 @@ in
       };
       script = ''
         set -eu
-        pass=$(cat ${config.sops.secrets.nixlab-kanidm-idm-admin-password.path})
+        pass=$(cat ${idmAdminPasswordFile})
         for _ in $(seq 1 60); do
           KANIDM_PASSWORD="$pass" ${kanidmCli} login -D idm_admin && break
           sleep 2

@@ -160,6 +160,6 @@ mkVmTest {
   ];
 
   onFailure = [
-    "journalctl -u kanidm -u kanidm-tls-cert -u kanidm-recover -u kanidm-provision -u oauth2-proxy -u caddy --no-pager | tail -120"
+    "journalctl -u kanidm -u kanidm-tls-cert -u kanidm-domain-rename -u kanidm-recover -u kanidm-provision -u oauth2-proxy -u caddy --no-pager | tail -120"
   ];
 }

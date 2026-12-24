@@ -201,6 +201,7 @@ mkVmTest {
   onFailure = [
     "${k} -n kanidm logs deploy/kanidm -c kanidm-domain-rename --tail=60 || true"
     "${k} -n kanidm logs deploy/kanidm -c kanidm-recover-idm-admin --tail=60 || true"
+    "${k} -n kanidm logs deploy/kanidm -c kanidm-capture-idm-admin-password --tail=60 || true"
     "${k} -n kanidm logs deploy/kanidm -c kanidmd --tail=60 || true"
     "${k} -n kanidm logs deploy/kanidm -c kanidm-provision --tail=60 || true"
     "${k} -n kanidm logs deploy/kanidm -c kanidm-set-passwords --tail=60 || true"
