@@ -114,23 +114,36 @@ testLib.mkVmTest {
         })
         repo.module
       ];
-      _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.initial.specialArgsFor "tmaster");
-      # Preloaded images keep only their tag (no internet to resolve digests).
-      modules.k8s.stripImageDigests = true;
-      system.switch.enable = true;
-      environment.systemPackages = [
-        pkgs.curl
-        pkgs.python3
-      ];
-      # Chapter 3's native side, pre-built (like catalog-vaultwarden.nix):
-      # the node's own system with Vaultwarden's NixOS module, so the
-      # switch doesn't need this VM's (nonexistent) internet access.
-      environment.etc."nixlab-try-native".source =
-        (extendModules {
-          modules = [
-            { _module.args = lib.mapAttrs (_: lib.mkForce) (labs.native.specialArgsFor "tmaster"); }
-          ];
-        }).config.system.build.toplevel;
+      # Whether this evaluation IS the pre-built alternate (below), so it
+      # doesn't try to build another one of itself (infinite extendModules).
+      options.nixlabTest.alt = lib.mkOption {
+        type = lib.types.bool;
+        default = false;
+      };
+      config = {
+        _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.initial.specialArgsFor "tmaster");
+        # Preloaded images keep only their tag (no internet to resolve digests).
+        modules.k8s.stripImageDigests = true;
+        system.switch.enable = true;
+        environment.systemPackages = [
+          pkgs.curl
+          pkgs.python3
+        ];
+        # Chapter 3's native side, pre-built (like catalog-vaultwarden.nix):
+        # the node's own system with Vaultwarden's NixOS module, so the
+        # switch doesn't need this VM's (nonexistent) internet access.
+        environment.etc."nixlab-try-native" = lib.mkIf (!config.nixlabTest.alt) {
+          source =
+            (extendModules {
+              modules = [
+                {
+                  nixlabTest.alt = true;
+                  _module.args = lib.mapAttrs (_: lib.mkForce) (labs.native.specialArgsFor "tmaster");
+                }
+              ];
+            }).config.system.build.toplevel;
+        };
+      };
     };
 
   # The S3 target (s3.nix), up before tmaster boots: per-app backups carry
