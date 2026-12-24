@@ -94,6 +94,7 @@ homepage.
 
 | App | Homepage |
 |---|---|
+| `audiobookshelf` | <https://www.audiobookshelf.org> |
 | `forgejo` | <https://forgejo.org> |
 | `home-assistant` | <https://www.home-assistant.io> |
 | `immich` | <https://immich.app> |

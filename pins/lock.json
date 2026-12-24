@@ -100,6 +100,7 @@
   "icons": {
     "commit": "a3b1928ca23eb004d33577c7473474aeb0d58bef",
     "hashes": {
+      "audiobookshelf": "sha256-SKU5wme4jjiY+OEn2s7wTmYlpemfjTNMOSqKplZoqOg=",
       "forgejo": "sha256-rFqblD/6KwswWk6iHdi3VkyKjswI0uPWEnT35hlz56U=",
       "home-assistant": "sha256-FGs2a4wJUCdCAlxLyk4Cno5KGyd9uDfVmiO5OUDr4OA=",
       "immich": "sha256-pdSkOJnmP/x+lyRgNPf2PN/cQQqoA8VxPVRSkGAcTYk=",

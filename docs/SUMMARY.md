@@ -11,6 +11,7 @@
 - [Apps](./apps.md)
   - [App Catalog](./catalog.md)
     <!-- BEGIN nixlab apps: written by `nix run .#fix` (one line per catalog entry, its meta.guide nested under it); don't edit -->
+    - [Audiobookshelf](./apps/audiobookshelf.md)
     - [Forgejo](./apps/forgejo.md)
     - [Home Assistant](./apps/home-assistant.md)
     - [Immich](./apps/immich.md)

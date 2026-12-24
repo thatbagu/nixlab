@@ -13,6 +13,18 @@
   packageRules: [
     // BEGIN nixlab update groups: written by `nix run .#fix` (one update per app); don't edit
     {
+      groupName: "catalog/audiobookshelf",
+      groupSlug: "catalog-audiobookshelf",
+      matchDepNames: ["ghcr.io/advplyr/audiobookshelf"],
+    },
+    {
+      groupName: "catalog/audiobookshelf new versions",
+      groupSlug: "catalog-audiobookshelf-new-versions",
+      matchDatasources: ["docker"],
+      matchDepNames: ["ghcr.io/advplyr/audiobookshelf"],
+      matchUpdateTypes: ["minor", "patch"],
+    },
+    {
       groupName: "catalog/forgejo",
       groupSlug: "catalog-forgejo",
       matchDepNames: ["code.forgejo.org/forgejo/forgejo", "forgejo"],
@@ -342,7 +354,7 @@
       matchUpdateTypes: ["minor", "patch"],
     },
     {
-      matchDepNames: ["code.forgejo.org/forgejo/forgejo", "docker.io/library/nextcloud", "docker.io/vaultwarden/server", "ghcr.io/home-assistant/home-assistant", "ghcr.io/immich-app/immich-machine-learning", "ghcr.io/immich-app/immich-server", "ghcr.io/immich-app/postgres"],
+      matchDepNames: ["code.forgejo.org/forgejo/forgejo", "docker.io/library/nextcloud", "docker.io/vaultwarden/server", "ghcr.io/advplyr/audiobookshelf", "ghcr.io/home-assistant/home-assistant", "ghcr.io/immich-app/immich-machine-learning", "ghcr.io/immich-app/immich-server", "ghcr.io/immich-app/postgres"],
       matchUpdateTypes: ["major", "minor", "patch"],
       enabled: false,
     },
