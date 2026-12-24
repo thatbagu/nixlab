@@ -7,12 +7,18 @@ This page gets you from nothing to a running [lab](./glossary.md#lab): one comma
 
 Not sure yet whether you want one machine or several, Kubernetes or not, Cloudflare or not? [Choose Your Setup](./choosing.md) takes two minutes.
 
+**Just one mini PC?** Set `profile = "single"` and, for the simplest setup, `kubernetes.enable = false`: your apps run directly on the machine, with fewer moving parts. Turning Kubernetes on later is one setting (`kubernetes.enable = true`). Growing from one machine to a cluster later means reinstalling, with your apps' data restored from [backups](./backups.md).
+
+**Already running a homelab somewhere else?** Read [Moving to nixlab](./moving-to-nixlab.md) first: how to try it safely and bring your apps and data over. Coming from your own NixOS flake, see [Coming From Your Own Flake](./coming-from-nixos.md).
+
 ## Prerequisites
 
-- **A computer to run it from:** Linux or macOS (on Windows, WSL). You don't need Nix: `nixlab.sh` brings its own. It installs nothing system-wide and needs no root (on macOS, it runs in a small Linux VM instead). If Nix is already installed, it's used.
-- **A machine for the lab:** a mini PC, an old laptop, or a server. A PC (Intel or AMD) or an ARM machine, either way booting UEFI, with 4 GB of RAM or more. **Its disk is erased.** Connect it to your network with a cable if you can.
+- **A computer to run it from:** Linux or macOS (on Windows, WSL). You don't need Nix: `nixlab.sh` brings its own. It installs nothing system-wide and needs no root on your computer (on macOS, it runs in a small Linux VM instead). Installing a machine does need root on that machine: the installer runs as root there. If Nix is already installed, it's used.
+- **A machine for the lab:** a mini PC, an old laptop, or a server. A PC (Intel or AMD) or an ARM machine, either way booting UEFI, with 4 GB of RAM or more. **Its disk is erased** (see [Before you install](#before-you-install) below). Connect it to your network with a cable if you can.
 - **A way to start nixlab's installer on the machine:** a USB stick (2 GB or more); or, on Linux, another machine on the same network to boot it over the network; or, if the machine already runs Linux with SSH, no stick at all. `nixlab start` asks which, before downloading anything.
+- **Some comfort with a terminal and git.** You'll type commands and save changes with git (a tool that keeps the history of your lab's configuration). If that's new to you, ask a friend who knows them to help with the first setup.
 - **A GitHub account** (free): your machine upgrades itself from your lab's repository there. With [GitHub's `gh` command](https://cli.github.com) signed in, the wizard creates the repository for you.
+- **Nothing for DNS:** your lab runs its own DNS server (Pi-hole by default, or Blocky, AdGuard Home or Technitium: one setting, see [DNS provider](./choices.md#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server)). It isn't an app you turn on; it's part of the core.
 - **Optional, a domain on Cloudflare** (about $10 a year), for real certificates. Without one, nixlab runs its own certificate authority, which your devices trust once.
 
 <details><summary>How nixlab.sh runs without Nix</summary>
@@ -23,12 +29,21 @@ On **Linux** it uses Nix's official static build, keeping its packages in `~/.ca
 
 </details>
 
+## Before you install
+
+nixlab becomes the machine's operating system. It wipes the whole disk when it installs, so plan for that first:
+
+1. **Back up anything on that machine you want to keep.** Its old system and files are gone after the install. Only the disk you name as the machine's `disk` is erased: other disks, such as a USB disk with your movies, are left alone. Unplug them during the install anyway, to be safe, and see [Bringing Your Data](./importing-data.md#media-on-a-separate-disk) for using them afterwards.
+2. **Try it in a virtual machine first, if you're unsure.** Boot nixlab's installer in any VM with 4 GB of RAM that boots UEFI. Turn UEFI on in the VM's settings if it isn't the default: *Enable EFI* in VirtualBox, the *OVMF (UEFI)* BIOS in Proxmox, *UEFI* firmware in virt-manager. Or, once your lab's repo exists, run `nix run .#vm` to boot your first machine as a VM on your computer.
+3. **Know what survives a reboot.** Every boot rebuilds the system from your repo. What's kept is in `/persist`: each app's data, your secrets and keys, and the logs. You don't mark app data by hand: turning on `apps.jellyfin.enable = true;` keeps Jellyfin's data, because its [catalog entry](./glossary.md#catalog-entry) declares it. An app of your own keeps a folder by listing it, such as `storage = { "/data" = "1Gi"; };` (see [Apps in Depth](./app-modules.md)). Anything else written outside `/persist` is gone at the next boot.
+4. **Know how to leave.** Everything that describes your lab stays in your own git repository. Your data is in each app's folder under `/persist` (or its Kubernetes volume), and in [backups](./backups.md): restic repositories that any restic install can restore, without nixlab. To move to another system, restore those or copy the folders across. Coming from Docker or another setup, see [Bringing Your Data](./importing-data.md) for moving an app's existing data in.
+
 ## The guided way: nixlab start
 
 On your computer, in a terminal:
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.sh
+curl -fsSLO https://github.com/thatbagu/nixlab/releases/latest/download/nixlab.sh
 sh nixlab.sh start
 ```
 
@@ -77,7 +92,7 @@ It numbers its own steps on screen as it goes; this list matches what you'll see
   For anything with a container image: `nixlab new-app uptime-kuma docker.io/louislam/uptime-kuma:1.23.16 3001` (see [Adding Apps](./adding-charts.md)).
 - **Add VPN users:** `nixlab add-wg-user alice` ([VPN Users](./wireguard.md)).
 - **More machines:** `nixlab add-node` ([Adding Nodes](./adding-nodes.md)).
-- **More masters, or fewer machines:** `nixlab promote` turns two workers into masters, and `nixlab remove-node` takes a machine out ([Adding Nodes](./adding-nodes.md)).
+- **More [masters](./glossary.md#node), or fewer machines:** `nixlab promote` turns two workers into masters, and `nixlab remove-node` takes a machine out ([Adding Nodes](./adding-nodes.md)).
 - **Day to day:** `nixlab status` shows the whole lab (`nixlab status --offline`: your apps' addresses, from your repo); changes are commit and push. See [Day to Day](./everyday.md).
 
 ## The manual way
@@ -86,7 +101,7 @@ The same, by hand. Commands are written for Nix (`nix develop` puts `nixlab` on 
 
 ### Step 1: Create your repo
 
-nixlab is a flake you *use*, not a repo you copy. Your lab gets its own small repo that holds only your configuration:
+nixlab is a [flake](./glossary.md#flake) you *use*, not a repo you copy. Your lab gets its own small repo that holds only your configuration:
 
 ```sh
 mkdir myinfra && cd myinfra && git init
@@ -103,7 +118,7 @@ secrets.yaml       made for you (Step 2), encrypted
 .github/workflows/ CI: render the manifests, build the nodes, updates
 ```
 
-Push it to GitHub (e.g. `gh repo create myinfra --public --source . --push`). Keep it public, or add repository credentials to Argo CD after bootstrapping: it syncs from **your** repo, and CI's [render](./glossary.md#render) workflow builds the Kubernetes manifests into a branch of it. Secrets are never in git in plaintext. Your `flake.nix` uses the newest nixlab release; new ones come as pull requests ([Staying Up to Date](./updates-basics.md)).
+Push it to GitHub (e.g. `gh repo create myinfra --public --source . --push`). Keep it public, or add repository credentials to [Argo CD](./glossary.md#argo-cd) after bootstrapping: it syncs from **your** repo, and CI's [render](./glossary.md#render) workflow builds the Kubernetes manifests into a branch of it. Secrets are never in git in plaintext. Your `flake.nix` uses the newest nixlab release; new ones come as pull requests ([Staying Up to Date](./updates-basics.md)).
 
 ### Step 2: Keys and secrets
 
@@ -115,7 +130,7 @@ nixlab doctor --fix
 `doctor` checks your repository, and `--fix` makes what's missing. In a new repository that's the keys and secrets, the same step `nixlab start` runs. It's safe to re-run; it never overwrites anything:
 
 - asks **one machine or several**, and for one machine **simple or Kubernetes**, and sets `profile` and `kubernetes.enable`;
-- creates your **age key** (`~/.config/sops/age/keys.txt`, **back it up offline**) and the **cluster SSH key** (`~/.ssh/nixlab-cluster`);
+- creates your **[age key](./glossary.md#age-key)** (`~/.config/sops/age/keys.txt`, **back it up offline**) and the **cluster SSH key** (`~/.ssh/nixlab-cluster`);
 - asks for your node password and **generates and encrypts `secrets.yaml`** for the nodes;
 - creates the **cluster's Secrets** in `secrets/k8s/`: passwords are generated, and you're asked only for values from elsewhere. With Cloudflare, that's an API token with `Zone:DNS:Edit` for your zone ([create one](https://dash.cloudflare.com/profile/api-tokens)). Without Cloudflare (`cloudflare.enable = false`, set *before* this step), it asks for the VPN's public endpoint instead: a static IP or a DDNS hostname.
 
@@ -197,7 +212,7 @@ Nothing to run: on its first boot the master installs Argo CD (from the same ren
 nixlab status   # every node, the apps, certificates, backups, volumes
 ```
 
-Every app should end up `Synced` and `Healthy` within a few minutes; Longhorn syncs by hand on purpose (sync it once from the Argo CD UI at `https://argocd.<domain>`, user `admin`, its first password in the `argocd-initial-admin-secret` Secret). If an app shows a repository error, check `gitRepository` and that the render workflow ran. Without Cloudflare, trust nixlab's certificate authority on your devices once: open `https://ca.<domain>` on each, or `nixlab ca --out nixlab-ca.crt` ([Services: cert-manager](./services.md#cert-manager)).
+Every app should end up `Synced` and `Healthy` within a few minutes; [Longhorn](./glossary.md#longhorn) syncs by hand on purpose (sync it once from the Argo CD UI at `https://argocd.<domain>`, user `admin`, its first password in the `argocd-initial-admin-secret` Secret). If an app shows a repository error, check `gitRepository` and that the render workflow ran. Without Cloudflare, trust nixlab's certificate authority on your devices once: open `https://ca.<domain>` on each, or `nixlab ca --out nixlab-ca.crt` ([Services: cert-manager](./services.md#cert-manager)).
 
 Then: more nodes ([Adding Nodes](./adding-nodes.md)), VPN users (`nixlab add-wg-user alice`), and apps ([after the wizard](#after-the-wizard) lists them).
 

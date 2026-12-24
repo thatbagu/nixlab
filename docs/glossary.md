@@ -2,9 +2,17 @@
 
 The words nixlab's docs use for its own ideas, each in a sentence or two. The Guide links a term here the first time it uses it; come back here any time a word doesn't ring a bell.
 
+### Age key
+
+The private key that decrypts your lab's secrets (passwords, tokens), which are kept encrypted in your repo with [sops](https://github.com/getsops/sops). It lives on your computer and, for each machine, on that machine. Back it up somewhere safe: without it, the encrypted secrets can't be read. See [Secrets](./secrets.md).
+
 ### App
 
 Something you turn on in `vars.nix`, such as `apps.jellyfin.enable = true;`. Each app comes from a [catalog entry](#catalog-entry), yours or nixlab's, that says how it runs. See [App Catalog](./catalog.md).
+
+### Argo CD
+
+The program that keeps a Kubernetes cluster matching your repo: when you push a change, it applies it to the cluster. nixlab sets it up for you (or Flux, if you choose it); a single machine without Kubernetes doesn't need it. See [Choose Your Setup](./choosing.md).
 
 ### Catalog entry
 
@@ -26,6 +34,10 @@ A [platform service](#platform-service) that also runs natively, not only on Kub
 
 How reachable an app is, set with `apps.<name>.exposure`: `lan` (your network and the VPN, the default), `vpn` (VPN users only), `public` (anyone, needs a domain), or `none` (no route at all). [SSO](#sso) adds a login on top of any of these. See [Choosing the Core](./choices.md).
 
+### Flake
+
+A Nix project with a `flake.nix` that pins exactly which versions of everything it uses. Your lab is a flake: its `flake.nix` uses nixlab as an input (`inputs.nixlab.url = "github:thatbagu/nixlab/<release>"`), so upgrading nixlab means changing that one line. See [Your repo is your lab](./how-it-works.md#your-repo-is-your-lab).
+
 ### GitOps
 
 Deploying Kubernetes apps by committing their manifests to git and letting a controller sync the cluster to match them. nixlab [renders](#render) your lab into manifests on every push; Argo CD or Flux (`gitops.engine`) then applies them. See [Kubernetes deployment (GitOps)](./architecture.md#kubernetes-deployment-gitops).
@@ -46,6 +58,10 @@ The part of a catalog entry (or of an app) that runs as a pod in the cluster, as
 
 Your whole deployment: one or more machines, the apps on them, and the settings and secrets that describe them, kept in one git repository. nixlab is the platform that runs it, not something copied into it. See [Your repo is your lab](./how-it-works.md#your-repo-is-your-lab).
 
+### Longhorn
+
+The storage system nixlab uses on a cluster of several machines: it keeps a copy of each app's data on more than one machine, so a machine failing doesn't lose it. One machine (profile `"single"`) uses plain local storage instead. See [Platform Services](./services.md).
+
 ### Native
 
 Running directly on a machine's NixOS, with no Kubernetes involved, as a systemd service or a Podman container. See [Without Kubernetes](./without-kubernetes.md).
@@ -56,7 +72,7 @@ A way to run a catalog app on Kubernetes when it has no official image or chart 
 
 ### Node
 
-One machine in your lab. A **master** runs the cluster's control plane (and apps too); a **worker** only runs apps. See [What runs where](./how-it-works.md#what-runs-where).
+One machine in your lab. A **master** (also: master node) runs the cluster's control plane (and apps too); a **worker** only runs apps. See [What runs where](./how-it-works.md#what-runs-where).
 
 ### Pins and lock
 

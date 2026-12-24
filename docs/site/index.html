@@ -39,7 +39,10 @@ try {
 <h1>Here's your homelab, running</h1>
 
 <p class="lead">Describe your machines and apps in <b>one Nix file</b>. nixlab installs them,
-gives every app <b>HTTPS</b>, <b>DNS</b> and <b>backups</b>, and keeps it all <b>updated</b>.</p>
+gives every app <b>HTTPS</b>, <b><a href="docs/choices.html#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server">DNS</a></b> and <b>backups</b>, and keeps it all <b>updated</b>.</p>
+<p>nixlab is the <b>operating system</b> for your homelab machines, built on <b>NixOS</b>: it replaces
+whatever they run now. One machine runs your apps directly; several form a <b>Kubernetes</b> (k3s)
+cluster, deployed from your repo by Argo CD. <a href="docs/choosing.html">Which suits you?</a></p>
 
 <pre><code><span class="c"># vars.nix</span>
 {
@@ -65,7 +68,11 @@ gives every app <b>HTTPS</b>, <b>DNS</b> and <b>backups</b>, and keeps it all <b
   <span class="s">https://github.com/thatbagu/nixlab/releases/latest/download/nixlab.sh</span>
 <span class="p"></span><span class="k">sh</span> nixlab.sh start</code></pre>
 <p><code>nixlab start</code> creates your lab's repo, writes the installer to a USB stick,
-installs the machine that boots from it, and ends with your apps' addresses.</p>
+installs the machine that boots from it, and ends with your apps' addresses.
+<code>nixlab.sh</code> is a small script that brings its own Nix (or uses yours) and runs nixlab's
+commands; your lab is a flake that uses nixlab's <code>mkFlake</code>.</p>
+<p>nixlab is young and in beta (0.x), with one maintainer for now: <a href="about.html">what that means</a>. Run it, <a href="https://github.com/thatbagu/nixlab/discussions">share your lab</a>, or <a href="docs/catalog-entries.html">add an app</a>: every community starts with its first labs. Your data stays in standard formats: backups are restic repositories that any restic install restores, without nixlab.</p>
+<p>Already self-hosting? <a href="docs/moving-to-nixlab.html">Moving to nixlab</a> shows how to try it safely and bring your apps over.</p>
 
 <h2>What you get</h2>
 <div class="cards">
@@ -81,8 +88,8 @@ installs the machine that boots from it, and ends with your apps' addresses.</p>
 	</a>
 	<a class="card" href="docs/updates-basics.html">
 		<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4"/><path d="M12 16V8"/></svg>
-		<h3>Updates you don't babysit</h3>
-		<p>Each one is tested alone; the safe ones merge themselves.</p>
+		<h3>Updates, tested one by one</h3>
+		<p>Each is tested alone. Fixes merge by themselves; new versions wait for you to merge them.</p>
 	</a>
 	<a class="card" href="docs/adding-nodes.html#replacing-a-node-with-another-machine">
 		<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
