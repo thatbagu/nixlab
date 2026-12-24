@@ -305,10 +305,10 @@ in
               ${kanidmCli} system oauth2 create-public ${lib.escapeShellArg id} ${lib.escapeShellArg c.name} \
                 ${lib.escapeShellArg (originOf c)}
               ${lib.concatMapStrings (uri: ''
-                ${kanidmCli} system oauth2 add-origin ${lib.escapeShellArg id} ${lib.escapeShellArg uri}
+                ${kanidmCli} system oauth2 add-redirect-url ${lib.escapeShellArg id} ${lib.escapeShellArg uri}
               '') c.redirectURIs}
               ${lib.optionalString (localhostRedirect c) ''
-                ${kanidmCli} system oauth2 enable-public-localhost ${lib.escapeShellArg id}
+                ${kanidmCli} system oauth2 enable-localhost-redirects ${lib.escapeShellArg id}
               ''}
               ${kanidmCli} system oauth2 update-scope-map ${lib.escapeShellArg id} idm_all_persons openid profile email
             fi
