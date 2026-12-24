@@ -10,6 +10,7 @@
   vpn,
   sso,
   images,
+  embedded, # the VPN pod's own provider (contract.nix standalone = false): Dex's niche
 }:
 
 let
@@ -105,8 +106,7 @@ let
 
   # Its certificates, each a Secret mounted at /certs/<name>/: single
   # sign-on's (sso-tls), and one per vpn app's host.
-  certSecrets =
-    lib.optional vpn.sso.enable "sso-tls" ++ map (a: vars.exposure.certName a.host) vpnApps;
+  certSecrets = lib.optional embedded "sso-tls" ++ map (a: vars.exposure.certName a.host) vpnApps;
 
   # A certificate for Caddy, in this namespace (it can't mount another's):
   # single sign-on's, and each vpn app's (the gateway doesn't serve them).
@@ -129,16 +129,13 @@ let
 in
 {
   # The Caddy proxy runs for single sign-on, or vpn apps.
-  enable = vpn.sso.enable || vpnApps != [ ];
+  enable = embedded || vpnApps != [ ];
 
   caddyfile =
-    if vpn.sso.enable then
-      sso.caddyfile { inherit caddyGlobal tlsOf vpnSites; }
-    else
-      generateCaddyfileApps;
+    if embedded then sso.caddyfile { inherit caddyGlobal tlsOf vpnSites; } else generateCaddyfileApps;
 
   certificates =
-    lib.optional vpn.sso.enable (cert "sso-tls" vpn.sso.host)
+    lib.optional embedded (cert "sso-tls" vpn.sso.host)
     ++ map (a: cert (vars.exposure.certName a.host) a.host) vpnApps;
 
   container = {

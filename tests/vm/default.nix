@@ -111,6 +111,7 @@ in
   # NixOS VM test: single sign-on end to end, with a WireGuard client VM
   # (tests/vm/sso.nix).
   vm-sso = callTest ./sso.nix { };
+  vm-sso-authelia = callTest ./sso-authelia.nix { };
   # NixOS VM test: three masters, no mDNS, losing one (tests/vm/ha.nix).
   vm-ha = callTest ./ha.nix { };
   # A master and a worker: cross-node pod traffic, Services, DNS, kubelet.
@@ -140,6 +141,7 @@ in
   vm-native-vpn = callTest ./native-vpn.nix { };
   vm-no-kubernetes = callTest ./no-kubernetes.nix { };
   vm-native-auth = callTest ./native-auth.nix { };
+  vm-sso-authelia-native = callTest ./sso-authelia-native.nix { };
   vm-devices = callTest ./devices.nix { };
   vm-compose-native = callTest ./compose-native.nix { };
   # The app catalog, in groups (tests/vm/catalog.nix).

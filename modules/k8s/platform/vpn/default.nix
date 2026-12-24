@@ -46,17 +46,26 @@ let
       nixlab
       ;
   };
-  # Its provider (core/sso/: sso.provider, "dex" today), instead of this
-  # file asking which one it is.
-  sso = nixlab.core.sso.providers.${vars.ssoProvider}.kubernetesModule {
-    inherit
-      lib
-      vars
-      vpn
-      images
-      ;
-    inherit (config.nixlab.sso) clients dexSecrets;
-  };
+  # Its provider (core/sso/: sso.provider), instead of this file asking
+  # which one it is - but only the VPN pod's own (contract.nix standalone =
+  # false, Dex's niche): a standalone provider (Authelia) deploys itself
+  # (modules/k8s/platform/core/sso.nix), never embedded here.
+  ssoProvider = nixlab.core.sso.providers.${vars.ssoProvider};
+  embedded = vpn.sso.enable && !ssoProvider.standalone;
+  sso =
+    if embedded then
+      ssoProvider.kubernetesModule {
+        inherit
+          lib
+          vars
+          vpn
+          images
+          ;
+        inherit (config.nixlab.sso) clients dexSecrets;
+        inherit (nixlab.core.sso) clientsAreFirstParty;
+      }
+    else
+      null;
   caddy = import ./caddy.nix {
     inherit
       lib
@@ -64,6 +73,7 @@ let
       vpn
       sso
       images
+      embedded
       ;
   };
 
@@ -81,7 +91,7 @@ let
     // lib.optionalAttrs caddy.enable {
       "Caddyfile" = caddy.caddyfile;
     }
-    // lib.optionalAttrs vpn.sso.enable {
+    // lib.optionalAttrs embedded {
       "dex.yaml" = sso.dexConfig;
     }
     // wireguard.clientConfigs;
@@ -140,7 +150,7 @@ let
             wireguard.container
           ]
           ++ lib.optional caddy.enable caddy.container
-          ++ lib.optional vpn.sso.enable sso.container;
+          ++ lib.optional embedded sso.container;
           volumes = [
             {
               name = "wireguard-data";
@@ -171,7 +181,7 @@ let
               };
             }
           ]
-          ++ lib.optional vpn.sso.enable sso.volume
+          ++ lib.optional embedded sso.volume
           ++ lib.optionals caddy.enable caddy.volumes;
         };
       };
@@ -271,7 +281,7 @@ in
         serviceResource
       ]
       ++ caddy.certificates
-      ++ lib.optionals vpn.sso.enable sso.resources
+      ++ lib.optionals embedded sso.resources
     );
   };
 }

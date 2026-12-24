@@ -22,6 +22,18 @@ let
         )
       )
       (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dnsProvidersDir)));
+  # The same, for every SSO provider (core/sso/providers/<p>/) with a
+  # native.nix (capabilities.native: Authelia's, not Dex's - it has none).
+  ssoProvidersDir = ../../core/sso/providers;
+  nativeSsoImports =
+    lib.concatMap
+      (
+        p:
+        lib.optional (builtins.pathExists (ssoProvidersDir + "/${p}/native.nix")) (
+          ssoProvidersDir + "/${p}/native.nix"
+        )
+      )
+      (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir ssoProvidersDir)));
 in
 {
   imports = [
@@ -30,6 +42,7 @@ in
     ../native/gateway
   ]
   ++ nativeDnsImports
+  ++ nativeSsoImports
   ++ [
     ../native/vpn
     ../native/monitoring

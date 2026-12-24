@@ -33,6 +33,22 @@ let
     };
   };
 
+  # The Authelia SSO VM test's setup: the VPN, cert-manager, and the
+  # gateway (metallb, ingress) for the forward-auth test (an app behind
+  # the login, apps/auth.nix) - unlike ssoVmOverrides, which Dex doesn't
+  # need (its login is only over the VPN).
+  ssoAutheliaVmOverrides = allLayersOff // {
+    vpn.enable = true;
+    certManager.enable = true;
+    metallb.enable = true;
+    ingress.enable = true;
+    sso = {
+      enable = true;
+      provider = "authelia";
+      clients = ssoVmOverrides.sso.clients;
+    };
+  };
+
   # The gateway VM test's setup: MetalLB, the gateway, cert-manager
   # (internal CA), the edge proxy and one web app. (The test network is
   # 192.168.1.0/24, so MetalLB's pool and nginxIp work as on a real LAN.)
@@ -140,6 +156,12 @@ let
     };
     # The single sign-on VM test's setup: just the VPN, cert-manager and Dex.
     sso-vm.overrides = ssoVmOverrides;
+    # Authelia instead of Dex: its own login, and the forward-auth test
+    # (an app behind the login).
+    sso-authelia-vm = {
+      overrides = ssoAutheliaVmOverrides;
+      extraAppModules = [ authApps ];
+    };
     # The gateway VM test's setup.
     gateway-vm = {
       overrides = gatewayVmOverrides;
@@ -233,6 +255,7 @@ in
 {
   inherit
     ssoVmOverrides
+    ssoAutheliaVmOverrides
     gatewayVmOverrides
     exposureApps
     statusPageVm

@@ -22,11 +22,23 @@
   # No forward-auth endpoint of its own: apps.<name>.auth (modules/k8s/
   # apps/auth.nix) keeps the generic oauth2-proxy, a client of a public
   # provider, in front of those apps instead.
-  forwardAuth = _: null;
+  forwardAuth = _: _: null;
   # Who's signing in: the VPN's own peers (wireguardUsers), vouched for by
   # address (core/vpn/'s Caddy; kubernetes.nix's caddyfile).
   usersSource = "vpn";
+  # The VPN pod's own (not a standalone deployment: its kubernetesModule is
+  # Dex-shaped, read only by its one consumer, modules/k8s/platform/vpn/).
+  standalone = false;
   # Its Kubernetes deployment, unapplied (kubernetes.nix's own args: vars,
   # vpn, clients, dexSecrets, images).
   kubernetesModule = import ./kubernetes.nix;
+  # No runtime outside Kubernetes (capabilities.native: false above).
+  nativeModule = null;
+  # sso.enable needs these on (modules/vars/derived/assertions.nix): Dex is
+  # the VPN pod's own (vpn.enable), reachable only through Caddy's
+  # certificate (certManager.enable; caddy.nix's sso-tls).
+  requires = _: [
+    "vpn"
+    "certManager"
+  ];
 }

@@ -80,4 +80,20 @@ rec {
   # A host is the domain itself or one of its subdomains:
   # inDomain "example.org" "app.example.org" -> true.
   inDomain = domain: host: host == domain || lib.hasSuffix ".${domain}" host;
+
+  # An in-cluster Service's URL, Kubernetes' own DNS name
+  # ("http://<name>.<namespace>.svc.cluster.local"): `port` only when the
+  # Service's isn't the URL's default (80, http); `path` appended as given
+  # (its own leading "/"). Hand-assembled in several call sites still
+  # (not migrated here); new ones should build their URL with this instead.
+  serviceUrl =
+    {
+      name,
+      namespace,
+      port ? null,
+      path ? "",
+    }:
+    "http://${name}.${namespace}.svc.cluster.local${
+      lib.optionalString (port != null) ":${toString port}"
+    }${path}";
 }

@@ -154,10 +154,13 @@ in
           "wireguardUsers.${name}.ssoUser = \"${toString u.ssoUser}\": that's the name apps give their local admin (${builtins.concatStringsSep ", " d.sso.reservedUsers}): pick another"
       ) config.wireguardUsers
       ++ need "backups.enable" config.backups.enable [ "longhorn" ]
-      ++ need "sso.enable" d.features.sso [
-        "vpn"
-        "certManager"
-      ]
+      # What the selected provider needs on, its own (modules/core/sso/
+      # default.nix `requires`: Dex, the VPN pod's own, needs vpn and
+      # certManager; Authelia needs neither), not a provider-name special
+      # case here.
+      ++ need "sso.enable" d.features.sso (
+        nixlab.interfaces.modules.core-sso.providers.${d.ssoProvider}.requires d
+      )
       ++ ssoChecks
       ++ webUiChecks
       ++ need "edge.enable" d.edge.enable [ "ingress" ]

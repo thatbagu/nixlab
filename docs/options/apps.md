@@ -97,7 +97,7 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
 <a id="sso"></a>
 ## `sso`
 
-Single sign-on (OIDC) at https://auth.&lt;domain&gt;, VPN-only (docs: SSO). More in the [guide](../sso.md).
+Single sign-on (OIDC) at https://auth.&lt;domain&gt; (docs: SSO). More in the [guide](../sso.md).
 
 <a id="sso.clients"></a>
 - **`sso.clients`**: OIDC clients of your own apps: { id; name ? id; redirectURIs; public ? false; namespace ? id; }. One that isn't public gets a generated secret, in the Secret sso-&lt;id&gt; (key client-secret) in its namespace.
@@ -106,8 +106,8 @@ Single sign-on (OIDC) at https://auth.&lt;domain&gt;, VPN-only (docs: SSO). More
 - **`sso.enable`**: Run single sign-on.
   <br>*boolean*, default `false`
 <a id="sso.provider"></a>
-- **`sso.provider`**: Which identity provider: Dex (automatic login over the VPN, Kubernetes only), the only one today. Switching is config only (docs/choices.md, Login). See modules/core/sso/.
-  <br>*value "dex" (singular enum)*, default `"dex"`
+- **`sso.provider`**: Which identity provider: Dex (automatic login over the VPN, no password, Kubernetes only) or Authelia (your own password and a second factor, MFA and passkeys; Kubernetes or native). Switching is config only (docs/choices.md, Login). See modules/core/sso/.
+  <br>*one of "authelia", "dex"*, default `"dex"`
 
 
 <a id="statusPage"></a>
