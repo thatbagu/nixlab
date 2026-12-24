@@ -62,11 +62,12 @@ in
         # node-exporter and the SMART exporter, scraped by the monitoring
         # node only: from its address, or the LAN when it has none (found by
         # mDNS).
-        # lib.mkOrder (nixlab.order.native + 1): explicit merge order
-        # (lib/helpers/order.nix) for extraInputRules, written from several
-        # files; this one runs first among native/*'s.
+        # lib.mkOrder (config.nixlab.order.native + 1): explicit merge order
+        # (lib/helpers/order.nix, given as a config option: lib/build/mk-nixlab.nix)
+        # for extraInputRules, written from several files; this one runs
+        # first among native/*'s.
         networking.firewall.extraInputRules = lib.mkIf (!here && monitor.node != null) (
-          lib.mkOrder (nixlab.order.native + 1) ''
+          lib.mkOrder (config.nixlab.order.native + 1) ''
             ip saddr ${if monitor.address != null then monitor.address else userVars.lan.subnet} tcp dport { ${
               lib.concatMapStringsSep ", " (e: toString e.port) (lib.attrValues exporters)
             } } accept

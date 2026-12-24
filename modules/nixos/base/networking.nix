@@ -1,7 +1,7 @@
 {
   lib,
   pkgs,
-  nixlab,
+  config,
   userVars,
   ...
 }:
@@ -18,8 +18,11 @@ in
   # (found by mDNS). Without Kubernetes, the master scrapes them
   # (native-monitoring allows its address only).
   #
-  # lib.mkOrder nixlab.order.base: explicit merge order (lib/helpers/order.nix)
-  # for extraInputRules, written from several files; this one is
+  # lib.mkOrder config.nixlab.order.base: explicit merge order
+  # (lib/helpers/order.nix, given as a config option: lib/build/mk-nixlab.nix,
+  # not the `nixlab` module argument, which VM tests' extra nodes give only
+  # as _module.args, unusable by a module reached through `imports`) for
+  # extraInputRules, written from several files; this one is
   # configuration.nix's own (not a separate import), so it concatenates
   # last. (Nested inside mkIf, not the other way round: the module system
   # only discharges mkIf's condition before reaching the mkOrder wrapper.)
@@ -40,7 +43,7 @@ in
       );
     in
     lib.mkIf (vars.monitoring.enable && vars.kubernetes.enable) (
-      lib.mkOrder nixlab.order.base ''
+      lib.mkOrder config.nixlab.order.base ''
         ip saddr { ${lib.concatStringsSep ", " sources} } tcp dport { ${ports} } accept
       ''
     );

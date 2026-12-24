@@ -378,11 +378,12 @@ in
     ];
     # vpn apps: every VPN peer reaches them at this machine's VPN address
     # (Caddy decides who gets in).
-    # lib.mkOrder (nixlab.order.native + 3): explicit merge order
-    # (lib/helpers/order.nix) for extraInputRules, written from several
-    # files; this one runs after native/vpn's.
+    # lib.mkOrder (config.nixlab.order.native + 3): explicit merge order
+    # (lib/helpers/order.nix, given as a config option: lib/build/mk-nixlab.nix)
+    # for extraInputRules, written from several files; this one runs after
+    # native/vpn's.
     networking.firewall.extraInputRules = lib.mkIf (vpnRoutes != [ ]) (
-      lib.mkOrder (nixlab.order.native + 3) ''
+      lib.mkOrder (config.nixlab.order.native + 3) ''
         iifname "wg0" ip daddr ${vpnIp} tcp dport { 80, 443 } accept
       ''
     );

@@ -152,10 +152,11 @@ in
       # k3s starting without its state (a reinstall, a role switched in place,
       # another cluster): the old cluster's pod network leftovers would give
       # the first pods addresses from its subnet, which nothing routes.
-      # lib.mkOrder (nixlab.order.cluster + 1): explicit merge order
-      # (lib/helpers/order.nix) for systemd.services.k3s.preStart, written
-      # from this file and backup-safety.nix; this one runs first.
-      preStart = mkOrder (nixlab.order.cluster + 1) (
+      # lib.mkOrder (config.nixlab.order.cluster + 1): explicit merge order
+      # (lib/helpers/order.nix, given as a config option: lib/build/mk-nixlab.nix)
+      # for systemd.services.k3s.preStart, written from this file and
+      # backup-safety.nix; this one runs first.
+      preStart = mkOrder (config.nixlab.order.cluster + 1) (
         ''
           # (agent/containerd: k3s makes it; agent/ itself exists anyway, from
           # the kubelet drop-in's tmpfiles rule below.)
@@ -231,9 +232,9 @@ in
           to = 32767;
         }
       ];
-      # lib.mkOrder nixlab.order.cluster: explicit merge order
-      # (lib/helpers/order.nix) for extraInputRules, written from several
-      # files.
+      # lib.mkOrder config.nixlab.order.cluster: explicit merge order
+      # (lib/helpers/order.nix, given as a config option: lib/build/mk-nixlab.nix)
+      # for extraInputRules, written from several files.
       extraInputRules =
         let
           from = proto: ports: ''
@@ -242,7 +243,7 @@ in
             } } accept
           '';
         in
-        mkIf lanOnly (mkOrder nixlab.order.cluster (from "tcp" clusterTcp + from "udp" clusterUdp));
+        mkIf lanOnly (mkOrder config.nixlab.order.cluster (from "tcp" clusterTcp + from "udp" clusterUdp));
       inherit (network.firewall) trustedInterfaces;
       # Strict reverse-path filtering drops asymmetric overlay/LB traffic.
       checkReversePath = network.firewall.checkReversePath or "loose";
