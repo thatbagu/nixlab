@@ -40,7 +40,7 @@
     };
     "longhorn/longhorn" = {
       repo = "https://charts.longhorn.io/";
-      version = "1.13.0";
+      version = "1.13.1";
     };
     "metallb/metallb" = {
       repo = "https://metallb.github.io/metallb/";
@@ -173,11 +173,11 @@
     };
     longhornio-longhorn-share-manager = {
       from = "chart:longhorn/longhorn";
-      ref = "docker.io/longhornio/longhorn-share-manager:v1.13.0@sha256:53950f78b7af38b8a943c298cd3020622191a4661a13036f69d83c154cc8690d";
+      ref = "docker.io/longhornio/longhorn-share-manager:v1.13.1@sha256:54a09fa3b02e19e6307ac2aaf7f6f03bd6b7ed0924efd45b8b2c7be72290ecba";
     };
     longhornio-longhorn-ui = {
       from = "chart:longhorn/longhorn";
-      ref = "docker.io/longhornio/longhorn-ui:v1.13.0@sha256:f22fb0254ae50195c1635ce428dfae26375956b3d7bd39640fae8fe33a236023";
+      ref = "docker.io/longhornio/longhorn-ui:v1.13.1@sha256:9fd7f90c9fbd2720b7ca8787833a10199271edae51b2cb4c8efd8e45daa87c97";
     };
     metallb-controller = {
       from = "chart:metallb/metallb";
