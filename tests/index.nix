@@ -185,7 +185,8 @@ in
       "modules/vars/options-model.nix"
     ];
   };
-  # docs/SUMMARY.md: every catalog app's page is listed.
+  # docs/SUMMARY.md: its apps list (BEGIN/END nixlab apps) matches the
+  # catalog, written there by `nix run .#fix`.
   apps-summary = {
     definitions = every;
     sources = [

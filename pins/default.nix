@@ -30,13 +30,17 @@
       repo = "oci://code.forgejo.org/forgejo-helm";
       version = "17.3.5";
     };
+    "immich-app/immich" = {
+      repo = "oci://ghcr.io/immich-app/immich-charts";
+      version = "0.14.0";
+    };
     "jetstack/cert-manager" = {
       repo = "https://charts.jetstack.io/";
       version = "v1.22.0";
     };
     "longhorn/longhorn" = {
       repo = "https://charts.longhorn.io/";
-      version = "1.13.0";
+      version = "1.13.1";
     };
     "metallb/metallb" = {
       repo = "https://metallb.github.io/metallb/";
@@ -71,6 +75,8 @@
     commit = "a3b1928ca23eb004d33577c7473474aeb0d58bef";
     names = [
       "forgejo"
+      "home-assistant"
+      "immich"
       "jellyfin"
       "nextcloud"
       "signal"
@@ -89,7 +95,7 @@
       ref = "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910";
     };
     authelia = "docker.io/authelia/authelia:4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54";
-    blocky = "ghcr.io/0xerr0r/blocky:v0.38.0@sha256:04a5467be7b950b04e0070a50bf6d5e8b701f60ca58dc5753f514390dc884092";
+    blocky = "ghcr.io/0xerr0r/blocky:v0.39.0@sha256:2cf3aef8dded3d5d834685641ed87858abdca5057d54e138a397a67897bfbdd2";
     caddy = "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0";
     curl-jq = "docker.io/badouralix/curl-jq:latest@sha256:7f3c18b2a7d72e8f6f89d5395f171d37a83d6015b6de718e5f4c5396305981b7";
     curlimages-curl = {
@@ -125,7 +131,11 @@
       ref = "docker.io/grafana/grafana:13.4.0-distroless@sha256:c8375d4bd9cdcf5c1fb69c501ed108a775df732778a7e1926f8570ab2b64b88c";
     };
     haproxy = "docker.io/library/haproxy:3.5-alpine@sha256:41d4b184a81d499ecd2fbb5cd3e268a7c93d7c0a4398c26133e1efada4766cd4";
+    home-assistant = "ghcr.io/home-assistant/home-assistant:2026.4.4@sha256:c1e5f0147f4cb51ccb05bb30b62a1269cc1bd48a6274792d3b38a77ab274dfd2";
     htpasswd = "docker.io/library/httpd:2.4.72-alpine@sha256:5f1037c652aeef1cba075073b478cccb3427c3926acf939f838f3eba33425b34";
+    immich = "ghcr.io/immich-app/immich-server:v2.7.5@sha256:c15bff75068effb03f4355997d03dc7e0fc58720c2b54ad6f7f10d1bc57efaa5";
+    immich-machine-learning = "ghcr.io/immich-app/immich-machine-learning:v2.7.5@sha256:a2501141440f10516d329fdfba2c68082e19eb9ba6016c061ac80d23beadf7f3";
+    immich-postgres = "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23";
     jellyfin = "docker.io/jellyfin/jellyfin:10.11.11@sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db";
     jetstack-cert-manager-cainjector = {
       from = "chart:jetstack/cert-manager";
@@ -166,11 +176,11 @@
     };
     longhornio-longhorn-share-manager = {
       from = "chart:longhorn/longhorn";
-      ref = "docker.io/longhornio/longhorn-share-manager:v1.13.0@sha256:53950f78b7af38b8a943c298cd3020622191a4661a13036f69d83c154cc8690d";
+      ref = "docker.io/longhornio/longhorn-share-manager:v1.13.1@sha256:54a09fa3b02e19e6307ac2aaf7f6f03bd6b7ed0924efd45b8b2c7be72290ecba";
     };
     longhornio-longhorn-ui = {
       from = "chart:longhorn/longhorn";
-      ref = "docker.io/longhornio/longhorn-ui:v1.13.0@sha256:f22fb0254ae50195c1635ce428dfae26375956b3d7bd39640fae8fe33a236023";
+      ref = "docker.io/longhornio/longhorn-ui:v1.13.1@sha256:9fd7f90c9fbd2720b7ca8787833a10199271edae51b2cb4c8efd8e45daa87c97";
     };
     metallb-controller = {
       from = "chart:metallb/metallb";

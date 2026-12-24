@@ -66,6 +66,16 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
 <a id="apps.forgejo.mirrors"></a>
 - **`apps.forgejo.mirrors`**: Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is `nixlab secrets get forgejo_admin_account_password`.
   <br>*list of string*, default `[ ]`
+<a id="apps.home-assistant"></a>
+- **`apps.home-assistant`**: home-assistant from the catalog: its own settings.
+<a id="apps.immich"></a>
+- **`apps.immich`**: immich from the catalog: its own settings.
+<a id="apps.immich.kubernetesSide"></a>
+- **`apps.immich.kubernetesSide`**: Its Kubernetes side, when it runs there: the default, "nixosImage" (its NixOS configuration, as every entry without a Kubernetes side of its own), or "chart" (the official immich-app/immich-charts chart, opt-in: its database can't be carried to or from native yet, docs/catalog-entries.md). Changing this setting while Immich runs on Kubernetes isn't a runtime switch: go through native.
+  <br>*one of "nixosImage", "chart"*, default `"nixosImage"`
+<a id="apps.immich.librarySize"></a>
+- **`apps.immich.librarySize`**: The size of its library (photos and videos) on Kubernetes.
+  <br>*string*, default `"100Gi"`
 <a id="apps.jellyfin"></a>
 - **`apps.jellyfin`**: jellyfin from the catalog: its own settings.
 <a id="apps.nextcloud"></a>

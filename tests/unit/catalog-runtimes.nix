@@ -602,6 +602,20 @@ in
         oci
         ;
       images = lib.filterAttrs (name: _: catalog.kinds.${name} == "nixos-image") catalog.entries;
+      # The same, read independently of catalog.kinds (the function under
+      # test): an entry without a Kubernetes side of its own by default,
+      # either because it never had one, or because it opted it in
+      # (meta.kubernetesOptIn, docs/catalog-entries.md) and this check's
+      # default settings (app, below) never ask for it. A new entry needs
+      # no edit here: it follows from its own `kubernetes`, `native` and
+      # meta.kubernetesOptIn.
+      expectedNixosImages = lib.sort lib.lessThan (
+        lib.attrNames (
+          lib.filterAttrs (
+            _: e: (e ? native) && (!(e ? kubernetes) || (e.meta.kubernetesOptIn or false))
+          ) catalog.entries
+        )
+      );
       app = name: {
         host = "${name}.example.org";
         node = null;
@@ -652,9 +666,9 @@ in
       sys = systemOf "nextcloud";
     in
     expect "catalog-nixos-images" [
-      (is (
-        lib.attrNames images == [ "nextcloud" ]
-      ) "nixlab's entries without a Kubernetes side of their own")
+      (is (lib.sort lib.lessThan (lib.attrNames images) == expectedNixosImages)
+        "nixlab's entries without a Kubernetes side of their own, read from each entry's own kubernetes/native/meta.kubernetesOptIn, not a hand-kept list"
+      )
       (is (bad == { }) "none uses a unit setting the pod can't apply: ${builtins.toJSON bad}")
       (is builds "each one's image evaluates")
       (is

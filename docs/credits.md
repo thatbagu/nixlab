@@ -39,7 +39,6 @@ app.
 | `caddy` | <https://hub.docker.com/_/caddy> |
 | `cert-manager` | <https://charts.jetstack.io/> |
 | `cilium` | <https://helm.cilium.io/> |
-| `curl-jq` | <https://hub.docker.com/r/badouralix/curl-jq> |
 | `curlimages-curl` | <https://hub.docker.com/r/curlimages/curl> |
 | `dex` | <https://github.com/dexidp/dex> |
 | `docker-redis` | <https://ecr-public.aws.com/docker/library/redis> |
@@ -99,6 +98,8 @@ homepage.
 | App | Homepage |
 |---|---|
 | `forgejo` | <https://forgejo.org> |
+| `home-assistant` | <https://www.home-assistant.io> |
+| `immich` | <https://immich.app> |
 | `jellyfin` | <https://jellyfin.org> |
 | `nextcloud` | <https://nextcloud.com> |
 | `signal-proxy` | <https://github.com/signalapp/Signal-TLS-Proxy> |

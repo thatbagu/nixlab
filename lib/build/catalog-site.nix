@@ -56,6 +56,10 @@ pkgs.runCommand "catalog-site"
     # The entries as plain Nix data (tests/unit/catalog-site.nix): reading
     # it doesn't build the derivation (no network needed to check it).
     passthru.entries = sorted;
+    # Every icon an entry uses, read the same way (`nix run .#fix`,
+    # tools/ops/update.sh icon_pins: what pins/default.nix icons.names and
+    # pins/lock.json icons.hashes must cover).
+    passthru.usedIcons = usedIcons;
   }
   (
     ''

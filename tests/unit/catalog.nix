@@ -683,9 +683,6 @@ in
         }
       );
       kept = map (d: d.directory or d) m.environment.persistence."/persist".directories;
-      # Not data, so not kept: Nextcloud's Redis is its cache and file
-      # locks, saving nothing to disk (checked below).
-      notData.nextcloud = [ "/var/lib/redis-nextcloud" ];
       checkOf =
         a:
         let
@@ -728,9 +725,24 @@ in
           );
           declared = map (nativeState.persisted dynamic) a.state;
           inside = p: lib.any (d: p == d || lib.hasPrefix "${d}/" p) declared;
+          # Not data, so not kept, when this app configured its own Redis
+          # server (by its own name, the nextcloud and immich NixOS
+          # modules' convention) to save nothing to disk (a cache or job
+          # queue, services.redis.servers.<name>.save = [ ]): its state
+          # directory, read the same way `used` finds any other (so a new
+          # entry doing the same needs no edit here).
+          redisNotData =
+            let
+              redis = services."redis-${a.name}" or null;
+              saves = (m.services.redis.servers.${a.name} or { }).save or null;
+              dirs = lib.concatMap (v: lib.filter (d: d != "") (lib.splitString " " v)) (
+                lib.toList (redis.serviceConfig.StateDirectory or [ ])
+              );
+            in
+            if redis == null || saves != [ ] then [ ] else map (d: real "/var/lib/${d}") dirs;
         in
         {
-          outside = lib.filter (p: !(inside p) && !(lib.elem p (notData.${a.name} or [ ]))) used;
+          outside = lib.filter (p: !(inside p) && !(lib.elem p redisNotData)) used;
           unkept = lib.filter (d: !(lib.elem d kept)) declared;
           inherit used;
         };
