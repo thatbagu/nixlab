@@ -683,9 +683,10 @@ in
         }
       );
       kept = map (d: d.directory or d) m.environment.persistence."/persist".directories;
-      # Not data, so not kept: Nextcloud's Redis is its cache and file
-      # locks, saving nothing to disk (checked below).
+      # Not data, so not kept: Nextcloud's and Immich's Redis are each a
+      # cache and a job queue, saving nothing to disk (checked below).
       notData.nextcloud = [ "/var/lib/redis-nextcloud" ];
+      notData.immich = [ "/var/lib/redis-immich" ];
       checkOf =
         a:
         let

@@ -653,7 +653,10 @@ in
     in
     expect "catalog-nixos-images" [
       (is (
-        lib.attrNames images == [ "nextcloud" ]
+        lib.attrNames images == [
+          "immich"
+          "nextcloud"
+        ]
       ) "nixlab's entries without a Kubernetes side of their own")
       (is (bad == { }) "none uses a unit setting the pod can't apply: ${builtins.toJSON bad}")
       (is builds "each one's image evaluates")
