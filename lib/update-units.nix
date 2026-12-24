@@ -151,6 +151,32 @@ let
       automerge = true;
     };
 
+  # Images whose major version is pinned data, not a version to bump
+  # (pins/default.nix images.<name>.major = false, lib/pins.nix: a database
+  # a newer major can't read the old one's files without a migration
+  # nothing automated can run, e.g. PostgreSQL): Renovate never proposes
+  # that update, for any entry that pins it (catalog or platform alike, so
+  # this needs no app-by-app special case), whatever else it follows. A new
+  # minor or patch still can, like any other image.
+  majorPinRules =
+    { decisions }:
+    let
+      deps = lib.unique (
+        lib.sort lib.lessThan (
+          lib.mapAttrsToList (_: i: imageDep (refOf i)) (
+            lib.filterAttrs (
+              _: i: builtins.isAttrs i && !(i.major or true) && lib.hasInfix "@sha256:" (refOf i)
+            ) (decisions.images or { })
+          )
+        )
+      );
+    in
+    lib.optional (deps != [ ]) {
+      matchDepNames = deps;
+      matchUpdateTypes = [ "major" ];
+      enabled = false;
+    };
+
   # Digest-only updates (a tag's new build, usually security fixes) in one
   # pull request a week instead of one each as they're published; they
   # still merge by themselves once CI passes (the preset's automerge).
@@ -227,6 +253,7 @@ in
     releaseDep
     renovateRules
     followRules
+    majorPinRules
     digestRules
     renovateBlock
     markers

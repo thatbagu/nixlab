@@ -41,7 +41,8 @@ flowchart LR
 | each other **flake input** | yes |
 | each app's **chart and images** (`update:<app>`): its Helm chart to the newest release in the same major version, with the chart's own images, and its images at their current tags (a new build: usually security fixes) | yes |
 | each app's **newer image tags** in the same major version, and its releases (`version:<app>`) | no: a pull request, a new version is your decision |
-| each app's **new major versions** (`major:<app>`: its chart's, its images', `postgres:17.11` → `18.6`) | no: a pull request, read the release notes |
+| each app's **new major versions** (`major:<app>`: its chart's, its images', e.g. a server image's `v2` → `v3`) | no: a pull request, read the release notes |
+| a database image pinned major (`images.<name>.major = false`, e.g. the platform's own `postgres`: its newer major needs a migration, not just a tag) | never proposed, by this or by Renovate |
 | a pin no app owns (or several share), on its own: the same, for that pin alone | as above |
 
 An app is a definition: a catalog entry (`catalog/<name>`, nixlab's or yours: what its entry names) or a platform service (`platform/<name>`). `nix run .#update -- list` shows the updates with their parts.
