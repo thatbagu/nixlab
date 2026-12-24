@@ -15,6 +15,7 @@
     - [Home Assistant](./apps/home-assistant.md)
     - [Immich](./apps/immich.md)
     - [Jellyfin](./apps/jellyfin.md)
+    - [Navidrome](./apps/navidrome.md)
     - [Nextcloud](./apps/nextcloud.md)
       - [Nextcloud Guide](./nextcloud.md)
     - [Signal Proxy](./apps/signal-proxy.md)

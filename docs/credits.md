@@ -98,6 +98,7 @@ homepage.
 | `home-assistant` | <https://www.home-assistant.io> |
 | `immich` | <https://immich.app> |
 | `jellyfin` | <https://jellyfin.org> |
+| `navidrome` | <https://www.navidrome.org> |
 | `nextcloud` | <https://nextcloud.com> |
 | `signal-proxy` | <https://github.com/signalapp/Signal-TLS-Proxy> |
 | `telegram-proxy` | <https://github.com/9seconds/mtg> |
