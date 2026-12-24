@@ -16,6 +16,9 @@
 }:
 
 let
+  # The pinned chart's version, as the render labels it (the test follows
+  # the pin, so a Longhorn bump doesn't need this file changed).
+  longhornVersion = "v" + (import ../../pins/default.nix).charts."longhorn/longhorn".version;
   cfgOf = lab: name: lab.nixosConfigurations.${name}.config;
   hasTimer = cfg: cfg.systemd.timers ? nixlab-longhorn-update;
   off = mkTestLab { overrides.longhorn.autoUpdate = false; };
@@ -137,7 +140,7 @@ in
       map (d: d.directory or d) (master labs.default).environment.persistence."/persist".directories
     )) "its state survives reboots (impermanence)")
     (is (
-      (annotations labs.default)."nixlab.dev/longhorn-version" == "v1.13.0"
+      (annotations labs.default)."nixlab.dev/longhorn-version" == longhornVersion
     ) "the render says Longhorn's version (the manager's chart label)")
     (is (
       builtins.stringLength (annotations labs.default)."nixlab.dev/longhorn-render" == 16
@@ -158,7 +161,7 @@ in
       "the digest is of the objects with their images as deployed (pinned by digest): a change to the pinning alone is a new render"
     )
     (is (
-      fluxKustomization.metadata.annotations."nixlab.dev/longhorn-version" == "v1.13.0"
+      fluxKustomization.metadata.annotations."nixlab.dev/longhorn-version" == longhornVersion
       && fluxKustomization.spec.suspend
     ) "Flux: on the suspended Kustomization")
     (is (!(fluxOther.metadata ? annotations)) "Flux: other Kustomizations get none")

@@ -81,6 +81,12 @@ Without the privilege to make mount namespaces, systemd can't apply these unit s
 |---|---|---|---|---|---|
 | <a id="app-nextcloud"></a>[Nextcloud](./apps/nextcloud.md) | Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" is for emergencies (single sign-on signs VPN users in): its password is `nixlab secrets get nextcloud_admin_account_password`. See [nextcloud](./nextcloud.md). | native, kubernetes (NixOS image) | vpn | yes | `dataSize` (string, default `"50Gi"`): The size of its files' volume on Kubernetes.<br>`kubernetesSide` (one of "nixosImage", "chart", default `"nixosImage"`): Its Kubernetes side, when it runs there: the default, "nixosImage" (its NixOS configuration, as every entry without a Kubernetes side of its own), or "chart" (the official nextcloud/helm chart, opt-in: not proven enough yet to be the default). A runtime switch between the native side and the chart carries its data: its files converted between the two layouts, its database as a dump (docs/nextcloud.md). Changing this setting while Nextcloud runs on Kubernetes isn't a runtime switch: go through native. |
 
+## Home Automation
+
+| App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
+|---|---|---|---|---|---|
+| <a id="app-home-assistant"></a>[Home Assistant](./apps/home-assistant.md) | Your smart home's dashboard and automations. Finish its own setup (the "owner" account, your home's location) from its web page on first visit: nixlab only runs it. | native, kubernetes (image) | lan |  |  |
+
 ## Media
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
@@ -117,6 +123,7 @@ Each app's data is its volumes: on Kubernetes each one is the claim `<app>-<volu
 | App | Volume | Natively | On Kubernetes | Overrides | Moves |
 |---|---|---|---|---|---|
 | forgejo | `var-lib-forgejo` (10Gi) | `/var/lib/forgejo` | `/data` | claims: `var-lib-forgejo` → `persistence.claimName`; `var-lib-forgejo` owned by `1000:1000` on Kubernetes | yes |
+| home-assistant | `var-lib-hass` (5Gi) | `/var/lib/hass` | `/config` |  | yes |
 | immich | `var-cache-immich` (10Gi, not backed up) | `/var/cache/immich` | `/var/cache/immich` | claims: `var-lib-immich` → `immich.persistence.library.existingClaim` | yes |
 |  | `var-lib-immich` (100Gi) | `/var/lib/immich` | `/data` |  |  |
 |  | `var-lib-postgresql` (10Gi) | `/var/lib/postgresql` | `/var/lib/postgresql` |  |  |

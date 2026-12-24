@@ -3,11 +3,11 @@
 # in, uploads one photo through its own API, and both survive a restart.
 #
 # tests/generate/catalog.nix's own generic VM test skips this entry
-# (catalog/immich.nix, tests.vmGeneric = false: its own bucket's fixed
-# budget is too little for it, bundled into one NixOS-image pod on
-# Kubernetes), so this file covers what that one would otherwise (up,
-# through the gateway, and again after a restart), plus what it never
-# does for any entry: an authenticated API call.
+# (catalog/immich.nix, tests.vmGeneric = false: even its own bucket's
+# whole capacityMi is too little for it, bundled into one NixOS-image
+# pod on Kubernetes), so this file covers what that one would otherwise
+# (up, through the gateway, and again after a restart), plus what it
+# never does for any entry: an authenticated API call.
 {
   pkgs,
   mkVmLab,
