@@ -97,6 +97,7 @@ in
       dns = "dns-system";
       pihole = "pihole-system";
       adguard = "adguard-system";
+      technitium = "technitium-system";
       gateway = "gateway-system";
       metallb = "metallb-system";
       longhorn = "longhorn-system";
@@ -105,6 +106,10 @@ in
       telegramProxy = "telegram-proxy";
       statusPage = "status";
       monitoring = "monitoring";
+      # Authelia (core/sso/providers/authelia/, contract.nix standalone =
+      # true): its own, not "-system" (nixlab.webApp's default for a
+      # standalone app, namespace = name - unlike the core services above).
+      authelia = "authelia";
     };
     core = lib.genAttrs coreServices (
       service:
@@ -124,4 +129,14 @@ in
       (i.imageParts i.images.pihole).version;
     defaultReplicas = 1;
   };
+
+  # features.sso (its option: features.nix; its own value, not the rest's
+  # "Kubernetes only", lib.mapAttrs there): Kubernetes, or natively with a
+  # provider that can run there (core/sso/'s capabilities.native:
+  # Authelia's, not Dex's).
+  config._nixlab.derived.features.sso =
+    config.sso.enable
+    && (
+      d.kube || nixlab.interfaces.modules.core-sso.providers.${config.sso.provider}.capabilities.native
+    );
 }

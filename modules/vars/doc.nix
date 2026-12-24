@@ -9,16 +9,10 @@
 
 let
   inherit (pkgs) lib;
-  options =
-    removeAttrs
-      (lib.evalModules {
-        specialArgs = {
-          inherit nixlab;
-          nixlabCatalog = nixlab.catalog.entries;
-        };
-        modules = [ ./options.nix ];
-      }).options
-      [ "_module" ];
+  # The option tree, its doc entries and their rendering (shared with
+  # catalog/_apps-page.nix's docs/apps/: modules/vars/options-model.nix).
+  model = import ./options-model.nix { inherit pkgs nixlab; };
+  inherit (model) options;
 
   # The pages, in navigation order: each lists top-level settings, and every
   # setting belongs to exactly one page (checked below).
@@ -132,40 +126,36 @@ let
     nas = "../nas.md";
     tailscale = "../remote-access.md";
     gateway = "../without-kubernetes.md#placing-the-core-services";
-    dns = "../choices.md#dns-provider-pi-hole-blocky-or-adguard-home";
+    dns = "../choices.md#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server";
   };
 
   listed = lib.concatMap (p: p.settings) pages;
   unlisted = lib.subtractLists listed (lib.attrNames options);
   doubled = lib.filter (s: lib.count (x: x == s) listed > 1) (lib.unique listed);
 
-  docs = lib.filter (o: o.visible && !o.internal) (lib.optionAttrSetToDocList options);
+  inherit (model)
+    docs
+    value
+    oneLine
+    oneLineCode
+    hasSettings
+    ;
   under = top: lib.filter (o: o.name == top || lib.hasPrefix "${top}." o.name) docs;
 
-  value =
-    v:
-    if v == null then
-      null
-    else if v ? _type && v._type == "literalExpression" then
-      v.text
-    else if v ? _type && v._type == "literalMD" then
-      v.text
-    else
-      builtins.toJSON v;
-  # Text on one line, its <placeholders> escaped (mdBook reads them as HTML
-  # tags); in `code`, only joined (nothing is HTML there).
-  oneLine = s: lib.replaceStrings [ "\n" "<" ">" ] [ " " "&lt;" "&gt;" ] s;
-  oneLineCode = s: lib.replaceStrings [ "\n" ] [ " " ] s;
   # A group of settings (a submodule itself, or a catalog app's, null until
   # set: its settings are listed, not it), and a setting with settings of
   # its own (a group, or a list or attribute set of them: a heading at the
   # top of a page).
   isSection = o: builtins.match "(open )?submodule.*|null or \\(submodule\\)" o.type != null;
-  hasSettings = o: lib.hasInfix "submodule" o.type;
   # One that takes only its own settings (no freeformType), inside a
   # section (a top-level one is the section's heading).
   isGroup =
     o: lib.hasInfix "." o.name && builtins.match "submodule.*|null or \\(submodule\\)" o.type != null;
+
+  # An anchor right before an option's bullet or heading, named after its
+  # full path (e.g. `apps.nextcloud.dataSize`): mdBook-safe, and what every
+  # other generated page's links to the Settings Reference target.
+  anchor = o: ''<a id="${o.name}"></a>'';
 
   entry =
     o:
@@ -175,12 +165,14 @@ let
     # A group inside a section: what it is, its settings follow.
     if isGroup o then
       ''
+        ${anchor o}
         - **`${o.name}`**: ${oneLine o.description}
       ''
     else if isSection o then
       ""
     else
       ''
+        ${anchor o}
         - **`${o.name}`**: ${oneLine o.description}
           <br>*${oneLine o.type}*${
             lib.optionalString (default != null) ", default `${oneLineCode default}`"
@@ -195,6 +187,7 @@ let
       guide = guides.${top} or null;
     in
     ''
+      ${anchor (lib.head os)}
       ## `${top}`
 
       ${oneLine (lib.head os).description}${

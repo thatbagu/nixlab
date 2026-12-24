@@ -50,6 +50,10 @@
     lab = labs.sso-vm;
     extraImages = [ ];
   };
+  vm-sso-authelia = {
+    lab = labs.sso-authelia-vm;
+    extraImages = [ ];
+  };
   vm-ha = {
     lab = labs.ha;
     extraImages = [ testImages.whoami ];
@@ -93,6 +97,11 @@
   # The same with AdGuard Home as the lab's DNS.
   vm-dns-adguard = {
     lab = labs.single-adguard-vm;
+    extraImages = [ ];
+  };
+  # The same with Technitium DNS Server as the lab's DNS.
+  vm-dns-technitium = {
+    lab = labs.single-technitium-vm;
     extraImages = [ ];
   };
   vm-gateway = {

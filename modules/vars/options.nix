@@ -445,10 +445,8 @@ in
         description = "A GitOps controller deploys from the rendered branch. Off: k3s applies nixlab's manifests itself.";
       };
       engine = mkOption {
-        type = types.enum [
-          "argocd"
-          "flux"
-        ];
+        # k8s/backends/gitops's engines.
+        type = types.enum (lib.attrNames nixlab.interfaces.modules.gitops.engines);
         default = "argocd";
         description = "The GitOps controller: Argo CD (with its web UI) or Flux (lighter, no UI).";
       };
@@ -504,10 +502,8 @@ in
     };
     network = section "The pod network and how services get LAN addresses." {
       stack = mkOption {
-        type = types.enum [
-          "flannel"
-          "cilium"
-        ];
+        # k8s/backends/network's stacks.
+        type = types.enum (lib.attrNames nixlab.interfaces.modules.network.stacks);
         default = "flannel";
         description = "The network stack: flannel with MetalLB, or Cilium (eBPF: replaces kube-proxy, enforces network policy, gives services their addresses itself; needs the first master's address). See modules/k8s/backends/network/.";
       };
@@ -614,8 +610,9 @@ in
             # core/dns/'s providers.
             type = types.enum (lib.attrNames nixlab.interfaces.modules.core-dns.providers);
             default = "pihole";
-            description = "Which DNS server: Pi-hole or AdGuard Home (a web UI, query log, routed names from ExternalDNS on Kubernetes) or Blocky (lighter, stateless, no UI: every name from the render). All three serve your routes, block Steven Black's list and forward the rest to upstreamDns. Switching is config only: edits made in Pi-hole's or AdGuard's UI and their query log don't carry over (docs/choices.md, DNS provider). See modules/core/dns/.";
+            description = "Which DNS server: Pi-hole or AdGuard Home (a web UI, query log, routed names from ExternalDNS on Kubernetes) or Blocky (lighter, stateless, no UI: every name from the render) or Technitium DNS Server (a web UI and query log too, configured entirely through its own HTTP API). All four serve your routes, block Steven Black's list and forward the rest to upstreamDns. Switching is config only: edits made in Pi-hole's, AdGuard's or Technitium's UI and their query log don't carry over (docs/choices.md, DNS provider). See modules/core/dns/.";
           };
+          dnssec = enable "Validate DNSSEC on upstream (forwarded) lookups. One meaning for every provider (core/dns/'s own `dnssec` capability, docs/choices.md): Pi-hole, AdGuard Home and Technitium DNS Server each map it to their own validation setting (dns.dnssec in pihole.toml, dns.enable_dnssec, dnssecValidation); Blocky has no DNSSEC validation support at all, so the setting has no effect with it. On by default for the three that can: turn it off only if upstreamDns itself doesn't fully support DNSSEC (EDNS, DS/DNSKEY) - a forwarder that doesn't will make every forwarded lookup SERVFAIL, not just signed ones (DNSSEC validation support, TechnitiumSoftware/DnsServer's own wiki: it validates independently even behind a forwarder, never just trusting its AD bit)." true;
         };
     upstreamDns = mkOption {
       # (Empty, the VPN's clients would get no DNS server without Pi-hole.)
@@ -675,8 +672,14 @@ in
             description = "Who can reach it: \"lan\" (your LAN and the VPN), \"public\" (anyone), \"vpn\" (only VPN users) or \"none\" (no route).";
           };
         };
-    sso = section "Single sign-on (OIDC) at https://auth.<domain>, VPN-only (docs: SSO)." {
+    sso = section "Single sign-on (OIDC) at https://auth.<domain> (docs: SSO)." {
       enable = enable "Run single sign-on." false;
+      provider = mkOption {
+        # core/sso/'s providers.
+        type = types.enum (lib.attrNames nixlab.interfaces.modules.core-sso.providers);
+        default = "dex";
+        description = "Which identity provider: Dex (automatic login over the VPN, no password, Kubernetes only) or Authelia (your own password and a second factor, MFA and passkeys; Kubernetes or native). Switching is config only (docs/choices.md, Login). See modules/core/sso/.";
+      };
       clients = mkOption {
         type = types.listOf (types.attrsOf types.anything);
         default = [ ];

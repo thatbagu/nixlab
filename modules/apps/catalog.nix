@@ -65,7 +65,7 @@ let
     && (catalog.${name}.meta or { }) ? sso
     && (catalog.${name} ? native || catalog.${name} ? kubernetes)
     && runtimeOf name a == "kubernetes"
-    && lib.defaultTo true (a.sso or null);
+    && lib.defaultTo cat.commonDefaults.sso (a.sso or null);
   # Where the app's client secret is mounted (the Secret sso-<name>), and
   # with the internal CA, the CA bundle that trusts Dex's certificate too.
   ssoDir = "/nixlab/sso";
@@ -82,7 +82,7 @@ let
     in
     cat.withSettings name (
       {
-        host = "${name}.${userVars.domain}";
+        host = cat.commonDefaults.hostOf name userVars.domain;
         # On Kubernetes the scheduler places it, unless you pin it.
         node = if rt == "native" then defaultNode else null;
         runtime = rt;
@@ -195,8 +195,11 @@ let
       o = cat.handoverOf name app;
     in
     {
-      fresh = !(bothSides name a) || lib.defaultTo false (a.fresh or null) || !(movable name app);
-      keepOldData = lib.defaultTo true (a.keepOldData or null);
+      fresh =
+        !(bothSides name a)
+        || lib.defaultTo cat.commonDefaults.fresh (a.fresh or null)
+        || !(movable name app);
+      keepOldData = lib.defaultTo cat.commonDefaults.keepOldData (a.keepOldData or null);
       # Its volumes, overrides applied (the rest of them: convert).
       volumes = cat.volumesOf name app;
       handover = removeAttrs o [
@@ -1051,6 +1054,7 @@ in
       name: a:
       cat.volumeErrors name
       ++ cat.versionErrors name
+      ++ cat.metaErrors name
       ++ formErrorsOf name a
       ++ ssoErrorsOf name a
       ++ moveErrorsOf name a

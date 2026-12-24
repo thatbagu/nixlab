@@ -1,0 +1,328 @@
+/* Catppuccin Latte, and Mocha in the dark (the logo's colors): the system's
+   choice, unless the toggle set data-theme. */
+:root {
+	--bg: #eff1f5; --fg: #4c4f69; --dim: #6c6f85; --box: #e6e9ef;
+	--line: #ccd0da; --link: #1e66f5; --accent: #fe640b;
+	--hl-com: #7c7f93; --hl-str: #40a02b; --hl-key: #1e66f5; --hl-lit: #fe640b;
+	--hover: #7287fd; --pill: #ccd0da; --accent-hover: #df8e1d;
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) {
+		--bg: #1e1e2e; --fg: #cdd6f4; --dim: #a6adc8; --box: #181825;
+		--line: #313244; --link: #89b4fa; --accent: #fab387;
+		--hl-com: #9399b2; --hl-str: #a6e3a1; --hl-key: #89b4fa; --hl-lit: #fab387;
+	--hover: #b4befe; --pill: #313244; --accent-hover: #f9e2af;
+	}
+}
+:root[data-theme="dark"] {
+	--bg: #1e1e2e; --fg: #cdd6f4; --dim: #a6adc8; --box: #181825;
+	--line: #313244; --link: #89b4fa; --accent: #fab387;
+	--hl-com: #9399b2; --hl-str: #a6e3a1; --hl-key: #89b4fa; --hl-lit: #fab387;
+	--hover: #b4befe; --pill: #313244; --accent-hover: #f9e2af;
+}
+* { box-sizing: border-box; }
+/* Hidden is hidden, whatever display a class gives (the Apps page's filters
+   hide cards that are flex boxes). */
+[hidden] { display: none !important; }
+body {
+	margin: 0 auto; padding: 0 16px; max-width: 46rem;
+	background: var(--bg); color: var(--fg);
+	font: 17px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
+}
+/* A page of cards (Apps): wider, three or four in a row. */
+body.wide { max-width: 72rem; }
+a { color: var(--link); transition: color .15s, background .15s, border-color .15s; }
+a:hover { color: var(--hover); }
+/* The top bar is the same on every page, the docs' too: 720px, centered,
+   whatever the content under it; and the scrollbar's room is always kept, so
+   pages with and without one don't move it. */
+html { scrollbar-gutter: stable; }
+header {
+	width: min(720px, calc(100vw - 32px)); position: relative; left: 50%; transform: translateX(-50%);
+	display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem;
+	padding: 1rem 0; border-bottom: 1px solid var(--line);
+}
+header > a img { height: 4.5rem; display: block; }
+/* The logo in the theme's colors. */
+.dark-only { display: none !important; }
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) .dark-only { display: block !important; }
+	:root:not([data-theme="light"]) .light-only { display: none !important; }
+}
+:root[data-theme="dark"] .dark-only { display: block !important; }
+:root[data-theme="dark"] .light-only { display: none !important; }
+nav { display: flex; flex-wrap: wrap; gap: .25rem; }
+nav a, .github, .theme { padding: .3rem .6rem; border-radius: 6px; }
+nav a { text-decoration: none; color: var(--fg); }
+nav a:hover, .github:hover, .theme:hover { background: var(--pill); color: var(--hover); }
+/* The version, GitHub and the theme toggle, together at the right. On a
+   phone they stay on the logo's line, and the links take a line of their
+   own under it. */
+.tools { display: flex; align-items: center; gap: .5rem; margin-left: auto; }
+/* By the bar's own width, not the window's (the docs' sidebar narrows it
+   too): when it can't hold one line, the links go under the logo and the
+   box. Same rule as the docs' bar. */
+header { container-type: inline-size; }
+@container (max-width: 620px) {
+	header nav { order: 1; flex-basis: 100%; justify-content: center; }
+	header > a img { height: 3.5rem; }
+}
+.version {
+	text-decoration: none;
+	font: 13px ui-monospace, monospace; color: var(--dim);
+	border: 1px solid var(--line); border-radius: 1em; padding: 0 .6em;
+}
+.version:hover { color: var(--hover); border-color: var(--hover); background: var(--pill); }
+.github { color: var(--fg); display: flex; }
+.github svg { width: 1.3rem; height: 1.3rem; fill: currentColor; }
+.theme {
+	display: flex; border: 0; background: none; color: var(--fg); cursor: pointer;
+	transition: color .15s, background .15s;
+}
+.theme svg {
+	width: 1.3rem; height: 1.3rem; fill: none; stroke: currentColor;
+	stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.setup { font-size: 1.4rem; color: var(--dim); margin: 3rem 0 .25rem; }
+h1 {
+	font-size: clamp(2.2rem, 8vw, 3.2rem); line-height: 1.1; letter-spacing: -.02em;
+	color: var(--accent); margin: 0 0 1.5rem;
+}
+h1.page { color: var(--fg); margin: 2.5rem 0 1rem; }
+.lead { font-size: 1.2rem; line-height: 1.5; }
+h2 { font-size: 1.4rem; margin: 2.5rem 0 .5rem; }
+.code { position: relative; margin: 1em 0; }
+.code pre { margin: 0; }
+pre {
+	background: var(--box); border: 1px solid var(--line); border-radius: 6px;
+	padding: .8rem 1rem; overflow-x: auto; font: 14px/1.5 ui-monospace, monospace;
+}
+.copy {
+	position: absolute; top: .4rem; right: .4rem; display: flex; padding: .3rem;
+	color: var(--dim); background: var(--bg);
+	border: 1px solid var(--line); border-radius: 4px; cursor: pointer;
+}
+.copy svg {
+	width: 1rem; height: 1rem; fill: none; stroke: currentColor;
+	stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.copy:hover { color: var(--hover); border-color: var(--hover); background: var(--pill); }
+.start {
+	display: inline-block; margin: .5rem 0 1rem; padding: .6rem 1.4rem;
+	background: var(--accent); color: var(--bg); border-radius: 6px;
+	text-decoration: none; font-weight: 600;
+}
+.start:hover { background: var(--accent-hover); color: var(--bg); }
+b { color: var(--link); }
+:not(pre) > code {
+	color: var(--accent); background: var(--box); border: 1px solid var(--line);
+	border-radius: 4px; padding: 0 .3em; font: .88em ui-monospace, monospace;
+}
+/* Highlighting, by hand: comment, string, attribute or command, literal. */
+.c { color: var(--hl-com); } .s { color: var(--hl-str); }
+.k { color: var(--hl-key); } .l { color: var(--hl-lit); }
+/* A shell prompt that copying leaves out. */
+.p::before { content: "$ "; color: var(--hl-com); user-select: none; }
+/* About: a pull quote, then facts. */
+.why {
+	margin: 1rem 0; padding: .25rem 0 .25rem 1.25rem; border-left: 4px solid var(--accent);
+	font-size: 1.3rem; line-height: 1.4; font-style: italic;
+}
+.facts {
+	display: grid; gap: 1rem; margin: 1.5rem 0;
+	grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+	color: var(--dim); font-size: .9rem;
+}
+.facts span {
+	display: block; font-size: 1.3rem; font-weight: 700; color: var(--link);
+}
+/* What you get: a grid of cards, icons from Lucide (ISC). */
+.cards {
+	display: grid; gap: 1rem; margin: 1rem 0;
+	grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+}
+.card {
+	background: var(--box); border: 1px solid var(--line); border-radius: 8px;
+	padding: 1rem 1.1rem;
+}
+.card svg {
+	width: 1.6rem; height: 1.6rem; fill: none; stroke: var(--accent);
+	stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+}
+.card h3 { font-size: 1.05rem; color: var(--link); margin: .5rem 0 .25rem; }
+.card p { margin: 0; color: var(--dim); font-size: .95rem; }
+a.card { display: block; text-decoration: none; transition: border-color .15s, background .15s; }
+a.card:hover { border-color: var(--hover); }
+a.card:hover h3 { color: var(--hover); }
+footer {
+	margin: 3rem 0 2rem; padding-top: 1rem; border-top: 1px solid var(--line);
+	color: var(--dim); font-size: 14px;
+}
+/* The roadmap (About), made from docs/roadmap.md by tools/ci/build-site.sh:
+   a column per stage, a dot and an edge in the stage's color, each item
+   opening for more. site.js adds the tabs; without it, every stage shows. */
+.roadmap-tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1rem 0; }
+.roadmap-tabs button {
+	font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer;
+	padding: .3rem .9rem; border-radius: 999px;
+	border: 1px solid var(--line); background: var(--box); color: var(--fg);
+	transition: color .15s, background .15s, border-color .15s;
+}
+.roadmap-tabs button:hover { color: var(--hover); border-color: var(--hover); }
+.roadmap-tabs button[aria-pressed="true"] { background: var(--link); border-color: var(--link); color: var(--bg); }
+/* Stages one after another, in order, each a list of full-width items:
+   side by side, titles of different lengths made uneven rows and holes. */
+.roadmap { margin: 1rem 0; }
+/* The road: a line down the left, through each stage's dot to the next
+   stage, in the stage's color, and a small dot beside each item. */
+.stage {
+	--stage: var(--link); --road: .45rem;
+	position: relative; padding: 0 0 1.5rem 1.8rem;
+}
+.stage::before {
+	content: ""; position: absolute; left: calc(var(--road) - 1px); top: .5rem; bottom: 0;
+	width: 2px; background: var(--stage); opacity: .5;
+}
+.stage:last-child::before, .stage:not(:has(~ .stage:not([hidden])))::before { bottom: 1.5rem; }
+.stage:nth-child(4n+1) { --stage: var(--hl-str); }
+.stage:nth-child(4n+3) { --stage: var(--hover); }
+.stage:nth-child(4n+4) { --stage: var(--accent); }
+.stage h3 {
+	display: flex; align-items: center; gap: .5rem; margin: 0 0 .5rem;
+	font-size: .95rem; text-transform: uppercase; letter-spacing: .08em; color: var(--dim);
+}
+.stage h3::before {
+	content: ""; position: absolute; left: calc(var(--road) - .45rem); top: .05rem;
+	width: .9rem; height: .9rem; border-radius: 50%;
+	background: var(--stage); box-shadow: 0 0 0 3px var(--bg);
+}
+.stage details, .stage .item { position: relative; }
+.stage details::before, .stage .item::before {
+	content: ""; position: absolute; top: 1.05rem;
+	/* From the item's inside edge back across the gap to the road. */
+	left: calc(var(--road) - 1.8rem - 4px - 4px);
+	width: 8px; height: 8px; border-radius: 50%; background: var(--stage);
+	box-shadow: 0 0 0 2px var(--bg);
+}
+.stage h4 { font-size: .9rem; margin: .6rem 0 .4rem; }
+.stage .note { font-size: .88rem; color: var(--dim); margin: 0 0 .6rem; }
+.stage details, .stage .item {
+	background: var(--box); border: 1px solid var(--line); border-left: 4px solid var(--stage);
+	border-radius: 8px; padding: .55rem .8rem; margin: 0 0 .5rem;
+	transition: border-color .15s;
+}
+.stage details:hover { border-color: var(--hover); border-left-color: var(--stage); }
+/* The summary stays a block (as a flex box, some browsers stop opening it
+   on click); the + sits at its right edge. */
+.stage summary {
+	cursor: pointer; font-weight: 600; list-style: none;
+	position: relative; padding-right: 1.2rem;
+}
+.stage summary::-webkit-details-marker { display: none; }
+.stage summary::after {
+	content: "+"; position: absolute; right: 0; top: 0; color: var(--dim); font-weight: 400;
+}
+.stage details[open] summary::after { content: "−"; }
+.stage details p { margin: .4rem 0 0; font-size: .92rem; color: var(--dim); }
+.roadmap-ask {
+	margin: 1rem 0; padding: .8rem 1rem; border-radius: 8px;
+	background: var(--box); border: 1px solid var(--line);
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* The Apps page (tools/ci/apps-page.py, from the catalog): a card per app,
+   its icon, its line for vars.nix, and links to its settings and guide.
+   site.js adds the search and a filter per category. */
+.apps-filters { display: flex; flex-direction: column; gap: .6rem; margin: 1.25rem 0 1rem; }
+/* The Filters panel hangs from this row, not from the Filters button at its
+   right, so on a phone it spans the row instead of running off the screen. */
+.apps-top { display: flex; gap: .5rem; align-items: center; position: relative; }
+.apps-filters input {
+	flex: 1; min-width: 0; max-width: 28rem; font: inherit; font-size: .95rem; padding: .4rem .9rem;
+	border-radius: 999px; border: 1px solid var(--line); background: var(--box); color: var(--fg);
+}
+.apps-filters input:focus { outline: 2px solid var(--hover); border-color: var(--hover); }
+/* The Filters menu: a button that opens a panel of the filters. */
+.apps-menu { flex: none; }
+.apps-menu summary {
+	list-style: none; cursor: pointer; font-weight: 600; font-size: .9rem; white-space: nowrap;
+	padding: .4rem 1rem; border-radius: 999px; border: 1px solid var(--line); background: var(--box);
+	transition: color .15s, border-color .15s;
+}
+.apps-menu summary::-webkit-details-marker { display: none; }
+.apps-menu summary::after { content: " ▾"; color: var(--dim); }
+.apps-menu summary:hover, .apps-menu[open] summary { color: var(--hover); border-color: var(--hover); }
+.apps-panel {
+	position: absolute; z-index: 5; top: calc(100% + .4rem); left: 0; width: min(30rem, 100%); box-sizing: border-box;
+	display: flex; flex-direction: column; gap: .8rem; padding: 1rem;
+	background: var(--box); border: 1px solid var(--line); border-radius: 12px;
+	box-shadow: 0 8px 24px rgb(0 0 0 / .25);
+}
+.apps-row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.apps-row-label { flex-basis: 100%; font-size: .75rem; font-weight: 600; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
+.apps-row button, .apps-chip, .apps-clear {
+	font: inherit; font-size: .85rem; font-weight: 600; cursor: pointer;
+	padding: .25rem .8rem; border-radius: 999px;
+	border: 1px solid var(--line); background: var(--bg); color: var(--fg);
+	transition: color .15s, background .15s, border-color .15s;
+}
+.apps-row button:hover, .apps-chip:hover, .apps-clear:hover { color: var(--hover); border-color: var(--hover); }
+.apps-row button[aria-pressed="true"] { background: var(--link); border-color: var(--link); color: var(--bg); }
+/* What's picked, under the search: a chip each, and Clear all. */
+.apps-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.apps-chip { background: var(--box); }
+.apps-clear { border-color: transparent; background: none; color: var(--dim); }
+.apps {
+	display: grid; gap: 1rem; margin: 1rem 0;
+	grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+}
+/* A card: its head (icon, name, category) over a line, its description and
+   line for vars.nix, and a footer strip with its links and runtimes. */
+.app {
+	display: flex; flex-direction: column; gap: .75rem; overflow: hidden;
+	background: var(--box); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1rem 0;
+	transition: border-color .15s, transform .15s;
+}
+.app:hover { transform: translateY(-2px); }
+.app:hover { border-color: var(--hover); }
+.app-head {
+	display: flex; align-items: center; gap: .75rem;
+	padding-bottom: .75rem; border-bottom: 1px solid var(--line);
+}
+/* On a light tile in both themes, as app stores do: dark logos stay
+   visible on the dark theme. */
+.app-icon {
+	width: 2.75rem; height: 2.75rem; flex: none; object-fit: contain;
+	padding: .35rem; border-radius: 10px; background: #eff1f5; box-sizing: border-box;
+}
+.app-initial {
+	display: grid; place-items: center;
+	color: #4c4f69; font-weight: 700; font-size: 1.2rem;
+}
+.app h3 { margin: 0; font-size: 1.1rem; }
+.app-category {
+	display: inline-block; margin-top: .2rem; font-size: .75rem; color: var(--dim);
+	border: 1px solid var(--line); border-radius: 999px; padding: 0 .5rem;
+}
+.app > p { margin: 0; font-size: .95rem; }
+/* The first lines of its description; the rest is in its guide. */
+.app > p:not([class]) {
+	display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+}
+.app .code { margin: 0; }
+/* The line wraps rather than scrolls, clear of the copy button. */
+.app pre { padding: .5rem 2.6rem .5rem .75rem; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.app-foot {
+	margin: auto -1rem 0; padding: .75rem 1rem; display: flex; flex-direction: column; gap: .5rem;
+	border-top: 1px solid var(--line); background: var(--bg);
+}
+.app-foot p { margin: 0; }
+.app-links { display: flex; flex-wrap: wrap; gap: .4rem; }
+.app-links a {
+	font-size: .85rem; font-weight: 600; text-decoration: none; color: var(--fg);
+	border: 1px solid var(--line); border-radius: 6px; padding: .2rem .6rem; background: var(--box);
+}
+.app-links a:hover { color: var(--hover); border-color: var(--hover); }
+.runtimes { display: flex; flex-wrap: wrap; gap: .3rem; font-size: .75rem; }
+.runtime { border: 1px solid var(--line); border-radius: 999px; padding: 0 .5rem; color: var(--dim); }
+.apps-empty { color: var(--dim); }
+.apps-more { margin-top: 2rem; color: var(--dim); }

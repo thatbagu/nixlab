@@ -1,10 +1,10 @@
 # Backups & Restore
 
-Your cluster's *configuration* is already safe: it is all in git (NixOS, the Kubernetes manifests) and SOPS (secrets). What needs backing up is the *data* on Longhorn volumes: your apps' files and databases, WireGuard and Pi-hole state.
+Your cluster's *configuration* is already safe: it is all in git (NixOS, the Kubernetes manifests) and SOPS (secrets). What needs backing up is the *data* on Longhorn volumes: your [apps'](./glossary.md#app) files and databases, WireGuard and Pi-hole state.
 
 Backups are off by default. With `backups.enable = true`, nixlab sets up:
 
-- **Volume backups.** Longhorn backs up every volume to your backup target on a schedule (`backups.schedule`, daily at 02:00 in the nodes' time zone by default, before the nightly upgrades' reboot window, 03:00–06:00) and keeps the last `backups.retain` backups of each. Backups are incremental: only changed blocks are uploaded. New volumes are covered automatically.
+- **Volume backups.** Longhorn backs up every volume to your backup target on a schedule (`backups.schedule`, daily at 02:00 in the [nodes'](./glossary.md#node) time zone by default, before the nightly upgrades' reboot window, 03:00–06:00) and keeps the last `backups.retain` backups of each. Backups are incremental: only changed blocks are uploaded. New volumes are covered automatically.
 - **Database dumps.** Every night (`backups.dumpSchedule`, 01:30 in the nodes' time zone) a job runs `pg_dump` of each [`nixlab.database`](./app-modules.md) onto a volume of its own (`<name>-dumps`; the last 7 dumps kept), so the next volume backup includes it. A dump restores cleanly; a copy of a live database volume is only crash-consistent. Each dump is checked with `pg_restore --list` before it's kept, and a failed dump job alerts (`KubeJobFailed`, with monitoring on).
 - **Off-site copy** (optional, with an NFS target): every night (`backups.offsite.schedule`) the whole backup store is mirrored to S3.
 - **The control plane** (with an S3 target and etcd, i.e. any profile but `single`): k3s' etcd snapshots go to the same bucket every 6 hours ([below](#the-control-plane-etcd-snapshots)), so a lost master disk is a restore, not a new cluster.
@@ -115,7 +115,7 @@ With [monitoring](./monitoring.md) on, you're alerted when a backup job fails, h
 
 Every night (`backups.maintenance.schedule`, 07:00 in the nodes' time zone, after the backups and the upgrades' reboot window) the primary master checks what's in the bucket, independently of what the cluster reports. `nixlab-backup-maintenance` (a systemd service; `sudo systemctl start nixlab-backup-maintenance` runs it now):
 
-1. lists every restic repository under `<target>/volsync/` (per-app backups, native apps' too), and for each: prunes it with `backups.apps.retain` (only with [`appendOnly`](#append-only-keys)), counts its snapshots, and runs `restic check` (the repository's structure and index: what a restore needs);
+1. lists every restic repository under `<target>/volsync/` (per-app backups, [native](./glossary.md#native) apps' too), and for each: prunes it with `backups.apps.retain` (only with [`appendOnly`](#append-only-keys)), counts its snapshots, and runs `restic check` (the repository's structure and index: what a restore needs);
 2. with an off-site copy: mirrors the store's deletions (only with `appendOnly`), and counts the objects off-site;
 3. writes the results for node-exporter (`/var/lib/nixlab-metrics/backup-maintenance.prom`).
 
@@ -167,7 +167,7 @@ What's covered: every volume of a `nixlab.webApp` (`storage = ...`) or a `nixlab
 
 VolSync keeps a restic cache per volume (1Gi). On Longhorn the caches use their own class, `longhorn-nobackup`, so Longhorn's nightly backups skip them: a lost cache is rebuilt from the repository. Caches made before that class came stay in Longhorn's backups until you delete them (`kubectl get pvc -A | grep -- -cache` lists them; delete one between two backups and VolSync makes a new one at the next). Prometheus' volume (with monitoring on) is still in Longhorn's backups: its history is worth keeping.
 
-**Native apps** (`nixlab.app` with `runtime = "native"`) are backed up with restic on their node, on the same schedule (in UTC: a schedule other than `M H * * *`, `M H * * D` or steps like `*/30 * * * *` is refused, as a systemd timer can't express it) and retention, into the **same repositories as on Kubernetes**: one per `state` path, named after its volume there (`<namespace>-<name>-<path as name>`: `/var/lib/whoami` natively, `/data` on Kubernetes through a catalog entry's `stateMap`, is `whoami-whoami-data` either way). Each snapshot holds the path's contents at its root, as VolSync's, so either runtime restores the other's backups, and an app that [switches runtime](./catalog-entries.md#switching-an-app-between-kubernetes-and-native) takes its data along through them. `systemctl status nixlab-backup-<app>` shows the last run; `restic-nixlab-<app>-<path as name> snapshots` (as root, on the node) lists a path's backups. The app **stops while it's backed up** (and its old backups are pruned), usually a minute or less, so its files, a database's included, are copied at rest; it starts again afterwards, also when the backup fails. An app with `stateOn = "nas"` isn't backed up: the NAS's snapshots keep its data.
+**Native apps** (`nixlab.app` with `runtime = "native"`) are backed up with restic on their node, on the same schedule (in UTC: a schedule other than `M H * * *`, `M H * * D` or steps like `*/30 * * * *` is refused, as a systemd timer can't express it) and retention, into the **same repositories as on Kubernetes**: one per `state` path, named after its volume there (`<namespace>-<name>-<path as name>`: `/var/lib/whoami` natively, `/data` on Kubernetes through a [catalog entry's](./glossary.md#catalog-entry) `stateMap`, is `whoami-whoami-data` either way). Each snapshot holds the path's contents at its root, as VolSync's, so either [runtime](./glossary.md#runtime) restores the other's backups, and an app that [switches runtime](./catalog-entries.md#switching-an-app-between-kubernetes-and-native) takes its data along through them. `systemctl status nixlab-backup-<app>` shows the last run; `restic-nixlab-<app>-<path as name> snapshots` (as root, on the node) lists a path's backups. The app **stops while it's backed up** (and its old backups are pruned), usually a minute or less, so its files, a database's included, are copied at rest; it starts again afterwards, also when the backup fails. An app with `stateOn = "nas"` isn't backed up: the NAS's snapshots keep its data.
 
 ```nix
 # vars.nix
@@ -204,7 +204,7 @@ nixlab restore --as-of 2026-11-10T08:00:00Z jellyfin     # the last before that 
 ```
 
 It asks you to confirm, then, for each of its volumes (natively: each of its backed-up paths, the app stopped meanwhile):
-1. stops the apps using the volume (the Deployments and StatefulSets whose pods mount it, a StatefulSet's `volumeClaimTemplates` volumes included, like a chart's `data-gitea-0`), pausing Argo CD or Flux for them so they don't start them again;
+1. stops the apps using the volume (the Deployments and StatefulSets whose pods mount it, a StatefulSet's `volumeClaimTemplates` volumes included, like a [chart's](./glossary.md#chart) `data-gitea-0`), pausing Argo CD or Flux for them so they don't start them again;
 2. replaces the volume's contents with the backup's: files written since are deleted;
 3. starts the apps again (and resumes Argo CD or Flux). They also restart if the restore fails.
 
@@ -212,7 +212,7 @@ Databases come back from their dumps: restore the app, then `nixlab restore --db
 
 ### Changing a volume's storage class
 
-Volumes are on Longhorn with `longhorn.enable`, on k3s' local-path storage without it. Kubernetes can't change the storage class of a volume that exists, so turning Longhorn on or off on a running cluster (or a `profile` change that flips its default) leaves each existing volume on its old class: its app can't sync (Argo CD or Flux says `spec: Forbidden: spec is immutable after creation`, or `field is immutable`) and retries forever. nixlab doesn't leave that unexplained: every 15 minutes the masters compare the volumes with the render, and for each one on another class `journalctl -u nixlab-changed-storage-classes` says so, with the command that moves it, and, with [monitoring](./monitoring.md), the `VolumeStorageClassChanged` alert does too.
+Volumes are on Longhorn with `longhorn.enable`, on k3s' local-path storage without it. Kubernetes can't change the storage class of a volume that exists, so turning Longhorn on or off on a running cluster (or a `profile` change that flips its default) leaves each existing volume on its old class: its app can't sync (Argo CD or Flux says `spec: Forbidden: spec is immutable after creation`, or `field is immutable`) and retries forever. nixlab doesn't leave that unexplained: every 15 minutes the masters compare the volumes with the [render](./glossary.md#render), and for each one on another class `journalctl -u nixlab-changed-storage-classes` says so, with the command that moves it, and, with [monitoring](./monitoring.md), the `VolumeStorageClassChanged` alert does too.
 
 Moving a volume needs its per-app backups (they carry the data across). From your machine:
 
@@ -251,7 +251,7 @@ Under `<target>/volsync/`:
 |---|---|
 | `<namespace>-<claim>` | a volume on Kubernetes (VolSync), and natively the same `state` path (since the runtime switch: [above](#per-app-backups)) |
 | `<namespace>-<name>` | a native app's backups from before the runtime switch: every `state` path in one repository, at their absolute paths. Kept, never written again: restore from it with `restic -r <it> restore latest:<path> --target <path>` (stop the app first), or delete it once you no longer need it |
-| `<namespace>-<name>.handover` | the runtime switch's marker for the app: where its data is, and the snapshots it was handed over in ([how](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)) |
+| `<namespace>-<name>.handover` | the runtime switch's marker for the app: where its data is, and the snapshots it was [handed over](./glossary.md#handover) in ([how](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)) |
 
 The master's nightly maintenance checks (and with `appendOnly`, prunes) every one of them: it lists the directories there, so new names are covered by themselves.
 

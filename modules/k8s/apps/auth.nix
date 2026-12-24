@@ -1,13 +1,18 @@
-# Logging in to apps (auth = true): oauth2-proxy at login.<domain> with a
-# public identity provider (vars.nix auth: GitHub, Google or any OIDC),
-# letting in only auth.allowedEmails. Each protected app's route goes
-# through a Traefik forward-auth middleware in its namespace; one login
-# covers every app (the session cookie is for .<domain>: the login at
-# login.<domain> sets it, and every app's host must send it back). Only with
-# Traefik (its CRD provider reads the middleware).
-# Without Kubernetes the gateway's node runs the same login, with the same
-# settings and Secret (modules/nixos/native/gateway: Caddy's forward_auth):
-# here, only its Secret is declared, for `nixlab secrets`.
+# Logging in to apps (auth = true): a login in front of apps that have
+# none, through the gateway's forward-auth. Who runs it, instead of a
+# second thing to set up: the selected SSO provider, when it has its own
+# forward-auth endpoint (core/sso/'s contract.nix forwardAuth, e.g.
+# Authelia); otherwise the generic oauth2-proxy, at login.<domain>, with a
+# public identity provider of your own (vars.nix auth: GitHub, Google or
+# any OIDC), letting in only auth.allowedEmails. Each protected app's route
+# goes through a Traefik forward-auth middleware in its namespace; one
+# login covers every app (the session cookie is for .<domain>: the login
+# sets it, and every app's host must send it back). Only with Traefik (its
+# CRD provider reads the middleware).
+# Without Kubernetes the gateway's node runs the same login, the same way
+# (modules/nixos/native/gateway: Caddy's forward_auth): here, only
+# oauth2-proxy's Secret is declared, for `nixlab secrets`, and only without
+# a provider's own forward-auth.
 {
   lib,
   config,
@@ -20,11 +25,18 @@
 let
   inherit (nixlab) images;
   inherit (config.nixlab.auth) apps;
+  # The selected SSO provider's own forward-auth endpoint, when it has one
+  # (core/sso/'s contract.nix): nixlab asks the contract, never which
+  # provider it is.
+  provider = nixlab.core.sso.providers.${vars.ssoProvider};
+  providerForwardAuth = if vars.features.sso then provider.forwardAuth vars nixlab.net else null;
+  usingProvider = providerForwardAuth != null;
   on = apps != { } && vars.layers.ingress;
-  native = apps != { } && !vars.kube;
+  native = apps != { } && !vars.kube && !usingProvider;
   coreGateway = nixlab.core.gateway;
   # Its Secret: the provider's client (yours) and the session cookie's key
-  # (generated). The same natively.
+  # (generated). The same natively. Not needed with a provider's own
+  # forward-auth (usingProvider): nothing of oauth2-proxy's to declare.
   secrets.oauth2-proxy = {
     client-id = "auth_client_id";
     client-secret = "auth_client_secret";
@@ -51,16 +63,29 @@ let
       namespace = ns;
     };
     spec.forwardAuth = {
-      address = "http://oauth2-proxy.${namespace}.svc.cluster.local/";
-      # Traefik tells oauth2-proxy the request's host, path and scheme
+      address =
+        if usingProvider then
+          providerForwardAuth
+        else
+          "http://oauth2-proxy.${namespace}.svc.cluster.local/";
+      # Traefik tells the login the request's host, path and scheme
       # (X-Forwarded-*) from the request itself, never the client's: those
-      # decide where the login sends you back to. (Traefik always terminates
-      # TLS: the edge proxy and the tunnel pass TCP through.)
+      # decide where it sends you back to. (Traefik always terminates TLS:
+      # the edge proxy and the tunnel pass TCP through.)
       trustForwardHeader = false;
-      authResponseHeaders = [
-        "X-Auth-Request-User"
-        "X-Auth-Request-Email"
-      ];
+      authResponseHeaders =
+        if usingProvider then
+          [
+            "Remote-User"
+            "Remote-Name"
+            "Remote-Email"
+            "Remote-Groups"
+          ]
+        else
+          [
+            "X-Auth-Request-User"
+            "X-Auth-Request-Email"
+          ];
     };
   };
 in
@@ -91,7 +116,7 @@ in
         {
           applications.oauth2-proxy.assertions = [
             {
-              assertion = cfg.allowedEmails != [ ];
+              assertion = usingProvider || cfg.allowedEmails != [ ];
               message = "nixlab: apps use auth = true, but auth.allowedEmails is empty: list who may log in.";
             }
             {
@@ -101,78 +126,80 @@ in
               message = "nixlab: apps use auth = true, which needs ingress.implementation = \"traefik\" (the login is a Traefik middleware); with Cilium's gateway, reach those apps over the VPN instead.";
             }
             {
-              assertion = cfg.provider != "oidc" || cfg.oidcIssuer != "";
+              assertion = usingProvider || cfg.provider != "oidc" || cfg.oidcIssuer != "";
               message = "nixlab: auth.provider = \"oidc\" needs auth.oidcIssuer (your provider's issuer URL, e.g. https://accounts.example.com).";
             }
           ];
         }
-        (withoutAuthApps (
-          nixlab.webApp {
-            name = "oauth2-proxy";
-            inherit namespace image host;
-            port = 4180;
-            # Whoever reaches a protected app must reach its login: public as
-            # soon as one protected app is (it's only the login, and it lets in
-            # only auth.allowedEmails), otherwise only your LAN and the VPN.
-            exposure = coreGateway.loginExposure (lib.catAttrs "exposure" (lib.attrValues apps));
-            env = {
-              OAUTH2_PROXY_PROVIDER = cfg.provider;
-              OAUTH2_PROXY_REDIRECT_URL = "https://${host}/oauth2/callback";
-              OAUTH2_PROXY_COOKIE_DOMAINS = ".${vars.domain}";
-              OAUTH2_PROXY_WHITELIST_DOMAINS = ".${vars.domain}";
-              OAUTH2_PROXY_COOKIE_SECURE = "true";
-              # Only the emails file: oauth2-proxy's email domain "*" would let
-              # every account in, whatever the file says.
-              OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE = "/etc/oauth2-proxy/emails";
-              OAUTH2_PROXY_HTTP_ADDRESS = "0.0.0.0:4180";
-              # Forward-auth: answer 202 when logged in, send to the provider when not.
-              OAUTH2_PROXY_UPSTREAMS = "static://202";
-              OAUTH2_PROXY_REVERSE_PROXY = "true";
-              OAUTH2_PROXY_SET_XAUTHREQUEST = "true";
-              OAUTH2_PROXY_SKIP_PROVIDER_BUTTON = "true";
-            }
-            // lib.optionalAttrs (cfg.provider == "oidc") { OAUTH2_PROXY_OIDC_ISSUER_URL = cfg.oidcIssuer; };
-            secretEnv = {
-              OAUTH2_PROXY_CLIENT_ID = {
-                secret = "oauth2-proxy";
-                key = "client-id";
-              };
-              OAUTH2_PROXY_CLIENT_SECRET = {
-                secret = "oauth2-proxy";
-                key = "client-secret";
-              };
-              OAUTH2_PROXY_COOKIE_SECRET = {
-                secret = "oauth2-proxy";
-                key = "cookie-secret";
-              };
-            };
-            inherit secrets;
-            extraResources = [
-              {
-                apiVersion = "v1";
-                kind = "ConfigMap";
-                metadata = {
-                  name = "oauth2-proxy-emails";
-                  inherit namespace;
+        (lib.mkIf (!usingProvider) (
+          withoutAuthApps (
+            nixlab.webApp {
+              name = "oauth2-proxy";
+              inherit namespace image host;
+              port = 4180;
+              # Whoever reaches a protected app must reach its login: public as
+              # soon as one protected app is (it's only the login, and it lets in
+              # only auth.allowedEmails), otherwise only your LAN and the VPN.
+              exposure = coreGateway.loginExposure (lib.catAttrs "exposure" (lib.attrValues apps));
+              env = {
+                OAUTH2_PROXY_PROVIDER = cfg.provider;
+                OAUTH2_PROXY_REDIRECT_URL = "https://${host}/oauth2/callback";
+                OAUTH2_PROXY_COOKIE_DOMAINS = ".${vars.domain}";
+                OAUTH2_PROXY_WHITELIST_DOMAINS = ".${vars.domain}";
+                OAUTH2_PROXY_COOKIE_SECURE = "true";
+                # Only the emails file: oauth2-proxy's email domain "*" would let
+                # every account in, whatever the file says.
+                OAUTH2_PROXY_AUTHENTICATED_EMAILS_FILE = "/etc/oauth2-proxy/emails";
+                OAUTH2_PROXY_HTTP_ADDRESS = "0.0.0.0:4180";
+                # Forward-auth: answer 202 when logged in, send to the provider when not.
+                OAUTH2_PROXY_UPSTREAMS = "static://202";
+                OAUTH2_PROXY_REVERSE_PROXY = "true";
+                OAUTH2_PROXY_SET_XAUTHREQUEST = "true";
+                OAUTH2_PROXY_SKIP_PROVIDER_BUTTON = "true";
+              }
+              // lib.optionalAttrs (cfg.provider == "oidc") { OAUTH2_PROXY_OIDC_ISSUER_URL = cfg.oidcIssuer; };
+              secretEnv = {
+                OAUTH2_PROXY_CLIENT_ID = {
+                  secret = "oauth2-proxy";
+                  key = "client-id";
                 };
-                data.emails = lib.concatMapStrings (e: "${e}\n") cfg.allowedEmails;
-              }
-            ];
-            extraVolumes = [
-              {
-                name = "emails";
-                configMap.name = "oauth2-proxy-emails";
-              }
-            ];
-            extraMounts = [
-              {
-                name = "emails";
-                mountPath = "/etc/oauth2-proxy";
-                readOnly = true;
-              }
-            ];
-            healthcheck = "/ping";
-          }
+                OAUTH2_PROXY_CLIENT_SECRET = {
+                  secret = "oauth2-proxy";
+                  key = "client-secret";
+                };
+                OAUTH2_PROXY_COOKIE_SECRET = {
+                  secret = "oauth2-proxy";
+                  key = "cookie-secret";
+                };
+              };
+              inherit secrets;
+              extraResources = [
+                {
+                  apiVersion = "v1";
+                  kind = "ConfigMap";
+                  metadata = {
+                    name = "oauth2-proxy-emails";
+                    inherit namespace;
+                  };
+                  data.emails = lib.concatMapStrings (e: "${e}\n") cfg.allowedEmails;
+                }
+              ];
+              extraVolumes = [
+                {
+                  name = "emails";
+                  configMap.name = "oauth2-proxy-emails";
+                }
+              ];
+              extraMounts = [
+                {
+                  name = "emails";
+                  mountPath = "/etc/oauth2-proxy";
+                  readOnly = true;
+                }
+              ];
+              healthcheck = "/ping";
+            }
+          )
         ))
         # Each protected app's middleware, in its namespace (Traefik's rule).
         # (One attribute whose value maps over the apps: a list of pieces per

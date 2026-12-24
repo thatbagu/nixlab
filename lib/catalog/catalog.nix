@@ -23,6 +23,11 @@
   native ? {
     lock = { };
   },
+  # The pinned icons (pins/default.nix icons, lib/pins.nix), by name: an
+  # entry's meta.icon, when it has one, names one of these. Read-only data
+  # (url, hash): fetching one is the catalog-site output's job, not this
+  # file's (so loading the catalog never needs the network).
+  icons ? { },
 }:
 
 let
@@ -224,6 +229,18 @@ rec {
       "native"
     else
       "kubernetes";
+
+  # What apps.<name>'s settings become when null (lib/apps/common-defaults.nix,
+  # also read by modules/apps/catalog.nix and lib/apps/isolation.nix, so they
+  # can never disagree), plus node, whose resolution needs runtimesOf above:
+  # the first master, for an app that only ever runs natively (no
+  # "kubernetes" in runtimesOf, so its runtime is always "native", whatever
+  # kubernetes.enable and apps.<name>.runtime say); left to the scheduler
+  # otherwise (Kubernetes places it, or you pin it). Read by
+  # catalog/_apps-page.nix for its pages' "Settings every app has".
+  commonDefaults = (import ../apps/common-defaults.nix) // {
+    nodeOf = e: firstMaster: if lib.elem "kubernetes" (runtimesOf e) then null else firstMaster;
+  };
 
   # An app's NixOS module: the catalog's settings, yours (apps.<name>.native)
   # over them: natively, and on Kubernetes in its NixOS image.
@@ -808,6 +825,25 @@ rec {
       lib.attrByPath (lib.splitString "." v.package)
         (throw "catalog entry ${name}: version.package: nixpkgs has no ${v.package}")
         pkgs;
+
+  # What's wrong with an entry's meta.title and meta.icon (every entry,
+  # whether any app of it is enabled or not: the catalog-site output and the
+  # website's Apps page build from every one of them).
+  metaErrors =
+    name:
+    let
+      m = entries.${name}.meta or { };
+      where = "catalog entry ${name}: meta";
+    in
+    lib.optional (
+      m ? title && !builtins.isString m.title
+    ) "${where}.title is a string (its display name), or left out"
+    ++ lib.optional (
+      m ? icon && !builtins.isString m.icon
+    ) "${where}.icon is a string (its name in pins/default.nix icons.names), or left out"
+    ++
+      lib.optional (m ? icon && builtins.isString m.icon && !(icons ? ${m.icon}))
+        "${where}.icon: pins/default.nix icons.names has no \"${m.icon}\" (svg/${m.icon}.svg in homarr-labs/dashboard-icons): add it, then run `nix run .#fix`";
 
   # What's wrong with an entry's version.
   versionErrors =

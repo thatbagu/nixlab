@@ -110,6 +110,7 @@
   },
   "defaultReplicas": 1,
   "dnsProvider": "pihole",
+  "dnssec": true,
   "domain": "home.arpa",
   "edge": {
     "domains": [
@@ -253,6 +254,7 @@
   },
   "namespaces": {
     "adguard": "adguard-system",
+    "authelia": "authelia",
     "dns": "dns-system",
     "gateway": "gateway-system",
     "longhorn": "longhorn-system",
@@ -261,6 +263,7 @@
     "pihole": "pihole-system",
     "signalProxy": "signal-proxy",
     "statusPage": "status",
+    "technitium": "technitium-system",
     "telegramProxy": "telegram-proxy",
     "wireguard": "wireguard-system"
   },
@@ -300,6 +303,7 @@
       "__functor": "<function>"
     }
   },
+  "ssoProvider": "dex",
   "storageClass": "longhorn",
   "tls": {
     "defaultIssuer": "homelab-ca",
@@ -307,7 +311,7 @@
   },
   "upstreamDns": "192.168.1.1",
   "versions": {
-    "pihole": "2025.11.1"
+    "pihole": "2026.12.0"
   },
   "vpn": {
     "address": {

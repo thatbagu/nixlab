@@ -1,6 +1,6 @@
 # Generated documentation (docs/cli.md, docs/catalog.md,
 # docs/platform-services.md, docs/interfaces.md, docs/alerts.md,
-# docs/options/) and that the pages in docs/ match it.
+# docs/options/, docs/apps/) and that the pages in docs/ match it.
 {
   catalogPage,
   platformServicesPage,
@@ -10,21 +10,52 @@
 }:
 
 let
-  nixlabDeps = import ../nixlab-deps.nix { inherit (pkgs) lib; };
+  inherit (pkgs) lib;
+  nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+  nixlab = import ../../lib {
+    inherit lib;
+    inherit (nixlabDeps) handover interfaces;
+  };
   # docs/alerts.md, generated from the alert rules
   # (modules/core/monitoring/alerts-page.nix, which fails on an alert
   # without the annotations it needs, naming it and its file).
   alertsPage = pkgs.writeText "alerts.md" (
-    import ../../modules/core/monitoring/alerts-page.nix { inherit (pkgs) lib; }
+    import ../../modules/core/monitoring/alerts-page.nix {
+      inherit lib;
+      inherit (nixlab) strings;
+    }
   );
   # docs/options/, from the typed settings (modules/vars/doc.nix).
   optionsPages = import ../../modules/vars/doc.nix {
-    inherit pkgs;
-    nixlab = import ../../lib {
-      inherit (pkgs) lib;
-      inherit (nixlabDeps) handover interfaces;
-    };
+    inherit pkgs nixlab;
   };
+  # The same option tree, for docs/apps/'s "Its own settings" and
+  # "Settings every app has" (modules/vars/options-model.nix).
+  optionsModel = import ../../modules/vars/options-model.nix { inherit pkgs nixlab; };
+  # docs/apps/, one page per catalog entry (catalog/_apps-page.nix).
+  appsPages = import ../../catalog/_apps-page.nix {
+    inherit pkgs lib optionsModel;
+    inherit (nixlabDeps) handover interfaces;
+  };
+  # docs/credits.md, from flake.lock, pins/default.nix and the catalog's
+  # own homepages (lib/build/credits-page.nix).
+  flakeLock = builtins.fromJSON (builtins.readFile ../../flake.lock);
+  pinsDecisions = import ../../pins/default.nix;
+  pinOwnersLib = import ../../lib/pin-owners.nix { inherit lib; };
+  creditsPage = pkgs.writeText "credits.md" (
+    import ../../lib/build/credits-page.nix {
+      inherit lib;
+      flakeInputs = lib.mapAttrs (
+        _: node: flakeLock.nodes.${node}.locked
+      ) flakeLock.nodes.${flakeLock.root}.inputs;
+      pins = pinsDecisions;
+      pinOwners = pinOwnersLib.definitions {
+        decisions = pinsDecisions;
+        catalogDirs = [ ../../catalog ];
+      };
+      catalog = nixlab.catalog.entries;
+    }
+  );
 in
 {
   # docs/cli.md, generated from the commands (tools/cli.nix): every node
@@ -65,6 +96,20 @@ in
   options-doc = pkgs.runCommand "options-doc" { } ''
     diff -ru ${../../docs/options} ${optionsPages} \
       || { echo "docs/options/ is out of date: run \`nix run .#fix\`"; exit 1; }
+    touch $out
+  '';
+  # docs/apps/, one page per catalog entry (catalog/_apps-page.nix).
+  apps-reference = appsPages;
+  apps-docs = pkgs.runCommand "apps-docs" { } ''
+    diff -ru ${../../docs/apps} ${appsPages} \
+      || { echo "docs/apps/ is out of date: run \`nix run .#fix\`"; exit 1; }
+    touch $out
+  '';
+  # docs/credits.md, from flake.lock, pins/default.nix and the catalog's
+  # own homepages (lib/build/credits-page.nix).
+  credits-reference = creditsPage;
+  credits-docs = pkgs.runCommand "credits-docs" { } ''
+    diff -u ${../../docs/credits.md} ${creditsPage} || { echo "docs/credits.md is out of date: run \`nix run .#fix\`"; exit 1; }
     touch $out
   '';
 

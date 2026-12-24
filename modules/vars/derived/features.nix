@@ -28,6 +28,7 @@ in
     # Single sign-on: Dex as the OIDC provider at https://auth.<domain>,
     # inside the VPN pod. VPN users are signed in by their VPN address (Caddy
     # vouches for them); apps register as clients.
+    ssoProvider = str "The lab's identity provider (core/sso/): sso.provider, \"dex\" today.";
     sso = {
       host = str "Dex's host.";
       issuer = str "The OIDC issuer.";
@@ -49,6 +50,7 @@ in
   };
 
   config._nixlab.derived = {
+    ssoProvider = config.sso.provider;
     sso = {
       host = "auth.${config.domain}";
       issuer = "https://auth.${config.domain}";
@@ -70,10 +72,11 @@ in
       secretEnv = id: "SSO_${names.envName id}_CLIENT_SECRET";
     };
     features = lib.mapAttrs (_: on: on && d.kube) {
-      sso = config.sso.enable;
       signalProxy = appOn "signal-proxy" && d.cloudflare;
       telegramProxy = appOn "telegram-proxy";
       statusPage = config.statusPage.enable;
     };
+    # features.sso: platform.nix (not Kubernetes only, unlike the rest,
+    # above: core/sso/'s capabilities.native, Authelia's, not Dex's).
   };
 }

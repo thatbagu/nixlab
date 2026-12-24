@@ -22,10 +22,13 @@
 { lib }:
 
 rec {
-  engines = {
-    argocd = import ./argocd { inherit lib; };
-    flux = import ./flux { inherit lib; };
-  };
+  # Every engine is a folder here (<engine>/default.nix), the same pattern
+  # as core/dns/'s providers/: no hand list to keep in sync with this
+  # directory, and gitops.engine's enum (modules/vars/options.nix) is
+  # derived from these same keys.
+  engines = lib.genAttrs (lib.attrNames (
+    lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./.)
+  )) (e: import (./. + "/${e}") { inherit lib; });
   interface = [
     "name"
     "module"

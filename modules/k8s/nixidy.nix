@@ -76,6 +76,52 @@ let
   # until they're filled in, naming what's left: mkNixlab finds them
   # (lib/build/unfinished.nix).
   inherit (nixlab) unfinished;
+
+  # Every DNS provider (../core/dns/providers/<p>/) that has a kubernetes.nix:
+  # lexically sorted (builtins.readDir's own order), so providers/ is the
+  # one place a new provider needs its Kubernetes deployment added.
+  dnsProvidersDir = ../core/dns/providers;
+  kubernetesDnsImports =
+    lib.concatMap
+      (
+        p:
+        lib.optional (builtins.pathExists (dnsProvidersDir + "/${p}/kubernetes.nix")) (
+          dnsProvidersDir + "/${p}/kubernetes.nix"
+        )
+      )
+      (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dnsProvidersDir)));
+
+  # Every GitOps engine (./backends/gitops/<engine>/) that has an app.nix
+  # controller module (each self-gated: backends/gitops/default.nix):
+  # lexically sorted, so backends/gitops/ is the one place a new engine
+  # needs its controller added.
+  gitopsEnginesDir = ./backends/gitops;
+  gitopsAppImports =
+    lib.concatMap
+      (
+        e:
+        lib.optional (builtins.pathExists (gitopsEnginesDir + "/${e}/app.nix")) (
+          gitopsEnginesDir + "/${e}/app.nix"
+        )
+      )
+      (
+        lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir gitopsEnginesDir))
+      );
+
+  # Every network stack (./backends/network/stacks/<stack>/, the same
+  # folders as network/default.nix's own `stacks`) that has its own
+  # nixidy app (stacks/<stack>/<stack>-app.nix, e.g. cilium-app.nix: not
+  # every stack needs one).
+  networkStacksDir = ./backends/network/stacks;
+  networkStackNames = lib.attrNames (
+    lib.filterAttrs (_: type: type == "directory") (builtins.readDir networkStacksDir)
+  );
+  networkAppImports = lib.concatMap (
+    s:
+    lib.optional (builtins.pathExists (networkStacksDir + "/${s}/${s}-app.nix")) (
+      networkStacksDir + "/${s}/${s}-app.nix"
+    )
+  ) networkStackNames;
 in
 
 # nixidy environment for the homelab cluster. Each module defines its own
@@ -91,11 +137,14 @@ in
     (lib.throwIf (unfinished != [ ]) (lib.concatStringsSep "\n" unfinished) { })
     # The shared nixlab.* options (healthchecks).
     ./interface.nix
-    # The GitOps engines' controllers (each self-gated: backends/gitops/default.nix).
-    ./backends/gitops/argocd/app.nix
-    ./backends/gitops/flux/app.nix
+  ]
+  # The GitOps engines' controllers (each self-gated: backends/gitops/default.nix).
+  ++ gitopsAppImports
+  ++ [
     ./platform/core/longhorn.nix
-    ./backends/network/cilium-app.nix
+  ]
+  ++ networkAppImports
+  ++ [
     ./native-apps.nix
     ./handover.nix
     # Isolation completed with the whole render (allowFrom by app, calls,
@@ -110,14 +159,17 @@ in
     ./platform/core/monitoring.nix
     # Argo CD's, Longhorn's, Prometheus' and Alertmanager's UIs on routes.
     ./platform/core/web-uis.nix
-    ./platform/dns/pihole.nix
-    ./platform/dns/blocky.nix
-    ./platform/dns/adguard.nix
-    ./platform/dns/externaldns.nix
-    ./platform/dns/cert-manager.nix
+    # Single sign-on's standalone providers (not the VPN pod's own, Dex's
+    # niche: ./platform/vpn below).
+    ./platform/core/sso.nix
+  ]
+  ++ kubernetesDnsImports
+  ++ [
+    ../core/dns/records/externaldns.nix
+    ../core/tls/cert-manager.nix
     # The internal CA's certificate to download (https://ca.<domain>).
-    ./platform/dns/ca-page.nix
-    ./platform/dns/ddns.nix
+    ../core/tls/ca-page.nix
+    ../core/dns/records/ddns.nix
     ./platform/vpn
     # Built-in optional apps.
     ./apps/status-page.nix

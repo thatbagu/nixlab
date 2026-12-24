@@ -1,6 +1,6 @@
 # How It Works
 
-The short version, for running a lab. The full picture is in [Architecture](./architecture.md).
+The short version, for running a [lab](./glossary.md#lab). The full picture is in [Architecture](./architecture.md).
 
 ## Your repo is your lab
 
@@ -15,7 +15,7 @@ secrets/k8s/    passwords and keys for the apps, encrypted
 flake.nix       says "use nixlab", and which version
 ```
 
-nixlab itself isn't copied in: it's a dependency, like a library. Upgrading it is changing one version number.
+nixlab itself isn't copied in. It's a dependency, like a library. Upgrading it means changing one version number.
 
 ## What happens when you push
 
@@ -27,15 +27,15 @@ flowchart LR
   M -->|every night, or within a minute| N["the machines rebuild<br/>themselves from main"]
 ```
 
-- **Apps** (anything in Kubernetes) change within a few minutes of a push: CI turns your Nix into Kubernetes manifests, and Argo CD in the cluster applies them. If you change something by hand in the cluster, it's put back.
-- **Machines** (the operating system) rebuild themselves from `main`: every night by default, or within a minute with continuous deploys. They go one at a time, so the lab stays up.
-- **Mistakes are caught before they deploy:** a typo in `vars.nix` or a broken app fails CI, with a message saying what's wrong.
+- **[Apps](./glossary.md#app)** (anything in Kubernetes) change within a few minutes of a push. CI turns your Nix into Kubernetes manifests, and Argo CD in the cluster applies them. If you change something by hand in the cluster, it's put back.
+- **Machines** (the operating system) rebuild themselves from `main`. By default that's every night. With continuous deploys, it's within a minute. They go one at a time, so the lab stays up.
+- **Mistakes are caught before they deploy.** A typo in `vars.nix` or a broken app fails CI, with a message saying what's wrong.
 
-Without Kubernetes, there's only the second path: the machines rebuild and run your apps directly.
+Without Kubernetes, there's only the second path. The machines rebuild and run your apps directly.
 
 ## Every boot starts clean
 
-On each boot, a machine's system disk is reset to exactly what your repo says. Only the things that should last (app data, logs, keys) are kept, in `/persist`. So a machine can't slowly drift into a state nobody remembers, and rebuilding one from scratch gives you the same machine.
+On each boot, a machine's system disk is reset to exactly what your repo says. Only the things that should last (app data, logs, keys) are kept, in `/persist`. So a machine can't slowly drift into a state nobody remembers. Rebuilding one from scratch gives you back the same machine.
 
 ## What runs where
 
@@ -45,14 +45,14 @@ On each boot, a machine's system disk is reset to exactly what your repo says. O
 | **Workers** | run apps and hold copies of their data. Add as many as you like. |
 | **One machine** | is both, with no copies of data (back it up). |
 
-In a cluster, every app's data is kept on three machines, so an app moves to another machine when one dies, with its data.
+In a cluster, every app's data is kept on three machines. So when one machine dies, the app moves to another, with its data.
 
 ## How you reach things
 
-- **Apps** are at `https://<app>.<your domain>`, each with a real certificate (or one from nixlab's own certificate authority, without Cloudflare).
-- **Inside your home,** Pi-hole answers DNS for those names, and blocks ads.
+- **Apps** are at `https://<app>.<your domain>`, each with a certificate. With Cloudflare, that's a real one from Let's Encrypt. Otherwise it's one from nixlab's own certificate authority.
+- **Inside your home,** your lab's own DNS server answers queries for those names. By default that's Pi-hole, which also blocks ads (see [Choosing the Core](./choices.md#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server) for the other options).
 - **From outside,** you connect with the WireGuard VPN, or Tailscale. Nothing is open to the internet unless you open it.
 
 ## Secrets stay encrypted
 
-Passwords and keys are encrypted in your repo with your personal key (an age key, on your laptop). The machines and the cluster decrypt them themselves; they're never in plain text in git or CI. Keep a copy of your key somewhere safe: see [Passwords and Keys](./secrets-basics.md).
+Passwords and keys are encrypted in your repo with your personal key (an age key, on your laptop). The machines and the cluster decrypt them themselves. They're never in plain text in git or CI. Keep a copy of your key somewhere safe: see [Passwords and Keys](./secrets-basics.md).

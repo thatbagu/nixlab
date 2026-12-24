@@ -1,6 +1,6 @@
 # WireGuard VPN
 
-nixlab includes a WireGuard VPN server running as a Kubernetes pod (without Kubernetes, natively on the master: see [Without Kubernetes](./without-kubernetes.md#the-vpn)). It provides encrypted remote access to your cluster, VPN-only apps, and with [single sign-on](./sso.md) automatic login by your VPN address. It needs a port forwarded on your router; if that's not possible, see [Remote Access](./remote-access.md) for Tailscale.
+nixlab includes a WireGuard VPN server running as a Kubernetes pod (without Kubernetes, [natively](./glossary.md#native) on the master: see [Without Kubernetes](./without-kubernetes.md#the-vpn)). It provides encrypted remote access to your cluster, VPN-only [apps](./glossary.md#app), and with [single sign-on](./sso.md) automatic login by your VPN address. It needs a port forwarded on your router; if that's not possible, see [Remote Access](./remote-access.md) for Tailscale.
 
 The VPN uses its own `/24`, `vpn.subnet` in `vars.nix` (default `10.0.100.0/24`): the server is `.1`, users get `.2` to `.254`. The examples on this page use the default; with another subnet, everything (server address, DNS records, `nixlab add-wg-user`) follows it. Pick one that doesn't overlap your LAN or networks your devices roam on.
 
@@ -9,7 +9,7 @@ The VPN uses its own `/24`, `vpn.subnet` in `vars.nix` (default `10.0.100.0/24`)
 The WireGuard pod runs two containers (three with [SSO](./sso.md), which adds Dex):
 
 - **wireguard**: the VPN server on UDP port 51820 (`vars.wireguardIp`)
-- **caddy sidecar** (with single sign-on or a VPN-only app): an HTTPS proxy on TCP port 443 (`10.0.100.1`), the only way into your [VPN-only apps](#vpn-only-apps) and into single sign-on
+- **caddy sidecar** (with [single sign-on](./glossary.md#sso) or a VPN-only app): an HTTPS proxy on TCP port 443 (`10.0.100.1`), the only way into your [VPN-only apps](#vpn-only-apps) and into single sign-on
 
 ## VPN-only apps
 

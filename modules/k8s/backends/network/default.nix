@@ -16,11 +16,20 @@
 # A test checks every stack provides all of it.
 { lib }:
 
+let
+  # Every stack is a folder here (stacks/<stack>/<stack>.nix), the same
+  # pattern as core/dns/'s providers/: no hand list to keep in sync with
+  # this directory, and network.stack's enum (modules/vars/options.nix)
+  # is derived from these same keys. A stack's own nixidy app
+  # (stacks/<stack>/<stack>-app.nix, e.g. cilium-app.nix, imported
+  # separately by modules/k8s/nixidy.nix) isn't part of its contract.
+  stacksDir = ./stacks;
+  stackNames = lib.attrNames (
+    lib.filterAttrs (_: type: type == "directory") (builtins.readDir stacksDir)
+  );
+in
 rec {
-  stacks = {
-    flannel = import ./flannel.nix { inherit lib; };
-    cilium = import ./cilium.nix { inherit lib; };
-  };
+  stacks = lib.genAttrs stackNames (s: import (stacksDir + "/${s}/${s}.nix") { inherit lib; });
   interface = [
     "name"
     "k3sDisable"

@@ -111,6 +111,7 @@ in
   # NixOS VM test: single sign-on end to end, with a WireGuard client VM
   # (tests/vm/sso.nix).
   vm-sso = callTest ./sso.nix { };
+  vm-sso-authelia = callTest ./sso-authelia.nix { };
   # NixOS VM test: three masters, no mDNS, losing one (tests/vm/ha.nix).
   vm-ha = callTest ./ha.nix { };
   # A master and a worker: cross-node pod traffic, Services, DNS, kubelet.
@@ -140,6 +141,7 @@ in
   vm-native-vpn = callTest ./native-vpn.nix { };
   vm-no-kubernetes = callTest ./no-kubernetes.nix { };
   vm-native-auth = callTest ./native-auth.nix { };
+  vm-sso-authelia-native = callTest ./sso-authelia-native.nix { };
   vm-devices = callTest ./devices.nix { };
   vm-compose-native = callTest ./compose-native.nix { };
   # The app catalog, in groups (tests/vm/catalog.nix).
@@ -219,6 +221,13 @@ in
   # admin account, a restart. A fresh install, no runtime switch
   # (tests/vm/catalog-nextcloud-chart.nix).
   vm-catalog-nextcloud-chart = callTest ./catalog-nextcloud-chart.nix { };
+  # The catalog's Immich natively: up through the gateway, its admin
+  # account, uploading one photo through its own API, a restart
+  # (tests/vm/catalog-immich.nix). The generic VM test
+  # (tests/generate/catalog.nix) already covers it natively and as a
+  # NixOS image on Kubernetes (its default there); this one adds the
+  # authenticated API call that one never makes for any entry.
+  vm-catalog-immich = callTest ./catalog-immich.nix { };
   # Nextcloud native -> its chart on Kubernetes -> native, with data (a file
   # over WebDAV, an account made with occ, the admin login): its files
   # converted, its database dumped and loaded by its hooks
@@ -249,6 +258,12 @@ in
   # (tests/vm/dns-adguard-native.nix).
   vm-dns-adguard = callTest ./dns-adguard.nix { };
   vm-dns-adguard-native = callTest ./dns-adguard-native.nix { };
+  # NixOS VM test: Technitium DNS Server as the lab's DNS
+  # (dns.provider = "technitium"), on Kubernetes
+  # (tests/vm/dns-technitium.nix) and natively
+  # (tests/vm/dns-technitium-native.nix).
+  vm-dns-technitium = callTest ./dns-technitium.nix { };
+  vm-dns-technitium-native = callTest ./dns-technitium-native.nix { };
   vm-dns-provider-switch = callTest ./dns-provider-switch.nix { };
   # NixOS VM test: monitoring on the real master, alerts delivered to a
   # stand-in webhook (tests/vm/monitoring.nix).

@@ -12,6 +12,9 @@
 #   images      the images nixlab runs, and yours (pins/default.nix), imageParts;
 #               hasImages, pinChartImages: a chart's objects' images by
 #               digest (images.nix)
+#   icons       the pinned icons (pins/default.nix icons), by name: url and
+#               hash, each a fixed-output fetch (pins.nix); an entry's
+#               meta.icon names one, read by the catalog-site output
 #   pins        gatewayApiCrds, the Gateway API's standard install, fetched
 #               by its pinned hash (pins/default.nix, pins/lock.json; never
 #               committed)
@@ -71,6 +74,11 @@ let
     hasImages
     pinChartImages
     ;
+  # The pinned icons (pins/default.nix icons, lib/pins.nix), by name: a
+  # fixed-output fetch's url and hash each, read-only. An entry's
+  # meta.icon, when it has one, names one of these (lib/catalog's
+  # metaErrors); the catalog-site output fetches them.
+  inherit ((import ./pins.nix { inherit lib; }).merged userPinsDir) icons;
   catalog = import ./catalog/catalog.nix {
     inherit
       lib
@@ -79,6 +87,7 @@ let
       extraCatalog
       handover
       images
+      icons
       ;
     # What `nix run .#fix` computed for the entries whose native package
     # follows their image (pins/lock.json native).
@@ -122,6 +131,7 @@ in
     imageParts
     hasImages
     pinChartImages
+    icons
     pins
     leftovers
     names

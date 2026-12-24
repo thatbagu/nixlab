@@ -7,23 +7,26 @@
 #     kubernetes.nix  in the cluster, at piholeIp (the network stack's
 #                     LoadBalancer address)
 #     native.nix      on pihole.node, at its fixed address
-#   provider  which DNS server (dns.provider):
-#     pihole.nix      Pi-hole: the Helm chart (modules/k8s/platform/dns/
-#                     pihole.nix), routed names published by ExternalDNS
-#                     (externaldns.nix); natively Pi-hole FTL
-#                     (modules/nixos/native/pihole), every name a record
-#     blocky.nix      Blocky: stateless, every name from the render
-#                     (customDNS); in the cluster modules/k8s/platform/dns/
-#                     blocky.nix, natively modules/nixos/native/blocky
-#     adguard.nix     AdGuard Home: a web UI and query log like Pi-hole's,
-#                     but declarative (every name from the render, like
-#                     Blocky); in the cluster modules/k8s/platform/dns/
-#                     adguard.nix, natively modules/nixos/native/adguard
+#   provider  which DNS server (dns.provider), each in providers/<provider>/:
+#     pihole      Pi-hole: the Helm chart (kubernetes.nix), routed names
+#                 published by ExternalDNS (externaldns.nix); natively
+#                 Pi-hole FTL (native.nix), every name a record
+#     blocky      Blocky: stateless, every name from the render (customDNS);
+#                 in the cluster kubernetes.nix, natively native.nix
+#     adguard     AdGuard Home: a web UI and query log like Pi-hole's, but
+#                 declarative (every name from the render, like Blocky); in
+#                 the cluster kubernetes.nix, natively native.nix
+#     technitium  Technitium DNS Server: a web UI and query log too,
+#                 configured entirely through its own HTTP API (no config
+#                 file to render): a oneshot step after every start converges
+#                 it (contract.nix applyScript); in the cluster
+#                 kubernetes.nix, natively native.nix
 # An implementation is one provider on one runtime ("<provider>-<runtime>":
 # the runtime's fields, then the provider's for that runtime over them).
-# A new provider (Technitium) is a file here with its `kubernetes` and
-# `native` fields (below), its entry in `providers`, the dns.provider value
-# (modules/vars/options.nix) and its two deployments.
+# A new provider is a folder in providers/ with its contract.nix (the
+# `kubernetes` and `native` fields below), its entry in `providers`, the
+# dns.provider value (modules/vars/options.nix) and its kubernetes.nix and
+# native.nix deployments.
 #
 # Every implementation provides (a test checks each does):
 #   name               what it's called in messages
@@ -48,11 +51,17 @@
 #   title              its name in messages ("Pi-hole")
 #   overrides          the apps whose Helm values vars.nix overrides.<app>
 #                      changes (refused with another provider)
+#   dnssec             whether it can validate DNSSEC on upstream lookups at
+#                       all (a capability, not dns.dnssec's value): true for
+#                       Pi-hole, AdGuard Home and Technitium DNS Server, false
+#                       for Blocky (it has no support for it) - what docs/
+#                       status read instead of hardcoding which provider that
+#                       is
 #   adminSecret        derived -> the Secret with its admin password
 #                      ({ namespace; name; key; value; }), or null
 #   externalDns        derived -> ExternalDNS' provider for it on Kubernetes
-#                      ({ provider; env; extraArgs; secret; }: modules/k8s/
-#                      platform/dns/externaldns.nix), or null (with
+#                      ({ provider; env; extraArgs; secret; }:
+#                      core/dns/records/externaldns.nix), or null (with
 #                      recordsFromRoutes, never null)
 #   recordsCleanup     derived -> { namespace; }: ExternalDNS' records it
 #                      keeps after their route goes, removed hourly
@@ -72,6 +81,9 @@
 #                      that aren't routes, or with recordsFromRoutes, the
 #                      VPN-only names alone (ExternalDNS keeps out of them)
 #   upstreams          where it forwards the rest (upstreamDns)
+#   dnssec             dns.dnssec: validate DNSSEC on upstreams, on by
+#                       default - what each implementation maps it to is its
+#                       own `dnssec` capability above, not asked here
 #   blocklists         its ad lists: [{ id; title; url; }]
 #   vpnDns             the DNS server VPN clients get (vars/derived.nix vpn.dns)
 #   title, overrides, metrics, adminSecret, externalDns, recordsCleanup,
@@ -84,11 +96,13 @@ rec {
     kubernetes = import ./kubernetes.nix { inherit lib; };
     native = import ./native.nix { inherit lib; };
   };
-  providers = {
-    pihole = import ./pihole.nix { inherit lib; };
-    blocky = import ./blocky.nix { inherit lib; };
-    adguard = import ./adguard.nix { inherit lib; };
-  };
+  # Every provider is a folder here (providers/<provider>/), its contract.nix
+  # the interface (modules/nixos/base/node.nix and modules/k8s/nixidy.nix
+  # derive their own native.nix/kubernetes.nix imports from the same
+  # listing): no hand list to keep in sync with providers/.
+  providers = lib.genAttrs (lib.attrNames (
+    lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./providers)
+  )) (p: import (./providers + "/${p}/contract.nix") { inherit lib; });
   # Every provider on every runtime: pihole-kubernetes, pihole-native, ...
   implementations = lib.concatMapAttrs (
     provider: p:
@@ -99,7 +113,12 @@ rec {
         // p.${runtime}
         // {
           inherit provider runtime;
-          inherit (p) title overrides adminSecret;
+          inherit (p)
+            title
+            overrides
+            adminSecret
+            dnssec
+            ;
         }
       )
     ) runtimes
@@ -117,6 +136,7 @@ rec {
     "selfNames"
     "vpnOnlyExtra"
     "overrides"
+    "dnssec"
     "adminSecret"
     "externalDns"
     "recordsCleanup"
@@ -128,7 +148,7 @@ rec {
   # (tests/unit/docs-fields.nix checks it has both). `provider`: the second
   # axis, its own switch.
   docs = {
-    summary = "The lab's DNS (Pi-hole, Blocky, or AdGuard Home): the names it serves, decided once, on Kubernetes or natively.";
+    summary = "The lab's DNS (Pi-hole, Blocky, AdGuard Home, or Technitium DNS Server): the names it serves, decided once, on Kubernetes or natively.";
     switch = {
       kind = "downtime";
       how = "turning kubernetes.enable off needs every app native first (docs/choices.md, Kubernetes, or not); on, the native DNS server's records give way to the cluster's (Pi-hole: ExternalDNS) at the next deploy.";
@@ -136,10 +156,10 @@ rec {
     };
     provider = {
       setting = "dns.provider";
-      summary = "Which DNS server: Pi-hole or AdGuard Home (a web UI, query log) or Blocky (stateless, every name from the render).";
+      summary = "Which DNS server: Pi-hole, AdGuard Home, or Technitium DNS Server (a web UI, query log) or Blocky (stateless, every name from the render).";
       switch = {
         kind = "config-only";
-        how = "change dns.provider and deploy: the new server takes the same address (piholeIp, or pihole.node's), with the same names, lists and upstream; nothing is moved. Pi-hole's and AdGuard's UI edits and query log don't carry over (docs/choices.md, DNS provider).";
+        how = "change dns.provider and deploy: the new server takes the same address (piholeIp, or pihole.node's), with the same names, lists and upstream; nothing is moved. Pi-hole's, AdGuard's and Technitium's UI edits and query log don't carry over (docs/choices.md, DNS provider).";
         test = "vm-dns-provider-switch";
       };
     };
@@ -215,6 +235,11 @@ rec {
             ++ map (record vpnAddress) (impl.vpnOnlyExtra derived)
           );
       upstreams = [ derived.upstreamDns ];
+      # dns.dnssec: on by default; impl.dnssec (this provider's own
+      # capability, above) says whether it actually does anything here -
+      # Pi-hole, AdGuard Home and Technitium DNS Server each map it to
+      # their own setting (their own files), Blocky doesn't read it at all.
+      inherit (derived) dnssec;
       vpnDns = derived.vpn.dns;
     }
     // ofImpl impl derived;

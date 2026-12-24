@@ -73,89 +73,42 @@ Without the privilege to make mount namespaces, systemd can't apply these unit s
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [forgejo](https://forgejo.org) | Git hosting (Forgejo), with pull mirrors of other repositories if you list them. | native, kubernetes (chart) | lan | yes | `mirrors` (list of string, default `[]`): Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is `nixlab secrets get forgejo_admin_account_password`. |
+| <a id="app-forgejo"></a>[Forgejo](./apps/forgejo.md) | Git hosting (Forgejo), with pull mirrors of other repositories if you list them. | native, kubernetes (chart) | lan | yes | `mirrors` (list of string, default `[]`): Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is `nixlab secrets get forgejo_admin_account_password`. |
 
 ## Files
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [nextcloud](https://nextcloud.com) | Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" is for emergencies (single sign-on signs VPN users in): its password is `nixlab secrets get nextcloud_admin_account_password`. See [nextcloud](./nextcloud.md). | native, kubernetes (NixOS image) | vpn | yes | `dataSize` (string, default `"50Gi"`): The size of its files' volume on Kubernetes.<br>`kubernetesSide` (one of "nixosImage", "chart", default `"nixosImage"`): Its Kubernetes side, when it runs there: the default, "nixosImage"
-(its NixOS configuration, as every entry without a Kubernetes side
-of its own), or "chart" (the official nextcloud/helm chart,
-opt-in: not proven enough yet to be the default). A runtime switch
-between the native side and the chart carries its data: its files
-converted between the two layouts, its database as a dump
-(docs/nextcloud.md). Changing this setting while Nextcloud runs on
-Kubernetes isn't a runtime switch: go through native.
- |
+| <a id="app-nextcloud"></a>[Nextcloud](./apps/nextcloud.md) | Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" is for emergencies (single sign-on signs VPN users in): its password is `nixlab secrets get nextcloud_admin_account_password`. See [nextcloud](./nextcloud.md). | native, kubernetes (NixOS image) | vpn | yes | `dataSize` (string, default `"50Gi"`): The size of its files' volume on Kubernetes.<br>`kubernetesSide` (one of "nixosImage", "chart", default `"nixosImage"`): Its Kubernetes side, when it runs there: the default, "nixosImage" (its NixOS configuration, as every entry without a Kubernetes side of its own), or "chart" (the official nextcloud/helm chart, opt-in: not proven enough yet to be the default). A runtime switch between the native side and the chart carries its data: its files converted between the two layouts, its database as a dump (docs/nextcloud.md). Changing this setting while Nextcloud runs on Kubernetes isn't a runtime switch: go through native. |
 
 ## Media
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [jellyfin](https://jellyfin.org) | Stream your movies, shows and music to any device. Its account "admin" is made at its first start: its password is `nixlab secrets get jellyfin_admin_account_password` (change it in its settings after, if you like). | native, kubernetes (image) | lan |  |  |
+| <a id="app-immich"></a>[Immich](./apps/immich.md) | Back up and browse your photos and videos, with face recognition and search. The account "nixlab" (email admin@immich.local) is made at its first start: its password is `nixlab secrets get immich_admin_account_password`. | native, kubernetes (NixOS image) | lan | yes | `kubernetesSide` (one of "nixosImage", "chart", default `"nixosImage"`): Its Kubernetes side, when it runs there: the default, "nixosImage" (its NixOS configuration, as every entry without a Kubernetes side of its own), or "chart" (the official immich-app/immich-charts chart, opt-in: its database can't be carried to or from native yet, docs/catalog-entries.md). Changing this setting while Immich runs on Kubernetes isn't a runtime switch: go through native.<br>`librarySize` (string, default `"100Gi"`): The size of its library (photos and videos) on Kubernetes. |
+| <a id="app-jellyfin"></a>[Jellyfin](./apps/jellyfin.md) | Stream your movies, shows and music to any device. Its account "admin" is made at its first start: its password is `nixlab secrets get jellyfin_admin_account_password` (change it in its settings after, if you like). | native, kubernetes (image) | lan |  |  |
 
 ## Monitoring
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [uptime-kuma](https://github.com/louislam/uptime-kuma) | Watch your sites and services, with notifications when one goes down. Its account "admin" is made at its first start: its password is `nixlab secrets get uptime_kuma_admin_account_password` (change it in its settings after, if you like). | native, kubernetes (image) | lan |  |  |
+| <a id="app-uptime-kuma"></a>[Uptime Kuma](./apps/uptime-kuma.md) | Watch your sites and services, with notifications when one goes down. Its account "admin" is made at its first start: its password is `nixlab secrets get uptime_kuma_admin_account_password` (change it in its settings after, if you like). | native, kubernetes (image) | lan |  |  |
 
 ## Privacy
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [signal-proxy](https://github.com/signalapp/Signal-TLS-Proxy) | A Signal TLS proxy at signal.&lt;domain&gt;, for people where Signal is blocked (needs Cloudflare). | kubernetes | public |  |  |
-| [telegram-proxy](https://github.com/9seconds/mtg) | A Telegram proxy on port 443, disguised as HTTPS, for people where Telegram is blocked. | kubernetes | public |  |  |
+| <a id="app-signal-proxy"></a>[Signal Proxy](./apps/signal-proxy.md) | A Signal TLS proxy at signal.&lt;domain&gt;, for people where Signal is blocked (needs Cloudflare). | kubernetes | public |  |  |
+| <a id="app-telegram-proxy"></a>[Telegram Proxy](./apps/telegram-proxy.md) | A Telegram proxy on port 443, disguised as HTTPS, for people where Telegram is blocked. | kubernetes | public |  |  |
 
 ## Security
 
 | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
 |---|---|---|---|---|---|
-| [vaultwarden](https://github.com/dani-garcia/vaultwarden) | Password manager, compatible with the Bitwarden apps. | native, kubernetes (image) | vpn | yes |  |
+| <a id="app-vaultwarden"></a>[Vaultwarden](./apps/vaultwarden.md) | Password manager, compatible with the Bitwarden apps. | native, kubernetes (image) | vpn | yes |  |
 
 
-## Getting started
-
-For an entry without one, the table above and its settings are all there is.
-
-### forgejo
-
-1. `apps.forgejo.enable = true;` brings it up at `https://forgejo.<domain>`.
-2. Sign in as `nixlab`, an admin it makes for itself; its password is in `/var/lib/forgejo/nixlab-admin-password`. Sign-ups are closed unless single sign-on is on, which lets VPN users in.
-3. List repositories to mirror in `apps.forgejo.mirrors`: it creates and keeps them in sync hourly, owned by `nixlab`.
-
-### jellyfin
-
-1. `apps.jellyfin.enable = true;` brings it up at `https://jellyfin.<domain>`.
-2. Add your libraries from its own setup wizard on first visit: nixlab doesn't configure Jellyfin itself, only runs it.
-
-### nextcloud
-
-1. `apps.nextcloud.enable = true;` brings it up at `https://nextcloud.<domain>`, reachable only through the VPN by default (`exposure = "vpn"`).
-2. Sign in as `admin`, for emergencies: get its password with `nixlab secrets get nextcloud_admin_account_password`. With single sign-on, VPN users sign in with "Log in with VPN" instead.
-
-- See [nextcloud](./nextcloud.md) for its backups and moving from another instance.
-
-### signal-proxy
-
-1. `apps.signal-proxy.enable = true;` needs Cloudflare (`cloudflare.enable`) for its certificate.
-2. It's public by nature, a proxy for people elsewhere where Signal is blocked: give them `signal.<domain>` as a TLS proxy in the Signal app's settings.
-
-### telegram-proxy
-
-1. `apps.telegram-proxy.enable = true;` shares port 443 with the gateway, behind the edge proxy, with no native counterpart.
-2. Share `telegram.<domain>:443` with the secret `"ee" + <nixlab secrets get telegram_proxy_secret> + hex("www.google.com")`, for people where Telegram is blocked.
-
-### uptime-kuma
-
-1. `apps.uptime-kuma.enable = true;` brings it up at `https://uptime-kuma.<domain>`.
-2. Sign in as `admin`, made at its first start: get its password with `nixlab secrets get uptime_kuma_admin_account_password` (change it in its settings after, if you like), then add what you want watched.
-
-### vaultwarden
-
-1. `apps.vaultwarden.enable = true;` brings it up at `https://vaultwarden.<domain>`, reachable only through the VPN by default (`exposure = "vpn"`).
-2. Point the Bitwarden apps at it as a self-hosted server. With single sign-on, VPN users sign in through it.
+Each app has its own page, linked from the table above: how to turn it on, getting started, its own settings, the settings every app has (with its own values) and its data.
 
 ## Data and switching
 
@@ -164,6 +117,9 @@ Each app's data is its volumes: on Kubernetes each one is the claim `<app>-<volu
 | App | Volume | Natively | On Kubernetes | Overrides | Moves |
 |---|---|---|---|---|---|
 | forgejo | `var-lib-forgejo` (10Gi) | `/var/lib/forgejo` | `/data` | claims: `var-lib-forgejo` → `persistence.claimName`; `var-lib-forgejo` owned by `1000:1000` on Kubernetes | yes |
+| immich | `var-cache-immich` (10Gi, not backed up) | `/var/cache/immich` | `/var/cache/immich` | claims: `var-lib-immich` → `immich.persistence.library.existingClaim` | yes |
+|  | `var-lib-immich` (100Gi) | `/var/lib/immich` | `/data` |  |  |
+|  | `var-lib-postgresql` (10Gi) | `/var/lib/postgresql` | `/var/lib/postgresql` |  |  |
 | jellyfin | `cache` (2Gi, not backed up) | `/var/cache/jellyfin` | `/cache` |  | yes |
 |  | `var-lib-jellyfin` (10Gi) | `/var/lib/jellyfin` | `/config` |  |  |
 | nextcloud | `var-lib-nextcloud` (50Gi) | `/var/lib/nextcloud` | `/var/lib/nextcloud` | claims: `var-lib-nextcloud` → `persistence.existingClaim`; `var-lib-nextcloud` owned by `nextcloud:nextcloud` natively; `var-lib-nextcloud` leaves out `config/override.config.php`; converted (`var-lib-nextcloud`) | yes |

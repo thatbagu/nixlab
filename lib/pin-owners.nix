@@ -70,6 +70,7 @@ let
     };
     sso.images = [ "dex" ];
     status-page.images = [ "gatus" ];
+    technitium.images = [ "technitium-dns-server" ];
     vpn.images = [ "wireguard" ];
   };
 

@@ -1,13 +1,16 @@
 name: Deploy docs
 
+# The site documents the latest release, not main: what's merged but not
+# released yet would describe features nobody can install. The Release
+# workflow's publish step dispatches this with the new tag (a run started by
+# the workflow token can still dispatch); run it by hand with a tag to
+# redeploy a release's docs. PRs still build the docs in CI (link checks).
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "docs/**"
-      - ".github/workflows/docs.yml"
-      - ".github/actions/setup-nix/**"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "The release tag whose docs to deploy, e.g. v0.37.0"
+        required: true
 
 permissions:
   contents: read
@@ -22,23 +25,32 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      # This workflow's own commit, for the build script (a release from
+      # before the website has none), and the release's docs and pages.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Checkout the release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
+          path: release
+          # Its history and tags, for the latest release it contains.
+          fetch-depth: 0
 
       - uses: ./.github/actions/setup-nix
 
-      # mdBook 0.5+ lists each page's sections in the sidebar as folding
-      # entries (with fold.enable in book.toml). mdbook-mermaid install
-      # writes mermaid.js and its init, which draws in the book's theme.
-      - name: Build docs
-        run: |
-          nix shell nixpkgs#mdbook-mermaid -c mdbook-mermaid install docs >/dev/null
-          nix shell nixpkgs#mdbook nixpkgs#mdbook-mermaid -c mdbook build docs
+      # The landing pages at the root, the docs under docs/, the version
+      # badge and links from the latest release the ref contains (the tag
+      # itself for a release; for a branch, the release it's built on), and
+      # the docs' old addresses sending you on (tools/ci/build-site.sh).
+      - name: Build the site
+        working-directory: release
+        run: bash ../tools/ci/build-site.sh "$RUNNER_TEMP/site" "$(git describe --tags --abbrev=0 --match 'v*')"
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
-          path: docs/book
+          path: ${{ runner.temp }}/site
 
   deploy:
     needs: build

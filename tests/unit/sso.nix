@@ -17,8 +17,78 @@
 
 let
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+  coreSso = import ../../modules/core/sso { inherit lib; };
+  providerDirs = lib.attrNames (builtins.readDir ../../modules/core/sso/providers);
+  # forwardAuth's own `net` (nixlab.net, at its real call sites): tests/
+  # aren't scanned by no-cross-imports, so this is the direct import.
+  net = import ../../lib/network/net.nix { inherit lib; };
 in
 {
+  # Single sign-on behind one interface (modules/core/sso): the providers
+  # contract itself, Dex its first and only provider today.
+  sso-contract = expect "sso-contract" [
+    (is (lib.all (impl: lib.all (f: impl ? ${f}) coreSso.interface) (
+      lib.attrValues coreSso.providers
+    )) "every SSO provider provides the whole interface (core/sso/default.nix)")
+    (is (
+      lib.attrNames coreSso.providers == lib.sort lib.lessThan providerDirs
+    ) "sso.provider's enum is exactly the providers/ folders")
+    (is (lib.all
+      (
+        impl:
+        lib.all (c: impl.capabilities ? ${c} && builtins.isBool impl.capabilities.${c}) coreSso.capabilities
+      )
+      (lib.attrValues coreSso.providers)
+    ) "every provider declares every capability (native, mfa, passkeys, adminUi), as a bool")
+    (is (
+      let
+        caps = coreSso.providers.dex.capabilities;
+      in
+      !caps.native && !caps.mfa && !caps.passkeys && !caps.adminUi
+    ) "Dex: no runtime outside Kubernetes, no MFA, no passkeys, no admin UI of its own")
+    (is (
+      coreSso.providers.dex.forwardAuth null null == null
+    ) "Dex has no forward-auth endpoint: apps.<name>.auth keeps the generic oauth2-proxy")
+    (is ((typedVars baseVars).sso.provider == "dex") "sso.provider defaults to \"dex\"")
+    (is (
+      !coreSso.providers.dex.standalone && coreSso.providers.dex.nativeModule == null
+    ) "Dex: the VPN pod's own, not a standalone deployment, no native deployment")
+    (is (
+      let
+        caps = coreSso.providers.authelia.capabilities;
+      in
+      caps.native && caps.mfa && caps.passkeys && !caps.adminUi
+    ) "Authelia: native (unlike Dex), MFA, passkeys, no admin UI of its own")
+    (is (
+      coreSso.providers.authelia.usersSource == "vpn" && coreSso.providers.authelia.standalone
+    ) "Authelia: the VPN's own users, standalone (not the VPN pod's own)")
+    (is
+      (
+        coreSso.providers.authelia.forwardAuth {
+          kube = true;
+          namespaces.authelia = "authelia";
+        } net == "http://authelia.authelia.svc.cluster.local/api/authz/forward-auth"
+      )
+      "Authelia has its own forward-auth endpoint on Kubernetes: apps.<name>.auth uses it instead of oauth2-proxy"
+    )
+    (is (
+      coreSso.providers.authelia.forwardAuth {
+        kube = false;
+        namespaces.authelia = "authelia";
+      } net == "http://127.0.0.1:9091/api/authz/forward-auth"
+    ) "...and natively, on its own node")
+    (is (coreSso.providers.authelia.nativeModule != null) "Authelia has its own native deployment")
+    (is (
+      coreSso.providers.dex.requires { } == [
+        "vpn"
+        "certManager"
+      ]
+    ) "Dex: sso.enable needs vpn and certManager (it's the VPN pod's own, behind its certificate)")
+    (is (
+      coreSso.providers.authelia.requires { } == [ ]
+    ) "Authelia: sso.enable needs neither (its users are data, its own TLS)")
+  ];
+
   # Single sign-on.
   sso =
     let

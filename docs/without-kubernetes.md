@@ -7,7 +7,7 @@ For one small machine, Kubernetes can be more than you need. With
 kubernetes.enable = false;
 ```
 
-the nodes don't run k3s at all. Every app runs natively, as a NixOS service or a container under Podman (`nixlab.app` with `runtime = "native"`, see [Adding Apps](./adding-charts.md)), and Caddy on the (first) master serves each one at `https://<app>.<domain>`:
+the [nodes](./glossary.md#node) don't run k3s at all. Every [app](./glossary.md#app) runs [natively](./glossary.md#native), as a NixOS service or a container under Podman (`nixlab.app` with `runtime = "native"`, see [Adding Apps](./adding-charts.md)), and Caddy on the (first) master serves each one at `https://<app>.<domain>`:
 - **With Cloudflare,** with Let's Encrypt certificates over DNS-01, using the same Cloudflare token.
 - **Without,** with Caddy's own internal certificate authority. Devices trust it once: its root is `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt` on the master.
 
@@ -30,7 +30,7 @@ It works on several machines too. Each app runs on its `node`, and Caddy on the 
 
 ## Placing the core services
 
-The core services run on the first master (by hostname) unless you say otherwise. Each has a setting naming its node, by its key in `nodes` or its hostname:
+The [core services](./glossary.md#core-service) run on the first master (by hostname) unless you say otherwise. Each has a setting naming its node, by its key in `nodes` or its hostname:
 
 | Setting | What runs there | What follows it |
 |---|---|---|
@@ -52,7 +52,7 @@ pihole = {
 - VPN-only apps (`exposure = "vpn"`) are served by the gateway's Caddy at the VPN server's address, so they need the VPN and the gateway on one node: with `vpn.node` and `gateway.node` apart, the build stops and says so (set both to the same node, or make the apps `"lan"`). Without VPN-only apps the two can be apart: VPN users reach the gateway over the LAN, forwarded by the VPN node.
 - The status page and DDNS go with the gateway (Gatus is served by its Caddy; DDNS only needs the router's public IP, from any node).
 - `nixlab status` lists which node runs each.
-- With Kubernetes these settings don't apply (k3s schedules the services, at the addresses `nginxIp`, `piholeIp` and `wireguardIp`): setting one is a warning, and it's ignored, so a lab can keep it while switching back and forth.
+- With Kubernetes these settings don't apply (k3s schedules the services, at the addresses `nginxIp`, `piholeIp` and `wireguardIp`): setting one is a warning, and it's ignored, so a [lab](./glossary.md#lab) can keep it while switching back and forth.
 
 Unit-tested (each service moved, what follows it, the refusals); `vm-no-kubernetes-multi` runs Pi-hole on the worker: names resolve there, to the gateway on the master, which serves the app.
 
@@ -66,7 +66,7 @@ Unit-tested (each service moved, what follows it, the refusals); `vm-no-kubernet
 
 ## LAN DNS
 
-With `pihole.enable = true;`, Pi-hole runs natively on the master (or `pihole.node`) as your LAN's DNS server, with ad blocking (Steven Black's list, from nixpkgs, so it updates when nixlab does), and every app's name points at the gateway. Point your router's DHCP DNS at Pi-hole's node. With `dns.provider = "blocky"` or `"adguard"`, Blocky (nixpkgs' `services.blocky`) or AdGuard Home (nixpkgs' `services.adguardhome`) runs there instead, with the same names, list and upstream ([Choosing the Core](./choices.md#dns-provider-pi-hole-blocky-or-adguard-home)).
+With `pihole.enable = true;`, Pi-hole runs natively on the master (or `pihole.node`) as your LAN's DNS server, with ad blocking (Steven Black's list, from nixpkgs, so it updates when nixlab does), and every app's name points at the gateway. Point your router's DHCP DNS at Pi-hole's node. With `dns.provider = "blocky"`, `"adguard"` or `"technitium"`, Blocky (nixpkgs' `services.blocky`), AdGuard Home (nixpkgs' `services.adguardhome`) or Technitium DNS Server (nixpkgs' `services.technitium-dns-server`, configured through its own API after every start) runs there instead, with the same names, list and upstream ([Choosing the Core](./choices.md#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server)).
 
 ## The VPN
 
@@ -76,7 +76,7 @@ VPN-only apps (`exposure = "vpn"`, which needs `vpn.enable` here, on the gateway
 
 ## DDNS
 
-With Cloudflare (and `cloudflare.ddns.enable`, on by default), the gateway's node keeps `vpn.<domain>` (with the VPN on) and your `cloudflare.ddns.records` pointed at your public IP: a systemd timer, `nixlab-ddns`, every 5 minutes (hourly with a static `cloudflare.publicIp`, which it writes instead of looking up). Records pinned to an address (`ip = ...`) are written as they are. It's the same script as the cluster's CronJob (`lib/ddns.nix`). This is unit-tested; a live test needs a Cloudflare account.
+With Cloudflare (and `cloudflare.ddns.enable`, on by default), the gateway's node keeps `vpn.<domain>` (with the VPN on) and your `cloudflare.ddns.records` pointed at your public IP: a systemd timer, `nixlab-ddns`, every 5 minutes (hourly with a static `cloudflare.publicIp`, which it writes instead of looking up). Records pinned to an address (`ip = ...`) are written as they are. It's the same script as the cluster's CronJob (`lib/network/ddns.nix`). This is unit-tested; a live test needs a Cloudflare account.
 
 ## Monitoring
 
@@ -97,11 +97,11 @@ With `statusPage.enable = true;`, Gatus runs on the gateway's node at `https://s
 ## What's not there (yet)
 
 The platform's Kubernetes layers don't run, and have no native replacement yet:
-- single sign-on;
+- [single sign-on](./glossary.md#sso);
 - Grafana and the Kubernetes-specific alerts (backups, certificates, Longhorn);
 - ExternalDNS (public DNS records for apps; DDNS above covers the VPN's).
 
-These are turned off by default with `kubernetes.enable = false`. An app that needs Kubernetes, such as `nixlab.webApp`, `chartApp`, `composeApp` or a native app's Kubernetes runtime, stops the build with its name, so nothing is silently skipped.
+These are turned off by default with `kubernetes.enable = false`. An app that needs Kubernetes, such as `nixlab.webApp`, `chartApp`, `composeApp` or a native app's Kubernetes [runtime](./glossary.md#runtime), stops the build with its name, so nothing is silently skipped.
 
 This is new and experimental. It's tested in VMs, but not yet on real labs: `vm-no-kubernetes` (one machine: no k3s, a Podman app answering over HTTPS through Caddy) and `vm-no-kubernetes-multi` (two machines: both apps through the master's Caddy, the worker's app never on its own port, Pi-hole on the worker, and with the worker down, the master's app keeps working while the worker's fails) and `vm-exposure` (from outside `lan.subnet` a public app answers and a lan app refuses; from inside, both answer). The native versions of the layers above come next.
 

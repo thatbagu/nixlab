@@ -208,6 +208,48 @@ lock_pins() {
   return "$failed"
 }
 
+# The nixlab repo only: pins/default.nix icons.names and pins/lock.json
+# icons.hashes, from every icon a catalog entry's meta.icon names
+# (packages.catalog-site.usedIcons, lib/build/catalog-site.nix): the entry's
+# own data, so a new one needs no edit here, only its pinned repository
+# (icons.repo) and commit (icons.commit) in pins/default.nix. A hash is kept
+# while the pinned commit is the same, fetched once otherwise; an icon no
+# entry uses any more is dropped.
+# shellcheck disable=SC2016 # jq programs (pins_edit, lock_edit)
+icon_pins() {
+  [[ $library == true ]] || return 0
+  local used commit repo pins lock current name url hash failed=0 names='[]' hashes='{}'
+  used=$(nix eval --json .#packages.x86_64-linux.catalog-site.usedIcons | jq -r 'sort[] | select(. != "")') \
+    || { echo "couldn't read the catalog's used icons" >&2; return 1; }
+  pins=$(pins_json) || { echo "couldn't read $pinsFile" >&2; return 1; }
+  commit=$(jq -r '.icons.commit // empty' <<<"$pins")
+  repo=$(jq -r '.icons.repo // empty' <<<"$pins")
+  if [[ -z $used ]]; then
+    [[ -n $commit ]] || return 0
+  elif [[ -z $commit || -z $repo ]]; then
+    echo "pins/default.nix: icons.repo and icons.commit need setting (used: $used)" >&2
+    return 1
+  fi
+  echo "==> Pinning the catalog's icons ($pinsFile)" >&2
+  lock=$(lock_json)
+  current=false
+  [[ -n $commit && "$(jq -r '.icons.commit // empty' <<<"$lock")" == "$commit" ]] && current=true
+  while IFS= read -r name; do
+    [[ -n $name ]] || continue
+    names=$(jq -c --arg n "$name" '. + [$n]' <<<"$names")
+    hash=""
+    [[ $current == true ]] && hash=$(jq -r --arg n "$name" '.icons.hashes[$n] // empty' <<<"$lock")
+    if [[ -z $hash ]]; then
+      url="https://raw.githubusercontent.com/$repo/$commit/svg/$name.svg"
+      if hash=$(release_hash "$url"); then note "icon $name: hash"; else failed=1; continue; fi
+    fi
+    hashes=$(jq -c --arg n "$name" --arg h "$hash" '.[$n] = $h' <<<"$hashes")
+  done <<<"$used"
+  pins_edit --argjson n "$names" '.icons.names = $n' || failed=1
+  lock_edit --arg c "$commit" --argjson h "$hashes" '.icons = { commit: $c, hashes: $h }' || failed=1
+  return "$failed"
+}
+
 # --- versions: each catalog entry's two sides on one release -----------------
 
 # A fixed-output derivation's hash, from its build with a placeholder one
@@ -870,13 +912,50 @@ renovate_groups() {
   rm -f "$next"
 }
 
+# The nixlab repo only: docs/SUMMARY.md's own list of catalog apps (one
+# line each, "./apps/<name>.md", its own guide nested under it when it has
+# one: meta.guide), from packages.catalog-site.entries (lib/build/
+# catalog-site.nix, the website's Apps page reads the same data): written
+# between its markers, the same way renovate.json5's groups are
+# (renovate_groups, above), so a new entry needs no edit there.
+summaryFile=docs/SUMMARY.md
+summaryBegin="<!-- BEGIN nixlab apps: written by \`nix run .#fix\` (one line per catalog entry, its meta.guide nested under it); don't edit -->"
+summaryEnd="<!-- END nixlab apps -->"
+summary_apps() {
+  [[ $library == true && -f $summaryFile ]] || return 0
+  local entries blockFile next
+  entries=$(nix eval --json .#packages.x86_64-linux.catalog-site.entries) \
+    || { echo "couldn't read the catalog's entries" >&2; return 1; }
+  blockFile=$(mktemp)
+  jq -r '
+    sort_by(.name)[] | (.title // .name) as $t
+    | "    - [\($t)](./apps/\(.name).md)"
+      + (if .guide then "\n      - [\($t) Guide](./" + (.guide | rtrimstr(".html")) + ".md)" else "" end)
+  ' <<<"$entries" >"$blockFile"
+  if ! grep -qF -- "$summaryBegin" "$summaryFile" || ! grep -qF -- "$summaryEnd" "$summaryFile"; then
+    rm -f "$blockFile"
+    echo "$summaryFile has no markers for its apps ($summaryBegin / $summaryEnd): can't write them" >&2
+    return 1
+  fi
+  next=$(mktemp)
+  awk -v b="$summaryBegin" -v e="$summaryEnd" -v f="$blockFile" '
+    { t = $0; gsub(/^[ \t]+|[ \t]+$/, "", t) }
+    t == e { skip = 0 }
+    !skip { print }
+    t == b { while ((getline l < f) > 0) print l; skip = 1 }' "$summaryFile" >"$next"
+  rm -f "$blockFile"
+  if ! cmp -s "$next" "$summaryFile"; then cat "$next" >"$summaryFile"; note "$summaryFile: its apps"; fi
+  rm -f "$next"
+}
+
 # nix run .#fix: everything that follows from what's written by hand (or by
 # Renovate), written again. Charts moved from charts/ into pins/ (before
 # pins/), pins/default.nix in its layout, pins/lock.json's hashes, Renovate's
 # update groups (renovate.json5, from who owns which pin); flake.lock
 # following the nixlab release in flake.nix; in the nixlab repo, the charts'
-# images, the VM tests' images and the generated docs; then nixfmt over every
-# Nix file. Running it twice changes nothing the second time.
+# images, the catalog's used icons, the VM tests' images, the generated docs
+# and docs/SUMMARY.md's own list of apps; then nixfmt over every Nix file.
+# Running it twice changes nothing the second time.
 fix() {
   local failed=0
   migrate || failed=1
@@ -900,8 +979,10 @@ fix() {
   fi
   if [[ $library == true ]]; then
     chart_images new || failed=1
+    icon_pins || failed=1
     vm_images || failed=1
     regenerate_docs || failed=1
+    summary_apps || failed=1
   fi
   # After the charts' images: they're in their chart's group.
   renovate_groups || failed=1

@@ -28,9 +28,15 @@ in
   pihole_password = hex 24;
   # AdGuard Home's admin password: plain text here (nixlab secrets get
   # reads it, to log in); hashed into its config at deploy time
-  # (modules/core/dns/adguard.nix adminPasswordPlaceholder), never stored
-  # hashed.
+  # (modules/core/dns/providers/adguard/contract.nix
+  # adminPasswordPlaceholder), never stored hashed.
   adguard_admin_password = hex 24;
+  # Technitium DNS Server's admin password: plain text here too (nixlab
+  # secrets get reads it, to log in); read as is by Technitium itself at
+  # its own first start and by the apply script's own login call, every
+  # start (modules/core/dns/providers/technitium/contract.nix), never
+  # hashed or templated.
+  technitium_admin_password = hex 24;
   # The tunnel to a VPS (tunnel.enable): the same token on both ends.
   tunnel_token = hex 32;
   grafana_admin_password = hex 24;

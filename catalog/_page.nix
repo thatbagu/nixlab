@@ -14,12 +14,17 @@ let
   cat = nixlabLib.catalog;
   catalog = cat.entries;
   byCategory = builtins.groupBy (n: catalog.${n}.meta.category) (lib.attrNames catalog);
+  inherit (nixlabLib.strings) mdCell;
+  # Each row's "App" cell links to the app's own page (docs/apps/<name>.md,
+  # catalog/_apps-page.nix), and keeps the anchor old "#app-<name>" links
+  # targeted (docs/catalog.md used to have the section itself; lychee
+  # checks the fragment still resolves).
   row =
     n:
     let
       m = catalog.${n}.meta;
     in
-    "| [${n}](${m.homepage}) | ${lib.replaceStrings [ "<" ">" ] [ "&lt;" "&gt;" ] m.description}${
+    "| <a id=\"app-${n}\"></a>[${mdCell (m.title or n)}](./apps/${n}.md) | ${mdCell m.description}${
       lib.optionalString (m ? guide) " See [${n}](${m.guide})."
     } | ${
       lib.concatMapStringsSep ", " (
@@ -33,32 +38,10 @@ let
       lib.concatStringsSep "<br>" (
         lib.mapAttrsToList (
           s: o:
-          "`${s}` (${o.type.description}, default `${builtins.toJSON o.default}`): ${escape o.description}"
+          "`${s}` (${o.type.description}, default `${builtins.toJSON o.default}`): ${mdCell o.description}"
         ) (catalog.${n}.settings or { })
       )
     } |";
-  escape = lib.replaceStrings [ "<" ">" "|" ] [ "&lt;" "&gt;" "\\|" ];
-  # An entry's own prose (catalog/docs/<name>.nix, merged into meta.docs by
-  # lib/catalog.nix): intro, firstSteps (numbered), notes and upgrade
-  # (bulleted), data, each left out when the entry has none.
-  entryDocs = n: catalog.${n}.meta.docs or { };
-  withEntryDocs = lib.filter (n: entryDocs n != { }) (lib.attrNames catalog);
-  entryDocsSection =
-    n:
-    let
-      d = entryDocs n;
-      parts =
-        lib.optional (d ? intro) d.intro
-        ++ lib.optional ((d.firstSteps or [ ]) != [ ]) (
-          lib.concatImapStringsSep "\n" (i: s: "${toString i}. ${s}") d.firstSteps
-        )
-        ++ lib.optional ((d.notes or [ ]) != [ ]) (lib.concatMapStringsSep "\n" (s: "- ${s}") d.notes)
-        ++ lib.optional ((d.upgrade or [ ]) != [ ]) (
-          lib.concatMapStringsSep "\n" (u: "- since ${u.since}: ${u.text}") d.upgrade
-        )
-        ++ lib.optional (d ? data) d.data;
-    in
-    "### ${n}\n\n${lib.concatStringsSep "\n\n" parts}";
   # Data and switching, from the catalog's data (lib/catalog.nix
   # dataAndSwitching).
   data = cat.dataAndSwitching;
@@ -205,11 +188,7 @@ in
     '') byCategory
   )}
 
-  ## Getting started
-
-  For an entry without one, the table above and its settings are all there is.
-
-  ${lib.concatMapStringsSep "\n\n" entryDocsSection withEntryDocs}
+  Each app has its own page, linked from the table above: how to turn it on, getting started, its own settings, the settings every app has (with its own values) and its data.
 
   ## Data and switching
 

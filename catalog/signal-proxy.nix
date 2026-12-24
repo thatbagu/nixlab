@@ -5,6 +5,8 @@
 {
   meta = {
     category = "Privacy";
+    title = "Signal Proxy";
+    icon = "signal";
     description = "A Signal TLS proxy at signal.<domain>, for people where Signal is blocked (needs Cloudflare).";
     homepage = "https://github.com/signalapp/Signal-TLS-Proxy";
     health = null; # not HTTP: TLS passthrough

@@ -9,15 +9,41 @@
 let
   vars = userVars;
   node = nodeVars;
+  # Every DNS provider (core/dns/providers/<p>/) that has a native.nix:
+  # lexically sorted (builtins.readDir's own order), so providers/ is the
+  # one place a new provider needs its native deployment added.
+  dnsProvidersDir = ../../core/dns/providers;
+  nativeDnsImports =
+    lib.concatMap
+      (
+        p:
+        lib.optional (builtins.pathExists (dnsProvidersDir + "/${p}/native.nix")) (
+          dnsProvidersDir + "/${p}/native.nix"
+        )
+      )
+      (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dnsProvidersDir)));
+  # The same, for every SSO provider (core/sso/providers/<p>/) with a
+  # native.nix (capabilities.native: Authelia's, not Dex's - it has none).
+  ssoProvidersDir = ../../core/sso/providers;
+  nativeSsoImports =
+    lib.concatMap
+      (
+        p:
+        lib.optional (builtins.pathExists (ssoProvidersDir + "/${p}/native.nix")) (
+          ssoProvidersDir + "/${p}/native.nix"
+        )
+      )
+      (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir ssoProvidersDir)));
 in
 {
   imports = [
     ./configuration.nix
     ../native/apps
     ../native/gateway
-    ../native/pihole
-    ../native/blocky
-    ../native/adguard
+  ]
+  ++ nativeDnsImports
+  ++ nativeSsoImports
+  ++ [
     ../native/vpn
     ../native/monitoring
     ../extras/tunnel

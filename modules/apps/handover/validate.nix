@@ -103,10 +103,17 @@ rec {
         "retire"
         "takeover"
       ];
-      hookNames = lib.concatMap (s: [
-        "${s}.before"
-        "${s}.after"
-      ]) steps;
+      # retire.running: its own hook, while the side it leaves is still up
+      # (before anything stops it); takeover has no equivalent (the side it
+      # reaches doesn't exist yet).
+      whensOf =
+        s:
+        lib.optional (s == "retire") "running"
+        ++ [
+          "before"
+          "after"
+        ];
+      hookNames = lib.concatMap (s: map (when: "${s}.${when}") (whensOf s)) steps;
     in
     if !builtins.isAttrs handover then
       [
@@ -175,54 +182,46 @@ rec {
         ++ lib.concatMap (
           s:
           lib.optionals (hk ? ${s}) (
-            unknown "${w}hooks.${s}." hk.${s} [
-              "before"
-              "after"
-            ] "a hook (the hooks are ${lib.concatStringsSep ", " hookNames})"
-            ++
-              lib.concatMap
-                (
-                  when:
-                  let
-                    v = hk.${s}.${when};
-                    n = "${w}hooks.${s}.${when}";
-                  in
-                  lib.optionals (hk.${s} ? ${when}) (
-                    if builtins.isString v then
-                      [ ]
-                    else if lib.isDerivation v then
+            unknown "${w}hooks.${s}." hk.${s} (whensOf s)
+              "a hook (the hooks are ${lib.concatStringsSep ", " hookNames})"
+            ++ lib.concatMap (
+              when:
+              let
+                v = hk.${s}.${when};
+                n = "${w}hooks.${s}.${when}";
+              in
+              lib.optionals (hk.${s} ? ${when}) (
+                if builtins.isString v then
+                  [ ]
+                else if lib.isDerivation v then
+                  [
+                    "${n}: a script (a derivation) runs only natively (its store path isn't in a Kubernetes container): ${n}.native = <it>, with a string for kubernetes"
+                  ]
+                else if builtins.isAttrs v then
+                  unknown "${n}." v [
+                    "native"
+                    "kubernetes"
+                  ] "a side"
+                  ++
+                    lib.concatMap
+                      (
+                        side:
+                        lib.optional
+                          (v ? ${side} && !(builtins.isString v.${side} || side == "native" && lib.isDerivation v.${side}))
+                          "${n}.${side} is shell (a string${
+                            lib.optionalString (side == "native") ", or a script derivation"
+                          }), not ${builtins.typeOf v.${side}}"
+                      )
                       [
-                        "${n}: a script (a derivation) runs only natively (its store path isn't in a Kubernetes container): ${n}.native = <it>, with a string for kubernetes"
-                      ]
-                    else if builtins.isAttrs v then
-                      unknown "${n}." v [
                         "native"
                         "kubernetes"
-                      ] "a side"
-                      ++
-                        lib.concatMap
-                          (
-                            side:
-                            lib.optional
-                              (v ? ${side} && !(builtins.isString v.${side} || side == "native" && lib.isDerivation v.${side}))
-                              "${n}.${side} is shell (a string${
-                                lib.optionalString (side == "native") ", or a script derivation"
-                              }), not ${builtins.typeOf v.${side}}"
-                          )
-                          [
-                            "native"
-                            "kubernetes"
-                          ]
-                    else
-                      [
-                        "${n} is shell (a string), or { native = \"...\"; kubernetes = \"...\"; } for each side's own, not ${builtins.typeOf v}"
                       ]
-                  )
-                )
-                [
-                  "before"
-                  "after"
-                ]
+                else
+                  [
+                    "${n} is shell (a string), or { native = \"...\"; kubernetes = \"...\"; } for each side's own, not ${builtins.typeOf v}"
+                  ]
+              )
+            ) (whensOf s)
           )
         ) steps
         ++

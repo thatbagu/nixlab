@@ -38,6 +38,7 @@ let
     "metallb"
     "monitoring"
     "pihole"
+    "technitium"
     "vpn"
   ];
 in
@@ -166,6 +167,69 @@ in
       "catalog/_page.nix"
     ];
   };
+  # docs/apps/<name>.md: every entry's own page.
+  apps-docs = {
+    definitions = every;
+    sources = [
+      "tests/unit/docs.nix"
+      "catalog/_apps-page.nix"
+      "modules/vars/options-model.nix"
+      "docs/apps/"
+    ];
+  };
+  apps-reference = {
+    definitions = every;
+    sources = [
+      "tests/unit/docs.nix"
+      "catalog/_apps-page.nix"
+      "modules/vars/options-model.nix"
+    ];
+  };
+  # docs/SUMMARY.md: its apps list (BEGIN/END nixlab apps) matches the
+  # catalog, written there by `nix run .#fix`.
+  apps-summary = {
+    definitions = every;
+    sources = [
+      "tests/unit/apps-summary.nix"
+      "docs/SUMMARY.md"
+    ];
+  };
+  # docs/apps/<name>.md: every setting the entry has (the common ones that
+  # apply to it, and its own), not just the ones catalog/_apps-page.nix
+  # happens to render.
+  apps-settings = {
+    definitions = every;
+    sources = [
+      "tests/unit/apps-settings.nix"
+      "catalog/_apps-page.nix"
+      "modules/vars/options-model.nix"
+      "modules/vars/options.nix"
+      "docs/apps/"
+    ];
+  };
+  # docs/credits.md: the flake inputs, pins/default.nix and every catalog
+  # entry's own homepage.
+  credits-reference = {
+    definitions = every ++ pinnedPlatform;
+    sources = [
+      "tests/unit/docs.nix"
+      "lib/build/credits-page.nix"
+      "lib/pin-owners.nix"
+      "flake.lock"
+      "pins/default.nix"
+    ];
+  };
+  credits-docs = {
+    definitions = every ++ pinnedPlatform;
+    sources = [
+      "tests/unit/docs.nix"
+      "lib/build/credits-page.nix"
+      "lib/pin-owners.nix"
+      "flake.lock"
+      "pins/default.nix"
+      "docs/credits.md"
+    ];
+  };
   # Generic over every catalog entry with data (its volumes and handover
   # render: claims, a chart's values, the takeover Job, each GitOps engine
   # and without one): registered for all of them, not duplicated per entry.
@@ -179,6 +243,12 @@ in
       "nextcloud"
       "vaultwarden"
     ];
+    sources = [ "tests/unit/sso.nix" ];
+  };
+  # The providers contract itself (core-dns's first assertion is
+  # registered the same way, under "core-dns").
+  sso-contract = {
+    definitions = interface [ "sso" ];
     sources = [ "tests/unit/sso.nix" ];
   };
   vm-catalog-1 = {
@@ -222,6 +292,7 @@ in
         "blocky"
         "pihole"
         "adguard"
+        "technitium"
         "externaldns"
       ];
     sources = [ "tests/unit/core-dns.nix" ];
@@ -245,12 +316,23 @@ in
     definitions = interface [ "dns" ];
     sources = vm "dns-adguard-native.nix";
   };
+  # Technitium DNS Server (dns.provider = "technitium") on Kubernetes and
+  # natively.
+  vm-dns-technitium = {
+    definitions = [ "platform/technitium" ];
+    sources = vm "dns-technitium.nix";
+  };
+  vm-dns-technitium-native = {
+    definitions = interface [ "dns" ];
+    sources = vm "dns-technitium-native.nix";
+  };
   vm-dns-provider-switch = {
     definitions =
       interface [ "dns" ]
       ++ platform [
         "pihole"
         "adguard"
+        "technitium"
       ];
     sources = vm "dns-provider-switch.nix";
   };
@@ -371,6 +453,7 @@ in
         "monitoring"
         "pihole"
         "secrets"
+        "technitium"
         "vpn"
         "web-uis"
       ]
@@ -406,6 +489,7 @@ in
       "monitoring"
       "pihole"
       "secrets"
+      "technitium"
       "vpn"
       "web-uis"
     ];
@@ -432,6 +516,7 @@ in
       "monitoring"
       "pihole"
       "secrets"
+      "technitium"
       "vpn"
       "web-uis"
     ];

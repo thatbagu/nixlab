@@ -131,7 +131,7 @@ in
                 side = "kubernetes";
               }
               {
-                summary = "The retire Job r/r-handover-0123abcd failed: the app's data isn't handed over to its node";
+                summary = "The handover Job r/r-handover-0123abcd failed (the retire step, or its retire.running hook)";
                 description = "kubectl -n r logs job/r-handover-0123abcd. ${docs}.";
               }
             )
