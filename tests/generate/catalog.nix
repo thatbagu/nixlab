@@ -24,15 +24,25 @@
   mkVmLab,
   vmNode,
   allLayersOff,
-  # Each VM test's entries' combined weight (weightOf, below) stays at or
-  # under this: a tuning knob, not an app's own data. Raising it packs more
-  # entries per VM (fewer, heavier jobs); lowering it the other way.
-  capacityMi ? 16 * 1024,
 }:
 
 { lab }:
 
 let
+  # What a GitHub-hosted runner gives one VM test job (the standard
+  # runner: 16 GB RAM, 4 cores): the one place this generator's own
+  # budget (below) and each bucket's own VM (vmCheckFor) both read it
+  # from, so neither can ask a runner for more than it has.
+  runner = {
+    memoryMi = 16 * 1024;
+    cores = 4;
+  };
+  # Each VM test's entries' combined weight (weightOf, below) stays at or
+  # under this: never more than a runner itself gives (its own VM asks
+  # for the same budget, floored for the platform around it: see
+  # vmCheckFor). Packing entries more tightly (fewer, heavier buckets)
+  # only matters up to that same ceiling.
+  capacityMi = runner.memoryMi;
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
   inherit (nixlabDeps) handover;
   nixlabLib = import ../../lib {
@@ -312,10 +322,18 @@ let
   # The VM test for one bucket's members (a group of catalog entries): up
   # through the gateway over HTTPS, surviving a restart (natively), then
   # switched to Kubernetes with the data it made natively (the marker file
-  # in its volume, through nixlab's handover).
+  # in its volume, through nixlab's handover). Its VM's memory scales with
+  # total (the bucket's own packed weight, weightOf summed): a floor for
+  # the platform around every bucket (the gateway, cert-manager, the rest
+  # of the cluster) plus what its members themselves declared, never past
+  # what the runner gives (a heavy entry alone, like Immich's declared
+  # library volume, gets the most a runner has rather than crashing k3s
+  # under 4096Mi for everyone: the bug this replaces, seen in CI before
+  # catalog/immich.nix's own vmGeneric opt-out).
   vmCheckFor =
-    members:
+    members: total:
     let
+      vmMemoryMi = lib.min runner.memoryMi (4096 + total);
       labFor =
         runtime:
         mkVmLab {
@@ -392,8 +410,8 @@ let
         {
           imports = [
             (vmNode labs.native "tmaster" {
-              memory = 4096;
-              cores = 4;
+              memory = vmMemoryMi;
+              cores = runner.cores;
               diskSize = 8192;
               # /persist (not the root disk) holds k3s' own datastore and
               # imported images: more than one member's images and a
@@ -558,7 +576,7 @@ let
         sources = [ "tests/generate/catalog.nix" ] ++ map entryFile b.members;
         aspects.test = {
           vm = true;
-          check = vmCheckFor b.members;
+          check = vmCheckFor b.members b.total;
         };
       }
     ) packed

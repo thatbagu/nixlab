@@ -24,6 +24,22 @@ let
   gatewayApi = pinsLib.nixlab.releases.gateway-api;
   gatewayInstall = pkgs.fetchurl { inherit (gatewayApi) url hash; };
   fix = "run `nix run .#fix`";
+  # Every icon a catalog entry's meta.icon names, read independently of
+  # pins/default.nix icons (lib/catalog/catalog.nix's entries alone, like
+  # lib/build/catalog-site.nix's own usedIcons, which `nix run .#fix`
+  # (tools/ops/update.sh icon_pins) keeps pins/default.nix icons.names and
+  # pins/lock.json icons.hashes matching).
+  nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
+  catalog =
+    (import ../../lib {
+      inherit lib;
+      inherit (nixlabDeps) handover interfaces;
+    }).catalog;
+  usedIcons = lib.unique (
+    lib.filter (i: i != null) (
+      map (n: catalog.entries.${n}.meta.icon or null) (lib.attrNames catalog.entries)
+    )
+  );
   # A check that fails listing the problems, or passes without any.
   report =
     name: what: problems:
@@ -220,6 +236,29 @@ in
       (is (has "${e}: in pins/lock.json, an image no VM test preloads") "an image hash left over")
       (is (lib.length problems == 4) "nothing else: ${toString problems}")
     ];
+
+  # Every icon a catalog entry's meta.icon names (usedIcons, read
+  # independently above) is in pins/default.nix icons.names, with its hash
+  # in pins/lock.json icons.hashes at the commit pins/default.nix pins
+  # (${fix} keeps both from the same list: tools/ops/update.sh icon_pins).
+  icons =
+    let
+      namesOf = decisions.icons.names or [ ];
+      hashesOf = lock.icons.hashes or { };
+      commitMatches = (lock.icons.commit or null) == (decisions.icons.commit or null);
+    in
+    report "icons" "pins/lock.json doesn't have every used icon's hash (${fix})" (
+      lib.optional (
+        !commitMatches
+      ) "pins/lock.json icons.commit doesn't match pins/default.nix icons.commit: ${fix}"
+      ++ lib.concatMap (
+        i:
+        lib.optional (!lib.elem i namesOf) "${i}: not in pins/default.nix icons.names: ${fix}"
+        ++ lib.optional (
+          commitMatches && !(hashesOf ? ${i})
+        ) "${i}: no hash in pins/lock.json icons.hashes: ${fix}"
+      ) usedIcons
+    );
 
   # pins/default.nix is in its one layout (lib/pins.nix format), the one
   # the update tool writes: sorted, one setting a line.

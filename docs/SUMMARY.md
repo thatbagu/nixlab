@@ -10,6 +10,7 @@
 - [Day to Day](./everyday.md)
 - [Apps](./apps.md)
   - [App Catalog](./catalog.md)
+    <!-- BEGIN nixlab apps: written by `nix run .#fix` (one line per catalog entry, its meta.guide nested under it); don't edit -->
     - [Forgejo](./apps/forgejo.md)
     - [Immich](./apps/immich.md)
     - [Jellyfin](./apps/jellyfin.md)
@@ -19,6 +20,7 @@
     - [Telegram Proxy](./apps/telegram-proxy.md)
     - [Uptime Kuma](./apps/uptime-kuma.md)
     - [Vaultwarden](./apps/vaultwarden.md)
+    <!-- END nixlab apps -->
     - [Writing a Catalog Entry](./catalog-entries.md)
       - [Writing an Entry](./catalog-entries-writing.md)
       - [Volumes and Data](./catalog-entries-volumes.md)
