@@ -85,6 +85,18 @@ jobs:
         with:
           name: drv-proof-${{ matrix.side }}
           path: ${{ matrix.side }}.txt
+      # The checks that read the whole repository tree (their own
+      # passthru.wholeTree, tests/lib.nix's markWholeTree): what `compare`
+      # allowlists by default, computed once here (head's, the PR's own
+      # state) instead of a hand-typed list.
+      - name: Compute the whole-tree allowlist
+        if: matrix.side == 'head'
+        run: bash tools/ci/drv-proof.sh allowlist "path:$(realpath ../drv-proof-side)" allowlist.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: matrix.side == 'head'
+        with:
+          name: drv-proof-allowlist
+          path: allowlist.txt
 
   drv-proof:
     needs: list
@@ -104,20 +116,22 @@ jobs:
       - name: Compare
         id: compare
         env:
-          # The 6 checks that take the whole repository tree as their build
-          # input (`lib.cleanSource ../../.` or `../..`, not just the files
-          # each one actually tests: tests/unit/repo.nix's formatting,
-          # nextcloud-removed and no-cross-imports; tests/unit/pins.nix's
-          # pins; tests/unit/scaffold.nix's scaffold; tests/unit/tools.nix's
-          # tool-library-root). A pure move changes that tree's hash even
-          # though none of them actually behaves differently, so their
-          # drvPath legitimately differs on every move-only PR. Found by
-          # comparing a real move-only PR's checks by hand (6 of 561 common
-          # checks differed, none of them for any other reason).
-          DEFAULT_ALLOWLIST: "formatting nextcloud-removed no-cross-imports pins scaffold tool-library-root"
+          # allowlist.txt (drv-proof-allowlist, the list job's "head"
+          # matrix leg): every check whose own passthru.wholeTree is true
+          # (tests/lib.nix's markWholeTree), i.e. one that takes the whole
+          # repository tree as a build input (`lib.cleanSource ../../.` or
+          # `../..`, not just the files each one actually tests). A pure
+          # move changes that tree's hash even though none of them
+          # actually behaves differently, so their drvPath legitimately
+          # differs on every move-only PR. The workflow_dispatch input
+          # overrides it outright, for a one-off run.
           INPUT_ALLOWLIST: ${{ inputs.allowlist }}
         run: |
-          allowlist="${INPUT_ALLOWLIST:-$DEFAULT_ALLOWLIST}"
+          if [ -n "$INPUT_ALLOWLIST" ]; then
+            allowlist="$INPUT_ALLOWLIST"
+          else
+            allowlist=$(tr '\n' ' ' < allowlist.txt)
+          fi
           # Keep compare's own exit code (it's what fails this job on an
           # unexplained difference) even though it runs inside a pipe, and
           # even though a plain exit here would otherwise be short-circuited

@@ -94,6 +94,7 @@ Without the privilege to make mount namespaces, systemd can't apply these unit s
 | <a id="app-audiobookshelf"></a>[Audiobookshelf](./apps/audiobookshelf.md) | Your audiobook and podcast server. Its account "root" is made at its first start: its password is `nixlab secrets get audiobookshelf_admin_account_password`. | native, kubernetes (image) | lan | yes |  |
 | <a id="app-immich"></a>[Immich](./apps/immich.md) | Back up and browse your photos and videos, with face recognition and search. The account "nixlab" (email admin@immich.local) is made at its first start: its password is `nixlab secrets get immich_admin_account_password`. | native, kubernetes (NixOS image) | lan | yes | `kubernetesSide` (one of "nixosImage", "chart", default `"nixosImage"`): Its Kubernetes side, when it runs there: the default, "nixosImage" (its NixOS configuration, as every entry without a Kubernetes side of its own), or "chart" (the official immich-app/immich-charts chart, opt-in: its database can't be carried to or from native yet, docs/catalog-entries.md). Changing this setting while Immich runs on Kubernetes isn't a runtime switch: go through native.<br>`librarySize` (string, default `"100Gi"`): The size of its library (photos and videos) on Kubernetes. |
 | <a id="app-jellyfin"></a>[Jellyfin](./apps/jellyfin.md) | Stream your movies, shows and music to any device. Its account "admin" is made at its first start: its password is `nixlab secrets get jellyfin_admin_account_password` (change it in its settings after, if you like). | native, kubernetes (image) | lan |  |  |
+| <a id="app-navidrome"></a>[Navidrome](./apps/navidrome.md) | Stream your music library, with the Subsonic API: any Subsonic-compatible app plays it. Make your own account from its own UI on first visit: its first account is its admin. | native, kubernetes (image) | lan |  |  |
 
 ## Monitoring
 
@@ -131,6 +132,7 @@ Each app's data is its volumes: on Kubernetes each one is the claim `<app>-<volu
 |  | `var-lib-postgresql` (10Gi) | `/var/lib/postgresql` | `/var/lib/postgresql` |  |  |
 | jellyfin | `cache` (2Gi, not backed up) | `/var/cache/jellyfin` | `/cache` |  | yes |
 |  | `var-lib-jellyfin` (10Gi) | `/var/lib/jellyfin` | `/config` |  |  |
+| navidrome | `data` (1Gi) | `/var/lib/navidrome` | `/data` |  | yes |
 | nextcloud | `var-lib-nextcloud` (50Gi) | `/var/lib/nextcloud` | `/var/lib/nextcloud` | claims: `var-lib-nextcloud` → `persistence.existingClaim`; `var-lib-nextcloud` owned by `nextcloud:nextcloud` natively; `var-lib-nextcloud` leaves out `config/override.config.php`; converted (`var-lib-nextcloud`) | yes |
 |  | `var-lib-nextcloud-dumps` (10Gi) | `/var/lib/nextcloud-dumps` | `/var/lib/nextcloud-dumps` |  |  |
 |  | `var-lib-postgresql` (10Gi, not backed up) | `/var/lib/postgresql` | `/var/lib/postgresql` |  |  |

@@ -21,6 +21,9 @@
 }:
 
 let
+  # net (nixlab.net, at its real call sites): tests/ aren't scanned by
+  # no-cross-imports, so this is the direct import.
+  net = import ../../lib/network/net.nix { inherit lib; };
   host = name: "${name}.yourdomain.example.com";
   caddyfile = lab: (object lab "wireguard" "ConfigMap" "wireguard-config").data.Caddyfile;
   # A vpn app's site block in the VPN's Caddyfile (up to the next site).
@@ -111,7 +114,13 @@ in
     ) "the app and its Service stay (other apps may call it)")
     (is
       (
-        lib.hasInfix "reverse_proxy http://vault.vault.svc.cluster.local:80 {" (site labs.exposure "vault")
+        lib.hasInfix "reverse_proxy ${
+          net.serviceUrl {
+            name = "vault";
+            namespace = "vault";
+            port = 80;
+          }
+        } {" (site labs.exposure "vault")
         && lib.hasInfix "@vpn_users remote_ip 10.0.100.0/24\n" (site labs.exposure "vault")
         && lib.hasInfix "tls /certs/vpn-vault-yourdomain-example-com/tls.crt /certs/vpn-vault-yourdomain-example-com/tls.key" (
           site labs.exposure "vault"
@@ -120,8 +129,26 @@ in
       )
       "the VPN's Caddy serves its host with its own certificate, to every VPN user, proxying to its Service"
     )
-    (is (lib.hasInfix "reverse_proxy http://natvpn.natvpn.svc.cluster.local:80 {" (site labs.exposure "natvpn")) "a native app (with k3s): through its Service and EndpointSlice, as the gateway would")
-    (is (lib.hasInfix "reverse_proxy http://vault.vault.svc.cluster.local:80 {" (site labs.cilium-gateway "vault")) "the same with Cilium's gateway (vpn apps don't touch the gateway)")
+    (is (lib.hasInfix
+      "reverse_proxy ${
+        net.serviceUrl {
+          name = "natvpn";
+          namespace = "natvpn";
+          port = 80;
+        }
+      } {"
+      (site labs.exposure "natvpn")
+    ) "a native app (with k3s): through its Service and EndpointSlice, as the gateway would")
+    (is (lib.hasInfix
+      "reverse_proxy ${
+        net.serviceUrl {
+          name = "vault";
+          namespace = "vault";
+          port = 80;
+        }
+      } {"
+      (site labs.cilium-gateway "vault")
+    ) "the same with Cilium's gateway (vpn apps don't touch the gateway)")
     (is (
       lib.hasInfix "@vpn_users remote_ip 10.0.100.3\n" (site labs.exposure "fam")
       && !(lib.hasInfix "10.0.100.2" (site labs.exposure "fam"))

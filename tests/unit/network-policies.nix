@@ -17,6 +17,11 @@
 }:
 
 let
+  # net (nixlab.net, at its real call sites): tests/ aren't scanned by
+  # no-cross-imports, so this is the direct import. edge.tcp's own targets
+  # are free text (whatever address you give it), but these two name a
+  # real in-cluster Service, so built the same way nixlab would.
+  net = import ../../lib/network/net.nix { inherit lib; };
   # One lab: webApps (lan, internal, vpn, not isolated), databases (next to
   # an app, and alone), catalog apps (an image, a chart, a NixOS image), the
   # status page.
@@ -348,7 +353,12 @@ let
       edge = {
         enable = true;
         tcp = {
-          "2222" = "tcpapp.tcpapp.svc.cluster.local:80";
+          "2222" = "${
+            net.serviceHost {
+              name = "tcpapp";
+              namespace = "tcpapp";
+            }
+          }:80";
           "9000" = "missing.ghost.svc:9000";
         };
       };
@@ -515,7 +525,12 @@ in
       (lets (policyOf (webWith {
         edge = {
           enable = true;
-          tcp."2222" = "web.web.svc.cluster.local:22";
+          tcp."2222" = "${
+            net.serviceHost {
+              name = "web";
+              namespace = "web";
+            }
+          }:22";
         };
       } { host = null; }) "web") [ ])
       "edge.tcp alone doesn't put the gateway's namespace into an app's policy (the edge proxy's allow is scoped: network-policies-edge)"

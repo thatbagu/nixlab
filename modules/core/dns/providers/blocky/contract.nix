@@ -44,7 +44,7 @@ rec {
   none = {
     recordsFromRoutes = false;
     selfNames = _: [ ];
-    externalDns = _: null;
+    externalDns = _: _: null;
     recordsCleanup = _: null;
     backupClaim = _: null;
   };

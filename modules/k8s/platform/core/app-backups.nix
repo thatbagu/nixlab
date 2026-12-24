@@ -31,7 +31,7 @@ let
   inherit (lib) mkOption types;
 
   # The lab's DNS server's volume, if it has one (core/dns backupClaim).
-  dnsClaim = (nixlab.core.dns.of vars).backupClaim;
+  dnsClaim = (nixlab.core.dns.of { derived = vars; }).backupClaim;
   platform =
     lib.optional (vars.layers.pihole && dnsClaim != null) dnsClaim
     ++ lib.optional vars.layers.vpn {

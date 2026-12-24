@@ -18,7 +18,11 @@
   # exposure = "none" has none. nixlab's own pages (Pi-hole's, Grafana's)
   # have no setting. The upstream is the route's (first) backend Service.
   routes =
-    { nixidy, ... }:
+    {
+      nixidy,
+      net ? null,
+      ...
+    }:
     lib.concatLists (
       lib.mapAttrsToList (
         key: e:
@@ -37,7 +41,9 @@
             app = e.backend.name;
             inherit (e.backend) port;
           };
-          target = "http://${e.backend.name}.${e.backend.namespace}.svc.cluster.local:${toString e.backend.port}";
+          target = net.serviceUrl {
+            inherit (e.backend) name namespace port;
+          };
         }) e.hosts
       ) (lib.filterAttrs (_: e: e.exposure != "none") nixidy.nixlab.gateway.exposures)
     );
@@ -64,7 +70,11 @@
   # A route's rules (rules.nix): its HTTPRoute's (exposeRoute's entry),
   # each backend at its Service; none for one plain rule.
   rules =
-    { nixidy, ... }:
+    {
+      nixidy,
+      net ? null,
+      ...
+    }:
     r:
     let
       gatewayRules = import ./rules.nix { inherit lib; };
@@ -84,7 +94,14 @@
         rule
         // {
           backends = map (
-            b: b // { target = "http://${b.app}.${b.namespace}.svc.cluster.local:${toString b.port}"; }
+            b:
+            b
+            // {
+              target = net.serviceUrl {
+                name = b.app;
+                inherit (b) namespace port;
+              };
+            }
           ) rule.backends;
         }
       ) n.rules;

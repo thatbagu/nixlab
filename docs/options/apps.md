@@ -80,6 +80,8 @@ Apps from nixlab's catalog (docs: App Catalog), each on with apps.&lt;name&gt;.e
   <br>*string*, default `"100Gi"`
 <a id="apps.jellyfin"></a>
 - **`apps.jellyfin`**: jellyfin from the catalog: its own settings.
+<a id="apps.navidrome"></a>
+- **`apps.navidrome`**: navidrome from the catalog: its own settings.
 <a id="apps.nextcloud"></a>
 - **`apps.nextcloud`**: nextcloud from the catalog: its own settings.
 <a id="apps.nextcloud.dataSize"></a>

@@ -18,6 +18,14 @@ tools/ci/drv-proof.sh compare <base.txt> <head.txt> [allowlisted-check ...]
   drvPath differs and isn't allowlisted, exists on only one side, or
   errors on one side but not the other. Prints counts and the differing
   checks; also appends a summary to $GITHUB_STEP_SUMMARY if it's set.
+tools/ci/drv-proof.sh allowlist <flakeref> <outfile>
+  Writes one check name per line (empty file if none): every check of
+  <flakeref>#checks.x86_64-linux whose passthru.wholeTree is true (set by
+  tests/lib.nix's markWholeTree, on a check that reads the whole
+  repository tree, e.g. lib.cleanSource of the root). These are the ones
+  `compare` allowlists by default: a pure-move refactor legitimately
+  changes their drvPath, since the tree's own hash changes even though
+  none of them behaves differently. One `nix eval`; nothing is built.
 tools/ci/drv-proof.sh follow-leaves <base.drv> <head.drv> <max-depth> <max-bytes>
   Used by .github/workflows/drv-proof.yml's explain job. A check that
   wraps another derivation's path as plain text (e.g. a systemd unit's
@@ -114,6 +122,13 @@ cmd_list() {
   echo "done $n checks" >&2
 }
 
+cmd_allowlist() {
+  local ref=$1 out=$2
+  nix eval --json "$ref#checks.x86_64-linux" --apply \
+    'checks: builtins.filter (n: (builtins.getAttr n checks).wholeTree or false) (builtins.attrNames checks)' \
+    | jq -r '.[]' > "$out"
+}
+
 cmd_compare() {
   local base=$1 head=$2
   shift 2
@@ -195,6 +210,10 @@ main() {
       shift
       cmd_list "$@"
       ;;
+    allowlist)
+      shift
+      cmd_allowlist "$@"
+      ;;
     compare)
       shift
       cmd_compare "$@"
@@ -208,7 +227,7 @@ main() {
       exit 0
       ;;
     *)
-      echo "drv-proof: unknown command $1 (list, compare, follow-leaves)" >&2
+      echo "drv-proof: unknown command $1 (list, allowlist, compare, follow-leaves)" >&2
       exit 2
       ;;
   esac
