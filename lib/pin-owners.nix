@@ -107,17 +107,40 @@ let
     lib.concatMap (m: if builtins.isList m then lib.filter (x: x != null) m else [ ]) (
       builtins.split re text
     );
+  # Which definition alone owns an image (lib/update-units.nix's own
+  # ownerOf, for images only: this file is bundled as source text into the
+  # update tool on its own, tools/ops/update.nix, so it can't `import
+  # ./update-units.nix` to reuse it there, and duplicates the little it
+  # needs instead). `followers` below only ever claims an image a
+  # following entry alone pins: one a shared service also names, Nextcloud
+  # naming the platform's own postgres among its volumes, stays nobody's
+  # to follow.
+  imageOwner =
+    index:
+    let
+      claims = lib.concatLists (
+        lib.mapAttrsToList (def: d: map (pin: { inherit def pin; }) (d.pins.images or [ ])) index
+      );
+      byPin = builtins.groupBy (c: c.pin) claims;
+    in
+    lib.mapAttrs (_: cs: (lib.head cs).def) (
+      lib.filterAttrs (_: cs: lib.length (lib.unique (map (c: c.def) cs)) == 1) byPin
+    );
 in
-{
+rec {
   inherit platform;
 
-  # The images whose tag follows their nixpkgs package's version (a catalog
-  # entry's version.follows = "nixpkgs", the default for an entry with a
-  # version, lib/catalog.nix): `nix run .#fix` moves their tags, Renovate
-  # mustn't (lib/update-units.nix followRules). Their names in
-  # pins/default.nix images. The entries are evaluated (called with lib and
-  # the pinned images, as the catalog calls them), only as far as their
-  # `version`.
+  # The images that follow an entry's version.follows (the default for an
+  # entry with a version, "nixpkgs"; lib/catalog.nix): `nix run .#fix` moves
+  # the main one's tag with it, Renovate mustn't bump any of them
+  # (lib/update-units.nix followRules). Every image the entry pins, not only
+  # the one named like it (version.image): a companion image released
+  # alongside it (catalog/immich.nix's immich-machine-learning, its
+  # immich-postgres) follows the same way, read the same way `definitions`
+  # does (every "images.<name>" its own text names), so a new companion
+  # image needs no edit here either. The entries are evaluated (called with
+  # lib and the pinned images, as the catalog calls them), only as far as
+  # their `version`.
   followers =
     {
       decisions,
@@ -148,14 +171,20 @@ in
         else
           v;
       catalog = lib.foldl' (acc: dir: acc // valuesOf dir) { } catalogDirs;
-      imageOf =
-        name: e:
-        let
-          v = (call e).version or null;
-        in
-        if builtins.isAttrs v && (v.follows or "nixpkgs") == follows then v.image or name else null;
+      owners = imageOwner (definitions {
+        inherit decisions catalogDirs;
+      });
+      followingDefs = map (name: "catalog/${name}") (
+        lib.filter (
+          name:
+          let
+            v = (call catalog.${name}).version or null;
+          in
+          builtins.isAttrs v && (v.follows or "nixpkgs") == follows
+        ) (lib.attrNames catalog)
+      );
     in
-    lib.filter (i: i != null && images ? ${i}) (lib.mapAttrsToList imageOf catalog);
+    lib.attrNames (lib.filterAttrs (_: def: lib.elem def followingDefs) owners);
 
   # decisions: pins/default.nix (evaluated); catalogDirs: catalog
   # directories (or attrsets of entries), later ones winning by name:

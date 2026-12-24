@@ -17,12 +17,16 @@ let
   units = import ../../lib/update-units.nix { inherit lib; };
   fix = "run `nix run .#fix`";
 
-  # The images whose catalog entry says version.follows = follows, read
-  # through the catalog's own machinery (lib/catalog/catalog.nix
-  # versionOf, a different implementation than pinOwners.followers below,
-  # which reads the entries' text without loading their NixOS modules):
-  # what pinOwners.followers ought to find for nixlab's own catalog, so a
-  # new entry's version.follows needs no edit here.
+  # The images of every catalog entry that says version.follows = follows:
+  # which entries follow is read through the catalog's own machinery
+  # (lib/catalog/catalog.nix versionOf, a different implementation than
+  # pinOwners.followers below, which reads the entries' text without
+  # loading their NixOS modules). An image's sole owner (nixlabOwners,
+  # below: one a shared service also names, like Nextcloud naming the
+  # platform's own postgres, is nobody's) says which images are a given
+  # entry's alone to follow, not only the one named like it: what
+  # pinOwners.followers ought to find for nixlab's own catalog, so a new
+  # entry's version.follows (or a new companion image) needs no edit here.
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
   nixlabCatalog =
     (import ../../lib {
@@ -32,14 +36,18 @@ let
   followersOf =
     follows:
     lib.sort lib.lessThan (
-      lib.filter (i: i != null && nixlab.decisions.images ? ${i}) (
-        lib.mapAttrsToList (
-          name: _:
+      lib.attrNames (
+        lib.filterAttrs (
+          _: def:
           let
-            v = nixlabCatalog.versionOf name;
+            v =
+              if lib.hasPrefix "catalog/" def then
+                nixlabCatalog.versionOf (lib.removePrefix "catalog/" def)
+              else
+                null;
           in
-          if v != null && v.follows == follows then v.image else null
-        ) nixlabCatalog.entries
+          v != null && v.follows == follows
+        ) nixlabOwners.images
       )
     );
 
@@ -64,6 +72,7 @@ let
               follows = "image";
             };
           }
+          ++ units.majorPinRules { inherit decisions; }
           ++ units.digestRules
         )
       );
@@ -106,6 +115,10 @@ let
       };
       caddy = "docker.io/library/caddy:2@${d "3"}";
       mine = "docker.io/me/mine:1@${d "4"}";
+      some-db = {
+        major = false;
+        ref = "docker.io/example/some-db:14@${d "5"}";
+      };
     };
     releases.gateway-api = {
       version = "1.7.0";
@@ -326,6 +339,70 @@ in
           ]
       )
       "Renovate: an image its native package follows gets its new patch and minor versions merged by themselves (majors wait)"
+    )
+    # Every image an entry pins follows it, not only the one named like it
+    # (catalog/immich.nix: version.follows = "nixpkgs", its server image,
+    # its machine-learning half and its database all three).
+    (is
+      (
+        let
+          immichFollowers = pinOwners.followers nixlab;
+        in
+        lib.all (dep: lib.elem dep immichFollowers) [
+          "immich"
+          "immich-machine-learning"
+          "immich-postgres"
+        ]
+      )
+      "Renovate: every image a version.follows = \"nixpkgs\" entry pins follows it (catalog/immich.nix's machine-learning half and its database too), none gets an independent update"
+    )
+    (is
+      (
+        let
+          disabled = lib.concatMap (r: r.matchDepNames) (
+            units.followRules {
+              inherit (nixlab) decisions;
+              followers = pinOwners.followers nixlab;
+            }
+          );
+        in
+        lib.all
+          (
+            dep:
+            lib.all (
+              r:
+              !(r.groupName == "catalog/immich new versions" && lib.elem dep r.matchDepNames)
+              || lib.elem dep disabled
+            ) nixlabRules
+          )
+          [
+            "ghcr.io/immich-app/immich-machine-learning"
+            "ghcr.io/immich-app/postgres"
+          ]
+      )
+      "Renovate: immich-machine-learning's and immich-postgres's own minor/patch group is overruled by the followers rule that comes after it"
+    )
+    # A database image's major version is pinned data (images.<name>.major =
+    # false): no automated path proposes bumping it, for any entry that
+    # pins one (catalog or platform alike).
+    (is (
+      units.majorPinRules { decisions = fake; } == [
+        {
+          matchDepNames = [ "docker.io/example/some-db" ];
+          matchUpdateTypes = [ "major" ];
+          enabled = false;
+        }
+      ]
+    ) "Renovate: an image pinned with major = false never gets a major update rule")
+    (is (units.majorPinRules { decisions = { }; } == [ ]) "Renovate: no major-pinned image, no rule")
+    (is
+      (
+        let
+          deps = lib.concatMap (r: r.matchDepNames) (units.majorPinRules { inherit (nixlab) decisions; });
+        in
+        lib.elem "docker.io/library/postgres" deps && lib.elem "ghcr.io/immich-app/postgres" deps
+      )
+      "Renovate: nixlab's own database images (platform's postgres, catalog/immich's) are pinned major, generically from pins/default.nix, not a hand-kept list"
     )
   ];
 }
