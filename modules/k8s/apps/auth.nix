@@ -78,7 +78,11 @@ let
         if usingProvider then
           providerForwardAuth
         else
-          "http://oauth2-proxy.${namespace}.svc.cluster.local/";
+          nixlab.net.serviceUrl {
+            name = "oauth2-proxy";
+            inherit namespace;
+            path = "/";
+          };
       # Traefik tells the login the request's host, path and scheme
       # (X-Forwarded-*) from the request itself, never the client's: those
       # decide where it sends you back to. (Traefik always terminates TLS:

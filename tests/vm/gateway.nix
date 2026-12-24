@@ -29,6 +29,9 @@
 
 let
   inherit (pkgs) lib;
+  # net (nixlab.net, at its real call sites): tests/ aren't scanned by
+  # no-cross-imports, so this is the direct import.
+  net = import ../../lib/network/net.nix { inherit lib; };
   lab = mkVmLab {
     overrides = gatewayVmOverrides;
     extraAppModules = [
@@ -157,12 +160,22 @@ mkVmTest {
         }
         {
           desc = "reaches the edge proxy (so nc and cluster DNS work: the next failure is the policy)";
-          waitUntil = "${k} -n default exec probe -- nc -w 5 haproxy.gateway-system.svc.cluster.local 443 </dev/null";
+          waitUntil = "${k} -n default exec probe -- nc -w 5 ${
+            net.serviceHost {
+              name = "haproxy";
+              namespace = "gateway-system";
+            }
+          } 443 </dev/null";
           timeout = 60;
         }
         {
           desc = "can't open a connection to the gateway's listeners (the NetworkPolicy)";
-          fail = "${k} -n default exec probe -- nc -w 5 traefik.gateway-system.svc.cluster.local 443 </dev/null";
+          fail = "${k} -n default exec probe -- nc -w 5 ${
+            net.serviceHost {
+              name = "traefik";
+              namespace = "gateway-system";
+            }
+          } 443 </dev/null";
         }
       ];
     }
@@ -195,30 +208,60 @@ mkVmTest {
         }
         {
           desc = "allowFrom: friend's pods reach whoami";
-          waitUntil = "${k} -n friend exec probe -- nc -w 5 whoami.whoami.svc.cluster.local 80 </dev/null";
+          waitUntil = "${k} -n friend exec probe -- nc -w 5 ${
+            net.serviceHost {
+              name = "whoami";
+              namespace = "whoami";
+            }
+          } 80 </dev/null";
           timeout = 120;
         }
         {
           desc = "stranger's pod reaches the edge proxy (cluster DNS and nc work: the next failure is the policy)";
-          waitUntil = "${k} -n stranger exec probe -- nc -w 5 haproxy.gateway-system.svc.cluster.local 443 </dev/null";
+          waitUntil = "${k} -n stranger exec probe -- nc -w 5 ${
+            net.serviceHost {
+              name = "haproxy";
+              namespace = "gateway-system";
+            }
+          } 443 </dev/null";
           timeout = 60;
         }
         {
           desc = "stranger's pod can't connect to whoami (not in its allowFrom)";
-          fail = "${k} -n stranger exec probe -- nc -w 5 whoami.whoami.svc.cluster.local 80 </dev/null";
+          fail = "${k} -n stranger exec probe -- nc -w 5 ${
+            net.serviceHost {
+              name = "whoami";
+              namespace = "whoami";
+            }
+          } 80 </dev/null";
         }
         {
           desc = "nor to friend (an app without allowFrom lets no other app in)";
-          fail = "${k} -n stranger exec probe -- nc -w 5 friend.friend.svc.cluster.local 80 </dev/null";
+          fail = "${k} -n stranger exec probe -- nc -w 5 ${
+            net.serviceHost {
+              name = "friend";
+              namespace = "friend";
+            }
+          } 80 </dev/null";
         }
         {
           desc = "calls: caller's pods reach friend (its app calls friend)";
-          waitUntil = "${k} -n caller exec probe -- nc -w 5 friend.friend.svc.cluster.local 80 </dev/null";
+          waitUntil = "${k} -n caller exec probe -- nc -w 5 ${
+            net.serviceHost {
+              name = "friend";
+              namespace = "friend";
+            }
+          } 80 </dev/null";
           timeout = 120;
         }
         {
           desc = "and only friend: not whoami";
-          fail = "${k} -n caller exec probe -- nc -w 5 whoami.whoami.svc.cluster.local 80 </dev/null";
+          fail = "${k} -n caller exec probe -- nc -w 5 ${
+            net.serviceHost {
+              name = "whoami";
+              namespace = "whoami";
+            }
+          } 80 </dev/null";
         }
         {
           desc = "the refused connections are in the node's journal (kube-router's log, read by ulogd), not kube-router's per-policy notes";

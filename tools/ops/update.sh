@@ -71,18 +71,25 @@ lock_edit() {
 }
 
 # The pinned images that updates follow: pins/default.nix's own (not the
-# charts' images, which follow their chart, nor the VM tests' fixtures),
-# "name ref" lines; and, from before pins/, the ones a homelab repo's apps
-# pin inline ("- ref").
+# charts' own images, which follow their chart, nor the VM tests'
+# fixtures), "name ref major" lines (major: "false" when the pin says its
+# major version is data, images.<name>.major = false, lib/pins.nix: a
+# database a newer major can't read the old one's files without a
+# migration, never bumped that way); and, from before pins/, the ones a
+# homelab repo's apps pin inline ("- ref true").
 pinnedImages() {
   pins_json | jq -r '.images // {} | to_entries[]
-    | select((.value | type) == "string") | "\(.key) \(.value)"
-    | select(test("@sha256:[0-9a-f]{64}$"))'
+    | (.value | type) as $t
+    | select($t == "string" or ($t == "object" and ((.value.from // null) == null)))
+    | [.key,
+       (if $t == "string" then .value else .value.ref end),
+       (if $t == "object" and .value.major == false then "false" else "true" end)]
+    | select(.[1] | test("@sha256:[0-9a-f]{64}$")) | join(" ")'
   local d dirs=()
   for d in "${legacyImageDirs[@]}"; do [[ -d $d ]] && dirs+=("$d"); done
   ((${#dirs[@]})) || return 0
   { grep -rhoE '[a-z0-9.-]+\.[a-z]+/[a-z0-9./_-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}' "${dirs[@]}" || true; } \
-    | sort -u | sed 's/^/- /'
+    | sort -u | sed -E 's/^/- /; s/$/ true/'
 }
 warn_inline_images() {
   local inline
@@ -547,8 +554,8 @@ parts() {
   done < <(chartPins)
 
   # Pinned images (an inline one, from before pins/, is nobody's: "-").
-  local image pinned current tag tags
-  while read -r name ref; do
+  local image pinned current tag tags major
+  while read -r name ref major; do
     image=${ref%@*} pinned=${ref#*@} tag=${image##*:}
     k1=$(unit_key image images "$name" "image:$image")
     k2=$(unit_key image-tag images "$name" "image-tag:$image")
@@ -559,8 +566,10 @@ parts() {
     if { wants "image-tag:$image" "$k2" || wants "image-major:$image" "$k3"; } && tags=$(crane ls "${image%:*}" 2>/dev/null); then
       next=$(newer_tag "$tag" same <<<"$tags")
       if [[ -n "$next" ]] && wants "image-tag:$image" "$k2"; then part "image-tag:$image" "$k2" "image ${image%:*} $tag → $next" false; fi
-      next=$(newer_tag "$tag" major <<<"$tags")
-      if [[ -n "$next" ]] && wants "image-major:$image" "$k3"; then part "image-major:$image" "$k3" "image ${image%:*} $tag → $next (major)" false; fi
+      if [[ $major != false ]]; then
+        next=$(newer_tag "$tag" major <<<"$tags")
+        if [[ -n "$next" ]] && wants "image-major:$image" "$k3"; then part "image-major:$image" "$k3" "image ${image%:*} $tag → $next (major)" false; fi
+      fi
     fi
   done < <(pinnedImages)
   [[ -n $want ]] || warn_inline_images
@@ -633,10 +642,12 @@ apply_unit() {
       fi
       ;;
     image | image-tag | image-major)
-      local image=$what line name ref pinned current tag next new dirs=()
+      local image=$what line name ref pinMajor pinned current tag next new dirs=()
       line=$(pinnedImages | awk -v i="$image@" 'index($2, i) == 1' | head -1) || true
       [[ -n "$line" ]] || { echo "$image isn't pinned anywhere" >&2; return 1; }
-      read -r name ref <<<"$line"
+      read -r name ref pinMajor <<<"$line"
+      [[ $kind != image-major || $pinMajor != false ]] \
+        || { echo "$image: its major version is pinned data (images.<name>.major = false): a database a newer major can't read the old one's files without a migration, done by hand" >&2; return 1; }
       pinned=${ref#*@} tag=${image##*:}
       if [[ $kind == image ]]; then
         current=$(crane digest "$image") && [[ $current == sha256:* ]] \
@@ -661,7 +672,8 @@ apply_unit() {
         fi
       fi
       if [[ $name != - ]]; then
-        pins_edit --arg n "$name" --arg r "$new" '.images[$n] = $r' || return 1
+        pins_edit --arg n "$name" --arg r "$new" \
+          '.images[$n] |= (if type == "object" then .ref = $r else $r end)' || return 1
       else
         # Pinned inline in apps/ (before pins/).
         local d; for d in "${legacyImageDirs[@]}"; do [[ -d $d ]] && dirs+=("$d"); done

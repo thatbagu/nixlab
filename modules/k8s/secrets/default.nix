@@ -15,7 +15,7 @@ let
   # password for it: which Secret is the lab's DNS' decision (modules/core/
   # dns adminSecret, externalDns), the same for both runtimes; null for a
   # server without one.
-  labDns = nixlab.core.dns.of vars;
+  labDns = nixlab.core.dns.of { derived = vars; };
   dnsAdmin = labDns.adminSecret;
   externalDnsSecret = if labDns.externalDns == null then null else labDns.externalDns.secret;
   # The VPN's keys' Secret and Alertmanager's notification Secret: theirs to

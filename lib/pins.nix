@@ -9,11 +9,17 @@
 # when a name is the same (a platform chart held back).
 #
 #   images.<name>    "registry/repository:tag@sha256:...", or
-#                    { ref; from ? "chart:<chart>" | "test"; byDigest ? true; why ? ""; }
+#                    { ref; from ? "chart:<chart>" | "test"; byDigest ? true; major ? true; why ? ""; }
 #                    from: a chart's own image (it pins what the chart renders,
 #                    `nix run .#fix` keeps them), or a VM test's fixture.
 #                    byDigest = false: the chart's image (ref: a repository,
 #                    any tag) runs by tag, never by digest; why says why.
+#                    major = false: a new major version needs more than a tag
+#                    bump (a database whose newer major can't read the old
+#                    one's files without a migration nothing automated can
+#                    run, e.g. PostgreSQL): Renovate never proposes one
+#                    (lib/update-units.nix majorPinRules), whatever it
+#                    follows; the weekly update tool honours it too.
 #   charts.<name>    { repo; chart ? <name after the "/">; version; }, named
 #                    "<repo>/<chart>" (modules read charts.<repo>.<chart>)
 #   releases.<name>  { version; url = v: "..."; tags; }: a file of a release
@@ -70,6 +76,7 @@ let
           image = {
             byDigest = true;
             from = null;
+            major = true;
             why = "";
           }
           // (if builtins.isString i then { ref = i; } else i);

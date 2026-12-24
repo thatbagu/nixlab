@@ -12,6 +12,11 @@
 }:
 
 let
+  # net (nixlab.net, at its real call sites): tests/ aren't scanned by
+  # no-cross-imports, so this is the direct import. edge.tcp's target is
+  # free text, but this one names a real in-cluster Service, built the
+  # same way nixlab would.
+  net = import ../../lib/network/net.nix { inherit lib; };
   ssoVmOverrides = allLayersOff // {
     vpn.enable = true;
     certManager.enable = true;
@@ -271,7 +276,12 @@ let
       apps.signal-proxy.enable = true;
       edge = {
         domains = [ "example.org" ];
-        tcp."22" = "cv-tui.cv.svc.cluster.local:2222";
+        tcp."22" = "${
+          net.serviceHost {
+            name = "cv-tui";
+            namespace = "cv";
+          }
+        }:2222";
       };
       cloudflare.ddns.records = [
         {

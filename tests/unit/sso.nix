@@ -67,7 +67,11 @@ in
         coreSso.providers.authelia.forwardAuth {
           kube = true;
           namespaces.authelia = "authelia";
-        } net == "http://authelia.authelia.svc.cluster.local/api/authz/forward-auth"
+        } net == net.serviceUrl {
+          name = "authelia";
+          namespace = "authelia";
+          path = "/api/authz/forward-auth";
+        }
       )
       "Authelia has its own forward-auth endpoint on Kubernetes: apps.<name>.auth uses it instead of oauth2-proxy"
     )
@@ -454,7 +458,12 @@ in
       (is
         (
           (object lab "wireguard" "ConfigMap" "coredns-custom").data."nixlab-sso.override"
-          == "rewrite name exact auth.yourdomain.example.com wireguard-proxy.wireguard-system.svc.cluster.local answer auto"
+          == "rewrite name exact auth.yourdomain.example.com ${
+            net.serviceHost {
+              name = "wireguard-proxy";
+              namespace = "wireguard-system";
+            }
+          } answer auto"
           && object lab "wireguard" "Service" "wireguard-proxy" != null
           &&
             lib.elem "auth.yourdomain.example.com"

@@ -27,6 +27,9 @@
 }:
 
 let
+  # net (nixlab.net, at its real call sites): tests/ aren't scanned by
+  # no-cross-imports, so this is the direct import.
+  net = import ../../lib/network/net.nix { inherit lib; };
   lab = mkVmLab {
     overrides = multinodeOverrides;
   };
@@ -166,7 +169,12 @@ mkVmTest {
         }
         {
           desc = "a Service whose pod runs on the other node, by its cluster name (CoreDNS on the master)";
-          waitUntil = "${k} exec client -- wget -qO- -T 3 http://web.default.svc.cluster.local/ | grep -c 'Hostname: web' >/dev/null";
+          waitUntil = "${k} exec client -- wget -qO- -T 3 ${
+            net.serviceUrl {
+              name = "web";
+              namespace = "default";
+            }
+          }/ | grep -c 'Hostname: web' >/dev/null";
           timeout = 120;
         }
         {
