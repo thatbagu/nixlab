@@ -6,12 +6,16 @@
 # second factor is reachable.
 #
 # Kanidm's own REST protocol (never documented as raw JSON, only through
-# its CLI and WebUI): the stepped login (/v1/auth, kanidmd_core's
-# proto/src/v1/auth.rs: Init2/Begin/Cred, each tagged lowercase) and the
-# OAuth2 authorisation code flow's consent step (kanidmd_core's own
-# server/core/src/https/oauth2.rs: a first authorisation returns
-# ConsentRequested, not a redirect, until /oauth2/authorise/permit is
-# asked with its token).
+# its CLI and WebUI): /v1/auth's stepped login (Init2/Begin/Cred) is
+# browser-internal and unsupported for a direct client (kanidm/kanidm#
+# 3672, #4195 - its maintainers point at the CLI or OAuth2 instead), so
+# alice's own login below drives `kanidm login` - it threads its session
+# id through a header, not a cookie, which is exactly what raw curl here
+# couldn't do. The OAuth2 authorisation code flow's consent step
+# (kanidmd_core's own server/core/src/https/oauth2.rs: a first
+# authorisation returns ConsentRequested, not a redirect, until
+# /oauth2/authorise/permit is asked with its token) stays on raw curl -
+# that's the supported, documented path apps themselves use.
 {
   allPodsReady,
   pkgs,
@@ -60,14 +64,32 @@ let
   # own retries).
   fetchPassword = "pass=$(${k} -n kanidm get secret kanidm -o jsonpath='{.data.password-alice}' | base64 -d)";
   authJar = "/tmp/jar.txt";
-  authCurl =
-    body:
-    "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${authHost}:443:${ip} -b ${authJar} -c ${authJar} -H 'Content-Type: application/json' -d ${lib.escapeShellArg body} https://${authHost}/v1/auth";
+  # The CLI (nixpkgs' own kanidm_1_10, environment.systemPackages below -
+  # nixpkgs lags the pinned server image, same gap native.nix's own
+  # comment notes) against the real route a browser takes too - the
+  # gateway's own hostname and certificate, same as every curl call in
+  # this file (never 127.0.0.1, never skipping verification).
+  kanidmCli = "kanidm --url https://${authHost} --ca /tmp/ca.crt";
+  tokenCache = "$HOME/.cache/kanidm_tokens";
+  # `kanidm login` never touches ${authJar} (its own session is a bearer
+  # token, cached at ${tokenCache} - tools/cli/src/cli/session.rs,
+  # keyed by alice's spn): the OIDC and second-factor subtests below
+  # still want her session in that cookie jar, unchanged, so this bridges
+  # the one token `login` just cached into it as Kanidm's own "bearer"
+  # cookie (proto/src/internal/mod.rs' COOKIE_BEARER_TOKEN - the same
+  # cookie /v1/auth's own "issue":"cookie" would have set on success;
+  # server/core/src/https/extractors/mod.rs's ClientAuthInfo accepts
+  # either it or an Authorization header, so this is as supported as the
+  # header the CLI itself sends).
   login = ''
+    set -e
     ${fetchPassword}
-    ${authCurl ''{"step":{"init2":{"username":"alice","issue":"cookie","privileged":false}}}''} >/dev/null
-    ${authCurl ''{"step":{"begin":"password"}}''} >/dev/null
-    ${authCurl "{\"step\":{\"cred\":{\"password\":\"$pass\"}}}"}
+    rm -f ${authJar}
+    KANIDM_PASSWORD="$pass" ${kanidmCli} login -D alice
+    ${kanidmCli} self whoami -D alice --output json | grep -q '"alice'
+    token=$(${pkgs.jq}/bin/jq -r '.instances[""].tokens | to_entries[0].value' ${tokenCache})
+    [ -n "$token" ] && [ "$token" != null ]
+    printf '%s\tFALSE\t/\tTRUE\t4102444800\tbearer\t%s\n' "${authHost}" "$token" > "${authJar}"
   '';
 in
 mkVmTest {
@@ -84,9 +106,14 @@ mkVmTest {
       })
     ];
     modules.k8s.stripImageDigests = true;
+    # The VM has no real DNS (curl's own calls --resolve instead): kanidm
+    # has no such flag, so authHost needs a static entry to reach the
+    # gateway at all.
+    networking.hosts.${ip} = [ authHost ];
     environment.systemPackages = [
       pkgs.curl
       pkgs.jq
+      pkgs.kanidm_1_10
     ];
   };
 
@@ -140,8 +167,8 @@ mkVmTest {
       name = "alice signs in with her own password";
       steps = [
         {
-          desc = "the stepped login (not Dex's zero-click: a real password), her account already given it (kanidm-set-passwords, before the pod answered)";
-          waitUntil = ''${login} | grep -o '"success"' >/dev/null'';
+          desc = "`kanidm login`, not a zero-click VPN vouching: a real password, her account already given it (kanidm-set-passwords, before the pod answered)";
+          waitUntil = login;
           timeout = 300;
         }
       ];

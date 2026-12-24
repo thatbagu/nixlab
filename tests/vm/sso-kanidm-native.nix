@@ -16,7 +16,6 @@
 }:
 
 let
-  inherit (pkgs) lib;
   domain = "yourdomain.example.com";
   authHost = "auth.${domain}";
   app = "whoami.${domain}";
@@ -36,14 +35,33 @@ let
     challenge=$(printf "$esc" | base64 | tr '+/' '-_' | tr -d '=\n')
   '';
   authJar = "/tmp/jar";
-  authCurl =
-    body:
-    "${curl "-b ${authJar} -c ${authJar} -H 'Content-Type: application/json' -d ${lib.escapeShellArg body}"} https://${authHost}/v1/auth";
+  # /v1/auth's stepped login (Init2/Begin/Cred) is browser-internal and
+  # unsupported for a direct client (kanidm/kanidm#3672, #4195 - its
+  # maintainers point at the CLI or OAuth2 instead): alice's own login
+  # below drives `kanidm login` instead, the same package (pkgs.kanidm_1_10)
+  # and route (through Caddy, its real certificate) as everything else
+  # here.
+  kanidmCli = "kanidm --url https://${authHost} --ca ${rootCa}";
+  tokenCache = "$HOME/.cache/kanidm_tokens";
+  # `kanidm login` never touches ${authJar} (its own session is a bearer
+  # token, cached at ${tokenCache} - tools/cli/src/cli/session.rs, keyed
+  # by alice's spn): the OIDC and second-factor subtests below still
+  # want her session in that cookie jar, unchanged, so this bridges the
+  # one token `login` just cached into it as Kanidm's own "bearer"
+  # cookie (proto/src/internal/mod.rs' COOKIE_BEARER_TOKEN - the same
+  # cookie /v1/auth's own "issue":"cookie" would have set on success;
+  # server/core/src/https/extractors/mod.rs's ClientAuthInfo accepts
+  # either it or an Authorization header, so this is as supported as the
+  # header the CLI itself sends).
   login' = ''
+    set -e
     pass=$(cat /run/secrets/nixlab-kanidm-password-alice)
-    ${authCurl ''{"step":{"init2":{"username":"alice","issue":"cookie","privileged":false}}}''} >/dev/null
-    ${authCurl ''{"step":{"begin":"password"}}''} >/dev/null
-    ${authCurl "{\"step\":{\"cred\":{\"password\":\"$pass\"}}}"}
+    rm -f ${authJar}
+    KANIDM_PASSWORD="$pass" ${kanidmCli} login -D alice
+    ${kanidmCli} self whoami -D alice --output json | grep -q '"alice'
+    token=$(jq -r '.instances[""].tokens | to_entries[0].value' ${tokenCache})
+    [ -n "$token" ] && [ "$token" != null ]
+    printf '%s\tFALSE\t/\tTRUE\t4102444800\tbearer\t%s\n' "${authHost}" "$token" > "${authJar}"
   '';
 
   lab = mkVmLab {
@@ -92,6 +110,7 @@ mkVmTest {
     environment.systemPackages = [
       pkgs.curl
       pkgs.jq
+      pkgs.kanidm_1_10
     ];
   };
 
@@ -124,8 +143,8 @@ mkVmTest {
       name = "alice signs in with her own password";
       steps = [
         {
-          desc = "the stepped login, her generated password (never a fixture: fetched from where it's decrypted); her account already given it (kanidm-provision, after Kanidm's own start)";
-          waitUntil = ''${login'} | grep -o '"success"' >/dev/null'';
+          desc = "`kanidm login`, her generated password (never a fixture: fetched from where it's decrypted); her account already given it (kanidm-provision, after Kanidm's own start)";
+          waitUntil = login';
           timeout = 300;
         }
       ];
