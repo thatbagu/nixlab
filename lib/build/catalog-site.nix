@@ -97,6 +97,10 @@ let
     }
   ];
   groupOf = m: m.providers or m.engines or m.stacks or { };
+  # dns's/sso's/gateway's providers are titled `title` (core/dns's own
+  # pattern); GitOps' engines and the network stacks are titled `name`
+  # (their only axis: no separate runtime/provider split to need both).
+  titleOf = p: p.title or p.name;
 
   coreProviderEntries = lib.concatMap (
     axis:
@@ -105,15 +109,14 @@ let
       group = groupOf m;
       inherit (axis) setting;
       providerNames = lib.attrNames group;
-      alternativesOf = p: map (o: group.${o}.title) (lib.filter (o: o != p) providerNames);
+      alternativesOf = p: map (o: titleOf group.${o}) (lib.filter (o: o != p) providerNames);
     in
     map (p: {
       name = "${axis.key}-${p}";
-      title = group.${p}.title;
+      title = titleOf group.${p};
       kind = "core";
-      category = axis.category;
-      description = group.${p}.description;
-      homepage = group.${p}.homepage;
+      inherit (axis) category;
+      inherit (group.${p}) description homepage;
       icon = "icons/${group.${p}.icon}.svg";
       guide = "choices.html#${axis.anchor}";
       settings = null;
@@ -144,11 +147,9 @@ let
       name: svc:
       lib.optional (svc.switch != null && !lib.any (app: lib.elem app allProviderNames) svc.apps) {
         name = "platform-${name}";
-        title = svc.title;
         kind = "core";
         category = "Platform";
-        description = svc.description;
-        homepage = svc.homepage;
+        inherit (svc) title description homepage;
         icon = "icons/${svc.icon}.svg";
         guide = "platform-services.html";
         settings = null;
