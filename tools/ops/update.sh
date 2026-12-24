@@ -929,7 +929,11 @@ renovate_groups() {
 # one: meta.guide), from packages.catalog-site.entries (lib/build/
 # catalog-site.nix, the website's Apps page reads the same data): written
 # between its markers, the same way renovate.json5's groups are
-# (renovate_groups, above), so a new entry needs no edit there.
+# (renovate_groups, above), so a new entry needs no edit there. Catalog
+# apps only (kind = "app"): a core entry (kind = "core", a provider of a
+# core service or a fixed platform service) has no docs/apps/<name>.md
+# page or SUMMARY.md nav entry of its own - its "Built in" card links
+# straight to choices.md or platform-services.md.
 summaryFile=docs/SUMMARY.md
 summaryBegin="<!-- BEGIN nixlab apps: written by \`nix run .#fix\` (one line per catalog entry, its meta.guide nested under it); don't edit -->"
 summaryEnd="<!-- END nixlab apps -->"
@@ -940,7 +944,7 @@ summary_apps() {
     || { echo "couldn't read the catalog's entries" >&2; return 1; }
   blockFile=$(mktemp)
   jq -r '
-    sort_by(.name)[] | (.title // .name) as $t
+    map(select(.kind == "app")) | sort_by(.name)[] | (.title // .name) as $t
     | "    - [\($t)](./apps/\(.name).md)"
       + (if .guide then "\n      - [\($t) Guide](./" + (.guide | rtrimstr(".html")) + ".md)" else "" end)
   ' <<<"$entries" >"$blockFile"
