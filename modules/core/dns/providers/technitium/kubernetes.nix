@@ -386,7 +386,10 @@ let
       annotations."argocd.argoproj.io/sync-options" = "SkipDryRunOnMissingResource=true";
     };
     spec.forwardAuth = {
-      address = "http://${login.name}.${login.name}.svc.cluster.local/";
+      address = nixlab.net.serviceUrl {
+        inherit (login) name namespace;
+        path = "/";
+      };
       trustForwardHeader = false;
       authResponseHeaders = [
         "X-Auth-Request-User"

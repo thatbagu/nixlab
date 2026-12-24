@@ -33,6 +33,7 @@ let
   vpn = nixlab.core.vpn.for {
     derived = vars;
     nixidy = config;
+    inherit (nixlab) net;
   };
   firewall = import ./firewall.nix { inherit vars vpn; };
   inherit (nixlab) images;
@@ -63,6 +64,7 @@ let
           ;
         inherit (config.nixlab.sso) clients dexSecrets;
         inherit (nixlab.core.sso) clientsAreFirstParty;
+        inherit (nixlab) net;
       }
     else
       null;

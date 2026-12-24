@@ -75,6 +75,37 @@
     touch $out
   '';
 
+  # Every in-cluster Service's URL or bare DNS name is built with
+  # lib/network/net.nix's serviceUrl/serviceHost (refactor/service-url-
+  # helper): no other .nix file hand-assembles one with "svc.cluster.local"
+  # itself, outside a comment. Two exceptions, neither a URL this file
+  # builds: an option's own example text (modules/vars/options.nix,
+  # edge.tcp: what a user would type, not nixlab's), and catalog/
+  # nextcloud.nix's dbHost (a catalog entry's pure data, evaluated before
+  # nixlab exists, like contract.nix's `forwardAuth`/`externalDns`; unlike
+  # those, `kubernetes = app: ...` is every catalog entry's own shared
+  # interface, not this one's to add a second argument to).
+  no-hand-built-service-urls = pkgs.runCommand "no-hand-built-service-urls" { } ''
+    cd ${lib.cleanSource ../../.}
+    cat > $TMPDIR/allowed <<'EOF'
+    modules/vars/options.nix
+    catalog/nextcloud.nix
+    EOF
+    fail=0
+    while IFS=: read -r file line text; do
+      [ "$file" = "lib/network/net.nix" ] && continue
+      # This check's own file: its message and pattern below say the
+      # substring, which isn't the hand-built address it's checking for.
+      [ "$file" = "tests/unit/repo.nix" ] && continue
+      [[ $text =~ ^[[:space:]]*# ]] && continue
+      grep -qxF "$file" $TMPDIR/allowed && continue
+      echo "$file:$line: svc.cluster.local, hand-built: use lib/network/net.nix's serviceUrl or serviceHost"
+      fail=1
+    done < <(grep -rnE --include='*.nix' 'svc\.cluster\.local' modules lib catalog tests tools)
+    [ $fail = 0 ]
+    touch $out
+  '';
+
   # tools/nixlab.sh (nixlab without Nix installed): POSIX sh, for Linux and
   # macOS. It runs for real in CI's "portable" job.
   nixlab-sh = pkgs.runCommand "nixlab-sh" { nativeBuildInputs = [ pkgs.shellcheck ]; } ''
