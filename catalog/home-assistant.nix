@@ -90,8 +90,23 @@ in
   kubernetes =
     app:
     let
+      # Waits for its claim's mount before writing into it: found testing
+      # the generic VM test's own runtime switch (tests/generate/catalog.nix,
+      # the first one to ever take this entry through it), this init
+      # container otherwise ran, and failed ("nonexistent directory"),
+      # against a mount still settling in, right as the takeover handed its
+      # data over. A plain container, so no module of its own does this.
       configScript = ''
-        mkdir -p ${configVolume.kubernetes}
+        set -eu
+        n=0
+        while [ ! -d ${configVolume.kubernetes} ]; do
+          n=$((n + 1))
+          if [ "$n" -ge 30 ]; then
+            echo "home-assistant: ${configVolume.kubernetes} (its claim's mount) never came up" >&2
+            exit 1
+          fi
+          sleep 2
+        done
         cat > ${configVolume.kubernetes}/configuration.yaml <<CONFIG
         default_config:
         http:

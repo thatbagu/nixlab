@@ -10,7 +10,9 @@
 # from its volumes, which are disk, not memory (sizing a VM's memory off a
 # declared volume - Immich's library, nominally ~120Gi - starved the host
 # around it instead; those volumes still size the bucket's own disk,
-# sparse, so declaring them larger costs nothing real).
+# sparse, so declaring them larger costs nothing real up to its own cap,
+# diskCapacityMi below - past it, formatting a disk that big for real
+# starves the host the same way).
 #
 # Checks an existing hand-written one already covers every applicable entry
 # generically (catalog-parity, catalog-units, catalog-state,
@@ -63,6 +65,17 @@ let
   # build and the test driver around it. Packing entries more tightly
   # (fewer, heavier buckets) only matters up to that same ceiling.
   capacityMi = runner.memoryMi - runner.hostReserveMi;
+  # A bucket's /persist disk (vmPersistMi, below) never asks for more than
+  # this, either: the largest any hand-written VM test here already asks
+  # for and gets (tests/vm/bootstrap.nix). Sparse or not, formatting an
+  # ext4 filesystem this size is real work on the runner's own disk (its
+  # journal and inode tables scale with it, not with what's ever written
+  # inside): seen in CI, a bucket sized straight off a declared volume
+  # whose default is itself huge (Immich's librarySize, ~100Gi: a setting
+  # for real use, not what its VM test actually writes) crashed the whole
+  # runner instead of just that bucket's own test, the same way an
+  # uncapped vmMemoryMi once did.
+  diskCapacityMi = 24576;
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
   inherit (nixlabDeps) handover;
   nixlabLib = import ../../lib {
@@ -374,14 +387,18 @@ let
   # bug this replaces, seen in CI). Its disk (persisted, where k3s and
   # every member's data live) scales the same way from what its members
   # declared instead (their volumes, volumesMiOf: disk, not memory), with
-  # its own floor; sparse, so a generous size there costs nothing real.
-  # Its cores are every member's own declared need, summed, same cap.
+  # its own floor and its own cap (diskCapacityMi): sparse, so a generous
+  # size costs nothing real up to that cap, but a volume's declared size is
+  # a setting for real use (Immich's librarySize, ~100Gi), not a budget for
+  # what its VM test actually writes, and formatting a disk that big for
+  # real is what the cap is for. Its cores are every member's own declared
+  # need, summed, same cap as memory.
   vmCheckFor =
     members: total:
     let
       vmMemoryMi = lib.min capacityMi (4096 + total);
       diskTotal = lib.foldl' (acc: m: acc + volumesMiOf m) 0 members;
-      vmPersistMi = lib.max 16384 (4096 + diskTotal);
+      vmPersistMi = lib.min diskCapacityMi (lib.max 16384 (4096 + diskTotal));
       vmCores = lib.min runner.cores (lib.foldl' (acc: m: acc + coresOf m) 0 members);
       labFor =
         runtime:
