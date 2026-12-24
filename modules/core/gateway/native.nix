@@ -33,6 +33,9 @@ in
       derived,
       nixidy,
       userVars,
+      # net: kubernetes.nix's only (a route's Service target); native apps'
+      # targets are addresses, never cluster DNS.
+      ...
     }:
     let
       addressOf = status.implementations.native.addressOf { inherit derived userVars; };
@@ -117,6 +120,7 @@ in
       derived,
       nixidy,
       userVars,
+      ...
     }:
     r:
     let

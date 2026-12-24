@@ -50,12 +50,15 @@
     # one machine, piholeIp's port 80 is the gateway's), its admin password
     # (Pi-hole's v6 API is the only one since external-dns 0.22, which
     # removed --pihole-api-version: passing it stops it from starting).
-    externalDns = derived: {
+    externalDns = derived: net: {
       provider = "pihole";
       env = [
         {
           name = "EXTERNAL_DNS_PIHOLE_SERVER";
-          value = "http://pihole-web.${derived.namespaces.pihole}.svc.cluster.local";
+          value = net.serviceUrl {
+            name = "pihole-web";
+            namespace = derived.namespaces.pihole;
+          };
         }
         {
           name = "EXTERNAL_DNS_PIHOLE_PASSWORD";
@@ -89,7 +92,7 @@
     recordsFromRoutes = false;
     # (No web UI route natively.)
     selfNames = _: [ ];
-    externalDns = _: null;
+    externalDns = _: _: null;
     recordsCleanup = _: null;
     # (Its state is the node's: /persist.)
     backupClaim = _: null;

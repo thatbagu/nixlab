@@ -99,7 +99,13 @@ let
       annotations."argocd.argoproj.io/sync-options" = "SkipDryRunOnMissingResource=true";
     };
     spec.forwardAuth = {
-      address = "http://${login.name}.${login.name}.svc.cluster.local/";
+      address = nixlab.net.serviceUrl {
+        inherit (login) name;
+        # nixlab.webApp's own default (namespace ? name): admin-login
+        # has no namespace of its own to read.
+        namespace = login.name;
+        path = "/";
+      };
       # The request's own host, path and scheme decide where the login sends
       # you back to, never a client's X-Forwarded-* (apps/auth.nix).
       trustForwardHeader = false;

@@ -22,6 +22,8 @@
   # modules/k8s/platform/vpn/default.nix, reads the shared contract data
   # instead of this file hardcoding it).
   clientsAreFirstParty,
+  # nixlab.net (its caller's own), for the CoreDNS rewrite target below.
+  net,
 }:
 
 let
@@ -193,8 +195,12 @@ in
         name = "coredns-custom";
         namespace = "kube-system";
       };
-      data."nixlab-sso.override" =
-        "rewrite name exact ${vars.sso.host} wireguard-proxy.${vars.namespaces.wireguard}.svc.cluster.local answer auto";
+      data."nixlab-sso.override" = "rewrite name exact ${vars.sso.host} ${
+        net.serviceHost {
+          name = "wireguard-proxy";
+          namespace = vars.namespaces.wireguard;
+        }
+      } answer auto";
     }
   ];
 }

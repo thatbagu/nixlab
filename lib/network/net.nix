@@ -81,11 +81,21 @@ rec {
   # inDomain "example.org" "app.example.org" -> true.
   inDomain = domain: host: host == domain || lib.hasSuffix ".${domain}" host;
 
-  # An in-cluster Service's URL, Kubernetes' own DNS name
-  # ("http://<name>.<namespace>.svc.cluster.local"): `port` only when the
-  # Service's isn't the URL's default (80, http); `path` appended as given
-  # (its own leading "/"). Hand-assembled in several call sites still
-  # (not migrated here); new ones should build their URL with this instead.
+  # The cluster's own internal domain, every Service's DNS name under it:
+  # the one place nixlab names it (tests/unit/repo.nix's no-hand-built-
+  # service-urls checks every other .nix file leaves it to this one).
+  clusterDomain = "cluster.local";
+
+  # An in-cluster Service's own DNS name, Kubernetes' own
+  # ("<name>.<namespace>.svc.cluster.local"), without a scheme: for
+  # addresses that aren't a URL (a CoreDNS rewrite target, HAProxy's
+  # backend server line, ...).
+  serviceHost = { name, namespace }: "${name}.${namespace}.svc.${clusterDomain}";
+
+  # An in-cluster Service's URL ("http://<name>.<namespace>.svc.cluster.local"):
+  # `port` only when the Service's isn't the URL's default (80, http);
+  # `path` appended as given (its own leading "/"). Every call site builds
+  # its URL with this instead of hand-assembling one.
   serviceUrl =
     {
       name,
@@ -93,7 +103,7 @@ rec {
       port ? null,
       path ? "",
     }:
-    "http://${name}.${namespace}.svc.cluster.local${
+    "http://${serviceHost { inherit name namespace; }}${
       lib.optionalString (port != null) ":${toString port}"
     }${path}";
 }

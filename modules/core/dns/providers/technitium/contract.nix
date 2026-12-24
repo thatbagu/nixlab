@@ -72,7 +72,7 @@ rec {
   # same call as AdGuard's and Blocky's lack of one).
   none = {
     recordsFromRoutes = false;
-    externalDns = _: null;
+    externalDns = _: _: null;
     recordsCleanup = _: null;
     metrics = null;
   };

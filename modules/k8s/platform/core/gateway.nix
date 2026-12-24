@@ -45,6 +45,7 @@ let
   shared = nixlab.core.gateway.for {
     derived = vars;
     nixidy = config;
+    inherit (nixlab) net;
   };
   tls = shared.tls.enable;
   lanRoutes = lib.filter (r: r.exposure == "lan") shared.routes;

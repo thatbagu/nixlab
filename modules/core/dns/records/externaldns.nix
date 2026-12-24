@@ -16,7 +16,11 @@ let
     nixidy = config;
   };
   # (From the settings alone: it names an app.)
-  lab = (nixlab.core.dns.of vars).externalDns;
+  lab =
+    (nixlab.core.dns.of {
+      derived = vars;
+      inherit (nixlab) net;
+    }).externalDns;
 
   commonServiceAccountConfig = {
     create = true;
