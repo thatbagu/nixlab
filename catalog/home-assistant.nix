@@ -132,6 +132,15 @@ in
       ];
     };
   volumes.var-lib-hass = configVolume;
+  # tests/generate/catalog.nix's own generic VM test packs this entry by
+  # its declared volume alone (5Gi: too small to say much), nothing like
+  # its real cost: found testing it, sharing a bucket's four cores with
+  # other entries, its own startup (a sizeable Python import, its
+  # frontend assets) contended for them badly enough that a neighbour's
+  # own health check timed out, long before either was actually
+  # unhealthy. Its own VM test instead (tests/vm/catalog-home-assistant.nix):
+  # up through the gateway, its onboarding API, and again after a restart.
+  tests.vmGeneric = false;
   # Both sides: the same port, the gateway's addresses trusted the same
   # way (httpConfig, reflected here through each side's own rendering),
   # and the port reached only through the gateway (natively the module
