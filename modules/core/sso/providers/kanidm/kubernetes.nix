@@ -167,8 +167,25 @@ let
     ];
   };
   tokensDir = "/tokens";
+  # kanidm-provision (below) writes this once that person exists - its
+  # own readiness marker for kanidm-set-passwords, which used to read a
+  # reset token from it directly; that token is fetched fresh now
+  # (adminTokenFile, below), because kanidm's own CLI
+  # (`person credential create-reset-token`) tries to render a QR code
+  # of the reset link unconditionally - ignoring --output json - and
+  # returns with nothing printed at all if that fails, leaving this file
+  # empty forever with no error anywhere to say why.
   tokenFile = id: "${tokensDir}/${id}";
   idmAdminPasswordFile = "${tokensDir}/.idm-admin-password";
+  # idm_admin's own session token (kanidm-provision, below, captures it
+  # right after logging in): kanidm-set-passwords has no `kanidm` CLI of
+  # its own (images."curl-jq") to log in with, so it reads this instead,
+  # to ask Kanidm's REST API directly for each person's reset-token
+  # intent (/v1/person/<id>/_credential/_update_intent/<ttl>) - the same
+  # endpoint the CLI's own create-reset-token calls internally
+  # (libs/client/src/lib.rs, idm_person_account_credential_update_intent),
+  # without its broken QR rendering.
+  adminTokenFile = "${tokensDir}/.idm-admin-token";
   # kanidm-set-passwords (below) writes this once every identity's
   # password has actually been committed - the VM test's own readiness
   # gate (a kubectl exec checking for it) before alice logs in: neither
@@ -341,11 +358,31 @@ in
             "-c"
             ''
               set -eu
+              # Fixed, not the image's own passwd/NSS fallback: this
+              # script's own later read of the CLI's session cache (its
+              # own tools/cli/src/cli/session.rs, under $HOME/.cache)
+              # must resolve to the exact same path the login just below
+              # wrote it to.
+              export HOME=/tmp
               pass=$(cat ${idmAdminPasswordFile})
               for _ in $(seq 1 60); do
                 KANIDM_PASSWORD="$pass" ${kanidmCli} login -D idm_admin && break
                 sleep 2
               done
+              # idm_admin's own session token, for kanidm-set-passwords
+              # (adminTokenFile, above) - grep/sed, not jq: unlike
+              # kanidm-set-passwords' own image (curl-jq), this one
+              # (kanidm-tools) is never guaranteed to have jq, only the
+              # shell this already runs under. A JWT's own shape (three
+              # base64url parts joined by literal dots) is distinctive
+              # enough among this cache file's few other, shorter values
+              # (the empty instance name, idm_admin's own spn).
+              admintoken=$(
+                grep -o '"[A-Za-z0-9_=-]\{10,\}\.[A-Za-z0-9_=-]\{10,\}\.[A-Za-z0-9_=-]\{10,\}"' "$HOME/.cache/kanidm_tokens" \
+                  | head -1 | tr -d '"'
+              )
+              [ -n "$admintoken" ] || { echo "could not read idm_admin's own session token" >&2; exit 1; }
+              printf '%s' "$admintoken" > ${adminTokenFile}
               # Kanidm's own built-in idm_all_persons carries
               # credential_type_minimum=mfa by default (server/lib/src/
               # migration_data/*/groups.rs, "MFA By Default") - every
@@ -369,8 +406,7 @@ in
                 if ${kanidmCli} person get ${lib.escapeShellArg id} --output json 2>&1 | grep -q 'No matching entries'; then
                   ${kanidmCli} person create ${lib.escapeShellArg id} ${lib.escapeShellArg id}
                 fi
-                ${kanidmCli} person credential create-reset-token ${lib.escapeShellArg id} --ttl 600 \
-                  | sed -n 's/.*use-reset-token //p' | tr -d '[:space:]' > ${tokenFile id}
+                printf ready > ${tokenFile id}
               '') identities}
               ${lib.concatMapStrings (
                 id:
@@ -434,15 +470,20 @@ in
             "-c"
             ''
               set -eu
+              for _ in $(seq 1 60); do [ -s ${adminTokenFile} ] && break; sleep 2; done
+              admintoken=$(cat ${adminTokenFile})
               ${lib.concatMapStrings (id: ''
                 for _ in $(seq 1 120); do [ -s ${tokenFile id} ] && break; sleep 2; done
-                token=$(cat ${tokenFile id})
-                intent=$(jq -n --arg t "$token" '$t')
                 # --max-time: a hung kanidmd (nothing in this script's own
                 # output would otherwise say why) exits this container
                 # instead - Kubernetes' own restartPolicy Always retries
                 # it, bounded, instead of this sidecar sitting unReady
-                # forever with no signal.
+                # forever with no signal. idm_admin's own token
+                # (adminTokenFile, above), not the CLI's broken
+                # create-reset-token: the same REST endpoint it calls
+                # internally (libs/client/src/lib.rs), directly.
+                token=$(curl -sS -f --max-time 15 --cacert ${tlsDir}/ca.crt -H "Authorization: Bearer $admintoken" ${cli}/v1/person/${id}/_credential/_update_intent/600 | jq -r '.token')
+                intent=$(jq -n --arg t "$token" '$t')
                 resp=$(curl -sS -f --max-time 15 --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
                 session=$(echo "$resp" | jq -c '.[0]')
                 body=$(jq -n --arg pw "$PASSWORD_${envName id}" --argjson st "$session" '[{"password": $pw}, $st]')

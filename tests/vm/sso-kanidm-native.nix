@@ -35,6 +35,14 @@ let
     challenge=$(printf "$esc" | base64 | tr '+/' '-_' | tr -d '=\n')
   '';
   authJar = "/tmp/jar";
+  # alice's own raw token (login' writes it below): server/core/src/
+  # https/oauth2.rs's own routes (authorise, its permit, /oauth2/token)
+  # extract identity through AuthorisationHeaders, never
+  # VerifiedClientInformation - the Authorization header only, no cookie
+  # fallback (unlike /v1/person/*/_credential/_update, the last subtest
+  # below) - so the OIDC subtest sends this as one instead of the cookie
+  # jar it can't use there.
+  authToken = "/tmp/alice-token";
   # /v1/auth's stepped login (Init2/Begin/Cred) is browser-internal and
   # unsupported for a direct client (kanidm/kanidm#3672, #4195 - its
   # maintainers point at the CLI or OAuth2 instead): alice's own login
@@ -45,14 +53,14 @@ let
   tokenCache = "$HOME/.cache/kanidm_tokens";
   # `kanidm login` never touches ${authJar} (its own session is a bearer
   # token, cached at ${tokenCache} - tools/cli/src/cli/session.rs, keyed
-  # by alice's spn): the OIDC and second-factor subtests below still
-  # want her session in that cookie jar, unchanged, so this bridges the
-  # one token `login` just cached into it as Kanidm's own "bearer"
-  # cookie (proto/src/internal/mod.rs' COOKIE_BEARER_TOKEN - the same
-  # cookie /v1/auth's own "issue":"cookie" would have set on success;
-  # server/core/src/https/extractors/mod.rs's ClientAuthInfo accepts
-  # either it or an Authorization header, so this is as supported as the
-  # header the CLI itself sends).
+  # by alice's spn): the second-factor subtest below still wants her
+  # session in that cookie jar, unchanged, so this bridges the one token
+  # `login` just cached into it as Kanidm's own "bearer" cookie (proto/
+  # src/internal/mod.rs' COOKIE_BEARER_TOKEN - the same cookie /v1/auth's
+  # own "issue":"cookie" would have set on success; server/core/src/
+  # https/extractors/mod.rs's ClientAuthInfo accepts either it or an
+  # Authorization header there), and separately into ${authToken} (the
+  # raw value, for the OIDC subtest's own header, above).
   login' = ''
     set -e
     pass=$(cat /run/secrets/nixlab-kanidm-password-alice)
@@ -62,6 +70,7 @@ let
     token=$(jq -r '.instances[""].tokens | to_entries[0].value' ${tokenCache})
     [ -n "$token" ] && [ "$token" != null ]
     printf '%s\tFALSE\t/\tTRUE\t4102444800\tbearer\t%s\n' "${authHost}" "$token" > "${authJar}"
+    printf '%s' "$token" > ${authToken}
   '';
 
   lab = mkVmLab {
@@ -161,12 +170,13 @@ mkVmTest {
           desc = "the public client (vm-test) gets an authorization code, with alice's session - permitting the one-time consent prompt first";
           succeed = ''
             ${pkce}
+            bearer="Authorization: Bearer $(cat ${authToken})"
             url="https://${authHost}/oauth2/authorise?client_id=vm-test&redirect_uri=http%3A%2F%2Flocalhost%2Fcallback&response_type=code&scope=openid+profile+email&state=vmteststate&code_challenge=$challenge&code_challenge_method=S256"
-            resp=$(${curl "-b ${authJar} -c ${authJar} -o /tmp/authresp.json -w '%{redirect_url}'"} "$url")
+            resp=$(${curl "-H \"$bearer\" -o /tmp/authresp.json -w '%{redirect_url}'"} "$url")
             if [ -z "$resp" ]; then
               token=$(jq -r '.ConsentRequested.consent_token // empty' /tmp/authresp.json)
               [ -n "$token" ] || { echo "no redirect and no consent token" >&2; cat /tmp/authresp.json >&2; exit 1; }
-              resp=$(${curl "-b ${authJar} -c ${authJar} -o /dev/null -w '%{redirect_url}'"} "https://${authHost}/oauth2/authorise/permit?token=$token")
+              resp=$(${curl "-H \"$bearer\" -o /dev/null -w '%{redirect_url}'"} "https://${authHost}/oauth2/authorise/permit?token=$token")
             fi
             code=$(echo "$resp" | sed -n 's/.*[?&]code=\([^&]*\).*/\1/p')
             [ -n "$code" ] || { echo "no authorization code (redirect: $resp)" >&2; exit 1; }
