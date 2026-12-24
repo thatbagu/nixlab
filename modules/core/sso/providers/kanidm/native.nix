@@ -308,12 +308,15 @@ in
           token=$(${kanidmCli} person credential create-reset-token ${lib.escapeShellArg id} --ttl 600 \
             | sed -n 's/.*use-reset-token //p' | tr -d '[:space:]')
           intent=$(jq -n --arg t "$token" '$t')
-          resp=$(curl -sS -f --cacert ${tlsDir}/cert.pem -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
+          # --max-time: a hung kanidmd fails this unit instead of it
+          # sitting "activating" forever with no signal - the same
+          # reasoning as -f, above.
+          resp=$(curl -sS -f --max-time 15 --cacert ${tlsDir}/cert.pem -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
           session=$(echo "$resp" | jq -c '.[0]')
           newpass=$(cat ${config.sops.secrets.${passwordSecret id}.path})
           body=$(jq -n --arg pw "$newpass" --argjson st "$session" '[{"password": $pw}, $st]')
-          curl -sS -f --cacert ${tlsDir}/cert.pem -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update >/dev/null
-          curl -sS -f --cacert ${tlsDir}/cert.pem -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit >/dev/null
+          curl -sS -f --max-time 15 --cacert ${tlsDir}/cert.pem -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update >/dev/null
+          curl -sS -f --max-time 15 --cacert ${tlsDir}/cert.pem -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit >/dev/null
         '') identities}
         ${lib.concatMapStrings (
           id:

@@ -169,7 +169,11 @@ mkVmTest {
         {
           desc = "kanidm-set-passwords has finished giving every identity its password - its own completion marker (neither sidecar's container ever exits: restartPolicy Always, like kanidmd's own), not alice's login retrying until it happens to be done";
           waitUntil = "${k} -n kanidm exec deploy/kanidm -c kanidm-set-passwords -- test -s /tokens/.provisioned";
-          timeout = 120;
+          # The gateway bring-up just above already took up to five
+          # minutes on a contended runner (its own subtest timeout, 900):
+          # a bound well past that, not the previous subtest's own retry
+          # standing in for one.
+          timeout = 300;
         }
         {
           desc = "`kanidm login`, not a zero-click VPN vouching: a real password, her account already given it (kanidm-set-passwords, above)";

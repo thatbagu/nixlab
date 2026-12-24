@@ -438,11 +438,16 @@ in
                 for _ in $(seq 1 120); do [ -s ${tokenFile id} ] && break; sleep 2; done
                 token=$(cat ${tokenFile id})
                 intent=$(jq -n --arg t "$token" '$t')
-                resp=$(curl -sS -f --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
+                # --max-time: a hung kanidmd (nothing in this script's own
+                # output would otherwise say why) exits this container
+                # instead - Kubernetes' own restartPolicy Always retries
+                # it, bounded, instead of this sidecar sitting unReady
+                # forever with no signal.
+                resp=$(curl -sS -f --max-time 15 --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
                 session=$(echo "$resp" | jq -c '.[0]')
                 body=$(jq -n --arg pw "$PASSWORD_${envName id}" --argjson st "$session" '[{"password": $pw}, $st]')
-                curl -sS -f --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update >/dev/null
-                curl -sS -f --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit >/dev/null
+                curl -sS -f --max-time 15 --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update >/dev/null
+                curl -sS -f --max-time 15 --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit >/dev/null
               '') identities}
               touch ${provisionedMarker}
               sleep infinity
