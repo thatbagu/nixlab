@@ -62,6 +62,19 @@ in
         };
       };
     };
+    # Its module's own preStart (symlinking configuration.yaml) runs as its
+    # static user, "hass" (services.home-assistant's own, not a
+    # DynamicUser: lib/native-state.nix's own remapping doesn't apply to
+    # it, unlike e.g. catalog/uptime-kuma.nix's). nixlab's own persisted
+    # directory is made root's (impermanence's default, found testing this
+    # entry: its preStart's "ln" then refuses, "Permission denied"), so
+    # it's handed to "hass" here, the same way every start.
+    extra =
+      _:
+      { config, lib, ... }:
+      lib.mkIf config.services.home-assistant.enable {
+        systemd.tmpfiles.rules = [ "d ${configVolume.native} 0750 hass hass -" ];
+      };
   };
   # Local device discovery (mDNS/SSDP for casting and smart-home devices,
   # Bluetooth, a USB Zigbee/Z-Wave stick) wants the host's own network and
