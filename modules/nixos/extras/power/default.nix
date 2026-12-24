@@ -74,7 +74,10 @@ in
         };
       };
       # The other nodes watch it from the LAN (NUT's port; it needs the password).
-      networking.firewall.extraInputRules = ''
+      # lib.mkOrder (nixlab.order.extras + 1): explicit merge order
+      # (lib/helpers/order.nix) for extraInputRules, written from several
+      # files; this one runs first.
+      networking.firewall.extraInputRules = lib.mkOrder (nixlab.order.extras + 1) ''
         ip saddr ${vars.lan.subnet} tcp dport 3493 accept
       '';
     })

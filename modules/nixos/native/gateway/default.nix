@@ -378,9 +378,14 @@ in
     ];
     # vpn apps: every VPN peer reaches them at this machine's VPN address
     # (Caddy decides who gets in).
-    networking.firewall.extraInputRules = lib.mkIf (vpnRoutes != [ ]) ''
-      iifname "wg0" ip daddr ${vpnIp} tcp dport { 80, 443 } accept
-    '';
+    # lib.mkOrder (nixlab.order.native + 3): explicit merge order
+    # (lib/helpers/order.nix) for extraInputRules, written from several
+    # files; this one runs after native/vpn's.
+    networking.firewall.extraInputRules = lib.mkIf (vpnRoutes != [ ]) (
+      lib.mkOrder (nixlab.order.native + 3) ''
+        iifname "wg0" ip daddr ${vpnIp} tcp dport { 80, 443 } accept
+      ''
+    );
     # Caddy's state (its internal CA, certificates) and ACME's, across reboots.
     environment.persistence."/persist".directories = [
       "/var/lib/caddy"

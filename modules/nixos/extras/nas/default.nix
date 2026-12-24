@@ -244,7 +244,10 @@ in
     };
 
     # SMB, Windows discovery and NFS, from the LAN only.
-    networking.firewall.extraInputRules = ''
+    # lib.mkOrder (nixlab.order.extras + 2): explicit merge order
+    # (lib/helpers/order.nix) for extraInputRules, written from several
+    # files; this one runs after extras/power's.
+    networking.firewall.extraInputRules = lib.mkOrder (nixlab.order.extras + 2) ''
       ip saddr ${lan} tcp dport { 139, 445, 2049, 5357 } accept
       ip saddr ${lan} udp dport { 137, 138, 3702 } accept
     '';

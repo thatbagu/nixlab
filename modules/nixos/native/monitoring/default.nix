@@ -62,11 +62,16 @@ in
         # node-exporter and the SMART exporter, scraped by the monitoring
         # node only: from its address, or the LAN when it has none (found by
         # mDNS).
-        networking.firewall.extraInputRules = lib.mkIf (!here && monitor.node != null) ''
-          ip saddr ${if monitor.address != null then monitor.address else userVars.lan.subnet} tcp dport { ${
-            lib.concatMapStringsSep ", " (e: toString e.port) (lib.attrValues exporters)
-          } } accept
-        '';
+        # lib.mkOrder (nixlab.order.native + 1): explicit merge order
+        # (lib/helpers/order.nix) for extraInputRules, written from several
+        # files; this one runs first among native/*'s.
+        networking.firewall.extraInputRules = lib.mkIf (!here && monitor.node != null) (
+          lib.mkOrder (nixlab.order.native + 1) ''
+            ip saddr ${if monitor.address != null then monitor.address else userVars.lan.subnet} tcp dport { ${
+              lib.concatMapStringsSep ", " (e: toString e.port) (lib.attrValues exporters)
+            } } accept
+          ''
+        );
       }
       (lib.mkIf here {
         services.prometheus = {

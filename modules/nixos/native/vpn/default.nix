@@ -115,7 +115,10 @@ in
     networking.firewall.interfaces.wg0.allowedUDPPorts = [ 53 ];
     # Pings from VPN clients (nodes don't answer them on the LAN): to check
     # a tunnel is up.
-    networking.firewall.extraInputRules = ''
+    # lib.mkOrder (nixlab.order.native + 2): explicit merge order
+    # (lib/helpers/order.nix) for extraInputRules, written from several
+    # files; this one runs after native/monitoring's.
+    networking.firewall.extraInputRules = lib.mkOrder (nixlab.order.native + 2) ''
       iifname "wg0" icmp type echo-request accept
       ${gatewayRules}
     '';

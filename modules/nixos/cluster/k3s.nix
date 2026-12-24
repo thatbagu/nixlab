@@ -152,24 +152,29 @@ in
       # k3s starting without its state (a reinstall, a role switched in place,
       # another cluster): the old cluster's pod network leftovers would give
       # the first pods addresses from its subnet, which nothing routes.
-      preStart = ''
-        # (agent/containerd: k3s makes it; agent/ itself exists anyway, from
-        # the kubelet drop-in's tmpfiles rule below.)
-        if [ ! -d /var/lib/rancher/k3s/agent/containerd ]; then
-          rm -rf /run/flannel /var/lib/cni
-        fi
-      ''
-      + optionalString (nodeAddress != null) ''
-        # Pod traffic between nodes on the interface with the node's address,
-        # not the default route's (a second network: Wi-Fi, a VPN, a VM's NAT).
-        iface=$(${pkgs.iproute2}/bin/ip -o -4 addr show | ${pkgs.gawk}/bin/awk -v a=${escapeShellArg nodeAddress} '{ split($4, p, "/"); if (p[1] == a) { print $2; exit } }')
-        mkdir -p /etc/rancher/k3s/config.yaml.d
-        if [ -n "$iface" ]; then
-          echo "flannel-iface: $iface" > /etc/rancher/k3s/config.yaml.d/50-nixlab-flannel.yaml
-        else
-          rm -f /etc/rancher/k3s/config.yaml.d/50-nixlab-flannel.yaml
-        fi
-      '';
+      # lib.mkOrder (nixlab.order.cluster + 1): explicit merge order
+      # (lib/helpers/order.nix) for systemd.services.k3s.preStart, written
+      # from this file and backup-safety.nix; this one runs first.
+      preStart = mkOrder (nixlab.order.cluster + 1) (
+        ''
+          # (agent/containerd: k3s makes it; agent/ itself exists anyway, from
+          # the kubelet drop-in's tmpfiles rule below.)
+          if [ ! -d /var/lib/rancher/k3s/agent/containerd ]; then
+            rm -rf /run/flannel /var/lib/cni
+          fi
+        ''
+        + optionalString (nodeAddress != null) ''
+          # Pod traffic between nodes on the interface with the node's address,
+          # not the default route's (a second network: Wi-Fi, a VPN, a VM's NAT).
+          iface=$(${pkgs.iproute2}/bin/ip -o -4 addr show | ${pkgs.gawk}/bin/awk -v a=${escapeShellArg nodeAddress} '{ split($4, p, "/"); if (p[1] == a) { print $2; exit } }')
+          mkdir -p /etc/rancher/k3s/config.yaml.d
+          if [ -n "$iface" ]; then
+            echo "flannel-iface: $iface" > /etc/rancher/k3s/config.yaml.d/50-nixlab-flannel.yaml
+          else
+            rm -f /etc/rancher/k3s/config.yaml.d/50-nixlab-flannel.yaml
+          fi
+        ''
+      );
     };
 
     # k3s.stableNodePasswords: a worker presents the k3s token as its node
@@ -226,6 +231,9 @@ in
           to = 32767;
         }
       ];
+      # lib.mkOrder nixlab.order.cluster: explicit merge order
+      # (lib/helpers/order.nix) for extraInputRules, written from several
+      # files.
       extraInputRules =
         let
           from = proto: ports: ''
@@ -234,7 +242,7 @@ in
             } } accept
           '';
         in
-        mkIf lanOnly (from "tcp" clusterTcp + from "udp" clusterUdp);
+        mkIf lanOnly (mkOrder nixlab.order.cluster (from "tcp" clusterTcp + from "udp" clusterUdp));
       inherit (network.firewall) trustedInterfaces;
       # Strict reverse-path filtering drops asymmetric overlay/LB traffic.
       checkReversePath = network.firewall.checkReversePath or "loose";

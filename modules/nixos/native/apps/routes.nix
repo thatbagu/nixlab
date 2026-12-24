@@ -7,6 +7,7 @@
 # A plain value (not a NixOS module/import): see ./assertions.nix for why.
 args@{
   lib,
+  nixlab,
   userVars,
   derived,
   ...
@@ -25,11 +26,17 @@ in
 lib.mkIf (mine != [ ]) {
   # Without Kubernetes the gateway is Caddy on its node (gateway.node):
   # an app on another node accepts its port from that address only.
+  # lib.mkOrder (nixlab.order.native + 4): explicit merge order
+  # (lib/helpers/order.nix) for extraInputRules, written from several
+  # files; this one runs last among native/*'s (the relative order between
+  # the two branches below is already explicit: they're one `mkMerge`).
   networking.firewall.extraInputRules = lib.mkMerge [
     (lib.mkIf (!userVars.kubernetes.enable && gatewayAddress != null && gatewayAddress != thisAddress) (
-      lib.concatMapStrings (a: ''
-        ip saddr ${gatewayAddress} tcp dport ${toString a.port} accept
-      '') (lib.filter (a: a.host != null) mine)
+      lib.mkOrder (nixlab.order.native + 4) (
+        lib.concatMapStrings (a: ''
+          ip saddr ${gatewayAddress} tcp dport ${toString a.port} accept
+        '') (lib.filter (a: a.host != null) mine)
+      )
     ))
     # With Kubernetes, the gateway's pods reach a NixOS-module app's port:
     # from this node over the pod network (trusted), but from another
@@ -38,9 +45,11 @@ lib.mkIf (mine != [ ]) {
     # can't be listed: give every node its address.) A container's
     # published port is forward's (below).
     (lib.mkIf (userVars.kubernetes.enable && nodeAddresses != [ ]) (
-      lib.concatMapStrings (a: ''
-        ip saddr { ${lib.concatStringsSep ", " nodeAddresses} } tcp dport ${toString a.port} accept
-      '') (lib.filter (a: a.nixos != null) mine)
+      lib.mkOrder (nixlab.order.native + 4) (
+        lib.concatMapStrings (a: ''
+          ip saddr { ${lib.concatStringsSep ", " nodeAddresses} } tcp dport ${toString a.port} accept
+        '') (lib.filter (a: a.nixos != null) mine)
+      )
     ))
   ];
   # Podman forwards a container's published port (DNAT) on every
