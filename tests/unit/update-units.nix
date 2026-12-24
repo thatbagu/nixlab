@@ -72,6 +72,7 @@ let
               follows = "image";
             };
           }
+          ++ units.majorPinRules { inherit decisions; }
           ++ units.digestRules
         )
       );
