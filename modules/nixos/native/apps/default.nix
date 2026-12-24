@@ -39,6 +39,10 @@
 # a later refactor moves this module.
 args@{
   lib,
+  # Not used directly here: common.nix (every sibling below, through its own
+  # `args`) still needs it for nativeState, nodes, handover and cron, so
+  # this file must still receive and forward it.
+  nixlab,
   config,
   pkgs,
   hostname,
