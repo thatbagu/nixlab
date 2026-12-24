@@ -95,6 +95,7 @@ homepage.
 | App | Homepage |
 |---|---|
 | `forgejo` | <https://forgejo.org> |
+| `home-assistant` | <https://www.home-assistant.io> |
 | `immich` | <https://immich.app> |
 | `jellyfin` | <https://jellyfin.org> |
 | `nextcloud` | <https://nextcloud.com> |

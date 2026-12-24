@@ -25,6 +25,18 @@
       matchUpdateTypes: ["minor", "patch"],
     },
     {
+      groupName: "catalog/home-assistant",
+      groupSlug: "catalog-home-assistant",
+      matchDepNames: ["ghcr.io/home-assistant/home-assistant"],
+    },
+    {
+      groupName: "catalog/home-assistant new versions",
+      groupSlug: "catalog-home-assistant-new-versions",
+      matchDatasources: ["docker"],
+      matchDepNames: ["ghcr.io/home-assistant/home-assistant"],
+      matchUpdateTypes: ["minor", "patch"],
+    },
+    {
       groupName: "catalog/immich",
       groupSlug: "catalog-immich",
       matchDepNames: ["ghcr.io/immich-app/immich-machine-learning", "ghcr.io/immich-app/immich-server", "ghcr.io/immich-app/postgres", "immich"],
@@ -330,7 +342,7 @@
       matchUpdateTypes: ["minor", "patch"],
     },
     {
-      matchDepNames: ["code.forgejo.org/forgejo/forgejo", "docker.io/library/nextcloud", "docker.io/vaultwarden/server", "ghcr.io/immich-app/immich-server"],
+      matchDepNames: ["code.forgejo.org/forgejo/forgejo", "docker.io/library/nextcloud", "docker.io/vaultwarden/server", "ghcr.io/home-assistant/home-assistant", "ghcr.io/immich-app/immich-server"],
       matchUpdateTypes: ["major", "minor", "patch"],
       enabled: false,
     },

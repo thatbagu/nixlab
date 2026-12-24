@@ -8,6 +8,7 @@ Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the sam
 
 ### New
 - **Immich in the catalog** (`apps.immich.enable = true`): back up and browse your photos and videos, with face recognition and search, natively (nixpkgs' module, PostgreSQL with the VectorChord vector extension) and on Kubernetes (its official images and the official `immich-app/immich-charts` chart, with its own PostgreSQL and the chart's own Valkey).
+- **Home Assistant in the catalog** (`apps.home-assistant.enable = true`): your smart home's dashboard and automations, natively (nixpkgs' module) or on Kubernetes (its official image directly: no maintained Helm chart exists). Both sides write the same `default_config` and trust the gateway's own address for `X-Forwarded-For`, which it otherwise refuses.
 - **Authelia, a second single sign-on provider (`sso.provider = "authelia"`)**: its own login, with a password of your own and a second factor (TOTP or WebAuthn/passkeys), instead of Dex's zero-click vouching over the VPN. Unlike Dex, it runs natively too (`kubernetes.enable = false`), and its own forward-auth endpoint protects `apps.<name>.auth` apps directly, instead of the generic oauth2-proxy. Accounts are the same VPN users Dex would vouch for (`wireguardUsers`), each with a generated password (`nixlab secrets sync`); OIDC clients are the same list every provider reads. See [Single Sign-On](docs/sso.md).
 
 ### Docs
