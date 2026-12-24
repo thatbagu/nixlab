@@ -79,7 +79,11 @@ let
   # from 1.9 on - domain rename (below) never takes it.
   kanidmdScripting = "${kanidmd} scripting";
   cli = "https://127.0.0.1:${toString port}";
-  kanidmCli = "${package}/bin/kanidm --url ${cli} --accept-invalid-certs --skip-hostname-verification";
+  # Its own self-generated certificate's CA (kanidm-tls-cert's own, below:
+  # a self-signed one is its own trust anchor) - that cert's SAN includes
+  # 127.0.0.1 too, so this verifies properly instead of skipping
+  # hostname/certificate checks (kanidm/tools' own --ca, KANIDM_CA_PATH).
+  kanidmCli = "${package}/bin/kanidm --url ${cli} --ca ${tlsDir}/cert.pem";
 
   identities = lib.unique (
     lib.mapAttrsToList (n: u: derived.sso.identityOf n u) (
@@ -145,7 +149,7 @@ in
         mkdir -p ${tlsDir}
         if [ ! -s ${tlsDir}/cert.pem ]; then
           ${lib.getExe' pkgs.openssl "openssl"} req -x509 -newkey rsa:2048 -nodes -days 3650 \
-            -subj "/CN=${host}" -addext "subjectAltName=DNS:${host}" \
+            -subj "/CN=${host}" -addext "subjectAltName=DNS:${host},IP:127.0.0.1" \
             -keyout ${tlsDir}/key.pem -out ${tlsDir}/cert.pem
         fi
       '';
@@ -285,12 +289,12 @@ in
           token=$(${kanidmCli} person credential create-reset-token ${lib.escapeShellArg id} --ttl 600 \
             | sed -n 's/.*use-reset-token //p' | tr -d '[:space:]')
           intent=$(jq -n --arg t "$token" '$t')
-          resp=$(curl -sk -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
+          resp=$(curl -sS --cacert ${tlsDir}/cert.pem -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
           session=$(echo "$resp" | jq -c '.[0]')
           newpass=$(cat ${config.sops.secrets.${passwordSecret id}.path})
           body=$(jq -n --arg pw "$newpass" --argjson st "$session" '[{"password": $pw}, $st]')
-          curl -sk -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update >/dev/null
-          curl -sk -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit >/dev/null
+          curl -sS --cacert ${tlsDir}/cert.pem -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update >/dev/null
+          curl -sS --cacert ${tlsDir}/cert.pem -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit >/dev/null
         '') identities}
         ${lib.concatMapStrings (
           id:

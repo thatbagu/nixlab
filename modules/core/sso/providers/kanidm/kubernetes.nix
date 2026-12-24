@@ -106,11 +106,13 @@ let
   serverConfig = "${configDir}/server.toml";
   tlsDir = "/tls";
   cli = "https://127.0.0.1:${toString port}";
-  # Every `kanidm` call below is the same four flags: its own URL (this
+  # Every `kanidm` call below is the same two flags: its own URL (this
   # pod, never the public one - it's reached before the route exists) and
-  # accepting its certificate without question (cert-manager's own,
-  # unverified for the same reason Caddy's reverse_proxy is, above).
-  kanidmCli = "kanidm --url ${cli} --accept-invalid-certs --skip-hostname-verification";
+  # its own certificate's CA (cert-manager's: the Certificate below asks
+  # for 127.0.0.1 as a SAN too, so this verifies properly instead of
+  # skipping hostname/certificate checks - kanidm/tools' own --ca,
+  # KANIDM_CA_PATH).
+  kanidmCli = "kanidm --url ${cli} --ca ${tlsDir}/ca.crt";
 
   # Its static configuration: no secret in it (the certificate is a
   # mounted file, read by its path; nothing else here is sensitive) - a
@@ -285,8 +287,17 @@ in
           ];
           inherit (kanidmdStep [ ]) volumeMounts;
           restartPolicy = "Always";
+          # Its own API, not just the port: a bare TCP accept doesn't mean
+          # kanidmd is actually answering HTTP yet (a client reaching it
+          # that early gets a 500, never its real 200 - its database isn't
+          # initialised either; the init containers after this one, which
+          # wait on this probe, would otherwise start against it too soon).
           startupProbe = {
-            tcpSocket.port = port;
+            httpGet = {
+              path = "/status";
+              port = port;
+              scheme = "HTTPS";
+            };
             periodSeconds = 2;
             failureThreshold = 60;
           };
@@ -310,6 +321,11 @@ in
             {
               name = "kanidm-tokens";
               mountPath = tokensDir;
+            }
+            {
+              name = "kanidm-tls";
+              mountPath = tlsDir;
+              readOnly = true;
             }
           ];
           command = [
@@ -379,6 +395,11 @@ in
               name = "kanidm-tokens";
               mountPath = tokensDir;
             }
+            {
+              name = "kanidm-tls";
+              mountPath = tlsDir;
+              readOnly = true;
+            }
           ];
           env = map (id: {
             name = "PASSWORD_${envName id}";
@@ -396,11 +417,11 @@ in
                 for _ in $(seq 1 120); do [ -s ${tokenFile id} ] && break; sleep 2; done
                 token=$(cat ${tokenFile id})
                 intent=$(jq -n --arg t "$token" '$t')
-                resp=$(curl -sk -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
+                resp=$(curl -sS --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
                 session=$(echo "$resp" | jq -c '.[0]')
                 body=$(jq -n --arg pw "$PASSWORD_${envName id}" --argjson st "$session" '[{"password": $pw}, $st]')
-                curl -sk -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update >/dev/null
-                curl -sk -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit >/dev/null
+                curl -sS --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update >/dev/null
+                curl -sS --cacert ${tlsDir}/ca.crt -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit >/dev/null
               '') identities}
               sleep infinity
             ''
@@ -454,6 +475,10 @@ in
               kind = "ClusterIssuer";
             };
             dnsNames = [ inClusterHost ];
+            # kanidmCli (above) reaches it at 127.0.0.1, not inClusterHost
+            # (it's reached before the route exists): a SAN for it too, so
+            # hostname verification passes against that address.
+            ipAddresses = [ "127.0.0.1" ];
           };
         }
         # kanidm-capture-idm-admin-password (above) only ever execs into
