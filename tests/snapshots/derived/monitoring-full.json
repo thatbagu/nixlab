@@ -8,6 +8,7 @@
     "exposure": "lan",
     "host": "admin-login.yourdomain.example.com",
     "name": "admin-login",
+    "namespace": "admin-login",
     "sharedAdminIdentities": {}
   },
   "apiServer": null,
