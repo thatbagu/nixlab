@@ -66,11 +66,14 @@ let
   );
   passwordKey = id: "password-${id}";
 
-  # Every OIDC client (nixlab.sso.clients): Kanidm never reads an admin-
-  # supplied secret back (contract.nix), so every one is public here,
-  # whatever nixlab's own client asked for (c.public) - PKCE instead, the
-  # same flow the vm-test client already uses against Dex and Authelia.
+  # Every OIDC client (nixlab.sso.clients, keyed by id - never a plain
+  # list: Authelia's kubernetes.nix reads it the same way): Kanidm never
+  # reads an admin-supplied secret back (contract.nix), so every one is
+  # public here, whatever nixlab's own client asked for (its `public`) -
+  # PKCE instead, the same flow the vm-test client already uses against
+  # Dex and Authelia.
   clients = config.nixlab.sso.clients;
+  clientIds = lib.attrNames clients;
   originOf = c: lib.head (lib.splitString "/" (lib.head c.redirectURIs));
   localhostRedirect = c: lib.hasInfix "://localhost" (lib.head c.redirectURIs);
 
@@ -151,7 +154,7 @@ let
   # giving them a password, both need the live API, below.)
   recoverIdmAdmin = {
     name = "kanidm-recover-idm-admin";
-    image = (kanidmdStep [ ]).image;
+    inherit (kanidmdStep [ ]) image volumeMounts;
     args = kanidmdScripting ++ [
       "recover-account"
       "-c"
@@ -168,7 +171,6 @@ let
         };
       }
     ];
-    volumeMounts = (kanidmdStep [ ]).volumeMounts;
   };
   tokensDir = "/tokens";
   tokenFile = id: "${tokensDir}/${id}";
@@ -254,19 +256,25 @@ in
                 ${kanidmCli} person credential create-reset-token ${lib.escapeShellArg id} --ttl 600 \
                   | sed -n 's/.*use-reset-token //p' | tr -d '[:space:]' > ${tokenFile id}
               '') identities}
-              ${lib.concatMapStrings (c: ''
-                if ! ${kanidmCli} system oauth2 get ${lib.escapeShellArg c.id} --output json >/dev/null 2>&1; then
-                  ${kanidmCli} system oauth2 create-public ${lib.escapeShellArg c.id} ${lib.escapeShellArg c.name} \
-                    ${lib.escapeShellArg (originOf c)}
-                  ${lib.concatMapStrings (uri: ''
-                    ${kanidmCli} system oauth2 add-origin ${lib.escapeShellArg c.id} ${lib.escapeShellArg uri}
-                  '') c.redirectURIs}
-                  ${lib.optionalString (localhostRedirect c) ''
-                    ${kanidmCli} system oauth2 enable-public-localhost ${lib.escapeShellArg c.id}
-                  ''}
-                  ${kanidmCli} system oauth2 update-scope-map ${lib.escapeShellArg c.id} idm_all_persons openid profile email
-                fi
-              '') (lib.attrValues clients)}
+              ${lib.concatMapStrings (
+                id:
+                let
+                  c = clients.${id};
+                in
+                ''
+                  if ! ${kanidmCli} system oauth2 get ${lib.escapeShellArg id} --output json >/dev/null 2>&1; then
+                    ${kanidmCli} system oauth2 create-public ${lib.escapeShellArg id} ${lib.escapeShellArg c.name} \
+                      ${lib.escapeShellArg (originOf c)}
+                    ${lib.concatMapStrings (uri: ''
+                      ${kanidmCli} system oauth2 add-origin ${lib.escapeShellArg id} ${lib.escapeShellArg uri}
+                    '') c.redirectURIs}
+                    ${lib.optionalString (localhostRedirect c) ''
+                      ${kanidmCli} system oauth2 enable-public-localhost ${lib.escapeShellArg id}
+                    ''}
+                    ${kanidmCli} system oauth2 update-scope-map ${lib.escapeShellArg id} idm_all_persons openid profile email
+                  fi
+                ''
+              ) clientIds}
               sleep infinity
             ''
           ];
@@ -379,7 +387,7 @@ in
             "-c"
             serverConfig
           ];
-          volumeMounts = (kanidmdStep [ ]).volumeMounts;
+          inherit (kanidmdStep [ ]) volumeMounts;
           resources = {
             requests = {
               cpu = "50m";

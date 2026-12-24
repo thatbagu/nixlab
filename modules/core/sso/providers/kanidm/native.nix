@@ -70,7 +70,10 @@ let
   );
   passwordSecret = id: "nixlab-kanidm-password-${lib.toLower id}";
 
+  # nixlab.sso.clients, keyed by id - never a plain list (the same as
+  # kubernetes.nix reads it).
   clients = nixidyEnv.config.nixlab.sso.clients;
+  clientIds = lib.attrNames clients;
   originOf = c: lib.head (lib.splitString "/" (lib.head c.redirectURIs));
   localhostRedirect = c: lib.hasInfix "://localhost" (lib.head c.redirectURIs);
 
@@ -188,19 +191,25 @@ in
           curl -sk -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update >/dev/null
           curl -sk -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit >/dev/null
         '') identities}
-        ${lib.concatMapStrings (c: ''
-          if ! ${kanidmCli} system oauth2 get ${lib.escapeShellArg c.id} --output json >/dev/null 2>&1; then
-            ${kanidmCli} system oauth2 create-public ${lib.escapeShellArg c.id} ${lib.escapeShellArg c.name} \
-              ${lib.escapeShellArg (originOf c)}
-            ${lib.concatMapStrings (uri: ''
-              ${kanidmCli} system oauth2 add-origin ${lib.escapeShellArg c.id} ${lib.escapeShellArg uri}
-            '') c.redirectURIs}
-            ${lib.optionalString (localhostRedirect c) ''
-              ${kanidmCli} system oauth2 enable-public-localhost ${lib.escapeShellArg c.id}
-            ''}
-            ${kanidmCli} system oauth2 update-scope-map ${lib.escapeShellArg c.id} idm_all_persons openid profile email
-          fi
-        '') (lib.attrValues clients)}
+        ${lib.concatMapStrings (
+          id:
+          let
+            c = clients.${id};
+          in
+          ''
+            if ! ${kanidmCli} system oauth2 get ${lib.escapeShellArg id} --output json >/dev/null 2>&1; then
+              ${kanidmCli} system oauth2 create-public ${lib.escapeShellArg id} ${lib.escapeShellArg c.name} \
+                ${lib.escapeShellArg (originOf c)}
+              ${lib.concatMapStrings (uri: ''
+                ${kanidmCli} system oauth2 add-origin ${lib.escapeShellArg id} ${lib.escapeShellArg uri}
+              '') c.redirectURIs}
+              ${lib.optionalString (localhostRedirect c) ''
+                ${kanidmCli} system oauth2 enable-public-localhost ${lib.escapeShellArg id}
+              ''}
+              ${kanidmCli} system oauth2 update-scope-map ${lib.escapeShellArg id} idm_all_persons openid profile email
+            fi
+          ''
+        ) clientIds}
       '';
     };
 
