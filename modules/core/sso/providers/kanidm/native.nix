@@ -150,6 +150,7 @@ in
         if [ ! -s ${tlsDir}/cert.pem ]; then
           ${lib.getExe' pkgs.openssl "openssl"} req -x509 -newkey rsa:2048 -nodes -days 3650 \
             -subj "/CN=${host}" -addext "subjectAltName=DNS:${host},IP:127.0.0.1" \
+            -addext "basicConstraints=critical,CA:FALSE" \
             -keyout ${tlsDir}/key.pem -out ${tlsDir}/cert.pem
         fi
       '';

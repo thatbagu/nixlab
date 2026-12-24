@@ -295,7 +295,7 @@ in
           startupProbe = {
             httpGet = {
               path = "/status";
-              port = port;
+              inherit port;
               scheme = "HTTPS";
             };
             periodSeconds = 2;
