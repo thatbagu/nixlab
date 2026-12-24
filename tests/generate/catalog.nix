@@ -35,14 +35,24 @@ let
   # from, so neither can ask a runner for more than it has.
   runner = {
     memoryMi = 16 * 1024;
+    # What a bucket's VM leaves the runner underneath it: the nix build
+    # driving the test, the test driver, and k3s loading its images all
+    # still run on the same runner, outside the VM. A bucket capped at
+    # the runner's whole memory (hostReserveMi = 0) starved that host
+    # instead of just failing its own test: seen in CI, the three buckets
+    # that reached the uncapped 16384Mi ceiling each either crashed after
+    # tens of minutes or never got their node to Ready, while the one
+    # bucket left under it (14336Mi) came up fine.
+    hostReserveMi = 4 * 1024;
     cores = 4;
   };
   # Each VM test's entries' combined weight (weightOf, below) stays at or
-  # under this: never more than a runner itself gives (its own VM asks
-  # for the same budget, floored for the platform around it: see
-  # vmCheckFor). Packing entries more tightly (fewer, heavier buckets)
-  # only matters up to that same ceiling.
-  capacityMi = runner.memoryMi;
+  # under this: the runner's own memory minus what it keeps for itself
+  # (runner.hostReserveMi), so a bucket's VM (vmCheckFor, below) never
+  # asks the runner for more than it can give while still running the
+  # build and the test driver around it. Packing entries more tightly
+  # (fewer, heavier buckets) only matters up to that same ceiling.
+  capacityMi = runner.memoryMi - runner.hostReserveMi;
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
   inherit (nixlabDeps) handover;
   nixlabLib = import ../../lib {
@@ -326,14 +336,15 @@ let
   # total (the bucket's own packed weight, weightOf summed): a floor for
   # the platform around every bucket (the gateway, cert-manager, the rest
   # of the cluster) plus what its members themselves declared, never past
-  # what the runner gives (a heavy entry alone, like Immich's declared
-  # library volume, gets the most a runner has rather than crashing k3s
-  # under 4096Mi for everyone: the bug this replaces, seen in CI before
-  # catalog/immich.nix's own vmGeneric opt-out).
+  # capacityMi (a heavy entry alone gets the most a runner can spare
+  # rather than starving the host around it: the bug this replaces, seen
+  # in CI; an entry too heavy even for that on its own, like Immich's
+  # declared library volume, opts out instead, catalog/immich.nix's own
+  # vmGeneric = false).
   vmCheckFor =
     members: total:
     let
-      vmMemoryMi = lib.min runner.memoryMi (4096 + total);
+      vmMemoryMi = lib.min capacityMi (4096 + total);
       labFor =
         runtime:
         mkVmLab {
