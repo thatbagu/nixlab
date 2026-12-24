@@ -23,6 +23,19 @@ let
   curl =
     extra:
     "curl -sS --max-time 10 --cacert ${rootCa} --resolve ${authHost}:443:127.0.0.1 --resolve ${app}:443:127.0.0.1 ${extra}";
+
+  # vm-test is a public client: Authelia (unlike Dex) refuses the
+  # authorization code flow for one without PKCE (authelia.com/
+  # configuration/identity-providers/openid-connect/clients/,
+  # pkce_challenge_method - enforced for every public client). $verifier:
+  # a random code_verifier (RFC 7636); $challenge: its S256
+  # code_challenge, in pure coreutils (no openssl in this image).
+  pkce = ''
+    verifier=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')
+    hex=$(printf '%s' "$verifier" | sha256sum | cut -d' ' -f1)
+    esc=$(printf '%s' "$hex" | sed 's/\(..\)/\\x\1/g')
+    challenge=$(printf "$esc" | base64 | tr '+/' '-_' | tr -d '=\n')
+  '';
   lab = mkVmLab {
     overrides = nativeSingle // {
       sso = {
@@ -110,8 +123,9 @@ mkVmTest {
         {
           desc = "the public client (vm-test) gets an authorization code, with alice's session";
           succeed = ''
+            ${pkce}
             code=""
-            url="https://${authHost}/api/oidc/authorization?client_id=vm-test&redirect_uri=http%3A%2F%2Flocalhost%2Fcallback&response_type=code&scope=openid+profile+email&state=vmteststate"
+            url="https://${authHost}/api/oidc/authorization?client_id=vm-test&redirect_uri=http%3A%2F%2Flocalhost%2Fcallback&response_type=code&scope=openid+profile+email&state=vmteststate&code_challenge=$challenge&code_challenge_method=S256"
             for _ in 1 2 3 4 5; do
               next=$(${curl "-b /tmp/jar -o /dev/null -w '%{redirect_url}'"} "$url")
               case "$next" in
@@ -121,7 +135,7 @@ mkVmTest {
               esac
             done
             [ -n "$code" ] || { echo "no authorization code" >&2; exit 1; }
-            token=$(${curl "-X POST -d client_id=vm-test -d grant_type=authorization_code -d code=$code -d redirect_uri=http://localhost/callback"} https://${authHost}/api/oidc/token | jq -r .id_token)
+            token=$(${curl "-X POST -d client_id=vm-test -d grant_type=authorization_code -d code=$code -d code_verifier=$verifier -d redirect_uri=http://localhost/callback"} https://${authHost}/api/oidc/token | jq -r .id_token)
             [ -n "$token" ] && [ "$token" != null ]
           '';
           timeout = 120;
