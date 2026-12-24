@@ -254,6 +254,9 @@ in
   # NixOS VM test: the platform on one machine (profile = "single"), and
   # what it uses (tests/vm/single.nix).
   vm-single = callTest ./single.nix { };
+  # NixOS VM test of the demo lab (sh nixlab.sh try), run through the real
+  # tour engine, scripted, chapters 1 and 3 (tests/vm/try-demo.nix).
+  vm-try-demo = callTest ./try-demo.nix { };
   # NixOS VM test: Blocky as the lab's DNS (dns.provider = "blocky"), on
   # Kubernetes (tests/vm/dns-blocky.nix) and natively
   # (tests/vm/dns-blocky-native.nix), and switching to it and back natively

@@ -186,6 +186,14 @@
               new
               check
               ;
+            # `sh nixlab.sh try` / `nix run .#try`: a whole lab, locally, no
+            # hardware, no GitHub, no disk wipe (docs: Try it;
+            # tools/install/try.nix).
+            try = import ./tools/install/try.nix {
+              inherit pkgs;
+              inherit (pkgs) lib;
+              inherit self;
+            };
           };
 
       # docs/options/: every vars.nix setting by topic, from modules/vars/options.nix.
