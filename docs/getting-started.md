@@ -11,6 +11,8 @@ Not sure yet whether you want one machine or several, Kubernetes or not, Cloudfl
 
 **Already running a homelab somewhere else?** Read [Moving to nixlab](./moving-to-nixlab.md) first: how to try it safely and bring your apps and data over. Coming from your own NixOS flake, see [Coming From Your Own Flake](./coming-from-nixos.md).
 
+**Want to try it before touching real hardware?** Boot nixlab's installer in any VM that supports UEFI (VirtualBox, Proxmox, virt-manager), or, once your lab's repo exists, run `nix run .#vm` to boot your first machine as a VM on your own computer: the same way you'd try a `docker compose` stack before deploying it. Nothing on real hardware changes until you point the installer at it. More in [Before you install](#before-you-install) below.
+
 ## Prerequisites
 
 - **A computer to run it from:** Linux or macOS (on Windows, WSL). You don't need Nix: `nixlab.sh` brings its own. It installs nothing system-wide and needs no root on your computer (on macOS, it runs in a small Linux VM instead). Installing a machine does need root on that machine: the installer runs as root there. If Nix is already installed, it's used.
