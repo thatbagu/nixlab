@@ -1,0 +1,6 @@
+kind: Under the hood
+body: |-
+  **The About page's scale facts (the latest release and its date, the last
+  commit, how many releases, how many contributors) are now generated at
+  site build time** (`tools/ci/build-site.sh`, from this checkout's own git
+  history), instead of hand-written numbers that could drift.

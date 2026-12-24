@@ -4,7 +4,7 @@ This page is for writing a catalog entry's data: what the app is, how it runs on
 
 ## Start with `nix run .#new`
 
-In nixlab's repository, `nix run .#new -- catalog-app <name>` (kebab-case) writes `catalog/<name>.nix` with every part below filled in, a stub for its image in `pins/default.nix`, its line in the CHANGELOG, and its place in the `vm-catalog-1` test.
+In nixlab's repository, `nix run .#new -- catalog-app <name>` (kebab-case) writes `catalog/<name>.nix` with every part below filled in, a stub for its image in `pins/default.nix`, its changie fragment (`.changes/unreleased/`), and its place in the `vm-catalog-1` test.
 
 Each decision it leaves to you is a `# TODO(new): <field>: ...` line. An image stub or a `"TODO"` in `meta` counts too. Until none is left, the build refuses the entry, naming each one: `catalog/<name>.nix: fill in port, meta.description, ...`.
 
