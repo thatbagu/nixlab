@@ -1,0 +1,168 @@
+# { lib, images, ... }: Home Assistant, natively (nixpkgs' own module) or
+# as its official image on Kubernetes (ghcr.io/home-assistant/home-assistant:
+# no maintained Helm chart exists, so it's run directly, the way
+# catalog/jellyfin.nix and catalog/vaultwarden.nix run theirs). Both sides
+# write the same configuration.yaml (httpConfig below): `default_config`
+# (what its own onboarding and first-run setup need) and the gateway's own
+# addresses, trusted for X-Forwarded-For (without it HA refuses every
+# request from a proxy it doesn't know: home-assistant.io/integrations/http).
+# Never what a user sets through its own UI (areas, automations,
+# dashboards: kept in its own storage, untouched).
+{ lib, images, ... }:
+
+let
+  port = 8123;
+  # Its data: everything under its config directory (configuration.yaml,
+  # its database, its own storage, custom_components). Natively nixpkgs'
+  # own default (services.home-assistant.configDir, "/var/lib/hass"); its
+  # image's own is "/config" (its documented volume).
+  configVolume = {
+    size = "5Gi";
+    native = "/var/lib/hass";
+    kubernetes = "/config";
+  };
+  # Both sides' configuration.yaml. Not a secret, and not something its own
+  # UI manages (areas, automations and dashboards live in its own
+  # storage), so it's written the same way on both sides, every start,
+  # over whatever was there before: an override instead
+  # (apps.home-assistant.native for NixOS settings; on Kubernetes, switch
+  # to its NixOS image for the same declarative config there).
+  httpConfig = app: {
+    use_x_forwarded_for = true;
+    trusted_proxies = app.proxies or [ ];
+  };
+in
+{
+  version.follows = "nixpkgs";
+  meta = {
+    category = "Home Automation";
+    title = "Home Assistant";
+    icon = "home-assistant";
+    description = "Your smart home's dashboard and automations. Finish its own setup (the \"owner\" account, your home's location) from its web page on first visit: nixlab only runs it.";
+    homepage = "https://www.home-assistant.io";
+    health = "/manifest.json";
+    exposure = "lan";
+    # No single sign-on: Home Assistant has no OpenID Connect provider of
+    # its own, so meta.sso stays unset (docs/catalog-entries.md).
+    #
+    # A login in front of it (apps.home-assistant.auth = true) works for
+    # its web UI, but not for its mobile Companion app: the app calls its
+    # REST and WebSocket API directly (no browser, no cookie for a
+    # forward-auth page to set), so turning it on breaks the app, not
+    # just adds a login screen to it.
+  };
+  native = {
+    inherit port;
+    nixos = app: {
+      services.home-assistant = {
+        enable = true;
+        config = {
+          default_config = { };
+          http = httpConfig app;
+        };
+      };
+    };
+  };
+  # Local device discovery (mDNS/SSDP for casting and smart-home devices,
+  # Bluetooth, a USB Zigbee/Z-Wave stick) wants the host's own network and
+  # devices: natively it already has both; here it's an ordinary pod,
+  # behind the namespace's isolation like every other entry's, so
+  # discovery is limited to what reaches it through the cluster's own
+  # network. To allow it:
+  #   apps.home-assistant.kubernetes = {
+  #     pod.hostNetwork = true; # mDNS/SSDP over the LAN
+  #     devices = [ "/dev/ttyUSB0" ]; # a Zigbee/Z-Wave stick
+  #   };
+  # (and, for Bluetooth, a privileged container of your own).
+  kubernetes =
+    app:
+    let
+      configScript = ''
+        mkdir -p ${configVolume.kubernetes}
+        cat > ${configVolume.kubernetes}/configuration.yaml <<CONFIG
+        default_config:
+        http:
+          use_x_forwarded_for: true
+          trusted_proxies: ${builtins.toJSON (httpConfig app).trusted_proxies}
+        CONFIG
+      '';
+    in
+    {
+      image = images.home-assistant;
+      container.securityContext = {
+        allowPrivilegeEscalation = false;
+        capabilities.drop = [ "ALL" ];
+      };
+      # Writes configuration.yaml before every start (the main container
+      # has no module of its own to do it, unlike natively): the same
+      # keys, from the same app.proxies, as httpConfig above.
+      initContainers = [
+        {
+          name = "config";
+          image = images.home-assistant;
+          command = [
+            "sh"
+            "-c"
+            configScript
+          ];
+          securityContext = {
+            allowPrivilegeEscalation = false;
+            capabilities.drop = [ "ALL" ];
+          };
+          volumeMounts = [
+            {
+              name = "home-assistant-var-lib-hass";
+              mountPath = configVolume.kubernetes;
+            }
+          ];
+        }
+      ];
+    };
+  volumes.var-lib-hass = configVolume;
+  # Both sides: the same port, the gateway's addresses trusted the same
+  # way (httpConfig, reflected here through each side's own rendering),
+  # and the port reached only through the gateway (natively the module
+  # opens no firewall port of its own; on Kubernetes no host port or host
+  # network, behind the namespace's isolation, unless overridden above).
+  parity = {
+    native =
+      config:
+      let
+        hcfg = config.services.home-assistant.config;
+      in
+      {
+        inherit port;
+        defaultConfig = hcfg ? default_config;
+        trustedProxiesSet = (hcfg.http or { }) ? trusted_proxies;
+        reachedBy =
+          if
+            !config.networking.firewall.enable || lib.elem port config.networking.firewall.allowedTCPPorts
+          then
+            "anyone"
+          else
+            "gateway";
+      };
+    kubernetes =
+      k:
+      let
+        inherit (k) args;
+        script = lib.concatMapStringsSep "\n" (c: lib.concatStringsSep " " (c.command or [ ])) (
+          args.initContainers or [ ]
+        );
+      in
+      {
+        inherit port;
+        defaultConfig = lib.hasInfix "default_config:" script;
+        trustedProxiesSet = lib.hasInfix "trusted_proxies:" script;
+        reachedBy =
+          if
+            !(args.isolation or true)
+            || (args.pod.hostNetwork or false)
+            || lib.any (p: p ? hostPort) (args.container.ports or [ ])
+          then
+            "anyone"
+          else
+            "gateway";
+      };
+  };
+}
