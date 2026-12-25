@@ -95,19 +95,16 @@ mkVmTest {
           waitUntil = "curl -fsS ${base}${health}";
           timeout = 300;
         }
-        {
-          desc = "a hash of its own data, made at its first start (not written by this test)";
-          succeed = "md5sum ${native}/${marker} | cut -d' ' -f1 > /tmp/nixlab-import-hash-before";
-        }
       ];
     }
     {
       name = "a fixture laid out at ${pinned.ref}'s own path, imported into its native volume";
       steps = [
         {
-          desc = "stopped, its data laid out where ${pinned.ref} keeps it";
+          desc = "stopped (settled, a database's WAL checkpointed), its data laid out where ${pinned.ref} keeps it";
           succeed = ''
             systemctl stop ${unit}
+            md5sum ${native}/${marker} | cut -d' ' -f1 > /tmp/nixlab-import-hash-before
             stat -c %u:%g ${native} > /tmp/nixlab-import-owner
             mkdir -p "$(dirname ${fixture})"
             cp -a ${native} ${fixture}
