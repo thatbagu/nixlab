@@ -177,6 +177,36 @@ pkgs.writeShellApplication {
       done
       return 1
     }
+    # Chapter 5's typo, added to and removed from the real vars.nix (not
+    # faked): uptime-kuma.enable's own line is there from the start, never
+    # touched by an earlier chapter's edit, so inserting after it doesn't
+    # depend on exactly how chapter 1 or 3's hand edit was typed.
+    typo_add() {
+      sed -i '/uptime-kuma\.enable = true;/a\    vualtwarden.enable = true;' "$lab/vars.nix"
+    }
+    typo_remove() {
+      sed -i '/vualtwarden\.enable = true;/d' "$lab/vars.nix"
+    }
+    # The same check CI runs before a push can reach the machine (its own
+    # CI: .github/workflows/ci.yml's `nix flake check`); offline here too,
+    # since the lab's chart downloads are already cached by its first
+    # render (try.nix, above).
+    check_demo() {
+      (cd "$lab" && nix --extra-experimental-features "nix-command flakes" flake check) 2>&1
+    }
+    typo_shows_the_fix() {
+      typo_add
+      if out=$(check_demo); then
+        echo "$out"
+        echo "nix flake check passed with the typo still there -- it should have caught it." >&2
+        return 1
+      fi
+      echo "$out"
+      echo "$out" | grep -q 'did you mean apps.vaultwarden?' || {
+        echo "nix flake check failed, but didn't name the fix." >&2
+        return 1
+      }
+    }
 
     export work lab git_dir
     export NIXLAB_TRY_STATE="$work/state"
@@ -201,7 +231,17 @@ pkgs.writeShellApplication {
     export NIXLAB_TRY_CH3_WAIT="ssh_run 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n vaultwarden get jobs -l nixlab.dev/handover=retire -o jsonpath=\"{.items[0].status.succeeded}\" 2>/dev/null | grep -qx 1'"
     export NIXLAB_TRY_CH3_THEN="( cd '$lab' && nix --extra-experimental-features \"nix-command flakes\" run .#upgrade )"
     export NIXLAB_TRY_CH3_CHECK="ssh_run 'systemctl is-active vaultwarden.service'"
-    export -f render_and_push ssh_run curl_check refresh_argocd wait_for_ssh
+    # Vaultwarden runs natively now (chapter 3): its per-app backup is a
+    # systemd unit on the node (modules/nixos/native/apps/backups.nix),
+    # triggered and restored the same way `nixlab backup`/`nixlab restore`
+    # would, over SSH, from your workstation.
+    export NIXLAB_TRY_CH4_DO="ssh_run 'echo nixlab-try-backup | sudo tee /var/lib/vaultwarden/nixlab-try-marker >/dev/null && sudo systemctl start nixlab-backup-vaultwarden.service'"
+    export NIXLAB_TRY_CH4_THEN="ssh_run 'sudo rm -f /var/lib/vaultwarden/nixlab-try-marker && sudo nixlab-restore-app vaultwarden'"
+    export NIXLAB_TRY_CH4_CHECK="ssh_run 'sudo cat /var/lib/vaultwarden/nixlab-try-marker | grep -qx nixlab-try-backup'"
+    export NIXLAB_TRY_CH5_DO="typo_shows_the_fix"
+    export NIXLAB_TRY_CH5_THEN="typo_remove"
+    export NIXLAB_TRY_CH5_CHECK="check_demo >/dev/null"
+    export -f render_and_push ssh_run curl_check refresh_argocd wait_for_ssh typo_add typo_remove check_demo typo_shows_the_fix
     python3 ${tour} run "$@"
   '';
 }
