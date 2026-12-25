@@ -1,0 +1,8 @@
+kind: Under the hood
+body: |-
+  **CI can use self-hosted runners for its long, light jobs** (plan shards,
+  the non-VM check groups, lint, drv-proof and the fix bot) when the
+  `SELF_HOSTED` repository variable is `true`; VM tests and fork pull
+  requests always stay on GitHub's runners. On a self-hosted (NixOS)
+  runner, Nix isn't installed again, the Nix store cache isn't restored over
+  the machine's own store, and its store isn't pushed to the public cache.
