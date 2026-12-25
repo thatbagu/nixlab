@@ -105,6 +105,14 @@ in
   # real S3 target.
   services.minio = {
     enable = true;
+    # Marked insecure (known vulnerabilities, upstream gone source-only):
+    # fine for this throwaway demo, never reachable from outside this one
+    # image (tests/vm/s3.nix's own test fixture does the same).
+    package = pkgs.minio.overrideAttrs (o: {
+      meta = o.meta // {
+        knownVulnerabilities = [ ];
+      };
+    });
     rootCredentialsFile = pkgs.writeText "nixlab-demo-minio-root" ''
       MINIO_ROOT_USER=minio-admin
       MINIO_ROOT_PASSWORD=minio-admin-secret
