@@ -174,12 +174,12 @@ in
         # jellyfin-web's own assert on the *original* jellyfin argument's
         # version (nixpkgs', not this one's) out of it.
         #
-        # .override { nodejs = ...; } first: nixpkgs' own jellyfin-web now
-        # builds with nodejs_24 (its current release, 12.4, needs it), but
-        # this release's package-lock.json caps npm below 11 (EBADENGINE
-        # otherwise) - nodejs_22 (still in nixpkgs, unlike nodejs_20) ships
-        # an npm inside that range.
-        jellyfinWeb = (pkgs.jellyfin-web.override { nodejs = pkgs.nodejs_22; }).overrideAttrs (_: {
+        # .override first: nixpkgs' own jellyfin-web takes its nodejs as
+        # the argument nodejs_24 (its current release, 12.4, needs it),
+        # but this release's package-lock.json caps npm below 11
+        # (EBADENGINE otherwise) - nodejs_22 (still in nixpkgs, unlike
+        # nodejs_20) ships an npm inside that range.
+        jellyfinWeb = (pkgs.jellyfin-web.override { nodejs_24 = pkgs.nodejs_22; }).overrideAttrs (_: {
           inherit version;
           inherit (sources.jellyfin-web) src npmDeps;
         });
