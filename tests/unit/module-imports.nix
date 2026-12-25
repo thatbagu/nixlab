@@ -41,8 +41,9 @@ let
   # node.nix's and nixidy.nix's real `imports`, called with just enough
   # (lazily, so nothing beyond `imports` is ever forced) to read that one
   # attribute. node.nix reaches lib/helpers/modules-in.nix directly (its
-  # own comment), so it needs no mock beyond the DNS/gateway/SSO aspects
-  # and provider folders it already reads from disk; nixidy.nix's imports
+  # own comment), so it needs no mock beyond the DNS/gateway/SSO/VPN/
+  # monitoring aspects and provider folders it already reads from disk;
+  # nixidy.nix's imports
   # also touch `unfinished`/`catalogApps.modules`/`core.dns.
   # kubernetesModules`, mocked through `nixlab`.
   nodeImports =
@@ -82,11 +83,9 @@ in
       (
         expectedIn nativeDir == [
           "apps"
-          "monitoring"
-          "vpn"
         ]
       )
-      "modules/nixos/native/: apps, monitoring, vpn on disk (a file added here is also expected below; the native Caddy gateway moved to modules/core/gateway/caddy)"
+      "modules/nixos/native/: apps on disk (a file added here is also expected below; the native Caddy gateway moved to modules/core/gateway/caddy, WireGuard to modules/core/vpn/wireguard, monitoring's native module to modules/core/monitoring/prometheus)"
     )
     (is (
       expectedIn platformCoreDir == [

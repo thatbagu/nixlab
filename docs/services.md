@@ -20,7 +20,7 @@ The pool is configured by the `metallb-config` app (an `IPAddressPool` + `L2Adve
 
 Services that get a static IP from the pool:
 - Pi-hole: `vars.dns.address`
-- WireGuard: `vars.wireguardIp`
+- WireGuard: `vars.vpn.address`
 - the gateway (Traefik): `vars.gateway.address`
 
 ---
@@ -233,7 +233,7 @@ The Cloudflare credentials are the same ones used by cert-manager.
 
 **Namespace:** `wireguard-system`  
 **Image:** `lscr.io/linuxserver/wireguard`, pinned to a tag and digest  
-**IP:** `vars.wireguardIp`
+**IP:** `vars.vpn.address`
 
 The WireGuard pod runs two containers (three with [SSO](./sso.md): Dex, the OIDC provider, next to Caddy):
 

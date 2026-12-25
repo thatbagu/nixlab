@@ -8,7 +8,8 @@
 #                   flavor's prometheus chart or kube-prometheus-stack,
 #                   node-exporter as a DaemonSet
 #   native.nix      Prometheus and Alertmanager on monitoring.node,
-#                   node-exporter on every node (modules/nixos/native/
+#                   node-exporter on every node (./prometheus, the native
+#                   NixOS module, moved in from modules/nixos/native/
 #                   monitoring)
 #
 # The data, next to this file (plain, so promtool tests it as is:
@@ -68,6 +69,12 @@ rec {
     kubernetes = import ./kubernetes.nix { inherit lib; };
     native = import ./native.nix { inherit lib; };
   };
+  # The native Prometheus/Alertmanager/node-exporter module (vars.nix
+  # kubernetes.enable = false): one line for modules/nixos/base/node.nix,
+  # no provider listing of its own to keep in sync (monitoring has only
+  # the one native implementation; unlike core/dns's providers, it isn't
+  # selectable).
+  nixosModules = [ ./prometheus ];
   interface = [
     "name"
     "runtime"
