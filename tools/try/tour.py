@@ -30,7 +30,12 @@ def env(name, default=""):
 
 # Chapters, as data: title, what to do (told, then the real command), a
 # check that confirms it worked, a hint for when it doesn't, and the line
-# every chapter ends on. Chapter 2 (break it, reboot) isn't built yet.
+# every chapter ends on. Run in this order (not 1, 3, 2): chapter 2 reboots
+# the machine, and that's the only reboot the tour needs if it comes before
+# chapter 3's runtime switch (which only ever runs `switch-to-configuration`,
+# no reboot) -- doing it after would mean rebooting a node that's already
+# carrying Vaultwarden natively, proving nothing extra about chapter 2 for a
+# slower tour.
 CHAPTERS = [
     {
         "id": 1,
@@ -53,6 +58,54 @@ CHAPTERS = [
         "closing": (
             "On a real lab this is the same command: edit vars.nix, commit, "
             "push -- Argo CD (or Flux) takes it from there."
+        ),
+    },
+    {
+        "id": 2,
+        "title": "Nothing drifts",
+        "tell": (
+            "Break the machine and the cluster behind nixlab's back -- not how "
+            "you'd normally change either -- and see what comes back on its own."
+        ),
+        "edit": env(
+            "NIXLAB_TRY_CH2_EDIT",
+            "On the machine, delete /etc/hostname by hand (rm -f /etc/hostname). "
+            "On the cluster, delete Vaultwarden's Deployment by hand "
+            "(kubectl -n vaultwarden delete deployment vaultwarden). Neither "
+            "touches vars.nix.",
+        ),
+        "do": env("NIXLAB_TRY_CH2_DO"),
+        # The cluster side's fix: Argo CD's self-heal, not a push -- nothing
+        # was committed, so there's nothing for it to notice but the live
+        # state no longer matching what it last applied.
+        "wait_tell": (
+            "Broken. Waiting for Argo CD to notice the deleted Deployment and "
+            "put it back (self-heal) -- no push needed, nothing changed in "
+            "vars.nix..."
+        ),
+        "wait_check": env("NIXLAB_TRY_CH2_WAIT"),
+        "wait_hint": env(
+            "NIXLAB_TRY_CH2_WAIT_HINT",
+            "Argo CD's controller watches the cluster on its own, not just git; "
+            "this is usually quick. `kubectl -n vaultwarden get deploy` shows it "
+            "when it's back.",
+        ),
+        # The machine side's fix: reboot it for real. NixOS rebuilds /etc from
+        # the declared config at every boot, and with impermanence the rest of
+        # the root is wiped too -- there's nowhere else for a hand edit to hide.
+        "then": env("NIXLAB_TRY_CH2_THEN"),
+        "check": env("NIXLAB_TRY_CH2_CHECK"),
+        "hint": env(
+            "NIXLAB_TRY_CH2_HINT",
+            "Give the reboot a couple of minutes: the machine comes back clean "
+            "(impermanence) and rebuilds /etc from vars.nix before anything else "
+            "starts.",
+        ),
+        "closing": (
+            "On a real lab this is the same story: a hand edit, a deleted "
+            "resource, even a crashed node -- the declared config and Argo "
+            "CD's self-heal put it back. Only data under /persist ever "
+            "survives a reboot, so nothing else can drift either."
         ),
     },
     {

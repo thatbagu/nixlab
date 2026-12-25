@@ -11,7 +11,9 @@
   timezone = "UTC";
 
   # Not a real key (nothing logs in with it): well-formed so nixlab accepts it.
-  clusterSshKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl demo@nixlab.try";
+  # The email suffix is just this file's own domain (below), spelled out
+  # here too (not `rec`): a real lab's vars.nix isn't self-referencing either.
+  clusterSshKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl demo@nixlab.test";
 
   nodes = {
     master = {
@@ -26,7 +28,9 @@
     };
   };
 
-  domain = "nixlab.try";
+  # "nixlab.test" (not "nixlab.try"): RFC 6761 reserves .test for exactly
+  # this, so it can never resolve to anything real.
+  domain = "nixlab.test";
 
   # No Cloudflare: the lab's own internal CA issues its HTTPS certificates
   # (docs/services.md explains trusting it; the tour's checks use curl -k).
