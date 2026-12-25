@@ -18,7 +18,7 @@ This part is for you if you already run a homelab somewhere else and want to mov
 | You're coming from | Start here |
 |---|---|
 | Your own NixOS flake | [Coming From Your Own Flake](./coming-from-nixos.md) |
-| Docker Compose (also Portainer, Dockge) | [Bringing Your Data](./importing-data.md), and Compose files as apps in [Apps in Depth](./app-modules.md). A step-by-step guide is planned. |
+| Docker Compose (also Portainer, Dockge, Komodo) | [Coming From Docker Compose](./coming-from-docker-compose.md) |
 | Unraid, TrueNAS SCALE, Synology | [Bringing Your Data](./importing-data.md): each app's folder (for example Unraid's `appdata/<app>`) is what you copy. Guides are planned. |
 | CasaOS, Umbrel, YunoHost | Docker underneath: the same as Docker Compose. Guides are planned. |
 | Proxmox (one container or VM per app) | [Bringing Your Data](./importing-data.md), app by app. A guide is planned. |
