@@ -19,7 +19,7 @@ Neither case is really about DNS addresses. Both are about argument threading: a
 
 ## One folder per feature, auto-imported
 
-Some features already live as one folder: `modules/core/dns/providers/<provider>/{contract,native,kubernetes}.nix`. DNS, GitOps and network-stack choices already read their folder with `builtins.readDir` instead of a hand-kept list (`modules/core/dns/default.nix`'s `providers`, `modules/k8s/backends/{gitops,network}/`).
+Some features already live as one folder: `modules/core/dns/providers/<provider>/{contract,native,kubernetes}.nix`. DNS, GitOps and network-stack choices already read their folder with `builtins.readDir` instead of a hand-kept list (`modules/core/dns/default.nix`'s `providers`, `modules/k8s/backends/{gitops,network}/`). Step B generalized the same `readDir` pattern into a small shared helper, `lib.modulesIn` (a folder's modules, flatly, lexically sorted, `_`-prefixed names skipped): `modules/nixos/base/node.nix`'s native-runtime features (`native/`) and `modules/k8s/nixidy.nix`'s platform services and built-in apps (`platform/core/`, `apps/`) are no longer a hand-kept list either — a file dropped in the folder is imported by itself.
 
 The direction generalizes that: one folder per feature, every file in it imported automatically, and each file declares which system it contributes to — NixOS, nixidy/Kubernetes, or settings/contracts — as a deferred module, instead of nixlab's own code importing it by name.
 
@@ -52,7 +52,7 @@ Each step is independently useful, and proven with `drv-proof` before it merges:
 | Step | What | Status |
 |---|---|---|
 | A | This page: the direction, and credit, written down | Done |
-| B | Derive the remaining hand-kept import lists — `modules/nixos/base/node.nix`'s 6 and `modules/k8s/nixidy.nix`'s 22 — from their feature folders, the way DNS providers already are | Planned |
+| B | Derive the remaining hand-kept import lists — `modules/nixos/base/node.nix`'s 6 and `modules/k8s/nixidy.nix`'s 22 — from their feature folders, the way DNS providers already are | Done |
 | C | Replace order-sensitive list options with keyed attribute sets and explicit priorities | Planned |
 | D | Pilot one top-level evaluation on DNS: one folder contributing its contract, NixOS and nixidy modules through deferred modules, with no argument threading | Planned |
 | E | Roll the same evaluation out feature by feature, proving each with `drv-proof`, with the public interface unchanged throughout | Planned |

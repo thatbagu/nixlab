@@ -1,5 +1,6 @@
 {
   lib,
+  nixlab,
   hostname,
   userVars,
   nodeVars,
@@ -38,14 +39,15 @@ in
 {
   imports = [
     ./configuration.nix
-    ../native/apps
-    ../native/gateway
   ]
+  # Every native-runtime feature (../native/<feature>/): apps, gateway,
+  # monitoring, vpn today, lexically sorted - no hand list to keep in sync
+  # with native/ (nixlab.modulesIn, generalizing the provider folders'
+  # own readDir pattern below to a flat folder of modules).
+  ++ nixlab.modulesIn ../native
   ++ nativeDnsImports
   ++ nativeSsoImports
   ++ [
-    ../native/vpn
-    ../native/monitoring
     ../extras/tunnel
   ];
 

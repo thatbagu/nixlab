@@ -141,28 +141,19 @@ in
   # The GitOps engines' controllers (each self-gated: backends/gitops/default.nix).
   ++ gitopsAppImports
   ++ [
-    ./platform/core/longhorn.nix
-  ]
-  ++ networkAppImports
-  ++ [
     ./native-apps.nix
     ./handover.nix
     # Isolation completed with the whole render (allowFrom by app, calls,
     # the automatic allows) and its report.
     ./isolation.nix
-    ./platform/core/metallb.nix
-    ./platform/core/gateway.nix
-    ./platform/core/secrets.nix
-    ./platform/core/edge.nix
-    ./platform/core/backups.nix
-    ./platform/core/app-backups.nix
-    ./platform/core/monitoring.nix
-    # Argo CD's, Longhorn's, Prometheus' and Alertmanager's UIs on routes.
-    ./platform/core/web-uis.nix
-    # Single sign-on's standalone providers (not the VPN pod's own, Dex's
-    # niche: ./platform/vpn below).
-    ./platform/core/sso.nix
   ]
+  ++ networkAppImports
+  # Every platform/core/ feature (longhorn, metallb, the gateway, secrets,
+  # edge, backups, app-backups, monitoring, the UIs, single sign-on's
+  # standalone providers, ...), lexically sorted - no hand list to keep in
+  # sync with platform/core/ (nixlab.modulesIn, the same pattern as the
+  # provider folders below).
+  ++ nixlab.modulesIn ./platform/core
   ++ kubernetesDnsImports
   ++ [
     ../core/dns/records/externaldns.nix
@@ -171,9 +162,11 @@ in
     ../core/tls/ca-page.nix
     ../core/dns/records/ddns.nix
     ./platform/vpn
-    # Built-in optional apps.
-    ./apps/status-page.nix
-    ./apps/auth.nix
+  ]
+  # Built-in optional apps (modules/k8s/apps/): status-page, auth today,
+  # lexically sorted - no hand list to keep in sync with apps/.
+  ++ nixlab.modulesIn ./apps
+  ++ [
     # Your changes to them (vars.nix overrides).
     ./overrides.nix
   ]

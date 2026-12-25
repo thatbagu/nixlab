@@ -8,6 +8,9 @@
 #   ddns        Cloudflare DDNS, the same in both runtimes (ddns.nix)
 #   cron        cron schedules as systemd calendars (cron.nix)
 #   nativeState where a native NixOS-module app keeps its state (native-state.nix)
+#   modulesIn   a folder's modules, flatly, lexically sorted, "_"-prefixed
+#               names skipped (helpers/modules-in.nix): node.nix's native/,
+#               nixidy.nix's platform/core/ and apps/
 #   handover    an app's data between its runtimes: names, scripts (modules/apps/handover)
 #   images      the images nixlab runs, and yours (pins/default.nix), imageParts;
 #               hasImages, pinChartImages: a chart's objects' images by
@@ -70,6 +73,7 @@ let
   ddns = import ./network/ddns.nix { inherit lib; };
   cron = import ./network/cron.nix { inherit lib; };
   nativeState = import ./cluster/native-state.nix { inherit lib; };
+  modulesIn = import ./helpers/modules-in.nix { inherit lib; };
   inherit (import ./images.nix { inherit lib userPinsDir; })
     images
     imageParts
@@ -128,6 +132,7 @@ in
     ddns
     cron
     nativeState
+    modulesIn
     handover
     catalog
     images
