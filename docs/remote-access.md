@@ -42,7 +42,7 @@ With `tailscale.enable`, the masters join your tailnet as **subnet routers**: th
 
 5. **On your phone or laptop**, install Tailscale and log in. On Linux, accept the route: `tailscale up --accept-routes`.
 
-6. **So app names work from outside**, point your domain at Pi-hole: admin console, **DNS → Add nameserver → Custom**, enter `piholeIp` and turn on **Restrict to domain** with your `domain`. Everything else keeps using your normal DNS.
+6. **So app names work from outside**, point your domain at Pi-hole: admin console, **DNS → Add nameserver → Custom**, enter `dns.address` and turn on **Restrict to domain** with your `domain`. Everything else keeps using your normal DNS.
 
 The auth key is only used the first time a node joins. Its tailnet identity is kept on `/persist`, so reboots and upgrades don't touch it. A new or reinstalled node needs the key to still be valid: make a new one when it expires (at most 90 days), and store it again with `nixlab secrets set tailscale_auth_key`.
 

@@ -127,7 +127,7 @@ See [Backups](./backups.md).
 
 ## DNS provider: Pi-hole, Blocky, AdGuard Home, or Technitium DNS Server
 
-The lab's DNS server (`pihole.enable`), at `piholeIp` (or `pihole.node`'s address without Kubernetes), is Pi-hole, Blocky, AdGuard Home, or Technitium DNS Server (`dns.provider`). All four serve every name the lab routes (lan and public apps at the gateway, VPN-only ones at the VPN's proxy), block Steven Black's list and forward the rest to `upstreamDns`; VPN clients use any of them either way.
+The lab's DNS server (`dns.enable`), at `dns.address` (or `dns.node`'s address without Kubernetes), is Pi-hole, Blocky, AdGuard Home, or Technitium DNS Server (`dns.provider`). All four serve every name the lab routes (lan and public apps at the gateway, VPN-only ones at the VPN's proxy), block Steven Black's list and forward the rest to `upstreamDns`; VPN clients use any of them either way.
 
 | | Pi-hole (`dns.provider = "pihole"`, default) | Blocky (`dns.provider = "blocky"`) | AdGuard Home (`dns.provider = "adguard"`) | Technitium DNS Server (`dns.provider = "technitium"`) |
 |---|---|---|---|---|

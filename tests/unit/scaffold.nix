@@ -57,6 +57,10 @@ let
       nixlab.modulesIn = import ./lib/helpers/modules-in.nix { inherit lib; };
       # What's left unfinished, as mkNixlab finds it (nixlab.unfinished).
       nixlab.unfinished = import ./lib/build/unfinished.nix { inherit lib; };
+      # The core services (nixlab.core), as mkNixlab gives it too: the DNS
+      # aspect's own nixidy modules (modules/core/dns/default.nix
+      # kubernetesModules).
+      nixlab.core = nlCore;
       config = { };
       appsDir = null;
     }).imports'';

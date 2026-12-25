@@ -391,7 +391,7 @@ in
           fill ${templates.platform} >"$file"
           written+=("$file" "$options" "$doc" "$derived")
           insert_before_close "$options" '^  options = \{$' "$(fill ${templates.option})"
-          insert_after "$doc" '^        "pihole"$' "        \"$camel\""
+          insert_after "$doc" '^        "certManager"$' "        \"$camel\""
           insert_before_close "$derived" '^    features = \{$' "      $camel = bool \"$name (modules/k8s/platform/$area/$name.nix).\";"
           insert_before_close "$derived" '^    features = lib\.mapAttrs \(_: on: on && d\.kube\) \{$' "      $camel = config.$camel.enable;"
           pin_stub

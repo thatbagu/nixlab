@@ -6,8 +6,8 @@
 # file the cluster would use); otherwise Caddy's own internal CA (devices
 # trust it once:
 # /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt).
-# (Pi-hole, which points every app's name here, has its own node:
-# ../pihole.)
+# (The DNS server, which points every app's name here, has its own node:
+# dns.node.)
 # Apps with exposure = "vpn" (it needs the VPN on this node, vpn.enable and
 # vpn.node = gateway.node: vars/derived.nix exposure.errors): Caddy
 # answers them only to the VPN's subnet (or their vpnGroups' users), and

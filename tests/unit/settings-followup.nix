@@ -64,6 +64,7 @@ let
     "cloudflare"
     "cloudflare.ddns"
     "diskEncryption"
+    "dns"
     "edge"
     "gateway"
     "gitops"
@@ -83,7 +84,6 @@ let
     "network"
     "networkPolicies"
     "nodes.tmaster"
-    "pihole"
     "sso"
     "statusPage"
     "tailscale"
@@ -303,7 +303,7 @@ in
     ) "the tunnel without the gateway: turn the tunnel off, not the gateway (it's off already)")
     (is (
       refused { nginxIp = "gateway"; }
-      && refused { piholeIp = "192.168.1.300"; }
+      && refused { dns.address = "192.168.1.300"; }
       && refused { wireguardIp = ""; }
       && refused { upstreamDns = ""; }
     ) "the services' addresses are IPv4 addresses, and upstreamDns isn't empty")

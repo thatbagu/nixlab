@@ -15,9 +15,7 @@ curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.
 sh nixlab.sh try
 ```
 
-Boots nixlab's own demo lab as a VM on your machine (preset `vars.nix`: profile `single`, Kubernetes on, a couple of catalog apps already running, its own throwaway age key and secrets), with GitOps reading a local git repository your machine serves to it and per-app backups to a local S3 -- no GitHub account, no real cloud, nothing on your network, and your disk is never touched. Prints the apps' addresses, then walks you through a short tour: **chapter 1, one line adds an app** (edit `vars.nix`, a real push, HTTPS a minute later); **chapter 2, nothing drifts** (delete something on the cluster and on the machine itself, by hand -- Argo CD's self-heal and a reboot put both back, data kept); and **chapter 3, the runtime switch, with data** (move an app between Kubernetes and native, its data carried along) -- the three chapters that exist today. Every command it runs is the same one you'd run on a real lab.
-
-The rest (restoring from a backup, a typed config catching a typo) lands before the rest of this guide changes.
+Boots nixlab's own demo lab as a VM on your machine (preset `vars.nix`: profile `single`, Kubernetes on, a couple of catalog apps already running, its own throwaway age key and secrets), with GitOps reading a local git repository your machine serves to it and per-app backups to a local S3 -- no GitHub account, no real cloud, nothing on your network, and your disk is never touched. Prints the apps' addresses, then walks you through a short tour: **chapter 1, one line adds an app** (edit `vars.nix`, a real push, HTTPS a minute later); **chapter 2, nothing drifts** (delete something on the cluster and on the machine itself, by hand -- Argo CD's self-heal and a reboot put both back, data kept); **chapter 3, the runtime switch, with data** (move an app between Kubernetes and native, its data carried along); **chapter 4, restore from a backup** (write something, back it up, lose it, bring it back); and **chapter 5, typed config catches a typo** (a misspelled app name never reaches the machine -- the same check CI runs catches it first, and names the fix). Every command it runs is the same one you'd run on a real lab.
 
 **Needs KVM** (Linux: `ls -l /dev/kvm`; turn on virtualization in the BIOS if it's missing) **for a VM fast enough to try.** On macOS it runs inside `nixlab.sh`'s own Lima VM, which itself needs [nested virtualization](https://lima-vm.io) -- macOS 15 or newer, on an Apple M3 chip or newer; it says which you have. Neither available yet? A downloadable demo image (no KVM needed, for Proxmox, virt-manager or VirtualBox) is planned, not out yet.
 
@@ -197,7 +195,7 @@ Replace the remaining placeholders in [`vars.nix`](./glossary.md#varsnix). For o
 
   # A cluster's service addresses (not needed with profile = "single"):
   metallbPool = "192.168.1.192/26";
-  piholeIp = "192.168.1.250";
+  dns.address = "192.168.1.250";
   wireguardIp = "192.168.1.194";
   nginxIp = "192.168.1.193";
   upstreamDns = "192.168.1.1"; # your router

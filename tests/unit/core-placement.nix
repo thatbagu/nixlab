@@ -1,5 +1,5 @@
 # Without Kubernetes, which node runs each core service: gateway.node
-# (Caddy, the status page, DDNS, the tunnel), pihole.node, vpn.node and
+# (Caddy, the status page, DDNS, the tunnel), dns.node, vpn.node and
 # monitoring.node, by key or hostname, default the first master. What
 # points at a service follows it: the DNS (clients', VPN clients'), Pi-hole's
 # records (the gateway), the apps' firewalls (the gateway), the exporters'
@@ -47,14 +47,14 @@ let
 
   defaults = placed { };
   piholeOnWorker = placed {
-    pihole = {
+    dns = {
       enable = true;
       node = "tworker";
     };
   };
   gatewayOnWorker = placed {
     gateway.node = "tworker";
-    pihole.enable = true;
+    dns.enable = true;
     tunnel = {
       enable = true;
       server = "vps.example.com:2333";
@@ -71,7 +71,7 @@ in
           node = "tmaster";
           address = "192.168.1.10";
         };
-        pihole = {
+        dns = {
           node = "tmaster";
           address = "192.168.1.10";
         };
@@ -92,7 +92,7 @@ in
       && !defaults.w.services.prometheus.enable
     ) "by default, the worker runs no core service")
     (is (
-      defaults.core.pihole.node == "tmaster"
+      defaults.core.dns.node == "tmaster"
       && pihole defaults.m
       && !pihole defaults.w
       && defaults.lab.vars._nixlab.derived.vpn.dns == "10.0.100.1"
@@ -104,27 +104,27 @@ in
     # Pi-hole on the worker: it runs there, the master doesn't; DNS follows.
     (is (
       pihole piholeOnWorker.w && !pihole piholeOnWorker.m
-    ) "pihole.node: Pi-hole runs on the worker only")
+    ) "dns.node: Pi-hole runs on the worker only")
     (is (
       caddy piholeOnWorker.m && !caddy piholeOnWorker.w
-    ) "pihole.node: the gateway stays on the first master")
+    ) "dns.node: the gateway stays on the first master")
     (is (
-      piholeOnWorker.core.pihole.address == "192.168.1.11"
+      piholeOnWorker.core.dns.address == "192.168.1.11"
       && piholeOnWorker.lab.vars._nixlab.derived.vpn.dns == "192.168.1.11"
-    ) "pihole.node: clients' and VPN clients' DNS is the worker's address")
+    ) "dns.node: clients' and VPN clients' DNS is the worker's address")
     (is (
       let
         inherit (piholeOnWorker.w.services.pihole-ftl.settings.dns) hosts;
       in
       lib.elem "192.168.1.10 whoami.${domain}" hosts && lib.elem "192.168.1.10 echo.${domain}" hosts
-    ) "pihole.node: Pi-hole's records still point every app at the gateway (the master)")
+    ) "dns.node: Pi-hole's records still point every app at the gateway (the master)")
     (is (
       lib.elem "/var/lib/pihole" (persisted piholeOnWorker.w)
       && !(lib.elem "/var/lib/pihole" (persisted piholeOnWorker.m))
-    ) "pihole.node: Pi-hole's state is kept on its node")
+    ) "dns.node: Pi-hole's state is kept on its node")
     (is (
       (placed {
-        pihole = {
+        dns = {
           enable = true;
           node = "tworker";
         };
@@ -192,23 +192,23 @@ in
       )
       [
         "gateway"
-        "pihole"
+        "dns"
         "vpn"
         "monitoring"
       ]
     ) "a node that isn't one of yours is refused, by the setting's name")
     (is (
       lib.elem
-        "pihole.node: give tworker its fixed address (nodes.tworker.address): your devices (and VPN clients) use it as their DNS server"
+        "dns.node: give tworker its fixed address (nodes.tworker.address): your devices (and VPN clients) use it as their DNS server"
         (errorsWith {
-          pihole = {
+          dns = {
             enable = true;
             node = "tworker";
           };
           nodes.tmaster.address = "192.168.1.10";
         })
-      && !has "pihole.node" (errorsWith {
-        pihole = {
+      && !has "dns.node" (errorsWith {
+        dns = {
           enable = true;
           node = "tworker";
         };
@@ -233,8 +233,8 @@ in
         };
       })
     ) "the gateway's and the VPN's nodes need their fixed addresses (monitoring's doesn't)")
-    (is (has "pihole.node" (errorsWith {
-      pihole.enable = true;
+    (is (has "dns.node" (errorsWith {
+      dns.enable = true;
       gateway.node = "tworker";
       nodes.tworker.address = "192.168.1.11";
     })) "the gateway elsewhere: Pi-hole on the first master needs its address too")
@@ -258,13 +258,13 @@ in
       && !has "statusPage: exposure" (errorsWith (split // { gateway.node = "tworker"; }))
     ) "VPN-only apps need the VPN and the gateway on one node")
     (is (
-      lib.any (lib.hasPrefix "vars.nix: pihole.node only applies without Kubernetes")
-        (typeVars { vars = lib.recursiveUpdate baseVars { pihole.node = "tworker"; }; }).warnings
+      lib.any (lib.hasPrefix "vars.nix: dns.node only applies without Kubernetes")
+        (typeVars { vars = lib.recursiveUpdate baseVars { dns.node = "tworker"; }; }).warnings
       && !lib.any (lib.hasInfix "only applies without Kubernetes")
         (typeVars {
           vars = lib.recursiveUpdate baseVars {
             kubernetes.enable = false;
-            pihole.node = "tworker";
+            dns.node = "tworker";
           };
         }).warnings
     ) "with Kubernetes, a placement is ignored, with a warning")
@@ -277,7 +277,7 @@ in
       (mkTools {
         vars = lib.recursiveUpdate baseVars (
           lib.recursiveUpdate variants.no-kubernetes-multi.overrides {
-            pihole = {
+            dns = {
               enable = true;
               node = "tworker";
             };

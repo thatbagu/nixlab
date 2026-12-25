@@ -88,15 +88,15 @@
   },
   "cloudflare": true,
   "core": {
+    "dns": {
+      "address": null,
+      "node": null
+    },
     "gateway": {
       "address": null,
       "node": null
     },
     "monitoring": {
-      "address": null,
-      "node": null
-    },
-    "pihole": {
       "address": null,
       "node": null
     },
@@ -193,10 +193,10 @@
   "gitopsEngine": "argocd",
   "ingressImplementation": "traefik",
   "ipPools": {
+    "dns": "192.168.1.250",
     "lanGateway": null,
     "metallb": "192.168.1.192/26",
     "nginxExternal": "192.168.1.193",
-    "pihole": "192.168.1.250",
     "wireguard": "192.168.1.194"
   },
   "isNode": {
@@ -214,11 +214,11 @@
   },
   "layers": {
     "certManager": true,
+    "dns": true,
     "gitops": true,
     "ingress": true,
     "longhorn": true,
     "metallb": true,
-    "pihole": true,
     "vpn": true
   },
   "monitoring": {
@@ -280,7 +280,6 @@
   "nativeVpn": false,
   "networkPolicies": true,
   "networkStack": "flannel",
-  "piholeIp": "192.168.1.250",
   "renderedBranch": "k8s-rendered",
   "single": false,
   "singleNode": null,

@@ -36,10 +36,23 @@ let
       inherit inputs;
     };
   # Only the arguments that release takes: newer ones (secretsDir,
-  # extraCatalog, ...) it would refuse.
+  # extraCatalog, ...) it would refuse. ${previousVersion} doesn't know
+  # the DNS aspect's rename (dns.enable/dns.node/dns.address, this
+  # release: docs/architecture-direction.md): its own `dns` only has
+  # provider/dnssec (a strict submodule, refusing enable/address outright,
+  # not just an unknown top-level setting it could warn about and ignore),
+  # so `replace` drops today's baseVars.dns wholesale (back to its
+  # defaults: provider/dnssec, unchanged either way) and `overrides` gives
+  # it back pihole.enable/piholeIp, for the same values.
   before =
     (previousMkNixlab (
-      builtins.intersectAttrs (builtins.functionArgs previousMkNixlab) (testLabArgs { })
+      builtins.intersectAttrs (builtins.functionArgs previousMkNixlab) (testLabArgs {
+        overrides = {
+          pihole.enable = true;
+          piholeIp = "192.168.1.250";
+        };
+        replace.dns = { };
+      })
     )).nixidyEnv.environmentPackage;
   after = (mkTestLab { }).nixidyEnv.environmentPackage;
 

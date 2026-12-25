@@ -1,6 +1,6 @@
 # Technitium DNS Server without Kubernetes (vars.nix kubernetes.enable =
-# false, pihole.enable = true, dns.provider = "technitium"): nixpkgs'
-# services.technitium-dns-server on the lab's DNS node (pihole.node,
+# false, dns.enable = true, dns.provider = "technitium"): nixpkgs'
+# services.technitium-dns-server on the lab's DNS node (dns.node,
 # default the first master), in Pi-hole's place: your LAN's DNS with ad
 # blocking, a web UI (not routed by nixlab's gateway, as Pi-hole's and
 # AdGuard's aren't natively either: reach it over SSH or the VPN tunnel to
@@ -72,7 +72,7 @@
 }:
 
 let
-  here = derived.core.pihole.node == hostname && derived.dnsProvider == "technitium";
+  here = derived.core.dns.node == hostname && derived.dnsProvider == "technitium";
   # What the lab's DNS serves, the same on Kubernetes (core/dns/): here,
   # every name the gateway serves as a record.
   labDns = nixlab.core.dns.for {

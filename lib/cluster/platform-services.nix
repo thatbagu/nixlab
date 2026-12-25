@@ -147,8 +147,8 @@
       on = "single-adguard-vm";
       off = "default";
       # modules/core/dns/providers/adguard/kubernetes.nix: `on =
-      # vars.layers.pihole && vars.dnsProvider == "adguard";`.
-      switch = "pihole.enable with dns.provider = \"adguard\"";
+      # vars.layers.dns && vars.dnsProvider == "adguard";`.
+      switch = "dns.enable with dns.provider = \"adguard\"";
       namespace = "adguard";
     };
     blocky = {
@@ -159,8 +159,8 @@
       on = "single-blocky-vm";
       off = "default";
       # modules/core/dns/providers/blocky/kubernetes.nix: `on =
-      # vars.layers.pihole && vars.dnsProvider == "blocky";`.
-      switch = "pihole.enable with dns.provider = \"blocky\"";
+      # vars.layers.dns && vars.dnsProvider == "blocky";`.
+      switch = "dns.enable with dns.provider = \"blocky\"";
       namespace = "dns";
     };
     technitium = {
@@ -171,8 +171,8 @@
       on = "single-technitium-vm";
       off = "default";
       # modules/core/dns/providers/technitium/kubernetes.nix: `on =
-      # vars.layers.pihole && vars.dnsProvider == "technitium";`.
-      switch = "pihole.enable with dns.provider = \"technitium\"";
+      # vars.layers.dns && vars.dnsProvider == "technitium";`.
+      switch = "dns.enable with dns.provider = \"technitium\"";
       namespace = "technitium";
     };
     ca-page = {
@@ -230,9 +230,9 @@
       on = "default";
       off = "minimal";
       # Two instances, each with its own switch (modules/core/dns/records/
-      # externaldns.nix): pihole.enable with Pi-hole as the lab's DNS for
+      # externaldns.nix): dns.enable with Pi-hole as the lab's DNS for
       # the Pi-hole one, cloudflare.enable for the Cloudflare one.
-      switch = "pihole.enable with dns.provider = \"pihole\" (to Pi-hole), cloudflare.enable (to Cloudflare)";
+      switch = "dns.enable with dns.provider = \"pihole\" (to Pi-hole), cloudflare.enable (to Cloudflare)";
       namespace = "dns";
       title = "ExternalDNS";
       description = "Publishes routed names to Pi-hole and Cloudflare at the address Kubernetes gives the gateway.";
@@ -246,7 +246,7 @@
       apps = [ "pihole" ];
       on = "default";
       off = "minimal";
-      switch = "pihole.enable with dns.provider = \"pihole\" (the default)";
+      switch = "dns.enable with dns.provider = \"pihole\" (the default)";
       namespace = "pihole";
     };
     vpn = {

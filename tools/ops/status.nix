@@ -64,7 +64,7 @@ let
     }|${lib.optionalString p.fallback "native only: no failover"}"
   ) catalog.placement;
   # Without Kubernetes, which node runs each core service (gateway.node,
-  # pihole.node, vpn.node, monitoring.node): from vars.nix.
+  # dns.node, vpn.node, monitoring.node): from vars.nix.
   inherit (vars._nixlab.derived) core;
   coreLines =
     let
@@ -76,7 +76,7 @@ let
         if vars.statusPage.enable && vars.statusPage.exposure != "none" then on "gateway" else "off"
       }"
       # The lab's DNS server, whichever it is (core/dns title).
-      "${nixlab.interfaces.modules.core-dns.providers.${derived.dnsProvider}.title}|${on "pihole"}"
+      "${nixlab.interfaces.modules.core-dns.providers.${derived.dnsProvider}.title}|${on "dns"}"
       "VPN (WireGuard)|${on "vpn"}"
       "monitoring|${on "monitoring"}"
     ];

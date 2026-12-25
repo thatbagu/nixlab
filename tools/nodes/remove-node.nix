@@ -45,7 +45,7 @@ let
   coreNames = {
     gateway = "the gateway (Caddy, the status page)";
     # The lab's DNS server, whichever it is (core/dns title).
-    pihole = nixlab.interfaces.modules.core-dns.providers.${d.dnsProvider}.title;
+    dns = nixlab.interfaces.modules.core-dns.providers.${d.dnsProvider}.title;
     vpn = "the VPN";
     monitoring = "monitoring";
   };
@@ -137,7 +137,7 @@ mkTool {
         for i in "''${!keys[@]}"; do
           k=''${keys[$i]} h=''${hosts[$i]}
           services=$(jq -r --arg h "$h" '[to_entries[] | select(.value == $h) | .key] | join(", ")' <<<"$core")
-          [[ -z "$services" ]] || die "$h runs $services (by default on the first master, or as its .node says). Set gateway.node, pihole.node, vpn.node or monitoring.node to another node, push, and run this again once they run there (their data doesn't move by itself)."
+          [[ -z "$services" ]] || die "$h runs $services (by default on the first master, or as its .node says). Set gateway.node, dns.node, vpn.node or monitoring.node to another node, push, and run this again once they run there (their data doesn't move by itself)."
           if [[ -n "$data" ]]; then
             apps=$(jq -r --arg k "$k" --arg h "$h" '.native // {} | to_entries[] | select(.value.node == $k or .value.node == $h) | .key' "$data")
             [[ -z "$apps" ]] || die "$h runs these apps natively, with their data: $(paste -sd' ' <<<"$apps"). Move them first (apps.<name>.node, or runtime = \"kubernetes\") and push, or turn them off."

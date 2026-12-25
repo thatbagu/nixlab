@@ -1,5 +1,5 @@
 # Technitium DNS Server in the cluster (dns.provider = "technitium",
-# pihole.enable): the lab's DNS server at piholeIp, the address Pi-hole
+# dns.enable): the lab's DNS server at dns.address, the address Pi-hole
 # would have (contract.nix has its config, as a desired state
 # rather than a config file: Technitium has none, see that file's header).
 # One replica (its config dir - zones, block lists, query log, stats - on a
@@ -60,7 +60,7 @@ let
     nixidy = config;
   };
   inherit (nixlab.core.dns.providers) technitium;
-  on = vars.layers.pihole && vars.dnsProvider == "technitium";
+  on = vars.layers.dns && vars.dnsProvider == "technitium";
   namespace = vars.namespaces.technitium;
   labels."app.kubernetes.io/name" = "technitium";
   # Its fixed LAN address, the network stack's way (k8s/backends/network/),
@@ -307,7 +307,7 @@ let
     };
   };
 
-  # DNS at piholeIp, port 53 (UDP and TCP, a Service each, as the chart's
+  # DNS at dns.address, port 53 (UDP and TCP, a Service each, as the chart's
   # Pi-hole, Blocky's and AdGuard's have them).
   dnsService = protocol: {
     apiVersion = "v1";

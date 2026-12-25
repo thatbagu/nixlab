@@ -10,7 +10,7 @@
 #               nixlab-dns-records removes them (recordsCleanup). Its web UI
 #               at its own names (selfNames); its volume backed up per app
 #               (backupClaim).
-#   native      Pi-hole FTL on pihole.node (native.nix),
+#   native      Pi-hole FTL on dns.node (native.nix),
 #               every name as a static record.
 { lib }:
 
@@ -55,7 +55,7 @@
       "pihole.${derived.domain}"
     ];
     # ExternalDNS' Pi-hole provider: its web service inside the cluster (on
-    # one machine, piholeIp's port 80 is the gateway's), its admin password
+    # one machine, dns.address's port 80 is the gateway's), its admin password
     # (Pi-hole's v6 API is the only one since external-dns 0.22, which
     # removed --pihole-api-version: passing it stops it from starting).
     externalDns = derived: net: {

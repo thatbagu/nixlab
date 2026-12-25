@@ -440,9 +440,9 @@ let
       args.overrides.nginxIp = null;
       message = "nginxIp: give the gateway its address";
     };
-    piholeip-needed = {
-      args.overrides.piholeIp = null;
-      message = "piholeIp: give Pi-hole its address";
+    dns-address-needed = {
+      args.overrides.dns.address = null;
+      message = "dns.address: give the DNS server its address";
     };
     wireguardip-needed = {
       args.overrides.wireguardIp = null;

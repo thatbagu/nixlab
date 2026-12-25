@@ -17,31 +17,13 @@ let
   # part of an `imports` list before the module system runs), this reaches
   # lib/ directly instead.
   modulesIn = import ../../../lib/helpers/modules-in.nix { inherit lib; };
-  # Every DNS provider (core/dns/providers/<p>/) that has a native.nix:
-  # lexically sorted (builtins.readDir's own order), so providers/ is the
-  # one place a new provider needs its native deployment added.
-  dnsProvidersDir = ../../core/dns/providers;
-  nativeDnsImports =
-    lib.concatMap
-      (
-        p:
-        lib.optional (builtins.pathExists (dnsProvidersDir + "/${p}/native.nix")) (
-          dnsProvidersDir + "/${p}/native.nix"
-        )
-      )
-      (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dnsProvidersDir)));
-  # The same, for every SSO provider (core/sso/providers/<p>/) with a
-  # native.nix (capabilities.native: Authelia's, not Dex's - it has none).
-  ssoProvidersDir = ../../core/sso/providers;
-  nativeSsoImports =
-    lib.concatMap
-      (
-        p:
-        lib.optional (builtins.pathExists (ssoProvidersDir + "/${p}/native.nix")) (
-          ssoProvidersDir + "/${p}/native.nix"
-        )
-      )
-      (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir ssoProvidersDir)));
+  # The DNS aspect's own NixOS modules (core/dns/default.nix nixosModules):
+  # one line here, no provider listing of its own to keep in sync.
+  dns = import ../../core/dns { inherit lib; };
+  # The same, for single sign-on (core/sso/default.nix nixosModules): every
+  # SSO provider with a native.nix (capabilities.native: Authelia's, not
+  # Dex's - it has none).
+  sso = import ../../core/sso { inherit lib; };
 in
 {
   imports = [
@@ -52,8 +34,8 @@ in
   # with native/ (modulesIn, generalizing the provider folders' own
   # readDir pattern below to a flat folder of modules).
   ++ modulesIn ../native
-  ++ nativeDnsImports
-  ++ nativeSsoImports
+  ++ dns.nixosModules
+  ++ sso.nixosModules
   ++ [
     ../extras/tunnel
   ];

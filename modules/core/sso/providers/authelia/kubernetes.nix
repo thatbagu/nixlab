@@ -37,7 +37,7 @@ let
   # `service`), not typed again here.
   service = (import ./contract.nix { inherit lib; }).service vars;
   inherit (service) name namespace port;
-  host = vars.sso.host; # auth.<domain>: the same Dex would use
+  inherit (vars.sso) host; # auth.<domain>: the same Dex would use
   # The static configuration's own ConfigMap (configuration.yml, below):
   # its name, so the volume that mounts it and the resource that creates
   # it (extraResources) can't drift apart.
@@ -59,7 +59,7 @@ let
 
   # Every OIDC client (nixlab.sso.clients: your own, the catalog's apps
   # with meta.sso, the web UIs' login), the same list Dex would read.
-  clients = config.nixlab.sso.clients;
+  inherit (config.nixlab.sso) clients;
   confidentialIds = lib.attrNames (lib.filterAttrs (_: c: !c.public) clients);
   # Each confidential client's generated secret is already a Secret in its
   # own namespace (modules/k8s/platform/core/secrets.nix ssoAppSecrets, for

@@ -224,6 +224,14 @@ let
   };
 in
 {
+  # The DNS aspect's own settings (dns.enable, dns.node, dns.provider,
+  # dns.dnssec, dns.address) and single sign-on's (sso.enable, sso.provider,
+  # sso.clients): each declared in its own folder, not here
+  # (docs/architecture-direction.md, "One folder per feature").
+  imports = [
+    ../core/dns/options.nix
+    ../core/sso/options.nix
+  ];
   options = {
     username = mkOption {
       type = types.str;
@@ -527,10 +535,6 @@ in
             };
           };
     };
-    pihole = section "Pi-hole: LAN DNS with ad blocking." {
-      enable = withKube "Run Pi-hole (off: VPN clients use upstreamDns).";
-      node = coreNode "Pi-hole" "Your devices and VPN clients use it as their DNS server: it needs its fixed address (nodes.<name>.address).";
-    };
     vpn = section "The WireGuard VPN." {
       enable = withKube "Run the VPN.";
       node = coreNode "WireGuard" "Your router forwards UDP 51820 to it: a node set here needs its fixed address (nodes.<name>.address). VPN-only apps need it on the gateway's node.";
@@ -601,18 +605,9 @@ in
       subnet = str "The LAN, e.g. for the VPN's \"family\" group." "192.168.1.0/24";
       restrictClusterPorts = enable "The ports the nodes use among themselves (the Kubernetes API, kubelet, flannel's VXLAN, MetalLB, NodePorts) answer only lan.subnet; SSH stays open. Recommended once lan.subnet is right (a wrong one cuts the nodes apart)." false;
     };
-    dns =
-      section
-        "The lab's DNS server: which one runs (pihole.enable turns it on, pihole.node and piholeIp place it, whichever it is)."
-        {
-          provider = mkOption {
-            # core/dns/'s providers.
-            type = types.enum (lib.attrNames nixlab.interfaces.modules.core-dns.providers);
-            default = "pihole";
-            description = "Which DNS server: Pi-hole or AdGuard Home (a web UI, query log, routed names from ExternalDNS on Kubernetes) or Blocky (lighter, stateless, no UI: every name from the render) or Technitium DNS Server (a web UI and query log too, configured entirely through its own HTTP API). All four serve your routes, block Steven Black's list and forward the rest to upstreamDns. Switching is config only: edits made in Pi-hole's, AdGuard's or Technitium's UI and their query log don't carry over (docs/choices.md, DNS provider). See modules/core/dns/.";
-          };
-          dnssec = enable "Validate DNSSEC on upstream (forwarded) lookups. One meaning for every provider (core/dns/'s own `dnssec` capability, docs/choices.md): Pi-hole, AdGuard Home and Technitium DNS Server each map it to their own validation setting (dns.dnssec in pihole.toml, dns.enable_dnssec, dnssecValidation); Blocky has no DNSSEC validation support at all, so the setting has no effect with it. On by default for the three that can: turn it off only if upstreamDns itself doesn't fully support DNSSEC (EDNS, DS/DNSKEY) - a forwarder that doesn't will make every forwarded lookup SERVFAIL, not just signed ones (DNSSEC validation support, TechnitiumSoftware/DnsServer's own wiki: it validates independently even behind a forwarder, never just trusting its AD bit)." true;
-        };
+    # dns.enable, dns.node, dns.provider, dns.dnssec and dns.address: the
+    # DNS aspect's own settings, declared in modules/core/dns/options.nix
+    # (imported above), not here.
     upstreamDns = mkOption {
       # (Empty, the VPN's clients would get no DNS server without Pi-hole.)
       type = checkedStr "DNS server's address (like 192.168.1.1)" (s: s != "");
@@ -620,7 +615,6 @@ in
       description = "The DNS server behind Pi-hole, usually your router (without Pi-hole, the VPN's).";
     };
     metallbPool = str "MetalLB's address pool: in your LAN, outside your DHCP range." "";
-    piholeIp = nullIPv4 "Pi-hole's address (from the MetalLB pool).";
     wireguardIp = nullIPv4 "The VPN's address (from the MetalLB pool).";
     nginxIp = nullIPv4 "The gateway's address (from the MetalLB pool): every app's HTTPS.";
     lanGatewayIp = mkOption {
@@ -671,26 +665,9 @@ in
             description = "Who can reach it: \"lan\" (your LAN and the VPN), \"public\" (anyone), \"vpn\" (only VPN users) or \"none\" (no route).";
           };
         };
-    sso = section "Single sign-on (OIDC) at https://auth.<domain> (docs: SSO)." {
-      enable = enable "Run single sign-on." false;
-      provider = mkOption {
-        # core/sso/'s providers.
-        type = types.enum (lib.attrNames nixlab.interfaces.modules.core-sso.providers);
-        default = "dex";
-        description = "Which identity provider: Dex (automatic login over the VPN, no password, Kubernetes only) or Authelia (your own password and a second factor, MFA and passkeys; Kubernetes or native). Switching is config only (docs/choices.md, Login). See modules/core/sso/.";
-      };
-      clients = mkOption {
-        type = types.listOf (types.attrsOf types.anything);
-        default = [ ];
-        example = [
-          {
-            id = "grafana";
-            redirectURIs = [ "https://grafana.example.org/login/generic_oauth" ];
-          }
-        ];
-        description = "OIDC clients of your own apps: { id; name ? id; redirectURIs; public ? false; namespace ? id; }. One that isn't public gets a generated secret, in the Secret sso-<id> (key client-secret) in its namespace.";
-      };
-    };
+    # sso.enable, sso.provider and sso.clients: single sign-on's own
+    # settings, declared in modules/core/sso/options.nix (imported above),
+    # not here.
     edge =
       section
         "The edge proxy: HAProxy in front of the gateway, sharing port 443 by TLS server name and forwarding TCP ports."

@@ -25,8 +25,8 @@
 let
   lab = mkVmLab variants.single-adguard-vm;
   inherit (lab.vars._nixlab) derived;
-  # The DNS address (piholeIp: on one machine, the node's).
-  server = derived.ipPools.pihole;
+  # The DNS address (dns.address: on one machine, the node's).
+  server = derived.ipPools.dns;
   gateway = derived.ipPools.nginxExternal;
   host = "whoami.${derived.domain}";
   dig = name: "dig +short +time=2 +tries=1 @${server} ${name} A";
