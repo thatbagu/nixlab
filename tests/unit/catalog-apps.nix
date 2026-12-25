@@ -197,17 +197,18 @@ in
                   inherit lib;
                   inherit (nixlabDeps) handover interfaces;
                 }).catalog.nixosOf
-                "vaultwarden"
-                {
-                  host = "v.example.com";
-                  runtime = "native";
-                }
+                  "vaultwarden"
+                  {
+                    host = "v.example.com";
+                    runtime = "native";
+                  }
               )
             ];
             services.vaultwarden.enable = lib.mkForce false;
             boot.isContainer = true;
             system.stateVersion = "24.05";
-          }).config.systemd.services ? vaultwarden
+          }).config.systemd.services
+            ? vaultwarden
         )
         "with its service turned off, no vaultwarden unit is left behind (its directory and data move are the service's)"
       )

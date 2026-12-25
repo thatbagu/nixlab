@@ -231,6 +231,10 @@
       "hash": "sha256-zYyYh6epqB05xTWCz4jMq1/CNxs9h0T1ZcwtmmDb1LQ=",
       "image": "docker.io/longhornio/csi-node-driver-registrar:v2.18.1-20261210"
     },
+    "sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f": {
+      "hash": "sha256-qrQcQ8sWuzHhoEQvwO1aR/MEOdhTyLgfrW6ERuPrpk8=",
+      "image": "docker.io/deluan/navidrome:0.66.0"
+    },
     "sha256:3f09dedea6a8615ec696c934361d0c152494d1e6336da92e1f90d748b20e5ff9": {
       "hash": "sha256-LCEeWGdakEIg72MhskbpPtYGH8p46l5xDjnfHqOGtZ0=",
       "image": "docker.io/longhornio/longhorn-manager:v1.13.1"
@@ -238,10 +242,6 @@
     "sha256:4028be66c425621731407e992343d486f7b74e4e28956de032ce85552285beaa": {
       "hash": "sha256-nGYDzB275WczO3CvxyFsYaJ1T/oRIBluvNQ3oRvhmwc=",
       "image": "docker.io/louislam/uptime-kuma:2.5.13-slim"
-    },
-    "sha256:4143292c530f6ac6700afd13360c04f477e4f1a81c1c97c4224b1c7e4330c5c4": {
-      "hash": "sha256-9LGpsN5xtFhyV6BEj8TJr5VtCsiCc51ZrBN6vwTx9Sw=",
-      "image": "ghcr.io/advplyr/audiobookshelf:2.34.0"
     },
     "sha256:41d4b184a81d499ecd2fbb5cd3e268a7c93d7c0a4398c26133e1efada4766cd4": {
       "hash": "sha256-P7ab5AjwNgZzQnCNN0u8Q5t8n6PFYQKqtfHiJrMoxHI=",
@@ -251,10 +251,6 @@
       "hash": "sha256-9yhMhT2MFq5K6UsnE0UTnclyX2RIorYv1Cspz8wx18Q=",
       "image": "docker.io/viaductoss/ksops:v4.5.1"
     },
-    "sha256:4f4d168b4e792d0f73e5f4da0548f3b54b9c9d03fb85f277c97eb985cb9a290a": {
-      "hash": "sha256-jVvhoV9LNk8jjjYywxR5JyCtwyLFBeWKj25w9vLKqSU=",
-      "image": "code.forgejo.org/forgejo/forgejo:15.0.1-rootless"
-    },
     "sha256:52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880": {
       "hash": "sha256-yo6PJwVclByt2UUTtSi8pZgQwEk4yDXESirLBBDa+y8=",
       "image": "quay.io/kiwigrid/k8s-sidecar:2.14.3"
@@ -262,6 +258,10 @@
     "sha256:54a09fa3b02e19e6307ac2aaf7f6f03bd6b7ed0924efd45b8b2c7be72290ecba": {
       "hash": "sha256-liySM0+sQSLCc2U+VWGY/o+3R0AUA6RCi8cUy4ADH4g=",
       "image": "docker.io/longhornio/longhorn-share-manager:v1.13.1"
+    },
+    "sha256:56a42f2a8c00a9cdc4ba9e4bcbbe752799d2fa602544b380aa487ca1013ff950": {
+      "hash": "sha256-W360iaWymGNftXjR3jg++iRtEs0varpD7MiJiDMjakg=",
+      "image": "docker.io/vaultwarden/server:1.38.0"
     },
     "sha256:5f1037c652aeef1cba075073b478cccb3427c3926acf939f838f3eba33425b34": {
       "hash": "sha256-gLoU1PcNQqwRc4ctRzVq4XvIwwWoJGc+r+ZkztLHvos=",
@@ -282,6 +282,10 @@
     "sha256:6f3b8b7ead4fb2d146b89503b5d244ee51dfa58316badee0fabbbca78c141438": {
       "hash": "sha256-ZTmop87D+8QTSjD11kIocevV1jSzo/J8760pdqj4cko=",
       "image": "quay.io/prometheus/prometheus:v3.17.0"
+    },
+    "sha256:75bb72d40f0bc36791f24c3a1aef95cd4ddab3e1e39ad5eab9ea4fca91a9ef69": {
+      "hash": "sha256-yF7UjVcrRuGcUVHJJFym8OniiPl2CFlVxIGzmx3gdwg=",
+      "image": "ghcr.io/advplyr/audiobookshelf:3.0.1"
     },
     "sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29": {
       "hash": "sha256-vybJCZebipgwVkogW+uPrFvvjh/Ea0RirsPQs3zuK1A=",
@@ -307,10 +311,6 @@
       "hash": "sha256-ksARi4ayLXuZhBj4IwxEUFgSvtr0YflUqJb5o2o/+eY=",
       "image": "quay.io/frrouting/frr:10.6.2"
     },
-    "sha256:92da6b0a45c52903fc4a4eed2e7274fd89ff3ef05f501299d9df810c804cc59b": {
-      "hash": "sha256-IhKm4n2GE+Cjrqm2mTJW9ST5oxPld/3CS4Y8iCSxEEk=",
-      "image": "docker.io/library/nextcloud:33.0.3-apache"
-    },
     "sha256:92fdd70b7a1dd0abec56e60a484a1a3de0aaef4e8360bd516d8366596202a746": {
       "hash": "sha256-VkarSD8v+K37yTBvMcwDjUq6+h11am/Y4AY6LQP5v8k=",
       "image": "docker.io/longhornio/csi-resizer:v2.3.1-20261210"
@@ -319,13 +319,13 @@
       "hash": "sha256-Ldo+QU+oVxu4bqiCsYNQI5ZqFWzgvC3vRzyGel7P/Aw=",
       "image": "quay.io/prometheus/prometheus:v3.16.0-distroless"
     },
+    "sha256:976f532ed1953db0464b45f7efacaf5a28da77b57cd2ce56fb5c00a4bc2d8507": {
+      "hash": "sha256-E6ydzsgea3xpC94QX96Vi035woRW7VrbhncRuwKHqfw=",
+      "image": "code.forgejo.org/forgejo/forgejo:15.0.15-rootless"
+    },
     "sha256:97b8c8e099ae4609a0ba678c9237ac0a7b892431ef4417041966be0b71e05bb3": {
       "hash": "sha256-4EHNAuzwRDb+t1dIMnUgr/ccUj18a++ud1geO1C/o2E=",
       "image": "docker.io/longhornio/csi-snapshotter:v8.7.1-20261210"
-    },
-    "sha256:9fa40b3d8dec43ceb2213d1fa551da3dcfef6ac6d19c2e534efb92527c2bafd2": {
-      "hash": "sha256-qlKfW5LuDQ1Wdmpt8P/cnN2AnPivuhFq6r4IXQfazGQ=",
-      "image": "docker.io/deluan/navidrome:0.61.2"
     },
     "sha256:9fd7f90c9fbd2720b7ca8787833a10199271edae51b2cb4c8efd8e45daa87c97": {
       "hash": "sha256-MsnAa05QVFQUKOtlQGtgO3oKnDjMu8ro9hftNNYk8/8=",
@@ -367,10 +367,6 @@
       "hash": "sha256-cyYTl30sCmplEZzoKLKAGoWT2YR0finhJ7z6rmQ3cgg=",
       "image": "quay.io/jetstack/cert-manager-cainjector:v1.22.0"
     },
-    "sha256:c1e5f0147f4cb51ccb05bb30b62a1269cc1bd48a6274792d3b38a77ab274dfd2": {
-      "hash": "sha256-JmvhCwhswmQbsSXCw+WkYP8GQWMGsORS3Fes5OY2PZQ=",
-      "image": "ghcr.io/home-assistant/home-assistant:2026.4.4"
-    },
     "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048": {
       "hash": "sha256-iSdanhT/Ik+drO7EdhFTv2qQSQwj56ra0abIStVDIio=",
       "image": "quay.io/oauth2-proxy/oauth2-proxy:v7.15.6"
@@ -394,10 +390,6 @@
     "sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290": {
       "hash": "sha256-uhunkl3fvEpNn6If4vvCxXQnNZfcYqjdWxX7NkD/pIs=",
       "image": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1"
-    },
-    "sha256:d626d04934cd1192ad8ced1adb975099fca78cec33ab467d2d3c923cde7f3b0c": {
-      "hash": "sha256-jRqEghC3Ech4a770UfNPPC52lSqLRyO/Ezvy45xsw0A=",
-      "image": "docker.io/vaultwarden/server:1.36.0"
     },
     "sha256:dbc46b5381ae47c5634a6ad16d7b4862191979b0ba4f4cfbdee85e5aa2fcd1e3": {
       "hash": "sha256-h0IbxOZoQ6Wh1LdRkPC5mkBdnjavgldi1cKcCzseJnA=",
@@ -423,9 +415,17 @@
       "hash": "sha256-7QdWIvy7A+nlIfuRrVLFS6GxEhHDEFTrFXs4ivlfUCM=",
       "image": "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0"
     },
+    "sha256:f83a5793c5c79a96114730f31cf7f98ce4b5f6b4748ee3f321b29e59a89cbf85": {
+      "hash": "sha256-6in0AN8l0nXsumF145wbmbSoQo0S8+vU/ow5hS3R1E4=",
+      "image": "docker.io/library/nextcloud:33.0.12-apache"
+    },
     "sha256:f921e4fa5085f5b9f4d58778e41abe523c67ddc06903968c28554506fb37ad6c": {
       "hash": "sha256-UXjGu3pM6hrgiUSK2jIoX9y/II4Ex1/IGbapQ9u6pjc=",
       "image": "quay.io/cilium/operator-generic:v1.20.6"
+    },
+    "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae": {
+      "hash": "sha256-/gIc/KSBoFMwJMJ/Ng9D3CjIBajGQwvQY2daQuoKkzw=",
+      "image": "ghcr.io/home-assistant/home-assistant:2026.12.3"
     }
   },
   "native": {
@@ -1880,19 +1880,19 @@
       "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"
     },
     "vm-catalog-audiobookshelf": {
-      "audiobookshelf": "ghcr.io/advplyr/audiobookshelf:2.34.0@sha256:4143292c530f6ac6700afd13360c04f477e4f1a81c1c97c4224b1c7e4330c5c4",
+      "audiobookshelf": "ghcr.io/advplyr/audiobookshelf:3.0.1@sha256:75bb72d40f0bc36791f24c3a1aef95cd4ddab3e1e39ad5eab9ea4fca91a9ef69",
       "curl-jq": "docker.io/badouralix/curl-jq:latest@sha256:7f3c18b2a7d72e8f6f89d5395f171d37a83d6015b6de718e5f4c5396305981b7",
       "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
       "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
     },
     "vm-catalog-forgejo": {
-      "forgejo": "code.forgejo.org/forgejo/forgejo:15.0.1-rootless@sha256:4f4d168b4e792d0f73e5f4da0548f3b54b9c9d03fb85f277c97eb985cb9a290a",
+      "forgejo": "code.forgejo.org/forgejo/forgejo:15.0.15-rootless@sha256:976f532ed1953db0464b45f7efacaf5a28da77b57cd2ce56fb5c00a4bc2d8507",
       "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
       "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
     },
     "vm-catalog-home-assistant": {
       "alpine": "docker.io/library/alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f",
-      "home-assistant": "ghcr.io/home-assistant/home-assistant:2026.4.4@sha256:c1e5f0147f4cb51ccb05bb30b62a1269cc1bd48a6274792d3b38a77ab274dfd2",
+      "home-assistant": "ghcr.io/home-assistant/home-assistant:2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae",
       "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
       "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
     },
@@ -1903,12 +1903,12 @@
       "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
     },
     "vm-catalog-navidrome": {
-      "navidrome": "docker.io/deluan/navidrome:0.61.2@sha256:9fa40b3d8dec43ceb2213d1fa551da3dcfef6ac6d19c2e534efb92527c2bafd2",
+      "navidrome": "docker.io/deluan/navidrome:0.66.0@sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f",
       "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
       "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
     },
     "vm-catalog-nextcloud-chart": {
-      "nextcloud": "docker.io/library/nextcloud:33.0.3-apache@sha256:92da6b0a45c52903fc4a4eed2e7274fd89ff3ef05f501299d9df810c804cc59b",
+      "nextcloud": "docker.io/library/nextcloud:33.0.12-apache@sha256:f83a5793c5c79a96114730f31cf7f98ce4b5f6b4748ee3f321b29e59a89cbf85",
       "postgres": "docker.io/library/postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
       "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
       "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
@@ -1921,7 +1921,7 @@
     },
     "vm-catalog-vaultwarden": {
       "alpine": "docker.io/library/alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f",
-      "server": "docker.io/vaultwarden/server:1.36.0@sha256:d626d04934cd1192ad8ced1adb975099fca78cec33ab467d2d3c923cde7f3b0c",
+      "server": "docker.io/vaultwarden/server:1.38.0@sha256:56a42f2a8c00a9cdc4ba9e4bcbbe752799d2fa602544b380aa487ca1013ff950",
       "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
       "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
     },
