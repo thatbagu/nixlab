@@ -59,6 +59,6 @@ in
       };
     };
     # The last render it tried, and how that went.
-    environment.persistence."/persist".directories = [ stateDir ];
+    nixlab.persist.directories.${stateDir} = { };
   };
 }

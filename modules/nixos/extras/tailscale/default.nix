@@ -45,6 +45,6 @@ in
     sops.secrets.tailscale_auth_key = { };
 
     # The node keeps its tailnet identity across reboots (root is wiped).
-    environment.persistence."/persist".directories = [ "/var/lib/tailscale" ];
+    nixlab.persist.directories."/var/lib/tailscale" = { };
   };
 }

@@ -230,13 +230,15 @@ in
       OnUnitInactiveSec = "3min";
     };
   };
-  config.environment.persistence."/persist".directories = lib.mkIf cfg.enable (
-    lib.optional metrics "/var/lib/nixlab-metrics"
-    # A drain pending across the upgrade's reboot (gate.nix).
-    ++ lib.optional gated "/var/lib/nixlab-upgrade"
-    # comin's state: what it deployed, so a reboot doesn't redeploy.
-    ++ lib.optional continuous "/var/lib/comin"
-    # comin's last deploy; the commit imageSwitch last upgraded for.
-    ++ lib.optional (continuous || imageSwitch) "/var/lib/nixlab"
+  config.nixlab.persist.directories = lib.mkIf cfg.enable (
+    lib.genAttrs (
+      lib.optional metrics "/var/lib/nixlab-metrics"
+      # A drain pending across the upgrade's reboot (gate.nix).
+      ++ lib.optional gated "/var/lib/nixlab-upgrade"
+      # comin's state: what it deployed, so a reboot doesn't redeploy.
+      ++ lib.optional continuous "/var/lib/comin"
+      # comin's last deploy; the commit imageSwitch last upgraded for.
+      ++ lib.optional (continuous || imageSwitch) "/var/lib/nixlab"
+    ) (_: { })
   );
 }

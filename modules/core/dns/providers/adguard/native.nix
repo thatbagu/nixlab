@@ -147,6 +147,6 @@ in
       allowedUDPPorts = [ adguard.ports.dns ];
     };
 
-    environment.persistence."/persist".directories = [ stateDirectory ];
+    nixlab.persist.directories.${stateDirectory} = { };
   };
 }

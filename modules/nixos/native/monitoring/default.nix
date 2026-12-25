@@ -108,7 +108,7 @@ in
         systemd.services.alertmanager.serviceConfig.LoadCredential = map (
           key: "${key}:${config.sops.secrets."nixlab-alertmanager-${key}".path}"
         ) am.secretKeys;
-        environment.persistence."/persist".directories = [ "/var/lib/prometheus2" ];
+        nixlab.persist.directories."/var/lib/prometheus2" = { };
       })
     ]
   );
