@@ -7,11 +7,16 @@
 # default) really is where its data lives. One machine, native only (no
 # Kubernetes, no gateway: the app's own port, straight on localhost).
 #
-# Implemented here for any entry with a NixOS form and exactly one volume;
-# tests/vm/ instantiates it for two of today's eleven (Vaultwarden, with a
-# database; Navidrome, without) to keep CI light for now - PLAN.md Phase
-# M1b lists the rest (Forgejo, Jellyfin, Nextcloud, Uptime Kuma, Immich,
-# Home Assistant, Audiobookshelf) as a follow-up.
+# Implemented here for any entry with a NixOS form and exactly one volume
+# worth proving this way (an entry with more than one, e.g. Nextcloud's and
+# Immich's own PostgreSQL alongside their files: that one, its database
+# carried its own way, meta.dbRestore - docs/catalog-entries-writing.md).
+# tests/vm/ instantiates it for every entry whose own import recognizes
+# more than just its pinned image, or whose default mapping was never
+# proven either (PLAN.md Phase M1b): Vaultwarden, Navidrome, Forgejo,
+# Jellyfin, Nextcloud, Uptime Kuma, Immich, Home Assistant, Audiobookshelf.
+# Signal Proxy and Telegram Proxy have no volumes of their own (nothing to
+# import), so neither gets one.
 {
   lib,
   pkgs,
@@ -71,12 +76,28 @@ let
     };
     replace.nodes.tmaster = soloMaster "192.168.1.1";
   };
+  # tests/generate/catalog.nix's own convention (tests.resources): an
+  # entry that needs more than a plain container's own share to come up
+  # (PostgreSQL and a Python-heavy startup among them, not this generator's
+  # own concern) says so there already, read here instead of guessed at or
+  # raised through a longer timeout. This test runs alone (no bucket to
+  # pack into): its own declared need, or this generator's own defaults
+  # (2048Mi, 2 cores - what every entry without one already got).
+  resources = entry.tests.resources or { };
+  memory = resources.memoryMi or 2048;
+  cores = resources.cores or 2;
+  # Its /persist (not the root disk): a heavier entry's own extra services
+  # (e.g. Nextcloud's and Immich's PostgreSQL, alongside their own data)
+  # want more room than this generator's own default (vmNode's, 2048Mi)
+  # leaves; the same floor the hand-written VM tests for these entries
+  # already use (tests/vm/catalog-immich.nix, catalog-home-assistant.nix).
+  persist = if resources ? memoryMi then 4096 else 2048;
 in
 mkVmTest {
   name = "nixlab-catalog-import-${name}";
   inherit lab;
   node = {
-    imports = [ (vmNode lab "tmaster" { cores = 2; }) ];
+    imports = [ (vmNode lab "tmaster" { inherit cores memory persist; }) ];
     environment.systemPackages = [ pkgs.curl ];
   };
   subtests = [
