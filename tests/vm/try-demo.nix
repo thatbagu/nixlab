@@ -254,6 +254,11 @@ testLib.mkVmTest {
           waitUntil = "${k} get nodes | grep -w Ready";
           timeout = 1800;
         }
+        {
+          desc = "every pod that was running at shutdown is Failed, not deleted -- its replacement is already on its way, on its own (every controller's normal job, not this chapter's); clear the old records (new ones can still be marked Failed a moment after boot, so keep clearing until none are) so the next check judges only the new ones, the same cleanup a real reboot leaves for kubectl to do";
+          waitUntil = "${k} delete pods -A --field-selector=status.phase=Failed --ignore-not-found >/dev/null; [ -z \"$(${k} get pods -A --field-selector=status.phase=Failed -o name)\" ]";
+          timeout = 120;
+        }
       ];
     }
     (allPodsReady { })
