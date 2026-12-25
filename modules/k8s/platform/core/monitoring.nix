@@ -306,7 +306,7 @@ let
   # (Longhorn's and cert-manager's only with them: ScrapeJobMissing below
   # expects every job to find something.)
   lightScrapeConfigs =
-    lib.optional vars.layers.longhorn (scrapeService {
+    lib.optional vars.layers.storage (scrapeService {
       job = "longhorn";
       ns = vars.namespaces.longhorn;
       service = "longhorn-backend";

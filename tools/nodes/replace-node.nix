@@ -140,7 +140,7 @@ mkTool {
       [[ $no_commit == 1 ]] || echo "  - commit and push $file and ${hostsDir}/$new/"
       [[ $wait == 1 ]] && echo "  - wait for $new to be Ready"
       echo "  - delete the node $oldHost from the cluster${
-        if k8s.layers.longhorn then ", and forget its Longhorn disk" else ""
+        if k8s.layers.storage then ", and forget its Longhorn disk" else ""
       }"
       exit 0
     fi
@@ -183,7 +183,7 @@ mkTool {
 
     echo "==> Forgetting $oldHost"
     kube "$master" "delete node $oldHost --ignore-not-found" >/dev/null || echo "    couldn't delete the node $oldHost: kubectl delete node $oldHost" >&2
-    ${lib.optionalString k8s.layers.longhorn ''
+    ${lib.optionalString k8s.layers.storage ''
       on "$master" "sudo nixlab-longhorn-reset-node $oldHost --yes" >/dev/null 2>&1 \
         || echo "    Longhorn: on a master, nixlab-longhorn-reset-node $oldHost" >&2
     ''}

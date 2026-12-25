@@ -333,32 +333,32 @@ in
     );
 
   # Storage is self-contained too (docs/architecture-direction.md, "One
-  # folder per feature"): every longhorn.* setting vars.nix sees is
+  # folder per feature"): every storage.* setting vars.nix sees is
   # declared in modules/core/storage/options.nix (imported by
   # modules/vars/options.nix), not scattered into modules/vars/options.nix
-  # itself. Still named longhorn.*, not storage.* (its own header): no
-  # rename this slice.
+  # itself.
   storage-options-self-contained =
     let
       names = map (o: o.name) (
-        lib.filter (o: o.name == "longhorn" || lib.hasPrefix "longhorn." o.name) optionsModel.docs
+        lib.filter (o: o.name == "storage" || lib.hasPrefix "storage." o.name) optionsModel.docs
       );
       expected = [
-        "longhorn"
-        "longhorn.autoUpdate"
-        "longhorn.enable"
-        "longhorn.ui"
-        "longhorn.ui.enable"
-        "longhorn.ui.exposure"
-        "longhorn.ui.login"
-        "longhorn.ui.vpnGroups"
+        "storage"
+        "storage.enable"
+        "storage.longhorn"
+        "storage.longhorn.autoUpdate"
+        "storage.longhorn.ui"
+        "storage.longhorn.ui.enable"
+        "storage.longhorn.ui.exposure"
+        "storage.longhorn.ui.login"
+        "storage.longhorn.ui.vpnGroups"
       ];
     in
     pkgs.runCommand "storage-options-self-contained" { } (
       if names == expected then
         "touch $out"
       else
-        throw "storage's settings are ${builtins.toJSON names}, expected exactly ${builtins.toJSON expected}: modules/core/storage/options.nix should be the only place declaring longhorn.* (docs/architecture-direction.md, \"One folder per feature\")"
+        throw "storage's settings are ${builtins.toJSON names}, expected exactly ${builtins.toJSON expected}: modules/core/storage/options.nix should be the only place declaring storage.* (docs/architecture-direction.md, \"One folder per feature\")"
     );
 
   monitoring-options-self-contained =

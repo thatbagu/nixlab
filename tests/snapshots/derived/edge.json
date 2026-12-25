@@ -232,8 +232,8 @@
     "dns": true,
     "gitops": true,
     "ingress": true,
-    "longhorn": true,
     "metallb": true,
+    "storage": true,
     "vpn": true
   },
   "monitoring": {
@@ -406,7 +406,7 @@
       "exposure": "vpn",
       "host": "longhorn.yourdomain.example.com",
       "login": false,
-      "setting": "longhorn.ui",
+      "setting": "storage.longhorn.ui",
       "vpnGroups": [
         "admin"
       ]

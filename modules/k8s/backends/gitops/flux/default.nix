@@ -52,9 +52,9 @@
               kubectl apply --server-side --force-conflicts -f .
             )
           }
-          ${lib.optionalString k8sVars.layers.longhorn ''
+          ${lib.optionalString k8sVars.layers.storage ''
             # Longhorn's Kustomization is suspended (the master applies new
-            # versions when that's safe, longhorn.autoUpdate, or you do), but
+            # versions when that's safe, storage.longhorn.autoUpdate, or you do), but
             # on a fresh cluster nothing has applied it, and apps with volumes
             # wait for it: apply it this once, and check it came up. Its
             # manager records the version it runs (the Setting
@@ -73,7 +73,7 @@
               if kubectl -n longhorn-system wait --for=create \
                 settings.longhorn.io/current-longhorn-version --timeout=1800s >/dev/null; then
                 echo "Longhorn is running."
-                # The master's gated sync (longhorn.autoUpdate) needn't
+                # The master's gated sync (storage.longhorn.autoUpdate) needn't
                 # apply this render again: it was applied here.
                 { mkdir -p /var/lib/nixlab-longhorn-update \
                   && echo "${
@@ -89,7 +89,7 @@
           wait_api
 
           if kubectl -n flux-system get kustomizations.kustomize.toolkit.fluxcd.io apps >/dev/null 2>&1; then
-            ${lib.optionalString k8sVars.layers.longhorn ''
+            ${lib.optionalString k8sVars.layers.storage ''
               # A bootstrap that stopped before Longhorn came up finishes that.
               if ! longhorn_installed; then install_longhorn; fi
             ''}
@@ -103,7 +103,7 @@
 
           echo "Creating the Kustomizations..."
           kubectl apply --server-side --force-conflicts -f ${env}/flux-apps
-          ${lib.optionalString k8sVars.layers.longhorn "install_longhorn"}
+          ${lib.optionalString k8sVars.layers.storage "install_longhorn"}
           echo "Done. Watch it converge: kubectl -n flux-system get kustomizations"
         '';
     };

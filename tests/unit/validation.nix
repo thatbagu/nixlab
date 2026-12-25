@@ -680,9 +680,9 @@ in
     }) "a malformed per-app backup volume is refused")
     (is (
       (k8sVars {
-        longhorn.enable = false;
+        storage.enable = false;
         backups.enable = true;
-      }).errors == [ "backups.enable needs longhorn.enable = true" ]
+      }).errors == [ "backups.enable needs storage.enable = true" ]
     ) "backups without Longhorn are reported")
     (is (
       (k8sVars {

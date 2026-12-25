@@ -295,7 +295,7 @@ Every layer of the platform is optional and **on by default**. Turned off, nixla
 | `metallb.enable` | fixed LAN addresses for services | k3s' own load balancer: services get the nodes' addresses |
 | `ingress.enable` | the gateway: `https://<app>.<domain>` | no routes for apps |
 | `certManager.enable` | TLS certificates | no certificates |
-| `longhorn.enable` | volumes replicated across nodes | k3s' local-path storage: a volume lives on one node (changing it on a running cluster: [move each volume](./backups.md#changing-a-volumes-storage-class)) |
+| `storage.enable` | volumes replicated across nodes | k3s' local-path storage: a volume lives on one node (changing it on a running cluster: [move each volume](./backups.md#changing-a-volumes-storage-class)) |
 | `dns.enable` | LAN DNS with ad blocking, DNS names for apps | no LAN DNS; VPN clients use `upstreamDns` |
 | `vpn.enable` | the WireGuard VPN | no VPN |
 
@@ -303,7 +303,7 @@ On a running cluster under Argo CD, a layer or app you turn off (in `vars.nix`, 
 
 `gitops.engine` picks the controller: `"argocd"` (the default, with its web UI) or `"flux"` (no UI, lighter; `flux get kustomizations` on the master). See [Architecture: Flux](./architecture.md#flux-instead-of-argo-cd). **Switching a running cluster** is this one setting: on the next deploy the master removes the engine no longer in use (its namespace, CRDs and objects), then the new one installs itself and takes over everything as it is. Nothing the old engine deployed is deleted or recreated: Argo CD's Applications lose the finalizer that would delete their resources, and Flux's Kustomizations stop pruning, before either goes. Turning `gitops.enable` off removes both, and k3s' auto-deploy takes over. (A VM test switches a running cluster both ways: `vm-gitops-switch`.) Don't delete `argocd` or `flux-system` by hand: an engine still running deletes what its objects deployed.
 
-Some parts need others, and `nix flake check` (and every render or node build) lists any combination that can't work, e.g. `sso.enable` needs `vpn` and `certManager`; `apps.signal-proxy` needs `ingress`, `certManager` and Cloudflare; `backups.enable` needs `longhorn`.
+Some parts need others, and `nix flake check` (and every render or node build) lists any combination that can't work, e.g. `sso.enable` needs `vpn` and `certManager`; `apps.signal-proxy` needs `ingress`, `certManager` and Cloudflare; `backups.enable` needs `storage`.
 
 ### A minimal cluster
 
@@ -315,7 +315,7 @@ gitops.enable = false;
 metallb.enable = false;
 ingress.enable = false;
 certManager.enable = false;
-longhorn.enable = false;
+storage.enable = false;
 dns.enable = false;
 vpn.enable = false;
 cloudflare.enable = false;

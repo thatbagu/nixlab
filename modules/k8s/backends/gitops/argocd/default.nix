@@ -48,9 +48,9 @@
       script = ''
         set -eo pipefail
         ${import ../wait-crds.nix}
-        ${lib.optionalString k8sVars.layers.longhorn ''
+        ${lib.optionalString k8sVars.layers.storage ''
           # Longhorn is never synced by Argo CD on its own (the master syncs
-          # it when that's safe, longhorn.autoUpdate, or you do), but on a
+          # it when that's safe, storage.longhorn.autoUpdate, or you do), but on a
           # fresh cluster nothing has synced it, and the apps after it (sync
           # waves) wait for it: sync it this once, and check it worked.
           # Argo CD records every successful sync in the app's history.
@@ -107,7 +107,7 @@
           # parent Application itself: keep it as this nixlab version renders
           # it (e.g. its sync retries).
           kubectl apply -f ${nixidyEnv.bootstrapPackage}/Application-apps.yaml
-          ${lib.optionalString k8sVars.layers.longhorn ''
+          ${lib.optionalString k8sVars.layers.storage ''
             # A bootstrap that stopped before Longhorn synced finishes that.
             if ! longhorn_synced_once; then sync_longhorn; fi
           ''}
@@ -131,7 +131,7 @@
 
         echo "Creating the parent Application..."
         kubectl apply -f ${nixidyEnv.bootstrapPackage}/Application-apps.yaml
-        ${lib.optionalString k8sVars.layers.longhorn "sync_longhorn"}
+        ${lib.optionalString k8sVars.layers.storage "sync_longhorn"}
         echo "Done. Watch it converge: kubectl -n argocd get applications"
       '';
     };
