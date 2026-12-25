@@ -151,8 +151,9 @@ in
       };
     };
 
-    # mc finds its config directory (its aliases) through the home
-    # directory (getent), which a unit's PATH doesn't have: give it one.
+    # mc (the shim above) keeps its aliases under $HOME/.aws (awscli2) and
+    # $HOME/.mc-shim-*; a plain systemd unit (no User=, so root) never
+    # sets it on its own.
     systemd.services.s3-setup = {
       description = "The S3 target's own aliases (root, writer), once it answers";
       wantedBy = [ "multi-user.target" ];
@@ -164,7 +165,7 @@ in
         "s3-rclone.service"
         "nginx.service"
       ];
-      path = [ pkgs.getent ];
+      environment.HOME = "/root";
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;

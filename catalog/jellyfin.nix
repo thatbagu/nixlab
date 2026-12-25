@@ -189,9 +189,15 @@ in
         # Its version, source and NuGet dependencies through its builder:
         # buildDotnetModule reads nugetDeps before mkDerivation, so
         # overrideAttrs can't change them.
+        #
+        # buildDotnetModule.override first: nixpkgs' own jellyfin now
+        # builds with its default dotnet-sdk (10.x, its current release,
+        # 12.4, needs it), but this release's global.json asks for
+        # exactly 9.0.0 - the one buildDotnetModule installs is whichever
+        # the *unoverridden* jellyfin would have needed, not this one's.
         buildDotnetModule =
           f:
-          pkgs.buildDotnetModule (
+          (pkgs.buildDotnetModule.override { dotnet-sdk = pkgs.dotnetCorePackages.sdk_9_0; }) (
             finalAttrs:
             (if lib.isFunction f then f finalAttrs else f)
             // {
