@@ -28,35 +28,17 @@ let
   # SSO provider with a native.nix (capabilities.native: Authelia's, not
   # Dex's - it has none).
   sso = import ../../core/sso { inherit lib; };
-  # Every native-runtime feature (../native/<feature>/): apps, monitoring,
-  # vpn today, lexically sorted, plus the gateway's (above) at its own
-  # alphabetical slot - no hand list to keep in sync with native/
-  # (modulesIn, generalizing the provider folders' own readDir pattern
-  # below to a flat folder of modules), and no reordering, since several
-  # of these set the same list-typed option (environment.persistence's
-  # directories): its merge order follows `imports`' own, so gateway's
-  # module stays where it always was relative to the others, only its
-  # folder moved.
-  nativeImports = lib.concatMap (f: f.modules) (
-    lib.sort (a: b: a.name < b.name) (
-      map (p: {
-        name = baseNameOf p;
-        modules = [ p ];
-      }) (modulesIn ../native)
-      ++ [
-        {
-          name = "gateway";
-          modules = gateway.nixosModules;
-        }
-      ]
-    )
-  );
 in
 {
   imports = [
     ./configuration.nix
   ]
-  ++ nativeImports
+  # Every native-runtime feature (../native/<feature>/): apps, monitoring,
+  # vpn today, lexically sorted - no hand list to keep in sync with
+  # native/ (modulesIn, generalizing the provider folders' own readDir
+  # pattern below to a flat folder of modules).
+  ++ modulesIn ../native
+  ++ gateway.nixosModules
   ++ dns.nixosModules
   ++ sso.nixosModules
   ++ [
