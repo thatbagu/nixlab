@@ -11,7 +11,9 @@
 #                       or the switch that turns it on - core entries only);
 #                       icon ("icons/<name>.svg" or null); runtimes (meta's
 #                       runtimesOf: the same function modules/apps/catalog.nix
-#                       uses, not re-derived; apps only). A core entry is
+#                       uses, not re-derived; apps only); tier (meta's own,
+#                       "popular" or "standard": docs/catalog-entries.md,
+#                       "Catalog tiers"; apps only). A core entry is
 #                       either a swappable provider of one of the core
 #                       services behind one interface (dns.provider,
 #                       sso.provider, ingress.implementation, gitops.engine,
@@ -193,6 +195,7 @@ let
       enable = "apps.${n}.enable = true;";
       icon = if m ? icon then "icons/${m.icon}.svg" else null;
       runtimes = catalog.runtimesOf entries.${n};
+      tier = m.tier;
     };
   sorted = lib.sort (a: b: a.category < b.category || (a.category == b.category && a.name < b.name)) (
     map entryOf names ++ coreProviderEntries ++ platformCoreEntries

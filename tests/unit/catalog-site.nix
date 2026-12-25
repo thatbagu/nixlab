@@ -53,6 +53,14 @@ let
   guided = lib.filter (e: e.guide != null) entries;
   guideMissing = lib.filter (e: !builtins.pathExists (page e.guide)) guided;
   kindWrong = lib.filter (e: e.kind != "app" && e.kind != "core") entries;
+  tierWrong = lib.filter (
+    e:
+    e.kind == "app"
+    && !(lib.elem e.tier [
+      "popular"
+      "standard"
+    ])
+  ) entries;
   coreIncomplete = lib.filter (
     e: e.title == null || e.description == "" || e.homepage == "" || e.icon == null || e.choice == ""
   ) core;
@@ -100,6 +108,11 @@ in
     )
     (is (kindWrong == [ ])
       "every entry's kind is \"app\" or \"core\": ${toString (map (e: e.name) kindWrong)}"
+    )
+    (is (tierWrong == [ ])
+      "catalog.json's tier is \"popular\" or \"standard\" for every app: ${
+        toString (map (e: e.name) tierWrong)
+      }"
     )
     (is (apps != [ ] && core != [ ]) "catalog.json has both app and core entries")
     (is (coreIncomplete == [ ])

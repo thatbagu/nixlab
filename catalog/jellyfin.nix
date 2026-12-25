@@ -203,6 +203,9 @@ in
     homepage = "https://jellyfin.org";
     health = "/health";
     exposure = "lan";
+    # Full runtime switching: native + Kubernetes (its image), handover and
+    # parity, both below (docs/catalog-entries.md, "Catalog tiers").
+    tier = "popular";
   };
   # The admin account's password: generated (the Secret
   # jellyfin-admin-account, the value jellyfin_admin_account_password).

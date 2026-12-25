@@ -182,6 +182,10 @@ in
     # side is proven in real use. A runtime switch between the native
     # side and the chart carries its data, converted (handover below).
     kubernetesOptIn = true;
+    # Full runtime switching: native + Kubernetes (its NixOS image by
+    # default, its chart opt-in above), handover and parity, both below
+    # (docs/catalog-entries.md, "Catalog tiers").
+    tier = "popular";
     # Single sign-on (sso.enable): "Log in with VPN" on the login page
     # (user_oidc, set up by nextcloud-sso). With and without index.php:
     # Nextcloud links either way.

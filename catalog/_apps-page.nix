@@ -41,6 +41,10 @@ let
   # sits next to an interpolation across lines: tests/unit/repo.nix's
   # no-cross-imports scans for that pattern too, as a relative Nix import).
   settingAnchor = o: "../options/apps.html#${o.name}";
+  # Where "Catalog tiers" (docs/catalog-entries.md) is, one directory up
+  # from docs/apps/ (its own line, like settingAnchor's, so the template
+  # below only ever interpolates it, never writes "../" itself).
+  tierGuide = "../catalog-entries.html#catalog-tiers";
   # A setting's row: its name under `prefix` (so an entry's own
   # `kubernetes.*`, were one ever nested, groups under its parent the same
   # way), its type and description as the Settings Reference shows them,
@@ -202,7 +206,7 @@ let
 
         ${mdCell m.description}
 
-        [Homepage](${m.homepage}).
+        [Homepage](${m.homepage}). Tier: **${m.tier}** ([what that means](${tierGuide})).
 
         ```nix
         apps.${n}.enable = true;

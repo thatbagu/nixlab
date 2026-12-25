@@ -131,6 +131,9 @@ in
     homepage = "https://forgejo.org";
     health = "/api/healthz";
     exposure = "lan";
+    # Full runtime switching: native + Kubernetes (its chart), handover and
+    # parity, both below (docs/catalog-entries.md, "Catalog tiers").
+    tier = "popular";
     # Single sign-on (sso.enable): a login source "VPN" (forgejo-sso), and
     # VPN users get an account when they first sign in through it.
     sso.redirectPaths = [ "/user/oauth2/VPN/callback" ];
