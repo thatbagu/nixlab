@@ -78,7 +78,7 @@ cmd_follow_leaves() {
       continue
     fi
     local out
-    out=$(nix run nixpkgs#nix-diff -- "$b" "$h" 2>&1 | head -c "$max_bytes")
+    out=$(nix run --inputs-from . nixpkgs#nix-diff -- "$b" "$h" 2>&1 | head -c "$max_bytes")
     local -a pairs=()
     mapfile -t pairs < <(printf '%s' "$out" | grep -oE "$EMBEDDED_PAIR_RE" | sort -u)
     if [ "${#pairs[@]}" -eq 0 ]; then
