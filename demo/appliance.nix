@@ -122,7 +122,13 @@ in
     wantedBy = [ "multi-user.target" ];
     after = [ "minio.service" ];
     requires = [ "minio.service" ];
-    path = [ pkgs.minio-client ];
+    # mc finds its config directory through the home directory (getent),
+    # which a unit's PATH doesn't have by default (tests/vm/s3.nix's own
+    # setup needs the same).
+    path = [
+      pkgs.minio-client
+      pkgs.getent
+    ];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
