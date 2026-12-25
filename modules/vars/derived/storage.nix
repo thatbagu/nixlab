@@ -28,7 +28,7 @@ in
   };
 
   config._nixlab.derived = {
-    storageClass = if d.layers.longhorn then "longhorn" else "local-path";
+    storageClass = if d.layers.storage then "longhorn" else "local-path";
     backups =
       let
         b = withoutNulls config.backups;

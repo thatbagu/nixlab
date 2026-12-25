@@ -1,4 +1,4 @@
-# Longhorn's volumes and disks, and its gated updates (longhorn.autoUpdate,
+# Longhorn's volumes and disks, and its gated updates (storage.longhorn.autoUpdate,
 # modules/nixos/cluster/longhorn-update-tool.nix) and a volume the render
 # moves to another storage class (modules/nixos/cluster/
 # changed-storage-classes.nix). Plain data, a group of nixlab's rules like
@@ -54,12 +54,12 @@
           labels.severity = "warning";
           annotations = {
             summary = "Volume {{ $labels.pvc_namespace }}/{{ $labels.pvc }} is on {{ $labels.have }}, the render says {{ $labels.want }}: its app can't sync";
-            description = ''Kubernetes can't change a volume's storage class (longhorn.enable changed?), so the GitOps controller retries forever. {{ if eq $labels.backed_up "true" }}Move it: nixlab restore --storage-class {{ $labels.want }} {{ $labels.pvc_namespace }}/{{ $labels.pvc }} (it backs it up with its apps stopped, recreates it on {{ $labels.want }} and restores it).{{ else }}It has no per-app backups to move it with: turn them on for it (backups.apps), wait for its first backup, then: nixlab restore --storage-class {{ $labels.want }} {{ $labels.pvc_namespace }}/{{ $labels.pvc }}. If its data doesn't matter, delete it instead, to be created anew.{{ end }} See docs/backups.md, "Changing a volume's storage class".'';
+            description = ''Kubernetes can't change a volume's storage class (storage.enable changed?), so the GitOps controller retries forever. {{ if eq $labels.backed_up "true" }}Move it: nixlab restore --storage-class {{ $labels.want }} {{ $labels.pvc_namespace }}/{{ $labels.pvc }} (it backs it up with its apps stopped, recreates it on {{ $labels.want }} and restores it).{{ else }}It has no per-app backups to move it with: turn them on for it (backups.apps), wait for its first backup, then: nixlab restore --storage-class {{ $labels.want }} {{ $labels.pvc_namespace }}/{{ $labels.pvc }}. If its data doesn't matter, delete it instead, to be created anew.{{ end }} See docs/backups.md, "Changing a volume's storage class".'';
             when = "A volume is on another storage class than the render gives it, for 15 minutes.";
           };
         }
         {
-          # The master's gated Longhorn sync (longhorn.autoUpdate,
+          # The master's gated Longhorn sync (storage.longhorn.autoUpdate,
           # modules/nixos/cluster/longhorn-update-tool.nix) has held a new
           # Longhorn render back for a day: why is in reason.
           alert = "LonghornUpdateHeld";

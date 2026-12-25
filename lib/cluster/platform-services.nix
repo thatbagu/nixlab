@@ -27,7 +27,7 @@
       ];
       on = "default";
       off = "minimal";
-      switch = "longhorn.enable";
+      switch = "storage.enable";
       namespace = "longhorn";
       title = "Longhorn";
       description = "Replicated storage for every volume: a node dies, the volume is still there.";

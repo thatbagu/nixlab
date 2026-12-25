@@ -61,12 +61,12 @@ let
   mover = {
     # A crash-consistent clone where the storage can make one (Longhorn);
     # the volume itself otherwise.
-    copyMethod = if vars.layers.longhorn then "Clone" else "Direct";
+    copyMethod = if vars.layers.storage then "Clone" else "Direct";
     storageClassName = vars.storageClass;
     # restic's cache: rebuilt from the repository when lost, so kept out
     # of Longhorn's nightly backups (below).
     cacheStorageClassName =
-      if vars.layers.longhorn then noBackupClass.metadata.name else vars.storageClass;
+      if vars.layers.storage then noBackupClass.metadata.name else vars.storageClass;
     cacheCapacity = "1Gi";
   }
   // (
@@ -218,7 +218,7 @@ in
         yamls =
           assert lib.assertMsg (b.errors == [ ]) (lib.concatStringsSep "\n" b.errors);
           map builtins.toJSON (
-            lib.optional vars.layers.longhorn noBackupClass ++ map replicationSource volumes
+            lib.optional vars.layers.storage noBackupClass ++ map replicationSource volumes
           );
       };
     })

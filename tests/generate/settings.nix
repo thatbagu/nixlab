@@ -135,7 +135,7 @@ let
     "network-stack" = "cilium";
     "kubernetes-enable" = "no-kubernetes-multi";
     "gitops-engine" = "flux";
-    "longhorn-enable" = "local-storage";
+    "storage-enable" = "local-storage";
     "gitops-enable" = "no-gitops";
     "cloudflare-enable" = "no-cloudflare";
     "nas-enable" = "nas";
@@ -145,7 +145,7 @@ let
     "network-stack" = "cilium";
     "kubernetes-enable" = false;
     "gitops-engine" = "flux";
-    "longhorn-enable" = false;
+    "storage-enable" = false;
     "gitops-enable" = false;
     "cloudflare-enable" = false;
     "nas-enable" = true;
@@ -158,7 +158,7 @@ let
       "needs backups.apps.enable or backups.enable with backups.offsite.enable (assertion/backups-appendonly-protect)";
     "gateway-implementation" =
       "\"cilium\" alone is refused: it needs network.stack = \"cilium\" too (assertion/ingress-cilium-needs-network)";
-    "longhorn-ui-login" = "needs sso.enable (assertion/longhorn-ui-login-needs-sso)";
+    "storage-longhorn-ui-login" = "needs sso.enable (assertion/storage-longhorn-ui-login-needs-sso)";
     "tunnel-enable" = "needs tunnel.server (assertion/tunnel-needs-server)";
   };
 
@@ -181,7 +181,7 @@ let
         };
       };
     };
-    "longhorn-ui-exposure".value = "lan";
+    "storage-longhorn-ui-exposure".value = "lan";
     "monitoring-prometheus-ui-exposure".value = "lan";
     "monitoring-alertmanager-ui-exposure".value = "lan";
     "metallb-enable" = {
@@ -254,7 +254,7 @@ let
       nodes.tmaster.address = "192.168.1.1";
       nodes.tworker.address = "192.168.1.2";
     };
-    localStorage.longhorn.enable = false;
+    localStorage.storage.enable = false;
     cilium = {
       network.stack = "cilium";
       nodes.tmaster.address = "192.168.1.10";
@@ -367,12 +367,12 @@ let
     statuspage-needs-ingress = {
       skip = "the same `need` helper as edge-needs-ingress and signal-proxy-needs-ingress, already exercised there";
     };
-    backups-enable-needs-longhorn = {
+    backups-enable-needs-storage = {
       args.overrides = {
         backups.enable = true;
-        longhorn.enable = false;
+        storage.enable = false;
       };
-      message = "backups.enable needs longhorn.enable = true";
+      message = "backups.enable needs storage.enable = true";
     };
     backups-target-format = {
       args.overrides = {
@@ -420,8 +420,8 @@ let
       };
       message = "sso.enable needs certManager.enable = true";
     };
-    longhorn-ui-login-needs-sso = {
-      args.overrides.longhorn.ui.login = true;
+    storage-longhorn-ui-login-needs-sso = {
+      args.overrides.storage.longhorn.ui.login = true;
       message = "needs single sign-on (sso.enable = true)";
     };
     single-one-node = {

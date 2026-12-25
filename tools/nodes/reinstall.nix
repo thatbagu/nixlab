@@ -158,7 +158,7 @@ mkTool {
 
     ssh_node true || { echo "Can't reach $user@$address over SSH." >&2; exit 1; }
     [[ -n $other ]] && { ssh_master true || { echo "Can't reach the master $other ($otherAddress) over SSH." >&2; exit 1; }; }
-    ${lib.optionalString k8s.layers.longhorn ''
+    ${lib.optionalString k8s.layers.storage ''
       # The Longhorn cleanup at the end runs on that master: check now, before
       # anything is erased, that it has it (it comes with this nixlab version).
       if [[ -n $other ]] && ! ssh_master command -v nixlab-longhorn-reset-node >/dev/null 2>&1; then
@@ -342,7 +342,7 @@ mkTool {
         echo "$node didn't get Ready within 10 minutes (on it: journalctl -u k3s). Its old Longhorn disk is left as it was; once it's Ready, on $other: sudo nixlab-longhorn-reset-node $hostname --yes" >&2
         exit 1
       }
-      ${lib.optionalString k8s.layers.longhorn ''
+      ${lib.optionalString k8s.layers.storage ''
         echo "==> Longhorn: forgetting $node's old disk"
         ssh_master sudo nixlab-longhorn-reset-node "$hostname" --yes
       ''}
@@ -385,7 +385,7 @@ mkTool {
           ssh_new sudo nixlab-restore-all --as-of "$asOf" --yes
         fi
       ''}
-      ${lib.optionalString ((k8s.layers.longhorn or false) && (k8s.backups.enable or false)) ''
+      ${lib.optionalString ((k8s.layers.storage or false) && (k8s.backups.enable or false)) ''
         echo
         echo "The old cluster's Longhorn backups stay in the backup target. Once you're happy with the new"
         echo "cluster, remove them on $node: sudo nixlab-longhorn-prune-backups (it keeps ones newer than 7 days)."

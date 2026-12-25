@@ -166,9 +166,9 @@ in
   # monitoring's (monitoring.enable, .node, .flavor, .prometheus.ui,
   # .alertmanager.ui, .retention, .storage, .alerts), single sign-on's
   # (sso.enable, sso.provider, sso.clients), the storage aspect's
-  # (longhorn.*: still named after its only backend, not renamed this
-  # slice) and the VPN's (vpn.enable, vpn.node, vpn.address, vpn.subnet,
-  # vpn.groups): each declared in its own folder, not here
+  # (storage.enable, storage.longhorn.*) and the VPN's (vpn.enable,
+  # vpn.node, vpn.address, vpn.subnet, vpn.groups): each declared in its
+  # own folder, not here
   # (docs/architecture-direction.md, "One folder per feature"). The GitOps
   # engine's (gitops.enable, gitops.engine, gitops.ui) and the network
   # stack's (network.stack) are the same, under modules/k8s/backends/
@@ -405,9 +405,9 @@ in
         description = "Off: k3s' own load balancer (or Cilium's, with network.stack = \"cilium\"), on the nodes' addresses.";
       };
     };
-    # longhorn.enable, longhorn.autoUpdate and longhorn.ui: the storage
-    # aspect's own settings, declared in modules/core/storage/options.nix
-    # (imported above), not here.
+    # storage.enable and storage.longhorn.*: the storage aspect's own
+    # settings, declared in modules/core/storage/options.nix (imported
+    # above), not here.
     # gateway.node, gateway.address and gateway.implementation: the
     # gateway aspect's own settings, declared in
     # modules/core/gateway/options.nix (imported above), not here.

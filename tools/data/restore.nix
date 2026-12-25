@@ -11,7 +11,7 @@
 #   restore runs at the next start, with the app's own steps after it.
 #   --db <namespace>/<name>: a nixlab.database, from its newest dump.
 # --storage-class <class> <app> | <namespace>/<claim>: move its volumes to
-#   another storage class (after longhorn.enable changed), as they are now.
+#   another storage class (after storage.enable changed), as they are now.
 # --all --as-of: every app with per-app backups, as of one moment (after a
 #   new cluster: its first backups are of empty volumes).
 {

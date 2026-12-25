@@ -271,7 +271,7 @@
           (mkTestLab {
             overrides = {
               monitoring.enable = true;
-              longhorn.enable = false;
+              storage.enable = false;
             };
           }).nixidyEnv
           "longhorn-monitoring"

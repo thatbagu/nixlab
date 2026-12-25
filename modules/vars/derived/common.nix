@@ -243,7 +243,7 @@ let
     );
 
   # The platform's web UIs (webUis): each one's level and login, from its
-  # settings (gitops.ui, longhorn.ui, ...; certManager.caPage).
+  # settings (gitops.ui, storage.longhorn.ui, ...; certManager.caPage).
   #   on               whether what it shows runs
   #   unauthenticated  it has no login of its own: nixlab's login with
   #                    single sign-on, otherwise only the admin group over
@@ -258,9 +258,9 @@ let
       groups = [ "admin" ];
     };
     longhorn = {
-      on = d.layers.longhorn;
-      setting = "longhorn.ui";
-      cfg = config.longhorn.ui;
+      on = d.layers.storage;
+      setting = "storage.longhorn.ui";
+      cfg = config.storage.longhorn.ui;
       unauthenticated = true;
       groups = [ "admin" ];
     };

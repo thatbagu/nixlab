@@ -64,7 +64,7 @@ let
         "gitRepository"
         "renderedBranch"
         "metallb"
-        "longhorn"
+        "storage"
         "ingress"
         "certManager"
         "overrides"

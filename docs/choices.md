@@ -98,7 +98,7 @@ Lan apps (`exposure = "lan"`, the default) are told from the internet by the cli
 
 ## Storage: Longhorn or local-path
 
-| | Longhorn (default in a cluster) | local-path (`longhorn.enable = false`) |
+| | Longhorn (default in a cluster) | local-path (`storage.enable = false`) |
 |---|---|---|
 | A volume lives | replicated across nodes | on one node |
 | A node dies | the volume is still there | its volumes are down until it's back |

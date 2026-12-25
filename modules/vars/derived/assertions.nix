@@ -153,7 +153,7 @@ in
         check (!(builtins.elem u.ssoUser d.sso.reservedUsers))
           "wireguardUsers.${name}.ssoUser = \"${toString u.ssoUser}\": that's the name apps give their local admin (${builtins.concatStringsSep ", " d.sso.reservedUsers}): pick another"
       ) config.wireguardUsers
-      ++ need "backups.enable" config.backups.enable [ "longhorn" ]
+      ++ need "backups.enable" config.backups.enable [ "storage" ]
       # What the selected provider needs on, its own (modules/core/sso/
       # default.nix `requires`: Dex, the VPN pod's own, needs vpn and
       # certManager; Authelia needs neither), not a provider-name special

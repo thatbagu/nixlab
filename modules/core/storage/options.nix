@@ -5,12 +5,12 @@
 # (like every other multi-setting option in options.nix): takes only the
 # settings below, any other one is a mistake, not silently ignored.
 #
-# Longhorn is nixlab's only storage backend today, so these settings are
-# still named longhorn.*, not storage.* - the same situation dns.* was in
-# with pihole.* before its rename (docs/architecture-direction.md, "DNS:
-# the pilot"). No rename this slice (no settings renames unless a name is
-# clearly a leftover from before the current naming): left as a candidate
-# in the pull request instead.
+# Longhorn is nixlab's only storage backend today, but these settings are
+# named by function, not by it (storage.*, the same rename dns.* had from
+# pihole.* before it: docs/architecture-direction.md, "DNS: the pilot").
+# What's genuinely Longhorn-specific (its own gated chart updates, its own
+# web UI) stays under storage.longhorn.*; what isn't (whether volumes are
+# replicated at all) is storage.enable.
 {
   lib,
   config,
@@ -76,21 +76,23 @@ let
       };
 in
 {
-  options.longhorn = section "Longhorn: volumes replicated across nodes." {
+  options.storage = section "The lab's storage: volumes replicated across nodes (Longhorn), or not." {
     enable = mkOption {
       type = types.bool;
       default = !single && kube;
       defaultText = literalExpression ''profile != "single" && kubernetes.enable'';
       description = "Off: k3s' local-path storage (a volume lives on one node).";
     };
-    autoUpdate = mkOption {
-      type = types.bool;
-      default = true;
-      description = "With GitOps: the master applies a new Longhorn render (a chart bump, changed settings) by itself, every 10 minutes, but only when it's a safe step: a patch release or exactly one minor version up (never a major change or a downgrade), with every volume healthy or detached and no rebuild or engine upgrade running. Otherwise it holds and says why (the LonghornUpdateHeld alert after a day). Off: Longhorn changes wait for you to sync them (Argo CD's Sync, `flux resume kustomization longhorn`), as before.";
-    };
-    ui = webUi {
-      what = "Longhorn's web UI (volumes and backups: it can delete them)";
-      host = "longhorn";
+    longhorn = section "Settings only Longhorn itself has." {
+      autoUpdate = mkOption {
+        type = types.bool;
+        default = true;
+        description = "With GitOps: the master applies a new Longhorn render (a chart bump, changed settings) by itself, every 10 minutes, but only when it's a safe step: a patch release or exactly one minor version up (never a major change or a downgrade), with every volume healthy or detached and no rebuild or engine upgrade running. Otherwise it holds and says why (the LonghornUpdateHeld alert after a day). Off: Longhorn changes wait for you to sync them (Argo CD's Sync, `flux resume kustomization longhorn`), as before.";
+      };
+      ui = webUi {
+        what = "Longhorn's web UI (volumes and backups: it can delete them)";
+        host = "longhorn";
+      };
     };
   };
 }

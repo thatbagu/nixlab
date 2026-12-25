@@ -45,7 +45,7 @@ in
       metallb = bool "MetalLB (off: k3s' built-in service load balancer, or Cilium's).";
       ingress = bool "The gateway (Gateway API).";
       certManager = bool "cert-manager: TLS certificates.";
-      longhorn = bool "Longhorn (off: k3s' local-path storage).";
+      storage = bool "Longhorn (off: k3s' local-path storage).";
       dns = bool "The lab's DNS server (off: the VPN uses upstreamDns).";
       vpn = bool "WireGuard.";
     };
@@ -85,7 +85,7 @@ in
       metallb = config.metallb.enable;
       ingress = config.ingress.enable;
       certManager = config.certManager.enable;
-      longhorn = config.longhorn.enable;
+      storage = config.storage.enable;
       dns = config.dns.enable;
       vpn = config.vpn.enable;
     };
