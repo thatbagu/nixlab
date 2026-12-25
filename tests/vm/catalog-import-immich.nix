@@ -30,11 +30,13 @@
   {
     name = "immich";
     volume = "var-lib-immich";
-    # Its own marker, written under its library root at every start (the
-    # same file catalog/immich.nix's own comment on owner.kubernetes
-    # mentions: Immich reads it back to prove the directory is still
-    # writable, "Failed to read (.../.immich): EACCES" otherwise).
-    marker = ".immich";
+    # Its own marker, written under its library root's own "upload"
+    # folder at every start (the same file catalog/immich.nix's own
+    # comment on owner.kubernetes mentions: Immich writes one under each
+    # of its core folders - upload, library, thumbs, encoded-video,
+    # profile, backups - to prove each is still writable, "Failed to read
+    # (.../.immich): EACCES" otherwise).
+    marker = "upload/.immich";
     # Its admin account (made once, at its first start) is still there:
     # a second sign-up refuses, rather than making a fresh one.
     check =

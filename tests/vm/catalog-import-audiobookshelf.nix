@@ -2,8 +2,9 @@
 # import.nix): a fixture laid out at its recognized image's own /data,
 # imported into its native volume, then Audiobookshelf started on it -
 # with its database, a plain file carried with it (catalog/
-# audiobookshelf.nix's import.database = "sqlite", its own metadata/
-# absdatabase.sqlite).
+# audiobookshelf.nix's import.database = "sqlite", its own config/
+# absdatabase.sqlite - checked against its own startup log in CI: the
+# catalog entry's own comment had it under metadata/, wrong).
 {
   lib,
   pkgs,
@@ -29,7 +30,7 @@
     volume = "data";
     # Its own database, made at its first start (the generated "root"
     # account's password hashed into it).
-    marker = "metadata/absdatabase.sqlite";
+    marker = "config/absdatabase.sqlite";
     # Its two directories (config and metadata), both under this one
     # volume (catalog/audiobookshelf.nix): carried along whole, not just
     # the database file the marker hashes.

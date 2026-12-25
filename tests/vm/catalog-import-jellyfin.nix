@@ -31,8 +31,11 @@
     volume = "var-lib-jellyfin";
     # Its own user database, made at its first start (its wizard, driven
     # by catalog/jellyfin.nix's adminStep): the generated admin account's
-    # password hashed into it.
-    marker = "jellyfin.db";
+    # password hashed into it. Under its own "data" folder, nested under
+    # its data directory (its ApplicationPaths.DataPath) the same way on
+    # every side, native included - confirmed by its own preflight check,
+    # TestDataDirectorySize, naming var-lib-jellyfin/data in CI.
+    marker = "data/jellyfin.db";
     # Its own admin mark (adminStep): its wizard is never redone once this
     # is there, carried along with the rest of its data.
     check = { native, ... }: "[ -e ${native}/.nixlab-admin ]";

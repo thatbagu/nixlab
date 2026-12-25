@@ -86,12 +86,16 @@ let
   resources = entry.tests.resources or { };
   memory = resources.memoryMi or 2048;
   cores = resources.cores or 2;
-  # Its /persist (not the root disk): a heavier entry's own extra services
-  # (e.g. Nextcloud's and Immich's PostgreSQL, alongside their own data)
-  # want more room than this generator's own default (vmNode's, 2048Mi)
-  # leaves; the same floor the hand-written VM tests for these entries
-  # already use (tests/vm/catalog-immich.nix, catalog-home-assistant.nix).
-  persist = if resources ? memoryMi then 4096 else 2048;
+  # Its /persist (not the root disk, nor this generator's own concern to
+  # size past a floor): vmNode's own default (2048Mi) left Jellyfin's own
+  # preflight (it refuses to start under 2GiB free on its data directory's
+  # own filesystem) with nothing to spare once the rest of /persist's own
+  # use is on it too (found in CI). 4096Mi for every entry; a heavier one
+  # (its own extra services, e.g. Nextcloud's and Immich's PostgreSQL,
+  # alongside their own data) gets more still, the same floor the
+  # hand-written VM tests for these entries already use (tests/vm/catalog-
+  # immich.nix, catalog-home-assistant.nix).
+  persist = if resources ? memoryMi then 8192 else 4096;
 in
 mkVmTest {
   name = "nixlab-catalog-import-${name}";
@@ -123,12 +127,19 @@ mkVmTest {
       steps = [
         {
           desc = "stopped (settled, a database's WAL checkpointed), its data laid out where ${pinned.ref} keeps it";
+          # ${fixture} is made first, a real directory: its native path may
+          # itself be a symlink (a DynamicUser's own StateDirectory, /var/
+          # lib/<name> -> private/<name>, relative); copying that straight
+          # (cp -a native fixture, native a symlink argument) copies the
+          # symlink itself, not what it points to - harmless here, but
+          # broken once it's somewhere else (its own relative target no
+          # longer resolves). ${native}/. forces through it either way.
           succeed = ''
             systemctl stop ${unit}
             md5sum ${native}/${marker} | cut -d' ' -f1 > /tmp/nixlab-import-hash-before
             stat -c %u:%g ${native} > /tmp/nixlab-import-owner
-            mkdir -p "$(dirname ${fixture})"
-            cp -a ${native} ${fixture}
+            mkdir -p ${fixture}
+            cp -a ${native}/. ${fixture}/
           '';
         }
         {
