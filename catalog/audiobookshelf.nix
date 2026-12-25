@@ -124,11 +124,18 @@ in
         host = "0.0.0.0";
         inherit port;
       };
-      systemd.services.audiobookshelf.environment.BACKUP_PATH = backupPath data.native;
     };
     # Its account (above), made after it's up (a separate unit, since its
     # module has no preStart of its own to add to). Only with the service
-    # on: apps.audiobookshelf.native can turn it off.
+    # on: apps.audiobookshelf.native can turn it off. BACKUP_PATH is here
+    # too, not in `nixos` above: unconditional there, it outlived
+    # services.audiobookshelf.enable = false (the generic VM test's
+    # runtime switch forces every member off on the system it's building
+    # for the other side), leaving systemd.services.audiobookshelf with
+    # only an environment and no ExecStart - systemd's own "Service has no
+    # ExecStart=, ExecStop=, or SuccessAction=. Refusing." (found testing
+    # the generic VM test's runtime switch, the same way Immich's pinned
+    # uid once did).
     extra =
       app:
       {
@@ -138,6 +145,7 @@ in
         ...
       }:
       lib.mkIf config.services.audiobookshelf.enable {
+        systemd.services.audiobookshelf.environment.BACKUP_PATH = backupPath data.native;
         systemd.services.audiobookshelf-admin = {
           description = "Make Audiobookshelf's root account, and its single sign-on";
           after = [ "audiobookshelf.service" ];
