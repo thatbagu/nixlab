@@ -196,6 +196,67 @@
             };
           };
 
+      # The downloadable demo image (docs/getting-started.md, "Try it"):
+      # demo/vars.nix and its variants, each its own lab (mkNixlab, the same
+      # way mkFlake builds one for a real homelab repo: lib/build/mk-flake.nix),
+      # folded into one appliance (demo/appliance.nix) with the demo's own
+      # master, then built as a qcow2 and an OVA (tools/install/demo-image.nix).
+      # Same throwaway-key guard as `sh nixlab.sh try` (demo/guard.nix).
+      demoLab = import ./demo/lab.nix {
+        inherit mkNixlab;
+        inherit (pkgs) lib;
+      };
+      demoInitial = demoLab { };
+      demoKubernetes = demoLab {
+        apps.vaultwarden = {
+          enable = true;
+          exposure = "lan";
+        };
+      };
+      demoNative = demoLab {
+        apps.vaultwarden = {
+          enable = true;
+          exposure = "lan";
+          runtime = "native";
+        };
+      };
+      # Chapter 5's real error (a misspelled app name) and, for the variant
+      # actually running in the image (demoNative), that it has none: both
+      # evaluated here, not inside the image (tests/vm/try-demo.nix's own
+      # chapter 5 needs no VM state for the same reason).
+      demoTypo = demoLab {
+        apps = {
+          vaultwarden = {
+            enable = true;
+            exposure = "lan";
+          };
+          vualtwarden.enable = true;
+        };
+      };
+      demoMasterName = pkgs.lib.findFirst (n: (import ./demo/vars.nix).nodes.${n}.master or false) null (
+        pkgs.lib.attrNames (import ./demo/vars.nix).nodes
+      );
+      demoApplianceModule = import ./demo/appliance.nix {
+        inherit pkgs;
+        vars = import ./demo/guard.nix { vars = import ./demo/vars.nix; };
+        masterHostname = (import ./demo/vars.nix).nodes.${demoMasterName}.hostname;
+        initialEnv = demoInitial.nixidyEnv.environmentPackage;
+        kubernetesEnv = demoKubernetes.nixidyEnv.environmentPackage;
+        nativeEnv = demoNative.nixidyEnv.environmentPackage;
+        nativeToplevel = demoNative.nixosConfigurations.${demoMasterName}.config.system.build.toplevel;
+        typoError = pkgs.lib.concatStringsSep "\n" demoTypo.errors;
+        nativeErrors = pkgs.lib.concatStringsSep "\n" demoNative.errors;
+      };
+      demoAppliance = demoInitial.nixosConfigurations.${demoMasterName}.extendModules {
+        modules = [ demoApplianceModule ];
+      };
+      demoImages = import ./tools/install/demo-image.nix {
+        inherit pkgs;
+        inherit (pkgs) lib;
+        applianceNode = demoAppliance;
+        ageKeyFile = ./demo/age-key.txt;
+      };
+
       # docs/options/: every vars.nix setting by topic, from modules/vars/options.nix.
       # Regenerate: rm -r docs/options && cp -r "$(nix build --print-out-paths .#options-doc)" docs/options && chmod -R u+w docs/options
       # docs/apps/: one page per catalog entry, from catalog/_apps-page.nix.
@@ -232,6 +293,11 @@
             # (pairing, no key inside): one per kind of machine, built by CI
             # and published with each release.
             installer-iso = import ./tools/install/installer-iso.nix { inherit pkgs; };
+            # The downloadable demo image (demoImages, above): a qcow2
+            # (Proxmox, virt-manager, UTM) and an OVA (VirtualBox), built
+            # by CI and published with each release.
+            demo-image-qcow2 = demoImages.qcow2;
+            demo-image-ova = demoImages.ova;
             # The website's Apps page builds its cards from this (tools/ci/
             # build-site.sh, tools/ci/apps-page.py): $out/catalog.json and
             # $out/icons/<name>.svg, from the catalog's entries alone.

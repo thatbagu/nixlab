@@ -17,7 +17,16 @@ sh nixlab.sh try
 
 Boots nixlab's own demo lab as a VM on your machine (preset `vars.nix`: profile `single`, Kubernetes on, a couple of catalog apps already running, its own throwaway age key and secrets), with GitOps reading a local git repository your machine serves to it and per-app backups to a local S3 -- no GitHub account, no real cloud, nothing on your network, and your disk is never touched. Prints the apps' addresses, then walks you through a short tour: **chapter 1, one line adds an app** (edit `vars.nix`, a real push, HTTPS a minute later); **chapter 2, nothing drifts** (delete something on the cluster and on the machine itself, by hand -- Argo CD's self-heal and a reboot put both back, data kept); **chapter 3, the runtime switch, with data** (move an app between Kubernetes and native, its data carried along); **chapter 4, restore from a backup** (write something, back it up, lose it, bring it back); and **chapter 5, typed config catches a typo** (a misspelled app name never reaches the machine -- the same check CI runs catches it first, and names the fix). Every command it runs is the same one you'd run on a real lab.
 
-**Needs KVM** (Linux: `ls -l /dev/kvm`; turn on virtualization in the BIOS if it's missing) **for a VM fast enough to try.** On macOS it runs inside `nixlab.sh`'s own Lima VM, which itself needs [nested virtualization](https://lima-vm.io) -- macOS 15 or newer, on an Apple M3 chip or newer; it says which you have. Neither available yet? A downloadable demo image (no KVM needed, for Proxmox, virt-manager or VirtualBox) is planned, not out yet.
+**Needs KVM** (Linux: `ls -l /dev/kvm`; turn on virtualization in the BIOS if it's missing) **for a VM fast enough to try.** On macOS it runs inside `nixlab.sh`'s own Lima VM, which itself needs [nested virtualization](https://lima-vm.io) -- macOS 15 or newer, on an Apple M3 chip or newer; it says which you have.
+
+**No KVM? Download the demo image.** The same demo lab and tour, self-contained, as a VM image on the [latest release](https://github.com/thatbagu/nixlab/releases/latest) -- `nixlab-demo-x86_64-linux.qcow2.zst` or `.ova.zst` (decompress first: `zstd -d nixlab-demo-x86_64-linux.qcow2.zst`). Give it 4 GB of RAM and 4 CPUs, boot it, and the console walks you through the tour itself (autologin; it prints the address to open from your own browser). No network share with your machine to set up first, unlike `nix run .#vm`.
+
+- **Proxmox:** *Create VM* -> *Import an existing disk image* (upload the `.qcow2`, OVMF/UEFI BIOS), or attach it as an unused disk to a new UEFI VM and remove the empty one.
+- **virt-manager:** *New VM* -> *Import existing disk image*, point it at the `.qcow2`, UEFI firmware, bridged (or NAT) networking.
+- **VirtualBox:** *File* -> *Import Appliance*, point it at the `.ova`.
+- **UTM (Apple silicon, QEMU-backed):** *Create a New Virtual Machine* -> *Virtualize* -> *Linux*, pick the `.qcow2` as an existing drive instead of letting UTM make one.
+
+Checksums and a [build provenance attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations) are on the release page, verified the same way as `nixlab.sh` (below).
 
 **Just one mini PC?** Set `profile = "single"` and, for the simplest setup, `kubernetes.enable = false`: your apps run directly on the machine, with fewer moving parts. Turning Kubernetes on later is one setting (`kubernetes.enable = true`). Growing from one machine to a cluster later means reinstalling, with your apps' data restored from [backups](./backups.md).
 
@@ -73,7 +82,7 @@ sha256sum -c nixlab.sh.sha256
 gh attestation verify nixlab.sh -R thatbagu/nixlab
 ```
 
-The installer images (`nixlab-installer-<system>.iso`, on the release's page) carry the same checksum and attestation, checked the same way.
+The installer images (`nixlab-installer-<system>.iso`) and the downloadable demo image (`nixlab-demo-x86_64-linux.qcow2.zst`, `.ova.zst`), both on the release's page, carry the same checksum and attestation, checked the same way (verify the `.zst` you downloaded, before decompressing it).
 
 </details>
 
