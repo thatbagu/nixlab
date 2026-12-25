@@ -154,6 +154,7 @@ in
   systemd.services.nixlab-demo-host-alias = {
     description = "Alias 10.0.2.2 onto this node's own interface (vars.nix's gitRepository, backups.s3Endpoint)";
     wantedBy = [ "multi-user.target" ];
+    after = [ "network.target" ];
     before = [
       "k3s.service"
       "minio.service"
@@ -168,8 +169,13 @@ in
       RemainAfterExit = true;
     };
     script = ''
-      iface=$(ip -o route get 1.1.1.1 2>/dev/null | awk '{print $5; exit}')
-      [ -n "$iface" ] || iface=$(ip -o link show up | awk -F': ' '$2 != "lo" {print $2; exit}')
+      iface=""
+      for _ in $(seq 30); do
+        iface=$(ip -o route get 1.1.1.1 2>/dev/null | awk '{print $5; exit}')
+        [ -n "$iface" ] || iface=$(ip -o link show up | awk -F': ' '$2 != "lo" {print $2; exit}')
+        [ -n "$iface" ] && break
+        sleep 1
+      done
       ip addr add 10.0.2.2/32 dev "$iface"
     '';
   };

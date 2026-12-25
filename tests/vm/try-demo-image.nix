@@ -79,7 +79,7 @@ testLib.mkVmTest {
         # node also carries what that test splits onto a separate machine
         # (s3.nix's own extraNodes.s3), git server included -- the same
         # appliance a real image ships, all on the one machine.
-        memory = 6144;
+        memory = 8192;
         cores = 4;
         diskSize = 12288;
         persist = 16384;
