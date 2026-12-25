@@ -43,7 +43,7 @@ in
         };
         implementation = mkOption {
           # core/gateway/'s providers.
-          type = types.enum (lib.attrNames nixlab.interfaces.modules.core-gateway.providers);
+          type = types.enum (lib.attrNames nixlab.core.gateway.providers);
           default = "traefik";
           description = "What serves the Gateway API: Traefik, or Cilium's own gateway (needs network.stack = \"cilium\"; not with the edge proxy). See modules/k8s/platform/core/gateway.nix.";
         };

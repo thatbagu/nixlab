@@ -102,10 +102,7 @@ let
     import ../../modules/nixos/cluster/leftovers-tool.nix (
       {
         inherit pkgs lib kubectl;
-        nixlab = import ../../lib {
-          inherit lib;
-          inherit (nixlabDeps) handover interfaces;
-        };
+        inherit (nixlabDeps) nixlab;
         rendered = {
           apps = [
             "pihole"

@@ -17,10 +17,7 @@
 
 let
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
-  nixlab = import ../../lib {
-    inherit lib;
-    inherit (nixlabDeps) handover interfaces;
-  };
+  inherit (nixlabDeps) nixlab;
   site = import ../../lib/build/catalog-site.nix {
     inherit pkgs lib;
     inherit (nixlab)

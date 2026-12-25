@@ -226,13 +226,17 @@ in
 {
   # The DNS aspect's own settings (dns.enable, dns.node, dns.provider,
   # dns.dnssec, dns.address), the gateway's (gateway.node, gateway.address,
-  # gateway.implementation) and single sign-on's (sso.enable, sso.provider,
-  # sso.clients): each declared in its own folder, not here
-  # (docs/architecture-direction.md, "One folder per feature").
+  # gateway.implementation), single sign-on's (sso.enable, sso.provider,
+  # sso.clients), the GitOps engine's (gitops.enable, gitops.engine,
+  # gitops.ui) and the network stack's (network.stack): each declared in
+  # its own folder, not here (docs/architecture-direction.md, "One folder
+  # per feature").
   imports = [
     ../core/dns/options.nix
     ../core/gateway/options.nix
     ../core/sso/options.nix
+    ../k8s/backends/gitops/options.nix
+    ../k8s/backends/network/options.nix
   ];
   options = {
     username = mkOption {
@@ -447,26 +451,6 @@ in
               };
         };
 
-    gitops = section "How the manifests reach the cluster." {
-      enable = mkOption {
-        type = types.bool;
-        default = !single && kube;
-        defaultText = literalExpression ''profile != "single"'';
-        description = "A GitOps controller deploys from the rendered branch. Off: k3s applies nixlab's manifests itself.";
-      };
-      engine = mkOption {
-        # k8s/backends/gitops's engines.
-        type = types.enum (lib.attrNames nixlab.interfaces.modules.gitops.engines);
-        default = "argocd";
-        description = "The GitOps controller: Argo CD (with its web UI) or Flux (lighter, no UI).";
-      };
-      ui = webUi {
-        what = "Argo CD's web UI";
-        host = "argocd";
-        unauthenticated = false;
-      };
-    };
-
     metallb = section "MetalLB: fixed LAN addresses for services." {
       enable = mkOption {
         type = types.bool;
@@ -498,14 +482,6 @@ in
     # modules/core/gateway/options.nix (imported above), not here.
     ingress = section "The gateway (Gateway API): https://<app>.<domain>." {
       enable = withKube "Route apps through the gateway.";
-    };
-    network = section "The pod network and how services get LAN addresses." {
-      stack = mkOption {
-        # k8s/backends/network's stacks.
-        type = types.enum (lib.attrNames nixlab.interfaces.modules.network.stacks);
-        default = "flannel";
-        description = "The network stack: flannel with MetalLB, or Cilium (eBPF: replaces kube-proxy, enforces network policy, gives services their addresses itself; needs the first master's address). See modules/k8s/backends/network/.";
-      };
     };
     networkPolicies =
       section

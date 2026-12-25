@@ -12,10 +12,10 @@
 let
   inherit (pkgs) lib;
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
-  nixlab = import ../../lib {
-    inherit lib;
-    inherit (nixlabDeps) handover interfaces;
-  };
+  # modules/vars/doc.nix (optionsPages, optionsModel below) evaluates
+  # options.nix, whose aspects' enums read nixlab.core: nixlabDeps' own
+  # nixlab already has it (tests/nixlab-deps.nix).
+  inherit (nixlabDeps) nixlab;
   # docs/alerts.md, generated from the alert rules
   # (modules/core/monitoring/alerts-page.nix, which fails on an alert
   # without the annotations it needs, naming it and its file).
@@ -191,5 +191,58 @@ in
         "touch $out"
       else
         throw "sso's settings are ${builtins.toJSON names}, expected exactly ${builtins.toJSON expected}: modules/core/sso/options.nix should be the only place declaring sso.* (docs/architecture-direction.md, \"One folder per feature\")"
+    );
+
+  # The GitOps engine is self-contained too (docs/architecture-direction.md,
+  # "One folder per feature"): every gitops.* setting vars.nix sees is
+  # declared in modules/k8s/backends/gitops/options.nix (imported by
+  # modules/vars/options.nix), not scattered into modules/vars/options.nix
+  # itself. Removing the aspect's folder would leave none of these
+  # dangling: the whole `gitops` option, and every setting under it, comes
+  # from there alone.
+  gitops-options-self-contained =
+    let
+      names = map (o: o.name) (
+        lib.filter (o: o.name == "gitops" || lib.hasPrefix "gitops." o.name) optionsModel.docs
+      );
+      expected = [
+        "gitops"
+        "gitops.enable"
+        "gitops.engine"
+        "gitops.ui"
+        "gitops.ui.enable"
+        "gitops.ui.exposure"
+        "gitops.ui.vpnGroups"
+      ];
+    in
+    pkgs.runCommand "gitops-options-self-contained" { } (
+      if names == expected then
+        "touch $out"
+      else
+        throw "gitops's settings are ${builtins.toJSON names}, expected exactly ${builtins.toJSON expected}: modules/k8s/backends/gitops/options.nix should be the only place declaring gitops.* (docs/architecture-direction.md, \"One folder per feature\")"
+    );
+
+  # The network stack is self-contained too (docs/architecture-direction.md,
+  # "One folder per feature"): every network.* setting vars.nix sees is
+  # declared in modules/k8s/backends/network/options.nix (imported by
+  # modules/vars/options.nix), not scattered into modules/vars/options.nix
+  # itself. Removing the aspect's folder would leave none of these
+  # dangling: the whole `network` option, and every setting under it,
+  # comes from there alone.
+  network-options-self-contained =
+    let
+      names = map (o: o.name) (
+        lib.filter (o: o.name == "network" || lib.hasPrefix "network." o.name) optionsModel.docs
+      );
+      expected = [
+        "network"
+        "network.stack"
+      ];
+    in
+    pkgs.runCommand "network-options-self-contained" { } (
+      if names == expected then
+        "touch $out"
+      else
+        throw "network's settings are ${builtins.toJSON names}, expected exactly ${builtins.toJSON expected}: modules/k8s/backends/network/options.nix should be the only place declaring network.* (docs/architecture-direction.md, \"One folder per feature\")"
     );
 }

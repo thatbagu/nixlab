@@ -16,10 +16,10 @@
 
 let
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
-  nixlab = import ../../lib {
-    inherit lib;
-    inherit (nixlabDeps) handover interfaces;
-  };
+  # options-model.nix (below) evaluates options.nix, whose aspects' enums
+  # read nixlab.core: nixlabDeps' own nixlab already has it
+  # (tests/nixlab-deps.nix).
+  inherit (nixlabDeps) nixlab;
   cat = nixlab.catalog;
   catalog = cat.entries;
   model = import ../../modules/vars/options-model.nix { inherit pkgs nixlab; };

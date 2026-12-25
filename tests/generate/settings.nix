@@ -31,10 +31,9 @@
 
 let
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
-  nixlab = import ../../lib {
-    inherit lib;
-    inherit (nixlabDeps) handover interfaces;
-  };
+  # options.nix's aspect enums read nixlab.core: nixlabDeps' own nixlab
+  # already has it (tests/nixlab-deps.nix).
+  inherit (nixlabDeps) nixlab;
 
   # The typed options (modules/vars/options.nix), read with no lab (no
   # mkNixlab, no catalog beyond nixlab's own): just their declarations.

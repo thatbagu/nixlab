@@ -136,7 +136,5 @@ in
   # Authelia's, not Dex's).
   config._nixlab.derived.features.sso =
     config.sso.enable
-    && (
-      d.kube || nixlab.interfaces.modules.core-sso.providers.${config.sso.provider}.capabilities.native
-    );
+    && (d.kube || nixlab.core.sso.providers.${config.sso.provider}.capabilities.native);
 }

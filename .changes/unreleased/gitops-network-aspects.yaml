@@ -1,0 +1,18 @@
+kind: Under the hood
+body: |-
+  **GitOps and the network stacks are nixlab's third and fourth features on
+  one top-level evaluation** (the architecture rewrite's step E,
+  docs/architecture-direction.md, copying DNS's and SSO's pilots, steps D
+  and E): `modules/k8s/backends/gitops/` and `.../network/` now each
+  expose their own nixidy modules (`kubernetesModules`) and declare their
+  own `vars.nix` settings (`gitops/options.nix`, `network/options.nix`),
+  instead of `modules/k8s/nixidy.nix` re-deriving the same two listings and
+  `modules/vars/options.nix` declaring `gitops.*` and `network.*` itself.
+  No settings renamed (`gitops.enable`, `gitops.engine`, `gitops.ui` and
+  `network.stack` keep their names). Along with it, the enum gap DNS and
+  SSO left open is closed: `dns.provider`, `sso.provider`, `gitops.engine`
+  and `network.stack`'s enums, and the checks that refuse another
+  provider's or engine's settings, now read `nixlab.core` directly instead
+  of the second loader kept only for docs generation. No rendered manifest
+  or NixOS system changes: only where these four aspects' own code and
+  settings live, and which internal object their enums and checks read.

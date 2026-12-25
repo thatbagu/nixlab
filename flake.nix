@@ -56,6 +56,42 @@
 
       # Everything (render, nodes, Colmena) from a set of vars.
       mkNixlab = import ./lib/build/mk-nixlab.nix { inherit inputs; };
+      # The core services behind one interface, and the Kubernetes backends
+      # (modules/core/default.nix, now also dns.provider's, sso.provider's,
+      # gitops.engine's and network.stack's own providers/engines/stacks),
+      # and handover: picked once here, not per caller below, so nothing
+      # re-derives its own copy (docs/architecture-direction.md).
+      core = import ./modules/core { inherit (pkgs) lib; };
+      handover = import ./modules/apps/handover {
+        inherit (pkgs) lib;
+        names = import ./lib/helpers/names.nix { inherit (pkgs) lib; };
+      };
+      # The core services behind one, and the Kubernetes backends
+      # (docs/interfaces.md, modules/interfaces.nix): only ever read for
+      # docs generation (nixlab.interfaces) - reusing the same `core`
+      # above instead of importing it again.
+      interfaces = import ./modules/interfaces.nix {
+        inherit (pkgs) lib;
+        inherit core;
+      };
+      # The shared library (lib/), as a `nixlab` ready for a vars
+      # evaluation (modules/vars): every aspect's enum (dns.provider,
+      # sso.provider, gitops.engine, network.stack) and the checks across
+      # them (modules/vars/derived/) read nixlab.core directly, not
+      # nixlab.interfaces - built from one place, instead of each caller
+      # below (mkTools, the docs packages) repeating `import ./lib {...}
+      # // { inherit core; }` by hand and risking leaving core out
+      # (docs/architecture-direction.md: this is exactly the gap DNS and
+      # SSO left open, closed for every caller through this one helper).
+      mkDocsNixlab =
+        extraCatalog:
+        (import ./lib {
+          inherit (pkgs) lib;
+          inherit handover interfaces extraCatalog;
+        })
+        // {
+          inherit core;
+        };
       # The `nix run` helpers, built for a given vars.nix (tools/).
       # (They read the typed settings, like the rest of nixlab: modules/vars.)
       mkTools =
@@ -72,18 +108,7 @@
         let
           typed = import ./modules/vars {
             inherit (pkgs) lib;
-            nixlab = import ./lib {
-              inherit (pkgs) lib;
-              inherit extraCatalog;
-              handover = import ./modules/apps/handover {
-                inherit (pkgs) lib;
-                names = import ./lib/helpers/names.nix { inherit (pkgs) lib; };
-              };
-              interfaces = import ./modules/interfaces.nix {
-                inherit (pkgs) lib;
-                core = import ./modules/core { inherit (pkgs) lib; };
-              };
-            };
+            nixlab = mkDocsNixlab extraCatalog;
           } { inherit vars; };
         in
         import ./tools {
@@ -112,14 +137,7 @@
       # The shared library (lib/), nixlab's own catalog and pins.
       nixlabLib = import ./lib {
         inherit (pkgs) lib;
-        handover = import ./modules/apps/handover {
-          inherit (pkgs) lib;
-          names = import ./lib/helpers/names.nix { inherit (pkgs) lib; };
-        };
-        interfaces = import ./modules/interfaces.nix {
-          inherit (pkgs) lib;
-          core = import ./modules/core { inherit (pkgs) lib; };
-        };
+        inherit handover interfaces;
       };
       # tests/: the checks, and the index of what tests what (lib below).
       tests = import ./tests {
@@ -202,22 +220,12 @@
       # Regenerate: rm -r docs/apps && cp -r "$(nix build --print-out-paths .#apps-doc)" docs/apps && chmod -R u+w docs/apps
       packages =
         let
-          handover = import ./modules/apps/handover {
-            inherit (pkgs) lib;
-            names = import ./lib/helpers/names.nix { inherit (pkgs) lib; };
-          };
-          interfaces = import ./modules/interfaces.nix {
-            inherit (pkgs) lib;
-            core = import ./modules/core { inherit (pkgs) lib; };
-          };
           # The typed settings' option tree (modules/vars/doc.nix and
           # catalog/_apps-page.nix both render from it): the same
-          # handover and interfaces as the two outputs below, so its
-          # catalog matches apps-doc's own.
-          nixlab = import ./lib {
-            inherit (pkgs) lib;
-            inherit handover interfaces;
-          };
+          # handover and interfaces (hoisted above) as the two outputs
+          # below, so its catalog matches apps-doc's own, and nixlab.core
+          # (mkDocsNixlab, above) for options.nix's aspect enums.
+          nixlab = mkDocsNixlab null;
           optionsModel = import ./modules/vars/options-model.nix { inherit pkgs nixlab; };
         in
         {

@@ -19,10 +19,10 @@
 let
   # Every stack is a folder here (stacks/<stack>/<stack>.nix), the same
   # pattern as core/dns/'s providers/: no hand list to keep in sync with
-  # this directory, and network.stack's enum (modules/vars/options.nix)
-  # is derived from these same keys. A stack's own nixidy app
-  # (stacks/<stack>/<stack>-app.nix, e.g. cilium-app.nix, imported
-  # separately by modules/k8s/nixidy.nix) isn't part of its contract.
+  # this directory, and network.stack's enum (network/options.nix) is
+  # derived from these same keys. A stack's own nixidy app
+  # (stacks/<stack>/<stack>-app.nix, e.g. cilium-app.nix) is picked up by
+  # kubernetesModules below, not part of its interface.
   stacksDir = ./stacks;
   stackNames = lib.attrNames (
     lib.filterAttrs (_: type: type == "directory") (builtins.readDir stacksDir)
@@ -30,6 +30,18 @@ let
 in
 rec {
   stacks = lib.genAttrs stackNames (s: import (stacksDir + "/${s}/${s}.nix") { inherit lib; });
+  # Every stack's own nixidy app (stacks/<stack>/<stack>-app.nix, not every
+  # stack has one), stackNames' own lexical order: the whole network aspect
+  # for one evaluation, from here, so modules/k8s/nixidy.nix needs one line
+  # to import it, instead of re-deriving this same stacks listing itself
+  # (docs/architecture-direction.md, "One folder per feature"). No
+  # nixosModules: every stack is Kubernetes only.
+  kubernetesModules = lib.concatMap (
+    s:
+    lib.optional (builtins.pathExists (stacksDir + "/${s}/${s}-app.nix")) (
+      stacksDir + "/${s}/${s}-app.nix"
+    )
+  ) stackNames;
   interface = [
     "name"
     "k3sDisable"
