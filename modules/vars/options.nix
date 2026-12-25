@@ -225,9 +225,13 @@ let
 in
 {
   # The DNS aspect's own settings (dns.enable, dns.node, dns.provider,
-  # dns.dnssec, dns.address): declared in its own folder, not here
+  # dns.dnssec, dns.address) and single sign-on's (sso.enable, sso.provider,
+  # sso.clients): each declared in its own folder, not here
   # (docs/architecture-direction.md, "One folder per feature").
-  imports = [ ../core/dns/options.nix ];
+  imports = [
+    ../core/dns/options.nix
+    ../core/sso/options.nix
+  ];
   options = {
     username = mkOption {
       type = types.str;
@@ -661,26 +665,9 @@ in
             description = "Who can reach it: \"lan\" (your LAN and the VPN), \"public\" (anyone), \"vpn\" (only VPN users) or \"none\" (no route).";
           };
         };
-    sso = section "Single sign-on (OIDC) at https://auth.<domain> (docs: SSO)." {
-      enable = enable "Run single sign-on." false;
-      provider = mkOption {
-        # core/sso/'s providers.
-        type = types.enum (lib.attrNames nixlab.interfaces.modules.core-sso.providers);
-        default = "dex";
-        description = "Which identity provider: Dex (automatic login over the VPN, no password, Kubernetes only) or Authelia (your own password and a second factor, MFA and passkeys; Kubernetes or native). Switching is config only (docs/choices.md, Login). See modules/core/sso/.";
-      };
-      clients = mkOption {
-        type = types.listOf (types.attrsOf types.anything);
-        default = [ ];
-        example = [
-          {
-            id = "grafana";
-            redirectURIs = [ "https://grafana.example.org/login/generic_oauth" ];
-          }
-        ];
-        description = "OIDC clients of your own apps: { id; name ? id; redirectURIs; public ? false; namespace ? id; }. One that isn't public gets a generated secret, in the Secret sso-<id> (key client-secret) in its namespace.";
-      };
-    };
+    # sso.enable, sso.provider and sso.clients: single sign-on's own
+    # settings, declared in modules/core/sso/options.nix (imported above),
+    # not here.
     edge =
       section
         "The edge proxy: HAProxy in front of the gateway, sharing port 443 by TLS server name and forwarding TCP ports."
