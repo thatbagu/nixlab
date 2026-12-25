@@ -92,9 +92,9 @@
     },
     "traefik/traefik": {
       "chart": "traefik",
-      "hash": "sha256-If5Ouy2KBUUiuzyMg7959pSSVVBNu//A7G/hP01IOlw=",
+      "hash": "sha256-wHJqNPLQ1lZr0nNqJqZZhwxTVaZ22cRBDEMbr/hh5g8=",
       "repo": "https://traefik.github.io/charts/",
-      "version": "43.3.1"
+      "version": "43.4.0"
     }
   },
   "icons": {

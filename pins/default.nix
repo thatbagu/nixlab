@@ -68,7 +68,7 @@
     };
     "traefik/traefik" = {
       repo = "https://traefik.github.io/charts/";
-      version = "43.3.1";
+      version = "43.4.0";
     };
   };
   icons = {
