@@ -5,7 +5,7 @@
 
 Git hosting (Forgejo), with pull mirrors of other repositories if you list them.
 
-[Homepage](https://forgejo.org).
+[Homepage](https://forgejo.org). Tier: **popular** ([what that means](../catalog-entries.html#catalog-tiers)).
 
 ```nix
 apps.forgejo.enable = true;

@@ -5,7 +5,7 @@
 
 Stream your music library, with the Subsonic API: any Subsonic-compatible app plays it. Make your own account from its own UI on first visit: its first account is its admin.
 
-[Homepage](https://www.navidrome.org).
+[Homepage](https://www.navidrome.org). Tier: **popular** ([what that means](../catalog-entries.html#catalog-tiers)).
 
 ```nix
 apps.navidrome.enable = true;

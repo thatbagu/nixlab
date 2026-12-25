@@ -5,7 +5,7 @@
 
 Watch your sites and services, with notifications when one goes down. Its account "admin" is made at its first start: its password is `nixlab secrets get uptime_kuma_admin_account_password` (change it in its settings after, if you like).
 
-[Homepage](https://github.com/louislam/uptime-kuma).
+[Homepage](https://github.com/louislam/uptime-kuma). Tier: **popular** ([what that means](../catalog-entries.html#catalog-tiers)).
 
 ```nix
 apps.uptime-kuma.enable = true;

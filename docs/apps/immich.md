@@ -5,7 +5,7 @@
 
 Back up and browse your photos and videos, with face recognition and search. The account "nixlab" (email admin@immich.local) is made at its first start: its password is `nixlab secrets get immich_admin_account_password`.
 
-[Homepage](https://immich.app).
+[Homepage](https://immich.app). Tier: **popular** ([what that means](../catalog-entries.html#catalog-tiers)).
 
 ```nix
 apps.immich.enable = true;

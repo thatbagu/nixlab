@@ -5,7 +5,7 @@
 
 Your audiobook and podcast server. Its account "root" is made at its first start: its password is `nixlab secrets get audiobookshelf_admin_account_password`.
 
-[Homepage](https://www.audiobookshelf.org).
+[Homepage](https://www.audiobookshelf.org). Tier: **popular** ([what that means](../catalog-entries.html#catalog-tiers)).
 
 ```nix
 apps.audiobookshelf.enable = true;

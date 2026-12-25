@@ -5,7 +5,7 @@
 
 Your smart home's dashboard and automations. Finish its own setup (the "owner" account, your home's location) from its web page on first visit: nixlab only runs it.
 
-[Homepage](https://www.home-assistant.io).
+[Homepage](https://www.home-assistant.io). Tier: **popular** ([what that means](../catalog-entries.html#catalog-tiers)).
 
 ```nix
 apps.home-assistant.enable = true;
