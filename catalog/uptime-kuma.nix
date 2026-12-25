@@ -156,6 +156,9 @@ in
     homepage = "https://github.com/louislam/uptime-kuma";
     health = "/";
     exposure = "lan";
+    # Full runtime switching: native + Kubernetes (its image), handover and
+    # parity, both below (docs/catalog-entries.md, "Catalog tiers").
+    tier = "popular";
   };
   # The admin account's password: generated (the Secret
   # uptime-kuma-admin-account, the value uptime_kuma_admin_account_password).

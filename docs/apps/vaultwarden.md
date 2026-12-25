@@ -5,7 +5,7 @@
 
 Password manager, compatible with the Bitwarden apps.
 
-[Homepage](https://github.com/dani-garcia/vaultwarden).
+[Homepage](https://github.com/dani-garcia/vaultwarden). Tier: **popular** ([what that means](../catalog-entries.html#catalog-tiers)).
 
 ```nix
 apps.vaultwarden.enable = true;

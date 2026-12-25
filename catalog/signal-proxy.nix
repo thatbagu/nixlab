@@ -14,6 +14,9 @@
     # edge proxy (not an app route, so apps.<name>.exposure doesn't apply).
     exposure = "public";
     runtimes = [ "kubernetes" ];
+    # One recommended form (Kubernetes only, the platform's module above):
+    # no switching to check (docs/catalog-entries.md, "Catalog tiers").
+    tier = "standard";
   };
   module =
     { lib, vars, ... }:

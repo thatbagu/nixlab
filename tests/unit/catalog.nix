@@ -31,6 +31,11 @@ in
         inherit lib;
         inherit (nixlabDeps) handover interfaces;
       };
+      c =
+        (import ../../lib {
+          inherit lib;
+          inherit (nixlabDeps) handover interfaces;
+        }).catalog;
     in
     expect "catalog" [
       (is (
@@ -119,6 +124,45 @@ in
         ) (lib.attrValues entries))
         "every catalog entry says what it is and how to check it: a complete NixOS form, or a module that says it's Kubernetes only"
       )
+      # Catalog tiers (docs/catalog-entries.md, "Catalog tiers"): every
+      # nixlab entry says its tier, and a "popular" one really has what
+      # that needs (c.tierErrors, derived from the entry's own data, not a
+      # list of app names); today's popular apps (full runtime switching
+      # already) and the two platform-routed proxies (one form, standard).
+      (is (lib.all (n: c.tierErrors n == [ ]) (lib.attrNames c.nixlabEntries))
+        "every nixlab catalog entry's tier is valid, and meets what it needs: ${builtins.toJSON (lib.concatMap c.tierErrors (lib.attrNames c.nixlabEntries))}"
+      )
+      (is
+        (
+          lib.all (n: c.nixlabEntries.${n}.meta.tier == "popular") [
+            "forgejo"
+            "jellyfin"
+            "nextcloud"
+            "uptime-kuma"
+            "vaultwarden"
+            "immich"
+            "home-assistant"
+            "navidrome"
+            "audiobookshelf"
+          ]
+          && lib.all (n: c.nixlabEntries.${n}.meta.tier == "standard") [
+            "signal-proxy"
+            "telegram-proxy"
+          ]
+        )
+        "today's apps with full runtime switching already are popular, the platform-routed proxies (one form only) are standard"
+      )
+      (is (
+        let
+          withTier =
+            (import ../../lib {
+              inherit lib;
+              extraCatalog = ../catalog;
+              inherit (nixlabDeps) handover interfaces;
+            }).catalog;
+        in
+        withTier.entries.whoami.meta.tier == "standard"
+      ) "an extraCatalog entry without meta.tier defaults to \"standard\"")
       (is (lib.all (
         e:
         !(e ? native)

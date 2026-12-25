@@ -11,7 +11,9 @@
 #                       or the switch that turns it on - core entries only);
 #                       icon ("icons/<name>.svg" or null); runtimes (meta's
 #                       runtimesOf: the same function modules/apps/catalog.nix
-#                       uses, not re-derived; apps only). A core entry is
+#                       uses, not re-derived; apps only); tier (meta's own,
+#                       "popular" or "standard": docs/catalog-entries.md,
+#                       "Catalog tiers"; apps only). A core entry is
 #                       either a swappable provider of one of the core
 #                       services behind one interface (dns.provider,
 #                       sso.provider, ingress.implementation, gitops.engine,
@@ -187,7 +189,12 @@ let
       name = n;
       title = m.title or null;
       kind = "app";
-      inherit (m) category description homepage;
+      inherit (m)
+        category
+        description
+        homepage
+        tier
+        ;
       guide = guideOf m;
       settings = "apps/${n}.html";
       enable = "apps.${n}.enable = true;";

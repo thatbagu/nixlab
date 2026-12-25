@@ -84,6 +84,9 @@ in
     # Only your VPN users reach it, through the VPN (apps.vaultwarden.exposure
     # to change it): a password vault isn't for every device on the LAN.
     exposure = "vpn";
+    # Full runtime switching: native + Kubernetes (its image), handover and
+    # parity, both below (docs/catalog-entries.md, "Catalog tiers").
+    tier = "popular";
     # Single sign-on (sso.enable): "Use single sign-on" on the login page.
     # The vault's master password is still asked for (it encrypts it).
     sso.redirectPaths = [ "/identity/connect/oidc-signin" ];

@@ -105,6 +105,9 @@ in
     homepage = "https://www.audiobookshelf.org";
     health = "/healthcheck";
     exposure = "lan";
+    # Full runtime switching: native + Kubernetes (its image), handover and
+    # parity, both below (docs/catalog-entries.md, "Catalog tiers").
+    tier = "popular";
     # Single sign-on (sso.enable): its own "Login with OpenId" button.
     sso.redirectPaths = [ "/auth/openid/callback" ];
   };

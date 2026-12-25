@@ -52,7 +52,7 @@ let
         else
           r
       ) (cat.runtimesOf catalog.${n})
-    } | ${m.exposure or "lan"} | ${if m ? sso then "yes" else ""} | ${
+    } | ${m.exposure or "lan"} | ${m.tier} | ${if m ? sso then "yes" else ""} | ${
       lib.concatStringsSep "<br>" (
         lib.mapAttrsToList (
           s: o:
@@ -163,6 +163,8 @@ in
 
   Every app here is tested: it comes up, answers over HTTPS through the gateway, and again after a restart (`vm-catalog-*`).
 
+  The Tier column is each app's `meta.tier`: **popular** (full runtime switching - native and Kubernetes, carrying its data, both checked) or **standard** (one recommended form, no switching required). See [Writing a Catalog Entry](./catalog-entries.md#catalog-tiers) for what each requires and how a standard entry is promoted.
+
   | Setting | What it does |
   |---|---|
   | `apps.<name>.enable` | Run it. |
@@ -219,8 +221,8 @@ in
 
       ## ${cat}
 
-      | App | What it is | Runs | Reached by | SSO | nixlab's settings for it |
-      |---|---|---|---|---|---|
+      | App | What it is | Runs | Reached by | Tier | SSO | nixlab's settings for it |
+      |---|---|---|---|---|---|---|
       ${lib.concatMapStringsSep "\n" row names}
     '') byCategory
   )}

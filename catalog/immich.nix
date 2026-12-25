@@ -173,6 +173,10 @@ in
       "/auth/login"
       "/user-settings"
     ];
+    # Full runtime switching: native + Kubernetes (its NixOS image by
+    # default, its chart opt-in below), handover and parity, both below
+    # (docs/catalog-entries.md, "Catalog tiers").
+    tier = "popular";
     # Its Kubernetes side is opt-in (apps.immich.kubernetesSide = "chart",
     # below): a NixOS image stays the default and the fallback
     # (apps.immich.nixosImage) because the chart's database can't be

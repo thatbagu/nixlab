@@ -53,6 +53,9 @@ in
     homepage = "https://www.home-assistant.io";
     health = "/manifest.json";
     exposure = "lan";
+    # Full runtime switching: native + Kubernetes (its image), handover and
+    # parity, both below (docs/catalog-entries.md, "Catalog tiers").
+    tier = "popular";
     # No single sign-on: Home Assistant has no OpenID Connect provider of
     # its own, so meta.sso stays unset (docs/catalog-entries.md).
     #

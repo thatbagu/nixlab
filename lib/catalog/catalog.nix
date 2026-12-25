@@ -111,7 +111,15 @@ rec {
 
   # nixlab's entries (catalog/), then yours over them.
   nixlab = load ../../catalog;
-  loaded = nixlab // load extraCatalog;
+  # Yours (extraCatalog): meta.tier defaults to "standard" when you don't
+  # give one (nixlab's own entries always say it themselves: metaErrors
+  # requires it). Promoting one is a maintainer's call (docs/catalog-
+  # entries.md, "Catalog tiers"), not something `extraCatalog` opts into by
+  # itself.
+  ours = lib.mapAttrs (
+    _: e: e // { value = lib.recursiveUpdate { meta.tier = "standard"; } e.value; }
+  ) (load extraCatalog);
+  loaded = nixlab // ours;
   withDocs =
     n: e:
     lib.recursiveUpdate e {
@@ -826,9 +834,9 @@ rec {
         (throw "catalog entry ${name}: version.package: nixpkgs has no ${v.package}")
         pkgs;
 
-  # What's wrong with an entry's meta.title and meta.icon (every entry,
-  # whether any app of it is enabled or not: the catalog-site output and the
-  # website's Apps page build from every one of them).
+  # What's wrong with an entry's meta.title, meta.icon and meta.tier (every
+  # entry, whether any app of it is enabled or not: the catalog-site output
+  # and the website's Apps page build from every one of them).
   metaErrors =
     name:
     let
@@ -843,7 +851,60 @@ rec {
     ) "${where}.icon is a string (its name in pins/default.nix icons.names), or left out"
     ++
       lib.optional (m ? icon && builtins.isString m.icon && !(icons ? ${m.icon}))
-        "${where}.icon: pins/default.nix icons.names has no \"${m.icon}\" (svg/${m.icon}.svg in homarr-labs/dashboard-icons): add it, then run `nix run .#fix`";
+        "${where}.icon: pins/default.nix icons.names has no \"${m.icon}\" (svg/${m.icon}.svg in homarr-labs/dashboard-icons): add it, then run `nix run .#fix`"
+    ++ tierErrors name;
+
+  # Every catalog tier, and what's wrong with an entry's meta.tier: required
+  # (extraCatalog entries default to "standard" already, in `load` above),
+  # one of `tiers`, and (tier = "popular" only) its requirements, derived
+  # from the entry's own data, never a list of app names (docs/catalog-
+  # entries.md, "Catalog tiers"):
+  #   popular   full runtime switching: a NixOS form (native) and a real
+  #             Kubernetes side of its own (kubernetes: a chart or image,
+  #             not only a NixOS image fallback), parity (the defaults they
+  #             share), and its data carried between them by default
+  #             (handover: dataAndSwitching's movable).
+  #   standard  one recommended form: no extra requirement beyond every
+  #             entry's own (native+volumes, or a Kubernetes-only module,
+  #             checked elsewhere) - having both sides already is fine, it
+  #             just isn't required, and promoting it is a maintainer's
+  #             call (demand), not automatic.
+  # Both tiers: its own generated page and the generic catalog VM test
+  # (every entry already gets both); its import section is M1b, not yet.
+  tiers = [
+    "popular"
+    "standard"
+  ];
+  tierErrors =
+    name:
+    let
+      e = entries.${name};
+      m = e.meta or { };
+      where = "catalog entry ${name}: meta.tier";
+      hasBothSides = e ? native && e ? kubernetes;
+      switching =
+        dataAndSwitching.${name} or {
+          movable = true;
+          reason = null;
+        };
+    in
+    if !(m ? tier) then
+      [ "${where} is required: \"popular\" or \"standard\" (docs/catalog-entries.md, \"Catalog tiers\")" ]
+    else if !lib.elem m.tier tiers then
+      [
+        "${where} is \"popular\" or \"standard\", not ${builtins.toJSON m.tier} (docs/catalog-entries.md, \"Catalog tiers\")"
+      ]
+    else if m.tier != "popular" then
+      [ ]
+    else
+      lib.optional (!hasBothSides)
+        "${where}: \"popular\" needs full runtime switching: both a NixOS form (native) and a real Kubernetes side of its own (kubernetes: a chart or an image, not only a NixOS image fallback)"
+      ++ lib.optional (
+        !(e ? parity)
+      ) "${where}: \"popular\" needs parity (the defaults its two sides share, checked by catalog-parity)"
+      ++
+        lib.optional (hasBothSides && !switching.movable)
+          "${where}: \"popular\" needs its data carried between runtimes by default (handover): ${toString switching.reason}";
 
   # What's wrong with an entry's version.
   versionErrors =
