@@ -149,6 +149,62 @@ CHAPTERS = [
             "takeover carries the data over either way."
         ),
     },
+    {
+        "id": 4,
+        "title": "Restore from a backup",
+        "tell": (
+            "Vaultwarden's data is already backed up on a schedule (per-app "
+            "backups, to the demo's local S3). Write something to it, back "
+            "it up now, lose the data, then bring it back."
+        ),
+        "edit": env(
+            "NIXLAB_TRY_CH4_EDIT",
+            "Write something to Vaultwarden (we'll stand in for it), back it "
+            "up now, delete that data by hand, and restore it.",
+        ),
+        "do": env("NIXLAB_TRY_CH4_DO"),
+        "then": env("NIXLAB_TRY_CH4_THEN"),
+        "check": env("NIXLAB_TRY_CH4_CHECK"),
+        "hint": env(
+            "NIXLAB_TRY_CH4_HINT",
+            "A backup waits for any backup already running to finish first, "
+            "and a restore stops Vaultwarden, replaces its data and starts "
+            "it again: give either a few seconds.",
+        ),
+        "closing": (
+            "On a real lab this is the same two commands: `nixlab backup "
+            "vaultwarden` now, and (after losing the data) `nixlab restore "
+            "vaultwarden` -- the same per-app backups every app gets."
+        ),
+    },
+    {
+        "id": 5,
+        "title": "Typed config catches a typo",
+        "tell": (
+            "A typo in vars.nix never reaches the machine: the same check "
+            "CI runs before a push catches it first, and nixlab's errors "
+            "name the fix."
+        ),
+        "edit": env(
+            "NIXLAB_TRY_CH5_EDIT",
+            "Misspell an app under apps in vars.nix (we'll stand in for "
+            'it):\n      vualtwarden.enable = true;',
+        ),
+        "do": env("NIXLAB_TRY_CH5_DO"),
+        "then": env("NIXLAB_TRY_CH5_THEN"),
+        "check": env("NIXLAB_TRY_CH5_CHECK"),
+        "hint": env(
+            "NIXLAB_TRY_CH5_HINT",
+            "nixlab's own checks (`nix flake check`, the same one CI runs) "
+            "evaluate vars.nix before anything builds: a misspelled app "
+            "name fails there, naming the closest match.",
+        ),
+        "closing": (
+            "On a real lab this is `nix flake check` -- the same check CI "
+            "runs before your push can reach the machine, run locally "
+            "instead: it catches it just as fast."
+        ),
+    },
 ]
 BY_ID = {c["id"]: c for c in CHAPTERS}
 
@@ -241,7 +297,7 @@ def main(argv):
             continue
         if not do_chapter(c, done):
             return 1
-    say("\nThat's the tour so far. More chapters land before the January release.")
+    say("\nThat's the tour.")
     return 0
 
 

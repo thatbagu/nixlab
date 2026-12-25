@@ -13,7 +13,12 @@
 # switches the node to a pre-built system with its native module -- a real
 # lab instead runs `nixlab upgrade` there to rebuild itself from the pushed
 # main branch (what `sh nixlab.sh try` actually does; this VM has no internet
-# to do that itself).
+# to do that itself); chapter 4 ("restore from a backup") backs Vaultwarden's
+# (now native) data up and restores it, the same per-app backup and restore
+# a real lab's own commands trigger; chapter 5 ("typed config catches a
+# typo") needs no VM state: a misspelled app name's real error (evaluated
+# outside the guest, labs.typo below) is the same one `nix flake check`
+# throws, before anything reaches a real machine.
 {
   allPodsReady,
   pkgs,
@@ -79,7 +84,30 @@ let
       };
       replace.nodes.tmaster = soloMaster ip;
     };
+    # Chapter 5's typo: the same apps as `kubernetes`, plus a misspelled
+    # app name -- never built or booted, only evaluated, for its real
+    # error (lab.errors: lib/build/mk-nixlab.nix), the same one `nix flake
+    # check` (or any other nix command against this flake) would throw.
+    typo = mkVmLab {
+      overrides = base // {
+        apps = {
+          uptime-kuma.enable = true;
+          vaultwarden = {
+            enable = true;
+            exposure = "lan";
+          };
+          vualtwarden.enable = true;
+        };
+      };
+      replace.nodes.tmaster = soloMaster ip;
+    };
   };
+  # Chapter 5's real error (the unknown app, naming the closest one) and,
+  # for the fixed side, that the currently-running lab has none: both
+  # evaluation only, so the chapter needs no VM state and no nix run inside
+  # the guest (which has no internet to evaluate its own flake with).
+  typoError = lib.concatStringsSep "\n" labs.typo.errors;
+  nativeErrors = lib.concatStringsSep "\n" labs.native.errors;
   # The rendered branch, served by the node itself (gitRepository, above).
   repo = import ./rendered-repo.nix {
     inherit pkgs;
@@ -312,6 +340,42 @@ testLib.mkVmTest {
         }
       ];
     }
+    {
+      name = "the tour, chapter 4: restore from a backup";
+      steps = [
+        {
+          # Vaultwarden runs natively now (chapter 3): its per-app backup is
+          # a systemd unit on the node (modules/nixos/native/apps/backups.nix),
+          # the same one `nixlab backup`/`nixlab restore` trigger over SSH
+          # from a workstation -- run directly here, already on the node.
+          succeed = tourRun 4 {
+            NIXLAB_TRY_CH4_DO = "echo nixlab-try-backup > /var/lib/vaultwarden/nixlab-try-marker && systemctl start nixlab-backup-vaultwarden.service";
+            NIXLAB_TRY_CH4_THEN = "rm -f /var/lib/vaultwarden/nixlab-try-marker && nixlab-restore-app vaultwarden";
+            NIXLAB_TRY_CH4_CHECK = "cat /var/lib/vaultwarden/nixlab-try-marker | grep -qx nixlab-try-backup";
+          };
+          # The backup and restore each copy one small file to/from the
+          # local S3 (tests/vm/s3.nix); covers tour.py's own CHECK_TRIES
+          # (default 120 * 5s = 600s) with margin.
+          timeout = 900;
+        }
+      ];
+    }
+    {
+      name = "the tour, chapter 5: typed config catches a typo";
+      steps = [
+        {
+          # No VM state to change: the typo'd lab (labs.typo) is only
+          # evaluated, outside the guest, for its real error (the same one
+          # `nix flake check` throws); the guest just sees it named, and
+          # that the lab it's actually running (labs.native) has none.
+          succeed = tourRun 5 {
+            NIXLAB_TRY_CH5_DO = "msg=${lib.escapeShellArg typoError}; echo \"$msg\"; echo \"$msg\" | grep -q 'did you mean apps.vaultwarden?'";
+            NIXLAB_TRY_CH5_THEN = "true";
+            NIXLAB_TRY_CH5_CHECK = "[ -z ${lib.escapeShellArg nativeErrors} ]";
+          };
+        }
+      ];
+    }
   ];
 
   onFailure = [
@@ -329,5 +393,8 @@ testLib.mkVmTest {
     "${k} -n argocd get events --sort-by=.lastTimestamp 2>&1 | tail -n 40"
     "${k} -n argocd logs statefulset/argocd-application-controller --tail=300 --all-containers 2>&1"
     "${k} get jobs -A -l nixlab.dev/handover -o wide 2>&1"
+    # Chapter 4's native backup/restore.
+    "systemctl status nixlab-backup-vaultwarden.service --no-pager 2>&1"
+    "cat /var/lib/vaultwarden/nixlab-try-marker 2>&1"
   ];
 }
