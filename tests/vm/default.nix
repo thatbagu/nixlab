@@ -229,11 +229,13 @@ in
   # authenticated API call that one never makes for any entry.
   vm-catalog-immich = callTest ./catalog-immich.nix { };
   # The catalog's Home Assistant natively: up through the gateway, its
-  # onboarding API, a restart (tests/vm/catalog-home-assistant.nix).
-  # catalog/home-assistant.nix opts out of the generic VM test
-  # (tests.vmGeneric = false: its startup cost contended for a shared
-  # bucket's cores badly enough to fail a neighbour's own health check),
-  # so this one covers what that one otherwise would.
+  # onboarding API, a restart (tests/vm/catalog-home-assistant.nix). The
+  # generic VM test (tests/generate/catalog.nix) also covers it, natively
+  # and as its own image on Kubernetes, always in a bucket of its own
+  # (catalog/home-assistant.nix, tests.isolated: its startup cost, not its
+  # steady memory, once contended for a shared bucket's cores badly enough
+  # to fail a neighbour's own health check); this one adds its onboarding
+  # API, which the generic one never checks for any entry.
   vm-catalog-home-assistant = callTest ./catalog-home-assistant.nix { };
   # Nextcloud native -> its chart on Kubernetes -> native, with data (a file
   # over WebDAV, an account made with occ, the admin login): its files

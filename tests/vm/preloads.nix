@@ -207,6 +207,21 @@
       images.forgejo
     ];
   };
+  # Home Assistant from its image, the same way: its own dedicated test
+  # (tests/vm/catalog-home-assistant.nix) is native only and never pulls
+  # it, but the generic VM test's Kubernetes side does (it has no NixOS
+  # image fallback, catalog/home-assistant.nix: always its own image).
+  vm-catalog-home-assistant = {
+    lab = labs.app-backups-vm;
+    apps = [
+      "snapshot-controller"
+      "volsync"
+    ];
+    extraImages = [
+      images.home-assistant
+      testImages.alpine
+    ];
+  };
   # Nextcloud from its chart, the same way (its own image: the same one
   # the chart renders, pins/default.nix; its database, nixlab.database's
   # own postgres, also its handover hooks' image).

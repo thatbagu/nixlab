@@ -1,0 +1,15 @@
+kind: Fixes
+body: |-
+  **A NixOS image on Kubernetes (`apps.<name>.nixosImage`) can now run a
+  unit with a non-root `User=` and common hardening settings**
+  (`ProtectHostname`, `RestrictNamespaces`, `PrivateDevices`, ...: nixpkgs'
+  own presets, most of them): its pod now also gets `CAP_SYS_ADMIN`
+  (`modules/apps/catalog.nix`'s `fallbackImage`), which systemd needs just
+  to keep running once it drops root, not to set up anything real (found
+  running Immich this way, the first such entry any test has ever put
+  through a runtime switch: every one of its units failed to start,
+  "Failed to keep CAP_SYS_ADMIN", in a crash loop). The pod now runs in its
+  own user namespace too (`spec.hostUsers = false`: Kubernetes user
+  namespaces, beta and on by default since 1.33), so that capability is
+  only ever real inside it, mapped to an unprivileged range on the node -
+  never the node's own root.

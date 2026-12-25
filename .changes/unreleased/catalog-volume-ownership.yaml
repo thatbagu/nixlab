@@ -1,0 +1,14 @@
+kind: Fixes
+body: |-
+  **Immich's library and Home Assistant's config now reach their restored
+  owner, not root's.** Switching either to Kubernetes for the first time
+  left its data owned by whoever ran the takeover, not the app: Immich's
+  server couldn't read back its own marker files under it (`EACCES`,
+  pinning `services.immich.user`'s uid, `catalog/immich.nix`, so its
+  volume's `owner.kubernetes` can name it; nixpkgs leaves it dynamically
+  allocated, fine on a real host but not a NixOS image rebuilt fresh every
+  time), and Home Assistant's (root, every capability dropped, so even root
+  needs to actually own `/config`) couldn't open its own run lock
+  (`.ha_run.lock`) on its first start. Every volume that declares an owner
+  was always meant to come back to it
+  (`modules/apps/handover/volumes.nix`); these two just never had one.

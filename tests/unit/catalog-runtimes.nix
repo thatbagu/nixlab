@@ -96,7 +96,11 @@ in
           && pod.securityContext.seccompProfile.type == "RuntimeDefault"
           && (container "nextcloud").tty
           && (container "nextcloud").imagePullPolicy == "Never"
-          && (container "nextcloud").securityContext == { allowPrivilegeEscalation = false; }
+          &&
+            (container "nextcloud").securityContext == {
+              allowPrivilegeEscalation = false;
+              capabilities.add = [ "SYS_ADMIN" ];
+            }
           && (container "nextcloud").livenessProbe.httpGet.path == "/status.php"
           && (container "nextcloud").startupProbe.httpGet.path == "/status.php"
           && (obj "nextcloud" "Deployment").metadata.labels."nixlab.dev/kind" == "nixos-image"

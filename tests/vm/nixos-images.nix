@@ -4,7 +4,10 @@
 # cert-manager. Its image is built on the node and imported by k3s. Checks:
 # - the node's containerd has the runtime (a k3s drop-in) and the cluster
 #   the RuntimeClass nixlab-systemd; the pod runs with it, labelled
-#   nixlab.dev/kind: nixos-image, without privileges
+#   nixlab.dev/kind: nixos-image, unprivileged (no privilege escalation,
+#   the default capabilities plus only CAP_SYS_ADMIN/CAP_SETPCAP: what
+#   systemd needs just to keep running as a non-root unit, not to set up
+#   anything real)
 # - systemd is PID 1 in the pod and the system is up (no failed unit), its
 #   journal on the pod's console (kubectl logs)
 # - the app answers over HTTPS through the gateway
@@ -147,8 +150,8 @@ mkVmTest {
           succeed = "${inPod "/run/current-system/sw/bin/readlink /proc/1/exe"} | grep -c '/lib/systemd/systemd$' >/dev/null";
         }
         {
-          desc = "with the default capabilities and no new privileges";
-          succeed = "${inPod "/run/current-system/sw/bin/cat /proc/1/status"} > /tmp/status; grep -E '^NoNewPrivs:\\s+1' /tmp/status && grep -E '^CapEff:\\s+00000000a80425fb' /tmp/status";
+          desc = "with the default capabilities plus CAP_SYS_ADMIN (and CAP_SETPCAP, already default: modules/apps/catalog.nix's fallbackImage), and no new privileges";
+          succeed = "${inPod "/run/current-system/sw/bin/cat /proc/1/status"} > /tmp/status; grep -E '^NoNewPrivs:\\s+1' /tmp/status && grep -E '^CapEff:\\s+00000000a82425fb' /tmp/status";
         }
         {
           desc = "the system is up: no failed unit";

@@ -20,6 +20,17 @@ let
     size = "5Gi";
     native = "/var/lib/hass";
     kubernetes = "/config";
+    # Its official image (no PUID/PGID of its own) runs as root but with
+    # every capability dropped below (capabilities.drop = "ALL"): without
+    # CAP_DAC_OVERRIDE, root is held to the same permission bits as anyone
+    # else, so a restore that left /config owned by someone other than
+    # root (the takeover job's own default) still locks it out - found as
+    # a PermissionError on /config/.ha_run.lock, the first thing it opens.
+    # Kubernetes' own restore chowns every volume that declares an owner
+    # (modules/apps/handover/volumes.nix, script.nix's `own`); nothing
+    # else here needs it (natively, systemd's StateDirectory already hands
+    # it to "hass").
+    owner.kubernetes = "0:0";
   };
   # Both sides' configuration.yaml. Not a secret, and not something its own
   # UI manages (areas, automations and dashboards live in its own
@@ -90,8 +101,21 @@ in
   kubernetes =
     app:
     let
+      # Removes configuration.yaml before writing it fresh: found testing
+      # the generic VM test's own runtime switch (tests/generate/catalog.nix,
+      # the first one to ever take this entry through it), this otherwise
+      # failed ("nonexistent directory") every time. Its claim's mount was
+      # there (its own directory read fine); configuration.yaml inside it
+      # wasn't a plain file to overwrite: natively, its NixOS module's own
+      # preStart symlinks it (services.home-assistant's own configFile) to
+      # /etc/home-assistant/configuration.yaml, itself in /nix/store - real
+      # paths on the native side's own closure, carried over by the
+      # takeover (the same volume, byte for byte) as a now-dangling
+      # symlink on this plain container, which has neither. Writing
+      # through it (the shell's `>` follows it) fails resolving its target's
+      # own directory, not this one's.
       configScript = ''
-        mkdir -p ${configVolume.kubernetes}
+        rm -f ${configVolume.kubernetes}/configuration.yaml
         cat > ${configVolume.kubernetes}/configuration.yaml <<CONFIG
         default_config:
         http:
@@ -132,15 +156,21 @@ in
       ];
     };
   volumes.var-lib-hass = configVolume;
-  # tests/generate/catalog.nix's own generic VM test packs this entry by
-  # its declared volume alone (5Gi: too small to say much), nothing like
-  # its real cost: found testing it, sharing a bucket's four cores with
-  # other entries, its own startup (a sizeable Python import, its
-  # frontend assets) contended for them badly enough that a neighbour's
-  # own health check timed out, long before either was actually
-  # unhealthy. Its own VM test instead (tests/vm/catalog-home-assistant.nix):
+  # Its own startup cost (a sizeable Python import, its frontend assets),
+  # not its steady memory, is the problem for a shared bucket: found
+  # testing it packed with other entries, it contended for their VM's
+  # cores badly enough that a neighbour's own health check timed out, long
+  # before either was actually unhealthy. tests.isolated keeps it out of
+  # every bucket but its own instead of trying to size that away. Still
+  # covered by its own VM test too (tests/vm/catalog-home-assistant.nix):
   # up through the gateway, its onboarding API, and again after a restart.
-  tests.vmGeneric = false;
+  tests = {
+    isolated = true;
+    resources = {
+      memoryMi = 2048;
+      cores = 2;
+    };
+  };
   # Both sides: the same port, the gateway's addresses trusted the same
   # way (httpConfig, reflected here through each side's own rendering),
   # and the port reached only through the gateway (natively the module
