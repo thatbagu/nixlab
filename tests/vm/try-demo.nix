@@ -109,7 +109,13 @@ testLib.mkVmTest {
     { config, extendModules, ... }:
     {
       imports = [
-        (vmNode labs.initial "tmaster" {
+        # labs.native, not labs.initial: a lab's native modules are baked
+        # into its own modulesFor at this point, not reachable later by
+        # extendModules' _module.args (which only userVars/derived read
+        # dynamically) -- like catalog-vaultwarden.nix, Vaultwarden's
+        # native module is imported either way, off below at boot, on in
+        # the pre-built alternate.
+        (vmNode labs.native "tmaster" {
           memory = 4096;
           cores = 4;
           diskSize = 8192;
@@ -126,6 +132,10 @@ testLib.mkVmTest {
       };
       config = {
         _module.args = lib.mapAttrs (_: lib.mkDefault) (labs.initial.specialArgsFor "tmaster");
+        # Boots with it off (labs.initial/labs.kubernetes never run it
+        # natively); mkIf, not a plain mkForce, so the pre-built
+        # alternate (nixlabTest.alt) isn't stuck with this definition too.
+        services.vaultwarden.enable = lib.mkIf (!config.nixlabTest.alt) (lib.mkForce false);
         # Preloaded images keep only their tag (no internet to resolve digests).
         modules.k8s.stripImageDigests = true;
         system.switch.enable = true;
