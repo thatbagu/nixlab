@@ -1,9 +1,0 @@
-kind: New
-body: |-
-  **Signed release artifacts: every release's `nixlab.sh` and installer
-  images (`nixlab-installer-<system>.iso`) carry a GitHub build provenance
-  attestation**, proving they were built by this repository's own Release
-  workflow from the tagged commit. Verify a download with
-  `sha256sum -c nixlab.sh.sha256` and
-  `gh attestation verify nixlab.sh -R thatbagu/nixlab` (docs/getting-started.md,
-  Verifying the download).

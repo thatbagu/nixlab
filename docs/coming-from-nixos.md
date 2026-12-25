@@ -10,7 +10,7 @@ nixlab is a [flake](./glossary.md#flake) you *use*, not a repository you copy. Y
 
 ```nix
 {
-  inputs.nixlab.url = "github:thatbagu/nixlab/v0.39.0";
+  inputs.nixlab.url = "github:thatbagu/nixlab/v0.40.0";
   outputs = { nixlab, ... }: nixlab.lib.mkFlake { src = ./.; };
 }
 ```
