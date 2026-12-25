@@ -23,7 +23,7 @@ let
   whoamiImage = images.vm-native-app.whoami;
   lab = mkVmLab {
     overrides = nativeSingle // {
-      pihole.enable = true;
+      dns.enable = true;
       statusPage.enable = true;
       upstreamDns = "127.0.0.2#5399";
     };

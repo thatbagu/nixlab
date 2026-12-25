@@ -30,7 +30,7 @@ let
   };
   lab = mkVmLab {
     overrides = nativeSingle // {
-      pihole.enable = true;
+      dns.enable = true;
       dns.provider = "technitium";
       upstreamDns = "${upstream.address}#${toString upstream.port}";
     };
@@ -40,7 +40,7 @@ let
   };
   inherit (lab.vars._nixlab) derived;
   # The DNS server's address and the gateway's (the node's, both).
-  server = derived.core.pihole.address;
+  server = derived.core.dns.address;
   gateway = derived.core.gateway.address;
   host = "whoami.${derived.domain}";
   dig = name: "dig +short +time=2 +tries=1 @${server} ${name} A";

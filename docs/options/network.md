@@ -16,9 +16,6 @@ Your domain and LAN, the services' addresses, the VPN and the edge proxy. All of
 <a id="metallbPool"></a>
 - **`metallbPool`**: MetalLB's address pool: in your LAN, outside your DHCP range.
   <br>*string*, default `""`
-<a id="piholeIp"></a>
-- **`piholeIp`**: Pi-hole's address (from the MetalLB pool).
-  <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
 <a id="wireguardIp"></a>
 - **`wireguardIp`**: The VPN's address (from the MetalLB pool).
   <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
@@ -98,11 +95,20 @@ Your home network.
 <a id="dns"></a>
 ## `dns`
 
-The lab's DNS server: which one runs (pihole.enable turns it on, pihole.node and piholeIp place it, whichever it is). More in the [guide](../choices.md#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server).
+The lab's DNS server: which one runs (dns.enable turns it on, dns.node and dns.address place it, whichever it is). More in the [guide](../choices.md#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server).
 
+<a id="dns.address"></a>
+- **`dns.address`**: The DNS server's address (from the MetalLB pool).
+  <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
 <a id="dns.dnssec"></a>
 - **`dns.dnssec`**: Validate DNSSEC on upstream (forwarded) lookups. One meaning for every provider (core/dns/'s own `dnssec` capability, docs/choices.md): Pi-hole, AdGuard Home and Technitium DNS Server each map it to their own validation setting (dns.dnssec in pihole.toml, dns.enable_dnssec, dnssecValidation); Blocky has no DNSSEC validation support at all, so the setting has no effect with it. On by default for the three that can: turn it off only if upstreamDns itself doesn't fully support DNSSEC (EDNS, DS/DNSKEY) - a forwarder that doesn't will make every forwarded lookup SERVFAIL, not just signed ones (DNSSEC validation support, TechnitiumSoftware/DnsServer's own wiki: it validates independently even behind a forwarder, never just trusting its AD bit).
   <br>*boolean*, default `true`
+<a id="dns.enable"></a>
+- **`dns.enable`**: Run the lab's DNS server (off: the VPN and your devices use upstreamDns).
+  <br>*boolean*, default `kubernetes.enable`
+<a id="dns.node"></a>
+- **`dns.node`**: Without Kubernetes: the node that runs it, by its key in nodes or its hostname (default: the first master). Your devices and VPN clients use it as their DNS server: it needs its fixed address (nodes.&lt;name&gt;.address). Ignored with Kubernetes (k3s schedules it), with a warning.
+  <br>*null or string*, default `the first master (by hostname)`
 <a id="dns.provider"></a>
 - **`dns.provider`**: Which DNS server: Pi-hole or AdGuard Home (a web UI, query log, routed names from ExternalDNS on Kubernetes) or Blocky (lighter, stateless, no UI: every name from the render) or Technitium DNS Server (a web UI and query log too, configured entirely through its own HTTP API). All four serve your routes, block Steven Black's list and forward the rest to upstreamDns. Switching is config only: edits made in Pi-hole's, AdGuard's or Technitium's UI and their query log don't carry over (docs/choices.md, DNS provider). See modules/core/dns/.
   <br>*one of "adguard", "blocky", "pihole", "technitium"*, default `"pihole"`

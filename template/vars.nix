@@ -77,7 +77,7 @@
   # longhorn.enable = true;  # replicated volumes across nodes (off: k3s' local-path, per node)
   ingress.enable = true; # the gateway (Traefik): https://<app>.<domain> for apps
   certManager.enable = true; # TLS certificates (Let's Encrypt with Cloudflare, else an internal CA)
-  pihole.enable = true; # LAN DNS with ad blocking (off: the VPN uses upstreamDns)
+  dns.enable = true; # LAN DNS with ad blocking (off: the VPN uses upstreamDns)
   # dns.provider = "blocky"; # Blocky instead of Pi-hole: lighter, stateless, no web UI
   # dns.provider = "adguard"; # AdGuard Home instead of Pi-hole: a web UI and query log too, but declarative
   # dns.provider = "technitium"; # Technitium DNS Server instead of Pi-hole: a web UI too, configured through its own API
@@ -243,7 +243,7 @@
   metallbPool = "192.168.1.192/26";
 
   # Specific IPs assigned from the MetalLB pool for each service
-  piholeIp = "192.168.1.250"; # Pi-hole DNS/web UI
+  dns.address = "192.168.1.250"; # Pi-hole DNS/web UI
   wireguardIp = "192.168.1.194"; # WireGuard VPN endpoint
   nginxIp = "192.168.1.193"; # the gateway (Traefik): every app's HTTPS
 

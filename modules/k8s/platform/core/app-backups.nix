@@ -33,7 +33,7 @@ let
   # The lab's DNS server's volume, if it has one (core/dns backupClaim).
   dnsClaim = (nixlab.core.dns.of { derived = vars; }).backupClaim;
   platform =
-    lib.optional (vars.layers.pihole && dnsClaim != null) dnsClaim
+    lib.optional (vars.layers.dns && dnsClaim != null) dnsClaim
     ++ lib.optional vars.layers.vpn {
       namespace = vars.namespaces.wireguard;
       claim = "wireguard-data";

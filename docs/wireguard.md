@@ -40,7 +40,7 @@ The VPN uses `10.0.100.0/24`:
 - `10.0.100.1` - WireGuard server (caddy sidecar also listens here)
 - `10.0.100.2` and up - clients (assigned per user in `vars.wireguardUsers`)
 
-DNS for VPN clients is `vars.piholeIp` - Pi-hole blocks ads and resolves local hostnames for VPN users the same as LAN users. With Pi-hole off, it's `upstreamDns`. Without Kubernetes, Pi-hole runs on the master and VPN clients reach it at the VPN server's address (`10.0.100.1`).
+DNS for VPN clients is `vars.dns.address` - Pi-hole blocks ads and resolves local hostnames for VPN users the same as LAN users. With Pi-hole off, it's `upstreamDns`. Without Kubernetes, Pi-hole runs on the master and VPN clients reach it at the VPN server's address (`10.0.100.1`).
 
 ## Adding a user
 
@@ -178,7 +178,7 @@ vpn.groups = {
 
 `AllowedIPs` in the client config decides what the device sends into the tunnel; the group decides what the server lets through.
 
-- **Non-admin peers**: route only what the group allows, e.g. `10.0.100.0/24, <piholeIp>/32` plus the group's networks. A full tunnel (`0.0.0.0/0`) on a non-admin peer sends all its internet traffic into the VPN, where it is dropped: the device loses internet while the VPN is on.
+- **Non-admin peers**: route only what the group allows, e.g. `10.0.100.0/24, <dns.address>/32` plus the group's networks. A full tunnel (`0.0.0.0/0`) on a non-admin peer sends all its internet traffic into the VPN, where it is dropped: the device loses internet while the VPN is on.
 - **Admin peers**: a full tunnel (`0.0.0.0/0, ::/0`) works and protects you on untrusted Wi-Fi, at the cost of your home upload bandwidth.
 - Don't add a `/24` that's commonly used by other networks (e.g. your LAN's `192.168.1.0/24`) to a device that travels: on a hotel or friend's network using the same range, its local traffic would go into the tunnel. Prefer single addresses (`/32`) for what it needs.
 

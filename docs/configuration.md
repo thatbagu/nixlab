@@ -193,7 +193,7 @@ The platform's services get fixed LAN addresses, so your router and devices can 
 | `metallbPool` | `"192.168.1.192/26"` | the range the addresses below come from (a `/26` is plenty) |
 | `nginxIp` | `"192.168.1.193"` | the gateway (or the edge proxy): every app's HTTP/S; ExternalDNS points every app's name here. (The name predates the move from nginx to Traefik.) |
 | `lanGatewayIp` | `"192.168.1.195"` | only with Cilium's gateway: its second gateway, for lan apps (`exposure = "lan"`), open only to your LAN and the VPN. Don't forward it on your router. |
-| `piholeIp` | `"192.168.1.250"` | Pi-hole: DNS (53) and its web UI. Point your router's DHCP DNS here. |
+| `dns.address` | `"192.168.1.250"` | Pi-hole: DNS (53) and its web UI. Point your router's DHCP DNS here. |
 | `wireguardIp` | `"192.168.1.194"` | the VPN (UDP 51820), and the VPN-only apps' proxy (TCP 443) |
 | `upstreamDns` | `"192.168.1.1"` | where Pi-hole forwards what it doesn't block: usually your router |
 
@@ -283,7 +283,7 @@ The gateway then only listens inside the cluster and gets each client's real add
 
 `kubernetes.enable = false` drops k3s altogether: apps run natively on their node, behind Caddy on the first master. It works on one machine or several, with no failover between them. See [Without Kubernetes](./without-kubernetes.md).
 
-Natively, each core service can run on a node of your choice (default: the first master), by its key in `nodes` or its hostname: `gateway.node` (Caddy, the status page, DDNS, the tunnel), `pihole.node`, `vpn.node` and `monitoring.node`. Everything that points at a service follows it (the DNS your devices and VPN clients use, Pi-hole's records, the firewalls), and a node set for the gateway, Pi-hole or the VPN needs its fixed address. VPN-only apps need the VPN and the gateway on one node. With Kubernetes these settings are ignored, with a warning. See [Placing the core services](./without-kubernetes.md#placing-the-core-services).
+Natively, each core service can run on a node of your choice (default: the first master), by its key in `nodes` or its hostname: `gateway.node` (Caddy, the status page, DDNS, the tunnel), `dns.node`, `vpn.node` and `monitoring.node`. Everything that points at a service follows it (the DNS your devices and VPN clients use, Pi-hole's records, the firewalls), and a node set for the gateway, Pi-hole or the VPN needs its fixed address. VPN-only apps need the VPN and the gateway on one node. With Kubernetes these settings are ignored, with a warning. See [Placing the core services](./without-kubernetes.md#placing-the-core-services).
 
 ### Platform layers
 
@@ -296,7 +296,7 @@ Every layer of the platform is optional and **on by default**. Turned off, nixla
 | `ingress.enable` | the gateway: `https://<app>.<domain>` | no routes for apps |
 | `certManager.enable` | TLS certificates | no certificates |
 | `longhorn.enable` | volumes replicated across nodes | k3s' local-path storage: a volume lives on one node (changing it on a running cluster: [move each volume](./backups.md#changing-a-volumes-storage-class)) |
-| `pihole.enable` | LAN DNS with ad blocking, DNS names for apps | no LAN DNS; VPN clients use `upstreamDns` |
+| `dns.enable` | LAN DNS with ad blocking, DNS names for apps | no LAN DNS; VPN clients use `upstreamDns` |
 | `vpn.enable` | the WireGuard VPN | no VPN |
 
 On a running cluster under Argo CD, a layer or app you turn off (in `vars.nix`, or a removed `apps/` file) is removed from the cluster with what it deployed. Volumes (PVCs), CRDs, namespaces and the Gateway are kept, and Longhorn, turned off, is left in place.
@@ -316,7 +316,7 @@ metallb.enable = false;
 ingress.enable = false;
 certManager.enable = false;
 longhorn.enable = false;
-pihole.enable = false;
+dns.enable = false;
 vpn.enable = false;
 cloudflare.enable = false;
 ```

@@ -5,7 +5,7 @@
 # - neither machine runs k3s
 # - from a device on the LAN, both apps answer through the master's gateway
 #   over HTTPS, and the worker's app is never reachable on its own port
-# - Pi-hole runs on the worker (pihole.node), not on the gateway's node: from
+# - Pi-hole runs on the worker (dns.node), not on the gateway's node: from
 #   the master and the LAN, names resolve there, to the gateway (the master),
 #   which serves the app found that way
 # - the master monitors both machines, and the status page shows both apps up
@@ -28,8 +28,8 @@ let
       kubernetes.enable = false;
       # Certificates from Caddy's internal CA (the VMs are offline).
       cloudflare.enable = false;
-      # Pi-hole on the worker, away from the gateway (pihole.node).
-      pihole = {
+      # Pi-hole on the worker, away from the gateway (dns.node).
+      dns = {
         enable = true;
         node = "tworker";
       };

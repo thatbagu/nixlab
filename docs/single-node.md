@@ -19,7 +19,7 @@ It turns off, by default, the parts that only make sense across several machines
 | | On a cluster | On one machine |
 |---|---|---|
 | Storage | Longhorn, 3 copies of every volume on different [nodes](./glossary.md#node) | k3s' local storage, on the node's disk |
-| Service addresses | MetalLB: the gateway, Pi-hole and the VPN each get a LAN address (`nginxIp`, `piholeIp`, `wireguardIp`) | k3s' built-in load balancer: **all on the node's address** |
+| Service addresses | MetalLB: the gateway, Pi-hole and the VPN each get a LAN address (`nginxIp`, `dns.address`, `wireguardIp`) | k3s' built-in load balancer: **all on the node's address** |
 | Deploying the [apps](./glossary.md#app) | Argo CD syncs from your repo | k3s applies the manifests itself; the nightly upgrade (or `nixlab upgrade`) updates them |
 | k3s' state | etcd | SQLite |
 
@@ -31,7 +31,7 @@ nixlab's single-node VM test measures it on every change: k3s, the gateway, cert
 
 ## Things to know
 
-- **Your router's DNS:** point it (or your devices) at the node's address to use Pi-hole, as on a cluster with `piholeIp`.
+- **Your router's DNS:** point it (or your devices) at the node's address to use Pi-hole, as on a cluster with `dns.address`.
 - **Pi-hole's admin page** is at `http://pihole.home/admin/` (a LAN-only name that Pi-hole itself resolves to the node), through the gateway. Checked on real hardware.
 - **The edge proxy** (`edge.enable`) needs an address of its own, so it isn't available here.
 - **Backups:** Longhorn's backups need Longhorn. Back up your apps with per-app backups instead.

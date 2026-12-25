@@ -39,7 +39,7 @@
 
   ingress.enable = true;
   certManager.enable = true;
-  pihole.enable = false; # no DNS needed: the tour reaches apps by IP/curl --resolve
+  dns.enable = false; # no DNS needed: the tour reaches apps by IP/curl --resolve
 
   # Argo CD deploys from a bare git repository your own machine serves to
   # the VM's NAT network (tools/install/try.nix), not GitHub.
@@ -81,7 +81,7 @@
   # Unused without MetalLB/Pi-hole/the VPN, kept so vars.nix stays the same
   # shape as a real lab's.
   metallbPool = "192.168.1.192/26";
-  piholeIp = "192.168.1.250";
+  dns.address = "192.168.1.250";
   wireguardIp = "192.168.1.194";
   nginxIp = "192.168.1.193";
   upstreamDns = "192.168.1.1";

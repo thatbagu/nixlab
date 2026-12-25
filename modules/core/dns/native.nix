@@ -1,4 +1,4 @@
-# DNS without Kubernetes, whichever provider: the server on pihole.node,
+# DNS without Kubernetes, whichever provider: the server on dns.node,
 # every name the gateway serves as a static record at the gateway's node
 # (gateway.node), a vpn app's at the VPN server's address (on the same node:
 # vars/derived.nix exposure.errors).
@@ -17,7 +17,7 @@
   gatewayAddress = derived: derived.core.gateway.address;
   # (One gateway natively.)
   lanGatewayAddress = _: null;
-  server = derived: derived.core.pihole.address;
+  server = derived: derived.core.dns.address;
   # (Single sign-on is Kubernetes only.)
   vpnOnlyExtra = _: [ ];
 }

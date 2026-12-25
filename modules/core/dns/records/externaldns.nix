@@ -175,7 +175,7 @@ in
   # a provider for (externaldns-pihole).
   applications =
     lib.optionalAttrs (lab != null) {
-      "externaldns-${lab.provider}" = lib.mkIf vars.layers.pihole {
+      "externaldns-${lab.provider}" = lib.mkIf vars.layers.dns {
         namespace = vars.namespaces.dns;
         syncWave = 3;
         helm.releases."externaldns-${lab.provider}" = {

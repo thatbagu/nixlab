@@ -1,5 +1,5 @@
-# AdGuard Home in the cluster (dns.provider = "adguard", pihole.enable):
-# the lab's DNS server at piholeIp, the address Pi-hole would have
+# AdGuard Home in the cluster (dns.provider = "adguard", dns.enable):
+# the lab's DNS server at dns.address, the address Pi-hole would have
 # (contract.nix has its config). One replica (its work dir, query
 # log and stats, on a volume: a handover would need an admin to copy it
 # over, like Pi-hole's; several replicas can't share one AdGuard work dir
@@ -38,7 +38,7 @@ let
     nixidy = config;
   };
   inherit (nixlab.core.dns.providers) adguard;
-  on = vars.layers.pihole && vars.dnsProvider == "adguard";
+  on = vars.layers.dns && vars.dnsProvider == "adguard";
   namespace = vars.namespaces.adguard;
   labels."app.kubernetes.io/name" = "adguard";
   # Its fixed LAN address, the network stack's way (k8s/backends/network/),
@@ -257,7 +257,7 @@ let
     };
   };
 
-  # DNS at piholeIp, port 53 (UDP and TCP, a Service each, as the chart's
+  # DNS at dns.address, port 53 (UDP and TCP, a Service each, as the chart's
   # Pi-hole and Blocky's DaemonSet have them).
   dnsService = protocol: {
     apiVersion = "v1";

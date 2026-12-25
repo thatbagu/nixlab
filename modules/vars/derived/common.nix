@@ -55,13 +55,13 @@ let
   # setting (<service>.node, by key or hostname), else the first master.
   coreServices = [
     "gateway"
-    "pihole"
+    "dns"
     "vpn"
     "monitoring"
   ];
   coreOn = {
     gateway = true;
-    pihole = config.pihole.enable;
+    dns = config.dns.enable;
     vpn = config.vpn.enable;
     monitoring = config.monitoring.enable;
   };
@@ -77,9 +77,9 @@ let
   theSingleNode = if d.single && builtins.length nodes == 1 then builtins.head nodes else null;
 
   # nixlab's VPN groups, which vpn.groups changes and adds to. A peer outside
-  # admin reaches only its group's allowedNetworks (plus Pi-hole and the VPN
-  # proxy): family the LAN, friends and guests apps through the VPN proxy.
-  # admin is never restricted (its allowedNetworks isn't used).
+  # admin reaches only its group's allowedNetworks (plus the DNS server and
+  # the VPN proxy): family the LAN, friends and guests apps through the VPN
+  # proxy. admin is never restricted (its allowedNetworks isn't used).
   defaultGroups = {
     admin.allowedNetworks = [ "0.0.0.0/0" ];
     family.allowedNetworks = [ config.lan.subnet ];
@@ -142,7 +142,7 @@ let
     ]
     ++ map (n: check n.master "nodes.${n.hostname}: clusterInit = true needs master = true") inits;
 
-  # Where the core services run, natively (gateway.node, pihole.node,
+  # Where the core services run, natively (gateway.node, dns.node,
   # vpn.node, monitoring.node): one of your nodes, with the fixed address
   # the LAN reaches it at where something points there.
   coreChecks =
@@ -165,15 +165,15 @@ let
     ) named
     ++ lib.optionals (!d.kube) (
       lib.optional (config.gateway.node != null) (
-        addressCheck "gateway" "your router forwards 80 and 443 there, and Pi-hole points every app's name there"
+        addressCheck "gateway" "your router forwards 80 and 443 there, and the DNS server points every app's name there"
       )
       ++ lib.optional (config.vpn.enable && config.vpn.node != null) (
         addressCheck "vpn" "your router forwards WireGuard's port (UDP 51820) there"
       )
-      # Pi-hole on the first master with the gateway is the check above.
-      ++ lib.optional (
-        config.pihole.enable && (config.pihole.node != null || config.gateway.node != null)
-      ) (addressCheck "pihole" "your devices (and VPN clients) use it as their DNS server")
+      # The DNS server on the first master with the gateway is the check above.
+      ++ lib.optional (config.dns.enable && (config.dns.node != null || config.gateway.node != null)) (
+        addressCheck "dns" "your devices (and VPN clients) use it as their DNS server"
+      )
     );
 
   # Backups: Longhorn's target, and where per-app backups go.

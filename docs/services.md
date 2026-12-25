@@ -19,7 +19,7 @@ MetalLB provides LoadBalancer-type Services on bare metal by assigning IPs from 
 The pool is configured by the `metallb-config` app (an `IPAddressPool` + `L2Advertisement` pair), which syncs in wave 1 after MetalLB itself is healthy. MetalLB runs in L2 mode only; its FRR (BGP) sidecar is disabled.
 
 Services that get a static IP from the pool:
-- Pi-hole: `vars.piholeIp`
+- Pi-hole: `vars.dns.address`
 - WireGuard: `vars.wireguardIp`
 - the gateway (Traefik): `vars.nginxIp`
 
@@ -149,20 +149,20 @@ HAProxy in TCP mode in front of the gateway, so one address and port 443 serve s
 **Namespace:** `pihole-system`  
 **Chart:** `mojo2600/pihole`  
 **Version:** configured in `modules/vars/derived.nix` (`versions.pihole`)  
-**IP:** `vars.piholeIp` (shared by DNS and web UI)
+**IP:** `vars.dns.address` (shared by DNS and web UI)
 
 Pi-hole provides LAN-wide DNS filtering and ad blocking. Both the DNS service (UDP/TCP 53) and the web UI share the same LoadBalancer IP (MetalLB's `metallb.universe.tf/allow-shared-ip`, or Cilium's `lbipam.cilium.io/sharing-key`). With `profile = "single"`, the web UI is only reached through the gateway (its port 80 would collide with the gateway's).
 
 Upstream DNS: `vars.upstreamDns` (typically your router).
 
 Custom DNS entries are injected at deploy time:
-- `pihole.home` → `vars.piholeIp` (local admin UI access)
+- `pihole.home` → `vars.dns.address` (local admin UI access)
 - each app with `exposure = "vpn"` → the VPN server address (`.1` of `vpn.subnet`, default `10.0.100.1`): the VPN proxy (Caddy).
 - with [SSO](./sso.md), `auth.<vars.domain>` → the same VPN server address.
 
 The gateway also serves the web UI at `http://pihole.home` and `http://pihole.test` (plain HTTP: LAN names have no public certificate).
 
-The admin UI and API require the password from SOPS (`pihole_password`); Pi-hole never runs without one, because anyone who can reach it could rewrite DNS for your whole network. It is LAN-only: there is no public Ingress. Open `http://pihole.home/admin` from your LAN (with your device using `vars.piholeIp` for DNS).
+The admin UI and API require the password from SOPS (`pihole_password`); Pi-hole never runs without one, because anyone who can reach it could rewrite DNS for your whole network. It is LAN-only: there is no public Ingress. Open `http://pihole.home/admin` from your LAN (with your device using `vars.dns.address` for DNS).
 
 ---
 

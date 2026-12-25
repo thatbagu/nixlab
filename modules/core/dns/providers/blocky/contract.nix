@@ -4,9 +4,9 @@
 # on both runtimes: Blocky has no ExternalDNS provider), with the lab's
 # upstream and ad lists. On each runtime (over kubernetes.nix's and
 # native.nix's fields):
-#   kubernetes  a DaemonSet and its ConfigMap at piholeIp
+#   kubernetes  a DaemonSet and its ConfigMap at dns.address
 #               (kubernetes.nix)
-#   native      nixpkgs' services.blocky on pihole.node
+#   native      nixpkgs' services.blocky on dns.node
 #               (native.nix)
 # `settings` is its config, the same on both (but where the lists come
 # from and the ports it listens on).

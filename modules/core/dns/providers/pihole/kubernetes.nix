@@ -60,7 +60,7 @@ let
 
   # Custom values specific to this deployment
   piholeValues = {
-    # Reached through the gateway (webRoute below), or at piholeIp.
+    # Reached through the gateway (webRoute below), or at dns.address.
     ingress.enabled = false;
     # On one machine its port 80 would collide with the gateway's on the
     # node's address: the gateway only, then.
@@ -140,7 +140,7 @@ let
   finalValues = lib.recursiveUpdate piholeDefaults piholeValues;
 
   # The lab's DNS on, as Pi-hole (dns.provider; core/dns/).
-  on = vars.layers.pihole && vars.dnsProvider == "pihole";
+  on = vars.layers.dns && vars.dnsProvider == "pihole";
 
 in
 {

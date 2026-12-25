@@ -33,11 +33,11 @@ let
   };
 in
 # The DNS server's admin/API password (in the cluster, or natively on its
-# node: core.pihole) and ExternalDNS' for it.
-lib.optional (dnsAdmin != null && (vars.layers.pihole || vars.core.pihole.node != null)) (
+# node: core.dns) and ExternalDNS' for it.
+lib.optional (dnsAdmin != null && (vars.layers.dns || vars.core.dns.node != null)) (
   entry dnsAdmin.namespace dnsAdmin.name dnsAdmin.key dnsAdmin.value
 )
-++ lib.optional (externalDnsSecret != null && vars.layers.pihole) (
+++ lib.optional (externalDnsSecret != null && vars.layers.dns) (
   entry ns.dns externalDnsSecret.name externalDnsSecret.key externalDnsSecret.value
 )
 # The tunnel's token (tunnel.enable), read by the master's tunnel client.

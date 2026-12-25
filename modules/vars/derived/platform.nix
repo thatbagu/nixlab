@@ -46,7 +46,7 @@ in
       ingress = bool "The gateway (Gateway API).";
       certManager = bool "cert-manager: TLS certificates.";
       longhorn = bool "Longhorn (off: k3s' local-path storage).";
-      pihole = bool "Pi-hole: LAN DNS (off: the VPN uses upstreamDns).";
+      dns = bool "The lab's DNS server (off: the VPN uses upstreamDns).";
       vpn = bool "WireGuard.";
     };
     isNode = function types.bool "Whether a setting naming a node (nas.node, ups.node, tailscale.routers) names one: its key in nodes, or its hostname.";
@@ -57,7 +57,7 @@ in
     };
     namespaces = value (types.attrsOf types.str) "The platform's namespaces.";
     # Without Kubernetes, where each core service runs (gateway.node,
-    # pihole.node, vpn.node, monitoring.node; default the first master):
+    # dns.node, vpn.node, monitoring.node; default the first master):
     # its node's hostname and fixed address, both null when it doesn't run
     # (with Kubernetes, k3s schedules them).
     core = lib.genAttrs coreServices (service: {
@@ -86,7 +86,7 @@ in
       ingress = config.ingress.enable;
       certManager = config.certManager.enable;
       longhorn = config.longhorn.enable;
-      pihole = config.pihole.enable;
+      dns = config.dns.enable;
       vpn = config.vpn.enable;
     };
     isNode = nodesLib.isNode config;

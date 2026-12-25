@@ -1,5 +1,5 @@
 # Pi-hole without Kubernetes (vars.nix kubernetes.enable = false,
-# pihole.enable = true): natively on its node (pihole.node, default the
+# dns.enable = true): natively on its node (dns.node, default the
 # first master), your LAN's DNS with ad blocking, every name the gateway
 # serves pointing at the gateway's node (gateway.node; a vpn app's at the
 # VPN server's address, on the same node). Your devices (the router's DHCP)
@@ -24,7 +24,7 @@
 
 let
   # (The lab's DNS as Pi-hole: dns.provider, core/dns/.)
-  here = derived.core.pihole.node == hostname && derived.dnsProvider == "pihole";
+  here = derived.core.dns.node == hostname && derived.dnsProvider == "pihole";
   # What the lab's DNS serves, the same on Kubernetes (core/dns/): here,
   # every name the gateway serves as a record.
   labDns = nixlab.core.dns.for {
