@@ -115,10 +115,12 @@ mkVmTest {
         }
         {
           desc = "imported: the recognized image's own path mapping, nothing else";
+          # Its native path may be a persisted bind mount (impermanence):
+          # its contents are cleared and replaced, never the directory
+          # itself (rm -rf on it: "Device or resource busy").
           succeed = ''
-            rm -rf ${native}
-            mkdir -p "$(dirname ${native})"
-            cp -a ${fixture} ${native}
+            find ${native} -mindepth 1 -delete
+            cp -a ${fixture}/. ${native}/
             chown -R "$(cat /tmp/nixlab-import-owner)" ${native}
           '';
         }
