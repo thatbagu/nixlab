@@ -77,20 +77,6 @@ let
   # (lib/build/unfinished.nix).
   inherit (nixlab) unfinished;
 
-  # Every DNS provider (../core/dns/providers/<p>/) that has a kubernetes.nix:
-  # lexically sorted (builtins.readDir's own order), so providers/ is the
-  # one place a new provider needs its Kubernetes deployment added.
-  dnsProvidersDir = ../core/dns/providers;
-  kubernetesDnsImports =
-    lib.concatMap
-      (
-        p:
-        lib.optional (builtins.pathExists (dnsProvidersDir + "/${p}/kubernetes.nix")) (
-          dnsProvidersDir + "/${p}/kubernetes.nix"
-        )
-      )
-      (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir dnsProvidersDir)));
-
   # Every GitOps engine (./backends/gitops/<engine>/) that has an app.nix
   # controller module (each self-gated: backends/gitops/default.nix):
   # lexically sorted, so backends/gitops/ is the one place a new engine
@@ -154,7 +140,10 @@ in
   # sync with platform/core/ (nixlab.modulesIn, the same pattern as the
   # provider folders below).
   ++ nixlab.modulesIn ./platform/core
-  ++ kubernetesDnsImports
+  # The DNS aspect's own nixidy modules (core/dns/default.nix
+  # kubernetesModules): one line here, no provider listing of its own to
+  # keep in sync.
+  ++ nixlab.core.dns.kubernetesModules
   ++ [
     ../core/dns/records/externaldns.nix
     ../core/tls/cert-manager.nix
@@ -368,7 +357,7 @@ in
     replace = nixlab.pinChartImages;
   };
 
-  # nixlab's LoadBalancer Services (at nginxIp, piholeIp, wireguardIp, Helm
+  # nixlab's LoadBalancer Services (at nginxIp, dns.address, wireguardIp, Helm
   # charts' included) get no NodePorts when the load balancer doesn't need
   # them (network/default.nix lbNodePorts): a NodePort answers on every
   # node, from anywhere, around the firewall's input rules.
@@ -380,7 +369,7 @@ in
       && lib.elem (obj.spec.loadBalancerIP or null) (
         lib.filter (ip: ip != null) [
           vars.ipPools.nginxExternal
-          vars.ipPools.pihole
+          vars.ipPools.dns
           vars.ipPools.wireguard
         ]
       );

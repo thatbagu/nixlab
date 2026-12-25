@@ -4,9 +4,9 @@
 # evaluated settings and the render; each implementation only says how it
 # gets it there. Two axes:
 #   runtime   where it runs (derived.kube):
-#     kubernetes.nix  in the cluster, at piholeIp (the network stack's
+#     kubernetes.nix  in the cluster, at dns.address (the network stack's
 #                     LoadBalancer address)
-#     native.nix      on pihole.node, at its fixed address
+#     native.nix      on dns.node, at its fixed address
 #   provider  which DNS server (dns.provider), each in providers/<provider>/:
 #     pihole      Pi-hole: the Helm chart (kubernetes.nix), routed names
 #                 published by ExternalDNS (externaldns.nix); natively
@@ -25,8 +25,8 @@
 # the runtime's fields, then the provider's for that runtime over them).
 # A new provider is a folder in providers/ with its contract.nix (the
 # `kubernetes` and `native` fields below), its entry in `providers`, the
-# dns.provider value (modules/vars/options.nix) and its kubernetes.nix and
-# native.nix deployments.
+# dns.provider value (options.nix) and its kubernetes.nix and native.nix
+# deployments.
 #
 # Every implementation provides (a test checks each does):
 #   name               what it's called in messages
@@ -98,12 +98,30 @@ rec {
     native = import ./native.nix { inherit lib; };
   };
   # Every provider is a folder here (providers/<provider>/), its contract.nix
-  # the interface (modules/nixos/base/node.nix and modules/k8s/nixidy.nix
-  # derive their own native.nix/kubernetes.nix imports from the same
-  # listing): no hand list to keep in sync with providers/.
+  # the interface: no hand list to keep in sync with providers/.
+  # nixosModules and kubernetesModules below derive their native.nix and
+  # kubernetes.nix imports from this same listing.
   providers = lib.genAttrs (lib.attrNames (
     lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./providers)
   )) (p: import (./providers + "/${p}/contract.nix") { inherit lib; });
+  # Every provider's own NixOS module (native.nix) and nixidy module
+  # (kubernetes.nix), providers/'s own lexical order: the whole DNS aspect
+  # for one evaluation, from here, so modules/nixos/base/node.nix and
+  # modules/k8s/nixidy.nix each need one line to import it, instead of
+  # re-deriving this same providers/ listing themselves (docs/architecture-
+  # direction.md, "One folder per feature").
+  nixosModules = lib.concatMap (
+    p:
+    lib.optional (builtins.pathExists (./providers + "/${p}/native.nix")) (
+      ./providers + "/${p}/native.nix"
+    )
+  ) (lib.attrNames providers);
+  kubernetesModules = lib.concatMap (
+    p:
+    lib.optional (builtins.pathExists (./providers + "/${p}/kubernetes.nix")) (
+      ./providers + "/${p}/kubernetes.nix"
+    )
+  ) (lib.attrNames providers);
   # Every provider on every runtime: pihole-kubernetes, pihole-native, ...
   implementations = lib.concatMapAttrs (
     provider: p:
@@ -160,7 +178,7 @@ rec {
       summary = "Which DNS server: Pi-hole, AdGuard Home, or Technitium DNS Server (a web UI, query log) or Blocky (stateless, every name from the render).";
       switch = {
         kind = "config-only";
-        how = "change dns.provider and deploy: the new server takes the same address (piholeIp, or pihole.node's), with the same names, lists and upstream; nothing is moved. Pi-hole's, AdGuard's and Technitium's UI edits and query log don't carry over (docs/choices.md, DNS provider).";
+        how = "change dns.provider and deploy: the new server takes the same address (dns.address, or dns.node's), with the same names, lists and upstream; nothing is moved. Pi-hole's, AdGuard's and Technitium's UI edits and query log don't carry over (docs/choices.md, DNS provider).";
         test = "vm-dns-provider-switch";
       };
     };

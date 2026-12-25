@@ -35,13 +35,13 @@ The [core services](./glossary.md#core-service) run on the first master (by host
 | Setting | What runs there | What follows it |
 |---|---|---|
 | `gateway.node` | Caddy (every app's route), the status page, DDNS, the tunnel's client | your router's 80/443 forwards; Pi-hole's records (every app's name); the apps' firewalls (each app's port accepts this node's address only) |
-| `pihole.node` | Pi-hole | your devices' DNS (point your router's DHCP DNS here); VPN clients' DNS (`vars.vpn.dns`) |
+| `dns.node` | Pi-hole | your devices' DNS (point your router's DHCP DNS here); VPN clients' DNS (`vars.vpn.dns`) |
 | `vpn.node` | WireGuard | your router's UDP 51820 forward |
 | `monitoring.node` | Prometheus and Alertmanager | the exporters' firewalls (9100 and 9633 accept this node's address only) |
 
 ```nix
 # vars.nix: Pi-hole on the small always-on box, the rest on the master
-pihole = {
+dns = {
   enable = true;
   node = "pi";
 };
@@ -52,7 +52,7 @@ pihole = {
 - VPN-only apps (`exposure = "vpn"`) are served by the gateway's Caddy at the VPN server's address, so they need the VPN and the gateway on one node: with `vpn.node` and `gateway.node` apart, the build stops and says so (set both to the same node, or make the apps `"lan"`). Without VPN-only apps the two can be apart: VPN users reach the gateway over the LAN, forwarded by the VPN node.
 - The status page and DDNS go with the gateway (Gatus is served by its Caddy; DDNS only needs the router's public IP, from any node).
 - `nixlab status` lists which node runs each.
-- With Kubernetes these settings don't apply (k3s schedules the services, at the addresses `nginxIp`, `piholeIp` and `wireguardIp`): setting one is a warning, and it's ignored, so a [lab](./glossary.md#lab) can keep it while switching back and forth.
+- With Kubernetes these settings don't apply (k3s schedules the services, at the addresses `nginxIp`, `dns.address` and `wireguardIp`): setting one is a warning, and it's ignored, so a [lab](./glossary.md#lab) can keep it while switching back and forth.
 
 Unit-tested (each service moved, what follows it, the refusals); `vm-no-kubernetes-multi` runs Pi-hole on the worker: names resolve there, to the gateway on the master, which serves the app.
 
@@ -66,7 +66,7 @@ Unit-tested (each service moved, what follows it, the refusals); `vm-no-kubernet
 
 ## LAN DNS
 
-With `pihole.enable = true;`, Pi-hole runs natively on the master (or `pihole.node`) as your LAN's DNS server, with ad blocking (Steven Black's list, from nixpkgs, so it updates when nixlab does), and every app's name points at the gateway. Point your router's DHCP DNS at Pi-hole's node. With `dns.provider = "blocky"`, `"adguard"` or `"technitium"`, Blocky (nixpkgs' `services.blocky`), AdGuard Home (nixpkgs' `services.adguardhome`) or Technitium DNS Server (nixpkgs' `services.technitium-dns-server`, configured through its own API after every start) runs there instead, with the same names, list and upstream ([Choosing the Core](./choices.md#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server)).
+With `dns.enable = true;`, Pi-hole runs natively on the master (or `dns.node`) as your LAN's DNS server, with ad blocking (Steven Black's list, from nixpkgs, so it updates when nixlab does), and every app's name points at the gateway. Point your router's DHCP DNS at Pi-hole's node. With `dns.provider = "blocky"`, `"adguard"` or `"technitium"`, Blocky (nixpkgs' `services.blocky`), AdGuard Home (nixpkgs' `services.adguardhome`) or Technitium DNS Server (nixpkgs' `services.technitium-dns-server`, configured through its own API after every start) runs there instead, with the same names, list and upstream ([Choosing the Core](./choices.md#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server)).
 
 ## The VPN
 

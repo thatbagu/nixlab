@@ -49,7 +49,7 @@ let
     metallb.enable = false;
     cloudflare.enable = false;
     # (Pi-hole's page is lan, fixed: it would need the lan gateway.)
-    pihole.enable = false;
+    dns.enable = false;
   };
   uisOf = overrides: (k8sVars overrides).webUis;
   errorsOf = overrides: (k8sVars overrides).errors;

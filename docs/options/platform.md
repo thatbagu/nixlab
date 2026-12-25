@@ -126,16 +126,3 @@ cert-manager: TLS certificates.
   <br>*boolean*, default `kubernetes.enable`
 
 
-<a id="pihole"></a>
-## `pihole`
-
-Pi-hole: LAN DNS with ad blocking.
-
-<a id="pihole.enable"></a>
-- **`pihole.enable`**: Run Pi-hole (off: VPN clients use upstreamDns).
-  <br>*boolean*, default `kubernetes.enable`
-<a id="pihole.node"></a>
-- **`pihole.node`**: Without Kubernetes: the node that runs Pi-hole, by its key in nodes or its hostname (default: the first master). Your devices and VPN clients use it as their DNS server: it needs its fixed address (nodes.&lt;name&gt;.address). Ignored with Kubernetes (k3s schedules it), with a warning.
-  <br>*null or string*, default `the first master (by hostname)`
-
-

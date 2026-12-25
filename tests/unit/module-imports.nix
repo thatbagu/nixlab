@@ -14,6 +14,7 @@
 
 let
   modulesIn = import ../../lib/helpers/modules-in.nix { inherit lib; };
+  core = import ../../modules/core { inherit lib; };
 
   # The expected module files on disk, reimplemented independently of
   # modulesIn (so a bug shared by both wouldn't hide): every immediate
@@ -42,7 +43,8 @@ let
   # attribute. node.nix reaches lib/helpers/modules-in.nix directly (its
   # own comment), so it needs no mock beyond the DNS/SSO provider folders
   # it already reads from disk; nixidy.nix's imports also touch
-  # `unfinished`/`catalogApps.modules`, mocked through `nixlab`.
+  # `unfinished`/`catalogApps.modules`/`core.dns.kubernetesModules`,
+  # mocked through `nixlab`.
   nodeImports =
     (import ../../modules/nixos/base/node.nix {
       inherit lib;
@@ -57,7 +59,7 @@ let
       config = { };
       appsDir = null;
       nixlab = {
-        inherit modulesIn;
+        inherit modulesIn core;
         unfinished = [ ];
         catalogApps.modules = [ ];
       };

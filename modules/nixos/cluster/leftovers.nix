@@ -138,7 +138,7 @@ let
   };
   # A DNS server that keeps ExternalDNS' records after their route goes
   # (core/dns recordsCleanup), running.
-  dnsHere = here && derived.layers.pihole && labDns.recordsCleanup != null;
+  dnsHere = here && derived.layers.dns && labDns.recordsCleanup != null;
 
   unit = description: script: {
     inherit description;

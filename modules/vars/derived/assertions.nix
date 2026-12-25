@@ -124,7 +124,7 @@ in
             "network.stack = \"cilium\" doesn't work with profile = \"single\": services are on the node's address, which Cilium's load balancer can't hand out. Use the default network stack (flannel) on one machine"
           )
           (check (!(cilium && !d.single && d.ipPools.metallb == ""))
-            "network.stack = \"cilium\" needs metallbPool: Cilium gives services (nginxIp, piholeIp, wireguardIp) their addresses from it"
+            "network.stack = \"cilium\" needs metallbPool: Cilium gives services (nginxIp, dns.address, wireguardIp) their addresses from it"
           )
           (check (!(cilium && d.apiServer == null))
             "network.stack = \"cilium\" needs the first master's fixed address (nodes.<name>.address): Cilium replaces kube-proxy and reaches the API server there"
@@ -189,8 +189,8 @@ in
           else
             "nginxIp: give the gateway its address (from metallbPool): the tunnel forwards to it. Or turn the tunnel off (tunnel.enable = false)"
         ))
-        (check (!(d.layers.pihole && config.piholeIp == null))
-          "piholeIp: give Pi-hole its address (from metallbPool): your LAN's and the VPN's DNS server. Or turn Pi-hole off (pihole.enable = false)"
+        (check (!(d.layers.dns && config.dns.address == null))
+          "dns.address: give the DNS server its address (from metallbPool): your LAN's and the VPN's DNS server. Or turn it off (dns.enable = false)"
         )
         (check (!(d.layers.vpn && config.wireguardIp == null))
           "wireguardIp: give the VPN its address (from metallbPool): your router forwards WireGuard's port there. Or turn the VPN off (vpn.enable = false)"
@@ -236,8 +236,8 @@ in
               ip = d.ipPools.nginxExternal;
             }
             {
-              name = "piholeIp";
-              ip = d.ipPools.pihole;
+              name = "dns.address";
+              ip = d.ipPools.dns;
             }
             {
               name = "wireguardIp";
@@ -267,15 +267,15 @@ in
           ) p.overrides
         ) (removeAttrs nixlab.interfaces.modules.core-dns.providers [ d.dnsProvider ])
       )
-      # Without Kubernetes, Pi-hole points every app's name at the gateway's
-      # node (the first master unless gateway.node says otherwise, which has
-      # its own check below).
-      ++ lib.optional (!d.kube && config.pihole.enable && config.gateway.node == null) (
+      # Without Kubernetes, the DNS server points every app's name at the
+      # gateway's node (the first master unless gateway.node says
+      # otherwise, which has its own check below).
+      ++ lib.optional (!d.kube && config.dns.enable && config.gateway.node == null) (
         let
           first = nodesLib.firstMaster config;
         in
         check (first == null || first.address != null)
-          "pihole.enable without Kubernetes: give the first master its fixed address (nodes.${first.hostname}.address): Pi-hole points every app's name there"
+          "dns.enable without Kubernetes: give the first master its fixed address (nodes.${first.hostname}.address): the DNS server points every app's name there"
       )
       ++ coreChecks
       ++ map (

@@ -16,7 +16,7 @@
 #   kubernetes  a Deployment (one replica: its config dir is a volume, like
 #               AdGuard's work dir) and a sidecar container running the
 #               apply script against its own pod-local API (kubernetes.nix)
-#   native      nixpkgs' services.technitium-dns-server on pihole.node
+#   native      nixpkgs' services.technitium-dns-server on dns.node
 #               (native.nix)
 { lib }:
 

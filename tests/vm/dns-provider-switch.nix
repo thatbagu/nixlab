@@ -5,7 +5,7 @@
 # deploying the edited vars.nix does: the node switches to its new system.
 # Checks that, each time, by itself:
 # - the device still resolves the app's name at the same address (the
-#   node's: pihole.node), to the gateway, and the rest from the upstream
+#   node's: dns.node), to the gateway, and the rest from the upstream
 # - the old server (both of them) is gone and the new one blocks Steven
 #   Black's list
 {
@@ -32,7 +32,7 @@ let
     provider:
     mkVmLab {
       overrides = nativeSingle // {
-        pihole.enable = true;
+        dns.enable = true;
         dns.provider = provider;
         upstreamDns = "${upstream.address}#${toString upstream.port}";
       };
@@ -62,10 +62,8 @@ let
   derivedOf = p: labs.${p}.vars._nixlab.derived;
   # The same DNS address and gateway with every provider: asserted, then used.
   server =
-    assert lib.all (
-      p: (derivedOf p).core.pihole.address == (derivedOf from).core.pihole.address
-    ) providers;
-    (derivedOf from).core.pihole.address;
+    assert lib.all (p: (derivedOf p).core.dns.address == (derivedOf from).core.dns.address) providers;
+    (derivedOf from).core.dns.address;
   gateway = (derivedOf from).core.gateway.address;
   host = "whoami.${(derivedOf from).domain}";
   # The first domain Steven Black's list blocks (nixpkgs' copy, the one the

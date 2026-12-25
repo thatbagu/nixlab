@@ -1,6 +1,6 @@
 # Blocky without Kubernetes (vars.nix kubernetes.enable = false,
-# pihole.enable = true, dns.provider = "blocky"): nixpkgs' services.blocky
-# on the lab's DNS node (pihole.node, default the first master), in Pi-hole's
+# dns.enable = true, dns.provider = "blocky"): nixpkgs' services.blocky
+# on the lab's DNS node (dns.node, default the first master), in Pi-hole's
 # place: your LAN's DNS with ad blocking, every name the gateway serves
 # pointing at the gateway's node (gateway.node; a vpn app's at the VPN
 # server's address, on the same node), your devices (the router's DHCP) and
@@ -20,7 +20,7 @@
 }:
 
 let
-  here = derived.core.pihole.node == hostname && derived.dnsProvider == "blocky";
+  here = derived.core.dns.node == hostname && derived.dnsProvider == "blocky";
   # What the lab's DNS serves, the same on Kubernetes (core/dns/): here,
   # every name the gateway serves as a record.
   labDns = nixlab.core.dns.for {

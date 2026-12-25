@@ -1,4 +1,4 @@
-# DNS on Kubernetes, whichever provider: the server at piholeIp (the
+# DNS on Kubernetes, whichever provider: the server at dns.address (the
 # network stack's LoadBalancer address), the gateway's routes as Kubernetes
 # has them. Pi-hole takes routed names from ExternalDNS (pihole.nix:
 # recordsFromRoutes), every other provider as records here: at the address
@@ -28,7 +28,7 @@
       derived.ipPools.lanGateway
     else
       null;
-  server = derived: derived.ipPools.pihole;
+  server = derived: derived.ipPools.dns;
   # Single sign-on is served only by the VPN proxy.
   vpnOnlyExtra = derived: lib.optional derived.features.sso derived.sso.host;
 }

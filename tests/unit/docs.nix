@@ -114,4 +114,30 @@ in
     touch $out
   '';
 
+  # The DNS aspect is self-contained (docs/architecture-direction.md, "One
+  # folder per feature"): every dns.* setting vars.nix sees is declared in
+  # modules/core/dns/options.nix (imported by modules/vars/options.nix),
+  # not scattered into modules/vars/options.nix itself. Removing the
+  # aspect's folder would leave none of these dangling: the whole `dns`
+  # option, and every setting under it, comes from there alone.
+  core-dns-options-self-contained =
+    let
+      names = map (o: o.name) (
+        lib.filter (o: o.name == "dns" || lib.hasPrefix "dns." o.name) optionsModel.docs
+      );
+      expected = [
+        "dns"
+        "dns.address"
+        "dns.dnssec"
+        "dns.enable"
+        "dns.node"
+        "dns.provider"
+      ];
+    in
+    pkgs.runCommand "core-dns-options-self-contained" { } (
+      if names == expected then
+        "touch $out"
+      else
+        throw "dns's settings are ${builtins.toJSON names}, expected exactly ${builtins.toJSON expected}: modules/core/dns/options.nix should be the only place declaring dns.* (docs/architecture-direction.md, \"One folder per feature\")"
+    );
 }

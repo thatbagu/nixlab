@@ -311,10 +311,10 @@ in
     ) "natively: lan apps refuse other peers than admins at the VPN address (opened for vpn apps)")
     (is (
       lib.elem "10.0.100.1 vault.home.arpa"
-        (nativeVpn { pihole.enable = true; } { }).services.pihole-ftl.settings.dns.hosts
+        (nativeVpn { dns.enable = true; } { }).services.pihole-ftl.settings.dns.hosts
       &&
         lib.elem "192.168.1.10 jellyfin.home.arpa"
-          (nativeVpn { pihole.enable = true; } { }).services.pihole-ftl.settings.dns.hosts
+          (nativeVpn { dns.enable = true; } { }).services.pihole-ftl.settings.dns.hosts
     ) "natively: Pi-hole resolves a vpn app to the VPN address, the others to the gateway")
     (is (
       let

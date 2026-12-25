@@ -47,7 +47,6 @@ let
         "dns"
         "upstreamDns"
         "metallbPool"
-        "piholeIp"
         "wireguardIp"
         "nginxIp"
         "lanGatewayIp"
@@ -70,7 +69,6 @@ let
         "longhorn"
         "ingress"
         "certManager"
-        "pihole"
         "overrides"
       ];
     }

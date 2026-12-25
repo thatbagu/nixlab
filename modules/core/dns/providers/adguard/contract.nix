@@ -11,7 +11,7 @@
 #               stats, is a volume) and its ConfigMap, copied into a
 #               writable volume at start by an init container, which also
 #               hashes its admin password into it (kubernetes.nix)
-#   native      nixpkgs' services.adguardhome on pihole.node
+#   native      nixpkgs' services.adguardhome on dns.node
 #               (native.nix)
 # `settings` is its config (https://github.com/AdguardTeam/AdGuardHome/
 # wiki/Configuration), the same on both (but where the lists come from, and

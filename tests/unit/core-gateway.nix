@@ -77,7 +77,7 @@ let
   native = name: extra: { nixlab, ... }: nativeApp nixlab name 8090 extra;
   gwLab = lib.recursiveUpdate variants.no-kubernetes-multi {
     overrides = {
-      pihole.enable = true;
+      dns.enable = true;
       edge.domains = [ "example.org" ];
       auth = {
         provider = "oidc";

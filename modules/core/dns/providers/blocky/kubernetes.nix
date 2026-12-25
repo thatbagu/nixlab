@@ -1,5 +1,5 @@
-# Blocky in the cluster (dns.provider = "blocky", pihole.enable): the lab's
-# DNS server at piholeIp, the address Pi-hole would have (core/dns/
+# Blocky in the cluster (dns.provider = "blocky", dns.enable): the lab's
+# DNS server at dns.address, the address Pi-hole would have (core/dns/
 # blocky.nix has its config). Stateless: a DaemonSet (one on each node)
 # reading its ConfigMap, with every name the lab serves as a record of its
 # own (no ExternalDNS: Blocky has no provider for it), Steven Black's list
@@ -21,7 +21,7 @@ let
     nixidy = config;
   };
   inherit (nixlab.core.dns.providers) blocky;
-  on = vars.layers.pihole && vars.dnsProvider == "blocky";
+  on = vars.layers.dns && vars.dnsProvider == "blocky";
   namespace = vars.namespaces.dns;
   labels."app.kubernetes.io/name" = "blocky";
   # Its fixed LAN address, the network stack's way (k8s/backends/network/),
@@ -135,7 +135,7 @@ let
     };
   };
 
-  # DNS at piholeIp, port 53 (UDP and TCP, a Service each, as the chart's
+  # DNS at dns.address, port 53 (UDP and TCP, a Service each, as the chart's
   # Pi-hole has them).
   dnsService = protocol: {
     apiVersion = "v1";
