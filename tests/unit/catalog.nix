@@ -784,9 +784,22 @@ in
               );
             in
             if redis == null || saves != [ ] then [ ] else map (d: real "/var/lib/${d}") dirs;
+          # Not data either: nginx's own StateDirectory (its module gives
+          # it one now, for its temp and cache directories - never the
+          # app's own data, whichever app put nginx in front of itself).
+          nginxNotData =
+            let
+              nginx = services.nginx or null;
+              dirs = lib.concatMap (v: lib.filter (d: d != "") (lib.splitString " " v)) (
+                lib.toList (nginx.serviceConfig.StateDirectory or [ ])
+              );
+            in
+            if nginx == null then [ ] else map (d: real "/var/lib/${d}") dirs;
         in
         {
-          outside = lib.filter (p: !(inside p) && !(lib.elem p redisNotData)) used;
+          outside = lib.filter (
+            p: !(inside p) && !(lib.elem p redisNotData) && !(lib.elem p nginxNotData)
+          ) used;
           unkept = lib.filter (d: !(lib.elem d kept)) declared;
           inherit used;
         };

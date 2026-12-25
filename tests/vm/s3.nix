@@ -94,6 +94,23 @@ in
     # backup").
     services.nginx = {
       enable = true;
+      # gixy (on by default now): services.nginx.checkConfig.skips's own
+      # default (the first four) replaced wholesale by one definition, so
+      # it's repeated here, plus three of our own, each deliberate: the
+      # proxied Host is $http_host, not $host, because $host drops the
+      # port and SigV4 signs the Host header with it; the /locks/ match
+      # is meant to be unanchored (anywhere in the key, not just a whole
+      # path segment); and the chained if/set below is the usual way
+      # around nginx's own "if" limits (no boolean AND of its own).
+      checkConfig.skips = [
+        "default_server_flag"
+        "try_files_is_evil_too"
+        "proxy_buffering_off"
+        "ssl_ecdh_curve"
+        "host_spoofing"
+        "unanchored_regex"
+        "if_is_evil"
+      ];
       appendHttpConfig = ''
         map $http_authorization $s3_key {
           "~Credential=(?<akey>[^/]+)/" $akey;
