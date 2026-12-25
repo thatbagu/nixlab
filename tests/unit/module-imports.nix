@@ -39,15 +39,13 @@ let
 
   # node.nix's and nixidy.nix's real `imports`, called with just enough
   # (lazily, so nothing beyond `imports` is ever forced) to read that one
-  # attribute: a mock `nixlab` with `modulesIn`, the DNS/SSO provider
-  # folders it reads directly from disk already, and `unfinished`/
-  # `catalogApps.modules` nixidy.nix's imports also touch.
+  # attribute. node.nix reaches lib/helpers/modules-in.nix directly (its
+  # own comment), so it needs no mock beyond the DNS/SSO provider folders
+  # it already reads from disk; nixidy.nix's imports also touch
+  # `unfinished`/`catalogApps.modules`, mocked through `nixlab`.
   nodeImports =
     (import ../../modules/nixos/base/node.nix {
       inherit lib;
-      nixlab = {
-        inherit modulesIn;
-      };
       hostname = null;
       userVars = null;
       nodeVars = null;
