@@ -40,4 +40,4 @@ jobs:
         run: |
           # Without the token, skip (with a warning) instead of failing daily.
           [ -n "$RENOVATE_TOKEN" ] || { echo "::warning::Renovate is off: set the RENOVATE_TOKEN secret to turn it on (see this workflow's header)"; exit 0; }
-          nix run nixpkgs#renovate
+          nix run --inputs-from . nixpkgs#renovate

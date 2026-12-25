@@ -963,7 +963,7 @@ in
       ) "takeover.after on Kubernetes: a Job after the app's workload, its own hook")
       (is (
         let
-          services = nativeNode'.systemd.services;
+          inherit (nativeNode'.systemd) services;
           afterUnit = services."nixlab-handover-after-${appUnit}";
           appService = lib.head services."nixlab-handover-${appUnit}".before;
         in
@@ -989,7 +989,7 @@ in
       (is
         (
           let
-            services = withRunningNode.systemd.services;
+            inherit (withRunningNode.systemd) services;
             unit = services."nixlab-handover-running-${appName}";
             # Its own unit (handoverUnitsOf's; the takeover's `before` has it
             # too, the same way the takeover.after test above reads it).
