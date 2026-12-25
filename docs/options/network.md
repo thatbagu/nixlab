@@ -19,11 +19,8 @@ Your domain and LAN, the services' addresses, the VPN and the edge proxy. All of
 <a id="wireguardIp"></a>
 - **`wireguardIp`**: The VPN's address (from the MetalLB pool).
   <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
-<a id="nginxIp"></a>
-- **`nginxIp`**: The gateway's address (from the MetalLB pool): every app's HTTPS.
-  <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
 <a id="lanGatewayIp"></a>
-- **`lanGatewayIp`**: With Cilium's gateway (ingress.implementation = "cilium"): the address of the second gateway that serves the lan apps (exposure = "lan"), only to your LAN and the VPN. From the pool, and not forwarded by your router.
+- **`lanGatewayIp`**: With Cilium's gateway (gateway.implementation = "cilium"): the address of the second gateway that serves the lan apps (exposure = "lan"), only to your LAN and the VPN. From the pool, and not forwarded by your router.
   <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
 
 <a id="cloudflare"></a>

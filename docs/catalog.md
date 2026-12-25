@@ -22,8 +22,8 @@ Every lab runs these already: a swappable provider of a core service (its own se
 
 | Part | What it is | How it's chosen |
 |---|---|---|
-| [Cilium](https://cilium.io/) | Serves the Kubernetes Gateway API with its own eBPF-based gateway instead of Traefik. | ingress.implementation = "cilium"; Alternatives: Traefik. |
-| [Traefik](https://traefik.io/traefik/) | Serves the Kubernetes Gateway API: HTTPRoutes, certificates and the lan allow-list, as a middleware. | ingress.implementation = "traefik"; Alternatives: Cilium. |
+| [Cilium](https://cilium.io/) | Serves the Kubernetes Gateway API with its own eBPF-based gateway instead of Traefik. | gateway.implementation = "cilium"; Alternatives: Traefik. |
+| [Traefik](https://traefik.io/traefik/) | Serves the Kubernetes Gateway API: HTTPRoutes, certificates and the lan allow-list, as a middleware. | gateway.implementation = "traefik"; Alternatives: Cilium. |
 
 ### GitOps
 

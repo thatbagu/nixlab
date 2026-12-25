@@ -46,16 +46,16 @@ in
       errors = strs "The VPN's mistakes (users' addresses and groups).";
     };
     networkStack = str "The pod network and load balancer (network/): network.stack.";
-    ingressImplementation = str "What serves the Gateway API (ingress/): ingress.implementation.";
+    gatewayImplementation = str "What serves the Gateway API (ingress/): gateway.implementation.";
     dnsProvider = str "The lab's DNS server (core/dns/): dns.provider, \"pihole\", \"blocky\", \"adguard\" or \"technitium\".";
     dnssec = bool "dns.dnssec: validate DNSSEC on upstream lookups, on by default. Pi-hole, AdGuard Home and Technitium DNS Server each map it to their own validation setting; Blocky has no DNSSEC validation support, so it has no effect with it (core/dns/'s own `dnssec` capability).";
     networkPolicies = bool "Apps are isolated from each other by NetworkPolicies (lib/apps/isolation.nix): networkPolicies.enable, with Kubernetes.";
     apiServer = nullStr "The first master's fixed address (Cilium reaches the API server there).";
-    # The edge proxy: HAProxy at nginxIp, in front of the gateway. It shares
-    # port 443 between HTTPS (routed to the gateway by the TLS server name)
-    # and the Telegram proxy, and forwards raw TCP ports to your services.
-    # The gateway then only listens inside the cluster and gets each
-    # client's real address over the PROXY protocol.
+    # The edge proxy: HAProxy at gateway.address, in front of the gateway.
+    # It shares port 443 between HTTPS (routed to the gateway by the TLS
+    # server name) and the Telegram proxy, and forwards raw TCP ports to
+    # your services. The gateway then only listens inside the cluster and
+    # gets each client's real address over the PROXY protocol.
     edge = {
       enable = bool "The edge proxy runs: edge.enable, or with the Telegram proxy.";
       domains = strs "Domains whose HTTPS goes to the gateway, with all their subdomains: domain and edge.domains.";
@@ -104,7 +104,7 @@ in
     };
     ipPools = {
       metallb = str "MetalLB's (or Cilium's) address pool: metallbPool.";
-      nginxExternal = nullStr "The gateway's address.";
+      gateway = nullStr "The gateway's address.";
       dns = nullStr "The DNS server's.";
       wireguard = nullStr "The VPN's.";
       lanGateway = nullStr "Cilium's gateway: the lan apps' Gateway.";
@@ -146,7 +146,7 @@ in
       errors = failed vpnChecks;
     };
     networkStack = config.network.stack;
-    ingressImplementation = config.ingress.implementation;
+    gatewayImplementation = config.gateway.implementation;
     dnsProvider = config.dns.provider;
     inherit (config.dns) dnssec;
     networkPolicies = config.networkPolicies.enable && d.kube;
@@ -260,7 +260,7 @@ in
     };
     ipPools = {
       metallb = config.metallbPool;
-      nginxExternal = orSingle config.nginxIp;
+      gateway = orSingle config.gateway.address;
       dns = orSingle config.dns.address;
       wireguard = orSingle config.wireguardIp;
       lanGateway = config.lanGatewayIp;

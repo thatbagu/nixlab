@@ -83,7 +83,7 @@ Lan apps (`exposure = "lan"`, the default) are told from the internet by the cli
 
 ## Gateway: Traefik or Cilium's
 
-| | Traefik (default) | Cilium's gateway (`ingress.implementation = "cilium"`) |
+| | Traefik (default) | Cilium's gateway (`gateway.implementation = "cilium"`) |
 |---|---|---|
 | Needs | nothing | `network.stack = "cilium"` |
 | Edge proxy (`edge.enable`) | yes (PROXY protocol) | no |
@@ -94,7 +94,7 @@ Lan apps (`exposure = "lan"`, the default) are told from the internet by the cli
 
 **Default:** Traefik, which works with the edge proxy and per-app login, and keeps lan apps on the one address. **Pick Cilium's gateway** with Cilium as the network stack and neither of those: one component fewer. Your routes are standard Gateway API either way.
 
-**Switching: live.** Change `ingress.implementation` and deploy: the Gateway and its certificates stay, the new implementation takes over the routes. VM-tested both ways (`vm-gateway-switch`).
+**Switching: live.** Change `gateway.implementation` and deploy: the Gateway and its certificates stay, the new implementation takes over the routes. VM-tested both ways (`vm-gateway-switch`).
 
 ## Storage: Longhorn or local-path
 

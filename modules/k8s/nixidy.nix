@@ -296,7 +296,7 @@ in
   # every CR), namespaces or the Gateway, whether by pruning or by deleting
   # its app: each engine says how (gitops/<engine>). The Gateway lives in its
   # implementation's app (traefik or cilium-gateway): switching
-  # implementations (ingress.implementation) hands it over in place, with
+  # implementations (gateway.implementation) hands it over in place, with
   # its certificates, instead of deleting it with the old app. The Gateway
   # API's admission policy and its binding (its install, fetched by its
   # pinned hash: pins/default.nix's releases.gateway-api) stay with the
@@ -357,10 +357,11 @@ in
     replace = nixlab.pinChartImages;
   };
 
-  # nixlab's LoadBalancer Services (at nginxIp, dns.address, wireguardIp, Helm
-  # charts' included) get no NodePorts when the load balancer doesn't need
-  # them (network/default.nix lbNodePorts): a NodePort answers on every
-  # node, from anywhere, around the firewall's input rules.
+  # nixlab's LoadBalancer Services (at gateway.address, dns.address,
+  # wireguardIp, Helm charts' included) get no NodePorts when the load
+  # balancer doesn't need them (network/default.nix lbNodePorts): a
+  # NodePort answers on every node, from anywhere, around the firewall's
+  # input rules.
   nixidy.objectTransforms.lb-no-node-ports = lib.mkIf (!network.lbNodePorts vars.layers) {
     match =
       obj:
@@ -368,7 +369,7 @@ in
       && (obj.spec.type or "") == "LoadBalancer"
       && lib.elem (obj.spec.loadBalancerIP or null) (
         lib.filter (ip: ip != null) [
-          vars.ipPools.nginxExternal
+          vars.ipPools.gateway
           vars.ipPools.dns
           vars.ipPools.wireguard
         ]

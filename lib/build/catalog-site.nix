@@ -14,7 +14,7 @@
 #                       uses, not re-derived; apps only). A core entry is
 #                       either a swappable provider of one of the core
 #                       services behind one interface (dns.provider,
-#                       sso.provider, ingress.implementation, gitops.engine,
+#                       sso.provider, gateway.implementation, gitops.engine,
 #                       network.stack: modules/interfaces.nix, each
 #                       provider's own providers/<name>/{contract,meta}.nix)
 #                       or a fixed platform service
@@ -80,7 +80,7 @@ let
     {
       key = "core-gateway";
       category = "Gateway";
-      setting = "ingress.implementation";
+      setting = "gateway.implementation";
       anchor = "gateway-traefik-or-ciliums";
     }
     {

@@ -14,7 +14,7 @@
 #   (and the kubelet's readiness probes, from the node, still pass); a
 #   refused connection is in the node's journal (ulogd reads kube-router's
 #   log: cluster/isolation-drops.nix)
-# Everything goes through nginxIp (MetalLB, as on a real LAN).
+# Everything goes through gateway.address (MetalLB, as on a real LAN).
 {
   allPodsReady,
   pkgs,
@@ -51,7 +51,7 @@ let
   };
   host = "whoami.yourdomain.example.com";
   listener = "https-whoami-yourdomain-example-com";
-  ip = "192.168.1.193"; # nginxIp: the edge proxy
+  ip = "192.168.1.193"; # gateway.address: the edge proxy
   # Pods with BusyBox's nc: the preloaded HAProxy image, whatever its version.
   probeImage = images.vm-gateway.haproxy.ref;
 in
@@ -69,7 +69,7 @@ mkVmTest {
         images = builtins.attrValues images.vm-gateway;
       })
     ];
-    # MetalLB's speaker answers ARP for nginxIp and talks to its peers.
+    # MetalLB's speaker answers ARP for gateway.address and talks to its peers.
     networking.firewall.allowedTCPPorts = [ 7946 ];
     networking.firewall.allowedUDPPorts = [ 7946 ];
     # Preloaded images keep only their tag (no internet to resolve digests).
@@ -109,7 +109,7 @@ mkVmTest {
           timeout = 300;
         }
         {
-          desc = "MetalLB gives the edge proxy nginxIp";
+          desc = "MetalLB gives the edge proxy gateway.address";
           waitUntil = "${k} -n gateway-system get svc haproxy -o jsonpath='{.status.loadBalancer.ingress[0].ip}' | grep -x ${ip}";
           timeout = 300;
         }

@@ -30,7 +30,7 @@
 #   forwardAuth   derived -> net (nixlab.net, its caller's own: this
 #                 contract loads before nixlab is built) -> its
 #                 forward-auth endpoint for apps.<name>.auth (modules/k8s/
-#                 apps/auth.nix, modules/nixos/native/gateway), or null:
+#                 apps/auth.nix, modules/core/gateway/caddy), or null:
 #                 that stays the generic oauth2-proxy, a client of a
 #                 public provider, when a provider has none (Dex)
 #   usersSource   where it gets who's signing in ("vpn": the VPN's own

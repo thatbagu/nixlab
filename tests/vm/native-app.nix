@@ -24,7 +24,7 @@ let
   inherit (pkgs) lib;
   whoamiImage = images.vm-native-app.whoami;
   lab = mkVmLab nativeAppVm;
-  ip = "192.168.1.193"; # nginxIp: the gateway (MetalLB)
+  ip = "192.168.1.193"; # gateway.address: the gateway (MetalLB)
   https =
     host: "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${host}:443:${ip} https://${host}/";
   listener = host: "https-${lib.replaceStrings [ "." ] [ "-" ] host}";

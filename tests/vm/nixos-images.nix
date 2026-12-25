@@ -52,7 +52,7 @@ let
   inPod = cmd: "${ns} exec deploy/nextcloud -- ${cmd}";
   sysctl = "/run/current-system/sw/bin/systemctl";
   journal = "/run/current-system/sw/bin/journalctl";
-  ip = "192.168.1.193"; # nginxIp: the gateway (MetalLB)
+  ip = "192.168.1.193"; # gateway.address: the gateway (MetalLB)
   host = "nextcloud.yourdomain.example.com";
   listener = "https-${lib.replaceStrings [ "." ] [ "-" ] host}";
   https = "curl -sS --max-time 10 --cacert /tmp/ca.crt --resolve ${host}:443:${ip} https://${host}/status.php";

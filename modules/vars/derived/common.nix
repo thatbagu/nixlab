@@ -301,7 +301,7 @@ let
   # The login works with single sign-on (Dex), behind Traefik (a forward-auth
   # middleware) with HTTPS (its cookie is Secure).
   loginAvailable =
-    d.features.sso && d.layers.ingress && d.layers.certManager && d.ingressImplementation == "traefik";
+    d.features.sso && d.layers.ingress && d.layers.certManager && d.gatewayImplementation == "traefik";
   webUiOf =
     name: s:
     let
@@ -315,7 +315,7 @@ let
       lanOk =
         d.layers.ingress
         && !config.tunnel.enable
-        && !(d.ingressImplementation == "cilium" && (d.single || d.ipPools.lanGateway == null));
+        && !(d.gatewayImplementation == "cilium" && (d.single || d.ipPools.lanGateway == null));
       fallback = if d.layers.vpn && d.layers.certManager then "vpn" else "none";
       exposure =
         if !(s.on && cfg.enable) then
@@ -371,8 +371,8 @@ let
           (check (
             !asked || d.features.sso
           ) "${s.setting}.login needs single sign-on (sso.enable = true): the login is Dex's")
-          (check (!asked || d.ingressImplementation == "traefik")
-            "${s.setting}.login needs ingress.implementation = \"traefik\" (the login is a Traefik middleware): with Cilium's gateway, use exposure = \"vpn\""
+          (check (!asked || d.gatewayImplementation == "traefik")
+            "${s.setting}.login needs gateway.implementation = \"traefik\" (the login is a Traefik middleware): with Cilium's gateway, use exposure = \"vpn\""
           )
           (check (!asked || d.exposure.routed ui.exposure)
             "${s.setting}.login is for exposure \"lan\" or \"public\" (it's ${builtins.toJSON ui.exposure}): the VPN already lets in only its users"

@@ -1,4 +1,4 @@
-# Cilium's own gateway (ingress.implementation = "cilium"): its
+# Cilium's own gateway (gateway.implementation = "cilium"): its
 # GatewayClass and, with lan apps, a second Gateway at its own address
 # (lanGatewayIp), served only to the LAN, the pod network and the VPN.
 # A plain function (not a module: see the dispatcher's own header on why),
@@ -77,7 +77,7 @@ let
   ];
 in
 {
-  # Cilium's gateway (ingress.implementation = "cilium"): the
+  # Cilium's gateway (gateway.implementation = "cilium"): the
   # Gateway and its routes, plus the Gateway API's install.
   applications.cilium-gateway = lib.mkIf (vars.layers.ingress && cilium) {
     inherit namespace;
@@ -88,7 +88,7 @@ in
         # One machine has no address pool: no second address to serve
         # lan apps from, and Cilium's gateway has no per-route filter.
         assertion = !lanGateway || !vars.single;
-        message = "nixlab: lan apps (${listed}) can't be served by Cilium's gateway on one machine (profile = \"single\"): it has no per-route allow-list, and one machine has no second address for a lan gateway. Use ingress.implementation = \"traefik\", or exposure = \"public\".";
+        message = "nixlab: lan apps (${listed}) can't be served by Cilium's gateway on one machine (profile = \"single\"): it has no per-route allow-list, and one machine has no second address for a lan gateway. Use gateway.implementation = \"traefik\", or exposure = \"public\".";
       }
       {
         assertion = !lanGateway || vars.single || vars.ipPools.lanGateway != null;

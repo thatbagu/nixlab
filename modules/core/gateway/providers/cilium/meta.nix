@@ -1,4 +1,4 @@
-# Cilium's catalog-facing data (ingress.implementation = "cilium"): title,
+# Cilium's catalog-facing data (gateway.implementation = "cilium"): title,
 # and for the website's Apps page and docs/catalog.md's "Built in" table
 # (lib/build/catalog-site.nix). Its functional side (the GatewayClass, the
 # lan Gateway) is ./default.nix, a plain function merged by

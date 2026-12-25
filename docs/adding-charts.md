@@ -111,7 +111,7 @@ nixlab's own pages default this way:
 How each gateway enforces it:
 
 - **Traefik** (the default gateway) uses an allow-list middleware on the app's route. Traefik sees each client's real address two ways: through the edge proxy, by the PROXY protocol (trusted only from the pod network, and only HAProxy may use it to reach Traefik); otherwise, because the gateway's LoadBalancer Service keeps the real address (`externalTrafficPolicy: Local`). MetalLB and Cilium then answer only from the [node](./glossary.md#node) running Traefik. k3s' own load balancer (`profile = "single"`, or MetalLB off) hides the real address, so on one machine Traefik takes the node's ports 80 and 443 itself instead. On several nodes without MetalLB, lan apps are refused.
-- **Cilium's gateway** (`ingress.implementation = "cilium"`) has no per-route source filter in the Gateway API. So lan apps get a second gateway at its own address, `lanGatewayIp`, from your pool (not the address your router forwards). Its Service accepts only the three ranges above, enforced by Cilium's own load balancer before traffic reaches Envoy, and Pi-hole resolves lan apps' names to it. On one machine (`profile = "single"`), Cilium isn't supported at all, because there's no address pool; Traefik handles it there instead.
+- **Cilium's gateway** (`gateway.implementation = "cilium"`) has no per-route source filter in the Gateway API. So lan apps get a second gateway at its own address, `lanGatewayIp`, from your pool (not the address your router forwards). Its Service accepts only the three ranges above, enforced by Cilium's own load balancer before traffic reaches Envoy, and Pi-hole resolves lan apps' names to it. On one machine (`profile = "single"`), Cilium isn't supported at all, because there's no address pool; Traefik handles it there instead.
 - **Without Kubernetes,** Caddy answers lan apps only from `lan.subnet`, `vpn.subnet` and the machine itself.
 
 **How "vpn" works.** The app gets no gateway route, listener or certificate. Instead, Caddy in the WireGuard pod (the same pod [single sign-on](./glossary.md#sso) runs behind) serves the app's host on the VPN server address, `10.0.100.1`, with its own certificate from cert-manager, and proxies to the app's Service. The Service itself stays, so other apps still reach it directly.
@@ -143,13 +143,13 @@ nixlab refuses it where the client's address can't be trusted. With the tunnel o
 
 IPv6 doesn't reach lan apps either way: the gateway's addresses are IPv4 (k3s and MetalLB are set up single-stack), and [natively](./glossary.md#native), Caddy refuses lan apps to any IPv6 client except the machine itself (`::1`). A node's global IPv6 address doesn't open them.
 
-Exposing an app publicly also needs port 443 forwarded to `nginxIp`, and some thought about its login.
+Exposing an app publicly also needs port 443 forwarded to `gateway.address`, and some thought about its login.
 
 **Public DNS.** With Cloudflare, public apps get a DNS record at your public IP, kept up to date by the DDNS job; lan apps get none. `vpn.<domain>` and any name you list in `cloudflare.ddns.records` win over the DDNS job's own records. Before this feature, nixlab published no DNS record for any app.
 
 Cloudflare's ExternalDNS publishes only objects you annotate yourself with `nixlab/public: "true"`. nixlab's own routes never carry that annotation, because their records would point at the gateway's LAN address.
 
-VPN peers in the `admin` group already reach lan apps. For other groups, add `vars.nginxIp` (and, with Cilium's gateway, `lanGatewayIp`) to the group's `allowedNetworks` and to the peer's `AllowedIPs` (see [WireGuard VPN](./wireguard.md#access-groups)).
+VPN peers in the `admin` group already reach lan apps. For other groups, add `vars.gateway.address` (and, with Cilium's gateway, `lanGatewayIp`) to the group's `allowedNetworks` and to the peer's `AllowedIPs` (see [WireGuard VPN](./wireguard.md#access-groups)).
 
 ### Apps are isolated from each other
 
@@ -175,7 +175,7 @@ The policy lets in only:
 | pods in the same namespace | always: the app, its database, sidecars, a chart's other components, its backup jobs |
 | the gateway's namespace (`gateway-system`: Traefik) | the gateway routes the app (`"lan"` or `"public"`) |
 | the edge proxy (HAProxy, in `gateway-system`), to a Service's pods on its port | an `edge.tcp` port forwards to that Service (`<service>.<namespace>.svc.cluster.local:<port>`; its whole namespace if the render doesn't have the Service) |
-| Cilium's gateway (`ingress.implementation = "cilium"`) | the same; its proxy (Envoy) isn't a pod, so a CiliumNetworkPolicy, `nixlab-isolation-<app>-gateway`, lets in Cilium's `ingress` identity |
+| Cilium's gateway (`gateway.implementation = "cilium"`) | the same; its proxy (Envoy) isn't a pod, so a CiliumNetworkPolicy, `nixlab-isolation-<app>-gateway`, lets in Cilium's `ingress` identity |
 | the VPN's namespace (`wireguard-system`: its Caddy) | `exposure = "vpn"` |
 | the status page (`status`) | it's on (`statusPage.enable`) and the app has a route |
 | monitoring (`monitoring`) | it's on (`monitoring.enable`): Prometheus scrapes what a chart or you monitor (not databases) |

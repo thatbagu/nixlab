@@ -27,8 +27,14 @@ Kubernetes (k3s) on the nodes. Off: every app runs natively, behind a gateway on
 <a id="gateway"></a>
 ## `gateway`
 
-Without Kubernetes: the gateway (Caddy), which serves every native app at https://&lt;app&gt;.&lt;domain&gt; (docs: Without Kubernetes). More in the [guide](../without-kubernetes.md#placing-the-core-services).
+The gateway: Traefik or Cilium's gateway on Kubernetes (HTTPRoutes), Caddy natively (ingress.enable turns the Kubernetes one on; gateway.node and gateway.address place it, whichever it is). More in the [guide](../without-kubernetes.md#placing-the-core-services).
 
+<a id="gateway.address"></a>
+- **`gateway.address`**: The gateway's address (from the MetalLB pool): every app's HTTPS.
+  <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
+<a id="gateway.implementation"></a>
+- **`gateway.implementation`**: What serves the Gateway API: Traefik, or Cilium's own gateway (needs network.stack = "cilium"; not with the edge proxy). See modules/k8s/platform/core/gateway.nix.
+  <br>*one of "cilium", "traefik"*, default `"traefik"`
 <a id="gateway.node"></a>
 - **`gateway.node`**: Without Kubernetes: the node that runs the gateway (Caddy, with the status page, DDNS and the tunnel's client), by its key in nodes or its hostname (default: the first master). Your router forwards 80 and 443 to it: a node set here needs its fixed address (nodes.&lt;name&gt;.address). Ignored with Kubernetes (k3s schedules it), with a warning.
   <br>*null or string*, default `the first master (by hostname)`
@@ -103,9 +109,6 @@ The gateway (Gateway API): https://&lt;app&gt;.&lt;domain&gt;.
 <a id="ingress.enable"></a>
 - **`ingress.enable`**: Route apps through the gateway.
   <br>*boolean*, default `kubernetes.enable`
-<a id="ingress.implementation"></a>
-- **`ingress.implementation`**: What serves the Gateway API: Traefik, or Cilium's own gateway (needs network.stack = "cilium"; not with the edge proxy). See modules/k8s/platform/core/gateway.nix.
-  <br>*one of "cilium", "traefik"*, default `"traefik"`
 
 
 <a id="certManager"></a>

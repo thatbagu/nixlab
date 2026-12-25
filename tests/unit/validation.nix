@@ -244,7 +244,7 @@ in
       }).errors
     ) "Cilium refuses MetalLB alongside")
     (is (lib.elem
-      "network.stack = \"cilium\" needs metallbPool: Cilium gives services (nginxIp, dns.address, wireguardIp) their addresses from it"
+      "network.stack = \"cilium\" needs metallbPool: Cilium gives services (gateway.address, dns.address, wireguardIp) their addresses from it"
       (k8sVars {
         network.stack = "cilium";
         metallbPool = "";
@@ -269,13 +269,13 @@ in
           nodes.tmaster.address = "192.168.1.10";
         }).errors
     ) "Cilium with metallbPool is fine")
-    (is (lib.elem "ingress.implementation = \"cilium\" needs network.stack = \"cilium\""
-      (k8sVars { ingress.implementation = "cilium"; }).errors
+    (is (lib.elem "gateway.implementation = \"cilium\" needs network.stack = \"cilium\""
+      (k8sVars { gateway.implementation = "cilium"; }).errors
     ) "Cilium's gateway needs Cilium")
-    (is (lib.any (lib.hasPrefix "edge.enable doesn't work with ingress.implementation = \"cilium\"")
+    (is (lib.any (lib.hasPrefix "edge.enable doesn't work with gateway.implementation = \"cilium\"")
       (k8sVars {
         network.stack = "cilium";
-        ingress.implementation = "cilium";
+        gateway.implementation = "cilium";
         edge.enable = true;
         nodes.tmaster.address = "192.168.1.10";
       }).errors
@@ -297,7 +297,9 @@ in
       lib.all
         (
           overrides:
-          missing "nginxIp" overrides && missing "dns.address" overrides && missing "wireguardIp" overrides
+          missing "gateway.address" overrides
+          && missing "dns.address" overrides
+          && missing "wireguardIp" overrides
         )
         [
           { metallb.enable = true; }
@@ -308,15 +310,15 @@ in
           }
         ]
       # Only what's on needs its address.
-      && !missing "nginxIp" { ingress.enable = false; }
+      && !missing "gateway.address" { ingress.enable = false; }
       && !missing "dns.address" { dns.enable = false; }
       && !missing "wireguardIp" { vpn.enable = false; }
       && !lib.any (s: missing s { kubernetes.enable = false; }) [
-        "nginxIp"
+        "gateway.address"
         "dns.address"
         "wireguardIp"
       ]
-      && missing "nginxIp" {
+      && missing "gateway.address" {
         ingress.enable = false;
         tunnel = {
           enable = true;
@@ -324,24 +326,24 @@ in
         };
       }
       && (k8sVars { }).errors == [ ]
-    ) "nginxIp, dns.address and wireguardIp are needed on several machines, by what's on")
+    ) "gateway.address, dns.address and wireguardIp are needed on several machines, by what's on")
     (is
       (
         let
           single = lib.recursiveUpdate baseVars singleNode.overrides // {
             inherit (singleNode.replace) nodes;
-            nginxIp = null;
+            gateway.address = null;
             dns.address = null;
             wireguardIp = null;
           };
           d = derivedOf single;
         in
         d.errors == [ ]
-        && d.ipPools.nginxExternal == d.singleNode.address
+        && d.ipPools.gateway == d.singleNode.address
         && d.ipPools.dns == d.singleNode.address
         && d.ipPools.wireguard == d.singleNode.address
       )
-      "one machine: the services are on the node's address, no nginxIp, dns.address or wireguardIp needed"
+      "one machine: the services are on the node's address, no gateway.address, dns.address or wireguardIp needed"
     )
     (is (
       let

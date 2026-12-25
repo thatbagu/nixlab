@@ -18,7 +18,7 @@ until the end, so you can go back.
 
 In `vars.nix`, change `nodes` to the new machines (their disks, addresses,
 `system` for ARM). Keep the same `domain`, IPs (`metallbPool`, `dns.address`,
-`wireguardIp`, `nginxIp`) and secrets: clients, DNS records and VPN configs
+`wireguardIp`, `gateway.address`) and secrets: clients, DNS records and VPN configs
 keep working. Commit, but **don't push yet**: the old [nodes](./glossary.md#node) upgrade from `main`
 every night.
 

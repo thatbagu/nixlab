@@ -50,7 +50,7 @@ in
   issuer = derived: derived.sso.issuer;
   # Its own forward-auth endpoint (authelia.com/configuration/miscellaneous/
   # server-endpoints-authz): apps.<name>.auth (modules/k8s/apps/auth.nix,
-  # modules/nixos/native/gateway) read this instead of keeping the generic
+  # modules/core/gateway/caddy) read this instead of keeping the generic
   # oauth2-proxy, on whichever runtime is selected. `net` (lib/network/
   # net.nix's serviceUrl) comes from the caller's own `nixlab` argument
   # (nixlab.net): this file loads before nixlab is built (nixlab.interfaces,

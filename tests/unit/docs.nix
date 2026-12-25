@@ -140,4 +140,30 @@ in
       else
         throw "dns's settings are ${builtins.toJSON names}, expected exactly ${builtins.toJSON expected}: modules/core/dns/options.nix should be the only place declaring dns.* (docs/architecture-direction.md, \"One folder per feature\")"
     );
+
+  # The gateway aspect is self-contained the same way (docs/architecture-
+  # direction.md, "One folder per feature"): every gateway.* setting
+  # vars.nix sees is declared in modules/core/gateway/options.nix (imported
+  # by modules/vars/options.nix), not scattered into modules/vars/
+  # options.nix itself. ingress.enable stays there on purpose (the
+  # Kubernetes layer's on/off switch, not this aspect's placement or
+  # implementation: modules/core/gateway/options.nix's own header).
+  core-gateway-options-self-contained =
+    let
+      names = map (o: o.name) (
+        lib.filter (o: o.name == "gateway" || lib.hasPrefix "gateway." o.name) optionsModel.docs
+      );
+      expected = [
+        "gateway"
+        "gateway.address"
+        "gateway.implementation"
+        "gateway.node"
+      ];
+    in
+    pkgs.runCommand "core-gateway-options-self-contained" { } (
+      if names == expected then
+        "touch $out"
+      else
+        throw "gateway's settings are ${builtins.toJSON names}, expected exactly ${builtins.toJSON expected}: modules/core/gateway/options.nix should be the only place declaring gateway.* (docs/architecture-direction.md, \"One folder per feature\")"
+    );
 }

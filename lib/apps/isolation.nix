@@ -75,7 +75,7 @@ in
     let
       routes = routing != null && routing.registered;
       viaGateway = routing != null && routing.viaGateway;
-      cilium = vars.ingressImplementation == "cilium";
+      cilium = vars.gatewayImplementation == "cilium";
       namespaces = lib.unique (
         # (The edge proxy, there too, gets into an edge.tcp target on its
         # Service's port only: modules/k8s/isolation.nix.)

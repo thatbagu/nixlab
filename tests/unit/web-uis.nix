@@ -44,7 +44,7 @@ let
   # the internal CA.
   ciliumNoLan = {
     network.stack = "cilium";
-    ingress.implementation = "cilium";
+    gateway.implementation = "cilium";
     nodes.tmaster.address = "192.168.1.10";
     metallb.enable = false;
     cloudflare.enable = false;
@@ -293,7 +293,7 @@ in
             (uisOf (
               lib.recursiveUpdate (lib.recursiveUpdate ssoOverrides monitoring) {
                 network.stack = "cilium";
-                ingress.implementation = "cilium";
+                gateway.implementation = "cilium";
                 nodes.tmaster.address = "192.168.1.10";
                 metallb.enable = false;
                 lanGatewayIp = "192.168.1.195";
