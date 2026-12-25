@@ -17,17 +17,9 @@
 let
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
   # options-model.nix (below) evaluates options.nix, whose aspects' enums
-  # (dns.provider, sso.provider, gitops.engine, network.stack) read
-  # nixlab.core directly, the same object mkNixlab gives
-  # (lib/build/mk-nixlab.nix), not nixlab.interfaces.
-  nixlab =
-    (import ../../lib {
-      inherit lib;
-      inherit (nixlabDeps) handover interfaces;
-    })
-    // {
-      inherit (nixlabDeps) core;
-    };
+  # read nixlab.core: nixlabDeps' own nixlab already has it
+  # (tests/nixlab-deps.nix).
+  inherit (nixlabDeps) nixlab;
   cat = nixlab.catalog;
   catalog = cat.entries;
   model = import ../../modules/vars/options-model.nix { inherit pkgs nixlab; };

@@ -31,17 +31,9 @@
 
 let
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
-  # options.nix's aspect enums (dns.provider, sso.provider, gitops.engine,
-  # network.stack) read nixlab.core directly (not nixlab.interfaces): the
-  # same object mkNixlab gives (lib/build/mk-nixlab.nix).
-  nixlab =
-    (import ../../lib {
-      inherit lib;
-      inherit (nixlabDeps) handover interfaces;
-    })
-    // {
-      inherit (nixlabDeps) core;
-    };
+  # options.nix's aspect enums read nixlab.core: nixlabDeps' own nixlab
+  # already has it (tests/nixlab-deps.nix).
+  inherit (nixlabDeps) nixlab;
 
   # The typed options (modules/vars/options.nix), read with no lab (no
   # mkNixlab, no catalog beyond nixlab's own): just their declarations.

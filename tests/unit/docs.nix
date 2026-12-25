@@ -13,17 +13,9 @@ let
   inherit (pkgs) lib;
   nixlabDeps = import ../nixlab-deps.nix { inherit lib; };
   # modules/vars/doc.nix (optionsPages, optionsModel below) evaluates
-  # options.nix, whose aspects' enums (dns.provider, sso.provider,
-  # gitops.engine, network.stack) read nixlab.core directly, the same
-  # object mkNixlab gives (lib/build/mk-nixlab.nix), not nixlab.interfaces.
-  nixlab =
-    (import ../../lib {
-      inherit lib;
-      inherit (nixlabDeps) handover interfaces;
-    })
-    // {
-      inherit (nixlabDeps) core;
-    };
+  # options.nix, whose aspects' enums read nixlab.core: nixlabDeps' own
+  # nixlab already has it (tests/nixlab-deps.nix).
+  inherit (nixlabDeps) nixlab;
   # docs/alerts.md, generated from the alert rules
   # (modules/core/monitoring/alerts-page.nix, which fails on an alert
   # without the annotations it needs, naming it and its file).
