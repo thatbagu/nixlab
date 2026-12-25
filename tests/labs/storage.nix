@@ -18,8 +18,9 @@ let
   };
 
   # The per-app backup VM test: k3s' local storage (VolSync reads the volume
-  # itself), MinIO on another machine (the test network numbers machines in
-  # name order: s3 .1, tmaster .2) as the S3 target, and an app with a volume.
+  # itself), an S3 target (tests/vm/s3.nix) on another machine (the test
+  # network numbers machines in name order: s3 .1, tmaster .2), and an app
+  # with a volume.
   appBackupsVm = {
     overrides = allLayersOff // {
       backups = {

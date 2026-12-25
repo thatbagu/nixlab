@@ -1,12 +1,12 @@
 # NixOS VM test of per-app backups: an app with a volume on k3s' local
-# storage, and an S3 server on another machine (MinIO) as the target, with
-# backups.appendOnly: the cluster's key (volsync-test) may write, read and
-# list, and delete only restic's lock files; the master prunes with MinIO's
-# root key (secrets.yaml's backup_prune_s3_*). Checks that:
+# storage, and an S3 server on another machine (tests/vm/s3.nix) as the
+# target, with backups.appendOnly: the cluster's key (volsync-test) may
+# write, read and list, and delete only restic's lock files; the master
+# prunes with its root key (secrets.yaml's backup_prune_s3_*). Checks that:
 # - VolSync runs, with a backup scheduled for the app's volume, and its
 #   restic repository's Secret delivered from secrets.yaml
 # - nixlab-backup-now backs the volume up into the bucket
-# - the cluster's key can't delete a backup (MinIO refuses it)
+# - the cluster's key can't delete a backup (the S3 target refuses it)
 # - nixlab-restore brings back what was backed up, and starts the app again
 # - the master's maintenance prunes and checks the repository (restic check)
 # - an etcd snapshot of the control plane lands in the bucket (<path>/etcd)
@@ -99,7 +99,7 @@ mkVmTest {
       steps = [
         {
           on = "s3";
-          desc = "MinIO refuses its delete";
+          desc = "the S3 target refuses its delete";
           fail = "${mc} rm writer/homelab-backup/apps/volsync/notes-notes-data/config";
         }
         {

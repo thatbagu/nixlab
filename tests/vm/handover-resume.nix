@@ -4,7 +4,7 @@
 # Kubernetes to native, its native takeover (modules/nixos/native/apps/
 # handover.nix, running modules/apps/handover/script.nix) is killed once
 # it's begun restoring (its own state file, .nixlab-restoring) and before
-# it's done, on a one-node lab with per-app backups to S3 (MinIO on a
+# it's done, on a one-node lab with per-app backups to S3 (an S3 target on a
 # second machine: s3.nix). The file is sizeable (64MiB of random data) so
 # its restore takes a few seconds: long enough for the test to catch it
 # mid-flight reliably, not so long that a slow one holds (holdExit, 30
