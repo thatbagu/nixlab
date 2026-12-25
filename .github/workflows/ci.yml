@@ -257,7 +257,9 @@ jobs:
   # earlier fragment already) to skip this.
   changelog-fragment:
     needs: changes
-    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true' && !contains(github.event.pull_request.labels.*.name, 'no-changelog')
+    # Not Renovate's pull requests (a dependency bump carries no fragment of
+    # its own) or the Release workflow's (it batches the fragments away).
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true' && !contains(github.event.pull_request.labels.*.name, 'no-changelog') && !startsWith(github.head_ref, 'renovate/') && !startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
