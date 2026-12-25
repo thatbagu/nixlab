@@ -128,7 +128,12 @@ testLib.mkVmTest {
           memory = 4096;
           cores = 4;
           diskSize = 8192;
-          persist = 12288;
+          # Chapter 2's reboot is real work on top of chapters 1 and 3's own
+          # (a full boot cycle, the extra Deployment churn): 12288 (plenty
+          # before chapter 2 existed) left the image filesystem stuck at the
+          # 93% kubelet gives up on freeing anything; 16384, like
+          # cluster.nix/longhorn.nix's own single-node k3s labs, isn't.
+          persist = 16384;
           images = preloaded;
         })
         repo.module
