@@ -102,6 +102,7 @@
     "hashes": {
       "adguard-home": "sha256-SmWyOuFr9wDzUTniwQpfcxoyUw8tuDKr1WEr4lI7H58=",
       "argo-cd": "sha256-39CkDzgIHUmRgrPst8tr+URWUqg2WRS544//w9Ln+Po=",
+      "audiobookshelf": "sha256-SKU5wme4jjiY+OEn2s7wTmYlpemfjTNMOSqKplZoqOg=",
       "authelia": "sha256-ppiTgrwKhiUkRFy040e9SAvMBAXBvMVkLkO2sjAADVE=",
       "backrest": "sha256-YZbXAKuBeucuR7WAa/zhRRony5ZU2aUZev9GXrVsQI4=",
       "blocky": "sha256-zjv6ZjBvuFjadpV1Os8Rj32ydGngGJxfttmjI1mcS80=",
@@ -237,6 +238,10 @@
     "sha256:4028be66c425621731407e992343d486f7b74e4e28956de032ce85552285beaa": {
       "hash": "sha256-nGYDzB275WczO3CvxyFsYaJ1T/oRIBluvNQ3oRvhmwc=",
       "image": "docker.io/louislam/uptime-kuma:2.5.13-slim"
+    },
+    "sha256:4143292c530f6ac6700afd13360c04f477e4f1a81c1c97c4224b1c7e4330c5c4": {
+      "hash": "sha256-9LGpsN5xtFhyV6BEj8TJr5VtCsiCc51ZrBN6vwTx9Sw=",
+      "image": "ghcr.io/advplyr/audiobookshelf:2.34.0"
     },
     "sha256:41d4b184a81d499ecd2fbb5cd3e268a7c93d7c0a4398c26133e1efada4766cd4": {
       "hash": "sha256-P7ab5AjwNgZzQnCNN0u8Q5t8n6PFYQKqtfHiJrMoxHI=",
@@ -1873,6 +1878,12 @@
       "traefik": "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
       "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"
+    },
+    "vm-catalog-audiobookshelf": {
+      "audiobookshelf": "ghcr.io/advplyr/audiobookshelf:2.34.0@sha256:4143292c530f6ac6700afd13360c04f477e4f1a81c1c97c4224b1c7e4330c5c4",
+      "curl-jq": "docker.io/badouralix/curl-jq:latest@sha256:7f3c18b2a7d72e8f6f89d5395f171d37a83d6015b6de718e5f4c5396305981b7",
+      "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
+      "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
     },
     "vm-catalog-forgejo": {
       "forgejo": "code.forgejo.org/forgejo/forgejo:15.0.1-rootless@sha256:4f4d168b4e792d0f73e5f4da0548f3b54b9c9d03fb85f277c97eb985cb9a290a",
