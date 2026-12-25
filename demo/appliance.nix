@@ -159,7 +159,10 @@ in
       "minio.service"
       "rendered-repo.service"
     ];
-    path = [ pkgs.iproute2 ];
+    path = [
+      pkgs.iproute2
+      pkgs.gawk
+    ];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;

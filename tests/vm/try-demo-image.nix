@@ -75,9 +75,13 @@ testLib.mkVmTest {
   node = {
     imports = [
       (vmNode demoInitial masterHostname {
-        memory = 4096;
+        # More than try-demo.nix's own tmaster (4096/4/8192/16384): this
+        # node also carries what that test splits onto a separate machine
+        # (s3.nix's own extraNodes.s3), git server included -- the same
+        # appliance a real image ships, all on the one machine.
+        memory = 6144;
         cores = 4;
-        diskSize = 8192;
+        diskSize = 12288;
         persist = 16384;
         images = preloaded;
       })
