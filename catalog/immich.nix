@@ -255,11 +255,6 @@ in
       # A cache: nothing to keep (catalog/nextcloud.nix's
       # services.redis.servers.nextcloud.save = [] is the same idea).
       services.redis.servers.immich.save = [ ];
-      # Pinned (immichUid above): the NixOS image rebuilds this user fresh
-      # every time, with nothing persisted to keep nixpkgs' own dynamic
-      # allocation the same uid twice running.
-      users.users.immich.uid = immichUid;
-      users.groups.immich.gid = immichUid;
     };
     extra =
       app:
@@ -274,6 +269,19 @@ in
         sso = app.sso or null;
       in
       lib.mkIf cfg.enable {
+        # Pinned (immichUid above): the NixOS image rebuilds this user
+        # fresh every time, with nothing persisted to keep nixpkgs' own
+        # dynamic allocation the same uid twice running. Behind the same
+        # `cfg.enable` as nixpkgs' own `users.users.immich` (services'
+        # own module, mkIf cfg.enable): unconditional, it outlived
+        # services.immich.enable = false (the generic VM test's runtime
+        # switch forces every member off on the system it's building for
+        # the other side), leaving `users.users.immich` with only a uid
+        # and neither isSystemUser nor a group - nixpkgs' own assertions
+        # caught it ("Exactly one of ... isSystemUser and ... isNormalUser
+        # must be set").
+        users.users.immich.uid = immichUid;
+        users.groups.immich.gid = immichUid;
         systemd.services.immich-admin = {
           description = "Make Immich's admin account, and its single sign-on";
           after = [ "immich-server.service" ];
