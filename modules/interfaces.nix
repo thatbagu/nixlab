@@ -29,8 +29,7 @@ let
     core-vpn = core.vpn;
     core-monitoring = core.monitoring;
     core-sso = core.sso;
-    gitops = core.gitops;
-    network = core.network;
+    inherit (core) gitops network;
   };
 in
 {
