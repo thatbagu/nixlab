@@ -30,8 +30,8 @@
         why:
         throw "demo/flake.nix: ${why} This demo's age key and secrets (demo/README.md) are a public fixture, never for a real lab: start one with `sh nixlab.sh new` instead.";
     in
-    if vars.domain != "nixlab.try" then
-      refuse "vars.nix domain is \"${vars.domain}\", not this demo's own (\"nixlab.try\")."
+    if vars.domain != "nixlab.test" then
+      refuse "vars.nix domain is \"${vars.domain}\", not this demo's own (\"nixlab.test\")."
     else if !(builtins.elem gitHost localHosts) then
       refuse "vars.nix gitRepository (\"${vars.gitRepository}\") isn't one of this demo's local addresses."
     else

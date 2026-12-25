@@ -13,7 +13,8 @@
 #   carries data through;
 # - boots the master as a QEMU VM (tools/install/local-vm.nix, unmodified:
 #   this is that same `nix run .#vm`, on the copy);
-# - then runs the tour (tools/try/tour.py).
+# - then runs the tour (tools/try/tour.py): chapter 2 reboots that VM for
+#   real, over this same ssh connection (wait_for_ssh, below).
 {
   lib,
   pkgs,
@@ -26,6 +27,12 @@ let
   demoSrc = ../../demo;
   demoVars = import (demoSrc + "/vars.nix");
   inherit (demoVars) domain;
+  # The declared hostname (vars.nix), like local-vm.nix's own master lookup:
+  # chapter 2 checks the machine comes back as this, not a hand-edited one.
+  masterNodeName = lib.findFirst (n: demoVars.nodes.${n}.master or false) null (
+    lib.attrNames demoVars.nodes
+  );
+  masterHostname = demoVars.nodes.${masterNodeName}.hostname;
   gitHttp = ../../tests/vm/git-http.py;
   tour = ../try/tour.py;
   runtimeInputs = with pkgs; [
@@ -70,8 +77,8 @@ pkgs.writeShellApplication {
       chmod -R u+w "$lab"
       sed -i "s#NIXLAB_TRY_SELF_PATH#path:${self}#" "$lab/flake.nix"
       git -C "$lab" init -q
-      git -C "$lab" -c user.email=demo@nixlab.try -c user.name=nixlab add -A
-      git -C "$lab" -c user.email=demo@nixlab.try -c user.name=nixlab commit -q -m "the demo lab (sh nixlab.sh new makes the same, from the template)"
+      git -C "$lab" -c user.email=demo@${domain} -c user.name=nixlab add -A
+      git -C "$lab" -c user.email=demo@${domain} -c user.name=nixlab commit -q -m "the demo lab (sh nixlab.sh new makes the same, from the template)"
       echo "nixlab try: your copy of the demo lab is at $lab -- the tour tells you when to edit vars.nix there."
     fi
 
@@ -82,11 +89,11 @@ pkgs.writeShellApplication {
     git_dir="$work/git/rendered.git"
     render_and_push() {
       ( cd "$lab" && nix --extra-experimental-features "nix-command flakes" run .#render )
-      ( cd "$lab" && git add -A && git -c user.email=demo@nixlab.try -c user.name=nixlab commit -q -m "$1" --allow-empty && git push -q "$git_dir" HEAD:main )
+      ( cd "$lab" && git add -A && git -c user.email=demo@${domain} -c user.name=nixlab commit -q -m "$1" --allow-empty && git push -q "$git_dir" HEAD:main )
       rm -rf "$work/render-stage"
       cp -rL "$lab/result/." "$work/render-stage"
       ( cd "$work/render-stage" && git init -q -b k8s-rendered && git add -A \
-          && git -c user.email=demo@nixlab.try -c user.name=nixlab commit -q -m "$1" \
+          && git -c user.email=demo@${domain} -c user.name=nixlab commit -q -m "$1" \
           && git push -q "$git_dir" k8s-rendered --force )
     }
     if [ ! -d "$git_dir" ]; then
@@ -159,11 +166,34 @@ pkgs.writeShellApplication {
     refresh_argocd() {
       ssh_run 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml; kubectl -n argocd get applications -o name | xargs -r -I{} kubectl -n argocd annotate {} argocd.argoproj.io/refresh=hard --overwrite'
     }
+    # Chapter 2's reboot: a real `reboot` over this same ssh connection, from
+    # the host (not from inside the VM, which couldn't wait for itself to
+    # come back) -- then poll until a fresh ssh connection succeeds again,
+    # the same way the VM's first boot is waited for above.
+    wait_for_ssh() {
+      for _ in $(seq 180); do
+        ssh -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 demo@localhost true 2>/dev/null && return 0
+        sleep 2
+      done
+      return 1
+    }
 
     export work lab git_dir
     export NIXLAB_TRY_STATE="$work/state"
     export NIXLAB_TRY_CH1_DO="render_and_push 'add vaultwarden' && refresh_argocd"
     export NIXLAB_TRY_CH1_CHECK="curl_check vaultwarden.${domain} /alive"
+    # Break the cluster (delete Vaultwarden's Deployment by hand) and the
+    # machine (delete /etc/hostname by hand -- most of environment.etc,
+    # hostname included, is a symlink into the read-only Nix store, so a
+    # hand edit there is as likely to be "rm" as an overwrite) in one go;
+    # data goes onto its volume first, so there's something to lose if
+    # either didn't keep it.
+    export NIXLAB_TRY_CH2_DO="ssh_run 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml; kubectl -n vaultwarden exec deploy/vaultwarden -c vaultwarden -- sh -c \"echo nothing-drifts > /data/nixlab-try-marker\" && kubectl -n vaultwarden delete deployment vaultwarden && sudo rm -f /etc/hostname'"
+    # Argo CD's self-heal, not a push: nothing was committed, so there's
+    # nothing for it to notice but the live state no longer matching.
+    export NIXLAB_TRY_CH2_WAIT="ssh_run 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml; kubectl -n vaultwarden rollout status deploy/vaultwarden --timeout=5s'"
+    export NIXLAB_TRY_CH2_THEN="ssh_run 'sudo reboot' >/dev/null 2>&1 || true; sleep 5; wait_for_ssh"
+    export NIXLAB_TRY_CH2_CHECK="ssh_run 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml; [ \"\$(hostname)\" = ${masterHostname} ] && kubectl -n vaultwarden exec deploy/vaultwarden -c vaultwarden -- cat /data/nixlab-try-marker | grep -qx nothing-drifts'"
     export NIXLAB_TRY_CH3_DO="render_and_push 'vaultwarden: native' && refresh_argocd"
     # The real signal (modules/apps/handover): the retire Job, on the
     # Kubernetes side, has handed the data over -- waited for before the
@@ -171,7 +201,7 @@ pkgs.writeShellApplication {
     export NIXLAB_TRY_CH3_WAIT="ssh_run 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n vaultwarden get jobs -l nixlab.dev/handover=retire -o jsonpath=\"{.items[0].status.succeeded}\" 2>/dev/null | grep -qx 1'"
     export NIXLAB_TRY_CH3_THEN="( cd '$lab' && nix --extra-experimental-features \"nix-command flakes\" run .#upgrade )"
     export NIXLAB_TRY_CH3_CHECK="ssh_run 'systemctl is-active vaultwarden.service'"
-    export -f render_and_push ssh_run curl_check refresh_argocd
+    export -f render_and_push ssh_run curl_check refresh_argocd wait_for_ssh
     python3 ${tour} run "$@"
   '';
 }

@@ -80,7 +80,7 @@ let
       "argocd-bootstrap.service"
       "flux-bootstrap.service"
     ];
-    extraSetup = "git -C /srv/git/rendered.git config receive.denyCurrentBranch ignore\n";
+    extraSetup = "git -C ${repo.gitDir}/rendered.git config receive.denyCurrentBranch ignore\n";
   };
 
   inherit (repo) argoApps;

@@ -2,12 +2,18 @@
 # tour engine (tools/try/tour.py), scripted, so neither can rot: chapter 1
 # ("one line adds an app") pushes a render with Vaultwarden added into the
 # machine's own served git repository (like gitops.nix's bootstrapVm;
-# rendered-repo.nix), and Argo CD deploys it; chapter 3 ("runtime switch,
-# with data") pushes a render with it taken off Kubernetes (runtime =
-# "native") and switches the node to a pre-built system with its native
-# module -- a real lab instead runs `nixlab upgrade` there to rebuild
-# itself from the pushed main branch (what `sh nixlab.sh try` actually
-# does; this VM has no internet to do that itself).
+# rendered-repo.nix), and Argo CD deploys it; chapter 2 ("nothing drifts")
+# deletes that Deployment and deletes /etc/hostname by hand, both without
+# touching vars.nix -- Argo CD's self-heal (tour.py's wait_check) puts the
+# Deployment back on its own, and a real reboot (the test driver's
+# shutdown/start, not a command run on the guest: it can't wait for itself to
+# come back) proves the machine rebuilds from the declared config too, data
+# on its volume kept throughout; chapter 3 ("runtime switch, with data")
+# pushes a render with it taken off Kubernetes (runtime = "native") and
+# switches the node to a pre-built system with its native module -- a real
+# lab instead runs `nixlab upgrade` there to rebuild itself from the pushed
+# main branch (what `sh nixlab.sh try` actually does; this VM has no internet
+# to do that itself).
 {
   allPodsReady,
   pkgs,
@@ -81,6 +87,9 @@ let
     before = [ "argocd-bootstrap.service" ];
   };
   notDone = "${repo.argoApps} | grep -v 'Synced *Healthy'";
+  # The declared hostname (vars.nix, like local-vm.nix's own master lookup):
+  # chapter 2 checks the machine comes back as this, not a hand-edited one.
+  masterHostname = labs.initial.vars.nodes.tmaster.hostname;
   # Every image any of the three renders uses (no internet to pull them).
   preloaded =
     builtins.attrValues images.vm-bootstrap
@@ -119,7 +128,12 @@ testLib.mkVmTest {
           memory = 4096;
           cores = 4;
           diskSize = 8192;
-          persist = 12288;
+          # Chapter 2's reboot is real work on top of chapters 1 and 3's own
+          # (a full boot cycle, the extra Deployment churn): 12288 (plenty
+          # before chapter 2 existed) left the image filesystem stuck at the
+          # 93% kubelet gives up on freeing anything; 16384, like
+          # cluster.nix/longhorn.nix's own single-node k3s labs, isn't.
+          persist = 16384;
           images = preloaded;
         })
         repo.module
@@ -204,6 +218,69 @@ testLib.mkVmTest {
       ];
     }
     {
+      name = "the tour, chapter 2: nothing drifts";
+      steps = [
+        {
+          waitUntil = "${k} -n vaultwarden rollout status deploy/vaultwarden --timeout=10s";
+          timeout = 300;
+        }
+        {
+          succeed = tourRun 2 {
+            # /etc/hostname is deleted, not overwritten: it (like most of
+            # environment.etc) is a symlink into the Nix store, read-only --
+            # a hand edit on a real lab would just as likely be "rm" (a
+            # package's config, deleted by mistake) as an overwrite.
+            NIXLAB_TRY_CH2_DO = "${k} -n vaultwarden exec deploy/vaultwarden -c vaultwarden -- sh -c 'echo nothing-drifts > /data/nixlab-try-marker' && ${k} -n vaultwarden delete deployment vaultwarden && rm -f /etc/hostname";
+            # Argo CD's self-heal, not a push: nothing was committed, so
+            # there's nothing for it to notice but the live state no longer
+            # matching what it last applied.
+            NIXLAB_TRY_CH2_WAIT = "${k} -n vaultwarden rollout status deploy/vaultwarden --timeout=5s";
+            NIXLAB_TRY_CH2_CHECK = "${k} -n vaultwarden exec deploy/vaultwarden -c vaultwarden -- cat /data/nixlab-try-marker | grep -qx nothing-drifts";
+            # No NIXLAB_TRY_CH2_THEN here: the reboot that proves the machine
+            # side comes next, as the test driver's own shutdown/start, not a
+            # `reboot` run from inside this chapter -- tour.py runs on the
+            # guest itself when scripted, so it can't wait for a machine it
+            # just rebooted out from under itself (tools/install/try.nix's
+            # real run instead reboots over ssh, from the host, and can).
+          };
+          # Argo CD's controller watches the cluster directly, not only git,
+          # so self-heal is usually quick; covers tour.py's own WAIT_TRIES +
+          # CHECK_TRIES (180 * 5s + 120 * 5s = 1500s) with margin.
+          timeout = 1500;
+        }
+        {
+          desc = "the machine really is broken right now, before the reboot that fixes it";
+          succeed = "[ ! -e /etc/hostname ]";
+        }
+        { shutdown = true; }
+        { start = true; }
+        { waitForUnit = "k3s.service"; }
+        {
+          waitUntil = "${k} get nodes | grep -w Ready";
+          timeout = 1800;
+        }
+        {
+          desc = "every pod that was running at shutdown is Failed, not deleted -- its replacement is already on its way, on its own (every controller's normal job, not this chapter's); clear the old records (new ones can still be marked Failed a moment after boot, so keep clearing until none are) so the next check judges only the new ones, the same cleanup a real reboot leaves for kubectl to do";
+          waitUntil = "${k} delete pods -A --field-selector=status.phase=Failed --ignore-not-found >/dev/null; [ -z \"$(${k} get pods -A --field-selector=status.phase=Failed -o name)\" ]";
+          timeout = 120;
+        }
+      ];
+    }
+    (allPodsReady { })
+    {
+      name = "nothing drifted: the machine and the cluster are both back as declared, data kept";
+      steps = [
+        {
+          desc = "the machine rebuilt /etc from vars.nix at boot, not the hand edit (impermanence: nothing else survived either)";
+          succeed = "[ \"$(hostname)\" = ${masterHostname} ]";
+        }
+        {
+          desc = "Vaultwarden's data, on its volume, survived both the delete and the reboot";
+          succeed = "${k} -n vaultwarden exec deploy/vaultwarden -c vaultwarden -- cat /data/nixlab-try-marker | grep -qx nothing-drifts";
+        }
+      ];
+    }
+    {
       name = "something in it, so the switch has data to carry";
       steps = [
         {
@@ -242,5 +319,15 @@ testLib.mkVmTest {
     "${k} get pods -A | grep -vE 'Running|Completed'"
     "journalctl -u nixlab-handover-vaultwarden -u nixlab-handover-retire-vaultwarden -u vaultwarden --no-pager | tail -60"
     "${k} -n vaultwarden get all,pvc,jobs -o wide 2>&1"
+    "cat /etc/hostname 2>&1"
+    # Diagnostics for chapter 3 sometimes not seeing its retire Job after
+    # chapter 2: the Application's own sync result and per-resource health
+    # (did it even try to create the Job, and why not), events in both
+    # namespaces, and the controller's own reconciliation log.
+    "${k} -n argocd get application vaultwarden -o yaml 2>&1"
+    "${k} -n vaultwarden get events --sort-by=.lastTimestamp 2>&1 | tail -n 40"
+    "${k} -n argocd get events --sort-by=.lastTimestamp 2>&1 | tail -n 40"
+    "${k} -n argocd logs statefulset/argocd-application-controller --tail=300 --all-containers 2>&1"
+    "${k} get jobs -A -l nixlab.dev/handover -o wide 2>&1"
   ];
 }
