@@ -150,7 +150,7 @@ One machine to start. Add more with `nixlab add-node`.
 For several machines at once, or to see each step:
 
 ```sh
-nix flake init -t github:thatbagu/nixlab/v0.38.2
+nix flake init -t github:thatbagu/nixlab/v0.39.0
 nix develop                                   # puts the nixlab command on your PATH
 nixlab doctor --fix                           # keys and secrets (and whatever else doctor can fix)
 $EDITOR vars.nix                              # your domain, nodes, network
@@ -192,7 +192,7 @@ Want a web UI, an app store or VMs? Umbrel, Unraid and TrueNAS are easier. nixla
 
 ## Status
 
-nixlab is in **beta** (0.x). It runs its author's three-node lab every day, and the test suite boots real clusters in VMs for every change, but few other labs run it yet. Some parts are newer than others: running without Kubernetes, the App Catalog and continuous deploys arrived in late 2026. A minor release may still ask something of you. Its release notes say so under **Upgrading**. See [nixlab's own versions](https://nixlab.sh/docs/updates.html#nixlabs-own-versions).
+nixlab is in **beta** (0.x). It runs its author's three-node lab every day, and the test suite boots real clusters in VMs for every change. It's young: run it, [share your lab](https://github.com/thatbagu/nixlab/discussions), and help shape it. Some parts are newer than others: running without Kubernetes, the App Catalog and continuous deploys arrived in late 2026. A minor release may still ask something of you. Its release notes say so under **Upgrading**. See [nixlab's own versions](https://nixlab.sh/docs/updates.html#nixlabs-own-versions).
 
 ## What it costs
 

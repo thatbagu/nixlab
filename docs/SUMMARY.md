@@ -49,6 +49,12 @@
   - [Staying Up to Date](./updates-basics.md)
   - [Troubleshooting](./troubleshooting.md)
 
+# Moving to nixlab
+
+- [Moving to nixlab](./moving-to-nixlab.md)
+  - [Coming From Your Own Flake](./coming-from-nixos.md)
+  - [Bringing Your Data](./importing-data.md)
+
 # Advanced
 
 - [Overview](./advanced.md)

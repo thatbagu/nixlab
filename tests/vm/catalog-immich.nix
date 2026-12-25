@@ -2,12 +2,12 @@
 # gateway over HTTPS, its admin account is made at its first start, signs
 # in, uploads one photo through its own API, and both survive a restart.
 #
-# tests/generate/catalog.nix's own generic VM test skips this entry
-# (catalog/immich.nix, tests.vmGeneric = false: even its own bucket's
-# whole capacityMi is too little for it, bundled into one NixOS-image
-# pod on Kubernetes), so this file covers what that one would otherwise
-# (up, through the gateway, and again after a restart), plus what it
-# never does for any entry: an authenticated API call.
+# tests/generate/catalog.nix's own generic VM test also covers this entry
+# (catalog/immich.nix, tests.resources: its declared need puts it in a
+# bucket of its own, PostgreSQL, Redis, the server and machine-learning
+# all in one NixOS-image pod on Kubernetes), up through the gateway and
+# again after a restart, both natively and across a runtime switch; this
+# file adds what it never does for any entry: an authenticated API call.
 {
   pkgs,
   mkVmLab,

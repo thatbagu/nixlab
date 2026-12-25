@@ -17,6 +17,18 @@ These are built and tested on `main`, on their way to you:
 ## Next
 
 - **A simpler inside.** Every feature, sign-on, storage, networking, and so on, moves into one folder of nixlab's own code, making it easier to extend.
+- **What every lab runs, on the Apps page.** The built-in parts (DNS server, gateway, sign-on, certificates, storage, monitoring, backups, VPN) shown next to the apps, with how to choose each one.
+- **Checked updates.** Image signatures verified before an update merges by itself, where the upstream project signs its images.
+
+### Running alongside a hypervisor
+
+- **nixlab as a virtual machine.** Proxmox, virt-manager, VirtualBox or Hyper-V: the right guest tools turned on by themselves, and a tested guide for each.
+- **Your cluster on one Proxmox box.** nixlab creates its own machines as VMs through Proxmox, so trying a three-machine cluster needs only one computer.
+
+### Moving to nixlab from elsewhere
+
+- **Guides for each starting point.** Docker Compose, Unraid, TrueNAS, CasaOS, Umbrel, YunoHost, Proxmox and Kubernetes, step by step.
+- **Commands that do the moving.** Import an app's data, turn a Compose file into apps, bring secrets over (from agenix or `.env` files), and import DNS records and proxy routes, with a dry run first that shows what maps where.
 
 ### More ways to sign in
 
@@ -43,10 +55,12 @@ These are built and tested on `main`, on their way to you:
 
 - **Game servers,** starting with Minecraft.
 - **Email.** Send through a relay, or host your own mail server.
+- **nixlab as your hypervisor.** Run virtual machines as apps (Home Assistant OS, Windows, pfSense or OPNsense), with backups and the gateway like any app.
 - **The fediverse, and nixlab's own chat room.** GoToSocial, Lemmy, Mastodon, PeerTube and more, plus a Matrix chat room for the nixlab community.
 - **More hardening.** Central logs, protection for public apps, scanning running images for known vulnerabilities, and scheduled test restores of your backups.
-- **Changing big decisions after install.** Storage, the size of your lab, and its network, switchable with your data kept.
+- **Changing big decisions after install.** Storage (including an existing NAS for your apps' data), the size of your lab, and its network, switchable with your data kept.
 - **Independence from GitHub.** Your lab's code, checks and updates hosted on the lab itself, with GitHub as an optional mirror.
+- **nixlab for everyone.** A guided installer (on Windows too) and simpler day-to-day tools, for people who don't use a terminal. Once the base is stable.
 
 ## Always
 

@@ -32,9 +32,16 @@
 # that concatenation order, even though nothing here changed semantically.
 # Keeping this module whole (no `imports`) keeps its position in that graph
 # exactly as before. (Native apps' own NixOS modules are added by mkNixlab:
-# modulesFor.)
+# modulesFor.) routes.nix's own extraInputRules now also wraps its text in
+# `lib.mkOrder config.nixlab.order.native` (lib/helpers/order.nix, given as
+# a config option: lib/build/mk-nixlab.nix), same as gateway/vpn/monitoring's:
+# explicit, so this comment's "import-graph order" can't silently change if
+# a later refactor moves this module.
 args@{
   lib,
+  # Not used directly here: common.nix (every sibling below, through its own
+  # `args`) still needs it for nativeState, nodes, handover and cron, so
+  # this file must still receive and forward it.
   nixlab,
   config,
   pkgs,

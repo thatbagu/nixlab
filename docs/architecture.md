@@ -40,11 +40,11 @@ graph TD
 
 ## nixlab and your repo
 
-nixlab is a library flake. Your deployment is a separate, small repo, made with `nix flake init -t github:thatbagu/nixlab/v0.38.2`. Its `flake.nix` is one call:
+nixlab is a library flake. Your deployment is a separate, small repo, made with `nix flake init -t github:thatbagu/nixlab/v0.39.0`. Its `flake.nix` is one call:
 
 ```nix
 # flake.nix
-inputs.nixlab.url = "github:thatbagu/nixlab/v0.38.2";
+inputs.nixlab.url = "github:thatbagu/nixlab/v0.39.0";
 outputs = { nixlab, ... }: nixlab.lib.mkFlake { src = ./.; };
 ```
 
@@ -407,6 +407,8 @@ The nodes' secrets live in `secrets.yaml`, encrypted with [SOPS](https://github.
 The cluster's own secrets are one encrypted Kubernetes Secret manifest each, in `secrets/k8s/`. The GitOps controller decrypts them in the cluster, or, without one, the master does. `modules/k8s/secrets.nix` and `modules/k8s/secret-values.nix` say which Secrets exist and where each value comes from, and `nixlab secrets` manages the files. Decrypted values never go through git, CI or the render.
 
 ## Security model
+
+One past weakness, fixed: labs set up before [the cluster's key](./secrets.md#the-clusters-key) existed gave the cluster the nodes' key, so it could also decrypt the nodes' secrets. New labs separate the two, and `nixlab doctor --fix` moves an older lab over.
 
 - **Apps with your data are VPN-only by default** (the catalog's Nextcloud and Vaultwarden, `exposure = "vpn"`). They get no route through the gateway. Their hosts resolve, in the lab's DNS server, to `10.0.100.1` — the VPN proxy, unreachable without the VPN — with no public record.
 - **Single sign-on can't be forged.** Caddy maps the client's VPN address to a VPN user, and vouches for it to Dex (today's provider, reachable only from Caddy), stripping any identity header a client sends. WireGuard ties every key to one VPN address, so a peer can't pose as another.

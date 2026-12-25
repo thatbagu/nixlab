@@ -21,6 +21,8 @@
 #   leftovers   how nixlab marks what it made, to tidy up after (leftovers.nix)
 #   names, net, attrs, strings: generic helpers for names, addresses,
 #               attribute sets and strings (names.nix, net.nix, ...)
+#   order       the explicit merge-order bands for an order-sensitive
+#               `lines` option written from several files (helpers/order.nix)
 #   webApp, app, composeApp, chartApp, database, ...: apps on the platform
 #               (apps/), given the settings (userVars)
 #   interfaces      the core services behind one, and the Kubernetes
@@ -115,6 +117,7 @@ let
   net = import ./network/net.nix { inherit lib; };
   attrs = import ./helpers/attrs.nix { inherit lib; };
   strings = import ./helpers/strings.nix { inherit lib; };
+  order = import ./helpers/order.nix;
   platformServices = import ./cluster/platform-services.nix;
 in
 {
@@ -138,6 +141,7 @@ in
     net
     attrs
     strings
+    order
     platformServices
     interfaces
     ;

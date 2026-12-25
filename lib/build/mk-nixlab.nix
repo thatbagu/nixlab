@@ -358,6 +358,21 @@ let
         nixpkgs.hostPlatform = nodeSystem hostname;
         nixpkgs.config.allowUnfree = true;
       }
+      # The explicit merge-order bands (lib/helpers/order.nix), for every
+      # writer of an order-sensitive `lines` option
+      # (networking.firewall.extraInputRules, a systemd service's
+      # preStart): a config option, not the `nixlab` module argument, since
+      # VM tests give extra nodes theirs only as _module.args, which a
+      # module reached through `imports` can't use for a function argument
+      # (specialArgsFor below); `config` doesn't have that restriction.
+      {
+        options.nixlab.order = lib.mkOption {
+          type = lib.types.attrsOf lib.types.int;
+          internal = true;
+          readOnly = true;
+          default = nixlabLib.order;
+        };
+      }
       ../../modules/nixos/base/node.nix
       (hardwareConfigChecked hostname)
       inputs.sops-nix.nixosModules.sops

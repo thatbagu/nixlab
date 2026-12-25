@@ -216,6 +216,15 @@ in
   # The admin account's password: generated (the Secret nextcloud-admin-account,
   # the value nextcloud_admin_account_password), its file app.secretFiles.admin-account.password.
   secrets.admin-account.password.generate = 24;
+  # Apache, PHP-FPM, PostgreSQL and Redis, all inside the one NixOS-image
+  # pod the generic VM test's default runs (kubernetesOptIn above): over
+  # half a bucket's whole capacity on its own, so it always gets one
+  # (tests/generate/catalog.nix), never shared with (or guessed at from)
+  # its own volumes below, which are disk, not memory.
+  tests.resources = {
+    memoryMi = 8192;
+    cores = 2;
+  };
   settings = {
     dataSize = lib.mkOption {
       type = lib.types.str;

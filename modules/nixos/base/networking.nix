@@ -1,6 +1,7 @@
 {
   lib,
   pkgs,
+  config,
   userVars,
   ...
 }:
@@ -16,6 +17,15 @@ in
   # LAN address: so from the nodes' addresses, or the LAN when a node has none
   # (found by mDNS). Without Kubernetes, the master scrapes them
   # (native-monitoring allows its address only).
+  #
+  # lib.mkOrder config.nixlab.order.base: explicit merge order
+  # (lib/helpers/order.nix, given as a config option: lib/build/mk-nixlab.nix,
+  # not the `nixlab` module argument, which VM tests' extra nodes give only
+  # as _module.args, unusable by a module reached through `imports`) for
+  # extraInputRules, written from several files; this one is
+  # configuration.nix's own (not a separate import), so it concatenates
+  # last. (Nested inside mkIf, not the other way round: the module system
+  # only discharges mkIf's condition before reaching the mkOrder wrapper.)
   networking.firewall.extraInputRules =
     let
       nodes = lib.attrValues vars.nodes;
@@ -32,9 +42,11 @@ in
         ++ lib.optional (vars.network.stack == "cilium") "9962"
       );
     in
-    lib.mkIf (vars.monitoring.enable && vars.kubernetes.enable) ''
-      ip saddr { ${lib.concatStringsSep ", " sources} } tcp dport { ${ports} } accept
-    '';
+    lib.mkIf (vars.monitoring.enable && vars.kubernetes.enable) (
+      lib.mkOrder config.nixlab.order.base ''
+        ip saddr { ${lib.concatStringsSep ", " sources} } tcp dport { ${ports} } accept
+      ''
+    );
   # Once, when a node moves from an older nixlab's iptables firewall: its
   # chains and nixlab's own (the NodePort and container-port guards), which
   # stopping the old firewall leaves behind (until a reboot). Every jump to

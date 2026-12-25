@@ -77,21 +77,29 @@ jobs:
         env:
           SHA: ${{ steps.ref.outputs.sha }}
         run: git worktree add ../drv-proof-side "$SHA"
+      # head's allowlist.txt (the checks that read the whole repository
+      # tree, their own passthru.wholeTree, tests/lib.nix's markWholeTree:
+      # what `compare` allowlists by default instead of a hand-typed list)
+      # rides along on this same eval, one extra argument to `list`: each
+      # check's wholeTree flag is read off the very attrset this already
+      # forces to get its drvPath. A separate pass over every check used
+      # to compute it (a plain `nix eval` over the whole checks attrset,
+      # unchunked, so nothing was ever freed between the ~580 checks'
+      # NixOS-VM evaluations) — that's what hung for 24h after #519 added
+      # the flag, not the eval itself being slow.
       - name: Evaluate
         env:
           SIDE: ${{ matrix.side }}
-        run: bash tools/ci/drv-proof.sh list "path:$(realpath ../drv-proof-side)" "$SIDE.txt"
+        run: |
+          if [ "$SIDE" = head ]; then
+            bash tools/ci/drv-proof.sh list "path:$(realpath ../drv-proof-side)" "$SIDE.txt" allowlist.txt
+          else
+            bash tools/ci/drv-proof.sh list "path:$(realpath ../drv-proof-side)" "$SIDE.txt"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: drv-proof-${{ matrix.side }}
           path: ${{ matrix.side }}.txt
-      # The checks that read the whole repository tree (their own
-      # passthru.wholeTree, tests/lib.nix's markWholeTree): what `compare`
-      # allowlists by default, computed once here (head's, the PR's own
-      # state) instead of a hand-typed list.
-      - name: Compute the whole-tree allowlist
-        if: matrix.side == 'head'
-        run: bash tools/ci/drv-proof.sh allowlist "path:$(realpath ../drv-proof-side)" allowlist.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: matrix.side == 'head'
         with:

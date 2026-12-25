@@ -100,17 +100,38 @@
   "icons": {
     "commit": "a3b1928ca23eb004d33577c7473474aeb0d58bef",
     "hashes": {
+      "adguard-home": "sha256-SmWyOuFr9wDzUTniwQpfcxoyUw8tuDKr1WEr4lI7H58=",
+      "argo-cd": "sha256-39CkDzgIHUmRgrPst8tr+URWUqg2WRS544//w9Ln+Po=",
       "audiobookshelf": "sha256-SKU5wme4jjiY+OEn2s7wTmYlpemfjTNMOSqKplZoqOg=",
+      "authelia": "sha256-ppiTgrwKhiUkRFy040e9SAvMBAXBvMVkLkO2sjAADVE=",
+      "backrest": "sha256-YZbXAKuBeucuR7WAa/zhRRony5ZU2aUZev9GXrVsQI4=",
+      "blocky": "sha256-zjv6ZjBvuFjadpV1Os8Rj32ydGngGJxfttmjI1mcS80=",
+      "cert-manager": "sha256-EWYmz5k5oTnCgCBVA52sZV4M02myAP3RiLH+ec71SS8=",
+      "cilium": "sha256-u+1bF780jTHxkbGaCwWqHE/z2X7/4IRxR3SQvo7snAI=",
+      "cloudflare": "sha256-jRiABG7SI/+0ymYNT1LP+YbW2zEOJdh82C7M0CS0YfU=",
+      "coreos": "sha256-RL66EyXtZNMgc/8CzO4aCFGf5CR52PsvZaymbAWSUt0=",
+      "flux-cd": "sha256-rosRMHG+ZbA9UhOSw2S/e4mK5nxXPA08AmQ8BIs0GWs=",
       "forgejo": "sha256-rFqblD/6KwswWk6iHdi3VkyKjswI0uPWEnT35hlz56U=",
+      "grafana": "sha256-jzKJcHPuk1lKsjOUgu8hyjdnBEBV2oniuvkGbSVZLfc=",
+      "haproxy": "sha256-7HH1smskiuR1ny1VhvVOtiV5BoNSUgJN4TMPnyPOZlw=",
       "home-assistant": "sha256-FGs2a4wJUCdCAlxLyk4Cno5KGyd9uDfVmiO5OUDr4OA=",
       "immich": "sha256-pdSkOJnmP/x+lyRgNPf2PN/cQQqoA8VxPVRSkGAcTYk=",
       "jellyfin": "sha256-f1PPCD27MRnsjFrL2AScUDMidhfkYVQPcFkawQkSQwY=",
+      "kubernetes": "sha256-yzVMlLpCtCAd1cHaRjI98vmMwwsSSg4oCnjVs7UIAYw=",
+      "longhorn": "sha256-dAlnNcDtaAayPqekJIx7CRdLUc7/gSf1/xcCFj977C4=",
+      "metallb": "sha256-mMxUtguyVqBCjw9JQqLNK+ZNBKyR/+qE2/uMdp3sjLs=",
       "navidrome": "sha256-zYkRWBwRc8Bpba2usC+bsusf87a99cZMSbkPfLcCdM8=",
       "nextcloud": "sha256-iSQEwMfHTLItbHKOln/PXLaA99ND2xzf75IYbUTM5tM=",
+      "pi-hole": "sha256-RJRONKcheXwycc/GsV3/gc1vu/ZsfJbaU6NO05vgbqU=",
+      "rclone": "sha256-insNGUX+gdI8oBK/I7lCGphcz7uTQEMH716UT29bHYw=",
       "signal": "sha256-Q3/7qpqfesV55A0mfgpV+D5m7vtxaztKBaKrcM5/1Oc=",
+      "step-ca": "sha256-5ZV94vMLnuRdfDoKT8UcvmD6bCTTqMt41ouzSxnM2qs=",
+      "technitium": "sha256-4M6MYjYns2/IP4V4JGqAM+45jYjN2rVQp1yxhYiA7yI=",
       "telegram": "sha256-Ke35z+LUyA6wrNCHMS6qu6j3tMFKRlHMqrUcNbO7YIw=",
+      "traefik": "sha256-LF9jPrUy4CFHoS8OiXEiISn1KhnX8p1TVP2+9KAO0Mc=",
       "uptime-kuma": "sha256-88qoqLrCU6d/oq5+e8mwYrVaAGq9eHsRFTNxQVLsdEw=",
-      "vaultwarden": "sha256-r6OvcjtN5/UC0syWI1KEKly0ECa7WUCp+XDLUnG5Rys="
+      "vaultwarden": "sha256-r6OvcjtN5/UC0syWI1KEKly0ECa7WUCp+XDLUnG5Rys=",
+      "wireguard": "sha256-kAwOlsgNCvsBD6SQy3lN52GznM4mQ3sfNaE2Qc/rfIk="
     }
   },
   "images": {
@@ -141,6 +162,10 @@
     "sha256:0a546b98a8dd47735456ab389983675ee363d68127e334937a9fceeea10da5e7": {
       "hash": "sha256-1trFiWWuxTlxiIyAH3h6tm+1qTDyI9Eu9oPwQnneHcU=",
       "image": "quay.io/thanos/thanos:v0.42.5"
+    },
+    "sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09": {
+      "hash": "sha256-EYkgfZfsCE7n4wrDRuRhMSVKsuaVc7frzsy9qELy6Og=",
+      "image": "docker.io/library/traefik:v3.8.3"
     },
     "sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7": {
       "hash": "sha256-/gXMQsk4X+gl1dwb5i1taFVkTsYk9m2dq2tGU7Lg4I4=",
@@ -290,10 +315,6 @@
       "hash": "sha256-VkarSD8v+K37yTBvMcwDjUq6+h11am/Y4AY6LQP5v8k=",
       "image": "docker.io/longhornio/csi-resizer:v2.3.1-20261210"
     },
-    "sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968": {
-      "hash": "sha256-r0qlQkaor0ANCK2ndbtqoRtd+S9VTpATWYL+0EQjU7w=",
-      "image": "docker.io/library/traefik:v3.8.2"
-    },
     "sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba": {
       "hash": "sha256-Ldo+QU+oVxu4bqiCsYNQI5ZqFWzgvC3vRzyGel7P/Aw=",
       "image": "quay.io/prometheus/prometheus:v3.16.0-distroless"
@@ -345,6 +366,10 @@
     "sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca": {
       "hash": "sha256-cyYTl30sCmplEZzoKLKAGoWT2YR0finhJ7z6rmQ3cgg=",
       "image": "quay.io/jetstack/cert-manager-cainjector:v1.22.0"
+    },
+    "sha256:c1e5f0147f4cb51ccb05bb30b62a1269cc1bd48a6274792d3b38a77ab274dfd2": {
+      "hash": "sha256-JmvhCwhswmQbsSXCw+WkYP8GQWMGsORS3Fes5OY2PZQ=",
+      "image": "ghcr.io/home-assistant/home-assistant:2026.4.4"
     },
     "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048": {
       "hash": "sha256-iSdanhT/Ik+drO7EdhFTv2qQSQwj56ra0abIStVDIio=",
@@ -1788,9 +1813,9 @@
   },
   "releases": {
     "gateway-api": {
-      "hash": "sha256-TiYCxMvhr7w5TYb0rGUi4aUmOwETO7oeQKbRpUnnU6E=",
-      "url": "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml",
-      "version": "1.7.0"
+      "hash": "sha256-z56iodU67Gi6zGzEeYXN2BQ7b7IX725pRGk1Vay2f1Q=",
+      "url": "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml",
+      "version": "1.7.1"
     }
   },
   "vmTests": {
@@ -1811,7 +1836,7 @@
       "frr-k8s": "quay.io/metallb/frr-k8s:v0.0.27@sha256:de862b74a3a314eb76c8fb4cabc9d2c55cca51002cd022704c32df717f9366b7",
       "oauth2-proxy": "quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048",
       "speaker": "quay.io/metallb/speaker:v0.16.2@sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231",
-      "traefik": "docker.io/library/traefik:v3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968",
+      "traefik": "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab"
     },
     "vm-bootstrap": {
@@ -1850,7 +1875,7 @@
       "redis": "ecr-public.aws.com/docker/library/redis:8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763",
       "speaker": "quay.io/metallb/speaker:v0.16.2@sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231",
       "support-bundle-kit": "docker.io/longhornio/support-bundle-kit:v1.1.5@sha256:7a90628ce7191712f25e728c76e5d7bc3850a7712d846ec2e192c689e771f809",
-      "traefik": "docker.io/library/traefik:v3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968",
+      "traefik": "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
       "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"
     },
@@ -1862,6 +1887,12 @@
     },
     "vm-catalog-forgejo": {
       "forgejo": "code.forgejo.org/forgejo/forgejo:15.0.1-rootless@sha256:4f4d168b4e792d0f73e5f4da0548f3b54b9c9d03fb85f277c97eb985cb9a290a",
+      "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
+      "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
+    },
+    "vm-catalog-home-assistant": {
+      "alpine": "docker.io/library/alpine:3.22@sha256:2e0b81d60597f449baa56dc25d355367869d2dca4cd57e866f1e2b52af3eb55f",
+      "home-assistant": "ghcr.io/home-assistant/home-assistant:2026.4.4@sha256:c1e5f0147f4cb51ccb05bb30b62a1269cc1bd48a6274792d3b38a77ab274dfd2",
       "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
       "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd"
     },
@@ -1908,7 +1939,7 @@
       "ksops": "docker.io/viaductoss/ksops:v4.5.1@sha256:4def9fdd4e2f850265740ebe9592c5455d19b76891e88e602df8b52d74b95334",
       "operator-generic": "quay.io/cilium/operator-generic:v1.20.6@sha256:f921e4fa5085f5b9f4d58778e41abe523c67ddc06903968c28554506fb37ad6c",
       "redis": "ecr-public.aws.com/docker/library/redis:8.6.4-alpine@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763",
-      "traefik": "docker.io/library/traefik:v3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968",
+      "traefik": "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab"
     },
     "vm-cluster": {
@@ -1927,7 +1958,7 @@
       "cert-manager-startupapicheck": "quay.io/jetstack/cert-manager-startupapicheck:v1.22.0@sha256:311055fc234654f6a1fa2d2ab3056e4e50c78bd5bad8874122da53ff19cb151b",
       "cert-manager-webhook": "quay.io/jetstack/cert-manager-webhook:v1.22.0@sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b",
       "httpd": "docker.io/library/httpd:2.4.72-alpine@sha256:5f1037c652aeef1cba075073b478cccb3427c3926acf939f838f3eba33425b34",
-      "traefik": "docker.io/library/traefik:v3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968",
+      "traefik": "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
       "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"
     },
@@ -1940,7 +1971,7 @@
       "cert-manager-controller": "quay.io/jetstack/cert-manager-controller:v1.22.0@sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802",
       "cert-manager-startupapicheck": "quay.io/jetstack/cert-manager-startupapicheck:v1.22.0@sha256:311055fc234654f6a1fa2d2ab3056e4e50c78bd5bad8874122da53ff19cb151b",
       "cert-manager-webhook": "quay.io/jetstack/cert-manager-webhook:v1.22.0@sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b",
-      "traefik": "docker.io/library/traefik:v3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968",
+      "traefik": "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
       "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"
     },
@@ -1954,7 +1985,7 @@
       "cert-manager-webhook": "quay.io/jetstack/cert-manager-webhook:v1.22.0@sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b",
       "curl-jq": "docker.io/badouralix/curl-jq:latest@sha256:7f3c18b2a7d72e8f6f89d5395f171d37a83d6015b6de718e5f4c5396305981b7",
       "dns-server": "docker.io/technitium/dns-server:14.3.0@sha256:322b236403ca25028032f28736e2270a860527b030b162c9f82451c6494c4698",
-      "traefik": "docker.io/library/traefik:v3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968",
+      "traefik": "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
       "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"
     },
@@ -1986,7 +2017,7 @@
       "source-controller": "ghcr.io/fluxcd/source-controller:v1.10.1@sha256:611b6bca3eae95bcff471414d1fb14a4ab83d7f14e609cccef2bd389c121f37e",
       "speaker": "quay.io/metallb/speaker:v0.16.2@sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231",
       "support-bundle-kit": "docker.io/longhornio/support-bundle-kit:v1.1.5@sha256:7a90628ce7191712f25e728c76e5d7bc3850a7712d846ec2e192c689e771f809",
-      "traefik": "docker.io/library/traefik:v3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968",
+      "traefik": "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
       "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"
     },
@@ -2002,7 +2033,7 @@
       "frr-k8s": "quay.io/metallb/frr-k8s:v0.0.27@sha256:de862b74a3a314eb76c8fb4cabc9d2c55cca51002cd022704c32df717f9366b7",
       "haproxy": "docker.io/library/haproxy:3.5-alpine@sha256:41d4b184a81d499ecd2fbb5cd3e268a7c93d7c0a4398c26133e1efada4766cd4",
       "speaker": "quay.io/metallb/speaker:v0.16.2@sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231",
-      "traefik": "docker.io/library/traefik:v3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968",
+      "traefik": "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab"
     },
     "vm-ha": {
@@ -2064,7 +2095,7 @@
       "frr-k8s": "quay.io/metallb/frr-k8s:v0.0.27@sha256:de862b74a3a314eb76c8fb4cabc9d2c55cca51002cd022704c32df717f9366b7",
       "snapshot-controller": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290",
       "speaker": "quay.io/metallb/speaker:v0.16.2@sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231",
-      "traefik": "docker.io/library/traefik:v3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968",
+      "traefik": "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
       "volsync": "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab"
     },
@@ -2078,7 +2109,7 @@
       "cert-manager-webhook": "quay.io/jetstack/cert-manager-webhook:v1.22.0@sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b",
       "external-dns": "registry.k8s.io/external-dns/external-dns:v0.24.0@sha256:a80a146d2540fa138565e404f0625157271071a06093021f27ae19d8316d10f9",
       "pihole": "docker.io/pihole/pihole:2026.12.0@sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026",
-      "traefik": "docker.io/library/traefik:v3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968",
+      "traefik": "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
       "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"
     },
@@ -2106,7 +2137,7 @@
       "frr": "quay.io/frrouting/frr:10.6.2@sha256:89e5e1ec8b17c5dffaf57dbac58a29ebeb3731a84e5bc09dad1662adff2ba7f5",
       "frr-k8s": "quay.io/metallb/frr-k8s:v0.0.27@sha256:de862b74a3a314eb76c8fb4cabc9d2c55cca51002cd022704c32df717f9366b7",
       "speaker": "quay.io/metallb/speaker:v0.16.2@sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231",
-      "traefik": "docker.io/library/traefik:v3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968",
+      "traefik": "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab",
       "wireguard": "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90"
     },
@@ -2116,7 +2147,7 @@
       "frr-k8s": "quay.io/metallb/frr-k8s:v0.0.27@sha256:de862b74a3a314eb76c8fb4cabc9d2c55cca51002cd022704c32df717f9366b7",
       "gatus": "ghcr.io/twin/gatus:v5.38.0@sha256:085ed63da963728965d00a3c78aa6167e3bf135218485b893201758e079e8415",
       "speaker": "quay.io/metallb/speaker:v0.16.2@sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231",
-      "traefik": "docker.io/library/traefik:v3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968",
+      "traefik": "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09",
       "whoami": "docker.io/traefik/whoami:v1.11.0@sha256:200689790a0a0ea48ca45992e0450bc26ccab5307375b41c84dfc4f2475937ab"
     }
   }

@@ -698,6 +698,11 @@ let
         pod = {
           runtimeClassName = oci.runtimeClass;
           terminationGracePeriodSeconds = 60;
+          # Its own user namespace (Kubernetes user namespaces, beta and on
+          # by default since 1.33): CAP_SYS_ADMIN below then only ever
+          # applies inside it, mapped to an unprivileged range on the node,
+          # never the node's own root (lib/catalog/oci.nix).
+          hostUsers = false;
         };
         container = {
           tty = true;
@@ -705,6 +710,21 @@ let
           # the configuration that builds it, the pod says so
           # (ErrImageNeverPull), not "repository does not exist".
           imagePullPolicy = "Never";
+          # A unit with a non-root User= (nixpkgs' own hardening presets:
+          # most of them) and any one of several common hardening settings
+          # together (ProtectHostname, RestrictNamespaces, PrivateDevices,
+          # ...: systemd's own context_has_seccomp) makes systemd try to
+          # *keep* CAP_SYS_ADMIN and CAP_SETPCAP across the UID change, to
+          # re-apply its seccomp filter once it's dropped root (exec-invoke.c);
+          # without them (nothing here adds any capability back yet: oci.nix's
+          # own refused list and its PrivateUsers override both still assume
+          # none are needed) the unit never starts ("Failed to keep
+          # CAP_SYS_ADMIN", exit 217/USER) - found testing Immich's NixOS
+          # image, the first nixosImage entry any test has ever put through a
+          # runtime switch. CAP_SETPCAP is already in the pod's default set;
+          # CAP_SYS_ADMIN isn't - given back only inside the pod's own user
+          # namespace (hostUsers above), not the node's.
+          securityContext.capabilities.add = [ "SYS_ADMIN" ];
         }
         // lib.optionalAttrs (health != null) {
           # Its first start (a setup, a migration) may take minutes.

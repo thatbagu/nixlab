@@ -97,7 +97,7 @@ With `statusPage.enable = true;`, Gatus runs on the gateway's node at `https://s
 ## What's not there (yet)
 
 The platform's Kubernetes layers don't run, and have no native replacement yet:
-- [single sign-on](./glossary.md#sso);
+- **Dex**, and catalog apps' own single sign-on (`apps.<name>.sso`): both need Kubernetes. [Authelia](./sso.md#authelia) runs natively, and a login in front of your own app (`auth = true`) works on either runtime; see the [full comparison](./choices.md#kubernetes-or-not);
 - Grafana and the Kubernetes-specific alerts (backups, certificates, Longhorn);
 - ExternalDNS (public DNS records for apps; DDNS above covers the VPN's).
 
@@ -107,4 +107,4 @@ This is new and experimental. It's tested in VMs, but not yet on real labs: `vm-
 
 ## Switching back
 
-Turn `kubernetes.enable` back on and the nodes run k3s again on the next deploy. Native apps keep running natively, now routed by the Kubernetes gateway. To run one on Kubernetes, set its `runtime = "kubernetes"` (its data doesn't move along yet: restore it from its backup).
+Turn `kubernetes.enable` back on and the nodes run k3s again on the next deploy. Native apps keep running natively, now routed by the Kubernetes gateway. To run one on Kubernetes, set its `runtime = "kubernetes"`: with per-app backups on, its data moves along automatically, the same way as on a running cluster (see [Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)).

@@ -1,0 +1,7 @@
+kind: New
+body: |-
+  **Audiobookshelf in the catalog** (`apps.audiobookshelf.enable = true`): your
+  audiobook and podcast server, natively (nixpkgs' module) or on Kubernetes
+  (its official image directly: no maintained Helm chart exists). Its root
+  account is made at its first start; with single sign-on, its own OpenID
+  Connect login is wired up through its auth settings API.

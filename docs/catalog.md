@@ -2,7 +2,70 @@
      Regenerate: nix build .#checks.x86_64-linux.catalog-reference -o result && cp result docs/catalog.md -->
 # App Catalog
 
-Popular self-hosted apps, each turned on with one line in `vars.nix`:
+Popular self-hosted apps, each turned on with one line in `vars.nix`. Pi-hole and the other ad-blocking DNS servers aren't here: every lab runs one as part of the core ([DNS provider](./choices.md#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server)).
+
+## Built In
+
+Every lab runs these already: a swappable provider of a core service (its own setting, and the alternatives), or a fixed platform service, turned on by its own switch. See [Choosing the Core](./choices.md) for the trade-offs.
+
+
+### DNS
+
+| Part | What it is | How it's chosen |
+|---|---|---|
+| [AdGuard Home](https://adguard.com/en/adguard-home/overview.html) | Network-wide DNS and ad blocking with a web UI and query log, declarative (every setting from the render). | dns.provider = "adguard"; Alternatives: Blocky, Pi-hole, Technitium DNS Server. |
+| [Blocky](https://0xerr0r.github.io/blocky/) | A lightweight, stateless DNS proxy that blocks ads; no UI, no volume, every name from the render. | dns.provider = "blocky"; Alternatives: AdGuard Home, Pi-hole, Technitium DNS Server. |
+| [Pi-hole](https://pi-hole.net/) | Network-wide DNS and ad blocking with a web UI and query log; the lab's default DNS server. | dns.provider = "pihole"; Alternatives: AdGuard Home, Blocky, Technitium DNS Server. |
+| [Technitium DNS Server](https://technitium.com/dns/) | A DNS server with a web UI and query log, configured entirely through its own HTTP API. | dns.provider = "technitium"; Alternatives: AdGuard Home, Blocky, Pi-hole. |
+
+### Gateway
+
+| Part | What it is | How it's chosen |
+|---|---|---|
+| [Cilium](https://cilium.io/) | Serves the Kubernetes Gateway API with its own eBPF-based gateway instead of Traefik. | ingress.implementation = "cilium"; Alternatives: Traefik. |
+| [Traefik](https://traefik.io/traefik/) | Serves the Kubernetes Gateway API: HTTPRoutes, certificates and the lan allow-list, as a middleware. | ingress.implementation = "traefik"; Alternatives: Cilium. |
+
+### GitOps
+
+| Part | What it is | How it's chosen |
+|---|---|---|
+| [Argo CD](https://argo-cd.readthedocs.io/) | Deploys everything from Git with a web UI: sync status, diffs, and a manual or automatic apply. | gitops.engine = "argocd"; Alternatives: Flux. |
+| [Flux](https://fluxcd.io/) | Deploys everything from Git, lighter than Argo CD, with no web UI of its own. | gitops.engine = "flux"; Alternatives: Argo CD. |
+
+### Network
+
+| Part | What it is | How it's chosen |
+|---|---|---|
+| [Cilium](https://cilium.io/) | eBPF pod network: replaces kube-proxy, enforces network policy, and gives services their own addresses. | network.stack = "cilium"; Alternatives: flannel + MetalLB. |
+| [flannel + MetalLB](https://github.com/flannel-io/flannel) | k3s' built-in pod network (VXLAN), with MetalLB giving services fixed LAN addresses. | network.stack = "flannel"; Alternatives: Cilium. |
+
+### Platform
+
+| Part | What it is | How it's chosen |
+|---|---|---|
+| [Per-app backups](https://volsync.readthedocs.io/) | Each app's own volumes, with restic, to S3: what carries data between runtimes. | Turned on with `backups.apps.enable`. |
+| [Volume backups](https://rclone.org/) | Longhorn's volume backups, to S3 or NFS, nightly. | Turned on with `backups.enable`. |
+| [Internal CA](https://cert-manager.io/docs/configuration/selfsigned/) | Downloads the internal CA's certificate, when it's in use. | Turned on with `certManager.caPage.enable (only without cloudflare.enable)`. |
+| [cert-manager](https://cert-manager.io/) | Certificates for every route: Let's Encrypt (DNS-01), or the internal CA. | Turned on with `certManager.enable`. |
+| [Dynamic DNS](https://www.cloudflare.com/) | Keeps Cloudflare's DNS records at your public IP, for public apps and the VPN's endpoint. | Turned on with `cloudflare.enable && cloudflare.ddns.enable`. |
+| [Edge proxy](https://www.haproxy.org/) | The edge proxy: SNI routing in front of the gateway, by raw TCP. | Turned on with `edge.enable`. |
+| [ExternalDNS](https://github.com/kubernetes-sigs/external-dns) | Publishes routed names to Pi-hole and Cloudflare at the address Kubernetes gives the gateway. | Turned on with `pihole.enable with dns.provider = "pihole" (to Pi-hole), cloudflare.enable (to Cloudflare)`. |
+| [Longhorn](https://longhorn.io/) | Replicated storage for every volume: a node dies, the volume is still there. | Turned on with `longhorn.enable`. |
+| [MetalLB](https://metallb.io/) | Gives services (the gateway, Pi-hole, the VPN) a fixed LAN address, announced by L2. | Turned on with `metallb.enable`. |
+| [Monitoring](https://grafana.com/) | Prometheus and Alertmanager on Kubernetes: the light flavor, or full (with Grafana). | Turned on with `monitoring.enable`. |
+| [VPN](https://www.wireguard.com/) | WireGuard: your own VPN, per-user and per-group access, and single sign-on's Dex. | Turned on with `vpn.enable`. |
+
+### Single sign-on
+
+| Part | What it is | How it's chosen |
+|---|---|---|
+| [Authelia](https://www.authelia.com/) | Your own password and a second factor (TOTP or passkeys) for single sign-on, on Kubernetes or natively. | sso.provider = "authelia"; Alternatives: Dex. |
+| [Dex](https://dexidp.io/) | Zero-click single sign-on over the VPN: vouches for a connected VPN user by address, no password of its own. | sso.provider = "dex"; Alternatives: Authelia. |
+
+
+## Catalog Apps
+
+Each is turned on like this:
 
 ```nix
 apps.jellyfin.enable = true;
@@ -126,9 +189,9 @@ Each app's data is its volumes: on Kubernetes each one is the claim `<app>-<volu
 |---|---|---|---|---|---|
 | audiobookshelf | `data` (5Gi) | `/var/lib/audiobookshelf` | `/data` |  | yes |
 | forgejo | `var-lib-forgejo` (10Gi) | `/var/lib/forgejo` | `/data` | claims: `var-lib-forgejo` → `persistence.claimName`; `var-lib-forgejo` owned by `1000:1000` on Kubernetes | yes |
-| home-assistant | `var-lib-hass` (5Gi) | `/var/lib/hass` | `/config` |  | yes |
-| immich | `var-cache-immich` (10Gi, not backed up) | `/var/cache/immich` | `/var/cache/immich` | claims: `var-lib-immich` → `immich.persistence.library.existingClaim` | yes |
-|  | `var-lib-immich` (100Gi) | `/var/lib/immich` | `/data` |  |  |
+| home-assistant | `var-lib-hass` (5Gi) | `/var/lib/hass` | `/config` | `var-lib-hass` owned by `0:0` on Kubernetes | yes |
+| immich | `var-cache-immich` (10Gi, not backed up) | `/var/cache/immich` | `/var/cache/immich` | claims: `var-lib-immich` → `immich.persistence.library.existingClaim`; `var-lib-immich` owned by `10000:10000` on Kubernetes | yes |
+|  | `var-lib-immich` (100Gi) | `/var/lib/immich` | `/var/lib/immich` |  |  |
 |  | `var-lib-postgresql` (10Gi) | `/var/lib/postgresql` | `/var/lib/postgresql` |  |  |
 | jellyfin | `cache` (2Gi, not backed up) | `/var/cache/jellyfin` | `/cache` |  | yes |
 |  | `var-lib-jellyfin` (10Gi) | `/var/lib/jellyfin` | `/config` |  |  |
