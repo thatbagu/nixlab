@@ -33,12 +33,12 @@ flowchart LR
 
 - **[Apps](./glossary.md#app) on Kubernetes** change within a few minutes of a push: CI turns your Nix into Kubernetes manifests, and Argo CD in the cluster applies them. If you change something by hand in the cluster, it's put back.
 - **Native apps** have no separate path: an app is part of a node's own configuration, so it moves at the machine's own pace, below. See [Without Kubernetes](./without-kubernetes.md).
-- **Machines** (the operating system, and every native app) rebuild themselves from `main`. By default that's every night (`autoUpgrade.mode = "nightly"`). With `autoUpgrade.mode = "continuous"`, [comin](https://github.com/nlewo/comin) deploys each new commit within about a minute. Either way, nodes go one at a time, masters first, so the lab stays up. See [Staying Up to Date](./updates-basics.md).
+- **Machines** (the operating system, and every native app) rebuild themselves from `main`. By default that's every night (`autoUpgrade.mode = "nightly"`). With `autoUpgrade.mode = "continuous"`, [comin](./glossary.md#comin) deploys each new commit within about a minute. Either way, nodes go one at a time, masters first, so the lab stays up. See [Staying Up to Date](./updates-basics.md).
 - **Mistakes are caught before they deploy.** A typo in `vars.nix` or a broken app fails CI, with a message saying what's wrong.
 
 ### Why it works this way
 
-- **The rendered branch is a reviewable diff of exactly what deploys.** It's plain Kubernetes YAML, generated from your Nix, so `git log` on it shows exactly what changed. To undo a change, `git revert` its commit on `main` and push: CI re-renders, and Argo CD rolls the app back.
+- **The [rendered branch](./glossary.md#rendered-branch) is a reviewable diff of exactly what deploys.** It's plain Kubernetes YAML, generated from your Nix, so `git log` on it shows exactly what changed. To undo a change, `git revert` its commit on `main` and push: CI re-renders, and Argo CD rolls the app back.
 - **CI exists so a typo never reaches a machine.** Every machine and app is built in full before anything ships: a broken `vars.nix` fails the push, not a node's boot.
 - **Argo CD (or Flux) exists so a change made by hand gets put back.** Editing a resource with `kubectl` works until the next sync, which reverts it to what's in git. Git stays the only source of truth, the same reason Compose or a hand-written flake drifts and this doesn't.
 - **Nodes pull `main` one at a time, masters first, so the lab stays up.** A commit that passes CI but fails at runtime only ever takes down the node currently updating; a node waits for the one before it to be healthy (`autoUpgrade.waitMinutes`) before it goes.
@@ -62,7 +62,7 @@ flowchart LR
 | Argo CD sync | the app keeps its last good state; Argo CD retries | the Argo CD UI marks the app `OutOfSync` or `Degraded`; `ArgoAppDegraded`/`ArgoAppOutOfSync` with monitoring on |
 | A node's rebuild | it stays on its last good system; nightly deploys try again the next night, continuous ones keep retrying | `nixlab status`; `NixlabUpgradeFailed`, `NixlabUpgradeSkipped` with monitoring on |
 
-> **The full picture:** every object nixidy renders, and how Argo CD's and Flux's defaults are set: [Architecture: Kubernetes deployment (GitOps)](./architecture.md#kubernetes-deployment-gitops).
+> **The full picture:** every object [nixidy](./glossary.md#nixidy) renders, and how Argo CD's and Flux's defaults are set: [Architecture: Kubernetes deployment (GitOps)](./architecture.md#kubernetes-deployment-gitops).
 
 ## Every boot starts clean
 

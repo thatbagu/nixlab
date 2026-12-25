@@ -22,6 +22,14 @@ The file that describes one app for the catalog: how it runs natively, how it ru
 
 A Helm chart: a versioned package of Kubernetes resources for one piece of software, usually published by the project itself. nixlab pins the charts it uses in `pins/default.nix`. See [Platform Services](./services.md).
 
+### Colmena
+
+A tool that deploys NixOS systems to machines over SSH, without Kubernetes. `mkNixlab` builds a Colmena "hive" from `vars.nodes`, and `node.tags` becomes its groups: `colmena apply --on @master` (in `nix develop`) deploys your working tree to every node tagged `master`, without pushing it. See [nixlab and your repo](./architecture.md#nixlab-and-your-repo).
+
+### comin
+
+The service that deploys [native](#native) nodes continuously: with `autoUpgrade.mode = "continuous"`, it checks `main` every `pollSeconds` and deploys each new commit within about a minute, instead of waiting for the night. `journalctl -u comin` shows each fetch and deploy. See [Staying Up to Date](./updates-basics.md).
+
 ### Contract
 
 The parts of running an app on Kubernetes that nixlab's platform sets for you, so a catalog entry's Kubernetes side doesn't have to: the route, who can reach it, the login, the volumes and their backups. See [Writing a Catalog Entry](./catalog-entries.md).
@@ -29,6 +37,10 @@ The parts of running an app on Kubernetes that nixlab's platform sets for you, s
 ### Core service
 
 A [platform service](#platform-service) that also runs natively, not only on Kubernetes, so it works whether or not you use Kubernetes: DNS, the gateway, the VPN, monitoring and the status page. See [Core services behind one interface](./architecture.md#core-services-behind-one-interface).
+
+### Deployment
+
+A Kubernetes resource that keeps a set number of a [pod](#pod) running, and rolls out changes to it without downtime. nixlab's VPN and its webApps each run as one. See [Core services behind one interface](./architecture.md#core-services-behind-one-interface).
 
 ### Exposure
 
@@ -62,9 +74,17 @@ Your whole deployment: one or more machines, the apps on them, and the settings 
 
 The storage system nixlab uses on a cluster of several machines: it keeps a copy of each app's data on more than one machine, so a machine failing doesn't lose it. One machine (profile `"single"`) uses plain local storage instead. See [Platform Services](./services.md).
 
+### Namespace
+
+A Kubernetes boundary that groups an app's resources and isolates it from the rest: a NetworkPolicy lets in only the gateway, the apps it's allowed to reach, and whatever else it declares. See [Security model](./architecture.md#security-model).
+
 ### Native
 
 Running directly on a machine's NixOS, with no Kubernetes involved, as a systemd service or a Podman container. See [Without Kubernetes](./without-kubernetes.md).
+
+### nixidy
+
+The library nixlab describes Kubernetes resources with: a file under `modules/k8s/platform/` or `apps/` is a nixidy module, and its `applications` become the [rendered branch](#rendered-branch)'s manifests, checked against the Kubernetes schemas as they render. See [Kubernetes deployment (GitOps)](./architecture.md#kubernetes-deployment-gitops).
 
 ### NixOS image
 
@@ -82,6 +102,10 @@ One machine in your lab. A **master** (also: master node) runs the cluster's con
 
 Anything nixlab deploys on Kubernetes to run the platform itself, such as MetalLB, Longhorn, cert-manager or Argo CD. See [Platform Services](./services.md).
 
+### Pod
+
+The smallest thing Kubernetes runs: one or more containers sharing a network and storage, usually kept alive by a [Deployment](#deployment). nixlab's VPN, and each webApp, run as one. See [Core services behind one interface](./architecture.md#core-services-behind-one-interface).
+
 ### Provider
 
 nixlab's word for "which implementation of this": `dns.provider` picks the lab's DNS server (Pi-hole, Blocky, AdGuard Home or Technitium), and single sign-on has its own identity provider. See [Choosing the Core](./choices.md).
@@ -89,6 +113,10 @@ nixlab's word for "which implementation of this": `dns.provider` picks the lab's
 ### Render
 
 Turning your `vars.nix` and `apps/` into the Kubernetes manifests the cluster actually runs. CI's **Render k8s manifests** workflow does this on every push, into `renderedBranch`, which Argo CD or Flux deploys from. See [What happens when you push](./how-it-works.md#what-happens-when-you-push).
+
+### Rendered branch
+
+The git branch CI [renders](#render) your Kubernetes manifests into on every push, never edited by hand. Argo CD (or Flux) deploys from it, and `git log` on it shows exactly what changed. See [What happens when you push](./how-it-works.md#what-happens-when-you-push).
 
 ### Runtime
 
