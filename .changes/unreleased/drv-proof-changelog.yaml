@@ -1,0 +1,7 @@
+kind: Under the hood
+body: |-
+  **`drv-proof` no longer fails every pure-move pull request on
+  `changelog-merge`:** that check reads `.changes/`, which each pull
+  request's own changie fragment changes, so it's now marked whole-tree
+  (`testLib.markWholeTree`) like the other checks that read the repository's
+  tree, and `tests/unit/drv-proof-allowlist.nix` proves it stays that way.

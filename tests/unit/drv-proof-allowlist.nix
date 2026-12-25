@@ -5,9 +5,9 @@
 # markWholeTree itself always sets the flag, so any check built through it
 # is automatically covered (detecting from a derivation's own inputs
 # whether it actually read the repo root isn't cheap at eval time); this
-# only has to prove today's seven whole-tree checks (repo.nix's four,
-# pins.nix's pins, scaffold.nix's scaffold, tools.nix's tool-library-root)
-# are still built that way.
+# only has to prove today's eight whole-tree checks (repo.nix's four,
+# pins.nix's pins, scaffold.nix's scaffold, tools.nix's tool-library-root,
+# changelog.nix's changelog-merge) are still built that way.
 {
   callTest,
   lib,
@@ -26,6 +26,7 @@ let
   pinsChecks = callTest ./pins.nix { };
   scaffoldChecks = callTest ./scaffold.nix { };
   toolsChecks = callTest ./tools.nix { };
+  changelogChecks = callTest ./changelog.nix { };
   wholeTree = {
     inherit (repoChecks)
       formatting
@@ -36,6 +37,7 @@ let
     inherit (pinsChecks) pins;
     inherit (scaffoldChecks) scaffold;
     inherit (toolsChecks) tool-library-root;
+    inherit (changelogChecks) changelog-merge;
   };
   unmarked = lib.attrNames (lib.filterAttrs (_: c: !(c.wholeTree or false)) wholeTree);
 in
