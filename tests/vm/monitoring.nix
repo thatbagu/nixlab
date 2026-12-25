@@ -25,18 +25,22 @@ let
   preloaded = builtins.attrValues images.${if light then "vm-monitoring" else "vm-monitoring-full"};
   ns = "monitoring";
   k = "k3s kubectl -n ${ns}";
-  # Where Prometheus and Alertmanager run in each flavor.
+  # The pod each flavor's Alertmanager runs in: only for `logs`, which needs
+  # no shell inside the container.
   amTarget =
     if light then
       "prometheus-alertmanager-0 -c alertmanager"
     else
       "alertmanager-kube-prometheus-stack-alertmanager-0 -c alertmanager";
-  # Prometheus' API through the Kubernetes API's service proxy: its image
-  # may have no shell or wget (distroless, from kube-prometheus-stack 94).
+  # Prometheus' and Alertmanager's APIs through the Kubernetes API's service
+  # proxy: their images may have no shell, wget or amtool (distroless;
+  # Alertmanager's default since kube-prometheus-stack 96).
   promService = if light then "prometheus-server:80" else "kube-prometheus-stack-prometheus:9090";
+  amServiceName = if light then "prometheus-alertmanager" else "kube-prometheus-stack-alertmanager";
+  amService = "${amServiceName}:9093";
   prom =
     path: "k3s kubectl get --raw '/api/v1/namespaces/${ns}/services/${promService}/proxy${path}'";
-  am = cmd: "${k} exec ${amTarget} -- ${cmd}";
+  amGet = path: "k3s kubectl get --raw '/api/v1/namespaces/${ns}/services/${amService}/proxy${path}'";
   ruleGroups = [
     "nixlab.disks"
     "nixlab.backups"
@@ -176,12 +180,15 @@ mkVmTest {
 
     # Argo CD isn't part of this test.
     modules.k8s.bootstrap = false;
-    environment.systemPackages = [ pkgs.jq ];
+    environment.systemPackages = [
+      pkgs.jq
+      pkgs.curl
+    ];
   };
 
   onFailure = [
-    "${am "sh -c 'od -c /etc/alertmanager/secrets/alertmanager-notifications/deadmans-switch-url | head -3'"}"
-    "${am "amtool alert query --alertmanager.url=http://localhost:9093"}"
+    "${k} get secret alertmanager-notifications -o jsonpath='{.data.deadmans-switch-url}' | base64 -d | od -c | head -3"
+    "${amGet "/api/v2/alerts"} | jq -c '[.[] | {name: .labels.alertname, status: .status.state}]'"
     "${k} logs ${amTarget} --tail=60"
     "${k} logs deploy/echo --tail=40"
     "${prom "/api/v1/alerts"}"
@@ -304,7 +311,11 @@ mkVmTest {
       name = "an alert reaches the notification webhook";
       steps = [
         {
-          succeed = am "amtool alert add NixlabVmTest severity=warning --annotation=summary=test --alertmanager.url=http://localhost:9093";
+          desc = "inject a test alert via Alertmanager's own API: the API server's service proxy (used below) is GET-only, and the image has no shell or amtool to exec `amtool alert add` into, so this POSTs straight to the Service's cluster IP, as other VM tests reach in-cluster services";
+          succeed = ''
+            ip=$(${k} get svc ${amServiceName} -o jsonpath='{.spec.clusterIP}')
+            curl -sf -H 'Content-Type: application/json' -d '[{"labels":{"alertname":"NixlabVmTest","severity":"warning"},"annotations":{"summary":"test"}}]' "http://$ip:9093/api/v2/alerts"
+          '';
         }
         { waitUntil = "${k} logs deploy/echo | grep -c NixlabVmTest >/dev/null"; }
         {
@@ -313,7 +324,7 @@ mkVmTest {
         }
         {
           desc = "Alertmanager counts no failed webhook deliveries";
-          succeed = "${am "wget -qO- http://localhost:9093/metrics"} | awk '/^alertmanager_notifications_failed_total\\{.*integration=\"webhook\"/ {n += $2} END {exit n > 0}'";
+          succeed = "${amGet "/metrics"} | awk '/^alertmanager_notifications_failed_total\\{.*integration=\"webhook\"/ {n += $2} END {exit n > 0}'";
         }
       ];
     }

@@ -60,7 +60,7 @@
     };
     "prometheus-community/kube-prometheus-stack" = {
       repo = "https://prometheus-community.github.io/helm-charts/";
-      version = "94.7.1";
+      version = "96.9.5";
     };
     "prometheus-community/prometheus" = {
       repo = "https://prometheus-community.github.io/helm-charts/";
@@ -151,7 +151,7 @@
     gluetun = "docker.io/qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027";
     grafana = {
       from = "chart:prometheus-community/kube-prometheus-stack";
-      ref = "docker.io/grafana/grafana:13.4.0-distroless@sha256:c8375d4bd9cdcf5c1fb69c501ed108a775df732778a7e1926f8570ab2b64b88c";
+      ref = "docker.io/grafana/grafana:13.4.1-distroless@sha256:f7c88e29d25c4fa73c4fdce494830fa7141a7ade75d1afcb03df277590eddf4c";
     };
     haproxy = "docker.io/library/haproxy:3.5-alpine@sha256:41d4b184a81d499ecd2fbb5cd3e268a7c93d7c0a4398c26133e1efada4766cd4";
     home-assistant = "ghcr.io/home-assistant/home-assistant:2026.4.4@sha256:c1e5f0147f4cb51ccb05bb30b62a1269cc1bd48a6274792d3b38a77ab274dfd2";
@@ -181,11 +181,11 @@
     };
     jkroepke-kube-webhook-certgen = {
       from = "chart:prometheus-community/kube-prometheus-stack";
-      ref = "ghcr.io/jkroepke/kube-webhook-certgen:1.11.2@sha256:37829ee2ea964422ab07eaac6b33d81245918173e69f0db9396724f48895672d";
+      ref = "ghcr.io/jkroepke/kube-webhook-certgen:1.11.3@sha256:93ac24a189296873a8b30673649ed00da3d014d7009cb88dd817a99f84e45457";
     };
     kiwigrid-k8s-sidecar = {
       from = "chart:prometheus-community/kube-prometheus-stack";
-      ref = "quay.io/kiwigrid/k8s-sidecar:2.14.3@sha256:52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880";
+      ref = "quay.io/kiwigrid/k8s-sidecar:2.18.1@sha256:5ad9e6ff618ac86426de929a17837bdd049375601a74566b3fd22f1f9a6214da";
     };
     ksops = "docker.io/viaductoss/ksops:v4.5.1@sha256:4def9fdd4e2f850265740ebe9592c5455d19b76891e88e602df8b52d74b95334";
     kube-state-metrics = {
@@ -233,8 +233,12 @@
       ref = "quay.io/prometheus/prometheus:v3.17.0@sha256:6f3b8b7ead4fb2d146b89503b5d244ee51dfa58316badee0fabbbca78c141438";
     };
     prometheus-alertmanager = {
-      from = "chart:prometheus-community/kube-prometheus-stack";
+      from = "chart:prometheus-community/prometheus";
       ref = "quay.io/prometheus/alertmanager:v0.35.1@sha256:03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09";
+    };
+    prometheus-alertmanager-v0-35-1-distroless = {
+      from = "chart:prometheus-community/kube-prometheus-stack";
+      ref = "quay.io/prometheus/alertmanager:v0.35.1-distroless@sha256:5d57a25a99ac084a36319709404298a93cfe6f04b676724828457059aeb82983";
     };
     prometheus-node-exporter-v1-13-1 = {
       from = "chart:prometheus-community/prometheus";
@@ -246,15 +250,15 @@
     };
     prometheus-operator = {
       from = "chart:prometheus-community/kube-prometheus-stack";
-      ref = "quay.io/prometheus-operator/prometheus-operator:v0.95.2@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29";
+      ref = "quay.io/prometheus-operator/prometheus-operator:v0.96.0@sha256:a723905fc35f36f63aad2cfbf2487d284fc0f5250ab64995581798a4750aabb0";
     };
     prometheus-operator-prometheus-config-reloader = {
       from = "chart:prometheus-community/prometheus";
       ref = "quay.io/prometheus-operator/prometheus-config-reloader:v0.96.0@sha256:02d6d5a3370df886addab82bc6c117c7b103899964e886d919a12bdd3a775a2d";
     };
-    prometheus-v3-16-0-distroless = {
+    prometheus-v3-17-0-distroless = {
       from = "chart:prometheus-community/kube-prometheus-stack";
-      ref = "quay.io/prometheus/prometheus:v3.16.0-distroless@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba";
+      ref = "quay.io/prometheus/prometheus:v3.17.0-distroless@sha256:733d21052814f68f8d65a336342f7f6e946a9c0575cf5a61da8a5f81dec9dba7";
     };
     rclone = "docker.io/rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134";
     sig-storage-snapshot-controller = {
