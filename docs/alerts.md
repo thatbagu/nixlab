@@ -241,7 +241,7 @@ Which alerts your lab has follows its settings: each group below says where it's
 
 ## Storage
 
-`nixlab.storage` (in `modules/core/monitoring/rules.nix`), loaded on Kubernetes. Longhorn's volumes and disks (`longhorn.enable`) and its gated updates (`longhorn.autoUpdate`, [Longhorn upgrades](./services.md#longhorn-upgrades)), and a volume the render moves to another storage class.
+`nixlab.storage` (in `modules/core/monitoring/rules.nix`), loaded on Kubernetes. Longhorn's volumes and disks (`storage.enable`) and its gated updates (`storage.longhorn.autoUpdate`, [Longhorn upgrades](./services.md#longhorn-upgrades)), and a volume the render moves to another storage class.
 
 ### LonghornVolumeDegraded
 
@@ -273,7 +273,7 @@ Which alerts your lab has follows its settings: each group below says where it's
 - **For:** `15m`
 - **Fires when:** A volume is on another storage class than the render gives it, for 15 minutes.
 - **Message:** Volume &lt;pvc_namespace&gt;/&lt;pvc&gt; is on &lt;have&gt;, the render says &lt;want&gt;: its app can't sync
-- **What it means, what to do:** Kubernetes can't change a volume's storage class (longhorn.enable changed?), so the GitOps controller retries forever. *If backed_up is true:* Move it: nixlab restore --storage-class &lt;want&gt; &lt;pvc_namespace&gt;/&lt;pvc&gt; (it backs it up with its apps stopped, recreates it on &lt;want&gt; and restores it). *Otherwise:* It has no per-app backups to move it with: turn them on for it (backups.apps), wait for its first backup, then: nixlab restore --storage-class &lt;want&gt; &lt;pvc_namespace&gt;/&lt;pvc&gt;. If its data doesn't matter, delete it instead, to be created anew. See docs/backups.md, "Changing a volume's storage class".
+- **What it means, what to do:** Kubernetes can't change a volume's storage class (storage.enable changed?), so the GitOps controller retries forever. *If backed_up is true:* Move it: nixlab restore --storage-class &lt;want&gt; &lt;pvc_namespace&gt;/&lt;pvc&gt; (it backs it up with its apps stopped, recreates it on &lt;want&gt; and restores it). *Otherwise:* It has no per-app backups to move it with: turn them on for it (backups.apps), wait for its first backup, then: nixlab restore --storage-class &lt;want&gt; &lt;pvc_namespace&gt;/&lt;pvc&gt;. If its data doesn't matter, delete it instead, to be created anew. See docs/backups.md, "Changing a volume's storage class".
 
 ### LonghornUpdateHeld
 
