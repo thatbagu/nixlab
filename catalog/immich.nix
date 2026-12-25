@@ -481,4 +481,13 @@ in
             "gateway";
       };
   };
+  # ghcr.io/immich-app/immich-server's own layout (library above, at /data
+  # when its chart is picked: the same path its chart's own
+  # existingClaim takes, catalog/handover/immich.nix) needs no override;
+  # no other maintained distribution of it exists. Its database
+  # (PostgreSQL with the VectorChord extension) is a server, not a plain
+  # file, kept local on both sides (database above): import.database isn't
+  # declared yet (no load path exists for it: catalog/handover/immich.nix's
+  # own move.enable = false says the same about a runtime switch to its
+  # chart, for the same reason).
 }

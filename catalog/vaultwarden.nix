@@ -225,4 +225,14 @@ in
             "gateway";
       };
   };
+  # Its data (above) at its default path already has its own
+  # docker.io/vaultwarden/server layout (DATA_FOLDER): no path override
+  # needed. ghcr.io/dani-garcia/vaultwarden is the same project's own image,
+  # published on GitHub Container Registry instead of Docker Hub: the same
+  # layout. Its database (db.sqlite3) is a plain file in that one volume:
+  # carried with it, no load step of its own (import.database = "sqlite").
+  import = {
+    alternatives = [ "ghcr.io/dani-garcia/vaultwarden" ];
+    database = "sqlite";
+  };
 }

@@ -76,6 +76,14 @@ in
     definitions = allWith "version";
     sources = [ "tests/unit/catalog.nix" ];
   };
+  # Every entry's import section (lib/catalog/import.nix), whichever tier.
+  catalog-import = {
+    definitions = every;
+    sources = [
+      "tests/unit/catalog.nix"
+      "lib/catalog/import.nix"
+    ];
+  };
   catalog-units = {
     definitions = allWith "native";
     sources = [ "tests/unit/catalog.nix" ];
@@ -267,6 +275,16 @@ in
   vm-catalog-vaultwarden = {
     definitions = catalog [ "vaultwarden" ];
     sources = vm "catalog-vaultwarden.nix";
+  };
+  # The import contract's own generated test (tests/generate/catalog-
+  # import.nix): its sources too, since a change there can change either.
+  vm-catalog-import-vaultwarden = {
+    definitions = catalog [ "vaultwarden" ];
+    sources = vm "catalog-import-vaultwarden.nix" ++ [ "tests/generate/catalog-import.nix" ];
+  };
+  vm-catalog-import-navidrome = {
+    definitions = catalog [ "navidrome" ];
+    sources = vm "catalog-import-navidrome.nix" ++ [ "tests/generate/catalog-import.nix" ];
   };
   vm-nixos-images = {
     definitions = catalog [ "nextcloud" ];

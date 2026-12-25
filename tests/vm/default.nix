@@ -237,6 +237,14 @@ in
   # to fail a neighbour's own health check); this one adds its onboarding
   # API, which the generic one never checks for any entry.
   vm-catalog-home-assistant = callTest ./catalog-home-assistant.nix { };
+  # The catalog import contract (tests/generate/catalog-import.nix): a
+  # fixture laid out at a recognized image's own path, imported into the
+  # entry's own native volume, then it started on it. Two of today's
+  # eleven entries, to keep CI light for now (PLAN.md Phase M1b lists the
+  # rest as a follow-up): Vaultwarden (with a database) and Navidrome
+  # (without).
+  vm-catalog-import-vaultwarden = callTest ./catalog-import-vaultwarden.nix { };
+  vm-catalog-import-navidrome = callTest ./catalog-import-navidrome.nix { };
   # Nextcloud native -> its chart on Kubernetes -> native, with data (a file
   # over WebDAV, an account made with occ, the admin login): its files
   # converted, its database dumped and loaded by its hooks

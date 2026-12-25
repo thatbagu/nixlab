@@ -15,7 +15,7 @@ Every entry has `meta.tier`, required: `"popular"` or `"standard"`. The checks e
 - **popular**: full runtime switching - a NixOS form (`native`) and a real Kubernetes side of its own (`kubernetes`: an image or chart, not only a [NixOS image](./glossary.md#nixos-image) fallback), `parity` (the defaults they share), and its data carried between the two by default (`move`, or no override at all).
 - **standard**: one recommended form - whichever side is better maintained upstream (a nixpkgs module, or the official image or chart). No switching is required, so there's nothing else to check beyond what every entry already needs (its NixOS module, or a Kubernetes-only `module`).
 
-Both tiers get the same things beyond that: their own generated page (`docs/apps/<name>.md`), the generic catalog VM test (it comes up, answers through the gateway, and again after a restart), and the same CI checks. An entry's own import section (recognition, path mapping, a database's dump and load, its version) is coming with the catalog import contract (M1b): every entry gets one then, whichever tier it's in.
+Both tiers get the same things beyond that: their own generated page (`docs/apps/<name>.md`), the generic catalog VM test (it comes up, answers through the gateway, and again after a restart), the same CI checks, and its own [import section](./catalog-entries-writing.md#the-import-section) (recognition, path mapping, its database and an after step), mostly derived.
 
 `nix run .#new` writes a new entry as `tier = "standard"`: the safer default when you don't yet know whether an app needs switching. Your own entries (`extraCatalog`, above) default to `"standard"` too when you leave `meta.tier` out.
 

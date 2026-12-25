@@ -54,6 +54,18 @@ apps.nextcloud.enable = true;
 | `var-lib-nextcloud-dumps` | `10Gi` | yes |
 | `var-lib-postgresql` | `10Gi` | no |
 
+## Moving your data in
+
+nixlab recognizes these images' own layout:
+
+| Image | Volume | Path |
+|---|---|---|
+| `docker.io/library/nextcloud` | `var-lib-nextcloud` | `/var/www/html` |
+
+Its database is a server (postgres), not a plain file: loaded the same way its own runtime switch would (its existing load path).
+
+Once the data is in place: `occ maintenance:mode --off && occ maintenance:data-fingerprint && occ files:scan --all && occ maintenance:repair`.
+
 ## More
 
 See [the Nextcloud guide](../nextcloud.md) for more.

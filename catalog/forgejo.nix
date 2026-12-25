@@ -537,4 +537,10 @@ in
         reachedBy = "gateway";
       };
   };
+  # Its own image's layout (data above) needs no override. No other widely
+  # maintained Forgejo image exists to recognize (Gitea's images are a
+  # different project since the fork, not assumed compatible). Its database
+  # (data/forgejo.db, SQLite) is a plain file in that one volume: carried
+  # with it, no load step of its own.
+  import.database = "sqlite";
 }

@@ -42,3 +42,14 @@ apps.jellyfin.enable = true;
 |---|---|---|
 | `cache` | `2Gi` | no |
 | `var-lib-jellyfin` | `10Gi` | yes |
+
+## Moving your data in
+
+nixlab recognizes these images' own layout:
+
+| Image | Volume | Path |
+|---|---|---|
+| `docker.io/jellyfin/jellyfin` | `cache` | `/cache` |
+| `docker.io/jellyfin/jellyfin` | `var-lib-jellyfin` | `/config` |
+| `lscr.io/linuxserver/jellyfin` | `var-lib-jellyfin` | `/config` |
+| `ghcr.io/hotio/jellyfin` | `var-lib-jellyfin` | `/config` |

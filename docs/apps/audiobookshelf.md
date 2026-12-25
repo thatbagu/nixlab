@@ -45,3 +45,13 @@ apps.audiobookshelf.enable = true;
 | Volume | Size | Backed up |
 |---|---|---|
 | `data` | `5Gi` | yes |
+
+## Moving your data in
+
+nixlab recognizes these images' own layout:
+
+| Image | Volume | Path |
+|---|---|---|
+| `ghcr.io/advplyr/audiobookshelf` | `data` | `/data` |
+
+Its database is a SQLite file in that volume: carried with it, no separate step.

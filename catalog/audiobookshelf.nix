@@ -284,4 +284,9 @@ in
             "gateway";
       };
   };
+  # Its own image's layout (data above) needs no override; the project
+  # publishes the only maintained image. Its database (metadata/
+  # absdatabase.sqlite) is a plain file in that one volume: carried with
+  # it, no load step of its own.
+  import.database = "sqlite";
 }
