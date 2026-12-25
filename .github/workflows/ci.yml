@@ -426,9 +426,8 @@ jobs:
       # so what it was built from isn't. (Fewer caches also compete for
       # GitHub's 10 GB per repo.)
       # Not on a self-hosted runner: it has its own /nix store.
-      - if: runner.environment == 'github-hosted'
+      - if: runner.environment == 'github-hosted' && startsWith(matrix.group, 'vm-')
         uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
-        if: startsWith(matrix.group, 'vm-')
         with:
           primary-key: nix-${{ matrix.group }}-${{ hashFiles('flake.lock', '**/*.nix', 'tests/**', 'apps/**') }}
           restore-prefixes-first-match: nix-${{ matrix.group }}-
