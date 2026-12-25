@@ -7,6 +7,8 @@
 #   sh ../nixlab.sh install worker1 root@192.168.1.21
 #
 # Commands:
+#   try                a whole lab, locally: no hardware, no GitHub, no disk
+#                      wipe, a tour of what it's like (docs: Try it)
 #   start              your first lab, step by step (a new repo, how your
 #                      machine starts the installer, found on the network, installed)
 #   new <dir>          a new homelab repo, from nixlab's template
@@ -178,11 +180,29 @@ nix_do() {
   "$nix" "$@"
 }
 
+# try_kvm_check: /dev/kvm, before downloading anything (nix run .#try
+# checks again, but failing here is instant). macOS: tools/install/try.nix
+# checks once inside the Lima VM instead (run_macos).
+try_kvm_check() {
+  [ -e /dev/kvm ] || {
+    say "no /dev/kvm here: nixlab try needs KVM for a VM fast enough to try."
+    say "(nested virtualization off in a BIOS/hypervisor setting, or this is itself a VM without it passed through.)"
+    say "the downloadable demo image (no KVM needed) is planned, not out yet."
+    exit 1
+  }
+  [ -r /dev/kvm ] && [ -w /dev/kvm ] || {
+    say "/dev/kvm is there but you can't use it. Add yourself to its group and log in again:"
+    say "  sudo usermod -aG kvm \$(whoami)"
+    exit 1
+  }
+}
+
 run_linux() {
   cmd=$1; shift
   case "$cmd" in
     new) new_repo "$@"; return ;;
     start) [ -n "${NIXLAB_IN_VM:-}" ] || start_lab ;;
+    try) try_kvm_check ;;
   esac
   find_nix
   # doctor: how this runs, then your repo's own doctor (nixlab doctor).
@@ -195,6 +215,9 @@ run_linux() {
   case "$cmd" in
     nix) nix_do "$@" || status=$? ;;
     sops) nix_do run nixpkgs#sops -- "$@" || status=$? ;;
+    # nixlab's own flake (not a homelab repo): NIXLAB_TEMPLATE_DIR's
+    # convention, reused here as NIXLAB_REPO_DIR, for developing nixlab itself.
+    try) nix_do run "${NIXLAB_REPO_DIR:-github:thatbagu/nixlab/$REF}#try" -- "$@" || status=$? ;;
     *)
       root=$(repo_root) || die "run this in your homelab repo's folder (where vars.nix is), or: sh $0 new <dir>"
       # (From where you are: the tools find the repo's root themselves.)
@@ -432,10 +455,31 @@ start_lab() {
 
 # --- macOS: a Lima VM, running this script the Linux way --------------------
 
+# try_nested_virt_check (macOS): nixlab try's own VM, inside Lima's VM,
+# needs nested virtualization for KVM-equivalent acceleration. Lima's vz
+# driver supports it (nestedVirtualization in its config) only with
+# macOS 15+ and an Apple M3 or newer chip (lima-vm.io docs). Sets $nested
+# to 1 when it's there; always says which, plainly.
+try_nested_virt_check() {
+  nested=0
+  os_major=$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)
+  chip=$(sysctl -n machdep.cpu.brand_string 2>/dev/null)
+  chip_gen=$(printf '%s' "$chip" | sed -n 's/.*Apple M\([0-9][0-9]*\).*/\1/p')
+  if [ "${os_major:-0}" -ge 15 ] 2>/dev/null && [ "${chip_gen:-0}" -ge 3 ] 2>/dev/null; then
+    nested=1
+    say "nested virtualization: available ($chip, macOS $os_major) -- the demo VM uses it."
+  else
+    say "nested virtualization: not available here (${chip:-unknown chip}${os_major:+, macOS $os_major}): Lima's vz driver needs macOS 15+ and an Apple M3 or newer chip."
+    say "nixlab try needs it for a VM fast enough to try. The downloadable demo image (no nested virtualization needed) is planned, not out yet."
+    return 1
+  fi
+}
+
 run_macos() {
   case "$1" in
     new) shift; new_repo "$@"; exit 0 ;;
     start) start_lab ;;
+    try) try_nested_virt_check || exit 1 ;;
   esac
   case "$(uname -m)" in
     arm64) arch=arm64; sum=b7af444bd8f91d3c307477e562f2cf3bd7595d62b9429185e4fa841563578cfc ;;
@@ -464,9 +508,13 @@ run_macos() {
 
   if ! "$limactl" list -q 2>/dev/null | grep -qx nixlab; then
     say "creating the VM (once: downloads a small Debian image)"
+    nested_set=""
+    [ "${nested:-0}" = 1 ] && nested_set=' | .nestedVirtualization = true'
     "$limactl" create --name nixlab --tty=false --vm-type vz --cpus 4 --memory 4 --disk 30 \
-      --set '.mounts = [{"location": "~", "writable": true}] | .ssh.forwardAgent = true' \
+      --set ".mounts = [{\"location\": \"~\", \"writable\": true}] | .ssh.forwardAgent = true$nested_set" \
       template://debian-13 >/dev/null
+  elif [ "$1" = try ] && [ "${nested:-0}" = 1 ]; then
+    say "(if the nixlab Lima VM already existed without nested virtualization: limactl delete nixlab, then try again, to use it)"
   fi
   case "$("$limactl" list --format '{{.Status}}' nixlab)" in
     Running) ;;
