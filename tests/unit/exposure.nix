@@ -479,7 +479,8 @@ in
           }
         )
         &&
-          lib.elem "lanGatewayIp (192.168.1.193) is also nginxIp: give the lan gateway an address of its own"
+          lib.elem
+            "lanGatewayIp (192.168.1.193) is also gateway.address: give the lan gateway an address of its own"
             (k8sVars { lanGatewayIp = "192.168.1.193"; }).errors
       ) "Cilium's gateway with lan routes needs lanGatewayIp, an address of its own")
     ];

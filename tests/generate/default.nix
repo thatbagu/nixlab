@@ -168,7 +168,6 @@ let
       gateway = [
         "modules/core/gateway/"
         "modules/k8s/platform/core/gateway.nix"
-        "modules/nixos/native/gateway/"
       ];
       monitoring = [
         "modules/core/monitoring/"

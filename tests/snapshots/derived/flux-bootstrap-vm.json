@@ -179,14 +179,14 @@
     "podCidr": "10.42.0.0/16",
     "serviceLb": false
   },
+  "gatewayImplementation": "traefik",
   "gitRepository": "http://192.168.1.1:8000/rendered.git",
   "gitopsEngine": "flux",
-  "ingressImplementation": "traefik",
   "ipPools": {
     "dns": "192.168.1.250",
+    "gateway": "192.168.1.193",
     "lanGateway": null,
     "metallb": "192.168.1.192/26",
-    "nginxExternal": "192.168.1.193",
     "wireguard": "192.168.1.194"
   },
   "isNode": {

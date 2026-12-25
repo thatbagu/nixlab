@@ -20,6 +20,10 @@ let
   # The DNS aspect's own NixOS modules (core/dns/default.nix nixosModules):
   # one line here, no provider listing of its own to keep in sync.
   dns = import ../../core/dns { inherit lib; };
+  # The gateway aspect's own NixOS module (core/gateway/default.nix
+  # nixosModules: the native Caddy gateway, core/gateway/caddy), not the
+  # generic ../native/ folder scan below (it moved out of there).
+  gateway = import ../../core/gateway { inherit lib; };
   # The same, for single sign-on (core/sso/default.nix nixosModules): every
   # SSO provider with a native.nix (capabilities.native: Authelia's, not
   # Dex's - it has none).
@@ -29,11 +33,12 @@ in
   imports = [
     ./configuration.nix
   ]
-  # Every native-runtime feature (../native/<feature>/): apps, gateway,
-  # monitoring, vpn today, lexically sorted - no hand list to keep in sync
-  # with native/ (modulesIn, generalizing the provider folders' own
-  # readDir pattern below to a flat folder of modules).
+  # Every native-runtime feature (../native/<feature>/): apps, monitoring,
+  # vpn today, lexically sorted - no hand list to keep in sync with
+  # native/ (modulesIn, generalizing the provider folders' own readDir
+  # pattern below to a flat folder of modules).
   ++ modulesIn ../native
+  ++ gateway.nixosModules
   ++ dns.nixosModules
   ++ sso.nixosModules
   ++ [

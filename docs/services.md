@@ -21,7 +21,7 @@ The pool is configured by the `metallb-config` app (an `IPAddressPool` + `L2Adve
 Services that get a static IP from the pool:
 - Pi-hole: `vars.dns.address`
 - WireGuard: `vars.wireguardIp`
-- the gateway (Traefik): `vars.nginxIp`
+- the gateway (Traefik): `vars.gateway.address`
 
 ---
 
@@ -80,7 +80,7 @@ On a fresh cluster, the master's bootstrap syncs Longhorn the first time itself,
 
 **Namespace:** `gateway-system`  
 **Chart:** `traefik/traefik`  
-**IP:** `vars.nginxIp`
+**IP:** `vars.gateway.address`
 
 All HTTP/S traffic for apps comes in through one [Gateway API](https://gateway-api.sigs.k8s.io/) `Gateway` (`gateway-system/nixlab`), implemented by Traefik. Apps attach `HTTPRoute`s to it (`nixlab.webApp` does this for you).
 
@@ -89,11 +89,11 @@ All HTTP/S traffic for apps comes in through one [Gateway API](https://gateway-a
 - **TLS passthrough**: hosts in `nixlab.gateway.passthroughHosts` get a TLS listener that hands the encrypted stream to a `TLSRoute`'s backend untouched (the Signal proxy presents its own certificate).
 - **Plain Ingress objects** (class `traefik`, the default) keep working, for apps that haven't moved to routes; nginx-specific annotations don't apply.
 
-The Service gets `vars.nginxIp` (from MetalLB, or k3s' or Cilium's load balancer without it) with `externalTrafficPolicy: Local`, which keeps the client's source address. Traefik trusts forwarded headers from nobody, so clients can't spoof their address with `X-Forwarded-For`. external-dns publishes routes' hostnames, pointing at `vars.nginxIp` (the Gateway reports it as its address).
+The Service gets `vars.gateway.address` (from MetalLB, or k3s' or Cilium's load balancer without it) with `externalTrafficPolicy: Local`, which keeps the client's source address. Traefik trusts forwarded headers from nobody, so clients can't spoof their address with `X-Forwarded-For`. external-dns publishes routes' hostnames, pointing at `vars.gateway.address` (the Gateway reports it as its address).
 
 Apps with `exposure = "vpn"` (Vaultwarden and Nextcloud from the catalog, by default) have no route: the VPN's Caddy serves them (see WireGuard below).
 
-Cilium's own gateway (`ingress.implementation = "cilium"`, with `network.stack = "cilium"`) can take Traefik's place, and the two can be switched on a running cluster (VM-tested both ways). It doesn't take the edge proxy's PROXY protocol or per-app login (`auth = true`).
+Cilium's own gateway (`gateway.implementation = "cilium"`, with `network.stack = "cilium"`) can take Traefik's place, and the two can be switched on a running cluster (VM-tested both ways). It doesn't take the edge proxy's PROXY protocol or per-app login (`auth = true`).
 
 Whichever gateway runs, its app installs the Gateway API itself: upstream's `standard-install.yaml` for the release nixlab pins (`releases.gateway-api` in `pins/default.nix`), as is: the standard channel's CRDs and the release's ValidatingAdmissionPolicy `safe-upgrades.gateway.networking.k8s.io`, which refuses Gateway API CRDs older than that release, or experimental-channel CRDs over the standard ones. To install the experimental channel yourself, remove the policy and its binding first, and turn off the gateway app's self-heal, or the sync puts them back.
 
@@ -138,7 +138,7 @@ gitops.ui.enable = false;                # no route for Argo CD
 *Optional: `edge.enable`, or `apps.telegram-proxy.enable`.*
 
 **Namespace:** `gateway-system`  
-**IP:** `vars.nginxIp`
+**IP:** `vars.gateway.address`
 
 HAProxy in TCP mode in front of the gateway, so one address and port 443 serve several things. Port 80 goes to the gateway. On 443 it reads the TLS server name: your domains (`domain`, `edge.domains`, and their subdomains) go to the gateway with the PROXY protocol, which carries the client's real address; VPN-only names (`auth.<domain>`, apps with `exposure = "vpn"`) are refused before TLS even starts; everything else goes to the Telegram proxy when it's on (its fake TLS names another site), otherwise to the gateway. Each `edge.tcp` port is forwarded as raw TCP, e.g. SSH to an app. The pod restarts when its configuration changes. See [Configuration: edge](./configuration.md#edge).
 

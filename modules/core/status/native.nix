@@ -1,6 +1,6 @@
 # The status page without Kubernetes: Gatus on the gateway's node
 # (gateway.node), on localhost behind its Caddy
-# (modules/nixos/native/gateway), only with a route (statusPage.exposure
+# (modules/core/gateway/caddy), only with a route (statusPage.exposure
 # not "none"). It monitors every native app with a host at its node and
 # port: localhost on the gateway's node, else the node's address.
 { lib }:

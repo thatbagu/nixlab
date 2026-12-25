@@ -291,9 +291,9 @@ in
       && t.vars._nixlab.derived.errors == [ ]
     ) "assertions in vars.nix is pointed out, not taken as nixlab's checks")
     (is (lib.elem
-      "nginxIp: give the gateway its address (from metallbPool): the tunnel forwards to it. Or turn the tunnel off (tunnel.enable = false)"
+      "gateway.address: give the gateway its address (from metallbPool): the tunnel forwards to it. Or turn the tunnel off (tunnel.enable = false)"
       (errorsOf {
-        nginxIp = null;
+        gateway.address = null;
         ingress.enable = false;
         tunnel = {
           enable = true;
@@ -302,7 +302,7 @@ in
       })
     ) "the tunnel without the gateway: turn the tunnel off, not the gateway (it's off already)")
     (is (
-      refused { nginxIp = "gateway"; }
+      refused { gateway.address = "gateway"; }
       && refused { dns.address = "192.168.1.300"; }
       && refused { wireguardIp = ""; }
       && refused { upstreamDns = ""; }

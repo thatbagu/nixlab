@@ -235,9 +235,9 @@ Where nixlab offers alternatives, each one implements the same small interface i
 | GitOps engine | `gitops.engine` | `modules/k8s/backends/gitops/<engine>/` | its controller app, what protects objects from deletion, the master's bootstrap, its removal (switching engines), its CLI, its metrics, its alerts' prefix, where it reads the age key |
 | Network stack | `network.stack` | `modules/k8s/backends/network/stacks/<stack>/` | k3s components it replaces, extra k3s flags, the app the master installs first, firewall ports and interfaces, a LoadBalancer Service at a fixed address |
 
-The gateway (`ingress.implementation`: Traefik or Cilium's) is two plain functions, `modules/core/gateway/providers/{traefik,cilium}/`, merged by `modules/k8s/platform/core/gateway.nix` with `lib.mkMerge` instead of a second `imports` list (which could reorder a list-typed option between them); `ingress.implementation` itself is still a hand-typed enum, not yet derived from the folder.
+The gateway (`gateway.implementation`: Traefik or Cilium's) is two plain functions, `modules/core/gateway/providers/{traefik,cilium}/`, merged by `modules/k8s/platform/core/gateway.nix` with `lib.mkMerge` instead of a second `imports` list (which could reorder a list-typed option between them); `gateway.implementation` itself is still a hand-typed enum, not yet derived from the folder.
 
-`ingress.implementation` can be switched on a running cluster. The Gateway (protected from deletion) moves to the new class with its certificates, the old implementation's app goes, and the master frees the address Cilium's Service held (`nixlab-gateway-handover`). With Cilium, NixOS' reverse-path filter is off, because it dropped the traffic of Cilium's proxy to the pods. This is VM-tested both ways (`vm-gateway-switch`).
+`gateway.implementation` can be switched on a running cluster. The Gateway (protected from deletion) moves to the new class with its certificates, the old implementation's app goes, and the master frees the address Cilium's Service held (`nixlab-gateway-handover`). With Cilium, NixOS' reverse-path filter is off, because it dropped the traffic of Cilium's proxy to the pods. This is VM-tested both ways (`vm-gateway-switch`).
 
 A test checks that every implementation provides its whole interface.
 
@@ -265,11 +265,11 @@ Per runtime:
 | Pi-hole's own names | `pihole.home`, `pihole.test`, `pihole.<domain>` | none (no web UI route) |
 | Ad list | Pi-hole's own default (Steven Black's, downloaded) | nixpkgs' copy, loaded by `nixlab-pihole-blocklist` |
 
-On Kubernetes, the gateway's address is dynamic (`nginxIp`, or `lanGatewayIp` for lan apps) and Kubernetes assigns it. So `records` holds only the VPN-only names there, and ExternalDNS watches the HTTPRoutes and writes every routed name at that address instead. Writing them as static records would change what's deployed. Natively, every route is a static record at the gateway's node, and a vpn app's is one at the VPN server. The parity test checks that the native records name exactly what ExternalDNS publishes, plus Pi-hole's own VPN-only records. `tests/unit/core-dns.nix` holds the conformance and parity checks.
+On Kubernetes, the gateway's address is dynamic (`gateway.address`, or `lanGatewayIp` for lan apps) and Kubernetes assigns it. So `records` holds only the VPN-only names there, and ExternalDNS watches the HTTPRoutes and writes every routed name at that address instead. Writing them as static records would change what's deployed. Natively, every route is a static record at the gateway's node, and a vpn app's is one at the VPN server. The parity test checks that the native records name exactly what ExternalDNS publishes, plus Pi-hole's own VPN-only records. `tests/unit/core-dns.nix` holds the conformance and parity checks.
 
 DNS has a second axis: the provider (`dns.provider`), which picks the DNS server itself. An implementation is one provider on one runtime — `pihole-kubernetes`, `pihole-native`, `blocky-kubernetes`, `blocky-native`, and so on. The runtime's file (`kubernetes.nix` or `native.nix`) says where the routes, the gateway's address and the server's address come from. The provider's own file (`modules/core/dns/providers/pihole/contract.nix`, `.../blocky/contract.nix`, and so on) says whether routed names come from ExternalDNS or from the provider's own records. Everything that reads the lab's DNS — the gateway's edge proxy, ExternalDNS, the VPN's DNS, the leftover records' cleanup, the docs — reads `for`, the same whichever provider is picked.
 
-Blocky has no ExternalDNS provider. So on Kubernetes, its `records` hold every route (at the address the gateway's Services have: `nginxIp`, or `lanGatewayIp` for lan apps on Cilium's lan Gateway) plus the VPN-only names, all in its ConfigMap. Natively it gets the same records Pi-hole does.
+Blocky has no ExternalDNS provider. So on Kubernetes, its `records` hold every route (at the address the gateway's Services have: `gateway.address`, or `lanGatewayIp` for lan apps on Cilium's lan Gateway) plus the VPN-only names, all in its ConfigMap. Natively it gets the same records Pi-hole does.
 
 AdGuard Home and Technitium DNS Server work the same way as Blocky: every name comes from the render, but each keeps a web UI and query log like Pi-hole's. Technitium has no config file of its own, so its deployments converge it through its own HTTP API instead of rendering one.
 
@@ -287,7 +287,7 @@ Per runtime:
 
 | | Kubernetes (`kubernetes.nix`) | Native (`native.nix`) |
 |---|---|---|
-| Runs | a webApp in the `status` namespace (`modules/k8s/apps/status-page.nix`), also with `exposure = "none"` (no route) | on the gateway's node (`gateway.node`), on localhost behind its Caddy (`modules/nixos/native/gateway`), only with a route |
+| Runs | a webApp in the `status` namespace (`modules/k8s/apps/status-page.nix`), also with `exposure = "none"` (no route) | on the gateway's node (`gateway.node`), on localhost behind its Caddy (`modules/core/gateway/caddy`), only with a route |
 | Monitors | every app's route (`nixlab.routes`: webApps, charts, native apps) at its backend Service, from inside the cluster, grouped by namespace | every native app with a host, at its node and port (localhost on the gateway's node, the same address its Caddy proxies to), grouped by app name |
 | Page | header `Status` | Gatus' own header |
 
@@ -374,7 +374,7 @@ Per runtime:
 
 | | Kubernetes (`kubernetes.nix`) | Native (`native.nix`) |
 |---|---|---|
-| Runs | Traefik or Cilium's gateway (`modules/k8s/platform/core/gateway.nix`): one Gateway, an HTTPS listener and a cert-manager certificate per host, an HTTPRoute per app (`lib/apps/common.nix` `exposeRoute`, which registers each route's entry), the `https-redirect` route | Caddy on `gateway.node` (`modules/nixos/native/gateway`): a site per route, `security.acme` or Caddy's internal CA, Caddy's own redirect |
+| Runs | Traefik or Cilium's gateway (`modules/k8s/platform/core/gateway.nix`): one Gateway, an HTTPS listener and a cert-manager certificate per host, an HTTPRoute per app (`lib/apps/common.nix` `exposeRoute`, which registers each route's entry), the `https-redirect` route | Caddy on `gateway.node` (`modules/core/gateway/caddy`): a site per route, `security.acme` or Caddy's internal CA, Caddy's own redirect |
 | Routes | every exposure entry but `none`, nixlab's own pages included (a vpn one is served by the VPN pod's Caddy instead) | every native app with a host and a route, then the status page (a vpn one is a site at the VPN server's address on the same node) |
 | lan | `lanSources` plus the pod network (VPN users arrive masqueraded to the WireGuard pod, in-cluster callers from it), through an ipAllowList middleware (Traefik) or on the lan Gateway's Service (Cilium) | `lanSources` plus the machine itself, in each site's matcher. lan sites refuse the VPN's other peers at the VPN address |
 | Upstream | the route's Service (`http://<service>.<namespace>.svc.cluster.local:<port>`) | the app's node and port (localhost on the gateway's own) |

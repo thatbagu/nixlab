@@ -56,7 +56,8 @@ let
 
   # The gateway VM test's setup: MetalLB, the gateway, cert-manager
   # (internal CA), the edge proxy and one web app. (The test network is
-  # 192.168.1.0/24, so MetalLB's pool and nginxIp work as on a real LAN.)
+  # 192.168.1.0/24, so MetalLB's pool and gateway.address work as on a
+  # real LAN.)
   gatewayVmOverrides = allLayersOff // {
     metallb.enable = true;
     ingress.enable = true;
@@ -181,7 +182,7 @@ let
     cilium-gateway = {
       overrides = {
         network.stack = "cilium";
-        ingress.implementation = "cilium";
+        gateway.implementation = "cilium";
         nodes.tmaster.address = "192.168.1.10";
         # The lan apps' Gateway (exposure = "lan").
         lanGatewayIp = "192.168.1.195";

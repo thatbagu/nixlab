@@ -1,12 +1,11 @@
-# The gateway without Kubernetes: Caddy on gateway.node
-# (modules/nixos/native/gateway), a site per route with a matcher for who
-# it lets in, certificates from Let's Encrypt over Cloudflare's DNS
-# (security.acme) or Caddy's internal CA, its automatic redirect from
-# HTTP. The vpn routes are sites too, answered at the VPN server's address
-# on the same node (vars/derived.nix exposure.errors). Apps with auth =
-# true go through the login first (Caddy's forward_auth to oauth2-proxy on
-# the same node), which is a route of its own at login.<domain>, as on
-# Kubernetes. No edge proxy.
+# The gateway without Kubernetes: Caddy on gateway.node (./caddy), a site
+# per route with a matcher for who it lets in, certificates from Let's
+# Encrypt over Cloudflare's DNS (security.acme) or Caddy's internal CA,
+# its automatic redirect from HTTP. The vpn routes are sites too, answered
+# at the VPN server's address on the same node (vars/derived.nix
+# exposure.errors). Apps with auth = true go through the login first
+# (Caddy's forward_auth to oauth2-proxy on the same node), which is a
+# route of its own at login.<domain>, as on Kubernetes. No edge proxy.
 { lib }:
 
 let

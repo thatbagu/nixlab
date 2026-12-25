@@ -7,8 +7,8 @@
 #                   gateway.nix): HTTPRoutes, a listener and a certificate
 #                   per host, the lan allow-list (a middleware, or the lan
 #                   Gateway), the edge proxy (edge.nix)
-#   native.nix      Caddy on gateway.node (modules/nixos/native/gateway): a
-#                   site per route, its matcher for who it lets in
+#   native.nix      Caddy on gateway.node (./caddy): a site per route, its
+#                   matcher for who it lets in
 #
 # Every implementation provides (a test checks each does):
 #   name        what it's called in messages
@@ -71,14 +71,21 @@ rec {
     kubernetes = import ./kubernetes.nix { inherit lib; };
     native = import ./native.nix { inherit lib; };
   };
-  # What serves the Gateway API on Kubernetes (ingress.implementation),
+  # The native Caddy gateway (vars.nix kubernetes.enable = false): one line
+  # for modules/nixos/base/node.nix, no provider listing of its own to
+  # keep in sync (gateway has only the one native implementation; unlike
+  # core/dns's providers, it isn't selectable).
+  nixosModules = [ ./caddy ];
+  # What serves the Gateway API on Kubernetes (gateway.implementation),
   # its catalog-facing data only (title, description, homepage, icon:
   # providers/<name>/meta.nix): the same providers/ folder pattern as
   # core/dns's and core/sso's, so a new one appears on the website and in
-  # ingress.implementation's enum (modules/vars/options.nix) by itself.
-  # Its functional side (the dispatcher's own providers/<name>/default.nix,
-  # merged by lib.mkMerge: modules/k8s/platform/core/gateway.nix) is
-  # separate, untouched by this list.
+  # gateway.implementation's enum (modules/core/gateway/options.nix) by
+  # itself. Its functional side (the dispatcher's own
+  # providers/<name>/default.nix, merged by lib.mkMerge: modules/k8s/
+  # platform/core/gateway.nix) is separate, untouched by this list - and,
+  # unlike core/dns's providers, never a nixidy module of its own
+  # (kubernetesModules): see the dispatcher's own header on why.
   providers = lib.genAttrs (lib.attrNames (
     lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./providers)
   )) (p: import (./providers + "/${p}/meta.nix") { inherit lib; });
@@ -103,11 +110,11 @@ rec {
       test = null;
     };
     provider = {
-      setting = "ingress.implementation";
+      setting = "gateway.implementation";
       summary = "What serves the Gateway API on Kubernetes: Traefik (the default) or Cilium's own gateway.";
       switch = {
         kind = "live";
-        how = "change ingress.implementation and deploy: the Gateway, its listeners and every route move to the new provider; nothing is moved (docs/choices.md, Gateway: Traefik or Cilium's).";
+        how = "change gateway.implementation and deploy: the Gateway, its listeners and every route move to the new provider; nothing is moved (docs/choices.md, Gateway: Traefik or Cilium's).";
         test = null;
       };
     };

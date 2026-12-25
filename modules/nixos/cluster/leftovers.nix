@@ -65,7 +65,7 @@ let
       nodeAddresses = lib.catAttrs "address" (lib.attrValues userVars.nodes);
       candidates =
         lib.optional (derived.layers.ingress && derived.edge.tcp == { }) {
-          ip = derived.ipPools.nginxExternal;
+          ip = derived.ipPools.gateway;
           what = if derived.edge.enable then "the edge proxy" else "the gateway";
         }
         ++ lib.optional derived.layers.ingress {

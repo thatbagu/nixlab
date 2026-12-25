@@ -3,7 +3,7 @@
 # authelia, unlike Dex, which can't run outside Kubernetes). One machine:
 # Caddy's forward_auth in front of an app (auth = true), Authelia itself
 # instead of oauth2-proxy (apps.<name>.auth reads the contract's
-# forwardAuth, modules/nixos/native/gateway).
+# forwardAuth, modules/core/gateway/caddy).
 {
   pkgs,
   images,

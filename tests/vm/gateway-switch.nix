@@ -1,10 +1,10 @@
 # NixOS VM test of switching the gateway on a running cluster (vars.nix
-# ingress.implementation, with Cilium as the pod network): Traefik, then
+# gateway.implementation, with Cilium as the pod network): Traefik, then
 # Cilium's own gateway, then Traefik again. Each switch is what deploying
 # the edited vars.nix does: CI pushes the new render, the master switches to
 # its new system. Checks that, each time, by itself:
-# - the app answers again over HTTPS at the gateway's address (nginxIp),
-#   now served by the other implementation
+# - the app answers again over HTTPS at the gateway's address
+#   (gateway.address), now served by the other implementation
 # - the old implementation is gone (Traefik's namespace; Cilium's gateway's
 #   Envoy listeners), and the Gateway uses the new class
 {
@@ -23,10 +23,8 @@ let
   labArgs = impl: {
     overrides = allLayersOff // {
       gitops.enable = true;
-      ingress = {
-        enable = true;
-        implementation = impl;
-      };
+      ingress.enable = true;
+      gateway.implementation = impl;
       certManager.enable = true;
       cloudflare.enable = false;
       # Not what it tests, and its image isn't among the few it preloads
@@ -36,7 +34,7 @@ let
       nodes.tmaster.address = "192.168.1.1";
       gitRepository = "http://192.168.1.1:8000/rendered.git";
     };
-    # Public: on the main Gateway (nginxIp) with either implementation
+    # Public: on the main Gateway (gateway.address) with either implementation
     # (with Cilium's, a lan app moves to the lan Gateway's address).
     extraAppModules = [
       (
@@ -134,7 +132,7 @@ mkVmTest {
           images = preloaded;
         })
         repo.module
-        # The same machine with ingress.implementation = "cilium".
+        # The same machine with gateway.implementation = "cilium".
         (alsoSystem {
           option = "impl";
           value = "traefik";

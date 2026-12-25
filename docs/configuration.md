@@ -191,7 +191,7 @@ The platform's services get fixed LAN addresses, so your router and devices can 
 | Setting | Example | What answers there |
 |---|---|---|
 | `metallbPool` | `"192.168.1.192/26"` | the range the addresses below come from (a `/26` is plenty) |
-| `nginxIp` | `"192.168.1.193"` | the gateway (or the edge proxy): every app's HTTP/S; ExternalDNS points every app's name here. (The name predates the move from nginx to Traefik.) |
+| `gateway.address` | `"192.168.1.193"` | the gateway (or the edge proxy): every app's HTTP/S; ExternalDNS points every app's name here. |
 | `lanGatewayIp` | `"192.168.1.195"` | only with Cilium's gateway: its second gateway, for lan apps (`exposure = "lan"`), open only to your LAN and the VPN. Don't forward it on your router. |
 | `dns.address` | `"192.168.1.250"` | Pi-hole: DNS (53) and its web UI. Point your router's DHCP DNS here. |
 | `wireguardIp` | `"192.168.1.194"` | the VPN (UDP 51820), and the VPN-only apps' proxy (TCP 443) |
@@ -234,7 +234,7 @@ wireguardUsers.alice = {
 
 Changes to the access groups, merged over the built-in ones (`admin`: everything; `family`: `lan.subnet`; `friends`, `guests`: only DNS and home services through the VPN proxy). Add groups the same way. See [VPN Users: Access groups](./wireguard.md#access-groups).
 
-### `network.stack` and `ingress.implementation`
+### `network.stack` and `gateway.implementation`
 
 The pod network, and what serves the Gateway API for your apps:
 
@@ -245,19 +245,19 @@ The pod network, and what serves the Gateway API for your apps:
 
 Cilium needs the first master's fixed `address` (with kube-proxy gone, it reaches the API server there). Leave `metallb` off with it. The master installs Cilium first on a fresh cluster, then the GitOps controller manages it like any app. Pick it when you install: switching an existing cluster means reinstalling it.
 
-`ingress.implementation = "cilium"` (with `network.stack = "cilium"`) replaces Traefik with Cilium's own gateway: one less app. Lan apps (`exposure = "lan"`) then get a second gateway at `lanGatewayIp`, which only your LAN, the pod network and the VPN may reach (Cilium's gateway has no per-route allow-list). Your apps' routes don't change (they're standard Gateway API). It doesn't take the edge proxy's PROXY protocol, so it's not available with `edge.enable`. **Switching on a running cluster** is this one setting: the Gateway, with its certificates, moves to the new implementation, which takes over the routes; expect a minute or two between them. VM-tested both ways (`vm-gateway-switch`).
+`gateway.implementation = "cilium"` (with `network.stack = "cilium"`) replaces Traefik with Cilium's own gateway: one less app. Lan apps (`exposure = "lan"`) then get a second gateway at `lanGatewayIp`, which only your LAN, the pod network and the VPN may reach (Cilium's gateway has no per-route allow-list). Your apps' routes don't change (they're standard Gateway API). It doesn't take the edge proxy's PROXY protocol, so it's not available with `edge.enable`. **Switching on a running cluster** is this one setting: the Gateway, with its certificates, moves to the new implementation, which takes over the routes; expect a minute or two between them. VM-tested both ways (`vm-gateway-switch`).
 
 ```nix
 # vars.nix
 network.stack = "cilium";
-ingress.implementation = "cilium"; # optional
+gateway.implementation = "cilium"; # optional
 lanGatewayIp = "192.168.1.195"; # with Cilium's gateway: the lan apps' address
 nodes.mymaster.address = "192.168.1.10";
 ```
 
 ### `edge`
 
-HAProxy at `nginxIp`, in front of the gateway, so one address and port 443 can serve several things. Off by default (the gateway owns `nginxIp`); on with `edge.enable` or `apps.telegram-proxy.enable`. Needs `ingress.enable`.
+HAProxy at `gateway.address`, in front of the gateway, so one address and port 443 can serve several things. Off by default (the gateway owns `gateway.address`); on with `edge.enable` or `apps.telegram-proxy.enable`. Needs `ingress.enable`.
 
 - `:80` goes to the gateway.
 - `:443` is routed by TLS server name: `domain`, `edge.domains` and their subdomains go to the gateway; VPN-only names (`auth.<domain>`, apps with `exposure = "vpn"`) are refused; anything else goes to the Telegram proxy when it's on, otherwise the gateway.
@@ -347,7 +347,7 @@ Single sign-on with OpenID Connect at `https://auth.<domain>`, with automatic lo
 
 They're in the [App Catalog](./catalog.md) now, off by default (`apps.signal-proxy.enable = true`). Both run on Kubernetes only: the platform routes them in ways that have no native counterpart. Both are public by nature (they're for people elsewhere), so they take no `exposure`.
 - **Signal** (`signal.<domain>`): a [Signal TLS proxy](./apps/signal-proxy.md) for people where Signal is blocked. Only with `cloudflare.enable`, for a publicly trusted certificate and public DNS.
-- **Telegram** (`telegram.<domain>:443`): a Telegram (MTProto) proxy with fake TLS: to anyone watching, its traffic looks like HTTPS to `www.google.com`. It shares port 443 with your websites through the [edge proxy](#edge) (turned on with it), which sends it every TLS connection that isn't for one of your domains. Needs the secret `telegram_proxy_secret`, 32 hex characters (`openssl rand -hex 16`). With Cloudflare, DDNS keeps `telegram.<domain>` pointed at your public IP; forward port 443 on your router to `nginxIp`. In Telegram, add a proxy with server `telegram.<domain>`, port `443` and secret `ee` + `telegram_proxy_secret` + `7777772e676f6f676c652e636f6d`.
+- **Telegram** (`telegram.<domain>:443`): a Telegram (MTProto) proxy with fake TLS: to anyone watching, its traffic looks like HTTPS to `www.google.com`. It shares port 443 with your websites through the [edge proxy](#edge) (turned on with it), which sends it every TLS connection that isn't for one of your domains. Needs the secret `telegram_proxy_secret`, 32 hex characters (`openssl rand -hex 16`). With Cloudflare, DDNS keeps `telegram.<domain>` pointed at your public IP; forward port 443 on your router to `gateway.address`. In Telegram, add a proxy with server `telegram.<domain>`, port `443` and secret `ee` + `telegram_proxy_secret` + `7777772e676f6f676c652e636f6d`.
 
 Before v0.33 they were `signalProxy.enable` (on by default with Cloudflare) and `telegramProxy.enable`; those settings are now ignored (with a warning that they aren't nixlab settings).
 

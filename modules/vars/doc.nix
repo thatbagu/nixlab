@@ -48,7 +48,6 @@ let
         "upstreamDns"
         "metallbPool"
         "wireguardIp"
-        "nginxIp"
         "lanGatewayIp"
         "vpn"
         "wireguardUsers"

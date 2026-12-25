@@ -71,7 +71,9 @@ in
       (is (
         !hasApp labs.default.nixidyEnv "haproxy" && !hasApp labs.default.nixidyEnv "telegram-proxy"
       ) "default: no edge or Telegram proxy")
-      (is ((gatewayService labs.default).spec.type == "LoadBalancer") "default: the gateway owns nginxIp")
+      (is (
+        (gatewayService labs.default).spec.type == "LoadBalancer"
+      ) "default: the gateway owns gateway.address")
       (is (
         hasApp labs.edge.nixidyEnv "haproxy" && hasApp labs.edge.nixidyEnv "telegram-proxy"
       ) "the Telegram proxy brings the edge proxy")

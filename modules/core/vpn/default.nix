@@ -9,7 +9,7 @@
 #                   Caddy for the VPN-only sites and single sign-on (Dex)
 #   native.nix      wg0 on vpn.node (modules/nixos/native/vpn); the VPN-only
 #                   sites served by the gateway's Caddy on the same node
-#                   (modules/nixos/native/gateway)
+#                   (modules/core/gateway/caddy)
 # Both put the same per-peer rules (`rules`) in the same chain
 # (NIXLAB-WG-PEERS), which FORWARD jumps to first for everything in from
 # wg0: the pod's own FORWARD (its network namespace), natively the node's

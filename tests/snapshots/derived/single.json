@@ -179,14 +179,14 @@
     "podCidr": "10.42.0.0/16",
     "serviceLb": true
   },
+  "gatewayImplementation": "traefik",
   "gitRepository": "https://github.com/youruser/nixlab.git",
   "gitopsEngine": "argocd",
-  "ingressImplementation": "traefik",
   "ipPools": {
     "dns": "192.168.1.50",
+    "gateway": "192.168.1.50",
     "lanGateway": null,
     "metallb": "192.168.1.192/26",
-    "nginxExternal": "192.168.1.50",
     "wireguard": "192.168.1.50"
   },
   "isNode": {
