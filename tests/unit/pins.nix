@@ -366,4 +366,41 @@ in
       (is (!runsByTag "docker.io/longhornio/longhorn-ui:v1.13.0") "runsByTag: not another repository")
       (is (!runsByTag "docker.io/longhornio/longhorn-manager") "runsByTag: not without a tag")
     ];
+
+  # Every rendered container whose image is pinned by digest pulls it only
+  # once (imagePullPolicy = "IfNotPresent": lib/images.nix pinChartImages,
+  # run by every app's objects), unless it set its own policy: an
+  # airgapped node otherwise keeps re-pulling an image it already has
+  # (ImagePullBackOff), as #515's audiobookshelf-only fix found. The same
+  # labs as chart-images, plus a catalog one, between them render every
+  # catalog entry's and platform service's own containers, not only
+  # charts'.
+  pull-policy =
+    let
+      inherit (import ../../lib/images.nix { inherit lib; }) objectContainers;
+      checked = [
+        "monitoring-full"
+        "monitoring"
+        "app-backups-vm"
+        "flux-bootstrap-vm"
+        "cilium-bootstrap-vm"
+        "catalog-k8s"
+      ];
+      problemsOf =
+        name:
+        let
+          lab = labs.${name};
+          containers = lib.concatMap (lib.concatMap objectContainers) (
+            lib.attrValues lab.nixidyEnv.config.build._transformedObjects
+          );
+        in
+        map (c: "${c.name} (${name}): ${c.image}, imagePullPolicy ${c.imagePullPolicy or "unset"}") (
+          lib.filter (
+            c: lib.hasInfix "@sha256:" c.image && (c.imagePullPolicy or null) != "IfNotPresent"
+          ) containers
+        );
+    in
+    report "pull-policy"
+      "These rendered containers are pinned by digest but don't have imagePullPolicy = \"IfNotPresent\""
+      (lib.unique (lib.concatMap problemsOf checked));
 }

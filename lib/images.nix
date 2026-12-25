@@ -162,7 +162,27 @@ let
     in
     tagged + digest;
 
-  pinContainers = map (c: if c ? image then c // { image = pinImage c.image; } else c);
+  # A digest never changes what it names, so pulling it again is pointless:
+  # every container whose image ends up pinned by digest gets
+  # imagePullPolicy = "IfNotPresent" (Kubernetes' own default for a tag, or
+  # none, is Always, so an airgapped node keeps re-pulling it and never
+  # starts: ImagePullBackOff), unless it already sets its own.
+  withPullPolicy =
+    image: c:
+    c
+    // lib.optionalAttrs (!(c ? imagePullPolicy) && lib.hasInfix "@sha256:" image) {
+      imagePullPolicy = "IfNotPresent";
+    };
+  pinContainers = map (
+    c:
+    if c ? image then
+      let
+        image = pinImage c.image;
+      in
+      withPullPolicy image (c // { inherit image; })
+    else
+      c
+  );
   pinPodSpec =
     spec:
     spec
@@ -203,6 +223,11 @@ in
   # Whether an object runs containers whose images objectImages lists (a
   # workload's pod template, a Pod, the Prometheus operator's resources).
   hasImages = obj: podSpecOf obj != null || isOperatorResource obj;
+
+  # Every container an object runs (containers, init and ephemeral ones),
+  # wherever its pod spec is: for checks over a rendered object (pulledImages
+  # finds their images the same way).
+  objectContainers = obj: containersIn (obj.spec or { });
 
   # The images an object runs: its containers' and init containers'.
   objectImages =

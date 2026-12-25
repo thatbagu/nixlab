@@ -1,0 +1,15 @@
+kind: Fixes
+body: |-
+  **Every catalog entry's and platform service's digest-pinned image now
+  pulls `IfNotPresent`, not just Audiobookshelf's.** A digest never moves,
+  so pulling it again never changes anything, but Kubernetes' own default
+  `imagePullPolicy` for a floating tag like `:latest` (or no tag at all) is
+  `Always`: an airgapped VM test, or an offline lab, kept hitting
+  `ImagePullBackOff` on an image it already had. #515 only fixed
+  Audiobookshelf's own curl-jq sidecar; Immich's chart "ops" sidecar (and
+  any other image pinned the same way) had the same gap. Fixed once, where
+  nixlab pins a container's image by digest (`lib/images.nix`
+  `pinChartImages`, run on every app's objects), for every container that
+  ends up with a digest, unless it already set its own policy - so the
+  same hand-set workarounds in `adguard`, `blocky`, `technitium` and
+  `wireguard` were redundant and are gone too.

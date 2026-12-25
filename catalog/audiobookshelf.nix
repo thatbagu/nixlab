@@ -188,13 +188,6 @@ in
         {
           name = "admin";
           image = images.curl-jq;
-          # Pinned by digest (pins/default.nix), but its own tag is
-          # "latest" (nothing else upstream): Kubernetes' own default
-          # imagePullPolicy for that tag is Always, so every restart
-          # re-pulls it instead of using what's already on the node -
-          # found testing the generic VM test's runtime switch, whose
-          # VMs have no internet (ImagePullBackOff, "no such host").
-          imagePullPolicy = "IfNotPresent";
           command = [
             "sh"
             "-c"

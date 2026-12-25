@@ -145,7 +145,6 @@ let
   container = {
     name = "adguard";
     image = nixlab.images.adguardhome;
-    imagePullPolicy = "IfNotPresent";
     args = [
       "--no-check-update"
       "--work-dir"
