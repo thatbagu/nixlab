@@ -189,13 +189,17 @@ let
       name = n;
       title = m.title or null;
       kind = "app";
-      inherit (m) category description homepage;
+      inherit (m)
+        category
+        description
+        homepage
+        tier
+        ;
       guide = guideOf m;
       settings = "apps/${n}.html";
       enable = "apps.${n}.enable = true;";
       icon = if m ? icon then "icons/${m.icon}.svg" else null;
       runtimes = catalog.runtimesOf entries.${n};
-      tier = m.tier;
     };
   sorted = lib.sort (a: b: a.category < b.category || (a.category == b.category && a.name < b.name)) (
     map entryOf names ++ coreProviderEntries ++ platformCoreEntries
