@@ -1,7 +1,7 @@
 # A native app's data kept across reboots (the root is wiped at boot): in
-# /persist (environment.persistence), or (stateOn = "nas") an NFS mount from
-# the NAS node, pulled in by the app's unit (not fileSystems, which VM tests
-# replace).
+# /persist (nixlab.persist.directories, modules/nixos/base/impermanence),
+# or (stateOn = "nas") an NFS mount from the NAS node, pulled in by the
+# app's unit (not fileSystems, which VM tests replace).
 #
 # A plain value (not a NixOS module/import): see ./assertions.nix for why.
 args@{ lib, ... }:
@@ -21,7 +21,7 @@ let
 in
 lib.mkIf (mine != [ ]) {
   # Kept across reboots.
-  environment.persistence."/persist".directories = lib.concatMap statePaths local;
+  nixlab.persist.directories = lib.genAttrs (lib.concatMap statePaths local) (_: { });
 
   # Data on the NAS: NFS mounts the app's unit pulls in (systemd units, not
   # fileSystems, which VM tests replace). They wait up to 10 minutes for

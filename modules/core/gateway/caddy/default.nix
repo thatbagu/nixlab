@@ -387,9 +387,8 @@ in
       ''
     );
     # Caddy's state (its internal CA, certificates) and ACME's, across reboots.
-    environment.persistence."/persist".directories = [
-      "/var/lib/caddy"
-    ]
-    ++ lib.optional letsencrypt "/var/lib/acme";
+    nixlab.persist.directories = lib.genAttrs (
+      [ "/var/lib/caddy" ] ++ lib.optional letsencrypt "/var/lib/acme"
+    ) (_: { });
   };
 }

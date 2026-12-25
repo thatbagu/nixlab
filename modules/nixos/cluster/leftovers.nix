@@ -186,7 +186,7 @@ in
       systemd.services.nixlab-dns-records = unit "Remove ${labDns.title}'s records of names no route has" tools.dnsRecords;
       systemd.timers.nixlab-dns-records = hourly;
       # The names nixlab published (only those are ever removed).
-      environment.persistence."/persist".directories = [ stateDir ];
+      nixlab.persist.directories.${stateDir} = { };
     })
   ];
 }

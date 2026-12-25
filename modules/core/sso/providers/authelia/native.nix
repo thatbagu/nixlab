@@ -142,7 +142,7 @@ in
       )
     );
 
-    environment.persistence."/persist".directories = [ stateDir ];
+    nixlab.persist.directories.${stateDir} = { };
 
     systemd.services.authelia-config = lib.mkIf (secretsDir != null) {
       description = "Generate Authelia's users and OIDC clients (hashed, from nixlab's secrets)";

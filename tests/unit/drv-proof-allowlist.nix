@@ -5,7 +5,7 @@
 # markWholeTree itself always sets the flag, so any check built through it
 # is automatically covered (detecting from a derivation's own inputs
 # whether it actually read the repo root isn't cheap at eval time); this
-# only has to prove today's eight whole-tree checks (repo.nix's four,
+# only has to prove today's nine whole-tree checks (repo.nix's five,
 # pins.nix's pins, scaffold.nix's scaffold, tools.nix's tool-library-root,
 # changelog.nix's changelog-merge) are still built that way.
 {
@@ -33,6 +33,7 @@ let
       nextcloud-removed
       no-cross-imports
       no-hand-built-service-urls
+      persistence-keyed
       ;
     inherit (pinsChecks) pins;
     inherit (scaffoldChecks) scaffold;

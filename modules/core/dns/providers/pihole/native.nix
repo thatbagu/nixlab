@@ -136,7 +136,7 @@ in
         '';
     };
 
-    environment.persistence."/persist".directories = [ config.services.pihole-ftl.stateDirectory ];
+    nixlab.persist.directories.${config.services.pihole-ftl.stateDirectory} = { };
     # Leaving Pi-hole (dns.provider), the mount is removed along with FTL:
     # without an order, both stop at once and the unmount finds the
     # directory busy (switch-to-configuration fails). RequiresMountsFor

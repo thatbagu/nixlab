@@ -195,6 +195,6 @@ in
     # stay 0700 for systemd to use it at all - fixed generically for
     # every node, not here (modules/nixos/base/impermanence): this
     # module only persists its own leaf under it.
-    environment.persistence."/persist".directories = [ stateDirectory ];
+    nixlab.persist.directories.${stateDirectory} = { };
   };
 }

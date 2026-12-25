@@ -118,6 +118,30 @@
     ''
   );
 
+  # environment.persistence is written in one place only
+  # (modules/nixos/base/impermanence, step C2-style: nixlab.persist.
+  # directories/files, keyed by path, rendered sorted there): every other
+  # module (and catalog/'s native sides, through modules/nixos/native/apps/
+  # volumes.nix) sets nixlab.persist.directories/files instead, so moving
+  # one between files never reorders that rendered list (and the
+  # derivations that read it). Comment lines are exempt (mentioning it in
+  # prose, e.g. explaining where a path ends up, isn't writing it).
+  persistence-keyed = testLib.markWholeTree (
+    pkgs.runCommand "persistence-keyed" { } ''
+      cd ${lib.cleanSource ../../.}
+      renderer='modules/nixos/base/impermanence/default.nix'
+      fail=0
+      while IFS=: read -r file line text; do
+        [ "$file" = "$renderer" ] && continue
+        [[ $text =~ ^[[:space:]]*# ]] && continue
+        echo "$file:$line: writes environment.persistence directly: use nixlab.persist.directories/files ($renderer renders it, sorted by path, in one place)"
+        fail=1
+      done < <(grep -rnE --include='*.nix' 'environment\.persistence' modules lib catalog)
+      [ $fail = 0 ]
+      touch $out
+    ''
+  );
+
   # tools/nixlab.sh (nixlab without Nix installed): POSIX sh, for Linux and
   # macOS. It runs for real in CI's "portable" job.
   nixlab-sh = pkgs.runCommand "nixlab-sh" { nativeBuildInputs = [ pkgs.shellcheck ]; } ''
