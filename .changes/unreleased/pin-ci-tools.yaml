@@ -1,8 +1,0 @@
-kind: Under the hood
-body: |-
-  **CI's tools now come from nixlab's own pinned nixpkgs** (`nix run
-  --inputs-from . nixpkgs#…`) instead of the flake registry's floating
-  nixpkgs-unstable: a new upstream package that doesn't build (renovate
-  45.39.3 on 2026-12-25) can no longer turn every pull request's lint red,
-  and lint, drv-proof's nix-diff, the release's changie and the website
-  build use the same tool versions as `nix flake check`.

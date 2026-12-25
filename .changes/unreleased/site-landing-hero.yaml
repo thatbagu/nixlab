@@ -1,8 +1,0 @@
-kind: Docs
-body: |-
-  **The landing page leads with the essentials:** the slogan, one line, the
-  config and two buttons (Get started, Try it in a VM), then the cards;
-  the two ways to run are two cards instead of a paragraph, and Try it /
-  Quick start are a command and a line each. **About's facts line up:**
-  six boxed status tiles of equal height, then the generated numbers
-  (latest release, last commit, releases, contributors) as one row.

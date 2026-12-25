@@ -133,7 +133,7 @@ nixlab is a [flake](./glossary.md#flake) you *use*, not a repo you copy. Your la
 
 ```sh
 mkdir myinfra && cd myinfra && git init
-nix flake init -t github:thatbagu/nixlab/v0.39.0
+nix flake init -t github:thatbagu/nixlab/v0.40.0
 # without Nix: sh nixlab.sh new myinfra
 ```
 
