@@ -9,8 +9,10 @@
 #                             automatically (docs/apps/<name>.md,
 #                             catalog/_apps-page.nix)
 #   platform-service <name> [--area core]
-#                             modules/k8s/platform/<area>/<name>.nix, imported
-#                             in modules/k8s/nixidy.nix, behind its switch
+#                             modules/k8s/platform/<area>/<name>.nix, picked
+#                             up automatically (modules/k8s/nixidy.nix
+#                             imports every platform/<area>/ module: no
+#                             import to add), behind its switch
 #                             (<name>.enable: modules/vars/options.nix, its
 #                             page in modules/vars/doc.nix, and
 #                             vars.features.<name>: modules/vars/derived/features.nix), its
@@ -296,7 +298,7 @@ in
         # Its switch's name: fooBar for foo-bar.
         camel=$(sed -E 's/-([a-z0-9])/\U\1/g' <<<"$name")
         options=modules/vars/options.nix derived=modules/vars/derived/features.nix
-        doc=modules/vars/doc.nix nixidy=modules/k8s/nixidy.nix
+        doc=modules/vars/doc.nix
         pins=$(nixlab-update _pins-json) || die "couldn't read pins/default.nix"
         [[ ! -e catalog/$name.nix && ! -e catalog/$name ]] || die "\"$name\" is a catalog app already (catalog/$name)."
         for f in modules/k8s/platform/*/"$name".nix modules/k8s/platform/*/"$name"; do
@@ -382,8 +384,7 @@ in
           [[ " ''${areas[*]} " == *" $area "* ]] || die "--area: one of ''${areas[*]} (modules/k8s/platform/<area>/)."
           file=modules/k8s/platform/$area/$name.nix
           fill ${templates.platform} >"$file"
-          written+=("$file" "$nixidy" "$options" "$doc" "$derived")
-          insert_after "$nixidy" "^    \\./platform/$area/" "    ./platform/$area/$name.nix"
+          written+=("$file" "$options" "$doc" "$derived")
           insert_before_close "$options" '^  options = \{$' "$(fill ${templates.option})"
           insert_after "$doc" '^        "pihole"$' "        \"$camel\""
           insert_before_close "$derived" '^    features = \{$' "      $camel = bool \"$name (modules/k8s/platform/$area/$name.nix).\";"

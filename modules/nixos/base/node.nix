@@ -9,6 +9,14 @@
 let
   vars = userVars;
   node = nodeVars;
+  # What lib/ needs from modules/ reaches it through the `nixlab` argument
+  # (tests/unit/repo.nix no-cross-imports) - except here: some VM tests
+  # flip a node to a second variant by overriding `nixlab` through
+  # `_module.args` (config), which `imports` can't read (it would need
+  # `config` to build `config`). So, like modules/apps/catalog.nix (also
+  # part of an `imports` list before the module system runs), this reaches
+  # lib/ directly instead.
+  modulesIn = import ../../../lib/helpers/modules-in.nix { inherit lib; };
   # Every DNS provider (core/dns/providers/<p>/) that has a native.nix:
   # lexically sorted (builtins.readDir's own order), so providers/ is the
   # one place a new provider needs its native deployment added.
@@ -38,14 +46,15 @@ in
 {
   imports = [
     ./configuration.nix
-    ../native/apps
-    ../native/gateway
   ]
+  # Every native-runtime feature (../native/<feature>/): apps, gateway,
+  # monitoring, vpn today, lexically sorted - no hand list to keep in sync
+  # with native/ (modulesIn, generalizing the provider folders' own
+  # readDir pattern below to a flat folder of modules).
+  ++ modulesIn ../native
   ++ nativeDnsImports
   ++ nativeSsoImports
   ++ [
-    ../native/vpn
-    ../native/monitoring
     ../extras/tunnel
   ];
 

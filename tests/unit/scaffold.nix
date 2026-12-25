@@ -52,6 +52,9 @@ let
         inherit lib;
         userVars = typed;
       };
+      # Every platform/core/ and apps/ module (nixlab.modulesIn), as
+      # mkNixlab gives it too: how a new platform service is picked up.
+      nixlab.modulesIn = import ./lib/helpers/modules-in.nix { inherit lib; };
       # What's left unfinished, as mkNixlab finds it (nixlab.unfinished).
       nixlab.unfinished = import ./lib/build/unfinished.nix { inherit lib; };
       config = { };
@@ -159,13 +162,13 @@ in
           '';
         }
         {
-          desc = "platform-service writes its module, imported in the render, formatted";
+          desc = "platform-service writes its module, picked up by the render automatically (no import to add), formatted";
           succeed = ''
             nixlab-new platform-service my-svc --area core > ../out
-            nixfmt --check modules/k8s/platform/core/my-svc.nix modules/k8s/nixidy.nix
+            nixfmt --check modules/k8s/platform/core/my-svc.nix
             grep -qF 'config = lib.mkIf vars.features.mySvc' modules/k8s/platform/core/my-svc.nix
             grep -qF 'image = nixlab.images.my-svc;' modules/k8s/platform/core/my-svc.nix
-            grep -qxF '    ./platform/core/my-svc.nix' modules/k8s/nixidy.nix
+            ! grep -q my-svc modules/k8s/nixidy.nix
           '';
         }
         {

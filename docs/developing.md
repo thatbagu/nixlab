@@ -77,9 +77,9 @@ A catalog app is one data file, `catalog/<name>.nix`, in the format [Writing a c
 
 ## Adding a platform service
 
-Platform services are nixidy modules in `modules/k8s/platform/<area>/`, imported in `modules/k8s/nixidy.nix`.
+Platform services are nixidy modules in `modules/k8s/platform/<area>/`: every module in the folder is picked up automatically (`modules/k8s/nixidy.nix`'s `nixlab.modulesIn`), so adding one is dropping the file in the folder, not editing an import list.
 
-**Start with `nix run .#new -- platform-service <name> [--area core]`:** it writes `modules/k8s/platform/<area>/<name>.nix` (its image through `nixlab.webApp`, a route, resources; a chart instead is a comment away), imports it, declares its switch (`<name>.enable` in `modules/vars/options.nix`, off by default, on its Settings Reference page in `modules/vars/doc.nix`, read as `vars.features.<name>` from `derived.nix`), and adds its image's stub to `pins/default.nix` and its changie fragment (`.changes/unreleased/`). Each decision is a `# TODO(new): <field>:` line: the render refuses the module and its switch, naming them, until none is left. Then `nix run .#fix`. The rest of this list is what a service may need beyond that:
+**Start with `nix run .#new -- platform-service <name> [--area core]`:** it writes `modules/k8s/platform/<area>/<name>.nix` (its image through `nixlab.webApp`, a route, resources; a chart instead is a comment away), declares its switch (`<name>.enable` in `modules/vars/options.nix`, off by default, on its Settings Reference page in `modules/vars/doc.nix`, read as `vars.features.<name>` from `derived.nix`), and adds its image's stub to `pins/default.nix` and its changie fragment (`.changes/unreleased/`). Each decision is a `# TODO(new): <field>:` line: the render refuses the module and its switch, naming them, until none is left. Then `nix run .#fix`. The rest of this list is what a service may need beyond that:
 
 - Pin its chart in `pins/default.nix` (`charts."<repo>/<chart>" = { repo; version; };`), then `nix run .#fix` writes its hash into `pins/lock.json`.
 - Put it behind a switch (`vars.features.<name>`), so it can be turned off and its secrets aren't generated when it is.
