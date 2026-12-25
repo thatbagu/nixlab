@@ -16,9 +16,6 @@ Your domain and LAN, the services' addresses, the VPN and the edge proxy. All of
 <a id="metallbPool"></a>
 - **`metallbPool`**: MetalLB's address pool: in your LAN, outside your DHCP range.
   <br>*string*, default `""`
-<a id="wireguardIp"></a>
-- **`wireguardIp`**: The VPN's address (from the MetalLB pool).
-  <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
 <a id="lanGatewayIp"></a>
 - **`lanGatewayIp`**: With Cilium's gateway (gateway.implementation = "cilium"): the address of the second gateway that serves the lan apps (exposure = "lan"), only to your LAN and the VPN. From the pool, and not forwarded by your router.
   <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
@@ -116,6 +113,9 @@ The lab's DNS server: which one runs (dns.enable turns it on, dns.node and dns.a
 
 The WireGuard VPN. More in the [guide](../wireguard.md).
 
+<a id="vpn.address"></a>
+- **`vpn.address`**: The VPN's address (from the MetalLB pool).
+  <br>*null or IPv4 address (like 192.168.1.10)*, default `null`
 <a id="vpn.enable"></a>
 - **`vpn.enable`**: Run the VPN.
   <br>*boolean*, default `kubernetes.enable`

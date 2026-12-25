@@ -377,7 +377,7 @@ nixlab's own apps (the platform, the status page, ...) live in nixlab, not in yo
 | `vars.ipPools.metallb` | `vars.metallbPool` | `"192.168.1.192/26"` |
 | `vars.ipPools.gateway` | `vars.gateway.address` | `"192.168.1.193"` (`null` when not set: it's needed only with the gateway on) |
 | `vars.ipPools.dns` / `vars.dns.address` | `vars.dns.address` | `"192.168.1.250"` (`null` when not set: it's needed only with DNS on) |
-| `vars.ipPools.wireguard` | `vars.wireguardIp` | `"192.168.1.194"` (`null` when not set: it's needed only with the VPN on) |
+| `vars.ipPools.wireguard` | `vars.vpn.address` | `"192.168.1.194"` (`null` when not set: it's needed only with the VPN on) |
 | `vars.namespaces.<name>` | `vars/derived.nix` | `"monitoring"` |
 | `vars.tls.defaultIssuer` | `vars/derived.nix` | `"letsencrypt-prod"` (`"homelab-ca"` without Cloudflare) |
 | `vars.tls.stagingIssuer` | `vars/derived.nix` | `"letsencrypt-staging"` |

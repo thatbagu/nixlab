@@ -124,7 +124,7 @@ in
             "network.stack = \"cilium\" doesn't work with profile = \"single\": services are on the node's address, which Cilium's load balancer can't hand out. Use the default network stack (flannel) on one machine"
           )
           (check (!(cilium && !d.single && d.ipPools.metallb == ""))
-            "network.stack = \"cilium\" needs metallbPool: Cilium gives services (gateway.address, dns.address, wireguardIp) their addresses from it"
+            "network.stack = \"cilium\" needs metallbPool: Cilium gives services (gateway.address, dns.address, vpn.address) their addresses from it"
           )
           (check (!(cilium && d.apiServer == null))
             "network.stack = \"cilium\" needs the first master's fixed address (nodes.<name>.address): Cilium replaces kube-proxy and reaches the API server there"
@@ -192,8 +192,8 @@ in
         (check (!(d.layers.dns && config.dns.address == null))
           "dns.address: give the DNS server its address (from metallbPool): your LAN's and the VPN's DNS server. Or turn it off (dns.enable = false)"
         )
-        (check (!(d.layers.vpn && config.wireguardIp == null))
-          "wireguardIp: give the VPN its address (from metallbPool): your router forwards WireGuard's port there. Or turn the VPN off (vpn.enable = false)"
+        (check (!(d.layers.vpn && config.vpn.address == null))
+          "vpn.address: give the VPN its address (from metallbPool): your router forwards WireGuard's port there. Or turn the VPN off (vpn.enable = false)"
         )
       ]
       ++ ddnsChecks
@@ -240,7 +240,7 @@ in
               ip = d.ipPools.dns;
             }
             {
-              name = "wireguardIp";
+              name = "vpn.address";
               ip = d.ipPools.wireguard;
             }
           ]

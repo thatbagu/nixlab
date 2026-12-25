@@ -444,8 +444,8 @@ let
       message = "dns.address: give the DNS server its address";
     };
     wireguardip-needed = {
-      args.overrides.wireguardIp = null;
-      message = "wireguardIp: give the VPN its address";
+      args.overrides.vpn.address = null;
+      message = "vpn.address: give the VPN its address";
     };
     rebootwindow-equal = {
       args.overrides.autoUpgrade.rebootWindow = {

@@ -196,7 +196,7 @@ Replace the remaining placeholders in [`vars.nix`](./glossary.md#varsnix). For o
   # A cluster's service addresses (not needed with profile = "single"):
   metallbPool = "192.168.1.192/26";
   dns.address = "192.168.1.250";
-  wireguardIp = "192.168.1.194";
+  vpn.address = "192.168.1.194";
   gateway.address = "192.168.1.193";
   upstreamDns = "192.168.1.1"; # your router
 }

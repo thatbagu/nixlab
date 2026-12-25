@@ -1,0 +1,18 @@
+kind: Breaking
+body: |-
+  **The VPN and monitoring are nixlab's next features on one top-level
+  evaluation** (the architecture rewrite's step E,
+  docs/architecture-direction.md, copying DNS's pilot): their folders
+  (`modules/core/vpn/`, `modules/core/monitoring/`) now contribute their
+  native NixOS module - WireGuard (moved in from
+  `modules/nixos/native/vpn/` to `modules/core/vpn/wireguard/`) and
+  Prometheus/Alertmanager/node-exporter (moved in from
+  `modules/nixos/native/monitoring/` to
+  `modules/core/monitoring/prometheus/`) - and `vars.nix`'s own settings,
+  from one place. Along with it, a clean rename (no migration: no user
+  labs yet):
+  - **`wireguardIp` is now `vpn.address`.**
+  `vpn.node`, `vpn.subnet`, `vpn.groups`, `wireguardUsers` and every
+  `monitoring.*` setting keep their names. No rendered manifest or NixOS
+  system changes: only the setting's name and where the native modules'
+  code lives.

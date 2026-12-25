@@ -262,7 +262,7 @@ in
       metallb = config.metallbPool;
       gateway = orSingle config.gateway.address;
       dns = orSingle config.dns.address;
-      wireguard = orSingle config.wireguardIp;
+      wireguard = orSingle config.vpn.address;
       lanGateway = config.lanGatewayIp;
     };
     tls = {

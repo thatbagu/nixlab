@@ -245,8 +245,8 @@
 
   # Specific IPs assigned from the MetalLB pool for each service
   dns.address = "192.168.1.250"; # Pi-hole DNS/web UI
-  wireguardIp = "192.168.1.194"; # WireGuard VPN endpoint
   gateway.address = "192.168.1.193"; # the gateway (Traefik): every app's HTTPS
+  # vpn.address (the WireGuard VPN endpoint) is below, with the rest of the VPN.
 
   # Upstream DNS server (usually your router)
   upstreamDns = "192.168.1.1";
@@ -287,6 +287,7 @@
   # ============================================================
   vpn = {
     enable = true;
+    address = "192.168.1.194"; # WireGuard VPN endpoint, from the MetalLB pool
     subnet = "10.0.100.0/24";
     groups = { };
   };

@@ -8,7 +8,7 @@ The VPN uses its own `/24`, `vpn.subnet` in `vars.nix` (default `10.0.100.0/24`)
 
 The WireGuard pod runs two containers (three with [SSO](./sso.md), which adds Dex):
 
-- **wireguard**: the VPN server on UDP port 51820 (`vars.wireguardIp`)
+- **wireguard**: the VPN server on UDP port 51820 (`vars.vpn.address`)
 - **caddy sidecar** (with [single sign-on](./glossary.md#sso) or a VPN-only app): an HTTPS proxy on TCP port 443 (`10.0.100.1`), the only way into your [VPN-only apps](#vpn-only-apps) and into single sign-on
 
 ## VPN-only apps

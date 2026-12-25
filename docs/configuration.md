@@ -194,7 +194,7 @@ The platform's services get fixed LAN addresses, so your router and devices can 
 | `gateway.address` | `"192.168.1.193"` | the gateway (or the edge proxy): every app's HTTP/S; ExternalDNS points every app's name here. |
 | `lanGatewayIp` | `"192.168.1.195"` | only with Cilium's gateway: its second gateway, for lan apps (`exposure = "lan"`), open only to your LAN and the VPN. Don't forward it on your router. |
 | `dns.address` | `"192.168.1.250"` | Pi-hole: DNS (53) and its web UI. Point your router's DHCP DNS here. |
-| `wireguardIp` | `"192.168.1.194"` | the VPN (UDP 51820), and the VPN-only apps' proxy (TCP 443) |
+| `vpn.address` | `"192.168.1.194"` | the VPN (UDP 51820), and the VPN-only apps' proxy (TCP 443) |
 | `upstreamDns` | `"192.168.1.1"` | where Pi-hole forwards what it doesn't block: usually your router |
 
 All of them must be in your LAN's subnet, **outside your router's DHCP range**, and inside `metallbPool`. With `profile = "single"` there's no pool: everything answers on the node's own address (k3s' own load balancer). With Cilium, Cilium hands out the same addresses from `metallbPool`, so it needs one, and it doesn't work with `profile = "single"`: both are configuration errors.

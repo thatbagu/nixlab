@@ -87,19 +87,6 @@ let
       inherit description;
     };
 
-  # Without Kubernetes, the node a core service runs on (docs: Without
-  # Kubernetes, Placing the core services). With Kubernetes, k3s schedules
-  # it: setting one is a warning (modules/vars/default.nix).
-  coreNode =
-    what: role:
-    mkOption {
-      type = types.nullOr types.str;
-      default = null;
-      defaultText = literalExpression "the first master (by hostname)";
-      example = "worker1";
-      description = "Without Kubernetes: the node that runs ${what}, by its key in nodes or its hostname (default: the first master). ${role} Ignored with Kubernetes (k3s schedules it), with a warning.";
-    };
-
   # A string the type checks, described by what it must look like.
   checkedStr =
     description: check:
@@ -108,13 +95,6 @@ let
       inherit description;
     };
   ipv4 = checkedStr "IPv4 address (like 192.168.1.10)" net.isIPv4;
-  nullIPv4 =
-    description:
-    mkOption {
-      type = types.nullOr ipv4;
-      default = null;
-      inherit description;
-    };
 
   # Who can reach an app or page (docs: Adding Apps, "Who can reach an app").
   exposureType = types.enum [
@@ -226,15 +206,21 @@ in
 {
   # The DNS aspect's own settings (dns.enable, dns.node, dns.provider,
   # dns.dnssec, dns.address), the gateway's (gateway.node, gateway.address,
-  # gateway.implementation), single sign-on's (sso.enable, sso.provider,
-  # sso.clients), the GitOps engine's (gitops.enable, gitops.engine,
-  # gitops.ui) and the network stack's (network.stack): each declared in
-  # its own folder, not here (docs/architecture-direction.md, "One folder
-  # per feature").
+  # gateway.implementation), monitoring's (monitoring.enable, .node,
+  # .flavor, .prometheus.ui, .alertmanager.ui, .retention, .storage,
+  # .alerts), single sign-on's (sso.enable, sso.provider, sso.clients) and
+  # the VPN's (vpn.enable, vpn.node, vpn.address, vpn.subnet, vpn.groups):
+  # each declared in its own folder, not here
+  # (docs/architecture-direction.md, "One folder per feature"). The GitOps
+  # engine's (gitops.enable, gitops.engine, gitops.ui) and the network
+  # stack's (network.stack) are the same, under modules/k8s/backends/
+  # (Kubernetes backends, not core services).
   imports = [
     ../core/dns/options.nix
     ../core/gateway/options.nix
+    ../core/monitoring/options.nix
     ../core/sso/options.nix
+    ../core/vpn/options.nix
     ../k8s/backends/gitops/options.nix
     ../k8s/backends/network/options.nix
   ];
@@ -503,25 +489,9 @@ in
             };
           };
     };
-    vpn = section "The WireGuard VPN." {
-      enable = withKube "Run the VPN.";
-      node = coreNode "WireGuard" "Your router forwards UDP 51820 to it: a node set here needs its fixed address (nodes.<name>.address). VPN-only apps need it on the gateway's node.";
-      subnet = mkOption {
-        type = checkedStr "/24 subnet (like \"10.0.100.0/24\")" (
-          s: net.isNetwork s && (net.parseCidr s).prefixLength == 24
-        );
-        default = "10.0.100.0/24";
-        description = "The VPN's own addresses, a /24: the server is .1, users get .2 to .254.";
-      };
-      groups = mkOption {
-        type = types.attrsOf (types.attrsOf types.anything);
-        default = { };
-        example = {
-          work.allowedNetworks = [ "192.168.1.0/24" ];
-        };
-        description = "VPN groups of your own, and changes to nixlab's (admin, family, friends, guests): allowedNetworks, ... (docs: WireGuard).";
-      };
-    };
+    # vpn.enable, vpn.node, vpn.address, vpn.subnet and vpn.groups: the
+    # VPN's own settings, declared in modules/core/vpn/options.nix
+    # (imported above), not here.
     wireguardUsers = mkOption {
       type = types.attrsOf (
         # Only these settings: a misspelled one (enable for enabled) is a
@@ -583,7 +553,6 @@ in
       description = "The DNS server behind Pi-hole, usually your router (without Pi-hole, the VPN's).";
     };
     metallbPool = str "MetalLB's address pool: in your LAN, outside your DHCP range." "";
-    wireguardIp = nullIPv4 "The VPN's address (from the MetalLB pool).";
     lanGatewayIp = mkOption {
       type = types.nullOr ipv4;
       default = null;
@@ -733,64 +702,9 @@ in
                 afterDays = days "How old a removed app's newest backup is before its backups may be deleted." 30;
               };
         };
-    monitoring = section "Prometheus, Alertmanager and (full flavor) Grafana (docs: Monitoring)." {
-      enable = enable "Run monitoring." false;
-      node = coreNode "Prometheus and Alertmanager" "It scrapes every node's exporters, which accept its address only.";
-      flavor = mkOption {
-        type = types.enum [
-          "light"
-          "full"
-        ];
-        default = "light";
-        description = "\"light\" (Prometheus and Alertmanager, ~0.5 GB RAM) or \"full\" (adds the operator and Grafana, ~1.5 GB).";
-      };
-      prometheus.ui = webUi {
-        what = "Prometheus' web UI (queries, targets, rules)";
-        host = "prometheus";
-        unauthenticated = true;
-      };
-      alertmanager.ui = webUi {
-        what = "Alertmanager's web UI (alerts and silences: it can silence them)";
-        host = "alertmanager";
-        unauthenticated = true;
-      };
-      retention = str "How long Prometheus keeps metrics." "15d";
-      storage = str "Prometheus' volume size." "20Gi";
-      alerts = section "Where alerts go (docs: Monitoring)." {
-        telegram = section "A Telegram chat." {
-          enable = enable "Send alerts there." false;
-          chatId = mkOption {
-            # (Alertmanager takes a number only: a string would make it
-            # refuse its whole configuration.)
-            type = types.int;
-            default = 0;
-            example = 123456789;
-            description = "The chat's ID, a number (a group's is negative). Needed with enable.";
-          };
-        };
-        discord = section "A Discord channel (its webhook in the secrets)." {
-          enable = enable "Send alerts there." false;
-        };
-        email = section "Email." {
-          enable = enable "Send alerts there." false;
-          to = str "To this address." "";
-          from = str "From this address." "";
-          smarthost = str "Through this SMTP server, host:port." "";
-          username = str "Its login." "";
-        };
-        webhook = section "A webhook (its URL in the secrets)." {
-          enable = enable "Send alerts there." false;
-        };
-        ntfy = section "An ntfy topic (its URL in the secrets)." {
-          enable = enable "Send alerts there." false;
-        };
-        deadMansSwitch =
-          section "A dead man's switch: an always-firing alert to a service that warns when it stops."
-            {
-              enable = enable "Send it." false;
-            };
-      };
-    };
+    # monitoring.enable, .node, .flavor, .prometheus.ui, .alertmanager.ui,
+    # .retention, .storage and .alerts: monitoring's own settings, declared
+    # in modules/core/monitoring/options.nix (imported above), not here.
     autoUpgrade = section "Upgrades of the nodes from gitRepository (docs: Updates)." {
       enable = enable "Upgrade the nodes from main of gitRepository." true;
       mode = mkOption {

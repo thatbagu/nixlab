@@ -244,7 +244,7 @@ in
       }).errors
     ) "Cilium refuses MetalLB alongside")
     (is (lib.elem
-      "network.stack = \"cilium\" needs metallbPool: Cilium gives services (gateway.address, dns.address, wireguardIp) their addresses from it"
+      "network.stack = \"cilium\" needs metallbPool: Cilium gives services (gateway.address, dns.address, vpn.address) their addresses from it"
       (k8sVars {
         network.stack = "cilium";
         metallbPool = "";
@@ -299,7 +299,7 @@ in
           overrides:
           missing "gateway.address" overrides
           && missing "dns.address" overrides
-          && missing "wireguardIp" overrides
+          && missing "vpn.address" overrides
         )
         [
           { metallb.enable = true; }
@@ -312,11 +312,11 @@ in
       # Only what's on needs its address.
       && !missing "gateway.address" { ingress.enable = false; }
       && !missing "dns.address" { dns.enable = false; }
-      && !missing "wireguardIp" { vpn.enable = false; }
+      && !missing "vpn.address" { vpn.enable = false; }
       && !lib.any (s: missing s { kubernetes.enable = false; }) [
         "gateway.address"
         "dns.address"
-        "wireguardIp"
+        "vpn.address"
       ]
       && missing "gateway.address" {
         ingress.enable = false;
@@ -326,7 +326,7 @@ in
         };
       }
       && (k8sVars { }).errors == [ ]
-    ) "gateway.address, dns.address and wireguardIp are needed on several machines, by what's on")
+    ) "gateway.address, dns.address and vpn.address are needed on several machines, by what's on")
     (is
       (
         let
@@ -334,7 +334,7 @@ in
             inherit (singleNode.replace) nodes;
             gateway.address = null;
             dns.address = null;
-            wireguardIp = null;
+            vpn.address = null;
           };
           d = derivedOf single;
         in
@@ -343,7 +343,7 @@ in
         && d.ipPools.dns == d.singleNode.address
         && d.ipPools.wireguard == d.singleNode.address
       )
-      "one machine: the services are on the node's address, no gateway.address, dns.address or wireguardIp needed"
+      "one machine: the services are on the node's address, no gateway.address, dns.address or vpn.address needed"
     )
     (is (
       let

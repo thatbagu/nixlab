@@ -245,4 +245,87 @@ in
       else
         throw "network's settings are ${builtins.toJSON names}, expected exactly ${builtins.toJSON expected}: modules/k8s/backends/network/options.nix should be the only place declaring network.* (docs/architecture-direction.md, \"One folder per feature\")"
     );
+
+  # The VPN is self-contained too (docs/architecture-direction.md, "One
+  # folder per feature"): every vpn.* setting vars.nix sees is declared in
+  # modules/core/vpn/options.nix (imported by modules/vars/options.nix),
+  # not scattered into modules/vars/options.nix itself. wireguardUsers
+  # stays there on purpose (the VPN's peers, not its placement:
+  # modules/core/vpn/options.nix's own header).
+  core-vpn-options-self-contained =
+    let
+      names = map (o: o.name) (
+        lib.filter (o: o.name == "vpn" || lib.hasPrefix "vpn." o.name) optionsModel.docs
+      );
+      expected = [
+        "vpn"
+        "vpn.address"
+        "vpn.enable"
+        "vpn.groups"
+        "vpn.node"
+        "vpn.subnet"
+      ];
+    in
+    pkgs.runCommand "core-vpn-options-self-contained" { } (
+      if names == expected then
+        "touch $out"
+      else
+        throw "vpn's settings are ${builtins.toJSON names}, expected exactly ${builtins.toJSON expected}: modules/core/vpn/options.nix should be the only place declaring vpn.* (docs/architecture-direction.md, \"One folder per feature\")"
+    );
+
+  # Monitoring is self-contained too (docs/architecture-direction.md, "One
+  # folder per feature"): every monitoring.* setting vars.nix sees is
+  # declared in modules/core/monitoring/options.nix (imported by
+  # modules/vars/options.nix), not scattered into modules/vars/options.nix
+  # itself. Removing the aspect's folder would leave none of these
+  # dangling: the whole `monitoring` option, and every setting under it,
+  # comes from there alone.
+  monitoring-options-self-contained =
+    let
+      names = map (o: o.name) (
+        lib.filter (o: o.name == "monitoring" || lib.hasPrefix "monitoring." o.name) optionsModel.docs
+      );
+      expected = [
+        "monitoring"
+        "monitoring.alertmanager.ui"
+        "monitoring.alertmanager.ui.enable"
+        "monitoring.alertmanager.ui.exposure"
+        "monitoring.alertmanager.ui.login"
+        "monitoring.alertmanager.ui.vpnGroups"
+        "monitoring.alerts"
+        "monitoring.alerts.deadMansSwitch"
+        "monitoring.alerts.deadMansSwitch.enable"
+        "monitoring.alerts.discord"
+        "monitoring.alerts.discord.enable"
+        "monitoring.alerts.email"
+        "monitoring.alerts.email.enable"
+        "monitoring.alerts.email.from"
+        "monitoring.alerts.email.smarthost"
+        "monitoring.alerts.email.to"
+        "monitoring.alerts.email.username"
+        "monitoring.alerts.ntfy"
+        "monitoring.alerts.ntfy.enable"
+        "monitoring.alerts.telegram"
+        "monitoring.alerts.telegram.chatId"
+        "monitoring.alerts.telegram.enable"
+        "monitoring.alerts.webhook"
+        "monitoring.alerts.webhook.enable"
+        "monitoring.enable"
+        "monitoring.flavor"
+        "monitoring.node"
+        "monitoring.prometheus.ui"
+        "monitoring.prometheus.ui.enable"
+        "monitoring.prometheus.ui.exposure"
+        "monitoring.prometheus.ui.login"
+        "monitoring.prometheus.ui.vpnGroups"
+        "monitoring.retention"
+        "monitoring.storage"
+      ];
+    in
+    pkgs.runCommand "monitoring-options-self-contained" { } (
+      if names == expected then
+        "touch $out"
+      else
+        throw "monitoring's settings are ${builtins.toJSON names}, expected exactly ${builtins.toJSON expected}: modules/core/monitoring/options.nix should be the only place declaring monitoring.* (docs/architecture-direction.md, \"One folder per feature\")"
+    );
 }

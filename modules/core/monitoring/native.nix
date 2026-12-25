@@ -1,4 +1,4 @@
-# Monitoring without Kubernetes (modules/nixos/native/monitoring):
+# Monitoring without Kubernetes (modules/core/monitoring/prometheus):
 # Prometheus and Alertmanager on monitoring.node (default the first master),
 # node-exporter and smartctl_exporter on every node, scraped at their
 # addresses. Alertmanager reads its notification secrets as systemd
