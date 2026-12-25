@@ -214,18 +214,23 @@
             inherit (pkgs) lib;
             names = import ./lib/helpers/names.nix { inherit (pkgs) lib; };
           };
-          interfaces = import ./modules/interfaces.nix {
-            inherit (pkgs) lib;
-            core = import ./modules/core { inherit (pkgs) lib; };
-          };
+          core = import ./modules/core { inherit (pkgs) lib; };
+          interfaces = import ./modules/interfaces.nix { inherit (pkgs) lib core; };
           # The typed settings' option tree (modules/vars/doc.nix and
           # catalog/_apps-page.nix both render from it): the same
           # handover and interfaces as the two outputs below, so its
-          # catalog matches apps-doc's own.
-          nixlab = import ./lib {
-            inherit (pkgs) lib;
-            inherit handover interfaces;
-          };
+          # catalog matches apps-doc's own. options.nix's aspect enums
+          # (dns.provider, sso.provider, gitops.engine, network.stack)
+          # read nixlab.core directly (not nixlab.interfaces): the same
+          # object mkNixlab gives (lib/build/mk-nixlab.nix).
+          nixlab =
+            (import ./lib {
+              inherit (pkgs) lib;
+              inherit handover interfaces;
+            })
+            // {
+              inherit core;
+            };
           optionsModel = import ./modules/vars/options-model.nix { inherit pkgs nixlab; };
         in
         {
