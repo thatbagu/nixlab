@@ -53,7 +53,7 @@ let
     runtime = "native";
     proxies = [ ];
   };
-  native = (cat.volumesOf name app0).${volume}.native;
+  inherit ((cat.volumesOf name app0).${volume}) native;
   imp = cat.importOf name;
   pinned = lib.head imp.images;
   container = pinned.paths.${volume};

@@ -76,14 +76,6 @@ in
     definitions = allWith "version";
     sources = [ "tests/unit/catalog.nix" ];
   };
-  # Every entry's import section (lib/catalog/import.nix), whichever tier.
-  catalog-import = {
-    definitions = every;
-    sources = [
-      "tests/unit/catalog.nix"
-      "lib/catalog/import.nix"
-    ];
-  };
   catalog-units = {
     definitions = allWith "native";
     sources = [ "tests/unit/catalog.nix" ];
