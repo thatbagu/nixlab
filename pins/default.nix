@@ -261,7 +261,7 @@
       from = "chart:piraeus/snapshot-controller";
       ref = "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290";
     };
-    technitium-dns-server = "docker.io/technitium/dns-server:14.3.0@sha256:322b236403ca25028032f28736e2270a860527b030b162c9f82451c6494c4698";
+    technitium-dns-server = "docker.io/technitium/dns-server:15.6.2@sha256:eb48ac5c135f4ab936b536f74f853d53e15ab39ef37fdbc9598a089b90d9f245";
     test-alpine = {
       from = "test";
       ref = "docker.io/library/alpine:3.22";
