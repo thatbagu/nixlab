@@ -146,14 +146,30 @@ in
   # QEMU/VirtualBox usermode networking's own NAT gateway address, the
   # address your machine answers on for `sh nixlab.sh try`. Here the git
   # server and S3 are this same node, not your machine: alias that address
-  # onto its own loopback so the identical vars.nix (demo/guard.nix checks
-  # it) reaches them either way.
-  networking.interfaces.lo.ipv4.addresses = [
-    {
-      address = "10.0.2.2";
-      prefixLength = 32;
-    }
-  ];
+  # onto whichever interface actually carries this node's own route (not
+  # loopback, which confuses k3s' CNI into treating "lo" as a usable
+  # external interface, and not a hardcoded interface name, which varies
+  # by hypervisor) so the identical vars.nix (demo/guard.nix checks it)
+  # reaches them either way.
+  systemd.services.nixlab-demo-host-alias = {
+    description = "Alias 10.0.2.2 onto this node's own interface (vars.nix's gitRepository, backups.s3Endpoint)";
+    wantedBy = [ "multi-user.target" ];
+    before = [
+      "k3s.service"
+      "minio.service"
+      "rendered-repo.service"
+    ];
+    path = [ pkgs.iproute2 ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      iface=$(ip -o route get 1.1.1.1 2>/dev/null | awk '{print $5; exit}')
+      [ -n "$iface" ] || iface=$(ip -o link show up | awk -F': ' '$2 != "lo" {print $2; exit}')
+      ip addr add 10.0.2.2/32 dev "$iface"
+    '';
+  };
   networking.firewall.allowedTCPPorts = [
     8000
     9000
