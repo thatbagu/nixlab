@@ -1,0 +1,13 @@
+kind: Upgrading
+body: |-
+  **nixpkgs moved forward seven months** (2026-05 to nixos-unstable,
+  systemd 260.1 to 262.2, k3s 1.35.4+k3s1 to 1.36.7+k3s1, Forgejo 15.0.1
+  to 17.0.5, Vaultwarden 1.36.0 to 1.38.0), following every renamed,
+  removed and changed-default option nixpkgs carried along (`journald`'s
+  `extraConfig`, Nextcloud's admin account, Avahi's `publish` options,
+  and nixpkgs dropping `minio`/`minio-client` outright, which only this
+  repo's own tests and `nix run .#try` used). One gap this doesn't close:
+  nixpkgs' own `technitium-dns-server` is now 15.6.2, ahead of the
+  cluster's pinned image (14.3.0, PR #554) - `dns.provider = "technitium"`
+  runs two different versions depending on `kubernetes.enable` until #554
+  lands too; avoid switching that app's runtime on Technitium until then.
