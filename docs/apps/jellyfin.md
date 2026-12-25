@@ -5,7 +5,7 @@
 
 Stream your movies, shows and music to any device. Its account "admin" is made at its first start: its password is `nixlab secrets get jellyfin_admin_account_password` (change it in its settings after, if you like).
 
-[Homepage](https://jellyfin.org).
+[Homepage](https://jellyfin.org). Tier: **popular** ([what that means](../catalog-entries.html#catalog-tiers)).
 
 ```nix
 apps.jellyfin.enable = true;

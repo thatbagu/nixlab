@@ -10,6 +10,10 @@ in
 // {
   meta = nixlab.meta // {
     description = "Jellyfin, from your own catalog.";
+    # No Kubernetes side of its own here (removed above): one recommended
+    # form, not nixlab's full switching (docs/catalog-entries.md, "Catalog
+    # tiers").
+    tier = "standard";
   };
   native = nixlab.native // {
     port = 8097;

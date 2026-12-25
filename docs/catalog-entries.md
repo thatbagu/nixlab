@@ -8,6 +8,21 @@ nixlab's own entries are in `catalog/` in nixlab. Yours go in your repo's `catal
 
 Your entries are first-class: turned on the same way (`apps.<name>.enable = true`), typed the same way, and an entry of yours **wins over nixlab's of the same name**, so you can also replace one of nixlab's. Files starting with `_` are skipped, like in `apps/`. An entry can also be a directory, `catalog/<name>/default.nix`, with files of its own next to it (helpers it imports).
 
+## Catalog tiers
+
+Every entry has `meta.tier`, required: `"popular"` or `"standard"`. The checks each one needs are derived from the tier, not a list of app names:
+
+- **popular**: full runtime switching - a NixOS form (`native`) and a real Kubernetes side of its own (`kubernetes`: an image or chart, not only a [NixOS image](./glossary.md#nixos-image) fallback), `parity` (the defaults they share), and its data carried between the two by default (`move`, or no override at all).
+- **standard**: one recommended form - whichever side is better maintained upstream (a nixpkgs module, or the official image or chart). No switching is required, so there's nothing else to check beyond what every entry already needs (its NixOS module, or a Kubernetes-only `module`).
+
+Both tiers get the same things beyond that: their own generated page (`docs/apps/<name>.md`), the generic catalog VM test (it comes up, answers through the gateway, and again after a restart), and the same CI checks. An entry's own import section (recognition, path mapping, a database's dump and load, its version) is coming with the catalog import contract (M1b): every entry gets one then, whichever tier it's in.
+
+`nix run .#new` writes a new entry as `tier = "standard"`: the safer default when you don't yet know whether an app needs switching. Your own entries (`extraCatalog`, above) default to `"standard"` too when you leave `meta.tier` out.
+
+**Promotion.** A `"standard"` entry moves to `"popular"` once it meets the popular checks above (go write the Kubernetes side, the parity, the switching) *and* there's demand for it: open an [issue](https://github.com/thatbagu/nixlab/issues) or a [discussion](https://github.com/thatbagu/nixlab/discussions) saying people are asking for it, or linking the requests. Checks are never weakened to call an entry popular; an entry that doesn't meet them stays standard, however popular the app is.
+
+**One maintainer.** nixlab has one maintainer today ([GOVERNANCE.md](https://github.com/thatbagu/nixlab/blob/main/GOVERNANCE.md)), which is honestly a risk for anyone who depends on it - but a smaller one than it looks: a lab is a pinned flake input, so it keeps working on its pinned release whatever happens to the project, and between plain NixOS and your own `restic` backups, you never lose your lab even if nixlab itself stalled. We'd still rather it didn't: nixlab wants more maintainers, and this guide, writing one catalog entry, is the natural first contribution. The path from there is review rights, then merge and release rights - said so in [GOVERNANCE.md](https://github.com/thatbagu/nixlab/blob/main/GOVERNANCE.md#continuity).
+
 This topic continues on five pages:
 
 - [Writing an Entry](./catalog-entries-writing.md): the minimal entry, its format, its display name and icon, its Kubernetes side, secrets, settings and parity.

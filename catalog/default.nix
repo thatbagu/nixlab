@@ -18,7 +18,10 @@
 #            title ? (its display name, e.g. "Uptime Kuma"; default the
 #            entry's name), icon ? (its name in pins/default.nix icons.names,
 #            an icon of homarr-labs/dashboard-icons; default none, its
-#            initial instead) };
+#            initial instead), tier ("popular": full runtime switching,
+#            native + a real Kubernetes side, handover and parity below;
+#            "standard": one recommended form - required, yours (extraCatalog)
+#            default "standard"; docs/catalog-entries.md, "Catalog tiers") };
 #   settings ? { <name> = lib.mkOption { type; default; description; }; }:
 #     its own settings, typed, with explicit defaults: apps.<name>.<setting>
 #     in vars.nix (checked, and listed in the Settings Reference). Both

@@ -28,6 +28,7 @@ FACETS = [
     {"key": "kind", "label": "Kind", "one": True},
     {"key": "category", "label": "Category", "one": False},
     {"key": "runtimes", "label": "Runs", "one": True},
+    {"key": "tier", "label": "Tier", "one": True},
 ]
 
 

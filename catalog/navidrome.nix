@@ -29,6 +29,9 @@ in
     homepage = "https://www.navidrome.org";
     health = "/ping";
     exposure = "lan";
+    # Full runtime switching: native + Kubernetes (its image), handover and
+    # parity, both below (docs/catalog-entries.md, "Catalog tiers").
+    tier = "popular";
     # No single sign-on: Navidrome has no OpenID Connect provider of its
     # own, only reverse-proxy headers (ExtAuth.TrustedSources and
     # ExtAuth.UserHeader, "Remote-User" by default). Wiring that up would

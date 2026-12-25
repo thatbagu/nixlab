@@ -85,6 +85,11 @@ let
         health = "/";
         # TODO(new): meta.exposure: who reaches it by default ("lan"; "vpn" for an app that holds secrets)
         exposure = "lan";
+        # "standard" (one recommended form): the safer default until this
+        # entry has both sides, their parity and switching proven
+        # (docs/catalog-entries.md, "Catalog tiers"); promote it to
+        # "popular" there once it does, and there's demand for it.
+        tier = "standard";
         # With single sign-on (docs/sso.md), its OIDC callback paths:
         # sso.redirectPaths = [ "/oauth2/callback" ];
         # It already gets its own page, docs/apps/@NAME@.md, generated

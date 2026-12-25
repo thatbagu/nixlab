@@ -5,7 +5,7 @@
 
 Files, calendar and contacts (Nextcloud), with its PostgreSQL and Redis inside the app. The account "admin" is for emergencies (single sign-on signs VPN users in): its password is `nixlab secrets get nextcloud_admin_account_password`.
 
-[Homepage](https://nextcloud.com).
+[Homepage](https://nextcloud.com). Tier: **popular** ([what that means](../catalog-entries.html#catalog-tiers)).
 
 ```nix
 apps.nextcloud.enable = true;

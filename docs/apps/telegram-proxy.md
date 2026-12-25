@@ -5,7 +5,7 @@
 
 A Telegram proxy on port 443, disguised as HTTPS, for people where Telegram is blocked.
 
-[Homepage](https://github.com/9seconds/mtg).
+[Homepage](https://github.com/9seconds/mtg). Tier: **standard** ([what that means](../catalog-entries.html#catalog-tiers)).
 
 ```nix
 apps.telegram-proxy.enable = true;

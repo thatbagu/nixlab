@@ -1,0 +1,15 @@
+kind: New
+body: |-
+  **Every catalog entry now has a tier, `meta.tier`: "popular" (full runtime
+  switching - native and Kubernetes, carrying its data, parity) or "standard"
+  (one recommended form, no switching required).** Today's apps with full
+  switching already (Forgejo, Jellyfin, Nextcloud, Uptime Kuma, Vaultwarden,
+  Immich, Home Assistant, Navidrome, Audiobookshelf) are popular; the two
+  platform-routed proxies (Signal Proxy, Telegram Proxy, one form each) are
+  standard. The checks each tier needs are derived from the entry's own data,
+  not a list of app names, so a new entry can't call itself popular without
+  earning it. Your own entries (`extraCatalog`) default to "standard", and so
+  does `nix run .#new`'s scaffold; promoting one to popular is a maintainer's
+  call once it meets the checks and there's demand for it
+  (docs/catalog-entries.md, "Catalog tiers"). The Apps page gets a Tier
+  facet, and both the catalog page and each app's own page show it.
