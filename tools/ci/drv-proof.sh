@@ -224,11 +224,14 @@ cmd_compare() {
       [ ${#allowed_differ[@]} -eq 0 ] || echo "Allowlisted differences (expected; they copy source): ${allowed_differ[*]}"
       [ ${#errors[@]} -eq 0 ] || echo "**Errored on only one side:** ${errors[*]}"
       [ ${#only_base[@]} -eq 0 ] || echo "**Only in base:** ${only_base[*]}"
-      [ ${#only_head[@]} -eq 0 ] || echo "**Only in head:** ${only_head[*]}"
+      [ ${#only_head[@]} -eq 0 ] || echo "Only in head (new checks, fine): ${only_head[*]}"
     } >> "$GITHUB_STEP_SUMMARY"
   fi
 
-  [ ${#differ[@]} -eq 0 ] && [ ${#errors[@]} -eq 0 ] && [ ${#only_base[@]} -eq 0 ] && [ ${#only_head[@]} -eq 0 ]
+  # A check only in head is a new one (a pure move may add tests: #542,
+  # #548 each added a self-containment check); only in base means one
+  # disappeared, which a pure move must not do.
+  [ ${#differ[@]} -eq 0 ] && [ ${#errors[@]} -eq 0 ] && [ ${#only_base[@]} -eq 0 ]
 }
 
 main() {
