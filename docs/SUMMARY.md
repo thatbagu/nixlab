@@ -57,7 +57,10 @@
   - [Coming From Docker Compose](./coming-from-docker-compose.md)
   - [Coming From Unraid](./coming-from-unraid.md)
   - [Coming From TrueNAS SCALE](./coming-from-truenas.md)
+  - [Coming From App Platforms](./coming-from-app-platforms.md)
   - [Coming From Proxmox](./coming-from-proxmox.md)
+  - [Coming From Kubernetes](./coming-from-kubernetes.md)
+  - [Coming From Synology](./coming-from-synology.md)
   - [Bringing Your Data](./importing-data.md)
 
 # Advanced

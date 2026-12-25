@@ -1,0 +1,13 @@
+kind: Docs
+body: |-
+  **Step-by-step guides for moving from app platforms, Kubernetes and Synology**
+  (`docs/coming-from-app-platforms.md` for CasaOS, Umbrel, YunoHost and
+  Runtipi; `docs/coming-from-kubernetes.md` for k3s/Kubernetes with Helm,
+  Flux or Argo CD; `docs/coming-from-synology.md` for Container Manager):
+  each platform's own take-stock commands, its app IDs or charts mapped to
+  the catalog or `nixlab.composeApp`/`nixlab.chartApp`, moving data from its
+  own paths (per-app data folders, a PersistentVolumeClaim, or a shared
+  folder), YunoHost's own backup archives and Kubernetes' PVC copy/Longhorn
+  or Velero backups as sources, and not running two GitOps controllers on
+  one cluster; linked from
+  [Moving to nixlab](https://nixlab.sh/docs/moving-to-nixlab.html).
