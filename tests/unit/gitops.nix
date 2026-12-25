@@ -35,7 +35,7 @@
         (lib.all (e: builtins.pathExists (../../modules/k8s/backends/gitops + "/${e}/app.nix")) (
           lib.attrNames gitops.engines
         ))
-        "every engine has its own app.nix controller module, imported by modules/k8s/nixidy.nix's readDir-derived list"
+        "every engine has its own app.nix controller module, in gitops.kubernetesModules (modules/k8s/nixidy.nix imports it in one line)"
       )
     ];
 

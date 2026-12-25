@@ -192,10 +192,18 @@ let
     }@args:
     import ../../modules/vars {
       inherit lib;
-      nixlab = import ../../lib {
-        inherit lib extraCatalog;
-        inherit (nixlabDeps) handover interfaces;
-      };
+      # options.nix's aspect enums (dns.provider, sso.provider,
+      # gitops.engine, network.stack) read nixlab.core directly (not
+      # nixlab.interfaces): the same object mkNixlab gives
+      # (lib/build/mk-nixlab.nix).
+      nixlab =
+        (import ../../lib {
+          inherit lib extraCatalog;
+          inherit (nixlabDeps) handover interfaces;
+        })
+        // {
+          inherit (nixlabDeps) core;
+        };
     } (removeAttrs args [ "extraCatalog" ]);
   # vars.nix as typed settings, the way mkNixlab hands them to the modules
   # (userVars); typedVarsWith: with your catalog entries (extraCatalog).

@@ -40,7 +40,7 @@ in
         };
         provider = mkOption {
           # core/dns/'s providers.
-          type = types.enum (lib.attrNames nixlab.interfaces.modules.core-dns.providers);
+          type = types.enum (lib.attrNames nixlab.core.dns.providers);
           default = "pihole";
           description = "Which DNS server: Pi-hole or AdGuard Home (a web UI, query log, routed names from ExternalDNS on Kubernetes) or Blocky (lighter, stateless, no UI: every name from the render) or Technitium DNS Server (a web UI and query log too, configured entirely through its own HTTP API). All four serve your routes, block Steven Black's list and forward the rest to upstreamDns. Switching is config only: edits made in Pi-hole's, AdGuard's or Technitium's UI and their query log don't carry over (docs/choices.md, DNS provider). See modules/core/dns/.";
         };

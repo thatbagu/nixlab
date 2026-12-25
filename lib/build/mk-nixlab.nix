@@ -64,7 +64,15 @@ let
     import ../../modules/vars
       {
         inherit lib;
-        nixlab = nixlabLib;
+        # Every aspect's enum (dns.provider, sso.provider, gitops.engine,
+        # network.stack) and the checks across them (modules/vars/derived/
+        # assertions.nix, platform.nix) read nixlab.core directly, the
+        # same object nixidyEnv's and specialArgsFor's own `nixlab` gets
+        # below - not nixlab.interfaces, the second loader only ever read
+        # for docs generation (docs/architecture-direction.md).
+        nixlab = nixlabLib // {
+          inherit core;
+        };
       }
       {
         inherit vars extraVarsModules;
@@ -142,13 +150,12 @@ let
     userVars = allVars;
     nixpkgs = inputs.nixpkgs.narHash or "";
   };
-  # The pod network and load balancer (k8s/backends/network/), picked once
-  # for the whole lab: vars (nixidy's) and derived (NixOS') are both
+  # The pod network and load balancer (nixlab.core.network, reused instead
+  # of importing k8s/backends/network a second time), picked once for the
+  # whole lab: vars (nixidy's) and derived (NixOS') are both
   # allVars._nixlab.derived, so this is the same value either module reads
   # it as.
-  network =
-    (import ../../modules/k8s/backends/network { inherit lib; }).selected
-      allVars._nixlab.derived;
+  network = core.network.selected allVars._nixlab.derived;
   # Without Kubernetes, every app must run natively.
   kube = allVars.kubernetes.enable;
   needsKubernetes =

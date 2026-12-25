@@ -158,9 +158,7 @@ in
       # default.nix `requires`: Dex, the VPN pod's own, needs vpn and
       # certManager; Authelia needs neither), not a provider-name special
       # case here.
-      ++ need "sso.enable" d.features.sso (
-        nixlab.interfaces.modules.core-sso.providers.${d.ssoProvider}.requires d
-      )
+      ++ need "sso.enable" d.features.sso (nixlab.core.sso.providers.${d.ssoProvider}.requires d)
       ++ ssoChecks
       ++ webUiChecks
       ++ need "edge.enable" d.edge.enable [ "ingress" ]
@@ -265,7 +263,7 @@ in
             check (!(config.overrides ? ${app}))
               "overrides.${app} changes ${p.title}'s Helm values, but dns.provider = \"${d.dnsProvider}\" runs no ${p.title}: remove overrides.${app}, or set dns.provider = \"${name}\""
           ) p.overrides
-        ) (removeAttrs nixlab.interfaces.modules.core-dns.providers [ d.dnsProvider ])
+        ) (removeAttrs nixlab.core.dns.providers [ d.dnsProvider ])
       )
       # Without Kubernetes, the DNS server points every app's name at the
       # gateway's node (the first master unless gateway.node says

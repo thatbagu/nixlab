@@ -17,7 +17,7 @@
   # modules/k8s/backends/network/default.nix derives `stacks` from
   # stacks/<stack>/ folders (builtins.readDir), the same pattern
   # core/dns/ derives its `providers` from; network.stack's enum
-  # (modules/vars/options.nix) is those same stacks. Read independently
+  # (network/options.nix) is those same stacks. Read independently
   # here (not the module's own derivation) so a folder added without a
   # stack wired up (or the reverse) fails this, not just silently
   # working.

@@ -26,7 +26,7 @@ in
         };
         provider = mkOption {
           # core/sso/'s providers.
-          type = types.enum (lib.attrNames nixlab.interfaces.modules.core-sso.providers);
+          type = types.enum (lib.attrNames nixlab.core.sso.providers);
           default = "dex";
           description = "Which identity provider: Dex (automatic login over the VPN, no password, Kubernetes only) or Authelia (your own password and a second factor, MFA and passkeys; Kubernetes or native). Switching is config only (docs/choices.md, Login). See modules/core/sso/.";
         };

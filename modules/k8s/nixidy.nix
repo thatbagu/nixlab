@@ -14,7 +14,10 @@
 }:
 
 let
-  gitops = import ./backends/gitops { inherit lib; };
+  # The GitOps aspect (nixlab.core.gitops: core/default.nix), the same
+  # object modules/vars reads gitops.engine's enum from - no engine
+  # listing of its own here any more.
+  inherit (nixlab.core) gitops;
   engine = gitops.selected vars;
   inherit (nixlab) network;
   inherit (nixlab) leftovers;
@@ -76,38 +79,6 @@ let
   # until they're filled in, naming what's left: mkNixlab finds them
   # (lib/build/unfinished.nix).
   inherit (nixlab) unfinished;
-
-  # Every GitOps engine (./backends/gitops/<engine>/) that has an app.nix
-  # controller module (each self-gated: backends/gitops/default.nix):
-  # lexically sorted, so backends/gitops/ is the one place a new engine
-  # needs its controller added.
-  gitopsEnginesDir = ./backends/gitops;
-  gitopsAppImports =
-    lib.concatMap
-      (
-        e:
-        lib.optional (builtins.pathExists (gitopsEnginesDir + "/${e}/app.nix")) (
-          gitopsEnginesDir + "/${e}/app.nix"
-        )
-      )
-      (
-        lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir gitopsEnginesDir))
-      );
-
-  # Every network stack (./backends/network/stacks/<stack>/, the same
-  # folders as network/default.nix's own `stacks`) that has its own
-  # nixidy app (stacks/<stack>/<stack>-app.nix, e.g. cilium-app.nix: not
-  # every stack needs one).
-  networkStacksDir = ./backends/network/stacks;
-  networkStackNames = lib.attrNames (
-    lib.filterAttrs (_: type: type == "directory") (builtins.readDir networkStacksDir)
-  );
-  networkAppImports = lib.concatMap (
-    s:
-    lib.optional (builtins.pathExists (networkStacksDir + "/${s}/${s}-app.nix")) (
-      networkStacksDir + "/${s}/${s}-app.nix"
-    )
-  ) networkStackNames;
 in
 
 # nixidy environment for the homelab cluster. Each module defines its own
@@ -124,8 +95,10 @@ in
     # The shared nixlab.* options (healthchecks).
     ./interface.nix
   ]
-  # The GitOps engines' controllers (each self-gated: backends/gitops/default.nix).
-  ++ gitopsAppImports
+  # The GitOps aspect's own nixidy modules (nixlab.core.gitops
+  # kubernetesModules): one line here, no engine listing of its own to
+  # keep in sync.
+  ++ gitops.kubernetesModules
   ++ [
     ./native-apps.nix
     ./handover.nix
@@ -133,7 +106,9 @@ in
     # the automatic allows) and its report.
     ./isolation.nix
   ]
-  ++ networkAppImports
+  # The network aspect's own nixidy modules (nixlab.core.network
+  # kubernetesModules): one line here too.
+  ++ nixlab.core.network.kubernetesModules
   # Every platform/core/ feature (longhorn, metallb, the gateway, secrets,
   # edge, backups, app-backups, monitoring, the UIs, single sign-on's
   # standalone providers, ...), lexically sorted - no hand list to keep in

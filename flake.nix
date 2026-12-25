@@ -70,20 +70,28 @@
           catalogApps ? null, # the lab's catalog, evaluated (mkNixlab's catalogApps)
         }:
         let
+          # The core services behind one interface, and the Kubernetes
+          # backends (modules/core/default.nix, now also dns.provider's,
+          # sso.provider's, gitops.engine's and network.stack's own
+          # providers/engines/stacks), picked once: options.nix's enums
+          # read nixlab.core directly (not nixlab.interfaces, only built
+          # below for docs generation).
+          core = import ./modules/core { inherit (pkgs) lib; };
           typed = import ./modules/vars {
             inherit (pkgs) lib;
-            nixlab = import ./lib {
-              inherit (pkgs) lib;
-              inherit extraCatalog;
-              handover = import ./modules/apps/handover {
+            nixlab =
+              (import ./lib {
                 inherit (pkgs) lib;
-                names = import ./lib/helpers/names.nix { inherit (pkgs) lib; };
+                inherit extraCatalog;
+                handover = import ./modules/apps/handover {
+                  inherit (pkgs) lib;
+                  names = import ./lib/helpers/names.nix { inherit (pkgs) lib; };
+                };
+                interfaces = import ./modules/interfaces.nix { inherit (pkgs) lib core; };
+              })
+              // {
+                inherit core;
               };
-              interfaces = import ./modules/interfaces.nix {
-                inherit (pkgs) lib;
-                core = import ./modules/core { inherit (pkgs) lib; };
-              };
-            };
           } { inherit vars; };
         in
         import ./tools {

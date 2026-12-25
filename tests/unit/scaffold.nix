@@ -32,11 +32,11 @@ let
         root = ./.;
         nlCore = import ./modules/core { inherit lib; };
         nlNames = import ./lib/helpers/names.nix { inherit lib; };
-        nl = import ./lib {
+        nl = (import ./lib {
           inherit lib;
           handover = import ./modules/apps/handover { inherit lib; names = nlNames; };
           interfaces = import ./modules/interfaces.nix { inherit lib; core = nlCore; };
-        };
+        }) // { core = nlCore; };
         typedWith = more: (import ./modules/vars { inherit lib; nixlab = nl; } { vars = import ./template/vars.nix // more; }).vars;
         typed = typedWith { };
       in

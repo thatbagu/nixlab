@@ -375,11 +375,17 @@ in
           userVars =
             (import ../../modules/vars {
               inherit lib;
-              nixlab = import ../../lib {
-                inherit lib;
-                extraCatalog = extra;
-                inherit (nixlabDeps) handover interfaces;
-              };
+              # options.nix's aspect enums read nixlab.core directly (not
+              # nixlab.interfaces): the same object mkNixlab gives.
+              nixlab =
+                (import ../../lib {
+                  inherit lib;
+                  extraCatalog = extra;
+                  inherit (nixlabDeps) handover interfaces;
+                })
+                // {
+                  inherit (nixlabDeps) core;
+                };
             } { vars = lib.recursiveUpdate baseVars { inherit apps; }; }).vars;
         };
       # An entry that can't carry its data.
@@ -626,11 +632,17 @@ in
           userVars =
             (import ../../modules/vars {
               inherit lib;
-              nixlab = import ../../lib {
-                inherit lib;
-                extraCatalog = extra;
-                inherit (nixlabDeps) handover interfaces;
-              };
+              # options.nix's aspect enums read nixlab.core directly (not
+              # nixlab.interfaces): the same object mkNixlab gives.
+              nixlab =
+                (import ../../lib {
+                  inherit lib;
+                  extraCatalog = extra;
+                  inherit (nixlabDeps) handover interfaces;
+                })
+                // {
+                  inherit (nixlabDeps) core;
+                };
             } { vars = lib.recursiveUpdate baseVars { inherit apps; }; }).vars;
         };
       # whoami (its image): one switch refused, and one it can't make.
