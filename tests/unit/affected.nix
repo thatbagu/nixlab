@@ -141,6 +141,15 @@ in
         ];
       }
     ) "a docs-only change is never a full run")
+    (is (
+      !isFullRun {
+        inherit index;
+        files = [
+          "catalog/jellyfin.nix"
+          ".changes/unreleased/jellyfin.yaml"
+        ];
+      }
+    ) "a changie fragment doesn't turn a narrow change into a full run")
     (is (isFullRun {
       inherit index;
       files = [ "lib/helpers/net.nix" ];

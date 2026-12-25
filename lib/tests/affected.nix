@@ -30,8 +30,12 @@ let
   # already keeps docs/Markdown/license-only changes off the VM matrix
   # entirely (docs/ covers the website, under docs/site/), so isFullRun
   # never has to call one of these broad either (it would otherwise,
-  # being in no definition's sources).
-  ignorable = f: lib.hasPrefix "docs/" f || lib.hasSuffix ".md" f || f == "LICENSE";
+  # being in no definition's sources). The same for changie's fragments
+  # (.changes/): every pull request adds one, and only changelog-merge
+  # (a quick check, which always runs) reads them.
+  ignorable =
+    f:
+    lib.hasPrefix "docs/" f || lib.hasPrefix ".changes/" f || lib.hasSuffix ".md" f || f == "LICENSE";
 
   # Paths whose change can reach further than lib.testIndex's sources see:
   # the flake itself, the shared library, the pins (lock.json changes
