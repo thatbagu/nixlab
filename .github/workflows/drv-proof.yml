@@ -227,7 +227,7 @@ jobs:
       - name: Pick the text-diff mode the pinned nix-diff supports
         id: diffmode
         run: |
-          help=$(nix run nixpkgs#nix-diff -- --help 2>&1 || true)
+          help=$(nix run --inputs-from . nixpkgs#nix-diff -- --help 2>&1 || true)
           if printf '%s' "$help" | grep -q -- --character-oriented; then
             flag=--character-oriented
           elif printf '%s' "$help" | grep -q -- --line-oriented; then
@@ -266,7 +266,7 @@ jobs:
               if [ -z "${body[$key]:-}" ]; then
                 order+=("$key")
                 # shellcheck disable=SC2086 # DIFFMODE is a single flag or empty, meant to word-split away
-                body[$key]=$(nix run nixpkgs#nix-diff -- $DIFFMODE "$lb" "$lh" 2>&1 | head -c "$max_bytes")
+                body[$key]=$(nix run --inputs-from . nixpkgs#nix-diff -- $DIFFMODE "$lb" "$lh" 2>&1 | head -c "$max_bytes")
               fi
               checks_for[$key]="${checks_for[$key]:-} $check"
             done < <(bash tools/ci/drv-proof.sh follow-leaves "$baseDrv" "$headDrv" "$max_depth" "$max_bytes")

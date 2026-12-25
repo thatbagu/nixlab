@@ -200,7 +200,7 @@ jobs:
             # whole flake's checks.x86_64-linux (the "plan" job's comment
             # has more on why, and on --impure/readFile below).
             # shellcheck disable=SC2016 # ${n}: Nix string interpolation, not bash's
-            if nix run nixpkgs#nix-eval-jobs -- --workers 2 --max-memory-size 6144 --impure --check-cache-status \
+            if nix run --inputs-from . nixpkgs#nix-eval-jobs -- --workers 2 --max-memory-size 6144 --impure --check-cache-status \
                 --expr '
                   let
                     flake = builtins.getFlake (builtins.toString ./.);
@@ -308,7 +308,7 @@ jobs:
           if [ "$(jq 'length' /tmp/shard-names.json)" -gt 0 ]; then
             t0=$SECONDS
             # shellcheck disable=SC2016 # ${n}: Nix string interpolation, not bash's
-            if nix run nixpkgs#nix-eval-jobs -- --workers 2 --max-memory-size 6144 --impure --check-cache-status \
+            if nix run --inputs-from . nixpkgs#nix-eval-jobs -- --workers 2 --max-memory-size 6144 --impure --check-cache-status \
                 --expr '
                   let
                     flake = builtins.getFlake (builtins.toString ./.);
@@ -491,20 +491,20 @@ jobs:
       # unused function arguments are left alone: modules take what they're
       # given).
       - name: statix and deadnix
-        run: nix shell nixpkgs#statix nixpkgs#deadnix -c sh -c 'statix check . && deadnix --fail --no-lambda-arg --no-lambda-pattern-names .'
+        run: nix shell --inputs-from . nixpkgs#statix nixpkgs#deadnix -c sh -c 'statix check . && deadnix --fail --no-lambda-arg --no-lambda-pattern-names .'
       - name: Workflows
-        run: nix shell nixpkgs#actionlint nixpkgs#shellcheck -c actionlint
+        run: nix shell --inputs-from . nixpkgs#actionlint nixpkgs#shellcheck -c actionlint
       - name: nixlab.sh
-        run: nix run nixpkgs#shellcheck -- -s sh tools/nixlab.sh
+        run: nix run --inputs-from . nixpkgs#shellcheck -- -s sh tools/nixlab.sh
       - name: Renovate preset
-        run: nix shell nixpkgs#renovate -c renovate-config-validator renovate/default.json5 renovate.json5
+        run: nix shell --inputs-from . nixpkgs#renovate -c renovate-config-validator renovate/default.json5 renovate.json5
       # The website as docs.yml deploys it (landing pages and docs), its
       # version a stand-in.
       - name: Site links and anchors
         run: |
-          nix run nixpkgs#shellcheck -- -s bash tools/ci/build-site.sh
+          nix run --inputs-from . nixpkgs#shellcheck -- -s bash tools/ci/build-site.sh
           bash tools/ci/build-site.sh "$RUNNER_TEMP/site" v0.0.0
-          nix shell nixpkgs#lychee -c lychee --offline --include-fragments --no-progress \
+          nix shell --inputs-from . nixpkgs#lychee -c lychee --offline --include-fragments --no-progress \
             --root-dir "$RUNNER_TEMP/site" "$RUNNER_TEMP/site/**/*.html"
 
   # tools/nixlab.sh, nixlab without Nix installed, on machines without Nix.

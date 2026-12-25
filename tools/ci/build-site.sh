@@ -24,8 +24,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 # mdbook-mermaid install writes mermaid.js and its init, which draws in the
 # book's theme. mdBook 0.5+ lists each page's sections in the sidebar as
 # folding entries (with fold.enable in book.toml).
-nix shell nixpkgs#mdbook-mermaid -c mdbook-mermaid install docs >/dev/null
-nix shell nixpkgs#mdbook nixpkgs#mdbook-mermaid -c mdbook build docs -d "$out/docs"
+nix shell --inputs-from . nixpkgs#mdbook-mermaid -c mdbook-mermaid install docs >/dev/null
+nix shell --inputs-from . nixpkgs#mdbook nixpkgs#mdbook-mermaid -c mdbook build docs -d "$out/docs"
 
 # book.toml's src = "." makes mdBook copy every non-Markdown file under
 # docs/ into the output too, landing pages included: drop that duplicate,

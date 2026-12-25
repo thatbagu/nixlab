@@ -104,8 +104,8 @@ jobs:
           # deletes them; changie merge regenerates CHANGELOG.md from
           # every version file, newest first (tests/unit/changelog.nix
           # proves it stays byte-identical to what's committed).
-          CHANGIE_TITLE="$TITLE" nix run nixpkgs#changie -- batch "$TAG"
-          nix run nixpkgs#changie -- merge
+          CHANGIE_TITLE="$TITLE" nix run --inputs-from . nixpkgs#changie -- batch "$TAG"
+          nix run --inputs-from . nixpkgs#changie -- merge
           # Every "start here" pointer names the new release.
           for f in README.md flake.nix template/flake.nix docs/*.md; do
             sed -i -E "s#github:thatbagu/nixlab(/v[0-9]+\.[0-9]+\.[0-9]+)?([^/A-Za-z0-9.-]|\$)#github:thatbagu/nixlab/$TAG\2#g" "$f"
