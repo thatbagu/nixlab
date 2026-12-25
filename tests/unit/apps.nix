@@ -227,7 +227,9 @@
       )
       (is (
         !(lab.nixidyEnv.config.applications ? myapp-db-dump)
-        && lab.nixidyEnv.config.nixlab.backupVolumes == { }
+        # The platform's own volumes are always declared; this app's aren't.
+        && !(lib.any (lib.hasPrefix "myapp/") (lib.attrNames lab.nixidyEnv.config.nixlab.backupVolumes))
+        && lab.nixidyEnv.config.nixlab.backupVolumesResolved == [ ]
       ) "without backups: no dumps")
       (is (
         dumpJob.metadata.namespace == "myapp"
