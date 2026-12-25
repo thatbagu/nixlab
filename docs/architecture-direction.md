@@ -55,6 +55,14 @@ The concrete shape, for step E to copy:
 
 What this pilot didn't reach: `dns.provider`'s enum, and the one check that refuses another provider's `overrides.<app>`, still read `nixlab.interfaces.modules.core-dns.providers` (the second loader from "One evaluation, not many stages" above), not `nixlab.core.dns.providers` directly — `modules/vars`'s own evaluation isn't given `nixlab.core` the way the NixOS and nixidy evaluations are, and widening that is a bigger change than one feature's pilot should carry. Collapsing `nixlab.interfaces` stays for step E's broader rollout.
 
+## Step E, converted so far
+
+- **SSO** (`modules/core/sso/`, providers `dex` and `authelia`): `modules/core/sso/default.nix` now exposes `nixosModules` (Authelia's `native.nix`; Dex has none — `capabilities.native = false`), the same shape as DNS's, and `modules/nixos/base/node.nix` imports it in one line instead of re-deriving the `providers/` listing itself. `modules/core/sso/options.nix` declares `sso.enable`, `sso.provider` and `sso.clients` (no rename: `sso.*` already named the aspect, not a provider), and `modules/vars/options.nix` points at it with one line in its `imports`, next to DNS's. `tests/unit/docs.nix`'s `core-sso-options-self-contained` checks it the same way `core-dns-options-self-contained` does.
+
+  No `kubernetesModules`: unlike every DNS provider's `kubernetes.nix`, SSO's aren't all the same shape. Authelia's is a self-gated nixidy module like DNS's, but reached through its contract field alone (`modules/k8s/platform/core/sso.nix`'s `provider.kubernetesModule`, the *selected* provider's, not every provider's at once — standalone providers are already picked up generically, nothing to collapse there). Dex's `kubernetesModule` isn't a nixidy module at all: it's a plain function with its own arguments (`vars`, `vpn`, `clients`, `dexSecrets`, `images`), called directly by its one consumer (`modules/k8s/platform/vpn/`). `nixidy.nix` already had no SSO listing of its own to replace.
+
+  The gap DNS left open is still open here too, unwidened: `sso.provider`'s enum (`modules/core/sso/options.nix`) and the checks in `modules/vars/derived/assertions.nix` and `modules/vars/derived/platform.nix` still read `nixlab.interfaces.modules.core-sso.providers`, not `nixlab.core.sso.providers` — giving `modules/vars`'s own evaluation `nixlab.core` touches `lib/build/mk-nixlab.nix` and every test that builds its own `nixlab` (`tests/unit/docs.nix`, `tests/unit/apps-settings.nix`, `tests/unit/handover.nix`, `tests/labs/settings.nix`, `tests/unit/scaffold.nix`), a wider change than this slice, so it still waits for `nixlab.interfaces`'s own collapse.
+
 ## The public interface stays stable
 
 nixlab isn't one person's lab. It's a library many repos' `flake.nix` depends on (`nixlab.lib.mkFlake`, `nixlab.lib.mkNixlab`), evaluated across several module systems at once: NixOS, nixidy's Kubernetes render, the Colmena hive, and `vars.nix`'s own typed settings. None of the above changes what a lab's repo sees. `vars.nix`'s options, the catalog entry format (`catalog/<name>.nix`) and the contracts a provider or engine implements stay exactly as they are. The move is internal: the same declarations in one evaluation, not a new interface to learn.
@@ -69,7 +77,7 @@ Each step is independently useful, and proven with `drv-proof` before it merges:
 | B | Derive the remaining hand-kept import lists — `modules/nixos/base/node.nix`'s 6 and `modules/k8s/nixidy.nix`'s 22 — from their feature folders, the way DNS providers already are | Done |
 | C | Replace order-sensitive list options with keyed attribute sets and explicit priorities | Planned |
 | D | Pilot one top-level evaluation on DNS: one folder contributing its contract, NixOS and nixidy modules through deferred modules, with no argument threading | Done |
-| E | Roll the same evaluation out feature by feature, proving each with `drv-proof`, with the public interface unchanged throughout | Planned |
+| E | Roll the same evaluation out feature by feature, proving each with `drv-proof`, with the public interface unchanged throughout | In progress (SSO converted) |
 
 ## What this draws on
 
