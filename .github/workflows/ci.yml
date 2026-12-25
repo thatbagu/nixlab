@@ -149,20 +149,40 @@ jobs:
             # Narrow the vm-*/installer-iso groups to what this pull
             # request (or merge queue entry) can affect (lib.testIndex's
             # sources, lib/tests/affected.nix): isFullRun keeps every group
-            # when a changed file is global (the flake, lib/, pins/, the
-            # test labs and helpers, this workflow) or in no definition's
-            # sources at all, same as before this check existed. A
-            # changed pin is always under pins/ (so already global
-            # above), so this passes none: nothing it could narrow that
-            # the files alone wouldn't already catch.
+            # when a changed file is global (the flake, lib/, the test
+            # labs and helpers, this workflow) or in no definition's
+            # sources at all, same as before this check existed. pins/
+            # isn't global any more: pins/default.nix and pins/lock.json
+            # are narrowed by the pins they changed instead, isFullRun's
+            # own `pins` argument below - cheaply, from pins/lock.json
+            # alone (no extra nix eval): a changed chart or release is
+            # keyed there by the same name pins/default.nix and
+            # lib.testIndex's own pins use, so it's a plain key diff; a
+            # changed image isn't (pins/lock.json keys those by digest,
+            # not by name), so isFullRun's fail-safe covers it (and any
+            # other pins/default.nix edit that isn't a plain chart or
+            # release bump) by running everything, same as before.
             git diff --name-only "$BASE...$HEAD_SHA" | jq -R -s 'split("\n") | map(select(length > 0))' > files.json
+            oldLock=$(git show "$BASE:pins/lock.json" 2>/dev/null || echo '{}')
+            newLock=$(cat pins/lock.json 2>/dev/null || echo '{}')
+            jq -n --argjson old "$oldLock" --argjson new "$newLock" '
+                def names(x): x | keys;
+                reduce (["images", "charts", "releases"][]) as $s
+                  ({}; .[$s] = (
+                    (names($old[$s] // {})) + (names($new[$s] // {}))
+                    | unique
+                    | map(select(($old[$s][.] // null) != ($new[$s][.] // null)))
+                  ))
+              ' > pins.json
             # --impure: isFullRun itself is pure, but it's applied here to
-            # index.json and files.json, written just above and so outside
-            # the flake's own (locked, content-addressed) inputs.
+            # index.json, files.json and pins.json, written just above
+            # and so outside the flake's own (locked, content-addressed)
+            # inputs.
             full=$(nix eval --json --impure .#lib.isFullRun --apply '
               f: f {
                 index = builtins.fromJSON (builtins.readFile ./index.json);
                 files = builtins.fromJSON (builtins.readFile ./files.json);
+                pins = builtins.fromJSON (builtins.readFile ./pins.json);
               }
             ')
             if [ "$full" != true ]; then
