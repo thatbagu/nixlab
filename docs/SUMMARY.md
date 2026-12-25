@@ -53,6 +53,7 @@
 
 - [Moving to nixlab](./moving-to-nixlab.md)
   - [Coming From Your Own Flake](./coming-from-nixos.md)
+  - [Coming From Docker Compose](./coming-from-docker-compose.md)
   - [Bringing Your Data](./importing-data.md)
 
 # Advanced

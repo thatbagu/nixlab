@@ -1,0 +1,6 @@
+kind: Docs
+body: |-
+  **A step-by-step guide for moving from Docker Compose** (`docs/coming-from-docker-compose.md`):
+  taking stock of your services, mapping each to the catalog or `nixlab.composeApp`,
+  moving secrets and data, and a worked example, linked from
+  [Moving to nixlab](https://nixlab.sh/docs/moving-to-nixlab.html).
