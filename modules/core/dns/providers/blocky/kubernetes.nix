@@ -74,7 +74,6 @@ let
             {
               name = "blocky";
               image = nixlab.images.blocky;
-              imagePullPolicy = "IfNotPresent";
               env = [
                 {
                   name = "BLOCKY_CONFIG_FILE";

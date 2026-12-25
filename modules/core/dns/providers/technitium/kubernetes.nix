@@ -112,7 +112,6 @@ let
   container = {
     name = "technitium";
     image = nixlab.images."technitium-dns-server";
-    imagePullPolicy = "IfNotPresent";
     env = [
       {
         name = "DNS_SERVER_ADMIN_PASSWORD_FILE";
@@ -214,14 +213,6 @@ let
   applyContainer = {
     name = "apply";
     image = nixlab.images.curl-jq;
-    # curl-jq is pinned by digest (this file's header), but its tag is
-    # still "latest" (pins/default.nix): Kubernetes' own default pull
-    # policy is "Always" for that tag alone, digest or not, which the
-    # VM tests' offline cluster can never satisfy (ImagePullBackOff,
-    # the image already preloaded under the exact same digest sitting
-    # unused). The main container above pins the same way and says so
-    # explicitly; this one needs the same.
-    imagePullPolicy = "IfNotPresent";
     command = [
       "/bin/sh"
       "-c"
