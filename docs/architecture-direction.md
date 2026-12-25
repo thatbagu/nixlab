@@ -85,6 +85,14 @@ What this pilot didn't reach: `dns.provider`'s enum, and the one check that refu
 
   No `kubernetesModules` either: monitoring's Kubernetes side (`modules/k8s/platform/core/monitoring.nix`) is already picked up generically (`nixlab.modulesIn ./platform/core`, step B) - not a hand-kept listing to derive, so moving it into the aspect folder would be file churn for no change in what's imported. Left where it is, for the same reason as the VPN's pod above.
 
+- **Backups** (`modules/core/backups/`) and **storage** (`modules/core/storage/`): settings-only, unlike every aspect above. Neither is a core service (no native-vs-Kubernetes dispatcher behind one interface: per-app backups, `backups.apps`, already work on both runtimes on their own; storage is Kubernetes-only, and Longhorn is its only backend) or a Kubernetes backend (no interchangeable engines behind a folder a test picks up). So there's no hand-kept listing of native or Kubernetes modules anywhere for either to collapse into a `nixosModules`/`kubernetesModules` of their own - the "only where that removes a hand-kept listing" half of the pattern (above) doesn't apply, the same way it didn't for the VPN's Kubernetes pod or monitoring's Kubernetes platform service. `modules/core/backups/options.nix` declares `backups.*` (no rename: `backups.*` already named the aspect, not an implementation); `modules/core/storage/options.nix` declares `longhorn.*`. `modules/vars/options.nix` points at each with one line in its `imports`, next to the others. `tests/unit/docs.nix`'s `backups-options-self-contained` and `storage-options-self-contained` check them the same way `core-dns-options-self-contained` does.
+
+  `cleanup.volumes` and `cleanup.backups` stay in `modules/vars/options.nix`: what a removed app leaves behind (its volumes too, not only its backups), not either aspect's placement - the same reasoning that kept `wireguardUsers` out of the VPN's own file.
+
+  The rename DNS's pilot made (`pihole.*` → `dns.*`, since Pi-hole was only its default provider, not the aspect) doesn't repeat here: Longhorn is nixlab's only storage backend today, the same situation `pihole.*` was in before that rename, so `longhorn.*` → `storage.*` is a real candidate - left unrenamed this slice (no settings renames unless a name is clearly a leftover from before the current naming) and named instead, in the pull request that moved it, as one to pick up later.
+
+  Neither aspect is added to `nixlab.core`: there's no enum or cross-aspect check that reads either's implementations the way `dns.provider` or `gateway.implementation` do - each has exactly one (restic, Longhorn), not a choice.
+
 ## The public interface stays stable
 
 nixlab isn't one person's lab. It's a library many repos' `flake.nix` depends on (`nixlab.lib.mkFlake`, `nixlab.lib.mkNixlab`), evaluated across several module systems at once: NixOS, nixidy's Kubernetes render, the Colmena hive, and `vars.nix`'s own typed settings. None of the above changes what a lab's repo sees. `vars.nix`'s options, the catalog entry format (`catalog/<name>.nix`) and the contracts a provider or engine implements stay exactly as they are. The move is internal: the same declarations in one evaluation, not a new interface to learn.
@@ -99,7 +107,7 @@ Each step is independently useful, and proven with `drv-proof` before it merges:
 | B | Derive the remaining hand-kept import lists — `modules/nixos/base/node.nix`'s 6 and `modules/k8s/nixidy.nix`'s 22 — from their feature folders, the way DNS providers already are | Done |
 | C | Replace order-sensitive list options with keyed attribute sets and explicit priorities | Planned |
 | D | Pilot one top-level evaluation on DNS: one folder contributing its contract, NixOS and nixidy modules through deferred modules, with no argument threading | Done |
-| E | Roll the same evaluation out feature by feature, proving each with `drv-proof`, with the public interface unchanged throughout | In progress (SSO, GitOps, the network stacks, the gateway, the VPN and monitoring converted; the enum gap each left open is closed) |
+| E | Roll the same evaluation out feature by feature, proving each with `drv-proof`, with the public interface unchanged throughout | In progress (SSO, GitOps, the network stacks, the gateway, the VPN, monitoring, backups and storage converted; the enum gap each left open is closed). What's left: the catalog, waiting on the import contract (M1b, `docs/catalog-entries.md`) so each entry converts with it instead of twice |
 
 ## What this draws on
 
