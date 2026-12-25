@@ -140,4 +140,30 @@ in
       else
         throw "dns's settings are ${builtins.toJSON names}, expected exactly ${builtins.toJSON expected}: modules/core/dns/options.nix should be the only place declaring dns.* (docs/architecture-direction.md, \"One folder per feature\")"
     );
+
+  # Single sign-on is self-contained too (docs/architecture-direction.md,
+  # "One folder per feature"): every sso.* setting vars.nix sees is
+  # declared in modules/core/sso/options.nix (imported by
+  # modules/vars/options.nix), not scattered into modules/vars/options.nix
+  # itself. Removing the aspect's folder would leave none of these
+  # dangling: the whole `sso` option, and every setting under it, comes
+  # from there alone.
+  core-sso-options-self-contained =
+    let
+      names = map (o: o.name) (
+        lib.filter (o: o.name == "sso" || lib.hasPrefix "sso." o.name) optionsModel.docs
+      );
+      expected = [
+        "sso"
+        "sso.clients"
+        "sso.enable"
+        "sso.provider"
+      ];
+    in
+    pkgs.runCommand "core-sso-options-self-contained" { } (
+      if names == expected then
+        "touch $out"
+      else
+        throw "sso's settings are ${builtins.toJSON names}, expected exactly ${builtins.toJSON expected}: modules/core/sso/options.nix should be the only place declaring sso.* (docs/architecture-direction.md, \"One folder per feature\")"
+    );
 }

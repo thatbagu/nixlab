@@ -1,0 +1,12 @@
+kind: Under the hood
+body: |-
+  **Single sign-on is nixlab's second feature on one top-level evaluation**
+  (the architecture rewrite's step E, docs/architecture-direction.md,
+  copying DNS's pilot, step D): `modules/core/sso/` now exposes its own
+  NixOS modules (`nixosModules`) and declares its own `vars.nix` settings
+  (`modules/core/sso/options.nix`), instead of `modules/nixos/base/node.nix`
+  re-deriving the same `providers/` listing and `modules/vars/options.nix`
+  declaring `sso.*` itself. No settings renamed (`sso.enable`,
+  `sso.provider`, `sso.clients` keep their names) and no rendered manifest
+  or NixOS system changes: only where single sign-on's own code and
+  settings live.

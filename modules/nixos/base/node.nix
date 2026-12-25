@@ -20,18 +20,10 @@ let
   # The DNS aspect's own NixOS modules (core/dns/default.nix nixosModules):
   # one line here, no provider listing of its own to keep in sync.
   dns = import ../../core/dns { inherit lib; };
-  # The same, for every SSO provider (core/sso/providers/<p>/) with a
-  # native.nix (capabilities.native: Authelia's, not Dex's - it has none).
-  ssoProvidersDir = ../../core/sso/providers;
-  nativeSsoImports =
-    lib.concatMap
-      (
-        p:
-        lib.optional (builtins.pathExists (ssoProvidersDir + "/${p}/native.nix")) (
-          ssoProvidersDir + "/${p}/native.nix"
-        )
-      )
-      (lib.attrNames (lib.filterAttrs (_: type: type == "directory") (builtins.readDir ssoProvidersDir)));
+  # The same, for single sign-on (core/sso/default.nix nixosModules): every
+  # SSO provider with a native.nix (capabilities.native: Authelia's, not
+  # Dex's - it has none).
+  sso = import ../../core/sso { inherit lib; };
 in
 {
   imports = [
@@ -43,7 +35,7 @@ in
   # readDir pattern below to a flat folder of modules).
   ++ modulesIn ../native
   ++ dns.nixosModules
-  ++ nativeSsoImports
+  ++ sso.nixosModules
   ++ [
     ../extras/tunnel
   ];
