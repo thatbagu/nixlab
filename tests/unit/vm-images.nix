@@ -165,7 +165,7 @@ in
   # Kubernetes' own default for a floating tag (or no tag at all) is
   # Always, so an airgapped node keeps re-pulling an image it already has
   # (ImagePullBackOff).
-  pull-policy =
+  pin-pull-policy =
     let
       inherit (imagesLib) pinChartImages images;
       deployment = containers: {
@@ -175,7 +175,7 @@ in
       containerOf =
         containers: lib.head (pinChartImages (deployment containers)).spec.template.spec.containers;
     in
-    expect "pull-policy" [
+    expect "pin-pull-policy" [
       (is (
         (containerOf [
           {
