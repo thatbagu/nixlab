@@ -1,0 +1,11 @@
+kind: Under the hood
+body: |-
+  **`nixlab.backupVolumes` (per-app backups) is now keyed by
+  `"<namespace>/<claim>"` instead of an order-sensitive list**: the same
+  volume declared by more than one module (architecture rewrite step C2) now
+  merges into one `ReplicationSource` when the declarations agree, and is
+  refused, naming both definitions, when they don't, instead of silently
+  producing a duplicate `ReplicationSource`. `lib/apps/{web-app,chart-app,database}.nix`
+  write it, `modules/k8s/platform/core/{app-backups,secrets}.nix` and
+  `lib/build/apps-data.nix` read it (`nixlab.backupVolumesResolved` stays a
+  plain list for them). No change to `vars.nix`.

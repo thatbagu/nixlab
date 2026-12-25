@@ -121,13 +121,18 @@ in
   # Its claims, for the render's check (modules/k8s/handover.nix): its
   # workloads mount them, and the chart makes none of its own.
   nixlab.chartClaims = lib.optionalAttrs (vols != [ ]) { ${name} = map (v: v.claim) vols; };
-  nixlab.backupVolumes =
-    map (claim: { inherit namespace claim; }) backupClaims
-    ++ map (v: {
-      inherit namespace;
-      inherit (v) claim;
-      # The volume's repository, the same both runtimes use, also for a
-      # name the chart generates.
-      repo = "${namespace}-${dnsLabel "${name}-${v.name}"}";
-    }) (lib.filter (v: v.backup) vols);
+  # Keyed by "<namespace>/<claim>" (nixlab.backupVolumes).
+  nixlab.backupVolumes = lib.listToAttrs (
+    map (claim: lib.nameValuePair "${namespace}/${claim}" { inherit namespace claim; }) backupClaims
+    ++ map (
+      v:
+      lib.nameValuePair "${namespace}/${v.claim}" {
+        inherit namespace;
+        inherit (v) claim;
+        # The volume's repository, the same both runtimes use, also for a
+        # name the chart generates.
+        repo = "${namespace}-${dnsLabel "${name}-${v.name}"}";
+      }
+    ) (lib.filter (v: v.backup) vols)
+  );
 }

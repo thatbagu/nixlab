@@ -109,7 +109,9 @@
         } (c "shop").volumeMounts
       ) "each mounted where its service has it")
       (is (
-        lib.length (lib.filter (v: v.namespace == "shop") lab.nixidyEnv.config.nixlab.backupVolumes) == 2
+        lib.length (
+          lib.filter (v: v.namespace == "shop") (lib.attrValues lab.nixidyEnv.config.nixlab.backupVolumes)
+        ) == 2
       ) "both volumes are backed up")
       (is (
         lib.elem "shop.yourdomain.example.com" lab.nixidyEnv.config.nixlab.gateway.hosts

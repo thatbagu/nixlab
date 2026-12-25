@@ -442,7 +442,9 @@ in
       (is (
         lib.any (m: m.mountPath == "/data" && m.name == "whoami-data") container.volumeMounts
         && (obj "PersistentVolumeClaim").spec.resources.requests.storage == "1Gi"
-        && lib.any (v: v.namespace == "whoami" && v.claim == "whoami-data") env.nixlab.backupVolumes
+        && lib.any (v: v.namespace == "whoami" && v.claim == "whoami-data") (
+          lib.attrValues env.nixlab.backupVolumes
+        )
       ) "its volume, data: mounted at its Kubernetes path, its claim whoami-data, backed up")
       (is (
         (obj "HTTPRoute").metadata.annotations."nixlab.dev/exposure" == "lan"
@@ -526,9 +528,9 @@ in
           && !release.values.ingressRoute.dashboard.enabled
           && chart.nixidyEnv.config.nixlab.healthchecks.chartdemo == "/ping"
           && release.values.persistence.existingClaim == "chartdemo-data"
-          && lib.any (
-            v: v.namespace == "chartdemo" && v.claim == "chartdemo-data"
-          ) chart.nixidyEnv.config.nixlab.backupVolumes
+          && lib.any (v: v.namespace == "chartdemo" && v.claim == "chartdemo-data") (
+            lib.attrValues chart.nixidyEnv.config.nixlab.backupVolumes
+          )
         )
         "a chart entry: its values, apps.<name>.kubernetes over them (Helm values), its health path and backed-up claims"
       )

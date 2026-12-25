@@ -48,10 +48,13 @@ let
       claim = lib.last p;
     }
   ) a.volumes;
-  # (repo: null where none is given, so the same volume is listed once.)
-  volumes = lib.unique (
-    map (v: { repo = null; } // v) (platform ++ config.nixlab.backupVolumes ++ listed)
-  );
+  keyOf = v: "${v.namespace}/${v.claim}";
+  # Every volume, keyed by "<namespace>/<claim>" (nixlab.backupVolumes):
+  # the same volume declared more than once (by this file's own platform
+  # and listed volumes, or by another module) merges when the values
+  # agree, and fails loudly, naming both definitions, when they don't
+  # (the module system's own option merging: no custom check needed).
+  volumes = lib.attrValues config.nixlab.backupVolumes;
 
   # restic's settings, the same for every volume (and for the final backup
   # of a removed app's volume: nixos/cluster/leftovers.nix).
@@ -131,7 +134,7 @@ let
 in
 {
   options.nixlab.backupVolumes = mkOption {
-    type = types.listOf (
+    type = types.attrsOf (
       types.submodule {
         options = {
           namespace = mkOption { type = types.str; };
@@ -144,8 +147,14 @@ in
         };
       }
     );
-    default = [ ];
-    description = "Volumes per-app backups cover (nixlab.webApp adds its own).";
+    default = { };
+    description = ''
+      Volumes per-app backups cover (nixlab.webApp adds its own), keyed by
+      "<namespace>/<claim>": the same volume declared by more than one
+      module merges into one when they agree, and fails loudly, naming
+      both definitions, when they don't (a plain NixOS option merge; no
+      custom check).
+    '';
   };
 
   options.nixlab.backupMover = mkOption {
@@ -165,6 +174,9 @@ in
   config = lib.mkMerge [
     {
       docs.services.app-backups.summary = "Each app's own volumes, with restic, to S3: what carries data between runtimes.";
+      nixlab.backupVolumes = lib.listToAttrs (
+        map (v: lib.nameValuePair (keyOf v) v) (platform ++ listed)
+      );
       nixlab.backupVolumesResolved = if on then volumes else [ ];
       nixlab.backupMover = mover;
     }
