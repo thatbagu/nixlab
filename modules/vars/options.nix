@@ -104,50 +104,6 @@ let
     "none"
   ];
 
-  # A platform web UI's route (docs: Services, "The platform's web UIs"):
-  # `what` at https://<host>.<domain>, on Kubernetes. `unauthenticated`: it
-  # has no login of its own (Longhorn, Prometheus, Alertmanager), so it gets
-  # nixlab's login (sso.enable) and is never public without it
-  # (modules/vars/derived.nix webUis).
-  webUi =
-    {
-      what,
-      host,
-      unauthenticated,
-    }:
-    section
-      "${what} at https://${host}.<domain> (on Kubernetes; docs: Services, \"The platform's web UIs\")."
-      (
-        {
-          enable = enable "Route it." true;
-          exposure = mkOption {
-            type = types.nullOr exposureType;
-            default = null;
-            description =
-              "Who can reach it: \"lan\" (your LAN and the VPN), \"vpn\" (only VPN users), \"public\" (anyone) or \"none\" (no route). Default: "
-              + (
-                if unauthenticated then
-                  "\"lan\" behind the login with single sign-on (sso.enable, with Traefik), otherwise \"vpn\" for the admin group (\"none\" without the VPN). Never \"public\" without the login: it has no login of its own."
-                else
-                  "\"lan\" (it has its own login); with the tunnel or Cilium's gateway without lanGatewayIp, \"vpn\" for the admin group (\"none\" without the VPN)."
-              );
-          };
-          vpnGroups = mkOption {
-            type = types.nullOr (types.listOf types.str);
-            default = null;
-            example = [ "admin" ];
-            description = "With exposure = \"vpn\": only these VPN groups' users get in. Default: [ \"admin\" ].";
-          };
-        }
-        // lib.optionalAttrs unauthenticated {
-          login = mkOption {
-            type = types.nullOr types.bool;
-            default = null;
-            description = "Behind nixlab's login (with exposure \"lan\" or \"public\"): single sign-on through Dex, letting in the admin group's VPN users (they log in over the VPN once; the session then works on your LAN too). Needs sso.enable and Traefik. Default: on when those are.";
-          };
-        }
-      );
-
   node = types.submodule {
     options = {
       hostname = mkOption {
@@ -204,22 +160,26 @@ let
   };
 in
 {
-  # The DNS aspect's own settings (dns.enable, dns.node, dns.provider,
-  # dns.dnssec, dns.address), the gateway's (gateway.node, gateway.address,
-  # gateway.implementation), monitoring's (monitoring.enable, .node,
-  # .flavor, .prometheus.ui, .alertmanager.ui, .retention, .storage,
-  # .alerts), single sign-on's (sso.enable, sso.provider, sso.clients) and
-  # the VPN's (vpn.enable, vpn.node, vpn.address, vpn.subnet, vpn.groups):
-  # each declared in its own folder, not here
+  # The backups aspect's own settings (backups.*), the DNS aspect's
+  # (dns.enable, dns.node, dns.provider, dns.dnssec, dns.address), the
+  # gateway's (gateway.node, gateway.address, gateway.implementation),
+  # monitoring's (monitoring.enable, .node, .flavor, .prometheus.ui,
+  # .alertmanager.ui, .retention, .storage, .alerts), single sign-on's
+  # (sso.enable, sso.provider, sso.clients), the storage aspect's
+  # (longhorn.*: still named after its only backend, not renamed this
+  # slice) and the VPN's (vpn.enable, vpn.node, vpn.address, vpn.subnet,
+  # vpn.groups): each declared in its own folder, not here
   # (docs/architecture-direction.md, "One folder per feature"). The GitOps
   # engine's (gitops.enable, gitops.engine, gitops.ui) and the network
   # stack's (network.stack) are the same, under modules/k8s/backends/
   # (Kubernetes backends, not core services).
   imports = [
+    ../core/backups/options.nix
     ../core/dns/options.nix
     ../core/gateway/options.nix
     ../core/monitoring/options.nix
     ../core/sso/options.nix
+    ../core/storage/options.nix
     ../core/vpn/options.nix
     ../k8s/backends/gitops/options.nix
     ../k8s/backends/network/options.nix
@@ -445,24 +405,9 @@ in
         description = "Off: k3s' own load balancer (or Cilium's, with network.stack = \"cilium\"), on the nodes' addresses.";
       };
     };
-    longhorn = section "Longhorn: volumes replicated across nodes." {
-      enable = mkOption {
-        type = types.bool;
-        default = !single && kube;
-        defaultText = literalExpression ''profile != "single" && kubernetes.enable'';
-        description = "Off: k3s' local-path storage (a volume lives on one node).";
-      };
-      autoUpdate = mkOption {
-        type = types.bool;
-        default = true;
-        description = "With GitOps: the master applies a new Longhorn render (a chart bump, changed settings) by itself, every 10 minutes, but only when it's a safe step: a patch release or exactly one minor version up (never a major change or a downgrade), with every volume healthy or detached and no rebuild or engine upgrade running. Otherwise it holds and says why (the LonghornUpdateHeld alert after a day). Off: Longhorn changes wait for you to sync them (Argo CD's Sync, `flux resume kustomization longhorn`), as before.";
-      };
-      ui = webUi {
-        what = "Longhorn's web UI (volumes and backups: it can delete them)";
-        host = "longhorn";
-        unauthenticated = true;
-      };
-    };
+    # longhorn.enable, longhorn.autoUpdate and longhorn.ui: the storage
+    # aspect's own settings, declared in modules/core/storage/options.nix
+    # (imported above), not here.
     # gateway.node, gateway.address and gateway.implementation: the
     # gateway aspect's own settings, declared in
     # modules/core/gateway/options.nix (imported above), not here.
@@ -625,64 +570,8 @@ in
           };
         };
 
-    backups = section "Backups of the volumes (docs: Backups)." {
-      enable = enable "Back up every Longhorn volume." false;
-      target = str "Where Longhorn backs up to: s3://<bucket>@<region>/<path> or nfs://<host>:/<path>." "";
-      s3Endpoint = str "An S3-compatible service's endpoint for the target (empty: AWS)." "";
-      schedule = str "When Longhorn backs up (cron, in the nodes' time zone)." "0 2 * * *";
-      retain = count "How many backups of each volume Longhorn keeps." 14;
-      dumpSchedule = str "When databases are dumped (pg_dump) for the backup (cron, in the nodes' time zone)." "30 1 * * *";
-      offsite = section "A copy of an nfs:// target's backups in S3." {
-        enable = enable "Copy the backups off-site." false;
-        target = str "Where to: s3://<bucket>@<region>/<path>." "";
-        s3Endpoint = str "An S3-compatible service's endpoint for it (empty: AWS)." "";
-        schedule = str "When (cron, in the nodes' time zone)." "0 5 * * *";
-      };
-      appendOnly = enable "The cluster's S3 keys can't delete backups: create backup_s3_* without delete rights (docs: Backups), and old backups are pruned from the master, with a second key (backup_prune_s3_*) the cluster never gets. Needs an nfs:// target if Longhorn backs up (it prunes its own backups)." false;
-      immutable =
-        section "Object Lock on the bucket (docs: Backups): you turn it on when you create the bucket."
-          {
-            days = count "How long each object version is locked (0: no Object Lock). The off-site copy sets it on what it uploads; for the rest it's the bucket's default retention." 0;
-          };
-      etcd =
-        section
-          "The control plane's snapshots (k3s' etcd) to the S3 target (or the off-site one), under <path>/etcd. Masters with etcd only (not profile = \"single\": SQLite)."
-          {
-            enable = enable "Take them when backups (or per-app backups) go to S3." true;
-            schedule = str "When (cron, in the nodes' time zone)." "0 */6 * * *";
-            retain = count "How many snapshots of each master the bucket keeps." 28;
-          };
-      maintenance =
-        section
-          "The master's backup maintenance: checks the repositories (restic check), counts what's off-site, and with appendOnly prunes."
-          {
-            schedule = str "When (systemd calendar, in the nodes' time zone): after the nightly backups and upgrades." "*-*-* 07:00:00";
-          };
-      apps =
-        section
-          "Per-app backups: each app's volumes on their own, with restic, to the S3 target (or the off-site one). Independent of Longhorn's (backups.enable), so they work on one machine too."
-          {
-            enable = enable "Back up each app's volumes." false;
-            schedule = str "When (cron, UTC: unlike the others, not the nodes' time zone)." "15 2 * * *";
-            retain = section "Which backups are kept." {
-              within = str "Every backup of this last stretch (a restore as of an earlier one the same day needs it)." "7d";
-              daily = count "The newest of each of this many days." 7;
-              weekly = count "Of weeks." 4;
-              monthly = count "Of months." 6;
-            };
-            volumes = mkOption {
-              type = types.listOf (
-                types.strMatching "[a-z0-9-]+/[a-z0-9.-]+"
-                // {
-                  description = "<namespace>/<claim>";
-                }
-              );
-              default = [ ];
-              example = [ "media/jellyfin-config" ];
-              description = "More volumes than the apps' own: <namespace>/<claim>.";
-            };
-          };
-    };
+    # backups.*: the backups aspect's own settings, declared in
+    # modules/core/backups/options.nix (imported above), not here.
     cleanup =
       section
         "What a removed app leaves behind: its volumes and backups. Unused namespaces nixlab made, and Pi-hole records of names no route has, go by themselves."

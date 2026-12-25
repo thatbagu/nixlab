@@ -280,6 +280,87 @@ in
   # itself. Removing the aspect's folder would leave none of these
   # dangling: the whole `monitoring` option, and every setting under it,
   # comes from there alone.
+  # Backups are self-contained too (docs/architecture-direction.md, "One
+  # folder per feature"): every backups.* setting vars.nix sees is declared
+  # in modules/core/backups/options.nix (imported by
+  # modules/vars/options.nix), not scattered into modules/vars/options.nix
+  # itself. cleanup.volumes and cleanup.backups stay there on purpose (what
+  # a removed app leaves behind, not this aspect's placement:
+  # modules/core/backups/options.nix's own header).
+  backups-options-self-contained =
+    let
+      names = map (o: o.name) (
+        lib.filter (o: o.name == "backups" || lib.hasPrefix "backups." o.name) optionsModel.docs
+      );
+      expected = [
+        "backups"
+        "backups.appendOnly"
+        "backups.apps"
+        "backups.apps.enable"
+        "backups.apps.retain"
+        "backups.apps.retain.daily"
+        "backups.apps.retain.monthly"
+        "backups.apps.retain.weekly"
+        "backups.apps.retain.within"
+        "backups.apps.schedule"
+        "backups.apps.volumes"
+        "backups.dumpSchedule"
+        "backups.enable"
+        "backups.etcd"
+        "backups.etcd.enable"
+        "backups.etcd.retain"
+        "backups.etcd.schedule"
+        "backups.immutable"
+        "backups.immutable.days"
+        "backups.maintenance"
+        "backups.maintenance.schedule"
+        "backups.offsite"
+        "backups.offsite.enable"
+        "backups.offsite.s3Endpoint"
+        "backups.offsite.schedule"
+        "backups.offsite.target"
+        "backups.retain"
+        "backups.s3Endpoint"
+        "backups.schedule"
+        "backups.target"
+      ];
+    in
+    pkgs.runCommand "backups-options-self-contained" { } (
+      if names == expected then
+        "touch $out"
+      else
+        throw "backups's settings are ${builtins.toJSON names}, expected exactly ${builtins.toJSON expected}: modules/core/backups/options.nix should be the only place declaring backups.* (docs/architecture-direction.md, \"One folder per feature\")"
+    );
+
+  # Storage is self-contained too (docs/architecture-direction.md, "One
+  # folder per feature"): every longhorn.* setting vars.nix sees is
+  # declared in modules/core/storage/options.nix (imported by
+  # modules/vars/options.nix), not scattered into modules/vars/options.nix
+  # itself. Still named longhorn.*, not storage.* (its own header): no
+  # rename this slice.
+  storage-options-self-contained =
+    let
+      names = map (o: o.name) (
+        lib.filter (o: o.name == "longhorn" || lib.hasPrefix "longhorn." o.name) optionsModel.docs
+      );
+      expected = [
+        "longhorn"
+        "longhorn.autoUpdate"
+        "longhorn.enable"
+        "longhorn.ui"
+        "longhorn.ui.enable"
+        "longhorn.ui.exposure"
+        "longhorn.ui.login"
+        "longhorn.ui.vpnGroups"
+      ];
+    in
+    pkgs.runCommand "storage-options-self-contained" { } (
+      if names == expected then
+        "touch $out"
+      else
+        throw "storage's settings are ${builtins.toJSON names}, expected exactly ${builtins.toJSON expected}: modules/core/storage/options.nix should be the only place declaring longhorn.* (docs/architecture-direction.md, \"One folder per feature\")"
+    );
+
   monitoring-options-self-contained =
     let
       names = map (o: o.name) (
