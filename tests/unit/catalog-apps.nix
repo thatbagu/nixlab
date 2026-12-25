@@ -197,18 +197,17 @@ in
                   inherit lib;
                   inherit (nixlabDeps) handover interfaces;
                 }).catalog.nixosOf
-                  "vaultwarden"
-                  {
-                    host = "v.example.com";
-                    runtime = "native";
-                  }
+                "vaultwarden"
+                {
+                  host = "v.example.com";
+                  runtime = "native";
+                }
               )
             ];
             services.vaultwarden.enable = lib.mkForce false;
             boot.isContainer = true;
             system.stateVersion = "24.05";
-          }).config.systemd.services
-            ? vaultwarden
+          }).config.systemd.services ? vaultwarden
         )
         "with its service turned off, no vaultwarden unit is left behind (its directory and data move are the service's)"
       )
@@ -436,8 +435,6 @@ in
           && nc.config.dbtype == "pgsql"
           && nc.configureRedis
           && withSso.services.redis.servers.nextcloud.save == [ ]
-          && nc.config.adminuser == "admin"
-          && nc.config.adminpassFile == "/nixlab/secrets/admin-account/password"
           && lib.versions.major nc.package.version == "33"
           && nc.hostName == "nextcloud.yourdomain.example.com"
           && nc.https
@@ -672,7 +669,9 @@ in
             m: m.name == "secret-admin-account" && m.mountPath == "/nixlab/secrets/admin-account" && m.readOnly
           ) container.volumeMounts
           && settings.secretFiles == { admin-account.password = "/nixlab/secrets/admin-account/password"; }
-          && image.services.nextcloud.config.adminpassFile == "/nixlab/secrets/admin-account/password"
+          &&
+            image.systemd.services.nextcloud-admin-password.serviceConfig.LoadCredential
+            == "admin-password:/nixlab/secrets/admin-account/password"
         )
         "on Kubernetes: the Secret mounted in its NixOS image's pod (root's only), and the file the entry gets is there"
       )
@@ -690,7 +689,6 @@ in
             "root"
           ]
           && native.sops.secrets.${sopsName}.restartUnits == [ "phpfpm-nextcloud.service" ]
-          && native.services.nextcloud.config.adminpassFile == nativeFile
           &&
             native.systemd.services.nextcloud-admin-password.serviceConfig.LoadCredential
             == "admin-password:${nativeFile}"
@@ -703,6 +701,8 @@ in
           && unit.serviceConfig.User == "nextcloud"
           && lib.elem "nextcloud-setup.service" unit.after
           && lib.elem "phpfpm-nextcloud.service" unit.before
+          && lib.hasInfix "user:add --password-from-env --display-name=admin admin" unit.script
+          && lib.hasInfix "group:adduser admin admin" unit.script
           && lib.hasInfix "user:resetpassword --password-from-env admin" unit.script
           && lib.hasInfix "OC_PASS=\"$(<\"$CREDENTIALS_DIRECTORY/admin-password\")\"" unit.script
           && lib.hasInfix "nextcloud-admin-password-check.php" unit.script
@@ -710,7 +710,7 @@ in
           && !(lib.any (u: lib.hasInfix "/dev/urandom" (u.script or "")) (lib.attrValues units))
           && !(lib.hasInfix "set -x" unit.script)
         )
-        "Nextcloud: no password made at first start; after its setup, an admin password that isn't the secret's (an install from before) is set from it, through the environment, never logged"
+        "Nextcloud: the install no longer makes an admin at all, so after setup this creates it (and puts it in the admin group) from the secret; an admin password that isn't the secret's (an install from before) is set from it too, through the environment, never logged"
       )
     ];
 }
