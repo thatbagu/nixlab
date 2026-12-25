@@ -87,6 +87,10 @@ let
     ++ builtins.attrValues images.vm-catalog-uptime-kuma
     ++ builtins.attrValues images.vm-catalog-vaultwarden;
   vwHost = "vaultwarden.${domain}";
+  # Argo CD polls on its own schedule; nudge it right after a push instead
+  # of waiting out that schedule (every app, including the per-app
+  # backup credentials' own one: modules/k8s/platform/core/secrets.nix).
+  refreshArgocd = "${k} -n argocd get applications -o name | xargs -r -I{} ${k} -n argocd annotate {} argocd.argoproj.io/refresh=hard --overwrite";
   # The tour's chapters, scripted: real commands against this network,
   # the same shape tools/install/try.nix sets up for a real run (there:
   # ssh and a real git push; here: the node's own shell, nixlab-test-serve
@@ -179,10 +183,13 @@ testLib.mkVmTest {
       steps = [
         {
           succeed = tourRun 1 {
-            NIXLAB_TRY_CH1_DO = "${repo.serve}/bin/nixlab-test-serve ${labs.kubernetes.nixidyEnv.environmentPackage}";
+            NIXLAB_TRY_CH1_DO = "${repo.serve}/bin/nixlab-test-serve ${labs.kubernetes.nixidyEnv.environmentPackage} && ${refreshArgocd}";
             NIXLAB_TRY_CH1_CHECK = "curl -fsk --resolve ${vwHost}:443:${ip} https://${vwHost}/alive";
           };
-          timeout = 900;
+          # Covers tour.py's own CHECK_TRIES (default 120 * 5s = 600s) with
+          # margin: Argo CD's per-app backup credentials (a separate
+          # Application) and the app itself converge on their own schedule.
+          timeout = 1200;
         }
       ];
     }
@@ -204,7 +211,7 @@ testLib.mkVmTest {
       steps = [
         {
           succeed = tourRun 3 {
-            NIXLAB_TRY_CH3_DO = "${repo.serve}/bin/nixlab-test-serve ${labs.native.nixidyEnv.environmentPackage}";
+            NIXLAB_TRY_CH3_DO = "${repo.serve}/bin/nixlab-test-serve ${labs.native.nixidyEnv.environmentPackage} && ${refreshArgocd}";
             # The real signal (modules/apps/handover): the retire Job, on
             # the Kubernetes side, has handed the data over -- waited for
             # before the switch, not just the push.
@@ -212,7 +219,9 @@ testLib.mkVmTest {
             NIXLAB_TRY_CH3_THEN = "/etc/nixlab-try-native/bin/switch-to-configuration test";
             NIXLAB_TRY_CH3_CHECK = ''[ "$(cat /var/lib/vaultwarden/hello)" = demo-data ]'';
           };
-          timeout = 1800;
+          # Covers tour.py's own WAIT_TRIES + CHECK_TRIES (default
+          # 180 * 5s + 120 * 5s = 1500s) with margin for the switch itself.
+          timeout = 2700;
         }
       ];
     }

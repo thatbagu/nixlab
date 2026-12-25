@@ -15,6 +15,13 @@ import time
 
 STATE_FILE = os.environ.get("NIXLAB_TRY_STATE", "./nixlab-try/state")
 SCRIPTED = os.environ.get("NIXLAB_TRY_SCRIPTED", "") == "1"
+# Argo CD syncs a freshly-pushed app and the per-app backup credentials it
+# needs (a separate Application, modules/k8s/platform/core/secrets.nix) as
+# two reconciliations that converge on their own, not always within its
+# first poll: 5s steps, long enough to cover a few of its own sync
+# intervals rather than give up on a system that's still catching up.
+WAIT_TRIES = int(os.environ.get("NIXLAB_TRY_WAIT_TRIES", "180"))
+CHECK_TRIES = int(os.environ.get("NIXLAB_TRY_CHECK_TRIES", "120"))
 
 
 def env(name, default=""):
@@ -148,7 +155,7 @@ def do_chapter(c, done):
     # polled, shown while it's waited for, never just slept through.
     if c.get("wait_check"):
         say(c["wait_tell"])
-        if not poll(c["wait_check"], tries=120, interval=5):
+        if not poll(c["wait_check"], tries=WAIT_TRIES, interval=5):
             say("Still waiting. " + c.get("wait_hint", c["hint"]))
             return False
     if c.get("then"):
@@ -156,7 +163,7 @@ def do_chapter(c, done):
         if run(c["then"]) != 0:
             say("That command failed. " + c["hint"])
             return False
-    if not poll(c["check"], tries=60, interval=5):
+    if not poll(c["check"], tries=CHECK_TRIES, interval=5):
         say("Didn't see it yet. " + c["hint"])
         return False
     say("Checked: it worked.")

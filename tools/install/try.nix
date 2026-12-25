@@ -154,19 +154,24 @@ pkgs.writeShellApplication {
     # shell has them too.
     ssh_run() { ssh -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=20 demo@localhost "$1"; }
     curl_check() { curl -fsk --resolve "$1:8443:127.0.0.1" "https://$1:8443$2" >/dev/null; }
+    # Argo CD polls on its own schedule; nudge it right after a push
+    # instead of waiting out that schedule.
+    refresh_argocd() {
+      ssh_run 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml; kubectl -n argocd get applications -o name | xargs -r -I{} kubectl -n argocd annotate {} argocd.argoproj.io/refresh=hard --overwrite'
+    }
 
     export work lab git_dir
     export NIXLAB_TRY_STATE="$work/state"
-    export NIXLAB_TRY_CH1_DO="render_and_push 'add vaultwarden'"
+    export NIXLAB_TRY_CH1_DO="render_and_push 'add vaultwarden' && refresh_argocd"
     export NIXLAB_TRY_CH1_CHECK="curl_check vaultwarden.${domain} /alive"
-    export NIXLAB_TRY_CH3_DO="render_and_push 'vaultwarden: native'"
+    export NIXLAB_TRY_CH3_DO="render_and_push 'vaultwarden: native' && refresh_argocd"
     # The real signal (modules/apps/handover): the retire Job, on the
     # Kubernetes side, has handed the data over -- waited for before the
     # node rebuilds itself, not just the push.
     export NIXLAB_TRY_CH3_WAIT="ssh_run 'KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n vaultwarden get jobs -l nixlab.dev/handover=retire -o jsonpath=\"{.items[0].status.succeeded}\" 2>/dev/null | grep -qx 1'"
     export NIXLAB_TRY_CH3_THEN="( cd '$lab' && nix --extra-experimental-features \"nix-command flakes\" run .#upgrade )"
     export NIXLAB_TRY_CH3_CHECK="ssh_run 'systemctl is-active vaultwarden.service'"
-    export -f render_and_push ssh_run curl_check
+    export -f render_and_push ssh_run curl_check refresh_argocd
     python3 ${tour} run "$@"
   '';
 }
