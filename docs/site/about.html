@@ -41,19 +41,23 @@ try {
 	runs: every machine and app described in <b>one place</b>, checked before it deploys, and rebuilt the
 	same way every time. It's <b>free and open source</b>, and it will <b>stay that way forever</b>.
 </blockquote>
-<div class="facts">
-	<div><span>Beta</span>0.x: a minor release may ask a step of you, and its notes say which (<a href="docs/upgrade-notes.html#upgrading-from-v0330">an example</a>)</div>
-	<div><span>One maintainer, for now</span>your lab keeps working on its pinned release whatever happens, and its data is plain NixOS and restic. We want more maintainers: start with a <a href="docs/catalog-entries.html">catalog entry</a>, then review and merge rights (<a href="https://github.com/thatbagu/nixlab/blob/main/GOVERNANCE.md">how</a>)</div>
-	<div><span>No lock-in</span>backups are restic repositories any restic install restores, without nixlab; your config is your own git repo</div>
-	<div><span>Runs daily</span>on its author's three-node lab</div>
-	<div><span>VM-tested</span>every change boots real clusters in QEMU</div>
-	<div><span>MIT</span>free and open source, for good</div>
-	<!-- Generated at build time (tools/ci/build-site.sh), from this checkout's
-	     own git history: never a hand-kept number. -->
-	<div><span>@VERSION@, @RELEASE_DATE@</span>the latest release; see what changed in the <a href="https://github.com/thatbagu/nixlab/blob/main/CHANGELOG.md">changelog</a></div>
-	<div><span>Last commit @LAST_COMMIT_DATE@</span>nixlab keeps moving between releases too</div>
-	<div><span>@RELEASES_COUNT@ releases</span>since nixlab's first, each with its own upgrade notes</div>
-	<div><span>@CONTRIBUTORS_COUNT@ contributors</span>by git's own count (<code>git shortlog -sne</code>), as of this release</div>
+<div class="cards facts">
+	<div class="card"><h3>Beta</h3><p>0.x: a minor release may ask a step of you, and its notes say which (<a href="docs/upgrade-notes.html#upgrading-from-v0330">an example</a>).</p></div>
+	<div class="card"><h3>One maintainer, for now</h3><p>Your lab keeps working on its pinned release whatever happens, and its data is plain NixOS and restic.</p></div>
+	<div class="card"><h3>No lock-in</h3><p>Backups are restic repositories any restic install restores; your config is your own git repo.</p></div>
+	<div class="card"><h3>VM-tested</h3><p>Every change boots real clusters in QEMU before it merges.</p></div>
+	<div class="card"><h3>Runs daily</h3><p>On its author's three-node lab.</p></div>
+	<div class="card"><h3>MIT</h3><p>Free and open source, for good.</p></div>
+</div>
+<p>We want more maintainers: start with a <a href="docs/catalog-entries.html">catalog entry</a>, then review and merge rights (<a href="https://github.com/thatbagu/nixlab/blob/main/GOVERNANCE.md">how</a>).</p>
+<!-- Generated at build time (tools/ci/build-site.sh), from this checkout's
+     own git history: never a hand-kept number. -->
+<div class="stats">
+	<div><span>@VERSION@</span>latest release, @RELEASE_DATE@ (<a href="https://github.com/thatbagu/nixlab/blob/main/CHANGELOG.md">changelog</a>)</div>
+	<div><span>@LAST_COMMIT_DATE@</span>last commit</div>
+	<div><span>@RELEASES_COUNT@</span>releases</div>
+	<div><span>@CONTRIBUTORS_COUNT@</span>contributors (<code>git shortlog -sne</code>)</div>
+</div>
 </div>
 
 <!-- roadmap:start: tools/ci/build-site.sh puts docs/roadmap.md's stages

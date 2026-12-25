@@ -38,16 +38,8 @@ try {
 <p class="setup">But I just declared it…</p>
 <h1>Here's your homelab, running</h1>
 
-<p class="lead">Describe your machines and apps in <b>one Nix file</b>. nixlab installs them,
-gives every app <b>HTTPS</b>, <b><a href="docs/choices.html#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server">DNS</a></b> and <b>backups</b>, and keeps it all <b>updated</b>.</p>
-<p>nixlab is the <b>operating system</b> for your homelab machines, built on <b>NixOS</b>: it replaces
-whatever they run now, two ways. <b>One box, no Kubernetes:</b> apps run directly, as NixOS services
-or Podman containers behind Caddy, like a single <code>docker compose</code> host with fewer moving
-parts. <b>A cluster, with Kubernetes:</b> k3s and Argo CD deploy from your repo, and Longhorn keeps
-apps' data on more than one machine, so losing one doesn't lose it (not yet without Kubernetes:
-a replacement restores it from backup instead). The same app file runs either way, and a runtime
-switch carries its data along. Every difference, checked against the code:
-<a href="docs/choices.html#kubernetes-or-not">see them all</a>, or <a href="docs/choosing.html">which suits you</a>.</p>
+<p class="lead">Your machines and apps in <b>one Nix file</b>. nixlab installs them, gives every app
+<b>HTTPS</b>, <b><a href="docs/choices.html#dns-provider-pi-hole-blocky-adguard-home-or-technitium-dns-server">DNS</a></b> and <b>backups</b>, and keeps it all <b>updated</b>.</p>
 
 <pre><code><span class="c"># vars.nix</span>
 {
@@ -65,29 +57,10 @@ switch carries its data along. Every difference, checked against the code:
   <span class="k">apps.vaultwarden.enable</span> = <span class="l">true</span>;
 }</code></pre>
 
-<a class="start" href="docs/getting-started.html">Get started</a>
-
-<h2>Try it without installing anything</h2>
-<p>A whole lab, as a VM on your own machine, in a couple of minutes -- no hardware, no GitHub account, nothing on your disk:</p>
-<pre><code><span class="p"></span><span class="k">curl</span> <span class="l">-fsSLO</span> <span class="c">\</span>
-  <span class="s">https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.sh</span>
-<span class="p"></span><span class="k">sh</span> nixlab.sh try</code></pre>
-<p>Boots nixlab's own demo lab and walks you through a short tour: <b>one line adds an app</b> (edit <code>vars.nix</code>, push, HTTPS a minute later), <b>nothing drifts</b> (delete something on the cluster and on the machine itself, by hand -- Argo CD's self-heal and a reboot put both back, data kept), <b>a runtime switch, with data</b> (move an app between Kubernetes and native, its data carried along), <b>restore from a backup</b> (write something, back it up, lose it, bring it back), and <b>a typed config catches a typo</b> (a misspelled app name never reaches the machine -- the error names the fix). Needs <b>Linux with KVM</b>, or <b>macOS on an Apple M3 or newer with macOS 15+</b>. See <a href="docs/getting-started.html#try-it">Try it</a>.</p>
-
-<h2>Try it risk-free first</h2>
-<p>Like spinning up a <code>docker compose</code> stack before touching the real box: boot nixlab's installer in any VM that supports UEFI (VirtualBox, Proxmox, virt-manager), or once your lab's repo exists, run <code>nix run .#vm</code> to boot your first machine on your own computer. Nothing on real hardware changes until you point the installer at it. See <a href="docs/getting-started.html#before-you-install">Before you install</a>.</p>
-
-<h2>Quick start</h2>
-<p>On <b>Linux</b> or <b>macOS</b>, with or without Nix:</p>
-<pre><code><span class="p"></span><span class="k">curl</span> <span class="l">-fsSLO</span> <span class="c">\</span>
-  <span class="s">https://github.com/thatbagu/nixlab/releases/latest/download/nixlab.sh</span>
-<span class="p"></span><span class="k">sh</span> nixlab.sh start</code></pre>
-<p><code>nixlab start</code> creates your lab's repo, writes the installer to a USB stick,
-installs the machine that boots from it, and ends with your apps' addresses.
-<code>nixlab.sh</code> is a small script that brings its own Nix (or uses yours) and runs nixlab's
-commands; your lab is a flake that uses nixlab's <code>mkFlake</code>.</p>
-<p>nixlab is young and in beta (0.x), with one maintainer for now: <a href="about.html">what that means</a>. Every community starts with its first labs -- run it, <a href="https://github.com/thatbagu/nixlab/discussions">join the discussion</a>, <a href="docs/showcase.html">show your lab</a>, or <a href="docs/catalog-entries.html">add an app</a>. Your data stays in standard formats: backups are restic repositories that any restic install restores, without nixlab.</p>
-<p>Already self-hosting? <a href="docs/moving-to-nixlab.html">Moving to nixlab</a> shows how to try it safely and bring your apps over.</p>
+<div class="actions">
+	<a class="start" href="docs/getting-started.html">Get started</a>
+	<a class="start secondary" href="#try-it">Try it in a VM</a>
+</div>
 
 <h2>What you get</h2>
 <div class="cards">
@@ -122,6 +95,35 @@ commands; your lab is a flake that uses nixlab's <code>mkFlake</code>.</p>
 		<p>The same configuration, with or without Kubernetes.</p>
 	</a>
 </div>
+
+<h2>Two ways to run</h2>
+<div class="cards">
+	<a class="card" href="docs/without-kubernetes.html">
+		<h3>One box, no Kubernetes</h3>
+		<p>Apps run directly, as NixOS services or Podman containers behind Caddy: like one <code>docker compose</code> host, with fewer moving parts.</p>
+	</a>
+	<a class="card" href="docs/choosing.html">
+		<h3>A cluster, with Kubernetes</h3>
+		<p>k3s and Argo CD deploy from your repo; Longhorn keeps each app's data on more than one machine.</p>
+	</a>
+</div>
+<p>The same app file runs either way, and switching carries its data along. <a href="docs/choices.html#kubernetes-or-not">Every difference</a>, checked against the code.</p>
+
+<h2 id="try-it">Try it without installing anything</h2>
+<p>A whole lab as a VM on your own machine, with a short guided tour. No hardware, no GitHub account.</p>
+<pre><code><span class="p"></span><span class="k">curl</span> <span class="l">-fsSLO</span> <span class="c">\</span>
+  <span class="s">https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.sh</span>
+<span class="p"></span><span class="k">sh</span> nixlab.sh try</code></pre>
+<p class="note">Needs Linux with KVM, or macOS 15+ on an Apple M3 or newer. <a href="docs/getting-started.html#try-it">What the tour shows</a>.</p>
+
+<h2>Quick start</h2>
+<p>On Linux or macOS, with or without Nix. <code>nixlab start</code> creates your lab's repo, writes the installer to a USB stick, and installs your first machine.</p>
+<pre><code><span class="p"></span><span class="k">curl</span> <span class="l">-fsSLO</span> <span class="c">\</span>
+  <span class="s">https://github.com/thatbagu/nixlab/releases/latest/download/nixlab.sh</span>
+<span class="p"></span><span class="k">sh</span> nixlab.sh start</code></pre>
+<p class="note">Want to rehearse in your own VM first? <a href="docs/getting-started.html#before-you-install">Before you install</a>. Already self-hosting? <a href="docs/moving-to-nixlab.html">Moving to nixlab</a>.</p>
+
+<p>nixlab is young (0.x), with one maintainer for now (<a href="about.html">what that means</a>). Every community starts with its first labs: <a href="https://github.com/thatbagu/nixlab/discussions">join the discussion</a>, <a href="docs/showcase.html">show your lab</a>, or <a href="docs/catalog-entries.html">add an app</a>.</p>
 
 <footer>
 	MIT licensed ·
