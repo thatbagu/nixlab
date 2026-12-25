@@ -79,7 +79,7 @@ rec {
       backend = lib.head firstRule.backendRefs;
       filters = lib.concatMap (r: r.filters or [ ]) route.spec.rules;
       lan = exposure == "lan";
-      cilium = vars.ingressImplementation == "cilium";
+      cilium = vars.gatewayImplementation == "cilium";
       middlewareName = "nixlab-lan-${name}";
       middleware = {
         apiVersion = "traefik.io/v1alpha1";

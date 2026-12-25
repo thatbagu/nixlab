@@ -392,7 +392,7 @@ in
             auth = lib.mkOption {
               type = lib.types.bool;
               default = false;
-              description = "Behind the login (vars.nix auth: only auth.allowedEmails get in): Traefik's forward-auth middleware on Kubernetes, Caddy's forward_auth natively (modules/nixos/native/gateway).";
+              description = "Behind the login (vars.nix auth: only auth.allowedEmails get in): Traefik's forward-auth middleware on Kubernetes, Caddy's forward_auth natively (modules/core/gateway/caddy).";
             };
             nixos = lib.mkOption {
               type = lib.types.nullOr lib.types.deferredModule;

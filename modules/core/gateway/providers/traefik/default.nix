@@ -1,4 +1,4 @@
-# Traefik as the Gateway API's implementation (ingress.implementation =
+# Traefik as the Gateway API's implementation (gateway.implementation =
 # "traefik"): its own Helm release, serving the Gateway (built by the
 # dispatcher, modules/k8s/platform/core/gateway.nix) and the Gateway API's
 # install, plus the edge proxy's NetworkPolicy when it's in front. A plain
@@ -27,7 +27,7 @@ let
   traefikImage = nixlab.imageParts nixlab.images.traefik;
   # The network stack (fixed LB address, k8s/backends/network/).
   lb = nixlab.network.lbService {
-    ip = vars.ipPools.nginxExternal;
+    ip = vars.ipPools.gateway;
     sharingKey = "gateway-svc";
   };
   # k3s' servicelb masquerades clients to its own pod's address: on one
@@ -50,10 +50,10 @@ let
     # Gateway API is the way in; nixlab defines the Gateway itself.
     providers.kubernetesGateway = {
       enabled = true;
-      # Report nginxIp in the Gateway's status, so external-dns publishes an
-      # address LAN clients reach (also behind the edge proxy).
+      # Report gateway.address in the Gateway's status, so external-dns
+      # publishes an address LAN clients reach (also behind the edge proxy).
       statusAddress = {
-        ip = vars.ipPools.nginxExternal;
+        ip = vars.ipPools.gateway;
         service.enabled = false;
       };
     };
@@ -65,7 +65,7 @@ let
     # Plain Ingress objects keep working (class "traefik", the default).
     providers.kubernetesIngress = {
       enabled = true;
-      ingressEndpoint.ip = vars.ipPools.nginxExternal;
+      ingressEndpoint.ip = vars.ipPools.gateway;
       publishedService.enabled = false;
     };
     ingressClass = {
@@ -103,7 +103,7 @@ let
     service =
       if vars.edge.enable then
         {
-          # Behind the edge proxy (edge.nix), which owns nginxIp.
+          # Behind the edge proxy (edge.nix), which owns gateway.address.
           spec.type = "ClusterIP";
         }
       else if hostPorts then

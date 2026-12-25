@@ -26,7 +26,7 @@ let
   # The DNS address (dns.address: on one machine, the node's) and the
   # gateway's.
   server = derived.ipPools.dns;
-  gateway = derived.ipPools.nginxExternal;
+  inherit (derived.ipPools) gateway;
   host = "whoami.${derived.domain}";
   dig = name: "dig +short +time=2 +tries=1 @${server} ${name} A";
   # Blocky's namespace, objects and app (named after it).

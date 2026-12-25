@@ -123,7 +123,7 @@
           builtins.readFile "${r}/cilium/DaemonSet-cilium.yaml"
         )
       ) "a change to Cilium's settings restarts its operator and agents")
-      # Switching gateways (ingress.implementation): the old app's removal
+      # Switching gateways (gateway.implementation): the old app's removal
       # leaves the Gateway (and its certificates) for the new one to adopt.
       (is (lib.hasInfix "Delete=false" (builtins.readFile "${labs.default.nixidyEnv.environmentPackage}/traefik/Gateway-nixlab.yaml")) "the Gateway is never deleted by Argo CD (it moves between implementations' apps)")
       (is (lib.hasInfix "kustomize.toolkit.fluxcd.io/prune: disabled" (builtins.readFile "${labs.flux.nixidyEnv.environmentPackage}/traefik/Gateway-nixlab.yaml")) "nor by Flux")

@@ -269,7 +269,7 @@ let
       bk = dnsOf blocky.kube;
       bn = dnsOf blocky.native;
       pk = dnsOf multi.kube;
-      gateway = blocky.kube.vars._nixlab.derived.ipPools.nginxExternal;
+      inherit (blocky.kube.vars._nixlab.derived.ipPools) gateway;
       svc = proto: object blocky.kube blockyName "Service" "${blockyName}-dns-${proto}";
       secretOf = s: "${s.namespace}/${s.name}";
     in
@@ -390,7 +390,7 @@ let
       ak = dnsOf adguard.kube;
       an = dnsOf adguard.native;
       pk = dnsOf multi.kube;
-      gateway = adguard.kube.vars._nixlab.derived.ipPools.nginxExternal;
+      inherit (adguard.kube.vars._nixlab.derived.ipPools) gateway;
       svc = proto: object adguard.kube adguardName "Service" "${adguardName}-dns-${proto}";
       secretOf = s: "${s.namespace}/${s.name}";
     in
@@ -557,7 +557,7 @@ let
       tk = dnsOf technitium.kube;
       tn = dnsOf technitium.native;
       pk = dnsOf multi.kube;
-      gateway = technitium.kube.vars._nixlab.derived.ipPools.nginxExternal;
+      inherit (technitium.kube.vars._nixlab.derived.ipPools) gateway;
       svc = proto: object technitium.kube technitiumName "Service" "${technitiumName}-dns-${proto}";
       secretOf = s: "${s.namespace}/${s.name}";
       # The mapping itself, called directly with a made-up ad list (not

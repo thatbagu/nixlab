@@ -19,8 +19,7 @@
 # session you're sent to log in; logged in as anyone else, refused. If the
 # login is down, the app is unreachable (Caddy answers 502), never open.
 # What it serves, to whom, with which certificates, and the public names:
-# the gateway's shared values (modules/core/gateway), the same on
-# Kubernetes.
+# the gateway's shared values (../native.nix), the same on Kubernetes.
 {
   lib,
   nixlab,

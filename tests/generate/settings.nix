@@ -156,7 +156,7 @@ let
   skipped = {
     "backups-appendOnly" =
       "needs backups.apps.enable or backups.enable with backups.offsite.enable (assertion/backups-appendonly-protect)";
-    "ingress-implementation" =
+    "gateway-implementation" =
       "\"cilium\" alone is refused: it needs network.stack = \"cilium\" too (assertion/ingress-cilium-needs-network)";
     "longhorn-ui-login" = "needs sso.enable (assertion/longhorn-ui-login-needs-sso)";
     "tunnel-enable" = "needs tunnel.server (assertion/tunnel-needs-server)";
@@ -323,15 +323,15 @@ let
       message = "needs the first master's fixed address";
     };
     ingress-cilium-needs-network = {
-      args.overrides.ingress.implementation = "cilium";
+      args.overrides.gateway.implementation = "cilium";
       message = "needs network.stack = \"cilium\"";
     };
     edge-cilium-conflict = {
       args.overrides = {
         edge.enable = true;
-        ingress.implementation = "cilium";
+        gateway.implementation = "cilium";
       };
-      message = "doesn't work with ingress.implementation = \"cilium\"";
+      message = "doesn't work with gateway.implementation = \"cilium\"";
     };
     signal-proxy-needs-ingress = {
       args.overrides = {
@@ -436,8 +436,8 @@ let
       message = "give the node its fixed address";
     };
     nginxip-needed = {
-      args.overrides.nginxIp = null;
-      message = "nginxIp: give the gateway its address";
+      args.overrides.gateway.address = null;
+      message = "gateway.address: give the gateway its address";
     };
     dns-address-needed = {
       args.overrides.dns.address = null;
@@ -469,8 +469,8 @@ let
       message = "serves it only through the VPN, which is off";
     };
     lan-gateway-ip-collision = {
-      args.overrides.lanGatewayIp = baseVars.nginxIp;
-      message = "is also nginxIp";
+      args.overrides.lanGatewayIp = baseVars.gateway.address;
+      message = "is also gateway.address";
     };
     ups-node-invalid = {
       args.overrides.ups = {

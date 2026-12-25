@@ -1,4 +1,4 @@
-# Traefik's catalog-facing data (ingress.implementation = "traefik", the
+# Traefik's catalog-facing data (gateway.implementation = "traefik", the
 # default): title, and for the website's Apps page and docs/catalog.md's
 # "Built in" table (lib/build/catalog-site.nix). Its functional side
 # (the Gateway API install, the Helm release) is ./default.nix, a plain

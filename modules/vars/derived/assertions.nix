@@ -124,16 +124,16 @@ in
             "network.stack = \"cilium\" doesn't work with profile = \"single\": services are on the node's address, which Cilium's load balancer can't hand out. Use the default network stack (flannel) on one machine"
           )
           (check (!(cilium && !d.single && d.ipPools.metallb == ""))
-            "network.stack = \"cilium\" needs metallbPool: Cilium gives services (nginxIp, dns.address, wireguardIp) their addresses from it"
+            "network.stack = \"cilium\" needs metallbPool: Cilium gives services (gateway.address, dns.address, wireguardIp) their addresses from it"
           )
           (check (!(cilium && d.apiServer == null))
             "network.stack = \"cilium\" needs the first master's fixed address (nodes.<name>.address): Cilium replaces kube-proxy and reaches the API server there"
           )
           (check (
-            d.ingressImplementation != "cilium" || cilium
-          ) "ingress.implementation = \"cilium\" needs network.stack = \"cilium\"")
-          (check (!(d.ingressImplementation == "cilium" && d.edge.enable))
-            "edge.enable doesn't work with ingress.implementation = \"cilium\" (the edge proxy sends the PROXY protocol, which Cilium's gateway doesn't take)"
+            d.gatewayImplementation != "cilium" || cilium
+          ) "gateway.implementation = \"cilium\" needs network.stack = \"cilium\"")
+          (check (!(d.gatewayImplementation == "cilium" && d.edge.enable))
+            "edge.enable doesn't work with gateway.implementation = \"cilium\" (the edge proxy sends the PROXY protocol, which Cilium's gateway doesn't take)"
           )
         ]
       )
@@ -181,12 +181,14 @@ in
       # The services' fixed addresses, on several machines (on one, they're
       # the node's own: the checks above).
       ++ lib.optionals (!d.single) [
-        (check (!((d.layers.ingress || (d.kube && config.tunnel.enable)) && config.nginxIp == null)) (
-          if d.layers.ingress then
-            "nginxIp: give the gateway its address (from metallbPool): every app's HTTPS is reached there (and the tunnel forwards to it). Or turn the gateway off (ingress.enable = false)"
-          else
-            "nginxIp: give the gateway its address (from metallbPool): the tunnel forwards to it. Or turn the tunnel off (tunnel.enable = false)"
-        ))
+        (check (!((d.layers.ingress || (d.kube && config.tunnel.enable)) && config.gateway.address == null))
+          (
+            if d.layers.ingress then
+              "gateway.address: give the gateway its address (from metallbPool): every app's HTTPS is reached there (and the tunnel forwards to it). Or turn the gateway off (ingress.enable = false)"
+            else
+              "gateway.address: give the gateway its address (from metallbPool): the tunnel forwards to it. Or turn the tunnel off (tunnel.enable = false)"
+          )
+        )
         (check (!(d.layers.dns && config.dns.address == null))
           "dns.address: give the DNS server its address (from metallbPool): your LAN's and the VPN's DNS server. Or turn it off (dns.enable = false)"
         )
@@ -230,8 +232,8 @@ in
           )
           [
             {
-              name = "nginxIp";
-              ip = d.ipPools.nginxExternal;
+              name = "gateway.address";
+              ip = d.ipPools.gateway;
             }
             {
               name = "dns.address";

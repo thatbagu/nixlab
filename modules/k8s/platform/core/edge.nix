@@ -1,4 +1,4 @@
-# The edge proxy (vars.nix edge): HAProxy at nginxIp, in front of the gateway
+# The edge proxy (vars.nix edge): HAProxy at gateway.address, in front of the gateway
 # (Traefik).
 # - :80 goes to the gateway;
 # - :443 is routed by the TLS server name: your domains (edge.domains) to
@@ -25,7 +25,7 @@ let
     inherit namespace;
   };
   lb = nixlab.network.lbService {
-    ip = vars.ipPools.nginxExternal;
+    ip = vars.ipPools.gateway;
   };
   tcpPorts = lib.attrNames vars.edge.tcp;
   # Names only served through the VPN (the lab's DNS resolves them to its

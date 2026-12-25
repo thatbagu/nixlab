@@ -225,13 +225,15 @@ let
 in
 {
   # The DNS aspect's own settings (dns.enable, dns.node, dns.provider,
-  # dns.dnssec, dns.address), single sign-on's (sso.enable, sso.provider,
+  # dns.dnssec, dns.address), the gateway's (gateway.node, gateway.address,
+  # gateway.implementation), single sign-on's (sso.enable, sso.provider,
   # sso.clients), the GitOps engine's (gitops.enable, gitops.engine,
   # gitops.ui) and the network stack's (network.stack): each declared in
   # its own folder, not here (docs/architecture-direction.md, "One folder
   # per feature").
   imports = [
     ../core/dns/options.nix
+    ../core/gateway/options.nix
     ../core/sso/options.nix
     ../k8s/backends/gitops/options.nix
     ../k8s/backends/network/options.nix
@@ -475,21 +477,11 @@ in
         unauthenticated = true;
       };
     };
-    gateway =
-      section
-        "Without Kubernetes: the gateway (Caddy), which serves every native app at https://<app>.<domain> (docs: Without Kubernetes)."
-        {
-          node = coreNode "the gateway (Caddy, with the status page, DDNS and the tunnel's client)" "Your router forwards 80 and 443 to it: a node set here needs its fixed address (nodes.<name>.address).";
-        };
+    # gateway.node, gateway.address and gateway.implementation: the
+    # gateway aspect's own settings, declared in
+    # modules/core/gateway/options.nix (imported above), not here.
     ingress = section "The gateway (Gateway API): https://<app>.<domain>." {
       enable = withKube "Route apps through the gateway.";
-      implementation = mkOption {
-        # core/gateway/'s providers (its catalog-facing data; the
-        # functional merge stays in modules/k8s/platform/core/gateway.nix).
-        type = types.enum (lib.attrNames nixlab.interfaces.modules.core-gateway.providers);
-        default = "traefik";
-        description = "What serves the Gateway API: Traefik, or Cilium's own gateway (needs network.stack = \"cilium\"; not with the edge proxy). See modules/k8s/platform/core/gateway.nix.";
-      };
     };
     networkPolicies =
       section
@@ -592,11 +584,10 @@ in
     };
     metallbPool = str "MetalLB's address pool: in your LAN, outside your DHCP range." "";
     wireguardIp = nullIPv4 "The VPN's address (from the MetalLB pool).";
-    nginxIp = nullIPv4 "The gateway's address (from the MetalLB pool): every app's HTTPS.";
     lanGatewayIp = mkOption {
       type = types.nullOr ipv4;
       default = null;
-      description = "With Cilium's gateway (ingress.implementation = \"cilium\"): the address of the second gateway that serves the lan apps (exposure = \"lan\"), only to your LAN and the VPN. From the pool, and not forwarded by your router.";
+      description = "With Cilium's gateway (gateway.implementation = \"cilium\"): the address of the second gateway that serves the lan apps (exposure = \"lan\"), only to your LAN and the VPN. From the pool, and not forwarded by your router.";
     };
 
     gitRepository = mkOption {

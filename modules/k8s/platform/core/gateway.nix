@@ -1,5 +1,5 @@
 # The gateway (vars.nix ingress.enable): Traefik (or Cilium's gateway,
-# ingress.implementation), configured through the Kubernetes Gateway API.
+# gateway.implementation), configured through the Kubernetes Gateway API.
 #
 # One Gateway serves everything. Every lan or public route's hostname (its
 # entry in nixlab.gateway.exposures, below) gets an HTTPS listener
@@ -43,10 +43,10 @@ let
   };
   tls = shared.tls.enable;
   lanRoutes = lib.filter (r: r.exposure == "lan") shared.routes;
-  # What serves the Gateway API (ingress.implementation): Traefik, or
+  # What serves the Gateway API (gateway.implementation): Traefik, or
   # Cilium's own gateway (Envoy in the Cilium agent, behind a LoadBalancer
   # Service Cilium makes for the Gateway).
-  cilium = vars.ingressImplementation == "cilium";
+  cilium = vars.gatewayImplementation == "cilium";
   # Cilium's gateway: the lan hosts' listeners (and certificates) are the
   # lan Gateway's, the rest the main one's.
   # (HTTPS hosts only: Pi-hole's LAN names stay on plain HTTP.)
@@ -177,8 +177,8 @@ let
 
   gateway = mkGateway {
     inherit (gw) name;
-    className = vars.ingressImplementation;
-    ip = vars.ipPools.nginxExternal;
+    className = vars.gatewayImplementation;
+    ip = vars.ipPools.gateway;
     inherit hosts passthroughHosts;
   };
 
@@ -321,7 +321,7 @@ in
     };
   };
 
-  # What serves the Gateway API (ingress.implementation): each provider is a
+  # What serves the Gateway API (gateway.implementation): each provider is a
   # plain function (providers/<name>/), self-gated with the same condition
   # as before; combined by lib.mkMerge, not a second `imports` list, so a
   # list-typed option either provider added to couldn't be reordered by the

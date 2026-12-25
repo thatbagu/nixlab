@@ -375,7 +375,7 @@ nixlab's own apps (the platform, the status page, ...) live in nixlab, not in yo
 | `vars.wireguardUsers` | `vars.nix` | attrset of VPN users |
 | `vars.gitRepository`, `vars.renderedBranch` | `vars.nix` | Argo CD source |
 | `vars.ipPools.metallb` | `vars.metallbPool` | `"192.168.1.192/26"` |
-| `vars.ipPools.nginxExternal` | `vars.nginxIp` | `"192.168.1.193"` (`null` when not set: it's needed only with the gateway on) |
+| `vars.ipPools.gateway` | `vars.gateway.address` | `"192.168.1.193"` (`null` when not set: it's needed only with the gateway on) |
 | `vars.ipPools.dns` / `vars.dns.address` | `vars.dns.address` | `"192.168.1.250"` (`null` when not set: it's needed only with DNS on) |
 | `vars.ipPools.wireguard` | `vars.wireguardIp` | `"192.168.1.194"` (`null` when not set: it's needed only with the VPN on) |
 | `vars.namespaces.<name>` | `vars/derived.nix` | `"monitoring"` |

@@ -96,8 +96,9 @@
   # Your own apps go in apps/ (see docs/adding-charts.md).
   # ============================================================
 
-  # The edge proxy (optional): HAProxy at nginxIp in front of the gateway, sharing
-  # port 443 by TLS server name and forwarding raw TCP ports to your apps.
+  # The edge proxy (optional): HAProxy at gateway.address in front of the
+  # gateway, sharing port 443 by TLS server name and forwarding raw TCP
+  # ports to your apps.
   # edge = {
   #   enable = true;
   #   domains = [ "example.org" ];                        # more domains served by the gateway
@@ -245,7 +246,7 @@
   # Specific IPs assigned from the MetalLB pool for each service
   dns.address = "192.168.1.250"; # Pi-hole DNS/web UI
   wireguardIp = "192.168.1.194"; # WireGuard VPN endpoint
-  nginxIp = "192.168.1.193"; # the gateway (Traefik): every app's HTTPS
+  gateway.address = "192.168.1.193"; # the gateway (Traefik): every app's HTTPS
 
   # Upstream DNS server (usually your router)
   upstreamDns = "192.168.1.1";

@@ -1,7 +1,7 @@
 # Route rules (an app's routeRules: Gateway API HTTPRoute rules), as both
 # gateways read them: Kubernetes' HTTPRoute holds them as they are,
 # Caddy natively serves each as a block of its site
-# (modules/nixos/native/gateway/rules.nix). What nixlab serves natively:
+# (./caddy/rules.nix). What nixlab serves natively:
 #   matches   path Exact or PathPrefix, method, headers and query
 #             parameters Exact (as Gateway API: a rule without matches
 #             matches every path)

@@ -52,7 +52,7 @@ dns = {
 - VPN-only apps (`exposure = "vpn"`) are served by the gateway's Caddy at the VPN server's address, so they need the VPN and the gateway on one node: with `vpn.node` and `gateway.node` apart, the build stops and says so (set both to the same node, or make the apps `"lan"`). Without VPN-only apps the two can be apart: VPN users reach the gateway over the LAN, forwarded by the VPN node.
 - The status page and DDNS go with the gateway (Gatus is served by its Caddy; DDNS only needs the router's public IP, from any node).
 - `nixlab status` lists which node runs each.
-- With Kubernetes these settings don't apply (k3s schedules the services, at the addresses `nginxIp`, `dns.address` and `wireguardIp`): setting one is a warning, and it's ignored, so a [lab](./glossary.md#lab) can keep it while switching back and forth.
+- With Kubernetes these settings don't apply (k3s schedules the services, at the addresses `gateway.address`, `dns.address` and `wireguardIp`): setting one is a warning, and it's ignored, so a [lab](./glossary.md#lab) can keep it while switching back and forth.
 
 Unit-tested (each service moved, what follows it, the refusals); `vm-no-kubernetes-multi` runs Pi-hole on the worker: names resolve there, to the gateway on the master, which serves the app.
 
