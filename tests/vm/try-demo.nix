@@ -320,5 +320,14 @@ testLib.mkVmTest {
     "journalctl -u nixlab-handover-vaultwarden -u nixlab-handover-retire-vaultwarden -u vaultwarden --no-pager | tail -60"
     "${k} -n vaultwarden get all,pvc,jobs -o wide 2>&1"
     "cat /etc/hostname 2>&1"
+    # Diagnostics for chapter 3 sometimes not seeing its retire Job after
+    # chapter 2: the Application's own sync result and per-resource health
+    # (did it even try to create the Job, and why not), events in both
+    # namespaces, and the controller's own reconciliation log.
+    "${k} -n argocd get application vaultwarden -o yaml 2>&1"
+    "${k} -n vaultwarden get events --sort-by=.lastTimestamp 2>&1 | tail -n 40"
+    "${k} -n argocd get events --sort-by=.lastTimestamp 2>&1 | tail -n 40"
+    "${k} -n argocd logs statefulset/argocd-application-controller --tail=300 --all-containers 2>&1"
+    "${k} get jobs -A -l nixlab.dev/handover -o wide 2>&1"
   ];
 }
