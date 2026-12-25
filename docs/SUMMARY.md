@@ -55,6 +55,9 @@
 - [Moving to nixlab](./moving-to-nixlab.md)
   - [Coming From Your Own Flake](./coming-from-nixos.md)
   - [Coming From Docker Compose](./coming-from-docker-compose.md)
+  - [Coming From Unraid](./coming-from-unraid.md)
+  - [Coming From TrueNAS SCALE](./coming-from-truenas.md)
+  - [Coming From Proxmox](./coming-from-proxmox.md)
   - [Bringing Your Data](./importing-data.md)
 
 # Advanced
