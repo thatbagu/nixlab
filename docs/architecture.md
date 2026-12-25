@@ -48,7 +48,7 @@ inputs.nixlab.url = "github:thatbagu/nixlab/v0.39.0";
 outputs = { nixlab, ... }: nixlab.lib.mkFlake { src = ./.; };
 ```
 
-`mkFlake` reads `vars.nix`, `secrets.yaml`, `hosts/<hostname>/hardware-configuration.nix` and `apps/` from your repo. It returns the whole flake: `nixosConfigurations`, the Colmena hive, the Kubernetes render (`nixidyEnvs`), the `nix run` tools and the checks.
+`mkFlake` reads `vars.nix`, `secrets.yaml`, `hosts/<hostname>/hardware-configuration.nix` and `apps/` from your repo. It returns the whole flake: `nixosConfigurations`, the [Colmena](./glossary.md#colmena) hive, the Kubernetes render (`nixidyEnvs`), the `nix run` tools and the checks.
 
 Three extension points, all set in your `flake.nix`:
 
@@ -92,7 +92,7 @@ Inside nixlab (`lib.mkNixlab`, `lib/build/mk-nixlab.nix`), your vars reach every
 
 2. **`modules/nixos/base/node.nix`** looks up `vars.nodes.${hostname}` to set the `master` flag for k3s. It reaches the module as the argument `nodeVars`, which the disk layout also reads.
 
-3. **`modules/vars/derived.nix`** derives the Kubernetes-side settings from it: namespaces, IP pools, TLS issuers, `gitRepository`, which built-in apps are on. Every [nixidy](https://nixidy.dev) module reads those settings. CI renders the nixidy environment (`.#homelab`) into `renderedBranch`, which Argo CD (or Flux) syncs.
+3. **`modules/vars/derived.nix`** derives the Kubernetes-side settings from it: [namespaces](./glossary.md#namespace), IP pools, TLS issuers, `gitRepository`, which built-in apps are on. Every [nixidy](./glossary.md#nixidy) module reads those settings. CI renders the nixidy environment (`.#homelab`) into `renderedBranch`, which Argo CD (or Flux) syncs.
 
 ```mermaid
 graph LR
@@ -191,7 +191,7 @@ Kubernetes resources are described in Nix with [nixidy](https://nixidy.dev), and
 
 With `gitops.engine = "flux"`, Flux deploys them instead: see [Flux instead of Argo CD](#flux-instead-of-argo-cd). With `gitops.enable = false` there's no GitOps controller at all, and the master hands every app's manifests to k3s' auto-deploy directory instead.
 
-To install Argo CD yourself instead, or into an existing cluster, set `modules.k8s.bootstrap = false` and apply `argocd/` from the rendered branch, plus the output of `nix run github:arnarg/nixidy/v0.23.1 -- bootstrap .#homelab`.
+To install Argo CD yourself instead, or into an existing cluster, set `modules.k8s.bootstrap = false` and apply `argocd/` from the [rendered branch](./glossary.md#rendered-branch), plus the output of `nix run github:arnarg/nixidy/v0.23.1 -- bootstrap .#homelab`.
 
 `modules/k8s/nixidy.nix` sets these defaults:
 
@@ -336,7 +336,7 @@ Per runtime:
 
 | | Kubernetes (`kubernetes.nix`) | Native (`native.nix`) |
 |---|---|---|
-| Runs | a pod in `wireguard-system` (`modules/k8s/platform/vpn/`): `wg0.conf` from a template its init container fills in with the keys present | `wg0` on `vpn.node` (`modules/nixos/native/vpn`), from a sops template |
+| Runs | a [pod](./glossary.md#pod) in `wireguard-system` (`modules/k8s/platform/vpn/`): `wg0.conf` from a template its init container fills in with the keys present | `wg0` on `vpn.node` (`modules/nixos/native/vpn`), from a sops template |
 | Per-peer chain | in the pod's own `FORWARD` (its network namespace) | in the node's `FORWARD` (iptables-nft, beside the NixOS firewall's nftables table), plus the gateway's ports on the same node, per peer, in the NixOS firewall's input rules |
 | VPN-only sites | the pod's Caddy, each site with its own certificate, proxying to the app's Service | the gateway's Caddy on the same node, proxying to the app's node |
 | Single sign-on | Dex in the pod, behind its Caddy, which vouches for each user by address | none |
@@ -345,7 +345,7 @@ The pod's own module is split by concern:
 
 | File | What |
 |---|---|
-| `default.nix` | the ConfigMap, the Deployment, the Services, single sign-on's clients |
+| `default.nix` | the ConfigMap, the [Deployment](./glossary.md#deployment), the Services, single sign-on's clients |
 | `wireguard.nix` | the server config, the init container, the client configs |
 | `firewall.nix` | the server's iptables: forwarding, NAT, the per-peer chain |
 | `caddy.nix` | the VPN-only sites, the certificates, the watcher that restarts Caddy on a renewal, the filter that leaves out a site whose certificate isn't there yet |

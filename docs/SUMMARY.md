@@ -47,6 +47,7 @@
   - [Backups & Restore](./backups.md)
   - [Monitoring & Alerts](./monitoring.md)
   - [Staying Up to Date](./updates-basics.md)
+    - [Upgrade Notes](./upgrade-notes.md)
   - [Troubleshooting](./troubleshooting.md)
 
 # Moving to nixlab
