@@ -50,7 +50,7 @@ let
     sso = {
       enable = true;
       provider = "authelia";
-      clients = ssoVmOverrides.sso.clients;
+      inherit (ssoVmOverrides.sso) clients;
     };
   };
 
