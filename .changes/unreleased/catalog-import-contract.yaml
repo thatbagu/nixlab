@@ -1,0 +1,21 @@
+kind: New
+body: |-
+  **Every catalog entry has an import section** (`import`, mostly derived:
+  docs/catalog-entries-writing.md, "The import section"): the images
+  nixlab recognizes (its own pin, then an entry's declared `alternatives`,
+  e.g. linuxserver.io's or hotio's, researched per app), where each one's
+  data maps onto the entry's own `volumes`, its database (a plain file,
+  `"sqlite"`, or a server needing its existing load path, `"postgres"`)
+  and an optional `after` step, run once imported data is in place (same
+  shape as a handover hook). The contract requires it of every entry,
+  whichever tier (`lib/catalog/import.nix`'s `importErrors`), and generates
+  each app's own "Moving your data in" section on its page
+  (`catalog/_apps-page.nix`); `docs/importing-data.md` links to it.
+  Forgejo, Jellyfin, Nextcloud, Signal Proxy, Telegram Proxy, Uptime Kuma,
+  Vaultwarden, Immich, Home Assistant, Navidrome and Audiobookshelf all
+  have one now. A generated VM test (`tests/generate/catalog-import.nix`)
+  lays a fixture out at a recognized image's own path, imports it into the
+  entry's own volume, and starts the app on it: run for two entries so far
+  (Vaultwarden, with a database; Navidrome, without) - the rest are a
+  follow-up. No importer CLI yet (`nixlab import data`, planned next): only
+  the contract, its checks, its docs and its test.

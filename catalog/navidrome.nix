@@ -126,4 +126,10 @@ in
             "gateway";
       };
   };
+  # docker.io/deluan/navidrome's own layout (data above) needs no override.
+  # LinuxServer's own image (lscr.io/linuxserver/navidrome) is popular and
+  # maintained, but lays everything under its own convention, /config,
+  # instead of a separate /data.
+  import.alternatives = [ "lscr.io/linuxserver/navidrome" ];
+  import.paths."lscr.io/linuxserver/navidrome".data = "/config";
 }

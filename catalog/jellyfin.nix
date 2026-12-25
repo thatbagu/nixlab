@@ -392,4 +392,26 @@ in
             "gateway";
       };
   };
+  # Its own image's layout (data and cache above) needs no override.
+  # LinuxServer's and hotio's own images are both popular and maintained,
+  # but each keeps everything (config and its transcoding cache alike)
+  # under one path, /config: no separate cache path to recognize there
+  # (left out of its mapping entirely, so an import from either never
+  # carries old transcodes along, which is fine: the cache rebuilds).
+  import = {
+    alternatives = [
+      "lscr.io/linuxserver/jellyfin"
+      "ghcr.io/hotio/jellyfin"
+    ];
+    paths = {
+      "lscr.io/linuxserver/jellyfin" = {
+        var-lib-jellyfin = "/config";
+        cache = null;
+      };
+      "ghcr.io/hotio/jellyfin" = {
+        var-lib-jellyfin = "/config";
+        cache = null;
+      };
+    };
+  };
 }

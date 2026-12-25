@@ -2,6 +2,8 @@
 
 You can move an app's existing data (from Docker, another server, or a backup) into the same app on nixlab. There's no automatic importer yet: it's a copy, done once per app. This page shows how.
 
+Each app's own page under [App Catalog](./catalog.md) has a generated "Moving your data in" section: the images nixlab already recognizes (its own, plus popular alternatives like linuxserver.io's or hotio's, where one exists), where each one's data lives, and, for an app with a database, how it's carried along. Check that section before copying anything in: it says the exact path your old data needs to land at, on the app's own page.
+
 ## Before you start
 
 - **Match the app's version.** Copy data from the same version nixlab runs, or an older one the app can upgrade from. The app's page under [App Catalog](./catalog.md) shows which version that is.

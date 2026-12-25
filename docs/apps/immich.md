@@ -54,3 +54,11 @@ apps.immich.enable = true;
 | `var-cache-immich` | `10Gi` | no |
 | `var-lib-immich` | `100Gi` | yes |
 | `var-lib-postgresql` | `10Gi` | yes |
+
+## Moving your data in
+
+nixlab recognizes these images' own layout:
+
+| Image | Volume | Path |
+|---|---|---|
+| `ghcr.io/immich-app/immich-server` | `var-lib-immich` | `/data` |

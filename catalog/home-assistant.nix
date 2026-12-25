@@ -220,4 +220,9 @@ in
             "gateway";
       };
   };
+  # Its own image's layout (configVolume above, /config) needs no override.
+  # homeassistant/home-assistant is the project's own, older Docker Hub
+  # name for the same image (still published, still maintained): the same
+  # layout.
+  import.alternatives = [ "docker.io/homeassistant/home-assistant" ];
 }

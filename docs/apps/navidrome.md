@@ -46,3 +46,12 @@ apps.navidrome.enable = true;
 | Volume | Size | Backed up |
 |---|---|---|
 | `data` | `1Gi` | yes |
+
+## Moving your data in
+
+nixlab recognizes these images' own layout:
+
+| Image | Volume | Path |
+|---|---|---|
+| `docker.io/deluan/navidrome` | `data` | `/data` |
+| `lscr.io/linuxserver/navidrome` | `data` | `/config` |

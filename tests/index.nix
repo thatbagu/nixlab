@@ -268,6 +268,16 @@ in
     definitions = catalog [ "vaultwarden" ];
     sources = vm "catalog-vaultwarden.nix";
   };
+  # The import contract's own generated test (tests/generate/catalog-
+  # import.nix): its sources too, since a change there can change either.
+  vm-catalog-import-vaultwarden = {
+    definitions = catalog [ "vaultwarden" ];
+    sources = vm "catalog-import-vaultwarden.nix" ++ [ "tests/generate/catalog-import.nix" ];
+  };
+  vm-catalog-import-navidrome = {
+    definitions = catalog [ "navidrome" ];
+    sources = vm "catalog-import-navidrome.nix" ++ [ "tests/generate/catalog-import.nix" ];
+  };
   vm-nixos-images = {
     definitions = catalog [ "nextcloud" ];
     sources = vm "nixos-images.nix";
