@@ -58,8 +58,8 @@ let
       nixlab demo: ${masterHostname} is up.
         From this console: already reachable at https://${vwHost}/ and https://uptime-kuma.${domain}/ (curl -k).
         From your computer: if it can reach this VM directly (bridged networking), add
-          ''${ip:-<this VM's address>} uptime-kuma.${domain} ${vwHost}
-        to its /etc/hosts; behind NAT (VirtualBox, UTM), forward your hypervisor's host ports 80 and 443 to this VM first.
+          ''${ip:-THIS_VM_ADDRESS} uptime-kuma.${domain} ${vwHost}
+        to its own /etc/hosts file; behind NAT (VirtualBox, UTM), forward the hypervisor host ports 80 and 443 to this VM first.
 
       BANNER
 
