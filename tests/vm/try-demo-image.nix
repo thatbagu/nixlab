@@ -53,7 +53,7 @@ let
   masterHostname = demoInitial.vars.nodes.master.hostname;
   appliance = import ../../demo/appliance.nix {
     inherit pkgs masterHostname;
-    vars = demoInitial.vars;
+    inherit (demoInitial) vars;
     initialEnv = demoInitial.nixidyEnv.environmentPackage;
     kubernetesEnv = demoKubernetes.nixidyEnv.environmentPackage;
     nativeEnv = demoNative.nixidyEnv.environmentPackage;
@@ -83,8 +83,16 @@ testLib.mkVmTest {
       })
       appliance
     ];
-    system.switch.enable = true;
-    environment.systemPackages = [ pkgs.curl ];
+    config = {
+      # Every module modulesFor brings in that asks for nodeVars/userVars/...
+      # as a function argument (specialArgsFor): normally supplied through
+      # nixosSystem's own specialArgs (mk-nixlab.nix), which the test
+      # framework doesn't set from a lab by itself (tests/vm/try-demo.nix's
+      # own tmaster does the same).
+      _module.args = lib.mapAttrs (_: lib.mkDefault) (demoInitial.specialArgsFor masterHostname);
+      system.switch.enable = true;
+      environment.systemPackages = [ pkgs.curl ];
+    };
   };
 
   subtests = [
