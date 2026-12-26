@@ -202,8 +202,12 @@ jobs:
           git diff --exit-code --quiet tests/vm/upgrade.nix && { echo "Already pointing at $TAG"; exit 0; }
           git commit -qam "test(upgrade): the previous release is $TAG"
           git push -q --force "https://x-access-token:$PR_TOKEN@github.com/$GITHUB_REPOSITORY.git" "$branch"
-          GH_TOKEN=$PR_TOKEN gh pr create --base main --head "$branch" --title "test(upgrade): the previous release is $TAG" \
-            --body "Released $TAG: the upgrade test (vm-upgrade) now starts from it, so the next release is checked against it."
+          url=$(GH_TOKEN=$PR_TOKEN gh pr create --base main --head "$branch" --title "test(upgrade): the previous release is $TAG" \
+            --body "Released $TAG: the upgrade test (vm-upgrade) now starts from it, so the next release is checked against it.")
+          # So it doesn't just pile up: once CI (checks, including
+          # vm-upgrade) is green, GitHub merges it by itself.
+          GH_TOKEN=$PR_TOKEN gh pr merge --auto --merge "$url" \
+            || echo "::warning::Couldn't enable auto-merge on $url: merge it by hand once green."
 
   # The ready-made installer (the USB image nixlab start writes), one per kind
   # of machine, attached to the release with its checksum. Built from the tag,
