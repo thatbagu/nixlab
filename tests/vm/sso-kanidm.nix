@@ -228,7 +228,13 @@ mkVmTest {
         }
         {
           desc = "without a session, the protected app sends you to Kanidm, back to login.<domain>";
-          waitUntil = "r=$(${curl "private.${domain}" "-o /dev/null -w '%{http_code} %{redirect_url}'"}/); echo \"$r\" >&2; case \"$r\" in 302\\ https://${authHost}/oauth2/authorise*redirect_uri=https%3A%2F%2Flogin.${domain}%2Foauth2%2Fcallback*) ;; *) exit 1 ;; esac";
+          # Kanidm's own OIDC discovery document gives its
+          # authorization_endpoint as /ui/oauth2 (its browser-facing login
+          # page, which itself drives /oauth2/authorise once signed in) -
+          # oauth2-proxy reads that generically and redirects here, never
+          # straight to /oauth2/authorise (what a direct, already-
+          # authenticated client like the OIDC subtest above uses).
+          waitUntil = "r=$(${curl "private.${domain}" "-o /dev/null -w '%{http_code} %{redirect_url}'"}/); echo \"$r\" >&2; case \"$r\" in 302\\ https://${authHost}/ui/oauth2*redirect_uri=https%3A%2F%2Flogin.${domain}%2Foauth2%2Fcallback*) ;; *) exit 1 ;; esac";
           timeout = 300;
         }
       ];

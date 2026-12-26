@@ -475,39 +475,55 @@ in
               set -eu
               # Every step below fails loud (its own stderr line: who,
               # which call, its HTTP status - never a secret: no password,
-              # reset token or session body) instead of a silent, endless
-              # wait with nothing in this container's own log to say why
-              # (the exact failure mode the CLI's own create-reset-token
-              # has, kanidm-provision's own comment, above - raw REST
-              # calls here never hide a failure behind `-f` alone, which
-              # only checked the LAST command of a pipe: a failing curl
-              # piped straight into jq, the shape this had before, left
-              # jq to fail on empty input, or not fail at all on a
-              # response with no matching field).
+              # reset token, bearer token or session body) instead of a
+              # silent, endless wait with nothing in this container's own
+              # log to say why (the exact failure mode the CLI's own
+              # create-reset-token has, kanidm-provision's own comment,
+              # above - raw REST calls here never hide a failure behind
+              # `-f` alone, which only checked the LAST command of a pipe:
+              # a failing curl piped straight into jq, the shape this had
+              # before, left jq to fail on empty input, or not fail at all
+              # on a response with no matching field). A progress line
+              # before and after every step too (no secret in any of
+              # them): a previous run's own log was empty start to finish
+              # with the pod still Running the whole time - this says
+              # which step that was stuck in, if it happens again.
+              # `timeout`, not only curl's own --max-time, in case this
+              # image's curl ever ignores it (unconfirmed, cheap to rule
+              # out): every call bounded twice, never only by bash
+              # waiting on a child that never returns.
+              echo "set-passwords: waiting for idm_admin's own session token" >&2
               ok=
               for _ in $(seq 1 60); do [ -s ${adminTokenFile} ] && { ok=1; break; }; sleep 2; done
-              [ -n "$ok" ] || { echo "idm_admin's own session token never appeared" >&2; exit 1; }
+              [ -n "$ok" ] || { echo "set-passwords: idm_admin's own session token never appeared" >&2; exit 1; }
               admintoken=$(cat ${adminTokenFile})
+              echo "set-passwords: got idm_admin's own session token" >&2
               ${lib.concatMapStrings (id: ''
+                echo "set-passwords: ${id}: waiting for kanidm-provision" >&2
                 ok=
                 for _ in $(seq 1 120); do [ -s ${tokenFile id} ] && { ok=1; break; }; sleep 2; done
-                [ -n "$ok" ] || { echo "${id}: kanidm-provision never marked it ready" >&2; exit 1; }
-                intentResp=$(curl -sS --max-time 15 --cacert ${tlsDir}/ca.crt -w '\n%{http_code}' -H "Authorization: Bearer $admintoken" ${cli}/v1/person/${id}/_credential/_update_intent/600)
+                [ -n "$ok" ] || { echo "set-passwords: ${id}: kanidm-provision never marked it ready" >&2; exit 1; }
+                echo "set-passwords: ${id}: requesting a reset-token intent" >&2
+                intentResp=$(timeout 20 curl -sS --max-time 15 --cacert ${tlsDir}/ca.crt -w '\n%{http_code}' -H "Authorization: Bearer $admintoken" ${cli}/v1/person/${id}/_credential/_update_intent/600)
                 intentCode=$(printf '%s' "$intentResp" | tail -1)
-                [ "$intentCode" = 200 ] || { echo "${id}: _update_intent failed, HTTP $intentCode" >&2; exit 1; }
+                [ "$intentCode" = 200 ] || { echo "set-passwords: ${id}: _update_intent failed, HTTP $intentCode" >&2; exit 1; }
                 token=$(printf '%s' "$intentResp" | sed '$d' | jq -r '.token')
-                [ -n "$token" ] && [ "$token" != null ] || { echo "${id}: _update_intent gave no token" >&2; exit 1; }
+                [ -n "$token" ] && [ "$token" != null ] || { echo "set-passwords: ${id}: _update_intent gave no token" >&2; exit 1; }
                 intent=$(jq -n --arg t "$token" '$t')
-                exResp=$(curl -sS --max-time 15 --cacert ${tlsDir}/ca.crt -w '\n%{http_code}' -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
+                echo "set-passwords: ${id}: exchanging it for a credential-update session" >&2
+                exResp=$(timeout 20 curl -sS --max-time 15 --cacert ${tlsDir}/ca.crt -w '\n%{http_code}' -X POST -H 'Content-Type: application/json' -d "$intent" ${cli}/v1/credential/_exchange_intent)
                 exCode=$(printf '%s' "$exResp" | tail -1)
-                [ "$exCode" = 200 ] || { echo "${id}: _exchange_intent failed, HTTP $exCode" >&2; exit 1; }
+                [ "$exCode" = 200 ] || { echo "set-passwords: ${id}: _exchange_intent failed, HTTP $exCode" >&2; exit 1; }
                 session=$(printf '%s' "$exResp" | sed '$d' | jq -c '.[0]')
-                [ -n "$session" ] && [ "$session" != null ] || { echo "${id}: _exchange_intent gave no session" >&2; exit 1; }
+                [ -n "$session" ] && [ "$session" != null ] || { echo "set-passwords: ${id}: _exchange_intent gave no session" >&2; exit 1; }
                 body=$(jq -n --arg pw "$PASSWORD_${envName id}" --argjson st "$session" '[{"password": $pw}, $st]')
-                updCode=$(curl -sS --max-time 15 --cacert ${tlsDir}/ca.crt -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update)
-                [ "$updCode" = 200 ] || { echo "${id}: _update failed, HTTP $updCode" >&2; exit 1; }
-                commitCode=$(curl -sS --max-time 15 --cacert ${tlsDir}/ca.crt -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit)
-                [ "$commitCode" = 200 ] || { echo "${id}: _commit failed, HTTP $commitCode" >&2; exit 1; }
+                echo "set-passwords: ${id}: setting the password in that session" >&2
+                updCode=$(timeout 20 curl -sS --max-time 15 --cacert ${tlsDir}/ca.crt -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$body" ${cli}/v1/credential/_update)
+                [ "$updCode" = 200 ] || { echo "set-passwords: ${id}: _update failed, HTTP $updCode" >&2; exit 1; }
+                echo "set-passwords: ${id}: committing it" >&2
+                commitCode=$(timeout 20 curl -sS --max-time 15 --cacert ${tlsDir}/ca.crt -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$session" ${cli}/v1/credential/_commit)
+                [ "$commitCode" = 200 ] || { echo "set-passwords: ${id}: _commit failed, HTTP $commitCode" >&2; exit 1; }
+                echo "set-passwords: ${id}: done" >&2
               '') identities}
               touch ${provisionedMarker}
               sleep infinity
