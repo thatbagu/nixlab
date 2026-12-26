@@ -58,12 +58,17 @@ redact_vars() {
 # credential_lines below (the refusal gate's own check for the same
 # shapes, in case one of them survives): never a sops ENC[...] value
 # (ciphertext, safe to show, redact_vars already leaves it alone; here,
-# for the same reason, across every section, not just vars.nix).
+# for the same reason, across every section, not just vars.nix). The
+# password/token/key value stops before a `;` too, not just quotes,
+# space and `,}` -- otherwise it swallows redact_vars's own trailing
+# `;` on a key name that already contains one of these words (e.g.
+# `myApiToken = <redacted>;` loses its `;`, since "Token" matches on
+# its own).
 redact_credentials() {
   sed -E '
     /ENC\[/! {
       s#([a-zA-Z][a-zA-Z0-9+.-]*://[^/@[:space:]:]+:)[^@[:space:]]+(@)#\1<redacted>\2#g
-      s/(password|passwd|secret|token|api[_-]?key)([[:space:]]*[=:][[:space:]]*"?)[^"[:space:],}]+/\1\2<redacted>/gI
+      s/(password|passwd|secret|token|api[_-]?key)([[:space:]]*[=:][[:space:]]*"?)[^"[:space:],};]+/\1\2<redacted>/gI
       s/(Authorization:[[:space:]]*(Bearer|Basic)[[:space:]]+)[^[:space:]]+/\1<redacted>/gI
       s/(X-Api-Key:[[:space:]]*)[^[:space:]]+/\1<redacted>/gI
       s/AKIA[0-9A-Z]{16}/<redacted>/g
@@ -84,7 +89,7 @@ credential_lines() {
   sed -E '/ENC\[/s/.*//; s/<redacted>//g' "$1" >"$stripped"
   grep -nE -- '[a-zA-Z][a-zA-Z0-9+.-]*://[^/@[:space:]:]+:[^@[:space:]]+@' "$stripped" |
     sed 's/:.*/: a URL with a password in it/' || true
-  grep -niE -- '(password|passwd|secret|token|api[_-]?key)[[:space:]]*[=:][[:space:]]*"?[^"[:space:],}]+' "$stripped" |
+  grep -niE -- '(password|passwd|secret|token|api[_-]?key)[[:space:]]*[=:][[:space:]]*"?[^"[:space:],};]+' "$stripped" |
     sed 's/:.*/: a password, token or key in plain text/' || true
   grep -niE -- 'Authorization:[[:space:]]*(Bearer|Basic)[[:space:]]+[^[:space:]]+' "$stripped" |
     sed 's/:.*/: an Authorization header/' || true

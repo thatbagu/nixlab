@@ -164,7 +164,10 @@ in
           nixlab-doctor --report --out saved.md > out2.txt 2>err2.txt
           [ ! -s out2.txt ]
           grep -c 'Saved the report to' err2.txt >/dev/null
-          cmp out.txt saved.md
+          # Both runs are real, separate invocations: the "Generated ..."
+          # line carries the wall-clock time of each, so it alone may
+          # differ. Everything else must be byte-identical.
+          diff <(sed '3d' out.txt) <(sed '3d' saved.md)
         '';
       }
     ];
