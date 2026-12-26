@@ -23,7 +23,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 # build_retry, shared with the weekly update tool and ci.yml's checks job:
 # the catalog's icons (below) are a fixed-output fetch from a third-party
 # CDN, which 503s now and then.
-# shellcheck source=../ops/build-retry.sh
+# shellcheck source=../ops/build-retry.sh disable=SC1091 # not run with -x
 . "$here/../ops/build-retry.sh"
 
 # mdbook-mermaid install writes mermaid.js and its init, which draws in the
