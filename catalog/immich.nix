@@ -286,6 +286,14 @@ in
         # must be set").
         users.users.immich.uid = immichUid;
         users.groups.immich.gid = immichUid;
+        # ProtectHome (the module's own commonServiceConfig) leaves this
+        # service no real $HOME (systemd's own placeholder for one,
+        # /var/empty, is read-only): gunicorn (machine-learning's own
+        # server) writes a control socket under $HOME/.gunicorn now, which
+        # failed there ("Operation not permitted"). /var/cache/immich is
+        # already this service's own writable directory (CacheDirectory,
+        # XDG_CACHE_HOME above it).
+        systemd.services.immich-machine-learning.environment.HOME = "/var/cache/immich";
         systemd.services.immich-admin = {
           description = "Make Immich's admin account, and its single sign-on";
           after = [ "immich-server.service" ];
