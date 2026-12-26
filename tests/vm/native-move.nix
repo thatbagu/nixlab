@@ -25,7 +25,6 @@
 }:
 
 let
-  inherit (pkgs) lib;
   whoamiImage = images.vm-native-app.whoami;
   appOn =
     node:
@@ -74,6 +73,12 @@ let
     extraAppModules = [ (appOn "tworker") ];
   };
   dataDir = "/var/lib/nixlab/mover/data";
+  # Once mover leaves a node, its persistence directory (nixlab.persist)
+  # goes with it (modules/nixos/native/apps/volumes.nix: only for `mine`),
+  # so the retire step's stamp (modules/nixos/native/apps/common.nix
+  # retireDir) lands in /persist directly, not the (now unbound) path
+  # above.
+  persistedDataDir = "/persist${dataDir}";
   machine = name: {
     imports = [
       (vmNode lab name {
@@ -189,7 +194,7 @@ mkVmTest {
         }
         {
           desc = "tmaster's retire says so too, and kept nothing it didn't have to (keepOldData is the default: the old data is stamped, still there)";
-          succeed = "grep -q '^mover retire retired' /run/nixlab/handover/mover.retire && [ -e ${dataDir}/.nixlab-retired ]";
+          succeed = "grep -q '^mover retire retired' /run/nixlab/handover/mover.retire && [ -e ${persistedDataDir}/.nixlab-retired ]";
         }
       ];
     }

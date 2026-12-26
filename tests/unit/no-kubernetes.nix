@@ -144,8 +144,30 @@
       # labs.no-kubernetes-multi itself has no per-app backups on (most of
       # tests/unit/ builds on it as is): its own lab here, with them
       # (s3AppBackups), since moving needs them, same as a runtime switch.
+      # Its apps also need a native volume (handover/app.nix entryOf: no
+      # entry at all without one), unlike the shared variant's, which have
+      # none.
+      withVolume = {
+        volumes.data = {
+          size = "1Gi";
+          native = "/data";
+        };
+      };
       withBackups = lib.recursiveUpdate variants.no-kubernetes-multi {
         overrides.backups = s3AppBackups;
+        extraAppModules = [
+          (whoamiNative withVolume)
+          (
+            { nixlab, ... }:
+            nativeApp nixlab "echo" 8081 (
+              {
+                node = "tworker";
+                env.WHOAMI_PORT_NUMBER = 8081;
+              }
+              // withVolume
+            )
+          )
+        ];
       };
       # Before: whoami on tmaster.
       lab = mkTestLab withBackups;
@@ -153,13 +175,16 @@
       moved = mkTestLab (
         lib.recursiveUpdate withBackups {
           extraAppModules = [
-            (whoamiNative { node = "tworker"; })
+            (whoamiNative (withVolume // { node = "tworker"; }))
             (
               { nixlab, ... }:
-              nativeApp nixlab "echo" 8081 {
-                node = "tworker";
-                env.WHOAMI_PORT_NUMBER = 8081;
-              }
+              nativeApp nixlab "echo" 8081 (
+                {
+                  node = "tworker";
+                  env.WHOAMI_PORT_NUMBER = 8081;
+                }
+                // withVolume
+              )
             )
           ];
         }
@@ -191,7 +216,7 @@
         (
           w'.systemd.services ? nixlab-handover-whoami
           && !(w'.systemd.services ? nixlab-handover-retire-whoami)
-          && lib.elem "whoami.service" w'.systemd.services.nixlab-handover-whoami.requiredBy
+          && lib.elem "podman-whoami.service" w'.systemd.services.nixlab-handover-whoami.requiredBy
           && lib.hasInfix "place=tworker" w'.systemd.services.nixlab-handover-whoami.script
         )
         "moved: tworker takes it over before its own unit starts, knowing its own place, with no retire-away check for it there any more"
