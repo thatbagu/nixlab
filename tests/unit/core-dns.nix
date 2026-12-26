@@ -769,6 +769,22 @@ in
       (is (lib.all (impl: lib.all (f: impl ? ${f}) coreDns.interface) (
         lib.attrValues impls
       )) "every DNS implementation provides the whole interface (core/dns/default.nix)")
+      (is (lib.all
+        (
+          p:
+          lib.elem p.tier [
+            "core"
+            "standard"
+          ]
+        )
+        (lib.attrValues coreDns.providers)
+      ) "every DNS provider's tier is \"core\" or \"standard\" (core/dns/providers/<p>/contract.nix)")
+      (is (
+        lib.count (p: p.tier == "core") (lib.attrValues coreDns.providers) == 1
+      ) "exactly one DNS provider is core")
+      (is (
+        coreDns.providers.pihole.tier == "core"
+      ) "Pi-hole is DNS's core provider (dns.provider's default)")
       (is (
         lib.attrNames impls == lib.sort lib.lessThan (
           lib.concatMap (p: map (r: "${p}-${r}") (lib.attrNames coreDns.runtimes)) (

@@ -117,6 +117,22 @@ in
     ) "sso.provider's enum is exactly the providers/ folders")
     (is (lib.all
       (
+        p:
+        lib.elem p.tier [
+          "core"
+          "standard"
+        ]
+      )
+      (lib.attrValues coreSso.providers)
+    ) "every SSO provider's tier is \"core\" or \"standard\" (core/sso/providers/<p>/contract.nix)")
+    (is (
+      lib.count (p: p.tier == "core") (lib.attrValues coreSso.providers) == 1
+    ) "exactly one SSO provider is core")
+    (is (
+      coreSso.providers.authelia.tier == "core"
+    ) "Authelia is SSO's core provider (sso.provider's default)")
+    (is (lib.all
+      (
         impl:
         lib.all (c: impl.capabilities ? ${c} && builtins.isBool impl.capabilities.${c}) coreSso.capabilities
       )
@@ -131,7 +147,7 @@ in
     (is (
       coreSso.providers.dex.forwardAuth null null == null
     ) "Dex has no forward-auth endpoint: apps.<name>.auth keeps the generic oauth2-proxy")
-    (is ((typedVars baseVars).sso.provider == "dex") "sso.provider defaults to \"dex\"")
+    (is ((typedVars baseVars).sso.provider == "authelia") "sso.provider defaults to \"authelia\"")
     (is (
       !coreSso.providers.dex.standalone && coreSso.providers.dex.nativeModule == null
     ) "Dex: the VPN pod's own, not a standalone deployment, no native deployment")
@@ -659,10 +675,13 @@ in
               sso = true;
             };
           }).formErrors == [
-            "apps.forgejo.sso: single sign-on is for apps on Kubernetes (Dex is only reachable from the cluster): remove apps.forgejo.runtime = \"native\", or the setting"
+            # No sso.provider: sso.provider's default, Authelia (core/sso/
+            # options.nix) - named dynamically (provider.title), never a
+            # hardcoded "Dex" (the bug this test guards against, above).
+            "apps.forgejo.sso: single sign-on is for apps on Kubernetes (Authelia is only reachable from the cluster): remove apps.forgejo.runtime = \"native\", or the setting"
           ]
         )
-        "with Kubernetes on, the provider (Dex, or Authelia) only ever deploys there too: a native app still can't reach it"
+        "with Kubernetes on, the provider (Authelia, or Dex) only ever deploys there too: a native app still can't reach it"
       )
     ];
 }

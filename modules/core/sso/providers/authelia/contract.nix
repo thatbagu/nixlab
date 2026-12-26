@@ -38,6 +38,9 @@ in
   homepage = "https://www.authelia.com/";
   # homarr-labs/dashboard-icons' svg/authelia.svg (pins/default.nix icons).
   icon = "authelia";
+  # core (docs/catalog-entries.md, "Core provider tiers"): sso.provider's default.
+  # A test checks exactly one SSO provider is core (tests/unit/sso.nix).
+  tier = "core";
   inherit service;
   capabilities = {
     native = true;
