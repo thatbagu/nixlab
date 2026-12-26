@@ -100,7 +100,12 @@ let
   );
   planFile = pkgs.writeText "nixlab-import-cli-k8s-plan.json" (builtins.toJSON { });
 
-  importTool = (mkTools { vars = import ../../template/vars.nix; }).import;
+  # This lab's own vars (not template/vars.nix's: its nodes are commented
+  # out, so masters=() and first_master, which only the Kubernetes apply
+  # calls, finds none). The master's own address doesn't matter either
+  # (the SSH relay is stubbed below, to the same machine, whatever host
+  # string it's given).
+  importTool = (mkTools { inherit (lab) vars; }).import;
   fakeSsh = pkgs.writeShellScript "nixlab-import-cli-k8s-fake-ssh" ''
     while [ "$#" -gt 0 ]; do
       case "$1" in
