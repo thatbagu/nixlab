@@ -3,10 +3,10 @@ body: |-
   **`sso.provider`'s default is now `"authelia"`, not `"dex"`.** If your
   `vars.nix` has `sso.enable = true` and no `sso.provider` of its own, your
   lab moves from Dex to Authelia at your next deploy:
-  - **Before:** Dex - zero-click login over the VPN. Connect to the VPN
+    - **Before:** Dex - zero-click login over the VPN. Connect to the VPN
     and you're signed in automatically, by your VPN address; no password,
     no second factor.
-  - **After:** Authelia - your own password, plus a second factor you
+    - **After:** Authelia - your own password, plus a second factor you
     register yourself (TOTP, or a WebAuthn security key or passkey). Runs
     on Kubernetes or natively; its own forward-auth protects
     `apps.<name>.auth` apps directly, no public identity provider needed.
