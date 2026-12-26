@@ -136,6 +136,9 @@ in
   };
   vm-status-page = callTest ./status-page.nix { };
   vm-native-monitoring = callTest ./native-monitoring.nix { };
+  # Moving a native app between two native nodes, no Kubernetes
+  # (tests/vm/native-move.nix).
+  vm-native-move = callTest ./native-move.nix { };
   vm-auth = callTest ./auth.nix { };
   vm-tunnel = callTest ./tunnel.nix { };
   vm-native-vpn = callTest ./native-vpn.nix { };

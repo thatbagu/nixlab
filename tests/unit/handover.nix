@@ -904,10 +904,10 @@ in
           before "hook_retire_before \"\"" "sid=$(snapshot" (scriptWith {
             hooks.retire_before = "x";
           })
-          && before "write_marker \"$other\"" "pending retire_after" (scriptWith {
+          && before "write_marker \"$handto\"" "pending retire_after" (scriptWith {
             hooks.retire_after = "x";
           })
-          && before "mark takeover_before" "write_marker \"$side\" \"$m_from\"" (scriptWith {
+          && before "mark takeover_before" "write_marker \"$place\" \"$m_from\"" (scriptWith {
             role = "takeover";
             hooks.takeover_before = "x";
           })
@@ -1074,6 +1074,79 @@ in
     };
 
   # The alerts (NixlabHandoverStuck, NixlabHandoverConflict), with promtool.
+  # Moving a native app between nodes (modules/apps/handover/app.nix
+  # entryOf, modules/nixos/native/apps common.nix/handover.nix) reuses
+  # script.nix's marker: `place`/`handTo` tell two native places apart,
+  # additive over `side`/`other` (the runtime, unchanged: no conversion
+  # for a move, the same form on both ends). The sandbox test below
+  # (handover-scripts) runs the move end to end.
+  handover-move =
+    let
+      base = {
+        role = "retire";
+        app = "app";
+        side = "native";
+        base = "s3:x/volsync";
+        marker = "ns-app.handover";
+        paths = [
+          {
+            dir = "/d";
+            repo = "ns-app-data";
+            volume = "data";
+          }
+        ];
+      };
+      plain = h.script base;
+      takeoverPlain = h.script (base // { role = "takeover"; });
+      move = h.script (
+        base
+        // {
+          place = "nodeA";
+          handTo = "nodeB";
+        }
+      );
+      moveTakeover = h.script (
+        base
+        // {
+          role = "takeover";
+          place = "nodeB";
+        }
+      );
+    in
+    expect "handover-move" [
+      (is (
+        h.script (
+          base
+          // {
+            place = "native";
+            handTo = "kubernetes";
+          }
+        ) == plain
+      ) "place/handTo default to side/other: a plain switch's retire script is unchanged")
+      (is (
+        h.script (
+          base
+          // {
+            role = "takeover";
+            place = "native";
+          }
+        ) == takeoverPlain
+      ) "place alone, same default: a plain switch's takeover script is unchanged too")
+      (is (
+        lib.hasInfix "place='nodeA'" move
+        && lib.hasInfix "handto='nodeB'" move
+        && lib.hasInfix "write_marker \"$handto\" \"$place\" \"$id\"" move
+      ) "a move's retire hands its data over to the taker's own place (handTo), from this one (place)")
+      (is
+        (
+          lib.hasInfix "place='nodeB'" moveTakeover
+          && lib.hasInfix "[ \"$m_side\" = \"$place\" ]" moveTakeover
+          && lib.hasInfix "[ \"$m_side\" != \"$place\" ]" moveTakeover
+        )
+        "a move's takeover checks the marker against its own place, not a generic \"native\" every native node would share"
+      )
+    ];
+
   handover-rules = promtoolRules "handover-rules" {
     suites = [
       {
@@ -1241,6 +1314,44 @@ in
           ];
         }
       );
+      # Moving a native app between two native nodes: both ends are
+      # "native" (side, other: no conversion, the same form on both), but
+      # each node its own place (nodeA, nodeB), so the marker tells them
+      # apart; a retire's handTo is explicit (the taker's place), not the
+      # default flip to "kubernetes".
+      moveRetire =
+        from: to:
+        lib.getExe (
+          mk "move-retire-${from}" {
+            role = "retire";
+            side = "native";
+            place = from;
+            handTo = to;
+            paths = [
+              {
+                dir = "${from}/app";
+                repo = "ns-app-data";
+              }
+            ];
+          }
+        );
+      moveTakeover =
+        place:
+        lib.getExe (
+          mk "move-takeover-${place}" {
+            role = "takeover";
+            side = "native";
+            inherit place;
+            holdExit = true;
+            statusDir = "status";
+            paths = [
+              {
+                dir = "${place}/app";
+                repo = "ns-app-data";
+              }
+            ];
+          }
+        );
       dropRetire = lib.getExe (
         mk "drop-retire" {
           role = "retire";
@@ -1950,6 +2061,65 @@ in
             ${kubeHookRunning}
             [ "$(${hooksRan})" = "retire.running" ]
             grep -qx 'retire.running kubernetes ${directions.native} ${toNative} id= vols=' hooks.log
+          '';
+        }
+        # Moving a native app between two native nodes (modules/apps/
+        # handover/app.nix entryOf without Kubernetes, modules/nixos/
+        # native/apps common.nix/handover.nix): both ends are "native",
+        # told apart by their own place, not a generic "native" every
+        # native node would share.
+        {
+          desc = "moving an app to another native node: the old one hands its data over once it has it, the new one takes it over";
+          succeed = ''
+            ${fresh}; rm -rf nodeA nodeB; mkdir -p nodeA/app nodeB/app
+            echo hello > nodeA/app/file
+            ${moveRetire "nodeA" "nodeB"}
+            [ -e nodeA/app/.nixlab-retired ]
+            grep -qx side=nodeB ${marker}
+            grep -qx from=nodeA ${marker}
+            grep -qx taken=0 ${marker}
+            ${moveTakeover "nodeB"}
+            [ "$(cat nodeB/app/file)" = hello ]
+            grep -qx side=nodeB ${marker}
+            grep -qx taken=1 ${marker}
+          '';
+        }
+        {
+          desc = "both nodes with the app at once: the marker refuses to let the new one start over data of its own";
+          succeed = ''
+            ${fresh}; rm -rf nodeA nodeB; mkdir -p nodeA/app nodeB/app
+            echo onA > nodeA/app/file
+            ${moveRetire "nodeA" "nodeB"}
+            echo onB > nodeB/app/file
+            rc=0; ${moveTakeover "nodeB"} 2>err || rc=$?
+            [ $rc = 3 ]
+            grep -q CONFLICT err
+            [ "$(cat nodeB/app/file)" = onB ]
+          '';
+        }
+        {
+          desc = "moving back: the same marker, the other way";
+          succeed = ''
+            rm -rf nodeB/app; mkdir -p nodeB/app
+            ${moveTakeover "nodeB"}
+            [ "$(cat nodeB/app/file)" = onA ]
+            ${moveRetire "nodeB" "nodeA"}
+            ${moveTakeover "nodeA"}
+            [ "$(cat nodeA/app/file)" = onA ]
+            grep -qx side=nodeA ${marker}
+            grep -qx taken=1 ${marker}
+          '';
+        }
+        {
+          desc = "the old node is offline (never retired): the new one never takes over silently - it waits, then holds, not starting empty";
+          succeed = ''
+            ${fresh}; rm -rf nodeA nodeB; mkdir -p nodeA/app nodeB/app
+            ${moveTakeover "nodeA"}
+            rc=0; ${moveTakeover "nodeB"} 2>err || rc=$?
+            [ $rc = 4 ]
+            grep -q "hasn't handed it over yet" err
+            ${waitingFor "native" "retire-pending"}
+            [ -z "$(ls -A nodeB/app)" ]
           '';
         }
       ];

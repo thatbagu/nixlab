@@ -105,6 +105,12 @@ These are turned off by default with `kubernetes.enable = false`. An app that ne
 
 This is new and experimental. It's tested in VMs, but not yet on real labs: `vm-no-kubernetes` (one machine: no k3s, a Podman app answering over HTTPS through Caddy) and `vm-no-kubernetes-multi` (two machines: both apps through the master's Caddy, the worker's app never on its own port, Pi-hole on the worker, and with the worker down, the master's app keeps working while the worker's fails) and `vm-exposure` (from outside `lan.subnet` a public app answers and a lan app refuses; from inside, both answer). The native versions of the layers above come next.
 
+## Moving an app between machines
+
+Change an app's `node` (and push) and its data goes with it, the same [handover](./glossary.md#handover) a runtime switch uses between native and Kubernetes, here between two native nodes: per-app backups to S3 (`backups.apps.enable`) carry the data, no Kubernetes needed. The node it leaves hands its data over once the app has stopped there; the node it reaches restores it before starting the app, and never starts it empty if the old node hasn't (yet). See [Moving a native app between nodes](./catalog-entries-switching.md#moving-a-native-app-between-nodes) for what happens, the marker and conflict rules, and what to do if the old node is gone for good.
+
+This is VM-tested (`vm-native-move`, the same shape as `vm-no-kubernetes-multi`): writing data on one machine, moving the app to the other, and checking it's there (and stopped on the first).
+
 ## Switching back
 
 Turn `kubernetes.enable` back on and the nodes run k3s again on the next deploy. Native apps keep running natively, now routed by the Kubernetes gateway. To run one on Kubernetes, set its `runtime = "kubernetes"`: with per-app backups on, its data moves along automatically, the same way as on a running cluster (see [Switching an app between Kubernetes and native](./catalog-entries.md#switching-an-app-between-kubernetes-and-native)).

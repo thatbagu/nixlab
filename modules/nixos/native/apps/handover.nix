@@ -104,6 +104,10 @@ in
             paths = takeoverPaths a e;
             hooks = nativeHooksOf e;
             inherit (e) kubeForm;
+            # Its own place (modules/apps/handover script.nix): this node,
+            # or "nas" - more than one place can be "native" now (moving an
+            # app between native nodes), so marker checks need their own.
+            place = if e.stateOn == "nas" then "nas" else hostname;
           };
         }
       ) takeovers
@@ -200,15 +204,16 @@ in
         }
       ) (lib.filter (a: nativeHooksOf handovers.${a.name} ? retire_running) takeovers)
     )
-    # An app now on Kubernetes whose data is here: its retire step, at
-    # once and every 15 minutes (it only acts while the data is here
-    # and not handed over yet; with keepOldData = false, it deletes it
-    # once taken).
+    # An app now placed elsewhere whose data is here: its retire step, at
+    # once and every 15 minutes (it only acts while the data is here and
+    # not handed over yet; with keepOldData = false, it deletes it once
+    # taken) - to Kubernetes (e.runtime == "kubernetes"), or to another
+    # native node (e.handTo, a move: modules/nixos/native/apps common.nix).
     // lib.listToAttrs (
       map (
         e:
         lib.nameValuePair "nixlab-handover-retire-${e.name}" {
-          description = "nixlab: hand ${e.name}'s data over to Kubernetes, while it's here";
+          description = "nixlab: hand ${e.name}'s data over to ${e.handTo}, while it's here";
           after = [ "network-online.target" ];
           wants = [ "network-online.target" ];
           wantedBy = [ "multi-user.target" ];
@@ -236,11 +241,22 @@ in
             role = "retire";
             app = e.name;
             inherit (e) marker keepOldData;
+            # Never for a native move (e.runtime == "native"): the same
+            # form on both ends, nothing to convert.
             dump =
-              if e.convert == null then "" else (h.convertFor e.convert (h.pairOn "native" true e.kubeForm)).dump;
+              if e.runtime != "kubernetes" || e.convert == null then
+                ""
+              else
+                (h.convertFor e.convert (h.pairOn "native" true e.kubeForm)).dump;
             paths = map (handoverPath e (retireDir e)) e.paths;
             hooks = nativeHooksOf e;
             inherit (e) kubeForm;
+            # This node's own place, and the specific place it hands over
+            # to (modules/apps/handover script.nix): "kubernetes" (one
+            # identity for the whole cluster) by default on the switch to
+            # Kubernetes; the destination node itself for a move.
+            place = if e.stateOn == "nas" then "nas" else hostname;
+            inherit (e) handTo;
           };
         }
       ) retirees
