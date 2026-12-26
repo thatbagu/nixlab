@@ -15,7 +15,7 @@ To make the backups something the cluster itself can't delete (ransomware, a com
 **Per-app backups** (`backups.apps`, below) work alongside them, or alone: they back each app up on its own and restore one app at a time, on any storage, a single machine included.
 
 
-Unlike a Proxmox or VM snapshot, these back up **each app's data**, not the whole machine: the machine itself is rebuilt from your repo, so there's nothing else worth keeping.
+Unlike a Proxmox or VM snapshot, these back up **each app's data**, not the whole machine: the machine itself is rebuilt from your repo, so there's nothing else worth keeping. Coming from Proxmox Backup Server: PBS backs up whole VMs and LXC containers as units; nixlab's per-app backups back up each app's own data to restic/S3 instead, one app at a time — keep PBS, if you like, for the hypervisor layer underneath a nixlab VM ([Coming From Proxmox](./coming-from-proxmox.md#running-nixlab-itself-as-a-proxmox-vm-during-the-move)).
 
 ## Choosing a target
 
