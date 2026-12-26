@@ -95,24 +95,31 @@ let
           inherit name;
         })
       ];
-      system.switch.enable = true;
-    }
-    # Preloaded only in the build where mover is actually assigned here
-    # (its own module gives `image` there; mentioning `containers.mover`
-    # at all where it isn't - even its `imageFile` alone, under mkIf -
-    # still makes oci-containers' submodule require `image`, undefined):
-    # tmaster before the move, tworker after (config.nixlabTest.node,
-    # from alsoSystem above: "before" for this node's own system,
-    # "after" for the one it's switched to, whichever node this is).
-    //
-      lib.optionalAttrs
-        (
-          (name == "tmaster" && config.nixlabTest.node == "before")
-          || (name == "tworker" && config.nixlabTest.node == "after")
-        )
-        {
-          virtualisation.oci-containers.containers.mover.imageFile = whoamiImage;
-        };
+      # config (not merged into this plain attrset by `//`, next to
+      # `imports`): reading config.nixlabTest.node there, alongside
+      # `imports`, forces it before `imports` can even be collected
+      # (infinite recursion; `imports` must stand on its own).
+      config = {
+        system.switch.enable = true;
+      }
+      # Preloaded only in the build where mover is actually assigned
+      # here (its own module gives `image` there; mentioning
+      # `containers.mover` at all where it isn't - even its
+      # `imageFile` alone, under mkIf - still makes oci-containers'
+      # submodule require `image`, undefined): tmaster before the
+      # move, tworker after (config.nixlabTest.node, from alsoSystem
+      # above: "before" for this node's own system, "after" for the
+      # one it's switched to, whichever node this is).
+      //
+        lib.optionalAttrs
+          (
+            (name == "tmaster" && config.nixlabTest.node == "before")
+            || (name == "tworker" && config.nixlabTest.node == "after")
+          )
+          {
+            virtualisation.oci-containers.containers.mover.imageFile = whoamiImage;
+          };
+    };
 in
 mkVmTest {
   name = "nixlab-native-move";
