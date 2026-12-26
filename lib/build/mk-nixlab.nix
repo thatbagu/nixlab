@@ -183,6 +183,57 @@ let
     else
       lib.foldr lib.warn (varsEval.check x) (varsEval.warnings ++ catalogApps.warnings);
 
+  # The shared library, with the helpers for apps/ (nixlab.webApp, ...):
+  # lib/; the catalog's apps (catalogApps); and the platform services
+  # `nix run .#new` left to fill in, which the render refuses
+  # (unfinished). The render's `nixlab`, and the top-level evaluation's
+  # nixlab.lab.library (below).
+  renderLib =
+    import ../. {
+      inherit (nixpkgs) lib;
+      inherit
+        extraCatalog
+        core
+        handover
+        interfaces
+        appHandover
+        ;
+      userVars = allVars;
+      userPinsDir = pinsDir;
+    }
+    // {
+      inherit
+        catalogApps
+        network
+        core
+        handover
+        ;
+      unfinished = import ./unfinished.nix { inherit lib; };
+    };
+
+  # nixlab's top-level evaluation (modules/top-level.nix, step F of
+  # docs/architecture-direction.md): nixlab.core.top, which every feature
+  # converted so far is a module of, given this lab. The bridge
+  # (nixlab.lab): what's still computed here, outside it - the typed
+  # settings, the shared library, the render - handed in as plain values,
+  # so a converted feature already reads them from the top-level
+  # configuration; each moves inside it as the features computing it are
+  # converted, until nothing is left to hand in. Every NixOS system and the
+  # nixidy env below are built from its collected modules
+  # (nixlab.modules.<class>), and get it as their own nixlab.top option.
+  top = core.top.extendModules {
+    modules = [
+      {
+        nixlab.lab = {
+          library = renderLib;
+          settings = allVars;
+          render = nixidyEnv.config;
+          inherit secretsDir;
+        };
+      }
+    ];
+  };
+
   nixidyEnvs = builtins.mapAttrs (_: checked) (
     inputs.nixidy.lib.mkEnvs {
       inherit pkgs;
@@ -200,32 +251,8 @@ let
         # What nixlab derives from them (modules/vars/derived.nix), as the
         # nixidy modules read it: vars.layers.metallb, vars.exposure.of, ...
         vars = allVars._nixlab.derived;
-        # The shared library, with the helpers for apps/ (nixlab.webApp, ...):
-        # lib/; the catalog's apps (catalogApps); and the platform services
-        # `nix run .#new` left to fill in, which the render refuses
-        # (unfinished).
-        nixlab =
-          import ../. {
-            inherit (nixpkgs) lib;
-            inherit
-              extraCatalog
-              core
-              handover
-              interfaces
-              appHandover
-              ;
-            userVars = allVars;
-            userPinsDir = pinsDir;
-          }
-          // {
-            inherit
-              catalogApps
-              network
-              core
-              handover
-              ;
-            unfinished = import ./unfinished.nix { inherit lib; };
-          };
+        # The shared library (renderLib, above).
+        nixlab = renderLib;
       };
       envs.homelab.modules = [
         ../../modules/k8s/nixidy.nix
@@ -249,7 +276,13 @@ let
             );
           }
         )
-      ];
+        # The top-level configuration (top, above), for the modules it
+        # collected: they read the lab from this option, not from
+        # extraSpecialArgs.
+        { nixlab.top = top.config.nixlab; }
+      ]
+      # Every converted feature's nixidy modules (nixlab.modules.nixidy).
+      ++ lib.attrValues top.config.nixlab.modules.nixidy;
     }
   );
   nixidyEnv = nixidyEnvs.homelab;
@@ -285,6 +318,11 @@ let
         core
         handover
         ;
+      # The top-level configuration, for modulesFor's bridge to nixlab.top
+      # (below): here, not set there directly, so a VM test that points a
+      # node at another lab (its _module.args, from that lab's
+      # specialArgsFor) points its nixlab.top there too.
+      top = top.config.nixlab;
     };
     userVars = allVars;
     # What nixlab derives from them (modules/vars/derived.nix).
@@ -388,6 +426,22 @@ let
         };
       }
       ../../modules/nixos/base/node.nix
+      # The top-level configuration (top, above), for the modules it
+      # collected (next): they read the lab from this option, not from
+      # specialArgs. Set from the `nixlab` argument for now - the bridge
+      # (specialArgsFor's nixlab.top) - so VM tests that switch a node to
+      # another lab through _module.args keep switching it whole; once no
+      # feature reads specialArgs any more, they set nixlab.top instead.
+      (
+        { nixlab, ... }:
+        {
+          config.nixlab.top = nixlab.top;
+        }
+      )
+    ]
+    # Every converted feature's NixOS modules (nixlab.modules.nixos).
+    ++ lib.attrValues top.config.nixlab.modules.nixos
+    ++ [
       (hardwareConfigChecked hostname)
       inputs.sops-nix.nixosModules.sops
       inputs.disko.nixosModules.disko
@@ -437,6 +491,8 @@ in
   varsOptions = varsEval.options;
   # A node's modules and special arguments, e.g. to boot it in a NixOS VM test.
   inherit modulesFor specialArgsFor;
+  # The top-level evaluation, given this lab (modules/top-level.nix).
+  inherit top;
 
   nixosConfigurations = builtins.mapAttrs (
     _: node:

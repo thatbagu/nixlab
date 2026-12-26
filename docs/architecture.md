@@ -273,7 +273,7 @@ Blocky has no ExternalDNS provider. So on Kubernetes, its `records` hold every r
 
 AdGuard Home and Technitium DNS Server work the same way as Blocky: every name comes from the render, but each keeps a web UI and query log like Pi-hole's. Technitium has no config file of its own, so its deployments converge it through its own HTTP API instead of rendering one.
 
-A new provider is a folder in `modules/core/dns/providers/`, with its `contract.nix` (the `kubernetes` and `native` fields), an entry in `providers`, a `dns.provider` value, and `kubernetes.nix` and `native.nix` deployments that each read `for`. The core-dns test picks it up automatically.
+A new provider is a folder in `modules/core/dns/providers/`, with its `contract.nix` (the `kubernetes` and `native` fields), an entry in `providers`, a `dns.provider` value, and `kubernetes.nix` and `native.nix` deployments that each read `for` (each a module of nixlab's top-level evaluation, contributing to `nixlab.modules.nixidy.dns` and `nixlab.modules.nixos.dns`: [Architecture Direction](./architecture-direction.md), step F). The core-dns test picks it up automatically.
 
 The status page is the second (`modules/core/status/`). Shared, the same on both sides:
 

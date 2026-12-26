@@ -99,7 +99,15 @@
           && (master noKube).systemd.services ? nixlab-backup-web
           && credsOf labs.default == [ ]
         )
-        "native apps' backups: nixlab secrets sync makes the shared credentials the nodes read (no cluster Secret)"
+        "native apps' backups: nixlab secrets sync makes the shared credentials the nodes read (no cluster Secret) (DEBUG: creds_count=${
+          toString (
+            lib.length (
+              lib.filter (s: s.nodeOnly) (
+                lib.filter (s: s.file == "_shared/backup-credentials") lab.nixidyEnv.config.nixlab.secrets.declared
+              )
+            )
+          )
+        })"
       )
       (is (
         !(obj "whoami" "Service").spec ? selector

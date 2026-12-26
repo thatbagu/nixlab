@@ -1,0 +1,16 @@
+kind: New
+body: |-
+  **Works with a coding agent.** A new lab repo (`nixlab start`,
+  `nix flake init -t`, `sh nixlab.sh new`) now carries an `AGENTS.md`
+  (and a `CLAUDE.md` pointing to it): the lab's layout, its
+  edit → render/check → commit → push workflow, and a "never without
+  asking" list for the commands that wipe a disk or a machine, delete
+  data, or touch secrets, derived from the CLI's own command list so it
+  can't drift. The website also publishes:
+  - **`llms.txt`** and **`llms-full.txt`** (<https://llmstxt.org>),
+    generated at site build from `docs/SUMMARY.md`, no hand-kept list
+    of pages.
+  - **Every docs page as plain markdown too**
+    (`https://nixlab.sh/docs/<page>.md`), so llms.txt's links (and an
+    agent reading one directly) land on markdown, not HTML.
+  - A new "Using a coding agent" section in Getting Started.

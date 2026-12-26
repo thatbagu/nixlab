@@ -17,9 +17,6 @@ let
   # part of an `imports` list before the module system runs), this reaches
   # lib/ directly instead.
   modulesIn = import ../../../lib/helpers/modules-in.nix { inherit lib; };
-  # The DNS aspect's own NixOS modules (core/dns/default.nix nixosModules):
-  # one line here, no provider listing of its own to keep in sync.
-  dns = import ../../core/dns { inherit lib; };
   # The gateway aspect's own NixOS module (core/gateway/default.nix
   # nixosModules: the native Caddy gateway, core/gateway/caddy), not the
   # generic ../native/ folder scan below (it moved out of there).
@@ -45,8 +42,11 @@ in
   # (modulesIn, generalizing the provider folders' own readDir pattern
   # below to a flat folder of modules).
   ++ modulesIn ../native
+  # (DNS's NixOS modules aren't here at all: it's on nixlab's top-level
+  # evaluation, whose NixOS modules every node gets alongside this one -
+  # lib/build/mk-nixlab.nix modulesFor, docs/architecture-direction.md
+  # step F. The aspects below follow, one pull request each.)
   ++ gateway.nixosModules
-  ++ dns.nixosModules
   ++ sso.nixosModules
   ++ vpn.nixosModules
   ++ monitoring.nixosModules
