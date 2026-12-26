@@ -50,6 +50,19 @@
   # native the volume's native path. Must fail unless the import really
   # carried the data (not just started a fresh app).
   check,
+  # Shell, retried (up to 2min) before the app is stopped to snapshot its
+  # fixture, given { base; native; }: must fail until the app's own
+  # *background* first-start work (started once health already answers,
+  # so the plain health wait above never catches it) has settled. null
+  # (the default) skips this - most entries have none. Immich's own
+  # reverse-geocoding import is one that does: it drops geodata_places'
+  # and naturalearth_countries' primary keys for a fast bulk load and
+  # only adds them back once it's done; stopping mid-import (as soon as
+  # health answers, well before that finishes) left them missing - the
+  # next start's own schema-drift check then (rightly) flags it, and the
+  # app never recognizes the imported admin within this test's own retry
+  # window either (found in CI).
+  settled ? null,
 }:
 
 let
@@ -132,76 +145,90 @@ mkVmTest {
     }
     {
       name = "a fixture laid out at ${pinned.ref}'s own path, imported into its native volume";
-      steps = [
-        {
-          desc = "stopped (settled, a database's WAL checkpointed), its data laid out where ${pinned.ref} keeps it";
-          # ${fixture} is made first, a real directory: its native path may
-          # itself be a symlink (a DynamicUser's own StateDirectory, /var/
-          # lib/<name> -> private/<name>, relative); copying that straight
-          # (cp -a native fixture, native a symlink argument) copies the
-          # symlink itself, not what it points to - harmless here, but
-          # broken once it's somewhere else (its own relative target no
-          # longer resolves). ${native}/. forces through it either way.
-          succeed = ''
-            systemctl stop ${unit}
-            md5sum ${native}/${marker} | cut -d' ' -f1 > /tmp/nixlab-import-hash-before
-            stat -c %u:%g ${native} > /tmp/nixlab-import-owner
-            mkdir -p ${fixture}
-            cp -a ${native}/. ${fixture}/
-          '';
-        }
-        {
-          desc = "imported: the recognized image's own path mapping, nothing else";
-          # Its native path may be a persisted bind mount (impermanence):
-          # its contents are cleared and replaced, never the directory
-          # itself (rm -rf on it: "Device or resource busy").
-          succeed = ''
-            find ${native} -mindepth 1 -delete
-            cp -a ${fixture}/. ${native}/
-            chown -R "$(cat /tmp/nixlab-import-owner)" ${native}
-          '';
-        }
-        {
-          desc = "it starts with the imported data";
-          succeed = "systemctl start ${unit}";
-          timeout = 300;
-        }
-        {
-          waitUntil = "curl -fsS ${base}${health}";
-          timeout = 300;
-        }
-        {
-          desc = "the same data, not a fresh one's";
-          succeed =
-            if hashStable then
-              "[ \"$(md5sum ${native}/${marker} | cut -d' ' -f1)\" = \"$(cat /tmp/nixlab-import-hash-before)\" ]"
-            else
-              "[ -s ${native}/${marker} ]";
-        }
-        {
-          # Retried (up to 3min), not a bare succeed: the health check
-          # above answers once the app is listening at all, not once
-          # every route is registered, nor once an entry's own async
-          # admin-creation unit (e.g. Immich's, Jellyfin's: polls the
-          # app itself before it can make one) has had its turn - no
-          # existing timeout raised, just this one step's own patience,
-          # where it had none.
-          desc = "its own check";
-          # A subshell, not `if ...; then`: some of these (their own ''...''
-          # ends with a newline before the check's last line) would leave
-          # a bare `; then` on its own line - a syntax error - were this
-          # spliced straight into an if's condition.
-          succeed = ''
-            for _ in $(seq 1 90); do
-              (
-                ${check { inherit base native; }}
-              ) && exit 0
-              sleep 2
-            done
-            exit 1
-          '';
-        }
-      ];
+      steps =
+        lib.optionals (settled != null) [
+          {
+            desc = "its own background first-start work has settled too, not just its health";
+            succeed = ''
+              for _ in $(seq 1 60); do
+                (${settled { inherit base native; }}) && exit 0
+                sleep 2
+              done
+              exit 1
+            '';
+            timeout = 150;
+          }
+        ]
+        ++ [
+          {
+            desc = "stopped (settled, a database's WAL checkpointed), its data laid out where ${pinned.ref} keeps it";
+            # ${fixture} is made first, a real directory: its native path may
+            # itself be a symlink (a DynamicUser's own StateDirectory, /var/
+            # lib/<name> -> private/<name>, relative); copying that straight
+            # (cp -a native fixture, native a symlink argument) copies the
+            # symlink itself, not what it points to - harmless here, but
+            # broken once it's somewhere else (its own relative target no
+            # longer resolves). ${native}/. forces through it either way.
+            succeed = ''
+              systemctl stop ${unit}
+              md5sum ${native}/${marker} | cut -d' ' -f1 > /tmp/nixlab-import-hash-before
+              stat -c %u:%g ${native} > /tmp/nixlab-import-owner
+              mkdir -p ${fixture}
+              cp -a ${native}/. ${fixture}/
+            '';
+          }
+          {
+            desc = "imported: the recognized image's own path mapping, nothing else";
+            # Its native path may be a persisted bind mount (impermanence):
+            # its contents are cleared and replaced, never the directory
+            # itself (rm -rf on it: "Device or resource busy").
+            succeed = ''
+              find ${native} -mindepth 1 -delete
+              cp -a ${fixture}/. ${native}/
+              chown -R "$(cat /tmp/nixlab-import-owner)" ${native}
+            '';
+          }
+          {
+            desc = "it starts with the imported data";
+            succeed = "systemctl start ${unit}";
+            timeout = 300;
+          }
+          {
+            waitUntil = "curl -fsS ${base}${health}";
+            timeout = 300;
+          }
+          {
+            desc = "the same data, not a fresh one's";
+            succeed =
+              if hashStable then
+                "[ \"$(md5sum ${native}/${marker} | cut -d' ' -f1)\" = \"$(cat /tmp/nixlab-import-hash-before)\" ]"
+              else
+                "[ -s ${native}/${marker} ]";
+          }
+          {
+            # Retried (up to 3min), not a bare succeed: the health check
+            # above answers once the app is listening at all, not once
+            # every route is registered, nor once an entry's own async
+            # admin-creation unit (e.g. Immich's, Jellyfin's: polls the
+            # app itself before it can make one) has had its turn - no
+            # existing timeout raised, just this one step's own patience,
+            # where it had none.
+            desc = "its own check";
+            # A subshell, not `if ...; then`: some of these (their own ''...''
+            # ends with a newline before the check's last line) would leave
+            # a bare `; then` on its own line - a syntax error - were this
+            # spliced straight into an if's condition.
+            succeed = ''
+              for _ in $(seq 1 90); do
+                (
+                  ${check { inherit base native; }}
+                ) && exit 0
+                sleep 2
+              done
+              exit 1
+            '';
+          }
+        ];
     }
   ];
   onFailure = [ "journalctl -u ${unit} --no-pager | tail -60" ];

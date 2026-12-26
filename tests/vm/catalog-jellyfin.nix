@@ -60,14 +60,20 @@ let
   # Its own REST API: signs in as "admin" with the given password, the
   # HTTP status only (200 it worked, 401 it didn't).
   auth = "http://127.0.0.1:8096/Users/AuthenticateByName";
-  emby = ''-H 'X-Emby-Authorization: MediaBrowser Client="test", Device="test", DeviceId="test", Version="10.11.11"' '';
-  # "App" is nixpkgs' own jellyfin (12.x): AuthenticateByName's request
-  # now needs it set (any non-empty string), or it throws before even
-  # checking the password - a 500, not the 401 wrongLogin below checks for.
+  # nixpkgs' own jellyfin (12.x): AuthenticateByName builds its
+  # AuthenticationRequest.App straight from the client identity in this
+  # header (never the request body - there's no "App" field in the DTO
+  # at all), and throws ArgumentNullException before even checking the
+  # password if it's missing. The *standard* Authorization header, not
+  # the legacy X-Emby-Authorization one: AuthorizationContext only falls
+  # back to X-Emby-Authorization when EnableLegacyAuthorization is on,
+  # which nixpkgs' default config leaves off, so that header is silently
+  # ignored. One place other Jellyfin-API callers (if any) should reuse.
+  mediaBrowserAuth = ''-H 'Authorization: MediaBrowser Client="test", Device="test", DeviceId="test", Version="10.11.11"' '';
   login =
     passwordExpr:
-    ''code=$(password=${passwordExpr}; body=$(printf '{"Username":"admin","Pw":"%s","App":"test"}' "$password"); curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' ${emby} -d "$body" ${auth}); [ "$code" = 200 ]'';
-  wrongLogin = ''code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' ${emby} -d '{"Username":"admin","Pw":"wrong","App":"test"}' ${auth}); [ "$code" = 401 ]'';
+    ''code=$(password=${passwordExpr}; body=$(printf '{"Username":"admin","Pw":"%s"}' "$password"); curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' ${mediaBrowserAuth} -d "$body" ${auth}); [ "$code" = 200 ]'';
+  wrongLogin = ''code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' ${mediaBrowserAuth} -d '{"Username":"admin","Pw":"wrong"}' ${auth}); [ "$code" = 401 ]'';
   # Its admin step's pod on an empty volume: the init container alone, as
   # the Deployment has it, with an emptyDir for its data.
   freshPod = lib.escapeShellArg ''
