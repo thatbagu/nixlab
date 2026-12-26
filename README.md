@@ -159,6 +159,21 @@ nixlab install mynode root@192.168.1.20       # the machine booted from nixlab's
 
 Without Nix, `sh nixlab.sh <command>` runs each of these. Push the repo to GitHub, and Argo CD deploys the rest. [template/](template/) shows what the repo looks like. [Getting Started](https://nixlab.sh/docs/getting-started.html) walks through both ways.
 
+### Set up nixlab with your coding agent
+
+Point your coding agent at this repo's [`skills/nixlab`](skills/nixlab):
+copy the folder into the agent's skills directory (for Claude Code,
+`~/.claude/skills/nixlab` or `.claude/skills/nixlab` in your lab repo), or
+just tell it where the folder is. It also reads your lab repo's own
+`AGENTS.md` (written by `nixlab start` / `nix flake init -t` / `sh
+nixlab.sh new`) for the repo's layout and workflow.
+
+> "Set up nixlab on my mini PC at 192.168.1.20 with Jellyfin and
+> Vaultwarden."
+
+The agent still asks before anything destructive - installing a node,
+restoring a backup, rekeying, touching secrets - same as a human would.
+
 ## Documentation
 
 The docs come in two levels.
