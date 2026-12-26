@@ -22,35 +22,12 @@ What happened, and what you expected to happen.
 paste the error here
 ```
 
-## Your lab
+## Support bundle (`nixlab doctor --report`)
 
-The shape of your setup, so the bug can be reproduced as a test configuration:
-
-| | |
-|---|---|
-| nixlab version | the tag in your `flake.nix` (`github:nixlab-sh/nixlab/v...`) |
-| Machines | one (`profile = "single"`) / a cluster: masters, workers |
-| Hardware | x86_64 mini PCs / Raspberry Pi / VMs / ... |
-| GitOps | Argo CD / Flux / off (`gitops.engine`, `gitops.enable`) |
-| Layers off | e.g. `storage`, `pihole` (anything you set `enable = false`) |
-| Built-in apps and features on | e.g. catalog apps, monitoring, backups, SSO |
-| Cloudflare | on / off |
-
-## vars.nix (redacted)
-
-Your `vars.nix` with addresses, domain and names changed if you prefer; keep its structure:
-
-```nix
+Run `nixlab doctor --report`, check what it prints (it redacts `vars.nix` and refuses to print anything that still looks like a secret, but it's your lab, so have a look), and paste it below. It has your version, `vars.nix`, `nixlab status`, `nixlab doctor`, and each node's platform and recent failing logs (or `--out <file>` to save it first, then paste that file): see [Reporting a bug](https://nixlab.sh/docs/troubleshooting.html#reporting-a-bug).
 
 ```
-
-## Logs
-
-```
-# On the master:
-# sudo journalctl -u k3s --no-pager -n 50
-# sudo journalctl -u argocd-bootstrap --no-pager -n 50   (or flux-bootstrap)
-# kubectl -n argocd get applications                      (or: flux get kustomizations)
+paste the report here
 ```
 
 ## Anything else

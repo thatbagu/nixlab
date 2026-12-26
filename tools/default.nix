@@ -305,9 +305,9 @@ let
       }
       {
         name = "doctor";
-        usage = "nixlab doctor [--fix] [--no-commit]";
+        usage = "nixlab doctor [--fix] [--no-commit] [--report [--out <file>]]";
         about = "Check your repository and the machines";
-        details = "Before or after installing; says how to fix each problem, and changes nothing. --fix: makes the fixes it knows itself (the leak guard, missing keys and secrets, generated Secrets, settings a release renamed), says what it changed, and commits and pushes it (--no-commit: not).";
+        details = "Before or after installing; says how to fix each problem, and changes nothing. --fix: makes the fixes it knows itself (the leak guard, missing keys and secrets, generated Secrets, settings a release renamed), says what it changed, and commits and pushes it (--no-commit: not). --report: a paste-able bundle for a bug report instead (your version, vars.nix with every secret-ish value redacted, nixlab status, nixlab doctor, and each node's platform and recent failing logs); --out saves it instead of printing it. Refuses to print if anything in it still looks like a secret.";
       }
       {
         name = "install";
@@ -542,6 +542,7 @@ else
         // {
           initTool = tools.init;
           secretsTool = tools.secrets;
+          statusTool = tools.status;
         }
       );
       add-node = import ./nodes/add-node.nix args;

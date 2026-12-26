@@ -1,0 +1,22 @@
+kind: New
+body: |-
+  **`nixlab doctor --report`**: one paste-able bundle for a bug report --
+  your version (nixlab and the pinned nixpkgs), `vars.nix` with every
+  secret-ish value redacted, `nixlab status`, `nixlab doctor`, and each
+  node's platform (CPU, VM or bare metal, NixOS version) and recent
+  failing logs, over the same SSH relay `nixlab status` and `nixlab logs`
+  already use:
+  - Natively, the last ~100 lines of each failing systemd unit, per node.
+  - On Kubernetes, the last ~100 lines of each failing or crash-looping
+    pod, from the first master that answers.
+  - Works when some nodes are unreachable; it says so, rather than
+    hiding it.
+  - An app's own logs, credential-shaped (a URL with a password in it,
+    `password=`/`token=`/..., an Authorization or X-Api-Key header, an
+    AWS, GitHub or JSON Web Token): redacted too, everywhere in the
+    bundle, keeping the field name so the log stays useful. A sops
+    `ENC[...]` value is ciphertext, left as it is.
+  - Refuses to print the report, with which lines (never their content),
+    if anything in it still looks like a secret to the leak guard.
+  `--out <file>` saves it instead of printing it. See
+  `docs/troubleshooting.md`'s "Reporting a bug".
