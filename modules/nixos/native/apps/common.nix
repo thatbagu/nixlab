@@ -169,14 +169,9 @@ rec {
     dir = h.under (dirOf p.native) p.subPath.native;
     inherit (p) repo convert volume;
     local = !(h.onKube p);
-    # A conversion's own exclusions (on the way to Kubernetes): never for a
-    # native app moved to another native node (e.runtime == "native"), the
-    # same form on both ends, nothing to convert.
     exclude =
       p.exclude
-      ++
-        lib.optionals (p.convert && e.runtime == "kubernetes")
-          (h.convertFor e.convert (h.pairOn "native" true e.kubeForm)).exclude;
+      ++ lib.optionals p.convert (h.convertFor e.convert (h.pairOn "native" true e.kubeForm)).exclude;
   };
   # A conversion's tools, and its hooks', natively.
   convertPackages =

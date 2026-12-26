@@ -242,27 +242,42 @@ in
             RestartSteps = 5;
             RestartMaxDelaySec = "10min";
           };
-          script = handoverScript {
-            role = "retire";
-            app = e.name;
-            inherit (e) marker keepOldData;
-            # Never for a native move (e.runtime == "native"): the same
-            # form on both ends, nothing to convert.
-            dump =
-              if e.runtime != "kubernetes" || e.convert == null then
-                ""
-              else
-                (h.convertFor e.convert (h.pairOn "native" true e.kubeForm)).dump;
-            paths = map (handoverPath e (retireDir e)) e.paths;
-            hooks = nativeHooksOf e;
-            inherit (e) kubeForm;
-            # This node's own place, and the specific place it hands over
-            # to (modules/apps/handover script.nix): "kubernetes" (one
-            # identity for the whole cluster) by default on the switch to
-            # Kubernetes; the destination node itself for a move.
-            place = if e.stateOn == "nas" then "nas" else hostname;
-            inherit (e) handTo;
-          };
+          script = handoverScript (
+            {
+              role = "retire";
+              app = e.name;
+              inherit (e) marker keepOldData;
+              # Never for a native move (e.runtime == "native"): the same
+              # form on both ends, nothing to convert.
+              dump =
+                if e.runtime != "kubernetes" || e.convert == null then
+                  ""
+                else
+                  (h.convertFor e.convert (h.pairOn "native" true e.kubeForm)).dump;
+              # Never a conversion's own exclusions for a native move
+              # either (handoverPath's are on the way to Kubernetes: its
+              # own form both ends, nothing here to convert; dropping an
+              # excluded path from the snapshot, with no dump of it going
+              # along, would lose it for good).
+              paths = map (
+                p:
+                let
+                  hp = handoverPath e (retireDir e) p;
+                in
+                if e.runtime == "kubernetes" then hp else hp // { exclude = p.exclude; }
+              ) e.paths;
+              hooks = nativeHooksOf e;
+              inherit (e) kubeForm;
+            }
+            # A move between native nodes needs its own place (place,
+            # handTo: modules/apps/handover script.nix), to tell two
+            # native nodes apart; the switch to Kubernetes keeps the
+            # default ("native", unchanged).
+            // lib.optionalAttrs (e.runtime == "native") {
+              place = if e.stateOn == "nas" then "nas" else hostname;
+              inherit (e) handTo;
+            }
+          );
         }
       ) retirees
     );
