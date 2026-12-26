@@ -211,10 +211,6 @@
       "hash": "sha256-W1hBwyLDdFkssQ2QmJiLxrzd7mV/WLU1pz5CkJ1L+qw=",
       "image": "docker.io/longhornio/longhorn-instance-manager:v1.13.1"
     },
-    "sha256:37829ee2ea964422ab07eaac6b33d81245918173e69f0db9396724f48895672d": {
-      "hash": "sha256-mTfkfEfnT44w35HyJQghUynvz3E3RztZNj55H3jFXcE=",
-      "image": "ghcr.io/jkroepke/kube-webhook-certgen:1.11.2"
-    },
     "sha256:37db29b25dae35b881a5e064acedb0cc954442da453a39eaa0eab7a90dbecc4e": {
       "hash": "sha256-VTsKQNJO5xsLrK+X5ff9KJzVWYQu8Mh15+wcidFdeqs=",
       "image": "ghcr.io/fluxcd/kustomize-controller:v1.10.1"
@@ -239,10 +235,6 @@
       "hash": "sha256-nGYDzB275WczO3CvxyFsYaJ1T/oRIBluvNQ3oRvhmwc=",
       "image": "docker.io/louislam/uptime-kuma:2.5.13-slim"
     },
-    "sha256:4143292c530f6ac6700afd13360c04f477e4f1a81c1c97c4224b1c7e4330c5c4": {
-      "hash": "sha256-9LGpsN5xtFhyV6BEj8TJr5VtCsiCc51ZrBN6vwTx9Sw=",
-      "image": "ghcr.io/advplyr/audiobookshelf:2.34.0"
-    },
     "sha256:41d4b184a81d499ecd2fbb5cd3e268a7c93d7c0a4398c26133e1efada4766cd4": {
       "hash": "sha256-P7ab5AjwNgZzQnCNN0u8Q5t8n6PFYQKqtfHiJrMoxHI=",
       "image": "docker.io/library/haproxy:3.5-alpine"
@@ -250,14 +242,6 @@
     "sha256:4def9fdd4e2f850265740ebe9592c5455d19b76891e88e602df8b52d74b95334": {
       "hash": "sha256-9yhMhT2MFq5K6UsnE0UTnclyX2RIorYv1Cspz8wx18Q=",
       "image": "docker.io/viaductoss/ksops:v4.5.1"
-    },
-    "sha256:4f4d168b4e792d0f73e5f4da0548f3b54b9c9d03fb85f277c97eb985cb9a290a": {
-      "hash": "sha256-jVvhoV9LNk8jjjYywxR5JyCtwyLFBeWKj25w9vLKqSU=",
-      "image": "code.forgejo.org/forgejo/forgejo:15.0.1-rootless"
-    },
-    "sha256:52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880": {
-      "hash": "sha256-yo6PJwVclByt2UUTtSi8pZgQwEk4yDXESirLBBDa+y8=",
-      "image": "quay.io/kiwigrid/k8s-sidecar:2.14.3"
     },
     "sha256:54a09fa3b02e19e6307ac2aaf7f6f03bd6b7ed0924efd45b8b2c7be72290ecba": {
       "hash": "sha256-liySM0+sQSLCc2U+VWGY/o+3R0AUA6RCi8cUy4ADH4g=",
@@ -303,10 +287,6 @@
       "hash": "sha256-yF7UjVcrRuGcUVHJJFym8OniiPl2CFlVxIGzmx3gdwg=",
       "image": "ghcr.io/advplyr/audiobookshelf:3.0.1"
     },
-    "sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29": {
-      "hash": "sha256-vybJCZebipgwVkogW+uPrFvvjh/Ea0RirsPQs3zuK1A=",
-      "image": "quay.io/prometheus-operator/prometheus-operator:v0.95.2"
-    },
     "sha256:7a90628ce7191712f25e728c76e5d7bc3850a7712d846ec2e192c689e771f809": {
       "hash": "sha256-A9qmeoptR6ZQ/GG/w9uHFVle0orzitT4bOKMz5dTEaY=",
       "image": "docker.io/longhornio/support-bundle-kit:v1.1.5"
@@ -327,10 +307,6 @@
       "hash": "sha256-ksARi4ayLXuZhBj4IwxEUFgSvtr0YflUqJb5o2o/+eY=",
       "image": "quay.io/frrouting/frr:10.6.2"
     },
-    "sha256:92da6b0a45c52903fc4a4eed2e7274fd89ff3ef05f501299d9df810c804cc59b": {
-      "hash": "sha256-IhKm4n2GE+Cjrqm2mTJW9ST5oxPld/3CS4Y8iCSxEEk=",
-      "image": "docker.io/library/nextcloud:33.0.3-apache"
-    },
     "sha256:92fdd70b7a1dd0abec56e60a484a1a3de0aaef4e8360bd516d8366596202a746": {
       "hash": "sha256-VkarSD8v+K37yTBvMcwDjUq6+h11am/Y4AY6LQP5v8k=",
       "image": "docker.io/longhornio/csi-resizer:v2.3.1-20261210"
@@ -339,10 +315,6 @@
       "hash": "sha256-bH9DD8GCHydkdgjkU/huqW4MT/2SaOSlraVXY1gFIW0=",
       "image": "ghcr.io/jkroepke/kube-webhook-certgen:1.11.3"
     },
-    "sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba": {
-      "hash": "sha256-Ldo+QU+oVxu4bqiCsYNQI5ZqFWzgvC3vRzyGel7P/Aw=",
-      "image": "quay.io/prometheus/prometheus:v3.16.0-distroless"
-    },
     "sha256:976f532ed1953db0464b45f7efacaf5a28da77b57cd2ce56fb5c00a4bc2d8507": {
       "hash": "sha256-E6ydzsgea3xpC94QX96Vi035woRW7VrbhncRuwKHqfw=",
       "image": "code.forgejo.org/forgejo/forgejo:15.0.15-rootless"
@@ -350,10 +322,6 @@
     "sha256:97b8c8e099ae4609a0ba678c9237ac0a7b892431ef4417041966be0b71e05bb3": {
       "hash": "sha256-4EHNAuzwRDb+t1dIMnUgr/ccUj18a++ud1geO1C/o2E=",
       "image": "docker.io/longhornio/csi-snapshotter:v8.7.1-20261210"
-    },
-    "sha256:9fa40b3d8dec43ceb2213d1fa551da3dcfef6ac6d19c2e534efb92527c2bafd2": {
-      "hash": "sha256-qlKfW5LuDQ1Wdmpt8P/cnN2AnPivuhFq6r4IXQfazGQ=",
-      "image": "docker.io/deluan/navidrome:0.61.2"
     },
     "sha256:9fd7f90c9fbd2720b7ca8787833a10199271edae51b2cb4c8efd8e45daa87c97": {
       "hash": "sha256-MsnAa05QVFQUKOtlQGtgO3oKnDjMu8ro9hftNNYk8/8=",
@@ -375,10 +343,6 @@
       "hash": "sha256-m69BNDHJrvK0iUdTHCwPwSAKASg7CMHs4I3EW02aFH0=",
       "image": "registry.k8s.io/external-dns/external-dns:v0.24.0"
     },
-    "sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db": {
-      "hash": "sha256-F9lEzgiYpriAIktSR1TB4D7hkfSCSzqRuYXevc7X9H0=",
-      "image": "docker.io/jellyfin/jellyfin:10.11.11"
-    },
     "sha256:b31cce2b41b8871bb3f59a64d69a508b4f51ac5792a810842cb80e004b5bf558": {
       "hash": "sha256-FioGOJoGuOfYw/ZKzVcCzdy27uj++XpLUW7KS1G+Fgo=",
       "image": "docker.io/longhornio/csi-provisioner:v6.4.1-20261210"
@@ -399,10 +363,6 @@
       "hash": "sha256-cyYTl30sCmplEZzoKLKAGoWT2YR0finhJ7z6rmQ3cgg=",
       "image": "quay.io/jetstack/cert-manager-cainjector:v1.22.0"
     },
-    "sha256:c1e5f0147f4cb51ccb05bb30b62a1269cc1bd48a6274792d3b38a77ab274dfd2": {
-      "hash": "sha256-JmvhCwhswmQbsSXCw+WkYP8GQWMGsORS3Fes5OY2PZQ=",
-      "image": "ghcr.io/home-assistant/home-assistant:2026.4.4"
-    },
     "sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048": {
       "hash": "sha256-iSdanhT/Ik+drO7EdhFTv2qQSQwj56ra0abIStVDIio=",
       "image": "quay.io/oauth2-proxy/oauth2-proxy:v7.15.6"
@@ -411,14 +371,6 @@
       "hash": "sha256-3qsUExIIOwxN8uCjeYaFIAkd/dfMlF66u8DwK9FsfTY=",
       "image": "docker.io/mendhak/http-https-echo:43"
     },
-    "sha256:c8375d4bd9cdcf5c1fb69c501ed108a775df732778a7e1926f8570ab2b64b88c": {
-      "hash": "sha256-NRq/y9ADDdbSU5aGVdncDfYq6i70w7urudADfctcy5c=",
-      "image": "docker.io/grafana/grafana:13.4.0-distroless"
-    },
-    "sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304": {
-      "hash": "sha256-QlfH+gOEPFfFKjY41yFr8+Wid+pHSX1gOqUGo1bPQzU=",
-      "image": "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2"
-    },
     "sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802": {
       "hash": "sha256-VQ/IPqTYKRvt36NUlLZ1w6cdXht2R6O6P54MlmA7+Zw=",
       "image": "quay.io/jetstack/cert-manager-controller:v1.22.0"
@@ -426,10 +378,6 @@
     "sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290": {
       "hash": "sha256-uhunkl3fvEpNn6If4vvCxXQnNZfcYqjdWxX7NkD/pIs=",
       "image": "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1"
-    },
-    "sha256:d626d04934cd1192ad8ced1adb975099fca78cec33ab467d2d3c923cde7f3b0c": {
-      "hash": "sha256-jRqEghC3Ech4a770UfNPPC52lSqLRyO/Ezvy45xsw0A=",
-      "image": "docker.io/vaultwarden/server:1.36.0"
     },
     "sha256:dbc46b5381ae47c5634a6ad16d7b4862191979b0ba4f4cfbdee85e5aa2fcd1e3": {
       "hash": "sha256-h0IbxOZoQ6Wh1LdRkPC5mkBdnjavgldi1cKcCzseJnA=",
@@ -474,6 +422,10 @@
     "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae": {
       "hash": "sha256-/gIc/KSBoFMwJMJ/Ng9D3CjIBajGQwvQY2daQuoKkzw=",
       "image": "ghcr.io/home-assistant/home-assistant:2026.12.3"
+    },
+    "sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771": {
+      "hash": "sha256-0/2sYv8T7cXeWyk1pGFP/K/7QxXNAkdSQ0UGhkX5T6g=",
+      "image": "docker.io/jellyfin/jellyfin:12.4"
     }
   },
   "native": {
@@ -743,16 +695,16 @@
       "prometheus-config-reloader": "quay.io/prometheus-operator/prometheus-config-reloader:v0.96.0@sha256:02d6d5a3370df886addab82bc6c117c7b103899964e886d919a12bdd3a775a2d"
     },
     "vm-monitoring-full": {
-      "alertmanager": "quay.io/prometheus/alertmanager:v0.35.1@sha256:03d4e362b9948eee910802ddac55f9175b320862a2de1fdef5206c3213875a09",
-      "grafana": "docker.io/grafana/grafana:13.4.0-distroless@sha256:c8375d4bd9cdcf5c1fb69c501ed108a775df732778a7e1926f8570ab2b64b88c",
+      "alertmanager": "quay.io/prometheus/alertmanager:v0.35.1-distroless@sha256:5d57a25a99ac084a36319709404298a93cfe6f04b676724828457059aeb82983",
+      "grafana": "docker.io/grafana/grafana:13.4.1-distroless@sha256:f7c88e29d25c4fa73c4fdce494830fa7141a7ade75d1afcb03df277590eddf4c",
       "http-https-echo": "docker.io/mendhak/http-https-echo:43@sha256:c4a81744e620ad3cfbffa97374c9c0e545bb3d132b07ebc7745cce6ddee745a1",
-      "k8s-sidecar": "quay.io/kiwigrid/k8s-sidecar:2.14.3@sha256:52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880",
+      "k8s-sidecar": "quay.io/kiwigrid/k8s-sidecar:2.18.1@sha256:5ad9e6ff618ac86426de929a17837bdd049375601a74566b3fd22f1f9a6214da",
       "kube-state-metrics": "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0@sha256:f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47",
-      "kube-webhook-certgen": "ghcr.io/jkroepke/kube-webhook-certgen:1.11.2@sha256:37829ee2ea964422ab07eaac6b33d81245918173e69f0db9396724f48895672d",
+      "kube-webhook-certgen": "ghcr.io/jkroepke/kube-webhook-certgen:1.11.3@sha256:93ac24a189296873a8b30673649ed00da3d014d7009cb88dd817a99f84e45457",
       "node-exporter": "quay.io/prometheus/node-exporter:v1.13.1-distroless@sha256:dbc46b5381ae47c5634a6ad16d7b4862191979b0ba4f4cfbdee85e5aa2fcd1e3",
-      "prometheus": "quay.io/prometheus/prometheus:v3.16.0-distroless@sha256:9764044e09eb2c9e1abdb12d0f0188d4efb7384b0262d3c080f0fc59045c89ba",
-      "prometheus-config-reloader": "quay.io/prometheus-operator/prometheus-config-reloader:v0.95.2@sha256:cc74ddedad4ab1c49446971f6d51302ad4303d8660a2018af925c7f62c114304",
-      "prometheus-operator": "quay.io/prometheus-operator/prometheus-operator:v0.95.2@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29",
+      "prometheus": "quay.io/prometheus/prometheus:v3.17.0-distroless@sha256:733d21052814f68f8d65a336342f7f6e946a9c0575cf5a61da8a5f81dec9dba7",
+      "prometheus-config-reloader": "quay.io/prometheus-operator/prometheus-config-reloader:v0.96.0@sha256:02d6d5a3370df886addab82bc6c117c7b103899964e886d919a12bdd3a775a2d",
+      "prometheus-operator": "quay.io/prometheus-operator/prometheus-operator:v0.96.0@sha256:a723905fc35f36f63aad2cfbf2487d284fc0f5250ab64995581798a4750aabb0",
       "thanos": "quay.io/thanos/thanos:v0.42.5@sha256:0a546b98a8dd47735456ab389983675ee363d68127e334937a9fceeea10da5e7"
     },
     "vm-multinode": {
