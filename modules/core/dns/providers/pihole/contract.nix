@@ -24,6 +24,10 @@
   homepage = "https://pi-hole.net/";
   # homarr-labs/dashboard-icons' svg/pi-hole.svg (pins/default.nix icons).
   icon = "pi-hole";
+  # core (docs/catalog-entries.md, "Core provider tiers"): the lab's default DNS
+  # server, with a web UI and query log. A test checks exactly one DNS
+  # provider is core (tests/unit/core-dns.nix).
+  tier = "core";
   # The apps whose Helm values overrides.<app> changes (modules/k8s/
   # overrides.nix): refused with another provider.
   overrides = [ "pihole" ];

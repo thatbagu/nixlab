@@ -675,6 +675,29 @@ in
     }
     ++ [
 
+      # Core provider tiers (docs/catalog-entries.md, "Core provider
+      # tiers"): the gateway has a native and a Kubernetes side, so its
+      # core is one per runtime (unlike every other layer's single core).
+      (is
+        (lib.all (
+          p:
+          lib.elem p.tier [
+            "core"
+            "standard"
+          ]
+        ) (lib.attrValues coreGateway.providers))
+        "every gateway.implementation provider's tier is \"core\" or \"standard\" (core/gateway/providers/<p>/meta.nix)"
+      )
+      (is (
+        lib.count (p: p.tier == "core") (lib.attrValues coreGateway.providers) == 1
+      ) "exactly one Kubernetes gateway provider is core")
+      (is (
+        coreGateway.providers.traefik.tier == "core"
+      ) "Traefik is the gateway's core provider on Kubernetes (gateway.implementation's default)")
+      (is (coreGateway.nativeMeta.tier == "core")
+        "Caddy is the gateway's core on its own runtime (native: the only implementation, never selectable)"
+      )
+
       # The shared values.
       (is
         (

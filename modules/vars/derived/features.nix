@@ -25,15 +25,17 @@ let
 in
 {
   options._nixlab.derived = {
-    # Single sign-on: Dex as the OIDC provider at https://auth.<domain>,
-    # inside the VPN pod. VPN users are signed in by their VPN address (Caddy
-    # vouches for them); apps register as clients.
-    ssoProvider = str "The lab's identity provider (core/sso/): sso.provider, \"dex\" today.";
+    # Single sign-on: Authelia (the default) or Dex as the OIDC provider at
+    # https://auth.<domain>. VPN users are signed in - Dex vouches for them
+    # by their VPN address (Caddy, inside the VPN pod); Authelia asks for
+    # their own password and a second factor - and apps register as
+    # clients.
+    ssoProvider = str "The lab's identity provider (core/sso/): sso.provider, \"authelia\" by default.";
     sso = {
-      host = str "Dex's host.";
+      host = str "The identity provider's host.";
       issuer = str "The OIDC issuer.";
       clients = value (types.listOf types.raw) "Extra OIDC clients for your apps: [ { id; name ? id; redirectURIs; public ? false; namespace ? id; } ]. A client that isn't public gets a generated secret.";
-      identityOf = function (types.functionTo types.str) "The identity a VPN user signs in as (wireguardUsers.<name>.ssoUser, default their name): what the VPN's Caddy vouches for to Dex.";
+      identityOf = function (types.functionTo types.str) "The identity a VPN user signs in as (wireguardUsers.<name>.ssoUser, default their name): what the provider gives the app (Dex: what the VPN's Caddy vouches for; Authelia: who entered the password).";
       reservedUsers = strs "Local admin accounts apps make (Nextcloud's, Forgejo's): no VPN user's identity.";
       valueName = function types.str "A confidential client's secret: one generated value, in the Secret sso-<id> (key client-secret) in the client's namespace, for the app, and in dex-client-<id> (key client-secret; in wireguard-secrets, key secretKey, in labs from before) for Dex, which reads it from its environment (secretEnv).";
       secretName = function types.str "The client's Secret.";
@@ -42,7 +44,7 @@ in
     };
     # Built-in optional apps. The core platform works without them.
     features = {
-      sso = bool "Single sign-on (OIDC, Dex) with zero-click login over the VPN.";
+      sso = bool "Single sign-on (OIDC): Authelia (your own password and a second factor) by default, or Dex (zero-click login over the VPN).";
       signalProxy = bool "The catalog's Signal proxy, which the platform wires in (DNS records, the edge proxy, Secrets). It needs a public certificate and DNS: Cloudflare only.";
       telegramProxy = bool "The catalog's fake-TLS MTProto (Telegram) proxy on port 443, behind the edge proxy.";
       statusPage = bool "A status page with a monitor per app (Gatus), at status.<domain>.";

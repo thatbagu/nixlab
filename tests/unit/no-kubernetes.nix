@@ -9,7 +9,9 @@
   mkTestLab,
   nativeApp,
   refused,
+  s3AppBackups,
   variants,
+  whoamiNative,
 }:
 
 {
@@ -129,6 +131,111 @@
         (mkTestLab { overrides.monitoring.enable = true; })
         .nixosConfigurations.tworker.config.networking.firewall.extraInputRules
       ) "Kubernetes, nodes without fixed addresses: the LAN, as before")
+    ];
+
+  # Moving a native app between these same two machines (apps.<name>.node
+  # changed, no Kubernetes at all): the same handover as a runtime switch
+  # (modules/apps/handover, modules/nixos/native/apps handover.nix),
+  # detected end to end through the catalog/app render, not only
+  # script.nix's own marker (tests/unit/handover.nix handover-move,
+  # handover-scripts). tests/vm/native-move.nix runs it for real.
+  no-kubernetes-multi-move =
+    let
+      # labs.no-kubernetes-multi itself has no per-app backups on (most of
+      # tests/unit/ builds on it as is): its own lab here, with them
+      # (s3AppBackups), since moving needs them, same as a runtime switch.
+      # Its apps also need a native volume (handover/app.nix entryOf: no
+      # entry at all without one), unlike the shared variant's, which have
+      # none.
+      withVolume = {
+        volumes.data = {
+          size = "1Gi";
+          native = "/data";
+        };
+      };
+      withBackups = lib.recursiveUpdate variants.no-kubernetes-multi {
+        overrides.backups = s3AppBackups;
+        extraAppModules = [
+          (whoamiNative withVolume)
+          (
+            { nixlab, ... }:
+            nativeApp nixlab "echo" 8081 (
+              {
+                node = "tworker";
+                env.WHOAMI_PORT_NUMBER = 8081;
+              }
+              // withVolume
+            )
+          )
+        ];
+      };
+      # Before: whoami on tmaster.
+      lab = mkTestLab withBackups;
+      # After: moved to tworker.
+      moved = mkTestLab (
+        lib.recursiveUpdate withBackups {
+          extraAppModules = [
+            (whoamiNative (withVolume // { node = "tworker"; }))
+            (
+              { nixlab, ... }:
+              nativeApp nixlab "echo" 8081 (
+                {
+                  node = "tworker";
+                  env.WHOAMI_PORT_NUMBER = 8081;
+                }
+                // withVolume
+              )
+            )
+          ];
+        }
+      );
+      m = lab.nixosConfigurations.tmaster.config;
+      w = lab.nixosConfigurations.tworker.config;
+      m' = moved.nixosConfigurations.tmaster.config;
+      w' = moved.nixosConfigurations.tworker.config;
+    in
+    expect "no-kubernetes-multi-move" [
+      (is
+        (
+          m.systemd.services ? nixlab-handover-whoami && !(m.systemd.services ? nixlab-handover-retire-whoami)
+        )
+        "before the move: tmaster takes whoami over (it's assigned there), with no retire step for it there"
+      )
+      (is
+        (
+          !(w.systemd.services ? nixlab-handover-whoami)
+          && w.systemd.services ? nixlab-handover-retire-whoami
+          # lib.escapeShellArg leaves a plain word like this one
+          # unquoted: the line reads place=tworker, not place='tworker'.
+          && lib.hasInfix "place=tworker" w.systemd.services.nixlab-handover-retire-whoami.script
+          && lib.hasInfix "handto=tmaster" w.systemd.services.nixlab-handover-retire-whoami.script
+        )
+        "and a retire-away check for it on tworker (it isn't assigned there, so nothing to take over): harmless, nothing there to hand over"
+      )
+      (is
+        (
+          w'.systemd.services ? nixlab-handover-whoami
+          && !(w'.systemd.services ? nixlab-handover-retire-whoami)
+          && lib.elem "podman-whoami.service" w'.systemd.services.nixlab-handover-whoami.requiredBy
+          && lib.hasInfix "place=tworker" w'.systemd.services.nixlab-handover-whoami.script
+        )
+        "moved: tworker takes it over before its own unit starts, knowing its own place, with no retire-away check for it there any more"
+      )
+      (is (
+        m'.systemd.services ? nixlab-handover-retire-whoami
+        && !(m'.systemd.services ? nixlab-handover-whoami)
+        && !(m'.systemd.services ? podman-whoami)
+        && lib.hasInfix "place=tmaster" m'.systemd.services.nixlab-handover-retire-whoami.script
+        && lib.hasInfix "handto=tworker" m'.systemd.services.nixlab-handover-retire-whoami.script
+      ) "moved: tmaster hands its data over to tworker by name (handTo), and no longer runs it")
+      (is (
+        # echo never moves (always on tworker): every other native node
+        # still gets its own retire-away check for it (it can't know an
+        # app's history, only whether it's assigned here now), harmless
+        # with nothing there to hand over - unaffected by whoami's move.
+        (m.systemd.timers ? nixlab-handover-retire-echo)
+        == (m'.systemd.timers ? nixlab-handover-retire-echo)
+      ) "an app that didn't move keeps the same retire-away units either way")
     ];
 
   # No Kubernetes: native apps behind Caddy on the master.

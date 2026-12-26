@@ -25,7 +25,7 @@ in
     # own: behind nixlab's (adminLogin) on "lan" with single sign-on,
     # otherwise "vpn" for the admin group, never "public" without it.
     webUis = raw "By UI (argocd, longhorn, prometheus, alertmanager, ca): { enable; host; exposure; vpnGroups; login; setting; }: whether it's routed, at which host, its level, the VPN groups it lets in (exposure = \"vpn\"), whether it's behind the login, and where it's set.";
-    adminLogin = raw "The login in front of the web UIs without their own (sso.enable): { enable; name; host; exposure; clientId; emails; sharedAdminIdentities; }: oauth2-proxy at https://admin-login.<domain>, a client of Dex, letting in the admin group's VPN users (by the email single sign-on gives them), never an identity a user outside the admin group shares (sharedAdminIdentities: those, by identity, with the users sharing them).";
+    adminLogin = raw "The login in front of the web UIs without their own (sso.enable): { enable; name; host; exposure; clientId; emails; sharedAdminIdentities; }: oauth2-proxy at https://admin-login.<domain>, a client of the selected identity provider, letting in the admin group's VPN users (by the email single sign-on gives them), never an identity a user outside the admin group shares (sharedAdminIdentities: those, by identity, with the users sharing them).";
   };
 
   config._nixlab.derived = {

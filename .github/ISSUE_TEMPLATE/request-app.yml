@@ -1,0 +1,60 @@
+name: Request an app
+description: Ask for an app to be added to the catalog
+title: "app: "
+labels: ["app-request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for asking for an app! A quick check first: is it already in the [catalog](https://nixlab.sh/docs/catalog.html), or already asked for in an [open app-request](https://github.com/nixlab-sh/nixlab/issues?q=is%3Aissue+is%3Aopen+label%3Aapp-request)? If so, a thumbs-up or a comment there helps more than a new issue.
+  - type: input
+    id: app-name
+    attributes:
+      label: App name
+      placeholder: e.g. Paperless-ngx
+    validations:
+      required: true
+  - type: input
+    id: homepage
+    attributes:
+      label: Homepage
+      description: Its project site or source repo.
+      placeholder: https://...
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What would you use it for?
+      placeholder: What it does for you, and why it'd be good to have in a homelab.
+    validations:
+      required: true
+  - type: dropdown
+    id: runs-today
+    attributes:
+      label: How does it run for you today?
+      description: Pick whichever is closest.
+      options:
+        - Docker Compose
+        - Helm chart / Kubernetes
+        - NixOS module
+        - Something else (say so below)
+        - I don't run it yet
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you help?
+      description: Entirely optional, but it's the fastest way to see an app land.
+      options:
+        - label: I'd test it once someone's written the catalog entry
+        - label: I'd write the catalog entry myself (see [Writing a Catalog Entry](https://nixlab.sh/docs/catalog-entries.html))
+  - type: textarea
+    id: anything-else
+    attributes:
+      label: Anything else
+      description: Links, a similar app already in the catalog, gotchas you know about (needs a database, needs a GPU, ...).
+    validations:
+      required: false

@@ -26,4 +26,24 @@
       touch $out
     ''
   );
+
+  # changie turns a fragment's body into ONE bullet ("- {{.Body}}"), so a
+  # nested list inside a body must be indented: a "- " item at the body's
+  # own column 0 would end that bullet and start a new top-level one (it
+  # happened in v0.40.0's and v0.41.0's notes). The body block itself is
+  # indented two spaces in the YAML, so a nested item needs four.
+  changelog-fragment-nesting = testLib.markWholeTree (
+    pkgs.runCommand "changelog-fragment-nesting" { } ''
+      bad=$(for f in ${../../.changes/unreleased}/*.yaml; do
+        [ -e "$f" ] || continue
+        awk -v f="$(basename "$f")" '/^body: \|-/{b=1;next} b && /^  - /{print f": line "NR": "$0}' "$f"
+      done)
+      if [ -n "$bad" ]; then
+        echo "These fragments have a list item at their body's column 0: indent it by two more spaces (four in the YAML) so it nests under the fragment's own bullet:"
+        echo "$bad"
+        exit 1
+      fi
+      touch $out
+    ''
+  );
 }

@@ -16,7 +16,8 @@ The settings are in the [Settings Reference](./options/index.md). [Interfaces Re
 |---|---|---|
 | Apps run | as pods on k3s, or natively per app | natively: NixOS services or Podman containers |
 | Gateway | Traefik (in the cluster) | Caddy on the first master |
-| Failover | pods move when a node dies | none: a dead machine's apps are down until you move them |
+| Failover | pods move when a node dies | still no: a dead machine's apps are down until you move them yourself |
+| Moving an app to another machine | automatic (the scheduler) | yes, through the same [handover](./glossary.md#handover) as a runtime switch: change its `node` and push, its data carried (a live machine only: a dead one can't retire it, so the new one refuses to start empty - see [Moving a native app between nodes](./catalog-entries-switching.md#moving-a-native-app-between-nodes)) |
 | Data on a lost machine | Longhorn: on several machines already, so it's still there | on that machine only: a replacement restores it from its backup |
 | Placement | the scheduler | you, per app (`node`) |
 | Storage | Longhorn or local-path volumes | plain directories under `/persist` |
@@ -24,7 +25,7 @@ The settings are in the [Settings Reference](./options/index.md). [Interfaces Re
 | Catalog apps | as containers built from their NixOS module | as their NixOS service |
 | Network isolation | NetworkPolicies: apps can't reach each other unless allowed | none needed: native apps have no pods, only the gateway reaches their ports |
 | A login in front of your own app (`auth = true`) | yes, Traefik's forward-auth | yes too, Caddy's `forward_auth` (the native oauth2-proxy, or Authelia's own endpoint) |
-| Single sign-on (`sso.enable`) | Dex (default) or Authelia | Authelia only (`sso.provider = "authelia"`); Dex needs Kubernetes |
+| Single sign-on (`sso.enable`) | Authelia (default) or Dex | Authelia only (`sso.provider = "authelia"`); Dex needs Kubernetes |
 | Catalog apps' own single sign-on (`apps.<name>.sso`) | yes | yes too, with Authelia (`sso.provider = "authelia"`); refused with Dex (Kubernetes only) |
 | Monitoring | light or full (Grafana, the Prometheus operator) | Prometheus and Alertmanager only: no Grafana |
 
@@ -44,7 +45,7 @@ The settings are in the [Settings Reference](./options/index.md). [Interfaces Re
 
 ## GitOps: Argo CD, Flux, or none
 
-| | Argo CD (default) | Flux | None (`gitops.enable = false`) |
+| | Argo CD (default; core) | Flux (standard) | None (`gitops.enable = false`) |
 |---|---|---|---|
 | UI | a web UI | none (`flux get kustomizations` on the master) | none |
 | Resources | heavier (several components) | two controllers | nothing extra |
@@ -58,7 +59,7 @@ The settings are in the [Settings Reference](./options/index.md). [Interfaces Re
 
 ## Network stack: flannel or Cilium
 
-| | flannel (default) | Cilium (`network.stack = "cilium"`) |
+| | flannel (default; core) | Cilium (`network.stack = "cilium"`; standard) |
 |---|---|---|
 | What it is | k3s' built-in pod network | eBPF networking, replacing kube-proxy |
 | Network policy (apps isolated from each other) | k3s' policy controller (kube-router) | Cilium's (the gateway's traffic: a CiliumNetworkPolicy) |
@@ -83,7 +84,7 @@ Lan apps (`exposure = "lan"`, the default) are told from the internet by the cli
 
 ## Gateway: Traefik or Cilium's
 
-| | Traefik (default) | Cilium's gateway (`gateway.implementation = "cilium"`) |
+| | Traefik (default; core, with native Caddy) | Cilium's gateway (`gateway.implementation = "cilium"`; standard) |
 |---|---|---|
 | Needs | nothing | `network.stack = "cilium"` |
 | Edge proxy (`edge.enable`) | yes (PROXY protocol) | no |
@@ -129,7 +130,7 @@ See [Backups](./backups.md).
 
 The lab's DNS server (`dns.enable`), at `dns.address` (or `dns.node`'s address without Kubernetes), is Pi-hole, Blocky, AdGuard Home, or Technitium DNS Server (`dns.provider`). All four serve every name the lab routes (lan and public apps at the gateway, VPN-only ones at the VPN's proxy), block Steven Black's list and forward the rest to `upstreamDns`; VPN clients use any of them either way.
 
-| | Pi-hole (`dns.provider = "pihole"`, default) | Blocky (`dns.provider = "blocky"`) | AdGuard Home (`dns.provider = "adguard"`) | Technitium DNS Server (`dns.provider = "technitium"`) |
+| | Pi-hole (`dns.provider = "pihole"`, default; core) | Blocky (`dns.provider = "blocky"`; standard) | AdGuard Home (`dns.provider = "adguard"`; standard) | Technitium DNS Server (`dns.provider = "technitium"`; standard) |
 |---|---|---|---|---|
 | Web UI, query log | yes (`http://pihole.home`) | no: an HTTP API and Prometheus metrics in the cluster | yes (`http://adguard.home`), but declarative: edits made in it don't survive a restart, let alone a deploy | yes (`http://technitium.home`), configured entirely through its own HTTP API (no config file): edits made in it don't survive the next apply either |
 | Your routed names | Kubernetes: ExternalDNS writes them as routes change; natively: from the render | from the render, on both runtimes (no ExternalDNS for it) | from the render, on both runtimes (no ExternalDNS for it either) | from the render, on both runtimes (no ExternalDNS for it either), each its own zone |
@@ -164,7 +165,7 @@ They can be combined. See [Remote Access](./remote-access.md).
 
 ## Login: SSO or per-app login
 
-- **`sso.enable`:** single sign-on (OpenID Connect) at `auth.<domain>`, for apps that speak OIDC. **`sso.provider`** picks who runs it: Dex (the default: automatic login over the VPN, no password, Kubernetes only) or Authelia (your own password and a second factor, MFA and passkeys; Kubernetes or native).
+- **`sso.enable`:** single sign-on (OpenID Connect) at `auth.<domain>`, for apps that speak OIDC. **`sso.provider`** picks who runs it: Authelia (the default; core: your own password and a second factor, MFA and passkeys; Kubernetes or native) or Dex (standard: automatic login over the VPN, no password, Kubernetes only).
 - **`auth = true`** on an app: a login page in front of an app that has none, through the gateway: Traefik on Kubernetes, Caddy without it (native apps too). With `sso.provider = "authelia"`, that's Authelia's own forward-auth; otherwise oauth2-proxy, with a public identity provider of your own.
 
 **Switching:** config only; see [Single Sign-On](./sso.md).

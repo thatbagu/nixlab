@@ -298,8 +298,8 @@ let
       }) (lib.filterAttrs (_: u: u.enabled or false) d.wireguardUsers)
     )
   );
-  # The login works with single sign-on (Dex), behind Traefik (a forward-auth
-  # middleware) with HTTPS (its cookie is Secure).
+  # The login works with single sign-on (Authelia or Dex), behind Traefik
+  # (a forward-auth middleware) with HTTPS (its cookie is Secure).
   loginAvailable =
     d.features.sso && d.layers.ingress && d.layers.certManager && d.gatewayImplementation == "traefik";
   webUiOf =
@@ -370,7 +370,7 @@ let
           )
           (check (
             !asked || d.features.sso
-          ) "${s.setting}.login needs single sign-on (sso.enable = true): the login is Dex's")
+          ) "${s.setting}.login needs single sign-on (sso.enable = true): the login is a client of it")
           (check (!asked || d.gatewayImplementation == "traefik")
             "${s.setting}.login needs gateway.implementation = \"traefik\" (the login is a Traefik middleware): with Cilium's gateway, use exposure = \"vpn\""
           )

@@ -11,9 +11,12 @@
 #                       or the switch that turns it on - core entries only);
 #                       icon ("icons/<name>.svg" or null); runtimes (meta's
 #                       runtimesOf: the same function modules/apps/catalog.nix
-#                       uses, not re-derived; apps only); tier (meta's own,
-#                       "popular" or "standard": docs/catalog-entries.md,
-#                       "Catalog tiers"; apps only). A core entry is
+#                       uses, not re-derived; apps only); tier - an app's own,
+#                       "popular" or "standard" (docs/catalog-entries.md,
+#                       "Catalog tiers"), or a swappable core provider's own,
+#                       "core" or "standard" (same doc, "Core provider
+#                       tiers"); null for a fixed platform service (below),
+#                       which isn't swappable at all. A core entry is
 #                       either a swappable provider of one of the core
 #                       services behind one interface (dns.provider,
 #                       sso.provider, gateway.implementation, gitops.engine,
@@ -118,7 +121,7 @@ let
       title = titleOf group.${p};
       kind = "core";
       inherit (axis) category;
-      inherit (group.${p}) description homepage;
+      inherit (group.${p}) description homepage tier;
       icon = "icons/${group.${p}.icon}.svg";
       guide = "choices.html#${axis.anchor}";
       settings = null;
@@ -160,6 +163,8 @@ let
         icon = "icons/${svc.icon}.svg";
         guide = "platform-services.html";
         settings = null;
+        # Not swappable at all (never a `providers/`-style axis): no tier.
+        tier = null;
         enable = "${svc.switch} = true;";
         alternatives = [ ];
         note = svc.switchNote or null;

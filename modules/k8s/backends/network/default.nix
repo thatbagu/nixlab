@@ -1,6 +1,9 @@
 # nixlab's network stacks (vars.nix network.stack). Each one provides the same
 # interface, so k3s and the services ask the selected stack:
 #   name        what it's called in messages
+#   tier        "core" (network.stack's default; exactly one) or "standard"
+#               (docs/catalog-entries.md, "Core provider tiers"). New stacks
+#               default to "standard"
 #   k3sDisable  layers -> bundled k3s components it replaces
 #   k3sFlags    more flags for the k3s servers
 #   bootstrap   the app the master installs before anything else (the pod
@@ -44,6 +47,7 @@ rec {
   ) stackNames;
   interface = [
     "name"
+    "tier"
     "k3sDisable"
     "k3sFlags"
     "bootstrap"

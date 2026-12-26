@@ -1,0 +1,18 @@
+kind: New
+body: |-
+  **Moving a native app between nodes carries its data** (docs/catalog-
+  entries-switching.md, "Moving a native app between nodes"): change
+  `apps.<name>.node` (or your `nixlab.app`'s `node`) and push, and the
+  same handover (modules/apps/handover) that moves an app's data between
+  native and Kubernetes now moves it between two native nodes too, with
+  no Kubernetes needed at all - the node it leaves retires its data (a
+  final snapshot, the marker) once the app has stopped there, and the
+  node it reaches takes it over before starting the app, with the same
+  marker and conflict rules, and the same `nixlab status` visibility. If
+  the old node is down, the new one refuses to start empty (it waits,
+  then holds) rather than take over with no data: bring the old node
+  back, or restore the app's latest backup yourself
+  (docs/backups.md#restoring-one-app). Works with no Kubernetes in the
+  lab at all (docs/without-kubernetes.md, "Moving an app between
+  machines"); generic for every catalog entry with native volumes and
+  per-app backups, no app-specific cases.
