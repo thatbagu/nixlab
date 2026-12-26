@@ -157,7 +157,7 @@ let
         details = "The newest dump by default; stops the apps reading its Secret meanwhile. Restore its <name>-dumps volume first for an older one.";
       }
     ]
-    ++ optional derived.layers.longhorn {
+    ++ optional derived.layers.storage {
       name = "longhorn-reset-node";
       package = import ../longhorn-tools.nix { inherit pkgs; };
       usage = "nixlab longhorn-reset-node <node> [--yes]";
@@ -171,7 +171,7 @@ let
       about = "Restore the control plane from an off-site etcd snapshot";
       details = "The newest by default; replaces every Kubernetes object (not the volumes' data). k3s stops meanwhile (docs/backups.md).";
     }
-    ++ optional (derived.layers.longhorn && derived.backups.enable) {
+    ++ optional (derived.layers.storage && derived.backups.enable) {
       name = "longhorn-prune-backups";
       package = import ../longhorn-prune.nix { inherit pkgs; };
       usage = "nixlab longhorn-prune-backups [--older-than <days>] [--yes]";

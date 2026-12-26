@@ -1,9 +1,0 @@
-kind: Under the hood
-body: |-
-  **Impermanence's persistence lists are order-independent now**: `nixlab.
-  persist.directories`/`.files`, keyed by path (step C2's shape, already
-  used for `nixlab.backupVolumes`), replace the plain lists several modules
-  appended to, so moving one of them between files no longer reorders
-  `environment.persistence."/persist"` (and the derivations that read it)
-  along with it. A prerequisite for moving VPN, monitoring and native apps
-  out of `modules/nixos/native/` (docs/architecture-direction.md, step E).

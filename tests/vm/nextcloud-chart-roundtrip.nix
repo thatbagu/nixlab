@@ -2,7 +2,7 @@
 # and its chart (apps.nextcloud.kubernetesSide = "chart"), both ways, with
 # its data (modules/apps/handover; Nextcloud's own conversion and hooks:
 # catalog/nextcloud.nix handover), on a one-node lab with per-app backups
-# to S3 (MinIO on a second machine: s3.nix), without GitOps: each switch is
+# to S3 (an S3 target on a second machine: s3.nix), without GitOps: each switch is
 # what deploying the edited vars.nix does. Checks that:
 # - natively, Nextcloud runs from its NixOS module with a file put over
 #   WebDAV, a second account made with occ, the admin login (its

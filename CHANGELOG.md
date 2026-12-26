@@ -4,6 +4,504 @@ Every nixlab release, newest first. Each one ends with **Upgrading**: what to do
 
 Releases before 0.31.1 were numbered 1.x; they were renumbered to 0.x on the same commits.
 
+## v0.41.0: Fresh nixpkgs, import data and native sign-on
+
+*Released 2026-12-26.*
+
+### Upgrading
+- **nixlab moved to the nixlab-sh organization: github.com/nixlab-sh/nixlab.**
+Old github.com/thatbagu/nixlab URLs, clones and flake inputs redirect, so
+nothing breaks; new labs' template, the quick start, the Renovate preset
+(`local>nixlab-sh/nixlab//renovate/default.json5`) and the docs use the
+new path. Optionally update your lab's `flake.nix` input to
+`github:nixlab-sh/nixlab/<version>` and its `renovate.json5` preset; the
+binary cache (thatbagu0nixlab.cachix.org) keeps its name.
+- **nixpkgs moved forward seven months** (2026-05 to nixos-unstable,
+systemd 260.1 to 262.2, k3s 1.35.4+k3s1 to 1.36.7+k3s1, Forgejo 15.0.1
+to 17.0.5, Vaultwarden 1.36.0 to 1.38.0), following every renamed,
+removed and changed-default option nixpkgs carried along (`journald`'s
+`extraConfig`, Nextcloud's admin account, Avahi's `publish` options,
+and nixpkgs dropping `minio`/`minio-client` outright, which only this
+repo's own tests and `nix run .#try` used). Technitium DNS Server's
+image moves along with it too (PR #554, folded in here): native and
+the image both now run 15.6.2, so `dns.provider = "technitium"` stays
+the same version either way `kubernetes.enable` is set.
+
+### New
+- **`nixlab import data <app> <source>`** (PLAN.md Phase M2): brings an
+app's existing data in, reading only the catalog's import contract
+(`lib/catalog/import.nix`, previous release): no app is ever special-
+cased outside `catalog/*.nix`. `<source>`: a folder (local, or
+`user@host:/path` over SSH), a Docker named volume
+(`docker:<volume>[@host]`), an archive (`.tar`, `.tar.gz`, `.tar.zst`,
+`.zip`) or a restic snapshot (`--restic-repo`/`--restic-snapshot`).
+`--image <name>` says which of the entry's recognized images it's laid
+out like (default: its own pinned image, or, with more than one,
+whichever one's paths are the only ones found there). Its declared
+volumes are copied in wherever the app runs now - natively (stopped,
+each volume replaced and given back its owner, then started) or on
+Kubernetes (scaled to 0, each claim filled through a short-lived helper
+pod, then scaled back up) - respecting the entry's `after` hook; a
+database goes through the entry's existing load path (`--db-dump
+<file>`; refused clearly when the entry has none). Compares the
+source's version against nixlab's pinned one when the contract's
+`versionCommand` can read it: warns on a downgrade, refuses a major one
+unless `--force`. Dry run by default (prints each volume's source,
+target, size and owner, and the database and after steps); `--apply`
+does it. `docs/importing-data.md` is now this command's guide, with the
+manual copy kept as a fallback.
+- **Every catalog entry has an import section** (`import`, mostly derived:
+docs/catalog-entries-writing.md, "The import section"): the images
+nixlab recognizes (its own pin, then an entry's declared `alternatives`,
+e.g. linuxserver.io's or hotio's, researched per app), where each one's
+data maps onto the entry's own `volumes`, its database (a plain file,
+`"sqlite"`, or a server needing its existing load path, `"postgres"`)
+and an optional `after` step, run once imported data is in place (same
+shape as a handover hook). The contract requires it of every entry,
+whichever tier (`lib/catalog/import.nix`'s `importErrors`), and generates
+each app's own "Moving your data in" section on its page
+(`catalog/_apps-page.nix`); `docs/importing-data.md` links to it.
+Forgejo, Jellyfin, Nextcloud, Signal Proxy, Telegram Proxy, Uptime Kuma,
+Vaultwarden, Immich, Home Assistant, Navidrome and Audiobookshelf all
+have one now. A generated VM test (`tests/generate/catalog-import.nix`)
+lays a fixture out at a recognized image's own path, imports it into the
+entry's own volume, and starts the app on it: run for two entries so far
+(Vaultwarden, with a database; Navidrome, without) - the rest are a
+follow-up. No importer CLI yet (`nixlab import data`, planned next): only
+the contract, its checks, its docs and its test.
+- **Catalog apps' single sign-on works natively, with Authelia**
+(`sso.provider = "authelia"`, PLAN 2g.A1): a provider whose
+`capabilities.native` is true accepts a native catalog app's OIDC
+client, registered and wired the same way as on Kubernetes
+(`app.sso = { issuer; clientId; secretFile; caFile; }`), its secret
+delivered through the same `secrets/k8s/` sops file, never the Nix
+store. Dex (Kubernetes only) still refuses a native app's
+`apps.<name>.sso = true`, now naming itself in the message instead of
+being hardcoded there.
+
+### Breaking
+- **The VPN and monitoring are nixlab's next features on one top-level
+evaluation** (the architecture rewrite's step E,
+docs/architecture-direction.md, copying DNS's pilot): their folders
+(`modules/core/vpn/`, `modules/core/monitoring/`) now contribute their
+native NixOS module - WireGuard (moved in from
+`modules/nixos/native/vpn/` to `modules/core/vpn/wireguard/`) and
+Prometheus/Alertmanager/node-exporter (moved in from
+`modules/nixos/native/monitoring/` to
+`modules/core/monitoring/prometheus/`) - and `vars.nix`'s own settings,
+from one place. Along with it, a clean rename (no migration: no user
+labs yet):
+  - **`wireguardIp` is now `vpn.address`.**
+`vpn.node`, `vpn.subnet`, `vpn.groups`, `wireguardUsers` and every
+`monitoring.*` setting keep their names. No rendered manifest or NixOS
+system changes: only the setting's name and where the native modules'
+code lives.
+- **Storage's settings are named by what they do, not by their only
+backend** (`modules/core/storage/options.nix`, the rename
+`longhorn.*` was left waiting for: docs/architecture-direction.md,
+"DNS: the pilot"). A clean rename, no migration (no user labs yet):
+  - **`longhorn.enable` is now `storage.enable`.**
+  - **`longhorn.autoUpdate` is now `storage.longhorn.autoUpdate`** and
+    **`longhorn.ui` is now `storage.longhorn.ui`** (and its
+  `storage.longhorn.ui.*` settings): both are genuinely Longhorn's own
+  (its gated chart updates, its own web UI), so they stay under
+  `storage.longhorn.*`. Longhorn itself, the Kubernetes component, is
+  still called Longhorn everywhere else.
+
+### Docs
+- **The Apps page lists the app catalog first, then the built-in parts, and
+every built-in card has a real, copyable vars.nix line** (e.g.
+`dns.provider = "pihole";`, `storage.enable = true;`) like the apps',
+with its alternatives or condition underneath, instead of a sentence with
+code in it. **The docs menu's "Moving to nixlab" part lists its guides
+directly** (an Overview page plus one entry per guide), not as a second
+"Moving to nixlab" level inside it.
+- **The landing page's `vars.nix` example gains a third popular app
+(Immich) and single sign-on** (`sso.provider = "authelia";`), each with a
+short comment a Docker user gets at a glance. A new unit test
+(`tests/unit/landing-example.nix`) extracts the example straight from
+`docs/site/index.html` and types it through nixlab's real settings
+evaluation, so a renamed, misspelled or refused setting fails CI instead
+of only a visitor's first run.
+
+### Under the hood
+- **The changelog-fragment check skips Renovate's and the Release workflow's
+pull requests:** a dependency bump carries no fragment of its own, and a
+release pull request batches the fragments away, so the check failed on
+every one of them.
+- **`nixlab import data`'s two untested paths now have end-to-end VM
+coverage** (`tests/vm/catalog-import-cli-db.nix`, `tests/vm/catalog-
+import-cli-kubernetes.nix`, the real CLI driven through the same SSH-
+loopback stub as `tests/vm/catalog-import-cli.nix`): a database app
+natively, through its entry's own handover load path (Nextcloud, via
+`--db-dump`: a user made through its own `occ`, only in the fixture's
+dump, signs in again once imported - the only catalog entry with a
+database load path today), and a file-only app on Kubernetes (scaled to
+0, a helper pod clears and fills its claim, scaled back up). The
+Kubernetes apply's own helper pod image is now also `NIXLAB_IMPORT_
+HELPER_IMAGE`-overridable, for a VM test with no internet to pull it by
+digest.
+- **A pin-only pull request (a Renovate chart or release bump) now runs only
+the VM tests that use that pin, not the whole matrix.** `pins/` stopped
+being an unconditionally global source for `.github/workflows/ci.yml`'s
+narrowing (`lib/tests/affected.nix`'s `isFullRun`): a change confined to
+`pins/default.nix` and `pins/lock.json` is placed by the pin names
+`pins/lock.json`'s own diff names (cheap: no extra `nix eval`), the same
+way `lib.testIndex`'s own `pins` field already let `nix run .#check --
+affected` place it. An image-only bump (`pins/lock.json` keys those by
+digest, not by name) or any other pin that isn't every one a definition
+already owns still runs everything, the same safe default as before.
+- **A pull request's changie fragment no longer runs the whole VM suite:**
+`.changes/` counts as non-code, like `docs/`, both for skipping the VM
+tests on a docs-only pull request and for narrowing them on a code one.
+Since changie landed, every pull request's fragment (in no test's sources)
+had made CI run all ~75 VM jobs, even for a two-file website change.
+- **Backups and storage move onto one top-level evaluation** (the
+architecture rewrite's step E, docs/architecture-direction.md): their
+settings now live in their own folders, `modules/core/backups/options.nix`
+(`backups.*`) and `modules/core/storage/options.nix` (`longhorn.*`),
+imported by `modules/vars/options.nix` with one line each instead of
+being declared there directly. No rename, and no rendered manifest or
+NixOS system changes: only where the settings' declarations live.
+- **The catalog import contract's generated VM test now runs for every
+entry with data to import** (`tests/generate/catalog-import.nix`,
+`tests/vm/`): Forgejo, Jellyfin, Uptime Kuma, Audiobookshelf, Home
+Assistant, Nextcloud and Immich join Vaultwarden's and Navidrome's
+(`catalog-import-contract.yaml`'s follow-up, PLAN.md Phase M1b). Each
+lays a fixture out at its own recognized image's path, imports it into
+its native volume, and starts the app on it: for Nextcloud and Immich,
+their files only (their PostgreSQL stays in a volume of its own, carried
+its own way, `meta.dbRestore`). Signal Proxy and Telegram Proxy have no
+volumes at all, so neither gets one. The generator now also sizes its
+VM's memory and cores from an entry's own `tests.resources` (the same
+convention `tests/generate/catalog.nix`'s own bucketing reads), instead
+of a flat default, so Nextcloud's, Immich's and Home Assistant's own
+heavier VM comes up without widening a timeout.
+
+### Fixes
+- **`nixlab import data --db-dump` copied the dump under its own given
+file name, not the name its load path actually reads** (`nixlab-
+import-cli-db`'s new end-to-end coverage): an app's entry declares a
+dumps directory (`meta.dbRestore.dumps`), but its restore unit always
+loads one exact file in it (Nextcloud's `nextcloud-restore`, for
+example, only ever reads `nextcloud.dump`); a `--db-dump` whose own
+file wasn't named that landed next to it, unseen, so only the `restore`
+request file was touched and nothing loaded. Every entry with a
+database load path now also declares `meta.dbRestore.dumpFile` (the
+exact name, required by `importErrors`), and the CLI copies the dump
+there, natively and on Kubernetes, instead of keeping the source file's
+own name.
+- **`nixlab import data --apply` never ran an entry's `after` hook**
+(`nixlab-import-cli-db`'s new end-to-end coverage): it was parsed from
+the contract and shown in the dry run, but nothing ever invoked it once
+the app was back up, so Nextcloud's own `occ maintenance:mode --off &&
+... files:scan --all && ...` (docs/importing-data.md: "the entry's own
+`after` step... runs once it's back up") silently never ran. It's now
+run, best-effort, after the app comes back up, natively and on
+Kubernetes (through its own pod).
+- **Jellyfin's import mapping for LinuxServer's and hotio's images was
+wrong** (`catalog/jellyfin.nix`): both set `JELLYFIN_DATA_DIR` one level
+deeper than their own `/config`, at `/config/data` (their transcoding
+cache at `/config/cache`), not `/config` itself the way the official
+image does - importing from either would have landed Jellyfin's own
+library and user database nowhere it looks, starting fresh instead of
+with the real data. Caught researching every alternative image's own
+layout for the import contract's generated VM test
+(`tests/generate/catalog-import.nix`), before any release shipped it.
+
+## v0.40.0: Try it in a VM, catalog tiers and moving guides
+
+*Released 2026-12-25.*
+
+### New
+- **Signed release artifacts: every release's `nixlab.sh` and installer
+images (`nixlab-installer-<system>.iso`) carry a GitHub build provenance
+attestation**, proving they were built by this repository's own Release
+workflow from the tagged commit. Verify a download with
+`sha256sum -c nixlab.sh.sha256` and
+`gh attestation verify nixlab.sh -R thatbagu/nixlab` (docs/getting-started.md,
+Verifying the download).
+- **Audiobookshelf in the catalog** (`apps.audiobookshelf.enable = true`): your
+audiobook and podcast server, natively (nixpkgs' module) or on Kubernetes
+(its official image directly: no maintained Helm chart exists). Its root
+account is made at its first start; with single sign-on, its own OpenID
+Connect login is wired up through its auth settings API.
+- **Every catalog entry now has a tier, `meta.tier`: "popular" (full runtime
+switching - native and Kubernetes, carrying its data, parity) or "standard"
+(one recommended form, no switching required).** Today's apps with full
+switching already (Forgejo, Jellyfin, Nextcloud, Uptime Kuma, Vaultwarden,
+Immich, Home Assistant, Navidrome, Audiobookshelf) are popular; the two
+platform-routed proxies (Signal Proxy, Telegram Proxy, one form each) are
+standard. The checks each tier needs are derived from the entry's own data,
+not a list of app names, so a new entry can't call itself popular without
+earning it. Your own entries (`extraCatalog`) default to "standard", and so
+does `nix run .#new`'s scaffold; promoting one to popular is a maintainer's
+call once it meets the checks and there's demand for it
+(docs/catalog-entries.md, "Catalog tiers"). The Apps page gets a Tier
+facet, and both the catalog page and each app's own page show it.
+- **`sh nixlab.sh try`: a whole lab, no hardware, no GitHub, no disk wipe.**
+Boots a preset demo lab as a local VM (`vars.nix`: profile `single`,
+Kubernetes on, a couple of catalog apps, a throwaway age key and fixture
+secrets), with GitOps reading a local git repository served to it
+instead of GitHub and per-app backups to a local S3, based on
+`nix run .#vm` and the VM test labs. Checks for KVM first (Linux) or
+[nested virtualization](https://lima-vm.io) (macOS, inside `nixlab.sh`'s
+own Lima VM: macOS 15+ on an Apple M3 or newer chip), and says plainly
+when neither is there (a downloadable demo image for that case is
+planned, not out yet). Then runs a small tour (`tools/try/tour.py`,
+chapters as data, resumable): chapter 1, one line adds an app (edit
+`vars.nix`, push, HTTPS a minute later), and chapter 3, the runtime
+switch, with data (move an app between Kubernetes and native, its data
+carried along, waiting for the same handover signal a real lab would) --
+every command the tour shows is the one a real lab uses. A VM test
+(`tests/vm/try-demo.nix`) runs the same tour, scripted, through both
+chapters in CI. Docs: [Try it](docs/getting-started.md#try-it), linked
+from the top of Getting Started.
+- **`sh nixlab.sh try`'s tour gets chapter 4, "restore from a backup", and
+chapter 5, "typed config catches a typo".** Chapter 4 writes something to
+Vaultwarden (native by chapter 3), backs it up with its own per-app
+backup unit, deletes the data, and restores it -- the same backup and
+restore a real lab's `nixlab backup`/`nixlab restore` trigger. Chapter 5
+needs no VM state: a misspelled app name's real error (the same one
+`nix flake check` -- what CI runs before a push can reach the machine --
+throws, naming the closest match) is caught, and corrected, before
+anything builds. Both run scripted in CI (`tests/vm/try-demo.nix`), in
+order after chapters 1-3. Docs: [Try it](docs/getting-started.md#try-it)
+and the [website](docs/site/index.html) now list all five chapters.
+- **`sh nixlab.sh try`'s tour gets chapter 2, "nothing drifts".** Delete
+Vaultwarden's Deployment and `/etc/hostname` by hand, without touching
+`vars.nix`: Argo CD's self-heal puts the Deployment back on its own, and a
+real reboot proves the machine rebuilds `/etc` from the declared config too
+-- the app's data, on its volume, kept throughout. Runs between chapters 1
+and 3 (the fastest order: only this chapter needs a real reboot), scripted
+the same way in CI (`tests/vm/try-demo.nix`). The demo's domain is now
+`nixlab.test`, not `nixlab.try` (RFC 6761 reserves `.test` for exactly
+this), derived from `demo/vars.nix` everywhere else. Docs: [Try it](
+docs/getting-started.md#try-it) now lists all three chapters as ready, and
+the [website](docs/site/index.html) leads with `sh nixlab.sh try` next to
+Quick start.
+
+### Breaking
+- **DNS is nixlab's first feature on one top-level evaluation** (the
+architecture rewrite's step D, docs/architecture-direction.md): its
+folder (`modules/core/dns/`) now contributes everything DNS needs - the
+NixOS modules, the nixidy modules, `vars.nix`'s own settings and its
+records - from one place, instead of each evaluation re-deriving its own
+list of DNS providers. Along with it, a clean rename (no migration: no
+user labs yet):
+  - **`pihole.enable` is now `dns.enable`.**
+  - **`pihole.node` is now `dns.node`.**
+  - **`piholeIp` is now `dns.address`.**
+`dns.provider` and `dns.dnssec` keep their names; the Pi-hole, Blocky,
+AdGuard Home and Technitium providers themselves are unchanged.
+`wireguardIp` keeps its name (a later release moves it; `nginxIp` moves
+in this release, below). No rendered manifest or NixOS system changes: only the settings'
+names and where DNS's own code lives.
+- **The gateway is nixlab's second feature on one top-level evaluation**
+(the architecture rewrite's step E, docs/architecture-direction.md,
+copying DNS's pilot): its folder (`modules/core/gateway/`) now
+contributes everything the gateway needs - the native Caddy gateway
+(moved in from `modules/nixos/native/gateway/`), `vars.nix`'s own
+settings and its Traefik/Cilium providers - from one place. Along with
+it, a clean rename (no migration: no user labs yet):
+  - **`nginxIp` is now `gateway.address`.**
+  - **`ingress.implementation` is now `gateway.implementation`.**
+`gateway.node` and `ingress.enable` keep their names; `lanGatewayIp` and
+Traefik and Cilium themselves are unchanged. No rendered manifest or
+NixOS system changes: only the settings' names and where the native
+gateway's code lives.
+
+### Docs
+- **A step-by-step guide for moving from Docker Compose** (`docs/coming-from-docker-compose.md`):
+taking stock of your services, mapping each to the catalog or `nixlab.composeApp`,
+moving secrets and data, and a worked example, linked from
+[Moving to nixlab](https://nixlab.sh/docs/moving-to-nixlab.html).
+- **Glossary: nixidy, comin, Colmena, rendered branch, pod, Deployment and
+namespace**, linked at their first use in `docs/architecture.md` and
+`docs/how-it-works.md`. **Historical per-version upgrade steps move to
+their own page** (`docs/upgrade-notes.md`, newest first); `docs/updates-basics.md`
+stays the calm overview and links it. **The About page and the landing
+page invite you to join Discussions and the Showcase**, in an "everything
+starts somewhere" spirit, alongside the honest one-maintainer note.
+- **The landing page leads with the essentials:** the slogan, one line, the
+config and two buttons (Get started, Try it in a VM), then the cards;
+the two ways to run are two cards instead of a paragraph, and Try it /
+Quick start are a command and a line each. **About's facts line up:**
+six boxed status tiles of equal height, then the generated numbers
+(latest release, last commit, releases, contributors) as one row.
+- **Step-by-step guides for moving from app platforms, Kubernetes and Synology**
+(`docs/coming-from-app-platforms.md` for CasaOS, Umbrel, YunoHost and
+Runtipi; `docs/coming-from-kubernetes.md` for k3s/Kubernetes with Helm,
+Flux or Argo CD; `docs/coming-from-synology.md` for Container Manager):
+each platform's own take-stock commands, its app IDs or charts mapped to
+the catalog or `nixlab.composeApp`/`nixlab.chartApp`, moving data from its
+own paths (per-app data folders, a PersistentVolumeClaim, or a shared
+folder), YunoHost's own backup archives and Kubernetes' PVC copy/Longhorn
+or Velero backups as sources, and not running two GitOps controllers on
+one cluster; linked from
+[Moving to nixlab](https://nixlab.sh/docs/moving-to-nixlab.html).
+- **Step-by-step guides for moving from Unraid, TrueNAS SCALE and Proxmox**
+(`docs/coming-from-unraid.md`, `docs/coming-from-truenas.md`,
+`docs/coming-from-proxmox.md`): taking stock with each platform's own
+commands, mapping each app to the catalog or `nixlab.composeApp`, moving
+its data from that platform's own paths (Unraid's `appdata/<app>`,
+TrueNAS's `ix-apps` datasets, a Proxmox LXC/VM's `pct pull`/`pct mount` or
+a `vzdump` backup), using an existing NAS share or ZFS snapshots as a
+safety net, and running nixlab itself as a Proxmox VM during the move;
+linked from
+[Moving to nixlab](https://nixlab.sh/docs/moving-to-nixlab.html).
+
+### Under the hood
+- **GitOps and the network stacks are nixlab's third and fourth features on
+one top-level evaluation** (the architecture rewrite's step E,
+docs/architecture-direction.md, copying DNS's and SSO's pilots, steps D
+and E): `modules/k8s/backends/gitops/` and `.../network/` now each
+expose their own nixidy modules (`kubernetesModules`) and declare their
+own `vars.nix` settings (`gitops/options.nix`, `network/options.nix`),
+instead of `modules/k8s/nixidy.nix` re-deriving the same two listings and
+`modules/vars/options.nix` declaring `gitops.*` and `network.*` itself.
+No settings renamed (`gitops.enable`, `gitops.engine`, `gitops.ui` and
+`network.stack` keep their names). Along with it, the enum gap DNS and
+SSO left open is closed: `dns.provider`, `sso.provider`, `gitops.engine`
+and `network.stack`'s enums, and the checks that refuse another
+provider's or engine's settings, now read `nixlab.core` directly instead
+of the second loader kept only for docs generation. No rendered manifest
+or NixOS system changes: only where these four aspects' own code and
+settings live, and which internal object their enums and checks read.
+- **`drv-proof` no longer fails every pure-move pull request on
+`changelog-merge`:** that check reads `.changes/`, which each pull
+request's own changie fragment changes, so it's now marked whole-tree
+(`testLib.markWholeTree`) like the other checks that read the repository's
+tree, and `tests/unit/drv-proof-allowlist.nix` proves it stays that way.
+- **CHANGELOG.md's tooling is now changie** (https://changie.dev): a pull
+request adds a fragment to `.changes/unreleased/` (`changie new`, or by
+hand; see CONTRIBUTING.md) instead of editing CHANGELOG.md's Unreleased
+section, which is gone. The release workflow's `prepare` step batches
+them into the next version (`changie batch`, then `changie merge`) and
+regenerates CHANGELOG.md; its history down to v0.39.0 is imported once
+(`.changes/v0.39.0.md`), so `changie merge` reproduces today's file byte
+for byte (`tests/unit/changelog.nix`'s `changelog-merge` check keeps it
+that way). A pull request that changes code without a fragment fails CI
+(`changelog-fragment`), unless labelled `no-changelog`. `nix run .#new`
+writes a new catalog app's or platform service's fragment for you.
+- **`nixlab.backupVolumes` (per-app backups) is now keyed by
+`"<namespace>/<claim>"` instead of an order-sensitive list**: the same
+volume declared by more than one module (architecture rewrite step C2) now
+merges into one `ReplicationSource` when the declarations agree, and is
+refused, naming both definitions, when they don't, instead of silently
+producing a duplicate `ReplicationSource`. `lib/apps/{web-app,chart-app,database}.nix`
+write it, `modules/k8s/platform/core/{app-backups,secrets}.nix` and
+`lib/build/apps-data.nix` read it (`nixlab.backupVolumesResolved` stays a
+plain list for them). No change to `vars.nix`.
+- **Impermanence's persistence lists are order-independent now**: `nixlab.
+persist.directories`/`.files`, keyed by path (step C2's shape, already
+used for `nixlab.backupVolumes`), replace the plain lists several modules
+appended to, so moving one of them between files no longer reorders
+`environment.persistence."/persist"` (and the derivations that read it)
+along with it. A prerequisite for moving VPN, monitoring and native apps
+out of `modules/nixos/native/` (docs/architecture-direction.md, step E).
+- **The generic catalog VM test now covers every catalog entry, Immich and
+Home Assistant (its Kubernetes side too, for the first time) among them:
+no entry needs `tests.vmGeneric = false` anymore.** Its packer now sizes
+a bucket's VM from what each entry actually declares needing (a new
+`tests.resources = { memoryMi; cores; }`, with defaults) instead of its
+volumes' sizes (disk, not memory: Immich's own, ~120Gi, sized its VM's
+memory, not its disk), those volumes now only informing the bucket's own
+(sparse) disk size, itself capped (`diskCapacityMi`: Immich's declared
+library size, a setting for real use and not a test budget, otherwise
+sized its bucket's disk past what formatting it for real leaves a
+runner); an entry whose declared need is over half a bucket's capacity,
+or that sets `tests.isolated = true` (Home Assistant: its startup cost,
+not its steady memory, once starved a co-tenant's health check), always
+gets a bucket of its own. It also preloads every packed entry's own image
+now (`tests/vm/preloads.nix`'s `vm-catalog-home-assistant`), not only
+entries with a dedicated VM test of their own; and Home Assistant's own
+config-writing init container now removes `configuration.yaml` before
+writing it fresh (found switching it to Kubernetes for the first time:
+natively it's a symlink, carried over as a now-dangling one by the
+takeover, which writing through fails to resolve).
+- **`drv-proof` no longer fails a pure move for adding a check:** a check
+only in the head side is a new test, which a pure move may add; a check
+that disappeared (only in base) still fails it.
+- **`modules/nixos/base/node.nix`'s and `modules/k8s/nixidy.nix`'s last
+hand-kept import lists are now derived from the directory tree**
+(`lib.modulesIn`, the way DNS/SSO providers' own deployments already
+are: architecture-direction.md step B): a native-runtime feature
+(`modules/nixos/native/`), a platform service (`modules/k8s/platform/
+core/`) or a built-in app (`modules/k8s/apps/`) is picked up by dropping
+its file in the folder, not by editing an import list. No behavior
+change.
+- **CI's tools now come from nixlab's own pinned nixpkgs** (`nix run
+--inputs-from . nixpkgs#…`) instead of the flake registry's floating
+nixpkgs-unstable: a new upstream package that doesn't build (renovate
+45.39.3 on 2026-12-25) can no longer turn every pull request's lint red,
+and lint, drv-proof's nix-diff, the release's changie and the website
+build use the same tool versions as `nix flake check`.
+- **Single sign-on is nixlab's second feature on one top-level evaluation**
+(the architecture rewrite's step E, docs/architecture-direction.md,
+copying DNS's pilot, step D): `modules/core/sso/` now exposes its own
+NixOS modules (`nixosModules`) and declares its own `vars.nix` settings
+(`modules/core/sso/options.nix`), instead of `modules/nixos/base/node.nix`
+re-deriving the same `providers/` listing and `modules/vars/options.nix`
+declaring `sso.*` itself. No settings renamed (`sso.enable`,
+`sso.provider`, `sso.clients` keep their names) and no rendered manifest
+or NixOS system changes: only where single sign-on's own code and
+settings live.
+- **The About page's scale facts (the latest release and its date, the last
+commit, how many releases, how many contributors) are now generated at
+site build time** (`tools/ci/build-site.sh`, from this checkout's own git
+history), instead of hand-written numbers that could drift.
+
+### Fixes
+- **Every catalog entry's and platform service's digest-pinned image now
+pulls `IfNotPresent`, not just Audiobookshelf's.** A digest never moves,
+so pulling it again never changes anything, but Kubernetes' own default
+`imagePullPolicy` for a floating tag like `:latest` (or no tag at all) is
+`Always`: an airgapped VM test, or an offline lab, kept hitting
+`ImagePullBackOff` on an image it already had. #515 only fixed
+Audiobookshelf's own curl-jq sidecar; Immich's chart "ops" sidecar (and
+any other image pinned the same way) had the same gap. Fixed once, where
+nixlab pins a container's image by digest (`lib/images.nix`
+`pinChartImages`, run on every app's objects), for every container that
+ends up with a digest, unless it already set its own policy - so the
+same hand-set workarounds in `adguard`, `blocky`, `technitium` and
+`wireguard` were redundant and are gone too.
+- **A NixOS image on Kubernetes (`apps.<name>.nixosImage`) can now run a
+unit with a non-root `User=` and common hardening settings**
+(`ProtectHostname`, `RestrictNamespaces`, `PrivateDevices`, ...: nixpkgs'
+own presets, most of them): its pod now also gets `CAP_SYS_ADMIN`
+(`modules/apps/catalog.nix`'s `fallbackImage`), which systemd needs just
+to keep running once it drops root, not to set up anything real (found
+running Immich this way, the first such entry any test has ever put
+through a runtime switch: every one of its units failed to start,
+"Failed to keep CAP_SYS_ADMIN", in a crash loop). The pod now runs in its
+own user namespace too (`spec.hostUsers = false`: Kubernetes user
+namespaces, beta and on by default since 1.33), so that capability is
+only ever real inside it, mapped to an unprivileged range on the node -
+never the node's own root.
+- **Immich's library (`var-lib-immich`) now mounts at the NixOS image's own
+path (`/var/lib/immich`), not always at `/data` (its chart's own path,
+carried over for every Kubernetes form by mistake)**: on Kubernetes by
+default (a NixOS image), its data was restored into the right claim but
+the pod mounted it where nothing read it, leaving `/var/lib/immich` an
+empty, fresh directory every start - found switching it to Kubernetes for
+the first time: its own startup check caught the mismatch (a folder
+missing its mount marker) and refused to start, forever (the check never
+retries writing one once its database, correctly restored, already says
+it's there).
+- **Immich's library and Home Assistant's config now reach their restored
+owner, not root's.** Switching either to Kubernetes for the first time
+left its data owned by whoever ran the takeover, not the app: Immich's
+server couldn't read back its own marker files under it (`EACCES`,
+pinning `services.immich.user`'s uid, `catalog/immich.nix`, so its
+volume's `owner.kubernetes` can name it; nixpkgs leaves it dynamically
+allocated, fine on a real host but not a NixOS image rebuilt fresh every
+time), and Home Assistant's (root, every capability dropped, so even root
+needs to actually own `/config`) couldn't open its own run lock
+(`.ha_run.lock`) on its first start. Every volume that declares an owner
+was always meant to come back to it
+(`modules/apps/handover/volumes.nix`); these two just never had one.
+
 ## v0.39.0: Immich, Home Assistant, Navidrome and Authelia
 
 *Released 2026-12-24.*

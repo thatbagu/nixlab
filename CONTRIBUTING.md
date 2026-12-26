@@ -13,7 +13,7 @@ nix flake show         # should print the nixlab outputs without errors
 Clone the repo and you're ready:
 
 ```bash
-git clone https://github.com/thatbagu/nixlab
+git clone https://github.com/nixlab-sh/nixlab
 cd nixlab
 ```
 
@@ -21,7 +21,7 @@ There are no extra dev dependencies. The flake itself pulls everything in.
 
 ## What to work on
 
-Issues labeled [good first issue](https://github.com/thatbagu/nixlab/labels/good%20first%20issue) are small and self-contained. Other good first contributions:
+Issues labeled [good first issue](https://github.com/nixlab-sh/nixlab/labels/good%20first%20issue) are small and self-contained. Other good first contributions:
 
 - **New apps** - drop a module into `apps/` (`nix run .#new-app` scaffolds one; see `docs/adding-charts.md`). Platform services go under `modules/k8s/platform/` and are imported in `modules/k8s/nixidy.nix`. Check the render with `nix run .#render`.
 - **Start with `nix run .#new`** - `nix run .#new -- catalog-app <name>` or `nix run .#new -- platform-service <name>` writes the skeleton with everything it needs (its pin's stub, its switch, its changie fragment, its test hookup); the build refuses it, naming each `# TODO(new):` line left, until you've filled them in. Then `nix run .#fix`.
@@ -60,7 +60,7 @@ Changed a pin, a catalog entry, `vars.nix`'s options, the alert rules or anythin
 
 [Developing nixlab](https://nixlab.sh/docs/developing.html) walks through the code in more detail.
 
-nixlab is a library flake; homelabs use it as an input (`nix flake init -t github:thatbagu/nixlab`).
+nixlab is a library flake; homelabs use it as an input (`nix flake init -t github:nixlab-sh/nixlab`).
 
 | Path | |
 |---|---|

@@ -49,6 +49,10 @@ Same as [Coming From Docker Compose: Proxy and DNS](./coming-from-docker-compose
 
 You don't need separate hardware to try this: run nixlab as a VM on the same Proxmox box, alongside your existing LXCs and VMs, until you've moved everything over. Proxmox boots UEFI, which nixlab needs - turn on **OVMF (UEFI)** as the VM's BIOS (not the default SeaBIOS) when creating it, per [Before you install](./getting-started.md#before-you-install), and give it its own virtual disk, since that's the one nixlab erases. Once it's up, [On a hypervisor](./how-it-works.md#on-a-hypervisor) covers the rest - turning on the guest agent so Proxmox can shut it down cleanly, and that this is a fine way to run nixlab long term, not just during the move.
 
+**Sizing the VM:** starting points, not hard limits - give it more once your apps are running. Without Kubernetes, nixlab's own VM test (`tests/vm/no-kubernetes.nix`) runs a full single machine (Caddy, Pi-hole, the VPN, monitoring and a native app) on 2 vCPUs and 2 GB of RAM. With Kubernetes on one machine, the platform alone measures about 1.3 GB of RAM in nixlab's single-node VM test ([One Machine](./single-node.md)) - 4 GB is comfortable, 8 GB is plenty once apps are added; nixlab's own catalog VM tests (e.g. `tests/vm/catalog-vaultwarden.nix`) run that case on 4 vCPUs, 4 GB of RAM and an 8 GB disk. Either way, give it its own virtual disk sized for your apps' data, not just the OS.
+
+**Backups:** PBS backs up the whole VM; nixlab's own per-app backups back up each app's data separately, to restic/S3 - see [Backups & Restore](./backups.md).
+
 ## Cut-over and rollback
 
 1. Bring the app up on nixlab at its own address while the Proxmox container/VM keeps answering its old one - nothing points at nixlab yet.
@@ -59,4 +63,4 @@ You don't need separate hardware to try this: run nixlab as a VM on the same Pro
 
 ## What isn't automatic yet
 
-Nothing here reads a container's or VM's data and proposes the catalog match and data move for you - that's the general data importer [planned on the roadmap](./roadmap.md#moving-to-nixlab-from-elsewhere) (and, for any compose stack you're running inside an LXC, `nixlab import compose` alongside it). No date is set for either yet; this page is the way until then.
+Nothing here reads a container's or VM's data and proposes the catalog match for you - this page is the way, by hand (and, for any compose stack you're running inside an LXC, `nixlab import compose` will do it too, [planned on the roadmap](./roadmap.md#moving-to-nixlab-from-elsewhere), no date set yet). Once matched, its data moves with [`nixlab import data`](./importing-data.md) (a folder, an archive or a restic snapshot of a vzdump backup, as it covers).

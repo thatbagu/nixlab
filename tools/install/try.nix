@@ -8,9 +8,9 @@
 #   smart HTTP, like tests/vm/git-http.py), standing in for GitHub: GitOps
 #   reads the rendered branch from it, and `nix run .#upgrade` the main
 #   branch, exactly as a real lab reads them from yours;
-# - runs a local MinIO (tests/vm/s3.nix's own setup, as a plain process
-#   instead of a NixOS service) for the per-app backups the runtime switch
-#   carries data through;
+# - runs a local S3 target (tests/vm/s3.nix's own setup, as a plain
+#   process instead of a NixOS service) for the per-app backups the
+#   runtime switch carries data through;
 # - boots the master as a QEMU VM (tools/install/local-vm.nix, unmodified:
 #   this is that same `nix run .#vm`, on the copy);
 # - then runs the tour (tools/try/tour.py): chapter 2 reboots that VM for
@@ -39,8 +39,7 @@ let
     bash
     git
     python3
-    minio
-    minio-client
+    rclone
     openssh
     curl
     gnused
@@ -107,20 +106,21 @@ pkgs.writeShellApplication {
       echo $! >"$git_pid"
     fi
 
-    # --- the local S3 (per-app backups): MinIO, like tests/vm/s3.nix, run
-    # as a plain process instead of a NixOS service -----------------------
+    # --- the local S3 (per-app backups): rclone serving a plain directory
+    # as S3 (nixpkgs dropped minio and minio-client, both abandoned
+    # upstream; tests/vm/s3.nix moved to the same rclone, its own setup
+    # run here as a plain process instead of a NixOS service) ------------
     s3_data="$work/s3-data"
-    mkdir -p "$s3_data"
-    s3_pid="$work/minio.pid"
+    mkdir -p "$s3_data/homelab-backup"
+    s3_pid="$work/s3.pid"
     if ! { [ -s "$s3_pid" ] && kill -0 "$(cat "$s3_pid")" 2>/dev/null; }; then
-      MINIO_ROOT_USER=minio-admin MINIO_ROOT_PASSWORD=minio-admin-secret \
-        minio server --address 0.0.0.0:9000 --console-address 127.0.0.1:9001 "$s3_data" >"$work/minio.log" 2>&1 &
+      rclone serve s3 --addr 0.0.0.0:9000 --auth-key minio-admin,minio-admin-secret \
+        "$s3_data" >"$work/s3.log" 2>&1 &
       echo $! >"$s3_pid"
       for _ in $(seq 30); do
-        mc --config-dir "$work/mc" alias set root http://127.0.0.1:9000 minio-admin minio-admin-secret >/dev/null 2>&1 && break
+        curl -s -o /dev/null http://127.0.0.1:9000 && break
         sleep 1
       done
-      mc --config-dir "$work/mc" mb --ignore-existing root/homelab-backup >/dev/null
     fi
 
     cleanup() {

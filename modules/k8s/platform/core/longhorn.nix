@@ -29,8 +29,8 @@ in
 
   # Longhorn - distributed storage. Never synced by Argo CD on its own (nor
   # by Flux: suspended): the master syncs it once the change is a safe step
-  # and every volume is healthy (longhorn.autoUpdate), or you do.
-  applications.longhorn = lib.mkIf vars.layers.longhorn {
+  # and every volume is healthy (storage.longhorn.autoUpdate), or you do.
+  applications.longhorn = lib.mkIf vars.layers.storage {
     # Turning Longhorn off leaves it in place: removing storage from under
     # existing volumes would strand their data (nixidy.nix: finalizer).
     finalizer = "non-cascading";
@@ -96,7 +96,7 @@ in
   # itself: anything in the Longhorn app waits for someone to press Sync
   # (under Flux, for its Kustomization to be resumed), so the chart's
   # networkPolicies.metricsScrapeSources never reached upgraded labs.
-  applications.longhorn-monitoring = lib.mkIf (vars.layers.longhorn && vars.monitoring.enable) {
+  applications.longhorn-monitoring = lib.mkIf (vars.layers.storage && vars.monitoring.enable) {
     namespace = vars.namespaces.longhorn;
     # After Longhorn (wave 0), with Prometheus (monitoring: wave 1).
     syncWave = 1;

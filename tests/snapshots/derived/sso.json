@@ -207,8 +207,8 @@
     "dns": true,
     "gitops": true,
     "ingress": true,
-    "longhorn": true,
     "metallb": true,
+    "storage": true,
     "vpn": true
   },
   "monitoring": {
@@ -388,7 +388,7 @@
       "exposure": "lan",
       "host": "longhorn.yourdomain.example.com",
       "login": true,
-      "setting": "longhorn.ui",
+      "setting": "storage.longhorn.ui",
       "vpnGroups": null
     },
     "prometheus": {

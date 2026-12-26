@@ -38,14 +38,14 @@ in
     single = bool "profile = \"single\": the whole platform on one machine (docs/single-node.md). Longhorn, MetalLB and Argo CD are off by default, every service is on the node's address.";
     singleNode = raw "With profile = \"single\" and one node: that node (unset settings left out), else null.";
     kube = bool "Kubernetes runs (kubernetes.enable): without it, no layer does.";
-    nativeVpn = bool "The VPN runs natively on the master, without Kubernetes (modules/nixos/native/vpn).";
+    nativeVpn = bool "The VPN runs natively on the master, without Kubernetes (modules/core/vpn/wireguard).";
     # The platform's layers: with all of them off, nixlab is k3s on NixOS.
     layers = {
       gitops = bool "Argo CD or Flux deploys from the rendered branch (off: k3s applies the manifests itself).";
       metallb = bool "MetalLB (off: k3s' built-in service load balancer, or Cilium's).";
       ingress = bool "The gateway (Gateway API).";
       certManager = bool "cert-manager: TLS certificates.";
-      longhorn = bool "Longhorn (off: k3s' local-path storage).";
+      storage = bool "Longhorn (off: k3s' local-path storage).";
       dns = bool "The lab's DNS server (off: the VPN uses upstreamDns).";
       vpn = bool "WireGuard.";
     };
@@ -85,7 +85,7 @@ in
       metallb = config.metallb.enable;
       ingress = config.ingress.enable;
       certManager = config.certManager.enable;
-      longhorn = config.longhorn.enable;
+      storage = config.storage.enable;
       dns = config.dns.enable;
       vpn = config.vpn.enable;
     };

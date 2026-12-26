@@ -34,7 +34,7 @@
 let
   d = vars._nixlab.derived;
   withKubernetes = vars.kubernetes.enable;
-  longhorn = withKubernetes && d.layers.longhorn;
+  longhorn = withKubernetes && d.layers.storage;
   info = _: n: {
     inherit (n) hostname master;
     address = nixlab.nodes.sshAddress n;

@@ -364,6 +364,13 @@ let
         networking.hostName = hostname;
         nixpkgs.hostPlatform = nodeSystem hostname;
         nixpkgs.config.allowUnfree = true;
+        # comin's own module (below) reads its package (services.comin.package)
+        # off pkgs.comin - comin's flake never puts that there itself (its
+        # own nixosModules.default is just the module; pkgs.comin is its
+        # overlays.default, applied here, next to importing the module).
+        # Lazy either way: nothing forces building it unless autoUpgrade.mode
+        # = "continuous" turns services.comin.enable on.
+        nixpkgs.overlays = [ inputs.comin.overlays.default ];
       }
       # The explicit merge-order bands (lib/helpers/order.nix), for every
       # writer of an order-sensitive `lines` option

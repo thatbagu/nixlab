@@ -38,7 +38,49 @@ flowchart LR
 
 ### Why it works this way
 
-- **The [rendered branch](./glossary.md#rendered-branch) is a reviewable diff of exactly what deploys.** It's plain Kubernetes YAML, generated from your Nix, so `git log` on it shows exactly what changed. To undo a change, `git revert` its commit on `main` and push: CI re-renders, and Argo CD rolls the app back.
+- **The [rendered branch](./glossary.md#rendered-branch) is a reviewable diff of exactly what deploys.** It's plain Kubernetes YAML, generated from your Nix, so `git log` on it shows exactly what changed. To undo a change, `git revert` its commit on `main` and push: CI re-renders, and Argo CD rolls the app back. One line in `vars.nix` (`apps.vaultwarden.enable = true;`) renders to a new Argo CD `Application` (in `apps/`) and a new app directory with its objects — show, not tell, trimmed to the shape of it:
+
+  ```diff
+  diff --git a/apps/Application-vaultwarden.yaml b/apps/Application-vaultwarden.yaml
+  new file mode 100644
+  +++ b/apps/Application-vaultwarden.yaml
+  @@ -0,0 +1,11 @@
+  +apiVersion: argoproj.io/v1alpha1
+  +kind: Application
+  +metadata:
+  +  name: vaultwarden
+  +  namespace: argocd
+  +spec:
+  +  destination:
+  +    namespace: vaultwarden
+  +  source:
+  +    path: vaultwarden
+  +    repoURL: https://github.com/you/myinfra.git
+  diff --git a/vaultwarden/Deployment-vaultwarden.yaml b/vaultwarden/Deployment-vaultwarden.yaml
+  new file mode 100644
+  +++ b/vaultwarden/Deployment-vaultwarden.yaml
+  @@ -0,0 +1,21 @@
+  +apiVersion: apps/v1
+  +kind: Deployment
+  +metadata:
+  +  name: vaultwarden
+  +  namespace: vaultwarden
+  +spec:
+  +  template:
+  +    spec:
+  +      containers:
+  +        - name: vaultwarden
+  +          image: docker.io/vaultwarden/server:1.38.0@sha256:56a42f2a...
+  +          # ...env, volumeMounts, securityContext
+  diff --git a/vaultwarden/Service-vaultwarden.yaml b/vaultwarden/Service-vaultwarden.yaml
+  new file mode 100644
+  diff --git a/vaultwarden/PersistentVolumeClaim-vaultwarden.yaml b/vaultwarden/PersistentVolumeClaim-vaultwarden.yaml
+  new file mode 100644
+  diff --git a/vaultwarden/HTTPRoute-vaultwarden.yaml b/vaultwarden/HTTPRoute-vaultwarden.yaml
+  new file mode 100644
+  ```
+
+  Nothing else in the branch moves: turning an app off, or off again, is the same diff in reverse.
 - **CI exists so a typo never reaches a machine.** Every machine and app is built in full before anything ships: a broken `vars.nix` fails the push, not a node's boot.
 - **Argo CD (or Flux) exists so a change made by hand gets put back.** Editing a resource with `kubectl` works until the next sync, which reverts it to what's in git. Git stays the only source of truth, the same reason Compose or a hand-written flake drifts and this doesn't.
 - **Nodes pull `main` one at a time, masters first, so the lab stays up.** A commit that passes CI but fails at runtime only ever takes down the node currently updating; a node waits for the one before it to be healthy (`autoUpgrade.waitMinutes`) before it goes.

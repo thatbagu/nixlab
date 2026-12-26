@@ -10,7 +10,7 @@ let
   # The Longhorn VM test's setup: just k3s and Longhorn, backing up to an NFS
   # share the test machine serves itself.
   longhornVmOverrides = allLayersOff // {
-    longhorn.enable = true;
+    storage.enable = true;
     backups = {
       enable = true;
       target = "nfs://192.168.1.1:/export/backups";
@@ -18,8 +18,9 @@ let
   };
 
   # The per-app backup VM test: k3s' local storage (VolSync reads the volume
-  # itself), MinIO on another machine (the test network numbers machines in
-  # name order: s3 .1, tmaster .2) as the S3 target, and an app with a volume.
+  # itself), an S3 target (tests/vm/s3.nix) on another machine (the test
+  # network numbers machines in name order: s3 .1, tmaster .2), and an app
+  # with a volume.
   appBackupsVm = {
     overrides = allLayersOff // {
       backups = {
@@ -55,7 +56,7 @@ let
     # The Longhorn VM test's setup.
     longhorn-vm.overrides = longhornVmOverrides;
     # k3s' local-path storage instead of Longhorn.
-    local-storage.overrides.longhorn.enable = false;
+    local-storage.overrides.storage.enable = false;
     backups-s3.overrides.backups = {
       enable = true;
       s3Endpoint = "https://s3.example.com";
@@ -84,7 +85,7 @@ let
     app-backups-vm = appBackupsVm;
     app-backups-local = {
       overrides = {
-        longhorn.enable = false;
+        storage.enable = false;
         backups = s3AppBackups;
       };
     };

@@ -59,7 +59,14 @@ let
     ])
   ) entries;
   coreIncomplete = lib.filter (
-    e: e.title == null || e.description == "" || e.homepage == "" || e.icon == null || e.choice == ""
+    e:
+    e.title == null
+    || e.description == ""
+    || e.homepage == ""
+    || e.icon == null
+    || e.choice == ""
+    # A real vars.nix line, shown and copied like an app's enable line.
+    || builtins.match "[A-Za-z0-9_.]+ = [^;]+;" (e.enable or "") == null
   ) core;
 
   # Every axis' provider/engine/stack, and every selected platform
@@ -113,7 +120,7 @@ in
     )
     (is (apps != [ ] && core != [ ]) "catalog.json has both app and core entries")
     (is (coreIncomplete == [ ])
-      "every core entry has a title, description, homepage, icon and choice: ${
+      "every core entry has a title, description, homepage, icon, choice and a vars.nix enable line: ${
         toString (map (e: e.name) coreIncomplete)
       }"
     )

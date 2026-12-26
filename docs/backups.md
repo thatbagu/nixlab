@@ -15,7 +15,7 @@ To make the backups something the cluster itself can't delete (ransomware, a com
 **Per-app backups** (`backups.apps`, below) work alongside them, or alone: they back each app up on its own and restore one app at a time, on any storage, a single machine included.
 
 
-Unlike a Proxmox or VM snapshot, these back up **each app's data**, not the whole machine: the machine itself is rebuilt from your repo, so there's nothing else worth keeping.
+Unlike a Proxmox or VM snapshot, these back up **each app's data**, not the whole machine: the machine itself is rebuilt from your repo, so there's nothing else worth keeping. Coming from Proxmox Backup Server: PBS backs up whole VMs and LXC containers as units; nixlab's per-app backups back up each app's own data to restic/S3 instead, one app at a time — keep PBS, if you like, for the hypervisor layer underneath a nixlab VM ([Coming From Proxmox](./coming-from-proxmox.md#running-nixlab-itself-as-a-proxmox-vm-during-the-move)).
 
 ## Choosing a target
 
@@ -215,7 +215,7 @@ Databases come back from their dumps: restore the app, then `nixlab restore --db
 
 ### Changing a volume's storage class
 
-Volumes are on Longhorn with `longhorn.enable`, on k3s' local-path storage without it. Kubernetes can't change the storage class of a volume that exists, so turning Longhorn on or off on a running cluster (or a `profile` change that flips its default) leaves each existing volume on its old class: its app can't sync (Argo CD or Flux says `spec: Forbidden: spec is immutable after creation`, or `field is immutable`) and retries forever. nixlab doesn't leave that unexplained: every 15 minutes the masters compare the volumes with the [render](./glossary.md#render), and for each one on another class `journalctl -u nixlab-changed-storage-classes` says so, with the command that moves it, and, with [monitoring](./monitoring.md), the `VolumeStorageClassChanged` alert does too.
+Volumes are on Longhorn with `storage.enable`, on k3s' local-path storage without it. Kubernetes can't change the storage class of a volume that exists, so turning Longhorn on or off on a running cluster (or a `profile` change that flips its default) leaves each existing volume on its old class: its app can't sync (Argo CD or Flux says `spec: Forbidden: spec is immutable after creation`, or `field is immutable`) and retries forever. nixlab doesn't leave that unexplained: every 15 minutes the masters compare the volumes with the [render](./glossary.md#render), and for each one on another class `journalctl -u nixlab-changed-storage-classes` says so, with the command that moves it, and, with [monitoring](./monitoring.md), the `VolumeStorageClassChanged` alert does too.
 
 Moving a volume needs its per-app backups (they carry the data across). From your machine:
 

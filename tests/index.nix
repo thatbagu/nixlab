@@ -268,6 +268,44 @@ in
     definitions = catalog [ "vaultwarden" ];
     sources = vm "catalog-vaultwarden.nix";
   };
+  # The import contract's own generated test (tests/generate/catalog-
+  # import.nix): its sources too, since a change there can change either.
+  vm-catalog-import-vaultwarden = {
+    definitions = catalog [ "vaultwarden" ];
+    sources = vm "catalog-import-vaultwarden.nix" ++ [ "tests/generate/catalog-import.nix" ];
+  };
+  vm-catalog-import-navidrome = {
+    definitions = catalog [ "navidrome" ];
+    sources = vm "catalog-import-navidrome.nix" ++ [ "tests/generate/catalog-import.nix" ];
+  };
+  vm-catalog-import-forgejo = {
+    definitions = catalog [ "forgejo" ];
+    sources = vm "catalog-import-forgejo.nix" ++ [ "tests/generate/catalog-import.nix" ];
+  };
+  vm-catalog-import-jellyfin = {
+    definitions = catalog [ "jellyfin" ];
+    sources = vm "catalog-import-jellyfin.nix" ++ [ "tests/generate/catalog-import.nix" ];
+  };
+  vm-catalog-import-uptime-kuma = {
+    definitions = catalog [ "uptime-kuma" ];
+    sources = vm "catalog-import-uptime-kuma.nix" ++ [ "tests/generate/catalog-import.nix" ];
+  };
+  vm-catalog-import-audiobookshelf = {
+    definitions = catalog [ "audiobookshelf" ];
+    sources = vm "catalog-import-audiobookshelf.nix" ++ [ "tests/generate/catalog-import.nix" ];
+  };
+  vm-catalog-import-home-assistant = {
+    definitions = catalog [ "home-assistant" ];
+    sources = vm "catalog-import-home-assistant.nix" ++ [ "tests/generate/catalog-import.nix" ];
+  };
+  vm-catalog-import-nextcloud = {
+    definitions = catalog [ "nextcloud" ];
+    sources = vm "catalog-import-nextcloud.nix" ++ [ "tests/generate/catalog-import.nix" ];
+  };
+  vm-catalog-import-immich = {
+    definitions = catalog [ "immich" ];
+    sources = vm "catalog-import-immich.nix" ++ [ "tests/generate/catalog-import.nix" ];
+  };
   vm-nixos-images = {
     definitions = catalog [ "nextcloud" ];
     sources = vm "nixos-images.nix";

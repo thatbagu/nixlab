@@ -28,19 +28,28 @@ let
   # SSO provider with a native.nix (capabilities.native: Authelia's, not
   # Dex's - it has none).
   sso = import ../../core/sso { inherit lib; };
+  # The same, for the VPN (core/vpn/default.nix nixosModules: the native
+  # WireGuard module, core/vpn/wireguard) and monitoring (core/monitoring/
+  # default.nix nixosModules: the native Prometheus/Alertmanager/
+  # node-exporter module, core/monitoring/prometheus) - neither a
+  # provider listing (both have only the one native implementation).
+  vpn = import ../../core/vpn { inherit lib; };
+  monitoring = import ../../core/monitoring { inherit lib; };
 in
 {
   imports = [
     ./configuration.nix
   ]
-  # Every native-runtime feature (../native/<feature>/): apps, monitoring,
-  # vpn today, lexically sorted - no hand list to keep in sync with
-  # native/ (modulesIn, generalizing the provider folders' own readDir
-  # pattern below to a flat folder of modules).
+  # Every native-runtime feature left in ../native/<feature>/ (apps
+  # today), lexically sorted - no hand list to keep in sync with native/
+  # (modulesIn, generalizing the provider folders' own readDir pattern
+  # below to a flat folder of modules).
   ++ modulesIn ../native
   ++ gateway.nixosModules
   ++ dns.nixosModules
   ++ sso.nixosModules
+  ++ vpn.nixosModules
+  ++ monitoring.nixosModules
   ++ [
     ../extras/tunnel
   ];

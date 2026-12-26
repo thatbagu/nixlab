@@ -19,10 +19,11 @@
 }:
 
 let
-  previousVersion = "v0.38.2";
+  inherit (pkgs) lib;
+  previousVersion = "v0.41.0";
   previous = builtins.fetchTarball {
-    url = "https://github.com/thatbagu/nixlab/archive/refs/tags/${previousVersion}.tar.gz";
-    sha256 = "01b41w9scmpl957cv56spmjd0ck9cbrli1nlpjqwjfzjcnhanqdc";
+    url = "https://github.com/nixlab-sh/nixlab/archive/refs/tags/${previousVersion}.tar.gz";
+    sha256 = "12alqadygvr14q3j9kp8083pcabjsqgk744mmmnpd5hivklc745z";
   };
   # The previous release's code, with today's inputs (what changes between
   # releases is nixlab's own render; inputs have their own update checks).
@@ -35,30 +36,49 @@ let
     import (if builtins.pathExists build then build else "${previous}/lib/mk-nixlab.nix") {
       inherit inputs;
     };
-  # Only the arguments that release takes: newer ones (secretsDir,
-  # extraCatalog, ...) it would refuse. ${previousVersion} doesn't know
-  # the DNS aspect's rename (dns.enable/dns.node/dns.address) or the
-  # gateway aspect's (gateway.address, this release: docs/architecture-
-  # direction.md): its own `dns` only has provider/dnssec, and its own
-  # `gateway` only has `node` (strict submodules, refusing address/enable
-  # outright, not just an unknown top-level setting they could warn about
-  # and ignore), so `replace` drops today's baseVars.dns and .gateway
-  # wholesale (back to their defaults: provider/dnssec and node, unchanged
-  # either way) and `overrides` gives them back pihole.enable/piholeIp and
-  # nginxIp, for the same values. gateway.implementation isn't overridden
-  # either side: both default to "traefik".
+  # Settings renames since the architecture rewrite started giving each
+  # feature its own aspect folder (docs/architecture-direction.md): each
+  # introduced a strict submodule refusing the old top-level setting
+  # outright (not just an unknown one it could warn about and ignore), so
+  # a previous release still on the old name would refuse today's
+  # baseVars.<aspect> wholesale. `introducedIn` is the first release whose
+  # own vars.nix already has the new name (`git tag --contains <the
+  # rename's commit>`, oldest); only while ${previousVersion} predates
+  # that release does its build still need the setting reset to its
+  # defaults (`replace`) and the old name given back with today's value
+  # (`giveback`) - once the previous release catches up, its entry here
+  # stops doing anything on its own, with no edit needed.
+  renames = [
+    {
+      introducedIn = "v0.40.0"; # dns.enable/dns.node/dns.address (#537)
+      replace.dns = { };
+      giveback = {
+        pihole.enable = true;
+        piholeIp = "192.168.1.250";
+      };
+    }
+    {
+      # gateway.implementation isn't given back either side: both default
+      # to "traefik".
+      introducedIn = "v0.40.0"; # gateway.address (#544)
+      replace.gateway = { };
+      giveback.nginxIp = "192.168.1.193";
+    }
+    {
+      introducedIn = "v0.40.0"; # vpn.address (#558)
+      replace.vpn = { };
+      giveback.wireguardIp = "192.168.1.194";
+    }
+  ];
+  stillOnOldName =
+    rename:
+    lib.versionOlder (lib.removePrefix "v" previousVersion) (lib.removePrefix "v" rename.introducedIn);
+  activeRenames = builtins.filter stillOnOldName renames;
   before =
     (previousMkNixlab (
       builtins.intersectAttrs (builtins.functionArgs previousMkNixlab) (testLabArgs {
-        overrides = {
-          pihole.enable = true;
-          piholeIp = "192.168.1.250";
-          nginxIp = "192.168.1.193";
-        };
-        replace = {
-          dns = { };
-          gateway = { };
-        };
+        overrides = lib.foldl' lib.recursiveUpdate { } (map (r: r.giveback) activeRenames);
+        replace = lib.foldl' lib.recursiveUpdate { } (map (r: r.replace) activeRenames);
       })
     )).nixidyEnv.environmentPackage;
   after = (mkTestLab { }).nixidyEnv.environmentPackage;

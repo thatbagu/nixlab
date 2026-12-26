@@ -181,6 +181,47 @@ let
   # volumes, the same shape docs/catalog.md's "Data and switching" table
   # reads (its size and whether it's backed up).
   data = cat.dataAndSwitching;
+  # Moving your data in (cat.importOf, lib/catalog/import.nix): the images
+  # nixlab recognizes already (its own pin, then its declared
+  # alternatives), each with where its own layout maps onto this entry's
+  # volumes; its database, when it's a server and not a plain file (its
+  # existing load path carries it the same way a runtime switch would);
+  # and, once the data is in place, its own `after` step.
+  movingDataIn =
+    n:
+    let
+      imp = cat.importOf n;
+      rows = lib.concatMap (
+        im: map (v: "| `${im.ref}` | `${v}` | `${im.paths.${v}}` |") (lib.attrNames im.paths)
+      ) imp.images;
+      dbLine =
+        if imp.database == null then
+          null
+        else if imp.database.engine == "sqlite" then
+          "Its database is a SQLite file in that volume: carried with it, no separate step."
+        else
+          "Its database is a server (${imp.database.engine}), not a plain file: loaded the same way its own runtime switch would (its existing load path).";
+      afterOf = h: if h == null || builtins.isString h then h else h.native or h.kubernetes or null;
+      afterLine = afterOf imp.after;
+    in
+    lib.optionalString (rows != [ ]) ''
+
+      ## Moving your data in
+
+      nixlab recognizes these images' own layout:
+
+      | Image | Volume | Path |
+      |---|---|---|
+      ${lib.concatStringsSep "\n" rows}
+    ''
+    + lib.optionalString (dbLine != null) ''
+
+      ${dbLine}
+    ''
+    + lib.optionalString (afterLine != null) ''
+
+      Once the data is in place: `${afterLine}`.
+    '';
   appPage =
     n:
     let
@@ -239,6 +280,7 @@ let
           lib.mapAttrsToList (v: x: "| `${v}` | `${x.size}` | ${if x.backup then "yes" else "no"} |") vols
         )}
       ''
+      + movingDataIn n
       + lib.optionalString (guidePath != null) ''
 
         ## More

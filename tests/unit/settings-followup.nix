@@ -72,7 +72,6 @@ let
     "k3s"
     "kubernetes"
     "lan"
-    "longhorn"
     "metallb"
     "monitoring"
     "monitoring.alerts"
@@ -86,6 +85,8 @@ let
     "nodes.tmaster"
     "sso"
     "statusPage"
+    "storage"
+    "storage.longhorn"
     "tailscale"
     "tunnel"
     "ups"
@@ -304,7 +305,7 @@ in
     (is (
       refused { gateway.address = "gateway"; }
       && refused { dns.address = "192.168.1.300"; }
-      && refused { wireguardIp = ""; }
+      && refused { vpn.address = ""; }
       && refused { upstreamDns = ""; }
     ) "the services' addresses are IPv4 addresses, and upstreamDns isn't empty")
     (is (

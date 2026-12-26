@@ -271,7 +271,7 @@
           (mkTestLab {
             overrides = {
               monitoring.enable = true;
-              longhorn.enable = false;
+              storage.enable = false;
             };
           }).nixidyEnv
           "longhorn-monitoring"
@@ -368,7 +368,7 @@
         && systemd labs.monitoring-full
         && lib.any (lib.hasPrefix "--collector.filesystem.fs-types-exclude=") (args labs.monitoring-full)
         && labs.monitoring.nixosConfigurations.tworker.config.systemd.services.nixos-upgrade.serviceConfig
-        ? ExecStopPost
+          ? ExecStopPost
         # (Without monitoring, ExecStopPost only records the result on the
         # Node object: no metrics.)
         && !labs.default.nixosConfigurations.tworker.config.modules.autoUpgrade.gate.args.metrics

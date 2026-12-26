@@ -32,6 +32,7 @@
 
 let
   todo = import ./todo.nix { inherit lib; };
+  importLib = import ./import.nix { inherit lib; };
 in
 rec {
   inherit (oci) repository;
@@ -870,7 +871,8 @@ rec {
   #             just isn't required, and promoting it is a maintainer's
   #             call (demand), not automatic.
   # Both tiers: its own generated page and the generic catalog VM test
-  # (every entry already gets both); its import section is M1b, not yet.
+  # (every entry already gets both), and its import section (importOf,
+  # importErrors below).
   tiers = [
     "popular"
     "standard"
@@ -957,6 +959,48 @@ rec {
           lib.length (lib.filter (s: s.nuget) (lib.attrValues v.sources)) > 1
         ) "${where}.sources: only one of them can have nuget = true (fix runs its package's fetch-deps)"
       );
+
+  # The default app importOf reads for a name: the catalog page's own (no
+  # lab, the default settings), like dataAndSwitching's and volumeErrors'
+  # above, with one difference: kubernetesSide = "chart" (an entry with
+  # that setting of its own, e.g. catalog/nextcloud.nix, catalog/immich.nix
+  # - withSettings filters it out for every other entry) picks its real
+  # Kubernetes side's own image over the default NixOS-image fallback, so
+  # the recognized path mapping is the official image's actual layout,
+  # whichever side a lab's own settings pick.
+  importDefaultApp =
+    name:
+    withSettings name {
+      host = "${name}.example.org";
+      node = null;
+      runtime = "kubernetes";
+      proxies = [ ];
+      kubernetesSide = "chart";
+    };
+
+  # An entry's import contract (docs/catalog-entries-writing.md, "The import
+  # section"): recognition (the images it already pins, then its declared
+  # alternatives, each with its own path mapping), database and after.
+  # Required of every entry, whichever tier (importErrors below); mostly
+  # derived, from its version (versionOf) and its volumes (volumesOf, with
+  # the catalog page's own default settings, like dataAndSwitching's).
+  importOf =
+    name:
+    importLib.importOf {
+      inherit images;
+      entry = entries.${name};
+      version = versionOf name;
+      volumes = volumesOf name (importDefaultApp name);
+    };
+
+  # What's wrong with an entry's own `import` (lib/catalog/import.nix).
+  importErrors =
+    name:
+    importLib.importErrors {
+      inherit name images;
+      entry = entries.${name};
+      version = versionOf name;
+    };
 
   # The image's name and tag, from what decides its contents: the app's
   # settings, its catalog entry, the image's builder and nixpkgs (not the

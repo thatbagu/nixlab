@@ -1,6 +1,6 @@
 # nixlab-changed-storage-classes, on the masters at boot and every 15
 # minutes. A bound volume claim's storage class can't change: when the
-# render gives one a new class (longhorn.enable turned on or off, or a
+# render gives one a new class (storage.enable turned on or off, or a
 # profile whose default flips it), Kubernetes refuses the update
 # ("spec: Forbidden: spec is immutable after creation"), and the GitOps
 # controller retries forever, its app OutOfSync. Unlike a selector

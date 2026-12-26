@@ -43,10 +43,10 @@ in
   services.avahi = {
     enable = true;
     nssmdns4 = true;
-    publish = {
-      enable = true;
-      addresses = true;
-      userServices = true;
+    settings.publish = {
+      "disable-publishing" = false;
+      "disable-user-service-publishing" = false;
+      "publish-addresses" = true;
     };
     extraServiceFiles.nixlab-installer = ''
       <?xml version="1.0" standalone='no'?>

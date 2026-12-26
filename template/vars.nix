@@ -74,7 +74,7 @@
   # gitops.enable = true;    # Argo CD deploys from git (off: k3s applies nixlab's manifests itself)
   # gitops.engine = "flux";  # Flux instead of Argo CD (no web UI, lighter)
   # metallb.enable = true;   # fixed LAN IPs for services (off: k3s' load balancer, on node IPs)
-  # longhorn.enable = true;  # replicated volumes across nodes (off: k3s' local-path, per node)
+  # storage.enable = true;  # replicated volumes across nodes (off: k3s' local-path, per node)
   ingress.enable = true; # the gateway (Traefik): https://<app>.<domain> for apps
   certManager.enable = true; # TLS certificates (Let's Encrypt with Cloudflare, else an internal CA)
   dns.enable = true; # LAN DNS with ad blocking (off: the VPN uses upstreamDns)
@@ -245,8 +245,8 @@
 
   # Specific IPs assigned from the MetalLB pool for each service
   dns.address = "192.168.1.250"; # Pi-hole DNS/web UI
-  wireguardIp = "192.168.1.194"; # WireGuard VPN endpoint
   gateway.address = "192.168.1.193"; # the gateway (Traefik): every app's HTTPS
+  # vpn.address (the WireGuard VPN endpoint) is below, with the rest of the VPN.
 
   # Upstream DNS server (usually your router)
   upstreamDns = "192.168.1.1";
@@ -287,6 +287,7 @@
   # ============================================================
   vpn = {
     enable = true;
+    address = "192.168.1.194"; # WireGuard VPN endpoint, from the MetalLB pool
     subnet = "10.0.100.0/24";
     groups = { };
   };

@@ -5,7 +5,7 @@
 let
   series = s: builtins.attrValues (builtins.mapAttrs (series: values: { inherit series values; }) s);
   alert = exp_labels: exp_annotations: { inherit exp_labels exp_annotations; };
-  why = "Kubernetes can't change a volume's storage class (longhorn.enable changed?), so the GitOps controller retries forever.";
+  why = "Kubernetes can't change a volume's storage class (storage.enable changed?), so the GitOps controller retries forever.";
   docs = ''See docs/backups.md, "Changing a volume's storage class".'';
 in
 {

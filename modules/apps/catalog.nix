@@ -57,20 +57,48 @@ let
       inherit kube;
     };
   # Single sign-on for an app (its entry's meta.sso): with sso.enable, for
-  # the apps on Kubernetes (Dex is only reachable from the cluster), unless
+  # the apps on Kubernetes, or natively when the selected provider can run
+  # there too (core/sso/'s capabilities.native, Authelia's: without
+  # Kubernetes the provider itself only ever runs natively - derived.core.
+  # gateway.node, which native.nix's own `here` keys off, is null with
+  # Kubernetes on, modules/vars/derived/platform.nix - so a native app
+  # asking for SSO while the lab runs Kubernetes still has nothing to talk
+  # to: ssoErrorsOf's own runtime check catches that), unless
   # apps.<name>.sso = false.
+  nativeSsoOk = !kube && core.sso.providers.${vars.ssoProvider}.capabilities.native;
   ssoOn =
     name: a:
     vars.features.sso
     && (catalog.${name}.meta or { }) ? sso
     && (catalog.${name} ? native || catalog.${name} ? kubernetes)
-    && runtimeOf name a == "kubernetes"
+    && (runtimeOf name a == "kubernetes" || (nativeSsoOk && runtimeOf name a == "native"))
     && lib.defaultTo cat.commonDefaults.sso (a.sso or null);
-  # Where the app's client secret is mounted (the Secret sso-<name>), and
-  # with the internal CA, the CA bundle that trusts Dex's certificate too.
+  # Where the app's client secret is mounted on Kubernetes (the Secret
+  # sso-<name>), and with the internal CA, the CA bundle that trusts the
+  # provider's certificate too.
   ssoDir = "/nixlab/sso";
   caDir = "/nixlab/ca";
   internalCa = !vars.cloudflare;
+  # Natively: the same secrets/k8s/ file the cluster would use (sops, read
+  # by sops-nix: modules/nixos/native/apps/secrets.nix, never the Nix
+  # store), at the path cat.secrets.pathOf already derives for any other
+  # catalog secret. The provider's own CA, when it's the lab's own (no
+  # public certificate): Caddy's native gateway (core/gateway/native.nix)
+  # makes one root certificate for every host it serves, including the
+  # provider's (modules/core/gateway/caddy/default.nix's own comment; the
+  # same path tests/vm/sso-authelia-native.nix checks for). Trusted for an
+  # app on the gateway's own node (apps.<name>.node's default); on another
+  # node, trust it yourself (docs/sso.md) or turn on cloudflare.enable for
+  # a public certificate instead.
+  nativeSsoSecretFile =
+    name:
+    cat.secrets.pathOf {
+      app = name;
+      runtime = "native";
+      secret = "sso";
+      key = "client-secret";
+    };
+  nativeCaCert = "/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt";
   nodeAddresses = lib.unique (lib.catAttrs "address" (lib.attrValues userVars.nodes));
 
   # (Settings left null mean the default; the entry's own are typed, with
@@ -111,20 +139,30 @@ let
         ]
       )
       # What the entry's NixOS module configures its OIDC login with: the
-      # client secret is a file, for LoadCredential.
+      # client secret is a file, for LoadCredential - on Kubernetes the
+      # Secret mounted in its pod, natively sops-nix's copy on its node
+      # (nativeSsoSecretFile).
       // lib.optionalAttrs (ssoOn name a) {
         sso = {
           inherit (vars.sso) issuer;
           clientId = name;
-          secretFile = "${ssoDir}/client-secret";
-          # With the internal CA: a CA bundle that trusts Dex's certificate
-          # too, for an app that doesn't read SSL_CERT_FILE (null: the
-          # system's bundle does).
-          caFile = if internalCa then "${caDir}/ca-bundle.crt" else null;
+          secretFile = if rt == "kubernetes" then "${ssoDir}/client-secret" else nativeSsoSecretFile name;
+          # With the internal CA: a CA bundle that trusts the provider's
+          # certificate too, for an app that doesn't read SSL_CERT_FILE
+          # (null: the system's bundle does).
+          caFile =
+            if !internalCa then
+              null
+            else if rt == "kubernetes" then
+              "${caDir}/ca-bundle.crt"
+            else
+              nativeCaCert;
         }
-        # A Kubernetes side (a chart's values) may need the Secret itself
-        # (not an opt-in one nobody asked for: cat.hasKube).
-        // lib.optionalAttrs (cat.hasKube name a) {
+        # Running on its Kubernetes side (a chart's values) may need the
+        # Secret itself (not an opt-in one nobody asked for: cat.hasKube) -
+        # never natively, even for an entry that has one (cat.hasKube looks
+        # only at the entry, not at where this app runs).
+        // lib.optionalAttrs (rt == "kubernetes" && cat.hasKube name a) {
           secretName = vars.sso.secretName name;
           secretKey = "client-secret";
         };
@@ -634,17 +672,26 @@ let
                   # derivation can't find them itself (native.handoverUnits:
                   # lib/native-state.nix handoverUnitsOf).
                   handoverUnits = e.native.handoverUnits or [ ];
-                  # Its own Secrets' keys, for its node's sops-nix.
-                  secretFiles = lib.concatMapAttrs (
-                    secret: keys:
-                    lib.mapAttrs' (
-                      key: _:
-                      lib.nameValuePair (cat.secrets.sopsName name secret key) {
-                        secret = cat.secrets.secretName name secret;
-                        inherit key;
-                      }
-                    ) keys
-                  ) (cat.secrets.of name);
+                  # Its own Secrets' keys, for its node's sops-nix, and (with
+                  # single sign-on) its OIDC client secret, the same way
+                  # (nativeSsoSecretFile's own name): never the Nix store.
+                  secretFiles =
+                    lib.concatMapAttrs (
+                      secret: keys:
+                      lib.mapAttrs' (
+                        key: _:
+                        lib.nameValuePair (cat.secrets.sopsName name secret key) {
+                          secret = cat.secrets.secretName name secret;
+                          inherit key;
+                        }
+                      ) keys
+                    ) (cat.secrets.of name)
+                    // lib.optionalAttrs (app ? sso) {
+                      ${cat.secrets.sopsName name "sso" "client-secret"} = {
+                        secret = vars.sso.secretName name;
+                        key = "client-secret";
+                      };
+                    };
                 }
               else
                 # Its NixOS module too (as the native branch above gives it):
@@ -770,22 +817,33 @@ let
       (ssoPod name app)
       (secretsPod name)
     ];
-  # apps.<name>.sso = true where single sign-on can't be.
+  # apps.<name>.sso = true where single sign-on can't be: not enabled (or
+  # enabled with a provider that has nowhere to run), or this app's own
+  # runtime can't reach it (the lab runs Kubernetes and the provider is
+  # there, but this app is forced native). The provider named here is
+  # always the selected one (core.sso.providers.${vars.ssoProvider}), never
+  # a literal: with sso.provider = "authelia" the same messages name
+  # Authelia, not Dex.
   ssoErrorsOf =
     name: a:
     let
       e = catalog.${name};
       asked = lib.defaultTo false (a.sso or null);
+      provider = core.sso.providers.${vars.ssoProvider};
+      rt = runtimeOf name a;
+      runtimeOk = rt == "kubernetes" || (nativeSsoOk && rt == "native");
     in
     lib.optional (asked && !((e.meta or { }) ? sso))
       "apps.${name}.sso: ${name} has no single sign-on in the catalog (the SSO column): remove the setting"
     ++ lib.optional (
-      asked && (e.meta or { }) ? sso && !vars.features.sso
-    ) "apps.${name}.sso: needs sso.enable = true (and Kubernetes): turn it on, or remove the setting"
+      asked && (e.meta or { }) ? sso && !userVars.sso.enable
+    ) "apps.${name}.sso: needs sso.enable = true: turn it on, or remove the setting"
     ++
-      lib.optional
-        (asked && (e.meta or { }) ? sso && vars.features.sso && runtimeOf name a != "kubernetes")
-        "apps.${name}.sso: single sign-on is for apps on Kubernetes (Dex is only reachable from the cluster): remove runtime = \"native\", or the setting"
+      lib.optional (asked && (e.meta or { }) ? sso && userVars.sso.enable && !vars.features.sso)
+        "apps.${name}.sso: ${provider.title} has no native deployment (core/sso/'s capabilities.native): turn on kubernetes.enable, or set sso.provider to one that runs natively"
+    ++
+      lib.optional (asked && (e.meta or { }) ? sso && vars.features.sso && !runtimeOk)
+        "apps.${name}.sso: single sign-on is for apps on Kubernetes (${provider.title} is only reachable from the cluster): remove apps.${name}.runtime = \"native\", or the setting"
     ++
       lib.optional (ssoOn name a && lib.elem name (map (c: c.id or null) vars.sso.clients))
         "sso.clients: \"${name}\" is the catalog app ${name}'s own client: pick another id (or set apps.${name}.sso = false)";
@@ -1075,6 +1133,7 @@ in
       cat.volumeErrors name
       ++ cat.versionErrors name
       ++ cat.metaErrors name
+      ++ cat.importErrors name
       ++ formErrorsOf name a
       ++ ssoErrorsOf name a
       ++ moveErrorsOf name a

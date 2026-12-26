@@ -5,8 +5,8 @@ Updates mostly take care of themselves. This page is what you need to know to ru
 ## How updates reach your lab
 
 1. **Your repo gets updates as pull requests.** Renovate opens one per [app](./glossary.md#app): nixlab (and with it NixOS), and each of your apps' [chart](./glossary.md#chart) and [images](./glossary.md#image) together. CI tests each one.
-2. **Safe updates merge themselves** when CI passes: security fixes (a new build of the same image tag), patch and minor versions.
-3. **Big ones wait for you.** A new major version, a new image tag, or a new nixlab minor release each gets a pull request of its own. Read the release notes, then merge the pull request.
+2. **Safe updates merge themselves** when CI passes: a chart's patch and minor versions, a nixlab patch release.
+3. **Others wait for you.** A new image digest (a new build of the same image tag — nixlab doesn't check image signatures yet), a new major version, a new image tag, or a new nixlab minor release each gets a pull request of its own. Read it, then merge.
 4. **Your machines follow `main`.** Every night at 03:30 they rebuild themselves, one at a time. They reboot only when the kernel changed, and only between 03:00 and 06:00.
 5. **A new catalog app doesn't wait for the night, if it needs a [node's](./glossary.md#node) switch.** Some catalog apps run as a [NixOS image](./glossary.md#nixos-image), built by each node when it switches. Turning one on makes its node switch to `main` by itself within a few minutes, with no reboot, and that brings the rest of `main` to that node too. See [details, and how to turn it off](./updates.md#a-missing-catalog-image-switches-the-node).
 
@@ -25,7 +25,7 @@ Machines then never reboot by themselves (a new kernel waits for the next reboot
 
 ## Upgrading nixlab itself
 
-Your `flake.nix` pins a nixlab release, e.g. `github:thatbagu/nixlab/v0.39.0`. Renovate opens a pull request for each new release. Patch releases (0.31.1 → 0.31.2) are fixes, and merge by themselves once CI passes. A new minor release (0.31 → 0.32) waits for you. Read its release notes — the **Upgrading** section says if you need to do anything — then merge. By hand, change the tag in `flake.nix` and run `nix flake update nixlab`.
+Your `flake.nix` pins a nixlab release, e.g. `github:nixlab-sh/nixlab/v0.41.0`. Renovate opens a pull request for each new release. Patch releases (0.31.1 → 0.31.2) are fixes, and merge by themselves once CI passes. A new minor release (0.31 → 0.32) waits for you. Read its release notes — the **Upgrading** section says if you need to do anything — then merge. By hand, change the tag in `flake.nix` and run `nix flake update nixlab`.
 
 Some past upgrades needed extra steps on the cluster, beyond what their release notes said at the time. See [Upgrade Notes](./upgrade-notes.md) if you're coming from an older release.
 

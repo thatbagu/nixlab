@@ -11,13 +11,11 @@ Not sure yet whether you want one machine or several, Kubernetes or not, Cloudfl
 ## Try it
 
 ```
-curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.sh
+curl -fsSLO https://raw.githubusercontent.com/nixlab-sh/nixlab/main/tools/nixlab.sh
 sh nixlab.sh try
 ```
 
-Boots nixlab's own demo lab as a VM on your machine (preset `vars.nix`: profile `single`, Kubernetes on, a couple of catalog apps already running, its own throwaway age key and secrets), with GitOps reading a local git repository your machine serves to it and per-app backups to a local S3 -- no GitHub account, no real cloud, nothing on your network, and your disk is never touched. Prints the apps' addresses, then walks you through a short tour: **chapter 1, one line adds an app** (edit `vars.nix`, a real push, HTTPS a minute later); **chapter 2, nothing drifts** (delete something on the cluster and on the machine itself, by hand -- Argo CD's self-heal and a reboot put both back, data kept); **chapter 3, the runtime switch, with data** (move an app between Kubernetes and native, its data carried along); **chapter 4, restore from a backup** (write something, back it up, lose it, bring it back); and **chapter 5, typed config catches a typo** (a misspelled app name never reaches the machine -- the same check CI runs catches it first, and names the fix). Every command it runs is the same one you'd run on a real lab.
-
-**Needs KVM** (Linux: `ls -l /dev/kvm`; turn on virtualization in the BIOS if it's missing) **for a VM fast enough to try.** On macOS it runs inside `nixlab.sh`'s own Lima VM, which itself needs [nested virtualization](https://lima-vm.io) -- macOS 15 or newer, on an Apple M3 chip or newer; it says which you have. Neither available yet? A downloadable demo image (no KVM needed, for Proxmox, virt-manager or VirtualBox) is planned, not out yet.
+A whole lab, on your own machine, a couple of minutes, nothing installed for real: nixlab's own demo lab as a VM, with GitOps reading a local git repository your machine serves to it and per-app backups to a local S3 -- no GitHub account, no real cloud, nothing on your network, and your disk is never touched. Then a short guided tour: one line adds an app, nothing drifts, the runtime switch with data, restore from a backup, and a typed config catching a typo. **Needs KVM** (Linux) **or macOS 15+ on an Apple M3 chip or newer** (its own Lima VM). See **[Try it](./try.md)** for what it needs, what it downloads, every chapter, and how to stop and clean up.
 
 **Just one mini PC?** Set `profile = "single"` and, for the simplest setup, `kubernetes.enable = false`: your apps run directly on the machine, with fewer moving parts. Turning Kubernetes on later is one setting (`kubernetes.enable = true`). Growing from one machine to a cluster later means reinstalling, with your apps' data restored from [backups](./backups.md).
 
@@ -57,7 +55,7 @@ nixlab becomes the machine's operating system. It wipes the whole disk when it i
 On your computer, in a terminal:
 
 ```sh
-curl -fsSLO https://github.com/thatbagu/nixlab/releases/latest/download/nixlab.sh
+curl -fsSLO https://github.com/nixlab-sh/nixlab/releases/latest/download/nixlab.sh
 sh nixlab.sh start
 ```
 
@@ -68,16 +66,16 @@ It walks you through, one step at a time, asking only what it can't find out by 
 Every release's `nixlab.sh` has a checksum, and a [build provenance attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations) proving GitHub's release workflow built it from this repository, not somewhere else:
 
 ```sh
-curl -fsSLO https://github.com/thatbagu/nixlab/releases/latest/download/nixlab.sh.sha256
+curl -fsSLO https://github.com/nixlab-sh/nixlab/releases/latest/download/nixlab.sh.sha256
 sha256sum -c nixlab.sh.sha256
-gh attestation verify nixlab.sh -R thatbagu/nixlab
+gh attestation verify nixlab.sh -R nixlab-sh/nixlab
 ```
 
 The installer images (`nixlab-installer-<system>.iso`, on the release's page) carry the same checksum and attestation, checked the same way.
 
 </details>
 
-> **Note.** `nixlab start` is tested in CI (the pairing, a scripted run of the whole wizard, and its Mac-side steps on a macOS runner), but not yet on many real machines. If it stops somewhere, the [manual way](#the-manual-way) gets you there, and an [issue](https://github.com/thatbagu/nixlab/issues) helps fix it for the next person.
+> **Note.** `nixlab start` is tested in CI (the pairing, a scripted run of the whole wizard, and its Mac-side steps on a macOS runner), but not yet on many real machines. If it stops somewhere, the [manual way](#the-manual-way) gets you there, and an [issue](https://github.com/nixlab-sh/nixlab/issues) helps fix it for the next person.
 
 ### Before the wizard asks anything
 
@@ -133,7 +131,7 @@ nixlab is a [flake](./glossary.md#flake) you *use*, not a repo you copy. Your la
 
 ```sh
 mkdir myinfra && cd myinfra && git init
-nix flake init -t github:thatbagu/nixlab/v0.39.0
+nix flake init -t github:nixlab-sh/nixlab/v0.41.0
 # without Nix: sh nixlab.sh new myinfra
 ```
 
@@ -196,7 +194,7 @@ Replace the remaining placeholders in [`vars.nix`](./glossary.md#varsnix). For o
   # A cluster's service addresses (not needed with profile = "single"):
   metallbPool = "192.168.1.192/26";
   dns.address = "192.168.1.250";
-  wireguardIp = "192.168.1.194";
+  vpn.address = "192.168.1.194";
   gateway.address = "192.168.1.193";
   upstreamDns = "192.168.1.1"; # your router
 }
@@ -214,7 +212,7 @@ The **Render k8s manifests** workflow builds the Kubernetes manifests into `rend
 
 ### Step 5: Start the machine
 
-From nixlab's installer: a USB stick with `nixlab-installer-x86_64-linux.iso` (or `aarch64`) from the [latest release](https://github.com/thatbagu/nixlab/releases/latest), or `nixlab netboot` from another Linux machine. It shows a pairing code and its address on its screen; give it your key with:
+From nixlab's installer: a USB stick with `nixlab-installer-x86_64-linux.iso` (or `aarch64`) from the [latest release](https://github.com/nixlab-sh/nixlab/releases/latest), or `nixlab netboot` from another Linux machine. It shows a pairing code and its address on its screen; give it your key with:
 
 ```sh
 nixlab pair 192.168.1.10   # asks for the code, then shows the hardware and the disk it proposes

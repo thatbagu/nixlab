@@ -1,5 +1,5 @@
 # The VPN on Kubernetes: a pod in the wireguard namespace
-# (modules/k8s/platform/vpn/), at wireguardIp. Its init container fills in
+# (modules/k8s/platform/vpn/), at vpn.address. Its init container fills in
 # wg0.conf (the peers whose key is in wireguard-secrets); its PostUp puts
 # the per-peer rules in their chain, in the pod's FORWARD. Its Caddy serves
 # the VPN-only sites at the VPN server's address, proxying to the apps'

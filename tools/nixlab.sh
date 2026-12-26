@@ -1,7 +1,7 @@
 #!/bin/sh
 # nixlab without installing Nix (docs: Getting Started).
 #
-#   curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.sh
+#   curl -fsSLO https://raw.githubusercontent.com/nixlab-sh/nixlab/main/tools/nixlab.sh
 #   sh nixlab.sh new myinfra && cd myinfra
 #   sh ../nixlab.sh init
 #   sh ../nixlab.sh install worker1 root@192.168.1.21
@@ -35,7 +35,7 @@ LIMA_VERSION=2.3.0
 CACHE="${NIXLAB_CACHE:-$HOME/.cache/nixlab}"
 # Where the template comes from (new): the newest release (the release
 # workflow keeps it current), another GitHub ref, or a local folder.
-REF="${NIXLAB_REF:-v0.39.0}"
+REF="${NIXLAB_REF:-v0.41.0}"
 # nixlab's public binary cache: Helm charts and the like without building.
 SUBSTITUTER="https://thatbagu0nixlab.cachix.org"
 SUBSTITUTER_KEY="thatbagu0nixlab.cachix.org-1:lDn7Sh/5cH1piYt62BAPMT4cdVrvxvGdS4fy5+z1u3Q="
@@ -73,7 +73,7 @@ new_repo() {
   if [ -n "${NIXLAB_TEMPLATE_DIR:-}" ]; then
     cp -R "$NIXLAB_TEMPLATE_DIR/." "$1/"
   else
-    curl -fsSL "https://github.com/thatbagu/nixlab/archive/$REF.tar.gz" \
+    curl -fsSL "https://github.com/nixlab-sh/nixlab/archive/$REF.tar.gz" \
       | tar -xz -C "$1" --strip-components=2 "nixlab-${REF#v}/template" 2>/dev/null \
       || { rm -rf "$1"; die "couldn't download nixlab's template ($REF)"; }
   fi
@@ -217,7 +217,7 @@ run_linux() {
     sops) nix_do run nixpkgs#sops -- "$@" || status=$? ;;
     # nixlab's own flake (not a homelab repo): NIXLAB_TEMPLATE_DIR's
     # convention, reused here as NIXLAB_REPO_DIR, for developing nixlab itself.
-    try) nix_do run "${NIXLAB_REPO_DIR:-github:thatbagu/nixlab/$REF}#try" -- "$@" || status=$? ;;
+    try) nix_do run "${NIXLAB_REPO_DIR:-github:nixlab-sh/nixlab/$REF}#try" -- "$@" || status=$? ;;
     *)
       root=$(repo_root) || die "run this in your homelab repo's folder (where vars.nix is), or: sh $0 new <dir>"
       # (From where you are: the tools find the repo's root themselves.)
@@ -352,7 +352,7 @@ choose_start() {
 fetch_iso() {
   ask "For a PC (Intel or AMD: pc) or an ARM machine (arm)?" pc
   case "$reply" in a*|A*) iso=nixlab-installer-aarch64-linux.iso ;; *) iso=nixlab-installer-x86_64-linux.iso ;; esac
-  base="https://github.com/thatbagu/nixlab/releases/download/$REF"
+  base="https://github.com/nixlab-sh/nixlab/releases/download/$REF"
   file="$CACHE/$REF-$iso"
   if [ ! -f "$file" ]; then
     sum=$(curl -fsSL "$base/$iso.sha256" | cut -d' ' -f1)

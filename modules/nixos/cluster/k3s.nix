@@ -80,7 +80,7 @@ in
         let
           inherit (derived) layers;
         in
-        network.k3sDisable layers ++ [ "traefik" ] ++ optional layers.longhorn "local-storage";
+        network.k3sDisable layers ++ [ "traefik" ] ++ optional layers.storage "local-storage";
       description = "Bundled k3s components to turn off on the server.";
     };
   };

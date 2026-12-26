@@ -1,9 +1,0 @@
-kind: Docs
-body: |-
-  **Glossary: nixidy, comin, Colmena, rendered branch, pod, Deployment and
-  namespace**, linked at their first use in `docs/architecture.md` and
-  `docs/how-it-works.md`. **Historical per-version upgrade steps move to
-  their own page** (`docs/upgrade-notes.md`, newest first); `docs/updates-basics.md`
-  stays the calm overview and links it. **The About page and the landing
-  page invite you to join Discussions and the Showcase**, in an "everything
-  starts somewhere" spirit, alongside the honest one-maintainer note.

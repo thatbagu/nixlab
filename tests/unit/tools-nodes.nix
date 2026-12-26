@@ -42,7 +42,7 @@ let
   };
   t = mkTools { inherit vars; };
   # The same lab with Kubernetes but without Longhorn (k3s' local-path).
-  noLonghorn = mkTools { vars = lib.recursiveUpdate vars { longhorn.enable = false; }; };
+  noLonghorn = mkTools { vars = lib.recursiveUpdate vars { storage.enable = false; }; };
   # Three masters: removing one would leave two.
   threeMasters =
     (mkTools {

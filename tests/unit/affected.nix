@@ -141,6 +141,15 @@ in
         ];
       }
     ) "a docs-only change is never a full run")
+    (is (
+      !isFullRun {
+        inherit index;
+        files = [
+          "catalog/jellyfin.nix"
+          ".changes/unreleased/jellyfin.yaml"
+        ];
+      }
+    ) "a changie fragment doesn't turn a narrow change into a full run")
     (is (isFullRun {
       inherit index;
       files = [ "lib/helpers/net.nix" ];
@@ -155,6 +164,53 @@ in
         files = [ "catalog/jellyfin.nix" ];
       })
     ) "a catalog entry's own file never runs everything")
+    (is (
+      !(isFullRun {
+        inherit index;
+        files = [
+          "pins/default.nix"
+          "pins/lock.json"
+        ];
+        pins = {
+          images = [ ];
+          charts = [ "traefik/traefik" ];
+          releases = [ ];
+        };
+      })
+    ) "a pin-only change of a pin a definition uses never runs everything")
+    (is (isFullRun {
+      inherit index;
+      files = [
+        "pins/default.nix"
+        "pins/lock.json"
+      ];
+      pins = {
+        images = [ ];
+        charts = [ "someone/else" ];
+        releases = [ ];
+      };
+    }) "a pin no definition uses runs everything")
+    (is (isFullRun {
+      inherit index;
+      files = [
+        "pins/lock.json"
+        "lib/helpers/net.nix"
+      ];
+      pins = {
+        images = [ ];
+        charts = [ "traefik/traefik" ];
+        releases = [ ];
+      };
+    }) "a pin change alongside a lib/ change runs everything")
+    (is (isFullRun {
+      inherit index;
+      files = [ "pins/default.nix" ];
+      pins = {
+        images = [ ];
+        charts = [ ];
+        releases = [ ];
+      };
+    }) "pins/default.nix changed with no pin named in pins/lock.json's diff runs everything")
   ];
 
   # The pull request narrowing ci.yml's "changes" job does, in full:
@@ -186,5 +242,20 @@ in
       inherit index;
       files = [ "lib/helpers/net.nix" ];
     }) "a lib/ change runs the whole VM matrix")
+    (is (
+      let
+        files = [
+          "pins/default.nix"
+          "pins/lock.json"
+        ];
+        pins = {
+          images = [ ];
+          charts = [ "traefik/traefik" ];
+          releases = [ ];
+        };
+      in
+      !isFullRun { inherit index files pins; }
+      && affected { inherit index files pins; } == [ "platform/gateway" ]
+    ) "a pin-only change selects only the definition that owns it")
   ];
 }

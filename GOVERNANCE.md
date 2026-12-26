@@ -4,7 +4,7 @@
 
 nixlab has one maintainer, [@thatbagu](https://github.com/thatbagu), who decides what's built, reviews and merges changes, and makes releases. Most of the code is written with AI assistance under the maintainer's direction (see [AI_DISCLOSURE.md](AI_DISCLOSURE.md)).
 
-Proposals and larger changes start as an [issue](https://github.com/thatbagu/nixlab/issues) or a [discussion](https://github.com/thatbagu/nixlab/discussions), so the approach can be agreed before the work is done.
+Proposals and larger changes start as an [issue](https://github.com/nixlab-sh/nixlab/issues) or a [discussion](https://github.com/nixlab-sh/nixlab/discussions), so the approach can be agreed before the work is done.
 
 ## How changes land
 

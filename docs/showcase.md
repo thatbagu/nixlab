@@ -6,7 +6,7 @@ and the best answer to "can it do X?".
 
 To add yours: give your repo the GitHub topic
 [`nixlab`](https://github.com/topics/nixlab), and open a pull request adding a
-line below, or a [Show your lab](https://github.com/thatbagu/nixlab/issues/new?template=show-your-lab.md)
+line below, or a [Show your lab](https://github.com/nixlab-sh/nixlab/issues/new?template=show-your-lab.md)
 issue. Keep secrets out of it: `secrets.yaml` and `secrets/k8s/` are
 encrypted, but double-check before making a repo public.
 

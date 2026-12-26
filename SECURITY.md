@@ -4,7 +4,7 @@ nixlab runs VPNs, handles secrets and exposes services to your network, so secur
 
 ## Reporting a vulnerability
 
-**Please don't open a public issue.** Report it privately through GitHub: [Report a vulnerability](https://github.com/thatbagu/nixlab/security/advisories/new). Only the maintainers can see the report.
+**Please don't open a public issue.** Report it privately through GitHub: [Report a vulnerability](https://github.com/nixlab-sh/nixlab/security/advisories/new). Only the maintainers can see the report.
 
 Include what you can: the affected setting or component, the nixlab version, how to reproduce it, and what an attacker could do with it.
 
@@ -18,7 +18,7 @@ nixlab has one maintainer, so this is best effort:
 
 ## Supported versions
 
-nixlab is before 1.0. Security fixes come out as a patch release of the **[newest release](https://github.com/thatbagu/nixlab/releases/latest)'s minor version**. Older minor releases don't get fixes: upgrade to the latest one ([Upgrading](https://nixlab.sh/docs/updates.html#nixlabs-own-versions)).
+nixlab is before 1.0. Security fixes come out as a patch release of the **[newest release](https://github.com/nixlab-sh/nixlab/releases/latest)'s minor version**. Older minor releases don't get fixes: upgrade to the latest one ([Upgrading](https://nixlab.sh/docs/updates.html#nixlabs-own-versions)).
 
 ## Scope
 
