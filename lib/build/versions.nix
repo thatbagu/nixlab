@@ -33,8 +33,7 @@ in
       imp = catalog.importOf name;
     in
     {
-      inherit (imp) images after;
-      database = imp.database;
+      inherit (imp) images after database;
       versionCommand = imp.version.command;
     }
   ) catalog.entries;

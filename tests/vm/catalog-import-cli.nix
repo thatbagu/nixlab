@@ -83,8 +83,7 @@ let
   contractFile = pkgs.writeText "nixlab-import-cli-contract.json" (
     builtins.toJSON {
       ${name} = {
-        inherit (imp) images after;
-        database = imp.database;
+        inherit (imp) images after database;
         versionCommand = imp.version.command;
       };
     }

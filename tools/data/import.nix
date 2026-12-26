@@ -41,7 +41,7 @@
 }:
 
 let
-  images = (import ../../lib/images.nix { inherit lib; }).images;
+  inherit (import ../../lib/images.nix { inherit lib; }) images;
 in
 mkTool {
   name = "import";
