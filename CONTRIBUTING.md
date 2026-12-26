@@ -50,7 +50,7 @@ body: |-
   the person running a lab: what they'll notice, and what to do, if anything.
 ```
 
-Write it the way CHANGELOG.md's own entries read (see its history, or the [docs style guide](#writing-docs) below): short sentences, "you" and the active voice, reason before detail. Nothing else touches CHANGELOG.md directly - the release workflow batches every fragment into the next version's section (`changie batch` and `changie merge`; see [Releasing](#releasing)) and `tests/unit/changelog.nix`'s `changelog-merge` check keeps it byte-identical to that. A pull request that genuinely needs no fragment (a typo, something an earlier fragment already covers) can skip this with the `no-changelog` label instead.
+A fragment's body becomes one bullet, so a list inside it must be indented: four spaces in the YAML file (`    - item`), not two (`tests/unit/changelog.nix`'s `changelog-fragment-nesting` check enforces it). Write it the way CHANGELOG.md's own entries read (see its history, or the [docs style guide](#writing-docs) below): short sentences, "you" and the active voice, reason before detail. Nothing else touches CHANGELOG.md directly - the release workflow batches every fragment into the next version's section (`changie batch` and `changie merge`; see [Releasing](#releasing)) and `tests/unit/changelog.nix`'s `changelog-merge` check keeps it byte-identical to that. A pull request that genuinely needs no fragment (a typo, something an earlier fragment already covers) can skip this with the `no-changelog` label instead.
 
 A maintainer merges your pull request through GitHub's merge queue (added to the queue instead of merged by hand): it re-runs CI on your changes merged onto `main`'s latest tip before `main` ever gets them.
 
