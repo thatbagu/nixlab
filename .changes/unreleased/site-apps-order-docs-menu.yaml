@@ -1,9 +1,0 @@
-kind: Docs
-body: |-
-  **The Apps page lists the app catalog first, then the built-in parts, and
-  every built-in card has a real, copyable vars.nix line** (e.g.
-  `dns.provider = "pihole";`, `storage.enable = true;`) like the apps',
-  with its alternatives or condition underneath, instead of a sentence with
-  code in it. **The docs menu's "Moving to nixlab" part lists its guides
-  directly** (an Overview page plus one entry per guide), not as a second
-  "Moving to nixlab" level inside it.
