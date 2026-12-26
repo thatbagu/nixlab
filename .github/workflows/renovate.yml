@@ -4,7 +4,9 @@
 # written on each branch by fix.yml. Needs a token that may open pull requests and
 # whose pull requests run CI (the workflow's own token can't): a fine-grained
 # personal access token for this repo (Contents, Pull requests, Workflows,
-# Issues: read and write) as the RENOVATE_TOKEN secret.
+# Issues: read and write) as the RENOVATE_TOKEN secret. For a repo owned by an
+# organization, the token's resource owner is that organization (which must
+# allow fine-grained tokens).
 name: Renovate
 
 on:

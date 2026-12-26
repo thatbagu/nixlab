@@ -1,0 +1,6 @@
+kind: Docs
+body: |-
+  **Staying Up to Date says exactly which updates wait:** container image
+  updates (new digests and new tags) wait for review until nixlab verifies
+  image signatures; Helm charts' patch and minor versions still merge by
+  themselves once CI passes, pinned by hash and rendered in CI.
