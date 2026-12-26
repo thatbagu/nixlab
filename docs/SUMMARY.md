@@ -4,6 +4,7 @@
 
 - [Choose Your Setup](./choosing.md)
 - [Getting Started](./getting-started.md)
+  - [Try it](./try.md)
   - [One Machine](./single-node.md)
   - [Without Kubernetes](./without-kubernetes.md)
 - [How It Works](./how-it-works.md)

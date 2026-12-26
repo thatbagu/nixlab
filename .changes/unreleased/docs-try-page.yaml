@@ -1,0 +1,15 @@
+kind: Docs
+body: |-
+  **A dedicated "Try it" page** (`docs/try.md`, linked from Getting Started
+  and from the landing page's "Try it in a VM" button): what `sh
+  nixlab.sh try` needs, what it downloads, the tour's five chapters, how
+  to stop and clean up, and that the downloadable demo image (no KVM or
+  nested virtualization needed) is planned, not released yet. Also:
+  - **How It Works** gets a trimmed, realistic `git diff` of the rendered
+    branch for a one-line change (turning an app on).
+  - **Backups & Restore** and **Coming From Proxmox** each get a line on
+    per-app backups vs. Proxmox Backup Server (whole VMs/containers vs.
+    each app's own data, to restic/S3).
+  - **Coming From Proxmox** gets starting-point VM resources (RAM/CPU/disk)
+    for a nixlab guest, with and without Kubernetes, derived from
+    nixlab's own VM tests and docs.
