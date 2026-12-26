@@ -117,6 +117,7 @@
       "home-assistant": "sha256-FGs2a4wJUCdCAlxLyk4Cno5KGyd9uDfVmiO5OUDr4OA=",
       "immich": "sha256-pdSkOJnmP/x+lyRgNPf2PN/cQQqoA8VxPVRSkGAcTYk=",
       "jellyfin": "sha256-f1PPCD27MRnsjFrL2AScUDMidhfkYVQPcFkawQkSQwY=",
+      "kanidm": "sha256-dd7FbGp6zlf/8e9pqvzFMg/lQ8/9hwKDCIliE3enuCQ=",
       "kubernetes": "sha256-yzVMlLpCtCAd1cHaRjI98vmMwwsSSg4oCnjVs7UIAYw=",
       "longhorn": "sha256-dAlnNcDtaAayPqekJIx7CRdLUc7/gSf1/xcCFj977C4=",
       "metallb": "sha256-mMxUtguyVqBCjw9JQqLNK+ZNBKyR/+qE2/uMdp3sjLs=",

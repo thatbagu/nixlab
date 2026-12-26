@@ -91,6 +91,7 @@
       "home-assistant"
       "immich"
       "jellyfin"
+      "kanidm"
       "kubernetes"
       "longhorn"
       "metallb"

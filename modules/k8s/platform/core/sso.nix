@@ -30,7 +30,7 @@ let
   # just from inside the cluster - only with Traefik (apps.<name>.auth's
   # own hard requirement too, modules/k8s/apps/auth.nix), until there's
   # a Cilium equivalent to read this from generically.
-  viaGateway = on && vars.layers.ingress && vars.ingressImplementation == "traefik";
+  viaGateway = on && vars.layers.ingress && vars.gatewayImplementation == "traefik";
 in
 {
   imports = lib.optional on provider.kubernetesModule;

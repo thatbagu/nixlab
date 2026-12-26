@@ -41,6 +41,12 @@ let
 in
 {
   title = "Kanidm";
+  # For the website's Apps page and docs/catalog.md's "Built in" table
+  # (lib/build/catalog-site.nix).
+  description = "Your own generated password, plus a passkey or TOTP as a credential of its own (not only a second factor), on Kubernetes or natively.";
+  homepage = "https://kanidm.com/";
+  # homarr-labs/dashboard-icons' svg/kanidm.svg (pins/default.nix icons).
+  icon = "kanidm";
   inherit service;
   capabilities = {
     native = true;

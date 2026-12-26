@@ -334,12 +334,12 @@ in
     # restarts, above, are gone in under a minute: discovery that fails
     # once is fatal to oauth2-proxy itself, not retried internally) - this
     # waits instead of racing it.
-    systemd.services.oauth2-proxy =
-      lib.mkIf (login != null && !usingProvider && nativeProvisioningUnit != null)
-        {
-          after = [ nativeProvisioningUnit ];
-          wants = [ nativeProvisioningUnit ];
-        };
+    systemd.services.oauth2-proxy.after = lib.mkIf (
+      login != null && !usingProvider && nativeProvisioningUnit != null
+    ) [ nativeProvisioningUnit ];
+    systemd.services.oauth2-proxy.wants = lib.mkIf (
+      login != null && !usingProvider && nativeProvisioningUnit != null
+    ) [ nativeProvisioningUnit ];
     # internalCa's own copy of Caddy's certificate (above): its own
     # directory (/var/lib/caddy's is locked down, its own PKI's private
     # key alongside) is never reachable otherwise, whichever group
