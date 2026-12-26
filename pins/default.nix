@@ -60,7 +60,7 @@
     };
     "prometheus-community/kube-prometheus-stack" = {
       repo = "https://prometheus-community.github.io/helm-charts/";
-      version = "96.9.5";
+      version = "96.10.0";
     };
     "prometheus-community/prometheus" = {
       repo = "https://prometheus-community.github.io/helm-charts/";
@@ -116,7 +116,7 @@
       from = "chart:argoproj/argo-cd";
       ref = "quay.io/argoproj/argocd:v3.6.7@sha256:a7a33ec4006a976e962585ba7333777e5c065ba92e7860b4d5f8a91f6e826910";
     };
-    audiobookshelf = "ghcr.io/advplyr/audiobookshelf:2.34.0@sha256:4143292c530f6ac6700afd13360c04f477e4f1a81c1c97c4224b1c7e4330c5c4";
+    audiobookshelf = "ghcr.io/advplyr/audiobookshelf:3.0.1@sha256:75bb72d40f0bc36791f24c3a1aef95cd4ddab3e1e39ad5eab9ea4fca91a9ef69";
     authelia = "docker.io/authelia/authelia:4.39.28@sha256:bd97cff4fcbf715b5ff1f9ae286afbe6033afce385302520b0368122d43a6f54";
     blocky = "ghcr.io/0xerr0r/blocky:v0.39.0@sha256:2cf3aef8dded3d5d834685641ed87858abdca5057d54e138a397a67897bfbdd2";
     caddy = "docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0";
@@ -142,7 +142,7 @@
       from = "chart:fluxcd-community/flux2";
       ref = "ghcr.io/fluxcd/source-controller:v1.10.1@sha256:611b6bca3eae95bcff471414d1fb14a4ab83d7f14e609cccef2bd389c121f37e";
     };
-    forgejo = "code.forgejo.org/forgejo/forgejo:15.0.1-rootless@sha256:4f4d168b4e792d0f73e5f4da0548f3b54b9c9d03fb85f277c97eb985cb9a290a";
+    forgejo = "code.forgejo.org/forgejo/forgejo:15.0.15-rootless@sha256:976f532ed1953db0464b45f7efacaf5a28da77b57cd2ce56fb5c00a4bc2d8507";
     frrouting-frr = {
       from = "chart:metallb/metallb";
       ref = "quay.io/frrouting/frr:10.6.2@sha256:89e5e1ec8b17c5dffaf57dbac58a29ebeb3731a84e5bc09dad1662adff2ba7f5";
@@ -154,15 +154,15 @@
       ref = "docker.io/grafana/grafana:13.4.1-distroless@sha256:f7c88e29d25c4fa73c4fdce494830fa7141a7ade75d1afcb03df277590eddf4c";
     };
     haproxy = "docker.io/library/haproxy:3.5-alpine@sha256:41d4b184a81d499ecd2fbb5cd3e268a7c93d7c0a4398c26133e1efada4766cd4";
-    home-assistant = "ghcr.io/home-assistant/home-assistant:2026.4.4@sha256:c1e5f0147f4cb51ccb05bb30b62a1269cc1bd48a6274792d3b38a77ab274dfd2";
+    home-assistant = "ghcr.io/home-assistant/home-assistant:2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae";
     htpasswd = "docker.io/library/httpd:2.4.72-alpine@sha256:5f1037c652aeef1cba075073b478cccb3427c3926acf939f838f3eba33425b34";
-    immich = "ghcr.io/immich-app/immich-server:v2.7.5@sha256:c15bff75068effb03f4355997d03dc7e0fc58720c2b54ad6f7f10d1bc57efaa5";
+    immich = "ghcr.io/immich-app/immich-server:v4.0.1@sha256:f77527b0defb6cb2a031913d654664096258383d80888cae77c15661b9593907";
     immich-machine-learning = "ghcr.io/immich-app/immich-machine-learning:v2.7.5@sha256:a2501141440f10516d329fdfba2c68082e19eb9ba6016c061ac80d23beadf7f3";
     immich-postgres = {
       major = false;
       ref = "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23";
     };
-    jellyfin = "docker.io/jellyfin/jellyfin:10.11.11@sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db";
+    jellyfin = "docker.io/jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771";
     jetstack-cert-manager-cainjector = {
       from = "chart:jetstack/cert-manager";
       ref = "quay.io/jetstack/cert-manager-cainjector:v1.22.0@sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca";
@@ -181,11 +181,11 @@
     };
     jkroepke-kube-webhook-certgen = {
       from = "chart:prometheus-community/kube-prometheus-stack";
-      ref = "ghcr.io/jkroepke/kube-webhook-certgen:1.11.3@sha256:93ac24a189296873a8b30673649ed00da3d014d7009cb88dd817a99f84e45457";
+      ref = "ghcr.io/jkroepke/kube-webhook-certgen:1.11.4@sha256:47ee819f8729d47e80fb1b030e1e28e751b78e77422192bbc929dc87ab01136d";
     };
     kiwigrid-k8s-sidecar = {
       from = "chart:prometheus-community/kube-prometheus-stack";
-      ref = "quay.io/kiwigrid/k8s-sidecar:2.18.1@sha256:5ad9e6ff618ac86426de929a17837bdd049375601a74566b3fd22f1f9a6214da";
+      ref = "quay.io/kiwigrid/k8s-sidecar:2.19.0@sha256:5d45a588f541d2bd6c1009c790f3e8c26d50c50a97c34ac4aac22cb66cce8d73";
     };
     ksops = "docker.io/viaductoss/ksops:v4.5.1@sha256:4def9fdd4e2f850265740ebe9592c5455d19b76891e88e602df8b52d74b95334";
     kube-state-metrics = {
@@ -219,8 +219,8 @@
       ref = "quay.io/metallb/speaker:v0.16.2@sha256:01666518b091a6651d68891c802db84b2219495d7e0e41c2e61c46f9976be231";
     };
     mtg = "ghcr.io/9seconds/mtg:2@sha256:9553495b5216cbe6b238e88ce8a3d43ef582e4dc45fcdd7a14d54497500f5d4f";
-    navidrome = "docker.io/deluan/navidrome:0.61.2@sha256:9fa40b3d8dec43ceb2213d1fa551da3dcfef6ac6d19c2e534efb92527c2bafd2";
-    nextcloud = "docker.io/library/nextcloud:33.0.3-apache@sha256:92da6b0a45c52903fc4a4eed2e7274fd89ff3ef05f501299d9df810c804cc59b";
+    navidrome = "docker.io/deluan/navidrome:0.66.0@sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f";
+    nextcloud = "docker.io/library/nextcloud:33.0.12-apache@sha256:f83a5793c5c79a96114730f31cf7f98ce4b5f6b4748ee3f321b29e59a89cbf85";
     nginx = "docker.io/library/nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8";
     oauth2-proxy = "quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048";
     pihole = "docker.io/pihole/pihole:2026.12.0@sha256:dfc42061ef48df869b8ac128ff7a5d4af021d113419ac1458995f100f870d026";
@@ -265,7 +265,7 @@
       from = "chart:piraeus/snapshot-controller";
       ref = "registry.k8s.io/sig-storage/snapshot-controller:v8.7.1@sha256:d3c3893704c86f0fe428a6429c705b7103a653bea151db0fc5ab0fdb25bb2290";
     };
-    technitium-dns-server = "docker.io/technitium/dns-server:14.3.0@sha256:322b236403ca25028032f28736e2270a860527b030b162c9f82451c6494c4698";
+    technitium-dns-server = "docker.io/technitium/dns-server:15.6.2@sha256:eb48ac5c135f4ab936b536f74f853d53e15ab39ef37fdbc9598a089b90d9f245";
     test-alpine = {
       from = "test";
       ref = "docker.io/library/alpine:3.22";
@@ -280,7 +280,7 @@
     };
     traefik = "docker.io/library/traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09";
     uptime-kuma = "docker.io/louislam/uptime-kuma:2.5.13-slim@sha256:4028be66c425621731407e992343d486f7b74e4e28956de032ce85552285beaa";
-    vaultwarden = "docker.io/vaultwarden/server:1.36.0@sha256:d626d04934cd1192ad8ced1adb975099fca78cec33ab467d2d3c923cde7f3b0c";
+    vaultwarden = "docker.io/vaultwarden/server:1.38.0@sha256:56a42f2a8c00a9cdc4ba9e4bcbbe752799d2fa602544b380aa487ca1013ff950";
     volsync = "quay.io/backube/volsync:0.17.0@sha256:bbc884d4fa108534260025bf1255a1010ebb6bb8dac9ba4f4a77f437ca7f8fbd";
     wireguard = "lscr.io/linuxserver/wireguard:1.0.20260223-r0-ls128@sha256:b677c3f46d524921c8a7c91873479eb7bab190d098fddbbd887ce333ec078c90";
   };

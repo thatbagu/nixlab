@@ -178,11 +178,11 @@ rec {
         # systemd can't bind-mount a transient one, and dbus-broker needs one.
         environment.etc.machine-id.text = "0123456789abcdef0123456789abcdef\n";
         # The journal on the pod's console (tty: true), for kubectl logs.
-        services.journald.extraConfig = ''
-          ForwardToConsole=yes
-          TTYPath=/dev/console
-          MaxLevelConsole=info
-        '';
+        services.journald.settings.Journal = {
+          ForwardToConsole = "yes";
+          TTYPath = "/dev/console";
+          MaxLevelConsole = "info";
+        };
       };
     };
 

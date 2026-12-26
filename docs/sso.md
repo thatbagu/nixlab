@@ -7,6 +7,7 @@ With `sso.enable = true`, nixlab runs an OpenID Connect (OIDC) [provider](./glos
 | Signing in | automatic, by your VPN address: no password, no prompt | your own password, plus a second factor you register (TOTP or WebAuthn/passkeys) |
 | Runs | Kubernetes only, in the VPN pod | Kubernetes, or natively (`kubernetes.enable = false`) |
 | `apps.<name>.auth` | the generic oauth2-proxy, with a public provider of your own | Authelia's own forward-auth, no second provider to set up |
+| Catalog apps' SSO ([below](#catalog-apps)) | Kubernetes only | Kubernetes, or natively too |
 | Admin UI | none (its config is files) | none (its config is files too) |
 
 **Default: Dex**, for zero-click login over the VPN with nothing to set up. **Pick Authelia** for a password and a second factor of your own, to run without Kubernetes, or to protect `apps.<name>.auth` apps without a public identity provider. Switching is config only: change `sso.provider` and deploy (below).
@@ -75,9 +76,9 @@ apps.forgejo.sso = false;
 | Forgejo | "Sign in with VPN" on its login page. A VPN user signing in for the first time gets an account named after them. With sign-ups off (the default) that's the only way to get one besides the admin making it: Forgejo's own sign-up form stays off (`ALLOW_ONLY_EXTERNAL_REGISTRATION`). An existing account with the same name has to sign in with its password once to link it (so a VPN user named `nixlab` can't take over nixlab's admin account). |
 | Vaultwarden | "Use single sign-on" on its login page (Vaultwarden 1.35's SSO). Your master password is still asked for, since it encrypts your vault. New accounts still follow its sign-up setting (off by default; or an invitation): SSO doesn't open sign-ups. |
 
-How it's set up, for adding one: the entry's `meta.sso.redirectPaths` are its callback paths, and its NixOS module gets `app.sso = { issuer; clientId; secretFile; caFile; }`, the secret as a file it reads through a systemd credential (`LoadCredential`), as it would [natively](./glossary.md#native). On Kubernetes, that file is the Secret `sso-<app>`, mounted into the app's pod. `caFile` is the CA bundle that trusts the internal CA (null with Let's Encrypt), for apps that don't read `SSL_CERT_FILE` (Nextcloud).
+How it's set up, for adding one: the entry's `meta.sso.redirectPaths` are its callback paths, and its NixOS module gets `app.sso = { issuer; clientId; secretFile; caFile; }` on either runtime. On Kubernetes, `secretFile` is the Secret `sso-<app>`, mounted into the app's pod. Natively, it's the same secret, sops-nix's own copy on the app's node (`/run/secrets/...`, never the Nix store) - the same credential either way, read through a systemd credential (`LoadCredential`). `caFile` is the CA bundle that trusts the provider's certificate (null with a public certificate: Let's Encrypt, or Cloudflare's own), for apps that don't read `SSL_CERT_FILE` (Nextcloud); natively that's the native gateway's own internal CA (`./caddy`'s root certificate), trusted for an app on the gateway's node (every native app's default).
 
-Catalog SSO is Kubernetes only: an app with `runtime = "native"` gets none (`apps.<name>.sso = true` there is refused), because Dex is only reachable from inside the cluster and over the VPN.
+Catalog SSO needs a provider that runs where the app does: on Kubernetes, always; natively, only with a provider that has its own native deployment (`sso.provider = "authelia"`; Dex is Kubernetes only, it never leaves the VPN pod). An app with `runtime = "native"` while the lab runs Kubernetes still gets none (`apps.<name>.sso = true` there is refused: the provider itself only ever deploys on Kubernetes then) - switch it to Kubernetes, or remove the setting.
 
 ## The platform's web UIs
 
@@ -154,4 +155,5 @@ Its data (sessions, WebAuthn credentials, the OIDC issuer's own key) is SQLite o
 - **Dex: only VPN users can sign in,** with no password. That's by design: nixlab's data is VPN-only.
 - **Dex: sessions live in its memory,** so when the VPN pod restarts, apps send you back to Dex once. That's invisible on the VPN, because you're signed in again automatically.
 - **No groups yet:** apps see your user name, not your VPN group.
-- **Dex is Kubernetes only.** It runs in the VPN pod, so there's no Dex without Kubernetes (`kubernetes.enable = false`); pick Authelia for that. Catalog apps with single sign-on (the SSO column) still need Kubernetes (`runtime = "native"` gets none), whichever provider you pick. (A login in front of an app, `auth = true`, works natively too, with either provider.)
+- **Dex is Kubernetes only.** It runs in the VPN pod, so there's no Dex without Kubernetes (`kubernetes.enable = false`); pick Authelia for that, including for catalog apps' single sign-on (the SSO column), which now works natively too with Authelia. (A login in front of an app, `auth = true`, has always worked natively, with either provider.)
+- **Natively, with a self-signed (internal) certificate, an app on another node than the gateway's doesn't trust Authelia's certificate yet:** `caFile` assumes the app runs on the gateway's node (every native app's default). Pin the gateway and the app to the same node, or turn on `cloudflare.enable` for a public certificate.

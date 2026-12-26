@@ -28,7 +28,7 @@ The shape of your setup, so the bug can be reproduced as a test configuration:
 
 | | |
 |---|---|
-| nixlab version | the tag in your `flake.nix` (`github:thatbagu/nixlab/v...`) |
+| nixlab version | the tag in your `flake.nix` (`github:nixlab-sh/nixlab/v...`) |
 | Machines | one (`profile = "single"`) / a cluster: masters, workers |
 | Hardware | x86_64 mini PCs / Raspberry Pi / VMs / ... |
 | GitOps | Argo CD / Flux / off (`gitops.engine`, `gitops.enable`) |

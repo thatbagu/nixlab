@@ -151,6 +151,14 @@ let
         native = config: { };
         kubernetes = k: { };
       };
+
+      # Its import section (docs/catalog-entries-writing.md, "The import
+      # section"): mostly derived already (its pinned image above, its
+      # volumes); add only what isn't, researched per app:
+      # import.alternatives = [ "lscr.io/linuxserver/@NAME@" ]; # popular, maintained images besides its own pin
+      # import.paths."lscr.io/linuxserver/@NAME@".data = "/config"; # only where an alternative's own layout differs
+      # import.database = "sqlite"; # or "postgres" (then also give meta.dbRestore, its load path)
+      # import.after = "..."; # a step once imported data is in place, same shape as a handover hook
     }
   '';
 

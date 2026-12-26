@@ -2,7 +2,7 @@
 # runtime switch between them with its data (lib/handover.nix): natively
 # from its NixOS module (/var/lib/uptime-kuma), on Kubernetes from its
 # official image (/app/data, as an unprivileged user), on a one-node lab
-# with per-app backups to S3 (MinIO on a second machine: s3.nix). Each
+# with per-app backups to S3 (an S3 target on a second machine: s3.nix). Each
 # switch is what deploying the edited vars.nix does: the node switches to
 # its new system, whose k3s manifests are the new render (no GitOps).
 # Checks that:

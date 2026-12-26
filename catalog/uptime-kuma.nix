@@ -342,4 +342,9 @@ in
             "gateway";
       };
   };
+  # Its own image's layout (data above) needs no override; the project
+  # publishes the only maintained image (no linuxserver.io or hotio build
+  # exists). Its database (kuma.db, SQLite) is a plain file in that one
+  # volume: carried with it, no load step of its own.
+  import.database = "sqlite";
 }

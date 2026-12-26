@@ -2,7 +2,7 @@
 # switch between them with its data (lib/handover.nix): natively from its
 # NixOS module (/var/lib/forgejo), on Kubernetes from its official Helm
 # chart (/data, as an unprivileged user, SQLite on both sides), on a
-# one-node lab with per-app backups to S3 (MinIO on a second machine:
+# one-node lab with per-app backups to S3 (an S3 target on a second machine:
 # s3.nix). Each switch is what deploying the edited vars.nix does: the node
 # switches to its new system, whose k3s manifests are the new render (no
 # GitOps). Checks that:

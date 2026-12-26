@@ -82,18 +82,10 @@ On Kubernetes, every service in the file becomes a container in **one pod**. The
 
 Stop the old container before copying anything, so nothing writes to it while you copy: `docker compose stop <service>` (or `down`, if you're done with it).
 
-- **Bind mounts** are already a folder on disk: copy it straight in with `rsync`, the same way as [Bringing Your Data](./importing-data.md) shows for any app, then `chown` it to the app's user.
-- **Named volumes** aren't a folder you can `rsync` directly - get the data out first:
-
-  ```sh
-  docker run --rm -v <volume>:/from -v "$PWD":/to alpine \
-    sh -c 'cd /from && tar cf /to/<volume>.tar .'
-  ```
-
-  Then untar it where it belongs: into the catalog app's declared data directory ([Data and switching](./catalog.md#data-and-switching) lists each app's native path, e.g. Vaultwarden's `/var/lib/vaultwarden`), or, for a `composeApp` running natively, `/var/lib/nixlab/<name>/<volume>/`. On Kubernetes, there's no plain directory to untar into yet (that's the data importer on the [roadmap](#what-isnt-automatic-yet)): copy the tarball into a temporary pod that mounts the same claim, extract it there, then delete the pod.
+- **Bind mounts** are already a folder on disk, and **named volumes** are read straight from Docker: for a catalog app, [`nixlab import data <app> <source>`](./importing-data.md) covers both (`<source>`: the bind mount's path, or `docker:<volume>`), on whichever runtime it runs now. A `composeApp` running natively is a plain folder too: `rsync` the bind mount, or the named volume's own data (`docker run --rm -v <volume>:/from -v "$PWD":/to alpine sh -c 'cd /from && tar cf /to/<volume>.tar .'`, then untar it), into `/var/lib/nixlab/<name>/<volume>/`, and `chown` it to the app's user.
 
 - **Databases** need their own export, not a file copy. Dump it with the app's own tool on the old side (`pg_dump`, `mysqldump`, ...), matching nixlab's database version. Where that dump goes next depends on what runs the database on nixlab:
-  - **A catalog app with its own dump and restore, today just Nextcloud.** `nixlab restore --db <app>` restores it from a dump on nixlab's side, once you've gotten yours there. See the app's own page and [Backups & Restore](./backups.md#nextclouds-database).
+  - **A catalog app with its own dump and restore, today just Nextcloud.** `nixlab import data <app> <source> --db-dump <file>` carries files and database together (see its own catalog page for the exact dump format); or, with the files already in place, `nixlab restore --db <app>` restores it from a dump on nixlab's side, once you've gotten yours there. See [Backups & Restore](./backups.md#nextclouds-database).
   - **Your own app, using `nixlab.database`.** `nixlab restore --db <namespace>/<name>` restores its newest dump. Put your dump on its `<name>-dumps` volume first, with a temporary pod as above, or restore it by hand with `pg_restore`, as [Backups & Restore](./backups.md#a-nixlabdatabase-from-a-dump) describes.
   - **A database that's just another service in your compose file,** its own container with a named volume. There's no nixlab-side restore for it yet. Load the dump the way you would on Docker: the image's own init scripts on an empty volume, or `pg_restore`/`mysql` against the running container.
 
@@ -210,4 +202,4 @@ nixlab.composeApp {
 
 ## What isn't automatic yet
 
-Everything above is a manual, one-time copy: there's no detector yet that reads a whole compose file and proposes the catalog matches, data moves and secrets for you. That's `nixlab import compose`, planned on the [roadmap](./roadmap.md#moving-to-nixlab-from-elsewhere), alongside a general data importer and secrets/DNS/proxy importers. No date is set for it yet; this page is the way until then.
+Matching your compose file's services to catalog apps, and moving secrets, DNS and reverse-proxy settings over, are still manual (above): there's no detector yet that reads a whole compose file and proposes those for you. That's `nixlab import compose` and the secrets/DNS/proxy importers, [planned on the roadmap](./roadmap.md#moving-to-nixlab-from-elsewhere); no date is set for them yet, so this page is the way until then. Each app's own data, once matched, moves with [`nixlab import data`](./importing-data.md) (above).

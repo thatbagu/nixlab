@@ -339,7 +339,8 @@
               };
             }
           )
-        )).systemd.services ? nixlab-ddns
+        )).systemd.services
+          ? nixlab-ddns
       )
     ) "cloudflare.ddns.enable = false: no DDNS (natively)")
     (is (

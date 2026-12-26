@@ -132,6 +132,11 @@ in
       (is (lib.all (n: c.tierErrors n == [ ]) (lib.attrNames c.nixlabEntries))
         "every nixlab catalog entry's tier is valid, and meets what it needs: ${builtins.toJSON (lib.concatMap c.tierErrors (lib.attrNames c.nixlabEntries))}"
       )
+      # The import contract (lib/catalog/import.nix): every nixlab entry's
+      # own `import` is well-formed, whichever tier.
+      (is (lib.all (n: c.importErrors n == [ ]) (lib.attrNames c.nixlabEntries))
+        "every nixlab catalog entry's import section is well-formed: ${builtins.toJSON (lib.concatMap c.importErrors (lib.attrNames c.nixlabEntries))}"
+      )
       (is
         (
           lib.all (n: c.nixlabEntries.${n}.meta.tier == "popular") [
@@ -242,7 +247,7 @@ in
           refusedWith {
             apps.forgejo = {
               enable = true;
-              mirrors = "https://github.com/thatbagu/nixlab";
+              mirrors = "https://github.com/nixlab-sh/nixlab";
             };
           }
           && refusedWith { apps.vaultwarden.nixos.services.vaultwarden.config.SMTP_HOST = "x"; }
@@ -556,14 +561,14 @@ in
       (is (
         lib.all (n: plan ? ${n} && plan.${n}.follows == "nixpkgs") [
           "forgejo"
+          "jellyfin"
           "nextcloud"
           "vaultwarden"
         ]
         && lib.all (n: plan ? ${n} && plan.${n}.follows == "image") [
-          "jellyfin"
           "uptime-kuma"
         ]
-      ) "Forgejo, Nextcloud and Vaultwarden follow nixpkgs; Jellyfin and Uptime Kuma their image")
+      ) "Forgejo, Jellyfin, Nextcloud and Vaultwarden follow nixpkgs; Uptime Kuma its image")
       (is (lib.all (p: p.follows != "nixpkgs" || p.packageVersion != null) (
         lib.attrValues plan
       )) "each nixpkgs follower's package is in nixpkgs")
@@ -784,9 +789,22 @@ in
               );
             in
             if redis == null || saves != [ ] then [ ] else map (d: real "/var/lib/${d}") dirs;
+          # Not data either: nginx's own StateDirectory (its module gives
+          # it one now, for its temp and cache directories - never the
+          # app's own data, whichever app put nginx in front of itself).
+          nginxNotData =
+            let
+              nginx = services.nginx or null;
+              dirs = lib.concatMap (v: lib.filter (d: d != "") (lib.splitString " " v)) (
+                lib.toList (nginx.serviceConfig.StateDirectory or [ ])
+              );
+            in
+            if nginx == null then [ ] else map (d: real "/var/lib/${d}") dirs;
         in
         {
-          outside = lib.filter (p: !(inside p) && !(lib.elem p redisNotData)) used;
+          outside = lib.filter (
+            p: !(inside p) && !(lib.elem p redisNotData) && !(lib.elem p nginxNotData)
+          ) used;
           unkept = lib.filter (d: !(lib.elem d kept)) declared;
           inherit used;
         };

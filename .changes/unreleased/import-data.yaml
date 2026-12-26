@@ -1,0 +1,24 @@
+kind: New
+body: |-
+  **`nixlab import data <app> <source>`** (PLAN.md Phase M2): brings an
+  app's existing data in, reading only the catalog's import contract
+  (`lib/catalog/import.nix`, previous release): no app is ever special-
+  cased outside `catalog/*.nix`. `<source>`: a folder (local, or
+  `user@host:/path` over SSH), a Docker named volume
+  (`docker:<volume>[@host]`), an archive (`.tar`, `.tar.gz`, `.tar.zst`,
+  `.zip`) or a restic snapshot (`--restic-repo`/`--restic-snapshot`).
+  `--image <name>` says which of the entry's recognized images it's laid
+  out like (default: its own pinned image, or, with more than one,
+  whichever one's paths are the only ones found there). Its declared
+  volumes are copied in wherever the app runs now - natively (stopped,
+  each volume replaced and given back its owner, then started) or on
+  Kubernetes (scaled to 0, each claim filled through a short-lived helper
+  pod, then scaled back up) - respecting the entry's `after` hook; a
+  database goes through the entry's existing load path (`--db-dump
+  <file>`; refused clearly when the entry has none). Compares the
+  source's version against nixlab's pinned one when the contract's
+  `versionCommand` can read it: warns on a downgrade, refuses a major one
+  unless `--force`. Dry run by default (prints each volume's source,
+  target, size and owner, and the database and after steps); `--apply`
+  does it. `docs/importing-data.md` is now this command's guide, with the
+  manual copy kept as a fallback.

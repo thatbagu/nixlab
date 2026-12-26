@@ -45,3 +45,12 @@ apps.home-assistant.enable = true;
 | Volume | Size | Backed up |
 |---|---|---|
 | `var-lib-hass` | `5Gi` | yes |
+
+## Moving your data in
+
+nixlab recognizes these images' own layout:
+
+| Image | Volume | Path |
+|---|---|---|
+| `ghcr.io/home-assistant/home-assistant` | `var-lib-hass` | `/config` |
+| `docker.io/homeassistant/home-assistant` | `var-lib-hass` | `/config` |

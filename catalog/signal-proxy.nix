@@ -18,6 +18,9 @@
     # no switching to check (docs/catalog-entries.md, "Catalog tiers").
     tier = "standard";
   };
+  # No volumes, so nothing to recognize or import (its import section:
+  # lib/catalog/import.nix derives an empty one for any entry without
+  # data, no `import` of its own needed here).
   module =
     { lib, vars, ... }:
 

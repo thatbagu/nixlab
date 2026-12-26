@@ -41,3 +41,13 @@ apps.uptime-kuma.enable = true;
 | Volume | Size | Backed up |
 |---|---|---|
 | `app-data` | `2Gi` | yes |
+
+## Moving your data in
+
+nixlab recognizes these images' own layout:
+
+| Image | Volume | Path |
+|---|---|---|
+| `docker.io/louislam/uptime-kuma` | `app-data` | `/app/data` |
+
+Its database is a SQLite file in that volume: carried with it, no separate step.

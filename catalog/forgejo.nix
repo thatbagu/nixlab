@@ -146,7 +146,7 @@ in
     mirrors = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
-      example = [ "https://github.com/thatbagu/nixlab" ];
+      example = [ "https://github.com/nixlab-sh/nixlab" ];
       description = ''Repositories to keep mirrored, as clone URLs. They're owned by the account "nixlab", whose password is `nixlab secrets get forgejo_admin_account_password`.'';
     };
   };
@@ -537,4 +537,10 @@ in
         reachedBy = "gateway";
       };
   };
+  # Its own image's layout (data above) needs no override. No other widely
+  # maintained Forgejo image exists to recognize (Gitea's images are a
+  # different project since the fork, not assumed compatible). Its database
+  # (data/forgejo.db, SQLite) is a plain file in that one volume: carried
+  # with it, no load step of its own.
+  import.database = "sqlite";
 }

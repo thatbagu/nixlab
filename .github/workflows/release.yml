@@ -108,7 +108,7 @@ jobs:
           nix run --inputs-from . nixpkgs#changie -- merge
           # Every "start here" pointer names the new release.
           for f in README.md flake.nix template/flake.nix docs/*.md; do
-            sed -i -E "s#github:thatbagu/nixlab(/v[0-9]+\.[0-9]+\.[0-9]+)?([^/A-Za-z0-9.-]|\$)#github:thatbagu/nixlab/$TAG\2#g" "$f"
+            sed -i -E "s#github:nixlab-sh/nixlab(/v[0-9]+\.[0-9]+\.[0-9]+)?([^/A-Za-z0-9.-]|\$)#github:nixlab-sh/nixlab/$TAG\2#g" "$f"
           done
           sed -i -E "s#(NIXLAB_REF:-)[^}]*#\1$TAG#" tools/nixlab.sh
           branch="release/$TAG"
@@ -154,9 +154,9 @@ jobs:
           if [ -z "$title" ] || ! grep -q '[^[:space:]]' notes.md; then
             echo "::error::$RELEASE_SHA's CHANGELOG.md has no '## $TAG' section: run step prepare and merge its pull request first"; exit 1
           fi
-          grep -q "github:thatbagu/nixlab/$TAG\"" template/flake.nix \
+          grep -q "github:nixlab-sh/nixlab/$TAG\"" template/flake.nix \
             || { echo "::error::$RELEASE_SHA's template doesn't point at $TAG yet: merge the prepare pull request first"; exit 1; }
-          grep -qE "github:thatbagu/nixlab/$TAG([^/A-Za-z0-9.-]|\$)" README.md \
+          grep -qE "github:nixlab-sh/nixlab/$TAG([^/A-Za-z0-9.-]|\$)" README.md \
             || { echo "::error::$RELEASE_SHA's README doesn't point at $TAG yet: merge the prepare pull request first"; exit 1; }
           grep -qF "NIXLAB_REF:-$TAG}" tools/nixlab.sh \
             || { echo "::error::$RELEASE_SHA's tools/nixlab.sh doesn't default to $TAG yet: merge the prepare pull request first"; exit 1; }
@@ -176,7 +176,7 @@ jobs:
           # release, and it downloads that same release's installer.
           sha256sum tools/nixlab.sh | sed 's|tools/||' > nixlab.sh.sha256
       # A verifiable record of how nixlab.sh was built (this workflow, this
-      # commit): `gh attestation verify nixlab.sh -R thatbagu/nixlab`
+      # commit): `gh attestation verify nixlab.sh -R nixlab-sh/nixlab`
       # (docs/getting-started.md, Verifying downloads).
       - name: "publish: attest nixlab.sh's provenance"
         if: inputs.step == 'publish'
@@ -245,7 +245,7 @@ jobs:
           echo "ISO=$iso" >> "$GITHUB_ENV"
       # A verifiable record of how this image was built (this workflow, this
       # commit): `gh attestation verify nixlab-installer-<system>.iso -R
-      # thatbagu/nixlab` (docs/getting-started.md, Verifying downloads).
+      # nixlab-sh/nixlab` (docs/getting-started.md, Verifying downloads).
       - name: Attest its provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:

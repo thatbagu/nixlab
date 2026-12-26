@@ -51,7 +51,7 @@ A platform's own app store isn't the App Catalog - each app ID maps to a nixlab 
 
 ### App IDs in nixlab's catalog today
 
-Checked against each platform's app store and [`catalog/*.nix`](https://github.com/thatbagu/nixlab/tree/main/catalog):
+Checked against each platform's app store and [`catalog/*.nix`](https://github.com/nixlab-sh/nixlab/tree/main/catalog):
 
 | nixlab catalog | CasaOS | Umbrel | Runtipi | YunoHost |
 |---|---|---|---|---|
@@ -101,4 +101,4 @@ Same as [Coming From Docker Compose: Proxy and DNS](./coming-from-docker-compose
 
 ## What isn't automatic yet
 
-Nothing here reads an installed app and proposes the catalog match, data move and secrets for you - that's the same `nixlab import compose` (for the three Docker-based platforms) and general data importer [planned on the roadmap](./roadmap.md#moving-to-nixlab-from-elsewhere) as for Docker Compose. No date is set for either yet; this page is the way until then.
+Nothing here reads an installed app and proposes the catalog match or secrets for you - that's `nixlab import compose` (for the three Docker-based platforms), [planned on the roadmap](./roadmap.md#moving-to-nixlab-from-elsewhere) as for Docker Compose, no date set yet; this page is the way to match apps until then. Each app's data, once matched, moves with [`nixlab import data`](./importing-data.md).

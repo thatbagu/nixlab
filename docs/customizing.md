@@ -13,7 +13,7 @@
 | settings of your own, typed like nixlab's | `extraVarsModules` | `flake.nix` |
 | where your files live | `mkFlake`'s paths, or `lib.mkNixlab` | `flake.nix` |
 
-If you find yourself overriding a lot, that's probably a missing `vars.nix` setting: [open an issue](https://github.com/thatbagu/nixlab/issues).
+If you find yourself overriding a lot, that's probably a missing `vars.nix` setting: [open an issue](https://github.com/nixlab-sh/nixlab/issues).
 
 ## Catalog apps: `apps.<name>.native` and `apps.<name>.kubernetes`
 
