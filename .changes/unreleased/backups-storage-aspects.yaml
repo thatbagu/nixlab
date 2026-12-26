@@ -1,9 +1,0 @@
-kind: Under the hood
-body: |-
-  **Backups and storage move onto one top-level evaluation** (the
-  architecture rewrite's step E, docs/architecture-direction.md): their
-  settings now live in their own folders, `modules/core/backups/options.nix`
-  (`backups.*`) and `modules/core/storage/options.nix` (`longhorn.*`),
-  imported by `modules/vars/options.nix` with one line each instead of
-  being declared there directly. No rename, and no rendered manifest or
-  NixOS system changes: only where the settings' declarations live.
