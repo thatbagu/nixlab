@@ -105,9 +105,10 @@ Each step is independently useful, and proven with `drv-proof` before it merges:
 |---|---|---|
 | A | This page: the direction, and credit, written down | Done |
 | B | Derive the remaining hand-kept import lists — `modules/nixos/base/node.nix`'s 6 and `modules/k8s/nixidy.nix`'s 22 — from their feature folders, the way DNS providers already are | Done |
-| C | Replace order-sensitive list options with keyed attribute sets and explicit priorities | Planned |
-| D | Pilot one top-level evaluation on DNS: one folder contributing its contract, NixOS and nixidy modules through deferred modules, with no argument threading | Done |
-| E | Roll the same evaluation out feature by feature, proving each with `drv-proof`, with the public interface unchanged throughout | In progress (SSO, GitOps, the network stacks, the gateway, the VPN, monitoring, backups and storage converted; the enum gap each left open is closed). What's left: the catalog, waiting on the import contract (M1b, `docs/catalog-entries.md`) so each entry converts with it instead of twice |
+| C | Replace order-sensitive list options with keyed attribute sets and explicit priorities | Done (explicit merge-order bands; keyed backup volumes; keyed persistence) |
+| D | Pilot one top-level evaluation on DNS: one folder contributing its contract, NixOS and nixidy modules through deferred modules, with no argument threading | Partly done: DNS is one folder contributing its settings, NixOS and nixidy modules, but still through separate evaluations (the vars evaluation, each node's NixOS system, nixidy) that hand those modules lists and thread `nixlab`/`vars` through `specialArgs`; the single top-level evaluation is step F |
+| E | Give every feature the folder shape DNS has, feature by feature, proven with `drv-proof` | Done for the platform: SSO, GitOps, the network stacks, the gateway, the VPN, monitoring, backups and storage. The catalog's import contract (M1b) is in; the catalog's own conversion comes with F |
+| F | The actual top-level evaluation: one evaluation every feature file is a module of (each contributing to its NixOS and Kubernetes classes, reading the others through the top-level `config`), replacing the separate evaluations and the `specialArgs`/`_module.args` threading (12 sites today, in `lib/build/mk-nixlab.nix`, `modules/vars/` and `modules/nixos/base/`). DNS first again, then every feature and the catalog. Done when that count is 0 and every output is unchanged (`drv-proof`) | Next: top priority |
 
 ## What this draws on
 
