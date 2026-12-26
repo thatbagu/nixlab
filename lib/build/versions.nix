@@ -9,6 +9,12 @@
 #                            fix wrote it: its build then says the real one)
 #   native.<app>.package     its package at that version (fetch-deps: its
 #                            .NET dependencies)
+#   importOf.<app>           every entry's import contract (lib/catalog/
+#                            import.nix importOf, JSON-safe fields only:
+#                            images, database, after, versionCommand), read
+#                            here the same lazy way as `plan` (nixlab import
+#                            data, tools/data/import.nix): not forced by
+#                            anything that doesn't ask for it by name.
 { catalog, pkgs }:
 
 let
@@ -21,4 +27,15 @@ in
     sources = catalog.nativeSourcesOf name pkgs;
     package = catalog.nativePackageOf name pkgs;
   }) (lib.filterAttrs (_: p: p.follows == "image") plan);
+  importOf = lib.mapAttrs (
+    name: _:
+    let
+      imp = catalog.importOf name;
+    in
+    {
+      inherit (imp) images after;
+      database = imp.database;
+      versionCommand = imp.version.command;
+    }
+  ) catalog.entries;
 }
