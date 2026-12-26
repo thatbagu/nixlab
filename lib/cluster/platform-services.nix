@@ -234,7 +234,8 @@
       # Two instances, each with its own switch (modules/core/dns/records/
       # externaldns.nix): dns.enable with Pi-hole as the lab's DNS for
       # the Pi-hole one, cloudflare.enable for the Cloudflare one.
-      switch = "dns.enable with dns.provider = \"pihole\" (to Pi-hole), cloudflare.enable (to Cloudflare)";
+      switch = "dns.enable";
+      switchNote = "Records go to Pi-hole with dns.provider = \"pihole\", and to Cloudflare with cloudflare.enable.";
       namespace = "dns";
       title = "ExternalDNS";
       description = "Publishes routed names to Pi-hole and Cloudflare at the address Kubernetes gives the gateway.";
