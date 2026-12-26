@@ -29,7 +29,12 @@
 #                    icons (homarr-labs/dashboard-icons, Apache-2.0), pinned
 #                    by commit; each of `names` is svg/<name>.svg there, a
 #                    fixed-output fetch of its own (pins/lock.json icons.hashes.<name>),
-#                    read by lib/catalog's catalog-site output (meta.icon).
+#                    read by lib/catalog's catalog-site output (meta.icon). Two
+#                    mirrors (raw.githubusercontent.com, then jsDelivr's
+#                    GitHub CDN; byte-identical at the same commit, so one
+#                    hash covers both) and a longer curl retry: an outage or a
+#                    503 on one CDN (nixlab-sh/nixlab#527, #536, #560, #572,
+#                    #579) shouldn't fail CI for an icon already fetched once.
 #
 
 # pins/lock.json's native.<app> is what `nix run .#fix` computes for a
@@ -124,7 +129,9 @@ let
       ) (decisions.releases or { });
       # icons.<name>: one file of the pinned icon repository, by commit
       # (decisions.icons = { repo; commit; names; }), each a fixed-output
-      # fetch (its own hash, pins/lock.json icons.hashes.<name>).
+      # fetch (its own hash, pins/lock.json icons.hashes.<name>), with a
+      # second mirror and a longer retry (see the top of this file) so a
+      # 503 from one CDN doesn't fail the fetch outright.
       icons =
         let
           i = decisions.icons or { };
@@ -132,7 +139,16 @@ let
           current = (locked.commit or null) == (i.commit or null);
         in
         lib.genAttrs (i.names or [ ]) (name: {
-          url = "https://raw.githubusercontent.com/${i.repo}/${i.commit}/svg/${name}.svg";
+          urls = [
+            "https://raw.githubusercontent.com/${i.repo}/${i.commit}/svg/${name}.svg"
+            "https://cdn.jsdelivr.net/gh/${i.repo}@${i.commit}/svg/${name}.svg"
+          ];
+          curlOptsList = [
+            "--retry"
+            "5"
+            "--retry-delay"
+            "3"
+          ];
           hash =
             if current then
               locked.hashes.${name} or (stale "hash for icon ${name}")

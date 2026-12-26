@@ -265,6 +265,26 @@ in
       ) usedIcons
     );
 
+  # Every icon fetch (pinsLib's resolved icons, lib/pins.nix, what
+  # lib/build/catalog-site.nix's fetchurl actually gets) has more than one
+  # URL (a mirror: raw.githubusercontent.com, then jsDelivr's GitHub CDN)
+  # or its own retry options (curlOptsList): a 503 from one CDN
+  # (nixlab-sh/nixlab#527, #536, #560, #572, #579) shouldn't fail the fetch
+  # outright, with nowhere else to try and nothing more to wait for.
+  icons-mirrors =
+    let
+      resolved = pinsLib.nixlab.icons;
+      mirrorsOf = i: lib.length (i.urls or (lib.optional (i ? url) i.url));
+      retriesOf = i: i.curlOptsList or [ ];
+    in
+    report "icons-mirrors"
+      "These icon fetches have neither a second mirror nor retry options (lib/pins.nix)"
+      (
+        lib.filter (name: mirrorsOf resolved.${name} < 2 && retriesOf resolved.${name} == [ ]) (
+          lib.attrNames resolved
+        )
+      );
+
   # pins/default.nix is in its one layout (lib/pins.nix format), the one
   # the update tool writes: sorted, one setting a line.
   pins-layout = pkgs.runCommand "pins-layout" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
