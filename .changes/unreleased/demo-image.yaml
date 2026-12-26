@@ -1,0 +1,16 @@
+kind: New
+body: |-
+  **A downloadable demo image for `sh nixlab.sh try` without KVM.** The
+  demo lab's node and everything `try.nix` otherwise runs on your own
+  machine (the local git repository and S3, the tour) are folded into one
+  appliance (`demo/appliance.nix`): its own git server and S3 for GitOps
+  and backups, and the tour (`tools/try/tour.py`) on the console instead
+  of over ssh, autologin, printing the reachable address. Built with
+  nixpkgs' own image tooling (`make-disk-image.nix`, the
+  `virtualbox-image.nix` module) as a qcow2 (Proxmox, virt-manager, UTM)
+  and an OVA (VirtualBox), x86_64 only for now, zstd-compressed and
+  attached to each release with a checksum and the same build provenance
+  attestation as `nixlab.sh` and the installer ISOs. A VM test
+  (`tests/vm/try-demo-image.nix`) runs chapter 1 through the image's own
+  console wrapper, scripted, so it can't rot. Docs: [Try
+  it](docs/getting-started.md#try-it), "No KVM? Download the demo image".

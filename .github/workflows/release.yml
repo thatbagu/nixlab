@@ -252,3 +252,54 @@ jobs:
           subject-path: ${{ env.ISO }}
       - name: Attach to the release
         run: gh release upload "$TAG" "$ISO" "$ISO.sha256" --clobber
+
+  # The downloadable demo image (docs/getting-started.md, "Try it"): a
+  # qcow2 (Proxmox, virt-manager, UTM) and an OVA (VirtualBox), x86_64 only
+  # (packages.aarch64-linux has no demo image yet: mkNixlab, which builds
+  # it, only ever targets x86_64-linux). zstd-compressed: a whole NixOS +
+  # k3s + Argo CD closure is well past GitHub's 2 GiB per-asset limit
+  # uncompressed.
+  demo-images:
+    needs: release
+    if: inputs.step == 'publish'
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        include:
+          - format: qcow2
+            attr: demo-image-qcow2
+          - format: ova
+            attr: demo-image-ova
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      TAG: v${{ inputs.version }}
+      ATTR: ${{ matrix.attr }}
+      FORMAT: ${{ matrix.format }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: v${{ inputs.version }}
+      - uses: ./.github/actions/setup-nix
+      - name: Build and compress
+        run: |
+          nix build -L ".#packages.x86_64-linux.$ATTR"
+          image="nixlab-demo-x86_64-linux.$FORMAT"
+          cp result/*."$FORMAT" "$image"
+          chmod u+w "$image"
+          nix run nixpkgs#zstd -- -T0 -19 --rm "$image"
+          sha256sum "$image.zst" > "$image.zst.sha256"
+          echo "IMAGE=$image.zst" >> "$GITHUB_ENV"
+      # A verifiable record of how this image was built (this workflow,
+      # this commit): `gh attestation verify nixlab-demo-x86_64-linux.<format>.zst
+      # -R thatbagu/nixlab` (docs/getting-started.md, Verifying downloads).
+      - name: Attest its provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ env.IMAGE }}
+      - name: Attach to the release
+        run: gh release upload "$TAG" "$IMAGE" "$IMAGE.sha256" --clobber

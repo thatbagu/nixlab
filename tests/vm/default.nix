@@ -281,6 +281,10 @@ in
   # NixOS VM test of the demo lab (sh nixlab.sh try), run through the real
   # tour engine, scripted, chapters 1 and 3 (tests/vm/try-demo.nix).
   vm-try-demo = callTest ./try-demo.nix { };
+  # NixOS VM test of the downloadable demo image's own appliance
+  # (demo/appliance.nix): chapter 1 of the tour through its real console
+  # wrapper (nixlab-demo-tour), scripted (tests/vm/try-demo-image.nix).
+  vm-try-demo-image = callTest ./try-demo-image.nix { };
   # NixOS VM test: Blocky as the lab's DNS (dns.provider = "blocky"), on
   # Kubernetes (tests/vm/dns-blocky.nix) and natively
   # (tests/vm/dns-blocky-native.nix), and switching to it and back natively
