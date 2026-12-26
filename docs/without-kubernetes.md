@@ -97,7 +97,7 @@ With `statusPage.enable = true;`, Gatus runs on the gateway's node at `https://s
 ## What's not there (yet)
 
 The platform's Kubernetes layers don't run, and have no native replacement yet:
-- **Dex**, and catalog apps' own single sign-on (`apps.<name>.sso`): both need Kubernetes. [Authelia](./sso.md#authelia) runs natively, and a login in front of your own app (`auth = true`) works on either runtime; see the [full comparison](./choices.md#kubernetes-or-not);
+- **Dex:** needs Kubernetes (it's the VPN pod's own). [Authelia](./sso.md#authelia) runs natively instead, with catalog apps' own single sign-on (`apps.<name>.sso`) working the same way it does on Kubernetes: the client's secret is delivered the same way (sops, never the Nix store), and a login in front of your own app (`auth = true`) works on either runtime, with either provider; see the [full comparison](./choices.md#kubernetes-or-not);
 - Grafana and the Kubernetes-specific alerts (backups, certificates, Longhorn);
 - ExternalDNS (public DNS records for apps; DDNS above covers the VPN's).
 

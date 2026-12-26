@@ -101,4 +101,4 @@ Same as [Coming From Docker Compose: Proxy and DNS](./coming-from-docker-compose
 
 ## What isn't automatic yet
 
-Nothing here reads an installed app and proposes the catalog match, data move and secrets for you - that's the same `nixlab import compose` (for the three Docker-based platforms) and general data importer [planned on the roadmap](./roadmap.md#moving-to-nixlab-from-elsewhere) as for Docker Compose. No date is set for either yet; this page is the way until then.
+Nothing here reads an installed app and proposes the catalog match or secrets for you - that's `nixlab import compose` (for the three Docker-based platforms), [planned on the roadmap](./roadmap.md#moving-to-nixlab-from-elsewhere) as for Docker Compose, no date set yet; this page is the way to match apps until then. Each app's data, once matched, moves with [`nixlab import data`](./importing-data.md).

@@ -173,7 +173,7 @@ import = {
 };
 ```
 
-No importer reads this yet (`nixlab import data`, M2 on [PLAN.md](https://github.com/thatbagu/nixlab/blob/main/PLAN.md)): only its contract, its checks and a generated test per entry (a fixture laid out at a recognized image's own path, imported into the entry's own volume, then the entry's own module started on it) land first. When it does, it reads only this contract: no app special cases outside `catalog/*.nix`.
+`nixlab import data <app> <source>` ([Bringing Your Data](./importing-data.md)) reads only this contract: no app special cases outside `catalog/*.nix`. A generated test per entry (a fixture laid out at a recognized image's own path, imported into the entry's own volume, then the entry's own module started on it) checks the contract itself, independent of the CLI.
 
 ## Docs for your entry
 

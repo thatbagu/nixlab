@@ -253,6 +253,12 @@ in
   vm-catalog-import-home-assistant = callTest ./catalog-import-home-assistant.nix { };
   vm-catalog-import-nextcloud = callTest ./catalog-import-nextcloud.nix { };
   vm-catalog-import-immich = callTest ./catalog-import-immich.nix { };
+  # `nixlab import data`, driving the real CLI end to end (PLAN.md Phase
+  # M2): the same fixture-staging approach as the generic test above, but
+  # imported through the built tool instead of a hand-written cp/chown
+  # (tests/vm/catalog-import-cli.nix). Native, file-only; a database app
+  # and Kubernetes are a follow-up.
+  vm-catalog-import-cli = callTest ./catalog-import-cli.nix { };
   # Nextcloud native -> its chart on Kubernetes -> native, with data (a file
   # over WebDAV, an account made with occ, the admin login): its files
   # converted, its database dumped and loaded by its hooks

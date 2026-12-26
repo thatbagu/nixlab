@@ -59,4 +59,4 @@ You don't need separate hardware to try this: run nixlab as a VM on the same Pro
 
 ## What isn't automatic yet
 
-Nothing here reads a container's or VM's data and proposes the catalog match and data move for you - that's the general data importer [planned on the roadmap](./roadmap.md#moving-to-nixlab-from-elsewhere) (and, for any compose stack you're running inside an LXC, `nixlab import compose` alongside it). No date is set for either yet; this page is the way until then.
+Nothing here reads a container's or VM's data and proposes the catalog match for you - this page is the way, by hand (and, for any compose stack you're running inside an LXC, `nixlab import compose` will do it too, [planned on the roadmap](./roadmap.md#moving-to-nixlab-from-elsewhere), no date set yet). Once matched, its data moves with [`nixlab import data`](./importing-data.md) (a folder, an archive or a restic snapshot of a vzdump backup, as it covers).
