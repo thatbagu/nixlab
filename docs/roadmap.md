@@ -43,6 +43,20 @@ These are built and tested on `main`, on their way to you:
 - **A dashboard.** One page linking to all your apps.
 - **More apps people ask for.** Budgeting, recipes, an RSS reader, bookmarks, PDF tools, notes, books, retro games, and automation.
 
+#### What's coming to the catalog
+
+Roughly in this order, picked from real usage data (self-hosting surveys and other catalogs' most-deployed apps):
+
+- **Documents and file sync.** Paperless-ngx, Syncthing.
+- **A media stack, and Plex.** Sonarr, Radarr, Lidarr, Prowlarr, Bazarr, a request tool, a download client, and Plex as an alternative to Jellyfin.
+- **A dashboard,** generated from the catalog.
+- **Budgeting, recipes, bookmarks, notes and more.** Actual Budget, Mealie, an RSS reader, bookmarking, PDF tools, a notes app, an ebook or ROM library, and workflow automation.
+- **Local AI.** Ollama and Open WebUI.
+- **Game servers,** starting with Minecraft.
+- **The fediverse, and nixlab's own chat room.** GoToSocial, Lemmy, Mastodon, PeerTube and more, plus a Matrix chat room for the community.
+
+Many of the simpler apps on this list are good first contributions: one container, no runtime switching to design. Open ones are labelled [`good first issue`](https://github.com/nixlab-sh/nixlab/labels/good%20first%20issue). Don't see the app you want? [Request it](https://github.com/nixlab-sh/nixlab/issues/new?template=request-app.yml).
+
 ### Developer tools
 
 - **Run your own CI, a container registry and a Nix package cache.** Plus VS Code in the browser, error tracking, and analytics for your own apps.
