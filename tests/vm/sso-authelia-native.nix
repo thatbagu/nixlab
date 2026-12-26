@@ -192,7 +192,10 @@ mkVmTest {
               esac
             done
             [ -n "$code" ] || { echo "no authorization code" >&2; exit 1; }
-            token=$(${curl "-X POST -d client_id=nextcloud -d client_secret=$secret -d grant_type=authorization_code -d code=$code -d redirect_uri=$redirect"} https://${authHost}/api/oidc/token | jq -r .id_token)
+            # A confidential client (unlike vm-test, public): Authelia's
+            # default token_endpoint_auth_method is client_secret_basic
+            # (HTTP Basic, "nextcloud:$secret"), not client_secret_post.
+            token=$(${curl "-u nextcloud:$secret -X POST -d grant_type=authorization_code -d code=$code -d redirect_uri=$redirect"} https://${authHost}/api/oidc/token | jq -r .id_token)
             [ -n "$token" ] && [ "$token" != null ]
           '';
           timeout = 180;
