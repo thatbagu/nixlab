@@ -590,10 +590,13 @@ in
               sso = true;
             };
           }).formErrors == [
-            "apps.forgejo.sso: single sign-on is for apps on Kubernetes (Dex is only reachable from the cluster): remove apps.forgejo.runtime = \"native\", or the setting"
+            # No sso.provider: sso.provider's default, Authelia (core/sso/
+            # options.nix) - named dynamically (provider.title), never a
+            # hardcoded "Dex" (the bug this test guards against, above).
+            "apps.forgejo.sso: single sign-on is for apps on Kubernetes (Authelia is only reachable from the cluster): remove apps.forgejo.runtime = \"native\", or the setting"
           ]
         )
-        "with Kubernetes on, the provider (Dex, or Authelia) only ever deploys there too: a native app still can't reach it"
+        "with Kubernetes on, the provider (Authelia, or Dex) only ever deploys there too: a native app still can't reach it"
       )
     ];
 }

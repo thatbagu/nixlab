@@ -11,13 +11,19 @@ body: |-
     on Kubernetes or natively; its own forward-auth protects
     `apps.<name>.auth` apps directly, no public identity provider needed.
 
-  **To try Authelia:** push as usual; `nixlab secrets sync` (or your next
-  render) generates a password for each `wireguardUsers` entry, never in
-  git. Fetch one with `kubectl -n authelia get secret authelia -o
-  jsonpath='{.data.password-<identity>}' | base64 -d` (natively, it's
-  decrypted to disk like any other secret), then sign in at
-  `https://auth.<domain>` and register a second factor from Authelia's own
-  portal - optional, not required to sign in. See `docs/sso.md#authelia`.
+  **Nothing to do by hand**: Authelia needs its own secrets - a password
+  per `wireguardUsers` entry, its session, storage-encryption, OIDC HMAC
+  and reset-password-JWT secrets, its OIDC signing key, and its own copy
+  of every confidential client's secret (`apps.<name>.sso`, `sso.clients`,
+  the platform web UIs' login) - and every one of them is generated the
+  same way nixlab already generates Dex's (`nixlab secrets sync`, or the
+  next push through the render workflow): never a value you type in.
+  After that, fetch your password with `kubectl -n authelia get secret
+  authelia -o jsonpath='{.data.password-<identity>}' | base64 -d`
+  (natively, it's decrypted to disk like any other secret, under
+  `/run/secrets`), sign in at `https://auth.<domain>`, and optionally
+  register a second factor from Authelia's own portal - not required to
+  sign in. See `docs/sso.md#authelia`.
 
   **To keep Dex:** set `sso.provider = "dex";` in `vars.nix` and deploy -
   nothing else changes; Dex stays fully supported (standard tier).
