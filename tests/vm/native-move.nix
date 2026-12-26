@@ -76,6 +76,7 @@ let
   dataDir = "/var/lib/nixlab/mover/data";
   machine =
     name:
+    { config, ... }:
     {
       imports = [
         (vmNode lab name {
@@ -92,18 +93,19 @@ let
           };
           etc = "moved";
           inherit name;
-          # Preloaded on the node mover moves to: it has no image there
-          # until it's assigned (its own module gives `image`, the test
-          # the file to load it from, offline).
-          extraModules = lib.optional (name == "tworker") {
-            virtualisation.oci-containers.containers.mover.imageFile = whoamiImage;
-          };
         })
       ];
       system.switch.enable = true;
-    }
-    // lib.optionalAttrs (name == "tmaster") {
-      virtualisation.oci-containers.containers.mover.imageFile = whoamiImage;
+      # Preloaded only in the build where mover is actually assigned here
+      # (its own module gives `image` there; `imageFile` alone, where it
+      # isn't, is an incomplete container - `image` undefined): tmaster
+      # before the move, tworker after (config.nixlabTest.node, from
+      # alsoSystem above: "before" for this node's own system, "after"
+      # for the one it's switched to, whichever node it's built for).
+      virtualisation.oci-containers.containers.mover.imageFile = lib.mkIf (
+        (name == "tmaster" && config.nixlabTest.node == "before")
+        || (name == "tworker" && config.nixlabTest.node == "after")
+      ) whoamiImage;
     };
 in
 mkVmTest {
