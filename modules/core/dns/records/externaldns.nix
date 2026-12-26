@@ -26,7 +26,7 @@
         nixidy = config;
       };
       # (From the settings alone: it names an app.)
-      lab =
+      labServer =
         (nixlab.core.dns.of {
           derived = vars;
           inherit (nixlab) net;
@@ -116,20 +116,20 @@
       # The lab's DNS server (LAN records), as its provider says
       # (core/dns externalDns: where it is, how to log in, its own arguments).
       externalDnsLabConfig = lib.recursiveUpdate externalDnsBase {
-        inherit (lab) provider env;
+        inherit (labServer) provider env;
         registry = "noop";
         serviceAccount = commonServiceAccountConfig // {
-          name = "external-dns-${lab.provider}";
+          name = "external-dns-${labServer.provider}";
         };
         rbac = commonRbacConfig;
         args = map (s: "--source=${s}") sourceNames ++ [
-          "--provider=${lab.provider}"
+          "--provider=${labServer.provider}"
           "--registry=noop"
           "--policy=upsert-only"
           "--log-level=debug"
         ];
         extraArgs =
-          lab.extraArgs
+          labServer.extraArgs
           # Apps with exposure = "vpn" resolve to the VPN server address (Caddy)
           # through the server's own records: keep external-dns out of their
           # records (they have no route to read anyway).
@@ -184,11 +184,11 @@
       # ExternalDNS -> the lab's DNS server (LAN records), for a server it has
       # a provider for (externaldns-pihole).
       applications =
-        lib.optionalAttrs (lab != null) {
-          "externaldns-${lab.provider}" = lib.mkIf vars.layers.dns {
+        lib.optionalAttrs (labServer != null) {
+          "externaldns-${labServer.provider}" = lib.mkIf vars.layers.dns {
             namespace = vars.namespaces.dns;
             syncWave = 3;
-            helm.releases."externaldns-${lab.provider}" = {
+            helm.releases."externaldns-${labServer.provider}" = {
               chart = charts.external-dns.external-dns;
               values = externalDnsLabConfig;
             };
