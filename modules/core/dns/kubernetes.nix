@@ -21,7 +21,7 @@
   # it at the same address); none without the gateway.
   gatewayAddress = derived: if derived.layers.ingress then derived.ipPools.gateway else null;
   # With Cilium's gateway, lan apps are on a Gateway of their own
-  # (modules/k8s/platform/core/gateway.nix lanGateway).
+  # (modules/core/gateway/dispatcher.nix lanGateway).
   lanGatewayAddress =
     derived:
     if derived.layers.ingress && derived.gatewayImplementation == "cilium" then

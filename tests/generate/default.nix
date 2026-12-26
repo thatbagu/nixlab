@@ -167,7 +167,6 @@ let
     // lib.mapAttrs' (name: sources: lib.nameValuePair "platform/${name}" { inherit sources; }) {
       gateway = [
         "modules/core/gateway/"
-        "modules/k8s/platform/core/gateway.nix"
       ];
       monitoring = [
         "modules/core/monitoring/"

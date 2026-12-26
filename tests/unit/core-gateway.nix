@@ -662,6 +662,81 @@ let
   sourcesOf = gw: name: (routeOf gw (host name)).sources;
   gwPair = gwOf gw.native;
   noTls = mkTestLab { overrides.certManager.enable = false; };
+
+  # The gateway's lower-level modules reach the lab only through the
+  # top-level evaluation (step F, after DNS's pilot): its settings
+  # (options.nix), the native Caddy gateway (caddy/) and the Kubernetes
+  # dispatcher (dispatcher.nix) are nixlab.modules.{vars,nixos,nixidy}.gateway
+  # there, and none of the files that used to import them
+  # (modules/nixos/base/node.nix, modules/k8s/nixidy.nix through its
+  # platform/core/ scan, modules/vars/options.nix) does any more - so
+  # removing them from the top-level evaluation would remove them
+  # everywhere, not leave a second way in.
+  top = (import ../../modules/core { inherit lib; }).top.config.nixlab;
+  underGateway =
+    p: builtins.isPath p && lib.hasPrefix (toString ../../modules/core/gateway) (toString p);
+  nodeImports =
+    (import ../../modules/nixos/base/node.nix {
+      inherit lib;
+      hostname = null;
+      userVars = null;
+      nodeVars = null;
+    }).imports;
+  nixidyImports =
+    (import ../../modules/k8s/nixidy.nix {
+      inherit lib;
+      vars = null;
+      config = { };
+      appsDir = null;
+      nixlab = {
+        modulesIn = import ../../lib/helpers/modules-in.nix { inherit lib; };
+        core = import ../../modules/core { inherit lib; };
+        unfinished = [ ];
+        catalogApps.modules = [ ];
+      };
+    }).imports;
+  topLevelChecks = [
+    (is
+      (
+        coreGateway.topLevelModules == [
+          ../../modules/core/gateway/options.nix
+          ../../modules/core/gateway/caddy
+          ../../modules/core/gateway/dispatcher.nix
+        ]
+      )
+      "modules/core/gateway/default.nix's topLevelModules is exactly options.nix, caddy/, dispatcher.nix"
+    )
+  ]
+  ++
+    map
+      (
+        class:
+        is (
+          top.modules.${class} ? gateway
+        ) "the top-level evaluation has the gateway's ${class} modules (nixlab.modules.${class}.gateway)"
+      )
+      [
+        "vars"
+        "nixos"
+        "nixidy"
+      ]
+  ++ [
+    (is (!lib.any underGateway nodeImports)
+      "modules/nixos/base/node.nix imports nothing from modules/core/gateway/ (the gateway's NixOS modules come only through the top-level evaluation)"
+    )
+    (is (!lib.any underGateway nixidyImports)
+      "modules/k8s/nixidy.nix imports nothing from modules/core/gateway/ (the gateway's nixidy modules come only through the top-level evaluation)"
+    )
+    (is
+      (
+        !lib.hasInfix "core/gateway" (builtins.readFile ../../modules/nixos/base/node.nix)
+        && !lib.hasInfix "core/gateway" (builtins.readFile ../../modules/k8s/nixidy.nix)
+        && !lib.hasInfix "../core/gateway/options.nix" (builtins.readFile ../../modules/vars/options.nix)
+        && !builtins.pathExists ../../modules/k8s/platform/core/gateway.nix
+      )
+      "node.nix, nixidy.nix and modules/vars/options.nix don't name the gateway's files, and platform/core/ has no gateway module"
+    )
+  ];
 in
 {
   core-gateway = expect "core-gateway" (
@@ -939,6 +1014,7 @@ in
     ]
     ++ kubeRendered "exposure" labs.exposure
     ++ lib.concatLists (lib.mapAttrsToList parity pairs)
+    ++ topLevelChecks
   );
 
   # The rules, served: Caddy with the routed app's site as nixlab renders

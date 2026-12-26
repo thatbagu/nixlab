@@ -1,6 +1,6 @@
 # Traefik as the Gateway API's implementation (gateway.implementation =
 # "traefik"): its own Helm release, serving the Gateway (built by the
-# dispatcher, modules/k8s/platform/core/gateway.nix) and the Gateway API's
+# dispatcher, modules/core/gateway/dispatcher.nix) and the Gateway API's
 # install, plus the edge proxy's NetworkPolicy when it's in front. A plain
 # function (not a module: see the dispatcher's own header on why), merged
 # into the dispatcher's config with Cilium's own (../cilium) by

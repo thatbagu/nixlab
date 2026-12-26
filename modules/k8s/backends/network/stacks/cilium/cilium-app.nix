@@ -61,7 +61,7 @@ in
         };
         rollOutCiliumPods = true;
         # The Gateway API (gateway.implementation = "cilium"). Its
-        # GatewayClass comes with the Gateway (platform/core/gateway.nix):
+        # GatewayClass comes with the Gateway (modules/core/gateway/dispatcher.nix):
         # this app goes first, before the Gateway API's CRDs.
         gatewayAPI = {
           enabled = gateway;

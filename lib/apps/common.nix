@@ -55,7 +55,7 @@ rec {
   # sources in (core/gateway lanSources): with Traefik, through an ipAllowList middleware in the route's
   # namespace (first, before a login); with Cilium's gateway (which has no
   # per-route filter), by attaching it to the lan Gateway, whose address
-  # only those ranges reach (modules/k8s/platform/core/gateway.nix).
+  # only those ranges reach (modules/core/gateway/dispatcher.nix).
   # "vpn": the VPN's Caddy serves its hosts instead, proxying to the route's
   # (first) backend Service (modules/k8s/platform/vpn/caddy.nix), to
   # the VPN users of `vpnGroups` (null: all of them).
