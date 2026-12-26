@@ -3,14 +3,15 @@
 # axis so far:
 #   provider    which identity provider (sso.provider), each in
 #               providers/<provider>/:
-#     dex       Dex (the default, providers/dex/): the VPN pod's own OIDC
-#               provider, automatic login over the VPN (its authproxy
-#               connector vouches for a VPN user by address); no runtime of
-#               its own outside Kubernetes, no admin UI, no MFA or passkeys
-#     authelia  Authelia (providers/authelia/): the same VPN users, signing
-#               in with a password of their own and a second factor (TOTP
-#               or WebAuthn/passkeys); standalone (not the VPN pod's own),
-#               on Kubernetes or natively (nixpkgs' services.authelia)
+#     authelia  Authelia (the default, providers/authelia/): the same VPN
+#               users, signing in with a password of their own and a
+#               second factor (TOTP or WebAuthn/passkeys); standalone (not
+#               the VPN pod's own), on Kubernetes or natively (nixpkgs'
+#               services.authelia)
+#     dex       Dex (providers/dex/): the VPN pod's own OIDC provider,
+#               automatic login over the VPN (its authproxy connector
+#               vouches for a VPN user by address); no runtime of its own
+#               outside Kubernetes, no admin UI, no MFA or passkeys
 # Every provider is a folder here (providers/<provider>/), its contract.nix
 # the interface below, its native.nix (if it has one) this file's own
 # nixosModules (modules/nixos/base/node.nix imports it in one line): no
@@ -22,6 +23,9 @@
 # What the rest of nixlab asks of a provider, instead of asking which one
 # it is (a test checks every provider gives the whole interface):
 #   title         what it's called in messages
+#   tier          "core" (sso.provider's default; exactly one) or
+#                 "standard" (docs/catalog-entries.md, "Core provider tiers").
+#                 New providers default to "standard"
 #   capabilities  what it can do, as data: every key in `capabilities`
 #                 below, true or false (native: a non-Kubernetes
 #                 deployment exists; mfa, passkeys: its own; adminUi: a
@@ -100,6 +104,7 @@ rec {
   implementations = providers;
   interface = [
     "title"
+    "tier"
     "capabilities"
     "issuer"
     "forwardAuth"
@@ -118,7 +123,7 @@ rec {
   ];
 
   docs = {
-    summary = "Single sign-on (OIDC) at https://auth.<domain>: Dex (zero-click, over the VPN) or Authelia (a password and a second factor of your own, on Kubernetes or natively).";
+    summary = "Single sign-on (OIDC) at https://auth.<domain>: Authelia (a password and a second factor of your own, on Kubernetes or natively) or Dex (zero-click, over the VPN).";
     switch = {
       kind = "downtime";
       how = "turning kubernetes.enable off disables Dex (it's Kubernetes only); Authelia moves to its node at the next deploy. Sign in to protected apps another way first (apps.<name>.auth, a public identity provider) before you do.";
@@ -126,7 +131,7 @@ rec {
     };
     provider = {
       setting = "sso.provider";
-      summary = "Which identity provider runs single sign-on: Dex (the default, zero-click over the VPN) or Authelia (its own login, MFA and passkeys, also native; docs/sso.md).";
+      summary = "Which identity provider runs single sign-on: Authelia (the default, its own login, MFA and passkeys, also native) or Dex (zero-click over the VPN; docs/sso.md).";
       switch = {
         kind = "config-only";
         how = "change sso.provider and deploy: the new provider takes over auth.<domain>, with the same OIDC clients; nothing is moved (each keeps its own users and sessions).";

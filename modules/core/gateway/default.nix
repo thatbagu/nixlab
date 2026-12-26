@@ -89,6 +89,10 @@ rec {
   providers = lib.genAttrs (lib.attrNames (
     lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./providers)
   )) (p: import (./providers + "/${p}/meta.nix") { inherit lib; });
+  # Caddy's own tier (native.nix's implementation, never a `providers/`
+  # folder: it isn't selectable), read as data instead of hardcoded in the
+  # test that checks it (tests/unit/core-gateway.nix).
+  nativeMeta = import ./caddy/meta.nix { inherit lib; };
   interface = [
     "name"
     "enable"

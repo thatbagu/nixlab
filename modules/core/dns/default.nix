@@ -57,6 +57,11 @@
 #                       for Blocky (it has no support for it) - what docs/
 #                       status read instead of hardcoding which provider that
 #                       is
+#   tier               "core" (the lab's default provider; exactly one) or
+#                       "standard" (docs/catalog-entries.md, "Core provider tiers";
+#                       the Apps page's Built-in cards, lib/build/
+#                       catalog-site.nix). New providers default to
+#                       "standard"
 #   adminSecret        derived -> the Secret with its admin password
 #                      ({ namespace; name; key; value; }), or null
 #   externalDns        derived -> net (nixlab.net, its caller's own: see
@@ -137,6 +142,7 @@ rec {
             overrides
             adminSecret
             dnssec
+            tier
             ;
         }
       )
@@ -156,6 +162,7 @@ rec {
     "vpnOnlyExtra"
     "overrides"
     "dnssec"
+    "tier"
     "adminSecret"
     "externalDns"
     "recordsCleanup"

@@ -1,0 +1,23 @@
+kind: Upgrading
+body: |-
+  **`sso.provider`'s default is now `"authelia"`, not `"dex"`.** If your
+  `vars.nix` has `sso.enable = true` and no `sso.provider` of its own, your
+  lab moves from Dex to Authelia at your next deploy:
+  - **Before:** Dex - zero-click login over the VPN. Connect to the VPN
+    and you're signed in automatically, by your VPN address; no password,
+    no second factor.
+  - **After:** Authelia - your own password, plus a second factor you
+    register yourself (TOTP, or a WebAuthn security key or passkey). Runs
+    on Kubernetes or natively; its own forward-auth protects
+    `apps.<name>.auth` apps directly, no public identity provider needed.
+
+  **To try Authelia:** push as usual; `nixlab secrets sync` (or your next
+  render) generates a password for each `wireguardUsers` entry, never in
+  git. Fetch one with `kubectl -n authelia get secret authelia -o
+  jsonpath='{.data.password-<identity>}' | base64 -d` (natively, it's
+  decrypted to disk like any other secret), then sign in at
+  `https://auth.<domain>` and register a second factor from Authelia's own
+  portal - optional, not required to sign in. See `docs/sso.md#authelia`.
+
+  **To keep Dex:** set `sso.provider = "dex";` in `vars.nix` and deploy -
+  nothing else changes; Dex stays fully supported (standard tier).

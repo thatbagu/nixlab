@@ -12,4 +12,7 @@
   homepage = "https://cilium.io/";
   # homarr-labs/dashboard-icons' svg/cilium.svg (pins/default.nix icons).
   icon = "cilium";
+  # standard (docs/catalog-entries.md, "Core provider tiers"): Traefik is the
+  # gateway's core provider on Kubernetes.
+  tier = "standard";
 }
