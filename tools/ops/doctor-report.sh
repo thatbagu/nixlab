@@ -257,7 +257,10 @@ trap 'rm -f "$raw" "$bundle"' EXIT
     echo "All nodes answered over SSH."
   fi
 
-  if [[ -n "@KUBERNETES@" ]]; then
+  # Substituted at build time ("1" or empty): a variable, so shellcheck
+  # doesn't read the test as a constant (SC2157).
+  kubernetes="@KUBERNETES@"
+  if [[ -n "$kubernetes" ]]; then
     heading "Kubernetes: failing or crash-looping pods"
     if master=$(first_master 2>/dev/null); then
       if remote=$(on "$master" "$remote_pods" 2>/dev/null); then
