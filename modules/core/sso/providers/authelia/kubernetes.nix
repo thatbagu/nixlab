@@ -264,98 +264,125 @@
       };
     in
     {
-      config = lib.mkIf on (
-        nixlab.webApp {
-          inherit name host port;
-          image = images.authelia;
-          healthcheck = "/api/health";
-          storage."/data" = "1Gi";
-          initContainers = [ configInit ];
-          # Without this, Kubernetes' own Docker-link env vars for every
-          # Service (AUTHELIA_PORT, AUTHELIA_PORT_80_TCP, ... - its own name
-          # matches Authelia's env-var binding for its deprecated top-level
-          # `port` key) collide with `server.address` above: Authelia refuses
-          # to start ("the new key already exists ... but the deprecated keys
-          # and the new key can't both be configured").
-          pod.enableServiceLinks = false;
-          extraVolumes = [
-            {
-              name = "config";
-              configMap.name = configMapName;
+      # Gated attribute by attribute (nixlab.webApp's own: applications and
+      # its nixlab.* options), not around the whole: the module system reads
+      # a mkIf's attribute names to merge it, and webApp comes from the
+      # shared library, read here through config (nixlab.top, itself under
+      # nixlab) - a mkIf around webApp's whole result would need config to
+      # know config's own shape. webAppNixlab: webApp's nixlab.* options,
+      # checked against what it actually returns (on, a mismatch is an
+      # error, never a silently dropped option).
+      config =
+        let
+          app = nixlab.webApp {
+            inherit name host port;
+            image = images.authelia;
+            healthcheck = "/api/health";
+            storage."/data" = "1Gi";
+            initContainers = [ configInit ];
+            # Without this, Kubernetes' own Docker-link env vars for every
+            # Service (AUTHELIA_PORT, AUTHELIA_PORT_80_TCP, ... - its own name
+            # matches Authelia's env-var binding for its deprecated top-level
+            # `port` key) collide with `server.address` above: Authelia refuses
+            # to start ("the new key already exists ... but the deprecated keys
+            # and the new key can't both be configured").
+            pod.enableServiceLinks = false;
+            extraVolumes = [
+              {
+                name = "config";
+                configMap.name = configMapName;
+              }
+              {
+                name = "generated";
+                emptyDir = { };
+              }
+              {
+                name = "secrets";
+                secret.secretName = name;
+              }
+            ];
+            extraMounts = [
+              {
+                name = "config";
+                mountPath = "/config";
+                readOnly = true;
+              }
+              {
+                name = "generated";
+                mountPath = generatedDir;
+                readOnly = true;
+              }
+              {
+                name = "secrets";
+                mountPath = "/secrets";
+                readOnly = true;
+              }
+            ];
+            args = [
+              "--config"
+              "/config/configuration.yml"
+              "--config"
+              "/config/jwks.yml"
+              "--config"
+              "${clientsFile}"
+            ];
+            env = {
+              X_AUTHELIA_CONFIG_FILTERS = "template";
+              # The scalar secrets Authelia itself reads as files (its own
+              # documented _FILE-suffixed environment variables, from the
+              # "secrets" volume above): no hashing, generated hex is already
+              # the value it wants.
+              AUTHELIA_SESSION_SECRET_FILE = "/secrets/session-secret";
+              AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE = "/secrets/storage-encryption-key";
+              AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET_FILE = "/secrets/oidc-hmac-secret";
+              AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE = "/secrets/reset-password-jwt-secret";
+            };
+            # Every secret Authelia needs: its own Secret (its name, the four
+            # above - read as files - and each user's password, hashed by the
+            # init container, never stored as it is), and each confidential
+            # client's own copy (clientSecrets, above), so its secretKeyRef
+            # (configInit's env, above) never crosses namespaces.
+            secrets = {
+              ${name} = {
+                session-secret.generate = 32;
+                storage-encryption-key.generate = 32;
+                oidc-hmac-secret.generate = 32;
+                reset-password-jwt-secret.generate = 32;
+              }
+              // lib.listToAttrs (map (id: lib.nameValuePair (passwordKey id) { generate = 24; }) identities);
             }
-            {
-              name = "generated";
-              emptyDir = { };
-            }
-            {
-              name = "secrets";
-              secret.secretName = name;
-            }
-          ];
-          extraMounts = [
-            {
-              name = "config";
-              mountPath = "/config";
-              readOnly = true;
-            }
-            {
-              name = "generated";
-              mountPath = generatedDir;
-              readOnly = true;
-            }
-            {
-              name = "secrets";
-              mountPath = "/secrets";
-              readOnly = true;
-            }
-          ];
-          args = [
-            "--config"
-            "/config/configuration.yml"
-            "--config"
-            "/config/jwks.yml"
-            "--config"
-            "${clientsFile}"
-          ];
-          env = {
-            X_AUTHELIA_CONFIG_FILTERS = "template";
-            # The scalar secrets Authelia itself reads as files (its own
-            # documented _FILE-suffixed environment variables, from the
-            # "secrets" volume above): no hashing, generated hex is already
-            # the value it wants.
-            AUTHELIA_SESSION_SECRET_FILE = "/secrets/session-secret";
-            AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE = "/secrets/storage-encryption-key";
-            AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET_FILE = "/secrets/oidc-hmac-secret";
-            AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE = "/secrets/reset-password-jwt-secret";
+            // clientSecrets;
+            extraResources = [
+              {
+                apiVersion = "v1";
+                kind = "ConfigMap";
+                metadata = {
+                  name = configMapName;
+                  inherit namespace;
+                };
+                data."configuration.yml" = staticConfig;
+                data."jwks.yml" = jwksYaml;
+              }
+            ];
           };
-          # Every secret Authelia needs: its own Secret (its name, the four
-          # above - read as files - and each user's password, hashed by the
-          # init container, never stored as it is), and each confidential
-          # client's own copy (clientSecrets, above), so its secretKeyRef
-          # (configInit's env, above) never crosses namespaces.
-          secrets = {
-            ${name} = {
-              session-secret.generate = 32;
-              storage-encryption-key.generate = 32;
-              oidc-hmac-secret.generate = 32;
-              reset-password-jwt-secret.generate = 32;
-            }
-            // lib.listToAttrs (map (id: lib.nameValuePair (passwordKey id) { generate = 24; }) identities);
-          }
-          // clientSecrets;
-          extraResources = [
-            {
-              apiVersion = "v1";
-              kind = "ConfigMap";
-              metadata = {
-                name = configMapName;
-                inherit namespace;
-              };
-              data."configuration.yml" = staticConfig;
-              data."jwks.yml" = jwksYaml;
-            }
+          webAppNixlab = [
+            "appSecrets"
+            "auth"
+            "backupVolumes"
+            "gateway"
+            "healthchecks"
+            "isolation"
           ];
-        }
-      );
+          nixlabOf =
+            k:
+            if lib.attrNames app.nixlab == webAppNixlab then
+              app.nixlab.${k}
+            else
+              throw "Authelia's kubernetes.nix: nixlab.webApp now sets nixlab.${builtins.toJSON (lib.attrNames app.nixlab)}, not ${builtins.toJSON webAppNixlab}: update webAppNixlab";
+        in
+        {
+          applications = lib.mkIf on app.applications;
+          nixlab = lib.genAttrs webAppNixlab (k: lib.mkIf on (nixlabOf k));
+        };
     };
 }
