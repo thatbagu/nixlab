@@ -1,13 +1,42 @@
 # The starter repo (template/): it renders, its nodes evaluate, its local VM builds.
 {
   baseVars,
+  lib,
   mkFlake,
   pkgs,
   testLib,
   testSecrets,
+  tools,
 }:
 
 {
+  # The template carries AGENTS.md (+ CLAUDE.md pointing to it: §0g), so
+  # `nixlab start` / `nix flake init -t` / `sh nixlab.sh new` write them into
+  # every new lab repo. Every `nixlab <command>` it names must be a real
+  # command (tools/default.nix cliCommands), so it can't rot.
+  template-agents-md =
+    let
+      commandNames = pkgs.writeText "nixlab-command-names" (
+        lib.concatMapStringsSep "\n" (c: c.name) tools.nixlab.commands
+      );
+    in
+    pkgs.runCommand "template-agents-md" { } ''
+      test -f ${../../template/AGENTS.md}
+      test -f ${../../template/CLAUDE.md}
+      grep -q 'AGENTS.md' ${../../template/CLAUDE.md}
+
+      grep -oE '`nixlab [a-z][a-z-]*' ${../../template/AGENTS.md} \
+        | sed 's/^`//' | awk '{print $2}' | sort -u > mentioned
+      sort -u ${commandNames} > known
+      unknown=$(comm -23 mentioned known)
+      if [ -n "$unknown" ]; then
+        echo "AGENTS.md names commands that don't exist (tools/default.nix cliCommands):"
+        echo "$unknown"
+        exit 1
+      fi
+      touch $out
+    '';
+
   # The starter repo (template/): its flake, made by mkFlake, renders as is;
   # and with nodes, users and secrets filled in, its nodes evaluate.
   template-render = (mkFlake { src = ../../template; }).checks.x86_64-linux.manifests;
