@@ -6,8 +6,8 @@ body: |-
   curl retry, and the `lint` job pushes every icon it fetches to the binary
   cache (`thatbagu0nixlab`), so a later run substitutes it instead of
   refetching:
-  - `tools/ci/build-site.sh`'s site build also goes through `build_retry`
+    - `tools/ci/build-site.sh`'s site build also goes through `build_retry`
     (`tools/ops/build-retry.sh`), already used elsewhere for a chart or
     image download's server error.
-  - A new check (`icons-mirrors`, `tests/unit/pins.nix`) fails if a pinned
-    icon's fetch ever loses its second mirror or its retries.
+    - A new check (`icons-mirrors`, `tests/unit/pins.nix`) fails if a
+    pinned icon's fetch ever loses its second mirror or its retries.
