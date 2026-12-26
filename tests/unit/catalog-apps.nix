@@ -39,7 +39,7 @@ in
       forgejoDefault = forgejo { };
       forgejoTwo = forgejo {
         mirrors = [
-          "https://github.com/thatbagu/nixlab"
+          "https://github.com/nixlab-sh/nixlab"
           "https://codeberg.org/forgejo/forgejo.git"
         ];
       };

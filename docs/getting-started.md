@@ -11,7 +11,7 @@ Not sure yet whether you want one machine or several, Kubernetes or not, Cloudfl
 ## Try it
 
 ```
-curl -fsSLO https://raw.githubusercontent.com/thatbagu/nixlab/main/tools/nixlab.sh
+curl -fsSLO https://raw.githubusercontent.com/nixlab-sh/nixlab/main/tools/nixlab.sh
 sh nixlab.sh try
 ```
 
@@ -57,7 +57,7 @@ nixlab becomes the machine's operating system. It wipes the whole disk when it i
 On your computer, in a terminal:
 
 ```sh
-curl -fsSLO https://github.com/thatbagu/nixlab/releases/latest/download/nixlab.sh
+curl -fsSLO https://github.com/nixlab-sh/nixlab/releases/latest/download/nixlab.sh
 sh nixlab.sh start
 ```
 
@@ -68,16 +68,16 @@ It walks you through, one step at a time, asking only what it can't find out by 
 Every release's `nixlab.sh` has a checksum, and a [build provenance attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations) proving GitHub's release workflow built it from this repository, not somewhere else:
 
 ```sh
-curl -fsSLO https://github.com/thatbagu/nixlab/releases/latest/download/nixlab.sh.sha256
+curl -fsSLO https://github.com/nixlab-sh/nixlab/releases/latest/download/nixlab.sh.sha256
 sha256sum -c nixlab.sh.sha256
-gh attestation verify nixlab.sh -R thatbagu/nixlab
+gh attestation verify nixlab.sh -R nixlab-sh/nixlab
 ```
 
 The installer images (`nixlab-installer-<system>.iso`, on the release's page) carry the same checksum and attestation, checked the same way.
 
 </details>
 
-> **Note.** `nixlab start` is tested in CI (the pairing, a scripted run of the whole wizard, and its Mac-side steps on a macOS runner), but not yet on many real machines. If it stops somewhere, the [manual way](#the-manual-way) gets you there, and an [issue](https://github.com/thatbagu/nixlab/issues) helps fix it for the next person.
+> **Note.** `nixlab start` is tested in CI (the pairing, a scripted run of the whole wizard, and its Mac-side steps on a macOS runner), but not yet on many real machines. If it stops somewhere, the [manual way](#the-manual-way) gets you there, and an [issue](https://github.com/nixlab-sh/nixlab/issues) helps fix it for the next person.
 
 ### Before the wizard asks anything
 
@@ -133,7 +133,7 @@ nixlab is a [flake](./glossary.md#flake) you *use*, not a repo you copy. Your la
 
 ```sh
 mkdir myinfra && cd myinfra && git init
-nix flake init -t github:thatbagu/nixlab/v0.40.0
+nix flake init -t github:nixlab-sh/nixlab/v0.40.0
 # without Nix: sh nixlab.sh new myinfra
 ```
 
@@ -214,7 +214,7 @@ The **Render k8s manifests** workflow builds the Kubernetes manifests into `rend
 
 ### Step 5: Start the machine
 
-From nixlab's installer: a USB stick with `nixlab-installer-x86_64-linux.iso` (or `aarch64`) from the [latest release](https://github.com/thatbagu/nixlab/releases/latest), or `nixlab netboot` from another Linux machine. It shows a pairing code and its address on its screen; give it your key with:
+From nixlab's installer: a USB stick with `nixlab-installer-x86_64-linux.iso` (or `aarch64`) from the [latest release](https://github.com/nixlab-sh/nixlab/releases/latest), or `nixlab netboot` from another Linux machine. It shows a pairing code and its address on its screen; give it your key with:
 
 ```sh
 nixlab pair 192.168.1.10   # asks for the code, then shows the hardware and the disk it proposes

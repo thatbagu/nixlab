@@ -2,7 +2,7 @@
 
 What goes wrong in practice, and what to run. Each entry is something that happened on a real cluster.
 
-Stuck? Ask in [Discussions](https://github.com/thatbagu/nixlab/discussions) first. The Kubernetes entries below use a few words worth knowing: a **pod** is one running copy of an app, a **Deployment** keeps the right number of pods running, and a **namespace** is the group an app's pieces live in.
+Stuck? Ask in [Discussions](https://github.com/nixlab-sh/nixlab/discussions) first. The Kubernetes entries below use a few words worth knowing: a **pod** is one running copy of an app, a **Deployment** keeps the right number of pods running, and a **namespace** is the group an app's pieces live in.
 
 ## Your configuration
 

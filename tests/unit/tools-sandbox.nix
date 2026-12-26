@@ -122,7 +122,7 @@ let
     "jq -e --arg id '${id}' '[.[] | select(.id == $id)] | length == 1 and (.[0] | ${jq})' ../units.json >/dev/null";
   renovateWithMarkers = pkgs.writeText "renovate.json5" ''
     {
-      extends: ["github>thatbagu/nixlab//renovate/default.json5"],
+      extends: ["github>nixlab-sh/nixlab//renovate/default.json5"],
       packageRules: [
         { matchPackageNames: ["mine"], enabled: false },
         // BEGIN nixlab update groups: written by `nix run .#fix` (one update per app); don't edit
@@ -132,7 +132,7 @@ let
   '';
   renovateBare = pkgs.writeText "renovate.json5" ''
     {
-      extends: ["github>thatbagu/nixlab//renovate/default.json5"],
+      extends: ["github>nixlab-sh/nixlab//renovate/default.json5"],
     }
   '';
   dbSecrets = lib.getExe databaseTools.secrets;

@@ -2,7 +2,7 @@
 
 Steps a past nixlab upgrade needed beyond the usual push and wait. [Staying Up to Date](./updates-basics.md) is the calm overview; this page is history, newest first.
 
-Each release's own notes carry its upgrading steps too: changie's "Upgrading" kind, batched into [CHANGELOG.md](https://github.com/thatbagu/nixlab/blob/main/CHANGELOG.md). A step lands here instead when it outlives that release's notes — cluster-side cleanup an older lab still needs after upgrading past it.
+Each release's own notes carry its upgrading steps too: changie's "Upgrading" kind, batched into [CHANGELOG.md](https://github.com/nixlab-sh/nixlab/blob/main/CHANGELOG.md). A step lands here instead when it outlives that release's notes — cluster-side cleanup an older lab still needs after upgrading past it.
 
 ## Upgrading from v0.33.0
 

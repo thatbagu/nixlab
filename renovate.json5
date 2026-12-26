@@ -4,7 +4,7 @@
 // updates both.
 {
   extends: [
-    "local>thatbagu/nixlab//renovate/default.json5",
+    "local>nixlab-sh/nixlab//renovate/default.json5",
     "helpers:pinGitHubActionDigests",
   ],
   // pins/lock.json and the generated files follow on the branch from

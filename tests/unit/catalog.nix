@@ -247,7 +247,7 @@ in
           refusedWith {
             apps.forgejo = {
               enable = true;
-              mirrors = "https://github.com/thatbagu/nixlab";
+              mirrors = "https://github.com/nixlab-sh/nixlab";
             };
           }
           && refusedWith { apps.vaultwarden.nixos.services.vaultwarden.config.SMTP_HOST = "x"; }

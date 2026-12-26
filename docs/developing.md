@@ -1,13 +1,13 @@
 # Developing nixlab
 
-How nixlab is put together as a codebase, and how to add to it: a catalog app, a setting, a platform service, a command. For pull request etiquette and code style, see [CONTRIBUTING.md](https://github.com/thatbagu/nixlab/blob/main/CONTRIBUTING.md); for the tests, [Testing & CI](./testing.md); for how the running system fits together, [Architecture](./architecture.md).
+How nixlab is put together as a codebase, and how to add to it: a catalog app, a setting, a platform service, a command. For pull request etiquette and code style, see [CONTRIBUTING.md](https://github.com/nixlab-sh/nixlab/blob/main/CONTRIBUTING.md); for the tests, [Testing & CI](./testing.md); for how the running system fits together, [Architecture](./architecture.md).
 
 ## Getting set up
 
 You need Nix with flakes, nothing else:
 
 ```bash
-git clone https://github.com/thatbagu/nixlab && cd nixlab
+git clone https://github.com/nixlab-sh/nixlab && cd nixlab
 nix flake show                                   # the outputs, without errors
 nix build -L .#checks.x86_64-linux.features      # one fast check
 ```

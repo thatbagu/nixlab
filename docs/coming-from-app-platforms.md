@@ -51,7 +51,7 @@ A platform's own app store isn't the App Catalog - each app ID maps to a nixlab 
 
 ### App IDs in nixlab's catalog today
 
-Checked against each platform's app store and [`catalog/*.nix`](https://github.com/thatbagu/nixlab/tree/main/catalog):
+Checked against each platform's app store and [`catalog/*.nix`](https://github.com/nixlab-sh/nixlab/tree/main/catalog):
 
 | nixlab catalog | CasaOS | Umbrel | Runtipi | YunoHost |
 |---|---|---|---|---|
