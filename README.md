@@ -4,9 +4,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/thatbagu/nixlab/blob/main/LICENSE"><img src="https://img.shields.io/github/license/thatbagu/nixlab?style=flat" alt="License Badge" /></a>
-  <a href="https://github.com/thatbagu/nixlab/releases"><img src="https://img.shields.io/github/v/tag/thatbagu/nixlab?style=flat&label=release&color=5277c3" alt="Latest Release Badge" /></a>
-  <a href="https://github.com/thatbagu/nixlab/actions/workflows/ci.yml"><img src="https://img.shields.io/github/check-runs/thatbagu/nixlab/main?style=flat" alt="Checks Passing Badge" /></a>
+  <a href="https://github.com/nixlab-sh/nixlab/blob/main/LICENSE"><img src="https://img.shields.io/github/license/nixlab-sh/nixlab?style=flat" alt="License Badge" /></a>
+  <a href="https://github.com/nixlab-sh/nixlab/releases"><img src="https://img.shields.io/github/v/tag/nixlab-sh/nixlab?style=flat&label=release&color=5277c3" alt="Latest Release Badge" /></a>
+  <a href="https://github.com/nixlab-sh/nixlab/actions/workflows/ci.yml"><img src="https://img.shields.io/github/check-runs/nixlab-sh/nixlab/main?style=flat" alt="Checks Passing Badge" /></a>
 </p>
 
 <p align="center">Your homelab in one file: built, tested and rebuilt the same way every time.</p>
@@ -130,7 +130,7 @@ Push to GitHub. CI checks everything and renders the Kubernetes manifests with [
 On your computer (Linux or macOS, with or without Nix):
 
 ```sh
-curl -fsSLO https://github.com/thatbagu/nixlab/releases/latest/download/nixlab.sh
+curl -fsSLO https://github.com/nixlab-sh/nixlab/releases/latest/download/nixlab.sh
 sh nixlab.sh start
 ```
 
@@ -150,7 +150,7 @@ One machine to start. Add more with `nixlab add-node`.
 For several machines at once, or to see each step:
 
 ```sh
-nix flake init -t github:thatbagu/nixlab/v0.40.0
+nix flake init -t github:nixlab-sh/nixlab/v0.40.0
 nix develop                                   # puts the nixlab command on your PATH
 nixlab doctor --fix                           # keys and secrets (and whatever else doctor can fix)
 $EDITOR vars.nix                              # your domain, nodes, network
@@ -192,7 +192,7 @@ Want a web UI, an app store or VMs? Umbrel, Unraid and TrueNAS are easier. nixla
 
 ## Status
 
-nixlab is in **beta** (0.x). It runs its author's three-node lab every day, and the test suite boots real clusters in VMs for every change. It's young: run it, [share your lab](https://github.com/thatbagu/nixlab/discussions), and help shape it. Some parts are newer than others: running without Kubernetes, the App Catalog and continuous deploys arrived in late 2026. A minor release may still ask something of you. Its release notes say so under **Upgrading**. See [nixlab's own versions](https://nixlab.sh/docs/updates.html#nixlabs-own-versions).
+nixlab is in **beta** (0.x). It runs its author's three-node lab every day, and the test suite boots real clusters in VMs for every change. It's young: run it, [share your lab](https://github.com/nixlab-sh/nixlab/discussions), and help shape it. Some parts are newer than others: running without Kubernetes, the App Catalog and continuous deploys arrived in late 2026. A minor release may still ask something of you. Its release notes say so under **Upgrading**. See [nixlab's own versions](https://nixlab.sh/docs/updates.html#nixlabs-own-versions).
 
 ## What it costs
 
@@ -206,12 +206,12 @@ The software is free (MIT). What you need:
 ## Community
 
 - [Labs running nixlab](https://nixlab.sh/docs/showcase.html): real setups to learn from. Add yours (the GitHub topic [`nixlab`](https://github.com/topics/nixlab)).
-- [Discussions](https://github.com/thatbagu/nixlab/discussions): questions, ideas, show and tell.
-- [Issues](https://github.com/thatbagu/nixlab/issues): bugs and feature requests.
+- [Discussions](https://github.com/nixlab-sh/nixlab/discussions): questions, ideas, show and tell.
+- [Issues](https://github.com/nixlab-sh/nixlab/issues): bugs and feature requests.
 
 ## Contributing
 
-Pull requests are welcome. Issues labeled [good first issue](https://github.com/thatbagu/nixlab/labels/good%20first%20issue) are a good start.
+Pull requests are welcome. Issues labeled [good first issue](https://github.com/nixlab-sh/nixlab/labels/good%20first%20issue) are a good start.
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to submit a change
 - [Developing nixlab](https://nixlab.sh/docs/developing.html): how the code is laid out, and how to add an app, a setting or a command

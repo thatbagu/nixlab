@@ -58,8 +58,8 @@
     uptime-kuma.enable = true;
   };
 
-  # Per-app backups to a local MinIO (tests/vm/s3.nix's own setup, run as a
-  # plain process by the try wrapper instead of a NixOS service): the
+  # Per-app backups to a local S3 target (tests/vm/s3.nix's own setup, run
+  # as a plain process by the try wrapper instead of a NixOS service): the
   # runtime switch (chapter 3) hands an app's data over through it, same as
   # on a real lab.
   backups = {

@@ -3,7 +3,7 @@
 # Kubernetes as a NixOS image (lib/oci.nix, apps.nextcloud.nixosImage,
 # kubernetesSide's own default: Nextcloud has no chart or image of its
 # own), natively from its NixOS module (/var/lib/nextcloud, PostgreSQL
-# alongside it), on a one-node lab with per-app backups to S3 (MinIO on a
+# alongside it), on a one-node lab with per-app backups to S3 (an S3 target on a
 # second machine: s3.nix). Unlike the chart (converted:
 # tests/vm/nextcloud-chart-roundtrip.nix), a NixOS image is Nextcloud as it
 # already is natively, so its volumes go as they are; its hooks

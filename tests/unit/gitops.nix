@@ -321,7 +321,7 @@
     )
     (is (
       labs.default.nixidyEnv.config.applications.argocd.helm.releases.argocd.values.configs.cm
-      ? "resource.customizations.health.gateway.networking.k8s.io_Gateway"
+        ? "resource.customizations.health.gateway.networking.k8s.io_Gateway"
     ) "argocd: a Gateway is healthy once accepted, while its certificates are still being issued")
   ];
 

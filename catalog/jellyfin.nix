@@ -138,62 +138,16 @@ let
     '';
 in
 {
-  # The image is the source of truth (Renovate bumps its tag): nixpkgs'
-  # jellyfin lags behind it, so natively its package (and its web client,
-  # jellyfin-web, which must match: jellyfin-web's own package.nix asserts
-  # it) is overridden to the same release (app.nativePackage), from their
-  # GitHub tags, by the hashes and .NET dependencies `nix run .#fix` writes
-  # (pins/lock.json native.jellyfin, its .NET dependencies among them at
-  # native.jellyfin.nuget.jellyfin).
+  # nixpkgs' own jellyfin is the source of truth now (fix moves the
+  # image's tag to match; Renovate doesn't): overriding its build to an
+  # arbitrary tag (what follows = "image" did before) meant carrying its
+  # own .NET SDK and jellyfin-web/nodejs pairing by hand, which nixpkgs'
+  # own jellyfin and jellyfin-web (built together, one asserting the
+  # other's version) stopped tracking together once nixpkgs moved past
+  # it - the same reasoning catalog/immich.nix gives for never overriding
+  # Immich's own build at all.
   version = {
-    follows = "image";
-    sources = {
-      jellyfin = {
-        owner = "jellyfin";
-        repo = "jellyfin";
-        tagPrefix = "v";
-        nuget = true;
-      };
-      jellyfin-web = {
-        owner = "jellyfin";
-        repo = "jellyfin-web";
-        tagPrefix = "v";
-        npm = true;
-      };
-    };
-    override =
-      {
-        pkgs,
-        version,
-        sources,
-      }:
-      let
-        # npmDeps given directly (not npmDepsHash alone): its default would
-        # vendor the pinned nixpkgs' own npmDepsHash against this newer
-        # source, which mismatches; overrideAttrs, not override, also keeps
-        # jellyfin-web's own assert on the *original* jellyfin argument's
-        # version (nixpkgs', not this one's) out of it.
-        jellyfinWeb = pkgs.jellyfin-web.overrideAttrs (_: {
-          inherit version;
-          inherit (sources.jellyfin-web) src npmDeps;
-        });
-      in
-      pkgs.jellyfin.override {
-        jellyfin-web = jellyfinWeb;
-        # Its version, source and NuGet dependencies through its builder:
-        # buildDotnetModule reads nugetDeps before mkDerivation, so
-        # overrideAttrs can't change them.
-        buildDotnetModule =
-          f:
-          pkgs.buildDotnetModule (
-            finalAttrs:
-            (if lib.isFunction f then f finalAttrs else f)
-            // {
-              inherit version;
-              inherit (sources.jellyfin) src nugetDeps;
-            }
-          );
-      };
+    follows = "nixpkgs";
   };
   meta = {
     category = "Media";
@@ -233,8 +187,8 @@ in
         cfg = config.services.jellyfin;
       in
       lib.mkIf cfg.enable {
-        # The same release as the image (version above).
-        services.jellyfin.package = app.nativePackage pkgs;
+        # No override needed: nixpkgs' own package is the release (version
+        # above), the module's own default already.
         systemd.services.jellyfin.path = [
           pkgs.curl
           pkgs.coreutils
@@ -346,8 +300,8 @@ in
       {
         inherit port;
         # Both sides the same release (version above): the parity check
-        # fails when the native override (version.override) and the image
-        # drift apart.
+        # fails when nixpkgs' own jellyfin and the image drift apart (fix
+        # keeps the image's tag moving with it).
         inherit (config.services.jellyfin.package) version;
         adminSetup =
           if

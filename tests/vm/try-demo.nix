@@ -181,6 +181,12 @@ testLib.mkVmTest {
         # Preloaded images keep only their tag (no internet to resolve digests).
         modules.k8s.stripImageDigests = true;
         system.switch.enable = true;
+        # documentation.doc.enable (on by default) pulls in every
+        # systemPackage's own "doc" output it can find, including
+        # pkgs.python3's (its Sphinx build, broken upstream right now):
+        # off here the same way the installer images already turn it off,
+        # since nothing here reads man pages or html docs either.
+        documentation.enable = lib.mkForce false;
         environment.systemPackages = [
           pkgs.curl
           pkgs.python3

@@ -77,4 +77,4 @@ If you kept Flux or Argo CD definitions in git for your own apps (HelmReleases, 
 
 ## What isn't automatic yet
 
-Nothing here reads a chart's values or a PVC and proposes the nixlab equivalent and data move for you - that's the general data importer [planned on the roadmap](./roadmap.md#moving-to-nixlab-from-elsewhere). No date is set for it yet; this page is the way until then.
+Nothing here reads a chart's values and proposes the nixlab equivalent for you - matching a chart to a catalog app is still by hand (this page is the way). Once matched, its PVC's data moves with [`nixlab import data`](./importing-data.md) (a Docker named volume or a folder it's copied out to, plus a restic snapshot or an archive, as it covers).

@@ -21,7 +21,7 @@ let
     # The VM tests' images by group (images.nix).
     images = import ./images.nix { inherit pkgs; };
     k = "k3s kubectl";
-    # The S3 target machine (MinIO), set up before the other machines boot
+    # The S3 target machine, set up before the other machines boot
     # (s3.nix).
     s3 = import ./s3.nix { inherit pkgs; };
     # Waits for an app's takeover Job (modules/apps/handover/app.nix) in
@@ -195,12 +195,12 @@ in
   vm-tailscale = callTest ./tailscale.nix { };
   # NixOS VM test: the NAS (ZFS mirror, SMB, NFS, snapshots) (tests/vm/nas.nix).
   vm-nas = callTest ./nas.nix { };
-  # NixOS VM test: a per-app backup to S3 (MinIO), append-only (a key that
-  # can't delete; the master prunes), a restore, an etcd snapshot off-site
-  # (tests/vm/app-backups.nix).
+  # NixOS VM test: a per-app backup to S3 (tests/vm/s3.nix), append-only
+  # (a key that can't delete; the master prunes), a restore, an etcd
+  # snapshot off-site (tests/vm/app-backups.nix).
   vm-app-backups = callTest ./app-backups.nix { };
   # NixOS VM test: an app's runtime switched both ways (Kubernetes, native,
-  # Kubernetes), its data handed over each time through S3 (MinIO)
+  # Kubernetes), its data handed over each time through S3 (tests/vm/s3.nix)
   # (tests/vm/runtime-switch.nix).
   vm-runtime-switch = callTest ./runtime-switch.nix { };
   vm-handover-chart = callTest ./handover-chart.nix { };
@@ -256,6 +256,12 @@ in
   vm-catalog-import-home-assistant = callTest ./catalog-import-home-assistant.nix { };
   vm-catalog-import-nextcloud = callTest ./catalog-import-nextcloud.nix { };
   vm-catalog-import-immich = callTest ./catalog-import-immich.nix { };
+  # `nixlab import data`, driving the real CLI end to end (PLAN.md Phase
+  # M2): the same fixture-staging approach as the generic test above, but
+  # imported through the built tool instead of a hand-written cp/chown
+  # (tests/vm/catalog-import-cli.nix). Native, file-only; a database app
+  # and Kubernetes are a follow-up.
+  vm-catalog-import-cli = callTest ./catalog-import-cli.nix { };
   # Nextcloud native -> its chart on Kubernetes -> native, with data (a file
   # over WebDAV, an account made with occ, the admin login): its files
   # converted, its database dumped and loaded by its hooks

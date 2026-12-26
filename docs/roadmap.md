@@ -69,4 +69,4 @@ These are built and tested on `main`, on their way to you:
 
 ## Ask for something
 
-Want an app or a feature? Open an issue on [GitHub](https://github.com/thatbagu/nixlab/issues). Requests decide which apps come next.
+Want an app or a feature? Open an issue on [GitHub](https://github.com/nixlab-sh/nixlab/issues). Requests decide which apps come next.

@@ -7,7 +7,7 @@
 // renovate-fix.yml, and use .github/workflows/update.yml (nix run .#update)
 // instead.
 {
-  extends: ["github>thatbagu/nixlab//renovate/default.json5"],
+  extends: ["github>nixlab-sh/nixlab//renovate/default.json5"],
   // pins/lock.json follows on the branch from
   // .github/workflows/renovate-fix.yml (nix run .#fix), not from Renovate.
   postUpgradeTasks: { commands: [] },

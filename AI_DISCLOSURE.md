@@ -11,5 +11,5 @@ nixlab is developed with substantial help from generative AI. This file is the p
   git log --no-merges --grep='^Co-Authored-By: Claude' --format='%h %ad %s' --date=short
   ```
 
-- **Licensing:** Anthropic's terms place no restrictions on Claude's output that conflict with the MIT license. nixlab doesn't knowingly include third-party code; its dependencies are pinned flake inputs, charts and images, used under their own licenses rather than copied in. If you find code that looks like it reproduces third-party material, please [open an issue](https://github.com/thatbagu/nixlab/issues).
+- **Licensing:** Anthropic's terms place no restrictions on Claude's output that conflict with the MIT license. nixlab doesn't knowingly include third-party code; its dependencies are pinned flake inputs, charts and images, used under their own licenses rather than copied in. If you find code that looks like it reproduces third-party material, please [open an issue](https://github.com/nixlab-sh/nixlab/issues).
 - **Contributions:** AI-assisted contributions are welcome, under the rules in [CONTRIBUTING.md](CONTRIBUTING.md#use-of-generative-ai): disclose it per commit, and understand and stand behind what you submit.

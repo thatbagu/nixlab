@@ -127,7 +127,13 @@ let
         -d "$(jq -n --arg e ${lib.escapeShellArg adminEmail} --arg n ${lib.escapeShellArg adminName} --arg p "$(cat ${passwordFile})" '{email:$e,name:$n,password:$p}')")
       if [ "$code" = 201 ]; then
         echo "immich admin: made the account ${adminEmail}"
-      elif [ "$code" = 400 ] && grep -q 'already has an admin' /tmp/immich-admin.json; then
+      # Immich 4 (server/src/services/base.service.ts, requireSetupAvailable,
+      # gated in front of the route itself now: server/src/middleware/
+      # auth.guard.ts's `setup: true`) renamed this message; v3's was "The
+      # server already has an admin" (server/src/services/auth.service.ts).
+      # Still the same underlying state either way (SystemMetadataKey.Setup),
+      # so still HTTP 400 regardless of which admin (or none) the body names.
+      elif [ "$code" = 400 ] && grep -q 'Admin setup is not available' /tmp/immich-admin.json; then
         : # an admin account is there already
       else
         echo "immich admin: its setup didn't take (HTTP $code): $(cat /tmp/immich-admin.json)" >&2
@@ -286,6 +292,14 @@ in
         # must be set").
         users.users.immich.uid = immichUid;
         users.groups.immich.gid = immichUid;
+        # ProtectHome (the module's own commonServiceConfig) leaves this
+        # service no real $HOME (systemd's own placeholder for one,
+        # /var/empty, is read-only): gunicorn (machine-learning's own
+        # server) writes a control socket under $HOME/.gunicorn now, which
+        # failed there ("Operation not permitted"). /var/cache/immich is
+        # already this service's own writable directory (CacheDirectory,
+        # XDG_CACHE_HOME above it).
+        systemd.services.immich-machine-learning.environment.HOME = "/var/cache/immich";
         systemd.services.immich-admin = {
           description = "Make Immich's admin account, and its single sign-on";
           after = [ "immich-server.service" ];
