@@ -96,17 +96,23 @@ let
         })
       ];
       system.switch.enable = true;
-      # Preloaded only in the build where mover is actually assigned here
-      # (its own module gives `image` there; `imageFile` alone, where it
-      # isn't, is an incomplete container - `image` undefined): tmaster
-      # before the move, tworker after (config.nixlabTest.node, from
-      # alsoSystem above: "before" for this node's own system, "after"
-      # for the one it's switched to, whichever node it's built for).
-      virtualisation.oci-containers.containers.mover.imageFile = lib.mkIf (
-        (name == "tmaster" && config.nixlabTest.node == "before")
-        || (name == "tworker" && config.nixlabTest.node == "after")
-      ) whoamiImage;
-    };
+    }
+    # Preloaded only in the build where mover is actually assigned here
+    # (its own module gives `image` there; mentioning `containers.mover`
+    # at all where it isn't - even its `imageFile` alone, under mkIf -
+    # still makes oci-containers' submodule require `image`, undefined):
+    # tmaster before the move, tworker after (config.nixlabTest.node,
+    # from alsoSystem above: "before" for this node's own system,
+    # "after" for the one it's switched to, whichever node this is).
+    //
+      lib.optionalAttrs
+        (
+          (name == "tmaster" && config.nixlabTest.node == "before")
+          || (name == "tworker" && config.nixlabTest.node == "after")
+        )
+        {
+          virtualisation.oci-containers.containers.mover.imageFile = whoamiImage;
+        };
 in
 mkVmTest {
   name = "nixlab-native-move";

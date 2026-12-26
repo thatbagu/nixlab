@@ -264,7 +264,7 @@ in
                 let
                   hp = handoverPath e (retireDir e) p;
                 in
-                if e.runtime == "kubernetes" then hp else hp // { exclude = p.exclude; }
+                if e.runtime == "kubernetes" then hp else hp // { inherit (p) exclude; }
               ) e.paths;
               hooks = nativeHooksOf e;
               inherit (e) kubeForm;
