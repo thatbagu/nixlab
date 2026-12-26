@@ -11,10 +11,17 @@
 #                            .NET dependencies)
 #   importOf.<app>           every entry's import contract (lib/catalog/
 #                            import.nix importOf, JSON-safe fields only:
-#                            images, database, after, versionCommand), read
-#                            here the same lazy way as `plan` (nixlab import
-#                            data, tools/data/import.nix): not forced by
-#                            anything that doesn't ask for it by name.
+#                            images, database, after, versionCommand,
+#                            pinned), read here the same lazy way as `plan`
+#                            (nixlab import data, tools/data/import.nix):
+#                            not forced by anything that doesn't ask for it
+#                            by name. pinned: whether images' first entry is
+#                            the entry's own pinned image (then it's the
+#                            default, unconditionally: import.nix's own
+#                            "default: the entry's official image"), or,
+#                            with none, the first of its declared
+#                            alternatives (then the default instead
+#                            autodetects among them, by their paths).
 { catalog, pkgs }:
 
 let
@@ -35,6 +42,7 @@ in
     {
       inherit (imp) images after database;
       versionCommand = imp.version.command;
+      pinned = catalog.versionOf name != null;
     }
   ) catalog.entries;
 }

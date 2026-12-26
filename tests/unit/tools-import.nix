@@ -34,6 +34,12 @@ let
           module = true;
           unit = "whoami.service";
         };
+        vaultwarden = {
+          name = "vaultwarden";
+          node = "tmaster";
+          module = true;
+          unit = "vaultwarden.service";
+        };
       };
       kubernetes = { };
       workloads = { };
@@ -52,6 +58,19 @@ let
           };
         };
         whoami.volumes = { };
+        vaultwarden.volumes.data = {
+          size = "10Gi";
+          native = "/var/lib/vaultwarden";
+          kubernetes = "/data";
+          subPath = {
+            native = "";
+            kubernetes = "";
+          };
+          owner = {
+            native = null;
+            kubernetes = null;
+          };
+        };
         nextcloud.volumes.data = {
           size = "10Gi";
           native = "/var/lib/nextcloud";
@@ -112,6 +131,30 @@ let
         after = null;
         versionCommand = null;
       };
+      # Its own image, pinned, plus the same project's own image on
+      # another registry (no path override: the same layout) - the
+      # pinned one is the default unconditionally, never a "laid out
+      # like more than one" refusal (the bug #568 found: real catalog
+      # entries like Vaultwarden's own shape it this way).
+      vaultwarden = {
+        images = [
+          {
+            ref = "docker.io/vaultwarden/server";
+            paths.data = "/data";
+          }
+          {
+            ref = "ghcr.io/dani-garcia/vaultwarden";
+            paths.data = "/data";
+          }
+        ];
+        database = {
+          engine = "sqlite";
+          loadPath = null;
+        };
+        after = null;
+        versionCommand = null;
+        pinned = true;
+      };
     }
   );
   plan = pkgs.writeText "import-plan.json" (builtins.toJSON { });
@@ -152,6 +195,8 @@ testLib.withFishLogin [ ] {
       echo "a-real-config-file" > srcLS/data/marker
       mkdir -p src2/var/www/html/data
       echo "a-real-data-file" > src2/var/www/html/data/marker
+      mkdir -p srcVW/data
+      echo "a-real-vault-file" > srcVW/data/marker
     '';
     steps = [
       {
@@ -236,6 +281,15 @@ testLib.withFishLogin [ ] {
         succeed = ''
           nixlab-import data jellyfin ./srcLS --image lscr.io/linuxserver/jellyfin >out 2>&1 || { cat out; exit 1; }
           grep -qF "lscr.io/linuxserver/jellyfin" out
+        '';
+      }
+      {
+        desc = "its own pinned image, plus the same layout on another registry: the pin wins, never \"more than one\"";
+        succeed = ''
+          nixlab-import data vaultwarden ./srcVW >out 2>&1 || { cat out; exit 1; }
+          grep -qF "dry run" out
+          grep -qF "docker.io/vaultwarden/server" out
+          ! grep -qF "more than one" out
         '';
       }
       {

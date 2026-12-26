@@ -19,9 +19,10 @@
 #                               --restic-snapshot <id> (default: latest)
 # --image <name>: which of the entry's recognized images <source> is laid
 #   out like (its own ref, or one of import.alternatives); without it, the
-#   entry's own pinned image, or, with more than one recognized image,
-#   whichever one's paths are the only ones found in <source> (refused,
-#   candidates listed, when that's none or more than one).
+#   entry's own pinned image, unconditionally, when it has one; else (an
+#   entry with no pinned image of its own, several alternatives), whichever
+#   one's paths are the only ones found in <source> (refused, candidates
+#   listed, when that's none or more than one).
 # --db-dump <file>: a dump of the app's database (for one whose database is
 #   a server, not a plain file carried with its volume); see the app's own
 #   catalog page for the exact format and file name its load path expects.
@@ -134,6 +135,7 @@ mkTool {
     database=$(jq -c '.database' <<<"$contract")
     afterHook=$(jq -c '.after' <<<"$contract")
     versionCommand=$(jq -r '.versionCommand // empty' <<<"$contract")
+    pinned=$(jq -r '.pinned // false' <<<"$contract")
     pinnedVersion=$(jq -r --arg a "$app" '.[$a].packageVersion // .[$a].version // empty' "$planFile")
 
     [[ -z "$dbDump" || "$database" != null ]] \
@@ -223,6 +225,15 @@ mkTool {
       if [[ "$n" -le 1 ]]; then
         chosen=$(jq -c '.[0] // empty' <<<"$images")
         [[ -n "$chosen" ]] || die "$app's catalog entry recognizes no import images yet (docs/catalog-entries-writing.md, \"The import section\")."
+        return
+      fi
+      # Its own pinned image (always first: lib/catalog/import.nix's
+      # recognized = pinned ++ alternatives) is the default, unconditionally
+      # ("--image <name>", above): no need to ask the source which it's
+      # laid out like (an alternative with no path override, e.g.
+      # Vaultwarden's own image on another registry, is the same layout).
+      if [[ "$pinned" == true ]]; then
+        chosen=$(jq -c '.[0]' <<<"$images")
         return
       fi
       while IFS= read -r cand; do
