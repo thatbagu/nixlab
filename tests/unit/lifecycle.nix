@@ -169,7 +169,14 @@ in
       }
       {
         desc = "doctor: keys and secrets are fine after init";
-        succeed = "nixlab-doctor > doctor.txt 2>&1 || [ $? = 1 ]; grep -c 'age key (' doctor.txt >/dev/null && grep -c '.sops.yaml encrypts for it' doctor.txt >/dev/null && grep -c 'secrets.yaml decrypts' doctor.txt >/dev/null && ! sed -n '/^Keys/,/^Configuration/p' doctor.txt | grep -c '✗' >/dev/null";
+        succeed = "nixlab-doctor > doctor.txt 2>&1 || [ $? = 1 ]; grep -c 'age key (' doctor.txt >/dev/null && grep -c '.sops.yaml encrypts for it' doctor.txt >/dev/null && grep -c 'secrets.yaml decrypts' doctor.txt >/dev/null";
+      }
+      {
+        # init alone leaves exactly one recipient and no confirmed backup
+        # (it never ran in a terminal here): doctor says so
+        # (docs/secrets.md: "Don't lose your key").
+        desc = "doctor: no second recipient or confirmed backup yet, so that's the only Keys/Secrets/Leaks problem";
+        succeed = "grep -c 'losing the age key would lose secrets.yaml and its backups for good' doctor.txt >/dev/null && [ \"$(sed -n '/^Keys/,/^Configuration/p' doctor.txt | grep -c '✗')\" = 1 ]";
       }
       {
         desc = "doctor: the template's placeholder SSH key and example domain are flagged, with the fix";

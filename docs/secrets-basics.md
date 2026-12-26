@@ -6,7 +6,7 @@ nixlab generates almost every password your [lab](./glossary.md#lab) needs and k
 
 `nixlab start` creates one key that unlocks everything: your **age key**, in `~/.config/sops/age/keys.txt` on your laptop. Every password in your repo is encrypted for it, so the repo is safe to push (even to a public GitHub repo).
 
-**Back this key up offline** (a password manager, a USB stick in a drawer). Without it, nobody can decrypt your secrets or the backups that depend on them, you included.
+**Back this key up offline** (a password manager, a USB stick in a drawer). Without it, nobody can decrypt your secrets or the backups that depend on them, you included. `nixlab start` offers to print it and a QR code for exactly that, right after making it; any time after, `nixlab secrets backup-key`. A second way in (another key, or a YubiKey) works too: see [Don't lose your key](./secrets.md#dont-lose-your-key).
 
 `nixlab start` also creates `~/.ssh/nixlab-cluster`, the SSH key for logging in to your machines.
 
